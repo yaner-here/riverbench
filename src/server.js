@@ -4,6 +4,7 @@ import {normalize,solve,version} from './solver.js';
 import {equity,icm} from './poker.js';
 import {solveTree,normalizeTree,version as treeVersion} from './solver-tree.js';
 import {solveTurn,normalizeTurn,version as turnVersion} from './solver-turn.js';
+import {flopSampleVersion,requireFixedFlopSample,solveFlopStudySample} from './flop-study-sample.js';
 import {turnPosterior} from './turn-posterior.js';
 import {studyStreet} from './street.js';
 import {analyzeHistory,analyzerSample} from './analyzer.js';
@@ -19,11 +20,15 @@ const server=Bun.serve({
   async fetch(req){
     const {pathname}=new URL(req.url);
     if(req.method==='POST'){
-      if(![ '/api/solve','/api/solve-tree','/api/solve-turn','/api/turn-posterior','/api/equity','/api/icm', '/api/study', '/api/analyze' ].includes(pathname))return json({error:'未找到该接口。'},404);
+      if(![ '/api/solve','/api/solve-tree','/api/solve-turn','/api/solve-flop-sample','/api/turn-posterior','/api/equity','/api/icm', '/api/study', '/api/analyze' ].includes(pathname))return json({error:'未找到该接口。'},404);
       try{
         if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return json({error:'拒绝跨站请求。'},403);
         const data=await req.json();
         if(!data||typeof data!=='object'||Array.isArray(data))throw Error('需要 JSON 对象。');
+        if(pathname==='/api/solve-flop-sample'){
+          const {result,cacheHit}=cached(flopSampleVersion,requireFixedFlopSample(data),solveFlopStudySample);
+          return json({...result,cacheHit});
+        }
         if(pathname==='/api/study')return json(studyStreet(data));
         if(pathname==='/api/analyze')return json(analyzeHistory(data));
         if(pathname==='/api/equity')return json(equity(data));

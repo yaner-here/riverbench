@@ -47,6 +47,7 @@ test("all server routes expose exactly one workspace and preserve legacy island 
       "solver",
       "studyTabs",
       "turnStudy",
+      "flopStudy",
       "classicPractice",
       "livePractice",
       "historyInput",

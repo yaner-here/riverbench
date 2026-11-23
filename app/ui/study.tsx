@@ -18,6 +18,7 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
             <option value="custom">自定义解决方案</option>
             <option value="tree">自定义 · 多尺寸河牌</option>
             <option value="turnTree">自定义 · 转河联合求解</option>
+            <option value="flopSample">内置示例 · 三街联合求解</option>
           </select>
           <button id="settingsBtn" type="button">
             局面设置 ▾
@@ -188,6 +189,7 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
       </div>
       <section id="treeStudy" hidden></section>
       <section id="turnStudy" hidden></section>
+      <section id="flopStudy" hidden></section>
       <section id="studyAux" hidden></section>
     </section>
   );

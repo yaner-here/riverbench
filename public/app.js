@@ -3,6 +3,7 @@ import {parseHistory} from '/history.js';
 import {mountPractice} from '/practice.js';
 import {mountTreeStudy} from '/tree-study.js';
 import {mountTurnStudy} from '/turn-study.js';
+import {mountFlopStudy} from '/flop-study.js';
 import {mountTurnSession} from '/turn-session-ui.js';
 import {mountNavigation} from '/nav-ui.js'; // Legacy preview only; Remix owns the mounted navbar.
 
@@ -58,6 +59,8 @@ const treeStudy=mountTreeStudy($('#treeStudy'),{api,getConfig:()=>study.config??
 const turnStudy=mountTurnStudy($('#turnStudy'),{api,getConfig:()=>study.config??config(),onPractice:async payload=>{
   await live.open(payload);page('practice','connected');
 }});
+const flopStudy=mountFlopStudy($('#flopStudy'),{api});
+const composedStudyModes=new Set(['tree','turnTree','flopSample']);
 let studyRoute='study', navApp=null;
 const modern=document.body.hasAttribute('data-initial-page');
 const viewTitles={home:'扑克研究台',study:'策略研究',practice:'学习与训练',analyze:'牌谱分析',tools:'权益与 ICM'};
@@ -75,7 +78,7 @@ function page(view,sub,source='interaction'){
     const wasReports=studyRoute==='reports';
     studyRoute=sub??'study';
     if(wasReports&&studyRoute!=='reports'&&study.tab==='reports'){study.tab='strategy';renderStudy();}
-    if(studyRoute==='reports'){study.tab='reports';if(study.mode==='tree'||study.mode==='turnTree'){study.mode='cash';$('#preset').value='cash';}renderStudy();}
+    if(studyRoute==='reports'){study.tab='reports';if(composedStudyModes.has(study.mode)){study.mode='cash';$('#preset').value='cash';}renderStudy();}
     syncStudySection();
   }
   if(view==='practice'){
@@ -174,6 +177,7 @@ $('#preset').onchange=(ev)=>{
   studyRoute='study';syncStudySection();
   if(study.mode==='tree'){treeStudy.open?.();return;}
   if(study.mode==='turnTree'){turnStudy.open?.();return;}
+  if(study.mode==='flopSample'){flopStudy.open();return;}
   if(study.mode==='custom'&&study.config){
     solver.elements.pot.value=study.config.pot;solver.elements.bet.value=study.config.bet;
     solver.elements.oop.value=study.config.oop;solver.elements.ip.value=study.config.ip;
@@ -382,9 +386,11 @@ const planKey='rw-v3-study-plans', analysisLedgerKey='rw-v3-import-log';
 const plans=get(planKey);
 function syncStudySection(){
   const isAux=['plans','coaching','spot','guide'].includes(studyRoute);
-  $('#studyClassic').hidden=isAux||study.mode==='tree'||study.mode==='turnTree';
+  $('#studyClassic').hidden=isAux||composedStudyModes.has(study.mode);
   $('#treeStudy').hidden=isAux||study.mode!=='tree';
   $('#turnStudy').hidden=isAux||study.mode!=='turnTree';
+  $('#flopStudy').hidden=isAux||study.mode!=='flopSample';
+  $('#settingsBtn').hidden=$('#practiceFromStudy').hidden=study.mode==='flopSample';
   $('#studyAux').hidden=!isAux;
   if(isAux)renderAux();
 }

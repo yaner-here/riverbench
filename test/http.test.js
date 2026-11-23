@@ -283,3 +283,51 @@ test('legacy TEXT and compressed BLOB solver cache entries survive server switch
     await rm(tmp,{recursive:true,force:true});
   }
 },15000);
+
+test('fixed three-street study endpoint solves a standard deck, caches the projection and rejects overrides',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'rw-flop-sample-')), db=join(tmp,'sample.sqlite');
+  let app;
+  try{
+    app=await start(db);
+    const post=(data,headers={})=>fetch(app.url+'/api/solve-flop-sample',{
+      method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data),
+    });
+    for(const bad of [{runoutDeck:[1,2]},{board:'As Kd 7c'},{iterations:2000},{flopBets:[100]},[]]){
+      const response=await post(bad);
+      expect(response.status).toBe(400);
+    }
+    expect((await post({}, {Origin:'https://example.com'})).status).toBe(403);
+    const response=await post({});
+    expect(response.status).toBe(200);
+    const r=await response.json();
+    expect(r.cacheHit).toBe(false);
+    expect(r.matchups).toBe(4);
+    expect(r.fullNodeCount).toBe(21318);
+    expect(r.legalRunoutsPerMatchup).toEqual({min:1980,max:1980});
+    expect(r.nodes).toHaveLength(15);
+    expect(r.displayedRunout).toEqual(['3c','Qd']);
+    const by=new Map(r.nodes.map(n=>[n.id,n]));
+    function move(node,key){return by.get(node.actions.find(a=>a.key===key).child);}
+    const flop=by.get(r.root);
+    const t=move(move(flop,'check'),'check');
+    expect(t.actions[0].frequency).toBeCloseTo(1/45,10);
+    const turn=move(t,'deal:3c');
+    const x=move(move(turn,'check'),'check');
+    expect(x.actions[0].frequency).toBeCloseTo(1/44,10);
+    const river=move(x,'deal:Qd');
+    expect([flop.board.length,turn.board.length,river.board.length]).toEqual([3,4,5]);
+    const facing=move(river,'bet:5');
+    expect(facing.actions.map(a=>a.key)).toEqual(['fold','call']);
+    expect(facing.hands.find(h=>h.combo==='QsQh').ev).toEqual([-5,10]);
+    expect(facing.hands.find(h=>h.combo==='KsKh').ev).toEqual([-5,-10]);
+    const html=await (await fetch(app.url+'/study/study')).text();
+    expect(html).toContain('内置示例 · 三街联合求解');
+    expect((await fetch(app.url+'/flop-study.js')).status).toBe(200);
+    await app.stop();app=null;
+    app=await start(db,true);
+    expect(await (await post({})).json()).toEqual({...r,cacheHit:true});
+  }finally{
+    if(app)await app.stop();
+    await rm(tmp,{recursive:true,force:true});
+  }
+},12000);

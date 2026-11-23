@@ -16,7 +16,7 @@
 </div><aside class="disclosure"><b>策略来源</b> 翻前至转牌用本地模型和启发式，非求解均衡。河牌在双人、单一下注尺寸、无加注的树上做 CFR。未接入原厂数据。</aside>
 </section>
 <section id="study" data-view="study" hidden>
-<header class="work-head"><div><p class="eyebrow">WORKBENCH / STUDY</p><h1>策略研究</h1></div><div class="toolbar"><label class="visually-hidden" for="preset">方案</label><select id="preset"><option value="cash">Cash · 6-max · 100 BB · BTN vs BB</option><option value="custom">自定义解决方案</option><option value="tree">自定义 · 多尺寸河牌</option><option value="turnTree">自定义 · 转河联合求解</option></select><button id="settingsBtn" type="button">局面设置 ▾</button><button id="practiceFromStudy" type="button">练此节点</button></div></header>
+<header class="work-head"><div><p class="eyebrow">WORKBENCH / STUDY</p><h1>策略研究</h1></div><div class="toolbar"><label class="visually-hidden" for="preset">方案</label><select id="preset"><option value="cash">Cash · 6-max · 100 BB · BTN vs BB</option><option value="custom">自定义解决方案</option><option value="tree">自定义 · 多尺寸河牌</option><option value="turnTree">自定义 · 转河联合求解</option><option value="flopSample">内置示例 · 三街联合求解</option></select><button id="settingsBtn" type="button">局面设置 ▾</button><button id="practiceFromStudy" type="button">练此节点</button></div></header>
 <div id="studyClassic"><section class="panel rail-shell" aria-label="动作与街道">
 <div class="street-rail" id="streetRail"></div><div id="actionRail" class="action-rail"></div>
 <div class="rail-footer"><div id="board" class="cards"></div><span id="railInfo"></span></div>
@@ -30,7 +30,7 @@
 <p id="studyStatus" role="status" class="status"></p>
 <div class="study-grid"><article class="panel stage"><div class="panel-top"><div class="inline-tabs" id="studyTabs"><button data-study="strategy">策略</button><button data-study="ranges">范围</button><button data-study="breakdown">分解</button><button data-study="reports">报告</button></div><span class="badge" id="provBadge">本地模型</span></div>
 <div id="studyBody"></div></article>
-<aside class="panel detail"><div class="panel-top"><div class="inline-tabs" id="detailTabs"><button data-detail="overview">概览</button><button data-detail="table">组合表</button><button data-detail="equity">权益</button></div></div><div class="detail-pad" id="detailBody"></div></aside></div></div><section id="treeStudy" hidden></section><section id="turnStudy" hidden></section><section id="studyAux" hidden></section>
+<aside class="panel detail"><div class="panel-top"><div class="inline-tabs" id="detailTabs"><button data-detail="overview">概览</button><button data-detail="table">组合表</button><button data-detail="equity">权益</button></div></div><div class="detail-pad" id="detailBody"></div></aside></div></div><section id="treeStudy" hidden></section><section id="turnStudy" hidden></section><section id="flopStudy" hidden></section><section id="studyAux" hidden></section>
 </section>
 <section id="practice" data-view="practice" hidden><div id="practiceTools" class="toolbar practice-tools"><button id="liveHistoryButton" type="button">连贯训练历史</button><button id="returnLiveButton" type="button" hidden>返回连贯训练</button></div><div id="classicPractice"></div><div id="livePractice" hidden></div></section>
 <section id="analyze" data-view="analyze" hidden>
