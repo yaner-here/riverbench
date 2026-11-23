@@ -1,6 +1,8 @@
 import {parseHistory} from './history.js';
 import {cards,cardText,parseRange} from './poker.js';
 import {solve} from './solver.js';
+import {solveTurn,normalizeTurn} from './solver-turn.js';
+import {buildTurnTree} from './turn-tree.js';
 
 const header=/^PokerStars (?:Zoom )?(?:Hand|Game) #([\w-]+):\s*(.*)$/i;
 const numberedHeader=/^PokerStars\s+.*?\b(?:Hand|Game)\s+#/i;
@@ -35,7 +37,7 @@ Seat 1: Hero (button) (small blind) showed [As Kd] and won ($12)
 Seat 2: Villain (big blind) showed [Ah Qc] and lost
 `;
 // Demo values are synthetic, not published strategies.
-export const analyzerSample={text:sample,oop:'AQs AQo AJs 77 44 JJ',ip:'AKs AKo AQs AQo 77 44 QQ QJs',bet:3};
+export const analyzerSample={text:sample,oop:'AQs AQo AJs 77 44 JJ',ip:'AKs AKo AQs AQo 77 44 QQ QJs',bet:3,joint:{oop:'AhQc 7s7d',ip:'AsKd QsJs',turnBet:3,bet:3}};
 
 const cap = 100e6;
 const near=(a,b)=>Math.abs(a-b)<=Math.max(1e-8,Number.EPSILON*Math.max(Math.abs(a),Math.abs(b))*20);
@@ -91,18 +93,23 @@ function tableDetails(raw){
 const phases=['preflop','flop','turn','river'];
 const voluntary=new Set(['fold','check','call','bet','raise']);
 
-function reconstruct(hand, raw){
+function reconstruct(hand, raw, joint){
   if(hand.warnings.length)fail('牌谱存在解析警告，无法可靠重建。');
   if(!raw||!/^Hold['’]?em No Limit\s*\(/i.test(raw.rules)||!hand.stakes||!hand.hero||hand.hole.length!==2||hand.board.length!==5)fail('仅支持含英雄底牌及五张公共牌的英文 PokerStars 无限注德州现金桌。');
   const {stacks,inactive,total,rake,order}=tableDetails(raw);
   const invested=new Map([...stacks.keys()].map(x=>[x,0])), collected=new Map(invested), folded=new Set(inactive);
   const remain=p=>stacks.get(p)-invested.get(p);
-  let streets={};let nRaise=0, potAtRiver, effStack, first, second, heroPosition;
+  let streets={};let nRaise=0, potAtRiver, effStack, first, second, heroPosition, turn;
   for(const stage of phases){
     const actions=hand.actions.filter(a=>a.street===stage);
     const paid=new Map([...stacks.keys()].map(p=>[p,0]));
     let max=0, sb=0, bb=0, cursor=order.length-1, acting=false;
     const pending=new Set(order.filter(p=>!folded.has(p)&&remain(p)>1e-8));
+    if(stage==='turn'){
+      const live=order.filter(p=>!folded.has(p));
+      if(live.length===2&&live.includes(hand.hero)&&live.every(p=>remain(p)>1e-8))
+        turn={players:live,pot:sum(invested.values()),stack:Math.min(...live.map(remain)),stacks:live.map(remain)};
+    }
     if(stage==='river'){
       const only=order.filter(p=>!folded.has(p)&&remain(p)>1e-8);
       const active=order.filter(p=>!folded.has(p));
@@ -182,6 +189,13 @@ function reconstruct(hand, raw){
   }
   if(!near(sum(invested.values()),total)||!near(sum(collected.values()),total-rake)||[...collected].some(([p,w])=>w>0&&folded.has(p)))fail('玩家投入、退回、实收与摘要底池不守恒。');
   const bb=hand.stakes.bigBlind, river=streets.river;
+  const stats={
+    pot:potAtRiver/bb,stack:effStack/bb,position:heroPosition,
+    resultBB:(collected.get(hand.hero)-invested.get(hand.hero))/bb,finalPotBB:total/bb,rakeBB:rake/bb,
+    potType:nRaise===0?'Limped pot':nRaise===1?'SRP':nRaise===2?'3-bet pot':nRaise===3?'4-bet pot':'5-bet+ pot',
+    streetActions:Object.fromEntries(phases.map(p=>[p,streets[p].filter(a=>a.player===hand.hero).map(a=>a.type)])),
+  };
+  if(joint)return {...stats,replay:{turn,turnActions:streets.turn,riverActions:river,bb}};
   let steps, betAmount, requiresDecision;
   if(river[0]?.player!==first)fail('河牌首个行动与座位顺序不一致。');
   if(river[0].type==='bet'){
@@ -202,15 +216,62 @@ function reconstruct(hand, raw){
   }
   if(betAmount-effStack>1e-8)fail('记录下注超过河牌开始时的有效筹码。');
   return {
-    pot:potAtRiver/bb, stack:effStack/bb, observedBet:betAmount==null?null:Math.min(betAmount,effStack)/bb, position:heroPosition,
-    resultBB:(collected.get(hand.hero)-invested.get(hand.hero))/bb, finalPotBB:total/bb, rakeBB:rake/bb,
-    potType:nRaise===0?'Limped pot':nRaise===1?'SRP':nRaise===2?'3-bet pot':nRaise===3?'4-bet pot':'5-bet+ pot',
+    ...stats,observedBet:betAmount==null?null:Math.min(betAmount,effStack)/bb,
     steps:steps.map(([node,choice],i)=>({node,choice,...river[i]})),
-    streetActions:Object.fromEntries(phases.map(p=>[p,streets[p].filter(a=>a.player===hand.hero).map(a=>a.type)])),
   };
 }
 
-export function analyzeHistory({text,oop,ip,iterations=1200,bet}={}){
+function replayJoint(h,replay,opts,resolve){
+  const {turn,turnActions,riverActions,bb}=replay;
+  if(!turn||!near(...turn.stacks))fail('转河联合评分要求转牌起点为双人且剩余筹码相同，未提前全下。');
+  const pot=turn.pot/bb,stack=turn.stack/bb;
+  for(const [actions,stage] of [[turnActions,'转牌'],[riverActions,'河牌']])
+    if(actions.some(a=>a.type==='raise'||a.allIn))fail(stage+'联合复盘暂不支持加注或全下。');
+  // The betting abstraction and range priors are chosen at the turn root.
+  // Neither the shown river nor any later action may change this solve.
+  const specified=x=>x!=null&&x!=='';
+  const modelSize=x=>specified(x)?Number(x):Math.min(stack,pot/2);
+  const cfg=normalizeTurn({board:h.board.slice(0,4).join(' '),pot,stack,
+    oop:opts.oop,ip:opts.ip,iterations:opts.iterations,
+    turnBets:[modelSize(opts.turnBet)],riverBets:[modelSize(opts.bet)]});
+  const result=resolve(cfg);
+  const nodes=new Map(result.nodes.map(n=>[n.id,n]));
+  const combo=cards(h.hole.join(' ')).sort((a,b)=>a-b).map(cardText).join('');
+  const decisions=[];
+  let n=nodes.get(result.root);
+  const walk=(actions,stage)=>{
+    for(const a of actions){
+      if(n?.kind!=='decision'||n.street!==stage||turn.players[n.actor]!==a.player)
+        fail('牌谱行动者或街道不匹配转河求解树。');
+      const index=n.actions.findIndex(x=>x.key.split(':')[0]===a.type&&(!['bet','call'].includes(a.type)||near(x.amount,a.amount/bb)));
+      if(index<0)fail((stage==='turn'?'转牌':'河牌')+'实录动作或尺寸不在预设转河求解树内。');
+      if(a.player===h.hero){
+        const row=n.hands.find(x=>x.combo===combo);
+        if(!row?.ev||!(row.reach>1e-12))fail('英雄底牌不在界定的入转牌范围内，或该节点在模型下不可可靠评分。');
+        const ev=row.ev[index],bestEv=Math.max(...row.ev);
+        decisions.push({node:n.id,street:stage,action:a.type,frequency:row.frequencies[index],ev,bestEv,loss:Math.max(0,bestEv-ev)});
+      }
+      n=nodes.get(n.actions[index].child);
+    }
+  };
+  walk(turnActions,'turn');
+  const deal=n?.kind==='chance'&&n.actions.find(a=>a.card===h.board[4]);
+  if(!deal)fail('实录河牌未匹配转河求解树的发牌节点。');
+  n=nodes.get(deal.child);
+  walk(riverActions,'river');
+  if(n?.kind!=='terminal'||!decisions.length)fail('牌谱未走完可评分的转河路径。');
+  return {
+    model:'turn-river',turnPot:pot,turnStack:stack,turnBet:cfg.turnBets[0],bet:cfg.riverBets[0],
+    turnBetSource:specified(opts.turnBet)?'configured':'illustrative',
+    betSource:specified(opts.bet)?'configured':'illustrative',
+    nashConv:result.nashConv,decisions,loss:decisions.reduce((sum,d)=>sum+d.loss,0),
+    provenance:'本机双人转河联合 CFR：输入为入转牌范围，只按实录顺序经过行动和河牌；每街一档下注，无加注和抽水。下注档位在转牌起点固定，不用实录河牌或后续动作选尺寸。EV 损失是各节点最佳与实录动作的 EV 差额之和。'
+  };
+}
+
+export function analyzeHistory({text,oop,ip,model='river',iterations=model==='turn-river'?350:1200,bet,turnBet}={}){
+  if(!['river','turn-river'].includes(model))fail('不支持的牌谱评分模型。');
+  const joint=model==='turn-river';
   const parsed=parseHistory(text), raw=blocks(text);
   let remaining=cap;
   const byConfig=new Map();
@@ -219,9 +280,26 @@ export function analyzeHistory({text,oop,ip,iterations=1200,bet}={}){
     const {id}=h;
     let details={};
     try{
-      const derived=reconstruct(h,raw.get(id));
-      const {steps,...stats}=derived;
+      const derived=reconstruct(h,raw.get(id),joint);
+      const {steps,replay,...stats}=derived;
       details=stats;
+      if(joint){
+        const info=replayJoint(h,replay,{oop,ip,iterations,bet,turnBet},cfg=>{
+          const key=JSON.stringify(cfg);
+          if(byConfig.has(key))return byConfig.get(key);
+          const board=cards(cfg.board),tree=buildTurnTree({...cfg,board});
+          const count=tree.nodes.reduce((s,n)=>s+n.actions.length+1,0);
+          const work=parseRange(cfg.oop,board).length*parseRange(cfg.ip,board).length*cfg.iterations*count;
+          if(work>70e6)fail('单局转河求解工作量过大，请缩小范围或减少迭代。');
+          if(work>remaining)fail('本批求解工作量已达上限，请分批评分。');
+          remaining-=work;
+          const result=solveTurn(cfg);
+          byConfig.set(key,result);
+          return result;
+        });
+        ++graded;totalModelLoss+=info.loss;
+        return {...h,analysis:{...stats,...info,status:'graded'}};
+      }
       const betSource=derived.observedBet!=null?'recorded':bet==null||bet===''?'illustrative':'configured';
       const usedBet=derived.observedBet??(betSource==='illustrative'?Math.min(stats.pot*.75,stats.stack):Number(bet));
       const cfg={board:h.board.join(' '),pot:stats.pot,stack:stats.stack,bet:usedBet,oop,ip,iterations:Number(iterations)};

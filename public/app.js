@@ -435,10 +435,24 @@ $('#toggleAnalysisFilters').onclick=()=>{
   $('#analysisFilters').hidden=!$('#analysisFilters').hidden;
   $('#toggleAnalysisFilters').setAttribute('aria-expanded',String(!$('#analysisFilters').hidden));
 };
+function showAnalysisModel(){
+  const joint=$('#analysisModel').value==='turn-river';
+  const name=joint?'转牌':'河牌';
+  $('#analysisOopLabel').textContent='入'+name+' OOP 范围';
+  $('#analysisIpLabel').textContent='入'+name+' IP 范围';
+  $('#analysisTurnBetField').hidden=!joint;
+  $('#analysisTurnBet').disabled=!joint;
+  $('#analysisBetLabel').textContent=joint?'河牌模型下注尺寸 BB':'无下注记录时的模型尺寸 BB';
+  $('#analysisBet').placeholder=joint?'默认半个转牌底池':'可选';
+  $('#analysisModelHelp').textContent=joint
+    ?'双人、等有效剩余筹码、每街一档下注。请设置入转牌范围及两街尺寸，尺寸留空时均用半个转牌底池。超出树的动作不评分。'
+    :'只有能可靠重建的双人河牌，且实际尺寸匹配简化树、英雄底牌在输入范围内时才评分。';
+}
+$('#analysisModel').onchange=showAnalysisModel;
 function analysisStart(){
   clearFilters();
   $('#analysisOop').value=defaults.oop;$('#analysisIp').value=defaults.ip;
-  $('#analysisBet').value='';
+  $('#analysisBet').value='';$('#analysisTurnBet').value='';showAnalysisModel();
 }
 analysisStart();
 inputs.forEach(x=>$(x).oninput=renderAnalysis);
@@ -467,8 +481,9 @@ async function grade(){
   const t=++analysis.seq;
   $('#analyzeRun').disabled=true;status('#analysisNote','本机重建牌谱并对支持的局面求解…');
   try{
-    const bet=$('#analysisBet').value;
-    const result=await api('analyze',{text:$('#historyInput').value,oop:$('#analysisOop').value,ip:$('#analysisIp').value,...(bet?{bet:Number(bet)}:{})});
+    const bet=$('#analysisBet').value,model=$('#analysisModel').value,turnBet=$('#analysisTurnBet').value;
+    const result=await api('analyze',{text:$('#historyInput').value,oop:$('#analysisOop').value,ip:$('#analysisIp').value,
+      model,...(bet?{bet:Number(bet)}:{}),...(model==='turn-river'&&turnBet?{turnBet:Number(turnBet)}:{})});
     if(t===analysis.seq)installAnalysis(result);
   }catch(err){if(t===analysis.seq)status('#analysisNote',err.message,true);}
   finally{if(t===analysis.seq)$('#analyzeRun').disabled=false;}
@@ -476,7 +491,9 @@ async function grade(){
 $('#sampleHistory').onclick=async()=>{
   try{
     const sample=await api('analyze-sample');
-    $('#historyInput').value=sample.text;$('#analysisOop').value=sample.oop;$('#analysisIp').value=sample.ip;$('#analysisBet').value=sample.bet;
+    const example=$('#analysisModel').value==='turn-river'?sample.joint:sample;
+    $('#historyInput').value=sample.text;$('#analysisOop').value=example.oop;$('#analysisIp').value=example.ip;$('#analysisBet').value=example.bet;
+    $('#analysisTurnBet').value=example.turnBet??'';
     importForm.hidden=false;await grade();
   }catch(err){status('#analysisNote',err.message,true);}
 };
@@ -507,7 +524,7 @@ function renderAnalysis(){
   }
   if(analysis.tab==='results'){
     const decisions=filtered.flatMap(h=>h.analysis?.status==='graded'?h.analysis.decisions.map(d=>({hand:h.id,...d})):[]).sort((a,b)=>b.loss-a.loss);
-    replace('#analysisRows',e('h3','从高到低查看模型 EV 损失'),table(['牌号','河牌节点','动作','参考频率','最佳 EV','实选 EV','损失'],decisions.map(d=>[btn('#'+d.hand,()=>{analysis.active=d.hand;page('analyze','hands');}),d.node,actionWord[d.action]??d.action,pct(d.frequency),bb(d.bestEv),bb(d.ev),bb(d.loss)])));
+    replace('#analysisRows',e('h3','从高到低查看模型 EV 损失'),table(['牌号','街道','模型节点','动作','参考频率','最佳 EV','实选 EV','损失'],decisions.map(d=>[btn('#'+d.hand,()=>{analysis.active=d.hand;page('analyze','hands');}),streetLabel[d.street??'river'],d.node,actionWord[d.action]??d.action,pct(d.frequency),bb(d.bestEv),bb(d.ev),bb(d.loss)])));
     replace('#analysisDetail');return;
   }
   if(analysis.tab==='stats'){
@@ -537,8 +554,11 @@ function renderAnalysis(){
   if(!hand){replace('#analysisDetail');return;}
   const a=hand.analysis??{}, rows=[];
   if(a.status==='graded'){
-    rows.push(e('h3','河牌决策评估'),flex('facts',e('span','河牌初始底池 '+bb(a.pot)),e('span','有效筹码 '+bb(a.stack)),e('span','下注 '+bb(a.bet)),e('span','NashConv '+bb(a.nashConv))),
-      table(['决策节点','动作','模型频率','动作 EV','最佳 EV','EV 损失'],a.decisions.map(d=>[d.node,actionWord[d.action]??d.action,pct(d.frequency),bb(d.ev),bb(d.bestEv),bb(d.loss)])),e('p',a.provenance,'muted'));
+    const joint=a.model==='turn-river';
+    rows.push(e('h3',joint?'转牌 → 河牌联合决策评估':'河牌决策评估'),flex('facts',
+      ...(joint?[e('span','转牌初始底池 '+bb(a.turnPot)),e('span','转牌有效筹码 '+bb(a.turnStack)),e('span','转牌模型下注 '+bb(a.turnBet))]:[]),
+      e('span','河牌初始底池 '+bb(a.pot)),e('span','河牌有效筹码 '+bb(a.stack)),e('span','河牌模型下注 '+bb(a.bet)),e('span','NashConv '+bb(a.nashConv))),
+      table(['街道','决策节点','动作','模型频率','动作 EV','最佳 EV','EV 损失'],a.decisions.map(d=>[streetLabel[d.street??'river'],d.node,actionWord[d.action]??d.action,pct(d.frequency),bb(d.ev),bb(d.bestEv),bb(d.loss)])),e('p',a.provenance,'muted'));
   }else if(a.reason)rows.push(e('p','未评分：'+a.reason,'note'));
   const scroll=table(['街道','玩家','动作','实录金额'],hand.actions.map(x=>[streetLabel[x.street]??'摊牌',x.player,(actionWord[x.type]??x.type)+(x.allIn?' · 全下':''),x.to!=null?`${x.amount} → ${x.to}`:(x.amount??'—')]));
   const timeline=e('details');timeline.append(e('summary','查看原始动作时间线'),scroll);

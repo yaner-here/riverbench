@@ -153,17 +153,24 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
                 placeholder="PokerStars Hand #123..."
               ></textarea>
             </label>
+            <label>
+              评分模型
+              <select id="analysisModel">
+                <option value="river">仅河牌</option>
+                <option value="turn-river">转牌 → 河牌（联合 CFR）</option>
+              </select>
+            </label>
             <div class="range-fields grid min-w-0">
               <label>
-                入河牌 OOP 范围<textarea rows={2} id="analysisOop"></textarea>
+                <span id="analysisOopLabel">入河牌 OOP 范围</span><textarea rows={2} id="analysisOop"></textarea>
               </label>
               <label>
-                入河牌 IP 范围<textarea rows={2} id="analysisIp"></textarea>
+                <span id="analysisIpLabel">入河牌 IP 范围</span><textarea rows={2} id="analysisIp"></textarea>
               </label>
             </div>
             <div class="form-tail">
               <label>
-                无下注记录时的模型尺寸 BB
+                <span id="analysisBetLabel">无下注记录时的模型尺寸 BB</span>
                 <input
                   id="analysisBet"
                   type="number"
@@ -172,6 +179,10 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
                   placeholder="可选"
                 />
               </label>
+              <label id="analysisTurnBetField" hidden>
+                转牌模型下注尺寸 BB
+                <input id="analysisTurnBet" type="number" min="0.01" step="any" placeholder="默认半个转牌底池" />
+              </label>
               <button type="button" id="parseOnly">
                 仅解析
               </button>
@@ -179,7 +190,7 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
                 解析并评估
               </button>
             </div>
-            <p class="muted">
+            <p id="analysisModelHelp" class="muted">
               只有能可靠重建的双人河牌，且实际尺寸匹配简化树、英雄底牌在输入范围内时才评分。
             </p>
           </form>

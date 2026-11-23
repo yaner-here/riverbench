@@ -100,6 +100,13 @@ test('street pipeline and matchable imported hand produce truthful policy and EV
     expect(bad.hands[0].analysis.decisions[0].ev).toBe(-6);
     expect(bad.hands[0].analysis.decisions[0].bestEv).toBe(-3);
     expect(bad.hands[0].analysis.loss).toBe(3);
+    const jointConfig={...sample,model:'turn-river',oop:'AhQc',ip:'AsKd',iterations:80};
+    const joint=await post('analyze',jointConfig);
+    expect(joint.hands[0].analysis).toMatchObject({status:'graded',model:'turn-river',turnPot:6,turnStack:97});
+    expect(joint.hands[0].analysis.decisions.map(d=>d.street)).toEqual(['turn','river']);
+    const mismatch=await post('analyze',{...jointConfig,bet:4});
+    expect(mismatch.hands[0].analysis).toMatchObject({status:'unsupported',reason:expect.stringContaining('河牌实录动作或尺寸')});
+    expect(mismatch.hands[0].analysis.decisions).toBeUndefined();
   }finally{
     if(app)await app.stop();
     await rm(tmp,{recursive:true,force:true});
@@ -201,6 +208,11 @@ test('Remix native SSR routes, hydration, Tailwind and asset boundary work on di
       expect(html).toContain('rel="stylesheet" href="/assets/workbench.css"');
       expect(html).toContain('id="rmx-data"');
       expect(html).toContain('/assets/app/client/navigation.tsx');
+      if(page==='analyze'){
+        expect(html).toContain('id="analysisModel"');
+        expect(html).toContain('<option value="turn-river">');
+        expect(html).toContain('id="analysisTurnBet"');
+      }
       const nonce=r.headers.get('Content-Security-Policy')?.match(/'nonce-([^']+)'/)?.[1];
       expect(nonce?.length??0).toBeGreaterThan(15);
       expect(html).toMatch(new RegExp('type="importmap" nonce="'+nonce.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"'));

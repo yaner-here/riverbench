@@ -1,5 +1,6 @@
 import {describe,expect,test} from 'bun:test';
 import {analyzeHistory,analyzerSample} from '../src/analyzer.js';
+import {solveTurn} from '../src/solver-turn.js';
 
 const base=analyzerSample;
 const analyze=(text=base.text,opts={})=>analyzeHistory({...base,text,iterations:800,...opts});
@@ -50,5 +51,57 @@ describe('imported hand reconstruction and grading',()=>{
     const out=analyze(base.text+'\n'+tournament);
     expect(out.summary).toMatchObject({graded:1,unsupported:1});
     expect(out.hands.map(h=>h.analysis.status)).toEqual(['graded','unsupported']);
+  });
+});
+
+describe('joint turn–river imported replay',()=>{
+  const opts={model:'turn-river',oop:'AhQc',ip:'AsKd',iterations:80};
+  test('matches live turn pot/stack and scores both streets without peeking at river',()=>{
+    const original=first(base.text,opts);
+    const riverChanged=first(base.text.replaceAll('Ac','Ad'),opts);
+    expect(original).toMatchObject({status:'graded',model:'turn-river',turnPot:6,turnStack:97,bet:3,betSource:'configured',turnBetSource:'illustrative'});
+    expect(original.decisions.map(x=>[x.street,x.action])).toEqual([['turn','check'],['river','call']]);
+    expect(riverChanged.status).toBe('graded');
+    expect(riverChanged.decisions[0]).toEqual(original.decisions[0]);
+    expect(riverChanged.decisions[1].node).not.toBe(original.decisions[1].node);
+  });
+  test('visible demo uses full local tree EV and frequency, not a river-only recalculation',()=>{
+    const sample=base.joint;
+    const a=first(base.text,{...sample,model:'turn-river',iterations:80});
+    expect(a.status).toBe('graded');
+    const result=solveTurn({board:'7c 4h 2s Jd',pot:6,stack:97,oop:sample.oop,ip:sample.ip,
+      turnBets:[sample.turnBet],riverBets:[sample.bet],iterations:80});
+    expect(result.riverCandidates).toBe(48);
+    expect(a.nashConv).toBe(result.nashConv);
+    for(const d of a.decisions){
+      const node=result.nodes.find(n=>n.id===d.node), row=node.hands.find(h=>h.combo==='AsKd');
+      const k=node.actions.findIndex(x=>x.key===d.action);
+      expect(d.ev).toBe(row.ev[k]);
+      expect(d.frequency).toBe(row.frequencies[k]);
+      expect(d.bestEv).toBe(Math.max(...row.ev));
+    }
+  });
+  test('feeds prior turn actions and new pot/stack through the exact river branch',()=>{
+    const text=base.text.replace('[Jd]\nVillain: checks\nHero: checks','[Jd]\nVillain: bets $3\nHero: calls $3').replaceAll('$12','$18');
+    const scored=first(text,opts);
+    expect(scored).toMatchObject({status:'graded',turnPot:6,turnStack:97,pot:12,stack:94});
+    expect(scored.decisions.map(x=>[x.street,x.action])).toEqual([['turn','call'],['river','call']]);
+    expect(scored.decisions[1].node).not.toBe(first(base.text,opts).decisions[1].node);
+  });
+  test('refuses size mismatches, low work budget, absent turn range and raises without river fallback',()=>{
+    const invalid=[
+      [base.text,{bet:4},'河牌实录动作或尺寸'],
+      [base.text,{ip:'7s7d'},'英雄底牌'],
+      [base.text,{oop:'AA KK QQ JJ TT',ip:'AKo AQo AJo ATo KQo',iterations:10_000},'工作量'],
+      [base.text.replace('Hero: calls $3','Hero: raises $3 to $6\nVillain: calls $3').replaceAll('$12','$18'),{},'不支持加注'],
+      [base.text.replace('Hero ($100 in chips)','Hero ($99 in chips)'),{},'剩余筹码相同'],
+    ];
+    for(const [text,params,reason] of invalid){
+      const a=first(text,{...opts,...params});
+      expect(a.status).toBe('unsupported');
+      expect(a.reason).toContain(reason);
+      expect(a.decisions).toBeUndefined();
+      expect(a.loss).toBeUndefined();
+    }
   });
 });
