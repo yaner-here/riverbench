@@ -2,6 +2,7 @@ import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {mountPractice} from '/practice.js';
 import {mountTreeStudy} from '/tree-study.js';
+import {mountTurnStudy} from '/turn-study.js';
 import {mountNavigation} from '/nav-ui.js';
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -51,6 +52,7 @@ function getNode(){return study.result?.nodes.find(a=>a.id===study.nodeId)??null
 const getStudy=()=>({result:study.result,config:study.config,street:study.street,node:getNode()});
 const practice=mountPractice($('#practice'),{api,getStudy});
 const treeStudy=mountTreeStudy($('#treeStudy'),{api,getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
+const turnStudy=mountTurnStudy($('#turnStudy'),{api,getConfig:()=>study.config??config()});
 let studyRoute='study', navApp=null;
 function page(view,sub){
   if(!$('[data-view="'+view+'"]'))view='study';
@@ -59,7 +61,7 @@ function page(view,sub){
   if(view==='study'){
     if(!study.mounted){study.mounted=true;renderStudy();loadStudy();}
     studyRoute=sub??'study';
-    if(studyRoute==='reports'){study.tab='reports';if(study.mode==='tree'){study.mode='cash';$('#preset').value='cash';}renderStudy();}
+    if(studyRoute==='reports'){study.tab='reports';if(study.mode==='tree'||study.mode==='turnTree'){study.mode='cash';$('#preset').value='cash';}renderStudy();}
     syncStudySection();
   }
   if(view==='practice'){
@@ -130,6 +132,7 @@ $('#preset').onchange=(ev)=>{
   study.mode=ev.target.value;$('#solver').hidden=study.mode!=='custom';study.paint='none';study.route={};study.terminal='';
   studyRoute='study';syncStudySection();
   if(study.mode==='tree'){treeStudy.open?.();return;}
+  if(study.mode==='turnTree'){turnStudy.open?.();return;}
   if(study.mode==='custom'&&study.config){
     solver.elements.pot.value=study.config.pot;solver.elements.bet.value=study.config.bet;
     solver.elements.oop.value=study.config.oop;solver.elements.ip.value=study.config.ip;
@@ -139,6 +142,7 @@ $('#preset').onchange=(ev)=>{
 $('#practiceFromStudy').onclick=()=>{page('practice');practice.fromStudy?.({start:true});};
 $('#settingsBtn').onclick=()=>{
   if(study.mode==='tree'){$('#treeStudy').querySelector('input')?.focus();return;}
+  if(study.mode==='turnTree'){$('#turnStudy').querySelector('input')?.focus();return;}
   if(study.mode!=='custom'){
     $('#preset').value='custom';$('#preset').dispatchEvent(new Event('change'));
   }else {solver.hidden=!solver.hidden;}
@@ -332,8 +336,9 @@ const planKey='rw-v3-study-plans', analysisLedgerKey='rw-v3-import-log';
 const plans=get(planKey);
 function syncStudySection(){
   const isAux=['plans','coaching','spot','guide'].includes(studyRoute);
-  $('#studyClassic').hidden=isAux||study.mode==='tree';
+  $('#studyClassic').hidden=isAux||study.mode==='tree'||study.mode==='turnTree';
   $('#treeStudy').hidden=isAux||study.mode!=='tree';
+  $('#turnStudy').hidden=isAux||study.mode!=='turnTree';
   $('#studyAux').hidden=!isAux;
   if(isAux)renderAux();
 }

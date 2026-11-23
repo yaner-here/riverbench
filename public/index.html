@@ -16,7 +16,7 @@
 </div><aside class="disclosure"><b>策略来源</b> 翻前至转牌用本地模型和启发式，非求解均衡。河牌在双人、单一下注尺寸、无加注的树上做 CFR。未接入原厂数据。</aside>
 </section>
 <section id="study" data-view="study" hidden>
-<header class="work-head"><div><p class="eyebrow">WORKBENCH / STUDY</p><h1>策略研究</h1></div><div class="toolbar"><label class="visually-hidden" for="preset">方案</label><select id="preset"><option value="cash">Cash · 6-max · 100 BB · BTN vs BB</option><option value="custom">自定义解决方案</option><option value="tree">自定义 · 多尺寸河牌</option></select><button id="settingsBtn" type="button">局面设置 ▾</button><button id="practiceFromStudy" type="button">练此节点</button></div></header>
+<header class="work-head"><div><p class="eyebrow">WORKBENCH / STUDY</p><h1>策略研究</h1></div><div class="toolbar"><label class="visually-hidden" for="preset">方案</label><select id="preset"><option value="cash">Cash · 6-max · 100 BB · BTN vs BB</option><option value="custom">自定义解决方案</option><option value="tree">自定义 · 多尺寸河牌</option><option value="turnTree">自定义 · 转河联合求解</option></select><button id="settingsBtn" type="button">局面设置 ▾</button><button id="practiceFromStudy" type="button">练此节点</button></div></header>
 <div id="studyClassic"><section class="panel rail-shell" aria-label="动作与街道">
 <div class="street-rail" id="streetRail"></div><div id="actionRail" class="action-rail"></div>
 <div class="rail-footer"><div id="board" class="cards"></div><span id="railInfo"></span></div>
@@ -30,7 +30,7 @@
 <p id="studyStatus" role="status" class="status"></p>
 <div class="study-grid"><article class="panel stage"><div class="panel-top"><div class="inline-tabs" id="studyTabs"><button data-study="strategy">策略</button><button data-study="ranges">范围</button><button data-study="breakdown">分解</button><button data-study="reports">报告</button></div><span class="badge" id="provBadge">本地模型</span></div>
 <div id="studyBody"></div></article>
-<aside class="panel detail"><div class="panel-top"><div class="inline-tabs" id="detailTabs"><button data-detail="overview">概览</button><button data-detail="table">组合表</button><button data-detail="equity">权益</button></div></div><div class="detail-pad" id="detailBody"></div></aside></div></div><section id="treeStudy" hidden></section><section id="studyAux" hidden></section>
+<aside class="panel detail"><div class="panel-top"><div class="inline-tabs" id="detailTabs"><button data-detail="overview">概览</button><button data-detail="table">组合表</button><button data-detail="equity">权益</button></div></div><div class="detail-pad" id="detailBody"></div></aside></div></div><section id="treeStudy" hidden></section><section id="turnStudy" hidden></section><section id="studyAux" hidden></section>
 </section>
 <section id="practice" data-view="practice" hidden></section>
 <section id="analyze" data-view="analyze" hidden>
@@ -52,5 +52,5 @@
 <article class="panel padded"><h2>摊牌权益</h2><form id="equity"><label>英雄底牌<input name="hero" value="As Kc" required></label><label>对手底牌<input name="villain" value="Qh Qd" required></label><label>已知公共牌<input name="board" value="Ts 7s 2h"></label><button class="primary">计算权益</button></form><div id="equityResult"></div><p class="muted">至少三张公共牌时精确枚举，更早时使用可重复的 Monte Carlo 抽样。平局按半个底池计。</p></article>
 <article class="panel padded"><h2>ICM 奖金权益</h2><form id="icm"><label>各玩家筹码<input name="stacks" value="50,30,20" required></label><label>奖金（从高到低）<input name="payouts" value="500,300,200" required></label><button class="primary">计算 ICM</button></form><div id="icmResult"></div><p class="muted">计算给定筹码和奖金的期望，不求解锦标赛下注策略。</p></article></div></section>
 </main>
-<footer class="shell footer"><span>RIVER WORKBENCH · 0.3</span><span>仅用于离线学习与赛后复盘。与 River Workbench 无关联。</span><span id="globalNote" role="status"></span></footer>
+<footer class="shell footer"><span>RIVER WORKBENCH · 0.4</span><span>仅用于离线学习与赛后复盘。与 River Workbench 无关联。</span><span id="globalNote" role="status"></span></footer>
 </body></html>

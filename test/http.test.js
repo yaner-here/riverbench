@@ -121,3 +121,30 @@ test('multi-size river endpoint reports valid raise actions and reuses the same 
     await rm(tmp,{recursive:true,force:true});
   }
 },10000);
+
+test('real turn-river API ignores synthetic-deck overrides, preserves called chips, and caches across identical configs',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'rw-turn-'));let app=null;
+  try{
+    app=await start(join(tmp,'research.sqlite'));
+    const cfg={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh 7s7d QsJs',ip:'AdKc 4s4d QhJh',turnBets:[6],riverBets:[8],iterations:120};
+    async function post(data){
+      const r=await fetch(app.url+'/api/solve-turn',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      return [r.status,await r.json()];
+    }
+    const [status,r]=await post({...cfg,riverDeck:[2]});
+    expect(status).toBe(200);expect(r.riverCandidates).toBe(48);expect(r.legalRiversPerMatchup).toEqual({min:44,max:44});
+    const by=new Map(r.nodes.map(n=>[n.id,n])),root=by.get(r.root);
+    const bet=by.get(root.actions.find(a=>a.key==='bet:6').child);
+    const chance=by.get(bet.actions.find(a=>a.key==='call').child);
+    expect(chance.kind).toBe('chance');expect(chance.pot).toBe(24);expect(chance.stack).toBe(24);
+    const next=by.get(chance.actions.find(x=>x.frequency>0).child);
+    expect(next.street).toBe('river');expect(next.kind).toBe('decision');expect(next.invested).toEqual([6,6]);
+    expect(next.actions.some(a=>a.key==='bet:8')).toBe(true);expect(r.cacheHit).toBe(false);
+    expect((await post(cfg))[1].cacheHit).toBe(true);
+    expect((await post({...cfg,board:'As As 7c 4h'}))[0]).toBe(400);
+    expect((await fetch(app.url+'/turn-study.js')).status).toBe(200);
+  }finally{
+    if(app)await app.stop();
+    await rm(tmp,{recursive:true,force:true});
+  }
+},10000);
