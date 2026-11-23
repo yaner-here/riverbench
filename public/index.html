@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="zh-CN">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="独立、离线的德州扑克河牌策略研究与训练。"><title>River Workbench · 扑克研究台</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
+<body>
+<header><div class="wrap head"><div class="brand"><span class="mark">♠</span><div>River Workbench<small>独立扑克研究台</small></div></div><span class="tag">离线运行 <i></i></span></div></header>
+<main class="wrap">
+<section class="intro"><p class="eyebrow">POKER STRATEGY LAB / 01</p><h1>从一个河牌局面开始。</h1><p>编辑双方范围，求解一个可验证的策略，再用同一策略训练和复盘。</p><span class="limit">支持：双人河牌 · 单一下注尺寸 · 不加注</span></section>
+<nav aria-label="功能" class="tabs"><button type="button" data-tab="study" aria-pressed="true">策略研究</button><button type="button" data-tab="train" aria-pressed="false">决策训练</button><button type="button" data-tab="report" aria-pressed="false">聚合统计</button><button type="button" data-tab="history" aria-pressed="false">牌谱复盘</button><button type="button" data-tab="tools" aria-pressed="false">权益与 ICM</button></nav>
+<p id="status" role="status">载入工作台…</p>
+<section data-view="study" class="layout">
+<aside class="panel"><p class="eyebrow">01 / SOLUTION BUILDER</p><h2>河牌求解器</h2>
+<form id="solver">
+<label>公共牌<input name="board" value="As Kd 7c 4h 2s" required></label>
+<div class="triple"><label>底池 BB<input name="pot" type="number" value="20" min="0.01" max="100000" step="any" required></label><label>有效筹码 BB<input name="stack" type="number" value="35" min="0.01" max="100000" step="any" required></label><label>下注 BB<input name="bet" type="number" value="15" min="0.01" step="any" required></label></div>
+<label>OOP 范围<textarea name="oop" rows="2" required>AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs</textarea></label>
+<label>IP 范围<textarea name="ip" rows="2" required>AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs</textarea></label>
+<p class="hint">组合如 AsKd；牌型如 AKo、AKs、77+；权重如 QJs:0.5。无后缀 AK 不代表两者，需分别写 AKs、AKo。</p>
+<div class="painting"><label>矩阵编辑目标<select id="paintTarget"><option value="none">关 · 点击查看策略</option><option value="oop">编辑 OOP</option><option value="ip">编辑 IP</option></select></label><label>写入权重<input id="paintWeight" type="number" value="1" min="0" max="1" step="0.1"></label></div>
+<label>迭代次数<input name="iterations" type="number" value="1600" min="20" max="10000" step="1" required></label>
+<details><summary>实验：节点频率锁定</summary><div class="triple two"><label>锁定节点<select name="lock"><option value="">关闭</option><option value="oop">OOP 首次行动</option><option value="ipAfterCheck">IP 面对过牌</option><option value="ipFacingBet">IP 面对下注</option><option value="oopFacingBet">OOP 过牌后面对下注</option></select></label><label>下注 / 跟注 %<input name="lockFreq" type="number" value="65" min="0" max="100" step="0.1"></label></div></details>
+<button class="accent" id="solveBtn">求解局面</button><button class="secondary" id="runDemo" type="button">恢复示例</button>
+</form></aside>
+<article class="panel"><div class="row"><div><p class="eyebrow">02 / RANGE EXPLORER</p><h2>策略矩阵</h2></div><select id="nodes" aria-label="决策节点" disabled></select></div><div id="board" class="board"></div><div class="legend"><span><i></i><b id="passive">过牌</b></span><span><i></i><b id="active">下注</b></span><span>灰格 = 此节点无已解组合</span></div><div id="matrix" class="matrix" aria-label="169 种起手牌"></div><div id="studyStats" class="facts"></div><div id="comboDetail"></div></article>
+</section>
+<section data-view="train" hidden>
+<div class="layout"><article class="panel"><p class="eyebrow">03 / DECISION DRILL</p><h2>单节点训练</h2><p class="hint">题目按最新求解策略中实际到达节点的组合权重抽取；评分看 EV 差，不把低频但等价的动作判错。</p>
+<label>练习节点<select id="trainNode"></select></label>
+<div id="drill" aria-live="polite"></div><button id="newDrill" type="button" class="accent">抽一题</button></article>
+<article class="panel"><p class="eyebrow">LOCAL JOURNAL</p><h2>练习记录</h2><div class="row"><select id="attemptFilter" aria-label="筛选偏差"><option value="all">全部</option><option value="loss">EV 损失超过 0.05 BB</option><option value="ok">EV 损失不超过 0.05 BB</option></select><button id="exportAttempts">导出 JSON</button></div><div id="attempts"></div></article></div></section>
+<section data-view="report" hidden><article class="panel"><p class="eyebrow">04 / LOCAL AGGREGATES</p><h2>已解局面统计</h2><p class="hint">仅统计当前浏览器已访问、同节点有实际到达权重的河牌局面。显示逐局频率与跨局等权平均，不是 River Workbench 的全翻牌报告。</p><label>比较节点<select id="reportNode"></select></label><div id="reportTable"></div></article></section>
+<section data-view="history" hidden><div class="layout"><article class="panel"><p class="eyebrow">05 / HAND HISTORY</p><h2>导入牌谱</h2><p class="hint">粘贴 PokerStars 样式英文牌谱，或加载本地 TXT。只在当前浏览器解析，不上传、不自动对照 GTO。</p><label>选择本地文件<input type="file" id="file" accept=".txt,text/plain"></label><label>牌谱原文<textarea id="historyInput" rows="13" placeholder="PokerStars Hand #123..."></textarea></label><button type="button" class="accent" id="parseHistory">解析牌谱</button><button type="button" class="secondary" id="sampleHistory">填入示例</button></article><article class="panel"><h2>动作时间线</h2><div id="parsed"></div></article></div></section>
+<section data-view="tools" hidden><div class="layout"><article class="panel"><p class="eyebrow">06 / SHOWDOWN EQUITY</p><h2>摊牌权益</h2>
+<form id="equity"><label>英雄底牌<input name="hero" value="As Kc" required></label><label>对手底牌<input name="villain" value="Qh Qd" required></label><label>已知公共牌<input name="board" value="Ts 7s 2h"></label><button class="accent">计算权益</button></form><div id="equityResult"></div><p class="hint">已知至少 3 张公共牌时精确枚举；更早街使用固定种子的模拟。平局按半个底池计。</p></article>
+<article class="panel"><p class="eyebrow">07 / TOURNAMENT ICM</p><h2>奖金权益</h2><form id="icm"><label>各玩家筹码<input name="stacks" value="50,30,20" required></label><label>奖金（从高到低）<input name="payouts" value="500,300,200" required></label><button class="accent">计算 ICM</button></form><div id="icmResult"></div><p class="hint">独立筹码模型的奖金期望，不用于求解锦标赛下注策略或赏金。</p></article></div></section>
+</main><footer class="wrap">仅用于离线研究和赛后复盘。非 River Workbench 官方产品，未使用其策略、品牌素材或服务。</footer></body></html>
