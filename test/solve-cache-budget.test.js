@@ -1,9 +1,9 @@
 import {Database} from 'bun:sqlite';
 import {expect,test} from 'bun:test';
-import {mkdtempSync,rmSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createSolveCache,parseCacheBudget,readSolveCacheStats} from '../src/solve-cache.ts';
+import {createSolveCache,parseCacheBudget,readSolveCacheStats,readSolveCacheFileSizes} from '../src/solve-cache.ts';
 
 const key=cfg=>new Bun.CryptoHasher('sha256').update(JSON.stringify(['fixture',cfg])).digest('hex');
 const value='你好';
@@ -54,7 +54,7 @@ test('oversized solve remains available without evicting; cap counts compressed 
   expect(readSolveCacheStats(path)).toEqual({rows:2,payloadBytes:budget,textRows:1,textBytes:len,zstdRows:1,zstdBytes:blobBytes});
   const stats=Bun.spawnSync([process.execPath,'scripts/cache-stats.ts'],{cwd:join(import.meta.dir,'..'),env:{...process.env,GTO_DB:path,GTO_CACHE_MAX_BYTES:String(budget)}});
   expect(stats.exitCode).toBe(0);
-  expect(JSON.parse(stats.stdout.toString())).toEqual({...readSolveCacheStats(path),maxBytes:budget});
+  expect(JSON.parse(stats.stdout.toString())).toEqual({...readSolveCacheStats(path),maxBytes:budget,files:readSolveCacheFileSizes(path)});
 }));
 
 test('byte cap is explicit and replaces the row limit; zero creates no new cached entries',()=>localDb(path=>{
@@ -71,4 +71,21 @@ test('byte cap is explicit and replaces the row limit; zero creates no new cache
   expect(parseCacheBudget('5368709120')).toBe(5368709120);
   for(const invalid of ['-1','1.5','','5 GiB','9007199254740992'])
     expect(()=>parseCacheBudget(invalid)).toThrow('GTO_CACHE_MAX_BYTES');
+}));
+
+test('physical lengths cover SQLite sidecars, disappearance, and private memory',()=>localDb(path=>{
+  seed(path,['legacy']);
+  const mainBytes=statSync(path).size;
+  expect(readSolveCacheFileSizes(path)).toEqual({mainBytes,journalBytes:0,walBytes:0,shmBytes:0,totalBytes:mainBytes});
+  writeFileSync(path+'-journal',Buffer.alloc(11));
+  writeFileSync(path+'-wal',Buffer.alloc(22));
+  writeFileSync(path+'-shm',Buffer.alloc(33));
+  expect(readSolveCacheFileSizes(path)).toEqual({mainBytes,journalBytes:11,walBytes:22,shmBytes:33,totalBytes:mainBytes+66});
+  rmSync(path+'-wal');rmSync(path);
+  expect(readSolveCacheFileSizes(path)).toEqual({mainBytes:null,journalBytes:11,walBytes:0,shmBytes:33,totalBytes:null});
+  expect(readSolveCacheFileSizes(':memory:')).toBeNull();
+  expect(readSolveCacheStats(':memory:')).toBeNull();
+  const stats=Bun.spawnSync([process.execPath,'scripts/cache-stats.ts'],{cwd:join(import.meta.dir,'..'),env:{...process.env,GTO_DB:':memory:'}});
+  expect(stats.exitCode).toBe(0);
+  expect(JSON.parse(stats.stdout.toString())).toMatchObject({rows:null,payloadBytes:null,files:null});
 }));

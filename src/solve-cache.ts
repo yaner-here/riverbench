@@ -1,4 +1,5 @@
 import {Database} from 'bun:sqlite';
+import {statSync} from 'node:fs';
 
 type StoredResult=string|Uint8Array;
 const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -13,13 +14,34 @@ export function parseCacheBudget(value:string|undefined){
   return limit;
 }
 
+const emptyUsage={rows:0,payloadBytes:0,textRows:0,textBytes:0,zstdRows:0,zstdBytes:0};
+
+function fileBytes(path:string){
+  try{return statSync(path).size;}
+  catch(e){
+    if((e as NodeJS.ErrnoException).code==='ENOENT')return null;
+    throw e;
+  }
+}
+
+/** Apparent file lengths; these separate stats are not an atomic filesystem snapshot. */
+export function readSolveCacheFileSizes(path:string){
+  if(path===':memory:')return null;
+  const mainBytes=fileBytes(path);
+  const journalBytes=fileBytes(path+'-journal')??0;
+  const walBytes=fileBytes(path+'-wal')??0;
+  const shmBytes=fileBytes(path+'-shm')??0;
+  return {mainBytes,journalBytes,walBytes,shmBytes,totalBytes:mainBytes===null?null:mainBytes+journalBytes+walBytes+shmBytes};
+}
+
 /** Read payloads only; indexes, free pages, WAL, and other tables are not counted. */
 export function readSolveCacheStats(path:string){
+  // Another process cannot observe the server's private :memory: connection.
+  if(path===':memory:')return null;
   const db=new Database(path,{readonly:true});
   try{
-    return db.query<{
-      rows:number;payloadBytes:number;textRows:number;textBytes:number;zstdRows:number;zstdBytes:number;
-    },[]>('SELECT COUNT(*) AS rows, COALESCE(SUM('+bytes+'),0) AS payloadBytes, '+
+    if(!db.query("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='solves'").get())return {...emptyUsage};
+    return db.query<typeof emptyUsage,[]>('SELECT COUNT(*) AS rows, COALESCE(SUM('+bytes+'),0) AS payloadBytes, '+
       "COUNT(CASE WHEN typeof(result)='text' THEN 1 END) AS textRows, COALESCE(SUM(CASE WHEN typeof(result)='text' THEN "+bytes+
       " END),0) AS textBytes, COUNT(CASE WHEN typeof(result)='blob' THEN 1 END) AS zstdRows, COALESCE(SUM(CASE WHEN typeof(result)='blob' THEN "+
       bytes+' END),0) AS zstdBytes FROM solves').get()!;
