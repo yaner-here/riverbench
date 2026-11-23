@@ -3,6 +3,7 @@ import {cards,cardText,grid} from '/poker.js';
 const base={board:'As Kd 7c 4h 2s',pot:20,stack:35,betSizes:'6.6,15',raiseSizes:'18,35',maxRaises:1,
   oop:'AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs',
   ip:'AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs',iterations:200};
+export const matrixEVStyle='.matrix .cell .rwt-cell-ev{inset:auto 2px 2px;font-size:clamp(7px,.75vw,11px);white-space:nowrap;text-align:right;overflow:hidden;text-overflow:ellipsis;color:#fff;opacity:1}';
 const css=`
 .rwt-config,.rwt-pad{padding:9px}.rwt-inputs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .rwt-toolbar,.rwt-crumbs,.rwt-actions{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.rwt-toolbar{justify-content:space-between}
@@ -15,7 +16,7 @@ const css=`
 .rwt-card small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:10px;color:var(--muted)}
 .rwt-solution{margin-top:8px}.rwt-scroll{max-height:480px;overflow:auto}.rwt-node-tab{margin:2px 0}
 .rwt-empty{padding:18px 9px;color:var(--muted)}.rwt-legend{font-size:11px;margin:5px 0;color:var(--muted)}
-.rwt-main .cell{aspect-ratio:1.29}.rwt-color{color:var(--rwt-color);font-weight:700}
+.rwt-main .cell{aspect-ratio:1.29}${matrixEVStyle}.rwt-color{color:var(--rwt-color);font-weight:700}
 @media(max-width:890px){.rwt-inputs{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:520px){.rwt-inputs,.rwt-lock-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 `;
@@ -48,19 +49,46 @@ export function mixGradient(probabilities,palette){
 export function aggregateClasses(hands,actionCount){
   const groups=new Map();
   for(const h of hands){
-    const c=groups.get(h.hand)??{reach:0,n:0,freq:new Float64Array(actionCount),ev:new Float64Array(actionCount),evReach:new Float64Array(actionCount),combos:[]};
+    const c=groups.get(h.hand)??{reach:0,n:0,freq:new Float64Array(actionCount),ev:new Float64Array(actionCount),evReach:new Float64Array(actionCount),mixedValue:0,missingMixedValue:false,combos:[]};
     c.n++;c.combos.push(h);
     if(h.reach>0){
       c.reach+=h.reach;
+      let mixed=0, mass=0;
       for(let i=0;i<actionCount;i++){
-        c.freq[i]+=h.reach*(h.frequencies?.[i]??0);
-        if(Number.isFinite(h.ev?.[i])){c.ev[i]+=h.reach*h.ev[i];c.evReach[i]+=h.reach;}
+        const f=h.frequencies?.[i], v=h.ev?.[i];
+        if(!Number.isFinite(f)||f<0)c.missingMixedValue=true;
+        else {
+          mass+=f;
+          c.freq[i]+=h.reach*f;
+          if(f>0){
+            if(Number.isFinite(v))mixed+=f*v;
+            else c.missingMixedValue=true;
+          }
+        }
+        if(Number.isFinite(v)){c.ev[i]+=h.reach*v;c.evReach[i]+=h.reach;}
       }
+      if(Math.abs(mass-1)>1e-6)c.missingMixedValue=true;
+      c.mixedValue+=h.reach*mixed;
     }
     groups.set(h.hand,c);
   }
   return groups;
 }
+// The policy and EV must be multiplied inside each combo, before reach weighting.
+export function matrixPolicyEV(group){
+  if(!(group?.reach>0)||group.missingMixedValue)return null;
+  const value=group.mixedValue/group.reach;
+  return Number.isFinite(value)?value:null;
+}
+const matrixNumber=new Intl.NumberFormat('en-US',{useGrouping:false,maximumFractionDigits:2});
+export function showMatrixPolicyEV(cell,label,group){
+  const value=matrixPolicyEV(group);
+  const displayed=value===null?'—':matrixNumber.format(value);
+  cell.append(e('small',displayed,'rwt-cell-ev'));
+  cell.title=(cell.title||label)+' · 策略 EV '+bb(value);
+  cell.setAttribute('aria-label',label+'，策略 EV '+bb(value));
+}
+export const matrixEVLegend='色带：各动作频率；数字：按组合到达权重与各自动作频率计算的策略 EV（BB）；— 表示无可定义值。';
 function table(headers,rows){
   if(!rows.length)return e('p','当前没有可显示的数据。','muted');
   const el=e('table',null,'data-table'), head=e('thead'), body=e('tbody');
@@ -192,8 +220,8 @@ export function mountTreeStudy(root,{api,getConfig,onPractice}={}){
       return;
     }
     const left=e('article',null,'panel'), right=e('aside',null,'panel');
-    const tabs=flex('inline-tabs',...['strategy','ranges','report'].map((id,i)=>{
-      const b=btn(['策略','范围','树报告'][i],()=>{tab=id;render();});b.setAttribute('aria-pressed',String(tab===id));return b;}));
+    const tabs=flex('inline-tabs',...['strategy','strategy-ev','ranges','report'].map((id,i)=>{
+      const b=btn(['策略','策略 + EV','范围','树报告'][i],()=>{tab=id;render();});b.setAttribute('aria-pressed',String(tab===id));return b;}));
     left.append(flex('panel-top',tabs,e('span','本地 CFR · 河牌','badge')));
     const hands=node.hands??[], grouped=aggregateClasses(hands,actions.length);
     if(tab==='report'){
@@ -208,22 +236,24 @@ export function mountTreeStudy(root,{api,getConfig,onPractice}={}){
       left.append(report);
     }else {
       const matrix=e('div',null,'matrix');matrix.setAttribute('aria-label','多尺寸河牌手牌矩阵');
+      const showEV=tab==='strategy-ev';
       const max=Math.max(...[...grouped.values()].map(x=>x.reach),1e-12);
       for(const label of grid){
         const hit=grouped.get(label), x=btn(label,()=>{hand=hand===label?null:label;search='';render();},'cell'+(hit?.reach?'':' empty'));
         x.setAttribute('aria-pressed',String(hand===label));
         const f=hit?.reach?Array.from(hit.freq,a=>a/hit.reach):[];
-        if(hit?.reach&&tab==='strategy'){
+        if(hit?.reach&&tab!=='ranges'){
           x.style.background=mixGradient(f,palette);
           x.title=label+' · '+actions.map((a,i)=>actionName(a)+' '+pct(f[i])).join(' / ');
         }else if(hit?.reach){
           const span=100*hit.reach/max;x.style.background='linear-gradient(90deg,#3f8d67 '+span+'%,#26382f '+span+'%)';x.title=label+' · 到达 '+pct(hit.reach);
         }
-        if(hit?.reach)x.append(e('small',tab==='ranges'?hit.n:(f.length>1?Math.round(f.slice(1).reduce((a,b)=>a+b,0)*100):'')));
+        if(showEV)showMatrixPolicyEV(x,label,hit);
+        else if(hit?.reach)x.append(e('small',tab==='ranges'?hit.n:(f.length>1?Math.round(f.slice(1).reduce((a,b)=>a+b,0)*100):'')));
         matrix.append(x);
       }
       const legend=flex('rwt-legend',...actions.map((a,i)=>{const t=e('span',actionName(a)+'　','rwt-color');t.style.setProperty('--rwt-color',palette[i]);return t;}));
-      left.append(flex('rwt-pad',legend,matrix));
+      left.append(flex('rwt-pad',legend,...(showEV?[e('p',matrixEVLegend,'rwt-legend')]:[]),matrix));
     }
     right.append(flex('panel-top',e('strong',hand?hand+' · 组合详情':'组合详情'),e('span','各动作 EV','badge')));
     const rows=hands.filter(x=>(!hand||x.hand===hand)&&(!search||x.combo.toLowerCase().includes(search)||x.hand.toLowerCase().includes(search)));

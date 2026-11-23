@@ -1,10 +1,11 @@
 import {cards,cardText,grid} from '/poker.js';
-import {aggregateClasses,mixGradient} from '/tree-study.js';
+import {aggregateClasses,mixGradient,showMatrixPolicyEV,matrixEVLegend,matrixEVStyle} from '/tree-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
 
 const defaults={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh, QsJs, 7h7d',ip:'AdKc, QhJh, 4s4d',turnBets:'6',turnRaises:'',turnMaxRaises:0,riverBets:'8',riverRaises:'',riverMaxRaises:0,iterations:320};
 
 const stylesheet=`
+${matrixEVStyle}
 .rw-turn-form{padding:11px}.rw-turn-form h3,.rw-turn-rail h3{margin:4px 0}.rw-turn-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.rw-turn-fields.three{grid-template-columns:repeat(3,minmax(0,1fr))}.rw-turn-top,.rw-turn-crumb,.rw-turn-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}.rw-turn-top{justify-content:space-between}.rw-turn-actions button{border-top:3px solid var(--rw-turn-color);text-align:left;font-size:12px}.rw-turn-actions button small{display:block;color:var(--muted)}.rw-turn-crumb button{padding:3px 7px;font-size:11px}.rw-turn-rail{margin:8px 0;padding:8px}.rw-turn-body .panel{padding:7px}.rw-turn-status{min-height:1.2em;margin:5px 0}.rw-turn-picks{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px;margin:8px 0}.rw-turn-picks button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;font-size:13px;padding:3px}.rw-turn-picks button small{font-size:10px;white-space:nowrap}.rw-turn-picks button.red{color:#f5ac9c}.rw-turn-picks button:disabled{opacity:.5}.rw-turn-empty{padding:12px;margin:8px 0}
 @media(max-width:690px){.rw-turn-fields,.rw-turn-fields.three{grid-template-columns:repeat(2,minmax(0,1fr))}.rw-turn-picks{grid-template-columns:repeat(7,minmax(0,1fr))}}
 `;
@@ -106,7 +107,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice}={}){
     tag('p','尺寸表示本街承诺总额。空白表示无候选尺寸，河牌深度随转牌动作变化。双人、无抽水、限制尺寸，使用真实牌堆机会节点。宽范围计算量很大，建议先用小范围示例。','muted'),
     submit,message);
   root.replaceChildren(form,surface);
-  let ready=null, byId=new Map(), path=[], selected=null, token=0, postVisible=false, hero=0;
+  let ready=null, byId=new Map(), path=[], selected=null, token=0, postVisible=false, hero=0, showEV=false;
   form.onsubmit=async(ev)=>{
     ev.preventDefault();const request=++token;
     const old=ready;
@@ -137,8 +138,10 @@ export function mountTurnStudy(root,{api,getConfig,onPractice}={}){
       const klass=ag.get(key), w=klass?.reach??0;
       const b=button(key,()=>{selected=selected===key?null:key;render();},'cell'+(w>0?'':' empty'));
       b.setAttribute('aria-pressed',String(selected===key));
-      if(w>0)b.style.background=mixGradient(Array.from(klass.freq,x=>x/w),colors);
-      b.title=w>0?key+' · '+klass.n+' 个组合':key+' · 无到达权重';
+      const f=w>0?Array.from(klass.freq,x=>x/w):[];
+      if(w>0)b.style.background=mixGradient(f,colors);
+      b.title=w>0?key+' · '+n.actions.map((a,i)=>formatAction(a)+' '+factor(f[i])).join(' / '):key+' · 无到达权重';
+      if(showEV)showMatrixPolicyEV(b,key,klass);
       table.append(b);
     }
     return table;
@@ -151,7 +154,11 @@ export function mountTurnStudy(root,{api,getConfig,onPractice}={}){
     const key=selected, rows=(n.hands??[]).filter(h=>!key||h.hand===key)
       .slice().sort((a,b)=>b.reach-a.reach);
     const left=tag('article',null,'panel'),right=tag('aside',null,'panel');
-    left.append(tag('h3',street(n.street)+'策略矩阵'),tabs,matrix(n,colors));
+    const modes=div('inline-tabs',...[false,true].map(ev=>{
+      const b=button(ev?'策略 + EV':'策略',()=>{showEV=ev;render();});
+      b.setAttribute('aria-pressed',String(showEV===ev));return b;
+    }));
+    left.append(tag('h3',street(n.street)+'策略矩阵'),modes,tabs,...(showEV?[tag('p',matrixEVLegend,'rwt-legend')]:[]),matrix(n,colors));
     right.append(tag('h3',key?key+' 的具体组合':'具体组合'),tag('p','动作单元格：策略频率 / 条件 EV。到达权重是从本次求解根节点计算。','muted'),
       rows.length?tbody(['组合','到达',...n.actions.map(formatAction)],rows.slice(0,120).map(h=>[h.combo,factor(h.reach),...n.actions.map((_,i)=>factor(h.frequencies?.[i])+' / '+chip(h.ev?.[i]))])):tag('p','此节点或选中牌型没有可显示组合。','muted'));
     if(rows.length>120)right.append(tag('p','显示到达权重最高的 120 个组合；可在矩阵中选牌型。','muted'));

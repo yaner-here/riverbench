@@ -1,0 +1,99 @@
+import {test,expect} from 'bun:test';
+import {pathToFileURL} from 'node:url';
+import {mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {solveTurn} from '../src/solver-turn.js';
+import {solveTree} from '../src/solver-tree.js';
+
+const dir=await mkdtemp(join(tmpdir(),'rw-study-matrix-'));
+let aggregateClasses,matrixPolicyEV,mountTreeStudy,mountTurnStudy;
+try{
+  for(const name of ['tree-study.js','turn-study.js','turn-session-engine.js']){
+    const source=await Bun.file(new URL('../public/'+name,import.meta.url)).text();
+    await Bun.write(join(dir,name),source
+      .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href))
+      .replace("'/tree-study.js'","'./tree-study.js'")
+      .replace("'/turn-session-engine.js'","'./turn-session-engine.js'"));
+  }
+  ({aggregateClasses,matrixPolicyEV,mountTreeStudy}=await import(join(dir,'tree-study.js')));
+  ({mountTurnStudy}=await import(join(dir,'turn-study.js')));
+}finally{await rm(dir,{recursive:true,force:true});}
+
+test('class EV weights at the combo level, handles zero, and never imputes an unavailable played action',()=>{
+  const A={hand:'AKs',reach:3,frequencies:[1,0],ev:[0,null]};
+  const B={hand:'AKs',reach:1,frequencies:[0.25,0.75],ev:[-8,8]};
+  const Z={hand:'AKs',reach:0,frequencies:[1,0],ev:null};
+  const value=(...rows)=>matrixPolicyEV(aggregateClasses(rows,2).get('AKs'));
+  expect(value(A,B,Z)).toBe(1);
+  expect(value(A)).toBe(0);
+  expect(value(Z)).toBeNull();
+  expect(value(A,{...B,ev:[-8,null]})).toBeNull();
+  expect(value(A,{...B,frequencies:[0,0]})).toBeNull();
+});
+
+class FakeNode{
+  constructor(tag){
+    this.tag=tag;this.children=[];this.attrs={};this.text='';this.title='';
+    this.style={setProperty(){}};this.classList={toggle(){}};
+  }
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  set textContent(v){this.text=String(v);this.children=[];}
+  get textContent(){return this.text+this.children.map(c=>c.textContent).join('');}
+  setAttribute(k,v){this.attrs[k]=v;}
+  get elements(){return Object.fromEntries(all(this,n=>n.name).map(n=>[n.name,n]));}
+}
+const all=(root,fn)=>[...(fn(root)?[root]:[]),...root.children.flatMap(c=>all(c,fn))];
+const first=(root,f)=>all(root,f)[0];
+const named=(root,label)=>first(root,n=>n.tag==='button'&&n.textContent===label);
+const cell=(root,label)=>first(root,n=>n.className?.split(' ').includes('cell')&&n.text===label);
+async function withDOM(run){
+  const prev={document:globalThis.document,FormData:globalThis.FormData,Node:globalThis.Node};
+  const head=new FakeNode('head');
+  globalThis.document={head,createElement:t=>new FakeNode(t),querySelector:s=>first(head,n=>'#'+n.id===s)};
+  globalThis.FormData=class{constructor(form){this.fields=form.elements;}get(k){return this.fields[k]?.value??null;}};
+  globalThis.Node=FakeNode;
+  try{await run(new FakeNode('main'));}finally{Object.assign(globalThis,prev);}
+}
+function switchBoth(root,label){
+  cell(root,label).onclick();
+  const band=cell(root,label).style.background;
+  expect(band).toMatch(/^linear-gradient/);
+  expect(cell(root,label).attrs['aria-pressed']).toBe('true');
+  expect(cell(root,label).attrs['aria-label']).toBeUndefined();
+  named(root,'策略 + EV').onclick();
+  expect(named(root,'策略 + EV').attrs['aria-pressed']).toBe('true');
+  expect(cell(root,label).attrs['aria-pressed']).toBe('true');
+  expect(cell(root,label).style.background).toBe(band);
+  expect(cell(root,label).attrs['aria-label']).toMatch(/策略 EV -?[\d.]+ BB/);
+  expect(cell(root,'AA').children[0].textContent).toBe('—');
+  named(root,'策略').onclick();
+  expect(cell(root,label).attrs['aria-pressed']).toBe('true');
+  expect(cell(root,label).attrs['aria-label']).toBeUndefined();
+}
+
+test('river Study keeps selected combo and non-root action path when toggling EV',()=>withDOM(async root=>{
+  mountTreeStudy(root,{api:async(_,cfg)=>solveTree({...cfg,oop:'AhKh',ip:'QsJs',iterations:20})});
+  const form=first(root,n=>n.tag==='form');
+  await form.onsubmit({preventDefault(){}});
+  first(root,n=>n.title==='进入 r.0').onclick();
+  const node=first(root,n=>n.className==='rwt-crumbs').textContent;
+  switchBoth(root,'QJs');
+  expect(first(root,n=>n.className==='rwt-crumbs').textContent).toBe(node);
+  expect(root.textContent).toContain('QJs · 组合详情');
+}));
+
+test('joint Study keeps river card, actions and selected hand when toggling EV',()=>withDOM(async root=>{
+  mountTurnStudy(root,{api:async(_,cfg)=>solveTurn({...cfg,oop:'AhKh',ip:'QsJs',turnBets:[],iterations:20})});
+  const form=first(root,n=>n.tag==='form');
+  await form.onsubmit({preventDefault(){}});
+  for(let i=0;i<2;i++)first(first(root,n=>n.className==='rw-turn-actions'),n=>n.tag==='button'&&n.text.startsWith('过牌')).onclick();
+  const river=first(root,n=>n.tag==='button'&&n.attrs['aria-label']?.startsWith('发出 ')&&!n.disabled);
+  river.onclick();
+  const path=first(root,n=>n.className==='rw-turn-crumb').textContent;
+  switchBoth(root,'AKs');
+  expect(first(root,n=>n.className==='rw-turn-crumb').textContent).toBe(path);
+  expect(root.textContent).toContain('河牌策略矩阵');
+  expect(root.textContent).toContain('AKs 的具体组合');
+}));
