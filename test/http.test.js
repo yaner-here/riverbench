@@ -148,3 +148,33 @@ test('real turn-river API ignores synthetic-deck overrides, preserves called chi
     await rm(tmp,{recursive:true,force:true});
   }
 },10000);
+
+test('path-conditioned posterior API keeps compatible pairs, supports a filtered trace and full sampling',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'rw-posterior-'));let app=null;
+  try{
+    app=await start(join(tmp,'research.sqlite'));
+    async function post(route,data){
+      const r=await fetch(app.url+'/api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+      expect(r.status).toBe(200);return r.json();
+    }
+    const config={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh QsJs',ip:'AdKc QhJh',turnBets:[6],riverBets:[8],iterations:100};
+    const solution=await post('solve-turn',config), nodes=new Map(solution.nodes.map(n=>[n.id,n]));
+    const bet=nodes.get(nodes.get(solution.root).actions.find(a=>a.key==='bet:6').child);
+    const call=nodes.get(bet.actions.find(a=>a.key==='call').child);
+    const arc=call.actions.find(a=>a.card==='Ah');
+    const result=await post('turn-posterior',{config,nodeId:arc.child,pair:{oop:'AhKh',ip:'QhJh'},oop:'QsJs',sample:0.99,limit:1});
+    expect(result.reach).toBeCloseTo(nodes.get(arc.child).reach,12);
+    expect(result.path.map(a=>a.key)).toEqual(['bet:6','call','deal:Ah']);
+    expect(result.traced.steps.at(-1).factor).toBe(0);
+    expect(result.traced.steps.at(-1).reason).toBe('blocked-card');
+    expect(result.sampled.oop).toBe('QsJs');
+    expect(result.rows[0].oop).toBe('QsJs');
+    expect(result.marginals.oop.find(x=>x.combo==='QsJs').probability).toBeCloseTo(1,12);
+    expect(result.marginals.ip.reduce((x,m)=>x+m.probability,0)).toBeCloseTo(1,12);
+    expect((await fetch(app.url+'/turn-session-engine.js')).status).toBe(200);
+    expect((await fetch(app.url+'/turn-session-ui.js')).status).toBe(200);
+  }finally{
+    if(app)await app.stop();
+    await rm(tmp,{recursive:true,force:true});
+  }
+},10000);

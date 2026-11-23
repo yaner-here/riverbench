@@ -5,6 +5,7 @@ import {normalize,solve,version} from './solver.js';
 import {equity,icm} from './poker.js';
 import {solveTree,normalizeTree,version as treeVersion} from './solver-tree.js';
 import {solveTurn,normalizeTurn,version as turnVersion} from './solver-turn.js';
+import {turnPosterior} from './turn-posterior.js';
 import {studyStreet} from './street.js';
 import {analyzeHistory,analyzerSample} from './analyzer.js';
 const root=join(import.meta.dir,'../public');
@@ -22,7 +23,7 @@ const server=Bun.serve({
   async fetch(req){
     const {pathname}=new URL(req.url);
     if(req.method==='POST'){
-      if(![ '/api/solve','/api/solve-tree','/api/solve-turn','/api/equity','/api/icm', '/api/study', '/api/analyze' ].includes(pathname))return json({error:'未找到该接口。'},404);
+      if(![ '/api/solve','/api/solve-tree','/api/solve-turn','/api/turn-posterior','/api/equity','/api/icm', '/api/study', '/api/analyze' ].includes(pathname))return json({error:'未找到该接口。'},404);
       try{
         if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return json({error:'拒绝跨站请求。'},403);
         const data=await req.json();
@@ -31,12 +32,15 @@ const server=Bun.serve({
         if(pathname==='/api/analyze')return json(analyzeHistory(data));
         if(pathname==='/api/equity')return json(equity(data));
         if(pathname==='/api/icm')return json({awards:icm(data)});
-        const tree=pathname==='/api/solve-tree', turn=pathname==='/api/solve-turn';
-        const cfg=(turn?normalizeTurn:tree?normalizeTree:normalize)(data), key=new Bun.CryptoHasher('sha256').update(JSON.stringify([turn?turnVersion:tree?treeVersion:version,cfg])).digest('hex');
+        const posterior=pathname==='/api/turn-posterior';
+        const tree=pathname==='/api/solve-tree', turn=pathname==='/api/solve-turn'||posterior;
+        const cfg=(turn?normalizeTurn:tree?normalizeTree:normalize)(posterior?data.config:data), key=new Bun.CryptoHasher('sha256').update(JSON.stringify([turn?turnVersion:tree?treeVersion:version,cfg])).digest('hex');
         const prev=solveQuery.get(key);
-        if(prev)return json({...JSON.parse(prev.result),cacheHit:true});
-        const result=(turn?solveTurn:tree?solveTree:solve)(cfg);save.run(key,JSON.stringify(result),Date.now());trim.run();
-        return json({...result,cacheHit:false});
+        let result;
+        if(prev)result=JSON.parse(prev.result);
+        else{result=(turn?solveTurn:tree?solveTree:solve)(cfg);save.run(key,JSON.stringify(result),Date.now());trim.run();}
+        if(posterior)return json(turnPosterior(result,data.nodeId,{limit:data.limit,oop:data.oop,ip:data.ip,pair:data.pair,sample:data.sample}));
+        return json({...result,cacheHit:!!prev});
       }catch(e){return json({error:e.message??'请求失败。'},400);}
     }
     if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'不支持此请求方式。'},405);

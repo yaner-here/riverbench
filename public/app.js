@@ -3,6 +3,7 @@ import {parseHistory} from '/history.js';
 import {mountPractice} from '/practice.js';
 import {mountTreeStudy} from '/tree-study.js';
 import {mountTurnStudy} from '/turn-study.js';
+import {mountTurnSession} from '/turn-session-ui.js';
 import {mountNavigation} from '/nav-ui.js';
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
@@ -50,9 +51,12 @@ const samplePostflop={flop:{pot:5.5,bet:2.25},turn:{pot:10,bet:5.5},river:{pot:2
 const cache=new Map(), stored=get('rw-v2-reports');
 function getNode(){return study.result?.nodes.find(a=>a.id===study.nodeId)??null;}
 const getStudy=()=>({result:study.result,config:study.config,street:study.street,node:getNode()});
-const practice=mountPractice($('#practice'),{api,getStudy});
+const practice=mountPractice($('#classicPractice'),{api,getStudy});
+const live=mountTurnSession($('#livePractice'),{onExit:()=>page('practice','trainer')});
 const treeStudy=mountTreeStudy($('#treeStudy'),{api,getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
-const turnStudy=mountTurnStudy($('#turnStudy'),{api,getConfig:()=>study.config??config()});
+const turnStudy=mountTurnStudy($('#turnStudy'),{api,getConfig:()=>study.config??config(),onPractice:async payload=>{
+  await live.open(payload);page('practice','connected');
+}});
 let studyRoute='study', navApp=null;
 function page(view,sub){
   if(!$('[data-view="'+view+'"]'))view='study';
@@ -66,6 +70,12 @@ function page(view,sub){
   }
   if(view==='practice'){
     practice.sync?.();if(!study.mounted){study.mounted=true;loadStudy();}
+    const liveMode=sub==='connected'||sub==='tree-history';
+    $('#livePractice').hidden=!liveMode;
+    $('#classicPractice').hidden=liveMode;
+    $('#returnLiveButton').hidden=!live.hasActive?.()||sub==='connected';
+    $('#liveHistoryButton').hidden=sub==='tree-history';
+    if(sub==='tree-history')live.showHistory?.();
     const lane={trainer:'drill',range:'range',sessions:'sessions',stats:'stats',drills:'presets',hands:'hands'}[sub];
     if(lane)practice.open?.(lane);
     if(sub==='guide')status('#globalNote','训练指南：选择街道与节点，出题后作答；连续练习会保留底牌但不推演下注路线。');
@@ -81,6 +91,8 @@ function page(view,sub){
   if(location.hash!==route)history.replaceState(null,'',route);
 }
 $$('[data-page]').forEach(x=>x.onclick=()=>page(x.dataset.page));
+$('#liveHistoryButton').onclick=()=>page('practice','tree-history');
+$('#returnLiveButton').onclick=()=>page('practice','connected');
 addEventListener('hashchange',()=>page(...location.hash.slice(1).split('/')));
 $$('[data-game]').forEach(x=>x.onclick=()=>{
   if(x.dataset.game==='plo'){status('#globalNote','PLO 尚未实现；当前只提供德州扑克。',true);return;}

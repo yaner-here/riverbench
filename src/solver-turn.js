@@ -1,7 +1,7 @@
 import {cards,parseRange,score,cardText,handClass} from './poker.js';
 import {buildTurnTree} from './turn-tree.js';
 
-export const version='turn-river-joint-cfr-1';
+export const version='turn-river-joint-cfr-2';
 const LIMIT=70e6;
 const MAX_ROWS=160000;
 const compatible=(a,b)=>a.a!==b.a&&a.a!==b.b&&a.b!==b.a&&a.b!==b.b;
@@ -201,10 +201,11 @@ export function solveTurn(raw,{riverDeck}={}){
     const label=(street==='turn'?'转牌':'河牌')+' · '+sign;
     const hands=ranges[actor].flatMap((h,k)=>{
       const cf=n.cfReach[k],w=n.actualReach[k],st=k*n.nk;
-      if(cf<=1e-15)return [];
-      const frequencies=Array.from(n.p.subarray(st,st+n.nk)), eIdx=q*n.H+k;
+      const eIdx=q*n.H+k;
+      if(!(eqW[actor][eIdx]>0))return [];
+      const frequencies=Array.from(n.p.subarray(st,st+n.nk));
       for(let a=0;a<n.nk;a++)totals[a]+=w*frequencies[a];
-      return [{combo:asCombo(h),hand:handClass(h.a,h.b),reach:w,frequencies,ev:Array.from(n.ev.subarray(st,st+n.nk),x=>x/cf),equity:eq[actor][eIdx]/eqW[actor][eIdx]}];
+      return [{combo:asCombo(h),hand:handClass(h.a,h.b),reach:w,frequencies,ev:cf>0?Array.from(n.ev.subarray(st,st+n.nk),x=>x/cf):null,counterfactualReach:cf,equity:eq[actor][eIdx]/eqW[actor][eIdx]}];
     });
     return {...common,title:label,actions:n.actions.map((a,k)=>({...a,frequency:reach?totals[k]/reach:null})),hands};
   });

@@ -1,0 +1,273 @@
+import {cards,cardText} from '/poker.js';
+import {startSession,playSession,sessionView} from '/turn-session-engine.js';
+
+const HISTORY_KEY='rw-v05-turn-sessions';
+const FEEDBACK_KEY='rw-v05-turn-feedback';
+const style=`
+.rws-shell{width:min(1190px,100%);margin:auto;color:#f0f3f0}
+.rws-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0 11px;padding:10px 14px;border:1px solid #333b39;border-radius:6px;background:#1d2221}
+.rws-head h2,.rws-main h3{margin:0;font-size:17px}.rws-kicker{margin:0 0 2px;color:#a5b3ab;font:600 10px/1.3 ui-monospace,monospace;letter-spacing:.12em}
+.rws-toolbar,.rws-actions,.rws-cards{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.rws-toolbar{justify-content:flex-end}.rws-toolbar .rws-stop{border-color:#5b3c3c;background:#432a2a}
+.rws-main{display:grid;grid-template-columns:minmax(0,1fr) 292px;align-items:start;gap:10px}
+.rws-pane,.rws-side{padding:12px;background:#1d2221;border:1px solid #333b39;border-radius:6px;min-width:0}
+.rws-table{margin:9px auto 13px;position:relative;display:grid;place-items:center;text-align:center;padding:13px;min-height:350px;border:9px solid #121a18;border-radius:39% / 31%;background:radial-gradient(ellipse at center,#31564c,#223e36 65%,#182d27);box-shadow:inset 0 0 0 2px #63756b,0 0 0 1px #3d4e45}
+.rws-seat{display:grid;place-items:center;gap:4px;color:#c9d7d0;font-size:12px}.rws-seat strong{font-size:14px;color:#eaf5ee}.rws-seat.active strong{border:1px solid #97e1b5;border-radius:4px;padding:2px 6px;color:#bce8c9}
+.rws-cards{justify-content:center;gap:4px}.rws-card{display:grid;place-items:center;width:34px;height:43px;background:#eee;color:#18231e;border-radius:4px;font-size:17px;font-weight:800;box-shadow:0 1px 3px #121a19}.rws-card.red{color:#a52e42}.rws-card.back{color:#b8c9be;background:linear-gradient(130deg,#5a7266,#33483e);border:1px solid #829185}.rws-card.empty{background:#1a322b70;color:#9ead9f;box-shadow:none;border:1px dashed #65776d}
+.rws-fact{display:inline-block;margin:5px 0 0;padding:3px 6px;border-radius:4px;color:#c8ddd0;background:#253b32;font-size:12px}
+.rws-actions{justify-content:center;min-height:40px}.rws-actions button{font-size:13px;font-weight:700;min-width:75px;padding:7px 11px;border-top:3px solid var(--rws-action,#516b60)}
+.rws-actions button[data-action=fold]{--rws-action:#5277a3}.rws-actions button[data-action=call],.rws-actions button[data-action=check]{--rws-action:#53a986}.rws-actions button[data-action=raise],.rws-actions button[data-action=bet]{--rws-action:#b05250}
+.rws-meta,.rws-small{font-size:12px;color:#a9b7ae}.rws-alert{font-size:13px;color:#ffcbab;margin:7px 0}.rws-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}.rws-counts>div{background:#26322d;border-radius:5px;padding:6px}.rws-counts strong{display:block;font-size:15px;color:#bef0cc}
+.rws-feedback,.rws-last{margin:8px 0;padding:8px;background:#253630;border-radius:4px}.rws-timeline{display:grid;gap:5px;align-content:start;max-height:390px;overflow:auto}.rws-event{display:flex;justify-content:space-between;gap:8px;padding:5px 6px;border-bottom:1px solid #404b45;font-size:12px}.rws-event b{font-weight:650;color:#d3e8d9}
+.rws-modal-back{position:fixed;z-index:30;inset:0;display:grid;place-items:center;padding:12px;background:#090d0cc2;backdrop-filter:blur(3px)}
+.rws-modal{width:min(680px,100%);max-height:90vh;overflow:auto;padding:17px;border:1px solid #4a5952;background:#222925;border-radius:9px;box-shadow:0 12px 56px #000b}.rws-modal h2{font-size:20px;margin:0 0 4px}.rws-modal .rws-toolbar{margin-top:9px}.rws-settings-nav{display:flex;gap:4px;flex-wrap:wrap;margin:11px 0}.rws-settings-nav button[aria-pressed=true]{color:#beeccf;border-color:#81b497}
+.rws-history-row{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px;padding:6px;border-bottom:1px solid #404b45;font-size:12px}.rws-history-row[aria-current=true]{background:#32463b}.rws-history-list{min-height:105px;max-height:190px;overflow:auto}.rws-history-detail{margin-top:10px}.rws-history-detail details{margin:5px 0;padding:7px;border:1px solid #404b45;border-radius:4px}.rws-history-detail summary{cursor:pointer}.rws-setting-pairs{display:grid;grid-template-columns:minmax(120px,1fr) minmax(180px,2fr);gap:4px;font-size:13px}.rws-setting-pairs>*{padding:5px 3px;border-bottom:1px solid #404b45}.rws-off{color:#b9a594}
+@media(max-width:760px){.rws-main{grid-template-columns:1fr}.rws-table{min-height:284px}.rws-head{align-items:flex-start}.rws-toolbar{justify-content:flex-start}.rws-history-row{grid-template-columns:1fr auto}.rws-setting-pairs{grid-template-columns:minmax(85px,1fr) minmax(140px,2fr)}}
+`;
+const el=(t,v,c)=>{const x=document.createElement(t);if(v!=null)x.textContent=String(v);if(c)x.className=c;return x;};
+const div=(c,...xs)=>{const x=el('div',null,c);x.append(...xs);return x;};
+const button=(v,fn,c)=>{const b=el('button',v,c);b.type='button';b.onclick=fn;return b;};
+const pct=x=>Number.isFinite(x)?(100*x).toFixed(1)+'%':'—';
+const money=(x,n=2)=>Number.isFinite(x)?x.toFixed(n)+' BB':'—';
+const suite={s:'♠',h:'♥',d:'♦',c:'♣'};
+const actor=x=>x===0?'OOP':x===1?'IP':'公共发牌';
+const stage=x=>x==='river'?'河牌':'转牌';
+const opts=['Game','Board','Hands','Modes','Display'];
+function cardList(value){
+  try{return cards(Array.isArray(value)?value.join(' '):String(value??'')).map(cardText);}catch{return [];}
+}
+function drawCards(list,fill=0,type='empty'){
+  return div('rws-cards',...list.map(c=>el('span',c[0]+suite[c[1]],'rws-card'+(/[hd]$/.test(c)?' red':''))),...Array.from({length:fill},()=>el('span',type==='back'?'?':'','rws-card '+type)));
+}
+function stored(){
+  try{const v=JSON.parse(localStorage.getItem(HISTORY_KEY));return Array.isArray(v)?v:[];}catch{return [];}
+}
+function saveRecords(records){
+  try{localStorage.setItem(HISTORY_KEY,JSON.stringify(records));return true;}catch{return false;}
+}
+function startMode(){
+  try{return localStorage.getItem(FEEDBACK_KEY)==='manual'?'manual':'instant';}catch{return 'instant';}
+}
+export function summarizeTurnSessions(hands){
+  let decisions=0,rated=0,evLoss=0,complete=0,realized=0;
+  for(const hand of hands){
+    if(hand.done){complete++;if(Number.isFinite(hand.payoff))realized+=hand.payoff;}
+    for(const ev of hand.events??[]){
+      if(!ev.hero)continue;
+      decisions++;
+      if(Number.isFinite(ev.loss)){rated++;evLoss+=Math.max(0,ev.loss);}
+    }
+  }
+  return {decisions,rated,evLoss,complete,realized};
+}
+export function mountTurnSession(root,{onExit,random=Math.random}={}){
+  if(!document.querySelector('#rws-turn-style')){
+    const node=el('style',style);node.id='rws-turn-style';document.head.append(node);
+  }
+  let context=null,state=null,meta=null,hands=[],overlay=null,feedback=startMode(),revealed=false,tab='Game',historyId=null,returnOverlay=null,error='',drawing=false,drawEpoch=0;
+  let records=stored();
+  const done=s=>!!s?.result;
+  function viewOf(s){
+    const v=sessionView({solution:context.solution,session:s});
+    const settlement=v.result?(v.result.reason==='fold'?'弃牌':v.result.winner==null?'摊牌平局':'摊牌'):'未结算';
+    return {...v,villainCards:v.opponentCards??[],stacks:v.result?.afterStacks??v.stacks,pot:v.result?.finalPot??v.pot,
+      settlement,payoff:v.result?.payoff,node:{street:v.street,actions:v.actions}};
+  }
+  function events(s){
+    const v=viewOf(s), combo=cards(v.heroCards.join(' ')).sort((a,b)=>a-b).map(cardText).join('');
+    return v.history.map(x=>{
+      const hero=x.actor===v.hero, card=x.actor===null?x.key.replace(/^deal:/,''):null;
+      const n=hero?context.solution.nodes.find(n=>n.id===x.nodeId):null;
+      const hand=n?.hands.find(h=>h.combo===combo);
+      const choices=hand?n.actions.map((a,i)=>({label:a.label,frequency:hand.frequencies[i],ev:hand.ev?.[i]})):[];
+      return {...x,hero,card,bestEv:x.bestEV,choices};
+    });
+  }
+  function extract(s){
+    const v=viewOf(s);
+    return {heroCards:v.heroCards,board:v.board,opponentCards:v.villainCards,events:events(s),done:done(s),settlement:v.settlement,payoff:v.payoff};
+  }
+  function snapshot(status){
+    if(!meta)return null;
+    const list=[...hands,...(state?[extract(state)]:[])];
+    return {...meta,status,updatedAt:new Date().toISOString(),hands:list,...summarizeTurnSessions(list)};
+  }
+  function persist(status){
+    const item=snapshot(status);if(!item)return;
+    const other=new Map([...records,...stored()].map(x=>[x.id,x]));other.delete(item.id);
+    records=[item,...[...other.values()].sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)))].slice(0,48);
+    if(!saveRecords(records))error='浏览器无法写入本地存储；记录暂保存在当前页面。';
+  }
+  function createHand(){
+    try{
+      state=startSession({...context,random});
+      revealed=false;error='';
+      if(done(state))persist('completed');
+    }catch(e){state=null;error=e.message;}
+  }
+  function open(payload){
+    if(meta&&state&&!done(state))persist('paused');
+    drawEpoch++;drawing=false;
+    const hero=payload.hero===1||payload.hero==='IP'?1:0;
+    context={...payload,hero};
+    const position=hero===1?'IP':'OOP';
+    const id=globalThis.crypto?.randomUUID?.()??String(Date.now())+':'+Math.random();
+    meta={id,at:new Date().toISOString(),nodeId:payload.nodeId??payload.posterior?.nodeId??payload.solution?.root,position,version:payload.solution?.version,board:payload.solution?.cfg?.board??''};
+    hands=[];overlay=null;historyId=null;returnOverlay=null;
+    createHand();render();
+  }
+  function openHistory(){
+    records=stored().length?stored():records;
+    returnOverlay=overlay;overlay='history';
+    historyId=meta?.id??records[0]?.id??null;render(true);
+  }
+  function changeOverlay(name){
+    overlay=name;render(!!name);
+  }
+  function closeOverlay(){
+    if(overlay==='history'){const back=returnOverlay;returnOverlay=null;changeOverlay(back);}
+    else changeOverlay(null);
+  }
+  async function next(){
+    if(drawing||!context||overlay||(state&&!done(state)))return;
+    const token=++drawEpoch;
+    drawing=true;error='';render();
+    try{
+      const posterior=context.drawPosterior?await context.drawPosterior():context.posterior;
+      if(token!==drawEpoch)return;
+      const refreshed={...context,posterior};
+      const fresh=startSession({...refreshed,random});
+      if(state)hands.push(extract(state));
+      context=refreshed;state=fresh;revealed=false;
+      if(done(state))persist('completed');
+    }catch(e){if(token===drawEpoch)error=e.message;}
+    finally{if(token===drawEpoch){drawing=false;render();}}
+  }
+  function act(key,nodeId){
+    if(!state||done(state)||overlay||nodeId!==state.nodeId)return;
+    try{
+      state=playSession({solution:context.solution,session:state,action:{nodeId,key},random});
+      error='';revealed=false;
+      if(done(state))persist('completed');
+    }catch(e){error=e.message;}
+    render();
+  }
+  function stop(){
+    if(!state)return;
+    drawEpoch++;drawing=false;
+    persist(done(state)?'completed':'paused');changeOverlay('stop');
+  }
+  function end(){
+    drawEpoch++;drawing=false;
+    persist('ended');overlay=null;state=null;meta=null;context=null;hands=[];
+    render();
+    if(onExit)onExit('ended');
+  }
+  function changeFeedback(x){
+    feedback=x;
+    try{localStorage.setItem(FEEDBACK_KEY,x);}catch{}
+    render();
+  }
+  function counters(stats){
+    return div('rws-counts',...[
+      ['结束手牌',stats.complete],
+      ['可评分决策',stats.rated+' / '+stats.decisions],
+      ['总 EV 损失',stats.rated?money(stats.evLoss,3):'—'],
+    ].map(([name,v])=>div('',el('span',name,'rws-small'),el('strong',v))));
+  }
+  function eventsList(values,withScores=false){
+    return div('rws-timeline',...values.map(v=>div('rws-event',
+      el('span',(v.card?'':stage(v.street)+' / ')+(v.hero?'你':actor(v.actor))),
+      el('b',v.label??v.card??'—'),
+      ...(withScores&&v.hero?[el('span',Number.isFinite(v.loss)?'−'+money(v.loss,3):'未评分')]:[]))));
+  }
+  function reviewFeedback(active){
+    const list=events(active), last=[...list].reverse().find(x=>x.hero);
+    if(!last)return el('p','作答后显示动作频率和模型 EV。','rws-meta');
+    if(feedback==='manual'&&!revealed)return button('查看上一步反馈',()=>{revealed=true;render();});
+    const p=div('rws-feedback',el('strong',last.label+' · '+(Number.isFinite(last.loss)?'EV 损失 '+money(last.loss,3):'当前节点无可用模型 EV')));
+    if(last.choices?.length)p.append(...last.choices.map(x=>div('rws-event',el('span',x.label),el('b',pct(x.frequency)),el('span',money(x.ev,3)))));
+    else if(Number.isFinite(last.ev))p.append(el('span','动作 EV '+money(last.ev,3)+' / 最佳 '+money(last.bestEv,3),'rws-meta'));
+    return p;
+  }
+  function playView(active){
+    const h=viewOf(active), n=h.node, hand=drawCards(h.heroCards), opponent=drawCards(h.villainCards,h.villainCards.length?0:2,'back');
+    const title=n?stage(n.street):stage(h.board.length===5?'river':'turn');
+    const table=div('rws-table',
+      div('rws-seat',el('strong','对手 · '+actor(1-h.hero)),opponent,el('span','剩余 '+money(h.stacks[1-h.hero]))),
+      div('',drawCards(h.board,Math.max(0,5-h.board.length)),el('span',title+' · 底池 '+money(h.pot),'rws-fact')),
+      div('rws-seat'+(!done(active)?' active':''),hand,el('strong','你 · '+actor(h.hero)),el('span','剩余 '+money(h.stacks[h.hero]))));
+    const actions=div('rws-actions');
+    if(!done(active)){
+      for(const a of n?.actions??[]){
+        const b=button(a.label??a.key,()=>act(a.key,h.nodeId));b.dataset.action=a.key.split(':')[0];actions.append(b);
+      }
+    }else{
+      const draw=button(drawing?'正在抽取下一手…':'下一手',next,'primary');draw.disabled=drawing;
+      actions.append(draw,button('停止会话',stop));
+    }
+    const summary=done(active)?el('p',h.settlement+' · 相对初始半底池的结果 '+money(h.payoff),'rws-last'):null;
+    return div('rws-main',div('rws-pane',el('p','双人局 · 自建转河 CFR', 'rws-kicker'),table,actions,...(summary?[summary]:[])),
+      div('rws-side',el('h3','本次反馈'),reviewFeedback(active),el('h3','行动记录'),eventsList(events(active))));
+  }
+  function stopView(){
+    const summary=snapshot(done(state)?'completed':'paused');
+    return [el('h2','Session stopped · 会话已暂停'),el('p','继续会话会保留现在这手牌、对手与公共牌。','rws-meta'),counters(summary),
+      div('rws-toolbar',button('Show History · 查看历史',openHistory),button('Continue Session · 继续会话',closeOverlay,'primary'),button('End Session · 结束会话',end,'rws-stop'))];
+  }
+  function historyView(){
+    const now=snapshot(state&&done(state)?'completed':'paused');
+    const list=now?[now,...records.filter(x=>x.id!==now.id)]:records;
+    const selected=list.find(x=>x.id===historyId)??list[0], selectedId=selected?.id??null;
+    const rows=list.map(x=>{
+      const row=div('rws-history-row',el('span',new Date(x.at).toLocaleString()+' · '+x.position),el('span',x.complete+' 手'),el('span',x.rated?money(x.evLoss,3):'—'),button('查看记录',()=>{historyId=x.id;render(true);}));
+      row.setAttribute('aria-current',String(x.id===selectedId));return row;
+    });
+    const stageLabel={completed:'最近一手已结束',paused:'已暂停',ended:'已结束'};
+    const descriptions=selected?selected.hands.map((h,i)=>{
+      const panel=el('details');panel.open=i===selected.hands.length-1;
+      panel.append(el('summary','第 '+(i+1)+' 手 · '+(h.done?h.settlement:'未结算')+' · '+(h.done?money(h.payoff):'—')),drawCards(h.heroCards),drawCards(h.board),...(h.opponentCards?.length?[el('p','摊牌对手底牌','rws-small'),drawCards(h.opponentCards)]:[]),eventsList(h.events,true));
+      const heroMoves=(h.events??[]).filter(x=>x.hero);
+      if(heroMoves.length)panel.append(...heroMoves.map(x=>div('rws-event',el('span',stage(x.street)+' '+x.label),el('span','EV '+money(x.ev,3)),el('span','最佳 '+money(x.bestEv,3)),el('b','损失 '+money(x.loss,3)))));
+      return panel;
+    }):[];
+    return [el('h2','Sessions · 本地训练记录'),el('p','本浏览器保存结果与行动；暂停手牌只可在本页继续。','rws-meta'),
+      div('rws-history-list',...(rows.length?rows:[el('p','还没有训练记录。','rws-meta')])),
+      ...(selected?[div('rws-history-detail',el('h3',stageLabel[selected.status]??'训练记录'),counters(selected),...descriptions)]:[]),
+      div('rws-toolbar',button('返回',closeOverlay,'primary'))];
+  }
+  function settingsView(){
+    const cfg=context?.solution?.cfg;
+    const data={
+      Game:[['游戏','德州 · 双人转河联合树'],['起点',meta?.nodeId??'先从研究打开一个求解节点'],['座位',meta?.position??'—'],['其他','六人 / 多人、指定翻前线路尚未支持']],
+      Board:[['转牌牌面',cfg?.board??'—'],['河牌','固定底牌后从物理合法牌随机抽取'],['过滤','花色纹理与点数筛选尚未支持']],
+      Hands:[['OOP 范围',cfg?.oop??'—'],['IP 范围',cfg?.ip??'—'],['抽牌','使用当前节点的联合后验，不独立抽两个边缘范围'],['预设','百分位、训练中重设范围尚未支持']],
+      Modes:[['模式','一桌 · 完整转河局 · 动作作答'],['交互','停/继续在当前页面；手动进入下一手'],['高级','多桌、单点/单街、RNG 评分、时限与学习模式尚未支持']],
+      Display:[['反馈','即时或手动查看'],['牌面','公共牌、英雄手牌、双方余额、行动与模型 EV'],['对手底牌','仅在可揭示的摊牌时显示']],
+    };
+    const pairs=div('rws-setting-pairs',...data[tab].flatMap(([k,v])=>[el('b',k),el('span',v,v.includes('尚未支持')?'rws-off':'')]));
+    const controls=div('rws-settings-nav',...opts.map(id=>{const b=button(id,()=>{tab=id;render(true);});b.setAttribute('aria-pressed',String(id===tab));return b;}));
+    const select=el('select');
+    for(const [k,v] of [['instant','动作后立即显示'],['manual','手动揭示']]){const x=el('option',v);x.value=k;select.append(x);}
+    select.value=feedback;select.onchange=()=>changeFeedback(select.value);
+    const setting=el('label','反馈方式');setting.append(select);
+    return [el('h2','All Settings · 训练设置'),el('p','仅展示实际可用的设置；标为未支持的项目不能更改。','rws-meta'),controls,pairs,...(tab==='Display'?[setting]:[]),div('rws-toolbar',button('关闭',closeOverlay,'primary'))];
+  }
+  function render(focus=false){
+    const header=div('rws-head',div('',el('p','PRACTICE / ACTION TRAINER','rws-kicker'),el('h2','转河连续训练')),
+      div('rws-toolbar',button('All Settings · 全部设置',()=>changeOverlay('settings')),button('Sessions · 训练记录',openHistory),...(state?[button('Stop Session · 停止会话',stop,'rws-stop')]:[]),...(onExit?[button('返回',()=>{if(state)stop();else onExit('back');})]:[])));
+    const shell=div('rws-shell',header,...(error?[el('p',error,'rws-alert')]:[]),...(state?[playView(state)]:[div('rws-pane',el('p','从研究中的「转河联合求解」选择一个节点，即可开始连续训练。','rws-meta'))]));
+    if(overlay){
+      for(const child of shell.children)child.inert=true;
+      const dialog=div('rws-modal',...(overlay==='stop'?stopView():overlay==='settings'?settingsView():historyView()));
+      dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label',overlay==='stop'?'停止会话':overlay==='settings'?'全部设置':'训练记录');
+      dialog.tabIndex=-1;
+      dialog.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();closeOverlay();}};
+      shell.append(div('rws-modal-back',dialog));root.replaceChildren(shell);
+      if(focus)dialog.focus();
+      return;
+    }
+    root.replaceChildren(shell);
+  }
+  render();
+  return {open,showHistory:openHistory,hasActive:()=>!!state&&!done(state)};
+}

@@ -32,7 +32,7 @@
 <div id="studyBody"></div></article>
 <aside class="panel detail"><div class="panel-top"><div class="inline-tabs" id="detailTabs"><button data-detail="overview">概览</button><button data-detail="table">组合表</button><button data-detail="equity">权益</button></div></div><div class="detail-pad" id="detailBody"></div></aside></div></div><section id="treeStudy" hidden></section><section id="turnStudy" hidden></section><section id="studyAux" hidden></section>
 </section>
-<section id="practice" data-view="practice" hidden></section>
+<section id="practice" data-view="practice" hidden><div id="practiceTools" class="toolbar practice-tools"><button id="liveHistoryButton" type="button">连贯训练历史</button><button id="returnLiveButton" type="button" hidden>返回连贯训练</button></div><div id="classicPractice"></div><div id="livePractice" hidden></div></section>
 <section id="analyze" data-view="analyze" hidden>
 <header class="work-head"><div><p class="eyebrow">WORKBENCH / ANALYZE</p><h1>牌谱分析</h1></div><div class="toolbar"><button id="showImport">导入牌谱</button><button id="sampleHistory" class="primary">载入可评分示例</button></div></header>
 <div class="analyze-grid"><aside class="panel analysis-rail" aria-label="分析导航">
@@ -52,5 +52,5 @@
 <article class="panel padded"><h2>摊牌权益</h2><form id="equity"><label>英雄底牌<input name="hero" value="As Kc" required></label><label>对手底牌<input name="villain" value="Qh Qd" required></label><label>已知公共牌<input name="board" value="Ts 7s 2h"></label><button class="primary">计算权益</button></form><div id="equityResult"></div><p class="muted">至少三张公共牌时精确枚举，更早时使用可重复的 Monte Carlo 抽样。平局按半个底池计。</p></article>
 <article class="panel padded"><h2>ICM 奖金权益</h2><form id="icm"><label>各玩家筹码<input name="stacks" value="50,30,20" required></label><label>奖金（从高到低）<input name="payouts" value="500,300,200" required></label><button class="primary">计算 ICM</button></form><div id="icmResult"></div><p class="muted">计算给定筹码和奖金的期望，不求解锦标赛下注策略。</p></article></div></section>
 </main>
-<footer class="shell footer"><span>RIVER WORKBENCH · 0.4</span><span>仅用于离线学习与赛后复盘。与 River Workbench 无关联。</span><span id="globalNote" role="status"></span></footer>
+<footer class="shell footer"><span>RIVER WORKBENCH · 0.5</span><span>仅用于离线学习与赛后复盘。与 River Workbench 无关联。</span><span id="globalNote" role="status"></span></footer>
 </body></html>

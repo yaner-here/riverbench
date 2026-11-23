@@ -1,5 +1,6 @@
 import {cards,cardText,grid} from '/poker.js';
 import {aggregateClasses,mixGradient} from '/tree-study.js';
+import {sampledSessionPosterior} from '/turn-session-engine.js';
 
 const defaults={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh, QsJs, 7h7d',ip:'AdKc, QhJh, 4s4d',turnBets:'6',turnRaises:'',turnMaxRaises:0,riverBets:'8',riverRaises:'',riverMaxRaises:0,iterations:320};
 
@@ -10,7 +11,7 @@ const stylesheet=`
 const tag=(name,text,cls)=>{const n=document.createElement(name);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
 function div(cls,...children){const n=tag('div',null,cls);n.append(...children);return n;}
 function button(text,callback,cls){const b=tag('button',text,cls);b.type='button';b.onclick=callback;return b;}
-const factor=x=>Number.isFinite(x)?(100*x).toFixed(2)+'%':'—';
+const factor=x=>Number.isFinite(x)?(x>0&&x<0.0001?(100*x).toExponential(2):(100*x).toFixed(2))+'%':'—';
 const chip=x=>Number.isFinite(x)?x.toFixed(3)+' BB':'—';
 const street=s=>s==='river'?'河牌':'转牌';
 const palette=['#ad514d','#914676','#824fa1','#8b613d','#ae4655','#605a80'];
@@ -32,7 +33,7 @@ function sizes(form,k){
   const raw=String(form.get(k)??'').trim();
   if(!raw)return [];
   const xs=raw.split(/[\s,，;；]+/).map(Number);
-  if(xs.length>5||xs.some(x=>!Number.isFinite(x)||x<=0))throw Error('尺寸填写 0–5 个正数；空白表示不用该动作。');
+  if(xs.length>4||xs.some(x=>!Number.isFinite(x)||x<=0))throw Error('尺寸填写 0–4 个正数；空白表示不用该动作。');
   return xs;
 }
 function configOf(form){
@@ -76,7 +77,7 @@ function publicBoard(cfg,node){
   return board;
 }
 
-export function mountTurnStudy(root,{api,getConfig}={}){
+export function mountTurnStudy(root,{api,getConfig,onPractice}={}){
   if(!document.querySelector('#rw-turn-style')){
     const s=tag('style',stylesheet);s.id='rw-turn-style';document.head.append(s);
   }
@@ -105,7 +106,7 @@ export function mountTurnStudy(root,{api,getConfig}={}){
     tag('p','尺寸表示本街承诺总额。空白表示无候选尺寸，河牌深度随转牌动作变化。双人、无抽水、限制尺寸，使用真实牌堆机会节点。宽范围计算量很大，建议先用小范围示例。','muted'),
     submit,message);
   root.replaceChildren(form,surface);
-  let ready=null, byId=new Map(), path=[], selected=null, token=0;
+  let ready=null, byId=new Map(), path=[], selected=null, token=0, postVisible=false, hero=0;
   form.onsubmit=async(ev)=>{
     ev.preventDefault();const request=++token;
     const old=ready;
@@ -185,9 +186,83 @@ export function mountTurnStudy(root,{api,getConfig}={}){
     rail.append(div('rw-turn-top',nav,div('toolbar',...(legal?[tag('span','固定双方底牌时河牌 '+(legal.min===legal.max?legal.min:legal.min+'–'+legal.max)+' 张','badge')]:[]),tag('span','根节点 NashConv '+chip(ready.nashConv),'badge'))),
       div('summary-strip',tag('b',n.title??street(n.street)),cardrow(publicBoard(ready.cfg,n)),tag('span','底池 '+chip(n.pot)),
         tag('span','剩余有效筹码 '+chip(n.stack)),tag('span','OOP / IP 已投入 '+(n.invested??[]).map(chip).join(' / '))));
+    const toggle=button(postVisible?'收起联合范围':'联合范围与概率追踪',()=>{postVisible=!postVisible;render();});
+    toggle.setAttribute('aria-expanded',String(postVisible));
+    const toolbar=div('toolbar',toggle);
+    if(onPractice&&n.kind!=='terminal'&&n.reach>0){
+      const role=tag('select');role.setAttribute('aria-label','连贯训练位置');
+      for(const [i,txt] of [[0,'练习 OOP'],[1,'练习 IP']]){
+        const o=tag('option',txt);o.value=i;o.selected=i===hero;role.append(o);
+      }
+      role.onchange=()=>hero=Number(role.value);
+      const start=button('从此处开始连贯训练',async()=>{
+        start.disabled=true;const active=ready, id=n.id, seat=hero;
+        try{
+          const drawPosterior=async()=>{
+            const post=await api('turn-posterior',{config:active.cfg,nodeId:id,sample:Math.random(),limit:0});
+            return sampledSessionPosterior(id,post);
+          };
+          const posterior=await drawPosterior();
+          if(ready!==active||path.at(-1)?.id!==id)return;
+          await onPractice({solution:active,posterior,drawPosterior,hero:seat,nodeId:id});
+        }catch(err){setStatus(err.message,true);}finally{start.disabled=false;}
+      },'primary');
+      toolbar.append(role,start);
+    }
+    rail.append(toolbar);
     if(n.kind==='chance'||n.actions?.some(a=>a.key?.startsWith('deal:')))surface.replaceChildren(rail,chance(n));
     else if(n.kind==='terminal'||n.terminal)surface.replaceChildren(rail,tag('p',n.terminal==='fold'?'弃牌结算 · '+(n.winner===1?'IP':'OOP')+' 获胜。':'摊牌结算。该分支不再有下注动作。','panel rw-turn-empty'));
     else surface.replaceChildren(rail,decision(n));
+    if(postVisible)surface.append(posteriorPanel(n));
+  }
+  function posteriorPanel(n){
+    const panel=tag('article',null,'panel rw-turn-empty');
+    const controls=tag('form');controls.className='toolbar';
+    const searchOOP=tag('input'),searchIP=tag('input');
+    searchOOP.placeholder='如 AsKd';searchIP.placeholder='如 7h7d';searchOOP.setAttribute('aria-label','筛选 OOP 组合');searchIP.setAttribute('aria-label','筛选 IP 组合');
+    const apply=tag('button','应用组合筛选');apply.type='submit';
+    const trace=button('查看指定配对',()=>fetchRows({oop:searchOOP.value.trim(),ip:searchIP.value.trim()}));
+    controls.append(searchOOP,searchIP,apply,trace);
+    const display=tag('div'), traced=tag('div');
+    panel.append(tag('h3','行动线下的双方联合范围'),tag('p','配对后验 = 相容发牌先验 × 双方动作概率 × 合法公共牌概率，再对仍在路径上的所有配对归一化。筛选仅影响显示，不改变分母。','muted'),controls,display,traced);
+    const active=ready;
+    let epoch=0;
+    async function fetchRows(pair){
+      const my=++epoch, target=pair?traced:display;
+      target.replaceChildren(tag('p','正在计算概率追踪…','muted'));
+      if(!pair)traced.replaceChildren();
+      try{
+        const payload={config:active.cfg,nodeId:n.id,limit:32,
+          ...(searchOOP.value.trim()?{oop:searchOOP.value.trim()}:{}),...(searchIP.value.trim()?{ip:searchIP.value.trim()}:{}),...(pair?{pair}:{})};
+        const data=await api('turn-posterior',payload);
+        if(my!==epoch||ready!==active||path.at(-1)?.id!==n.id)return;
+        if(pair){
+          const t=data.traced,steps=t?.steps??[], explain={'blocked-card':'河牌被任一方底牌阻断','zero-action':'此组合不会选择该动作','unavailable-off-path-policy':'零质量后缺少决策'};
+          traced.replaceChildren(tag('h4',(t?.oop??pair.oop)+' × '+(t?.ip??pair.ip)+' · 发牌与行动因子'),
+            t?.compatible===false?tag('p','该配对不在相容发牌先验中，可能因底牌冲突、公共牌阻断或不在输入范围中。','muted'):
+            steps.length?tbody(['公共节点','动作','该配对的概率因子','先验×路径','说明'],steps.map(x=>[x.nodeId,x.label??x.key,factor(x.factor),factor(x.priorWeightedReach),explain[x.reason]??'—'])):tag('p','此处为求解根节点，尚未经过行动或公开发牌。','muted'));
+          return;
+        }
+        const totals=div('facts',tag('span','总到达 '+factor(data.reach)),tag('span','正后验配对 '+data.pairsTotal),tag('span','筛选匹配 '+(data.matchingPairs??data.rows.length)));
+        const steps=data.path??[];
+        display.replaceChildren(totals);
+        if(steps.length)display.append(tbody(['节点','动作','条件概率','动作后到达'],steps.map(x=>[x.nodeId,x.label??x.key,factor(x.conditional),factor(x.toReach)])));
+        if(data.zeroReach)display.append(tag('p','这条线在整个策略和发牌分布下概率为零，没有可归一化的后验。','muted'));
+        else if(!data.rows.length)display.append(tag('p','筛选条件下没有正后验配对。','muted'));
+        else {
+          const headers=['OOP','IP','发牌先验','联合后验','边缘概率乘积','OOP 路径','IP 路径','公开牌路径','细节'];
+          const rows=data.rows.map(p=>[p.oop,p.ip,factor(p.prior),factor(p.posterior),factor(p.marginalProduct),factor(p.actionOOP),factor(p.actionIP),factor(p.chance),'']);
+          const matches=tbody(headers,rows);
+          data.rows.forEach((p,i)=>matches.querySelectorAll('tbody tr')[i]?.lastElementChild?.append(button('查看因子',()=>fetchRows({oop:p.oop,ip:p.ip}))));
+          display.append(matches);
+          const marginal=(title,x)=>div('',tag('strong',title),tbody(['组合','概率'],x.slice(0,24).map(m=>[m.combo,factor(m.probability)])));
+          display.append(div('range-fields',marginal('OOP 边缘',data.marginals.oop),marginal('IP 边缘',data.marginals.ip)));
+        }
+      }catch(err){if(my===epoch)target.replaceChildren(tag('p',err.message,'note'));}
+    }
+    controls.onsubmit=ev=>{ev.preventDefault();fetchRows();};
+    fetchRows();
+    return panel;
   }
   render();
   return {open(){return root;}};
