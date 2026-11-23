@@ -7,7 +7,7 @@ import {solveTurn} from '../src/solver-turn.js';
 import {solveTree} from '../src/solver-tree.js';
 
 const dir=await mkdtemp(join(tmpdir(),'rw-study-matrix-'));
-let aggregateClasses,matrixPolicyEV,mountTreeStudy,mountTurnStudy;
+let aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy,mountTurnStudy;
 try{
   for(const name of ['tree-study.js','turn-study.js','turn-session-engine.js']){
     const source=await Bun.file(new URL('../public/'+name,import.meta.url)).text();
@@ -16,7 +16,7 @@ try{
       .replace("'/tree-study.js'","'./tree-study.js'")
       .replace("'/turn-session-engine.js'","'./turn-session-engine.js'"));
   }
-  ({aggregateClasses,matrixPolicyEV,mountTreeStudy}=await import(join(dir,'tree-study.js')));
+  ({aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy}=await import(join(dir,'tree-study.js')));
   ({mountTurnStudy}=await import(join(dir,'turn-study.js')));
 }finally{await rm(dir,{recursive:true,force:true});}
 
@@ -30,6 +30,11 @@ test('class EV weights at the combo level, handles zero, and never imputes an un
   expect(value(Z)).toBeNull();
   expect(value(A,{...B,ev:[-8,null]})).toBeNull();
   expect(value(A,{...B,frequencies:[0,0]})).toBeNull();
+  const c=aggregateClasses([A,B,Z],2).get('AKs');
+  expect(matrixActionEV(c,0)).toBe(-2);
+  expect(matrixActionEV(c,1)).toBe(8);
+  expect(matrixActionEV(aggregateClasses([A],2).get('AKs'),0)).toBe(0);
+  expect(matrixActionEV(aggregateClasses([A],2).get('AKs'),1)).toBeNull();
 });
 
 class FakeNode{
@@ -56,6 +61,22 @@ async function withDOM(run){
   globalThis.Node=FakeNode;
   try{await run(new FakeNode('main'));}finally{Object.assign(globalThis,prev);}
 }
+test('action EV bands preserve frequency widths and expose zero/absent narrow actions',()=>withDOM(root=>{
+  const h={hand:'AKs',reach:3,frequencies:[0.7,0.295,0.005,0],ev:[0,-8,4,null]};
+  const g=aggregateClasses([h],4).get('AKs');
+  const labels=['过牌','下注 2 BB','下注 5 BB','下注 10 BB'];
+  const button=root;
+  showMatrixActionEV(button,'AKs',g,labels,h.frequencies);
+  expect(button.children[0].attrs['aria-hidden']).toBe('true');
+  button.children[0].children.forEach((n,i)=>expect(Number.parseFloat(n.style.width)).toBeCloseTo([70,29.5,0.5][i],9));
+  expect(button.children[0].children.map(n=>n.textContent)).toEqual(['0','-8','4']);
+  expect(button.attrs['aria-label']).toContain('过牌 EV 0.000 BB / 下注 2 BB EV -8.000 BB / 下注 5 BB EV 4.000 BB / 下注 10 BB EV —');
+  expect(button.title).toContain('下注 10 BB EV —');
+  const zero=new FakeNode('button');
+  showMatrixActionEV(zero,'AKs',aggregateClasses([{...h,frequencies:[1,0,0,0]}],4).get('AKs'),labels,[1,0,0,0]);
+  expect(zero.children[0].children.map(n=>n.textContent)).toEqual(['0']);
+  expect(zero.title).toContain('下注 2 BB EV -8.000 BB');
+}));
 function switchBoth(root,label){
   cell(root,label).onclick();
   const band=cell(root,label).style.background;
@@ -66,7 +87,9 @@ function switchBoth(root,label){
   expect(named(root,'策略 + EV').attrs['aria-pressed']).toBe('true');
   expect(cell(root,label).attrs['aria-pressed']).toBe('true');
   expect(cell(root,label).style.background).toBe(band);
-  expect(cell(root,label).attrs['aria-label']).toMatch(/策略 EV -?[\d.]+ BB/);
+  expect(cell(root,label).attrs['aria-label']).toMatch(/过牌 EV -?[\d.]+ BB \/ 下注 .* EV .*策略 EV -?[\d.]+ BB/);
+  expect(cell(root,label).children[0].children.map(n=>Number.parseFloat(n.style.width)).reduce((a,b)=>a+b,0)).toBeCloseTo(100,9);
+  expect(cell(root,label).title).toContain('下注');
   expect(cell(root,'AA').children[0].textContent).toBe('—');
   named(root,'策略').onclick();
   expect(cell(root,label).attrs['aria-pressed']).toBe('true');

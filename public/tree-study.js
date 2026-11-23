@@ -3,7 +3,12 @@ import {cards,cardText,grid} from '/poker.js';
 const base={board:'As Kd 7c 4h 2s',pot:20,stack:35,betSizes:'6.6,15',raiseSizes:'18,35',maxRaises:1,
   oop:'AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs',
   ip:'AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs',iterations:200};
-export const matrixEVStyle='.matrix .cell .rwt-cell-ev{inset:auto 2px 2px;font-size:clamp(7px,.75vw,11px);white-space:nowrap;text-align:right;overflow:hidden;text-overflow:ellipsis;color:#fff;opacity:1}';
+export const matrixEVStyle=`.matrix .cell .rwt-cell-ev{inset:auto 0 2px;display:flex;pointer-events:none;opacity:1}
+.matrix .cell .rwt-cell-ev span{flex:none;min-width:0;container-type:inline-size;text-align:center;overflow:hidden}
+.matrix .cell .rwt-cell-ev b{display:none;font-size:clamp(7px,.75vw,11px);color:#fff;text-shadow:0 1px 2px #000;white-space:nowrap;font-weight:700}
+@container (min-width: 17px){.matrix .cell .rwt-cell-ev b{display:block}}
+.matrix .cell .rwt-cell-ev b{max-width:100%;text-overflow:ellipsis;overflow:hidden}
+.matrix .cell .rwt-cell-ev-missing{inset:auto 2px 2px;color:#fff;opacity:1}`;
 const css=`
 .rwt-config,.rwt-pad{padding:9px}.rwt-inputs{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
 .rwt-toolbar,.rwt-crumbs,.rwt-actions{display:flex;gap:4px;align-items:center;flex-wrap:wrap}.rwt-toolbar{justify-content:space-between}
@@ -81,14 +86,37 @@ export function matrixPolicyEV(group){
   return Number.isFinite(value)?value:null;
 }
 const matrixNumber=new Intl.NumberFormat('en-US',{useGrouping:false,maximumFractionDigits:2});
-export function showMatrixPolicyEV(cell,label,group){
-  const value=matrixPolicyEV(group);
-  const displayed=value===null?'—':matrixNumber.format(value);
-  cell.append(e('small',displayed,'rwt-cell-ev'));
-  cell.title=(cell.title||label)+' · 策略 EV '+bb(value);
-  cell.setAttribute('aria-label',label+'，策略 EV '+bb(value));
+// Conditional on arriving with the class, then choosing the action as a
+// counterfactual: weight finite action values by combo reach, not action use.
+export function matrixActionEV(group,i){
+  const weight=group?.evReach[i];
+  if(!(weight>0))return null;
+  const value=group.ev[i]/weight;
+  return Number.isFinite(value)?value:null;
 }
-export const matrixEVLegend='色带：各动作频率；数字：按组合到达权重与各自动作频率计算的策略 EV（BB）；— 表示无可定义值。';
+export function showMatrixActionEV(cell,label,group,actionLabels,frequencies){
+  const mixed=matrixPolicyEV(group);
+  const parts=actionLabels.map((action,i)=>({action,value:matrixActionEV(group,i)}));
+  const details=parts.map(({action,value})=>action+' EV '+bb(value)).join(' / ');
+  cell.title=(cell.title||label)+' · '+details+' · 策略 EV '+bb(mixed);
+  cell.setAttribute('aria-label',label+'，'+details+'，策略 EV '+bb(mixed));
+  if(!(group?.reach>0)){
+    const missing=e('small','—','rwt-cell-ev-missing');
+    missing.setAttribute('aria-hidden','true');cell.append(missing);return;
+  }
+  const row=e('small',null,'rwt-cell-ev');
+  row.setAttribute('aria-hidden','true');
+  const weights=frequencies.map(v=>Math.max(0,Number(v)||0));
+  const sum=weights.reduce((a,b)=>a+b,0);
+  for(const [i,{value}] of parts.entries()){
+    if(!(sum>0&&weights[i]>0))continue;
+    const segment=e('span');segment.style.width=weights[i]/sum*100+'%';
+    segment.append(e('b',value===null?'—':matrixNumber.format(value)));
+    row.append(segment);
+  }
+  cell.append(row);
+}
+export const matrixEVLegend='色带宽度：动作频率；色带内数字：各动作的到达权重平均 EV（BB）。窄色带与零频率动作的 EV 可见于格子提示；— 表示无可定义值。';
 function table(headers,rows){
   if(!rows.length)return e('p','当前没有可显示的数据。','muted');
   const el=e('table',null,'data-table'), head=e('thead'), body=e('tbody');
@@ -236,7 +264,7 @@ export function mountTreeStudy(root,{api,getConfig,onPractice}={}){
       left.append(report);
     }else {
       const matrix=e('div',null,'matrix');matrix.setAttribute('aria-label','多尺寸河牌手牌矩阵');
-      const showEV=tab==='strategy-ev';
+      const showEV=tab==='strategy-ev', names=actions.map(actionName);
       const max=Math.max(...[...grouped.values()].map(x=>x.reach),1e-12);
       for(const label of grid){
         const hit=grouped.get(label), x=btn(label,()=>{hand=hand===label?null:label;search='';render();},'cell'+(hit?.reach?'':' empty'));
@@ -244,11 +272,11 @@ export function mountTreeStudy(root,{api,getConfig,onPractice}={}){
         const f=hit?.reach?Array.from(hit.freq,a=>a/hit.reach):[];
         if(hit?.reach&&tab!=='ranges'){
           x.style.background=mixGradient(f,palette);
-          x.title=label+' · '+actions.map((a,i)=>actionName(a)+' '+pct(f[i])).join(' / ');
+          x.title=label+' · '+names.map((name,i)=>name+' '+pct(f[i])).join(' / ');
         }else if(hit?.reach){
           const span=100*hit.reach/max;x.style.background='linear-gradient(90deg,#3f8d67 '+span+'%,#26382f '+span+'%)';x.title=label+' · 到达 '+pct(hit.reach);
         }
-        if(showEV)showMatrixPolicyEV(x,label,hit);
+        if(showEV)showMatrixActionEV(x,label,hit,names,f);
         else if(hit?.reach)x.append(e('small',tab==='ranges'?hit.n:(f.length>1?Math.round(f.slice(1).reduce((a,b)=>a+b,0)*100):'')));
         matrix.append(x);
       }

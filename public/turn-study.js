@@ -1,5 +1,5 @@
 import {cards,cardText,grid} from '/poker.js';
-import {aggregateClasses,mixGradient,showMatrixPolicyEV,matrixEVLegend,matrixEVStyle} from '/tree-study.js';
+import {aggregateClasses,mixGradient,showMatrixActionEV,matrixEVLegend,matrixEVStyle} from '/tree-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
 
 const defaults={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh, QsJs, 7h7d',ip:'AdKc, QhJh, 4s4d',turnBets:'6',turnRaises:'',turnMaxRaises:0,riverBets:'8',riverRaises:'',riverMaxRaises:0,iterations:320};
@@ -133,15 +133,15 @@ export function mountTurnStudy(root,{api,getConfig,onPractice}={}){
   }
   function matrix(n,colors){
     const table=div('matrix');table.setAttribute('aria-label',street(n.street)+'策略矩阵');
-    const ag=aggregateClasses(n.hands??[],n.actions.length);
+    const ag=aggregateClasses(n.hands??[],n.actions.length), names=n.actions.map(formatAction);
     for(const key of grid){
       const klass=ag.get(key), w=klass?.reach??0;
       const b=button(key,()=>{selected=selected===key?null:key;render();},'cell'+(w>0?'':' empty'));
       b.setAttribute('aria-pressed',String(selected===key));
       const f=w>0?Array.from(klass.freq,x=>x/w):[];
       if(w>0)b.style.background=mixGradient(f,colors);
-      b.title=w>0?key+' · '+n.actions.map((a,i)=>formatAction(a)+' '+factor(f[i])).join(' / '):key+' · 无到达权重';
-      if(showEV)showMatrixPolicyEV(b,key,klass);
+      b.title=w>0?key+' · '+names.map((name,i)=>name+' '+factor(f[i])).join(' / '):key+' · 无到达权重';
+      if(showEV)showMatrixActionEV(b,key,klass,names,f);
       table.append(b);
     }
     return table;
