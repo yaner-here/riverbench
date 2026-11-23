@@ -1,35 +1,49 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="独立、离线的德州扑克河牌策略研究与训练。"><title>River Workbench · 扑克研究台</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="独立、离线的德州扑克策略研究与训练。"><title>River Workbench · 扑克研究台</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
 <body>
-<header><div class="wrap head"><div class="brand"><span class="mark">♠</span><div>River Workbench<small>独立扑克研究台</small></div></div><span class="tag">离线运行 <i></i></span></div></header>
-<main class="wrap">
-<section class="intro"><p class="eyebrow">POKER STRATEGY LAB / 01</p><h1>从一个河牌局面开始。</h1><p>编辑双方范围，求解一个可验证的策略，再用同一策略训练和复盘。</p><span class="limit">支持：双人河牌 · 单一下注尺寸 · 不加注</span></section>
-<nav aria-label="功能" class="tabs"><button type="button" data-tab="study" aria-pressed="true">策略研究</button><button type="button" data-tab="train" aria-pressed="false">决策训练</button><button type="button" data-tab="report" aria-pressed="false">聚合统计</button><button type="button" data-tab="history" aria-pressed="false">牌谱复盘</button><button type="button" data-tab="tools" aria-pressed="false">权益与 ICM</button></nav>
-<p id="status" role="status">载入工作台…</p>
-<section data-view="study" class="layout">
-<aside class="panel"><p class="eyebrow">01 / SOLUTION BUILDER</p><h2>河牌求解器</h2>
-<form id="solver">
-<label>公共牌<input name="board" value="As Kd 7c 4h 2s" required></label>
-<div class="triple"><label>底池 BB<input name="pot" type="number" value="20" min="0.01" max="100000" step="any" required></label><label>有效筹码 BB<input name="stack" type="number" value="35" min="0.01" max="100000" step="any" required></label><label>下注 BB<input name="bet" type="number" value="15" min="0.01" step="any" required></label></div>
-<label>OOP 范围<textarea name="oop" rows="2" required>AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs</textarea></label>
-<label>IP 范围<textarea name="ip" rows="2" required>AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs</textarea></label>
-<p class="hint">组合如 AsKd；牌型如 AKo、AKs、77+；权重如 QJs:0.5。无后缀 AK 不代表两者，需分别写 AKs、AKo。</p>
-<div class="painting"><label>矩阵编辑目标<select id="paintTarget"><option value="none">关 · 点击查看策略</option><option value="oop">编辑 OOP</option><option value="ip">编辑 IP</option></select></label><label>写入权重<input id="paintWeight" type="number" value="1" min="0" max="1" step="0.1"></label></div>
-<label>迭代次数<input name="iterations" type="number" value="1600" min="20" max="10000" step="1" required></label>
-<details><summary>实验：节点频率锁定</summary><div class="triple two"><label>锁定节点<select name="lock"><option value="">关闭</option><option value="oop">OOP 首次行动</option><option value="ipAfterCheck">IP 面对过牌</option><option value="ipFacingBet">IP 面对下注</option><option value="oopFacingBet">OOP 过牌后面对下注</option></select></label><label>下注 / 跟注 %<input name="lockFreq" type="number" value="65" min="0" max="100" step="0.1"></label></div></details>
-<button class="accent" id="solveBtn">求解局面</button><button class="secondary" id="runDemo" type="button">恢复示例</button>
-</form></aside>
-<article class="panel"><div class="row"><div><p class="eyebrow">02 / RANGE EXPLORER</p><h2>策略矩阵</h2></div><select id="nodes" aria-label="决策节点" disabled></select></div><div id="board" class="board"></div><div class="legend"><span><i></i><b id="passive">过牌</b></span><span><i></i><b id="active">下注</b></span><span>灰格 = 此节点无已解组合</span></div><div id="matrix" class="matrix" aria-label="169 种起手牌"></div><div id="studyStats" class="facts"></div><div id="comboDetail"></div></article>
+<header class="top"><div class="shell top-inner"><button type="button" class="brand" data-page="home"><span class="mark">♠</span><span>RIVER<span class="brand-secondary"> / WORKBENCH</span><small>扑克研究台</small></span></button>
+<div class="game-switch" aria-label="游戏类型"><button type="button" data-game="holdem" aria-pressed="true">Hold’em</button><button type="button" data-game="plo" aria-pressed="false">PLO</button></div>
+<nav class="nav" aria-label="主导航"><button data-page="study">研究 <span>STUDY</span></button><button data-page="practice">训练 <span>PRACTICE</span></button><button data-page="analyze">分析 <span>ANALYZE</span></button><button data-page="tools">工具</button></nav><span class="local"><i></i> 本地工作区</span></div></header>
+<main class="shell">
+<section id="home" data-view="home">
+<div class="home-hero"><div><p class="eyebrow">POKER STRATEGY / LOCAL WORKSPACE</p><h1>研究你的每一步。</h1><p>从翻前线路和公共牌进入策略研究，在同一张桌上训练，然后用自己的牌谱检验决策。</p><button class="primary" data-page="study">打开策略工作台 →</button></div>
+<div class="hero-board" aria-hidden="true"><div class="oval"><span class="mini-chip">RW</span><span class="card">A♠</span><span class="card red">K♦</span><span class="card">7♣</span></div><p>CASH · HOLD’EM · 100 BB</p></div></div>
+<div class="home-cards">
+<article class="panel"><p class="eyebrow">01 / STUDY</p><h2>策略研究</h2><p>街道、位置、动作和 169 格范围网格。自定义参数与求解结果在同一视图。</p><button data-page="study">进入研究 →</button></article>
+<article class="panel"><p class="eyebrow">02 / PRACTICE</p><h2>练习与复盘</h2><p>选起始街道，练习单点或连续决策，查看反馈并保存练习记录。</p><button data-page="practice">开始练习 →</button></article>
+<article class="panel"><p class="eyebrow">03 / ANALYZE</p><h2>牌谱分析</h2><p>导入 PokerStars 文本并筛选。符合简化树的河牌决策可按用户范围求 EV。</p><button data-page="analyze">导入牌谱 →</button></article>
+</div><aside class="disclosure"><b>策略来源</b> 翻前至转牌用本地模型和启发式，非求解均衡。河牌在双人、单一下注尺寸、无加注的树上做 CFR。未接入原厂数据。</aside>
 </section>
-<section data-view="train" hidden>
-<div class="layout"><article class="panel"><p class="eyebrow">03 / DECISION DRILL</p><h2>单节点训练</h2><p class="hint">题目按最新求解策略中实际到达节点的组合权重抽取；评分看 EV 差，不把低频但等价的动作判错。</p>
-<label>练习节点<select id="trainNode"></select></label>
-<div id="drill" aria-live="polite"></div><button id="newDrill" type="button" class="accent">抽一题</button></article>
-<article class="panel"><p class="eyebrow">LOCAL JOURNAL</p><h2>练习记录</h2><div class="row"><select id="attemptFilter" aria-label="筛选偏差"><option value="all">全部</option><option value="loss">EV 损失超过 0.05 BB</option><option value="ok">EV 损失不超过 0.05 BB</option></select><button id="exportAttempts">导出 JSON</button></div><div id="attempts"></div></article></div></section>
-<section data-view="report" hidden><article class="panel"><p class="eyebrow">04 / LOCAL AGGREGATES</p><h2>已解局面统计</h2><p class="hint">仅统计当前浏览器已访问、同节点有实际到达权重的河牌局面。显示逐局频率与跨局等权平均，不是 River Workbench 的全翻牌报告。</p><label>比较节点<select id="reportNode"></select></label><div id="reportTable"></div></article></section>
-<section data-view="history" hidden><div class="layout"><article class="panel"><p class="eyebrow">05 / HAND HISTORY</p><h2>导入牌谱</h2><p class="hint">粘贴 PokerStars 样式英文牌谱，或加载本地 TXT。只在当前浏览器解析，不上传、不自动对照 GTO。</p><label>选择本地文件<input type="file" id="file" accept=".txt,text/plain"></label><label>牌谱原文<textarea id="historyInput" rows="13" placeholder="PokerStars Hand #123..."></textarea></label><button type="button" class="accent" id="parseHistory">解析牌谱</button><button type="button" class="secondary" id="sampleHistory">填入示例</button></article><article class="panel"><h2>动作时间线</h2><div id="parsed"></div></article></div></section>
-<section data-view="tools" hidden><div class="layout"><article class="panel"><p class="eyebrow">06 / SHOWDOWN EQUITY</p><h2>摊牌权益</h2>
-<form id="equity"><label>英雄底牌<input name="hero" value="As Kc" required></label><label>对手底牌<input name="villain" value="Qh Qd" required></label><label>已知公共牌<input name="board" value="Ts 7s 2h"></label><button class="accent">计算权益</button></form><div id="equityResult"></div><p class="hint">已知至少 3 张公共牌时精确枚举；更早街使用固定种子的模拟。平局按半个底池计。</p></article>
-<article class="panel"><p class="eyebrow">07 / TOURNAMENT ICM</p><h2>奖金权益</h2><form id="icm"><label>各玩家筹码<input name="stacks" value="50,30,20" required></label><label>奖金（从高到低）<input name="payouts" value="500,300,200" required></label><button class="accent">计算 ICM</button></form><div id="icmResult"></div><p class="hint">独立筹码模型的奖金期望，不用于求解锦标赛下注策略或赏金。</p></article></div></section>
-</main><footer class="wrap">仅用于离线研究和赛后复盘。非 River Workbench 官方产品，未使用其策略、品牌素材或服务。</footer></body></html>
+<section id="study" data-view="study" hidden>
+<header class="work-head"><div><p class="eyebrow">WORKBENCH / STUDY</p><h1>策略研究</h1></div><div class="toolbar"><label class="visually-hidden" for="preset">方案</label><select id="preset"><option value="cash">Cash · 6-max · 100 BB · BTN vs BB</option><option value="custom">自定义解决方案</option></select><button id="settingsBtn" type="button">局面设置 ▾</button><button id="practiceFromStudy" type="button">练此节点</button></div></header>
+<section class="panel rail-shell" aria-label="动作与街道">
+<div class="street-rail" id="streetRail"></div><div id="actionRail" class="action-rail"></div>
+<div class="rail-footer"><div id="board" class="cards"></div><span id="railInfo"></span></div>
+<form id="solver" class="settings" hidden>
+<div class="settings-title"><strong>局面与模型参数</strong><button type="button" id="resetScenario">使用示例参数</button></div>
+<div class="settings-grid"><label>公共牌（填到要浏览的街道）<input name="board" value="As Kd 7c 4h 2s" required></label><label>起始位置<select name="position"><option>BTN</option><option>UTG</option><option>HJ</option><option>CO</option><option>SB</option><option>BB</option></select></label><label>底池 BB<input name="pot" type="number" min=".01" step="any" value="20" required></label><label>有效筹码 BB<input name="stack" type="number" min=".01" step="any" value="100" required></label><label>下注 BB<input name="bet" type="number" min=".01" step="any" value="15" required></label><label>CFR 迭代<input name="iterations" type="number" min="20" max="10000" value="1600" required></label></div>
+<div class="range-fields"><label>OOP · BB 范围<textarea name="oop" rows="2" required>AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs</textarea></label><label>IP · BTN 范围<textarea name="ip" rows="2" required>AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs</textarea></label></div>
+<div class="form-tail"><label>河牌统一节点锁<select name="lock"><option value="">关闭</option><option value="oop">OOP 初始</option><option value="ipAfterCheck">IP 面对过牌</option><option value="ipFacingBet">IP 面对下注</option><option value="oopFacingBet">OOP 面对下注</option></select></label><label>锁定频率 %<input name="lockFreq" type="number" min="0" max="100" step=".1" value="65"></label><button class="primary" id="solveBtn">应用并计算</button></div>
+<p class="muted">手牌语法：AsKd、AKs、AKo、77+、QJs:0.5 或 *（全部）。同一组合以后出现的规则为准。设定范围是模型输入，不从翻前线路反推。</p></form>
+</section>
+<p id="studyStatus" role="status" class="status"></p>
+<div class="study-grid"><article class="panel stage"><div class="panel-top"><div class="inline-tabs" id="studyTabs"><button data-study="strategy">策略</button><button data-study="ranges">范围</button><button data-study="breakdown">分解</button><button data-study="reports">报告</button></div><span class="badge" id="provBadge">本地模型</span></div>
+<div id="studyBody"></div></article>
+<aside class="panel detail"><div class="panel-top"><div class="inline-tabs" id="detailTabs"><button data-detail="overview">概览</button><button data-detail="table">组合表</button><button data-detail="equity">权益</button></div></div><div class="detail-pad" id="detailBody"></div></aside></div>
+</section>
+<section id="practice" data-view="practice" hidden></section>
+<section id="analyze" data-view="analyze" hidden>
+<header class="work-head"><div><p class="eyebrow">WORKBENCH / ANALYZE</p><h1>牌谱分析</h1></div><div class="toolbar"><button id="showImport">导入牌谱</button><button id="sampleHistory" class="primary">载入可评分示例</button></div></header>
+<div class="analyze-grid"><aside class="panel filters"><p class="eyebrow">FILTERS</p><h2>筛选</h2><label>评估状态<select id="analysisStatus"><option value="all">全部手牌</option><option value="graded">已评分</option><option value="unsupported">不支持评分</option><option value="ungraded">未求解</option></select></label><label>位置<select id="analysisPosition"><option value="all">全部位置</option><option value="IP">IP</option><option value="OOP">OOP</option></select></label><label>最低 EV 损失（BB）<input type="number" min="0" id="analysisMin" step=".01" placeholder="不限制"></label><label>搜索手牌号<input id="analysisSearch" placeholder="#123…"></label><button id="clearFilters">清除筛选</button><p class="muted">只在运行本机应用的浏览器和 Bun 进程中处理，不发送给第三方。上传框仅用于读取本地文件。</p></aside>
+<article class="panel analysis-main"><div class="panel-top"><div class="inline-tabs"><button data-analysis="hands">手牌</button><button data-analysis="reports">全部报告</button></div></div>
+<form id="importForm" class="import-box" hidden><label>文件<input type="file" id="file" accept=".txt,text/plain"></label><label>或粘贴 PokerStars 牌谱<textarea id="historyInput" rows="7" placeholder="PokerStars Hand #123..."></textarea></label><div class="range-fields"><label>入河牌 OOP 范围<textarea rows="2" id="analysisOop"></textarea></label><label>入河牌 IP 范围<textarea rows="2" id="analysisIp"></textarea></label></div><div class="form-tail"><label>无下注记录时的模型尺寸 BB<input id="analysisBet" type="number" min="0.01" step="any" placeholder="可选"></label><button type="button" id="parseOnly">仅解析</button><button class="primary" id="analyzeRun">解析并评估</button></div><p class="muted">只有能可靠重建的双人河牌，且实际尺寸匹配简化树、英雄底牌在输入范围内时才评分。</p></form>
+<p id="analysisNote" class="status" role="status">可载入示例查看逐街动作与河牌 EV，或导入自己的牌谱。</p><div id="analysisRows"></div><div id="analysisDetail"></div></article></div>
+</section>
+<section id="tools" data-view="tools" hidden>
+<header class="work-head"><div><p class="eyebrow">WORKBENCH / TOOLS</p><h1>权益与 ICM</h1></div></header><div class="tools-grid">
+<article class="panel padded"><h2>摊牌权益</h2><form id="equity"><label>英雄底牌<input name="hero" value="As Kc" required></label><label>对手底牌<input name="villain" value="Qh Qd" required></label><label>已知公共牌<input name="board" value="Ts 7s 2h"></label><button class="primary">计算权益</button></form><div id="equityResult"></div><p class="muted">至少三张公共牌时精确枚举，更早时使用可重复的 Monte Carlo 抽样。平局按半个底池计。</p></article>
+<article class="panel padded"><h2>ICM 奖金权益</h2><form id="icm"><label>各玩家筹码<input name="stacks" value="50,30,20" required></label><label>奖金（从高到低）<input name="payouts" value="500,300,200" required></label><button class="primary">计算 ICM</button></form><div id="icmResult"></div><p class="muted">计算给定筹码和奖金的期望，不求解锦标赛下注策略。</p></article></div></section>
+</main>
+<footer class="shell footer"><span>RIVER WORKBENCH · 0.2</span><span>仅用于离线学习与赛后复盘。与 River Workbench 无关联。</span><span id="globalNote" role="status"></span></footer>
+</body></html>

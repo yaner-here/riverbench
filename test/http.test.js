@@ -60,3 +60,41 @@ test('loopback web app, bad input, node-lock cache isolation and persistence acr
     await rm(tmp,{recursive:true,force:true});
   }
 },10000);
+
+test('street pipeline and matchable imported hand produce truthful policy and EV over app HTTP',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'rw-streets-'));let app=null;
+  try{
+    app=await start(join(tmp,'research.sqlite'));
+    const post=async(route,payload)=>{
+      const r=await fetch(app.url+'/api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      expect(r.status).toBe(200);return r.json();
+    };
+    expect((await fetch(app.url+'/practice.js')).status).toBe(200);
+    const ranges={oop:'AsKd QsJs',ip:'AhQc 7s7d',position:'BTN',pot:6,stack:97,bet:3,samples:32,iterations:600};
+    for(const [street,board] of [['preflop',''],['flop','7c 4h 2s'],['turn','7c 4h 2s Jd'],['river','7c 4h 2s Jd Ac']]){
+      const model=await post(street==='river'?'solve':'study',{...ranges,street,board});
+      expect(model.street).toBe(street);expect(model.cfg.board).toBe(board);
+      expect(model.nodes[0].hands.some(h=>h.combo==='AsKd')).toBe(true);
+      expect(model.nodes[0].hands.every(h=>h.equity>=0&&h.equity<=1)).toBe(true);
+      if(street==='river')expect(model.nashConv).toBeLessThan(0.1);
+      else {expect(model.nashConv).toBeNull();expect(model.provenance).toContain('非 GTO');}
+    }
+    const sample=await (await fetch(app.url+'/api/analyze-sample')).json();
+    const good=await post('analyze',sample);
+    const row=good.hands[0].analysis;
+    expect(row.status).toBe('graded');expect(row.position).toBe('IP');
+    expect(row.pot).toBe(6);expect(row.finalPotBB).toBe(12);expect(row.resultBB).toBe(6);expect(row.bet).toBe(3);
+    expect(row.decisions[0].node).toBe('ipFacingBet');
+    const bad=await post('analyze',{...sample,ip:'QsJs',text:sample.text.replaceAll('As Kd','Qs Js').replaceAll('Hero collected $12','Villain collected $12').replace('showed [Qs Js] and won ($12)','showed [Qs Js] and lost').replace('showed [Ah Qc] and lost','showed [Ah Qc] and won ($12)'),oop:'AhQc'});
+    const rejected=await post('analyze',{...sample,ip:'2h3h'});
+    expect(rejected.hands[0].analysis.status).toBe('unsupported');
+    expect(rejected.hands[0].analysis.loss).toBeUndefined();
+    expect(bad.hands[0].analysis.status).toBe('graded');
+    expect(bad.hands[0].analysis.decisions[0].ev).toBe(-6);
+    expect(bad.hands[0].analysis.decisions[0].bestEv).toBe(-3);
+    expect(bad.hands[0].analysis.loss).toBe(3);
+  }finally{
+    if(app)await app.stop();
+    await rm(tmp,{recursive:true,force:true});
+  }
+},10000);

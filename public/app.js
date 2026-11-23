@@ -1,196 +1,407 @@
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
+import {mountPractice} from '/practice.js';
+
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-const ele=(tag,val,klass)=>{const el=document.createElement(tag);if(val!=null)el.textContent=val;if(klass)el.className=klass;return el;};
-const replace=(s,...els)=>$(s).replaceChildren(...els), status=(s,bad=false)=>{$('#status').textContent=s;$('#status').classList.toggle('bad',bad);};
-const pct=(p)=>p==null?'—':(p*100).toFixed(1)+'%', bb=(x)=>x.toFixed(3)+' BB';
-const options=(el,data)=>el.replaceChildren(...data.map(([id,title])=>{const o=ele('option',title);o.value=id;return o;}));
-function read(key){try{const x=JSON.parse(localStorage.getItem(key));return Array.isArray(x)?x:[];}catch{return [];}}
-function write(key,arr){try{localStorage.setItem(key,JSON.stringify(arr));}catch{status('浏览器存储不可用，本次记录只保留在当前页面。',true);}}
-let solution=null, chosen=null, question=null, results=read('rw-v1-reports'), attempts=read('rw-v1-attempts');
-const defaults=Object.fromEntries(new FormData($('#solver')));
-const nodeTitles=[['oop','OOP 首次行动'],['ipAfterCheck','IP 面对过牌'],['ipFacingBet','IP 面对下注'],['oopFacingBet','OOP 过牌后面对下注']];
-for(const id of ['#nodes','#reportNode','#trainNode'])options($(id),nodeTitles);
-function tabs(tab){
-  $$('[data-tab]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.tab===tab)));
-  $$('[data-view]').forEach(p=>p.hidden=p.dataset.view!==tab);
+const e=(tag,val,klass)=>{const x=document.createElement(tag);if(val!=null)x.textContent=val;if(klass)x.className=klass;return x;};
+const btn=(text,click,cls)=>{const x=e('button',text,cls);x.type='button';x.onclick=click;return x;};
+const replace=(s,...nodes)=>$(s).replaceChildren(...nodes);
+const pct=x=>Number.isFinite(x)?(x*100).toFixed(1)+'%':'—';
+const bb=x=>Number.isFinite(x)?x.toFixed(3)+' BB':'—';
+const get=(key)=>{try{const x=JSON.parse(localStorage.getItem(key));return Array.isArray(x)?x:[];}catch{return [];}};
+const set=(key,data)=>{try{localStorage.setItem(key,JSON.stringify(data));}catch{}};
+const flex=(cls,...children)=>{const el=e('div',null,cls);el.append(...children);return el;};
+const tone=(el,c)=>{el.style.setProperty('--action-color',c);return el;};
+const aria=(el,v)=>el.setAttribute('aria-pressed',String(v));
+const streets=[['preflop','翻前',0],['flop','翻牌',3],['turn','转牌',4],['river','河牌',5]];
+const streetLabel=Object.fromEntries(streets.map(([a,b])=>[a,b]));
+const actionColor={弃牌:'#32628f',过牌:'#338164',跟注:'#2f8057',下注:'#ac4b47',加注:'#ba504b'};
+const actionWord={fold:'弃牌',check:'过牌',call:'跟注',bet:'下注',raise:'加注',ante:'前注',refund:'退回筹码','big-blind':'大盲','small-blind':'小盲',show:'亮牌',muck:'盖牌',collect:'收取底池'};
+const cardRow=(xs)=>{
+  const suitChar={s:'♠',h:'♥',d:'♦',c:'♣'};
+  return flex('cards',...xs.map(x=>e('span',x[0]+(suitChar[x[1]]??x[1]),'card'+('hd'.includes(x[1])?' red':''))));
+};
+const fromCards=(text)=>cards(text).map(cardText);
+const safeCards=text=>{try{return fromCards(text);}catch{return [];}};
+function table(headers,rows,selected=-1){
+  const box=e('div',null,'scroll'), t=e('table',null,'data-table'), h=e('thead'), tbody=e('tbody');
+  const row=(cols,tag)=>{
+    const tr=e('tr');
+    for(const x of cols){const cell=e(tag);if(x instanceof Node)cell.append(x);else cell.textContent=x??'—';tr.append(cell);}
+    return tr;
+  };
+  h.append(row(headers,'th'));rows.forEach((cols,i)=>{const tr=row(cols,'td');if(i===selected)tr.className='selected';tbody.append(tr);});
+  if(!rows.length)return e('p','没有符合条件的数据。','muted');
+  t.append(h,tbody);box.append(t);return box;
 }
-$$('[data-tab]').forEach(b=>b.onclick=()=>tabs(b.dataset.tab));
-function showCards(list){
-  const div=ele('div',null,'board');
-  for(const c of list){
-    const suit=c[1], label=c[0]+({s:'♠',h:'♥',d:'♦',c:'♣'}[suit]??suit);
-    div.append(ele('span',label,'card'+('hd'.includes(suit)?' red':'')));
-  }
-  return div;
-}
-function table(headers,rows){
-  if(!rows.length)return ele('p','没有可显示的记录。','hint');
-  const box=ele('div',null,'scroll'), t=ele('table'), head=ele('thead'), body=ele('tbody');
-  function line(cols,tag){const row=ele('tr');cols.forEach(x=>row.append(ele(tag,x)));return row;}
-  head.append(line(headers,'th'));rows.forEach(r=>body.append(line(r,'td')));t.append(head,body);box.append(t);return box;
-}
+function status(s,text,bad=false){$(s).textContent=text;$(s).classList.toggle('bad',bad);}
 async function api(route,params){
-  const res=await fetch('/api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(params)});
-  const data=await res.json();if(!res.ok)throw Error(data.error||'请求未完成。');return data;
+  const response=await fetch('/api/'+route,params===undefined?undefined:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(params)});
+  const data=await response.json();
+  if(!response.ok)throw Error(data.error||'处理失败。');return data;
 }
-function selectedNode(id='#nodes'){return solution?.nodes.find(n=>n.id===$(id).value);}
-function matrix(){
-  const node=selectedNode(), groups=new Map(), paint=$('#paintTarget').value, form=$('#solver').elements;
-  const painted=new Set();
-  if(paint!=='none'){
-    try{for(const h of parseRange(form[paint].value))painted.add(handClass(h.a,h.b));}catch{}
+const solver=$('#solver');
+const defaults=Object.fromEntries(new FormData(solver));
+const study={street:'preflop',nodeId:'oop',result:null,config:null,tab:'strategy',detail:'overview',subset:'hands',chosen:null,search:'',mode:'cash',busy:false,paint:'none',weight:1,route:{},terminal:'',mounted:false};
+const samplePostflop={flop:{pot:5.5,bet:2.25},turn:{pot:10,bet:5.5},river:{pot:20,bet:15}};
+const cache=new Map(), stored=get('rw-v2-reports');
+function getNode(){return study.result?.nodes.find(a=>a.id===study.nodeId)??null;}
+const getStudy=()=>({result:study.result,config:study.config,street:study.street,node:getNode()});
+const practice=mountPractice($('#practice'),{api,getStudy});
+function page(view){
+  if(!$('[data-view="'+view+'"]'))view='study';
+  $$('[data-view]').forEach(el=>el.hidden=el.dataset.view!==view);
+  $$('.nav button[data-page]').forEach(x=>x.setAttribute('aria-current',x.dataset.page===view?'page':'false'));
+  if(view==='study'&&!study.mounted){study.mounted=true;renderStudy();loadStudy();}
+  if(view==='practice'){practice.sync?.();if(!study.mounted){study.mounted=true;loadStudy();}}
+  if(view==='analyze')renderAnalysis();
+  if(location.hash!=='#'+view)history.replaceState(null,'','#'+view);
+}
+$$('[data-page]').forEach(x=>x.onclick=()=>page(x.dataset.page));
+addEventListener('hashchange',()=>page(location.hash.slice(1)));
+$$('[data-game]').forEach(x=>x.onclick=()=>{
+  if(x.dataset.game==='plo'){status('#globalNote','PLO 尚未实现；当前只提供德州扑克。',true);return;}
+  status('#globalNote','');page('study');
+});
+function config(){
+  const raw=Object.fromEntries(new FormData(solver)), [,,n]=streets.find(([x])=>x===study.street);
+  const decoded=fromCards(raw.board);
+  if(decoded.length<n)throw Error('此街道需要 '+n+' 张公共牌。请打开局面设置并补全。');
+  const preset=study.mode==='cash';
+  const base={street:study.street,board:decoded.slice(0,n).join(' '),pot:preset?(study.street==='preflop'?1.5:samplePostflop[study.street].pot):Number(raw.pot),stack:Number(raw.stack),bet:preset?(study.street==='preflop'?2.5:samplePostflop[study.street].bet):Number(raw.bet),iterations:Number(raw.iterations),position:raw.position,
+    oop:preset&&study.street!=='river'?'*':raw.oop,ip:preset&&study.street!=='river'?'*':raw.ip};
+  if(study.street==='river')return {...base,lock:!preset&&raw.lock?{node:raw.lock,freq:Number(raw.lockFreq)/100}:null};
+  return {...base,samples:48};
+}
+function appendReport(cfg,result){
+  const key=JSON.stringify(cfg);
+  const prev=stored.findIndex(r=>r.key===key);if(prev>=0)stored.splice(prev,1);
+  stored.push({key,street:cfg.street,board:cfg.board,pot:Number(cfg.pot),bet:Number(cfg.bet),nashConv:result.nashConv,locked:!!cfg.lock,nodes:result.nodes.map(n=>({id:n.id,title:n.title,frequency:n.frequency}))});
+  if(stored.length>128)stored.splice(0,stored.length-128);
+  set('rw-v2-reports',stored);
+}
+let run=0;
+async function loadStudy(){
+  const token=++run;
+  study.busy=true;study.result=null;study.config=null;
+  status('#studyStatus','本机计算中…');
+  renderStudy();
+  try{
+    const cfg=config(), k=JSON.stringify(cfg), route=cfg.street==='river'?'solve':'study';
+    let result=cache.get(k), hit=!!result;
+    if(!result)result=await api(route,cfg);
+    if(token!==run)return;
+    if(!hit){if(cache.size>=12)cache.delete(cache.keys().next().value);cache.set(k,result);}
+    study.result=result;study.config=cfg;
+    appendReport(cfg,result);
+    status('#studyStatus',cfg.street==='river'?`河牌 CFR · ${result.iterations} 次迭代 · ${result.matchups.toLocaleString()} 合法发牌 · ${hit||result.cacheHit?'命中缓存':'本次计算'}`:`${result.provenance} · 权益抽样不是均衡解；街道之间不会传递行动后范围。`);
+    practice.sync?.();
+  }catch(err){if(token===run)status('#studyStatus',err.message,true);}
+  finally{if(token===run){study.busy=false;renderStudy();}}
+}
+function defaultNode(){return 'oop';}
+function setStreet(s){
+  if(study.street===s&&study.result)return;
+  study.street=s;study.nodeId=defaultNode();study.terminal='';study.chosen=null;
+  renderStudy();loadStudy();
+}
+$('#preset').onchange=(ev)=>{
+  study.mode=ev.target.value;$('#solver').hidden=study.mode!=='custom';study.paint='none';study.route={};study.terminal='';
+  if(study.mode==='custom'&&study.config){
+    solver.elements.pot.value=study.config.pot;solver.elements.bet.value=study.config.bet;
+    solver.elements.oop.value=study.config.oop;solver.elements.ip.value=study.config.ip;
+  }else if(study.mode==='cash'){for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;}
+  loadStudy();
+};
+$('#practiceFromStudy').onclick=()=>{page('practice');practice.fromStudy?.({start:true});};
+$('#settingsBtn').onclick=()=>{
+  if(study.mode!=='custom'){
+    $('#preset').value='custom';$('#preset').dispatchEvent(new Event('change'));
+  }else {solver.hidden=!solver.hidden;}
+};
+solver.onsubmit=ev=>{ev.preventDefault();study.route={};study.terminal='';loadStudy();};
+$('#resetScenario').onclick=()=>{for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;study.route={};study.chosen=null;study.terminal='';loadStudy();};
+$$('[data-study]').forEach(x=>x.onclick=()=>{study.tab=x.dataset.study;renderStudy();});
+$$('[data-detail]').forEach(x=>x.onclick=()=>{study.detail=x.dataset.detail;renderStudy();});
+const roles={oop:'BB · OOP',ipAfterCheck:'BTN · IP',ipFacingBet:'BTN · IP',oopFacingBet:'BB · OOP'};
+function nextRail(node,index){
+  const action=node.actions[index];
+  const id=node.id;
+  if(study.street==='preflop'){
+    if(index===0){study.terminal='弃牌结束';}
+    else if(action==='加注'){study.nodeId=id==='oop'?'ipFacingBet':'oopFacingBet';study.terminal='';}
+    else study.terminal='跟注 · 可进入翻牌';
+  }else{
+    const next=id==='oop'?(index?'ipFacingBet':'ipAfterCheck'):id==='ipAfterCheck'&&index?'oopFacingBet':null;
+    if(next){study.nodeId=next;study.terminal='';}
+    else study.terminal=index===0&&id.endsWith('FacingBet')?'弃牌结束':study.street==='river'?'摊牌':'此街结束 · 可浏览下一街';
   }
-  for(const h of node?.hands??[]){const cell=groups.get(h.hand)??{reach:0,chosen:0,list:[]};cell.reach+=h.reach;cell.chosen+=h.reach*h.p;cell.list.push(h);groups.set(h.hand,cell);}
-  $('#passive').textContent=node?.actions[0]??'过牌';
-  $('#active').textContent=node?.actions[1]??'下注';
-  replace('#matrix',...grid.map(hand=>{
-    const bucket=groups.get(hand), f=bucket?.reach?bucket.chosen/bucket.reach:null;
-    const btn=ele('button',hand,'cell'+(f==null?' empty':''));
-    btn.type='button';btn.dataset.paint=String(painted.has(hand));
-    btn.setAttribute('aria-pressed',String(chosen===hand));
-    btn.setAttribute('aria-label',hand+(f==null?'，无有效结果':'，'+node.actions[1]+' '+pct(f)));
-    if(f!=null){const stop=(1-f)*100;btn.style.background=`linear-gradient(90deg,#365943 ${stop}%,#a95842 ${stop}%)`;}
-    btn.onclick=()=>{
-      if(paint!=='none'){
-        const weight=$('#paintWeight').valueAsNumber;
-        if(!Number.isFinite(weight)||weight<0||weight>1)return status('绘制权重必须介于 0 和 1。',true);
-        form[paint].value=(form[paint].value.trim()?form[paint].value.trim()+', ':'')+hand+':'+weight;
-        status('已修改范围，重新求解后更新策略。');
-      }
-      chosen=hand;matrix();
-    };
-    return btn;
+  study.chosen=null;
+  study.route[study.street]??={};study.route[study.street][id]=index;
+  renderStudy();
+}
+function renderRail(){
+  replace('#streetRail',...streets.map(([id,label])=>{
+    const b=btn(label,()=>setStreet(id));aria(b,id===study.street);return b;
   }));
-  if(!node){replace('#comboDetail',ele('p','先求解一个局面，然后点击矩阵中的牌型。','hint'));return;}
-  const stats=[node.actions[1]+' '+pct(node.frequency),'有效发牌 '+solution.matchups.toLocaleString(),'NashConv '+bb(solution.nashConv),solution.cacheHit?'来自本机缓存':'本次新算'];
-  replace('#studyStats',...stats.map(x=>ele('span',x)));
-  const bucket=groups.get(chosen);
-  replace('#comboDetail',chosen?ele('strong',chosen+' 组合明细'):ele('p','点选一种牌型查看每个具体组合。','hint'),...(chosen?[table(['组合',node.actions[1]+' 频率',node.actions[0]+' EV',node.actions[1]+' EV'],(bucket?.list??[]).map(h=>[h.combo,pct(h.p),bb(h.ev[0]),bb(h.ev[1])]))]:[]),
-  ...(solution.cfg.lock?[ele('p','节点锁适用于该节点所有组合。NashConv 对未施加锁的原始游戏计算，不是受限问题的误差。','note')]:[]));
-}
-function report(){
-  const id=$('#reportNode').value, filtered=results.flatMap(x=>x.byNode[id]?.frequency==null?[]:[x]);
-  const avg=filtered.length?filtered.reduce((s,x)=>s+x.byNode[id].frequency,0)/filtered.length:null;
-  replace('#reportTable',ele('p',filtered.length+' 个局面 · 跨局等权主动动作频率 '+pct(avg),'big'),table(['牌面','底池 / 下注','主动频率','NashConv','节点锁'],filtered.slice().reverse().map(x=>[x.board,`${x.pot} / ${x.bet} BB`,pct(x.byNode[id].frequency),bb(x.nashConv),x.lock?`${x.lock.node} · ${pct(x.lock.freq)}`:'无'])));
-}
-$('#reportNode').onchange=report;
-let solveSeq=0;
-const form=$('#solver');
-form.onsubmit=async e=>{
-  e.preventDefault();
-  const f=Object.fromEntries(new FormData(form)), {lock,lockFreq,...cfg}=f;
-  cfg.lock=lock?{node:lock,freq:Number(lockFreq)/100}:null;
-  const my=++solveSeq;
-  $('#solveBtn').disabled=true;status('正在本机求解…');
-  try{
-    const result=await api('solve',cfg);if(my!==solveSeq)return;
-    const original=selectedNode()?.id;
-    solution=result;question=null;chosen=null;$('#nodes').disabled=false;
-    if(original)$('#nodes').value=original;
-    replace('#board',showCards(solution.cfg.board.split(' ')));
-    const key=JSON.stringify(solution.cfg), {board,pot,bet,lock}=solution.cfg;
-    results=results.filter(x=>x.key!==key);
-    results.push({key,board,pot,bet,lock,nashConv:solution.nashConv,byNode:Object.fromEntries(solution.nodes.map(n=>[n.id,{frequency:n.frequency}]))});
-    results=results.slice(-128);
-    status(`已完成 · ${solution.iterations} 次迭代 · ${solution.cacheHit?'SQLite 命中':'SQLite 已保存'}`);
-    write('rw-v1-reports',results);
-    matrix();report();renderDrill();
-  }catch(err){if(my===solveSeq)status(err.message,true);}finally{if(my===solveSeq)$('#solveBtn').disabled=false;}
-};
-form.addEventListener('input',()=>{if(solution)status('输入已改变；当前显示上一次求解结果。');});
-$('#runDemo').onclick=()=>{for(const [key,val] of Object.entries(defaults))form.elements[key].value=val;form.requestSubmit();};
-$('#nodes').onchange=()=>{chosen=null;matrix();};$('#paintTarget').onchange=matrix;
-function renderDrill(){
-  const box=$('#drill');box.replaceChildren();
-  if(!question){box.append(ele('p',solution?'点击「抽一题」开始。':'请先在策略研究中求解河牌局面。','hint'));return;}
-  const {hand,node,cfg,selected}=question;
-  box.append(showCards(cfg.board.split(' ')),ele('div','手牌 '+hand.combo+' · 底池 '+cfg.pot+' BB · 下注 '+cfg.bet+' BB','big'));
-  node.actions.forEach((label,i)=>{
-    const b=ele('button',label,'secondary');b.type='button';b.disabled=selected!=null;
-    b.onclick=()=>{
-      if(question?.selected!=null)return;
-      question.selected=i;
-      const loss=Math.max(0,Math.max(...hand.ev)-hand.ev[i]);
-      attempts.unshift({at:new Date().toISOString(),board:cfg.board,combo:hand.combo,node:node.title,action:label,loss,ev:hand.ev[i],frequency:i?hand.p:1-hand.p});
-      attempts=attempts.slice(0,1000);write('rw-v1-attempts',attempts);renderDrill();renderAttempts();
-    };box.append(b,' ');
-  });
-  if(selected!=null){
-    const loss=Math.max(0,Math.max(...hand.ev)-hand.ev[selected]);
-    box.append(ele('p',`你的动作：${node.actions[selected]} · EV 损失 ${bb(loss)}；`+node.actions.map((a,i)=>`${a} ${pct(i?hand.p:1-hand.p)} / ${bb(hand.ev[i])}`).join('；')));
+  const sequence=study.street==='preflop'?['oop','ipFacingBet','ipAfterCheck','oopFacingBet']:['oop','ipAfterCheck','oopFacingBet','ipFacingBet'];
+  const nodes=sequence.map(s=>study.result?.nodes.find(n=>n.id===s)).filter(Boolean);
+  if(!nodes.length){replace('#actionRail',e('span',study.busy?'计算动作…':'应用一组有效的局面参数以查看动作。','rail-tip'));}
+  else {
+        const rail=nodes.map(n=>{
+      const role=study.street==='preflop'?n.title:roles[n.id];
+      const show=btn(role,()=>{study.nodeId=n.id;study.chosen=null;study.terminal='';renderStudy();});
+      show.title=n.title;
+      const col=flex('action-chunk'+(n.id===study.nodeId?' selected':''),show,...n.actions.map((a,i)=>{
+        const size=i&&(a==='下注'||a==='加注')?' '+study.config.bet:'';
+        const b=tone(btn(a+size,()=>nextRail(n,i),'action-tag'+(study.route[study.street]?.[n.id]===i?' picked':'')),actionColor[a]??'#40564a');
+        b.title=n.title+'：'+a;b.setAttribute('aria-label',b.title);return b;
+      }));return col;
+    });
+    replace('#actionRail',...rail,...(study.terminal?[e('span',study.terminal,'rail-tip')]:[]));
   }
+  const prepared=study.config?.board??safeCards(solver.elements.board.value).slice(0,streets.find(([id])=>id===study.street)[2]).join(' ');
+  replace('#board',prepared?cardRow(prepared.split(' ')):e('span','尚无公共牌'));
+  const c=study.config;
+  $('#railInfo').textContent=c?`${streetLabel[study.street]} · 底池 ${c.pot} BB · 有效 ${c.stack} BB`:'–';
 }
-$('#newDrill').onclick=()=>{
-  const node=selectedNode('#trainNode');
-  if(!node)return status('先完成一次求解。',true);
-  if(!(node.reach>1e-12))return status('此节点几乎从不到达，请选择其他节点。',true);
-  let roll=Math.random()*node.reach, hand=node.hands.find(h=>(roll-=h.reach)<0)??node.hands.at(-1);
-  question={node,cfg:solution.cfg,hand,selected:null};status('已抽题。');renderDrill();
-};
-$('#trainNode').onchange=()=>{question=null;renderDrill();};
-function renderAttempts(){
-  const mode=$('#attemptFilter').value;
-  const rows=attempts.filter(a=>mode==='all'||(mode==='loss'?a.loss>0.05:a.loss<=0.05));
-  replace('#attempts',ele('p',rows.length+' 条符合条件 · 最近 50 条','hint'),table(['时间','牌面 / 手牌','节点','动作','EV 损失'],rows.slice(0,50).map(a=>[new Date(a.at).toLocaleString(),a.board+' / '+a.combo,a.node,a.action,bb(a.loss)])));
+function freqBar(p,colors){
+  const a=e('i'), b=e('i');
+  a.style.width=(Number.isFinite(p)?(1-p)*100:0)+'%';b.style.width=(Number.isFinite(p)?p*100:0)+'%';
+  a.style.background=colors[0];b.style.background=colors[1];
+  return flex('freq-bar',a,b);
 }
-$('#attemptFilter').onchange=renderAttempts;
-$('#exportAttempts').onclick=()=>{
-  const link=ele('a');const url=URL.createObjectURL(new Blob([JSON.stringify(attempts,null,2)],{type:'application/json'}));
-  link.href=url;link.download='river-workbench-attempts.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),500);
+function groups(hands){
+  const map=new Map();
+  for(const h of hands){
+    const r=map.get(h.hand)??{n:0,weight:0,pos:0,eq:0,eqWeight:0,hands:[]};
+    r.n++;r.weight+=h.reach;r.pos+=h.reach*h.p;r.hands.push(h);
+    if(Number.isFinite(h.equity)){r.eq+=h.equity*h.reach;r.eqWeight+=h.reach;}
+    map.set(h.hand,r);
+  }
+  return map;
+}
+function colored(p,colors){const cut=(1-p)*100;return `linear-gradient(90deg,${colors[0]} ${cut}%,${colors[1]} ${cut}%)`;}
+function rangeStats(input,board){try{
+  const map=new Map();
+  for(const row of parseRange(input,safeCards(board).map(c=>cards(c)[0]))){
+    const id=handClass(row.a,row.b), count=map.get(id)??{n:0,w:0};
+    ++count.n;count.w+=row.w;map.set(id,count);
+  }
+  return map;
+}catch{return new Map();}}
+function studyMatrix(n,variant){
+  const box=e('div',null,'matrix'), by=groups(n.hands), color=n.actions.map(a=>actionColor[a]??'#3b6b54');
+  const source=study.paint==='none'?((n.id==='oop'||n.id==='oopFacingBet')?'oop':'ip'):study.paint;
+  const input=rangeStats(solver.elements[source].value,study.config.board);
+  const activeRange=variant==='ranges'?rangeStats(study.mode==='cash'?study.config[source]:solver.elements[source].value,study.config.board):null;
+  box.setAttribute('aria-label','169 格范围与策略矩阵');
+  for(const hand of grid){
+    const b=by.get(hand), f=b?.weight?b.pos/b.weight:null, r=activeRange?.get(hand);
+    const x=btn(hand,()=>{
+      if(study.paint!=='none'){
+        const field=solver.elements[study.paint];
+        field.value+=(field.value.trim()?', ':'')+hand+':'+study.weight;
+        status('#studyStatus','范围已经编辑，应用局面参数后会重算。');
+      }
+      study.chosen=study.chosen===hand?null:hand;renderStudy();
+    },'cell'+((variant==='ranges'?!r:f==null)?' empty':''));
+    x.dataset.paint=String(study.paint!=='none'&&input.has(hand));
+    aria(x,study.chosen===hand);x.title=variant==='ranges'?hand+' · '+(r?.n??0)+' 组':hand+' · '+pct(f);
+    if(variant==='ranges'&&r)x.style.background=`linear-gradient(90deg,#3e8b69 ${r.w/r.n*100}%,#29342e ${r.w/r.n*100}%)`;
+    else if(f!=null&&variant==='strategy')x.style.background=colored(f,color);
+    if(r||b?.weight)x.append(e('small',variant==='ranges'?(r?.n??''):(f==null?'':Math.round(f*100))));
+    box.append(x);
+  }
+  if(variant==='strategy')return box;
+  const chooser=e('select');
+  for(const [x,label] of [['none','查看：当前行动玩家'],['oop','编辑：OOP'],['ip','编辑：IP']]){
+    const o=e('option',label);o.value=x;o.selected=x===study.paint;chooser.append(o);
+  }
+  chooser.setAttribute('aria-label','范围编辑目标');
+  chooser.onchange=()=>{
+    study.paint=chooser.value;
+    if(study.paint!=='none'&&study.mode==='cash'){
+      $('#preset').value='custom';$('#preset').dispatchEvent(new Event('change'));study.paint=chooser.value;
+    }
+    renderStudy();};
+  const weight=e('select');for(const i of [0,0.25,0.5,0.75,1]){const o=e('option',String(i*100)+'%');o.value=i;o.selected=i===study.weight;weight.append(o);}
+  weight.onchange=()=>study.weight=Number(weight.value);weight.setAttribute('aria-label','写入范围权重');
+  return flex('',flex('matrix-controls',e('span','范围编辑 · 数字为现存组合数，着色深度为权重'),flex('toolbar',chooser,weight)),box);
+}
+function reportPane(n){
+  const subset=stored.filter(r=>r.street===study.street&&r.nodes.some(x=>x.id===n.id&&x.frequency!=null));
+  const rows=subset.map(r=>[r.board||'翻前',r.pot+' / '+r.bet,pct(r.nodes.find(x=>x.id===n.id).frequency),bb(r.nashConv),r.locked?'节点锁':'未锁']);
+  const avg=subset.length?subset.reduce((s,r)=>s+r.nodes.find(x=>x.id===n.id).frequency,0)/subset.length:null;
+  return flex('',flex('report-head',e('strong',n.title+' · 本地聚合'),e('span',subset.length+' 条 · 等权平均 '+pct(avg))),table(['牌面','底池 / 下注 BB',n.actions[1],'NashConv','配置'],rows.reverse()),e('p','仅统计本浏览器访问过的同一节点，不是 1,755 翻牌、频率加权报告。','muted'));
+}
+function breakdown(n){
+  const buckets=groups(n.hands), rows=[];
+  for(const [key,test] of [['对子',h=>h.length===2],['同花',h=>h.endsWith('s')],['非同花',h=>h.endsWith('o')]]){
+    const pool=[...buckets].filter(([k])=>test(k)).map(([,v])=>v);
+    const w=pool.reduce((s,o)=>s+o.weight,0), f=w?pool.reduce((s,o)=>s+o.pos,0)/w:null;
+    rows.push([key,pool.reduce((s,o)=>s+o.n,0),pct(w/n.reach),pct(f),freqBar(f,n.actions.map(a=>actionColor[a]))]);
+  }
+  return flex('',table(['底牌类别','组合','到达权重',n.actions[1],'策略拆分'],rows),e('p','按底牌是否为对子、同花或非同花分解，不分析所有牌型纹理。','muted'));
+}
+function charts(hands){
+  const bins=Array.from({length:10},()=>({n:0,mass:0}));
+  for(const h of hands)if(Number.isFinite(h.equity)){const b=bins[Math.min(9,Math.max(0,Math.floor(10*h.equity)))];b.mass+=h.reach;b.n++;}
+  const total=bins.reduce((s,x)=>s+x.mass,0), max=Math.max(...bins.map(x=>x.mass),1e-9);
+  return flex('',e('p','摊牌权益区间 · 长度按到达权重缩放。权益按未行动范围计算，并非行动后条件权益。','muted'),
+    flex('tick-list',...bins.map((b,i)=>{const bar=e('i');bar.style.width=(b.mass/max*100)+'%';
+      return flex('tick',e('span',i*10+'–'+(i+1)*10+'%'),flex('',bar),e('span',total?pct(b.mass/total):'—'));
+    })));
+}
+function showDetail(n){
+  const cfg=study.config, chosen=n.hands.filter(x=>!study.chosen||x.hand===study.chosen);
+  const filtered=chosen.filter(x=>!study.search||x.combo.toLowerCase().includes(study.search.toLowerCase())||x.hand.toLowerCase().includes(study.search.toLowerCase()));
+  const color=n.actions.map(a=>actionColor[a]??'#386d52');
+  const summary=flex('summary-strip',e('b',n.title),e('span',cfg.stack+' BB 有效'),e('span',cfg.pot+' BB 底池'),e('span',study.chosen??'全部手牌'));
+  const metric=study.street==='river'?'EV':'代理 EV';
+  if(study.detail==='equity')return [summary,charts(chosen)];
+  if(study.detail==='table')return [summary,table(['组合',n.actions[0],n.actions[1],n.actions[0]+' '+metric,n.actions[1]+' '+metric,'权益'],
+    chosen.slice(0,180).map(h=>[h.combo,pct(1-h.p),pct(h.p),bb(h.ev?.[0]),bb(h.ev?.[1]),pct(h.equity)])),...(chosen.length>180?[e('p','仅显示前 180 个组合；可点击矩阵缩小范围。','muted')]:[])];
+  const boxes=flex('split-actions',...n.actions.map((label,i)=>tone(flex('freq-panel',e('strong',label),e('span',pct(n.frequency==null?null:i?n.frequency:1-n.frequency))),color[i])));
+  const controls=flex('detail-filters',...['hands','summary','filters','blockers'].map((id,i)=>{
+    const x=btn(['手牌','摘要','筛选','阻断牌'][i],()=>{study.subset=id;renderStudy();});aria(x,study.subset===id);return x;
+  }));
+  const content=[];
+  if(study.subset==='summary'){
+    const mass=chosen.reduce((s,h)=>s+h.reach,0);
+    const avg=mass?chosen.reduce((s,h)=>s+h.p*h.reach,0)/mass:null;
+    content.push(flex('facts',e('span','组合 '+chosen.length),e('span','到达 '+pct(n.reach)),e('span','所选主动 '+pct(avg)),e('span','NashConv '+bb(study.result.nashConv)),e('span',study.result.cfg?.lock?'节点锁定':'未锁定')),e('p',study.result.note??(cfg.lock?'NashConv 相对于未锁定原游戏。':'双方最佳反应改进量之和，仅针对当前简化河牌树。'),'muted'));
+  }else if(study.subset==='blockers'){
+    const blocked=safeCards(cfg.board);
+    const side=n.id==='oop'||n.id==='oopFacingBet'?'oop':'ip', before=rangeStats(cfg[side],'');
+    const after=rangeStats(cfg[side],cfg.board);
+    const blockedRows=grid.flatMap(k=>(before.get(k)?.n??0)>(after.get(k)?.n??0)?[[k,before.get(k).n,after.get(k)?.n??0,before.get(k).n-(after.get(k)?.n??0)]]:[]);
+    content.push(cardRow(blocked),table(['牌类','牌面前组合','合法组合','公共牌阻断'],blockedRows),e('p','这里只列公共牌排除的组合；双方底牌冲突也已在求解中排除。','muted'));
+  }else {
+    if(study.subset==='filters'){
+      const find=e('input');find.placeholder='如 As、AKs';find.value=study.search;find.setAttribute('aria-label','找组合或牌型');
+      function redraw(){const v=find.value;study.search=v;renderStudy();const by=$('[aria-label="找组合或牌型"]');by?.focus();by?.setSelectionRange(v.length,v.length);}
+      find.oninput=redraw;controls.append(find);
+    }
+    const visible=(study.subset==='filters'?filtered:chosen);
+    const list=visible.slice().sort((a,b)=>b.reach-a.reach).slice(0,study.chosen?16:18);
+    content.push(list.length?flex('combo-grid',...list.map(h=>{
+      const parts=safeCards(h.combo);
+      return flex('combo-card',cardRow(parts),e('span',h.hand+' · '+pct(h.p)),freqBar(h.p,color),e('small',metric+' '+bb(h.ev?.[0])+' / '+bb(h.ev?.[1])));
+    })):e('p','这个节点或筛选下没有到达组合。','muted'));
+    if(visible.length>list.length)content.push(e('p',`显示到达权重最高的 ${list.length} / ${visible.length} 个组合。点击矩阵查看具体牌型。`,'muted'));
+  }
+  return [summary,boxes,freqBar(n.frequency,color),controls,...content];
+}
+function renderStudy(){
+  renderRail();
+  $$('[data-study]').forEach(x=>aria(x,x.dataset.study===study.tab));
+  $$('[data-detail]').forEach(x=>aria(x,x.dataset.detail===study.detail));
+  const node=getNode(), mode=study.street==='river'?'河牌 CFR':'启发式 · 非 GTO';
+  $('#provBadge').textContent=mode;
+  if(!node){replace('#studyBody',e('p',study.busy?'正在计算策略…':'当前局面暂无策略。','muted'));replace('#detailBody',e('p','完成计算后显示当前节点的动作频率和组合同类数据。','muted'));return;}
+  replace('#studyBody',study.tab==='strategy'||study.tab==='ranges'?studyMatrix(node,study.tab):study.tab==='breakdown'?breakdown(node):reportPane(node));
+  replace('#detailBody',...showDetail(node));
+}
+
+let analysis={data:null,active:null,tab:'hands',seq:0};
+const importForm=$('#importForm');
+const inputs=['#analysisStatus','#analysisPosition','#analysisMin','#analysisSearch'];
+function clearFilters(){inputs.forEach((x,i)=>$(x).value=i<2?'all':'');}
+function analysisStart(){
+  clearFilters();
+  $('#analysisOop').value=defaults.oop;$('#analysisIp').value=defaults.ip;
+  $('#analysisBet').value='';
+}
+analysisStart();
+inputs.forEach(x=>$(x).oninput=renderAnalysis);
+$('#clearFilters').onclick=()=>{clearFilters();renderAnalysis();};
+$('#showImport').onclick=()=>{importForm.hidden=!importForm.hidden;};
+$$('[data-analysis]').forEach(x=>x.onclick=()=>{analysis.tab=x.dataset.analysis;renderAnalysis();});
+$('#file').onchange=async()=>{
+  const f=$('#file').files[0];if(!f)return;
+  if(f.size>1_000_000)return status('#analysisNote','文件太大，请拆成不超过 1 MB 的文本。',true);
+  try{$('#historyInput').value=await f.text();status('#analysisNote','文本已载入，尚未求解。');}
+  catch(err){status('#analysisNote',err.message,true);}
 };
-const example=`PokerStars Hand #876543210: Hold'em No Limit ($0.50/$1.00 USD) - 2025/02/08 19:01:00 ET
-Table 'Example' 2-max Seat #1 is the button
-Seat 1: Hero ($100 in chips)
-Seat 2: Villain ($100 in chips)
-Hero: posts small blind $0.50
-Villain: posts big blind $1
-*** HOLE CARDS ***
-Dealt to Hero [As Kd]
-Hero: raises $2 to $3
-Villain: calls $2
-*** FLOP *** [7c 4h 2s]
-Villain: checks
-Hero: checks
-*** TURN *** [7c 4h 2s] [Jd]
-Villain: checks
-Hero: checks
-*** RIVER *** [7c 4h 2s Jd] [Ac]
-Villain: bets $3
-Hero: calls $3
-*** SHOW DOWN ***
-Villain: shows [Ah Qc]
-Hero: shows [As Kd]
-Hero collected $12 from pot
-*** SUMMARY ***
-Total pot $12 | Rake $0`;
-function renderParsed(){
-  const box=$('#parsed');box.replaceChildren();
+function annotateParse(raw){
+  return {...raw,hands:raw.hands.map(h=>({...h,analysis:{status:'ungraded',streetActions:Object.fromEntries(streets.map(([key])=>[key,h.actions.filter(a=>a.street===key&&a.player===h.hero&&['raise','check','call','bet','fold'].includes(a.type)).map(x=>x.type)]))}}))};
+}
+function installAnalysis(data){
+  analysis.data=data;analysis.active=data.hands[0]?.id??null;analysis.tab='hands';clearFilters();
+  const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
+  if(data.warnings?.length)note.push(data.warnings.slice(0,2).join('；'));
+  status('#analysisNote',note.join(' · '));renderAnalysis();
+}
+async function grade(){
+  const t=++analysis.seq;
+  $('#analyzeRun').disabled=true;status('#analysisNote','本机重建牌谱并对支持的局面求解…');
   try{
-    const {hands,warnings,summary}=parseHistory($('#historyInput').value);
-    box.append(ele('p',summary.handCount+' 手牌谱 · '+summary.actionCount+' 条动作记录 · '+summary.heroActionCount+' 条英雄记录','hint'));
-    warnings.forEach(w=>box.append(ele('p',w,'note')));
-    const street={preflop:'翻前',flop:'翻牌',turn:'转牌',river:'河牌',showdown:'摊牌'};
-    hands.slice(0,100).forEach((h,i)=>{
-      const el=ele('details'), stakes=h.stakes?` · ${h.stakes.smallBlind}/${h.stakes.bigBlind} ${h.stakes.currency??''}`:'';
-      el.open=i===0;
-      el.append(ele('summary','#'+h.id+stakes+' · '+(h.hero??'未识别英雄')),showCards(h.board),ele('p','英雄底牌：'+(h.hole.join(' ')||'未知'),'hint'));
-      el.append(table(['阶段','玩家','动作','金额'],h.actions.map(a=>[street[a.street]??a.street,a.player,a.type+(a.allIn?' · 全下':''),a.to!=null?`${a.amount} → ${a.to}`:a.amount??'—'])));
-      for(const w of h.warnings)el.append(ele('p',w,'note'));
-      box.append(el);
-    });if(hands.length>100)box.append(ele('p','为保证页面性能，仅展开前 100 条牌谱。','hint'));
-  }catch(e){box.append(ele('p',e.message,'note'));}
+    const bet=$('#analysisBet').value;
+    const result=await api('analyze',{text:$('#historyInput').value,oop:$('#analysisOop').value,ip:$('#analysisIp').value,...(bet?{bet:Number(bet)}:{})});
+    if(t===analysis.seq)installAnalysis(result);
+  }catch(err){if(t===analysis.seq)status('#analysisNote',err.message,true);}
+  finally{if(t===analysis.seq)$('#analyzeRun').disabled=false;}
 }
-$('#sampleHistory').onclick=()=>{$('#historyInput').value=example;renderParsed();};
-$('#parseHistory').onclick=renderParsed;
-$('#file').onchange=async()=>{const f=$('#file').files[0];if(!f)return;if(f.size>1_000_000)return status('文件过大，请拆分为不超过 1 MB 的 TXT。',true);try{$('#historyInput').value=await f.text();renderParsed();}catch(e){status(e.message,true);}};
-for(const kind of ['equity','icm'])$('#'+kind).onsubmit=async e=>{
-  e.preventDefault();const f=Object.fromEntries(new FormData(e.currentTarget)),output='#'+kind+'Result';
-  const numList=w=>w.trim().split(/[\s,，]+/).filter(Boolean).map(Number);
+$('#sampleHistory').onclick=async()=>{
   try{
-    const data=await api(kind,kind==='equity'?f:{stacks:numList(f.stacks),payouts:numList(f.payouts)});
-    if(kind==='equity')replace(output,ele('p',pct(data.equity)+' 权益','big'),ele('p',`${data.exact?'精确枚举':'近似模拟'} · ${data.total} 局 · 胜 ${data.wins} · 平 ${data.ties} · 负 ${data.losses}`,'hint'));
-    else replace(output,table(['玩家','期望奖金'],data.awards.map((x,i)=>['玩家 '+(i+1),x.toFixed(2)])));
-  }catch(e){replace(output,ele('p',e.message,'note'));}
+    const sample=await api('analyze-sample');
+    $('#historyInput').value=sample.text;$('#analysisOop').value=sample.oop;$('#analysisIp').value=sample.ip;$('#analysisBet').value=sample.bet;
+    importForm.hidden=false;await grade();
+  }catch(err){status('#analysisNote',err.message,true);}
 };
-matrix();report();renderDrill();renderAttempts();form.requestSubmit();
+$('#parseOnly').onclick=()=>{
+  ++analysis.seq;$('#analyzeRun').disabled=false;
+  try{installAnalysis(annotateParse(parseHistory($('#historyInput').value)));}
+  catch(err){status('#analysisNote',err.message,true);}
+};
+importForm.onsubmit=ev=>{ev.preventDefault();grade();}
+function renderAnalysis(){
+  $$('[data-analysis]').forEach(x=>aria(x,x.dataset.analysis===analysis.tab));
+  const all=analysis.data?.hands??[];
+  const statusFilter=$('#analysisStatus').value, position=$('#analysisPosition').value, search=$('#analysisSearch').value.trim().replace(/^#/,'');
+  const floor=$('#analysisMin').valueAsNumber;
+  const filtered=all.filter(h=>{
+    const a=h.analysis??{};
+    return (statusFilter==='all'||a.status===statusFilter)&&(position==='all'||a.position===position)&&(!Number.isFinite(floor)||(Number.isFinite(a.loss)&&a.loss>=floor))&&(!search||String(h.id).includes(search));
+  });
+  if(!filtered.some(h=>h.id===analysis.active))analysis.active=filtered[0]?.id??null;
+  const hand=filtered.find(h=>h.id===analysis.active);
+  const labels={graded:'已评分',unsupported:'不支持',ungraded:'未评估'};
+  if(analysis.tab==='reports'){
+    const ok=filtered.filter(h=>h.analysis?.status==='graded'), unsupported=filtered.filter(h=>h.analysis?.status==='unsupported');
+    const losses=ok.reduce((s,h)=>s+(h.analysis.loss??0),0);
+    const results=filtered.filter(h=>Number.isFinite(h.analysis?.resultBB));
+    const strip=flex('stat-cards',...[['手牌',filtered.length],['已评估',ok.length],['不支持',unsupported.length],['模型 EV 损失',ok.length?bb(losses):'—']].map(([k,v])=>flex('',e('strong',v),e('span',k))));
+    const groups=new Map();
+    unsupported.forEach(h=>groups.set(h.analysis.reason,(groups.get(h.analysis.reason)??0)+1));
+    replace('#analysisRows',strip,e('p',`有可核对盈亏的 ${results.length} 手 · ${results.length?bb(results.reduce((s,h)=>s+h.analysis.resultBB,0)):'—'}。实际盈亏与模型 EV 损失不是同一个指标。`,'muted'),...(groups.size?[table(['未评分原因','手数'],[...groups].map(([k,v])=>[k,v]))]:[]));
+    replace('#analysisDetail');return;
+  }
+  const act=a=>a?.map(x=>actionWord[x]??x).join(' → ')||'—';
+  const shown=filtered.slice(0,1000);
+  replace('#analysisRows',e('p',`${shown.length} / ${filtered.length} 筛选结果`,'muted'),table(['牌号','位置','公共牌','底池类型','翻前','翻牌','转牌','河牌','底池 BB','盈亏 BB','模型损失','状态'],shown.map(h=>{
+    const a=h.analysis??{};
+    return [btn('#'+h.id,()=>{analysis.active=h.id;renderAnalysis();}),a.position??'—',cardRow(h.board),a.potType??'—',
+      ...streets.map(([k])=>act(a.streetActions?.[k])),Number.isFinite(a.finalPotBB)?a.finalPotBB.toFixed(2):'—',Number.isFinite(a.resultBB)?(a.resultBB>0?'+':'')+a.resultBB.toFixed(2):'—',bb(a.loss),labels[a.status]??'未评估'];
+  }),shown.findIndex(h=>h.id===analysis.active)));
+  if(!hand){replace('#analysisDetail');return;}
+  const a=hand.analysis??{}, rows=[];
+  if(a.status==='graded'){
+    rows.push(e('h3','河牌决策评估'),flex('facts',e('span','河牌初始底池 '+bb(a.pot)),e('span','有效筹码 '+bb(a.stack)),e('span','下注 '+bb(a.bet)),e('span','NashConv '+bb(a.nashConv))),
+      table(['决策节点','动作','模型频率','动作 EV','最佳 EV','EV 损失'],a.decisions.map(d=>[d.node,actionWord[d.action]??d.action,pct(d.frequency),bb(d.ev),bb(d.bestEv),bb(d.loss)])),e('p',a.provenance,'muted'));
+  }else if(a.reason)rows.push(e('p','未评分：'+a.reason,'note'));
+  const scroll=table(['街道','玩家','动作','实录金额'],hand.actions.map(x=>[streetLabel[x.street]??'摊牌',x.player,(actionWord[x.type]??x.type)+(x.allIn?' · 全下':''),x.to!=null?`${x.amount} → ${x.to}`:(x.amount??'—')]));
+  const timeline=e('details');timeline.append(e('summary','查看原始动作时间线'),scroll);
+  replace('#analysisDetail',e('h3','#'+hand.id+' · '+(hand.hero??'未识别英雄')),cardRow(hand.hole),...rows,timeline,...hand.warnings.map(x=>e('p',x,'note')));
+}
+for(const kind of ['equity','icm'])$('#'+kind).onsubmit=async ev=>{
+  ev.preventDefault();const payload=Object.fromEntries(new FormData(ev.currentTarget)),out='#'+kind+'Result';
+  const list=x=>x.trim().split(/[\s,，]+/).filter(Boolean).map(Number);
+  try{
+    const result=await api(kind,kind==='equity'?payload:{stacks:list(payload.stacks),payouts:list(payload.payouts)});
+    if(kind==='equity')replace(out,e('h3','权益 '+pct(result.equity)),e('p',`${result.exact?'精确枚举':'抽样近似'} · ${result.total} 局 · 胜 ${result.wins} · 平 ${result.ties} · 负 ${result.losses}`,'muted'));
+    else replace(out,table(['玩家','奖金权益'],result.awards.map((z,i)=>['玩家 '+(i+1),z.toFixed(2)])));
+  }catch(err){replace(out,e('p',err.message,'note'));}
+};
+page(location.hash.slice(1)||'study');

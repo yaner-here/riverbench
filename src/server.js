@@ -3,6 +3,8 @@ import {join} from 'node:path';
 import {existsSync} from 'node:fs';
 import {normalize,solve,version} from './solver.js';
 import {equity,icm} from './poker.js';
+import {studyStreet} from './street.js';
+import {analyzeHistory,analyzerSample} from './analyzer.js';
 const root=join(import.meta.dir,'../public');
 const db=new Database(process.env.GTO_DB||join(import.meta.dir,'../research.sqlite'));
 db.exec('CREATE TABLE IF NOT EXISTS solves (k TEXT PRIMARY KEY, result TEXT NOT NULL, at INTEGER NOT NULL);');
@@ -14,15 +16,17 @@ const portArg=process.argv.indexOf('--port');
 const port=Number((portArg>=0?process.argv[portArg+1]:undefined)??process.env.PORT??3150);
 if(!Number.isInteger(port)||port<0||port>65535)throw Error('Invalid local port.');
 const server=Bun.serve({
-  hostname:'127.0.0.1',port,maxRequestBodySize:128*1024,
+  hostname:'127.0.0.1',port,maxRequestBodySize:2*1024*1024,
   async fetch(req){
     const {pathname}=new URL(req.url);
     if(req.method==='POST'){
-      if(![ '/api/solve','/api/equity','/api/icm' ].includes(pathname))return json({error:'未找到该接口。'},404);
+      if(![ '/api/solve','/api/equity','/api/icm', '/api/study', '/api/analyze' ].includes(pathname))return json({error:'未找到该接口。'},404);
       try{
         if(req.headers.get('origin')&&req.headers.get('origin')!==new URL(req.url).origin)return json({error:'拒绝跨站请求。'},403);
         const data=await req.json();
         if(!data||typeof data!=='object'||Array.isArray(data))throw Error('需要 JSON 对象。');
+        if(pathname==='/api/study')return json(studyStreet(data));
+        if(pathname==='/api/analyze')return json(analyzeHistory(data));
         if(pathname==='/api/equity')return json(equity(data));
         if(pathname==='/api/icm')return json({awards:icm(data)});
         const cfg=normalize(data), key=new Bun.CryptoHasher('sha256').update(JSON.stringify([version,cfg])).digest('hex');
@@ -33,6 +37,7 @@ const server=Bun.serve({
       }catch(e){return json({error:e.message??'请求失败。'},400);}
     }
     if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'不支持此请求方式。'},405);
+    if(pathname==='/api/analyze-sample')return json(analyzerSample);
     if(pathname==='/api/health')return json({ok:true,solver:version,local:true});
     const file=pathname==='/'?'index.html':pathname==='/poker.js'?'../src/poker.js':pathname==='/history.js'?'../src/history.js':/^\/[a-zA-Z0-9._-]+$/.test(pathname)?pathname.slice(1):null;
     if(!file||!existsSync(join(root,file)))return new Response('Not Found',{status:404});

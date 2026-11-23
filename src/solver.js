@@ -1,5 +1,5 @@
 import {cards,parseRange,score,cardText,handClass} from './poker.js';
-export const version='river-cfr-1';
+export const version='river-cfr-2';
 const clamp=(x,l,h)=>Math.max(l,Math.min(x,h));
 const clash=(u,v)=>u.a===v.a||u.a===v.b||u.b===v.a||u.b===v.b;
 const cfgNodes=['oop','ipAfterCheck','ipFacingBet','oopFacingBet'];
@@ -29,6 +29,13 @@ export function solve(raw){
   const M=as.length,Z=ws.reduce((s,w)=>s+w,0);
   if(!M||!(Z>0))throw Error('双方范围之间没有可同时发出的底牌组合。');
   const a=Int32Array.from(as),b=Int32Array.from(bs),v=Int8Array.from(vs),w=Float64Array.from(ws,x=>x/Z);
+  // Blocker-adjusted showdown equity before action, not conditioned on reach.
+  const eq=[new Float64Array(A.length),new Float64Array(B.length)];
+  const eqMass=[new Float64Array(A.length),new Float64Array(B.length)];
+  for(let m=0;m<M;m++){
+    eq[0][a[m]]+=w[m]*(v[m]+1)/2;eqMass[0][a[m]]+=w[m];
+    eq[1][b[m]]+=w[m]*(1-v[m])/2;eqMass[1][b[m]]+=w[m];
+  }
   const counts=[A.length,B.length,B.length,A.length];
   const vec=()=>counts.map(n=>new Float64Array(n));
   const r0=vec(),r1=vec(),d0=vec(),d1=vec(),p=vec(),s=vec(),norm=vec();
@@ -85,10 +92,11 @@ export function solve(raw){
     const hands=source.flatMap(({a,b},i)=>{
       const rr=reach[g][i];
       const reachWeight=g===3?rr*(1-dx[i]):rr;
-      return rr>1e-15?[{combo:cardText(a)+cardText(b),hand:handClass(a,b),p:p[g][i],reach:reachWeight,ev:[e0[g][i]/rr,e1[g][i]/rr]}]:[];
+      const side=(g===0||g===3)?0:1;
+      return rr>1e-15?[{combo:cardText(a)+cardText(b),hand:handClass(a,b),p:p[g][i],reach:reachWeight,ev:[e0[g][i]/rr,e1[g][i]/rr],equity:eq[side][i]/eqMass[side][i]}]:[];
     });
     const total=hands.reduce((s,h)=>s+h.reach,0);
     return {id:cfgNodes[g],title:titles[g],actions:names[g],hands,reach:total,frequency:total?hands.reduce((s,h)=>s+h.p*h.reach,0)/total:null};
   });
-  return {version,cfg,iterations,matchups:M,work,oopValue:profile,ipValue:-profile,nashConv:Math.max(0,sumBR0+sumBR1),unconstrained:true,nodes};
+  return {version,street:'river',provenance:'本地河牌 CFR · 双人简化树',cfg,iterations,matchups:M,work,oopValue:profile,ipValue:-profile,nashConv:Math.max(0,sumBR0+sumBR1),unconstrained:true,nodes};
 }
