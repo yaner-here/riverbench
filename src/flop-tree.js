@@ -1,25 +1,17 @@
 // Public topology only, not a strategy solution. As with buildTurnTree,
 // private-card blockers and chance probabilities belong to the solver.
-import {cardText,deck} from './poker.js';
+import {cardText} from './poker.js';
+import {normalizeFlopRunout} from './flop-chance.js';
 import {buildRiverTree} from './river-tree.js';
 
 const STREETS=['flop','turn','river'];
 const MAX_NODES=32768, MAX_SIZES=16, MAX_BB=100000;
-const validCard=c=>Number.isInteger(c)&&c>=0&&c<deck.length;
 const bb=x=>Number.isFinite(x)&&x>0&&x<=MAX_BB;
-const validCards=(list,min,max)=>Array.isArray(list)&&list.length>=min&&list.length<=max&&
-  Array.from(list).every(validCard)&&new Set(list).size===list.length;
 
 export function buildFlopTree(raw){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('需要翻牌下注树参数。');
-  const {board,pot,stack,runoutDeck}=raw;
-  if(!validCards(board,3,3))throw Error('翻牌必须是三张不重复的有效公共牌。');
+  const {pot,stack,runoutDeck}=raw,{board,candidates}=normalizeFlopRunout(raw.board,runoutDeck);
   if(!bb(pot)||!bb(stack))throw Error('初始底池和有效筹码须为正，且不得超过 100000 BB。');
-  const banned=new Set(board);
-  const candidates=runoutDeck===undefined?deck.map((_,i)=>i).filter(i=>!banned.has(i)):runoutDeck;
-  if(!validCards(candidates,2,49)||candidates.some(c=>banned.has(c))){
-    throw Error('候选发牌至少需要两张不重复的有效牌，且不能包含翻牌。');
-  }
   const spec=STREETS.map(street=>{
     const option=(suffix,fallback)=>raw[street+suffix]===undefined?fallback:raw[street+suffix];
     const betSizes=option('Bets',[]),raiseSizes=option('Raises',[]),maxRaises=option('MaxRaises',0);
