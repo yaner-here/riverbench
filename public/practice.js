@@ -6,7 +6,7 @@ const order=['preflop','flop','turn','river'];
 const streetName={preflop:'翻前',flop:'翻牌',turn:'转牌',river:'河牌'};
 const nCards={preflop:0,flop:3,turn:4,river:5};
 const nodeTitles={oop:'OOP 首次行动',ipAfterCheck:'IP 首次行动',ipFacingBet:'IP 面对下注',oopFacingBet:'OOP 面对下注'};
-const activeMode={drill:'街道训练',presets:'已存训练',sessions:'训练记录',range:'范围构建器'};
+const activeMode={drill:'Trainer · 决策训练',range:'Range Builder · 范围构建',sessions:'Sessions · 训练记录',stats:'Stats · 练习统计',presets:'Drills · 已存训练',hands:'Hands · 练习手牌'};
 const fixedRange={oop:'AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs',ip:'AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs'};
 const btn=(label,cb,cl='')=>{const b=e('button',label,cl);b.type='button';b.onclick=cb;return b;};
 const e=(tag,text=null,cl='')=>{const n=document.createElement(tag);if(text!==null)n.textContent=text;if(cl)n.className=cl;return n;};
@@ -75,6 +75,51 @@ export function rangeComparison(rows,edits){
   const total=[...classes.values()].reduce((sum,g)=>sum+g.reach,0);
   return {classes,n,mean:reach?loss/reach:null,coverage:total?reach/total:0};
 }
+export function summarizePractice(rows){
+  const groups=new Map();
+  for(const r of rows){
+    const key=JSON.stringify([r.street,r.action]);
+    const g=groups.get(key)??{street:r.street,action:r.action,count:0,solverCount:0,solverLoss:0,approxCount:0,approxLoss:0};
+    g.count++;
+    if(Number.isFinite(r.loss)&&r.loss>=0){
+      if(r.street==='river'&&r.model==='河牌 CFR'){g.solverCount++;g.solverLoss+=r.loss;}
+      else if(order.includes(r.street)&&r.street!=='river'){g.approxCount++;g.approxLoss+=r.loss;}
+    }
+    groups.set(key,g);
+  }
+  return [...groups.values()].sort((a,b)=>order.indexOf(a.street)-order.indexOf(b.street)||String(a.action).localeCompare(String(b.action)));
+}
+export function groupPracticeHands(rows,query=''){
+  const groups=new Map();
+  for(const [index,r] of rows.entries()){
+    const key=r.run??'single-'+index;
+    if(!groups.has(key))groups.set(key,{key,combo:r.combo,decisions:[]});
+    groups.get(key).decisions.push(r);
+  }
+  const words=query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  return [...groups.values()].filter(h=>{
+    h.decisions.sort((a,b)=>order.indexOf(a.street)-order.indexOf(b.street)||String(a.at).localeCompare(String(b.at)));
+    const full=[h.combo,...h.decisions.flatMap(d=>[d.board,d.node,d.action,showStreet(d.street),d.street,d.model,d.at])].join(' ').toLowerCase();
+    return words.every(w=>full.includes(w));
+  });
+}
+export function normalizePracticeTree(node){
+  if(!node||node.terminal||!Array.isArray(node.actions)||!node.actions.length||!Array.isArray(node.hands))return null;
+  const actions=node.actions.map(a=>a.label), actionKeys=node.actions.map(a=>a.key);
+  if(actions.some(a=>typeof a!=='string'))return null;
+  const hands=node.hands.filter(h=>h.reach>0&&Array.isArray(h.frequencies)&&h.frequencies.length===actions.length);
+  return {...node,actions,actionKeys,hands};
+}
+export function practiceOptions(node,hand){
+  return node.actions.map((label,i)=>({label,frequency:hand.frequencies?.[i]??(i?hand.p:1-hand.p),value:hand.ev?.[i]??null}));
+}
+export function gradePracticeChoice(node,hand,i){
+  const options=practiceOptions(node,hand), selected=options[i];
+  if(!selected)return null;
+  const vals=options.map(x=>x.value);
+  const loss=vals.every(Number.isFinite)?Math.max(...vals)-vals[i]:null;
+  return {selected,options,loss};
+}
 const weighted=rows=>{
   const hands=rows.filter(h=>h.reach>0);
   if(!hands.length)return null;
@@ -105,6 +150,7 @@ export function mountPractice(root,{api,getStudy}){
   let mode='drill', street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let run=null,streetPreference=false;
   let sessionStreet='all',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null,presetName='';
+  let statsStreet='all',handsSearch='',activeHand=null,activeDecision=0,treeContext=null;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
   function open(next){if(!Object.hasOwn(activeMode,next))return;mode=next;render();}
@@ -117,6 +163,7 @@ export function mountPractice(root,{api,getStudy}){
   }
   async function draw({advance=false}={}){
     if(busy)return;
+    if(treeContext&&!advance)return drawTree();
     const target=advance?order[order.indexOf(question?.street)+1]:street;
     if(!target)return;
     const prior=question;
@@ -138,23 +185,32 @@ export function mountPractice(root,{api,getStudy}){
     }catch(err){if(token===epoch)error=err.message;}
     finally{if(token===epoch){busy=false;render();}}
   }
+  function drawTree(){
+    clearQuestion();
+    const {node,solution}=treeContext;
+    const hand=weighted(node?.hands??[]);
+    if(!hand){error='此下注树节点未被到达，不能抽题。';render();return;}
+    run=globalThis.crypto?.randomUUID?.()??String(Date.now());
+    question={street:'river',config:{...solution.cfg},node,hand,data:solution,choice:null,revealed:false,tree:true};
+    render();
+  }
   function answer(i){
     if(!question||question.choice!==null||busy)return;
     const {hand,node,data}=question;
-    const vals=Array.isArray(hand.ev)&&hand.ev.length===2&&hand.ev.every(Number.isFinite)?hand.ev:null;
-    const loss=vals?Math.max(...vals)-vals[i]:null;
-    question.choice={i,key:actionKey(node,i),loss,frequency:i?hand.p:1-hand.p};
+    const grade=gradePracticeChoice(node,hand,i);if(!grade)return;
+    const {selected,options:choiceOptions,loss}=grade;
+    question.choice={i,key:actionKey(node,i),loss,frequency:selected.frequency};
     question.revealed=feedback==='instant';
-    sessions.unshift({run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:modelLabel(question.street)});
+    sessions.unshift({run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,provenance:data.provenance,actions:choiceOptions});
     sessions=sessions.slice(0,1000);
     if(!store(historyKey,sessions))error='浏览器存储不可用，记录仅保留在本页。';
     render();
   }
   function clearQuestion(){++epoch;busy=false;question=null;error='';}
-  function setStreet(value){streetPreference=true;street=value;clearQuestion();render();}
-  function setNode(value){nodeID=value;clearQuestion();render();}
+  function setStreet(value){treeContext=null;streetPreference=true;street=value;clearQuestion();render();}
+  function setNode(value){treeContext=null;nodeID=value;clearQuestion();render();}
   function renderDrill(){
-    const title=e('h2','决策训练');
+    const title=e('h2','Trainer · 决策训练');
     body.append(title,e('p','同一手牌可进入下一街的独立训练节点；不模拟对手行动、牌局线路、底池或筹码变化。','rw-p-note'));
     const row=e('div',null,'rw-p-row');
     const q=question;
@@ -166,6 +222,7 @@ export function mountPractice(root,{api,getStudy}){
     ];
     for(const v of inputs){v.querySelector('select').disabled=busy;row.append(v);}
     body.append(row);
+    if(treeContext)body.append(e('p','当前题源：自定义河牌下注树 / '+(treeContext.node?.title??'无效节点')+'。按重新抽题会留在同一节点。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(preset)body.append(e('p','已加载训练预设：'+preset.name,'rw-p-note'));
     const table=e('div',null,'rw-p-table');
     table.append(e('div','对手 · 底牌隐藏','rw-p-player'),boxCards([],2));
@@ -175,7 +232,7 @@ export function mountPractice(root,{api,getStudy}){
     body.append(table);
     if(q){
       const active=e('div',null,'rw-p-row');
-      active.append(e('span',showStreet(q.street),'rw-p-fact'),e('span',modelLabel(q.street),'rw-p-fact'));
+      active.append(e('span',showStreet(q.street),'rw-p-fact'),e('span',(q.tree?'多尺寸河牌 CFR':modelLabel(q.street)),'rw-p-fact'));
       if(q.street==='river')active.append(e('span','NashConv '+ev(q.data.nashConv)+' · '+q.data.iterations+' 次','rw-p-fact'));
       if(q.street!=='river')active.append(e('span','频率与 EV 是启发式参考，不代表均衡','rw-p-warning'));
       body.append(active);
@@ -190,7 +247,7 @@ export function mountPractice(root,{api,getStudy}){
         const result=e('div',null,'rw-p-summary');result.setAttribute('role','status');
         const dif=q.choice.loss===null?'此模型没有可比 EV。':(q.street==='river'?'模型 EV 损失：':'近似 EV 差：')+ev(q.choice.loss);
         result.append(e('strong','已选 '+q.node.actions[q.choice.i]+' · '+dif));
-        result.append(e('p',q.node.actions.map((label,i)=>label+' '+pct(i?q.hand.p:1-q.hand.p)+' · EV '+ev(q.hand.ev?.[i])).join(' ｜ '),'rw-p-note'));
+        result.append(e('p',practiceOptions(q.node,q.hand).map(a=>a.label+' '+pct(a.frequency)+' · EV '+ev(a.value)).join(' ｜ '),'rw-p-note'));
         body.append(result);
       }
     }
@@ -202,7 +259,7 @@ export function mountPractice(root,{api,getStudy}){
       next.disabled=busy;actions.append(next);
     }
     if(q?.choice?.key==='fold')actions.append(e('span','弃牌后本练习结束。','rw-p-note'));
-    actions.append(btn('保存当前训练设置',()=>open('presets')));
+    if(!treeContext)actions.append(btn('保存当前训练设置',()=>open('presets')));
     body.append(actions);
   }
   function renderPresets(){
@@ -211,16 +268,16 @@ export function mountPractice(root,{api,getStudy}){
     const row=e('div',null,'rw-p-row');
     row.append(wrap('预设名称',label),btn('保存设置',()=>{
       const name=label.value.trim();if(!name){error='请为预设填写名称。';render();return;}
-      const config=question?.config??preset?.config??currentOptions().base;
+      const config=(question?.tree?null:question?.config)??preset?.config??currentOptions().base;
       presets=[...presets.filter(p=>p.name!==name),{name,street,nodeID,feedback,config}].slice(-24);
       error=store(presetKey,presets)?'':'浏览器存储不可用，预设仅保留在本页。';presetName='';render();
     },'rw-cta'));
     body.append(row,dataTable(['预设','街道','节点','反馈','操作'],presets.map(p=>{
       const cell=e('div',null,'rw-p-row');
-      cell.append(btn('使用',()=>{preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();open('drill');}),btn('删除',()=>{presets=presets.filter(x=>x.name!==p.name);if(preset?.name===p.name)preset=null;error=store(presetKey,presets)?'':'浏览器存储不可用。';render();}));
+      cell.append(btn('使用',()=>{treeContext=null;preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();open('drill');}),btn('删除',()=>{presets=presets.filter(x=>x.name!==p.name);if(preset?.name===p.name)preset=null;error=store(presetKey,presets)?'':'浏览器存储不可用。';render();}));
       return [p.name,showStreet(p.street),nodeTitles[p.nodeID]??p.nodeID,p.feedback==='manual'?'手动揭示':'立即反馈',cell];
     })));
-    if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{preset=null;streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}open('drill');}));
+    if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{treeContext=null;preset=null;streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}open('drill');}));
   }
   function renderSessions(){
     body.append(e('h2','训练记录'));
@@ -234,6 +291,53 @@ export function mountPractice(root,{api,getStudy}){
     const runs=new Set(rows.map(r=>r.run)).size;
     body.append(row,e('p',`筛选后 ${runs} 轮 · ${rows.length} 个动作 · 最多显示最近 100 条。启发式 EV 差仅供参考。`,'rw-p-note'),
       dataTable(['训练时间','街道','手牌','牌面','节点','动作','参考频率','EV 差','模型'],rows.slice(0,100).map(r=>[new Date(r.at).toLocaleString(),showStreet(r.street),r.combo,r.board||'—',r.node,r.action,pct(r.frequency),ev(r.loss),r.model])));
+  }
+  function renderStats(){
+    body.append(e('h2','Stats · 练习统计'),e('p','同一动作按街道分别汇总。河牌 CFR 的模型 EV 损失与其他街道的启发式 EV 差不混算。','rw-p-note'));
+    const row=e('div',null,'rw-p-row');
+    row.append(wrap('筛选街道',option([['all','所有街道'],...order.map(x=>[x,showStreet(x)])],statsStreet,v=>{statsStreet=v;render();},'统计街道')));
+    body.append(row);
+    const records=sessions.filter(x=>statsStreet==='all'||x.street===statsStreet);
+    const groups=summarizePractice(records), totals=groups.reduce((t,g)=>[t[0]+g.solverCount,t[1]+g.solverLoss,t[2]+g.approxCount,t[3]+g.approxLoss],[0,0,0,0]);
+    const facts=e('div',null,'rw-p-row');
+    facts.append(e('span','动作次数 '+records.length,'rw-p-fact'),
+      e('span','CFR 平均损失 '+ev(totals[0]?totals[1]/totals[0]:null)+'（'+totals[0]+' 项）','rw-p-fact'),
+      e('span','启发式平均差 '+ev(totals[2]?totals[3]/totals[2]:null)+'（'+totals[2]+' 项）','rw-p-fact'));
+    body.append(facts,dataTable(['街道','动作','次数','CFR 评分数','CFR 平均损失','启发式评分数','启发式平均差'],groups.map(g=>[showStreet(g.street),g.action,g.count,g.solverCount,ev(g.solverCount?g.solverLoss/g.solverCount:null),g.approxCount,ev(g.approxCount?g.approxLoss/g.approxCount:null)])));
+  }
+  function renderHands(){
+    body.append(e('h2','Hands · 练习手牌'),e('p','按练习轮次回看手牌、当时的牌面和逐街决策。只包含本机训练数据，不是导入牌谱。','rw-p-note'));
+    const search=e('input');search.type='search';search.placeholder='例如 AsKd、翻牌、跟注';search.value=handsSearch;search.setAttribute('aria-label','搜索练习手牌');
+    const list=e('div'), detail=e('section');
+    const row=e('div',null,'rw-p-row');row.append(wrap('搜索',search));body.append(row,list,detail);
+    function populate(){
+      const groups=groupPracticeHands(sessions,handsSearch);
+      if(!groups.some(g=>g.key===activeHand)){activeHand=groups[0]?.key??null;activeDecision=0;}
+      list.replaceChildren(e('p',groups.length+' 手牌 · 最多显示最近 100 手','rw-p-note'),dataTable(['时间','手牌','决策','覆盖街道','操作'],groups.slice(0,100).map(g=>{
+        const button=btn(g.key===activeHand?'正在回看':'回看',()=>{activeHand=g.key;activeDecision=0;populate();},g.key===activeHand?'active':'');
+        return [new Date(g.decisions[0].at).toLocaleString(),g.combo,g.decisions.length,[...new Set(g.decisions.map(d=>showStreet(d.street)))].join(' → '),button];
+      })));
+      detail.replaceChildren();
+      const selected=groups.find(g=>g.key===activeHand);
+      if(!selected)return;
+      const r=selected.decisions[activeDecision]??selected.decisions[0];
+      const overview=e('div',null,'rw-p-panel');
+      overview.append(e('h3','回看 · '+selected.combo),e('p','每个按钮对应当时作答时看到的独立牌面和参考策略。','rw-p-note'));
+      const timeline=e('div',null,'rw-p-row');
+      selected.decisions.forEach((d,i)=>{
+        const b=btn(showStreet(d.street)+' · '+d.action,()=>{activeDecision=i;populate();},i===activeDecision?'active':'');
+        b.setAttribute('aria-pressed',String(i===activeDecision));timeline.append(b);
+      });
+      overview.append(timeline);
+      const felt=e('div',null,'rw-p-table');
+      felt.append(e('span',r.node,'rw-p-player'),boxCards(cards(r.board??'').map(i=>deck[i])),boxCards(cards(r.combo).map(i=>deck[i])),e('span',r.model+' · '+(r.pot!=null?'底池 '+r.pot+' BB':'未记录底池')+(r.bet!=null?' · 下注 '+r.bet+' BB':r.betSizes?.length?' · 下注档位 '+r.betSizes.join('/')+' BB':''),'rw-p-fact'));
+      overview.append(felt,e('p','已选 '+r.action+' · 参考频率 '+pct(r.frequency)+' · '+(r.street==='river'?'模型 EV 损失 ':'启发式 EV 差 ')+ev(r.loss),'rw-p-summary'));
+      if(r.actions?.length)overview.append(dataTable(['动作','参考频率','EV'],r.actions.map(x=>[x.label,pct(x.frequency),ev(x.value)])));
+      else overview.append(e('p','这条记录未保存其他动作的 EV。','rw-p-note'));
+      detail.append(overview);
+    }
+    search.oninput=()=>{handsSearch=search.value;activeHand=null;activeDecision=0;populate();};
+    populate();
   }
   function renderRange(){
     const {st,studyResult,sid}=currentOptions(), node=pickNode(studyResult,sid??'oop');
@@ -262,12 +366,14 @@ export function mountPractice(root,{api,getStudy}){
     for(const [id,title] of Object.entries(activeMode)){const b=btn(title,()=>{error='';open(id);});b.setAttribute('aria-pressed',String(mode===id));sidebar.append(b);}
     body.replaceChildren(e('div','RIVER WORKBENCH / TRAINING','rw-p-kicker'));
     if(error){const warning=e('p',error,'rw-p-warning');warning.setAttribute('role','alert');body.append(warning);}
-    if(mode==='drill')renderDrill();else if(mode==='presets')renderPresets();else if(mode==='sessions')renderSessions();else renderRange();
+    if(mode==='drill')renderDrill();else if(mode==='presets')renderPresets();else if(mode==='sessions')renderSessions();else if(mode==='stats')renderStats();else if(mode==='hands')renderHands();else renderRange();
   }
+  function fromStudy({start=false}={}){const c=currentOptions();treeContext=null;preset=null;streetPreference=false;clearQuestion();if(c.st.street){street=c.st.street;nodeID=c.sid??'oop';}open('drill');if(start)return draw();}
   render();
   return {
-    sync(){const c=currentOptions();if(!question&&!preset&&!busy&&!streetPreference&&c.st.street){street=c.st.street;nodeID=c.sid??'oop';}render();},
-    fromStudy({start=false}={}){const c=currentOptions();preset=null;streetPreference=false;clearQuestion();if(c.st.street){street=c.st.street;nodeID=c.sid??'oop';}open('drill');if(start)return draw();},
+    sync(){const c=currentOptions();if(!question&&!treeContext&&!preset&&!busy&&!streetPreference&&c.st.street){street=c.st.street;nodeID=c.sid??'oop';}render();},
+    fromStudy,
+    fromTree({node,solution}){preset=null;clearQuestion();street='river';treeContext={node:normalizePracticeTree(node),solution};open('drill');drawTree();},
     open,
   };
 }

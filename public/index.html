@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="zh-CN">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="独立、离线的德州扑克策略研究与训练。"><title>River Workbench · 扑克研究台</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="独立、离线的德州扑克策略研究与训练。"><title>River Workbench · 扑克研究台</title><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/nav-ui.css"><script type="module" src="/app.js"></script></head>
 <body>
 <header class="top"><div class="shell top-inner"><button type="button" class="brand" data-page="home"><span class="mark">♠</span><span>RIVER<span class="brand-secondary"> / WORKBENCH</span><small>扑克研究台</small></span></button>
 <div class="game-switch" aria-label="游戏类型"><button type="button" data-game="holdem" aria-pressed="true">Hold’em</button><button type="button" data-game="plo" aria-pressed="false">PLO</button></div>
@@ -16,8 +16,8 @@
 </div><aside class="disclosure"><b>策略来源</b> 翻前至转牌用本地模型和启发式，非求解均衡。河牌在双人、单一下注尺寸、无加注的树上做 CFR。未接入原厂数据。</aside>
 </section>
 <section id="study" data-view="study" hidden>
-<header class="work-head"><div><p class="eyebrow">WORKBENCH / STUDY</p><h1>策略研究</h1></div><div class="toolbar"><label class="visually-hidden" for="preset">方案</label><select id="preset"><option value="cash">Cash · 6-max · 100 BB · BTN vs BB</option><option value="custom">自定义解决方案</option></select><button id="settingsBtn" type="button">局面设置 ▾</button><button id="practiceFromStudy" type="button">练此节点</button></div></header>
-<section class="panel rail-shell" aria-label="动作与街道">
+<header class="work-head"><div><p class="eyebrow">WORKBENCH / STUDY</p><h1>策略研究</h1></div><div class="toolbar"><label class="visually-hidden" for="preset">方案</label><select id="preset"><option value="cash">Cash · 6-max · 100 BB · BTN vs BB</option><option value="custom">自定义解决方案</option><option value="tree">自定义 · 多尺寸河牌</option></select><button id="settingsBtn" type="button">局面设置 ▾</button><button id="practiceFromStudy" type="button">练此节点</button></div></header>
+<div id="studyClassic"><section class="panel rail-shell" aria-label="动作与街道">
 <div class="street-rail" id="streetRail"></div><div id="actionRail" class="action-rail"></div>
 <div class="rail-footer"><div id="board" class="cards"></div><span id="railInfo"></span></div>
 <form id="solver" class="settings" hidden>
@@ -30,13 +30,20 @@
 <p id="studyStatus" role="status" class="status"></p>
 <div class="study-grid"><article class="panel stage"><div class="panel-top"><div class="inline-tabs" id="studyTabs"><button data-study="strategy">策略</button><button data-study="ranges">范围</button><button data-study="breakdown">分解</button><button data-study="reports">报告</button></div><span class="badge" id="provBadge">本地模型</span></div>
 <div id="studyBody"></div></article>
-<aside class="panel detail"><div class="panel-top"><div class="inline-tabs" id="detailTabs"><button data-detail="overview">概览</button><button data-detail="table">组合表</button><button data-detail="equity">权益</button></div></div><div class="detail-pad" id="detailBody"></div></aside></div>
+<aside class="panel detail"><div class="panel-top"><div class="inline-tabs" id="detailTabs"><button data-detail="overview">概览</button><button data-detail="table">组合表</button><button data-detail="equity">权益</button></div></div><div class="detail-pad" id="detailBody"></div></aside></div></div><section id="treeStudy" hidden></section><section id="studyAux" hidden></section>
 </section>
 <section id="practice" data-view="practice" hidden></section>
 <section id="analyze" data-view="analyze" hidden>
 <header class="work-head"><div><p class="eyebrow">WORKBENCH / ANALYZE</p><h1>牌谱分析</h1></div><div class="toolbar"><button id="showImport">导入牌谱</button><button id="sampleHistory" class="primary">载入可评分示例</button></div></header>
-<div class="analyze-grid"><aside class="panel filters"><p class="eyebrow">FILTERS</p><h2>筛选</h2><label>评估状态<select id="analysisStatus"><option value="all">全部手牌</option><option value="graded">已评分</option><option value="unsupported">不支持评分</option><option value="ungraded">未求解</option></select></label><label>位置<select id="analysisPosition"><option value="all">全部位置</option><option value="IP">IP</option><option value="OOP">OOP</option></select></label><label>最低 EV 损失（BB）<input type="number" min="0" id="analysisMin" step=".01" placeholder="不限制"></label><label>搜索手牌号<input id="analysisSearch" placeholder="#123…"></label><button id="clearFilters">清除筛选</button><p class="muted">只在运行本机应用的浏览器和 Bun 进程中处理，不发送给第三方。上传框仅用于读取本地文件。</p></aside>
-<article class="panel analysis-main"><div class="panel-top"><div class="inline-tabs"><button data-analysis="hands">手牌</button><button data-analysis="reports">全部报告</button></div></div>
+<div class="analyze-grid"><aside class="panel analysis-rail" aria-label="分析导航">
+<button type="button" data-analysis="hands"><span>▤</span>手牌</button><button type="button" data-analysis="results"><span>◈</span>结果</button><button type="button" data-analysis="stats"><span>▥</span>统计</button><button type="button" data-analysis="reports"><span>▧</span>报告</button><button type="button" data-analysis="uploads"><span>↥</span>导入</button>
+</aside><aside class="panel filters" id="analysisFilters" hidden><p class="eyebrow">FILTERS</p><h2>筛选</h2><label>评估状态<select id="analysisStatus"><option value="all">全部手牌</option><option value="graded">已评分</option><option value="unsupported">不支持评分</option><option value="ungraded">未求解</option></select></label><label>位置<select id="analysisPosition"><option value="all">全部位置</option><option value="IP">IP</option><option value="OOP">OOP</option></select></label><label>最低 EV 损失（BB）<input type="number" min="0" id="analysisMin" step=".01" placeholder="不限制"></label><details open><summary>逐街行动</summary><label>河牌动作<select id="analysisAction"><option value="all">全部动作</option><option value="check">过牌</option><option value="bet">下注</option><option value="call">跟注</option><option value="fold">弃牌</option><option value="raise">加注</option></select></label></details>
+<details><summary>手牌详情</summary><label>搜索手牌号<input id="analysisSearch" placeholder="#123…"></label><label>底池类型<select id="analysisPotType"><option value="all">全部</option><option>SRP</option><option>3-bet pot</option><option>4-bet pot</option><option>Limped pot</option></select></label></details>
+<details><summary>底牌</summary><label>包含底牌<input id="analysisCards" placeholder="如 As 或 AhKd"></label></details>
+<details><summary>统计与结果</summary><label>实际盈亏<select id="analysisResult"><option value="all">全部</option><option value="win">盈利</option><option value="loss">亏损</option><option value="zero">持平</option></select></label></details>
+<details><summary>游戏类型与其他</summary><p class="muted">支持评分：德州扑克双人河牌。其他可解析牌局在状态中单独标明。</p></details>
+<button id="clearFilters">清除筛选</button><p class="muted">只在运行本机应用的浏览器和 Bun 进程中处理，不发送给第三方。上传框仅用于读取本地文件。</p></aside>
+<article class="panel analysis-main"><div class="panel-top compact"><div class="inline-tabs"><button data-analysis="hands">手牌</button><button data-analysis="reports">全部报告</button></div><button id="toggleAnalysisFilters" type="button" aria-expanded="false">▧ 筛选</button></div>
 <form id="importForm" class="import-box" hidden><label>文件<input type="file" id="file" accept=".txt,text/plain"></label><label>或粘贴 PokerStars 牌谱<textarea id="historyInput" rows="7" placeholder="PokerStars Hand #123..."></textarea></label><div class="range-fields"><label>入河牌 OOP 范围<textarea rows="2" id="analysisOop"></textarea></label><label>入河牌 IP 范围<textarea rows="2" id="analysisIp"></textarea></label></div><div class="form-tail"><label>无下注记录时的模型尺寸 BB<input id="analysisBet" type="number" min="0.01" step="any" placeholder="可选"></label><button type="button" id="parseOnly">仅解析</button><button class="primary" id="analyzeRun">解析并评估</button></div><p class="muted">只有能可靠重建的双人河牌，且实际尺寸匹配简化树、英雄底牌在输入范围内时才评分。</p></form>
 <p id="analysisNote" class="status" role="status">可载入示例查看逐街动作与河牌 EV，或导入自己的牌谱。</p><div id="analysisRows"></div><div id="analysisDetail"></div></article></div>
 </section>
@@ -45,5 +52,5 @@
 <article class="panel padded"><h2>摊牌权益</h2><form id="equity"><label>英雄底牌<input name="hero" value="As Kc" required></label><label>对手底牌<input name="villain" value="Qh Qd" required></label><label>已知公共牌<input name="board" value="Ts 7s 2h"></label><button class="primary">计算权益</button></form><div id="equityResult"></div><p class="muted">至少三张公共牌时精确枚举，更早时使用可重复的 Monte Carlo 抽样。平局按半个底池计。</p></article>
 <article class="panel padded"><h2>ICM 奖金权益</h2><form id="icm"><label>各玩家筹码<input name="stacks" value="50,30,20" required></label><label>奖金（从高到低）<input name="payouts" value="500,300,200" required></label><button class="primary">计算 ICM</button></form><div id="icmResult"></div><p class="muted">计算给定筹码和奖金的期望，不求解锦标赛下注策略。</p></article></div></section>
 </main>
-<footer class="shell footer"><span>RIVER WORKBENCH · 0.2</span><span>仅用于离线学习与赛后复盘。与 River Workbench 无关联。</span><span id="globalNote" role="status"></span></footer>
+<footer class="shell footer"><span>RIVER WORKBENCH · 0.3</span><span>仅用于离线学习与赛后复盘。与 River Workbench 无关联。</span><span id="globalNote" role="status"></span></footer>
 </body></html>

@@ -1,6 +1,8 @@
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {mountPractice} from '/practice.js';
+import {mountTreeStudy} from '/tree-study.js';
+import {mountNavigation} from '/nav-ui.js';
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const e=(tag,val,klass)=>{const x=document.createElement(tag);if(val!=null)x.textContent=val;if(klass)x.className=klass;return x;};
@@ -48,17 +50,36 @@ const cache=new Map(), stored=get('rw-v2-reports');
 function getNode(){return study.result?.nodes.find(a=>a.id===study.nodeId)??null;}
 const getStudy=()=>({result:study.result,config:study.config,street:study.street,node:getNode()});
 const practice=mountPractice($('#practice'),{api,getStudy});
-function page(view){
+const treeStudy=mountTreeStudy($('#treeStudy'),{api,getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
+let studyRoute='study', navApp=null;
+function page(view,sub){
   if(!$('[data-view="'+view+'"]'))view='study';
   $$('[data-view]').forEach(el=>el.hidden=el.dataset.view!==view);
   $$('.nav button[data-page]').forEach(x=>x.setAttribute('aria-current',x.dataset.page===view?'page':'false'));
-  if(view==='study'&&!study.mounted){study.mounted=true;renderStudy();loadStudy();}
-  if(view==='practice'){practice.sync?.();if(!study.mounted){study.mounted=true;loadStudy();}}
-  if(view==='analyze')renderAnalysis();
-  if(location.hash!=='#'+view)history.replaceState(null,'','#'+view);
+  if(view==='study'){
+    if(!study.mounted){study.mounted=true;renderStudy();loadStudy();}
+    studyRoute=sub??'study';
+    if(studyRoute==='reports'){study.tab='reports';if(study.mode==='tree'){study.mode='cash';$('#preset').value='cash';}renderStudy();}
+    syncStudySection();
+  }
+  if(view==='practice'){
+    practice.sync?.();if(!study.mounted){study.mounted=true;loadStudy();}
+    const lane={trainer:'drill',range:'range',sessions:'sessions',stats:'stats',drills:'presets',hands:'hands'}[sub];
+    if(lane)practice.open?.(lane);
+    if(sub==='guide')status('#globalNote','训练指南：选择街道与节点，出题后作答；连续练习会保留底牌但不推演下注路线。');
+  }
+  if(view==='analyze'){
+    if(['hands','results','stats','reports','uploads'].includes(sub))analysis.tab=sub;
+    if(sub==='guide')status('#globalNote','分析指南：导入 PokerStars 文本，填入双方河牌范围；仅对支持的模型评分。');
+    renderAnalysis();
+  }
+  navApp?.sync?.(view,sub);
+
+  const route='#'+view+(sub?'/'+sub:'');
+  if(location.hash!==route)history.replaceState(null,'',route);
 }
 $$('[data-page]').forEach(x=>x.onclick=()=>page(x.dataset.page));
-addEventListener('hashchange',()=>page(location.hash.slice(1)));
+addEventListener('hashchange',()=>page(...location.hash.slice(1).split('/')));
 $$('[data-game]').forEach(x=>x.onclick=()=>{
   if(x.dataset.game==='plo'){status('#globalNote','PLO 尚未实现；当前只提供德州扑克。',true);return;}
   status('#globalNote','');page('study');
@@ -107,6 +128,8 @@ function setStreet(s){
 }
 $('#preset').onchange=(ev)=>{
   study.mode=ev.target.value;$('#solver').hidden=study.mode!=='custom';study.paint='none';study.route={};study.terminal='';
+  studyRoute='study';syncStudySection();
+  if(study.mode==='tree'){treeStudy.open?.();return;}
   if(study.mode==='custom'&&study.config){
     solver.elements.pot.value=study.config.pot;solver.elements.bet.value=study.config.bet;
     solver.elements.oop.value=study.config.oop;solver.elements.ip.value=study.config.ip;
@@ -115,6 +138,7 @@ $('#preset').onchange=(ev)=>{
 };
 $('#practiceFromStudy').onclick=()=>{page('practice');practice.fromStudy?.({start:true});};
 $('#settingsBtn').onclick=()=>{
+  if(study.mode==='tree'){$('#treeStudy').querySelector('input')?.focus();return;}
   if(study.mode!=='custom'){
     $('#preset').value='custom';$('#preset').dispatchEvent(new Event('change'));
   }else {solver.hidden=!solver.hidden;}
@@ -304,10 +328,62 @@ function renderStudy(){
   replace('#detailBody',...showDetail(node));
 }
 
+const planKey='rw-v3-study-plans', analysisLedgerKey='rw-v3-import-log';
+const plans=get(planKey);
+function syncStudySection(){
+  const isAux=['plans','coaching','spot','guide'].includes(studyRoute);
+  $('#studyClassic').hidden=isAux||study.mode==='tree';
+  $('#treeStudy').hidden=isAux||study.mode!=='tree';
+  $('#studyAux').hidden=!isAux;
+  if(isAux)renderAux();
+}
+function renderAux(){
+  const pane=e('section',null,'panel empty-section'), caption={plans:'研究计划',coaching:'复盘指导',spot:'本周局面',guide:'研究指南'};
+  pane.append(e('p','STUDY / '+studyRoute.toUpperCase(),'eyebrow'),e('h2',caption[studyRoute]));
+  if(studyRoute==='plans'){
+    pane.append(e('p','自建研究计划保存在本浏览器；不复制官方课程内容。','muted'));
+    const form=e('form'), input=e('input'), submit=e('button','添加','primary');
+    input.required=true;input.maxLength=100;input.placeholder='例如：比较 15 BB 与 8 BB 下注线';input.setAttribute('aria-label','计划项目');
+    submit.type='submit';form.append(flex('toolbar',input,submit));pane.append(form);
+    form.onsubmit=event=>{event.preventDefault();const text=input.value.trim();if(!text)return;plans.unshift({text,done:false});if(plans.length>100)plans.length=100;set(planKey,plans);renderAux();};
+    const list=flex('study-aux-list');
+    plans.forEach((p,i)=>{
+      const cb=e('input');cb.type='checkbox';cb.checked=p.done;
+      const lbl=e('label',null,p.done?'done':'');lbl.append(cb,e('span',p.text));
+      cb.onchange=()=>{p.done=cb.checked;set(planKey,plans);renderAux();};
+      list.append(flex('',lbl,btn('删除',()=>{plans.splice(i,1);set(planKey,plans);renderAux();})));
+    });
+    pane.append(list,...(!plans.length?[e('p','尚未添加研究项目。','muted')]:[]));
+  }else if(studyRoute==='spot'){
+    const week=Math.floor(Date.now()/604800000);
+    const samples=['As Kd 7c 4h 2s','Ac Kh 7d 5s 3c','Ad Qs 7h 4d 2c'];
+    const board=samples[week%samples.length];
+    pane.append(e('p','每周轮换一个本地生成的固定练习牌面。不是官方每周内容。','muted'),cardRow(board.split(' ')),
+      btn('在研究中打开',()=>{page('study','study');study.mode='custom';$('#preset').value='custom';solver.hidden=false;
+      for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;solver.elements.board.value=board;
+      study.street='river';study.nodeId='oop';study.chosen=null;syncStudySection();loadStudy();},'primary'));
+  }else if(studyRoute==='coaching'){
+    pane.append(e('p','按复盘步骤读取本地练习和求解数据。没有真人教练、预约或课程购买。','muted'),
+      e('ol',null,'coach-steps'));
+    const ol=pane.querySelector('ol');
+    ['在研究中固定输入范围、牌面和下注树，并查看频率与 EV。','在训练「统计」比较各街道，区分代理 EV 与 CFR 模型 EV。','导入本人牌谱，检查支持率并展开损失最大的河牌决策。'].forEach(x=>ol.append(e('li',x)));
+    pane.append(flex('toolbar',btn('打开训练统计',()=>page('practice','stats')),btn('查看牌谱结果',()=>page('analyze','results'))));
+  }else{
+    pane.append(e('p','从街道导航进入局面，在动作栏选择决策，用矩阵查看手牌。河牌可切换多尺寸自定义下注树；前几街仍是近似练习模型。','muted'),btn('返回策略',()=>page('study','study')));
+  }
+  replace('#studyAux',pane);
+}
+
 let analysis={data:null,active:null,tab:'hands',seq:0};
 const importForm=$('#importForm');
-const inputs=['#analysisStatus','#analysisPosition','#analysisMin','#analysisSearch'];
-function clearFilters(){inputs.forEach((x,i)=>$(x).value=i<2?'all':'');}
+const filters={analysisStatus:'all',analysisPosition:'all',analysisMin:'',analysisSearch:'',analysisAction:'all',analysisPotType:'all',analysisCards:'',analysisResult:'all'};
+const inputs=Object.keys(filters).map(x=>'#'+x);
+function clearFilters(){for(const [k,v] of Object.entries(filters))$('#'+k).value=v;}
+const ledger=get(analysisLedgerKey);
+$('#toggleAnalysisFilters').onclick=()=>{
+  $('#analysisFilters').hidden=!$('#analysisFilters').hidden;
+  $('#toggleAnalysisFilters').setAttribute('aria-expanded',String(!$('#analysisFilters').hidden));
+};
 function analysisStart(){
   clearFilters();
   $('#analysisOop').value=defaults.oop;$('#analysisIp').value=defaults.ip;
@@ -329,6 +405,9 @@ function annotateParse(raw){
 }
 function installAnalysis(data){
   analysis.data=data;analysis.active=data.hands[0]?.id??null;analysis.tab='hands';clearFilters();
+  ledger.unshift({at:new Date().toISOString(),mode:Number.isFinite(data.summary.graded)?'求解评估':'仅解析',count:data.hands.length,graded:data.summary.graded??null,warnings:data.warnings?.length??0});
+  if(ledger.length>100)ledger.length=100;
+  set(analysisLedgerKey,ledger);
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
   if(data.warnings?.length)note.push(data.warnings.slice(0,2).join('；'));
   status('#analysisNote',note.join(' · '));renderAnalysis();
@@ -360,14 +439,33 @@ function renderAnalysis(){
   $$('[data-analysis]').forEach(x=>aria(x,x.dataset.analysis===analysis.tab));
   const all=analysis.data?.hands??[];
   const statusFilter=$('#analysisStatus').value, position=$('#analysisPosition').value, search=$('#analysisSearch').value.trim().replace(/^#/,'');
-  const floor=$('#analysisMin').valueAsNumber;
+  const floor=$('#analysisMin').valueAsNumber, action=$('#analysisAction').value, type=$('#analysisPotType').value, result=$('#analysisResult').value;
+  const query=$('#analysisCards').value.trim(), wanted=query?safeCards(query):[];
+  const cardFilter=h=>!query||(wanted.length>0&&wanted.every(c=>h.hole.includes(c)));
+  const resultFilter=x=>result==='all'||(Number.isFinite(x)&&(result==='win'?x>0:result==='loss'?x<0:x===0));
   const filtered=all.filter(h=>{
     const a=h.analysis??{};
-    return (statusFilter==='all'||a.status===statusFilter)&&(position==='all'||a.position===position)&&(!Number.isFinite(floor)||(Number.isFinite(a.loss)&&a.loss>=floor))&&(!search||String(h.id).includes(search));
+    return (statusFilter==='all'||a.status===statusFilter)&&(position==='all'||a.position===position)&&(!Number.isFinite(floor)||(Number.isFinite(a.loss)&&a.loss>=floor))&&(!search||String(h.id).includes(search))&&(action==='all'||a.streetActions?.river?.includes(action))&&(type==='all'||a.potType===type)&&cardFilter(h)&&resultFilter(a.resultBB);
   });
   if(!filtered.some(h=>h.id===analysis.active))analysis.active=filtered[0]?.id??null;
   const hand=filtered.find(h=>h.id===analysis.active);
   const labels={graded:'已评分',unsupported:'不支持',ungraded:'未评估'};
+  if(analysis.tab==='uploads'){
+    replace('#analysisRows',e('h3','导入记录'),e('p','只保存时间、数量与状态，不保存原始手牌内容。','muted'),table(['本机时间','方式','手数','已评估','警告'],ledger.map(x=>[new Date(x.at).toLocaleString(),x.mode,x.count,x.graded??'—',x.warnings])));
+    replace('#analysisDetail');return;
+  }
+  if(analysis.tab==='results'){
+    const decisions=filtered.flatMap(h=>h.analysis?.status==='graded'?h.analysis.decisions.map(d=>({hand:h.id,...d})):[]).sort((a,b)=>b.loss-a.loss);
+    replace('#analysisRows',e('h3','从高到低查看模型 EV 损失'),table(['牌号','河牌节点','动作','参考频率','最佳 EV','实选 EV','损失'],decisions.map(d=>[btn('#'+d.hand,()=>{analysis.tab='hands';analysis.active=d.hand;renderAnalysis();}),d.node,actionWord[d.action]??d.action,pct(d.frequency),bb(d.bestEv),bb(d.ev),bb(d.loss)])));
+    replace('#analysisDetail');return;
+  }
+  if(analysis.tab==='stats'){
+    const groups=new Map();
+    for(const h of filtered){const a=h.analysis??{}, key=(a.position??'未知')+' / '+(a.potType??'未知');
+      const row=groups.get(key)??{n:0,r:0,v:0,ev:0,sum:0};row.n++;if(Number.isFinite(a.resultBB)){row.r++;row.sum+=a.resultBB;}if(Number.isFinite(a.loss)){row.v++;row.ev+=a.loss;}groups.set(key,row);}
+    replace('#analysisRows',e('h3','位置与底池类型统计'),table(['位置 / 底池','手数','可核实净额','已评分手数','平均模型损失'],[...groups].map(([k,v])=>[k,v.n,v.r?bb(v.sum):'—',v.v,v.v?bb(v.ev/v.v):'—'])));
+    replace('#analysisDetail');return;
+  }
   if(analysis.tab==='reports'){
     const ok=filtered.filter(h=>h.analysis?.status==='graded'), unsupported=filtered.filter(h=>h.analysis?.status==='unsupported');
     const losses=ok.reduce((s,h)=>s+(h.analysis.loss??0),0);
@@ -404,4 +502,6 @@ for(const kind of ['equity','icm'])$('#'+kind).onsubmit=async ev=>{
     else replace(out,table(['玩家','奖金权益'],result.awards.map((z,i)=>['玩家 '+(i+1),z.toFixed(2)])));
   }catch(err){replace(out,e('p',err.message,'note'));}
 };
-page(location.hash.slice(1)||'study');
+navApp=mountNavigation({root:$('.top'),home:$('#home'),onNavigate:page,
+  onMode:mode=>{if(mode==='plo'){status('#globalNote','PLO 还未实现。',true);return;}status('#globalNote','');page('study');},getMode:()=> 'holdem'});
+page(...(location.hash.slice(1)||'study').split('/'));

@@ -98,3 +98,26 @@ test('street pipeline and matchable imported hand produce truthful policy and EV
     await rm(tmp,{recursive:true,force:true});
   }
 },10000);
+
+test('multi-size river endpoint reports valid raise actions and reuses the same local cache',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'rw-tree-'));let app=null;
+  try{
+    app=await start(join(tmp,'research.sqlite'));
+    const cfg={board:'As Kd 7c 4h 2s',pot:20,stack:40,betSizes:[8,14],raiseSizes:[18,27,40],maxRaises:2,oop:'AhKh 7s7d QsJs',ip:'AdKc 4s4d QsTs',iterations:600};
+    async function request(data){const r=await fetch(app.url+'/api/solve-tree',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});return [r.status,await r.json()];}
+    let [status, first]=await request(cfg);
+    expect(status).toBe(200);
+    expect(first.nodes[0].actions.map(a=>a.key)).toEqual(['check','bet:8','bet:14']);
+    expect(first.nodes.some(n=>n.actions.some(a=>a.key==='raise:27'))).toBe(true);
+    expect(first.cacheHit).toBe(false);
+    expect((await request(cfg))[1].cacheHit).toBe(true);
+    let [lockStatus,fixed]=await request({...cfg,locks:[{node:'r',combo:'AhKh',frequencies:[0.3,0.6,0.1]}]});
+    expect(lockStatus).toBe(200);
+    expect(fixed.cacheHit).toBe(false);
+    expect(fixed.nodes[0].hands.find(h=>h.combo==='AhKh').frequencies[1]).toBeCloseTo(0.6,12);
+    expect((await request({...cfg,locks:[{node:'r',combo:'AhKh',frequencies:[0.4,0.6]}]}))[0]).toBe(400);
+  }finally{
+    if(app)await app.stop();
+    await rm(tmp,{recursive:true,force:true});
+  }
+},10000);
