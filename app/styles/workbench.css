@@ -1,0 +1,16 @@
+/* Tailwind's theme and utilities are separate so the existing control reset,
+   poker card colors and measured 42px/716px geometry survive this migration. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "../../public/style.css" layer(components);
+@import "../../public/nav-ui.css" layer(components);
+@import "tailwindcss/utilities.css" layer(utilities) source(none);
+
+@source "../ui";
+@source "../client";
+
+@theme {
+  --color-workbench-base: #111414;
+  --color-workbench-panel: #191d1c;
+  --color-workbench-mint: #9ce6bd;
+}

@@ -145,7 +145,7 @@ function configFor(config,target,combo,forceNewRunout){
   return cfg;
 }
 const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
-export function mountPractice(root,{api,getStudy}){
+export function mountPractice(root,{api,getStudy,onNavigate}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
   let mode='drill', street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let run=null,streetPreference=false;
@@ -154,6 +154,7 @@ export function mountPractice(root,{api,getStudy}){
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
   function open(next){if(!Object.hasOwn(activeMode,next))return;mode=next;render();}
+  function navigate(next){if(onNavigate)onNavigate(next);else open(next);}
   const pickNode=(result,id)=>result?.nodes.find(n=>n.id===id);
   function currentOptions(){
     const st=getStudy?.()??{};
@@ -259,7 +260,7 @@ export function mountPractice(root,{api,getStudy}){
       next.disabled=busy;actions.append(next);
     }
     if(q?.choice?.key==='fold')actions.append(e('span','弃牌后本练习结束。','rw-p-note'));
-    if(!treeContext)actions.append(btn('保存当前训练设置',()=>open('presets')));
+    if(!treeContext)actions.append(btn('保存当前训练设置',()=>navigate('presets')));
     body.append(actions);
   }
   function renderPresets(){
@@ -274,10 +275,10 @@ export function mountPractice(root,{api,getStudy}){
     },'rw-cta'));
     body.append(row,dataTable(['预设','街道','节点','反馈','操作'],presets.map(p=>{
       const cell=e('div',null,'rw-p-row');
-      cell.append(btn('使用',()=>{treeContext=null;preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();open('drill');}),btn('删除',()=>{presets=presets.filter(x=>x.name!==p.name);if(preset?.name===p.name)preset=null;error=store(presetKey,presets)?'':'浏览器存储不可用。';render();}));
+      cell.append(btn('使用',()=>{treeContext=null;preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();navigate('drill');}),btn('删除',()=>{presets=presets.filter(x=>x.name!==p.name);if(preset?.name===p.name)preset=null;error=store(presetKey,presets)?'':'浏览器存储不可用。';render();}));
       return [p.name,showStreet(p.street),nodeTitles[p.nodeID]??p.nodeID,p.feedback==='manual'?'手动揭示':'立即反馈',cell];
     })));
-    if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{treeContext=null;preset=null;streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}open('drill');}));
+    if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{treeContext=null;preset=null;streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}navigate('drill');}));
   }
   function renderSessions(){
     body.append(e('h2','训练记录'));
@@ -363,7 +364,7 @@ export function mountPractice(root,{api,getStudy}){
   }
   function render(){
     sidebar.replaceChildren(e('span','PRACTICE / 训练','rw-p-kicker'));
-    for(const [id,title] of Object.entries(activeMode)){const b=btn(title,()=>{error='';open(id);});b.setAttribute('aria-pressed',String(mode===id));sidebar.append(b);}
+    for(const [id,title] of Object.entries(activeMode)){const b=btn(title,()=>{error='';navigate(id);});b.setAttribute('aria-pressed',String(mode===id));sidebar.append(b);}
     body.replaceChildren(e('div','RIVER WORKBENCH / TRAINING','rw-p-kicker'));
     if(error){const warning=e('p',error,'rw-p-warning');warning.setAttribute('role','alert');body.append(warning);}
     if(mode==='drill')renderDrill();else if(mode==='presets')renderPresets();else if(mode==='sessions')renderSessions();else if(mode==='stats')renderStats();else if(mode==='hands')renderHands();else renderRange();

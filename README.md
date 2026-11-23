@@ -4,14 +4,14 @@
 
 ## 启动
 
-需要 **Bun 1.3.14**（已验证），无第三方 npm 依赖。
+需要 **Bun 1.3.14**（已验证）。前端使用 **Remix 3.3.0 + Tailwind CSS 4.3.5**，依赖版本由提交的 bun.lock 锁定。配置见 [前端工程结构](docs/FRONTEND.md)。
 
 ```sh
-bun install
+bun install --frozen-lockfile
 bun run start
 ```
 
-打开 [http://127.0.0.1:3150](http://127.0.0.1:3150)。服务只监听本机；从其他机器访问时需要自行通过可信开发环境的本地预览或转发。开发：`bun run dev`。端口：`bun run start --port 3151` 或 `PORT` 环境变量。可用 `GTO_DB` 指定 SQLite 路径。
+打开 [http://127.0.0.1:3150](http://127.0.0.1:3150)。服务只监听本机；从其他机器访问时需要自行通过可信开发环境的本地预览或转发。开发：`bun run dev`，同时监听 Remix 源码和 Tailwind 样式。端口：`bun run start --port 3151` 或 `PORT` 环境变量。可用 `GTO_DB` 指定 SQLite 路径。
 
 ## 已实现
 
@@ -30,10 +30,10 @@ bun run start
 ## 核验
 
 ```sh
-bun test
-bun build public/app.js public/nav-ui.js public/practice.js public/tree-study.js public/turn-study.js public/turn-session-ui.js public/turn-session-engine.js --external '/*' --outdir /tmp/river-workbench-check
+bun run build
+bun run test
 ```
 
-测试覆盖牌型、相容范围、四街道接口、单尺寸与多尺寸求解值和纯策略最佳响应独立对拍、多尺寸加注最小额及短码全下、转河机会节点与持牌阻断（真实牌组每个配对 44 张）、转河值与合法纯策略独立对拍、联合后验的手工 2×2 配对概率、训练固定底牌和节间法律发牌、阻断和权益、下一街合法发牌、范围评分、牌谱重建与分流、SQLite 重启缓存。独立对拍样例：河牌底池 6 BB 面对 3 BB 下注，已知该模型下必输时，弃牌 EV 为 −3 BB、跟注 EV 为 −6 BB，跟注损失 **3 BB**。浏览器入口直接加载仓库中的模块，不需要预先构建。
+测试覆盖牌型、相容范围、四街道接口、单尺寸与多尺寸求解值和纯策略最佳响应独立对拍、多尺寸加注最小额及短码全下、转河机会节点与持牌阻断（真实牌组每个配对 44 张）、转河值与合法纯策略独立对拍、联合后验的手工 2×2 配对概率、训练固定底牌和节间法律发牌、阻断和权益、下一街合法发牌、范围评分、牌谱重建与分流、SQLite 重启缓存。独立对拍样例：河牌底池 6 BB 面对 3 BB 下注，已知该模型下必输时，弃牌 EV 为 −3 BB、跟注 EV 为 −6 BB，跟注损失 **3 BB**。构建执行 Tailwind 样式编译和 TypeScript 检查；Remix 自己在请求时提供客户端模块。测试中用真实 Remix 进程回归所有 API、直达路由、CSS/客户端模块与旧 SQLite 缓存命中。
 
 未实现完整翻前到河牌的均衡库、后验导出与导入牌谱求解的自动匹配、翻牌至河牌求解、真正多人、PLO、含 ICM 的锦标赛下注策略、外部账户及订阅。

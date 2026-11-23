@@ -1,0 +1,195 @@
+/** @jsxImportSource remix/component */
+import type { Handle } from "remix/component";
+
+export function AnalyzePage(handle: Handle<{ active: boolean }>) {
+  return () => (
+    <section id="analyze" data-view="analyze" hidden={!handle.props.active}>
+      <header class="work-head flex items-center justify-between gap-2">
+        <div>
+          <p class="eyebrow">WORKBENCH / ANALYZE</p>
+          <h1>牌谱分析</h1>
+        </div>
+        <div class="toolbar flex flex-wrap items-center">
+          <button id="showImport">导入牌谱</button>
+          <button id="sampleHistory" class="primary">
+            载入可评分示例
+          </button>
+        </div>
+      </header>
+      <div class="analyze-grid relative grid items-start">
+        <aside class="panel analysis-rail" aria-label="分析导航">
+          <button type="button" data-analysis="hands">
+            <span>▤</span>手牌
+          </button>
+          <button type="button" data-analysis="results">
+            <span>◈</span>结果
+          </button>
+          <button type="button" data-analysis="stats">
+            <span>▥</span>统计
+          </button>
+          <button type="button" data-analysis="reports">
+            <span>▧</span>报告
+          </button>
+          <button type="button" data-analysis="uploads">
+            <span>↥</span>导入
+          </button>
+        </aside>
+        <aside class="panel filters" id="analysisFilters" hidden>
+          <p class="eyebrow">FILTERS</p>
+          <h2>筛选</h2>
+          <label>
+            评估状态
+            <select id="analysisStatus">
+              <option value="all">全部手牌</option>
+              <option value="graded">已评分</option>
+              <option value="unsupported">不支持评分</option>
+              <option value="ungraded">未求解</option>
+            </select>
+          </label>
+          <label>
+            位置
+            <select id="analysisPosition">
+              <option value="all">全部位置</option>
+              <option value="IP">IP</option>
+              <option value="OOP">OOP</option>
+            </select>
+          </label>
+          <label>
+            最低 EV 损失（BB）
+            <input
+              type="number"
+              min="0"
+              id="analysisMin"
+              step=".01"
+              placeholder="不限制"
+            />
+          </label>
+          <details open>
+            <summary>逐街行动</summary>
+            <label>
+              河牌动作
+              <select id="analysisAction">
+                <option value="all">全部动作</option>
+                <option value="check">过牌</option>
+                <option value="bet">下注</option>
+                <option value="call">跟注</option>
+                <option value="fold">弃牌</option>
+                <option value="raise">加注</option>
+              </select>
+            </label>
+          </details>
+          <details>
+            <summary>手牌详情</summary>
+            <label>
+              搜索手牌号
+              <input id="analysisSearch" placeholder="#123…" />
+            </label>
+            <label>
+              底池类型
+              <select id="analysisPotType">
+                <option value="all">全部</option>
+                <option>SRP</option>
+                <option>3-bet pot</option>
+                <option>4-bet pot</option>
+                <option>Limped pot</option>
+              </select>
+            </label>
+          </details>
+          <details>
+            <summary>底牌</summary>
+            <label>
+              包含底牌
+              <input id="analysisCards" placeholder="如 As 或 AhKd" />
+            </label>
+          </details>
+          <details>
+            <summary>统计与结果</summary>
+            <label>
+              实际盈亏
+              <select id="analysisResult">
+                <option value="all">全部</option>
+                <option value="win">盈利</option>
+                <option value="loss">亏损</option>
+                <option value="zero">持平</option>
+              </select>
+            </label>
+          </details>
+          <details>
+            <summary>游戏类型与其他</summary>
+            <p class="muted">
+              支持评分：德州扑克双人河牌。其他可解析牌局在状态中单独标明。
+            </p>
+          </details>
+          <button id="clearFilters">清除筛选</button>
+          <p class="muted">
+            只在运行本机应用的浏览器和 Bun
+            进程中处理，不发送给第三方。上传框仅用于读取本地文件。
+          </p>
+        </aside>
+        <article class="panel analysis-main min-w-0">
+          <div class="panel-top compact">
+            <div class="inline-tabs">
+              <button data-analysis="hands">手牌</button>
+              <button data-analysis="reports">全部报告</button>
+            </div>
+            <button
+              id="toggleAnalysisFilters"
+              type="button"
+              aria-expanded="false"
+            >
+              ▧ 筛选
+            </button>
+          </div>
+          <form id="importForm" class="import-box" hidden>
+            <label>
+              文件
+              <input type="file" id="file" accept=".txt,text/plain" />
+            </label>
+            <label>
+              或粘贴 PokerStars 牌谱
+              <textarea
+                id="historyInput"
+                rows={7}
+                placeholder="PokerStars Hand #123..."
+              ></textarea>
+            </label>
+            <div class="range-fields grid min-w-0">
+              <label>
+                入河牌 OOP 范围<textarea rows={2} id="analysisOop"></textarea>
+              </label>
+              <label>
+                入河牌 IP 范围<textarea rows={2} id="analysisIp"></textarea>
+              </label>
+            </div>
+            <div class="form-tail">
+              <label>
+                无下注记录时的模型尺寸 BB
+                <input
+                  id="analysisBet"
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  placeholder="可选"
+                />
+              </label>
+              <button type="button" id="parseOnly">
+                仅解析
+              </button>
+              <button class="primary" id="analyzeRun">
+                解析并评估
+              </button>
+            </div>
+            <p class="muted">
+              只有能可靠重建的双人河牌，且实际尺寸匹配简化树、英雄底牌在输入范围内时才评分。
+            </p>
+          </form>
+          <p id="analysisNote" class="status min-h-4" role="status">
+            可载入示例查看逐街动作与河牌 EV，或导入自己的牌谱。
+          </p>
+          <div id="analysisRows"></div>
+          <div id="analysisDetail"></div>
+        </article>
+      </div>
+    </section>
+  );
+}

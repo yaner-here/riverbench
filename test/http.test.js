@@ -1,10 +1,17 @@
-import {test,expect} from 'bun:test';
+import {test,expect,beforeAll} from 'bun:test';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 
-async function start(db) {
-  const p=Bun.spawn([process.execPath,'src/server.js','--port','0'],{stdout:'pipe',stderr:'pipe',cwd:join(import.meta.dir,'..'),env:{...process.env,GTO_DB:db}});
+const project=join(import.meta.dir,'..');
+beforeAll(async()=>{
+  if(await Bun.file(join(project,'public/.generated/workbench.css')).exists())return;
+  const out=Bun.spawnSync([process.execPath,'node_modules/@tailwindcss/cli/dist/index.mjs','-i','app/styles/workbench.css','-o','public/.generated/workbench.css'],{cwd:project});
+  if(out.exitCode!==0)throw Error(new TextDecoder().decode(out.stderr));
+});
+
+async function start(db,legacy=false) {
+  const p=Bun.spawn([process.execPath,legacy?'src/server.js':'app/server.tsx','--port','0'],{stdout:'pipe',stderr:'pipe',cwd:join(import.meta.dir,'..'),env:{...process.env,GTO_DB:db}});
   const reader=p.stdout.getReader();
   let output='';
   const maxWait=new Promise((_,rej)=>{const timer=setTimeout(()=>rej(Error('Local server startup timed out')),5000);timer.unref();});
@@ -27,7 +34,7 @@ test('loopback web app, bad input, node-lock cache isolation and persistence acr
   try{
     app=await start(path);
     const {url}=app;
-    for(const [path,type] of [['/','text/html'],['/style.css','text/css'],['/poker.js','javascript'],['/history.js','javascript'],['/app.js','javascript']]){
+    for(const [path,type] of [['/','text/html'],['/assets/workbench.css','text/css'],['/poker.js','javascript'],['/history.js','javascript'],['/app.js','javascript']]){
       const r=await fetch(url+path);
       expect(r.status).toBe(200);
       expect(r.headers.get('content-type')).toContain(type);
@@ -178,3 +185,56 @@ test('path-conditioned posterior API keeps compatible pairs, supports a filtered
     await rm(tmp,{recursive:true,force:true});
   }
 },10000);
+
+test('Remix native SSR routes, hydration, Tailwind and asset boundary work on direct GET',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'rw-remix-http-'));let app=null;
+  try{
+    app=await start(join(tmp,'research.sqlite'));
+    for(const [path,page,sub] of [
+      ['/','study',''],['/play','home',''],['/study/reports','study','reports'],
+      ['/practice/sessions','practice','sessions'],['/analyze/uploads','analyze','uploads'],['/tools','tools',''],
+    ]){
+      const r=await fetch(app.url+path), html=await r.text();
+      expect(r.status).toBe(200);
+      expect(html).toContain('data-initial-page="'+page+'"');
+      expect(html).toContain('data-initial-subpage="'+sub+'"');
+      expect(html).toContain('rel="stylesheet" href="/assets/workbench.css"');
+      expect(html).toContain('id="rmx-data"');
+      expect(html).toContain('/assets/app/client/navigation.tsx');
+      const nonce=r.headers.get('Content-Security-Policy')?.match(/'nonce-([^']+)'/)?.[1];
+      expect(nonce?.length??0).toBeGreaterThan(15);
+      expect(html).toMatch(new RegExp('type="importmap" nonce="'+nonce.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'"'));
+      expect(r.headers.get('X-Content-Type-Options')).toBe('nosniff');
+    }
+    const css=await (await fetch(app.url+'/assets/workbench.css')).text();
+    expect(css).toContain('.min-h-screen');
+    expect(css).toContain('.rwn-overlay');
+    expect(css).not.toContain('@import "tailwindcss');
+    const client=await fetch(app.url+'/assets/app/client/navigation.tsx');
+    expect(client.status).toBe(200);expect(client.headers.get('Content-Type')).toContain('javascript');
+    expect((await client.text()).includes('workbench:navigate')).toBe(true);
+    for(const path of ['/assets/app/actions/api.ts','/assets/app/router.ts','/index.html','/study/not-a-section','/api/missing','/public/.generated/workbench.css']){
+      expect((await fetch(app.url+path)).status).toBe(404);
+    }
+  }finally{
+    if(app)await app.stop();
+    await rm(tmp,{recursive:true,force:true});
+  }
+},15000);
+
+test('a solution written by prior standalone Bun server is a cache hit after Remix migration',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'rw-remix-migrate-'));let app=null;
+  try{
+    const db=join(tmp,'research.sqlite');
+    const setup={board:'As Kd 7c 4h 2s',pot:20,stack:30,bet:7,oop:'AhKh',ip:'AdKc',iterations:20};
+    const post=async()=>(await fetch(app.url+'/api/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(setup)})).json();
+    app=await start(db,true);
+    const before=await post();expect(before.cacheHit).toBe(false);
+    await app.stop();app=null;
+    app=await start(db);
+    const after=await post();expect(after).toEqual({...before,cacheHit:true});
+  }finally{
+    if(app)await app.stop();
+    await rm(tmp,{recursive:true,force:true});
+  }
+},15000);

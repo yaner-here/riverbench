@@ -4,7 +4,7 @@ import {mountPractice} from '/practice.js';
 import {mountTreeStudy} from '/tree-study.js';
 import {mountTurnStudy} from '/turn-study.js';
 import {mountTurnSession} from '/turn-session-ui.js';
-import {mountNavigation} from '/nav-ui.js';
+import {mountNavigation} from '/nav-ui.js'; // Legacy preview only; Remix owns the mounted navbar.
 
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const e=(tag,val,klass)=>{const x=document.createElement(tag);if(val!=null)x.textContent=val;if(klass)x.className=klass;return x;};
@@ -51,20 +51,30 @@ const samplePostflop={flop:{pot:5.5,bet:2.25},turn:{pot:10,bet:5.5},river:{pot:2
 const cache=new Map(), stored=get('rw-v2-reports');
 function getNode(){return study.result?.nodes.find(a=>a.id===study.nodeId)??null;}
 const getStudy=()=>({result:study.result,config:study.config,street:study.street,node:getNode()});
-const practice=mountPractice($('#classicPractice'),{api,getStudy});
+const practiceSub={drill:'trainer',range:'range',sessions:'sessions',stats:'stats',presets:'drills',hands:'hands'};
+const practice=mountPractice($('#classicPractice'),{api,getStudy,onNavigate:mode=>page('practice',practiceSub[mode])});
 const live=mountTurnSession($('#livePractice'),{onExit:()=>page('practice','trainer')});
 const treeStudy=mountTreeStudy($('#treeStudy'),{api,getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
 const turnStudy=mountTurnStudy($('#turnStudy'),{api,getConfig:()=>study.config??config(),onPractice:async payload=>{
   await live.open(payload);page('practice','connected');
 }});
 let studyRoute='study', navApp=null;
-function page(view,sub){
-  if(!$('[data-view="'+view+'"]'))view='study';
+const modern=document.body.hasAttribute('data-initial-page');
+const viewTitles={home:'扑克研究台',study:'策略研究',practice:'学习与训练',analyze:'牌谱分析',tools:'权益与 ICM'};
+function pathParts(){
+  const [view,sub]=location.pathname.split('/').filter(Boolean);
+  if(view==='play')return ['home'];
+  return view?[view,sub]:['study'];
+}
+function page(view,sub,source='interaction'){
+  if(!Object.hasOwn(viewTitles,view)){view='study';sub=undefined;}
   $$('[data-view]').forEach(el=>el.hidden=el.dataset.view!==view);
   $$('.nav button[data-page]').forEach(x=>x.setAttribute('aria-current',x.dataset.page===view?'page':'false'));
   if(view==='study'){
     if(!study.mounted){study.mounted=true;renderStudy();loadStudy();}
+    const wasReports=studyRoute==='reports';
     studyRoute=sub??'study';
+    if(wasReports&&studyRoute!=='reports'&&study.tab==='reports'){study.tab='strategy';renderStudy();}
     if(studyRoute==='reports'){study.tab='reports';if(study.mode==='tree'||study.mode==='turnTree'){study.mode='cash';$('#preset').value='cash';}renderStudy();}
     syncStudySection();
   }
@@ -77,24 +87,43 @@ function page(view,sub){
     $('#liveHistoryButton').hidden=sub==='tree-history';
     if(sub==='tree-history')live.showHistory?.();
     const lane={trainer:'drill',range:'range',sessions:'sessions',stats:'stats',drills:'presets',hands:'hands'}[sub];
-    if(lane)practice.open?.(lane);
+    if(!liveMode)practice.open?.(lane??'drill');
     if(sub==='guide')status('#globalNote','训练指南：选择街道与节点，出题后作答；连续练习会保留底牌但不推演下注路线。');
   }
   if(view==='analyze'){
-    if(['hands','results','stats','reports','uploads'].includes(sub))analysis.tab=sub;
+    analysis.tab=['hands','results','stats','reports','uploads'].includes(sub)?sub:'hands';
     if(sub==='guide')status('#globalNote','分析指南：导入 PokerStars 文本，填入双方河牌范围；仅对支持的模型评分。');
     renderAnalysis();
   }
   navApp?.sync?.(view,sub);
 
-  const route='#'+view+(sub?'/'+sub:'');
-  if(location.hash!==route)history.replaceState(null,'',route);
+  if(modern){
+    const route=(view==='home'?'/play':'/'+view)+(sub?'/'+encodeURIComponent(sub):'');
+    if(source==='legacy-hash')history.replaceState(null,'',route);
+    else if(source==='interaction'&&location.pathname!==route)history.pushState(null,'',route);
+    document.title=(viewTitles[view]??'扑克研究台')+' · River Workbench';
+    window.dispatchEvent(new CustomEvent('workbench:route',{detail:{page:view,sub}}));
+  }else{
+    const route='#'+view+(sub?'/'+sub:'');
+    if(location.hash!==route)history.replaceState(null,'',route);
+  }
 }
 $$('[data-page]').forEach(x=>x.onclick=()=>page(x.dataset.page));
 $('#liveHistoryButton').onclick=()=>page('practice','tree-history');
 $('#returnLiveButton').onclick=()=>page('practice','connected');
-addEventListener('hashchange',()=>page(...location.hash.slice(1).split('/')));
-$$('[data-game]').forEach(x=>x.onclick=()=>{
+addEventListener('hashchange',()=>{
+  const [view,sub]=location.hash.slice(1).split('/');
+  if(Object.hasOwn(viewTitles,view))page(view,sub,modern?'legacy-hash':'interaction');
+});
+if(modern){
+  addEventListener('popstate',()=>{const [view,sub]=pathParts();page(view,sub,'popstate');});
+  addEventListener('workbench:navigate',ev=>{
+    const {page:view,sub}=ev.detail??{};
+    if(!Object.hasOwn(viewTitles,view))return;
+    ev.preventDefault();page(view,sub);
+  });
+}
+if(!modern)$$('[data-game]').forEach(x=>x.onclick=()=>{
   if(x.dataset.game==='plo'){status('#globalNote','PLO 尚未实现；当前只提供德州扑克。',true);return;}
   status('#globalNote','');page('study');
 });
@@ -161,7 +190,12 @@ $('#settingsBtn').onclick=()=>{
 };
 solver.onsubmit=ev=>{ev.preventDefault();study.route={};study.terminal='';loadStudy();};
 $('#resetScenario').onclick=()=>{for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;study.route={};study.chosen=null;study.terminal='';loadStudy();};
-$$('[data-study]').forEach(x=>x.onclick=()=>{study.tab=x.dataset.study;renderStudy();});
+$$('[data-study]').forEach(x=>x.onclick=()=>{
+  const tab=x.dataset.study;
+  if(tab==='reports'){page('study','reports');return;}
+  if(studyRoute==='reports')page('study','study');
+  study.tab=tab;renderStudy();
+});
 $$('[data-detail]').forEach(x=>x.onclick=()=>{study.detail=x.dataset.detail;renderStudy();});
 const roles={oop:'BB · OOP',ipAfterCheck:'BTN · IP',ipFacingBet:'BTN · IP',oopFacingBet:'BB · OOP'};
 function nextRail(node,index){
@@ -410,7 +444,7 @@ analysisStart();
 inputs.forEach(x=>$(x).oninput=renderAnalysis);
 $('#clearFilters').onclick=()=>{clearFilters();renderAnalysis();};
 $('#showImport').onclick=()=>{importForm.hidden=!importForm.hidden;};
-$$('[data-analysis]').forEach(x=>x.onclick=()=>{analysis.tab=x.dataset.analysis;renderAnalysis();});
+$$('[data-analysis]').forEach(x=>x.onclick=()=>page('analyze',x.dataset.analysis));
 $('#file').onchange=async()=>{
   const f=$('#file').files[0];if(!f)return;
   if(f.size>1_000_000)return status('#analysisNote','文件太大，请拆成不超过 1 MB 的文本。',true);
@@ -427,7 +461,7 @@ function installAnalysis(data){
   set(analysisLedgerKey,ledger);
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
   if(data.warnings?.length)note.push(data.warnings.slice(0,2).join('；'));
-  status('#analysisNote',note.join(' · '));renderAnalysis();
+  status('#analysisNote',note.join(' · '));page('analyze','hands');
 }
 async function grade(){
   const t=++analysis.seq;
@@ -473,7 +507,7 @@ function renderAnalysis(){
   }
   if(analysis.tab==='results'){
     const decisions=filtered.flatMap(h=>h.analysis?.status==='graded'?h.analysis.decisions.map(d=>({hand:h.id,...d})):[]).sort((a,b)=>b.loss-a.loss);
-    replace('#analysisRows',e('h3','从高到低查看模型 EV 损失'),table(['牌号','河牌节点','动作','参考频率','最佳 EV','实选 EV','损失'],decisions.map(d=>[btn('#'+d.hand,()=>{analysis.tab='hands';analysis.active=d.hand;renderAnalysis();}),d.node,actionWord[d.action]??d.action,pct(d.frequency),bb(d.bestEv),bb(d.ev),bb(d.loss)])));
+    replace('#analysisRows',e('h3','从高到低查看模型 EV 损失'),table(['牌号','河牌节点','动作','参考频率','最佳 EV','实选 EV','损失'],decisions.map(d=>[btn('#'+d.hand,()=>{analysis.active=d.hand;page('analyze','hands');}),d.node,actionWord[d.action]??d.action,pct(d.frequency),bb(d.bestEv),bb(d.ev),bb(d.loss)])));
     replace('#analysisDetail');return;
   }
   if(analysis.tab==='stats'){
@@ -519,6 +553,14 @@ for(const kind of ['equity','icm'])$('#'+kind).onsubmit=async ev=>{
     else replace(out,table(['玩家','奖金权益'],result.awards.map((z,i)=>['玩家 '+(i+1),z.toFixed(2)])));
   }catch(err){replace(out,e('p',err.message,'note'));}
 };
-navApp=mountNavigation({root:$('.top'),home:$('#home'),onNavigate:page,
-  onMode:mode=>{if(mode==='plo'){status('#globalNote','PLO 还未实现。',true);return;}status('#globalNote','');page('study');},getMode:()=> 'holdem'});
-page(...(location.hash.slice(1)||'study').split('/'));
+const mode=mode=>{if(mode==='plo'){status('#globalNote','PLO 还未实现。',true);return;}status('#globalNote','');page('study');};
+if(modern){
+  addEventListener('workbench:mode',ev=>mode(ev.detail?.mode));
+  if(location.hash){
+    const [view,sub]=location.hash.slice(1).split('/');
+    page(Object.hasOwn(viewTitles,view)?view:document.body.dataset.initialPage,sub,'legacy-hash');
+  }else page(document.body.dataset.initialPage,document.body.dataset.initialSubpage||undefined,'initial');
+}else{
+  navApp=mountNavigation({root:$('.top'),home:$('#home'),onNavigate:page,onMode:mode,getMode:()=> 'holdem'});
+  page(...(location.hash.slice(1)||'study').split('/'));
+}

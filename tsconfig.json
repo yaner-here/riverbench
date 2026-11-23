@@ -1,0 +1,9 @@
+{
+  "compilerOptions":{
+    "target":"ES2023","module":"NodeNext","moduleResolution":"NodeNext",
+    "strict":true,"skipLibCheck":true,"noEmit":true,"allowJs":true,"checkJs":false,
+    "allowImportingTsExtensions":true,"jsx":"react-jsx","jsxImportSource":"remix/component",
+    "lib":["ES2023","DOM","DOM.Iterable"],"types":["bun"]
+  },
+  "include":["app/**/*.ts","app/**/*.tsx","scripts/**/*.ts"]
+}
