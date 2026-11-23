@@ -1,4 +1,3 @@
-import {Database} from 'bun:sqlite';
 import {join} from 'node:path';
 import {createController} from 'remix/router';
 import {rootDir} from '../assets.ts';
@@ -10,20 +9,10 @@ import {turnPosterior} from '../../src/turn-posterior.js';
 import {equity,icm} from '../../src/poker.js';
 import {studyStreet} from '../../src/street.js';
 import {analyzeHistory,analyzerSample} from '../../src/analyzer.js';
+import {createSolveCache} from '../../src/solve-cache.ts';
 
-const db=new Database(process.env.GTO_DB||join(rootDir,'research.sqlite'));
-db.exec('CREATE TABLE IF NOT EXISTS solves (k TEXT PRIMARY KEY, result TEXT NOT NULL, at INTEGER NOT NULL);');
-const getCache=db.query<{result:string},[string]>('SELECT result FROM solves WHERE k=?1');
-const putCache=db.query('INSERT OR REPLACE INTO solves (k,result,at) VALUES (?1,?2,?3);');
-const trim=db.query('DELETE FROM solves WHERE k IN (SELECT k FROM solves ORDER BY at DESC,k DESC LIMIT -1 OFFSET 128);');
+const cached=createSolveCache(process.env.GTO_DB||join(rootDir,'research.sqlite'));
 const json=(body:unknown,status=200)=>Response.json(body,{status,headers:{'Cache-Control':'no-store'}});
-function cached<C,R>(id:string,cfg:C,solve:(cfg:C)=>R){
-  const key=new Bun.CryptoHasher('sha256').update(JSON.stringify([id,cfg])).digest('hex');
-  const row=getCache.get(key);
-  if(row)return {result:JSON.parse(row.result) as R,cacheHit:true};
-  const result=solve(cfg);putCache.run(key,JSON.stringify(result),Date.now());trim.run();
-  return {result,cacheHit:false};
-}
 type JsonObject=Record<string,any>;
 function action(run:(body:JsonObject)=>unknown) {
   return async ({request}:{request:Request})=>{

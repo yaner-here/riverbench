@@ -2,6 +2,8 @@ import {test,expect,beforeAll} from 'bun:test';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {Database} from 'bun:sqlite';
+import {normalize,solve,version} from '../src/solver.js';
 
 const project=join(import.meta.dir,'..');
 beforeAll(async()=>{
@@ -234,17 +236,48 @@ test('Remix native SSR routes, hydration, Tailwind and asset boundary work on di
   }
 },15000);
 
-test('a solution written by prior standalone Bun server is a cache hit after Remix migration',async()=>{
+test('legacy TEXT and compressed BLOB solver cache entries survive server switches and restarts',async()=>{
   const tmp=await mkdtemp(join(tmpdir(),'rw-remix-migrate-'));let app=null;
   try{
     const db=join(tmp,'research.sqlite');
     const setup={board:'As Kd 7c 4h 2s',pot:20,stack:30,bet:7,oop:'AhKh',ip:'AdKc',iterations:20};
-    const post=async()=>(await fetch(app.url+'/api/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(setup)})).json();
+    const next={...setup,bet:8};
+    const cfg=normalize(setup), legacy=solve(cfg);
+    const legacyPayload=JSON.stringify(legacy);
+    const oldKey=new Bun.CryptoHasher('sha256').update(JSON.stringify([version,cfg])).digest('hex');
+    const oldDb=new Database(db);
+    try{
+      oldDb.exec('CREATE TABLE solves (k TEXT PRIMARY KEY, result TEXT NOT NULL, at INTEGER NOT NULL);');
+      oldDb.query('INSERT INTO solves VALUES (?1,?2,?3)').run(oldKey,legacyPayload,123);
+    }finally{oldDb.close();}
+
+    const post=async(body)=>(await fetch(app.url+'/api/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})).json();
+    app=await start(db);
+    expect(await post(setup)).toEqual({...legacy,cacheHit:true});
+    const fresh=await post(next);
+    expect(fresh.cacheHit).toBe(false);
+    await app.stop();app=null;
+
+    const mixed=new Database(db,{readonly:true});
+    try{
+      const text=mixed.query('SELECT typeof(result) AS storage,result,at FROM solves WHERE k=?1').get(oldKey);
+      expect(text).toEqual({storage:'text',result:legacyPayload,at:123});
+      const blob=mixed.query("SELECT result,length(result) AS size FROM solves WHERE typeof(result)='blob'").get();
+      const raw=JSON.stringify(solve(normalize(next)));
+      expect(blob.size).toBeLessThan(Buffer.byteLength(raw));
+      expect(new TextDecoder().decode(Bun.zstdDecompressSync(blob.result))).toBe(raw);
+    }finally{mixed.close();}
+
     app=await start(db,true);
-    const before=await post();expect(before.cacheHit).toBe(false);
+    expect(await post(setup)).toEqual({...legacy,cacheHit:true});
+    expect(await post(next)).toEqual({...fresh,cacheHit:true});
+    const third={...setup,bet:9};
+    const fromStandalone=await post(third);
+    expect(fromStandalone.cacheHit).toBe(false);
     await app.stop();app=null;
     app=await start(db);
-    const after=await post();expect(after).toEqual({...before,cacheHit:true});
+    expect(await post(third)).toEqual({...fromStandalone,cacheHit:true});
+    expect(await post(next)).toEqual({...fresh,cacheHit:true});
   }finally{
     if(app)await app.stop();
     await rm(tmp,{recursive:true,force:true});

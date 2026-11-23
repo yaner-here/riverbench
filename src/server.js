@@ -1,4 +1,3 @@
-import {Database} from 'bun:sqlite';
 import {join} from 'node:path';
 import {existsSync} from 'node:fs';
 import {normalize,solve,version} from './solver.js';
@@ -8,12 +7,9 @@ import {solveTurn,normalizeTurn,version as turnVersion} from './solver-turn.js';
 import {turnPosterior} from './turn-posterior.js';
 import {studyStreet} from './street.js';
 import {analyzeHistory,analyzerSample} from './analyzer.js';
+import {createSolveCache} from './solve-cache.ts';
 const root=join(import.meta.dir,'../public');
-const db=new Database(process.env.GTO_DB||join(import.meta.dir,'../research.sqlite'));
-db.exec('CREATE TABLE IF NOT EXISTS solves (k TEXT PRIMARY KEY, result TEXT NOT NULL, at INTEGER NOT NULL);');
-let solveQuery=db.query('SELECT result FROM solves WHERE k=?1');
-const save=db.query('INSERT OR REPLACE INTO solves (k,result,at) VALUES (?1,?2,?3);');
-const trim=db.query('DELETE FROM solves WHERE k IN (SELECT k FROM solves ORDER BY at DESC,k DESC LIMIT -1 OFFSET 128);');
+const cached=createSolveCache(process.env.GTO_DB||join(import.meta.dir,'../research.sqlite'));
 const json=(obj,n=200)=>Response.json(obj,{status:n,headers:{'Cache-Control':'no-store'}});
 const portArg=process.argv.indexOf('--port');
 const port=Number((portArg>=0?process.argv[portArg+1]:undefined)??process.env.PORT??3150);
@@ -34,13 +30,10 @@ const server=Bun.serve({
         if(pathname==='/api/icm')return json({awards:icm(data)});
         const posterior=pathname==='/api/turn-posterior';
         const tree=pathname==='/api/solve-tree', turn=pathname==='/api/solve-turn'||posterior;
-        const cfg=(turn?normalizeTurn:tree?normalizeTree:normalize)(posterior?data.config:data), key=new Bun.CryptoHasher('sha256').update(JSON.stringify([turn?turnVersion:tree?treeVersion:version,cfg])).digest('hex');
-        const prev=solveQuery.get(key);
-        let result;
-        if(prev)result=JSON.parse(prev.result);
-        else{result=(turn?solveTurn:tree?solveTree:solve)(cfg);save.run(key,JSON.stringify(result),Date.now());trim.run();}
+        const cfg=(turn?normalizeTurn:tree?normalizeTree:normalize)(posterior?data.config:data);
+        const {result,cacheHit}=cached(turn?turnVersion:tree?treeVersion:version,cfg,turn?solveTurn:tree?solveTree:solve);
         if(posterior)return json(turnPosterior(result,data.nodeId,{limit:data.limit,oop:data.oop,ip:data.ip,pair:data.pair,sample:data.sample}));
-        return json({...result,cacheHit:!!prev});
+        return json({...result,cacheHit});
       }catch(e){return json({error:e.message??'请求失败。'},400);}
     }
     if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'不支持此请求方式。'},405);
