@@ -733,3 +733,44 @@ test('Practice Play exposes six actual shortcut targets and divides only saved d
     expect(all(root,n=>n.tag==='progress')).toHaveLength(0);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Range reference tools show only the current loaded node and preserve edit history',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('reference tools must not write');}};
+  try{
+    const root=new Node('main');
+    const node={id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{hand:'AA',reach:3,p:.2},{hand:'AA',reach:1,p:.8},{hand:'AQs',reach:1,p:.6}]};
+    const result={version:'onetest',cfg:{board:'As Kd 7c 4h 2s',pot:10,stack:30},nodes:[node]};
+    let st={street:'flop',node:'oop',result};
+    const ui=mountPractice(root,{getStudy:()=>st,api:()=>{throw Error('reference tools must not solve');}});
+    ui.open('range');
+    const control=id=>find(root,n=>n.attrs['data-range-focus']===id);
+    const panel=()=>find(root,n=>n.id==='rw-p-range-utility');
+    expect(panel().hidden).toBe(true);
+    press(root,'Hint · 提示');
+    expect(panel().textContent).toContain('AA · 过牌 65.0% / 下注 35.0%');
+    expect(panel().textContent).toContain('启发式参考');
+    expect(control('hint').focused).toBe(true);
+    control('AA').onkeydown({key:'ArrowRight',preventDefault(){}});
+    expect(panel().textContent).toContain('AQs · 过牌 40.0% / 下注 60.0%');
+    control('AQs').onclick();
+    press(root,'Tools · 工具');
+    expect(control('hint').attrs['aria-expanded']).toBe('false');
+    press(root,'清除当前牌型');expect(root.textContent).toContain('0/2 类');
+    press(root,'Undo · 撤销');expect(root.textContent).toContain('1/2 类');
+    press(root,'Table · 牌桌');
+    expect(panel().textContent).toContain('OOP · 位置外');
+    expect(panel().textContent).toContain('30 BB');
+    expect(panel().textContent).toContain('A♠K♦7♣');
+    expect(panel().textContent).not.toContain('4♥');
+    expect(root.textContent).not.toContain('4h');
+    st={...st,street:'preflop',result:{...result,cfg:{board:'As Kd 7c 4h 2s',pot:null,stack:30}}};
+    ui.sync();
+    expect(panel().hidden).toBe(true);
+    press(root,'Table · 牌桌');
+    expect(panel().textContent).toContain('翻前未发公共牌。');
+    expect(panel().textContent).toContain('起始底池未记录');
+    expect(root.textContent).not.toContain('As Kd');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
