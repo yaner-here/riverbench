@@ -36,7 +36,7 @@ test('loopback web app, bad input, node-lock cache isolation and persistence acr
   try{
     app=await start(path);
     const {url}=app;
-    for(const [path,type] of [['/','text/html'],['/assets/workbench.css','text/css'],['/poker.js','javascript'],['/history.js','javascript'],['/analysis-stats.js','javascript'],['/assets/app/client/analyze/analysis-uploads.ts','javascript'],['/app.js','javascript']]){
+    for(const [path,type] of [['/','text/html'],['/assets/workbench.css','text/css'],['/poker.js','javascript'],['/history.js','javascript'],['/assets/app/client/analyze/analysis-stats.js','javascript'],['/assets/app/client/analyze/analysis-uploads.ts','javascript'],['/app.js','javascript']]){
       const r=await fetch(url+path);
       expect(r.status).toBe(200);
       expect(r.headers.get('content-type')).toContain(type);
@@ -98,6 +98,49 @@ test('Practice loads one Remix asset through both server entry points and no pub
       expect(makePracticeBoard('As Kd 7c','flop','Qh Js',()=>{throw Error('Fixed board drew again');})).toBe('As Kd 7c');
       expect(await (await fetch(app.url+'/app.js')).text()).toContain("from '"+modulePath+"'");
       for(const denied of ['/practice.js','/assets/public/practice.js','/assets/app/client/practice/not-allowed.js']){
+        expect((await fetch(app.url+denied)).status).toBe(404);
+      }
+      await app.stop();app=null;
+    }
+  }finally{
+    if(app)await app.stop();
+    await rm(tmp,{recursive:true,force:true});
+  }
+},10000);
+
+test('Analyze Stats uses one shared Remix asset and retains named cohorts in both servers',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'rw-analysis-stats-assets-'));let app=null;
+  const modulePath='/assets/app/client/analyze/analysis-stats.js';
+  const persisted=new Map();
+  const storage=()=>({getItem:key=>persisted.get(key),setItem:(key,value)=>persisted.set(key,value)});
+  const hands=[
+    {id:'selected',analysis:{position:'IP',status:'graded',resultBB:3,loss:2,streetActions:{river:['call']},
+      decisions:[{street:'river',action:'call',loss:2}]}},
+    {id:'other-position',analysis:{position:'OOP',status:'graded',resultBB:-10,loss:4,streetActions:{river:['call']}}},
+  ];
+  try{
+    let canonical;
+    for(const legacy of [false,true]){
+      app=await start(join(tmp,'research.sqlite'),legacy);
+      const response=await fetch(app.url+modulePath);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('javascript');
+      const emitted=await response.text();
+      if(legacy)expect(emitted).toBe(canonical);
+      else canonical=emitted;
+      const moduleFile=join(tmp,'analysis-stats-'+legacy+'.mjs');
+      await Bun.write(moduleFile,emitted);
+      const {createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats}=await import(moduleFile);
+      if(!legacy)createAnalysisStats(storage).save('IP calls',{analysisPosition:'IP',analysisAction:'call'});
+      const active=createAnalysisStats(storage).active();
+      expect(active).toMatchObject({analysisPosition:'IP',analysisAction:'call'});
+      const cohort=matchAnalysisHands(hands,active,()=>[]);
+      expect(cohort.map(hand=>hand.id)).toEqual(['selected']);
+      expect(summarizeAnalysisStats(cohort,active.analysisAction)).toMatchObject({
+        matched:1,netCount:1,netBB:3,scoredCount:1,wholeLossBB:2,riverDecision:{count:1,lossBB:2},
+      });
+      expect(await (await fetch(app.url+'/app.js')).text()).toContain("from '"+modulePath+"'");
+      for(const denied of ['/analysis-stats.js','/assets/public/analysis-stats.js','/assets/app/client/analyze/not-allowed.js']){
         expect((await fetch(app.url+denied)).status).toBe(404);
       }
       await app.stop();app=null;

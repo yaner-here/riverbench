@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {analyzeHistory,analyzerSample} from '../src/analyzer.js';
 import {cards,cardText} from '../src/poker.js';
-import {analysisGroupHands,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '../public/analysis-stats.js';
+import {analysisGroupHands,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '../app/client/analyze/analysis-stats.js';
 
 function storage(){
   const store=new Map();

@@ -9,7 +9,7 @@ import {apiController} from './actions/api.ts';
 import {pagesController} from './actions/pages.tsx';
 import {assetsController} from './actions/assets.ts';
 
-const legacyBrowserModules=new Set(['app.js','analysis-stats.js','nav-ui.js','turn-session-ui.js','turn-session-engine.js']);
+const legacyBrowserModules=new Set(['app.js','nav-ui.js','turn-session-ui.js','turn-session-engine.js']);
 export const router=createRouter({middleware:[
   staticFiles(join(rootDir,'public'),{
     index:false,cacheControl:'no-cache',
