@@ -194,7 +194,7 @@ function syncClassicConfigNotice(){
   const changed=classicStudyConfigChanges(study.mode,study.config,config);
   const note=$('#studyDraftNotice'), train=$('#practiceFromStudy');
   note.hidden=!changed.length;
-  const blocked=!!changed.length||(study.mode==='custom'&&!study.config);
+  const blocked=!!changed.length||(study.mode==='custom'&&(study.busy||!study.config));
   train.disabled=blocked;
   if(changed.length)train.setAttribute('aria-describedby',note.id);
   else train.removeAttribute('aria-describedby');
@@ -210,9 +210,11 @@ function appendReport(cfg,result,mode){
   set('rw-v2-reports',stored);
 }
 let run=0;
-async function loadStudy(preloaded=null){
+async function loadStudy(preloaded=null,{keepApplied=false}={}){
   const token=++run;
-  study.busy=true;study.result=null;study.config=null;
+  const retained=keepApplied&&study.mode==='custom'&&study.config?.street===study.street&&!!study.result;
+  study.busy=true;
+  if(!retained){study.result=null;study.config=null;}
   status('#studyStatus','本机计算中…');
   renderStudy();
   try{
@@ -225,7 +227,7 @@ async function loadStudy(preloaded=null){
     appendReport(cfg,result,mode);
     status('#studyStatus',cfg.street==='river'?`河牌 CFR · ${result.iterations} 次迭代 · ${result.matchups.toLocaleString()} 合法发牌 · ${hit||result.cacheHit?'命中缓存':'本次计算'}`:`${result.provenance} · 权益抽样不是均衡解；街道之间不会传递行动后范围。`);
     practice.sync?.();
-  }catch(err){if(token===run)status('#studyStatus',err.message,true);}
+  }catch(err){if(token===run)status('#studyStatus',retained?'计算未完成：'+err.message+'。仍显示上次结果，可检查参数后重试。':err.message,true);}
   finally{if(token===run){study.busy=false;renderStudy();}}
 }
 function defaultNode(){return 'oop';}
@@ -294,7 +296,7 @@ $('#settingsBtn').onclick=()=>{
 };
 solver.addEventListener('input',syncClassicConfigNotice);
 solver.addEventListener('change',syncClassicConfigNotice);
-solver.onsubmit=ev=>{ev.preventDefault();study.route={};study.terminal='';loadStudy();};
+solver.onsubmit=ev=>{ev.preventDefault();study.route={};study.terminal='';loadStudy(null,{keepApplied:true});};
 $('#resetScenario').onclick=()=>{for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;study.route={};study.chosen=null;study.terminal='';loadStudy();};
 $$('[data-study]').forEach(x=>x.onclick=()=>{
   const tab=x.dataset.study;
