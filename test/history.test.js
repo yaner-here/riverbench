@@ -48,7 +48,7 @@ describe('offline PokerStars history', () => {
   test('multiple hands, CRLF, unicode hero, no double-count from SUMMARY', () => {
     const parsed = parseHistory('\uFEFF' + (complete + second).replaceAll('\n', '\r\n'));
     const [first, other] = parsed.hands;
-    expect(parsed.summary).toEqual({handCount:2,actionCount:20,heroActionCount:9});
+    expect(parsed.summary).toEqual({handCount:2,actionCount:20,heroActionCount:9,duplicateCount:0});
     expect(parsed.warnings).toEqual([]);
     expect(first).toMatchObject({id:'123', stakes:{smallBlind:0.10,bigBlind:0.25,currency:'USD'}, hero:'Hero: 玩家', hole:['As','Qh'], board:['2s','Td','3c','5s','Jc'], warnings:[]});
     expect(other).toMatchObject({id:'124', stakes:{smallBlind:100,bigBlind:200,currency:null}, hero:'B', hole:['2h','3h'], board:[], warnings:[]});
@@ -60,7 +60,7 @@ describe('offline PokerStars history', () => {
     const broken = complete.replace('2s Td 3c]','As Td 3c]').replace('bets $0.90','bets ???');
     const unsupported = complete.replace('#123:', '#?:');
     const parsed = parseHistory(broken+complete+unsupported+second);
-    expect(parsed.summary.handCount).toBe(2);
+    expect(parsed.summary).toMatchObject({handCount:2,duplicateCount:1});
     expect(parsed.hands[0].warnings.length).toBe(2);
     expect(parsed.hands[0].actions.some(a=>a.type==='bet'&&a.street==='flop')).toBe(false);
     expect(parsed.hands[0].board).toEqual(['2s','Td','3c','5s','Jc']);
