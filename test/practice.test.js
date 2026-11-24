@@ -1498,3 +1498,48 @@ test('Trainer keeps an active preset unchanged and a fresh draw restarts that pr
     expect(JSON.parse(mem.get(keys))).toEqual([preset]);
   }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
 });
+
+test('Hands pages the complete ranked cohort and moves a selected replay with its new rank',()=>{
+  const previousDocument=globalThis.document,previousStorage=globalThis.localStorage,head=new Node('head');
+  const key='rw-v02-drill-history';
+  const rows=Array.from({length:105},(_,i)=>({
+    run:'sample-'+i,at:new Date(Date.UTC(2026,10,24,12,0,0)-i*1000).toISOString(),
+    combo:i===104?'Ac Kd':'As Kh',node:'OOP',action:'过牌',street:'river',model:'河牌 CFR',loss:i===104?4:0,
+  }));
+  rows.push({...rows.at(-1),street:'flop',model:'摊牌权益启发式',loss:.42});
+  const saved=JSON.stringify(rows),mem=new Map([[key,saved]]);
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  try{
+    const root=new Node('main');
+    mountPractice(root,{api:()=>{throw Error('Pagination must not solve');}}).open('hands');
+    const control=name=>find(root,n=>n.attrs['aria-label']===name);
+    const pageRows=()=>all(control('练习手牌表格'),n=>n.tag==='button');
+    const pageControl=label=>find(control('练习手牌分页'),n=>n.tag==='button'&&n.textContent===label);
+    expect(root.textContent).toContain('筛选后 105 手牌 · 第 1–10 手');
+    expect(pageRows()).toHaveLength(10);
+    expect(pageControl('上一页').disabled).toBe(true);
+    for(let i=0;i<10;i++)pageControl('下一页').onclick();
+    expect(root.textContent).toContain('筛选后 105 手牌 · 第 101–105 手');
+    expect(pageRows()).toHaveLength(5);
+    expect(pageControl('下一页').disabled).toBe(true);
+    expect(pageControl('上一页').focused).toBe(true);
+    const oldest=control('回看 Ac Kd');
+    oldest.onclick();
+    press(root,'翻牌 · 过牌');
+    expect(root.textContent).toContain('启发式 EV 差 0.420 BB');
+    press(root,'返回手牌列表');
+    expect(oldest.focused).toBe(true);
+    set(root,'手牌排序','cfr');
+    expect(root.textContent).toContain('筛选后 105 手牌 · 第 1–10 手');
+    expect(pageRows()[0].attrs['aria-label']).toBe('回看 Ac Kd');
+    expect(control('回看 Ac Kd').attrs['aria-pressed']).toBe('true');
+    expect(root.textContent).toContain('启发式 EV 差 0.420 BB');
+    set(root,'手牌街道','river');
+    expect(root.textContent).toContain('模型 EV 损失 4.000 BB');
+    set(root,'手牌结果','needs-review');
+    expect(root.textContent).toContain('筛选后 1 手牌 · 第 1–1 手');
+    expect(control('练习手牌分页')).toBeFalsy();
+    expect(mem.get(key)).toBe(saved);
+  }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
+});

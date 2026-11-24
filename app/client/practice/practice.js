@@ -82,6 +82,7 @@ ${PRACTICE_STATS_CSS}
 .rw-p-hands-work .rw-p-panel{margin:0;padding:0;border:0}
 .rw-p-hands-work .rw-p-table{min-height:205px}
 .rw-p-hands-work [aria-pressed=true]{background:#274237;color:#cef0d9}
+.rw-p-hands-pagination{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 7px}
 .rw-p-hands-list .rw-p-data{scrollbar-gutter:stable}
 .rw-p-hands-list .rw-p-data:focus-visible{outline:2px solid #87cda4;outline-offset:-2px}
 .rw-p-hands-empty{min-height:200px;display:grid;align-content:center;justify-items:start;padding:10px}
@@ -1888,7 +1889,19 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     detail.setAttribute('aria-label','练习手牌回看');
     const work=e('div',null,'rw-p-hands-work');work.append(list,detail);
     const rowButtons=new Map();
-    let visibleHands=[],manualReview=false;
+    let visibleHands=[],manualReview=false,page=0,pageCount=1;
+    const pageSize=10,pager=e('nav',null,'rw-p-hands-pagination');
+    pager.setAttribute('aria-label','练习手牌分页');
+    function goPage(step){
+      const next=page+step;
+      if(next<0||next>=pageCount)return;
+      page=next;activeHand=null;activeDecision=0;manualReview=false;
+      populate();
+      const [same,other]=step>0?[nextPage,previousPage]:[previousPage,nextPage];
+      (same.disabled?other:same).focus?.({preventScroll:true});
+    }
+    const previousPage=btn('上一页',()=>goPage(-1)),nextPage=btn('下一页',()=>goPage(1));
+    pager.append(previousPage,nextPage);
     function goTo(element){
       element?.focus?.({preventScroll:true});
       element?.scrollIntoView?.({block:'nearest',inline:'nearest'});
@@ -1897,7 +1910,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     row.setAttribute('role','group');row.setAttribute('aria-label','练习手牌筛选');
     function applyFilter(key,value){
       handsFilters[key]=value;store(handsKey,handsFilters);
-      if(!manualReview){activeHand=null;activeDecision=0;}
+      if(!manualReview){activeHand=null;activeDecision=0;page=0;}
       populate(key);
     }
     row.append(wrap('搜索',search),
@@ -1913,15 +1926,25 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
           return focus<0?[]:[{...g,focus}];
         })
         :statsReview?rankedHands(sessions,handsDefaults,statsReview.records):rankedHands(sessions,handsFilters);
-      const shown=groups.slice(0,100);
-      const retained=shown.find(g=>g.key===activeHand);
+      pageCount=Math.max(1,Math.ceil(groups.length/pageSize));
+      const selectedIndex=groups.findIndex(g=>g.key===activeHand);
+      if(selectedIndex>=0)page=Math.floor(selectedIndex/pageSize);
+      else if(changedFilter)page=0;
+      page=Math.min(page,pageCount-1);
+      const offset=page*pageSize,shown=groups.slice(offset,offset+pageSize);
+      const retained=selectedIndex<0?null:groups[selectedIndex];
       if(!retained){activeHand=shown[0]?.key??null;activeDecision=shown[0]?.focus??0;manualReview=false;}
       else if(changedFilter&&changedFilter!=='sort'&&!retained.matchedDecisions.includes(activeDecision))activeDecision=retained.focus;
       visibleHands=shown;
       rowButtons.clear();
-      const count=e('p','筛选后 '+groups.length+' 手牌 · 按当前排序最多显示 100 手','rw-p-note');
+      const range=shown.length?' · 第 '+(offset+1)+'–'+(offset+shown.length)+' 手':'';
+      const count=e('p','筛选后 '+groups.length+' 手牌'+range,'rw-p-note');
       count.setAttribute('role','status');
       list.replaceChildren(count);
+      if(pageCount>1){
+        previousPage.disabled=page===0;nextPage.disabled=page===pageCount-1;
+        list.append(pager);
+      }
       detail.hidden=!shown.length;
       if(!shown.length){
         detail.replaceChildren();
