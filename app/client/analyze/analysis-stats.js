@@ -202,3 +202,37 @@ export function renderAnalysisReviewSummary({pending,total,only}){
   status.textContent=`待复盘：当前筛选及分组 ${pending} 手 / 当前导入 ${total} 手${empty}`;
   return status;
 }
+
+// Coverage and denominators for this imported, filtered cohort; missing values are never zero.
+export function summarizeAnalysisGtoReport(hands){
+  const report={count:hands.length,graded:0,unsupported:0,ungraded:0,
+    netCount:0,netBB:null,lossCount:0,lossBB:null,reasons:[],
+    streets:['preflop','flop','turn','river'].map(street=>({street,observed:0,scored:0,lossBB:null})),
+    mistakes:[]};
+  const byStreet=new Map(report.streets.map(row=>[row.street,row])), reasons=new Map();
+  for(const hand of hands){
+    const a=hand.analysis??{};
+    const graded=a.status==='graded';
+    if(graded)report.graded++;
+    else if(a.status==='unsupported'){
+      report.unsupported++;
+      const why=a.reason||'未提供原因';
+      reasons.set(why,(reasons.get(why)??0)+1);
+    }else report.ungraded++;
+    if(Number.isFinite(a.resultBB)){report.netCount++;report.netBB=(report.netBB??0)+a.resultBB;}
+    if(graded&&Number.isFinite(a.loss)){report.lossCount++;report.lossBB=(report.lossBB??0)+a.loss;}
+    for(const row of report.streets){
+      const seen=a.streetActions?.[row.street];
+      if(Array.isArray(seen))row.observed+=seen.length;
+    }
+    for(const d of graded&&Array.isArray(a.decisions)?a.decisions:[]){
+      const street=d.street??'river', row=byStreet.get(street);
+      if(!row||!Number.isFinite(d.loss))continue;
+      row.scored++;row.lossBB=(row.lossBB??0)+d.loss;
+      if(d.loss>0)report.mistakes.push({id:hand.id,street,action:d.action,loss:d.loss});
+    }
+  }
+  report.reasons=[...reasons].sort((a,b)=>b[1]-a[1]);
+  report.mistakes.sort((a,b)=>b.loss-a.loss);
+  return report;
+}
