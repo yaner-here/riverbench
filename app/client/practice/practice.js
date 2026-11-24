@@ -196,6 +196,14 @@ ${PRACTICE_STATS_CSS}
 .rw-p-presets-port input[type=file]{max-width:100%;white-space:normal}
 .rw-p-presets-port :is(textarea,input,button){scroll-margin-top:94px}
 .rw-p-presets-editor input,.rw-p-presets-list button,.rw-p-presets-create{scroll-margin-top:94px}
+.rw-p-drill-tag-filters{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px;min-width:0;margin:0 0 8px;padding:8px;border:1px solid var(--edge,#354344)}
+.rw-p-drill-tag-filters legend{padding:0 4px}
+.rw-p-drill-tag-filters label{display:flex;align-items:center;gap:6px;margin:0;overflow-wrap:anywhere;min-width:0}
+.rw-p-drill-tag-filters select{margin:0;width:auto;min-width:0}
+.rw-p-drill-tag-choices{display:flex;flex-wrap:wrap;gap:4px 10px;min-width:0}
+.rw-p-drill-tag-choices input{width:auto;margin:0}
+.rw-p-drill-tag-list{display:block;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:570px){.rw-p-drill-tag-filters button,.rw-p-drill-tag-filters select,.rw-p-drill-tag-choices label{min-height:44px}}
 /* Saved rounds: full-width list below the global Practice menu. */
 .rw-p-layout[data-practice-view=sessions]{grid-template-columns:minmax(0,1fr);gap:10px}
 .rw-p-layout[data-practice-view=sessions]>.rw-p-sidebar{display:flex;flex-wrap:wrap;padding:8px}
@@ -839,6 +847,36 @@ function rollPracticeRng(){
   return sample[0]%100+1;
 }
 const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
+const drillTagLimit=8, drillTagLength=24;
+const drillTagKey=tag=>tag.normalize('NFC').toLowerCase();
+function normalizeDrillTags(values,{strict=false}={}){
+  const tags=new Map();
+  for(const raw of values){
+    if(typeof raw!=='string')continue;
+    const tag=raw.normalize('NFC').trim();
+    if(!tag)continue;
+    if(tag.length>drillTagLength||/[，,;；\u0000-\u001f\u007f]/.test(tag)){
+      if(strict)throw Error('每个标签须为 1 到 24 个字符，不能含控制字符。');
+      continue;
+    }
+    const key=drillTagKey(tag);
+    if(!tags.has(key)&&tags.size===drillTagLimit){
+      if(strict)throw Error('每个预设最多 8 个不同标签。');
+      break;
+    }
+    if(!tags.has(key))tags.set(key,tag);
+  }
+  return [...tags.values()];
+}
+const drillTags=p=>normalizeDrillTags(Array.isArray(p?.tags)?p.tags:[]);
+function drillMatchesTags(p,selected,mode){
+  if(!selected.size)return true;
+  const keys=new Set(drillTags(p).map(drillTagKey));
+  return [...selected].reduce((matched,key)=>mode==='all'?matched&&keys.has(key):matched||keys.has(key),mode==='all');
+}
+// Local organization never leaves the preset list or enters recorded decisions.
+function drillSnapshot({tags,...recipe}){return structuredClone(recipe);}
+
 export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key],trainingRoll=rollPracticeRng}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
@@ -847,6 +885,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null;
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null,drillImport=null,drillImportFocus='',drillNotice='',drillStatsPreset=null;
+  let taggedDrills=new Set(),drillTagMode='any',tagFilterFocus=null;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
   function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}mode=next;render();}
@@ -878,7 +917,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const hand=advance?node.hands.find(h=>h.reach>0&&comboMatch(h.combo,prior.hand.combo)):weighted(node.hands);
       if(!hand)throw Error(advance?'该手牌没有出现在下一街此节点的有效范围中。':'该节点没有正权重的可训练组合。');
       if(!advance)run=globalThis.crypto?.randomUUID?.()??String(Date.now());
-      question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?structuredClone(preset):null};
+      question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null};
       if(advance){street=target;nodeID=targetNode;}
     }catch(err){if(token===epoch)error=err.message;}
     finally{if(token===epoch){busy=false;render();}}
@@ -1054,11 +1093,19 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const name=e('input');name.type='text';name.maxLength=48;name.value=data.name;
     name.oninput=()=>{data.name=name.value;};
     editor.append(e('h3',title),e('p',kind==='create'?'从当前训练设置创建本地预设。':'保留源预设的局面参数；修改预设不会更新过去的训练记录。','rw-p-note'));
+    const tags=e('input');tags.type='text';tags.maxLength=256;
+    tags.value=Array.isArray(data.tags)?data.tags.join(', '):(data.tags??'');
+    tags.setAttribute('aria-label','训练标签');
+    tags.setAttribute('aria-describedby','rw-drill-tag-note');
+    tags.oninput=()=>{data.tags=tags.value;};
     const row=e('div',null,'rw-p-presets-fields');
     row.append(wrap('预设名称',name),
       wrap('起始街道',option(order.map(s=>[s,showStreet(s)]),data.street,value=>{data.street=value;},'预设起始街道')),
       wrap('决策节点',option(Object.entries(nodeTitles),data.nodeID,value=>{data.nodeID=value;},'预设决策节点')),
-      wrap('反馈',option([['instant','立即反馈'],['manual','手动揭示']],data.feedback,value=>{data.feedback=value;},'预设反馈')));
+      wrap('反馈',option([['instant','立即反馈'],['manual','手动揭示']],data.feedback,value=>{data.feedback=value;},'预设反馈')),
+      wrap('标签',tags));
+    const tagNote=e('p','用逗号或分号分隔，例如「河牌, 3-bet」；标签仅保存在本机，不随预设导出。','rw-p-note');
+    tagNote.id='rw-drill-tag-note';
     function cancel(){
       presetReturnFocus={name:source,action:kind};
       presetDraft=null;error='';render();
@@ -1069,17 +1116,22 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       if(!nextName||nextName.length>48){error='请输入 1 到 48 个字符的预设名称。';presetEditorFocus=true;render();return;}
       if(presets.some(p=>p.name===nextName&&(isNew||p.name!==source))){error='已有同名预设，请换一个名称。';presetEditorFocus=true;render();return;}
       if(isNew&&presets.length>=drillPresetLimit){error='已达 24 个预设上限，未创建预设。';presetEditorFocus=true;render();return;}
-      const next={...data,name:nextName,id:isNew?newDrillId():drillId(data)??newDrillId()};
+      let parsedTags;
+      try{parsedTags=normalizeDrillTags(tags.value.split(/[，,;；]/),{strict:true});}
+      catch(err){error=err.message;render();body.querySelector?.('[aria-label="训练标签"]')?.focus();return;}
+      const {tags:discard,...recipe}=data;
+      const next={...recipe,name:nextName,id:isNew?newDrillId():drillId(data)??newDrillId(),...(parsedTags.length?{tags:parsedTags}:{})};
       const updated=isNew?[...presets,next]:presets.map(p=>p.name===source?next:p);
       if(!updatePresets(updated)){presetEditorFocus=true;render();return;}
       if(presetFilter!=='all'&&presetFilter!==next.street)presetFilter='all';
+      if(!drillMatchesTags(next,taggedDrills,drillTagMode))taggedDrills.clear();
       presetReturnFocus={name:nextName,action:'launch'};presetDraft=null;render();
     }
     name.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();save();}};
     const actions=e('div',null,'rw-p-row');
     actions.append(btn({create:'保存训练',copy:'保存副本',edit:'保存修改'}[kind],save,'rw-cta'),
       btn('取消',cancel));
-    editor.append(row,actions);return {editor,name};
+    editor.append(row,tagNote,actions);return {editor,name};
   }
   function renderDrillImport(){
     const entry=drillImport;
@@ -1166,14 +1218,52 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const tab=btn(label,()=>{presetTab=id;presetDraft=presetDelete=drillImport=drillStatsPreset=null;rearrangePresets=false;error=drillNotice='';render();});
       tab.setAttribute('aria-pressed',String(presetTab===id));tabs.append(tab);
     }
+    let tagFilters,restoreTagFocus;
     {
+      const available=new Map();
+      for(const p of presets)for(const tag of drillTags(p)){
+        const key=drillTagKey(tag);
+        if(!available.has(key))available.set(key,tag);
+      }
+      taggedDrills=new Set([...taggedDrills].filter(key=>available.has(key)));
+      if(available.size){
+        tagFilters=e('fieldset',null,'rw-p-drill-tag-filters');
+        tagFilters.append(e('legend','按训练标签筛选'));
+        const choices=e('div',null,'rw-p-drill-tag-choices');
+        const pattern=option([['any','任一标签 (Any)'],['all','全部标签 (All)']],drillTagMode,value=>{
+          drillTagMode=value;
+          changeFilters('mode');
+        },'训练标签匹配方式');
+        const targets=new Map([['mode',pattern]]);
+        const clear=btn('清除标签筛选',()=>{taggedDrills.clear();changeFilters('mode');});
+        clear.disabled=!taggedDrills.size;
+        const scope=wrap('匹配方式',pattern);
+        tagFilters.append(scope,choices,clear);
+        for(const [key,label] of available){
+          const box=e('input');box.type='checkbox';box.checked=taggedDrills.has(key);
+          box.setAttribute('aria-label','筛选标签 '+label);
+          box.onchange=()=>{
+            if(box.checked)taggedDrills.add(key);else taggedDrills.delete(key);
+            changeFilters('tag:'+key);
+          };
+          targets.set('tag:'+key,box);
+          choices.append(wrap(label,box));
+        }
+        const restore=tagFilterFocus;
+        tagFilterFocus=null;
+        if(restore)restoreTagFocus=()=>targets.get(restore)?.focus?.();
+        function changeFilters(target){
+          tagFilterFocus=target;rearrangePresets=false;presetDelete=drillStatsPreset=null;render();
+        }
+      }
       const arrange=btn(rearrangePresets?'完成排序':'Rearrange · 排序',()=>{rearrangePresets=!rearrangePresets;presetDraft=presetDelete=drillStatsPreset=null;error='';render();},'rw-p-presets-arrange');
-      arrange.setAttribute('aria-pressed',String(rearrangePresets));arrange.disabled=presets.length<2||presetFilter!=='all';
+      arrange.setAttribute('aria-pressed',String(rearrangePresets));arrange.disabled=presets.length<2||presetFilter!=='all'||taggedDrills.size>0;
       const filters=e('div',null,'rw-p-row');
       filters.append(wrap('类型',option([['all','全部'],...order.map(s=>[s,showStreet(s)])],presetFilter,val=>{presetFilter=val;rearrangePresets=false;presetDelete=drillStatsPreset=null;render();},'训练预设类型')));
       bar.append(filters,tabs,arrange);
     }
     body.append(header,bar);
+    if(tagFilters){body.append(tagFilters);restoreTagFocus?.();}
     if(drillNotice){const note=e('p',drillNotice,'rw-p-note');note.setAttribute('role','status');body.append(note);}
     if(drillImport){
       const {editor,text}=renderDrillImport();body.append(editor);
@@ -1216,8 +1306,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       empty.append(e('h3','还没有保存的训练'),e('p','新建后可在这里编辑、排序或打开预设。','rw-p-note'));
       body.append(empty);
     }
-    const shown=presets.filter(p=>presetFilter==='all'||presetFilter===p.street);
-    if(!shown.length&&presets.length)body.append(e('p','当前类型没有训练。','rw-p-presets-empty'));
+    const shown=presets.filter(p=>(presetFilter==='all'||presetFilter===p.street)&&drillMatchesTags(p,taggedDrills,drillTagMode));
+    if(taggedDrills.size){
+      const tagStatus=e('p',shown.length?'符合筛选的训练：'+shown.length+' 个。':'没有符合标签和类型的训练。','rw-p-note');
+      tagStatus.setAttribute('role','status');body.append(tagStatus);
+    }else if(!shown.length&&presets.length)body.append(e('p','当前类型没有训练。','rw-p-presets-empty'));
     if(shown.length){
       const list=e('section',null,'rw-p-presets-list');list.setAttribute('aria-label','本地训练列表');
       list.append(dataTable(['预设','街道','节点','反馈','操作'],shown.map(p=>{
@@ -1249,7 +1342,10 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
           if(returnFocus?.name===p.name)targetFocus={launch,edit,copy,stats}[returnFocus.action]??create;
           cell.append(launch,stats,edit,copy,btn('删除',()=>{presetDelete=p.name;drillStatsPreset=null;error='';render();}));
         }
-        return [p.name,showStreet(p.street),nodeTitles[p.nodeID]??p.nodeID,p.feedback==='manual'?'手动揭示':'立即反馈',cell];
+        const tags=drillTags(p);
+        const label=tags.length?e('div',p.name):p.name;
+        if(tags.length)label.append(e('small','标签：'+tags.join(' · '),'rw-p-drill-tag-list'));
+        return [label,showStreet(p.street),nodeTitles[p.nodeID]??p.nodeID,p.feedback==='manual'?'手动揭示':'立即反馈',cell];
       }),{narrowCards:true,firstLabel:false}));body.append(list);
     }
     if(returnFocus)targetFocus.focus?.();

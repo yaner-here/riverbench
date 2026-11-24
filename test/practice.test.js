@@ -250,6 +250,56 @@ const portableDrill=(name='训练',overrides={})=>({
   name,street:'river',nodeID:'oop',feedback:'instant',
   config:{board:'As Kd 7c 4h 2s',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc',...overrides}
 });
+test('Drills tags intersect with type, restore focus, and stay out of portable recipes and recorded decisions',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),root=new Node('main'),key='rw-v02-drill-presets',history='rw-v02-drill-history';
+  const a={...portableDrill('甲'),id:crypto.randomUUID(),tags:['3-bet','压力']};
+  const b={...portableDrill('乙'),id:crypto.randomUUID(),tags:['3-BET']};
+  const c={...portableDrill('丙'),street:'flop',tags:['压力']};
+  const plain=portableDrill('无标签');
+  const mem=new Map([[key,JSON.stringify([a,b,c,plain])]]);
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const byLabel=label=>root.querySelector('[aria-label="'+label+'"]');
+  const names=()=>all(root,n=>n.tag==='button'&&n.attrs['aria-label']?.startsWith('打开训练 ')).map(n=>n.attrs['aria-label'].slice(5));
+  const pick=(tag,on)=>{
+    const label='筛选标签 '+tag, box=byLabel(label);box.checked=on;box.onchange();
+    expect(byLabel(label).focused).toBe(true);
+  };
+  const saved=()=>JSON.parse(mem.get(key));
+  try{
+    const ui=mountPractice(root,{api:async(route,cfg)=>{expect(route).toBe('solve');return solve(cfg);}});
+    ui.open('presets');
+    expect(names()).toEqual(['甲','乙','丙','无标签']);
+    expect(byLabel('筛选标签 3-BET')).toBeUndefined();
+    pick('3-bet',true);pick('压力',true);
+    expect(names()).toEqual(['甲','乙','丙']);
+    set(root,'训练标签匹配方式','all');
+    expect(names()).toEqual(['甲']);
+    expect(byLabel('训练标签匹配方式').focused).toBe(true);
+    set(root,'训练预设类型','flop');
+    expect(names()).toEqual([]);
+    expect(root.textContent).toContain('没有符合标签和类型的训练');
+    press(root,'清除标签筛选');
+    expect(names()).toEqual(['丙']);
+    set(root,'训练预设类型','all');
+    byLabel('编辑 甲').onclick();
+    let tags=byLabel('训练标签');
+    tags.value='X'.repeat(25);tags.oninput();press(root,'保存修改');
+    expect(root.textContent).toContain('每个标签须为 1 到 24 个字符');
+    expect(byLabel('训练标签').focused).toBe(true);
+    tags=byLabel('训练标签');
+    tags.value='本机私密， LOCAL; local ';tags.oninput();
+    input(root,'甲改名');press(root,'保存修改');
+    expect(saved()[0]).toMatchObject({id:a.id,name:'甲改名',tags:['本机私密','LOCAL']});
+    expect(writeDrillPresets(saved())).not.toMatch(/本机私密|LOCAL|"tags"/);
+    byLabel('打开训练 甲改名').onclick();await press(root,'抽一题');press(root,'过牌');
+    const recorded=JSON.parse(mem.get(history))[0].drill;
+    expect(recorded.id).toBe(a.id);
+    expect(recorded.tags).toBeUndefined();
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('Drills v1 exports only recipe fields and enforces JSON version, bytes and solver bounds on import',()=>{
   const drill=portableDrill('河牌课程',{privatePlayer:'HERO-SECRET',samples:32});
   const json=writeDrillPresets([{...drill,handID:'private-id',history:['private-history']}]);
