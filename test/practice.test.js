@@ -9,11 +9,11 @@ import {join} from 'node:path';
 const source=(await Bun.file(new URL('../app/client/practice/practice.js',import.meta.url)).text())
   .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href));
 const temp=await mkdtemp(join(tmpdir(),'river-workbench-practice-'));
-let makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,readRiverStudyOrigin,resolveRiverStudyNode;
+let makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode;
 try {
   const moduleFile=join(temp,'practice.mjs');
   await Bun.write(moduleFile,source);
-  ({makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,readRiverStudyOrigin,resolveRiverStudyNode}=await import(moduleFile));
+  ({makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
 }
@@ -316,6 +316,72 @@ test('custom river Study training reuses the exact solution and Hands restores o
     storage.set(history,JSON.stringify([{...record,studyOrigin:undefined}]));
     ({root,ui}=boot());ui.open('hands');
     expect(root.textContent).toContain('此记录未保存可恢复的原 Study 节点');
+    expect(root.textContent).not.toContain('回到原 Study 节点');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+test('multi-size river training persists the public recipe and exact paths/actions but not a locked solution',async()=>{
+  const config={board:'9c 8s 7h 3d 2c',pot:12.5,stack:33,betSizes:[8,6.25],raiseSizes:[33,16,24],maxRaises:2,iterations:37,oop:'AsAc QhQc:0.4',ip:'JsJc KhKc:0.8'};
+  const solution=solveTree(config),n=solution.nodes.find(n=>n.id==='r.1'),expected=captureRiverTreeOrigin(n,solution);
+  expect(expected).toEqual({
+    kind:'custom-river-tree-v1',version:solution.version,nodeId:'r.1',
+    config:{...config,betSizes:[6.25,8],raiseSizes:[16,24,33],locks:[]},
+    path:[{key:'bet:6.25',amount:6.25,child:'r.1'}],
+    actions:[
+      {key:'fold',amount:0,child:'r.1.0'},{key:'call',amount:6.25,child:'r.1.1'},
+      {key:'raise:16',amount:16,child:'r.1.2'},{key:'raise:24',amount:24,child:'r.1.3'},
+      {key:'raise:33',amount:33,child:'r.1.4'},
+    ],
+  });
+  const deep=solution.nodes.find(n=>n.id==='r.1.2'),deepOrigin=captureRiverTreeOrigin(deep,solution);
+  expect(deepOrigin.path).toEqual([expected.path[0],expected.actions[2]]);
+  expect(deepOrigin.actions.find(a=>a.key==='raise:33').amount).toBe(26.75);
+  const locked=solveTree({...config,locks:[{node:'r',frequencies:[0,1,0]}]});
+  const lockedNode=locked.nodes.find(x=>x.id===n.id);
+  expect(captureRiverTreeOrigin(lockedNode,locked)).toBeNull();
+  expect(captureRiverTreeOrigin(solution.nodes.find(x=>x.terminal),solution)).toBeNull();
+  expect(resolveRiverStudyNode(expected,locked)).toBeNull();
+  expect(resolveRiverStudyNode(expected,{...solution,version:'river-tree-cfr-2'})).toBeNull();
+  expect(resolveRiverStudyNode(expected,solveTree({...config,betSizes:[7,8]}))).toBeNull();
+  expect(resolveRiverStudyNode(expected,solveTree({...config,raiseSizes:[17,24,33]}))).toBeNull();
+  const spoof={...solution,nodes:solution.nodes.map(x=>x.id==='r'?{...x,actions:x.actions.map(a=>a.child==='r.1'?{...a,key:'bet:7',amount:7}:a)}:x)};
+  expect(resolveRiverStudyNode(expected,spoof)).toBeNull();
+  expect(resolveRiverStudyNode({...expected,actions:expected.actions.map((a,i)=>i===2?{...a,amount:17}:a)},solution)).toBeNull();
+
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),history='rw-v02-drill-history',storage=new Map();
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+  let returned=null;
+  const boot=()=>{
+    const root=new Node('main');
+    const ui=mountPractice(root,{api:async()=>{throw Error('training must reuse source');},onRestoreStudy:async origin=>{
+      returned=resolveRiverStudyNode(origin,solveTree(origin.config));
+    }});
+    return {root,ui};
+  };
+  try{
+    let {root,ui}=boot();
+    const withPrivateFields={...solution,cfg:{...solution.cfg,opponentCards:'2s2d'}};
+    ui.fromTree({node:n,solution:withPrivateFields});
+    expect(root.textContent).toContain('r.1');
+    await press(root,'重新抽题');
+    press(root,'加注到 24');
+    const saved=JSON.parse(storage.get(history))[0];
+    expect(saved.studyOrigin).toEqual(expected);
+    expect(saved.actionKey).toBe('raise:24');
+    expect(saved.actions.map(a=>[a.key,a.amount,a.child])).toEqual(expected.actions.map(a=>[a.key,a.amount,a.child]));
+    expect(storage.get(history)).not.toContain('opponentCards');
+    ({root,ui}=boot());ui.open('hands');
+    await press(root,'回到原 Study 节点');
+    expect(returned.id).toBe(n.id);
+    expect(returned.actions).toEqual(n.actions);
+    ui.fromTree({node:lockedNode,solution:locked});
+    press(root,'跟注');
+    const all=JSON.parse(storage.get(history));
+    expect(all[0].studyOrigin).toBeUndefined();
+    storage.set(history,JSON.stringify([all[0]]));
+    ({root,ui}=boot());ui.open('hands');
     expect(root.textContent).not.toContain('回到原 Study 节点');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
