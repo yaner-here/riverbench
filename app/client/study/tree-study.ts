@@ -422,3 +422,44 @@ export function enableMatrixKeyboard(
     };
   });
 }
+
+type LocalReportSnapshot = {
+  street: string;
+  board: string;
+  pot: number;
+  bet: number;
+  nashConv?: number | null;
+  locked?: boolean;
+  nodes?: { id: string; frequency?: number | null }[];
+};
+
+// Browser snapshots are not a solved board universe; keep this an equal-weight view.
+export function localReportRows(
+  snapshots: LocalReportSnapshot[],
+  street: string,
+  nodeId: string,
+  filter: { board?: string; bet?: number | null } = {},
+) {
+  const scoped = snapshots.flatMap(snapshot => {
+    if (snapshot?.street !== street || typeof snapshot.board !== 'string' ||
+      !Number.isFinite(snapshot.pot) || !Number.isFinite(snapshot.bet) || !Array.isArray(snapshot.nodes)) return [];
+    const frequency = snapshot.nodes.find(node => node?.id === nodeId)?.frequency;
+    if (typeof frequency !== 'number' || !Number.isFinite(frequency) || frequency < 0 || frequency > 1) return [];
+    return [{
+      board: snapshot.board, pot: snapshot.pot, bet: snapshot.bet, frequency,
+      nashConv: snapshot.nashConv ?? null, locked: snapshot.locked === true,
+    }];
+  });
+  const normalize=(value: string)=>value.trim().toLowerCase().replace(/\s+/g,'');
+  const phrase=normalize(filter.board ?? '');
+  const matching=scoped.filter(row =>
+    (filter.bet == null || row.bet === filter.bet) &&
+    (!phrase || normalize(row.board || '翻前').includes(phrase)),
+  ).reverse();
+  return {
+    count: scoped.length,
+    sizes: Array.from(new Set(scoped.map(row=>row.bet))).sort((a,b)=>a-b),
+    rows: matching,
+    mean: matching.length ? matching.reduce((sum,row)=>sum+row.frequency,0)/matching.length : null,
+  };
+}
