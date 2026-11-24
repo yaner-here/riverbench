@@ -23,6 +23,19 @@ const style=`
 .rws-modal{width:min(680px,100%);max-height:90vh;overflow:auto;padding:17px;border:1px solid #4a5952;background:#222925;border-radius:9px;box-shadow:0 12px 56px #000b}.rws-modal h2{font-size:20px;margin:0 0 4px}.rws-modal .rws-toolbar{margin-top:9px}.rws-settings-nav{display:flex;gap:4px;flex-wrap:wrap;margin:11px 0}.rws-settings-nav button[aria-pressed=true]{color:#beeccf;border-color:#81b497}
 .rws-history-row{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px;padding:6px;border-bottom:1px solid #404b45;font-size:12px}.rws-history-row[aria-current=true]{background:#32463b}.rws-history-list{min-height:105px;max-height:190px;overflow:auto}.rws-history-detail{margin-top:10px}.rws-history-detail details{margin:5px 0;padding:7px;border:1px solid #404b45;border-radius:4px}.rws-history-detail summary{cursor:pointer}.rws-setting-pairs{display:grid;grid-template-columns:minmax(120px,1fr) minmax(180px,2fr);gap:4px;font-size:13px}.rws-setting-pairs>*{padding:5px 3px;border-bottom:1px solid #404b45}.rws-off{color:#b9a594}
 @media(max-width:760px){.rws-main{grid-template-columns:1fr}.rws-table{min-height:284px}.rws-head{align-items:flex-start}.rws-toolbar{justify-content:flex-start}.rws-history-row{grid-template-columns:1fr auto}.rws-setting-pairs{grid-template-columns:minmax(85px,1fr) minmax(140px,2fr)}}
+
+/* Trainer settings has its own measured desktop layout; pause/history keep
+   their original compact dialogs. Narrow layouts use scrollable horizontal tabs. */
+.rws-modal-back.rws-settings-back{padding:12px;backdrop-filter:none}
+.rws-settings-dialog{box-sizing:border-box;width:min(644px,100%);height:min(630px,calc(100dvh - 24px));max-height:none;display:grid;grid-template-columns:119px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;border:0;padding:0;background:#222925}
+.rws-settings-header{grid-area:1/2}.rws-settings-body{grid-area:2/2}.rws-settings-footer{grid-area:3/2}
+.rws-settings-header,.rws-settings-footer{padding:14px 16px}.rws-settings-header{border-bottom:1px solid #404b45}.rws-settings-header p{margin:4px 0 0}
+.rws-settings-dialog .rws-settings-nav{grid-area:1/1/4/2;display:flex;flex-direction:column;gap:0;margin:0;overflow:auto;flex-wrap:nowrap;border-right:1px solid #404b45;background:#1c2220}.rws-settings-nav>button{white-space:nowrap;min-height:46px;flex-shrink:0;text-align:left;border-radius:0;padding:8px 12px}
+.rws-settings-body{overflow:auto;min-width:0;padding:10px 16px;overscroll-behavior:contain}.rws-settings-body h3{margin:0 0 10px;font-size:16px}.rws-settings-body .rws-setting-pairs{overflow-wrap:anywhere}.rws-settings-body>label{margin-top:14px;display:block}
+.rws-settings-footer{border-top:1px solid #404b45}.rws-settings-dialog .rws-settings-footer .rws-toolbar{margin:0}
+@media(min-width:700px) and (min-height:688px){.rws-settings-dialog{transform:translateY(16px)}}
+@media(max-width:600px){.rws-settings-dialog{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto}.rws-settings-header{grid-area:1/1}.rws-settings-body{grid-area:3/1}.rws-settings-footer{grid-area:4/1}.rws-settings-dialog .rws-settings-nav{grid-area:2/1;flex-direction:row;border-right:0;border-bottom:1px solid #404b45}.rws-settings-header,.rws-settings-body,.rws-settings-footer{padding-inline:10px}.rws-settings-body .rws-setting-pairs{grid-template-columns:minmax(0,1fr) minmax(0,2fr)}}
+
 `;
 const el=(t,v,c)=>{const x=document.createElement(t);if(v!=null)x.textContent=String(v);if(c)x.className=c;return x;};
 const div=(c,...xs)=>{const x=el('div',null,c);x.append(...xs);return x;};
@@ -65,7 +78,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     const node=el('style',style);node.id='rws-turn-style';document.head.append(node);
   }
   let context=null,state=null,meta=null,hands=[],overlay=null,feedback=startMode(),revealed=false,tab='Game',historyId=null,returnOverlay=null,error='',drawing=false,drawEpoch=0;
-  let records=stored();
+  let records=stored(), focusSettingsTab=null, focusSettingsTrigger=null;
   const done=s=>!!s?.result;
   const completed=()=>hands.length+Number(done(state));
   const targetReached=()=>!!meta?.target&&completed()>=meta.target;
@@ -134,6 +147,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   }
   function closeOverlay(){
     if(overlay==='history'){const back=returnOverlay;returnOverlay=null;changeOverlay(back);}
+    else if(overlay==='settings'){changeOverlay(null);focusSettingsTrigger?.focus();}
     else changeOverlay(null);
   }
   async function next(){
@@ -263,7 +277,12 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
       Display:[['反馈','即时或手动查看'],['牌面','公共牌、英雄手牌、双方余额、行动与模型 EV'],['对手底牌','仅在可揭示的摊牌时显示']],
     };
     const pairs=div('rws-setting-pairs',...data[tab].flatMap(([k,v])=>[el('b',k),el('span',v,v.includes('尚未支持')?'rws-off':'')]));
-    const controls=div('rws-settings-nav',...opts.map(id=>{const b=button(id,()=>{tab=id;render(true);});b.setAttribute('aria-pressed',String(id===tab));return b;}));
+    const controls=div('rws-settings-nav',...opts.map(id=>{
+      const b=button(id,()=>{tab=id;render();focusSettingsTab?.focus();});
+      if(id===tab)focusSettingsTab=b;
+      b.setAttribute('aria-pressed',String(id===tab));return b;
+    }));
+    controls.setAttribute('role','group');controls.setAttribute('aria-label','训练设置分类');
     const select=el('select');
     for(const [k,v] of [['instant','动作后立即显示'],['manual','手动揭示']]){const x=el('option',v);x.value=k;select.append(x);}
     select.value=feedback;select.onchange=()=>changeFeedback(select.value);
@@ -275,20 +294,24 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     }
     targetSelect.value=String(meta?.target??0);targetSelect.onchange=()=>setTarget(Number(targetSelect.value));
     const targetSetting=el('label','会话目标手数 ');targetSetting.append(targetSelect);
-    return [el('h2','All Settings · 训练设置'),el('p','仅展示实际可用的设置；标为未支持的项目不能更改。','rws-meta'),controls,pairs,...(tab==='Display'?[setting]:tab==='Modes'&&meta?[targetSetting]:[]),div('rws-toolbar',button('关闭',closeOverlay,'primary'))];
+    const content=div('rws-settings-body',el('h3',tab),pairs,...(tab==='Display'?[setting]:tab==='Modes'&&meta?[targetSetting]:[]));
+    return [div('rws-settings-header',el('h2','All Settings · 训练设置'),el('p','未支持的设置仅作说明，不能更改。','rws-meta')),controls,content,
+      div('rws-settings-footer',div('rws-toolbar',button('关闭',closeOverlay,'primary')))];
   }
   function render(focus=false){
+    focusSettingsTrigger=button('All Settings · 全部设置',()=>changeOverlay('settings'));
     const header=div('rws-head',div('',el('p','PRACTICE / ACTION TRAINER','rws-kicker'),el('h2','转河连续训练'),
       ...(meta?[el('p','会话进度：'+completed()+(meta.target?' / '+meta.target:'')+' 手','rws-meta')]:[])),
-      div('rws-toolbar',button('All Settings · 全部设置',()=>changeOverlay('settings')),button('Sessions · 训练记录',openHistory),...(state?[button('Stop Session · 停止会话',stop,'rws-stop')]:[]),...(onExit?[button('返回',()=>{if(state)stop();else onExit('back');})]:[])));
+      div('rws-toolbar',focusSettingsTrigger,button('Sessions · 训练记录',openHistory),...(state?[button('Stop Session · 停止会话',stop,'rws-stop')]:[]),...(onExit?[button('返回',()=>{if(state)stop();else onExit('back');})]:[])));
     const shell=div('rws-shell',header,...(error?[el('p',error,'rws-alert')]:[]),...(state?[playView(state)]:[div('rws-pane',el('p','从研究中的「转河联合求解」选择一个节点，即可开始连续训练。','rws-meta'))]));
     if(overlay){
       for(const child of shell.children)child.inert=true;
-      const dialog=div('rws-modal',...(overlay==='stop'?stopView():overlay==='settings'?settingsView():historyView()));
+      const settings=overlay==='settings';
+      const dialog=div(settings?'rws-modal rws-settings-dialog':'rws-modal',...(overlay==='stop'?stopView():settings?settingsView():historyView()));
       dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label',overlay==='stop'?'停止会话':overlay==='settings'?'全部设置':'训练记录');
       dialog.tabIndex=-1;
       dialog.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();closeOverlay();}};
-      shell.append(div('rws-modal-back',dialog));root.replaceChildren(shell);
+      shell.append(div(settings?'rws-modal-back rws-settings-back':'rws-modal-back',dialog));root.replaceChildren(shell);
       if(focus)dialog.focus();
       return;
     }
