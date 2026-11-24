@@ -3,7 +3,7 @@ import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {analysisImportInput,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
-import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
+import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {classicTableState} from '/assets/app/client/study/study-table.js';
@@ -862,6 +862,7 @@ function renderAux(){
 
 let analysis={data:null,active:null,tab:'hands',seq:0,group:null};
 const analysisReplaySteps=new WeakMap();
+let analysisReplayMode='full';
 const analysisHandsDensity=createAnalysisHandsDensity(()=>localStorage);
 const analysisColumns=createAnalysisHandColumns(()=>localStorage);
 let analysisHandsSort=null;
@@ -1393,21 +1394,32 @@ function renderAnalysis(){
   const navigation=renderHandsNavigation(cursor,filtered.length,id=>{
     analysis.active=id;renderAnalysis();$('#analysisDetailTitle').focus();
   });
+  const currentBoard=flex('analysis-replay-board');
   const replay=renderRecordedReplay({actions:hand.actions,streetName:key=>streetLabel[key]??'摊牌',actionName:key=>actionWord[key]??key,
-    initialStep:analysisReplaySteps.get(hand),onStep:step=>analysisReplaySteps.set(hand,step)});
+    initialStep:analysisReplaySteps.get(hand),onStep:(step,action)=>{
+      if(action)analysisReplaySteps.set(hand,step);
+      const cards=replayBoard(hand.board??[],action?.street);
+      currentBoard.replaceChildren(cards.length?cardRow(cards):e('span','当前步骤无已发公共牌','muted'));
+    }});
   const mark=renderAnalysisReviewToggle('标记待复盘',analysisReview.has(hand.id),()=>{
     analysisReview.toggle(hand.id);renderAnalysis();
     if(analysis.active===hand.id)$('#analysisReviewMark').focus();
     else ($('#analysisDetailTitle')??$('#analysisOnlyMarked')).focus();
   });
   mark.id='analysisReviewMark';
+  const expanded=flex('analysis-replay-expanded',timeline,
+    ...(a.status==='graded'&&rows.length?[flex('analysis-replay-model',...rows)]:[]));
+  const mode=renderReplayMode(analysisReplayMode,value=>{
+    analysisReplayMode=value;
+    expanded.hidden=value==='compact';
+  });
   const detail=flex('analysis-replay-sidecar',
-    flex('analysis-replay-heading',detailTitle,navigation,mark),
+    flex('analysis-replay-heading',detailTitle,navigation,mark,mode),
     flex('analysis-replay-cards',
       flex('analysis-replay-card-group',e('strong','英雄底牌'),hand.hole?.length?cardRow(hand.hole):e('span','未记录','muted')),
-      flex('analysis-replay-card-group',e('strong','牌谱最终公共牌'),hand.board?.length?cardRow(hand.board):e('span','未记录','muted'))),
-    replay,timeline,
-    ...(rows.length?[flex('analysis-replay-model',...rows)]:[]),
+      flex('analysis-replay-card-group',e('strong','当前步骤公共牌'),currentBoard)),
+    replay,expanded,
+    ...(a.status!=='graded'?rows:[]),
     ...hand.warnings.map(x=>e('p',x,'note')));
   detail.setAttribute('role','region');detail.setAttribute('aria-labelledby',detailTitle.id);
   replace('#analysisDetail',detail);
