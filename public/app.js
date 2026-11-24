@@ -504,7 +504,8 @@ function renderStudy(){
   const body=study.tab==='strategy'||study.tab==='ranges'?studyMatrix(node,study.tab):study.tab==='breakdown'?breakdown(node):reportPane(node);
   const jump=study.tab==='strategy'&&study.chosen?btn('查看 '+study.chosen+' 组合',()=>{
     if(study.detail!=='overview'||study.subset!=='hands'){study.detail='overview';study.subset='hands';renderStudy();}
-    const detail=$('#detailBody');
+    const detail=$('#detailBody'), topBar=$('header.top');
+    if(topBar)detail.style.setProperty('--study-top-bar-height',Math.ceil(topBar.getBoundingClientRect().height)+'px');
     detail.tabIndex=-1;detail.focus({preventScroll:true});detail.scrollIntoView({block:'start'});
   },'study-mobile-combo-jump'):null;
   replace('#studyBody',body,...(jump?[jump]:[]));

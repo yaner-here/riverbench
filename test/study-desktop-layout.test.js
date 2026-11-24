@@ -42,3 +42,10 @@ test('phone classic Study keeps large enough cells and scopes horizontal scroll 
   expect(css.replace(phone,'')).toContain('.study-mobile-combo-jump { display: none; }');
   expect(rulesFor(css,'@media (max-width: 359px)')).toMatch(/#studyClassic #detailBody \.combo-grid\s*\{[^}]*minmax\(0,1fr\)/);
 });
+
+test('Study combo shortcut measures the sticky bar and reserves space above focused content',async()=>{
+  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  expect(css).toContain('scroll-margin-top: calc(var(--study-top-bar-height, 85px) + 8px)');
+  expect(js).toMatch(/topBar=\$\('header\.top'\)[\s\S]*?setProperty\('--study-top-bar-height',Math\.ceil\(topBar\.getBoundingClientRect\(\)\.height\)\+'px'\)[\s\S]*?detail\.scrollIntoView\(\{block:'start'\}\)/);
+});

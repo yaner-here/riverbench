@@ -319,7 +319,7 @@
     font-size: 9px;
   }
   #studyClassic #studyBody .matrix[data-classic-matrix] > .cell small { bottom: 2px; right: 1px; }
-  #studyClassic #detailBody { scroll-margin-top: 54px; }
+  #studyClassic #detailBody { scroll-margin-top: calc(var(--study-top-bar-height, 85px) + 8px); }
   #studyClassic #detailBody .combo-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   #studyClassic .study-mobile-combo-jump {
     display: block;
