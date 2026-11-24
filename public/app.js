@@ -320,6 +320,7 @@ function studyMatrix(n,variant){
   const input=rangeStats(solver.elements[source].value,study.config.board);
   const activeRange=variant==='ranges'?rangeStats(study.mode==='cash'?study.config[source]:solver.elements[source].value,study.config.board):null;
   box.setAttribute('aria-label','169 格范围与策略矩阵');
+  box.setAttribute('data-classic-matrix',variant);
   const choose=hand=>{
     if(study.paint!=='none'){
       const field=solver.elements[study.paint];
@@ -481,6 +482,8 @@ function showDetail(n){
   return [flex('study-review-overview',summary,flex('study-inline-actions',...studyActionBreakdown(n)),controls,flex('study-review-content',...content))];
 }
 function renderStudy(){
+  const oldMatrix=$('#studyBody [data-classic-matrix]');
+  const matrixScroll=oldMatrix?.dataset.classicMatrix===study.tab?oldMatrix.scrollLeft:0;
   const hadMatrixFocus=!!$('#studyBody [data-keyboard-matrix] .cell:focus');
   const reviewFocus=$('#detailBody [data-study-review]:focus')?.dataset.studyReview;
   const compact=study.mode==='cash'&&study.street==='preflop'&&study.tab==='strategy';
@@ -498,7 +501,15 @@ function renderStudy(){
       : e('p',study.busy?'正在计算策略…':'当前局面暂无策略。','muted');
     replace('#studyBody',unavailable);replace('#detailBody',e('p','完成计算后显示当前节点的动作频率和组合同类数据。','muted'));return;
   }
-  replace('#studyBody',study.tab==='strategy'||study.tab==='ranges'?studyMatrix(node,study.tab):study.tab==='breakdown'?breakdown(node):reportPane(node));
+  const body=study.tab==='strategy'||study.tab==='ranges'?studyMatrix(node,study.tab):study.tab==='breakdown'?breakdown(node):reportPane(node);
+  const jump=study.tab==='strategy'&&study.chosen?btn('查看 '+study.chosen+' 组合',()=>{
+    if(study.detail!=='overview'||study.subset!=='hands'){study.detail='overview';study.subset='hands';renderStudy();}
+    const detail=$('#detailBody');
+    detail.tabIndex=-1;detail.focus({preventScroll:true});detail.scrollIntoView({block:'start'});
+  },'study-mobile-combo-jump'):null;
+  replace('#studyBody',body,...(jump?[jump]:[]));
+  const newMatrix=$('#studyBody [data-classic-matrix]');
+  if(newMatrix)newMatrix.scrollLeft=matrixScroll;
   replace('#detailBody',...showDetail(node));
   if(hadMatrixFocus)$('#studyBody [data-keyboard-matrix] .cell[tabindex="0"]')?.focus({preventScroll:true});
   if(reviewFocus)$('#detailBody [data-study-review='+reviewFocus+']')?.focus({preventScroll:true});

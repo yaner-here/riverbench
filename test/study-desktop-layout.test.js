@@ -32,3 +32,13 @@ test('Study review layout leaves a separate blocker control and does not hide it
   expect(css).toMatch(/@media \(min-width: 1100px\)\s*\{\s*#studyClassic\[data-compact-matrix\] #detailBody \.study-review-nav\s*\{ order: -1; \}/);
   expect(css).not.toMatch(/\.study-review-nav\s*\{[^}]*display:\s*none/);
 });
+
+test('phone classic Study keeps large enough cells and scopes horizontal scroll to existing controls',async()=>{
+  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  const phone=rulesFor(css.slice(css.indexOf('/* Keep 13 visible columns')),'@media (max-width: 700px)');
+  expect(phone).toMatch(/matrix\[data-classic-matrix\]\s*\{[^}]*repeat\(13, minmax\(24px, 1fr\)\)[^}]*overflow-x: auto/);
+  expect(phone).toMatch(/matrix\[data-classic-matrix\] > \.cell\s*\{[^}]*min-height: 25px/);
+  expect(phone).toMatch(/\.study-mobile-combo-jump\s*\{[^}]*display: block/);
+  expect(css.replace(phone,'')).toContain('.study-mobile-combo-jump { display: none; }');
+  expect(rulesFor(css,'@media (max-width: 359px)')).toMatch(/#studyClassic #detailBody \.combo-grid\s*\{[^}]*minmax\(0,1fr\)/);
+});

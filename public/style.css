@@ -279,3 +279,46 @@
 .analysis-report-metrics .panel span{color:var(--muted);font-size:12px}
 .analysis-report-metrics .panel strong{font-size:16px;overflow-wrap:anywhere}
 @media(max-width:600px){.analysis-report-board{padding:8px}.analysis-report-tabs{gap:4px}.analysis-report-metrics{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}}
+
+/* Keep 13 visible columns where they fit; below that width only the grid scrolls. */
+.study-mobile-combo-jump { display: none; }
+@media (max-width: 700px) {
+  #study:has(#studyClassic:not([hidden])) > .work-head {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  #study:has(#studyClassic:not([hidden])) > .work-head .toolbar > select {
+    min-width: 0;
+    max-width: 100%;
+  }
+  #studyClassic :is(.street-rail,.action-rail) {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  #studyClassic :is(.street-rail,.action-rail) button { min-height: 32px; }
+  #studyClassic :is(.street-rail,.action-rail) button:focus-visible { outline-offset: -2px; }
+  #studyClassic .rail-footer { flex-wrap: wrap; gap: 3px; }
+  #studyClassic .stage > .panel-top { flex-wrap: wrap; gap: 3px; }
+  #studyClassic #studyBody .matrix[data-classic-matrix] {
+    grid-template-columns: repeat(13, minmax(24px, 1fr));
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+  #studyClassic #studyBody .matrix[data-classic-matrix] > .cell {
+    min-height: 25px;
+    font-size: 9px;
+  }
+  #studyClassic #studyBody .matrix[data-classic-matrix] > .cell small { bottom: 2px; right: 1px; }
+  #studyClassic #detailBody { scroll-margin-top: 54px; }
+  #studyClassic #detailBody .combo-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  #studyClassic .study-mobile-combo-jump {
+    display: block;
+    min-height: 32px;
+    width: 100%;
+    margin-top: 5px;
+  }
+}
+@media (max-width: 359px) {
+  #studyClassic #detailBody .combo-grid { grid-template-columns: minmax(0,1fr); }
+}
