@@ -195,6 +195,18 @@ ${PRACTICE_STATS_CSS}
 .rw-p-stage .rw-p-action-bar button:disabled:not(.active){opacity:.55}
 .rw-p-stage .rw-p-action-bar button.active{outline:2px solid #eee;outline-offset:-2px}
 
+.rw-p-trainer-feedback{display:grid;gap:10px;margin:0 0 6px;padding:10px 12px;background:#1a1a1a;border:1px solid #3a3a3a;border-radius:7px}
+.rw-p-trainer-feedback[aria-busy=true]{opacity:.82}
+.rw-p-trainer-feedback p{margin:0}
+.rw-p-trainer-review{display:grid;gap:8px}
+.rw-p-trainer-review-data{width:100%;table-layout:fixed;border-collapse:collapse}
+.rw-p-trainer-review-data :is(th,td){padding:5px 4px;border-bottom:1px solid #373737;text-align:right;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.rw-p-trainer-review-data :is(th,td):first-child{text-align:left;width:46%}
+.rw-p-trainer-review-data tr[data-selected=true]{background:#252c23;color:#e2f2d7}
+.rw-p-trainer-continue{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
+.rw-p-trainer-continue button{min-height:44px}
+.rw-p-trainer-continue button:focus-visible{outline:2px solid #a6e184;outline-offset:2px}
+@media(max-width:600px){.rw-p-trainer-continue button{flex:1 1 135px}}
 .rw-p-stage .rw-p-row{justify-content:center}
 .rw-p-stage .rw-p-setup-actions{margin:0;padding-top:10px}
 .rw-p-setup-options{width:100%;text-align:center;margin-top:auto}
@@ -979,7 +991,7 @@ function drillSnapshot({tags,...recipe}){return structuredClone(recipe);}
 export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key],trainingRoll=rollPracticeRng}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
-  let activeSettings=false;
+  let activeSettings=false,trainerDecisionFocus=null,trainerFeedbackFocus=null;
   let run=null,streetPreference=false,showRng=readPracticeRng(),trainerBoard='',trainerHero='';
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null;
@@ -993,13 +1005,13 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   const pickNode=(result,id)=>result?.nodes.find(n=>n.id===id);
   function focusTrainerDecision(){
     if(mode!=='drill')return;
-    const arena=body.querySelector?.('.rw-p-arena');
-    const option=arena?.querySelector?.('.rw-p-action-bar button:not(:disabled)');
-    if(!option)return;
-    option.focus?.({preventScroll:true});
-    // The draw/settings controls can be far below the new table, especially
-    // with an open settings panel. Return the viewport to the decision.
-    arena.scrollIntoView?.({block:'start',inline:'nearest'});
+    trainerDecisionFocus?.focus?.({preventScroll:true});
+    trainerDecisionFocus?.closest?.('.rw-p-arena')?.scrollIntoView?.({block:'start',inline:'nearest'});
+  }
+  function focusTrainerFeedback(){
+    if(mode!=='drill')return;
+    trainerFeedbackFocus?.focus?.({preventScroll:true});
+    trainerFeedbackFocus?.closest?.('.rw-p-trainer-feedback')?.scrollIntoView?.({block:'nearest'});
   }
   function currentOptions(){
     const st=getStudy?.()??{};
@@ -1035,7 +1047,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed,customHero:advance?prior.customHero:!!fixedHero};
       if(advance){street=target;nodeID=targetNode;trainerBoard=trainerHero='';}
     }catch(err){if(token===epoch)error=err.message;}
-    finally{if(token===epoch){busy=false;if(!error&&question)extraSetup=activeSettings=false;render();if(!error&&question)focusTrainerDecision();}}
+    finally{if(token===epoch){busy=false;if(!error&&question)extraSetup=activeSettings=false;render();if(question){if(error&&question.choice)focusTrainerFeedback();else if(!error)focusTrainerDecision();}}}
   }
   function drawTree(){
     clearQuestion();
@@ -1048,7 +1060,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const config=joint?{...cfg,board:[cfg.board,origin.river].filter(Boolean).join(' '),
       pot:cfg.pot+origin.invested[0]+origin.invested[1],stack:node.stack}:cfg;
     question={street:joint?origin.street:'river',config,node,hand,data:solution,choice:null,revealed:false,tree:true,joint,origin};
-    render();
+    render();focusTrainerDecision();
   }
   function drawStudyOrigin(){
     clearQuestion();
@@ -1057,7 +1069,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(!hand){error='此研究节点没有正权重的可训练组合。';render();return;}
     run=globalThis.crypto?.randomUUID?.()??String(Date.now());
     question={street:'river',config:origin.config,node,hand,data:solution,choice:null,revealed:false,origin};
-    render();
+    render();focusTrainerDecision();
   }
   function answer(i){
     if(!question||question.choice!==null||busy)return;
@@ -1069,7 +1081,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     sessions.unshift({run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:question.joint?jointModel:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,...(question.tree?{actionKey:question.choice.key}:{}),provenance:data.provenance,actions:choiceOptions,...(question.origin?{studyOrigin:question.origin}:{}),...(question.drill?{drill:question.drill}:{})});
     sessions=sessions.slice(0,1000);
     if(!store(historyKey,sessions))error='浏览器存储不可用，记录仅保留在本页。';
-    render();
+    render();focusTrainerFeedback();
   }
   function clearQuestion(){++epoch;busy=false;activeSettings=false;question=null;error='';}
   function setStreet(value){treeContext=studyContext=null;streetPreference=true;street=value;trainerBoard=trainerHero='';clearQuestion();render();}
@@ -1096,6 +1108,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     shelf.append(e('h3','训练预设'),tabs,choices);return shelf;
   }
   function renderDrill(){
+    trainerDecisionFocus=trainerFeedbackFocus=null;
     const title=e('h2','Trainer · 决策训练');
     const arena=e('section',null,'rw-p-arena'),configPanel=e('div',null,'rw-p-config');
     const stage=e('div',null,'rw-p-stage');
@@ -1199,31 +1212,61 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         const key=actionKey(q.node,i).split(':',1)[0];
         const aggressive=['raise','bet','allin','all-in','jam'].includes(key)||/全下|all[ -]?in/i.test(label);
         choice.setAttribute('data-action-tone',key==='fold'?'fold':['check','call'].includes(key)?'passive':aggressive?'aggressive':'other');
-        choice.disabled=q.choice!==null||busy;acts.append(choice);
+        choice.disabled=q.choice!==null||busy;if(!choice.disabled&&!trainerDecisionFocus)trainerDecisionFocus=choice;acts.append(choice);
       });
       stage.append(acts);
       const active=e('div',null,'rw-p-row');
       active.append(e('span',showStreet(q.street),'rw-p-fact'),e('span',(q.joint?jointModel:q.tree?'多尺寸河牌 CFR':modelLabel(q.street)),'rw-p-fact'));
       if(q.joint||q.street==='river')active.append(e('span','NashConv '+ev(q.data.nashConv)+' · '+q.data.iterations+' 次','rw-p-fact'));
       if(!q.joint&&q.street!=='river')active.append(e('span','频率与 EV 是启发式参考，不代表均衡','rw-p-warning'));
-      active.append(rngRoll);stage.append(active);
-      if(q.choice&&!q.revealed)stage.append(btn('显示参考答案',()=>{question.revealed=true;render();}));
-      if(q.choice&&q.revealed){
-        const result=e('div',null,'rw-p-summary');result.setAttribute('role','status');
-        const dif=q.choice.loss===null?'此模型没有可比 EV。':(q.joint||q.street==='river'?'模型 EV 损失：':'近似 EV 差：')+ev(q.choice.loss);
-        result.append(e('strong','已选 '+q.node.actions[q.choice.i]+' · '+dif));
-        result.append(e('p',practiceOptions(q.node,q.hand).map(a=>a.label+' '+pct(a.frequency)+' · EV '+ev(a.value)).join(' ｜ '),'rw-p-note'));
-        stage.append(result);
+      if(q.choice){
+        const feedbackPanel=e('section',null,'rw-p-trainer-feedback');
+        feedbackPanel.setAttribute('aria-label','本题反馈');
+        feedbackPanel.setAttribute('aria-busy',String(busy));
+        const result=e('div',null,'rw-p-trainer-review');result.setAttribute('role','status');
+        const chosen=q.node.actions[q.choice.i];
+        const choiceText='已选 '+chosen;
+        if(q.revealed){
+          const dif=q.choice.loss===null?'此模型没有可比 EV。':(q.joint||q.street==='river'?'模型 EV 损失：':'近似 EV 差：')+ev(q.choice.loss);
+          result.append(e('strong',choiceText+' · '+dif));
+          const data=e('table',null,'rw-p-trainer-review-data');
+          data.setAttribute('aria-label','动作频率与 EV');
+          const head=e('thead'),headRow=e('tr');
+          for(const heading of ['动作','频率','EV']){const th=e('th',heading);th.setAttribute('scope','col');headRow.append(th);}
+          head.append(headRow);data.append(head);
+          const rows=e('tbody');
+          practiceOptions(q.node,q.hand).forEach((action,i)=>{
+            const tr=e('tr'),th=e('th',action.label+(i===q.choice.i?'（已选）':''));
+            th.setAttribute('scope','row');
+            if(i===q.choice.i)tr.setAttribute('data-selected','true');
+            tr.append(th,e('td',pct(action.frequency)),e('td',ev(action.value)));rows.append(tr);
+          });
+          data.append(rows);result.append(data);
+        }else result.append(e('strong',choiceText));
+        if(q.choice.key==='fold')result.append(e('p','弃牌后本练习结束。','rw-p-note'));
+        feedbackPanel.append(result);
+        const footer=e('div',null,'rw-p-trainer-continue');
+        const canAdvance=!q.tree&&q.choice.key!=='fold'&&q.street!=='river';
+        if(!q.revealed){
+          const reveal=btn('显示参考答案',()=>{question.revealed=true;render();focusTrainerFeedback();},'rw-cta');
+          reveal.disabled=busy;footer.append(reveal);
+          if(!busy)trainerFeedbackFocus=reveal;
+        }
+        if(canAdvance){
+          const nextStreet=btn('下一街：'+showStreet(order[order.indexOf(q.street)+1]),()=>draw({advance:true}));
+          nextStreet.disabled=busy;footer.append(nextStreet);
+        }
+        const next=btn(busy?'求解中…':'下一题',()=>draw(),q.revealed?'rw-cta':'');
+        next.disabled=busy;footer.append(next);
+        if(q.revealed&&!busy)trainerFeedbackFocus=next;
+        feedbackPanel.append(footer);
+        stage.append(feedbackPanel);
       }
+      active.append(rngRoll);stage.append(active);
     }
     const actions=e('div',null,'rw-p-row rw-p-setup-actions');
     const start=btn(busy?'求解中…':q?'重新抽题':'抽一题',()=>draw(),'rw-cta');start.disabled=busy;
     if(!q)actions.append(start);
-    if(q?.choice&&!q.tree&&q.choice.key!=='fold'&&q.street!=='river'){
-      const next=btn('下一街：'+showStreet(order[order.indexOf(q.street)+1]),()=>draw({advance:true}));
-      next.disabled=busy;actions.append(next);
-    }
-    if(q?.choice?.key==='fold')actions.append(e('span','弃牌后本练习结束。','rw-p-note'));
     const settingsActions=q?e('div',null,'rw-p-row rw-p-setup-actions'):actions;
     if(!treeContext&&!studyContext){
       saveSetup=btn('保存当前训练设置',()=>{createPreset({renderNow:false});navigate('presets');});
