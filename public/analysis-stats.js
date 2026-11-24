@@ -76,16 +76,23 @@ export function matchAnalysisHands(hands,input,parseCards){
   });
 }
 
-export function summarizeAnalysisStats(hands){
+// Analyzer decisions are hero-only; parsed and unsupported hands have no model EV.
+export function summarizeAnalysisStats(hands,riverAction='all'){
   const groups=new Map();
-  let netCount=0, scoredCount=0;
+  let netCount=0, scoredCount=0, netBB=0, wholeLossBB=0;
+  const riverDecision=choices.analysisAction.includes(riverAction)&&riverAction!=='all'?{count:0,lossBB:0}:null;
   for(const h of hands){
     const a=h.analysis??{}, key=(a.position??'未知')+' / '+(a.potType??'未知');
     const group=groups.get(key)??{name:key,hands:0,netCount:0,netBB:0,scoredCount:0,lossBB:0};
     group.hands++;
-    if(Number.isFinite(a.resultBB)){netCount++;group.netCount++;group.netBB+=a.resultBB;}
-    if(a.status==='graded'&&Number.isFinite(a.loss)){scoredCount++;group.scoredCount++;group.lossBB+=a.loss;}
+    if(Number.isFinite(a.resultBB)){netCount++;netBB+=a.resultBB;group.netCount++;group.netBB+=a.resultBB;}
+    if(a.status==='graded'&&Number.isFinite(a.loss)){scoredCount++;wholeLossBB+=a.loss;group.scoredCount++;group.lossBB+=a.loss;}
+    if(riverDecision&&a.status==='graded')for(const d of a.decisions??[]){
+      if(d.street==='river'&&d.action===riverAction&&Number.isFinite(d.loss)){
+        riverDecision.count++;riverDecision.lossBB+=d.loss;
+      }
+    }
     groups.set(key,group);
   }
-  return {matched:hands.length,netCount,scoredCount,groups:[...groups.values()]};
+  return {matched:hands.length,netCount,netBB,scoredCount,wholeLossBB,riverDecision,groups:[...groups.values()]};
 }

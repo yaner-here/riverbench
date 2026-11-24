@@ -541,7 +541,8 @@ function renderAnalysis(){
   $$('[data-analysis]').forEach(x=>aria(x,x.dataset.analysis===analysis.tab));
   const all=analysis.data?.hands??[];
   $('#analysisSavedPanel').hidden=analysis.tab!=='stats';
-  const filtered=matchAnalysisHands(all,readAnalysisFilters(),safeCards);
+  const analysisFilters=readAnalysisFilters();
+  const filtered=matchAnalysisHands(all,analysisFilters,safeCards);
   if(!filtered.some(h=>h.id===analysis.active))analysis.active=filtered[0]?.id??null;
   const hand=filtered.find(h=>h.id===analysis.active);
   const labels={graded:'已评分',unsupported:'不支持',ungraded:'未评估'};
@@ -555,11 +556,14 @@ function renderAnalysis(){
     replace('#analysisDetail');return;
   }
   if(analysis.tab==='stats'){
-    const stats=summarizeAnalysisStats(filtered);
-    const sample=e('p',`筛选命中 ${stats.matched} / ${all.length} 手 · 可核实净额 ${stats.netCount} 手 · 有模型 EV 损失 ${stats.scoredCount} 手。`,'muted');
+    const stats=summarizeAnalysisStats(filtered,analysisFilters.analysisAction);
+    const sample=e('p',`筛选命中 ${stats.matched} / ${all.length} 手 · 可核实净额 ${stats.netCount?bb(stats.netBB):'—'}（${stats.netCount} 手） · 整手模型 EV 总损失 ${stats.scoredCount?bb(stats.wholeLossBB):'—'}（${stats.scoredCount} 手）。`,'muted');
+    const detail=stats.riverDecision;
+    const decisionLabel=actionWord[analysisFilters.analysisAction];
+    const decision=detail?e('p',`英雄河牌「${decisionLabel}」：${detail.count} 次已评分匹配决策 · 总损失 ${detail.count?bb(detail.lossBB):'—'} · 平均损失 ${detail.count?bb(detail.lossBB/detail.count):'—'}。`,'muted'):null;
     const empty=all.length?'当前筛选没有匹配的手牌。':'尚无当前牌谱，请先导入；已保存的筛选仍可选择。';
-    replace('#analysisRows',e('h3','位置与底池类型统计'),sample,
-      stats.matched?table(['位置 / 底池','手数','净额样本','可核实净额','EV 样本','平均模型损失'],
+    replace('#analysisRows',e('h3','位置与底池类型统计'),sample,...(decision?[decision]:[]),
+      stats.matched?table(['位置 / 底池','手数','净额样本','可核实净额','整手 EV 样本','整手平均模型损失'],
         stats.groups.map(v=>[v.name,v.hands,v.netCount,v.netCount?bb(v.netBB):'—',v.scoredCount,v.scoredCount?bb(v.lossBB/v.scoredCount):'—']))
         :e('p',empty,'muted'));
     replace('#analysisDetail');return;

@@ -55,7 +55,7 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
             </select>
           </label>
           <label>
-            最低 EV 损失（BB）
+            最低整手模型 EV 损失（BB）
             <input
               type="number"
               min="0"
@@ -67,7 +67,7 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
           <details open>
             <summary>逐街行动</summary>
             <label>
-              河牌动作
+              英雄河牌动作
               <select id="analysisAction">
                 <option value="all">全部动作</option>
                 <option value="check">过牌</option>

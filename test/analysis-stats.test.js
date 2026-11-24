@@ -17,13 +17,15 @@ test('a saved stats filter reopens after refresh and recalculates against the ne
   expect(first.hands).toHaveLength(1);
   const firstResult=find(first.hands,{analysisPosition:'IP',analysisAction:'call',analysisCards:'AsKd'});
   expect(firstResult).toHaveLength(1);
+  expect(firstResult[0].analysis.decisions).toMatchObject([{street:'river',action:'call',loss:0}]);
+  expect(summarizeAnalysisStats(firstResult,'call').riverDecision).toEqual({count:1,lossBB:0});
   saved.save(' IP calls ',{analysisPosition:'IP',analysisAction:'call',analysisCards:'AsKd',hands:first.hands});
   expect(browser.values()[0]).not.toContain('876543210');
   expect(browser.values()[0]).not.toContain('Workbench Demo');
   const reopened=createAnalysisStats(()=>browser);
   expect(reopened.names()).toEqual(['IP calls']);
   expect(reopened.activeName()).toBe('IP calls');
-  expect(summarizeAnalysisStats(find([],reopened.active()))).toEqual({matched:0,netCount:0,scoredCount:0,groups:[]});
+  expect(summarizeAnalysisStats(find([],reopened.active()))).toEqual({matched:0,netCount:0,netBB:0,scoredCount:0,wholeLossBB:0,riverDecision:null,groups:[]});
 
   const second=analyzerSample.text.replace('#876543210:','#876543211:');
   const ignored=analyzerSample.text.replace('#876543210:','#876543212:').replaceAll('As Kd','As Qd');
@@ -47,7 +49,7 @@ test('net and EV denominators differ and ungraded results do not contribute fake
     {id:4,analysis:{position:'IP',status:'ungraded'}},
   ];
   const stats=summarizeAnalysisStats(hands);
-  expect(stats).toEqual({matched:4,netCount:2,scoredCount:2,groups:[
+  expect(stats).toEqual({matched:4,netCount:2,netBB:-4,scoredCount:2,wholeLossBB:6,riverDecision:null,groups:[
     {name:'IP / 未知',hands:4,netCount:2,netBB:-4,scoredCount:2,lossBB:6},
   ]});
   expect(find(hands,{analysisResult:'zero'}).map(h=>h.id)).toEqual([1]);
@@ -65,4 +67,30 @@ test('named profiles handle bad storage, overwrite by exact name and clear activ
   const blocked=createAnalysisStats(()=>({getItem:()=>null,setItem(){throw Error('blocked');}}));
   expect(()=>blocked.save('not written',{})).toThrow('blocked');
   expect(blocked.names()).toEqual([]);
+});
+
+test('saved river action keeps its hand cohort but reports only scored matching hero river decisions',()=>{
+  const heroCall=['call'];
+  const hands=[
+    {id:'A',analysis:{status:'graded',resultBB:12,loss:4,streetActions:{river:heroCall},
+      decisions:[{street:'turn',action:'call',loss:4},{street:'river',action:'call',loss:0}]}},
+    {id:'B',analysis:{status:'graded',resultBB:-4,loss:2,streetActions:{river:['check','call','call']},
+      decisions:[{street:'river',action:'check',loss:0},{street:'river',action:'call',loss:2},{street:'river',action:'call'}]}},
+    {id:'C',analysis:{status:'ungraded',streetActions:{river:heroCall}}},
+    {id:'D',actions:[{street:'river',type:'call',player:'Villain'}],hero:'Hero',
+      analysis:{status:'graded',resultBB:99,loss:19,streetActions:{river:['bet']},decisions:[{street:'river',action:'bet',loss:19}]}},
+  ];
+  const browser=storage();
+  createAnalysisStats(()=>browser).save('River calls',{analysisAction:'call'});
+  const reopened=createAnalysisStats(()=>browser);
+  const run=filters=>summarizeAnalysisStats(find(hands,filters),filters?.analysisAction);
+  const active=reopened.active();
+  expect(find(hands,active).map(h=>h.id)).toEqual(['A','B','C']);
+  expect(run(active)).toMatchObject({matched:3,netCount:2,netBB:8,scoredCount:2,wholeLossBB:6,
+    riverDecision:{count:2,lossBB:2}});
+  expect(run({...active,analysisMin:'3'})).toMatchObject({matched:1,wholeLossBB:4,riverDecision:{count:1,lossBB:0}});
+  expect(run({...active,analysisStatus:'ungraded'})).toMatchObject({matched:1,scoredCount:0,riverDecision:{count:0,lossBB:0}});
+  reopened.clearActive();
+  expect(run(reopened.active())).toMatchObject({matched:4,riverDecision:null});
+  expect(run(reopened.apply('River calls'))).toEqual(run(active));
 });

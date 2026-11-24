@@ -321,7 +321,7 @@ export function analyzeHistory({text,oop,ip,model='river',iterations=model==='tu
         const node=result.nodes.find(n=>n.id===s.node), row=node.hands.find(x=>x.combo===combo);
         if(!row||!(row.reach>1e-12))fail('英雄底牌不在指定范围内，或该节点在模型下不可可靠评分。');
         const ev=row.ev[s.choice], bestEv=Math.max(...row.ev), frequency=s.choice?row.p:1-row.p;
-        return {node:s.node,action:s.type,frequency,ev,bestEv,loss:Math.max(0,bestEv-ev)};
+        return {node:s.node,street:'river',action:s.type,frequency,ev,bestEv,loss:Math.max(0,bestEv-ev)};
       });
       if(!decisions.length)fail('未找到可评分的英雄河牌行动。');
       const loss=decisions.reduce((s,d)=>s+d.loss,0);
