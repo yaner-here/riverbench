@@ -119,6 +119,22 @@ test('multi-size river endpoint reports valid raise actions and reuses the same 
   const tmp=await mkdtemp(join(tmpdir(),'rw-tree-'));let app=null;
   try{
     app=await start(join(tmp,'research.sqlite'));
+    const assetPath='/assets/app/client/study/tree-study.ts';
+    const asset=await fetch(app.url+assetPath);
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('content-type')).toContain('javascript');
+    const source=await asset.text();
+    const moduleFile=join(tmp,'served-tree-study.mjs');
+    await Bun.write(moduleFile,source);
+    const module=await import(moduleFile);
+    expect(typeof module.mountTreeStudy).toBe('function');
+    expect(typeof module.showMatrixActionEV).toBe('function');
+    for(const importer of ['/app.js','/turn-study.js']){
+      expect(await (await fetch(app.url+importer)).text()).toContain("from '"+assetPath+"'");
+    }
+    for(const path of ['/tree-study.js','/assets/src/solver-tree.js','/assets/src/river-tree.js']){
+      expect((await fetch(app.url+path)).status).toBe(404);
+    }
     const cfg={board:'As Kd 7c 4h 2s',pot:20,stack:40,betSizes:[8,14],raiseSizes:[18,27,40],maxRaises:2,oop:'AhKh 7s7d QsJs',ip:'AdKc 4s4d QsTs',iterations:600};
     async function request(data){const r=await fetch(app.url+'/api/solve-tree',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});return [r.status,await r.json()];}
     let [status, first]=await request(cfg);
@@ -132,6 +148,14 @@ test('multi-size river endpoint reports valid raise actions and reuses the same 
     expect(fixed.cacheHit).toBe(false);
     expect(fixed.nodes[0].hands.find(h=>h.combo==='AhKh').frequencies[1]).toBeCloseTo(0.6,12);
     expect((await request({...cfg,locks:[{node:'r',combo:'AhKh',frequencies:[0.4,0.6]}]}))[0]).toBe(400);
+    await app.stop();app=null;
+    app=await start(join(tmp,'research.sqlite'),true);
+    const legacy=await fetch(app.url+assetPath);
+    expect(legacy.status).toBe(200);
+    expect(legacy.headers.get('content-type')).toContain('javascript');
+    expect(await legacy.text()).toBe(source);
+    expect((await fetch(app.url+'/tree-study.js')).status).toBe(404);
+    expect((await fetch(app.url+'/assets/src/solver-tree.js')).status).toBe(404);
   }finally{
     if(app)await app.stop();
     await rm(tmp,{recursive:true,force:true});
