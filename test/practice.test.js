@@ -195,6 +195,22 @@ test('Practice Stats evaluates local date and street on the same true decision c
   expect(river.summary.cfr.count).toBe(2);
 });
 
+test('custom Practice Stats uses inclusive browser dates, allows one boundary and rejects invalid intervals',()=>{
+  const row=(day,hour,street='river')=>({run:'same',street,action:'跟注',model:'河牌 CFR',loss:1,at:new Date(2026,2,day,hour,59,59,999).toISOString()});
+  const entries=[row(7,23),row(8,0),row(8,23),row(8,8,'flop'),row(9,0),{...row(8,0),at:'unknown'}];
+  const dates={period:'custom',from:'2026-03-08',to:'2026-03-08',street:'river'};
+  const same=practiceStatsCohort(entries,dates);
+  expect(same.records).toEqual(entries.slice(1,3));
+  expect(same.days).toEqual([{date:'2026-03-08',rounds:1,decisions:2}]);
+  expect(same.rounds).toBe(1);
+  expect(practiceStatsCohort(entries,{...dates,from:''}).records).toEqual(entries.slice(0,3));
+  expect(practiceStatsCohort(entries,{...dates,to:''}).records).toEqual([...entries.slice(1,3),entries[4]]);
+  for(const [from,to,error] of [['2026-03-09','2026-03-08','reversed'],['2026-02-29','','invalid'],['','','empty']]){
+    const result=practiceStatsCohort(entries,{...dates,from,to});
+    expect(result.dateError).toBe(error);expect(result.records).toEqual([]);
+  }
+});
+
 test('Practice Stats shows separate no-data and filtered-empty states without writing records',()=>{
   const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
   const head=new Node('head');
@@ -217,6 +233,21 @@ test('Practice Stats shows separate no-data and filtered-empty states without wr
     expect(root.textContent).toContain('匹配 1 轮 · 1 个决策');
     expect(root.textContent).toContain('CFR 平均损失—');
     expect(root.textContent).toContain('启发式平均差9.000 BB');
+    set(root,'统计日期','custom');
+    expect(root.textContent).toContain('请选择开始或结束日期');
+    expect(root.textContent).not.toContain('启发式平均差9.000 BB');
+    const d=new Date(records[0].at), pad=n=>String(n).padStart(2,'0');
+    const date=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+    set(root,'开始日期',date);set(root,'结束日期','2018-12-31');
+    expect(root.textContent).toContain('结束日期不能早于开始日期');
+    expect(find(root,n=>n.attrs['aria-label']==='结束日期').attrs['aria-invalid']).toBe('true');
+    set(root,'结束日期',date);
+    expect(root.textContent).toContain('匹配 1 轮 · 1 个决策');
+    expect(find(root,n=>n.attrs['aria-label']==='街道汇总数据').tabIndex).toBe(0);
+    press(root,'重置统计筛选');
+    expect(root.textContent).toContain('匹配 1 轮 · 2 个决策');
+    expect(find(root,n=>n.attrs['aria-label']==='统计日期').focused).toBe(true);
+    expect(find(root,n=>n.attrs['aria-label']==='开始日期').value).toBe('');
     expect(JSON.parse(mem.get(history))).toEqual(records);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });

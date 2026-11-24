@@ -6,7 +6,11 @@ const PRACTICE_STATS_CSS=`
 .rw-p-layout[data-practice-view=stats]>.rw-p-body>.rw-p-kicker{display:none}
 @media(min-width:991px){#practice:has(#classicPractice:not([hidden])>.rw-p-layout[data-practice-view=stats]){position:relative;padding-top:8px}#practice:has(#classicPractice:not([hidden])>.rw-p-layout[data-practice-view=stats])>#practiceTools{position:absolute;inset:7px 0 auto auto;margin:0;z-index:1}}
 .rw-p-stats-head{display:grid;gap:4px}.rw-p-stats-head h2{min-height:32px}
-.rw-p-stats-head h2{margin:0}.rw-p-stats-head .rw-p-row{margin:0}
+.rw-p-stats-head h2{margin:0}.rw-p-stats-head .rw-p-row{margin:0;align-items:end}
+.rw-p-stats-head label{min-width:0}.rw-p-stats-dates{display:flex;flex-wrap:wrap;gap:8px;min-width:0}
+.rw-p-stats-dates[hidden]{display:none}.rw-p-stats-dates input{display:block;margin:0;max-width:100%;color-scheme:dark}
+.rw-p-stats-data{width:100%;max-width:100%}.rw-p-stats-data:focus-visible{outline:2px solid #87cda4;outline-offset:2px}
+.rw-p-stats-scroll-note{display:none}
 .rw-p-stats-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
 .rw-p-stats-metric{background:#263735;border:1px solid var(--edge,#354344);border-radius:7px;padding:9px;min-width:0;overflow-wrap:anywhere}
 .rw-p-stats-metric strong{display:block;font-size:18px;margin:4px 0}.rw-p-stats-metric p{margin:0;font-size:12px}
@@ -16,7 +20,7 @@ const PRACTICE_STATS_CSS=`
 .rw-p-stats-empty{min-height:200px;display:grid;place-items:center;text-align:center;padding:12px;border:1px dashed var(--edge,#354344);border-radius:8px}
 .rw-p-stats-bar{display:inline-block;vertical-align:middle;height:7px;margin-left:4px;background:#87cda4;border-radius:3px;width:80px;max-width:35%;accent-color:#87cda4}
 @media(max-width:820px){.rw-p-stats-summary{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:570px){.rw-p-layout[data-practice-view=stats]>.rw-p-body{padding:9px}.rw-p-stats-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.rw-p-stats-head .rw-p-row{width:100%}.rw-p-layout[data-practice-view=stats]>.rw-p-sidebar button{white-space:normal;overflow-wrap:anywhere}}
+@media(max-width:570px){.rw-p-layout[data-practice-view=stats]>.rw-p-body{padding:9px}.rw-p-stats-head .rw-p-row,.rw-p-stats-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.rw-p-stats-dates{grid-column:1/-1}.rw-p-stats-head :is(select,input,button){box-sizing:border-box;width:100%;min-width:0;min-height:44px;font-size:16px}.rw-p-stats-scroll-note{display:block}.rw-p-layout[data-practice-view=stats]>.rw-p-sidebar button{white-space:normal;overflow-wrap:anywhere}}
 `;
 export const PRACTICE_CSS=`
 ${PRACTICE_STATS_CSS}
@@ -408,24 +412,32 @@ function sessionStreetBreakdown(rows){
   });
 }
 function timeValue(r){const t=Date.parse(r.at);return Number.isFinite(t)?t:0;}
-const statsPeriods=[['all','全部日期'],['7','最近 7 天'],['30','最近 30 天'],['90','最近 90 天']];
+const statsPeriods=[['all','全部日期'],['7','最近 7 天'],['30','最近 30 天'],['90','最近 90 天'],['custom','自选日期']];
 function localDateKey(time){
   const d=new Date(time), pad=n=>String(n).padStart(2,'0');
-  return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+  return String(d.getFullYear()).padStart(4,'0')+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 }
-export function practiceStatsCohort(rows,{period='all',street='all'}={},now=Date.now()){
-  const finitePeriod=statsPeriods.some(([value])=>value===period&&value!=='all');
+function validStatsDate(value){
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(value)||value.startsWith('0000-'))return false;
+  const time=Date.parse(value+'T00:00:00.000Z');
+  return Number.isFinite(time)&&new Date(time).toISOString().slice(0,10)===value;
+}
+export function practiceStatsCohort(rows,{period='all',street='all',from='',to=''}={},now=Date.now()){
+  const custom=period==='custom';
+  const dateError=custom?(!from&&!to?'empty':(from&&!validStatsDate(from))||(to&&!validStatsDate(to))?'invalid':from&&to&&from>to?'reversed':null):null;
+  const finitePeriod=!custom&&statsPeriods.some(([value])=>value===period&&value!=='all');
   let start=-Infinity;
   if(finitePeriod){
     const day=new Date(now);day.setHours(0,0,0,0);day.setDate(day.getDate()-Number(period)+1);start=+day;
   }
   const records=[], days=new Map();
-  for(const record of rows){
+  for(const record of dateError?[]:rows){
     if(street!=='all'&&record.street!==street)continue;
     const time=Date.parse(record.at), dated=Number.isFinite(time);
     if(finitePeriod&&(!dated||time<start||time>now))continue;
-    records.push(record);
     const day=dated?localDateKey(time):'';
+    if(custom&&(!dated||(from&&day<from)||(to&&day>to)))continue;
+    records.push(record);
     const group=days.get(day)??[];
     group.push(record);days.set(day,group);
   }
@@ -435,7 +447,7 @@ export function practiceStatsCohort(rows,{period='all',street='all'}={},now=Date
     result.approx.count+=g.approxCount;result.approx.loss+=g.approxLoss;
     return result;
   },{cfr:{count:0,loss:0},approx:{count:0,loss:0}});
-  return {records,groups,summary,rounds:countSessionRuns(records),unscored:records.length-summary.cfr.count-summary.approx.count,
+  return {records,groups,summary,dateError,rounds:countSessionRuns(records),unscored:records.length-summary.cfr.count-summary.approx.count,
     days:[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,rows])=>({date,rounds:countSessionRuns(rows),decisions:rows.length}))};
 }
 function rankedHands(rows,{search,street,result,sort}){
@@ -664,7 +676,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let run=null,streetPreference=false;
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangeResultTab='hands',rangeUtility=null;
-  let statsStreet='all',statsPeriod='all',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
+  let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
@@ -1021,13 +1033,41 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   }
   function renderStats(){
     const header=e('header',null,'rw-p-stats-head'), controls=e('div',null,'rw-p-row'), content=e('div');
-    const status=e('p',null,'rw-p-note');status.setAttribute('role','status');
-    controls.append(wrap('日期',option(statsPeriods,statsPeriod,v=>{statsPeriod=v;populate();},'统计日期')),
-      wrap('街道',option([['all','所有街道'],...order.map(x=>[x,showStreet(x)])],statsStreet,v=>{statsStreet=v;populate();},'统计街道')));
+    const status=e('p',null,'rw-p-note');status.id='practiceStatsStatus';status.setAttribute('role','status');
+    const dates=e('div',null,'rw-p-stats-dates');
+    const dateField=(label,value,change)=>{
+      const input=e('input');input.type='date';input.value=value;
+      input.setAttribute('aria-label',label);input.setAttribute('aria-describedby',status.id);
+      input.onchange=()=>{change(input.value);populate();};return input;
+    };
+    const from=dateField('开始日期',statsFrom,v=>{statsFrom=v;}),to=dateField('结束日期',statsTo,v=>{statsTo=v;});
+    dates.append(wrap('开始日期',from),wrap('结束日期',to));
+    const period=option(statsPeriods,statsPeriod,v=>{statsPeriod=v;populate();},'统计日期');
+    const street=option([['all','所有街道'],...order.map(x=>[x,showStreet(x)])],statsStreet,v=>{statsStreet=v;populate();},'统计街道');
+    const reset=e('button','重置统计筛选');reset.type='button';
+    reset.onclick=()=>{
+      period.value=statsPeriod='all';street.value=statsStreet='all';
+      from.value=statsFrom='';to.value=statsTo='';
+      populate();period.focus();
+    };
+    controls.append(wrap('日期',period),wrap('街道',street),dates,reset);
     header.append(e('h2','Stats · 练习统计'),controls);
     body.append(header,status,content);
+    const statsTable=(name,headers,rows)=>{
+      const region=dataTable(headers,rows);
+      region.className+=' rw-p-stats-data';region.tabIndex=0;
+      region.setAttribute('role','region');region.setAttribute('aria-label',name);
+      return region;
+    };
     function populate(){
-      const {records,rounds,unscored,summary,days,groups}=practiceStatsCohort(sessions,{period:statsPeriod,street:statsStreet});
+      dates.hidden=statsPeriod!=='custom';reset.hidden=statsPeriod==='all'&&statsStreet==='all';
+      const {records,rounds,unscored,summary,days,groups,dateError}=practiceStatsCohort(sessions,{period:statsPeriod,street:statsStreet,from:statsFrom,to:statsTo});
+      for(const field of [from,to])field.setAttribute('aria-invalid',String(dateError==='reversed'||(dateError==='invalid'&&!!field.value&&!validStatsDate(field.value))));
+      if(dateError){
+        status.textContent={empty:'请选择开始或结束日期，两端均包含。',invalid:'请输入有效日期。',reversed:'结束日期不能早于开始日期。'}[dateError];
+        content.replaceChildren();
+        return;
+      }
       status.textContent=`匹配 ${rounds} 轮 · ${records.length} 个决策。各街道或日期可分别包含同一轮。`;
       if(!records.length){
         content.replaceChildren(e('p',sessions.length?'当前日期和街道没有匹配的决策。':'还没有本地决策训练记录。作答后可在这里查看表现。','rw-p-stats-empty'));
@@ -1045,16 +1085,16 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const panels=e('div',null,'rw-p-stats-summary');
       const daily=e('section'), overview=e('section'), streets=e('section'), max=Math.max(1,...days.map(g=>g.decisions));
       daily.append(e('h3','每日练习'),e('p','使用浏览器的本地日期；只显示有记录的日期。','rw-p-note'),
-        dataTable(['日期','轮数','决策数'],days.map(g=>{
+        statsTable('每日练习数据',['日期','轮数','决策数'],days.map(g=>{
           const volume=e('span',String(g.decisions)),bar=e('progress',null,'rw-p-stats-bar');
           bar.max=max;bar.value=g.decisions;bar.setAttribute('aria-hidden','true');volume.append(bar);
           return [g.date||'日期不详',g.rounds,volume];
         })));
       streets.append(e('h3','按街道汇总'),e('p','CFR 与启发式分别计算。','rw-p-note'),
-        dataTable(['街道','轮数','决策数','CFR 评分','CFR 平均损失','启发式评分','启发式平均差','未评分／未分类'],sessionStreetBreakdown(records)));
+        statsTable('街道汇总数据',['街道','轮数','决策数','CFR 评分','CFR 平均损失','启发式评分','启发式平均差','未评分／未分类'],sessionStreetBreakdown(records)));
       overview.append(e('h3','练习总览'),cards,daily);panels.append(overview,streets);
-      content.replaceChildren(panels,e('h3','按街道与动作明细'),
-        dataTable(['街道','动作','次数','CFR 评分数','CFR 平均损失','启发式评分数','启发式平均差'],groups.map(g=>[showStreet(g.street),g.action,g.count,g.solverCount,ev(g.solverCount?g.solverLoss/g.solverCount:null),g.approxCount,ev(g.approxCount?g.approxLoss/g.approxCount:null)])));
+      content.replaceChildren(e('p','宽表可在表格区域内横向滚动。','rw-p-note rw-p-stats-scroll-note'),panels,e('h3','按街道与动作明细'),
+        statsTable('街道与动作明细数据',['街道','动作','次数','CFR 评分数','CFR 平均损失','启发式评分数','启发式平均差'],groups.map(g=>[showStreet(g.street),g.action,g.count,g.solverCount,ev(g.solverCount?g.solverLoss/g.solverCount:null),g.approxCount,ev(g.approxCount?g.approxLoss/g.approxCount:null)])));
     }
     populate();
   }
