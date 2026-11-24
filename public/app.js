@@ -2,7 +2,7 @@ import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
-import {analysisImportInput,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
+import {createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
@@ -1155,7 +1155,7 @@ function installAnalysis(data){
   if(wasOpen)$('#analysisHandsCount')?.focus();
 }
 async function grade(){
-  const t=++analysis.seq, input=analysisImportInput($('#historyInput').value);
+  const t=++analysis.seq, input=analysisImport.currentInput();
   if(input.error){$('#analyzeRun').disabled=false;analysisNotice(input.error,true);return;}
   $('#analyzeRun').disabled=true;analysisNotice('本机重建牌谱并对支持的局面求解…');
   if(['reports','results','stats'].includes(analysis.tab))renderAnalysis();
@@ -1171,14 +1171,14 @@ $('#sampleHistory').onclick=async()=>{
   try{
     const sample=await api('analyze-sample');
     const example=$('#analysisModel').value==='turn-river'?sample.joint:sample;
-    $('#historyInput').value=sample.text;$('#analysisOop').value=example.oop;$('#analysisIp').value=example.ip;$('#analysisBet').value=example.bet;
+    analysisImport.replaceText(sample.text);$('#analysisOop').value=example.oop;$('#analysisIp').value=example.ip;$('#analysisBet').value=example.bet;
     $('#analysisTurnBet').value=example.turnBet??'';
     await grade();
   }catch(err){analysisNotice(err.message,true);}
 };
 $('#parseOnly').onclick=()=>{
   ++analysis.seq;$('#analyzeRun').disabled=false;
-  const input=analysisImportInput($('#historyInput').value);
+  const input=analysisImport.currentInput();
   if(input.error){analysisNotice(input.error,true);return;}
   try{installAnalysis(annotateParse(parseHistory(input.text)));}
   catch(err){analysisNotice(err.message,true);}

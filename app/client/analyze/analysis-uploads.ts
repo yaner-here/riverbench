@@ -34,8 +34,11 @@ export function createAnalysisUploads({read,write,now=()=>new Date().toISOString
   };
 }
 
+const importByteLimit=1_000_000;
+const oversized=(value:string)=>value.length>importByteLimit||new TextEncoder().encode(value).byteLength>importByteLimit;
+
 export function analysisImportInput(value:string){
-  if(value.length>1_000_000)return {error:'文本太大，请拆成不超过 1 MB 的文本。'};
+  if(oversized(value))return {error:'文本太大，请拆成不超过 1 MB 的文本。'};
   if(!value.trim())return {error:'请选择文件或粘贴牌谱。'};
   return {text:value};
 }
@@ -45,7 +48,17 @@ export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,
   drop:HTMLElement;file:HTMLInputElement;input:HTMLTextAreaElement;
   notice:(text:string,bad?:boolean)=>void;fallback?:()=>HTMLElement;
 }){
-  let readId=0;
+  let readId=0,pending=false,invalid=false;
+  function invalidate(){
+    ++readId;
+    pending=false;invalid=false;
+    file.removeAttribute?.('aria-busy');
+  }
+  function currentInput(){
+    if(pending)return {error:'文件正在读取，请稍候再解析。'};
+    if(invalid)return {error:'所选文件未载入。请重新选择文件，或编辑下方文本再解析。'};
+    return analysisImportInput(input.value);
+  }
   let opener:HTMLElement|null=null;
   function open(button:HTMLElement=trigger){
     if(dialog.open)return;
@@ -54,7 +67,7 @@ export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,
   }
   function close({restoreFocus=true}={}){
     if(!dialog.open)return;
-    ++readId;
+    if(pending){invalidate();invalid=true;}
     const previous=opener;
     opener=null;
     dialog.close();
@@ -63,19 +76,34 @@ export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,
   dialog.addEventListener('cancel',event=>{event.preventDefault();close();});
   closeButton.onclick=()=>close();
   trigger.onclick=()=>open(trigger);
-  input.addEventListener('input',()=>{++readId;});
+  input.addEventListener('input',()=>{
+    const interrupted=pending||invalid;
+    invalidate();
+    if(interrupted)notice('使用当前文本，尚未求解。');
+  });
   async function readFiles(files:FileList|null){
-    const request=++readId;
-    if(!files?.length)return;
+    if(!files?.length||!dialog.open)return;
+    invalidate();
+    invalid=true;
+    const request=readId;
     if(files.length!==1){notice('请一次选择一个文本文件。',true);return;}
     const item=files[0];
-    if(item.size>1_000_000){notice('文件太大，请拆成不超过 1 MB 的文本。',true);return;}
+    if(item.size>importByteLimit){notice('文件太大，请拆成不超过 1 MB 的文本。',true);return;}
+    pending=true;file.setAttribute?.('aria-busy','true');
+    notice('正在读取文件，尚未解析…');
     try{
       const value=await item.text();
       if(request!==readId||!dialog.open)return;
+      const result=analysisImportInput(value);
+      if(result.error){notice(value.trim()?result.error:'文件没有可解析的文本。',true);return;}
       input.value=value;
+      invalid=false;
       notice('文本已载入，尚未求解。');
-    }catch(error){if(request===readId&&dialog.open)notice(error instanceof Error?error.message:'无法读取此文件。',true);}
+    }catch{
+      if(request===readId&&dialog.open)notice('无法读取此文件。请重新选择可读取的文本文件。',true);
+    }finally{
+      if(request===readId){pending=false;file.removeAttribute?.('aria-busy');}
+    }
   }
   file.onchange=()=>{const selected=file.files;void readFiles(selected);file.value='';};
   drop.ondragover=event=>{event.preventDefault();drop.setAttribute('data-drag','');};
@@ -85,11 +113,12 @@ export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,
     const data=event.dataTransfer;
     if(data?.files.length){void readFiles(data.files);return;}
     const value=data?.getData('text/plain');
-    if(value){
-      ++readId;
-      if(value.length>1_000_000){notice('文本太大，请拆成不超过 1 MB 的文本。',true);return;}
+    if(value&&dialog.open){
+      invalidate();
+      const result=analysisImportInput(value);
+      if(result.error){invalid=true;notice(result.error,true);return;}
       input.value=value;notice('文本已载入，尚未求解。');
     }
   };
-  return {open,close};
+  return {open,close,currentInput,replaceText:(value:string)=>{invalidate();input.value=value;}};
 }

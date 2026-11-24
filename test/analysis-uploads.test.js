@@ -116,3 +116,50 @@ test('narrow import feedback remains visible in its scrollable drawer without en
   const ui=await Bun.file(new URL('../app/ui/analyze.tsx',import.meta.url)).text();
   for (const doc of [legacy,ui]) expect(doc).toMatch(/id="analysisImportDrawer"[\s\S]*?<p id="analysisImportNote"[^>]*role="status"[\s\S]*?<\/dialog>/);
 });
+
+test('replacement files prevent parsing older text until a new source is ready',async()=>{
+  const dialog=Object.assign(new EventTarget(),{
+    open:false,showModal(){this.open=true;},close(){this.open=false;},
+  });
+  const trigger={isConnected:true,focus(){}}, closeButton={};
+  const attrs=new Map();
+  const file={value:'',files:null,setAttribute:(k,v)=>attrs.set(k,v),removeAttribute:k=>attrs.delete(k)};
+  const input=Object.assign(new EventTarget(),{value:fixture(111)});
+  const drop={setAttribute(){},removeAttribute(){}};
+  const notices=[];
+  const {mountAnalysisImport}=await import('../app/client/analyze/analysis-uploads.ts');
+  const ui=mountAnalysisImport({dialog,trigger,closeButton,file,input,drop,notice:(...a)=>notices.push(a)});
+  ui.open();
+  let resolve;
+  file.files=[{size:10,text:()=>new Promise(r=>{resolve=r;})}];file.onchange();
+  expect(attrs.get('aria-busy')).toBe('true');
+  expect(ui.currentInput().error).toContain('正在读取');
+  expect(input.value).toBe(fixture(111));
+  expect(notices.at(-1)).toEqual(['正在读取文件，尚未解析…']);
+  file.files=[{size:4,text:async()=>{throw Error('private local path');}}];file.onchange();
+  await Promise.resolve();
+  expect(ui.currentInput().error).toContain('未载入');
+  expect(attrs.has('aria-busy')).toBe(false);
+  expect(notices.at(-1)).toEqual(['无法读取此文件。请重新选择可读取的文本文件。',true]);
+  resolve(fixture(112));await Promise.resolve();
+  expect(ui.currentInput().error).toContain('未载入');
+  expect(input.value).toBe(fixture(111));
+  input.value=fixture(113);input.dispatchEvent(new Event('input'));
+  expect(ui.currentInput()).toEqual({text:fixture(113)});
+  file.files=[{size:3,text:async()=>''}];file.onchange();
+  await Promise.resolve();
+  expect(ui.currentInput().error).toContain('未载入');
+  expect(notices.at(-1)).toEqual(['文件没有可解析的文本。',true]);
+  file.files=[new File([fixture(114)],'synthetic.txt',{type:'text/plain'})];file.onchange();
+  await Bun.sleep(1);
+  expect(ui.currentInput()).toEqual({text:fixture(114)});
+  expect(file.value).toBe('');
+});
+
+test('paste limit measures bytes rather than JavaScript character count',async()=>{
+  const {analysisImportInput}=await import('../app/client/analyze/analysis-uploads.ts');
+  const fits='牌'.repeat(333_333)+'!';
+  const exceeds=fits+'!';
+  expect(analysisImportInput(fits).text).toBe(fits);
+  expect(analysisImportInput(exceeds).error).toContain('1 MB');
+});
