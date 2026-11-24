@@ -129,9 +129,7 @@ test('multi-size river endpoint reports valid raise actions and reuses the same 
     const module=await import(moduleFile);
     expect(typeof module.mountTreeStudy).toBe('function');
     expect(typeof module.showMatrixActionEV).toBe('function');
-    for(const importer of ['/app.js','/turn-study.js']){
-      expect(await (await fetch(app.url+importer)).text()).toContain("from '"+assetPath+"'");
-    }
+    expect(await (await fetch(app.url+'/app.js')).text()).toContain("from '"+assetPath+"'");
     for(const path of ['/tree-study.js','/assets/src/solver-tree.js','/assets/src/river-tree.js']){
       expect((await fetch(app.url+path)).status).toBe(404);
     }
@@ -182,7 +180,37 @@ test('real turn-river API ignores synthetic-deck overrides, preserves called chi
     expect(next.actions.some(a=>a.key==='bet:8')).toBe(true);expect(r.cacheHit).toBe(false);
     expect((await post(cfg))[1].cacheHit).toBe(true);
     expect((await post({...cfg,board:'As As 7c 4h'}))[0]).toBe(400);
-    expect((await fetch(app.url+'/turn-study.js')).status).toBe(200);
+    const modulePath='/assets/app/client/study/turn-study.js';
+    const moduleResponse=await fetch(app.url+modulePath);
+    expect(moduleResponse.status).toBe(200);
+    expect(moduleResponse.headers.get('content-type')).toContain('javascript');
+    const emitted=await moduleResponse.text();
+    const specifier=emitted.match(/from\s*["']([^"']*\/tree-study\.ts)["']/)?.[1];
+    expect(specifier).toBeDefined();
+    const sourceURL=new URL(specifier,moduleResponse.url);
+    expect(sourceURL.pathname).toBe('/assets/app/client/study/tree-study.ts');
+    const shared=await fetch(sourceURL);
+    expect(shared.status).toBe(200);
+    // Execute the HTTP responses as a module graph. Keep their relative import
+    // shape in the temporary directory, not a copied controller implementation.
+    const treeFile=join(tmp,'tree-study.mjs'), turnFile=join(tmp,'turn-study.mjs');
+    await Bun.write(treeFile,await shared.text());
+    await Bun.write(turnFile,emitted.replace(specifier,'./tree-study.mjs'));
+    const exported=await import(turnFile);
+    expect(typeof exported.mountTurnStudy).toBe('function');
+    expect(await (await fetch(app.url+'/app.js')).text()).toContain("from '"+modulePath+"'");
+    for(const denied of ['/turn-study.js','/assets/src/solver-turn.js','/assets/src/turn-posterior.js']){
+      expect((await fetch(app.url+denied)).status).toBe(404);
+    }
+    await app.stop();app=null;
+    app=await start(join(tmp,'research.sqlite'),true);
+    const legacy=await fetch(app.url+modulePath);
+    expect(legacy.status).toBe(200);
+    expect(legacy.headers.get('content-type')).toContain('javascript');
+    expect(await legacy.text()).toBe(emitted);
+    expect((await fetch(app.url+sourceURL.pathname)).status).toBe(200);
+    expect((await fetch(app.url+'/turn-study.js')).status).toBe(404);
+    expect((await fetch(app.url+'/assets/src/turn-posterior.js')).status).toBe(404);
   }finally{
     if(app)await app.stop();
     await rm(tmp,{recursive:true,force:true});

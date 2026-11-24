@@ -4,21 +4,19 @@ import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {solveTurn} from '../src/solver-turn.js';
+import {turnPosterior} from '../src/turn-posterior.js';
 import {solveTree} from '../src/solver-tree.js';
 import {cards,cardText,grid} from '../src/poker.js';
+import {mountTurnStudy} from '../app/client/study/turn-study.js';
 import {aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy} from '../app/client/study/tree-study.ts';
 
 const dir=await mkdtemp(join(tmpdir(),'rw-study-matrix-'));
-let mountTurnStudy;
+let sampledSessionPosterior;
 try{
-  for(const name of ['turn-study.js','turn-session-engine.js']){
-    const source=await Bun.file(new URL('../public/'+name,import.meta.url)).text();
-    await Bun.write(join(dir,name),source
-      .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href))
-      .replace("'/assets/app/client/study/tree-study.ts'",JSON.stringify(pathToFileURL(import.meta.dir+'/../app/client/study/tree-study.ts').href))
-      .replace("'/turn-session-engine.js'","'./turn-session-engine.js'"));
-  }
-  ({mountTurnStudy}=await import(join(dir,'turn-study.js')));
+  const name='turn-session-engine.js';
+  const source=await Bun.file(new URL('../public/'+name,import.meta.url)).text();
+  await Bun.write(join(dir,name),source.replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href)));
+  ({sampledSessionPosterior}=await import(join(dir,name)));
 }finally{await rm(dir,{recursive:true,force:true});}
 
 test('class EV weights at the combo level, handles zero, and never imputes an unavailable played action',()=>{
@@ -40,7 +38,7 @@ test('class EV weights at the combo level, handles zero, and never imputes an un
 
 class FakeNode{
   constructor(tag){
-    this.tag=tag;this.children=[];this.attrs={};this.text='';this.title='';
+    this.tag=tag;this.children=[];this.attrs={};this.text='';this.title='';this.value='';
     this.style={setProperty(){}};this.classList={toggle(){}};
   }
   append(...nodes){this.children.push(...nodes);}
@@ -50,6 +48,8 @@ class FakeNode{
   setAttribute(k,v){this.attrs[k]=v;}
   scrollIntoView(){}
   focus(){this.focused=true;}
+  querySelectorAll(s){return s==='tbody tr'?all(this,n=>n.tag==='tbody').flatMap(body=>body.children):[];}
+  get lastElementChild(){return this.children.at(-1);}
   get elements(){const fields=Object.fromEntries(all(this,n=>n.name).map(n=>[n.name,n]));return {...fields,namedItem:key=>fields[key]??null};}
 }
 const all=(root,fn)=>[...(fn(root)?[root]:[]),...root.children.flatMap(c=>all(c,fn))];
@@ -120,7 +120,7 @@ test('river Study keeps selected combo and non-root action path when toggling EV
 }));
 
 test('joint Study keeps river card, actions and selected hand when toggling EV',()=>withDOM(async root=>{
-  mountTurnStudy(root,{api:async(_,cfg)=>solveTurn({...cfg,oop:'AhKh',ip:'QsJs',turnBets:[],iterations:20})});
+  mountTurnStudy(root,{poker:{cards,cardText,grid},sampledSessionPosterior,api:async(_,cfg)=>solveTurn({...cfg,oop:'AhKh',ip:'QsJs',turnBets:[],iterations:20})});
   const form=first(root,n=>n.tag==='form');
   await form.onsubmit({preventDefault(){}});
   for(let i=0;i<2;i++)first(first(root,n=>n.className==='rw-turn-actions'),n=>n.tag==='button'&&n.text.startsWith('过牌')).onclick();
@@ -131,4 +131,31 @@ test('joint Study keeps river card, actions and selected hand when toggling EV',
   expect(first(root,n=>n.className==='rw-turn-crumb').textContent).toBe(path);
   expect(root.textContent).toContain('河牌策略矩阵');
   expect(root.textContent).toContain('AKs 的具体组合');
+}));
+
+
+test('joint Study loads the real posterior and passes a sampled private pair at the selected river node',()=>withDOM(async root=>{
+  let solution, practice, calls=[];
+  mountTurnStudy(root,{poker:{cards,cardText,grid},sampledSessionPosterior,api:async(route,cfg)=>{
+    calls.push([route,cfg]);
+    if(route==='solve-turn')return solution=solveTurn({...cfg,oop:'AhKh',ip:'QsJs',turnBets:[],iterations:20});
+    return turnPosterior(solution,cfg.nodeId,cfg);
+  },onPractice:payload=>{practice=payload;}});
+  const form=first(root,n=>n.tag==='form');
+  await form.onsubmit({preventDefault(){}});
+  for(let i=0;i<2;i++)first(first(root,n=>n.className==='rw-turn-actions'),n=>n.tag==='button'&&n.text.startsWith('过牌')).onclick();
+  first(root,n=>n.tag==='button'&&n.attrs['aria-label']?.startsWith('发出 ')&&!n.disabled).onclick();
+  named(root,'联合范围与概率追踪').onclick();
+  await Promise.resolve();
+  expect(root.textContent).toContain('正后验配对 1');
+  expect(root.textContent).toContain('联合后验');
+  expect(root.textContent).toContain('AhKh');
+  expect(root.textContent).toContain('QsJs');
+  await named(root,'查看因子').onclick();
+  expect(root.textContent).toContain('AhKh × QsJs · 发牌与行动因子');
+  expect(calls.at(-1)[1].pair).toEqual({oop:'AhKh',ip:'QsJs'});
+  await named(root,'从此处开始连贯训练').onclick();
+  expect(practice.nodeId).toBe(calls.at(-1)[1].nodeId);
+  expect(practice.posterior.sampled).toMatchObject({oop:'AhKh',ip:'QsJs'});
+  expect(await practice.drawPosterior()).toEqual(practice.posterior);
 }));
