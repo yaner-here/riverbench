@@ -36,7 +36,7 @@ test('loopback web app, bad input, node-lock cache isolation and persistence acr
   try{
     app=await start(path);
     const {url}=app;
-    for(const [path,type] of [['/','text/html'],['/assets/workbench.css','text/css'],['/poker.js','javascript'],['/history.js','javascript'],['/analysis-stats.js','javascript'],['/app.js','javascript']]){
+    for(const [path,type] of [['/','text/html'],['/assets/workbench.css','text/css'],['/poker.js','javascript'],['/history.js','javascript'],['/analysis-stats.js','javascript'],['/assets/app/client/analyze/analysis-uploads.ts','javascript'],['/app.js','javascript']]){
       const r=await fetch(url+path);
       expect(r.status).toBe(200);
       expect(r.headers.get('content-type')).toContain(type);
@@ -89,7 +89,8 @@ test('street pipeline and matchable imported hand produce truthful policy and EV
       else {expect(model.nashConv).toBeNull();expect(model.provenance).toContain('非 GTO');}
     }
     const sample=await (await fetch(app.url+'/api/analyze-sample')).json();
-    const good=await post('analyze',sample);
+    const good=await post('analyze',{...sample,text:sample.text+'\n'+sample.text});
+    expect(good.summary).toMatchObject({handCount:1,duplicateCount:1,graded:1});
     const row=good.hands[0].analysis;
     expect(row.status).toBe('graded');expect(row.position).toBe('IP');
     expect(row.pot).toBe(6);expect(row.finalPotBB).toBe(12);expect(row.resultBB).toBe(6);expect(row.bet).toBe(3);
