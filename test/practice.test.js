@@ -471,6 +471,10 @@ test('trainer separates real setup controls from action stage without changing m
     ui.sync();
     const controls=()=>find(root,n=>n.className==='rw-p-config');
     const stage=()=>find(root,n=>n.attrs['aria-label']==='训练牌桌');
+    const layout=()=>find(root,n=>n.className==='rw-p-layout');
+    const arena=()=>find(root,n=>n.className==='rw-p-arena');
+    expect(layout().children.map(n=>n.className)).toEqual(['rw-p-body','rw-p-sidebar']);
+    expect(arena().attrs['data-trainer-state']).toBe('setup');
     expect(controls().textContent).toContain('起始街道');
     expect(stage().textContent).toContain('底牌隐藏');
     expect(solves).toBe(0);
@@ -487,6 +491,7 @@ test('trainer separates real setup controls from action stage without changing m
     expect(find(stage(),n=>n.tag==='details').open).toBe(true);
     await press(root,'抽一题');
     expect(solves).toBe(1);
+    expect(arena().attrs['data-trainer-state']).toBe('playing');
     expect(stage().textContent).toContain('底池 18 BB');
     expect(memory.has(historyKey)).toBe(false);
     press(stage(),'过牌');
@@ -495,6 +500,9 @@ test('trainer separates real setup controls from action stage without changing m
     press(stage(),'显示参考答案');
     expect(stage().textContent).toContain('模型 EV 损失');
     expect(JSON.parse(memory.get(historyKey))[0].action).toBe('过牌');
+    ui.open('hands');
+    expect(layout().children.map(n=>n.className)).toEqual(['rw-p-sidebar','rw-p-body']);
+    expect(arena()).toBeUndefined();
   }finally{
     globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
   }

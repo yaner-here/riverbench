@@ -4,6 +4,8 @@ export const PRACTICE_CSS=`
 /* Trainer layout uses a drill shelf and a centered setup card. Saved Hands
    keeps its existing replay felt and other Practice views keep their layout. */
 .rw-p-layout[data-practice-view=drill]{grid-template-columns:287px minmax(0,1fr);gap:7px;align-items:start}
+.rw-p-layout[data-practice-view=drill]>.rw-p-sidebar{grid-area:1/1}
+.rw-p-layout[data-practice-view=drill]>.rw-p-body{grid-area:1/2}
 .rw-p-layout[data-practice-view=drill]>.rw-p-sidebar{padding:11px;min-height:210px}
 .rw-p-layout[data-practice-view=drill]>.rw-p-body{padding:0 7px 18px;border:0;background:transparent}
 .rw-p-layout[data-practice-view=drill]>.rw-p-body>.rw-p-kicker{padding:0 0 6px}
@@ -22,8 +24,28 @@ export const PRACTICE_CSS=`
 .rw-p-setup-options{width:100%;text-align:center;margin-top:auto}
 .rw-p-setup-options summary{margin:0 auto;cursor:pointer;font-size:13px;width:fit-content;padding:7px 12px;border:1px solid var(--edge,#354344);border-radius:5px}
 .rw-p-setup-options .rw-p-row{justify-content:center}
-@media(max-width:820px){.rw-p-layout[data-practice-view=drill]{grid-template-columns:minmax(0,1fr)}.rw-p-layout[data-practice-view=drill]>.rw-p-sidebar{display:flex;min-height:0}.rw-p-shelf{flex-basis:100%}.rw-p-arena{min-height:0}}
-@media(max-width:600px){.rw-p-arena{padding:8px}.rw-p-stage .rw-p-table{min-height:245px;padding-inline:8px}.rw-p-stage .rw-p-row button{white-space:normal}}
+/* Let the desktop history toolbar occupy unused space above the card, rather
+   than reserving another full row above both columns. */
+@media(min-width:991px){
+  #practice:has(#classicPractice:not([hidden])>.rw-p-layout[data-practice-view=drill]){position:relative;padding-top:7px;margin-inline:-5px -12px}
+  #practice:has(#classicPractice:not([hidden])>.rw-p-layout[data-practice-view=drill])>#practiceTools{position:absolute;inset:7px 12px auto auto;margin:0;z-index:1}
+  .rw-p-layout[data-practice-view=drill]>.rw-p-body{padding-top:13px}
+}
+@media(max-width:820px){
+  .rw-p-layout[data-practice-view=drill]{grid-template-columns:minmax(0,1fr)}
+  .rw-p-layout[data-practice-view=drill]>.rw-p-body{grid-area:1/1}
+  .rw-p-layout[data-practice-view=drill]>.rw-p-sidebar{grid-area:2/1;display:flex;min-height:0}
+  .rw-p-shelf{flex-basis:100%}.rw-p-arena{min-height:0}
+}
+@media(max-width:600px){
+  .rw-p-arena{padding:8px;gap:6px}
+  .rw-p-config>.rw-p-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rw-p-config>.rw-p-row label,.rw-p-config>.rw-p-row select{min-width:0;max-width:100%}
+  .rw-p-stage .rw-p-table{min-height:245px;padding-inline:8px}
+  .rw-p-arena[data-trainer-state=setup] .rw-p-table{order:1;margin-block:10px 0}
+  .rw-p-stage .rw-p-row button,.rw-p-layout[data-practice-view=drill]>.rw-p-sidebar>button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+  .rw-p-stage .rw-p-fact,.rw-p-config p{overflow-wrap:anywhere}
+}
 `;
 const order=['preflop','flop','turn','river'];
 const streetName={preflop:'翻前',flop:'翻牌',turn:'转牌',river:'河牌'};
@@ -499,6 +521,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     configPanel.append(e('h3','Starting spot · 起始局面'));
     const row=e('div',null,'rw-p-row');
     const q=question;
+    arena.setAttribute('data-trainer-state',q?'playing':'setup');
     const fmt=[[ 'instant','作答后立即看'],['manual','手动揭示']];
     const inputs=[
       wrap('起始街道',option(order.map(s=>[s,showStreet(s)]),street,setStreet,'起始街道')),
@@ -735,7 +758,13 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     }
     body.append(rangeGrid,dataTable(['牌型','你的频率','参考频率','差异'],[...cmp.classes].filter(([,g])=>g.user!=null).sort((a,b)=>Math.abs(b[1].delta)-Math.abs(a[1].delta)).map(([h,g])=>[h,pct(g.user),pct(g.freq),(g.delta*100).toFixed(2)+' 个百分点'])));
   }
+  let renderedMode=null;
   function render(){
+    if(mode!==renderedMode){
+      // Put the active task first in DOM/keyboard order on narrow screens.
+      shell.replaceChildren(...(mode==='drill'?[body,sidebar]:[sidebar,body]));
+      renderedMode=mode;
+    }
     shell.setAttribute('data-practice-view',mode);
     sidebar.replaceChildren(e('span','PRACTICE / 训练','rw-p-kicker'),...(mode==='drill'?[renderShelf()]:[]));
     for(const [id,title] of Object.entries(activeMode)){const b=btn(title,()=>{error='';navigate(id);});b.setAttribute('aria-pressed',String(mode===id));sidebar.append(b);}
