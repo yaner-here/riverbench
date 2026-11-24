@@ -1486,6 +1486,38 @@ function renderAnalysis(){
     analysisReview.setOnly(!analysisReview.only());renderAnalysis();$('#analysisOnlyMarked').focus();
   });
   onlyMarked.id='analysisOnlyMarked';onlyMarked.disabled=!all.length||!!reportJump;onlyMarked.hidden=!!reportJump;
+  let bulkControls=null;
+  if(all.length&&!reportJump){
+    const unmarked=cohort.length-review.pending,lastBulk=analysisReview.lastBulk();
+    function redrawReview(target,message){
+      renderAnalysis();
+      ($('#'+target)??$('#analysisOnlyMarked'))?.focus();
+      const status=$('#analysisBulkReviewStatus');if(status)status.textContent=message;
+    }
+    function changeMarked(value){
+      const count=analysisReview.bulk(cohort,value);
+      if(count)redrawReview('analysisUndoBulkReview',value?`已标记 ${count} 手待复盘。`:`已移除 ${count} 手待复盘。`);
+    }
+    const add=btn(`标记 ${unmarked} 手待复盘`,()=>changeMarked(true));
+    add.id='analysisBulkAdd';add.hidden=review.only||!unmarked;
+    const remove=btn(`移除 ${review.pending} 手待复盘`,()=>changeMarked(false));
+    remove.id='analysisBulkRemove';remove.hidden=!review.pending;
+    const undo=btn('撤销上次批量操作',()=>{
+      const undone=analysisReview.undoBulk();
+      if(undone){
+        const after=analysisReview.select(cohort);
+        const target=undone.value?(!after.only&&cohort.length>after.pending?'analysisBulkAdd':'analysisOnlyMarked'):
+          (after.pending?'analysisBulkRemove':'analysisOnlyMarked');
+        redrawReview(target,`已撤销：还原 ${undone.count} 手的待复盘状态。`);
+      }
+    });
+    undo.id='analysisUndoBulkReview';undo.hidden=!lastBulk;
+    const status=e('span',lastBulk?`上次批量${lastBulk.value?'标记':'移除'} ${lastBulk.count} 手，可撤销。`:'','muted');
+    status.id='analysisBulkReviewStatus';status.setAttribute('role','status');status.setAttribute('aria-atomic','true');
+    const actions=flex('toolbar analysis-bulk-review',add,remove,undo);
+    actions.setAttribute('role','group');actions.setAttribute('aria-label','批量待复盘');
+    bulkControls=flex('analysis-bulk-review-panel',e('p',`批量范围：当前筛选及分组的 ${cohort.length} 手，不限表格展示行数。标记只保留在当前导入。`,'muted'),actions,status);
+  }
   const filterBar=flex('analysis-active-filters');
   filterBar.setAttribute('role','group');filterBar.setAttribute('aria-label','当前手牌筛选');
   for(const {field,label} of activeFilters){
@@ -1637,7 +1669,7 @@ function renderAnalysis(){
     })):null;
   replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(uploadNotice?[uploadNotice]:[]),...(groupNotice?[groupNotice]:[]),...(activeFilters.length?[filterBar]:[]),
     flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
-    all.length?renderAnalysisReviewSummary(review):e('span'),
+    all.length?renderAnalysisReviewSummary(review):e('span'),...(bulkControls?[bulkControls]:[]),
     ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);
   if(!hand){replace('#analysisDetail');return;}
   const a=hand.analysis??{}, rows=[];

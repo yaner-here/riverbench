@@ -302,17 +302,35 @@ export function renderAnalysisCsvExport(hands){
 // The review queue belongs to the active in-memory import, never to saved filters.
 export function createAnalysisReviewQueue(){
   const marked=new Set();
-  let only=false;
+  let only=false, lastBulk=null;
+  function setMarked(id,value){if(value)marked.add(id);else marked.delete(id);}
   return {
     has:id=>marked.has(id),
-    toggle(id){if(marked.has(id))marked.delete(id);else marked.add(id);},
+    toggle(id){lastBulk=null;setMarked(id,!marked.has(id));},
+    bulk(hands,value){
+      const changed=[];
+      for(const {id} of hands){
+        if(marked.has(id)===value)continue;
+        setMarked(id,value);changed.push(id);
+      }
+      if(changed.length)lastBulk={ids:changed,value};
+      return changed.length;
+    },
+    lastBulk:()=>lastBulk?{count:lastBulk.ids.length,value:lastBulk.value}:null,
+    undoBulk(){
+      if(!lastBulk)return null;
+      const {ids,value}=lastBulk;
+      lastBulk=null;
+      for(const id of ids)setMarked(id,!value);
+      return {count:ids.length,value};
+    },
     only:()=>only,
     setOnly:value=>{only=Boolean(value);},
     select(hands,applyOnly=true){
       const pending=marked.size?hands.filter(h=>marked.has(h.id)):[];
       return {hands:only&&applyOnly?pending:hands,pending:pending.length,total:marked.size,only:only&&applyOnly};
     },
-    reset(){marked.clear();only=false;},
+    reset(){marked.clear();only=false;lastBulk=null;},
   };
 }
 

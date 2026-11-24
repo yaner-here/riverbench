@@ -64,3 +64,36 @@ test('queue count uses all filtered hands and differentiates excluded markers fr
     else delete globalThis.document;
   }
 });
+
+test('bulk updates include matches past the table cap, preserve out-of-scope marks, and undo only the delta',()=>{
+  const batch=Array.from({length:1004},(_,id)=>({id}));
+  const queue=createAnalysisReviewQueue();
+  queue.toggle(0);queue.toggle(1003);
+  const cohort=batch.slice(0,1002);
+  expect(queue.bulk(cohort,true)).toBe(1001);
+  expect(queue.has(1001)).toBe(true);
+  expect(queue.has(1002)).toBe(false);
+  expect(queue.has(1003)).toBe(true);
+  expect(queue.bulk(cohort,true)).toBe(0);
+  expect(queue.undoBulk()).toEqual({count:1001,value:true});
+  expect(queue.select(batch).total).toBe(2);
+  expect(queue.has(0)).toBe(true);
+  expect(queue.has(1003)).toBe(true);
+});
+
+test('removing a filtered review queue remains reversible even when its visible view becomes empty',()=>{
+  const batch=['outside','inside','unmarked'].map(id=>({id}));
+  const queue=createAnalysisReviewQueue();
+  queue.toggle('outside');queue.toggle('inside');queue.setOnly(true);
+  const cohort=batch.slice(1);
+  expect(queue.bulk(cohort,false)).toBe(1);
+  expect(queue.select(cohort)).toEqual({hands:[],pending:0,total:1,only:true});
+  expect(queue.lastBulk()).toEqual({count:1,value:false});
+  expect(queue.undoBulk()).toEqual({count:1,value:false});
+  expect(queue.select(cohort).hands).toEqual([batch[1]]);
+  queue.bulk(cohort,false);queue.toggle('unmarked');
+  expect(queue.undoBulk()).toBeNull();
+  queue.bulk(batch,false);queue.reset();
+  expect(queue.lastBulk()).toBeNull();
+  expect(queue.select(batch).total).toBe(0);
+});

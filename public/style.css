@@ -328,6 +328,10 @@
 .analysis-hands-search input{width:min(210px,25vw);margin:0}
 .analysis-active-filters,.analysis-hands-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .analysis-hands-summary{justify-content:space-between}
+.analysis-bulk-review-panel{display:grid;gap:4px;margin-block:6px}
+.analysis-bulk-review-panel p{margin:0}
+.analysis-bulk-review button[hidden]{display:none}
+@media(max-width:640px){.analysis-bulk-review button{min-height:44px}}
 .analysis-active-filters{padding:4px 0 8px}
 .analysis-active-filters button{max-width:100%;overflow-wrap:anywhere;text-align:left;background:#23332b;color:var(--mint)}
 .analysis-hands-grid{min-width:0}
