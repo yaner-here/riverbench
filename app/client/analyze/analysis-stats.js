@@ -266,3 +266,30 @@ export function renderAnalysisReportControls(state,onChange){
   }
   return toolbar;
 }
+
+// Two distinct units: one verified net amount per hand, and model opportunity loss per decision.
+export function summarizeAnalysisResults(hands){
+  const net=[],decisions=[];
+  let netBB=null,lossBB=null;
+  for(const hand of hands){
+    const a=hand.analysis??{};
+    if(Number.isFinite(a.resultBB)){
+      net.push({id:hand.id,value:a.resultBB,position:a.position??null,potType:a.potType??null});
+      netBB=(netBB??0)+a.resultBB;
+    }
+    if(a.status!=='graded'||!Array.isArray(a.decisions))continue;
+    for(const d of a.decisions){
+      if(!Number.isFinite(d.loss))continue;
+      decisions.push({id:hand.id,street:d.street??'river',action:d.action,node:d.node,frequency:d.frequency,bestEv:d.bestEv,ev:d.ev,loss:d.loss});
+      lossBB=(lossBB??0)+d.loss;
+    }
+  }
+  decisions.sort((a,b)=>b.loss-a.loss);
+  return {count:hands.length,net,netBB,decisions,lossBB};
+}
+
+export function analysisResultsAvailability(imported,matched,samples){
+  if(!imported)return 'no-import';
+  if(!matched)return 'no-match';
+  return samples?'available':'not-covered';
+}
