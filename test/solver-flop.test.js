@@ -95,6 +95,23 @@ test('opt-in full deck solves both later betting streets with exact branch accou
   expect(r.nodes).toHaveLength(63948);
   expect(r).toMatchObject({runoutCandidates:49,matchups:4,legalRunoutsPerMatchup:{min:1980,max:1980}});
   expect(r.work).toBeLessThan(35e6);
+  const edges=r.nodes.reduce((s,n)=>s+n.actions.length,0);
+  const handActions=r.nodes.reduce((s,n)=>s+(n.kind==='decision'?2*n.actions.length:0),0);
+  const work=(iterations)=>(r.nodes.length+edges+handActions)*4*iterations+4*49*49;
+  expect(r.work).toBe(work(35));
+  expect(work(36)).toBeLessThan(35e6);
+  try {
+    solveFlop({...cfg,iterations:37},{expandedTree:true});
+    throw Error('expected CFR budget refusal');
+  } catch(error){
+    expect(error.code).toBe('FLOP_CFR_BUDGET');
+    expect(error.details).toMatchObject({
+      nodes:r.nodes.length, edges, pairBound:4, pairNodes:r.nodes.length*4, handActions,
+      work:work(37), maxWork:35e6, maxPairNodes:400000, maxHandActions:250000,
+      runoutCandidates:49,iterations:37,
+    });
+    expect(error.details.work).toBeGreaterThan(error.details.maxWork);
+  }
   expect(r.nashConv).toBeGreaterThan(0);
   expect(r.nashConv).toBeLessThan(0.8);
 

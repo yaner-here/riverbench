@@ -86,3 +86,32 @@ test('validates public cards and sizes and bounds large public expansion',()=>{
   const t=buildFlopTree({...small,pot:100000,stack:100000,flopBets:[35000],turnBets:[10000]});
   expect(walk(t,'bet:35000','call','deal:2s','bet:10000','call','deal:2h')).toMatchObject({pot:190000,stack:55000});
 });
+
+test('template preflight matches materialized public counts across bet, raise and all-in closing paths',()=>{
+  const board=cards('2c 7d Jc'), runoutDeck=cards('3c 4d 5h 6s');
+  const x={board,runoutDeck,pot:10,stack:0.6,
+    flopBets:[0.3,0.6],flopRaises:[0.6],flopMaxRaises:1,turnBets:[0.2,0.4],riverBets:[0.1,0.6]};
+  let plan;
+  const tree=buildFlopTree(x,{beforeExpand:p=>{plan=p;}});
+  const counts={nodes:tree.nodes.length,edges:0,decisionEdges:[0,0]};
+  for(const n of tree.nodes){
+    counts.edges+=n.actions.length;
+    if(n.kind==='decision')counts.decisionEdges[n.actor]+=n.actions.length;
+  }
+  expect(plan).toEqual(counts);
+  expect(tree.nodes.some(n=>n.kind==='chance'&&n.stack===0)).toBe(true);
+});
+
+test('public topology limit reports a lower bound without admitting expansion',()=>{
+  let admitted=false;
+  const options={beforeExpand:()=>{admitted=true;}};
+  try {
+    buildFlopTree({board:cards('2c 7d Jc'),pot:10,stack:25,turnBets:[4],riverBets:[5]},options);
+    throw Error('expected topology refusal');
+  } catch(error){
+    expect(error.code).toBe('FLOP_TOPOLOGY_LIMIT');
+    expect(error.details.maxNodes).toBe(32768);
+    expect(error.details.nodesAtLeast).toBeGreaterThan(error.details.maxNodes);
+    expect(admitted).toBe(false);
+  }
+});
