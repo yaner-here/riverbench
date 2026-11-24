@@ -424,6 +424,8 @@ export function enableMatrixKeyboard(
 }
 
 type LocalReportSnapshot = {
+  key?: string;
+  mode?: string;
   street: string;
   board: string;
   pot: number;
@@ -432,6 +434,35 @@ type LocalReportSnapshot = {
   locked?: boolean;
   nodes?: { id: string; frequency?: number | null }[];
 };
+
+const reportBoardSize: Record<string, number> = {preflop:0,flop:3,turn:4,river:5};
+const reportNodes = ['oop','ipAfterCheck','ipFacingBet','oopFacingBet'];
+const reportPositions = ['BTN','UTG','HJ','CO','SB','BB'];
+
+// A legacy summary has no recorded mode. Don't reconstruct it from matching
+// board and bet sizes: its range, position and lock can be different.
+export function reportOrigin(snapshot: LocalReportSnapshot, nodeId: string) {
+  if ((snapshot.mode !== 'cash' && snapshot.mode !== 'custom') ||
+      typeof snapshot.key !== 'string' || snapshot.key.length > 32000 ||
+      !reportNodes.includes(nodeId) || !Object.hasOwn(reportBoardSize,snapshot.street)) return null;
+  try {
+    const cfg=JSON.parse(snapshot.key);
+    if (!cfg || cfg.street !== snapshot.street || cfg.board !== snapshot.board ||
+        cfg.pot !== snapshot.pot || cfg.bet !== snapshot.bet ||
+        ![cfg.pot,cfg.stack,cfg.bet].every(v=>typeof v==='number'&&Number.isFinite(v)&&v>0) ||
+        !Number.isInteger(cfg.iterations) || !reportPositions.includes(cfg.position) ||
+        ![cfg.oop,cfg.ip].every(v=>typeof v==='string'&&v.trim())) return null;
+    const board=cfg.board?cfg.board.split(' '):[];
+    if(board.length!==reportBoardSize[cfg.street]||new Set(board).size!==board.length||
+       !board.every((c:string)=>/^[2-9TJQKA][cdhs]$/.test(c)))return null;
+    if(cfg.street==='river'){
+      if(cfg.lock!==null&&(!cfg.lock||!reportNodes.includes(cfg.lock.node)||
+        !Number.isFinite(cfg.lock.freq)||cfg.lock.freq<0||cfg.lock.freq>1||snapshot.mode==='cash'))return null;
+      if(!!cfg.lock!==(snapshot.locked===true))return null;
+    }else if(cfg.samples!==48||cfg.lock!=null||snapshot.locked===true)return null;
+    return {mode:snapshot.mode,nodeId,cfg,key:snapshot.key};
+  } catch { return null; }
+}
 
 // Browser snapshots are not a solved board universe; keep this an equal-weight view.
 export function localReportRows(
@@ -448,6 +479,7 @@ export function localReportRows(
     return [{
       board: snapshot.board, pot: snapshot.pot, bet: snapshot.bet, frequency,
       nashConv: snapshot.nashConv ?? null, locked: snapshot.locked === true,
+      origin: reportOrigin(snapshot,nodeId),
     }];
   });
   const normalize=(value: string)=>value.trim().toLowerCase().replace(/\s+/g,'');

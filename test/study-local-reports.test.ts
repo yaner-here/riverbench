@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {localReportRows} from '../app/client/study/tree-study';
+import {localReportRows,reportOrigin} from '../app/client/study/tree-study';
 
 const snapshots=[
   {street:'flop',board:'As Kd 7c',pot:10,bet:2,locked:true,nodes:[{id:'r',frequency:0}]},
@@ -18,9 +18,69 @@ test('local Report filters and equal-weight mean share the exact scoped result',
   const filtered=localReportRows(snapshots,'flop','r',{board:'  AS   kd ',bet:2});
   expect(filtered.count).toBe(3);
   expect(filtered.sizes).toEqual([2,4]);
-  expect(filtered.rows).toEqual([{board:'As Kd 7c',pot:10,bet:2,locked:true,nashConv:null,frequency:0}]);
+  expect(filtered.rows).toEqual([{board:'As Kd 7c',pot:10,bet:2,locked:true,nashConv:null,frequency:0,origin:null}]);
   expect(filtered.mean).toBe(0);
   expect(localReportRows(snapshots,'flop','r',{board:'2h'}).mean).toBeNull();
   expect(localReportRows(snapshots,'river','r')).toEqual({count:0,sizes:[],rows:[],mean:null});
   expect(localReportRows(snapshots,'flop','other').rows.map(r=>r.frequency)).toEqual([.9,.7]);
+});
+
+
+const exact={street:'river',board:'As Kd 7c Td 2s',stack:50,pot:11,bet:7,iterations:160,
+  position:'CO',oop:'JJ,77:0.2',ip:'AQs',lock:{node:'oop',freq:.65}};
+const source={street:exact.street,board:exact.board,pot:11,bet:7,locked:true,
+  mode:'custom',key:JSON.stringify(exact),nodes:[{id:'ipAfterCheck',frequency:.35}]};
+
+test('report reopens the exact original settings and node without inferring them from board or bet',()=>{
+  const old={...source,mode:undefined};
+  const other={...source,key:JSON.stringify({...exact,stack:101,ip:'TT'})};
+  const {rows,mean}=localReportRows([source,old,other],'river','ipAfterCheck',{board:'as kd'});
+  expect(rows.map(x=>x.origin?.cfg.stack??null)).toEqual([101,null,50]);
+  expect(rows[2].origin).toEqual({mode:'custom',nodeId:'ipAfterCheck',cfg:exact,key:source.key});
+  expect(mean).toBeCloseTo(.35);
+  expect(reportOrigin({...source,mode:'cash'},'oop')).toBeNull();
+  expect(reportOrigin({...source,board:'As Kd 7c Td 3s'},'oop')).toBeNull();
+  expect(reportOrigin({...source,key:JSON.stringify({...exact,board:'As As 7c Td 2s'}),board:'As As 7c Td 2s'},'oop')).toBeNull();
+  expect(reportOrigin({...source,locked:false},'oop')).toBeNull();
+  expect(reportOrigin(source,'terminal')).toBeNull();
+});
+
+test('report row click uses the archived configuration, restores focus and refuses stale completions',async()=>{
+  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const helper=js.slice(js.indexOf('async function reopenReport('),js.indexOf('function reportPane('));
+  const setup=new Function(`
+    let navEpoch=5,run=10,studyRoute='reports',reopenSequence=0,reopeningButton=null;
+    const study={};const defaults={board:'4h 5s 6d 7c 8h',lockFreq:39};
+    const fields=['board','pot','stack','bet','iterations','position','oop','ip','lock','lockFreq'];
+    const solver={elements:Object.fromEntries(fields.map(k=>[k,{value:null}]))};
+    const deferred=[],calls=[],focus=[];
+    const cache=new Map();
+    const page=(view,sub)=>{navEpoch++;studyRoute=sub;calls.push([view,sub]);};
+    const loadStudy=async result=>{run++;calls.push(result);};
+    const api=(path,cfg)=>new Promise(resolve=>deferred.push({path,cfg,resolve}));
+    const preset={};
+    const $=s=>s==='#preset'?preset:{focus:()=>focus.push(s)};
+    ${helper}
+    return {reopenReport, deferred,calls,focus,study,solver,preset,navigate:()=>navEpoch++};
+  `);
+  const makeButton=()=>({isConnected:true,setAttribute(){},removeAttribute(){},focus(){}});
+  const o=setup();
+  const old=o.reopenReport(reportOrigin(source,'ipAfterCheck'),makeButton(),{});
+  const newCfg={...exact,stack:99};
+  const next=o.reopenReport(reportOrigin({...source,key:JSON.stringify(newCfg)},'oop'),makeButton(),{});
+  expect(o.deferred[1].path).toBe('solve');
+  expect(o.deferred[1].cfg).toEqual(newCfg);
+  o.deferred[0].resolve({nodes:[{id:'ipAfterCheck'}]});await old;
+  expect(o.calls).toEqual([]);
+  const solution={nodes:[{id:'oop'}]};
+  o.deferred[1].resolve(solution);await next;
+  expect(o.study).toMatchObject({mode:'custom',street:'river',nodeId:'oop',tab:'strategy'});
+  expect(o.solver.elements.stack.value).toBe(99);
+  expect(o.solver.elements.lockFreq.value).toBe(65);
+  expect(o.calls).toEqual([['study','study'],solution]);
+  expect(o.focus).toEqual(['#actionRail [aria-pressed="true"]']);
+  const cancelled=setup(),wait=cancelled.reopenReport(reportOrigin(source,'ipAfterCheck'),makeButton(),{});
+  cancelled.navigate();
+  cancelled.deferred[0].resolve({nodes:[{id:'ipAfterCheck'}]});await wait;
+  expect(cancelled.calls).toEqual([]);
 });
