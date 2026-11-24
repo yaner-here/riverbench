@@ -341,3 +341,39 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
   seedForm(true);clear();
   return {open(){if(!pulled&&!solution&&!dirty){pulled=true;seedForm(false);}render();}};
 }
+
+type MatrixCursor = { index: number };
+
+/** Native buttons keep Enter/Space activation; arrows only move the tab stop. */
+export function enableMatrixKeyboard(
+  cells: readonly HTMLButtonElement[],
+  columns: number,
+  cursor: MatrixCursor,
+  choose: (index: number) => void,
+) {
+  if(!cells.length)return;
+  cursor.index=Math.min(cells.length-1,Math.max(0,cursor.index));
+  const moveTabStop=(next:number)=>{
+    cells[cursor.index].tabIndex=-1;
+    cursor.index=next;
+    cells[next].tabIndex=0;
+  };
+  cells.forEach((cell,index)=>{
+    cell.tabIndex=index===cursor.index?0:-1;
+    cell.onfocus=()=>moveTabStop(index);
+    cell.onclick=()=>{moveTabStop(index);choose(index);};
+    cell.onkeydown=event=>{
+      if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+      let next=index;
+      switch(event.key){
+      case 'ArrowLeft': if(index%columns)next--;break;
+      case 'ArrowRight': if(index%columns<columns-1&&index+1<cells.length)next++;break;
+      case 'ArrowUp': if(index>=columns)next-=columns;break;
+      case 'ArrowDown': if(index+columns<cells.length)next+=columns;break;
+      default: return;
+      }
+      event.preventDefault();
+      if(next!==index){moveTabStop(next);cells[next].focus();}
+    };
+  });
+}

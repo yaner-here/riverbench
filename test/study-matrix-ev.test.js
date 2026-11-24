@@ -8,7 +8,7 @@ import {turnPosterior} from '../src/turn-posterior.js';
 import {solveTree} from '../src/solver-tree.js';
 import {cards,cardText,grid} from '../src/poker.js';
 import {mountTurnStudy} from '../app/client/study/turn-study.js';
-import {aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy} from '../app/client/study/tree-study.ts';
+import {enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy} from '../app/client/study/tree-study.ts';
 
 const dir=await mkdtemp(join(tmpdir(),'rw-study-matrix-'));
 let sampledSessionPosterior;
@@ -159,3 +159,48 @@ test('joint Study loads the real posterior and passes a sampled private pair at 
   expect(practice.posterior.sampled).toMatchObject({oop:'AhKh',ip:'QsJs'});
   expect(await practice.drawPosterior()).toEqual(practice.posterior);
 }));
+
+
+test('classic Strategy matrix keeps one tab stop, moves by row without choosing, and preserves the cursor on rerender',()=>{
+  const cursor={index:0}, selections=[];
+  let focused;
+  const makeCells=()=>Array.from({length:169},()=>({
+    focus(){focused=this;this.onfocus();},
+  }));
+  let cells=makeCells();
+  const bind=()=>enableMatrixKeyboard(cells,13,cursor,i=>selections.push(grid[i]));
+  const tabStops=()=>cells.map((cell,i)=>cell.tabIndex===0?i:-1).filter(i=>i>=0);
+  const press=(key,overrides={})=>{
+    let prevented=false;
+    cells[cursor.index].onkeydown({key,preventDefault(){prevented=true;},...overrides});
+    return prevented;
+  };
+  bind();
+  expect(tabStops()).toEqual([0]);
+  expect(press('ArrowLeft')).toBe(true);
+  expect(press('ArrowUp')).toBe(true);
+  expect(tabStops()).toEqual([0]);
+  expect(press('ArrowRight')).toBe(true);
+  expect(focused).toBe(cells[1]);
+  expect(press('ArrowDown')).toBe(true);
+  expect(focused).toBe(cells[14]);
+  expect(tabStops()).toEqual([14]);
+  expect(selections).toEqual([]);
+  expect(press('ArrowUp',{altKey:true})).toBe(false);
+  expect(press('Enter')).toBe(false);
+  expect(press(' ')).toBe(false);
+  cells[14].onclick(); // Native Enter/Space dispatch this same activation.
+  expect(selections).toEqual([grid[14]]);
+  cells=makeCells();
+  bind();
+  expect(tabStops()).toEqual([14]);
+  cells[25].focus(); // Rightmost cell of the second row: no wrap to the third.
+  expect(press('ArrowRight')).toBe(true);
+  expect(tabStops()).toEqual([25]);
+  cells[168].focus();
+  expect(press('ArrowDown')).toBe(true);
+  expect(tabStops()).toEqual([168]);
+  cells[22].onclick(); // Pointer activation takes over the next matrix tab stop.
+  expect(tabStops()).toEqual([22]);
+  expect(selections).toEqual([grid[14],grid[22]]);
+});

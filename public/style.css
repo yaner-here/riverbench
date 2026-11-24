@@ -114,3 +114,9 @@
   }
   #studyClassic[data-compact-matrix] .study-inline-actions { display: none; }
 }
+
+.matrix[data-keyboard-matrix] .cell:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: -2px;
+  z-index: 3;
+}

@@ -4,7 +4,7 @@ import {analysisGroupHands,analysisFilterDefaults,createAnalysisStats,matchAnaly
 import {createAnalysisUploads} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {mountPractice} from '/practice.js';
-import {mountTreeStudy} from '/assets/app/client/study/tree-study.ts';
+import {enableMatrixKeyboard,mountTreeStudy} from '/assets/app/client/study/tree-study.ts';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
 import {mountFlopStudy} from '/assets/app/client/study/flop-study.ts';
@@ -52,6 +52,7 @@ async function api(route,params){
 const solver=$('#solver');
 const defaults=Object.fromEntries(new FormData(solver));
 const study={street:'preflop',nodeId:'oop',result:null,config:null,tab:'strategy',detail:'overview',subset:'hands',chosen:null,search:'',mode:'cash',busy:false,paint:'none',weight:1,route:{},terminal:'',mounted:false};
+const matrixCursor={index:0};
 const samplePostflop={flop:{pot:5.5,bet:2.25},turn:{pot:10,bet:5.5},river:{pot:20,bet:15}};
 const cache=new Map(), stored=get('rw-v2-reports');
 function getNode(){return study.result?.nodes.find(a=>a.id===study.nodeId)??null;}
@@ -279,24 +280,34 @@ function studyMatrix(n,variant){
   const input=rangeStats(solver.elements[source].value,study.config.board);
   const activeRange=variant==='ranges'?rangeStats(study.mode==='cash'?study.config[source]:solver.elements[source].value,study.config.board):null;
   box.setAttribute('aria-label','169 格范围与策略矩阵');
+  const choose=hand=>{
+    if(study.paint!=='none'){
+      const field=solver.elements[study.paint];
+      field.value+=(field.value.trim()?', ':'')+hand+':'+study.weight;
+      status('#studyStatus','范围已经编辑，应用局面参数后会重算。');
+    }
+    study.chosen=study.chosen===hand?null:hand;renderStudy();
+  };
+  const cells=[];
   for(const hand of grid){
     const b=by.get(hand), f=b?.weight?b.pos/b.weight:null, r=activeRange?.get(hand);
-    const x=btn(hand,()=>{
-      if(study.paint!=='none'){
-        const field=solver.elements[study.paint];
-        field.value+=(field.value.trim()?', ':'')+hand+':'+study.weight;
-        status('#studyStatus','范围已经编辑，应用局面参数后会重算。');
-      }
-      study.chosen=study.chosen===hand?null:hand;renderStudy();
-    },'cell'+((variant==='ranges'?!r:f==null)?' empty':''));
+    const x=btn(hand,()=>choose(hand),'cell'+((variant==='ranges'?!r:f==null)?' empty':''));
     x.dataset.paint=String(study.paint!=='none'&&input.has(hand));
     aria(x,study.chosen===hand);x.title=variant==='ranges'?hand+' · '+(r?.n??0)+' 组':hand+' · '+pct(f);
     if(variant==='ranges'&&r)x.style.background=`linear-gradient(90deg,#3e8b69 ${r.w/r.n*100}%,#29342e ${r.w/r.n*100}%)`;
     else if(f!=null&&variant==='strategy')x.style.background=colored(f,color);
     if(r||b?.weight)x.append(e('small',variant==='ranges'?(r?.n??''):(f==null?'':Math.round(f*100))));
+    if(variant==='strategy')x.setAttribute('aria-controls','detailBody');
+    cells.push(x);
     box.append(x);
   }
-  if(variant==='strategy')return box;
+  if(variant==='strategy'){
+    box.setAttribute('role','group');
+    box.setAttribute('aria-description','方向键移动，Enter 或空格选择底牌并更新详情。');
+    box.setAttribute('data-keyboard-matrix','');
+    enableMatrixKeyboard(cells,13,matrixCursor,index=>choose(grid[index]));
+    return box;
+  }
   const chooser=e('select');
   for(const [x,label] of [['none','查看：当前行动玩家'],['oop','编辑：OOP'],['ip','编辑：IP']]){
     const o=e('option',label);o.value=x;o.selected=x===study.paint;chooser.append(o);
@@ -382,6 +393,7 @@ function showDetail(n){
   return [summary,flex('study-inline-actions',...studyActionBreakdown(n)),controls,...content];
 }
 function renderStudy(){
+  const hadMatrixFocus=!!$('#studyBody [data-keyboard-matrix] .cell:focus');
   const compact=study.mode==='cash'&&study.street==='preflop'&&study.tab==='strategy';
   $('#studyClassic').toggleAttribute('data-compact-matrix',compact);
   renderRail();
@@ -394,6 +406,7 @@ function renderStudy(){
   if(!node){replace('#studyBody',e('p',study.busy?'正在计算策略…':'当前局面暂无策略。','muted'));replace('#detailBody',e('p','完成计算后显示当前节点的动作频率和组合同类数据。','muted'));return;}
   replace('#studyBody',study.tab==='strategy'||study.tab==='ranges'?studyMatrix(node,study.tab):study.tab==='breakdown'?breakdown(node):reportPane(node));
   replace('#detailBody',...showDetail(node));
+  if(hadMatrixFocus)$('#studyBody [data-keyboard-matrix] .cell[tabindex="0"]')?.focus({preventScroll:true});
 }
 
 const planKey='rw-v3-study-plans', analysisLedgerKey='rw-v3-import-log';
