@@ -123,6 +123,21 @@ ${PRACTICE_STATS_CSS}
 .rw-p-shelf-body{display:grid;min-width:0;gap:4px}.rw-p-shelf-body p{margin:0}.rw-p-shelf-body .rw-p-shelf-create{justify-self:center}
 .rw-p-arena{display:grid;grid-template-rows:1fr;gap:12px;width:min(784px,100%);margin:0 auto;padding:14px 16px;background:#121212;border:1px solid #303030;border-radius:10px;min-height:643px;scroll-margin-top:54px}
 .rw-p-config,.rw-p-stage{min-width:0}
+.rw-p-arena[data-trainer-state=playing]{grid-template-columns:44px minmax(0,1fr)}
+.rw-p-trainer-tools{display:flex;flex-direction:column;gap:6px;align-items:center}
+.rw-p-trainer-tools .rw-p-icon{position:relative;display:grid;place-items:center;width:44px;height:44px;min-width:44px;padding:0;font:500 21px/1 system-ui,sans-serif;background:#1c1c1c;border:1px solid #383838;border-radius:7px;color:#ddd}
+.rw-p-trainer-tools .rw-p-icon[aria-expanded=true]{border-color:#a6e184;color:#d9efcd}
+.rw-p-trainer-tools .rw-p-icon:focus-visible{outline:2px solid #a6e184;outline-offset:2px}
+.rw-p-trainer-tools .rw-p-icon::before{content:attr(data-glyph)}
+.rw-p-icon-text{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.rw-p-trainer-context{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;font-size:12px;color:#c5c5c5;min-height:32px}
+.rw-p-trainer-context strong,.rw-p-trainer-context span{padding:4px 8px;background:#202020;border:1px solid #373737;border-radius:5px}
+.rw-p-trainer-context strong{color:#eee}
+.rw-p-active-settings:not([hidden]){display:grid;justify-items:center;gap:12px;margin-top:12px;padding:12px;border:1px solid #373737;border-radius:7px}
+@media(max-width:600px){
+  .rw-p-arena[data-trainer-state=playing]{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+  .rw-p-trainer-tools{flex-direction:row}
+}
 .rw-p-config{max-width:544px;width:100%;align-self:center;text-align:center}
 .rw-p-config .rw-p-row{margin:8px 0}
 .rw-p-stage{display:flex;flex-direction:column;align-items:stretch}
@@ -152,6 +167,7 @@ ${PRACTICE_STATS_CSS}
 .rw-p-trainer-seat[data-seat=opponent]{top:0}
 .rw-p-trainer-seat[data-seat=hero]{top:100%}
 @media(min-width:601px){
+  .rw-p-arena[data-trainer-state=setup] .rw-p-trainer-felt{margin-top:49px}
   .rw-p-arena[data-trainer-state=playing] .rw-p-trainer-seat[data-seat=opponent]{left:30%;top:4%}
   .rw-p-arena[data-trainer-state=playing] .rw-p-trainer-seat[data-seat=hero]{left:70%;top:96%}
 }
@@ -171,6 +187,7 @@ ${PRACTICE_STATS_CSS}
   min-height:44px;width:100%;padding:8px 5px;white-space:normal;overflow-wrap:anywhere;
   font-weight:750;border:1px solid transparent;background:#4a4a4a;color:#fff;
 }
+@media(min-width:601px){.rw-p-arena[data-trainer-state=playing] .rw-p-action-bar button{min-height:58px}}
 .rw-p-stage .rw-p-action-bar button[data-action-tone=fold]{background:#2d659b}
 .rw-p-stage .rw-p-action-bar button[data-action-tone=passive]{background:#286943}
 .rw-p-stage .rw-p-action-bar button[data-action-tone=aggressive]{background:#9a393d}
@@ -962,6 +979,7 @@ function drillSnapshot({tags,...recipe}){return structuredClone(recipe);}
 export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key],trainingRoll=rollPracticeRng}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
+  let activeSettings=false;
   let run=null,streetPreference=false,showRng=readPracticeRng(),trainerBoard='',trainerHero='';
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null;
@@ -1017,7 +1035,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed,customHero:advance?prior.customHero:!!fixedHero};
       if(advance){street=target;nodeID=targetNode;trainerBoard=trainerHero='';}
     }catch(err){if(token===epoch)error=err.message;}
-    finally{if(token===epoch){busy=false;if(!error&&question)extraSetup=false;render();if(!error&&question)focusTrainerDecision();}}
+    finally{if(token===epoch){busy=false;if(!error&&question)extraSetup=activeSettings=false;render();if(!error&&question)focusTrainerDecision();}}
   }
   function drawTree(){
     clearQuestion();
@@ -1053,7 +1071,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(!store(historyKey,sessions))error='浏览器存储不可用，记录仅保留在本页。';
     render();
   }
-  function clearQuestion(){++epoch;busy=false;question=null;error='';}
+  function clearQuestion(){++epoch;busy=false;activeSettings=false;question=null;error='';}
   function setStreet(value){treeContext=studyContext=null;streetPreference=true;street=value;trainerBoard=trainerHero='';clearQuestion();render();}
   function setNode(value){treeContext=studyContext=null;nodeID=value;clearQuestion();render();}
   function usePreset(p){
@@ -1160,6 +1178,18 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     // Trainer samples the hero only; a facedown opponent is never a sampled card pair.
     table.append(seat('opponent',heroIP?'OOP':'IP','对手 · 底牌隐藏',boxCards([],2)),center,
       seat('hero',heroIP?'IP':'OOP',q?'你的手牌 · '+q.node.title:'你的手牌',q?boxCards(cards(q.hand.combo).map(i=>deck[i]),0,true):boxCards([],2)));
+    if(q){
+      const context=e('div',null,'rw-p-trainer-context');
+      context.setAttribute('role','group');context.setAttribute('aria-label','当前决策');
+      context.append(e('strong',showStreet(q.street)));
+      for(const action of q.origin?.path??[]){
+        const [type,size]=action.key.split(':');
+        const title=({check:'过牌',fold:'弃牌',call:'跟注',bet:'下注',raise:'加注到',deal:'发牌'})[type];
+        if(title)context.append(e('span',size?title+' '+size+(type==='deal'?'':' BB'):title));
+      }
+      context.append(e('span','当前节点：'+q.node.title));
+      stage.append(context);
+    }
     stage.append(table);
     if(q){
       const acts=e('div',null,'rw-p-action-bar');
@@ -1188,18 +1218,41 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     }
     const actions=e('div',null,'rw-p-row rw-p-setup-actions');
     const start=btn(busy?'求解中…':q?'重新抽题':'抽一题',()=>draw(),'rw-cta');start.disabled=busy;
-    actions.append(start);
+    if(!q)actions.append(start);
     if(q?.choice&&!q.tree&&q.choice.key!=='fold'&&q.street!=='river'){
       const next=btn('下一街：'+showStreet(order[order.indexOf(q.street)+1]),()=>draw({advance:true}));
       next.disabled=busy;actions.append(next);
     }
     if(q?.choice?.key==='fold')actions.append(e('span','弃牌后本练习结束。','rw-p-note'));
+    const settingsActions=q?e('div',null,'rw-p-row rw-p-setup-actions'):actions;
     if(!treeContext&&!studyContext){
       saveSetup=btn('保存当前训练设置',()=>{createPreset({renderNow:false});navigate('presets');});
-      saveSetup.disabled=!saveSetupAllowed();actions.append(saveSetup);
-      if(customHeroAvailable||q?.customBoard||q?.customHero)actions.append(e('p','指定公共牌或手牌仅用于当前练习。要保存常规设置，请清空后重新抽题。','rw-p-note'));
+      saveSetup.disabled=!saveSetupAllowed();settingsActions.append(saveSetup);
+      if(customHeroAvailable||q?.customBoard||q?.customHero)settingsActions.append(e('p','指定公共牌或手牌仅用于当前练习。要保存常规设置，请清空后重新抽题。','rw-p-note'));
     }
-    stage.append(configPanel,options,actions);
+    if(q){
+      const rail=e('div',null,'rw-p-trainer-tools');
+      rail.setAttribute('role','group');rail.setAttribute('aria-label','当前决策工具');
+      const panel=e('div',null,'rw-p-active-settings');
+      panel.id='trainer-active-settings';panel.hidden=!activeSettings;
+      panel.setAttribute('role','region');panel.setAttribute('aria-label','训练设置');
+      panel.append(configPanel,options,settingsActions);
+      const icon=(button,glyph,label)=>{
+        button.className='rw-p-icon';button.title=label;button.setAttribute('aria-label',label);
+        button.setAttribute('data-glyph',glyph);
+        button.textContent='';button.append(e('span',label,'rw-p-icon-text'));
+        return button;
+      };
+      const toggle=icon(btn('训练设置',()=>{activeSettings=!activeSettings;panel.hidden=!activeSettings;
+        toggle.setAttribute('aria-expanded',String(activeSettings));
+        if(activeSettings)panel.scrollIntoView?.({block:'nearest'});
+      }),'⚙','训练设置');
+      toggle.setAttribute('aria-controls',panel.id);toggle.setAttribute('aria-expanded',String(activeSettings));
+      rail.append(icon(start,'↻',busy?'求解中…':'重新抽题'),toggle);
+      arena.append(rail);
+      if(actions.children.length)stage.append(actions);
+      stage.append(panel);
+    }else stage.append(configPanel,options,actions);
     arena.append(stage);body.append(arena);
   }
   function updatePresets(updated){

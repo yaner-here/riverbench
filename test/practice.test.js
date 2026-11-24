@@ -720,6 +720,8 @@ test('multi-size river training persists the public recipe and exact paths/actio
     const withPrivateFields={...solution,cfg:{...solution.cfg,opponentCards:'2s2d'}};
     ui.fromTree({node:n,solution:withPrivateFields});
     expect(root.textContent).toContain('r.1');
+    const context=find(root,n=>n.attrs['aria-label']==='当前决策');
+    expect(context.children.map(n=>n.textContent)).toEqual(['河牌','下注 6.25 BB','当前节点：'+normalizePracticeTree(n).title]);
     await press(root,'重新抽题');
     press(root,'加注到 24');
     const saved=JSON.parse(storage.get(history))[0];
@@ -852,6 +854,19 @@ test('trainer separates real setup controls from action stage without changing m
     await press(root,'抽一题');
     expect(solves).toBe(1);
     expect(arena().attrs['data-trainer-state']).toBe('playing');
+    const decisions=find(stage(),n=>n.attrs['aria-label']==='当前决策');
+    expect(decisions.children.map(n=>n.textContent)).toEqual(['河牌','当前节点：OOP 首次行动']);
+    const tools=find(arena(),n=>n.attrs['aria-label']==='当前决策工具');
+    const settings=tools.children[1],activePanel=find(arena(),n=>n.id==='trainer-active-settings');
+    expect(tools.children.map(n=>n.attrs['aria-label'])).toEqual(['重新抽题','训练设置']);
+    expect(activePanel.hidden).toBe(true);
+    expect(settings.attrs['aria-controls']).toBe(activePanel.id);
+    press(tools,'训练设置');
+    expect(activePanel.hidden).toBe(false);
+    expect(settings.attrs['aria-expanded']).toBe('true');
+    expect(activePanel.textContent).toContain('起始街道');
+    press(tools,'训练设置');
+    expect(activePanel.hidden).toBe(true);
     expect(stage().textContent).toContain('底池 18 BB');
     expect(seat('hero').attrs['data-turn']).toBe('true');
     expect(seat('hero').textContent).toContain('OOP');
