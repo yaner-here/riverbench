@@ -131,6 +131,9 @@ ${PRACTICE_STATS_CSS}
 .rw-p-setup-options{width:100%;text-align:center;margin-top:auto}
 .rw-p-setup-options summary{margin:0 auto;cursor:pointer;font-size:13px;width:fit-content;padding:7px 12px;border:1px solid var(--edge,#354344);border-radius:5px}
 .rw-p-setup-options .rw-p-row{justify-content:center}
+.rw-p-rng-setting{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 7px;cursor:pointer}
+.rw-p-rng-setting input{margin:0;flex:none;width:18px;height:18px}
+.rw-p-rng-roll{font-variant-numeric:tabular-nums}
 /* Let the desktop history toolbar occupy unused space above the card, rather
    than reserving another full row above both columns. */
 @media(min-width:991px){
@@ -824,11 +827,22 @@ export function prepareDrillImport(json,current){
   }
   return {added,duplicates,sameName,noRoom};
 }
+const practiceRngKey='rw-v1-trainer-show-rng';
+function readPracticeRng(){
+  try{return localStorage.getItem(practiceRngKey)==='true';}catch{return false;}
+}
+function rollPracticeRng(){
+  // Separate from card dealing/strategy sampling. Reject the last 56 of 256
+  // outcomes so each printed number has exactly the same probability.
+  const sample=new Uint8Array(1);
+  do{globalThis.crypto.getRandomValues(sample);}while(sample[0]>=200);
+  return sample[0]%100+1;
+}
 const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
-export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key]}){
+export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key],trainingRoll=rollPracticeRng}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
-  let run=null,streetPreference=false;
+  let run=null,streetPreference=false,showRng=readPracticeRng();
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null;
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
@@ -948,7 +962,18 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const extra=e('div',null,'rw-p-row');
     extra.append(wrap('反馈',option(fmt,feedback,val=>{feedback=val;extraSetup=true;render();},'反馈方式')));
     extra.querySelector('select').disabled=busy;
-    options.append(e('summary','All settings · 全部设置'),extra);
+    const rng=e('input');rng.type='checkbox';rng.checked=showRng;
+    const rngToggle=wrap('显示随机数（1–100）',rng);rngToggle.className='rw-p-rng-setting';
+    rng.setAttribute('aria-describedby','trainer-rng-help');
+    const rngHelp=e('p','每个决策最多生成一次，只用于练习混合策略，不影响 EV 评分。','rw-p-note');rngHelp.id='trainer-rng-help';
+    const rngRoll=e('span',null,'rw-p-fact rw-p-rng-roll');rngRoll.setAttribute('role','status');
+    const renderRoll=()=>{
+      rngRoll.hidden=!q||!showRng;
+      if(q&&showRng)rngRoll.textContent='随机数 '+(q.rngRoll??=trainingRoll());
+    };
+    rng.onchange=()=>{showRng=rng.checked;store(practiceRngKey,showRng);renderRoll();};
+    renderRoll();extra.append(rngToggle);
+    options.append(e('summary','All settings · 全部设置'),extra,rngHelp);
     if(treeContext)configPanel.append(e('p','当前题源：'+(treeContext.origin?.kind==='custom-turn-river-v1'?'转河联合求解':'自定义河牌下注树')+' / '+(treeContext.node?.title??'无效节点')+(treeContext.origin?' / '+treeContext.origin.nodeId:'')+'。按重新抽题会留在同一节点。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(studyContext)configPanel.append(e('p','当前题源：Study 自定义河牌 / '+studyContext.node.title+'。重新抽题仍使用原解。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(preset)configPanel.append(e('p','已加载训练预设：'+preset.name,'rw-p-note'));
@@ -964,7 +989,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       active.append(e('span',showStreet(q.street),'rw-p-fact'),e('span',(q.joint?jointModel:q.tree?'多尺寸河牌 CFR':modelLabel(q.street)),'rw-p-fact'));
       if(q.joint||q.street==='river')active.append(e('span','NashConv '+ev(q.data.nashConv)+' · '+q.data.iterations+' 次','rw-p-fact'));
       if(!q.joint&&q.street!=='river')active.append(e('span','频率与 EV 是启发式参考，不代表均衡','rw-p-warning'));
-      stage.append(active);
+      active.append(rngRoll);stage.append(active);
       const acts=e('div',null,'rw-p-row');
       q.node.actions.forEach((label,i)=>{
         const choice=btn(label,()=>answer(i),q.choice?.i===i?'active':'');

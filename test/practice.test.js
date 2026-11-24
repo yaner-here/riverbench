@@ -1006,3 +1006,37 @@ test('Range Builder pins suit combinations; unit weights, class fallback and und
     expect(root.textContent).toContain('2/3 组合');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('optional Trainer RNG stays stable through display toggles and grading but rolls for a new decision',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
+  const mem=new Map();
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const cfg={board:'As Kd 7c 4h 2s',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc'};
+  const solution=solve(cfg);
+  const root=new Node('main');
+  let rolls=0;
+  const cb=()=>find(root,n=>n.tag==='input'&&n.type==='checkbox');
+  const show=checked=>{const c=cb();c.checked=checked;c.onchange();};
+  const chip=()=>find(root,n=>n.className==='rw-p-fact rw-p-rng-roll');
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'river',config:cfg}),api:async()=>solution,trainingRoll:()=>++rolls===1?1:100});
+    ui.fromStudy();
+    expect(cb().checked).toBe(false);
+    await press(root,'抽一题');
+    expect(chip().hidden).toBe(true);expect(rolls).toBe(0);
+    show(true);expect(chip().hidden).toBe(false);expect(chip().textContent).toBe('随机数 1');
+    show(false);expect(chip().hidden).toBe(true);
+    show(true);expect(chip().textContent).toBe('随机数 1');expect(rolls).toBe(1);
+    press(root,'过牌');
+    const node=solution.nodes.find(n=>n.id==='oop');
+    const expected=gradePracticeChoice(node,node.hands.find(h=>h.reach>0),0).loss;
+    const [entry]=JSON.parse(mem.get('rw-v02-drill-history'));
+    expect(entry.loss).toBe(expected);expect(entry).not.toHaveProperty('rngRoll');
+    expect(chip().textContent).toBe('随机数 1');expect(rolls).toBe(1);
+    await press(root,'重新抽题');
+    expect(chip().textContent).toBe('随机数 100');expect(rolls).toBe(2);
+    const restored=new Node('main');mountPractice(restored,{});
+    expect(find(restored,n=>n.tag==='input'&&n.type==='checkbox').checked).toBe(true);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
