@@ -115,3 +115,67 @@ test('public topology limit reports a lower bound without admitting expansion',(
     expect(admitted).toBe(false);
   }
 });
+
+// Independent path enumeration in integer chips. No materialized tree,
+// template cache, or production chance/raise helpers are used by this oracle.
+function enumerateSmallFlop(config,stack,cardCount){
+  const totals={nodes:0,edges:0,decisionEdges:[0,0]};
+  function close(street,remaining,available){
+    totals.nodes++;
+    if(street===2)return;
+    for(let card=0;card<available;card++){
+      totals.edges++;
+      begin(street+1,remaining,available-1);
+    }
+  }
+  function begin(street,remaining,available){
+    if(remaining===0){close(street,0,available);return;}
+    const [bets,raises,raiseCap]=config[street];
+    const sizes=xs=>Array.from(new Set(xs.map(x=>Math.min(x,remaining))));
+    function action(actor,fn){
+      totals.edges++;
+      totals.decisionEdges[actor]++;
+      fn();
+    }
+    function turn(actor,own,other,priorCheck,lastFull,raisesUsed){
+      totals.nodes++;
+      if(own===other){
+        action(actor,()=>priorCheck?close(street,remaining,available):turn(1-actor,0,0,true,0,0));
+        for(const target of sizes(bets))action(actor,()=>turn(1-actor,0,target,false,target,0));
+      }else{
+        action(actor,()=>{totals.nodes++;}); // fold resolves without runout
+        action(actor,()=>close(street,remaining-other,available));
+        // In a heads-up game a short raise can only be all-in; the next
+        // actor cannot raise it further because no effective stack remains.
+        if(raisesUsed<raiseCap&&other<remaining)
+          for(const target of sizes(raises))
+            if(target>other&&(target>=other+lastFull||target===remaining))
+              action(actor,()=>turn(1-actor,other,target,false,target-other,raisesUsed+1));
+      }
+    }
+    turn(0,0,0,false,0,0);
+  }
+  begin(0,stack,cardCount);
+  return totals;
+}
+
+test('independent path enumeration agrees with preflight through full and short all-in raises',()=>{
+  const deck=cards('2s 2h 3d 4c');
+  const fixtures=[
+    [[[],[],0],[[2],[5,8],2],[[3],[6,8],2]],
+    [[[2,3,8],[4,5,8],3],[[2,4,8],[4,8],1],[[2,8],[5,8],1]],
+    [[[3],[5,8],0],[[8],[8],3],[[3,4,8],[6,8],3]],
+    [[[2,2,5],[4,7,8],2],[[2,3],[4,5,8],2],[[2],[4,6,8],3]],
+  ];
+  for(const [index,config] of fixtures.entries()){
+    const runoutDeck=deck.slice(0,2+index%2),expected=enumerateSmallFlop(config,8,runoutDeck.length);
+    const raw={...base,stack:8,runoutDeck};
+    for(const [i,street] of ['flop','turn','river'].entries()){
+      const [bets,raises,maxRaises]=config[i];
+      Object.assign(raw,{[street+'Bets']:bets,[street+'Raises']:raises,[street+'MaxRaises']:maxRaises});
+    }
+    const t=buildFlopTree(raw,{beforeExpand:result=>expect(result).toEqual(expected)});
+    expect(t.nodes.length).toBe(expected.nodes);
+    expect(expected.edges).toBe(expected.nodes-1);
+  }
+});
