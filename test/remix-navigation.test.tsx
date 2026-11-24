@@ -13,7 +13,7 @@ test('Remix SSR owns the top nav, selected link and no-script fallback routes',a
   expect(html).toContain('href="/study/study"');
   expect(html).toContain('href="/play"');
   expect(html).toContain('href="/tools"');
-  expect(html).toMatch(/href="\/practice\/trainer"[^>]*aria-current="page"/);
+  expect(html).toMatch(/href="\/practice\/play"[^>]*aria-current="page"/);
   expect(html).not.toMatch(/href="\/analyze\/hands"[^>]*aria-current="page"/);
   expect(html).toContain('aria-expanded="false"');
 });
@@ -24,4 +24,19 @@ test('Remix SSR renders every Play shortcut as an actual URL',async()=>{
     expect(html).toContain('href="'+routeHref(page,sub)+'"');
   }
   expect(html).toContain('Your training stats');
+});
+
+test('Practice Play handles direct visits and refresh independently from Trainer and global Play',async()=>{
+  const {router}=await import('../app/router.ts');
+  for(const [route,page,section] of [
+    ['/practice/play','practice','play'],['/practice/trainer','practice','trainer'],['/play','home',''],
+    ['/practice/play','practice','play'],
+  ] as const){
+    const response=await router.fetch(new Request('http://127.0.0.1'+route));
+    expect(response.status).toBe(200);
+    const html=await response.text();
+    expect(html).toContain('data-initial-page="'+page+'"');
+    if(section)expect(html).toContain('data-initial-subpage="'+section+'"');
+    expect(html).toContain('href="/practice/play"');
+  }
 });

@@ -12,7 +12,7 @@ const menus={
     ['coaching','Coaching','按主题复习，跟踪学习进度','book'],
     ['spot','Weekly Practice','研究本周精选的独立局面','spark'],
   ]},
-  practice:{name:'Practice',zh:'练习',default:'trainer',rows:[
+  practice:{name:'Practice',zh:'练习',default:'play',rows:[
     ['trainer','Trainer','在训练桌上模拟决策','cards'],
     ['range','Range Builder','构建自己的范围并比较动作频率','grid'],
     ['sessions','Sessions','回顾最近的训练会话','history'],
@@ -119,6 +119,7 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
     const pointer=pointerType;
     pointerType='';
     if(ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;
+    if(group==='practice'){go(ev,group,menus[group].default);return;}
     if(menu===group&&ev.detail!==0&&pointer!=='touch'&&!window.matchMedia('(hover: none)').matches){
       go(ev,group,menus[group].default);
       return;

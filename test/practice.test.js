@@ -696,3 +696,40 @@ test('Range Builder constrains mixed actions and isolates keyboard edits and rev
     expect(control('AA')).toBeUndefined();
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Practice Play exposes six actual shortcut targets and divides only saved decisions into result buckets',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const key='rw-v02-drill-history',head=new Node('head');
+  const rows=[
+    {run:'x',street:'river',model:'河牌 CFR',loss:0.05},
+    {run:'x',street:'river',model:'河牌 CFR',loss:0.06},
+    {street:'flop',model:'摊牌权益启发式',loss:4},
+    {street:'river',model:'未知历史模型',loss:0},
+  ];
+  const saved=JSON.stringify(rows),writes=[];
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>k===key?saved:null,setItem:(...args)=>writes.push(args)};
+  try{
+    const root=new Node('main'),nav=[];
+    const ui=mountPractice(root,{onNavigate:m=>nav.push(m),api:()=>{throw Error('Landing page must not call solver');}});
+    ui.open('play');
+    const links=all(root,n=>n.tag==='a');
+    expect(links.map(a=>a.attrs.href)).toEqual(['trainer','range','drills','hands','sessions','stats'].map(s=>'/practice/'+s));
+    let blocked=0;
+    links[0].onclick({button:0,ctrlKey:true,preventDefault:()=>blocked++});
+    expect(nav).toEqual([]);expect(blocked).toBe(0);
+    // Enter on a link produces an unmodified click, with detail zero.
+    links[0].onclick({button:0,detail:0,preventDefault:()=>blocked++});
+    expect(nav).toEqual(['drill']);expect(blocked).toBe(1);
+    expect(all(root,n=>n.className==='rw-p-play-metric').map(n=>n.children[1].textContent)).toEqual(['3','4','1','1','1','1']);
+    expect(all(root,n=>n.tag==='progress').map(n=>[n.value,n.max])).toEqual([[1,4],[1,4],[1,4],[1,4]]);
+    expect(writes).toEqual([]);
+    const legacy=new Node('main');
+    mountPractice(legacy,{hrefFor:m=>'#practice/'+(m==='drill'?'trainer':m)}).open('play');
+    expect(all(legacy,n=>n.tag==='a')[0].attrs.href).toBe('#practice/trainer');
+    globalThis.localStorage.getItem=()=>null;
+    mountPractice(root,{}).open('play');
+    expect(root.textContent).toContain('还没有已保存的练习决策');
+    expect(all(root,n=>n.tag==='progress')).toHaveLength(0);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});

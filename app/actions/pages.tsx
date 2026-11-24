@@ -7,7 +7,7 @@ import {WorkbenchDocument,type WorkbenchPage} from '../ui/document.tsx';
 
 const sections={
   study:new Set(['study','reports','plans','coaching','spot','guide']),
-  practice:new Set(['trainer','range','sessions','stats','drills','hands','guide','connected','tree-history']),
+  practice:new Set(['play','trainer','range','sessions','stats','drills','hands','guide','connected','tree-history']),
   analyze:new Set(['hands','results','stats','reports','uploads','guide']),
 };
 async function page(context:AppContext, page:WorkbenchPage, subpage?:string){

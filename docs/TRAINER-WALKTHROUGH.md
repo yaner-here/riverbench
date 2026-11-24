@@ -52,3 +52,7 @@ Practice 的浏览器代码由 Remix 资产路径 `/assets/app/client/practice/p
 ### Practiced hands 与回看
 
 本机把标题、同排筛选与表格分层，保留真实的手牌、街道与结果筛选；没有来源格式或多玩家 Hero 数据，未添加空控件。右侧回看区在窄屏移到列表之后。切换某一条决策不重建名单；「返回手牌列表」将键盘焦点带回原行。零记录与筛选无结果分开。
+
+### Practice 首页
+
+顶栏 Practice 的主链接是 `/practice/play`，与全局 `/play` 和 Trainer `/practice/trainer` 独立。本机用原创牌桌示意、真实入口和本地结果分布，窄屏由三列降至两列／单列。CFR 以现有 0.05 BB 筛选边界分别计数，启发式与未评分另计。Trainer 子项仍可在顶栏悬停或用方向键进入；回到 Practice 首页不抽样、不修改训练状态。

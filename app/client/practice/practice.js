@@ -21,6 +21,40 @@ const PRACTICE_STATS_CSS=`
 export const PRACTICE_CSS=`
 ${PRACTICE_STATS_CSS}
 .rw-p-layout{display:grid;grid-template-columns:210px minmax(0,1fr);gap:14px}.rw-p-sidebar,.rw-p-body{background:var(--panel,#1c2426);border:1px solid var(--edge,#354344);border-radius:12px;padding:18px;min-width:0}.rw-p-sidebar{display:grid;gap:8px;align-content:start}.rw-p-sidebar button,.rw-p-row button{white-space:nowrap}.rw-p-sidebar button{text-align:left}.rw-p-sidebar button[aria-pressed=true],.rw-p-row button.active{outline:1px solid #87cda4;background:#274237;color:#cef0d9}.rw-p-kicker{color:#9cd0b6;font-size:11px;font-weight:700;letter-spacing:.12em}.rw-p-body h2{margin:6px 0 10px}.rw-p-note{font-size:13px;color:var(--mute,#abbdbc)}.rw-p-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.rw-p-row label{font-size:12px}.rw-p-row label select{margin:0;display:block}.rw-p-warning{color:#ffd495}.rw-p-table{display:grid;place-items:center;gap:12px;min-height:255px;max-width:760px;margin:12px auto;background:radial-gradient(ellipse,#335c48,#18392f);border:7px solid #243a37;border-radius:30% / 24%;padding:22px 12px;text-align:center;box-shadow:inset 0 0 0 2px #6c948346}.rw-p-board{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}.rw-p-card{padding:4px;display:inline-grid;place-items:center;background:#f3efe5;color:#26312d;font-weight:800;font-size:16px;border-radius:5px;min-width:34px;min-height:42px}.rw-p-card.red{color:#a62647}.rw-p-card.back{color:#b1cabc;background:#3a5b50}.rw-p-player{font-size:13px;font-weight:700;color:#e2f5e6}.rw-p-fact{font-size:12px;border-radius:6px;padding:4px 7px;background:#263735;color:#cbe4cf}.rw-p-summary{font-size:14px;border:1px solid #405d53;border-radius:8px;padding:9px 11px;margin:12px 0}.rw-p-grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:2px}.rw-p-grid button{padding:0;min-height:24px;aspect-ratio:1.4;font:700 clamp(8px,1vw,12px)/1 system-ui;border-radius:4px;text-align:center}.rw-p-grid button.rw-edited{box-shadow:inset 0 0 0 1px #deeaac}.rw-p-data{overflow:auto;max-height:420px}.rw-p-data table{width:100%;border-collapse:collapse;font-size:12px}.rw-p-data td,.rw-p-data th{border-bottom:1px solid var(--edge,#334544);padding:7px;text-align:left;white-space:nowrap}.rw-p-body button.rw-cta{background:#b0e88d;color:#17342a;font-weight:800}.rw-p-panel{border-top:1px solid var(--edge,#334544);padding-top:9px;margin-top:10px}@media(max-width:820px){.rw-p-layout{grid-template-columns:minmax(0,1fr)}.rw-p-sidebar{display:flex;flex-wrap:wrap}.rw-p-sidebar>.rw-p-kicker{flex-basis:100%}.rw-p-body{padding:10px}}
+/* Practice Play (separate from the global Play and the Trainer). */
+.rw-p-layout[data-practice-view=play]{display:block}
+.rw-p-layout[data-practice-view=play]>.rw-p-sidebar,.rw-p-layout[data-practice-view=play]>.rw-p-body>.rw-p-kicker{display:none}
+.rw-p-layout[data-practice-view=play]>.rw-p-body{padding:0 9px 14px;border:0;background:none}
+.rw-p-play{position:relative;isolation:isolate;min-width:0}
+.rw-p-play-hero{height:426px;display:flex;align-items:flex-start;justify-content:flex-start;flex-direction:column;position:relative;padding-top:188px}
+.rw-p-play-hero h1{font-size:clamp(32px,4.1vw,42px);margin:0;line-height:1.04}
+.rw-p-play-hero p{margin:12px 0 0;max-width:25rem;line-height:1.55}
+.rw-p-play-art{position:absolute;z-index:-1;top:62px;right:9%;width:min(546px,48%);height:504px;overflow:hidden;display:grid;place-items:center;pointer-events:none;opacity:.7;background:radial-gradient(ellipse at center,#213923 0%,#20322700 70%)}
+.rw-p-play-art span{width:92%;height:43%;border:2px solid #537455;border-radius:47%;transform:rotate(-22deg);background:radial-gradient(ellipse,#2c563d,#14291f);box-shadow:0 10px 0 2px #101b17,0 18px 36px #101612}
+.rw-p-play-art .rw-p-board{position:absolute;transform:rotate(-22deg);margin-top:-25px;opacity:.95}
+.rw-p-play-cards,.rw-p-play-metrics{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px}
+.rw-p-play-card{display:grid;grid-template-columns:42px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:89px;padding:12px;background:rgba(30,30,30,.7);border:1px solid var(--edge,#354344);border-radius:8px;color:inherit;text-decoration:none;overflow-wrap:anywhere}
+.rw-p-play-card :is(strong,small){display:block}.rw-p-play-card small{margin-top:6px;color:var(--mute,#abbdbc);font-size:12px}
+.rw-p-play-card:hover{border-color:#6d8f76}.rw-p-play-card:focus-visible{outline:2px solid #87cda4;outline-offset:2px}
+.rw-p-play-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:8px;background:#293f35;color:#b3e6ae;font-size:21px}
+.rw-p-play-results{min-height:179px;margin-top:17px;padding:13px 18px;border:1px solid var(--edge,#354344);border-radius:8px;background:var(--panel,#1c2426);min-width:0}
+.rw-p-play-results h2{font-size:16px;margin:0 0 9px}.rw-p-play-results p{margin:8px 0 0}
+.rw-p-play-metrics{grid-template-columns:repeat(6,minmax(0,1fr));font-size:12px;overflow-wrap:anywhere}
+.rw-p-play-metric{min-width:0;display:grid;align-content:start;gap:5px}
+.rw-p-play-metric strong{font-size:19px}.rw-p-play-metric progress{width:100%;height:6px;accent-color:#87cda4}
+@media(max-width:840px){
+  .rw-p-play-hero{height:270px;padding-top:24px;justify-content:center}
+  .rw-p-play-art{top:8px;right:0;height:260px;opacity:.32}
+  .rw-p-play-results{min-height:0}
+  .rw-p-play-cards,.rw-p-play-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:510px){
+  .rw-p-play-hero{height:183px;padding-top:0}
+  .rw-p-play-art{display:none}
+  .rw-p-play-cards{grid-template-columns:minmax(0,1fr);gap:8px}
+  .rw-p-play-card{min-height:70px}
+  .rw-p-play-results{padding:12px}
+}
 /* Practice Hands: the filtered list remains mounted while the replay changes. */
 .rw-p-layout[data-practice-view=hands]{grid-template-columns:minmax(0,1fr);gap:8px}
 .rw-p-layout[data-practice-view=hands]>.rw-p-sidebar{display:flex;flex-wrap:wrap;padding:8px;gap:5px}
@@ -171,6 +205,15 @@ const streetName={preflop:'翻前',flop:'翻牌',turn:'转牌',river:'河牌'};
 const nCards={preflop:0,flop:3,turn:4,river:5};
 const nodeTitles={oop:'OOP 首次行动',ipAfterCheck:'IP 首次行动',ipFacingBet:'IP 面对下注',oopFacingBet:'OOP 面对下注'};
 const activeMode={drill:'Trainer · 决策训练',range:'Range Builder · 范围构建',sessions:'Sessions · 训练记录',stats:'Stats · 练习统计',presets:'Drills · 已存训练',hands:'Hands · 练习手牌'};
+const practicePlayCards=[
+  ['drill','Trainer','在训练桌上练习决策','♠'],
+  ['range','Range Builder','填写范围并对照策略频率','▦'],
+  ['presets','Drills','创建和复用本机训练预设','◎'],
+  ['hands','Hands','回看本机练习手牌','▤'],
+  ['sessions','Sessions','按轮次复盘已经保存的训练','◷'],
+  ['stats','Stats','查看本机训练表现和逐街汇总','▥'],
+];
+const practiceHref={drill:'trainer',range:'range',presets:'drills',hands:'hands',sessions:'sessions',stats:'stats'};
 const fixedRange={oop:'AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs',ip:'AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs'};
 const btn=(label,cb,cl='')=>{const b=e('button',label,cl);b.type='button';b.onclick=cb;return b;};
 const e=(tag,text=null,cl='')=>{const n=document.createElement(tag);if(text!==null)n.textContent=text;if(cl)n.className=cl;return n;};
@@ -565,7 +608,7 @@ export function resolveRiverStudyNode(origin,solution){
   return Array.isArray(solution.nodes)?solution.nodes.find(n=>n.id===origin.nodeId)??null:null;
 }
 const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
-export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
+export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key]}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let run=null,streetPreference=false;
@@ -575,7 +618,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
-  function open(next){if(!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}mode=next;render();}
+  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}mode=next;render();}
   function navigate(next){if(onNavigate)onNavigate(next);else open(next);}
   const pickNode=(result,id)=>result?.nodes.find(n=>n.id===id);
   function currentOptions(){
@@ -965,6 +1008,48 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     }
     populate();
   }
+  function renderPlay(){
+    const page=e('div',null,'rw-p-play'),hero=e('section',null,'rw-p-play-hero');
+    const art=e('div',null,'rw-p-play-art');art.setAttribute('aria-hidden','true');
+    art.append(e('span'),boxCards(['As','Kd','7c']));
+    hero.append(e('h1','Practice Poker'),e('p','从训练、范围构建或预设开始，再按手牌和轮次复盘本机结果。','rw-p-note'),art);
+    const links=e('nav',null,'rw-p-play-cards');links.setAttribute('aria-label','练习入口');
+    for(const [key,title,description,glyph] of practicePlayCards){
+      const link=e('a',null,'rw-p-play-card');
+      link.setAttribute('href',hrefFor(key));
+      link.onclick=ev=>{
+        if(ev&&(ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey))return;
+        ev?.preventDefault();navigate(key);
+      };
+      const icon=e('span',glyph,'rw-p-play-icon'),copy=e('span'),arrow=e('span','→');
+      icon.setAttribute('aria-hidden','true');arrow.setAttribute('aria-hidden','true');
+      copy.append(e('strong',title),e('small',description));link.append(icon,copy,arrow);links.append(link);
+    }
+    const results=e('section',null,'rw-p-play-results'),metrics=e('div',null,'rw-p-play-metrics');
+    const records=sessions.filter(r=>r&&typeof r==='object'&&!Array.isArray(r));
+    const tally={near:0,higher:0,approx:0,unscored:0};
+    for(const r of records){
+      const kind=decisionKind(r);
+      const bucket=kind==='cfr'?(r.loss<=0.05?'near':'higher'):kind;
+      tally[bucket]++;
+    }
+    for(const [label,value,isShare] of [
+      ['已保存手牌',countSessionRuns(records),false],['已保存决策',records.length,false],
+      ['CFR 损失 ≤ 0.05 BB',tally.near,true],['CFR 损失 > 0.05 BB',tally.higher,true],
+      ['启发式决策',tally.approx,true],['未评分／未分类',tally.unscored,true],
+    ]){
+      const item=e('div',null,'rw-p-play-metric');
+      item.append(e('span',label),e('strong',String(value)));
+      if(isShare&&records.length){
+        const bar=e('progress');bar.max=records.length;bar.value=value;bar.setAttribute('aria-label',label+'占全部已保存决策');item.append(bar);
+      }
+      metrics.append(item);
+    }
+    results.append(e('h2','Results · 本机练习分布'),metrics,e('p',records.length
+      ?'按全部已保存决策计数。CFR 与启发式分开，不提供 EV Score。'
+      :'还没有已保存的练习决策。先在 Trainer 回答一题，这里才会显示结果分布。','rw-p-note'));
+    page.append(hero,links,results);body.append(page);
+  }
   function renderHands(){
     const heading=e('header',null,'rw-p-hands-heading');
     heading.append(e('h2','Practiced hands · 练习手牌'));body.append(heading);
@@ -1170,7 +1255,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   function render(){
     if(mode!==renderedMode){
       // Put the active task first in DOM/keyboard order on narrow screens.
-      shell.replaceChildren(...(['drill','sessions','range','stats','hands'].includes(mode)?[body,sidebar]:[sidebar,body]));
+      shell.replaceChildren(...(['play','drill','sessions','range','stats','hands'].includes(mode)?[body,sidebar]:[sidebar,body]));
       renderedMode=mode;
     }
     shell.setAttribute('data-practice-view',mode);
@@ -1178,7 +1263,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     for(const [id,title] of Object.entries(activeMode)){const b=btn(title,()=>{error='';navigate(id);});b.setAttribute('aria-pressed',String(mode===id));sidebar.append(b);}
     body.replaceChildren(e('div','RIVER WORKBENCH / TRAINING','rw-p-kicker'));
     if(error){const warning=e('p',error,'rw-p-warning');warning.setAttribute('role','alert');body.append(warning);}
-    if(mode==='drill')renderDrill();else if(mode==='presets')renderPresets();else if(mode==='sessions')renderSessions();else if(mode==='stats')renderStats();else if(mode==='hands')renderHands();else renderRange();
+    if(mode==='play')renderPlay();else if(mode==='drill')renderDrill();else if(mode==='presets')renderPresets();else if(mode==='sessions')renderSessions();else if(mode==='stats')renderStats();else if(mode==='hands')renderHands();else renderRange();
   }
   function fromStudy({start=false,exact=false}={}){
     const c=currentOptions();treeContext=studyContext=null;preset=null;streetPreference=false;clearQuestion();

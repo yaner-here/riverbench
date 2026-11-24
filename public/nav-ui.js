@@ -6,7 +6,7 @@ const menus={
     ['coaching','Coaching','按主题复习，跟踪学习进度','book'],
     ['spot','Weekly Practice','研究本周精选的独立局面','spark'],
   ]},
-  practice:{name:'Practice',zh:'练习',default:'trainer',rows:[
+  practice:{name:'Practice',zh:'练习',default:'play',rows:[
     ['trainer','Trainer','在训练桌上模拟决策','cards'],
     ['range','Range Builder','构建自己的范围并比较动作频率','grid'],
     ['sessions','Sessions','回顾最近的训练会话','history'],
@@ -113,7 +113,7 @@ export function mountNavigation({root,home,onNavigate,onMode=()=>{},getMode=()=>
   triggers.set('home',play);nav.append(play);
   play.addEventListener('pointerenter',close);
   for(const [key,m] of Object.entries(menus)){
-    const b=button(m.name,ev=>{if(opened===key){
+    const b=button(m.name,ev=>{if(key==='practice'){navigate(key,m.default);return;}if(opened===key){
       if(ev.detail===0){popup(key,true);return;}
       if(window.matchMedia('(hover: none)').matches){close();return;}
       navigate(key,m.default);
