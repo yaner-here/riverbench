@@ -36,7 +36,7 @@ test('loopback web app, bad input, node-lock cache isolation and persistence acr
   try{
     app=await start(path);
     const {url}=app;
-    for(const [path,type] of [['/','text/html'],['/assets/workbench.css','text/css'],['/poker.js','javascript'],['/history.js','javascript'],['/analysis-stats.js','javascript'],['/analysis-uploads.js','javascript'],['/app.js','javascript']]){
+    for(const [path,type] of [['/','text/html'],['/assets/workbench.css','text/css'],['/poker.js','javascript'],['/history.js','javascript'],['/analysis-stats.js','javascript'],['/assets/app/client/analyze/analysis-uploads.ts','javascript'],['/app.js','javascript']]){
       const r=await fetch(url+path);
       expect(r.status).toBe(200);
       expect(r.headers.get('content-type')).toContain(type);

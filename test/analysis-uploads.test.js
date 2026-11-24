@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {parseHistory} from '../src/history.js';
-import {createAnalysisUploads} from '../public/analysis-uploads.js';
+import {createAnalysisUploads} from '../app/client/analyze/analysis-uploads.ts';
 
 const fixture=i=>`PokerStars Hand #${i}: Holdem No Limit (1/2)
 *** HOLE CARDS ***
