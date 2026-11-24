@@ -179,8 +179,9 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
             <div class="panel-top">
               <div class="inline-tabs" id="detailTabs">
                 <button data-detail="overview">概览</button>
-                <button data-detail="table">组合表</button>
+                <button data-detail="felt">牌桌</button>
                 <button data-detail="equity">权益</button>
+                <button data-detail="table">组合表</button>
               </div>
             </div>
             <div id="studyDesktopContext" class="study-desktop-context" hidden></div>

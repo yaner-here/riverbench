@@ -6,6 +6,7 @@ import {analysisImportInput,createAnalysisUploads,mountAnalysisImport} from '/as
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
+import {classicTableState} from '/assets/app/client/study/study-table.js';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
 import {mountFlopStudy} from '/assets/app/client/study/flop-study.ts';
@@ -496,12 +497,38 @@ function syncStudySidebar(){
   if(!compact&&note.parentNode===context)grid.before(note);
 }
 studyWideLayout.addEventListener('change',syncStudySidebar);
+function showStudyTable(n){
+  const cfg=study.config;
+  const model=classicTableState({street:study.street,cfg,id:n.id,board:safeCards(cfg.board),terminal:study.terminal});
+  const panel=e('section',null,'study-table-view');
+  panel.setAttribute('aria-label','当前研究牌桌');
+  const seats=model.seats.map(seat=>{
+    const view=flex('study-table-seat',e('strong',seat.label));
+    if(seat.active){view.classList.add('active');view.append(e('span','行动中','study-table-actor'));}
+    view.append(e('span','本街已投入：'+bb(seat.committed)),e('span','模型剩余筹码：'+bb(seat.remaining)));
+    return view;
+  });
+  const board=flex('study-table-board',e('strong',streetLabel[study.street]),
+    model.board.length?cardRow(model.board):e('span',model.preflop?'尚未发公共牌':'公共牌未提供','muted'));
+  const metrics=e('dl',null,'study-table-metrics');
+  function metric(label,value){const item=flex('study-table-metric',e('dt',label),e('dd',value));metrics.append(item);}
+  metric('局面起始底池',bb(model.openingPot));
+  metric('当前模型底池',bb(model.currentPot));
+  metric('局面起始有效筹码',bb(model.effective));
+  if(model.call!==null){metric('跟注额',bb(model.call));metric('底池赔率',pct(model.potOdds));}
+  const notice=model.terminal?'当前行动线已结束；该示例不提供终局筹码。':model.preflop
+    ?'翻前是两个教学范围；盲注未分配到各位置，不推算逐座筹码或底池赔率。'
+    :study.street==='river'?'筹码与底池以此河牌双人模型为准。':'只显示此街教学模型中的投入；未建模两方实际剩余筹码。';
+  panel.append(board,flex('study-table-seats',...seats),metrics,e('p',notice,'muted'));
+  return panel;
+}
 function showDetail(n){
   const cfg=study.config, chosen=n.hands.filter(x=>!study.chosen||x.hand===study.chosen);
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
   const summary=studyNodeContext(n);
   const metric=study.street==='river'?'EV':'代理 EV';
   if(study.detail==='equity')return [summary,charts(chosen)];
+  if(study.detail==='felt')return [showStudyTable(n)];
   if(study.detail==='table'){
     if(!chosen.length)return [summary,e('p','这个节点或牌型没有到达组合。','muted')];
     const combos=flex('study-combo-table',table(['组合',n.actions[0],n.actions[1],n.actions[0]+' '+metric,n.actions[1]+' '+metric,'权益'],

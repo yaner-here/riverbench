@@ -128,7 +128,7 @@
   }
   #studyClassic[data-compact-matrix] #detailTabs {
     display: grid;
-    grid-template-columns: 87px 63px minmax(0,1fr);
+    grid-template-columns: 87px 63px minmax(0,1fr) 62px;
     gap: 3px;
     width: min(274px,100%);
   }
@@ -573,3 +573,18 @@
 .rw-guide-sections nav{display:flex;gap:8px;flex-wrap:wrap}
 .rw-guide a{display:inline-block;padding:4px 7px;color:var(--mint);text-decoration:underline;text-underline-offset:2px}
 .rw-guide a:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
+
+/* The Study table uses only the current spot, never future board cards. */
+.study-table-view{display:grid;gap:10px;padding:10px;border:1px solid var(--edge);border-radius:8px;background:#192521}
+.study-table-view > p{margin:0}
+.study-table-board{display:grid;justify-items:center;align-content:center;gap:7px;min-height:84px;padding:8px;border:1px solid #3d6252;border-radius:42px;background:#203d31;text-align:center}
+.study-table-board .cards{justify-content:center}
+.study-table-seats,.study-table-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0}
+.study-table-seat,.study-table-metric{display:grid;align-content:start;gap:3px;min-width:0;padding:6px;border:1px solid var(--edge);border-radius:5px;overflow-wrap:anywhere}
+.study-table-seat.active{border-color:var(--mint)}
+.study-table-actor{color:var(--mint)}
+.study-table-metric dt,.study-table-seat > span:not(.study-table-actor){color:var(--muted);font-size:11px}
+.study-table-metric dd{margin:0;font-variant-numeric:tabular-nums}
+@media (max-width:700px){
+  #studyClassic #detailTabs button{min-height:44px;min-width:44px}
+}
