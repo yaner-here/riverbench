@@ -621,6 +621,7 @@ function renderAnalysis(){
   const onUploads=analysis.tab==='uploads';
   $('#analyze').toggleAttribute('data-uploads-view',onUploads);
   $('#analyze').toggleAttribute('data-hands-view',analysis.tab==='hands');
+  $('#analyzeTitle').textContent=analysis.tab==='hands'?'手牌':'牌谱分析';
   if($('#analysisHandsSearch').value!==$('#analysisSearch').value)$('#analysisHandsSearch').value=$('#analysisSearch').value;
   $('#toggleAnalysisFilters').hidden=onUploads;
   if(onUploads){$('#analysisFilters').hidden=true;$('#toggleAnalysisFilters').setAttribute('aria-expanded','false');}

@@ -179,8 +179,15 @@
 }
 
 /* Analyze Hands: scoped toolbar; the large table remains keyboard-scrollable. */
-.analysis-hands-search{display:none}
-#analyze[data-hands-view] .analysis-hands-search{display:block;margin:0 0 0 auto;min-width:0}
+.analysis-hands-search,.analysis-hands-filter-label{display:none}
+#analyze[data-hands-view]>.work-head .eyebrow{display:none}
+#analyze[data-hands-view] .analysis-main>.panel-top>.inline-tabs{display:none}
+#analyze[data-hands-view] .analysis-main>.panel-top{justify-content:flex-start}
+#analyze[data-hands-view] .analysis-hands-filter-label{display:block;margin:0 4px 0 0}
+@media(min-width:701px){
+  #analyze[data-hands-view]>.work-head{margin-left:84px;min-height:68px}
+}
+#analyze[data-hands-view] .analysis-hands-search{display:block;margin:0;min-width:0}
 .analysis-hands-search input{width:min(210px,25vw);margin:0}
 .analysis-active-filters,.analysis-hands-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .analysis-hands-summary{justify-content:space-between}

@@ -7,7 +7,7 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
       <header class="work-head flex items-center justify-between gap-2">
         <div>
           <p class="eyebrow">WORKBENCH / ANALYZE</p>
-          <h1>牌谱分析</h1>
+          <h1 id="analyzeTitle">牌谱分析</h1>
         </div>
         <div class="toolbar flex flex-wrap items-center">
           <button type="button" id="showImport" aria-haspopup="dialog" aria-controls="analysisImportDrawer">导入牌谱</button>
@@ -132,6 +132,7 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
               <button data-analysis="hands">手牌</button>
               <button data-analysis="reports">全部报告</button>
             </div>
+            <strong class="analysis-hands-filter-label">筛选手牌</strong>
             <label class="analysis-hands-search">
               <span class="visually-hidden">快速搜索牌号</span>
               <input id="analysisHandsSearch" type="search" placeholder="搜索牌号" />
