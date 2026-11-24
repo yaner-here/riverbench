@@ -1,6 +1,6 @@
 # 前端验收台账
 
-**本地证据基线：2026-11-24，构建通过，174 项测试。** 测试总数只是回归记录，不代表功能、数值或像素全覆盖。本页只记录浏览器实测、重测步骤与具体缺口。
+**本地证据基线：2026-11-24，构建通过，176 项测试。** 测试总数只是回归记录，不代表功能、数值或像素全覆盖。本页只记录浏览器实测、重测步骤与具体缺口。
 
 ## 复测条件
 
@@ -19,6 +19,7 @@
 | Study Plans / `/study/plans` | 添加测试条目 → 待完成 → 勾选，清空当前筛选结果 → 刷新 → 已完成，勾选仍在 | 未复制课程，部分分类无本地课； |
 | Study Coaching / `/study/coaching` | 搜索 CFR 从 3 篇缩到 1 篇；切「即将开展」显示暂无本地排期 | |
 | Study Spot / `/study/spot` | 展开说明 → 在研究中打开，进入 `/study/study` | 本地题目状态与窄屏待验 |
+| Practice 训练总览 / `/practice/play` | 顶栏点击→首页；刷新保留六卡；↓ 打开菜单，Enter 进 Trainer，再后退回首页；340 CSS px 下六卡单列且无页面横溢 | 1363×936 框：卡 x23/462/900，y476/579，每张 425×89；图像为原创，分布只用本地数据，不提供 EV Score |
 | Practice Trainer / `/practice/trainer`、`/practice/connected` | 空闲页点「抽一题」出现手牌；340 宽按钮在空牌桌前且无整页横溢；连贯设置切换 Display 后 Esc 关闭并还焦 | 见 [Trainer 走查](TRAINER-WALKTHROUGH.md) |
 | Practice Range Builder / `/practice/range` | 点 AA → 加注 50% / 弃牌 50% → 撤销回未编辑 → 重做恢复 | |
 | Practice Sessions / `/practice/sessions` | 用本机测试预设作答 → 展开该轮 → 「回看此决策」进入 Hands，保留原预设 | |
