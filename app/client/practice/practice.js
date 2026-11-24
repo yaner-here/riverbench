@@ -1,6 +1,29 @@
 import {cards,deck,grid,parseRange} from '/poker.js';
 export const PRACTICE_CSS=`
 .rw-p-layout{display:grid;grid-template-columns:210px minmax(0,1fr);gap:14px}.rw-p-sidebar,.rw-p-body{background:var(--panel,#1c2426);border:1px solid var(--edge,#354344);border-radius:12px;padding:18px;min-width:0}.rw-p-sidebar{display:grid;gap:8px;align-content:start}.rw-p-sidebar button,.rw-p-row button{white-space:nowrap}.rw-p-sidebar button{text-align:left}.rw-p-sidebar button[aria-pressed=true],.rw-p-row button.active{outline:1px solid #87cda4;background:#274237;color:#cef0d9}.rw-p-kicker{color:#9cd0b6;font-size:11px;font-weight:700;letter-spacing:.12em}.rw-p-body h2{margin:6px 0 10px}.rw-p-note{font-size:13px;color:var(--mute,#abbdbc)}.rw-p-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.rw-p-row label{font-size:12px}.rw-p-row label select{margin:0;display:block}.rw-p-warning{color:#ffd495}.rw-p-table{display:grid;place-items:center;gap:12px;min-height:255px;max-width:760px;margin:12px auto;background:radial-gradient(ellipse,#335c48,#18392f);border:7px solid #243a37;border-radius:30% / 24%;padding:22px 12px;text-align:center;box-shadow:inset 0 0 0 2px #6c948346}.rw-p-board{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}.rw-p-card{padding:4px;display:inline-grid;place-items:center;background:#f3efe5;color:#26312d;font-weight:800;font-size:16px;border-radius:5px;min-width:34px;min-height:42px}.rw-p-card.red{color:#a62647}.rw-p-card.back{color:#b1cabc;background:#3a5b50}.rw-p-player{font-size:13px;font-weight:700;color:#e2f5e6}.rw-p-fact{font-size:12px;border-radius:6px;padding:4px 7px;background:#263735;color:#cbe4cf}.rw-p-summary{font-size:14px;border:1px solid #405d53;border-radius:8px;padding:9px 11px;margin:12px 0}.rw-p-grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:2px}.rw-p-grid button{padding:0;min-height:24px;aspect-ratio:1.4;font:700 clamp(8px,1vw,12px)/1 system-ui;border-radius:4px;text-align:center}.rw-p-grid button.rw-edited{box-shadow:inset 0 0 0 1px #deeaac}.rw-p-data{overflow:auto;max-height:420px}.rw-p-data table{width:100%;border-collapse:collapse;font-size:12px}.rw-p-data td,.rw-p-data th{border-bottom:1px solid var(--edge,#334544);padding:7px;text-align:left;white-space:nowrap}.rw-p-body button.rw-cta{background:#b0e88d;color:#17342a;font-weight:800}.rw-p-panel{border-top:1px solid var(--edge,#334544);padding-top:9px;margin-top:10px}@media(max-width:820px){.rw-p-layout{grid-template-columns:minmax(0,1fr)}.rw-p-sidebar{display:flex;flex-wrap:wrap}.rw-p-sidebar>.rw-p-kicker{flex-basis:100%}.rw-p-body{padding:10px}}
+/* Trainer layout uses a drill shelf and a centered setup card. Saved Hands
+   keeps its existing replay felt and other Practice views keep their layout. */
+.rw-p-layout[data-practice-view=drill]{grid-template-columns:287px minmax(0,1fr);gap:7px;align-items:start}
+.rw-p-layout[data-practice-view=drill]>.rw-p-sidebar{padding:11px;min-height:210px}
+.rw-p-layout[data-practice-view=drill]>.rw-p-body{padding:0 7px 18px;border:0;background:transparent}
+.rw-p-layout[data-practice-view=drill]>.rw-p-body>.rw-p-kicker{padding:0 0 6px}
+.rw-p-shelf{display:grid;gap:8px;min-width:0;margin-bottom:6px;padding-bottom:9px;border-bottom:1px solid var(--edge,#354344)}
+.rw-p-shelf h3{margin:0;font-size:15px}
+.rw-p-shelf-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
+.rw-p-shelf .rw-p-shelf-tabs button,.rw-p-shelf .rw-p-shelf-body button{white-space:normal;overflow-wrap:anywhere}
+.rw-p-shelf-body{display:grid;min-width:0;gap:4px}.rw-p-shelf-body p{margin:0}.rw-p-shelf-body .rw-p-shelf-create{justify-self:center}
+.rw-p-arena{display:grid;grid-template-rows:auto 1fr;gap:12px;width:min(784px,100%);margin:0 auto;padding:14px 16px;background:var(--panel,#1c2426);border:1px solid var(--edge,#354344);border-radius:10px;min-height:643px}
+.rw-p-config,.rw-p-stage{min-width:0}
+.rw-p-config .rw-p-row{margin:8px 0}
+.rw-p-stage{display:flex;flex-direction:column;align-items:stretch}
+.rw-p-stage .rw-p-table{width:100%;min-height:310px;margin-top:0}
+.rw-p-stage .rw-p-row{justify-content:center}
+.rw-p-stage .rw-p-setup-actions{margin:0;padding-top:10px}
+.rw-p-setup-options{width:100%;text-align:center;margin-top:auto}
+.rw-p-setup-options summary{margin:0 auto;cursor:pointer;font-size:13px;width:fit-content;padding:7px 12px;border:1px solid var(--edge,#354344);border-radius:5px}
+.rw-p-setup-options .rw-p-row{justify-content:center}
+@media(max-width:820px){.rw-p-layout[data-practice-view=drill]{grid-template-columns:minmax(0,1fr)}.rw-p-layout[data-practice-view=drill]>.rw-p-sidebar{display:flex;min-height:0}.rw-p-shelf{flex-basis:100%}.rw-p-arena{min-height:0}}
+@media(max-width:600px){.rw-p-arena{padding:8px}.rw-p-stage .rw-p-table{min-height:245px;padding-inline:8px}.rw-p-stage .rw-p-row button{white-space:normal}}
 `;
 const order=['preflop','flop','turn','river'];
 const streetName={preflop:'翻前',flop:'翻牌',turn:'转牌',river:'河牌'};
@@ -373,7 +396,7 @@ export function resolveRiverStudyNode(origin,solution){
 const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
 export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
-  let mode='drill', street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
+  let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let run=null,streetPreference=false;
   let sessionStreet='all',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null,presetName='';
   let statsStreet='all',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
@@ -450,51 +473,76 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   function clearQuestion(){++epoch;busy=false;question=null;error='';}
   function setStreet(value){treeContext=studyContext=null;streetPreference=true;street=value;clearQuestion();render();}
   function setNode(value){treeContext=studyContext=null;nodeID=value;clearQuestion();render();}
+  function usePreset(p){
+    treeContext=studyContext=null;preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();navigate('drill');
+  }
+  function renderShelf(){
+    const shelf=e('section',null,'rw-p-shelf');shelf.setAttribute('aria-label','训练预设');
+    const tabs=e('div',null,'rw-p-shelf-tabs');
+    for(const [id,label] of [['personal','My Drills']]){
+      const tab=btn(label,()=>{shelfTab=id;render();});tab.setAttribute('aria-pressed',String(shelfTab===id));tabs.append(tab);
+    }
+    const choices=e('div',null,'rw-p-shelf-body');
+    {
+      if(presets.length)for(const p of presets){const load=btn(p.name,()=>usePreset(p));load.setAttribute('aria-pressed',String(preset?.name===p.name));choices.append(load);}
+      else choices.append(e('p','还没有保存的本地训练。','rw-p-note'));
+      choices.append(btn('创建自定义训练',()=>navigate('presets'),'rw-p-shelf-create'));
+    }
+    shelf.append(e('h3','训练预设'),tabs,choices);return shelf;
+  }
   function renderDrill(){
     const title=e('h2','Trainer · 决策训练');
-    body.append(title,e('p',treeContext?.origin?.kind==='custom-turn-river-v1'?'只练习当前联合树的一个决策；不会模拟剩余行动或发牌。':'同一手牌可进入下一街的独立训练节点；不模拟对手行动、牌局线路、底池或筹码变化。','rw-p-note'));
+    const arena=e('section',null,'rw-p-arena'),configPanel=e('div',null,'rw-p-config');
+    const stage=e('div',null,'rw-p-stage');
+    stage.setAttribute('role','group');stage.setAttribute('aria-label','训练牌桌');
+    configPanel.append(title,e('p',treeContext?.origin?.kind==='custom-turn-river-v1'?'只练习当前联合树的一个决策；不会模拟剩余行动或发牌。':'同一手牌可进入下一街的独立训练节点；不模拟对手行动、牌局线路、底池或筹码变化。','rw-p-note'));
+    configPanel.append(e('h3','Starting spot · 起始局面'));
     const row=e('div',null,'rw-p-row');
     const q=question;
     const fmt=[[ 'instant','作答后立即看'],['manual','手动揭示']];
     const inputs=[
       wrap('起始街道',option(order.map(s=>[s,showStreet(s)]),street,setStreet,'起始街道')),
       wrap('决策节点',option(Object.entries(nodeTitles),nodeID,setNode,'决策节点')),
-      wrap('反馈',option(fmt,feedback,val=>{feedback=val;render();},'反馈方式')),
     ];
     for(const v of inputs){v.querySelector('select').disabled=busy;row.append(v);}
-    body.append(row);
-    if(treeContext)body.append(e('p','当前题源：'+(treeContext.origin?.kind==='custom-turn-river-v1'?'转河联合求解':'自定义河牌下注树')+' / '+(treeContext.node?.title??'无效节点')+(treeContext.origin?' / '+treeContext.origin.nodeId:'')+'。按重新抽题会留在同一节点。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
-    if(studyContext)body.append(e('p','当前题源：Study 自定义河牌 / '+studyContext.node.title+'。重新抽题仍使用原解。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
-    if(preset)body.append(e('p','已加载训练预设：'+preset.name,'rw-p-note'));
+    configPanel.append(row);
+    const options=e('details',null,'rw-p-setup-options');options.open=extraSetup;options.ontoggle=()=>{extraSetup=options.open;};
+    const extra=e('div',null,'rw-p-row');
+    extra.append(wrap('反馈',option(fmt,feedback,val=>{feedback=val;extraSetup=true;render();},'反馈方式')));
+    extra.querySelector('select').disabled=busy;
+    options.append(e('summary','All settings · 全部设置'),extra);
+    if(treeContext)configPanel.append(e('p','当前题源：'+(treeContext.origin?.kind==='custom-turn-river-v1'?'转河联合求解':'自定义河牌下注树')+' / '+(treeContext.node?.title??'无效节点')+(treeContext.origin?' / '+treeContext.origin.nodeId:'')+'。按重新抽题会留在同一节点。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
+    if(studyContext)configPanel.append(e('p','当前题源：Study 自定义河牌 / '+studyContext.node.title+'。重新抽题仍使用原解。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
+    if(preset)configPanel.append(e('p','已加载训练预设：'+preset.name,'rw-p-note'));
     const table=e('div',null,'rw-p-table');
     table.append(e('div','对手 · 底牌隐藏','rw-p-player'),boxCards([],2));
     const b=q?cards(q.config.board).map(i=>deck[i]):[];
     const pot=q?.config.pot+(q?.tree&&!q.joint?(q.node.invested??[]).reduce((a,b)=>a+b,0):0);
     table.append(boxCards(b,q?0:3),e('span',q?'底池 '+Number(pot.toFixed(8))+' BB · '+(q.joint?'本街起始':q.tree?'起始':'')+'有效筹码 '+q.config.stack+' BB':'点击开始出题','rw-p-fact'));
     table.append(q?boxCards(cards(q.hand.combo).map(i=>deck[i])):boxCards([],2),e('div',q?'你的手牌 · '+q.node.title:'你的手牌','rw-p-player'));
-    body.append(table);
+    stage.append(table);
     if(q){
       const active=e('div',null,'rw-p-row');
       active.append(e('span',showStreet(q.street),'rw-p-fact'),e('span',(q.joint?jointModel:q.tree?'多尺寸河牌 CFR':modelLabel(q.street)),'rw-p-fact'));
       if(q.joint||q.street==='river')active.append(e('span','NashConv '+ev(q.data.nashConv)+' · '+q.data.iterations+' 次','rw-p-fact'));
       if(!q.joint&&q.street!=='river')active.append(e('span','频率与 EV 是启发式参考，不代表均衡','rw-p-warning'));
-      body.append(active);
+      stage.append(active);
       const acts=e('div',null,'rw-p-row');
       q.node.actions.forEach((label,i)=>{
         const choice=btn(label,()=>answer(i),q.choice?.i===i?'active':'');
         choice.disabled=q.choice!==null||busy;acts.append(choice);
       });
-      body.append(acts);
-      if(q.choice&&!q.revealed)body.append(btn('显示参考答案',()=>{question.revealed=true;render();}));
+      stage.append(acts);
+      if(q.choice&&!q.revealed)stage.append(btn('显示参考答案',()=>{question.revealed=true;render();}));
       if(q.choice&&q.revealed){
         const result=e('div',null,'rw-p-summary');result.setAttribute('role','status');
         const dif=q.choice.loss===null?'此模型没有可比 EV。':(q.joint||q.street==='river'?'模型 EV 损失：':'近似 EV 差：')+ev(q.choice.loss);
         result.append(e('strong','已选 '+q.node.actions[q.choice.i]+' · '+dif));
         result.append(e('p',practiceOptions(q.node,q.hand).map(a=>a.label+' '+pct(a.frequency)+' · EV '+ev(a.value)).join(' ｜ '),'rw-p-note'));
-        body.append(result);
+        stage.append(result);
       }
     }
-    const actions=e('div',null,'rw-p-row');
+    const actions=e('div',null,'rw-p-row rw-p-setup-actions');
     const start=btn(busy?'求解中…':q?'重新抽题':'抽一题',()=>draw(),'rw-cta');start.disabled=busy;
     actions.append(start);
     if(q?.choice&&!q.tree&&q.choice.key!=='fold'&&q.street!=='river'){
@@ -503,7 +551,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     }
     if(q?.choice?.key==='fold')actions.append(e('span','弃牌后本练习结束。','rw-p-note'));
     if(!treeContext&&!studyContext)actions.append(btn('保存当前训练设置',()=>navigate('presets')));
-    body.append(actions);
+    stage.append(options,actions);
+    arena.append(configPanel,stage);body.append(arena);
   }
   function editPreset(p,copy){
     const draft=structuredClone(p);
@@ -556,7 +605,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     if(presetDraft)renderPresetEditor();
     body.append(dataTable(['预设','街道','节点','反馈','操作'],presets.map(p=>{
       const cell=e('div',null,'rw-p-row');
-      cell.append(btn('使用',()=>{treeContext=studyContext=null;preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();navigate('drill');}),btn('编辑',()=>editPreset(p,false)),btn('复制',()=>editPreset(p,true)),btn('删除',()=>{presets=presets.filter(x=>x.name!==p.name);if(presetDraft?.source===p.name)presetDraft=null;if(preset?.name===p.name)preset=null;error=store(presetKey,presets)?'':'浏览器存储不可用。';render();}));
+      cell.append(btn('使用',()=>usePreset(p)),btn('编辑',()=>editPreset(p,false)),btn('复制',()=>editPreset(p,true)),btn('删除',()=>{presets=presets.filter(x=>x.name!==p.name);if(presetDraft?.source===p.name)presetDraft=null;if(preset?.name===p.name)preset=null;error=store(presetKey,presets)?'':'浏览器存储不可用。';render();}));
       return [p.name,showStreet(p.street),nodeTitles[p.nodeID]??p.nodeID,p.feedback==='manual'?'手动揭示':'立即反馈',cell];
     })));
     if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{treeContext=studyContext=null;preset=null;streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}navigate('drill');}));
@@ -687,7 +736,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     body.append(rangeGrid,dataTable(['牌型','你的频率','参考频率','差异'],[...cmp.classes].filter(([,g])=>g.user!=null).sort((a,b)=>Math.abs(b[1].delta)-Math.abs(a[1].delta)).map(([h,g])=>[h,pct(g.user),pct(g.freq),(g.delta*100).toFixed(2)+' 个百分点'])));
   }
   function render(){
-    sidebar.replaceChildren(e('span','PRACTICE / 训练','rw-p-kicker'));
+    shell.setAttribute('data-practice-view',mode);
+    sidebar.replaceChildren(e('span','PRACTICE / 训练','rw-p-kicker'),...(mode==='drill'?[renderShelf()]:[]));
     for(const [id,title] of Object.entries(activeMode)){const b=btn(title,()=>{error='';navigate(id);});b.setAttribute('aria-pressed',String(mode===id));sidebar.append(b);}
     body.replaceChildren(e('div','RIVER WORKBENCH / TRAINING','rw-p-kicker'));
     if(error){const warning=e('p',error,'rw-p-warning');warning.setAttribute('role','alert');body.append(warning);}
