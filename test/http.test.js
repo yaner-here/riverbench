@@ -70,6 +70,44 @@ test('loopback web app, bad input, node-lock cache isolation and persistence acr
   }
 },10000);
 
+test('Practice loads one Remix asset through both server entry points and no public copy',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'rw-practice-assets-'));let app=null;
+  const modulePath='/assets/app/client/practice/practice.js';
+  try{
+    let canonical;
+    for(const legacy of [false,true]){
+      app=await start(join(tmp,'research.sqlite'),legacy);
+      const response=await fetch(app.url+modulePath);
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toContain('javascript');
+      const emitted=await response.text();
+      if(legacy)expect(emitted).toBe(canonical);
+      else canonical=emitted;
+      const specifier=emitted.match(/from\s*["']([^"']*poker\.js)["']/)?.[1];
+      expect(specifier).toBeDefined();
+      const pokerURL=new URL(specifier,response.url);
+      expect(pokerURL.pathname).toBe('/poker.js');
+      const poker=await fetch(pokerURL);
+      expect(poker.status).toBe(200);
+      expect(poker.headers.get('content-type')).toContain('javascript');
+      const pokerFile=join(tmp,'practice-poker.mjs'), moduleFile=join(tmp,'practice-'+legacy+'.mjs');
+      await Bun.write(pokerFile,await poker.text());
+      await Bun.write(moduleFile,emitted.replace(specifier,'./practice-poker.mjs'));
+      const {mountPractice,makePracticeBoard}=await import(moduleFile);
+      expect(typeof mountPractice).toBe('function');
+      expect(makePracticeBoard('As Kd 7c','flop','Qh Js',()=>{throw Error('Fixed board drew again');})).toBe('As Kd 7c');
+      expect(await (await fetch(app.url+'/app.js')).text()).toContain("from '"+modulePath+"'");
+      for(const denied of ['/practice.js','/assets/public/practice.js','/assets/app/client/practice/not-allowed.js']){
+        expect((await fetch(app.url+denied)).status).toBe(404);
+      }
+      await app.stop();app=null;
+    }
+  }finally{
+    if(app)await app.stop();
+    await rm(tmp,{recursive:true,force:true});
+  }
+},10000);
+
 test('street pipeline and matchable imported hand produce truthful policy and EV over app HTTP',async()=>{
   const tmp=await mkdtemp(join(tmpdir(),'rw-streets-'));let app=null;
   try{
@@ -78,7 +116,6 @@ test('street pipeline and matchable imported hand produce truthful policy and EV
       const r=await fetch(app.url+'/api/'+route,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       expect(r.status).toBe(200);return r.json();
     };
-    expect((await fetch(app.url+'/practice.js')).status).toBe(200);
     const ranges={oop:'AsKd QsJs',ip:'AhQc 7s7d',position:'BTN',pot:6,stack:97,bet:3,samples:32,iterations:600};
     for(const [street,board] of [['preflop',''],['flop','7c 4h 2s'],['turn','7c 4h 2s Jd'],['river','7c 4h 2s Jd Ac']]){
       const model=await post(street==='river'?'solve':'study',{...ranges,street,board});
