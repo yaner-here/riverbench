@@ -67,9 +67,17 @@ export function mountNavigation({root,home,onNavigate,onMode=()=>{},getMode=()=>
   const layer=div('rwn-overlay',div('rwn-panel'));layer.hidden=true;
   const panel=layer.firstElementChild;
   let opened=null, closeTimer, page='home';
-  const triggers=new Map();
+  const triggers=new Map(), disclosures=new Map();
+  let returnTo;
+  function expanded(){
+    for(const [key,b] of [...triggers,...disclosures])if(b.hasAttribute('aria-expanded'))b.setAttribute('aria-expanded',String(key===opened));
+  }
+  function restoreFocus(){
+    const origin=returnTo;
+    (origin?.getClientRects().length?origin:triggers.get(opened))?.focus({preventScroll:true});
+  }
   const stopPending=()=>clearTimeout(closeTimer);
-  function close(){stopPending();opened=null;layer.hidden=true;for(const [,b] of triggers)if(b.hasAttribute('aria-expanded'))b.setAttribute('aria-expanded','false');}
+  function close(){stopPending();opened=null;returnTo=undefined;layer.hidden=true;expanded();}
   function delayed(){stopPending();closeTimer=setTimeout(()=>{if(!layer.matches(':focus-within')&&!nav.matches(':hover'))close();},155);}
   function syncMode(){
     const mode=getMode();
@@ -82,9 +90,10 @@ export function mountNavigation({root,home,onNavigate,onMode=()=>{},getMode=()=>
     syncMode();
     if(next==='home')refreshStats();
   }
-  function popup(group,focus){
+  function popup(group,focus,origin){
     stopPending();
     const m=menus[group];if(!m)return;
+    if(opened!==group||origin)returnTo=origin??triggers.get(group);
     if(opened!==group){
       opened=group;
       const rows=div('rwn-pop-grid', ...m.rows.map(([sub,title,desc,glyph])=>{
@@ -96,7 +105,7 @@ export function mountNavigation({root,home,onNavigate,onMode=()=>{},getMode=()=>
       guide.append(icon('book'),el('span',m.name+' guide'),icon('arrow'));
       panel.replaceChildren(rows,div('rwn-guide',guide));
       layer.hidden=false;
-      for(const [key,b] of triggers)if(b.hasAttribute('aria-expanded'))b.setAttribute('aria-expanded',String(key===opened));
+      expanded();
     }
     if(focus){
       const buttons=Array.from(panel.querySelectorAll('button'));
@@ -120,24 +129,43 @@ export function mountNavigation({root,home,onNavigate,onMode=()=>{},getMode=()=>
     b.title=m.zh;
     b.setAttribute('aria-expanded','false');
     b.setAttribute('aria-controls','rwn-menu');
-    b.addEventListener('pointerenter',ev=>{if(ev.pointerType!=='touch')popup(key);});
+    b.addEventListener('pointerenter',ev=>{if(ev.pointerType==='mouse')popup(key);});
     b.addEventListener('keydown',ev=>{
       if((ev.key==='ArrowDown'||ev.key==='ArrowUp')&&!ev.altKey&&!ev.ctrlKey&&!ev.metaKey&&!ev.shiftKey){
-        ev.preventDefault();popup(key,ev.key==='ArrowUp'?'last':'first');
+        ev.preventDefault();popup(key,ev.key==='ArrowUp'?'last':'first',b);
       }
-      if(ev.key==='Escape'){ev.preventDefault();close();}
     });
-    triggers.set(key,b);nav.append(b);
+    const disclosure=button(null,()=>{
+      if(opened===key&&returnTo===disclosure){restoreFocus();close();}else popup(key,'first',disclosure);
+    },'rwn-disclosure');
+    disclosure.setAttribute('aria-label',m.name+' menu');
+    disclosure.setAttribute('aria-expanded','false');
+    disclosure.setAttribute('aria-controls','rwn-menu');
+    disclosure.append(icon('down'));
+    triggers.set(key,b);disclosures.set(key,disclosure);nav.append(div('rwn-group',b,disclosure));
   }
   nav.addEventListener('pointerleave',delayed);
   panel.id='rwn-menu';
   panel.addEventListener('pointerenter',stopPending);
   panel.addEventListener('pointerleave',delayed);
-  layer.addEventListener('pointerdown',ev=>{if(ev.target===layer)close();});
+  panel.addEventListener('keydown',ev=>{
+    if(ev.altKey||ev.ctrlKey||ev.metaKey||ev.shiftKey)return;
+    const buttons=Array.from(panel.querySelectorAll('button')), index=buttons.indexOf(ev.target);
+    if(index<0)return;
+    const n=buttons.length;
+    const target={Home:0,End:n-1,ArrowDown:(index+1)%n,ArrowUp:(index+n-1)%n}[ev.key];
+    if(typeof target!=='number')return;
+    ev.preventDefault();buttons[target].focus();
+  });
+  layer.addEventListener('pointerdown',ev=>{
+    if(ev.target!==layer||!opened)return;
+    if(panel.contains(document.activeElement)){ev.preventDefault();restoreFocus();}
+    close();
+  });
   root.addEventListener('focusout',()=>setTimeout(()=>{if(!root.contains(document.activeElement))close();},0));
   root.addEventListener('keydown',ev=>{
     if(ev.key!=='Escape'||!opened)return;
-    const b=triggers.get(opened);close();b?.focus();ev.preventDefault();
+    restoreFocus();close();ev.preventDefault();
   });
   const tools=button(null,()=>navigate('tools'),'rwn-utility');
   tools.append(icon('gear'));tools.title='本地工具 / Local tools';tools.setAttribute('aria-label','本地工具');

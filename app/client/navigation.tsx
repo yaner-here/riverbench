@@ -85,9 +85,14 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
   let closeTimer:ReturnType<typeof setTimeout>|undefined;
   let header:HTMLElement|undefined, nav:HTMLElement|undefined, panel:HTMLElement|undefined;
   const triggers=new Map<Group,HTMLAnchorElement>();
+  let returnTo:HTMLElement|undefined;
+  function restoreFocus(group:Group){
+    const origin=returnTo;
+    (origin?.getClientRects().length?origin:triggers.get(group))?.focus({preventScroll:true});
+  }
   const menuId='rwn-menu'; // one shared app header per document
   const stopPending=()=>{clearTimeout(closeTimer);closeTimer=undefined;};
-  const close=()=>{stopPending();if(menu===null)return;menu=null;void handle.update();};
+  const close=()=>{stopPending();if(menu===null)return;menu=null;returnTo=undefined;void handle.update();};
   function delayClose() {
     stopPending();
     closeTimer=setTimeout(()=>{if(!panel?.matches(':focus-within')&&!nav?.matches(':hover'))close();},155);
@@ -95,8 +100,9 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
   function panelLinks(){
     return Array.from(panel?.querySelectorAll<HTMLAnchorElement>('a[href]')??[]);
   }
-  async function open(group:Group,focus?:'first'|'last'){
+  async function open(group:Group,focus?:'first'|'last',origin?:HTMLElement){
     stopPending();
+    if(menu!==group||origin)returnTo=origin??triggers.get(group);
     if(menu!==group){menu=group;const signal=await handle.update();if(signal.aborted)return;}
     if(menu!==group||!focus)return;
     const links=panelLinks();
@@ -134,8 +140,7 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
       on('focusout',()=>{setTimeout(()=>{if(!header?.contains(document.activeElement))close();},0);}),
       on('keydown',e=>{
         if(e.key!=='Escape'||!menu)return;
-        const trigger=triggers.get(menu);
-        close();trigger?.focus();e.preventDefault();
+        restoreFocus(menu);close();e.preventDefault();
       }),
     ]}>
       <div class="rwn-inner">
@@ -149,8 +154,7 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
           </div>
           <nav class="rwn-links" aria-label="主导航" mix={[ref(el=>{nav=el;}),on('pointerleave',delayClose)]}>
             <a class="rwn-trigger no-underline text-center" href={routeHref('home')} aria-current={page==='home'?'page':undefined} mix={[on('click',e=>go(e,'home')),on('pointerenter',close)]}>Play</a>
-            {groups.map(group=><a
-              key={group}
+            {groups.map(group=><div class="rwn-group" key={group}><a
               class="rwn-trigger no-underline text-center"
               href={routeHref(group,menus[group].default)}
               title={menus[group].zh}
@@ -164,9 +168,15 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
                 on('keydown',e=>{
                   if((e.key!=='ArrowDown'&&e.key!=='ArrowUp')||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
                   e.preventDefault();
-                  void open(group,e.key==='ArrowDown'?'first':'last');
+                  void open(group,e.key==='ArrowDown'?'first':'last',e.currentTarget);
                 }),
-              ]}>{menus[group].name}</a>)}
+              ]}>{menus[group].name}</a>
+              <button class="rwn-disclosure" type="button" aria-label={menus[group].name+' menu'} aria-expanded={menu===group} aria-controls={menuId}
+                mix={on('click',e=>{
+                  if(menu===group&&returnTo===e.currentTarget){restoreFocus(group);close();}
+                  else void open(group,'first',e.currentTarget);
+                })}><Icon name="down" /></button>
+            </div>)}
           </nav>
         </div>
         <div class="rwn-right">
@@ -174,7 +184,7 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
           <WorkbenchSettings />
         </div>
       </div>
-      <div class="rwn-overlay" hidden={menu===null} mix={on('pointerdown',e=>{if(e.target===e.currentTarget)close();})}>
+      <div class="rwn-overlay" hidden={menu===null} mix={on('pointerdown',e=>{if(e.target!==e.currentTarget||!menu)return;if(panel?.contains(document.activeElement)){e.preventDefault();restoreFocus(menu);}close();})}>
         <div id={menuId} class="rwn-panel" mix={[ref(el=>{panel=el;}),on('pointerenter',stopPending),on('pointerleave',delayClose),on('keydown',e=>stepPanel(e))]}>
           {menu&&<div>
             <div class="rwn-pop-grid grid items-stretch">

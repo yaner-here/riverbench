@@ -61,5 +61,18 @@ test('Study top-level target and direct refresh both resolve to the strategy pag
   expect(html).toMatch(/href="\/study\/study"[^>]*aria-current="page"[^>]*aria-expanded="false"/);
   const source=await Bun.file(new URL('../app/client/navigation.tsx',import.meta.url)).text();
   expect(source).toContain("on('click',e=>go(e,group,menus[group].default))");
-  expect(source).toContain("open(group,e.key==='ArrowDown'?'first':'last')");
+  expect(source).toContain("open(group,e.key==='ArrowDown'?'first':'last',e.currentTarget)");
+});
+
+
+test('each Remix mobile group has its own toggle and keeps the primary destination as a real link',async()=>{
+  const html=await renderToString(<WorkbenchNavigation page="practice"/>,{resolveClientEntry});
+  expect(html).toMatch(/id="rwn-menu"/);
+  for(const [name,href] of [['Study','/study/study'],['Practice','/practice/play'],['Analyze','/analyze/hands']]){
+    const group=html.split('<div class="rwn-group">').slice(1).find(group=>group.includes('aria-label="'+name+' menu"'));
+    expect(group).toBeDefined();
+    expect(group?.indexOf('href="'+href+'"')).toBeGreaterThanOrEqual(0);
+    expect(group?.split('</a>')[0]).toContain('href="'+href+'"');
+    expect(group).toMatch(/<button type="button" aria-label="[^"]+ menu" aria-expanded="false" aria-controls="rwn-menu" class="rwn-disclosure"/);
+  }
 });
