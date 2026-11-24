@@ -25,6 +25,7 @@ test('a real sample drives Flop, Turn, River, bet response, back and failed retr
     mountFlopStudy(root,{api:async(route,body)=>{
       expect(route).toBe('solve-flop-sample');
       if(loads++===1){expect(body).toEqual({});throw Error('临时错误');}
+      if(body.variant==='turn-river-bet')await Promise.resolve();
       return solveFlopStudySample(requireFixedFlopSample(body));
     }});
     await click(root,'求解三街示例');
@@ -59,9 +60,26 @@ test('a real sample drives Flop, Turn, River, bet response, back and failed retr
     expect(root.textContent).toContain('结算本街后底池 18.000 BB · 有效筹码 21.000 BB');
     await click(root,'发出 Q♦');
     expect(root.textContent).toContain('河牌 · OOP 行动');
-    expect(root.textContent).not.toContain('下注 5');
+    expect(find(root,n=>n.tag==='button'&&n.text.startsWith('下注 5'))).toBeNull();
     await click(root,'过牌');
     expect(root.textContent).toContain('100.00% / 9.000 BB');
-    expect(loads).toBe(3);
+    const pending=click(root,'求解三街示例 · 转河双街下注');
+    const buttons=['河牌下注','转牌下注','转河双街下注'].map(label=>
+      find(root,n=>n.tag==='button'&&n.text==='求解三街示例 · '+label));
+    for(const b of buttons){expect(b.disabled).toBe(true);void b.onclick();}
+    await pending;
+    for(const b of buttons)expect(b.disabled).toBe(false);
+    expect(root.textContent).toContain('当前解：转牌下注 4 BB，河牌下注 5 BB');
+    expect(root.textContent).toContain('35 次迭代');
+    await click(root,'过牌');await click(root,'过牌');await click(root,'发出 3♣');
+    await click(root,'下注 4');await click(root,'跟注');await click(root,'发出 Q♦');
+    expect(root.textContent).toContain('本街起始底池 18.000 BB · 有效筹码 21.000 BB');
+    await click(root,'下注 5');
+    expect(root.textContent).toContain('-14.000 BB');
+    expect(root.textContent).toContain(' / 14.000 BB');
+    await click(root,'跟注');
+    expect(root.textContent).toContain('9.000 BB / 9.000 BB');
+    expect(root.textContent).toContain('摊牌结束');
+    expect(loads).toBe(4);
   }finally{globalThis.document=prev;}
 },12000);
