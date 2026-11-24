@@ -1,6 +1,6 @@
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewToggle,summarizeAnalysisStats} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisUploads} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {mountPractice,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
@@ -598,7 +598,8 @@ function renderAnalysis(){
   const matched=matchAnalysisHands(all,analysisFilters,safeCards);
   const activeGroup=analysis.tab==='hands'?analysis.group:null;
   const cohort=activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
-  const filtered=analysis.tab==='hands'?analysisReview.filter(cohort):cohort;
+  const review=analysis.tab==='hands'?analysisReview.select(cohort):null;
+  const filtered=review?.hands??cohort;
   const cursor=handsCursor(filtered,analysis.active);
   analysis.active=cursor.current;
   const hand=filtered[cursor.index];
@@ -653,12 +654,12 @@ function renderAnalysis(){
     btn('清除分组',()=>{analysis.group=null;renderAnalysis();}),btn('返回统计',()=>page('analyze','stats'))):null;
   const resultsCount=e('p',`${shown.length} / ${filtered.length} 筛选结果`,'muted');
   resultsCount.id='analysisHandsCount';resultsCount.tabIndex=-1;
-  const onlyMarked=renderAnalysisReviewToggle('仅看待复盘',analysisReview.only(),()=>{
+  const onlyMarked=renderAnalysisReviewToggle('仅看待复盘',review.only,()=>{
     analysisReview.setOnly(!analysisReview.only());renderAnalysis();$('#analysisOnlyMarked').focus();
   });
   onlyMarked.id='analysisOnlyMarked';onlyMarked.disabled=!all.length;
   replace('#analysisRows',...(groupNotice?[groupNotice]:[]),flex('toolbar',resultsCount,onlyMarked,renderAnalysisCsvExport(filtered)),
-    ...(analysisReview.only()&&!filtered.length?[e('p','当前筛选没有标记为待复盘的手牌。','muted')]:[]),
+    renderAnalysisReviewSummary(review),
     e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted'),table(['牌号','位置','公共牌','底池类型','翻前','翻牌','转牌','河牌','底池 BB','盈亏 BB','模型损失','状态'],shown.map(h=>{
     const a=h.analysis??{};
     return [btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{analysis.active=h.id;renderAnalysis();}),a.position??'—',cardRow(h.board),a.potType??'—',

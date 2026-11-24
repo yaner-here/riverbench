@@ -149,7 +149,10 @@ export function createAnalysisReviewQueue(){
     toggle(id){if(marked.has(id))marked.delete(id);else marked.add(id);},
     only:()=>only,
     setOnly:value=>{only=Boolean(value);},
-    filter:hands=>only?hands.filter(h=>marked.has(h.id)):hands,
+    select(hands){
+      const pending=marked.size?hands.filter(h=>marked.has(h.id)):[];
+      return {hands:only?pending:hands,pending:pending.length,total:marked.size,only};
+    },
     reset(){marked.clear();only=false;},
   };
 }
@@ -161,4 +164,15 @@ export function renderAnalysisReviewToggle(text,pressed,toggle){
   button.setAttribute('aria-pressed',String(pressed));
   button.onclick=toggle;
   return button;
+}
+
+// The denominator describes the whole import, not the current filter or display cap.
+export function renderAnalysisReviewSummary({pending,total,only}){
+  const status=document.createElement('span');
+  status.className='muted';
+  status.setAttribute('role','status');
+  status.setAttribute('aria-atomic','true');
+  const empty=only&&pending===0?(total?' · 有待复盘手牌被当前筛选或分组排除。':' · 当前导入尚未标记待复盘手牌。'):'';
+  status.textContent=`待复盘：当前筛选及分组 ${pending} 手 / 当前导入 ${total} 手${empty}`;
+  return status;
 }
