@@ -69,7 +69,7 @@ const flopStudy=mountFlopStudy($('#flopStudy'),{api});
 const composedStudyModes=new Set(['tree','turnTree','flopSample']);
 let studyRoute='study', navApp=null, navEpoch=0;
 const modern=document.body.hasAttribute('data-initial-page');
-const viewTitles={home:'扑克研究台',study:'策略研究',practice:'学习与训练',analyze:'牌谱分析',tools:'权益与 ICM'};
+const viewTitles={home:'对局大厅',study:'策略研究',practice:'学习与训练',analyze:'牌谱分析',tools:'权益与 ICM'};
 function pathParts(){
   const [view,sub]=location.pathname.split('/').filter(Boolean);
   if(view==='play')return ['home'];
