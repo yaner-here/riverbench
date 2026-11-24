@@ -476,3 +476,14 @@
   #analysisFilterClose{display:inline-block}
   #toggleAnalysisFilters,#analysisFilters :focus{scroll-margin-top:95px}
 }
+/* Local guides are complete documents on direct navigation, not toast messages. */
+.rw-guide{max-width:960px;margin:14px auto;padding:clamp(12px,3vw,24px);line-height:1.55;overflow-wrap:anywhere}
+.rw-guide h1{margin:3px 0;scroll-margin-top:100px}
+.rw-guide h2{margin:0;font-size:16px}
+.rw-guide-sections{display:grid;gap:10px;margin-top:14px}
+.rw-guide-sections>section{min-width:0;padding:10px;border:1px solid var(--edge);border-radius:6px}
+.rw-guide-sections ol{list-style:decimal;padding-inline-start:1.3em;margin:8px 0}
+.rw-guide-sections li+li{margin-top:4px}
+.rw-guide-sections nav{display:flex;gap:8px;flex-wrap:wrap}
+.rw-guide a{display:inline-block;padding:4px 7px;color:var(--mint);text-decoration:underline;text-underline-offset:2px}
+.rw-guide a:focus-visible{outline:2px solid var(--mint);outline-offset:2px}

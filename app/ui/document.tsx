@@ -7,6 +7,8 @@ import { AnalyzePage } from "./analyze.tsx";
 import { PracticePage } from "./practice.tsx";
 import { StudyPage } from "./study.tsx";
 import { ToolsPage } from "./tools.tsx";
+import { WorkbenchGuide } from "./guide.tsx";
+import { guides, isGuideGroup } from "../client/guide-content.ts";
 
 export type WorkbenchPage = "home" | "study" | "practice" | "analyze" | "tools";
 
@@ -45,6 +47,7 @@ export function WorkbenchDocument(handle: Handle<WorkbenchDocumentProps>) {
       nonce,
       scriptEntry,
     } = handle.props;
+    const guide = subpage === "guide" && isGuideGroup(page) ? page : null;
     return (
       <html lang="zh-CN">
         <head>
@@ -54,7 +57,7 @@ export function WorkbenchDocument(handle: Handle<WorkbenchDocumentProps>) {
             name="description"
             content="独立、离线的德州扑克策略研究与训练。"
           />
-          <title>{titles[page] + " · River Workbench"}</title>
+          <title>{(guide ? guides[guide].title : titles[page]) + " · River Workbench"}</title>
           <link rel="stylesheet" href={styles} />
           {scriptEntry && (
             <>
@@ -91,10 +94,11 @@ export function WorkbenchDocument(handle: Handle<WorkbenchDocumentProps>) {
             >
               <WorkbenchHome />
             </section>
-            <StudyPage active={page === "study"} />
-            <PracticePage active={page === "practice"} />
-            <AnalyzePage active={page === "analyze"} />
+            <StudyPage active={!guide && page === "study"} />
+            <PracticePage active={!guide && page === "practice"} />
+            <AnalyzePage active={!guide && page === "analyze"} />
             <ToolsPage active={page === "tools"} />
+            <WorkbenchGuide active={guide} />
           </main>
           <WorkbenchFooter />
         </body>

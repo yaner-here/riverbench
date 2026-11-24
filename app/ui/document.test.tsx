@@ -91,3 +91,32 @@ test("server document bootstraps the Remix client runtime before legacy islands"
   );
   expect(html).toContain('src="/app.js" nonce="fixture"');
 });
+
+test("each Guide deep link renders standalone help and same-origin next steps before hydration", async () => {
+  const { router } = await import("../router.ts");
+  const groups = {
+    study: ["研究指南", "/study/study", "选择局面、读取范围"],
+    practice: ["训练指南", "/practice/trainer", "给范围里的牌型填写频率"],
+    analyze: ["牌谱分析指南", "/analyze/hands", "导入牌谱并选择分析模型"],
+  } as const;
+  for (const page of Object.keys(groups) as Array<keyof typeof groups>) {
+    const [title, backlink, step] = groups[page];
+    const response = await router.fetch(new Request(`http://127.0.0.1/${page}/guide`));
+    expect(response.status).toBe(200);
+    const html = await response.text();
+    expect(html).toContain('data-initial-subpage="guide"');
+    expect(html).toContain(`<title>${title} · River Workbench</title>`);
+    expect(html).toContain('id="workbenchGuides">');
+    const articles = [...html.matchAll(/<article[^>]*data-guide-group="([^"]+)"[^>]*>/g)];
+    expect(articles.filter(([tag]) => !tag.includes(" hidden")).map((match) => match[1])).toEqual([page]);
+    expect(html).toMatch(new RegExp(`<section id="${page}"[^>]* hidden`));
+    expect(html).toContain(`id="guide-title-${page}" tabindex="-1">${title}</h1>`);
+    const article = html.match(new RegExp(`<article[^>]*data-guide-group="${page}"[\\s\\S]+?</article>`))?.[0];
+    expect(article).toContain(`data-guide-route="true" href="${backlink}"`);
+    expect(article).toContain(step);
+    expect((await router.fetch(new Request(`http://127.0.0.1${backlink}`))).status).toBe(200);
+  }
+  const asset = await router.fetch(new Request("http://127.0.0.1/assets/app/client/guide-content.ts"));
+  expect(asset.status).toBe(200);
+  expect(await asset.text()).toContain("isGuideGroup");
+});
