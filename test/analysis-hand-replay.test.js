@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {parseHistory} from '../src/history.js';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '../app/client/analyze/hand-replay.ts';
-import {analysisGroupHands,matchAnalysisHands,analysisFilterDefaults,summarizeAnalysisStats} from '../public/analysis-stats.js';
+import {analysisGroupHands,matchAnalysisHands,analysisFilterDefaults,summarizeAnalysisStats} from '../app/client/analyze/analysis-stats.js';
 
 class Control {
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.disabled=false;}
