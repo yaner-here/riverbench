@@ -332,6 +332,28 @@
 .analysis-hands-options summary{min-height:28px;cursor:pointer;padding:4px 8px;border:1px solid var(--edge);border-radius:4px}
 .analysis-hands-options label{display:flex;align-items:center;gap:8px;margin:4px 0 0}
 .analysis-hands-density{width:auto;min-block-size:28px;margin:0;padding:3px 8px}
+.analysis-columns-choices{margin-top:6px;text-align:start;max-width:100%}
+.analysis-columns-choices label{min-height:24px;cursor:pointer}
+.analysis-columns-choices input{width:auto;margin:0;accent-color:var(--mint)}
+.analysis-columns-choices>button{margin-top:6px}
+.analysis-column-heading{display:flex;align-items:center;justify-content:space-between;gap:2px}
+.analysis-column-trigger{flex:none;min-width:23px;padding:1px 3px}
+.analysis-hands-table [data-pinned]{position:sticky;z-index:1;background:#202724}
+.analysis-hands-table th[data-pinned]{background:#232a27;z-index:3}
+.analysis-hands-table .selected [data-pinned]{background:#294339}
+.analysis-hands-table [data-pinned=left]{left:0;box-shadow:2px 0 0 #385047}
+.analysis-hands-table [data-pinned=right]{right:0;box-shadow:-2px 0 0 #385047}
+.analysis-column-menu{position:fixed;inset:0;margin:auto;min-width:min(200px,90vw);width:max-content;max-width:min(320px,90vw);max-height:90dvh;overflow:auto;background:var(--panel);color:var(--text);border:1px solid var(--edge);border-radius:8px;padding:10px}
+.analysis-column-menu[open]{display:grid;gap:4px}
+.analysis-column-menu::backdrop{background:#0008}
+.analysis-column-menu>strong{margin:2px 4px 6px}
+.analysis-column-menu button{text-align:start}
+@media(max-width:600px){
+  .analysis-hands-table .analysis-column-trigger,.analysis-column-menu button,.analysis-columns-choices label,.analysis-columns-choices summary,.analysis-columns-choices>button{min-height:44px}
+  .analysis-hands-table [data-pinned]{max-inline-size:110px;white-space:normal;overflow-wrap:anywhere}
+  .analysis-hands-table [data-pinned] .analysis-column-heading{flex-wrap:wrap}
+  .analysis-hands-table [data-pinned] .cards{flex-wrap:wrap}
+}
 .analysis-hands-table .analysis-hands-sort{white-space:nowrap;margin:0;padding:2px 5px;font:inherit;color:inherit}
 .analysis-hands-table th[aria-sort] .analysis-hands-sort{color:var(--mint)}
 .analysis-hands-table[data-density="S"] .data-table tbody td{height:32px;padding-block:2px}

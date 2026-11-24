@@ -104,6 +104,63 @@ export function createAnalysisHandsDensity(storage){
   };
 }
 
+export const analysisHandColumns=Object.freeze({
+  hand:'牌号',position:'位置',board:'公共牌',potType:'底池类型',
+  preflop:'翻前',flop:'翻牌',turn:'转牌',river:'河牌',
+  finalPotBB:'底池 BB',resultBB:'盈亏 BB',loss:'模型损失',status:'状态',
+});
+const columnKeys=Object.keys(analysisHandColumns);
+const columnsKey='rw-v1-analysis-hands-columns';
+
+function normalizeHandColumns(value){
+  const hidden=columnKeys.filter(key=>key!=='hand'&&Array.isArray(value?.hidden)&&value.hidden.includes(key));
+  const allowed=key=>Object.hasOwn(analysisHandColumns,key)&&!hidden.includes(key);
+  const left=allowed(value?.left)?value.left:null;
+  const right=allowed(value?.right)&&value.right!==left?value.right:null;
+  const order=Array.isArray(value?.order)?[...new Set(value.order.filter(key=>columnKeys.includes(key)))]:[];
+  for(const key of columnKeys)if(!order.includes(key))order.push(key);
+  return {hidden,left,right,order};
+}
+
+export function createAnalysisHandColumns(storage){
+  let current=normalizeHandColumns();
+  try{current=normalizeHandColumns(JSON.parse(storage().getItem(columnsKey)));}catch{}
+  const set=value=>{
+    current=normalizeHandColumns(value);
+    try{storage().setItem(columnsKey,JSON.stringify(current));}catch{}
+  };
+  const center=()=>current.order.filter(key=>key!==current.left&&key!==current.right&&!current.hidden.includes(key));
+  return {
+    columns:()=>[current.left,...center(),current.right].filter(Boolean),
+    move:(key,delta)=>{
+      if(delta!==-1&&delta!==1)return;
+      const visible=center(), source=visible.indexOf(key);
+      if(source<0||!visible[source+delta])return;
+      const order=[...current.order],a=order.indexOf(key),b=order.indexOf(visible[source+delta]);
+      [order[a],order[b]]=[order[b],order[a]];
+      set({...current,order});
+    },
+    canMove:(key,delta)=>{
+      const visible=center(), source=visible.indexOf(key);
+      return source>=0&&(delta===-1||delta===1)&&!!visible[source+delta];
+    },
+    visible:key=>Object.hasOwn(analysisHandColumns,key)&&!current.hidden.includes(key),
+    side:key=>key&&key===current.left?'left':key&&key===current.right?'right':null,
+    show:(key,visible)=>{
+      if(!Object.hasOwn(analysisHandColumns,key)||key==='hand'||typeof visible!=='boolean')return;
+      set({...current,hidden:visible?current.hidden.filter(x=>x!==key):[...current.hidden,key]});
+    },
+    pin:(key,side)=>{
+      if(!Object.hasOwn(analysisHandColumns,key)||current.hidden.includes(key)||!([null,'left','right'].includes(side)))return;
+      set({...current,
+        left:side==='left'?key:current.left===key?null:current.left,
+        right:side==='right'?key:current.right===key?null:current.right});
+    },
+    reset:()=>set(undefined),
+  };
+}
+
+
 export function analysisHandsAvailability(imported,matched,onlyMarked){
   if(imported===0)return 'empty-import';
   if(matched>0)return 'populated';
