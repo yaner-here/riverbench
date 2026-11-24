@@ -77,17 +77,17 @@ test('tree drill consumes real multi-action nodes and grades against the best of
 
 
 class Node{
-  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.text='';}
+  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.style={};this.text='';}
   append(...children){this.children.push(...children);}
   replaceChildren(...children){this.children=children;}
   set textContent(text){this.text=text;this.children=[];}
   get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}
   setAttribute(k,v){this.attrs[k]=v;}
   querySelector(tag){
-    const aria=tag.match(/^\[aria-label="([^"]+)"\]$/);
-    return find(this,n=>aria?n.attrs['aria-label']===aria[1]:n.tag===tag);
+    const attr=tag.match(/^\[(aria-label|data-range-focus)="([^"]+)"\]$/);
+    return find(this,n=>attr?n.attrs[attr[1]]===attr[2]:n.tag===tag);
   }
-  focus(){this.focused=true;}
+  focus(){this.focused=true;this.onfocus?.();}
 }
 const all=(root,match)=>[...(match(root)?[root]:[]),...root.children.flatMap(n=>all(n,match))];
 const find=(root,match)=>all(root,match)[0];
@@ -583,4 +583,48 @@ test('Sessions date filtering uses actual timestamps and distinguishes no histor
   }finally{
     globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
   }
+});
+
+
+test('Range Builder constrains mixed actions and isolates keyboard edits and reversible history to a solved node',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('unsaved exercise');}};
+  try{
+    const root=new Node('main');
+    const node={id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{hand:'AA',reach:3,p:.25},{hand:'AQs',reach:1,p:.75}]};
+    const solution={version:'1',cfg:{board:'As Kd 7c 4h 2s'},nodes:[node]};
+    let st={street:'river',node:'oop',result:solution};
+    const ui=mountPractice(root,{getStudy:()=>st,api:()=>{throw Error('Range Builder uses the loaded solution');}});
+    ui.open('range');
+    const control=id=>find(root,n=>n.attrs['data-range-focus']===id);
+    const tools=()=>find(root,n=>n.attrs['aria-label']==='范围编辑工具');
+    const input=()=>find(tools(),n=>n.tag==='input');
+    expect(control('undo').disabled).toBe(true);
+    expect(control('AA').tabIndex).toBe(0);
+    expect(control('AKs').disabled).toBe(true);
+    control('AA').onkeydown({key:'ArrowRight',preventDefault(){}});
+    expect(control('AA').tabIndex).toBe(-1);expect(control('AQs').tabIndex).toBe(0);
+    input().value='150';control('AQs').onclick();
+    expect(control('AQs').attrs['aria-label']).toBe('AQs · 下注 100.0% / 过牌 0.0%');
+    expect(control('AQs').focused).toBe(true);
+    expect(root.textContent).toContain('覆盖 25.0%');
+    input().value='-30';control('AA').onclick();
+    expect(control('AA').attrs['aria-label']).toBe('AA · 下注 0.0% / 过牌 100.0%');
+    expect(root.textContent).toContain('25.00 个百分点');
+    press(root,'Reset · 重置');expect(root.textContent).toContain('0/2 类');
+    press(root,'Undo · 撤销');expect(root.textContent).toContain('2/2 类');
+    press(root,'Redo · 重做');expect(root.textContent).toContain('0/2 类');
+    press(root,'Undo · 撤销');expect(root.textContent).toContain('2/2 类');
+    input().value='50';control('AA').onclick();expect(control('redo').disabled).toBe(true);
+    press(root,'Summary · 摘要');
+    expect(root.textContent).toContain('不把未填入的牌型算作错误');
+    st={...st,result:{...solution,version:'2'}};ui.sync();
+    expect(root.textContent).toContain('0/2 类');
+    expect(control('undo').disabled).toBe(true);
+    st={...st,result:{...solution,nodes:[{...node,actions:['过牌','下注','全下']}]}};
+    ui.sync();
+    expect(root.textContent).toContain('两个合法动作的决策节点');
+    expect(control('AA')).toBeUndefined();
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });

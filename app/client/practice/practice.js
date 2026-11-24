@@ -103,6 +103,19 @@ export const PRACTICE_CSS=`
   .rw-p-session-detail{padding-inline:8px}
 }
 
+/* Range Builder only; on narrow screens configuration and matrix precede results. */
+.rw-p-layout[data-practice-view=range]>.rw-p-sidebar{grid-area:1/1}.rw-p-layout[data-practice-view=range]>.rw-p-body{grid-area:1/2}
+@media(max-width:820px){.rw-p-layout[data-practice-view=range]>.rw-p-body{grid-area:1/1}.rw-p-layout[data-practice-view=range]>.rw-p-sidebar{grid-area:2/1}}
+.rw-p-range-work{display:grid;grid-template-columns:minmax(0,1fr) minmax(225px,.51fr);gap:10px;align-items:start}
+.rw-p-range-spot,.rw-p-range-edit,.rw-p-range-result{min-width:0;border:1px solid var(--edge,#354344);border-radius:7px;padding:10px;background:var(--panel,#1c2426)}
+.rw-p-range-spot{margin-bottom:10px}.rw-p-range-spot h3,.rw-p-range-result h3{margin:0}
+.rw-p-range-tools,.rw-p-range-results-tabs{display:flex;align-items:end;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.rw-p-range-tools input{display:block;width:100%;max-width:130px;margin:0}.rw-p-range-tools label{min-width:0;overflow-wrap:anywhere}
+.rw-p-range-edit button:focus-visible{outline:2px solid #beeccf;outline-offset:-2px}
+.rw-p-range-edit .rw-p-grid button{min-width:0}.rw-p-range-result p{overflow-wrap:anywhere}
+@media(max-width:1020px){.rw-p-range-work{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.rw-p-range-edit,.rw-p-range-result,.rw-p-range-spot{padding:6px}.rw-p-range-edit .rw-p-grid{gap:1px}.rw-p-range-edit .rw-p-grid button{font-size:clamp(7px,2vw,10px)}}
+
 `;
 const order=['preflop','flop','turn','river'];
 const streetName={preflop:'翻前',flop:'翻牌',turn:'转牌',river:'河牌'};
@@ -478,6 +491,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let run=null,streetPreference=false;
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
+  let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangeResultTab='hands';
   let statsStreet='all',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
@@ -917,30 +931,93 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   function renderRange(){
     const {st,studyResult,sid}=currentOptions(), node=pickNode(studyResult,sid??'oop');
     body.append(e('h2','范围构建器'));
-    if(!node){body.append(e('p','在策略研究选择并载入一个节点，就可在此提交自己估计的混合频率。','rw-p-note'));return;}
-    const key=JSON.stringify([st.street,studyResult.cfg,node.id]);
-    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;}
-    const cmp=rangeComparison(node.hands,edited);
-    body.append(e('p',showStreet(st.street)+' / '+node.title+' / '+modelLabel(st.street)+
-    '。先设定主动动作频率，再点击网格填入；只对已经填入的有效范围按组合到达权重比较。','rw-p-note'));
-    const line=e('div',null,'rw-p-row');
-    const input=e('input');input.type='number';input.min='0';input.max='100';input.step='1';input.value=String(paint);input.onchange=()=>{paint=Math.max(0,Math.min(100,getNum(input.value,50)));};
-    line.append(wrap(node.actions[1]+'频率 (%)',input),btn('清除本轮填写',()=>{edited=Object.create(null);render();}),e('span',`${cmp.n}/${cmp.classes.size} 类 · 覆盖 ${pct(cmp.coverage)} · 加权绝对差 ${cmp.mean===null?'—':(cmp.mean*100).toFixed(2)+' 个百分点'}`,'rw-p-fact'));
-    body.append(line);
-    const rangeGrid=e('div',null,'rw-p-grid');
-    for(const hand of grid){
-      const g=cmp.classes.get(hand);
-      const b=btn(hand,()=>{paint=Math.max(0,Math.min(100,getNum(input.value,50)));edited[hand]=paint/100;render();},g?.user!=null?'rw-edited':'');
-      b.disabled=!g;if(g?.user!=null)b.style.background=`linear-gradient(90deg,#893f35 ${100*g.user}%,#355745 ${100*g.user}%)`;
-      b.setAttribute('aria-label',hand+(g?.user!=null?' 已填 '+pct(g.user):''));rangeGrid.append(b);
+    const spot=e('section',null,'rw-p-range-spot');spot.append(e('h3','起始局面'));body.append(spot);
+    if(!node||node.actions?.length!==2){
+      edited=Object.create(null);rangeContext=null;rangeUndo=[];rangeRedo=[];rangeFocus=null;
+      spot.append(e('p','先在策略研究载入只有两个合法动作的决策节点，再估计混合频率。','rw-p-note'));
+      return;
     }
-    body.append(rangeGrid,dataTable(['牌型','你的频率','参考频率','差异'],[...cmp.classes].filter(([,g])=>g.user!=null).sort((a,b)=>Math.abs(b[1].delta)-Math.abs(a[1].delta)).map(([h,g])=>[h,pct(g.user),pct(g.freq),(g.delta*100).toFixed(2)+' 个百分点'])));
+    const key=JSON.stringify([st.street,studyResult.cfg,node.id,node.actions,studyResult.version]);
+    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;rangeUndo=[];rangeRedo=[];rangeFocus=null;}
+    const cmp=rangeComparison(node.hands,edited),cells=new Map();
+    spot.append(e('p',showStreet(st.street)+' / '+node.title+' / '+modelLabel(st.street),'rw-p-note'),
+      e('p',(studyResult.cfg?.board?'牌面 '+studyResult.cfg.board+' · ':'')+'动作：'+node.actions.join(' / '),'rw-p-note'));
+    const work=e('div',null,'rw-p-range-work'),editor=e('section',null,'rw-p-range-edit'),result=e('section',null,'rw-p-range-result');
+    editor.setAttribute('aria-label','混合频率编辑');work.append(editor,result);body.append(work);
+
+    const tools=e('div',null,'rw-p-range-tools');
+    tools.setAttribute('role','group');tools.setAttribute('aria-label','范围编辑工具');
+    const input=e('input');input.type='number';input.min='0';input.max='100';input.step='1';input.value=String(paint);
+    const readPaint=()=>{paint=Math.max(0,Math.min(100,getNum(input.value.trim()===''?NaN:input.value,paint)));};
+    input.onchange=()=>{readPaint();input.value=String(paint);};
+    function restoreFocus(name){
+      const target=body.querySelector('[data-range-focus="'+name+'"]');
+      if(target&&!target.disabled)target.focus?.();
+      else body.querySelector('.rw-p-range-tools input')?.focus?.();
+    }
+    function commit(next){
+      rangeUndo.push(edited);if(rangeUndo.length>100)rangeUndo.shift();
+      edited=next;rangeRedo=[];
+    }
+    function command(id,label,enabled,callback){
+      const control=btn(label,()=>{if(!enabled)return;callback();render();restoreFocus(id);});
+      control.setAttribute('data-range-focus',id);control.disabled=!enabled;return control;
+    }
+    tools.append(wrap(node.actions[1]+'频率 (%)',input),
+      command('undo','Undo · 撤销',rangeUndo.length>0,()=>{rangeRedo.push(edited);edited=rangeUndo.pop();}),
+      command('redo','Redo · 重做',rangeRedo.length>0,()=>{rangeUndo.push(edited);edited=rangeRedo.pop();}),
+      command('reset','Reset · 重置',cmp.n>0,()=>commit(Object.create(null))));
+    editor.append(tools,e('p','另一动作使用剩余频率，两项合计 100%。','rw-p-note'));
+    const rangeGrid=e('div',null,'rw-p-grid');
+    rangeGrid.setAttribute('role','group');rangeGrid.setAttribute('aria-label','手牌频率矩阵');
+    if(!cmp.classes.has(rangeFocus))rangeFocus=grid.find(hand=>cmp.classes.has(hand))??null;
+    const steps={ArrowLeft:-1,ArrowRight:1,ArrowUp:-13,ArrowDown:13};
+    grid.forEach((hand,index)=>{
+      const g=cmp.classes.get(hand);
+      const b=btn(hand,()=>{
+        if(!g)return;readPaint();rangeFocus=hand;
+        if(edited[hand]!==paint/100)commit({...edited,[hand]:paint/100});
+        render();restoreFocus(hand);
+      },g?.user!=null?'rw-edited':'');
+      b.disabled=!g;b.tabIndex=hand===rangeFocus?0:-1;
+      b.setAttribute('data-range-focus',hand);
+      b.onfocus=()=>{const previous=cells.get(rangeFocus);if(previous&&previous!==b)previous.tabIndex=-1;rangeFocus=hand;b.tabIndex=0;};
+      b.onkeydown=event=>{
+        const step=steps[event.key];if(!step||!g)return;
+        event.preventDefault();
+        for(let j=index+step;j>=0&&j<grid.length;j+=step){
+          if(Math.abs(step)===1&&Math.floor(j/13)!==Math.floor(index/13))break;
+          if(!cmp.classes.has(grid[j]))continue;
+          cells.get(grid[j])?.focus();break;
+        }
+      };
+      if(g?.user!=null)b.style.background=`linear-gradient(90deg,#893f35 ${100*g.user}%,#355745 ${100*g.user}%)`;
+      b.setAttribute('aria-label',hand+(g?.user!=null?' · '+node.actions[1]+' '+pct(g.user)+' / '+node.actions[0]+' '+pct(1-g.user):''));
+      cells.set(hand,b);rangeGrid.append(b);
+    });
+    editor.append(rangeGrid);
+    const tabs=e('div',null,'rw-p-range-results-tabs');
+    tabs.setAttribute('role','group');tabs.setAttribute('aria-label','范围对照方式');
+    for(const [id,label] of [['hands','Hands · 手牌'],['summary','Summary · 摘要']]){
+      const tab=btn(label,()=>{rangeResultTab=id;render();restoreFocus(id);});
+      tab.setAttribute('aria-pressed',String(rangeResultTab===id));tab.setAttribute('data-range-focus',id);tabs.append(tab);
+    }
+    const score=e('p',`${cmp.n}/${cmp.classes.size} 类 · 覆盖 ${pct(cmp.coverage)} · 加权绝对差 ${cmp.mean===null?'—':(cmp.mean*100).toFixed(2)+' 个百分点'}`,'rw-p-fact');
+    score.setAttribute('role','status');
+    const resultHeader=e('div',null,'rw-p-range-result-head');
+    resultHeader.append(e('h3','当前练习进度'),score);
+    result.append(resultHeader,tabs);
+    if(rangeResultTab==='summary'){
+      result.append(e('p','覆盖按组合到达权重统计。绝对差只对已填入的有效范围加权，不把未填入的牌型算作错误。','rw-p-note'));
+    }else if(cmp.n){
+      result.append(dataTable(['牌型','你的频率','参考频率','差异'],[...cmp.classes].filter(([,g])=>g.user!=null).sort((a,b)=>Math.abs(b[1].delta)-Math.abs(a[1].delta)).map(([h,g])=>[h,pct(g.user),pct(g.freq),(g.delta*100).toFixed(2)+' 个百分点'])));
+    }else result.append(e('p','还没有填写任何有效牌型。','rw-p-note'));
   }
   let renderedMode=null;
   function render(){
     if(mode!==renderedMode){
       // Put the active task first in DOM/keyboard order on narrow screens.
-      shell.replaceChildren(...(['drill','sessions'].includes(mode)?[body,sidebar]:[sidebar,body]));
+      shell.replaceChildren(...(['drill','sessions','range'].includes(mode)?[body,sidebar]:[sidebar,body]));
       renderedMode=mode;
     }
     shell.setAttribute('data-practice-view',mode);
