@@ -1013,7 +1013,12 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
   let statsReview=null,statsReviewFocus=false,statsReturning=null;
-  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;statsReturning=next==='stats'&&mode==='hands'&&statsReview!==null?statsReview.source:null;if(next!=='hands'&&statsReview){statsReview=null;statsReviewFocus=false;activeHand=null;activeDecision=0;}sessionReturning=next==='sessions'&&mode==='hands'&&sessionReturn!==null;if(next!=='hands'&&next!=='sessions')sessionReturn=null;if(next!=='hands'&&sessionReview){sessionReview=null;sessionReviewFocus=false;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}mode=next;render();}
+  let trainerReview=null,trainerReviewFocus=false,trainerReviewButton=null;
+  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;statsReturning=next==='stats'&&mode==='hands'&&statsReview!==null?statsReview.source:null;if(next!=='hands'&&statsReview){statsReview=null;statsReviewFocus=false;activeHand=null;activeDecision=0;}sessionReturning=next==='sessions'&&mode==='hands'&&sessionReturn!==null;if(next!=='hands'&&next!=='sessions')sessionReturn=null;if(next!=='hands'&&sessionReview){sessionReview=null;sessionReviewFocus=false;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}const returnTrainer=next==='drill'&&mode==='hands'&&trainerReview!==null;
+    if(next!=='hands'&&trainerReview){trainerReview=null;trainerReviewFocus=false;activeHand=null;activeDecision=0;}
+    mode=next;render();
+    if(returnTrainer){trainerReviewButton?.focus?.({preventScroll:true});trainerReviewButton?.scrollIntoView?.({block:'nearest'});}
+  }
   function navigate(next){if(onNavigate)onNavigate(next);else open(next);}
   const pickNode=(result,id)=>result?.nodes.find(n=>n.id===id);
   function focusTrainerDecision(){
@@ -1092,7 +1097,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const {selected,options:choiceOptions,loss}=grade;
     question.choice={i,key:actionKey(node,i),loss,frequency:selected.frequency};
     question.revealed=feedback==='instant';
-    sessions.unshift({run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:question.joint?jointModel:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,...(question.tree?{actionKey:question.choice.key}:{}),provenance:data.provenance,actions:choiceOptions,...(question.origin?{studyOrigin:question.origin}:{}),...(question.drill?{drill:question.drill}:{})});
+    const recorded={run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:question.joint?jointModel:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,...(question.tree?{actionKey:question.choice.key}:{}),provenance:data.provenance,actions:choiceOptions,...(question.origin?{studyOrigin:question.origin}:{}),...(question.drill?{drill:question.drill}:{})};
+    question.choice.recorded=recorded;sessions.unshift(recorded);
     sessions=sessions.slice(0,1000);
     if(!store(historyKey,sessions))error='浏览器存储不可用，记录仅保留在本页。';
     render();focusTrainerFeedback();
@@ -1133,6 +1139,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     shelf.append(e('h3','训练预设'),tabs,choices);return shelf;
   }
   function renderDrill(){
+    trainerReviewButton=null;
     trainerDecisionFocus=trainerFeedbackFocus=null;
     const title=e('h2','Trainer · 决策训练');
     const arena=e('section',null,'rw-p-arena'),configPanel=e('div',null,'rw-p-config');
@@ -1301,6 +1308,14 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         }
         const next=btn(busy?'求解中…':'下一题',()=>draw(),q.revealed?'rw-cta':'');
         next.disabled=busy;footer.append(next);
+        if(q.revealed&&q.choice.recorded){
+          trainerReviewButton=btn('回看本次决策',()=>{
+            if(busy||question!==q)return;
+            trainerReview=q.choice.recorded;trainerReviewFocus=true;
+            activeHand=null;activeDecision=0;navigate('hands');
+          });
+          trainerReviewButton.disabled=busy;footer.append(trainerReviewButton);
+        }
         if(q.revealed&&!busy)trainerFeedbackFocus=next;
         feedbackPanel.append(footer);
         stage.append(feedbackPanel);
@@ -1877,6 +1892,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         btn('恢复手牌筛选',()=>{sessionReview=sessionReturn=null;activeHand=null;activeDecision=0;render();}));
       body.append(e('p','从训练记录打开：回看指定决策及同一轮的其他街道，不改变原有手牌筛选。','rw-p-note'),returns);
     }
+    if(trainerReview){
+      const returns=e('div',null,'rw-p-row rw-p-session-review-return');
+      returns.append(btn('返回当前训练',()=>navigate('drill')));
+      body.append(e('p','从当前训练打开：回看本次决策及同一轮的其他街道，不改变原有手牌筛选。','rw-p-note'),returns);
+    }
     if(statsReview){
       const returns=e('div',null,'rw-p-row rw-p-session-review-return');
       returns.append(btn('返回练习统计',()=>navigate('stats')),
@@ -1917,12 +1937,13 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       wrap('街道',option([['all','所有街道'],...order.map(v=>[v,showStreet(v)])],handsFilters.street,v=>applyFilter('street',v),'手牌街道')),
       wrap('结果',option(handsResultOptions,handsFilters.result,v=>applyFilter('result',v),'手牌结果')),
       wrap('排序',option(handsSortOptions,handsFilters.sort,v=>applyFilter('sort',v),'手牌排序')));
-    if(!sessionReview&&!statsReview)body.append(row);
+    if(!sessionReview&&!statsReview&&!trainerReview)body.append(row);
     body.append(work,e('p','只包含本机训练。结果筛选可同时找出两种模型的偏差记录，但 CFR 损失与启发式差分别显示和排序，未评分或未分类记录不会算作低偏差。','rw-p-note'));
     function populate(changedFilter){
-      const groups=sessionReview
+      const exactReview=sessionReview??trainerReview;
+      const groups=exactReview
         ?rankedHands(sessions,handsDefaults).flatMap(g=>{
-          const focus=g.decisions.indexOf(sessionReview);
+          const focus=g.decisions.indexOf(exactReview);
           return focus<0?[]:[{...g,focus}];
         })
         :statsReview?rankedHands(sessions,handsDefaults,statsReview.records):rankedHands(sessions,handsFilters);
@@ -1950,12 +1971,12 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         detail.replaceChildren();
         const empty=e('div',null,'rw-p-hands-empty');
         empty.append(e('h3',sessions.length?'暂无符合条件的记录':'还没有已保存的练习手牌'));
-        if(sessions.length&&!sessionReview){
+        if(sessions.length&&!exactReview){
           empty.append(e('p','可以调整或清空手牌筛选。','rw-p-note'),btn('清空手牌筛选',()=>{
             handsFilters={...handsDefaults};store(handsKey,handsFilters);activeHand=null;activeDecision=0;render();
             body.querySelector('[aria-label="搜索练习手牌"]')?.focus?.();
           }));
-        }else if(!sessionReview){
+        }else if(!exactReview){
           empty.append(e('p','回答一道本机练习题后，才会出现可回看的记录。','rw-p-note'),btn('前往决策训练',()=>navigate('drill')));
         }
         list.append(empty);
@@ -2017,7 +2038,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     }
     search.oninput=()=>applyFilter('search',search.value.slice(0,150));
     populate();
-    if(sessionReviewFocus||statsReviewFocus){sessionReviewFocus=false;statsReviewFocus=false;goTo(detail.querySelector('h3'));}
+    if(sessionReviewFocus||statsReviewFocus||trainerReviewFocus){sessionReviewFocus=false;statsReviewFocus=false;trainerReviewFocus=false;goTo(detail.querySelector('h3'));}
   }
   function renderRange(){
     const {st,studyResult,sid}=currentOptions(), node=pickNode(studyResult,sid??'oop');

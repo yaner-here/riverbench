@@ -1543,3 +1543,48 @@ test('Hands pages the complete ranked cohort and moves a selected replay with it
     expect(mem.get(key)).toBe(saved);
   }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
 });
+
+test('Trainer feedback reviews the exact saved decision despite old Hands filters and returns without drawing',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
+  const root=new Node('main'),history='rw-v02-drill-history',filters='rw-v02-drill-hands-filters';
+  const filterText=JSON.stringify({search:'not-a-matching-combo',street:'preflop',result:'all',sort:'recent'});
+  const mem=new Map([[filters,filterText]]),calls=[];
+  const config={board:'As Kd 7c 4h 2s',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc'};
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const button=label=>find(root,n=>n.tag==='button'&&n.textContent===label);
+  const street=label=>button(label).attrs['aria-pressed'];
+  try{
+    let ui;
+    ui=mountPractice(root,{getStudy:()=>({street:'flop',config}),onNavigate:p=>{ui.sync();ui.open(p);},api:async (route,cfg)=>{
+      calls.push([route,cfg.street]);
+      return {cfg,nodes:[{id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{combo:'AhAc',reach:1,p:.5,v:[0,0]}]}]};
+    }});
+    ui.sync();set(root,'反馈方式','manual');
+    await press(root,'抽一题');press(root,'过牌');
+    expect(button('回看本次决策')).toBeUndefined();
+    await press(root,'下一街：转牌');press(root,'下注');
+    expect(button('回看本次决策')).toBeUndefined();
+    press(root,'显示参考答案');
+    const saved=mem.get(history);
+    press(root,'回看本次决策');
+    expect(find(root,n=>n.attrs['aria-label']==='搜索练习手牌')).toBeUndefined();
+    expect(find(root,n=>n.tag==='h3'&&n.textContent==='回看 · AhAc').focused).toBe(true);
+    expect(street('转牌 · 下注')).toBe('true');
+    expect(street('翻牌 · 过牌')).toBe('false');
+    press(root,'翻牌 · 过牌');
+    expect(street('翻牌 · 过牌')).toBe('true');
+    press(root,'返回当前训练');
+    expect(button('回看本次决策').focused).toBe(true);
+    expect(root.textContent).toContain('已选 下注');
+    expect(mem.get(history)).toBe(saved);
+    expect(mem.get(filters)).toBe(filterText);
+    expect(calls).toEqual([['study','flop'],['study','turn']]);
+    press(root,'回看本次决策');
+    expect(street('转牌 · 下注')).toBe('true');
+    press(root,'Trainer · 决策训练');
+    press(root,'Hands · 练习手牌');
+    expect(find(root,n=>n.attrs['aria-label']==='搜索练习手牌').value).toBe('not-a-matching-combo');
+    expect(root.textContent).toContain('暂无符合条件的记录');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
