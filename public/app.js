@@ -1,6 +1,6 @@
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,summarizeAnalysisGtoReport} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
@@ -750,19 +750,12 @@ function renderAnalysis(){
     const r=summarizeAnalysisGtoReport(filtered);
     const openImport=btn('导入牌谱',()=>analysisImport.open(openImport),'primary');
     openImport.setAttribute('aria-haspopup','dialog');openImport.setAttribute('aria-controls','analysisImportDrawer');
-    const chooser=(label,id,options,selected,onchange)=>{
-      const select=e('select');select.id=id;
-      for(const [key,name] of options){const option=e('option',name);option.value=key;select.append(option);}
-      select.value=selected;
-      select.onchange=()=>{onchange(select.value);renderAnalysis();$('#'+id).focus();};
-      const field=e('label',label);field.append(select);return field;
-    };
-    const group=flex('analysis-report-tabs',
-      chooser('视图','analysisReportLayout',[['general','总体'],['overview','街道概览'],['detail','损失明细']],reportLayout,x=>{reportLayout=x;}),
-      chooser('街道','analysisReportStreet',streets,reportFocus,x=>{reportFocus=x;if(reportLayout==='general')reportLayout='overview';}));
-    group.setAttribute('role','group');group.setAttribute('aria-label','报告视图与街道');
+    const group=renderAnalysisReportControls({layout:reportLayout,street:reportFocus},(control,value,id)=>{
+      ({layout:reportLayout,street:reportFocus}=selectAnalysisReportControl({layout:reportLayout,street:reportFocus},control,value));
+      renderAnalysis();$('#'+id)?.focus();
+    });
     const loading=$('#analyzeRun').disabled;
-    const scope=e('p',`本机导入 · 当前筛选 ${r.count} / ${all.length} 手牌；使用本地模型。`,'muted');
+    const scope=e('p',`本机导入 · 当前筛选 ${r.count} / ${all.length} 手牌；使用本地模型。`,'muted analysis-report-scope');
     const view=flex('analysis-report-board');
     if(loading){
       view.setAttribute('aria-busy','true');
@@ -770,7 +763,7 @@ function renderAnalysis(){
     }else if(!r.count){
       view.append(e('h3',all.length?'当前筛选无符合条件的手牌':'暂无可报告的手牌'),
         e('p',all.length?'清除筛选可重新查看当前批次。':'导入支持的本地牌谱后可查看分析覆盖率。','muted'),
-        all.length?btn('清除报告筛选',()=>{resetAnalysisFilters();$('#analysisReportLayout').focus();}):openImport);
+        all.length?btn('清除报告筛选',()=>{resetAnalysisFilters();$('#analysis-report-layout-'+reportLayout)?.focus();}):openImport);
     }else if(reportLayout==='general'){
       const cards=[['已评分手牌',`${r.graded} / ${r.count}`],['不支持评分',r.unsupported],['仅解析 / 未评估',r.ungraded],
         ['整手模型 EV 损失',r.lossCount?bb(r.lossBB):'—'],['可核实净额',r.netCount?bb(r.netBB):'—']];
@@ -786,7 +779,7 @@ function renderAnalysis(){
       if(!street.scored)view.append(e('p',street.observed?'当前模型未覆盖此街已识别的决策，不显示不存在的频率或零损失。':'当前筛选未记录此街英雄动作。','note'));
       else{
         view.append(e('p',`模型 EV 总损失 ${bb(street.lossBB)} · 平均 ${bb(street.lossBB/street.scored)}（分母：${street.scored} 次已评分决策）。`,'muted'));
-        if(reportLayout==='overview')view.append(btn('查看损失明细',()=>{reportLayout='detail';renderAnalysis();$('#analysisReportLayout').focus();}));
+        if(reportLayout==='overview')view.append(btn('查看损失明细',()=>{reportLayout='detail';renderAnalysis();$('#analysis-report-layout-'+reportLayout)?.focus();}));
         else if(!errors.length)view.append(e('p','本筛选的已评分决策未观察到正的模型 EV 损失。','muted'));
         else view.append(e('p',`正损失决策 ${errors.length} 次，按损失从高到低最多显示 100 次。`,'muted'),
           table(['手牌','英雄动作','模型 EV 损失'],errors.slice(0,100).map(x=>[

@@ -269,8 +269,17 @@
 .study-report-bar > i { display: block; height: 100%; background: var(--mint); }
 /* Analyze GTO Reports, not the Study aggregate reports. */
 #analyze[data-reports-view]>.work-head .eyebrow,#analyze[data-reports-view] .analysis-main>.panel-top>.inline-tabs{display:none}
-.analysis-report-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,240px));gap:12px;margin-bottom:6px}
-.analysis-report-tabs label{margin:0;font-size:12px}.analysis-report-tabs select{min-width:0;margin:2px 0 0;min-height:30px}
+.analysis-report-tabs{display:grid;grid-template-columns:minmax(0,240px) minmax(0,254px);gap:16px;margin-bottom:6px}
+.analysis-report-segments{margin:0;padding:0;min-width:0;border:0}
+.analysis-report-segments legend{padding:0;margin:0 0 3px;color:var(--muted);font-size:12px;line-height:16px}
+.analysis-report-segment-track{display:flex;min-height:32px;background:#202523;border:1px solid var(--edge);border-radius:5px;padding:2px}
+.analysis-report-segment-track label{flex:1;position:relative;display:flex;min-width:0;margin:0;text-align:center;cursor:pointer}
+.analysis-report-segment-track input{position:absolute;width:1px;height:1px;margin:0;opacity:0}
+.analysis-report-segment-track span{display:grid;place-items:center;width:100%;border:1px solid transparent;border-radius:3px;padding:1px 4px;font-size:12px;line-height:1.3;color:var(--text)}
+.analysis-report-segment-track input:checked+span{background:#2b382f;border-color:#4e6a58;color:var(--mint)}
+.analysis-report-segment-track input:focus-visible+span{outline:2px solid var(--mint);outline-offset:-2px}
+.analysis-report-segment-track label:hover span{background:#2b372f}
+.analysis-report-scope{margin:6px 0}
 @media(min-width:701px){#analyze[data-reports-view]>.work-head{margin-left:84px;min-height:68px}}
 .analysis-report-board{background:var(--panel);border:1px solid var(--edge);border-radius:7px;padding:12px}
 .analysis-report-board h3{margin:4px 0 6px}
@@ -278,4 +287,4 @@
 .analysis-report-metrics .panel{display:grid;gap:4px;padding:8px;min-width:0}
 .analysis-report-metrics .panel span{color:var(--muted);font-size:12px}
 .analysis-report-metrics .panel strong{font-size:16px;overflow-wrap:anywhere}
-@media(max-width:600px){.analysis-report-board{padding:8px}.analysis-report-tabs{gap:4px}.analysis-report-metrics{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}}
+@media(max-width:600px){.analysis-report-board{padding:8px}.analysis-report-tabs{grid-template-columns:minmax(0,1fr);gap:7px}.analysis-report-metrics{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}}

@@ -236,3 +236,33 @@ export function summarizeAnalysisGtoReport(hands){
   report.mistakes.sort((a,b)=>b.loss-a.loss);
   return report;
 }
+
+const reportOptions=Object.freeze({
+  layout:[['general','总体'],['overview','街道概览'],['detail','损失明细']],
+  street:[['preflop','翻前'],['flop','翻牌'],['turn','转牌'],['river','河牌']],
+});
+export function selectAnalysisReportControl(state,control,value){
+  if(!Object.hasOwn(reportOptions,control)||!reportOptions[control].some(([key])=>key===value))return state;
+  if(control==='layout')return {...state,layout:value};
+  return {...state,street:value,layout:state.layout==='general'?'overview':state.layout};
+}
+
+export function renderAnalysisReportControls(state,onChange){
+  const toolbar=document.createElement('div');toolbar.className='analysis-report-tabs';
+  for(const [control,title] of [['layout','视图'],['street','街道']]){
+    const group=document.createElement('fieldset');group.className='analysis-report-segments';
+    const legend=document.createElement('legend');legend.textContent=title;
+    const track=document.createElement('div');track.className='analysis-report-segment-track';
+    for(const [value,label] of reportOptions[control]){
+      const choice=document.createElement('label');
+      const radio=document.createElement('input');
+      radio.type='radio';radio.name='analysis-report-'+control;radio.value=value;
+      radio.id=radio.name+'-'+value;radio.checked=state[control]===value;
+      radio.onchange=()=>{if(radio.checked)onChange(control,value,radio.id);};
+      const caption=document.createElement('span');caption.textContent=label;
+      choice.append(radio,caption);track.append(choice);
+    }
+    group.append(legend,track);toolbar.append(group);
+  }
+  return toolbar;
+}

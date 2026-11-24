@@ -20,3 +20,32 @@ test('GTO report does not treat imported or unsupported decisions as covered or 
   expect(r.mistakes).toEqual([{id:'w',street:'turn',action:'bet',loss:1},{id:'w',street:'river',action:'fold',loss:.2}]);
   expect(summarizeAnalysisGtoReport([])).toMatchObject({netBB:null,lossBB:null,count:0,mistakes:[]});
 });
+
+test('segmented report radios keep state in both controls and choose a genuine street view',async()=>{
+  const {renderAnalysisReportControls,selectAnalysisReportControl}=await import('../app/client/analyze/analysis-stats.js');
+  const old=globalThis.document;
+  const calls=[];
+  try{
+    globalThis.document={createElement(tag){
+      return {tag,children:[],append(...xs){this.children.push(...xs);}};
+    }};
+    const initial={layout:'general',street:'preflop'};
+    const controls=renderAnalysisReportControls(initial,(...args)=>calls.push(args));
+    const [views,streets]=controls.children;
+    expect(views.children[0].textContent).toBe('视图');
+    expect(streets.children[0].textContent).toBe('街道');
+    const radios=group=>group.children[1].children.map(label=>label.children[0]);
+    expect(radios(views).map(x=>[x.type,x.name,x.checked])).toEqual(Array.from({length:3},(_,i)=>['radio','analysis-report-layout',i===0]));
+    expect(radios(streets).map(x=>x.checked)).toEqual([true,false,false,false]);
+    const river=radios(streets).at(-1);
+    river.checked=true;river.onchange();
+    expect(calls).toEqual([['street','river','analysis-report-street-river']]);
+    const next=selectAnalysisReportControl(initial,...calls[0]);
+    expect(next).toEqual({layout:'overview',street:'river'});
+    expect(selectAnalysisReportControl(next,'layout','detail')).toEqual({layout:'detail',street:'river'});
+    expect(selectAnalysisReportControl(next,'deviation','higher')).toBe(next);
+  }finally{
+    if(old===undefined)delete globalThis.document;
+    else globalThis.document=old;
+  }
+});
