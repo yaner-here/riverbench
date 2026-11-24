@@ -45,3 +45,25 @@ function assertMenuFirstButtonFocused(root){
   const first=root.children[1].querySelector('button');
   expect(first.focused).toBe(true);
 }
+
+test('legacy Study activates strategy from mouse, Enter and touch; arrows focus either menu boundary',()=>{
+  const old=globalThis.document;
+  globalThis.document={createElement:tag=>new Element(tag),createElementNS:(_,tag)=>new Element(tag)};
+  try{
+    const root=new Element('header'),home=new Element('main'),calls=[];
+    mountNavigation({root,home,onNavigate:(...args)=>calls.push(args)});
+    const study=root.querySelectorAll('button').find(button=>button.textContent==='Study');
+    const emit=(type,attrs={})=>study.dispatchEvent(Object.assign(new Event(type,{cancelable:true}),attrs));
+    for(const attrs of [{detail:0},{detail:1,pointerType:'touch'},{detail:1,pointerType:'mouse'}]){
+      emit('click',attrs);
+      expect(calls.at(-1)).toEqual(['study','study']);
+      expect(study.getAttribute('aria-expanded')).toBe('false');
+    }
+    emit('pointerenter',{pointerType:'mouse'});
+    expect(study.getAttribute('aria-expanded')).toBe('true');
+    emit('keydown',{key:'ArrowDown'});assertMenuFirstButtonFocused(root);
+    emit('keydown',{key:'ArrowUp'});
+    expect(root.children[1].querySelectorAll('button').at(-1).focused).toBe(true);
+    expect(calls).toHaveLength(3);
+  }finally{globalThis.document=old;}
+});

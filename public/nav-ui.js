@@ -82,7 +82,7 @@ export function mountNavigation({root,home,onNavigate,onMode=()=>{},getMode=()=>
     syncMode();
     if(next==='home')refreshStats();
   }
-  function popup(group,focusFirst=false){
+  function popup(group,focus){
     stopPending();
     const m=menus[group];if(!m)return;
     if(opened!==group){
@@ -98,7 +98,10 @@ export function mountNavigation({root,home,onNavigate,onMode=()=>{},getMode=()=>
       layer.hidden=false;
       for(const [key,b] of triggers)if(b.hasAttribute('aria-expanded'))b.setAttribute('aria-expanded',String(key===opened));
     }
-    if(focusFirst)panel.querySelector('button')?.focus();
+    if(focus){
+      const buttons=Array.from(panel.querySelectorAll('button'));
+      buttons.at(focus==='last'?-1:0)?.focus();
+    }
   }
   const brand=button(null,()=>navigate('home'),'rwn-brand');
   brand.setAttribute('aria-label','River Workbench 首页');
@@ -113,17 +116,15 @@ export function mountNavigation({root,home,onNavigate,onMode=()=>{},getMode=()=>
   triggers.set('home',play);nav.append(play);
   play.addEventListener('pointerenter',close);
   for(const [key,m] of Object.entries(menus)){
-    const b=button(m.name,ev=>{if(key==='practice'||key==='analyze'){navigate(key,m.default);return;}if(opened===key){
-      if(ev.detail===0){popup(key,true);return;}
-      if(window.matchMedia('(hover: none)').matches){close();return;}
-      navigate(key,m.default);
-    }else popup(key,ev.detail===0);},'rwn-trigger');
+    const b=button(m.name,()=>navigate(key,m.default),'rwn-trigger');
     b.title=m.zh;
     b.setAttribute('aria-expanded','false');
     b.setAttribute('aria-controls','rwn-menu');
     b.addEventListener('pointerenter',ev=>{if(ev.pointerType!=='touch')popup(key);});
     b.addEventListener('keydown',ev=>{
-      if(ev.key==='ArrowDown'){ev.preventDefault();popup(key,true);}
+      if((ev.key==='ArrowDown'||ev.key==='ArrowUp')&&!ev.altKey&&!ev.ctrlKey&&!ev.metaKey&&!ev.shiftKey){
+        ev.preventDefault();popup(key,ev.key==='ArrowUp'?'last':'first');
+      }
       if(ev.key==='Escape'){ev.preventDefault();close();}
     });
     triggers.set(key,b);nav.append(b);
