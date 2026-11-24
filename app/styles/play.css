@@ -1,8 +1,10 @@
 /* Play is an independent destination; Practice keeps its own six-card dashboard. */
 .rwp-play{
   position:relative;
-  min-height:calc(100svh - 42px);
-  padding:clamp(230px,calc(100svh - 593px),343px) 0 24px;
+  /* The desktop header and single-row footer both count toward the viewport.
+     Reserving 45px for the footer prevents an unnecessary scrollbar shifting the lobby. */
+  min-height:calc(100svh - 42px - 45px);
+  padding:clamp(230px,calc(100svh - 593px),343px) 0 0;
   background:radial-gradient(ellipse 460px 330px at 50% 24%,#15292180,transparent);
   color:#eff4f1;
 }
