@@ -60,15 +60,19 @@ function button(text:string,activate:()=>void){
   return result;
 }
 
-export function renderHandsNavigation(cursor:ReturnType<typeof handsCursor>,count:number,select:(id:string)=>void){
+export function renderHandsNavigation(cursor:ReturnType<typeof handsCursor>,count:number,select:(id:string,direction:'previous'|'next')=>void,returnToList?:()=>void){
   const nav=el('div');
   nav.className='toolbar';
-  const move=(label:string,id:string|null)=>{
-    const control=button(label,()=>{if(id!==null)select(id);});
+  nav.setAttribute('role','group');
+  nav.setAttribute('aria-label','当前筛选手牌浏览');
+  const move=(label:string,id:string|null,direction:'previous'|'next')=>{
+    const control=button(label,()=>{if(id!==null)select(id,direction);});
+    control.id='analysisHandMove-'+direction;
     control.disabled=id===null;
     return control;
   };
-  nav.append(move('上一手',cursor.previous),el('span',`第 ${cursor.index+1} / ${count} 手（当前筛选）`),move('下一手',cursor.next));
+  nav.append(move('上一手',cursor.previous,'previous'),el('span',`第 ${cursor.index+1} / ${count} 手（当前筛选）`),move('下一手',cursor.next,'next'));
+  if(returnToList)nav.append(button('返回手牌结果',returnToList));
   return nav;
 }
 
