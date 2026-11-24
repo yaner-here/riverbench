@@ -1,9 +1,9 @@
 import {Database} from 'bun:sqlite';
 import {expect,test} from 'bun:test';
-import {mkdtempSync,rmSync,writeFileSync,statSync} from 'node:fs';
+import {mkdtempSync,rmSync,writeFileSync,statSync,readFileSync,existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createSolveCache,parseCacheBudget,readSolveCacheStats,readSolveCacheFileSizes} from '../src/solve-cache.ts';
+import {createSolveCache,parseCacheBudget,readSolveCacheStats,readSolveCacheFileSizes,trimSolveCache} from '../src/solve-cache.ts';
 
 const key=cfg=>new Bun.CryptoHasher('sha256').update(JSON.stringify(['fixture',cfg])).digest('hex');
 const value='你好';
@@ -88,4 +88,81 @@ test('physical lengths cover SQLite sidecars, disappearance, and private memory'
   const stats=Bun.spawnSync([process.execPath,'scripts/cache-stats.ts'],{cwd:join(import.meta.dir,'..'),env:{...process.env,GTO_DB:':memory:'}});
   expect(stats.exitCode).toBe(0);
   expect(JSON.parse(stats.stdout.toString())).toMatchObject({rows:null,payloadBytes:null,files:null});
+}));
+
+test('manual dry run is read-only; apply preserves the newest prefix, training, and physical pages',()=>localDb(path=>{
+  const [lowest,middle,highest]=['a','b','c'].sort((a,b)=>key(a).localeCompare(key(b)));
+  seed(path,[lowest,middle,highest]);
+  const baseline=readFileSync(path);
+  const plan={applied:false,maxBytes:2*len,rows:3,payloadBytes:3*len,removeRows:1,removeBytes:len,retainedRows:2,retainedBytes:2*len};
+  expect(trimSolveCache(path,2*len)).toEqual(plan);
+  expect(readFileSync(path)).toEqual(baseline);
+  expect(trimSolveCache(path,2*len,{apply:true})).toEqual({...plan,applied:true});
+  const cache=createSolveCache(path,{maxBytes:0});
+  for(const cfg of [middle,highest])expect(cache('fixture',cfg,fail).cacheHit).toBe(true);
+  expect(()=>cache('fixture',lowest,fail)).toThrow('cache miss');
+  expect(trimSolveCache(path,2*len,{apply:true}).removeRows).toBe(0);
+  expect(trimSolveCache(path,0,{apply:true})).toMatchObject({removeRows:2,retainedRows:0,retainedBytes:0});
+  expect(readSolveCacheStats(path).rows).toBe(0);
+  expect(statSync(path).size).toBe(baseline.length);
+  const closed=new Database(path,{readonly:true});
+  try{expect(closed.query('SELECT x FROM training').get()).toEqual({x:'fixture'});}finally{closed.close();}
+}));
+
+test('manual trim CLI requires explicit path and budget and defaults to planning',()=>localDb(path=>{
+  const cli=(...args)=>Bun.spawnSync([process.execPath,'scripts/cache-trim.ts',...args],{
+    cwd:join(import.meta.dir,'..'),env:{...process.env,GTO_DB:path,GTO_CACHE_MAX_BYTES:'0'}
+  });
+  expect(cli('--apply').exitCode).toBe(1);
+  expect(cli('--db',path,'--max-bytes','0','--apply').exitCode).toBe(1);
+  expect(existsSync(path)).toBe(false);
+  seed(path,['legacy']);
+  expect(cli('--db',path,'--max-bytes','1e2','--apply').exitCode).toBe(1);
+  const dry=cli('--db',path,'--max-bytes','0');
+  expect(dry.exitCode).toBe(0);
+  expect(JSON.parse(dry.stdout.toString())).toMatchObject({applied:false,removeRows:1});
+  expect(readSolveCacheStats(path).rows).toBe(1);
+  const apply=cli('--db',path,'--max-bytes','0','--apply');
+  expect(apply.exitCode).toBe(0);
+  expect(JSON.parse(apply.stdout.toString())).toMatchObject({applied:true,removeRows:1});
+  expect(readSolveCacheStats(path).rows).toBe(0);
+}));
+
+test('manual trim refuses deletes with trigger or inbound foreign key effects',()=>localDb(path=>{
+  seed(path,['legacy']);
+  const db=new Database(path);
+  try{
+    db.exec("CREATE TRIGGER erase_training AFTER DELETE ON solves BEGIN DELETE FROM training; END;");
+    expect(()=>trimSolveCache(path,0,{apply:true})).toThrow('triggers or inbound foreign keys');
+    db.exec('DROP TRIGGER erase_training; CREATE TABLE referencing (k REFERENCES solves(k) ON DELETE CASCADE);');
+    expect(()=>trimSolveCache(path,0,{apply:true})).toThrow('triggers or inbound foreign keys');
+    expect(db.query('SELECT x FROM training').get()).toEqual({x:'fixture'});
+    expect(readSolveCacheStats(path).rows).toBe(1);
+  }finally{db.close();}
+}));
+
+test('manual trim counts compressed bytes and does not skip a newer oversized row to keep stale rows',()=>localDb(path=>{
+  seed(path,['legacy']);
+  const compressed='abcd'.repeat(900);
+  const cache=createSolveCache(path,{maxBytes:10000});
+  cache('fixture','compressed',()=>compressed);
+  const usage=readSolveCacheStats(path);
+  expect(usage).toMatchObject({textBytes:len,zstdRows:1});
+  expect(usage.zstdBytes).toBeGreaterThan(len);
+  expect(trimSolveCache(path,usage.zstdBytes)).toMatchObject({retainedRows:1,retainedBytes:usage.zstdBytes,removeBytes:len});
+  expect(trimSolveCache(path,len)).toMatchObject({retainedRows:0,removeRows:2});
+}));
+
+test('unexpected row count rolls back the entire trim transaction',()=>localDb(path=>{
+  seed(path,['legacy']);
+  const db=new Database(path);
+  try{
+    // Legacy SQLite permits a NULL in a non-integer primary key. The planner
+    // counts it but the keyed delete cannot match it, even alongside valid rows.
+    db.query('INSERT INTO solves VALUES (NULL,?,?)').run(payload,10);
+    expect(trimSolveCache(path,0).removeRows).toBe(2);
+    expect(()=>trimSolveCache(path,0,{apply:true})).toThrow('trim was rolled back');
+    expect(readSolveCacheStats(path).rows).toBe(2);
+    expect(db.query('SELECT COUNT(*) AS n FROM solves WHERE k IS NOT NULL').get()).toEqual({n:1});
+  }finally{db.close();}
 }));

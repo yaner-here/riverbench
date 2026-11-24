@@ -48,8 +48,49 @@ export function readSolveCacheStats(path:string){
   }finally{db.close();}
 }
 
+// Keep the same deterministic newest prefix as the online budget policy.
+const overflow='SELECT k, '+bytes+' AS size, SUM('+bytes+
+  ') OVER (ORDER BY at DESC,k DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS retained FROM solves';
+
+function validateByteBudget(maxBytes:number){
+  if(!Number.isSafeInteger(maxBytes)||maxBytes<0)throw Error('Invalid solver cache byte budget.');
+}
+
+/**
+ * Manually trim existing rows, even if the service is configured not to write
+ * any new ones. Dry run is read-only; apply computes the plan and deletes under
+ * the same writer lock. Freed SQLite pages remain available for reuse.
+ */
+export function trimSolveCache(path:string,maxBytes:number,{apply=false}:{apply?:boolean}={}){
+  validateByteBudget(maxBytes);
+  if(!path||path===':memory:')throw Error('An existing on-disk solver database is required.');
+  const db=new Database(path,apply?{readwrite:true,create:false}:{readonly:true});
+  try{
+    const plan=()=>{
+      const schema=db.query<{sql:string|null},[]>(
+        "SELECT sql FROM sqlite_schema WHERE type='table' AND name='solves'"
+      ).get();
+      if(!schema?.sql||/^CREATE VIRTUAL TABLE/i.test(schema.sql))throw Error('Expected an ordinary solves table.');
+      if(apply&&db.query("SELECT 1 FROM sqlite_schema WHERE (type='trigger' AND tbl_name='solves' COLLATE NOCASE) "+
+        "OR (type='table' AND EXISTS (SELECT 1 FROM pragma_foreign_key_list(sqlite_schema.name) WHERE [table]='solves' COLLATE NOCASE)) LIMIT 1").get())
+        throw Error('Refusing to trim a solves table with triggers or inbound foreign keys.');
+      const result=db.query<{rows:number,payloadBytes:number,removeRows:number,removeBytes:number},[number]>(
+        'SELECT COUNT(*) AS rows, COALESCE(SUM(size),0) AS payloadBytes, '+
+        'COUNT(CASE WHEN ?1=0 OR retained>?1 THEN 1 END) AS removeRows, '+
+        'COALESCE(SUM(CASE WHEN ?1=0 OR retained>?1 THEN size END),0) AS removeBytes FROM ('+overflow+')'
+      ).get(maxBytes)!;
+      if(apply&&result.removeRows>0){
+        const {changes}=db.query('DELETE FROM solves WHERE k IN (SELECT k FROM ('+overflow+') WHERE ?1=0 OR retained>?1)').run(maxBytes);
+        if(changes!==result.removeRows)throw Error('Unexpected number of changed rows; trim was rolled back.');
+      }
+      return {applied:apply,maxBytes,...result,retainedRows:result.rows-result.removeRows,retainedBytes:result.payloadBytes-result.removeBytes};
+    };
+    return apply?db.transaction(plan).immediate():plan();
+  }finally{db.close();}
+}
+
 export function createSolveCache(path:string,{maxBytes=parseCacheBudget(process.env.GTO_CACHE_MAX_BYTES)}:{maxBytes?:number}={}){
-  if(maxBytes!==undefined&&(!Number.isSafeInteger(maxBytes)||maxBytes<0))throw Error('Invalid solver cache byte budget.');
+  if(maxBytes!==undefined)validateByteBudget(maxBytes);
   const db=new Database(path);
   // Existing installs declare result TEXT (not STRICT). SQLite still stores byte
   // bindings as BLOB. Storage class is the codec tag: TEXT = JSON, BLOB = Zstd JSON.
@@ -62,8 +103,7 @@ export function createSolveCache(path:string,{maxBytes=parseCacheBudget(process.
   const touch=db.query<unknown,[string,number]>(
     'UPDATE solves SET at = MAX(?2, (SELECT COALESCE(MAX(at),0)+1 FROM solves)) WHERE k=?1');
   const trimBytes=db.query<unknown,[number]>(
-    'DELETE FROM solves WHERE k IN (SELECT k FROM (SELECT k, SUM('+bytes+
-    ') OVER (ORDER BY at DESC,k DESC ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS retained FROM solves) WHERE retained>?1)');
+    'DELETE FROM solves WHERE k IN (SELECT k FROM ('+overflow+') WHERE retained>?1)');
   const nextAt=db.query<{at:number},[number]>('SELECT MAX(?1, COALESCE(MAX(at),0)+1) AS at FROM solves');
   const write=db.transaction((key:string,value:StoredResult)=>{
     const now=Date.now();
