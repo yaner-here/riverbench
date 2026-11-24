@@ -303,6 +303,7 @@ ${PRACTICE_STATS_CSS}
 .rw-p-session-filters label,.rw-p-session-filters select{min-width:0;max-width:100%}
 .rw-p-session-filters button,.rw-p-session-list button{white-space:normal}
 .rw-p-session-list{display:grid;gap:7px;min-width:0}
+.rw-p-session-pagination{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:6px 0 10px}.rw-p-session-pagination button{min-height:44px}.rw-p-session-pagination p{margin:0}
 .rw-p-session-round{border:1px solid var(--edge,#354344);border-radius:7px;min-width:0;background:var(--panel,#1c2426)}
 .rw-p-session-columns,.rw-p-session-round summary{display:grid;grid-template-columns:minmax(108px,1fr) minmax(108px,1.5fr) minmax(70px,.6fr) minmax(110px,.8fr) minmax(110px,.8fr) 14px;align-items:center;gap:9px;padding:10px 12px;overflow-wrap:anywhere}
 .rw-p-session-columns{padding-block:4px;color:var(--muted,#aeb7b0);font-size:12px}
@@ -995,7 +996,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let activeSettings=false,trainerDecisionFocus=null,trainerFeedbackFocus=null;
   let run=null,streetPreference=false,showRng=readPracticeRng(),trainerBoard='',trainerHero='';
-  let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
+  let sessionStreet='all',sessionDate='all',sessionSort='recent',sessionPage=0,ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null;
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,sessionReviewFocus=false,sessionReturn=null,sessionReturning=false,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null,drillImport=null,drillImportFocus='',drillNotice='',drillStatsPreset=null;
@@ -1614,11 +1615,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     body.append(title,e('p','按本机训练轮次展开并回看决策；连贯训练会话在上方的独立历史中。','rw-p-note'));
     const controls=e('div',null,'rw-p-row rw-p-session-filters');
     function select(label,accessible,items,selected,assign){
-      const control=option(items,selected,value=>{assign(value);render();findControl(accessible)?.focus?.();},accessible);
+      const control=option(items,selected,value=>{assign(value);sessionPage=0;render();findControl(accessible)?.focus?.();},accessible);
       return wrap(label,control);
     }
     function findControl(label){return body.querySelector('[aria-label="'+label+'"]');}
-    const rated=btn(ratedOnly?'显示所有结果':'只看 EV 差 > 0.05 BB',()=>{ratedOnly=!ratedOnly;render();findControl('训练记录 EV 筛选')?.focus?.();});
+    const rated=btn(ratedOnly?'显示所有结果':'只看 EV 差 > 0.05 BB',()=>{ratedOnly=!ratedOnly;sessionPage=0;render();findControl('训练记录 EV 筛选')?.focus?.();});
     rated.setAttribute('aria-label','训练记录 EV 筛选');rated.setAttribute('aria-pressed',String(ratedOnly));
     const download=btn('导出 JSON',()=>{
       const a=e('a'),url=URL.createObjectURL(new Blob([JSON.stringify(sessions,null,2)],{type:'application/json'}));a.href=url;a.download='river-workbench-drills.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
@@ -1630,7 +1631,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       rated,download);
     const cutoff=sessionDate==='all'?-Infinity:Date.now()-Number(sessionDate)*86400000;
     const rows=sessions.filter(s=>(sessionStreet==='all'||s.street===sessionStreet)&&(!ratedOnly||(Number.isFinite(s.loss)&&s.loss>0.05))&&timeValue(s)>=cutoff);
-    const status=e('p',`筛选后 ${countSessionRuns(rows)} 轮 · ${rows.length} 个动作 · 最多显示 100 轮。`,'rw-p-note');status.setAttribute('role','status');body.append(controls,status);
+    const status=e('p',`筛选后 ${countSessionRuns(rows)} 轮 · ${rows.length} 个动作。`,'rw-p-note');status.setAttribute('role','status');body.append(controls,status);
     const matching=new Map();
     rows.forEach((r,i)=>{
       // A legacy row without a run cannot merge with another legacy row or a
@@ -1660,8 +1661,29 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       list.append(columns);
     }
     if(!rows.length)list.append(e('p',sessions.length?'当前筛选没有训练记录。':'还没有保存的决策训练记录。','rw-p-note'));
+    const pageSize=10,pageCount=Math.max(1,Math.ceil(sorted.length/pageSize));
+    if(sessionReturning){
+      const index=sorted.findIndex(g=>g.rows.includes(sessionReturn));
+      if(index>=0)sessionPage=Math.floor(index/pageSize);
+    }
+    sessionPage=Math.max(0,Math.min(pageCount-1,sessionPage));
+    const offset=sessionPage*pageSize;
+    if(pageCount>1){
+      const pager=e('nav',null,'rw-p-session-pagination');pager.setAttribute('aria-label','训练轮次分页');
+      const make=(label,step)=>{
+        const b=btn(label,()=>{
+          const next=sessionPage+step;if(next<0||next>=pageCount)return;
+          sessionPage=next;render();
+          const other=step<0?'下一页':'上一页',same=findControl(label);
+          (same&&!same.disabled?same:findControl(other))?.focus?.({preventScroll:true});
+        });
+        b.setAttribute('aria-label',label);b.disabled=sessionPage+step<0||sessionPage+step>=pageCount;return b;
+      };
+      const page=e('p',`第 ${offset+1}–${Math.min(offset+pageSize,sorted.length)} 轮，共 ${sorted.length} 轮`,'rw-p-note');
+      page.setAttribute('role','status');pager.append(make('上一页',-1),page,make('下一页',1));body.append(pager);
+    }
     let returnControl=null;
-    for(const g of sorted.slice(0,100)){
+    for(const g of sorted.slice(offset,offset+pageSize)){
       const disclosure=e('details',null,'rw-p-session-round'),heading=e('summary');
       const ident=e('strong',g.name+' · '+(g.combo??'—'),'rw-p-session-ident');
       const total=e('span',ev(g.cfrCount?g.cfr:null)),mean=e('span',ev(g.cfrCount?g.cfr/g.cfrCount:null));

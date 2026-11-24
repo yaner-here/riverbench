@@ -1328,3 +1328,39 @@ test('classic Trainer selects only a reachable exact hero without changing the s
     expect(JSON.parse(mem.get('rw-v02-drill-history'))[0].combo).toBe('AhAc');
   }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
 });
+
+test('Sessions reaches past the former cutoff and returns to the exact later-page decision',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),key='rw-v02-drill-history';
+  const rows=Array.from({length:105},(_,index)=>({
+    run:'session-'+index,at:new Date(Date.UTC(2026,10,24,12,0,59)-index*1000).toISOString(),
+    combo:'As Kd',node:'OOP',action:'过牌',street:index===104?'flop':'river',
+    loss:index===104?0.42:0,model:index===104?'摊牌权益启发式':'河牌 CFR',
+    drill:{name:`Sample ${index}`}
+  }));
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>k===key?JSON.stringify(rows):null,setItem:()=>{throw Error('Pagination must not write training data');}};
+  try{
+    const root=new Node('main');
+    let ui;
+    ui=mountPractice(root,{api:()=>{throw Error('Pagination must not solve');},onNavigate:page=>{ui.sync();ui.open(page);}});
+    ui.open('sessions');
+    expect(root.textContent).toContain('第 1–10 轮，共 105 轮');
+    expect(row(root,'翻牌')?.children.map(n=>n.textContent)).toEqual(['翻牌','1','1','0','—','1','0.420 BB','0']);
+    for(let i=0;i<10;i++)press(root,'下一页');
+    expect(root.textContent).toContain('第 101–105 轮，共 105 轮');
+    expect(sessionRounds(root)).toHaveLength(5);
+    expect(find(root,n=>n.attrs['aria-label']==='上一页').focused).toBe(true);
+    const last=sessionRounds(root).at(-1);last.open=true;last.ontoggle();
+    press(last,'回看此决策');
+    expect(root.textContent).toContain('启发式 EV 差 0.420 BB');
+    press(root,'返回训练记录');
+    expect(root.textContent).toContain('第 101–105 轮，共 105 轮');
+    expect(find(sessionRounds(root).at(-1),n=>n.textContent==='回看此决策'&&n.tag==='button').focused).toBe(true);
+    set(root,'训练记录街道','river');
+    expect(root.textContent).toContain('第 1–10 轮，共 104 轮');
+    set(root,'训练记录街道','flop');
+    expect(sessionRounds(root)).toHaveLength(1);
+    expect(find(root,n=>n.attrs['aria-label']==='训练轮次分页')).toBeFalsy();
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
