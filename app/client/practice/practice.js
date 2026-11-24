@@ -150,6 +150,10 @@ ${PRACTICE_STATS_CSS}
   .rw-p-stage .rw-p-fact,.rw-p-config p{overflow-wrap:anywhere}
 }
 /* Presets management is independent of the Trainer and Sessions layout. */
+@media(min-width:821px){
+  .rw-p-layout[data-practice-view=presets]>.rw-p-sidebar{grid-area:1/1}
+  .rw-p-layout[data-practice-view=presets]>.rw-p-body{grid-area:1/2}
+}
 .rw-p-presets-header,.rw-p-presets-bar{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .rw-p-presets-header{justify-content:flex-start}.rw-p-presets-header h2{margin:0}.rw-p-presets-header .rw-p-row,.rw-p-presets-bar .rw-p-row{margin:0}
 .rw-p-presets-bar{justify-content:flex-start}.rw-p-presets-bar>.rw-p-presets-arrange{margin-left:auto}
@@ -167,6 +171,20 @@ ${PRACTICE_STATS_CSS}
   .rw-p-presets-create::before{content:'+'}.rw-p-presets-import::before{content:'↥'}
 }
 @media(max-width:660px){.rw-p-presets-fields{grid-template-columns:repeat(2,minmax(0,1fr))}.rw-p-presets-header button{white-space:normal;text-align:left}}
+@media(max-width:570px){
+  .rw-p-presets-header button,.rw-p-presets-bar button,.rw-p-presets-editor button{min-height:44px}
+  .rw-p-presets-fields :is(input,select){min-height:44px;font-size:16px}
+  .rw-p-presets-fields label:first-child{grid-column:1/-1}
+  .rw-p-presets-list .rw-p-data{max-height:none;overflow:visible}
+  .rw-p-presets-list :is(table,tbody){display:block}
+  .rw-p-presets-list thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .rw-p-presets-list tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px 0;border-top:1px solid var(--edge,#354344)}
+  .rw-p-presets-list td{display:block;min-width:0;border:0;padding:0;white-space:normal;overflow-wrap:anywhere}
+  .rw-p-presets-list td:first-child,.rw-p-presets-list td:last-child{grid-column:1/-1}
+  .rw-p-presets-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .rw-p-presets-actions button{min-height:44px;white-space:normal}
+}
+.rw-p-presets-editor input,.rw-p-presets-list button,.rw-p-presets-create{scroll-margin-top:94px}
 /* Saved rounds: full-width list below the global Practice menu. */
 .rw-p-layout[data-practice-view=sessions]{grid-template-columns:minmax(0,1fr);gap:10px}
 .rw-p-layout[data-practice-view=sessions]>.rw-p-sidebar{display:flex;flex-wrap:wrap;padding:8px}
@@ -269,7 +287,7 @@ function option(items,value,onchange,name){
   if(value!=null)s.value=value;s.onchange=()=>onchange(s.value);return s;
 }
 function wrap(label,control){const l=e('label',label);l.append(control);return l;}
-function dataTable(headers,data,{narrowCards=false}={}){
+function dataTable(headers,data,{narrowCards=false,firstLabel=true}={}){
   const box=e('div',null,'rw-p-data');
   if(!data.length){box.append(e('p','暂无符合条件的记录。','rw-p-note'));return box;}
   const t=e('table'),th=e('thead'),tb=e('tbody'),head=e('tr');
@@ -292,7 +310,7 @@ function dataTable(headers,data,{narrowCards=false}={}){
       else if(value)cell.append(value);
       if(narrowCards){
         cell.setAttribute('role','cell');
-        if(i<headers.length-1){
+        if((i>0||firstLabel)&&i<headers.length-1){
           const label=e('span',headers[i],'rw-p-hands-column-label');
           label.setAttribute('aria-hidden','true');cell.prepend(label);
         }
@@ -665,10 +683,10 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangeResultTab='hands',rangeUtility=null;
   let statsStreet='all',statsPeriod='all',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
-  let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false;
+  let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
-  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}mode=next;render();}
+  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=null;presetReturnFocus=null;}mode=next;render();}
   function navigate(next){if(onNavigate)onNavigate(next);else open(next);}
   const pickNode=(result,id)=>result?.nodes.find(n=>n.id===id);
   function currentOptions(){
@@ -817,7 +835,10 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       next.disabled=busy;actions.append(next);
     }
     if(q?.choice?.key==='fold')actions.append(e('span','弃牌后本练习结束。','rw-p-note'));
-    if(!treeContext&&!studyContext)actions.append(btn('保存当前训练设置',()=>navigate('presets')));
+    if(!treeContext&&!studyContext){
+      const saveSetup=btn('保存当前训练设置',()=>{createPreset({renderNow:false});navigate('presets');});
+      saveSetup.disabled=busy;actions.append(saveSetup);
+    }
     stage.append(options,actions);
     arena.append(configPanel,stage);body.append(arena);
   }
@@ -825,10 +846,10 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(!store(presetKey,updated)){error='浏览器存储不可用，未保存更改。';return false;}
     presets=updated;error='';return true;
   }
-  function createPreset(){
+  function createPreset({renderNow=true}={}){
     const config=(!question?.tree&&!question?.origin?question?.config:null)??preset?.config??currentOptions().base;
-    presetTab='personal';presetEditorFocus=true;presetDraft={source:null,kind:'create',data:{name:'',street,nodeID,feedback,config:structuredClone(config)}};
-    presetDelete=null;error='';render();
+    presetTab='personal';rearrangePresets=false;presetEditorFocus=true;presetDraft={source:null,kind:'create',data:{name:'',street,nodeID,feedback,config:structuredClone(config)}};
+    presetDelete=null;error='';if(renderNow)render();
   }
   function editPreset(p,copy){
     const draft=structuredClone(p);
@@ -860,21 +881,26 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       wrap('起始街道',option(order.map(s=>[s,showStreet(s)]),data.street,value=>{data.street=value;},'预设起始街道')),
       wrap('决策节点',option(Object.entries(nodeTitles),data.nodeID,value=>{data.nodeID=value;},'预设决策节点')),
       wrap('反馈',option([['instant','立即反馈'],['manual','手动揭示']],data.feedback,value=>{data.feedback=value;},'预设反馈')));
+    function cancel(){
+      presetReturnFocus={name:source,action:kind};
+      presetDraft=null;error='';render();
+    }
+    editor.onkeydown=ev=>{if(ev.key==='Escape'&&!ev.isComposing){ev.preventDefault();ev.stopPropagation();cancel();}};
     function save(){
       const nextName=name.value.trim(), isNew=kind!=='edit';
-      if(!nextName||nextName.length>48){error='请输入 1 到 48 个字符的预设名称。';render();return;}
-      if(presets.some(p=>p.name===nextName&&(isNew||p.name!==source))){error='已有同名预设，请换一个名称。';render();return;}
-      if(isNew&&presets.length>=24){error='已达 24 个预设上限，未创建预设。';render();return;}
+      if(!nextName||nextName.length>48){error='请输入 1 到 48 个字符的预设名称。';presetEditorFocus=true;render();return;}
+      if(presets.some(p=>p.name===nextName&&(isNew||p.name!==source))){error='已有同名预设，请换一个名称。';presetEditorFocus=true;render();return;}
+      if(isNew&&presets.length>=24){error='已达 24 个预设上限，未创建预设。';presetEditorFocus=true;render();return;}
       const next={...data,name:nextName};
       const updated=isNew?[...presets,next]:presets.map(p=>p.name===source?next:p);
-      if(!updatePresets(updated)){render();return;}
+      if(!updatePresets(updated)){presetEditorFocus=true;render();return;}
       if(presetFilter!=='all'&&presetFilter!==next.street)presetFilter='all';
-      presetDraft=null;render();
+      presetReturnFocus={name:nextName,action:'launch'};presetDraft=null;render();
     }
-    name.onkeydown=ev=>{if(ev.key==='Enter'){ev.preventDefault();save();}};
+    name.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();save();}};
     const actions=e('div',null,'rw-p-row');
     actions.append(btn({create:'保存训练',copy:'保存副本',edit:'保存修改'}[kind],save,'rw-cta'),
-      btn('取消',()=>{presetDraft=null;error='';render();}));
+      btn('取消',cancel));
     editor.append(row,actions);return {editor,name};
   }
   function renderPresets(){
@@ -887,7 +913,9 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     }
     const unavailable=iconButton('Import drill · 导入',()=>{},'rw-p-presets-import');
     unavailable.disabled=true;unavailable.title='本地工作台目前不接收第三方预设文件。';
-    headerActions.append(iconButton('Create new Drill · 新建',createPreset,'rw-cta rw-p-presets-create'),unavailable);
+    const create=iconButton('Create new Drill · 新建',()=>createPreset(),'rw-cta rw-p-presets-create');
+    headerActions.append(create,unavailable);
+    const returnFocus=presetReturnFocus;presetReturnFocus=null;let targetFocus=create;
     header.append(e('h2','Drills'),headerActions);
     const bar=e('div',null,'rw-p-presets-bar');
     const tabs=e('div',null,'rw-p-row');tabs.setAttribute('aria-label','训练预设来源');
@@ -916,30 +944,36 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     }
     const shown=presets.filter(p=>presetFilter==='all'||presetFilter===p.street);
     if(!shown.length&&presets.length)body.append(e('p','当前类型没有训练。','rw-p-presets-empty'));
-    if(shown.length)body.append(dataTable(['预设','街道','节点','反馈','操作'],shown.map(p=>{
-      const cell=e('div',null,'rw-p-row rw-p-presets-actions');
-      if(rearrangePresets){
-        const index=presets.indexOf(p);
-        const up=btn('上移',()=>movePreset(p,-1)),down=btn('下移',()=>movePreset(p,1));
-        up.disabled=index===0;down.disabled=index===presets.length-1;
-        up.setAttribute('aria-label','上移 '+p.name);down.setAttribute('aria-label','下移 '+p.name);
-        cell.append(up,down);
-      }else if(presetDelete===p.name){
-        cell.append(btn('确认删除',()=>{
-          if(updatePresets(presets.filter(x=>x!==p))){
-            if(presetDraft?.source===p.name)presetDraft=null;
-            if(preset?.name===p.name)preset=null;
-            presetDelete=null;
-          }
-          render();
-        }),btn('取消删除',()=>{presetDelete=null;error='';render();}));
-      }else{
-        const launch=btn('使用',()=>usePreset(p),'rw-cta');launch.setAttribute('aria-label','打开训练 '+p.name);
-        cell.append(launch,btn('编辑',()=>editPreset(p,false)),btn('复制',()=>editPreset(p,true)),
-          btn('删除',()=>{presetDelete=p.name;error='';render();}));
-      }
-      return [p.name,showStreet(p.street),nodeTitles[p.nodeID]??p.nodeID,p.feedback==='manual'?'手动揭示':'立即反馈',cell];
-    })));
+    if(shown.length){
+      const list=e('section',null,'rw-p-presets-list');list.setAttribute('aria-label','本地训练列表');
+      list.append(dataTable(['预设','街道','节点','反馈','操作'],shown.map(p=>{
+        const cell=e('div',null,'rw-p-row rw-p-presets-actions');
+        if(rearrangePresets){
+          const index=presets.indexOf(p);
+          const up=btn('上移',()=>movePreset(p,-1)),down=btn('下移',()=>movePreset(p,1));
+          up.disabled=index===0;down.disabled=index===presets.length-1;
+          up.setAttribute('aria-label','上移 '+p.name);down.setAttribute('aria-label','下移 '+p.name);
+          cell.append(up,down);
+        }else if(presetDelete===p.name){
+          cell.append(btn('确认删除',()=>{
+            if(updatePresets(presets.filter(x=>x!==p))){
+              if(presetDraft?.source===p.name)presetDraft=null;
+              if(preset?.name===p.name)preset=null;
+              presetDelete=null;
+            }
+            render();
+          }),btn('取消删除',()=>{presetDelete=null;error='';render();}));
+        }else{
+          const launch=btn('使用',()=>usePreset(p),'rw-cta');launch.setAttribute('aria-label','打开训练 '+p.name);
+          const edit=btn('编辑',()=>editPreset(p,false)),copy=btn('复制',()=>editPreset(p,true));
+          edit.setAttribute('aria-label','编辑 '+p.name);copy.setAttribute('aria-label','复制 '+p.name);
+          if(returnFocus?.name===p.name)targetFocus={launch,edit,copy}[returnFocus.action]??create;
+          cell.append(launch,edit,copy,btn('删除',()=>{presetDelete=p.name;error='';render();}));
+        }
+        return [p.name,showStreet(p.street),nodeTitles[p.nodeID]??p.nodeID,p.feedback==='manual'?'手动揭示':'立即反馈',cell];
+      }),{narrowCards:true,firstLabel:false}));body.append(list);
+    }
+    if(returnFocus)targetFocus.focus?.();
     if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{treeContext=studyContext=null;preset=null;streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}navigate('drill');}));
   }
   function renderSessions(){
@@ -1346,7 +1380,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   function render(){
     if(mode!==renderedMode){
       // Put the active task first in DOM/keyboard order on narrow screens.
-      shell.replaceChildren(...(['play','drill','sessions','range','stats','hands'].includes(mode)?[body,sidebar]:[sidebar,body]));
+      shell.replaceChildren(...(['play','drill','sessions','range','stats','hands','presets'].includes(mode)?[body,sidebar]:[sidebar,body]));
       renderedMode=mode;
     }
     shell.setAttribute('data-practice-view',mode);

@@ -174,6 +174,50 @@ test('Drills separates source and type empty states and never replaces or reorde
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 
+test('Drills opens the current Trainer setup, cancels unsaved edits, and restores the precise control',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),root=new Node('main'),key='rw-v02-drill-presets';
+  const setup={board:'As Kd 7c 4h 2s',pot:16};
+  const origin={name:'原训练「A」',street:'river',nodeID:'oop',feedback:'instant',config:setup};
+  const mem=new Map([[key,JSON.stringify([origin])]]);
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const getByLabel=label=>find(root,n=>n.attrs['aria-label']===label);
+  const nameInput=()=>find(root,n=>n.tag==='input'&&n.maxLength===48);
+  const saved=()=>JSON.parse(mem.get(key));
+  try{
+    const ui=mountPractice(root,{api:()=>{throw Error('Opening and editing do not solve');}});
+    press(root,'保存当前训练设置');
+    expect(getByLabel('新建训练')).toBeDefined();
+    expect(nameInput().focused).toBe(true);
+    press(root,'取消');expect(getByLabel('Create new Drill · 新建').focused).toBe(true);
+    expect(saved()).toEqual([origin]);
+    press(row(root,origin.name),'编辑');
+    input(root,'不应保存');
+    let handled=0;
+    getByLabel('编辑预设').onkeydown({key:'Escape',preventDefault(){handled++;},stopPropagation(){handled++;}});
+    expect(handled).toBe(2);
+    expect(getByLabel('编辑 '+origin.name).focused).toBe(true);
+    expect(saved()).toEqual([origin]);
+    press(row(root,origin.name),'复制');press(root,'保存副本');
+    expect(getByLabel('打开训练 '+origin.name+'（副本）').focused).toBe(true);
+    press(row(root,origin.name),'使用');
+    expect(root.textContent).toContain('已加载训练预设：'+origin.name);
+    ui.open('presets');
+    press(row(root,origin.name),'编辑');input(root,'退出未提交');
+    ui.open('stats');ui.open('presets');
+    expect(getByLabel('编辑预设')).toBeUndefined();
+    expect(saved().map(p=>p.name)).toEqual([origin.name,origin.name+'（副本）']);
+    const list=getByLabel('本地训练列表');
+    expect(all(list,n=>n.attrs.role==='table')).toHaveLength(1);
+    expect(all(list,n=>n.attrs.role==='columnheader')).toHaveLength(5);
+    expect(all(list,n=>n.attrs['aria-hidden']==='true')).toHaveLength(6);
+    const css=find(head,n=>n.id==='rw-practice-style').textContent;
+    expect(css).toMatch(/\.rw-p-presets-list tbody tr\{display:grid/);
+    expect(css).toMatch(/\.rw-p-presets-actions button\{min-height:44px/);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('Practice Stats evaluates local date and street on the same true decision cohort',()=>{
   // Local calendars avoid assumptions about the test runner timezone.
   const now=new Date(2026,10,24,12).getTime();
