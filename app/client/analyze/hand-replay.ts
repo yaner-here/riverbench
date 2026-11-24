@@ -4,6 +4,8 @@ type ReplayOptions = {
   actions:readonly Action[];
   streetName:(street:string)=>string;
   actionName:(type:string)=>string;
+  initialStep?:number;
+  onStep?:(step:number)=>void;
 };
 
 export function handsCursor(hands:readonly HandId[], selected:string|null){
@@ -47,8 +49,9 @@ export function renderHandsNavigation(cursor:ReturnType<typeof handsCursor>,coun
   return nav;
 }
 
-export function renderRecordedReplay({actions,streetName,actionName}:ReplayOptions){
+export function renderRecordedReplay({actions,streetName,actionName,initialStep=0,onStep}:ReplayOptions){
   const panel=el('section');
+  panel.className='analysis-recorded-replay';
   panel.setAttribute('aria-label','实录动作回放');
   const status=el('p');
   status.setAttribute('aria-live','polite');
@@ -58,19 +61,33 @@ export function renderRecordedReplay({actions,streetName,actionName}:ReplayOptio
   const first=button('第一步',()=>update(0,first));
   const previous=button('上一步',()=>update(cursor-1,previous));
   const next=button('下一步',()=>update(cursor+1,next));
+  const last=button('最后一步',()=>update(actions.length-1,last));
+  const jumps=el('div');
+  jumps.className='analysis-replay-streets';
+  jumps.setAttribute('role','group');
+  jumps.setAttribute('aria-label','跳到已记录街道');
+  const streetControls=new Map<string,HTMLButtonElement>();
+  for(const [i,action] of actions.entries()){
+    if(streetControls.has(action.street))continue;
+    const control=button(streetName(action.street),()=>update(i));
+    jumps.append(control);
+    streetControls.set(action.street,control);
+  }
   const knobs=el('div');
   knobs.className='toolbar';
-  knobs.append(first,previous,next);
+  knobs.append(first,previous,next,last);
   function update(index:number,active?:HTMLButtonElement){
     const step=recordedStep(actions,index);
     cursor=step.index;
     first.disabled=previous.disabled=cursor===0;
-    next.disabled=cursor>=step.count-1;
+    next.disabled=last.disabled=cursor>=step.count-1;
     const a=step.action;
     if(!a){
       status.textContent='本手没有可回放的实录动作。';
       return;
     }
+    for(const [street,control] of streetControls)control.setAttribute('aria-pressed',String(street===a.street));
+    onStep?.(cursor);
     const amount=a.to!=null?`${a.amount??'—'} → ${a.to}`:a.amount;
     status.textContent=[
       `第 ${cursor+1} / ${step.count} 步`,streetName(a.street),a.player,
@@ -81,7 +98,7 @@ export function renderRecordedReplay({actions,streetName,actionName}:ReplayOptio
       else if(!previous.disabled)previous.focus();
     }
   }
-  update(0);
-  panel.append(el('h3','实录动作回放'),help,status,...(actions.length>1?[knobs]:[]));
+  update(initialStep);
+  panel.append(el('h3','实录动作回放'),help,status,...(actions.length>1?[knobs]:[]),...(streetControls.size>1?[jumps]:[]));
   return panel;
 }

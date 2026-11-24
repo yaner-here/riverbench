@@ -644,6 +644,7 @@ function renderAux(){
 }
 
 let analysis={data:null,active:null,tab:'hands',seq:0,group:null};
+const analysisReplaySteps=new WeakMap();
 const importForm=$('#importForm');
 const filterFields=Object.keys(analysisFilterDefaults);
 const analysisSaved=createAnalysisStats(()=>localStorage);
@@ -969,7 +970,7 @@ function renderAnalysis(){
   if(displayStatus==='populated'){
     view=table(['牌号','位置','公共牌','底池类型','翻前','翻牌','转牌','河牌','底池 BB','盈亏 BB','模型损失','状态'],shown.map(h=>{
       const a=h.analysis??{};
-      return [btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{analysis.active=h.id;renderAnalysis();}),a.position??'—',cardRow(h.board),a.potType??'—',
+      return [btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{analysis.active=h.id;renderAnalysis();$('#analysisDetailTitle')?.focus();}),a.position??'—',cardRow(h.board),a.potType??'—',
         ...streets.map(([k])=>act(a.streetActions?.[k])),Number.isFinite(a.finalPotBB)?a.finalPotBB.toFixed(2):'—',Number.isFinite(a.resultBB)?(a.resultBB>0?'+':'')+a.resultBB.toFixed(2):'—',bb(a.loss),labels[a.status]??'未评估'];
     }),shown.findIndex(h=>h.id===analysis.active));
     view.classList.add('analysis-hands-table');view.tabIndex=0;view.setAttribute('role','region');view.setAttribute('aria-label','手牌结果表，可横向滚动');
@@ -1004,14 +1005,24 @@ function renderAnalysis(){
   const navigation=renderHandsNavigation(cursor,filtered.length,id=>{
     analysis.active=id;renderAnalysis();$('#analysisDetailTitle').focus();
   });
-  const replay=renderRecordedReplay({actions:hand.actions,streetName:key=>streetLabel[key]??'摊牌',actionName:key=>actionWord[key]??key});
+  const replay=renderRecordedReplay({actions:hand.actions,streetName:key=>streetLabel[key]??'摊牌',actionName:key=>actionWord[key]??key,
+    initialStep:analysisReplaySteps.get(hand),onStep:step=>analysisReplaySteps.set(hand,step)});
   const mark=renderAnalysisReviewToggle('标记待复盘',analysisReview.has(hand.id),()=>{
     analysisReview.toggle(hand.id);renderAnalysis();
     if(analysis.active===hand.id)$('#analysisReviewMark').focus();
     else ($('#analysisDetailTitle')??$('#analysisOnlyMarked')).focus();
   });
   mark.id='analysisReviewMark';
-  replace('#analysisDetail',detailTitle,navigation,mark,cardRow(hand.hole),replay,timeline,...rows,...hand.warnings.map(x=>e('p',x,'note')));
+  const detail=flex('analysis-replay-sidecar',
+    flex('analysis-replay-heading',detailTitle,navigation,mark),
+    flex('analysis-replay-cards',
+      flex('analysis-replay-card-group',e('strong','英雄底牌'),hand.hole?.length?cardRow(hand.hole):e('span','未记录','muted')),
+      flex('analysis-replay-card-group',e('strong','牌谱最终公共牌'),hand.board?.length?cardRow(hand.board):e('span','未记录','muted'))),
+    replay,timeline,
+    ...(rows.length?[flex('analysis-replay-model',...rows)]:[]),
+    ...hand.warnings.map(x=>e('p',x,'note')));
+  detail.setAttribute('role','region');detail.setAttribute('aria-labelledby',detailTitle.id);
+  replace('#analysisDetail',detail);
 }
 for(const kind of ['equity','icm'])$('#'+kind).onsubmit=async ev=>{
   ev.preventDefault();const payload=Object.fromEntries(new FormData(ev.currentTarget)),out='#'+kind+'Result';

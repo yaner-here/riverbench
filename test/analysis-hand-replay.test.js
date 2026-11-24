@@ -72,3 +72,34 @@ Uncalled bet (8) returned to Alice
   expect(empty.children).toHaveLength(3);
   expect(empty.children[2].textContent).toContain('没有可回放');
 }));
+
+test('street shortcuts use first recorded action, keep original sequence, and restore the selected step after redraw',()=>withDOM(()=>{
+  const {hands:[hand]}=parseHistory(`PokerStars Hand #732: Holdem No Limit (1/2)
+Alice: posts big blind 2
+Dealt to Alice [As Kh]
+Alice: calls 2
+*** FLOP *** [2c 4d 7h]
+Alice: checks
+*** TURN *** [2c 4d 7h] [9s]
+*** RIVER *** [2c 4d 7h 9s] [Th]
+Alice: bets 5 and is all-in
+Uncalled bet (5) returned to Alice
+*** SUMMARY ***`);
+  let cursor=0;
+  const draw=()=>renderRecordedReplay({actions:hand.actions,streetName:s=>s,actionName:a=>a,initialStep:cursor,onStep:i=>{cursor=i;}});
+  const [, ,status,knobs,jumps]=draw().children;
+  const [, ,next,last]=knobs.children;
+  expect(jumps.attrs['aria-label']).toBe('跳到已记录街道');
+  expect(jumps.children.map(x=>x.textContent)).toEqual(['preflop','flop','river']);
+  const [,flop,river]=jumps.children;
+  flop.click();
+  expect(flop.attrs['aria-pressed']).toBe('true');
+  expect(status.textContent).toContain('flop · Alice · check');
+  river.click();
+  expect(river.attrs['aria-pressed']).toBe('true');
+  expect(status.textContent).toContain('river · Alice · bet（全下） · 实录金额 5');
+  next.click();
+  expect(status.textContent).toContain('refund · 实录金额 5');
+  expect(last.disabled).toBe(true);
+  expect(draw().children[2].textContent).toEqual(status.textContent);
+}));
