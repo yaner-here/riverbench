@@ -453,3 +453,49 @@ test('joint Study single-decision records and restores the exact public turn and
     expect(summarizePractice([tr])[0].solverCount).toBe(1);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('trainer separates real setup controls from action stage without changing manual feedback or saved decisions',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),memory=new Map();
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>memory.get(k)??null,setItem:(k,v)=>memory.set(k,v)};
+  try{
+    const root=new Node('main'),historyKey='rw-v02-drill-history';
+    const cfg={board:'As Kd 7c 4h 2s',pot:18,stack:30,bet:8,oop:'AhKh QsJs',ip:'AdKc 4s4d',iterations:80};
+    memory.set('rw-v02-drill-presets',JSON.stringify([{name:'真实本机预设',street:'river',nodeID:'oop',feedback:'manual',config:cfg}]));
+    let solves=0;
+    const ui=mountPractice(root,{getStudy:()=>({street:'river',config:cfg,node:'oop'}),api:async(route,options)=>{
+      expect(route).toBe('solve');solves++;
+      return solve(options);
+    }});
+    ui.sync();
+    const controls=()=>find(root,n=>n.className==='rw-p-config');
+    const stage=()=>find(root,n=>n.attrs['aria-label']==='训练牌桌');
+    expect(controls().textContent).toContain('起始街道');
+    expect(stage().textContent).toContain('底牌隐藏');
+    expect(solves).toBe(0);
+    const shelf=()=>find(root,n=>n.attrs['aria-label']==='训练预设');
+    expect(shelf().textContent).toContain('真实本机预设');
+    press(shelf(),'My Drills');
+    press(shelf(),'真实本机预设');
+    expect(controls().textContent).toContain('已加载训练预设：真实本机预设');
+    expect(solves).toBe(0);
+    const panel=find(stage(),n=>n.tag==='details');
+    expect(panel.open).toBe(false);
+    panel.open=true;panel.ontoggle();
+    set(stage(),'反馈方式','manual');
+    expect(find(stage(),n=>n.tag==='details').open).toBe(true);
+    await press(root,'抽一题');
+    expect(solves).toBe(1);
+    expect(stage().textContent).toContain('底池 18 BB');
+    expect(memory.has(historyKey)).toBe(false);
+    press(stage(),'过牌');
+    expect(stage().textContent).not.toContain('模型 EV 损失');
+    expect(JSON.parse(memory.get(historyKey))).toHaveLength(1);
+    press(stage(),'显示参考答案');
+    expect(stage().textContent).toContain('模型 EV 损失');
+    expect(JSON.parse(memory.get(historyKey))[0].action).toBe('过牌');
+  }finally{
+    globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
+  }
+});
