@@ -4,7 +4,7 @@ const defaults={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh, QsJs, 7h7d',ip:'A
 
 const stylesheet=`
 ${matrixEVStyle}
-.rw-turn-form{padding:11px}.rw-turn-form h3,.rw-turn-rail h3{margin:4px 0}.rw-turn-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.rw-turn-fields.three{grid-template-columns:repeat(3,minmax(0,1fr))}.rw-turn-top,.rw-turn-crumb,.rw-turn-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}.rw-turn-top{justify-content:space-between}.rw-turn-actions button{border-top:3px solid var(--rw-turn-color);text-align:left;font-size:12px}.rw-turn-actions button small{display:block;color:var(--muted)}.rw-turn-crumb button{padding:3px 7px;font-size:11px}.rw-turn-rail{margin:8px 0;padding:8px}.rw-turn-body .panel{padding:7px}.rw-turn-status{min-height:1.2em;margin:5px 0}.rw-turn-picks{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px;margin:8px 0}.rw-turn-picks button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;font-size:13px;padding:3px}.rw-turn-picks button small{font-size:10px;white-space:nowrap}.rw-turn-picks button.red{color:#f5ac9c}.rw-turn-picks button:disabled{opacity:.5}.rw-turn-empty{padding:12px;margin:8px 0}
+.rw-turn-form{padding:11px}.rw-turn-form h3,.rw-turn-rail h3{margin:4px 0}.rw-turn-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.rw-turn-fields.three{grid-template-columns:repeat(3,minmax(0,1fr))}.rw-turn-top,.rw-turn-crumb,.rw-turn-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}.rw-turn-top{justify-content:space-between}.rw-turn-actions button{border-top:3px solid var(--rw-turn-color);text-align:left;font-size:12px}.rw-turn-actions button small{display:block;color:var(--muted)}.rw-turn-crumb button{padding:3px 7px;font-size:11px}.rw-turn-rail{margin:8px 0;padding:8px}.rw-turn-body .panel{padding:7px}.rw-turn-status{min-height:1.2em;margin:5px 0}.rw-turn-picks{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px;margin:8px 0}.rw-turn-picks button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;font-size:13px;padding:3px}.rw-turn-picks button small{font-size:10px;white-space:nowrap}.rw-turn-picks button.red{color:#f5ac9c}.rw-turn-picks button:disabled{opacity:.5}.rw-turn-empty{padding:12px;margin:8px 0}.rw-turn-draft{padding:6px 8px;border-inline-start:3px solid #ddad58;background:#372b1b;color:#ffe5ba;overflow-wrap:anywhere}
 @media(max-width:690px){.rw-turn-fields,.rw-turn-fields.three{grid-template-columns:repeat(2,minmax(0,1fr))}.rw-turn-picks{grid-template-columns:repeat(7,minmax(0,1fr))}}
 `;
 const tag=(name,text,cls)=>{const n=document.createElement(name);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -96,7 +96,13 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
     }catch(err){setStatus(err.message,true);}
   });
   const message=tag('p',null,'status rw-turn-status');message.setAttribute('role','status');
+  const draftNotice=tag('p',null,'rw-turn-draft');draftNotice.setAttribute('role','status');draftNotice.hidden=true;
   const surface=tag('div');
+  function showDraft(){
+    draftNotice.hidden=!ready||!dirty;
+    const text=draftNotice.hidden?'':'设置尚未应用。下方仍显示上一次求解（起始底池 '+chip(ready.cfg.pot)+' · 有效筹码 '+chip(ready.cfg.stack)+'）；重新求解后才能启动训练。';
+    if(draftNotice.textContent!==text)draftNotice.textContent=text;
+  }
   function setStatus(s,bad=false){message.textContent=s;message.classList.toggle('bad',bad);}
   form.append(div('rw-turn-top',div('',tag('p','STUDY / TWO-STREET CFR','eyebrow'),tag('h3','自定义转牌 → 河牌')),div('toolbar',importBoard,reset)),
     div('rw-turn-fields',input('四张公共牌','board'),input('起始底池 BB','pot',{number:true,min:0.001}),input('有效筹码 BB','stack',{number:true,min:0.001}),input('CFR 迭代','iterations',{number:true,min:20,max:10000})),
@@ -104,11 +110,12 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
     div('rw-turn-fields three',input('转牌下注 BB','turnBets'),input('转牌加注到 BB','turnRaises'),input('转牌最多加注次数','turnMaxRaises',{number:true,max:3})),
     div('rw-turn-fields three',input('河牌下注 BB','riverBets'),input('河牌加注到 BB','riverRaises'),input('河牌最多加注次数','riverMaxRaises',{number:true,max:3})),
     tag('p','尺寸表示本街承诺总额。空白表示无候选尺寸，河牌深度随转牌动作变化。双人、无抽水、限制尺寸，使用真实牌堆机会节点。宽范围计算量很大，建议先用小范围示例。','muted'),
-    submit,message);
+    submit,message,draftNotice);
   root.replaceChildren(form,surface);
   let ready=null, byId=new Map(), path=[], selected=null, token=0, revision=0, dirty=true, postVisible=false, hero=0, showEV=false;
   function invalidate(){
-    ++token;++revision;dirty=true;submit.disabled=false;render();
+    ++token;++revision;dirty=true;submit.disabled=false;
+    setStatus('设置已更改，可提交新的联合求解。');render();
   }
   form.oninput=invalidate;
   function applySolution(out,targetId=out.root){
@@ -197,6 +204,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
     return pane;
   }
   function render(){
+    showDraft();
     if(!ready){surface.replaceChildren(tag('p','求解后可沿行动路径查看转牌策略、选择公开河牌并在同一棵树继续。','panel rw-turn-empty'));return;}
     const n=byId.get(path.at(-1)?.id);
     if(!n)return;
@@ -226,15 +234,16 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
       role.onchange=()=>hero=Number(role.value);
       const start=button('从此处开始连贯训练',async()=>{
         start.disabled=true;const active=ready, id=n.id, seat=hero, rev=revision;
+        const stillCurrent=()=>!dirty&&ready===active&&revision===rev&&path.at(-1)?.id===id;
         try{
           const drawPosterior=async()=>{
             const post=await api('turn-posterior',{config:active.cfg,nodeId:id,sample:Math.random(),limit:0});
             return sampledSessionPosterior(id,post);
           };
           const posterior=await drawPosterior();
-          if(ready!==active||revision!==rev||path.at(-1)?.id!==id)return;
+          if(!stillCurrent())return;
           await onPractice({solution:active,posterior,drawPosterior,hero:seat,nodeId:id});
-        }catch(err){setStatus(err.message,true);}finally{start.disabled=false;}
+        }catch(err){if(stillCurrent())setStatus(err.message,true);}finally{start.disabled=false;}
       },'primary');
       toolbar.append(role,start);
     }
