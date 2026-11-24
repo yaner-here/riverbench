@@ -31,8 +31,8 @@
   }
   #studyClassic[data-compact-matrix]:not([hidden]) {
     display: grid;
-    /* At the 1363px reference viewport, recover the 17px matrix width gap. */
-    grid-template-columns: minmax(0, 61.3fr) minmax(0, 38.7fr);
+    /* At 1363px this leaves about 772px after the matrix wrapper insets. */
+    grid-template-columns: minmax(0, 59fr) minmax(0, 41fr);
     grid-template-rows: auto auto 1fr;
     column-gap: 8px;
     row-gap: 3px;
@@ -87,6 +87,8 @@
     padding: 1px;
   }
   #studyClassic[data-compact-matrix] #studyBody > .matrix {
+    /* Use the full column; the viewport height cap must not narrow the grid. */
+    width: 100%;
     aspect-ratio: 0.96;
     max-height: max(560px, calc(100dvh - 150px));
     grid-template-rows: repeat(13, minmax(0, 1fr));
