@@ -16,10 +16,10 @@ async function detail(study){
   const btn=(title,onclick)=>Object.assign(e('button',title),{onclick});
   const table=(headers,rows)=>({headers,rows,children:[]});
   let rerenders=0;
-  const deps={study,renderStudy:()=>{rerenders++;},$:()=>null,e,flex,btn,table,aria:()=>{},safeCards:x=>x,cardRow:(x)=>x,
-    actionColor:{},freqBar:()=>{},tone:()=>{},pct:x=>Number.isFinite(x)?(x*100)+'%':'—',bb:x=>Number.isFinite(x)?x+' BB':'—',classicComboActions:()=>{}};
-  const render=new Function(...Object.keys(deps),code+';return {showDetail,studySuitHands,studySuitFrequency};')(...Object.values(deps));
-  return {render:render.showDetail,match:render.studySuitHands,frequency:render.studySuitFrequency,getFocus:()=>focused,rerenders:()=>rerenders};
+  const deps={study,renderStudy:()=>{rerenders++;},$:()=>null,$$:()=>[],e,flex,btn,table,aria:(x,v)=>x.setAttribute('aria-pressed',String(v)),safeCards:x=>x,cardRow:(x)=>x,
+    actionColor:{},freqBar:()=>{},tone:x=>x,pct:x=>Number.isFinite(x)?(x*100)+'%':'—',bb:x=>Number.isFinite(x)?x+' BB':'—',classicComboActions:()=>{}};
+  const render=new Function(...Object.keys(deps),code+';return {showDetail,studySuitHands,studySuitFrequency,studyActionHands};')(...Object.values(deps));
+  return {render:render.showDetail,match:render.studySuitHands,frequency:render.studySuitFrequency,actionHands:render.studyActionHands,getFocus:()=>focused,rerenders:()=>rerenders};
 }
 const h=(hand,combo,equity,reach=1)=>({hand,combo,equity,reach,p:0.25,ev:[null,2]});
 const cfg={pot:1.5,stack:100};
@@ -90,4 +90,41 @@ test('Study high/low suit selectors recalculate real combo frequencies and combi
   expect(study.suits).toEqual({high:'',low:''});
   expect(study.search).toBe('AKo');
   expect(frequency(d,{high:'d',low:'d'})).toBeNull();
+});
+
+test('Study action picks apply true probability-weighted reach after suits, union and toggle independently',async()=>{
+  const study={config:cfg,detail:'overview',subset:'filters',street:'preflop',search:'AKo',suits:{high:'s',low:'h'}};
+  const {render,actionHands,rerenders}=await detail(study);
+  const d=node([
+    {...h('AKo','AsKh',0.4),p:0.8,reach:5},
+    {...h('AA','AsAh',0.4),p:0,reach:2},
+    {...h('AKo','AhKs',0.4),p:1,reach:7},
+    {...h('AQo','AsQh',0.4),p:1,reach:1},
+  ]);
+  const controls=()=>render(d)[0].children[1].children[0].children;
+  expect(controls().map(x=>x.attr['aria-label'])).toEqual(['筛选动作：弃牌','筛选动作：加注']);
+  controls()[1].onclick();
+  expect(rerenders()).toBe(1);
+  expect(controls().map(x=>x.attr['aria-pressed'])).toEqual(['false','true']);
+  expect(actionHands(d).map(x=>[x.combo,x.reach])).toEqual([['AsKh',4],['AsQh',1]]);
+  expect(controls()[1].children[1].textContent).toBe('62.5%');
+  const filtered=render(d)[0].children[3].children;
+  expect(filtered[0].textContent).toContain('未重新求解');
+  expect(filtered[4].textContent).toContain('1 / 1');
+  controls()[0].onclick();
+  expect(actionHands(d).map(x=>[x.combo,x.reach])).toEqual([['AsKh',5],['AsAh',2],['AsQh',1]]);
+  controls()[1].onclick();
+  expect(actionHands(d).map(x=>x.combo)).toEqual(['AsKh','AsAh']);
+  expect(actionHands(d)[0].reach).toBeCloseTo(1,12);
+  const clear=render(d)[0].children[1].children[2];
+  expect(clear.textContent).toBe('清除动作筛选');
+  clear.onclick();
+  expect(controls().every(x=>x.attr['aria-pressed']==='false')).toBe(true);
+  controls()[0].onclick();
+  const other=node(d.hands);
+  expect(actionHands(other).map(x=>x.reach)).toEqual([5,2,1]);
+  expect(d.hands.map(x=>x.reach)).toEqual([5,2,7,1]);
+  study.terminal='摊牌';
+  expect(controls().every(x=>x.disabled)).toBe(true);
+  expect(actionHands(d).map(x=>x.reach)).toEqual([5,2,1]);
 });

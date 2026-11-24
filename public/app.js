@@ -53,7 +53,7 @@ async function api(route,params){
 }
 const solver=$('#solver');
 const defaults=Object.fromEntries(new FormData(solver));
-const study={street:'preflop',nodeId:'oop',result:null,config:null,tab:'strategy',detail:'overview',subset:'hands',chosen:null,search:'',suits:{high:'',low:''},mode:'cash',busy:false,paint:'none',weight:1,route:{},terminal:'',mounted:false};
+const study={street:'preflop',nodeId:'oop',result:null,config:null,tab:'strategy',detail:'overview',subset:'hands',chosen:null,search:'',suits:{high:'',low:''},selectedActions:null,mode:'cash',busy:false,paint:'none',weight:1,route:{},terminal:'',mounted:false};
 const matrixCursor={index:0};
 const samplePostflop={flop:{pot:5.5,bet:2.25},turn:{pot:10,bet:5.5},river:{pot:20,bet:15}};
 const cache=new Map(), stored=get('rw-v2-reports');
@@ -354,7 +354,7 @@ function rangeStats(input,board){try{
   return map;
 }catch{return new Map();}}
 function studyMatrix(n,variant){
-  const box=e('div',null,'matrix'), by=groups(variant==='strategy'?studySuitHands(n.hands,study.suits):n.hands), color=n.actions.map(a=>actionColor[a]??'#3b6b54');
+  const box=e('div',null,'matrix'), by=groups(variant==='strategy'?studyActionHands(n):n.hands), color=n.actions.map(a=>actionColor[a]??'#3b6b54');
   const source=study.paint==='none'?((n.id==='oop'||n.id==='oopFacingBet')?'oop':'ip'):study.paint;
   const input=rangeStats(solver.elements[source].value,study.config.board);
   const activeRange=variant==='ranges'?rangeStats(study.mode==='cash'?study.config[source]:solver.elements[source].value,study.config.board):null;
@@ -488,6 +488,26 @@ function studySuitFrequency(n,suits){
   }
   return weight?sum/weight:null;
 }
+// The classic model has exactly two ordered actions: passive first, active second.
+function studyActionSelection(n){
+  const selected=study.selectedActions;
+  return !study.terminal&&selected?.node===n&&n.actions.length===2?selected.ids:[];
+}
+function studyActionHands(n){
+  const matching=studySuitHands(n.hands,study.suits), ids=studyActionSelection(n);
+  if(!ids.length)return matching;
+  return matching.flatMap(h=>{
+    if(!Number.isFinite(h.reach)||h.reach<=0||!Number.isFinite(h.p)||h.p<0||h.p>1)return [];
+    const probability=ids.reduce((sum,id)=>sum+(id===0?1-h.p:h.p),0);
+    return probability>0?[{...h,reach:h.reach*probability}]:[];
+  });
+}
+function toggleStudyAction(n,id){
+  if(study.terminal||n.actions.length!==2||!(id===0||id===1))return;
+  const previous=studyActionSelection(n);
+  study.selectedActions={node:n,ids:previous.includes(id)?previous.filter(x=>x!==id):[...previous,id]};
+  renderStudy();
+}
 function studyHasEquity(h){
   return Number.isFinite(h.equity)&&Number.isFinite(h.reach)&&h.reach>0;
 }
@@ -504,13 +524,29 @@ function charts(hands){
 function studyActionBreakdown(n){
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
   const freq=studySuitFrequency(n,study.suits);
-  const boxes=flex('split-actions',...n.actions.map((label,i)=>
-    tone(flex('freq-panel',e('strong',label),e('span',pct(freq==null?null:i?freq:1-freq))),color[i])));
-  return [boxes,freqBar(freq,color)];
+  const selected=studyActionSelection(n);
+  const boxes=flex('split-actions',...n.actions.map((label,i)=>{
+    const box=tone(btn('',()=>toggleStudyAction(n,i),'freq-panel study-action-filter'),color[i]);
+    box.append(e('strong',label),e('span',pct(freq==null?null:i?freq:1-freq)));
+    box.setAttribute('aria-label','筛选动作：'+label);
+    box.setAttribute('aria-controls','studyBody detailBody');
+    box.dataset.studyAction=String(i);
+    aria(box,selected.includes(i));
+    box.disabled=!!study.terminal||n.actions.length!==2||freq==null&&!selected.includes(i);
+    return box;
+  }));
+  boxes.setAttribute('role','group');boxes.setAttribute('aria-label','按动作筛选（频率为筛选动作前）');
+  const reset=selected.length?btn('清除动作筛选',()=>{
+    study.selectedActions=null;renderStudy();
+    const key=String(selected[0]);
+    ([...$$('#studyClassic [data-study-action]')].find(x=>x.dataset.studyAction===key&&x.getClientRects().length))?.focus({preventScroll:true});
+  },'study-action-clear'):null;
+  return [boxes,freqBar(freq,color),...(reset?[reset]:[])];
 }
 function studyNodeContext(n){
-  const cfg=study.config;
+  const cfg=study.config, ids=studyActionSelection(n);
   return flex('summary-strip',e('b',n.title),e('span',cfg.stack+' BB 有效'),e('span',cfg.pot+' BB 底池'),e('span',study.chosen??'全部手牌'),
+    ...(ids.length?[e('span','动作后：'+ids.map(id=>n.actions[id]).join(' / ')+'；组合按动作概率加权')]:[]),
     ...(study.suits?.high||study.suits?.low?[e('span','花色：大牌 '+(studySuitLabels[study.suits.high]??'不限')+' / 小牌 '+(studySuitLabels[study.suits.low]??'不限'))]:[]));
 }
 const studyWideLayout=window.matchMedia('(min-width: 1100px)');
@@ -548,11 +584,12 @@ function showStudyTable(n){
   return panel;
 }
 function showDetail(n){
-  const cfg=study.config, chosen=studySuitHands(n.hands,study.suits).filter(x=>!study.chosen||x.hand===study.chosen);
+  const cfg=study.config, chosen=studyActionHands(n).filter(x=>!study.chosen||x.hand===study.chosen);
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
   const summary=studyNodeContext(n);
   const metric=study.street==='river'?'EV':'代理 EV';
-  if(study.detail==='equity')return [summary,charts(chosen)];
+  const actionNote=studyActionSelection(n).length?e('p','本方组合权重 = 动作前到达权重 × 所选动作频率之和。个体策略、EV 和摊牌权益仍采用原节点值，未重新求解。','muted'):null;
+  if(study.detail==='equity')return [summary,...(actionNote?[actionNote]:[]),charts(chosen)];
   if(study.detail==='felt')return [showStudyTable(n)];
   if(study.detail==='table'){
     if(!chosen.length)return [summary,e('p','这个节点或牌型没有到达组合。','muted')];
@@ -561,7 +598,7 @@ function showDetail(n){
     combos.tabIndex=0;
     combos.setAttribute('role','region');
     combos.setAttribute('aria-label','组合表，可横向滚动');
-    return [summary,combos,...(chosen.length>180?[e('p','仅显示前 180 个组合；可点击矩阵缩小范围。','muted')]:[])];
+    return [summary,...(actionNote?[actionNote]:[]),combos,...(chosen.length>180?[e('p','仅显示前 180 个组合；可点击矩阵缩小范围。','muted')]:[])];
   }
   const detailSection=(id,label)=>{
     const x=btn(label,()=>{study.subset=id;renderStudy();});
@@ -575,7 +612,7 @@ function showDetail(n){
   if(study.subset==='summary'){
     const mass=chosen.reduce((s,h)=>s+h.reach,0);
     const avg=mass?chosen.reduce((s,h)=>s+h.p*h.reach,0)/mass:null;
-    content.push(flex('facts',e('span','组合 '+chosen.length),e('span','到达 '+pct(n.reach)),e('span','所选主动 '+pct(avg)),e('span','NashConv '+bb(study.result.nashConv)),e('span',study.result.cfg?.lock?'节点锁定':'未锁定')),e('p',study.result.note??(cfg.lock?'NashConv 相对于未锁定原游戏。':'双方最佳反应改进量之和，仅针对当前简化河牌树。'),'muted'));
+    content.push(flex('facts',e('span','组合 '+chosen.length),e('span',actionNote?'匹配权重 '+pct(n.reach>0?mass/n.reach:null):'到达 '+pct(n.reach)),e('span','所选主动 '+pct(avg)),e('span','NashConv '+bb(study.result.nashConv)),e('span',study.result.cfg?.lock?'节点锁定':'未锁定')),e('p',study.result.note??(cfg.lock?'NashConv 相对于未锁定原游戏。':'双方最佳反应改进量之和，仅针对当前简化河牌树。'),'muted'));
   }else if(study.subset==='blockers'){
     const blocked=safeCards(cfg.board);
     const side=n.id==='oop'||n.id==='oopFacingBet'?'oop':'ip', before=rangeStats(cfg[side],'');
@@ -624,7 +661,7 @@ function showDetail(n){
     content.push(count,results);
 
   }
-  return [flex('study-review-overview',summary,flex('study-inline-actions',...studyActionBreakdown(n)),controls,flex('study-review-content',...content))];
+  return [flex('study-review-overview',summary,flex('study-inline-actions',...studyActionBreakdown(n)),controls,flex('study-review-content',...(actionNote?[actionNote]:[]),...content))];
 }
 function renderStudy(){
   const oldMatrix=$('#studyBody [data-classic-matrix]');
@@ -632,6 +669,7 @@ function renderStudy(){
   const hadMatrixFocus=!!$('#studyBody [data-keyboard-matrix] .cell:focus');
   const suitFocus=$('#detailBody [data-study-suit]:focus')?.dataset.studySuit;
   const reviewFocus=$('#detailBody [data-study-review]:focus')?.dataset.studyReview;
+  const actionFocus=$('#studyClassic [data-study-action]:focus')?.dataset.studyAction;
   const compact=study.mode==='cash'&&study.street==='preflop'&&study.tab==='strategy';
   $('#studyClassic').toggleAttribute('data-compact-matrix',compact);
   syncStudySidebar();
@@ -639,6 +677,7 @@ function renderStudy(){
   $$('[data-study]').forEach(x=>aria(x,x.dataset.study===study.tab));
   $$('[data-detail]').forEach(x=>aria(x,x.dataset.detail===study.detail));
   const node=getNode(), mode=study.street==='river'?'河牌 CFR':'启发式 · 非 GTO';
+  if(study.selectedActions&&(study.selectedActions.node!==node||study.terminal))study.selectedActions=null;
   $('#provBadge').textContent=mode;
   const desktopContext=$('#studyDesktopContext');
   desktopContext.querySelector('.summary-strip')?.remove();
@@ -665,6 +704,7 @@ function renderStudy(){
   if(hadMatrixFocus)$('#studyBody [data-keyboard-matrix] .cell[tabindex="0"]')?.focus({preventScroll:true});
   if(suitFocus)$('#detailBody [data-study-suit='+suitFocus+']')?.focus({preventScroll:true});
   if(reviewFocus)$('#detailBody [data-study-review='+reviewFocus+']')?.focus({preventScroll:true});
+  if(actionFocus!==undefined)$(`#${compact?'studyDesktopActions':'detailBody'} [data-study-action="${actionFocus}"]`)?.focus({preventScroll:true});
 }
 
 const planKey='rw-v3-study-plans', analysisLedgerKey='rw-v3-import-log';

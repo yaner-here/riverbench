@@ -634,3 +634,11 @@
   #detailBody .study-suit-filters :is(select,button){min-height:44px}
   #detailBody .study-suit-filters select{font-size:16px}
 }
+
+/* Classic study's action tiles are both statistics and range filters. */
+.study-action-filter{border-width:1px 1px 1px 4px;border-left-color:var(--action-color);min-width:0;text-align:start;align-items:center}
+.study-action-filter[aria-pressed=true]{outline:1px solid var(--mint);outline-offset:-1px;background:#2d4438}
+.study-action-filter:focus-visible{outline:2px solid #e5f7eb;outline-offset:-2px}
+@media(max-width:600px){.study-action-filter{min-height:44px}}
+.study-action-clear{margin:4px 6px 0;padding:4px 7px;font-size:11px}
+@media(max-width:600px){.study-action-clear{min-height:44px}}
