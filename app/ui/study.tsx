@@ -176,7 +176,6 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
             <div id="studyBody"></div>
           </article>
           <aside class="panel detail min-w-0">
-            <section id="studyDesktopActions" class="study-desktop-actions" aria-label="当前节点动作" hidden></section>
             <div class="panel-top">
               <div class="inline-tabs" id="detailTabs">
                 <button data-detail="overview">概览</button>
@@ -184,6 +183,8 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
                 <button data-detail="equity">权益</button>
               </div>
             </div>
+            <div id="studyDesktopContext" class="study-desktop-context" hidden></div>
+            <section id="studyDesktopActions" class="study-desktop-actions" aria-label="当前节点动作" hidden></section>
             <div class="detail-pad" id="detailBody"></div>
           </aside>
         </div>

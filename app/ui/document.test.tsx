@@ -46,6 +46,7 @@ test("all server routes expose exactly one workspace and preserve legacy island 
     for (const id of [
       "solver",
       "studyTabs",
+      "studyDesktopContext",
       "studyDesktopActions",
       "turnStudy",
       "flopStudy",
@@ -66,7 +67,7 @@ test("all server routes expose exactly one workspace and preserve legacy island 
       expect(html.match(new RegExp(`id="${id}"`, "g"))?.length).toBe(1);
     expect(html).toMatch(/<dialog[^>]*id="analysisImportDrawer"[^>]*aria-labelledby="analysisImportTitle"[^>]*>/);
     expect(html).not.toMatch(/<dialog[^>]*id="analysisImportDrawer"[^>]*\sopen[\s=>]/);
-    expect(html).toMatch(/id="studyDesktopActions"[^>]*aria-label="当前节点动作"[^>]*hidden[^>]*><\/section><div class="panel-top">/);
+    expect(html).toMatch(/id="detailTabs"[^>]*>[\s\S]*?<div[^>]*id="studyDesktopContext"[^>]*hidden[^>]*><\/div><section[^>]*id="studyDesktopActions"[^>]*aria-label="当前节点动作"[^>]*hidden[^>]*><\/section><div(?=[^>]*class="detail-pad")(?=[^>]*id="detailBody")[^>]*>/);
     expect(html).toMatch(/<input name="board"[^>]*value="As Kd 7c 4h 2s"/);
     expect(html).toMatch(/<textarea name="oop"[^>]*>AKs, AKo, AQs,/);
   }
