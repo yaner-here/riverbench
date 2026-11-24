@@ -362,6 +362,11 @@
 .study-week-details[open] .study-week-less { display: inline; }
 .study-week-status { color: var(--muted); margin-bottom: 0; }
 /* Study Coaching: only authored local reading, not a remote media player. */
+.study-coaching-modes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; max-width:950px; margin:0 auto 10px; }
+.study-coaching-modes button { min-height:36px; border-bottom:2px solid var(--edge); }
+.study-coaching-modes button[aria-pressed=true] { border-bottom-color:var(--mint); color:var(--mint); }
+.study-coaching-toolbar:not([hidden]) { display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; }
+.study-coaching-toolbar input { box-sizing:border-box; width:min(100%,445px); min-height:32px; margin:0; }
 .study-coaching-filters, .study-coaching-actions { display:flex; flex-wrap:wrap; gap:6px; }
 .study-coaching-filters button, .study-coaching-actions button { min-height:32px; }
 .study-coaching-filters button[aria-pressed=true], .study-coaching-actions button[aria-pressed=true] {
@@ -376,7 +381,7 @@
 .study-coaching-actions { margin-top:8px; }
 @media(max-width:600px){
   .study-coaching-grid { grid-template-columns:minmax(0,1fr); }
-  .study-coaching-filters button, .study-coaching-actions button, .study-coaching-card summary { min-height:44px; }
+  .study-coaching-filters button, .study-coaching-actions button, .study-coaching-card summary, .study-coaching-modes button, .study-coaching-toolbar input { min-height:44px; }
 }
 
 /* Analyze Results separates recorded cash outcomes from strategy-model loss. */

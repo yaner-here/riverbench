@@ -18,7 +18,7 @@ function mount(initial){
   const storage={getItem:()=>data,setItem:(_,v)=>{data=v;}};
   const write=(key,v)=>{if(!allowWrite)return false;storage.setItem(key,JSON.stringify(v));return true;};
   const e=(...args)=>new Node(...args);
-  const flex=(className)=>e('div',null,className);
+  const flex=(className,...children)=>{const node=e('div',null,className);node.append(...children);return node;};
   const btn=(text,onclick)=>Object.assign(e('button',text),{onclick});
   const aria=(node,on)=>node.setAttribute('aria-pressed',String(on));
   const routes=[];
@@ -54,4 +54,19 @@ test('failed writes leave pressed state and storage unchanged',()=>{
   expect(favorite.attrs['aria-pressed']).toBe('false');
   expect(t.stored()).toBe('malformed');
   expect(root.textContent).toContain('原状态未更改');
+});
+test('search and category state survive a trip to the honest empty schedule',()=>{
+  const t=mount(),root=t.renderPage();
+  const finder=lookup(root,n=>n.attrs['aria-label']==='搜索本地指引');
+  finder.value='CFR';finder.oninput();
+  expect(root.textContent).toContain('1 / 3');
+  button(root,'即将开展').onclick();
+  expect(root.textContent).toContain('暂无本地排期');
+  expect(lookup(root,n=>n.className==='study-coaching-toolbar').hidden).toBe(true);
+  button(root,'本地指引').onclick();
+  expect(root.textContent).toContain('1 / 3');
+  finder.value='not available';finder.oninput();
+  button(root,'显示全部').onclick();
+  expect(root.textContent).toContain('3 / 3');
+  expect(finder.value).toBe('');
 });

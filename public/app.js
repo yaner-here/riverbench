@@ -629,7 +629,7 @@ function renderLocalCoaching(pane){
   let progress=Object.fromEntries(localCoaching.map(({id})=>[id,{
     read:saved?.[id]?.read===true, favorite:saved?.[id]?.favorite===true,
   }]));
-  let active='all';
+  let active='all', mode='library', query='';
   const status=e('p',null,'study-coaching-status');status.setAttribute('role','status');
   const filters=flex('study-coaching-filters');filters.setAttribute('role','group');filters.setAttribute('aria-label','复盘指导状态');
   const filterButtons=Object.fromEntries([['all','全部'],['unread','未读'],['read','已读'],['favorite','已收藏']].map(([key,label])=>
@@ -637,11 +637,24 @@ function renderLocalCoaching(pane){
   ));
   filters.append(...Object.values(filterButtons));
   const catalog=e('div',null,'study-coaching-grid');
-  pane.append(e('p','原创本地复盘指引。没有真人教练、直播、课程视频或预约；阅读和收藏只保存在当前浏览器。','muted'),filters,status,catalog);
+  const modes=Object.fromEntries([['library','本地指引'],['upcoming','即将开展']].map(([key,label])=>[key,btn(label,()=>{mode=key;draw();})]));
+  const nav=flex('study-coaching-modes',...Object.values(modes));nav.setAttribute('role','group');nav.setAttribute('aria-label','复盘指导栏目');
+  const search=e('input');search.type='search';search.placeholder='搜索本地指引';search.setAttribute('aria-label','搜索本地指引');
+  search.oninput=()=>{query=search.value.trim().toLowerCase();draw();};
+  const toolbar=flex('study-coaching-toolbar',filters,search);
+  pane.append(e('p','原创本地复盘指引。没有真人教练、直播、课程视频或预约；阅读和收藏只保存在当前浏览器。','muted'),nav,toolbar,status,catalog);
 
   function draw(change){
+    for(const [key,button] of Object.entries(modes))aria(button,key===mode);
+    toolbar.hidden=mode!=='library';
+    if(mode==='upcoming'){
+      status.textContent='暂无本地排期。';
+      catalog.replaceChildren();return;
+    }
     for(const [key,button] of Object.entries(filterButtons))aria(button,key===active);
-    const visible=localCoaching.filter(({id})=>active==='all'||(active==='unread'?!progress[id].read:progress[id][active]));
+    const visible=localCoaching.filter(({id,topic,title,detail})=>
+      (active==='all'||(active==='unread'?!progress[id].read:progress[id][active]))&&
+      (topic+' '+title+' '+detail).toLowerCase().includes(query));
     status.textContent='当前显示 '+visible.length+' / '+localCoaching.length+' 篇本地指引。';
     const newControls=new Map();
     catalog.replaceChildren(...visible.map(item=>{
@@ -667,7 +680,7 @@ function renderLocalCoaching(pane){
       article.append(e('p',item.topic,'eyebrow'),title,details,controls);
       return article;
     }));
-    if(!visible.length)catalog.append(e('p','此筛选下暂无本地指引。','muted'),btn('显示全部',()=>{active='all';draw();filterButtons.all.focus();}));
+    if(!visible.length)catalog.append(e('p','此筛选下暂无本地指引。','muted'),btn('显示全部',()=>{active='all';query='';search.value='';draw();filterButtons.all.focus();}));
     if(change)(newControls.get(change.id+'-'+change.field)??filterButtons[active]).focus();
   }
   draw();
