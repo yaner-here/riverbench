@@ -23,13 +23,13 @@ function range(input,board){
 
 // Library-only prototype. The reduced runout deck is a small-test fixture,
 // not an approximation advertised as the full-deck game.
-export function solveFlop(raw,{runoutDeck}={}){
+export function solveFlop(raw,{runoutDeck,expandedTree=false}={}){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('需要翻牌求解参数。');
   const {board,candidates}=normalizeFlopRunout(cards(raw.board),runoutDeck);
   const iterations=raw.iterations??350;
   if(!Number.isInteger(iterations)||iterations<20||iterations>2000)throw Error('翻牌原型支持 20–2000 次迭代。');
   const ranges=[range(raw.oop,board),range(raw.ip,board)], [A,B]=ranges;
-  const tree=buildFlopTree({...raw,board,runoutDeck:candidates});
+  const tree=buildFlopTree({...raw,board,runoutDeck:candidates},{expandedTree});
   const L=tree.nodes.length,S=candidates.length;
   const publicWork=tree.nodes.reduce((s,n)=>s+n.actions.length+1,0);
   const handActions=tree.nodes.reduce((s,n)=>s+(n.kind==='decision'?ranges[n.actor].length*n.actions.length:0),0);

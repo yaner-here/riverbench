@@ -5,10 +5,10 @@ import {normalizeFlopRunout} from './flop-chance.js';
 import {buildRiverTree} from './river-tree.js';
 
 const STREETS=['flop','turn','river'];
-const MAX_NODES=32768, MAX_SIZES=16, MAX_BB=100000;
+const DEFAULT_MAX_NODES=32768, EXPANDED_MAX_NODES=65536, MAX_SIZES=16, MAX_BB=100000;
 const bb=x=>Number.isFinite(x)&&x>0&&x<=MAX_BB;
 
-export function buildFlopTree(raw){
+export function buildFlopTree(raw,{expandedTree=false}={}){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('需要翻牌下注树参数。');
   const {pot,stack,runoutDeck}=raw,{board,candidates}=normalizeFlopRunout(raw.board,runoutDeck);
   if(!bb(pot)||!bb(stack))throw Error('初始底池和有效筹码须为正，且不得超过 100000 BB。');
@@ -22,9 +22,11 @@ export function buildFlopTree(raw){
     if(!Number.isInteger(maxRaises)||maxRaises<0||maxRaises>3)throw Error('每街加注次数上限须为 0–3 的整数。');
     return {betSizes,raiseSizes,maxRaises};
   });
+  if(typeof expandedTree!=='boolean')throw Error('扩展公共树开关须为布尔值。');
+  const maxNodes=expandedTree?EXPANDED_MAX_NODES:DEFAULT_MAX_NODES;
   const nodes=[],templates=STREETS.map(()=>new Map());
   const add=n=>{
-    if(nodes.length===MAX_NODES)throw Error('完整翻牌至河牌公共树超出节点上限；请减少下注尺寸或加注层数。');
+    if(nodes.length===maxNodes)throw Error('完整翻牌至河牌公共树超出节点上限；请减少下注尺寸或加注层数。');
     nodes.push(n);
   };
   function template(i,remaining){

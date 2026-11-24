@@ -85,3 +85,47 @@ test('work guard refuses unsupported text ranges, oversized combination work and
   expect(()=>solveFlop(base,{runoutDeck:cards('As Ks 4d')})).toThrow(/不足两张/);
   expect(()=>solveFlop({...base,ip:'AsKh'})).toThrow(/同时发出/);
 });
+
+test('opt-in full deck solves both later betting streets with exact branch accounting',()=>{
+  const cfg={...base,oop:'AsAh 3s3h',ip:'KsKh QsQh',iterations:35,turnBets:[4],riverBets:[5]};
+  // This topology needs more than the default budget. A field in the raw
+  // request must not silently opt into the larger allocation.
+  expect(()=>solveFlop({...cfg,expandedTree:true})).toThrow(/节点上限/);
+  const r=solveFlop(cfg,{expandedTree:true}),by=byId(r);
+  expect(r.nodes).toHaveLength(63948);
+  expect(r).toMatchObject({runoutCandidates:49,matchups:4,legalRunoutsPerMatchup:{min:1980,max:1980}});
+  expect(r.work).toBeLessThan(35e6);
+  expect(r.nashConv).toBeGreaterThan(0);
+  expect(r.nashConv).toBeLessThan(0.8);
+
+  const turn=child(by,child(by,by.get(r.root),'check'),'check');
+  const t=child(by,turn,'deal:3c');
+  expect(turn.actions.find(a=>a.key==='deal:3c').frequency).toBeCloseTo(1/45,12);
+  const facing=child(by,t,'bet:4');
+  expect(child(by,facing,'fold')).toMatchObject({terminal:'fold',street:'turn',invested:[4,0]});
+  const deal=child(by,facing,'call');
+  expect(deal).toMatchObject({kind:'chance',nextStreet:'river',pot:18,stack:21,invested:[4,4]});
+  expect(deal.actions).toHaveLength(48);
+  const river=child(by,deal,'deal:Qd');
+  const response=child(by,river,'bet:5');
+  expect(response).toMatchObject({street:'river',pot:18,stack:21,invested:[9,4]});
+  expect(child(by,response,'call')).toMatchObject({terminal:'showdown',invested:[9,9]});
+  // IP folds for -9; QQ wins with a set and KK loses to both stronger hands.
+  expect(response.hands.map(h=>[h.combo,...h.ev])).toEqual([['KsKh',-9,-14],['QsQh',-9,14]]);
+
+  // A turn with no private blockers preserves the pair prior. With only
+  // forced flop checks its policies and EV must match the standalone solver.
+  const turnOnly=solveTurn({...cfg,board:cfg.board+' 3c'});
+  const ref=turnOnly.nodes.find(n=>n.id===turnOnly.root);
+  for(const [i,h] of t.hands.entries()){
+    expect(h.combo).toBe(ref.hands[i].combo);
+    for(const [j,a] of t.actions.entries()){
+      expect(a.key).toBe(ref.actions[j].key);
+      expect(h.ev[j]).toBeCloseTo(ref.hands[i].ev[j],11);
+      expect(h.frequencies[j]).toBeCloseTo(ref.hands[i].frequencies[j],11);
+    }
+  }
+  expect(r.nodes.filter(n=>n.kind==='terminal').reduce((v,n)=>v+n.reach,0)).toBeCloseTo(1,11);
+  expect(()=>solveFlop({...cfg,iterations:2000},{expandedTree:true})).toThrow(/工作量上限/);
+  expect(()=>solveFlop({...cfg,flopBets:[4]},{expandedTree:true})).toThrow(/节点上限/);
+});
