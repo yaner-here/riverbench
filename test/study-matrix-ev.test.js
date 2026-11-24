@@ -5,18 +5,19 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {solveTurn} from '../src/solver-turn.js';
 import {solveTree} from '../src/solver-tree.js';
+import {cards,cardText,grid} from '../src/poker.js';
+import {aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy} from '../app/client/study/tree-study.ts';
 
 const dir=await mkdtemp(join(tmpdir(),'rw-study-matrix-'));
-let aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy,mountTurnStudy;
+let mountTurnStudy;
 try{
-  for(const name of ['tree-study.js','turn-study.js','turn-session-engine.js']){
+  for(const name of ['turn-study.js','turn-session-engine.js']){
     const source=await Bun.file(new URL('../public/'+name,import.meta.url)).text();
     await Bun.write(join(dir,name),source
       .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href))
-      .replace("'/tree-study.js'","'./tree-study.js'")
+      .replace("'/assets/app/client/study/tree-study.ts'",JSON.stringify(pathToFileURL(import.meta.dir+'/../app/client/study/tree-study.ts').href))
       .replace("'/turn-session-engine.js'","'./turn-session-engine.js'"));
   }
-  ({aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy}=await import(join(dir,'tree-study.js')));
   ({mountTurnStudy}=await import(join(dir,'turn-study.js')));
 }finally{await rm(dir,{recursive:true,force:true});}
 
@@ -47,7 +48,9 @@ class FakeNode{
   set textContent(v){this.text=String(v);this.children=[];}
   get textContent(){return this.text+this.children.map(c=>c.textContent).join('');}
   setAttribute(k,v){this.attrs[k]=v;}
-  get elements(){return Object.fromEntries(all(this,n=>n.name).map(n=>[n.name,n]));}
+  scrollIntoView(){}
+  focus(){this.focused=true;}
+  get elements(){const fields=Object.fromEntries(all(this,n=>n.name).map(n=>[n.name,n]));return {...fields,namedItem:key=>fields[key]??null};}
 }
 const all=(root,fn)=>[...(fn(root)?[root]:[]),...root.children.flatMap(c=>all(c,fn))];
 const first=(root,f)=>all(root,f)[0];
@@ -97,7 +100,8 @@ function switchBoth(root,label){
 }
 
 test('river Study keeps selected combo and non-root action path when toggling EV',()=>withDOM(async root=>{
-  mountTreeStudy(root,{api:async(_,cfg)=>solveTree({...cfg,oop:'AhKh',ip:'QsJs',iterations:20})});
+  let practice;
+  mountTreeStudy(root,{poker:{cards,cardText,grid},api:async(_,cfg)=>solveTree({...cfg,oop:'AhKh',ip:'QsJs',iterations:20}),onPractice:value=>{practice=value;}});
   const form=first(root,n=>n.tag==='form');
   await form.onsubmit({preventDefault(){}});
   first(root,n=>n.title==='进入 r.0').onclick();
@@ -105,6 +109,14 @@ test('river Study keeps selected combo and non-root action path when toggling EV
   switchBoth(root,'QJs');
   expect(first(root,n=>n.className==='rwt-crumbs').textContent).toBe(node);
   expect(root.textContent).toContain('QJs · 组合详情');
+  named(root,'锁定').onclick();
+  expect(form.elements.lockNode.value).toBe('r.0');
+  expect(form.elements.lockCombo.value).toBe('QsJs');
+  expect(form.elements.lockMix.value.split(', ').map(Number).reduce((a,b)=>a+b,0)).toBeCloseTo(100,9);
+  expect(form.elements.lockMix.focused).toBe(true);
+  named(root,'练习当前节点').onclick();
+  expect(practice.node.id).toBe('r.0');
+  expect(practice.solution.cfg.ip).toBe('QsJs');
 }));
 
 test('joint Study keeps river card, actions and selected hand when toggling EV',()=>withDOM(async root=>{

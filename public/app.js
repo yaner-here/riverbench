@@ -2,7 +2,7 @@ import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '/analysis-stats.js';
 import {mountPractice} from '/practice.js';
-import {mountTreeStudy} from '/tree-study.js';
+import {mountTreeStudy} from '/assets/app/client/study/tree-study.ts';
 import {mountTurnStudy} from '/turn-study.js';
 import {mountFlopStudy} from '/assets/app/client/study/flop-study.ts';
 import {mountTurnSession} from '/turn-session-ui.js';
@@ -56,7 +56,7 @@ const getStudy=()=>({result:study.result,config:study.config,street:study.street
 const practiceSub={drill:'trainer',range:'range',sessions:'sessions',stats:'stats',presets:'drills',hands:'hands'};
 const practice=mountPractice($('#classicPractice'),{api,getStudy,onNavigate:mode=>page('practice',practiceSub[mode])});
 const live=mountTurnSession($('#livePractice'),{onExit:()=>page('practice','trainer')});
-const treeStudy=mountTreeStudy($('#treeStudy'),{api,getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
+const treeStudy=mountTreeStudy($('#treeStudy'),{api,poker:{cards,cardText,grid},getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
 const turnStudy=mountTurnStudy($('#turnStudy'),{api,getConfig:()=>study.config??config(),onPractice:async payload=>{
   await live.open(payload);page('practice','connected');
 }});

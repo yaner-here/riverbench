@@ -1,5 +1,5 @@
 import {cards,cardText,grid} from '/poker.js';
-import {aggregateClasses,mixGradient,showMatrixActionEV,matrixEVLegend,matrixEVStyle} from '/tree-study.js';
+import {aggregateClasses,mixGradient,showMatrixActionEV,matrixEVLegend,matrixEVStyle} from '/assets/app/client/study/tree-study.ts';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
 
 const defaults={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh, QsJs, 7h7d',ip:'AdKc, QhJh, 4s4d',turnBets:'6',turnRaises:'',turnMaxRaises:0,riverBets:'8',riverRaises:'',riverMaxRaises:0,iterations:320};
