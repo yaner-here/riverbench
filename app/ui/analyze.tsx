@@ -34,98 +34,6 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
             <span>↥</span>导入
           </button>
         </aside>
-        <aside class="panel filters" id="analysisFilters" hidden>
-          <p class="eyebrow">FILTERS</p>
-          <h2>筛选</h2>
-          <label>
-            评估状态
-            <select id="analysisStatus">
-              <option value="all">全部手牌</option>
-              <option value="graded">已评分</option>
-              <option value="unsupported">不支持评分</option>
-              <option value="ungraded">未求解</option>
-            </select>
-          </label>
-          <label>
-            位置
-            <select id="analysisPosition">
-              <option value="all">全部位置</option>
-              <option value="IP">IP</option>
-              <option value="OOP">OOP</option>
-            </select>
-          </label>
-          <label>
-            最低整手模型 EV 损失（BB）
-            <input
-              type="number"
-              min="0"
-              id="analysisMin"
-              step=".01"
-              placeholder="不限制"
-            />
-          </label>
-          <details open>
-            <summary>逐街行动</summary>
-            <label>
-              英雄河牌动作
-              <select id="analysisAction">
-                <option value="all">全部动作</option>
-                <option value="check">过牌</option>
-                <option value="bet">下注</option>
-                <option value="call">跟注</option>
-                <option value="fold">弃牌</option>
-                <option value="raise">加注</option>
-              </select>
-            </label>
-          </details>
-          <details>
-            <summary>手牌详情</summary>
-            <label>
-              搜索手牌号
-              <input id="analysisSearch" placeholder="#123…" />
-            </label>
-            <label>
-              底池类型
-              <select id="analysisPotType">
-                <option value="all">全部</option>
-                <option>SRP</option>
-                <option>3-bet pot</option>
-                <option>4-bet pot</option>
-                <option>Limped pot</option>
-              </select>
-            </label>
-          </details>
-          <details>
-            <summary>底牌</summary>
-            <label>
-              包含底牌
-              <input id="analysisCards" placeholder="如 As 或 AhKd" />
-            </label>
-          </details>
-          <details>
-            <summary>统计与结果</summary>
-            <label>
-              实际盈亏
-              <select id="analysisResult">
-                <option value="all">全部</option>
-                <option value="win">盈利</option>
-                <option value="loss">亏损</option>
-                <option value="zero">持平</option>
-              </select>
-            </label>
-          </details>
-          <details>
-            <summary>游戏类型与其他</summary>
-            <p class="muted">
-              支持评分：德州扑克双人河牌。其他可解析牌局在状态中单独标明。
-            </p>
-          </details>
-          <button id="clearFilters">清除筛选</button>
-          <p class="muted">
-            只在运行本机应用的浏览器和 Bun
-            进程中处理，不发送给第三方。上传框仅用于读取本地文件。
-          </p>
-        </aside>
         <article class="panel analysis-main min-w-0">
           <div class="panel-top compact">
             <div class="inline-tabs">
@@ -146,6 +54,101 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
               ▧ 筛选
             </button>
           </div>
+          <aside class="panel filters" id="analysisFilters" hidden>
+            <p class="eyebrow">FILTERS</p>
+            <h2>筛选</h2>
+            <label>
+              评估状态
+              <select id="analysisStatus">
+                <option value="all">全部手牌</option>
+                <option value="graded">已评分</option>
+                <option value="unsupported">不支持评分</option>
+                <option value="ungraded">未求解</option>
+              </select>
+            </label>
+            <label>
+              位置
+              <select id="analysisPosition">
+                <option value="all">全部位置</option>
+                <option value="IP">IP</option>
+                <option value="OOP">OOP</option>
+              </select>
+            </label>
+            <label>
+              最低整手模型 EV 损失（BB）
+              <input
+                type="number"
+                min="0"
+                id="analysisMin"
+                step=".01"
+                placeholder="不限制"
+              />
+            </label>
+            <details open>
+              <summary>逐街行动</summary>
+              <label>
+                英雄河牌动作
+                <select id="analysisAction">
+                  <option value="all">全部动作</option>
+                  <option value="check">过牌</option>
+                  <option value="bet">下注</option>
+                  <option value="call">跟注</option>
+                  <option value="fold">弃牌</option>
+                  <option value="raise">加注</option>
+                </select>
+              </label>
+            </details>
+            <details>
+              <summary>手牌详情</summary>
+              <label>
+                搜索手牌号
+                <input id="analysisSearch" placeholder="#123…" />
+              </label>
+              <label>
+                底池类型
+                <select id="analysisPotType">
+                  <option value="all">全部</option>
+                  <option>SRP</option>
+                  <option>3-bet pot</option>
+                  <option>4-bet pot</option>
+                  <option>Limped pot</option>
+                </select>
+              </label>
+            </details>
+            <details>
+              <summary>底牌</summary>
+              <label>
+                包含底牌
+                <input id="analysisCards" placeholder="如 As 或 AhKd" />
+              </label>
+            </details>
+            <details>
+              <summary>统计与结果</summary>
+              <label>
+                实际盈亏
+                <select id="analysisResult">
+                  <option value="all">全部</option>
+                  <option value="win">盈利</option>
+                  <option value="loss">亏损</option>
+                  <option value="zero">持平</option>
+                </select>
+              </label>
+            </details>
+            <details>
+              <summary>游戏类型与其他</summary>
+              <p class="muted">
+                支持评分：德州扑克双人河牌。其他可解析牌局在状态中单独标明。
+              </p>
+            </details>
+            <div class="toolbar analysis-filter-actions">
+              <button id="clearFilters">清除筛选</button>
+              <button type="button" id="analysisFilterClose">关闭筛选</button>
+            </div>
+            <p class="muted">
+              只在运行本机应用的浏览器和 Bun
+              进程中处理，不发送给第三方。上传框仅用于读取本地文件。
+            </p>
+          </aside>
           <dialog id="analysisImportDrawer" aria-labelledby="analysisImportTitle" class="analysis-import-drawer">
             <header class="analysis-import-header">
               <h2 id="analysisImportTitle">导入牌谱</h2>
