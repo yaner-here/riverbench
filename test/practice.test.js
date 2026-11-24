@@ -133,6 +133,38 @@ test('Drills copies and edits a preset independently and replay retains the conf
 });
 
 
+test('Drills separates source and type empty states and never replaces or reorders unsaved entries',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),root=new Node('main'),key='rw-v02-drill-presets';
+  const mem=new Map();let writable=true;
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>{if(!writable)throw Error('quota');mem.set(k,v);}};
+  const saved=()=>JSON.parse(mem.get(key)??'[]');
+  const names=()=>all(root,n=>n.tag==='tbody').flatMap(n=>n.children.map(r=>r.children[0].textContent));
+  try{
+    const ui=mountPractice(root,{api:()=>{throw Error('Preset management must not invoke a solver');}});
+    ui.open('presets');
+    expect(root.textContent).toContain('还没有保存的训练');
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='Import drill · 导入').disabled).toBe(true);
+    press(root,'Create new Drill · 新建');input(root,'翻牌');set(root,'预设起始街道','flop');
+    press(root,'保存训练');expect(names()).toEqual(['翻牌']);expect(saved()[0].street).toBe('flop');
+    press(root,'Create new Drill · 新建');input(root,'翻牌');press(root,'保存训练');
+    expect(root.textContent).toContain('已有同名预设');expect(saved()).toHaveLength(1);
+    input(root,'转牌');set(root,'预设起始街道','turn');press(root,'保存训练');
+    set(root,'训练预设类型','river');expect(root.textContent).toContain('当前类型没有训练。');
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='Rearrange · 排序').disabled).toBe(true);
+    set(root,'训练预设类型','all');press(root,'Rearrange · 排序');
+    writable=false;press(row(root,'转牌'),'上移');expect(names()).toEqual(['翻牌','转牌']);
+    expect(root.textContent).toContain('未保存更改');
+    writable=true;press(row(root,'转牌'),'上移');expect(names()).toEqual(['转牌','翻牌']);
+    expect(saved().map(x=>x.name)).toEqual(names());
+    press(root,'完成排序');press(row(root,'翻牌'),'删除');expect(saved()).toHaveLength(2);
+    press(row(root,'翻牌'),'取消删除');expect(saved()).toHaveLength(2);
+    press(row(root,'翻牌'),'删除');press(row(root,'翻牌'),'确认删除');
+    expect(saved()).toHaveLength(1);expect(names()).toEqual(['转牌']);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('Hands persists scoped filters and opens real saved results without drawing a new hand',()=>{
   const oldDoc=globalThis.document, oldStorage=globalThis.localStorage, oldRandom=Math.random;
   const head=new Node('head'),key='rw-v02-drill-history';
