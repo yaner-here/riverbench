@@ -106,3 +106,36 @@ export function summarizeAnalysisStats(hands,riverAction='all'){
   }
   return {matched:hands.length,netCount,netBB,scoredCount,wholeLossBB,riverDecision,groups:[...groups.values()]};
 }
+
+// Export only derived, allowlisted fields. Never serialize a hand or user-supplied filter text.
+export function analysisHandsCsv(hands){
+  const header='row,status,position,pot_type,final_pot_bb,verified_net_bb,model_loss_bb,model_scope';
+  const number=value=>Number.isFinite(value)?String(value):'';
+  const rows=hands.map((h,i)=>{
+    const a=h.analysis??{};
+    const status=['graded','unsupported','ungraded'].includes(a.status)?a.status:'ungraded';
+    const potType=choices.analysisPotType.slice(1).includes(a.potType)||a.potType==='5-bet+ pot'?a.potType:'';
+    const graded=status==='graded';
+    return [i+1,status,a.position==='IP'||a.position==='OOP'?a.position:'',potType,number(a.finalPotBB),
+      number(a.resultBB),graded?number(a.loss):'',graded?(a.model==='turn-river'?'turn-river-cfr':a.model==null?'river-cfr':''):''].join(',');
+  });
+  return [header,...rows].join('\r\n')+'\r\n';
+}
+
+export function renderAnalysisCsvExport(hands){
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent='导出筛选结果 CSV';
+  button.disabled=hands.length===0;
+  button.onclick=()=>{
+    if(!hands.length)return;
+    const url=URL.createObjectURL(new Blob([analysisHandsCsv(hands)],{type:'text/csv;charset=utf-8'}));
+    const link=document.createElement('a');
+    link.href=url;
+    link.download='river-workbench-analyze-metrics.csv';
+    document.body.append(link);
+    try{link.click();}
+    finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  };
+  return button;
+}
