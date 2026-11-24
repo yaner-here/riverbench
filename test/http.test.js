@@ -130,7 +130,7 @@ test('Analyze Stats uses one shared Remix asset and retains named cohorts in bot
       else canonical=emitted;
       const moduleFile=join(tmp,'analysis-stats-'+legacy+'.mjs');
       await Bun.write(moduleFile,emitted);
-      const {createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats}=await import(moduleFile);
+      const {analysisHandsCsv,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats}=await import(moduleFile);
       if(!legacy)createAnalysisStats(storage).save('IP calls',{analysisPosition:'IP',analysisAction:'call'});
       const active=createAnalysisStats(storage).active();
       expect(active).toMatchObject({analysisPosition:'IP',analysisAction:'call'});
@@ -139,7 +139,10 @@ test('Analyze Stats uses one shared Remix asset and retains named cohorts in bot
       expect(summarizeAnalysisStats(cohort,active.analysisAction)).toMatchObject({
         matched:1,netCount:1,netBB:3,scoredCount:1,wholeLossBB:2,riverDecision:{count:1,lossBB:2},
       });
-      expect(await (await fetch(app.url+'/app.js')).text()).toContain("from '"+modulePath+"'");
+      expect(analysisHandsCsv(cohort)).toContain('1,graded,IP,,,3,2,river-cfr');
+      const client=await (await fetch(app.url+'/app.js')).text();
+      expect(client).toContain("from '"+modulePath+"'");
+      expect(client).toContain('renderAnalysisCsvExport(filtered)');
       for(const denied of ['/analysis-stats.js','/assets/public/analysis-stats.js','/assets/app/client/analyze/not-allowed.js']){
         expect((await fetch(app.url+denied)).status).toBe(404);
       }
