@@ -98,3 +98,12 @@ test('standalone template exposes a single closed and labeled import form',async
   expect(legacy.match(/id="importForm"/g)).toHaveLength(1);
   expect(legacy).toMatch(/id="analysisImportNote"[^>]*role="status"/);
 });
+
+test('blank and oversized paste never becomes an import batch; meaningful invalid text can be diagnosed',async()=>{
+  const {analysisImportInput}=await import('../app/client/analyze/analysis-uploads.ts');
+  for(const input of ['', ' \r\n\t'])expect(analysisImportInput(input)).toEqual({error:'请选择文件或粘贴牌谱。'});
+  expect(analysisImportInput(fixture(123))).toEqual({text:fixture(123)});
+  expect(analysisImportInput('not a hand history')).toEqual({text:'not a hand history'});
+  expect(analysisImportInput('A'.repeat(1_000_000)).text).toHaveLength(1_000_000);
+  expect(analysisImportInput('A'.repeat(1_000_001))).toEqual({error:'文本太大，请拆成不超过 1 MB 的文本。'});
+});

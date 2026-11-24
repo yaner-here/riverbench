@@ -1,8 +1,8 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability} from '/assets/app/client/analyze/analysis-stats.js';
-import {createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
+import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisImportInput,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
@@ -129,6 +129,7 @@ function page(view,sub,source='interaction'){
   analysisImport.close({restoreFocus:false});
   if(!guide&&view==='analyze'){
     analysis.tab=['hands','results','stats','reports','uploads'].includes(sub)?sub:'hands';
+    if(modern&&analysis.tab==='stats'&&['initial','popstate'].includes(source))loadAnalysisLink();
     if(analysis.tab!=='hands')analysis.group=null;
     renderAnalysis();
   }
@@ -752,7 +753,6 @@ const importForm=$('#importForm');
 const filterFields=Object.keys(analysisFilterDefaults);
 const analysisSaved=createAnalysisStats(()=>localStorage);
 const analysisReview=createAnalysisReviewQueue();
-let useSavedAnalysis=Boolean(analysisSaved.active());
 function writeAnalysisFilters(values=analysisFilterDefaults){for(const field of filterFields)$('#'+field).value=values[field];}
 function readAnalysisFilters(){return Object.fromEntries(filterFields.map(field=>[field,$('#'+field).value]));}
 function updateSavedAnalysisOptions(selected=''){
@@ -762,10 +762,43 @@ function updateSavedAnalysisOptions(selected=''){
   select.value=selected;$('#analysisApplyFilter').disabled=!select.value;
 }
 function invalidateSavedAnalysis(){
-  analysis.group=null;useSavedAnalysis=false;
-  try{analysisSaved.clearActive();status('#analysisSavedNote','');}
+  analysis.group=null;clearAnalysisLink();
+  try{analysisSaved.clearActive();updateSavedAnalysisOptions();status('#analysisSavedNote','');}
   catch{status('#analysisSavedNote','无法在此浏览器更新筛选配置。',true);}
 }
+function resetShareCopy(){
+  $('#analysisShareLink').value='';
+  $('#analysisShareFallback').hidden=true;
+}
+function loadAnalysisLink(){
+  const filters=readSharedAnalysisFilters(location.search);
+  if(!filters)return;
+  analysis.group=null;resetShareCopy();
+  writeAnalysisFilters(filters);updateSavedAnalysisOptions();
+  status('#analysisSavedNote','链接筛选已应用；不会更改此浏览器已保存的筛选。');
+}
+function clearAnalysisLink(){
+  resetShareCopy();
+  if(modern&&location.pathname==='/analyze/stats'&&readSharedAnalysisFilters(location.search))
+    history.replaceState(history.state,'',location.pathname+location.hash);
+}
+const shareField=$('#analysisShareLink');
+$('#analysisCopyFilter').hidden=!modern;
+$('#analysisCopyFilter').onclick=async()=>{
+  // Never copy the current URL, which could hold unknown or private parameters.
+  const url=new URL('/analyze/stats',location.origin);
+  url.search=sharedAnalysisFilters(readAnalysisFilters()).toString();
+  shareField.value=url.href;
+  $('#analysisShareFallback').hidden=false;
+  try{
+    await navigator.clipboard.writeText(url.href);
+    if(shareField.value===url.href&&!$('#analysisSavedPanel').hidden)status('#analysisSavedNote','通用筛选链接已复制。链接不含牌号、底牌或牌谱。');
+  }catch{
+    if(shareField.value===url.href&&!$('#analysisSavedPanel').hidden){
+      shareField.focus();shareField.select();status('#analysisSavedNote','自动复制不可用，请复制已选中的链接。');
+    }
+  }
+};
 const uploads=createAnalysisUploads({read:()=>get(analysisLedgerKey),write:rows=>set(analysisLedgerKey,rows)});
 const isNarrowAnalyze=()=>window.matchMedia('(max-width: 600px)').matches;
 function setAnalysisFiltersOpen(open,restoreFocus=false){
@@ -806,7 +839,7 @@ function analysisStart(){
 }
 analysisStart();
 filterFields.forEach(field=>$('#'+field).oninput=()=>{invalidateSavedAnalysis();renderAnalysis();});
-function resetAnalysisFilters(){invalidateSavedAnalysis();writeAnalysisFilters();updateSavedAnalysisOptions();renderAnalysis();}
+function resetAnalysisFilters(){invalidateSavedAnalysis();writeAnalysisFilters();renderAnalysis();}
 $('#clearFilters').onclick=resetAnalysisFilters;
 $('#analysisHandsSearch').oninput=()=>{
   $('#analysisSearch').value=$('#analysisHandsSearch').value;
@@ -816,13 +849,13 @@ $('#analysisSavedFilter').onchange=()=>{$('#analysisApplyFilter').disabled=!$('#
 $('#analysisSaveFilter').onclick=()=>{
   try{
     const name=analysisSaved.save($('#analysisFilterName').value,readAnalysisFilters());
-    useSavedAnalysis=true;updateSavedAnalysisOptions(name);status('#analysisSavedNote','筛选已保存；本浏览器不保存导入的牌谱。');renderAnalysis();
+    clearAnalysisLink();updateSavedAnalysisOptions(name);status('#analysisSavedNote','筛选已保存；本浏览器不保存导入的牌谱。');renderAnalysis();
   }catch(err){status('#analysisSavedNote',err.message||'无法保存到此浏览器。',true);}
 };
 $('#analysisApplyFilter').onclick=()=>{
   try{
     const values=analysisSaved.apply($('#analysisSavedFilter').value);
-    analysis.group=null;useSavedAnalysis=true;writeAnalysisFilters(values);status('#analysisSavedNote',analysis.data?'已用当前导入重新统计。':'筛选已选用；待导入后统计。');renderAnalysis();
+    analysis.group=null;clearAnalysisLink();writeAnalysisFilters(values);status('#analysisSavedNote',analysis.data?'已用当前导入重新统计。':'筛选已选用；待导入后统计。');renderAnalysis();
   }catch(err){status('#analysisSavedNote',err.message||'无法应用已保存的筛选。',true);}
 };
 function analysisNotice(text,bad=false){
@@ -844,19 +877,20 @@ function installAnalysis(data){
     renderAnalysis();return;
   }
   analysisReview.reset();
-  analysis.data=data;analysis.group=null;analysis.active=data.hands[0]?.id??null;analysis.tab='hands';writeAnalysisFilters((useSavedAnalysis&&analysisSaved.active())||analysisFilterDefaults);
+  analysis.data=data;analysis.group=null;analysis.active=data.hands[0]?.id??null;analysis.tab='hands';
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
   if(data.warnings?.length)note.push(data.warnings.slice(0,2).join('；'));
   analysisNotice(note.join(' · '));const wasOpen=$('#analysisImportDrawer').open;page('analyze','hands');
   if(wasOpen)$('#analysisHandsCount')?.focus();
 }
 async function grade(){
-  const t=++analysis.seq;
+  const t=++analysis.seq, input=analysisImportInput($('#historyInput').value);
+  if(input.error){$('#analyzeRun').disabled=false;analysisNotice(input.error,true);return;}
   $('#analyzeRun').disabled=true;analysisNotice('本机重建牌谱并对支持的局面求解…');
   if(['reports','results','stats'].includes(analysis.tab))renderAnalysis();
   try{
     const bet=$('#analysisBet').value,model=$('#analysisModel').value,turnBet=$('#analysisTurnBet').value;
-    const result=await api('analyze',{text:$('#historyInput').value,oop:$('#analysisOop').value,ip:$('#analysisIp').value,
+    const result=await api('analyze',{text:input.text,oop:$('#analysisOop').value,ip:$('#analysisIp').value,
       model,...(bet?{bet:Number(bet)}:{}),...(model==='turn-river'&&turnBet?{turnBet:Number(turnBet)}:{})});
     if(t===analysis.seq)installAnalysis(result);
   }catch(err){if(t===analysis.seq)analysisNotice(err.message,true);}
@@ -873,7 +907,9 @@ $('#sampleHistory').onclick=async()=>{
 };
 $('#parseOnly').onclick=()=>{
   ++analysis.seq;$('#analyzeRun').disabled=false;
-  try{installAnalysis(annotateParse(parseHistory($('#historyInput').value)));}
+  const input=analysisImportInput($('#historyInput').value);
+  if(input.error){analysisNotice(input.error,true);return;}
+  try{installAnalysis(annotateParse(parseHistory(input.text)));}
   catch(err){analysisNotice(err.message,true);}
 };
 importForm.onsubmit=ev=>{ev.preventDefault();grade();}
@@ -900,7 +936,7 @@ function renderAnalysis(){
   const review=analysis.tab==='hands'?analysisReview.select(cohort):null;
   const filtered=review?.hands??cohort;
   const cursor=handsCursor(filtered,analysis.active);
-  analysis.active=cursor.current;
+  if(analysis.tab==='hands')analysis.active=cursor.current;
   const hand=filtered[cursor.index];
   const labels={graded:'已评分',unsupported:'不支持',ungraded:'未评估'};
   if(analysis.tab==='uploads'){
@@ -922,10 +958,12 @@ function renderAnalysis(){
         analysis.group=null;page('analyze','hands');$('#analysisHandsCount').focus();
       }):state==='empty'?'无有效手牌':'需重新导入',
     ]);
+    const emptyImport=btn('导入牌谱',()=>analysisImport.open(emptyImport));
+    emptyImport.setAttribute('aria-haspopup','dialog');emptyImport.setAttribute('aria-controls','analysisImportDrawer');
     const empty=flex('analysis-upload-empty',
       e('h3',uploadView==='analyses'?'尚无已分析批次':'尚未导入牌谱'),
       e('p',uploadView==='analyses'?'选择「解析并评估」后，相应批次会显示在此处。':'导入本地 .txt 文件，或粘贴 PokerStars 英文牌谱。','muted'),
-      btn('导入牌谱',()=>analysisImport.open($('#analysisUploadOpen'))));
+      emptyImport);
     replace('#analysisRows',
       flex('analysis-upload-head',flex('analysis-upload-title',e('h2','导入记录'),tabs),open),
       flex('facts',e('span','来源：本机文件或文本'),e('span','记录批次 '+rowCount),e('span','当前可查看 '+activeCount)),
@@ -992,7 +1030,7 @@ function renderAnalysis(){
     for(const {field,label} of activeFilters){
       const chip=btn(label+' ×',()=>{
         $('#'+field).value=analysisFilterDefaults[field];
-        invalidateSavedAnalysis();updateSavedAnalysisOptions();renderAnalysis();
+        invalidateSavedAnalysis();renderAnalysis();
         ($('#analysisRows .analysis-active-filters button')??$('#toggleAnalysisFilters')).focus();
       });
       chip.setAttribute('aria-label','移除筛选：'+label);chips.append(chip);
@@ -1075,7 +1113,7 @@ function renderAnalysis(){
   for(const {field,label} of activeFilters){
     const clear=btn(label+' ×',()=>{
       $('#'+field).value=analysisFilterDefaults[field];
-      invalidateSavedAnalysis();updateSavedAnalysisOptions();renderAnalysis();
+      invalidateSavedAnalysis();renderAnalysis();
       $('#analysisActive-'+field)?.focus();
       if(!$('#analysisActive-'+field))$('#toggleAnalysisFilters').focus();
     });

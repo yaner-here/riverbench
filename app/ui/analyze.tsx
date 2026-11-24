@@ -223,7 +223,9 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
               <button type="button" id="analysisSaveFilter">保存 / 更新同名筛选</button>
               <label>已保存的筛选<select id="analysisSavedFilter"><option value="">选择已保存的筛选</option></select></label>
               <button type="button" id="analysisApplyFilter" disabled>重新统计</button>
+              <button type="button" id="analysisCopyFilter" hidden>复制通用筛选链接</button>
             </div>
+            <label id="analysisShareFallback" hidden>链接不含牌号、底牌或牌谱，打开后请自行导入。<input id="analysisShareLink" readOnly /></label>
             <p id="analysisSavedNote" class="muted" role="status"></p>
           </section>
           <div id="analysisRows"></div>
