@@ -248,3 +248,16 @@
   .analysis-hands-summary .toolbar{gap:4px}
   .analysis-hands-empty{min-height:200px}
 }
+
+/* Analyze GTO Reports, not the Study aggregate reports. */
+#analyze[data-reports-view]>.work-head .eyebrow,#analyze[data-reports-view] .analysis-main>.panel-top>.inline-tabs{display:none}
+.analysis-report-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,240px));gap:12px;margin-bottom:6px}
+.analysis-report-tabs label{margin:0;font-size:12px}.analysis-report-tabs select{min-width:0;margin:2px 0 0;min-height:30px}
+@media(min-width:701px){#analyze[data-reports-view]>.work-head{margin-left:84px;min-height:68px}}
+.analysis-report-board{background:var(--panel);border:1px solid var(--edge);border-radius:7px;padding:12px}
+.analysis-report-board h3{margin:4px 0 6px}
+.analysis-report-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}
+.analysis-report-metrics .panel{display:grid;gap:4px;padding:8px;min-width:0}
+.analysis-report-metrics .panel span{color:var(--muted);font-size:12px}
+.analysis-report-metrics .panel strong{font-size:16px;overflow-wrap:anywhere}
+@media(max-width:600px){.analysis-report-board{padding:8px}.analysis-report-tabs{gap:4px}.analysis-report-metrics{grid-template-columns:repeat(auto-fit,minmax(100px,1fr))}}
