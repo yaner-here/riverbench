@@ -8,7 +8,7 @@ import {turnPosterior} from '../src/turn-posterior.js';
 import {solveTree} from '../src/solver-tree.js';
 import {cards,cardText,grid} from '../src/poker.js';
 import {mountTurnStudy} from '../app/client/study/turn-study.js';
-import {enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy} from '../app/client/study/tree-study.ts';
+import {classicComboActions,enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy} from '../app/client/study/tree-study.ts';
 
 const dir=await mkdtemp(join(tmpdir(),'rw-study-matrix-'));
 let sampledSessionPosterior;
@@ -64,6 +64,20 @@ async function withDOM(run){
   globalThis.Node=FakeNode;
   try{await run(new FakeNode('main'));}finally{Object.assign(globalThis,prev);}
 }
+test('classic Hands labels each action with its matching frequency and own EV',()=>withDOM(()=>{
+  const names=['弃牌','加注'], palette=['#3270a0','#ad5046'];
+  const rows=(hand,metric)=>classicComboActions(names,hand,metric,palette).children.map(row=>row.children.map(n=>n.textContent));
+  // A zero-frequency action can still have real zero EV; missing values are not zero.
+  expect(rows({p:0,ev:[null,0]},'代理 EV')).toEqual([
+    ['弃牌','100.0%','代理 EV —'],['加注','0.0%','代理 EV 0.000 BB'],
+  ]);
+  expect(rows({p:.25,ev:[-2,5]},'EV')).toEqual([
+    ['弃牌','75.0%','EV -2.000 BB'],['加注','25.0%','EV 5.000 BB'],
+  ]);
+  expect(rows({p:NaN,ev:null},'EV')).toEqual([
+    ['弃牌','—','EV —'],['加注','—','EV —'],
+  ]);
+}));
 test('action EV bands preserve frequency widths and expose zero/absent narrow actions',()=>withDOM(root=>{
   const h={hand:'AKs',reach:3,frequencies:[0.7,0.295,0.005,0],ev:[0,-8,4,null]};
   const g=aggregateClasses([h],4).get('AKs');

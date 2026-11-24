@@ -120,3 +120,17 @@
   outline-offset: -2px;
   z-index: 3;
 }
+
+
+/* Classic Study Hands: one readable line per action, even at zero frequency. */
+.study-combo-actions { margin: 3px 0 0; }
+.study-combo-actions > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 1px 4px;
+  padding: 2px 0 2px 4px;
+  border-left: 2px solid var(--combo-action-color, var(--edge));
+}
+.study-combo-actions dt { overflow-wrap: anywhere; }
+.study-combo-actions dd { margin: 0; font-variant-numeric: tabular-nums; }
+.study-combo-actions dd:last-child { grid-column: 1 / -1; color: var(--muted); overflow-wrap: anywhere; }

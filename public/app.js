@@ -4,7 +4,7 @@ import {analysisGroupHands,analysisFilterDefaults,createAnalysisStats,matchAnaly
 import {createAnalysisUploads} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {mountPractice} from '/assets/app/client/practice/practice.js';
-import {enableMatrixKeyboard,mountTreeStudy} from '/assets/app/client/study/tree-study.ts';
+import {classicComboActions,enableMatrixKeyboard,mountTreeStudy} from '/assets/app/client/study/tree-study.ts';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
 import {mountFlopStudy} from '/assets/app/client/study/flop-study.ts';
@@ -386,7 +386,7 @@ function showDetail(n){
     const list=visible.slice().sort((a,b)=>b.reach-a.reach).slice(0,study.chosen?16:18);
     content.push(list.length?flex('combo-grid',...list.map(h=>{
       const parts=safeCards(h.combo);
-      return flex('combo-card',cardRow(parts),e('span',h.hand+' · '+pct(h.p)),freqBar(h.p,color),e('small',metric+' '+bb(h.ev?.[0])+' / '+bb(h.ev?.[1])));
+      return flex('combo-card',cardRow(parts),e('span',h.hand),freqBar(h.p,color),classicComboActions(n.actions,h,metric,color));
     })):e('p','这个节点或筛选下没有到达组合。','muted'));
     if(visible.length>list.length)content.push(e('p',`显示到达权重最高的 ${list.length} / ${visible.length} 个组合。点击矩阵查看具体牌型。`,'muted'));
   }

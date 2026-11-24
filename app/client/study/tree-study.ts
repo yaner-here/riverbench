@@ -62,6 +62,18 @@ const btn=(name:string,click:()=>void,cls?:string)=>{const el=e('button',name,cl
 const finite=(x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x);
 const pct=(x:unknown)=>finite(x)?(100*x).toFixed(1)+'%':'—';
 const bb=(x:unknown)=>finite(x)?x.toFixed(3)+' BB':'—';
+/** Keep classic two-action combo frequencies and their own EV paired in Hands. */
+export function classicComboActions(actions: readonly string[], hand: { p: number; ev?: readonly (number | null)[] | null }, metric: string, palette: readonly string[]) {
+  const list=e('dl',null,'study-combo-actions');
+  actions.forEach((action,index)=>{
+    const row=e('div');
+    if(palette[index])row.style.setProperty('--combo-action-color',palette[index]);
+    const frequency=finite(hand.p)?index===0?1-hand.p:hand.p:null;
+    row.append(e('dt',action),e('dd',pct(frequency)),e('dd',metric+' '+bb(hand.ev?.[index])));
+    list.append(row);
+  });
+  return list;
+}
 const asNumber=(x:unknown)=>finite(x)?Number(x):null;
 const money=(x:unknown)=>finite(x)?String(Number(x.toFixed(4))):'—';
 const role=(x:TreeNode['actor'])=>x===0?'OOP':x===1?'IP':'终局';
