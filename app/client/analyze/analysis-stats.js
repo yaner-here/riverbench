@@ -446,6 +446,30 @@ export function summarizeAnalysisResults(hands){
   return {count:hands.length,net,netBB,decisions,lossBB};
 }
 
+// The input is already filtered and preserves source order. Missing hands
+// keep their row and never contribute a zero to the verified subtotal.
+export function analysisActualResultRows(hands){
+  let running=null;
+  return hands.map(({id,recordedAt,analysis},index)=>{
+    const value=Number.isFinite(analysis?.resultBB)?analysis.resultBB:null;
+    if(value!==null)running=(running??0)+value;
+    return {index:index+1,id,recordedAt,position:analysis?.position??null,potType:analysis?.potType??null,
+      value,verifiedSubtotal:value===null?null:running};
+  });
+}
+
+export function analysisResultCoverage(summary){
+  const scoredHands=new Set(summary.decisions.map(decision=>decision.id)).size;
+  return {matched:summary.count,settledHands:summary.net.length,scoredHands,scoredDecisions:summary.decisions.length};
+}
+
+export function analysisResultPage(total,requested,pageSize=25){
+  const pages=Math.max(1,Math.ceil(total/pageSize));
+  const page=Math.max(1,Math.min(pages,requested));
+  const start=(page-1)*pageSize;
+  return {page,pages,start,end:Math.min(total,start+pageSize)};
+}
+
 export function analysisResultsAvailability(imported,matched,samples){
   if(!imported)return 'no-import';
   if(!matched)return 'no-match';

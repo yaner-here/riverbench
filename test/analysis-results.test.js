@@ -1,5 +1,6 @@
 import {expect,test} from 'bun:test';
-import {matchAnalysisHands,summarizeAnalysisResults,analysisResultsAvailability} from '../app/client/analyze/analysis-stats.js';
+import {matchAnalysisHands,summarizeAnalysisResults,analysisResultsAvailability,analysisActualResultRows,analysisResultCoverage,analysisResultPage} from '../app/client/analyze/analysis-stats.js';
+import {analyzeHistory,analyzerSample} from '../src/analyzer.js';
 
 const hands=[
   {id:'actual-only',analysis:{position:'IP',status:'unsupported',resultBB:5,decisions:[{loss:99}]}},
@@ -24,4 +25,38 @@ test('distinguishes no import, no matches, and matched but unavailable from genu
     expect(r.net.length).toBe(samples);
     expect(analysisResultsAvailability(dataset.length,r.count,r.net.length)).toBe(expected);
   }
+});
+
+test('coverage is per hand and per decision, not inflated by two decisions from one hand',()=>{
+  const summary=summarizeAnalysisResults(matchAnalysisHands(hands,{analysisPosition:'IP'}));
+  expect(analysisResultCoverage(summary)).toEqual({matched:4,settledHands:3,scoredHands:2,scoredDecisions:3});
+});
+
+test('real parsed hands retain source order and the verified subtotal skips an unknown settlement',()=>{
+  const sample=analyzerSample.text;
+  const unknown=sample.replace('#876543210','#876543211').replace('Total pot $12','Total pot $13');
+  const loss=sample.replace('#876543210','#876543212').replaceAll('As Kd','Qs Js')
+    .replace('Hero collected $12','Villain collected $12')
+    .replace('showed [Qs Js] and won ($12)','showed [Qs Js] and lost')
+    .replace('showed [Ah Qc] and lost','showed [Ah Qc] and won ($12)')
+    .replace('2025/02/08','2025/01/01');
+  const {hands:parsed}=analyzeHistory({...analyzerSample,text:[sample,unknown,loss].join('\n'),oop:'AhQc',ip:'AsKd,QsJs'});
+  const actual=analysisActualResultRows(parsed);
+  expect(actual.map(r=>[String(r.id),r.value,r.verifiedSubtotal])).toEqual([
+    ['876543210',6,6],['876543211',null,null],['876543212',-6,0],
+  ]);
+  expect(actual.map(r=>r.recordedAt.date)).toEqual(['2025/02/08','2025/02/08','2025/01/01']);
+  expect(summarizeAnalysisResults(parsed).netBB).toBe(0);
+  expect(analysisResultCoverage(summarizeAnalysisResults(parsed))).toEqual({matched:3,settledHands:2,scoredHands:2,scoredDecisions:2});
+  expect(analysisActualResultRows(matchAnalysisHands(parsed,{analysisSearch:'#876543212'})))
+    .toMatchObject([{index:1,verifiedSubtotal:-6}]);
+});
+
+test('no arbitrary cap, and the second page keeps the subtotal from the entire selected prefix',()=>{
+  const parsed=Array.from({length:1050},(_,i)=>({id:i,analysis:{resultBB:i===24?null:1}}));
+  const page=analysisResultPage(parsed.length,2);
+  expect(page).toEqual({page:2,pages:42,start:25,end:50});
+  expect(analysisActualResultRows(parsed).slice(page.start,page.end)[0]).toMatchObject({index:26,verifiedSubtotal:25});
+  expect(analysisResultPage(parsed.length,1000)).toEqual({page:42,pages:42,start:1025,end:1050});
+  expect(analysisResultPage(0,2)).toEqual({page:1,pages:1,start:0,end:0});
 });
