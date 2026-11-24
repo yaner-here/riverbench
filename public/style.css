@@ -31,7 +31,8 @@
   }
   #studyClassic[data-compact-matrix]:not([hidden]) {
     display: grid;
-    grid-template-columns: minmax(0, 60fr) minmax(0, 40fr);
+    /* At the 1363px reference viewport, recover the 17px matrix width gap. */
+    grid-template-columns: minmax(0, 61.3fr) minmax(0, 38.7fr);
     grid-template-rows: auto auto 1fr;
     column-gap: 8px;
     row-gap: 3px;

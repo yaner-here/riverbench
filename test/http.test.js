@@ -370,6 +370,8 @@ test('Remix native SSR routes, hydration, Tailwind and asset boundary work on di
     const css=await (await fetch(app.url+'/assets/workbench.css')).text();
     expect(css).toContain('.min-h-screen');
     expect(css).toContain('.rwn-overlay');
+    // The desktop-only grid should survive the Remix asset build with its compact-view guard.
+    expect(css).toMatch(/@media\s*\(min-width:\s*1100px\)\s*\{\s*(?:[^{}]+\{[^{}]*\}\s*)*?#studyClassic\[data-compact-matrix\]:not\(\[hidden\]\)\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*61\.3fr\)\s*minmax\(0,\s*38\.7fr\)/);
     expect(css).not.toContain('@import "tailwindcss');
     const client=await fetch(app.url+'/assets/app/client/navigation.tsx');
     expect(client.status).toBe(200);expect(client.headers.get('Content-Type')).toContain('javascript');
