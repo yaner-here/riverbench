@@ -5,10 +5,15 @@ export const flopSampleConfig=Object.freeze({
   board:'2c 7d Jc',oop:'AsAh:0.35 3s3h',ip:'KsKh QsQh:0.65',pot:10,stack:25,
   flopBets:Object.freeze([]),turnBets:Object.freeze([]),riverBets:Object.freeze([5]),iterations:100,
 });
+export const flopTurnBetSampleConfig=Object.freeze({
+  ...flopSampleConfig,turnBets:Object.freeze([4]),riverBets:Object.freeze([]),
+});
 const route=Object.freeze(['3c','Qd']);
 export function requireFixedFlopSample(body){
-  if(Object.keys(body).length)throw Error('仅支持内置示例，不接受自定义范围、下注、牌面或候选牌堆。');
-  return flopSampleConfig;
+  const keys=Object.keys(body);
+  if(keys.length===0)return flopSampleConfig;
+  if(keys.length===1&&keys[0]==='variant'&&body.variant==='turn-bet')return flopTurnBetSampleConfig;
+  throw Error('仅支持内置示例，不接受自定义范围、下注、牌面或候选牌堆。');
 }
 
 export function solveFlopStudySample(cfg){

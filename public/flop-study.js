@@ -17,21 +17,24 @@ export function mountFlopStudy(host,{api}){
   let solution=null,index=new Map(),path=[];
   const message=e('p','尚未求解。','status');message.setAttribute('role','status');
   const surface=e('div');
-  const solve=button('求解三街示例',async()=>{
-    solve.disabled=true;message.textContent='正在本机求解标准牌堆…';message.classList.remove('bad');
+  const load=async variant=>{
+    solve.disabled=solveTurn.disabled=true;
+    message.textContent='正在本机求解标准牌堆…';message.classList.remove('bad');
     try{
-      const result=await api('solve-flop-sample',{});
+      const result=await api('solve-flop-sample',variant?{variant}:{});
       const next=new Map(result.nodes.map(n=>[n.id,n]));
       if(!next.has(result.root))throw Error('示例没有根节点。');
       solution=result;index=next;path=[result.root];render();
       message.textContent=(result.cacheHit?'命中本机缓存':'本次本机求解')+' · '+result.fullNodeCount.toLocaleString()+' 个完整树节点 · '+result.iterations+' 次迭代 · NashConv '+bb(result.nashConv);
     }catch(err){
       message.textContent='没有拿到新解：'+err.message+(solution?'。仍显示上一次成功结果。':'。');message.classList.add('bad');
-    }finally{solve.disabled=false;}
-  },'primary');
+    }finally{solve.disabled=solveTurn.disabled=false;}
+  };
+  const solve=button('求解三街示例 · 河牌下注',()=>load(),'primary');
+  const solveTurn=button('求解三街示例 · 转牌下注',()=>load('turn-bet'));
   host.append(box('panel detail-pad',e('p','STUDY / THREE-STREET CFR SAMPLE','eyebrow'),e('h2','翻牌 → 转牌 → 河牌联合求解示例'),
-    e('p','固定双人范围与公开示范牌线。标准牌堆参与求解，但界面只展示一张转牌、一张河牌，保留它们在原树中的真实条件频率。翻牌和转牌双方只可过牌；河牌允许过牌、下注 5 BB 及应对。此处不能自定义，请勿将误差外推至其他牌局。','muted'),
-    box('toolbar',solve),message,surface));
+    e('p','固定双人范围与公开示范牌线。标准牌堆参与求解，但界面只展示一张转牌、一张河牌，保留它们在原树中的真实条件频率。翻牌只可过牌；两个示例分别在转牌开放 4 BB 下注或在河牌开放 5 BB 下注，另一街只可过牌。此处不能自定义，请勿将误差外推至其他牌局。','muted'),
+    box('toolbar',solve,solveTurn),message,surface));
 
   function render(){
     const n=index.get(path.at(-1));
@@ -61,7 +64,8 @@ export function mountFlopStudy(host,{api}){
       t.append(h,b);
       return box('scroll',t);
     }
-    surface.replaceChildren(heading,cb,pot,ranges,box('toolbar',back,home),...(path.length>1?[steps]:[]),
+    const chosen=e('p',solution.cfg.turnBets.length?'当前解：转牌下注 4 BB，河牌过牌。':'当前解：转牌过牌，河牌下注 5 BB。','muted');
+    surface.replaceChildren(heading,cb,pot,ranges,chosen,box('toolbar',back,home),...(path.length>1?[steps]:[]),
       controls,n.kind==='decision'?table():n.kind==='chance'?dealers():terminal());
   }
   return {open:()=>solve.focus()};

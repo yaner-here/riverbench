@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
 import {mountFlopStudy} from '../public/flop-study.js';
-import {flopSampleConfig,solveFlopStudySample} from '../src/flop-study-sample.js';
+import {requireFixedFlopSample,solveFlopStudySample} from '../src/flop-study-sample.js';
 
 class FakeNode{
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.text='';this.classList={add(){},remove(){}};}
@@ -23,9 +23,9 @@ test('a real sample drives Flop, Turn, River, bet response, back and failed retr
   try{
     const root=new FakeNode('main');let loads=0;
     mountFlopStudy(root,{api:async(route,body)=>{
-      expect(route).toBe('solve-flop-sample');expect(body).toEqual({});
-      if(loads++)throw Error('临时错误');
-      return solveFlopStudySample(flopSampleConfig);
+      expect(route).toBe('solve-flop-sample');
+      if(loads++===1){expect(body).toEqual({});throw Error('临时错误');}
+      return solveFlopStudySample(requireFixedFlopSample(body));
     }});
     await click(root,'求解三街示例');
     expect(root.textContent).toContain('翻牌 · OOP 行动');
@@ -49,6 +49,19 @@ test('a real sample drives Flop, Turn, River, bet response, back and failed retr
     expect(root.textContent).toContain('河牌 · IP 行动');
     await click(root,'回到翻牌起点');
     expect(root.textContent).toContain('翻牌 · OOP 行动');
-    expect(loads).toBe(2);
+    await click(root,'求解三街示例 · 转牌下注');
+    expect(root.textContent).toContain('当前解：转牌下注 4 BB，河牌过牌');
+    await click(root,'过牌');await click(root,'过牌');await click(root,'发出 3♣');
+    await click(root,'下注 4');
+    expect(root.textContent).toContain('转牌 · IP 行动');
+    expect(root.textContent).toContain('-8.182 BB');
+    await click(root,'跟注');
+    expect(root.textContent).toContain('结算本街后底池 18.000 BB · 有效筹码 21.000 BB');
+    await click(root,'发出 Q♦');
+    expect(root.textContent).toContain('河牌 · OOP 行动');
+    expect(root.textContent).not.toContain('下注 5');
+    await click(root,'过牌');
+    expect(root.textContent).toContain('100.00% / 9.000 BB');
+    expect(loads).toBe(3);
   }finally{globalThis.document=prev;}
 },12000);

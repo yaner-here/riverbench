@@ -292,7 +292,7 @@ test('fixed three-street study endpoint solves a standard deck, caches the proje
     const post=(data,headers={})=>fetch(app.url+'/api/solve-flop-sample',{
       method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data),
     });
-    for(const bad of [{runoutDeck:[1,2]},{board:'As Kd 7c'},{iterations:2000},{flopBets:[100]},[]]){
+    for(const bad of [{runoutDeck:[1,2]},{board:'As Kd 7c'},{iterations:2000},{flopBets:[100]},{variant:'turn'},{variant:'turn-bet',turnBets:[20]},[]]){
       const response=await post(bad);
       expect(response.status).toBe(400);
     }
@@ -320,12 +320,40 @@ test('fixed three-street study endpoint solves a standard deck, caches the proje
     expect(facing.actions.map(a=>a.key)).toEqual(['fold','call']);
     expect(facing.hands.find(h=>h.combo==='QsQh').ev).toEqual([-5,10]);
     expect(facing.hands.find(h=>h.combo==='KsKh').ev).toEqual([-5,-10]);
+    const turnBetResponse=await post({variant:'turn-bet'});
+    expect(turnBetResponse.status).toBe(200);
+    const u=await turnBetResponse.json();
+    expect(u.cacheHit).toBe(false);
+    expect(u.fullNodeCount).toBe(21612);
+    expect(u.legalRunoutsPerMatchup).toEqual({min:1980,max:1980});
+    expect(u.nodes).toHaveLength(21);
+    for(const n of u.nodes)by.set(n.id,n);
+    const turnStart=move(move(move(by.get(u.root),'check'),'check'),'deal:3c');
+    const against=move(turnStart,'bet:4');
+    expect(against.actions.map(a=>a.key)).toEqual(['fold','call']);
+    expect(against.invested).toEqual([4,0]);
+    expect(move(against,'fold')).toMatchObject({street:'turn',terminal:'fold',winner:0,actions:[]});
+    const call=move(against,'call'),check=move(move(turnStart,'check'),'check');
+    expect(call).toMatchObject({kind:'chance',pot:18,stack:21,invested:[4,4],cardsInTree:48});
+    expect(check).toMatchObject({kind:'chance',pot:10,stack:25,invested:[0,0]});
+    expect(call.actions[0].frequency).toBeCloseTo(1/44,10);
+    const checkedRiver=move(move(call,'deal:Qd'),'check');
+    expect(checkedRiver).toMatchObject({street:'river',pot:18,stack:21,invested:[4,4]});
+    expect(checkedRiver.actions.map(a=>a.key)).toEqual(['check']);
+    expect(checkedRiver.hands.find(h=>h.combo==='QsQh').ev[0]).toBeCloseTo(9,10);
+    expect(checkedRiver.hands.find(h=>h.combo==='KsKh').ev[0]).toBeCloseTo(-9,10);
+    // On 2c 7d Jc 3c, QQ loses on 42 rivers to either opposing
+    // combo; its two queens win. Fold loses half of the starting pot.
+    const actions=against.hands.find(h=>h.combo==='QsQh').ev;
+    expect(actions[0]).toBeCloseTo(-5,10);
+    expect(actions[1]).toBeCloseTo(9*(2-42)/44,10);
     const html=await (await fetch(app.url+'/study/study')).text();
     expect(html).toContain('内置示例 · 三街联合求解');
     expect((await fetch(app.url+'/flop-study.js')).status).toBe(200);
     await app.stop();app=null;
     app=await start(db,true);
     expect(await (await post({})).json()).toEqual({...r,cacheHit:true});
+    expect(await (await post({variant:'turn-bet'})).json()).toEqual({...u,cacheHit:true});
   }finally{
     if(app)await app.stop();
     await rm(tmp,{recursive:true,force:true});
