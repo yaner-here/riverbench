@@ -613,6 +613,78 @@ function renderLocalSpot(pane){
   }
   redraw();card.append(flex('study-week-actions',open,mark),status);pane.append(card);
 }
+const coachingKey='rw-v1-coaching-progress';
+const localCoaching=[
+  {id:'study',topic:'策略研究',title:'先对齐局面，再比较动作',
+    detail:'固定公共牌、双方范围和下注树，选择同一个决策节点。频率表示模型如何混合动作；EV 表示给定模型下的期望损益。比较时不要混用不同节点或范围。',route:['study','study'],action:'打开策略研究'},
+  {id:'practice',topic:'训练统计',title:'分开看 CFR 与近似评分',
+    detail:'先按日期、街道缩小样本，再查看各指标的有效评分数。单看损失均值容易忽略覆盖率；CFR 与近似结果来自不同模型，不宜直接混算。',route:['practice','stats'],action:'打开训练统计'},
+  {id:'analyze',topic:'牌谱复盘',title:'区分实际盈亏与决策损失',
+    detail:'导入本人牌谱后，分别查看实际净额与已评分决策的 EV 损失。点入单手核对真实动作和对应模型节点；未覆盖的手牌不计为零损失。',route:['analyze','results'],action:'查看牌谱结果'},
+];
+
+function renderLocalCoaching(pane){
+  let saved;
+  try{saved=JSON.parse(localStorage.getItem(coachingKey));}catch{}
+  let progress=Object.fromEntries(localCoaching.map(({id})=>[id,{
+    read:saved?.[id]?.read===true, favorite:saved?.[id]?.favorite===true,
+  }]));
+  let active='all', mode='library', query='';
+  const status=e('p',null,'study-coaching-status');status.setAttribute('role','status');
+  const filters=flex('study-coaching-filters');filters.setAttribute('role','group');filters.setAttribute('aria-label','复盘指导状态');
+  const filterButtons=Object.fromEntries([['all','全部'],['unread','未读'],['read','已读'],['favorite','已收藏']].map(([key,label])=>
+    [key,btn(label,()=>{active=key;draw();})]
+  ));
+  filters.append(...Object.values(filterButtons));
+  const catalog=e('div',null,'study-coaching-grid');
+  const modes=Object.fromEntries([['library','本地指引'],['upcoming','即将开展']].map(([key,label])=>[key,btn(label,()=>{mode=key;draw();})]));
+  const nav=flex('study-coaching-modes',...Object.values(modes));nav.setAttribute('role','group');nav.setAttribute('aria-label','复盘指导栏目');
+  const search=e('input');search.type='search';search.placeholder='搜索本地指引';search.setAttribute('aria-label','搜索本地指引');
+  search.oninput=()=>{query=search.value.trim().toLowerCase();draw();};
+  const toolbar=flex('study-coaching-toolbar',filters,search);
+  pane.append(e('p','原创本地复盘指引。没有真人教练、直播、课程视频或预约；阅读和收藏只保存在当前浏览器。','muted'),nav,toolbar,status,catalog);
+
+  function draw(change){
+    for(const [key,button] of Object.entries(modes))aria(button,key===mode);
+    toolbar.hidden=mode!=='library';
+    if(mode==='upcoming'){
+      status.textContent='暂无本地排期。';
+      catalog.replaceChildren();return;
+    }
+    for(const [key,button] of Object.entries(filterButtons))aria(button,key===active);
+    const visible=localCoaching.filter(({id,topic,title,detail})=>
+      (active==='all'||(active==='unread'?!progress[id].read:progress[id][active]))&&
+      (topic+' '+title+' '+detail).toLowerCase().includes(query));
+    status.textContent='当前显示 '+visible.length+' / '+localCoaching.length+' 篇本地指引。';
+    const newControls=new Map();
+    catalog.replaceChildren(...visible.map(item=>{
+      const {id}=item, state=progress[id];
+      const slug='study-coach-'+id;
+      const article=e('article',null,'study-coaching-card');article.setAttribute('aria-labelledby',slug);
+      const title=e('h3',item.title);title.id=slug;
+      const details=e('details');details.append(e('summary','阅读指引'),e('p',item.detail));
+      details.open=change?.id===id&&change.open;
+      const controls=flex('study-coaching-actions');
+      for(const [field,label] of [['read','已读'],['favorite','收藏']]){
+        const button=btn(label,()=>{
+          const next={...progress,[id]:{...state,[field]:!state[field]}};
+          if(!writeStudyProgress(coachingKey,next)){
+            status.textContent='无法保存本地阅读状态，原状态未更改。';return;
+          }
+          progress=next;draw({id,field,open:details.open});
+        });
+        button.setAttribute('aria-label',label+'：'+item.title);
+        aria(button,state[field]);controls.append(button);newControls.set(id+'-'+field,button);
+      }
+      controls.append(btn(item.action,()=>page(...item.route)));
+      article.append(e('p',item.topic,'eyebrow'),title,details,controls);
+      return article;
+    }));
+    if(!visible.length)catalog.append(e('p','此筛选下暂无本地指引。','muted'),btn('显示全部',()=>{active='all';query='';search.value='';draw();filterButtons.all.focus();}));
+    if(change)(newControls.get(change.id+'-'+change.field)??filterButtons[active]).focus();
+  }
+  draw();
+}
 function syncStudySection(){
   const isAux=['plans','coaching','spot','guide'].includes(studyRoute);
   $('#studyClassic').hidden=isAux||composedStudyModes.has(study.mode);
@@ -632,11 +704,7 @@ function renderAux(){
   }else if(studyRoute==='spot'){
     renderLocalSpot(pane);
   }else if(studyRoute==='coaching'){
-    pane.append(e('p','按复盘步骤读取本地练习和求解数据。没有真人教练、预约或课程购买。','muted'),
-      e('ol',null,'coach-steps'));
-    const ol=pane.querySelector('ol');
-    ['在研究中固定输入范围、牌面和下注树，并查看频率与 EV。','在训练「统计」比较各街道，区分代理 EV 与 CFR 模型 EV。','导入本人牌谱，检查支持率并展开损失最大的河牌决策。'].forEach(x=>ol.append(e('li',x)));
-    pane.append(flex('toolbar',btn('打开训练统计',()=>page('practice','stats')),btn('查看牌谱结果',()=>page('analyze','results'))));
+    renderLocalCoaching(pane);
   }else{
     pane.append(e('p','从街道导航进入局面，在动作栏选择决策，用矩阵查看手牌。河牌可切换多尺寸自定义下注树；前几街仍是近似练习模型。','muted'),btn('返回策略',()=>page('study','study')));
   }
