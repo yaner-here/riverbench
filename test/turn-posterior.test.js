@@ -92,3 +92,84 @@ test('reconstruct actual reach at every decision and deal along a solved 52-card
   expect(r.rows.reduce((s,row)=>s+row.posterior,0)).toBeCloseTo(1,12);
   expect(r.traced.steps.at(-1).legalCards).toBe(44);
 });
+
+test('all 48 public river siblings conserve called-turn mass using an independent compatible-deal table',()=>{
+  const board='Qs Jh 7c 4d';
+  const solution=solveTurn({board,pot:8,stack:22,oop:'AsKd:0.5 KhKc 9s8s:0.75',ip:'AhAd:0.5 AsQd:0.8 KcJc:0.6',turnBets:[3],riverBets:[5],iterations:40});
+  const nodes=new Map(solution.nodes.map(n=>[n.id,n]));
+  const root=nodes.get(solution.root);
+  const edge=(n,key)=>n.actions.find(a=>a.key===key);
+  const probability=(n,key,combo)=>n.hands.find(h=>h.combo===combo).frequencies[n.actions.indexOf(edge(n,key))];
+  const bet=nodes.get(edge(root,'bet:3').child);
+  const chance=nodes.get(edge(bet,'call').child);
+  // Manually listed compatible private deals and their original weight products.
+  // AsKd–AsQd shares As; KhKc–KcJc shares Kc. Neither enters the prior.
+  const deals=[
+    ['AsKd','AhAd',.25],['AsKd','KcJc',.30],
+    ['KhKc','AhAd',.50],['KhKc','AsQd',.80],
+    ['9s8s','AhAd',.375],['9s8s','AsQd',.60],['9s8s','KcJc',.45],
+  ];
+  const weight=3.275;
+  const atCall=deals.map(([oop,ip,prior])=>({
+    oop,ip,prior:prior/weight,
+    mass:(prior/weight)*probability(root,'bet:3',oop)*probability(bet,'call',ip),
+    blocked:new Set((oop+ip).match(/../g)),
+  }));
+  const expectedCall=atCall.reduce((sum,row)=>sum+row.mass,0);
+  expect(chance.reach).toBeCloseTo(expectedCall,12);
+  const deck=[...'23456789TJQKA'].flatMap(rank=>[...'cdhs'].map(suit=>rank+suit)).filter(card=>!board.split(' ').includes(card));
+  expect(chance.actions.map(a=>a.card).sort()).toEqual(deck.slice().sort());
+  const cumulativePairMass=new Map();
+  let childMass=0, chanceProbability=0;
+  for(const card of deck){
+    const a=edge(chance,'deal:'+card), n=nodes.get(a.child);
+    const expectedRows=atCall.filter(row=>!row.blocked.has(card))
+      .map(row=>({...row,mass:row.mass/44}));
+    const mass=expectedRows.reduce((sum,row)=>sum+row.mass,0);
+    const posterior=turnPosterior(solution,n.id,{limit:10});
+    expect(posterior.compatiblePairs).toBe(7);
+    expect(posterior.pairsTotal).toBe(expectedRows.length);
+    expect(posterior.reach).toBeCloseTo(mass,12);
+    expect(n.reach).toBeCloseTo(mass,12);
+    expect(a.frequency).toBeCloseTo(mass/expectedCall,12);
+    expect(posterior.path.at(-1).conditional).toBeCloseTo(mass/expectedCall,12);
+    for(const row of expectedRows){
+      const actual=posterior.rows.find(x=>x.oop===row.oop&&x.ip===row.ip);
+      expect(actual.chance).toBeCloseTo(1/44,12);
+      expect(actual.posterior).toBeCloseTo(row.mass/mass,12);
+      const key=row.oop+'/'+row.ip;
+      cumulativePairMass.set(key,(cumulativePairMass.get(key)??0)+actual.posterior*posterior.reach);
+    }
+    childMass+=posterior.reach;
+    chanceProbability+=a.frequency;
+  }
+  expect(chanceProbability).toBeCloseTo(1,12);
+  expect(childMass).toBeCloseTo(expectedCall,12);
+  for(const row of atCall)
+    expect(cumulativePairMass.get(row.oop+'/'+row.ip)).toBeCloseTo(row.mass,12);
+
+  // As blocks either side; a further OOP river bet must reweight the compatible
+  // rows by the river policy, not merely reuse the river-deal posterior.
+  const river=nodes.get(edge(chance,'deal:As').child);
+  const facing=nodes.get(edge(river,'bet:5').child);
+  const r=turnPosterior(solution,facing.id,{limit:10,ip:'AdAh'});
+  const allowed=atCall.filter(row=>!row.blocked.has('As')).map(row=>({
+    ...row,mass:row.mass/44*probability(river,'bet:5',row.oop),
+  }));
+  const toReach=allowed.reduce((sum,row)=>sum+row.mass,0);
+  expect(r.path.map(step=>step.key)).toEqual(['bet:3','call','deal:As','bet:5']);
+  expect(r.reach).toBeCloseTo(toReach,12);
+  expect(facing.reach).toBeCloseTo(toReach,12);
+  expect(r.pairsTotal).toBe(3);
+  expect(r.matchingPairs).toBe(2);
+  expect(r.rows.map(row=>row.ip)).toEqual(['AhAd','AhAd']);
+  for(const hand of facing.hands){
+    const handMass=allowed.filter(row=>row.ip===hand.combo).reduce((sum,row)=>sum+row.mass,0);
+    expect(hand.reach).toBeCloseTo(handMass,12);
+    expect(r.marginals.ip.find(row=>row.combo===hand.combo).probability).toBeCloseTo(handMass/toReach,12);
+  }
+  for(const row of r.rows){
+    const match=allowed.find(x=>x.oop===row.oop&&x.ip===row.ip);
+    expect(row.posterior).toBeCloseTo(match.mass/toReach,12);
+  }
+});
