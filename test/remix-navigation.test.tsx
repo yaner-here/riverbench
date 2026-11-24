@@ -40,3 +40,13 @@ test('Practice Play handles direct visits and refresh independently from Trainer
     expect(html).toContain('href="/practice/play"');
   }
 });
+
+test('Analyze top-level target and direct refresh both resolve to Hands',async()=>{
+  const {router}=await import('../app/router.ts');
+  const response=await router.fetch(new Request('http://127.0.0.1/analyze/hands'));
+  expect(response.status).toBe(200);
+  const html=await response.text();
+  expect(html).toContain('data-initial-page="analyze"');
+  expect(html).toContain('data-initial-subpage="hands"');
+  expect(html).toMatch(/href="\/analyze\/hands"[^>]*aria-current="page"[^>]*aria-expanded="false"/);
+});

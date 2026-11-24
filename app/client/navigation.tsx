@@ -119,7 +119,7 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
     const pointer=pointerType;
     pointerType='';
     if(ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;
-    if(group==='practice'){go(ev,group,menus[group].default);return;}
+    if(group==='practice'||group==='analyze'){go(ev,group,menus[group].default);return;}
     if(menu===group&&ev.detail!==0&&pointer!=='touch'&&!window.matchMedia('(hover: none)').matches){
       go(ev,group,menus[group].default);
       return;
