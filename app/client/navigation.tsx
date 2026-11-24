@@ -82,7 +82,6 @@ function openRoute(ev:MouseEvent,page:WorkbenchPage,sub?:string) {
 export const WorkbenchNavigation = clientEntry(import.meta.url, function WorkbenchNavigation(handle:Handle<{page?:WorkbenchPage;subpage?:string}>) {
   let active:WorkbenchPage|undefined;
   let menu:Group|null=null;
-  let pointerType='';
   let closeTimer:ReturnType<typeof setTimeout>|undefined;
   let header:HTMLElement|undefined, nav:HTMLElement|undefined, panel:HTMLElement|undefined;
   const triggers=new Map<Group,HTMLAnchorElement>();
@@ -114,19 +113,6 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
   }
   function go(ev:MouseEvent,page:WorkbenchPage,sub?:string) {
     if(openRoute(ev,page,sub)){active=page;close();void handle.update();}
-  }
-  function activateGroup(ev:MouseEvent,group:Group) {
-    const pointer=pointerType;
-    pointerType='';
-    if(ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;
-    if(group==='practice'||group==='analyze'){go(ev,group,menus[group].default);return;}
-    if(menu===group&&ev.detail!==0&&pointer!=='touch'&&!window.matchMedia('(hover: none)').matches){
-      go(ev,group,menus[group].default);
-      return;
-    }
-    ev.preventDefault();
-    if(menu===group)close();
-    else void open(group,ev.detail===0?'first':undefined);
   }
   function mode(next:Mode) {
     close();
@@ -173,8 +159,7 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
               aria-controls={menuId}
               mix={[
                 ref(el=>{triggers.set(group,el);}),
-                on('pointerdown',e=>{pointerType=e.pointerType;}),
-                on('click',e=>activateGroup(e,group)),
+                on('click',e=>go(e,group,menus[group].default)),
                 on('pointerenter',e=>{if(e.pointerType==='mouse'&&!panel?.matches(':focus-within'))void open(group);}),
                 on('keydown',e=>{
                   if((e.key!=='ArrowDown'&&e.key!=='ArrowUp')||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;

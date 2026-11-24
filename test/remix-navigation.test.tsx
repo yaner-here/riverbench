@@ -50,3 +50,16 @@ test('Analyze top-level target and direct refresh both resolve to Hands',async()
   expect(html).toContain('data-initial-subpage="hands"');
   expect(html).toMatch(/href="\/analyze\/hands"[^>]*aria-current="page"[^>]*aria-expanded="false"/);
 });
+
+test('Study top-level target and direct refresh both resolve to the strategy page',async()=>{
+  const {router}=await import('../app/router.ts');
+  const response=await router.fetch(new Request('http://127.0.0.1/study/study'));
+  expect(response.status).toBe(200);
+  const html=await response.text();
+  expect(html).toContain('data-initial-page="study"');
+  expect(html).toContain('data-initial-subpage="study"');
+  expect(html).toMatch(/href="\/study\/study"[^>]*aria-current="page"[^>]*aria-expanded="false"/);
+  const source=await Bun.file(new URL('../app/client/navigation.tsx',import.meta.url)).text();
+  expect(source).toContain("on('click',e=>go(e,group,menus[group].default))");
+  expect(source).toContain("open(group,e.key==='ArrowDown'?'first':'last')");
+});
