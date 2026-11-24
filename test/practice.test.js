@@ -1405,3 +1405,38 @@ test('Sessions reaches past the former cutoff and returns to the exact later-pag
     expect(find(root,n=>n.attrs['aria-label']==='训练轮次分页')).toBeFalsy();
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Trainer keeps an active preset unchanged and a fresh draw restarts that preset after advancing',async()=>{
+  const previousDocument=globalThis.document,previousStorage=globalThis.localStorage,head=new Node('head');
+  const root=new Node('main'),hist='rw-v02-drill-history',keys='rw-v02-drill-presets';
+  const config={board:'As Kd 7c 4h 2s',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc'};
+  const preset={id:'00000000-0000-4000-8000-000000000025',name:'翻牌手动练习',street:'flop',nodeID:'oop',feedback:'manual',config};
+  const mem=new Map([[keys,JSON.stringify([preset])]]),requests=[];
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const byLabel=label=>find(root,n=>n.attrs['aria-label']===label);
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'river',node:'ipAfterCheck',config}),api:async (mode,cfg)=>{
+      requests.push([mode,cfg]);
+      return {cfg,nodes:[{id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{combo:'AhAc',reach:1,p:.5,v:[0,0]}]}]};
+    }});
+    ui.sync();
+    press(root,preset.name);
+    for(const label of ['起始街道','决策节点','反馈方式'])expect(byLabel(label).disabled).toBe(true);
+    set(root,'起始街道','river');set(root,'决策节点','ipFacingBet');set(root,'反馈方式','instant');
+    await press(root,'抽一题');press(root,'过牌');
+    expect(root.textContent).toContain('显示参考答案');
+    await press(root,'下一街：转牌');press(root,'过牌');
+    await press(root,'下一题');
+    expect(requests.map(([mode,cfg])=>[mode,cfg.street])).toEqual([['study','flop'],['study','turn'],['study','flop']]);
+    expect(JSON.parse(mem.get(hist)).map(x=>[x.street,x.drill])).toEqual([['turn',preset],['flop',preset]]);
+    press(root,'退出预设，跟随研究局面');
+    expect(byLabel('起始街道').value).toBe('river');
+    expect(byLabel('起始街道').focused).toBe(true);
+    expect(byLabel('决策节点').disabled).toBe(false);
+    expect(byLabel('反馈方式').value).toBe('instant');
+    expect(byLabel('决策选项')).toBeUndefined();
+    expect(JSON.parse(mem.get(hist))).toHaveLength(2);
+    expect(JSON.parse(mem.get(keys))).toEqual([preset]);
+  }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
+});
