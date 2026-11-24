@@ -132,10 +132,15 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
               <button data-analysis="hands">手牌</button>
               <button data-analysis="reports">全部报告</button>
             </div>
+            <label class="analysis-hands-search">
+              <span class="visually-hidden">快速搜索牌号</span>
+              <input id="analysisHandsSearch" type="search" placeholder="搜索牌号" />
+            </label>
             <button
               id="toggleAnalysisFilters"
               type="button"
               aria-expanded="false"
+              aria-controls="analysisFilters"
             >
               ▧ 筛选
             </button>

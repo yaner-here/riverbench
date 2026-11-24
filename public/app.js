@@ -1,6 +1,6 @@
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
@@ -545,7 +545,12 @@ function analysisStart(){
 }
 analysisStart();
 filterFields.forEach(field=>$('#'+field).oninput=()=>{invalidateSavedAnalysis();renderAnalysis();});
-$('#clearFilters').onclick=()=>{invalidateSavedAnalysis();writeAnalysisFilters();updateSavedAnalysisOptions();renderAnalysis();};
+function resetAnalysisFilters(){invalidateSavedAnalysis();writeAnalysisFilters();updateSavedAnalysisOptions();renderAnalysis();}
+$('#clearFilters').onclick=resetAnalysisFilters;
+$('#analysisHandsSearch').oninput=()=>{
+  $('#analysisSearch').value=$('#analysisHandsSearch').value;
+  invalidateSavedAnalysis();renderAnalysis();
+};
 $('#analysisSavedFilter').onchange=()=>{$('#analysisApplyFilter').disabled=!$('#analysisSavedFilter').value;};
 $('#analysisSaveFilter').onclick=()=>{
   try{
@@ -615,10 +620,14 @@ function renderAnalysis(){
   const all=analysis.data?.hands??[];
   const onUploads=analysis.tab==='uploads';
   $('#analyze').toggleAttribute('data-uploads-view',onUploads);
+  $('#analyze').toggleAttribute('data-hands-view',analysis.tab==='hands');
+  if($('#analysisHandsSearch').value!==$('#analysisSearch').value)$('#analysisHandsSearch').value=$('#analysisSearch').value;
   $('#toggleAnalysisFilters').hidden=onUploads;
   if(onUploads){$('#analysisFilters').hidden=true;$('#toggleAnalysisFilters').setAttribute('aria-expanded','false');}
   $('#analysisSavedPanel').hidden=analysis.tab!=='stats';
   const analysisFilters=readAnalysisFilters();
+  const activeFilters=describeAnalysisFilters(analysisFilters);
+  $('#toggleAnalysisFilters').textContent=activeFilters.length?`▧ 筛选（${activeFilters.length}）`:'▧ 筛选';
   const matched=matchAnalysisHands(all,analysisFilters,safeCards);
   const activeGroup=analysis.tab==='hands'?analysis.group:null;
   const cohort=activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
@@ -701,13 +710,41 @@ function renderAnalysis(){
     analysisReview.setOnly(!analysisReview.only());renderAnalysis();$('#analysisOnlyMarked').focus();
   });
   onlyMarked.id='analysisOnlyMarked';onlyMarked.disabled=!all.length;
-  replace('#analysisRows',...(groupNotice?[groupNotice]:[]),flex('toolbar',resultsCount,onlyMarked,renderAnalysisCsvExport(filtered)),
-    renderAnalysisReviewSummary(review),
-    e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted'),table(['牌号','位置','公共牌','底池类型','翻前','翻牌','转牌','河牌','底池 BB','盈亏 BB','模型损失','状态'],shown.map(h=>{
-    const a=h.analysis??{};
-    return [btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{analysis.active=h.id;renderAnalysis();}),a.position??'—',cardRow(h.board),a.potType??'—',
-      ...streets.map(([k])=>act(a.streetActions?.[k])),Number.isFinite(a.finalPotBB)?a.finalPotBB.toFixed(2):'—',Number.isFinite(a.resultBB)?(a.resultBB>0?'+':'')+a.resultBB.toFixed(2):'—',bb(a.loss),labels[a.status]??'未评估'];
-  }),shown.findIndex(h=>h.id===analysis.active)));
+  const filterBar=flex('analysis-active-filters');
+  filterBar.setAttribute('role','group');filterBar.setAttribute('aria-label','当前手牌筛选');
+  for(const {field,label} of activeFilters){
+    const clear=btn(label+' ×',()=>{
+      $('#'+field).value=analysisFilterDefaults[field];
+      invalidateSavedAnalysis();updateSavedAnalysisOptions();renderAnalysis();
+      $('#analysisActive-'+field)?.focus();
+      if(!$('#analysisActive-'+field))$('#toggleAnalysisFilters').focus();
+    });
+    clear.id='analysisActive-'+field;clear.setAttribute('aria-label','移除筛选：'+label);filterBar.append(clear);
+  }
+  const displayStatus=analysisHandsAvailability(all.length,filtered.length,review.only);
+  let view;
+  if(displayStatus==='populated'){
+    view=table(['牌号','位置','公共牌','底池类型','翻前','翻牌','转牌','河牌','底池 BB','盈亏 BB','模型损失','状态'],shown.map(h=>{
+      const a=h.analysis??{};
+      return [btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{analysis.active=h.id;renderAnalysis();}),a.position??'—',cardRow(h.board),a.potType??'—',
+        ...streets.map(([k])=>act(a.streetActions?.[k])),Number.isFinite(a.finalPotBB)?a.finalPotBB.toFixed(2):'—',Number.isFinite(a.resultBB)?(a.resultBB>0?'+':'')+a.resultBB.toFixed(2):'—',bb(a.loss),labels[a.status]??'未评估'];
+    }),shown.findIndex(h=>h.id===analysis.active));
+    view.classList.add('analysis-hands-table');view.tabIndex=0;view.setAttribute('role','region');view.setAttribute('aria-label','手牌结果表，可横向滚动');
+  }else if(displayStatus==='empty-import'){
+    const open=btn('导入牌谱',()=>analysisImport.open(open),'primary');
+    open.setAttribute('aria-haspopup','dialog');open.setAttribute('aria-controls','analysisImportDrawer');
+    view=flex('analysis-hands-empty',e('h3','没有手牌'),e('p','导入本地牌谱后，手牌与逐街回放会显示在此处。','muted'),open);
+  }else if(displayStatus==='empty-review'){
+    view=flex('analysis-hands-empty',e('h3','没有匹配的待复盘手牌'),e('p','可退出待复盘视图继续查看当前筛选结果。','muted'),
+      btn('显示全部筛选结果',()=>{analysisReview.setOnly(false);renderAnalysis();$('#analysisOnlyMarked').focus();}));
+  }else{
+    view=flex('analysis-hands-empty',e('h3','没有符合条件的手牌'),e('p','清空筛选可返回当前导入批次。','muted'),
+      btn('清除手牌筛选',()=>{resetAnalysisFilters();$('#analysisHandsCount').focus();}));
+  }
+  replace('#analysisRows',...(groupNotice?[groupNotice]:[]),...(activeFilters.length?[filterBar]:[]),
+    flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
+    all.length?renderAnalysisReviewSummary(review):e('span'),
+    ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);
   if(!hand){replace('#analysisDetail');return;}
   const a=hand.analysis??{}, rows=[];
   if(a.status==='graded'){

@@ -177,3 +177,23 @@
   .analysis-upload-title h2{font-size:18px}
   #analyze[data-uploads-view] .analyze-grid{margin-top:10px}
 }
+
+/* Analyze Hands: scoped toolbar; the large table remains keyboard-scrollable. */
+.analysis-hands-search{display:none}
+#analyze[data-hands-view] .analysis-hands-search{display:block;margin:0 0 0 auto;min-width:0}
+.analysis-hands-search input{width:min(210px,25vw);margin:0}
+.analysis-active-filters,.analysis-hands-summary{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.analysis-hands-summary{justify-content:space-between}
+.analysis-active-filters{padding:4px 0 8px}
+.analysis-active-filters button{max-width:100%;overflow-wrap:anywhere;text-align:left;background:#23332b;color:var(--mint)}
+.analysis-hands-table{max-width:100%;overflow:auto;overscroll-behavior-inline:contain}
+.analysis-hands-table:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+.analysis-hands-empty{min-height:clamp(210px,52dvh,560px);display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:24px 12px}
+.analysis-hands-empty :is(h3,p){margin:0 0 8px}
+@media(max-width:600px){
+  #analyze[data-hands-view] .analysis-main>.panel-top{gap:5px;flex-wrap:wrap}
+  #analyze[data-hands-view] .analysis-hands-search{margin-left:0;flex:1 1 110px}
+  .analysis-hands-search input{width:100%}
+  .analysis-hands-summary .toolbar{gap:4px}
+  .analysis-hands-empty{min-height:200px}
+}

@@ -55,6 +55,7 @@ test("all server routes expose exactly one workspace and preserve legacy island 
       "analysisImportNote",
       "historyInput",
       "analysisRows",
+      "analysisHandsSearch",
       "analysisSavedPanel",
       "analysisSaveFilter",
       "analysisApplyFilter",
