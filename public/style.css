@@ -307,6 +307,9 @@
   outline-offset: -2px;
 }
 #detailBody .study-combo-table .data-table th { white-space: nowrap; }
+.study-combo-pagination { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin:6px 0; font-size:12px; }
+.study-combo-pagination button:focus-visible { outline:2px solid var(--mint); outline-offset:2px; }
+@media (max-width: 600px) { .study-combo-pagination button { min-height:44px; } }
 @media (max-width: 700px) {
   #detailBody .study-review-search > input { font-size: 16px; }
   #detailBody .study-review-search > :is(input, button) { min-height: 44px; }

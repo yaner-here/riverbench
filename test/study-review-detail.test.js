@@ -175,3 +175,33 @@ test('Study made-hand UI uses the active street and intersects suit and action p
   study.street='preflop';
   expect(category()).toBeUndefined();
 });
+
+test('Study combo table pages every matching combo and resets page after changing the selected class',async()=>{
+  const study={config:cfg,detail:'table',street:'preflop',suits:{high:'',low:''}};
+  const {render,getFocus}=await detail(study);
+  const pairs=[];
+  const d=node(Array.from({length:195},(_,i)=>h(i===194?'AA':'AKs',i===194?'AsAh':'combo'+i,i/195)));
+  const [,region,paging]=render(d);
+  const [prev,count,next]=paging.children;
+  expect(prev.disabled).toBe(true);
+  expect(count.textContent).toBe('第 1–30 个，共 195 个组合');
+  pairs.push(...region.children[0].rows.map(row=>row[0]));
+  next.onclick();
+  expect(getFocus()).toBe(next);
+  expect(count.textContent).toBe('第 31–60 个，共 195 个组合');
+  pairs.push(...region.children[0].rows.map(row=>row[0]));
+  while(!next.disabled){
+    next.onclick();
+    pairs.push(...region.children[0].rows.map(row=>row[0]));
+  }
+  expect(next.disabled).toBe(true);
+  expect(getFocus()).toBe(prev);
+  expect(count.textContent).toBe('第 181–195 个，共 195 个组合');
+  expect(pairs).toEqual(d.hands.map(x=>x.combo));
+  prev.onclick();
+  expect(count.textContent).toBe('第 151–180 个，共 195 个组合');
+  study.chosen='AA';
+  const narrowed=render(d);
+  expect(narrowed).toHaveLength(2);
+  expect(narrowed[1].children[0].rows.map(row=>row[0])).toEqual(['AsAh']);
+});

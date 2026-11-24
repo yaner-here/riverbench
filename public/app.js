@@ -661,12 +661,34 @@ function showDetail(n){
   if(study.detail==='felt')return [showStudyTable(n)];
   if(study.detail==='table'){
     if(!chosen.length)return [summary,e('p','这个节点或牌型没有到达组合。','muted')];
-    const combos=flex('study-combo-table',table(['组合',n.actions[0],n.actions[1],n.actions[0]+' '+metric,n.actions[1]+' '+metric,'权益'],
-      chosen.slice(0,180).map(h=>[h.combo,pct(1-h.p),pct(h.p),bb(h.ev?.[0]),bb(h.ev?.[1]),pct(h.equity)])));
+    const combos=flex('study-combo-table');
     combos.tabIndex=0;
     combos.setAttribute('role','region');
     combos.setAttribute('aria-label','组合表，可横向滚动');
-    return [summary,...(actionNote?[actionNote]:[]),combos,...(chosen.length>180?[e('p','仅显示前 180 个组合；可点击矩阵缩小范围。','muted')]:[])];
+    const pageSize=30, lastPage=Math.ceil(chosen.length/pageSize)-1;
+    let pageIndex=0;
+    const count=e('span',null,'muted');
+    count.setAttribute('role','status');
+    const previous=btn('上一页',()=>go(-1,previous,next));
+    const next=btn('下一页',()=>go(1,next,previous));
+    const paging=flex('study-combo-pagination',previous,count,next);
+    paging.setAttribute('role','group');
+    paging.setAttribute('aria-label','组合表分页');
+    function redraw(){
+      const start=pageIndex*pageSize, end=Math.min(start+pageSize,chosen.length);
+      combos.replaceChildren(table(['组合',n.actions[0],n.actions[1],n.actions[0]+' '+metric,n.actions[1]+' '+metric,'权益'],
+        chosen.slice(start,end).map(h=>[h.combo,pct(1-h.p),pct(h.p),bb(h.ev?.[0]),bb(h.ev?.[1]),pct(h.equity)])));
+      count.textContent='第 '+(start+1)+'–'+end+' 个，共 '+chosen.length+' 个组合';
+      previous.disabled=pageIndex===0;next.disabled=pageIndex===lastPage;
+    }
+    function go(delta,used,fallback){
+      const target=pageIndex+delta;
+      if(target<0||target>lastPage)return;
+      pageIndex=target;redraw();
+      (used.disabled?fallback:used).focus({preventScroll:true});
+    }
+    redraw();
+    return [summary,...(actionNote?[actionNote]:[]),combos,...(lastPage?[paging]:[])];
   }
   const detailSection=(id,label)=>{
     const x=btn(label,()=>{study.subset=id;renderStudy();});
