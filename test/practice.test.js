@@ -262,6 +262,18 @@ test('Hands persists scoped filters and opens real saved results without drawing
     control(root,'回看 Ac Ks').onclick();
     expect(root.textContent).toContain('模型 EV 损失 0.110 BB');
     expect(root.textContent).not.toContain('8.000 BB');
+    const table=control(root,'练习手牌表格，可横向滚动');
+    const selected=control(root,'回看 Ac Ks');
+    expect(table.tabIndex).toBe(0);
+    expect(selected.attrs['aria-pressed']).toBe('true');
+    expect(find(root,n=>n.className==='rw-p-hands-details-title').focused).toBe(true);
+    press(root,'翻牌 · 跟注');
+    expect(control(root,'练习手牌表格，可横向滚动')).toBe(table);
+    expect(find(root,n=>n.textContent==='翻牌 · 跟注'&&n.tag==='button').focused).toBe(true);
+    expect(root.textContent).toContain('启发式 EV 差 8.000 BB');
+    press(root,'返回手牌列表');
+    expect(control(root,'回看 Ac Ks')).toBe(selected);
+    expect(selected.focused).toBe(true);
     const search=control(root,'搜索练习手牌');
     search.value='As Kd';search.oninput();
     root=boot();
@@ -279,6 +291,15 @@ test('Hands persists scoped filters and opens real saved results without drawing
     set(root,'手牌结果','unscored');
     expect(combos(root)).toEqual(['Ah Kc']);
     expect(root.textContent).toContain('这条记录未保存其他动作的 EV');
+    control(root,'搜索练习手牌').value='not-a-real-hand';control(root,'搜索练习手牌').oninput();
+    expect(control(root,'练习手牌回看').hidden).toBe(true);
+    press(root,'清空手牌筛选');
+    expect(control(root,'搜索练习手牌').focused).toBe(true);
+    expect(combos(root)).toHaveLength(4);
+    mem.delete(key);root=boot();
+    expect(root.textContent).toContain('还没有已保存的练习手牌');
+    expect(root.textContent).toContain('前往决策训练');
+    mem.set(key,JSON.stringify(rows));
     expect(JSON.parse(mem.get(key))).toEqual(rows);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;Math.random=oldRandom;}
 });
@@ -595,7 +616,7 @@ test('trainer separates real setup controls from action stage without changing m
     expect(stage().textContent).toContain('模型 EV 损失');
     expect(JSON.parse(memory.get(historyKey))[0].action).toBe('过牌');
     ui.open('hands');
-    expect(layout().children.map(n=>n.className)).toEqual(['rw-p-sidebar','rw-p-body']);
+    expect(layout().children.map(n=>n.className)).toEqual(['rw-p-body','rw-p-sidebar']);
     expect(arena()).toBeUndefined();
   }finally{
     globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
