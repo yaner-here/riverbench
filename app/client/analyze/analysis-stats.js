@@ -23,6 +23,32 @@ function cleanFilters(input){
   return safe;
 }
 
+const filterNames={
+  analysisStatus:'评估状态',analysisPosition:'位置',analysisMin:'最低模型损失',analysisSearch:'牌号',
+  analysisAction:'英雄河牌',analysisPotType:'底池类型',analysisCards:'底牌',analysisResult:'实际盈亏',
+};
+const filterValues={
+  analysisStatus:{graded:'已评分',unsupported:'不支持评分',ungraded:'未求解'},
+  analysisAction:{check:'过牌',bet:'下注',call:'跟注',fold:'弃牌',raise:'加注'},
+  analysisResult:{win:'盈利',loss:'亏损',zero:'持平'},
+};
+
+// Use exactly the same defaults and normalization as list, replay and export.
+export function describeAnalysisFilters(input){
+  const values=cleanFilters(input);
+  return Object.entries(values).flatMap(([field,value])=>{
+    if(value===analysisFilterDefaults[field]||(field==='analysisSearch'&&value==='#'))return [];
+    const display=field==='analysisMin'?value+' BB':filterValues[field]?.[value]??value;
+    return [{field,label:filterNames[field]+'：'+display}];
+  });
+}
+
+export function analysisHandsAvailability(imported,matched,onlyMarked){
+  if(imported===0)return 'empty-import';
+  if(matched>0)return 'populated';
+  return onlyMarked?'empty-review':'empty-filter';
+}
+
 export function createAnalysisStats(storage){
   let profiles=new Map(), activeName='';
   try{
