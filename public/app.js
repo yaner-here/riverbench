@@ -187,10 +187,10 @@ function config(){
   if(study.street==='river')return {...base,lock:!preset&&raw.lock?{node:raw.lock,freq:Number(raw.lockFreq)/100}:null};
   return {...base,samples:48};
 }
-function appendReport(cfg,result){
+function appendReport(cfg,result,mode){
   const key=JSON.stringify(cfg);
   const prev=stored.findIndex(r=>r.key===key);if(prev>=0)stored.splice(prev,1);
-  stored.push({key,street:cfg.street,board:cfg.board,pot:Number(cfg.pot),bet:Number(cfg.bet),nashConv:result.nashConv,locked:!!cfg.lock,nodes:result.nodes.map(n=>({id:n.id,title:n.title,frequency:n.frequency}))});
+  stored.push({key,mode,street:cfg.street,board:cfg.board,pot:Number(cfg.pot),bet:Number(cfg.bet),nashConv:result.nashConv,locked:!!cfg.lock,nodes:result.nodes.map(n=>({id:n.id,title:n.title,frequency:n.frequency}))});
   if(stored.length>128)stored.splice(0,stored.length-128);
   set('rw-v2-reports',stored);
 }
@@ -201,13 +201,13 @@ async function loadStudy(preloaded=null){
   status('#studyStatus','本机计算中…');
   renderStudy();
   try{
-    const cfg=config(), k=JSON.stringify(cfg), route=cfg.street==='river'?'solve':'study';
+    const cfg=config(), mode=study.mode, k=JSON.stringify(cfg), route=cfg.street==='river'?'solve':'study';
     let result=preloaded??cache.get(k), hit=preloaded?!!preloaded.cacheHit:!!result;
     if(!result)result=await api(route,cfg);
     if(token!==run)return;
     if(!hit){if(cache.size>=12)cache.delete(cache.keys().next().value);cache.set(k,result);}
     study.result=result;study.config=cfg;
-    appendReport(cfg,result);
+    appendReport(cfg,result,mode);
     status('#studyStatus',cfg.street==='river'?`河牌 CFR · ${result.iterations} 次迭代 · ${result.matchups.toLocaleString()} 合法发牌 · ${hit||result.cacheHit?'命中缓存':'本次计算'}`:`${result.provenance} · 权益抽样不是均衡解；街道之间不会传递行动后范围。`);
     practice.sync?.();
   }catch(err){if(token===run)status('#studyStatus',err.message,true);}
@@ -404,6 +404,40 @@ function studyMatrix(n,variant){
   return flex('',flex('matrix-controls',e('span','范围编辑 · 数字为现存组合数，着色深度为权重'),flex('toolbar',chooser,weight)),box);
 }
 const reportFilters={board:'',bet:null,display:'table'};
+let reopenSequence=0, reopeningButton=null;
+async function reopenReport(origin,button,notice){
+  const nav=navEpoch, token=run, seq=++reopenSequence, {cfg,mode,nodeId,key}=origin;
+  const same=()=>seq===reopenSequence&&navEpoch===nav&&run===token&&studyRoute==='reports'&&button.isConnected;
+  reopeningButton?.removeAttribute('aria-disabled');
+  reopeningButton=button;
+  button.setAttribute('aria-disabled','true');
+  notice.textContent='正在恢复原局面…';
+  try{
+    const solution=cache.get(key)??await api(cfg.street==='river'?'solve':'study',cfg);
+    if(!same())return;
+    if(!solution?.nodes?.some(n=>n.id===nodeId))throw Error('当前求解版本没有原决策节点。');
+    for(const k of ['board','pot','stack','bet','iterations','position','oop','ip'])solver.elements[k].value=cfg[k];
+    // The archived preflop computation had no public cards. Retain the
+    // starter board for future streets, which does not enter that computation.
+    if(cfg.street==='preflop')solver.elements.board.value=defaults.board;
+    solver.elements.lock.value=cfg.lock?.node??'';
+    solver.elements.lockFreq.value=cfg.lock?100*cfg.lock.freq:defaults.lockFreq;
+    $('#preset').value=mode;solver.hidden=mode!=='custom';
+    Object.assign(study,{mode,street:cfg.street,nodeId,route:{},chosen:null,tab:'strategy',detail:'overview',subset:'hands',search:'',suits:{high:'',low:''},selectedActions:null,terminal:'',paint:'none'});
+    page('study','study');
+    await loadStudy(solution);
+    if(navEpoch!==nav+1||run!==token+1||studyRoute!=='study')return;
+    const current=$('#actionRail [aria-pressed="true"]')??$('#studyTabs [aria-pressed="true"]');
+    current?.focus();
+  }catch(err){
+    if(same()){
+      button.removeAttribute('aria-disabled');
+      notice.textContent='无法恢复原局面：'+err.message;
+      button.focus();
+    }
+  }finally{if(reopeningButton===button){button.removeAttribute('aria-disabled');reopeningButton=null;}}
+}
+
 function reportPane(n){
   const initial=localReportRows(stored,study.street,n.id);
   if(!initial.sizes.includes(reportFilters.bet))reportFilters.bet=null;
@@ -416,6 +450,13 @@ function reportPane(n){
   bet.value=String(reportFilters.bet??'');
   const shown=flex('study-report-result');
   const summary=e('p',null,'study-report-count');summary.setAttribute('role','status');
+  const reopenStatus=e('p',null,'muted');reopenStatus.setAttribute('role','status');
+  function reopenButton(row){
+    if(!row.origin)return e('span','旧记录：未保存重开信息','muted');
+    const b=btn('打开原局面',()=>{if(!b.hasAttribute('aria-disabled'))reopenReport(row.origin,b,reopenStatus);});
+    b.setAttribute('aria-label','打开原局面 '+(row.board||'翻前')+' · '+row.bet+' BB');
+    return b;
+  }
   const modes=flex('study-report-mode');
   modes.setAttribute('role','group');modes.setAttribute('aria-label','报告显示方式');
   const options=['table','chart'].map((mode,i)=>btn(['表格','图表'][i],()=>{reportFilters.display=mode;refresh();}));
@@ -434,7 +475,7 @@ function reportPane(n){
       return;
     }
     if(reportFilters.display==='table'){
-      shown.append(table(['牌面','底池 / 下注 BB',n.actions[1],'NashConv','配置'],rows.map(r=>[r.board||'翻前',r.pot+' / '+r.bet,pct(r.frequency),bb(r.nashConv),r.locked?'节点锁':'未锁'])));
+      shown.append(table(['牌面','底池 / 下注 BB',n.actions[1],'NashConv','配置','打开'],rows.map(r=>[r.board||'翻前',r.pot+' / '+r.bet,pct(r.frequency),bb(r.nashConv),r.locked?'节点锁':'未锁',reopenButton(r)])));
       return;
     }
     const chart=e('ol',null,'study-report-chart');
@@ -442,14 +483,14 @@ function reportPane(n){
     for(const row of rows){
       const marker=e('i');marker.style.width=(row.frequency*100)+'%';
       const bar=flex('study-report-bar',marker);bar.setAttribute('aria-hidden','true');
-      const item=e('li');item.append(e('span',(row.board||'翻前')+' · '+row.bet+' BB'),bar,e('span',pct(row.frequency)));chart.append(item);
+      const item=e('li');item.append(e('span',(row.board||'翻前')+' · '+row.bet+' BB'),bar,e('span',pct(row.frequency)),reopenButton(row));chart.append(item);
     }
     shown.append(chart);
   }
   refresh();
   return flex('study-report',
     flex('study-report-head',flex('',e('p','STUDY / REPORTS','eyebrow'),e('h2','局面报告'),e('p',streetLabel[study.street]+' · '+n.title,'muted')),modes),
-    flex('study-report-controls',board,bet,reset),summary,shown,
+    flex('study-report-controls',board,bet,reset),summary,reopenStatus,shown,
     e('p','只统计当前浏览器访问过的同一街道、同一节点，按记录等权平均；不是全牌面或发牌概率加权报告。','muted'));
 }
 function breakdown(n){
