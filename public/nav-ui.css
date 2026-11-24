@@ -13,6 +13,16 @@
 .rwn-variant:hover:not(:disabled){background:#323232}
 .rwn-variant[aria-pressed=true]{background:#353535;color:#f2f3f2}
 .rwn-links{height:41px;gap:2px}
+.rwn-group{display:contents}
+.rwn-disclosure{display:none;padding:0;border:0;background:none;border-radius:4px;color:#bfc3c0}
+.rwn-disclosure[aria-expanded=true],.rwn-disclosure:hover:not(:disabled){background:#242424;color:#f7f7f7}
+.rwn-disclosure svg{width:17px;height:17px}
+.rwn-disclosure[aria-expanded=true] svg{transform:rotate(180deg)}
+@media(max-width:767px),(pointer:coarse){
+  .rwn-group{display:flex;align-items:center;min-width:0}
+  .rwn-group>.rwn-trigger{flex:1 1 auto;min-width:0}
+  .rwn-disclosure{display:grid;place-items:center;flex:0 0 28px;height:40px}
+}
 .rwn-trigger{min-width:58px;height:39px;line-height:39px;position:relative;padding:0 9px;font-size:13px;font-weight:680}
 .rwn-trigger[aria-current=page]{color:#98ebbb}
 .rwn-trigger[aria-current=page]::after{content:'';position:absolute;bottom:-1px;height:2px;left:11px;right:11px;background:#98ebbb}
@@ -73,13 +83,16 @@
   .rwn-center .rwn-variants{position:absolute;right:calc(50% + 143.5px);width:111px;height:24px;box-sizing:border-box}
   .rwn-center .rwn-variant{flex:1 1 auto;height:18px;line-height:18px}
   .rwn-links{gap:4px}
-  .rwn-links>.rwn-trigger{box-sizing:border-box;min-width:0;height:32px;padding:0;line-height:32px;font-size:12px;font-weight:600}
+  .rwn-links>.rwn-trigger,.rwn-group>.rwn-trigger{box-sizing:border-box;min-width:0;height:32px;padding:0;line-height:32px;font-size:12px;font-weight:600}
   .rwn-links>.rwn-trigger:nth-child(1){width:50px}
-  .rwn-links>.rwn-trigger:nth-child(2){width:60px;margin-inline-start:1px}
-  .rwn-links>.rwn-trigger:nth-child(3){width:75px}
-  .rwn-links>.rwn-trigger:nth-child(4){width:73px}
+  .rwn-group:nth-child(2)>.rwn-trigger{width:60px;margin-inline-start:1px}
+  .rwn-group:nth-child(3)>.rwn-trigger{width:75px}
+  .rwn-group:nth-child(4)>.rwn-trigger{width:73px}
 }
-.rwn-trigger:focus-visible,.rwn-tile:focus-visible,.rwn-guide-button:focus-visible{outline:2px solid #98ebbb;outline-offset:-2px}
+@media(min-width:940px) and (pointer:coarse){
+  .rwn-center .rwn-variants{right:calc(50% + 185.5px)}
+}
+.rwn-trigger:focus-visible,.rwn-disclosure:focus-visible,.rwn-tile:focus-visible,.rwn-guide-button:focus-visible{outline:2px solid #98ebbb;outline-offset:-2px}
 
 /* On a phone, all primary routes get a full-width row without hiding tools or settings.
    The overlay follows the actual sticky-header height rather than covering that row. */
@@ -93,7 +106,8 @@
   .rwn-right{grid-area:1/3;gap:3px}
   .rwn .rwn-utility,.rwn .rwsettings-trigger{width:36px;height:36px}
   .rwn-links{grid-area:2/1/3/4;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;height:42px}
-  .rwn-links>.rwn-trigger{min-width:0;padding:0 2px;font-size:clamp(10px,3.1vw,13px);line-height:40px;height:40px}
+  .rwn-links>.rwn-trigger,.rwn-group>.rwn-trigger{min-width:0;padding:0 2px;font-size:clamp(10px,3.1vw,13px);line-height:40px;height:40px}
+  .rwn .rwn-inner .rwn-group>.rwn-trigger{padding-inline:0;white-space:nowrap}
   .rwn-overlay{top:var(--rwn-compact-height);padding-top:6px}
   .rwn-panel{min-width:0;width:calc(100% - 12px);max-height:max(0px,calc(100dvh - var(--rwn-compact-height) - 12px));max-height:max(0px,calc(100dvh - var(--rwn-compact-height) - 6px - max(6px,env(safe-area-inset-bottom))));overflow:auto}
   .rwn-tile-label{overflow-wrap:anywhere}
