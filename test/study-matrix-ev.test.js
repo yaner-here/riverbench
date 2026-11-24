@@ -123,14 +123,18 @@ test('river Study keeps selected combo and non-root action path when toggling EV
   switchBoth(root,'QJs');
   expect(first(root,n=>n.className==='rwt-crumbs').textContent).toBe(node);
   expect(root.textContent).toContain('QJs · 组合详情');
+  named(root,'练习当前节点').onclick();
+  expect(practice.node.id).toBe('r.0');
+  expect(practice.solution.cfg.ip).toBe('QsJs');
+  practice=null;
   named(root,'锁定').onclick();
   expect(form.elements.lockNode.value).toBe('r.0');
   expect(form.elements.lockCombo.value).toBe('QsJs');
   expect(form.elements.lockMix.value.split(', ').map(Number).reduce((a,b)=>a+b,0)).toBeCloseTo(100,9);
   expect(form.elements.lockMix.focused).toBe(true);
+  expect(named(root,'练习当前节点').disabled).toBe(true);
   named(root,'练习当前节点').onclick();
-  expect(practice.node.id).toBe('r.0');
-  expect(practice.solution.cfg.ip).toBe('QsJs');
+  expect(practice).toBeNull();
 }));
 
 test('joint Study keeps river card, actions and selected hand when toggling EV',()=>withDOM(async root=>{
