@@ -2,6 +2,7 @@ import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '/analysis-stats.js';
 import {createAnalysisUploads} from '/assets/app/client/analyze/analysis-uploads.ts';
+import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {mountPractice} from '/practice.js';
 import {mountTreeStudy} from '/assets/app/client/study/tree-study.ts';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
@@ -559,8 +560,9 @@ function renderAnalysis(){
   const matched=matchAnalysisHands(all,analysisFilters,safeCards);
   const activeGroup=analysis.tab==='hands'?analysis.group:null;
   const filtered=activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
-  if(!filtered.some(h=>h.id===analysis.active))analysis.active=filtered[0]?.id??null;
-  const hand=filtered.find(h=>h.id===analysis.active);
+  const cursor=handsCursor(filtered,analysis.active);
+  analysis.active=cursor.current;
+  const hand=filtered[cursor.index];
   const labels={graded:'已评分',unsupported:'不支持',ungraded:'未评估'};
   if(analysis.tab==='uploads'){
     const rows=uploads.list().map(({row:x,state})=>[
@@ -621,14 +623,20 @@ function renderAnalysis(){
   const a=hand.analysis??{}, rows=[];
   if(a.status==='graded'){
     const joint=a.model==='turn-river';
-    rows.push(e('h3',joint?'转牌 → 河牌联合决策评估':'河牌决策评估'),flex('facts',
+    rows.push(e('h3',joint?'模型评估：转牌 → 河牌联合决策':'模型评估：河牌决策'),flex('facts',
       ...(joint?[e('span','转牌初始底池 '+bb(a.turnPot)),e('span','转牌有效筹码 '+bb(a.turnStack)),e('span','转牌模型下注 '+bb(a.turnBet))]:[]),
       e('span','河牌初始底池 '+bb(a.pot)),e('span','河牌有效筹码 '+bb(a.stack)),e('span','河牌模型下注 '+bb(a.bet)),e('span','NashConv '+bb(a.nashConv))),
       table(['街道','决策节点','动作','模型频率','动作 EV','最佳 EV','EV 损失'],a.decisions.map(d=>[streetLabel[d.street??'river'],d.node,actionWord[d.action]??d.action,pct(d.frequency),bb(d.ev),bb(d.bestEv),bb(d.loss)])),e('p',a.provenance,'muted'));
   }else if(a.reason)rows.push(e('p','未评分：'+a.reason,'note'));
   const scroll=table(['街道','玩家','动作','实录金额'],hand.actions.map(x=>[streetLabel[x.street]??'摊牌',x.player,(actionWord[x.type]??x.type)+(x.allIn?' · 全下':''),x.to!=null?`${x.amount} → ${x.to}`:(x.amount??'—')]));
   const timeline=e('details');timeline.append(e('summary','查看原始动作时间线'),scroll);
-  replace('#analysisDetail',e('h3','#'+hand.id+' · '+(hand.hero??'未识别英雄')),cardRow(hand.hole),...rows,timeline,...hand.warnings.map(x=>e('p',x,'note')));
+  const detailTitle=e('h3','#'+hand.id+' · '+(hand.hero??'未识别英雄'));
+  detailTitle.id='analysisDetailTitle';detailTitle.tabIndex=-1;
+  const navigation=renderHandsNavigation(cursor,filtered.length,id=>{
+    analysis.active=id;renderAnalysis();$('#analysisDetailTitle').focus();
+  });
+  const replay=renderRecordedReplay({actions:hand.actions,streetName:key=>streetLabel[key]??'摊牌',actionName:key=>actionWord[key]??key});
+  replace('#analysisDetail',detailTitle,navigation,cardRow(hand.hole),replay,timeline,...rows,...hand.warnings.map(x=>e('p',x,'note')));
 }
 for(const kind of ['equity','icm'])$('#'+kind).onsubmit=async ev=>{
   ev.preventDefault();const payload=Object.fromEntries(new FormData(ev.currentTarget)),out='#'+kind+'Result';
