@@ -203,3 +203,58 @@ test('current-batch status counts and drilldown are exact and never expose super
   expect(connect().counts(replaced)).toBeNull();
   expect(raw()).not.toMatch(/876543210|876543211|741|PrivatePlayer|unsupported|ungraded/);
 });
+
+test('changing or leaving the import draft prevents old reviews from installing or masking actionable errors',async()=>{
+  const {createAnalysisRequestGate,mountAnalysisImport}=await import('../app/client/analyze/analysis-uploads.ts');
+  const dialog=Object.assign(new EventTarget(),{open:false,showModal(){this.open=true;},close(){this.open=false;}});
+  const input=Object.assign(new EventTarget(),{value:fixture(111)});
+  const events=[], data=[], failures=[];
+  const defer=()=>{let resolve,reject;const promise=new Promise((r,j)=>{resolve=r;reject=j;});return {promise,resolve,reject};};
+  const gate=createAnalysisRequestGate(x=>events.push(x));
+  const ui=mountAnalysisImport({
+    dialog,input,trigger:{isConnected:true,focus(){}},closeButton:{},drop:{},file:{},notice(){},
+    onDraftChange:gate.cancel,
+  });
+  ui.open();
+  const begin=(work)=>gate.run(work,value=>data.push(value),error=>failures.push(error.message));
+  const old1=defer(), old2=defer(), current=defer();
+  const first=begin(()=>old1.promise);
+  input.value=fixture(112);input.dispatchEvent(new Event('input'));
+  expect(events).toEqual([true,false]);
+  const second=begin(()=>old2.promise);
+  ui.close();ui.open();
+  const third=begin(()=>current.promise);
+  old1.resolve('first stale payload');
+  old2.reject(new Error('stale failure'));
+  await Promise.all([first,second]);
+  expect(events).toEqual([true,false,true,false,true]);
+  expect(data).toEqual([]);expect(failures).toEqual([]);
+  current.resolve('exact newest source');await third;
+  expect(events).toEqual([true,false,true,false,true,false]);
+  expect(data).toEqual(['exact newest source']);
+  const bad=begin(async()=>{throw new Error('current failure');});
+  await bad;
+  expect(failures).toEqual(['current failure']);
+
+  const deferredExample=defer();
+  let gradeCalls=0;
+  const preview=begin(async active=>{
+    const sample=await deferredExample.promise;
+    if(!active())return;
+    ui.replaceText(sample);
+    gradeCalls++;
+  });
+  input.value=fixture(113);input.dispatchEvent(new Event('input'));
+  deferredExample.resolve(fixture(114));
+  await preview;
+  expect(gradeCalls).toBe(0);
+  expect(ui.currentInput()).toEqual({text:fixture(113)});
+});
+
+test('Analyze wires source, model settings and navigation into the same request cancellation gate',async()=>{
+  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  expect(js).toMatch(/function page\([\s\S]*?analysisRequests\.cancel\(\)[\s\S]*?analysisImport\.close\(/);
+  expect(js).toMatch(/mountAnalysisImport\(\{[\s\S]*?onDraftChange:cancelAnalysisDraft/);
+  expect(js).toMatch(/'#analysisOop','#analysisIp','#analysisBet','#analysisTurnBet','#analysisModel'[\s\S]*?cancelAnalysisDraft\('edit'\)/);
+  expect(js).toMatch(/api\('analyze-sample'\);\s+if\(!active\(\)\)return;[\s\S]*?analysisImport\.replaceText/);
+});

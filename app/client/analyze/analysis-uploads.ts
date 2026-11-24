@@ -49,6 +49,39 @@ export function createAnalysisUploads<T extends {analysis?:{status?:string}}>({r
   };
 }
 
+/** A replacement draft or navigation releases the UI immediately. Late work
+ * may finish on the local server but may not touch the current interface. */
+export function createAnalysisRequestGate(onBusy:(busy:boolean)=>void){
+  let revision=0,busy=false;
+  function setBusy(next:boolean){
+    if(busy===next)return;
+    busy=next;
+    onBusy(next);
+  }
+  function cancel(){
+    ++revision;
+    const wasBusy=busy;
+    setBusy(false);
+    return wasBusy;
+  }
+  async function run<T>(work:(active:()=>boolean)=>Promise<T>,apply:(data:T)=>void,reject:(error:unknown)=>void){
+    const id=++revision,active=()=>id===revision;
+    setBusy(true);
+    try{
+      const data=await work(active);
+      if(active()){
+        setBusy(false);
+        apply(data);
+      }
+    }catch(error){
+      if(active())reject(error);
+    }finally{
+      if(active())setBusy(false);
+    }
+  }
+  return {run,cancel};
+}
+
 const importByteLimit=1_000_000;
 const oversized=(value:string)=>value.length>importByteLimit||new TextEncoder().encode(value).byteLength>importByteLimit;
 
@@ -58,10 +91,10 @@ export function analysisImportInput(value:string){
   return {text:value};
 }
 
-export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,notice,fallback=()=>trigger}:{
+export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,notice,onDraftChange=()=>false,fallback=()=>trigger}:{
   dialog:HTMLDialogElement;trigger:HTMLButtonElement;closeButton:HTMLButtonElement;
   drop:HTMLElement;file:HTMLInputElement;input:HTMLTextAreaElement;
-  notice:(text:string,bad?:boolean)=>void;fallback?:()=>HTMLElement;
+  notice:(text:string,bad?:boolean)=>void;onDraftChange?:(kind:'edit'|'open'|'close')=>boolean;fallback?:()=>HTMLElement;
 }){
   let readId=0,pending=false,invalid=false;
   function invalidate(){
@@ -77,12 +110,14 @@ export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,
   let opener:HTMLElement|null=null;
   function open(button:HTMLElement=trigger){
     if(dialog.open)return;
+    onDraftChange('open');
     opener=button;
     dialog.showModal();
   }
   function close({restoreFocus=true}={}){
     if(!dialog.open)return;
     if(pending){invalidate();invalid=true;}
+    onDraftChange('close');
     const previous=opener;
     opener=null;
     dialog.close();
@@ -92,12 +127,14 @@ export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,
   closeButton.onclick=()=>close();
   trigger.onclick=()=>open(trigger);
   input.addEventListener('input',()=>{
-    const interrupted=pending||invalid;
+    const cancelled=onDraftChange('edit');
+    const interrupted=pending||invalid||cancelled;
     invalidate();
     if(interrupted)notice('使用当前文本，尚未求解。');
   });
   async function readFiles(files:FileList|null){
     if(!files?.length||!dialog.open)return;
+    onDraftChange('edit');
     invalidate();
     invalid=true;
     const request=readId;
@@ -129,6 +166,7 @@ export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,
     if(data?.files.length){void readFiles(data.files);return;}
     const value=data?.getData('text/plain');
     if(value&&dialog.open){
+      onDraftChange('edit');
       invalidate();
       const result=analysisImportInput(value);
       if(result.error){invalid=true;notice(result.error,true);return;}

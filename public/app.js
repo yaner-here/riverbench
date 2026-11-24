@@ -2,7 +2,7 @@ import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
-import {analysisUploadStatuses,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
+import {analysisUploadStatuses,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
@@ -128,6 +128,7 @@ function page(view,sub,source='interaction'){
     const lane={play:'play',trainer:'drill',range:'range',sessions:'sessions',stats:'stats',drills:'presets',hands:'hands'}[sub];
     if(!liveMode)practice.open?.(lane??'drill');
   }
+  if(analysisRequests.cancel())analysisNotice(analysisIdleNote);
   analysisImport.close({restoreFocus:false});
   if(!guide&&view==='analyze'){
     analysis.tab=['hands','results','stats','reports','uploads'].includes(sub)?sub:'hands';
@@ -1096,7 +1097,7 @@ function renderAux(){
   replace('#studyAux',pane);
 }
 
-let analysis={data:null,active:null,tab:'hands',seq:0,group:null,reportJump:null,uploadJump:null};
+let analysis={data:null,active:null,tab:'hands',group:null,reportJump:null,uploadJump:null};
 const analysisReplaySteps=new WeakMap();
 let analysisReplayMode='full';
 const analysisHandsDensity=createAnalysisHandsDensity(()=>localStorage);
@@ -1218,9 +1219,24 @@ $('#analysisApplyFilter').onclick=()=>{
 function analysisNotice(text,bad=false){
   status('#analysisNote',text,bad);status('#analysisImportNote',text,bad);
 }
+let analysisIdleNote=$('#analysisNote').textContent;
+const analysisRequests=createAnalysisRequestGate(busy=>{
+  $('#analyzeRun').disabled=busy;
+  $('#sampleHistory').disabled=busy;
+  if(['reports','results','stats'].includes(analysis.tab))renderAnalysis();
+});
+function cancelAnalysisDraft(kind){
+  const cancelled=analysisRequests.cancel();
+  if(cancelled)analysisNotice(kind==='edit'?'输入已更改，请重新解析或评估。':analysisIdleNote);
+  return cancelled;
+}
+for(const selector of ['#analysisOop','#analysisIp','#analysisBet','#analysisTurnBet','#analysisModel']){
+  $(selector).addEventListener('input',()=>cancelAnalysisDraft('edit'));
+  $(selector).addEventListener('change',()=>cancelAnalysisDraft('edit'));
+}
 const analysisImport=mountAnalysisImport({
   dialog:$('#analysisImportDrawer'),trigger:$('#showImport'),closeButton:$('#analysisImportClose'),
-  drop:$('#analysisDrop'),file:$('#file'),input:$('#historyInput'),notice:analysisNotice,fallback:()=>$('#analysisUploadOpen')??$('#showImport'),
+  drop:$('#analysisDrop'),file:$('#file'),input:$('#historyInput'),notice:analysisNotice,onDraftChange:cancelAnalysisDraft,fallback:()=>$('#analysisUploadOpen')??$('#showImport'),
 });
 let uploadView='uploads',reportFocus='preflop',reportLayout='general',resultMode='actual';
 let resultPages={actual:1,model:1},resultBatch=null,resultFilterKey=null;
@@ -1238,33 +1254,34 @@ function installAnalysis(data){
   analysis.data=data;analysis.group=null;analysis.active=data.hands[0]?.id??null;analysis.tab='hands';
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
   if(data.warnings?.length)note.push(data.warnings.slice(0,2).join('；'));
-  analysisNotice(note.join(' · '));const wasOpen=$('#analysisImportDrawer').open;page('analyze','hands');
+  analysisIdleNote=note.join(' · ');analysisNotice(analysisIdleNote);const wasOpen=$('#analysisImportDrawer').open;page('analyze','hands');
   if(wasOpen)$('#analysisHandsCount')?.focus();
 }
-async function grade(){
-  const t=++analysis.seq, input=analysisImport.currentInput();
-  if(input.error){$('#analyzeRun').disabled=false;analysisNotice(input.error,true);return;}
-  $('#analyzeRun').disabled=true;analysisNotice('本机重建牌谱并对支持的局面求解…');
-  if(['reports','results','stats'].includes(analysis.tab))renderAnalysis();
-  try{
-    const bet=$('#analysisBet').value,model=$('#analysisModel').value,turnBet=$('#analysisTurnBet').value;
-    const result=await api('analyze',{text:input.text,oop:$('#analysisOop').value,ip:$('#analysisIp').value,
-      model,...(bet?{bet:Number(bet)}:{}),...(model==='turn-river'&&turnBet?{turnBet:Number(turnBet)}:{})});
-    if(t===analysis.seq)installAnalysis(result);
-  }catch(err){if(t===analysis.seq)analysisNotice(err.message,true);}
-  finally{if(t===analysis.seq){$('#analyzeRun').disabled=false;if(['reports','results','stats'].includes(analysis.tab))renderAnalysis();}}
+function requestAnalysis(text){
+  const bet=$('#analysisBet').value,model=$('#analysisModel').value,turnBet=$('#analysisTurnBet').value;
+  return api('analyze',{text,oop:$('#analysisOop').value,ip:$('#analysisIp').value,
+    model,...(bet?{bet:Number(bet)}:{}),...(model==='turn-river'&&turnBet?{turnBet:Number(turnBet)}:{})});
 }
-$('#sampleHistory').onclick=async()=>{
-  try{
+const rejectAnalysis=err=>analysisNotice(err?.message||'无法完成牌谱评估。',true);
+function grade(){
+  const input=analysisImport.currentInput();
+  if(input.error){analysisRequests.cancel();analysisNotice(input.error,true);return;}
+  analysisNotice('本机重建牌谱并对支持的局面求解…');
+  return analysisRequests.run(()=>requestAnalysis(input.text),installAnalysis,rejectAnalysis);
+}
+$('#sampleHistory').onclick=()=>{
+  analysisNotice('正在读取本机示例…');
+  return analysisRequests.run(async active=>{
     const sample=await api('analyze-sample');
+    if(!active())return;
     const example=$('#analysisModel').value==='turn-river'?sample.joint:sample;
     analysisImport.replaceText(sample.text);$('#analysisOop').value=example.oop;$('#analysisIp').value=example.ip;$('#analysisBet').value=example.bet;
     $('#analysisTurnBet').value=example.turnBet??'';
-    await grade();
-  }catch(err){analysisNotice(err.message,true);}
+    return requestAnalysis(sample.text);
+  },installAnalysis,rejectAnalysis);
 };
 $('#parseOnly').onclick=()=>{
-  ++analysis.seq;$('#analyzeRun').disabled=false;
+  analysisRequests.cancel();
   const input=analysisImport.currentInput();
   if(input.error){analysisNotice(input.error,true);return;}
   try{installAnalysis(annotateParse(parseHistory(input.text)));}
