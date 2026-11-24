@@ -193,6 +193,11 @@ ${PRACTICE_STATS_CSS}
 .rw-p-range-work{display:grid;grid-template-columns:minmax(0,1fr) minmax(225px,.51fr);gap:10px;align-items:start}
 .rw-p-range-spot,.rw-p-range-edit,.rw-p-range-result{min-width:0;border:1px solid var(--edge,#354344);border-radius:7px;padding:10px;background:var(--panel,#1c2426)}
 .rw-p-range-spot{margin-bottom:10px}.rw-p-range-spot h3,.rw-p-range-result h3{margin:0}
+.rw-p-range-utilities{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 9px}
+.rw-p-range-utilities button[aria-expanded=true]{background:#274237;color:#cef0d9}
+.rw-p-range-utility{border:1px solid var(--edge,#354344);border-radius:6px;padding:8px;margin-bottom:9px;min-width:0}
+.rw-p-range-utility h4{margin:0 0 5px}.rw-p-range-utility p{margin:5px 0}
+.rw-p-range-table{display:grid;gap:4px;margin:0}.rw-p-range-table>div{display:grid;grid-template-columns:minmax(65px,.5fr) minmax(0,1fr);gap:5px}.rw-p-range-table dd{margin:0;overflow-wrap:anywhere}
 .rw-p-range-tools,.rw-p-range-results-tabs{display:flex;align-items:end;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .rw-p-range-tools input{display:block;width:100%;max-width:130px;margin:0}.rw-p-range-tools label{min-width:0;overflow-wrap:anywhere}
 .rw-p-range-edit button:focus-visible{outline:2px solid #beeccf;outline-offset:-2px}
@@ -614,7 +619,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let run=null,streetPreference=false;
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
-  let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangeResultTab='hands';
+  let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangeResultTab='hands',rangeUtility=null;
   let statsStreet='all',statsPeriod='all',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
@@ -1172,15 +1177,17 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     body.append(e('h2','范围构建器'));
     const spot=e('section',null,'rw-p-range-spot');spot.append(e('h3','起始局面'));body.append(spot);
     if(!node||node.actions?.length!==2){
-      edited=Object.create(null);rangeContext=null;rangeUndo=[];rangeRedo=[];rangeFocus=null;
+      edited=Object.create(null);rangeContext=null;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangeUtility=null;
       spot.append(e('p','先在策略研究载入只有两个合法动作的决策节点，再估计混合频率。','rw-p-note'));
       return;
     }
     const key=JSON.stringify([st.street,studyResult.cfg,node.id,node.actions,studyResult.version]);
-    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;rangeUndo=[];rangeRedo=[];rangeFocus=null;}
+    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangeUtility=null;}
     const cmp=rangeComparison(node.hands,edited),cells=new Map();
+    const shownCfg={...st.config,...studyResult.cfg};
+    const publicBoard=cards(shownCfg.board??'').slice(0,nCards[st.street]??0).map(i=>deck[i]);
     spot.append(e('p',showStreet(st.street)+' / '+node.title+' / '+modelLabel(st.street),'rw-p-note'),
-      e('p',(studyResult.cfg?.board?'牌面 '+studyResult.cfg.board+' · ':'')+'动作：'+node.actions.join(' / '),'rw-p-note'));
+      e('p',(publicBoard.length?'牌面 '+publicBoard.join(' ')+' · ':'')+'动作：'+node.actions.join(' / '),'rw-p-note'));
     const work=e('div',null,'rw-p-range-work'),editor=e('section',null,'rw-p-range-edit'),result=e('section',null,'rw-p-range-result');
     editor.setAttribute('aria-label','混合频率编辑');work.append(editor,result);body.append(work);
 
@@ -1220,7 +1227,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       },g?.user!=null?'rw-edited':'');
       b.disabled=!g;b.tabIndex=hand===rangeFocus?0:-1;
       b.setAttribute('data-range-focus',hand);
-      b.onfocus=()=>{const previous=cells.get(rangeFocus);if(previous&&previous!==b)previous.tabIndex=-1;rangeFocus=hand;b.tabIndex=0;};
+      b.onfocus=()=>{const previous=cells.get(rangeFocus);if(previous&&previous!==b)previous.tabIndex=-1;const changed=rangeFocus!==hand;rangeFocus=hand;b.tabIndex=0;if(changed)syncUtility();};
       b.onkeydown=event=>{
         const step=steps[event.key];if(!step||!g)return;
         event.preventDefault();
@@ -1235,6 +1242,45 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       cells.set(hand,b);rangeGrid.append(b);
     });
     editor.append(rangeGrid);
+    const utilities=e('div',null,'rw-p-range-utilities'),utilityPanel=e('section',null,'rw-p-range-utility');
+    utilities.setAttribute('role','group');utilities.setAttribute('aria-label','范围参考工具');
+    utilityPanel.id='rw-p-range-utility';
+    for(const [id,label] of [['tools','Tools · 工具'],['hint','Hint · 提示'],['table','Table · 牌桌']]){
+      const trigger=btn(label,()=>{rangeUtility=rangeUtility===id?null:id;render();restoreFocus(id);});
+      trigger.setAttribute('aria-expanded',String(rangeUtility===id));trigger.setAttribute('aria-controls',utilityPanel.id);
+      trigger.setAttribute('data-range-focus',id);utilities.append(trigger);
+    }
+    result.append(utilities,utilityPanel);
+    function syncUtility(){
+      utilityPanel.hidden=!rangeUtility;utilityPanel.replaceChildren();
+      if(!rangeUtility)return;
+      const focus=rangeFocus,g=cmp.classes.get(focus);
+      if(rangeUtility==='tools'){
+        utilityPanel.setAttribute('aria-label','范围工具');
+        const clear=btn('清除当前牌型',()=>{
+          if(!g||!Object.hasOwn(edited,focus))return;
+          const next={...edited};delete next[focus];commit(next);render();restoreFocus('tools');
+        });
+        clear.disabled=!g||!Object.hasOwn(edited,focus);
+        utilityPanel.append(e('h4','范围工具'),e('p',focus?'当前牌型：'+focus:'没有可达牌型。','rw-p-note'),clear);
+      }else if(rangeUtility==='hint'){
+        utilityPanel.setAttribute('aria-label','本机策略提示');
+        utilityPanel.append(e('h4','本机策略提示'),g
+          ?e('p',focus+' · '+node.actions[0]+' '+pct(1-g.freq)+' / '+node.actions[1]+' '+pct(g.freq),'rw-p-summary')
+          :e('p','当前节点没有可用的牌型参考频率。','rw-p-note'),
+          e('p','同牌型按组合到达权重汇总；切换矩阵焦点可查看其他牌型。'+(st.street==='river'?'':'当前街道为启发式参考。'),'rw-p-note'));
+      }else{
+        utilityPanel.setAttribute('aria-label','当前节点牌桌');
+        const facts=e('dl',null,'rw-p-range-table');
+        const bb=value=>Number.isFinite(value)&&value>=0?value+' BB':'未记录';
+        const actor=node.id?.startsWith('oop')?'OOP · 位置外':node.id?.startsWith('ip')?'IP · 位置内':'未记录';
+        for(const [label,value] of [['街道',showStreet(st.street)],['行动位置',actor],['决策节点',node.title??'未记录'],['起始底池',bb(shownCfg.pot)],['有效筹码设置',bb(shownCfg.stack)]]){
+          const pair=e('div');pair.append(e('dt',label),e('dd',value));facts.append(pair);
+        }
+        utilityPanel.append(e('h4','当前节点牌桌'),publicBoard.length?boxCards(publicBoard):e('p',st.street==='preflop'?'翻前未发公共牌。':'未记录公共牌。','rw-p-note'),facts);
+      }
+    }
+    syncUtility();
     const tabs=e('div',null,'rw-p-range-results-tabs');
     tabs.setAttribute('role','group');tabs.setAttribute('aria-label','范围对照方式');
     for(const [id,label] of [['hands','Hands · 手牌'],['summary','Summary · 摘要']]){

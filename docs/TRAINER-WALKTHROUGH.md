@@ -56,3 +56,5 @@ Practice 的浏览器代码由 Remix 资产路径 `/assets/app/client/practice/p
 ### Practice 首页
 
 顶栏 Practice 的主链接是 `/practice/play`，与全局 `/play` 和 Trainer `/practice/trainer` 独立。本机用原创牌桌示意、真实入口和本地结果分布，窄屏由三列降至两列／单列。CFR 以现有 0.05 BB 筛选边界分别计数，启发式与未评分另计。Trainer 子项仍可在顶栏悬停或用方向键进入；回到 Practice 首页不抽样、不修改训练状态。
+
+范围构建器右侧现在提供本机 Tools / Hint / Table。Tools 可清除当前牌型填写，纳入同一撤销／重做历史；Hint 只显示所选牌型在已载入独立模型中的组合到达权重频率，翻前至转牌的常规表标为启发式；Table 显示当前街已发公共牌、位置、节点、起始底池和有效筹码设置，缺项标为未记录。局面变更关闭工具区，不重复求解或写入训练记录。
