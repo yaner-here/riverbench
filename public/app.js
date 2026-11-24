@@ -1102,7 +1102,8 @@ function renderAnalysis(){
   const review=analysis.tab==='hands'?analysisReview.select(cohort):null;
   const filtered=review?sortAnalysisHands(review.hands,analysisHandsSort):cohort;
   const cursor=handsCursor(filtered,analysis.active);
-  if(analysis.tab==='hands')analysis.active=cursor.current;
+  // Derived cursor may temporarily point elsewhere (or nowhere). Only an explicit
+  // user navigation changes the selected hand; removing a filter restores it.
   const hand=filtered[cursor.index];
   const labels={graded:'已评分',unsupported:'不支持',ungraded:'未评估'};
   if(analysis.tab==='uploads'){
@@ -1349,8 +1350,10 @@ function renderAnalysis(){
       });
       const box=table(headers,shown.map(h=>{
         const a=h.analysis??{};
+        const opener=btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{analysis.active=h.id;renderAnalysis();$('#analysisDetailTitle')?.focus();});
+        opener.dataset.analysisHandId=h.id;
         const cols={
-          hand:btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{analysis.active=h.id;renderAnalysis();$('#analysisDetailTitle')?.focus();}),
+          hand:opener,
           position:a.position??'—',board:cardRow(h.board),potType:a.potType??'—',
           ...Object.fromEntries(streets.map(([k])=>[k,act(a.streetActions?.[k])])),
           finalPotBB:Number.isFinite(a.finalPotBB)?a.finalPotBB.toFixed(2):'—',
@@ -1358,7 +1361,7 @@ function renderAnalysis(){
           loss:bb(a.loss),status:labels[a.status]??'未评估',
         };
         return keys.map(key=>cols[key]);
-      }),shown.findIndex(h=>h.id===analysis.active));
+      }),shown.findIndex(h=>h.id===cursor.current));
       box.classList.add('analysis-hands-table');box.tabIndex=0;box.setAttribute('role','region');box.setAttribute('aria-label','手牌结果表，可横向滚动');
       box.dataset.density=analysisHandsDensity.get();
       for(const row of box.querySelectorAll('tr'))[...row.cells].forEach((cell,i)=>{
@@ -1430,9 +1433,16 @@ function renderAnalysis(){
   const scroll=table(['街道','玩家','动作','实录金额'],hand.actions.map(x=>[streetLabel[x.street]??'摊牌',x.player,(actionWord[x.type]??x.type)+(x.allIn?' · 全下':''),x.to!=null?`${x.amount} → ${x.to}`:(x.amount??'—')]));
   const timeline=e('details');timeline.append(e('summary','查看原始动作时间线'),scroll);
   const detailTitle=e('h3','#'+hand.id+' · '+(hand.hero??'未识别英雄'));
-  detailTitle.id='analysisDetailTitle';detailTitle.tabIndex=-1;
-  const navigation=renderHandsNavigation(cursor,filtered.length,id=>{
-    analysis.active=id;renderAnalysis();$('#analysisDetailTitle').focus();
+  detailTitle.id='analysisDetailTitle';detailTitle.tabIndex=-1;detailTitle.dataset.analysisActiveHand=hand.id;
+  const navigation=renderHandsNavigation(cursor,filtered.length,(id,direction)=>{
+    analysis.active=id;renderAnalysis();
+    const same=$('#analysisHandMove-'+direction);
+    const opposite=$('#analysisHandMove-'+(direction==='next'?'previous':'next'));
+    (same&&!same.disabled?same:opposite&&!opposite.disabled?opposite:$('#analysisDetailTitle'))?.focus();
+  },()=>{
+    const row=$$('#analysisRows [data-analysis-hand-id]').find(button=>button.dataset.analysisHandId===hand.id);
+    if(row){row.scrollIntoView({block:'nearest',inline:'nearest'});row.focus();}
+    else $('#analysisHandsCount')?.focus();
   });
   const currentBoard=flex('analysis-replay-board');
   const replay=renderRecordedReplay({actions:hand.actions,streetName:key=>streetLabel[key]??'摊牌',actionName:key=>actionWord[key]??key,
@@ -1443,7 +1453,7 @@ function renderAnalysis(){
     }});
   const mark=renderAnalysisReviewToggle('标记待复盘',analysisReview.has(hand.id),()=>{
     analysisReview.toggle(hand.id);renderAnalysis();
-    if(analysis.active===hand.id)$('#analysisReviewMark').focus();
+    if($('#analysisDetailTitle')?.dataset.analysisActiveHand===hand.id)$('#analysisReviewMark')?.focus();
     else ($('#analysisDetailTitle')??$('#analysisOnlyMarked')).focus();
   });
   mark.id='analysisReviewMark';

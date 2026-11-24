@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {parseHistory} from '../src/history.js';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '../app/client/analyze/hand-replay.ts';
-import {analysisGroupHands,matchAnalysisHands,analysisFilterDefaults,summarizeAnalysisStats} from '../app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,matchAnalysisHands,analysisFilterDefaults,summarizeAnalysisStats,sortAnalysisHands} from '../app/client/analyze/analysis-stats.js';
 
 class Control {
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.disabled=false;}
@@ -151,3 +151,45 @@ Alice: bets 5
   expect(arrow('ArrowLeft')).toBe(true);
   expect(board).toEqual(hand.board.slice(0,4));
 }));
+
+test('sort, group and an empty intervening search keep the manually selected replay and navigation context',()=>withDOM(()=>{
+  const {hands}=parseHistory([910,911,912,913].map(id=>`PokerStars Hand #${id}: Holdem No Limit (1/2)
+Alice: posts big blind 2
+Dealt to Alice [As Kh]
+Alice: checks
+*** SUMMARY ***`).join('\n'));
+  for(const [i,hand] of hands.entries())hand.analysis={position:i===2?'OOP':'IP',potType:'SRP',finalPotBB:[10,14,99,12][i]};
+  const key=summarizeAnalysisStats(hands).groups.find(x=>x.name==='IP / SRP').key;
+  const cohort=(search='')=>sortAnalysisHands(analysisGroupHands(matchAnalysisHands(hands,{
+    ...analysisFilterDefaults,analysisSearch:search
+  },()=>[]),key),{key:'finalPotBB',direction:'descending'});
+  const steps=new WeakMap([[hands[3],1]]);
+  let selected=hands[3].id, direction,returned;
+  const nav=(subset)=>renderHandsNavigation(handsCursor(subset,selected),subset.length,(id,move)=>{
+    selected=id;direction=move;
+  },()=>{returned=handsCursor(subset,selected).current;});
+  expect(cohort().map(x=>x.id)).toEqual(['911','913','910']);
+  expect(handsCursor(cohort('#9999'),selected).current).toBeNull();
+  expect(handsCursor(cohort('#910'),selected).current).toBe('910');
+  expect(handsCursor(cohort(),selected).current).toBe('913');
+  expect(steps.get(cohort()[handsCursor(cohort(),selected).index])).toBe(1);
+  const [prev,count,next,back]=nav(cohort()).children;
+  expect(count.textContent).toContain('第 2 / 3');
+  expect(next.id).toBe('analysisHandMove-next');
+  back.click();
+  expect(returned).toBe('913');
+  next.click();
+  expect([selected,direction]).toEqual(['910','next']);
+  expect(nav(cohort()).children[2].disabled).toBe(true);
+  nav(cohort()).children[0].click();
+  expect([selected,direction]).toEqual(['913','previous']);
+}));
+
+test('Hands redraw derives fallback selection and returns to an exact mounted row or count',async()=>{
+  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  expect(js).not.toMatch(/analysis\.active\s*=\s*cursor\.current/);
+  expect(js).toContain("if(!hand){replace('#analysisDetail');return;}");
+  expect(js).toContain('shown.findIndex(h=>h.id===cursor.current)');
+  expect(js).toContain("button.dataset.analysisHandId===hand.id");
+  expect(js).toContain("else $('#analysisHandsCount')?.focus();");
+});
