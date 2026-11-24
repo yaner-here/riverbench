@@ -346,3 +346,9 @@
 .analysis-results-view .scroll:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
 @media(min-width:701px){#analyze[data-results-view]>.work-head{margin-left:84px;min-height:68px}}
 @media(max-width:380px){.analysis-results-totals{grid-template-columns:1fr}}
+#analyze[data-results-view] .analysis-main>.panel-top{justify-content:flex-start;gap:8px}
+#analyze[data-results-view] .analysis-hands-filter-label{display:block;margin:0 4px 0 0}
+@media(min-width:701px){
+  #analyze[data-results-view] .analysis-main>.panel-top{min-height:32px}
+  #analyze[data-results-view] .analysis-main>#analysisRows{margin-top:16px}
+}
