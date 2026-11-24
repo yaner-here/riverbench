@@ -194,12 +194,13 @@ function syncClassicConfigNotice(){
   const changed=classicStudyConfigChanges(study.mode,study.config,config);
   const note=$('#studyDraftNotice'), train=$('#practiceFromStudy');
   note.hidden=!changed.length;
-  train.disabled=!!changed.length;
+  const blocked=!!changed.length||(study.mode==='custom'&&!study.config);
+  train.disabled=blocked;
   if(changed.length)train.setAttribute('aria-describedby',note.id);
   else train.removeAttribute('aria-describedby');
   const message=changed.length?'待应用：'+changed.join('、')+'。当前显示上次已计算的局面（底池 '+study.config.pot+' BB，下注 '+study.config.bet+' BB）；应用并计算后再练此节点。':'';
   if(note.textContent!==message)note.textContent=message;
-  return !!changed.length;
+  return blocked;
 }
 function appendReport(cfg,result,mode){
   const key=JSON.stringify(cfg);
