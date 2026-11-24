@@ -1,6 +1,7 @@
 import {test,expect} from 'bun:test';
 import {cards} from '../src/poker.js';
 import {solveTree} from '../src/solver-tree.js';
+import {solve} from '../src/solver.js';
 import {pathToFileURL} from 'node:url';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -8,11 +9,11 @@ import {join} from 'node:path';
 const source=(await Bun.file(new URL('../public/practice.js',import.meta.url)).text())
   .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href));
 const temp=await mkdtemp(join(tmpdir(),'river-workbench-practice-'));
-let makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice;
+let makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice;
 try {
   const moduleFile=join(temp,'practice.mjs');
   await Bun.write(moduleFile,source);
-  ({makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice}=await import(moduleFile));
+  ({makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
 }
@@ -71,4 +72,60 @@ test('tree drill consumes real multi-action nodes and grades against the best of
   expect(grade.selected.value).toBe(hand.ev[2]);
   expect(grade.loss).toBeCloseTo(Math.max(...hand.ev)-hand.ev[2]);
   expect(normalizePracticeTree(solution.nodes.find(n=>n.terminal))).toBeNull();
+});
+
+
+test('Drills copies and edits a preset independently and replay retains the configuration used',async()=>{
+  const oldDoc=globalThis.document, oldStorage=globalThis.localStorage;
+  class Node{
+    constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.text='';}
+    append(...children){this.children.push(...children);}
+    replaceChildren(...children){this.children=children;}
+    set textContent(text){this.text=text;this.children=[];}
+    get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}
+    setAttribute(k,v){this.attrs[k]=v;}
+    querySelector(tag){return find(this,n=>n.tag===tag);}
+  }
+  const all=(root,match)=>[...(match(root)?[root]:[]),...root.children.flatMap(n=>all(n,match))];
+  const find=(root,match)=>all(root,match)[0];
+  const press=(root,label)=>{const b=find(root,n=>n.tag==='button'&&n.textContent===label);expect(b).toBeDefined();return b.onclick();};
+  const row=(root,name)=>find(root,n=>n.tag==='tr'&&n.children[0]?.textContent===name);
+  const input=(root,value)=>{const n=find(root,n=>n.tag==='input'&&n.maxLength===48&&n.placeholder===undefined);n.value=value;n.oninput();};
+  const set=(root,name,value)=>{const n=find(root,n=>n.attrs['aria-label']===name);n.value=value;n.onchange();};
+  const stored='rw-v02-drill-presets', history='rw-v02-drill-history', head=new Node('head');
+  const original={name:'原预设',street:'river',nodeID:'oop',feedback:'instant',config:{board:'As Kd 7c 4h 2s',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc'}};
+  const mem=new Map([[stored,JSON.stringify([original])]]);
+  let failWrites=false;
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>{if(failWrites)throw Error('quota');mem.set(k,v);}};
+  const json=k=>JSON.parse(mem.get(k));
+  const boot=()=>{const root=new Node('main');const ui=mountPractice(root,{api:async(route,cfg)=>{expect(route).toBe('solve');return solve(cfg);}});return {root,ui};};
+  try{
+    let {root,ui}=boot();ui.open('presets');
+    press(row(root,'原预设'),'复制');
+    input(root,'原预设');press(root,'保存副本');
+    expect(root.textContent).toContain('已有同名预设');
+    expect(json(stored)).toEqual([original]);
+    input(root,'我的副本');set(root,'预设反馈','manual');
+    failWrites=true;press(root,'保存副本');
+    expect(root.textContent).toContain('未保存更改');
+    expect(json(stored)).toEqual([original]);
+    failWrites=false;press(root,'保存副本');
+    const copy={...original,name:'我的副本',feedback:'manual'};
+    expect(json(stored)).toEqual([original,copy]);
+    press(row(root,copy.name),'使用');
+    await press(root,'抽一题');press(root,'过牌');
+    expect(root.textContent).toContain('显示参考答案');
+    expect(json(history)[0].drill).toEqual(copy);
+    ui.open('presets');
+    press(row(root,copy.name),'编辑');input(root,'后来改名');
+    set(root,'预设起始街道','flop');set(root,'预设决策节点','ipFacingBet');set(root,'预设反馈','instant');
+    press(root,'保存修改');
+    expect(json(stored)).toEqual([original,{...copy,name:'后来改名',street:'flop',nodeID:'ipFacingBet',feedback:'instant'}]);
+    ({root,ui}=boot());
+    ui.open('hands');
+    expect(root.textContent).toContain('当时的预设：我的副本 · 河牌 · 手动揭示');
+    expect(root.textContent).not.toContain('后来改名');
+    expect(json(history)[0].drill).toEqual(copy);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
