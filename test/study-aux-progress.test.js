@@ -9,8 +9,12 @@ class Node {
   append(...nodes){this.children.push(...nodes);}
   replaceChildren(...nodes){this.children=nodes;}
   setAttribute(k,v){this.attrs[k]=v;}
-  querySelector(s){return find(this,x=>s==='input'?x.tag==='input':s==='[data-plan-index="'+x.dataset.planIndex+'"]');}
+  querySelector(s){return find(this,x=>s==='input'?x.tag==='input':
+    s==='.study-plan-editor'?x.className==='study-plan-editor':
+    s==='[data-plan-index="'+x.dataset.planIndex+'"]'||s==='[data-plan-edit-index="'+x.dataset.planEditIndex+'"]');}
   focus(){this.focused=true;}
+  select(){this.selected=true;}
+  click(){this.onclick?.();}
 }
 function find(root,predicate){return predicate(root)?root:root.children.map(c=>find(c,predicate)).find(Boolean);}
 const named=(root,title)=>find(root,n=>n.tag==='button'&&n.textContent===title);
@@ -42,6 +46,43 @@ test('plans preserve legacy entries, update progress and recover focus across a 
   const input=find(restored,n=>n.attrs['aria-label']==='计划项目');
   input.value='新任务';find(restored,n=>n.tag==='form').onsubmit({preventDefault(){}});
   expect(JSON.parse(t.storage.get(key)).map(x=>[x.text,x.done])).toEqual([['新任务',false],['旧计划',true]]);
+});
+
+test('completed plans can be renamed in place; failed save or Escape never mutates the original',()=>{
+  const key='rw-v3-study-plans',old=[{text:'已完成的A',done:true,tag:'preserve'},{text:'尚未完成的B',done:false}];
+  const t=mount({[key]:old}),root=t.e('main');t.renderLocalPlans(root);
+  const item=(label)=>find(root,n=>n.attrs['aria-label']===label);
+  named(root,'已完成').onclick();
+  item('编辑 已完成的A').click();
+  const editor=root.querySelector('.study-plan-editor'),input=item('编辑计划项目');
+  expect(input.focused).toBe(true);expect(input.selected).toBe(true);
+  input.value='  ';
+  const event={preventDefault(){},stopPropagation(){}};
+  editor.onsubmit(event);
+  expect(root.textContent).toContain('计划项目不能为空');
+  input.value=' 修改后的A ';
+  const working=t.localStorage.setItem;t.localStorage.setItem=()=>{throw Error('quota');};
+  editor.onsubmit(event);
+  expect(input.value).toBe(' 修改后的A ');expect(root.textContent).toContain('无法保存计划');
+  expect(JSON.parse(t.storage.get(key))).toEqual(old);
+  editor.onkeydown({...event,key:'Escape',isComposing:true});
+  expect(root.querySelector('.study-plan-editor')).toBe(editor);
+  editor.onkeydown({...event,key:'Escape'});
+  expect(item('编辑 已完成的A').focused).toBe(true);
+  expect(root.textContent).not.toContain('无法保存计划');
+  t.localStorage.setItem=working;
+  item('编辑 已完成的A').click();
+  item('编辑计划项目').value=' 修改后的A ';
+  root.querySelector('.study-plan-editor').onsubmit(event);
+  expect(JSON.parse(t.storage.get(key))).toEqual([{...old[0],text:'修改后的A'},old[1]]);
+  expect(item('编辑 修改后的A').focused).toBe(true);
+  expect(named(root,'已完成').attrs['aria-pressed']).toBe('true');
+  expect(root.textContent).toContain('1 / 2 项已完成');
+  expect(root.textContent).toContain('计划项目已保存');
+  const restored=mount({[key]:JSON.parse(t.storage.get(key))}),fresh=restored.e('main');
+  restored.renderLocalPlans(fresh);
+  expect(fresh.textContent).toContain('修改后的A');
+  expect(fresh.textContent).toContain('1 / 2 项已完成');
 });
 
 test('weekly completion is an explicit local toggle and is reloaded from the same week',()=>{

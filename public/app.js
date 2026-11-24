@@ -859,7 +859,7 @@ function renderLocalPlans(pane){
     if(!writeStudyProgress(planKey,next)){note.textContent='无法保存计划。请检查浏览器的本地存储权限。';return false;}
     plans.splice(0,plans.length,...next);note.textContent='';return true;
   }
-  function redraw(focusIndex=-1){
+  function redraw(focusIndex=-1,focusControl='checkbox'){
     const rows=plans.map((item,index)=>({item,index})).filter(({item})=>item&&typeof item.text==='string');
     const done=rows.filter(({item})=>item.done===true).length;
     meter.max=rows.length||1;meter.value=done;count.textContent=done+' / '+rows.length+' 项已完成';
@@ -874,12 +874,43 @@ function renderLocalPlans(pane){
       };
       const remove=btn('删除',()=>{if(persist(plans.filter((_,i)=>i!==index)))redraw(index);});
       remove.setAttribute('aria-label','删除 '+item.text);
-      row.append(lbl,remove);return row;
+      const edit=btn('编辑',()=>{
+        if(list.querySelector('.study-plan-editor')){
+          redraw(index,'edit');
+          list.querySelector('[data-plan-edit-index="'+index+'"]')?.click();
+          return;
+        }
+        const editor=e('form',null,'study-plan-editor'),title=e('input'),save=e('button','保存','primary');
+        const discard=()=>{note.textContent='';redraw(index,'edit');};
+        const cancel=btn('取消',discard);
+        title.required=true;title.maxLength=100;title.value=item.text;
+        title.setAttribute('aria-label','编辑计划项目');
+        save.type='submit';cancel.type='button';
+        editor.append(title,flex('study-plan-controls',save,cancel));
+        editor.onkeydown=event=>{
+          if(event.key!=='Escape'||event.isComposing)return;
+          event.preventDefault();event.stopPropagation();discard();
+        };
+        editor.onsubmit=event=>{
+          event.preventDefault();
+          const text=title.value.trim();
+          if(!text){note.textContent='计划项目不能为空。';title.focus();return;}
+          if(text===item.text){discard();return;}
+          const next=plans.map((p,i)=>i===index?{...item,text}:p);
+          if(persist(next)){redraw(index,'edit');note.textContent='计划项目已保存。';}
+          else title.focus();
+        };
+        note.textContent='';
+        row.replaceChildren(editor);title.focus();title.select();
+      });
+      edit.setAttribute('aria-label','编辑 '+item.text);edit.dataset.planEditIndex=String(index);
+      row.append(lbl,flex('study-plan-controls',edit,remove));return row;
     }));
     empty.hidden=visible.length>0;
     empty.textContent=rows.length?'当前筛选没有研究项目。':'尚未添加研究项目。可先添加一项自己的练习。';
     if(focusIndex>=0){
-      const target=list.querySelector('[data-plan-index="'+focusIndex+'"]')??list.querySelector('input')??filterButtons[['all','pending','complete'].indexOf(planFilter)];
+      const attr=focusControl==='edit'?'data-plan-edit-index':'data-plan-index';
+      const target=list.querySelector('['+attr+'="'+focusIndex+'"]')??list.querySelector('input')??filterButtons[['all','pending','complete'].indexOf(planFilter)];
       target.focus();
     }
   }
