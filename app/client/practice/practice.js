@@ -188,6 +188,10 @@ ${PRACTICE_STATS_CSS}
   .rw-p-presets-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .rw-p-presets-actions button{min-height:44px;white-space:normal}
 }
+.rw-p-presets-port label,.rw-p-presets-port textarea{display:block;width:100%;min-width:0}
+.rw-p-presets-port textarea{box-sizing:border-box;resize:vertical;font-size:16px}
+.rw-p-presets-port input[type=file]{max-width:100%;white-space:normal}
+.rw-p-presets-port :is(textarea,input,button){scroll-margin-top:94px}
 .rw-p-presets-editor input,.rw-p-presets-list button,.rw-p-presets-create{scroll-margin-top:94px}
 /* Saved rounds: full-width list below the global Practice menu. */
 .rw-p-layout[data-practice-view=sessions]{grid-template-columns:minmax(0,1fr);gap:10px}
@@ -687,6 +691,82 @@ export function resolveRiverStudyNode(origin,solution){
     !['oop','ip'].every(k=>s[k]===c[k].trim()))return null;
   return Array.isArray(solution.nodes)?solution.nodes.find(n=>n.id===origin.nodeId)??null:null;
 }
+const drillFileType='river-workbench/drill-presets';
+const drillFileLimit=96*1024;
+const drillPresetLimit=24;
+const drillConfigKeys=['board','pot','stack','bet','oop','ip','position','samples','iterations','lock'];
+const ownFields=(obj,fields)=>obj&&typeof obj==='object'&&!Array.isArray(obj)&&Object.keys(obj).every(key=>fields.includes(key));
+function normalizeDrillPreset(raw,{exporting=false}={}){
+  if(!ownFields(raw,exporting?Object.keys(raw??{}):['name','street','nodeID','feedback','config']))throw Error('预设字段不受支持。');
+  const {street,nodeID,feedback}=raw;
+  const name=typeof raw.name==='string'?raw.name.trim():'';
+  if(!name||name.length>48||/[\u0000-\u001F\u007F]/.test(name)||!order.includes(street)||
+    typeof nodeID!=='string'||!Object.hasOwn(nodeTitles,nodeID)||!['instant','manual'].includes(feedback))throw Error('预设名称、街道、节点或反馈模式不合法。');
+  const c=raw.config;
+  if(!ownFields(c,exporting?Object.keys(c??{}):drillConfigKeys)||typeof c.board!=='string'||c.board.length>100)throw Error('局面字段或公共牌不合法。');
+  const board=cards(c.board);
+  if(![0,3,4,5].includes(board.length))throw Error('公共牌须为零张或 3 至 5 张不同的牌。');
+  const pot=exporting?Number(c.pot):c.pot, stack=exporting?Number(c.stack):c.stack, bet=exporting?Number(c.bet):c.bet;
+  const position=c.position??'BTN';
+  const samples=c.samples==null?64:exporting?Number(c.samples):c.samples;
+  const iterations=c.iterations==null?1600:exporting?Number(c.iterations):c.iterations;
+  if(![pot,stack,bet].every(validMoney)||bet>stack||!['UTG','HJ','CO','BTN','SB','BB'].includes(position)||
+    !Number.isInteger(samples)||samples<16||samples>128||!validIterations(iterations))throw Error('底池、筹码、下注、位置或计算参数不在支持范围。');
+  let lock=null;
+  if(c.lock!=null){
+    if(!ownFields(c.lock,['node','freq'])||typeof c.lock.node!=='string'||!Object.hasOwn(nodeTitles,c.lock.node)||!Number.isFinite(c.lock.freq)||c.lock.freq<0||c.lock.freq>1)
+      throw Error('动作锁参数不合法。');
+    lock={node:c.lock.node,freq:c.lock.freq};
+  }
+  function range(input){
+    if(!validRange(input))throw Error('双方范围须为非空的牌型或组合文本。');
+    const tokens=input.trim().split(/[\s,;]+/);
+    // The recipe format caps both text and expansion work, including repeated wildcards.
+    if(tokens.length>1400||tokens.reduce((n,t)=>n+(t.startsWith('*')?1326:t.includes('+')?78:12),0)>18000)
+      throw Error('范围项过多。');
+    return tokens.join(', ');
+  }
+  const oop=range(c.oop), ip=range(c.ip);
+  const blocking=board.slice(0,nCards[street]);
+  const a=parseRange(oop,blocking), b=parseRange(ip,blocking);
+  if(!a.some(x=>b.some(y=>x.a!==y.a&&x.a!==y.b&&x.b!==y.a&&x.b!==y.b)))
+    throw Error('移除已发公共牌后，没有互不冲突的双方组合。');
+  return {name,street,nodeID,feedback,config:{board:board.map(i=>deck[i]).join(' '),pot,stack,bet,oop,ip,position,samples,iterations,lock}};
+}
+const drillRecipeKey=p=>JSON.stringify([p.street,p.nodeID,p.feedback,p.config]);
+const drillBytes=s=>new TextEncoder().encode(s).length;
+export function writeDrillPresets(current){
+  if(!Array.isArray(current)||!current.length||current.length>drillPresetLimit)throw Error('没有可导出的本机预设，或超出 24 个上限。');
+  const presets=current.map(p=>normalizeDrillPreset(p,{exporting:true}));
+  const json=JSON.stringify({format:drillFileType,version:1,presets},null,2);
+  if(drillBytes(json)>drillFileLimit)throw Error('JSON 文件超过 96 KiB，请减少预设或缩短范围。');
+  return json;
+}
+export function prepareDrillImport(json,current){
+  if(typeof json!=='string'||!json.trim())throw Error('请选择文件或粘贴本地预设 JSON。');
+  if(drillBytes(json)>drillFileLimit)throw Error('JSON 文件超过 96 KiB。');
+  let payload;
+  try{payload=JSON.parse(json);}catch{throw Error('不是有效的 JSON 文件。');}
+  if(!ownFields(payload,['format','version','presets'])||payload.format!==drillFileType||payload.version!==1||
+    !Array.isArray(payload.presets)||!payload.presets.length||payload.presets.length>drillPresetLimit)
+    throw Error('仅支持 River Workbench 本地 v1 预设 JSON（1–24 个），不支持第三方文件。');
+  // Parse the whole file before yielding any additions. No partially valid file can overwrite or write.
+  const valid=payload.presets.map((p,i)=>{
+    try{return normalizeDrillPreset(p);}catch(err){throw Error('第 '+(i+1)+' 个预设：'+err.message);}
+  });
+  const names=new Set(current.map(p=>p.name)), keys=new Set();
+  for(const p of current)try{keys.add(drillRecipeKey(normalizeDrillPreset(p,{exporting:true})));}catch{/* existing local recipes are never changed */}
+  const added=[];
+  let duplicates=0, sameName=0, noRoom=0;
+  for(const p of valid){
+    const key=drillRecipeKey(p);
+    if(keys.has(key)){duplicates++;continue;}
+    if(names.has(p.name)){sameName++;continue;}
+    if(current.length+added.length>=drillPresetLimit){noRoom++;continue;}
+    names.add(p.name);keys.add(key);added.push(p);
+  }
+  return {added,duplicates,sameName,noRoom};
+}
 const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
 export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key]}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
@@ -695,10 +775,10 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangeResultTab='hands',rangeUtility=null;
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
-  let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null;
+  let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null,drillImport=null,drillImportFocus='',drillNotice='';
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
-  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=null;presetReturnFocus=null;}mode=next;render();}
+  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}mode=next;render();}
   function navigate(next){if(onNavigate)onNavigate(next);else open(next);}
   const pickNode=(result,id)=>result?.nodes.find(n=>n.id===id);
   function currentOptions(){
@@ -872,7 +952,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         if(!presets.some(other=>other.name===draft.name))break;
       }
     }
-    presetDelete=null;presetEditorFocus=true;presetDraft={source:p.name,kind:copy?'copy':'edit',data:draft};
+    presetDelete=drillImport=null;presetEditorFocus=true;presetDraft={source:p.name,kind:copy?'copy':'edit',data:draft};
     error='';render();
   }
   function movePreset(p,delta){
@@ -902,7 +982,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const nextName=name.value.trim(), isNew=kind!=='edit';
       if(!nextName||nextName.length>48){error='请输入 1 到 48 个字符的预设名称。';presetEditorFocus=true;render();return;}
       if(presets.some(p=>p.name===nextName&&(isNew||p.name!==source))){error='已有同名预设，请换一个名称。';presetEditorFocus=true;render();return;}
-      if(isNew&&presets.length>=24){error='已达 24 个预设上限，未创建预设。';presetEditorFocus=true;render();return;}
+      if(isNew&&presets.length>=drillPresetLimit){error='已达 24 个预设上限，未创建预设。';presetEditorFocus=true;render();return;}
       const next={...data,name:nextName};
       const updated=isNew?[...presets,next]:presets.map(p=>p.name===source?next:p);
       if(!updatePresets(updated)){presetEditorFocus=true;render();return;}
@@ -915,6 +995,57 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       btn('取消',cancel));
     editor.append(row,actions);return {editor,name};
   }
+  function renderDrillImport(){
+    const entry=drillImport;
+    const editor=e('section',null,'rw-p-presets-editor rw-p-presets-port');
+    editor.setAttribute('aria-label','导入本地训练预设');
+    const text=e('textarea');text.value=entry.text;text.rows=5;text.maxLength=drillFileLimit;
+    const file=e('input');file.type='file';file.accept='.json,application/json';
+    text.setAttribute('aria-label','或粘贴预设 JSON');file.setAttribute('aria-label','本地 JSON 文件');
+    const status=e('p',entry.error??'','rw-p-note');status.setAttribute('role','status');
+    const report=message=>{status.textContent=entry.error=message;};
+    const cancel=()=>{drillImport=null;drillImportFocus='open';render();};
+    editor.onkeydown=event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();cancel();}};
+    let revision=0, reading=false;
+    const view=entry.view={};
+    function currentRead(token){return token===revision&&drillImport===entry&&entry.view===view;}
+    const apply=btn('添加训练预设',()=>{
+      if(reading)return;
+      try{
+        let live;
+        try{
+          live=JSON.parse(localStorage.getItem(presetKey)??'[]');
+          if(!Array.isArray(live)||live.some(p=>!p||typeof p.name!=='string'))throw Error();
+        }catch{throw Error('无法读取现有预设，未添加或覆盖任何内容。');}
+        const {added,duplicates,sameName,noRoom}=prepareDrillImport(text.value,live);
+        if(added.length&&!updatePresets([...live,...added])){report(error);return;}
+        if(!added.length)presets=live;
+        error='';
+        drillNotice='添加 '+added.length+' 个；跳过 '+duplicates+' 个重复内容、'+sameName+' 个同名、'+noRoom+' 个超出容量。';
+        if(added.length)presetFilter='all';
+        drillImport=null;drillImportFocus='open';render();
+      }catch(err){report(err.message);}
+    },'rw-cta');
+    text.oninput=()=>{entry.text=text.value;revision++;reading=apply.disabled=false;report('');};
+    file.onchange=async()=>{
+      const selected=file.files?.[0];
+      if(!selected)return;
+      const token=++revision;
+      text.value=entry.text='';
+      if(selected.size>drillFileLimit){reading=apply.disabled=false;report('JSON 文件超过 96 KiB。');return;}
+      reading=apply.disabled=true;report('正在读取本地文件…');
+      try{
+        const json=await selected.text();
+        if(!currentRead(token))return;
+        text.value=entry.text=json;report('已读取文件，尚未添加预设。');
+      }catch{if(currentRead(token))report('无法读取本地 JSON 文件。');}
+      finally{if(currentRead(token))reading=apply.disabled=false;}
+    };
+    const buttons=e('div',null,'rw-p-row');buttons.append(apply,btn('取消导入',cancel));
+    editor.append(e('h3','导入本地训练预设'),e('p','只接收 River Workbench 导出的 v1 JSON。添加时跳过重复或同名项，不覆盖已有预设。','rw-p-note'),
+      wrap('本地 JSON 文件',file),wrap('或粘贴预设 JSON',text),buttons,status);
+    return {editor,text};
+  }
   function renderPresets(){
     const header=e('header',null,'rw-p-presets-header');
     const headerActions=e('div',null,'rw-p-row');
@@ -923,17 +1054,30 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       control.setAttribute('aria-label',label);control.title=label;
       control.append(e('span',label));return control;
     }
-    const unavailable=iconButton('Import drill · 导入',()=>{},'rw-p-presets-import');
-    unavailable.disabled=true;unavailable.title='本地工作台目前不接收第三方预设文件。';
-    const create=iconButton('Create new Drill · 新建',()=>createPreset(),'rw-cta rw-p-presets-create');
-    headerActions.append(create,unavailable);
+    const importing=iconButton('Import drill · 导入',()=>{
+      presetTab='personal';presetDraft=presetDelete=null;rearrangePresets=false;error=drillNotice='';
+      drillImport={text:'',error:''};drillImportFocus='text';render();
+    },'rw-p-presets-import');
+    importing.setAttribute('aria-expanded',String(Boolean(drillImport)));
+    const create=iconButton('Create new Drill · 新建',()=>{drillImport=null;drillNotice='';createPreset();},'rw-cta rw-p-presets-create');
+    const exporting=btn('导出本地预设',()=>{
+      try{
+        const json=writeDrillPresets(presets);
+        const a=e('a'),url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+        a.href=url;a.download='river-workbench-drill-presets-v1.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
+        drillNotice='已生成本地预设 JSON，不含历史、评分或牌谱。';error='';
+      }catch(err){error=err.message;drillNotice='';}
+      drillImportFocus='export';render();
+    });
+    exporting.disabled=presets.length===0;
+    headerActions.append(create,importing,exporting);
     const returnFocus=presetReturnFocus;presetReturnFocus=null;let targetFocus=create;
     header.append(e('h2','Drills'),headerActions);
     const bar=e('div',null,'rw-p-presets-bar');
     const tabs=e('div',null,'rw-p-row');tabs.setAttribute('aria-label','训练预设来源');
     const sources=[['personal','My Drills']];
     for(const [id,label] of sources){
-      const tab=btn(label,()=>{presetTab=id;presetDraft=presetDelete=null;rearrangePresets=false;error='';render();});
+      const tab=btn(label,()=>{presetTab=id;presetDraft=presetDelete=drillImport=null;rearrangePresets=false;error=drillNotice='';render();});
       tab.setAttribute('aria-pressed',String(presetTab===id));tabs.append(tab);
     }
     {
@@ -944,6 +1088,13 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       bar.append(filters,tabs,arrange);
     }
     body.append(header,bar);
+    if(drillNotice){const note=e('p',drillNotice,'rw-p-note');note.setAttribute('role','status');body.append(note);}
+    if(drillImport){
+      const {editor,text}=renderDrillImport();body.append(editor);
+      if(drillImportFocus==='text')text.focus?.();
+    }else if(drillImportFocus==='open')importing.focus?.();
+    if(drillImportFocus==='export')exporting.focus?.();
+    drillImportFocus='';
     if(presetDraft){
       const {editor,name}=renderPresetEditor();
       body.append(editor);

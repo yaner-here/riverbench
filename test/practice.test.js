@@ -10,11 +10,11 @@ import {join} from 'node:path';
 const source=(await Bun.file(new URL('../app/client/practice/practice.js',import.meta.url)).text())
   .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href));
 const temp=await mkdtemp(join(tmpdir(),'river-workbench-practice-'));
-let makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
+let writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
 try {
   const moduleFile=join(temp,'practice.mjs');
   await Bun.write(moduleFile,source);
-  ({makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
+  ({writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
 }
@@ -154,7 +154,8 @@ test('Drills separates source and type empty states and never replaces or reorde
     const ui=mountPractice(root,{api:()=>{throw Error('Preset management must not invoke a solver');}});
     ui.open('presets');
     expect(root.textContent).toContain('还没有保存的训练');
-    expect(find(root,n=>n.tag==='button'&&n.textContent==='Import drill · 导入').disabled).toBe(true);
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='Import drill · 导入').disabled).toBeUndefined();
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='导出本地预设').disabled).toBe(true);
     press(root,'Create new Drill · 新建');input(root,'翻牌');set(root,'预设起始街道','flop');
     press(root,'保存训练');expect(names()).toEqual(['翻牌']);expect(saved()[0].street).toBe('flop');
     press(root,'Create new Drill · 新建');input(root,'翻牌');press(root,'保存训练');
@@ -215,6 +216,72 @@ test('Drills opens the current Trainer setup, cancels unsaved edits, and restore
     const css=find(head,n=>n.id==='rw-practice-style').textContent;
     expect(css).toMatch(/\.rw-p-presets-list tbody tr\{display:grid/);
     expect(css).toMatch(/\.rw-p-presets-actions button\{min-height:44px/);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+const portableDrill=(name='训练',overrides={})=>({
+  name,street:'river',nodeID:'oop',feedback:'instant',
+  config:{board:'As Kd 7c 4h 2s',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc',...overrides}
+});
+test('Drills v1 exports only recipe fields and enforces JSON version, bytes and solver bounds on import',()=>{
+  const drill=portableDrill('河牌课程',{privatePlayer:'HERO-SECRET',samples:32});
+  const json=writeDrillPresets([{...drill,handID:'private-id',history:['private-history']}]);
+  expect(json).not.toMatch(/HERO-SECRET|private-id|private-history/);
+  const {added}=prepareDrillImport(json,[]);
+  expect(added).toEqual([{...drill,config:{...portableDrill().config,samples:32,position:'BTN',lock:null}}]);
+  expect(prepareDrillImport(json,[drill])).toEqual({added:[],duplicates:1,sameName:0,noRoom:0});
+  const edit=JSON.parse(json);
+  expect(()=>prepareDrillImport(JSON.stringify({...edit,version:2}),[])).toThrow('本地 v1');
+  expect(()=>prepareDrillImport('字'.repeat(33000),[])).toThrow('96 KiB');
+  for(const [key,value] of [['pot','12'],['pot',0],['stack',5],['bet',26],['iterations',10001],['samples',129],
+    ['board','As As 7c'],['oop','AsKd'],['ip','AhAc'],['lock',{node:['oop'],freq:.5}],['state','rogue']]){
+    const bad=structuredClone(edit);bad.presets[0].config[key]=value;
+    expect(()=>prepareDrillImport(JSON.stringify(bad),[])).toThrow('第 1 个预设');
+  }
+  const attack=structuredClone(edit);attack.presets[0].nodeID=['oop'];
+  expect(()=>prepareDrillImport(JSON.stringify(attack),[])).toThrow('节点');
+  expect(()=>prepareDrillImport(JSON.stringify({...edit,presets:Array(25).fill(edit.presets[0])}),[])).toThrow('1–24');
+});
+test('Drills preview has separate duplicate, name collision, capacity and invalid-file results',()=>{
+  const existing=portableDrill('原设置');
+  const file=writeDrillPresets([portableDrill('改名的重复'),portableDrill('原设置',{pot:13}),portableDrill('附加',{pot:14})]);
+  expect(prepareDrillImport(file,[existing])).toMatchObject({duplicates:1,sameName:1,noRoom:0,added:[{name:'附加'}]});
+  const full=[existing,...Array.from({length:23},(_,i)=>portableDrill('预设'+i,{pot:25+i}))];
+  expect(prepareDrillImport(file,full)).toEqual({duplicates:1,sameName:1,noRoom:1,added:[]});
+  const invalid=JSON.parse(file);invalid.presets.at(-1).config.stack=0;
+  expect(()=>prepareDrillImport(JSON.stringify(invalid),[existing])).toThrow('第 3 个预设');
+});
+test('Drills paste imports additively against latest storage, keeps prior history and ignores stale reads',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),root=new Node('main'),key='rw-v02-drill-presets',history='rw-v02-drill-history';
+  const keep=portableDrill('保留'), added=portableDrill('导入',{pot:14});
+  const mem=new Map([[key,JSON.stringify([keep])],[history,'["fake-history"]']]);
+  let writes=0, allowWrites=false;
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>{if(!allowWrites)throw Error('storage unavailable');writes++;mem.set(k,v);}};
+  try{
+    const ui=mountPractice(root,{api:()=>{throw Error('Preset I/O must not invoke a solver');}});ui.open('presets');
+    press(root,'Import drill · 导入');
+    const draft=find(root,n=>n.tag==='textarea');const file=find(root,n=>n.type==='file');
+    expect(draft.focused).toBe(true);
+    let resolve;
+    file.files=[{size:13,text:()=>new Promise(done=>{resolve=done;})}];
+    const pending=file.onchange();
+    draft.value=writeDrillPresets([added]);draft.oninput();
+    resolve('wrong old content');await pending;
+    expect(draft.value).toContain('"name": "导入"');
+    press(root,'添加训练预设');expect(root.textContent).toContain('未保存更改');expect(writes).toBe(0);
+    const savedFromSecondTab=portableDrill('其他窗口保存',{pot:20});
+    mem.set(key,JSON.stringify([keep,savedFromSecondTab]));
+    allowWrites=true;
+    press(root,'添加训练预设');expect(root.textContent).toContain('添加 1 个');
+    expect(find(root,n=>n.attrs['aria-label']==='Import drill · 导入').focused).toBe(true);
+    expect(JSON.parse(mem.get(key)).map(p=>p.name)).toEqual(['保留','其他窗口保存','导入']);
+    expect(mem.get(history)).toBe('["fake-history"]');expect(writes).toBe(1);
+    press(root,'Import drill · 导入');const invalid=find(root,n=>n.tag==='textarea');
+    invalid.value='{"version":0}';invalid.oninput();press(root,'添加训练预设');
+    expect(root.textContent).toContain('本地 v1');expect(writes).toBe(1);
+    press(root,'取消导入');expect(find(root,n=>n.tag==='textarea')).toBeUndefined();
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 
