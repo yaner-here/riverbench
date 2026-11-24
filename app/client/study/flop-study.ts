@@ -21,14 +21,16 @@ type PublicNode = {
 type Sample = {
   root: string;
   nodes: PublicNode[];
-  cfg: { oop: string; ip: string; turnBets: number[] };
+  cfg: { oop: string; ip: string; turnBets: number[]; riverBets: number[] };
   cacheHit?: boolean;
   fullNodeCount: number;
   iterations: number;
   nashConv: number;
 };
 
-type SampleApi = (route: 'solve-flop-sample', body: { variant?: 'turn-bet' }) => Promise<Sample>;
+type Variant = 'turn-bet' | 'turn-river-bet';
+
+type SampleApi = (route: 'solve-flop-sample', body: { variant?: Variant }) => Promise<Sample>;
 
 const labels={flop:'翻牌',turn:'转牌',river:'河牌'};
 const suits={s:'♠',h:'♥',d:'♦',c:'♣'};
@@ -51,8 +53,9 @@ export function mountFlopStudy(host:HTMLElement,{api}:{api:SampleApi}){
   let index=new Map<string,PublicNode>(),path:string[]=[];
   const message=e('p','尚未求解。','status');message.setAttribute('role','status');
   const surface=e('div');
-  const load=async (variant?:'turn-bet')=>{
-    solve.disabled=solveTurn.disabled=true;
+  const load=async (variant?:Variant)=>{
+    if(solve.disabled)return;
+    solve.disabled=solveTurn.disabled=solveBoth.disabled=true;
     message.textContent='正在本机求解标准牌堆…';message.classList.remove('bad');
     try{
       const result=await api('solve-flop-sample',variant?{variant}:{});
@@ -62,13 +65,14 @@ export function mountFlopStudy(host:HTMLElement,{api}:{api:SampleApi}){
       message.textContent=(result.cacheHit?'命中本机缓存':'本次本机求解')+' · '+result.fullNodeCount.toLocaleString()+' 个完整树节点 · '+result.iterations+' 次迭代 · NashConv '+bb(result.nashConv);
     }catch(err){
       message.textContent='没有拿到新解：'+(err instanceof Error?err.message:String(err))+(solution?'。仍显示上一次成功结果。':'。');message.classList.add('bad');
-    }finally{solve.disabled=solveTurn.disabled=false;}
+    }finally{solve.disabled=solveTurn.disabled=solveBoth.disabled=false;}
   };
   const solve=button('求解三街示例 · 河牌下注',()=>load(),'primary');
   const solveTurn=button('求解三街示例 · 转牌下注',()=>load('turn-bet'));
+  const solveBoth=button('求解三街示例 · 转河双街下注',()=>load('turn-river-bet'));
   host.append(box('panel detail-pad',e('p','STUDY / THREE-STREET CFR SAMPLE','eyebrow'),e('h2','翻牌 → 转牌 → 河牌联合求解示例'),
-    e('p','固定双人范围与公开示范牌线。标准牌堆参与求解，但界面只展示一张转牌、一张河牌，保留它们在原树中的真实条件频率。翻牌只可过牌；两个示例分别在转牌开放 4 BB 下注或在河牌开放 5 BB 下注，另一街只可过牌。此处不能自定义，请勿将误差外推至其他牌局。','muted'),
-    box('toolbar',solve,solveTurn),message,surface));
+    e('p','固定双人范围与公开示范牌线。标准牌堆参与求解，但界面只展示一张转牌、一张河牌，保留它们在原树中的真实条件频率。翻牌只可过牌；转牌下注 4 BB、河牌下注 5 BB，可分别开启或同时开启，不允许加注。双街示例仅迭代 35 次，不是高精度解；NashConv 只对应当前固定范围与下注树。此处不能自定义。','muted'),
+    box('toolbar',solve,solveTurn,solveBoth),message,surface));
 
   function render(){
     const current=solution,n=index.get(path[path.length-1]);
@@ -100,7 +104,7 @@ export function mountFlopStudy(host:HTMLElement,{api}:{api:SampleApi}){
       t.append(h,b);
       return box('scroll',t);
     }
-    const chosen=e('p',current.cfg.turnBets.length?'当前解：转牌下注 4 BB，河牌过牌。':'当前解：转牌过牌，河牌下注 5 BB。','muted');
+    const chosen=e('p','当前解：转牌'+(current.cfg.turnBets.length?'下注 4 BB':'过牌')+'，河牌'+(current.cfg.riverBets.length?'下注 5 BB':'过牌')+'。','muted');
     surface.replaceChildren(heading,cb,pot,ranges,chosen,box('toolbar',back,home),...(path.length>1?[steps]:[]),
       controls,n.kind==='decision'?table(n):n.kind==='chance'?dealers(n):terminal(n));
   }

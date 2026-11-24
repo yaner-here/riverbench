@@ -8,11 +8,15 @@ export const flopSampleConfig=Object.freeze({
 export const flopTurnBetSampleConfig=Object.freeze({
   ...flopSampleConfig,turnBets:Object.freeze([4]),riverBets:Object.freeze([]),
 });
+const flopTurnRiverSampleConfig=Object.freeze({
+  ...flopSampleConfig,turnBets:Object.freeze([4]),iterations:35,
+});
 const route=Object.freeze(['3c','Qd']);
 export function requireFixedFlopSample(body){
   const keys=Object.keys(body);
   if(keys.length===0)return flopSampleConfig;
   if(keys.length===1&&keys[0]==='variant'&&body.variant==='turn-bet')return flopTurnBetSampleConfig;
+  if(keys.length===1&&keys[0]==='variant'&&body.variant==='turn-river-bet')return flopTurnRiverSampleConfig;
   throw Error('仅支持内置示例，不接受自定义范围、下注、牌面或候选牌堆。');
 }
 
@@ -20,7 +24,7 @@ export function solveFlopStudySample(cfg){
   // Solve standard full chance, not the shown runout alone. The API response
   // contains only the selected view branches, so it need not serialize the
   // other thousands of branches or pretend the displayed deal has probability 1.
-  const {nodes:full,...meta}=solveFlop(cfg);
+  const {nodes:full,...meta}=solveFlop(cfg,{expandedTree:cfg===flopTurnRiverSampleConfig});
   const tree=new Map(full.map(n=>[n.id,n])),nodes=[];
   function pick(id){
     const node=tree.get(id);

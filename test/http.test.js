@@ -316,7 +316,7 @@ test('fixed three-street study endpoint solves a standard deck, caches the proje
     const post=(data,headers={})=>fetch(app.url+'/api/solve-flop-sample',{
       method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify(data),
     });
-    for(const bad of [{runoutDeck:[1,2]},{board:'As Kd 7c'},{iterations:2000},{flopBets:[100]},{variant:'turn'},{variant:'turn-bet',turnBets:[20]},[]]){
+    for(const bad of [{runoutDeck:[1,2]},{board:'As Kd 7c'},{iterations:2000},{flopBets:[100]},{variant:'turn'},{variant:'turn-bet',turnBets:[20]},{variant:'turn-river-bet',expandedTree:true},{variant:'turn-river-bet',iterations:36},[]]){
       const response=await post(bad);
       expect(response.status).toBe(400);
     }
@@ -371,6 +371,30 @@ test('fixed three-street study endpoint solves a standard deck, caches the proje
     const actions=against.hands.find(h=>h.combo==='QsQh').ev;
     expect(actions[0]).toBeCloseTo(-5,10);
     expect(actions[1]).toBeCloseTo(9*(2-42)/44,10);
+    const bothResponse=await post({variant:'turn-river-bet'});
+    expect(bothResponse.status).toBe(200);
+    const both=await bothResponse.json();
+    expect(both).toMatchObject({cacheHit:false,fullNodeCount:63948,iterations:35,matchups:4,
+      legalRunoutsPerMatchup:{min:1980,max:1980},displayedRunout:['3c','Qd'],
+      cfg:{flopBets:[],turnBets:[4],riverBets:[5]}});
+    expect(both.nodes).toHaveLength(39);
+    expect(both.nashConv).toBeCloseTo(0.7154637,6);
+    by.clear();
+    for(const n of both.nodes)by.set(n.id,n);
+    const follow=(...keys)=>keys.reduce(move,by.get(both.root));
+    const bothCall=follow('check','check','deal:3c','bet:4','call');
+    expect(bothCall).toMatchObject({kind:'chance',pot:18,stack:21,invested:[4,4],cardsInTree:48});
+    expect(bothCall.actions[0].frequency).toBeCloseTo(1/44,10);
+    const bothRiver=move(move(bothCall,'deal:Qd'),'bet:5');
+    expect(bothRiver).toMatchObject({street:'river',actor:1,pot:18,stack:21,invested:[9,4]});
+    for(const [combo,callEV] of [['KsKh',-14],['QsQh',14]]){
+      const hand=bothRiver.hands.find(h=>h.combo===combo);
+      expect(hand.ev[0]).toBeCloseTo(-9,10);
+      expect(hand.ev[1]).toBeCloseTo(callEV,10);
+    }
+    expect(move(bothRiver,'call')).toMatchObject({terminal:'showdown',invested:[9,9]});
+    const checked=follow('check','check','deal:3c','check','check','deal:Qd');
+    expect(checked).toMatchObject({street:'river',pot:10,stack:25,invested:[0,0]});
     const html=await (await fetch(app.url+'/study/study')).text();
     expect(html).toContain('内置示例 · 三街联合求解');
     const sampleAsset='/assets/app/client/study/flop-study.ts';
@@ -397,6 +421,9 @@ test('fixed three-street study endpoint solves a standard deck, caches the proje
     expect((await fetch(app.url+'/assets/app/client/navigation.tsx')).status).toBe(404);
     expect(await (await post({})).json()).toEqual({...r,cacheHit:true});
     expect(await (await post({variant:'turn-bet'})).json()).toEqual({...u,cacheHit:true});
+    expect(await (await post({variant:'turn-river-bet'})).json()).toEqual({...both,cacheHit:true});
+    expect((await post({variant:'turn-river-bet',expandedTree:true})).status).toBe(400);
+
   }finally{
     if(app)await app.stop();
     await rm(tmp,{recursive:true,force:true});
