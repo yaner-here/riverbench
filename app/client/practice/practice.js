@@ -81,10 +81,9 @@ export function summarizePractice(rows){
     const key=JSON.stringify([r.street,r.action]);
     const g=groups.get(key)??{street:r.street,action:r.action,count:0,solverCount:0,solverLoss:0,approxCount:0,approxLoss:0};
     g.count++;
-    if(Number.isFinite(r.loss)&&r.loss>=0){
-      if(r.street==='river'&&r.model==='河牌 CFR'){g.solverCount++;g.solverLoss+=r.loss;}
-      else if(order.includes(r.street)&&r.street!=='river'){g.approxCount++;g.approxLoss+=r.loss;}
-    }
+    const kind=decisionKind(r);
+    if(kind==='cfr'){g.solverCount++;g.solverLoss+=r.loss;}
+    else if(kind==='approx'){g.approxCount++;g.approxLoss+=r.loss;}
     groups.set(key,g);
   }
   return [...groups.values()].sort((a,b)=>order.indexOf(a.street)-order.indexOf(b.street)||String(a.action).localeCompare(String(b.action)));
@@ -121,6 +120,35 @@ function decisionKind(r){
   if(r.street==='river'&&r.model==='河牌 CFR')return 'cfr';
   if((r.street==='preflop'&&r.model==='翻前启发式')||(['flop','turn'].includes(r.street)&&r.model==='摊牌权益启发式'))return 'approx';
   return 'unscored';
+}
+function countSessionRuns(rows){
+  let singles=0;
+  const runs=new Set();
+  for(const r of rows){
+    if(r.run==null||r.run==='')singles++;
+    else runs.add(r.run);
+  }
+  return runs.size+singles;
+}
+function sessionStreetBreakdown(rows){
+  const byStreet=new Map();
+  for(const r of rows){
+    const street=order.includes(r.street)?r.street:null;
+    const group=byStreet.get(street)??{rows:[],cfrCount:0,cfrLoss:0,approxCount:0,approxLoss:0,unscored:0};
+    group.rows.push(r);
+    const kind=decisionKind(r);
+    if(kind==='cfr'){group.cfrCount++;group.cfrLoss+=r.loss;}
+    else if(kind==='approx'){group.approxCount++;group.approxLoss+=r.loss;}
+    else group.unscored++;
+    byStreet.set(street,group);
+  }
+  return [...order,null].flatMap(street=>{
+    const g=byStreet.get(street);
+    if(!g)return [];
+    return [[street===null?'未知街道':showStreet(street),countSessionRuns(g.rows),g.rows.length,
+      g.cfrCount,ev(g.cfrCount?g.cfrLoss/g.cfrCount:null),
+      g.approxCount,ev(g.approxCount?g.approxLoss/g.approxCount:null),g.unscored]];
+  });
 }
 function timeValue(r){const t=Date.parse(r.at);return Number.isFinite(t)?t:0;}
 function rankedHands(rows,{search,street,result,sort}){
@@ -360,10 +388,16 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
       btn('导出 JSON',()=>{
         const a=e('a'),url=URL.createObjectURL(new Blob([JSON.stringify(sessions,null,2)],{type:'application/json'}));a.href=url;a.download='river-workbench-drills.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
       }));
-    const rows=sessions.filter(s=>(sessionStreet==='all'||s.street===sessionStreet)&&(!ratedOnly||s.loss>0.05));
-    const runs=new Set(rows.map(r=>r.run)).size;
-    body.append(row,e('p',`筛选后 ${runs} 轮 · ${rows.length} 个动作 · 最多显示最近 100 条。启发式 EV 差仅供参考。`,'rw-p-note'),
-      dataTable(['训练时间','街道','手牌','牌面','节点','动作','参考频率','EV 差','模型'],rows.slice(0,100).map(r=>[new Date(r.at).toLocaleString(),showStreet(r.street),r.combo,r.board||'—',r.node,r.action,pct(r.frequency),ev(r.loss),r.model])));
+    const rows=sessions.filter(s=>(sessionStreet==='all'||s.street===sessionStreet)&&(!ratedOnly||(Number.isFinite(s.loss)&&s.loss>0.05)));
+    body.append(row,e('p',`筛选后 ${countSessionRuns(rows)} 轮 · ${rows.length} 个动作 · 明细最多显示最近 100 条。`,'rw-p-note'));
+    if(rows.length){
+      const summary=e('section',null,'rw-p-panel');
+      summary.append(e('h3','逐街汇总'),
+        e('p','基于全部筛选结果。同一轮可计入多个街道；启发式 EV 差不与 CFR 损失混算。','rw-p-note'),
+        dataTable(['街道','轮数','决策数','CFR 评分数','CFR 平均损失','启发式评分数','启发式平均差','未评分／未分类'],sessionStreetBreakdown(rows)));
+      body.append(summary);
+    }
+    body.append(dataTable(['训练时间','街道','手牌','牌面','节点','动作','参考频率','EV 差','模型'],rows.slice(0,100).map(r=>[new Date(r.at).toLocaleString(),showStreet(r.street),r.combo,r.board||'—',r.node,r.action,pct(r.frequency),ev(r.loss),r.model])));
   }
   function renderStats(){
     body.append(e('h2','Stats · 练习统计'),e('p','同一动作按街道分别汇总。河牌 CFR 的模型 EV 损失与其他街道的启发式 EV 差不混算。','rw-p-note'));
