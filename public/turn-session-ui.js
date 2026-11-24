@@ -24,7 +24,7 @@ const style=`
 .rws-table-center{display:grid;justify-items:center;gap:6px;font-variant-numeric:tabular-nums}
 .rws-cards{justify-content:center;gap:4px}.rws-card{display:grid;place-items:center;box-sizing:border-box;width:34px;height:43px;background:#eee;color:#18231e;border-radius:4px;font-size:17px;font-weight:800;box-shadow:0 1px 3px #121a19}.rws-card.red{color:#a52e42}
 .rws-table .rws-cards{flex-wrap:nowrap}.rws-table-center .rws-card{height:52px}
-.rws-table .rws-card[data-suit=s]{background:#363a40;color:white}
+.rws-card.spade{background:var(--spade-face,#f3ca52);color:var(--spade-ink,#241b09)}
 .rws-table .rws-card[data-suit=h]{background:#9c333c;color:white}
 .rws-table .rws-card[data-suit=d]{background:#286692;color:white}
 .rws-table .rws-card[data-suit=c]{background:#326346;color:white}
@@ -84,7 +84,7 @@ function cardList(value){
 }
 function drawCards(list,fill=0,type='empty',suitColors=false){
   const faces=list.map(c=>{
-    const face=el('span',c[0]+suite[c[1]],'rws-card'+(/[hd]$/.test(c)?' red':''));
+    const face=el('span',c[0]+suite[c[1]],'rws-card'+(c[1]==='s'?' spade':/[hd]$/.test(c)?' red':''));
     if(suitColors)face.dataset.suit=c[1];
     return face;
   });

@@ -17,7 +17,7 @@ const palette=['#ad514d','#914676','#824fa1','#8b613d','#ae4655','#605a80'];
 const tint=(a,i)=>({check:'#368367',fold:'#365e84',call:'#318c61'}[a.key]??palette[i%palette.length]);
 const suit={s:'♠',h:'♥',d:'♦',c:'♣'};
 function cardDisplay(c){return c?.[1]&&suit[c[1]]?c[0]+suit[c[1]]:String(c??'');}
-function cardrow(list){return div('cards',...list.map(c=>tag('span',cardDisplay(c),'card'+(/[hd]$/.test(c)?' red':''))));}
+function cardrow(list){return div('cards',...list.map(c=>tag('span',cardDisplay(c),'card'+(c[1]==='s'?' spade':/[hd]$/.test(c)?' red':''))));}
 function formatAction(a){
   let label=a.label??a.key;
   if(typeof label!=='string')label=String(label);

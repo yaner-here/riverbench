@@ -157,7 +157,7 @@ ${PRACTICE_STATS_CSS}
 .rw-p-trainer-felt .rw-p-card{box-sizing:border-box;min-width:0;width:34px;height:48px;padding:2px;border-radius:4px}
 .rw-p-trainer-center .rw-p-board{min-height:58px}
 .rw-p-trainer-center .rw-p-board .rw-p-card{height:58px}
-.rw-p-trainer-felt .rw-p-card[data-suit=s]{background:#363a40;color:#fff}
+.rw-p-card.spade{background:var(--spade-face,#f3ca52);color:var(--spade-ink,#241b09)}
 .rw-p-trainer-felt .rw-p-card[data-suit=h]{background:#9c333c;color:#fff}
 .rw-p-trainer-felt .rw-p-card[data-suit=d]{background:#286692;color:#fff}
 .rw-p-trainer-felt .rw-p-card[data-suit=c]{background:#326346;color:#fff}
@@ -403,7 +403,7 @@ function boxCards(list,backs=0,suitColors=false){
   const box=e('div',null,'rw-p-board');
   for(const c of list){
     const s=c[1];
-    const face=e('span',c[0]+({s:'♠',h:'♥',d:'♦',c:'♣'}[s]??''),'rw-p-card'+(/[hd]/.test(s)?' red':''));
+    const face=e('span',c[0]+({s:'♠',h:'♥',d:'♦',c:'♣'}[s]??''),'rw-p-card'+(s==='s'?' spade':/[hd]/.test(s)?' red':''));
     if(suitColors)face.setAttribute('data-suit',s);
     box.append(face);
   }

@@ -81,7 +81,7 @@ export function mountFlopStudy(host:HTMLElement,{api}:{api:SampleApi}){
     back.disabled=path.length<=1;
     const home=button('回到翻牌起点',()=>{path=[current.root];render();});
     home.disabled=path.length<=1;
-    const cb=box('cards',...n.board.map(c=>e('span',formatCard(c),'card'+('hd'.includes(c[1])?' red':''))));
+    const cb=box('cards',...n.board.map(c=>e('span',formatCard(c),'card'+(c[1]==='s'?' spade':'hd'.includes(c[1])?' red':''))));
     const heading=e('h3',labels[n.street]+(n.kind==='chance'?' · 公开发牌':n.kind==='decision'?' · '+(n.actor===0?'OOP':'IP')+' 行动':' · 结算'));
     const ranges=e('p','固定范围：OOP '+current.cfg.oop+'；IP '+current.cfg.ip+'。','muted');
     const pot=e('p',(n.kind==='chance'?'结算本街后底池 ':'本街起始底池 ')+bb(n.pot)+' · 有效筹码 '+bb(n.stack)+' · 双方从翻牌起点已投入 '+n.invested.map(bb).join(' / ')+'。','muted');
