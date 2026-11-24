@@ -23,7 +23,7 @@
 .rwn-local i{width:5px;height:5px;border-radius:50%;background:#82e2a8}
 .rwn-right svg{width:17px;height:17px}
 .rwn-overlay{position:fixed;inset:42px 0 0;background:rgba(4,4,4,.63);backdrop-filter:blur(3px);z-index:1;display:flex;justify-content:center;align-items:flex-start;padding-top:8px}
-.rwn-panel{background:#171717;border:1px solid #333;border-radius:8px;box-shadow:0 12px 34px #0009;width:min(716px,calc(100% - 20px));padding:8px}
+.rwn-panel{max-height:calc(100dvh - 58px);overflow:auto;overscroll-behavior:contain;background:#171717;border:1px solid #333;border-radius:8px;box-shadow:0 12px 34px #0009;width:min(716px,calc(100% - 20px));padding:8px}
 .rwn-pop-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(84px,auto);gap:8px}
 .rwn-tile,.rwn-shortcut{display:flex;align-items:center;text-align:left;gap:13px;min-width:0;background:#202020;color:#f1f1f1;border:1px solid #292929;border-radius:6px;padding:11px 13px}
 .rwn-tile:hover:not(:disabled),.rwn-shortcut:hover:not(:disabled){background:#2a2a2a;border-color:#4b4b4b}
@@ -67,3 +67,16 @@
 @media(min-width:1000px){.rwn-hero .rwn-copy{height:183px}}
 @media(max-width:730px){.rwn-inner{padding:0 8px}.rwn-center{gap:4px}.rwn-brand .rwn-word{display:none}.rwn-trigger{min-width:40px;padding:0 4px;font-size:11px}.rwn-variant{padding:0 4px;font-size:10px}.rwn-right{gap:3px}.rwn-local{display:none}.rwn-panel{padding:5px}.rwn-pop-grid{grid-auto-rows:minmax(74px,auto);gap:5px}.rwn-tile{padding:6px;gap:6px}.rwn-tile .rwn-icon{height:29px;flex-basis:29px}.rwn-tile-label strong{font-size:13px}.rwn-tile-label span{font-size:11px}.rwn-hero{height:260px;grid-template-columns:minmax(0,1fr);padding-bottom:20px}.rwn-art{display:none}.rwn-shortcuts{grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-rows:minmax(76px,auto);gap:6px}.rwn-shortcut{padding:7px;gap:7px}.rwn-shortcut .rwn-icon{height:30px;flex-basis:30px}.rwn-shortcut>svg{display:none}.rwn-stats{margin-top:22px}.rwn-home{padding:0 5px}}
 @media(min-width:1100px){.rwn-home{padding-right:25px}}
+/* Center the destination group independently of the adjacent game switch. */
+@media(min-width:940px){
+  .rwn-center{gap:0}
+  .rwn-center .rwn-variants{position:absolute;right:calc(50% + 143.5px);width:111px;height:24px;box-sizing:border-box}
+  .rwn-center .rwn-variant{flex:1 1 auto;height:18px;line-height:18px}
+  .rwn-links{gap:4px}
+  .rwn-links>.rwn-trigger{box-sizing:border-box;min-width:0;height:32px;padding:0;line-height:32px;font-size:12px;font-weight:600}
+  .rwn-links>.rwn-trigger:nth-child(1){width:50px}
+  .rwn-links>.rwn-trigger:nth-child(2){width:60px;margin-inline-start:1px}
+  .rwn-links>.rwn-trigger:nth-child(3){width:75px}
+  .rwn-links>.rwn-trigger:nth-child(4){width:73px}
+}
+.rwn-trigger:focus-visible,.rwn-tile:focus-visible,.rwn-guide-button:focus-visible{outline:2px solid #98ebbb;outline-offset:-2px}

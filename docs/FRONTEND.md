@@ -28,3 +28,9 @@ Play、Study、Practice、Analyze、Tools 及明确允许的子路由由 Remix �
 - bun run build：编译 Tailwind，检查 TypeScript。
 - bun run start：通过构建检查并用 Bun 运行 Remix。
 - bun run test：编译样式并执行完整 Bun 测试，包含实际 HTTP、Remix SSR、原生导航结构和旧 SQLite 缓存。
+
+## 顶栏导航
+
+桌面把四项导航整体居中，牌局切换放在左侧，间距 8px；窄屏保留压缩布局。
+
+本机方向键 ↑/↓ 可打开分类并移动到末尾/首项；弹层中用 ↑/↓、Home、End 在链接间移动，Esc 关闭并回到所属分类。Tab 仍遵守浏览器顺序。触屏首点展开、再点关闭；高度不足时仅弹层滚动，最终的帮助入口仍可到达。
