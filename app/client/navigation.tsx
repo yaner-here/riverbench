@@ -151,16 +151,16 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
         close();trigger?.focus();e.preventDefault();
       }),
     ]}>
-      <div class="rwn-inner grid grid-cols-[1fr_auto_1fr] items-center">
+      <div class="rwn-inner">
         <a class="rwn-brand no-underline" href={routeHref('home')} aria-label="River Workbench 首页" mix={on('click',e=>go(e,'home'))}>
           <span class="rwn-emblem">♠</span><span class="rwn-word">RIVER WORKBENCH</span>
         </a>
-        <div class="rwn-center flex items-center">
+        <div class="rwn-center">
           <div class="rwn-variants flex items-center" aria-label="牌局类型">
             <button class="rwn-variant" data-game="holdem" type="button" aria-pressed="true" mix={on('click',()=>mode('holdem'))}>Hold’em</button>
             <button class="rwn-variant" data-game="plo" type="button" aria-pressed="false" mix={on('click',()=>mode('plo'))}>PLO</button>
           </div>
-          <nav class="rwn-links flex items-center" aria-label="主导航" mix={[ref(el=>{nav=el;}),on('pointerleave',delayClose)]}>
+          <nav class="rwn-links" aria-label="主导航" mix={[ref(el=>{nav=el;}),on('pointerleave',delayClose)]}>
             <a class="rwn-trigger no-underline text-center" href={routeHref('home')} aria-current={page==='home'?'page':undefined} mix={[on('click',e=>go(e,'home')),on('pointerenter',close)]}>Play</a>
             {groups.map(group=><a
               key={group}
