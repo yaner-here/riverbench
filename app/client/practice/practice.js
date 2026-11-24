@@ -1,5 +1,25 @@
 import {cards,deck,grid,parseRange} from '/poker.js';
+const PRACTICE_STATS_CSS=`
+.rw-p-layout[data-practice-view=stats]{grid-template-columns:minmax(0,1fr);gap:8px}
+.rw-p-layout[data-practice-view=stats]>.rw-p-sidebar{display:flex;flex-wrap:wrap;padding:8px;gap:5px}
+.rw-p-layout[data-practice-view=stats]>.rw-p-body{background:transparent;border:0;padding:0 2px;min-height:200px}
+.rw-p-layout[data-practice-view=stats]>.rw-p-body>.rw-p-kicker{display:none}
+@media(min-width:991px){#practice:has(#classicPractice:not([hidden])>.rw-p-layout[data-practice-view=stats]){position:relative;padding-top:8px}#practice:has(#classicPractice:not([hidden])>.rw-p-layout[data-practice-view=stats])>#practiceTools{position:absolute;inset:7px 0 auto auto;margin:0;z-index:1}}
+.rw-p-stats-head{display:grid;gap:4px}.rw-p-stats-head h2{min-height:32px}
+.rw-p-stats-head h2{margin:0}.rw-p-stats-head .rw-p-row{margin:0}
+.rw-p-stats-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+.rw-p-stats-metric{background:#263735;border:1px solid var(--edge,#354344);border-radius:7px;padding:9px;min-width:0;overflow-wrap:anywhere}
+.rw-p-stats-metric strong{display:block;font-size:18px;margin:4px 0}.rw-p-stats-metric p{margin:0;font-size:12px}
+.rw-p-stats-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px}
+.rw-p-stats-summary>section{min-width:0;padding:10px;border:1px solid var(--edge,#354344);border-radius:8px}
+.rw-p-stats-summary h3{margin:0 0 4px}
+.rw-p-stats-empty{min-height:200px;display:grid;place-items:center;text-align:center;padding:12px;border:1px dashed var(--edge,#354344);border-radius:8px}
+.rw-p-stats-bar{display:inline-block;vertical-align:middle;height:7px;margin-left:4px;background:#87cda4;border-radius:3px;width:80px;max-width:35%;accent-color:#87cda4}
+@media(max-width:820px){.rw-p-stats-summary{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:570px){.rw-p-layout[data-practice-view=stats]>.rw-p-body{padding:9px}.rw-p-stats-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.rw-p-stats-head .rw-p-row{width:100%}.rw-p-layout[data-practice-view=stats]>.rw-p-sidebar button{white-space:normal;overflow-wrap:anywhere}}
+`;
 export const PRACTICE_CSS=`
+${PRACTICE_STATS_CSS}
 .rw-p-layout{display:grid;grid-template-columns:210px minmax(0,1fr);gap:14px}.rw-p-sidebar,.rw-p-body{background:var(--panel,#1c2426);border:1px solid var(--edge,#354344);border-radius:12px;padding:18px;min-width:0}.rw-p-sidebar{display:grid;gap:8px;align-content:start}.rw-p-sidebar button,.rw-p-row button{white-space:nowrap}.rw-p-sidebar button{text-align:left}.rw-p-sidebar button[aria-pressed=true],.rw-p-row button.active{outline:1px solid #87cda4;background:#274237;color:#cef0d9}.rw-p-kicker{color:#9cd0b6;font-size:11px;font-weight:700;letter-spacing:.12em}.rw-p-body h2{margin:6px 0 10px}.rw-p-note{font-size:13px;color:var(--mute,#abbdbc)}.rw-p-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.rw-p-row label{font-size:12px}.rw-p-row label select{margin:0;display:block}.rw-p-warning{color:#ffd495}.rw-p-table{display:grid;place-items:center;gap:12px;min-height:255px;max-width:760px;margin:12px auto;background:radial-gradient(ellipse,#335c48,#18392f);border:7px solid #243a37;border-radius:30% / 24%;padding:22px 12px;text-align:center;box-shadow:inset 0 0 0 2px #6c948346}.rw-p-board{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}.rw-p-card{padding:4px;display:inline-grid;place-items:center;background:#f3efe5;color:#26312d;font-weight:800;font-size:16px;border-radius:5px;min-width:34px;min-height:42px}.rw-p-card.red{color:#a62647}.rw-p-card.back{color:#b1cabc;background:#3a5b50}.rw-p-player{font-size:13px;font-weight:700;color:#e2f5e6}.rw-p-fact{font-size:12px;border-radius:6px;padding:4px 7px;background:#263735;color:#cbe4cf}.rw-p-summary{font-size:14px;border:1px solid #405d53;border-radius:8px;padding:9px 11px;margin:12px 0}.rw-p-grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:2px}.rw-p-grid button{padding:0;min-height:24px;aspect-ratio:1.4;font:700 clamp(8px,1vw,12px)/1 system-ui;border-radius:4px;text-align:center}.rw-p-grid button.rw-edited{box-shadow:inset 0 0 0 1px #deeaac}.rw-p-data{overflow:auto;max-height:420px}.rw-p-data table{width:100%;border-collapse:collapse;font-size:12px}.rw-p-data td,.rw-p-data th{border-bottom:1px solid var(--edge,#334544);padding:7px;text-align:left;white-space:nowrap}.rw-p-body button.rw-cta{background:#b0e88d;color:#17342a;font-weight:800}.rw-p-panel{border-top:1px solid var(--edge,#334544);padding-top:9px;margin-top:10px}@media(max-width:820px){.rw-p-layout{grid-template-columns:minmax(0,1fr)}.rw-p-sidebar{display:flex;flex-wrap:wrap}.rw-p-sidebar>.rw-p-kicker{flex-basis:100%}.rw-p-body{padding:10px}}
 /* Trainer layout uses a drill shelf and a centered setup card. Saved Hands
    keeps its existing replay felt and other Practice views keep their layout. */
@@ -266,6 +286,36 @@ function sessionStreetBreakdown(rows){
   });
 }
 function timeValue(r){const t=Date.parse(r.at);return Number.isFinite(t)?t:0;}
+const statsPeriods=[['all','全部日期'],['7','最近 7 天'],['30','最近 30 天'],['90','最近 90 天']];
+function localDateKey(time){
+  const d=new Date(time), pad=n=>String(n).padStart(2,'0');
+  return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+}
+export function practiceStatsCohort(rows,{period='all',street='all'}={},now=Date.now()){
+  const finitePeriod=statsPeriods.some(([value])=>value===period&&value!=='all');
+  let start=-Infinity;
+  if(finitePeriod){
+    const day=new Date(now);day.setHours(0,0,0,0);day.setDate(day.getDate()-Number(period)+1);start=+day;
+  }
+  const records=[], days=new Map();
+  for(const record of rows){
+    if(street!=='all'&&record.street!==street)continue;
+    const time=Date.parse(record.at), dated=Number.isFinite(time);
+    if(finitePeriod&&(!dated||time<start||time>now))continue;
+    records.push(record);
+    const day=dated?localDateKey(time):'';
+    const group=days.get(day)??[];
+    group.push(record);days.set(day,group);
+  }
+  const groups=summarizePractice(records);
+  const summary=groups.reduce((result,g)=>{
+    result.cfr.count+=g.solverCount;result.cfr.loss+=g.solverLoss;
+    result.approx.count+=g.approxCount;result.approx.loss+=g.approxLoss;
+    return result;
+  },{cfr:{count:0,loss:0},approx:{count:0,loss:0}});
+  return {records,groups,summary,rounds:countSessionRuns(records),unscored:records.length-summary.cfr.count-summary.approx.count,
+    days:[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,rows])=>({date,rounds:countSessionRuns(rows),decisions:rows.length}))};
+}
 function rankedHands(rows,{search,street,result,sort}){
   return groupPracticeHands(rows,search).flatMap(g=>{
     const matches=g.decisions.map((r,i)=>({r,i,kind:decisionKind(r)})).filter(({r,kind})=>
@@ -492,7 +542,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   let run=null,streetPreference=false;
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangeResultTab='hands';
-  let statsStreet='all',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
+  let statsStreet='all',statsPeriod='all',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
@@ -848,17 +898,43 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     }
   }
   function renderStats(){
-    body.append(e('h2','Stats · 练习统计'),e('p','同一动作按街道分别汇总。CFR 的模型 EV 损失与启发式 EV 差不混算。','rw-p-note'));
-    const row=e('div',null,'rw-p-row');
-    row.append(wrap('筛选街道',option([['all','所有街道'],...order.map(x=>[x,showStreet(x)])],statsStreet,v=>{statsStreet=v;render();},'统计街道')));
-    body.append(row);
-    const records=sessions.filter(x=>statsStreet==='all'||x.street===statsStreet);
-    const groups=summarizePractice(records), totals=groups.reduce((t,g)=>[t[0]+g.solverCount,t[1]+g.solverLoss,t[2]+g.approxCount,t[3]+g.approxLoss],[0,0,0,0]);
-    const facts=e('div',null,'rw-p-row');
-    facts.append(e('span','动作次数 '+records.length,'rw-p-fact'),
-      e('span','CFR 平均损失 '+ev(totals[0]?totals[1]/totals[0]:null)+'（'+totals[0]+' 项）','rw-p-fact'),
-      e('span','启发式平均差 '+ev(totals[2]?totals[3]/totals[2]:null)+'（'+totals[2]+' 项）','rw-p-fact'));
-    body.append(facts,dataTable(['街道','动作','次数','CFR 评分数','CFR 平均损失','启发式评分数','启发式平均差'],groups.map(g=>[showStreet(g.street),g.action,g.count,g.solverCount,ev(g.solverCount?g.solverLoss/g.solverCount:null),g.approxCount,ev(g.approxCount?g.approxLoss/g.approxCount:null)])));
+    const header=e('header',null,'rw-p-stats-head'), controls=e('div',null,'rw-p-row'), content=e('div');
+    const status=e('p',null,'rw-p-note');status.setAttribute('role','status');
+    controls.append(wrap('日期',option(statsPeriods,statsPeriod,v=>{statsPeriod=v;populate();},'统计日期')),
+      wrap('街道',option([['all','所有街道'],...order.map(x=>[x,showStreet(x)])],statsStreet,v=>{statsStreet=v;populate();},'统计街道')));
+    header.append(e('h2','Stats · 练习统计'),controls);
+    body.append(header,status,content);
+    function populate(){
+      const {records,rounds,unscored,summary,days,groups}=practiceStatsCohort(sessions,{period:statsPeriod,street:statsStreet});
+      status.textContent=`匹配 ${rounds} 轮 · ${records.length} 个决策。各街道或日期可分别包含同一轮。`;
+      if(!records.length){
+        content.replaceChildren(e('p',sessions.length?'当前日期和街道没有匹配的决策。':'还没有本地决策训练记录。作答后可在这里查看表现。','rw-p-stats-empty'));
+        return;
+      }
+      const metric=(label,value,detail)=>{
+        const box=e('article',null,'rw-p-stats-metric');
+        box.append(e('p',label),e('strong',String(value)),e('p',detail));return box;
+      };
+      const mean=m=>ev(m.count?m.loss/m.count:null);
+      const cards=e('section',null,'rw-p-stats-metrics');cards.setAttribute('aria-label','练习统计摘要');
+      cards.append(metric('匹配轮数',rounds,'同一轮只计一次'),metric('匹配决策',records.length,'其中未评分或未分类 '+unscored+' 项'),
+        metric('CFR 平均损失',mean(summary.cfr),'仅 '+summary.cfr.count+' 个已评分决策'),
+        metric('启发式平均差',mean(summary.approx),'仅 '+summary.approx.count+' 个已评分决策'));
+      const panels=e('div',null,'rw-p-stats-summary');
+      const daily=e('section'), overview=e('section'), streets=e('section'), max=Math.max(1,...days.map(g=>g.decisions));
+      daily.append(e('h3','每日练习'),e('p','使用浏览器的本地日期；只显示有记录的日期。','rw-p-note'),
+        dataTable(['日期','轮数','决策数'],days.map(g=>{
+          const volume=e('span',String(g.decisions)),bar=e('progress',null,'rw-p-stats-bar');
+          bar.max=max;bar.value=g.decisions;bar.setAttribute('aria-hidden','true');volume.append(bar);
+          return [g.date||'日期不详',g.rounds,volume];
+        })));
+      streets.append(e('h3','按街道汇总'),e('p','CFR 与启发式分别计算。','rw-p-note'),
+        dataTable(['街道','轮数','决策数','CFR 评分','CFR 平均损失','启发式评分','启发式平均差','未评分／未分类'],sessionStreetBreakdown(records)));
+      overview.append(e('h3','练习总览'),cards,daily);panels.append(overview,streets);
+      content.replaceChildren(panels,e('h3','按街道与动作明细'),
+        dataTable(['街道','动作','次数','CFR 评分数','CFR 平均损失','启发式评分数','启发式平均差'],groups.map(g=>[showStreet(g.street),g.action,g.count,g.solverCount,ev(g.solverCount?g.solverLoss/g.solverCount:null),g.approxCount,ev(g.approxCount?g.approxLoss/g.approxCount:null)])));
+    }
+    populate();
   }
   function renderHands(){
     body.append(e('h2','Hands · 练习手牌'),e('p','按练习轮次回看手牌、当时的牌面和逐街决策。只包含本机训练数据，不是导入牌谱。','rw-p-note'));
@@ -1017,7 +1093,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   function render(){
     if(mode!==renderedMode){
       // Put the active task first in DOM/keyboard order on narrow screens.
-      shell.replaceChildren(...(['drill','sessions','range'].includes(mode)?[body,sidebar]:[sidebar,body]));
+      shell.replaceChildren(...(['drill','sessions','range','stats'].includes(mode)?[body,sidebar]:[sidebar,body]));
       renderedMode=mode;
     }
     shell.setAttribute('data-practice-view',mode);
