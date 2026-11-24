@@ -1588,3 +1588,61 @@ test('Trainer feedback reviews the exact saved decision despite old Hands filter
     expect(root.textContent).toContain('暂无符合条件的记录');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Trainer edits the exact saved drill, preserves an answered question on cancel, and loads changes only after successful save',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  const key='rw-v02-drill-presets',history='rw-v02-drill-history';
+  const origin={...portableDrill('要修改的预设'),id:'00000000-0000-4000-8000-000000000097',street:'flop',feedback:'manual'};
+  const other={...portableDrill('另一预设'),id:'00000000-0000-4000-8000-000000000098'};
+  const mem=new Map([[key,JSON.stringify([other,origin])]]),runs=[];
+  let reject=false;
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>{if(reject&&k===key)throw Error('blocked');mem.set(k,v);}};
+  const button=(label)=>find(root,n=>n.tag==='button'&&n.textContent===label);
+  const aria=(label)=>find(root,n=>n.attrs['aria-label']===label);
+  const nameField=()=>find(root,n=>n.tag==='input'&&n.maxLength===48);
+  try{
+    let ui;
+    ui=mountPractice(root,{getStudy:()=>({street:'river',node:'oop',config:origin.config}),onNavigate:next=>{ui.sync();ui.open(next);},api:async(mode,cfg)=>{
+      runs.push(cfg.street);
+      return {cfg,nodes:[{id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{combo:'AhAc',reach:1,p:.5,v:[0,0]}]}]};
+    }});
+    ui.open('presets');
+    press(row(root,origin.name),'使用');await press(root,'抽一题');press(root,'过牌');
+    expect(root.textContent).toContain('显示参考答案');
+    const snapshot=mem.get(history);
+    aria('训练设置').onclick();
+    press(root,'编辑此预设');
+    expect(nameField().value).toBe(origin.name);
+    expect(nameField().focused).toBe(true);
+    input(root,'丢弃此修改');
+    press(root,'取消');
+    expect(root.textContent).toContain('显示参考答案');
+    expect(button('编辑此预设').focused).toBe(true);
+    expect(aria('训练设置').attrs['aria-expanded']).toBe('true');
+    expect(mem.get(history)).toBe(snapshot);
+    expect(JSON.parse(mem.get(key))).toEqual([other,origin]);
+
+    press(root,'编辑此预设');
+    input(root,'修改后的预设');
+    set(root,'预设起始街道','turn');set(root,'预设反馈','instant');
+    reject=true;press(root,'保存修改');
+    expect(root.textContent).toContain('浏览器存储不可用');
+    expect(nameField().value).toBe('修改后的预设');
+    expect(nameField().focused).toBe(true);
+    expect(JSON.parse(mem.get(key))).toEqual([other,origin]);
+    reject=false;press(root,'保存修改');
+    const revised={...origin,name:'修改后的预设',street:'turn',feedback:'instant'};
+    expect(JSON.parse(mem.get(key))).toEqual([other,revised]);
+    expect(root.textContent).toContain('已加载训练预设：修改后的预设');
+    expect(button('抽一题').focused).toBe(true);
+    expect(button('显示参考答案')).toBeUndefined();
+    expect(aria('起始街道').value).toBe('turn');
+    expect(mem.get(history)).toBe(snapshot);
+    expect(runs).toEqual(['flop']);
+    await press(root,'抽一题');press(root,'过牌');
+    expect(button('显示参考答案')).toBeUndefined();
+    expect(JSON.parse(mem.get(history)).map(x=>x.drill)).toEqual([revised,origin]);
+    expect(runs).toEqual(['flop','turn']);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
