@@ -892,15 +892,23 @@ function renderLocalSpot(pane){
   const week=Math.floor(Date.now()/604800000);
   const samples=['As Kd 7c 4h 2s','Ac Kh 7d 5s 3c','Ad Qs 7h 4d 2c'];
   const board=samples[week%samples.length];
+  const recipe={board,position:'BTN',pot:20,stack:100,bet:15,iterations:1600,lock:'',lockFreq:65,
+    oop:'AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs',ip:'AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs'};
   const card=e('article',null,'study-week-card');
   card.append(e('h3','单挑河牌：过牌还是下注？'),e('p','本地原创练习，每周轮换牌面。为本地练习题。','muted'),cardRow(board.split(' ')));
   const more=e('details',null,'study-week-details'),summary=e('summary');
   summary.append(e('span','展开说明','study-week-more'),e('span','收起说明','study-week-less'));
-  more.append(summary,e('p','先选矩阵中的一个有到达权重的组合，比较过牌和下注的频率与 EV。再在保持公共牌不变的情况下调整范围，观察结论是否变化。','muted'));
+  more.append(summary,e('p','河牌 · OOP 首次行动 · 底池 '+recipe.pot+' BB · 有效筹码 '+recipe.stack+' BB · 下注 '+recipe.bet+' BB · 无节点锁。','muted'),
+    e('p','OOP 范围：'+recipe.oop+'；IP 范围：'+recipe.ip+'。','muted'),e('p','先选矩阵中的一个有到达权重的组合，比较过牌和下注的频率与 EV。再在保持公共牌不变的情况下调整范围，观察结论是否变化。','muted'));
   card.append(more);
-  const open=btn('在研究中打开',()=>{page('study','study');study.mode='custom';$('#preset').value='custom';solver.hidden=false;
-    for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;solver.elements.board.value=board;
-    study.street='river';study.nodeId='oop';study.tab='strategy';study.route={};study.terminal='';study.chosen=null;syncStudySection();loadStudy();},'primary');
+  const open=btn('在研究中打开',()=>{
+    for(const [k,v] of Object.entries(recipe))solver.elements[k].value=String(v);
+    $('#preset').value='custom';solver.hidden=false;
+    Object.assign(study,{mode:'custom',street:'river',nodeId:'oop',tab:'strategy',detail:'overview',subset:'hands',
+      route:{},terminal:'',chosen:null,search:'',suits:{high:'',low:''},madeHand:'',selectedActions:null,paint:'none',weight:1});
+    page('study','study');
+    return loadStudy();
+  },'primary');
   let completed=false;
   try{completed=JSON.parse(localStorage.getItem(spotProgressKey))===week;}catch{}
   const status=e('p',null,'study-week-status');status.setAttribute('role','status');

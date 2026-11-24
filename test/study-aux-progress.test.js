@@ -14,15 +14,15 @@ class Node {
 }
 function find(root,predicate){return predicate(root)?root:root.children.map(c=>find(c,predicate)).find(Boolean);}
 const named=(root,title)=>find(root,n=>n.tag==='button'&&n.textContent===title);
-function mount(initial={}){
+function mount(initial={},deps={}){
   const storage=new Map(Object.entries(initial).map(([k,v])=>[k,JSON.stringify(v)]));
   const localStorage={getItem:k=>storage.get(k)??null,setItem:(k,v)=>storage.set(k,v)};
   const e=(...props)=>new Node(...props);
   const btn=(text,onclick)=>Object.assign(e('button',text),{onclick});
   const flex=(c,...nodes)=>{const el=e('div',null,c);el.append(...nodes);return el;};
   const aria=(el,v)=>el.setAttribute('aria-pressed',String(v));
-  const methods=new Function('localStorage','e','flex','btn','aria','get','cardRow',block+'return {renderLocalPlans,renderLocalSpot};')(
-    localStorage,e,flex,btn,aria,k=>JSON.parse(localStorage.getItem(k)??'[]'),cards=>e('cards',cards.join(' ')),
+  const methods=new Function('localStorage','e','flex','btn','aria','get','cardRow',...Object.keys(deps),block+'return {renderLocalPlans,renderLocalSpot};')(
+    localStorage,e,flex,btn,aria,k=>JSON.parse(localStorage.getItem(k)??'[]'),cards=>e('cards',cards.join(' ')),...Object.values(deps),
   );
   return {storage,localStorage,e,...methods};
 }
@@ -53,4 +53,22 @@ test('weekly completion is an explicit local toggle and is reloaded from the sam
   const restored=t.e('main');t.renderLocalSpot(restored);
   named(restored,'取消复盘标记').onclick();
   expect(restored.textContent).toContain('本周尚未标为复盘');
+});
+
+
+test('opening the weekly spot applies its displayed recipe and removes unrelated Study state without marking progress',async()=>{
+  const solver={hidden:true,elements:Object.fromEntries(['board','position','pot','stack','bet','iterations','lock','lockFreq','oop','ip'].map(k=>[k,{value:'stale'}]))};
+  const preset={value:'tree'}, study={mode:'tree',route:{river:{oop:1}},suits:{high:'s',low:'d'},madeHand:'pair',selectedActions:[0],search:'AA',chosen:'AA',detail:'combos'};
+  const calls=[];
+  const t=mount({}, {solver,study,$:()=>preset,page:(...args)=>calls.push([args,study.mode,solver.elements.board.value]),loadStudy:()=>calls.push('solve')});
+  const root=t.e('main');t.renderLocalSpot(root);
+  const board=find(root,n=>n.tag==='cards').textContent;
+  await named(root,'在研究中打开').onclick();
+  expect(calls).toEqual([[['study','study'],'custom',board],'solve']);
+  expect(solver.hidden).toBe(false);
+  expect(preset.value).toBe('custom');
+  expect(Object.fromEntries(Object.entries(solver.elements).map(([k,v])=>[k,v.value]))).toMatchObject({board,pot:'20',stack:'100',bet:'15',lock:''});
+  expect(root.textContent).toContain('底池 20 BB');
+  expect(study).toMatchObject({mode:'custom',street:'river',nodeId:'oop',suits:{high:'',low:''},madeHand:'',route:{},selectedActions:null,chosen:null,search:'',detail:'overview'});
+  expect(t.storage.size).toBe(0);
 });
