@@ -15,7 +15,7 @@
    and narrower screens retain the existing layout. */
 @media (min-width: 1100px) {
   #study:has(#studyClassic[data-compact-matrix]:not([hidden])) > .work-head {
-    padding: 3px 0;
+    padding: 0;
   }
   #study:has(#studyClassic[data-compact-matrix]:not([hidden])) > .work-head > div:first-child {
     display: flex;
@@ -27,7 +27,9 @@
   }
   #study:has(#studyClassic[data-compact-matrix]:not([hidden])) > .work-head .toolbar :is(button, select) {
     margin: 0;
-    padding-block: 3px;
+    min-height: 24px;
+    padding-block: 1px;
+    line-height: 18px;
   }
   #studyClassic[data-compact-matrix]:not([hidden]) {
     display: grid;
@@ -35,7 +37,7 @@
     grid-template-columns: minmax(0, 59fr) minmax(0, 41fr);
     grid-template-rows: auto auto 1fr;
     column-gap: 8px;
-    row-gap: 3px;
+    row-gap: 2px;
     align-items: start;
   }
   #studyClassic[data-compact-matrix] > .rail-shell {
@@ -47,35 +49,40 @@
   #studyClassic[data-compact-matrix] .street-rail,
   #studyClassic[data-compact-matrix] .rail-footer {
     border: 0;
-    padding: 2px 4px;
+    padding: 0 4px;
+  }
+  #studyClassic[data-compact-matrix] .street-rail button {
+    min-height: 24px;
+    padding-block: 1px;
   }
   #studyClassic[data-compact-matrix] .action-rail {
     min-height: 0;
-    padding: 2px;
+    padding: 0 2px;
   }
   #studyClassic[data-compact-matrix] .action-chunk {
-    padding: 2px;
+    padding: 0 2px;
   }
   #studyClassic[data-compact-matrix] .action-chunk button {
-    padding: 2px 5px;
+    min-height: 24px;
+    padding: 1px 5px;
   }
   #studyClassic[data-compact-matrix] .rail-footer {
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 0;
+    justify-content: flex-end;
+    gap: 8px;
   }
   #studyClassic[data-compact-matrix] > .study-grid {
     display: contents;
   }
   #studyClassic[data-compact-matrix] > #studyStatus {
     grid-area: 2 / 2;
-    margin: 3px 4px 0;
+    margin: 28px 4px 0;
   }
   #studyClassic[data-compact-matrix] .stage {
     grid-area: 2 / 1 / span 2 / 2;
   }
   #studyClassic[data-compact-matrix] .detail {
     grid-area: 3 / 2;
+    margin-top: 25px;
   }
   #studyClassic[data-compact-matrix] .panel-top {
     min-height: 28px;
@@ -90,7 +97,7 @@
     /* Use the full column; the viewport height cap must not narrow the grid. */
     width: 100%;
     aspect-ratio: 0.96;
-    max-height: max(560px, calc(100dvh - 150px));
+    max-height: max(560px, calc(100dvh - 133px));
     grid-template-rows: repeat(13, minmax(0, 1fr));
   }
   #studyClassic[data-compact-matrix] #studyBody > .matrix > .cell {
