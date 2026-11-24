@@ -76,14 +76,24 @@ export function matchAnalysisHands(hands,input,parseCards){
   });
 }
 
+// A missing dimension is an exact bucket, not a wildcard for that dimension.
+function analysisGroup(h){
+  const position=h.analysis?.position??null, potType=h.analysis?.potType??null;
+  return {key:JSON.stringify([position,potType]),name:(position??'未知')+' / '+(potType??'未知')};
+}
+
+export function analysisGroupHands(hands,groupKey){
+  return hands.filter(h=>analysisGroup(h).key===groupKey);
+}
+
 // Analyzer decisions are hero-only; parsed and unsupported hands have no model EV.
 export function summarizeAnalysisStats(hands,riverAction='all'){
   const groups=new Map();
   let netCount=0, scoredCount=0, netBB=0, wholeLossBB=0;
   const riverDecision=choices.analysisAction.includes(riverAction)&&riverAction!=='all'?{count:0,lossBB:0}:null;
   for(const h of hands){
-    const a=h.analysis??{}, key=(a.position??'未知')+' / '+(a.potType??'未知');
-    const group=groups.get(key)??{name:key,hands:0,netCount:0,netBB:0,scoredCount:0,lossBB:0};
+    const a=h.analysis??{}, {key,name}=analysisGroup(h);
+    const group=groups.get(key)??{key,name,hands:0,netCount:0,netBB:0,scoredCount:0,lossBB:0};
     group.hands++;
     if(Number.isFinite(a.resultBB)){netCount++;netBB+=a.resultBB;group.netCount++;group.netBB+=a.resultBB;}
     if(a.status==='graded'&&Number.isFinite(a.loss)){scoredCount++;wholeLossBB+=a.loss;group.scoredCount++;group.lossBB+=a.loss;}

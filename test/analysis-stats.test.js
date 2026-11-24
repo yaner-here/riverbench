@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {analyzeHistory,analyzerSample} from '../src/analyzer.js';
 import {cards,cardText} from '../src/poker.js';
-import {createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '../public/analysis-stats.js';
+import {analysisGroupHands,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '../public/analysis-stats.js';
 
 function storage(){
   const store=new Map();
@@ -50,7 +50,7 @@ test('net and EV denominators differ and ungraded results do not contribute fake
   ];
   const stats=summarizeAnalysisStats(hands);
   expect(stats).toEqual({matched:4,netCount:2,netBB:-4,scoredCount:2,wholeLossBB:6,riverDecision:null,groups:[
-    {name:'IP / 未知',hands:4,netCount:2,netBB:-4,scoredCount:2,lossBB:6},
+    {key:JSON.stringify(['IP',null]),name:'IP / 未知',hands:4,netCount:2,netBB:-4,scoredCount:2,lossBB:6},
   ]});
   expect(find(hands,{analysisResult:'zero'}).map(h=>h.id)).toEqual([1]);
   expect(find(hands,{analysisMin:'0'}).map(h=>h.id)).toEqual([1,3]);
@@ -93,4 +93,32 @@ test('saved river action keeps its hand cohort but reports only scored matching 
   reopened.clearActive();
   expect(run(reopened.active())).toMatchObject({matched:4,riverDecision:null});
   expect(run(reopened.apply('River calls'))).toEqual(run(active));
+});
+
+test('Stats drilldown uses an exact bucket only within the saved Hands cohort',()=>{
+  const h=(id,position,potType,action='call')=>({id,analysis:{position,potType,streetActions:{river:[action]}}});
+  const hands=[
+    h('both-known','IP','SRP'),h('pot-missing','IP',undefined),h('pot-null','IP',null),
+    h('pos-missing',null,'SRP'),h('both-missing',undefined,null),
+    h('different-pos','OOP',undefined),h('filtered-out','IP',undefined,'fold'),
+  ];
+  const browser=storage(), saved=createAnalysisStats(()=>browser);
+  saved.save('River callers',{analysisAction:'call'});
+  const persisted=browser.values()[0];
+  const match=find(hands,saved.active());
+  const stats=summarizeAnalysisStats(match,'call');
+  expect(stats.matched).toBe(6);
+  const drill=(name,ids)=>{
+    const group=stats.groups.find(g=>g.name===name);
+    expect(group.hands).toBe(ids.length);
+    expect(analysisGroupHands(match,group.key).map(h=>h.id)).toEqual(ids);
+  };
+  drill('IP / SRP',['both-known']);
+  drill('IP / 未知',['pot-missing','pot-null']);
+  drill('未知 / SRP',['pos-missing']);
+  drill('未知 / 未知',['both-missing']);
+  drill('OOP / 未知',['different-pos']);
+  expect(browser.values()[0]).toBe(persisted);
+  expect(saved.activeName()).toBe('River callers');
+  expect(find(hands,saved.active())).toEqual(match);
 });
