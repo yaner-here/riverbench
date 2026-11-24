@@ -1,0 +1,91 @@
+export const analysisFilterDefaults=Object.freeze({
+  analysisStatus:'all',analysisPosition:'all',analysisMin:'',analysisSearch:'',
+  analysisAction:'all',analysisPotType:'all',analysisCards:'',analysisResult:'all',
+});
+
+const choices={
+  analysisStatus:['all','graded','unsupported','ungraded'], analysisPosition:['all','IP','OOP'],
+  analysisAction:['all','check','bet','call','fold','raise'],
+  analysisPotType:['all','SRP','3-bet pot','4-bet pot','Limped pot'], analysisResult:['all','win','loss','zero'],
+};
+const key='rw-v1-analysis-stats-filters', maxProfiles=30;
+const cleanName=value=>typeof value==='string'?value.trim().slice(0,64):'';
+
+function cleanFilters(input){
+  const safe={...analysisFilterDefaults};
+  for(const [field,fallback] of Object.entries(safe)){
+    const value=input?.[field];
+    if(typeof value!=='string')continue;
+    if(choices[field])safe[field]=choices[field].includes(value)?value:fallback;
+    else if(field==='analysisMin')safe[field]=value.trim()&&Number.isFinite(Number(value))&&Number(value)>=0?String(Number(value)):'';
+    else safe[field]=value.trim().slice(0,120);
+  }
+  return safe;
+}
+
+export function createAnalysisStats(storage){
+  let profiles=new Map(), activeName='';
+  try{
+    const stored=JSON.parse(storage().getItem(key));
+    if(Array.isArray(stored?.profiles))for(const item of stored.profiles.slice(0,maxProfiles)){
+      const name=cleanName(item?.name);
+      if(name)profiles.set(name,cleanFilters(item.filters));
+    }
+    if(profiles.has(stored?.activeName))activeName=stored.activeName;
+  }catch{}
+  function write(next,name){
+    storage().setItem(key,JSON.stringify({
+      activeName:name, profiles:[...next].map(([name,filters])=>({name,filters})),
+    }));
+    profiles=next;activeName=name;
+  }
+  return {
+    names:()=>[...profiles.keys()],
+    activeName:()=>activeName,
+    active:()=>profiles.has(activeName)?{...profiles.get(activeName)}:null,
+    save(raw,filters){
+      const name=cleanName(raw);
+      if(!name)throw Error('请输入筛选名称。');
+      if(!profiles.has(name)&&profiles.size>=maxProfiles)throw Error('最多可保存 30 组筛选。');
+      const next=new Map(profiles).set(name,cleanFilters(filters));
+      write(next,name);return name;
+    },
+    apply(name){
+      if(!profiles.has(name))throw Error('请先选择已保存的筛选。');
+      write(profiles,name);
+      return {...profiles.get(name)};
+    },
+    clearActive(){if(activeName)write(profiles,'');},
+  };
+}
+
+export function matchAnalysisHands(hands,input,parseCards){
+  const f=cleanFilters(input);
+  const query=f.analysisCards, wanted=query?parseCards(query):[];
+  const floor=f.analysisMin===''?null:Number(f.analysisMin), search=f.analysisSearch.replace(/^#/,'');
+  return hands.filter(h=>{
+    const a=h.analysis??{}, x=a.resultBB, result=f.analysisResult;
+    return (f.analysisStatus==='all'||a.status===f.analysisStatus)
+      &&(f.analysisPosition==='all'||a.position===f.analysisPosition)
+      &&(floor===null||(a.status==='graded'&&Number.isFinite(a.loss)&&a.loss>=floor))
+      &&(!search||String(h.id).includes(search))
+      &&(f.analysisAction==='all'||a.streetActions?.river?.includes(f.analysisAction))
+      &&(f.analysisPotType==='all'||a.potType===f.analysisPotType)
+      &&(!query||(wanted.length>0&&wanted.every(c=>h.hole?.includes(c))))
+      &&(result==='all'||(Number.isFinite(x)&&(result==='win'?x>0:result==='loss'?x<0:x===0)));
+  });
+}
+
+export function summarizeAnalysisStats(hands){
+  const groups=new Map();
+  let netCount=0, scoredCount=0;
+  for(const h of hands){
+    const a=h.analysis??{}, key=(a.position??'未知')+' / '+(a.potType??'未知');
+    const group=groups.get(key)??{name:key,hands:0,netCount:0,netBB:0,scoredCount:0,lossBB:0};
+    group.hands++;
+    if(Number.isFinite(a.resultBB)){netCount++;group.netCount++;group.netBB+=a.resultBB;}
+    if(a.status==='graded'&&Number.isFinite(a.loss)){scoredCount++;group.scoredCount++;group.lossBB+=a.loss;}
+    groups.set(key,group);
+  }
+  return {matched:hands.length,netCount,scoredCount,groups:[...groups.values()]};
+}

@@ -197,6 +197,15 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
           <p id="analysisNote" class="status min-h-4" role="status">
             可载入示例查看逐街动作与河牌 EV，或导入自己的牌谱。
           </p>
+          <section id="analysisSavedPanel" aria-label="已保存的统计筛选" hidden>
+            <div class="toolbar flex flex-wrap items-end">
+              <label>筛选名称<input id="analysisFilterName" maxLength={64} /></label>
+              <button type="button" id="analysisSaveFilter">保存 / 更新同名筛选</button>
+              <label>已保存的筛选<select id="analysisSavedFilter"><option value="">选择已保存的筛选</option></select></label>
+              <button type="button" id="analysisApplyFilter" disabled>重新统计</button>
+            </div>
+            <p id="analysisSavedNote" class="muted" role="status"></p>
+          </section>
           <div id="analysisRows"></div>
           <div id="analysisDetail"></div>
         </article>
