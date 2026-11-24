@@ -721,7 +721,7 @@ test('multi-size river training persists the public recipe and exact paths/actio
     ui.fromTree({node:n,solution:withPrivateFields});
     expect(root.textContent).toContain('r.1');
     const context=find(root,n=>n.attrs['aria-label']==='当前决策');
-    expect(context.children.map(n=>n.textContent)).toEqual(['河牌','下注 6.25 BB','当前节点：'+normalizePracticeTree(n).title]);
+    expect(context.children.map(n=>n.textContent)).toEqual(['河牌','OOP 下注 6.25 BB','当前节点：'+normalizePracticeTree(n).title]);
     await press(root,'重新抽题');
     press(root,'加注到 24');
     const saved=JSON.parse(storage.get(history))[0];
@@ -787,6 +787,9 @@ test('joint Study single-decision records and restores the exact public turn and
     ui.fromJointNode({node:target,solution:withPrivate,origin:expected});
     expect(root.textContent).toContain('你的手牌 · 河牌 · IP');
     expect(root.textContent).toContain('底池 32 BB');
+    const trail=find(root,n=>n.attrs['aria-label']==='原求解行动轨迹');
+    expect(trail.children.find(n=>n.attrs['data-kind']==='deal')?.textContent).toBe('发河牌 2♠');
+    expect(trail.children.every(n=>!n.textContent.includes('Qc')&&!n.textContent.includes('7s7d'))).toBe(true);
     await press(root,'重新抽题');
     press(root,'跟注');
     const saved=JSON.parse(storage.get(history))[0], hand=target.hands.find(h=>h.combo===saved.combo);

@@ -131,7 +131,11 @@ ${PRACTICE_STATS_CSS}
 .rw-p-trainer-tools .rw-p-icon::before{content:attr(data-glyph)}
 .rw-p-icon-text{position:absolute;width:1px;height:1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .rw-p-trainer-context{display:flex;flex-wrap:wrap;align-items:center;gap:5px 8px;font-size:12px;color:#c5c5c5;min-height:32px}
-.rw-p-trainer-context strong,.rw-p-trainer-context span{padding:4px 8px;background:#202020;border:1px solid #373737;border-radius:5px}
+.rw-p-trainer-context>strong,.rw-p-trainer-context>span,.rw-p-trainer-trail li{padding:4px 8px;background:#202020;border:1px solid #373737;border-radius:5px}
+.rw-p-trainer-trail{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin:0;padding:0;list-style:none;min-width:0}
+.rw-p-trainer-trail li{white-space:nowrap}
+.rw-p-trainer-trail li[data-kind=deal]{color:#eee;background:#303030}
+.rw-p-trainer-context>span:last-child{border-color:#5a6657;color:#e0efdc;overflow-wrap:anywhere}
 .rw-p-trainer-context strong{color:#eee}
 .rw-p-active-settings:not([hidden]){display:grid;justify-items:center;gap:12px;margin-top:12px;padding:12px;border:1px solid #373737;border-radius:7px}
 @media(max-width:600px){
@@ -1195,10 +1199,25 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const context=e('div',null,'rw-p-trainer-context');
       context.setAttribute('role','group');context.setAttribute('aria-label','当前决策');
       context.append(e('strong',showStreet(q.street)));
-      for(const action of q.origin?.path??[]){
-        const [type,size]=action.key.split(':');
-        const title=({check:'过牌',fold:'弃牌',call:'跟注',bet:'下注',raise:'加注到',deal:'发牌'})[type];
-        if(title)context.append(e('span',size?title+' '+size+(type==='deal'?'':' BB'):title));
+      const path=q.origin?.path??[];
+      if(path.length){
+        const trail=e('ol',null,'rw-p-trainer-trail');
+        trail.setAttribute('role','list');trail.setAttribute('aria-label','原求解行动轨迹');
+        const nodes=new Map(q.data.nodes.map(n=>[n.id,n]));
+        let parent=q.data.root??'r';
+        for(const action of path){
+          const node=nodes.get(parent);parent=action.child;
+          const [type,size]=action.key.split(':');
+          const title=({check:'过牌',fold:'弃牌',call:'跟注',bet:'下注',raise:'加注到',deal:'发牌'})[type];
+          if(!title)continue;
+          const pos=node?.actor===0?'OOP ':node?.actor===1?'IP ':'';
+          const card=type==='deal'?action.card:null;
+          const amount=size??(type==='call'&&action.amount>0?String(action.amount):'');
+          const text=card?'发河牌 '+card[0]+({s:'♠',h:'♥',d:'♦',c:'♣'}[card[1]]??''):
+            pos+title+(amount?' '+amount+' BB':'');
+          const item=e('li',text);item.setAttribute('data-kind',type);trail.append(item);
+        }
+        context.append(trail);
       }
       context.append(e('span','当前节点：'+q.node.title));
       stage.append(context);
