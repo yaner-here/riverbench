@@ -10,11 +10,11 @@ import {join} from 'node:path';
 const source=(await Bun.file(new URL('../app/client/practice/practice.js',import.meta.url)).text())
   .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href));
 const temp=await mkdtemp(join(tmpdir(),'river-workbench-practice-'));
-let makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
+let makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
 try {
   const moduleFile=join(temp,'practice.mjs');
   await Bun.write(moduleFile,source);
-  ({makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
+  ({makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
 }
@@ -173,6 +173,53 @@ test('Drills separates source and type empty states and never replaces or reorde
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 
+test('Practice Stats evaluates local date and street on the same true decision cohort',()=>{
+  // Local calendars avoid assumptions about the test runner timezone.
+  const now=new Date(2026,10,24,12).getTime();
+  const date=(day,hour=0)=>new Date(2026,10,day,hour).toISOString();
+  const cfr={street:'river',action:'跟注',model:'河牌 CFR',loss:2};
+  const flop={street:'flop',action:'过牌',model:'摊牌权益启发式',loss:41};
+  const entries=[{...cfr,run:'mixed',at:date(18)},{...flop,run:'mixed',at:date(18,23)},
+    {...cfr,run:'mixed',at:date(24),loss:.4},{...cfr,at:date(17,23),loss:100},
+    {...cfr,at:date(24,13),loss:99},{...cfr,at:'unknown',loss:null},
+    {...cfr,at:date(24),model:'unclassified',loss:800}];
+  const all=practiceStatsCohort(entries,{},now);
+  expect(all.records).toHaveLength(7);expect(all.days.at(-1)).toEqual({date:'',rounds:1,decisions:1});
+  const result=practiceStatsCohort(entries,{period:'7'},now);
+  expect(result.records).toHaveLength(4);expect(result.rounds).toBe(2);expect(result.unscored).toBe(1);
+  expect(result.summary).toEqual({cfr:{count:2,loss:2.4},approx:{count:1,loss:41}});
+  expect(result.days).toEqual([{date:'2026-11-24',rounds:2,decisions:2},{date:'2026-11-18',rounds:1,decisions:2}]);
+  const river=practiceStatsCohort(entries,{period:'7',street:'river'},now);
+  expect(river.records).toHaveLength(3);expect(river.summary.approx).toEqual({count:0,loss:0});
+  expect(river.summary.cfr.count).toBe(2);
+});
+
+test('Practice Stats shows separate no-data and filtered-empty states without writing records',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head');
+  globalThis.document={head,createElement:t=>{const n=new Node(t);n.style={};return n;},querySelector:s=>find(head,n=>'#'+n.id===s)};
+  const history='rw-v02-drill-history';
+  const mem=new Map();
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:()=>{throw Error('Stats must be read-only');}};
+  const boot=()=>{const root=new Node('main');mountPractice(root,{api:()=>{throw Error('Stats must not solve');}}).open('stats');return root;};
+  try{
+    expect(boot().textContent).toContain('还没有本地决策训练记录');
+    const records=[{run:'x',at:'2019-01-14T12:00:00Z',street:'river',action:'跟注',model:'河牌 CFR',loss:1},
+      {run:'x',at:'2019-01-14T12:02:00Z',street:'flop',action:'过牌',model:'摊牌权益启发式',loss:9}];
+    mem.set(history,JSON.stringify(records));
+    const root=boot();
+    expect(root.textContent).toContain('匹配 1 轮 · 2 个决策');
+    expect(root.textContent).toContain('CFR 平均损失1.000 BB');
+    expect(root.textContent).toContain('启发式平均差9.000 BB');
+    set(root,'统计日期','7');expect(root.textContent).toContain('当前日期和街道没有匹配的决策');
+    set(root,'统计日期','all');set(root,'统计街道','flop');
+    expect(root.textContent).toContain('匹配 1 轮 · 1 个决策');
+    expect(root.textContent).toContain('CFR 平均损失—');
+    expect(root.textContent).toContain('启发式平均差9.000 BB');
+    expect(JSON.parse(mem.get(history))).toEqual(records);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('Hands persists scoped filters and opens real saved results without drawing a new hand',()=>{
   const oldDoc=globalThis.document, oldStorage=globalThis.localStorage, oldRandom=Math.random;
   const head=new Node('head'),key='rw-v02-drill-history';
@@ -269,7 +316,7 @@ test('Sessions summarizes all matching saved decisions by street without blendin
     expect(root.textContent).toContain('筛选后 2 轮 · 2 个动作');
     expect(values('翻牌')).toEqual(['翻牌','2','2','0','—','1','0.250 BB','1']);
     ui.open('stats');
-    expect(root.textContent).toContain('启发式平均差 0.250 BB（1 项）');
+    expect(root.textContent).toContain('启发式平均差0.250 BB仅 1 个已评分决策');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 
