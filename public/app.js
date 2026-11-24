@@ -474,11 +474,24 @@ function studyActionBreakdown(n){
     tone(flex('freq-panel',e('strong',label),e('span',pct(n.frequency==null?null:i?n.frequency:1-n.frequency))),color[i])));
   return [boxes,freqBar(n.frequency,color)];
 }
+function studyNodeContext(n){
+  const cfg=study.config;
+  return flex('summary-strip',e('b',n.title),e('span',cfg.stack+' BB 有效'),e('span',cfg.pot+' BB 底池'),e('span',study.chosen??'全部手牌'));
+}
+const studyWideLayout=window.matchMedia('(min-width: 1100px)');
+function syncStudySidebar(){
+  const compact=studyWideLayout.matches&&$('#studyClassic').hasAttribute('data-compact-matrix');
+  const context=$('#studyDesktopContext'), note=$('#studyStatus'), grid=$('#studyClassic > .study-grid');
+  context.hidden=!compact;
+  if(compact&&note.parentNode!==context)context.append(note);
+  if(!compact&&note.parentNode===context)grid.before(note);
+}
+studyWideLayout.addEventListener('change',syncStudySidebar);
 function showDetail(n){
   const cfg=study.config, chosen=n.hands.filter(x=>!study.chosen||x.hand===study.chosen);
   const filtered=chosen.filter(x=>!study.search||x.combo.toLowerCase().includes(study.search.toLowerCase())||x.hand.toLowerCase().includes(study.search.toLowerCase()));
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
-  const summary=flex('summary-strip',e('b',n.title),e('span',cfg.stack+' BB 有效'),e('span',cfg.pot+' BB 底池'),e('span',study.chosen??'全部手牌'));
+  const summary=studyNodeContext(n);
   const metric=study.street==='river'?'EV':'代理 EV';
   if(study.detail==='equity')return [summary,charts(chosen)];
   if(study.detail==='table')return [summary,table(['组合',n.actions[0],n.actions[1],n.actions[0]+' '+metric,n.actions[1]+' '+metric,'权益'],
@@ -525,11 +538,15 @@ function renderStudy(){
   const reviewFocus=$('#detailBody [data-study-review]:focus')?.dataset.studyReview;
   const compact=study.mode==='cash'&&study.street==='preflop'&&study.tab==='strategy';
   $('#studyClassic').toggleAttribute('data-compact-matrix',compact);
+  syncStudySidebar();
   renderRail();
   $$('[data-study]').forEach(x=>aria(x,x.dataset.study===study.tab));
   $$('[data-detail]').forEach(x=>aria(x,x.dataset.detail===study.detail));
   const node=getNode(), mode=study.street==='river'?'河牌 CFR':'启发式 · 非 GTO';
   $('#provBadge').textContent=mode;
+  const desktopContext=$('#studyDesktopContext');
+  desktopContext.querySelector('.summary-strip')?.remove();
+  if(compact&&node)desktopContext.prepend(studyNodeContext(node));
   $('#studyDesktopActions').hidden=!compact||!node;
   replace('#studyDesktopActions',...(compact&&node?[e('h2','动作'),...studyActionBreakdown(node)]:[]));
   if(!node){
