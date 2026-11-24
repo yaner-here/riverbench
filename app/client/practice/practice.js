@@ -121,11 +121,63 @@ ${PRACTICE_STATS_CSS}
 .rw-p-shelf-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
 .rw-p-shelf .rw-p-shelf-tabs button,.rw-p-shelf .rw-p-shelf-body button{white-space:normal;overflow-wrap:anywhere}
 .rw-p-shelf-body{display:grid;min-width:0;gap:4px}.rw-p-shelf-body p{margin:0}.rw-p-shelf-body .rw-p-shelf-create{justify-self:center}
-.rw-p-arena{display:grid;grid-template-rows:auto 1fr;gap:12px;width:min(784px,100%);margin:0 auto;padding:14px 16px;background:var(--panel,#1c2426);border:1px solid var(--edge,#354344);border-radius:10px;min-height:643px}
+.rw-p-arena{display:grid;grid-template-rows:1fr;gap:12px;width:min(784px,100%);margin:0 auto;padding:14px 16px;background:#121212;border:1px solid #303030;border-radius:10px;min-height:643px}
 .rw-p-config,.rw-p-stage{min-width:0}
+.rw-p-config{max-width:544px;width:100%;align-self:center;text-align:center}
 .rw-p-config .rw-p-row{margin:8px 0}
 .rw-p-stage{display:flex;flex-direction:column;align-items:stretch}
-.rw-p-stage .rw-p-table{width:100%;min-height:310px;margin-top:0}
+/* Leave the legacy replay felt untouched. */
+.rw-p-stage .rw-p-trainer-felt{
+  position:relative;display:grid;place-items:center;box-sizing:border-box;
+  width:min(544px,100%);height:222px;margin:31px auto 37px;
+  background:#121212;border:1px solid #3a3a3a;border-radius:999px;color:#ededed
+}
+.rw-p-arena[data-trainer-state=playing] .rw-p-trainer-felt{width:100%;height:279px}
+.rw-p-trainer-center{display:grid;place-items:center;gap:6px;text-align:center}
+.rw-p-trainer-felt .rw-p-board{flex-wrap:nowrap;gap:3px}
+.rw-p-trainer-felt .rw-p-card{box-sizing:border-box;min-width:0;width:34px;height:48px;padding:2px;border-radius:4px}
+.rw-p-trainer-center .rw-p-board{min-height:58px}
+.rw-p-trainer-center .rw-p-board .rw-p-card{height:58px}
+.rw-p-trainer-felt .rw-p-card[data-suit=s]{background:#363a40;color:#fff}
+.rw-p-trainer-felt .rw-p-card[data-suit=h]{background:#9c333c;color:#fff}
+.rw-p-trainer-felt .rw-p-card[data-suit=d]{background:#286692;color:#fff}
+.rw-p-trainer-felt .rw-p-card[data-suit=c]{background:#326346;color:#fff}
+.rw-p-trainer-felt .rw-p-card.back{background:#222;color:#aaa;border:1px solid #414141}
+.rw-p-trainer-pot{font-size:13px;font-variant-numeric:tabular-nums;color:#eee}
+.rw-p-trainer-stack{font-size:11px;color:#bbb}
+.rw-p-trainer-seat{
+  position:absolute;left:50%;display:grid;justify-items:center;grid-template-columns:84px 60px 84px;
+  align-items:center;column-gap:7px;max-width:100%;transform:translate(-50%,-50%);
+}
+.rw-p-trainer-seat[data-seat=opponent]{top:0}
+.rw-p-trainer-seat[data-seat=hero]{top:100%}
+@media(min-width:601px){
+  .rw-p-arena[data-trainer-state=playing] .rw-p-trainer-seat[data-seat=opponent]{left:30%;top:4%}
+  .rw-p-arena[data-trainer-state=playing] .rw-p-trainer-seat[data-seat=hero]{left:70%;top:96%}
+}
+.rw-p-trainer-seat .rw-p-board{grid-column:1;justify-self:end}
+.rw-p-trainer-seat .rw-p-board .rw-p-card{height:37px;min-height:37px;width:28px;font-size:13px}
+.rw-p-seat-role{
+  grid-column:2;display:grid;place-items:center;width:60px;height:60px;box-sizing:border-box;
+  background:#202020;border:1px solid #444;border-radius:50%;font-size:14px;font-weight:800;
+}
+.rw-p-trainer-seat[data-turn=true] .rw-p-seat-role{border-color:#a6e184;box-shadow:0 0 0 2px #a6e1842a;color:#e5f6d7}
+.rw-p-seat-label{grid-column:3;justify-self:start;font-size:11px;color:#bbb;text-align:left;line-height:1.2}
+.rw-p-stage .rw-p-action-bar{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,132px),1fr));gap:6px;width:100%;
+  margin:0 auto 5px;
+}
+.rw-p-stage .rw-p-action-bar button{
+  min-height:44px;width:100%;padding:8px 5px;white-space:normal;overflow-wrap:anywhere;
+  font-weight:750;border:1px solid transparent;background:#4a4a4a;color:#fff;
+}
+.rw-p-stage .rw-p-action-bar button[data-action-tone=fold]{background:#2d659b}
+.rw-p-stage .rw-p-action-bar button[data-action-tone=passive]{background:#286943}
+.rw-p-stage .rw-p-action-bar button[data-action-tone=aggressive]{background:#9a393d}
+.rw-p-stage .rw-p-action-bar button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.rw-p-stage .rw-p-action-bar button:disabled:not(.active){opacity:.55}
+.rw-p-stage .rw-p-action-bar button.active{outline:2px solid #eee;outline-offset:-2px}
+
 .rw-p-stage .rw-p-row{justify-content:center}
 .rw-p-stage .rw-p-setup-actions{margin:0;padding-top:10px}
 .rw-p-setup-options{width:100%;text-align:center;margin-top:auto}
@@ -152,8 +204,9 @@ ${PRACTICE_STATS_CSS}
   .rw-p-arena{padding:8px;gap:6px}
   .rw-p-config>.rw-p-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .rw-p-config>.rw-p-row label,.rw-p-config>.rw-p-row select{min-width:0;max-width:100%}
-  .rw-p-stage .rw-p-table{min-height:245px;padding-inline:8px}
-  .rw-p-arena[data-trainer-state=setup] .rw-p-table{order:1;margin-block:10px 0}
+  .rw-p-stage .rw-p-trainer-felt,.rw-p-arena[data-trainer-state=playing] .rw-p-trainer-felt{height:190px}
+  .rw-p-trainer-seat{grid-template-columns:62px 52px 62px;column-gap:4px}
+  .rw-p-seat-role{width:52px;height:52px}
   .rw-p-stage .rw-p-row button,.rw-p-layout[data-practice-view=drill]>.rw-p-sidebar>button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
   .rw-p-stage .rw-p-fact,.rw-p-config p{overflow-wrap:anywhere}
 }
@@ -313,11 +366,13 @@ function store(key,value){
   try{localStorage.setItem(key,JSON.stringify(value));return true;}
   catch{return false;}
 }
-function boxCards(list,backs=0){
+function boxCards(list,backs=0,suitColors=false){
   const box=e('div',null,'rw-p-board');
   for(const c of list){
     const s=c[1];
-    box.append(e('span',c[0]+({s:'♠',h:'♥',d:'♦',c:'♣'}[s]??''),'rw-p-card'+(/[hd]/.test(s)?' red':'')));
+    const face=e('span',c[0]+({s:'♠',h:'♥',d:'♦',c:'♣'}[s]??''),'rw-p-card'+(/[hd]/.test(s)?' red':''));
+    if(suitColors)face.setAttribute('data-suit',s);
+    box.append(face);
   }
   for(let i=0;i<backs;i++)box.append(e('span','?', 'rw-p-card back'));
   return box;
@@ -1075,25 +1130,43 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(treeContext)configPanel.append(e('p','当前题源：'+(treeContext.origin?.kind==='custom-turn-river-v1'?'转河联合求解':'自定义河牌下注树')+' / '+(treeContext.node?.title??'无效节点')+(treeContext.origin?' / '+treeContext.origin.nodeId:'')+'。按重新抽题会留在同一节点。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(studyContext)configPanel.append(e('p','当前题源：Study 自定义河牌 / '+studyContext.node.title+'。重新抽题仍使用原解。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(preset)configPanel.append(e('p','已加载训练预设：'+preset.name,'rw-p-note'));
-    const table=e('div',null,'rw-p-table');
-    table.append(e('div','对手 · 底牌隐藏','rw-p-player'),boxCards([],2));
+    const table=e('div',null,'rw-p-trainer-felt');
     const b=q?cards(q.config.board).map(i=>deck[i]):[];
-    const pot=q?.config.pot+(q?.tree&&!q.joint?(q.node.invested??[]).reduce((a,b)=>a+b,0):0);
-    table.append(boxCards(b,q?0:3),e('span',q?'底池 '+Number(pot.toFixed(8))+' BB · '+(q.joint?'本街起始':q.tree?'起始':'')+'有效筹码 '+q.config.stack+' BB':'点击开始出题','rw-p-fact'));
-    table.append(q?boxCards(cards(q.hand.combo).map(i=>deck[i])):boxCards([],2),e('div',q?'你的手牌 · '+q.node.title:'你的手牌','rw-p-player'));
+    const pot=q?q.config.pot+(q.tree&&!q.joint?(q.node.invested??[]).reduce((a,b)=>a+b,0):0):null;
+    const actor=q?.node.actor;
+    const heroIP=actor===0||actor===1?actor===1:(q?.node.id??nodeID).startsWith('ip');
+    function seat(role,position,label,hand){
+      const el=e('div',null,'rw-p-trainer-seat');el.setAttribute('data-seat',role);
+      if(role==='hero'&&q&&!q.choice&&!busy)el.setAttribute('data-turn','true');
+      el.append(hand,e('span',position,'rw-p-seat-role'),e('span',label,'rw-p-seat-label'));
+      return el;
+    }
+    const center=e('div',null,'rw-p-trainer-center');
+    center.append(
+      e('strong',q?'底池 '+Number(pot.toFixed(8))+' BB':'点击开始出题','rw-p-trainer-pot'),
+      boxCards(b,5-b.length,true),
+      e('span',q?(q.joint?'本街起始':q.tree?'起始':'')+'有效筹码 '+q.config.stack+' BB':'公共牌','rw-p-trainer-stack')
+    );
+    // Trainer samples the hero only; a facedown opponent is never a sampled card pair.
+    table.append(seat('opponent',heroIP?'OOP':'IP','对手 · 底牌隐藏',boxCards([],2)),center,
+      seat('hero',heroIP?'IP':'OOP',q?'你的手牌 · '+q.node.title:'你的手牌',q?boxCards(cards(q.hand.combo).map(i=>deck[i]),0,true):boxCards([],2)));
     stage.append(table);
     if(q){
+      const acts=e('div',null,'rw-p-action-bar');
+      acts.setAttribute('role','group');acts.setAttribute('aria-label','决策选项');
+      q.node.actions.forEach((label,i)=>{
+        const choice=btn(label,()=>answer(i),q.choice?.i===i?'active':'');
+        const key=actionKey(q.node,i).split(':',1)[0];
+        const aggressive=['raise','bet','allin','all-in','jam'].includes(key)||/全下|all[ -]?in/i.test(label);
+        choice.setAttribute('data-action-tone',key==='fold'?'fold':['check','call'].includes(key)?'passive':aggressive?'aggressive':'other');
+        choice.disabled=q.choice!==null||busy;acts.append(choice);
+      });
+      stage.append(acts);
       const active=e('div',null,'rw-p-row');
       active.append(e('span',showStreet(q.street),'rw-p-fact'),e('span',(q.joint?jointModel:q.tree?'多尺寸河牌 CFR':modelLabel(q.street)),'rw-p-fact'));
       if(q.joint||q.street==='river')active.append(e('span','NashConv '+ev(q.data.nashConv)+' · '+q.data.iterations+' 次','rw-p-fact'));
       if(!q.joint&&q.street!=='river')active.append(e('span','频率与 EV 是启发式参考，不代表均衡','rw-p-warning'));
       active.append(rngRoll);stage.append(active);
-      const acts=e('div',null,'rw-p-row');
-      q.node.actions.forEach((label,i)=>{
-        const choice=btn(label,()=>answer(i),q.choice?.i===i?'active':'');
-        choice.disabled=q.choice!==null||busy;acts.append(choice);
-      });
-      stage.append(acts);
       if(q.choice&&!q.revealed)stage.append(btn('显示参考答案',()=>{question.revealed=true;render();}));
       if(q.choice&&q.revealed){
         const result=e('div',null,'rw-p-summary');result.setAttribute('role','status');
@@ -1116,8 +1189,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       saveSetup.disabled=!saveSetupAllowed();actions.append(saveSetup);
       if(customHeroAvailable||q?.customBoard||q?.customHero)actions.append(e('p','指定公共牌或手牌仅用于当前练习。要保存常规设置，请清空后重新抽题。','rw-p-note'));
     }
-    stage.append(options,actions);
-    arena.append(configPanel,stage);body.append(arena);
+    stage.append(configPanel,options,actions);
+    arena.append(stage);body.append(arena);
   }
   function updatePresets(updated){
     if(!store(presetKey,updated)){error='浏览器存储不可用，未保存更改。';return false;}
