@@ -169,10 +169,10 @@ export function normalizePracticeTree(node){
   const actions=node.actions.map(a=>a.label), actionKeys=node.actions.map(a=>a.key);
   if(actions.some(a=>typeof a!=='string'))return null;
   const hands=node.hands.filter(h=>h.reach>0&&Array.isArray(h.frequencies)&&h.frequencies.length===actions.length);
-  return {...node,actions,actionKeys,hands};
+  return {...node,actions,actionKeys,treeActions:node.actions.map(({key,amount,child})=>({key,amount,child})),hands};
 }
 export function practiceOptions(node,hand){
-  return node.actions.map((label,i)=>({label,frequency:hand.frequencies?.[i]??(i?hand.p:1-hand.p),value:hand.ev?.[i]??null}));
+  return node.actions.map((label,i)=>({label,...(node.treeActions?.[i]??{}),frequency:hand.frequencies?.[i]??(i?hand.p:1-hand.p),value:hand.ev?.[i]??null}));
 }
 export function gradePracticeChoice(node,hand,i){
   const options=practiceOptions(node,hand), selected=options[i];
@@ -206,8 +206,66 @@ function configFor(config,target,combo,forceNewRunout){
   return cfg;
 }
 // Store a recipe, not the strategy or the sampled opponent's cards.
+const validMoney=x=>Number.isFinite(x)&&x>0&&x<=1e5;
+const validRange=x=>typeof x==='string'&&x.trim().length>0&&x.length<=16000;
+const validBoard=board=>{
+  const parts=typeof board==='string'?board.split(' '):[];
+  return parts.length===5&&new Set(parts).size===5&&parts.every(x=>deck.includes(x));
+};
+const validIterations=x=>Number.isInteger(x)&&x>=20&&x<=10000;
+const validTreeNode=id=>typeof id==='string'&&/^r(?:\.[0-6]){0,6}$/.test(id);
+const actionRecords=(list,limit)=>{
+  if(!Array.isArray(list)||list.length>limit)return null;
+  const out=[];
+  for(const a of list){
+    const {key,amount,child}=a??{};
+    const [type,target]=typeof key==='string'?key.split(':'):[];
+    if(!validTreeNode(child)||!Number.isFinite(amount)||amount<0||amount>1e5||
+      (!['check','fold','call'].includes(key)&&
+        (!['bet','raise'].includes(type)||!validMoney(Number(target))||key!==type+':'+Number(target))))return null;
+    out.push({key,amount,child});
+  }
+  return out;
+};
+function readRiverTreeOrigin({kind,version,nodeId,config:c,path,actions}){
+  if(typeof version!=='string'||!/^river-tree-cfr-\d+$/.test(version)||!validTreeNode(nodeId)||
+    !c||!Array.isArray(c.locks)||c.locks.length!==0||!validBoard(c.board)||!validMoney(c.pot)||!validMoney(c.stack)||
+    !validIterations(c.iterations)||![c.oop,c.ip].every(validRange)||!Number.isInteger(c.maxRaises)||c.maxRaises<0||c.maxRaises>3)return null;
+  const sizes=a=>Array.isArray(a)&&a.length<=5&&a.every((x,i)=>validMoney(x)&&x<=c.stack&&(!i||a[i-1]<x));
+  if(!sizes(c.betSizes)||!c.betSizes.length||!sizes(c.raiseSizes))return null;
+  const trail=actionRecords(path,5), choices=actionRecords(actions,7);
+  const prefixes=nodeId.split('.').slice(1).map((_,i)=>nodeId.split('.').slice(0,i+2).join('.'));
+  if(!trail||trail.length!==prefixes.length||trail.some((a,i)=>a.child!==prefixes[i])||!choices?.length||
+    choices.some((a,i)=>a.child!==nodeId+'.'+i))return null;
+  const {board,pot,stack,betSizes,raiseSizes,maxRaises,iterations,oop,ip}=c;
+  return {kind,version,nodeId,config:{board,pot,stack,betSizes:[...betSizes],raiseSizes:[...raiseSizes],maxRaises,iterations,oop:oop.trim(),ip:ip.trim(),locks:[]},path:trail,actions:choices};
+}
+function treePath(solution,nodeId){
+  if(solution?.root!=='r'||!Array.isArray(solution.nodes)||!validTreeNode(nodeId))return null;
+  const nodes=new Map(solution.nodes.map(n=>[n?.id,n]));
+  if(nodes.size!==solution.nodes.length)return null;
+  const path=[];
+  let parent='r';
+  for(const i of nodeId.split('.').slice(1)){
+    const child=parent+'.'+i, n=nodes.get(parent), a=n?.actions?.[Number(i)];
+    if(n?.terminal||(n?.actor!==0&&n?.actor!==1)||a?.child!==child)return null;
+    path.push(a);parent=child;
+  }
+  const node=nodes.get(nodeId);
+  if(!node||node.terminal||(node.actor!==0&&node.actor!==1)||!(node.reach>0))return null;
+  const normalized=normalizePracticeTree(node);
+  return normalized?.hands.length?{node,normalized,path}:null;
+}
+export function captureRiverTreeOrigin(node,solution){
+  const selection=treePath(solution,node?.id);
+  if(!selection||selection.node!==node||solution.street!=='river')return null;
+  return readRiverStudyOrigin({kind:'custom-river-tree-v1',version:solution.version,nodeId:node.id,
+    config:solution.cfg,path:selection.path,actions:node.actions});
+}
+
 export function readRiverStudyOrigin(value){
   const {kind,version,nodeId,config:c}=value??{};
+  if(kind==='custom-river-tree-v1')return readRiverTreeOrigin(value);
   if(kind!=='classic-custom-river-v1'||typeof version!=='string'||!/^river-cfr-\d+$/.test(version)||typeof nodeId!=='string'||!Object.hasOwn(nodeTitles,nodeId)||!c||c.street!=='river'||c.lock!==null)return null;
   const parts=typeof c.board==='string'?c.board.split(' '):[];
   if(parts.length!==5||new Set(parts).size!==5||parts.some(x=>!deck.includes(x)))return null;
@@ -217,8 +275,15 @@ export function readRiverStudyOrigin(value){
   return {kind,version,nodeId,config:{street:'river',board,pot,stack,bet,iterations,position,oop,ip,lock:null}};
 }
 export function resolveRiverStudyNode(origin,solution){
-  const c=origin.config,s=solution?.cfg;
-  if(solution?.version!==origin.version||solution.street!=='river'||!s||s.lock!==null||
+  origin=readRiverStudyOrigin(origin);
+  if(!origin||solution?.version!==origin.version||solution.street!=='river')return null;
+  if(origin.kind==='custom-river-tree-v1'){
+    const path=treePath(solution,origin.nodeId);
+    const current=path&&captureRiverTreeOrigin(path.node,solution);
+    return current&&JSON.stringify(current)===JSON.stringify(origin)?path.node:null;
+  }
+  const c=origin.config,s=solution.cfg;
+  if(!s||s.lock!==null||
     !['board','pot','stack','bet','iterations'].every(k=>s[k]===c[k])||
     !['oop','ip'].every(k=>s[k]===c[k].trim()))return null;
   return Array.isArray(solution.nodes)?solution.nodes.find(n=>n.id===origin.nodeId)??null:null;
@@ -268,11 +333,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   }
   function drawTree(){
     clearQuestion();
-    const {node,solution}=treeContext;
+    const {node,solution,origin}=treeContext;
     const hand=weighted(node?.hands??[]);
     if(!hand){error='此下注树节点未被到达，不能抽题。';render();return;}
     run=globalThis.crypto?.randomUUID?.()??String(Date.now());
-    question={street:'river',config:{...solution.cfg},node,hand,data:solution,choice:null,revealed:false,tree:true};
+    question={street:'river',config:origin?.config??solution.cfg,node,hand,data:solution,choice:null,revealed:false,tree:true,origin};
     render();
   }
   function drawStudyOrigin(){
@@ -291,7 +356,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     const {selected,options:choiceOptions,loss}=grade;
     question.choice={i,key:actionKey(node,i),loss,frequency:selected.frequency};
     question.revealed=feedback==='instant';
-    sessions.unshift({run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,provenance:data.provenance,actions:choiceOptions,...(question.origin?{studyOrigin:question.origin}:{}),...(question.drill?{drill:question.drill}:{})});
+    sessions.unshift({run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,...(question.tree?{actionKey:question.choice.key}:{}),provenance:data.provenance,actions:choiceOptions,...(question.origin?{studyOrigin:question.origin}:{}),...(question.drill?{drill:question.drill}:{})});
     sessions=sessions.slice(0,1000);
     if(!store(historyKey,sessions))error='浏览器存储不可用，记录仅保留在本页。';
     render();
@@ -312,13 +377,14 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     ];
     for(const v of inputs){v.querySelector('select').disabled=busy;row.append(v);}
     body.append(row);
-    if(treeContext)body.append(e('p','当前题源：自定义河牌下注树 / '+(treeContext.node?.title??'无效节点')+'。按重新抽题会留在同一节点。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
+    if(treeContext)body.append(e('p','当前题源：自定义河牌下注树 / '+(treeContext.node?.title??'无效节点')+(treeContext.origin?' / '+treeContext.origin.nodeId:'')+'。按重新抽题会留在同一节点。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(studyContext)body.append(e('p','当前题源：Study 自定义河牌 / '+studyContext.node.title+'。重新抽题仍使用原解。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(preset)body.append(e('p','已加载训练预设：'+preset.name,'rw-p-note'));
     const table=e('div',null,'rw-p-table');
     table.append(e('div','对手 · 底牌隐藏','rw-p-player'),boxCards([],2));
     const b=q?cards(q.config.board).map(i=>deck[i]):[];
-    table.append(boxCards(b,q?0:3),e('span',q?'底池 '+q.config.pot+' BB · 有效筹码 '+q.config.stack+' BB':'点击开始出题','rw-p-fact'));
+    const pot=q?.config.pot+(q?.tree?(q.node.invested??[]).reduce((a,b)=>a+b,0):0);
+    table.append(boxCards(b,q?0:3),e('span',q?'底池 '+Number(pot.toFixed(8))+' BB · '+(q.tree?'起始':'')+'有效筹码 '+q.config.stack+' BB':'点击开始出题','rw-p-fact'));
     table.append(q?boxCards(cards(q.hand.combo).map(i=>deck[i])):boxCards([],2),e('div',q?'你的手牌 · '+q.node.title:'你的手牌','rw-p-player'));
     body.append(table);
     if(q){
@@ -556,7 +622,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   return {
     sync(){const c=currentOptions();if(!question&&!treeContext&&!studyContext&&!preset&&!busy&&!streetPreference&&c.st.street){street=c.st.street;nodeID=c.sid??'oop';}render();},
     fromStudy,
-    fromTree({node,solution}){studyContext=null;preset=null;clearQuestion();street='river';treeContext={node:normalizePracticeTree(node),solution};open('drill');drawTree();},
+    fromTree({node,solution}){studyContext=null;preset=null;clearQuestion();street='river';treeContext={node:normalizePracticeTree(node),solution,origin:captureRiverTreeOrigin(node,solution)};open('drill');drawTree();},
     open,
   };
 }

@@ -234,7 +234,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
   const status=e('p',null,'status');status.setAttribute('role','status');
   const rail=e('div',null,'panel rwt-pad rwt-solution'), main=e('div',null,'rwt-main study-grid rwt-solution');
   root.replaceChildren(form,status,rail,main);
-  let sequence=0, selected='r', tab='strategy', search='', pulled=false, dirty=false;
+  let sequence=0, revision=0, selected='r', tab='strategy', search='', pulled=false, dirty=false;
   let solution:TreeSolution|null=null, hand:string|null=null;
   const field=(name:string)=>form.elements.namedItem(name) as HTMLInputElement|HTMLTextAreaElement;
   function note(s:string,bad=false){status.textContent=s;status.classList.toggle('bad',bad);}
@@ -255,25 +255,24 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
     for(const k of ['lockNode','lockCombo','lockMix'])field(k).value='';
   }
   function clear(){
-    ++sequence;solution=null;selected='r';hand=null;search='';dirty=false;submit.disabled=false;note('配置尺寸、范围和牌面，再求解。');render();
+    ++revision;++sequence;solution=null;selected='r';hand=null;search='';dirty=false;submit.disabled=false;note('配置尺寸、范围和牌面，再求解。');render();
   }
-  form.oninput=()=>{dirty=true;if(solution)note('配置已修改；当前仍显示上一次已求解结果。');};
+  form.oninput=()=>{++revision;if(!dirty){dirty=true;render();}if(solution)note('配置已修改；当前仍显示上一次已求解结果。');};
   form.onsubmit=async ev=>{
-    ev.preventDefault();const id=++sequence;
+    ev.preventDefault();++revision;const id=++sequence;
     try{
-      const cfg=configOf(form,poker);submit.disabled=true;dirty=false;note('本机计算对策中…');
+      const cfg=configOf(form,poker);submit.disabled=true;dirty=false;note('本机计算对策中…');render();
       const data=await api('solve-tree',cfg);
       if(id!==sequence)return;
       if(!Array.isArray(data?.nodes)||!data.nodes.some(n=>n.id==='r'))throw Error('求解结果缺少根节点。');
-      solution={...data,cfg:{...cfg,...data.cfg}};selected='r';hand=null;search='';
+      ++revision;solution={...data,cfg:{...cfg,...data.cfg}};selected='r';hand=null;search='';
       note('求解完成 · '+data.nodes.length+' 个动作树节点 · '+(data.cacheHit?'SQLite 命中':'本地结果')+(dirty?' · 当前显示提交时的配置':''));
-      render();
-    }catch(err){if(id===sequence){note(err instanceof Error?err.message:'求解失败。',true);}}
-    finally{if(id===sequence)submit.disabled=false;}
+    }catch(err){if(id===sequence){dirty=true;note(err instanceof Error?err.message:'求解失败。',true);}}
+    finally{if(id===sequence){submit.disabled=false;render();}}
   };
   function select(id:string){
     if(!solution?.nodes.some(x=>x.id===id))return;
-    selected=id;hand=null;search='';render();
+    ++revision;selected=id;hand=null;search='';render();
   }
   function applyLock(node:TreeNode,h:TreeHand){
     field('lockNode').value=node.id;field('lockCombo').value=h.combo;
@@ -281,7 +280,11 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
     if(units.length){const top=units.indexOf(Math.max(...units));units[top]+=100000-units.reduce((a,b)=>a+b,0);}
     field('lockMix').value=units.map(x=>(x/1000).toFixed(3)).join(', ');
     lockBox.open=true;lockBox.scrollIntoView({block:'nearest'});field('lockMix').focus();
-    dirty=true;note('已填入锁定字段；编辑百分比后再次求解。');
+    ++revision;dirty=true;note('已填入锁定字段；编辑百分比后再次求解。');rightPracticeBlocked();
+  }
+  function rightPracticeBlocked(){
+    const control=main.querySelector<HTMLButtonElement>('[data-tree-practice]');
+    if(control)control.disabled=true;
   }
   function render(){
     const current=solution;
@@ -347,11 +350,30 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
       table(['组合','到达',...actions.map(actionName),'操作'],slice.map(h=>[h.combo,pct(h.reach),...h.frequencies.map((p,i)=>pct(p)+' / '+bb(h.ev?.[i])),
         btn(h.locked?'已锁定 · 编辑':'锁定',()=>applyLock(node,h))])),
       e('p','每个动作格显示频率 / 条件 EV。未到达组合不用于频率矩阵；显示“—”表示模型没有可定义的条件值。','muted')));
-    if(onPractice&&(node.reach??0)>0)right.append(flex('rwt-pad',btn('练习当前节点',()=>onPractice({node,solution:current}))));
+    if(onPractice&&(node.reach??0)>0){
+      const practice=btn('练习当前节点',()=>{if(!dirty&&!submit.disabled&&solution===current&&selected===node.id)onPractice({node,solution:current});});
+      practice.dataset.treePractice='';
+      practice.disabled=dirty||submit.disabled;
+      right.append(flex('rwt-pad',practice));
+    }
     main.replaceChildren(left,right);
   }
   seedForm(true);clear();
-  return {open(){if(!pulled&&!solution&&!dirty){pulled=true;seedForm(false);}render();}};
+  return {
+    open(){if(!pulled&&!solution&&!dirty){pulled=true;seedForm(false);}render();},
+    revision:()=>revision,
+    restore(data:TreeSolution,id:string){
+      const cfg=data.cfg;
+      if(!Array.isArray(cfg?.locks)||cfg.locks.length||!data.nodes.some(n=>n.id===id&&isPlaying(n)))return false;
+      ++revision;++sequence;pulled=true;dirty=false;submit.disabled=false;
+      for(const k of ['board','pot','stack','betSizes','raiseSizes','maxRaises','oop','ip','iterations'] as const)field(k).value=String(cfg[k]);
+      for(const k of ['lockNode','lockCombo','lockMix'])field(k).value='';
+      lockBox.open=false;
+      solution=data;selected=id;hand=null;search='';tab='strategy';
+      note('已恢复当时求解的多尺寸河牌节点 · '+id);
+      render();return true;
+    },
+  };
 }
 
 /** Rebuilding a rail must not drop its focused control or reset its scroller. */

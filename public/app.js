@@ -199,10 +199,17 @@ $('#practiceFromStudy').onclick=()=>{
   page('practice','trainer');practice.fromStudy?.({start:true,exact:customRiver&&study.config.lock===null});
 };
 async function restoreRiverStudy(origin,isCurrent){
-  const nav=navEpoch, token=run;
-  const solution=await api('solve',origin.config);
+  const nav=navEpoch, token=run, treeRev=treeStudy.revision();
+  const tree=origin.kind==='custom-river-tree-v1';
+  const solution=await api(tree?'solve-tree':'solve',origin.config);
   if(!resolveRiverStudyNode(origin,solution))throw Error('求解版本或局面已不匹配，无法恢复原 Study 节点。');
-  if(!isCurrent()||navEpoch!==nav||run!==token)throw Error('页面或研究局面已切换，本次恢复已取消。');
+  if(!isCurrent()||navEpoch!==nav||(tree?treeStudy.revision()!==treeRev:run!==token))throw Error('页面或研究局面已切换，本次恢复已取消。');
+  if(tree){
+    if(!treeStudy.restore(solution,origin.nodeId))throw Error('无法恢复原多尺寸河牌节点。');
+    study.mode='tree';$('#preset').value='tree';
+    page('study','study');
+    return;
+  }
   const cfg=origin.config, nodeId=origin.nodeId;
   for(const key of ['board','pot','stack','bet','iterations','position','oop','ip'])solver.elements[key].value=cfg[key];
   solver.elements.lock.value='';$('#preset').value='custom';solver.hidden=false;
@@ -440,7 +447,8 @@ function syncStudySection(){
   $('#treeStudy').hidden=isAux||study.mode!=='tree';
   $('#turnStudy').hidden=isAux||study.mode!=='turnTree';
   $('#flopStudy').hidden=isAux||study.mode!=='flopSample';
-  $('#settingsBtn').hidden=$('#practiceFromStudy').hidden=study.mode==='flopSample';
+  $('#settingsBtn').hidden=study.mode==='flopSample';
+  $('#practiceFromStudy').hidden=study.mode==='flopSample'||study.mode==='tree';
   $('#studyAux').hidden=!isAux;
   if(isAux)renderAux();
 }
