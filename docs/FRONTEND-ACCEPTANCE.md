@@ -34,3 +34,5 @@
 | Guides / `/study/guide`、`/practice/guide`、`/analyze/guide` | Study 键盘到达 Guide，未跟进导航目标 | 内容、外链及返回路径待验；未点击不计完成 |
 
 本表新增记录时附上版本、日期、路径、视口、合成数据、本地操作及结果。
+
+Study、Practice、Analyze 的 Guide 已有本地原创路线说明。桌面与手机共用语义化文档，直接访问、刷新时由对应路径呈现同一份正文；返回按钮和任务内链接明确指向实际工作区。

@@ -1,3 +1,4 @@
+import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability} from '/assets/app/client/analyze/analysis-stats.js';
@@ -74,12 +75,38 @@ function pathParts(){
   if(view==='play')return ['home'];
   return view?[view,sub]:['study'];
 }
+function showGuide(group){
+  let guideRoot=$('#workbenchGuides');
+  if(!guideRoot&&group){
+    // The standalone preview shares content but has no server-rendered document component.
+    guideRoot=e('div');guideRoot.id='workbenchGuides';$('main').append(guideRoot);
+    const link=([label,href])=>{
+      const anchor=e('a',label);anchor.href='#'+href.slice(1);anchor.setAttribute('data-guide-route','');
+      return anchor;
+    };
+    for(const [key,guide] of Object.entries(guides)){
+      const article=e('article',null,'panel rw-guide'), title=e('h1',guide.title), back=link(guide.returnLink);
+      article.dataset.guideGroup=key;title.id='guide-title-'+key;title.tabIndex=-1;
+      article.setAttribute('aria-labelledby',title.id);back.className='rw-guide-back';
+      article.append(e('p',key.toUpperCase()+' / GUIDE','eyebrow'),title,e('p',guide.intro),back,flex('rw-guide-sections',...guide.sections.map(group=>{
+        const section=e('section'),links=e('nav'),steps=e('ol');
+        links.setAttribute('aria-label',group.title+'相关页面');
+        links.append(...group.links.map(link));steps.append(...group.steps.map(step=>e('li',step)));
+        section.append(e('h2',group.title),steps,links);return section;
+      })));
+      guideRoot.append(article);
+    }
+  }
+  if(guideRoot){guideRoot.hidden=!group;for(const article of guideRoot.children)article.hidden=article.dataset.guideGroup!==group;}
+}
 function page(view,sub,source='interaction'){
   navEpoch++;
   if(!Object.hasOwn(viewTitles,view)){view='study';sub=undefined;}
-  $$('[data-view]').forEach(el=>el.hidden=el.dataset.view!==view);
+  const guide=sub==='guide'&&isGuideGroup(view)?view:null;
+  $$('[data-view]').forEach(el=>el.hidden=!!guide||el.dataset.view!==view);
+  showGuide(guide);
   $$('.nav button[data-page]').forEach(x=>x.setAttribute('aria-current',x.dataset.page===view?'page':'false'));
-  if(view==='study'){
+  if(!guide&&view==='study'){
     if(!study.mounted){study.mounted=true;renderStudy();loadStudy();}
     const wasReports=studyRoute==='reports';
     studyRoute=sub??'study';
@@ -87,7 +114,7 @@ function page(view,sub,source='interaction'){
     if(studyRoute==='reports'){study.tab='reports';if(composedStudyModes.has(study.mode)){study.mode='cash';$('#preset').value='cash';}renderStudy();}
     syncStudySection();
   }
-  if(view==='practice'){
+  if(!guide&&view==='practice'){
     practice.sync?.();if(sub!=='play'&&!study.mounted){study.mounted=true;loadStudy();}
     const liveMode=sub==='connected'||sub==='tree-history';
     $('#livePractice').hidden=!liveMode;
@@ -98,13 +125,11 @@ function page(view,sub,source='interaction'){
     if(sub==='tree-history')live.showHistory?.();
     const lane={play:'play',trainer:'drill',range:'range',sessions:'sessions',stats:'stats',drills:'presets',hands:'hands'}[sub];
     if(!liveMode)practice.open?.(lane??'drill');
-    if(sub==='guide')status('#globalNote','训练指南：选择街道与节点，出题后作答；连续练习会保留底牌但不推演下注路线。');
   }
   analysisImport.close({restoreFocus:false});
-  if(view==='analyze'){
+  if(!guide&&view==='analyze'){
     analysis.tab=['hands','results','stats','reports','uploads'].includes(sub)?sub:'hands';
     if(analysis.tab!=='hands')analysis.group=null;
-    if(sub==='guide')status('#globalNote','分析指南：导入 PokerStars 文本，填入双方河牌范围；仅对支持的模型评分。');
     renderAnalysis();
   }
   navApp?.sync?.(view,sub);
@@ -113,13 +138,24 @@ function page(view,sub,source='interaction'){
     const route=(view==='home'?'/play':'/'+view)+(sub?'/'+encodeURIComponent(sub):'');
     if(source==='legacy-hash')history.replaceState(null,'',route);
     else if(source==='interaction'&&location.pathname!==route)history.pushState(null,'',route);
-    document.title=(viewTitles[view]??'扑克研究台')+' · River Workbench';
+    document.title=(guide?guides[guide].title:(viewTitles[view]??'扑克研究台'))+' · River Workbench';
     window.dispatchEvent(new CustomEvent('workbench:route',{detail:{page:view,sub}}));
   }else{
     const route='#'+view+(sub?'/'+sub:'');
     if(location.hash!==route)history.replaceState(null,'',route);
   }
+  if(guide&&source==='interaction')$('#guide-title-'+guide)?.focus();
 }
+addEventListener('click',ev=>{
+  const link=ev.target instanceof Element?ev.target.closest('#workbenchGuides [data-guide-route]'):null;
+  if(!link||ev.defaultPrevented||ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;
+  const [view,sub]=link.getAttribute('href').slice(1).split('/');
+  if(!Object.hasOwn(viewTitles,view))return;
+  ev.preventDefault();page(view,sub);
+  const workspace=document.getElementById(view);
+  const heading=workspace?.querySelector('h1,h2')??workspace;
+  if(heading){heading.tabIndex=-1;heading.focus();}
+});
 $$('[data-page]').forEach(x=>x.onclick=()=>page(x.dataset.page,x.dataset.subpage));
 $('#liveHistoryButton').onclick=()=>page('practice','tree-history');
 $('#returnLiveButton').onclick=()=>page('practice','connected');
@@ -687,7 +723,7 @@ function renderLocalCoaching(pane){
   draw();
 }
 function syncStudySection(){
-  const isAux=['plans','coaching','spot','guide'].includes(studyRoute);
+  const isAux=['plans','coaching','spot'].includes(studyRoute);
   $('#studyClassic').hidden=isAux||composedStudyModes.has(study.mode);
   $('#treeStudy').hidden=isAux||study.mode!=='tree';
   $('#turnStudy').hidden=isAux||study.mode!=='turnTree';
@@ -698,7 +734,7 @@ function syncStudySection(){
   if(isAux)renderAux();
 }
 function renderAux(){
-  const pane=e('section',null,'panel empty-section'), caption={plans:'研究计划',coaching:'复盘指导',spot:'本周局面',guide:'研究指南'};
+  const pane=e('section',null,'panel empty-section'), caption={plans:'研究计划',coaching:'复盘指导',spot:'本周局面'};
   pane.append(e('p','STUDY / '+studyRoute.toUpperCase(),'eyebrow'),e('h2',caption[studyRoute]));
   if(studyRoute==='plans'){
     renderLocalPlans(pane);
@@ -706,8 +742,6 @@ function renderAux(){
     renderLocalSpot(pane);
   }else if(studyRoute==='coaching'){
     renderLocalCoaching(pane);
-  }else{
-    pane.append(e('p','从街道导航进入局面，在动作栏选择决策，用矩阵查看手牌。河牌可切换多尺寸自定义下注树；前几街仍是近似练习模型。','muted'),btn('返回策略',()=>page('study','study')));
   }
   replace('#studyAux',pane);
 }
