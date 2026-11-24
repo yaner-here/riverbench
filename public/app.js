@@ -2,7 +2,7 @@ import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '/analysis-stats.js';
 import {createAnalysisUploads} from '/assets/app/client/analyze/analysis-uploads.ts';
-import {mountPractice} from '/practice.js';
+import {mountPractice} from '/assets/app/client/practice/practice.js';
 import {mountTreeStudy} from '/assets/app/client/study/tree-study.ts';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';

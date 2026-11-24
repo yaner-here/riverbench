@@ -46,6 +46,7 @@ const server=Bun.serve({
     if(pathname==='/api/analyze-sample')return json(analyzerSample);
     if(pathname==='/api/health')return json({ok:true,solver:version,treeSolver:treeVersion,turnSolver:turnVersion,local:true});
     if(pathname==='/assets/app/client/analyze/analysis-uploads.ts'||pathname==='/assets/app/client/study/flop-study.ts'||pathname==='/assets/app/client/study/tree-study.ts'||pathname==='/assets/app/client/study/turn-study.js')return (await assets.fetch(req))??new Response('Not Found',{status:404});
+    if(pathname==='/assets/app/client/practice/practice.js')return (await assets.fetch(req))??new Response('Not Found',{status:404});
     const file=pathname==='/'?'index.html':pathname==='/poker.js'?'../src/poker.js':pathname==='/history.js'?'../src/history.js':/^\/[a-zA-Z0-9._-]+$/.test(pathname)?pathname.slice(1):null;
     if(!file||!existsSync(join(root,file)))return new Response('Not Found',{status:404});
     const body=Bun.file(join(root,file));
