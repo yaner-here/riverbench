@@ -413,6 +413,27 @@ function countSessionRuns(rows){
   }
   return runs.size+singles;
 }
+const drillId=p=>typeof p?.id==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(p.id)?p.id:null;
+const sameDrill=(a,b)=>!!(a&&b&&(a===b||(drillId(a)&&drillId(a)===drillId(b))));
+function newDrillId(){
+  if(typeof crypto.randomUUID==='function')return crypto.randomUUID();
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const raw=Array.from(bytes,n=>n.toString(16).padStart(2,'0')).join('');
+  return [raw.slice(0,8),raw.slice(8,12),raw.slice(12,16),raw.slice(16,20),raw.slice(20)].join('-');
+}
+export function summarizeDrillPerformance(records,preset){
+  const id=drillId(preset);
+  // Legacy decisions have no stable key; neither names nor recipe equality can link them.
+  const rows=id?records.filter(r=>drillId(r?.drill)===id):[];
+  const buckets={cfr:{count:0,total:0},approx:{count:0,total:0},unscored:{count:0,total:0}};
+  for(const row of rows){
+    const kind=decisionKind(row), item=buckets[kind];
+    item.count++;
+    if(kind!=='unscored')item.total+=row.loss;
+  }
+  return {rows,rounds:countSessionRuns(rows),...buckets};
+}
 function sessionStreetBreakdown(rows){
   const byStreet=new Map();
   for(const r of rows){
@@ -775,10 +796,10 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangeResultTab='hands',rangeUtility=null;
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
-  let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null,drillImport=null,drillImportFocus='',drillNotice='';
+  let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null,drillImport=null,drillImportFocus='',drillNotice='',drillStatsPreset=null;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
-  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}mode=next;render();}
+  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}mode=next;render();}
   function navigate(next){if(onNavigate)onNavigate(next);else open(next);}
   const pickNode=(result,id)=>result?.nodes.find(n=>n.id===id);
   function currentOptions(){
@@ -850,6 +871,10 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   function setStreet(value){treeContext=studyContext=null;streetPreference=true;street=value;clearQuestion();render();}
   function setNode(value){treeContext=studyContext=null;nodeID=value;clearQuestion();render();}
   function usePreset(p){
+    if(!drillId(p)){
+      const identified={...p,id:newDrillId()};
+      if(updatePresets(presets.map(x=>x===p?identified:x)))p=identified;
+    }
     treeContext=studyContext=null;preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();navigate('drill');
   }
   function renderShelf(){
@@ -860,7 +885,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     }
     const choices=e('div',null,'rw-p-shelf-body');
     {
-      if(presets.length)for(const p of presets){const load=btn(p.name,()=>usePreset(p));load.setAttribute('aria-pressed',String(preset?.name===p.name));choices.append(load);}
+      if(presets.length)for(const p of presets){const load=btn(p.name,()=>usePreset(p));load.setAttribute('aria-pressed',String(sameDrill(preset,p)));choices.append(load);}
       else choices.append(e('p','还没有保存的本地训练。','rw-p-note'));
       choices.append(btn('创建自定义训练',()=>navigate('presets'),'rw-p-shelf-create'));
     }
@@ -940,7 +965,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   }
   function createPreset({renderNow=true}={}){
     const config=(!question?.tree&&!question?.origin?question?.config:null)??preset?.config??currentOptions().base;
-    presetTab='personal';rearrangePresets=false;presetEditorFocus=true;presetDraft={source:null,kind:'create',data:{name:'',street,nodeID,feedback,config:structuredClone(config)}};
+    presetTab='personal';drillStatsPreset=null;rearrangePresets=false;presetEditorFocus=true;presetDraft={source:null,kind:'create',data:{name:'',street,nodeID,feedback,config:structuredClone(config)}};
     presetDelete=null;error='';if(renderNow)render();
   }
   function editPreset(p,copy){
@@ -952,7 +977,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         if(!presets.some(other=>other.name===draft.name))break;
       }
     }
-    presetDelete=drillImport=null;presetEditorFocus=true;presetDraft={source:p.name,kind:copy?'copy':'edit',data:draft};
+    presetDelete=drillImport=drillStatsPreset=null;presetEditorFocus=true;presetDraft={source:p.name,kind:copy?'copy':'edit',data:draft};
     error='';render();
   }
   function movePreset(p,delta){
@@ -983,7 +1008,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       if(!nextName||nextName.length>48){error='请输入 1 到 48 个字符的预设名称。';presetEditorFocus=true;render();return;}
       if(presets.some(p=>p.name===nextName&&(isNew||p.name!==source))){error='已有同名预设，请换一个名称。';presetEditorFocus=true;render();return;}
       if(isNew&&presets.length>=drillPresetLimit){error='已达 24 个预设上限，未创建预设。';presetEditorFocus=true;render();return;}
-      const next={...data,name:nextName};
+      const next={...data,name:nextName,id:isNew?newDrillId():drillId(data)??newDrillId()};
       const updated=isNew?[...presets,next]:presets.map(p=>p.name===source?next:p);
       if(!updatePresets(updated)){presetEditorFocus=true;render();return;}
       if(presetFilter!=='all'&&presetFilter!==next.street)presetFilter='all';
@@ -1018,7 +1043,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
           if(!Array.isArray(live)||live.some(p=>!p||typeof p.name!=='string'))throw Error();
         }catch{throw Error('无法读取现有预设，未添加或覆盖任何内容。');}
         const {added,duplicates,sameName,noRoom}=prepareDrillImport(text.value,live);
-        if(added.length&&!updatePresets([...live,...added])){report(error);return;}
+        if(added.length&&!updatePresets([...live,...added.map(p=>({...p,id:newDrillId()}))])){report(error);return;}
         if(!added.length)presets=live;
         error='';
         drillNotice='添加 '+added.length+' 个；跳过 '+duplicates+' 个重复内容、'+sameName+' 个同名、'+noRoom+' 个超出容量。';
@@ -1055,7 +1080,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       control.append(e('span',label));return control;
     }
     const importing=iconButton('Import drill · 导入',()=>{
-      presetTab='personal';presetDraft=presetDelete=null;rearrangePresets=false;error=drillNotice='';
+      presetTab='personal';presetDraft=presetDelete=drillStatsPreset=null;rearrangePresets=false;error=drillNotice='';
       drillImport={text:'',error:''};drillImportFocus='text';render();
     },'rw-p-presets-import');
     importing.setAttribute('aria-expanded',String(Boolean(drillImport)));
@@ -1071,20 +1096,20 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     });
     exporting.disabled=presets.length===0;
     headerActions.append(create,importing,exporting);
-    const returnFocus=presetReturnFocus;presetReturnFocus=null;let targetFocus=create;
+    const returnFocus=presetReturnFocus;presetReturnFocus=null;let targetFocus=create,studioHeading=null;
     header.append(e('h2','Drills'),headerActions);
     const bar=e('div',null,'rw-p-presets-bar');
     const tabs=e('div',null,'rw-p-row');tabs.setAttribute('aria-label','训练预设来源');
     const sources=[['personal','My Drills']];
     for(const [id,label] of sources){
-      const tab=btn(label,()=>{presetTab=id;presetDraft=presetDelete=drillImport=null;rearrangePresets=false;error=drillNotice='';render();});
+      const tab=btn(label,()=>{presetTab=id;presetDraft=presetDelete=drillImport=drillStatsPreset=null;rearrangePresets=false;error=drillNotice='';render();});
       tab.setAttribute('aria-pressed',String(presetTab===id));tabs.append(tab);
     }
     {
-      const arrange=btn(rearrangePresets?'完成排序':'Rearrange · 排序',()=>{rearrangePresets=!rearrangePresets;presetDraft=presetDelete=null;error='';render();},'rw-p-presets-arrange');
+      const arrange=btn(rearrangePresets?'完成排序':'Rearrange · 排序',()=>{rearrangePresets=!rearrangePresets;presetDraft=presetDelete=drillStatsPreset=null;error='';render();},'rw-p-presets-arrange');
       arrange.setAttribute('aria-pressed',String(rearrangePresets));arrange.disabled=presets.length<2||presetFilter!=='all';
       const filters=e('div',null,'rw-p-row');
-      filters.append(wrap('类型',option([['all','全部'],...order.map(s=>[s,showStreet(s)])],presetFilter,val=>{presetFilter=val;rearrangePresets=false;presetDelete=null;render();},'训练预设类型')));
+      filters.append(wrap('类型',option([['all','全部'],...order.map(s=>[s,showStreet(s)])],presetFilter,val=>{presetFilter=val;rearrangePresets=false;presetDelete=drillStatsPreset=null;render();},'训练预设类型')));
       bar.append(filters,tabs,arrange);
     }
     body.append(header,bar);
@@ -1099,6 +1124,31 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const {editor,name}=renderPresetEditor();
       body.append(editor);
       if(presetEditorFocus){presetEditorFocus=false;name.focus?.();}
+    }
+    if(drillStatsPreset){
+      const selected=presets.find(p=>sameDrill(p,drillStatsPreset))??drillStatsPreset;
+      const info=summarizeDrillPerformance(sessions,selected);
+      const panel=e('section',null,'rw-p-presets-editor');panel.id='rw-drill-statistics';
+      const heading=e('h3',selected.name+' · 训练统计');heading.id='rw-drill-statistics-heading';heading.tabIndex=-1;
+      const close=()=>{
+        drillStatsPreset=null;
+        presetReturnFocus={name:selected.name,action:'stats'};
+        render();
+      };
+      studioHeading=heading;
+      panel.setAttribute('aria-labelledby',heading.id);
+      panel.onkeydown=event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();close();}};
+      panel.append(heading,btn('关闭训练统计',close));
+      if(!info.rows.length)panel.append(e('p','这个预设还没有可归属的本地记录。旧版记录没有稳定标识，继续保留在 Sessions，但不按名称归入此预设。','rw-p-note'));
+      else {
+        const numbers=e('p',info.rounds+' 轮 · '+info.rows.length+' 个决策 · '+info.unscored.count+' 个未评分／未分类','rw-p-note');
+        numbers.setAttribute('role','status');
+        panel.append(numbers,dataTable(['评分来源','决策数','合计','平均每个已评分决策'],[
+          ['CFR 模型损失',info.cfr.count,ev(info.cfr.count?info.cfr.total:null),ev(info.cfr.count?info.cfr.total/info.cfr.count:null)],
+          ['启发式近似差',info.approx.count,ev(info.approx.count?info.approx.total:null),ev(info.approx.count?info.approx.total/info.approx.count:null)]
+        ]),e('p','仅统计最多 1000 条近期本地训练决策中与此预设标识绑定的记录；不同评分来源分开计算。','rw-p-note'));
+      }
+      body.append(panel);
     }
     if(!presets.length){
       const empty=e('div',null,'rw-p-presets-empty');
@@ -1121,7 +1171,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
           cell.append(btn('确认删除',()=>{
             if(updatePresets(presets.filter(x=>x!==p))){
               if(presetDraft?.source===p.name)presetDraft=null;
-              if(preset?.name===p.name)preset=null;
+              if(sameDrill(preset,p))preset=null;
               presetDelete=null;
             }
             render();
@@ -1130,13 +1180,19 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
           const launch=btn('使用',()=>usePreset(p),'rw-cta');launch.setAttribute('aria-label','打开训练 '+p.name);
           const edit=btn('编辑',()=>editPreset(p,false)),copy=btn('复制',()=>editPreset(p,true));
           edit.setAttribute('aria-label','编辑 '+p.name);copy.setAttribute('aria-label','复制 '+p.name);
-          if(returnFocus?.name===p.name)targetFocus={launch,edit,copy}[returnFocus.action]??create;
-          cell.append(launch,edit,copy,btn('删除',()=>{presetDelete=p.name;error='';render();}));
+          const stats=btn('统计',()=>{presetDraft=null;drillStatsPreset=p;render();});
+          stats.setAttribute('aria-label','查看训练统计 '+p.name);
+          const expanded=sameDrill(p,drillStatsPreset);
+          if(expanded)stats.setAttribute('aria-controls','rw-drill-statistics');
+          stats.setAttribute('aria-expanded',String(expanded));
+          if(returnFocus?.name===p.name)targetFocus={launch,edit,copy,stats}[returnFocus.action]??create;
+          cell.append(launch,stats,edit,copy,btn('删除',()=>{presetDelete=p.name;drillStatsPreset=null;error='';render();}));
         }
         return [p.name,showStreet(p.street),nodeTitles[p.nodeID]??p.nodeID,p.feedback==='manual'?'手动揭示':'立即反馈',cell];
       }),{narrowCards:true,firstLabel:false}));body.append(list);
     }
     if(returnFocus)targetFocus.focus?.();
+    else if(studioHeading&&!presetDraft&&!drillImport)studioHeading.focus?.();
     if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{treeContext=studyContext=null;preset=null;streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}navigate('drill');}));
   }
   function renderSessions(){
