@@ -354,6 +354,22 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
   return {open(){if(!pulled&&!solution&&!dirty){pulled=true;seedForm(false);}render();}};
 }
 
+/** Rebuilding a rail must not drop its focused control or reset its scroller. */
+export function replaceStudyRail(rail: HTMLElement, scope: string, ...children: Node[]) {
+  const active = rail.ownerDocument.activeElement;
+  const key = active && rail.contains(active) ? active.getAttribute('data-rail-key') : null;
+  const sameScope = rail.dataset.railScope === scope;
+  const scroll = sameScope ? rail.scrollLeft : 0;
+  rail.replaceChildren(...children);
+  rail.dataset.railScope = scope;
+  if (sameScope && key !== null) {
+    const target = [...rail.querySelectorAll<HTMLButtonElement>('button[data-rail-key]')]
+      .find(button => button.dataset.railKey === key && !button.disabled);
+    target?.focus({ preventScroll: true });
+  }
+  rail.scrollLeft = scroll;
+}
+
 type MatrixCursor = { index: number };
 
 /** Native buttons keep Enter/Space activation; arrows only move the tab stop. */

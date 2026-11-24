@@ -8,7 +8,7 @@ import {turnPosterior} from '../src/turn-posterior.js';
 import {solveTree} from '../src/solver-tree.js';
 import {cards,cardText,grid} from '../src/poker.js';
 import {mountTurnStudy} from '../app/client/study/turn-study.js';
-import {classicComboActions,enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy} from '../app/client/study/tree-study.ts';
+import {classicComboActions,replaceStudyRail,enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy} from '../app/client/study/tree-study.ts';
 
 const dir=await mkdtemp(join(tmpdir(),'rw-study-matrix-'));
 let sampledSessionPosterior;
@@ -217,4 +217,40 @@ test('classic Strategy matrix keeps one tab stop, moves by row without choosing,
   cells[22].onclick(); // Pointer activation takes over the next matrix tab stop.
   expect(tabStops()).toEqual([22]);
   expect(selections).toEqual([grid[14],grid[22]]);
+});
+
+
+test('classic action rail retains keyboard focus and scroll only in the same context',()=>{
+  const doc={activeElement:null};
+  const button=key=>({
+    dataset:{railKey:key},
+    getAttribute:name=>name==='data-rail-key'?key:null,
+    focus(opts){expect(opts).toEqual({preventScroll:true});doc.activeElement=this;},
+  });
+  const rail={
+    ownerDocument:doc,dataset:{},scrollLeft:0,children:[],
+    contains(node){return this.children.includes(node);},
+    querySelectorAll(){return this.children;},
+    replaceChildren(...children){
+      if(this.contains(doc.activeElement))doc.activeElement=null;
+      this.children=children;this.scrollLeft=0;
+    },
+  };
+  const old=button('oop:0'), next=button('oop:0'), other=button('ipFacingBet');
+  replaceStudyRail(rail,'preflop',old);
+  doc.activeElement=old;rail.scrollLeft=135;
+  replaceStudyRail(rail,'preflop',other,next);
+  expect(doc.activeElement).toBe(next);
+  expect(rail.scrollLeft).toBe(135);
+
+  const outside=button('oop:0');
+  doc.activeElement=outside;rail.scrollLeft=70;
+  replaceStudyRail(rail,'preflop',button('oop:0'));
+  expect(doc.activeElement).toBe(outside);
+  expect(rail.scrollLeft).toBe(70);
+
+  doc.activeElement=rail.children[0];
+  replaceStudyRail(rail,'flop',button('oop:0'));
+  expect(doc.activeElement).toBeNull();
+  expect(rail.scrollLeft).toBe(0);
 });
