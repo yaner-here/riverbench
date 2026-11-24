@@ -4,7 +4,7 @@ import {analysisFilterDefaults,createAnalysisStats,matchAnalysisHands,summarizeA
 import {mountPractice} from '/practice.js';
 import {mountTreeStudy} from '/tree-study.js';
 import {mountTurnStudy} from '/turn-study.js';
-import {mountFlopStudy} from '/flop-study.js';
+import {mountFlopStudy} from '/assets/app/client/study/flop-study.ts';
 import {mountTurnSession} from '/turn-session-ui.js';
 import {mountNavigation} from '/nav-ui.js'; // Legacy preview only; Remix owns the mounted navbar.
 

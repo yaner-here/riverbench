@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {mountFlopStudy} from '../public/flop-study.js';
+import {mountFlopStudy} from '../app/client/study/flop-study.ts';
 import {requireFixedFlopSample,solveFlopStudySample} from '../src/flop-study-sample.js';
 
 class FakeNode{

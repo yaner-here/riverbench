@@ -1,5 +1,6 @@
 import {join} from 'node:path';
 import {existsSync} from 'node:fs';
+import {assets} from '../app/assets.ts';
 import {normalize,solve,version} from './solver.js';
 import {equity,icm} from './poker.js';
 import {solveTree,normalizeTree,version as treeVersion} from './solver-tree.js';
@@ -44,6 +45,7 @@ const server=Bun.serve({
     if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'不支持此请求方式。'},405);
     if(pathname==='/api/analyze-sample')return json(analyzerSample);
     if(pathname==='/api/health')return json({ok:true,solver:version,treeSolver:treeVersion,turnSolver:turnVersion,local:true});
+    if(pathname==='/assets/app/client/study/flop-study.ts')return (await assets.fetch(req))??new Response('Not Found',{status:404});
     const file=pathname==='/'?'index.html':pathname==='/poker.js'?'../src/poker.js':pathname==='/history.js'?'../src/history.js':/^\/[a-zA-Z0-9._-]+$/.test(pathname)?pathname.slice(1):null;
     if(!file||!existsSync(join(root,file)))return new Response('Not Found',{status:404});
     const body=Bun.file(join(root,file));

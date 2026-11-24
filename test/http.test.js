@@ -349,9 +349,28 @@ test('fixed three-street study endpoint solves a standard deck, caches the proje
     expect(actions[1]).toBeCloseTo(9*(2-42)/44,10);
     const html=await (await fetch(app.url+'/study/study')).text();
     expect(html).toContain('内置示例 · 三街联合求解');
-    expect((await fetch(app.url+'/flop-study.js')).status).toBe(200);
+    const sampleAsset='/assets/app/client/study/flop-study.ts';
+    const publicApp=await (await fetch(app.url+'/app.js')).text();
+    expect(publicApp).toContain("from '"+sampleAsset+"'");
+    const asset=await fetch(app.url+sampleAsset);
+    expect(asset.status).toBe(200);
+    expect(asset.headers.get('content-type')).toContain('javascript');
+    const browserSource=await asset.text();
+    const moduleFile=join(tmp,'served-flop-study.mjs');
+    await Bun.write(moduleFile,browserSource);
+    const loaded=await import(moduleFile);
+    expect(typeof loaded.mountFlopStudy).toBe('function');
+    for(const path of ['/flop-study.js','/assets/src/solver-flop.js','/assets/src/flop-study-sample.js']){
+      expect((await fetch(app.url+path)).status).toBe(404);
+    }
     await app.stop();app=null;
     app=await start(db,true);
+    const legacyAsset=await fetch(app.url+sampleAsset);
+    expect(legacyAsset.status).toBe(200);
+    expect(legacyAsset.headers.get('content-type')).toContain('javascript');
+    expect(await legacyAsset.text()).toBe(browserSource);
+    expect((await fetch(app.url+'/flop-study.js')).status).toBe(404);
+    expect((await fetch(app.url+'/assets/app/client/navigation.tsx')).status).toBe(404);
     expect(await (await post({})).json()).toEqual({...r,cacheHit:true});
     expect(await (await post({variant:'turn-bet'})).json()).toEqual({...u,cacheHit:true});
   }finally{

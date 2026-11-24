@@ -1,23 +1,57 @@
+type Street = 'flop' | 'turn' | 'river';
+type Suit = 's' | 'h' | 'd' | 'c';
+type Card = `${string}${Suit}`;
+type Seat = 0 | 1;
+type Action = { child: string; card?: Card; label: string; frequency: number | null };
+type Hand = { combo: string; frequencies: number[]; ev: (number | null)[] | null };
+type PublicNode = {
+  id: string;
+  street: Street;
+  board: Card[];
+  pot: number;
+  stack: number;
+  invested: [number, number];
+  actions: Action[];
+} & (
+  | { kind: 'decision'; actor: Seat; hands: Hand[] }
+  | { kind: 'chance'; cardsInTree: number }
+  | { kind: 'terminal'; terminal: 'fold' | 'showdown'; winner?: Seat }
+);
+
+type Sample = {
+  root: string;
+  nodes: PublicNode[];
+  cfg: { oop: string; ip: string; turnBets: number[] };
+  cacheHit?: boolean;
+  fullNodeCount: number;
+  iterations: number;
+  nashConv: number;
+};
+
+type SampleApi = (route: 'solve-flop-sample', body: { variant?: 'turn-bet' }) => Promise<Sample>;
+
 const labels={flop:'翻牌',turn:'转牌',river:'河牌'};
 const suits={s:'♠',h:'♥',d:'♦',c:'♣'};
-const e=(tag,text,cls)=>{
+const e=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string|null,cls?:string)=>{
   const node=document.createElement(tag);
   if(text!=null)node.textContent=text;
   if(cls)node.className=cls;
   return node;
 };
-const box=(cls,...nodes)=>{const out=e('div',null,cls);out.append(...nodes);return out;};
-const button=(text,fn,cls)=>{const b=e('button',text,cls);b.type='button';b.onclick=fn;return b;};
-const percent=f=>Number.isFinite(f)?(f*100).toFixed(2)+'%':'—';
-const bb=x=>Number.isFinite(x)?x.toFixed(3)+' BB':'—';
-const formatCard=c=>c[0]+suits[c[1]];
-const row=(tag,items)=>{const tr=e('tr');tr.append(...items.map(x=>e(tag,x)));return tr;};
+const box=(cls:string,...nodes:Node[])=>{const out=e('div',null,cls);out.append(...nodes);return out;};
+const button=(text:string,fn:()=>void,cls?:string)=>{const b=e('button',text,cls);b.type='button';b.onclick=fn;return b;};
+const isFiniteNumber=(x:unknown):x is number=>typeof x==='number'&&Number.isFinite(x);
+const percent=(f:unknown)=>isFiniteNumber(f)?(f*100).toFixed(2)+'%':'—';
+const bb=(x:unknown)=>isFiniteNumber(x)?x.toFixed(3)+' BB':'—';
+const formatCard=(c:Card)=>c[0]+suits[c[1] as Suit];
+const row=(tag:'td'|'th',items:string[])=>{const tr=e('tr');tr.append(...items.map(x=>e(tag,x)));return tr;};
 
-export function mountFlopStudy(host,{api}){
-  let solution=null,index=new Map(),path=[];
+export function mountFlopStudy(host:HTMLElement,{api}:{api:SampleApi}){
+  let solution:Sample|null=null;
+  let index=new Map<string,PublicNode>(),path:string[]=[];
   const message=e('p','尚未求解。','status');message.setAttribute('role','status');
   const surface=e('div');
-  const load=async variant=>{
+  const load=async (variant?:'turn-bet')=>{
     solve.disabled=solveTurn.disabled=true;
     message.textContent='正在本机求解标准牌堆…';message.classList.remove('bad');
     try{
@@ -27,7 +61,7 @@ export function mountFlopStudy(host,{api}){
       solution=result;index=next;path=[result.root];render();
       message.textContent=(result.cacheHit?'命中本机缓存':'本次本机求解')+' · '+result.fullNodeCount.toLocaleString()+' 个完整树节点 · '+result.iterations+' 次迭代 · NashConv '+bb(result.nashConv);
     }catch(err){
-      message.textContent='没有拿到新解：'+err.message+(solution?'。仍显示上一次成功结果。':'。');message.classList.add('bad');
+      message.textContent='没有拿到新解：'+(err instanceof Error?err.message:String(err))+(solution?'。仍显示上一次成功结果。':'。');message.classList.add('bad');
     }finally{solve.disabled=solveTurn.disabled=false;}
   };
   const solve=button('求解三街示例 · 河牌下注',()=>load(),'primary');
@@ -37,36 +71,38 @@ export function mountFlopStudy(host,{api}){
     box('toolbar',solve,solveTurn),message,surface));
 
   function render(){
-    const n=index.get(path.at(-1));
+    const current=solution,n=index.get(path[path.length-1]);
+    if(!current||!n)throw Error('示例牌路中缺少节点。');
     const back=button('上一步',()=>{path.pop();render();});
     back.disabled=path.length<=1;
-    const home=button('回到翻牌起点',()=>{path=[solution.root];render();});
+    const home=button('回到翻牌起点',()=>{path=[current.root];render();});
     home.disabled=path.length<=1;
     const cb=box('cards',...n.board.map(c=>e('span',formatCard(c),'card'+('hd'.includes(c[1])?' red':''))));
     const heading=e('h3',labels[n.street]+(n.kind==='chance'?' · 公开发牌':n.kind==='decision'?' · '+(n.actor===0?'OOP':'IP')+' 行动':' · 结算'));
-    const ranges=e('p','固定范围：OOP '+solution.cfg.oop+'；IP '+solution.cfg.ip+'。','muted');
+    const ranges=e('p','固定范围：OOP '+current.cfg.oop+'；IP '+current.cfg.ip+'。','muted');
     const pot=e('p',(n.kind==='chance'?'结算本街后底池 ':'本街起始底池 ')+bb(n.pot)+' · 有效筹码 '+bb(n.stack)+' · 双方从翻牌起点已投入 '+n.invested.map(bb).join(' / ')+'。','muted');
     const steps=e('ol');
     for(let i=1;i<path.length;i++){
-      const from=index.get(path[i-1]),a=from.actions.find(x=>x.child===path[i]);
+      const from=index.get(path[i-1]),a=from?.actions.find(x=>x.child===path[i]);
+      if(!from||!a)throw Error('示例牌路中缺少动作。');
       steps.append(e('li',labels[from.street]+'：'+(a.card?'发出 '+formatCard(a.card):a.label)));
     }
     const controls=box('toolbar',...n.actions.map(a=>button(
       (a.card?'发出 '+formatCard(a.card):a.label)+' · '+percent(a.frequency),
       ()=>{path.push(a.child);render();},
     )));
-    const terminal=()=>e('p',n.terminal==='fold'?'弃牌结束 · '+(n.winner===0?'OOP':'IP')+' 获胜。':'摊牌结束 · 顺序与底牌范围取自本次联合解。','muted');
-    const dealers=()=>e('p','只展示固定发牌，其余 '+(n.cardsInTree-1)+' 张公共候选在此处省略；条件频率不重新归一化。','muted');
-    function table(){
+    const terminal=(n:Extract<PublicNode,{kind:'terminal'}>)=>e('p',n.terminal==='fold'?'弃牌结束 · '+(n.winner===0?'OOP':'IP')+' 获胜。':'摊牌结束 · 顺序与底牌范围取自本次联合解。','muted');
+    const dealers=(n:Extract<PublicNode,{kind:'chance'}>)=>e('p','只展示固定发牌，其余 '+(n.cardsInTree-1)+' 张公共候选在此处省略；条件频率不重新归一化。','muted');
+    function table(n:Extract<PublicNode,{kind:'decision'}>){
       const t=e('table',null,'data-table'),h=e('thead'),b=e('tbody');
       h.append(row('th',['底牌',...n.actions.map(a=>a.label+' · 频率 / EV')]));
       for(const x of n.hands)b.append(row('td',[x.combo,...x.frequencies.map((f,i)=>percent(f)+' / '+bb(x.ev?.[i]))]));
       t.append(h,b);
       return box('scroll',t);
     }
-    const chosen=e('p',solution.cfg.turnBets.length?'当前解：转牌下注 4 BB，河牌过牌。':'当前解：转牌过牌，河牌下注 5 BB。','muted');
+    const chosen=e('p',current.cfg.turnBets.length?'当前解：转牌下注 4 BB，河牌过牌。':'当前解：转牌过牌，河牌下注 5 BB。','muted');
     surface.replaceChildren(heading,cb,pot,ranges,chosen,box('toolbar',back,home),...(path.length>1?[steps]:[]),
-      controls,n.kind==='decision'?table():n.kind==='chance'?dealers():terminal());
+      controls,n.kind==='decision'?table(n):n.kind==='chance'?dealers(n):terminal(n));
   }
   return {open:()=>solve.focus()};
 }
