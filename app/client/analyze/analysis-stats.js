@@ -95,8 +95,9 @@ export function createAnalysisHandsDensity(storage){
   }catch{}
   return {
     get:()=>current,
-    next:()=>{
-      current=handDensities[(handDensities.indexOf(current)+1)%handDensities.length];
+    set:value=>{
+      if(!handDensities.includes(value))return current;
+      current=value;
       try{storage().setItem(handDensityKey,current);}catch{}
       return current;
     },

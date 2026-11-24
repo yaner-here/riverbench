@@ -31,17 +31,18 @@ test('Analyze applies sorting before preview truncation and retains cursor ident
   expect(sorted[handsCursor(sorted,current.id).index]).toBe(current);
 });
 
-test('Analyze hand density cycles and only stores the S/M/L preference, tolerating blocked storage',()=>{
+test('Analyze hand density selects an explicit value and only stores the S/M/L preference, tolerating blocked storage',()=>{
   const map=new Map();
   const newDensity=()=>createAnalysisHandsDensity(()=>({getItem:key=>map.get(key),setItem:(key,value)=>map.set(key,value)}));
   const original=newDensity();
   expect(original.get()).toBe('M');
-  expect(original.next()).toBe('L');
+  expect(original.set('L')).toBe('L');
   expect(newDensity().get()).toBe('L');
-  expect(original.next()).toBe('S');
-  expect(original.next()).toBe('M');
+  expect(original.set('S')).toBe('S');
+  expect(original.set('M')).toBe('M');
   expect([...map.values()]).toEqual(['M']);
   const denied=createAnalysisHandsDensity(()=>{throw Error('blocked');});
   expect(denied.get()).toBe('M');
-  expect(denied.next()).toBe('L');
+  expect(denied.set('L')).toBe('L');
+  expect(denied.set('invalid value')).toBe('L');
 });

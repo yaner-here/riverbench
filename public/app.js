@@ -1210,13 +1210,25 @@ function renderAnalysis(){
     }),shown.findIndex(h=>h.id===analysis.active));
     grid.classList.add('analysis-hands-table');grid.tabIndex=0;grid.setAttribute('role','region');grid.setAttribute('aria-label','手牌结果表，可横向滚动');
     if(analysisHandsSort)grid.querySelector('#analysisSort-'+analysisHandsSort.key)?.closest('th')?.setAttribute('aria-sort',analysisHandsSort.direction);
-    const density=btn('',()=>setDensity(analysisHandsDensity.next()),'analysis-hands-density');
-    const setDensity=value=>{
-      grid.dataset.density=value;density.textContent=value;
-      density.setAttribute('aria-label','手牌行高：'+densityName[value]+'；点击切换');
-    };
-    setDensity(analysisHandsDensity.get());
-    view=flex('analysis-hands-grid',flex('analysis-hands-options',e('span','行高','muted'),density),grid);
+    const density=e('select',null,'analysis-hands-density');
+    density.id='analysisHandsDensity';
+    for(const [value,name] of Object.entries(densityName)){
+      const option=e('option',name);option.value=value;density.append(option);
+    }
+    density.value=grid.dataset.density=analysisHandsDensity.get();
+    density.onchange=()=>{grid.dataset.density=analysisHandsDensity.set(density.value);};
+    const densityLabel=e('label','行高');
+    densityLabel.htmlFor=density.id;
+    densityLabel.append(density);
+    const settings=e('details',null,'analysis-hands-options');
+    const settingsTrigger=e('summary','视图设置');
+    settings.append(settingsTrigger,densityLabel);
+    settings.addEventListener('keydown',ev=>{
+      if(ev.key==='Escape'&&settings.open&&!ev.defaultPrevented){
+        settings.open=false;settingsTrigger.focus();ev.preventDefault();
+      }
+    });
+    view=flex('analysis-hands-grid',settings,grid);
   }else if(displayStatus==='empty-import'){
     const open=btn('导入牌谱',()=>analysisImport.open(open),'primary');
     open.setAttribute('aria-haspopup','dialog');open.setAttribute('aria-controls','analysisImportDrawer');
