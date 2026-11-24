@@ -37,6 +37,9 @@ const style=`
 .rws-actions[data-phase=decision] button{width:100%;min-width:0;border:1px solid transparent;background:#4a4a4a;color:#fff}
 .rws-actions button[data-action=fold]{background:#2d659b}.rws-actions button[data-action=call],.rws-actions button[data-action=check]{background:#286943}.rws-actions button[data-action=raise],.rws-actions button[data-action=bet]{background:#9a393d}
 .rws-actions button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.rws-settlement{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:5px 12px;margin:0 0 9px;padding:10px 12px;border:1px solid #383838;border-radius:6px;background:#1a1a1a}
+.rws-settlement strong{color:#ededed}.rws-settlement span{font-size:12px;color:#ccc;font-variant-numeric:tabular-nums}
+.rws-actions[data-phase=session] button:not(.primary){border-color:#474747}
 .rws-meta,.rws-small{font-size:12px;color:#a9b7ae}.rws-alert{font-size:13px;color:#ffcbab;margin:7px 0}.rws-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}.rws-counts>div{background:#26322d;border-radius:5px;padding:6px}.rws-counts strong{display:block;font-size:15px;color:#bef0cc}
 .rws-feedback,.rws-last{margin:8px 0;padding:8px;background:#253630;border-radius:4px}.rws-timeline{display:grid;gap:5px;align-content:start;max-height:390px;overflow:auto}.rws-event{display:flex;justify-content:space-between;gap:8px;padding:5px 6px;border-bottom:1px solid #404b45;font-size:12px}.rws-event b{font-weight:650;color:#d3e8d9}
 .rws-modal-back{position:fixed;z-index:30;inset:0;display:grid;place-items:center;padding:12px;background:#090d0cc2;backdrop-filter:blur(3px)}
@@ -202,7 +205,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
       context=refreshed;state=fresh;handEpoch++;revealed=false;
       if(done(state))persist('completed');
     }catch(e){if(token===drawEpoch)error=e.message;}
-    finally{if(token===drawEpoch){drawing=false;render();}}
+    finally{if(token===drawEpoch){drawing=false;render();if(!overlay)focusSessionAction?.focus();}}
   }
   function act(key,nodeId,hand){
     if(!state||done(state)||overlay||nodeId!==state.nodeId||hand!==handEpoch)return;
@@ -211,7 +214,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
       error='';revealed=false;
       if(done(state))persist('completed');
     }catch(e){error=e.message;}
-    render();
+    render();focusSessionAction?.focus();
   }
   function stop(){
     if(!state)return;
@@ -287,8 +290,9 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
         const end=endButton();actions.append(notice,end);focusSessionAction=end;
       }else{const pause=button('停止会话',stop);actions.append(draw,pause);focusSessionAction=drawing?pause:draw;}
     }
-    const summary=done(active)?el('p',h.settlement+' · 相对初始半底池的结果 '+money(h.payoff),'rws-last'):null;
-    return div('rws-main',div('rws-pane',el('p','双人局 · 自建转河 CFR', 'rws-kicker'),table,actions,...(summary?[summary]:[])),
+    const summary=done(active)?div('rws-settlement',el('strong','本手结束：'+h.settlement+' · '),el('span','相对初始半底池的结果 '+money(h.payoff))):null;
+    summary?.setAttribute('role','status');
+    return div('rws-main',div('rws-pane',el('p','双人局 · 自建转河 CFR', 'rws-kicker'),table,...(summary?[summary]:[]),actions),
       div('rws-side',el('h3','本次反馈'),reviewFeedback(active),el('h3','行动记录'),eventsList(events(active))));
   }
   function stopView(){

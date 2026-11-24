@@ -65,6 +65,8 @@ test('UI keeps one hand from turn through pause/history and river fold, and pers
     press(root,/^弃牌$/);
     expect(ui.hasActive()).toBe(false);
     expect(root.textContent).toContain('弃牌 · 相对初始半底池的结果 -6.00 BB');
+    expect(find(root,n=>n.className==='rws-settlement')?.attrs.role).toBe('status');
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='下一手')?.focused).toBe(true);
     expect(root.textContent).not.toContain('A♥');
     press(root,/^Stop Session/);
     press(root,/^End Session/);
@@ -109,6 +111,8 @@ test('next hand uses a fresh exact draw and stopping cancels pending UI updates'
     expect(calls).toBe(2);finish(fresh);await retry;
     expect(ui.hasActive()).toBe(true);
     expect(root.textContent).toContain('9♠8♠');
+    expect(find(root,n=>n.className==='rws-settlement')).toBeNull();
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='过牌')?.focused).toBe(true);
     press(root,/^Stop Session/);
     const snapshot=JSON.parse(mem.get('rw-v05-turn-sessions'))[0];
     expect(snapshot.hands).toHaveLength(2);
@@ -143,6 +147,8 @@ test('two-hand target settles both hands once and shows the finalized session af
     const next=find(root,n=>n.tag==='button'&&n.textContent==='下一手').onclick;
     await next();
     expect(root.textContent).toContain('9♠8♠');
+    expect(find(root,n=>n.className==='rws-settlement')).toBeNull();
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='过牌')?.focused).toBe(true);
     stale();
     expect(root.textContent).toContain('转牌 · 底池 12.00 BB');
     press(root,/^过牌$/);
