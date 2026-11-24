@@ -1209,6 +1209,47 @@ test('Range Builder pins suit combinations; unit weights, class fallback and und
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 
+test('Range Builder can paint a reachable category in one reversible step without overwriting combo overrides',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('range edits must stay in this exercise');}};
+  try{
+    const root=new Node('main');
+    const node={id:'oop',title:'OOP',actions:['过牌','下注'],hands:[
+      {hand:'AA',combo:'As Ah',reach:3,p:0},{hand:'AA',combo:'AcAd',reach:1,p:1},
+      {hand:'QQ',combo:'QsQd',reach:2,p:0.2},{hand:'AKs',combo:'AhKh',reach:1,p:0.8},
+      {hand:'22',combo:'2s2c',reach:9,p:1}, // river blocker
+    ]};
+    mountPractice(root,{getStudy:()=>({street:'river',node:'oop',result:{version:'bulk',cfg:{board:'Ks Kd 7c 4h 2s'},nodes:[node]}}),
+      api:()=>{throw Error('must not call solver');}}).open('range');
+    const control=id=>find(root,n=>n.attrs['data-range-focus']===id);
+    const paint=value=>{find(root,n=>n.tag==='input').value=value;};
+    press(root,'固定当前牌型 AA');
+    paint('100');control('combo:AdAc').onclick();
+    press(root,'Tools · 工具');
+    expect(root.textContent).toContain('当前节点 2 个可达牌型');
+    set(root,'批量范围类别','offsuit');
+    expect(control('bulk-apply').disabled).toBe(true);
+    expect(root.textContent).toContain('当前节点没有此类别的可达牌型');
+    set(root,'批量范围类别','pair');
+    paint('50');press(root,'批量应用画笔');
+    expect(control('bulk-apply').focused).toBe(true);
+    expect(control('combo:AdAc').textContent).toContain('100.0% 单独设置');
+    expect(control('combo:AsAh').textContent).toContain('50.0% 继承整类');
+    expect(control('QQ').attrs['aria-label']).toContain('下注 50.0%');
+    expect(control('AKs').attrs['aria-label']).toBe('AKs');
+    expect(control('22').disabled).toBe(true);
+    expect(root.textContent).toContain('3/4 组合');
+    press(root,'批量应用画笔'); // identical stroke does not add an undo step
+    press(root,'Undo · 撤销');
+    expect(root.textContent).toContain('1/4 组合');
+    expect(control('combo:AdAc').textContent).toContain('100.0% 单独设置');
+    expect(control('QQ').attrs['aria-label']).toBe('QQ');
+    press(root,'Redo · 重做');
+    expect(root.textContent).toContain('3/4 组合');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('optional Trainer RNG stays stable through display toggles and grading but rolls for a new decision',async()=>{
   const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
   const mem=new Map();

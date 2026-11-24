@@ -349,7 +349,7 @@ ${PRACTICE_STATS_CSS}
 .rw-p-range-utilities{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 9px}
 .rw-p-range-utilities button[aria-expanded=true]{background:#274237;color:#cef0d9}
 .rw-p-range-utility{border:1px solid var(--edge,#354344);border-radius:6px;padding:8px;margin-bottom:9px;min-width:0}
-.rw-p-range-utility h4{margin:0 0 5px}.rw-p-range-utility p{margin:5px 0}
+.rw-p-range-utility h4{margin:0 0 5px}.rw-p-range-utility p{margin:5px 0}.rw-p-range-bulk{margin-top:10px;padding-top:8px;border-top:1px solid var(--edge,#354344);display:grid;gap:5px}.rw-p-range-bulk select{max-width:100%;min-height:36px}@media(max-width:820px){.rw-p-range-bulk select,.rw-p-range-bulk button{min-height:44px}}
 .rw-p-range-table{display:grid;gap:4px;margin:0}.rw-p-range-table>div{display:grid;grid-template-columns:minmax(65px,.5fr) minmax(0,1fr);gap:5px}.rw-p-range-table dd{margin:0;overflow-wrap:anywhere}
 .rw-p-range-tools,.rw-p-range-results-tabs{display:flex;align-items:end;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .rw-p-range-tools input{display:block;width:100%;max-width:130px;margin:0}.rw-p-range-tools label{min-width:0;overflow-wrap:anywhere}
@@ -997,7 +997,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let activeSettings=false,trainerDecisionFocus=null,trainerFeedbackFocus=null;
   let run=null,streetPreference=false,showRng=readPracticeRng(),trainerBoard='',trainerHero='';
   let sessionStreet='all',sessionDate='all',sessionSort='recent',sessionPage=0,ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
-  let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null;
+  let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null,rangeBulkCategory='pair';
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,sessionReviewFocus=false,sessionReturn=null,sessionReturning=false,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null,drillImport=null,drillImportFocus='',drillNotice='',drillStatsPreset=null;
   let taggedDrills=new Set(),drillTagMode='any',tagFilterFocus=null;
@@ -1974,12 +1974,12 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     body.append(e('h2','范围构建器'));
     const spot=e('section',null,'rw-p-range-spot');spot.append(e('h3','起始局面'));body.append(spot);
     if(!node||node.actions?.length!==2){
-      edited=Object.create(null);rangeContext=null;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;
+      edited=Object.create(null);rangeContext=null;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;rangeBulkCategory='pair';
       spot.append(e('p','先在策略研究载入只有两个合法动作的决策节点，再估计混合频率。','rw-p-note'));
       return;
     }
     const key=JSON.stringify([st.street,studyResult.cfg,node.id,node.actions,studyResult.version]);
-    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;}
+    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;rangeBulkCategory='pair';}
     const shownCfg={...st.config,...studyResult.cfg};
     const boardIds=cards(shownCfg.board??'').slice(0,nCards[st.street]??0);
     const publicBoard=boardIds.map(i=>deck[i]);
@@ -2113,6 +2113,35 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         });
         clear.disabled=!canClear;
         utilityPanel.append(e('h4','范围工具'),e('p',focus?'当前牌型：'+focus:'没有可达牌型。','rw-p-note'),clear);
+        const bulk=e('div',null,'rw-p-range-bulk'),summary=e('p',null,'rw-p-note');
+        summary.id='rw-p-range-bulk-scope';summary.setAttribute('role','status');
+        const category=option([['pair','口袋对子'],['suited','同花非对子'],['offsuit','非同花非对子']],rangeBulkCategory,value=>{
+          rangeBulkCategory=value;syncBulk();
+        },'批量范围类别');
+        category.setAttribute('data-range-focus','bulk-category');
+        const apply=btn('批量应用画笔',()=>{
+          readPaint();
+          const keys=categoryKeys(), changed=keys.filter(key=>edited[key]!==paint/100);
+          if(!changed.length)return;
+          const next={...edited};for(const key of changed)next[key]=paint/100;
+          commit(next);render();restoreFocus('bulk-apply');
+        });
+        apply.setAttribute('data-range-focus','bulk-apply');
+        apply.setAttribute('aria-describedby',summary.id);
+        const categoryKeys=()=>grid.filter(hand=>cmp.classes.has(hand)&&(
+          rangeBulkCategory==='pair'?hand.length===2:hand.endsWith(rangeBulkCategory==='suited'?'s':'o')
+        ));
+        function syncBulk(){
+          const keys=categoryKeys();
+          summary.textContent=keys.length
+            ?'范围：当前节点 '+keys.length+' 个可达牌型，更新整类频率，保留已单独设置的组合。可一次撤销。'
+            :'当前节点没有此类别的可达牌型。';
+          apply.disabled=!keys.length;
+        }
+        syncBulk();
+        bulk.append(e('h4','按类别批量编辑'),wrap('批量范围类别',category),summary,apply);
+        utilityPanel.append(bulk);
+
       }else if(rangeUtility==='hint'){
         utilityPanel.setAttribute('aria-label','本机策略提示');
         utilityPanel.append(e('h4','本机策略提示'),g
