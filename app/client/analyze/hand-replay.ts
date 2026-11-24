@@ -103,7 +103,9 @@ export function renderRecordedReplay({actions,streetName,actionName,initialStep=
     streetControls.set(action.street,control);
   }
   const knobs=el('div');
-  knobs.className='toolbar';
+  knobs.className='toolbar analysis-replay-steps';
+  knobs.setAttribute('role','group');
+  knobs.setAttribute('aria-label','实录回放步进');
   knobs.append(first,previous,next,last);
   function update(index:number,active?:HTMLButtonElement){
     const step=recordedStep(actions,index);

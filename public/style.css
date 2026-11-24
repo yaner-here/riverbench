@@ -602,6 +602,12 @@
 @media(max-width:600px){
   .analysis-replay-sidecar{padding:6px}
   .analysis-replay-heading>.toolbar{flex-basis:100%}
+  .analysis-replay-steps,.analysis-replay-streets{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:5px}
+  .analysis-replay-steps button,.analysis-replay-streets button,.analysis-replay-heading button{
+    min-width:0;min-height:44px;white-space:normal;scroll-margin-block-start:100px
+  }
+  .analysis-replay-steps button,.analysis-replay-streets button{padding-inline:3px;overflow-wrap:anywhere}
+  .analysis-recorded-replay{scroll-margin-block-start:100px}
 }
 
 /* The filter follows the trigger in tab order. On phones it expands in the page

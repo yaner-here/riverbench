@@ -32,3 +32,11 @@ function assertFilterOrder(html:string){
   expect(positions).toEqual([...positions].sort((a,b)=>a-b));
   expect(html).toContain('aria-controls="analysisFilters"');
 }
+
+test('phone replay scopes touch-sized four-column controls and sticky-header clearance to replay',async()=>{
+  const css=await Bun.file(new URL('../public/.generated/workbench.css',import.meta.url)).text();
+  const phone=css.split('@media (max-width:600px)').slice(1).find(block=>block.startsWith('{.analysis-replay-sidecar{'))??'';
+  expect(phone).not.toBe('');
+  expect(phone).toMatch(/\.analysis-replay-steps,\.analysis-replay-streets\{[^}]*repeat\(4,minmax\(0,1fr\)\)/);
+  expect(phone).toMatch(/\.analysis-replay-steps button,\.analysis-replay-streets button,\.analysis-replay-heading button\{[^}]*min-height:44px[^}]*scroll-margin-block-start:100px|\.analysis-replay-steps button,\.analysis-replay-streets button,\.analysis-replay-heading button\{[^}]*scroll-margin-block-start:100px[^}]*min-height:44px/);
+});

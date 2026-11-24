@@ -56,6 +56,8 @@ Uncalled bet (8) returned to Alice
   const replay=renderRecordedReplay({actions:hand.actions,streetName:street=>street,actionName:type=>type});
   const [title,help,status,knobs]=replay.children;
   const [first,previous,next]=knobs.children;
+  expect(knobs.className).toBe('toolbar analysis-replay-steps');
+  expect(knobs.attrs['aria-label']).toBe('实录回放步进');
   expect(title.textContent).toBe('实录动作回放');
   expect(help.textContent).toContain('不采用求解器');
   expect(status.attrs['aria-live']).toBe('polite');
@@ -66,7 +68,9 @@ Uncalled bet (8) returned to Alice
   next.click();
   expect(status.textContent).toContain('refund · 实录金额 8');
   expect(next.disabled).toBe(true);
+  expect(previous.focused).toBe(true);
   first.click();
+  expect(next.focused).toBe(true);
   expect(status.textContent).toContain('第 1 / 3 步');
   const empty=renderRecordedReplay({actions:[],streetName:s=>s,actionName:a=>a});
   expect(empty.children).toHaveLength(3);
