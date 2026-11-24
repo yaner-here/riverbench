@@ -1,3 +1,5 @@
+import {currentReplayArrowKeys,replayArrowKeysChange} from '../settings-hotkeys.ts';
+
 type HandId = {id:string};
 type Action = {street:string; player:string; type:string; allIn?:boolean; amount?:number|null; to?:number|null};
 const boardStreets=['flop','turn','river'] as const;
@@ -111,11 +113,24 @@ export function renderRecordedReplay({actions:source,board=[],streetName,actionN
   panel.className='analysis-recorded-replay';
   panel.setAttribute('aria-label','实录动作回放');
   panel.tabIndex=0;
-  panel.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight');
+  panel.setAttribute('data-analyze-replay-arrow-keys','');
   const status=el('p');
   status.setAttribute('aria-live','polite');
-  const help=el('p','按导入顺序回放实录动作、金额和公共牌。只有公共牌、没有动作的街道照常展示，不补模拟动作，也不采用求解器结果。聚焦此回放后，可使用 ←／→ 切换步骤。');
+  const help=el('p','按导入顺序回放实录动作、金额和公共牌。只有公共牌、没有动作的街道照常展示，不补模拟动作，也不采用求解器结果。');
   help.className='muted';
+  const baseHelp=help.textContent??'';
+  let arrowKeysEnabled=currentReplayArrowKeys();
+  function syncArrowKeys(enabled:boolean){
+    arrowKeysEnabled=enabled;
+    if(enabled)panel.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight');
+    else panel.removeAttribute('aria-keyshortcuts');
+    help.textContent=baseHelp+(enabled?'聚焦此回放后，可使用 ←／→ 切换步骤。':'方向键步进已关闭，可继续使用回放按钮。');
+  }
+  syncArrowKeys(arrowKeysEnabled);
+  panel.addEventListener(replayArrowKeysChange,event=>{
+    const enabled=(event as CustomEvent<unknown>).detail;
+    if(typeof enabled==='boolean')syncArrowKeys(enabled);
+  });
   let cursor=0;
   const first=button('第一步',()=>update(0,first));
   const previous=button('上一步',()=>update(cursor-1,previous));
@@ -178,7 +193,7 @@ export function renderRecordedReplay({actions:source,board=[],streetName,actionN
     }
   }
   panel.onkeydown=event=>{
-    if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    if(!arrowKeysEnabled||event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
     // Native inputs and surrounding row/modal controls keep their shortcuts.
     const target=event.target;
     if(target!==panel&&target!==first&&target!==previous&&target!==next&&target!==last&&

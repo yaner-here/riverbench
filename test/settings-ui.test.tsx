@@ -40,3 +40,20 @@ test('appearance profile accepts exactly the supported model and rejects injecte
   expect(parseAppearance(' '.repeat(8193)+JSON.stringify(fixture))).toBeNull();
   expect(defaultAppearance().colors.call).not.toBe(fixture.colors.call);
 });
+
+test('replay arrow preference alone persists in local storage, defaults on, and handles stale values',async()=>{
+  const {loadReplayArrowKeys,saveReplayArrowKeys,replayArrowKeysKey}=await import('../app/client/settings-hotkeys.ts');
+  const values=new Map<string,string>();
+  const storage={
+    getItem:(key:string)=>values.get(key)??null,
+    setItem:(key:string,value:string)=>values.set(key,value),
+  };
+  expect(loadReplayArrowKeys(storage)).toBe(true);
+  saveReplayArrowKeys(storage,false);
+  expect(loadReplayArrowKeys(storage)).toBe(false);
+  expect([...values.keys()]).toEqual([replayArrowKeysKey]);
+  saveReplayArrowKeys(storage,true);
+  expect(loadReplayArrowKeys(storage)).toBe(true);
+  values.set(replayArrowKeysKey,'invalid');
+  expect(loadReplayArrowKeys(storage)).toBe(true);
+});

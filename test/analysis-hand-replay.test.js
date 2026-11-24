@@ -1,12 +1,16 @@
 import {expect,test} from 'bun:test';
 import {parseHistory} from '../src/history.js';
+import {applyReplayArrowKeys,replayArrowKeysTarget} from '../app/client/settings-hotkeys.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '../app/client/analyze/hand-replay.ts';
 import {analysisGroupHands,matchAnalysisHands,analysisFilterDefaults,summarizeAnalysisStats,sortAnalysisHands} from '../app/client/analyze/analysis-stats.js';
 
 class Control {
-  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.disabled=false;}
+  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.disabled=false;this.listeners={};}
   append(...children){this.children.push(...children);}
   setAttribute(key,value){this.attrs[key]=value;}
+  removeAttribute(key){delete this.attrs[key];}
+  addEventListener(type,handler){(this.listeners[type]??=[]).push(handler);}
+  dispatchEvent(event){for(const listener of this.listeners[event.type]??[])listener(event);}
   click(){if(!this.disabled)this.onclick?.();}
   focus(){this.focused=true;}
 }
@@ -319,4 +323,40 @@ Hero collected $1 from pot
   expect(hand.board).toEqual([]);
   replay.children[3].children[3].click();
   expect(action).toMatchObject({player:'Hero',type:'collect'});
+}));
+
+test('optional replay arrows update in place, keeping native button steps and exact hand position',()=>withDOM(()=>{
+  let step=-1;
+  const options={
+    actions:[
+      {street:'preflop',player:'Hero',type:'call'},
+      {street:'flop',player:'Hero',type:'check'},
+    ],streetName:s=>s,actionName:a=>a,onStep:i=>{step=i;},
+  };
+  const replay=renderRecordedReplay(options);
+  document.querySelectorAll=selector=>selector===replayArrowKeysTarget?[replay]:[];
+  const arrow=(key)=>{
+    let prevented=false;
+    replay.onkeydown({key,target:replay,preventDefault:()=>{prevented=true;}});
+    return prevented;
+  };
+  try {
+    // The browser can deny persistence; the toggle still works in this page.
+    expect(applyReplayArrowKeys(false)).toBe(false);
+    expect(replay.attrs['aria-keyshortcuts']).toBeUndefined();
+    expect(replay.children[1].textContent).toContain('方向键步进已关闭');
+    expect(arrow('ArrowRight')).toBe(false);
+    expect(step).toBe(0);
+    const [,,next]=replay.children[3].children;
+    expect(next.disabled).toBe(false);
+    next.click();
+    expect(step).toBe(1);
+    expect(renderRecordedReplay({...options,initialStep:1}).attrs['aria-keyshortcuts']).toBeUndefined();
+    applyReplayArrowKeys(true,{persist:false});
+    expect(replay.attrs['aria-keyshortcuts']).toBe('ArrowLeft ArrowRight');
+    expect(arrow('ArrowLeft')).toBe(true);
+    expect(step).toBe(0);
+  } finally {
+    applyReplayArrowKeys(true,{persist:false});
+  }
 }));
