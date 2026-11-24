@@ -75,23 +75,24 @@ test('tree drill consumes real multi-action nodes and grades against the best of
 });
 
 
+class Node{
+  constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.text='';}
+  append(...children){this.children.push(...children);}
+  replaceChildren(...children){this.children=children;}
+  set textContent(text){this.text=text;this.children=[];}
+  get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}
+  setAttribute(k,v){this.attrs[k]=v;}
+  querySelector(tag){return find(this,n=>n.tag===tag);}
+}
+const all=(root,match)=>[...(match(root)?[root]:[]),...root.children.flatMap(n=>all(n,match))];
+const find=(root,match)=>all(root,match)[0];
+const press=(root,label)=>{const b=find(root,n=>n.tag==='button'&&n.textContent===label);expect(b).toBeDefined();return b.onclick();};
+const row=(root,name)=>find(root,n=>n.tag==='tr'&&n.children[0]?.textContent===name);
+const input=(root,value)=>{const n=find(root,n=>n.tag==='input'&&n.maxLength===48&&n.placeholder===undefined);n.value=value;n.oninput();};
+const set=(root,name,value)=>{const n=find(root,n=>n.attrs['aria-label']===name);n.value=value;n.onchange();};
+
 test('Drills copies and edits a preset independently and replay retains the configuration used',async()=>{
   const oldDoc=globalThis.document, oldStorage=globalThis.localStorage;
-  class Node{
-    constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.text='';}
-    append(...children){this.children.push(...children);}
-    replaceChildren(...children){this.children=children;}
-    set textContent(text){this.text=text;this.children=[];}
-    get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}
-    setAttribute(k,v){this.attrs[k]=v;}
-    querySelector(tag){return find(this,n=>n.tag===tag);}
-  }
-  const all=(root,match)=>[...(match(root)?[root]:[]),...root.children.flatMap(n=>all(n,match))];
-  const find=(root,match)=>all(root,match)[0];
-  const press=(root,label)=>{const b=find(root,n=>n.tag==='button'&&n.textContent===label);expect(b).toBeDefined();return b.onclick();};
-  const row=(root,name)=>find(root,n=>n.tag==='tr'&&n.children[0]?.textContent===name);
-  const input=(root,value)=>{const n=find(root,n=>n.tag==='input'&&n.maxLength===48&&n.placeholder===undefined);n.value=value;n.oninput();};
-  const set=(root,name,value)=>{const n=find(root,n=>n.attrs['aria-label']===name);n.value=value;n.onchange();};
   const stored='rw-v02-drill-presets', history='rw-v02-drill-history', head=new Node('head');
   const original={name:'原预设',street:'river',nodeID:'oop',feedback:'instant',config:{board:'As Kd 7c 4h 2s',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc'}};
   const mem=new Map([[stored,JSON.stringify([original])]]);
@@ -128,4 +129,68 @@ test('Drills copies and edits a preset independently and replay retains the conf
     expect(root.textContent).not.toContain('后来改名');
     expect(json(history)[0].drill).toEqual(copy);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+
+test('Hands persists scoped filters and opens real saved results without drawing a new hand',()=>{
+  const oldDoc=globalThis.document, oldStorage=globalThis.localStorage, oldRandom=Math.random;
+  const head=new Node('head'),key='rw-v02-drill-history';
+  const recent='2026-11-24T12:00:00.000Z',earlier='2026-11-24T10:00:00.000Z';
+  const common={at:earlier,combo:'As Kd',board:'Ts 8c 2d 3s 4h',node:'OOP',action:'跟注',pot:21,frequency:0.2};
+  const rows=[
+    {...common,run:'large-heuristic',combo:'Ac Ks',at:recent,street:'flop',model:'摊牌权益启发式',loss:8},
+    {...common,run:'large-heuristic',combo:'Ac Ks',at:recent,street:'river',model:'河牌 CFR',loss:0.11},
+    {...common,run:'largest-river',street:'river',model:'河牌 CFR',loss:0.37,actions:[{label:'弃牌',value:2.1,frequency:0.8}]},
+    {...common,run:'largest-river',street:'flop',board:'Ts 8c 2d',model:'摊牌权益启发式',action:'过牌',loss:0.02},
+    {...common,run:'boundary',combo:'Ad Kh',street:'river',model:'河牌 CFR',loss:0.05},
+    {...common,combo:'Ah Kc',street:'river',model:'河牌 CFR',loss:null},
+  ];
+  const mem=new Map([[key,JSON.stringify(rows)]]);
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  Math.random=()=>{throw Error('Replay must not sample any cards');};
+  const boot=()=>{
+    const root=new Node('main');
+    const ui=mountPractice(root,{api:()=>{throw Error('Replay must not invoke a solver');}});
+    ui.open('hands');
+    return root;
+  };
+  const combos=root=>all(root,n=>n.tag==='tr'&&n.children[0]?.tag==='td').filter(n=>n.children.length===7)
+    .map(n=>n.children[1].textContent);
+  const control=(root,name)=>find(root,n=>n.attrs['aria-label']===name);
+  try{
+    let root=boot();
+    expect(combos(root)).toEqual(['Ac Ks','As Kd','Ad Kh','Ah Kc']);
+    set(root,'手牌街道','river');
+    set(root,'手牌结果','cfr');
+    set(root,'手牌排序','cfr');
+    expect(combos(root)).toEqual(['As Kd','Ac Ks']);
+    expect(root.textContent).toContain('1／2');
+    expect(root.textContent).toContain('模型 EV 损失 0.370 BB');
+    expect(root.textContent).toContain('2.100 BB');
+    press(root,'翻牌 · 过牌');
+    expect(root.textContent).toContain('启发式 EV 差 0.020 BB');
+    expect(root.textContent).not.toContain('2.100 BB');
+    control(root,'回看 Ac Ks').onclick();
+    expect(root.textContent).toContain('模型 EV 损失 0.110 BB');
+    expect(root.textContent).not.toContain('8.000 BB');
+    const search=control(root,'搜索练习手牌');
+    search.value='As Kd';search.oninput();
+    root=boot();
+    expect(control(root,'搜索练习手牌').value).toBe('As Kd');
+    expect(['手牌街道','手牌结果','手牌排序'].map(n=>control(root,n).value)).toEqual(['river','cfr','cfr']);
+    expect(combos(root)).toEqual(['As Kd']);
+    expect(root.textContent).toContain('模型 EV 损失 0.370 BB');
+    control(root,'搜索练习手牌').value='';control(root,'搜索练习手牌').oninput();
+    set(root,'手牌结果','approx');
+    expect(combos(root)).toEqual([]);
+    expect(root.textContent).toContain('暂无符合条件的记录');
+    set(root,'手牌街道','all');set(root,'手牌排序','approx');
+    expect(combos(root)).toEqual(['Ac Ks']);
+    expect(root.textContent).toContain('启发式 EV 差 8.000 BB');
+    set(root,'手牌结果','unscored');
+    expect(combos(root)).toEqual(['Ah Kc']);
+    expect(root.textContent).toContain('这条记录未保存其他动作的 EV');
+    expect(JSON.parse(mem.get(key))).toEqual(rows);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;Math.random=oldRandom;}
 });

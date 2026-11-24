@@ -103,6 +103,39 @@ export function groupPracticeHands(rows,query=''){
     return words.every(w=>full.includes(w));
   });
 }
+const handsKey='rw-v02-drill-hands-filters';
+const handsDefaults={search:'',street:'all',result:'all',sort:'recent'};
+const handsResultOptions=[['all','所有结果'],['cfr','河牌 CFR 损失 > 0.05 BB'],['approx','启发式差 > 0.05 BB'],['unscored','未评分 / 未分类']];
+const handsSortOptions=[['recent','最近练习'],['cfr','河牌 CFR 损失从大到小'],['approx','启发式差从大到小']];
+function loadHandsFilters(){
+  try{
+    const x=JSON.parse(localStorage.getItem(handsKey));
+    return {search:typeof x?.search==='string'?x.search.slice(0,150):handsDefaults.search,
+      street:order.includes(x?.street)?x.street:handsDefaults.street,
+      result:handsResultOptions.some(([v])=>v===x?.result)?x.result:handsDefaults.result,
+      sort:handsSortOptions.some(([v])=>v===x?.sort)?x.sort:handsDefaults.sort};
+  }catch{return {...handsDefaults};}
+}
+function decisionKind(r){
+  if(!Number.isFinite(r.loss)||r.loss<0)return 'unscored';
+  if(r.street==='river'&&r.model==='河牌 CFR')return 'cfr';
+  if((r.street==='preflop'&&r.model==='翻前启发式')||(['flop','turn'].includes(r.street)&&r.model==='摊牌权益启发式'))return 'approx';
+  return 'unscored';
+}
+function timeValue(r){const t=Date.parse(r.at);return Number.isFinite(t)?t:0;}
+function rankedHands(rows,{search,street,result,sort}){
+  return groupPracticeHands(rows,search).flatMap(g=>{
+    const matches=g.decisions.map((r,i)=>({r,i,kind:decisionKind(r)})).filter(({r,kind})=>
+      (street==='all'||r.street===street)&&(result==='all'||(kind===result&&(kind==='unscored'||r.loss>0.05))));
+    if(!matches.length)return [];
+    const cfr=matches.filter(x=>x.kind==='cfr').sort((a,b)=>b.r.loss-a.r.loss)[0];
+    const approx=matches.filter(x=>x.kind==='approx').sort((a,b)=>b.r.loss-a.r.loss)[0];
+    const rank=sort==='cfr'?cfr:sort==='approx'?approx:null;
+    const focus=(rank??(result==='cfr'?cfr:result==='approx'?approx:null)??matches[0]).i;
+    const recent=g.decisions.reduce((a,b)=>timeValue(a)>=timeValue(b)?a:b);
+    return [{...g,focus,matches:matches.length,cfr:cfr?.r.loss,approx:approx?.r.loss,rank:rank?.r.loss??-1,recent}];
+  }).sort((a,b)=>b.rank-a.rank||timeValue(b.recent)-timeValue(a.recent));
+}
 export function normalizePracticeTree(node){
   if(!node||node.terminal||!Array.isArray(node.actions)||!node.actions.length||!Array.isArray(node.hands))return null;
   const actions=node.actions.map(a=>a.label), actionKeys=node.actions.map(a=>a.key);
@@ -150,7 +183,7 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
   let mode='drill', street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let run=null,streetPreference=false;
   let sessionStreet='all',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null,presetName='';
-  let statsStreet='all',handsSearch='',activeHand=null,activeDecision=0,treeContext=null,presetDraft=null;
+  let statsStreet='all',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,treeContext=null,presetDraft=null;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
   function open(next){if(!Object.hasOwn(activeMode,next))return;mode=next;render();}
@@ -347,18 +380,28 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
   }
   function renderHands(){
     body.append(e('h2','Hands · 练习手牌'),e('p','按练习轮次回看手牌、当时的牌面和逐街决策。只包含本机训练数据，不是导入牌谱。','rw-p-note'));
-    const search=e('input');search.type='search';search.placeholder='例如 AsKd、翻牌、跟注';search.value=handsSearch;search.setAttribute('aria-label','搜索练习手牌');
+    const search=e('input');search.type='search';search.maxLength=150;search.placeholder='例如 AsKd、翻牌、跟注';search.value=handsFilters.search;search.setAttribute('aria-label','搜索练习手牌');
     const list=e('div'), detail=e('section');
-    const row=e('div',null,'rw-p-row');row.append(wrap('搜索',search));body.append(row,list,detail);
+    const row=e('div',null,'rw-p-row');
+    function applyFilter(key,value){
+      handsFilters[key]=value;store(handsKey,handsFilters);activeHand=null;activeDecision=0;populate();
+    }
+    row.append(wrap('搜索',search),
+      wrap('街道',option([['all','所有街道'],...order.map(v=>[v,showStreet(v)])],handsFilters.street,v=>applyFilter('street',v),'手牌街道')),
+      wrap('结果',option(handsResultOptions,handsFilters.result,v=>applyFilter('result',v),'手牌结果')),
+      wrap('排序',option(handsSortOptions,handsFilters.sort,v=>applyFilter('sort',v),'手牌排序')));
+    body.append(row,e('p','河牌 CFR 损失与启发式差分开筛选和排序。回看保留整轮记录，并优先打开对应的决策。','rw-p-note'),list,detail);
     function populate(){
-      const groups=groupPracticeHands(sessions,handsSearch);
-      if(!groups.some(g=>g.key===activeHand)){activeHand=groups[0]?.key??null;activeDecision=0;}
-      list.replaceChildren(e('p',groups.length+' 手牌 · 最多显示最近 100 手','rw-p-note'),dataTable(['时间','手牌','决策','覆盖街道','操作'],groups.slice(0,100).map(g=>{
-        const button=btn(g.key===activeHand?'正在回看':'回看',()=>{activeHand=g.key;activeDecision=0;populate();},g.key===activeHand?'active':'');
-        return [new Date(g.decisions[0].at).toLocaleString(),g.combo,g.decisions.length,[...new Set(g.decisions.map(d=>showStreet(d.street)))].join(' → '),button];
-      })));
+      const groups=rankedHands(sessions,handsFilters), shown=groups.slice(0,100);
+      if(!shown.some(g=>g.key===activeHand)){activeHand=shown[0]?.key??null;activeDecision=shown[0]?.focus??0;}
+      list.replaceChildren(e('p','筛选后 '+groups.length+' 手牌 · 按当前排序最多显示 100 手','rw-p-note'),
+        dataTable(['最近练习','手牌','匹配／总决策','覆盖街道','最大 CFR 损失','最大启发式差','操作'],shown.map(g=>{
+          const button=btn(g.key===activeHand?'正在回看':'回看',()=>{activeHand=g.key;activeDecision=g.focus;populate();},g.key===activeHand?'active':'');
+          button.setAttribute('aria-label','回看 '+g.combo);button.setAttribute('aria-pressed',String(g.key===activeHand));
+          return [g.recent.at?new Date(g.recent.at).toLocaleString():'—',g.combo,g.matches+'／'+g.decisions.length,[...new Set(g.decisions.map(d=>showStreet(d.street)))].join(' → '),ev(g.cfr),ev(g.approx),button];
+        })));
       detail.replaceChildren();
-      const selected=groups.find(g=>g.key===activeHand);
+      const selected=shown.find(g=>g.key===activeHand);
       if(!selected)return;
       const r=selected.decisions[activeDecision]??selected.decisions[0];
       const overview=e('div',null,'rw-p-panel');
@@ -371,13 +414,14 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
       if(r.drill)overview.append(e('p','当时的预设：'+r.drill.name+' · '+showStreet(r.drill.street)+' · '+(r.drill.feedback==='manual'?'手动揭示':'立即反馈'),'rw-p-note'));
       overview.append(timeline);
       const felt=e('div',null,'rw-p-table');
-      felt.append(e('span',r.node,'rw-p-player'),boxCards(cards(r.board??'').map(i=>deck[i])),boxCards(cards(r.combo).map(i=>deck[i])),e('span',r.model+' · '+(r.pot!=null?'底池 '+r.pot+' BB':'未记录底池')+(r.bet!=null?' · 下注 '+r.bet+' BB':r.betSizes?.length?' · 下注档位 '+r.betSizes.join('/')+' BB':''),'rw-p-fact'));
-      overview.append(felt,e('p','已选 '+r.action+' · 参考频率 '+pct(r.frequency)+' · '+(r.street==='river'?'模型 EV 损失 ':'启发式 EV 差 ')+ev(r.loss),'rw-p-summary'));
+      felt.append(e('span',r.node,'rw-p-player'),boxCards(cards(r.board??'').map(i=>deck[i])),boxCards(cards(r.combo).map(i=>deck[i])),e('span',(r.model??'未记录参考模型')+' · '+(r.pot!=null?'底池 '+r.pot+' BB':'未记录底池')+(r.bet!=null?' · 下注 '+r.bet+' BB':r.betSizes?.length?' · 下注档位 '+r.betSizes.join('/')+' BB':''),'rw-p-fact'));
+      const kind=decisionKind(r);
+      overview.append(felt,e('p','已选 '+r.action+' · 参考频率 '+pct(r.frequency)+' · '+(kind==='cfr'?'模型 EV 损失 '+ev(r.loss):kind==='approx'?'启发式 EV 差 '+ev(r.loss):Number.isFinite(r.loss)&&r.loss>=0?'未分类的历史 EV 差 '+ev(r.loss):'没有 EV 评分'),'rw-p-summary'));
       if(r.actions?.length)overview.append(dataTable(['动作','参考频率','EV'],r.actions.map(x=>[x.label,pct(x.frequency),ev(x.value)])));
       else overview.append(e('p','这条记录未保存其他动作的 EV。','rw-p-note'));
       detail.append(overview);
     }
-    search.oninput=()=>{handsSearch=search.value;activeHand=null;activeDecision=0;populate();};
+    search.oninput=()=>applyFilter('search',search.value.slice(0,150));
     populate();
   }
   function renderRange(){
