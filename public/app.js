@@ -53,7 +53,7 @@ async function api(route,params){
 }
 const solver=$('#solver');
 const defaults=Object.fromEntries(new FormData(solver));
-const study={street:'preflop',nodeId:'oop',result:null,config:null,tab:'strategy',detail:'overview',subset:'hands',chosen:null,search:'',mode:'cash',busy:false,paint:'none',weight:1,route:{},terminal:'',mounted:false};
+const study={street:'preflop',nodeId:'oop',result:null,config:null,tab:'strategy',detail:'overview',subset:'hands',chosen:null,search:'',suits:{high:'',low:''},mode:'cash',busy:false,paint:'none',weight:1,route:{},terminal:'',mounted:false};
 const matrixCursor={index:0};
 const samplePostflop={flop:{pot:5.5,bet:2.25},turn:{pot:10,bet:5.5},river:{pot:20,bet:15}};
 const cache=new Map(), stored=get('rw-v2-reports');
@@ -354,7 +354,7 @@ function rangeStats(input,board){try{
   return map;
 }catch{return new Map();}}
 function studyMatrix(n,variant){
-  const box=e('div',null,'matrix'), by=groups(n.hands), color=n.actions.map(a=>actionColor[a]??'#3b6b54');
+  const box=e('div',null,'matrix'), by=groups(variant==='strategy'?studySuitHands(n.hands,study.suits):n.hands), color=n.actions.map(a=>actionColor[a]??'#3b6b54');
   const source=study.paint==='none'?((n.id==='oop'||n.id==='oopFacingBet')?'oop':'ip'):study.paint;
   const input=rangeStats(solver.elements[source].value,study.config.board);
   const activeRange=variant==='ranges'?rangeStats(study.mode==='cash'?study.config[source]:solver.elements[source].value,study.config.board):null;
@@ -465,6 +465,29 @@ function filterStudyCombos(hands,value){
   const query=value.trim().toLowerCase();
   return query?hands.filter(h=>h.combo.toLowerCase().includes(query)||h.hand.toLowerCase().includes(query)):hands;
 }
+const studySuitLabels={s:'黑桃 ♠',h:'红桃 ♥',d:'方块 ♦',c:'梅花 ♣'};
+function studySuitHands(hands,{high='',low=''}={}){
+  if(!high&&!low)return hands;
+  const rank='23456789TJQKA';
+  return hands.filter(({combo})=>{
+    const m=/^([2-9TJQKA])([shdc])\s*([2-9TJQKA])([shdc])$/i.exec(combo);
+    if(!m)return false;
+    const a=m[2].toLowerCase(),b=m[4].toLowerCase();
+    const r=rank.indexOf(m[1].toUpperCase())-rank.indexOf(m[3].toUpperCase());
+    const match=(x,y)=>(!high||x===high)&&(!low||y===low);
+    // Equal ranks have no natural high card: either orientation may satisfy the filters.
+    return r>0?match(a,b):r<0?match(b,a):match(a,b)||match(b,a);
+  });
+}
+function studySuitFrequency(n,suits){
+  if(!suits?.high&&!suits?.low)return n.frequency;
+  let weight=0,sum=0;
+  for(const h of studySuitHands(n.hands,suits)){
+    if(!Number.isFinite(h.reach)||h.reach<=0||!Number.isFinite(h.p))continue;
+    weight+=h.reach;sum+=h.reach*h.p;
+  }
+  return weight?sum/weight:null;
+}
 function studyHasEquity(h){
   return Number.isFinite(h.equity)&&Number.isFinite(h.reach)&&h.reach>0;
 }
@@ -480,13 +503,15 @@ function charts(hands){
 }
 function studyActionBreakdown(n){
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
+  const freq=studySuitFrequency(n,study.suits);
   const boxes=flex('split-actions',...n.actions.map((label,i)=>
-    tone(flex('freq-panel',e('strong',label),e('span',pct(n.frequency==null?null:i?n.frequency:1-n.frequency))),color[i])));
-  return [boxes,freqBar(n.frequency,color)];
+    tone(flex('freq-panel',e('strong',label),e('span',pct(freq==null?null:i?freq:1-freq))),color[i])));
+  return [boxes,freqBar(freq,color)];
 }
 function studyNodeContext(n){
   const cfg=study.config;
-  return flex('summary-strip',e('b',n.title),e('span',cfg.stack+' BB 有效'),e('span',cfg.pot+' BB 底池'),e('span',study.chosen??'全部手牌'));
+  return flex('summary-strip',e('b',n.title),e('span',cfg.stack+' BB 有效'),e('span',cfg.pot+' BB 底池'),e('span',study.chosen??'全部手牌'),
+    ...(study.suits?.high||study.suits?.low?[e('span','花色：大牌 '+(studySuitLabels[study.suits.high]??'不限')+' / 小牌 '+(studySuitLabels[study.suits.low]??'不限'))]:[]));
 }
 const studyWideLayout=window.matchMedia('(min-width: 1100px)');
 function syncStudySidebar(){
@@ -523,7 +548,7 @@ function showStudyTable(n){
   return panel;
 }
 function showDetail(n){
-  const cfg=study.config, chosen=n.hands.filter(x=>!study.chosen||x.hand===study.chosen);
+  const cfg=study.config, chosen=studySuitHands(n.hands,study.suits).filter(x=>!study.chosen||x.hand===study.chosen);
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
   const summary=studyNodeContext(n);
   const metric=study.street==='river'?'EV':'代理 EV';
@@ -579,6 +604,21 @@ function showDetail(n){
       clear.disabled=!study.search;
       find.oninput=update;
       content.push(flex('study-review-search',find,clear));
+      const suitControl=(field,label)=>{
+        const select=e('select');select.dataset.studySuit=field;select.setAttribute('aria-label',label);
+        for(const [key,text] of [['','不限'],...Object.entries(studySuitLabels)]){
+          const o=e('option',text);o.value=key;o.selected=(study.suits?.[field]??'')===key;select.append(o);
+        }
+        select.onchange=()=>{study.suits[field]=select.value;renderStudy();};
+        const wrap=e('label',label);wrap.append(select);return wrap;
+      };
+      const reset=btn('清除花色',()=>{
+        study.suits={high:'',low:''};renderStudy();
+        $('#detailBody [data-study-suit=high]')?.focus({preventScroll:true});
+      });
+      reset.disabled=!study.suits?.high&&!study.suits?.low;
+      content.push(flex('study-suit-filters',suitControl('high','大牌花色'),suitControl('low','小牌花色'),reset),
+        e('p','花色联动策略矩阵及动作频率，按匹配组合的到达权重计算；对子可按任一顺序匹配。文字仅筛选组合列表。','muted'));
     }
     refresh();
     content.push(count,results);
@@ -590,6 +630,7 @@ function renderStudy(){
   const oldMatrix=$('#studyBody [data-classic-matrix]');
   const matrixScroll=oldMatrix?.dataset.classicMatrix===study.tab?oldMatrix.scrollLeft:0;
   const hadMatrixFocus=!!$('#studyBody [data-keyboard-matrix] .cell:focus');
+  const suitFocus=$('#detailBody [data-study-suit]:focus')?.dataset.studySuit;
   const reviewFocus=$('#detailBody [data-study-review]:focus')?.dataset.studyReview;
   const compact=study.mode==='cash'&&study.street==='preflop'&&study.tab==='strategy';
   $('#studyClassic').toggleAttribute('data-compact-matrix',compact);
@@ -622,6 +663,7 @@ function renderStudy(){
   if(newMatrix)newMatrix.scrollLeft=matrixScroll;
   replace('#detailBody',...showDetail(node));
   if(hadMatrixFocus)$('#studyBody [data-keyboard-matrix] .cell[tabindex="0"]')?.focus({preventScroll:true});
+  if(suitFocus)$('#detailBody [data-study-suit='+suitFocus+']')?.focus({preventScroll:true});
   if(reviewFocus)$('#detailBody [data-study-review='+reviewFocus+']')?.focus({preventScroll:true});
 }
 
