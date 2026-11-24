@@ -831,6 +831,12 @@ test('trainer separates real setup controls from action stage without changing m
     expect(arena().attrs['data-trainer-state']).toBe('setup');
     expect(controls().textContent).toContain('起始街道');
     expect(stage().textContent).toContain('底牌隐藏');
+    const felt=()=>find(stage(),n=>n.className==='rw-p-trainer-felt');
+    const seat=(role)=>find(felt(),n=>n.attrs['data-seat']===role);
+    const actionBar=()=>find(stage(),n=>n.attrs['aria-label']==='决策选项');
+    expect(stage().children.indexOf(felt())).toBeLessThan(stage().children.indexOf(controls()));
+    expect(felt().children.filter(n=>n.attrs['data-seat'])).toHaveLength(2);
+    expect(actionBar()).toBeUndefined();
     expect(solves).toBe(0);
     const shelf=()=>find(root,n=>n.attrs['aria-label']==='训练预设');
     expect(shelf().textContent).toContain('真实本机预设');
@@ -847,9 +853,19 @@ test('trainer separates real setup controls from action stage without changing m
     expect(solves).toBe(1);
     expect(arena().attrs['data-trainer-state']).toBe('playing');
     expect(stage().textContent).toContain('底池 18 BB');
+    expect(seat('hero').attrs['data-turn']).toBe('true');
+    expect(seat('hero').textContent).toContain('OOP');
+    expect(all(seat('hero'),n=>n.className?.startsWith('rw-p-card')&&!n.className.endsWith(' back'))).toHaveLength(2);
+    expect(seat('opponent').children[0].children.map(n=>n.className)).toEqual(['rw-p-card back','rw-p-card back']);
+    expect(find(felt(),n=>n.className==='rw-p-trainer-center').children[1].children.map(n=>n.textContent))
+      .toEqual(['A♠','K♦','7♣','4♥','2♠']);
+    expect(stage().children.indexOf(actionBar())).toBe(stage().children.indexOf(felt())+1);
+    expect(actionBar().children.map(n=>[n.tag,n.attrs['data-action-tone']])).toEqual([['button','passive'],['button','aggressive']]);
     expect(memory.has(historyKey)).toBe(false);
     press(stage(),'过牌');
     expect(stage().textContent).not.toContain('模型 EV 损失');
+    expect(seat('hero').attrs['data-turn']).toBeUndefined();
+    expect(actionBar().children.map(n=>[n.disabled,n.className==='active'])).toEqual([[true,true],[true,false]]);
     expect(JSON.parse(memory.get(historyKey))).toHaveLength(1);
     press(stage(),'显示参考答案');
     expect(stage().textContent).toContain('模型 EV 损失');
