@@ -51,10 +51,13 @@ test('UI keeps one hand from turn through pause/history and river fold, and pers
     expect(root.textContent).toContain('河牌 · 底池 12.00 BB');
     expect(root.textContent).toContain('A♦');
     press(root,/^Stop Session/);
+    expect(find(root,n=>n.attrs['aria-label']==='停止会话')).toMatchObject({focused:true,className:'rws-modal rws-stop-dialog'});
     press(root,/^Show History/);
     expect(root.textContent).toContain('未结算');
     press(root,/^返回$/);
+    expect(find(root,n=>n.attrs['aria-label']==='停止会话')?.focused).toBe(true);
     press(root,/^Continue Session/);
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='过牌')?.focused).toBe(true);
     expect(ui.hasActive()).toBe(true);
     expect(root.textContent).toContain('河牌 · 底池 12.00 BB');
     press(root,/^过牌$/);

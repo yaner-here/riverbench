@@ -44,8 +44,18 @@ const style=`
 .rws-history-row{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px;padding:6px;border-bottom:1px solid #404b45;font-size:12px}.rws-history-row[aria-current=true]{background:#32463b}.rws-history-list{min-height:105px;max-height:190px;overflow:auto}.rws-history-detail{margin-top:10px}.rws-history-detail details{margin:5px 0;padding:7px;border:1px solid #404b45;border-radius:4px}.rws-history-detail summary{cursor:pointer}.rws-setting-pairs{display:grid;grid-template-columns:minmax(120px,1fr) minmax(180px,2fr);gap:4px;font-size:13px}.rws-setting-pairs>*{padding:5px 3px;border-bottom:1px solid #404b45}.rws-off{color:#b9a594}
 @media(max-width:760px){.rws-main{grid-template-columns:minmax(0,1fr)}.rws-table{height:190px}.rws-seat{grid-template-columns:64px 52px 64px;gap:4px}.rws-seat strong{width:52px;height:52px}.rws-head{flex-wrap:wrap;align-items:flex-start}.rws-toolbar{justify-content:flex-start}.rws-history-row{grid-template-columns:1fr auto}.rws-setting-pairs{grid-template-columns:minmax(85px,1fr) minmax(140px,2fr)}}
 
-/* Trainer settings has its own measured desktop layout; pause/history keep
-   their original compact dialogs. Narrow layouts use scrollable horizontal tabs. */
+/* The pause dialog keeps its controls reachable at low viewport heights. */
+.rws-modal.rws-stop-dialog{box-sizing:border-box;width:min(644px,100%);max-height:calc(100dvh - 24px);background:#1a1a1a;border-color:#3d3d3d;padding:0;overscroll-behavior:contain}
+.rws-stop-summary{display:grid;gap:8px;padding:17px}
+.rws-stop-summary p,.rws-stop-summary .rws-counts{margin:0}
+.rws-stop-summary .rws-counts>div{min-width:0;background:#252525;overflow-wrap:anywhere}
+.rws-stop-dialog>.rws-stop-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;border-top:1px solid #393939;padding:12px 17px}
+.rws-stop-actions button{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+@media(max-width:600px){
+  .rws-stop-summary,.rws-stop-dialog>.rws-stop-actions{padding:10px}
+  .rws-stop-dialog>.rws-stop-actions{display:grid;grid-template-columns:minmax(0,1fr)}
+}
+/* Narrow settings layouts use scrollable horizontal tabs. */
 .rws-modal-back.rws-settings-back{padding:12px;backdrop-filter:none}
 .rws-settings-dialog{box-sizing:border-box;width:min(644px,100%);height:min(630px,calc(100dvh - 24px));max-height:none;display:grid;grid-template-columns:119px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;overflow:hidden;border:0;padding:0;background:#222925}
 .rws-settings-header{grid-area:1/2}.rws-settings-body{grid-area:2/2}.rws-settings-footer{grid-area:3/2}
@@ -107,7 +117,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     const node=el('style',style);node.id='rws-turn-style';document.head.append(node);
   }
   let context=null,state=null,meta=null,hands=[],overlay=null,feedback=startMode(),revealed=false,tab='Game',historyId=null,returnOverlay=null,error='',drawing=false,drawEpoch=0;
-  let records=stored(), focusSettingsTab=null, focusSettingsTrigger=null;
+  let records=stored(), focusSettingsTab=null, focusSettingsTrigger=null, focusHistoryTrigger=null, focusSessionAction=null;
   const done=s=>!!s?.result;
   const completed=()=>hands.length+Number(done(state));
   const targetReached=()=>!!meta?.target&&completed()>=meta.target;
@@ -175,9 +185,9 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     overlay=name;render(!!name);
   }
   function closeOverlay(){
-    if(overlay==='history'){const back=returnOverlay;returnOverlay=null;changeOverlay(back);}
+    if(overlay==='history'){const back=returnOverlay;returnOverlay=null;changeOverlay(back);if(!back)focusHistoryTrigger?.focus();}
     else if(overlay==='settings'){changeOverlay(null);focusSettingsTrigger?.focus();}
-    else changeOverlay(null);
+    else{changeOverlay(null);(focusSessionAction??focusSettingsTrigger)?.focus();}
   }
   async function next(){
     if(drawing||!context||overlay||targetReached()||(state&&!done(state)))return;
@@ -268,14 +278,14 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     if(!done(active)){
       for(const a of n?.actions??[]){
         const hand=handEpoch;
-        const b=button(a.label??a.key,()=>act(a.key,h.nodeId,hand));b.dataset.action=a.key.split(':')[0];actions.append(b);
+        const b=button(a.label??a.key,()=>act(a.key,h.nodeId,hand));b.dataset.action=a.key.split(':')[0];actions.append(b);focusSessionAction??=b;
       }
     }else{
       const draw=button(drawing?'正在抽取下一手…':'下一手',next,'primary');draw.disabled=drawing;
       if(targetReached()){
         const notice=el('span','已达成 '+meta.target+' 手目标','rws-meta');notice.setAttribute('role','status');
-        actions.append(notice,endButton());
-      }else actions.append(draw,button('停止会话',stop));
+        const end=endButton();actions.append(notice,end);focusSessionAction=end;
+      }else{const pause=button('停止会话',stop);actions.append(draw,pause);focusSessionAction=drawing?pause:draw;}
     }
     const summary=done(active)?el('p',h.settlement+' · 相对初始半底池的结果 '+money(h.payoff),'rws-last'):null;
     return div('rws-main',div('rws-pane',el('p','双人局 · 自建转河 CFR', 'rws-kicker'),table,actions,...(summary?[summary]:[])),
@@ -283,8 +293,8 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   }
   function stopView(){
     const summary=snapshot(done(state)?'completed':'paused');
-    return [el('h2','Session stopped · 会话已暂停'),el('p','继续会话会保留现在这手牌、对手与公共牌。','rws-meta'),counters(summary),
-      div('rws-toolbar',button('Show History · 查看历史',openHistory),button('Continue Session · 继续会话',closeOverlay,'primary'),endButton())];
+    return [div('rws-stop-summary',el('h2','Session stopped · 会话已暂停'),el('p','继续会话会保留现在这手牌、对手与公共牌。','rws-meta'),counters(summary)),
+      div('rws-stop-actions',button('Show History · 查看历史',openHistory),button('Continue Session · 继续会话',closeOverlay,'primary'),endButton())];
   }
   function historyView(){
     const now=snapshot(state&&done(state)?'completed':'paused');
@@ -339,18 +349,29 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
       div('rws-settings-footer',div('rws-toolbar',button('关闭',closeOverlay,'primary')))];
   }
   function render(focus=false){
+    focusSessionAction=null;
+    focusHistoryTrigger=button('Sessions · 训练记录',openHistory);
     focusSettingsTrigger=button('All Settings · 全部设置',()=>changeOverlay('settings'));
     const header=div('rws-head',div('',el('p','PRACTICE / ACTION TRAINER','rws-kicker'),el('h2','转河连续训练'),
       ...(meta?[el('p','会话进度：'+completed()+(meta.target?' / '+meta.target:'')+' 手','rws-meta')]:[])),
-      div('rws-toolbar',focusSettingsTrigger,button('Sessions · 训练记录',openHistory),...(state?[button('Stop Session · 停止会话',stop,'rws-stop')]:[]),...(onExit?[button('返回',()=>{if(state)stop();else onExit('back');})]:[])));
+      div('rws-toolbar',focusSettingsTrigger,focusHistoryTrigger,...(state?[button('Stop Session · 停止会话',stop,'rws-stop')]:[]),...(onExit?[button('返回',()=>{if(state)stop();else onExit('back');})]:[])));
     const shell=div('rws-shell',header,...(error?[el('p',error,'rws-alert')]:[]),...(state?[playView(state)]:[div('rws-pane',el('p','从研究中的「转河联合求解」选择一个节点，即可开始连续训练。','rws-meta'))]));
     if(overlay){
       for(const child of shell.children)child.inert=true;
       const settings=overlay==='settings';
-      const dialog=div(settings?'rws-modal rws-settings-dialog':'rws-modal',...(overlay==='stop'?stopView():settings?settingsView():historyView()));
+      const dialog=div(settings?'rws-modal rws-settings-dialog':overlay==='stop'?'rws-modal rws-stop-dialog':'rws-modal',...(overlay==='stop'?stopView():settings?settingsView():historyView()));
       dialog.setAttribute('role','dialog');dialog.setAttribute('aria-modal','true');dialog.setAttribute('aria-label',overlay==='stop'?'停止会话':overlay==='settings'?'全部设置':'训练记录');
       dialog.tabIndex=-1;
-      dialog.onkeydown=ev=>{if(ev.key==='Escape'){ev.preventDefault();closeOverlay();}};
+      dialog.onkeydown=ev=>{
+        if(ev.key==='Escape'){ev.preventDefault();closeOverlay();return;}
+        if(ev.key!=='Tab')return;
+        const stops=[...dialog.querySelectorAll('button:not(:disabled),select:not(:disabled),summary')].filter(n=>n.getClientRects().length);
+        const first=stops[0],last=stops.at(-1),active=document.activeElement;
+        if(!first){ev.preventDefault();return;}
+        if(active===dialog||(ev.shiftKey?active===first:active===last)){
+          ev.preventDefault();(ev.shiftKey?last:first).focus();
+        }
+      };
       shell.append(div(settings?'rws-modal-back rws-settings-back':'rws-modal-back',dialog));root.replaceChildren(shell);
       if(focus)dialog.focus();
       return;
