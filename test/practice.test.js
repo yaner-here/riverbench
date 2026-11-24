@@ -1188,7 +1188,13 @@ test('classic Trainer sends exactly the specified street board and preserves it 
     expect(requests[0]).toMatchObject({mode:'study',cfg:{street:'flop',board:'As Td 2s',oop:'AhAc',ip:'KhKc'}});
     expect(find(root,n=>n.tag==='button'&&n.textContent==='保存当前训练设置').disabled).toBe(true);
     press(root,'过牌');expect(JSON.parse(mem.get('rw-v02-drill-history'))[0].board).toBe('As Td 2s');
-    await press(root,'下一街：转牌');
+    const review=find(root,n=>n.attrs['aria-label']==='本题反馈');
+    expect(find(review,n=>n.attrs['aria-label']==='动作频率与 EV')).toBeDefined();
+    expect(find(review,n=>n.tag==='button'&&n.textContent==='下一题').focused).toBe(true);
+    expect(find(review,n=>n.tag==='button'&&n.textContent==='显示参考答案')).toBeUndefined();
+    await press(review,'下一街：转牌');
+    expect(find(root,n=>n.attrs['aria-label']==='本题反馈')).toBeUndefined();
+    expect(find(root,n=>n.attrs['aria-label']==='决策选项').children[0].focused).toBe(true);
     const next=cards(requests[1].cfg.board);
     expect(next.slice(0,3)).toEqual(cards('As Td 2s'));
     expect(next.slice(3)).toHaveLength(1);
