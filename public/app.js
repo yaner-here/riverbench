@@ -4,7 +4,7 @@ import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,desc
 import {createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
-import {classicComboActions,enableMatrixKeyboard,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
+import {classicComboActions,enableMatrixKeyboard,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
 import {mountFlopStudy} from '/assets/app/client/study/flop-study.ts';
@@ -363,11 +363,54 @@ function studyMatrix(n,variant){
   weight.onchange=()=>study.weight=Number(weight.value);weight.setAttribute('aria-label','写入范围权重');
   return flex('',flex('matrix-controls',e('span','范围编辑 · 数字为现存组合数，着色深度为权重'),flex('toolbar',chooser,weight)),box);
 }
+const reportFilters={board:'',bet:null,display:'table'};
 function reportPane(n){
-  const subset=stored.filter(r=>r.street===study.street&&r.nodes.some(x=>x.id===n.id&&x.frequency!=null));
-  const rows=subset.map(r=>[r.board||'翻前',r.pot+' / '+r.bet,pct(r.nodes.find(x=>x.id===n.id).frequency),bb(r.nashConv),r.locked?'节点锁':'未锁']);
-  const avg=subset.length?subset.reduce((s,r)=>s+r.nodes.find(x=>x.id===n.id).frequency,0)/subset.length:null;
-  return flex('',flex('report-head',e('strong',n.title+' · 本地聚合'),e('span',subset.length+' 条 · 等权平均 '+pct(avg))),table(['牌面','底池 / 下注 BB',n.actions[1],'NashConv','配置'],rows.reverse()),e('p','仅统计本浏览器访问过的同一节点，不是 1,755 翻牌、频率加权报告。','muted'));
+  const initial=localReportRows(stored,study.street,n.id);
+  if(!initial.sizes.includes(reportFilters.bet))reportFilters.bet=null;
+  const board=e('input');board.type='search';board.value=reportFilters.board;board.placeholder='如 As Kd';board.setAttribute('aria-label','报告牌面筛选');
+  const bet=e('select');bet.setAttribute('aria-label','报告下注尺寸');
+  for(const value of ['',...initial.sizes]){
+    const option=e('option',value===''?'全部下注尺寸':value+' BB');
+    option.value=String(value);bet.append(option);
+  }
+  bet.value=String(reportFilters.bet??'');
+  const shown=flex('study-report-result');
+  const summary=e('p',null,'study-report-count');summary.setAttribute('role','status');
+  const modes=flex('study-report-mode');
+  modes.setAttribute('role','group');modes.setAttribute('aria-label','报告显示方式');
+  const options=['table','chart'].map((mode,i)=>btn(['表格','图表'][i],()=>{reportFilters.display=mode;refresh();}));
+  modes.append(...options);
+  const reset=btn('清除筛选',()=>{reportFilters.board='';reportFilters.bet=null;board.value='';bet.value='';refresh();board.focus();});
+  board.oninput=()=>{reportFilters.board=board.value;refresh();};
+  bet.onchange=()=>{reportFilters.bet=bet.value===''?null:Number(bet.value);refresh();};
+  function refresh(){
+    for(const [i,control] of options.entries())aria(control,reportFilters.display===['table','chart'][i]);
+    const {rows,mean,count}=localReportRows(stored,study.street,n.id,reportFilters);
+    summary.textContent=rows.length+' / '+count+' 条 · 等权平均 '+pct(mean);
+    reset.disabled=!reportFilters.board&&reportFilters.bet===null;
+    shown.replaceChildren();
+    if(!rows.length){
+      shown.append(e('p',count?'没有符合当前筛选的本地记录。可清除筛选后查看全部。':'当前街道和动作节点尚无可统计的本地记录。先回到策略界面打开局面。','study-report-empty'));
+      return;
+    }
+    if(reportFilters.display==='table'){
+      shown.append(table(['牌面','底池 / 下注 BB',n.actions[1],'NashConv','配置'],rows.map(r=>[r.board||'翻前',r.pot+' / '+r.bet,pct(r.frequency),bb(r.nashConv),r.locked?'节点锁':'未锁'])));
+      return;
+    }
+    const chart=e('ol',null,'study-report-chart');
+    chart.setAttribute('aria-label',n.actions[1]+'频率');
+    for(const row of rows){
+      const marker=e('i');marker.style.width=(row.frequency*100)+'%';
+      const bar=flex('study-report-bar',marker);bar.setAttribute('aria-hidden','true');
+      const item=e('li');item.append(e('span',(row.board||'翻前')+' · '+row.bet+' BB'),bar,e('span',pct(row.frequency)));chart.append(item);
+    }
+    shown.append(chart);
+  }
+  refresh();
+  return flex('study-report',
+    flex('study-report-head',flex('',e('p','STUDY / REPORTS','eyebrow'),e('h2','局面报告'),e('p',streetLabel[study.street]+' · '+n.title,'muted')),modes),
+    flex('study-report-controls',board,bet,reset),summary,shown,
+    e('p','只统计当前浏览器访问过的同一街道、同一节点，按记录等权平均；不是全牌面或发牌概率加权报告。','muted'));
 }
 function breakdown(n){
   const buckets=groups(n.hands), rows=[];
@@ -449,7 +492,12 @@ function renderStudy(){
   $('#provBadge').textContent=mode;
   $('#studyDesktopActions').hidden=!compact||!node;
   replace('#studyDesktopActions',...(compact&&node?[e('h2','动作'),...studyActionBreakdown(node)]:[]));
-  if(!node){replace('#studyBody',e('p',study.busy?'正在计算策略…':'当前局面暂无策略。','muted'));replace('#detailBody',e('p','完成计算后显示当前节点的动作频率和组合同类数据。','muted'));return;}
+  if(!node){
+    const unavailable=study.tab==='reports'
+      ? flex('study-report',e('h2','局面报告'),e('p',study.busy?'正在读取当前局面…':'当前局面无可报告的决策节点。','study-report-empty'),btn('返回策略',()=>page('study','study')))
+      : e('p',study.busy?'正在计算策略…':'当前局面暂无策略。','muted');
+    replace('#studyBody',unavailable);replace('#detailBody',e('p','完成计算后显示当前节点的动作频率和组合同类数据。','muted'));return;
+  }
   replace('#studyBody',study.tab==='strategy'||study.tab==='ranges'?studyMatrix(node,study.tab):study.tab==='breakdown'?breakdown(node):reportPane(node));
   replace('#detailBody',...showDetail(node));
   if(hadMatrixFocus)$('#studyBody [data-keyboard-matrix] .cell[tabindex="0"]')?.focus({preventScroll:true});
