@@ -107,3 +107,12 @@ test('blank and oversized paste never becomes an import batch; meaningful invali
   expect(analysisImportInput('A'.repeat(1_000_000)).text).toHaveLength(1_000_000);
   expect(analysisImportInput('A'.repeat(1_000_001))).toEqual({error:'文本太大，请拆成不超过 1 MB 的文本。'});
 });
+
+test('narrow import feedback remains visible in its scrollable drawer without enlarging desktop controls',async()=>{
+  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  expect(css).toMatch(/@media\(max-width:600px\)\s*\{\s*\.analysis-import-drawer\{[^}]*height:100dvh[^}]*\}[\s\S]*?#analysisImportNote:not\(:empty\)\{[^}]*position:sticky;bottom:0[^}]*overflow-wrap:anywhere/);
+  expect(css).toMatch(/analysis-import-header button\{min-width:44px;min-height:44px\}/);
+  const legacy=await Bun.file(new URL('../public/index.html',import.meta.url)).text();
+  const ui=await Bun.file(new URL('../app/ui/analyze.tsx',import.meta.url)).text();
+  for (const doc of [legacy,ui]) expect(doc).toMatch(/id="analysisImportDrawer"[\s\S]*?<p id="analysisImportNote"[^>]*role="status"[\s\S]*?<\/dialog>/);
+});

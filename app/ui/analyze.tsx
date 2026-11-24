@@ -7,7 +7,7 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
       <header class="work-head flex items-center justify-between gap-2">
         <div>
           <p class="eyebrow">WORKBENCH / ANALYZE</p>
-          <h1 id="analyzeTitle">牌谱分析</h1>
+          <h1 id="analyzeTitle" tabIndex={-1}>牌谱分析</h1>
         </div>
         <div class="toolbar flex flex-wrap items-center">
           <button type="button" id="showImport" aria-haspopup="dialog" aria-controls="analysisImportDrawer">导入牌谱</button>

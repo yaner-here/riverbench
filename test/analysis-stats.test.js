@@ -135,3 +135,38 @@ test('Stats cards preserve actual zero and missing model output after filtering'
     ['整手模型 EV 总损失','—','0 手有整手评分'],
   ]);
 });
+
+test('explicit Stats drill-down return restores the exact bucket button; missing bucket focuses heading',async()=>{
+  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const slice=source.slice(source.indexOf('function returnToAnalysisStats('),source.indexOf('function renderAnalysis()'));
+  const names=['heading','similar','unknown','exact'];
+  const focused=[],routes=[];
+  const make=(n,k)=>({dataset:{analysisGroupKey:k},focus:()=>focused.push(n)});
+  const keys=[JSON.stringify(['IP','SRP 3']),JSON.stringify(['IP',null]),JSON.stringify(['IP','SRP'])];
+  const [similar,unknown,exact]=keys.map((key,i)=>make(names[i+1],key));
+  let buttons=[];
+  const heading=make(names[0],null);
+  const page=(section,tab)=>{routes.push([section,tab]);buttons=[similar,unknown,exact];};
+  const back=new Function('page','$$','$',slice+'return returnToAnalysisStats;')(page,()=>buttons,()=>heading);
+  back(keys[2]);back(keys[1]);back(JSON.stringify([null,null]));
+  expect(routes).toEqual(Array(3).fill(['analyze','stats']));
+  expect(focused).toEqual(['exact','unknown','heading']);
+  const clickPath=source.slice(source.indexOf('const openGroup=btn(v.name'),source.indexOf('return [openGroup,v.hands'));
+  expect(clickPath).toMatch(/analysisReview\.setOnly\(false\)[\s\S]*page\('analyze','hands'\)[\s\S]*analysisGroupLabel/);
+  expect(clickPath).toContain('openGroup.dataset.analysisGroupKey=v.key');
+});
+
+test('choosing a saved Stats preset fills the exact name for updates without applying yet',async()=>{
+  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const start=source.indexOf("$('#analysisSavedFilter').onchange=");
+  const end=source.indexOf("$('#analysisSaveFilter').onclick=",start);
+  const fields={'#analysisSavedFilter':{value:'  exact 内部名 '},'#analysisFilterName':{value:'other'},'#analysisApplyFilter':{disabled:true}};
+  new Function('$',source.slice(start,end))(selector=>fields[selector]);
+  fields['#analysisSavedFilter'].onchange();
+  expect(fields['#analysisFilterName'].value).toBe('  exact 内部名 ');
+  expect(fields['#analysisApplyFilter'].disabled).toBe(false);
+  fields['#analysisSavedFilter'].value='';
+  fields['#analysisSavedFilter'].onchange();
+  expect(fields['#analysisFilterName'].value).toBe('  exact 内部名 ');
+  expect(fields['#analysisApplyFilter'].disabled).toBe(true);
+});
