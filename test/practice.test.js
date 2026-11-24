@@ -1102,3 +1102,45 @@ test('optional Trainer RNG stays stable through display toggles and grading but 
     expect(find(restored,n=>n.tag==='input'&&n.type==='checkbox').checked).toBe(true);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('classic Trainer sends exactly the specified street board and preserves it on advancing only',async()=>{
+  const previousDocument=globalThis.document,previousStorage=globalThis.localStorage,head=new Node('head');
+  const mem=new Map(),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const config={board:'8c 7d 6s 5c 4h',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc'};
+  const requests=[];
+  const byLabel=label=>find(root,n=>n.attrs['aria-label']===label);
+  const board=()=>byLabel('指定公共牌');
+  const write=value=>{const field=board();field.value=value;field.oninput();};
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'flop',config}),
+      api:async (mode,cfg)=>{
+        requests.push({mode,cfg});
+        return {cfg,nodes:[{id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{combo:'AhAc',reach:1,p:0.5,v:[0,0]}]}]};
+      }});
+    expect(board()).toBeUndefined();
+    ui.fromStudy();expect(board()).toBeDefined();
+    write('As Ad');await press(root,'抽一题');
+    expect(root.textContent).toContain('恰好 3 张');expect(requests).toHaveLength(0);
+    write('As As 5s');await press(root,'抽一题');
+    expect(root.textContent).toContain('重复的牌');expect(requests).toHaveLength(0);
+    write('as 10♦ 2s');await press(root,'抽一题');
+    expect(requests[0]).toMatchObject({mode:'study',cfg:{street:'flop',board:'As Td 2s',oop:'AhAc',ip:'KhKc'}});
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='保存当前训练设置').disabled).toBe(true);
+    press(root,'过牌');expect(JSON.parse(mem.get('rw-v02-drill-history'))[0].board).toBe('As Td 2s');
+    await press(root,'下一街：转牌');
+    const next=cards(requests[1].cfg.board);
+    expect(next.slice(0,3)).toEqual(cards('As Td 2s'));
+    expect(next.slice(3)).toHaveLength(1);
+    expect(next.some(c=>cards('AhAc').includes(c))).toBe(false);
+    expect(board().value).toBe('');
+    set(root,'起始街道','river');
+    write('Ah Td 2s 3c 4c');await press(root,'抽一题');
+    expect(root.textContent).toContain('阻断了一个范围');expect(requests).toHaveLength(2);
+    set(root,'起始街道','preflop');expect(board()).toBeUndefined();
+    ui.fromStudy();await press(root,'抽一题');
+    expect(config.board).toBe('8c 7d 6s 5c 4h');
+    expect(requests[2].cfg.board).toBe('8c 7d 6s');
+  }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
+});
