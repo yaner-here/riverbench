@@ -2,12 +2,13 @@
 import type { ScriptEntry } from "remix/assets";
 import type { Handle } from "remix/component";
 import { ImportMap } from "remix/component/server";
-import { WorkbenchHome, WorkbenchNavigation } from "../client/navigation.tsx";
+import { WorkbenchNavigation } from "../client/navigation.tsx";
 import { AnalyzePage } from "./analyze.tsx";
 import { PracticePage } from "./practice.tsx";
 import { StudyPage } from "./study.tsx";
 import { ToolsPage } from "./tools.tsx";
 import { WorkbenchGuide } from "./guide.tsx";
+import { WorkbenchPlay } from "./play.tsx";
 import { guides, isGuideGroup } from "../client/guide-content.ts";
 
 export type WorkbenchPage = "home" | "study" | "practice" | "analyze" | "tools";
@@ -21,7 +22,7 @@ export interface WorkbenchDocumentProps {
 }
 
 const titles = {
-  home: "扑克研究台",
+  home: "对局大厅",
   study: "策略研究",
   practice: "学习与训练",
   analyze: "牌谱分析",
@@ -90,9 +91,9 @@ export function WorkbenchDocument(handle: Handle<WorkbenchDocumentProps>) {
               id="home"
               data-view="home"
               hidden={page !== "home"}
-              class="rwn-home"
+              class="rwp-play" aria-label="对局大厅"
             >
-              <WorkbenchHome />
+              <WorkbenchPlay />
             </section>
             <StudyPage active={!guide && page === "study"} />
             <PracticePage active={!guide && page === "practice"} />

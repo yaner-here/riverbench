@@ -5,6 +5,7 @@
 @import "../../public/style.css" layer(components);
 @import "../../public/nav-ui.css" layer(components);
 @import "./settings.css" layer(components);
+@import "./play.css" layer(components);
 @import "tailwindcss/utilities.css" layer(utilities) source(none);
 
 @source "../ui";
