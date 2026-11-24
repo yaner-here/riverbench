@@ -1,6 +1,6 @@
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
@@ -715,7 +715,7 @@ const analysisImport=mountAnalysisImport({
   dialog:$('#analysisImportDrawer'),trigger:$('#showImport'),closeButton:$('#analysisImportClose'),
   drop:$('#analysisDrop'),file:$('#file'),input:$('#historyInput'),notice:analysisNotice,fallback:()=>$('#analysisUploadOpen')??$('#showImport'),
 });
-let uploadView='uploads',reportFocus='preflop',reportLayout='general';
+let uploadView='uploads',reportFocus='preflop',reportLayout='general',resultMode='actual';
 $$('[data-analysis]').forEach(x=>x.onclick=()=>page('analyze',x.dataset.analysis));
 function annotateParse(raw){
   return {...raw,hands:raw.hands.map(h=>({...h,analysis:{status:'ungraded',streetActions:Object.fromEntries(streets.map(([key])=>[key,h.actions.filter(a=>a.street===key&&a.player===h.hero&&['raise','check','call','bet','fold'].includes(a.type)).map(x=>x.type)]))}}))};
@@ -736,14 +736,14 @@ function installAnalysis(data){
 async function grade(){
   const t=++analysis.seq;
   $('#analyzeRun').disabled=true;analysisNotice('本机重建牌谱并对支持的局面求解…');
-  if(analysis.tab==='reports')renderAnalysis();
+  if(analysis.tab==='reports'||analysis.tab==='results')renderAnalysis();
   try{
     const bet=$('#analysisBet').value,model=$('#analysisModel').value,turnBet=$('#analysisTurnBet').value;
     const result=await api('analyze',{text:$('#historyInput').value,oop:$('#analysisOop').value,ip:$('#analysisIp').value,
       model,...(bet?{bet:Number(bet)}:{}),...(model==='turn-river'&&turnBet?{turnBet:Number(turnBet)}:{})});
     if(t===analysis.seq)installAnalysis(result);
   }catch(err){if(t===analysis.seq)analysisNotice(err.message,true);}
-  finally{if(t===analysis.seq){$('#analyzeRun').disabled=false;if(analysis.tab==='reports')renderAnalysis();}}
+  finally{if(t===analysis.seq){$('#analyzeRun').disabled=false;if(analysis.tab==='reports'||analysis.tab==='results')renderAnalysis();}}
 }
 $('#sampleHistory').onclick=async()=>{
   try{
@@ -767,7 +767,8 @@ function renderAnalysis(){
   $('#analyze').toggleAttribute('data-uploads-view',onUploads);
   $('#analyze').toggleAttribute('data-hands-view',analysis.tab==='hands');
   $('#analyze').toggleAttribute('data-reports-view',analysis.tab==='reports');
-  $('#analyzeTitle').textContent=analysis.tab==='hands'?'手牌':analysis.tab==='reports'?'GTO 报告':'牌谱分析';
+  $('#analyze').toggleAttribute('data-results-view',analysis.tab==='results');
+  $('#analyzeTitle').textContent=analysis.tab==='hands'?'手牌':analysis.tab==='reports'?'GTO 报告':analysis.tab==='results'?'结果':'牌谱分析';
   if($('#analysisHandsSearch').value!==$('#analysisSearch').value)$('#analysisHandsSearch').value=$('#analysisSearch').value;
   $('#toggleAnalysisFilters').hidden=onUploads;
   if(onUploads){$('#analysisFilters').hidden=true;$('#toggleAnalysisFilters').setAttribute('aria-expanded','false');}
@@ -815,9 +816,47 @@ function renderAnalysis(){
     replace('#analysisDetail');return;
   }
   if(analysis.tab==='results'){
-    const decisions=filtered.flatMap(h=>h.analysis?.status==='graded'?h.analysis.decisions.map(d=>({hand:h.id,...d})):[]).sort((a,b)=>b.loss-a.loss);
-    replace('#analysisRows',e('h3','从高到低查看模型 EV 损失'),table(['牌号','街道','模型节点','动作','参考频率','最佳 EV','实选 EV','损失'],decisions.map(d=>[btn('#'+d.hand,()=>{analysis.active=d.hand;page('analyze','hands');}),streetLabel[d.street??'river'],d.node,actionWord[d.action]??d.action,pct(d.frequency),bb(d.bestEv),bb(d.ev),bb(d.loss)])));
-    replace('#analysisDetail');return;
+    const summary=summarizeAnalysisResults(filtered),actual=resultMode==='actual';
+    const tabs=flex('analysis-results-tabs',...[['actual','实际净额'],['model','模型 EV 损失']].map(([key,label])=>{
+      const b=btn(label,()=>{resultMode=key;renderAnalysis();$('#analysisResultMode-'+key).focus();});
+      b.id='analysisResultMode-'+key;aria(b,resultMode===key);return b;
+    }));
+    tabs.setAttribute('role','group');tabs.setAttribute('aria-label','结果指标');
+    const samples=actual?summary.net.length:summary.decisions.length;
+    const view=flex('analysis-results-view');
+    const scope=e('p',`本机导入 · 当前筛选 ${summary.count} / ${all.length} 手牌。`,'muted analysis-report-scope');
+    const focusTabs=()=>$('#analysisResultMode-'+resultMode).focus();
+    const state=analysisResultsAvailability(all.length,summary.count,samples);
+    if($('#analyzeRun').disabled){
+      view.setAttribute('aria-busy','true');
+      view.append(e('h3','正在评估新导入的牌谱'));
+    }else if(state==='no-import'){
+      const open=btn('导入牌谱',()=>analysisImport.open(open),'primary');
+      open.setAttribute('aria-haspopup','dialog');open.setAttribute('aria-controls','analysisImportDrawer');
+      view.append(e('h3','暂无可显示的结果'),e('p','导入本地牌谱后才会计算可核验的结果。','muted'),open);
+    }else if(state==='no-match'){
+      view.append(e('h3','当前筛选无符合条件的手牌'),
+        btn('清除结果筛选',()=>{resetAnalysisFilters();focusTabs();}));
+    }else if(state==='not-covered'){
+      view.append(e('h3',actual?'没有可核实的净额样本':'没有已评分的模型决策'),
+        e('p',actual?'缺少可核验的结算记录，不将未知当作 0 BB。':'仅解析或模型未覆盖的局面不会被计入损失。','muted'));
+    }else{
+      const openHand=id=>btn('#'+id,()=>{analysis.active=id;page('analyze','hands');$('#analysisDetailTitle')?.focus();});
+      const cap=1000;
+      const details=actual?table(['手牌','位置','底池类型','实际净额'],summary.net.slice(0,cap).map(x=>[
+        openHand(x.id),x.position??'—',x.potType??'—',bb(x.value),
+      ])):table(['手牌','街道','模型节点','动作','参考频率','最佳 EV','实选 EV','模型损失'],summary.decisions.slice(0,cap).map(d=>[
+        openHand(d.id),streetLabel[d.street]??'—',d.node??'—',actionWord[d.action]??d.action??'—',pct(d.frequency),bb(d.bestEv),bb(d.ev),bb(d.loss),
+      ]));
+      details.tabIndex=0;details.setAttribute('role','region');details.setAttribute('aria-label','结果明细表，可横向滚动');
+      view.append(flex('analysis-results-totals',
+        flex('panel',e('span',actual?'可核实实际净额':'已评分模型 EV 总损失'),e('strong',bb(actual?summary.netBB:summary.lossBB))),
+        flex('panel',e('span','有效样本'),e('strong',samples+(actual?' 手':' 次决策')))),
+        e('p',actual?'实际净额来自牌谱结算，未做全下权益调整。':'按已评分决策汇总，与实际盈亏无关；同一手可含多次决策。','muted'),
+        ...(samples>cap?[e('p',`表格最多显示 ${cap} 条；汇总仍包含全部 ${samples} 条有效结果。`,'muted')]:[]),
+        details);
+    }
+    replace('#analysisRows',tabs,scope,view);replace('#analysisDetail');return;
   }
   if(analysis.tab==='stats'){
     const stats=summarizeAnalysisStats(filtered,analysisFilters.analysisAction);

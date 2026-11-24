@@ -361,3 +361,23 @@
 .study-week-less, .study-week-details[open] .study-week-more { display: none; }
 .study-week-details[open] .study-week-less { display: inline; }
 .study-week-status { color: var(--muted); margin-bottom: 0; }
+/* Analyze Results separates recorded cash outcomes from strategy-model loss. */
+#analyze[data-results-view]>.work-head .eyebrow,#analyze[data-results-view] .analysis-main>.panel-top>.inline-tabs{display:none}
+.analysis-results-tabs{display:flex;flex-wrap:wrap;gap:5px}
+.analysis-results-tabs button[aria-pressed=true]{border-color:#4e6a58;background:#253c31;color:var(--mint)}
+.analysis-results-view{min-width:0;border-top:1px solid var(--edge);padding:8px 0}
+.analysis-results-view h3{margin:4px 0 6px}
+.analysis-results-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.analysis-results-totals>div{display:grid;padding:8px;gap:5px}
+.analysis-results-totals span{font-size:12px;color:var(--muted)}
+.analysis-results-totals strong{font-size:17px;overflow-wrap:anywhere}
+.analysis-results-view .scroll{max-width:100%;overscroll-behavior-inline:contain}
+.analysis-results-view .scroll:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+@media(min-width:701px){#analyze[data-results-view]>.work-head{margin-left:84px;min-height:68px}}
+@media(max-width:380px){.analysis-results-totals{grid-template-columns:1fr}}
+#analyze[data-results-view] .analysis-main>.panel-top{justify-content:flex-start;gap:8px}
+#analyze[data-results-view] .analysis-hands-filter-label{display:block;margin:0 4px 0 0}
+@media(min-width:701px){
+  #analyze[data-results-view] .analysis-main>.panel-top{min-height:32px}
+  #analyze[data-results-view] .analysis-main>#analysisRows{margin-top:16px}
+}
