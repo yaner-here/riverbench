@@ -159,6 +159,7 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
             </p>
           </form>
         </section>
+        <p id="studyDraftNotice" role="status" class="study-draft-notice" hidden></p>
         <p id="studyStatus" role="status" class="status min-h-4"></p>
         <div class="study-grid">
           <article class="panel stage min-w-0">

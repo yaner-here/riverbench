@@ -677,3 +677,5 @@
   .study-plan-editor input { flex-basis: 100%; font-size: 16px; }
   .study-plan-controls button, .study-plan-editor input { min-height: 44px; }
 }
+
+.study-draft-notice { margin: 8px 0 4px; padding: 7px 10px; border-inline-start: 3px solid #ddad58; background: #372b1b; color: #ffe5ba; overflow-wrap: anywhere; }

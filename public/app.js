@@ -6,6 +6,7 @@ import {createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/anal
 import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
+import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
 import {classicTableState} from '/assets/app/client/study/study-table.js';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
@@ -189,6 +190,17 @@ function config(){
   if(study.street==='river')return {...base,lock:!preset&&raw.lock?{node:raw.lock,freq:Number(raw.lockFreq)/100}:null};
   return {...base,samples:48};
 }
+function syncClassicConfigNotice(){
+  const changed=classicStudyConfigChanges(study.mode,study.config,config);
+  const note=$('#studyDraftNotice'), train=$('#practiceFromStudy');
+  note.hidden=!changed.length;
+  train.disabled=!!changed.length;
+  if(changed.length)train.setAttribute('aria-describedby',note.id);
+  else train.removeAttribute('aria-describedby');
+  const message=changed.length?'待应用：'+changed.join('、')+'。当前显示上次已计算的局面（底池 '+study.config.pot+' BB，下注 '+study.config.bet+' BB）；应用并计算后再练此节点。':'';
+  if(note.textContent!==message)note.textContent=message;
+  return !!changed.length;
+}
 function appendReport(cfg,result,mode){
   const key=JSON.stringify(cfg);
   const prev=stored.findIndex(r=>r.key===key);if(prev>=0)stored.splice(prev,1);
@@ -234,6 +246,7 @@ $('#preset').onchange=(ev)=>{
   loadStudy();
 };
 $('#practiceFromStudy').onclick=()=>{
+  if(syncClassicConfigNotice())return;
   const customRiver=study.mode==='custom'&&study.street==='river';
   if(customRiver&&(study.busy||!study.config||study.terminal||!getNode())){
     status('#studyStatus','请先选中已计算的河牌决策节点，终局不能直接训练。',true);return;
@@ -278,6 +291,8 @@ $('#settingsBtn').onclick=()=>{
     $('#preset').value='custom';$('#preset').dispatchEvent(new Event('change'));
   }else {solver.hidden=!solver.hidden;}
 };
+solver.addEventListener('input',syncClassicConfigNotice);
+solver.addEventListener('change',syncClassicConfigNotice);
 solver.onsubmit=ev=>{ev.preventDefault();study.route={};study.terminal='';loadStudy();};
 $('#resetScenario').onclick=()=>{for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;study.route={};study.chosen=null;study.terminal='';loadStudy();};
 $$('[data-study]').forEach(x=>x.onclick=()=>{
@@ -359,14 +374,13 @@ function studyMatrix(n,variant){
   const box=e('div',null,'matrix'), by=groups(variant==='strategy'?studyActionHands(n):n.hands), color=n.actions.map(a=>actionColor[a]??'#3b6b54');
   const source=study.paint==='none'?((n.id==='oop'||n.id==='oopFacingBet')?'oop':'ip'):study.paint;
   const input=rangeStats(solver.elements[source].value,study.config.board);
-  const activeRange=variant==='ranges'?rangeStats(study.mode==='cash'?study.config[source]:solver.elements[source].value,study.config.board):null;
+  const activeRange=variant==='ranges'?rangeStats(study.config[source],study.config.board):null;
   box.setAttribute('aria-label','169 格范围与策略矩阵');
   box.setAttribute('data-classic-matrix',variant);
   const choose=hand=>{
     if(study.paint!=='none'){
       const field=solver.elements[study.paint];
       field.value+=(field.value.trim()?', ':'')+hand+':'+study.weight;
-      status('#studyStatus','范围已经编辑，应用局面参数后会重算。');
     }
     study.chosen=study.chosen===hand?null:hand;renderStudy();
   };
@@ -403,7 +417,7 @@ function studyMatrix(n,variant){
     renderStudy();};
   const weight=e('select');for(const i of [0,0.25,0.5,0.75,1]){const o=e('option',String(i*100)+'%');o.value=i;o.selected=i===study.weight;weight.append(o);}
   weight.onchange=()=>study.weight=Number(weight.value);weight.setAttribute('aria-label','写入范围权重');
-  return flex('',flex('matrix-controls',e('span','范围编辑 · 数字为现存组合数，着色深度为权重'),flex('toolbar',chooser,weight)),box);
+  return flex('',flex('matrix-controls',e('span','范围编辑 · 数字和颜色为已应用范围；编辑时边框提示草稿包含的手牌'),flex('toolbar',chooser,weight)),box);
 }
 const reportFilters={board:'',bet:null,pot:null,configuration:null,display:'table'};
 const reportConfigLabels={locked:'节点锁',unlocked:'未锁',unverified:'原配置未核实'};
@@ -799,6 +813,7 @@ function showDetail(n){
   return [flex('study-review-overview',summary,flex('study-inline-actions',...studyActionBreakdown(n)),controls,flex('study-review-content',...(actionNote?[actionNote]:[]),...content))];
 }
 function renderStudy(){
+  syncClassicConfigNotice();
   const oldMatrix=$('#studyBody [data-classic-matrix]');
   const matrixScroll=oldMatrix?.dataset.classicMatrix===study.tab?oldMatrix.scrollLeft:0;
   const hadMatrixFocus=!!$('#studyBody [data-keyboard-matrix] .cell:focus');
@@ -1054,6 +1069,7 @@ function renderLocalCoaching(pane){
   draw();
 }
 function syncStudySection(){
+  syncClassicConfigNotice();
   const isAux=['plans','coaching','spot'].includes(studyRoute);
   $('#studyClassic').hidden=isAux||composedStudyModes.has(study.mode);
   $('#treeStudy').hidden=isAux||study.mode!=='tree';

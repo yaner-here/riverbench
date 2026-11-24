@@ -27,6 +27,7 @@
 <div class="form-tail"><label>河牌统一节点锁<select name="lock"><option value="">关闭</option><option value="oop">OOP 初始</option><option value="ipAfterCheck">IP 面对过牌</option><option value="ipFacingBet">IP 面对下注</option><option value="oopFacingBet">OOP 面对下注</option></select></label><label>锁定频率 %<input name="lockFreq" type="number" min="0" max="100" step=".1" value="65"></label><button class="primary" id="solveBtn">应用并计算</button></div>
 <p class="muted">手牌语法：AsKd、AKs、AKo、77+、QJs:0.5 或 *（全部）。同一组合以后出现的规则为准。设定范围是模型输入，不从翻前线路反推。</p></form>
 </section>
+<p id="studyDraftNotice" role="status" class="study-draft-notice" hidden></p>
 <p id="studyStatus" role="status" class="status"></p>
 <div class="study-grid"><article class="panel stage"><div class="panel-top"><div class="inline-tabs" id="studyTabs"><button data-study="strategy">策略</button><button data-study="ranges">范围</button><button data-study="breakdown">分解</button><button data-study="reports">报告</button></div><span class="badge" id="provBadge">本地模型</span></div>
 <div id="studyBody"></div></article>
