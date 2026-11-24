@@ -1,5 +1,5 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
-import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
+import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {analysisImportInput,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
@@ -53,7 +53,7 @@ async function api(route,params){
 }
 const solver=$('#solver');
 const defaults=Object.fromEntries(new FormData(solver));
-const study={street:'preflop',nodeId:'oop',result:null,config:null,tab:'strategy',detail:'overview',subset:'hands',chosen:null,search:'',suits:{high:'',low:''},selectedActions:null,mode:'cash',busy:false,paint:'none',weight:1,route:{},terminal:'',mounted:false};
+const study={street:'preflop',nodeId:'oop',result:null,config:null,tab:'strategy',detail:'overview',subset:'hands',chosen:null,search:'',suits:{high:'',low:''},madeHand:'',selectedActions:null,mode:'cash',busy:false,paint:'none',weight:1,route:{},terminal:'',mounted:false};
 const matrixCursor={index:0};
 const samplePostflop={flop:{pot:5.5,bet:2.25},turn:{pot:10,bet:5.5},river:{pot:20,bet:15}};
 const cache=new Map(), stored=get('rw-v2-reports');
@@ -479,10 +479,36 @@ function studySuitHands(hands,{high='',low=''}={}){
     return r>0?match(a,b):r<0?match(b,a):match(a,b)||match(b,a);
   });
 }
-function studySuitFrequency(n,suits){
-  if(!suits?.high&&!suits?.low)return n.frequency;
+const studyMadeNames=['高牌','一对','两对','三条','顺子','同花','葫芦','四条','同花顺'];
+function studyMadeBoard(street,board){
+  const size={flop:3,turn:4,river:5}[street];
+  if(!Number.isInteger(size))return null;
+  try {
+    // Limit classification to the public cards for this street.
+    const visible=cards(board).slice(0,size);
+    return visible.length===size?visible:null;
+  } catch{return null;}
+}
+function studyMadeHands(hands,category,board){
+  if(category===''||category==null)return hands;
+  if(!board||!Object.hasOwn(studyMadeNames,category))return [];
+  return hands.filter(({combo,reach})=>{
+    if(!Number.isFinite(reach)||reach<=0)return false;
+    try {
+      const hole=cards(combo);
+      if(hole.length!==2||hole.some(c=>board.includes(c)))return false;
+      // The existing evaluator packs category before five base-15 tiebreak digits.
+      return Math.floor(score([...board,...hole])/15**5)===Number(category);
+    }catch{return false;}
+  });
+}
+function studyBeforeActionHands(n,suits,category,board){
+  return studyMadeHands(studySuitHands(n.hands,suits),category,board);
+}
+function studySuitFrequency(n,suits,category='',board=null){
+  if(!suits?.high&&!suits?.low&&category==='')return n.frequency;
   let weight=0,sum=0;
-  for(const h of studySuitHands(n.hands,suits)){
+  for(const h of studyBeforeActionHands(n,suits,category,board)){
     if(!Number.isFinite(h.reach)||h.reach<=0||!Number.isFinite(h.p))continue;
     weight+=h.reach;sum+=h.reach*h.p;
   }
@@ -494,7 +520,7 @@ function studyActionSelection(n){
   return !study.terminal&&selected?.node===n&&n.actions.length===2?selected.ids:[];
 }
 function studyActionHands(n){
-  const matching=studySuitHands(n.hands,study.suits), ids=studyActionSelection(n);
+  const matching=studyBeforeActionHands(n,study.suits,study.madeHand,studyMadeBoard(study.street,study.config?.board)), ids=studyActionSelection(n);
   if(!ids.length)return matching;
   return matching.flatMap(h=>{
     if(!Number.isFinite(h.reach)||h.reach<=0||!Number.isFinite(h.p)||h.p<0||h.p>1)return [];
@@ -523,7 +549,7 @@ function charts(hands){
 }
 function studyActionBreakdown(n){
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
-  const freq=studySuitFrequency(n,study.suits);
+  const freq=studySuitFrequency(n,study.suits,study.madeHand,studyMadeBoard(study.street,study.config?.board));
   const selected=studyActionSelection(n);
   const boxes=flex('split-actions',...n.actions.map((label,i)=>{
     const box=tone(btn('',()=>toggleStudyAction(n,i),'freq-panel study-action-filter'),color[i]);
@@ -547,6 +573,7 @@ function studyNodeContext(n){
   const cfg=study.config, ids=studyActionSelection(n);
   return flex('summary-strip',e('b',n.title),e('span',cfg.stack+' BB 有效'),e('span',cfg.pot+' BB 底池'),e('span',study.chosen??'全部手牌'),
     ...(ids.length?[e('span','动作后：'+ids.map(id=>n.actions[id]).join(' / ')+'；组合按动作概率加权')]:[]),
+    ...(study.madeHand&&studyMadeNames[study.madeHand]?[e('span','已成牌：'+studyMadeNames[study.madeHand])]:[]),
     ...(study.suits?.high||study.suits?.low?[e('span','花色：大牌 '+(studySuitLabels[study.suits.high]??'不限')+' / 小牌 '+(studySuitLabels[study.suits.low]??'不限'))]:[]));
 }
 const studyWideLayout=window.matchMedia('(min-width: 1100px)');
@@ -656,6 +683,23 @@ function showDetail(n){
       reset.disabled=!study.suits?.high&&!study.suits?.low;
       content.push(flex('study-suit-filters',suitControl('high','大牌花色'),suitControl('low','小牌花色'),reset),
         e('p','花色联动策略矩阵及动作频率，按匹配组合的到达权重计算；对子可按任一顺序匹配。文字仅筛选组合列表。','muted'));
+      const board=studyMadeBoard(study.street,cfg.board);
+      if(board){
+        const made=e('select');made.setAttribute('data-study-made','');made.setAttribute('aria-label','已成牌类别');
+        for(const [id,label] of [['','不限'],...studyMadeNames.map((name,i)=>[String(i),name])]){
+          const o=e('option',label);o.value=id;o.selected=(study.madeHand??'')===id;made.append(o);
+        }
+        made.onchange=()=>{study.madeHand=made.value;study.chosen=null;renderStudy();};
+        const wrap=e('label','已成牌类别');wrap.append(made);
+        const resetMade=btn('清除牌型类别',()=>{
+          study.madeHand='';renderStudy();$('#detailBody [data-study-made]')?.focus({preventScroll:true});
+        });
+        resetMade.disabled=!study.madeHand;
+        content.push(flex('study-made-filter',wrap,resetMade),
+          e('p','按当前街道的公共牌和两张底牌判定最佳五张牌型；不含听牌。可与花色及动作叠加。','muted'));
+      }else {
+        if(study.street!=='preflop')content.push(e('p','当前街道缺少合法公共牌，无法筛选已成牌。','muted'));
+      }
     }
     refresh();
     content.push(count,results);
@@ -668,6 +712,7 @@ function renderStudy(){
   const matrixScroll=oldMatrix?.dataset.classicMatrix===study.tab?oldMatrix.scrollLeft:0;
   const hadMatrixFocus=!!$('#studyBody [data-keyboard-matrix] .cell:focus');
   const suitFocus=$('#detailBody [data-study-suit]:focus')?.dataset.studySuit;
+  const madeFocus=!!$('#detailBody [data-study-made]:focus');
   const reviewFocus=$('#detailBody [data-study-review]:focus')?.dataset.studyReview;
   const actionFocus=$('#studyClassic [data-study-action]:focus')?.dataset.studyAction;
   const compact=study.mode==='cash'&&study.street==='preflop'&&study.tab==='strategy';
@@ -678,6 +723,7 @@ function renderStudy(){
   $$('[data-detail]').forEach(x=>aria(x,x.dataset.detail===study.detail));
   const node=getNode(), mode=study.street==='river'?'河牌 CFR':'启发式 · 非 GTO';
   if(study.selectedActions&&(study.selectedActions.node!==node||study.terminal))study.selectedActions=null;
+  if(study.madeHand&&node&&!studyMadeBoard(study.street,study.config?.board))study.madeHand='';
   $('#provBadge').textContent=mode;
   const desktopContext=$('#studyDesktopContext');
   desktopContext.querySelector('.summary-strip')?.remove();
@@ -703,6 +749,7 @@ function renderStudy(){
   replace('#detailBody',...showDetail(node));
   if(hadMatrixFocus)$('#studyBody [data-keyboard-matrix] .cell[tabindex="0"]')?.focus({preventScroll:true});
   if(suitFocus)$('#detailBody [data-study-suit='+suitFocus+']')?.focus({preventScroll:true});
+  if(madeFocus)$('#detailBody [data-study-made]')?.focus({preventScroll:true});
   if(reviewFocus)$('#detailBody [data-study-review='+reviewFocus+']')?.focus({preventScroll:true});
   if(actionFocus!==undefined)$(`#${compact?'studyDesktopActions':'detailBody'} [data-study-action="${actionFocus}"]`)?.focus({preventScroll:true});
 }

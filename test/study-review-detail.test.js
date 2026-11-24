@@ -1,4 +1,5 @@
 import {expect,test} from 'bun:test';
+import {cards,score} from '../src/poker.js';
 
 async function detail(study){
   const src=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
@@ -16,10 +17,10 @@ async function detail(study){
   const btn=(title,onclick)=>Object.assign(e('button',title),{onclick});
   const table=(headers,rows)=>({headers,rows,children:[]});
   let rerenders=0;
-  const deps={study,renderStudy:()=>{rerenders++;},$:()=>null,$$:()=>[],e,flex,btn,table,aria:(x,v)=>x.setAttribute('aria-pressed',String(v)),safeCards:x=>x,cardRow:(x)=>x,
+  const deps={study,cards,score,renderStudy:()=>{rerenders++;},$:()=>null,$$:()=>[],e,flex,btn,table,aria:(x,v)=>x.setAttribute('aria-pressed',String(v)),safeCards:x=>x,cardRow:(x)=>x,
     actionColor:{},freqBar:()=>{},tone:x=>x,pct:x=>Number.isFinite(x)?(x*100)+'%':'—',bb:x=>Number.isFinite(x)?x+' BB':'—',classicComboActions:()=>{}};
-  const render=new Function(...Object.keys(deps),code+';return {showDetail,studySuitHands,studySuitFrequency,studyActionHands};')(...Object.values(deps));
-  return {render:render.showDetail,match:render.studySuitHands,frequency:render.studySuitFrequency,actionHands:render.studyActionHands,getFocus:()=>focused,rerenders:()=>rerenders};
+  const render=new Function(...Object.keys(deps),code+';return {showDetail,studySuitHands,studySuitFrequency,studyActionHands,studyMadeBoard,studyMadeHands};')(...Object.values(deps));
+  return {render:render.showDetail,match:render.studySuitHands,frequency:render.studySuitFrequency,actionHands:render.studyActionHands,madeBoard:render.studyMadeBoard,madeHands:render.studyMadeHands,getFocus:()=>focused,rerenders:()=>rerenders};
 }
 const h=(hand,combo,equity,reach=1)=>({hand,combo,equity,reach,p:0.25,ev:[null,2]});
 const cfg={pot:1.5,stack:100};
@@ -127,4 +128,50 @@ test('Study action picks apply true probability-weighted reach after suits, unio
   study.terminal='摊牌';
   expect(controls().every(x=>x.disabled)).toBe(true);
   expect(actionHands(d).map(x=>x.reach)).toEqual([5,2,1]);
+});
+
+test('Study made-hand UI uses the active street and intersects suit and action probabilities',async()=>{
+  // Kd would give AsKh two pair on the turn, but is not public on the flop.
+  const study={config:{...cfg,board:'Ad 7c 2s Kd Qc'},detail:'overview',subset:'filters',street:'flop',search:'',suits:{high:'s',low:'h'}};
+  const {render,actionHands,frequency,madeBoard,madeHands}=await detail(study);
+  const d=node([
+    {...h('AKo','AsKh',0.6),p:0.8,reach:5},
+    {...h('A7o','As7h',0.6),p:0.6,reach:2},
+    {...h('AKo','AcKh',0.6),p:0.4,reach:3},
+    {...h('KQo','KsQh',0.2),p:0,reach:1},
+    {...h('AQo','AdQh',null),p:1,reach:4}, // board collision
+    {...h('AJo','AsJh',null),p:1,reach:0}, // not reached
+  ]);
+  const filterView=()=>render(d)[0].children[3].children;
+  const category=()=>filterView().find(c=>c.cls==='study-made-filter');
+  const actions=()=>render(d)[0].children[1].children[0].children;
+  expect(category().children[0].children[0].attr['aria-label']).toBe('已成牌类别');
+  let [select]=category().children[0].children;
+  select.value='1';select.onchange();
+  actions()[1].onclick();
+  expect(actionHands(d).map(x=>[x.combo,x.reach])).toEqual([['AsKh',4]]);
+  expect(actions()[1].children[1].textContent).toBe('80%');
+  expect(filterView().find(c=>c.cls?.includes('study-combo-results-count')).textContent).toContain('1 / 1');
+
+  study.street='turn';
+  [select]=category().children[0].children;
+  expect(actionHands(d)).toEqual([]);
+  expect(frequency(d,study.suits,'1',madeBoard('turn',study.config.board))).toBe(0); // KsQh is a real passive pair.
+  expect(actions()[1].children[1].textContent).toBe('0%');
+  select.value='8';select.onchange();
+  expect(frequency(d,study.suits,'8',madeBoard('turn',study.config.board))).toBeNull();
+  expect(actions()[1].children[1].textContent).toBe('—');
+  expect(actions()[1].disabled).toBe(false); // active filter stays removable
+  select.value='2';select.onchange();
+  expect(actionHands(d).map(x=>[x.combo,x.reach])).toEqual([['AsKh',4],['As7h',1.2]]);
+  category().children[1].onclick();
+  expect(study.madeHand).toBe('');
+  expect(study.suits).toEqual({high:'s',low:'h'});
+  expect(study.selectedActions.ids).toEqual([1]);
+
+  expect(madeBoard('turn','Ad 7c 2s')).toBeNull();
+  expect(madeBoard('river','Ad 7c 2s Kd Kd')).toBeNull();
+  expect(madeHands(d.hands,'1',null)).toEqual([]);
+  study.street='preflop';
+  expect(category()).toBeUndefined();
 });
