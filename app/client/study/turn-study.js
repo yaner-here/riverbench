@@ -1,6 +1,4 @@
-import {cards,cardText,grid} from '/poker.js';
-import {aggregateClasses,mixGradient,showMatrixActionEV,matrixEVLegend,matrixEVStyle} from '/assets/app/client/study/tree-study.ts';
-import {sampledSessionPosterior} from '/turn-session-engine.js';
+import {aggregateClasses,mixGradient,showMatrixActionEV,matrixEVLegend,matrixEVStyle} from './tree-study.ts';
 
 const defaults={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh, QsJs, 7h7d',ip:'AdKc, QhJh, 4s4d',turnBets:'6',turnRaises:'',turnMaxRaises:0,riverBets:'8',riverRaises:'',riverMaxRaises:0,iterations:320};
 
@@ -37,7 +35,7 @@ function sizes(form,k){
   if(xs.length>4||xs.some(x=>!Number.isFinite(x)||x<=0))throw Error('尺寸填写 0–4 个正数；空白表示不用该动作。');
   return xs;
 }
-function configOf(form){
+function configOf(form,{cards,cardText}){
   const f=new FormData(form), d=cards(String(f.get('board')));
   if(d.length!==4)throw Error('请输入四张不重复的转牌公共牌。');
   const oop=String(f.get('oop')).trim(),ip=String(f.get('ip')).trim();
@@ -70,7 +68,7 @@ function tbody(headers,rows){
   thead.append(row(headers,'th'));for(const r of rows)body.append(row(r,'td'));
   t.append(thead,body);wrapper.append(t);return wrapper;
 }
-function publicBoard(cfg,node){
+function publicBoard(cfg,node,{cards,cardText}){
   const raw=typeof cfg?.board==='string'?cfg.board:defaults.board;
   let board;try{board=cards(raw).map(cardText);}catch{board=[];}
   const r=typeof node?.river==='number'?cardText(node.river):node?.river;
@@ -78,7 +76,8 @@ function publicBoard(cfg,node){
   return board;
 }
 
-export function mountTurnStudy(root,{api,getConfig,onPractice}={}){
+export function mountTurnStudy(root,{api,getConfig,onPractice,poker,sampledSessionPosterior}){
+  const {cards,cardText,grid}=poker;
   if(!document.querySelector('#rw-turn-style')){
     const s=tag('style',stylesheet);s.id='rw-turn-style';document.head.append(s);
   }
@@ -112,7 +111,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice}={}){
     ev.preventDefault();const request=++token;
     const old=ready;
     try{
-      const cfg=configOf(form);
+      const cfg=configOf(form,poker);
       submit.disabled=true;setStatus('本机联合求解中…');
       const out=await api('solve-turn',cfg);
       if(request!==token)return;
@@ -191,7 +190,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice}={}){
     }));
     const legal=ready.legalRiversPerMatchup;
     rail.append(div('rw-turn-top',nav,div('toolbar',...(legal?[tag('span','固定双方底牌时河牌 '+(legal.min===legal.max?legal.min:legal.min+'–'+legal.max)+' 张','badge')]:[]),tag('span','根节点 NashConv '+chip(ready.nashConv),'badge'))),
-      div('summary-strip',tag('b',n.title??street(n.street)),cardrow(publicBoard(ready.cfg,n)),tag('span','底池 '+chip(n.pot)),
+      div('summary-strip',tag('b',n.title??street(n.street)),cardrow(publicBoard(ready.cfg,n,poker)),tag('span','底池 '+chip(n.pot)),
         tag('span','剩余有效筹码 '+chip(n.stack)),tag('span','OOP / IP 已投入 '+(n.invested??[]).map(chip).join(' / '))));
     const toggle=button(postVisible?'收起联合范围':'联合范围与概率追踪',()=>{postVisible=!postVisible;render();});
     toggle.setAttribute('aria-expanded',String(postVisible));

@@ -3,7 +3,8 @@ import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '/analysis-stats.js';
 import {mountPractice} from '/practice.js';
 import {mountTreeStudy} from '/assets/app/client/study/tree-study.ts';
-import {mountTurnStudy} from '/turn-study.js';
+import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
+import {sampledSessionPosterior} from '/turn-session-engine.js';
 import {mountFlopStudy} from '/assets/app/client/study/flop-study.ts';
 import {mountTurnSession} from '/turn-session-ui.js';
 import {mountNavigation} from '/nav-ui.js'; // Legacy preview only; Remix owns the mounted navbar.
@@ -57,7 +58,7 @@ const practiceSub={drill:'trainer',range:'range',sessions:'sessions',stats:'stat
 const practice=mountPractice($('#classicPractice'),{api,getStudy,onNavigate:mode=>page('practice',practiceSub[mode])});
 const live=mountTurnSession($('#livePractice'),{onExit:()=>page('practice','trainer')});
 const treeStudy=mountTreeStudy($('#treeStudy'),{api,poker:{cards,cardText,grid},getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
-const turnStudy=mountTurnStudy($('#turnStudy'),{api,getConfig:()=>study.config??config(),onPractice:async payload=>{
+const turnStudy=mountTurnStudy($('#turnStudy'),{api,poker:{cards,cardText,grid},sampledSessionPosterior,getConfig:()=>study.config??config(),onPractice:async payload=>{
   await live.open(payload);page('practice','connected');
 }});
 const flopStudy=mountFlopStudy($('#flopStudy'),{api});
