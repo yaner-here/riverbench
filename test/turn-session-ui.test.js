@@ -212,3 +212,39 @@ test('trainer settings uses a dedicated dialog, preserves the active category an
     globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
   }
 });
+
+test('Connected felt renders only public cards in play and exposes a real showdown after settlement',()=>{
+  const oldDoc=globalThis.document, oldStorage=globalThis.localStorage;
+  const head=new FakeNode('head'), mem=new Map();
+  globalThis.document={head,createElement:t=>new FakeNode(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  try{
+    const root=new FakeNode('main');
+    const solution=solveTurn({board:'2s 7h Jd Qc',pot:12,stack:30,oop:'AsKd',ip:'AhQd',turnBets:[],riverBets:[],iterations:20});
+    const ui=mountTurnSession(root,{random:()=>0});
+    const table=()=>find(root,n=>n.attrs['aria-label']==='连贯训练牌桌');
+    const decision=()=>find(root,n=>n.attrs['aria-label']==='决策选项');
+    const seat=role=>table().children.find(n=>n.dataset.seat===role);
+    expect(table()).toBeNull(); // Do not invent positions or amounts before a hand exists.
+    ui.open({solution,hero:0});
+    expect(table().children.filter(n=>n.dataset.seat).map(n=>n.dataset.seat)).toEqual(['opponent','hero']);
+    expect(seat('hero').className).toContain(' active');
+    expect(seat('hero').textContent).toContain('OOP你的手牌剩余 30.00 BB');
+    expect(seat('opponent').textContent).toContain('IP对手 · 底牌隐藏');
+    expect(seat('opponent').children[0].children.map(n=>[n.className,n.dataset.suit])).toEqual([['rws-card back',undefined],['rws-card back',undefined]]);
+    const center=table().children[1];
+    expect(center.children[0].textContent).toBe('转牌 · 底池 12.00 BB');
+    expect(center.children[1].children.map(n=>n.dataset.suit)).toEqual(['s','h','d','c',undefined]);
+    const pane=find(root,n=>n.className==='rws-pane');
+    expect(pane.children.indexOf(decision())).toBe(pane.children.indexOf(table())+1);
+    expect(decision().children.map(n=>[n.tag,n.dataset.action])).toEqual([['button','check']]);
+    press(root,/^过牌$/);
+    expect(seat('opponent').textContent).toContain('底牌隐藏');
+    press(root,/^过牌$/);
+    expect(ui.hasActive()).toBe(false);
+    expect(decision()).toBeNull();
+    expect(seat('hero').className).toBe('rws-seat');
+    expect(seat('opponent').children[0].children.map(n=>n.dataset.suit)).toEqual(['h','d']);
+    expect(seat('opponent').textContent).toContain('对手 · 摊牌');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});

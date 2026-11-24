@@ -11,18 +11,38 @@ const style=`
 .rws-toolbar,.rws-actions,.rws-cards{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.rws-toolbar{justify-content:flex-end}.rws-toolbar .rws-stop{border-color:#5b3c3c;background:#432a2a}
 .rws-main{display:grid;grid-template-columns:minmax(0,1fr) 292px;align-items:start;gap:10px}
 .rws-pane,.rws-side{padding:12px;background:#1d2221;border:1px solid #333b39;border-radius:6px;min-width:0}
-.rws-table{margin:9px auto 13px;position:relative;display:grid;place-items:center;text-align:center;padding:13px;min-height:350px;border:9px solid #121a18;border-radius:39% / 31%;background:radial-gradient(ellipse at center,#31564c,#223e36 65%,#182d27);box-shadow:inset 0 0 0 2px #63756b,0 0 0 1px #3d4e45}
-.rws-seat{display:grid;place-items:center;gap:4px;color:#c9d7d0;font-size:12px}.rws-seat strong{font-size:14px;color:#eaf5ee}.rws-seat.active strong{border:1px solid #97e1b5;border-radius:4px;padding:2px 6px;color:#bce8c9}
-.rws-cards{justify-content:center;gap:4px}.rws-card{display:grid;place-items:center;width:34px;height:43px;background:#eee;color:#18231e;border-radius:4px;font-size:17px;font-weight:800;box-shadow:0 1px 3px #121a19}.rws-card.red{color:#a52e42}.rws-card.back{color:#b8c9be;background:linear-gradient(130deg,#5a7266,#33483e);border:1px solid #829185}.rws-card.empty{background:#1a322b70;color:#9ead9f;box-shadow:none;border:1px dashed #65776d}
-.rws-fact{display:inline-block;margin:5px 0 0;padding:3px 6px;border-radius:4px;color:#c8ddd0;background:#253b32;font-size:12px}
-.rws-actions{justify-content:center;min-height:40px}.rws-actions button{font-size:13px;font-weight:700;min-width:75px;padding:7px 11px;border-top:3px solid var(--rws-action,#516b60)}
-.rws-actions button[data-action=fold]{--rws-action:#5277a3}.rws-actions button[data-action=call],.rws-actions button[data-action=check]{--rws-action:#53a986}.rws-actions button[data-action=raise],.rws-actions button[data-action=bet]{--rws-action:#b05250}
+.rws-pane:has(.rws-table){background:#121212;border-color:#303030}
+.rws-table{margin:33px auto 39px;position:relative;display:grid;place-items:center;text-align:center;box-sizing:border-box;width:100%;height:279px;border:1px solid #3a3a3a;border-radius:999px;background:#121212}
+.rws-seat{position:absolute;left:50%;display:grid;grid-template-columns:76px 60px 76px;align-items:center;gap:6px;width:max-content;max-width:100%;transform:translate(-50%,-50%);font-size:11px;text-align:left;color:#bbb}
+.rws-seat[data-seat=opponent]{top:0}.rws-seat[data-seat=hero]{top:100%}
+.rws-seat .rws-cards{justify-self:end}
+.rws-seat .rws-card{width:28px;height:37px;font-size:13px}
+.rws-seat strong{display:grid;place-items:center;box-sizing:border-box;width:60px;height:60px;border:1px solid #444;border-radius:50%;background:#202020;color:#eee;font-size:14px}
+.rws-seat.active strong{border-color:#a6e184;box-shadow:0 0 0 2px #a6e1842a;color:#e5f6d7}
+@media(min-width:1001px){.rws-seat[data-seat=opponent]{left:30%;top:4%}.rws-seat[data-seat=hero]{left:70%;top:96%}}
+.rws-seat-detail{display:grid;gap:2px;line-height:1.25;overflow-wrap:anywhere}
+.rws-table-center{display:grid;justify-items:center;gap:6px;font-variant-numeric:tabular-nums}
+.rws-cards{justify-content:center;gap:4px}.rws-card{display:grid;place-items:center;box-sizing:border-box;width:34px;height:43px;background:#eee;color:#18231e;border-radius:4px;font-size:17px;font-weight:800;box-shadow:0 1px 3px #121a19}.rws-card.red{color:#a52e42}
+.rws-table .rws-cards{flex-wrap:nowrap}.rws-table-center .rws-card{height:52px}
+.rws-table .rws-card[data-suit=s]{background:#363a40;color:white}
+.rws-table .rws-card[data-suit=h]{background:#9c333c;color:white}
+.rws-table .rws-card[data-suit=d]{background:#286692;color:white}
+.rws-table .rws-card[data-suit=c]{background:#326346;color:white}
+.rws-card.back,.rws-card.empty{background:#222;color:#aaa;border:1px solid #414141;box-shadow:none}
+.rws-card.empty{border-style:dashed}
+.rws-fact{font-size:13px;color:#eee}
+.rws-actions{justify-content:center;min-height:44px}
+.rws-actions button{font-size:13px;font-weight:700;min-height:44px;padding:7px 11px;white-space:normal;overflow-wrap:anywhere}
+.rws-actions[data-phase=decision]{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr));gap:6px}
+.rws-actions[data-phase=decision] button{width:100%;min-width:0;border:1px solid transparent;background:#4a4a4a;color:#fff}
+.rws-actions button[data-action=fold]{background:#2d659b}.rws-actions button[data-action=call],.rws-actions button[data-action=check]{background:#286943}.rws-actions button[data-action=raise],.rws-actions button[data-action=bet]{background:#9a393d}
+.rws-actions button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .rws-meta,.rws-small{font-size:12px;color:#a9b7ae}.rws-alert{font-size:13px;color:#ffcbab;margin:7px 0}.rws-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}.rws-counts>div{background:#26322d;border-radius:5px;padding:6px}.rws-counts strong{display:block;font-size:15px;color:#bef0cc}
 .rws-feedback,.rws-last{margin:8px 0;padding:8px;background:#253630;border-radius:4px}.rws-timeline{display:grid;gap:5px;align-content:start;max-height:390px;overflow:auto}.rws-event{display:flex;justify-content:space-between;gap:8px;padding:5px 6px;border-bottom:1px solid #404b45;font-size:12px}.rws-event b{font-weight:650;color:#d3e8d9}
 .rws-modal-back{position:fixed;z-index:30;inset:0;display:grid;place-items:center;padding:12px;background:#090d0cc2;backdrop-filter:blur(3px)}
 .rws-modal{width:min(680px,100%);max-height:90vh;overflow:auto;padding:17px;border:1px solid #4a5952;background:#222925;border-radius:9px;box-shadow:0 12px 56px #000b}.rws-modal h2{font-size:20px;margin:0 0 4px}.rws-modal .rws-toolbar{margin-top:9px}.rws-settings-nav{display:flex;gap:4px;flex-wrap:wrap;margin:11px 0}.rws-settings-nav button[aria-pressed=true]{color:#beeccf;border-color:#81b497}
 .rws-history-row{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px;padding:6px;border-bottom:1px solid #404b45;font-size:12px}.rws-history-row[aria-current=true]{background:#32463b}.rws-history-list{min-height:105px;max-height:190px;overflow:auto}.rws-history-detail{margin-top:10px}.rws-history-detail details{margin:5px 0;padding:7px;border:1px solid #404b45;border-radius:4px}.rws-history-detail summary{cursor:pointer}.rws-setting-pairs{display:grid;grid-template-columns:minmax(120px,1fr) minmax(180px,2fr);gap:4px;font-size:13px}.rws-setting-pairs>*{padding:5px 3px;border-bottom:1px solid #404b45}.rws-off{color:#b9a594}
-@media(max-width:760px){.rws-main{grid-template-columns:1fr}.rws-table{min-height:284px}.rws-head{align-items:flex-start}.rws-toolbar{justify-content:flex-start}.rws-history-row{grid-template-columns:1fr auto}.rws-setting-pairs{grid-template-columns:minmax(85px,1fr) minmax(140px,2fr)}}
+@media(max-width:760px){.rws-main{grid-template-columns:minmax(0,1fr)}.rws-table{height:190px}.rws-seat{grid-template-columns:64px 52px 64px;gap:4px}.rws-seat strong{width:52px;height:52px}.rws-head{flex-wrap:wrap;align-items:flex-start}.rws-toolbar{justify-content:flex-start}.rws-history-row{grid-template-columns:1fr auto}.rws-setting-pairs{grid-template-columns:minmax(85px,1fr) minmax(140px,2fr)}}
 
 /* Trainer settings has its own measured desktop layout; pause/history keep
    their original compact dialogs. Narrow layouts use scrollable horizontal tabs. */
@@ -49,8 +69,17 @@ const opts=['Game','Board','Hands','Modes','Display'];
 function cardList(value){
   try{return cards(Array.isArray(value)?value.join(' '):String(value??'')).map(cardText);}catch{return [];}
 }
-function drawCards(list,fill=0,type='empty'){
-  return div('rws-cards',...list.map(c=>el('span',c[0]+suite[c[1]],'rws-card'+(/[hd]$/.test(c)?' red':''))),...Array.from({length:fill},()=>el('span',type==='back'?'?':'','rws-card '+type)));
+function drawCards(list,fill=0,type='empty',suitColors=false){
+  const faces=list.map(c=>{
+    const face=el('span',c[0]+suite[c[1]],'rws-card'+(/[hd]$/.test(c)?' red':''));
+    if(suitColors)face.dataset.suit=c[1];
+    return face;
+  });
+  const slots=Array.from({length:fill},()=>{
+    const slot=el('span',type==='back'?'?':'','rws-card '+type);
+    slot.setAttribute('aria-hidden','true');return slot;
+  });
+  return div('rws-cards',...faces,...slots);
 }
 function stored(){
   try{const v=JSON.parse(localStorage.getItem(HISTORY_KEY));return Array.isArray(v)?v:[];}catch{return [];}
@@ -218,13 +247,24 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     return p;
   }
   function playView(active){
-    const h=viewOf(active), n=h.node, hand=drawCards(h.heroCards), opponent=drawCards(h.villainCards,h.villainCards.length?0:2,'back');
-    const title=n?stage(n.street):stage(h.board.length===5?'river':'turn');
+    const h=viewOf(active),n=h.node;
+    const hand=drawCards(h.heroCards,0,'empty',true);
+    const opponent=drawCards(h.villainCards,h.villainCards.length?0:2,'back',true);
+    const hasDecision=!done(active)&&n.actions.length>0;
+    const title=stage(n.street);
+    function seat(which,position,hand,label){
+      const node=div('rws-seat'+(which==='hero'&&hasDecision?' active':''),
+        hand,el('strong',actor(position)),div('rws-seat-detail',el('span',label),el('span','剩余 '+money(h.stacks[position]))));
+      node.dataset.seat=which;return node;
+    }
+    const board=drawCards(h.board,Math.max(0,5-h.board.length),'empty',true);
     const table=div('rws-table',
-      div('rws-seat',el('strong','对手 · '+actor(1-h.hero)),opponent,el('span','剩余 '+money(h.stacks[1-h.hero]))),
-      div('',drawCards(h.board,Math.max(0,5-h.board.length)),el('span',title+' · 底池 '+money(h.pot),'rws-fact')),
-      div('rws-seat'+(!done(active)?' active':''),hand,el('strong','你 · '+actor(h.hero)),el('span','剩余 '+money(h.stacks[h.hero]))));
-    const actions=div('rws-actions');
+      seat('opponent',1-h.hero,opponent,h.villainCards.length?'对手 · 摊牌':'对手 · 底牌隐藏'),
+      div('rws-table-center',el('strong',title+' · 底池 '+money(h.pot),'rws-fact'),board),
+      seat('hero',h.hero,hand,'你的手牌'));
+    table.setAttribute('role','group');table.setAttribute('aria-label','连贯训练牌桌');
+    const actions=div('rws-actions');actions.dataset.phase=hasDecision?'decision':'session';
+    actions.setAttribute('role','group');actions.setAttribute('aria-label',hasDecision?'决策选项':'会话操作');
     if(!done(active)){
       for(const a of n?.actions??[]){
         const hand=handEpoch;
