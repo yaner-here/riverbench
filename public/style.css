@@ -453,3 +453,16 @@
   .analysis-replay-sidecar{padding:6px}
   .analysis-replay-heading>.toolbar{flex-basis:100%}
 }
+
+/* The filter follows the trigger in tab order. On phones it expands in the page
+   flow so even a short viewport can scroll to the final field and close button. */
+#analysisFilterClose{display:none}
+@media(max-width:600px){
+  #analyze .analyze-grid{grid-template-columns:minmax(0,1fr);gap:5px}
+  #analyze .analysis-rail{position:static;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
+  #analyze .analysis-rail button{min-width:0;min-height:42px;height:auto;padding:3px}
+  #analysisFilters{position:static;width:auto;margin:6px 8px;padding:8px;box-shadow:none;overflow-wrap:anywhere}
+  #analysisFilters :is(input,select){width:100%;min-width:0;max-width:100%}
+  #analysisFilterClose{display:inline-block}
+  #toggleAnalysisFilters,#analysisFilters :focus{scroll-margin-top:95px}
+}

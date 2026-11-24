@@ -733,10 +733,23 @@ function invalidateSavedAnalysis(){
   catch{status('#analysisSavedNote','无法在此浏览器更新筛选配置。',true);}
 }
 const uploads=createAnalysisUploads({read:()=>get(analysisLedgerKey),write:rows=>set(analysisLedgerKey,rows)});
-$('#toggleAnalysisFilters').onclick=()=>{
-  $('#analysisFilters').hidden=!$('#analysisFilters').hidden;
-  $('#toggleAnalysisFilters').setAttribute('aria-expanded',String(!$('#analysisFilters').hidden));
-};
+const isNarrowAnalyze=()=>window.matchMedia('(max-width: 600px)').matches;
+function setAnalysisFiltersOpen(open,restoreFocus=false){
+  const trigger=$('#toggleAnalysisFilters');
+  $('#analysisFilters').hidden=!open;
+  trigger.setAttribute('aria-expanded',String(open));
+  if(restoreFocus){
+    trigger.focus({preventScroll:true});
+    trigger.scrollIntoView({block:'nearest'});
+  }
+}
+$('#toggleAnalysisFilters').onclick=()=>setAnalysisFiltersOpen($('#analysisFilters').hidden);
+$('#analysisFilterClose').onclick=()=>setAnalysisFiltersOpen(false,true);
+$('#analysisFilters').addEventListener('keydown',event=>{
+  if(event.key==='Escape'&&isNarrowAnalyze()&&!event.defaultPrevented){
+    event.preventDefault();setAnalysisFiltersOpen(false,true);
+  }
+});
 function showAnalysisModel(){
   const joint=$('#analysisModel').value==='turn-river';
   const name=joint?'转牌':'河牌';
@@ -842,7 +855,7 @@ function renderAnalysis(){
   $('#analyzeTitle').textContent=analysis.tab==='hands'?'手牌':analysis.tab==='reports'?'GTO 报告':analysis.tab==='results'?'结果':analysis.tab==='stats'?'统计':'牌谱分析';
   if($('#analysisHandsSearch').value!==$('#analysisSearch').value)$('#analysisHandsSearch').value=$('#analysisSearch').value;
   $('#toggleAnalysisFilters').hidden=onUploads;
-  if(onUploads){$('#analysisFilters').hidden=true;$('#toggleAnalysisFilters').setAttribute('aria-expanded','false');}
+  if(onUploads)setAnalysisFiltersOpen(false);
   $('#analysisSavedPanel').hidden=analysis.tab!=='stats';
   const analysisFilters=readAnalysisFilters();
   const activeFilters=describeAnalysisFilters(analysisFilters);
