@@ -38,3 +38,63 @@ test('ledger cap retains the active import even after many empty attempts',()=>{
   expect(uploads.list()).toHaveLength(100);
   expect(uploads.list().at(-1)).toEqual({row:active,state:'current'});
 });
+
+test('import drawer handles Escape and closing, drops a file without parsing, and declines stale reads',async()=>{
+  const dialog=Object.assign(new EventTarget(),{
+    open:false,showModal(){this.open=true;},close(){this.open=false;},
+  });
+  let focus=0;
+  const trigger={isConnected:true,focus(){focus++;}}, closeButton={}, file={value:''};
+  const input=Object.assign(new EventTarget(),{value:''});
+  const drop={setAttribute(){},removeAttribute(){}};
+  const messages=[];
+  const {mountAnalysisImport}=await import('../app/client/analyze/analysis-uploads.ts');
+  const ui=mountAnalysisImport({dialog,trigger,closeButton,file,input,drop,notice:(...x)=>messages.push(x)});
+  trigger.onclick();
+  expect(dialog.open).toBe(true);
+  const event=new Event('cancel',{cancelable:true});
+  dialog.dispatchEvent(event);
+  expect(event.defaultPrevented).toBe(true);
+  expect(dialog.open).toBe(false);
+  expect(focus).toBe(1);
+  let triggerFromList=0;
+  ui.open({isConnected:true,focus(){triggerFromList++;}});
+  let resolve;
+  const delay=new Promise(r=>{resolve=r;});
+  const dropEvent=files=>({preventDefault(){},dataTransfer:{files,getData:()=>''}});
+  drop.ondrop(dropEvent([{size:10,text:()=>delay}]));
+  input.value='pasted after selecting a file';
+  input.dispatchEvent(new Event('input'));
+  resolve('late file');
+  await delay;
+  expect(input.value).toBe('pasted after selecting a file');
+  drop.ondrop(dropEvent([{size:1_000_001,text:()=>{throw Error('must not read');}}]));
+  expect(messages.at(-1)).toEqual(['文件太大，请拆成不超过 1 MB 的文本。',true]);
+  drop.ondrop(dropEvent([{size:10,text:async()=>fixture(1213)}]));
+  await Promise.resolve();
+  expect(input.value).toContain('PokerStars Hand #1213');
+  expect(messages.at(-1)).toEqual(['文本已载入，尚未求解。']);
+  expect(dialog.open).toBe(true);
+  closeButton.onclick();
+  expect(dialog.open).toBe(false);
+  expect(triggerFromList).toBe(1);
+  ui.open();
+  let resolveAfterClose;
+  drop.ondrop(dropEvent([{size:10,text:()=>new Promise(r=>{resolveAfterClose=r;})}]));
+  ui.close({restoreFocus:false});
+  ui.open();
+  resolveAfterClose('closed file');
+  await Promise.resolve();
+  expect(input.value).toContain('PokerStars Hand #1213');
+  expect(focus).toBe(1);
+});
+
+test('standalone template exposes a single closed and labeled import form',async()=>{
+  // The standalone shell must remain compatible with the same Analyze controller.
+  const legacy=await Bun.file(new URL('../public/index.html',import.meta.url)).text();
+  expect(legacy).toMatch(/id="showImport" aria-haspopup="dialog" aria-controls="analysisImportDrawer"/);
+  expect(legacy).toMatch(/<dialog id="analysisImportDrawer" aria-labelledby="analysisImportTitle"[^>]*>/);
+  expect(legacy).not.toMatch(/<dialog[^>]*\sopen[\s=>]/);
+  expect(legacy.match(/id="importForm"/g)).toHaveLength(1);
+  expect(legacy).toMatch(/id="analysisImportNote"[^>]*role="status"/);
+});

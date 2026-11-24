@@ -10,7 +10,7 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
           <h1>牌谱分析</h1>
         </div>
         <div class="toolbar flex flex-wrap items-center">
-          <button id="showImport">导入牌谱</button>
+          <button type="button" id="showImport" aria-haspopup="dialog" aria-controls="analysisImportDrawer">导入牌谱</button>
           <button id="sampleHistory" class="primary">
             载入可评分示例
           </button>
@@ -140,60 +140,70 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
               ▧ 筛选
             </button>
           </div>
-          <form id="importForm" class="import-box" hidden>
-            <label>
-              文件
-              <input type="file" id="file" accept=".txt,text/plain" />
-            </label>
-            <label>
-              或粘贴 PokerStars 牌谱
-              <textarea
-                id="historyInput"
-                rows={7}
-                placeholder="PokerStars Hand #123..."
-              ></textarea>
-            </label>
-            <label>
-              评分模型
-              <select id="analysisModel">
-                <option value="river">仅河牌</option>
-                <option value="turn-river">转牌 → 河牌（联合 CFR）</option>
-              </select>
-            </label>
-            <div class="range-fields grid min-w-0">
+          <dialog id="analysisImportDrawer" aria-labelledby="analysisImportTitle" class="analysis-import-drawer">
+            <header class="analysis-import-header">
+              <h2 id="analysisImportTitle">导入牌谱</h2>
+              <button type="button" id="analysisImportClose" aria-label="关闭导入面板">×</button>
+            </header>
+            <form id="importForm" class="import-box">
+              <div id="analysisDrop" class="analysis-import-drop">
+                <p>将牌谱文件拖到这里，或粘贴文本</p>
+                <label>
+                  选择文件
+                  <input type="file" id="file" accept=".txt,text/plain" />
+                </label>
+              </div>
               <label>
-                <span id="analysisOopLabel">入河牌 OOP 范围</span><textarea rows={2} id="analysisOop"></textarea>
+                或粘贴 PokerStars 牌谱
+                <textarea
+                  id="historyInput"
+                  rows={7}
+                  placeholder="PokerStars Hand #123..."
+                ></textarea>
               </label>
               <label>
-                <span id="analysisIpLabel">入河牌 IP 范围</span><textarea rows={2} id="analysisIp"></textarea>
+                评分模型
+                <select id="analysisModel">
+                  <option value="river">仅河牌</option>
+                  <option value="turn-river">转牌 → 河牌（联合 CFR）</option>
+                </select>
               </label>
-            </div>
-            <div class="form-tail">
-              <label>
-                <span id="analysisBetLabel">无下注记录时的模型尺寸 BB</span>
-                <input
-                  id="analysisBet"
-                  type="number"
-                  min="0.01"
-                  step="any"
-                  placeholder="可选"
-                />
-              </label>
-              <label id="analysisTurnBetField" hidden>
-                转牌模型下注尺寸 BB
-                <input id="analysisTurnBet" type="number" min="0.01" step="any" placeholder="默认半个转牌底池" />
-              </label>
-              <button type="button" id="parseOnly">
-                仅解析
-              </button>
-              <button class="primary" id="analyzeRun">
-                解析并评估
-              </button>
-            </div>
-            <p id="analysisModelHelp" class="muted">
-              只有能可靠重建的双人河牌，且实际尺寸匹配简化树、英雄底牌在输入范围内时才评分。
-            </p>
-          </form>
+              <div class="range-fields grid min-w-0">
+                <label>
+                  <span id="analysisOopLabel">入河牌 OOP 范围</span><textarea rows={2} id="analysisOop"></textarea>
+                </label>
+                <label>
+                  <span id="analysisIpLabel">入河牌 IP 范围</span><textarea rows={2} id="analysisIp"></textarea>
+                </label>
+              </div>
+              <div class="form-tail">
+                <label>
+                  <span id="analysisBetLabel">无下注记录时的模型尺寸 BB</span>
+                  <input
+                    id="analysisBet"
+                    type="number"
+                    min="0.01"
+                    step="any"
+                    placeholder="可选"
+                  />
+                </label>
+                <label id="analysisTurnBetField" hidden>
+                  转牌模型下注尺寸 BB
+                  <input id="analysisTurnBet" type="number" min="0.01" step="any" placeholder="默认半个转牌底池" />
+                </label>
+                <button type="button" id="parseOnly">
+                  仅解析
+                </button>
+                <button class="primary" id="analyzeRun">
+                  解析并评估
+                </button>
+              </div>
+              <p id="analysisModelHelp" class="muted">
+                只有能可靠重建的双人河牌，且实际尺寸匹配简化树、英雄底牌在输入范围内时才评分。
+              </p>
+              <p id="analysisImportNote" class="status min-h-4" role="status"></p>
+            </form>
+          </dialog>
           <p id="analysisNote" class="status min-h-4" role="status">
             可载入示例查看逐街动作与河牌 EV，或导入自己的牌谱。
           </p>
