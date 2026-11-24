@@ -34,6 +34,12 @@ export function createAnalysisUploads({read,write,now=()=>new Date().toISOString
   };
 }
 
+export function analysisImportInput(value:string){
+  if(value.length>1_000_000)return {error:'文本太大，请拆成不超过 1 MB 的文本。'};
+  if(!value.trim())return {error:'请选择文件或粘贴牌谱。'};
+  return {text:value};
+}
+
 export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,notice,fallback=()=>trigger}:{
   dialog:HTMLDialogElement;trigger:HTMLButtonElement;closeButton:HTMLButtonElement;
   drop:HTMLElement;file:HTMLInputElement;input:HTMLTextAreaElement;

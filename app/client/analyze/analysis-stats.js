@@ -23,6 +23,28 @@ function cleanFilters(input){
   return safe;
 }
 
+// Only generic conditions may leave the tab. Free-text identifiers and
+// hole-card values are never included, even when a saved preset contains them.
+const sharedKeys=Object.freeze({
+  status:'analysisStatus', position:'analysisPosition', minLoss:'analysisMin',
+  riverAction:'analysisAction', pot:'analysisPotType', result:'analysisResult',
+});
+export function sharedAnalysisFilters(input){
+  const values=cleanFilters(input);
+  const params=new URLSearchParams([['filters','1']]);
+  for(const [name,field] of Object.entries(sharedKeys)){
+    if(values[field]!==analysisFilterDefaults[field])params.set(name,values[field]);
+  }
+  return params;
+}
+
+export function readSharedAnalysisFilters(search){
+  const params=new URLSearchParams(search);
+  if(params.get('filters')!=='1')return null;
+  return cleanFilters(Object.fromEntries(Object.entries(sharedKeys)
+    .map(([name,field])=>[field,params.get(name)])));
+}
+
 const filterNames={
   analysisStatus:'评估状态',analysisPosition:'位置',analysisMin:'最低模型损失',analysisSearch:'牌号',
   analysisAction:'英雄河牌',analysisPotType:'底池类型',analysisCards:'底牌',analysisResult:'实际盈亏',
