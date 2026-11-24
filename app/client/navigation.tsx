@@ -2,6 +2,7 @@
 /** Remix 3 client entries for the shared navigation and Play dashboard. */
 import { clientEntry, on, ref } from 'remix/component';
 import type { Handle } from 'remix/component';
+import { WorkbenchSettings } from './settings.tsx';
 const menus={
   study:{name:'Study',zh:'研究',default:'study',rows:[
     ['study','Study','策略网格、决策线路和自定义求解','grid'],
@@ -161,7 +162,7 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
         </div>
         <div class="rwn-right">
           <a href={routeHref('tools')} class="rwn-utility no-underline" title="本地工具 / Local tools" aria-label="本地工具" mix={on('click',e=>go(e,'tools'))}><Icon name="gear" /></a>
-          <span class="rwn-local" title="离线工作区"><i /><Icon name="user" /></span>
+          <WorkbenchSettings />
         </div>
       </div>
       <div class="rwn-overlay" hidden={menu===null} mix={on('pointerdown',e=>{if(e.target===e.currentTarget)close();})}>
