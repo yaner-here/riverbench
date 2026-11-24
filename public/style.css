@@ -177,3 +177,47 @@
   .analysis-upload-title h2{font-size:18px}
   #analyze[data-uploads-view] .analyze-grid{margin-top:10px}
 }
+
+/* Classic Study: reference review sections follow Actions, with Blockers separate. */
+#detailBody .study-review-overview {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+#detailBody .study-review-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 6px 0;
+}
+#detailBody .study-review-segments {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--dark);
+}
+#detailBody [data-study-review] {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+#detailBody .study-review-segments button {
+  border-color: transparent;
+  background: transparent;
+}
+#detailBody [data-study-review][aria-pressed=true] {
+  border-color: #52715f;
+  background: #23372e;
+  color: var(--mint);
+}
+#detailBody .study-review-search > input { margin: 0; }
+
+@media (min-width: 1100px) {
+  #studyClassic[data-compact-matrix] #detailBody .study-review-nav { order: -1; }
+}

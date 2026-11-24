@@ -22,3 +22,13 @@ test('compact Study geometry stays scoped and retains usable authored controls',
   expect(desktop).toMatch(/#studyClassic\[data-compact-matrix\] \.detail\s*\{[^}]*grid-area: 3 \/ 2[^}]*margin-top/);
   expect(css.replace(desktop,'')).not.toContain('calc(100dvh - 133px)');
 });
+
+test('Study review layout leaves a separate blocker control and does not hide it on narrow screens',async()=>{
+  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const nav=js.slice(js.indexOf("const controls=flex('study-review-nav'"),js.indexOf("controls.setAttribute('role','group')"));
+  expect(nav).toMatch(/flex\('study-review-segments',detailSection\('hands','手牌'\),detailSection\('summary','摘要'\),detailSection\('filters','筛选'\)\),\s*detailSection\('blockers','阻断牌'\)/);
+  expect(css).toMatch(/\.study-review-nav\s*\{[^}]*flex-wrap: wrap/);
+  expect(css).toMatch(/@media \(min-width: 1100px\)\s*\{\s*#studyClassic\[data-compact-matrix\] #detailBody \.study-review-nav\s*\{ order: -1; \}/);
+  expect(css).not.toMatch(/\.study-review-nav\s*\{[^}]*display:\s*none/);
+});
