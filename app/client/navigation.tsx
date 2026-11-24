@@ -3,6 +3,7 @@
 import { clientEntry, on, ref } from 'remix/component';
 import type { Handle } from 'remix/component';
 import { WorkbenchSettings } from './settings.tsx';
+import { navigationLinkIndex } from './navigation-keys.ts';
 const menus={
   study:{name:'Study',zh:'研究',default:'study',rows:[
     ['study','Study','策略网格、决策线路和自定义求解','grid'],
@@ -81,6 +82,7 @@ function openRoute(ev:MouseEvent,page:WorkbenchPage,sub?:string) {
 export const WorkbenchNavigation = clientEntry(import.meta.url, function WorkbenchNavigation(handle:Handle<{page?:WorkbenchPage;subpage?:string}>) {
   let active:WorkbenchPage|undefined;
   let menu:Group|null=null;
+  let pointerType='';
   let closeTimer:ReturnType<typeof setTimeout>|undefined;
   let header:HTMLElement|undefined, nav:HTMLElement|undefined, panel:HTMLElement|undefined;
   const triggers=new Map<Group,HTMLAnchorElement>();
@@ -91,23 +93,39 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
     stopPending();
     closeTimer=setTimeout(()=>{if(!panel?.matches(':focus-within')&&!nav?.matches(':hover'))close();},155);
   }
-  async function open(group:Group,focus=false){
+  function panelLinks(){
+    return Array.from(panel?.querySelectorAll<HTMLAnchorElement>('a[href]')??[]);
+  }
+  async function open(group:Group,focus?:'first'|'last'){
     stopPending();
     if(menu!==group){menu=group;const signal=await handle.update();if(signal.aborted)return;}
-    if(focus)panel?.querySelector<HTMLAnchorElement>('a')?.focus();
+    if(menu!==group||!focus)return;
+    const links=panelLinks();
+    links.at(focus==='last'?-1:0)?.focus();
+  }
+  function stepPanel(event:KeyboardEvent){
+    if(event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    const links=panelLinks(), current=links.findIndex(link=>link===event.target);
+    if(current<0)return;
+    const index=navigationLinkIndex(event.key,current,links.length);
+    if(index===null)return;
+    event.preventDefault();
+    links[index]?.focus();
   }
   function go(ev:MouseEvent,page:WorkbenchPage,sub?:string) {
     if(openRoute(ev,page,sub)){active=page;close();void handle.update();}
   }
   function activateGroup(ev:MouseEvent,group:Group) {
-    if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return;
-    if(menu===group&&ev.detail!==0&&!window.matchMedia('(hover: none)').matches){
+    const pointer=pointerType;
+    pointerType='';
+    if(ev.button!==0||ev.metaKey||ev.ctrlKey||ev.shiftKey||ev.altKey)return;
+    if(menu===group&&ev.detail!==0&&pointer!=='touch'&&!window.matchMedia('(hover: none)').matches){
       go(ev,group,menus[group].default);
       return;
     }
     ev.preventDefault();
-    if(menu===group&&ev.detail!==0)close();
-    else void open(group,ev.detail===0);
+    if(menu===group)close();
+    else void open(group,ev.detail===0?'first':undefined);
   }
   function mode(next:Mode) {
     close();
@@ -154,9 +172,14 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
               aria-controls={menuId}
               mix={[
                 ref(el=>{triggers.set(group,el);}),
+                on('pointerdown',e=>{pointerType=e.pointerType;}),
                 on('click',e=>activateGroup(e,group)),
-                on('pointerenter',e=>{if(e.pointerType!=='touch')void open(group);}),
-                on('keydown',e=>{if(e.key==='ArrowDown'){e.preventDefault();void open(group,true);}}),
+                on('pointerenter',e=>{if(e.pointerType==='mouse'&&!panel?.matches(':focus-within'))void open(group);}),
+                on('keydown',e=>{
+                  if((e.key!=='ArrowDown'&&e.key!=='ArrowUp')||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;
+                  e.preventDefault();
+                  void open(group,e.key==='ArrowDown'?'first':'last');
+                }),
               ]}>{menus[group].name}</a>)}
           </nav>
         </div>
@@ -166,7 +189,7 @@ export const WorkbenchNavigation = clientEntry(import.meta.url, function Workben
         </div>
       </div>
       <div class="rwn-overlay" hidden={menu===null} mix={on('pointerdown',e=>{if(e.target===e.currentTarget)close();})}>
-        <div id={menuId} class="rwn-panel" mix={[ref(el=>{panel=el;}),on('pointerenter',stopPending),on('pointerleave',delayClose)]}>
+        <div id={menuId} class="rwn-panel" mix={[ref(el=>{panel=el;}),on('pointerenter',stopPending),on('pointerleave',delayClose),on('keydown',e=>stepPanel(e))]}>
           {menu&&<div>
             <div class="rwn-pop-grid grid items-stretch">
               {menus[menu].rows.map(([sub,title,description,glyph])=><a key={sub} class="rwn-tile no-underline"
