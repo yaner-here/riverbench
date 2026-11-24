@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
 import {parseHistory} from '../src/history.js';
-import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '../app/client/analyze/hand-replay.ts';
+import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '../app/client/analyze/hand-replay.ts';
 import {analysisGroupHands,matchAnalysisHands,analysisFilterDefaults,summarizeAnalysisStats} from '../app/client/analyze/analysis-stats.js';
 
 class Control {
@@ -102,4 +102,52 @@ Uncalled bet (5) returned to Alice
   expect(status.textContent).toContain('refund · 实录金额 5');
   expect(last.disabled).toBe(true);
   expect(draw().children[2].textContent).toEqual(status.textContent);
+}));
+
+
+test('arrow navigation stays in actual replay, preserves step through view toggle, and reveals no future board prefix',()=>withDOM(()=>{
+  const {hands:[hand]}=parseHistory(`PokerStars Hand #733: Holdem No Limit (1/2)
+Alice: posts big blind 2
+Dealt to Alice [As Kh]
+*** FLOP *** [2c 4d 7h]
+Alice: checks
+*** TURN *** [2c 4d 7h] [9s]
+Alice: checks
+*** RIVER *** [2c 4d 7h 9s] [Th]
+Alice: bets 5
+*** SUMMARY ***`);
+  let step=-1,board=[],mode;
+  const replay=renderRecordedReplay({actions:hand.actions,streetName:s=>s,actionName:a=>a,
+    onStep:(i,action)=>{step=i;board=replayBoard(hand.board,action?.street);}});
+  const [compact,full]=renderReplayMode('full',value=>{mode=value;}).children;
+  const arrow=(key,flags={})=>{
+    let prevented=false;
+    replay.onkeydown({key,target:replay,preventDefault:()=>{prevented=true;},...flags});
+    return prevented;
+  };
+  expect(replay.attrs['aria-keyshortcuts']).toBe('ArrowLeft ArrowRight');
+  expect(replay.tabIndex).toBe(0);
+  expect(board).toEqual([]);
+  expect(arrow('ArrowRight',{target:new Control('input')})).toBe(false);
+  expect(arrow('ArrowRight',{shiftKey:true})).toBe(false);
+  expect(arrow('ArrowRight',{defaultPrevented:true})).toBe(false);
+  expect(arrow('ArrowRight',{isComposing:true})).toBe(false);
+  expect(arrow('ArrowDown')).toBe(false);
+  expect(step).toBe(0);
+  expect(arrow('ArrowRight')).toBe(true);
+  expect(board).toEqual(hand.board.slice(0,3));
+  compact.click();
+  expect(compact.attrs['aria-pressed']).toBe('true');
+  expect(mode).toBe('compact');
+  expect(step).toBe(1);
+  full.click();
+  expect(full.attrs['aria-pressed']).toBe('true');
+  expect(mode).toBe('full');
+  expect(replay.children[2].textContent).toContain('第 2 / 4 步');
+  expect(arrow('ArrowRight')).toBe(true);
+  expect(board).toEqual(hand.board.slice(0,4));
+  expect(arrow('ArrowRight')).toBe(true);
+  expect(board).toEqual(hand.board);
+  expect(arrow('ArrowLeft')).toBe(true);
+  expect(board).toEqual(hand.board.slice(0,4));
 }));

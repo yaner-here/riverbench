@@ -5,7 +5,7 @@ type ReplayOptions = {
   streetName:(street:string)=>string;
   actionName:(type:string)=>string;
   initialStep?:number;
-  onStep?:(step:number)=>void;
+  onStep?:(step:number,action:Action|null)=>void;
 };
 
 export function handsCursor(hands:readonly HandId[], selected:string|null){
@@ -22,6 +22,29 @@ export function handsCursor(hands:readonly HandId[], selected:string|null){
 export function recordedStep(actions:readonly Action[], requested:number){
   const index=Number.isInteger(requested)?Math.max(0,Math.min(requested,actions.length-1)):0;
   return {index,action:actions[index]??null,count:actions.length};
+}
+
+/** Reveal only the recorded board prefix for the current action. */
+export function replayBoard(cards:readonly string[],street?:string){
+  const count=street==='flop'?3:street==='turn'?4:street==='river'||street==='showdown'?5:0;
+  return cards.slice(0,count);
+}
+
+export function renderReplayMode(initial:'compact'|'full',apply:(mode:'compact'|'full')=>void){
+  const group=el('div');
+  group.className='analysis-replay-mode';
+  group.setAttribute('role','group');
+  group.setAttribute('aria-label','回放显示');
+  const compact=button('紧凑回放',()=>select('compact'));
+  const full=button('完整回放',()=>select('full'));
+  function select(mode:'compact'|'full'){
+    compact.setAttribute('aria-pressed',String(mode==='compact'));
+    full.setAttribute('aria-pressed',String(mode==='full'));
+    apply(mode);
+  }
+  group.append(compact,full);
+  select(initial);
+  return group;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string){
@@ -53,9 +76,11 @@ export function renderRecordedReplay({actions,streetName,actionName,initialStep=
   const panel=el('section');
   panel.className='analysis-recorded-replay';
   panel.setAttribute('aria-label','实录动作回放');
+  panel.tabIndex=0;
+  panel.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight');
   const status=el('p');
   status.setAttribute('aria-live','polite');
-  const help=el('p','按导入顺序回放记录中可识别的动作和金额。这里不模拟未记录的事件，也不采用求解器的动作或下注尺寸。');
+  const help=el('p','按导入顺序回放记录中可识别的动作和金额。这里不模拟未记录的事件，也不采用求解器的动作或下注尺寸。聚焦此回放后，可使用 ←／→ 切换步骤。');
   help.className='muted';
   let cursor=0;
   const first=button('第一步',()=>update(0,first));
@@ -82,12 +107,12 @@ export function renderRecordedReplay({actions,streetName,actionName,initialStep=
     first.disabled=previous.disabled=cursor===0;
     next.disabled=last.disabled=cursor>=step.count-1;
     const a=step.action;
+    onStep?.(cursor,a);
     if(!a){
       status.textContent='本手没有可回放的实录动作。';
       return;
     }
     for(const [street,control] of streetControls)control.setAttribute('aria-pressed',String(street===a.street));
-    onStep?.(cursor);
     const amount=a.to!=null?`${a.amount??'—'} → ${a.to}`:a.amount;
     status.textContent=[
       `第 ${cursor+1} / ${step.count} 步`,streetName(a.street),a.player,
@@ -98,6 +123,17 @@ export function renderRecordedReplay({actions,streetName,actionName,initialStep=
       else if(!previous.disabled)previous.focus();
     }
   }
+  panel.onkeydown=event=>{
+    if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    // Native inputs and surrounding row/modal controls keep their shortcuts.
+    const target=event.target;
+    if(target!==panel&&target!==first&&target!==previous&&target!==next&&target!==last&&
+       ![...streetControls.values()].some(control=>control===target))return;
+    const delta=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0;
+    if(!delta||actions.length<2)return;
+    event.preventDefault();
+    update(cursor+delta,target===panel?undefined:target as HTMLButtonElement);
+  };
   update(initialStep);
   panel.append(el('h3','实录动作回放'),help,status,...(actions.length>1?[knobs]:[]),...(streetControls.size>1?[jumps]:[]));
   return panel;
