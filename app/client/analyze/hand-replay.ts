@@ -5,6 +5,7 @@ type ReplayOptions = {
   streetName:(street:string)=>string;
   actionName:(type:string)=>string;
   initialStep?:number;
+  hero?:string|null;
   onStep?:(step:number,action:Action|null)=>void;
 };
 
@@ -76,7 +77,9 @@ export function renderHandsNavigation(cursor:ReturnType<typeof handsCursor>,coun
   return nav;
 }
 
-export function renderRecordedReplay({actions,streetName,actionName,initialStep=0,onStep}:ReplayOptions){
+const bettingStreets=new Set(['preflop','flop','turn','river']);
+const decisions=new Set(['fold','check','call','bet','raise']);
+export function renderRecordedReplay({actions,streetName,actionName,initialStep=0,hero,onStep}:ReplayOptions){
   const panel=el('section');
   panel.className='analysis-recorded-replay';
   panel.setAttribute('aria-label','实录动作回放');
@@ -107,11 +110,25 @@ export function renderRecordedReplay({actions,streetName,actionName,initialStep=
   knobs.setAttribute('role','group');
   knobs.setAttribute('aria-label','实录回放步进');
   knobs.append(first,previous,next,last);
+  const heroSteps=hero?actions.flatMap((action,i)=>
+    action.player===hero&&bettingStreets.has(action.street)&&decisions.has(action.type)?[i]:[]):[];
+  const heroControls=el('div');
+  heroControls.className='toolbar analysis-replay-hero';
+  heroControls.setAttribute('role','group');
+  heroControls.setAttribute('aria-label','英雄实录决策');
+  let heroBack=-1,heroForward=-1;
+  const backHero=button('上一英雄决策',()=>{if(heroBack>=0)update(heroBack,backHero);});
+  const forwardHero=button('下一英雄决策',()=>{if(heroForward>=0)update(heroForward,forwardHero);});
+  heroControls.append(backHero,forwardHero);
   function update(index:number,active?:HTMLButtonElement){
     const step=recordedStep(actions,index);
     cursor=step.index;
     first.disabled=previous.disabled=cursor===0;
     next.disabled=last.disabled=cursor>=step.count-1;
+    heroBack=heroSteps.findLast(i=>i<cursor)??-1;
+    heroForward=heroSteps.find(i=>i>cursor)??-1;
+    backHero.disabled=heroBack<0;
+    forwardHero.disabled=heroForward<0;
     const a=step.action;
     onStep?.(cursor,a);
     if(!a){
@@ -125,7 +142,9 @@ export function renderRecordedReplay({actions,streetName,actionName,initialStep=
       actionName(a.type)+(a.allIn?'（全下）':''),...(amount!=null?[`实录金额 ${amount}`]:[]),
     ].join(' · ');
     if(active?.disabled){
-      if(!next.disabled)next.focus();
+      if(active===backHero&&!forwardHero.disabled)forwardHero.focus();
+      else if(active===forwardHero&&!backHero.disabled)backHero.focus();
+      else if(!next.disabled)next.focus();
       else if(!previous.disabled)previous.focus();
     }
   }
@@ -134,13 +153,13 @@ export function renderRecordedReplay({actions,streetName,actionName,initialStep=
     // Native inputs and surrounding row/modal controls keep their shortcuts.
     const target=event.target;
     if(target!==panel&&target!==first&&target!==previous&&target!==next&&target!==last&&
-       ![...streetControls.values()].some(control=>control===target))return;
+       target!==backHero&&target!==forwardHero&&![...streetControls.values()].some(control=>control===target))return;
     const delta=event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0;
     if(!delta||actions.length<2)return;
     event.preventDefault();
     update(cursor+delta,target===panel?undefined:target as HTMLButtonElement);
   };
   update(initialStep);
-  panel.append(el('h3','实录动作回放'),help,status,...(actions.length>1?[knobs]:[]),...(streetControls.size>1?[jumps]:[]));
+  panel.append(el('h3','实录动作回放'),help,status,...(actions.length>1?[knobs]:[]),...(streetControls.size>1?[jumps]:[]),...(heroSteps.length?[heroControls]:[]));
   return panel;
 }

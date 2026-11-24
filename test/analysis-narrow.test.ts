@@ -38,5 +38,6 @@ test('phone replay scopes touch-sized four-column controls and sticky-header cle
   const phone=css.split('@media (max-width:600px)').slice(1).find(block=>block.startsWith('{.analysis-replay-sidecar{'))??'';
   expect(phone).not.toBe('');
   expect(phone).toMatch(/\.analysis-replay-steps,\.analysis-replay-streets\{[^}]*repeat\(4,minmax\(0,1fr\)\)/);
-  expect(phone).toMatch(/\.analysis-replay-steps button,\.analysis-replay-streets button,\.analysis-replay-heading button\{[^}]*min-height:44px[^}]*scroll-margin-block-start:100px|\.analysis-replay-steps button,\.analysis-replay-streets button,\.analysis-replay-heading button\{[^}]*scroll-margin-block-start:100px[^}]*min-height:44px/);
+  expect(phone).toMatch(/\.analysis-replay-hero\{[^}]*repeat\(2,minmax\(0,1fr\)\)/);
+  expect(phone).toMatch(/\.analysis-replay-steps button,\.analysis-replay-streets button,\.analysis-replay-heading button,\.analysis-replay-hero button\{[^}]*min-height:44px[^}]*scroll-margin-block-start:100px|\.analysis-replay-steps button,\.analysis-replay-streets button,\.analysis-replay-heading button,\.analysis-replay-hero button\{[^}]*scroll-margin-block-start:100px[^}]*min-height:44px/);
 });

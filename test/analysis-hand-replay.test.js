@@ -197,3 +197,55 @@ test('Hands redraw derives fallback selection and returns to an exact mounted ro
   expect(js).toContain("button.dataset.analysisHandId===hand.id");
   expect(js).toContain("else $('#analysisHandsCount')?.focus();");
 });
+
+test('hero hops follow recorded decisions, skip forced and settlement events, and retain street board and focus',()=>withDOM(()=>{
+  const {hands:[hand]}=parseHistory(`PokerStars Hand #734: Holdem No Limit (1/2)
+Alice: posts big blind 2
+Dealt to Alice [As Kh]
+Bob: calls 2
+Alice: checks
+*** FLOP *** [2c 4d 7h]
+Bob: checks
+Alice: checks
+*** TURN *** [2c 4d 7h] [9s]
+Bob: checks
+*** RIVER *** [2c 4d 7h 9s] [Th]
+Bob: checks
+Alice: bets 5
+Bob: folds
+Uncalled bet (5) returned to Alice
+Alice collected 4 from pot
+*** SUMMARY ***`);
+  let snapshot;
+  const draw=(hero=hand.hero,initialStep=0)=>renderRecordedReplay({
+    actions:hand.actions,hero,initialStep,streetName:s=>s,actionName:a=>a,
+    onStep:(i,a)=>{snapshot={i,a,board:replayBoard(hand.board,a?.street)};},
+  });
+  const replay=draw();
+  const [back,forward]=replay.children.at(-1).children;
+  expect(replay.children.at(-1).attrs['aria-label']).toBe('英雄实录决策');
+  expect(snapshot.a.type).toBe('big-blind');
+  expect(back.disabled).toBe(true);
+  forward.click();
+  expect([snapshot.a.type,snapshot.a.street]).toEqual(['check','preflop']);
+  expect(snapshot.board).toEqual([]);
+  forward.click();
+  expect([snapshot.a.type,snapshot.a.street]).toEqual(['check','flop']);
+  expect(snapshot.board).toEqual(hand.board.slice(0,3));
+  forward.click();
+  expect([snapshot.a.type,snapshot.a.street]).toEqual(['bet','river']);
+  expect(snapshot.board).toEqual(hand.board);
+  expect(forward.disabled).toBe(true);
+  expect(back.focused).toBe(true);
+  const [backAtEnd,nextAtEnd]=draw(hand.hero,hand.actions.length-1).children.at(-1).children;
+  expect(nextAtEnd.disabled).toBe(true);
+  backAtEnd.click();
+  expect(snapshot.a.type).toBe('bet');
+  expect(draw('Unknown').children.at(-1).attrs['aria-label']).toBe('跳到已记录街道');
+  expect(draw(null).children.at(-1).attrs['aria-label']).toBe('跳到已记录街道');
+}));
+
+test('Hands wires only the hand’s parsed hero into recorded replay',async()=>{
+  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  expect(js).toContain('renderRecordedReplay({actions:hand.actions,hero:hand.hero,');
+});
