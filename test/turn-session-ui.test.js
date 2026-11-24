@@ -23,7 +23,7 @@ class FakeNode{
   set textContent(text){this.text=text;this.children=[];}
   get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}
   setAttribute(k,v){this.attrs[k]=v;}
-  focus(){}
+  focus(){this.focused=true;}
 }
 const find=(root,fn)=>fn(root)?root:root.children.reduce((node,child)=>node??find(child,fn),null);
 const press=(root,reg)=>{const b=find(root,n=>n.tag==='button'&&reg.test(n.textContent));expect(b).not.toBeNull();b.onclick();};
@@ -167,6 +167,47 @@ test('two-hand target settles both hands once and shows the finalized session af
     expect(ui.hasActive()).toBe(true);
     expect(exits).toEqual(['ended']);
     expect(JSON.parse(mem.get('rw-v05-turn-sessions'))).toEqual(records);
+  }finally{
+    globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
+  }
+});
+
+
+test('trainer settings uses a dedicated dialog, preserves the active category and returns focus',()=>{
+  const oldDoc=globalThis.document, oldStorage=globalThis.localStorage;
+  const head=new FakeNode('head'), mem=new Map();
+  globalThis.document={head,createElement:t=>new FakeNode(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  try{
+    const root=new FakeNode('main');
+    mountTurnSession(root);
+    const dialog=()=>find(root,n=>n.attrs.role==='dialog');
+    press(root,/^All Settings/);
+    expect(dialog().className).toBe('rws-modal rws-settings-dialog');
+    expect(dialog().attrs['aria-modal']).toBe('true');
+    expect(dialog().children.map(x=>x.className)).toEqual(['rws-settings-header','rws-settings-nav','rws-settings-body','rws-settings-footer']);
+    const nav=()=>dialog().children[1];
+    expect(nav().children.map(x=>x.textContent)).toEqual(['Game','Board','Hands','Modes','Display']);
+    expect(nav().children[0].attrs['aria-pressed']).toBe('true');
+    press(root,/^Hands$/);
+    expect(nav().children[2]).toMatchObject({focused:true,attrs:{'aria-pressed':'true'}});
+    expect(dialog().children[2].textContent).toContain('百分位、训练中重设范围尚未支持');
+    expect(find(dialog(),n=>n.tag==='select')).toBeNull();
+    press(root,/^Display$/);
+    const feedback=find(dialog(),n=>n.tag==='select');
+    feedback.value='manual';feedback.onchange();
+    expect(mem.get('rw-v05-turn-feedback')).toBe('manual');
+    expect(nav().children[4].attrs['aria-pressed']).toBe('true');
+    let prevented=false;
+    dialog().onkeydown({key:'Escape',preventDefault:()=>{prevented=true;}});
+    expect(prevented).toBe(true);
+    expect(dialog()).toBeNull();
+    expect(find(root,n=>n.tag==='button'&&/^All Settings/.test(n.textContent)).focused).toBe(true);
+    press(root,/^All Settings/);
+    expect(find(dialog(),n=>n.tag==='select').value).toBe('manual');
+    press(root,/^关闭$/);
+    press(root,/^Sessions · 训练记录$/);
+    expect(dialog().className).toBe('rws-modal');
   }finally{
     globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
   }
