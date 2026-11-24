@@ -65,6 +65,45 @@ export function describeAnalysisFilters(input){
   });
 }
 
+const handSortKeys=Object.freeze(['finalPotBB','resultBB','loss']);
+const handDensities=Object.freeze(['S','M','L']);
+const handDensityKey='rw-v1-analysis-hands-density';
+
+export function nextAnalysisHandSort(sort,key){
+  if(!handSortKeys.includes(key))return sort;
+  return {key,direction:sort?.key===key&&sort.direction==='descending'?'ascending':'descending'};
+}
+
+// A missing measurement isn't a zero. Keep missing values after all finite
+// values in both directions, and preserve input order for ties.
+export function sortAnalysisHands(hands,sort){
+  if(!handSortKeys.includes(sort?.key))return hands;
+  const sign=sort.direction==='ascending'?1:-1;
+  return [...hands].sort((a,b)=>{
+    const l=a.analysis?.[sort.key],r=b.analysis?.[sort.key];
+    const lf=Number.isFinite(l),rf=Number.isFinite(r);
+    if(lf!==rf)return lf?-1:1;
+    return lf?sign*(l-r):0;
+  });
+}
+
+export function createAnalysisHandsDensity(storage){
+  let current='M';
+  try{
+    const value=storage().getItem(handDensityKey);
+    if(handDensities.includes(value))current=value;
+  }catch{}
+  return {
+    get:()=>current,
+    set:value=>{
+      if(!handDensities.includes(value))return current;
+      current=value;
+      try{storage().setItem(handDensityKey,current);}catch{}
+      return current;
+    },
+  };
+}
+
 export function analysisHandsAvailability(imported,matched,onlyMarked){
   if(imported===0)return 'empty-import';
   if(matched>0)return 'populated';
