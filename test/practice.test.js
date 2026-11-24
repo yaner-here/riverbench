@@ -10,11 +10,11 @@ import {join} from 'node:path';
 const source=(await Bun.file(new URL('../app/client/practice/practice.js',import.meta.url)).text())
   .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href));
 const temp=await mkdtemp(join(tmpdir(),'river-workbench-practice-'));
-let writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
+let summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
 try {
   const moduleFile=join(temp,'practice.mjs');
   await Bun.write(moduleFile,source);
-  ({writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
+  ({summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
 }
@@ -122,7 +122,8 @@ test('Drills copies and edits a preset independently and replay retains the conf
     expect(root.textContent).toContain('未保存更改');
     expect(json(stored)).toEqual([original]);
     failWrites=false;press(root,'保存副本');
-    const copy={...original,name:'我的副本',feedback:'manual'};
+    const copy={...original,name:'我的副本',feedback:'manual',id:json(stored)[1].id};
+    expect(copy.id).toMatch(/^[a-f0-9-]{36}$/);
     expect(json(stored)).toEqual([original,copy]);
     press(row(root,copy.name),'使用');
     await press(root,'抽一题');press(root,'过牌');
@@ -133,12 +134,38 @@ test('Drills copies and edits a preset independently and replay retains the conf
     set(root,'预设起始街道','flop');set(root,'预设决策节点','ipFacingBet');set(root,'预设反馈','instant');
     press(root,'保存修改');
     expect(json(stored)).toEqual([original,{...copy,name:'后来改名',street:'flop',nodeID:'ipFacingBet',feedback:'instant'}]);
-    ({root,ui}=boot());
+    ({root,ui}=boot());ui.open('presets');
+    press(row(root,'原预设'),'统计');
+    expect(root.textContent).toContain('这个预设还没有可归属');
+    press(root,'关闭训练统计');
+    expect(find(row(root,'原预设'),n=>n.attrs['aria-label']==='查看训练统计 原预设').focused).toBe(true);
+    press(row(root,'后来改名'),'统计');
+    expect(root.textContent).toContain('后来改名 · 训练统计');
+    expect(root.textContent).toContain('1 轮 · 1 个决策');
+    expect(root.textContent).toContain('CFR 模型损失1');
+    expect(find(root,n=>n.id==='rw-drill-statistics-heading').focused).toBe(true);
     ui.open('hands');
     expect(root.textContent).toContain('当时的预设：我的副本 · 河牌 · 手动揭示');
     expect(root.textContent).not.toContain('后来改名');
     expect(json(history)[0].drill).toEqual(copy);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+
+test('Drill statistics never join by name or inherited recipe, and never mix losses',()=>{
+  const id=crypto.randomUUID(), rival=crypto.randomUUID(), current={name:'现在',id};
+  const source={name:'旧名',id};
+  const first={drill:source,street:'river',model:'河牌 CFR',loss:0,run:'combined'};
+  const second={drill:source,street:'flop',model:'摊牌权益启发式',loss:1.5,run:'combined'};
+  const third={drill:source,street:'river',model:'other',loss:99};
+  const entries=[first,second,third,{...first,drill:{name:'现在',id:rival}},{...first,drill:{name:'现在'}},null];
+  const report=summarizeDrillPerformance(entries,current);
+  expect(report.rows).toEqual([first,second,third]);
+  expect(report.rounds).toBe(2);
+  expect(report.cfr).toEqual({count:1,total:0});
+  expect(report.approx).toEqual({count:1,total:1.5});
+  expect(report.unscored.count).toBe(1);
+  expect(summarizeDrillPerformance(entries,{name:'现在'}).rows).toEqual([]);
 });
 
 
