@@ -1,4 +1,4 @@
-import {cards,deck,grid,parseRange} from '/poker.js';
+import {cards,deck,grid,handClass,parseRange} from '/poker.js';
 const PRACTICE_STATS_CSS=`
 .rw-p-layout[data-practice-view=stats]{grid-template-columns:minmax(0,1fr);gap:8px}
 .rw-p-layout[data-practice-view=stats]>.rw-p-sidebar{display:flex;flex-wrap:wrap;padding:8px;gap:5px}
@@ -247,6 +247,15 @@ ${PRACTICE_STATS_CSS}
 .rw-p-range-tools input{display:block;width:100%;max-width:130px;margin:0}.rw-p-range-tools label{min-width:0;overflow-wrap:anywhere}
 .rw-p-range-edit button:focus-visible{outline:2px solid #beeccf;outline-offset:-2px}
 .rw-p-range-edit .rw-p-grid button{min-width:0}.rw-p-range-result p{overflow-wrap:anywhere}
+.rw-p-range-edit .rw-p-grid button[data-range-pinned=true]{box-shadow:inset 0 0 0 2px #c9a65e}
+.rw-p-range-combos{margin:10px 0 0;padding:8px;border:1px solid var(--edge,#354344);border-radius:6px;min-width:0}
+.rw-p-range-combos h4,.rw-p-range-combos p{margin:4px 0 8px}
+.rw-p-range-combo-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:5px;padding:0;margin:0;list-style:none}
+.rw-p-range-combo-list li{display:flex;gap:4px;min-width:0}
+.rw-p-range-combo-list button:first-child{flex:1;min-width:0;text-align:left;white-space:normal}
+.rw-p-range-combos button,.rw-p-range-combos select{min-height:36px}
+@media(max-width:600px){.rw-p-range-edit [data-range-focus=pin],.rw-p-range-combos button,.rw-p-range-combos select{min-height:44px}}
+
 @media(max-width:1020px){.rw-p-range-work{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.rw-p-range-edit,.rw-p-range-result,.rw-p-range-spot{padding:6px}.rw-p-range-edit .rw-p-grid{gap:1px}.rw-p-range-edit .rw-p-grid button{font-size:clamp(7px,2vw,10px)}}
 
@@ -343,20 +352,47 @@ export function makePracticeBoard(board,targetStreet,combo='',rand=Math.random){
   }
   return kept.map(i=>deck[i]).join(' ');
 }
-export function rangeComparison(rows,edits){
-  const classes=new Map();
+function concreteRangeCombo(value,hand,blocked){
+  if(typeof value!=='string')return null;
+  try{
+    const hole=cards(value).sort((a,b)=>a-b);
+    if(hole.length!==2||hole.some(x=>blocked.has(x))||handClass(...hole)!==hand)return null;
+    return hole.map(x=>deck[x]).join('');
+  }catch{return null;}
+}
+export function rangeComparison(rows,edits,board=[]){
+  const classes=new Map(),blocked=new Set(board);
   for(const h of rows){
     if(!Number.isFinite(h.reach)||h.reach<=0||!Number.isFinite(h.p))continue;
-    const g=classes.get(h.hand)??{reach:0,mix:0};
+    const combo=concreteRangeCombo(h.combo,h.hand,blocked);
+    // Legacy tables without a combo still permit class edits. A malformed
+    // concrete combo, on the other hand, cannot contribute to scoring.
+    if(h.combo!=null&&!combo)continue;
+    const g=classes.get(h.hand)??{reach:0,mix:0,combos:new Map()};
+    const c=g.combos.get(combo)??{reach:0,mix:0,combo};
+    c.reach+=h.reach;c.mix+=h.p*h.reach;g.combos.set(combo,c);
     g.reach+=h.reach;g.mix+=h.p*h.reach;classes.set(h.hand,g);
   }
-  let reach=0,loss=0,n=0;
+  let reach=0,loss=0,n=0,total=0,nCombos=0,filledCombos=0;
   for(const [k,g] of classes){
-    g.freq=g.mix/g.reach;
-    if(Object.hasOwn(edits,k)){g.user=edits[k];g.delta=g.user-g.freq;reach+=g.reach;loss+=g.reach*Math.abs(g.delta);n++;}
+    g.freq=g.mix/g.reach;total+=g.reach;
+    let filled=0,userMix=0,refMix=0,error=0;
+    for(const [combo,c] of g.combos){
+      c.freq=c.mix/c.reach;
+      if(combo)nCombos++;
+      const override=combo&&Object.hasOwn(edits,'combo:'+combo);
+      const user=override?edits['combo:'+combo]:Object.hasOwn(edits,k)?edits[k]:null;
+      if(!Number.isFinite(user)||user<0||user>1)continue;
+      c.user=user;c.override=!!override;
+      if(combo)filledCombos++;
+      filled+=c.reach;userMix+=c.reach*user;refMix+=c.reach*c.freq;error+=c.reach*Math.abs(user-c.freq);
+    }
+    if(filled){
+      g.user=userMix/filled;g.userRef=refMix/filled;g.error=error/filled;g.filled=filled;
+      g.delta=g.user-g.userRef;reach+=filled;loss+=error;n++;
+    }
   }
-  const total=[...classes.values()].reduce((sum,g)=>sum+g.reach,0);
-  return {classes,n,mean:reach?loss/reach:null,coverage:total?reach/total:0};
+  return {classes,n,nCombos,filledCombos,mean:reach?loss/reach:null,coverage:total?reach/total:0};
 }
 export function summarizePractice(rows){
   const groups=new Map();
@@ -794,7 +830,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let run=null,streetPreference=false;
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
-  let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangeResultTab='hands',rangeUtility=null;
+  let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null;
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null,drillImport=null,drillImportFocus='',drillNotice='',drillStatsPreset=null;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
@@ -1502,15 +1538,16 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     body.append(e('h2','范围构建器'));
     const spot=e('section',null,'rw-p-range-spot');spot.append(e('h3','起始局面'));body.append(spot);
     if(!node||node.actions?.length!==2){
-      edited=Object.create(null);rangeContext=null;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangeUtility=null;
+      edited=Object.create(null);rangeContext=null;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;
       spot.append(e('p','先在策略研究载入只有两个合法动作的决策节点，再估计混合频率。','rw-p-note'));
       return;
     }
     const key=JSON.stringify([st.street,studyResult.cfg,node.id,node.actions,studyResult.version]);
-    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangeUtility=null;}
-    const cmp=rangeComparison(node.hands,edited),cells=new Map();
+    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;}
     const shownCfg={...st.config,...studyResult.cfg};
-    const publicBoard=cards(shownCfg.board??'').slice(0,nCards[st.street]??0).map(i=>deck[i]);
+    const boardIds=cards(shownCfg.board??'').slice(0,nCards[st.street]??0);
+    const publicBoard=boardIds.map(i=>deck[i]);
+    const cmp=rangeComparison(node.hands,edited,boardIds),cells=new Map();
     spot.append(e('p',showStreet(st.street)+' / '+node.title+' / '+modelLabel(st.street),'rw-p-note'),
       e('p',(publicBoard.length?'牌面 '+publicBoard.join(' ')+' · ':'')+'动作：'+node.actions.join(' / '),'rw-p-note'));
     const work=e('div',null,'rw-p-range-work'),editor=e('section',null,'rw-p-range-edit'),result=e('section',null,'rw-p-range-result');
@@ -1542,6 +1579,23 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const rangeGrid=e('div',null,'rw-p-grid');
     rangeGrid.setAttribute('role','group');rangeGrid.setAttribute('aria-label','手牌频率矩阵');
     if(!cmp.classes.has(rangeFocus))rangeFocus=grid.find(hand=>cmp.classes.has(hand))??null;
+    const comboPanel=e('section',null,'rw-p-range-combos');
+    comboPanel.id='rw-p-range-combos';
+    comboPanel.setAttribute('aria-label','具体花色组合');
+    const pin=btn('固定当前牌型',()=>{
+      if(!hasConcrete(rangeFocus))return;
+      rangePin=rangePin===rangeFocus?null:rangeFocus;rangeSuit='all';
+      render();restoreFocus('pin');
+    });
+    pin.setAttribute('aria-controls',comboPanel.id);pin.setAttribute('data-range-focus','pin');tools.append(pin);
+    function hasConcrete(hand){return [...(cmp.classes.get(hand)?.combos.keys()??[])].some(Boolean);}
+    function syncPin(){
+      const isPinned=!!rangeFocus&&rangePin===rangeFocus;
+      pin.disabled=!hasConcrete(rangeFocus);
+      pin.textContent=isPinned?'取消固定 '+rangeFocus:'固定当前牌型'+(rangeFocus?' '+rangeFocus:'');
+      pin.setAttribute('aria-expanded',String(!!rangePin));
+    }
+    syncPin();
     const steps={ArrowLeft:-1,ArrowRight:1,ArrowUp:-13,ArrowDown:13};
     grid.forEach((hand,index)=>{
       const g=cmp.classes.get(hand);
@@ -1552,7 +1606,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       },g?.user!=null?'rw-edited':'');
       b.disabled=!g;b.tabIndex=hand===rangeFocus?0:-1;
       b.setAttribute('data-range-focus',hand);
-      b.onfocus=()=>{const previous=cells.get(rangeFocus);if(previous&&previous!==b)previous.tabIndex=-1;const changed=rangeFocus!==hand;rangeFocus=hand;b.tabIndex=0;if(changed)syncUtility();};
+      if(hand===rangePin)b.setAttribute('data-range-pinned','true');
+      b.onfocus=()=>{const previous=cells.get(rangeFocus);if(previous&&previous!==b)previous.tabIndex=-1;const changed=rangeFocus!==hand;rangeFocus=hand;b.tabIndex=0;if(changed){syncUtility();syncPin();}};
       b.onkeydown=event=>{
         const step=steps[event.key];if(!step||!g)return;
         event.preventDefault();
@@ -1566,7 +1621,38 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       b.setAttribute('aria-label',hand+(g?.user!=null?' · '+node.actions[1]+' '+pct(g.user)+' / '+node.actions[0]+' '+pct(1-g.user):''));
       cells.set(hand,b);rangeGrid.append(b);
     });
-    editor.append(rangeGrid);
+    editor.append(rangeGrid,comboPanel);
+    comboPanel.hidden=!rangePin;
+    if(rangePin){
+      const suits=[['all','全部'],['s','♠ 黑桃'],['h','♥ 红桃'],['d','♦ 方片'],['c','♣ 梅花']];
+      const suit=option(suits,rangeSuit,value=>{rangeSuit=value;render();restoreFocus('combo-suit');},'筛选组合包含花色');
+      suit.setAttribute('data-range-focus','combo-suit');
+      const list=e('ul',null,'rw-p-range-combo-list');
+      const pinned=cmp.classes.get(rangePin),allCombos=[...pinned.combos.values()].filter(c=>c.combo);
+      const visible=allCombos.filter(c=>rangeSuit==='all'||c.combo[1]===rangeSuit||c.combo[3]===rangeSuit);
+      comboPanel.append(e('h4','已固定 '+rangePin),wrap('包含花色',suit),
+        e('p','显示组合 '+visible.length+'/'+allCombos.length+'。点击组合应用当前画笔；单独设置优先于整类画笔。','rw-p-note'));
+      if(!visible.length)comboPanel.append(e('p','该花色没有可达组合。','rw-p-note'));
+      for(const c of visible){
+        const label=c.combo.replace(/[shdc]/g,x=>({s:'♠',h:'♥',d:'♦',c:'♣'}[x]));
+        const key='combo:'+c.combo,removeKey='remove:'+c.combo;
+        const apply=btn(label+(c.user!=null?' · '+pct(c.user)+(c.override?' 单独设置':' 继承整类'):''),()=>{
+          readPaint();if(edited[key]!==paint/100)commit({...edited,[key]:paint/100});
+          render();restoreFocus(key);
+        });
+        apply.setAttribute('data-range-focus',key);
+        apply.setAttribute('aria-label','设置组合 '+label+(c.user!=null?' · '+pct(c.user):''));
+        const row=e('li');row.append(apply);
+        if(c.override){
+          const clear=btn('清除',()=>{
+            const next={...edited};delete next[key];commit(next);render();restoreFocus(key);
+          });
+          clear.setAttribute('aria-label','清除组合 '+label+' 的单独设置');clear.setAttribute('data-range-focus',removeKey);row.append(clear);
+        }
+        list.append(row);
+      }
+      comboPanel.append(list);
+    }
     const utilities=e('div',null,'rw-p-range-utilities'),utilityPanel=e('section',null,'rw-p-range-utility');
     utilities.setAttribute('role','group');utilities.setAttribute('aria-label','范围参考工具');
     utilityPanel.id='rw-p-range-utility';
@@ -1582,11 +1668,14 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const focus=rangeFocus,g=cmp.classes.get(focus);
       if(rangeUtility==='tools'){
         utilityPanel.setAttribute('aria-label','范围工具');
+        const keys=[focus,...[...(g?.combos.keys()??[])].filter(Boolean).map(c=>'combo:'+c)];
+        const canClear=keys.some(k=>k&&Object.hasOwn(edited,k));
         const clear=btn('清除当前牌型',()=>{
-          if(!g||!Object.hasOwn(edited,focus))return;
-          const next={...edited};delete next[focus];commit(next);render();restoreFocus('tools');
+          if(!canClear)return;
+          const next={...edited};for(const k of keys)delete next[k];
+          commit(next);render();restoreFocus('tools');
         });
-        clear.disabled=!g||!Object.hasOwn(edited,focus);
+        clear.disabled=!canClear;
         utilityPanel.append(e('h4','范围工具'),e('p',focus?'当前牌型：'+focus:'没有可达牌型。','rw-p-note'),clear);
       }else if(rangeUtility==='hint'){
         utilityPanel.setAttribute('aria-label','本机策略提示');
@@ -1612,15 +1701,15 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const tab=btn(label,()=>{rangeResultTab=id;render();restoreFocus(id);});
       tab.setAttribute('aria-pressed',String(rangeResultTab===id));tab.setAttribute('data-range-focus',id);tabs.append(tab);
     }
-    const score=e('p',`${cmp.n}/${cmp.classes.size} 类 · 覆盖 ${pct(cmp.coverage)} · 加权绝对差 ${cmp.mean===null?'—':(cmp.mean*100).toFixed(2)+' 个百分点'}`,'rw-p-fact');
+    const score=e('p',`${cmp.n}/${cmp.classes.size} 类${cmp.nCombos?' · '+cmp.filledCombos+'/'+cmp.nCombos+' 组合':''} · 覆盖 ${pct(cmp.coverage)} · 加权绝对差 ${cmp.mean===null?'—':(cmp.mean*100).toFixed(2)+' 个百分点'}`,'rw-p-fact');
     score.setAttribute('role','status');
     const resultHeader=e('div',null,'rw-p-range-result-head');
     resultHeader.append(e('h3','当前练习进度'),score);
     result.append(resultHeader,tabs);
     if(rangeResultTab==='summary'){
-      result.append(e('p','覆盖按组合到达权重统计。绝对差只对已填入的有效范围加权，不把未填入的牌型算作错误。','rw-p-note'));
+      result.append(e('p','覆盖按已填组合的到达权重统计。每个组合先求绝对差再加权，不把未填入的牌型算作错误。整类频率只对没有单独设置的组合生效。','rw-p-note'));
     }else if(cmp.n){
-      result.append(dataTable(['牌型','你的频率','参考频率','差异'],[...cmp.classes].filter(([,g])=>g.user!=null).sort((a,b)=>Math.abs(b[1].delta)-Math.abs(a[1].delta)).map(([h,g])=>[h,pct(g.user),pct(g.freq),(g.delta*100).toFixed(2)+' 个百分点'])));
+      result.append(dataTable(['牌型','你的频率','已填组合参考','加权绝对差'],[...cmp.classes].filter(([,g])=>g.user!=null).sort((a,b)=>b[1].error-a[1].error).map(([h,g])=>[h,pct(g.user),pct(g.userRef),(g.error*100).toFixed(2)+' 个百分点'])));
     }else result.append(e('p','还没有填写任何有效牌型。','rw-p-note'));
   }
   let renderedMode=null;

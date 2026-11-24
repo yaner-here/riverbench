@@ -951,3 +951,58 @@ test('Range reference tools show only the current loaded node and preserve edit 
     expect(root.textContent).not.toContain('As Kd');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Range Builder pins suit combinations; unit weights, class fallback and undo remain coherent',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('range draft must stay local');}};
+  try{
+    const root=new Node('main');
+    const hands=[
+      {hand:'AA',combo:'As Ah',reach:3,p:0},
+      {hand:'AA',combo:'AcAd',reach:1,p:1},
+      {hand:'AA',combo:'AsAc',reach:0,p:1},
+      {hand:'AQs',combo:'Ah Qh',reach:2,p:1},
+      {hand:'22',combo:'2s2c',reach:9,p:1}, // board-blocked
+    ];
+    const node={id:'oop',title:'OOP',actions:['过牌','下注'],hands};
+    const st={street:'river',node:'oop',result:{version:'combos',cfg:{board:'Ks Kd 7c 4h 2s'},nodes:[node]}};
+    const ui=mountPractice(root,{getStudy:()=>st,api:()=>{throw Error('must not call solver');}});
+    ui.open('range');
+    const control=id=>find(root,n=>n.attrs['data-range-focus']===id);
+    const paint=value=>{find(root,n=>n.tag==='input').value=value;};
+    press(root,'固定当前牌型 AA');
+    expect(control('AA').attrs['data-range-pinned']).toBe('true');
+    expect(control('22').disabled).toBe(true);
+    expect(control('combo:AsAc')).toBeUndefined();
+    set(root,'筛选组合包含花色','d');
+    expect(control('combo:AsAh')).toBeUndefined();
+    expect(control('combo:AdAc')).toBeDefined();
+    paint('100');control('combo:AdAc').onclick();
+    expect(control('combo:AdAc').focused).toBe(true);
+    expect(root.textContent).toContain('1/3 组合 · 覆盖 16.7% · 加权绝对差 0.00 个百分点');
+    expect(control('combo:AdAc').textContent).toContain('单独设置');
+    // Class paint fills the other reachable combos but does not override the pinned edit.
+    paint('50');control('AA').onclick();
+    expect(root.textContent).toContain('2/3 组合 · 覆盖 66.7% · 加权绝对差 37.50 个百分点');
+    expect(control('combo:AdAc').textContent).toContain('100.0% 单独设置');
+    expect(row(root,'AA').textContent).toContain('62.5%25.0%37.50 个百分点');
+    set(root,'筛选组合包含花色','all');
+    expect(control('combo:AsAh').textContent).toContain('50.0% 继承整类');
+    control('remove:AdAc').onclick();
+    expect(root.textContent).toContain('加权绝对差 50.00 个百分点');
+    press(root,'Undo · 撤销');
+    expect(root.textContent).toContain('加权绝对差 37.50 个百分点');
+    press(root,'Redo · 重做');
+    expect(root.textContent).toContain('加权绝对差 50.00 个百分点');
+    press(root,'Undo · 撤销');
+    control('AA').onkeydown({key:'ArrowRight',preventDefault(){}}); // AKs is blocked/unavailable
+    expect(control('AQs').tabIndex).toBe(0);
+    expect(root.textContent).toContain('已固定 AA');
+    expect(control('combo:AdAc').textContent).toContain('100.0% 单独设置');
+    press(root,'Reset · 重置');
+    expect(root.textContent).toContain('0/3 组合 · 覆盖 0.0%');
+    press(root,'Undo · 撤销');
+    expect(root.textContent).toContain('2/3 组合');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
