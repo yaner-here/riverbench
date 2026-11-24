@@ -121,7 +121,7 @@ ${PRACTICE_STATS_CSS}
 .rw-p-shelf-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
 .rw-p-shelf .rw-p-shelf-tabs button,.rw-p-shelf .rw-p-shelf-body button{white-space:normal;overflow-wrap:anywhere}
 .rw-p-shelf-body{display:grid;min-width:0;gap:4px}.rw-p-shelf-body p{margin:0}.rw-p-shelf-body .rw-p-shelf-create{justify-self:center}
-.rw-p-arena{display:grid;grid-template-rows:1fr;gap:12px;width:min(784px,100%);margin:0 auto;padding:14px 16px;background:#121212;border:1px solid #303030;border-radius:10px;min-height:643px}
+.rw-p-arena{display:grid;grid-template-rows:1fr;gap:12px;width:min(784px,100%);margin:0 auto;padding:14px 16px;background:#121212;border:1px solid #303030;border-radius:10px;min-height:643px;scroll-margin-top:54px}
 .rw-p-config,.rw-p-stage{min-width:0}
 .rw-p-config{max-width:544px;width:100%;align-self:center;text-align:center}
 .rw-p-config .rw-p-row{margin:8px 0}
@@ -201,7 +201,7 @@ ${PRACTICE_STATS_CSS}
   .rw-p-shelf{flex-basis:100%}.rw-p-arena{min-height:0}
 }
 @media(max-width:600px){
-  .rw-p-arena{padding:8px;gap:6px}
+  .rw-p-arena{padding:8px;gap:6px;scroll-margin-top:96px}
   .rw-p-config>.rw-p-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .rw-p-config>.rw-p-row label,.rw-p-config>.rw-p-row select{min-width:0;max-width:100%}
   .rw-p-stage .rw-p-trainer-felt,.rw-p-arena[data-trainer-state=playing] .rw-p-trainer-felt{height:190px}
@@ -973,6 +973,16 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;sessionReturning=next==='sessions'&&mode==='hands'&&sessionReturn!==null;if(next!=='hands'&&next!=='sessions')sessionReturn=null;if(next!=='hands'&&sessionReview){sessionReview=null;sessionReviewFocus=false;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}mode=next;render();}
   function navigate(next){if(onNavigate)onNavigate(next);else open(next);}
   const pickNode=(result,id)=>result?.nodes.find(n=>n.id===id);
+  function focusTrainerDecision(){
+    if(mode!=='drill')return;
+    const arena=body.querySelector?.('.rw-p-arena');
+    const option=arena?.querySelector?.('.rw-p-action-bar button:not(:disabled)');
+    if(!option)return;
+    option.focus?.({preventScroll:true});
+    // The draw/settings controls can be far below the new table, especially
+    // with an open settings panel. Return the viewport to the decision.
+    arena.scrollIntoView?.({block:'start',inline:'nearest'});
+  }
   function currentOptions(){
     const st=getStudy?.()??{};
     const studyResult=st.result, sid=typeof st.node==='string'?st.node:st.node?.id;
@@ -1007,7 +1017,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed,customHero:advance?prior.customHero:!!fixedHero};
       if(advance){street=target;nodeID=targetNode;trainerBoard=trainerHero='';}
     }catch(err){if(token===epoch)error=err.message;}
-    finally{if(token===epoch){busy=false;render();}}
+    finally{if(token===epoch){busy=false;if(!error&&question)extraSetup=false;render();if(!error&&question)focusTrainerDecision();}}
   }
   function drawTree(){
     clearQuestion();
