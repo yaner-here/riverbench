@@ -1,7 +1,7 @@
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats} from '/assets/app/client/analyze/analysis-stats.js';
-import {createAnalysisUploads} from '/assets/app/client/analyze/analysis-uploads.ts';
+import {createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
@@ -99,6 +99,7 @@ function page(view,sub,source='interaction'){
     if(!liveMode)practice.open?.(lane??'drill');
     if(sub==='guide')status('#globalNote','训练指南：选择街道与节点，出题后作答；连续练习会保留底牌但不推演下注路线。');
   }
+  analysisImport.close({restoreFocus:false});
   if(view==='analyze'){
     analysis.tab=['hands','results','stats','reports','uploads'].includes(sub)?sub:'hands';
     if(analysis.tab!=='hands')analysis.group=null;
@@ -558,38 +559,40 @@ $('#analysisApplyFilter').onclick=()=>{
     useSavedAnalysis=true;writeAnalysisFilters(values);status('#analysisSavedNote',analysis.data?'已用当前导入重新统计。':'筛选已选用；待导入后统计。');renderAnalysis();
   }catch(err){status('#analysisSavedNote',err.message||'无法应用已保存的筛选。',true);}
 };
-$('#showImport').onclick=()=>{importForm.hidden=!importForm.hidden;};
+function analysisNotice(text,bad=false){
+  status('#analysisNote',text,bad);status('#analysisImportNote',text,bad);
+}
+const analysisImport=mountAnalysisImport({
+  dialog:$('#analysisImportDrawer'),trigger:$('#showImport'),closeButton:$('#analysisImportClose'),
+  drop:$('#analysisDrop'),file:$('#file'),input:$('#historyInput'),notice:analysisNotice,fallback:()=>$('#analysisUploadOpen')??$('#showImport'),
+});
+let uploadView='uploads';
 $$('[data-analysis]').forEach(x=>x.onclick=()=>page('analyze',x.dataset.analysis));
-$('#file').onchange=async()=>{
-  const f=$('#file').files[0];if(!f)return;
-  if(f.size>1_000_000)return status('#analysisNote','文件太大，请拆成不超过 1 MB 的文本。',true);
-  try{$('#historyInput').value=await f.text();status('#analysisNote','文本已载入，尚未求解。');}
-  catch(err){status('#analysisNote',err.message,true);}
-};
 function annotateParse(raw){
   return {...raw,hands:raw.hands.map(h=>({...h,analysis:{status:'ungraded',streetActions:Object.fromEntries(streets.map(([key])=>[key,h.actions.filter(a=>a.street===key&&a.player===h.hero&&['raise','check','call','bet','fold'].includes(a.type)).map(x=>x.type)]))}}))};
 }
 function installAnalysis(data){
   uploads.record(data,Number.isFinite(data.summary.graded)?'求解评估':'仅解析');
   if(!data.hands.length){
-    status('#analysisNote',data.warnings?.[0]??'未识别到可导入的牌谱。',true);
+    analysisNotice(data.warnings?.[0]??'未识别到可导入的牌谱。',true);
     renderAnalysis();return;
   }
   analysisReview.reset();
   analysis.data=data;analysis.group=null;analysis.active=data.hands[0]?.id??null;analysis.tab='hands';writeAnalysisFilters((useSavedAnalysis&&analysisSaved.active())||analysisFilterDefaults);
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
   if(data.warnings?.length)note.push(data.warnings.slice(0,2).join('；'));
-  status('#analysisNote',note.join(' · '));page('analyze','hands');
+  analysisNotice(note.join(' · '));const wasOpen=$('#analysisImportDrawer').open;page('analyze','hands');
+  if(wasOpen)$('#analysisHandsCount')?.focus();
 }
 async function grade(){
   const t=++analysis.seq;
-  $('#analyzeRun').disabled=true;status('#analysisNote','本机重建牌谱并对支持的局面求解…');
+  $('#analyzeRun').disabled=true;analysisNotice('本机重建牌谱并对支持的局面求解…');
   try{
     const bet=$('#analysisBet').value,model=$('#analysisModel').value,turnBet=$('#analysisTurnBet').value;
     const result=await api('analyze',{text:$('#historyInput').value,oop:$('#analysisOop').value,ip:$('#analysisIp').value,
       model,...(bet?{bet:Number(bet)}:{}),...(model==='turn-river'&&turnBet?{turnBet:Number(turnBet)}:{})});
     if(t===analysis.seq)installAnalysis(result);
-  }catch(err){if(t===analysis.seq)status('#analysisNote',err.message,true);}
+  }catch(err){if(t===analysis.seq)analysisNotice(err.message,true);}
   finally{if(t===analysis.seq)$('#analyzeRun').disabled=false;}
 }
 $('#sampleHistory').onclick=async()=>{
@@ -598,18 +601,22 @@ $('#sampleHistory').onclick=async()=>{
     const example=$('#analysisModel').value==='turn-river'?sample.joint:sample;
     $('#historyInput').value=sample.text;$('#analysisOop').value=example.oop;$('#analysisIp').value=example.ip;$('#analysisBet').value=example.bet;
     $('#analysisTurnBet').value=example.turnBet??'';
-    importForm.hidden=false;await grade();
-  }catch(err){status('#analysisNote',err.message,true);}
+    await grade();
+  }catch(err){analysisNotice(err.message,true);}
 };
 $('#parseOnly').onclick=()=>{
   ++analysis.seq;$('#analyzeRun').disabled=false;
   try{installAnalysis(annotateParse(parseHistory($('#historyInput').value)));}
-  catch(err){status('#analysisNote',err.message,true);}
+  catch(err){analysisNotice(err.message,true);}
 };
 importForm.onsubmit=ev=>{ev.preventDefault();grade();}
 function renderAnalysis(){
   $$('[data-analysis]').forEach(x=>aria(x,x.dataset.analysis===analysis.tab));
   const all=analysis.data?.hands??[];
+  const onUploads=analysis.tab==='uploads';
+  $('#analyze').toggleAttribute('data-uploads-view',onUploads);
+  $('#toggleAnalysisFilters').hidden=onUploads;
+  if(onUploads){$('#analysisFilters').hidden=true;$('#toggleAnalysisFilters').setAttribute('aria-expanded','false');}
   $('#analysisSavedPanel').hidden=analysis.tab!=='stats';
   const analysisFilters=readAnalysisFilters();
   const matched=matchAnalysisHands(all,analysisFilters,safeCards);
@@ -622,14 +629,33 @@ function renderAnalysis(){
   const hand=filtered[cursor.index];
   const labels={graded:'已评分',unsupported:'不支持',ungraded:'未评估'};
   if(analysis.tab==='uploads'){
-    const rows=uploads.list().map(({row:x,state})=>[
+    const source=uploads.list();
+    const rowCount=source.length;
+    const activeCount=source.filter(({state})=>state==='current').length;
+    const visible=uploadView==='analyses'?source.filter(({row})=>Number.isFinite(row.graded)):source;
+    const tabs=flex('analysis-upload-tabs',...[
+      ['uploads','导入批次'],['analyses','已分析批次'],
+    ].map(([key,label])=>{
+      const tab=btn(label,()=>{uploadView=key;renderAnalysis();$('#analysisUpload-'+key).focus();});
+      tab.id='analysisUpload-'+key;aria(tab,uploadView===key);return tab;
+    }));
+    tabs.setAttribute('role','group');tabs.setAttribute('aria-label','导入记录视图');
+    const open=btn('导入牌谱',()=>analysisImport.open(open),'primary');open.id='analysisUploadOpen';open.setAttribute('aria-haspopup','dialog');open.setAttribute('aria-controls','analysisImportDrawer');
+    const rows=visible.map(({row:x,state})=>[
       new Date(x.at).toLocaleString(),x.mode,x.count,x.graded??'—',x.duplicates??'—',x.warnings,
       state==='current'?btn('查看当前手牌',()=>{
         analysis.group=null;page('analyze','hands');$('#analysisHandsCount').focus();
       }):state==='empty'?'无有效手牌':'需重新导入',
     ]);
-    replace('#analysisRows',e('h3','导入记录'),e('p','只保存时间和计数；替换当前导入或刷新页面后，旧记录不能打开。查看手牌时沿用当前筛选。','muted'),
-      table(['本机时间','方式','手数','已评估','批内重复','警告','查看手牌'],rows));
+    const empty=flex('analysis-upload-empty',
+      e('h3',uploadView==='analyses'?'尚无已分析批次':'尚未导入牌谱'),
+      e('p',uploadView==='analyses'?'选择「解析并评估」后，相应批次会显示在此处。':'导入本地 .txt 文件，或粘贴 PokerStars 英文牌谱。','muted'),
+      btn('导入牌谱',()=>analysisImport.open($('#analysisUploadOpen'))));
+    replace('#analysisRows',
+      flex('analysis-upload-head',flex('analysis-upload-title',e('h2','导入记录'),tabs),open),
+      flex('facts',e('span','来源：本机文件或文本'),e('span','记录批次 '+rowCount),e('span','当前可查看 '+activeCount)),
+      e('p','只保存时间和计数；替换当前导入或刷新页面后，旧记录不能打开。查看手牌时沿用当前筛选。','muted'),
+      rows.length?table(['本机时间','方式','手数','已评估','批内重复','警告','查看手牌'],rows):empty);
     replace('#analysisDetail');return;
   }
   if(analysis.tab==='results'){
