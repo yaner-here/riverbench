@@ -5,7 +5,7 @@ export const rootDir = resolve(import.meta.dir, '..');
 export const assets = createAssetServer({
   basePath:'/assets',
   rootDir,
-  allowFiles:['app/client/**/*.ts','app/client/**/*.tsx','app/client/study/turn-study.js',
+  allowFiles:['app/client/**/*.ts','app/client/**/*.tsx','app/client/study/turn-study.js', 'app/client/study/study-table.js',
     'app/client/practice/practice.js','app/client/analyze/analysis-stats.js'],
   // The poker helpers already have a shared same-origin route on both servers.
   scripts:{external:['/poker.js']},

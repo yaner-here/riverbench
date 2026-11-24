@@ -108,6 +108,12 @@ test('Practice loads one Remix asset through both server entry points and no pub
       const appSource=await (await fetch(app.url+'/app.js')).text();
       expect(appSource).toContain("from '"+modulePath+"'");
       expect(appSource).toContain('onRestoreStudy:restoreStudyOrigin');
+      const tablePath='/assets/app/client/study/study-table.js';
+      expect(appSource).toContain("from '"+tablePath+"'");
+      const tableAsset=await fetch(app.url+tablePath);
+      expect(tableAsset.status).toBe(200);
+      expect(tableAsset.headers.get('content-type')).toContain('javascript');
+      expect(await tableAsset.text()).toContain('classicTableState');
       for(const denied of ['/practice.js','/assets/public/practice.js','/assets/app/client/practice/not-allowed.js']){
         expect((await fetch(app.url+denied)).status).toBe(404);
       }
