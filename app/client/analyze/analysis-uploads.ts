@@ -27,6 +27,7 @@ export function createAnalysisUploads({read,write,now=()=>new Date().toISOString
   }
   return {
     record,
+    canOpen:(row:ImportRow)=>row===current,
     list:()=>rows.map(row=>({
       row,
       state:row===current?'current':row.count>0?'unavailable':'empty',

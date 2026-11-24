@@ -133,6 +133,7 @@ function page(view,sub,source='interaction'){
     if(modern&&analysis.tab==='stats'&&['initial','popstate'].includes(source))loadAnalysisLink();
     if(analysis.tab!=='hands')analysis.group=null;
     if(analysis.tab!=='hands'||source!=='report-drilldown')analysis.reportJump=null;
+    if(analysis.tab!=='hands'||source!=='upload-drilldown')analysis.uploadJump=null;
     renderAnalysis();
   }
   navApp?.sync?.(view,sub);
@@ -140,7 +141,7 @@ function page(view,sub,source='interaction'){
   if(modern){
     const route=(view==='home'?'/play':'/'+view)+(sub?'/'+encodeURIComponent(sub):'');
     if(source==='legacy-hash')history.replaceState(null,'',route);
-    else if(['interaction','report-drilldown'].includes(source)&&location.pathname!==route)history.pushState(null,'',route);
+    else if(['interaction','report-drilldown','upload-drilldown'].includes(source)&&location.pathname!==route)history.pushState(null,'',route);
     document.title=(guide?guides[guide].title:(viewTitles[view]??'扑克研究台'))+' · River Workbench';
     window.dispatchEvent(new CustomEvent('workbench:route',{detail:{page:view,sub}}));
   }else{
@@ -1023,7 +1024,7 @@ function renderAux(){
   replace('#studyAux',pane);
 }
 
-let analysis={data:null,active:null,tab:'hands',seq:0,group:null,reportJump:null};
+let analysis={data:null,active:null,tab:'hands',seq:0,group:null,reportJump:null,uploadJump:null};
 const analysisReplaySteps=new WeakMap();
 let analysisReplayMode='full';
 const analysisHandsDensity=createAnalysisHandsDensity(()=>localStorage);
@@ -1222,6 +1223,7 @@ function renderAnalysis(){
   const matched=matchAnalysisHands(all,analysisFilters,safeCards);
   const activeGroup=analysis.tab==='hands'?analysis.group:null;
   const reportJump=analysis.tab==='hands'?analysis.reportJump:null;
+  const uploadJump=analysis.tab==='hands'&&analysis.uploadJump&&uploads.canOpen(analysis.uploadJump.row)?analysis.uploadJump:null;
   const cohort=reportJump?matched.filter(h=>h.id===reportJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
   const review=analysis.tab==='hands'?analysisReview.select(cohort,!reportJump):null;
   const filtered=review?sortAnalysisHands(review.hands,analysisHandsSort):cohort;
@@ -1243,12 +1245,21 @@ function renderAnalysis(){
     }));
     tabs.setAttribute('role','group');tabs.setAttribute('aria-label','导入记录视图');
     const open=btn('导入牌谱',()=>analysisImport.open(open),'primary');open.id='analysisUploadOpen';open.setAttribute('aria-haspopup','dialog');open.setAttribute('aria-controls','analysisImportDrawer');
-    const rows=visible.map(({row:x,state})=>[
-      new Date(x.at).toLocaleString(),x.mode,x.count,x.graded??'—',x.duplicates??'—',x.warnings,
-      state==='current'?btn('查看当前手牌',()=>{
-        analysis.group=null;page('analyze','hands');$('#analysisHandsCount').focus();
-      }):state==='empty'?'无有效手牌':'需重新导入',
-    ]);
+    const rows=visible.map(({row:x,state})=>{
+      const time=new Date(x.at).toLocaleString();
+      let control=state==='empty'?'无有效手牌':'需重新导入';
+      if(state==='current'){
+        control=btn('查看当前手牌',()=>{
+          if(!uploads.canOpen(x))return;
+          analysis.uploadJump={row:x,view:uploadView,previous:analysis.active};
+          analysis.group=null;
+          page('analyze','hands','upload-drilldown');
+          $('#analysisHandsCount')?.focus();
+        });
+        control.id='analysisCurrentUpload';
+      }
+      return [time,x.mode,x.count,x.graded??'—',x.duplicates??'—',x.warnings,control];
+    });
     const emptyImport=btn('导入牌谱',()=>analysisImport.open(emptyImport));
     emptyImport.setAttribute('aria-haspopup','dialog');emptyImport.setAttribute('aria-controls','analysisImportDrawer');
     const empty=flex('analysis-upload-empty',
@@ -1558,7 +1569,16 @@ function renderAnalysis(){
     analysis.active=reportJump.previous;page('analyze','reports');
     ($('#'+reportJump.rowId)??$('#analysis-report-layout-'+reportLayout))?.focus();
   })):null;
-  replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(groupNotice?[groupNotice]:[]),...(activeFilters.length?[filterBar]:[]),
+  const uploadNotice=uploadJump?flex('toolbar',
+    e('span','当前导入：'+uploadJump.row.mode+' · '+uploadJump.row.count+' 手 · '+new Date(uploadJump.row.at).toLocaleString()),
+    btn('返回导入记录',()=>{
+      if(!uploads.canOpen(uploadJump.row))return;
+      analysis.active=uploadJump.previous;
+      uploadView=uploadJump.view;
+      page('analyze','uploads');
+      ($('#analysisCurrentUpload')??$('#analysisUpload-'+uploadView))?.focus();
+    })):null;
+  replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(uploadNotice?[uploadNotice]:[]),...(groupNotice?[groupNotice]:[]),...(activeFilters.length?[filterBar]:[]),
     flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
     all.length?renderAnalysisReviewSummary(review):e('span'),
     ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);

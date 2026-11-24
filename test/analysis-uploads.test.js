@@ -30,6 +30,20 @@ test('current import can be opened despite a newer invalid attempt; replacement 
   expect(raw()).not.toMatch(/PrivatePlayer|private input|981223|981224|As|Qh/);
 });
 
+test('opening Hands must refer to the active batch, not another row with identical metadata',()=>{
+  const {connect}=storage(), uploads=connect();
+  const first=uploads.record(parseHistory(fixture(22)),'仅解析');
+  expect(uploads.canOpen(first)).toBe(true);
+  uploads.record(parseHistory('invalid'),'仅解析');
+  expect(uploads.canOpen(first)).toBe(true);
+  const second=uploads.record(parseHistory(fixture(23)),'仅解析');
+  expect(first).toEqual(second);
+  expect(uploads.canOpen(first)).toBe(false);
+  expect(uploads.canOpen(second)).toBe(true);
+  expect(uploads.canOpen({...second})).toBe(false);
+  expect(connect().canOpen(second)).toBe(false);
+});
+
 test('ledger cap retains the active import even after many empty attempts',()=>{
   const {connect}=storage(), uploads=connect();
   const active=uploads.record(parseHistory(fixture(12)),'仅解析');
