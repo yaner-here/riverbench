@@ -85,6 +85,25 @@ ${PRACTICE_STATS_CSS}
 .rw-p-hands-details-title:focus-visible{outline:2px solid #87cda4;outline-offset:3px}
 .rw-p-hands-work button,.rw-p-hands-work h3{overflow-wrap:anywhere;white-space:normal}
 @media(max-width:850px){.rw-p-hands-work{grid-template-columns:minmax(0,1fr)}}
+.rw-p-hands-column-label{display:none}
+@media(max-width:570px){
+  .rw-p-hands-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .rw-p-hands-filters label:first-child{grid-column:1/-1}
+  .rw-p-hands-filters :is(input,select){min-height:44px;width:100%;font-size:16px}
+  .rw-p-hands-work button,.rw-p-hands-heading~button{min-height:44px}
+  .rw-p-hands-list .rw-p-data{max-height:none;overflow:visible;scrollbar-gutter:auto}
+  /* Keep the same table/controls for both layouts and keep column headings in the accessibility tree. */
+  .rw-p-hands-list table,.rw-p-hands-list tbody{display:block}
+  .rw-p-hands-list thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .rw-p-hands-list tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px 0;border-top:1px solid var(--edge,#354344)}
+  .rw-p-hands-list td{display:block;min-width:0;border:0;padding:0;white-space:normal;overflow-wrap:anywhere}
+  .rw-p-hands-list td:nth-child(4),.rw-p-hands-list td:last-child{grid-column:1/-1}
+  .rw-p-hands-column-label{display:block;color:var(--muted,#abbdbc);margin-bottom:3px}
+  .rw-p-hands-list td:last-child button{width:100%}
+  .rw-p-hands-work .rw-p-row{align-items:stretch}
+  .rw-p-hands-work aside .rw-p-row button{flex:1 1 118px;min-width:0}
+  .rw-p-hands-work aside .rw-p-data :is(td,th){white-space:normal;overflow-wrap:anywhere}
+}
 /* Trainer layout uses a drill shelf and a centered setup card. Saved Hands
    keeps its existing replay felt and other Practice views keep their layout. */
 .rw-p-layout[data-practice-view=drill]{grid-template-columns:287px minmax(0,1fr);gap:7px;align-items:start}
@@ -250,13 +269,38 @@ function option(items,value,onchange,name){
   if(value!=null)s.value=value;s.onchange=()=>onchange(s.value);return s;
 }
 function wrap(label,control){const l=e('label',label);l.append(control);return l;}
-function dataTable(headers,data){
+function dataTable(headers,data,{narrowCards=false}={}){
   const box=e('div',null,'rw-p-data');
   if(!data.length){box.append(e('p','暂无符合条件的记录。','rw-p-note'));return box;}
   const t=e('table'),th=e('thead'),tb=e('tbody'),head=e('tr');
-  for(const title of headers)head.append(e('th',title));
+  if(narrowCards){
+    t.setAttribute('role','table');th.setAttribute('role','rowgroup');
+    tb.setAttribute('role','rowgroup');head.setAttribute('role','row');
+  }
+  for(const title of headers){
+    const cell=e('th',title);
+    if(narrowCards){cell.setAttribute('scope','col');cell.setAttribute('role','columnheader');}
+    head.append(cell);
+  }
   th.append(head);
-  for(const values of data){const row=e('tr');for(const value of values){const cell=e('td');if(typeof value==='string'||typeof value==='number')cell.textContent=value;else if(value)cell.append(value);row.append(cell);}tb.append(row);}
+  for(const values of data){
+    const row=e('tr');
+    if(narrowCards)row.setAttribute('role','row');
+    values.forEach((value,i)=>{
+      const cell=e('td');
+      if(typeof value==='string'||typeof value==='number')cell.textContent=value;
+      else if(value)cell.append(value);
+      if(narrowCards){
+        cell.setAttribute('role','cell');
+        if(i<headers.length-1){
+          const label=e('span',headers[i],'rw-p-hands-column-label');
+          label.setAttribute('aria-hidden','true');cell.prepend(label);
+        }
+      }
+      row.append(cell);
+    });
+    tb.append(row);
+  }
   t.append(th,tb);box.append(t);return box;
 }
 function comboMatch(a,b){const x=cards(a).sort((v,w)=>v-w),y=cards(b).sort((v,w)=>v-w);return x.length===2&&y.length===2&&x[0]===y[0]&&x[1]===y[1];}
@@ -1125,8 +1169,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         button.setAttribute('aria-pressed',String(g.key===activeHand));
         rowButtons.set(g.key,button);
         return [g.recent.at?new Date(g.recent.at).toLocaleString():'—',g.combo,g.matches+'／'+g.decisions.length,[...new Set(g.decisions.map(d=>showStreet(d.street)))].join(' → '),ev(g.cfr),ev(g.approx),button];
-      }));
-      table.tabIndex=0;table.setAttribute('role','region');table.setAttribute('aria-label','练习手牌表格，可横向滚动');
+      }),{narrowCards:true});
+      table.tabIndex=0;table.setAttribute('role','region');table.setAttribute('aria-label','练习手牌表格');
       list.append(table);
       renderReplay();
     }

@@ -79,6 +79,7 @@ test('tree drill consumes real multi-action nodes and grades against the best of
 class Node{
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.style={};this.text='';}
   append(...children){this.children.push(...children);}
+  prepend(...children){this.children.unshift(...children);}
   replaceChildren(...children){this.children=children;}
   set textContent(text){this.text=text;this.children=[];}
   get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}
@@ -244,7 +245,7 @@ test('Hands persists scoped filters and opens real saved results without drawing
     return root;
   };
   const combos=root=>all(root,n=>n.tag==='tr'&&n.children[0]?.tag==='td').filter(n=>n.children.length===7)
-    .map(n=>n.children[1].textContent);
+    .map(n=>n.children[1].text);
   const control=(root,name)=>find(root,n=>n.attrs['aria-label']===name);
   try{
     let root=boot();
@@ -262,13 +263,20 @@ test('Hands persists scoped filters and opens real saved results without drawing
     control(root,'回看 Ac Ks').onclick();
     expect(root.textContent).toContain('模型 EV 损失 0.110 BB');
     expect(root.textContent).not.toContain('8.000 BB');
-    const table=control(root,'练习手牌表格，可横向滚动');
+    const table=control(root,'练习手牌表格');
     const selected=control(root,'回看 Ac Ks');
     expect(table.tabIndex).toBe(0);
+    const semanticTable=find(table,n=>n.attrs.role==='table');
+    expect(all(semanticTable,n=>n.attrs.role==='columnheader')).toHaveLength(7);
+    const mobileLabels=all(semanticTable,n=>n.className==='rw-p-hands-column-label');
+    expect(mobileLabels).toHaveLength(12);
+    expect(mobileLabels.every(n=>n.attrs['aria-hidden']==='true')).toBe(true);
+    expect(mobileLabels.slice(0,6).map(n=>n.textContent))
+      .toEqual(['最近练习','手牌','匹配／总决策','覆盖街道','最大 CFR 损失','最大启发式差']);
     expect(selected.attrs['aria-pressed']).toBe('true');
     expect(find(root,n=>n.className==='rw-p-hands-details-title').focused).toBe(true);
     press(root,'翻牌 · 跟注');
-    expect(control(root,'练习手牌表格，可横向滚动')).toBe(table);
+    expect(control(root,'练习手牌表格')).toBe(table);
     expect(find(root,n=>n.textContent==='翻牌 · 跟注'&&n.tag==='button').focused).toBe(true);
     expect(root.textContent).toContain('启发式 EV 差 8.000 BB');
     press(root,'返回手牌列表');
