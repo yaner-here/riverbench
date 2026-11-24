@@ -584,12 +584,24 @@ test('Sessions opens the exact saved decision, preserving the full round and ord
   try{
     const root=new Node('main');
     let ui;
-    ui=mountPractice(root,{api:()=>{throw Error('Review should not solve');},onNavigate:page=>ui.open(page)});
+    ui=mountPractice(root,{api:()=>{throw Error('Review should not solve');},onNavigate:page=>{ui.sync();ui.open(page);}});
     ui.open('sessions');
     set(root,'训练记录街道','river');
     press(expandSession(root),'回看此决策');
     expect(root.textContent).toContain('模型 EV 损失 0.120 BB');
     expect(root.textContent).not.toContain('0.880 BB');
+    expect(find(root,n=>n.tag==='h3'&&n.textContent==='回看 · As Kd').focused).toBe(true);
+    press(root,'返回训练记录');
+    expect(find(root,n=>n.attrs['aria-label']==='训练记录街道').value).toBe('river');
+    const reopened=sessionRounds(root);
+    expect(reopened.map(n=>Boolean(n.open))).toEqual([true,false,false]);
+    const exact=find(reopened[0],n=>n.tag==='button'&&n.textContent==='回看此决策');
+    expect(exact.focused).toBe(true);
+    expect(all(reopened[0],n=>n.attrs.role==='cell')).toHaveLength(10);
+    exact.onclick();
+    ui.sync();ui.open('sessions'); // The router also synchronizes before browser-history navigation.
+    expect(find(sessionRounds(root)[0],n=>n.tag==='button'&&n.textContent==='回看此决策').focused).toBe(true);
+    press(sessionRounds(root)[0],'回看此决策');
     press(root,'翻牌 · 过牌');
     expect(root.textContent).toContain('启发式 EV 差 0.420 BB');
     press(root,'恢复手牌筛选');

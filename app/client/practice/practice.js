@@ -229,6 +229,7 @@ ${PRACTICE_STATS_CSS}
 .rw-p-session-round summary:focus-visible{outline:2px solid #87cda4;outline-offset:-2px;border-radius:7px}
 .rw-p-session-ident{min-width:0}
 .rw-p-session-detail .rw-p-note{margin:6px 0}
+.rw-p-session-detail button{scroll-margin-top:94px}
 .rw-p-session-detail{padding:0 12px 8px;border-top:1px solid var(--edge,#354344)}
 @media(max-width:700px){
   .rw-p-session-columns{display:none}
@@ -241,6 +242,17 @@ ${PRACTICE_STATS_CSS}
   .rw-p-session-round summary>[data-total]{font-size:12px}
   .rw-p-session-round summary>[data-total]::before{content:attr(data-total) ' ';color:var(--muted,#aeb7b0)}
   .rw-p-session-detail{padding-inline:8px}
+  .rw-p-session-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+  .rw-p-session-filters select{width:100%;font-size:16px}
+  .rw-p-session-filters :is(select,button),.rw-p-session-review-return button{min-height:44px}
+  .rw-p-session-detail .rw-p-data{max-height:none;overflow:visible}
+  .rw-p-session-detail :is(table,tbody){display:block}
+  .rw-p-session-detail thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .rw-p-session-detail tbody tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:8px 0;border-top:1px solid var(--edge,#354344)}
+  .rw-p-session-detail td{display:block;padding:0;border:0;min-width:0;white-space:normal;overflow-wrap:anywhere}
+  .rw-p-session-detail td:first-child,.rw-p-session-detail td:last-child{grid-column:1/-1}
+  .rw-p-session-detail .rw-p-hands-column-label{display:block;color:var(--muted,#aeb7b0);font-size:11px}
+  .rw-p-session-detail td:last-child button{min-height:44px;width:100%}
 }
 
 /* Range Builder only; on narrow screens configuration and matrix precede results. */
@@ -883,12 +895,12 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let run=null,streetPreference=false,showRng=readPracticeRng();
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null;
-  let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,studyContext=null,presetDraft=null;
+  let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,sessionReviewFocus=false,sessionReturn=null,sessionReturning=false,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null,drillImport=null,drillImportFocus='',drillNotice='',drillStatsPreset=null;
   let taggedDrills=new Set(),drillTagMode='any',tagFilterFocus=null;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
-  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}mode=next;render();}
+  function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;sessionReturning=next==='sessions'&&mode==='hands'&&sessionReturn!==null;if(next!=='hands'&&next!=='sessions')sessionReturn=null;if(next!=='hands'&&sessionReview){sessionReview=null;sessionReviewFocus=false;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}mode=next;render();}
   function navigate(next){if(onNavigate)onNavigate(next);else open(next);}
   const pickNode=(result,id)=>result?.nodes.find(n=>n.id===id);
   function currentOptions(){
@@ -1353,7 +1365,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{treeContext=studyContext=null;preset=null;streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}navigate('drill');}));
   }
   function renderSessions(){
-    body.append(e('h2','训练记录'),e('p','按本机训练轮次展开并回看决策；连贯训练会话在上方的独立历史中。','rw-p-note'));
+    const title=e('h2','训练记录');title.tabIndex=-1;
+    body.append(title,e('p','按本机训练轮次展开并回看决策；连贯训练会话在上方的独立历史中。','rw-p-note'));
     const controls=e('div',null,'rw-p-row rw-p-session-filters');
     function select(label,accessible,items,selected,assign){
       const control=option(items,selected,value=>{assign(value);render();findControl(accessible)?.focus?.();},accessible);
@@ -1402,6 +1415,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       list.append(columns);
     }
     if(!rows.length)list.append(e('p',sessions.length?'当前筛选没有训练记录。':'还没有保存的决策训练记录。','rw-p-note'));
+    let returnControl=null;
     for(const g of sorted.slice(0,100)){
       const disclosure=e('details',null,'rw-p-session-round'),heading=e('summary');
       const ident=e('strong',g.name+' · '+(g.combo??'—'),'rw-p-session-ident');
@@ -1413,14 +1427,24 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         if(!disclosure.open||disclosure.children.length>1)return;
         const detail=e('div',null,'rw-p-session-detail');
         detail.append(e('p','启发式平均差 '+ev(g.approxCount?g.approx/g.approxCount:null)+' · 当前轮纳入 '+g.rows.length+' 个匹配决策','rw-p-note'),dataTable(['训练时间','街道','手牌','牌面','节点','动作','参考频率','EV 差','模型','操作'],g.rows.map(r=>{
-          const review=btn('回看此决策',()=>{sessionReview=r;activeHand=null;activeDecision=0;navigate('hands');});
+          const review=btn('回看此决策',()=>{sessionReview=sessionReturn=r;sessionReviewFocus=true;activeHand=null;activeDecision=0;navigate('hands');});
+          if(r===sessionReturn)returnControl=review;
           return [timeValue(r)?new Date(r.at).toLocaleString():'日期不详',showStreet(r.street),r.combo,r.board||'—',r.node,r.action,pct(r.frequency),ev(r.loss),r.model,review];
-        })));
+        }),{narrowCards:true}));
         disclosure.append(detail);
       };
+      if(sessionReturning&&g.rows.includes(sessionReturn)){
+        disclosure.open=true;disclosure.ontoggle();
+      }
       list.append(disclosure);
     }
     body.append(list);
+    if(sessionReturning){
+      sessionReturning=false;sessionReturn=null;
+      const target=returnControl??title;
+      target.focus?.({preventScroll:true});
+      target.scrollIntoView?.({block:'nearest',inline:'nearest'});
+    }
     if(rows.length){
       const summary=e('section',null,'rw-p-panel');
       summary.append(e('h3','逐街汇总'),
@@ -1542,8 +1566,10 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const heading=e('header',null,'rw-p-hands-heading');
     heading.append(e('h2','Practiced hands · 练习手牌'));body.append(heading);
     if(sessionReview){
-      body.append(e('p','从训练记录打开：回看指定决策及同一轮的其他街道，不改变原有手牌筛选。','rw-p-note'),
-        btn('恢复手牌筛选',()=>{sessionReview=null;activeHand=null;activeDecision=0;render();}));
+      const returns=e('div',null,'rw-p-row rw-p-session-review-return');
+      returns.append(btn('返回训练记录',()=>navigate('sessions')),
+        btn('恢复手牌筛选',()=>{sessionReview=sessionReturn=null;activeHand=null;activeDecision=0;render();}));
+      body.append(e('p','从训练记录打开：回看指定决策及同一轮的其他街道，不改变原有手牌筛选。','rw-p-note'),returns);
     }
     const search=e('input');search.type='search';search.maxLength=150;search.placeholder='例如 AsKd、翻牌、跟注';search.value=handsFilters.search;search.setAttribute('aria-label','搜索练习手牌');
     const list=e('section',null,'rw-p-hands-list'),detail=e('aside');
@@ -1653,6 +1679,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     }
     search.oninput=()=>applyFilter('search',search.value.slice(0,150));
     populate();
+    if(sessionReviewFocus){sessionReviewFocus=false;goTo(detail.querySelector('h3'));}
   }
   function renderRange(){
     const {st,studyResult,sid}=currentOptions(), node=pickNode(studyResult,sid??'oop');
