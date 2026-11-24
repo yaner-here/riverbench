@@ -21,7 +21,7 @@
 | Study Coaching / `/study/coaching` | 搜索 CFR 从 3 篇缩到 1 篇；切「即将开展」显示暂无本地排期 | 340 宽复测 CFR 搜索命中 1 / 3 且页面无横溢； |
 | Study Spot / `/study/spot` | 展开说明 → 在研究中打开，进入 `/study/study` | 本地题目状态与窄屏待验 |
 | Practice 训练总览 / `/practice/play` | 顶栏点击→首页；刷新保留六卡；↓ 打开菜单，Enter 进 Trainer，再后退回首页；340 CSS px 下六卡单列且无页面横溢 | 1363×936 框：卡 x23/462/900，y476/579，每张 425×89；图像为原创，分布只用本地数据，不提供 EV Score |
-| Practice Trainer / `/practice/trainer`、`/practice/connected` | 空闲页点「抽一题」出现手牌；340 宽按钮在空牌桌前且无整页横溢；连贯设置切换 Display 后 Esc 关闭并还焦；经典设置指定公共牌实测拒绝重复卡，输入 As Td 2s 如实在翻牌出题。此设置不动 Study 或已存预设。指定手牌时复测 As Ac 被翻牌阻断；Ah Ac 合法并按原模型出题 | 见 [Trainer 走查](TRAINER-WALKTHROUGH.md) |
+| Practice Trainer / `/practice/trainer`、`/practice/connected` | 空闲页点「抽一题」出现手牌；340 宽按钮在空牌桌前且无整页横溢；连贯设置切换 Display 后 Esc 关闭并还焦；经典设置指定公共牌实测拒绝重复卡，输入 As Td 2s 如实在翻牌出题。此设置不动 Study 或已存预设。指定手牌时复测 As Ac 被翻牌阻断；Ah Ac 合法并按原模型出题 | 本机局内 (513,162,694,279)、行动栏 694×58，左工具/设置开关实测不换手，340 CSS px 无横溢。见 [Trainer 走查](TRAINER-WALKTHROUGH.md) |
 | Practice Range Builder / `/practice/range` | 点 AA → 撤销 / 重做；Hint 展示本机组合权重频率并标注模型；Table 在翻前不提前揭牌；Tools 可清除当前牌型并撤销（专项测试） | 固定 AA → 筛 ♠ → 设 A♠A♥ 为 75%，撤销复原再重做；只计 1 个组合，整类画笔不覆盖单独设置。340 CSS px 复测单组合编辑按钮高 44px，页级无横溢； |
 | Practice Sessions / `/practice/sessions` | 用本机测试预设作答 → 展开该轮 → 「回看此决策」进入 Hands，保留原预设 | 在 340 CSS px 河牌筛选下展开合成训练 → 回看此决策 → 返回训练记录，保留街道、展开同一轮并还焦 44px 回看按钮，页级无横溢。 |
 | Practice Stats / `/practice/stats` | 从所有街道切换翻前，轮数和决策数重算，CFR 和启发式分列 | 340 宽复测倒置日期不出旧结果；同日+河牌在合成历史命中 3 个决策，重置归焦日期，页级无横溢。不仿造 EV Score 或 Format |
