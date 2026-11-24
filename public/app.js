@@ -132,6 +132,7 @@ function page(view,sub,source='interaction'){
     analysis.tab=['hands','results','stats','reports','uploads'].includes(sub)?sub:'hands';
     if(modern&&analysis.tab==='stats'&&['initial','popstate'].includes(source))loadAnalysisLink();
     if(analysis.tab!=='hands')analysis.group=null;
+    if(analysis.tab!=='hands'||source!=='report-drilldown')analysis.reportJump=null;
     renderAnalysis();
   }
   navApp?.sync?.(view,sub);
@@ -139,7 +140,7 @@ function page(view,sub,source='interaction'){
   if(modern){
     const route=(view==='home'?'/play':'/'+view)+(sub?'/'+encodeURIComponent(sub):'');
     if(source==='legacy-hash')history.replaceState(null,'',route);
-    else if(source==='interaction'&&location.pathname!==route)history.pushState(null,'',route);
+    else if(['interaction','report-drilldown'].includes(source)&&location.pathname!==route)history.pushState(null,'',route);
     document.title=(guide?guides[guide].title:(viewTitles[view]??'扑克研究台'))+' · River Workbench';
     window.dispatchEvent(new CustomEvent('workbench:route',{detail:{page:view,sub}}));
   }else{
@@ -1018,7 +1019,7 @@ function renderAux(){
   replace('#studyAux',pane);
 }
 
-let analysis={data:null,active:null,tab:'hands',seq:0,group:null};
+let analysis={data:null,active:null,tab:'hands',seq:0,group:null,reportJump:null};
 const analysisReplaySteps=new WeakMap();
 let analysisReplayMode='full';
 const analysisHandsDensity=createAnalysisHandsDensity(()=>localStorage);
@@ -1216,8 +1217,9 @@ function renderAnalysis(){
   $('#toggleAnalysisFilters').textContent=activeFilters.length?`▧ 筛选（${activeFilters.length}）`:'▧ 筛选';
   const matched=matchAnalysisHands(all,analysisFilters,safeCards);
   const activeGroup=analysis.tab==='hands'?analysis.group:null;
-  const cohort=activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
-  const review=analysis.tab==='hands'?analysisReview.select(cohort):null;
+  const reportJump=analysis.tab==='hands'?analysis.reportJump:null;
+  const cohort=reportJump?matched.filter(h=>h.id===reportJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
+  const review=analysis.tab==='hands'?analysisReview.select(cohort,!reportJump):null;
   const filtered=review?sortAnalysisHands(review.hands,analysisHandsSort):cohort;
   const cursor=handsCursor(filtered,analysis.active);
   // Derived cursor may temporarily point elsewhere (or nowhere). Only an explicit
@@ -1380,9 +1382,20 @@ function renderAnalysis(){
         if(reportLayout==='overview')view.append(btn('查看损失明细',()=>{reportLayout='detail';renderAnalysis();$('#analysis-report-layout-'+reportLayout)?.focus();}));
         else if(!errors.length)view.append(e('p','本筛选的已评分决策未观察到正的模型 EV 损失。','muted'));
         else view.append(e('p',`正损失决策 ${errors.length} 次，按损失从高到低最多显示 100 次。`,'muted'),
-          table(['手牌','英雄动作','模型 EV 损失'],errors.slice(0,100).map(x=>[
-            btn('#'+x.id,()=>{analysis.active=x.id;page('analyze','hands');$('#analysisDetailTitle')?.focus();}),
-            actionWord[x.action]??x.action,bb(x.loss)])));
+          table(['手牌','英雄动作','模型 EV 损失'],errors.slice(0,100).map((x,i)=>{
+            const rowId='analysisReportDecision-'+i;
+            const jump=btn('#'+x.id,()=>{
+              const source=filtered.find(h=>h.id===x.id);
+              if(!source)return;
+              analysis.reportJump={handId:x.id,rowId,previous:analysis.active,exact:Number.isInteger(x.step)};
+              analysis.active=x.id;
+              if(Number.isInteger(x.step))analysisReplaySteps.set(source,x.step);
+              page('analyze','hands','report-drilldown');$('#analysisDetailTitle')?.focus();
+            });
+            jump.id=rowId;
+            jump.setAttribute('aria-label',(Number.isInteger(x.step)?'回放决策：':'打开手牌：')+'#'+x.id+' · '+(actionWord[x.action]??x.action));
+            return [jump,actionWord[x.action]??x.action,bb(x.loss)];
+          })));
       }
     }
     replace('#analysisRows',group,scope,view);replace('#analysisDetail');return;
@@ -1400,7 +1413,7 @@ function renderAnalysis(){
   const onlyMarked=renderAnalysisReviewToggle('仅看待复盘',review.only,()=>{
     analysisReview.setOnly(!analysisReview.only());renderAnalysis();$('#analysisOnlyMarked').focus();
   });
-  onlyMarked.id='analysisOnlyMarked';onlyMarked.disabled=!all.length;
+  onlyMarked.id='analysisOnlyMarked';onlyMarked.disabled=!all.length||!!reportJump;onlyMarked.hidden=!!reportJump;
   const filterBar=flex('analysis-active-filters');
   filterBar.setAttribute('role','group');filterBar.setAttribute('aria-label','当前手牌筛选');
   for(const {field,label} of activeFilters){
@@ -1537,7 +1550,11 @@ function renderAnalysis(){
     view=flex('analysis-hands-empty',e('h3','没有符合条件的手牌'),e('p','清空筛选可返回当前导入批次。','muted'),
       btn('清除手牌筛选',()=>{resetAnalysisFilters();$('#analysisHandsCount').focus();}));
   }
-  replace('#analysisRows',...(groupNotice?[groupNotice]:[]),...(activeFilters.length?[filterBar]:[]),
+  const reportNotice=reportJump?flex('toolbar',e('span',reportJump.exact?'从 GTO 报告打开对应实录决策。':'从 GTO 报告打开手牌；无法核对确切实录步骤。'),btn('返回 GTO 报告',()=>{
+    analysis.active=reportJump.previous;page('analyze','reports');
+    ($('#'+reportJump.rowId)??$('#analysis-report-layout-'+reportLayout))?.focus();
+  })):null;
+  replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(groupNotice?[groupNotice]:[]),...(activeFilters.length?[filterBar]:[]),
     flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
     all.length?renderAnalysisReviewSummary(review):e('span'),
     ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);

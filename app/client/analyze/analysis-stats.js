@@ -308,9 +308,9 @@ export function createAnalysisReviewQueue(){
     toggle(id){if(marked.has(id))marked.delete(id);else marked.add(id);},
     only:()=>only,
     setOnly:value=>{only=Boolean(value);},
-    select(hands){
+    select(hands,applyOnly=true){
       const pending=marked.size?hands.filter(h=>marked.has(h.id)):[];
-      return {hands:only?pending:hands,pending:pending.length,total:marked.size,only};
+      return {hands:only&&applyOnly?pending:hands,pending:pending.length,total:marked.size,only:only&&applyOnly};
     },
     reset(){marked.clear();only=false;},
   };
@@ -336,6 +336,30 @@ export function renderAnalysisReviewSummary({pending,total,only}){
   return status;
 }
 
+// Scores are ordered but contain no index into the original timeline. Only map
+// a street when its entire scored hero sequence agrees with the recording.
+export function analysisScoredReplaySteps(hand){
+  const byStreet=new Map(), recorded=new Map(), result=new Map();
+  if(!hand.hero||!Array.isArray(hand.actions)||!Array.isArray(hand.analysis?.decisions))return result;
+  const heroActions=new Set(['check','call','bet','raise','fold']);
+  for(const [step,action] of hand.actions.entries()){
+    if(action.player!==hand.hero||!heroActions.has(action.type))continue;
+    if(!recorded.has(action.street))recorded.set(action.street,[]);
+    recorded.get(action.street).push([step,action.type]);
+  }
+  for(const [i,decision] of hand.analysis.decisions.entries()){
+    const street=decision.street??'river';
+    if(!byStreet.has(street))byStreet.set(street,[]);
+    byStreet.get(street).push([i,decision.action]);
+  }
+  for(const [street,scores] of byStreet){
+    const events=recorded.get(street)??[];
+    if(events.length!==scores.length||scores.some(([,action],i)=>action!==events[i][1]))continue;
+    scores.forEach(([index],i)=>result.set(index,events[i][0]));
+  }
+  return result;
+}
+
 // Coverage and denominators for this imported, filtered cohort; missing values are never zero.
 export function summarizeAnalysisGtoReport(hands){
   const report={count:hands.length,graded:0,unsupported:0,ungraded:0,
@@ -358,11 +382,12 @@ export function summarizeAnalysisGtoReport(hands){
       const seen=a.streetActions?.[row.street];
       if(Array.isArray(seen))row.observed+=seen.length;
     }
-    for(const d of graded&&Array.isArray(a.decisions)?a.decisions:[]){
+    const steps=graded?analysisScoredReplaySteps(hand):new Map();
+    for(const [index,d] of (graded&&Array.isArray(a.decisions)?a.decisions:[]).entries()){
       const street=d.street??'river', row=byStreet.get(street);
       if(!row||!Number.isFinite(d.loss))continue;
       row.scored++;row.lossBB=(row.lossBB??0)+d.loss;
-      if(d.loss>0)report.mistakes.push({id:hand.id,street,action:d.action,loss:d.loss});
+      if(d.loss>0)report.mistakes.push({id:hand.id,street,action:d.action,loss:d.loss,...(steps.has(index)?{step:steps.get(index)}:{})});
     }
   }
   report.reasons=[...reasons].sort((a,b)=>b[1]-a[1]);

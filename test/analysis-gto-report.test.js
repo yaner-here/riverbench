@@ -49,3 +49,36 @@ test('segmented report radios keep state in both controls and choose a genuine s
     else globalThis.document=old;
   }
 });
+
+test('positive report decisions retain the exact recorded occurrence, even after sorting by loss',()=>{
+  const hand={id:'r',hero:'Hero',actions:[
+    {street:'preflop',player:'Hero',type:'raise'},
+    {street:'turn',player:'Other',type:'bet'},
+    {street:'turn',player:'Hero',type:'call'},
+    {street:'river',player:'Other',type:'check'},
+    {street:'river',player:'Hero',type:'call'},
+    {street:'river',player:'Hero',type:'show'},
+    {street:'river',player:'Hero',type:'call'},
+  ],analysis:{status:'graded',decisions:[
+    {street:'turn',action:'call',loss:.5},
+    {street:'river',action:'call',loss:.2},
+    {street:'river',action:'call',loss:.8},
+  ]}};
+  expect(summarizeAnalysisGtoReport([hand]).mistakes.map(x=>x.step)).toEqual([6,2,4]);
+  const ambiguous={...hand,analysis:{...hand.analysis,decisions:hand.analysis.decisions.slice(0,2)}};
+  expect(summarizeAnalysisGtoReport([ambiguous]).mistakes.map(x=>x.step)).toEqual([2,undefined]);
+});
+
+test('synthetic bad call drills into the recorded hero call, not the preceding bet or the showdown',async()=>{
+  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const text=analyzerSample.text.replaceAll('As Kd','Qs Js').replace('Hero collected $12','Villain collected $12')
+    .replace('showed [Qs Js] and won ($12)','showed [Qs Js] and lost').replace('showed [Ah Qc] and lost','showed [Ah Qc] and won ($12)');
+  const [hand]=analyzeHistory({...analyzerSample,text,oop:'AhQc',ip:'QsJs',iterations:80}).hands;
+  const [loss]=summarizeAnalysisGtoReport([hand]).mistakes;
+  expect(loss).toMatchObject({action:'call',street:'river',loss:3,step:9});
+  expect(hand.actions[loss.step]).toMatchObject({player:'Hero',street:'river',type:'call'});
+  const {createAnalysisReviewQueue}=await import('../app/client/analyze/analysis-stats.js');
+  const queue=createAnalysisReviewQueue();queue.setOnly(true);
+  expect(queue.select([hand],false)).toMatchObject({hands:[hand],only:false});
+  expect(queue.select([hand])).toMatchObject({hands:[],only:true});
+});
