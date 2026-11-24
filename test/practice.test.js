@@ -478,6 +478,46 @@ test('Stats opens only its matching practice decisions and returns without distu
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 
+test('Stats action-row review intersects date and exact action, preserves siblings, and restores row focus',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
+  const key='rw-v02-drill-history',filterKey='rw-v02-drill-hands-filters';
+  const day=new Date(2026,10,25,12),otherDay=new Date(2026,10,24,12);
+  const record={run:'main',combo:'As Kd',node:'OOP',at:day.toISOString(),action:'跟注',
+    street:'river',board:'Qs Jd 3h 2c 4d',frequency:.5,loss:.25,model:'河牌 CFR'};
+  const records=[
+    {...record,street:'turn',board:'Qs Jd 3h 2c',loss:9,model:'摊牌权益启发式'},
+    record,
+    {...record,run:'same-date-fold',combo:'Ah Kc',action:'弃牌'},
+    {...record,run:'other-date-call',combo:'Ac Kh',at:otherDay.toISOString()},
+  ];
+  const storedFilters=JSON.stringify({search:'Ah Kc',street:'river',sort:'recent',result:'all'});
+  const mem=new Map([[key,JSON.stringify(records)],[filterKey,storedFilters]]);
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:()=>{throw Error('review must not write');}};
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  try{
+    const root=new Node('main'),ui=mountPractice(root,{api:()=>{throw Error('review must not solve');}});
+    const label='回看 河牌 · 跟注',button=()=>find(root,n=>n.attrs['aria-label']===label);
+    ui.open('stats');set(root,'统计日期','custom');
+    set(root,'开始日期','2026-11-25');set(root,'结束日期','2026-11-25');
+    expect(root.textContent).toContain('匹配 2 轮 · 3 个决策');
+    expect(button()).toBeDefined();
+    button().onclick();
+    expect(root.textContent).toContain('河牌 · 跟注，仅匹配该分组');
+    expect(root.textContent).toContain('1／2');
+    expect(root.textContent).not.toContain('Ah Kc');
+    expect(root.textContent).not.toContain('Ac Kh');
+    const timeline=find(root,n=>n.attrs['aria-label']==='本轮决策');
+    expect(timeline.children.map(x=>x.attrs['aria-pressed'])).toEqual(['false','true']);
+    timeline.children[0].onclick();
+    expect(find(root,n=>n.attrs['aria-label']==='本轮决策').children.map(x=>x.attrs['aria-pressed'])).toEqual(['true','false']);
+    press(root,'返回练习统计');
+    expect(button().focused).toBe(true);
+    expect(find(root,n=>n.textContent==='回看匹配决策').focused).not.toBe(true);
+    expect(find(root,n=>n.attrs['aria-label']==='开始日期').value).toBe('2026-11-25');
+    expect(mem.get(filterKey)).toBe(storedFilters);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('Hands persists scoped filters and opens real saved results without drawing a new hand',()=>{
   const oldDoc=globalThis.document, oldStorage=globalThis.localStorage, oldRandom=Math.random;
   const head=new Node('head'),key='rw-v02-drill-history';
