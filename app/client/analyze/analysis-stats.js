@@ -139,3 +139,26 @@ export function renderAnalysisCsvExport(hands){
   };
   return button;
 }
+
+// The review queue belongs to the active in-memory import, never to saved filters.
+export function createAnalysisReviewQueue(){
+  const marked=new Set();
+  let only=false;
+  return {
+    has:id=>marked.has(id),
+    toggle(id){if(marked.has(id))marked.delete(id);else marked.add(id);},
+    only:()=>only,
+    setOnly:value=>{only=Boolean(value);},
+    filter:hands=>only?hands.filter(h=>marked.has(h.id)):hands,
+    reset(){marked.clear();only=false;},
+  };
+}
+
+export function renderAnalysisReviewToggle(text,pressed,toggle){
+  const button=document.createElement('button');
+  button.type='button';
+  button.textContent=text;
+  button.setAttribute('aria-pressed',String(pressed));
+  button.onclick=toggle;
+  return button;
+}
