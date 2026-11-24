@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {analyzeHistory,analyzerSample} from '../src/analyzer.js';
 import {cards,cardText} from '../src/poker.js';
-import {analysisGroupHands,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '../app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisStatsMetrics,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '../app/client/analyze/analysis-stats.js';
 
 function storage(){
   const store=new Map();
@@ -121,4 +121,17 @@ test('Stats drilldown uses an exact bucket only within the saved Hands cohort',(
   expect(browser.values()[0]).toBe(persisted);
   expect(saved.activeName()).toBe('River callers');
   expect(find(hands,saved.active())).toEqual(match);
+});
+
+test('Stats cards preserve actual zero and missing model output after filtering',()=>{
+  const data=[
+    {id:'empty-net',analysis:{status:'graded',position:'IP',loss:2}},
+    {id:'zero-net',analysis:{status:'ungraded',position:'OOP',resultBB:0}},
+  ];
+  const filtered=find(data,{analysisPosition:'OOP'});
+  expect(analysisStatsMetrics(summarizeAnalysisStats(filtered),data.length,v=>v.toFixed(3)+' BB')).toEqual([
+    ['已匹配手牌','1','当前批次共 2 手'],
+    ['可核实实际净额','0.000 BB','1 手可核实结算'],
+    ['整手模型 EV 总损失','—','0 手有整手评分'],
+  ]);
 });

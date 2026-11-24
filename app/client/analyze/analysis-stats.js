@@ -293,3 +293,12 @@ export function analysisResultsAvailability(imported,matched,samples){
   if(!matched)return 'no-match';
   return samples?'available':'not-covered';
 }
+
+// Presentation uses a different denominator for each eligible metric.
+export function analysisStatsMetrics(stats,totalHands,formatBB){
+  return [
+    ['已匹配手牌',String(stats.matched),'当前批次共 '+totalHands+' 手'],
+    ['可核实实际净额',stats.netCount?formatBB(stats.netBB):'—',`${stats.netCount} 手可核实结算`],
+    ['整手模型 EV 总损失',stats.scoredCount?formatBB(stats.wholeLossBB):'—',`${stats.scoredCount} 手有整手评分`],
+  ];
+}
