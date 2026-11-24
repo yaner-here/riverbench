@@ -2,16 +2,19 @@
 type ImportRow={
   at:string; mode:string; count:number; graded:number|null; duplicates?:number; warnings:number;
 };
-type ImportData={
-  hands:readonly unknown[];
+export const analysisUploadStatuses={graded:'已评分',unsupported:'不支持评分',ungraded:'未评估'} as const;
+export type AnalysisUploadStatus=keyof typeof analysisUploadStatuses;
+type ImportData<T>={
+  hands:readonly T[];
   summary:{graded?:number;duplicateCount?:number};
   warnings?:readonly unknown[];
 };
 type ImportStore={read:()=>ImportRow[];write:(rows:ImportRow[])=>void;now?:()=>string};
-export function createAnalysisUploads({read,write,now=()=>new Date().toISOString()}:ImportStore){
+export function createAnalysisUploads<T extends {analysis?:{status?:string}}>({read,write,now=()=>new Date().toISOString()}:ImportStore){
   const rows=read();
   let current:ImportRow|null=null;
-  function record(data:ImportData,mode:string){
+  let currentHands:readonly T[]=[];
+  function record(data:ImportData<T>,mode:string){
     const row={
       at:now(), mode,
       count:data.hands.length,
@@ -19,7 +22,7 @@ export function createAnalysisUploads({read,write,now=()=>new Date().toISOString
       duplicates:data.summary.duplicateCount??0,
       warnings:data.warnings?.length??0,
     };
-    if(row.count>0)current=row;
+    if(row.count>0){current=row;currentHands=data.hands;}
     rows.unshift(row);
     if(rows.length>100)rows.splice(rows.at(-1)===current?-2:-1,1);
     write(rows);
@@ -28,6 +31,17 @@ export function createAnalysisUploads({read,write,now=()=>new Date().toISOString
   return {
     record,
     canOpen:(row:ImportRow)=>row===current,
+    counts:(row:ImportRow)=>{
+      if(row!==current)return null;
+      const counts={graded:0,unsupported:0,ungraded:0};
+      for(const h of currentHands){
+        const status=h.analysis?.status;
+        if(status==='graded'||status==='unsupported'||status==='ungraded')counts[status]++;
+      }
+      return counts;
+    },
+    hands:(row:ImportRow,status:AnalysisUploadStatus)=>
+      row===current?currentHands.filter(h=>h.analysis?.status===status):[],
     list:()=>rows.map(row=>({
       row,
       state:row===current?'current':row.count>0?'unavailable':'empty',

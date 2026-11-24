@@ -2,7 +2,7 @@ import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
-import {createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
+import {analysisUploadStatuses,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
@@ -1285,8 +1285,12 @@ function renderAnalysis(){
   $('#analyze').toggleAttribute('data-stats-view',analysis.tab==='stats');
   $('#analyzeTitle').textContent=analysis.tab==='hands'?'手牌':analysis.tab==='reports'?'GTO 报告':analysis.tab==='results'?'结果':analysis.tab==='stats'?'统计':'牌谱分析';
   if($('#analysisHandsSearch').value!==$('#analysisSearch').value)$('#analysisHandsSearch').value=$('#analysisSearch').value;
-  $('#toggleAnalysisFilters').hidden=onUploads;
-  if(onUploads)setAnalysisFiltersOpen(false);
+  const uploadJump=analysis.tab==='hands'&&analysis.uploadJump&&uploads.canOpen(analysis.uploadJump.row)?analysis.uploadJump:null;
+  const uploadStatus=uploadJump?.status??null;
+  $('#toggleAnalysisFilters').hidden=onUploads||!!uploadStatus;
+  $('.analysis-hands-search').hidden=!!uploadStatus;
+  $('.analysis-hands-filter-label').hidden=!!uploadStatus;
+  if(onUploads||uploadStatus)setAnalysisFiltersOpen(false);
   $('#analysisSavedPanel').hidden=analysis.tab!=='stats';
   const analysisFilters=readAnalysisFilters();
   const activeFilters=describeAnalysisFilters(analysisFilters);
@@ -1294,9 +1298,9 @@ function renderAnalysis(){
   const matched=matchAnalysisHands(all,analysisFilters,safeCards);
   const activeGroup=analysis.tab==='hands'?analysis.group:null;
   const reportJump=analysis.tab==='hands'?analysis.reportJump:null;
-  const uploadJump=analysis.tab==='hands'&&analysis.uploadJump&&uploads.canOpen(analysis.uploadJump.row)?analysis.uploadJump:null;
-  const cohort=reportJump?matched.filter(h=>h.id===reportJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
-  const review=analysis.tab==='hands'?analysisReview.select(cohort,!reportJump):null;
+  const scopedHands=!!(uploadStatus||reportJump);
+  const cohort=uploadStatus?uploads.hands(uploadJump.row,uploadStatus):reportJump?matched.filter(h=>h.id===reportJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
+  const review=analysis.tab==='hands'?analysisReview.select(cohort,!scopedHands):null;
   const filtered=review?sortAnalysisHands(review.hands,analysisHandsSort):cohort;
   const cursor=handsCursor(filtered,analysis.active);
   // Derived cursor may temporarily point elsewhere (or nowhere). Only an explicit
@@ -1320,14 +1324,26 @@ function renderAnalysis(){
       const time=new Date(x.at).toLocaleString();
       let control=state==='empty'?'无有效手牌':'需重新导入';
       if(state==='current'){
-        control=btn('查看当前手牌',()=>{
-          if(!uploads.canOpen(x))return;
-          analysis.uploadJump={row:x,view:uploadView,previous:analysis.active};
-          analysis.group=null;
-          page('analyze','hands','upload-drilldown');
-          $('#analysisHandsCount')?.focus();
-        });
-        control.id='analysisCurrentUpload';
+        const drill=(id,label,status=null)=>{
+          const button=btn(label,()=>{
+            if(!uploads.canOpen(x))return;
+            analysis.uploadJump={row:x,view:uploadView,previous:analysis.active,status,focus:id};
+            analysis.group=null;
+            page('analyze','hands','upload-drilldown');
+            $('#analysisHandsCount')?.focus();
+          });
+          button.id=id;return button;
+        };
+        const counts=uploads.counts(x);
+        const byStatus=flex('analysis-upload-statuses',
+          ...Object.entries(analysisUploadStatuses).map(([value,label])=>{
+            const button=drill('analysisUploadStatus-'+value,label+' '+counts[value]+' 手',value);
+            button.disabled=!counts[value];
+            return button;
+          }));
+        byStatus.setAttribute('role','group');
+        byStatus.setAttribute('aria-label','按当前批次的评估状态查看');
+        control=flex('analysis-upload-links',drill('analysisCurrentUpload','查看当前手牌'),byStatus);
       }
       return [time,x.mode,x.count,x.graded??'—',x.duplicates??'—',x.warnings,control];
     });
@@ -1340,7 +1356,7 @@ function renderAnalysis(){
     replace('#analysisRows',
       flex('analysis-upload-head',flex('analysis-upload-title',e('h2','导入记录'),tabs),open),
       flex('facts',e('span','来源：本机文件或文本'),e('span','记录批次 '+rowCount),e('span','当前可查看 '+activeCount)),
-      e('p','只保存时间和计数；替换当前导入或刷新页面后，旧记录不能打开。查看手牌时沿用当前筛选。','muted'),
+      e('p','只保存时间和计数；替换当前导入或刷新页面后，旧记录不能打开。查看当前手牌时沿用筛选；按评估状态查看整个批次，不改已选条件。','muted'),
       rows.length?table(['本机时间','方式','手数','已评估','批内重复','警告','查看手牌'],rows):empty);
     replace('#analysisDetail');return;
   }
@@ -1524,9 +1540,9 @@ function renderAnalysis(){
   const onlyMarked=renderAnalysisReviewToggle('仅看待复盘',review.only,()=>{
     analysisReview.setOnly(!analysisReview.only());renderAnalysis();$('#analysisOnlyMarked').focus();
   });
-  onlyMarked.id='analysisOnlyMarked';onlyMarked.disabled=!all.length||!!reportJump;onlyMarked.hidden=!!reportJump;
+  onlyMarked.id='analysisOnlyMarked';onlyMarked.disabled=!all.length||scopedHands;onlyMarked.hidden=scopedHands;
   let bulkControls=null;
-  if(all.length&&!reportJump){
+  if(all.length&&!scopedHands){
     const unmarked=cohort.length-review.pending,lastBulk=analysisReview.lastBulk();
     function redrawReview(target,message){
       renderAnalysis();
@@ -1699,14 +1715,15 @@ function renderAnalysis(){
   })):null;
   const uploadNotice=uploadJump?flex('toolbar',
     e('span','当前导入：'+uploadJump.row.mode+' · '+uploadJump.row.count+' 手 · '+new Date(uploadJump.row.at).toLocaleString()),
+    ...(uploadStatus?[e('span',analysisUploadStatuses[uploadStatus]+' · '+cohort.length+' 手；按当前批次查看，暂不应用手牌筛选。')]:[]),
     btn('返回导入记录',()=>{
       if(!uploads.canOpen(uploadJump.row))return;
       analysis.active=uploadJump.previous;
       uploadView=uploadJump.view;
       page('analyze','uploads');
-      ($('#analysisCurrentUpload')??$('#analysisUpload-'+uploadView))?.focus();
+      ($('#'+uploadJump.focus)??$('#analysisCurrentUpload')??$('#analysisUpload-'+uploadView))?.focus();
     })):null;
-  replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(uploadNotice?[uploadNotice]:[]),...(groupNotice?[groupNotice]:[]),...(activeFilters.length?[filterBar]:[]),
+  replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(uploadNotice?[uploadNotice]:[]),...(groupNotice?[groupNotice]:[]),...(!uploadStatus&&activeFilters.length?[filterBar]:[]),
     flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
     all.length?renderAnalysisReviewSummary(review):e('span'),...(bulkControls?[bulkControls]:[]),
     ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);

@@ -679,3 +679,6 @@
 }
 
 .study-draft-notice { margin: 8px 0 4px; padding: 7px 10px; border-inline-start: 3px solid #ddad58; background: #372b1b; color: #ffe5ba; overflow-wrap: anywhere; }
+.analysis-upload-links,.analysis-upload-statuses{display:flex;gap:5px;flex-wrap:wrap}
+.analysis-upload-links{flex-direction:column;align-items:flex-start}
+@media(max-width:600px){.analysis-upload-links button{min-height:44px}}

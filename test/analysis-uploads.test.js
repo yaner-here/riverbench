@@ -177,3 +177,29 @@ test('paste limit measures bytes rather than JavaScript character count',async()
   expect(analysisImportInput(fits).text).toBe(fits);
   expect(analysisImportInput(exceeds).error).toContain('1 MB');
 });
+
+test('current-batch status counts and drilldown are exact and never expose superseded or persisted hands',async()=>{
+  const {analyzerSample,analyzeHistory}=await import('../src/analyzer.js');
+  const {matchAnalysisHands}=await import('../app/client/analyze/analysis-stats.js');
+  const {connect,raw}=storage(),uploads=connect();
+  const sample=analyzerSample.text;
+  const malformedSettlement=sample.replace('#876543210','#876543211').replace('Total pot $12','Total pot $13');
+  const analyzed=analyzeHistory({...analyzerSample,text:[sample,malformedSettlement].join('\n')});
+  const batch=uploads.record(analyzed,'求解评估');
+  // A previously selected global status or search must not restrict the exact batch status.
+  expect(matchAnalysisHands(analyzed.hands,{analysisStatus:'graded',analysisSearch:'#876543210'})).toHaveLength(1);
+  expect(uploads.hands(batch,'unsupported').map(h=>String(h.id))).toEqual(['876543211']);
+  expect(uploads.hands(batch,'graded').map(h=>String(h.id))).toEqual(['876543210']);
+  expect(uploads.counts(batch)).toEqual({graded:1,unsupported:1,ungraded:0});
+  expect(uploads.hands(batch,'ungraded')).toEqual([]);
+  uploads.record(parseHistory('empty attempt'),'仅解析');
+  expect(uploads.counts(batch)).toEqual({graded:1,unsupported:1,ungraded:0});
+  const parsed=parseHistory(fixture(741));
+  const replaced=uploads.record({...parsed,hands:parsed.hands.map(h=>({...h,analysis:{status:'ungraded'}}))},'仅解析');
+  expect(uploads.counts(batch)).toBeNull();
+  expect(uploads.hands(batch,'graded')).toEqual([]);
+  expect(uploads.counts(replaced)).toEqual({graded:0,unsupported:0,ungraded:1});
+  expect(uploads.hands(replaced,'ungraded').map(h=>String(h.id))).toEqual(['741']);
+  expect(connect().counts(replaced)).toBeNull();
+  expect(raw()).not.toMatch(/876543210|876543211|741|PrivatePlayer|unsupported|ungraded/);
+});
