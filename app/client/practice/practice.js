@@ -21,6 +21,35 @@ const PRACTICE_STATS_CSS=`
 export const PRACTICE_CSS=`
 ${PRACTICE_STATS_CSS}
 .rw-p-layout{display:grid;grid-template-columns:210px minmax(0,1fr);gap:14px}.rw-p-sidebar,.rw-p-body{background:var(--panel,#1c2426);border:1px solid var(--edge,#354344);border-radius:12px;padding:18px;min-width:0}.rw-p-sidebar{display:grid;gap:8px;align-content:start}.rw-p-sidebar button,.rw-p-row button{white-space:nowrap}.rw-p-sidebar button{text-align:left}.rw-p-sidebar button[aria-pressed=true],.rw-p-row button.active{outline:1px solid #87cda4;background:#274237;color:#cef0d9}.rw-p-kicker{color:#9cd0b6;font-size:11px;font-weight:700;letter-spacing:.12em}.rw-p-body h2{margin:6px 0 10px}.rw-p-note{font-size:13px;color:var(--mute,#abbdbc)}.rw-p-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:10px 0}.rw-p-row label{font-size:12px}.rw-p-row label select{margin:0;display:block}.rw-p-warning{color:#ffd495}.rw-p-table{display:grid;place-items:center;gap:12px;min-height:255px;max-width:760px;margin:12px auto;background:radial-gradient(ellipse,#335c48,#18392f);border:7px solid #243a37;border-radius:30% / 24%;padding:22px 12px;text-align:center;box-shadow:inset 0 0 0 2px #6c948346}.rw-p-board{display:flex;justify-content:center;gap:6px;flex-wrap:wrap}.rw-p-card{padding:4px;display:inline-grid;place-items:center;background:#f3efe5;color:#26312d;font-weight:800;font-size:16px;border-radius:5px;min-width:34px;min-height:42px}.rw-p-card.red{color:#a62647}.rw-p-card.back{color:#b1cabc;background:#3a5b50}.rw-p-player{font-size:13px;font-weight:700;color:#e2f5e6}.rw-p-fact{font-size:12px;border-radius:6px;padding:4px 7px;background:#263735;color:#cbe4cf}.rw-p-summary{font-size:14px;border:1px solid #405d53;border-radius:8px;padding:9px 11px;margin:12px 0}.rw-p-grid{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:2px}.rw-p-grid button{padding:0;min-height:24px;aspect-ratio:1.4;font:700 clamp(8px,1vw,12px)/1 system-ui;border-radius:4px;text-align:center}.rw-p-grid button.rw-edited{box-shadow:inset 0 0 0 1px #deeaac}.rw-p-data{overflow:auto;max-height:420px}.rw-p-data table{width:100%;border-collapse:collapse;font-size:12px}.rw-p-data td,.rw-p-data th{border-bottom:1px solid var(--edge,#334544);padding:7px;text-align:left;white-space:nowrap}.rw-p-body button.rw-cta{background:#b0e88d;color:#17342a;font-weight:800}.rw-p-panel{border-top:1px solid var(--edge,#334544);padding-top:9px;margin-top:10px}@media(max-width:820px){.rw-p-layout{grid-template-columns:minmax(0,1fr)}.rw-p-sidebar{display:flex;flex-wrap:wrap}.rw-p-sidebar>.rw-p-kicker{flex-basis:100%}.rw-p-body{padding:10px}}
+/* Practice Hands: the filtered list remains mounted while the replay changes. */
+.rw-p-layout[data-practice-view=hands]{grid-template-columns:minmax(0,1fr);gap:8px}
+.rw-p-layout[data-practice-view=hands]>.rw-p-sidebar{display:flex;flex-wrap:wrap;padding:8px;gap:5px}
+.rw-p-layout[data-practice-view=hands]>.rw-p-sidebar button{white-space:normal}
+.rw-p-layout[data-practice-view=hands]>.rw-p-body{padding:8px;background:transparent;border:0}
+.rw-p-layout[data-practice-view=hands]>.rw-p-body>.rw-p-kicker{display:none}
+.rw-p-hands-heading h2{margin:0;min-height:32px}
+.rw-p-hands-filters{align-items:end;margin:6px 0}
+.rw-p-hands-filters label{min-width:0;max-width:100%}
+.rw-p-hands-filters input,.rw-p-hands-filters select{display:block;min-width:0;max-width:100%;margin:2px 0 0}
+@media(min-width:991px){
+  #practice:has(#classicPractice:not([hidden])>.rw-p-layout[data-practice-view=hands]){position:relative;padding-top:8px}
+  #practice:has(#classicPractice:not([hidden])>.rw-p-layout[data-practice-view=hands])>#practiceTools{position:absolute;inset:7px 0 auto auto;margin:0;z-index:1}
+  .rw-p-layout[data-practice-view=hands]>.rw-p-body{padding:6px 2px 8px}
+  .rw-p-hands-heading h2{margin-right:330px}
+}
+.rw-p-hands-work{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(300px,1fr);gap:10px;align-items:start}
+.rw-p-hands-work>section,.rw-p-hands-work>aside{padding:10px;min-width:0;background:var(--panel,#1c2426);border:1px solid var(--edge,#354344);border-radius:8px}
+.rw-p-hands-work :is(h3,p){margin-top:0}
+.rw-p-hands-work .rw-p-panel{margin:0;padding:0;border:0}
+.rw-p-hands-work .rw-p-table{min-height:205px}
+.rw-p-hands-work [aria-pressed=true]{background:#274237;color:#cef0d9}
+.rw-p-hands-list .rw-p-data{scrollbar-gutter:stable}
+.rw-p-hands-list .rw-p-data:focus-visible{outline:2px solid #87cda4;outline-offset:-2px}
+.rw-p-hands-empty{min-height:200px;display:grid;align-content:center;justify-items:start;padding:10px}
+.rw-p-hands-details-title,.rw-p-hands-list button{scroll-margin-top:94px}
+.rw-p-hands-details-title:focus-visible{outline:2px solid #87cda4;outline-offset:3px}
+.rw-p-hands-work button,.rw-p-hands-work h3{overflow-wrap:anywhere;white-space:normal}
+@media(max-width:850px){.rw-p-hands-work{grid-template-columns:minmax(0,1fr)}}
 /* Trainer layout uses a drill shelf and a centered setup card. Saved Hands
    keeps its existing replay felt and other Practice views keep their layout. */
 .rw-p-layout[data-practice-view=drill]{grid-template-columns:287px minmax(0,1fr);gap:7px;align-items:start}
@@ -937,14 +966,25 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     populate();
   }
   function renderHands(){
-    body.append(e('h2','Hands · 练习手牌'),e('p','按练习轮次回看手牌、当时的牌面和逐街决策。只包含本机训练数据，不是导入牌谱。','rw-p-note'));
+    const heading=e('header',null,'rw-p-hands-heading');
+    heading.append(e('h2','Practiced hands · 练习手牌'));body.append(heading);
     if(sessionReview){
       body.append(e('p','从训练记录打开：回看指定决策及同一轮的其他街道，不改变原有手牌筛选。','rw-p-note'),
         btn('恢复手牌筛选',()=>{sessionReview=null;activeHand=null;activeDecision=0;render();}));
     }
     const search=e('input');search.type='search';search.maxLength=150;search.placeholder='例如 AsKd、翻牌、跟注';search.value=handsFilters.search;search.setAttribute('aria-label','搜索练习手牌');
-    const list=e('div'), detail=e('section');
-    const row=e('div',null,'rw-p-row');
+    const list=e('section',null,'rw-p-hands-list'),detail=e('aside');
+    list.setAttribute('aria-label','练习手牌列表');
+    detail.setAttribute('aria-label','练习手牌回看');
+    const work=e('div',null,'rw-p-hands-work');work.append(list,detail);
+    const rowButtons=new Map();
+    let visibleHands=[];
+    function goTo(element){
+      element?.focus?.({preventScroll:true});
+      element?.scrollIntoView?.({block:'nearest',inline:'nearest'});
+    }
+    const row=e('div',null,'rw-p-row rw-p-hands-filters');
+    row.setAttribute('role','group');row.setAttribute('aria-label','练习手牌筛选');
     function applyFilter(key,value){
       handsFilters[key]=value;store(handsKey,handsFilters);activeHand=null;activeDecision=0;populate();
     }
@@ -953,7 +993,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
       wrap('结果',option(handsResultOptions,handsFilters.result,v=>applyFilter('result',v),'手牌结果')),
       wrap('排序',option(handsSortOptions,handsFilters.sort,v=>applyFilter('sort',v),'手牌排序')));
     if(!sessionReview)body.append(row);
-    body.append(e('p','CFR 损失与启发式差分开筛选和排序。回看保留整轮记录，并优先打开对应的决策。','rw-p-note'),list,detail);
+    body.append(work,e('p','只包含本机训练。CFR 损失与启发式差单独筛选和排序。','rw-p-note'));
     function populate(){
       const groups=sessionReview
         ?rankedHands(sessions,handsDefaults).flatMap(g=>{
@@ -963,21 +1003,56 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
         :rankedHands(sessions,handsFilters);
       const shown=groups.slice(0,100);
       if(!shown.some(g=>g.key===activeHand)){activeHand=shown[0]?.key??null;activeDecision=shown[0]?.focus??0;}
-      list.replaceChildren(e('p','筛选后 '+groups.length+' 手牌 · 按当前排序最多显示 100 手','rw-p-note'),
-        dataTable(['最近练习','手牌','匹配／总决策','覆盖街道','最大 CFR 损失','最大启发式差','操作'],shown.map(g=>{
-          const button=btn(g.key===activeHand?'正在回看':'回看',()=>{activeHand=g.key;activeDecision=g.focus;populate();},g.key===activeHand?'active':'');
-          button.setAttribute('aria-label','回看 '+g.combo);button.setAttribute('aria-pressed',String(g.key===activeHand));
-          return [g.recent.at?new Date(g.recent.at).toLocaleString():'—',g.combo,g.matches+'／'+g.decisions.length,[...new Set(g.decisions.map(d=>showStreet(d.street)))].join(' → '),ev(g.cfr),ev(g.approx),button];
-        })));
+      visibleHands=shown;
+      rowButtons.clear();
+      const count=e('p','筛选后 '+groups.length+' 手牌 · 按当前排序最多显示 100 手','rw-p-note');
+      count.setAttribute('role','status');
+      list.replaceChildren(count);
+      detail.hidden=!shown.length;
+      if(!shown.length){
+        detail.replaceChildren();
+        const empty=e('div',null,'rw-p-hands-empty');
+        empty.append(e('h3',sessions.length?'暂无符合条件的记录':'还没有已保存的练习手牌'));
+        if(sessions.length&&!sessionReview){
+          empty.append(e('p','可以调整或清空手牌筛选。','rw-p-note'),btn('清空手牌筛选',()=>{
+            handsFilters={...handsDefaults};store(handsKey,handsFilters);activeHand=null;activeDecision=0;render();
+            body.querySelector('[aria-label="搜索练习手牌"]')?.focus?.();
+          }));
+        }else if(!sessionReview){
+          empty.append(e('p','回答一道本机练习题后，才会出现可回看的记录。','rw-p-note'),btn('前往决策训练',()=>navigate('drill')));
+        }
+        list.append(empty);
+        return;
+      }
+      const table=dataTable(['最近练习','手牌','匹配／总决策','覆盖街道','最大 CFR 损失','最大启发式差','操作'],shown.map(g=>{
+        const button=btn('回看',()=>{
+          activeHand=g.key;activeDecision=g.focus;
+          for(const [key,b] of rowButtons) b.setAttribute('aria-pressed',String(key===activeHand));
+          goTo(renderReplay());
+        });
+        button.setAttribute('aria-label','回看 '+g.combo);
+        button.setAttribute('aria-pressed',String(g.key===activeHand));
+        rowButtons.set(g.key,button);
+        return [g.recent.at?new Date(g.recent.at).toLocaleString():'—',g.combo,g.matches+'／'+g.decisions.length,[...new Set(g.decisions.map(d=>showStreet(d.street)))].join(' → '),ev(g.cfr),ev(g.approx),button];
+      }));
+      table.tabIndex=0;table.setAttribute('role','region');table.setAttribute('aria-label','练习手牌表格，可横向滚动');
+      list.append(table);
+      renderReplay();
+    }
+    function renderReplay(focusDecision=false){
       detail.replaceChildren();
-      const selected=shown.find(g=>g.key===activeHand);
-      if(!selected)return;
+      const selected=visibleHands.find(g=>g.key===activeHand);
+      if(!selected)return null;
       const r=selected.decisions[activeDecision]??selected.decisions[0];
       const overview=e('div',null,'rw-p-panel');
-      overview.append(e('h3','回看 · '+selected.combo),e('p','每个按钮对应当时作答时看到的独立牌面和参考策略。','rw-p-note'));
+      const title=e('h3','回看 · '+selected.combo,'rw-p-hands-details-title');title.tabIndex=-1;
+      overview.append(title,btn('返回手牌列表',()=>goTo(rowButtons.get(selected.key))),e('p','每个按钮对应当时作答时看到的独立牌面和参考策略。','rw-p-note'));
       const timeline=e('div',null,'rw-p-row');
+      timeline.setAttribute('role','group');timeline.setAttribute('aria-label','本轮决策');
+      let pressed;
       selected.decisions.forEach((d,i)=>{
-        const b=btn(showStreet(d.street)+' · '+d.action,()=>{activeDecision=i;populate();},i===activeDecision?'active':'');
+        const b=btn(showStreet(d.street)+' · '+d.action,()=>{activeDecision=i;renderReplay(true);},i===activeDecision?'active':'');
+        if(i===activeDecision)pressed=b;
         b.setAttribute('aria-pressed',String(i===activeDecision));timeline.append(b);
       });
       if(r.drill)overview.append(e('p','当时的预设：'+r.drill.name+' · '+showStreet(r.drill.street)+' · '+(r.drill.feedback==='manual'?'手动揭示':'立即反馈'),'rw-p-note'));
@@ -1000,6 +1075,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
         overview.append(restore,feedbackNode);
       }else overview.append(e('p','此记录未保存可恢复的原 Study 节点。','rw-p-note'));
       detail.append(overview);
+      if(focusDecision)goTo(pressed);
+      return title;
     }
     search.oninput=()=>applyFilter('search',search.value.slice(0,150));
     populate();
@@ -1093,7 +1170,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   function render(){
     if(mode!==renderedMode){
       // Put the active task first in DOM/keyboard order on narrow screens.
-      shell.replaceChildren(...(['drill','sessions','range','stats'].includes(mode)?[body,sidebar]:[sidebar,body]));
+      shell.replaceChildren(...(['drill','sessions','range','stats','hands'].includes(mode)?[body,sidebar]:[sidebar,body]));
       renderedMode=mode;
     }
     shell.setAttribute('data-practice-view',mode);
