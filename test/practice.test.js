@@ -9,11 +9,11 @@ import {join} from 'node:path';
 const source=(await Bun.file(new URL('../app/client/practice/practice.js',import.meta.url)).text())
   .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href));
 const temp=await mkdtemp(join(tmpdir(),'river-workbench-practice-'));
-let makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice;
+let makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,readRiverStudyOrigin,resolveRiverStudyNode;
 try {
   const moduleFile=join(temp,'practice.mjs');
   await Bun.write(moduleFile,source);
-  ({makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice}=await import(moduleFile));
+  ({makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,readRiverStudyOrigin,resolveRiverStudyNode}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
 }
@@ -259,5 +259,63 @@ test('Sessions opens the exact saved decision, preserving the full round and ord
     all(root,n=>n.tag==='button'&&n.textContent==='回看此决策')[2].onclick();
     expect(root.textContent).toContain('回看 · Ac Ks');
     expect(root.textContent).not.toContain('翻牌 · 过牌');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+test('custom river Study training reuses the exact solution and Hands restores only a compatible public recipe after reload',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),history='rw-v02-drill-history',storage=new Map();
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+  const config={street:'river',board:'9c 8s 7h 3d 2c',position:'CO',pot:12.5,stack:33,bet:6.25,iterations:37,oop:'AsAc QhQc:0.4',ip:'JsJc KhKc:0.8',lock:null};
+  const source=solve(config),node=source.nodes.find(n=>n.id==='ipFacingBet');
+  const other={...config,board:'Ts 8s 7h 3d 2c',pot:24,ip:'ThTc'};
+  let study={street:'river',result:source,config:{...config,privateRunout:'Qc',opponentCards:'KsKc'},node};
+  let restored=null,failVersion=true;
+  const boot=()=>{
+    const root=new Node('main');
+    const ui=mountPractice(root,{getStudy:()=>study,api:async()=>{throw Error('study training and replay should not solve');},onRestoreStudy:async origin=>{
+      const result=solve(origin.config);
+      const current=resolveRiverStudyNode(origin,{...result,version:failVersion?'river-cfr-99':result.version});
+      if(!current)throw Error('版本不匹配');
+      restored={origin,current};
+    }});
+    return {root,ui};
+  };
+  try{
+    let {root,ui}=boot();
+    await ui.fromStudy({start:true,exact:true});
+    expect(root.textContent).toContain('Study 自定义河牌');
+    expect(root.textContent).toContain('你的手牌 · IP 面对下注');
+    study={street:'river',config:other,result:solve(other),node:'oop'};
+    await press(root,'重新抽题');
+    press(root,'跟注');
+    const record=JSON.parse(storage.get(history))[0];
+    const origin={kind:'classic-custom-river-v1',version:source.version,nodeId:'ipFacingBet',config};
+    expect(record.studyOrigin).toEqual(origin);
+    const savedHand=node.hands.find(h=>h.combo===record.combo);
+    expect(savedHand).toBeDefined();
+    expect(record.actions.map(a=>a.value)).toEqual(gradePracticeChoice(node,savedHand,1).options.map(a=>a.value));
+    expect(storage.get(history)).not.toContain('privateRunout');
+    expect(storage.get(history)).not.toContain('opponentCards');
+    ({root,ui}=boot());ui.open('hands');
+    const before=storage.get(history);
+    await press(root,'回到原 Study 节点');
+    expect(root.textContent).toContain('版本不匹配');
+    expect(restored).toBeNull();
+    failVersion=false;
+    await press(root,'回到原 Study 节点');
+    expect(restored.origin).toEqual(origin);
+    expect(restored.current.id).toBe('ipFacingBet');
+    expect(storage.get(history)).toBe(before);
+    for(const invalid of [{...config,lock:{node:'oop',freq:0.3}},{...config,board:'9c 8s 7h 3d 9c'}]){
+      expect(readRiverStudyOrigin({...origin,config:invalid})).toBeNull();
+    }
+    expect(resolveRiverStudyNode(origin,solve(other))).toBeNull();
+    expect(resolveRiverStudyNode(origin,{...source,nodes:source.nodes.filter(n=>n.id!=='ipFacingBet')})).toBeNull();
+    storage.set(history,JSON.stringify([{...record,studyOrigin:undefined}]));
+    ({root,ui}=boot());ui.open('hands');
+    expect(root.textContent).toContain('此记录未保存可恢复的原 Study 节点');
+    expect(root.textContent).not.toContain('回到原 Study 节点');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
