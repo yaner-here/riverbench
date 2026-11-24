@@ -469,7 +469,7 @@ export function localReportRows(
   snapshots: LocalReportSnapshot[],
   street: string,
   nodeId: string,
-  filter: { board?: string; bet?: number | null } = {},
+  filter: { board?: string; bet?: number | null; pot?: number | null; configuration?: ReportConfiguration | null } = {},
 ) {
   const scoped = snapshots.flatMap(snapshot => {
     if (snapshot?.street !== street || typeof snapshot.board !== 'string' ||
@@ -486,6 +486,8 @@ export function localReportRows(
   const phrase=normalize(filter.board ?? '');
   const matching=scoped.filter(row =>
     (filter.bet == null || row.bet === filter.bet) &&
+    (filter.pot == null || row.pot === filter.pot) &&
+    (filter.configuration == null || reportConfiguration(row) === filter.configuration) &&
     (!phrase || normalize(row.board || '翻前').includes(phrase)),
   ).reverse();
   return {
@@ -494,4 +496,38 @@ export function localReportRows(
     rows: matching,
     mean: matching.length ? matching.reduce((sum,row)=>sum+row.frequency,0)/matching.length : null,
   };
+}
+
+type ReportRow = ReturnType<typeof localReportRows>['rows'][number];
+type ReportConfiguration = 'locked' | 'unlocked' | 'unverified';
+
+function reportConfiguration(row: {origin: ReturnType<typeof reportOrigin>; locked: boolean}): ReportConfiguration {
+  return row.origin ? row.locked ? 'locked' : 'unlocked' : 'unverified';
+}
+
+// Group configurations without assuming the same board means the same sample.
+export function localReportGroups(rows: readonly ReportRow[], street: string) {
+  const groups = new Map<string, {
+    pot: number; bet: number; configuration: ReportConfiguration;
+    boards: Set<string>; sum: number; count: number;
+  }>();
+  for (const row of rows) {
+    const configuration = reportConfiguration(row);
+    const key = JSON.stringify([row.pot, row.bet, configuration]);
+    const g = groups.get(key) ?? {
+      pot: row.pot, bet: row.bet, configuration, boards: new Set<string>(), sum: 0, count: 0,
+    };
+    groups.set(key, g);
+    const board = row.board.trim().toLowerCase().split(/\s+/);
+    if (board.length === reportBoardSize[street] && board.length >= 3 && new Set(board).size === board.length
+      && board.every(c => /^[2-9tjqka][cdhs]$/.test(c))) {
+      // Flop cards are unordered; turn/river order is part of the public trace.
+      g.boards.add([...board.slice(0,3).sort(),...board.slice(3)].join(' '));
+    }
+    g.sum += row.frequency;
+    g.count++;
+  }
+  return [...groups.values()]
+    .map(({boards,sum,...group}) => ({...group,boardCount:boards.size,mean:sum/group.count}))
+    .sort((a,b) => a.pot-b.pot || a.bet-b.bet || a.configuration.localeCompare(b.configuration));
 }

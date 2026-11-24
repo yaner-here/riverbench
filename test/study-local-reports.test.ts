@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {localReportRows,reportOrigin} from '../app/client/study/tree-study';
+import {localReportGroups,localReportRows,reportOrigin} from '../app/client/study/tree-study';
 
 const snapshots=[
   {street:'flop',board:'As Kd 7c',pot:10,bet:2,locked:true,nodes:[{id:'r',frequency:0}]},
@@ -83,4 +83,32 @@ test('report row click uses the archived configuration, restores focus and refus
   cancelled.navigate();
   cancelled.deferred[0].resolve({nodes:[{id:'ipAfterCheck'}]});await wait;
   expect(cancelled.calls).toEqual([]);
+});
+
+
+test('groups only the active cohort, separates unverified lock state, and counts board paths without double-counting flop permutations',()=>{
+  const make=(cfg:typeof exact,frequency:number)=>({...source,board:cfg.board,pot:cfg.pot,bet:cfg.bet,key:JSON.stringify(cfg),nodes:[{id:'ipAfterCheck',frequency}]});
+  const duplicateBoard=make({...exact,board:'7c As Kd Td 2s',stack:60},0);
+  const alternatePath=make({...exact,board:'As Kd 7c 2s Td'},1);
+  const otherPot=make({...exact,pot:22},.9);
+  const unlocked={...make(exact,.7),locked:false,key:JSON.stringify({...exact,lock:null})};
+  const legacy={...make(exact,.2),mode:undefined,locked:false};
+  const invalid=make({...exact,board:'As As Kd Td 2s'},.8);
+  const records=[source,duplicateBoard,alternatePath,otherPot,unlocked,legacy,invalid];
+  const {rows}=localReportRows(records,'river','ipAfterCheck');
+  const groups=localReportGroups(rows,'river');
+  expect(groups).toEqual([
+    {pot:11,bet:7,configuration:'locked',count:3,boardCount:2,mean:(1+.35)/3},
+    {pot:11,bet:7,configuration:'unlocked',count:1,boardCount:1,mean:.7},
+    {pot:11,bet:7,configuration:'unverified',count:2,boardCount:1,mean:.5},
+    {pot:22,bet:7,configuration:'locked',count:1,boardCount:1,mean:.9},
+  ]);
+  for(const g of groups){
+    const detail=localReportRows(records,'river','ipAfterCheck',g);
+    expect(detail.rows.length).toBe(g.count);
+    expect(detail.mean).toBe(g.mean);
+  }
+  const constrained=localReportRows(records,'river','ipAfterCheck',{...groups[0],board:'as kd 7c 2s td'});
+  expect(constrained.rows.map(r=>r.frequency)).toEqual([1]);
+  expect(localReportGroups(constrained.rows,'river')[0]?.boardCount).toBe(1);
 });

@@ -5,7 +5,7 @@ import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,desc
 import {createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
-import {classicComboActions,enableMatrixKeyboard,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
+import {classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {classicTableState} from '/assets/app/client/study/study-table.js';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
@@ -405,7 +405,8 @@ function studyMatrix(n,variant){
   weight.onchange=()=>study.weight=Number(weight.value);weight.setAttribute('aria-label','写入范围权重');
   return flex('',flex('matrix-controls',e('span','范围编辑 · 数字为现存组合数，着色深度为权重'),flex('toolbar',chooser,weight)),box);
 }
-const reportFilters={board:'',bet:null,display:'table'};
+const reportFilters={board:'',bet:null,pot:null,configuration:null,display:'table'};
+const reportConfigLabels={locked:'节点锁',unlocked:'未锁',unverified:'原配置未核实'};
 let reopenSequence=0, reopeningButton=null;
 async function reopenReport(origin,button,notice){
   const nav=navEpoch, token=run, seq=++reopenSequence, {cfg,mode,nodeId,key}=origin;
@@ -442,7 +443,7 @@ async function reopenReport(origin,button,notice){
 
 function reportPane(n){
   const initial=localReportRows(stored,study.street,n.id);
-  if(!initial.sizes.includes(reportFilters.bet))reportFilters.bet=null;
+  if(!initial.sizes.includes(reportFilters.bet)){reportFilters.bet=null;reportFilters.pot=null;reportFilters.configuration=null;}
   const board=e('input');board.type='search';board.value=reportFilters.board;board.placeholder='如 As Kd';board.setAttribute('aria-label','报告牌面筛选');
   const bet=e('select');bet.setAttribute('aria-label','报告下注尺寸');
   for(const value of ['',...initial.sizes]){
@@ -461,13 +462,20 @@ function reportPane(n){
   }
   const modes=flex('study-report-mode');
   modes.setAttribute('role','group');modes.setAttribute('aria-label','报告显示方式');
-  const options=['table','chart'].map((mode,i)=>btn(['表格','图表'][i],()=>{reportFilters.display=mode;refresh();}));
+  const displays=[['table','表格'],['chart','图表'],['groups','分组']];
+  const options=displays.map(([mode,label])=>btn(label,()=>{reportFilters.display=mode;refresh();}));
   modes.append(...options);
-  const reset=btn('清除筛选',()=>{reportFilters.board='';reportFilters.bet=null;board.value='';bet.value='';refresh();board.focus();});
+  const clearGroup=()=>{reportFilters.pot=null;reportFilters.configuration=null;};
+  const clearOnlyGroup=btn('移除分组筛选',()=>{clearGroup();refresh();bet.focus();});
+  const groupFilter=e('p',null,'study-report-group-filter');
+  const groupFilterRow=flex('study-report-controls',groupFilter,clearOnlyGroup);
+  const reset=btn('清除筛选',()=>{reportFilters.board='';reportFilters.bet=null;clearGroup();board.value='';bet.value='';refresh();board.focus();});
   board.oninput=()=>{reportFilters.board=board.value;refresh();};
-  bet.onchange=()=>{reportFilters.bet=bet.value===''?null:Number(bet.value);refresh();};
+  bet.onchange=()=>{reportFilters.bet=bet.value===''?null:Number(bet.value);clearGroup();refresh();};
   function refresh(){
-    for(const [i,control] of options.entries())aria(control,reportFilters.display===['table','chart'][i]);
+    for(const [i,control] of options.entries())aria(control,reportFilters.display===displays[i][0]);
+    groupFilterRow.hidden=reportFilters.configuration===null;
+    groupFilter.textContent=groupFilterRow.hidden?'':'当前分组：底池 '+reportFilters.pot+' BB · '+reportConfigLabels[reportFilters.configuration];
     const {rows,mean,count}=localReportRows(stored,study.street,n.id,reportFilters);
     summary.textContent=rows.length+' / '+count+' 条 · 等权平均 '+pct(mean);
     reset.disabled=!reportFilters.board&&reportFilters.bet===null;
@@ -476,8 +484,22 @@ function reportPane(n){
       shown.append(e('p',count?'没有符合当前筛选的本地记录。可清除筛选后查看全部。':'当前街道和动作节点尚无可统计的本地记录。先回到策略界面打开局面。','study-report-empty'));
       return;
     }
+    if(reportFilters.display==='groups'){
+      const grouped=localReportGroups(rows,study.street).map(g=>{
+        const open=btn('查看记录',()=>{
+          Object.assign(reportFilters,{bet:g.bet,pot:g.pot,configuration:g.configuration,display:'table'});
+          bet.value=String(g.bet);refresh();
+          (shown.querySelector('button')??clearOnlyGroup).focus();
+        });
+        open.setAttribute('aria-label','查看记录：底池 '+g.pot+' BB，下注 '+g.bet+' BB，'+reportConfigLabels[g.configuration]);
+        return [g.pot,g.bet,reportConfigLabels[g.configuration],g.count,study.street==='preflop'?'—':g.boardCount,pct(g.mean),open];
+      });
+      shown.append(e('p','按起始底池、配置的下注尺寸及锁定状态分组。样本数和不同公共牌路径分别计数；不保证组内范围相同，不能用各组均值判断下注尺寸的因果效果。','muted'),
+        table(['底池 (BB)','下注 (BB)','原配置','记录','不同牌面路径',n.actions[1]+'等权平均','打开'],grouped));
+      return;
+    }
     if(reportFilters.display==='table'){
-      shown.append(table(['牌面','底池 / 下注 BB',n.actions[1],'NashConv','配置','打开'],rows.map(r=>[r.board||'翻前',r.pot+' / '+r.bet,pct(r.frequency),bb(r.nashConv),r.locked?'节点锁':'未锁',reopenButton(r)])));
+      shown.append(table(['牌面','底池 / 下注 BB',n.actions[1],'NashConv','配置','打开'],rows.map(r=>[r.board||'翻前',r.pot+' / '+r.bet,pct(r.frequency),bb(r.nashConv),reportConfigLabels[r.origin?(r.locked?'locked':'unlocked'):'unverified'],reopenButton(r)])));
       return;
     }
     const chart=e('ol',null,'study-report-chart');
@@ -492,7 +514,7 @@ function reportPane(n){
   refresh();
   return flex('study-report',
     flex('study-report-head',flex('',e('p','STUDY / REPORTS','eyebrow'),e('h2','局面报告'),e('p',streetLabel[study.street]+' · '+n.title,'muted')),modes),
-    flex('study-report-controls',board,bet,reset),summary,reopenStatus,shown,
+    flex('study-report-controls',board,bet,reset),groupFilterRow,summary,reopenStatus,shown,
     e('p','只统计当前浏览器访问过的同一街道、同一节点，按记录等权平均；不是全牌面或发牌概率加权报告。','muted'));
 }
 function breakdown(n){

@@ -384,6 +384,8 @@
 }
 .study-report-head h2, .study-report-head p, .study-report-count { margin: 0; }
 .study-report-controls { justify-content: flex-start; }
+.study-report-controls[hidden] { display: none; }
+.study-report-group-filter { margin: 0; }
 .study-report-controls > :is(input, select) { width: min(100%, 12rem); margin: 0; }
 .study-report-mode { display: flex; gap: 4px; }
 .study-report-mode [aria-pressed=true] { border-color: #52715f; background: #23372e; color: var(--mint); }
@@ -395,6 +397,7 @@
 .study-report-chart > li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) auto minmax(0,auto); align-items: center; gap: 8px; font-size: 11px; }
 .study-report-chart > li > span:first-child { overflow-wrap: anywhere; }
 @media(max-width:520px){.study-report-chart > li { grid-template-columns: minmax(0,1fr) minmax(0,1fr) auto; } .study-report-chart > li > :last-child { grid-column: 1 / -1; justify-self: start; min-height: 44px; }}
+@media(max-width:600px){.study-report :is(input,select,button){min-height:44px}}
 .study-report-bar { height: 8px; overflow: hidden; background: var(--elev); border-radius: 2px; }
 .study-report-bar > i { display: block; height: 100%; background: var(--mint); }
 /* Analyze GTO Reports, not the Study aggregate reports. */
