@@ -371,6 +371,12 @@ function parseTrainerBoard(value,street){
   if(board.length!==n)throw Error(showStreet(street)+'必须输入恰好 '+n+' 张公共牌。');
   return board.map(i=>deck[i]).join(' ');
 }
+function parseTrainerHero(value){
+  if(value.length>24)throw Error('指定手牌过长。');
+  const hole=cards(value);
+  if(hole.length!==2)throw Error('指定手牌必须是两张不同的具体牌，例如 As Kd。');
+  return hole.map(i=>deck[i]).join('');
+}
 export function makePracticeBoard(board,targetStreet,combo='',rand=Math.random){
   const known=cards(board),hole=cards(combo),n=nCards[targetStreet];
   if(n===undefined)throw Error('未知街道。');
@@ -901,7 +907,7 @@ function drillSnapshot({tags,...recipe}){return structuredClone(recipe);}
 export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key],trainingRoll=rollPracticeRng}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
-  let run=null,streetPreference=false,showRng=readPracticeRng(),trainerBoard='';
+  let run=null,streetPreference=false,showRng=readPracticeRng(),trainerBoard='',trainerHero='';
   let sessionStreet='all',sessionDate='all',sessionSort='recent',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null;
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,sessionReviewFocus=false,sessionReturn=null,sessionReturning=false,treeContext=null,studyContext=null,presetDraft=null;
@@ -927,22 +933,24 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const prior=question;
     const base=advance?prior.config:preset?.config??currentOptions().base;
     const fixed=!advance&&!preset&&trainerBoard.trim();
+    const fixedHero=!advance&&!preset&&trainerHero.trim();
     const sameStudy=currentOptions().st.street===target;
     const targetNode=advance?(prior.node.id.startsWith('ip')?'ipAfterCheck':'oop'):nodeID;
     ++epoch;const token=epoch;busy=true;error='';
-    if(fixed)question=null;
+    if(fixed||fixedHero)question=null;
     render();
     try{
-      const cfg=configFor(fixed?{...base,board:parseTrainerBoard(fixed,target),lock:null}:base,target,advance?prior.hand.combo:'',!advance&&!fixed&&!sameStudy&&!preset);
+      const required=advance?prior.hand.combo:fixedHero?parseTrainerHero(fixedHero):'';
+      const cfg=configFor(fixed?{...base,board:parseTrainerBoard(fixed,target),lock:null}:base,target,required,!advance&&!fixed&&!sameStudy&&!preset);
       const source=await api(target==='river'?'solve':'study',target==='river'?cfg:{...cfg,street:target});
       if(token!==epoch)return;
       const node=pickNode(source,targetNode);
       if(!node)throw Error('该决策节点不受这个模型支持。');
-      const hand=advance?node.hands.find(h=>h.reach>0&&comboMatch(h.combo,prior.hand.combo)):weighted(node.hands);
-      if(!hand)throw Error(advance?'该手牌没有出现在下一街此节点的有效范围中。':'该节点没有正权重的可训练组合。');
+      const hand=advance?node.hands.find(h=>h.reach>0&&comboMatch(h.combo,required)):weighted(required?node.hands.filter(h=>h.reach>0&&comboMatch(h.combo,required)):node.hands);
+      if(!hand)throw Error(advance?'该手牌没有出现在下一街此节点的有效范围中。':fixedHero?'指定手牌不在此决策节点的有效范围中。':'该节点没有正权重的可训练组合。');
       if(!advance)run=globalThis.crypto?.randomUUID?.()??String(Date.now());
-      question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed};
-      if(advance){street=target;nodeID=targetNode;trainerBoard='';}
+      question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed,customHero:advance?prior.customHero:!!fixedHero};
+      if(advance){street=target;nodeID=targetNode;trainerBoard=trainerHero='';}
     }catch(err){if(token===epoch)error=err.message;}
     finally{if(token===epoch){busy=false;render();}}
   }
@@ -981,14 +989,14 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     render();
   }
   function clearQuestion(){++epoch;busy=false;question=null;error='';}
-  function setStreet(value){treeContext=studyContext=null;streetPreference=true;street=value;trainerBoard='';clearQuestion();render();}
+  function setStreet(value){treeContext=studyContext=null;streetPreference=true;street=value;trainerBoard=trainerHero='';clearQuestion();render();}
   function setNode(value){treeContext=studyContext=null;nodeID=value;clearQuestion();render();}
   function usePreset(p){
     if(!drillId(p)){
       const identified={...p,id:newDrillId()};
       if(updatePresets(presets.map(x=>x===p?identified:x)))p=identified;
     }
-    treeContext=studyContext=null;trainerBoard='';preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();navigate('drill');
+    treeContext=studyContext=null;trainerBoard=trainerHero='';preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();navigate('drill');
   }
   function renderShelf(){
     const shelf=e('section',null,'rw-p-shelf');shelf.setAttribute('aria-label','训练预设');
@@ -1037,8 +1045,9 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     rng.onchange=()=>{showRng=rng.checked;store(practiceRngKey,showRng);renderRoll();};
     renderRoll();extra.append(rngToggle);
     options.append(e('summary','All settings · 全部设置'),extra,rngHelp);
-    const customBoardAvailable=!preset&&!treeContext&&!studyContext&&nCards[street]>0;
-    const saveSetupAllowed=()=>!busy&&!trainerBoard.trim()&&!q?.customBoard;
+    const customHeroAvailable=!preset&&!treeContext&&!studyContext;
+    const customBoardAvailable=customHeroAvailable&&nCards[street]>0;
+    const saveSetupAllowed=()=>!busy&&!trainerBoard.trim()&&!trainerHero.trim()&&!q?.customBoard&&!q?.customHero;
     let saveSetup;
     if(customBoardAvailable){
       const input=e('input');input.type='text';input.value=trainerBoard;input.maxLength=80;
@@ -1052,6 +1061,17 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       input.oninput=()=>{trainerBoard=input.value;streetPreference=true;if(saveSetup)saveSetup.disabled=!saveSetupAllowed();};
       options.append(field,hint);
     }
+    if(customHeroAvailable){
+      const input=e('input');input.type='text';input.value=trainerHero;input.maxLength=24;
+      input.autocomplete='off';input.spellcheck=false;input.disabled=busy;input.placeholder='As Kd';
+      input.setAttribute('aria-label','指定手牌');input.setAttribute('aria-describedby','trainer-hero-help');
+      const field=wrap('指定手牌（可选）',input);field.className='rw-p-trainer-board';
+      const hint=e('p','输入两张具体的牌，留空按当前范围随机抽取。指定手牌必须在本节点可达，不改变模型或评分。','rw-p-note');
+      hint.id='trainer-hero-help';
+      input.oninput=()=>{trainerHero=input.value;streetPreference=true;if(saveSetup)saveSetup.disabled=!saveSetupAllowed();};
+      options.append(field,hint);
+    }
+    if(!customHeroAvailable)options.append(e('p','此题源沿用预设或原求解，不能另行指定手牌。','rw-p-note'));
     if(treeContext)configPanel.append(e('p','当前题源：'+(treeContext.origin?.kind==='custom-turn-river-v1'?'转河联合求解':'自定义河牌下注树')+' / '+(treeContext.node?.title??'无效节点')+(treeContext.origin?' / '+treeContext.origin.nodeId:'')+'。按重新抽题会留在同一节点。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(studyContext)configPanel.append(e('p','当前题源：Study 自定义河牌 / '+studyContext.node.title+'。重新抽题仍使用原解。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(preset)configPanel.append(e('p','已加载训练预设：'+preset.name,'rw-p-note'));
@@ -1094,7 +1114,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(!treeContext&&!studyContext){
       saveSetup=btn('保存当前训练设置',()=>{createPreset({renderNow:false});navigate('presets');});
       saveSetup.disabled=!saveSetupAllowed();actions.append(saveSetup);
-      if(customBoardAvailable||q?.customBoard)actions.append(e('p','指定公共牌仅用于当次练习。要保存常规设置，请清空后重新抽题。','rw-p-note'));
+      if(customHeroAvailable||q?.customBoard||q?.customHero)actions.append(e('p','指定公共牌或手牌仅用于当前练习。要保存常规设置，请清空后重新抽题。','rw-p-note'));
     }
     stage.append(options,actions);
     arena.append(configPanel,stage);body.append(arena);
@@ -1390,7 +1410,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     }
     if(returnFocus)targetFocus.focus?.();
     else if(studioHeading&&!presetDraft&&!drillImport)studioHeading.focus?.();
-    if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{treeContext=studyContext=null;preset=null;trainerBoard='';streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}navigate('drill');}));
+    if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{treeContext=studyContext=null;preset=null;trainerBoard=trainerHero='';streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}navigate('drill');}));
   }
   function renderSessions(){
     const title=e('h2','训练记录');title.tabIndex=-1;
@@ -1903,7 +1923,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(mode==='play')renderPlay();else if(mode==='drill')renderDrill();else if(mode==='presets')renderPresets();else if(mode==='sessions')renderSessions();else if(mode==='stats')renderStats();else if(mode==='hands')renderHands();else renderRange();
   }
   function fromStudy({start=false,exact=false}={}){
-    const c=currentOptions();treeContext=studyContext=null;preset=null;trainerBoard='';streetPreference=false;clearQuestion();
+    const c=currentOptions();treeContext=studyContext=null;preset=null;trainerBoard=trainerHero='';streetPreference=false;clearQuestion();
     if(c.st.street){street=c.st.street;nodeID=c.sid??'oop';}
     if(exact){
       const origin=readRiverStudyOrigin({kind:'classic-custom-river-v1',version:c.studyResult?.version,nodeId:c.sid,config:c.st.config});
@@ -1917,9 +1937,9 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   return {
     sync(){const c=currentOptions();if(!question&&!treeContext&&!studyContext&&!preset&&!busy&&!streetPreference&&c.st.street){street=c.st.street;nodeID=c.sid??'oop';}render();},
     fromStudy,
-    fromTree({node,solution}){studyContext=null;preset=null;trainerBoard='';clearQuestion();street='river';treeContext={node:normalizePracticeTree(node),solution,origin:captureRiverTreeOrigin(node,solution)};open('drill');drawTree();},
+    fromTree({node,solution}){studyContext=null;preset=null;trainerBoard=trainerHero='';clearQuestion();street='river';treeContext={node:normalizePracticeTree(node),solution,origin:captureRiverTreeOrigin(node,solution)};open('drill');drawTree();},
     fromJointNode({node,solution,origin}){
-      treeContext=studyContext=null;preset=null;trainerBoard='';clearQuestion();
+      treeContext=studyContext=null;preset=null;trainerBoard=trainerHero='';clearQuestion();
       if(resolveJointStudyNode(origin,solution)!==node){error='原联合求解局面或路径无法核对。';open('drill');return;}
       street=node.street;const normalized=normalizePracticeTree(node);
       treeContext={node:{...normalized,hands:normalized.hands.filter(validJointHand)},solution,origin:readJointStudyOrigin(origin)};

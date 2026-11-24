@@ -1144,3 +1144,41 @@ test('classic Trainer sends exactly the specified street board and preserves it 
     expect(requests[2].cfg.board).toBe('8c 7d 6s');
   }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
 });
+
+test('classic Trainer selects only a reachable exact hero without changing the solver range or revealing the opponent',async()=>{
+  const previousDocument=globalThis.document,previousStorage=globalThis.localStorage,head=new Node('head');
+  const mem=new Map(),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const config={board:'8c 7d 6s 5c 4h',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc KhKc',ip:'QhQc'};
+  const requests=[];
+  const write=(name,value)=>{const field=find(root,n=>n.attrs['aria-label']===name);field.value=value;field.oninput();};
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'flop',config}),api:async(mode,cfg)=>{
+      requests.push({mode,cfg});
+      return {cfg,nodes:[{id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[
+        {combo:'KhKc',reach:50,p:.9,ev:[4,3]},
+        {combo:'AhAc',reach:1,p:.2,ev:[2,5]},
+        {combo:'9h9c',reach:0,p:.8,ev:[1,4]},
+      ]}]};
+    }});
+    ui.fromStudy();
+    write('指定手牌','Ah Ah');await press(root,'抽一题');
+    expect(root.textContent).toContain('重复');expect(requests).toHaveLength(0);
+    write('指定手牌','Ah Ac');write('指定公共牌','Ah Td 2s');await press(root,'抽一题');
+    expect(root.textContent).toContain('公共牌与手牌冲突');expect(requests).toHaveLength(0);
+    write('指定公共牌','As Td 2s');write('指定手牌','9c 9h');await press(root,'抽一题');
+    expect(root.textContent).toContain('指定手牌不在此决策节点的有效范围中');expect(requests).toHaveLength(1);
+    write('指定手牌','a♣ a♥');await press(root,'抽一题');
+    expect(requests[1].cfg).toMatchObject({oop:config.oop,ip:config.ip,board:'As Td 2s'});
+    expect(root.textContent).toContain('对手 · 底牌隐藏');
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='保存当前训练设置').disabled).toBe(true);
+    press(root,'过牌');
+    const [entry]=JSON.parse(mem.get('rw-v02-drill-history'));
+    expect(entry).toMatchObject({combo:'AhAc',loss:3});expect(entry).not.toHaveProperty('trainerHero');
+    await press(root,'下一街：转牌');
+    expect(cards(requests[2].cfg.board).some(c=>cards('AhAc').includes(c))).toBe(false);
+    press(root,'过牌');
+    expect(JSON.parse(mem.get('rw-v02-drill-history'))[0].combo).toBe('AhAc');
+  }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
+});
