@@ -1,0 +1,87 @@
+type HandId = {id:string};
+type Action = {street:string; player:string; type:string; allIn?:boolean; amount?:number|null; to?:number|null};
+type ReplayOptions = {
+  actions:readonly Action[];
+  streetName:(street:string)=>string;
+  actionName:(type:string)=>string;
+};
+
+export function handsCursor(hands:readonly HandId[], selected:string|null){
+  const found=hands.findIndex(hand=>hand.id===selected);
+  const index=found<0&&hands.length?0:found;
+  return {
+    index,
+    current:hands[index]?.id??null,
+    previous:index>0?hands[index-1].id:null,
+    next:index>=0?hands[index+1]?.id??null:null,
+  };
+}
+
+export function recordedStep(actions:readonly Action[], requested:number){
+  const index=Number.isInteger(requested)?Math.max(0,Math.min(requested,actions.length-1)):0;
+  return {index,action:actions[index]??null,count:actions.length};
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string){
+  const result=document.createElement(tag);
+  if(text!=null)result.textContent=text;
+  return result;
+}
+
+function button(text:string,activate:()=>void){
+  const result=el('button',text);
+  result.type='button';
+  result.onclick=activate;
+  return result;
+}
+
+export function renderHandsNavigation(cursor:ReturnType<typeof handsCursor>,count:number,select:(id:string)=>void){
+  const nav=el('div');
+  nav.className='toolbar';
+  const move=(label:string,id:string|null)=>{
+    const control=button(label,()=>{if(id!==null)select(id);});
+    control.disabled=id===null;
+    return control;
+  };
+  nav.append(move('上一手',cursor.previous),el('span',`第 ${cursor.index+1} / ${count} 手（当前筛选）`),move('下一手',cursor.next));
+  return nav;
+}
+
+export function renderRecordedReplay({actions,streetName,actionName}:ReplayOptions){
+  const panel=el('section');
+  panel.setAttribute('aria-label','实录动作回放');
+  const status=el('p');
+  status.setAttribute('aria-live','polite');
+  const help=el('p','按导入顺序回放记录中可识别的动作和金额。这里不模拟未记录的事件，也不采用求解器的动作或下注尺寸。');
+  help.className='muted';
+  let cursor=0;
+  const first=button('第一步',()=>update(0,first));
+  const previous=button('上一步',()=>update(cursor-1,previous));
+  const next=button('下一步',()=>update(cursor+1,next));
+  const knobs=el('div');
+  knobs.className='toolbar';
+  knobs.append(first,previous,next);
+  function update(index:number,active?:HTMLButtonElement){
+    const step=recordedStep(actions,index);
+    cursor=step.index;
+    first.disabled=previous.disabled=cursor===0;
+    next.disabled=cursor>=step.count-1;
+    const a=step.action;
+    if(!a){
+      status.textContent='本手没有可回放的实录动作。';
+      return;
+    }
+    const amount=a.to!=null?`${a.amount??'—'} → ${a.to}`:a.amount;
+    status.textContent=[
+      `第 ${cursor+1} / ${step.count} 步`,streetName(a.street),a.player,
+      actionName(a.type)+(a.allIn?'（全下）':''),...(amount!=null?[`实录金额 ${amount}`]:[]),
+    ].join(' · ');
+    if(active?.disabled){
+      if(!next.disabled)next.focus();
+      else if(!previous.disabled)previous.focus();
+    }
+  }
+  update(0);
+  panel.append(el('h3','实录动作回放'),help,status,...(actions.length>1?[knobs]:[]));
+  return panel;
+}
