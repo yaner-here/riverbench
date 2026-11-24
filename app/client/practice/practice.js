@@ -42,6 +42,7 @@ ${PRACTICE_STATS_CSS}
 .rw-p-play-metrics{grid-template-columns:repeat(6,minmax(0,1fr));font-size:12px;overflow-wrap:anywhere}
 .rw-p-play-metric{min-width:0;display:grid;align-content:start;gap:5px}
 .rw-p-play-metric strong{font-size:19px}.rw-p-play-metric progress{width:100%;height:6px;accent-color:#87cda4}
+@media(min-width:1100px){.rw-p-layout[data-practice-view=play]>.rw-p-body{padding-inline:11px 26px}}
 @media(max-width:840px){
   .rw-p-play-hero{height:270px;padding-top:24px;justify-content:center}
   .rw-p-play-art{top:8px;right:0;height:260px;opacity:.32}
