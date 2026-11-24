@@ -609,6 +609,64 @@ test('Hands persists scoped filters and opens real saved results without drawing
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;Math.random=oldRandom;}
 });
 
+test('Hands finds review-worthy decisions across recognized models without treating missing scores as small',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
+  const key='rw-v02-drill-history',filterKey='rw-v02-drill-hands-filters';
+  const base={at:'2026-11-24T12:00:00.000Z',node:'OOP',action:'过牌',frequency:.5,board:'Qs Jd 3h 2c 4d'};
+  const rows=[
+    {...base,run:'mixed',combo:'As Kd',street:'flop',loss:0.08,model:'摊牌权益启发式'},
+    {...base,run:'mixed',combo:'As Kd',street:'river',loss:0.25,model:'河牌 CFR'},
+    {...base,run:'approx',combo:'Ac Ks',street:'flop',loss:0.12,model:'摊牌权益启发式'},
+    {...base,run:'boundary',combo:'Ad Kh',street:'river',loss:0.05,model:'河牌 CFR'},
+    {...base,run:'zero',combo:'Ah Kc',street:'flop',loss:0,model:'摊牌权益启发式'},
+    {...base,run:'absent',combo:'2s 2d',street:'river',loss:null,model:'河牌 CFR'},
+    {...base,run:'legacy',combo:'3s 2h',street:'river',loss:0,model:'旧模型'},
+  ];
+  const snapshot=JSON.stringify(rows),mem=new Map([[key,snapshot]]);
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  const boot=()=>{
+    const root=new Node('main');
+    mountPractice(root,{api:()=>{throw Error('Filtering must not invoke a solver');}}).open('hands');
+    return root;
+  };
+  let root;
+  const control=name=>find(root,n=>n.attrs['aria-label']===name);
+  const combos=()=>all(control('练习手牌表格'),n=>n.tag==='button').map(n=>n.attrs['aria-label']);
+  try{
+    root=boot();
+    set(root,'手牌结果','needs-review');
+    expect(combos()).toEqual(['回看 As Kd','回看 Ac Ks']);
+    control('回看 As Kd').onclick();
+    press(root,'河牌 · 过牌');
+    expect(root.textContent).toContain('模型 EV 损失 0.250 BB');
+    const order=control('手牌排序');order.focus();
+    set(root,'手牌排序','approx');
+    expect(combos()).toEqual(['回看 Ac Ks','回看 As Kd']);
+    expect(control('回看 As Kd').attrs['aria-pressed']).toBe('true');
+    expect(root.textContent).toContain('模型 EV 损失 0.250 BB');
+    expect(control('手牌排序')).toBe(order);
+    expect(order.focused).toBe(true);
+    set(root,'手牌街道','flop');
+    expect(control('回看 As Kd').attrs['aria-pressed']).toBe('true');
+    expect(root.textContent).toContain('启发式 EV 差 0.080 BB');
+    press(root,'返回手牌列表');
+    expect(control('回看 As Kd').focused).toBe(true);
+    set(root,'手牌街道','all');
+    set(root,'手牌结果','near');
+    expect(combos()).toEqual(['回看 Ah Kc','回看 Ad Kh']);
+    expect(root.textContent).toContain('启发式 EV 差 0.000 BB');
+    root=boot();
+    expect(control('手牌结果').value).toBe('near');
+    expect(combos()).toEqual(['回看 Ah Kc','回看 Ad Kh']);
+    set(root,'手牌结果','unscored');
+    expect(combos()).toEqual(['回看 2s 2d','回看 3s 2h']);
+    expect(root.textContent).toContain('没有 EV 评分');
+    expect(mem.get(key)).toBe(snapshot);
+    expect(JSON.parse(mem.get(filterKey)).result).toBe('unscored');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('Sessions summarizes all matching saved decisions by street without blending model or legacy records',()=>{
   const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
   const head=new Node('head'),key='rw-v02-drill-history';

@@ -548,7 +548,8 @@ export function groupPracticeHands(rows,query=''){
 }
 const handsKey='rw-v02-drill-hands-filters';
 const handsDefaults={search:'',street:'all',result:'all',sort:'recent'};
-const handsResultOptions=[['all','所有结果'],['cfr','CFR 损失 > 0.05 BB'],['approx','启发式差 > 0.05 BB'],['unscored','未评分 / 未分类']];
+const handsDeviation=0.05;
+const handsResultOptions=[['all','所有结果'],['needs-review','已评分 · 偏差 > 0.05 BB（任一模型）'],['near','已评分 · 偏差 ≤ 0.05 BB（任一模型）'],['cfr','CFR 损失 > 0.05 BB'],['approx','启发式差 > 0.05 BB'],['unscored','未评分 / 未分类']];
 const handsSortOptions=[['recent','最近练习'],['cfr','CFR 损失从大到小'],['approx','启发式差从大到小']];
 function loadHandsFilters(){
   try{
@@ -654,17 +655,23 @@ export function practiceStatsCohort(rows,{period='all',street='all',from='',to='
   return {records,groups,summary,dateError,rounds:countSessionRuns(records),unscored:records.length-summary.cfr.count-summary.approx.count,
     days:[...days].sort(([a],[b])=>b.localeCompare(a)).map(([date,rows])=>({date,rounds:countSessionRuns(rows),decisions:rows.length}))};
 }
+function matchesHandResult(kind,loss,result){
+  if(result==='all')return true;
+  if(kind==='unscored')return result==='unscored';
+  if(result==='near')return loss<=handsDeviation;
+  return (result==='needs-review'||result===kind)&&loss>handsDeviation;
+}
 function rankedHands(rows,{search,street,result,sort},cohort=null){
   return groupPracticeHands(rows,search).flatMap(g=>{
     const matches=g.decisions.map((r,i)=>({r,i,kind:decisionKind(r)})).filter(({r,kind})=>
-      (!cohort||cohort.has(r))&&(street==='all'||r.street===street)&&(result==='all'||(kind===result&&(kind==='unscored'||r.loss>0.05))));
+      (!cohort||cohort.has(r))&&(street==='all'||r.street===street)&&matchesHandResult(kind,r.loss,result));
     if(!matches.length)return [];
     const cfr=matches.filter(x=>x.kind==='cfr').sort((a,b)=>b.r.loss-a.r.loss)[0];
     const approx=matches.filter(x=>x.kind==='approx').sort((a,b)=>b.r.loss-a.r.loss)[0];
     const rank=sort==='cfr'?cfr:sort==='approx'?approx:null;
     const focus=(rank??(result==='cfr'?cfr:result==='approx'?approx:null)??matches[0]).i;
     const recent=g.decisions.reduce((a,b)=>timeValue(a)>=timeValue(b)?a:b);
-    return [{...g,focus,matches:matches.length,cfr:cfr?.r.loss,approx:approx?.r.loss,rank:rank?.r.loss??-1,recent}];
+    return [{...g,focus,matches:matches.length,matchedDecisions:matches.map(x=>x.i),cfr:cfr?.r.loss,approx:approx?.r.loss,rank:rank?.r.loss??-1,recent}];
   }).sort((a,b)=>b.rank-a.rank||timeValue(b.recent)-timeValue(a.recent));
 }
 export function normalizePracticeTree(node){
@@ -1881,7 +1888,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     detail.setAttribute('aria-label','练习手牌回看');
     const work=e('div',null,'rw-p-hands-work');work.append(list,detail);
     const rowButtons=new Map();
-    let visibleHands=[];
+    let visibleHands=[],manualReview=false;
     function goTo(element){
       element?.focus?.({preventScroll:true});
       element?.scrollIntoView?.({block:'nearest',inline:'nearest'});
@@ -1889,15 +1896,17 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const row=e('div',null,'rw-p-row rw-p-hands-filters');
     row.setAttribute('role','group');row.setAttribute('aria-label','练习手牌筛选');
     function applyFilter(key,value){
-      handsFilters[key]=value;store(handsKey,handsFilters);activeHand=null;activeDecision=0;populate();
+      handsFilters[key]=value;store(handsKey,handsFilters);
+      if(!manualReview){activeHand=null;activeDecision=0;}
+      populate(key);
     }
     row.append(wrap('搜索',search),
       wrap('街道',option([['all','所有街道'],...order.map(v=>[v,showStreet(v)])],handsFilters.street,v=>applyFilter('street',v),'手牌街道')),
       wrap('结果',option(handsResultOptions,handsFilters.result,v=>applyFilter('result',v),'手牌结果')),
       wrap('排序',option(handsSortOptions,handsFilters.sort,v=>applyFilter('sort',v),'手牌排序')));
     if(!sessionReview&&!statsReview)body.append(row);
-    body.append(work,e('p','只包含本机训练。CFR 损失与启发式差单独筛选和排序。','rw-p-note'));
-    function populate(){
+    body.append(work,e('p','只包含本机训练。结果筛选可同时找出两种模型的偏差记录，但 CFR 损失与启发式差分别显示和排序，未评分或未分类记录不会算作低偏差。','rw-p-note'));
+    function populate(changedFilter){
       const groups=sessionReview
         ?rankedHands(sessions,handsDefaults).flatMap(g=>{
           const focus=g.decisions.indexOf(sessionReview);
@@ -1905,7 +1914,9 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         })
         :statsReview?rankedHands(sessions,handsDefaults,statsReview.records):rankedHands(sessions,handsFilters);
       const shown=groups.slice(0,100);
-      if(!shown.some(g=>g.key===activeHand)){activeHand=shown[0]?.key??null;activeDecision=shown[0]?.focus??0;}
+      const retained=shown.find(g=>g.key===activeHand);
+      if(!retained){activeHand=shown[0]?.key??null;activeDecision=shown[0]?.focus??0;manualReview=false;}
+      else if(changedFilter&&changedFilter!=='sort'&&!retained.matchedDecisions.includes(activeDecision))activeDecision=retained.focus;
       visibleHands=shown;
       rowButtons.clear();
       const count=e('p','筛选后 '+groups.length+' 手牌 · 按当前排序最多显示 100 手','rw-p-note');
@@ -1929,7 +1940,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       }
       const table=dataTable(['最近练习','手牌','匹配／总决策','覆盖街道','最大 CFR 损失','最大启发式差','操作'],shown.map(g=>{
         const button=btn('回看',()=>{
-          activeHand=g.key;activeDecision=g.focus;
+          activeHand=g.key;activeDecision=g.focus;manualReview=true;
           for(const [key,b] of rowButtons) b.setAttribute('aria-pressed',String(key===activeHand));
           goTo(renderReplay());
         });
@@ -1954,7 +1965,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       timeline.setAttribute('role','group');timeline.setAttribute('aria-label','本轮决策');
       let pressed;
       selected.decisions.forEach((d,i)=>{
-        const b=btn(showStreet(d.street)+' · '+d.action,()=>{activeDecision=i;renderReplay(true);},i===activeDecision?'active':'');
+        const b=btn(showStreet(d.street)+' · '+d.action,()=>{activeDecision=i;manualReview=true;renderReplay(true);},i===activeDecision?'active':'');
         if(i===activeDecision)pressed=b;
         b.setAttribute('aria-pressed',String(i===activeDecision));timeline.append(b);
       });
