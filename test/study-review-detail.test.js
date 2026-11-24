@@ -17,7 +17,7 @@ async function detail(study){
   const btn=(title,onclick)=>Object.assign(e('button',title),{onclick});
   const table=(headers,rows)=>({headers,rows,children:[]});
   let rerenders=0;
-  const deps={study,cards,score,renderStudy:()=>{rerenders++;},$:()=>null,$$:()=>[],e,flex,btn,table,aria:(x,v)=>x.setAttribute('aria-pressed',String(v)),safeCards:x=>x,cardRow:(x)=>x,
+  const deps={study,cards,score,renderStudy:()=>{rerenders++;},$:selector=>study.focusTarget?.[selector]??null,$$:()=>[],e,flex,btn,table,aria:(x,v)=>x.setAttribute('aria-pressed',String(v)),safeCards:x=>x,cardRow:(x)=>x,
     actionColor:{},freqBar:()=>{},tone:x=>x,pct:x=>Number.isFinite(x)?(x*100)+'%':'—',bb:x=>Number.isFinite(x)?x+' BB':'—',classicComboActions:()=>{}};
   const render=new Function(...Object.keys(deps),code+';return {showDetail,studySuitHands,studySuitFrequency,studyActionHands,studyMadeBoard,studyMadeHands};')(...Object.values(deps));
   return {render:render.showDetail,match:render.studySuitHands,frequency:render.studySuitFrequency,actionHands:render.studyActionHands,madeBoard:render.studyMadeBoard,madeHands:render.studyMadeHands,getFocus:()=>focused,rerenders:()=>rerenders};
@@ -204,4 +204,17 @@ test('Study combo table pages every matching combo and resets page after changin
   const narrowed=render(d);
   expect(narrowed).toHaveLength(2);
   expect(narrowed[1].children[0].rows.map(row=>row[0])).toEqual(['AsAh']);
+});
+
+test('Study selected class table restores the chosen matrix cell even for an empty filtered class',async()=>{
+  let focusCount=0;
+  const study={config:cfg,tab:'strategy',detail:'table',street:'preflop',chosen:'AKs',
+    focusTarget:{'#studyBody [data-study-hand="AKs"]':{focus(){focusCount++;}}}};
+  const {render}=await detail(study);
+  const result=render(node([h('AA','AhAc',.8)]));
+  expect(result[1].textContent).toContain('没有到达组合');
+  expect(result.at(-1).textContent).toBe('返回 AKs 牌型');
+  result.at(-1).onclick();
+  expect(focusCount).toBe(1);
+  expect(study.chosen).toBe('AKs');
 });

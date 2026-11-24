@@ -378,7 +378,7 @@ function studyMatrix(n,variant){
     if(variant==='ranges'&&r)x.style.background=`linear-gradient(90deg,#3e8b69 ${r.w/r.n*100}%,#29342e ${r.w/r.n*100}%)`;
     else if(f!=null&&variant==='strategy')x.style.background=colored(f,color);
     if(r||b?.weight)x.append(e('small',variant==='ranges'?(r?.n??''):(f==null?'':Math.round(f*100))));
-    if(variant==='strategy')x.setAttribute('aria-controls','detailBody');
+    if(variant==='strategy'){x.setAttribute('aria-controls','detailBody');x.dataset.studyHand=hand;}
     cells.push(x);
     box.append(x);
   }
@@ -661,7 +661,11 @@ function showDetail(n){
   if(study.detail==='equity')return [summary,...(actionNote?[actionNote]:[]),charts(chosen)];
   if(study.detail==='felt')return [showStudyTable(n)];
   if(study.detail==='table'){
-    if(!chosen.length)return [summary,e('p','这个节点或牌型没有到达组合。','muted')];
+    const back=study.tab==='strategy'&&study.chosen?btn('返回 '+study.chosen+' 牌型',()=>{
+      const cell=$('#studyBody [data-study-hand="'+study.chosen+'"]');
+      cell?.focus();
+    },'study-combo-return'):null;
+    if(!chosen.length)return [summary,e('p','这个节点或牌型没有到达组合。','muted'),...(back?[back]:[])];
     const combos=flex('study-combo-table');
     combos.tabIndex=0;
     combos.setAttribute('role','region');
@@ -689,7 +693,7 @@ function showDetail(n){
       (used.disabled?fallback:used).focus({preventScroll:true});
     }
     redraw();
-    return [summary,...(actionNote?[actionNote]:[]),combos,...(lastPage?[paging]:[])];
+    return [summary,...(actionNote?[actionNote]:[]),combos,...(lastPage?[paging]:[]),...(back?[back]:[])];
   }
   const detailSection=(id,label)=>{
     const x=btn(label,()=>{study.subset=id;renderStudy();});
@@ -802,7 +806,7 @@ function renderStudy(){
   }
   const body=study.tab==='strategy'||study.tab==='ranges'?studyMatrix(node,study.tab):study.tab==='breakdown'?breakdown(node):reportPane(node);
   const jump=study.tab==='strategy'&&study.chosen?btn('查看 '+study.chosen+' 组合',()=>{
-    if(study.detail!=='overview'||study.subset!=='hands'){study.detail='overview';study.subset='hands';renderStudy();}
+    if(study.detail!=='table'){study.detail='table';renderStudy();}
     const detail=$('#detailBody'), topBar=$('header.top');
     if(topBar)detail.style.setProperty('--study-top-bar-height',Math.ceil(topBar.getBoundingClientRect().height)+'px');
     detail.tabIndex=-1;detail.focus({preventScroll:true});detail.scrollIntoView({block:'start'});

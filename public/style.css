@@ -417,6 +417,7 @@
 
 /* Keep 13 visible columns where they fit; below that width only the grid scrolls. */
 .study-mobile-combo-jump { display: none; }
+.study-combo-return{min-height:44px;margin-top:6px}
 @media (max-width: 700px) {
   #study:has(#studyClassic:not([hidden])) > .work-head {
     align-items: stretch;
@@ -449,7 +450,7 @@
   #studyClassic #detailBody .combo-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
   #studyClassic .study-mobile-combo-jump {
     display: block;
-    min-height: 32px;
+    min-height: 44px;
     width: 100%;
     margin-top: 5px;
   }
