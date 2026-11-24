@@ -29,18 +29,25 @@ export function solveFlop(raw,{runoutDeck,expandedTree=false}={}){
   const iterations=raw.iterations??350;
   if(!Number.isInteger(iterations)||iterations<20||iterations>2000)throw Error('翻牌原型支持 20–2000 次迭代。');
   const ranges=[range(raw.oop,board),range(raw.ip,board)], [A,B]=ranges;
-  const tree=buildFlopTree({...raw,board,runoutDeck:candidates},{expandedTree});
-  const L=tree.nodes.length,S=candidates.length;
-  const publicWork=tree.nodes.reduce((s,n)=>s+n.actions.length+1,0);
-  const handActions=tree.nodes.reduce((s,n)=>s+(n.kind==='decision'?ranges[n.actor].length*n.actions.length:0),0);
-  const pairBound=A.length*B.length;
-  // Guard before building the showdown lookup, infoset arrays or BR buffers.
-  // Use the Cartesian upper bound, including incompatible pairs, so counting
-  // compatibility and preparing the arrays cannot itself escape the budget.
-  const work=(publicWork+handActions)*pairBound*iterations+pairBound*S*S;
-  if(work>MAX_WORK||pairBound*L>MAX_PAIR_NODES||handActions>MAX_HAND_ACTIONS){
-    throw Error('三街 CFR 超出本机工作量上限；请缩小明确底牌范围、减少下注／加注尺寸或降低迭代次数。');
-  }
+  const S=candidates.length,pairBound=A.length*B.length;
+  let work;
+  const tree=buildFlopTree({...raw,board,runoutDeck:candidates},{expandedTree,beforeExpand(topology){
+    // Bound all Cartesian pairs, including incompatible ones, and count
+    // every action slot (even if that particular hand is publicly blocked).
+    const {nodes,edges,decisionEdges}=topology;
+    const handActions=A.length*decisionEdges[0]+B.length*decisionEdges[1];
+    const pairNodes=pairBound*nodes;
+    work=(nodes+edges+handActions)*pairBound*iterations+pairBound*S*S;
+    const budget={
+      work, maxWork:MAX_WORK, pairNodes, maxPairNodes:MAX_PAIR_NODES,
+      handActions, maxHandActions:MAX_HAND_ACTIONS, nodes, edges,
+      pairBound, runoutCandidates:S, iterations,
+    };
+    if(work>MAX_WORK||pairNodes>MAX_PAIR_NODES||handActions>MAX_HAND_ACTIONS){
+      throw Object.assign(Error(`三街 CFR 超出本机工作量上限（估算工作量 ${work} / ${MAX_WORK}，配对节点 ${pairNodes} / ${MAX_PAIR_NODES}，手牌动作槽 ${handActions} / ${MAX_HAND_ACTIONS}）；请缩小明确底牌范围、减少下注／加注尺寸或降低迭代次数。`),
+        {code:'FLOP_CFR_BUDGET',details:budget});
+    }
+  }});
   const ix=new Int16Array(52).fill(-1);
   for(let i=0;i<S;i++)ix[candidates[i]]=i;
   const na=[],nb=[],ww=[],weights=[];
