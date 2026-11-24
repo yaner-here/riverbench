@@ -1753,7 +1753,7 @@ function renderAnalysis(){
     else $('#analysisHandsCount')?.focus();
   });
   const currentBoard=flex('analysis-replay-board');
-  const replay=renderRecordedReplay({actions:hand.actions,hero:hand.hero,streetName:key=>streetLabel[key]??'摊牌',actionName:key=>actionWord[key]??key,
+  const replay=renderRecordedReplay({actions:hand.actions,hero:hand.hero,board:hand.board,streetName:key=>streetLabel[key]??'摊牌',actionName:key=>actionWord[key]??key,
     initialStep:analysisReplaySteps.get(hand),onStep:(step,action)=>{
       if(action)analysisReplaySteps.set(hand,step);
       const cards=replayBoard(hand.board??[],action?.street);

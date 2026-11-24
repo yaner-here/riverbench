@@ -249,3 +249,74 @@ test('Hands wires only the hand’s parsed hero into recorded replay',async()=>{
   const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
   expect(js).toContain('renderRecordedReplay({actions:hand.actions,hero:hand.hero,');
 });
+
+test('flop all-in keeps later public-card reveals separate from genuine hero decisions',()=>withDOM(()=>{
+  const {hands:[hand]}=parseHistory(`PokerStars Hand #735: Hold'em No Limit ($0.50/$1)
+Villain: posts small blind $0.50
+Hero: posts big blind $1
+Dealt to Hero [As Kd]
+Villain: raises $2 to $3
+Hero: calls $2
+*** FLOP *** [2c 4d 7h]
+Hero: checks
+Villain: bets $7 and is all-in
+Hero: calls $7 and is all-in
+*** TURN *** [2c 4d 7h] [9s]
+*** RIVER *** [2c 4d 7h 9s] [Th]
+*** SHOW DOWN ***
+Villain: shows [Qs Js]
+Hero: shows [As Kd]
+Hero collected $20 from pot
+*** SUMMARY ***`);
+  let state;
+  const render=initialStep=>renderRecordedReplay({
+    actions:hand.actions,hero:hand.hero,board:hand.board,initialStep,
+    streetName:s=>s,actionName:a=>a,
+    onStep:(position,a)=>{state={position,a,board:replayBoard(hand.board,a?.street)};},
+  });
+  const replay=render();
+  const [,,status,steps,streets,hero]=replay.children;
+  const [back,next]=hero.children;
+  next.click(); next.click(); next.click();
+  expect(state.a).toMatchObject({street:'flop',type:'call',allIn:true});
+  expect(state.board).toEqual(hand.board.slice(0,3));
+  expect(next.disabled).toBe(true);
+  const sourceIndex=state.position;
+  expect(hand.actions[sourceIndex]).toBe(state.a);
+  steps.children[2].click();
+  expect(state).toMatchObject({position:'turn',board:hand.board.slice(0,4)});
+  expect(status.textContent).toContain('本街无实录动作');
+  back.click();
+  expect(state.position).toBe(sourceIndex);
+  streets.children.find(button=>button.textContent==='river').click();
+  expect(state).toMatchObject({position:'river',board:hand.board});
+  render('river');
+  expect(state.position).toBe('river');
+  back.click();
+  expect(state).toMatchObject({position:sourceIndex,board:hand.board.slice(0,3)});
+  const collect=hand.actions.findIndex(a=>a.type==='collect');
+  expect(collect).toBeGreaterThan(sourceIndex);
+  render(collect);
+  expect(state.a).toBe(hand.actions[collect]);
+  expect(hand.actions.some(a=>a.type==='board-reveal')).toBe(false);
+}));
+
+test('a blind walk offers ordinary replay without any hero decision or unknown board reveal',()=>withDOM(()=>{
+  const {hands:[hand]}=parseHistory(`PokerStars Hand #736: Hold'em No Limit ($0.50/$1)
+Villain: posts small blind $0.50
+Hero: posts big blind $1
+Dealt to Hero [As Kd]
+Villain: folds
+Uncalled bet ($0.50) returned to Hero
+Hero collected $1 from pot
+*** SUMMARY ***`);
+  let action;
+  const replay=renderRecordedReplay({
+    actions:hand.actions,hero:hand.hero,board:hand.board,streetName:s=>s,actionName:a=>a,
+    onStep:(_,a)=>{action=a;},
+  });
+  expect(replay.children.some(child=>child.attrs['aria-label']==='英雄实录决策')).toBe(false);
+  expect(hand.board).toEqual([]);
+  replay.children[3].children[3].click();
+  expect(action).toMatchObject({player:'Hero',type:'collect'});
+}));

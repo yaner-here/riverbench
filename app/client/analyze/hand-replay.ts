@@ -1,12 +1,16 @@
 type HandId = {id:string};
 type Action = {street:string; player:string; type:string; allIn?:boolean; amount?:number|null; to?:number|null};
+const boardStreets=['flop','turn','river'] as const;
+type BoardStreet=typeof boardStreets[number];
+export type ReplayPosition=number|BoardStreet;
 type ReplayOptions = {
   actions:readonly Action[];
+  board?:readonly string[];
   streetName:(street:string)=>string;
   actionName:(type:string)=>string;
-  initialStep?:number;
+  initialStep?:ReplayPosition;
   hero?:string|null;
-  onStep?:(step:number,action:Action|null)=>void;
+  onStep?:(position:ReplayPosition,action:Action|null)=>void;
 };
 
 export function handsCursor(hands:readonly HandId[], selected:string|null){
@@ -29,6 +33,27 @@ export function recordedStep(actions:readonly Action[], requested:number){
 export function replayBoard(cards:readonly string[],street?:string){
   const count=street==='flop'?3:street==='turn'?4:street==='river'||street==='showdown'?5:0;
   return cards.slice(0,count);
+}
+
+/** Insert display-only milestones for known public cards on streets with no actions. */
+function replayTimeline(actions:readonly Action[],board:readonly string[]){
+  const order=['preflop',...boardStreets,'showdown','summary'];
+  const occupied=new Set(actions.map(action=>action.street));
+  const missing=boardStreets.filter((street,i)=>board.length>=i+3&&!occupied.has(street));
+  const entries:{position:ReplayPosition; action:Action}[]=[];
+  let cursor=0;
+  function revealBefore(rank:number){
+    while(cursor<missing.length&&order.indexOf(missing[cursor])<rank){
+      const street=missing[cursor++];
+      entries.push({position:street,action:{street,player:'',type:'board-reveal'}});
+    }
+  }
+  for(const [i,action] of actions.entries()){
+    revealBefore(order.indexOf(action.street));
+    entries.push({position:i,action});
+  }
+  revealBefore(order.length);
+  return entries;
 }
 
 export function renderReplayMode(initial:'compact'|'full',apply:(mode:'compact'|'full')=>void){
@@ -79,7 +104,9 @@ export function renderHandsNavigation(cursor:ReturnType<typeof handsCursor>,coun
 
 const bettingStreets=new Set(['preflop','flop','turn','river']);
 const decisions=new Set(['fold','check','call','bet','raise']);
-export function renderRecordedReplay({actions,streetName,actionName,initialStep=0,hero,onStep}:ReplayOptions){
+export function renderRecordedReplay({actions:source,board=[],streetName,actionName,initialStep=0,hero,onStep}:ReplayOptions){
+  const timeline=replayTimeline(source,board);
+  const actions=timeline.map(entry=>entry.action);
   const panel=el('section');
   panel.className='analysis-recorded-replay';
   panel.setAttribute('aria-label','实录动作回放');
@@ -87,7 +114,7 @@ export function renderRecordedReplay({actions,streetName,actionName,initialStep=
   panel.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight');
   const status=el('p');
   status.setAttribute('aria-live','polite');
-  const help=el('p','按导入顺序回放记录中可识别的动作和金额。这里不模拟未记录的事件，也不采用求解器的动作或下注尺寸。聚焦此回放后，可使用 ←／→ 切换步骤。');
+  const help=el('p','按导入顺序回放实录动作、金额和公共牌。只有公共牌、没有动作的街道照常展示，不补模拟动作，也不采用求解器结果。聚焦此回放后，可使用 ←／→ 切换步骤。');
   help.className='muted';
   let cursor=0;
   const first=button('第一步',()=>update(0,first));
@@ -130,17 +157,19 @@ export function renderRecordedReplay({actions,streetName,actionName,initialStep=
     backHero.disabled=heroBack<0;
     forwardHero.disabled=heroForward<0;
     const a=step.action;
-    onStep?.(cursor,a);
+    onStep?.(timeline[cursor]?.position??0,a);
     if(!a){
       status.textContent='本手没有可回放的实录动作。';
       return;
     }
     for(const [street,control] of streetControls)control.setAttribute('aria-pressed',String(street===a.street));
     const amount=a.to!=null?`${a.amount??'—'} → ${a.to}`:a.amount;
-    status.textContent=[
+    status.textContent=(a.type==='board-reveal'?[
+      `第 ${cursor+1} / ${step.count} 步`,streetName(a.street),'已记录公共牌，本街无实录动作',
+    ]:[
       `第 ${cursor+1} / ${step.count} 步`,streetName(a.street),a.player,
       actionName(a.type)+(a.allIn?'（全下）':''),...(amount!=null?[`实录金额 ${amount}`]:[]),
-    ].join(' · ');
+    ]).join(' · ');
     if(active?.disabled){
       if(active===backHero&&!forwardHero.disabled)forwardHero.focus();
       else if(active===forwardHero&&!backHero.disabled)backHero.focus();
@@ -159,7 +188,8 @@ export function renderRecordedReplay({actions,streetName,actionName,initialStep=
     event.preventDefault();
     update(cursor+delta,target===panel?undefined:target as HTMLButtonElement);
   };
-  update(initialStep);
+  const savedIndex=timeline.findIndex(entry=>entry.position===initialStep);
+  update(savedIndex>=0?savedIndex:typeof initialStep==='number'&&Number.isInteger(initialStep)?(initialStep<0?0:actions.length-1):0);
   panel.append(el('h3','实录动作回放'),help,status,...(actions.length>1?[knobs]:[]),...(streetControls.size>1?[jumps]:[]),...(heroSteps.length?[heroControls]:[]));
   return panel;
 }
