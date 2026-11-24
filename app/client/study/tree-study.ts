@@ -280,11 +280,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
     if(units.length){const top=units.indexOf(Math.max(...units));units[top]+=100000-units.reduce((a,b)=>a+b,0);}
     field('lockMix').value=units.map(x=>(x/1000).toFixed(3)).join(', ');
     lockBox.open=true;lockBox.scrollIntoView({block:'nearest'});field('lockMix').focus();
-    ++revision;dirty=true;note('已填入锁定字段；编辑百分比后再次求解。');rightPracticeBlocked();
-  }
-  function rightPracticeBlocked(){
-    const control=main.querySelector<HTMLButtonElement>('[data-tree-practice]');
-    if(control)control.disabled=true;
+    ++revision;dirty=true;note('已填入锁定字段；编辑百分比后再次求解。');render();
   }
   function render(){
     const current=solution;
@@ -352,7 +348,6 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
       e('p','每个动作格显示频率 / 条件 EV。未到达组合不用于频率矩阵；显示“—”表示模型没有可定义的条件值。','muted')));
     if(onPractice&&(node.reach??0)>0){
       const practice=btn('练习当前节点',()=>{if(!dirty&&!submit.disabled&&solution===current&&selected===node.id)onPractice({node,solution:current});});
-      practice.dataset.treePractice='';
       practice.disabled=dirty||submit.disabled;
       right.append(flex('rwt-pad',practice));
     }
