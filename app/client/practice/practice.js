@@ -157,10 +157,7 @@ ${PRACTICE_STATS_CSS}
 .rw-p-trainer-felt .rw-p-card{box-sizing:border-box;min-width:0;width:34px;height:48px;padding:2px;border-radius:4px}
 .rw-p-trainer-center .rw-p-board{min-height:58px}
 .rw-p-trainer-center .rw-p-board .rw-p-card{height:58px}
-.rw-p-card.spade{background:var(--spade-face,#f3ca52);color:var(--spade-ink,#241b09)}
-.rw-p-trainer-felt .rw-p-card[data-suit=h]{background:#9c333c;color:#fff}
-.rw-p-trainer-felt .rw-p-card[data-suit=d]{background:#286692;color:#fff}
-.rw-p-trainer-felt .rw-p-card[data-suit=c]{background:#326346;color:#fff}
+.rw-p-card[data-suit=s]{background:var(--spade-face,#f3ca52);color:var(--spade-ink,#241b09)}.rw-p-card[data-suit=h]{background:var(--heart-face,#9c333c);color:#fff}.rw-p-card[data-suit=d]{background:var(--diamond-face,#286692);color:#fff}.rw-p-card[data-suit=c]{background:var(--club-face,#326346);color:#fff}
 .rw-p-trainer-felt .rw-p-card.back{background:#222;color:#aaa;border:1px solid #414141}
 .rw-p-trainer-pot{font-size:13px;font-variant-numeric:tabular-nums;color:#eee}
 .rw-p-trainer-stack{font-size:11px;color:#bbb}
@@ -399,12 +396,12 @@ function store(key,value){
   try{localStorage.setItem(key,JSON.stringify(value));return true;}
   catch{return false;}
 }
-function boxCards(list,backs=0,suitColors=false){
+function boxCards(list,backs=0){
   const box=e('div',null,'rw-p-board');
   for(const c of list){
     const s=c[1];
-    const face=e('span',c[0]+({s:'♠',h:'♥',d:'♦',c:'♣'}[s]??''),'rw-p-card'+(s==='s'?' spade':/[hd]/.test(s)?' red':''));
-    if(suitColors)face.setAttribute('data-suit',s);
+    const face=e('span',c[0]+({s:'♠',h:'♥',d:'♦',c:'♣'}[s]??''),'rw-p-card');
+    if(/^[shdc]$/.test(s))face.setAttribute('data-suit',s);
     box.append(face);
   }
   for(let i=0;i<backs;i++)box.append(e('span','?', 'rw-p-card back'));
@@ -1190,12 +1187,12 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const center=e('div',null,'rw-p-trainer-center');
     center.append(
       e('strong',q?'底池 '+Number(pot.toFixed(8))+' BB':'点击开始出题','rw-p-trainer-pot'),
-      boxCards(b,5-b.length,true),
+      boxCards(b,5-b.length),
       e('span',q?(q.joint?'本街起始':q.tree?'起始':'')+'有效筹码 '+q.config.stack+' BB':'公共牌','rw-p-trainer-stack')
     );
     // Trainer samples the hero only; a facedown opponent is never a sampled card pair.
     table.append(seat('opponent',heroIP?'OOP':'IP','对手 · 底牌隐藏',boxCards([],2)),center,
-      seat('hero',heroIP?'IP':'OOP',q?'你的手牌 · '+q.node.title:'你的手牌',q?boxCards(cards(q.hand.combo).map(i=>deck[i]),0,true):boxCards([],2)));
+      seat('hero',heroIP?'IP':'OOP',q?'你的手牌 · '+q.node.title:'你的手牌',q?boxCards(cards(q.hand.combo).map(i=>deck[i])):boxCards([],2)));
     if(q){
       const context=e('div',null,'rw-p-trainer-context');
       context.setAttribute('role','group');context.setAttribute('aria-label','当前决策');

@@ -171,7 +171,7 @@ function table(headers:string[],rows:(string|number|Node|null|undefined)[][]){
 function cardRow(board:string,{cards,cardText}:Poker){
   const suits:Record<string,string>={s:'♠',h:'♥',d:'♦',c:'♣'};
   let cs:string[]=[];try{cs=cards(board).map(cardText);}catch{}
-  return flex('cards',...cs.map(c=>e('span',c[0]+suits[c[1]],'card'+(c[1]==='s'?' spade':'hd'.includes(c[1])?' red':''))));
+  return flex('cards',...cs.map(c=>{const face=e('span',c[0]+suits[c[1]],'card');face.setAttribute('data-suit',c[1]);return face;}));
 }
 const input=(label:string,key:string,value:string|number,kind='text')=>{
   const shell=e('label',label), f=e(kind==='textarea'?'textarea':'input');f.name=key;f.value=String(value);

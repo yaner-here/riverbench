@@ -17,7 +17,7 @@ const palette=['#ad514d','#914676','#824fa1','#8b613d','#ae4655','#605a80'];
 const tint=(a,i)=>({check:'#368367',fold:'#365e84',call:'#318c61'}[a.key]??palette[i%palette.length]);
 const suit={s:'♠',h:'♥',d:'♦',c:'♣'};
 function cardDisplay(c){return c?.[1]&&suit[c[1]]?c[0]+suit[c[1]]:String(c??'');}
-function cardrow(list){return div('cards',...list.map(c=>tag('span',cardDisplay(c),'card'+(c[1]==='s'?' spade':/[hd]$/.test(c)?' red':''))));}
+function cardrow(list){return div('cards',...list.map(c=>{const face=tag('span',cardDisplay(c),'card');face.setAttribute('data-suit',c[1]);return face;}));}
 function formatAction(a){
   let label=a.label??a.key;
   if(typeof label!=='string')label=String(label);
@@ -186,7 +186,8 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
       const c=typeof a.card==='number'?cardText(a.card):String(a.card??a.key?.split(':')?.[1]??'');
       const prob=a.frequency, possible=Number.isFinite(prob)&&prob>0;
       if(possible)legal++;
-      const b=button(cardDisplay(c),()=>visit(a,'发出 '+cardDisplay(c)),/[hd]$/.test(c)?'red':'');
+      const b=button(cardDisplay(c),()=>visit(a,'发出 '+cardDisplay(c)),'suit-option');
+      if(/^[shdc]$/.test(c[1]))b.setAttribute('data-suit',c[1]);
       b.append(tag('small',factor(prob)));
       b.disabled=!possible;
       b.setAttribute('aria-label','发出 '+cardDisplay(c)+'，概率 '+factor(prob));

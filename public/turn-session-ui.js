@@ -24,10 +24,7 @@ const style=`
 .rws-table-center{display:grid;justify-items:center;gap:6px;font-variant-numeric:tabular-nums}
 .rws-cards{justify-content:center;gap:4px}.rws-card{display:grid;place-items:center;box-sizing:border-box;width:34px;height:43px;background:#eee;color:#18231e;border-radius:4px;font-size:17px;font-weight:800;box-shadow:0 1px 3px #121a19}.rws-card.red{color:#a52e42}
 .rws-table .rws-cards{flex-wrap:nowrap}.rws-table-center .rws-card{height:52px}
-.rws-card.spade{background:var(--spade-face,#f3ca52);color:var(--spade-ink,#241b09)}
-.rws-table .rws-card[data-suit=h]{background:#9c333c;color:white}
-.rws-table .rws-card[data-suit=d]{background:#286692;color:white}
-.rws-table .rws-card[data-suit=c]{background:#326346;color:white}
+.rws-card[data-suit=s]{background:var(--spade-face,#f3ca52);color:var(--spade-ink,#241b09)}.rws-card[data-suit=h]{background:var(--heart-face,#9c333c);color:#fff}.rws-card[data-suit=d]{background:var(--diamond-face,#286692);color:#fff}.rws-card[data-suit=c]{background:var(--club-face,#326346);color:#fff}
 .rws-card.back,.rws-card.empty{background:#222;color:#aaa;border:1px solid #414141;box-shadow:none}
 .rws-card.empty{border-style:dashed}
 .rws-fact{font-size:13px;color:#eee}
@@ -82,10 +79,10 @@ const opts=['Game','Board','Hands','Modes','Display'];
 function cardList(value){
   try{return cards(Array.isArray(value)?value.join(' '):String(value??'')).map(cardText);}catch{return [];}
 }
-function drawCards(list,fill=0,type='empty',suitColors=false){
+function drawCards(list,fill=0,type='empty'){
   const faces=list.map(c=>{
-    const face=el('span',c[0]+suite[c[1]],'rws-card'+(c[1]==='s'?' spade':/[hd]$/.test(c)?' red':''));
-    if(suitColors)face.dataset.suit=c[1];
+    const face=el('span',c[0]+suite[c[1]],'rws-card');
+    if(/^[shdc]$/.test(c[1]))face.dataset.suit=c[1];
     return face;
   });
   const slots=Array.from({length:fill},()=>{
@@ -261,8 +258,8 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   }
   function playView(active){
     const h=viewOf(active),n=h.node;
-    const hand=drawCards(h.heroCards,0,'empty',true);
-    const opponent=drawCards(h.villainCards,h.villainCards.length?0:2,'back',true);
+    const hand=drawCards(h.heroCards);
+    const opponent=drawCards(h.villainCards,h.villainCards.length?0:2,'back');
     const hasDecision=!done(active)&&n.actions.length>0;
     const title=stage(n.street);
     function seat(which,position,hand,label){
@@ -270,7 +267,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
         hand,el('strong',actor(position)),div('rws-seat-detail',el('span',label),el('span','剩余 '+money(h.stacks[position]))));
       node.dataset.seat=which;return node;
     }
-    const board=drawCards(h.board,Math.max(0,5-h.board.length),'empty',true);
+    const board=drawCards(h.board,Math.max(0,5-h.board.length),'empty');
     const table=div('rws-table',
       seat('opponent',1-h.hero,opponent,h.villainCards.length?'对手 · 摊牌':'对手 · 底牌隐藏'),
       div('rws-table-center',el('strong',title+' · 底池 '+money(h.pot),'rws-fact'),board),

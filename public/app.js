@@ -30,7 +30,7 @@ const actionColor={弃牌:'#32628f',过牌:'#338164',跟注:'#2f8057',下注:'#a
 const actionWord={fold:'弃牌',check:'过牌',call:'跟注',bet:'下注',raise:'加注',ante:'前注',refund:'退回筹码','big-blind':'大盲','small-blind':'小盲',show:'亮牌',muck:'盖牌',collect:'收取底池'};
 const cardRow=(xs)=>{
   const suitChar={s:'♠',h:'♥',d:'♦',c:'♣'};
-  return flex('cards',...xs.map(x=>e('span',x[0]+(suitChar[x[1]]??x[1]),'card'+(x[1]==='s'?' spade':'hd'.includes(x[1])?' red':''))));
+  return flex('cards',...xs.map(x=>{const face=e('span',x[0]+(suitChar[x[1]]??x[1]),'card');face.setAttribute('data-suit',x[1]);return face;}));
 };
 const fromCards=(text)=>cards(text).map(cardText);
 const safeCards=text=>{try{return fromCards(text);}catch{return [];}};
