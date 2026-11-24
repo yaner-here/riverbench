@@ -211,10 +211,10 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
   let mode='drill', street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let run=null,streetPreference=false;
   let sessionStreet='all',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null,presetName='';
-  let statsStreet='all',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,treeContext=null,presetDraft=null;
+  let statsStreet='all',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,treeContext=null,presetDraft=null;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
-  function open(next){if(!Object.hasOwn(activeMode,next))return;mode=next;render();}
+  function open(next){if(!Object.hasOwn(activeMode,next))return;if(next!=='hands'&&sessionReview){sessionReview=null;activeHand=null;activeDecision=0;}mode=next;render();}
   function navigate(next){if(onNavigate)onNavigate(next);else open(next);}
   const pickNode=(result,id)=>result?.nodes.find(n=>n.id===id);
   function currentOptions(){
@@ -397,7 +397,10 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
         dataTable(['街道','轮数','决策数','CFR 评分数','CFR 平均损失','启发式评分数','启发式平均差','未评分／未分类'],sessionStreetBreakdown(rows)));
       body.append(summary);
     }
-    body.append(dataTable(['训练时间','街道','手牌','牌面','节点','动作','参考频率','EV 差','模型'],rows.slice(0,100).map(r=>[new Date(r.at).toLocaleString(),showStreet(r.street),r.combo,r.board||'—',r.node,r.action,pct(r.frequency),ev(r.loss),r.model])));
+    body.append(dataTable(['训练时间','街道','手牌','牌面','节点','动作','参考频率','EV 差','模型','操作'],rows.slice(0,100).map(r=>{
+      const review=btn('回看此决策',()=>{sessionReview=r;activeHand=null;activeDecision=0;navigate('hands');});
+      return [new Date(r.at).toLocaleString(),showStreet(r.street),r.combo,r.board||'—',r.node,r.action,pct(r.frequency),ev(r.loss),r.model,review];
+    })));
   }
   function renderStats(){
     body.append(e('h2','Stats · 练习统计'),e('p','同一动作按街道分别汇总。河牌 CFR 的模型 EV 损失与其他街道的启发式 EV 差不混算。','rw-p-note'));
@@ -414,6 +417,10 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
   }
   function renderHands(){
     body.append(e('h2','Hands · 练习手牌'),e('p','按练习轮次回看手牌、当时的牌面和逐街决策。只包含本机训练数据，不是导入牌谱。','rw-p-note'));
+    if(sessionReview){
+      body.append(e('p','从训练记录打开：回看指定决策及同一轮的其他街道，不改变原有手牌筛选。','rw-p-note'),
+        btn('恢复手牌筛选',()=>{sessionReview=null;activeHand=null;activeDecision=0;render();}));
+    }
     const search=e('input');search.type='search';search.maxLength=150;search.placeholder='例如 AsKd、翻牌、跟注';search.value=handsFilters.search;search.setAttribute('aria-label','搜索练习手牌');
     const list=e('div'), detail=e('section');
     const row=e('div',null,'rw-p-row');
@@ -424,9 +431,16 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
       wrap('街道',option([['all','所有街道'],...order.map(v=>[v,showStreet(v)])],handsFilters.street,v=>applyFilter('street',v),'手牌街道')),
       wrap('结果',option(handsResultOptions,handsFilters.result,v=>applyFilter('result',v),'手牌结果')),
       wrap('排序',option(handsSortOptions,handsFilters.sort,v=>applyFilter('sort',v),'手牌排序')));
-    body.append(row,e('p','河牌 CFR 损失与启发式差分开筛选和排序。回看保留整轮记录，并优先打开对应的决策。','rw-p-note'),list,detail);
+    if(!sessionReview)body.append(row);
+    body.append(e('p','河牌 CFR 损失与启发式差分开筛选和排序。回看保留整轮记录，并优先打开对应的决策。','rw-p-note'),list,detail);
     function populate(){
-      const groups=rankedHands(sessions,handsFilters), shown=groups.slice(0,100);
+      const groups=sessionReview
+        ?rankedHands(sessions,handsDefaults).flatMap(g=>{
+          const focus=g.decisions.indexOf(sessionReview);
+          return focus<0?[]:[{...g,focus}];
+        })
+        :rankedHands(sessions,handsFilters);
+      const shown=groups.slice(0,100);
       if(!shown.some(g=>g.key===activeHand)){activeHand=shown[0]?.key??null;activeDecision=shown[0]?.focus??0;}
       list.replaceChildren(e('p','筛选后 '+groups.length+' 手牌 · 按当前排序最多显示 100 手','rw-p-note'),
         dataTable(['最近练习','手牌','匹配／总决策','覆盖街道','最大 CFR 损失','最大启发式差','操作'],shown.map(g=>{
