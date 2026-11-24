@@ -95,12 +95,22 @@
   #studyClassic[data-compact-matrix] .inline-tabs button {
     padding-block: 4px;
   }
+  /* Tighten only the matrix toolbar; review-side controls keep their spacing. */
+  #studyClassic[data-compact-matrix] .stage > .panel-top {
+    min-height: 21px;
+  }
+  #studyClassic[data-compact-matrix] .stage > .panel-top :is(.inline-tabs button, .badge) {
+    padding-block: 1px;
+    line-height: 16px;
+  }
   #studyClassic[data-compact-matrix] #studyBody {
     padding: 1px;
   }
   #studyClassic[data-compact-matrix] #studyBody > .matrix {
     /* Use the full column; the viewport height cap must not narrow the grid. */
     width: 100%;
+    position: relative;
+    inset-inline-start: -1px;
     aspect-ratio: 0.96;
     max-height: max(560px, calc(100dvh - 133px));
     grid-template-rows: repeat(13, minmax(0, 1fr));

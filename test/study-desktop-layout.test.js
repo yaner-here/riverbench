@@ -49,3 +49,12 @@ test('Study combo shortcut measures the sticky bar and reserves space above focu
   expect(css).toContain('scroll-margin-top: calc(var(--study-top-bar-height, 85px) + 8px)');
   expect(js).toMatch(/topBar=\$\('header\.top'\)[\s\S]*?setProperty\('--study-top-bar-height',Math\.ceil\(topBar\.getBoundingClientRect\(\)\.height\)\+'px'\)[\s\S]*?detail\.scrollIntoView\(\{block:'start'\}\)/);
 });
+
+test('compact desktop adjusts the strategy toolbar and matrix without moving review or mobile',async()=>{
+  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  const desktop=rulesFor(css,'@media (min-width: 1100px)');
+  expect(desktop).toMatch(/#studyClassic\[data-compact-matrix\] \.stage > \.panel-top\s*\{[^}]*min-height: 21px/);
+  expect(desktop).toMatch(/\.stage > \.panel-top :is\(\.inline-tabs button, \.badge\)\s*\{[^}]*padding-block: 1px[^}]*line-height: 16px/);
+  expect(desktop).toMatch(/#studyBody > \.matrix\s*\{[^}]*width: 100%[^}]*inset-inline-start: -1px[^}]*aspect-ratio: 0\.96/);
+  expect(css.replace(desktop,'')).not.toContain('inset-inline-start: -1px');
+});
