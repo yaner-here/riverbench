@@ -373,6 +373,8 @@ function showDetail(n){
   return [summary,boxes,freqBar(n.frequency,color),controls,...content];
 }
 function renderStudy(){
+  const compact=study.mode==='cash'&&study.street==='preflop'&&study.tab==='strategy';
+  $('#studyClassic').toggleAttribute('data-compact-matrix',compact);
   renderRail();
   $$('[data-study]').forEach(x=>aria(x,x.dataset.study===study.tab));
   $$('[data-detail]').forEach(x=>aria(x,x.dataset.detail===study.detail));

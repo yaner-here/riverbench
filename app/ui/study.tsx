@@ -160,7 +160,7 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
           </form>
         </section>
         <p id="studyStatus" role="status" class="status min-h-4"></p>
-        <div class="study-grid grid items-start">
+        <div class="study-grid">
           <article class="panel stage min-w-0">
             <div class="panel-top">
               <div class="inline-tabs" id="studyTabs">
