@@ -889,7 +889,11 @@ $('#analysisHandsSearch').oninput=()=>{
   $('#analysisSearch').value=$('#analysisHandsSearch').value;
   invalidateSavedAnalysis();renderAnalysis();
 };
-$('#analysisSavedFilter').onchange=()=>{$('#analysisApplyFilter').disabled=!$('#analysisSavedFilter').value;};
+$('#analysisSavedFilter').onchange=()=>{
+  const selected=$('#analysisSavedFilter').value;
+  $('#analysisApplyFilter').disabled=!selected;
+  if(selected)$('#analysisFilterName').value=selected;
+};
 $('#analysisSaveFilter').onclick=()=>{
   try{
     const name=analysisSaved.save($('#analysisFilterName').value,readAnalysisFilters());
@@ -957,6 +961,11 @@ $('#parseOnly').onclick=()=>{
   catch(err){analysisNotice(err.message,true);}
 };
 importForm.onsubmit=ev=>{ev.preventDefault();grade();}
+function returnToAnalysisStats(key){
+  page('analyze','stats');
+  const target=$$('#analysisRows [data-analysis-group-key]').find(button=>button.dataset.analysisGroupKey===key)??$('#analyzeTitle');
+  target.focus();
+}
 function renderAnalysis(){
   $$('[data-analysis]').forEach(x=>aria(x,x.dataset.analysis===analysis.tab));
   const all=analysis.data?.hands??[];
@@ -1080,10 +1089,16 @@ function renderAnalysis(){
       chip.setAttribute('aria-label','移除筛选：'+label);chips.append(chip);
     }
     const groupRows=stats.matched?table(['位置 / 底池','手数','净额样本','可核实净额','整手 EV 样本','整手平均模型损失'],
-      stats.groups.map(v=>[btn(v.name,()=>{
-        analysis.group={key:v.key,name:v.name};analysis.active=null;page('analyze','hands');
-        $('#analysisGroupLabel').focus();
-      }),v.hands,v.netCount,v.netCount?bb(v.netBB):'—',v.scoredCount,v.scoredCount?bb(v.lossBB/v.scoredCount):'—'])):null;
+      stats.groups.map(v=>{
+        const openGroup=btn(v.name,()=>{
+          // The Stats row counts the whole group, not a previously queued subset.
+          analysisReview.setOnly(false);
+          analysis.group={key:v.key,name:v.name};analysis.active=null;page('analyze','hands');
+          $('#analysisGroupLabel').focus();
+        });
+        openGroup.dataset.analysisGroupKey=v.key;
+        return [openGroup,v.hands,v.netCount,v.netCount?bb(v.netBB):'—',v.scoredCount,v.scoredCount?bb(v.lossBB/v.scoredCount):'—'];
+      })):null;
     if(groupRows){groupRows.classList.add('analysis-stats-table');groupRows.tabIndex=0;
       groupRows.setAttribute('role','region');groupRows.setAttribute('aria-label','位置与底池统计表，可横向滚动');}
     const content=groupRows?flex('analysis-stats-section',e('h3','按位置及底池类型'),groupRows):
@@ -1145,7 +1160,9 @@ function renderAnalysis(){
   const groupLabel=activeGroup?e('span','统计分组：'+activeGroup.name):null;
   if(groupLabel){groupLabel.id='analysisGroupLabel';groupLabel.tabIndex=-1;}
   const groupNotice=groupLabel?flex('toolbar',groupLabel,
-    btn('清除分组',()=>{analysis.group=null;renderAnalysis();}),btn('返回统计',()=>page('analyze','stats'))):null;
+    btn('清除分组',()=>{
+      analysis.group=null;renderAnalysis();$('#analysisHandsCount').focus();
+    }),btn('返回统计',()=>returnToAnalysisStats(activeGroup.key))):null;
   const resultsCount=e('p',`${shown.length} / ${filtered.length} 筛选结果`,'muted');
   resultsCount.id='analysisHandsCount';resultsCount.tabIndex=-1;
   const onlyMarked=renderAnalysisReviewToggle('仅看待复盘',review.only,()=>{
