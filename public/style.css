@@ -331,3 +331,33 @@
 @media (max-width: 359px) {
   #studyClassic #detailBody .combo-grid { grid-template-columns: minmax(0,1fr); }
 }
+
+.study-course-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr));
+  gap: 8px;
+}
+.study-course-card, .study-own-plan, .study-week-card {
+  min-width: 0; background: var(--dark); border: 1px solid var(--edge); border-radius: 6px; padding: 10px;
+}
+.study-course-card h4, .study-own-plan h3, .study-week-card h3 { margin: 0; }
+.study-own-plan { margin-top: 10px; }
+.study-plan-progress, .study-plan-form, .study-plan-filters, .study-week-actions {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 6px;
+}
+.study-plan-progress progress { width: min(18rem,100%); accent-color: var(--mint); }
+.study-plan-form > input { width: min(20rem,100%); margin: 0; }
+.study-plan-notice { margin: 0; color: #ffb6a8; }
+.study-plan-notice:not(:empty) { margin-block: 6px; }
+.study-plan-filters { margin-block: 6px; }
+.study-plan-filters button[aria-pressed=true] { border-color: #52715f; background: #23372e; color: var(--mint); }
+.study-plan-list { list-style: none; padding: 0; margin-block: 6px; }
+.study-plan-list > li { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 5px 0; border-bottom: 1px solid var(--edge); }
+.study-plan-list label { display: flex; align-items: flex-start; gap: 6px; margin: 0; overflow-wrap: anywhere; }
+.study-plan-list input { flex: none; margin: 3px 0 0; }
+.study-plan-list label.done span { text-decoration: line-through; }
+.study-week-details { padding-block: 6px; }
+.study-week-details summary { cursor: pointer; width: fit-content; min-height: 24px; }
+.study-week-less, .study-week-details[open] .study-week-more { display: none; }
+.study-week-details[open] .study-week-less { display: inline; }
+.study-week-status { color: var(--muted); margin-bottom: 0; }
