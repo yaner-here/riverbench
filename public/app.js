@@ -4,7 +4,7 @@ import {analysisGroupHands,analysisFilterDefaults,createAnalysisStats,matchAnaly
 import {createAnalysisUploads} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {mountPractice} from '/assets/app/client/practice/practice.js';
-import {classicComboActions,enableMatrixKeyboard,mountTreeStudy} from '/assets/app/client/study/tree-study.ts';
+import {classicComboActions,enableMatrixKeyboard,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
 import {mountFlopStudy} from '/assets/app/client/study/flop-study.ts';
@@ -225,24 +225,25 @@ function nextRail(node,index){
   renderStudy();
 }
 function renderRail(){
-  replace('#streetRail',...streets.map(([id,label])=>{
-    const b=btn(label,()=>setStreet(id));aria(b,id===study.street);return b;
+  replaceStudyRail($('#streetRail'),'streets',...streets.map(([id,label])=>{
+    const b=btn(label,()=>setStreet(id));b.dataset.railKey=id;aria(b,id===study.street);return b;
   }));
   const sequence=study.street==='preflop'?['oop','ipFacingBet','ipAfterCheck','oopFacingBet']:['oop','ipAfterCheck','oopFacingBet','ipFacingBet'];
   const nodes=sequence.map(s=>study.result?.nodes.find(n=>n.id===s)).filter(Boolean);
-  if(!nodes.length){replace('#actionRail',e('span',study.busy?'计算动作…':'应用一组有效的局面参数以查看动作。','rail-tip'));}
+  if(!nodes.length){replaceStudyRail($('#actionRail'),study.street,e('span',study.busy?'计算动作…':'应用一组有效的局面参数以查看动作。','rail-tip'));}
   else {
-        const rail=nodes.map(n=>{
+    const rail=nodes.map(n=>{
       const role=study.street==='preflop'?n.title:roles[n.id];
       const show=btn(role,()=>{study.nodeId=n.id;study.chosen=null;study.terminal='';renderStudy();});
-      show.title=n.title;
+      show.title=n.title;show.dataset.railKey=n.id;aria(show,n.id===study.nodeId);
       const col=flex('action-chunk'+(n.id===study.nodeId?' selected':''),show,...n.actions.map((a,i)=>{
         const size=i&&(a==='下注'||a==='加注')?' '+study.config.bet:'';
         const b=tone(btn(a+size,()=>nextRail(n,i),'action-tag'+(study.route[study.street]?.[n.id]===i?' picked':'')),actionColor[a]??'#40564a');
-        b.title=n.title+'：'+a;b.setAttribute('aria-label',b.title);return b;
+        b.title=n.title+'：'+a;b.dataset.railKey=n.id+':'+i;b.setAttribute('aria-label',b.title);
+        aria(b,study.route[study.street]?.[n.id]===i);return b;
       }));return col;
     });
-    replace('#actionRail',...rail,...(study.terminal?[e('span',study.terminal,'rail-tip')]:[]));
+    replaceStudyRail($('#actionRail'),study.street,...rail,...(study.terminal?[e('span',study.terminal,'rail-tip')]:[]));
   }
   const prepared=study.config?.board??safeCards(solver.elements.board.value).slice(0,streets.find(([id])=>id===study.street)[2]).join(' ');
   replace('#board',prepared?cardRow(prepared.split(' ')):e('span','尚无公共牌'));
