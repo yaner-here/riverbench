@@ -402,9 +402,14 @@ function showDetail(n){
   if(study.detail==='equity')return [summary,charts(chosen)];
   if(study.detail==='table')return [summary,table(['组合',n.actions[0],n.actions[1],n.actions[0]+' '+metric,n.actions[1]+' '+metric,'权益'],
     chosen.slice(0,180).map(h=>[h.combo,pct(1-h.p),pct(h.p),bb(h.ev?.[0]),bb(h.ev?.[1]),pct(h.equity)])),...(chosen.length>180?[e('p','仅显示前 180 个组合；可点击矩阵缩小范围。','muted')]:[])];
-  const controls=flex('detail-filters',...['hands','summary','filters','blockers'].map((id,i)=>{
-    const x=btn(['手牌','摘要','筛选','阻断牌'][i],()=>{study.subset=id;renderStudy();});aria(x,study.subset===id);return x;
-  }));
+  const detailSection=(id,label)=>{
+    const x=btn(label,()=>{study.subset=id;renderStudy();});
+    x.dataset.studyReview=id;aria(x,study.subset===id);return x;
+  };
+  const controls=flex('study-review-nav',
+    flex('study-review-segments',detailSection('hands','手牌'),detailSection('summary','摘要'),detailSection('filters','筛选')),
+    detailSection('blockers','阻断牌'));
+  controls.setAttribute('role','group');controls.setAttribute('aria-label','研究详情');
   const content=[];
   if(study.subset==='summary'){
     const mass=chosen.reduce((s,h)=>s+h.reach,0);
@@ -420,7 +425,7 @@ function showDetail(n){
     if(study.subset==='filters'){
       const find=e('input');find.placeholder='如 As、AKs';find.value=study.search;find.setAttribute('aria-label','找组合或牌型');
       function redraw(){const v=find.value;study.search=v;renderStudy();const by=$('[aria-label="找组合或牌型"]');by?.focus();by?.setSelectionRange(v.length,v.length);}
-      find.oninput=redraw;controls.append(find);
+      find.oninput=redraw;content.push(flex('study-review-search',find));
     }
     const visible=(study.subset==='filters'?filtered:chosen);
     const list=visible.slice().sort((a,b)=>b.reach-a.reach).slice(0,study.chosen?16:18);
@@ -430,10 +435,11 @@ function showDetail(n){
     })):e('p','这个节点或筛选下没有到达组合。','muted'));
     if(visible.length>list.length)content.push(e('p',`显示到达权重最高的 ${list.length} / ${visible.length} 个组合。点击矩阵查看具体牌型。`,'muted'));
   }
-  return [summary,flex('study-inline-actions',...studyActionBreakdown(n)),controls,...content];
+  return [flex('study-review-overview',summary,flex('study-inline-actions',...studyActionBreakdown(n)),controls,flex('study-review-content',...content))];
 }
 function renderStudy(){
   const hadMatrixFocus=!!$('#studyBody [data-keyboard-matrix] .cell:focus');
+  const reviewFocus=$('#detailBody [data-study-review]:focus')?.dataset.studyReview;
   const compact=study.mode==='cash'&&study.street==='preflop'&&study.tab==='strategy';
   $('#studyClassic').toggleAttribute('data-compact-matrix',compact);
   renderRail();
@@ -447,6 +453,7 @@ function renderStudy(){
   replace('#studyBody',study.tab==='strategy'||study.tab==='ranges'?studyMatrix(node,study.tab):study.tab==='breakdown'?breakdown(node):reportPane(node));
   replace('#detailBody',...showDetail(node));
   if(hadMatrixFocus)$('#studyBody [data-keyboard-matrix] .cell[tabindex="0"]')?.focus({preventScroll:true});
+  if(reviewFocus)$('#detailBody [data-study-review='+reviewFocus+']')?.focus({preventScroll:true});
 }
 
 const planKey='rw-v3-study-plans', analysisLedgerKey='rw-v3-import-log';
