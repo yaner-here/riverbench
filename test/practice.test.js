@@ -2,6 +2,7 @@ import {test,expect} from 'bun:test';
 import {cards} from '../src/poker.js';
 import {solveTree} from '../src/solver-tree.js';
 import {solve} from '../src/solver.js';
+import {solveTurn} from '../src/solver-turn.js';
 import {pathToFileURL} from 'node:url';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -9,11 +10,11 @@ import {join} from 'node:path';
 const source=(await Bun.file(new URL('../app/client/practice/practice.js',import.meta.url)).text())
   .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href));
 const temp=await mkdtemp(join(tmpdir(),'river-workbench-practice-'));
-let makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode;
+let makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
 try {
   const moduleFile=join(temp,'practice.mjs');
   await Bun.write(moduleFile,source);
-  ({makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode}=await import(moduleFile));
+  ({makePracticeBoard,rangeComparison,summarizePractice,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
 }
@@ -383,5 +384,72 @@ test('multi-size river training persists the public recipe and exact paths/actio
     storage.set(history,JSON.stringify([all[0]]));
     ({root,ui}=boot());ui.open('hands');
     expect(root.textContent).not.toContain('回到原 Study 节点');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+test('joint Study single-decision records and restores the exact public turn and river path',async()=>{
+  const cfg={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh QsJs',ip:'AdKc 4s4d',iterations:37,
+    turnBets:[6],turnRaises:[],turnMaxRaises:0,riverBets:[8,4],riverRaises:[],riverMaxRaises:0};
+  const solution=solveTurn(cfg);
+  const by=new Map(solution.nodes.map(n=>[n.id,n]));
+  const rootNode=by.get('r'), facing=by.get(rootNode.actions.find(a=>a.key==='bet:6').child);
+  const chance=by.get(facing.actions.find(a=>a.key==='call').child);
+  const dealt=chance.actions.find(a=>a.key==='deal:2s');
+  const river=by.get(dealt.child),target=by.get(river.actions.find(a=>a.key==='bet:8').child);
+  const expected=captureJointStudyOrigin(target,solution);
+  expect(expected).toMatchObject({kind:'custom-turn-river-v1',nodeId:target.id,street:'river',actor:1,river:'2s',invested:[14,6],config:{riverBets:[4,8]},
+    path:[{key:'bet:6',amount:6},{key:'call',amount:6},{key:'deal:2s',amount:0,card:'2s'},{key:'bet:8',amount:8}]});
+  expect(resolveJointStudyNode(expected,solveTurn(expected.config))).toEqual(target);
+  expect(resolveJointStudyNode(expected,{...solution,version:'turn-river-joint-cfr-42'})).toBeNull();
+  expect(resolveJointStudyNode(expected,solveTurn({...cfg,turnBets:[7]}))).toBeNull();
+  expect(resolveJointStudyNode(expected,solveTurn({...cfg,riverBets:[4,9]}))).toBeNull();
+  expect(resolveJointStudyNode({...expected,river:'3s'},solution)).toBeNull();
+  expect(resolveJointStudyNode({...expected,invested:[15,6]},solution)).toBeNull();
+  expect(resolveJointStudyNode({...expected,config:{...cfg,lock:null}},solution)).toBeNull();
+  expect(captureJointStudyOrigin(chance,solution)).toBeNull();
+  expect(captureJointStudyOrigin(target,{...solution,riverCandidates:2})).toBeNull();
+  const zero={...target,reach:0};
+  expect(captureJointStudyOrigin(zero,{...solution,nodes:solution.nodes.map(x=>x.id===target.id?zero:x)})).toBeNull();
+  const changed={...chance,actions:chance.actions.map(a=>a.child===dealt.child?{...a,key:'deal:3s',card:'3s'}:a)};
+  expect(resolveJointStudyNode(expected,{...solution,nodes:solution.nodes.map(x=>x.id===chance.id?changed:x)})).toBeNull();
+
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),history='rw-v02-drill-history',storage=new Map();
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+  let returned=null;
+  const boot=()=>{
+    const root=new Node('main');
+    const ui=mountPractice(root,{api:async()=>{throw Error('training must reuse source');},onRestoreStudy:async origin=>{
+      returned=resolveJointStudyNode(origin,solveTurn(origin.config));
+    }});
+    return {root,ui};
+  };
+  try{
+    let {root,ui}=boot();
+    const withPrivate={...solution,cfg:{...solution.cfg,sampledOpponent:'7s7d',futureRunout:'Qc'}};
+    ui.fromJointNode({node:target,solution:withPrivate,origin:expected});
+    expect(root.textContent).toContain('你的手牌 · 河牌 · IP');
+    expect(root.textContent).toContain('底池 32 BB');
+    await press(root,'重新抽题');
+    press(root,'跟注');
+    const saved=JSON.parse(storage.get(history))[0], hand=target.hands.find(h=>h.combo===saved.combo);
+    expect(saved.studyOrigin).toEqual(expected);
+    expect(saved.board).toBe('As Kd 7c 4h 2s');
+    expect(saved.actionKey).toBe('call');
+    expect(saved.actions.map(a=>a.frequency)).toEqual(hand.frequencies);
+    expect(saved.actions.map(a=>a.value)).toEqual(hand.ev);
+    expect(storage.get(history)).not.toMatch(/sampledOpponent|7s7d|futureRunout|Qc/);
+    ({root,ui}=boot());ui.open('hands');
+    await press(root,'回到原 Study 节点');
+    expect(returned).toEqual(target);
+
+    const turnOrigin=captureJointStudyOrigin(facing,solution);
+    ui.fromJointNode({node:facing,solution,origin:turnOrigin});
+    press(root,'跟注');
+    expect(root.textContent).not.toContain('下一街');
+    const tr=JSON.parse(storage.get(history))[0];
+    expect(tr).toMatchObject({street:'turn',model:'转河联合 CFR',board:cfg.board});
+    expect(summarizePractice([tr])[0].solverCount).toBe(1);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });

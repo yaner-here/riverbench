@@ -104,8 +104,8 @@ export function groupPracticeHands(rows,query=''){
 }
 const handsKey='rw-v02-drill-hands-filters';
 const handsDefaults={search:'',street:'all',result:'all',sort:'recent'};
-const handsResultOptions=[['all','所有结果'],['cfr','河牌 CFR 损失 > 0.05 BB'],['approx','启发式差 > 0.05 BB'],['unscored','未评分 / 未分类']];
-const handsSortOptions=[['recent','最近练习'],['cfr','河牌 CFR 损失从大到小'],['approx','启发式差从大到小']];
+const handsResultOptions=[['all','所有结果'],['cfr','CFR 损失 > 0.05 BB'],['approx','启发式差 > 0.05 BB'],['unscored','未评分 / 未分类']];
+const handsSortOptions=[['recent','最近练习'],['cfr','CFR 损失从大到小'],['approx','启发式差从大到小']];
 function loadHandsFilters(){
   try{
     const x=JSON.parse(localStorage.getItem(handsKey));
@@ -117,7 +117,7 @@ function loadHandsFilters(){
 }
 function decisionKind(r){
   if(!Number.isFinite(r.loss)||r.loss<0)return 'unscored';
-  if(r.street==='river'&&r.model==='河牌 CFR')return 'cfr';
+  if((r.street==='river'&&r.model==='河牌 CFR')||(['turn','river'].includes(r.street)&&r.model===jointModel))return 'cfr';
   if((r.street==='preflop'&&r.model==='翻前启发式')||(['flop','turn'].includes(r.street)&&r.model==='摊牌权益启发式'))return 'approx';
   return 'unscored';
 }
@@ -212,6 +212,7 @@ const validBoard=board=>{
   const parts=typeof board==='string'?board.split(' '):[];
   return parts.length===5&&new Set(parts).size===5&&parts.every(x=>deck.includes(x));
 };
+const jointModel='转河联合 CFR';
 const validIterations=x=>Number.isInteger(x)&&x>=20&&x<=10000;
 const validTreeNode=id=>typeof id==='string'&&/^r(?:\.[0-6]){0,6}$/.test(id);
 const actionRecords=(list,limit)=>{
@@ -263,9 +264,90 @@ export function captureRiverTreeOrigin(node,solution){
     config:solution.cfg,path:selection.path,actions:node.actions});
 }
 
+// Joint routes contain one public deal edge; exact action key, amount and child
+// must agree on every step. In particular a node index does not identify a size.
+const jointNodeId=id=>typeof id==='string'&&/^r(?:\.(?:0|[1-9]\d?)){0,13}$/.test(id);
+const jointActor=a=>a===0||a===1;
+const validJointStreet=s=>s==='turn'||s==='river';
+const jointActionRecord=(a,allowDeal)=>{
+  const {key,amount,child}=a??{};
+  if(!jointNodeId(child)||!Number.isFinite(amount)||amount<0||amount>1e5||typeof key!=='string')return null;
+  if(key.startsWith('deal:')){
+    const card=key.slice(5);
+    return allowDeal&&amount===0&&deck.includes(card)&&a.card===card?{key,amount,child,card}:null;
+  }
+  const [type,target]=key.split(':');
+  if(!['check','fold','call'].includes(key)&&(!['bet','raise'].includes(type)||!validMoney(Number(target))||key!==type+':'+Number(target)))return null;
+  return {key,amount,child};
+};
+export function readJointStudyOrigin(value){
+  const {kind,version,config:c,nodeId,path,actions,actor,street,river,invested}=value??{};
+  if(kind!=='custom-turn-river-v1'||typeof version!=='string'||!/^turn-river-joint-cfr-\d{1,6}$/.test(version)||
+    !jointNodeId(nodeId)||!jointActor(actor)||!validJointStreet(street)||!c||[c.lock,c.locks,c.riverDeck].some(x=>x!==undefined)||
+    !validMoney(c.pot)||!validMoney(c.stack)||!validIterations(c.iterations)||![c.oop,c.ip].every(validRange)||
+    !Array.isArray(invested)||invested.length!==2||!invested.every(x=>Number.isFinite(x)&&x>=0&&x<=c.stack))return null;
+  const board=typeof c.board==='string'?c.board.split(' '):[];
+  if(board.length!==4||new Set(board).size!==4||!board.every(x=>deck.includes(x))||
+    (street==='river'?(!deck.includes(river)||board.includes(river)):river!==null))return null;
+  const {pot,stack,oop,ip,iterations}=c;
+  const config={board:board.join(' '),pot,stack,oop:oop.trim(),ip:ip.trim(),iterations};
+  for(const prefix of ['turn','river']){
+    for(const suffix of ['Bets','Raises']){
+      const k=prefix+suffix,a=c[k];
+      if(!Array.isArray(a)||a.length>4||!Array.from(a).every((x,i)=>validMoney(x)&&x<=stack&&(!i||a[i-1]<x)))return null;
+      config[k]=[...a];
+    }
+    const k=prefix+'MaxRaises',z=c[k];
+    if(!Number.isInteger(z)||z<0||z>3)return null;
+    config[k]=z;
+  }
+  const parts=nodeId.split('.'),depth=parts.length-1;
+  if(!Array.isArray(path)||path.length!==depth||!Array.isArray(actions)||!actions.length||actions.length>6)return null;
+  const trail=Array.from(path,a=>jointActionRecord(a,true)),menu=Array.from(actions,a=>jointActionRecord(a,false));
+  if(trail.some((a,i)=>a?.child!==parts.slice(0,i+2).join('.'))||menu.some((a,i)=>a?.child!==nodeId+'.'+i))return null;
+  const dealt=trail.filter(a=>a.card);
+  if(street==='river'?(dealt.length!==1||dealt[0].card!==river||trail.indexOf(dealt[0])<2):dealt.length!==0)return null;
+  return {kind,version,config,nodeId,path:trail,actions:menu,actor,street,river,invested:[...invested]};
+}
+export function captureJointStudyOrigin(node,solution){
+  const id=node?.id;
+  if(solution?.street!=='turn'||solution.root!=='r'||solution.riverCandidates!==48||!jointNodeId(id)||node.kind!=='decision'||
+    !Number.isFinite(node.reach)||!(node.reach>0)||!Array.isArray(solution.nodes)||solution.nodes.length>4096)return null;
+  const by=new Map(solution.nodes.map(n=>[n?.id,n]));
+  if(by.size!==solution.nodes.length||by.get(id)!==node)return null;
+  const path=[];
+  let current='r', street='turn', river=null;
+  for(const i of id.split('.').slice(1)){
+    const n=by.get(current),child=current+'.'+i,a=n?.actions?.[Number(i)];
+    if(a?.child!==child||!(n.reach>0)||!(a.frequency>0)||n.street!==street)return null;
+    if(n.kind==='chance'){
+      if(street!=='turn'||!a.key?.startsWith('deal:'))return null;
+      street='river';river=a.card;
+    }else if(n.kind!=='decision'||!jointActor(n.actor)||a.key?.startsWith('deal:'))return null;
+    path.push(a);current=child;
+  }
+  if(node.street!==street||(node.river??null)!==river)return null;
+  const normalized=normalizePracticeTree(node);
+  if(!normalized?.hands.some(validJointHand))return null;
+  return readJointStudyOrigin({kind:'custom-turn-river-v1',version:solution.version,config:solution.cfg,
+    nodeId:id,path,actions:node.actions,actor:node.actor,street,river,invested:node.invested});
+}
+function validJointHand(h){
+  return Number.isFinite(h.reach)&&h.reach>0&&Array.isArray(h.ev)&&h.ev.length===h.frequencies.length&&Array.from(h.ev).every(Number.isFinite)&&
+    Array.from(h.frequencies).every(x=>Number.isFinite(x)&&x>=0&&x<=1+1e-9)&&Math.abs(h.frequencies.reduce((sum,x)=>sum+x,0)-1)<1e-8;
+}
+export function resolveJointStudyNode(origin,solution){
+  origin=readJointStudyOrigin(origin);
+  if(!origin||solution?.version!==origin.version||!Array.isArray(solution.nodes)||solution.nodes.length>4096)return null;
+  const node=solution.nodes.find(n=>n?.id===origin.nodeId);
+  const actual=captureJointStudyOrigin(node,solution);
+  return actual&&JSON.stringify(actual)===JSON.stringify(origin)?node:null;
+}
+
 export function readRiverStudyOrigin(value){
   const {kind,version,nodeId,config:c}=value??{};
   if(kind==='custom-river-tree-v1')return readRiverTreeOrigin(value);
+  if(kind==='custom-turn-river-v1')return readJointStudyOrigin(value);
   if(kind!=='classic-custom-river-v1'||typeof version!=='string'||!/^river-cfr-\d+$/.test(version)||typeof nodeId!=='string'||!Object.hasOwn(nodeTitles,nodeId)||!c||c.street!=='river'||c.lock!==null)return null;
   const parts=typeof c.board==='string'?c.board.split(' '):[];
   if(parts.length!==5||new Set(parts).size!==5||parts.some(x=>!deck.includes(x)))return null;
@@ -337,7 +419,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     const hand=weighted(node?.hands??[]);
     if(!hand){error='此下注树节点未被到达，不能抽题。';render();return;}
     run=globalThis.crypto?.randomUUID?.()??String(Date.now());
-    question={street:'river',config:origin?.config??solution.cfg,node,hand,data:solution,choice:null,revealed:false,tree:true,origin};
+    const joint=origin?.kind==='custom-turn-river-v1';
+    const cfg=origin?.config??solution.cfg;
+    const config=joint?{...cfg,board:[cfg.board,origin.river].filter(Boolean).join(' '),
+      pot:cfg.pot+origin.invested[0]+origin.invested[1],stack:node.stack}:cfg;
+    question={street:joint?origin.street:'river',config,node,hand,data:solution,choice:null,revealed:false,tree:true,joint,origin};
     render();
   }
   function drawStudyOrigin(){
@@ -356,7 +442,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     const {selected,options:choiceOptions,loss}=grade;
     question.choice={i,key:actionKey(node,i),loss,frequency:selected.frequency};
     question.revealed=feedback==='instant';
-    sessions.unshift({run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,...(question.tree?{actionKey:question.choice.key}:{}),provenance:data.provenance,actions:choiceOptions,...(question.origin?{studyOrigin:question.origin}:{}),...(question.drill?{drill:question.drill}:{})});
+    sessions.unshift({run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:question.joint?jointModel:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,...(question.tree?{actionKey:question.choice.key}:{}),provenance:data.provenance,actions:choiceOptions,...(question.origin?{studyOrigin:question.origin}:{}),...(question.drill?{drill:question.drill}:{})});
     sessions=sessions.slice(0,1000);
     if(!store(historyKey,sessions))error='浏览器存储不可用，记录仅保留在本页。';
     render();
@@ -366,7 +452,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
   function setNode(value){treeContext=studyContext=null;nodeID=value;clearQuestion();render();}
   function renderDrill(){
     const title=e('h2','Trainer · 决策训练');
-    body.append(title,e('p','同一手牌可进入下一街的独立训练节点；不模拟对手行动、牌局线路、底池或筹码变化。','rw-p-note'));
+    body.append(title,e('p',treeContext?.origin?.kind==='custom-turn-river-v1'?'只练习当前联合树的一个决策；不会模拟剩余行动或发牌。':'同一手牌可进入下一街的独立训练节点；不模拟对手行动、牌局线路、底池或筹码变化。','rw-p-note'));
     const row=e('div',null,'rw-p-row');
     const q=question;
     const fmt=[[ 'instant','作答后立即看'],['manual','手动揭示']];
@@ -377,21 +463,21 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     ];
     for(const v of inputs){v.querySelector('select').disabled=busy;row.append(v);}
     body.append(row);
-    if(treeContext)body.append(e('p','当前题源：自定义河牌下注树 / '+(treeContext.node?.title??'无效节点')+(treeContext.origin?' / '+treeContext.origin.nodeId:'')+'。按重新抽题会留在同一节点。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
+    if(treeContext)body.append(e('p','当前题源：'+(treeContext.origin?.kind==='custom-turn-river-v1'?'转河联合求解':'自定义河牌下注树')+' / '+(treeContext.node?.title??'无效节点')+(treeContext.origin?' / '+treeContext.origin.nodeId:'')+'。按重新抽题会留在同一节点。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(studyContext)body.append(e('p','当前题源：Study 自定义河牌 / '+studyContext.node.title+'。重新抽题仍使用原解。','rw-p-note'),btn('返回普通训练',()=>fromStudy()));
     if(preset)body.append(e('p','已加载训练预设：'+preset.name,'rw-p-note'));
     const table=e('div',null,'rw-p-table');
     table.append(e('div','对手 · 底牌隐藏','rw-p-player'),boxCards([],2));
     const b=q?cards(q.config.board).map(i=>deck[i]):[];
-    const pot=q?.config.pot+(q?.tree?(q.node.invested??[]).reduce((a,b)=>a+b,0):0);
-    table.append(boxCards(b,q?0:3),e('span',q?'底池 '+Number(pot.toFixed(8))+' BB · '+(q.tree?'起始':'')+'有效筹码 '+q.config.stack+' BB':'点击开始出题','rw-p-fact'));
+    const pot=q?.config.pot+(q?.tree&&!q.joint?(q.node.invested??[]).reduce((a,b)=>a+b,0):0);
+    table.append(boxCards(b,q?0:3),e('span',q?'底池 '+Number(pot.toFixed(8))+' BB · '+(q.joint?'本街起始':q.tree?'起始':'')+'有效筹码 '+q.config.stack+' BB':'点击开始出题','rw-p-fact'));
     table.append(q?boxCards(cards(q.hand.combo).map(i=>deck[i])):boxCards([],2),e('div',q?'你的手牌 · '+q.node.title:'你的手牌','rw-p-player'));
     body.append(table);
     if(q){
       const active=e('div',null,'rw-p-row');
-      active.append(e('span',showStreet(q.street),'rw-p-fact'),e('span',(q.tree?'多尺寸河牌 CFR':modelLabel(q.street)),'rw-p-fact'));
-      if(q.street==='river')active.append(e('span','NashConv '+ev(q.data.nashConv)+' · '+q.data.iterations+' 次','rw-p-fact'));
-      if(q.street!=='river')active.append(e('span','频率与 EV 是启发式参考，不代表均衡','rw-p-warning'));
+      active.append(e('span',showStreet(q.street),'rw-p-fact'),e('span',(q.joint?jointModel:q.tree?'多尺寸河牌 CFR':modelLabel(q.street)),'rw-p-fact'));
+      if(q.joint||q.street==='river')active.append(e('span','NashConv '+ev(q.data.nashConv)+' · '+q.data.iterations+' 次','rw-p-fact'));
+      if(!q.joint&&q.street!=='river')active.append(e('span','频率与 EV 是启发式参考，不代表均衡','rw-p-warning'));
       body.append(active);
       const acts=e('div',null,'rw-p-row');
       q.node.actions.forEach((label,i)=>{
@@ -402,7 +488,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
       if(q.choice&&!q.revealed)body.append(btn('显示参考答案',()=>{question.revealed=true;render();}));
       if(q.choice&&q.revealed){
         const result=e('div',null,'rw-p-summary');result.setAttribute('role','status');
-        const dif=q.choice.loss===null?'此模型没有可比 EV。':(q.street==='river'?'模型 EV 损失：':'近似 EV 差：')+ev(q.choice.loss);
+        const dif=q.choice.loss===null?'此模型没有可比 EV。':(q.joint||q.street==='river'?'模型 EV 损失：':'近似 EV 差：')+ev(q.choice.loss);
         result.append(e('strong','已选 '+q.node.actions[q.choice.i]+' · '+dif));
         result.append(e('p',practiceOptions(q.node,q.hand).map(a=>a.label+' '+pct(a.frequency)+' · EV '+ev(a.value)).join(' ｜ '),'rw-p-note'));
         body.append(result);
@@ -411,7 +497,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     const actions=e('div',null,'rw-p-row');
     const start=btn(busy?'求解中…':q?'重新抽题':'抽一题',()=>draw(),'rw-cta');start.disabled=busy;
     actions.append(start);
-    if(q?.choice&&q.choice.key!=='fold'&&q.street!=='river'){
+    if(q?.choice&&!q.tree&&q.choice.key!=='fold'&&q.street!=='river'){
       const next=btn('下一街：'+showStreet(order[order.indexOf(q.street)+1]),()=>draw({advance:true}));
       next.disabled=busy;actions.append(next);
     }
@@ -498,7 +584,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     })));
   }
   function renderStats(){
-    body.append(e('h2','Stats · 练习统计'),e('p','同一动作按街道分别汇总。河牌 CFR 的模型 EV 损失与其他街道的启发式 EV 差不混算。','rw-p-note'));
+    body.append(e('h2','Stats · 练习统计'),e('p','同一动作按街道分别汇总。CFR 的模型 EV 损失与启发式 EV 差不混算。','rw-p-note'));
     const row=e('div',null,'rw-p-row');
     row.append(wrap('筛选街道',option([['all','所有街道'],...order.map(x=>[x,showStreet(x)])],statsStreet,v=>{statsStreet=v;render();},'统计街道')));
     body.append(row);
@@ -527,7 +613,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
       wrap('结果',option(handsResultOptions,handsFilters.result,v=>applyFilter('result',v),'手牌结果')),
       wrap('排序',option(handsSortOptions,handsFilters.sort,v=>applyFilter('sort',v),'手牌排序')));
     if(!sessionReview)body.append(row);
-    body.append(e('p','河牌 CFR 损失与启发式差分开筛选和排序。回看保留整轮记录，并优先打开对应的决策。','rw-p-note'),list,detail);
+    body.append(e('p','CFR 损失与启发式差分开筛选和排序。回看保留整轮记录，并优先打开对应的决策。','rw-p-note'),list,detail);
     function populate(){
       const groups=sessionReview
         ?rankedHands(sessions,handsDefaults).flatMap(g=>{
@@ -623,6 +709,13 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy}){
     sync(){const c=currentOptions();if(!question&&!treeContext&&!studyContext&&!preset&&!busy&&!streetPreference&&c.st.street){street=c.st.street;nodeID=c.sid??'oop';}render();},
     fromStudy,
     fromTree({node,solution}){studyContext=null;preset=null;clearQuestion();street='river';treeContext={node:normalizePracticeTree(node),solution,origin:captureRiverTreeOrigin(node,solution)};open('drill');drawTree();},
+    fromJointNode({node,solution,origin}){
+      treeContext=studyContext=null;preset=null;clearQuestion();
+      if(resolveJointStudyNode(origin,solution)!==node){error='原联合求解局面或路径无法核对。';open('drill');return;}
+      street=node.street;const normalized=normalizePracticeTree(node);
+      treeContext={node:{...normalized,hands:normalized.hands.filter(validJointHand)},solution,origin:readJointStudyOrigin(origin)};
+      open('drill');drawTree();
+    },
     open,
   };
 }

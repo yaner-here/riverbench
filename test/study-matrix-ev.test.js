@@ -258,3 +258,37 @@ test('classic action rail retains keyboard focus and scroll only in the same con
   expect(doc.activeElement).toBeNull();
   expect(rail.scrollLeft).toBe(0);
 });
+
+test('joint Study restore rebuilds the public breadcrumb and rejects stale training and solve attempts',()=>withDOM(async root=>{
+  const cfg={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh QsJs',ip:'AdKc 4s4d',iterations:37,
+    turnBets:[6],turnRaises:[],turnMaxRaises:0,riverBets:[4,8],riverRaises:[],riverMaxRaises:0};
+  const solution=solveTurn(cfg),index=new Map(solution.nodes.map(n=>[n.id,n]));
+  const follow=(n,key)=>index.get(n.actions.find(a=>a.key===key).child);
+  const decision=follow(follow(follow(follow(index.get('r'),'bet:6'),'call'),'deal:2s'),'bet:8');
+  let launch=null,finish;
+  const ui=mountTurnStudy(root,{poker:{cards,cardText,grid},captureOrigin:n=>n.kind==='decision'?{nodeId:n.id}:null,
+    onPracticeDecision:x=>{launch=x;},api:()=>new Promise(resolve=>{finish=resolve;})});
+  expect(ui.restore(solution,decision.id)).toBe(true);
+  const form=first(root,n=>n.tag==='form');
+  expect(form.elements.riverBets.value).toBe('4,8');
+  expect(root.textContent).toContain('转牌起点下注 6跟注发出 2♠下注 8');
+  named(root,'练习当前联合节点').onclick();
+  expect(launch.node).toBe(decision);
+  const oldButton=named(root,'练习当前联合节点');
+  launch=null;
+  const rev=ui.revision();
+  const pending=form.onsubmit({preventDefault(){}});
+  expect(ui.revision()).toBeGreaterThan(rev);
+  expect(named(root,'练习当前联合节点')).toBeUndefined();
+  form.elements.riverBets.value='5,8';
+  form.oninput();
+  finish(solution);
+  await pending;
+  oldButton.onclick();
+  expect(launch).toBeNull();
+  expect(form.elements.riverBets.value).toBe('5,8');
+  expect(named(root,'练习当前联合节点')).toBeUndefined();
+  expect(ui.restore(solution,decision.id)).toBe(true);
+  expect(form.elements.riverBets.value).toBe('4,8');
+  expect(root.textContent).toContain('已恢复当时求解的联合节点 · '+decision.id);
+}));

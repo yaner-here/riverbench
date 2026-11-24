@@ -76,7 +76,7 @@ function publicBoard(cfg,node,{cards,cardText}){
   return board;
 }
 
-export function mountTurnStudy(root,{api,getConfig,onPractice,poker,sampledSessionPosterior}){
+export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision,captureOrigin,poker,sampledSessionPosterior}){
   const {cards,cardText,grid}=poker;
   if(!document.querySelector('#rw-turn-style')){
     const s=tag('style',stylesheet);s.id='rw-turn-style';document.head.append(s);
@@ -85,14 +85,14 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,poker,sampledSessi
   const submit=tag('button','求解转牌 → 河牌','primary');submit.type='submit';
   const reset=button('使用小范围示例',()=>{
     for(const [k,v] of Object.entries(defaults))form.elements[k].value=v;
-    setStatus('已填入 3 × 3 个明确底牌组合。可直接求解。');
+    invalidate();setStatus('已填入 3 × 3 个明确底牌组合。可直接求解。');
   });
   const importBoard=button('带入当前研究牌面',()=>{
     try{
       const cfg=getConfig?.(), b=cards(cfg?.board??'');
       if(b.length<4)throw Error('当前研究牌面未到转牌；请手动输入或用小范围示例。');
       form.elements.board.value=b.slice(0,4).map(cardText).join(' ');
-      setStatus('已带入前四张公共牌。双方范围和尺寸保持原样，以免工作量过大。');
+      invalidate();setStatus('已带入前四张公共牌。双方范围和尺寸保持原样，以免工作量过大。');
     }catch(err){setStatus(err.message,true);}
   });
   const message=tag('p',null,'status rw-turn-status');message.setAttribute('role','status');
@@ -106,9 +106,26 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,poker,sampledSessi
     tag('p','尺寸表示本街承诺总额。空白表示无候选尺寸，河牌深度随转牌动作变化。双人、无抽水、限制尺寸，使用真实牌堆机会节点。宽范围计算量很大，建议先用小范围示例。','muted'),
     submit,message);
   root.replaceChildren(form,surface);
-  let ready=null, byId=new Map(), path=[], selected=null, token=0, postVisible=false, hero=0, showEV=false;
+  let ready=null, byId=new Map(), path=[], selected=null, token=0, revision=0, dirty=true, postVisible=false, hero=0, showEV=false;
+  function invalidate(){
+    ++token;++revision;dirty=true;submit.disabled=false;render();
+  }
+  form.oninput=invalidate;
+  function applySolution(out,targetId=out.root){
+    const index=new Map(out.nodes.map(n=>[n.id,n]));
+    const rootNode={id:out.root,label:'转牌起点'};
+    const trail=[rootNode];
+    for(const k of targetId.split('.').slice(1)){
+      const source=index.get(trail.at(-1).id), a=source?.actions?.[Number(k)];
+      if(a?.child!==source?.id+'.'+k||!index.has(a.child))return false;
+      trail.push({id:a.child,label:source.kind==='chance'?'发出 '+cardDisplay(a.card):formatAction(a)});
+    }
+    if(!index.has(out.root)||trail.at(-1).id!==targetId)return false;
+    ready=out;byId=index;path=trail;selected=null;dirty=false;++revision;
+    return true;
+  }
   form.onsubmit=async(ev)=>{
-    ev.preventDefault();const request=++token;
+    ev.preventDefault();const request=++token;++revision;dirty=true;render();
     const old=ready;
     try{
       const cfg=configOf(form,poker);
@@ -116,9 +133,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,poker,sampledSessi
       const out=await api('solve-turn',cfg);
       if(request!==token)return;
       if(!out?.nodes?.length||typeof out.root!=='string')throw Error('求解结果不完整。');
-      const index=new Map(out.nodes.map(n=>[n.id,n]));
-      if(!index.has(out.root))throw Error('未找到求解树根节点。');
-      ready={...out,cfg:{...cfg,...out.cfg}};byId=index;path=[{id:ready.root,label:'转牌起点'}];selected=null;
+      if(!applySolution(out))throw Error('未找到求解树根节点。');
       setStatus('已计算 '+ready.nodes.length+' 个公共节点 · '+(ready.matchups??'—')+' 个可相容底牌配对'+(ready.cacheHit?' · 命中本机缓存':'')+'。');
       render();
     }catch(err){
@@ -128,7 +143,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,poker,sampledSessi
   };
   function visit(a,label=formatAction(a)){
     if(!byId.has(a.child)){setStatus('该分支没有返回节点。',true);return;}
-    path.push({id:a.child,label});selected=null;render();
+    path.push({id:a.child,label});++revision;selected=null;render();
   }
   function matrix(n,colors){
     const table=div('matrix');table.setAttribute('aria-label',street(n.street)+'策略矩阵');
@@ -186,7 +201,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,poker,sampledSessi
     if(!n)return;
     const rail=tag('section',null,'panel rw-turn-rail');
     const nav=div('rw-turn-crumb',...path.map((p,i)=>{
-      const k=button(p.label,()=>{path.splice(i+1);selected=null;render();});k.setAttribute('aria-current',i===path.length-1?'step':'false');return k;
+      const k=button(p.label,()=>{path.splice(i+1);++revision;selected=null;render();});k.setAttribute('aria-current',i===path.length-1?'step':'false');return k;
     }));
     const legal=ready.legalRiversPerMatchup;
     rail.append(div('rw-turn-top',nav,div('toolbar',...(legal?[tag('span','固定双方底牌时河牌 '+(legal.min===legal.max?legal.min:legal.min+'–'+legal.max)+' 张','badge')]:[]),tag('span','根节点 NashConv '+chip(ready.nashConv),'badge'))),
@@ -195,21 +210,28 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,poker,sampledSessi
     const toggle=button(postVisible?'收起联合范围':'联合范围与概率追踪',()=>{postVisible=!postVisible;render();});
     toggle.setAttribute('aria-expanded',String(postVisible));
     const toolbar=div('toolbar',toggle);
-    if(onPractice&&n.kind!=='terminal'&&n.reach>0){
+    const origin=!dirty&&onPracticeDecision?captureOrigin?.(n,ready):null;
+    if(origin){
+      const active=ready, rev=revision;
+      toolbar.append(button('练习当前联合节点',()=>{
+        if(!dirty&&active===ready&&revision===rev)onPracticeDecision({node:n,solution:active,origin});
+      },'primary'));
+    }
+    if(!dirty&&onPractice&&n.kind!=='terminal'&&n.reach>0){
       const role=tag('select');role.setAttribute('aria-label','连贯训练位置');
       for(const [i,txt] of [[0,'练习 OOP'],[1,'练习 IP']]){
         const o=tag('option',txt);o.value=i;o.selected=i===hero;role.append(o);
       }
       role.onchange=()=>hero=Number(role.value);
       const start=button('从此处开始连贯训练',async()=>{
-        start.disabled=true;const active=ready, id=n.id, seat=hero;
+        start.disabled=true;const active=ready, id=n.id, seat=hero, rev=revision;
         try{
           const drawPosterior=async()=>{
             const post=await api('turn-posterior',{config:active.cfg,nodeId:id,sample:Math.random(),limit:0});
             return sampledSessionPosterior(id,post);
           };
           const posterior=await drawPosterior();
-          if(ready!==active||path.at(-1)?.id!==id)return;
+          if(ready!==active||revision!==rev||path.at(-1)?.id!==id)return;
           await onPractice({solution:active,posterior,drawPosterior,hero:seat,nodeId:id});
         }catch(err){setStatus(err.message,true);}finally{start.disabled=false;}
       },'primary');
@@ -271,5 +293,19 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,poker,sampledSessi
     return panel;
   }
   render();
-  return {open(){return root;}};
+  return {
+    open(){return root;},revision(){return revision;},
+    restore(solution,nodeId){
+      if(!applySolution(solution,nodeId))return false;
+      ++token;submit.disabled=false;
+      for(const key of Object.keys(defaults)){
+        const value=solution.cfg[key];
+        form.elements[key].value=Array.isArray(value)?value.join(','):String(value);
+      }
+      postVisible=false;
+      setStatus('已恢复当时求解的联合节点 · '+nodeId);
+      render();
+      return true;
+    },
+  };
 }
