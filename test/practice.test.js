@@ -226,3 +226,38 @@ test('Sessions summarizes all matching saved decisions by street without blendin
     expect(root.textContent).toContain('启发式平均差 0.250 BB（1 项）');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Sessions opens the exact saved decision, preserving the full round and ordinary Hands filters',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),history='rw-v02-drill-history',filters='rw-v02-drill-hands-filters';
+  const common={at:'2026-11-24T12:00:00.000Z',combo:'As Kd',node:'OOP',action:'过牌'};
+  const rows=[
+    {...common,run:'first',street:'river',model:'河牌 CFR',loss:0.12},
+    {...common,run:'second',street:'river',model:'河牌 CFR',loss:0.88},
+    {...common,run:'first',street:'flop',model:'摊牌权益启发式',loss:0.42},
+    {...common,combo:'Ac Ks',street:'river',model:'河牌 CFR',loss:0.2},
+  ];
+  const saved=new Map([[history,JSON.stringify(rows)],[filters,JSON.stringify({search:'Ac Ks',street:'river',result:'cfr',sort:'cfr'})]]);
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>saved.get(k),setItem:()=>{throw Error('Review should not change storage');}};
+  try{
+    const root=new Node('main');
+    let ui;
+    ui=mountPractice(root,{api:()=>{throw Error('Review should not solve');},onNavigate:page=>ui.open(page)});
+    ui.open('sessions');
+    set(root,'训练记录街道','river');
+    all(root,n=>n.tag==='button'&&n.textContent==='回看此决策')[0].onclick();
+    expect(root.textContent).toContain('模型 EV 损失 0.120 BB');
+    expect(root.textContent).not.toContain('0.880 BB');
+    press(root,'翻牌 · 过牌');
+    expect(root.textContent).toContain('启发式 EV 差 0.420 BB');
+    press(root,'恢复手牌筛选');
+    expect(find(root,n=>n.attrs['aria-label']==='搜索练习手牌').value).toBe('Ac Ks');
+    expect(root.textContent).toContain('模型 EV 损失 0.200 BB');
+    expect(root.textContent).not.toContain('0.420 BB');
+    ui.open('sessions');
+    all(root,n=>n.tag==='button'&&n.textContent==='回看此决策')[2].onclick();
+    expect(root.textContent).toContain('回看 · Ac Ks');
+    expect(root.textContent).not.toContain('翻牌 · 过牌');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
