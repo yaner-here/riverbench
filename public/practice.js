@@ -150,7 +150,7 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
   let mode='drill', street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let run=null,streetPreference=false;
   let sessionStreet='all',ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null,presetName='';
-  let statsStreet='all',handsSearch='',activeHand=null,activeDecision=0,treeContext=null;
+  let statsStreet='all',handsSearch='',activeHand=null,activeDecision=0,treeContext=null,presetDraft=null;
   const shell=e('div',null,'rw-p-layout'),sidebar=e('aside',null,'rw-p-sidebar'),body=e('section',null,'rw-p-body');
   shell.append(sidebar,body);root.replaceChildren(shell);
   function open(next){if(!Object.hasOwn(activeMode,next))return;mode=next;render();}
@@ -181,7 +181,7 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
       const hand=advance?node.hands.find(h=>h.reach>0&&comboMatch(h.combo,prior.hand.combo)):weighted(node.hands);
       if(!hand)throw Error(advance?'该手牌没有出现在下一街此节点的有效范围中。':'该节点没有正权重的可训练组合。');
       if(!advance)run=globalThis.crypto?.randomUUID?.()??String(Date.now());
-      question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false};
+      question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?structuredClone(preset):null};
       if(advance){street=target;nodeID=targetNode;}
     }catch(err){if(token===epoch)error=err.message;}
     finally{if(token===epoch){busy=false;render();}}
@@ -202,7 +202,7 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
     const {selected,options:choiceOptions,loss}=grade;
     question.choice={i,key:actionKey(node,i),loss,frequency:selected.frequency};
     question.revealed=feedback==='instant';
-    sessions.unshift({run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,provenance:data.provenance,actions:choiceOptions});
+    sessions.unshift({run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,provenance:data.provenance,actions:choiceOptions,...(question.drill?{drill:question.drill}:{})});
     sessions=sessions.slice(0,1000);
     if(!store(historyKey,sessions))error='浏览器存储不可用，记录仅保留在本页。';
     render();
@@ -263,6 +263,43 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
     if(!treeContext)actions.append(btn('保存当前训练设置',()=>navigate('presets')));
     body.append(actions);
   }
+  function editPreset(p,copy){
+    const draft=structuredClone(p);
+    if(copy){
+      for(let i=1;;i++){
+        const suffix=i===1?'（副本）':`（副本 ${i}）`;
+        draft.name=p.name.slice(0,48-suffix.length)+suffix;
+        if(!presets.some(other=>other.name===draft.name))break;
+      }
+    }
+    presetDraft={source:p.name,copy,data:draft};
+    error='';render();
+  }
+  function renderPresetEditor(){
+    const {source,copy,data}=presetDraft;
+    const editor=e('section',null,'rw-p-panel');
+    const name=e('input');name.type='text';name.maxLength=48;name.value=data.name;
+    name.oninput=()=>{data.name=name.value;};
+    editor.append(e('h3',copy?'复制预设':'编辑预设'),
+      e('p','保留源预设的局面参数；这里可以修改名称、起始街道、节点和反馈。历史训练不受影响。','rw-p-note'));
+    const row=e('div',null,'rw-p-row');
+    row.append(wrap('新名称',name),
+      wrap('起始街道',option(order.map(s=>[s,showStreet(s)]),data.street,value=>{data.street=value;},'预设起始街道')),
+      wrap('决策节点',option(Object.entries(nodeTitles),data.nodeID,value=>{data.nodeID=value;},'预设决策节点')),
+      wrap('反馈',option([['instant','立即反馈'],['manual','手动揭示']],data.feedback,value=>{data.feedback=value;},'预设反馈')),
+      btn(copy?'保存副本':'保存修改',()=>{
+        const nextName=name.value.trim();
+        if(!nextName||nextName.length>48){error='请输入 1 到 48 个字符的预设名称。';render();return;}
+        if(presets.some(p=>p.name===nextName&&(copy||p.name!==source))){error='已有同名预设，请换一个名称。';render();return;}
+        if(copy&&presets.length>=24){error='已达 24 个预设上限，未创建副本。';render();return;}
+        const next={...data,name:nextName};
+        const updated=copy?[...presets,next]:presets.map(p=>p.name===source?next:p);
+        if(!store(presetKey,updated)){error='浏览器存储不可用，未保存更改。';render();return;}
+        presets=updated;presetDraft=null;error='';render();
+      },'rw-cta'),
+      btn('取消',()=>{presetDraft=null;error='';render();}));
+    editor.append(row);body.append(editor);
+  }
   function renderPresets(){
     body.append(e('h2','已存训练'),e('p','预设保存起始街道、决策节点、反馈模式与当前局面参数。','rw-p-note'));
     const label=e('input');label.type='text';label.maxLength=48;label.placeholder='例如 BTN 100BB / 翻牌';label.value=presetName;label.oninput=()=>{presetName=label.value;};
@@ -273,9 +310,11 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
       presets=[...presets.filter(p=>p.name!==name),{name,street,nodeID,feedback,config}].slice(-24);
       error=store(presetKey,presets)?'':'浏览器存储不可用，预设仅保留在本页。';presetName='';render();
     },'rw-cta'));
-    body.append(row,dataTable(['预设','街道','节点','反馈','操作'],presets.map(p=>{
+    body.append(row);
+    if(presetDraft)renderPresetEditor();
+    body.append(dataTable(['预设','街道','节点','反馈','操作'],presets.map(p=>{
       const cell=e('div',null,'rw-p-row');
-      cell.append(btn('使用',()=>{treeContext=null;preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();navigate('drill');}),btn('删除',()=>{presets=presets.filter(x=>x.name!==p.name);if(preset?.name===p.name)preset=null;error=store(presetKey,presets)?'':'浏览器存储不可用。';render();}));
+      cell.append(btn('使用',()=>{treeContext=null;preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();navigate('drill');}),btn('编辑',()=>editPreset(p,false)),btn('复制',()=>editPreset(p,true)),btn('删除',()=>{presets=presets.filter(x=>x.name!==p.name);if(presetDraft?.source===p.name)presetDraft=null;if(preset?.name===p.name)preset=null;error=store(presetKey,presets)?'':'浏览器存储不可用。';render();}));
       return [p.name,showStreet(p.street),nodeTitles[p.nodeID]??p.nodeID,p.feedback==='manual'?'手动揭示':'立即反馈',cell];
     })));
     if(preset)body.append(btn('不使用预设，跟随研究局面',()=>{treeContext=null;preset=null;streetPreference=false;clearQuestion();const context=currentOptions();if(context.st.street){street=context.st.street;nodeID=context.sid??'oop';}navigate('drill');}));
@@ -329,6 +368,7 @@ export function mountPractice(root,{api,getStudy,onNavigate}){
         const b=btn(showStreet(d.street)+' · '+d.action,()=>{activeDecision=i;populate();},i===activeDecision?'active':'');
         b.setAttribute('aria-pressed',String(i===activeDecision));timeline.append(b);
       });
+      if(r.drill)overview.append(e('p','当时的预设：'+r.drill.name+' · '+showStreet(r.drill.street)+' · '+(r.drill.feedback==='manual'?'手动揭示':'立即反馈'),'rw-p-note'));
       overview.append(timeline);
       const felt=e('div',null,'rw-p-table');
       felt.append(e('span',r.node,'rw-p-player'),boxCards(cards(r.board??'').map(i=>deck[i])),boxCards(cards(r.combo).map(i=>deck[i])),e('span',r.model+' · '+(r.pot!=null?'底池 '+r.pot+' BB':'未记录底池')+(r.bet!=null?' · 下注 '+r.bet+' BB':r.betSizes?.length?' · 下注档位 '+r.betSizes.join('/')+' BB':''),'rw-p-fact'));
