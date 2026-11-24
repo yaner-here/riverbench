@@ -518,6 +518,101 @@ function renderStudy(){
 
 const planKey='rw-v3-study-plans', analysisLedgerKey='rw-v3-import-log';
 const plans=get(planKey);
+let planFilter='all';
+const spotProgressKey='rw-v1-spot-progress';
+function writeStudyProgress(key,value){
+  try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}
+}
+function renderLocalPlans(pane){
+  const catalog=e('section',null,'study-course-catalog');
+  catalog.append(e('h3','课程分类'),flex('study-course-grid',...['Cash','MTT','PKO','Spin & Go'].map((category,i)=>{
+    const card=e('article',null,'study-course-card');
+    card.append(e('h4',category),e('p',i===0?'打开本地现金局策略，或在下方按自己的安排添加任务。':'此分类暂无本地课程。','muted'));
+    if(i===0)card.append(btn('打开现金局策略',()=>{
+      study.mode='cash';study.street='preflop';study.tab='strategy';study.route={};study.nodeId=defaultNode();study.chosen=null;study.terminal='';
+      $('#preset').value='cash';solver.hidden=true;page('study','study');loadStudy();
+    }));
+    return card;
+  })));
+  const own=e('section',null,'study-own-plan');
+  own.append(e('h3','我的研究计划'),e('p','自建项目与完成状态保存在此浏览器，包含本地指引。','muted'));
+  const meter=e('progress');meter.setAttribute('aria-label','研究计划完成进度');
+  const count=e('span');count.setAttribute('role','status');
+  own.append(flex('study-plan-progress',meter,count));
+  const form=e('form'),input=e('input'),submit=e('button','添加','primary');
+  input.required=true;input.maxLength=100;input.placeholder='例如：比较不同下注尺寸';input.setAttribute('aria-label','计划项目');
+  submit.type='submit';form.append(flex('study-plan-form',input,submit));own.append(form);
+  const note=e('p',null,'study-plan-notice');note.setAttribute('role','alert');
+  const tabs=flex('study-plan-filters');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','计划状态');
+  const filterButtons=['all','pending','complete'].map((filter,i)=>btn(['全部','待完成','已完成'][i],()=>{planFilter=filter;redraw();}));
+  tabs.append(...filterButtons);
+  const list=e('ul',null,'study-aux-list study-plan-list'),empty=e('p',null,'study-plan-empty muted');
+  own.append(note,tabs,list,empty);pane.append(catalog,own);
+  function persist(next){
+    if(!writeStudyProgress(planKey,next)){note.textContent='无法保存计划。请检查浏览器的本地存储权限。';return false;}
+    plans.splice(0,plans.length,...next);note.textContent='';return true;
+  }
+  function redraw(focusIndex=-1){
+    const rows=plans.map((item,index)=>({item,index})).filter(({item})=>item&&typeof item.text==='string');
+    const done=rows.filter(({item})=>item.done===true).length;
+    meter.max=rows.length||1;meter.value=done;count.textContent=done+' / '+rows.length+' 项已完成';
+    const visible=rows.filter(({item})=>planFilter==='all'||(planFilter==='complete')===(item.done===true));
+    ['all','pending','complete'].forEach((id,i)=>aria(filterButtons[i],id===planFilter));
+    list.replaceChildren(...visible.map(({item,index})=>{
+      const row=e('li'),cb=e('input');cb.type='checkbox';cb.checked=item.done===true;cb.dataset.planIndex=String(index);
+      const lbl=e('label',null,cb.checked?'done':'');lbl.append(cb,e('span',item.text));
+      cb.onchange=()=>{
+        const next=plans.map((p,i)=>i===index?{...item,done:cb.checked}:p);
+        if(persist(next))redraw(index);else cb.checked=item.done===true;
+      };
+      const remove=btn('删除',()=>{if(persist(plans.filter((_,i)=>i!==index)))redraw(index);});
+      remove.setAttribute('aria-label','删除 '+item.text);
+      row.append(lbl,remove);return row;
+    }));
+    empty.hidden=visible.length>0;
+    empty.textContent=rows.length?'当前筛选没有研究项目。':'尚未添加研究项目。可先添加一项自己的练习。';
+    if(focusIndex>=0){
+      const target=list.querySelector('[data-plan-index="'+focusIndex+'"]')??list.querySelector('input')??filterButtons[['all','pending','complete'].indexOf(planFilter)];
+      target.focus();
+    }
+  }
+  form.onsubmit=event=>{
+    event.preventDefault();
+    const text=input.value.trim();
+    if(!text)return;
+    if(plans.length>=100){note.textContent='研究计划已达 100 项，删除一项后再添加。';return;}
+    if(persist([{text,done:false},...plans])){
+      if(planFilter==='complete')planFilter='all';input.value='';redraw();input.focus();
+    }
+  };
+  redraw();
+}
+function renderLocalSpot(pane){
+  const week=Math.floor(Date.now()/604800000);
+  const samples=['As Kd 7c 4h 2s','Ac Kh 7d 5s 3c','Ad Qs 7h 4d 2c'];
+  const board=samples[week%samples.length];
+  const card=e('article',null,'study-week-card');
+  card.append(e('h3','单挑河牌：过牌还是下注？'),e('p','本地原创练习，每周轮换牌面。为本地练习题。','muted'),cardRow(board.split(' ')));
+  const more=e('details',null,'study-week-details'),summary=e('summary');
+  summary.append(e('span','展开说明','study-week-more'),e('span','收起说明','study-week-less'));
+  more.append(summary,e('p','先选矩阵中的一个有到达权重的组合，比较过牌和下注的频率与 EV。再在保持公共牌不变的情况下调整范围，观察结论是否变化。','muted'));
+  card.append(more);
+  const open=btn('在研究中打开',()=>{page('study','study');study.mode='custom';$('#preset').value='custom';solver.hidden=false;
+    for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;solver.elements.board.value=board;
+    study.street='river';study.nodeId='oop';study.tab='strategy';study.route={};study.terminal='';study.chosen=null;syncStudySection();loadStudy();},'primary');
+  let completed=false;
+  try{completed=JSON.parse(localStorage.getItem(spotProgressKey))===week;}catch{}
+  const status=e('p',null,'study-week-status');status.setAttribute('role','status');
+  const mark=btn('',()=>{
+    if(!writeStudyProgress(spotProgressKey,completed?null:week)){status.textContent='无法保存本周进度。';return;}
+    completed=!completed;redraw();
+  });
+  function redraw(){
+    aria(mark,completed);mark.textContent=completed?'取消复盘标记':'标为已复盘';
+    status.textContent=completed?'本周已标为复盘。':'本周尚未标为复盘。';
+  }
+  redraw();card.append(flex('study-week-actions',open,mark),status);pane.append(card);
+}
 function syncStudySection(){
   const isAux=['plans','coaching','spot','guide'].includes(studyRoute);
   $('#studyClassic').hidden=isAux||composedStudyModes.has(study.mode);
@@ -533,27 +628,9 @@ function renderAux(){
   const pane=e('section',null,'panel empty-section'), caption={plans:'研究计划',coaching:'复盘指导',spot:'本周局面',guide:'研究指南'};
   pane.append(e('p','STUDY / '+studyRoute.toUpperCase(),'eyebrow'),e('h2',caption[studyRoute]));
   if(studyRoute==='plans'){
-    pane.append(e('p','自建研究计划保存在本浏览器；不复制官方课程内容。','muted'));
-    const form=e('form'), input=e('input'), submit=e('button','添加','primary');
-    input.required=true;input.maxLength=100;input.placeholder='例如：比较 15 BB 与 8 BB 下注线';input.setAttribute('aria-label','计划项目');
-    submit.type='submit';form.append(flex('toolbar',input,submit));pane.append(form);
-    form.onsubmit=event=>{event.preventDefault();const text=input.value.trim();if(!text)return;plans.unshift({text,done:false});if(plans.length>100)plans.length=100;set(planKey,plans);renderAux();};
-    const list=flex('study-aux-list');
-    plans.forEach((p,i)=>{
-      const cb=e('input');cb.type='checkbox';cb.checked=p.done;
-      const lbl=e('label',null,p.done?'done':'');lbl.append(cb,e('span',p.text));
-      cb.onchange=()=>{p.done=cb.checked;set(planKey,plans);renderAux();};
-      list.append(flex('',lbl,btn('删除',()=>{plans.splice(i,1);set(planKey,plans);renderAux();})));
-    });
-    pane.append(list,...(!plans.length?[e('p','尚未添加研究项目。','muted')]:[]));
+    renderLocalPlans(pane);
   }else if(studyRoute==='spot'){
-    const week=Math.floor(Date.now()/604800000);
-    const samples=['As Kd 7c 4h 2s','Ac Kh 7d 5s 3c','Ad Qs 7h 4d 2c'];
-    const board=samples[week%samples.length];
-    pane.append(e('p','每周轮换一个本地生成的固定练习牌面。不是官方每周内容。','muted'),cardRow(board.split(' ')),
-      btn('在研究中打开',()=>{page('study','study');study.mode='custom';$('#preset').value='custom';solver.hidden=false;
-      for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;solver.elements.board.value=board;
-      study.street='river';study.nodeId='oop';study.chosen=null;syncStudySection();loadStudy();},'primary'));
+    renderLocalSpot(pane);
   }else if(studyRoute==='coaching'){
     pane.append(e('p','按复盘步骤读取本地练习和求解数据。没有真人教练、预约或课程购买。','muted'),
       e('ol',null,'coach-steps'));
