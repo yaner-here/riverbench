@@ -381,3 +381,27 @@
   #analyze[data-results-view] .analysis-main>.panel-top{min-height:32px}
   #analyze[data-results-view] .analysis-main>#analysisRows{margin-top:16px}
 }
+
+/* Analyze Hands replay only: source actions and model results are distinct. */
+.analysis-replay-sidecar{min-width:0;display:grid;gap:8px;padding:10px;background:var(--dark);border:1px solid var(--edge);border-radius:7px}
+.analysis-replay-sidecar h3,.analysis-replay-sidecar p{margin:0}
+#analysisDetailTitle{scroll-margin-top:100px;overflow-wrap:anywhere}
+.analysis-replay-sidecar .scroll{min-width:0;max-width:100%}
+.analysis-replay-heading,.analysis-replay-cards,.analysis-replay-streets{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0}
+.analysis-replay-heading>h3{flex-basis:100%}
+.analysis-replay-heading>.toolbar{flex:1 1 auto}
+.analysis-replay-card-group{display:grid;gap:4px;min-width:0}
+.analysis-replay-card-group>.cards{justify-content:flex-start}
+.analysis-replay-card-group>strong{font-size:11px;color:var(--muted)}
+.analysis-recorded-replay,.analysis-replay-model{display:grid;gap:5px;min-width:0;padding:8px;background:var(--panel);border:1px solid var(--edge);border-radius:5px;overflow-wrap:anywhere}
+.analysis-replay-streets [aria-pressed=true]{color:var(--mint);border-color:#52715f}
+@media(min-width:1100px){
+  #analyze[data-hands-view] .analysis-main:has(.analysis-replay-sidecar){display:grid;grid-template-columns:minmax(0,1fr) minmax(320px,34%);align-items:start}
+  #analyze[data-hands-view] .analysis-main:has(.analysis-replay-sidecar)>:not(#analysisRows):not(#analysisDetail){grid-column:1/-1}
+  #analyze[data-hands-view] #analysisRows{min-width:0}
+  #analyze[data-hands-view] #analysisDetail{min-width:0;margin-left:0}
+}
+@media(max-width:600px){
+  .analysis-replay-sidecar{padding:6px}
+  .analysis-replay-heading>.toolbar{flex-basis:100%}
+}
