@@ -460,10 +460,18 @@ function breakdown(n){
   }
   return flex('',table(['底牌类别','组合','到达权重',n.actions[1],'策略拆分'],rows),e('p','按底牌是否为对子、同花或非同花分解，不分析所有牌型纹理。','muted'));
 }
+function filterStudyCombos(hands,value){
+  const query=value.trim().toLowerCase();
+  return query?hands.filter(h=>h.combo.toLowerCase().includes(query)||h.hand.toLowerCase().includes(query)):hands;
+}
+function studyHasEquity(h){
+  return Number.isFinite(h.equity)&&Number.isFinite(h.reach)&&h.reach>0;
+}
 function charts(hands){
   const bins=Array.from({length:10},()=>({n:0,mass:0}));
-  for(const h of hands)if(Number.isFinite(h.equity)){const b=bins[Math.min(9,Math.max(0,Math.floor(10*h.equity)))];b.mass+=h.reach;b.n++;}
+  for(const h of hands)if(studyHasEquity(h)){const b=bins[Math.min(9,Math.max(0,Math.floor(10*h.equity)))];b.mass+=h.reach;b.n++;}
   const total=bins.reduce((s,x)=>s+x.mass,0), max=Math.max(...bins.map(x=>x.mass),1e-9);
+  if(!total)return e('p','所选范围没有可用的摊牌权益数据。','muted');
   return flex('',e('p','摊牌权益区间 · 长度按到达权重缩放。权益按未行动范围计算，并非行动后条件权益。','muted'),
     flex('tick-list',...bins.map((b,i)=>{const bar=e('i');bar.style.width=(b.mass/max*100)+'%';
       return flex('tick',e('span',i*10+'–'+(i+1)*10+'%'),flex('',bar),e('span',total?pct(b.mass/total):'—'));
@@ -490,13 +498,19 @@ function syncStudySidebar(){
 studyWideLayout.addEventListener('change',syncStudySidebar);
 function showDetail(n){
   const cfg=study.config, chosen=n.hands.filter(x=>!study.chosen||x.hand===study.chosen);
-  const filtered=chosen.filter(x=>!study.search||x.combo.toLowerCase().includes(study.search.toLowerCase())||x.hand.toLowerCase().includes(study.search.toLowerCase()));
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
   const summary=studyNodeContext(n);
   const metric=study.street==='river'?'EV':'代理 EV';
   if(study.detail==='equity')return [summary,charts(chosen)];
-  if(study.detail==='table')return [summary,table(['组合',n.actions[0],n.actions[1],n.actions[0]+' '+metric,n.actions[1]+' '+metric,'权益'],
-    chosen.slice(0,180).map(h=>[h.combo,pct(1-h.p),pct(h.p),bb(h.ev?.[0]),bb(h.ev?.[1]),pct(h.equity)])),...(chosen.length>180?[e('p','仅显示前 180 个组合；可点击矩阵缩小范围。','muted')]:[])];
+  if(study.detail==='table'){
+    if(!chosen.length)return [summary,e('p','这个节点或牌型没有到达组合。','muted')];
+    const combos=flex('study-combo-table',table(['组合',n.actions[0],n.actions[1],n.actions[0]+' '+metric,n.actions[1]+' '+metric,'权益'],
+      chosen.slice(0,180).map(h=>[h.combo,pct(1-h.p),pct(h.p),bb(h.ev?.[0]),bb(h.ev?.[1]),pct(h.equity)])));
+    combos.tabIndex=0;
+    combos.setAttribute('role','region');
+    combos.setAttribute('aria-label','组合表，可横向滚动');
+    return [summary,combos,...(chosen.length>180?[e('p','仅显示前 180 个组合；可点击矩阵缩小范围。','muted')]:[])];
+  }
   const detailSection=(id,label)=>{
     const x=btn(label,()=>{study.subset=id;renderStudy();});
     x.dataset.studyReview=id;aria(x,study.subset===id);return x;
@@ -517,18 +531,31 @@ function showDetail(n){
     const blockedRows=grid.flatMap(k=>(before.get(k)?.n??0)>(after.get(k)?.n??0)?[[k,before.get(k).n,after.get(k)?.n??0,before.get(k).n-(after.get(k)?.n??0)]]:[]);
     content.push(cardRow(blocked),table(['牌类','牌面前组合','合法组合','公共牌阻断'],blockedRows),e('p','这里只列公共牌排除的组合；双方底牌冲突也已在求解中排除。','muted'));
   }else {
+    const results=flex('study-combo-results');
+    const count=e('p',null,'muted study-combo-results-count');
+    count.setAttribute('role','status');
+    const refresh=()=>{
+      const visible=study.subset==='filters'?filterStudyCombos(chosen,study.search):chosen;
+      const list=visible.slice().sort((a,b)=>b.reach-a.reach).slice(0,study.chosen?16:18);
+      results.replaceChildren(list.length?flex('combo-grid',...list.map(h=>{
+        const parts=safeCards(h.combo);
+        return flex('combo-card',cardRow(parts),e('span',h.hand),freqBar(h.p,color),classicComboActions(n.actions,h,metric,color));
+      })):e('p','这个节点或筛选下没有到达组合。','muted'));
+      count.textContent=visible.length
+        ? `显示到达权重最高的 ${list.length} / ${visible.length} 个组合。`
+        : '0 个匹配组合。';
+    };
     if(study.subset==='filters'){
-      const find=e('input');find.placeholder='如 As、AKs';find.value=study.search;find.setAttribute('aria-label','找组合或牌型');
-      function redraw(){const v=find.value;study.search=v;renderStudy();const by=$('[aria-label="找组合或牌型"]');by?.focus();by?.setSelectionRange(v.length,v.length);}
-      find.oninput=redraw;content.push(flex('study-review-search',find));
+      const find=e('input');find.type='search';find.placeholder='如 As、AKs';find.value=study.search;find.setAttribute('aria-label','找组合或牌型');
+      const clear=btn('清除筛选',()=>{find.value='';update();find.focus();});
+      const update=()=>{study.search=find.value;clear.disabled=!study.search;refresh();};
+      clear.disabled=!study.search;
+      find.oninput=update;
+      content.push(flex('study-review-search',find,clear));
     }
-    const visible=(study.subset==='filters'?filtered:chosen);
-    const list=visible.slice().sort((a,b)=>b.reach-a.reach).slice(0,study.chosen?16:18);
-    content.push(list.length?flex('combo-grid',...list.map(h=>{
-      const parts=safeCards(h.combo);
-      return flex('combo-card',cardRow(parts),e('span',h.hand),freqBar(h.p,color),classicComboActions(n.actions,h,metric,color));
-    })):e('p','这个节点或筛选下没有到达组合。','muted'));
-    if(visible.length>list.length)content.push(e('p',`显示到达权重最高的 ${list.length} / ${visible.length} 个组合。点击矩阵查看具体牌型。`,'muted'));
+    refresh();
+    content.push(count,results);
+
   }
   return [flex('study-review-overview',summary,flex('study-inline-actions',...studyActionBreakdown(n)),controls,flex('study-review-content',...content))];
 }

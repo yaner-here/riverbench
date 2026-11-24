@@ -82,7 +82,7 @@
   }
   #studyClassic[data-compact-matrix] .detail {
     grid-area: 2 / 2 / span 2 / 3;
-    margin-block-start: -6px;
+    margin-block-start: -7px;
     margin-inline-end: -8px;
     padding-inline: 1px;
   }
@@ -285,7 +285,28 @@
   background: #23372e;
   color: var(--mint);
 }
-#detailBody .study-review-search > input { margin: 0; }
+#detailBody .study-review-search {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  min-width: 0;
+}
+#detailBody .study-review-search > input { margin: 0; flex: 1; }
+#detailBody .study-review-search > button { flex: none; }
+#detailBody .study-combo-table {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+}
+#detailBody .study-combo-table:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: -2px;
+}
+#detailBody .study-combo-table .data-table th { white-space: nowrap; }
+@media (max-width: 700px) {
+  #detailBody .study-review-search > input { font-size: 16px; }
+  #detailBody .study-review-search > :is(input, button) { min-height: 44px; }
+}
 
 /* Analyze Hands: scoped toolbar; the large table remains keyboard-scrollable. */
 .analysis-hands-search,.analysis-hands-filter-label{display:none}
