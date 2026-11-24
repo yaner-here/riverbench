@@ -82,3 +82,26 @@ describe('offline PokerStars history', () => {
     expect(()=>parseHistory(Array.from({length:501},(_,i)=>`PokerStars Hand #${i}: Holdem No Limit (1/2)`).join('\n'))).toThrow(RangeError);
   });
 });
+
+test('source dates require a valid explicit PokerStars header date and never synthesize a zone',()=>{
+  const suffix=[
+    ' - 2024/02/29 08:09:10 ET',
+    ' - 2025/02/28 10:00:00 CET [2025/02/28 04:00:00 ET]',
+    ' - 2025/02/28 10:00:00',
+    ' - 2025/02/28',
+    ' - 2025/02/28 10:00:00+08:00',
+    ' - 2025/02/29 08:09:10 ET',
+    ' - 2025/02/28 24:00:00 UTC',
+    ' - 2025/02/28 10:00:00 +14:01',
+    '',
+  ];
+  const {hands}=parseHistory(suffix.map((x,i)=>`PokerStars Hand #${i+1}: Holdem No Limit ($1/$2)${x}\n*** SUMMARY ***`).join('\n'));
+  expect(hands.map(h=>h.recordedAt)).toEqual([
+    {date:'2024/02/29',time:'08:09:10',zone:'ET'},
+    {date:'2025/02/28',time:'10:00:00',zone:'CET'},
+    {date:'2025/02/28',time:'10:00:00',zone:null},
+    {date:'2025/02/28',time:null,zone:null},
+    {date:'2025/02/28',time:'10:00:00',zone:'+08:00'},
+    undefined,undefined,undefined,undefined,
+  ]);
+});

@@ -55,9 +55,9 @@ test('reorder skips hidden/pinned columns, persists keys, and gives the user a r
   columns.pin('potType','left');
   columns.show('position',false);
   columns.move('hand',1);
-  expect(columns.columns().slice(0,3)).toEqual(['potType','board','hand']);
+  expect(columns.columns().slice(0,3)).toEqual(['potType','recordedAt','hand']);
   expect(columns.canMove('potType',1)).toBe(false);
-  expect(columns.canMove('board',-1)).toBe(false);
+  expect(columns.canMove('recordedAt',-1)).toBe(false);
   expect(createAnalysisHandColumns(m.storage).columns()).toEqual(columns.columns());
   columns.reset();
   expect(columns.columns()).toEqual(Object.keys(analysisHandColumns));

@@ -65,7 +65,7 @@ export function describeAnalysisFilters(input){
   });
 }
 
-const handSortKeys=Object.freeze(['finalPotBB','resultBB','loss']);
+export const handSortKeys=Object.freeze(['recordedAt','finalPotBB','resultBB','loss']);
 const handDensities=Object.freeze(['S','M','L']);
 const handDensityKey='rw-v1-analysis-hands-density';
 
@@ -74,12 +74,27 @@ export function nextAnalysisHandSort(sort,key){
   return {key,direction:sort?.key===key&&sort.direction==='descending'?'ascending':'descending'};
 }
 
+export function formatAnalysisHandTime(value){
+  if(!value?.date)return '—';
+  return [value.date,value.time,value.zone].filter(Boolean).join(' ');
+}
+
+// Compare the clock as recorded on the header, not UTC instants. For the same
+// day, records without a time stay after precise times in either direction.
+function compareRecordedTimes(l,r,sign){
+  if(!l?.date||!r?.date)return l?.date?-1:r?.date?1:0;
+  if(l.date!==r.date)return sign*(l.date<r.date?-1:1);
+  if(!l.time||!r.time)return l.time?-1:r.time?1:0;
+  return l.time===r.time?0:sign*(l.time<r.time?-1:1);
+}
+
 // A missing measurement isn't a zero. Keep missing values after all finite
 // values in both directions, and preserve input order for ties.
 export function sortAnalysisHands(hands,sort){
   if(!handSortKeys.includes(sort?.key))return hands;
   const sign=sort.direction==='ascending'?1:-1;
   return [...hands].sort((a,b)=>{
+    if(sort.key==='recordedAt')return compareRecordedTimes(a.recordedAt,b.recordedAt,sign);
     const l=a.analysis?.[sort.key],r=b.analysis?.[sort.key];
     const lf=Number.isFinite(l),rf=Number.isFinite(r);
     if(lf!==rf)return lf?-1:1;
@@ -105,7 +120,7 @@ export function createAnalysisHandsDensity(storage){
 }
 
 export const analysisHandColumns=Object.freeze({
-  hand:'牌号',position:'位置',board:'公共牌',potType:'底池类型',
+  hand:'牌号',position:'位置',recordedAt:'记录日期',board:'公共牌',potType:'底池类型',
   preflop:'翻前',flop:'翻牌',turn:'转牌',river:'河牌',
   finalPotBB:'底池 BB',resultBB:'盈亏 BB',loss:'模型损失',status:'状态',
 });

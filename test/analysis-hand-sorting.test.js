@@ -1,5 +1,6 @@
 import {expect,test} from 'bun:test';
-import {createAnalysisHandsDensity,nextAnalysisHandSort,sortAnalysisHands} from '../app/client/analyze/analysis-stats.js';
+import {createAnalysisHandsDensity,formatAnalysisHandTime,nextAnalysisHandSort,sortAnalysisHands} from '../app/client/analyze/analysis-stats.js';
+import {parseHistory} from '../src/history.js';
 import {handsCursor} from '../app/client/analyze/hand-replay.ts';
 
 const hand=(id,analysis)=>({id,analysis});
@@ -45,4 +46,24 @@ test('Analyze hand density selects an explicit value and only stores the S/M/L p
   expect(denied.get()).toBe('M');
   expect(denied.set('L')).toBe('L');
   expect(denied.set('invalid value')).toBe('L');
+});
+
+test('parsed timestamp sorting uses recorded wall time, is stable, and sends missing values last',()=>{
+  const input=[
+    ['1',''],
+    ['2',' - 2025/05/02'],
+    ['3',' - 2025/05/02 23:00:00 +08:00'],
+    ['4',' - 2025/05/02 08:00:00 ET'],
+    ['5',' - 2025/05/02 08:00:00 CET'],
+    ['6',' - 2025/05/01'],
+    ['7',' - 2025/05/35 01:00:00 UTC'],
+  ];
+  const {hands}=parseHistory(input.map(([id,stamp])=>`PokerStars Hand #${id}: Holdem No Limit (1/2)${stamp}\n*** SUMMARY ***`).join('\n'));
+  const desc=nextAnalysisHandSort(null,'recordedAt');
+  expect(sortAnalysisHands(hands,desc).map(h=>h.id)).toEqual(['3','4','5','2','6','1','7']);
+  expect(sortAnalysisHands(hands,nextAnalysisHandSort(desc,'recordedAt')).map(h=>h.id)).toEqual(['6','4','5','3','2','1','7']);
+  expect(hands.map(h=>formatAnalysisHandTime(h.recordedAt))).toEqual([
+    '—','2025/05/02','2025/05/02 23:00:00 +08:00','2025/05/02 08:00:00 ET',
+    '2025/05/02 08:00:00 CET','2025/05/01','—',
+  ]);
 });
