@@ -2,8 +2,9 @@ import { expect, test } from 'bun:test';
 
 test('phone Analysis expands its filter inline without removing desktop positioning or table scroll',async()=>{
   const css=await Bun.file(new URL('../public/.generated/workbench.css',import.meta.url)).text();
-  const phone=css.split('@media (max-width:600px)').at(-1)??'';
-  expect(phone).not.toBe(css);
+  // Find the Analysis block itself; unrelated components may share 600px.
+  const phone=css.split('@media (max-width:600px)').slice(1).find(block=>block.startsWith('{#analyze .analyze-grid{'))??'';
+  expect(phone).not.toBe('');
   expect(phone).toMatch(/#analyze \.analysis-rail\{[^}]*repeat\(5,minmax\(0,1fr\)\)[^}]*position:static/);
   expect(phone).toMatch(/#analysisFilters\{[^}]*width:auto[^}]*position:static/);
   expect(phone).toContain('#analysisFilterClose{display:inline-block}');
