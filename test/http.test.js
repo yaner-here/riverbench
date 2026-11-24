@@ -93,10 +93,21 @@ test('Practice loads one Remix asset through both server entry points and no pub
       const pokerFile=join(tmp,'practice-poker.mjs'), moduleFile=join(tmp,'practice-'+legacy+'.mjs');
       await Bun.write(pokerFile,await poker.text());
       await Bun.write(moduleFile,emitted.replace(specifier,'./practice-poker.mjs'));
-      const {mountPractice,makePracticeBoard}=await import(moduleFile);
+      const {mountPractice,makePracticeBoard,readRiverStudyOrigin,resolveRiverStudyNode}=await import(moduleFile);
       expect(typeof mountPractice).toBe('function');
       expect(makePracticeBoard('As Kd 7c','flop','Qh Js',()=>{throw Error('Fixed board drew again');})).toBe('As Kd 7c');
-      expect(await (await fetch(app.url+'/app.js')).text()).toContain("from '"+modulePath+"'");
+      const post=async cfg=>await (await fetch(app.url+'/api/solve',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)})).json();
+      const config={street:'river',board:'9c 8s 7h 3d 2c',position:'CO',pot:12.5,stack:33,bet:6.25,iterations:37,oop:'AsAc QhQc:0.4',ip:'JsJc KhKc:0.8',lock:null};
+      const result=await post(config);
+      const saved=JSON.stringify({kind:'classic-custom-river-v1',version:result.version,nodeId:'ipFacingBet',config});
+      const origin=readRiverStudyOrigin(JSON.parse(saved));
+      const second=await post(origin.config);
+      expect(second.cacheHit).toBe(true);
+      expect(resolveRiverStudyNode(origin,second)).toEqual(result.nodes.find(n=>n.id==='ipFacingBet'));
+      expect(resolveRiverStudyNode(origin,await post({...config,bet:7.25}))).toBeNull();
+      const appSource=await (await fetch(app.url+'/app.js')).text();
+      expect(appSource).toContain("from '"+modulePath+"'");
+      expect(appSource).toContain('onRestoreStudy:restoreRiverStudy');
       for(const denied of ['/practice.js','/assets/public/practice.js','/assets/app/client/practice/not-allowed.js']){
         expect((await fetch(app.url+denied)).status).toBe(404);
       }

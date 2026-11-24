@@ -3,7 +3,7 @@ import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewToggle,summarizeAnalysisStats} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisUploads} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
-import {mountPractice} from '/assets/app/client/practice/practice.js';
+import {mountPractice,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
@@ -58,7 +58,7 @@ const cache=new Map(), stored=get('rw-v2-reports');
 function getNode(){return study.result?.nodes.find(a=>a.id===study.nodeId)??null;}
 const getStudy=()=>({result:study.result,config:study.config,street:study.street,node:getNode()});
 const practiceSub={drill:'trainer',range:'range',sessions:'sessions',stats:'stats',presets:'drills',hands:'hands'};
-const practice=mountPractice($('#classicPractice'),{api,getStudy,onNavigate:mode=>page('practice',practiceSub[mode])});
+const practice=mountPractice($('#classicPractice'),{api,getStudy,onNavigate:mode=>page('practice',practiceSub[mode]),onRestoreStudy:restoreRiverStudy});
 const live=mountTurnSession($('#livePractice'),{onExit:()=>page('practice','trainer')});
 const treeStudy=mountTreeStudy($('#treeStudy'),{api,poker:{cards,cardText,grid},getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
 const turnStudy=mountTurnStudy($('#turnStudy'),{api,poker:{cards,cardText,grid},sampledSessionPosterior,getConfig:()=>study.config??config(),onPractice:async payload=>{
@@ -66,7 +66,7 @@ const turnStudy=mountTurnStudy($('#turnStudy'),{api,poker:{cards,cardText,grid},
 }});
 const flopStudy=mountFlopStudy($('#flopStudy'),{api});
 const composedStudyModes=new Set(['tree','turnTree','flopSample']);
-let studyRoute='study', navApp=null;
+let studyRoute='study', navApp=null, navEpoch=0;
 const modern=document.body.hasAttribute('data-initial-page');
 const viewTitles={home:'扑克研究台',study:'策略研究',practice:'学习与训练',analyze:'牌谱分析',tools:'权益与 ICM'};
 function pathParts(){
@@ -75,6 +75,7 @@ function pathParts(){
   return view?[view,sub]:['study'];
 }
 function page(view,sub,source='interaction'){
+  navEpoch++;
   if(!Object.hasOwn(viewTitles,view)){view='study';sub=undefined;}
   $$('[data-view]').forEach(el=>el.hidden=el.dataset.view!==view);
   $$('.nav button[data-page]').forEach(x=>x.setAttribute('aria-current',x.dataset.page===view?'page':'false'));
@@ -154,14 +155,14 @@ function appendReport(cfg,result){
   set('rw-v2-reports',stored);
 }
 let run=0;
-async function loadStudy(){
+async function loadStudy(preloaded=null){
   const token=++run;
   study.busy=true;study.result=null;study.config=null;
   status('#studyStatus','本机计算中…');
   renderStudy();
   try{
     const cfg=config(), k=JSON.stringify(cfg), route=cfg.street==='river'?'solve':'study';
-    let result=cache.get(k), hit=!!result;
+    let result=preloaded??cache.get(k), hit=preloaded?!!preloaded.cacheHit:!!result;
     if(!result)result=await api(route,cfg);
     if(token!==run)return;
     if(!hit){if(cache.size>=12)cache.delete(cache.keys().next().value);cache.set(k,result);}
@@ -190,7 +191,28 @@ $('#preset').onchange=(ev)=>{
   }else if(study.mode==='cash'){for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;}
   loadStudy();
 };
-$('#practiceFromStudy').onclick=()=>{page('practice');practice.fromStudy?.({start:true});};
+$('#practiceFromStudy').onclick=()=>{
+  const customRiver=study.mode==='custom'&&study.street==='river';
+  if(customRiver&&(study.busy||!study.config||study.terminal||!getNode())){
+    status('#studyStatus','请先选中已计算的河牌决策节点，终局不能直接训练。',true);return;
+  }
+  page('practice','trainer');practice.fromStudy?.({start:true,exact:customRiver&&study.config.lock===null});
+};
+async function restoreRiverStudy(origin,isCurrent){
+  const nav=navEpoch, token=run;
+  const solution=await api('solve',origin.config);
+  if(!resolveRiverStudyNode(origin,solution))throw Error('求解版本或局面已不匹配，无法恢复原 Study 节点。');
+  if(!isCurrent()||navEpoch!==nav||run!==token)throw Error('页面或研究局面已切换，本次恢复已取消。');
+  const cfg=origin.config, nodeId=origin.nodeId;
+  for(const key of ['board','pot','stack','bet','iterations','position','oop','ip'])solver.elements[key].value=cfg[key];
+  solver.elements.lock.value='';$('#preset').value='custom';solver.hidden=false;
+  const path={
+    oop:{},ipAfterCheck:{oop:0},ipFacingBet:{oop:1},oopFacingBet:{oop:0,ipAfterCheck:1},
+  }[nodeId];
+  Object.assign(study,{mode:'custom',street:'river',nodeId,route:{river:path},chosen:null,tab:'strategy',detail:'overview',subset:'hands',search:'',terminal:'',paint:'none'});
+  page('study','study');
+  await loadStudy(solution);
+}
 $('#settingsBtn').onclick=()=>{
   if(study.mode==='tree'){$('#treeStudy').querySelector('input')?.focus();return;}
   if(study.mode==='turnTree'){$('#turnStudy').querySelector('input')?.focus();return;}
