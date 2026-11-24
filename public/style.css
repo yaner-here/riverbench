@@ -642,3 +642,11 @@
 @media(max-width:600px){.study-action-filter{min-height:44px}}
 .study-action-clear{margin:4px 6px 0;padding:4px 7px;font-size:11px}
 @media(max-width:600px){.study-action-clear{min-height:44px}}
+
+#detailBody .study-made-filter{display:flex;align-items:end;flex-wrap:wrap;gap:6px 10px}
+#detailBody .study-made-filter label{flex:1 1 150px;min-width:0}
+#detailBody .study-made-filter select{width:100%;min-width:0;margin:0}
+@media(max-width:600px){
+  #detailBody .study-made-filter :is(select,button){min-height:44px}
+  #detailBody .study-made-filter select{font-size:16px}
+}
