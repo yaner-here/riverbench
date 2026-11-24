@@ -3,7 +3,7 @@ import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisUploads} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
-import {mountPractice,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
+import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
@@ -58,10 +58,10 @@ const cache=new Map(), stored=get('rw-v2-reports');
 function getNode(){return study.result?.nodes.find(a=>a.id===study.nodeId)??null;}
 const getStudy=()=>({result:study.result,config:study.config,street:study.street,node:getNode()});
 const practiceSub={drill:'trainer',range:'range',sessions:'sessions',stats:'stats',presets:'drills',hands:'hands'};
-const practice=mountPractice($('#classicPractice'),{api,getStudy,onNavigate:mode=>page('practice',practiceSub[mode]),onRestoreStudy:restoreRiverStudy});
+const practice=mountPractice($('#classicPractice'),{api,getStudy,onNavigate:mode=>page('practice',practiceSub[mode]),onRestoreStudy:restoreStudyOrigin});
 const live=mountTurnSession($('#livePractice'),{onExit:()=>page('practice','trainer')});
 const treeStudy=mountTreeStudy($('#treeStudy'),{api,poker:{cards,cardText,grid},getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
-const turnStudy=mountTurnStudy($('#turnStudy'),{api,poker:{cards,cardText,grid},sampledSessionPosterior,getConfig:()=>study.config??config(),onPractice:async payload=>{
+const turnStudy=mountTurnStudy($('#turnStudy'),{api,poker:{cards,cardText,grid},sampledSessionPosterior,captureOrigin:captureJointStudyOrigin,onPracticeDecision:payload=>{page('practice','trainer');practice.fromJointNode(payload);},getConfig:()=>study.config??config(),onPractice:async payload=>{
   await live.open(payload);page('practice','connected');
 }});
 const flopStudy=mountFlopStudy($('#flopStudy'),{api});
@@ -198,7 +198,16 @@ $('#practiceFromStudy').onclick=()=>{
   }
   page('practice','trainer');practice.fromStudy?.({start:true,exact:customRiver&&study.config.lock===null});
 };
-async function restoreRiverStudy(origin,isCurrent){
+async function restoreStudyOrigin(origin,isCurrent){
+  if(origin.kind==='custom-turn-river-v1'){
+    const nav=navEpoch, revision=turnStudy.revision();
+    const solution=await api('solve-turn',origin.config);
+    if(!isCurrent()||navEpoch!==nav||turnStudy.revision()!==revision)throw Error('页面或研究局面已切换，本次恢复已取消。');
+    if(!resolveJointStudyNode(origin,solution)||!turnStudy.restore(solution,origin.nodeId))throw Error('求解版本或公开行动路径已不匹配，无法恢复原 Study 节点。');
+    study.mode='turnTree';$('#preset').value='turnTree';
+    page('study','study');
+    return;
+  }
   const nav=navEpoch, token=run, treeRev=treeStudy.revision();
   const tree=origin.kind==='custom-river-tree-v1';
   const solution=await api(tree?'solve-tree':'solve',origin.config);
