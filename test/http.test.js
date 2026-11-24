@@ -107,7 +107,7 @@ test('Practice loads one Remix asset through both server entry points and no pub
       expect(resolveRiverStudyNode(origin,await post({...config,bet:7.25}))).toBeNull();
       const appSource=await (await fetch(app.url+'/app.js')).text();
       expect(appSource).toContain("from '"+modulePath+"'");
-      expect(appSource).toContain('onRestoreStudy:restoreRiverStudy');
+      expect(appSource).toContain('onRestoreStudy:restoreStudyOrigin');
       for(const denied of ['/practice.js','/assets/public/practice.js','/assets/app/client/practice/not-allowed.js']){
         expect((await fetch(app.url+denied)).status).toBe(404);
       }
