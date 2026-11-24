@@ -1,7 +1,7 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {analysisImportInput,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
@@ -1298,7 +1298,7 @@ function renderAnalysis(){
   let view;
   if(displayStatus==='populated'){
     const densityName={S:'紧凑',M:'标准',L:'宽松'};
-    const sortable=new Set(['finalPotBB','resultBB','loss']);
+    const sortable=new Set(handSortKeys);
     const options=e('dialog',null,'analysis-column-menu');
     options.id='analysisColumnMenu';
     options.setAttribute('aria-labelledby','analysisColumnMenuTitle');
@@ -1329,6 +1329,7 @@ function renderAnalysis(){
       const moveRight=btn('右移',()=>edit(()=>analysisColumns.move(key,1)));
       moveLeft.disabled=!analysisColumns.canMove(key,-1);moveRight.disabled=!analysisColumns.canMove(key,1);
       options.replaceChildren(title,
+        ...(key==='recordedAt'?[e('p','按牌谱所记的当地钟表时间排序，不转换时区；同日只有日期的记录排在精确时间之后。','muted')]:[]),
         ...(sortable.has(key)?[btn('升序排列',()=>applySort(key,'ascending')),btn('降序排列',()=>applySort(key,'descending'))]:[]),
         btn('固定到左侧',()=>edit(()=>analysisColumns.pin(key,'left'))),
         btn('固定到右侧',()=>edit(()=>analysisColumns.pin(key,'right'))),
@@ -1343,6 +1344,7 @@ function renderAnalysis(){
         const direction=analysisHandsSort?.key===key?analysisHandsSort.direction:null;
         const text=sortable.has(key)?btn(label+(direction==='ascending'?' ↑':direction==='descending'?' ↓':''),()=>applySort(key),'analysis-hands-sort'):e('span',label);
         if(sortable.has(key)){text.id='analysisSort-'+key;text.setAttribute('aria-label','按'+label+'排序');}
+        if(key==='recordedAt')text.title='按牌谱所记日期和当地钟表时间排序，不转换时区；同日仅有日期的手牌排在精确时间之后。';
         const menu=btn('⋮',()=>openColumn(key,menu),'analysis-column-trigger');
         menu.id='analysisColumn-'+key;
         menu.setAttribute('aria-label',label+'列选项');menu.setAttribute('aria-haspopup','dialog');menu.setAttribute('aria-controls',options.id);
@@ -1353,7 +1355,7 @@ function renderAnalysis(){
         const opener=btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{analysis.active=h.id;renderAnalysis();$('#analysisDetailTitle')?.focus();});
         opener.dataset.analysisHandId=h.id;
         const cols={
-          hand:opener,
+          hand:opener,recordedAt:formatAnalysisHandTime(h.recordedAt),
           position:a.position??'—',board:cardRow(h.board),potType:a.potType??'—',
           ...Object.fromEntries(streets.map(([k])=>[k,act(a.streetActions?.[k])])),
           finalPotBB:Number.isFinite(a.finalPotBB)?a.finalPotBB.toFixed(2):'—',

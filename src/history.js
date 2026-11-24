@@ -56,10 +56,33 @@ function setBoard(hand, next, wanted, lineNo) {
 function event(street, player, type, amount = null, to = null, allIn = false) {
   return {street, player, type, amount, to, allIn};
 }
+// Only use the explicit timestamp after the last rules separator. PokerStars
+// can append a bracketed second timezone; the primary recorded value wins.
+// Keep wall time and the literal zone separate (no browser timezone conversion).
+function recordedHandTime(rules) {
+  const m=rules.match(/\s+-\s+(\d{4})\/(\d{2})\/(\d{2})(?:\s+(\d{2}):(\d{2}):(\d{2})(?:\s*(Z|[A-Z]{2,5}|[+-]\d{2}:?\d{2}))?)?(?:\s+\[\d{4}\/\d{2}\/\d{2} \d{2}:\d{2}:\d{2}(?: [A-Z]{2,5})?\])?$/);
+  if (!m) return null;
+  const [,y,mo,d,h,mn,s,zone]=m;
+  const year=+y, month=+mo, day=+d;
+  const leap=year%4===0&&(year%100!==0||year%400===0);
+  const days=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31];
+  if (!year||month<1||month>12||day<1||day>days[month-1]) return null;
+  if (h!==undefined&&(+h>23||+mn>59||+s>59)) return null;
+  if (zone&&/^[+-]/.test(zone)) {
+    const hh=+zone.slice(1,3),mm=+zone.slice(-2);
+    if (hh>14||mm>59||(hh===14&&mm)) return null;
+  }
+  return {
+    date:y+'/'+mo+'/'+d,
+    time:h===undefined?null:h+':'+mn+':'+s,
+    zone:zone??null,
+  };
+}
 function newHand(header, lineNo) {
   const [, id, rules] = header, sb = blinds.exec(rules);
   const stakes = sb ? {smallBlind:amount(sb[2]), bigBlind:amount(sb[4]), currency:sb[5]?.toUpperCase() ?? currencyOf(sb[1]+sb[3])} : null;
-  const hand = {id, stakes, hero:null, hole:[], board:[], actions:[], warnings:[]};
+  const recordedAt=recordedHandTime(rules);
+  const hand = {id, stakes, hero:null, hole:[], board:[], actions:[], warnings:[], ...(recordedAt?{recordedAt}:{})};
   if (!/hold['’]?em.*no limit/i.test(rules)) warn(hand, lineNo, '非标准无限注德州扑克标题；仍尝试解析通用记录。');
   if (!stakes || !(stakes.smallBlind > 0 && stakes.bigBlind >= stakes.smallBlind)) {
     hand.stakes = null;

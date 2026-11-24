@@ -9,6 +9,7 @@ describe('imported hand reconstruction and grading',()=>{
   test('canonical PokerStars sample, 6 BB pot before river, 97 BB remaining, Hero on button',()=>{
     const res=analyze();
     expect(res.summary).toMatchObject({handCount:1,graded:1,unsupported:0});
+    expect(res.hands[0].recordedAt).toEqual({date:'2025/02/08',time:'19:01:00',zone:'ET'});
     expect(res.hands[0].analysis).toMatchObject({position:'IP',potType:'SRP',pot:6,stack:97,bet:3,betSource:'recorded',resultBB:6,finalPotBB:12,status:'graded'});
     expect(res.hands[0].analysis.decisions[0]).toMatchObject({node:'ipFacingBet',action:'call'});
     expect(res.hands[0].analysis.streetActions).toEqual({preflop:['raise'],flop:['check'],turn:['check'],river:['call']});
