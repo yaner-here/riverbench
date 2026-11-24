@@ -194,3 +194,35 @@ test('Hands persists scoped filters and opens real saved results without drawing
     expect(JSON.parse(mem.get(key))).toEqual(rows);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;Math.random=oldRandom;}
 });
+
+test('Sessions summarizes all matching saved decisions by street without blending model or legacy records',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),key='rw-v02-drill-history';
+  const common={at:'2026-11-24T12:00:00.000Z',combo:'As Kd',node:'OOP',action:'过牌'};
+  const rows=[
+    ...Array.from({length:100},()=>({...common,run:'both',street:'river',loss:0,model:'河牌 CFR'})),
+    {...common,run:'both',street:'river',loss:1.01,model:'河牌 CFR'},
+    {...common,run:'both',street:'flop',loss:0.25,model:'摊牌权益启发式'},
+    {...common,street:'flop',loss:0.75},
+    {...common,street:'flop',loss:null,model:'摊牌权益启发式'},
+  ];
+  const snapshot=JSON.stringify(rows);
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>k===key?snapshot:null,setItem:()=>{throw Error('reading must not write');}};
+  try{
+    const root=new Node('main'),ui=mountPractice(root,{api:()=>{throw Error('reading must not solve');}});
+    ui.open('sessions');
+    const values=name=>row(root,name)?.children.map(x=>x.textContent);
+    expect(root.textContent).toContain('筛选后 3 轮 · 104 个动作');
+    expect(values('翻牌')).toEqual(['翻牌','3','3','0','—','1','0.250 BB','2']);
+    expect(values('河牌')).toEqual(['河牌','1','101','101','0.010 BB','0','—','0']);
+    expect(all(root,n=>n.tag==='tbody').map(n=>n.children.length)).toEqual([2,100]);
+    set(root,'训练记录街道','flop');
+    expect(values('河牌')).toBeUndefined();
+    press(root,'只看 EV 差 > 0.05 BB');
+    expect(root.textContent).toContain('筛选后 2 轮 · 2 个动作');
+    expect(values('翻牌')).toEqual(['翻牌','2','2','0','—','1','0.250 BB','1']);
+    ui.open('stats');
+    expect(root.textContent).toContain('启发式平均差 0.250 BB（1 项）');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
