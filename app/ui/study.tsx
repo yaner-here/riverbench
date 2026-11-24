@@ -176,6 +176,7 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
             <div id="studyBody"></div>
           </article>
           <aside class="panel detail min-w-0">
+            <section id="studyDesktopActions" class="study-desktop-actions" aria-label="当前节点动作" hidden></section>
             <div class="panel-top">
               <div class="inline-tabs" id="detailTabs">
                 <button data-detail="overview">概览</button>

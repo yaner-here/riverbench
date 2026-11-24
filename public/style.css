@@ -94,3 +94,23 @@
     aspect-ratio: auto;
   }
 }
+
+/* On narrow layouts keep the action statistics inline with the overview. */
+.study-desktop-actions { display: none; }
+.study-inline-actions > .freq-bar { margin: 6px 0; }
+
+@media (min-width: 1100px) {
+  #studyClassic[data-compact-matrix] .study-desktop-actions:not([hidden]) {
+    display: block;
+    border-bottom: 1px solid var(--edge);
+    padding: 5px 7px;
+  }
+  #studyClassic[data-compact-matrix] .study-desktop-actions h2 {
+    font-size: 12px;
+    margin: 0 0 4px;
+  }
+  #studyClassic[data-compact-matrix] .study-desktop-actions > .freq-bar {
+    margin-top: 3px;
+  }
+  #studyClassic[data-compact-matrix] .study-inline-actions { display: none; }
+}

@@ -332,6 +332,12 @@ function charts(hands){
       return flex('tick',e('span',i*10+'–'+(i+1)*10+'%'),flex('',bar),e('span',total?pct(b.mass/total):'—'));
     })));
 }
+function studyActionBreakdown(n){
+  const color=n.actions.map(a=>actionColor[a]??'#386d52');
+  const boxes=flex('split-actions',...n.actions.map((label,i)=>
+    tone(flex('freq-panel',e('strong',label),e('span',pct(n.frequency==null?null:i?n.frequency:1-n.frequency))),color[i])));
+  return [boxes,freqBar(n.frequency,color)];
+}
 function showDetail(n){
   const cfg=study.config, chosen=n.hands.filter(x=>!study.chosen||x.hand===study.chosen);
   const filtered=chosen.filter(x=>!study.search||x.combo.toLowerCase().includes(study.search.toLowerCase())||x.hand.toLowerCase().includes(study.search.toLowerCase()));
@@ -341,7 +347,6 @@ function showDetail(n){
   if(study.detail==='equity')return [summary,charts(chosen)];
   if(study.detail==='table')return [summary,table(['组合',n.actions[0],n.actions[1],n.actions[0]+' '+metric,n.actions[1]+' '+metric,'权益'],
     chosen.slice(0,180).map(h=>[h.combo,pct(1-h.p),pct(h.p),bb(h.ev?.[0]),bb(h.ev?.[1]),pct(h.equity)])),...(chosen.length>180?[e('p','仅显示前 180 个组合；可点击矩阵缩小范围。','muted')]:[])];
-  const boxes=flex('split-actions',...n.actions.map((label,i)=>tone(flex('freq-panel',e('strong',label),e('span',pct(n.frequency==null?null:i?n.frequency:1-n.frequency))),color[i])));
   const controls=flex('detail-filters',...['hands','summary','filters','blockers'].map((id,i)=>{
     const x=btn(['手牌','摘要','筛选','阻断牌'][i],()=>{study.subset=id;renderStudy();});aria(x,study.subset===id);return x;
   }));
@@ -370,7 +375,7 @@ function showDetail(n){
     })):e('p','这个节点或筛选下没有到达组合。','muted'));
     if(visible.length>list.length)content.push(e('p',`显示到达权重最高的 ${list.length} / ${visible.length} 个组合。点击矩阵查看具体牌型。`,'muted'));
   }
-  return [summary,boxes,freqBar(n.frequency,color),controls,...content];
+  return [summary,flex('study-inline-actions',...studyActionBreakdown(n)),controls,...content];
 }
 function renderStudy(){
   const compact=study.mode==='cash'&&study.street==='preflop'&&study.tab==='strategy';
@@ -380,6 +385,8 @@ function renderStudy(){
   $$('[data-detail]').forEach(x=>aria(x,x.dataset.detail===study.detail));
   const node=getNode(), mode=study.street==='river'?'河牌 CFR':'启发式 · 非 GTO';
   $('#provBadge').textContent=mode;
+  $('#studyDesktopActions').hidden=!compact||!node;
+  replace('#studyDesktopActions',...(compact&&node?[e('h2','动作'),...studyActionBreakdown(node)]:[]));
   if(!node){replace('#studyBody',e('p',study.busy?'正在计算策略…':'当前局面暂无策略。','muted'));replace('#detailBody',e('p','完成计算后显示当前节点的动作频率和组合同类数据。','muted'));return;}
   replace('#studyBody',study.tab==='strategy'||study.tab==='ranges'?studyMatrix(node,study.tab):study.tab==='breakdown'?breakdown(node):reportPane(node));
   replace('#detailBody',...showDetail(node));
