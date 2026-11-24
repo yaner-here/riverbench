@@ -1,7 +1,7 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,createAnalysisHandsDensity} from '/assets/app/client/analyze/analysis-stats.js';
 import {analysisImportInput,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
@@ -793,6 +793,8 @@ function renderAux(){
 
 let analysis={data:null,active:null,tab:'hands',seq:0,group:null};
 const analysisReplaySteps=new WeakMap();
+const analysisHandsDensity=createAnalysisHandsDensity(()=>localStorage);
+let analysisHandsSort=null;
 const importForm=$('#importForm');
 const filterFields=Object.keys(analysisFilterDefaults);
 const analysisSaved=createAnalysisStats(()=>localStorage);
@@ -987,7 +989,7 @@ function renderAnalysis(){
   const activeGroup=analysis.tab==='hands'?analysis.group:null;
   const cohort=activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
   const review=analysis.tab==='hands'?analysisReview.select(cohort):null;
-  const filtered=review?.hands??cohort;
+  const filtered=review?sortAnalysisHands(review.hands,analysisHandsSort):cohort;
   const cursor=handsCursor(filtered,analysis.active);
   if(analysis.tab==='hands')analysis.active=cursor.current;
   const hand=filtered[cursor.index];
@@ -1183,12 +1185,38 @@ function renderAnalysis(){
   const displayStatus=analysisHandsAvailability(all.length,filtered.length,review.only);
   let view;
   if(displayStatus==='populated'){
-    view=table(['牌号','位置','公共牌','底池类型','翻前','翻牌','转牌','河牌','底池 BB','盈亏 BB','模型损失','状态'],shown.map(h=>{
+    const densityName={S:'紧凑',M:'标准',L:'宽松'};
+    const labelsByKey={finalPotBB:'底池 BB',resultBB:'盈亏 BB',loss:'模型损失'};
+    const sortHeader=key=>{
+      const label=labelsByKey[key];
+      const direction=analysisHandsSort?.key===key?analysisHandsSort.direction:null;
+      const control=btn(label+(direction==='ascending'?' ↑':direction==='descending'?' ↓':''),()=>{
+        const previousOffset=grid.scrollLeft,previousTop=grid.scrollTop,showTimeline=$('#analysisDetail details')?.open;
+        analysisHandsSort=nextAnalysisHandSort(analysisHandsSort,key);
+        renderAnalysis();
+        const newGrid=$('#analysisRows .analysis-hands-table');
+        if(newGrid){newGrid.scrollLeft=previousOffset;newGrid.scrollTop=previousTop;}
+        if(showTimeline&&$('#analysisDetail details'))$('#analysisDetail details').open=true;
+        $('#analysisSort-'+key)?.focus({preventScroll:true});
+      },'analysis-hands-sort');
+      control.id='analysisSort-'+key;
+      control.setAttribute('aria-label','按'+label+'排序');
+      return control;
+    };
+    const grid=table(['牌号','位置','公共牌','底池类型','翻前','翻牌','转牌','河牌',...Object.keys(labelsByKey).map(sortHeader),'状态'],shown.map(h=>{
       const a=h.analysis??{};
       return [btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{analysis.active=h.id;renderAnalysis();$('#analysisDetailTitle')?.focus();}),a.position??'—',cardRow(h.board),a.potType??'—',
         ...streets.map(([k])=>act(a.streetActions?.[k])),Number.isFinite(a.finalPotBB)?a.finalPotBB.toFixed(2):'—',Number.isFinite(a.resultBB)?(a.resultBB>0?'+':'')+a.resultBB.toFixed(2):'—',bb(a.loss),labels[a.status]??'未评估'];
     }),shown.findIndex(h=>h.id===analysis.active));
-    view.classList.add('analysis-hands-table');view.tabIndex=0;view.setAttribute('role','region');view.setAttribute('aria-label','手牌结果表，可横向滚动');
+    grid.classList.add('analysis-hands-table');grid.tabIndex=0;grid.setAttribute('role','region');grid.setAttribute('aria-label','手牌结果表，可横向滚动');
+    if(analysisHandsSort)grid.querySelector('#analysisSort-'+analysisHandsSort.key)?.closest('th')?.setAttribute('aria-sort',analysisHandsSort.direction);
+    const density=btn('',()=>setDensity(analysisHandsDensity.next()),'analysis-hands-density');
+    const setDensity=value=>{
+      grid.dataset.density=value;density.textContent=value;
+      density.setAttribute('aria-label','手牌行高：'+densityName[value]+'；点击切换');
+    };
+    setDensity(analysisHandsDensity.get());
+    view=flex('analysis-hands-grid',flex('analysis-hands-options',e('span','行高','muted'),density),grid);
   }else if(displayStatus==='empty-import'){
     const open=btn('导入牌谱',()=>analysisImport.open(open),'primary');
     open.setAttribute('aria-haspopup','dialog');open.setAttribute('aria-controls','analysisImportDrawer');
