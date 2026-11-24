@@ -3,6 +3,7 @@ import {startSession,playSession,sessionView} from '/turn-session-engine.js';
 
 const HISTORY_KEY='rw-v05-turn-sessions';
 const FEEDBACK_KEY='rw-v05-turn-feedback';
+const sessionTargets=[0,2,5,10,20];
 const style=`
 .rws-shell{width:min(1190px,100%);margin:auto;color:#f0f3f0}
 .rws-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:6px 0 11px;padding:10px 14px;border:1px solid #333b39;border-radius:6px;background:#1d2221}
@@ -66,6 +67,14 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   let context=null,state=null,meta=null,hands=[],overlay=null,feedback=startMode(),revealed=false,tab='Game',historyId=null,returnOverlay=null,error='',drawing=false,drawEpoch=0;
   let records=stored();
   const done=s=>!!s?.result;
+  const completed=()=>hands.length+Number(done(state));
+  const targetReached=()=>!!meta?.target&&completed()>=meta.target;
+  let handEpoch=0;
+  function setTarget(target){
+    if(!meta||!sessionTargets.includes(target)||(target!==0&&target<completed()+Number(!!state&&!done(state))))return;
+    meta={...meta,target};
+    render(true);
+  }
   function viewOf(s){
     const v=sessionView({solution:context.solution,session:s});
     const settlement=v.result?(v.result.reason==='fold'?'弃牌':v.result.winner==null?'摊牌平局':'摊牌'):'未结算';
@@ -99,7 +108,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   }
   function createHand(){
     try{
-      state=startSession({...context,random});
+      state=startSession({...context,random});handEpoch++;
       revealed=false;error='';
       if(done(state))persist('completed');
     }catch(e){state=null;error=e.message;}
@@ -111,7 +120,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     context={...payload,hero};
     const position=hero===1?'IP':'OOP';
     const id=globalThis.crypto?.randomUUID?.()??String(Date.now())+':'+Math.random();
-    meta={id,at:new Date().toISOString(),nodeId:payload.nodeId??payload.posterior?.nodeId??payload.solution?.root,position,version:payload.solution?.version,board:payload.solution?.cfg?.board??''};
+    meta={id,target:0,at:new Date().toISOString(),nodeId:payload.nodeId??payload.posterior?.nodeId??payload.solution?.root,position,version:payload.solution?.version,board:payload.solution?.cfg?.board??''};
     hands=[];overlay=null;historyId=null;returnOverlay=null;
     createHand();render();
   }
@@ -128,22 +137,22 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     else changeOverlay(null);
   }
   async function next(){
-    if(drawing||!context||overlay||(state&&!done(state)))return;
+    if(drawing||!context||overlay||targetReached()||(state&&!done(state)))return;
     const token=++drawEpoch;
     drawing=true;error='';render();
     try{
       const posterior=context.drawPosterior?await context.drawPosterior():context.posterior;
-      if(token!==drawEpoch)return;
+      if(token!==drawEpoch||targetReached())return;
       const refreshed={...context,posterior};
       const fresh=startSession({...refreshed,random});
       if(state)hands.push(extract(state));
-      context=refreshed;state=fresh;revealed=false;
+      context=refreshed;state=fresh;handEpoch++;revealed=false;
       if(done(state))persist('completed');
     }catch(e){if(token===drawEpoch)error=e.message;}
     finally{if(token===drawEpoch){drawing=false;render();}}
   }
-  function act(key,nodeId){
-    if(!state||done(state)||overlay||nodeId!==state.nodeId)return;
+  function act(key,nodeId,hand){
+    if(!state||done(state)||overlay||nodeId!==state.nodeId||hand!==handEpoch)return;
     try{
       state=playSession({solution:context.solution,session:state,action:{nodeId,key},random});
       error='';revealed=false;
@@ -156,11 +165,16 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     drawEpoch++;drawing=false;
     persist(done(state)?'completed':'paused');changeOverlay('stop');
   }
-  function end(){
+  function end(id){
+    if(!meta||meta.id!==id)return;
     drawEpoch++;drawing=false;
     persist('ended');overlay=null;state=null;meta=null;context=null;hands=[];
     render();
     if(onExit)onExit('ended');
+  }
+  function endButton(){
+    const id=meta.id;
+    return button('End Session · 结束会话',()=>end(id),'rws-stop');
   }
   function changeFeedback(x){
     feedback=x;
@@ -169,7 +183,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   }
   function counters(stats){
     return div('rws-counts',...[
-      ['结束手牌',stats.complete],
+      ['结束手牌',stats.target?stats.complete+' / '+stats.target:stats.complete],
       ['可评分决策',stats.rated+' / '+stats.decisions],
       ['总 EV 损失',stats.rated?money(stats.evLoss,3):'—'],
     ].map(([name,v])=>div('',el('span',name,'rws-small'),el('strong',v))));
@@ -199,11 +213,15 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     const actions=div('rws-actions');
     if(!done(active)){
       for(const a of n?.actions??[]){
-        const b=button(a.label??a.key,()=>act(a.key,h.nodeId));b.dataset.action=a.key.split(':')[0];actions.append(b);
+        const hand=handEpoch;
+        const b=button(a.label??a.key,()=>act(a.key,h.nodeId,hand));b.dataset.action=a.key.split(':')[0];actions.append(b);
       }
     }else{
       const draw=button(drawing?'正在抽取下一手…':'下一手',next,'primary');draw.disabled=drawing;
-      actions.append(draw,button('停止会话',stop));
+      if(targetReached()){
+        const notice=el('span','已达成 '+meta.target+' 手目标','rws-meta');notice.setAttribute('role','status');
+        actions.append(notice,endButton());
+      }else actions.append(draw,button('停止会话',stop));
     }
     const summary=done(active)?el('p',h.settlement+' · 相对初始半底池的结果 '+money(h.payoff),'rws-last'):null;
     return div('rws-main',div('rws-pane',el('p','双人局 · 自建转河 CFR', 'rws-kicker'),table,actions,...(summary?[summary]:[])),
@@ -212,7 +230,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   function stopView(){
     const summary=snapshot(done(state)?'completed':'paused');
     return [el('h2','Session stopped · 会话已暂停'),el('p','继续会话会保留现在这手牌、对手与公共牌。','rws-meta'),counters(summary),
-      div('rws-toolbar',button('Show History · 查看历史',openHistory),button('Continue Session · 继续会话',closeOverlay,'primary'),button('End Session · 结束会话',end,'rws-stop'))];
+      div('rws-toolbar',button('Show History · 查看历史',openHistory),button('Continue Session · 继续会话',closeOverlay,'primary'),endButton())];
   }
   function historyView(){
     const now=snapshot(state&&done(state)?'completed':'paused');
@@ -250,10 +268,18 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     for(const [k,v] of [['instant','动作后立即显示'],['manual','手动揭示']]){const x=el('option',v);x.value=k;select.append(x);}
     select.value=feedback;select.onchange=()=>changeFeedback(select.value);
     const setting=el('label','反馈方式');setting.append(select);
-    return [el('h2','All Settings · 训练设置'),el('p','仅展示实际可用的设置；标为未支持的项目不能更改。','rws-meta'),controls,pairs,...(tab==='Display'?[setting]:[]),div('rws-toolbar',button('关闭',closeOverlay,'primary'))];
+    const targetSelect=el('select');
+    for(const n of sessionTargets){
+      const x=el('option',n?n+' 手':'不限手数');x.value=String(n);
+      x.disabled=n!==0&&n<completed()+Number(!!state&&!done(state));targetSelect.append(x);
+    }
+    targetSelect.value=String(meta?.target??0);targetSelect.onchange=()=>setTarget(Number(targetSelect.value));
+    const targetSetting=el('label','会话目标手数 ');targetSetting.append(targetSelect);
+    return [el('h2','All Settings · 训练设置'),el('p','仅展示实际可用的设置；标为未支持的项目不能更改。','rws-meta'),controls,pairs,...(tab==='Display'?[setting]:tab==='Modes'&&meta?[targetSetting]:[]),div('rws-toolbar',button('关闭',closeOverlay,'primary'))];
   }
   function render(focus=false){
-    const header=div('rws-head',div('',el('p','PRACTICE / ACTION TRAINER','rws-kicker'),el('h2','转河连续训练')),
+    const header=div('rws-head',div('',el('p','PRACTICE / ACTION TRAINER','rws-kicker'),el('h2','转河连续训练'),
+      ...(meta?[el('p','会话进度：'+completed()+(meta.target?' / '+meta.target:'')+' 手','rws-meta')]:[])),
       div('rws-toolbar',button('All Settings · 全部设置',()=>changeOverlay('settings')),button('Sessions · 训练记录',openHistory),...(state?[button('Stop Session · 停止会话',stop,'rws-stop')]:[]),...(onExit?[button('返回',()=>{if(state)stop();else onExit('back');})]:[])));
     const shell=div('rws-shell',header,...(error?[el('p',error,'rws-alert')]:[]),...(state?[playView(state)]:[div('rws-pane',el('p','从研究中的「转河联合求解」选择一个节点，即可开始连续训练。','rws-meta'))]));
     if(overlay){

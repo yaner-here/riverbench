@@ -114,3 +114,60 @@ test('next hand uses a fresh exact draw and stopping cancels pending UI updates'
     globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
   }
 });
+
+test('two-hand target settles both hands once and shows the finalized session after reload',async()=>{
+  const oldDoc=globalThis.document, oldStorage=globalThis.localStorage;
+  const head=new FakeNode('head'), mem=new Map();
+  globalThis.document={head,createElement:t=>new FakeNode(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  try{
+    const root=new FakeNode('main'), exits=[];
+    const solution=solveTurn({board:'2s 7h Jd Qc',pot:12,stack:30,oop:'AsKd 9s8s',ip:'AhQd',turnBets:[],riverBets:[6],iterations:20});
+    const initial={nodeId:'r',rows:[{oop:'AsKd',ip:'AhQd',posterior:1}]};
+    const second={nodeId:'r',rows:[{oop:'9s8s',ip:'AhQd',posterior:1}]};
+    const ui=mountTurnSession(root,{onExit:x=>exits.push(x),random:()=>0});
+    ui.open({solution,hero:0,posterior:initial,drawPosterior:async()=>second});
+    press(root,/^All Settings/);
+    press(root,/^Modes$/);
+    const select=find(root,n=>n.tag==='select');
+    select.value='2';select.onchange();
+    press(root,/^关闭$/);
+    expect(root.textContent).toContain('会话进度：0 / 2 手');
+    const stale=find(root,n=>n.tag==='button'&&n.textContent==='过牌').onclick;
+    press(root,/^过牌$/);
+    press(root,/^下注 6$/);
+    expect(root.textContent).toContain('会话进度：1 / 2 手');
+    const next=find(root,n=>n.tag==='button'&&n.textContent==='下一手').onclick;
+    await next();
+    expect(root.textContent).toContain('9♠8♠');
+    stale();
+    expect(root.textContent).toContain('转牌 · 底池 12.00 BB');
+    press(root,/^过牌$/);
+    press(root,/^下注 6$/);
+    expect(root.textContent).toContain('会话进度：2 / 2 手');
+    expect(root.textContent).toContain('已达成 2 手目标');
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='下一手')).toBeNull();
+    await next();
+    const end=find(root,n=>n.tag==='button'&&/^End Session/.test(n.textContent)).onclick;
+    end();end();
+    expect(exits).toEqual(['ended']);
+    const records=JSON.parse(mem.get('rw-v05-turn-sessions'));
+    expect(records).toHaveLength(1);
+    expect(records[0]).toMatchObject({status:'ended',target:2,complete:2,decisions:4,rated:4});
+    expect(records[0].hands.map(h=>h.heroCards.join(''))).toEqual(['AsKd','9s8s']);
+    expect(records[0].evLoss).toBeCloseTo(records[0].hands.flatMap(h=>h.events).filter(e=>e.hero).reduce((sum,e)=>sum+e.loss,0),10);
+    const reload=new FakeNode('main');
+    mountTurnSession(reload).showHistory();
+    expect(reload.textContent).toContain('已结束');
+    expect(reload.textContent).toContain('结束手牌2 / 2');
+    expect(reload.textContent).toContain('第 1 手');
+    expect(reload.textContent).toContain('第 2 手');
+    expect(reload.textContent).toContain('总 EV 损失'+records[0].evLoss.toFixed(3)+' BB');
+    ui.open({solution,hero:0,posterior:initial});end();
+    expect(ui.hasActive()).toBe(true);
+    expect(exits).toEqual(['ended']);
+    expect(JSON.parse(mem.get('rw-v05-turn-sessions'))).toEqual(records);
+  }finally{
+    globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
+  }
+});
