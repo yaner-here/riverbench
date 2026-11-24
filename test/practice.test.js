@@ -83,7 +83,11 @@ class Node{
   set textContent(text){this.text=text;this.children=[];}
   get textContent(){return this.text+this.children.map(x=>x.textContent).join('');}
   setAttribute(k,v){this.attrs[k]=v;}
-  querySelector(tag){return find(this,n=>n.tag===tag);}
+  querySelector(tag){
+    const aria=tag.match(/^\[aria-label="([^"]+)"\]$/);
+    return find(this,n=>aria?n.attrs['aria-label']===aria[1]:n.tag===tag);
+  }
+  focus(){this.focused=true;}
 }
 const all=(root,match)=>[...(match(root)?[root]:[]),...root.children.flatMap(n=>all(n,match))];
 const find=(root,match)=>all(root,match)[0];
@@ -91,6 +95,10 @@ const press=(root,label)=>{const b=find(root,n=>n.tag==='button'&&n.textContent=
 const row=(root,name)=>find(root,n=>n.tag==='tr'&&n.children[0]?.textContent===name);
 const input=(root,value)=>{const n=find(root,n=>n.tag==='input'&&n.maxLength===48&&n.placeholder===undefined);n.value=value;n.oninput();};
 const set=(root,name,value)=>{const n=find(root,n=>n.attrs['aria-label']===name);n.value=value;n.onchange();};
+const sessionRounds=root=>all(root,n=>n.tag==='details'&&n.className==='rw-p-session-round');
+function expandSession(root,index=0){
+  const n=sessionRounds(root)[index];expect(n.children[0].tag).toBe('summary');n.open=true;n.ontoggle();return n;
+}
 
 test('Drills copies and edits a preset independently and replay retains the configuration used',async()=>{
   const oldDoc=globalThis.document, oldStorage=globalThis.localStorage;
@@ -249,7 +257,12 @@ test('Sessions summarizes all matching saved decisions by street without blendin
     expect(root.textContent).toContain('筛选后 3 轮 · 104 个动作');
     expect(values('翻牌')).toEqual(['翻牌','3','3','0','—','1','0.250 BB','2']);
     expect(values('河牌')).toEqual(['河牌','1','101','101','0.010 BB','0','—','0']);
-    expect(all(root,n=>n.tag==='tbody').map(n=>n.children.length)).toEqual([2,100]);
+    expect(sessionRounds(root)).toHaveLength(3);
+    expect(all(root,n=>n.tag==='tbody').map(n=>n.children.length)).toEqual([2]);
+    const detail=expandSession(root);
+    expect(all(root,n=>n.tag==='tbody').map(n=>n.children.length)).toEqual([102,2]);
+    detail.open=false;detail.ontoggle();detail.open=true;detail.ontoggle();
+    expect(all(detail,n=>n.tag==='tbody')).toHaveLength(1);
     set(root,'训练记录街道','flop');
     expect(values('河牌')).toBeUndefined();
     press(root,'只看 EV 差 > 0.05 BB');
@@ -279,7 +292,7 @@ test('Sessions opens the exact saved decision, preserving the full round and ord
     ui=mountPractice(root,{api:()=>{throw Error('Review should not solve');},onNavigate:page=>ui.open(page)});
     ui.open('sessions');
     set(root,'训练记录街道','river');
-    all(root,n=>n.tag==='button'&&n.textContent==='回看此决策')[0].onclick();
+    press(expandSession(root),'回看此决策');
     expect(root.textContent).toContain('模型 EV 损失 0.120 BB');
     expect(root.textContent).not.toContain('0.880 BB');
     press(root,'翻牌 · 过牌');
@@ -289,7 +302,9 @@ test('Sessions opens the exact saved decision, preserving the full round and ord
     expect(root.textContent).toContain('模型 EV 损失 0.200 BB');
     expect(root.textContent).not.toContain('0.420 BB');
     ui.open('sessions');
-    all(root,n=>n.tag==='button'&&n.textContent==='回看此决策')[2].onclick();
+    set(root,'训练记录排序','cfr');
+    expect(sessionRounds(root)[0].textContent).toContain('0.880 BB');
+    press(expandSession(root,1),'回看此决策');
     expect(root.textContent).toContain('回看 · Ac Ks');
     expect(root.textContent).not.toContain('翻牌 · 过牌');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
@@ -535,6 +550,36 @@ test('trainer separates real setup controls from action stage without changing m
     ui.open('hands');
     expect(layout().children.map(n=>n.className)).toEqual(['rw-p-sidebar','rw-p-body']);
     expect(arena()).toBeUndefined();
+  }finally{
+    globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
+  }
+});
+
+
+test('Sessions date filtering uses actual timestamps and distinguishes no history from no matches',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),memory=new Map();
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>memory.get(k)??null,setItem:()=>{throw Error('selecting a view must not write');}};
+  try{
+    const root=new Node('main');
+    const mount=()=>mountPractice(root,{api:()=>{throw Error('Session lists must not call the solver');}});
+    mount().open('sessions');
+    expect(root.textContent).toContain('还没有保存的决策训练记录。');
+    expect(find(root,n=>n.textContent==='导出 JSON'&&n.tag==='button').disabled).toBe(true);
+    const past=new Date(Date.now()-10*86400000).toISOString();
+    const recent=new Date(Date.now()-86400000).toISOString();
+    memory.set('rw-v02-drill-history',JSON.stringify([{at:past,combo:'As Kd',run:'past',street:'flop'},{
+      at:recent,combo:'Ac Ks',run:'present',street:'river',model:'河牌 CFR',loss:0,
+    }]));
+    mount().open('sessions');
+    set(root,'训练记录日期','7');
+    expect(find(root,n=>n.attrs['aria-label']==='训练记录日期').focused).toBe(true);
+    expect(sessionRounds(root)).toHaveLength(1);
+    expect(sessionRounds(root)[0].textContent).toContain('Ac Ks');
+    set(root,'训练记录街道','flop');
+    expect(root.textContent).toContain('当前筛选没有训练记录。');
+    expect(sessionRounds(root)).toHaveLength(0);
   }finally{
     globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
   }
