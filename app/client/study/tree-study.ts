@@ -289,6 +289,21 @@ export function createSavedTreeConfigs(storage:NonNullable<TreeOptions['storage'
   };
 }
 
+/** Exact commitment and price from the applied, equal-effective-stack river tree. */
+export function treeDecisionPrice(node: TreeNode, cfg: Pick<TreeConfig,'pot'|'stack'>) {
+  const {pot,stack}=cfg, {invested,actor,actions}=node;
+  if(!isPlaying(node)||node.terminal||!finite(pot)||pot<=0||!finite(stack)||stack<=0||
+    !Array.isArray(invested)||invested.length!==2||!invested.every(v=>finite(v)&&v>=0&&v<=stack+1e-8))return null;
+  const [oop,ip]=invested, currentPot=pot+oop+ip;
+  if(!Number.isFinite(currentPot))return null;
+  if(actor!==0&&actor!==1)return null;
+  const toCall=invested[1-actor]-invested[actor], callActions=actions.filter(a=>a.key==='call');
+  const amount=callActions.length===1?callActions[0].amount:null;
+  const call=toCall>1e-8&&finite(amount)&&amount>0&&Math.abs(toCall-amount)<1e-8&&amount<=stack-invested[actor]+1e-8?amount:null;
+  return {openingPot:pot,currentPot,remaining:[Math.max(0,stack-oop),Math.max(0,stack-ip)],
+    call,potOdds:call===null?null:call/(currentPot+call)};
+}
+
 function decisionSummary(node:TreeNode,cfg:TreeConfig){
   return flex('summary-strip',e('b',node.title??role(node.actor)),e('span',node.id),e('span','当前底池 '+money(cfg.pot+(node.invested??[]).reduce((a,b)=>a+b,0))+' BB'),
     e('span','到达 '+pct(node.reach)),e('span','OOP / IP 投入 '+(node.invested??[]).map(money).join(' / ')+' BB'));
@@ -308,6 +323,7 @@ export function treeRangeExport(
 export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,storage=()=>localStorage}:TreeOptions){
   const {cards,grid}=poker;
   if(!document.querySelector('#rw-tree-style')){const tag=e('style',css);tag.id='rw-tree-style';document.head.append(tag);}
+  let priceOpen=false;
   const form=e('form',null,'panel rwt-config'), risk=e('p','双人无抽水、同起始有效筹码的有限河牌树。投入与加注到尺寸均为 BB；固定动作之后仍会自行重算其余策略。','muted');
   const fields=flex('rwt-inputs',input('五张公共牌','board',base.board),input('底池 BB','pot',base.pot,'number'),input('有效筹码 BB','stack',base.stack,'number'),
     input('开下注 BB','betSizes',base.betSizes),input('加注到 BB','raiseSizes',base.raiseSizes),input('最多加注次数','maxRaises',base.maxRaises,'number'));
@@ -496,7 +512,19 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
     const links=flex('rwt-actions',...actions.map((a,i)=>{
       const b=btn('',()=>select(a.child));b.title='进入 '+a.child;b.style.setProperty('--rwt-color',palette[i]);
       b.append(e('strong',actionName(a)),e('span',pct(a.frequency)));return b;}));
-    rail.replaceChildren(flex('rwt-toolbar',trail,cardRow(current.cfg.board,poker)),decisionSummary(node,current.cfg),links);
+    const price=treeDecisionPrice(node,current.cfg), panel=e('details',null,'rwt-decision-price');
+    if(price){
+      panel.open=priceOpen;
+      panel.ontoggle=()=>{if(panel.isConnected)priceOpen=panel.open;};
+      panel.append(e('summary','查看当前节点跟注价格'));
+      const facts=flex('facts',e('span','局面起始底池 '+money(price.openingPot)+' BB'),
+        e('span','当前底池 '+money(price.currentPot)+' BB'),e('span','OOP 剩余 '+money(price.remaining[0])+' BB'),
+        e('span','IP 剩余 '+money(price.remaining[1])+' BB'));
+      if(price.call!==null)facts.append(e('span','还需跟注 '+money(price.call)+' BB'),e('span','底池赔率 '+pct(price.potOdds)));
+      panel.append(facts,e('p',price.call===null?'当前节点没有可核实的跟注价格。':
+        '底池赔率 = 还需跟注额 ÷（当前底池 + 还需跟注额）。按已应用的双人无抽水模型，不读取未求解草稿。','muted'));
+    }
+    rail.replaceChildren(flex('rwt-toolbar',trail,cardRow(current.cfg.board,poker)),decisionSummary(node,current.cfg),links,...(price?[panel]:[]));
     if(!isPlaying(node)){
       const label=node.terminal==='fold'?(node.winner==null?'弃牌终局':role(node.winner)+' 赢得底池'):'摊牌终局';
       main.replaceChildren(flex('panel rwt-pad',e('strong',label),e('p','终局没有可选动作。可用上方路径返回决策节点。','muted')));

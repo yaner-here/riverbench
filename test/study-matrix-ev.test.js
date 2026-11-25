@@ -431,3 +431,17 @@ test('joint Study restore rebuilds the public breadcrumb and rejects stale train
   expect(form.elements.riverBets.value).toBe('4,8');
   expect(root.textContent).toContain('已恢复当时求解的联合节点 · '+decision.id);
 }));
+
+test('multi-size river prices follow actual legal call and applied node investments',async()=>{
+  const {treeDecisionPrice}=await import('../app/client/study/tree-study.ts');
+  const cfg={board:'As Kd 7c 4h 2s',pot:20,stack:45,betSizes:[6,14],raiseSizes:[32],maxRaises:1,oop:'AhKh QsJs',ip:'AcKc 4s4d',iterations:20,locks:[]};
+  const solved=solveTree(cfg),root=solved.nodes[0];
+  const child=(node,action)=>solved.nodes.find(n=>n.id===node.actions.find(action).child);
+  const priced=child(root,a=>a.amount===14), raised=child(priced,a=>a.key.startsWith('raise'));
+  expect(treeDecisionPrice(root,cfg)).toEqual({openingPot:20,currentPot:20,remaining:[45,45],call:null,potOdds:null});
+  expect(treeDecisionPrice(priced,cfg)).toEqual({openingPot:20,currentPot:34,remaining:[31,45],call:14,potOdds:14/48});
+  expect(treeDecisionPrice(raised,cfg)).toEqual({openingPot:20,currentPot:66,remaining:[31,13],call:18,potOdds:18/84});
+  expect(treeDecisionPrice(child(priced,a=>a.key==='call'),cfg)).toBeNull();
+  expect(treeDecisionPrice({...priced,actions:[{key:'call',amount:13}]},cfg)?.call).toBeNull();
+  expect(treeDecisionPrice({...priced,invested:[99,0]},cfg)).toBeNull();
+});
