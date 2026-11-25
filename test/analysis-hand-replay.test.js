@@ -403,3 +403,37 @@ test('optional replay arrows update in place, keeping native button steps and ex
     applyReplayArrowKeys(true,{persist:false});
   }
 }));
+
+test('a joint model row targets its exact real action and preserves the known board prefix',async()=>{
+  const {analysisScoredReplaySteps}=await import('../app/client/analyze/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const [hand]=analyzeHistory({...analyzerSample,...analyzerSample.joint,model:'turn-river',iterations:80}).hands;
+  const map=analysisScoredReplaySteps(hand);
+  expect([...map]).toEqual([[0,7],[1,9]]);
+  withDOM(()=>{
+    let current;
+    const replay=renderRecordedReplay({actions:hand.actions,hero:hand.hero,board:hand.board,streetName:s=>s,actionName:a=>a,
+      onStep:(step,action)=>{current={step,street:action?.street,type:action?.type,board:replayBoard(hand.board,action?.street)};}});
+    expect(replay.goToSourceStep(map.get(0))).toBe(true);
+    expect(current).toEqual({step:7,street:'turn',type:'check',board:hand.board.slice(0,4)});
+    expect(replay.goToSourceStep(99)).toBe(false);
+    expect(current.step).toBe(7);
+    expect(replay.goToSourceStep(map.get(1))).toBe(true);
+    expect(current).toEqual({step:9,street:'river',type:'call',board:hand.board});
+  });
+  const altered={...hand,analysis:{...hand.analysis,decisions:hand.analysis.decisions.map((d,i)=>i===0?{...d,action:'call'}:d)}};
+  expect([...analysisScoredReplaySteps(altered)]).toEqual([[1,9]]);
+});
+
+test('a source-index jump crosses display-only public-card milestones without confusing them with actions',()=>withDOM(()=>{
+  const board=['2h','3h','4c','5s','6d'];
+  let current;
+  const actions=[{street:'preflop',player:'Hero',type:'raise'},{street:'river',player:'Hero',type:'call'}];
+  const replay=renderRecordedReplay({actions,hero:'Hero',board,streetName:s=>s,actionName:a=>a,
+    onStep:(step,action)=>{current=[step,action.street];}});
+  expect(replay.goToSourceStep(1)).toBe(true);
+  expect(current).toEqual([1,'river']);
+  expect(replay.children[2].textContent).toContain('第 4 / 4 步');
+  expect(replay.goToSourceStep('turn')).toBe(false);
+  expect(current).toEqual([1,'river']);
+}));

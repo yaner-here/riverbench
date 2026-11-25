@@ -235,5 +235,13 @@ export function renderRecordedReplay({actions:source,board=[],streetName,actionN
   const savedIndex=timeline.findIndex(entry=>entry.position===initialStep);
   update(savedIndex>=0?savedIndex:typeof initialStep==='number'&&Number.isInteger(initialStep)?(initialStep<0?0:actions.length-1):0);
   panel.append(el('h3','实录动作回放'),help,status,...(actions.length>1?[knobs]:[]),...(streetControls.size>1?[jumps]:[]),...(heroSteps.length?[heroControls]:[]));
-  return panel;
+  return Object.assign(panel,{
+    goToSourceStep(position:number){
+      if(!Number.isInteger(position))return false;
+      const index=timeline.findIndex(entry=>entry.position===position);
+      if(index<0)return false;
+      update(index);
+      return true;
+    },
+  });
 }
