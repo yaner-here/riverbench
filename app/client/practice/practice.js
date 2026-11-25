@@ -2570,6 +2570,16 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     const controls=e('div',null,'rw-p-range-tools');
     const changes=e('div',null,'rw-p-range-tools');
     const status=e('p',null,'rw-p-note');status.setAttribute('aria-live','polite');
+    const batch=e('section',null,'rw-p-range-utility');
+    const batchInfo=e('p',null,'rw-p-note');batchInfo.setAttribute('role','status');
+    batchInfo.id='rw-p-multi-batch-preview';
+    const batchScope=option([['pair','口袋对子'],['suited','同花非对子'],['offsuit','非同花非对子'],['all','全部可达组合']],
+      rangeBulkCategory,value=>{rangeBulkCategory=value;sync();},'批量范围类别');
+    batchScope.setAttribute('data-range-focus','multi-batch-scope');
+    function batchRows(){
+      return rows.filter(r=>rangeBulkCategory==='all'||(rangeBulkCategory==='pair'?r.hand.length===2:
+        r.hand.endsWith(rangeBulkCategory==='suited'?'s':'o')));
+    }
     const inputs=labels.slice(0,-1).map((name,i)=>{
       const input=e('input');input.type='number';input.min='0';input.max='100';input.step='1';
       input.value=String(edited[current.combo]?.[i]??0);
@@ -2593,6 +2603,10 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     function sync(){
       const mix=pending();
       apply.disabled=!mix||mix.every((v,i)=>v===edited[current.combo]?.[i]);
+      const selected=batchRows(), targets=selected.filter(r=>!Object.hasOwn(edited,r.combo));
+      batchApply.disabled=!mix||!targets.length;
+      const count='类别内 '+selected.length+' 个可达组合 · 保留已填写 '+(selected.length-targets.length)+' 个 · 将填入 '+targets.length+' 个。';
+      if(batchInfo.textContent!==count)batchInfo.textContent=count;
       status.textContent=mix?labels.at(-1)+'使用剩余 '+mix.at(-1)+'%，合计 100%。':'请输入非负整数百分比，已填动作合计不能超过 100%。';
     }
     const apply=command('应用到当前组合','multi-apply',()=>{
@@ -2606,9 +2620,20 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     },!Object.hasOwn(edited,current.combo));
     command('撤销','multi-undo',()=>{if(rangeUndo.length){rangeRedo.push(edited);edited=rangeUndo.pop();refresh('multi-pick');}},!rangeUndo.length);
     command('重做','multi-redo',()=>{if(rangeRedo.length){rangeUndo.push(edited);edited=rangeRedo.pop();refresh('multi-pick');}},!rangeRedo.length);
+    const batchApply=btn('批量填入未编辑组合',()=>{
+      const mix=pending(),targets=batchRows().filter(r=>!Object.hasOwn(edited,r.combo));
+      if(!mix||!targets.length)return;
+      const next={...edited};
+      for(const r of targets)next[r.combo]=mix.slice();
+      commit(next);refresh('multi-batch-scope');
+    });
+    batchApply.setAttribute('data-range-focus','multi-batch-apply');
+    batchApply.setAttribute('aria-describedby',batchInfo.id);
+    batch.append(e('h4','按类别批量填入'),e('p','使用上方当前输入的动作频率，只填未编辑组合，不覆盖已填写组合。整批可一次撤销。','rw-p-note'),
+      wrap('批量类别',batchScope),batchInfo,batchApply);
     sync();
     editor.append(e('h3','填写组合动作频率'),wrap('具体组合',pick),boxCards(current.combo.match(/../g)),
-      controls,status,changes,e('p','只有点击「应用到当前组合」才写入草稿。未填写的组合不计入评分。','rw-p-note'));
+      controls,status,changes,e('p','单组合修改须显式应用。未填写的组合不计入评分。','rw-p-note'),batch);
 
     const cmp=multiRangeComparison(context,edited);
     const changed=rangeSubmitted&&edited!==rangeSubmitted.edits;

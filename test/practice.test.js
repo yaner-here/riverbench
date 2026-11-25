@@ -2633,3 +2633,45 @@ test('three-action Range Builder applies valid mixes only and preserves frozen s
     ui.releaseTreeRange();ui.open('range');expect(root.textContent).not.toContain('范围构建器 · 多动作');
   }finally{globalThis.document=doc;globalThis.localStorage=storage;}
 });
+
+test('multi-action batch fills only unused exact combos in its category and is atomic in history',()=>{
+  const doc=globalThis.document,storage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('Range Builder should stay ephemeral');}};
+  try{
+    const solution=solveTree({...rangeTreeCfg,oop:'AhKh:0.4 QsJs JcTc 8h6h'});
+    const node=solution.nodes.find(n=>n.id===solution.root);
+    const ui=mountPractice(root,{getStudy:()=>({mode:'tree'}),api:()=>{throw Error('No new solver requests');}});
+    const byLabel=label=>find(root,n=>n.attrs['aria-label']===label);
+    const edit=(name,value)=>{const x=byLabel(name+' 频率（%）');x.value=value;x.oninput();};
+    const select=(name,value)=>{const x=byLabel(name);x.value=value;x.onchange();};
+    const bulk=()=>find(root,n=>n.tag==='button'&&n.textContent==='批量填入未编辑组合');
+    ui.fromTreeRange({node,solution});
+    const combo=byLabel('选择具体组合').children.find(n=>n.textContent.includes('A♥K♥')).value;
+    select('选择具体组合',combo);
+    edit('过牌','30');edit('下注 6','50');
+    press(root,'应用到当前组合');
+    press(root,'提交并对照');
+    expect(row(root,'过牌').children[1].text).toBe('30.0%');
+    expect(bulk().disabled).toBe(true);
+    select('批量范围类别','suited');
+    expect(root.textContent).toContain('类别内 4 个可达组合 · 保留已填写 1 个 · 将填入 3 个。');
+    edit('过牌','90');expect(bulk().disabled).toBe(true);
+    edit('过牌','20');edit('下注 6','10');expect(bulk().disabled).toBe(false);
+    press(root,'批量填入未编辑组合');
+    expect(root.textContent).toContain('4/4 个组合 · 到达覆盖 100.0%');
+    expect(bulk().disabled).toBe(true);
+    expect(byLabel('批量范围类别').focused).toBe(true);
+    expect(byLabel('过牌 频率（%）').value).toBe('30');
+    expect(row(root,'过牌').children[1].text).toBe('30.0%');
+    press(root,'撤销');
+    expect(root.textContent).toContain('将填入 3 个。');
+    expect(root.textContent).not.toContain('4/4 个组合');
+    press(root,'重做');
+    expect(root.textContent).toContain('4/4 个组合');
+    const other=byLabel('选择具体组合').children.find(n=>n.value!==combo).value;
+    select('选择具体组合',other);
+    expect(byLabel('过牌 频率（%）').value).toBe('20');
+    expect(byLabel('下注 6 频率（%）').value).toBe('10');
+  }finally{globalThis.document=doc;globalThis.localStorage=storage;}
+});
