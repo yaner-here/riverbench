@@ -53,15 +53,16 @@ test('report row click uses the archived configuration, restores focus and refus
     const study={};const defaults={board:'4h 5s 6d 7c 8h',lockFreq:39};
     const fields=['board','pot','stack','bet','iterations','position','oop','ip','lock','lockFreq'];
     const solver={elements:Object.fromEntries(fields.map(k=>[k,{value:null}]))};
-    const deferred=[],calls=[],focus=[];
+    const deferred=[],calls=[],focus=[],shownModes=[];
     const cache=new Map();
     const page=(view,sub)=>{navEpoch++;studyRoute=sub;calls.push([view,sub]);};
+    const syncStudySection=()=>shownModes.push(study.mode);
     const loadStudy=async result=>{run++;calls.push(result);};
     const api=(path,cfg)=>new Promise(resolve=>deferred.push({path,cfg,resolve}));
     const preset={};
     const $=s=>s==='#preset'?preset:{focus:()=>focus.push(s)};
     ${helper}
-    return {reopenReport, deferred,calls,focus,study,solver,preset,navigate:()=>navEpoch++};
+    return {reopenReport, deferred,calls,focus,shownModes,study,solver,preset,navigate:()=>navEpoch++};
   `);
   const makeButton=()=>({isConnected:true,setAttribute(){},removeAttribute(){},focus(){}});
   const o=setup();
@@ -79,6 +80,7 @@ test('report row click uses the archived configuration, restores focus and refus
   expect(o.solver.elements.lockFreq.value).toBe(65);
   expect(o.calls).toEqual([['study','study'],solution]);
   expect(o.focus).toEqual(['#actionRail [aria-pressed="true"]']);
+  expect(o.shownModes).toEqual(['custom']);
   const cancelled=setup(),wait=cancelled.reopenReport(reportOrigin(source,'ipAfterCheck'),makeButton(),{});
   cancelled.navigate();
   cancelled.deferred[0].resolve({nodes:[{id:'ipAfterCheck'}]});await wait;

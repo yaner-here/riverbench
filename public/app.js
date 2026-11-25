@@ -117,8 +117,7 @@ function page(view,sub,source='interaction'){
     const wasReports=studyRoute==='reports';
     studyRoute=sub??'study';
     if(!study.mounted){study.mounted=true;loadStudy();}
-    if(studyRoute==='reports'&&composedStudyModes.has(study.mode)){study.mode='cash';$('#preset').value='cash';}
-    if(wasReports||studyRoute==='reports')renderStudy();
+    if((wasReports||studyRoute==='reports')&&!composedStudyModes.has(study.mode))renderStudy();
     syncStudySection();
   }
   if(!guide&&view==='practice'){
@@ -338,7 +337,9 @@ async function loadStudy(preloaded=null,{keepApplied=false}={}){
     status('#studyStatus',cfg.street==='river'?`河牌 CFR · ${result.iterations} 次迭代 · ${result.matchups.toLocaleString()} 合法发牌 · ${hit||result.cacheHit?'命中缓存':'本次计算'}`:`${result.provenance} · 权益抽样不是均衡解；街道之间不会传递行动后范围。`);
     practice.sync?.();
   }catch(err){if(token===run)status('#studyStatus',retained?'计算未完成：'+err.message+'。仍显示上次结果，可检查参数后重试。':err.message,true);}
-  finally{if(token===run){study.busy=false;renderStudy();}}
+  finally{if(token===run){study.busy=false;renderStudy();
+    if(studyRoute==='reports'&&composedStudyModes.has(study.mode)&&document.activeElement?.closest('#studyAux')===null)syncStudySection();
+  }}
 }
 function defaultNode(){return 'oop';}
 function setStreet(s){
@@ -558,6 +559,7 @@ function applyArchivedStudy({cfg,mode,nodeId},solution){
   solver.elements.lockFreq.value=cfg.lock?100*cfg.lock.freq:defaults.lockFreq;
   $('#preset').value=mode;solver.hidden=mode!=='custom';
   Object.assign(study,{mode,street:cfg.street,nodeId,route:{},chosen:null,tab:'strategy',detail:'overview',subset:'hands',search:'',suits:{high:'',low:''},madeHand:'',drawHand:'',selectedActions:null,terminal:'',paint:'none'});
+  syncStudySection();
   return loadStudy(solution);
 }
 async function reopenReport(origin,button,notice){
@@ -589,7 +591,7 @@ function returnToClassicStudy(){
   page('study','study');
   $('#studyTabs [aria-pressed="true"]')?.focus();
 }
-function reportPane(n){
+function reportPane(n,{title='局面报告',onReturn=returnToClassicStudy}={}){
   const initial=localReportRows(stored,study.street,n.id);
   const textureAvailable=study.street==='flop'||study.street==='turn';
   if(!textureAvailable&&reportFilters.display==='texture')reportFilters.display='table';
@@ -685,8 +687,8 @@ function reportPane(n){
   }
   refresh();
   return flex('study-report',
-    flex('study-report-head',flex('',e('p','STUDY / REPORTS','eyebrow'),e('h2','局面报告'),e('p',streetLabel[study.street]+' · '+n.title,'muted')),
-      flex('study-report-controls',modes,btn('返回原研究视图',returnToClassicStudy))),
+    flex('study-report-head',flex('',e('p','STUDY / REPORTS','eyebrow'),e('h2',title),e('p',streetLabel[study.street]+' · '+n.title,'muted')),
+      flex('study-report-controls',modes,btn('返回原研究视图',onReturn))),
     flex('study-report-controls',board,bet,reset),groupFilterRow,textureFilterRow,summary,reopenStatus,shown,
     e('p','只统计当前浏览器访问过的同一街道、同一节点，按记录等权平均；不是全牌面或发牌概率加权报告。','muted'));
 }
@@ -1410,17 +1412,33 @@ function renderLocalCoaching(pane){
   }
   draw();
 }
+function composedStudyReport(){
+  const restoreFocus={tree:'#treeStudy .rwt-crumbs .rwt-selected',turnTree:'#turnStudy .rw-turn-crumb [aria-current="step"]',flopSample:'#flopStudy input[type="checkbox"]'}[study.mode];
+  const onReturn=()=>{
+    page('study','study');
+    ($(restoreFocus)??$('#preset'))?.focus();
+  };
+  const pane=e('section',null,'panel empty-section');
+  pane.append(e('p','此处按上次查看的经典街道和决策节点筛选本机记录。当前所选求解方案、节点和草稿保留，不计入这份报告。打开某条原局面会切到该经典方案；直接返回则不切换。','muted'));
+  const node=study.config&&getNode();
+  if(node)pane.append(reportPane(node,{title:'经典局面报告',onReturn}));
+  else pane.append(e('h2','经典局面报告'),e('p','尚无可查看的经典决策节点。','study-report-empty'),btn('返回原研究视图',onReturn));
+  return pane;
+}
 function syncStudySection(){
   syncClassicConfigNotice();
+  const isolatedReport=studyRoute==='reports'&&composedStudyModes.has(study.mode);
   const isAux=['plans','coaching','spot'].includes(studyRoute);
-  $('#studyClassic').hidden=isAux||composedStudyModes.has(study.mode);
-  $('#treeStudy').hidden=isAux||study.mode!=='tree';
-  $('#turnStudy').hidden=isAux||study.mode!=='turnTree';
-  $('#flopStudy').hidden=isAux||study.mode!=='flopSample';
-  $('#settingsBtn').hidden=study.mode==='flopSample';
-  $('#practiceFromStudy').hidden=study.mode==='flopSample'||study.mode==='tree';
-  $('#studyAux').hidden=!isAux;
-  if(isAux)renderAux();
+  const hidden=isAux||isolatedReport;
+  $('#studyClassic').hidden=hidden||composedStudyModes.has(study.mode);
+  $('#treeStudy').hidden=hidden||study.mode!=='tree';
+  $('#turnStudy').hidden=hidden||study.mode!=='turnTree';
+  $('#flopStudy').hidden=hidden||study.mode!=='flopSample';
+  $('#settingsBtn').hidden=isolatedReport||study.mode==='flopSample';
+  $('#practiceFromStudy').hidden=isolatedReport||study.mode==='flopSample'||study.mode==='tree';
+  $('#studyAux').hidden=!hidden;
+  if(isolatedReport)replace('#studyAux',composedStudyReport());
+  else if(isAux)renderAux();
 }
 function renderAux(){
   const pane=e('section',null,'panel empty-section'), caption={plans:'研究计划',coaching:'复盘指导',spot:'本周局面'};

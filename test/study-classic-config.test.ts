@@ -40,6 +40,7 @@ async function classicHarness(){
   const requests=new Map<number,{resolve:(v:object)=>void,reject:(err:Error)=>void}>();
   const api=(_route:string,cfg:typeof applied)=>new Promise((resolve,reject)=>requests.set(cfg.pot,{resolve,reject}));
   const make=new Function('$','study','classicStudyConfigChanges','config','status','cache','api','practice','appendReport','page','getNode','solver',
+    "const studyRoute='study';"+
     slice('function syncClassicConfigNotice()', 'function appendReport(')+
     slice('let run=0;','function defaultNode(')+
     slice("$('#practiceFromStudy').onclick=",'async function restoreStudyOrigin(')+

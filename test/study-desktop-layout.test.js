@@ -128,8 +128,8 @@ test('Classic Study keyboard navigation keeps native activation and independent 
   expect(app).toContain("bindStudyViewKeys($('#studyTabs'),'button[data-study]')");
   expect(app).toContain("bindStudyViewKeys($('#detailTabs'),'button[data-detail]')");
   expect(app).toContain('scrollByView.set(oldMatrix.dataset.classicMatrix,oldMatrix.scrollLeft)');
-  expect(app).toContain("btn('返回原研究视图',returnToClassicStudy)");
-  const returnRoute=app.slice(app.indexOf('function returnToClassicStudy(){'),app.indexOf('function reportPane(n){'));
+  expect(app).toContain("btn('返回原研究视图',onReturn)");
+  const returnRoute=app.slice(app.indexOf('function returnToClassicStudy(){'),app.indexOf('function reportPane('));
   expect(returnRoute).toContain("page('study','study')");
   expect(returnRoute).toContain('#studyTabs [aria-pressed="true"]');
 
@@ -178,4 +178,51 @@ test('fresh Study or direct Reports can retry a missing calculation without losi
   expect(select).not.toContain("studyRoute='study'");
   const route=app.slice(app.indexOf('const wasReports'),app.indexOf('syncStudySection();',app.indexOf('const wasReports')));
   expect(route.indexOf("studyRoute=sub??'study'")).toBeLessThan(route.indexOf('loadStudy()'));
+});
+
+
+test('global Study Reports preserves composed workspaces and identifies the separate Classic data',async()=>{
+  const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const route=app.slice(app.indexOf('const wasReports'),app.indexOf('syncStudySection();',app.indexOf('const wasReports')));
+  expect(route).not.toMatch(/study\.mode\s*=/);
+  expect(route).not.toContain("$('#preset').value");
+  const source=app.slice(app.indexOf('function composedStudyReport(){'),app.indexOf('function renderAux(){'));
+  for(const [mode,root,focusTarget] of [
+    ['tree','treeStudy','#treeStudy .rwt-crumbs .rwt-selected'],
+    ['turnTree','turnStudy','#turnStudy .rw-turn-crumb [aria-current="step"]'],
+    ['flopSample','flopStudy','#flopStudy input[type="checkbox"]'],
+  ]){
+    for(const hasNode of [true,false]){
+      const node={id:'oop'}, study={mode,config:hasNode?{street:'preflop'}:null};
+      const mounted={studyClassic:{},treeStudy:{},turnStudy:{},flopStudy:{},studyAux:{},settingsBtn:{},practiceFromStudy:{}};
+      const seen={};
+      for(const [id,elem] of Object.entries(mounted))seen['#'+id]=elem;
+      let scoped,pane,focus,rerenders=0;
+      seen[focusTarget]={focus(){expect(mounted[root].hidden).toBe(false);focus=focusTarget;}};
+      const element=(_,text)=>({text,children:[],append(...children){this.children.push(...children)}});
+      const renderReport=(actual,params)=>{expect(actual).toBe(node);scoped=params;return element('div','Classic report fixture')};
+      const button=(text,onclick)=>({text,onclick});
+      const harness=new Function('study','$','e','btn','getNode','reportPane','replace','syncClassicConfigNotice','renderAux',`
+        let studyRoute='reports';
+        const composedStudyModes=new Set(['tree','turnTree','flopSample']);
+        function page(view,sub){if(view!=='study')throw Error(view);studyRoute=sub;syncStudySection();}
+        ${source}
+        syncStudySection();
+      `);
+      harness(study,s=>seen[s],element,button,()=>node,renderReport,
+        (selector,value)=>{expect(selector).toBe('#studyAux');pane=value;rerenders++;},()=>{},()=>{throw Error('unexpected aux render')});
+      expect(mounted.studyAux.hidden).toBe(false);
+      expect(mounted.studyClassic.hidden).toBe(true);
+      expect(mounted[root].hidden).toBe(true);
+      expect(study.mode).toBe(mode);
+      expect(pane.children[0].text).toContain('当前所选求解方案、节点和草稿保留');
+      if(hasNode){expect(scoped.title).toBe('经典局面报告');scoped.onReturn();}
+      else {expect(pane.children.some(x=>x.text==='尚无可查看的经典决策节点。')).toBe(true);pane.children.at(-1).onclick();}
+      expect(mounted.studyAux.hidden).toBe(true);
+      expect(mounted[root].hidden).toBe(false);
+      expect(focus).toBe(focusTarget);
+      expect(study.mode).toBe(mode);
+      expect(rerenders).toBe(1);
+    }
+  }
 });
