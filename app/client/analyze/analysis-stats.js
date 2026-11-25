@@ -611,6 +611,17 @@ export function analysisResultPage(total,requested,pageSize=25){
   return {page,pages,start,end:Math.min(total,start+pageSize)};
 }
 
+// Summary entry points should display their own new data, while Imports
+// and Hands retain the original behavior of opening the newly imported hand list.
+export function analysisImportDestination(view){
+  switch(view){
+    case 'results':
+    case 'reports':
+    case 'stats': return {tab:view,focus:'#analyzeTitle'};
+    default: return {tab:'hands',focus:'#analysisHandsCount'};
+  }
+}
+
 export function analysisResultsAvailability(imported,matched,samples){
   if(!imported)return 'no-import';
   if(!matched)return 'no-match';

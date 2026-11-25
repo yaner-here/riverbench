@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {matchAnalysisHands,summarizeAnalysisResults,analysisResultsAvailability,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage} from '../app/client/analyze/analysis-stats.js';
+import {matchAnalysisHands,summarizeAnalysisResults,analysisResultsAvailability,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisImportDestination} from '../app/client/analyze/analysis-stats.js';
 import {analyzeHistory,analyzerSample} from '../src/analyzer.js';
 
 const hands=[
@@ -106,9 +106,20 @@ test('Results review scopes to the selected hand and returns to the original row
   const js=await Bun.file('public/app.js').text();
   expect(js).toContain("singleHandJump?matched.filter(h=>h.id===singleHandJump.handId)");
   expect(js).toContain("analysis.resultJump?.batch===analysis.data");
-  expect(js).toContain("analysis.data=data;analysis.group=null;analysis.resultJump=null;resultMode='actual'");
+  expect(js).toContain("analysis.data=data;analysis.group=null;analysis.resultJump=null;");
   expect(js).toContain("const rowId='analysisResultRow-'+resultMode+'-'+index");
   expect(js).toContain("if(exact)analysisReplaySteps.set(source,row.step)");
   expect(js).toContain("if(sameScope)resultPages[resultMode]=resultJump.page");
   expect(js).toContain("((sameScope?$('#'+resultJump.rowId):null)??$('#analysisResultMode-'+resultMode))?.focus()");
+});
+
+
+test('direct Analyze summary entries keep their screen after a successful import',async()=>{
+  for(const tab of ['results','reports','stats'])expect(analysisImportDestination(tab)).toEqual({tab,focus:'#analyzeTitle'});
+  for(const tab of ['uploads','hands',undefined])expect(analysisImportDestination(tab)).toEqual({tab:'hands',focus:'#analysisHandsCount'});
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain('const destination=analysisImportDestination(analysis.tab);');
+  expect(js).toContain("page('analyze',destination.tab);");
+  expect(js).toContain("if(wasOpen||destination.tab!=='hands')$(destination.focus)?.focus();");
+  expect(js).toContain("if(destination.tab!=='results')resultMode='actual';");
 });
