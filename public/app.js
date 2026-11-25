@@ -58,7 +58,7 @@ async function api(route,params){
 }
 const solver=$('#solver');
 const defaults=Object.fromEntries(new FormData(solver));
-const study={street:'preflop',nodeId:'oop',result:null,config:null,tab:'strategy',detail:'overview',subset:'hands',chosen:null,search:'',suits:{high:'',low:''},madeHand:'',selectedActions:null,mode:'cash',busy:false,paint:'none',weight:1,route:{},terminal:'',mounted:false};
+const study={street:'preflop',nodeId:'oop',result:null,config:null,tab:'strategy',detail:'overview',subset:'hands',chosen:null,search:'',suits:{high:'',low:''},madeHand:'',drawHand:'',selectedActions:null,mode:'cash',busy:false,paint:'none',weight:1,route:{},terminal:'',mounted:false};
 const matrixCursor={index:0};
 const samplePostflop={flop:{pot:5.5,bet:2.25},turn:{pot:10,bet:5.5},river:{pot:20,bet:15}};
 const cache=new Map(), stored=get('rw-v2-reports');
@@ -557,7 +557,7 @@ function applyArchivedStudy({cfg,mode,nodeId},solution){
   solver.elements.lock.value=cfg.lock?.node??'';
   solver.elements.lockFreq.value=cfg.lock?100*cfg.lock.freq:defaults.lockFreq;
   $('#preset').value=mode;solver.hidden=mode!=='custom';
-  Object.assign(study,{mode,street:cfg.street,nodeId,route:{},chosen:null,tab:'strategy',detail:'overview',subset:'hands',search:'',suits:{high:'',low:''},madeHand:'',selectedActions:null,terminal:'',paint:'none'});
+  Object.assign(study,{mode,street:cfg.street,nodeId,route:{},chosen:null,tab:'strategy',detail:'overview',subset:'hands',search:'',suits:{high:'',low:''},madeHand:'',drawHand:'',selectedActions:null,terminal:'',paint:'none'});
   return loadStudy(solution);
 }
 async function reopenReport(origin,button,notice){
@@ -718,6 +718,31 @@ function studySuitHands(hands,{high='',low=''}={}){
   });
 }
 const studyMadeNames=['高牌','一对','两对','三条','顺子','同花','葫芦','四条','同花顺'];
+const studyDrawNames={flush:'同花听牌',straight:'顺子听牌'};
+// Highest straight first; the wheel uses ace as the low card.
+const studyStraightMasks=[...Array.from({length:9},(_,i)=>0b11111<<(8-i)),0b1000000001111];
+function studyRankMask(list){
+  return list.reduce((mask,card)=>mask|1<<(12-(card>>2)),0);
+}
+function studyImmediateDraw(board,hole,kind){
+  if((board.length!==3&&board.length!==4)||!Object.hasOwn(studyDrawNames,kind))return false;
+  if(kind==='flush'){
+    const count=[0,0,0,0];
+    for(const card of [...board,...hole])count[card%4]++;
+    // Exactly four cards of that suit and at least one from the player's hand.
+    return hole.some(card=>count[card%4]===4);
+  }
+  const publicRanks=studyRankMask(board), allRanks=publicRanks|studyRankMask(hole);
+  if(studyStraightMasks.some(window=>(allRanks&window)===window))return false;
+  return studyStraightMasks.some((window,index)=>{
+    const missing=window&~allRanks;
+    if(!missing||(missing&(missing-1))!==0)return false;
+    // Reject a straight the updated board can supply at this height or higher.
+    const nextPublic=publicRanks|missing;
+    const publicBest=studyStraightMasks.findIndex(line=>(nextPublic&line)===line);
+    return publicBest===-1||publicBest>index;
+  });
+}
 function studyMadeBoard(street,board){
   const size={flop:3,turn:4,river:5}[street];
   if(!Number.isInteger(size))return null;
@@ -727,26 +752,28 @@ function studyMadeBoard(street,board){
     return visible.length===size?visible:null;
   } catch{return null;}
 }
-function studyMadeHands(hands,category,board){
-  if(category===''||category==null)return hands;
-  if(!board||!Object.hasOwn(studyMadeNames,category))return [];
+function studyMadeHands(hands,category,board,draw=''){
+  const filterMade=category!=null&&category!=='';
+  if(!filterMade&&!draw)return hands;
+  if(!board||filterMade&&!Object.hasOwn(studyMadeNames,category))return [];
   return hands.filter(({combo,reach})=>{
     if(!Number.isFinite(reach)||reach<=0)return false;
     try {
       const hole=cards(combo);
       if(hole.length!==2||hole.some(c=>board.includes(c)))return false;
       // The existing evaluator packs category before five base-15 tiebreak digits.
-      return Math.floor(score([...board,...hole])/15**5)===Number(category);
+      return (!draw||studyImmediateDraw(board,hole,draw))&&
+        (!filterMade||Math.floor(score([...board,...hole])/15**5)===Number(category));
     }catch{return false;}
   });
 }
-function studyBeforeActionHands(n,suits,category,board){
-  return studyMadeHands(studySuitHands(n.hands,suits),category,board);
+function studyBeforeActionHands(n,suits,category,board,draw){
+  return studyMadeHands(studySuitHands(n.hands,suits),category,board,draw);
 }
-function studySuitFrequency(n,suits,category='',board=null){
-  if(!suits?.high&&!suits?.low&&category==='')return n.frequency;
+function studySuitFrequency(n,suits,category='',board=null,draw=''){
+  if(!suits?.high&&!suits?.low&&category===''&&!draw)return n.frequency;
   let weight=0,sum=0;
-  for(const h of studyBeforeActionHands(n,suits,category,board)){
+  for(const h of studyBeforeActionHands(n,suits,category,board,draw)){
     if(!Number.isFinite(h.reach)||h.reach<=0||!Number.isFinite(h.p))continue;
     weight+=h.reach;sum+=h.reach*h.p;
   }
@@ -758,7 +785,7 @@ function studyActionSelection(n){
   return !study.terminal&&selected?.node===n&&n.actions.length===2?selected.ids:[];
 }
 function studyActionHands(n){
-  const matching=studyBeforeActionHands(n,study.suits,study.madeHand,studyMadeBoard(study.street,study.config?.board)), ids=studyActionSelection(n);
+  const matching=studyBeforeActionHands(n,study.suits,study.madeHand,studyMadeBoard(study.street,study.config?.board),study.drawHand), ids=studyActionSelection(n);
   if(!ids.length)return matching;
   return matching.flatMap(h=>{
     if(!Number.isFinite(h.reach)||h.reach<=0||!Number.isFinite(h.p)||h.p<0||h.p>1)return [];
@@ -787,7 +814,7 @@ function charts(hands){
 }
 function studyActionBreakdown(n){
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
-  const freq=studySuitFrequency(n,study.suits,study.madeHand,studyMadeBoard(study.street,study.config?.board));
+  const freq=studySuitFrequency(n,study.suits,study.madeHand,studyMadeBoard(study.street,study.config?.board),study.drawHand);
   const selected=studyActionSelection(n);
   const boxes=flex('split-actions',...n.actions.map((label,i)=>{
     const box=tone(btn('',()=>toggleStudyAction(n,i),'freq-panel study-action-filter'),color[i]);
@@ -812,6 +839,7 @@ function studyNodeContext(n){
   return flex('summary-strip',e('b',n.title),e('span',cfg.stack+' BB 有效'),e('span',cfg.pot+' BB 底池'),e('span',study.chosen??'全部手牌'),
     ...(ids.length?[e('span','动作后：'+ids.map(id=>n.actions[id]).join(' / ')+'；组合按动作概率加权')]:[]),
     ...(study.madeHand&&studyMadeNames[study.madeHand]?[e('span','已成牌：'+studyMadeNames[study.madeHand])]:[]),
+    ...(study.drawHand&&studyDrawNames[study.drawHand]?[e('span','听牌：'+studyDrawNames[study.drawHand])]:[]),
     ...(study.suits?.high||study.suits?.low?[e('span','花色：大牌 '+(studySuitLabels[study.suits.high]??'不限')+' / 小牌 '+(studySuitLabels[study.suits.low]??'不限'))]:[]));
 }
 const studyWideLayout=window.matchMedia('(min-width: 1100px)');
@@ -918,7 +946,7 @@ function showStudyRangeExport(n,chosen,actionNote){
     output.focus();output.select();
   });
   const scope=(study.chosen?'牌型 '+study.chosen:'全部牌型')+(labels.length?' · '+labels.join(' / '):'');
-  panel.append(e('p','上次已计算的局面 · '+scope+' · '+count+' 个精确组合。沿用牌型、花色、已成牌和动作筛选；不使用文字搜索。','muted'),help,output,copy,status);
+  panel.append(e('p','上次已计算的局面 · '+scope+' · '+count+' 个精确组合。沿用牌型、花色、已成牌、听牌和动作筛选；不使用文字搜索。','muted'),help,output,copy,status);
   return panel;
 }
 function showDetail(n,view=study.tab){
@@ -1039,7 +1067,21 @@ function showDetail(n,view=study.tab){
         });
         resetMade.disabled=!study.madeHand;
         content.push(flex('study-made-filter',wrap,resetMade),
-          e('p','按当前街道的公共牌和两张底牌判定最佳五张牌型；不含听牌。可与花色及动作叠加。','muted'));
+          e('p','按当前街道的公共牌和两张底牌判定最佳五张牌型。可与花色及动作叠加。','muted'));
+        if(board.length<5){
+          const draw=e('select');draw.setAttribute('data-study-draw','');draw.setAttribute('aria-label','听牌类别');
+          for(const [id,label] of [['','不限'],...Object.entries(studyDrawNames)]){
+            const o=e('option',label);o.value=id;o.selected=(study.drawHand??'')===id;draw.append(o);
+          }
+          draw.onchange=()=>{study.drawHand=draw.value;study.chosen=null;renderStudy();};
+          const drawWrap=e('label','听牌类别');drawWrap.append(draw);
+          const resetDraw=btn('清除听牌筛选',()=>{
+            study.drawHand='';renderStudy();$('#detailBody [data-study-draw]')?.focus({preventScroll:true});
+          });
+          resetDraw.disabled=!study.drawHand;
+          content.push(flex('study-made-filter study-draw-filter',drawWrap,resetDraw),
+            e('p','仅匹配下一张公共牌可直接完成、且用到至少一张底牌的顺子或同花。排除已完成的同类牌和纯公共牌成牌。不含后门听牌，也不表示一定获胜。','muted'));
+        }
       }else {
         if(study.street!=='preflop')content.push(e('p','当前街道缺少合法公共牌，无法筛选已成牌。','muted'));
       }
@@ -1084,6 +1126,7 @@ function renderStudy(){
   const hadMatrixFocus=!!$('#studyBody [data-keyboard-matrix] .cell:focus');
   const suitFocus=$('#detailBody [data-study-suit]:focus')?.dataset.studySuit;
   const madeFocus=!!$('#detailBody [data-study-made]:focus');
+  const drawFocus=!!$('#detailBody [data-study-draw]:focus');
   const reviewFocus=$('#detailBody [data-study-review]:focus')?.dataset.studyReview;
   const actionFocus=$('#studyClassic [data-study-action]:focus')?.dataset.studyAction;
   const compact=study.mode==='cash'&&study.street==='preflop'&&view==='strategy';
@@ -1095,7 +1138,9 @@ function renderStudy(){
   const node=getNode(), mode=study.street==='river'?'河牌 CFR':'启发式 · 非 GTO';
   if(study.evNode!==node){study.evNode=node;study.evCombo='';}
   if(study.selectedActions&&(study.selectedActions.node!==node||study.terminal))study.selectedActions=null;
-  if(study.madeHand&&node&&!studyMadeBoard(study.street,study.config?.board))study.madeHand='';
+  const classificationBoard=(study.madeHand||study.drawHand)&&node?studyMadeBoard(study.street,study.config?.board):null;
+  if(study.madeHand&&node&&!classificationBoard)study.madeHand='';
+  if(study.drawHand&&node&&(!classificationBoard||classificationBoard.length===5))study.drawHand='';
   $('#provBadge').textContent=mode;
   const desktopContext=$('#studyDesktopContext');
   desktopContext.querySelector('.summary-strip')?.remove();
@@ -1119,6 +1164,7 @@ function renderStudy(){
   if(hadMatrixFocus)$('#studyBody [data-keyboard-matrix] .cell[tabindex="0"]')?.focus({preventScroll:true});
   if(suitFocus)$('#detailBody [data-study-suit='+suitFocus+']')?.focus({preventScroll:true});
   if(madeFocus)$('#detailBody [data-study-made]')?.focus({preventScroll:true});
+  if(drawFocus)$('#detailBody [data-study-draw]')?.focus({preventScroll:true});
   if(reviewFocus)$('#detailBody [data-study-review='+reviewFocus+']')?.focus({preventScroll:true});
   if(actionFocus!==undefined)$(`#${compact?'studyDesktopActions':'detailBody'} [data-study-action="${actionFocus}"]`)?.focus({preventScroll:true});
 }
@@ -1275,7 +1321,7 @@ function renderLocalSpot(pane){
     for(const [k,v] of Object.entries(recipe))solver.elements[k].value=String(v);
     $('#preset').value='custom';solver.hidden=false;
     Object.assign(study,{mode:'custom',street:'river',nodeId:'oop',tab:'strategy',detail:'overview',subset:'hands',
-      route:{},terminal:'',chosen:null,search:'',suits:{high:'',low:''},madeHand:'',selectedActions:null,paint:'none',weight:1});
+      route:{},terminal:'',chosen:null,search:'',suits:{high:'',low:''},madeHand:'',drawHand:'',selectedActions:null,paint:'none',weight:1});
     page('study','study');
     return loadStudy();
   },'primary');

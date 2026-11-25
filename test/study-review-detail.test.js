@@ -22,8 +22,8 @@ async function detail(study){
   let rerenders=0;
   const deps={study,cards,cardText,score,classicRangeExport,copyClassicRange,renderStudy:()=>{rerenders++;},$:selector=>study.focusTarget?.[selector]??null,$$:()=>[],e,flex,btn,table,aria:(x,v)=>x.setAttribute('aria-pressed',String(v)),safeCards:x=>x,cardRow:(x)=>x,
     compareClassicComboEV,formatClassicDelta,actionColor:{},freqBar:()=>{},tone:x=>x,pct:x=>Number.isFinite(x)?(x*100)+'%':'—',bb:x=>Number.isFinite(x)?x+' BB':'—',classicComboActions:()=>{}};
-  const render=new Function(...Object.keys(deps),code+';return {showDetail,studySuitHands,studySuitFrequency,studyActionHands,studyMadeBoard,studyMadeHands};')(...Object.values(deps));
-  return {render:render.showDetail,match:render.studySuitHands,frequency:render.studySuitFrequency,actionHands:render.studyActionHands,madeBoard:render.studyMadeBoard,madeHands:render.studyMadeHands,getFocus:()=>focused,rerenders:()=>rerenders};
+  const render=new Function(...Object.keys(deps),code+';return {showDetail,studySuitHands,studySuitFrequency,studyActionHands,studyMadeBoard,studyMadeHands,studyImmediateDraw};')(...Object.values(deps));
+  return {render:render.showDetail,match:render.studySuitHands,frequency:render.studySuitFrequency,actionHands:render.studyActionHands,madeBoard:render.studyMadeBoard,madeHands:render.studyMadeHands,draw:render.studyImmediateDraw,getFocus:()=>focused,rerenders:()=>rerenders};
 }
 const h=(hand,combo,equity,reach=1)=>({hand,combo,equity,reach,p:0.25,ev:[null,2]});
 const cfg={pot:1.5,stack:100};
@@ -305,4 +305,62 @@ test('Classic Study range clipboard rejection preserves selectable manual text',
   expect(await copyClassicRange(output.value,{async writeText(text){copied.push(text);}})).toBe(true);
   expect(copied).toEqual(['AsKs:0.25']);
   expect(await copyClassicRange(output.value)).toBe(false);
+});
+
+test('Study immediate draws exclude backdoors, already-made hands and a next card giving only a better public straight',async()=>{
+  const {draw,madeHands}=await detail({});
+  const matches=(board,hole,kind)=>draw(cards(board),cards(hole),kind);
+  expect(matches('8h 9h 2c','JhTh','flush')).toBe(true);
+  expect(matches('8h 9h 2c','JhTh','straight')).toBe(true);
+  expect(matches('8h 9s 2c','JhTh','flush')).toBe(false); // Backdoor only.
+  expect(matches('8h 9h 2h','JhTh','flush')).toBe(false); // Already a flush.
+  expect(matches('8h 9h 2h 7h','JcTc','flush')).toBe(false); // Board-only flush.
+  expect(matches('8h 9h 2c 7s','JhTh','straight')).toBe(false); // Already a straight.
+  expect(matches('2c 4d 9s','Ah3h','straight')).toBe(true); // Wheel (gutshot).
+  expect(matches('3c 4d 5s 6c','AhKh','straight')).toBe(false); // Wheel worse than the public 2–6.
+  expect(matches('3c 4d 6s 7c','Ah8h','straight')).toBe(true); // 5 completes both, but hero has the higher straight.
+  expect(matches('8h 9h 2c 7s 2s','AhKh','flush')).toBe(false); // No later community card.
+  expect(madeHands([h('AKs','Ah9h',null),h('JTs','JhTh',null,0)],'',cards('8h 9h 2c'),'flush')).toEqual([]);
+});
+
+test('Study draw filters use one weighted denominator and intersect made hands, suits and actions',async()=>{
+  const study={config:{...cfg,board:'8h 9h 2c'},detail:'overview',subset:'filters',street:'flop',search:'',
+    focusTarget:{'#detailBody [data-study-draw]':{focus(){restored++;}}}};
+  let restored=0;
+  const {render,actionHands,frequency,madeBoard}=await detail(study);
+  const d=node([
+    {...h('JTs','JhTh',.5,3),p:.8},
+    {...h('JTs','JsTs',.4,2),p:.6},
+    {...h('AKs','AhKh',.3,1),p:.2},
+    {...h('AKs','AsKs',.2,5),p:.9},
+    {...h('A2s','Ah2h',.25,6),p:.5},
+  ]);
+  d.frequency=12/17;
+  const panel=()=>render(d)[0], filters=()=>panel().children[3].children;
+  const control=()=>filters().find(c=>c.cls?.includes('study-draw-filter'));
+  const reach=()=>actionHands(d).map(x=>x.combo);
+  const select=control().children[0].children[0];
+  expect(select.attr['aria-label']).toBe('听牌类别');
+  expect(select.children.map(o=>o.value)).toEqual(['','flush','straight']);
+  select.value='flush';select.onchange();
+  expect(reach()).toEqual(['JhTh','AhKh','Ah2h']);
+  expect(frequency(d,{},'',madeBoard('flop',study.config.board),'flush')).toBeCloseTo(.56,12);
+  const bets=panel().children[1].children[0].children[1];
+  expect(parseFloat(bets.children[1].textContent)).toBeCloseTo(56,10);
+  bets.onclick();
+  const weights=actionHands(d).map(x=>x.reach);
+  expect(weights).toHaveLength(3);
+  [2.4,.2,3].forEach((weight,i)=>expect(weights[i]).toBeCloseTo(weight,12));
+  study.madeHand='1';
+  expect(reach()).toEqual(['Ah2h']);
+  study.suits={high:'s',low:''};
+  expect(reach()).toEqual([]);
+  expect(frequency(d,study.suits,'1',madeBoard('flop',study.config.board),'flush')).toBeNull();
+  control().children[1].onclick();
+  expect(study.drawHand).toBe('');
+  expect(study.madeHand).toBe('1');
+  expect(study.selectedActions.ids).toEqual([1]);
+  expect(restored).toBe(1);
+  study.street='river';study.config.board='8h 9h 2c 7s 2s';
+  expect(control()).toBeUndefined();
 });
