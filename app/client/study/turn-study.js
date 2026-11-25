@@ -113,6 +113,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
     submit,message,draftNotice);
   root.replaceChildren(form,surface);
   let ready=null, byId=new Map(), path=[], selected=null, token=0, revision=0, dirty=true, postVisible=false, hero=0, showEV=false;
+  let pinnedPair=null;
   function invalidate(){
     ++token;++revision;dirty=true;submit.disabled=false;
     setStatus('设置已更改，可提交新的联合求解。');render();
@@ -128,7 +129,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
       trail.push({id:a.child,label:source.kind==='chance'?'发出 '+cardDisplay(a.card):formatAction(a)});
     }
     if(!index.has(out.root)||trail.at(-1).id!==targetId)return false;
-    ready=out;byId=index;path=trail;selected=null;dirty=false;++revision;
+    ready=out;byId=index;path=trail;selected=null;pinnedPair=null;dirty=false;++revision;
     return true;
   }
   form.onsubmit=async(ev)=>{
@@ -259,21 +260,36 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
     const searchOOP=tag('input'),searchIP=tag('input');
     searchOOP.placeholder='如 AsKd';searchIP.placeholder='如 7h7d';searchOOP.setAttribute('aria-label','筛选 OOP 组合');searchIP.setAttribute('aria-label','筛选 IP 组合');
     const apply=tag('button','应用组合筛选');apply.type='submit';
-    const trace=button('查看指定配对',()=>fetchRows({oop:searchOOP.value.trim(),ip:searchIP.value.trim()}));
-    controls.append(searchOOP,searchIP,apply,trace);
+    const trace=button('查看指定配对',()=>pin({oop:searchOOP.value.trim(),ip:searchIP.value.trim()}));
+    const clear=button('取消固定配对',()=>{
+      pinnedPair=null;++pairEpoch;traced.replaceChildren();syncPin();trace.focus();
+    });
+    const pinStatus=tag('p',null,'muted');pinStatus.setAttribute('role','status');
+    controls.append(searchOOP,searchIP,apply,trace,clear);
     const display=tag('div'), traced=tag('div');
-    panel.append(tag('h3','行动线下的双方联合范围'),tag('p','配对后验 = 相容发牌先验 × 双方动作概率 × 合法公共牌概率，再对仍在路径上的所有配对归一化。筛选仅影响显示，不改变分母。','muted'),controls,display,traced);
+    function syncPin(){
+      clear.hidden=!pinnedPair;
+      pinStatus.textContent=pinnedPair?'已固定 '+pinnedPair.oop+' × '+pinnedPair.ip+'；沿当前求解的行动和已发公共牌更新。':'';
+    }
+    function pin(pair){
+      try{
+        const exact=raw=>{const d=cards(raw);if(!/^[2-9TJQKA][shdc]\s*[2-9TJQKA][shdc]$/i.test(raw)||d.length!==2)throw Error('双方各填两张确切底牌，例如 AhKh 和 QhJh。');return d.map(cardText).join('');};
+        pinnedPair={oop:exact(pair.oop),ip:exact(pair.ip)};
+        syncPin();return fetchRows(pinnedPair);
+      }catch(err){pinStatus.textContent=err.message;}
+    }
+    panel.append(tag('h3','行动线下的双方联合范围'),tag('p','配对后验 = 相容发牌先验 × 双方动作概率 × 合法公共牌概率，再对仍在路径上的所有配对归一化。筛选仅影响显示，不改变分母。','muted'),controls,pinStatus,traced,display);
     const active=ready;
-    let epoch=0;
+    let listEpoch=0,pairEpoch=0;
     async function fetchRows(pair){
-      const my=++epoch, target=pair?traced:display;
+      const my=pair?++pairEpoch:++listEpoch, target=pair?traced:display;
+      const current=()=>my===(pair?pairEpoch:listEpoch)&&ready===active&&path.at(-1)?.id===n.id;
       target.replaceChildren(tag('p','正在计算概率追踪…','muted'));
-      if(!pair)traced.replaceChildren();
       try{
         const payload={config:active.cfg,nodeId:n.id,limit:32,
-          ...(searchOOP.value.trim()?{oop:searchOOP.value.trim()}:{}),...(searchIP.value.trim()?{ip:searchIP.value.trim()}:{}),...(pair?{pair}:{})};
+          ...(pair?{pair,limit:0}:{...(searchOOP.value.trim()?{oop:searchOOP.value.trim()}:{}),...(searchIP.value.trim()?{ip:searchIP.value.trim()}:{})})};
         const data=await api('turn-posterior',payload);
-        if(my!==epoch||ready!==active||path.at(-1)?.id!==n.id)return;
+        if(!current())return;
         if(pair){
           const t=data.traced,steps=t?.steps??[], explain={'blocked-card':'河牌被任一方底牌阻断','zero-action':'此组合不会选择该动作','unavailable-off-path-policy':'零质量后缺少决策'};
           traced.replaceChildren(tag('h4',(t?.oop??pair.oop)+' × '+(t?.ip??pair.ip)+' · 发牌与行动因子'),
@@ -291,15 +307,15 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
           const headers=['OOP','IP','发牌先验','联合后验','边缘概率乘积','OOP 路径','IP 路径','公开牌路径','细节'];
           const rows=data.rows.map(p=>[p.oop,p.ip,factor(p.prior),factor(p.posterior),factor(p.marginalProduct),factor(p.actionOOP),factor(p.actionIP),factor(p.chance),'']);
           const matches=tbody(headers,rows);
-          data.rows.forEach((p,i)=>matches.querySelectorAll('tbody tr')[i]?.lastElementChild?.append(button('查看因子',()=>fetchRows({oop:p.oop,ip:p.ip}))));
+          data.rows.forEach((p,i)=>matches.querySelectorAll('tbody tr')[i]?.lastElementChild?.append(button('查看因子',()=>pin({oop:p.oop,ip:p.ip}))));
           display.append(matches);
           const marginal=(title,x)=>div('',tag('strong',title),tbody(['组合','概率'],x.slice(0,24).map(m=>[m.combo,factor(m.probability)])));
           display.append(div('range-fields',marginal('OOP 边缘',data.marginals.oop),marginal('IP 边缘',data.marginals.ip)));
         }
-      }catch(err){if(my===epoch)target.replaceChildren(tag('p',err.message,'note'));}
+      }catch(err){if(current())target.replaceChildren(tag('p',err.message,'note'));}
     }
     controls.onsubmit=ev=>{ev.preventDefault();fetchRows();};
-    fetchRows();
+    fetchRows();syncPin();if(pinnedPair)fetchRows(pinnedPair);
     return panel;
   }
   render();

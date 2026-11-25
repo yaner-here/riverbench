@@ -471,3 +471,34 @@ test('tree report opens the exact solved node strategy and returns to the same r
   expect(named(root,'返回树报告原节点行')).toBeUndefined();
   expect(requestCount).toBe(1);
 }));
+
+test('joint Study pins a specific pair through both actions and a legally public but pair-blocked river',()=>withDOM(async root=>{
+  let solution, requests=[];
+  mountTurnStudy(root,{poker:{cards,cardText,grid},api:async(route,cfg)=>{
+    requests.push({route,cfg});
+    if(route==='solve-turn')return solution=solveTurn({...cfg,oop:'AhKh 7h7d',ip:'QsJs 4s4d',turnBets:[],iterations:20});
+    return turnPosterior(solution,cfg.nodeId,cfg);
+  }});
+  const form=first(root,n=>n.tag==='form');
+  await form.onsubmit({preventDefault(){}});
+  named(root,'联合范围与概率追踪').onclick();
+  first(root,n=>n.attrs['aria-label']==='筛选 OOP 组合').value='AhKh';
+  first(root,n=>n.attrs['aria-label']==='筛选 IP 组合').value='QsJs';
+  await named(root,'查看指定配对').onclick();
+  expect(root.textContent).toContain('已固定 AhKh × QsJs');
+  for(let i=0;i<2;i++)first(first(root,n=>n.className==='rw-turn-actions'),n=>n.tag==='button'&&n.text.startsWith('过牌')).onclick();
+  const r=first(root,n=>n.attrs['aria-label']?.startsWith('发出 Q♠，'));
+  expect(r.disabled).toBe(false);
+  r.onclick();
+  await Promise.resolve();
+  expect(root.textContent).toContain('河牌被任一方底牌阻断');
+  expect(requests.filter(x=>x.cfg.pair).map(x=>x.cfg.nodeId)).toHaveLength(4);
+  named(root,'转牌起点').onclick();
+  await Promise.resolve();
+  expect(root.textContent).toContain('尚未经过行动或公开发牌');
+  named(root,'取消固定配对').onclick();
+  expect(named(root,'查看指定配对').focused).toBe(true);
+  expect(root.textContent).not.toContain('已固定');
+  expect(root.textContent).not.toContain('AhKh × QsJs · 发牌与行动因子');
+  expect(requests.filter(x=>x.route==='solve-turn')).toHaveLength(1);
+}));
