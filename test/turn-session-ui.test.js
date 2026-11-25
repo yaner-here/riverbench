@@ -381,3 +381,27 @@ test('a legacy connected history decision without a public snapshot never shows 
     expect(rewind.textContent).not.toMatch(/A♦|A♥/);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('manual Connected feedback can be revealed and continued using focus after either street',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new FakeNode('head'),records=new Map([['rw-v05-turn-feedback','manual']]);
+  globalThis.document={head,createElement:t=>new FakeNode(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>records.get(k),setItem:(k,v)=>records.set(k,v)};
+  try{
+    const root=new FakeNode('main');
+    const solution=solveTurn({board:'2s 7h Jd Qc',pot:12,stack:30,oop:'AsKd',ip:'AhQd',turnBets:[],riverBets:[],iterations:20});
+    mountTurnSession(root,{random:()=>0}).open({solution,hero:0});
+    for(const [label,next] of [['转到当前决策','过牌'],['转到会话操作','下一手']]){
+      press(root,/^过牌$/);
+      const reveal=find(root,n=>n.textContent==='查看上一步反馈'&&n.tag==='button');
+      expect(reveal?.focused).toBe(true);
+      expect(find(root,n=>n.className==='rws-feedback')).toBeNull();
+      reveal.onclick();
+      const feedback=find(root,n=>n.className==='rws-feedback');
+      expect(find(feedback,n=>n.tag==='h4')).toMatchObject({focused:true,tabIndex:-1});
+      expect(feedback.textContent).toContain('EV 损失');
+      press(root,new RegExp('^'+label+'$'));
+      expect(find(root,n=>n.tag==='button'&&n.textContent===next)?.focused).toBe(true);
+    }
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});

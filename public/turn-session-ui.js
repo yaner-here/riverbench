@@ -39,7 +39,7 @@ const style=`
 .rws-settlement strong{color:#ededed}.rws-settlement span{font-size:12px;color:#ccc;font-variant-numeric:tabular-nums}
 .rws-actions[data-phase=session] button:not(.primary){border-color:#474747}
 .rws-meta,.rws-small{font-size:12px;color:#a9b7ae}.rws-alert{font-size:13px;color:#ffcbab;margin:7px 0}.rws-counts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:8px 0}.rws-counts>div{background:#26322d;border-radius:5px;padding:6px}.rws-counts strong{display:block;font-size:15px;color:#bef0cc}
-.rws-feedback,.rws-last{margin:8px 0;padding:8px;background:#253630;border-radius:4px}.rws-timeline{display:grid;gap:5px;align-content:start;max-height:390px;overflow:auto}.rws-event{display:flex;justify-content:space-between;gap:8px;padding:5px 6px;border-bottom:1px solid #404b45;font-size:12px}.rws-event b{font-weight:650;color:#d3e8d9}
+.rws-feedback h4{font:inherit;font-weight:700;margin:0}.rws-feedback button{margin-top:6px}.rws-feedback,.rws-last{margin:8px 0;padding:8px;background:#253630;border-radius:4px}.rws-timeline{display:grid;gap:5px;align-content:start;max-height:390px;overflow:auto}.rws-event{display:flex;justify-content:space-between;gap:8px;padding:5px 6px;border-bottom:1px solid #404b45;font-size:12px}.rws-event b{font-weight:650;color:#d3e8d9}
 .rws-modal-back{position:fixed;z-index:30;inset:0;display:grid;place-items:center;padding:12px;background:#090d0cc2;backdrop-filter:blur(3px)}
 .rws-modal{width:min(680px,100%);max-height:90vh;overflow:auto;padding:17px;border:1px solid #4a5952;background:#222925;border-radius:9px;box-shadow:0 12px 56px #000b}.rws-modal h2{font-size:20px;margin:0 0 4px}.rws-modal .rws-toolbar{margin-top:9px}.rws-settings-nav{display:flex;gap:4px;flex-wrap:wrap;margin:11px 0}.rws-settings-nav button[aria-pressed=true]{color:#beeccf;border-color:#81b497}
 .rws-history-row{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px;padding:6px;border-bottom:1px solid #404b45;font-size:12px}.rws-history-row[aria-current=true]{background:#32463b}.rws-history-list{min-height:105px;max-height:190px;overflow:auto}.rws-history-detail{margin-top:10px}.rws-history-detail details{margin:5px 0;padding:7px;border:1px solid #404b45;border-radius:4px}.rws-history-detail summary{cursor:pointer}.rws-setting-pairs{display:grid;grid-template-columns:minmax(120px,1fr) minmax(180px,2fr);gap:4px;font-size:13px}.rws-setting-pairs>*{padding:5px 3px;border-bottom:1px solid #404b45}.rws-off{color:#b9a594}
@@ -127,7 +127,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   let context=null,state=null,meta=null,hands=[],overlay=null,feedback=startMode(),revealed=false,tab='Game',historyId=null,returnOverlay=null,error='',drawing=false,drawEpoch=0;
   let records=[],historyPage=0, historyIssue='',focusHistoryRow=null, focusHistoryNav=null;
   const pendingRecords=new Map();
-  let focusSettingsTab=null, focusSettingsTrigger=null, focusHistoryTrigger=null, focusSessionAction=null;
+  let focusSettingsTab=null, focusSettingsTrigger=null, focusHistoryTrigger=null, focusSessionAction=null, focusReveal=null, focusRevealedFeedback=null;
   const done=s=>!!s?.result;
   const completed=()=>hands.length+Number(done(state));
   const targetReached=()=>!!meta?.target&&completed()>=meta.target;
@@ -237,14 +237,15 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   }
   function act(key,nodeId,hand){
     if(!state||done(state)||overlay||nodeId!==state.nodeId||hand!==handEpoch)return;
+    let accepted=false;
     try{
       state=playSession({solution:context.solution,session:state,action:{nodeId,key},random});
-      error='';revealed=false;
+      error='';revealed=false;accepted=true;
       // Keep a replayable record even when this decision does not finish the hand.
       // This is the public history snapshot, not a resumable solver state.
       persist(done(state)?'completed':'in-progress');
     }catch(e){error=e.message;}
-    render();focusSessionAction?.focus();
+    render();(accepted?(focusReveal??focusSessionAction):focusSessionAction)?.focus();
   }
   function stop(){
     if(!state)return;
@@ -283,10 +284,18 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   function reviewFeedback(active){
     const list=events(active), last=[...list].reverse().find(x=>x.hero);
     if(!last)return el('p','作答后显示动作频率和模型 EV。','rws-meta');
-    if(feedback==='manual'&&!revealed)return button('查看上一步反馈',()=>{revealed=true;render();});
-    const p=div('rws-feedback',el('strong',last.label+' · '+(Number.isFinite(last.loss)?'EV 损失 '+money(last.loss,3):'当前节点无可用模型 EV')));
+    if(feedback==='manual'&&!revealed){
+      focusReveal=button('查看上一步反馈',()=>{revealed=true;render();focusRevealedFeedback?.focus();});
+      return focusReveal;
+    }
+    const title=el(feedback==='manual'?'h4':'strong',last.label+' · '+(Number.isFinite(last.loss)?'EV 损失 '+money(last.loss,3):'当前节点无可用模型 EV'));
+    const p=div('rws-feedback',title);
     if(last.choices?.length)p.append(...last.choices.map(x=>div('rws-event',el('span',x.label),el('b',pct(x.frequency)),el('span',money(x.ev,3)))));
     else if(Number.isFinite(last.ev))p.append(el('span','动作 EV '+money(last.ev,3)+' / 最佳 '+money(last.bestEv,3),'rws-meta'));
+    if(feedback==='manual'){
+      title.tabIndex=-1;focusRevealedFeedback=title;
+      p.append(button(done(active)?'转到会话操作':'转到当前决策',()=>focusSessionAction?.focus()));
+    }
     return p;
   }
   function playView(active){
@@ -437,7 +446,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
       div('rws-settings-footer',div('rws-toolbar',button('关闭',closeOverlay,'primary')))];
   }
   function render(focus=false){
-    focusSessionAction=null;
+    focusSessionAction=focusReveal=focusRevealedFeedback=null;
     focusHistoryTrigger=button('Sessions · 训练记录',openHistory);
     focusSettingsTrigger=button('All Settings · 全部设置',()=>changeOverlay('settings'));
     const header=div('rws-head',div('',el('p','PRACTICE / ACTION TRAINER','rws-kicker'),el('h2','转河连续训练'),
