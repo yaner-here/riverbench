@@ -449,21 +449,31 @@ $$('[data-detail]').forEach(x=>x.onclick=()=>{study.detail=x.dataset.detail;rend
 bindStudyViewKeys($('#studyTabs'),'button[data-study]');
 bindStudyViewKeys($('#detailTabs'),'button[data-detail]');
 const roles={oop:'BB · OOP',ipAfterCheck:'BTN · IP',ipFacingBet:'BTN · IP',oopFacingBet:'BB · OOP'};
+// Both preflop openers are independent; postflop nodes have a single path from OOP.
+function classicNodePath(street,id){
+  if(id==='ipFacingBet')return {oop:1};
+  if(street==='preflop')return id==='oopFacingBet'?{ipAfterCheck:1}:{};
+  if(id==='ipAfterCheck')return {oop:0};
+  return id==='oopFacingBet'?{oop:0,ipAfterCheck:1}:{};
+}
+function classicRailPath(){
+  return study.terminal?study.route[study.street]??{}:classicNodePath(study.street,study.nodeId);
+}
 function nextRail(node,index){
   stopOpeningSavedStudy();
-  const action=node.actions[index];
-  const id=node.id;
-  if(study.street==='preflop'){
+  const action=node.actions[index], id=node.id, street=study.street;
+  study.nodeId=id;
+  if(street==='preflop'){
     if(index===0){study.terminal='弃牌结束';}
     else if(action==='加注'){study.nodeId=id==='oop'?'ipFacingBet':'oopFacingBet';study.terminal='';}
     else study.terminal='跟注 · 可进入翻牌';
   }else{
     const next=id==='oop'?(index?'ipFacingBet':'ipAfterCheck'):id==='ipAfterCheck'&&index?'oopFacingBet':null;
     if(next){study.nodeId=next;study.terminal='';}
-    else study.terminal=index===0&&id.endsWith('FacingBet')?'弃牌结束':study.street==='river'?'摊牌':'此街结束 · 可浏览下一街';
+    else study.terminal=index===0&&id.endsWith('FacingBet')?'弃牌结束':street==='river'?'摊牌':'此街结束 · 可浏览下一街';
   }
   study.chosen=null;
-  study.route[study.street]??={};study.route[study.street][id]=index;
+  study.route[street]={...classicNodePath(street,id),[id]:index};
   renderStudy();
 }
 function renderRail(){
@@ -474,15 +484,16 @@ function renderRail(){
   const nodes=sequence.map(s=>study.result?.nodes.find(n=>n.id===s)).filter(Boolean);
   if(!nodes.length){replaceStudyRail($('#actionRail'),study.street,e('span',study.busy?'计算动作…':'应用一组有效的局面参数以查看动作。','rail-tip'));}
   else {
+    const path=classicRailPath();
     const rail=nodes.map(n=>{
       const role=study.street==='preflop'?n.title:roles[n.id];
       const show=btn(role,()=>{stopOpeningSavedStudy();study.nodeId=n.id;study.chosen=null;study.terminal='';renderStudy();});
       show.title=n.title;show.dataset.railKey=n.id;aria(show,n.id===study.nodeId);
       const col=flex('action-chunk'+(n.id===study.nodeId?' selected':''),show,...n.actions.map((a,i)=>{
         const size=i&&(a==='下注'||a==='加注')?' '+study.config.bet:'';
-        const b=tone(btn(a+size,()=>nextRail(n,i),'action-tag'+(study.route[study.street]?.[n.id]===i?' picked':'')),actionColor[a]??'#40564a');
+        const b=tone(btn(a+size,()=>nextRail(n,i),'action-tag'+(path[n.id]===i?' picked':'')),actionColor[a]??'#40564a');
         b.title=n.title+'：'+a;b.dataset.railKey=n.id+':'+i;b.setAttribute('aria-label',b.title);
-        aria(b,study.route[study.street]?.[n.id]===i);return b;
+        aria(b,path[n.id]===i);return b;
       }));return col;
     });
     replaceStudyRail($('#actionRail'),study.street,...rail,...(study.terminal?[e('span',study.terminal,'rail-tip')]:[]));
