@@ -361,7 +361,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
   const rail=e('div',null,'panel rwt-pad rwt-solution'), main=e('div',null,'rwt-main study-grid rwt-solution');
   root.replaceChildren(form,savedPanel,status,rail,main);
   let sequence=0, revision=0, selected='r', tab='strategy', search='', pulled=false, dirty=false;
-  let solution:TreeSolution|null=null, hand:string|null=null;
+  let solution:TreeSolution|null=null, hand:string|null=null, reportOriginNode:string|null=null;
   let exportOpen=false, exportAction:number|null=null;
   let removing='', storageReady=false, pendingPreset='';
   const resetExport=()=>{exportOpen=false;exportAction=null;};
@@ -441,7 +441,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
     for(const k of ['lockNode','lockCombo','lockMix'])field(k).value='';
   }
   function clear(){
-    cancelPending();++revision;++sequence;solution=null;selected='r';hand=null;search='';resetExport();dirty=false;submit.disabled=false;note('配置尺寸、范围和牌面，再求解。');render();
+    cancelPending();++revision;++sequence;solution=null;selected='r';reportOriginNode=null;hand=null;search='';resetExport();dirty=false;submit.disabled=false;note('配置尺寸、范围和牌面，再求解。');render();
   }
   form.oninput=()=>{
     ++revision;const wasDirty=dirty,wasPending=submit.disabled;dirty=true;
@@ -473,7 +473,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
         showAppliedFields(effective);
         savedNote('已应用「'+name+'」并打开根节点。');
       }
-      ++revision;solution={...data,cfg:effective};selected='r';hand=null;search='';resetExport();dirty=false;
+      ++revision;solution={...data,cfg:effective};selected='r';reportOriginNode=null;hand=null;search='';resetExport();dirty=false;
       if(name)tab='strategy';
       note('求解完成 · '+data.nodes.length+' 个动作树节点 · '+(data.cacheHit?'SQLite 命中':'本地结果'));
     }catch(err){if(id===sequence){
@@ -486,9 +486,9 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
       if(name)(rail.querySelector<HTMLButtonElement>('.rwt-selected')??openPreset).focus();
     }}
   }
-  function select(id:string){
+  function select(id:string,focusReportNode?:string){
     if(!solution?.nodes.some(x=>x.id===id))return;
-    cancelPending();++revision;selected=id;hand=null;search='';resetExport();render();
+    cancelPending();++revision;selected=id;hand=null;search='';resetExport();render(focusReportNode);
   }
   function applyLock(node:TreeNode,h:TreeHand){
     cancelPending();
@@ -499,7 +499,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
     lockBox.open=true;lockBox.scrollIntoView({block:'nearest'});field('lockMix').focus();
     ++revision;dirty=true;note('已填入锁定字段；编辑百分比后再次求解。');render();
   }
-  function render(){
+  function render(focusReportNode?:string){
     syncPresets();
     const current=solution;
     if(!current){rail.replaceChildren(e('p','选择独立的本地河牌方案；尚未生成下注树。','rwt-empty'));main.replaceChildren();return;}
@@ -524,7 +524,13 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
       panel.append(facts,e('p',price.call===null?'当前节点没有可核实的跟注价格。':
         '底池赔率 = 还需跟注额 ÷（当前底池 + 还需跟注额）。按已应用的双人无抽水模型，不读取未求解草稿。','muted'));
     }
-    rail.replaceChildren(flex('rwt-toolbar',trail,cardRow(current.cfg.board,poker)),decisionSummary(node,current.cfg),links,...(price?[panel]:[]));
+    const returnToReport=reportOriginNode&&tab!=='report'?btn('返回树报告原节点行',()=>{
+      const origin=reportOriginNode;
+      if(!origin||solution!==current)return;
+      reportOriginNode=null;tab='report';select(origin,origin);
+    }):null;
+    rail.replaceChildren(flex('rwt-toolbar',trail,cardRow(current.cfg.board,poker),...(returnToReport?[returnToReport]:[])),
+      decisionSummary(node,current.cfg),links,...(price?[panel]:[]));
     if(!isPlaying(node)){
       const label=node.terminal==='fold'?(node.winner==null?'弃牌终局':role(node.winner)+' 赢得底池'):'摊牌终局';
       main.replaceChildren(flex('panel rwt-pad',e('strong',label),e('p','终局没有可选动作。可用上方路径返回决策节点。','muted')));
@@ -532,16 +538,24 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
     }
     const left=e('article',null,'panel'), right=e('aside',null,'panel');
     const tabs=flex('inline-tabs',...['strategy','strategy-ev','ranges','report'].map((id,i)=>{
-      const b=btn(['策略','策略 + EV','范围','树报告'][i],()=>{tab=id;render();});b.setAttribute('aria-pressed',String(tab===id));return b;}));
+      const b=btn(['策略','策略 + EV','范围','树报告'][i],()=>{tab=id;if(id==='report')reportOriginNode=null;render();});b.setAttribute('aria-pressed',String(tab===id));return b;}));
     left.append(flex('panel-top',tabs,e('span','本地 CFR · 河牌','badge')));
     const hands=node.hands??[], grouped=aggregateClasses(hands,actions.length);
+    let focusReportButton: HTMLButtonElement | undefined;
     if(tab==='report'){
       const report=e('div',null,'rwt-pad');
       report.append(flex('facts',e('span','OOP EV '+bb(current.oopValue)),e('span','NashConv '+bb(current.nashConv)),
         ...(current.cfg.locks?.length?[e('span','锁定约束内 NashConv '+bb(current.constrainedNashConv))]:[]),
         e('span','迭代 '+(current.iterations??current.cfg.iterations)),e('span','合法发牌 '+(current.matchups??'—'))),
         table(['节点','位置','动作数','到达权重','动作频率'],current.nodes.filter(isPlaying).map(n=>{
-          return [btn(n.id,()=>select(n.id)),role(n.actor),n.actions.length,pct(n.reach),
+          const open=btn(n.id,()=>{
+            if(solution!==current)return;
+            reportOriginNode=n.id;tab='strategy';select(n.id);
+            rail.querySelector<HTMLButtonElement>('.rwt-selected')?.focus();
+          });
+          open.title='查看 '+n.id+' 的策略';
+          if(n.id===focusReportNode)focusReportButton=open;
+          return [open,role(n.actor),n.actions.length,pct(n.reach),
             n.actions.map(a=>actionName(a)+' '+pct(a.frequency)).join(' / ')];})),
         e('p','NashConv 衡量这个有限树中双方单边最佳反应的改进量之和，不是任意尺寸扑克的可利用度。频率由当前范围和锁定设置决定。','muted'));
       left.append(report);
@@ -619,6 +633,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
       right.append(flex('rwt-pad',practice));
     }
     main.replaceChildren(left,right);
+    focusReportButton?.focus();
   }
   seedForm(true);refreshPresets();clear();
   return {
@@ -630,7 +645,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
       if(!Array.isArray(cfg?.locks)||cfg.locks.length||!data.nodes.some(n=>n.id===id&&isPlaying(n)))return false;
       cancelPending();++revision;++sequence;pulled=true;dirty=false;submit.disabled=false;
       showAppliedFields(cfg);
-      solution=data;selected=id;hand=null;search='';resetExport();tab='strategy';
+      solution=data;selected=id;reportOriginNode=null;hand=null;search='';resetExport();tab='strategy';
       note('已恢复当时求解的多尺寸河牌节点 · '+id);
       render();return true;
     },

@@ -445,3 +445,29 @@ test('multi-size river prices follow actual legal call and applied node investme
   expect(treeDecisionPrice({...priced,actions:[{key:'call',amount:13}]},cfg)?.call).toBeNull();
   expect(treeDecisionPrice({...priced,invested:[99,0]},cfg)).toBeNull();
 });
+
+test('tree report opens the exact solved node strategy and returns to the same row from a terminal descendant',()=>withDOM(async root=>{
+  let solved, requestCount=0;
+  mountTreeStudy(root,{poker:{cards,cardText,grid},api:async(_,cfg)=>{
+    requestCount++;return solved=solveTree({...cfg,oop:'AhKh QsJs',ip:'AcKc 4s4d',iterations:20});
+  }});
+  const form=first(root,n=>n.tag==='form');
+  await form.onsubmit({preventDefault(){}});
+  named(root,'树报告').onclick();
+  const openingBet=solved.nodes.find(n=>n.id==='r').actions.find(a=>a.amount>0);
+  const node=solved.nodes.find(n=>n.id===openingBet.child);
+  expect(node.actor).toBe(1);
+  named(root,node.id).onclick();
+  expect(named(root,'策略').attrs['aria-pressed']).toBe('true');
+  expect(first(root,n=>n.className==='rwt-selected').focused).toBe(true);
+  expect(root.textContent).toContain('组合详情');
+  const terminal=node.actions.find(a=>solved.nodes.find(n=>n.id===a.child)?.terminal);
+  first(root,n=>n.title==='进入 '+terminal.child).onclick();
+  expect(root.textContent).toContain('终局没有可选动作');
+  named(root,'返回树报告原节点行').onclick();
+  expect(named(root,'树报告').attrs['aria-pressed']).toBe('true');
+  expect(named(root,node.id).focused).toBe(true);
+  expect(first(root,n=>n.className==='rwt-selected').textContent).toContain('下注');
+  expect(named(root,'返回树报告原节点行')).toBeUndefined();
+  expect(requestCount).toBe(1);
+}));
