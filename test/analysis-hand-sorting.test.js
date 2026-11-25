@@ -58,7 +58,7 @@ test('parsed timestamp sorting uses recorded wall time, is stable, and sends mis
     ['6',' - 2025/05/01'],
     ['7',' - 2025/05/35 01:00:00 UTC'],
   ];
-  const {hands}=parseHistory(input.map(([id,stamp])=>`PokerStars Hand #${id}: Holdem No Limit (1/2)${stamp}\n*** SUMMARY ***`).join('\n'));
+  const {hands}=parseHistory(input.map(([id,stamp])=>`PokerStars Hand #${id}: Holdem No Limit (1/2)${stamp}\nHero: posts big blind 2\n*** SUMMARY ***`).join('\n'));
   const desc=nextAnalysisHandSort(null,'recordedAt');
   expect(sortAnalysisHands(hands,desc).map(h=>h.id)).toEqual(['3','4','5','2','6','1','7']);
   expect(sortAnalysisHands(hands,nextAnalysisHandSort(desc,'recordedAt')).map(h=>h.id)).toEqual(['6','4','5','3','2','1','7']);
