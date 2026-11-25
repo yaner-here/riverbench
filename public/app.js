@@ -1,7 +1,7 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
@@ -1571,6 +1571,48 @@ function returnToAnalysisStats(key){
   const target=$$('#analysisRows [data-analysis-group-key]').find(button=>button.dataset.analysisGroupKey===key)??$('#analyzeTitle');
   target.focus();
 }
+function renderActualResultChart(rows){
+  const {points,plot}=analysisActualResultSeries(rows);
+  const chart=flex('analysis-actual-chart',e('h3','累计实际净额（BB）'));
+  if(!plot){
+    chart.append(e('p','至少需要 2 手已核实结算才能绘制曲线；当前 '+points.length+' 手。','muted'));
+    return chart;
+  }
+  const note=e('p',`按牌谱导入顺序累计 ${points.length} / ${rows.length} 手已核实结算；横轴是筛选后手牌的导入序号，不是日期。遇结算未知会断线，不当作零。明细见下表。`,'muted');
+  note.id='analysisActualChartNote';
+  const status=e('p',`首手累计 ${bb(points[0].subtotal)} · 最终累计 ${bb(points.at(-1).subtotal)}`,'analysis-actual-chart-total');
+  status.id='analysisActualChartTotal';
+  const svgEl=(tag,attrs={},label)=>{
+    const node=document.createElementNS('http://www.w3.org/2000/svg',tag);
+    for(const [key,value] of Object.entries(attrs))node.setAttribute(key,String(value));
+    if(label!==undefined)node.textContent=label;
+    return node;
+  };
+  const svg=svgEl('svg',{viewBox:'0 0 660 188',role:'img','aria-label':'已核实结算累计实际净额曲线',
+    'aria-describedby':'analysisActualChartNote analysisActualChartTotal'});
+  const x1=80,x2=640, {low,high,zeroY,segments}=plot;
+  const axisFormat=new Intl.NumberFormat('zh-CN',{notation:'compact',maximumSignificantDigits:4});
+  svg.append(
+    svgEl('line',{x1,x2,y1:zeroY,y2:zeroY,class:'analysis-actual-zero'}),
+    svgEl('line',{x1,x2,y1:157,y2:157,class:'analysis-actual-axis'}),
+    svgEl('text',{x:70,y:zeroY+4,'text-anchor':'end'},'0'),
+    ...(high!==0?[svgEl('text',{x:70,y:46,'text-anchor':'end'},axisFormat.format(high))]:[]),
+    ...(low!==0?[svgEl('text',{x:70,y:154,'text-anchor':'end'},axisFormat.format(low))]:[]),
+    svgEl('text',{x:x1,y:179,'text-anchor':'middle'},'1'),
+    svgEl('text',{x:x2,y:179,'text-anchor':'end'},rows.length),
+  );
+  for(const segment of segments){
+    if(segment.length>1)svg.append(svgEl('polyline',{
+      points:segment.map(([x,y])=>x.toFixed(2)+','+y.toFixed(2)).join(' '),class:'analysis-actual-line',
+    }));
+    for(const [cx,cy] of segment.length>1?[segment[0],segment.at(-1)]:segment){
+      svg.append(svgEl('circle',{cx,cy,r:4,class:'analysis-actual-point'}));
+    }
+  }
+  chart.append(note,status,svg);
+  return chart;
+}
+
 function renderAnalysis(){
   $$('[data-analysis]').forEach(x=>aria(x,x.dataset.analysis===analysis.tab));
   const all=analysis.data?.hands??[];
@@ -1698,15 +1740,17 @@ function renderAnalysis(){
     }else{
       const openHand=id=>btn('#'+id,()=>{analysis.active=id;page('analyze','hands');$('#analysisDetailTitle')?.focus();});
       const count=actual?coverage.matched:samples;
+      const actualRows=actual?analysisActualResultRows(filtered):[];
       const {page:current,pages,start,end}=analysisResultPage(count,resultPages[resultMode]);
       const details=actual?table(['序号','手牌','记录日期','位置','底池类型','实际净额','已核实累计净额'],
-        analysisActualResultRows(filtered).slice(start,end).map(x=>[
+        actualRows.slice(start,end).map(x=>[
           x.index,openHand(x.id),formatAnalysisHandTime(x.recordedAt),x.position??'—',x.potType??'—',
           x.value===null?'未知':bb(x.value),bb(x.verifiedSubtotal),
         ])):table(['手牌','街道','模型节点','动作','参考频率','最佳 EV','实选 EV','模型损失'],summary.decisions.slice(start,end).map(d=>[
         openHand(d.id),streetLabel[d.street]??'—',d.node??'—',actionWord[d.action]??d.action??'—',pct(d.frequency),bb(d.bestEv),bb(d.ev),bb(d.loss),
       ]));
       details.tabIndex=0;details.setAttribute('role','region');details.setAttribute('aria-label','结果明细表，可横向滚动');
+      if(actual&&samples>=2)details.setAttribute('aria-describedby','analysisActualChartNote');
       const changePage=(next,control)=>{
         resultPages[resultMode]=next;renderAnalysis();
         const button=$('#'+control);
@@ -1722,7 +1766,7 @@ function renderAnalysis(){
       pagination.setAttribute('role','group');pagination.setAttribute('aria-label','结果分页');
       view.append(
         e('p',actual?'按当前筛选后的牌谱原顺序排列，不按日期推断。累计只加可核实净额；未知留空，未做全下权益调整。':'按命中手牌的全部已评分决策计算，损失从高到低排列。与实际盈亏无关，同一手可含多次决策。','muted'),
-        details,...(pages>1?[pagination]:[]));
+        ...(actual?[renderActualResultChart(actualRows)]:[]),details,...(pages>1?[pagination]:[]));
     }
     if(!$('#analyzeRun').disabled&&summary.count)view.prepend(metrics);
     replace('#analysisRows',tabs,scope,view);replace('#analysisDetail');return;

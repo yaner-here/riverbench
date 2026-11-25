@@ -578,6 +578,26 @@ export function analysisActualResultRows(hands){
   });
 }
 
+// Plot verified settlements at their original row indices. Unknown rows never
+// become zero-valued points, and adjacent runs break across missing rows.
+export function analysisActualResultSeries(rows){
+  const points=[];
+  for(const [i,row] of rows.entries())if(Number.isFinite(row.value)&&Number.isFinite(row.verifiedSubtotal))
+    points.push({index:i+1,subtotal:row.verifiedSubtotal});
+  if(points.length<2)return {points,plot:null};
+  let low=0,high=0;
+  for(const {subtotal} of points){low=Math.min(low,subtotal);high=Math.max(high,subtotal);}
+  const magnitude=Math.max(1,Math.abs(low),Math.abs(high));
+  const bottom=low/magnitude,span=high/magnitude-bottom;
+  const y=value=>span===0?96:150-108*((value/magnitude-bottom)/span);
+  const segments=[];
+  for(const [i,point] of points.entries()){
+    if(i===0||point.index!==points[i-1].index+1)segments.push([]);
+    segments.at(-1).push([80+560*(point.index-1)/(rows.length-1),y(point.subtotal)]);
+  }
+  return {points,plot:{low,high,zeroY:y(0),segments}};
+}
+
 export function analysisResultCoverage(summary){
   const scoredHands=new Set(summary.decisions.map(decision=>decision.id)).size;
   return {matched:summary.count,settledHands:summary.net.length,scoredHands,scoredDecisions:summary.decisions.length};

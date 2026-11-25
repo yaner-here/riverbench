@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {matchAnalysisHands,summarizeAnalysisResults,analysisResultsAvailability,analysisActualResultRows,analysisResultCoverage,analysisResultPage} from '../app/client/analyze/analysis-stats.js';
+import {matchAnalysisHands,summarizeAnalysisResults,analysisResultsAvailability,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage} from '../app/client/analyze/analysis-stats.js';
 import {analyzeHistory,analyzerSample} from '../src/analyzer.js';
 
 const hands=[
@@ -59,4 +59,30 @@ test('no arbitrary cap, and the second page keeps the subtotal from the entire s
   expect(analysisActualResultRows(parsed).slice(page.start,page.end)[0]).toMatchObject({index:26,verifiedSubtotal:25});
   expect(analysisResultPage(parsed.length,1000)).toEqual({page:42,pages:42,start:1025,end:1050});
   expect(analysisResultPage(0,2)).toEqual({page:1,pages:1,start:0,end:0});
+});
+
+
+test('actual chart keeps import indices and breaks at unknown values, independent of grading status',()=>{
+  const rows=analysisActualResultRows(hands);
+  const {points,plot}=analysisActualResultSeries(rows);
+  expect(points).toEqual([{index:1,subtotal:5},{index:2,subtotal:5},{index:5,subtotal:0}]);
+  expect(plot).toEqual({low:0,high:5,zeroY:150,segments:[[[80,42],[220,42]],[[640,150]]]});
+  expect(analysisActualResultSeries(analysisActualResultRows([hands[2],hands[1]]))).toEqual({
+    points:[{index:2,subtotal:0}],plot:null,
+  });
+});
+
+test('chart has a stable zero baseline for flat, negative, and mixed signed totals',()=>{
+  const graph=values=>analysisActualResultSeries(analysisActualResultRows(values.map(resultBB=>({analysis:{resultBB}})))).plot;
+  expect(graph([0,0]).segments).toEqual([[[80,96],[640,96]]]);
+  expect(graph([-1,-2])).toMatchObject({low:-3,high:0,zeroY:42});
+  expect(graph([2,-4])).toMatchObject({low:-2,high:2,zeroY:96});
+});
+
+test('only Analyze actual mode mounts the chart linked to the explanation and existing table',async()=>{
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain("...(actual?[renderActualResultChart(actualRows)]:[]),details");
+  expect(js).toContain("'aria-describedby':'analysisActualChartNote analysisActualChartTotal'");
+  expect(js).toContain("details.setAttribute('aria-describedby','analysisActualChartNote')");
+  expect(js).toContain('至少需要 2 手已核实结算');
 });

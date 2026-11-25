@@ -535,6 +535,15 @@
 .analysis-results-tabs button[aria-pressed=true]{border-color:#4e6a58;background:#253c31;color:var(--mint)}
 .analysis-results-view{min-width:0;border-top:1px solid var(--edge);padding:8px 0}
 .analysis-results-view h3{margin:4px 0 6px}
+.analysis-actual-chart{min-width:0;border:1px solid var(--edge);border-radius:7px;padding:8px 12px;margin:8px 0}
+.analysis-actual-chart p{margin:4px 0}
+.analysis-actual-chart svg{display:block;width:100%;max-width:760px;height:auto;margin:0 auto;overflow:visible}
+.analysis-actual-chart svg text{fill:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.analysis-actual-chart svg line{stroke:var(--edge);stroke-width:1;vector-effect:non-scaling-stroke}
+.analysis-actual-chart svg .analysis-actual-zero{stroke:var(--muted);stroke-dasharray:5 5}
+.analysis-actual-chart svg .analysis-actual-line{stroke:var(--mint);fill:none;stroke-width:2;vector-effect:non-scaling-stroke}
+.analysis-actual-chart svg .analysis-actual-point{fill:var(--mint)}
+.analysis-actual-chart-total{font-variant-numeric:tabular-nums}
 .analysis-results-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .analysis-results-totals>div{display:grid;padding:8px;gap:5px}
 .analysis-results-totals span{font-size:12px;color:var(--muted)}
