@@ -1782,3 +1782,56 @@ test('Trainer edits the exact saved drill, preserves an answered question on can
     expect(runs).toEqual(['flop','turn']);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Trainer My Drills filters locally without rewriting presets or clearing a loaded drill',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),root=new Node('main'),key='rw-v02-drill-presets';
+  const first={...portableDrill('River Alpha'),id:'00000000-0000-4000-8000-000000000011',tags:['学习','Value']};
+  const second={...portableDrill('River Beta'),id:'00000000-0000-4000-8000-000000000012',tags:['学习','Bluff']};
+  const third={...portableDrill('Third'),id:'00000000-0000-4000-8000-000000000013',tags:['e\u0301quity','value']};
+  const initial=JSON.stringify([first,second,third]);
+  let value=initial,writes=0;
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>k===key?value:null,setItem:()=>{writes++;}};
+  const byLabel=label=>find(root,n=>n.attrs['aria-label']===label);
+  const search=v=>{const field=byLabel('搜索训练预设');field.value=v;field.oninput();return field;};
+  const names=()=>byLabel('匹配训练预设').children.filter(n=>n.tag==='button').map(n=>n.textContent);
+  try{
+    const ui=mountPractice(root,{api:()=>{throw Error('Filtering must not draw or solve');}});
+    ui.sync();
+    expect(names()).toEqual(['River Alpha','River Beta','Third']);
+    expect(byLabel('训练预设标签').children.map(o=>o.value).filter(v=>v==='value')).toHaveLength(1);
+    const field=search(' river ');
+    expect(names()).toEqual(['River Alpha','River Beta']);
+    expect(byLabel('搜索训练预设')).toBe(field);
+    set(root,'训练预设标签','value');
+    expect(names()).toEqual(['River Alpha']);
+    press(byLabel('匹配训练预设'),'River Alpha');
+    expect(root.textContent).toContain('已加载训练预设：River Alpha');
+    expect(byLabel('起始街道').disabled).toBe(true);
+    const start=find(root,n=>n.tag==='button'&&n.textContent==='抽一题');
+    expect(start.focused).toBe(true);
+    expect(names()).toEqual(['River Alpha']);
+    expect(byLabel('匹配训练预设').children[0].attrs['aria-pressed']).toBe('true');
+    search('ÉQUITY');
+    expect(names()).toEqual(['Third']);
+    expect(root.textContent).toContain('当前已加载的预设仍在使用。');
+    search('zero hit');
+    expect(root.textContent).toContain('没有符合筛选的预设。');
+    expect(root.textContent).toContain('已加载训练预设：River Alpha');
+    press(root,'My Drills');
+    expect(byLabel('My Drills').focused).toBe(true);
+    expect(byLabel('搜索训练预设').value).toBe('zero hit');
+    expect(byLabel('训练预设标签').value).toBe('value');
+    press(root,'清除预设筛选');
+    expect(names()).toEqual(['River Alpha','River Beta','Third']);
+    expect(byLabel('搜索训练预设').focused).toBe(true);
+    expect(writes).toBe(0);
+    expect(value).toBe(initial);
+
+    value='[]';const emptyRoot=new Node('main');
+    mountPractice(emptyRoot,{api:()=>{throw Error('Empty list must not draw');}}).sync();
+    expect(emptyRoot.textContent).toContain('还没有保存的本地训练。');
+    expect(emptyRoot.textContent).not.toContain('没有符合筛选的预设。');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});

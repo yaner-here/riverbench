@@ -122,6 +122,12 @@ ${PRACTICE_STATS_CSS}
 .rw-p-shelf-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:3px}
 .rw-p-shelf .rw-p-shelf-tabs button,.rw-p-shelf .rw-p-shelf-body button{white-space:normal;overflow-wrap:anywhere}
 .rw-p-shelf-body{display:grid;min-width:0;gap:4px}.rw-p-shelf-body p{margin:0}.rw-p-shelf-body .rw-p-shelf-create{justify-self:center}
+.rw-p-shelf-filters,.rw-p-shelf-results{display:grid;gap:4px;min-width:0}
+.rw-p-shelf-filters label{display:grid;gap:3px;min-width:0}
+.rw-p-shelf-filters :is(input,select){display:block;width:100%;min-width:0;box-sizing:border-box}
+.rw-p-shelf-filters button{justify-self:start}
+.rw-p-shelf-results{max-block-size:17rem;overflow:auto;scroll-padding-block:4px;padding:3px}
+@media(max-width:650px){.rw-p-shelf-filters :is(input,select,button),.rw-p-shelf-results button{min-height:44px}}
 .rw-p-arena{display:grid;grid-template-rows:1fr;gap:12px;width:min(784px,100%);margin:0 auto;padding:14px 16px;background:#121212;border:1px solid #303030;border-radius:10px;min-height:643px;scroll-margin-top:54px}
 .rw-p-config,.rw-p-stage{min-width:0}
 .rw-p-arena[data-trainer-state=playing]{grid-template-columns:44px minmax(0,1fr)}
@@ -1015,6 +1021,7 @@ function drillSnapshot({tags,...recipe}){return structuredClone(recipe);}
 export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key],trainingRoll=rollPracticeRng}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
+  let shelfQuery='',shelfTag='';
   let activeSettings=false,trainerDecisionFocus=null,trainerFeedbackFocus=null;
   let run=null,streetPreference=false,showRng=readPracticeRng(),trainerBoard='',trainerHero='';
   let sessionStreet='all',sessionDate='all',sessionSort='recent',sessionScore='all',sessionPage=0,ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
@@ -1148,12 +1155,57 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const shelf=e('section',null,'rw-p-shelf');shelf.setAttribute('aria-label','训练预设');
     const tabs=e('div',null,'rw-p-shelf-tabs');
     for(const [id,label] of [['personal','My Drills']]){
-      const tab=btn(label,()=>{shelfTab=id;render();});tab.setAttribute('aria-pressed',String(shelfTab===id));tabs.append(tab);
+      const control=label;
+      const tab=btn(label,()=>{
+        if(shelfTab===id)return;
+        shelfTab=id;render();root.querySelector('[aria-label="'+control+'"]')?.focus?.();
+      });
+      tab.setAttribute('aria-label',control);
+      tab.setAttribute('aria-pressed',String(shelfTab===id));tabs.append(tab);
     }
     const choices=e('div',null,'rw-p-shelf-body');
     {
-      if(presets.length)for(const p of presets){const load=btn(p.name,()=>usePreset(p));load.setAttribute('aria-pressed',String(sameDrill(preset,p)));choices.append(load);}
-      else choices.append(e('p','还没有保存的本地训练。','rw-p-note'));
+      const records=presets.filter(p=>typeof p?.name==='string'&&p.name.trim()).map(p=>({p,tags:drillTags(p)}));
+      if(records.length){
+        const tagOptions=new Map();
+        for(const {tags} of records)for(const label of tags){
+          const key=drillTagKey(label);
+          if(!tagOptions.has(key))tagOptions.set(key,label);
+        }
+        if(!tagOptions.has(shelfTag))shelfTag='';
+        const filters=e('div',null,'rw-p-shelf-filters');
+        const search=e('input');search.type='search';search.value=shelfQuery;search.maxLength=80;
+        search.autocomplete='off';search.spellcheck=false;
+        search.setAttribute('aria-label','搜索训练预设');search.setAttribute('aria-controls','rw-trainer-presets');
+        const status=e('p',null,'rw-p-note');status.setAttribute('role','status');status.setAttribute('aria-atomic','true');
+        const results=e('div',null,'rw-p-shelf-results');results.id='rw-trainer-presets';
+        results.setAttribute('role','group');results.setAttribute('aria-label','匹配训练预设');
+        const tag=option([['','全部标签'],...[...tagOptions].sort(([,a],[,b])=>a.localeCompare(b))],shelfTag,v=>{
+          shelfTag=v;populate();
+        },'训练预设标签');
+        tag.setAttribute('aria-controls','rw-trainer-presets');
+        const clear=btn('清除预设筛选',()=>{
+          shelfQuery=shelfTag='';search.value=tag.value='';populate();search.focus();
+        });
+        function populate(){
+          const term=drillTagKey(shelfQuery.trim());
+          const matches=records.filter(({p,tags})=>(!shelfTag||tags.some(t=>drillTagKey(t)===shelfTag))
+            &&(!term||drillTagKey(p.name).includes(term)||tags.some(t=>drillTagKey(t).includes(term))));
+          const loadedHidden=preset&&records.some(({p})=>sameDrill(p,preset))&&!matches.some(({p})=>sameDrill(p,preset));
+          status.textContent='匹配 '+matches.length+' / '+records.length+' 个预设。'
+            +(loadedHidden?'当前已加载的预设仍在使用。':'');
+          results.replaceChildren(...(matches.length?matches.map(({p})=>{
+            const load=btn(p.name,()=>{trainerPresetFocus='start';usePreset(p);});
+            load.setAttribute('aria-pressed',String(sameDrill(preset,p)));return load;
+          }):[e('p','没有符合筛选的预设。','rw-p-note')]));
+          clear.disabled=!shelfQuery&&!shelfTag;
+        }
+        search.oninput=()=>{shelfQuery=search.value;populate();};
+        filters.append(wrap('按名称或标签搜索',search));
+        if(tagOptions.size)filters.append(wrap('标签',tag));
+        filters.append(clear);
+        choices.append(filters,status,results);populate();
+      }else choices.append(e('p','还没有保存的本地训练。','rw-p-note'));
       choices.append(btn('创建自定义训练',()=>navigate('presets'),'rw-p-shelf-create'));
     }
     shelf.append(e('h3','训练预设'),tabs,choices);return shelf;
