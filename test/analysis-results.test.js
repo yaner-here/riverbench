@@ -81,7 +81,7 @@ test('chart has a stable zero baseline for flat, negative, and mixed signed tota
 
 test('only Analyze actual mode mounts the chart linked to the explanation and existing table',async()=>{
   const js=await Bun.file('public/app.js').text();
-  expect(js).toContain("...(actual?[renderActualResultChart(actualRows)]:[]),details");
+  expect(js).toContain("...(actual?[renderActualResultChart(actualRows,row=>openResultHand(row,'analysisActualPointReplay'))]:[]),details");
   expect(js).toContain("'aria-describedby':'analysisActualChartNote analysisActualChartTotal'");
   expect(js).toContain("details.setAttribute('aria-describedby','analysisActualChartNote')");
   expect(js).toContain('至少需要 2 手已核实结算');
@@ -148,4 +148,41 @@ test('Results replay aligns browser history with the actual view and does not st
   analysis.data={hands:[{id:hand.id}]};
   runRestore('popstate',history,analysis,entries,replaySteps,()=>({}));
   expect(analysis.resultJump).toBeNull();
+});
+
+test('chart point replay is limited to verified indices and shares the exact Results return path',async()=>{
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain('const coordinates=segments.flat()');
+  expect(js).toContain('const options=points.map(({index},i)=>');
+  expect(js).toContain('if(point)openHand(rows[point.index-1]);');
+  expect(js).toContain('resultActualPoint=point.index');
+  expect(js).toContain('points.findIndex(x=>x.index===resultActualPoint)');
+  expect(js).toContain("resultFilterKey=filterKey;resultActualPoint=null");
+  expect(js).toContain("row=>openResultHand(row,'analysisActualPointReplay')");
+  expect(js).toContain("((sameScope?$('#'+resultJump.rowId):null)??$('#analysisResultMode-'+resultMode))?.focus()");
+  const {points,plot}=analysisActualResultSeries(analysisActualResultRows(hands));
+  expect(points.map(p=>p.index)).toEqual([1,2,5]);
+  expect(plot.segments.flat()).toHaveLength(points.length);
+});
+
+test('selecting a verified chart point displays that hand and replay callback receives the exact source row',async()=>{
+  const js=await Bun.file('public/app.js').text();
+  const snip=js.slice(js.indexOf('function renderActualResultChart('),js.indexOf('function renderAnalysis(){'));
+  const node=(tag,text='',cls)=>({tag,textContent:text,cls,children:[],attrs:{},append(...items){this.children.push(...items)},setAttribute(k,v){this.attrs[k]=v}});
+  const flex=(cls,...items)=>{const view=node('div','',cls);view.append(...items);return view;};
+  const btn=(label,onclick)=>({...node('button',label),onclick});
+  const document={createElementNS:(_ns,tag)=>node(tag)};
+  const render=Function('analysisActualResultSeries','document','e','flex','btn','bb',
+    `let resultActualPoint=null; ${snip}; return renderActualResultChart`)(analysisActualResultSeries,document,node,flex,btn,n=>n+' BB');
+  const rows=analysisActualResultRows(hands),replayed=[];
+  const chart=render(rows,row=>replayed.push(row));
+  const [label,select,open]=chart.children[4].children;
+  expect(label.htmlFor).toBe(select.id);
+  expect(select.children.map(x=>x.textContent)).toEqual(['第 1 手 · #actual-only','第 2 手 · #zero-both','第 5 手 · #down']);
+  expect(chart.children[5].textContent).toBe('第 5 手 · 本手 -5 BB · 累计 0 BB');
+  select.value='1';select.onchange();open.onclick();
+  expect(chart.children[5].textContent).toBe('第 2 手 · 本手 0 BB · 累计 5 BB');
+  expect(chart.children[3].children.at(-1).attrs.cx).toBe('220');
+  expect(replayed).toEqual([rows[1]]);
+  expect(render(rows,()=>{}).children[4].children[1].value).toBe('1');
 });

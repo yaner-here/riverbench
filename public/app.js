@@ -1746,7 +1746,7 @@ const analysisImport=mountAnalysisImport({
 });
 let uploadView='uploads',reportFocus='preflop',reportLayout='general',resultMode='actual';
 const reportDecisions=createAnalysisReportDecisionList();
-let resultPages={actual:1,model:1},resultBatch=null,resultFilterKey=null;
+let resultPages={actual:1,model:1},resultBatch=null,resultFilterKey=null,resultActualPoint=null;
 $$('[data-analysis]').forEach(x=>x.onclick=()=>page('analyze',x.dataset.analysis));
 function annotateParse(raw){
   return {...raw,hands:raw.hands.map(h=>({...h,analysis:{status:'ungraded',streetActions:Object.fromEntries(streets.map(([key])=>[key,h.actions.filter(a=>a.street===key&&a.player===h.hero&&['raise','check','call','bet','fold'].includes(a.type)).map(x=>x.type)]))}}))};
@@ -1829,14 +1829,14 @@ function returnToAnalysisStats(key){
   const target=$$('#analysisRows [data-analysis-group-key]').find(button=>button.dataset.analysisGroupKey===key)??$('#analyzeTitle');
   target.focus();
 }
-function renderActualResultChart(rows){
+function renderActualResultChart(rows,openHand){
   const {points,plot}=analysisActualResultSeries(rows);
   const chart=flex('analysis-actual-chart',e('h3','累计实际净额（BB）'));
   if(!plot){
     chart.append(e('p','至少需要 2 手已核实结算才能绘制曲线；当前 '+points.length+' 手。','muted'));
     return chart;
   }
-  const note=e('p',`按牌谱导入顺序累计 ${points.length} / ${rows.length} 手已核实结算；横轴是筛选后手牌的导入序号，不是日期。遇结算未知会断线，不当作零。明细见下表。`,'muted');
+  const note=e('p',`按牌谱导入顺序累计 ${points.length} / ${rows.length} 手已核实结算；横轴是筛选后手牌的导入序号，不是日期。遇结算未知会断线，不当作零。可选择已核实的点回看原手牌。`,'muted');
   note.id='analysisActualChartNote';
   const status=e('p',`首手累计 ${bb(points[0].subtotal)} · 最终累计 ${bb(points.at(-1).subtotal)}`,'analysis-actual-chart-total');
   status.id='analysisActualChartTotal';
@@ -1867,7 +1867,35 @@ function renderActualResultChart(rows){
       svg.append(svgEl('circle',{cx,cy,r:4,class:'analysis-actual-point'}));
     }
   }
-  chart.append(note,status,svg);
+  const coordinates=segments.flat();
+  const label=e('label','查看已核实的结算点');
+  const picker=e('select');
+  picker.id='analysisActualPoint';
+  label.htmlFor=picker.id;
+  const selected=e('p',null,'analysis-actual-point-detail');
+  selected.setAttribute('aria-live','polite');
+  const highlight=svgEl('circle',{r:6,class:'analysis-actual-selected-point'});
+  svg.append(highlight);
+  const options=points.map(({index},i)=>{
+    const row=rows[index-1], option=e('option',`第 ${index} 手 · #${row.id}`);
+    option.value=String(i);return option;
+  });
+  picker.append(...options);
+  const open=btn('回放所选手牌',()=>{
+    const point=points[Number(picker.value)];
+    if(point)openHand(rows[point.index-1]);
+  });
+  open.id='analysisActualPointReplay';
+  function updatePoint(){
+    const i=Number(picker.value), point=points[i], row=rows[point.index-1], [cx,cy]=coordinates[i];
+    resultActualPoint=point.index;
+    highlight.setAttribute('cx',String(cx));highlight.setAttribute('cy',String(cy));
+    selected.textContent=`第 ${point.index} 手 · 本手 ${bb(row.value)} · 累计 ${bb(point.subtotal)}`;
+  }
+  let current=points.findIndex(x=>x.index===resultActualPoint);
+  if(current<0)current=points.length-1;
+  picker.value=String(current);picker.onchange=updatePoint;updatePoint();
+  chart.append(note,status,svg,flex('analysis-actual-point-control',label,picker,open),selected);
   return chart;
 }
 
@@ -2004,7 +2032,7 @@ function renderAnalysis(){
   if(analysis.tab==='results'){
     const filterKey=JSON.stringify(analysisFilters);
     if(resultBatch!==analysis.data||resultFilterKey!==filterKey){
-      resultPages={actual:1,model:1};resultBatch=analysis.data;resultFilterKey=filterKey;
+      resultPages={actual:1,model:1};resultBatch=analysis.data;resultFilterKey=filterKey;resultActualPoint=null;
     }
     const summary=summarizeAnalysisResults(filtered),actual=resultMode==='actual';
     const coverage=analysisResultCoverage(summary);
@@ -2041,24 +2069,26 @@ function renderAnalysis(){
       const count=actual?coverage.matched:samples;
       const actualRows=actual?analysisActualResultRows(filtered):[];
       const {page:current,pages,start,end}=analysisResultPage(count,resultPages[resultMode]);
+      const openResultHand=(row,rowId)=>{
+        const exact=!actual&&Number.isInteger(row.step);
+        const source=filtered.find(h=>h.id===row.id);
+        if(!source)return;
+        const marker=modern?crypto.randomUUID():null;
+        analysis.resultJump={handId:row.id,rowId,mode:resultMode,page:current,batch:analysis.data,filterKey,
+          previous:analysis.active,exact,step:exact?row.step:null,historyMarker:marker};
+        if(marker){
+          analysisResultReplayHistory.set(marker,analysis.resultJump);
+          if(analysisResultReplayHistory.size>50)analysisResultReplayHistory.delete(analysisResultReplayHistory.keys().next().value);
+        }
+        analysis.active=row.id;
+        if(exact)analysisReplaySteps.set(source,row.step);
+        page('analyze','hands','result-drilldown');
+        ($('#analysisDetailTitle')??$('#analysisReturnToResults'))?.focus();
+      };
       const openHand=(row,index)=>{
         const rowId='analysisResultRow-'+resultMode+'-'+index;
         const exact=!actual&&Number.isInteger(row.step);
-        const button=btn('#'+row.id,()=>{
-          const source=filtered.find(h=>h.id===row.id);
-          if(!source)return;
-          const marker=modern?crypto.randomUUID():null;
-          analysis.resultJump={handId:row.id,rowId,mode:resultMode,page:current,batch:analysis.data,filterKey,
-            previous:analysis.active,exact,step:exact?row.step:null,historyMarker:marker};
-          if(marker){
-            analysisResultReplayHistory.set(marker,analysis.resultJump);
-            if(analysisResultReplayHistory.size>50)analysisResultReplayHistory.delete(analysisResultReplayHistory.keys().next().value);
-          }
-          analysis.active=row.id;
-          if(exact)analysisReplaySteps.set(source,row.step);
-          page('analyze','hands','result-drilldown');
-          ($('#analysisDetailTitle')??$('#analysisReturnToResults'))?.focus();
-        });
+        const button=btn('#'+row.id,()=>openResultHand(row,rowId));
         button.id=rowId;
         button.setAttribute('aria-label',exact
           ?'回放决策：#'+row.id+' · '+(streetLabel[row.street]??'')+' · '+(actionWord[row.action]??row.action??'')
@@ -2089,7 +2119,7 @@ function renderAnalysis(){
       pagination.setAttribute('role','group');pagination.setAttribute('aria-label','结果分页');
       view.append(
         e('p',actual?'按当前筛选后的牌谱原顺序排列，不按日期推断。累计只加可核实净额；未知留空，未做全下权益调整。':'按命中手牌的全部已评分决策计算，损失从高到低排列。与实际盈亏无关，同一手可含多次决策。','muted'),
-        ...(actual?[renderActualResultChart(actualRows)]:[]),details,...(pages>1?[pagination]:[]));
+        ...(actual?[renderActualResultChart(actualRows,row=>openResultHand(row,'analysisActualPointReplay'))]:[]),details,...(pages>1?[pagination]:[]));
     }
     if(!$('#analyzeRun').disabled&&summary.count)view.prepend(metrics);
     replace('#analysisRows',tabs,scope,view);replace('#analysisDetail');return;

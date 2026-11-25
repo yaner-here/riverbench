@@ -546,6 +546,11 @@
 .analysis-actual-chart svg .analysis-actual-line{stroke:var(--mint);fill:none;stroke-width:2;vector-effect:non-scaling-stroke}
 .analysis-actual-chart svg .analysis-actual-point{fill:var(--mint)}
 .analysis-actual-chart-total{font-variant-numeric:tabular-nums}
+.analysis-actual-chart svg .analysis-actual-selected-point{fill:var(--panel);stroke:var(--mint);stroke-width:2;vector-effect:non-scaling-stroke;pointer-events:none}
+.analysis-actual-point-control{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+.analysis-actual-point-control select{max-width:100%;min-width:0}
+.analysis-actual-point-control :is(select,button){min-height:44px}
+.analysis-actual-point-detail{font-variant-numeric:tabular-nums}
 .analysis-results-totals{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .analysis-results-totals>div{display:grid;padding:8px;gap:5px}
 .analysis-results-totals span{font-size:12px;color:var(--muted)}
