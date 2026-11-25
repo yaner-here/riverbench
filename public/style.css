@@ -779,3 +779,8 @@ span.rw-board-picker-face{border-radius:3px;padding:1px 4px}
 .analysis-replay-coverage li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 0}
 .analysis-replay-coverage li+li{border-top:1px solid var(--border,#323a43)}
 .analysis-replay-coverage li button{min-height:44px;max-width:100%;margin-inline-start:auto;white-space:normal}
+
+.study-week-history ul{list-style:none;margin:4px 0;padding:0}
+.study-week-history li{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:6px 0}
+.study-week-history li+li{border-top:1px solid var(--border)}
+.study-week-history summary{min-height:44px;align-content:center}

@@ -1361,19 +1361,48 @@ function renderLocalPlans(pane){
   redraw();
 }
 const spotAnswerKey='rw-v1-spot-answer';
-function appendLocalSpotQuiz(card,week,recipe,combo){
-  const promptId=['v1',week,recipe.board,combo].join('|');
-  const choices=['过牌','下注 '+recipe.bet+' BB'];
-  const validChoice=value=>value===0||value===1;
-  let submitted=null,selected=null,pending=false,revealed=false;
-  function readChoice(){
+const spotWeekMillis=604800000;
+const spotHistoryWeeks=52;
+const spotSamples=[['As Kd 7c 4h 2s','AhJh'],['Ac Kh 7d 5s 3c','7s7h'],['Ad Qs 7h 4d 2c','QhQc']];
+const spotPromptId=(week,board,combo)=>['v1',week,board,combo].join('|');
+const spotWeekAnswerKey=week=>spotAnswerKey+':'+week;
+function readLocalSpotChoice(week,board,combo){
+  const prompt=spotPromptId(week,board,combo);
+  for(const key of [spotWeekAnswerKey(week),spotAnswerKey]){
     try{
-      const saved=JSON.parse(localStorage.getItem(spotAnswerKey));
-      if(saved?.prompt===promptId&&validChoice(saved.choice))return saved.choice;
+      const saved=JSON.parse(localStorage.getItem(key));
+      if(saved?.prompt===prompt&&(saved.choice===0||saved.choice===1))return saved.choice;
     }catch{}
-    return null;
   }
-  submitted=selected=readChoice();
+  return null;
+}
+
+function appendLocalSpotHistory(card,week){
+  const history=e('details',null,'study-week-details study-week-history'),list=e('ul');
+  let count=0;
+  for(let offset=1;offset<=spotHistoryWeeks&&offset<=week;offset++){
+    const past=week-offset,[board,combo]=spotSamples[past%spotSamples.length];
+    const choice=readLocalSpotChoice(past,board,combo);
+    if(choice===null)continue;
+    const date=e('time',new Date(past*spotWeekMillis).toISOString().slice(0,10));
+    date.setAttribute('datetime',date.textContent);
+    const row=e('li');
+    row.append(date,flex('study-week-holding',e('span','公共牌'),cardRow(board.split(' '))),
+      flex('study-week-holding',e('span','底牌'),cardRow([combo.slice(0,2),combo.slice(2)])),
+      e('span',choice===0?'已选：过牌':'已选：下注 15 BB'));
+    list.append(row);count++;
+  }
+  history.append(e('summary','往期作答 · '+count+' 条'),
+    e('p','仅显示本浏览器过去 52 周实际提交的选择，按题目开始日期（UTC）排序。未提交的周不列出。','muted'),
+    count?list:e('p','没有往期作答。','muted'));
+  card.append(history);
+}
+
+function appendLocalSpotQuiz(card,week,recipe,combo){
+  const promptId=spotPromptId(week,recipe.board,combo);
+  const choices=['过牌','下注 '+recipe.bet+' BB'];
+  const readChoice=()=>readLocalSpotChoice(week,recipe.board,combo);
+  let submitted=readChoice(),selected=submitted,pending=false,revealed=false;
   const quiz=e('section',null,'study-week-quiz'), title=e('h4','本周作答');
   title.id='study-week-quiz-title';quiz.setAttribute('aria-labelledby',title.id);
   const actions=flex('study-week-actions');actions.setAttribute('role','group');
@@ -1391,7 +1420,7 @@ function appendLocalSpotQuiz(card,week,recipe,combo){
     if(earlier!==null){
       submitted=selected=earlier;note.textContent='已保留此前在本机提交的选择。';redraw();reveal.focus();return;
     }
-    if(!writeStudyProgress(spotAnswerKey,{prompt:promptId,choice:selected})){
+    if(!writeStudyProgress(spotWeekAnswerKey(week),{prompt:promptId,choice:selected})){
       note.textContent='无法保存本周选择。请检查浏览器的本地存储权限。';return;
     }
     submitted=selected;note.textContent='选择已在本机保存。';redraw();reveal.focus();
@@ -1431,9 +1460,8 @@ function appendLocalSpotQuiz(card,week,recipe,combo){
   redraw();card.append(quiz);
 }
 function renderLocalSpot(pane){
-  const week=Math.floor(Date.now()/604800000);
-  const samples=[['As Kd 7c 4h 2s','AhJh'],['Ac Kh 7d 5s 3c','7s7h'],['Ad Qs 7h 4d 2c','QhQc']];
-  const [board,combo]=samples[week%samples.length];
+  const week=Math.floor(Date.now()/spotWeekMillis);
+  const [board,combo]=spotSamples[week%spotSamples.length];
   const recipe={street:'river',board,pot:20,stack:100,bet:15,iterations:1600,position:'BTN',
     oop:'AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs',ip:'AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs',lock:null};
   const card=e('article',null,'study-week-card');
@@ -1484,7 +1512,8 @@ function renderLocalSpot(pane){
     aria(mark,completed);mark.textContent=completed?'取消复盘标记':'标为已复盘';
     status.textContent=completed?'本周已标为复盘。':'本周尚未标为复盘。';
   }
-  redraw();card.append(flex('study-week-actions',open,mark),launchStatus,status);pane.append(card);
+  redraw();card.append(flex('study-week-actions',open,mark),launchStatus,status);
+  appendLocalSpotHistory(card,week);pane.append(card);
 }
 const coachingKey='rw-v1-coaching-progress';
 const localCoaching=[

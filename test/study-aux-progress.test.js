@@ -155,7 +155,8 @@ test('weekly spot preserves research until an exact root solve succeeds and retr
 });
 
 const weeklyAnswer='rw-v1-spot-answer';
-const fixedWeek=n=>({now:()=>n*604800000});
+const weeklyAnswerFor=week=>weeklyAnswer+':'+week;
+const fixedWeek=n=>class extends Date{static now(){return n*604800000;}};
 const pct=x=>(x*100).toFixed(1)+'%';
 const bb=x=>x.toFixed(3)+' BB';
 
@@ -173,7 +174,7 @@ test('each rotating local quiz reveals the same reachable exact combo as the rea
     submit.click();expect(reveal.focused).toBe(true);
     expect(root.textContent).toContain('已提交：下注 15 BB');expect(calls).toEqual([]);
     named(root,'过牌').click();
-    expect(JSON.parse(t.storage.get(weeklyAnswer)).choice).toBe(1);
+    expect(JSON.parse(t.storage.get(weeklyAnswerFor(week))).choice).toBe(1);
     await reveal.onclick();
     expect(calls).toHaveLength(1);expect(calls[0][0]).toBe('solve');
     const decision=solve(calls[0][1]).nodes[0].hands.find(h=>h.combo===combo);
@@ -185,7 +186,7 @@ test('each rotating local quiz reveals the same reachable exact combo as the rea
     const restored=t.e('main');t.renderLocalSpot(restored);
     expect(restored.textContent).toContain('已提交：下注 15 BB');
     expect(restored.textContent).not.toContain('模型揭晓');expect(calls).toHaveLength(1);
-    const next=mount({[weeklyAnswer]:JSON.parse(t.storage.get(weeklyAnswer))},{Date:fixedWeek(week+1)}), fresh=next.e('main');
+    const next=mount({[weeklyAnswerFor(week)]:JSON.parse(t.storage.get(weeklyAnswerFor(week)))},{Date:fixedWeek(week+1)}), fresh=next.e('main');
     next.renderLocalSpot(fresh);expect(named(fresh,'揭晓模型结果').hidden).toBe(true);
   }
 });
@@ -246,4 +247,39 @@ test('a plan can reopen an allowlisted workspace without marking the task comple
   find(fresh,n=>n.attrs['aria-label']==='编辑计划打开的页面').value='';
   fresh.querySelector('.study-plan-editor').onsubmit(event);
   expect(find(fresh,n=>n.tag==='a')).toBeUndefined();
+});
+
+
+test('weekly answers survive across rollovers, show only valid prior choices, and preserve a legacy submission',()=>{
+  const first={prompt:'v1|300|As Kd 7c 4h 2s|AhJh',choice:0};
+  const initial={
+    [weeklyAnswer]:first,
+    [weeklyAnswerFor(299)]:{prompt:'v1|299|Ad Qs 7h 4d 2c|QhQc',choice:7},
+    [weeklyAnswerFor(298)]:{prompt:'v1|298|As Kd 7c 4h 2s|AhJh',choice:1}, // mismatched actual deal
+    [weeklyAnswerFor(302)]:{prompt:'v1|302|Ad Qs 7h 4d 2c|QhQc',choice:0}, // future
+  };
+  const old=mount(initial,{Date:fixedWeek(300)}), oldRoot=old.e('main');old.renderLocalSpot(oldRoot);
+  expect(oldRoot.textContent).toContain('已提交：过牌');
+  expect(oldRoot.textContent).toContain('往期作答 · 0 条');
+
+  const t=mount(initial,{Date:fixedWeek(301)}),root=t.e('main');t.renderLocalSpot(root);
+  expect(root.textContent).toContain('往期作答 · 1 条');
+  expect(root.textContent).toContain('已选：过牌');
+  expect(root.textContent).not.toContain('已提交：');
+  named(root,'下注 15 BB').click();named(root,'提交本周选择').click();
+  expect(JSON.parse(t.storage.get(weeklyAnswer))).toEqual(first);
+  expect(JSON.parse(t.storage.get(weeklyAnswerFor(301))).choice).toBe(1);
+  expect(root.textContent).toContain('往期作答 · 1 条');
+
+  const next=mount(Object.fromEntries([...t.storage].map(([key,value])=>[key,JSON.parse(value)])),{Date:fixedWeek(302)});
+  const nextRoot=next.e('main');next.renderLocalSpot(nextRoot);
+  const history=find(nextRoot,n=>n.className==='study-week-details study-week-history');
+  expect(history.textContent).toContain('往期作答 · 2 条');
+  const rows=find(history,n=>n.tag==='ul').children;
+  expect(rows[0].textContent).toContain('Ac Kh 7d 5s 3c');
+  expect(rows[0].textContent).toContain('7s 7h');
+  expect(rows[0].textContent).toContain('已选：下注 15 BB');
+  expect(rows[1].textContent).toContain('已选：过牌');
+  expect(rows[0].children[0].attrs.datetime>rows[1].children[0].attrs.datetime).toBe(true);
+  expect(history.textContent).not.toContain('模型揭晓');
 });
