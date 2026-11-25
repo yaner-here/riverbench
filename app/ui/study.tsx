@@ -49,7 +49,7 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
             <div class="settings-grid grid min-w-0">
               <label>
                 公共牌（填到要浏览的街道）
-                <input name="board" defaultValue="As Kd 7c 4h 2s" required />
+                <input name="board" defaultValue="As Kd 7c 4h 2s" />
               </label>
               <label>
                 起始位置

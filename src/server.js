@@ -15,7 +15,7 @@ const legacyClientAssets=new Set([
   'guide-content.ts','practice/practice.js','settings-hotkeys.ts',
   'analyze/analysis-stats.js','analyze/hand-replay.ts','analyze/analysis-uploads.ts','analyze/review-notes.js',
   'study/flop-study.ts','study/tree-study.ts','study/turn-study.js','study/study-table.js',
-  'study/classic-config.ts','study/saved-config.ts','study/compare-ev.ts','study/range-export.ts',
+  'study/classic-config.ts','study/board-picker.ts','study/saved-config.ts','study/compare-ev.ts','study/range-export.ts',
 ].map(path=>'/assets/app/client/'+path));
 const cached=createSolveCache(process.env.GTO_DB||join(import.meta.dir,'../research.sqlite'));
 const json=(obj,n=200)=>Response.json(obj,{status:n,headers:{'Cache-Control':'no-store'}});

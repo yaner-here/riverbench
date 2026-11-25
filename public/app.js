@@ -7,6 +7,7 @@ import {analysisUploadStatuses,analysisRescorePairs,fingerprintAnalysisInput,cre
 import {handsCursor,createHandsColumnScroll,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {bindStudyViewKeys,classicStudyView,classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,localReportTextures,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
+import {mountStudyBoardPicker} from '/assets/app/client/study/board-picker.ts';
 import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
 import {compareClassicComboEV,formatClassicDelta} from '/assets/app/client/study/compare-ev.ts';
 import {classicRangeExport,copyClassicRange} from '/assets/app/client/study/range-export.ts';
@@ -437,6 +438,9 @@ const studyInputChanged=()=>{
 };
 solver.addEventListener('input',studyInputChanged);
 solver.addEventListener('change',studyInputChanged);
+mountStudyBoardPicker(solver.elements.board,fromCards,()=>{
+  const [,name,minimum]=streets.find(([id])=>id===study.street);return {name,minimum};
+});
 solver.onsubmit=ev=>{ev.preventDefault();study.route={};study.terminal='';loadStudy(null,{keepApplied:true});};
 $('#resetScenario').onclick=()=>{for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;study.route={};study.chosen=null;study.terminal='';loadStudy();};
 $$('[data-study]').forEach(x=>x.onclick=()=>{
