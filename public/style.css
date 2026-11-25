@@ -728,3 +728,5 @@
   .study-plan-form > select, .study-plan-editor > select, .study-plan-link { min-height: 44px; }
   .study-plan-list > li:has(.study-plan-link) { flex-wrap: wrap; }
 }
+
+.analysis-replay-showdown{display:grid;gap:4px;min-width:0}.analysis-replay-showdown h3{margin:0}.analysis-replay-showdown strong{overflow-wrap:anywhere}

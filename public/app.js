@@ -4,7 +4,7 @@ import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisRiverRequestSnapshot,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,analysisRescorePairs,fingerprintAnalysisInput,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
-import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
+import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {bindStudyViewKeys,classicStudyView,classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,localReportTextures,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
@@ -2412,6 +2412,10 @@ function renderAnalysis(){
     else $('#analysisHandsCount')?.focus();
   });
   const currentBoard=flex('analysis-replay-board');
+  const shownCards=flex('analysis-replay-showdown');
+  shownCards.hidden=true;
+  shownCards.setAttribute('role','region');
+  shownCards.setAttribute('aria-label','实录摊牌底牌');
   const handoffStatus=e('p',null,'muted');handoffStatus.setAttribute('role','status');
   const handoff=flex('analysis-study-handoff',e('strong','研究节点恢复'),handoffStatus);
   const basisPanel=e('details');
@@ -2481,6 +2485,11 @@ function renderAnalysis(){
       if(handoffStatus.textContent!==message)handoffStatus.textContent=message;
       const cards=replayBoard(hand.board??[],action?.street);
       currentBoard.replaceChildren(cards.length?cardRow(cards):e('span','当前步骤无已发公共牌','muted'));
+      const reveals=recordedShowdownReveals(hand.actions,step);
+      shownCards.hidden=!reveals.length;
+      shownCards.replaceChildren(...(reveals.length?[e('h3','实录摊牌底牌'),
+        flex('analysis-replay-cards',...reveals.map(({player,cards})=>
+          flex('analysis-replay-card-group',e('strong',player),cardRow(cards))))]:[]));
     }});
   replay.append(returnToModelRow);
   const mark=renderAnalysisReviewToggle('标记待复盘',analysisReview.has(hand.id),()=>{
@@ -2501,7 +2510,7 @@ function renderAnalysis(){
     flex('analysis-replay-cards',
       flex('analysis-replay-card-group',e('strong','英雄底牌'),hand.hole?.length?cardRow(hand.hole):e('span','未记录','muted')),
       flex('analysis-replay-card-group',e('strong','当前步骤公共牌'),currentBoard)),
-    replay,renderAnalysisReviewNotes(analysisNotes,hand),expanded,handoff,
+    replay,shownCards,renderAnalysisReviewNotes(analysisNotes,hand),expanded,handoff,
     ...(a.status!=='graded'?rows:[]),
     ...hand.warnings.map(x=>e('p',x,'note')));
   detail.setAttribute('role','region');detail.setAttribute('aria-labelledby',detailTitle.id);

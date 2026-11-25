@@ -109,6 +109,16 @@ export function parseHistory(text, onAdmit) {
     if (!hand) return;
     if (unfinished) warn(hand, hand.start, '未找到 SUMMARY 段，记录可能被截断。');
     if (!hand.hero) warn(hand, hand.start, '未找到 Dealt to 行，不能标识 Hero。');
+    // Check against the final validated board and known hero cards. A later
+    // conflicting explicit reveal does not overwrite an earlier legal one.
+    const taken=new Set([...hand.board,...hand.hole]), revealed=new Set();
+    for(const action of hand.actions){
+      if(!action.shownCards)continue;
+      if(action.player===hand.hero||revealed.has(action.player)||action.shownCards.some(c=>taken.has(c))){
+        delete action.shownCards;continue;
+      }
+      revealed.add(action.player);action.shownCards.forEach(c=>taken.add(c));
+    }
     const start = hand.start;
     delete hand.start;
     // A header, stacks or a summary label alone cannot replace a replayable batch.
@@ -189,7 +199,13 @@ export function parseHistory(text, onAdmit) {
       if ((verb === 'checks' || verb === 'folds') && raw) {
         warn(hand, ln, '过牌或弃牌行动的文本格式无法识别。'); continue;
       }
-      hand.actions.push(event(street, player, actionType[verb], a ? amount(a[1]) : null, a?.[2] ? amount(a[2]) : null, allIn));
+      const action=event(street, player, actionType[verb], a ? amount(a[1]) : null, a?.[2] ? amount(a[2]) : null, allIn);
+      if(street==='showdown'&&verb==='shows'){
+        const token=raw.match(/^\[([^\]]+)\](?:\s+\([^()]*\))?$/);
+        const pair=token?parseCardText(token[1]):null;
+        if(pair?.length===2)action.shownCards=pair;
+      }
+      hand.actions.push(action);
     } else if (/^(?:Uncalled bet|Dealt to)\b/.test(line) || /: (?:posts|calls|bets|raises)\b/.test(line)) {
       warn(hand, ln, '以下类别的记录不支持此语法：发牌、退款或下注。');
     }

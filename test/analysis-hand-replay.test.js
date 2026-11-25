@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {parseHistory} from '../src/history.js';
 import {applyReplayArrowKeys,replayArrowKeysTarget} from '../app/client/settings-hotkeys.ts';
-import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '../app/client/analyze/hand-replay.ts';
+import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '../app/client/analyze/hand-replay.ts';
 import {analysisGroupHands,matchAnalysisHands,analysisFilterDefaults,summarizeAnalysisStats,sortAnalysisHands} from '../app/client/analyze/analysis-stats.js';
 
 class Control {
@@ -436,4 +436,40 @@ test('a source-index jump crosses display-only public-card milestones without co
   expect(replay.children[2].textContent).toContain('第 4 / 4 步');
   expect(replay.goToSourceStep('turn')).toBe(false);
   expect(current).toEqual([1,'river']);
+}));
+
+
+test('the explicit opponent showdown is available only at its recorded step and afterwards',()=>withDOM(()=>{
+  const {hands:[hand]}=parseHistory(`PokerStars Hand #450: Hold'em No Limit ($0.50/$1.00 USD)
+Dealt to Hero [As Kd]
+*** FLOP *** [7c 4h 2s]
+*** TURN *** [7c 4h 2s] [Jd]
+*** RIVER *** [7c 4h 2s Jd] [Ac]
+Villain: bets $3
+Hero: calls $3
+*** SHOW DOWN ***
+Mucked: mucks [2c 3s]
+Villain: shows [Ah Qc] (a pair of Aces)
+Duplicate: shows [Ah Kh]
+Hero: shows [As Kd]
+BoardConflict: shows [Ac Kc]
+Invalid: shows [2d 2d]
+Villain collected $12 from pot
+*** SUMMARY ***
+Board [7c 4h 2s Jd Ac]
+Seat 3: Unseen showed [6c 8c] and lost
+`);
+  const reveal=hand.actions.findIndex(x=>x.player==='Villain'&&x.type==='show');
+  const visible=[{player:'Villain',cards:['Ah','Qc']}];
+  expect(reveal).toBe(3);
+  expect(hand.actions.map(x=>x.shownCards).filter(Boolean)).toEqual([['Ah','Qc']]);
+  expect(recordedShowdownReveals(hand.actions,'turn')).toEqual([]);
+  expect(recordedShowdownReveals(hand.actions,reveal-1)).toEqual([]);
+  expect(recordedShowdownReveals(hand.actions,reveal)).toEqual(visible);
+  expect(recordedShowdownReveals(hand.actions,hand.actions.length-1)).toEqual(visible);
+  const observed=[];
+  const replay=renderRecordedReplay({actions:hand.actions,board:hand.board,initialStep:'turn',streetName:x=>x,actionName:x=>x,
+    onStep:step=>observed.push(recordedShowdownReveals(hand.actions,step))});
+  replay.goToSourceStep(reveal);replay.goToSourceStep(reveal-1);
+  expect(observed).toEqual([[],visible,[]]);
 }));

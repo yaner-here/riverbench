@@ -1,7 +1,7 @@
 import {currentReplayArrowKeys,replayArrowKeysChange} from '../settings-hotkeys.ts';
 
 type HandId = {id:string};
-type Action = {street:string; player:string; type:string; allIn?:boolean; amount?:number|null; to?:number|null};
+type Action = {street:string; player:string; type:string; allIn?:boolean; amount?:number|null; to?:number|null; shownCards?:readonly string[]};
 const boardStreets=['flop','turn','river'] as const;
 type BoardStreet=typeof boardStreets[number];
 export type ReplayPosition=number|BoardStreet;
@@ -47,6 +47,14 @@ export function recordedStep(actions:readonly Action[], requested:number){
 export function replayBoard(cards:readonly string[],street?:string){
   const count=street==='flop'?3:street==='turn'?4:street==='river'||street==='showdown'?5:0;
   return cards.slice(0,count);
+}
+
+/** Only explicit showdown reveals at or before the current source action. */
+export function recordedShowdownReveals(actions:readonly Action[],position:ReplayPosition){
+  if(typeof position!=='number'||!Number.isInteger(position)||position<0)return [];
+  return actions.slice(0,position+1).flatMap(action=>
+    action.street==='showdown'&&action.type==='show'&&action.shownCards?.length===2
+      ?[{player:action.player,cards:action.shownCards}]:[]);
 }
 
 /** Insert display-only milestones for known public cards on streets with no actions. */
