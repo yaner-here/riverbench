@@ -30,7 +30,7 @@ function mount(initial,{modern=false}={}){
     practiceTools:e('div'),returnLiveButton:e('button'),liveHistoryButton:e('button')};
   const location={pathname:'/study/coaching',hash:'#study/coaching'};
   const history={pushState(_state,_title,route){navPaths.push(route);location.pathname=route;},
-    replaceState(_state,_title,route){location.hash=route;},back(){navPaths.pop();location.pathname=navPaths.at(-1);
+    replaceState(_state,_title,route){if(route.startsWith('#'))location.hash=route;else {navPaths[navPaths.length-1]=route;location.pathname=route;}},back(){navPaths.pop();location.pathname=navPaths.at(-1);
       page(...location.pathname.split('/').filter(Boolean),'popstate');}};
   const $=selector=>{
     const key=selector.slice(1);
@@ -118,14 +118,14 @@ test.each([false,true])('direct return restores exact guide, source list and foc
   expect(back.parentElement.parentElement===t.$('#practice')).toBe(true);
   expect(back.focused).toBe(true);
   back.onclick();
-  expect(t.routes.at(-1)).toEqual(['study','coaching',modern?'popstate':'coaching-return']);
+  expect(t.routes.at(-1)).toEqual(['study','coaching','coaching-return']);
   expect(t.$('#coachingReturn')).toBeUndefined();
   expect(t.current.textContent).toContain('1 / 3');
   expect(button(t.current,'已收藏').attrs['aria-pressed']).toBe('true');
   expect(lookup(t.current,n=>n.attrs['aria-label']==='搜索本地指引').value).toBe(' CFR ');
   expect(lookup(t.current,n=>n.tag==='details').open).toBe(true);
   expect(button(t.current,'打开训练统计').focused).toBe(true);
-  if(modern)expect(t.navPaths).toEqual(['/study/coaching']);
+  if(modern)expect(t.location.pathname).toBe('/study/coaching');
 });
 test('a normal navigation away ends the workflow and subsequent visits do not reopen it',()=>{
   const t=mount(undefined,{modern:true}),root=t.renderPage();

@@ -162,7 +162,7 @@ function page(view,sub,source='interaction'){
 
   if(modern){
     const route=(view==='home'?'/play':'/'+view)+(sub?'/'+encodeURIComponent(sub):'');
-    if(source==='legacy-hash')history.replaceState(null,'',route);
+    if(source==='legacy-hash'||source==='coaching-return')history.replaceState(null,'',route);
     else if(['interaction','report-drilldown','result-drilldown','upload-drilldown','stats-drilldown','coaching-open'].includes(source)&&location.pathname!==route){
       const marker=source==='result-drilldown'?analysis.resultJump?.historyMarker:null;
       history.pushState(marker?{analysisResultReplay:marker}:null,'',route);
@@ -175,10 +175,9 @@ function page(view,sub,source='interaction'){
   }
   if(source==='coaching-open'&&coachingVisit.isActive()){
     const back=btn('返回原复盘指引',()=>{
-      // The guide opened this destination as a new history entry. Go back
-      // rather than adding a duplicate guide entry to browser history.
-      if(modern){back.disabled=true;history.back();}
-      else page('study','coaching','coaching-return');
+      // Restore within this document: a native traversal may reload the
+      // original shell and lose the in-memory guide selection.
+      page('study','coaching','coaching-return');
     },'coaching-return-button');
     back.id='coachingReturn';
     $('#'+view).prepend(flex('coaching-return-row',back));
