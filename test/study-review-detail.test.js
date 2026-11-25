@@ -242,4 +242,6 @@ test('Compare EV uses the selected physical combo and labels proxy versus CFR wi
   expect(result.children[2].textContent).toContain('不能计算差值');
   study.street='river';
   expect(render(node(hands))[1].children[1].textContent).toContain('河牌 CFR');
+  expect(render(node([hands[2]]))[1].children[2].textContent).toContain('没有到达组合');
+  expect(study.evCombo).toBe('');
 });

@@ -817,6 +817,7 @@ function showClassicEVCompare(n,chosen,metric,summary,actionNote){
   const shell=flex('study-combo-compare',heading,
     e('p',metric==='EV'?'当前河牌 CFR 模型，同一底牌、同一决策点。':'当前街道的教学代理 EV，同一底牌、同一决策点；不是 GTO 求解结果。','muted'));
   if(!study.chosen||!chosen.length||study.terminal){
+    study.evCombo='';
     shell.append(e('p',study.terminal?'当前行动线已结束，不能比较决策。':
       !study.chosen?'请先在策略矩阵选择一个牌型。':'当前牌型在此节点和筛选条件下没有到达组合。','muted'),back);
     return [summary,shell];
