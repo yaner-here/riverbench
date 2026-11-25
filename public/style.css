@@ -252,6 +252,11 @@
 }
 
 /* Classic Study: reference review sections follow Actions, with Blockers separate. */
+#detailBody .study-combo-compare {display:grid;gap:6px;min-width:0;overflow-wrap:anywhere}
+#detailBody .study-combo-compare select {width:100%;min-width:0;font-size:inherit}
+#detailBody .study-combo-compare-row {display:flex;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid var(--edge)}
+#detailBody .study-combo-compare-row dd {margin:0;white-space:nowrap;font-variant-numeric:tabular-nums}
+@media(max-width:520px){#detailBody :is([data-study-compare-entry],.study-combo-compare select,.study-combo-compare button){min-height:44px}}
 #detailBody .study-review-overview {
   display: flex;
   flex-direction: column;

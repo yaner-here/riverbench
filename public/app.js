@@ -8,6 +8,7 @@ import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
+import {compareClassicComboEV,formatClassicDelta} from '/assets/app/client/study/compare-ev.ts';
 import {createSavedStudyConfigs,resolveSavedStudyConfig} from '/assets/app/client/study/saved-config.ts';
 import {classicTableState} from '/assets/app/client/study/study-table.js';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
@@ -808,12 +809,56 @@ function showStudyTable(n){
   panel.append(board,flex('study-table-seats',...seats),metrics,e('p',notice,'muted'));
   return panel;
 }
+function showClassicEVCompare(n,chosen,metric,summary,actionNote){
+  const back=btn('返回组合表',()=>{
+    study.detail='table';renderStudy();($('#detailBody [data-study-compare-entry]')??$('#detailTabs [data-detail=table]'))?.focus();
+  });
+  const heading=e('h3','对比 EV · 单个组合');
+  const shell=flex('study-combo-compare',heading,
+    e('p',metric==='EV'?'当前河牌 CFR 模型，同一底牌、同一决策点。':'当前街道的教学代理 EV，同一底牌、同一决策点；不是 GTO 求解结果。','muted'));
+  if(!study.chosen||!chosen.length||study.terminal){
+    shell.append(e('p',study.terminal?'当前行动线已结束，不能比较决策。':
+      !study.chosen?'请先在策略矩阵选择一个牌型。':'当前牌型在此节点和筛选条件下没有到达组合。','muted'),back);
+    return [summary,shell];
+  }
+  const combo=e('select');
+  combo.setAttribute('aria-label','选择对比 EV 的精确组合');
+  const placeholder=e('option','选择精确组合');placeholder.value='';
+  combo.append(placeholder);
+  for(const value of chosen){
+    const option=e('option',value.combo);
+    option.value=value.combo;combo.append(option);
+  }
+  combo.value=chosen.some(h=>h.combo===study.evCombo)?study.evCombo:'';
+  const result=flex('study-combo-compare-result');
+  result.setAttribute('aria-live','polite');
+  const draw=()=>{
+    const selected=chosen.find(h=>h.combo===combo.value);
+    study.evCombo=selected?.combo??'';
+    if(!selected){
+      result.replaceChildren(e('p','请选择带具体花色的两张底牌；这里不把同类牌的均值当作组合 EV。','muted'));
+      return;
+    }
+    const {left,right,delta}=compareClassicComboEV(selected);
+    const rows=e('dl');
+    for(const [label,value] of [[n.actions[0],bb(left)],[n.actions[1],bb(right)],[n.actions[1]+' − '+n.actions[0],formatClassicDelta(delta)]]){
+      rows.append(flex('study-combo-compare-row',e('dt',label),e('dd',value)));
+    }
+    result.replaceChildren(cardRow(safeCards(selected.combo)),rows,
+      e('p',delta===null?'至少一个动作没有可用数值，不能计算差值。':'正值表示第二个动作的'+metric+'较高，负值表示第一个较高。保留三位小数，不是策略频率或跨街实际盈亏。','muted'));
+  };
+  combo.onchange=draw;
+  const label=e('label','精确组合');label.append(combo);
+  shell.append(label,result,back);draw();
+  return [summary,...(actionNote?[actionNote]:[]),shell];
+}
 function showDetail(n){
   const cfg=study.config, chosen=studyActionHands(n).filter(x=>!study.chosen||x.hand===study.chosen);
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
   const summary=studyNodeContext(n);
   const metric=study.street==='river'?'EV':'代理 EV';
   const actionNote=studyActionSelection(n).length?e('p','本方组合权重 = 动作前到达权重 × 所选动作频率之和。个体策略、EV 和摊牌权益仍采用原节点值，未重新求解。','muted'):null;
+  if(study.detail==='compare')return showClassicEVCompare(n,chosen,metric,summary,actionNote);
   if(study.detail==='equity')return [summary,...(actionNote?[actionNote]:[]),charts(chosen)];
   if(study.detail==='felt')return [showStudyTable(n)];
   if(study.detail==='table'){
@@ -822,6 +867,10 @@ function showDetail(n){
       cell?.focus();
     },'study-combo-return'):null;
     if(!chosen.length)return [summary,e('p','这个节点或牌型没有到达组合。','muted'),...(back?[back]:[])];
+    const compare=study.chosen&&!study.terminal?btn('对比 EV',()=>{
+      study.detail='compare';renderStudy();$('#detailBody select')?.focus();
+    }):null;
+    if(compare)compare.setAttribute('data-study-compare-entry','');
     const combos=flex('study-combo-table');
     combos.tabIndex=0;
     combos.setAttribute('role','region');
@@ -849,7 +898,7 @@ function showDetail(n){
       (used.disabled?fallback:used).focus({preventScroll:true});
     }
     redraw();
-    return [summary,...(actionNote?[actionNote]:[]),combos,...(lastPage?[paging]:[]),...(back?[back]:[])];
+    return [summary,...(actionNote?[actionNote]:[]),...(compare?[compare]:[]),combos,...(lastPage?[paging]:[]),...(back?[back]:[])];
   }
   const detailSection=(id,label)=>{
     const x=btn(label,()=>{study.subset=id;renderStudy();});
@@ -945,8 +994,9 @@ function renderStudy(){
   syncStudySidebar();
   renderRail();
   $$('[data-study]').forEach(x=>aria(x,x.dataset.study===study.tab));
-  $$('[data-detail]').forEach(x=>aria(x,x.dataset.detail===study.detail));
+  $$('[data-detail]').forEach(x=>aria(x,x.dataset.detail===(study.detail==='compare'?'table':study.detail)));
   const node=getNode(), mode=study.street==='river'?'河牌 CFR':'启发式 · 非 GTO';
+  if(study.evNode!==node){study.evNode=node;study.evCombo='';}
   if(study.selectedActions&&(study.selectedActions.node!==node||study.terminal))study.selectedActions=null;
   if(study.madeHand&&node&&!studyMadeBoard(study.street,study.config?.board))study.madeHand='';
   $('#provBadge').textContent=mode;

@@ -1,5 +1,6 @@
 import {expect,test} from 'bun:test';
 import {cards,score} from '../src/poker.js';
+import {compareClassicComboEV,formatClassicDelta} from '../app/client/study/compare-ev.ts';
 
 async function detail(study){
   const src=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
@@ -18,7 +19,7 @@ async function detail(study){
   const table=(headers,rows)=>({headers,rows,children:[]});
   let rerenders=0;
   const deps={study,cards,score,renderStudy:()=>{rerenders++;},$:selector=>study.focusTarget?.[selector]??null,$$:()=>[],e,flex,btn,table,aria:(x,v)=>x.setAttribute('aria-pressed',String(v)),safeCards:x=>x,cardRow:(x)=>x,
-    actionColor:{},freqBar:()=>{},tone:x=>x,pct:x=>Number.isFinite(x)?(x*100)+'%':'—',bb:x=>Number.isFinite(x)?x+' BB':'—',classicComboActions:()=>{}};
+    compareClassicComboEV,formatClassicDelta,actionColor:{},freqBar:()=>{},tone:x=>x,pct:x=>Number.isFinite(x)?(x*100)+'%':'—',bb:x=>Number.isFinite(x)?x+' BB':'—',classicComboActions:()=>{}};
   const render=new Function(...Object.keys(deps),code+';return {showDetail,studySuitHands,studySuitFrequency,studyActionHands,studyMadeBoard,studyMadeHands};')(...Object.values(deps));
   return {render:render.showDetail,match:render.studySuitHands,frequency:render.studySuitFrequency,actionHands:render.studyActionHands,madeBoard:render.studyMadeBoard,madeHands:render.studyMadeHands,getFocus:()=>focused,rerenders:()=>rerenders};
 }
@@ -52,7 +53,7 @@ test('Study Table and Equity distinguish selected empty sets from unavailable me
   const study={config:cfg,detail:'table',street:'preflop',chosen:'AKs'};
   const {render}=await detail(study);
   const d=node([h('AKs','AsKs',0),h('AA','AhAc',null)]);
-  const [,tableRegion]=render(d);
+  const tableRegion=render(d).find(x=>x.cls==='study-combo-table');
   expect(tableRegion.tabIndex).toBe(0);
   expect(tableRegion.attr['aria-label']).toContain('滚动');
   expect(tableRegion.children[0].rows).toEqual([['AsKs','75%','25%','—','2 BB','0%']]);
@@ -202,8 +203,8 @@ test('Study combo table pages every matching combo and resets page after changin
   expect(count.textContent).toBe('第 151–180 个，共 195 个组合');
   study.chosen='AA';
   const narrowed=render(d);
-  expect(narrowed).toHaveLength(2);
-  expect(narrowed[1].children[0].rows.map(row=>row[0])).toEqual(['AsAh']);
+  expect(narrowed.some(x=>x.cls==='study-combo-pagination')).toBe(false);
+  expect(narrowed.find(x=>x.cls==='study-combo-table').children[0].rows.map(row=>row[0])).toEqual(['AsAh']);
 });
 
 test('Study selected class table restores the chosen matrix cell even for an empty filtered class',async()=>{
@@ -217,4 +218,28 @@ test('Study selected class table restores the chosen matrix cell even for an emp
   result.at(-1).onclick();
   expect(focusCount).toBe(1);
   expect(study.chosen).toBe('AKs');
+});
+
+test('Compare EV uses the selected physical combo and labels proxy versus CFR without turning missing values into zero',async()=>{
+  const hands=[
+    {...h('AKs','AsKs',0.52,0.1),p:0.01,ev:[-1,2]},
+    {...h('AKs','AdKd',0.19,0.99),p:0.99,ev:[null,0]},
+    {...h('AQs','AsQs',0.8),ev:[0,12]},
+  ];
+  const study={config:cfg,detail:'table',street:'flop',chosen:'AKs',evCombo:''};
+  const {render}=await detail(study);
+  render(node(hands)).find(x=>x.attr?.['data-study-compare-entry']==='').onclick();
+  expect(study.detail).toBe('compare');
+  const [,view]=render(node(hands)), [,explain,label,result]=view.children, [chooser]=label.children;
+  expect(explain.textContent).toContain('不是 GTO 求解结果');
+  expect(chooser.children.map(x=>x.value)).toEqual(['','AsKs','AdKd']);
+  expect(result.children[0].textContent).toContain('不把同类牌的均值');
+  chooser.value='AsKs';chooser.onchange();
+  expect(result.children[1].children.map(row=>row.children[1].textContent)).toEqual(['-1 BB','2 BB','+3.000 BB']);
+  expect(study.evCombo).toBe('AsKs');
+  chooser.value='AdKd';chooser.onchange();
+  expect(result.children[1].children.map(row=>row.children[1].textContent)).toEqual(['—','0 BB','—']);
+  expect(result.children[2].textContent).toContain('不能计算差值');
+  study.street='river';
+  expect(render(node(hands))[1].children[1].textContent).toContain('河牌 CFR');
 });
