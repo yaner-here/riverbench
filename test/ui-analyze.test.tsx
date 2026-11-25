@@ -1,0 +1,603 @@
+/** @jsxImportSource remix/component */
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { RemixNode } from 'remix/component'
+import { renderToStream } from 'remix/component/server'
+
+import { AnalyzeFilterBar } from '../app/actions/analyze/public/analyze-filters.tsx'
+import {
+  HandsTableView,
+  ReportsView,
+  ResultsView,
+  StatsView,
+  UploadsView,
+} from '../app/actions/analyze/public/analyze-panels.tsx'
+import { HandReplayDrawer } from '../app/actions/analyze/public/analyze-replay-drawer.tsx'
+import {
+  DEFAULT_COLUMNS,
+  DEMO_BATCHES,
+  TAG_COLORS,
+  buildApiFilterPayload,
+  buildHandsCsv,
+  buildPracticeDeepLink,
+  buildStudyDeepLink,
+  createDefaultFilterState,
+  parseActionsByStreet,
+  parseCardPairs,
+  parseHandReplay,
+  type AnalysisBatchRow,
+  type GtoReportMetric,
+  type HandHistoryRow,
+  type HandResultsData,
+  type HandStatsData,
+} from '../app/actions/analyze/public/analyze-types.ts'
+import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
+import { gtoGameModes } from '../app/data/storage/drizzle/gto-schema.ts'
+import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
+import { createAppRouter, router } from '../app/router.ts'
+
+const resolveClientEntry = async (_id: string, component: { name: string }) => ({
+  href: '/test/analyze.js',
+  exportName: component.name,
+  importMap: { imports: {} },
+  preloads: [],
+})
+
+async function renderHtml(node: RemixNode) {
+  return await new Response(renderToStream(node, { resolveClientEntry })).text()
+}
+
+function makeSampleHand(overrides: Partial<HandHistoryRow> = {}): HandHistoryRow {
+  return {
+    id: 'hand-1',
+    userId: 'user-demo-player',
+    batchId: 'batch-1',
+    site: 'PokerStars',
+    format: 'Cash',
+    playersCount: 6,
+    stakes: '0.5/1',
+    rake: '1.5',
+    heroNickname: 'Hero',
+    heroPos: 'BTN',
+    villainPos: 'BB',
+    relPos: 'IP',
+    holeCards: 'AsKs',
+    handClass: 'AKs',
+    board: 'Ah7d2c9s4h',
+    streetReached: 'river',
+    potType: 'SRP',
+    heroPreflopAction: 'made_rfi',
+    aggression: 'Raiser',
+    effStackBb: 100,
+    potBb: 49.1,
+    winLossBb: 23.3,
+    allInEvBb: 23.29,
+    wonWithSdBb: 23.3,
+    wonWithoutSdBb: 0,
+    evLossBb: 0.04,
+    evLossPct: 0.1,
+    gtoResult: 'best',
+    gtoScore: 94.0,
+    freqDiffPct: 6.0,
+    status: 'solved',
+    actionsJson: JSON.stringify([
+      { street: 'preflop', actions: [{ player: 'Hero', type: 'raise', amountBb: 2.5 }] },
+      { street: 'flop', actions: [{ player: 'Hero', type: 'bet', amountBb: 1.8 }] },
+      { street: 'turn', actions: [{ player: 'Hero', type: 'bet', amountBb: 6.0 }] },
+      { street: 'river', actions: [{ player: 'Hero', type: 'bet', amountBb: 14.0 }] },
+    ]),
+    replayJson: JSON.stringify({
+      hole: ['As', 'Ks'],
+      board: ['Ah', '7d', '2c', '9s', '4h'],
+      heroPos: 'BTN',
+      villainPos: 'BB',
+      potBb: 49.1,
+      steps: [
+        { street: 'preflop', player: 'Hero', type: 'raise', amount: 1.5, to: 2.5 },
+        { street: 'flop', player: 'Hero', type: 'bet', amount: 1.8 },
+        { street: 'turn', player: 'Hero', type: 'bet', amount: 6.0 },
+        { street: 'river', player: 'Hero', type: 'bet', amount: 14.0 },
+      ],
+    }),
+    rawText: 'PokerStars Hand #9101001',
+    tag: 'Value Barrel',
+    tagColor: 'green',
+    note: 'Good triple barrel on dry Ace-high runout',
+    playedAt: Date.UTC(2026, 10, 19),
+    createdAt: Date.UTC(2026, 10, 19),
+    ...overrides,
+  }
+}
+
+function withIsolatedApp(run: (app: ReturnType<typeof createAppRouter>) => Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), 'rw-ui-analyze-'))
+  const gtoPath = join(dir, 'gto.sqlite')
+  const wbPath = join(dir, 'wb.sqlite')
+
+  const gtoSeed = openGtoLibrarySqlite(gtoPath, { readonly: false })
+  try {
+    gtoSeed.db
+      .insert(gtoGameModes)
+      .values({
+        id: 'Cash6mGeneral_6mNL50R50',
+        variant: 'nlholdem',
+        format: 'Cash',
+        gameType: 'regular',
+        players: 6,
+        stackBb: 100,
+        treeStyle: 'General',
+        stakes: 'NL50',
+        openSize: '2.5x',
+        cashDrop: 'none',
+        name: 'Cash • 6Max • NL50',
+        isDefault: 1,
+        nodeCount: 0,
+        spotCount: 0,
+      })
+      .run()
+  } finally {
+    gtoSeed.sqlite.close()
+  }
+
+  const storage = createDrizzleStorageContext({
+    workbenchDbPath: wbPath,
+    gtoDbPath: gtoPath,
+    readonlyGto: true,
+    seedDefaults: true,
+  })
+  const app = createAppRouter({ storage })
+  return run(app).finally(() => {
+    storage.close()
+    Bun.gc(true)
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    } catch {}
+  })
+}
+
+describe('Analyze Workspace SSR & UI parity', () => {
+  test('all canonical Analyze routes render 200 with 72px left rail, active aria-current, and toolbar', async () => {
+    const cases: Array<[string, string, string]> = [
+      ['/analyze/v4/hands/table', '/analyze/v4/hands/table', '手牌'],
+      ['/analyze/v4/hands/results', '/analyze/v4/hands/results', '结果'],
+      ['/analyze/v4/hands/stats', '/analyze/v4/hands/stats', '统计数据'],
+      ['/analyze/reports/general/preflop/VPIP', '/analyze/reports/general/preflop/VPIP', 'GTO报告'],
+      ['/analyze/v4/uploads/all', '/analyze/v4/uploads/all', '上传'],
+    ]
+
+    for (const [url, activeHref, label] of cases) {
+      const res = await router.fetch(new Request(`http://127.0.0.1${url}`))
+      expect(res.status).toBe(200)
+      const html = await res.text()
+      expect(html).toContain('class="rw-left-rail"')
+      expect(html).toContain(label)
+      expect(html).toContain('Cash')
+      expect(html).toContain('MTT')
+      expect(html).toContain('RiverBench')
+      expect(html).toContain('聚合报告')
+      expect(html).toContain('上传手牌历史')
+      for (const [target] of cases) {
+        expect(html).toContain(`href="${target}"`)
+      }
+      expect(html).toMatch(new RegExp(`href="${activeHref}"[^>]*aria-current="page"`))
+    }
+  })
+
+  test('all 6 filter popovers and Saved Filters dropdown render complete River Workbench options', async () => {
+    const baseFilters = createDefaultFilterState()
+    const noop = () => {}
+
+    for (const popoverId of ['streets', 'details', 'stats', 'holeCards', 'gameType', 'other'] as const) {
+      const html = await renderHtml(
+        <AnalyzeFilterBar
+          filters={baseFilters}
+          openPopover={popoverId}
+          totalMatched={12}
+          savedFilters={[
+            {
+              id: 'sf-1',
+              userId: 'user-demo-player',
+              scope: 'analyze',
+              name: '3-Bet IP Spots',
+              filterJson: JSON.stringify({ potTypes: ['3-Bet'], relPos: 'IP' }),
+              createdAt: Date.now(),
+            },
+          ]}
+          savedMenuOpen={popoverId === 'other'}
+          savingFilter={false}
+          onTogglePopover={noop}
+          onClosePopovers={noop}
+          onChangeFilters={noop}
+          onApplyFilters={noop}
+          onResetFilters={noop}
+          onToggleSavedMenu={noop}
+          onSaveFilter={noop}
+          onLoadSavedFilter={noop}
+          onDeleteSavedFilter={noop}
+        />,
+      )
+
+      expect(html).toContain('应用筛选')
+      expect(html).toContain('已筛选的牌局: 12')
+      if (popoverId === 'streets') {
+        for (const text of ['翻前', '翻牌', '转牌', '河牌', 'OOP', 'IP', '仅 VPIP', '做了 RFI', '面对 RFI', '跟注的 RFI', '弃牌给 RFI', '加注 vs RFI']) {
+          expect(html).toContain(text)
+        }
+      }
+      if (popoverId === 'details') {
+        for (const text of ['起始筹码范围', 'Squeeze', '加注者', '跟注者', '25+']) {
+          expect(html).toContain(text)
+        }
+      }
+      if (popoverId === 'stats') {
+        for (const text of ['最佳行动', '正确行动', '存疑超低频行动', '错误行动', '巨大错误', '完全解算', '不支持筹码深度', '仅完全解算的牌局']) {
+          expect(html).toContain(text)
+        }
+      }
+      if (popoverId === 'holeCards') {
+        expect(html).toContain('filter-hole-card-AA')
+        expect(html).toContain('filter-hole-card-AKs')
+        expect(html).toContain('filter-hole-card-72o')
+      }
+      if (popoverId === 'gameType') {
+        for (const text of ['PokerStars', 'GGPoker', 'WPT', 'RiverBench', '单挑', '6Max', '8Max', '9Max', 'Spin &amp; Go']) {
+          expect(html).toContain(text)
+        }
+      }
+      if (popoverId === 'other') {
+        for (const tc of TAG_COLORS) expect(html).toContain(tc.label)
+        expect(html).toContain('3-Bet IP Spots')
+      }
+    }
+  })
+
+  test('HandsTableView, HandReplayDrawer, ResultsView, StatsView, UploadsView, and ReportsView render complete data-backed UI', async () => {
+    const sample = makeSampleHand()
+    const noop = () => {}
+    const noopAsync = async () => {}
+
+    const handsHtml = await renderHtml(
+      <HandsTableView
+        rows={[sample]}
+        total={1}
+        loading={false}
+        importingDemo={false}
+        columns={DEFAULT_COLUMNS}
+        visibleColumnKeys={DEFAULT_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key)}
+        sortBy="playedAt"
+        sortDir="desc"
+        density="normal"
+        page={1}
+        pageSize={50}
+        savingNote={false}
+        onSort={noop}
+        onToggleDensity={noop}
+        onToggleColumn={noop}
+        onReorderColumn={noop}
+        onMoveColumnStep={noop}
+        onResetColumns={noop}
+        onPageChange={noop}
+        onOpenReplay={noop}
+        onSaveNoteTag={noopAsync}
+        onImportDemo={noop}
+      />,
+    )
+    expect(handsHtml).toContain('hands-table-summary-row')
+    expect(handsHtml).toContain('hands-table-row-study-button')
+    expect(handsHtml).toContain('hands-table-row-practice-button')
+    expect(handsHtml).toContain(buildStudyDeepLink(sample).replaceAll('&', '&amp;'))
+    expect(handsHtml).toContain(buildPracticeDeepLink(sample).replaceAll('&', '&amp;'))
+    expect(handsHtml).toContain('Value Barrel')
+    expect(handsHtml).toContain('导出 CSV')
+
+    const replayHtml = await renderHtml(
+      <HandReplayDrawer hand={sample} savingNote={false} onClose={noop} onSaveNoteTag={noopAsync} />,
+    )
+    expect(replayHtml).toContain('aria-label="手牌实录回放"')
+    expect(replayHtml).toContain('rw-felt-box')
+    expect(replayHtml).toContain('支持 ← / → 键盘切换')
+    expect(replayHtml).toContain('Good triple barrel')
+
+    const resultsData: HandResultsData = {
+      handsCount: 1,
+      netWonBb: 23.3,
+      allInEvBb: 23.29,
+      wonWithSdBb: 23.3,
+      wonWithoutSdBb: 0,
+      series: [{ index: 1, handId: sample.id, cumWonBb: 23.3, cumEvBb: 23.29, cumSdBb: 23.3, cumNoSdBb: 0 }],
+      matrix: { AKs: { hand: 'AKs', count: 1, winLossBb: 23.3, evBb: 23.29 } },
+      recentHands: [sample],
+    }
+    const resultsHtml = await renderHtml(
+      <ResultsView data={resultsData} loading={false} importingDemo={false} onOpenReplay={noop} onImportDemo={noop} />,
+    )
+    expect(resultsHtml).toContain('WIN/LOSS (BB)')
+    expect(resultsHtml).toContain('ALL-IN EV (BB)')
+    expect(resultsHtml).toContain('WON WITH SD (bb)')
+    expect(resultsHtml).toContain('WON WITHOUT SD (bb)')
+    expect(resultsHtml).toContain('results-heatmap-cell-AKs')
+    expect(resultsHtml).toContain('Winnings Graph')
+
+    const statsData: HandStatsData = {
+      handsCount: 1,
+      movesCount: 2,
+      gtoScorePct: 94.0,
+      avgEvLossPer100HandsBb: 4.0,
+      avgEvLossPotPct: 0.1,
+      evLossPer100MistakesBb: 0,
+      freqDiffPct: 6.0,
+      byStreet: [
+        {
+          key: 'river',
+          label: 'river',
+          totalMoves: 1,
+          bestPct: 100,
+          correctPct: 0,
+          inaccuracyPct: 0,
+          mistakePct: 0,
+          blunderPct: 0,
+          avgEvLossBb: 0.04,
+          gtoScorePct: 94,
+        },
+      ],
+      byPreflopAction: [],
+      byPosition: [],
+      byAggression: [],
+    }
+    const statsHtml = await renderHtml(
+      <StatsView data={statsData} loading={false} importingDemo={false} onImportDemo={noop} />,
+    )
+    expect(statsHtml).toContain('statistics-tab-moves-by-street')
+    expect(statsHtml).toContain('statistics-tab-preflop-actions-table')
+    expect(statsHtml).toContain('statistics-tab-positions-table')
+    expect(statsHtml).toContain('statistics-tab-aggressor-defender-table')
+    expect(statsHtml).toContain('94.0%')
+
+    const batches: AnalysisBatchRow[] = [
+      {
+        id: 'b-1',
+        userId: 'u-1',
+        source: 'PokerStars',
+        filename: 'session.txt',
+        handCount: 4,
+        gradedCount: 4,
+        avgGtoScore: 88.5,
+        netWonBb: 15.2,
+        allInEvBb: 14.9,
+        status: 'completed',
+        createdAt: Date.UTC(2026, 10, 19),
+      },
+    ]
+    const uploadsHtml = await renderHtml(
+      <UploadsView
+        batches={batches}
+        quota={{ usedHands: 4, limitHands: 100000, totalHands: 4, totalMoves: 8, correctMoves: 7, mistakeMoves: 1 }}
+        loading={false}
+        uploading={false}
+        uploadMessage=""
+        uploadError=""
+        onUploadFiles={noopAsync}
+        onUploadText={async () => true}
+        onDeleteBatch={noopAsync}
+        onViewBatchHands={noop}
+        onImportDemo={noop}
+      />,
+    )
+    expect(uploadsHtml).toContain('session.txt')
+    expect(uploadsHtml).toContain('已分析')
+    expect(uploadsHtml).toContain('accept=".txt,.xml"')
+    expect(uploadsHtml).toContain('4 / 100,000 手牌')
+
+    const metrics: GtoReportMetric[] = [
+      {
+        statKey: 'VPIP',
+        label: 'VPIP',
+        street: 'preflop',
+        heroPct: 37.5,
+        gtoPct: 70.1,
+        diffPct: -32.6,
+        sampleCount: 8,
+        byPosition: [{ pos: 'BTN', heroPct: 50, gtoPct: 43.2, diffPct: 6.8, sampleCount: 2 }],
+        definition: 'VPIP 定义测试',
+        proTip: 'VPIP 专业提示测试',
+        articleTitle: 'Preflop Range Morphology',
+        articleUrl: '',
+      },
+    ]
+    const reportsHtml = await renderHtml(
+      <ReportsView
+        metrics={metrics}
+        loading={false}
+        streetFilter="all"
+        diffFilter="all"
+        valuesMode="relative"
+        formatFilter=""
+        selectedStatKey="VPIP"
+        onChangeFilter={noop}
+      />,
+    )
+    expect(reportsHtml).toContain('open-stat-VPIP')
+    expect(reportsHtml).toContain('reports-position-chart')
+    expect(reportsHtml).toContain('VPIP 定义测试')
+    expect(reportsHtml).toContain('VPIP 专业提示测试')
+  })
+
+  test('pure helpers parse cards, actions, replay board steps, and CSV safely', () => {
+    expect(parseCardPairs('AsKd')).toEqual([
+      ['A', 's'],
+      ['K', 'd'],
+    ])
+    expect(parseCardPairs('Ah 7d 2c 9s 4h')).toHaveLength(5)
+    const sample = makeSampleHand()
+    expect(parseActionsByStreet(sample.actionsJson)).toEqual({
+      preflop: 'R2.5',
+      flop: 'B1.8',
+      turn: 'B6',
+      river: 'B14',
+    })
+    const replay = parseHandReplay(sample)
+    expect(replay.steps.map((s) => s.boardVisibleCount)).toEqual([0, 3, 4, 5])
+    const csv = buildHandsCsv([makeSampleHand({ note: '=SUM(A1:A2)', tag: '+evil' })])
+    expect(csv).toContain(`"'=SUM(A1:A2)"`)
+    expect(csv).toContain(`"'+evil"`)
+  })
+})
+
+describe('Analyze Workspace SQLite API end-to-end persistence', () => {
+  test('uploads Demo Batches across PokerStars/GGPoker/RiverBench and powers filters, notes, stats, results, reports, and saved filters', async () => {
+    await withIsolatedApp(async (app) => {
+      // 1. Upload all 3 demo batches
+      const batchIds: string[] = []
+      for (const demo of DEMO_BATCHES) {
+        const upRes = await app.fetch(
+          new Request('http://127.0.0.1/hand-history/upload/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(demo),
+          }),
+        )
+        expect(upRes.status).toBe(201)
+        const upJson = await upRes.json()
+        expect(upJson.hands.length).toBeGreaterThan(0)
+        batchIds.push(upJson.batch.id)
+      }
+
+      // 2. Check batches & quota
+      const batchesRes = await (
+        await app.fetch(new Request('http://127.0.0.1/hand-history/analysis-batches/'))
+      ).json()
+      expect(batchesRes.results).toHaveLength(3)
+      expect(batchesRes.quota.totalHands).toBe(8)
+
+      // 3. Check 24 columns metadata
+      const colsRes = await (
+        await app.fetch(new Request('http://127.0.0.1/hand-history/reports/columns/'))
+      ).json()
+      expect(colsRes.columns).toHaveLength(24)
+
+      // 4. Filter by formatGroup & sites & heroPreflopActions
+      const fState = createDefaultFilterState()
+      fState.formatGroup = 'RIVERBENCH'
+      const arenaHands = await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/hands/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(buildApiFilterPayload(fState)),
+          }),
+        )
+      ).json()
+      expect(arenaHands.total).toBe(2)
+
+      // 5. Update inline note & tag color via PATCH /hand-history/hands/note/
+      const targetId = arenaHands.rows[0].id
+      const patchRes = await app.fetch(
+        new Request('http://127.0.0.1/hand-history/hands/note/', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: targetId, note: 'Check turn c-bet bluff', tag: 'HU Review', tagColor: 'purple' }),
+        }),
+      )
+      expect(patchRes.status).toBe(200)
+      const patched = await patchRes.json()
+      expect(patched.tagColor).toBe('purple')
+      expect(patched.note).toBe('Check turn c-bet bluff')
+
+      const tagFiltered = await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/hands/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ tagColors: ['purple'] }),
+          }),
+        )
+      ).json()
+      expect(tagFiltered.total).toBe(1)
+      expect(tagFiltered.rows[0].id).toBe(targetId)
+
+      // 6. Results, Stats, and Reports endpoints
+      const resultsRes = await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/hands/results/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }),
+        )
+      ).json()
+      expect(resultsRes.handsCount).toBe(8)
+      expect(resultsRes.series).toHaveLength(8)
+
+      const statsRes = await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/hand-statistics/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }),
+        )
+      ).json()
+      expect(statsRes.handsCount).toBe(8)
+      expect(statsRes.byStreet).toHaveLength(4)
+
+      const reportsRes = await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/reports/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ street: 'all', diff: 'all' }),
+          }),
+        )
+      ).json()
+      expect(reportsRes.metrics).toHaveLength(12)
+
+      // 7. Saved Filters CRUD (/poker/saved-filters/?scope=analyze)
+      const saveFilterRes = await app.fetch(
+        new Request('http://127.0.0.1/poker/saved-filters/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            scope: 'analyze',
+            name: 'Purple Tagged',
+            filterJson: JSON.stringify({ tagColors: ['purple'] }),
+          }),
+        }),
+      )
+      expect(saveFilterRes.status).toBe(201)
+      const savedFilter = await saveFilterRes.json()
+
+      const listFiltersRes = await (
+        await app.fetch(new Request('http://127.0.0.1/poker/saved-filters/?scope=analyze'))
+      ).json()
+      expect(listFiltersRes.results.some((r: any) => r.id === savedFilter.id)).toBe(true)
+
+      const delFilterRes = await app.fetch(
+        new Request(`http://127.0.0.1/poker/saved-filters/?id=${encodeURIComponent(savedFilter.id)}`, {
+          method: 'DELETE',
+        }),
+      )
+      expect(delFilterRes.status).toBe(200)
+
+      // 8. Delete batch cascades hands
+      const delBatchRes = await app.fetch(
+        new Request(`http://127.0.0.1/hand-history/analysis-batches/?id=${encodeURIComponent(batchIds[2]!)}`, {
+          method: 'DELETE',
+        }),
+      )
+      expect(delBatchRes.status).toBe(200)
+
+      const remainingHands = await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/hands/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }),
+        )
+      ).json()
+      expect(remainingHands.total).toBe(6)
+    })
+  })
+})

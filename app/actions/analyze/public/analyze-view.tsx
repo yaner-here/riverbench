@@ -1,458 +1,921 @@
-/**
- * Remix 3 client entry for River Workbench Analyze workspace (/analyze/:section).
- *
- * * - Connect `hands` table sorting, column customization (`列`), row density toggle (`紧密度`), and server pagination.
- * - Wire filter popovers (`街道行动`, `手牌细节`, `统计与结果`, `底牌`, `游戏类型`, `其他`) to real uploaded hand DB queries.
- * - Replace mock `HAND_ROWS`, `stats`, `results` SVG series, `reports` position bars, and `uploads` batches with `/api/analyze` & SQLite persistence.
- */
 import { clientEntry, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { CardMini, GradeBadgeIcon, WorkbenchIcon, type GradeKind, type IconName } from '../../../ui/public/icons.tsx'
-import { routeHref } from '../../../ui/public/navigation.tsx'
+import { routes } from '../../../routes.ts'
+import { WorkbenchIcon, type IconName } from '../../../ui/public/icons.tsx'
+import { AnalyzeFilterBar } from './analyze-filters.tsx'
+import {
+  HandsTableView,
+  ReportsView,
+  ResultsView,
+  StatsView,
+  UploadsView,
+} from './analyze-panels.tsx'
+import { HandReplayDrawer } from './analyze-replay-drawer.tsx'
+import {
+  DEFAULT_COLUMNS,
+  DEMO_BATCHES,
+  applyClientRangeRefinements,
+  buildApiFilterPayload,
+  createDefaultFilterState,
+  type AnalysisBatchRow,
+  type AnalyzeFilterState,
+  type AnalyzeSection,
+  type FilterPopoverId,
+  type FormatGroup,
+  type GtoReportMetric,
+  type HandColumnDef,
+  type HandHistoryRow,
+  type HandResultsData,
+  type HandStatsData,
+  type QuotaSummary,
+  type SavedFilterRow,
+  type SortKey,
+} from './analyze-types.ts'
 
-type AnalyzeSection = 'hands' | 'results' | 'stats' | 'reports' | 'uploads'
+const COLUMNS_STORAGE_KEY = 'rw-analyze-v4-columns'
+const DENSITY_STORAGE_KEY = 'rw-analyze-v4-density'
+const PAGE_SIZE = 50
 
-const RAIL_ITEMS: Array<{ id: AnalyzeSection; label: string; icon: IconName }> = [
-  { id: 'hands', label: '手牌', icon: 'hands' },
-  { id: 'results', label: '结果', icon: 'results' },
-  { id: 'stats', label: '统计数据', icon: 'stats' },
-  { id: 'reports', label: 'GTO报告', icon: 'gtoReports' },
-  { id: 'uploads', label: '上传', icon: 'uploads' },
-]
-
-const HAND_ROWS: Array<{
-  id: string
-  date: string
-  format: string
-  pos: string
-  cards: readonly [string, 's' | 'h' | 'd' | 'c', string, 's' | 'h' | 'd' | 'c']
-  board: ReadonlyArray<readonly [string, 's' | 'h' | 'd' | 'c']>
-  potType: string
-  preflop: string
-  postflop: string
-  pot: number
-  pnl: string
-  evLoss: string
-  grade: GradeKind
-  score: string
+const RAIL_ITEMS: ReadonlyArray<{
+  id: AnalyzeSection
+  label: string
+  icon: IconName
+  href: () => string
+  badge?: string
 }> = [
-  { id: '#10941', date: '2026/11/19', format: 'Hu SnG', pos: 'BB', cards: ['J', 's', '5', 'c'], board: [['Q', 'h'], ['T', 'd'], ['6', 's'], ['8', 'c'], ['7', 'h']], potType: 'Limp', preflop: 'Limp · X', postflop: 'C · X', pot: 1.13, pnl: '-0.56', evLoss: '0.00', grade: 'best', score: '100%' },
-  { id: '#10940', date: '2026/11/19', format: 'Hu SnG', pos: 'SB', cards: ['Q', 'd', '4', 's'], board: [['J', 's'], ['6', 'h'], ['2', 'd'], ['4', 'c'], ['4', 's']], potType: 'Limp', preflop: 'Limp', postflop: 'CX · XX · BC BC', pot: 8.0, pnl: '-4.00', evLoss: '0.00', grade: 'correct', score: '94%' },
-  { id: '#10939', date: '2026/11/19', format: 'Hu SnG', pos: 'BB', cards: ['J', 'h', '5', 'd'], board: [], potType: '翻前', preflop: 'RF', postflop: '—', pot: 2.0, pnl: '-1.00', evLoss: '0.00', grade: 'best', score: '100%' },
-  { id: '#10938', date: '2026/11/19', format: 'Hu SnG', pos: 'SB', cards: ['K', 's', '2', 'h'], board: [], potType: '翻前', preflop: 'F', postflop: '—', pot: 1.0, pnl: '-0.50', evLoss: '0.29', grade: 'inaccuracy', score: '78%' },
+  { id: 'hands', label: '手牌', icon: 'hands', href: () => routes.analyze.v4Hands.href({ tab: 'table' }) },
+  {
+    id: 'results',
+    label: '结果',
+    icon: 'results',
+    href: () => routes.analyze.v4Hands.href({ tab: 'results' }),
+    badge: '新的',
+  },
+  { id: 'stats', label: '统计数据', icon: 'stats', href: () => routes.analyze.v4Hands.href({ tab: 'stats' }) },
+  {
+    id: 'reports',
+    label: 'GTO报告',
+    icon: 'gtoReports',
+    href: () => routes.analyze.reportsStat.href({ group: 'general', street: 'preflop', stat: 'VPIP' }),
+  },
+  { id: 'uploads', label: '上传', icon: 'uploads', href: () => routes.analyze.v4UploadsAll.href() },
 ]
+
+function parseSectionFromLocation(pathname: string): AnalyzeSection | null {
+  if (pathname.startsWith('/analyze/v4/hands/results') || pathname === '/analyze/results') return 'results'
+  if (pathname.startsWith('/analyze/v4/hands/stats') || pathname === '/analyze/stats') return 'stats'
+  if (pathname.startsWith('/analyze/v4/uploads') || pathname === '/analyze/uploads') return 'uploads'
+  if (pathname.startsWith('/analyze/reports')) return 'reports'
+  if (pathname.startsWith('/analyze/v4/hands/table') || pathname === '/analyze/hands' || pathname === '/analyze') {
+    return 'hands'
+  }
+  return null
+}
+
+function parseReportParamsFromPath(pathname: string): {
+  street?: 'all' | 'preflop' | 'flop' | 'turn' | 'river'
+  statKey?: string
+} {
+  const parts = pathname.split('/').filter(Boolean)
+  // /analyze/reports/:group/:street/:stat
+  if (parts[0] === 'analyze' && parts[1] === 'reports') {
+    const stat = parts[4]
+    return { statKey: stat || 'VPIP' }
+  }
+  return {}
+}
 
 export const AnalyzePage = clientEntry(
   import.meta.url,
   function AnalyzePage(handle: Handle<{ active?: boolean; subpage?: string }>) {
-    let formatTab: 'CASH' | 'TOURNAMENT' | 'RIVERBENCH' = 'CASH'
-    let filterPopoverOpen = false
-    let replayHand: (typeof HAND_ROWS)[number] | null = null
-    let replayDialog: HTMLDialogElement | undefined
-    let filterStreet: '翻前' | '翻牌' | '转牌' | '河牌' = '翻前'
-    let filterPos: '任何' | 'OOP' | 'IP' = '任何'
-    let uploadFilter: '全部' | '已分析' | '正在处理' | '错误' = '全部'
-    let reportMetric = 'VPIP'
+    let sectionOverride: AnalyzeSection | null = null
+    let lastPropSubpage: string | undefined
+    let rootEl: HTMLElement | undefined
+
+    let filters: AnalyzeFilterState = createDefaultFilterState()
+    let openPopover: FilterPopoverId | null = null
+    let savedMenuOpen = false
+    let savedFilters: SavedFilterRow[] = []
+    let savingFilter = false
+
+    let columns: HandColumnDef[] = [...DEFAULT_COLUMNS]
+    let visibleColumnKeys: string[] = DEFAULT_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key)
+    let density: 'compact' | 'normal' = 'normal'
+    let sortBy: SortKey = 'playedAt'
+    let sortDir: 'asc' | 'desc' = 'desc'
+    let page = 1
+
+    let handsRows: HandHistoryRow[] = []
+    let handsTotal = 0
+    let loadingHands = false
+
+    let resultsData: HandResultsData | null = null
+    let loadingResults = false
+
+    let statsData: HandStatsData | null = null
+    let loadingStats = false
+
+    let batches: AnalysisBatchRow[] = []
+    let quota: QuotaSummary | null = null
+    let loadingUploads = false
+    let uploading = false
+    let importingDemo = false
+    let uploadMessage = ''
+    let uploadError = ''
+
+    let reportMetrics: GtoReportMetric[] = []
+    let loadingReports = false
+    let reportStreet: 'all' | 'preflop' | 'flop' | 'turn' | 'river' = 'all'
+    let reportDiff: 'all' | 'higher' | 'lower' = 'all'
+    let reportValues: 'relative' | 'diff' | 'gto' = 'relative'
+    let reportFormat = ''
+    let reportStatKey = 'VPIP'
+
+    let replayHand: HandHistoryRow | null = null
+    let savingNote = false
+    let statusBanner = ''
 
     const currentSection = (): AnalyzeSection => {
+      if (sectionOverride) return sectionOverride
       const s = handle.props.subpage as AnalyzeSection | undefined
       return RAIL_ITEMS.some((i) => i.id === s) ? s! : 'hands'
     }
 
+    const persistColumns = () => {
+      try {
+        window.localStorage.setItem(
+          COLUMNS_STORAGE_KEY,
+          JSON.stringify({ order: columns.map((c) => c.key), visible: visibleColumnKeys }),
+        )
+      } catch {}
+    }
+
+    const restoreColumnsFromStorage = (serverCols: HandColumnDef[]) => {
+      columns = [...serverCols]
+      visibleColumnKeys = serverCols.filter((c) => c.defaultVisible).map((c) => c.key)
+      try {
+        const raw = window.localStorage.getItem(COLUMNS_STORAGE_KEY)
+        if (raw) {
+          const parsed = JSON.parse(raw) as { order?: string[]; visible?: string[] }
+          if (Array.isArray(parsed.order)) {
+            const byKey = new Map(serverCols.map((c) => [c.key, c]))
+            const ordered: HandColumnDef[] = []
+            for (const k of parsed.order) {
+              const found = byKey.get(k)
+              if (found) {
+                ordered.push(found)
+                byKey.delete(k)
+              }
+            }
+            for (const rest of byKey.values()) ordered.push(rest)
+            columns = ordered
+          }
+          if (Array.isArray(parsed.visible)) {
+            const valid = new Set(serverCols.map((c) => c.key))
+            const nextVis = parsed.visible.filter((k) => valid.has(k))
+            if (nextVis.length > 0) visibleColumnKeys = nextVis
+          }
+        }
+        const savedDensity = window.localStorage.getItem(DENSITY_STORAGE_KEY)
+        if (savedDensity === 'compact' || savedDensity === 'normal') density = savedDensity
+      } catch {}
+    }
+
+    const fetchJson = async <T,>(url: string, init?: RequestInit): Promise<T> => {
+      const res = await fetch(url, init)
+      const data = (await res.json().catch(() => ({}))) as T & { error?: string }
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+      return data
+    }
+
+    const loadColumns = async () => {
+      try {
+        const res = await fetchJson<{ columns: HandColumnDef[] }>(routes.workbenchApi.hhReportsColumns.href())
+        if (Array.isArray(res.columns) && res.columns.length > 0) {
+          restoreColumnsFromStorage(res.columns)
+          void handle.update()
+        }
+      } catch {}
+    }
+
+    const loadSavedFilters = async () => {
+      try {
+        const res = await fetchJson<{ results: SavedFilterRow[] }>(
+          `${routes.workbenchApi.savedFiltersList.href()}?scope=analyze`,
+        )
+        savedFilters = res.results ?? []
+        void handle.update()
+      } catch {}
+    }
+
+    const loadHands = async () => {
+      loadingHands = true
+      void handle.update()
+      try {
+        const body = buildApiFilterPayload(filters, {
+          sortBy,
+          sortDir,
+          limit: PAGE_SIZE,
+          offset: (page - 1) * PAGE_SIZE,
+        })
+        const res = await fetchJson<{ rows: HandHistoryRow[]; total: number }>(routes.workbenchApi.hhHandsQuery.href(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        const refined = applyClientRangeRefinements(res.rows ?? [], filters)
+        handsRows = refined
+        handsTotal = refined.length === (res.rows?.length ?? 0) ? (res.total ?? refined.length) : refined.length
+      } catch {
+        handsRows = []
+        handsTotal = 0
+      } finally {
+        loadingHands = false
+        void handle.update()
+      }
+    }
+
+    const loadResults = async () => {
+      loadingResults = true
+      void handle.update()
+      try {
+        const body = buildApiFilterPayload(filters)
+        resultsData = await fetchJson<HandResultsData>(routes.workbenchApi.hhHandsResults.href(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      } catch {
+        resultsData = null
+      } finally {
+        loadingResults = false
+        void handle.update()
+      }
+    }
+
+    const loadStats = async () => {
+      loadingStats = true
+      void handle.update()
+      try {
+        const body = buildApiFilterPayload(filters)
+        statsData = await fetchJson<HandStatsData>(routes.workbenchApi.hhHandStatistics.href(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+      } catch {
+        statsData = null
+      } finally {
+        loadingStats = false
+        void handle.update()
+      }
+    }
+
+    const loadUploadsAndQuota = async () => {
+      loadingUploads = true
+      void handle.update()
+      try {
+        const [batchRes, quotaRes] = await Promise.all([
+          fetchJson<{ results: AnalysisBatchRow[]; quota: QuotaSummary }>(routes.workbenchApi.hhBatchesList.href()),
+          fetchJson<QuotaSummary>(routes.workbenchApi.hhQuota.href()),
+        ])
+        batches = batchRes.results ?? []
+        quota = quotaRes ?? batchRes.quota ?? null
+      } catch {
+        batches = []
+      } finally {
+        loadingUploads = false
+        void handle.update()
+      }
+    }
+
+    const loadReports = async () => {
+      loadingReports = true
+      void handle.update()
+      try {
+        const res = await fetchJson<{ metrics: GtoReportMetric[] }>(routes.workbenchApi.hhReports.href(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            variant: 'nlholdem',
+            format: reportFormat || undefined,
+            street: reportStreet,
+            diff: reportDiff,
+          }),
+        })
+        reportMetrics = res.metrics ?? []
+        if (reportMetrics.length > 0 && !reportMetrics.some((m) => m.statKey === reportStatKey)) {
+          reportStatKey = reportMetrics[0]!.statKey
+        }
+      } catch {
+        reportMetrics = []
+      } finally {
+        loadingReports = false
+        void handle.update()
+      }
+    }
+
+    const refreshCurrentAndShared = async () => {
+      const sec = currentSection()
+      const tasks: Promise<unknown>[] = [loadUploadsAndQuota()]
+      if (sec === 'hands') tasks.push(loadHands())
+      else if (sec === 'results') tasks.push(loadResults())
+      else if (sec === 'stats') tasks.push(loadStats())
+      else if (sec === 'reports') tasks.push(loadReports())
+      await Promise.all(tasks)
+    }
+
+    const applyFiltersEverywhere = async () => {
+      openPopover = null
+      page = 1
+      const sec = currentSection()
+      await Promise.all([
+        sec === 'hands' ? loadHands() : Promise.resolve(),
+        sec === 'results' ? loadResults() : Promise.resolve(),
+        sec === 'stats' ? loadStats() : Promise.resolve(),
+      ])
+    }
+
+    const navigateToSection = (sec: AnalyzeSection, href: string) => {
+      sectionOverride = sec
+      openPopover = null
+      savedMenuOpen = false
+      if (typeof window !== 'undefined' && window.location.pathname !== href) {
+        window.history.pushState(null, '', href)
+      }
+      void handle.update()
+      if (sec === 'hands') void loadHands()
+      else if (sec === 'results') void loadResults()
+      else if (sec === 'stats') void loadStats()
+      else if (sec === 'reports') void loadReports()
+      else if (sec === 'uploads') void loadUploadsAndQuota()
+    }
+
+    const handleImportDemo = async () => {
+      if (importingDemo || uploading) return
+      importingDemo = true
+      uploading = true
+      uploadError = ''
+      uploadMessage = ''
+      void handle.update()
+      try {
+        let totalAdded = 0
+        for (const demo of DEMO_BATCHES) {
+          const res = await fetchJson<{ hands: HandHistoryRow[] }>(routes.workbenchApi.hhUpload.href(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ text: demo.text, filename: demo.filename, source: demo.source }),
+          })
+          totalAdded += res.hands?.length ?? 0
+        }
+        uploadMessage = `成功导入 ${totalAdded} 手多平台示例手牌（PokerStars / GGPoker / RiverBench）并完成 GTO 评分。`
+        statusBanner = uploadMessage
+        window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: { count: totalAdded } }))
+        await refreshCurrentAndShared()
+      } catch (err) {
+        uploadError = err instanceof Error ? err.message : '示例手牌导入失败。'
+      } finally {
+        importingDemo = false
+        uploading = false
+        void handle.update()
+      }
+    }
+
+    const handleUploadFiles = async (files: FileList | File[], source?: string) => {
+      uploading = true
+      uploadError = ''
+      uploadMessage = ''
+      void handle.update()
+      try {
+        const fd = new FormData()
+        for (const f of Array.from(files)) fd.append('files', f)
+        if (source) fd.set('source', source)
+        const res = await fetchJson<{ batch: AnalysisBatchRow; hands: HandHistoryRow[]; warnings?: string[] }>(
+          routes.workbenchApi.hhUpload.href(),
+          { method: 'POST', body: fd },
+        )
+        uploadMessage = `已上传 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}）。`
+        window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: { batchId: res.batch.id } }))
+        await refreshCurrentAndShared()
+      } catch (err) {
+        uploadError = err instanceof Error ? err.message : '上传文件失败。'
+      } finally {
+        uploading = false
+        void handle.update()
+      }
+    }
+
+    const handleUploadText = async (text: string, filename: string, source?: string): Promise<boolean> => {
+      uploading = true
+      uploadError = ''
+      uploadMessage = ''
+      void handle.update()
+      try {
+        const res = await fetchJson<{ batch: AnalysisBatchRow; hands: HandHistoryRow[] }>(routes.workbenchApi.hhUpload.href(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, filename, ...(source ? { source } : {}) }),
+        })
+        uploadMessage = `已导入 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}）。`
+        window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: { batchId: res.batch.id } }))
+        await refreshCurrentAndShared()
+        return true
+      } catch (err) {
+        uploadError = err instanceof Error ? err.message : '手牌解析失败。'
+        return false
+      } finally {
+        uploading = false
+        void handle.update()
+      }
+    }
+
+    const handleDeleteBatch = async (batchId: string) => {
+      uploadError = ''
+      try {
+        await fetchJson<{ ok: boolean }>(`${routes.workbenchApi.hhBatchesDelete.href()}?id=${encodeURIComponent(batchId)}`, {
+          method: 'DELETE',
+        })
+        if (filters.batchId === batchId) filters = { ...filters, batchId: '' }
+        uploadMessage = '已删除分析批次及关联手牌。'
+        await refreshCurrentAndShared()
+      } catch (err) {
+        uploadError = err instanceof Error ? err.message : '删除批次失败。'
+        void handle.update()
+      }
+    }
+
+    const handleSaveNoteTag = async (
+      handId: string,
+      patch: { note?: string; tag?: string; tagColor?: string },
+    ) => {
+      savingNote = true
+      void handle.update()
+      try {
+        const updated = await fetchJson<HandHistoryRow>(routes.workbenchApi.hhHandsNote.href(), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: handId, ...patch }),
+        })
+        handsRows = handsRows.map((h) => (h.id === handId ? updated : h))
+        if (resultsData) {
+          resultsData = {
+            ...resultsData,
+            recentHands: resultsData.recentHands.map((h) => (h.id === handId ? updated : h)),
+          }
+        }
+        if (replayHand?.id === handId) replayHand = updated
+      } catch (err) {
+        statusBanner = err instanceof Error ? err.message : '保存笔记失败。'
+      } finally {
+        savingNote = false
+        void handle.update()
+      }
+    }
+
+    const handleSaveFilter = async (name: string) => {
+      savingFilter = true
+      void handle.update()
+      try {
+        const created = await fetchJson<SavedFilterRow>(routes.workbenchApi.savedFiltersCreate.href(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            scope: 'analyze',
+            name,
+            filterJson: JSON.stringify(filters),
+          }),
+        })
+        savedFilters = [created, ...savedFilters]
+        statusBanner = `已保存筛选方案「${created.name}」。`
+      } catch (err) {
+        statusBanner = err instanceof Error ? err.message : '保存筛选失败。'
+      } finally {
+        savingFilter = false
+        void handle.update()
+      }
+    }
+
+    const handleLoadSavedFilter = (item: SavedFilterRow) => {
+      try {
+        const parsed = JSON.parse(item.filterJson) as Partial<AnalyzeFilterState>
+        filters = { ...createDefaultFilterState(), ...parsed }
+        savedMenuOpen = false
+        statusBanner = `已应用筛选「${item.name}」。`
+        void applyFiltersEverywhere()
+      } catch {
+        statusBanner = '该筛选配置格式无效。'
+        void handle.update()
+      }
+    }
+
+    const handleDeleteSavedFilter = async (id: string) => {
+      try {
+        await fetchJson<{ ok: boolean }>(`${routes.workbenchApi.savedFiltersDelete.href()}?id=${encodeURIComponent(id)}`, {
+          method: 'DELETE',
+        })
+        savedFilters = savedFilters.filter((s) => s.id !== id)
+        void handle.update()
+      } catch {}
+    }
+
+    handle.queueTask(() => {
+      if (handle.signal.aborted) return
+      const loc = window.location
+      const fromPath = parseSectionFromLocation(loc.pathname)
+      if (fromPath) sectionOverride = fromPath
+      const repPath = parseReportParamsFromPath(loc.pathname)
+      if (repPath.statKey) reportStatKey = repPath.statKey
+
+      const sp = new URLSearchParams(loc.search)
+      const qBatch = sp.get('batchId')
+      if (qBatch) filters = { ...filters, batchId: qBatch }
+
+      void loadColumns()
+      void loadSavedFilters()
+      void refreshCurrentAndShared()
+
+      const onUploaded = () => {
+        statusBanner = '检测到新导入手牌，已自动刷新 SQLite 分析视图。'
+        void refreshCurrentAndShared()
+      }
+      const onPopState = () => {
+        const parsed = parseSectionFromLocation(window.location.pathname)
+        if (parsed) {
+          sectionOverride = parsed
+          void refreshCurrentAndShared()
+        }
+      }
+      const onPointerDown = (e: PointerEvent) => {
+        if (e.target instanceof Node && rootEl && !rootEl.contains(e.target)) {
+          if (openPopover !== null || savedMenuOpen) {
+            openPopover = null
+            savedMenuOpen = false
+            void handle.update()
+          }
+        }
+      }
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape' && (openPopover !== null || savedMenuOpen)) {
+          openPopover = null
+          savedMenuOpen = false
+          void handle.update()
+        }
+      }
+
+      window.addEventListener('workbench:hh-uploaded', onUploaded, { signal: handle.signal })
+      window.addEventListener('popstate', onPopState, { signal: handle.signal })
+      document.addEventListener('pointerdown', onPointerDown, { signal: handle.signal })
+      document.addEventListener('keydown', onKeyDown, { signal: handle.signal })
+    })
+
     return () => {
+      if (handle.props.subpage !== lastPropSubpage) {
+        lastPropSubpage = handle.props.subpage
+        sectionOverride = null
+      }
       const sec = currentSection()
 
       return (
-        <section id="analyze" data-view="analyze" class="rw-workspace-with-rail" aria-label="牌谱分析">
-          {/* Persistent Left Icon Rail */}
+        <section
+          id="analyze"
+          data-view="analyze"
+          class="rw-workspace-with-rail flex flex-1 bg-background-default"
+          aria-label="牌谱分析"
+          mix={ref((el) => {
+            rootEl = el
+          })}
+        >
+          {/* Persistent Left Icon Rail (72px) — keep exact class="rw-left-rail" */}
           <nav class="rw-left-rail" aria-label="分析功能导航">
-            {RAIL_ITEMS.map((item) => (
-              <a
-                key={item.id}
-                href={routeHref('analyze', item.id)}
-                class="rw-rail-item"
-                aria-current={sec === item.id ? 'page' : undefined}
-              >
-                <WorkbenchIcon name={item.icon} />
-                <span>{item.label}</span>
-              </a>
-            ))}
+            {RAIL_ITEMS.map((item) => {
+              const href = item.href()
+              const active = sec === item.id
+              return (
+                <a
+                  key={item.id}
+                  href={href}
+                  class="rw-rail-item"
+                  aria-current={active ? 'page' : undefined}
+                  mix={on('click', (e) => {
+                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+                    e.preventDefault()
+                    navigateToSection(item.id, href)
+                  })}
+                >
+                  <WorkbenchIcon name={item.icon} />
+                  <span>{item.label}</span>
+                  {item.badge ? <span class="rw-badge-new">{item.badge}</span> : null}
+                </a>
+              )
+            })}
           </nav>
 
           {/* Main Right Content */}
-          <div class="rw-workspace-main">
-            {/* Format Switcher + Filter Toolbar */}
-            <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px">
-              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
-                <div class="rw-toggle-group">
+          <div class="rw-workspace-main flex min-w-0 flex-1 flex-col gap-3 p-4">
+            {/* Top Toolbar: Format Tabs + Aggregated Reports + Upload Trigger */}
+            <div class="flex flex-wrap items-center justify-between gap-2.5">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <div class="rw-toggle-group" role="group" aria-label="赛制切换">
                   {(
                     [
-                      ['CASH', 'Cash'],
-                      ['TOURNAMENT', 'MTT'],
-                      ['RIVERBENCH', 'RiverBench'],
-                    ] as const
-                  ).map(([id, label]) => (
+                      ['all', '全部', 'ALL'],
+                      ['CASH', 'Cash', 'CASH'],
+                      ['TOURNAMENT', 'MTT', 'TOURNAMENT'],
+                      ['RIVERBENCH', 'RiverBench', 'RIVERBENCH'],
+                    ] as ReadonlyArray<readonly [FormatGroup, string, string]>
+                  ).map(([id, label, tst]) => (
                     <button
                       key={id}
                       type="button"
                       class="rw-toggle-btn"
-                      aria-pressed={formatTab === id}
+                      data-tst={tst}
+                      aria-pressed={filters.formatGroup === id}
                       mix={on('click', () => {
-                        formatTab = id
-                        void handle.update()
+                        filters = { ...filters, formatGroup: id }
+                        void applyFiltersEverywhere()
                       })}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
-                <a href={routeHref('analyze', 'reports')} class="rw-btn rw-btn-md rw-btn-secondary">
-                  聚合报告
+
+                <a
+                  href={routes.analyze.reportsStat.href({ group: 'general', street: 'preflop', stat: 'VPIP' })}
+                  class="rw-btn rw-btn-md rw-btn-secondary"
+                  mix={on('click', (e) => {
+                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
+                    e.preventDefault()
+                    navigateToSection(
+                      'reports',
+                      routes.analyze.reportsStat.href({ group: 'general', street: 'preflop', stat: 'VPIP' }),
+                    )
+                  })}
+                >
+                  <span class="inline-flex h-4 w-4">
+                    <WorkbenchIcon name="gtoReports" />
+                  </span>
+                  <span>聚合报告</span>
                 </a>
               </div>
 
-              <button
-                type="button"
-                class="rw-btn rw-btn-md rw-btn-primary"
-                mix={on('click', () => {
-                  window.dispatchEvent(new CustomEvent('workbench:open-upload'))
-                })}
-              >
-                上传手牌历史
-              </button>
+              <div class="flex items-center gap-2">
+                {statusBanner ? (
+                  <span role="status" class="text-[12px] text-primary-main">
+                    {statusBanner}
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  class="rw-btn rw-btn-md rw-btn-primary"
+                  data-tst="analyze-upload-trigger"
+                  mix={on('click', () => {
+                    window.dispatchEvent(new CustomEvent('workbench:open-upload'))
+                  })}
+                >
+                  <span class="inline-flex h-4 w-4">
+                    <WorkbenchIcon name="upload" />
+                  </span>
+                  <span>上传手牌历史</span>
+                </button>
+              </div>
             </div>
 
+            {/* 6 Filter Popovers + Saved Filters (shown on Hands / Results / Stats) */}
             {sec !== 'uploads' && sec !== 'reports' ? (
-              <div style="position:relative">
-                <div class="rw-filter-bar">
-                  <button
-                    type="button"
-                    class="rw-filter-pill"
-                    data-tst="hands-filter-streets-and-actions"
-                    aria-expanded={filterPopoverOpen}
-                    mix={on('click', () => {
-                      filterPopoverOpen = !filterPopoverOpen
-                      void handle.update()
-                    })}
-                  >
-                    <span>街道行动</span>
-                    <span style="width:14px;height:14px;display:inline-flex">
-                      <WorkbenchIcon name="chevronDown" />
-                    </span>
-                  </button>
-                  {['手牌细节', '统计与结果', '底牌', '游戏类型', '其他'].map((label) => (
-                    <button key={label} type="button" class="rw-filter-pill">
-                      {label}
-                    </button>
-                  ))}
-                </div>
-
-                {filterPopoverOpen ? (
-                  <div
-                    role="dialog"
-                    aria-label="街道行动筛选"
-                    class="rw-surface"
-                    style="padding:12px;width:100%;display:flex;flex-direction:column;gap:12px"
-                  >
-                    <div style="display:grid;gap:12px">
-                      <div>
-                        <div style="font-size:12px;color:var(--palette-text-secondary);margin-bottom:4px">街</div>
-                        <div class="rw-toggle-group" style="width:100%">
-                          {(['翻前', '翻牌', '转牌', '河牌'] as const).map((s) => (
-                            <button
-                              key={s}
-                              type="button"
-                              class="rw-toggle-btn"
-                              style="flex:1"
-                              aria-pressed={filterStreet === s}
-                              mix={on('click', () => {
-                                filterStreet = s
-                                void handle.update()
-                              })}
-                            >
-                              {s}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div style="min-width:180px">
-                        <div style="font-size:12px;color:var(--palette-text-secondary);margin-bottom:4px">Hero 的位置</div>
-                        <div class="rw-toggle-group">
-                          {(['任何', 'OOP', 'IP'] as const).map((p) => (
-                            <button
-                              key={p}
-                              type="button"
-                              class="rw-toggle-btn"
-                              aria-pressed={filterPos === p}
-                              mix={on('click', () => {
-                                filterPos = p
-                                void handle.update()
-                              })}
-                            >
-                              {p}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    </div>
-
-                    <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px">
-                      <button type="button" class="rw-btn rw-btn-sm rw-btn-primary" mix={on('click', () => {
-                        filterPopoverOpen = false
-                        void handle.update()
-                      })}>
-                        应用筛选
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
-              </div>
+              <AnalyzeFilterBar
+                filters={filters}
+                openPopover={openPopover}
+                totalMatched={
+                  sec === 'results'
+                    ? (resultsData?.handsCount ?? handsTotal)
+                    : sec === 'stats'
+                      ? (statsData?.handsCount ?? handsTotal)
+                      : handsTotal
+                }
+                savedFilters={savedFilters}
+                savedMenuOpen={savedMenuOpen}
+                savingFilter={savingFilter}
+                onTogglePopover={(id) => {
+                  savedMenuOpen = false
+                  openPopover = openPopover === id ? null : id
+                  void handle.update()
+                }}
+                onClosePopovers={() => {
+                  openPopover = null
+                  void handle.update()
+                }}
+                onChangeFilters={(updater, applyNow = false) => {
+                  filters = updater(filters)
+                  if (applyNow) {
+                    void applyFiltersEverywhere()
+                  } else {
+                    void handle.update()
+                  }
+                }}
+                onApplyFilters={() => {
+                  void applyFiltersEverywhere()
+                }}
+                onResetFilters={() => {
+                  filters = createDefaultFilterState()
+                  void applyFiltersEverywhere()
+                }}
+                onToggleSavedMenu={() => {
+                  openPopover = null
+                  savedMenuOpen = !savedMenuOpen
+                  void handle.update()
+                }}
+                onSaveFilter={(name) => {
+                  void handleSaveFilter(name)
+                }}
+                onLoadSavedFilter={(item) => handleLoadSavedFilter(item)}
+                onDeleteSavedFilter={(id) => {
+                  void handleDeleteSavedFilter(id)
+                }}
+              />
             ) : null}
 
-            {/* Section View Body */}
+            {/* Active Workspace View */}
             {sec === 'hands' ? (
-              <>
-                <div class="rw-surface" style="padding:10px 14px;display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;font-size:12px">
-                  <div style="display:flex;gap:16px;flex-wrap:wrap" class="tabular-nums">
-                    <span><strong>10</strong> 手牌</span>
-                    <span>总 EV 损失 <strong>0.09 bb/hand</strong></span>
-                    <span>总盲注数 <strong style="color:var(--app-clr-mistake)">-2.5 bb</strong></span>
-                  </div>
-                  <span style="color:var(--palette-text-secondary)">列 · 紧密度 · 1 / 1</span>
-                </div>
-
-                <div class="rw-data-table-wrap">
-                  <table class="rw-data-table">
-                    <thead>
-                      <tr>
-                        <th>日期</th>
-                        <th>格式</th>
-                        <th>位置</th>
-                        <th>手牌</th>
-                        <th>牌面</th>
-                        <th>底池类型</th>
-                        <th>行动</th>
-                        <th>Workbench</th>
-                        <th>EV损失</th>
-                        <th>盈亏 (bb)</th>
-                        <th>动作</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {HAND_ROWS.map((r) => (
-                        <tr key={r.id}>
-                          <td>{r.date}</td>
-                          <td>{r.format}</td>
-                          <td><strong>{r.pos}</strong></td>
-                          <td>
-                            <span style="display:inline-flex;gap:3px">
-                              <CardMini rank={r.cards[0]} suit={r.cards[1]} />
-                              <CardMini rank={r.cards[2]} suit={r.cards[3]} />
-                            </span>
-                          </td>
-                          <td>
-                            {r.board.length ? (
-                              <span style="display:inline-flex;gap:3px">
-                                {r.board.map(([rk, st], k) => (
-                                  <CardMini key={k} rank={rk} suit={st} />
-                                ))}
-                              </span>
-                            ) : (
-                              '—'
-                            )}
-                          </td>
-                          <td>{r.potType}</td>
-                          <td style="color:var(--palette-text-secondary)">{r.preflop} {r.postflop !== '—' ? `· ${r.postflop}` : ''}</td>
-                          <td>
-                            <span style="display:inline-flex;align-items:center;gap:4px">
-                              <GradeBadgeIcon grade={r.grade} />
-                              <span>{r.score}</span>
-                            </span>
-                          </td>
-                          <td>{r.evLoss}</td>
-                          <td style={{ color: r.pnl.startsWith('-') ? 'var(--app-clr-mistake)' : 'var(--app-clr-best_move)' }}>{r.pnl}</td>
-                          <td>
-                            <div style="display:flex;gap:4px">
-                              <button
-                                type="button"
-                                class="rw-btn rw-btn-sm rw-btn-outline"
-                                mix={on('click', () => {
-                                  replayHand = r
-                                  replayDialog?.showModal()
-                                })}
-                              >
-                                回放
-                              </button>
-                              <a href={routeHref('study', 'study')} class="rw-btn rw-btn-sm rw-btn-secondary">
-                                Study
-                              </a>
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </>
-            ) : sec === 'stats' ? (
-              <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px">
-                {[
-                  { group: '基本统计', metric: 'GTO 评分', hero: '22.8%', gto: '100%' },
-                  { group: '翻前统计', metric: 'VPIP', hero: '35.4%', gto: '70.1%' },
-                  { group: '翻前统计', metric: 'PFR', hero: '18.2%', gto: '24.6%' },
-                  { group: '翻牌圈 Cbet', metric: 'IP C-bet Flop', hero: '52.0%', gto: '48.8%' },
-                  { group: '面对持续下注', metric: 'Fold vs Flop Cbet', hero: '44.5%', gto: '39.2%' },
-                  { group: 'EV 统计', metric: '平均 EV 损失 / 100', hero: '13.19 bb', gto: '0.00 bb' },
-                ].map((card) => (
-                  <div key={card.metric} class="rw-surface" style="padding:16px;display:flex;flex-direction:column;gap:6px">
-                    <div style="font-size:11px;color:var(--palette-text-secondary)">{card.group}</div>
-                    <strong style="font-size:15px">{card.metric}</strong>
-                    <div style="display:flex;align-items:baseline;justify-content:space-between;margin-top:4px" class="tabular-nums">
-                      <span style="font-size:22px;font-weight:700;color:var(--palette-primary-main)">{card.hero}</span>
-                      <span style="font-size:12px;color:var(--palette-text-secondary)">GTO: {card.gto}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              <HandsTableView
+                rows={handsRows}
+                total={handsTotal}
+                loading={loadingHands}
+                importingDemo={importingDemo}
+                columns={columns}
+                visibleColumnKeys={visibleColumnKeys}
+                sortBy={sortBy}
+                sortDir={sortDir}
+                density={density}
+                page={page}
+                pageSize={PAGE_SIZE}
+                savingNote={savingNote}
+                onSort={(key) => {
+                  if (sortBy === key) {
+                    sortDir = sortDir === 'desc' ? 'asc' : 'desc'
+                  } else {
+                    sortBy = key
+                    sortDir = 'desc'
+                  }
+                  page = 1
+                  void loadHands()
+                }}
+                onToggleDensity={() => {
+                  density = density === 'normal' ? 'compact' : 'normal'
+                  try {
+                    window.localStorage.setItem(DENSITY_STORAGE_KEY, density)
+                  } catch {}
+                  void handle.update()
+                }}
+                onToggleColumn={(key) => {
+                  if (visibleColumnKeys.includes(key)) {
+                    if (visibleColumnKeys.length > 1) {
+                      visibleColumnKeys = visibleColumnKeys.filter((k) => k !== key)
+                    }
+                  } else {
+                    visibleColumnKeys = columns
+                      .map((c) => c.key)
+                      .filter((k) => k === key || visibleColumnKeys.includes(k))
+                  }
+                  persistColumns()
+                  void handle.update()
+                }}
+                onReorderColumn={(fromKey, toKey) => {
+                  const fromIdx = columns.findIndex((c) => c.key === fromKey)
+                  const toIdx = columns.findIndex((c) => c.key === toKey)
+                  if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return
+                  const next = [...columns]
+                  const [moved] = next.splice(fromIdx, 1)
+                  next.splice(toIdx, 0, moved!)
+                  columns = next
+                  visibleColumnKeys = next.map((c) => c.key).filter((k) => visibleColumnKeys.includes(k))
+                  persistColumns()
+                  void handle.update()
+                }}
+                onMoveColumnStep={(key, delta) => {
+                  const idx = columns.findIndex((c) => c.key === key)
+                  const target = idx + delta
+                  if (idx < 0 || target < 0 || target >= columns.length) return
+                  const next = [...columns]
+                  ;[next[idx], next[target]] = [next[target]!, next[idx]!]
+                  columns = next
+                  visibleColumnKeys = next.map((c) => c.key).filter((k) => visibleColumnKeys.includes(k))
+                  persistColumns()
+                  void handle.update()
+                }}
+                onResetColumns={() => {
+                  columns = [...DEFAULT_COLUMNS]
+                  visibleColumnKeys = DEFAULT_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key)
+                  persistColumns()
+                  void handle.update()
+                }}
+                onPageChange={(nextPage) => {
+                  page = nextPage
+                  void loadHands()
+                }}
+                onOpenReplay={(hand) => {
+                  replayHand = hand
+                  void handle.update()
+                }}
+                onSaveNoteTag={handleSaveNoteTag}
+                onImportDemo={() => {
+                  void handleImportDemo()
+                }}
+              />
             ) : sec === 'results' ? (
-              <div style="display:flex;flex-direction:column;gap:14px">
-                <div class="rw-kpi-row">
-                  <div class="rw-kpi-box"><div class="rw-kpi-label">WIN / LOSS (BB)</div><div class="rw-kpi-value" style="color:var(--app-clr-best_move)">120.00</div></div>
-                  <div class="rw-kpi-box"><div class="rw-kpi-label">ALL-IN EV (BB)</div><div class="rw-kpi-value" style="color:var(--clr-yellow)">73.11</div></div>
-                  <div class="rw-kpi-box"><div class="rw-kpi-label">WON WITH SD (bb)</div><div class="rw-kpi-value">119.13</div></div>
-                  <div class="rw-kpi-box"><div class="rw-kpi-label">WON WITHOUT SD (bb)</div><div class="rw-kpi-value">0.87</div></div>
-                </div>
-                <div class="rw-surface" style="padding:18px">
-                  <div style="font-size:14px;font-weight:600;margin-bottom:10px">盈亏与 All-in EV 曲线 (297 手)</div>
-                  <svg viewBox="0 0 700 200" style="width:100%;height:200px;background:var(--palette-paper-elevation2);border-radius:8px">
-                    <line x1="20" y1="130" x2="680" y2="130" stroke="rgba(255,255,255,0.1)" stroke-dasharray="4 4" />
-                    <polyline fill="none" stroke="#5ab966" stroke-width="2.5" points="20,130 140,122 260,96 380,104 500,70 620,44 680,36" />
-                    <polyline fill="none" stroke="#ffa726" stroke-width="2" points="20,130 140,126 260,115 380,108 500,90 620,80 680,76" />
-                  </svg>
-                </div>
-              </div>
+              <ResultsView
+                data={resultsData}
+                loading={loadingResults}
+                importingDemo={importingDemo}
+                onOpenReplay={(hand) => {
+                  replayHand = hand
+                  void handle.update()
+                }}
+                onImportDemo={() => {
+                  void handleImportDemo()
+                }}
+              />
+            ) : sec === 'stats' ? (
+              <StatsView
+                data={statsData}
+                loading={loadingStats}
+                importingDemo={importingDemo}
+                onImportDemo={() => {
+                  void handleImportDemo()
+                }}
+              />
             ) : sec === 'reports' ? (
-              <div style="display:grid;grid-template-columns:230px minmax(0,1fr);gap:14px">
-                <div class="rw-surface" style="padding:12px;display:flex;flex-direction:column;gap:6px">
-                  <strong style="font-size:13px;padding:4px 6px">统计目录</strong>
-                  {['VPIP', 'PFR', 'RFI', 'LIMP', '3-BET', '4-BET', 'Flop C-Bet'].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      class="rw-settings-link"
-                      aria-current={reportMetric === m ? 'page' : undefined}
-                      mix={on('click', () => {
-                        reportMetric = m
-                        void handle.update()
-                      })}
-                    >
-                      {m}
-                    </button>
-                  ))}
-                </div>
-                <div class="rw-surface" style="padding:18px;display:flex;flex-direction:column;gap:14px">
-                  <div style="display:flex;justify-content:space-between;align-items:center">
-                    <h2 style="font-size:18px;font-weight:700">{reportMetric} · 按位置对照 GTO</h2>
-                    <span style="font-size:12px;color:var(--palette-text-secondary)">6人桌 · 100bb · NL500 · GTO开池尺度</span>
-                  </div>
-                  <div style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;align-items:end;height:150px;padding:12px;background:var(--palette-paper-elevation2);border-radius:8px">
-                    {[
-                      { pos: 'UTG', hero: 19, gto: 21 },
-                      { pos: 'HJ', hero: 24, gto: 27 },
-                      { pos: 'CO', hero: 32, gto: 34 },
-                      { pos: 'BTN', hero: 48, gto: 51 },
-                      { pos: 'SB', hero: 55, gto: 64 },
-                      { pos: 'BB', hero: 70, gto: 78 },
-                    ].map((b) => (
-                      <div key={b.pos} style="display:flex;flex-direction:column;align-items:center;gap:6px;height:100%;justify-content:flex-end">
-                        <div style="display:flex;gap:4px;align-items:flex-end;height:100px">
-                          <span style={{ width: '14px', height: `${b.hero}%`, background: '#82ded1', borderRadius: '3px 3px 0 0' }} title={`Hero ${b.hero}%`} />
-                          <span style={{ width: '14px', height: `${b.gto}%`, background: '#3d7cb8', borderRadius: '3px 3px 0 0' }} title={`GTO ${b.gto}%`} />
-                        </div>
-                        <span style="font-size:11px;font-weight:600">{b.pos}</span>
-                      </div>
-                    ))}
-                  </div>
-                  <div class="rw-surface-2" style="padding:12px;font-size:12px;color:var(--palette-text-secondary);line-height:1.5">
-                    <strong>专业提示 · Pro Tip：</strong>对比每个位置的实际频率与 GTO 基准线，可快速定位翻前过松或过紧位置漏损。
-                  </div>
-                </div>
-              </div>
+              <ReportsView
+                metrics={reportMetrics}
+                loading={loadingReports}
+                streetFilter={reportStreet}
+                diffFilter={reportDiff}
+                valuesMode={reportValues}
+                formatFilter={reportFormat}
+                selectedStatKey={reportStatKey}
+                onChangeFilter={(next) => {
+                  if (next.street !== undefined) reportStreet = next.street
+                  if (next.diff !== undefined) reportDiff = next.diff
+                  if (next.values !== undefined) reportValues = next.values
+                  if (next.format !== undefined) reportFormat = next.format
+                  if (next.statKey !== undefined) {
+                    reportStatKey = next.statKey
+                    if (typeof window !== 'undefined') {
+                      const nextStreet =
+                        reportStreet === 'all' ? 'preflop' : reportStreet
+                      const nextHref = routes.analyze.reportsStat.href({
+                        group: 'general',
+                        street: nextStreet,
+                        stat: reportStatKey,
+                      })
+                      window.history.replaceState(null, '', nextHref)
+                    }
+                  }
+                  if (
+                    next.street !== undefined ||
+                    next.diff !== undefined ||
+                    next.format !== undefined
+                  ) {
+                    void loadReports()
+                  } else {
+                    void handle.update()
+                  }
+                }}
+              />
             ) : (
-              /* Uploads view */
-              <div style="display:flex;flex-direction:column;gap:14px">
-                <div class="rw-toggle-group">
-                  {(['全部', '已分析', '正在处理', '错误'] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      class="rw-toggle-btn"
-                      aria-pressed={uploadFilter === t}
-                      mix={on('click', () => {
-                        uploadFilter = t
-                        void handle.update()
-                      })}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                </div>
-                <div class="rw-surface" style="padding:16px;display:flex;justify-content:space-between;align-items:center">
-                  <div>
-                    <strong style="font-size:14px">2026年11月19日 星期四 · 1 个文件，共 10 手牌</strong>
-                    <div style="font-size:12px;color:var(--palette-primary-main);margin-top:2px">状态：已分析 (100%)</div>
-                  </div>
-                  <a href={routeHref('analyze', 'hands')} class="rw-btn rw-btn-md rw-btn-outline">
-                    查看手牌列表
-                  </a>
-                </div>
-              </div>
+              <UploadsView
+                batches={batches}
+                quota={quota}
+                loading={loadingUploads}
+                uploading={uploading}
+                uploadMessage={uploadMessage}
+                uploadError={uploadError}
+                onUploadFiles={handleUploadFiles}
+                onUploadText={handleUploadText}
+                onDeleteBatch={handleDeleteBatch}
+                onViewBatchHands={(batchId) => {
+                  filters = { ...filters, batchId }
+                  page = 1
+                  navigateToSection('hands', `${routes.analyze.v4Hands.href({ tab: 'table' })}?batchId=${encodeURIComponent(batchId)}`)
+                }}
+                onImportDemo={() => {
+                  void handleImportDemo()
+                }}
+              />
             )}
           </div>
 
-          {/* Hand Replay Slide-Over Dialog */}
-          <dialog
-            class="rw-drawer"
-            aria-label="手牌实录回放"
-            mix={[
-              ref((el) => {
-                replayDialog = el
-              }),
-              on('click', (e) => {
-                if (e.target === e.currentTarget) replayDialog?.close()
-              }),
-            ]}
-          >
-            {replayHand ? (
-              <div style="padding:20px;display:flex;flex-direction:column;gap:14px">
-                <div style="display:flex;justify-content:space-between;align-items:center">
-                  <h2 style="font-size:17px;font-weight:700">手牌回放 · {replayHand.id}</h2>
-                  <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => replayDialog?.close())}>
-                    <WorkbenchIcon name="close" />
-                  </button>
-                </div>
-                <div class="rw-felt-box">
-                  <div class="rw-felt-ring">
-                    <div style="font-size:11px;color:var(--palette-text-secondary)">POT {replayHand.pot} BB</div>
-                    <div style="display:flex;gap:4px">
-                      {replayHand.board.map(([rk, st], k) => (
-                        <CardMini key={k} rank={rk} suit={st} />
-                      ))}
-                    </div>
-                  </div>
-                  <div class="rw-felt-seat" data-hero="true" style="bottom:8px;left:50%;transform:translateX(-50%)">
-                    Hero ({replayHand.pos})
-                  </div>
-                </div>
-                <div class="rw-surface-2" style="padding:12px;font-size:13px">
-                  <div><strong>底牌：</strong>{replayHand.cards[0]}{replayHand.cards[1]} {replayHand.cards[2]}{replayHand.cards[3]}</div>
-                  <div style="margin-top:4px"><strong>行动序列：</strong>{replayHand.preflop} · {replayHand.postflop}</div>
-                  <div style="margin-top:4px"><strong>GTO 评分：</strong>{replayHand.score} (EV loss: {replayHand.evLoss} bb)</div>
-                </div>
-              </div>
-            ) : null}
-          </dialog>
+          {/* Step-by-Step Recorded Hand Replay Drawer */}
+          <HandReplayDrawer
+            hand={replayHand}
+            savingNote={savingNote}
+            onClose={() => {
+              replayHand = null
+              void handle.update()
+            }}
+            onSaveNoteTag={handleSaveNoteTag}
+          />
         </section>
       )
     }
