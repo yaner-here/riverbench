@@ -258,3 +258,29 @@ test('Analyze wires source, model settings and navigation into the same request 
   expect(js).toMatch(/'#analysisOop','#analysisIp','#analysisBet','#analysisTurnBet','#analysisModel'[\s\S]*?cancelAnalysisDraft\('edit'\)/);
   expect(js).toMatch(/api\('analyze-sample'\);\s+if\(!active\(\)\)return;[\s\S]*?analysisImport\.replaceText/);
 });
+
+test('same-tab diagnostics separate duplicates, malformed headers, warnings and scoring failures without persisting details',async()=>{
+  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const text=analyzerSample.text+'\n'+analyzerSample.text+'\nPokerStars Hand #99113 missing delimiters\n'+
+    analyzerSample.text.replace('876543210','99114').split('*** SUMMARY ***')[0];
+  const data=analyzeHistory({...analyzerSample,text,oop:'AhQc',ip:'AsKd'});
+  const {connect,raw}=storage(), uploads=connect();
+  const row=uploads.record(data,'求解评估');
+  const diag=uploads.diagnostics(row);
+  expect(diag).toMatchObject({recognized:2,duplicates:1,skippedHeaders:1,warnedHands:1,
+    grade:{graded:1,unsupported:1,ungraded:0}});
+  expect(diag.reasonGroups).toHaveLength(1);
+  expect(diag.reasonGroups[0][1]).toBe(1);
+  expect(diag.notices).toHaveLength(2);
+  const invalid=uploads.record(parseHistory('unrelated private input'),'仅解析');
+  expect(uploads.diagnostics(invalid)).toMatchObject({recognized:0,skippedHeaders:0,warnedHands:0,grade:{ungraded:0}});
+  expect(uploads.canOpen(row)).toBe(true);
+  expect(uploads.diagnostics({...row})).toBeNull();
+  const reopened=connect();
+  expect(reopened.diagnostics(reopened.list()[1].row)).toBeNull();
+  expect(raw()).not.toMatch(/AhQc|99113|99114|SUMMARY|未识别到|unrelated private input/);
+  const view=await Bun.file('public/app.js').text();
+  expect(view).toContain("analysisImport.open(opener)");
+  expect(view).toContain("编辑按钮打开的是当前草稿");
+  expect(view).toContain('if(diagnosticsOpener?.isConnected)diagnosticsOpener.focus({preventScroll:true})');
+});

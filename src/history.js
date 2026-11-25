@@ -192,5 +192,5 @@ export function parseHistory(text) {
   if (!hands.length) warnings.push('未识别到英文 PokerStars 牌谱标题，例如 PokerStars Hand #123:。');
   let actionCount=0, heroActionCount=0;
   for(const h of hands) { actionCount += h.actions.length; heroActionCount += h.actions.filter(a=>a.player===h.hero).length; }
-  return {hands, warnings, summary:{handCount:hands.length, actionCount, heroActionCount, duplicateCount:duplicate}};
+  return {hands, warnings, summary:{handCount:hands.length, actionCount, heroActionCount, duplicateCount:duplicate,skippedHeaderCount:skippedHeader}};
 }

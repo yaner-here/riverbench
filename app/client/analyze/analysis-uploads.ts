@@ -6,12 +6,33 @@ export const analysisUploadStatuses={graded:'已评分',unsupported:'不支持�
 export type AnalysisUploadStatus=keyof typeof analysisUploadStatuses;
 type ImportData<T>={
   hands:readonly T[];
-  summary:{graded?:number;duplicateCount?:number};
+  summary:{graded?:number;duplicateCount?:number;skippedHeaderCount?:number};
   warnings?:readonly unknown[];
 };
 type ImportStore={read:()=>ImportRow[];write:(rows:ImportRow[])=>void;now?:()=>string};
-export function createAnalysisUploads<T extends {analysis?:{status?:string}}>({read,write,now=()=>new Date().toISOString()}:ImportStore){
+export function createAnalysisUploads<T extends {analysis?:{status?:string;reason?:string};warnings?:readonly unknown[]}>({read,write,now=()=>new Date().toISOString()}:ImportStore){
   const rows=read();
+  type Diagnostics={recognized:number;duplicates:number;skippedHeaders:number|null;warnedHands:number;
+    grade:{graded:number;unsupported:number;ungraded:number};reasonGroups:[string,number][];additionalReasons:number;notices:string[]};
+  const diagnostics=new WeakMap<ImportRow,Diagnostics>();
+  function getDiagnostics(data:ImportData<T>,row:ImportRow):Diagnostics{
+    const grade={graded:0,unsupported:0,ungraded:0}, reasons=new Map<string,number>();
+    let warnedHands=0;
+    for(const hand of data.hands){
+      if(hand.warnings?.length)warnedHands++;
+      const state=hand.analysis?.status;
+      if(state==='graded')grade.graded++;
+      else if(state==='unsupported'){
+        grade.unsupported++;
+        const reason=hand.analysis?.reason?.slice(0,240)||'未提供具体原因。';
+        reasons.set(reason,(reasons.get(reason)??0)+1);
+      }else grade.ungraded++;
+    }
+    const groups=[...reasons].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
+    return {recognized:row.count,duplicates:row.duplicates??0,skippedHeaders:data.summary.skippedHeaderCount??null,warnedHands,grade,
+      reasonGroups:groups.slice(0,8),additionalReasons:Math.max(0,groups.length-8),
+      notices:(data.warnings??[]).filter((line):line is string=>typeof line==='string').slice(0,8).map(line=>line.slice(0,240))};
+  }
   let current:ImportRow|null=null;
   let currentHands:readonly T[]=[];
   function record(data:ImportData<T>,mode:string){
@@ -23,6 +44,7 @@ export function createAnalysisUploads<T extends {analysis?:{status?:string}}>({r
       warnings:data.warnings?.length??0,
     };
     if(row.count>0){current=row;currentHands=data.hands;}
+    diagnostics.set(row,getDiagnostics(data,row));
     rows.unshift(row);
     if(rows.length>100)rows.splice(rows.at(-1)===current?-2:-1,1);
     write(rows);
@@ -31,6 +53,7 @@ export function createAnalysisUploads<T extends {analysis?:{status?:string}}>({r
   return {
     record,
     canOpen:(row:ImportRow)=>row===current,
+    diagnostics:(row:ImportRow)=>diagnostics.get(row)??null,
     counts:(row:ImportRow)=>{
       if(row!==current)return null;
       const counts={graded:0,unsupported:0,ungraded:0};

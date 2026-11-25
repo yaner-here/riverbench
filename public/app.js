@@ -1728,6 +1728,43 @@ function renderAnalysis(){
     }));
     tabs.setAttribute('role','group');tabs.setAttribute('aria-label','导入记录视图');
     const open=btn('导入牌谱',()=>analysisImport.open(open),'primary');open.id='analysisUploadOpen';open.setAttribute('aria-haspopup','dialog');open.setAttribute('aria-controls','analysisImportDrawer');
+    const diagnostics=e('dialog',null,'panel');
+    diagnostics.setAttribute('aria-labelledby','analysisUploadDiagnosticsTitle');
+    Object.assign(diagnostics.style,{width:'min(36rem, calc(100% - 24px))',maxHeight:'calc(100% - 24px)',overflow:'auto',margin:'auto',padding:'16px',
+      background:'var(--panel, #172027)',color:'var(--text, #eef2f4)'});
+    let diagnosticsOpener=null;
+    diagnostics.addEventListener('close',()=>{
+      diagnostics.replaceChildren();
+      if(diagnosticsOpener?.isConnected)diagnosticsOpener.focus({preventScroll:true});
+      diagnosticsOpener=null;
+    });
+    function explainImport(row,opener){
+      const d=uploads.diagnostics(row);
+      if(!d||!opener.isConnected||diagnostics.open)return;
+      const heading=e('h3','本批导入诊断');heading.id='analysisUploadDiagnosticsTitle';heading.tabIndex=-1;
+      const close=btn('返回导入记录',()=>diagnostics.close());
+      close.style.minHeight='44px';
+      const facts=e('ul');
+      const text=[`识别并保留 ${d.recognized} 手`,`批内重复编号已跳过 ${d.duplicates} 手`,
+        ...(d.skippedHeaders===null?[]:[`未识别标题已跳过 ${d.skippedHeaders} 手`]),
+        `保留手牌中含解析警告 ${d.warnedHands} 手`,
+        `已评分 ${d.grade.graded} 手 · 不支持评分 ${d.grade.unsupported} 手 · 未评估 ${d.grade.ungraded} 手`];
+      facts.append(...text.map(line=>e('li',line)));
+      const reasons=e('ul');reasons.append(...d.reasonGroups.map(([reason,count])=>e('li',`${count} 手：${reason}`)));
+      const correction=btn('编辑当前导入草稿',()=>{
+        diagnosticsOpener=null;
+        diagnostics.close();
+        analysisImport.open(opener);
+      });
+      correction.style.minHeight='44px';correction.setAttribute('aria-haspopup','dialog');correction.setAttribute('aria-controls','analysisImportDrawer');
+      diagnostics.replaceChildren(heading,close,facts,
+        ...(d.notices.length?[e('h4','解析器提示'),...d.notices.map(line=>e('p',line,'muted'))]:[]),
+        ...(d.reasonGroups.length?[e('h4','不支持评分的原因'),reasons,...(d.additionalReasons?[e('p',`另有 ${d.additionalReasons} 种原因，未在此展开。`,'muted')]:[])]:[]),
+        e('p','批内重复保留首次出现的记录。带警告的手牌可能仍可回看；不支持评分不等于未导入。','muted'),
+        e('p','诊断仅在当前标签页保留。编辑按钮打开的是当前草稿，不会自动恢复旧输入或替换已导入的手牌。','muted'),correction);
+      diagnosticsOpener=opener;
+      diagnostics.showModal();heading.focus();
+    }
     const rows=visible.map(({row:x,state})=>{
       const time=new Date(x.at).toLocaleString();
       let control=state==='empty'?'无有效手牌':'需重新导入';
@@ -1753,7 +1790,9 @@ function renderAnalysis(){
         byStatus.setAttribute('aria-label','按当前批次的评估状态查看');
         control=flex('analysis-upload-links',drill('analysisCurrentUpload','查看当前手牌'),byStatus);
       }
-      return [time,x.mode,x.count,x.graded??'—',x.duplicates??'—',x.warnings,control];
+      const inspect=uploads.diagnostics(x)?btn('查看导入诊断',()=>explainImport(x,inspect)):null;
+      if(inspect){inspect.style.minHeight='44px';inspect.setAttribute('aria-haspopup','dialog');}
+      return [time,x.mode,x.count,x.graded??'—',x.duplicates??'—',x.warnings,inspect?flex('analysis-upload-links',control,inspect):control];
     });
     const emptyImport=btn('导入牌谱',()=>analysisImport.open(emptyImport));
     emptyImport.setAttribute('aria-haspopup','dialog');emptyImport.setAttribute('aria-controls','analysisImportDrawer');
@@ -1765,7 +1804,7 @@ function renderAnalysis(){
       flex('analysis-upload-head',flex('analysis-upload-title',e('h2','导入记录'),tabs),open),
       flex('facts',e('span','来源：本机文件或文本'),e('span','记录批次 '+rowCount),e('span','当前可查看 '+activeCount)),
       e('p','只保存时间和计数；替换当前导入或刷新页面后，旧记录不能打开。查看当前手牌时沿用筛选；按评估状态查看整个批次，不改已选条件。','muted'),
-      rows.length?table(['本机时间','方式','手数','已评估','批内重复','警告','查看手牌'],rows):empty);
+      rows.length?table(['本机时间','方式','手数','已评估','批内重复','批次级警告','查看手牌与诊断'],rows):empty,diagnostics);
     replace('#analysisDetail');return;
   }
   if(analysis.tab==='results'){
