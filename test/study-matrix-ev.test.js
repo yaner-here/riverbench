@@ -8,7 +8,7 @@ import {turnPosterior} from '../src/turn-posterior.js';
 import {solveTree} from '../src/solver-tree.js';
 import {cards,cardText,grid} from '../src/poker.js';
 import {mountTurnStudy} from '../app/client/study/turn-study.js';
-import {classicComboActions,replaceStudyRail,enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy,treeRangeExport} from '../app/client/study/tree-study.ts';
+import {classicComboActions,replaceStudyRail,enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy,treeRangeExport,createSavedTreeConfigs} from '../app/client/study/tree-study.ts';
 
 const dir=await mkdtemp(join(tmpdir(),'rw-study-matrix-'));
 let sampledSessionPosterior;
@@ -48,6 +48,7 @@ class FakeNode{
   setAttribute(k,v){this.attrs[k]=v;}
   scrollIntoView(){}
   focus(){this.focused=true;}
+  querySelector(s){return s==='.rwt-selected'?first(this,n=>n.className==='rwt-selected'):null;}
   querySelectorAll(s){return s==='tbody tr'?all(this,n=>n.tag==='tbody').flatMap(body=>body.children):[];}
   get lastElementChild(){return this.children.at(-1);}
   get elements(){const fields=Object.fromEntries(all(this,n=>n.name).map(n=>[n.name,n]));return {...fields,namedItem:key=>fields[key]??null};}
@@ -183,6 +184,96 @@ test('river tree export respects selected class, actor and action even after cha
   expect(selector().value).toBe('');
   expect(range().value).toContain('AcKc:');
   expect(range().value).not.toContain('QsJs:');
+}));
+
+test('multi-size preset storage retains exact single-combo lock settings without strategy snapshots',()=>{
+  const db=new Map(), repo=createSavedTreeConfigs(()=>({
+    getItem:k=>db.get(k)??null,setItem:(k,v)=>db.set(k,v),
+  }),{cards,cardText,grid});
+  const cfg={board:'As Kd 7c 4h 2s',pot:20,stack:35,betSizes:[6,14],raiseSizes:[18,35],maxRaises:1,iterations:20,
+    oop:'AhKh QsJs',ip:'AcKc 4s4d',locks:[{node:'r',combo:'KhAh',frequencies:[.375,.625,0]}],strategy:'ephemeral'};
+  expect(repo.save(' 锁定示例 ',cfg)).toBe('锁定示例');
+  const loaded=repo.load('锁定示例');
+  expect(loaded.locks).toEqual([{node:'r',combo:'AhKh',frequencies:[.375,.625,0]}]);
+  expect(loaded).not.toHaveProperty('strategy');
+  loaded.betSizes.length=0;loaded.locks[0].frequencies[0]=1;
+  expect(repo.load('锁定示例').locks[0].frequencies[0]).toBe(.375);
+  expect(()=>repo.save('锁定示例',cfg)).toThrow('名称已存在');
+  expect(()=>repo.save('非法配置',{...cfg,betSizes:[36]})).toThrow('有效的河牌配置');
+  expect(repo.remove('不存在')).toBe(false);
+  expect(repo.remove('锁定示例')).toBe(true);
+});
+
+test('multi-size presets save applied inputs, survive remount, and only reapply a valid current solve',()=>withDOM(async root=>{
+  const entries=new Map();
+  const storage=()=>({getItem:key=>entries.get(key)??null,setItem(key,value){
+    if(failStorage)throw Error('blocked storage');entries.set(key,value);
+  }});
+  let failStorage=false, deferred=null, failure=false, calls=[];
+  const api=async(_,cfg)=>{
+    calls.push(cfg);
+    if(deferred)return deferred.promise;
+    if(failure)throw Error('solve declined');
+    return solveTree(cfg);
+  };
+  const options={storage,api,poker:{cards,cardText,grid}};
+  mountTreeStudy(root,options);
+  const form=first(root,n=>n.tag==='form'), solve=()=>form.onsubmit({preventDefault(){}});
+  const field=key=>form.elements[key], set=(key,value)=>{field(key).value=value;form.oninput();};
+  const byLabel=label=>first(root,n=>n.attrs['aria-label']===label);
+  const save=()=>named(root,'保存已求解的多尺寸配置');
+  const load=()=>named(root,'载入多尺寸预设并求解');
+  const summary=()=>first(root,n=>n.className==='summary-strip').textContent;
+  expect(save().disabled).toBe(true);
+  set('oop','AhKh QsJs');set('ip','AcKc 4s4d');set('iterations','20');set('betSizes','6,14');
+  await solve();
+  first(root,n=>n.title==='进入 r.2').onclick();
+  expect(summary()).toContain('当前底池 34 BB');
+  byLabel('多尺寸预设名称').value='双尺寸';
+  failStorage=true;save().onclick();
+  expect(root.textContent).toContain('blocked storage');
+  expect(entries.size).toBe(0);
+  expect(summary()).toContain('当前底池 34 BB');
+  failStorage=false;save().onclick();
+  const persisted=JSON.parse([...entries.values()][0]);
+  expect(persisted).toEqual([{name:'双尺寸',cfg:{board:'As Kd 7c 4h 2s',pot:20,stack:35,betSizes:[6,14],raiseSizes:[18,35],
+    maxRaises:1,iterations:20,oop:'AhKh QsJs',ip:'AcKc 4s4d',locks:[]}}]);
+  expect(byLabel('选择多尺寸预设').focused).toBe(true);
+  set('pot','24');
+  expect(save().disabled).toBe(true);
+  expect(load().disabled).toBe(true);
+  await solve();
+  expect(summary()).toContain('当前底池 24 BB');
+  failure=true;await load().onclick();
+  expect(root.textContent).toContain('solve declined');
+  expect(summary()).toContain('当前底池 24 BB');
+  expect(field('pot').value).toBe('24');
+  failure=false;
+  const delay=Promise.withResolvers();deferred=delay;
+  const old=load().onclick();
+  set('pot','27');
+  delay.resolve(solveTree(calls.at(-1)));await old;deferred=null;
+  expect(summary()).toContain('当前底池 24 BB');
+  expect(field('pot').value).toBe('27');
+  await solve();
+  expect(summary()).toContain('当前底池 27 BB');
+  const navigation=Promise.withResolvers();deferred=navigation;
+  const navigationLoad=load().onclick();
+  named(root,'重置示例').onclick();
+  navigation.resolve(solveTree(calls.at(-1)));await navigationLoad;deferred=null;
+  expect(root.textContent).toContain('尚未生成下注树');
+  const restarted=new FakeNode('main');
+  mountTreeStudy(restarted,options);
+  const restoredList=first(restarted,n=>n.attrs['aria-label']==='选择多尺寸预设');
+  restoredList.value='双尺寸';restoredList.onchange();
+  await named(restarted,'载入多尺寸预设并求解').onclick();
+  const revivedForm=first(restarted,n=>n.tag==='form');
+  expect(revivedForm.elements.pot.value).toBe('20');
+  expect(revivedForm.elements.betSizes.value).toBe('6,14');
+  expect(revivedForm.elements.oop.value).toBe('AhKh QsJs');
+  expect(revivedForm.elements.ip.value).toBe('AcKc 4s4d');
+  expect(first(restarted,n=>n.className==='rwt-selected').textContent).toBe('根节点');
+  expect(first(restarted,n=>n.className==='rwt-selected').focused).toBe(true);
 }));
 
 test('joint Study keeps river card, actions and selected hand when toggling EV',()=>withDOM(async root=>{

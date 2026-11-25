@@ -107,7 +107,7 @@ function showGuide(group){
 }
 function page(view,sub,source='interaction'){
   navEpoch++;
-  stopOpeningSavedStudy();
+  stopOpeningSavedStudy();treeStudy.cancelPending();
   if(!Object.hasOwn(viewTitles,view)){view='study';sub=undefined;}
   const guide=sub==='guide'&&isGuideGroup(view)?view:null;
   $$('[data-view]').forEach(el=>el.hidden=!!guide||el.dataset.view!==view);
@@ -346,6 +346,7 @@ function setStreet(s){
   renderStudy();loadStudy();
 }
 $('#preset').onchange=(ev)=>{
+  if(ev.target.value!=='tree')treeStudy.cancelPending();
   study.mode=ev.target.value;$('#solver').hidden=study.mode!=='custom';study.paint='none';study.route={};study.terminal='';
   studyRoute='study';syncStudySection();
   if(study.mode==='tree'){treeStudy.open?.();return;}

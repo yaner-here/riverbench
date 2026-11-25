@@ -30,6 +30,7 @@ type TreeOptions = {
   poker: Poker;
   api: (route: 'solve-tree', config: TreeConfig) => Promise<TreeSolution>;
   getConfig?: () => Scene;
+  storage?: () => Pick<Storage,'getItem'|'setItem'>;
   onPractice?: (value: { node: TreeNode; solution: TreeSolution }) => void;
 };
 
@@ -54,8 +55,9 @@ const css=`
 .rwt-card small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:10px;color:var(--muted)}
 .rwt-solution{margin-top:8px}.rwt-scroll{max-height:480px;overflow:auto}.rwt-node-tab{margin:2px 0}
 .rwt-range-export{margin-top:9px}.rwt-range-export textarea{display:block;width:100%;min-width:0;box-sizing:border-box}
-.rwt-range-export summary{cursor:pointer}
-@media(max-width:520px){.rwt-range-export :is(summary,select,button){min-height:44px}}
+.rwt-range-export summary,.rwt-saved-config summary{cursor:pointer}
+.rwt-saved-config{margin-top:8px;min-width:0}.rwt-saved-config :is(input,select){box-sizing:border-box;min-width:0;max-width:100%}
+@media(max-width:520px){.rwt-range-export :is(summary,select,button),.rwt-saved-config :is(summary,input,select,button){min-height:44px}}
 .rwt-empty{padding:18px 9px;color:var(--muted)}.rwt-legend{font-size:11px;margin:5px 0;color:var(--muted)}
 .rwt-main .cell{aspect-ratio:1.29}${matrixEVStyle}.rwt-color{color:var(--rwt-color);font-weight:700}
 @media(max-width:890px){.rwt-inputs{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -216,6 +218,77 @@ function configOf(form:HTMLFormElement,{cards,cardText}:Poker){
   }
   return cfg;
 }
+const treeConfigKey='rw-v1-multi-size-river-configs';
+const treeConfigLimit=30;
+type TreePreset = {name:string; cfg:TreeConfig};
+
+const validPresetName=(name:unknown):name is string=>
+  typeof name==='string'&&name===name.trim()&&!!name&&name.length<=60&&!/[\p{Cc}]/u.test(name);
+
+// Persist the applied inputs only; loading always asks the solver to validate the
+// domain constraints again before changing any visible form or decision.
+function safeTreePresetConfig(value:unknown,{cards,cardText}:Poker):TreeConfig|null{
+  if(!value||typeof value!=='object')return null;
+  const x=value as TreeConfig;
+  const amount=(n:number)=>finite(n)&&n>0&&n<=100000;
+  const sizes=(s:number[])=>Array.isArray(s)&&s.length<=5&&s.every(n=>amount(n)&&n<=x.stack);
+  const range=(s:string)=>typeof s==='string'&&!!s.trim()&&s.length<=16000;
+  if(typeof x.board!=='string'||x.board.length>64||!amount(x.pot)||!amount(x.stack)||!sizes(x.betSizes)||!x.betSizes.length||!sizes(x.raiseSizes)||
+    !Number.isInteger(x.maxRaises)||x.maxRaises<0||x.maxRaises>3||!Number.isInteger(x.iterations)||x.iterations<20||x.iterations>10000||
+    !range(x.oop)||!range(x.ip)||!Array.isArray(x.locks)||x.locks.length>1)return null;
+  try{
+    const board=cards(x.board);
+    if(board.length!==5)return null;
+    const locks:TreeConfig['locks']=[];
+    for(const lock of x.locks){
+      if(!lock||typeof lock.node!=='string'||lock.node.length>32||!/^r(?:\.\d+)*$/.test(lock.node)||
+        typeof lock.combo!=='string'||lock.combo.length>32||!Array.isArray(lock.frequencies)||!lock.frequencies.length||lock.frequencies.length>7||
+        !lock.frequencies.every(n=>finite(n)&&n>=0&&n<=1)||Math.abs(lock.frequencies.reduce((a,b)=>a+b,0)-1)>1e-7)
+        return null;
+      const hole=cards(lock.combo);
+      if(hole.length!==2||hole.some(card=>board.includes(card)))return null;
+      locks.push({node:lock.node,combo:hole.sort((a,b)=>a-b).map(cardText).join(''),frequencies:[...lock.frequencies]});
+    }
+    return {board:board.map(cardText).join(' '),pot:x.pot,stack:x.stack,betSizes:[...x.betSizes],raiseSizes:[...x.raiseSizes],
+      maxRaises:x.maxRaises,iterations:x.iterations,oop:x.oop.trim(),ip:x.ip.trim(),locks};
+  }catch{return null;}
+}
+export function createSavedTreeConfigs(storage:NonNullable<TreeOptions['storage']>,poker:Poker){
+  function read():TreePreset[]{
+    const raw=storage().getItem(treeConfigKey);
+    if(raw===null)return [];
+    const list:unknown=JSON.parse(raw);
+    if(!Array.isArray(list)||list.length>treeConfigLimit)throw Error('无法读取本机的多尺寸预设。');
+    const names=new Set<string>();
+    return list.map(x=>{
+      const cfg=safeTreePresetConfig(x?.cfg,poker);
+      if(!validPresetName(x?.name)||!cfg||names.has(x.name))throw Error('无法读取本机的多尺寸预设。');
+      names.add(x.name);
+      return {name:x.name,cfg};
+    });
+  }
+  return {
+    names:()=>read().map(x=>x.name),
+    load:(name:string)=>read().find(x=>x.name===name)?.cfg??null,
+    save(rawName:string,value:TreeConfig){
+      const name=rawName.trim(), cfg=safeTreePresetConfig(value,poker);
+      if(!validPresetName(name))throw Error('请输入有效的预设名称（最多 60 个字符）。');
+      if(!cfg)throw Error('请先求解并应用有效的河牌配置。');
+      const list=read();
+      if(list.some(x=>x.name===name))throw Error('名称已存在，请使用不同的名称。');
+      if(list.length===treeConfigLimit)throw Error('最多保存 30 个多尺寸预设。');
+      storage().setItem(treeConfigKey,JSON.stringify([...list,{name,cfg}]));
+      return name;
+    },
+    remove(name:string){
+      const list=read(), kept=list.filter(x=>x.name!==name);
+      if(kept.length===list.length)return false;
+      storage().setItem(treeConfigKey,JSON.stringify(kept));
+      return true;
+    },
+  };
+}
+
 function decisionSummary(node:TreeNode,cfg:TreeConfig){
   return flex('summary-strip',e('b',node.title??role(node.actor)),e('span',node.id),e('span','当前底池 '+money(cfg.pot+(node.invested??[]).reduce((a,b)=>a+b,0))+' BB'),
     e('span','到达 '+pct(node.reach)),e('span','OOP / IP 投入 '+(node.invested??[]).map(money).join(' / ')+' BB'));
@@ -232,7 +305,7 @@ export function treeRangeExport(
     return finite(f)&&f>0&&f<=1&&finite(h.reach)&&h.reach>0&&h.reach<=1?[{...h,reach:h.reach*f}]:[];
   }),board,poker);
 }
-export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}:TreeOptions){
+export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,storage=()=>localStorage}:TreeOptions){
   const {cards,grid}=poker;
   if(!document.querySelector('#rw-tree-style')){const tag=e('style',css);tag.id='rw-tree-style';document.head.append(tag);}
   const form=e('form',null,'panel rwt-config'), risk=e('p','双人无抽水、同起始有效筹码的有限河牌树。投入与加注到尺寸均为 BB；固定动作之后仍会自行重算其余策略。','muted');
@@ -248,15 +321,93 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
   form.append(flex('rwt-toolbar',e('strong','自定义多尺寸河牌树'),flex('rwt-toolbar',reset,importCfg)),
     fields,flex('range-fields',input('OOP 初始手牌范围','oop',base.oop,'textarea'),input('IP 初始手牌范围','ip',base.ip,'textarea')),
     size,lockBox,submit,risk);
+  const saved=createSavedTreeConfigs(storage,poker), savedPanel=e('details',null,'panel rwt-config rwt-saved-config');
+  const savedName=e('input');savedName.maxLength=60;savedName.placeholder='例如：20 BB 双尺寸';
+  savedName.setAttribute('aria-label','多尺寸预设名称');
+  const savedList=e('select');savedList.setAttribute('aria-label','选择多尺寸预设');
+  const savedStatus=e('p',null,'muted');savedStatus.setAttribute('role','status');
+  const savePreset=btn('保存已求解的多尺寸配置',saveConfig);
+  const openPreset=btn('载入多尺寸预设并求解',()=>loadConfig());
+  const removePreset=btn('删除多尺寸预设',()=>{removing=savedList.value;syncPresets();confirmRemoval.focus();});
+  const undoRemoval=btn('取消删除多尺寸预设',()=>{removing='';syncPresets();removePreset.focus();});
+  const confirmRemoval=btn('确认删除多尺寸预设',()=>{
+    try{
+      if(!saved.remove(removing))throw Error('所选预设已不在列表中。');
+      savedNote('已删除「'+removing+'」；当前策略未改变。');removing='';refreshPresets();savedList.focus();
+    }catch(err){savedNote('未删除预设：'+errorText(err));}
+  });
+  const removeLabel=e('span');
+  const removal=flex('rwt-toolbar',removeLabel,confirmRemoval,undoRemoval);
+  savedPanel.append(e('summary','已保存的多尺寸河牌配置'),
+    e('p','仅在此浏览器保存已求解参数，不保存策略、选中的节点或筛选。载入成功后从根节点重新打开；当前草稿需先求解或重置。','muted'),
+    flex('rwt-toolbar',savedName,savePreset),flex('rwt-toolbar',savedList,openPreset,removePreset),removal,savedStatus);
   const status=e('p',null,'status');status.setAttribute('role','status');
   const rail=e('div',null,'panel rwt-pad rwt-solution'), main=e('div',null,'rwt-main study-grid rwt-solution');
-  root.replaceChildren(form,status,rail,main);
+  root.replaceChildren(form,savedPanel,status,rail,main);
   let sequence=0, revision=0, selected='r', tab='strategy', search='', pulled=false, dirty=false;
   let solution:TreeSolution|null=null, hand:string|null=null;
   let exportOpen=false, exportAction:number|null=null;
+  let removing='', storageReady=false, pendingPreset='';
   const resetExport=()=>{exportOpen=false;exportAction=null;};
   const field=(name:string)=>form.elements.namedItem(name) as HTMLInputElement|HTMLTextAreaElement;
   function note(s:string,bad=false){status.textContent=s;status.classList.toggle('bad',bad);}
+  const errorText=(err:unknown)=>err instanceof Error?err.message:'处理失败。';
+  const savedNote=(s:string)=>{savedStatus.textContent=s;};
+  function syncPresets(){
+    savePreset.disabled=!storageReady||!solution||dirty||submit.disabled;
+    openPreset.disabled=!storageReady||!savedList.value||dirty||submit.disabled;
+    removePreset.disabled=!storageReady||!savedList.value||submit.disabled;
+    removal.hidden=!removing;
+    removeLabel.textContent=removing?'删除「'+removing+'」？':'';
+  }
+  function refreshPresets(selected=savedList.value){
+    try{
+      const names=saved.names();
+      const placeholder=e('option','选择已保存的多尺寸配置');placeholder.value='';
+      savedList.replaceChildren(placeholder,...names.map(name=>{const item=e('option',name);item.value=name;return item;}));
+      savedList.value=names.includes(selected)?selected:'';
+      storageReady=true;
+    }catch{
+      storageReady=false;savedList.replaceChildren();savedList.value='';savedNote('无法访问此浏览器的多尺寸河牌预设。');
+    }
+    syncPresets();
+  }
+  function saveConfig(){
+    if(savePreset.disabled||!solution)return;
+    try{
+      const name=saved.save(savedName.value,solution.cfg);
+      savedName.value='';removing='';refreshPresets(name);
+      savedNote('已保存「'+name+'」的求解参数。');savedList.focus();
+    }catch(err){savedNote('未保存预设：'+errorText(err));}
+  }
+  function loadConfig(){
+    if(openPreset.disabled)return;
+    const name=savedList.value;
+    let cfg:TreeConfig|null;
+    try{cfg=saved.load(name);if(!cfg)throw Error('所选预设已不在列表中。');}
+    catch(err){savedNote('无法载入预设：'+errorText(err)+' 当前结果未改变。');return;}
+    removing='';
+    return solveRequest(cfg,name);
+  }
+  savedList.onchange=()=>{
+    if(pendingPreset)cancelPending('已取消载入：预设选择发生变化。');
+    else savedNote('');
+    removing='';syncPresets();
+  };
+  function showAppliedFields(cfg:TreeConfig){
+    for(const k of ['board','pot','stack','betSizes','raiseSizes','maxRaises','oop','ip','iterations'] as const)
+      field(k).value=String(cfg[k]);
+    const lock=cfg.locks[0];
+    field('lockNode').value=lock?.node??'';field('lockCombo').value=lock?.combo??'';
+    field('lockMix').value=lock?.frequencies.map(x=>String(x*100)).join(', ')??'';
+    lockBox.open=!!lock;
+  }
+  function cancelPending(message='已取消本次求解；原结果未改变。'){
+    if(!submit.disabled)return;
+    ++revision;++sequence;submit.disabled=false;
+    if(pendingPreset)savedNote(message);
+    pendingPreset='';note(message);render();
+  }
   function seedForm(defaults:boolean){
     const existing=defaults?{}:getConfig?.()??{}, cfg={...base};
     if(existing.board)cfg.board=existing.board;
@@ -274,26 +425,57 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
     for(const k of ['lockNode','lockCombo','lockMix'])field(k).value='';
   }
   function clear(){
-    ++revision;++sequence;solution=null;selected='r';hand=null;search='';resetExport();dirty=false;submit.disabled=false;note('配置尺寸、范围和牌面，再求解。');render();
+    cancelPending();++revision;++sequence;solution=null;selected='r';hand=null;search='';resetExport();dirty=false;submit.disabled=false;note('配置尺寸、范围和牌面，再求解。');render();
   }
-  form.oninput=()=>{++revision;if(!dirty){dirty=true;render();}if(solution)note('配置已修改；当前仍显示上一次已求解结果。');};
-  form.onsubmit=async ev=>{
-    ev.preventDefault();++revision;const id=++sequence;
+  form.oninput=()=>{
+    ++revision;const wasDirty=dirty,wasPending=submit.disabled;dirty=true;
+    cancelPending('配置已修改，已取消过期的求解。');
+    if(solution)note('配置已修改；当前仍显示上一次已求解结果。');
+    if(!wasDirty&&!wasPending)render();
+  };
+  form.onsubmit=ev=>{
+    ev.preventDefault();
+    if(submit.disabled)return;
+    ++revision;
+    try{return solveRequest(configOf(form,poker));}
+    catch(err){dirty=true;note(errorText(err),true);render();}
+  };
+  async function solveRequest(cfg:TreeConfig,name=''){
+    ++revision;const id=++sequence;
+    pendingPreset=name;submit.disabled=true;
+    const working=name?'正在重新求解「'+name+'」；仍保留原局面。':'本机计算对策中…';
+    note(working);
+    if(name)savedNote(working);
+    render();
     try{
-      const cfg=configOf(form,poker);submit.disabled=true;dirty=false;note('本机计算对策中…');render();
       const data=await api('solve-tree',cfg);
       if(id!==sequence)return;
-      if(!Array.isArray(data?.nodes)||!data.nodes.some(n=>n.id==='r'))throw Error('求解结果缺少根节点。');
-      ++revision;solution={...data,cfg:{...cfg,...data.cfg}};selected='r';hand=null;search='';resetExport();
-      note('求解完成 · '+data.nodes.length+' 个动作树节点 · '+(data.cacheHit?'SQLite 命中':'本地结果')+(dirty?' · 当前显示提交时的配置':''));
-    }catch(err){if(id===sequence){dirty=true;note(err instanceof Error?err.message:'求解失败。',true);}}
-    finally{if(id===sequence){submit.disabled=false;render();}}
-  };
+      if(!Array.isArray(data?.nodes)||!data.nodes.some(n=>n.id==='r'&&isPlaying(n)))throw Error('求解结果缺少根节点。');
+      const effective={...cfg,...data.cfg};
+      if(name){
+        if(!safeTreePresetConfig(effective,poker))throw Error('求解返回的预设配置无效。');
+        showAppliedFields(effective);
+        savedNote('已应用「'+name+'」并打开根节点。');
+      }
+      ++revision;solution={...data,cfg:effective};selected='r';hand=null;search='';resetExport();dirty=false;
+      if(name)tab='strategy';
+      note('求解完成 · '+data.nodes.length+' 个动作树节点 · '+(data.cacheHit?'SQLite 命中':'本地结果'));
+    }catch(err){if(id===sequence){
+      if(!name)dirty=true;
+      const error=(name?'无法载入预设：':'')+errorText(err)+(solution?' 当前结果未改变。':'');
+      note(error,true);
+      if(name)savedNote(error);
+    }}finally{if(id===sequence){
+      submit.disabled=false;pendingPreset='';render();
+      if(name)(rail.querySelector<HTMLButtonElement>('.rwt-selected')??openPreset).focus();
+    }}
+  }
   function select(id:string){
     if(!solution?.nodes.some(x=>x.id===id))return;
-    ++revision;selected=id;hand=null;search='';resetExport();render();
+    cancelPending();++revision;selected=id;hand=null;search='';resetExport();render();
   }
   function applyLock(node:TreeNode,h:TreeHand){
+    cancelPending();
     field('lockNode').value=node.id;field('lockCombo').value=h.combo;
     const units=(h.frequencies??[]).map(x=>Math.round(x*100000));
     if(units.length){const top=units.indexOf(Math.max(...units));units[top]+=100000-units.reduce((a,b)=>a+b,0);}
@@ -302,6 +484,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
     ++revision;dirty=true;note('已填入锁定字段；编辑百分比后再次求解。');render();
   }
   function render(){
+    syncPresets();
     const current=solution;
     if(!current){rail.replaceChildren(e('p','选择独立的本地河牌方案；尚未生成下注树。','rwt-empty'));main.replaceChildren();return;}
     const nodes=new Map(current.nodes.map(x=>[x.id,x])), node=nodes.get(selected)??nodes.get('r');
@@ -409,17 +592,16 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
     }
     main.replaceChildren(left,right);
   }
-  seedForm(true);clear();
+  seedForm(true);refreshPresets();clear();
   return {
     open(){if(!pulled&&!solution&&!dirty){pulled=true;seedForm(false);}render();},
     revision:()=>revision,
+    cancelPending,
     restore(data:TreeSolution,id:string){
       const cfg=data.cfg;
       if(!Array.isArray(cfg?.locks)||cfg.locks.length||!data.nodes.some(n=>n.id===id&&isPlaying(n)))return false;
-      ++revision;++sequence;pulled=true;dirty=false;submit.disabled=false;
-      for(const k of ['board','pot','stack','betSizes','raiseSizes','maxRaises','oop','ip','iterations'] as const)field(k).value=String(cfg[k]);
-      for(const k of ['lockNode','lockCombo','lockMix'])field(k).value='';
-      lockBox.open=false;
+      cancelPending();++revision;++sequence;pulled=true;dirty=false;submit.disabled=false;
+      showAppliedFields(cfg);
       solution=data;selected=id;hand=null;search='';resetExport();tab='strategy';
       note('已恢复当时求解的多尺寸河牌节点 · '+id);
       render();return true;
