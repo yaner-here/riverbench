@@ -4,7 +4,7 @@ import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisRiverRequestSnapshot,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,analysisRescorePairs,fingerprintAnalysisInput,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
-import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '/assets/app/client/analyze/hand-replay.ts';
+import {handsCursor,createHandsColumnScroll,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {bindStudyViewKeys,classicStudyView,classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,localReportTextures,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
@@ -109,6 +109,8 @@ function page(view,sub,source='interaction'){
   navEpoch++;
   stopOpeningSavedStudy();treeStudy.cancelPending();
   if(!Object.hasOwn(viewTitles,view)){view='study';sub=undefined;}
+  captureAnalysisColumnScroll();
+  analysisColumnScroll.restore(null,analysis.data);
   if(!(view==='analyze'&&sub==='hands'&&source==='stats-drilldown'))leaveAnalysisStatsGroup();
   const guide=sub==='guide'&&isGuideGroup(view)?view:null;
   $$('[data-view]').forEach(el=>el.hidden=!!guide||el.dataset.view!==view);
@@ -1509,6 +1511,11 @@ function renderAux(){
 
 let analysis={data:null,active:null,tab:'hands',group:null,reportJump:null,resultJump:null,uploadJump:null};
 const analysisReplaySteps=new WeakMap();
+const analysisColumnScroll=createHandsColumnScroll();
+const analysisScrollGrid=()=>$('#analysisRows .analysis-hands-table');
+function captureAnalysisColumnScroll(){
+  analysisColumnScroll.capture(analysisScrollGrid(),analysis.data);
+}
 // History entries carry only an opaque token; replay data stays in this import's tab memory.
 const analysisResultReplayHistory=new Map();
 let analysisReplayMode='full';
@@ -1852,6 +1859,7 @@ function renderActualResultChart(rows){
 }
 
 function renderAnalysis(){
+  captureAnalysisColumnScroll();
   $$('[data-analysis]').forEach(x=>aria(x,x.dataset.analysis===analysis.tab));
   const all=analysis.data?.hands??[];
   syncAnalysisActionLines(analysis.data?.hands??null);
@@ -2277,18 +2285,20 @@ function renderAnalysis(){
     const focusOpener=()=>columnOpener?.isConnected&&columnOpener.focus({preventScroll:true});
     options.addEventListener('close',focusOpener);
     const applySort=(key,direction)=>{
-      const previousOffset=grid.scrollLeft,previousTop=grid.scrollTop,showTimeline=$('#analysisDetail details')?.open;
+      const previousTop=grid.scrollTop,showTimeline=$('#analysisDetail details')?.open;
       if(options.open)options.close();
       analysisHandsSort=direction?{key,direction}:nextAnalysisHandSort(analysisHandsSort,key);
       renderAnalysis();
       const newGrid=$('#analysisRows .analysis-hands-table');
-      if(newGrid){newGrid.scrollLeft=previousOffset;newGrid.scrollTop=previousTop;}
+      if(newGrid)newGrid.scrollTop=previousTop;
       if(showTimeline&&$('#analysisDetail details'))$('#analysisDetail details').open=true;
       $('#analysisSort-'+key)?.focus({preventScroll:true});
     };
     const refreshGrid=(key)=>{
-      const left=grid.scrollLeft,top=grid.scrollTop,next=buildGrid();
-      grid.replaceWith(next);grid=next;grid.scrollLeft=left;grid.scrollTop=top;
+      const top=grid.scrollTop,next=buildGrid();
+      captureAnalysisColumnScroll();
+      grid.replaceWith(next);grid=next;
+      analysisColumnScroll.restore(grid,analysis.data);grid.scrollTop=top;
       document.getElementById('analysisColumn-'+key)?.focus({preventScroll:true});
     };
     const openColumn=(key,trigger)=>{
@@ -2424,6 +2434,7 @@ function renderAnalysis(){
     flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
     all.length?renderAnalysisReviewSummary(review):e('span'),...(bulkControls?[bulkControls]:[]),...(pageControls?[pageControls]:[]),
     ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);
+  analysisColumnScroll.restore(analysisScrollGrid(),analysis.data);
   if(!hand){replace('#analysisDetail');return;}
   const a=hand.analysis??{}, rows=[];
   const batch=analysis.data, scoredSteps=analysisScoredReplaySteps(hand);

@@ -26,6 +26,26 @@ export function handsCursor(hands:readonly HandId[], selected:string|null){
   };
 }
 
+type HandsScrollBox=Pick<HTMLElement,'clientWidth'|'scrollLeft'>;
+
+/** Keep the user's column position while Hands rerenders the current batch. */
+export function createHandsColumnScroll(){
+  let entry:{batch:object; left:number; grid:HandsScrollBox|null}|null=null;
+  return {
+    capture(grid:HandsScrollBox|null,batch:object|null){
+      // A detached/hidden grid can report zero after leaving Hands. A grid from
+      // the previous batch must not overwrite the new batch's starting offset.
+      if(grid&&entry&&entry.batch===batch&&entry.grid===grid&&grid.clientWidth>0)entry.left=grid.scrollLeft;
+    },
+    restore(grid:HandsScrollBox|null,batch:object|null){
+      if(!batch){entry=null;return;}
+      if(entry?.batch!==batch)entry={batch,left:0,grid:null};
+      entry.grid=grid;
+      if(grid)grid.scrollLeft=entry.left;
+    },
+  };
+}
+
 export const handsPageSize=50;
 
 export function handsPage<T extends HandId>(hands:readonly T[], cursor:Pick<ReturnType<typeof handsCursor>,'index'>){

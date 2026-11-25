@@ -1,4 +1,5 @@
 import {expect,test} from 'bun:test';
+import {createHandsColumnScroll} from '../app/client/analyze/hand-replay.ts';
 import {analysisHandColumns,createAnalysisHandColumns} from '../app/client/analyze/analysis-stats.js';
 
 function memory(initial){
@@ -67,9 +68,40 @@ test('column display changes rebuild only the grid and do not replace replay or 
   const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
   const refresh=app.slice(app.indexOf('const refreshGrid=(key)'),app.indexOf('const openColumn=(key'));
   expect(refresh).toContain('grid.replaceWith(next)');
-  expect(refresh).toContain('grid.scrollLeft=left;grid.scrollTop=top');
+  expect(refresh).toContain('analysisColumnScroll.restore(grid,analysis.data);grid.scrollTop=top');
   expect(refresh).not.toMatch(/renderAnalysis|analysis\.active|analysisReplaySteps/);
   expect(app).toContain('const keys=analysisColumns.columns()');
   expect(app).toContain('return keys.map(key=>cols[key])');
   expect(app).toContain('renderAnalysisCsvExport(filtered)');
+});
+
+
+test('column scroll survives rebuilds and leaving Hands within this batch, never leaks into a replacement',()=>{
+  const restore=createHandsColumnScroll(), first={}, second={};
+  const grid=(clientWidth=280)=>({clientWidth,scrollLeft:0});
+  const handList=grid();restore.restore(handList,first);
+  handList.scrollLeft=387;restore.capture(handList,first);
+  const afterMark=grid();restore.restore(afterMark,first);
+  expect(afterMark.scrollLeft).toBe(387);
+  afterMark.scrollLeft=440;restore.capture(afterMark,first);
+  restore.restore(null,first); // navigating away or no matching rows
+  const hiddenOldGrid=Object.assign(afterMark,{clientWidth:0,scrollLeft:0});
+  restore.capture(hiddenOldGrid,first);
+  const afterReturn=grid();restore.restore(afterReturn,first);
+  expect(afterReturn.scrollLeft).toBe(440);
+  restore.capture(handList,first); // a detached render cannot overwrite the active grid
+  restore.capture(afterReturn,second); // nor can an old batch
+  const afterReplace=grid();restore.restore(afterReplace,second);
+  expect(afterReplace.scrollLeft).toBe(0);
+  const afterSecondRefresh=grid();restore.restore(afterSecondRefresh,second);
+  expect(afterSecondRefresh.scrollLeft).toBe(0);
+});
+
+test('Hands restoration runs once the new table is mounted and captures before a workspace is hidden',async()=>{
+  const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const page=app.slice(app.indexOf('function page('),app.indexOf('function page(')+1300);
+  expect(page.indexOf('captureAnalysisColumnScroll();')).toBeGreaterThan(-1);
+  expect(page.indexOf('captureAnalysisColumnScroll();')).toBeLessThan(page.indexOf("el.hidden=!!guide"));
+  expect(app).toContain('function renderAnalysis(){\n  captureAnalysisColumnScroll();');
+  expect(app).toMatch(/replace\('#analysisRows',\.\.\.\(reportNotice[^]*?\),view\);\s*analysisColumnScroll\.restore\(analysisScrollGrid\(\),analysis\.data\)/);
 });
