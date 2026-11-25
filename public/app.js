@@ -109,6 +109,7 @@ function page(view,sub,source='interaction'){
   navEpoch++;
   stopOpeningSavedStudy();treeStudy.cancelPending();
   if(!Object.hasOwn(viewTitles,view)){view='study';sub=undefined;}
+  if(!(view==='analyze'&&sub==='hands'&&source==='stats-drilldown'))leaveAnalysisStatsGroup();
   const guide=sub==='guide'&&isGuideGroup(view)?view:null;
   $$('[data-view]').forEach(el=>el.hidden=!!guide||el.dataset.view!==view);
   showGuide(guide);
@@ -138,7 +139,6 @@ function page(view,sub,source='interaction'){
   if(!guide&&view==='analyze'){
     analysis.tab=['hands','results','stats','reports','uploads'].includes(sub)?sub:'hands';
     if(modern&&analysis.tab==='stats'&&['initial','popstate'].includes(source))loadAnalysisLink();
-    if(analysis.tab!=='hands')analysis.group=null;
     if(analysis.tab!=='hands'||source!=='report-drilldown')analysis.reportJump=null;
     if(analysis.tab==='hands'&&source==='popstate'){
       const entry=analysisResultReplayHistory.get(history.state?.analysisResultReplay);
@@ -158,7 +158,7 @@ function page(view,sub,source='interaction'){
   if(modern){
     const route=(view==='home'?'/play':'/'+view)+(sub?'/'+encodeURIComponent(sub):'');
     if(source==='legacy-hash')history.replaceState(null,'',route);
-    else if(['interaction','report-drilldown','result-drilldown','upload-drilldown'].includes(source)&&location.pathname!==route){
+    else if(['interaction','report-drilldown','result-drilldown','upload-drilldown','stats-drilldown'].includes(source)&&location.pathname!==route){
       const marker=source==='result-drilldown'?analysis.resultJump?.historyMarker:null;
       history.pushState(marker?{analysisResultReplay:marker}:null,'',route);
     }
@@ -1578,7 +1578,7 @@ function confirmSavedAnalysisEdit(){
   }catch(err){status('#analysisSavedNote',err.message||'无法更新已保存的筛选。',true);}
 }
 function invalidateSavedAnalysis(){
-  analysis.group=null;clearAnalysisLink();
+  leaveAnalysisStatsGroup();clearAnalysisLink();
   try{analysisSaved.clearActive();updateSavedAnalysisOptions();status('#analysisSavedNote','');}
   catch{status('#analysisSavedNote','无法在此浏览器更新筛选配置。',true);}
 }
@@ -1589,7 +1589,7 @@ function resetShareCopy(){
 function loadAnalysisLink(){
   const filters=readSharedAnalysisFilters(location.search);
   if(!filters)return;
-  analysis.group=null;resetShareCopy();
+  leaveAnalysisStatsGroup();resetShareCopy();
   writeAnalysisFilters(filters);updateSavedAnalysisOptions();
   status('#analysisSavedNote','链接筛选已应用；不会更改此浏览器已保存的筛选。');
 }
@@ -1675,7 +1675,7 @@ $('#analysisSaveFilter').onclick=()=>{
 $('#analysisApplyFilter').onclick=()=>{
   try{
     const values=analysisSaved.apply($('#analysisSavedFilter').value);
-    closeSavedAnalysisEdit();analysis.group=null;clearAnalysisLink();writeAnalysisFilters(values);status('#analysisSavedNote',analysis.data?'已用当前导入重新统计。':'筛选已选用；待导入后统计。');renderAnalysis();
+    closeSavedAnalysisEdit();leaveAnalysisStatsGroup();clearAnalysisLink();writeAnalysisFilters(values);status('#analysisSavedNote',analysis.data?'已用当前导入重新统计。':'筛选已选用；待导入后统计。');renderAnalysis();
   }catch(err){status('#analysisSavedNote',err.message||'无法应用已保存的筛选。',true);}
 };
 $('#analysisRenameFilter').onclick=()=>openSavedAnalysisEdit('rename');
@@ -1738,7 +1738,7 @@ function installAnalysis(data,riverSnapshot=null,fingerprint=null,preserveReview
     analysisReview.reset();analysisNotes.reset();
   }
   currentAnalysisRiverSnapshot=riverSnapshot;currentAnalysisFingerprint=fingerprint;
-  analysis.data=data;analysis.group=null;analysis.resultJump=null;analysisResultReplayHistory.clear();
+  leaveAnalysisStatsGroup();analysis.data=data;analysis.resultJump=null;analysisResultReplayHistory.clear();
   if(!pairs)analysis.active=data.hands[0]?.id??null;
   if(destination.tab!=='results')resultMode='actual';
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
@@ -1784,6 +1784,14 @@ $('#parseOnly').onclick=()=>{
     installAnalysisResponse,rejectAnalysis);
 };
 importForm.onsubmit=ev=>{ev.preventDefault();grade();}
+function enterAnalysisStatsGroup(key,name){
+  const previous=analysis.group?analysis.group.previous:analysis.active;
+  analysis.group={key,name,previous};analysis.active=null;
+}
+function leaveAnalysisStatsGroup(){
+  if(!analysis.group)return;
+  analysis.active=analysis.group.previous;analysis.group=null;
+}
 function returnToAnalysisStats(key){
   page('analyze','stats');
   const target=$$('#analysisRows [data-analysis-group-key]').find(button=>button.dataset.analysisGroupKey===key)??$('#analyzeTitle');
@@ -1861,7 +1869,7 @@ function renderAnalysis(){
   const singleHandJump=reportJump??resultJump;
   const scopedHands=!!(uploadStatus||singleHandJump);
   const cohort=uploadStatus?uploads.hands(uploadJump.row,uploadStatus):singleHandJump?matched.filter(h=>h.id===singleHandJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
-  const review=analysis.tab==='hands'?analysisReview.select(cohort,!scopedHands):null;
+  const review=analysis.tab==='hands'?analysisReview.select(cohort,!scopedHands&&!activeGroup):null;
   const filtered=review?sortAnalysisHands(review.hands,analysisHandsSort):cohort;
   const cursor=handsCursor(filtered,analysis.active);
   // Derived cursor may temporarily point elsewhere (or nowhere). Only an explicit
@@ -1927,7 +1935,6 @@ function renderAnalysis(){
           const button=btn(label,()=>{
             if(!uploads.canOpen(x))return;
             analysis.uploadJump={row:x,view:uploadView,previous:analysis.active,status,focus:id};
-            analysis.group=null;
             page('analyze','hands','upload-drilldown');
             $('#analysisHandsCount')?.focus();
           });
@@ -2079,8 +2086,7 @@ function renderAnalysis(){
       stats.groups.map(v=>{
         const openGroup=btn(v.name,()=>{
           // The Stats row counts the whole group, not a previously queued subset.
-          analysisReview.setOnly(false);
-          analysis.group={key:v.key,name:v.name};analysis.active=null;page('analyze','hands');
+          enterAnalysisStatsGroup(v.key,v.name);page('analyze','hands','stats-drilldown');
           $('#analysisGroupLabel').focus();
         });
         openGroup.dataset.analysisGroupKey=v.key;
@@ -2193,22 +2199,22 @@ function renderAnalysis(){
   });
   const groupLabel=activeGroup?e('span','统计分组：'+activeGroup.name):null;
   if(groupLabel){groupLabel.id='analysisGroupLabel';groupLabel.tabIndex=-1;}
-  const groupNotice=groupLabel?flex('toolbar',groupLabel,
+  const groupNotice=groupLabel?flex('toolbar',groupLabel,e('span','显示此分组全部匹配手牌；不会更改手牌列表的待复盘筛选。','muted'),
     btn('清除分组',()=>{
-      analysis.group=null;renderAnalysis();$('#analysisHandsCount').focus();
+      leaveAnalysisStatsGroup();renderAnalysis();$('#analysisHandsCount').focus();
     }),btn('返回统计',()=>returnToAnalysisStats(activeGroup.key))):null;
   const resultsCount=e('p',resultsPage.pages>1?`筛选命中 ${resultsPage.total} 手 · 本页 ${shown.length} 手`:`${shown.length} / ${filtered.length} 筛选结果`,'muted');
   resultsCount.id='analysisHandsCount';resultsCount.tabIndex=-1;
   const onlyMarked=renderAnalysisReviewToggle('仅看待复盘',review.only,()=>{
     analysisReview.setOnly(!analysisReview.only());renderAnalysis();$('#analysisOnlyMarked').focus();
   });
-  onlyMarked.id='analysisOnlyMarked';onlyMarked.disabled=!all.length||scopedHands;onlyMarked.hidden=scopedHands;
+  onlyMarked.id='analysisOnlyMarked';onlyMarked.disabled=!all.length||scopedHands||!!activeGroup;onlyMarked.hidden=scopedHands||!!activeGroup;
   let bulkControls=null;
   if(all.length&&!scopedHands){
     const unmarked=cohort.length-review.pending,lastBulk=analysisReview.lastBulk();
     function redrawReview(target,message){
       renderAnalysis();
-      ($('#'+target)??$('#analysisOnlyMarked'))?.focus();
+      ($('#'+target)??$(activeGroup?'#analysisGroupLabel':'#analysisOnlyMarked'))?.focus();
       const status=$('#analysisBulkReviewStatus');if(status)status.textContent=message;
     }
     function changeMarked(value){
@@ -2222,9 +2228,10 @@ function renderAnalysis(){
     const undo=btn('撤销上次批量操作',()=>{
       const undone=analysisReview.undoBulk();
       if(undone){
-        const after=analysisReview.select(cohort);
-        const target=undone.value?(!after.only&&cohort.length>after.pending?'analysisBulkAdd':'analysisOnlyMarked'):
-          (after.pending?'analysisBulkRemove':'analysisOnlyMarked');
+        const after=analysisReview.select(cohort,!activeGroup);
+        const fallback=activeGroup?'analysisGroupLabel':'analysisOnlyMarked';
+        const target=undone.value?(!after.only&&cohort.length>after.pending?'analysisBulkAdd':fallback):
+          (after.pending?'analysisBulkRemove':fallback);
         redrawReview(target,`已撤销：还原 ${undone.count} 手的待复盘状态。`);
       }
     });

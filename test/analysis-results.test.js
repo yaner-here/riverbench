@@ -106,7 +106,7 @@ test('Results review scopes to the selected hand and returns to the original row
   const js=await Bun.file('public/app.js').text();
   expect(js).toContain("singleHandJump?matched.filter(h=>h.id===singleHandJump.handId)");
   expect(js).toContain("analysis.resultJump?.batch===analysis.data");
-  expect(js).toContain("analysis.data=data;analysis.group=null;analysis.resultJump=null;");
+  expect(js).toContain("leaveAnalysisStatsGroup();analysis.data=data;analysis.resultJump=null;");
   expect(js).toContain("const rowId='analysisResultRow-'+resultMode+'-'+index");
   expect(js).toContain("if(exact)analysisReplaySteps.set(source,row.step)");
   expect(js).toContain("if(sameScope)resultPages[resultMode]=resultJump.page");

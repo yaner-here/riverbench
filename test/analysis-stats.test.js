@@ -152,7 +152,8 @@ test('explicit Stats drill-down return restores the exact bucket button; missing
   expect(routes).toEqual(Array(3).fill(['analyze','stats']));
   expect(focused).toEqual(['exact','unknown','heading']);
   const clickPath=source.slice(source.indexOf('const openGroup=btn(v.name'),source.indexOf('return [openGroup,v.hands'));
-  expect(clickPath).toMatch(/analysisReview\.setOnly\(false\)[\s\S]*page\('analyze','hands'\)[\s\S]*analysisGroupLabel/);
+  expect(clickPath).toMatch(/enterAnalysisStatsGroup\(v.key,v.name\)[\s\S]*page\('analyze','hands','stats-drilldown'\)[\s\S]*analysisGroupLabel/);
+  expect(clickPath).not.toContain('analysisReview.setOnly');
   expect(clickPath).toContain('openGroup.dataset.analysisGroupKey=v.key');
 });
 
@@ -265,4 +266,27 @@ test('Analyze management handlers protect the exact preset across selector chang
   expect(presets.names()).toEqual(['Selected']);
   expect($('#analysisSavedFilter').value).toBe('Selected');
   expect(note).toContain('当前筛选条件和牌谱不变');
+});
+
+test('a Stats group temporarily uses its own cursor and shows all members without changing the Hands review queue',async()=>{
+  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const helpers=source.slice(source.indexOf('function enterAnalysisStatsGroup('),source.indexOf('function returnToAnalysisStats('));
+  const analysis={active:'marked-hand',group:null};
+  const {enterAnalysisStatsGroup,leaveAnalysisStatsGroup}=new Function('analysis',helpers+'return {enterAnalysisStatsGroup,leaveAnalysisStatsGroup};')(analysis);
+  const {createAnalysisReviewQueue}=await import('../app/client/analyze/analysis-stats.js');
+  const review=createAnalysisReviewQueue(), hands=[{id:'marked-hand'},{id:'unmarked-hand'},{id:'another-hand'}];
+  review.toggle(hands[0].id);review.setOnly(true);
+  const listed=source.match(/const review=analysis.tab==='hands'\?([^;]+):null;/)[1];
+  const select=new Function('analysisReview','cohort','scopedHands','activeGroup','return '+listed);
+  expect(select(review,hands,false,null).hands).toEqual([hands[0]]);
+  enterAnalysisStatsGroup('ip-srp','IP · SRP');
+  expect(analysis.active).toBeNull();
+  expect(select(review,hands.slice(0,2),false,analysis.group).hands).toEqual(hands.slice(0,2));
+  expect(review.only()).toBe(true);
+  analysis.active=hands[1].id;
+  review.toggle(hands[1].id);
+  leaveAnalysisStatsGroup();
+  expect(analysis).toEqual({active:'marked-hand',group:null});
+  expect(select(review,hands,false,null).hands).toEqual(hands.slice(0,2));
+  expect(source).toContain("if(!(view==='analyze'&&sub==='hands'&&source==='stats-drilldown'))leaveAnalysisStatsGroup();");
 });
