@@ -2601,7 +2601,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     sidebar.replaceChildren(e('span','PRACTICE / 训练','rw-p-kicker'),...(mode==='drill'?[renderShelf()]:[]));
     for(const [id,title] of Object.entries(activeMode)){const b=btn(title,()=>{error='';navigate(id);});b.setAttribute('aria-pressed',String(mode===id));sidebar.append(b);}
     body.replaceChildren(e('div','RIVER WORKBENCH / TRAINING','rw-p-kicker'));
-    if(error){const preserved=mode==='drill'&&retainedQuestionAfterDraw?'。仍显示原题；新题成功载入后才替换。':'';const warning=e('p',error+preserved,'rw-p-warning');warning.setAttribute('role','alert');body.append(warning);}
+    if(error){const preserved=mode==='drill'&&retainedQuestionAfterDraw?(/[。！？.!?]$/.test(error)?'':'。')+'仍显示原题；新题成功载入后才替换。':'';const warning=e('p',error+preserved,'rw-p-warning');warning.setAttribute('role','alert');body.append(warning);}
     if(mode==='drill'){const storageNotice=historyNotice('drill');if(storageNotice)body.append(storageNotice);}
     if(mode==='play')renderPlay();else if(mode==='drill')renderDrill();else if(mode==='presets')renderPresets();else if(mode==='sessions')renderSessions();else if(mode==='stats')renderStats();else if(mode==='hands')renderHands();else renderRange();
   }
