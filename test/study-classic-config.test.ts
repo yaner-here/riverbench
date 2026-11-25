@@ -90,3 +90,48 @@ test('newer accepted request wins; a failed recompute retains its last valid sna
   expect(h.state.config.pot).toBe(40);
   expect(h.button.disabled).toBe(false);
 });
+
+test('return from a recorded Classic decision never overwrites unapplied edits or a newer request',async()=>{
+  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const src=js.slice(js.indexOf('async function restoreStudyOrigin('),js.indexOf("$('#settingsBtn').onclick="));
+  const build=new Function('study','classicStudyConfigChanges','config','api','solver','page','loadStudy',`
+    let navEpoch=0,run=0,savedStudyRevision=0;
+    const treeStudy={revision:()=>0}, resolveRiverStudyNode=()=>true;
+    const preset={}; const $=()=>preset;
+    ${src}
+    return {restoreStudyOrigin,newerEdit:()=>++savedStudyRevision};
+  `);
+  const archived={kind:'classic-custom-river-v1',config:{...applied,pot:18},nodeId:'ipFacingBet'};
+  let draft={...applied,pot:24},readInvalid=false;
+  const study={mode:'custom',config:applied,busy:false,street:'river'};
+  const reads:string[]=[], pages:string[]=[];
+  const solver={elements:Object.fromEntries([...Object.keys(applied),'lock'].map(k=>[k,{value:k==='pot'?24:null}]))};
+  let finish!:(value:object)=>void;
+  const {restoreStudyOrigin,newerEdit}=build(study,changes,()=>{if(readInvalid)throw Error('重复牌');return draft;},
+    (path:string)=>{reads.push(path);return new Promise(resolve=>finish=resolve)},
+    solver,(view:string,sub:string)=>pages.push(view+':'+sub),()=>{});
+  await expect(restoreStudyOrigin(archived,()=>true)).rejects.toThrow('未应用的自定义参数（底池）');
+  expect(reads).toEqual([]);
+  expect(solver.elements.pot.value).toBe(24);
+  expect(study.config.pot).toBe(20);
+  expect(pages).toEqual([]);
+  readInvalid=true;
+  await expect(restoreStudyOrigin(archived,()=>true)).rejects.toThrow('格式不正确');
+  readInvalid=false;
+  study.busy=true;
+  await expect(restoreStudyOrigin(archived,()=>true)).rejects.toThrow('正在计算自定义局面');
+  expect(reads).toEqual([]);
+  study.busy=false;draft={...applied};
+  const pending=restoreStudyOrigin(archived,()=>true);
+  expect(reads).toEqual(['solve']);
+  newerEdit();draft={...applied,pot:26};solver.elements.pot.value=26;
+  finish({});
+  await expect(pending).rejects.toThrow('本次恢复已取消');
+  expect(solver.elements.pot.value).toBe(26);
+  expect(pages).toEqual([]);
+  draft={...applied};
+  const restore=restoreStudyOrigin(archived,()=>true);finish({});await restore;
+  expect(solver.elements.pot.value).toBe(18);
+  expect(study).toMatchObject({nodeId:'ipFacingBet',route:{river:{oop:1}}});
+  expect(pages).toEqual(['study:study']);
+});

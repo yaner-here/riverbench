@@ -381,9 +381,15 @@ async function restoreStudyOrigin(origin,isCurrent){
   }
   const nav=navEpoch, token=run, treeRev=treeStudy.revision();
   const tree=origin.kind==='custom-river-tree-v1';
+  const classicEditRevision=savedStudyRevision;
+  if(!tree&&study.mode==='custom'){
+    if(study.busy)throw Error('Study 正在计算自定义局面。请等计算完成后再回到原节点。');
+    const draft=classicStudyConfigChanges(study.mode,study.config,config);
+    if(!study.config||draft.length)throw Error('Study 有未应用的自定义参数'+(draft.length?'（'+draft.join('、')+'）':'')+'。请先回到 Study 处理草稿，再重试；当前草稿没有被覆盖。');
+  }
   const solution=await api(tree?'solve-tree':'solve',origin.config);
   if(!resolveRiverStudyNode(origin,solution))throw Error('求解版本或局面已不匹配，无法恢复原 Study 节点。');
-  if(!isCurrent()||navEpoch!==nav||(tree?treeStudy.revision()!==treeRev:run!==token))throw Error('页面或研究局面已切换，本次恢复已取消。');
+  if(!isCurrent()||navEpoch!==nav||(tree?treeStudy.revision()!==treeRev:run!==token||savedStudyRevision!==classicEditRevision))throw Error('页面或研究局面已切换，本次恢复已取消。');
   if(tree){
     if(!treeStudy.restore(solution,origin.nodeId))throw Error('无法恢复原多尺寸河牌节点。');
     study.mode='tree';$('#preset').value='tree';
