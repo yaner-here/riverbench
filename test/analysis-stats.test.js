@@ -290,3 +290,14 @@ test('a Stats group temporarily uses its own cursor and shows all members withou
   expect(select(review,hands,false,null).hands).toEqual(hands.slice(0,2));
   expect(source).toContain("if(!(view==='analyze'&&sub==='hands'&&source==='stats-drilldown'))leaveAnalysisStatsGroup();");
 });
+
+test('unknown settlement can be saved and round-tripped in share links without private data', async()=>{
+  const {sharedAnalysisFilters,readSharedAnalysisFilters,describeAnalysisFilters}=await import('../app/client/analyze/analysis-stats.js');
+  const browser=storage(),filter={analysisResult:'unknown',analysisSearch:'#876543210',analysisPosition:'OOP'};
+  createAnalysisStats(()=>browser).save('Needs settlement review',filter);
+  expect(createAnalysisStats(()=>browser).active()).toMatchObject(filter);
+  const link=sharedAnalysisFilters(filter);
+  expect(link.toString()).not.toContain('876543210');
+  expect(readSharedAnalysisFilters(link)).toMatchObject({analysisSearch:'',analysisPosition:'OOP',analysisResult:'unknown'});
+  expect(describeAnalysisFilters({analysisResult:'unknown'})).toEqual([{field:'analysisResult',label:'实际盈亏：结算未知'}]);
+});

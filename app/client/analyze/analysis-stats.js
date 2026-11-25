@@ -57,7 +57,7 @@ export const analysisFilterDefaults=Object.freeze({
 const choices={
   analysisStatus:['all','graded','unsupported','ungraded'], analysisPosition:['all','IP','OOP'],
   analysisAction:['all','check','bet','call','fold','raise'],
-  analysisPotType:['all','SRP','3-bet pot','4-bet pot','Limped pot'], analysisResult:['all','win','loss','zero'],
+  analysisPotType:['all','SRP','3-bet pot','4-bet pot','Limped pot'], analysisResult:['all','win','loss','zero','unknown'],
 };
 const key='rw-v1-analysis-stats-filters', maxProfiles=30;
 const cleanName=value=>typeof value==='string'?value.trim().slice(0,64):'';
@@ -105,7 +105,7 @@ const filterNames={
 const filterValues={
   analysisStatus:{graded:'已评分',unsupported:'不支持评分',ungraded:'未求解'},
   analysisAction:actionLabels,
-  analysisResult:{win:'盈利',loss:'亏损',zero:'持平'},
+  analysisResult:{win:'盈利',loss:'亏损',zero:'持平',unknown:'结算未知'},
 };
 
 // Use exactly the same defaults and normalization as list, replay and export.
@@ -302,7 +302,7 @@ export function matchAnalysisHands(hands,input,parseCards){
       &&(f.analysisAction==='all'||a.streetActions?.river?.includes(f.analysisAction))
       &&(f.analysisPotType==='all'||a.potType===f.analysisPotType)
       &&(!query||(wanted.length>0&&wanted.every(c=>h.hole?.includes(c))))
-      &&(result==='all'||(Number.isFinite(x)&&(result==='win'?x>0:result==='loss'?x<0:x===0)))
+      &&(result==='all'||(result==='unknown'&&!Number.isFinite(x))||(Number.isFinite(x)&&(result==='win'?x>0:result==='loss'?x<0:result==='zero'&&x===0)))
       &&(!selectedLines.length||matchesActionLines(h,selectedLines,f));
   });
 }

@@ -159,6 +159,7 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
                   <option value="win">盈利</option>
                   <option value="loss">亏损</option>
                   <option value="zero">持平</option>
+                  <option value="unknown">结算未知</option>
                 </select>
               </label>
             </details>

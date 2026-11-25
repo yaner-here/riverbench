@@ -81,7 +81,7 @@ test('chart has a stable zero baseline for flat, negative, and mixed signed tota
 
 test('only Analyze actual mode mounts the chart linked to the explanation and existing table',async()=>{
   const js=await Bun.file('public/app.js').text();
-  expect(js).toContain("...(actual?[renderActualResultChart(actualRows,row=>openResultHand(row,'analysisActualPointReplay'))]:[]),details");
+  expect(js).toContain("...(actual&&samples?[renderActualResultChart(actualRows,row=>openResultHand(row,'analysisActualPointReplay'))]:[]),details");
   expect(js).toContain("'aria-describedby':'analysisActualChartNote analysisActualChartTotal'");
   expect(js).toContain("details.setAttribute('aria-describedby','analysisActualChartNote')");
   expect(js).toContain('至少需要 2 手已核实结算');
@@ -185,4 +185,20 @@ test('selecting a verified chart point displays that hand and replay callback re
   expect(chart.children[3].children.at(-1).attrs.cx).toBe('220');
   expect(replayed).toEqual([rows[1]]);
   expect(render(rows,()=>{}).children[4].children[1].value).toBe('1');
+});
+
+test('unknown settlement is filterable, cannot turn into zero, and leaves each unknown hand reviewable',async()=>{
+  const unknown=matchAnalysisHands([...hands,{id:'non-finite',analysis:{resultBB:Infinity}}],{analysisResult:'unknown'});
+  expect(unknown.map(h=>h.id)).toEqual(['na','models-only','non-finite']);
+  expect(matchAnalysisHands(hands,{analysisResult:'zero'}).map(h=>h.id)).toEqual(['zero-both']);
+  const summary=summarizeAnalysisResults(unknown);
+  expect(summary.netBB).toBeNull();
+  expect(summary.decisions).toHaveLength(2);
+  expect(analysisActualResultRows(unknown).map(row=>[row.id,row.value,row.verifiedSubtotal]))
+    .toEqual([['na',null,null],['models-only',null,null],['non-finite',null,null]]);
+  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  expect(source).toContain("state==='not-covered'&&!actual");
+  expect(source).toContain("actual&&!samples)view.append(e('h3','没有可核实的净额样本')");
+  expect(source).toContain("x.index,openHand(x,start+i)");
+  expect(source).toContain("actual&&samples?[renderActualResultChart");
 });

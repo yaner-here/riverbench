@@ -2158,6 +2158,18 @@ function renderAnalysis(){
         e('small',`评分覆盖 ${coverage.scoredHands} / ${coverage.matched} 手 · ${coverage.scoredDecisions} 次决策`)));
     metrics.setAttribute('role','group');metrics.setAttribute('aria-label','两种指标的覆盖范围');
     const state=analysisResultsAvailability(all.length,summary.count,samples);
+    const unknown=coverage.matched-coverage.settledHands;
+    const unknownOnly=analysisFilters.analysisResult==='unknown';
+    const settlementFilter=actual&&(unknownOnly||(unknown>0&&analysisFilters.analysisResult==='all'))
+      ?btn(unknownOnly?'恢复全部结算状态':'只看结算未知 · '+unknown+' 手',()=>{
+        $('#analysisResult').value=unknownOnly?'all':'unknown';
+        invalidateSavedAnalysis();renderAnalysis();
+        ($('#analysisSettlementFilter')??$('#analysisResultMode-actual'))?.focus();
+      }):null;
+    if(settlementFilter){
+      settlementFilter.id='analysisSettlementFilter';
+      settlementFilter.style.minHeight='44px';
+    }
     if($('#analyzeRun').disabled){
       view.setAttribute('aria-busy','true');
       view.append(e('h3','正在评估新导入的牌谱'));
@@ -2168,9 +2180,9 @@ function renderAnalysis(){
     }else if(state==='no-match'){
       view.append(e('h3','当前筛选无符合条件的手牌'),
         btn('清除结果筛选',()=>{resetAnalysisFilters();focusTabs();}));
-    }else if(state==='not-covered'){
-      view.append(e('h3',actual?'没有可核实的净额样本':'没有已评分的模型决策'),
-        e('p',actual?'缺少可核验的结算记录，不将未知当作 0 BB。':'仅解析或模型未覆盖的局面不会被计入损失。','muted'));
+    }else if(state==='not-covered'&&!actual){
+      view.append(e('h3','没有已评分的模型决策'),
+        e('p','仅解析或模型未覆盖的局面不会被计入损失。','muted'));
     }else{
       const count=actual?coverage.matched:samples;
       const actualRows=actual?analysisActualResultRows(filtered):[];
@@ -2224,11 +2236,16 @@ function renderAnalysis(){
       pageLabel.id='analysisResultPageLabel';pageLabel.tabIndex=-1;pageLabel.setAttribute('aria-live','polite');
       const pagination=flex('analysis-results-pagination',previous,pageLabel,next);
       pagination.setAttribute('role','group');pagination.setAttribute('aria-label','结果分页');
+      if(actual&&!samples)view.append(e('h3','没有可核实的净额样本'),
+        e('p','以下手牌仍可打开核对牌谱；未知不记为 0 BB。仅解析不会核实结算。','muted'));
       view.append(
         e('p',actual?'按当前筛选后的牌谱原顺序排列，不按日期推断。累计只加可核实净额；未知留空，未做全下权益调整。':'按命中手牌的全部已评分决策计算，损失从高到低排列。与实际盈亏无关，同一手可含多次决策。','muted'),
-        ...(actual?[renderActualResultChart(actualRows,row=>openResultHand(row,'analysisActualPointReplay'))]:[]),details,...(pages>1?[pagination]:[]));
+        ...(actual&&samples?[renderActualResultChart(actualRows,row=>openResultHand(row,'analysisActualPointReplay'))]:[]),details,...(pages>1?[pagination]:[]));
     }
-    if(!$('#analyzeRun').disabled&&summary.count)view.prepend(metrics);
+    if(!$('#analyzeRun').disabled){
+      if(settlementFilter)view.prepend(flex('analysis-results-pagination',settlementFilter));
+      if(summary.count)view.prepend(metrics);
+    }
     replace('#analysisRows',tabs,scope,view);replace('#analysisDetail');return;
   }
   if(analysis.tab==='stats'){
