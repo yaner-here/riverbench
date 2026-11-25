@@ -2155,3 +2155,56 @@ test('Trainer exact-card replacement preserves the previous decision and feedbac
     expect(mem.get(history)).toBe(recorded);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Range Builder keeps each applied node attempt with its exact combo overrides, score, and undo state',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('A range draft must never write');}};
+  const cfg={board:'Ks Kd 7c 4h 2s',pot:12,stack:25,bet:6,oop:'AA',ip:'QQ'};
+  const oop={id:'oop',title:'OOP',actions:['过牌','下注'],hands:[{hand:'AA',combo:'AsAh',reach:3,p:0.2},{hand:'AA',combo:'AdAc',reach:1,p:0.8}]};
+  const ip={...oop,id:'ipAfterCheck',title:'IP',actions:['过牌','下注']};
+  const result={version:'fixture-1',cfg,nodes:[oop,ip]};
+  let st={street:'river',node:'oop',result};
+  const control=id=>find(root,n=>n.attrs['data-range-focus']===id);
+  const paint=n=>{find(root,n=>n.tag==='input').value=String(n);};
+  try{
+    const ui=mountPractice(root,{getStudy:()=>st,api:()=>{throw Error('Use actual applied reference only');}});
+    ui.open('range');
+    paint(50);control('AA').onclick();
+    press(root,'固定当前牌型 AA');
+    paint(100);control('combo:AdAc').onclick();
+    expect(root.textContent).toContain('27.50 个百分点');
+    press(root,'Summary · 摘要');
+    st={...st,node:'ipAfterCheck'};ui.sync();
+    expect(root.textContent).toContain('0/2 组合');
+    expect(control('undo').disabled).toBe(true);
+    paint(70);control('AA').onclick();
+    st={...st,result:null};ui.sync();
+    expect(root.textContent).toContain('两个合法动作的决策节点');
+    // An edited but unapplied draft never changes the study-reference identity.
+    st={...st,node:'oop',result,config:{...cfg,pot:90}};ui.sync();
+    expect(root.textContent).toContain('已恢复此节点的练习草稿');
+    expect(root.textContent).toContain('27.50 个百分点');
+    expect(control('combo:AdAc').textContent).toContain('100.0% 单独设置');
+    expect(control('summary').attrs['aria-pressed']).toBe('true');
+    press(root,'Undo · 撤销');
+    expect(control('combo:AdAc').textContent).toContain('50.0% 继承整类');
+    press(root,'Redo · 重做');
+    expect(control('combo:AdAc').textContent).toContain('100.0% 单独设置');
+    press(root,'Table · 牌桌');expect(root.textContent).toContain('起始底池12 BB');
+    st={...st,result:{...result,nodes:[{...oop,hands:oop.hands.map(h=>({...h,p:0.4}))},ip]}};ui.sync();
+    expect(root.textContent).toContain('0/2 组合');
+    st={...st,node:'ipAfterCheck',result};ui.sync();
+    expect(root.textContent).toContain('2/2 组合');
+    expect(control('AA').attrs['aria-label']).toContain('下注 70.0%');
+    for(let pot=20;pot<=28;pot++){
+      st={...st,node:'oop',result:{...result,cfg:{...cfg,pot}}};ui.sync();
+      paint(pot);control('AA').onclick();
+    }
+    expect(root.textContent).toContain('最早离开的草稿已移除');
+    st={...st,result};ui.sync();
+    expect(root.textContent).toContain('0/2 组合');
+    st={...st,result:{...result,cfg:{...cfg,pot:24}}};ui.sync();
+    expect(control('AA').attrs['aria-label']).toContain('下注 24.0%');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});

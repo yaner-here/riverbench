@@ -1098,7 +1098,26 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let sessionStreet='all',sessionDate='all',sessionSort='recent',sessionScore='all',sessionPage=0,ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let feedbackBeforePreset=null,retainedQuestionAfterDraw=false;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null,rangeBulkCategory='pair';
-  let rangeExport=false,rangeExportAction=1;
+  let rangeExport=false,rangeExportAction=1,rangeRestored=false,rangeDraftEvicted=false;
+  const rangeDrafts=new Map(),rangeDraftLimit=8;
+  // A cache only for immutable results that have already been applied. Equal
+  // recipes alone do not prove that a recomputed decision has the same policy.
+  const rangeReferenceKeys=new WeakMap();
+  function switchRangeDraft(key){
+    if(key===rangeContext)return;
+    rangeRestored=false;
+    if(rangeContext&&(Object.keys(edited).length||rangeUndo.length||rangeRedo.length)){
+      rangeDrafts.set(rangeContext,{edited,rangeUndo,rangeRedo,paint,rangeFocus,rangePin,rangeSuit,rangeResultTab});
+    }
+    const saved=key&&rangeDrafts.get(key);
+    if(saved){rangeDrafts.delete(key);rangeRestored=true;}
+    while(rangeDrafts.size>rangeDraftLimit){rangeDrafts.delete(rangeDrafts.keys().next().value);rangeDraftEvicted=true;}
+    rangeContext=key;edited=saved?.edited??Object.create(null);
+    rangeUndo=saved?.rangeUndo??[];rangeRedo=saved?.rangeRedo??[];
+    paint=saved?.paint??50;rangeFocus=saved?.rangeFocus??null;rangePin=saved?.rangePin??null;
+    rangeSuit=saved?.rangeSuit??'all';rangeResultTab=saved?.rangeResultTab??'hands';
+    rangeUtility=null;rangeBulkCategory='pair';rangeExport=false;rangeExportAction=1;
+  }
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,sessionReviewFocus=false,sessionReturn=null,sessionReturning=false,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null,drillImport=null,drillImportFocus='',drillNotice='',drillStatsPreset=null;
   let taggedDrills=new Set(),drillTagMode='any',tagFilterFocus=null;
@@ -2358,20 +2377,28 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const {st,studyResult,sid}=currentOptions(), node=pickNode(studyResult,sid??'oop');
     body.append(e('h2','范围构建器'));
     const spot=e('section',null,'rw-p-range-spot');spot.append(e('h3','起始局面'));body.append(spot);
+    function draftNote(){
+      return e('p',(rangeRestored?'已恢复此节点的练习草稿。':'')+
+        '草稿按已求解节点分开，仅保留在当前标签页。最多记住最近 '+rangeDraftLimit+' 个离开的草稿；刷新不保留。'+
+        (rangeDraftEvicted?'已超出该上限，最早离开的草稿已移除。':''),'rw-p-note');
+    }
     if(!node||node.actions?.length!==2){
-      rangeExport=false;rangeExportAction=1;
-      edited=Object.create(null);rangeContext=null;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;rangeBulkCategory='pair';
-      spot.append(e('p','先在策略研究载入只有两个合法动作的决策节点，再估计混合频率。','rw-p-note'));
+      switchRangeDraft(null);
+      spot.append(e('p','先在策略研究载入只有两个合法动作的决策节点，再估计混合频率。','rw-p-note'),draftNote());
       return;
     }
-    const key=JSON.stringify([st.street,studyResult.cfg,node.id,node.actions,studyResult.version]);
-    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;rangeBulkCategory='pair';rangeExport=false;rangeExportAction=1;}
-    const shownCfg={...st.config,...studyResult.cfg};
+    const shownCfg=studyResult.cfg??{};
+    let reference=rangeReferenceKeys.get(node);
+    if(reference===undefined){
+      reference=JSON.stringify(node.hands.map(({hand,combo,reach,p})=>[hand,combo,reach,p]));
+      rangeReferenceKeys.set(node,reference);
+    }
+    switchRangeDraft(JSON.stringify([st.street,backupCanonical(shownCfg),node.id,node.actions,studyResult.version,reference]));
     const boardIds=cards(shownCfg.board??'').slice(0,nCards[st.street]??0);
     const publicBoard=boardIds.map(i=>deck[i]);
     const cmp=rangeComparison(node.hands,edited,boardIds),cells=new Map();
     spot.append(e('p',showStreet(st.street)+' / '+node.title+' / '+modelLabel(st.street),'rw-p-note'),
-      e('p',(publicBoard.length?'牌面 '+publicBoard.join(' ')+' · ':'')+'动作：'+node.actions.join(' / '),'rw-p-note'));
+      e('p',(publicBoard.length?'牌面 '+publicBoard.join(' ')+' · ':'')+'动作：'+node.actions.join(' / '),'rw-p-note'),draftNote());
     const work=e('div',null,'rw-p-range-work'),editor=e('section',null,'rw-p-range-edit'),result=e('section',null,'rw-p-range-result');
     editor.setAttribute('aria-label','混合频率编辑');work.append(editor,result);body.append(work);
 
