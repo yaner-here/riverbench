@@ -164,7 +164,7 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
         <div class="study-grid">
           <article class="panel stage min-w-0">
             <div class="panel-top">
-              <div class="inline-tabs" id="studyTabs">
+              <div class="inline-tabs" id="studyTabs" role="group" aria-label="研究主视图">
                 <button data-study="strategy">策略</button>
                 <button data-study="ranges">范围</button>
                 <button data-study="breakdown">分解</button>
@@ -178,7 +178,7 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
           </article>
           <aside class="panel detail min-w-0">
             <div class="panel-top">
-              <div class="inline-tabs" id="detailTabs">
+              <div class="inline-tabs" id="detailTabs" role="group" aria-label="研究详情视图">
                 <button data-detail="overview">概览</button>
                 <button data-detail="felt">牌桌</button>
                 <button data-detail="equity">权益</button>

@@ -769,3 +769,30 @@ export function localReportGroups(rows: readonly ReportRow[], street: string) {
     .map(({boards,sum,...group}) => ({...group,boardCount:boards.size,mean:sum/group.count}))
     .sort((a,b) => a.pot-b.pot || a.bet-b.bet || a.configuration.localeCompare(b.configuration));
 }
+
+
+/** Reports is a route, not a replacement for the active Study workspace view. */
+export function classicStudyView(view: string, route: string) {
+  return route === 'reports' ? 'reports' : view;
+}
+
+/** Arrow travel is manual: a native button still activates only on Enter/Space. */
+export function bindStudyViewKeys(group: HTMLElement, selector: string) {
+  group.addEventListener('keydown', event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.defaultPrevented) return;
+    const buttons = [...group.querySelectorAll<HTMLButtonElement>(selector)].filter(button => !button.disabled && !button.hidden);
+    const current = buttons.indexOf(event.target as HTMLButtonElement);
+    if (current < 0) return;
+    const rtl = getComputedStyle(group).direction === 'rtl';
+    let next: number;
+    switch (event.key) {
+      case 'Home': next = 0; break;
+      case 'End': next = buttons.length - 1; break;
+      case 'ArrowLeft': next = (current + (rtl ? 1 : -1) + buttons.length) % buttons.length; break;
+      case 'ArrowRight': next = (current + (rtl ? -1 : 1) + buttons.length) % buttons.length; break;
+      default: return;
+    }
+    event.preventDefault();
+    buttons[next].focus();
+  });
+}

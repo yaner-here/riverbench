@@ -95,3 +95,42 @@ test('compact Study repositions the existing live note and restores its narrow r
   expect(note.parentNode).toBe(outer);
   expect(context.hidden).toBe(true);
 });
+
+test('Classic Study keyboard navigation keeps native activation and independent accessible view groups',async()=>{
+  const {bindStudyViewKeys,classicStudyView}=await import('../app/client/study/tree-study.ts');
+  const original=Object.getOwnPropertyDescriptor(globalThis,'getComputedStyle');
+  let focused,prevented,keyHandler,direction='ltr';
+  const makeButton=()=>({focus(){focused=this}});
+  const buttons=[makeButton(),makeButton(),makeButton(),makeButton(),makeButton()];
+  buttons[1].disabled=true;buttons[3].hidden=true;
+  Object.defineProperty(globalThis,'getComputedStyle',{configurable:true,value:()=>({direction})});
+  try{
+    bindStudyViewKeys({querySelectorAll:()=>buttons,addEventListener(type,listener){expect(type).toBe('keydown');keyHandler=listener;}},'button');
+    const press=(target,key,mods={})=>{focused=null;prevented=false;keyHandler({target,key,preventDefault(){prevented=true;},...mods});return [focused,prevented];};
+    expect(press(buttons[0],'ArrowRight')).toEqual([buttons[2],true]);
+    expect(press(buttons[0],'ArrowLeft')).toEqual([buttons[4],true]);
+    expect(press(buttons[2],'Home')).toEqual([buttons[0],true]);
+    expect(press(buttons[2],'End')).toEqual([buttons[4],true]);
+    expect(press(buttons[2],'ArrowRight',{ctrlKey:true})).toEqual([null,false]);
+    expect(press(buttons[2],'Enter')).toEqual([null,false]);
+    expect(press(buttons[2],'Tab')).toEqual([null,false]);
+    direction='rtl';expect(press(buttons[0],'ArrowRight')).toEqual([buttons[4],true]);
+  }finally{
+    if(original)Object.defineProperty(globalThis,'getComputedStyle',original);
+    else delete globalThis.getComputedStyle;
+  }
+  expect(classicStudyView('ranges','reports')).toBe('reports');
+  expect(classicStudyView('ranges','study')).toBe('ranges');
+  expect(classicStudyView('breakdown','study')).toBe('breakdown');
+  const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const route=app.slice(app.indexOf('const wasReports'),app.indexOf('syncStudySection();',app.indexOf('const wasReports')));
+  expect(route).not.toMatch(/study\.tab\s*=/);
+  expect(app).toContain("bindStudyViewKeys($('#studyTabs'),'button[data-study]')");
+  expect(app).toContain("bindStudyViewKeys($('#detailTabs'),'button[data-detail]')");
+  expect(app).toContain('scrollByView.set(oldMatrix.dataset.classicMatrix,oldMatrix.scrollLeft)');
+  for(const file of ['../public/index.html','../app/ui/study.tsx']){
+    const markup=await Bun.file(new URL(file,import.meta.url)).text();
+    expect(markup).toContain('id="studyTabs" role="group" aria-label="研究主视图"');
+    expect(markup).toContain('id="detailTabs" role="group" aria-label="研究详情视图"');
+  }
+});

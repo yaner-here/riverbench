@@ -6,7 +6,7 @@ import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/c
 import {analysisUploadStatuses,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
-import {classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
+import {bindStudyViewKeys,classicStudyView,classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
 import {compareClassicComboEV,formatClassicDelta} from '/assets/app/client/study/compare-ev.ts';
 import {classicRangeExport,copyClassicRange} from '/assets/app/client/study/range-export.ts';
@@ -117,8 +117,8 @@ function page(view,sub,source='interaction'){
     if(!study.mounted){study.mounted=true;renderStudy();loadStudy();}
     const wasReports=studyRoute==='reports';
     studyRoute=sub??'study';
-    if(wasReports&&studyRoute!=='reports'&&study.tab==='reports'){study.tab='strategy';renderStudy();}
-    if(studyRoute==='reports'){study.tab='reports';if(composedStudyModes.has(study.mode)){study.mode='cash';$('#preset').value='cash';}renderStudy();}
+    if(studyRoute==='reports'&&composedStudyModes.has(study.mode)){study.mode='cash';$('#preset').value='cash';}
+    if(wasReports||studyRoute==='reports')renderStudy();
     syncStudySection();
   }
   if(!guide&&view==='practice'){
@@ -420,6 +420,8 @@ $$('[data-study]').forEach(x=>x.onclick=()=>{
   study.tab=tab;renderStudy();
 });
 $$('[data-detail]').forEach(x=>x.onclick=()=>{study.detail=x.dataset.detail;renderStudy();});
+bindStudyViewKeys($('#studyTabs'),'button[data-study]');
+bindStudyViewKeys($('#detailTabs'),'button[data-detail]');
 const roles={oop:'BB · OOP',ipAfterCheck:'BTN · IP',ipFacingBet:'BTN · IP',oopFacingBet:'BB · OOP'};
 function nextRail(node,index){
   stopOpeningSavedStudy();
@@ -888,7 +890,7 @@ function showStudyRangeExport(n,chosen,actionNote){
   panel.append(e('p','上次已计算的局面 · '+scope+' · '+count+' 个精确组合。沿用牌型、花色、已成牌和动作筛选；不使用文字搜索。','muted'),help,output,copy,status);
   return panel;
 }
-function showDetail(n){
+function showDetail(n,view=study.tab){
   const cfg=study.config, chosen=studyActionHands(n).filter(x=>!study.chosen||x.hand===study.chosen);
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
   const summary=studyNodeContext(n);
@@ -898,7 +900,7 @@ function showDetail(n){
   if(study.detail==='equity')return [summary,...(actionNote?[actionNote]:[]),charts(chosen)];
   if(study.detail==='felt')return [showStudyTable(n)];
   if(study.detail==='table'){
-    const back=study.tab==='strategy'&&study.chosen?btn('返回 '+study.chosen+' 牌型',()=>{
+    const back=view==='strategy'&&study.chosen?btn('返回 '+study.chosen+' 牌型',()=>{
       const cell=$('#studyBody [data-study-hand="'+study.chosen+'"]');
       cell?.focus();
     },'study-combo-return'):null;
@@ -1019,18 +1021,21 @@ function showDetail(n){
 }
 function renderStudy(){
   syncClassicConfigNotice();
+  const view=classicStudyView(study.tab,studyRoute);
   const oldMatrix=$('#studyBody [data-classic-matrix]');
-  const matrixScroll=oldMatrix?.dataset.classicMatrix===study.tab?oldMatrix.scrollLeft:0;
+  const scrollByView=study.matrixScrollByView??(study.matrixScrollByView=new Map());
+  if(oldMatrix)scrollByView.set(oldMatrix.dataset.classicMatrix,oldMatrix.scrollLeft);
+  const matrixScroll=scrollByView.get(view)??0;
   const hadMatrixFocus=!!$('#studyBody [data-keyboard-matrix] .cell:focus');
   const suitFocus=$('#detailBody [data-study-suit]:focus')?.dataset.studySuit;
   const madeFocus=!!$('#detailBody [data-study-made]:focus');
   const reviewFocus=$('#detailBody [data-study-review]:focus')?.dataset.studyReview;
   const actionFocus=$('#studyClassic [data-study-action]:focus')?.dataset.studyAction;
-  const compact=study.mode==='cash'&&study.street==='preflop'&&study.tab==='strategy';
+  const compact=study.mode==='cash'&&study.street==='preflop'&&view==='strategy';
   $('#studyClassic').toggleAttribute('data-compact-matrix',compact);
   syncStudySidebar();
   renderRail();
-  $$('[data-study]').forEach(x=>aria(x,x.dataset.study===study.tab));
+  $$('[data-study]').forEach(x=>aria(x,x.dataset.study===view));
   $$('[data-detail]').forEach(x=>aria(x,x.dataset.detail===(study.detail==='compare'?'table':study.detail)));
   const node=getNode(), mode=study.street==='river'?'河牌 CFR':'启发式 · 非 GTO';
   if(study.evNode!==node){study.evNode=node;study.evCombo='';}
@@ -1043,13 +1048,13 @@ function renderStudy(){
   $('#studyDesktopActions').hidden=!compact||!node;
   replace('#studyDesktopActions',...(compact&&node?[e('h2','动作'),...studyActionBreakdown(node)]:[]));
   if(!node){
-    const unavailable=study.tab==='reports'
+    const unavailable=view==='reports'
       ? flex('study-report',e('h2','局面报告'),e('p',study.busy?'正在读取当前局面…':'当前局面无可报告的决策节点。','study-report-empty'),btn('返回策略',()=>page('study','study')))
       : e('p',study.busy?'正在计算策略…':'当前局面暂无策略。','muted');
     replace('#studyBody',unavailable);replace('#detailBody',e('p','完成计算后显示当前节点的动作频率和组合同类数据。','muted'));return;
   }
-  const body=study.tab==='strategy'||study.tab==='ranges'?studyMatrix(node,study.tab):study.tab==='breakdown'?breakdown(node):reportPane(node);
-  const jump=study.tab==='strategy'&&study.chosen?btn('查看 '+study.chosen+' 组合',()=>{
+  const body=view==='strategy'||view==='ranges'?studyMatrix(node,view):view==='breakdown'?breakdown(node):reportPane(node);
+  const jump=view==='strategy'&&study.chosen?btn('查看 '+study.chosen+' 组合',()=>{
     if(study.detail!=='table'){study.detail='table';renderStudy();}
     const detail=$('#detailBody'), topBar=$('header.top');
     if(topBar)detail.style.setProperty('--study-top-bar-height',Math.ceil(topBar.getBoundingClientRect().height)+'px');
@@ -1058,7 +1063,7 @@ function renderStudy(){
   replace('#studyBody',body,...(jump?[jump]:[]));
   const newMatrix=$('#studyBody [data-classic-matrix]');
   if(newMatrix)newMatrix.scrollLeft=matrixScroll;
-  replace('#detailBody',...showDetail(node));
+  replace('#detailBody',...showDetail(node,view));
   if(hadMatrixFocus)$('#studyBody [data-keyboard-matrix] .cell[tabindex="0"]')?.focus({preventScroll:true});
   if(suitFocus)$('#detailBody [data-study-suit='+suitFocus+']')?.focus({preventScroll:true});
   if(madeFocus)$('#detailBody [data-study-made]')?.focus({preventScroll:true});
