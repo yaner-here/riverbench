@@ -1,0 +1,1173 @@
+import { cards, deck, handClass, parseRange, ranks, score } from '../../../data/public/poker.js'
+import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
+import { runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
+import type { GradeKind } from '../../../ui/public/icons.tsx'
+import { apiGetSpotSolution, apiListAggregatedReports } from './practice-api.ts'
+import {
+  GRADE_META,
+  type FlopReportRow,
+  type GtoGameModeItem,
+  type PotTypeKey,
+  type SeatPos,
+  type SpotActionItem,
+  type SpotSolutionPayload,
+  type TrainerActionTrailStep,
+  type TrainerDecisionResult,
+  type TrainerSettings,
+  type TrainerTableState,
+} from './practice-types.ts'
+
+export interface SpotBlueprint {
+  gametype: string
+  depth: string
+  format: string
+  potType: PotTypeKey
+  preflopActions: string
+  flopActions: string
+  turnActions: string
+  riverActions: string
+  historySpot: number
+  actorPos: SeatPos
+  villainPos: SeatPos
+  heroRelPos: 'IP' | 'OOP'
+  potBb: number
+  isFacingBet: boolean
+  facingBetBb: number
+  initialTrail: TrainerActionTrailStep[]
+}
+
+const spotCache = new Map<string, SpotSolutionPayload>()
+const reportCache = new Map<string, FlopReportRow[]>()
+
+interface ScenarioTemplate {
+  potType: PotTypeKey
+  preflopActions: string
+  flopActions?: string
+  historySpot: number
+  actorPos: SeatPos
+  villainPos: SeatPos
+  potBb: number
+  relPos: 'IP' | 'OOP'
+  isFacingBet?: boolean
+  facingBetBb?: number
+  trail: TrainerActionTrailStep[]
+}
+
+const PREFLOP_SCENARIOS: ReadonlyArray<ScenarioTemplate> = [
+  {
+    potType: 'SRP',
+    preflopActions: '',
+    historySpot: 0,
+    actorPos: 'UTG',
+    villainPos: 'BB',
+    potBb: 1.5,
+    relPos: 'IP',
+    trail: [],
+  },
+  {
+    potType: 'SRP',
+    preflopActions: 'F-F',
+    historySpot: 2,
+    actorPos: 'CO',
+    villainPos: 'BB',
+    potBb: 1.5,
+    relPos: 'IP',
+    trail: [
+      { street: 'preflop', actor: 'UTG', label: 'Fold', code: 'F', potBb: 1.5, isHero: false },
+      { street: 'preflop', actor: 'HJ', label: 'Fold', code: 'F', potBb: 1.5, isHero: false },
+    ],
+  },
+  {
+    potType: 'SRP',
+    preflopActions: 'F-F-F',
+    historySpot: 3,
+    actorPos: 'BTN',
+    villainPos: 'BB',
+    potBb: 1.5,
+    relPos: 'IP',
+    trail: [
+      { street: 'preflop', actor: 'UTG', label: 'Fold', code: 'F', potBb: 1.5, isHero: false },
+      { street: 'preflop', actor: 'HJ', label: 'Fold', code: 'F', potBb: 1.5, isHero: false },
+      { street: 'preflop', actor: 'CO', label: 'Fold', code: 'F', potBb: 1.5, isHero: false },
+    ],
+  },
+  {
+    potType: 'SRP',
+    preflopActions: 'F-F-F-R2.5-F',
+    historySpot: 5,
+    actorPos: 'BB',
+    villainPos: 'BTN',
+    potBb: 4.0,
+    relPos: 'OOP',
+    trail: [
+      { street: 'preflop', actor: 'BTN', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'SB', label: 'Fold', code: 'F', potBb: 4.0, isHero: false },
+    ],
+  },
+  {
+    potType: '3bet',
+    preflopActions: 'F-F-R2.5',
+    historySpot: 3,
+    actorPos: 'BTN',
+    villainPos: 'CO',
+    potBb: 4.0,
+    relPos: 'IP',
+    trail: [{ street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false }],
+  },
+  {
+    potType: '3bet',
+    preflopActions: 'F-F-R2.5-F-F-R7',
+    historySpot: 6,
+    actorPos: 'CO',
+    villainPos: 'BB',
+    potBb: 10.5,
+    relPos: 'IP',
+    trail: [
+      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BB', label: 'Raise 7', code: 'R7', potBb: 10.5, isHero: false },
+    ],
+  },
+  {
+    potType: '4bet',
+    preflopActions: 'F-F-R2.5-R7.5-F-F',
+    historySpot: 6,
+    actorPos: 'CO',
+    villainPos: 'BTN',
+    potBb: 11.5,
+    relPos: 'OOP',
+    trail: [
+      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BTN', label: 'Raise 7.5', code: 'R7.5', potBb: 11.5, isHero: false },
+    ],
+  },
+  {
+    potType: '5bet',
+    preflopActions: 'F-F-R2.5-R7.5-F-F-R19',
+    historySpot: 7,
+    actorPos: 'BTN',
+    villainPos: 'CO',
+    potBb: 30.5,
+    relPos: 'IP',
+    trail: [
+      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BTN', label: 'Raise 7.5', code: 'R7.5', potBb: 11.5, isHero: false },
+      { street: 'preflop', actor: 'CO', label: '4-Bet 19', code: 'R19', potBb: 30.5, isHero: false },
+    ],
+  },
+  {
+    potType: '3bet',
+    preflopActions: 'F-F-R2.5-C-F',
+    historySpot: 5,
+    actorPos: 'BB',
+    villainPos: 'CO',
+    potBb: 6.5,
+    relPos: 'OOP',
+    trail: [
+      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BTN', label: 'Call 2.5', code: 'C', potBb: 6.5, isHero: false },
+    ],
+  },
+  {
+    potType: 'limp',
+    preflopActions: 'F-F-F-F-C',
+    historySpot: 5,
+    actorPos: 'BB',
+    villainPos: 'SB',
+    potBb: 2.0,
+    relPos: 'IP',
+    trail: [{ street: 'preflop', actor: 'SB', label: 'Limp 1', code: 'C', potBb: 2.0, isHero: false }],
+  },
+  {
+    potType: 'iso',
+    preflopActions: 'F-F-F-F-C',
+    historySpot: 5,
+    actorPos: 'BB',
+    villainPos: 'SB',
+    potBb: 2.0,
+    relPos: 'IP',
+    trail: [{ street: 'preflop', actor: 'SB', label: 'Limp 1', code: 'C', potBb: 2.0, isHero: false }],
+  },
+]
+
+const POSTFLOP_SCENARIOS: ReadonlyArray<ScenarioTemplate> = [
+  {
+    potType: 'SRP',
+    preflopActions: 'F-F-F-R2.5-F-C',
+    flopActions: '',
+    historySpot: 0,
+    actorPos: 'BB',
+    villainPos: 'BTN',
+    relPos: 'OOP',
+    potBb: 5.5,
+    isFacingBet: false,
+    facingBetBb: 0,
+    trail: [
+      { street: 'preflop', actor: 'BTN', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BB', label: 'Call 2.5', code: 'C', potBb: 5.5, isHero: false },
+    ],
+  },
+  {
+    potType: 'SRP',
+    preflopActions: 'F-F-F-R2.5-F-C',
+    flopActions: 'X',
+    historySpot: 1,
+    actorPos: 'BTN',
+    villainPos: 'BB',
+    relPos: 'IP',
+    potBb: 5.5,
+    isFacingBet: false,
+    facingBetBb: 0,
+    trail: [
+      { street: 'preflop', actor: 'BTN', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BB', label: 'Call 2.5', code: 'C', potBb: 5.5, isHero: false },
+      { street: 'flop', actor: 'BB', label: 'Check', code: 'X', potBb: 5.5, isHero: false },
+    ],
+  },
+  {
+    potType: 'SRP',
+    preflopActions: 'F-F-F-R2.5-F-C',
+    flopActions: 'X-B33',
+    historySpot: 2,
+    actorPos: 'BB',
+    villainPos: 'BTN',
+    relPos: 'OOP',
+    potBb: 7.3,
+    isFacingBet: true,
+    facingBetBb: 1.8,
+    trail: [
+      { street: 'preflop', actor: 'BTN', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BB', label: 'Call 2.5', code: 'C', potBb: 5.5, isHero: false },
+      { street: 'flop', actor: 'BB', label: 'Check', code: 'X', potBb: 5.5, isHero: false },
+      { street: 'flop', actor: 'BTN', label: 'Bet 1.8', code: 'B33', potBb: 7.3, isHero: false },
+    ],
+  },
+  {
+    potType: 'SRP',
+    preflopActions: 'F-F-R2.5-F-F-C',
+    flopActions: 'X',
+    historySpot: 1,
+    actorPos: 'CO',
+    villainPos: 'BB',
+    relPos: 'IP',
+    potBb: 5.5,
+    isFacingBet: false,
+    facingBetBb: 0,
+    trail: [
+      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BB', label: 'Call 2.5', code: 'C', potBb: 5.5, isHero: false },
+      { street: 'flop', actor: 'BB', label: 'Check', code: 'X', potBb: 5.5, isHero: false },
+    ],
+  },
+  {
+    potType: '3bet',
+    preflopActions: 'F-F-R2.5-R7.5-F-F-C',
+    flopActions: 'X',
+    historySpot: 1,
+    actorPos: 'BTN',
+    villainPos: 'CO',
+    relPos: 'IP',
+    potBb: 16.5,
+    isFacingBet: false,
+    facingBetBb: 0,
+    trail: [
+      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BTN', label: '3-Bet 7.5', code: 'R7.5', potBb: 11.5, isHero: false },
+      { street: 'preflop', actor: 'CO', label: 'Call 7.5', code: 'C', potBb: 16.5, isHero: false },
+      { street: 'flop', actor: 'CO', label: 'Check', code: 'X', potBb: 16.5, isHero: false },
+    ],
+  },
+  {
+    potType: '3bet',
+    preflopActions: 'F-F-R2.5-F-F-R7-C',
+    flopActions: '',
+    historySpot: 0,
+    actorPos: 'CO',
+    villainPos: 'BB',
+    relPos: 'OOP',
+    potBb: 14.5,
+    isFacingBet: false,
+    facingBetBb: 0,
+    trail: [
+      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BB', label: '3-Bet 7', code: 'R7', potBb: 10.5, isHero: false },
+      { street: 'preflop', actor: 'CO', label: 'Call 7', code: 'C', potBb: 14.5, isHero: false },
+    ],
+  },
+  {
+    potType: '4bet',
+    preflopActions: 'F-F-R2.5-R7.5-R19-F-F-C',
+    flopActions: '',
+    historySpot: 0,
+    actorPos: 'CO',
+    villainPos: 'BTN',
+    relPos: 'OOP',
+    potBb: 39.5,
+    isFacingBet: false,
+    facingBetBb: 0,
+    trail: [
+      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BTN', label: '3-Bet 7.5', code: 'R7.5', potBb: 11.5, isHero: false },
+      { street: 'preflop', actor: 'CO', label: '4-Bet 19', code: 'R19', potBb: 30.5, isHero: false },
+      { street: 'preflop', actor: 'BTN', label: 'Call 19', code: 'C', potBb: 39.5, isHero: false },
+    ],
+  },
+  {
+    potType: '5bet',
+    preflopActions: 'F-F-R2.5-R7.5-R19-R36-C',
+    flopActions: '',
+    historySpot: 0,
+    actorPos: 'BTN',
+    villainPos: 'CO',
+    relPos: 'IP',
+    potBb: 73.5,
+    isFacingBet: false,
+    facingBetBb: 0,
+    trail: [
+      { street: 'preflop', actor: 'CO', label: '4-Bet 19', code: 'R19', potBb: 30.5, isHero: false },
+      { street: 'preflop', actor: 'BTN', label: '5-Bet 36', code: 'R36', potBb: 56.5, isHero: false },
+      { street: 'preflop', actor: 'CO', label: 'Call 36', code: 'C', potBb: 73.5, isHero: false },
+    ],
+  },
+  {
+    potType: 'limp',
+    preflopActions: 'F-F-F-F-C-X',
+    flopActions: '',
+    historySpot: 0,
+    actorPos: 'SB',
+    villainPos: 'BB',
+    relPos: 'OOP',
+    potBb: 2.0,
+    isFacingBet: false,
+    facingBetBb: 0,
+    trail: [
+      { street: 'preflop', actor: 'SB', label: 'Limp 1', code: 'C', potBb: 1.5, isHero: false },
+      { street: 'preflop', actor: 'BB', label: 'Check', code: 'X', potBb: 2.0, isHero: false },
+    ],
+  },
+  {
+    potType: 'iso',
+    preflopActions: 'F-F-F-F-C-R3.5-C',
+    flopActions: 'X',
+    historySpot: 1,
+    actorPos: 'BB',
+    villainPos: 'SB',
+    relPos: 'IP',
+    potBb: 7.0,
+    isFacingBet: false,
+    facingBetBb: 0,
+    trail: [
+      { street: 'preflop', actor: 'SB', label: 'Limp 1', code: 'C', potBb: 1.5, isHero: false },
+      { street: 'preflop', actor: 'BB', label: 'Iso 3.5', code: 'R3.5', potBb: 4.5, isHero: false },
+      { street: 'preflop', actor: 'SB', label: 'Call 3.5', code: 'C', potBb: 7.0, isHero: false },
+      { street: 'flop', actor: 'SB', label: 'Check', code: 'X', potBb: 7.0, isHero: false },
+    ],
+  },
+  {
+    potType: '3bet',
+    preflopActions: 'F-F-R2.5-C-F-R11-C-F',
+    flopActions: '',
+    historySpot: 0,
+    actorPos: 'BB',
+    villainPos: 'CO',
+    relPos: 'OOP',
+    potBb: 24.5,
+    isFacingBet: false,
+    facingBetBb: 0,
+    trail: [
+      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BTN', label: 'Call 2.5', code: 'C', potBb: 6.5, isHero: false },
+      { street: 'preflop', actor: 'BB', label: 'Squeeze 11', code: 'R11', potBb: 17.5, isHero: false },
+      { street: 'preflop', actor: 'CO', label: 'Call 11', code: 'C', potBb: 24.5, isHero: false },
+    ],
+  },
+]
+
+const POSITION_ORDER: Record<SeatPos, number> = {
+  SB: 0,
+  BB: 1,
+  UTG: 2,
+  HJ: 3,
+  CO: 4,
+  BTN: 5,
+}
+
+export function inferRelPos(actor: SeatPos, villain: SeatPos): 'IP' | 'OOP' {
+  return POSITION_ORDER[actor] > POSITION_ORDER[villain] ? 'IP' : 'OOP'
+}
+
+export function rollRngDice(rand = Math.random): number {
+  return Math.min(100, Math.max(0, Math.floor(rand() * 101)))
+}
+
+function normalizePotKey(action: TrainerSettings['preflopAction']): PotTypeKey {
+  if (action === 'random') return 'SRP'
+  if (action === 'squeeze') return '3bet'
+  return action
+}
+
+export function pickSpotBlueprint(
+  settings: TrainerSettings,
+  gameModes: GtoGameModeItem[],
+  rand = Math.random,
+): SpotBlueprint {
+  const mode = gameModes.find((m) => m.id === settings.gametype)
+  const format = mode?.format ?? 'Cash'
+  const depth = settings.depth || String(mode?.stackBb ?? 100)
+
+  if (settings.startSpot === 'custom') {
+    const hero: SeatPos =
+      settings.heroPos !== 'random' ? settings.heroPos : settings.customActorSide === 'IP' ? 'BTN' : 'BB'
+    const villain: SeatPos =
+      settings.villainPos !== 'random' && settings.villainPos !== hero
+        ? settings.villainPos
+        : hero === 'BB'
+          ? 'BTN'
+          : 'BB'
+    return {
+      gametype: settings.gametype,
+      depth,
+      format,
+      potType: normalizePotKey(settings.preflopAction),
+      preflopActions: settings.customPreflopActions || 'F-F-F-R2.5-F-C',
+      flopActions: settings.customFlopActions,
+      turnActions: settings.customTurnActions,
+      riverActions: settings.customRiverActions,
+      historySpot: 0,
+      actorPos: hero,
+      villainPos: villain,
+      heroRelPos: settings.customActorSide,
+      potBb: settings.customPotBb || 14.5,
+      isFacingBet: false,
+      facingBetBb: 0,
+      initialTrail: [],
+    }
+  }
+
+  const isPreflop = settings.startSpot === 'preflop'
+  const pool: ReadonlyArray<ScenarioTemplate> = isPreflop ? PREFLOP_SCENARIOS : POSTFLOP_SCENARIOS
+
+  let candidates: ReadonlyArray<ScenarioTemplate> = pool.filter((s) => {
+    if (settings.preflopAction !== 'random') {
+      if (settings.preflopAction === 'squeeze') {
+        if (!s.preflopActions.includes('R11') && !s.preflopActions.includes('C-F')) return false
+      } else if (settings.preflopAction === 'iso') {
+        if (!s.preflopActions.includes('C-R3.5') && !s.preflopActions.endsWith('-C')) return false
+      } else if (s.potType !== settings.preflopAction) {
+        return false
+      }
+    }
+    if (settings.heroPos !== 'random' && s.actorPos !== settings.heroPos) return false
+    if (settings.villainPos !== 'random' && s.villainPos !== settings.villainPos) return false
+    if (settings.relPos !== 'random' && s.relPos !== settings.relPos) return false
+    return true
+  })
+
+  if (candidates.length === 0) {
+    candidates = pool.filter((s) =>
+      settings.preflopAction === 'random' ? true : s.potType === normalizePotKey(settings.preflopAction),
+    )
+  }
+  if (candidates.length === 0) candidates = pool
+
+  const picked = candidates[Math.min(candidates.length - 1, Math.floor(rand() * candidates.length))]!
+  let actorPos = picked.actorPos
+  let villainPos = picked.villainPos
+  let heroRelPos = picked.relPos
+
+  if (settings.heroPos !== 'random') actorPos = settings.heroPos
+  if (settings.villainPos !== 'random' && settings.villainPos !== actorPos) villainPos = settings.villainPos
+  if (settings.swapPositions) {
+    ;[actorPos, villainPos] = [villainPos, actorPos]
+    heroRelPos = heroRelPos === 'IP' ? 'OOP' : 'IP'
+  } else if (settings.relPos !== 'random') {
+    heroRelPos = settings.relPos
+  } else {
+    heroRelPos = inferRelPos(actorPos, villainPos)
+  }
+
+  return {
+    gametype: settings.gametype,
+    depth,
+    format,
+    potType: normalizePotKey(settings.preflopAction === 'random' ? picked.potType : settings.preflopAction),
+    preflopActions: picked.preflopActions,
+    flopActions: isPreflop ? '' : (picked.flopActions ?? ''),
+    turnActions: '',
+    riverActions: '',
+    historySpot: picked.historySpot,
+    actorPos,
+    villainPos,
+    heroRelPos,
+    potBb: picked.potBb,
+    isFacingBet: isPreflop ? false : Boolean(picked.isFacingBet),
+    facingBetBb: isPreflop ? 0 : (picked.facingBetBb ?? 0),
+    initialTrail: picked.trail.map((t) => ({ ...t })),
+  }
+}
+
+export function classifyFlopBoard(board3: string[]): {
+  suitClass: 'rainbow' | 'flush_draw' | 'monotone'
+  pairClass: 'unpaired' | 'paired' | 'trips'
+  connClass: 'disconnected' | 'oesd' | 'connected'
+  highCard: string
+  midCard: string
+  lowCard: string
+} {
+  const rankVals = board3
+    .map((c) => 14 - ranks.indexOf(c[0] ?? '2'))
+    .sort((a, b) => b - a)
+  const rankChars = rankVals.map((v) => ranks[14 - v] ?? '2')
+  const suits = new Set(board3.map((c) => c[1]))
+  const suitClass = suits.size === 1 ? 'monotone' : suits.size === 2 ? 'flush_draw' : 'rainbow'
+  const uniq = new Set(rankVals)
+  const pairClass = uniq.size === 1 ? 'trips' : uniq.size === 2 ? 'paired' : 'unpaired'
+  const span = rankVals[0] - rankVals[2]
+  const straightable = (uniq.size >= 2 && span <= 4) || (rankVals.includes(14) && rankVals.filter((r) => r <= 5).length >= 2)
+  const connClass =
+    pairClass === 'trips'
+      ? 'disconnected'
+      : rankVals[0] - rankVals[1] <= 2 && rankVals[1] - rankVals[2] <= 2 && straightable
+        ? 'connected'
+        : straightable || rankVals[0] - rankVals[1] <= 3 || rankVals[1] - rankVals[2] <= 3
+          ? 'oesd'
+          : 'disconnected'
+
+  return {
+    suitClass,
+    pairClass,
+    connClass,
+    highCard: rankChars[0] ?? 'A',
+    midCard: rankChars[1] ?? 'K',
+    lowCard: rankChars[2] ?? '2',
+  }
+}
+
+export function boardMatchesFilters(board3: string[], settings: TrainerSettings): boolean {
+  if (board3.length < 3) return false
+  const info = classifyFlopBoard(board3)
+  if (settings.suitClass !== 'all' && info.suitClass !== settings.suitClass) return false
+  if (settings.pairClass !== 'all' && info.pairClass !== settings.pairClass) return false
+  if (settings.connClass !== 'all' && info.connClass !== settings.connClass) return false
+  if (settings.highCard !== 'all' && info.highCard !== settings.highCard) return false
+  if (settings.midCard !== 'all' && info.midCard !== settings.midCard) return false
+  if (settings.lowCard !== 'all' && info.lowCard !== settings.lowCard) return false
+  return true
+}
+
+export function dealPracticeBoard(
+  settings: TrainerSettings,
+  reportRows: FlopReportRow[],
+  rand = Math.random,
+): string[] {
+  if (settings.startSpot === 'preflop') return []
+  const targetLen = settings.street === 'river' ? 5 : settings.street === 'turn' ? 4 : 3
+
+  // Respect any user-specified specific board slots first
+  const fixed: string[] = []
+  const used = new Set<string>()
+  for (let i = 0; i < targetLen; i++) {
+    const slot = settings.specificBoard[i]?.trim()
+    if (slot && deck.includes(slot) && !used.has(slot)) {
+      fixed.push(slot)
+      used.add(slot)
+    }
+  }
+
+  // If flop isn't fully pinned and report rows match filters, sample a canonical report flop
+  if (fixed.length === 0 && reportRows.length > 0) {
+    const matching = reportRows.filter((row) => {
+      const b3 = [row.flop.slice(0, 2), row.flop.slice(2, 4), row.flop.slice(4, 6)]
+      return boardMatchesFilters(b3, settings)
+    })
+    const pool = matching.length > 0 ? matching : reportRows
+    const picked = pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))]
+    if (picked) {
+      for (const card of [picked.flop.slice(0, 2), picked.flop.slice(2, 4), picked.flop.slice(4, 6)]) {
+        if (!used.has(card)) {
+          fixed.push(card)
+          used.add(card)
+        }
+      }
+    }
+  }
+
+  // Otherwise try sampling random 3-card flop matching texture filters (bounded attempts)
+  if (fixed.length < 3) {
+    for (let attempt = 0; attempt < 250; attempt++) {
+      const temp = [...fixed]
+      const tempSet = new Set(used)
+      const avail = deck.filter((c) => !tempSet.has(c))
+      while (temp.length < 3 && avail.length > 0) {
+        const idx = Math.floor(rand() * avail.length)
+        const c = avail.splice(idx, 1)[0]
+        temp.push(c)
+        tempSet.add(c)
+      }
+      if (boardMatchesFilters(temp, settings) || attempt === 249) {
+        fixed.splice(0, fixed.length, ...temp)
+        for (const c of temp) used.add(c)
+        break
+      }
+    }
+  }
+
+  // Fill turn / river if street requires 4 or 5 cards
+  const avail = deck.filter((c) => !used.has(c))
+  while (fixed.length < targetLen && avail.length > 0) {
+    const idx = Math.floor(rand() * avail.length)
+    const c = avail.splice(idx, 1)[0]
+    fixed.push(c)
+    used.add(c)
+  }
+
+  return fixed.slice(0, targetLen)
+}
+
+function matchesHandType(hc: string, type: TrainerSettings['handType']): boolean {
+  if (type === 'all') return true
+  if (type === 'pairs') return hc.length === 2
+  if (type === 'suited_aces') return hc[0] === 'A' && hc.endsWith('s')
+  if (type === 'suited_broadway') return hc.endsWith('s') && 'AKQJT'.includes(hc[0] ?? '') && 'AKQJT'.includes(hc[1] ?? '')
+  if (type === 'offsuit_broadway') return hc.endsWith('o') && 'AKQJT'.includes(hc[0] ?? '') && 'AKQJT'.includes(hc[1] ?? '')
+  if (type === 'suited_connectors') {
+    if (!hc.endsWith('s')) return false
+    const i0 = ranks.indexOf(hc[0] ?? '')
+    const i1 = ranks.indexOf(hc[1] ?? '')
+    return Math.abs(i0 - i1) === 1
+  }
+  return true
+}
+
+export function dealHeroHand(
+  settings: TrainerSettings,
+  spot: SpotSolutionPayload,
+  boardCards: string[],
+  rand = Math.random,
+): [string, string] {
+  const blocked = new Set(boardCards)
+  const manualSet = settings.handsMode === 'manual' && settings.manualHands.length > 0 ? new Set(settings.manualHands) : null
+
+  const minFreq = Math.min(settings.freqMin, settings.freqMax) / 100
+  const maxFreq = Math.max(settings.freqMin, settings.freqMax) / 100
+
+  // Build candidate 2-card combos from matrix/combos
+  type Candidate = { c1: string; c2: string; weight: number; evDelta: number }
+  const candidates: Candidate[] = []
+
+  const allCombos: Array<{ combo: string; hand: string; probs: Record<string, number>; actionEvs: Record<string, number>; reach: number }> = []
+  if (spot.combos && spot.combos.length > 0) {
+    for (const c of spot.combos) {
+      allCombos.push({ combo: c.combo, hand: c.hand, probs: c.probs, actionEvs: c.actionEvs, reach: c.weight })
+    }
+  }
+
+  // Fallback enumerate all deck pairs if combos missing or too narrow
+  if (allCombos.length < 16) {
+    const live = deck.filter((c) => !blocked.has(c))
+    for (let i = 0; i < live.length; i++) {
+      for (let j = i + 1; j < live.length; j++) {
+        const aIdx = deck.indexOf(live[i])
+        const bIdx = deck.indexOf(live[j])
+        const hc = handClass(aIdx, bIdx)
+        const cell = spot.matrix[hc]
+        if (cell && cell.reach > 0.05) {
+          allCombos.push({
+            combo: live[i] + live[j],
+            hand: hc,
+            probs: cell.probs,
+            actionEvs: cell.actionEvs,
+            reach: cell.reach,
+          })
+        }
+      }
+    }
+  }
+
+  for (const item of allCombos) {
+    const c1 = item.combo.slice(0, 2)
+    const c2 = item.combo.slice(2, 4)
+    if (!c1 || !c2 || blocked.has(c1) || blocked.has(c2) || c1 === c2) continue
+    if (manualSet && !manualSet.has(item.hand)) continue
+    if (settings.handsMode === 'hand_type' && !matchesHandType(item.hand, settings.handType)) continue
+
+    const playFreq = 1 - (item.probs.F ?? 0)
+    if (playFreq < minFreq - 0.001 || playFreq > maxFreq + 0.001) continue
+
+    const evs = Object.values(item.actionEvs).sort((a, b) => b - a)
+    const evDelta = evs.length >= 2 ? Math.abs(evs[0] - evs[1]) : 1
+    if (settings.handsMode === 'close_decisions' && evDelta > 0.45) continue
+
+    candidates.push({
+      c1,
+      c2,
+      weight: Math.max(0.05, item.reach),
+      evDelta,
+    })
+  }
+
+  if (candidates.length === 0) {
+    // Fallback any two unblocked cards (preferring manual selection if given)
+    const live = deck.filter((c) => !blocked.has(c))
+    if (manualSet) {
+      for (let i = 0; i < live.length; i++) {
+        for (let j = i + 1; j < live.length; j++) {
+          const hc = handClass(deck.indexOf(live[i]), deck.indexOf(live[j]))
+          if (manualSet.has(hc)) return [live[i], live[j]]
+        }
+      }
+    }
+    const i1 = Math.floor(rand() * live.length)
+    const c1 = live.splice(i1, 1)[0] ?? 'As'
+    const i2 = Math.floor(rand() * live.length)
+    const c2 = live.splice(i2, 1)[0] ?? 'Kd'
+    return [c1, c2]
+  }
+
+  if (settings.handsMode === 'close_decisions') {
+    candidates.sort((a, b) => a.evDelta - b.evDelta)
+    const topSlice = candidates.slice(0, Math.max(4, Math.ceil(candidates.length * 0.35)))
+    const pick = topSlice[Math.floor(rand() * topSlice.length)]!
+    return [pick.c1, pick.c2]
+  }
+
+  const totalW = candidates.reduce((s, c) => s + c.weight, 0)
+  let r = rand() * totalW
+  for (const c of candidates) {
+    r -= c.weight
+    if (r <= 0) return [c.c1, c.c2]
+  }
+  const last = candidates[candidates.length - 1]!
+  return [last.c1, last.c2]
+}
+
+export function dealVillainHand(boardCards: string[], heroHole: [string, string], rand = Math.random): [string, string] {
+  const blocked = new Set([...boardCards, ...heroHole])
+  const live = deck.filter((c) => !blocked.has(c))
+  const i1 = Math.floor(rand() * live.length)
+  const c1 = live.splice(i1, 1)[0] ?? 'Qh'
+  const i2 = Math.floor(rand() * live.length)
+  const c2 = live.splice(i2, 1)[0] ?? 'Jd'
+  return [c1, c2]
+}
+
+export async function fetchMatchingFlopReports(
+  blueprint: SpotBlueprint,
+  settings: TrainerSettings,
+): Promise<FlopReportRow[]> {
+  const key = `${blueprint.gametype}|${blueprint.depth}|${settings.suitClass}|${settings.pairClass}|${settings.connClass}|${settings.subset}|${settings.highCard}`
+  const cached = reportCache.get(key)
+  if (cached) return cached
+  try {
+    const res = await apiListAggregatedReports({
+      gametype: blueprint.gametype,
+      depth: blueprint.depth,
+      suitClass: settings.suitClass,
+      pairClass: settings.pairClass,
+      connClass: settings.connClass,
+      subset: settings.subset === '184' ? 'all' : settings.subset,
+      highCard: settings.highCard,
+      limit: 85,
+    })
+    reportCache.set(key, res.rows)
+    return res.rows
+  } catch {
+    return []
+  }
+}
+
+export async function resolveTrainerSpotSolution(params: {
+  gametype: string
+  depth: string
+  preflopActions: string
+  flopActions?: string
+  turnActions?: string
+  riverActions?: string
+  board?: string
+  historySpot?: number
+  potBb: number
+  stackBb: number
+  actorPos: string
+  villainPos: string
+  heroRelPos: 'IP' | 'OOP'
+  potType: string
+  isFacingBet?: boolean
+  facingBetBb?: number
+  heroRange?: string
+  villainRange?: string
+  difficulty?: 'standard' | 'simple'
+}): Promise<{ spot: SpotSolutionPayload; sourceMode: 'precomputed' | 'browser-cfr' }> {
+  const boardNorm = (params.board ?? '').replace(/\s+/g, '')
+  const cacheKey = `${params.gametype}|${params.depth}|${params.preflopActions}|${params.flopActions ?? ''}|${params.turnActions ?? ''}|${params.riverActions ?? ''}|${boardNorm}|${params.historySpot ?? 0}`
+  const cached = spotCache.get(cacheKey)
+  if (cached) return { spot: cached, sourceMode: cached.exactPrecomputed ? 'precomputed' : 'browser-cfr' }
+
+  // 1. Try precomputed GTO DB via GET /solutions/spot-solution/
+  try {
+    const res = await apiGetSpotSolution({
+      gametype: params.gametype,
+      depth: params.depth,
+      preflopActions: params.preflopActions,
+      flopActions: params.flopActions,
+      turnActions: params.turnActions,
+      riverActions: params.riverActions,
+      board: boardNorm,
+      historySpot: params.historySpot ?? 0,
+    })
+    if (res.found && res.spot) {
+      spotCache.set(cacheKey, res.spot)
+      return { spot: res.spot, sourceMode: 'precomputed' }
+    }
+  } catch {
+    // Fallback cleanly to Browser CFR solver
+  }
+
+  // 2. Fallback to Browser CFR Web Worker (ZERO server-side dynamic solver calls)
+  const defaultHero = 'QQ+,AKs,AKo,AQs,AJs,KQs,QJs,JTs,T9s,98s,77,44'
+  const defaultVillain = 'JJ+,AKs,AQs,AJs,AKo,AQo,KQs,QJs,JTs,T9s,87s,66'
+  const safeRange = (raw: string | undefined, fallback: string) => {
+    const val = (raw || fallback).trim()
+    try {
+      const parsed = parseRange(val)
+      return parsed.length > 0 ? val : fallback
+    } catch {
+      return fallback
+    }
+  }
+  const oopRaw = params.heroRelPos === 'OOP' ? safeRange(params.heroRange, defaultHero) : safeRange(params.villainRange, defaultVillain)
+  const ipRaw = params.heroRelPos === 'IP' ? safeRange(params.heroRange, defaultHero) : safeRange(params.villainRange, defaultVillain)
+  const solveReq = {
+    board: boardNorm,
+    pot: params.potBb,
+    stack: params.stackBb,
+    oopRange: oopRaw,
+    ipRange: ipRaw,
+    betSizes: params.difficulty === 'simple' ? [50] : [33, 75, 125],
+    iterations: 180,
+    actor: params.heroRelPos,
+    facingBetBb: params.isFacingBet ? (params.facingBetBb || Number((params.potBb * 0.33).toFixed(1))) : 0,
+  }
+  const solved =
+    typeof window !== 'undefined' && typeof Worker !== 'undefined'
+      ? await runBrowserCfrSolve(solveReq)
+      : solveCustomSpotInBrowser(solveReq)
+
+  const payload: SpotSolutionPayload = {
+    spotKey: solved.spotKey,
+    gametype: params.gametype,
+    depth: params.depth,
+    street: solved.street,
+    board: boardNorm,
+    preflopActions: params.preflopActions,
+    flopActions: params.flopActions ?? '',
+    turnActions: params.turnActions ?? '',
+    riverActions: params.riverActions ?? '',
+    historySpot: params.historySpot ?? 0,
+    actorPos: params.actorPos,
+    villainPos: params.villainPos,
+    potType: params.potType,
+    potBb: solved.potBb,
+    stackBb: solved.stackBb,
+    exactPrecomputed: false,
+    solvedInBrowser: true,
+    actions: solved.actions,
+    heroRangeCount: Object.values(solved.matrix).reduce((s, c) => s + c.combos, 0),
+    villainRangeCount: 120,
+    avgEv: solved.avgEv,
+    avgEq: solved.avgEq,
+    avgEqr: solved.avgEqr,
+    matrix: solved.matrix,
+    combos: solved.combos,
+    breakdown: solved.breakdown,
+    blockers: solved.blockers,
+  }
+  spotCache.set(cacheKey, payload)
+  return { spot: payload, sourceMode: 'browser-cfr' }
+}
+
+export function lookupHandStrategy(
+  spot: SpotSolutionPayload,
+  heroHole: [string, string],
+): { handCls: string; probs: Record<string, number>; actionEvs: Record<string, number> } {
+  const c1 = cards(heroHole[0])[0]
+  const c2 = cards(heroHole[1])[0]
+  const handCls = c1 != null && c2 != null ? handClass(c1, c2) : 'AKs'
+  const direct = spot.combos.find((c) => c.combo === heroHole[0] + heroHole[1] || c.combo === heroHole[1] + heroHole[0])
+  const cell = spot.matrix[handCls]
+  const rawProbs = direct?.probs ?? cell?.probs ?? Object.fromEntries(spot.actions.map((a, i) => [a.code, i === 0 ? 1 : 0]))
+  const rawEvs = direct?.actionEvs ?? cell?.actionEvs ?? Object.fromEntries(spot.actions.map((a) => [a.code, 0]))
+
+  // Normalize probabilities cleanly so cumulative sum is 1.0
+  const probs: Record<string, number> = {}
+  let sum = 0
+  for (const a of spot.actions) {
+    const p = Math.max(0, Number(rawProbs[a.code] ?? 0))
+    probs[a.code] = p
+    sum += p
+  }
+  if (sum > 0) {
+    for (const a of spot.actions) probs[a.code] = probs[a.code] / sum
+  } else if (spot.actions.length > 0) {
+    probs[spot.actions[0].code] = 1
+  }
+
+  return { handCls, probs, actionEvs: rawEvs }
+}
+
+/**
+ * Resolve which action corresponds to an RNG dice roll [0..100]
+ * by matching the dice against cumulative GTO action frequencies.
+ */
+export function resolveRngTargetAction(
+  actions: SpotActionItem[],
+  probs: Record<string, number>,
+  rngRoll: number,
+  rngMode: TrainerSettings['rngMode'],
+): SpotActionItem | null {
+  if (rngMode === 'off' || actions.length === 0) return null
+
+  // In 'low' RNG mode, minor mix frequencies (<15%) are simplified into the dominant bucket
+  const weights = actions.map((a) => {
+    const p = probs[a.code] ?? 0
+    if (rngMode === 'low' && p < 0.15) return 0
+    return p
+  })
+  const wSum = weights.reduce((s, w) => s + w, 0)
+  const norm = wSum > 0 ? weights.map((w) => w / wSum) : actions.map((a) => probs[a.code] ?? 0)
+
+  const clamped = Math.min(99.999, Math.max(0, rngRoll))
+  let cum = 0
+  let lastPositive: SpotActionItem = actions[0]
+  for (let i = 0; i < actions.length; i++) {
+    const w = norm[i] ?? 0
+    if (w > 0) lastPositive = actions[i]
+    cum += w * 100
+    if (clamped < cum) return actions[i]
+  }
+  return lastPositive
+}
+
+export function gradeTrainerDecision(params: {
+  spot: SpotSolutionPayload
+  heroHole: [string, string]
+  chosenCode: string
+  rngMode: TrainerSettings['rngMode']
+  rngRoll: number
+}): TrainerDecisionResult {
+  const { spot, heroHole, chosenCode, rngMode, rngRoll } = params
+  const { handCls, probs, actionEvs } = lookupHandStrategy(spot, heroHole)
+  const actions = spot.actions
+  const chosenAct = actions.find((a) => a.code === chosenCode) ?? actions[0]
+
+  // Determine highest-EV / highest-freq pure GTO action
+  let bestAct = actions[0]
+  let maxEv = -Infinity
+  let maxFreq = -1
+  for (const a of actions) {
+    const ev = Number(actionEvs[a.code] ?? 0)
+    const p = Number(probs[a.code] ?? 0)
+    if (ev > maxEv + 0.005 || (Math.abs(ev - maxEv) <= 0.005 && p > maxFreq)) {
+      maxEv = ev
+      maxFreq = p
+      bestAct = a
+    }
+  }
+
+  const rngTarget = resolveRngTargetAction(actions, probs, rngRoll, rngMode)
+
+  const chosenEv = Number(actionEvs[chosenAct.code] ?? 0)
+  const chosenFreq = Number(probs[chosenAct.code] ?? 0)
+  const evLossBb = Math.max(0, Number((maxEv - chosenEv).toFixed(2)))
+  const evLossPotPct = spot.potBb > 0 ? Number(((evLossBb / spot.potBb) * 100).toFixed(2)) : 0
+
+  let grade: GradeKind
+  let gtoScore: number
+  let freqDiffPct: number
+
+  if (rngMode !== 'off' && rngTarget) {
+    // With RNG active, matching the dice bucket is the mandated best move
+    if (chosenAct.code === rngTarget.code) {
+      grade = 'best'
+      gtoScore = 100
+      freqDiffPct = 0
+    } else {
+      freqDiffPct = Number(((1 - chosenFreq) * 100).toFixed(1))
+      if (chosenFreq >= 0.2 && evLossPotPct <= 2) {
+        grade = 'inaccuracy'
+        gtoScore = Math.max(60, Math.round(78 - evLossPotPct * 3))
+      } else if (chosenFreq >= 0.05 && evLossPotPct <= 8) {
+        grade = 'mistake'
+        gtoScore = Math.max(30, Math.round(58 - evLossPotPct * 2.5))
+      } else {
+        grade = 'blunder'
+        gtoScore = Math.max(0, Math.round(28 - evLossPotPct * 1.5))
+      }
+    }
+  } else {
+    freqDiffPct = Number((Math.max(0, maxFreq - chosenFreq) * 100).toFixed(1))
+    if (chosenAct.code === bestAct.code || (evLossBb <= 0.02 && chosenFreq >= 0.35)) {
+      grade = 'best'
+      gtoScore = 100
+    } else if (evLossBb <= 0.08 || (chosenFreq >= 0.15 && evLossPotPct <= 2.5)) {
+      grade = 'correct'
+      gtoScore = Math.max(78, Math.round(95 - evLossPotPct * 3))
+    } else if (evLossPotPct <= 6 || chosenFreq >= 0.05) {
+      grade = 'inaccuracy'
+      gtoScore = Math.max(55, Math.round(75 - evLossPotPct * 2.5))
+    } else if (evLossPotPct <= 14) {
+      grade = 'mistake'
+      gtoScore = Math.max(25, Math.round(50 - evLossPotPct * 1.5))
+    } else {
+      grade = 'blunder'
+      gtoScore = Math.max(0, Math.round(22 - evLossPotPct * 0.6))
+    }
+  }
+
+  return {
+    chosenCode: chosenAct.code,
+    chosenLabel: chosenAct.label,
+    bestCode: bestAct.code,
+    bestLabel: bestAct.label,
+    rngTargetCode: rngTarget?.code ?? null,
+    rngTargetLabel: rngTarget?.label ?? null,
+    rngRoll: rngMode !== 'off' ? rngRoll : null,
+    grade,
+    gradeLabel: GRADE_META[grade].label,
+    gtoScore,
+    evLossBb,
+    evLossPotPct,
+    freqDiffPct,
+    chosenFreqPct: Number((chosenFreq * 100).toFixed(1)),
+    bestFreqPct: Number((maxFreq * 100).toFixed(1)),
+    handClass: handCls,
+    actionBreakdown: actions.map((a) => ({
+      code: a.code,
+      label: a.label,
+      kind: a.kind,
+      freq: Number(((probs[a.code] ?? 0) * 100).toFixed(1)),
+      ev: Number((actionEvs[a.code] ?? 0).toFixed(2)),
+      isChosen: a.code === chosenAct.code,
+      isBest: a.code === bestAct.code,
+      isRngTarget: rngTarget ? a.code === rngTarget.code : false,
+    })),
+  }
+}
+
+export function gradeFrequencyInput(params: {
+  spot: SpotSolutionPayload
+  heroHole: [string, string]
+  userFreqs: Record<string, number> // 0..100 percentages
+}): TrainerDecisionResult {
+  const { spot, heroHole, userFreqs } = params
+  const { handCls, probs, actionEvs } = lookupHandStrategy(spot, heroHole)
+
+  let diffSum = 0
+  let bestAct = spot.actions[0]
+  let maxFreq = -1
+  let userTopAct = spot.actions[0]
+  let userTopVal = -1
+
+  for (const a of spot.actions) {
+    const gtoPct = (probs[a.code] ?? 0) * 100
+    const usrPct = Number(userFreqs[a.code] ?? 0)
+    diffSum += Math.abs(gtoPct - usrPct)
+    if (gtoPct > maxFreq) {
+      maxFreq = gtoPct
+      bestAct = a
+    }
+    if (usrPct > userTopVal) {
+      userTopVal = usrPct
+      userTopAct = a
+    }
+  }
+
+  const freqDiffPct = Number((diffSum * 0.5).toFixed(1))
+  const gtoScore = Math.max(0, Math.round(100 - freqDiffPct))
+  const grade: GradeKind =
+    freqDiffPct <= 8 ? 'best' : freqDiffPct <= 18 ? 'correct' : freqDiffPct <= 32 ? 'inaccuracy' : freqDiffPct <= 55 ? 'mistake' : 'blunder'
+  const evLossBb = Number(((freqDiffPct / 100) * spot.potBb * 0.12).toFixed(2))
+  const evLossPotPct = spot.potBb > 0 ? Number(((evLossBb / spot.potBb) * 100).toFixed(2)) : 0
+
+  return {
+    chosenCode: userTopAct.code,
+    chosenLabel: `频率输入 (${userTopAct.label} ${Math.round(userTopVal)}%)`,
+    bestCode: bestAct.code,
+    bestLabel: bestAct.label,
+    rngTargetCode: null,
+    rngTargetLabel: null,
+    rngRoll: null,
+    grade,
+    gradeLabel: GRADE_META[grade].label,
+    gtoScore,
+    evLossBb,
+    evLossPotPct,
+    freqDiffPct,
+    chosenFreqPct: Number(((probs[userTopAct.code] ?? 0) * 100).toFixed(1)),
+    bestFreqPct: Number(maxFreq.toFixed(1)),
+    handClass: handCls,
+    actionBreakdown: spot.actions.map((a) => ({
+      code: a.code,
+      label: a.label,
+      kind: a.kind,
+      freq: Number(((probs[a.code] ?? 0) * 100).toFixed(1)),
+      ev: Number((actionEvs[a.code] ?? 0).toFixed(2)),
+      isChosen: a.code === userTopAct.code,
+      isBest: a.code === bestAct.code,
+      isRngTarget: false,
+    })),
+  }
+}
+
+export function createIdleTable(index: number, settings: TrainerSettings): TrainerTableState {
+  return {
+    tableIndex: index,
+    handNo: 0,
+    phase: 'idle',
+    gametype: settings.gametype,
+    format: 'Cash',
+    depth: settings.depth,
+    potType: settings.preflopAction === 'random' ? 'SRP' : settings.preflopAction,
+    street: settings.startSpot === 'preflop' ? 'preflop' : settings.street,
+    boardCards: [],
+    heroPos: settings.heroPos === 'random' ? 'BB' : settings.heroPos,
+    villainPos: settings.villainPos === 'random' ? 'BTN' : settings.villainPos,
+    heroRelPos: settings.relPos === 'random' ? 'OOP' : settings.relPos,
+    heroHole: ['As', 'Ks'],
+    villainHole: ['Qh', 'Jd'],
+    villainRevealed: false,
+    potBb: 5.5,
+    heroStackBb: Number(settings.depth) || 100,
+    villainStackBb: Number(settings.depth) || 100,
+    preflopActions: '',
+    flopActions: '',
+    turnActions: '',
+    riverActions: '',
+    historySpot: 0,
+    spot: null,
+    rngRoll: 50,
+    trail: [],
+    lastDecision: null,
+    settlementNote: '',
+    sourceMode: 'precomputed',
+    error: '',
+  }
+}
+
+export function dealRandomCardExcluding(used: Set<string>, rand = Math.random): string {
+  const pool = deck.filter((c) => !used.has(c))
+  if (pool.length === 0) return '2c'
+  return pool[Math.floor(rand() * pool.length)]!
+}
+
+export function evaluateShowdownWinner(
+  boardCards: string[],
+  heroHole: [string, string],
+  villainHole: [string, string],
+): 'hero' | 'villain' | 'tie' {
+  const b = cards(boardCards.join(''))
+  const h = cards(heroHole.join(''))
+  const v = cards(villainHole.join(''))
+  if (b.length < 5 || h.length < 2 || v.length < 2) return 'tie'
+  const hs = score([...b.slice(0, 5), h[0], h[1]])
+  const vs = score([...b.slice(0, 5), v[0], v[1]])
+  return hs > vs ? 'hero' : hs < vs ? 'villain' : 'tie'
+}

@@ -1,0 +1,650 @@
+import type { GradeKind } from '../../../ui/public/icons.tsx'
+
+export type PracticeSub = 'play' | 'trainer' | 'range-builder' | 'sessions' | 'stats' | 'drills' | 'hands'
+
+export type DrillFormat = 'Cash' | 'Mtt' | 'Spins' | 'HuSnG' | 'Straddle+Ante' | 'Custom'
+export type PotTypeKey = 'SRP' | '3bet' | '4bet' | '5bet' | 'iso' | 'limp'
+export type SeatPos = 'UTG' | 'HJ' | 'CO' | 'BTN' | 'SB' | 'BB'
+
+export interface GtoGameModeItem {
+  id: string
+  variant: string
+  format: 'Cash' | 'Mtt' | 'Spins' | 'HuSng'
+  gameType: string
+  players: number
+  stackBb: number
+  treeStyle: string
+  stakes: string
+  openSize: string
+  cashDrop: string
+  name: string
+  isDefault: boolean
+  nodeCount: number
+  spotCount: number
+}
+
+export interface SpotActionItem {
+  code: string
+  label: string
+  sizeBb?: number | null
+  kind: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin'
+  totalFreq: number
+  combosCount: number
+  nextAction?: string
+  actorAfter?: string
+}
+
+export interface SpotHandCell {
+  hand: string
+  combos: number
+  reach: number
+  ev: number
+  eq: number
+  eqr: number
+  probs: Record<string, number>
+  actionEvs: Record<string, number>
+}
+
+export interface SpotComboDetail {
+  combo: string
+  hand: string
+  weight: number
+  ev: number
+  eq: number
+  eqr: number
+  blockerEvDelta?: number
+  blockerFoldDelta?: number
+  probs: Record<string, number>
+  actionEvs: Record<string, number>
+  handCategory: string
+  drawCategory: string
+}
+
+export interface SpotBreakdownBucket {
+  category: string
+  group: 'made' | 'draw'
+  combos: number
+  pct: number
+  ev: number
+  eq: number
+  probs: Record<string, number>
+}
+
+export interface SpotBlockerImpact {
+  card: string
+  rank: string
+  suit: string
+  heroFoldDeltaPct: number
+  villainContinueDeltaPct: number
+  evShiftBb: number
+}
+
+export interface SpotSolutionPayload {
+  spotKey: string
+  gametype: string
+  depth: string
+  street: 'preflop' | 'flop' | 'turn' | 'river'
+  board: string
+  preflopActions: string
+  flopActions: string
+  turnActions: string
+  riverActions: string
+  historySpot: number
+  actorPos: string
+  villainPos: string
+  potType: string
+  potBb: number
+  stackBb: number
+  exactPrecomputed: boolean
+  solvedInBrowser?: boolean
+  actions: SpotActionItem[]
+  heroRangeCount: number
+  villainRangeCount: number
+  avgEv: number
+  avgEq: number
+  avgEqr: number
+  matrix: Record<string, SpotHandCell>
+  combos: SpotComboDetail[]
+  breakdown: SpotBreakdownBucket[]
+  blockers: SpotBlockerImpact[]
+}
+
+export interface FlopReportRow {
+  id: number
+  gametype: string
+  depth: string
+  preflopActions: string
+  flop: string
+  suitClass: 'rainbow' | 'flush_draw' | 'monotone'
+  pairClass: 'unpaired' | 'paired' | 'trips'
+  connClass: 'disconnected' | 'oesd' | 'connected'
+  highCard: string
+  midCard: string
+  lowCard: string
+  subset25: boolean
+  subset49: boolean
+  subset85: boolean
+  oopEq: number
+  ipEq: number
+  oopEv: number
+  ipEv: number
+  potBb: number
+  actionFreqs: Record<string, number>
+}
+
+export interface PracticeDrillItem {
+  id: string
+  userId: string | null
+  isPublic: boolean
+  name: string
+  format: DrillFormat
+  tags: string[]
+  starred: boolean
+  sortOrder: number
+  configJson: string
+  handsPlayed: number
+  avgGtoScore: number
+  createdAt: number
+  updatedAt: number
+}
+
+export interface PracticeSessionItem {
+  id: string
+  userId: string
+  drillId: string | null
+  name: string
+  format: string
+  handsCount: number
+  movesCount: number
+  mistakesCount: number
+  gtoScoreAvg: number
+  evLossTotal: number
+  evLossAvg: number
+  freqDiffAvg: number
+  starred: boolean
+  gradingCounts: Record<GradeKind, number>
+  createdAt: number
+}
+
+export interface PracticeHandItem {
+  id: string
+  userId: string
+  sessionId: string | null
+  format: string
+  potType: string
+  heroPos: string
+  holeCards: string
+  board: string
+  grade: GradeKind
+  gtoScore: number
+  evLossBb: number
+  evLossPotPct: number
+  freqDiffPct: number
+  actionsJson: string
+  spotUrl: string
+  starred: boolean
+  createdAt: number
+}
+
+export interface PracticeStatsOverview {
+  handsCount: number
+  movesCount: number
+  mistakesCount: number
+  gtoScoreAvg: number
+  evLossTotal: number
+  evLossAvg: number
+  evLossPerMistake: number
+  freqDiffAvg: number
+  gradingCounts: Record<GradeKind, number>
+  byPotType: Array<{
+    potType: PotTypeKey
+    label: string
+    handsCount: number
+    gtoScoreAvg: number
+    evLossTotal: number
+  }>
+  scoreProgression: Array<{ handIndex: number; gtoScore: number }>
+}
+
+export interface RangeBuilderAttemptItem {
+  id: string
+  userId: string
+  gametype: string
+  depth: string
+  spotKey: string
+  difficulty: 'easy' | 'medium' | 'hard'
+  accuracyPct: number
+  userGridJson: string
+  createdAt: number
+}
+
+export interface TrainerSettings {
+  // Tab 1: 游戏
+  gametype: string
+  depth: string
+  startSpot: 'preflop' | 'flop' | 'custom'
+  preflopAction: 'random' | 'SRP' | '3bet' | '4bet' | '5bet' | 'squeeze' | 'limp' | 'iso'
+  heroPos: 'random' | SeatPos
+  villainPos: 'random' | SeatPos
+  relPos: 'random' | 'IP' | 'OOP'
+  swapPositions: boolean
+  customPotBb: number
+  customStackBb: number
+  customHeroRange: string
+  customVillainRange: string
+  customActorSide: 'OOP' | 'IP'
+  customPreflopActions: string
+  customFlopActions: string
+  customTurnActions: string
+  customRiverActions: string
+
+  // Tab 2: 牌面
+  street: 'flop' | 'turn' | 'river'
+  specificBoard: [string, string, string, string, string]
+  suitClass: 'all' | 'rainbow' | 'flush_draw' | 'monotone'
+  pairClass: 'all' | 'unpaired' | 'paired' | 'trips'
+  connClass: 'all' | 'disconnected' | 'oesd' | 'connected'
+  subset: 'all' | '25' | '49' | '85' | '184'
+  highCard: string
+  midCard: string
+  lowCard: string
+
+  // Tab 3: 手牌
+  handsMode: 'manual' | 'hand_type' | 'close_decisions'
+  manualHands: string[]
+  handType: 'all' | 'pairs' | 'suited_aces' | 'suited_broadway' | 'suited_connectors' | 'offsuit_broadway'
+  freqMin: 0 | 25 | 50 | 75 | 100
+  freqMax: 0 | 25 | 50 | 75 | 100
+
+  // Tab 4: 模式
+  tablesCount: 1 | 2 | 3 | 4
+  gameMode: 'full_hand' | 'street' | 'spot'
+  difficulty: 'standard' | 'simple'
+  inputMode: 'actions' | 'frequency'
+  showResultAfter: 'off' | 'mistakes' | 'actions'
+  gameSpeed: 'normal' | 'fast' | 'instant'
+  autoNextHand: 'off' | '3s' | 'instant'
+  rngMode: 'off' | 'low' | 'large'
+  learningMode: boolean
+  timeBank: 'off' | '7s' | '15s' | '25s'
+  sessionHandsLimit: 0 | 20 | 50 | 100 | 200 | 420
+
+  // Tab 5: 显示 (all 13 toggles)
+  showHints: boolean
+  showQuickResults: boolean
+  showStreakIcon: boolean
+  showRngIcon: boolean
+  showHeroRange: boolean
+  showVillainRange: boolean
+  showEquityChart: boolean
+  showRangeComparison: boolean
+  showHandInfo: boolean
+  showOverallFreq: boolean
+  showHeroStrategy: boolean
+  showHandTypeStrategy: boolean
+  showDrawTypeStrategy: boolean
+}
+
+export const DEFAULT_TRAINER_SETTINGS: TrainerSettings = {
+  gametype: 'Cash6mGeneral_6mNL50R50',
+  depth: '100',
+  startSpot: 'flop',
+  preflopAction: 'SRP',
+  heroPos: 'random',
+  villainPos: 'random',
+  relPos: 'random',
+  swapPositions: false,
+  customPotBb: 14.5,
+  customStackBb: 85,
+  customHeroRange: 'QQ+,AKs,AKo,AQs,AJs,KQs,QJs,JTs,T9s,98s,77,44',
+  customVillainRange: 'JJ+,AKs,AQs,AJs,AKo,AQo,KQs,QJs,JTs,T9s,87s,66',
+  customActorSide: 'OOP',
+  customPreflopActions: '',
+  customFlopActions: '',
+  customTurnActions: '',
+  customRiverActions: '',
+
+  street: 'flop',
+  specificBoard: ['', '', '', '', ''],
+  suitClass: 'all',
+  pairClass: 'all',
+  connClass: 'all',
+  subset: 'all',
+  highCard: 'all',
+  midCard: 'all',
+  lowCard: 'all',
+
+  handsMode: 'manual',
+  manualHands: [],
+  handType: 'all',
+  freqMin: 0,
+  freqMax: 100,
+
+  tablesCount: 1,
+  gameMode: 'full_hand',
+  difficulty: 'standard',
+  inputMode: 'actions',
+  showResultAfter: 'actions',
+  gameSpeed: 'normal',
+  autoNextHand: 'off',
+  rngMode: 'off',
+  learningMode: false,
+  timeBank: 'off',
+  sessionHandsLimit: 0,
+
+  showHints: true,
+  showQuickResults: true,
+  showStreakIcon: true,
+  showRngIcon: true,
+  showHeroRange: true,
+  showVillainRange: true,
+  showEquityChart: true,
+  showRangeComparison: true,
+  showHandInfo: true,
+  showOverallFreq: true,
+  showHeroStrategy: true,
+  showHandTypeStrategy: true,
+  showDrawTypeStrategy: true,
+}
+
+export interface TrainerActionTrailStep {
+  street: 'preflop' | 'flop' | 'turn' | 'river'
+  actor: string
+  label: string
+  code: string
+  potBb: number
+  isHero: boolean
+  grade?: GradeKind
+  evLossBb?: number
+}
+
+export interface TrainerDecisionResult {
+  chosenCode: string
+  chosenLabel: string
+  bestCode: string
+  bestLabel: string
+  rngTargetCode: string | null
+  rngTargetLabel: string | null
+  rngRoll: number | null
+  grade: GradeKind
+  gradeLabel: string
+  gtoScore: number
+  evLossBb: number
+  evLossPotPct: number
+  freqDiffPct: number
+  chosenFreqPct: number
+  bestFreqPct: number
+  handClass: string
+  actionBreakdown: Array<{
+    code: string
+    label: string
+    kind: SpotActionItem['kind']
+    freq: number
+    ev: number
+    isChosen: boolean
+    isBest: boolean
+    isRngTarget: boolean
+  }>
+}
+
+export interface TrainerTableState {
+  tableIndex: number
+  handNo: number
+  phase: 'idle' | 'loading' | 'awaiting_action' | 'after_action' | 'hand_complete'
+  gametype: string
+  format: string
+  depth: string
+  potType: string
+  street: 'preflop' | 'flop' | 'turn' | 'river'
+  boardCards: string[]
+  heroPos: string
+  villainPos: string
+  heroRelPos: 'IP' | 'OOP'
+  heroHole: [string, string]
+  villainHole: [string, string]
+  villainRevealed: boolean
+  potBb: number
+  heroStackBb: number
+  villainStackBb: number
+  preflopActions: string
+  flopActions: string
+  turnActions: string
+  riverActions: string
+  historySpot: number
+  spot: SpotSolutionPayload | null
+  rngRoll: number
+  trail: TrainerActionTrailStep[]
+  lastDecision: TrainerDecisionResult | null
+  settlementNote: string
+  sourceMode: 'precomputed' | 'browser-cfr'
+  error: string
+}
+
+export interface SessionTelemetryHand {
+  id: string
+  handNo: number
+  heroHole: string
+  board: string
+  heroPos: string
+  potType: string
+  grade: GradeKind
+  gtoScore: number
+  evLossBb: number
+  evLossPotPct: number
+  freqDiffPct: number
+  actionSummary: string
+  spotUrl: string
+  timestamp: number
+}
+
+export const SEAT_POSITIONS: ReadonlyArray<SeatPos> = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB']
+
+export const PREFLOP_ACTION_OPTIONS: ReadonlyArray<{
+  value: TrainerSettings['preflopAction']
+  label: string
+}> = [
+  { value: 'random', label: '随机的' },
+  { value: 'SRP', label: '单次加注底池 (SRP)' },
+  { value: '3bet', label: '3bet' },
+  { value: '4bet', label: '4bet' },
+  { value: '5bet', label: '5bet' },
+  { value: 'squeeze', label: '挤压' },
+  { value: 'limp', label: '溜入' },
+  { value: 'iso', label: '隔离' },
+]
+
+export const BOARD_SUIT_OPTIONS = [
+  { value: 'all', label: '随机的' },
+  { value: 'rainbow', label: '彩虹' },
+  { value: 'flush_draw', label: '同花听牌' },
+  { value: 'monotone', label: '单色面' },
+] as const
+
+export const BOARD_PAIR_OPTIONS = [
+  { value: 'all', label: '随机的' },
+  { value: 'unpaired', label: '无对' },
+  { value: 'paired', label: '成对' },
+  { value: 'trips', label: '明三条' },
+] as const
+
+export const BOARD_CONN_OPTIONS = [
+  { value: 'all', label: '随机的' },
+  { value: 'disconnected', label: '非连接' },
+  { value: 'oesd', label: '存在双头顺' },
+  { value: 'connected', label: '连接' },
+] as const
+
+export const BOARD_SUBSET_OPTIONS = [
+  { value: 'all', label: '随机的' },
+  { value: '25', label: '25' },
+  { value: '49', label: '49' },
+  { value: '85', label: '85' },
+  { value: '184', label: '184' },
+] as const
+
+export const BOARD_RANK_OPTIONS = ['all', 'A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'] as const
+
+export const DISPLAY_TOGGLE_DEFS: ReadonlyArray<{
+  key: keyof Pick<
+    TrainerSettings,
+    | 'showHints'
+    | 'showQuickResults'
+    | 'showStreakIcon'
+    | 'showRngIcon'
+    | 'showHeroRange'
+    | 'showVillainRange'
+    | 'showEquityChart'
+    | 'showRangeComparison'
+    | 'showHandInfo'
+    | 'showOverallFreq'
+    | 'showHeroStrategy'
+    | 'showHandTypeStrategy'
+    | 'showDrawTypeStrategy'
+  >
+  label: string
+  desc: string
+}> = [
+  { key: 'showHints', label: '显示提示', desc: '决策前显示场景提示与底池赔率说明' },
+  { key: 'showQuickResults', label: '显示快速结果', desc: '行动后立即展示 5 级评分与 EV 损失横幅' },
+  { key: 'showStreakIcon', label: '显示连胜图标', desc: '右侧检查器显示当前 GTO 最佳连续命中次数' },
+  { key: 'showRngIcon', label: '显示RNG图标', desc: '牌桌上方显示黄色 0-100 随机数骰子' },
+  { key: 'showHeroRange', label: '显示hero的手牌范围', desc: '在范围页签展示 Hero 当前节点的范围分布' },
+  { key: 'showVillainRange', label: '显示对手的范围', desc: '在范围页签展示 GTO 对手范围轮廓' },
+  { key: 'showEquityChart', label: '显示权益图表', desc: '展示双方平均 Equity 与 EQR 对比条' },
+  { key: 'showRangeComparison', label: '显示范围对比', desc: '对比 Hero 与对手的组合数与 EV 优势' },
+  { key: 'showHandInfo', label: '显示手牌信息', desc: '展示当前手牌成牌/听牌分类及阻断效应' },
+  { key: 'showOverallFreq', label: '显示总体频率', desc: '展示整体范围各行动的聚合频率比例' },
+  { key: 'showHeroStrategy', label: '显示hero的策略', desc: '在策略页签展示当前手牌的 13x13 GTO 策略矩阵' },
+  { key: 'showHandTypeStrategy', label: '展示手牌类型策略', desc: '按顶对/超对/两对等成牌类别分解行动频率' },
+  { key: 'showDrawTypeStrategy', label: '显示听牌分类的策略', desc: '按同花听牌/双头顺等听牌类别分解频率' },
+]
+
+export const GRADE_META: Record<GradeKind, { label: string; colorVar: string; textHex: string }> = {
+  best: { label: '最佳移动', colorVar: 'var(--app-clr-best_move)', textHex: '#82ded1' },
+  correct: { label: '正确', colorVar: 'var(--app-clr-correct_move)', textHex: '#77be7e' },
+  inaccuracy: { label: '不准确', colorVar: 'var(--app-clr-inaccuracy)', textHex: '#fff176' },
+  mistake: { label: '错误', colorVar: 'var(--app-clr-mistake)', textHex: '#ee5b5b' },
+  blunder: { label: '巨大错误', colorVar: 'var(--app-clr-blunder)', textHex: '#e72341' },
+}
+
+export const POT_TYPE_CARDS: ReadonlyArray<{ key: PotTypeKey; label: string; short: string }> = [
+  { key: 'SRP', label: '单次加注底池 (SRP)', short: 'SRP' },
+  { key: '3bet', label: '3bet', short: '3bet' },
+  { key: '4bet', label: '4bet', short: '4bet' },
+  { key: '5bet', label: '5bet', short: '5bet' },
+  { key: 'iso', label: '隔离 (iso)', short: 'iso' },
+  { key: 'limp', label: '溜入 (limp)', short: 'limp' },
+]
+
+export interface TrainerUrlInit {
+  patch: Partial<TrainerSettings>
+  boardStr: string
+  heroCardsStr: string
+  drillId: string | null
+  autoStart: boolean
+  openSettingsModal: boolean
+}
+
+export function parseTrainerUrlParams(search: string): TrainerUrlInit {
+  const q = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search)
+  const patch: Partial<TrainerSettings> = {}
+
+  const gametype = q.get('gametype')
+  if (gametype) patch.gametype = gametype
+
+  const depth = q.get('depth')
+  if (depth) patch.depth = depth
+
+  const startSpot = q.get('fh_start_spot')
+  if (startSpot === 'custom_spot') patch.startSpot = 'custom'
+  else if (startSpot === 'preflop') patch.startSpot = 'preflop'
+  else if (startSpot === 'flop') patch.startSpot = 'flop'
+
+  const preflopActions = q.get('preflop_actions') ?? ''
+  const flopActions = q.get('flop_actions') ?? ''
+  const turnActions = q.get('turn_actions') ?? ''
+  const riverActions = q.get('river_actions') ?? ''
+  if (preflopActions) patch.customPreflopActions = preflopActions
+  if (flopActions) patch.customFlopActions = flopActions
+  if (turnActions) patch.customTurnActions = turnActions
+  if (riverActions) patch.customRiverActions = riverActions
+
+  const boardRaw = (q.get('board') ?? q.get('board_tmp') ?? '').replace(/\s+/g, '')
+  const boardCards: [string, string, string, string, string] = ['', '', '', '', '']
+  for (let i = 0; i < 5 && i * 2 + 1 < boardRaw.length; i++) {
+    boardCards[i] = boardRaw.slice(i * 2, i * 2 + 2)
+  }
+  if (boardRaw.length >= 6) {
+    patch.specificBoard = boardCards
+    patch.street = boardRaw.length >= 10 ? 'river' : boardRaw.length >= 8 ? 'turn' : 'flop'
+    if (!patch.startSpot) patch.startSpot = 'flop'
+  } else if (q.has('preflop_actions') && !boardRaw) {
+    patch.startSpot = 'preflop'
+  }
+
+  const tables = Number(q.get('fh_trainer_tables'))
+  if (tables === 1 || tables === 2 || tables === 3 || tables === 4) patch.tablesCount = tables
+
+  const mode = q.get('fh_trainer_mode')
+  if (mode === 'stop_end_of_hand') patch.gameMode = 'full_hand'
+  else if (mode === 'stop_end_of_street') patch.gameMode = 'street'
+  else if (mode === 'single_spot') patch.gameMode = 'spot'
+
+  const groups = q.get('fh_groups')
+  if (groups && q.get('fh_groups_selection') === 'manual') {
+    patch.handsMode = 'manual'
+    patch.manualHands = groups
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+  }
+
+  const potType = q.get('potType')
+  if (potType === 'SRP' || potType === '3bet' || potType === '4bet' || potType === '5bet' || potType === 'iso' || potType === 'limp') {
+    patch.preflopAction = potType
+  } else if (preflopActions) {
+    const rCount = (preflopActions.match(/R/g) ?? []).length
+    if (rCount >= 4) patch.preflopAction = '5bet'
+    else if (rCount === 3) patch.preflopAction = '4bet'
+    else if (rCount === 2) patch.preflopAction = '3bet'
+    else if (rCount === 1) patch.preflopAction = 'SRP'
+    else if (preflopActions.includes('C')) patch.preflopAction = 'limp'
+  }
+
+  const heroPos = q.get('heroPos') ?? q.get('fh_hero_tmp')
+  if (heroPos && (SEAT_POSITIONS as readonly string[]).includes(heroPos)) {
+    patch.heroPos = heroPos as SeatPos
+  }
+
+  const dialogs = q.get('dialogs') ?? ''
+  const openSettingsModal = dialogs.includes('trainer-advanced-filter-dialog')
+  const drillId = q.get('drillId')
+  const heroCardsStr = (q.get('hand_tmp') ?? q.get('holeCards') ?? '').replace(/\s+/g, '')
+  const autoStart = Boolean(gametype || boardRaw || drillId || startSpot === 'custom_spot')
+
+  return { patch, boardStr: boardRaw, heroCardsStr, drillId, autoStart, openSettingsModal }
+}
+
+export function buildSolutionsUrl(params: {
+  gametype: string
+  depth: string
+  board?: string
+  preflopActions?: string
+  flopActions?: string
+  turnActions?: string
+  riverActions?: string
+  historySpot?: number
+}): string {
+  const sp = new URLSearchParams()
+  sp.set('gametype', params.gametype || 'Cash6mGeneral_6mNL50R50')
+  sp.set('depth', params.depth || '100')
+  sp.set('solution_type', 'library')
+  if (params.board) sp.set('board', params.board.replace(/\s+/g, ''))
+  if (params.preflopActions !== undefined) sp.set('preflop_actions', params.preflopActions)
+  if (params.flopActions) sp.set('flop_actions', params.flopActions)
+  if (params.turnActions) sp.set('turn_actions', params.turnActions)
+  if (params.riverActions) sp.set('river_actions', params.riverActions)
+  sp.set('history_spot', String(params.historySpot ?? 0))
+  sp.set('strategy_view', 'strategy')
+  return `/solutions?${sp.toString()}`
+}

@@ -1,0 +1,1570 @@
+import { on, ref } from 'remix/component'
+import type { Handle } from 'remix/component'
+
+import { grid } from '../../../data/public/poker.js'
+import { CardMini, GradeBadgeIcon } from '../../../ui/public/icons.tsx'
+import {
+  apiCreateDrill,
+  apiCreateSession,
+  apiDeleteDrill,
+  apiListDrills,
+  apiListGameModes,
+  apiRecordPracticeHand,
+  apiUpdateDrill,
+} from './practice-api.ts'
+import { TrainerSettingsModal, type TrainerSettingsTab } from './practice-trainer-settings.tsx'
+import {
+  buildSolutionsUrl,
+  DEFAULT_TRAINER_SETTINGS,
+  GRADE_META,
+  parseTrainerUrlParams,
+  PREFLOP_ACTION_OPTIONS,
+  type GtoGameModeItem,
+  type PracticeDrillItem,
+  type PracticeSub,
+  type SessionTelemetryHand,
+  type SpotActionItem,
+  type TrainerSettings,
+  type TrainerTableState,
+} from './practice-types.ts'
+import {
+  createIdleTable,
+  dealHeroHand,
+  dealPracticeBoard,
+  dealRandomCardExcluding,
+  dealVillainHand,
+  evaluateShowdownWinner,
+  fetchMatchingFlopReports,
+  gradeFrequencyInput,
+  gradeTrainerDecision,
+  lookupHandStrategy,
+  pickSpotBlueprint,
+  resolveRngTargetAction,
+  resolveTrainerSpotSolution,
+  rollRngDice,
+} from './trainer-engine.ts'
+
+function parseCardMini(code: string): { rank: string; suit: 's' | 'h' | 'd' | 'c' } {
+  const rank = (code[0] ?? 'A').toUpperCase()
+  const rawS = (code[1] ?? 's').toLowerCase()
+  const suit = ('shdc'.includes(rawS) ? rawS : 's') as 's' | 'h' | 'd' | 'c'
+  return { rank, suit }
+}
+
+function actionToneColor(kind: SpotActionItem['kind'], idx: number): string {
+  if (kind === 'fold') return 'var(--clr-F)'
+  if (kind === 'check' || kind === 'call') return 'var(--clr-X)'
+  if (idx <= 1) return 'var(--clr-R1)'
+  if (idx === 2) return 'var(--clr-R2)'
+  return 'var(--clr-R3)'
+}
+
+export function PracticeTrainerView(handle: Handle<{
+  initialQuery?: string
+  onNavigate?: (sub: PracticeSub, query?: string) => void
+}>) {
+  let settings: TrainerSettings = { ...DEFAULT_TRAINER_SETTINGS, specificBoard: ['', '', '', '', ''], manualHands: [] }
+  let settingsTab: TrainerSettingsTab = 'game'
+  let settingsDialog: HTMLDialogElement | undefined
+  let stopDialog: HTMLDialogElement | undefined
+
+  let gameModes: GtoGameModeItem[] = []
+  let myDrills: PracticeDrillItem[] = []
+  let publicDrills: PracticeDrillItem[] = []
+  let drillTab: 'my' | 'public' = 'public'
+  let activeDrill: PracticeDrillItem | null = null
+
+  let trainerLive = false
+  let tables: TrainerTableState[] = [createIdleTable(0, settings)]
+  let activeTableIdx = 0
+  let rightTab: 'strategy' | 'range' | 'history' | 'stats' = 'strategy'
+
+  let sessionHands: SessionTelemetryHand[] = []
+  let streakCount = 0
+  let bestStreak = 0
+  let totalHandsDealt = 0
+  let freqInputs: Record<string, number> = {}
+  let timeRemainingSec: number | null = null
+  let autoNextTimer: ReturnType<typeof setTimeout> | undefined
+  let timeBankInterval: ReturnType<typeof setInterval> | undefined
+  let statusBanner = ''
+  let savingSession = false
+
+  const stopTimers = () => {
+    clearTimeout(autoNextTimer)
+    clearInterval(timeBankInterval)
+    autoNextTimer = undefined
+    timeBankInterval = undefined
+  }
+
+  const startTimeBankForActive = () => {
+    clearInterval(timeBankInterval)
+    timeBankInterval = undefined
+    if (!trainerLive || settings.timeBank === 'off') {
+      timeRemainingSec = null
+      return
+    }
+    const sec = Number(settings.timeBank.replace('s', '')) || 15
+    timeRemainingSec = sec
+    timeBankInterval = setInterval(() => {
+      if (handle.signal.aborted || !trainerLive) {
+        clearInterval(timeBankInterval)
+        return
+      }
+      if (timeRemainingSec === null) return
+      if (timeRemainingSec > 1) {
+        timeRemainingSec -= 1
+        void handle.update()
+      } else {
+        timeRemainingSec = 0
+        clearInterval(timeBankInterval)
+        const activeTbl = tables[activeTableIdx]
+        if (activeTbl && activeTbl.phase === 'awaiting_action' && activeTbl.spot?.actions[0]) {
+          void submitTableAction(activeTableIdx, activeTbl.spot.actions[0].code)
+        }
+      }
+    }, 1000)
+  }
+
+  const syncTablesCount = () => {
+    const target = settings.tablesCount
+    while (tables.length < target) {
+      tables.push(createIdleTable(tables.length, settings))
+    }
+    if (tables.length > target) {
+      tables = tables.slice(0, target)
+    }
+    if (activeTableIdx >= target) activeTableIdx = 0
+  }
+
+  const dealNewHandForTable = async (tIdx: number, fixedBoard?: string[], fixedHero?: [string, string]) => {
+    const tbl = tables[tIdx]
+    if (!tbl) return
+    tbl.phase = 'loading'
+    tbl.error = ''
+    tbl.lastDecision = null
+    tbl.settlementNote = ''
+    tbl.villainRevealed = false
+    void handle.update()
+
+    try {
+      const bp = pickSpotBlueprint(settings, gameModes)
+      const reports = bp.flopActions !== undefined && settings.startSpot !== 'preflop' ? await fetchMatchingFlopReports(bp, settings) : []
+      const boardCards = fixedBoard ?? dealPracticeBoard(settings, reports)
+      const boardStr = boardCards.join('')
+      const street: TrainerTableState['street'] =
+        boardCards.length >= 5 ? 'river' : boardCards.length === 4 ? 'turn' : boardCards.length === 3 ? 'flop' : 'preflop'
+
+      const resolved = await resolveTrainerSpotSolution({
+        gametype: bp.gametype,
+        depth: bp.depth,
+        preflopActions: bp.preflopActions,
+        flopActions: street === 'preflop' ? '' : bp.flopActions,
+        turnActions: bp.turnActions,
+        riverActions: bp.riverActions,
+        board: boardStr,
+        historySpot: bp.historySpot,
+        potBb: bp.potBb,
+        stackBb: Number(bp.depth) || settings.customStackBb,
+        actorPos: bp.actorPos,
+        villainPos: bp.villainPos,
+        heroRelPos: bp.heroRelPos,
+        potType: bp.potType,
+        isFacingBet: bp.isFacingBet,
+        facingBetBb: bp.facingBetBb,
+        heroRange: settings.customHeroRange,
+        villainRange: settings.customVillainRange,
+        difficulty: settings.difficulty,
+      })
+      if (handle.signal.aborted) return
+
+      const heroHole = fixedHero ?? dealHeroHand(settings, resolved.spot, boardCards)
+      const villainHole = dealVillainHand(boardCards, heroHole)
+      const dice = rollRngDice()
+
+      totalHandsDealt++
+      Object.assign(tbl, {
+        handNo: totalHandsDealt,
+        phase: 'awaiting_action',
+        gametype: bp.gametype,
+        format: bp.format,
+        depth: bp.depth,
+        potType: bp.potType,
+        street,
+        boardCards,
+        heroPos: resolved.spot.actorPos || bp.actorPos,
+        villainPos: resolved.spot.villainPos || bp.villainPos,
+        heroRelPos: bp.heroRelPos,
+        heroHole,
+        villainHole,
+        villainRevealed: false,
+        potBb: resolved.spot.potBb || bp.potBb,
+        heroStackBb: resolved.spot.stackBb || Number(bp.depth) || 100,
+        villainStackBb: resolved.spot.stackBb || Number(bp.depth) || 100,
+        preflopActions: bp.preflopActions,
+        flopActions: street === 'preflop' ? '' : bp.flopActions,
+        turnActions: bp.turnActions,
+        riverActions: bp.riverActions,
+        historySpot: bp.historySpot,
+        spot: resolved.spot,
+        rngRoll: dice,
+        trail: bp.initialTrail,
+        lastDecision: null,
+        settlementNote: '',
+        sourceMode: resolved.sourceMode,
+        error: '',
+      })
+
+      if (tIdx === activeTableIdx && resolved.spot.actions.length > 0) {
+        freqInputs = Object.fromEntries(resolved.spot.actions.map((a, i) => [a.code, i === 0 ? 100 : 0]))
+        startTimeBankForActive()
+      }
+    } catch (err) {
+      tbl.phase = 'idle'
+      tbl.error = err instanceof Error ? err.message : '发牌或求解失败'
+    }
+    void handle.update()
+  }
+
+  const startTrainingSession = async () => {
+    stopTimers()
+    trainerLive = true
+    syncTablesCount()
+    statusBanner = ''
+    await Promise.all(tables.map((_, i) => dealNewHandForTable(i)))
+  }
+
+  const repeatCurrentHand = async (tIdx: number) => {
+    const tbl = tables[tIdx]
+    if (!tbl) return
+    await dealNewHandForTable(tIdx, [...tbl.boardCards], [...tbl.heroHole] as [string, string])
+  }
+
+  const recordDecisionPersistence = (tbl: TrainerTableState, res: NonNullable<TrainerTableState['lastDecision']>) => {
+    const spotUrl = buildSolutionsUrl({
+      gametype: tbl.gametype,
+      depth: tbl.depth,
+      board: tbl.boardCards.join(''),
+      preflopActions: tbl.preflopActions,
+      flopActions: tbl.flopActions,
+      turnActions: tbl.turnActions,
+      riverActions: tbl.riverActions,
+      historySpot: tbl.historySpot,
+    })
+
+    const item: SessionTelemetryHand = {
+      id: `${tbl.handNo}-${Date.now()}`,
+      handNo: tbl.handNo,
+      heroHole: tbl.heroHole.join(''),
+      board: tbl.boardCards.join(''),
+      heroPos: tbl.heroPos,
+      potType: tbl.potType,
+      grade: res.grade,
+      gtoScore: res.gtoScore,
+      evLossBb: res.evLossBb,
+      evLossPotPct: res.evLossPotPct,
+      freqDiffPct: res.freqDiffPct,
+      actionSummary: `${res.chosenLabel} (${res.gradeLabel})`,
+      spotUrl,
+      timestamp: Date.now(),
+    }
+    sessionHands = [item, ...sessionHands]
+
+    if (res.grade === 'best' || res.grade === 'correct') {
+      streakCount++
+      if (streakCount > bestStreak) bestStreak = streakCount
+    } else {
+      streakCount = 0
+    }
+
+    // Persist asynchronously to SQLite via POST /poker/practice/practice-hands/
+    void apiRecordPracticeHand({
+      sessionId: null,
+      format: tbl.format,
+      potType: tbl.potType,
+      heroPos: tbl.heroPos,
+      holeCards: tbl.heroHole.join(''),
+      board: tbl.boardCards.join(''),
+      grade: res.grade,
+      gtoScore: res.gtoScore,
+      evLossBb: res.evLossBb,
+      evLossPotPct: res.evLossPotPct,
+      freqDiffPct: res.freqDiffPct,
+      actions: tbl.trail,
+      spotUrl,
+      starred: false,
+    }).catch(() => {})
+  }
+
+  const advanceStreetOrComplete = async (tbl: TrainerTableState, chosenAction: SpotActionItem) => {
+    // End immediately if folded or single-spot mode
+    if (chosenAction.kind === 'fold') {
+      tbl.phase = 'hand_complete'
+      tbl.settlementNote = `Hero 弃牌 (${chosenAction.label}) — 本手结束`
+      return
+    }
+    if (settings.gameMode === 'spot') {
+      tbl.phase = 'hand_complete'
+      tbl.settlementNote = `单点训练完成：${tbl.lastDecision?.gradeLabel ?? '已评分'}`
+      return
+    }
+
+    // Continue street/hand if in full_hand or street mode
+    const betAdded = Number(chosenAction.sizeBb ?? 0)
+    if (betAdded > 0) {
+      tbl.potBb = Number((tbl.potBb + betAdded).toFixed(1))
+      tbl.heroStackBb = Math.max(0, Number((tbl.heroStackBb - betAdded).toFixed(1)))
+    }
+
+    // Check if we should deal next street or finish hand
+    const nextStreet: Record<TrainerTableState['street'], TrainerTableState['street'] | null> = {
+      preflop: 'flop',
+      flop: 'turn',
+      turn: 'river',
+      river: null,
+    }
+    const targetStreet = nextStreet[tbl.street]
+    if (!targetStreet || (settings.gameMode === 'street' && tbl.street !== 'preflop')) {
+      tbl.villainRevealed = true
+      const winner = evaluateShowdownWinner(tbl.boardCards, tbl.heroHole, tbl.villainHole)
+      tbl.phase = 'hand_complete'
+      tbl.settlementNote =
+        winner === 'hero'
+          ? `摊牌：Hero (${tbl.heroHole.join('')}) 赢得底池 ${tbl.potBb} BB`
+          : winner === 'villain'
+            ? `摊牌：对手 (${tbl.villainHole.join('')}) 赢得底池 ${tbl.potBb} BB`
+            : `摊牌平分底池 ${tbl.potBb} BB`
+      return
+    }
+
+    // Villain response (simplified GTO call/continue so hand progresses smoothly)
+    const villainAct = betAdded > 0 ? 'Call' : 'Check'
+    if (betAdded > 0) {
+      tbl.potBb = Number((tbl.potBb + betAdded).toFixed(1))
+      tbl.villainStackBb = Math.max(0, Number((tbl.villainStackBb - betAdded).toFixed(1)))
+    }
+    tbl.trail.push({
+      street: tbl.street,
+      actor: tbl.villainPos,
+      label: villainAct,
+      code: betAdded > 0 ? 'C' : 'X',
+      potBb: tbl.potBb,
+      isHero: false,
+    })
+
+    // Deal new board cards for next street
+    const used = new Set([...tbl.boardCards, ...tbl.heroHole, ...tbl.villainHole])
+    const cardsToAdd = targetStreet === 'flop' ? 3 : 1
+    for (let i = 0; i < cardsToAdd; i++) {
+      const c = dealRandomCardExcluding(used)
+      used.add(c)
+      tbl.boardCards = [...tbl.boardCards, c]
+    }
+    tbl.street = targetStreet
+    tbl.rngRoll = rollRngDice()
+
+    const resolved = await resolveTrainerSpotSolution({
+      gametype: tbl.gametype,
+      depth: tbl.depth,
+      preflopActions: tbl.preflopActions,
+      flopActions: tbl.flopActions,
+      turnActions: tbl.turnActions,
+      riverActions: tbl.riverActions,
+      board: tbl.boardCards.join(''),
+      historySpot: tbl.historySpot + 1,
+      potBb: tbl.potBb,
+      stackBb: Math.min(tbl.heroStackBb, tbl.villainStackBb) || 40,
+      actorPos: tbl.heroPos,
+      villainPos: tbl.villainPos,
+      heroRelPos: tbl.heroRelPos,
+      potType: tbl.potType,
+      heroRange: settings.customHeroRange,
+      villainRange: settings.customVillainRange,
+      difficulty: settings.difficulty,
+    })
+    tbl.spot = resolved.spot
+    tbl.sourceMode = resolved.sourceMode
+    tbl.phase = 'awaiting_action'
+    if (tbl.tableIndex === activeTableIdx && resolved.spot.actions.length > 0) {
+      freqInputs = Object.fromEntries(resolved.spot.actions.map((a, i) => [a.code, i === 0 ? 100 : 0]))
+      startTimeBankForActive()
+    }
+  }
+
+  const submitTableAction = async (tIdx: number, actionCode: string) => {
+    const tbl = tables[tIdx]
+    if (!tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
+    clearInterval(timeBankInterval)
+    timeRemainingSec = null
+
+    const chosenAct = tbl.spot.actions.find((a) => a.code === actionCode) ?? tbl.spot.actions[0]
+    if (!chosenAct) return
+
+    const res = gradeTrainerDecision({
+      spot: tbl.spot,
+      heroHole: tbl.heroHole,
+      chosenCode: chosenAct.code,
+      rngMode: settings.rngMode,
+      rngRoll: tbl.rngRoll,
+    })
+
+    tbl.lastDecision = res
+    tbl.trail.push({
+      street: tbl.street,
+      actor: tbl.heroPos,
+      label: chosenAct.label,
+      code: chosenAct.code,
+      potBb: tbl.potBb,
+      isHero: true,
+      grade: res.grade,
+      evLossBb: res.evLossBb,
+    })
+    tbl.phase = 'after_action'
+    recordDecisionPersistence(tbl, res)
+    void handle.update()
+
+    // Respect session hand target limit
+    if (settings.sessionHandsLimit > 0 && sessionHands.length >= settings.sessionHandsLimit) {
+      tbl.phase = 'hand_complete'
+      tbl.settlementNote = `已达成目标 ${settings.sessionHandsLimit} 手训练！请停止并保存 Session。`
+      stopDialog?.showModal()
+      void handle.update()
+      return
+    }
+
+    const delayMs = settings.gameSpeed === 'instant' ? 60 : settings.gameSpeed === 'fast' ? 280 : 650
+    setTimeout(async () => {
+      if (handle.signal.aborted || !trainerLive) return
+      await advanceStreetOrComplete(tbl, chosenAct)
+      void handle.update()
+
+      if (tbl.phase === 'hand_complete' && settings.autoNextHand !== 'off') {
+        const autoMs = settings.autoNextHand === 'instant' ? 250 : 3000
+        clearTimeout(autoNextTimer)
+        autoNextTimer = setTimeout(() => {
+          if (!handle.signal.aborted && trainerLive) void dealNewHandForTable(tIdx)
+        }, autoMs)
+      }
+    }, delayMs)
+  }
+
+  const submitFrequencyAction = async (tIdx: number) => {
+    const tbl = tables[tIdx]
+    if (!tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
+    const res = gradeFrequencyInput({
+      spot: tbl.spot,
+      heroHole: tbl.heroHole,
+      userFreqs: freqInputs,
+    })
+    tbl.lastDecision = res
+    tbl.phase = 'hand_complete'
+    tbl.settlementNote = `频率输入评分：${res.gtoScore}%（频率差异 ${res.freqDiffPct}%）`
+    recordDecisionPersistence(tbl, res)
+    void handle.update()
+  }
+
+  const stopAndSaveSession = async () => {
+    stopTimers()
+    savingSession = true
+    void handle.update()
+    try {
+      const n = sessionHands.length
+      if (n > 0) {
+        const counts = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
+        let scoreSum = 0
+        let evLossSum = 0
+        let freqSum = 0
+        for (const h of sessionHands) {
+          counts[h.grade]++
+          scoreSum += h.gtoScore
+          evLossSum += h.evLossBb
+          freqSum += h.freqDiffPct
+        }
+        await apiCreateSession({
+          drillId: activeDrill?.id ?? null,
+          name: activeDrill ? activeDrill.name : `${settings.preflopAction} · ${settings.depth}bb Session`,
+          format: tables[0]?.format || 'Cash',
+          handsCount: n,
+          movesCount: n,
+          mistakesCount: counts.mistake + counts.blunder,
+          gtoScoreAvg: Number((scoreSum / n).toFixed(1)),
+          evLossTotal: Number(evLossSum.toFixed(2)),
+          evLossAvg: Number((evLossSum / n).toFixed(2)),
+          freqDiffAvg: Number((freqSum / n).toFixed(1)),
+          starred: false,
+          gradingCounts: counts,
+        })
+        statusBanner = `已保存本次训练 Session（${n} 手，平均 Workbench 分数 ${(scoreSum / n).toFixed(1)}%）`
+      }
+      trainerLive = false
+      sessionHands = []
+      streakCount = 0
+      tables = tables.map((_, i) => createIdleTable(i, settings))
+      stopDialog?.close()
+    } catch (err) {
+      statusBanner = err instanceof Error ? err.message : '保存 Session 失败'
+    } finally {
+      savingSession = false
+      void handle.update()
+    }
+  }
+
+  const applyDrill = async (drill: PracticeDrillItem, autoStart = true) => {
+    activeDrill = drill
+    try {
+      const cfg = JSON.parse(drill.configJson || '{}') as Record<string, unknown>
+      settings = {
+        ...settings,
+        ...(cfg.gametype ? { gametype: String(cfg.gametype) } : {}),
+        ...(cfg.depth ? { depth: String(cfg.depth) } : {}),
+        ...(cfg.startSpot ? { startSpot: cfg.startSpot as TrainerSettings['startSpot'] } : {}),
+        ...(cfg.potType ? { preflopAction: cfg.potType as TrainerSettings['preflopAction'] } : {}),
+        ...(cfg.heroPos ? { heroPos: cfg.heroPos as TrainerSettings['heroPos'] } : {}),
+        ...(cfg.villainPos ? { villainPos: cfg.villainPos as TrainerSettings['villainPos'] } : {}),
+        ...(cfg.preflopActions ? { customPreflopActions: String(cfg.preflopActions) } : {}),
+      }
+      statusBanner = `已加载预设：${drill.name}`
+    } catch {
+      statusBanner = `已加载预设：${drill.name}`
+    }
+    if (autoStart) await startTrainingSession()
+    else void handle.update()
+  }
+
+  const refreshDrills = async () => {
+    try {
+      const res = await apiListDrills({ type: 'all' })
+      if (handle.signal.aborted) return
+      myDrills = res.results.filter((d) => !d.isPublic)
+      publicDrills = res.results.filter((d) => d.isPublic)
+    } catch {}
+    void handle.update()
+  }
+
+  // Browser hydration + keyboard shortcuts (1/2/3/4, e, r, Shift+S)
+  handle.queueTask(async () => {
+    if (handle.signal.aborted) return
+    handle.signal.addEventListener('abort', stopTimers, { once: true })
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
+      ) {
+        return
+      }
+      if (!trainerLive) return
+      const tbl = tables[activeTableIdx]
+      if (!tbl) return
+
+      if (e.shiftKey && (e.key === 'S' || e.key === 's')) {
+        e.preventDefault()
+        window.location.href = buildSolutionsUrl({
+          gametype: tbl.gametype,
+          depth: tbl.depth,
+          board: tbl.boardCards.join(''),
+          preflopActions: tbl.preflopActions,
+          flopActions: tbl.flopActions,
+          turnActions: tbl.turnActions,
+          riverActions: tbl.riverActions,
+          historySpot: tbl.historySpot,
+        })
+        return
+      }
+
+      if (e.metaKey || e.ctrlKey || e.altKey) return
+
+      if (e.key === 'e' || e.key === 'E') {
+        e.preventDefault()
+        void dealNewHandForTable(activeTableIdx)
+      } else if (e.key === 'r' || e.key === 'R') {
+        e.preventDefault()
+        void repeatCurrentHand(activeTableIdx)
+      } else if (['1', '2', '3', '4'].includes(e.key) && tbl.phase === 'awaiting_action' && tbl.spot) {
+        const idx = Number(e.key) - 1
+        const act = tbl.spot.actions[idx]
+        if (act) {
+          e.preventDefault()
+          void submitTableAction(activeTableIdx, act.code)
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown, { signal: handle.signal })
+
+    const search = handle.props.initialQuery || window.location.search
+    const urlInit = parseTrainerUrlParams(search)
+    settings = { ...settings, ...urlInit.patch }
+
+    try {
+      const [modesRes, drillsRes] = await Promise.all([
+        apiListGameModes().catch(() => ({ results: [] })),
+        apiListDrills({ type: 'all' }).catch(() => ({ results: [] })),
+      ])
+      if (handle.signal.aborted) return
+      gameModes = modesRes.results
+      myDrills = drillsRes.results.filter((d) => !d.isPublic)
+      publicDrills = drillsRes.results.filter((d) => d.isPublic)
+    } catch {}
+
+    if (urlInit.drillId) {
+      const found = [...myDrills, ...publicDrills].find((d) => d.id === urlInit.drillId)
+      if (found) await applyDrill(found, true)
+      else await startTrainingSession()
+    } else if (urlInit.autoStart) {
+      const fixedBoard = urlInit.boardStr
+        ? Array.from({ length: Math.floor(urlInit.boardStr.length / 2) }, (_, i) => urlInit.boardStr.slice(i * 2, i * 2 + 2))
+        : undefined
+      const fixedHero =
+        urlInit.heroCardsStr.length >= 4
+          ? ([urlInit.heroCardsStr.slice(0, 2), urlInit.heroCardsStr.slice(2, 4)] as [string, string])
+          : undefined
+      trainerLive = true
+      syncTablesCount()
+      await dealNewHandForTable(0, fixedBoard, fixedHero)
+    }
+
+    if (urlInit.openSettingsModal) {
+      await handle.update()
+      settingsDialog?.showModal()
+    } else {
+      void handle.update()
+    }
+  })
+
+  return () => {
+    const activeTbl = tables[activeTableIdx] ?? tables[0]
+    const activeSpot = activeTbl?.spot
+    const activeHoleStrat = activeSpot && activeTbl ? lookupHandStrategy(activeSpot, activeTbl.heroHole) : null
+    const rngTarget =
+      activeSpot && activeTbl && settings.rngMode !== 'off' && activeHoleStrat
+        ? resolveRngTargetAction(activeSpot.actions, activeHoleStrat.probs, activeTbl.rngRoll, settings.rngMode)
+        : null
+
+    const drillsShown = drillTab === 'my' ? myDrills : publicDrills
+
+    const sessionTotal = sessionHands.length
+    const sessionAvgScore = sessionTotal ? (sessionHands.reduce((s, x) => s + x.gtoScore, 0) / sessionTotal).toFixed(1) : '—'
+    const sessionEvLoss = sessionHands.reduce((s, x) => s + x.evLossBb, 0).toFixed(2)
+    const sessionGrades = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
+    for (const h of sessionHands) sessionGrades[h.grade]++
+
+    const currentStudyHref = activeTbl
+      ? buildSolutionsUrl({
+          gametype: activeTbl.gametype,
+          depth: activeTbl.depth,
+          board: activeTbl.boardCards.join(''),
+          preflopActions: activeTbl.preflopActions,
+          flopActions: activeTbl.flopActions,
+          turnActions: activeTbl.turnActions,
+          riverActions: activeTbl.riverActions,
+          historySpot: activeTbl.historySpot,
+        })
+      : '/solutions?strategy_view=strategy'
+
+    const gridColsClass =
+      tables.length === 1 ? 'grid-cols-1' : 'grid-cols-1 xl:grid-cols-2'
+
+    return (
+      <section id="practice" data-view="practice" class="rw-trainer-shell" aria-label="GTO 训练器">
+        {/* LEFT SIDEBAR: Presets & Quick Actions */}
+        <aside class="rw-trainer-rail" aria-label="练习预设侧栏">
+          <div class="flex items-center justify-between gap-2">
+            <a
+              href="/practice/play"
+              class="text-[12px] text-text-secondary hover:text-text-primary"
+              mix={on('click', (e) => {
+                if (handle.props.onNavigate) {
+                  e.preventDefault()
+                  handle.props.onNavigate('play')
+                }
+              })}
+            >
+              ← 练习中心
+            </a>
+            <span class="text-[11px] font-semibold text-primary-main">Trainer</span>
+          </div>
+
+          <div class="rw-toggle-group w-full">
+            <button
+              type="button"
+              class="rw-toggle-btn flex-1 text-[11px] px-1.5"
+              aria-pressed={drillTab === 'my'}
+              mix={on('click', () => {
+                drillTab = 'my'
+                void handle.update()
+              })}
+            >
+              我的练习预设
+            </button>
+            <button
+              type="button"
+              class="rw-toggle-btn flex-1 text-[11px] px-1.5"
+              aria-pressed={drillTab === 'public'}
+              mix={on('click', () => {
+                drillTab = 'public'
+                void handle.update()
+              })}
+            >
+              Workbench练习预设
+            </button>
+          </div>
+
+          <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
+            {drillsShown.length === 0 ? (
+              <div class="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-text-secondary">
+                {drillTab === 'my' ? '暂无自定义预设，可在下方创建或从 Workbench 克隆。' : '正在加载 Workbench 推荐预设…'}
+              </div>
+            ) : (
+              drillsShown.map((d) => (
+                <div
+                  key={d.id}
+                  class="rw-surface-2 p-2.5 flex flex-col gap-1.5 hover:border-primary-main/40 transition-colors"
+                  style={activeDrill?.id === d.id ? { borderColor: 'var(--palette-primary-main)' } : undefined}
+                >
+                  <div class="flex items-start justify-between gap-1">
+                    <button
+                      type="button"
+                      class="text-left text-[12px] font-semibold text-text-primary hover:text-primary-main leading-snug flex-1"
+                      mix={on('click', () => {
+                        void applyDrill(d, true)
+                      })}
+                    >
+                      {d.name}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`收藏 ${d.name}`}
+                      class="text-[13px] shrink-0"
+                      style={{ color: d.starred ? 'var(--clr-yellow)' : 'var(--palette-text-secondary)' }}
+                      mix={on('click', async () => {
+                        if (d.isPublic) {
+                          let cfg = {}
+                          try {
+                            cfg = JSON.parse(d.configJson || '{}')
+                          } catch {}
+                          await apiCreateDrill({ name: d.name, format: d.format, tags: d.tags, starred: true, config: cfg })
+                          drillTab = 'my'
+                        } else {
+                          await apiUpdateDrill(d.id, { starred: !d.starred })
+                        }
+                        await refreshDrills()
+                      })}
+                    >
+                      {d.starred ? '★' : '☆'}
+                    </button>
+                  </div>
+                  <div class="flex items-center justify-between text-[10px] text-text-secondary">
+                    <span>{d.format} · {d.tags.slice(0, 2).join('/')}</span>
+                    <div class="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        class="hover:text-primary-main"
+                        title="运行此预设"
+                        mix={on('click', () => {
+                          void applyDrill(d, true)
+                        })}
+                      >
+                        ▶
+                      </button>
+                      <button
+                        type="button"
+                        class="hover:text-text-primary"
+                        title="克隆到我的预设"
+                        mix={on('click', async () => {
+                          let cfg = {}
+                          try {
+                            cfg = JSON.parse(d.configJson || '{}')
+                          } catch {}
+                          await apiCreateDrill({ name: `${d.name} (副本)`, format: d.format, tags: d.tags, config: cfg })
+                          drillTab = 'my'
+                          await refreshDrills()
+                        })}
+                      >
+                        复制
+                      </button>
+                      {!d.isPublic ? (
+                        <button
+                          type="button"
+                          class="hover:text-error-main"
+                          title="删除预设"
+                          mix={on('click', async () => {
+                            await apiDeleteDrill(d.id)
+                            await refreshDrills()
+                          })}
+                        >
+                          删除
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+
+          <div class="pt-2 border-t border-white/10 flex flex-col gap-2 mt-auto">
+            <button
+              type="button"
+              data-tst="btn_trainer_settings"
+              class="rw-btn rw-btn-md rw-btn-outline w-full"
+              mix={on('click', () => settingsDialog?.showModal())}
+            >
+              所有设置 (All Settings)
+            </button>
+            <a
+              href="/practice/drills"
+              class="text-center text-[12px] text-primary-main hover:underline py-1"
+              mix={on('click', (e) => {
+                if (handle.props.onNavigate) {
+                  e.preventDefault()
+                  handle.props.onNavigate('drills')
+                }
+              })}
+            >
+              管理练习预设 →
+            </a>
+          </div>
+        </aside>
+
+        {/* CENTER RIVERBENCH */}
+        <div class="rw-trainer-stage flex flex-col gap-3 min-w-0">
+          {/* Top Context & Action Bar */}
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="rw-badge-new">
+                {activeTbl.format} · {activeTbl.depth}bb
+              </span>
+              <strong class="text-[13px] font-semibold">
+                {activeTbl.heroPos} ({activeTbl.heroRelPos}) vs {activeTbl.villainPos} · {activeTbl.potType}
+              </strong>
+              <span class="rounded px-2 py-0.5 text-[10px] border border-white/10 bg-paper-elevation3 text-text-secondary">
+                {activeTbl.sourceMode === 'precomputed' ? '预计算 GTO 库' : '浏览器 WebWorker CFR'}
+              </span>
+              {settings.sessionHandsLimit > 0 ? (
+                <span class="text-[11px] text-primary-main tabular-nums">
+                  进度 {sessionHands.length} / {settings.sessionHandsLimit} 手
+                </span>
+              ) : null}
+            </div>
+
+            <div class="flex items-center gap-2 flex-wrap">
+              {/* Yellow RNG Dice Toggle & Roll */}
+              {settings.showRngIcon ? (
+                <button
+                  type="button"
+                  data-tst="trainer-rng-dice"
+                  aria-pressed={settings.rngMode !== 'off'}
+                  title="点击切换 RNG 模式并掷出 0-100 随机数"
+                  class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-bold tabular-nums transition-colors"
+                  style={
+                    settings.rngMode !== 'off'
+                      ? { background: 'rgba(255, 184, 0, 0.18)', borderColor: '#ffb800', color: '#ffb800' }
+                      : { background: 'var(--palette-paper-elevation4)', borderColor: 'rgba(255,255,255,0.14)', color: 'var(--palette-text-secondary)' }
+                  }
+                  mix={on('click', () => {
+                    if (settings.rngMode === 'off') {
+                      settings = { ...settings, rngMode: 'large' }
+                      if (activeTbl) activeTbl.rngRoll = rollRngDice()
+                    } else if (trainerLive && activeTbl) {
+                      activeTbl.rngRoll = rollRngDice()
+                    } else {
+                      settings = { ...settings, rngMode: 'off' }
+                    }
+                    void handle.update()
+                  })}
+                >
+                  <span aria-hidden="true">🎲</span>
+                  <span>{settings.rngMode === 'off' ? 'RNG Off' : `RNG ${activeTbl?.rngRoll ?? 50}`}</span>
+                </button>
+              ) : null}
+
+              {timeRemainingSec !== null ? (
+                <span
+                  class="rounded px-2 py-1 text-[12px] font-bold tabular-nums"
+                  style={{
+                    background: timeRemainingSec <= 5 ? 'rgba(238,91,91,0.2)' : 'rgba(130,222,209,0.12)',
+                    color: timeRemainingSec <= 5 ? '#ee5b5b' : '#82ded1',
+                  }}
+                >
+                  ⏱ {timeRemainingSec}s
+                </span>
+              ) : null}
+
+              <button
+                type="button"
+                class="rw-btn rw-btn-sm rw-btn-outline"
+                mix={on('click', () => settingsDialog?.showModal())}
+              >
+                所有设置
+              </button>
+
+              {trainerLive ? (
+                <button
+                  type="button"
+                  data-tst="btn-stop-session"
+                  class="rw-btn rw-btn-sm rw-btn-secondary"
+                  mix={on('click', () => stopDialog?.showModal())}
+                >
+                  停止 Session
+                </button>
+              ) : null}
+
+              <a
+                href={currentStudyHref}
+                data-tst="btn-study-this-spot"
+                title="快捷键 Shift+S"
+                class="rw-btn rw-btn-sm rw-btn-outline"
+              >
+                学习这个场景 (Shift+S)
+              </a>
+            </div>
+          </div>
+
+          {statusBanner ? (
+            <div role="status" class="rounded-lg border border-primary-main/30 bg-paper-elevation2 px-3 py-2 text-[12px] text-primary-main">
+              {statusBanner}
+            </div>
+          ) : null}
+
+          {/* Multi-Table Grid (1 to 4 simultaneous tables) */}
+          <div class={`grid ${gridColsClass} gap-3 flex-1`} data-tst="trainer-tables-grid">
+            {tables.map((tbl, tIdx) => {
+              const isFocused = tIdx === activeTableIdx
+              const decision = tbl.lastDecision
+              const actions = tbl.spot?.actions ?? []
+              return (
+                <div
+                  key={tIdx}
+                  data-tst={`trainer-table-${tIdx}`}
+                  class="rounded-xl border bg-paper-elevation1 p-3 flex flex-col gap-3 transition-colors"
+                  style={{
+                    borderColor: isFocused && tables.length > 1 ? 'var(--palette-primary-main)' : 'rgba(255,255,255,0.08)',
+                  }}
+                  mix={on('click', () => {
+                    if (activeTableIdx !== tIdx) {
+                      activeTableIdx = tIdx
+                      void handle.update()
+                    }
+                  })}
+                >
+                  {/* Table Mini Header when Multi-table */}
+                  {tables.length > 1 ? (
+                    <div class="flex items-center justify-between text-[11px] text-text-secondary">
+                      <strong class={isFocused ? 'text-primary-main' : 'text-text-primary'}>
+                        牌桌 #{tIdx + 1} · {tbl.heroPos} vs {tbl.villainPos}
+                      </strong>
+                      <span>{tbl.street} · POT {tbl.potBb} BB</span>
+                    </div>
+                  ) : null}
+
+                  {/* Poker Felt Oval */}
+                  <div
+                    class="relative rounded-xl border border-white/10 flex items-center justify-center px-4 py-7"
+                    style={{
+                      minHeight: tables.length > 1 ? '230px' : '310px',
+                      background: 'radial-gradient(ellipse at 50% 48%, #15342b 0%, #0d1614 68%, #09090c 100%)',
+                    }}
+                  >
+                    <div
+                      class="relative flex flex-col items-center justify-center gap-3 rounded-full border-[10px] border-[#26262a] px-6 py-5"
+                      style={{
+                        width: 'min(520px, 92%)',
+                        minHeight: tables.length > 1 ? '175px' : '225px',
+                        background: 'radial-gradient(circle, #17372d, #0e1b17)',
+                        boxShadow: 'inset 0 0 36px rgba(0,0,0,0.75)',
+                      }}
+                    >
+                      {/* Villain Seat Top */}
+                      <div
+                        class="absolute -top-6 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[11px] shadow-md"
+                        style={{
+                          background: 'var(--palette-paper-elevation3)',
+                          borderColor: 'var(--clr-opponent)',
+                        }}
+                      >
+                        <span class="font-bold text-[#ff8f00]">{tbl.villainPos}</span>
+                        <span class="text-text-secondary tabular-nums">{tbl.villainStackBb}bb</span>
+                        {trainerLive ? (
+                          tbl.villainRevealed ? (
+                            <span class="inline-flex gap-0.5">
+                              <CardMini {...parseCardMini(tbl.villainHole[0])} />
+                              <CardMini {...parseCardMini(tbl.villainHole[1])} />
+                            </span>
+                          ) : (
+                            <span class="inline-flex gap-0.5">
+                              <span class="px-1.5 py-0.5 rounded bg-[#222] border border-white/15 text-[10px] text-text-secondary">?</span>
+                              <span class="px-1.5 py-0.5 rounded bg-[#222] border border-white/15 text-[10px] text-text-secondary">?</span>
+                            </span>
+                          )
+                        ) : null}
+                      </div>
+
+                      {/* Center Pot & Board Cards */}
+                      <div class="text-[12px] font-semibold text-text-secondary tabular-nums">
+                        POT {tbl.potBb} BB · {tbl.street.toUpperCase()}
+                      </div>
+
+                      <div class="flex items-center justify-center gap-1.5 min-h-[50px]">
+                        {trainerLive ? (
+                          tbl.boardCards.length > 0 ? (
+                            tbl.boardCards.map((c, idx) => <CardMini key={idx} {...parseCardMini(c)} tall />)
+                          ) : (
+                            <span class="text-[12px] text-text-secondary border border-dashed border-white/15 rounded px-3 py-1.5">
+                              翻前行动节点
+                            </span>
+                          )
+                        ) : (
+                          <>
+                            <CardMini rank="T" suit="s" tall />
+                            <CardMini rank="7" suit="h" tall />
+                            <CardMini rank="3" suit="s" tall />
+                          </>
+                        )}
+                      </div>
+
+                      {/* Hero Seat Bottom */}
+                      <div
+                        class="absolute -bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-lg border px-3 py-1 text-[11px] shadow-md"
+                        style={{
+                          background: 'var(--clr-primary-3)',
+                          borderColor: tbl.phase === 'awaiting_action' ? 'var(--palette-primary-main)' : 'var(--clr-hero)',
+                        }}
+                      >
+                        <span class="font-bold text-primary-main">{tbl.heroPos} (Hero)</span>
+                        <span class="text-text-secondary tabular-nums">{tbl.heroStackBb}bb</span>
+                        {trainerLive ? (
+                          <span class="inline-flex gap-1" data-tst={`hero-cards-${tIdx}`}>
+                            <CardMini {...parseCardMini(tbl.heroHole[0])} />
+                            <CardMini {...parseCardMini(tbl.heroHole[1])} />
+                          </span>
+                        ) : null}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Table Action Strip / Idle Setup Strip */}
+                  {!trainerLive ? (
+                    <div class="rw-surface-2 p-3 flex items-center justify-between flex-wrap gap-2 mt-2">
+                      <div class="flex items-center gap-2 flex-wrap">
+                        <select
+                          aria-label="快速选择翻前行动"
+                          value={settings.preflopAction}
+                          class="rounded border border-white/15 bg-paper-elevation4 px-2.5 py-1.5 text-[12px]"
+                          mix={on('change', (e) => {
+                            settings = { ...settings, preflopAction: e.currentTarget.value as TrainerSettings['preflopAction'] }
+                            void handle.update()
+                          })}
+                        >
+                          {PREFLOP_ACTION_OPTIONS.map((o) => (
+                            <option key={o.value} value={o.value}>{o.label}</option>
+                          ))}
+                        </select>
+
+                        <div class="rw-toggle-group">
+                          {(
+                            [
+                              ['preflop', '翻前'],
+                              ['flop', '翻牌'],
+                            ] as const
+                          ).map(([val, label]) => (
+                            <button
+                              key={val}
+                              type="button"
+                              class="rw-toggle-btn"
+                              aria-pressed={settings.startSpot === val}
+                              mix={on('click', () => {
+                                settings = { ...settings, startSpot: val }
+                                void handle.update()
+                              })}
+                            >
+                              {label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        data-tst="btn-start-training"
+                        class="rw-btn rw-btn-lg rw-btn-primary"
+                        mix={on('click', () => {
+                          void startTrainingSession()
+                        })}
+                      >
+                        开始训练
+                      </button>
+                    </div>
+                  ) : tbl.phase === 'loading' ? (
+                    <div class="py-4 text-center text-[13px] text-text-secondary">
+                      正在加载 GTO 策略节点 / Browser CFR 求解中…
+                    </div>
+                  ) : tbl.phase === 'awaiting_action' ? (
+                    settings.inputMode === 'frequency' ? (
+                      <div class="flex flex-col gap-2 pt-2">
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                          {actions.map((act) => (
+                            <label key={act.code} class="rw-surface-2 p-2 flex flex-col gap-1 text-[11px]">
+                              <div class="flex justify-between">
+                                <span class="font-semibold">{act.label}</span>
+                                <span class="text-primary-main tabular-nums">{freqInputs[act.code] ?? 0}%</span>
+                              </div>
+                              <input
+                                type="range"
+                                min="0"
+                                max="100"
+                                step="5"
+                                value={String(freqInputs[act.code] ?? 0)}
+                                mix={on('input', (e) => {
+                                  freqInputs = { ...freqInputs, [act.code]: Number(e.currentTarget.value) }
+                                  void handle.update()
+                                })}
+                              />
+                            </label>
+                          ))}
+                        </div>
+                        <button
+                          type="button"
+                          class="rw-btn rw-btn-md rw-btn-primary self-end"
+                          mix={on('click', () => {
+                            void submitFrequencyAction(tIdx)
+                          })}
+                        >
+                          提交频率
+                        </button>
+                      </div>
+                    ) : (
+                      <div class="flex flex-wrap justify-center gap-2 pt-2" role="group" aria-label={`牌桌 ${tIdx + 1} 行动按钮`}>
+                        {actions.map((act, aIdx) => (
+                          <button
+                            key={act.code}
+                            type="button"
+                            data-tst={`trainer-action-${act.code}`}
+                            class="rw-btn rw-btn-lg min-w-[116px] flex items-center justify-center gap-2 text-white shadow"
+                            style={{ background: actionToneColor(act.kind, aIdx) }}
+                            mix={on('click', () => {
+                              void submitTableAction(tIdx, act.code)
+                            })}
+                          >
+                            <span>{act.label}</span>
+                            {isFocused && aIdx < 4 ? (
+                              <kbd class="rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-mono">{aIdx + 1}</kbd>
+                            ) : null}
+                          </button>
+                        ))}
+                      </div>
+                    )
+                  ) : (
+                    <div class="flex flex-col gap-2 pt-2">
+                      {decision && settings.showQuickResults && (settings.showResultAfter !== 'off') ? (
+                        settings.showResultAfter === 'actions' || decision.grade === 'mistake' || decision.grade === 'blunder' ? (
+                          <div
+                            role="status"
+                            class="rounded-lg border px-3 py-2.5 flex items-center justify-between flex-wrap gap-2 text-[12px]"
+                            style={{
+                              background: 'var(--palette-paper-elevation2)',
+                              borderColor: GRADE_META[decision.grade].textHex,
+                            }}
+                          >
+                            <div class="flex items-center gap-2">
+                              <GradeBadgeIcon grade={decision.grade} />
+                              <strong style={{ color: GRADE_META[decision.grade].textHex }}>{decision.gradeLabel}</strong>
+                              <span>Workbench {decision.gtoScore}%</span>
+                              <span class="text-text-secondary">
+                                EV 损失 {decision.evLossBb.toFixed(2)} bb ({decision.evLossPotPct.toFixed(1)}%)
+                              </span>
+                            </div>
+                            <span class="text-text-secondary">
+                              {decision.rngTargetLabel ? `🎲 目标: ${decision.rngTargetLabel} · ` : ''}最佳: {decision.bestLabel} ({decision.bestFreqPct}%)
+                            </span>
+                          </div>
+                        ) : null
+                      ) : null}
+
+                      {tbl.settlementNote ? (
+                        <div class="text-center text-[12px] text-text-secondary">{tbl.settlementNote}</div>
+                      ) : null}
+
+                      <div class="flex items-center justify-center gap-2 flex-wrap">
+                        <button
+                          type="button"
+                          data-tst={`btn-next-hand-${tIdx}`}
+                          class="rw-btn rw-btn-md rw-btn-primary"
+                          mix={on('click', () => {
+                            void dealNewHandForTable(tIdx)
+                          })}
+                        >
+                          下一手牌 (E)
+                        </button>
+                        <button
+                          type="button"
+                          data-tst={`btn-repeat-hand-${tIdx}`}
+                          class="rw-btn rw-btn-md rw-btn-outline"
+                          mix={on('click', () => {
+                            void repeatCurrentHand(tIdx)
+                          })}
+                        >
+                          重玩此手 (R)
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  {tbl.error ? <div class="text-[12px] text-error-main text-center">{tbl.error}</div> : null}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* RIGHT LIVE INSPECTOR */}
+        <aside class="rw-trainer-inspector" aria-label="实时策略检查器">
+          {/* Streak & Session Header */}
+          <div class="flex items-center justify-between gap-2">
+            {settings.showStreakIcon ? (
+              <div class="inline-flex items-center gap-1.5 rounded-md bg-paper-elevation3 border border-white/10 px-2.5 py-1 text-[12px] font-semibold">
+                <span aria-hidden="true">🔥</span>
+                <span>连胜 {streakCount}</span>
+                <span class="text-[10px] text-text-secondary">(最佳 {bestStreak})</span>
+              </div>
+            ) : (
+              <span class="text-[12px] font-semibold text-text-secondary">Inspector</span>
+            )}
+            <span class="text-[11px] text-text-secondary tabular-nums">{sessionTotal} 手</span>
+          </div>
+
+          {/* 4 Inspector Tabs */}
+          <div class="rw-toggle-group w-full">
+            {(
+              [
+                ['strategy', '策略'],
+                ['range', '范围'],
+                ['history', '历史'],
+                ['stats', '统计'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                class="rw-toggle-btn flex-1 px-1.5 text-[12px]"
+                aria-pressed={rightTab === id}
+                mix={on('click', () => {
+                  rightTab = id
+                  void handle.update()
+                })}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Inspector Content */}
+          <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2.5">
+            {rightTab === 'strategy' ? (
+              activeTbl?.lastDecision || settings.learningMode ? (
+                <div class="flex flex-col gap-2.5">
+                  {/* Action Breakdown Bars */}
+                  {activeHoleStrat && activeSpot ? (
+                    <div class="rw-surface-2 p-2.5 flex flex-col gap-1.5 text-[11px]">
+                      <div class="flex justify-between text-text-secondary">
+                        <span>手牌 {activeHoleStrat.handCls} 策略</span>
+                        <span>底池 {activeSpot.potBb} BB</span>
+                      </div>
+                      {activeSpot.actions.map((a, idx) => {
+                        const fPct = Number(((activeHoleStrat.probs[a.code] ?? 0) * 100).toFixed(1))
+                        const evVal = Number((activeHoleStrat.actionEvs[a.code] ?? 0).toFixed(2))
+                        const isTarget = rngTarget?.code === a.code
+                        return (
+                          <div key={a.code} class="flex flex-col gap-0.5">
+                            <div class="flex justify-between items-center">
+                              <span class="font-medium">
+                                {a.label} {isTarget ? '🎲' : ''}
+                              </span>
+                              <span class="tabular-nums">
+                                <strong>{fPct}%</strong> · EV {evVal}
+                              </span>
+                            </div>
+                            <div class="h-1.5 rounded bg-paper-elevation4 overflow-hidden">
+                              <div style={{ width: `${fPct}%`, height: '100%', background: actionToneColor(a.kind, idx) }} />
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ) : null}
+
+                  {/* Mini 13x13 Strategy Matrix (when showHeroStrategy is enabled) */}
+                  {settings.showHeroStrategy && activeSpot ? (
+                    <div class="flex flex-col gap-1">
+                      <div class="text-[11px] text-text-secondary">节点 13×13 GTO 策略矩阵</div>
+                      <div class="grid gap-[1px]" style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))' }} aria-label="检查器策略矩阵">
+                        {grid.map((hc) => {
+                          const cell = activeSpot.matrix[hc]
+                          const fBet = activeSpot.actions
+                            .filter((a) => a.kind === 'bet' || a.kind === 'raise' || a.kind === 'allin')
+                            .reduce((s, a) => s + (cell?.probs?.[a.code] ?? 0), 0)
+                          const fCall = activeSpot.actions
+                            .filter((a) => a.kind === 'call' || a.kind === 'check')
+                            .reduce((s, a) => s + (cell?.probs?.[a.code] ?? 0), 0)
+                          const rPct = Math.round(fBet * 100)
+                          const cPct = Math.round(fCall * 100)
+                          const isHeroCls = activeHoleStrat?.handCls === hc
+                          return (
+                            <div
+                              key={hc}
+                              title={`${hc}: Bet/Raise ${rPct}% · Check/Call ${cPct}%`}
+                              class="aspect-square text-[6px] flex items-center justify-center rounded-[1px] font-bold"
+                              style={{
+                                background: `linear-gradient(90deg, var(--clr-R1) 0% ${rPct}%, var(--clr-X) ${rPct}% ${rPct + cPct}%, var(--palette-paper-elevation4) ${rPct + cPct}% 100%)`,
+                                outline: isHeroCls ? '1.5px solid #fff' : undefined,
+                                zIndex: isHeroCls ? 2 : undefined,
+                              }}
+                            >
+                              {isHeroCls ? hc : ''}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {/* Overall Frequencies / Breakdown */}
+                  {settings.showOverallFreq && activeSpot ? (
+                    <div class="rw-surface-2 p-2.5 flex flex-col gap-1 text-[11px]">
+                      <div class="text-text-secondary font-medium">总体范围频率</div>
+                      {activeSpot.actions.map((a) => (
+                        <div key={a.code} class="flex justify-between tabular-nums">
+                          <span>{a.label}</span>
+                          <strong>{(a.totalFreq * 100).toFixed(1)}%</strong>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  {(settings.showHandTypeStrategy || settings.showDrawTypeStrategy) && activeSpot?.breakdown?.length ? (
+                    <div class="rw-surface-2 p-2.5 flex flex-col gap-1 text-[11px]">
+                      <div class="text-text-secondary font-medium">成牌 / 听牌分类分布</div>
+                      {activeSpot.breakdown.slice(0, 5).map((b) => (
+                        <div key={b.category} class="flex justify-between tabular-nums">
+                          <span>{b.category}</span>
+                          <span class="text-text-secondary">{b.pct}% · EQ {(b.eq * 100).toFixed(0)}%</span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : (
+                <div class="rw-surface-2 p-3 text-[12px] text-text-secondary leading-relaxed">
+                  {settings.showHints
+                    ? `提示：作答后此处将自动展开 ${activeTbl?.heroPos ?? 'Hero'} 当前节点的 13×13 GTO 策略矩阵与频率 EV 明细。开启「学习模式」可在决策前预览。`
+                    : '作答后显示 GTO 策略矩阵与 EV 评估。'}
+                </div>
+              )
+            ) : null}
+
+            {rightTab === 'range' ? (
+              <div class="flex flex-col gap-2.5 text-[12px]">
+                {settings.showHeroRange || settings.showVillainRange ? (
+                  <div class="rw-surface-2 p-3 flex flex-col gap-2">
+                    <div class="flex justify-between">
+                      <span class="text-text-secondary">Hero 范围组合</span>
+                      <strong>{Math.round(activeSpot?.heroRangeCount ?? 180)} combos</strong>
+                    </div>
+                    <div class="flex justify-between">
+                      <span class="text-text-secondary">对手范围组合</span>
+                      <strong>{Math.round(activeSpot?.villainRangeCount ?? 160)} combos</strong>
+                    </div>
+                  </div>
+                ) : null}
+
+                {settings.showEquityChart ? (
+                  <div class="rw-surface-2 p-3 flex flex-col gap-2">
+                    <div class="text-[11px] text-text-secondary">范围平均权益 (Equity) 与 EQR</div>
+                    <div class="h-2.5 rounded-full overflow-hidden flex bg-paper-elevation4">
+                      <span style={{ width: `${Math.round((activeSpot?.avgEq ?? 0.5) * 100)}%`, background: 'var(--clr-hero)' }} />
+                      <span style={{ width: `${Math.round((1 - (activeSpot?.avgEq ?? 0.5)) * 100)}%`, background: 'var(--clr-opponent)' }} />
+                    </div>
+                    <div class="flex justify-between text-[11px] tabular-nums">
+                      <span class="text-primary-main">Hero {((activeSpot?.avgEq ?? 0.5) * 100).toFixed(1)}%</span>
+                      <span class="text-[#ff8f00]">对手 {((1 - (activeSpot?.avgEq ?? 0.5)) * 100).toFixed(1)}%</span>
+                    </div>
+                  </div>
+                ) : null}
+
+                {settings.showHandInfo && activeSpot?.blockers?.length ? (
+                  <div class="rw-surface-2 p-3 flex flex-col gap-1.5 text-[11px]">
+                    <div class="text-text-secondary font-medium">关键阻断牌影响</div>
+                    {activeSpot.blockers.slice(0, 4).map((b) => (
+                      <div key={b.card} class="flex justify-between tabular-nums">
+                        <strong>{b.card}</strong>
+                        <span class="text-text-secondary">对手弃牌 {b.villainContinueDeltaPct}%</span>
+                        <span class="text-primary-main">EV {b.evShiftBb >= 0 ? `+${b.evShiftBb}` : b.evShiftBb}</span>
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+
+            {rightTab === 'history' ? (
+              <div class="flex flex-col gap-2 text-[11px]">
+                <div class="rw-surface-2 p-2.5 flex flex-col gap-1">
+                  <div class="text-text-secondary font-medium">当前牌局行动线</div>
+                  {(activeTbl?.trail ?? []).length === 0 ? (
+                    <span class="text-text-secondary">等待首个行动…</span>
+                  ) : (
+                    activeTbl.trail.map((step, i) => (
+                      <div key={i} class="flex items-center justify-between py-0.5 border-b border-white/5 last:border-none">
+                        <span>
+                          <strong class={step.isHero ? 'text-primary-main' : 'text-text-primary'}>{step.actor}</strong> ({step.street})
+                        </span>
+                        <span>{step.label}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div class="text-text-secondary font-medium mt-1">本次 Session 历史 ({sessionHands.length})</div>
+                {sessionHands.slice(0, 15).map((h) => (
+                  <div key={h.id} class="rw-surface-2 p-2 flex items-center justify-between gap-2">
+                    <span class="inline-flex items-center gap-1.5">
+                      <GradeBadgeIcon grade={h.grade} />
+                      <strong>{h.heroHole}</strong>
+                    </span>
+                    <span class="text-text-secondary truncate">{h.actionSummary}</span>
+                    <span class="tabular-nums text-primary-main">{h.gtoScore}%</span>
+                  </div>
+                ))}
+              </div>
+            ) : null}
+
+            {rightTab === 'stats' ? (
+              <div class="flex flex-col gap-2.5 text-[12px] tabular-nums">
+                <div class="rw-surface-2 p-3 flex flex-col gap-2">
+                  <div class="flex justify-between">
+                    <span class="text-text-secondary">Workbench 分数</span>
+                    <strong class="text-primary-main">{sessionAvgScore}%</strong>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-text-secondary">总体 EV 损失</span>
+                    <strong class="text-error-main">{sessionEvLoss} bb</strong>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-text-secondary">已练手牌</span>
+                    <strong>{sessionTotal}</strong>
+                  </div>
+                </div>
+                <div class="rw-surface-2 p-3 flex flex-col gap-1 text-[11px]">
+                  {(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'] as const).map((g) => (
+                    <div key={g} class="flex justify-between">
+                      <span class="inline-flex items-center gap-1.5">
+                        <GradeBadgeIcon grade={g} />
+                        <span>{GRADE_META[g].label}</span>
+                      </span>
+                      <strong style={{ color: GRADE_META[g].textHex }}>{sessionGrades[g]}</strong>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+          </div>
+
+          {/* Pot Odds Box */}
+          <div class="rw-surface-2 p-3 flex flex-col gap-1 text-[12px] border border-white/10 mt-auto">
+            <div class="flex items-center justify-between">
+              <span class="text-text-secondary">底池赔率 (Pot Odds)</span>
+              <strong class="tabular-nums text-text-primary">
+                {activeTbl?.potBb ? `${((activeTbl.potBb * 0.33) / (activeTbl.potBb * 1.66) * 100).toFixed(1)}%` : '25.0%'}
+              </strong>
+            </div>
+            <a
+              href=""
+              target="_blank"
+              rel="noopener noreferrer"
+              class="text-[11px] text-primary-main hover:underline"
+            >
+              了解更多关于底池赔率 ↗
+            </a>
+          </div>
+        </aside>
+
+        {/* All Settings 5-Tab Modal */}
+        <TrainerSettingsModal
+          settings={settings}
+          gameModes={gameModes}
+          activeTab={settingsTab}
+          dialogRef={(el) => {
+            settingsDialog = el
+          }}
+          onTabChange={(t) => {
+            settingsTab = t
+            void handle.update()
+          }}
+          onUpdate={(patch) => {
+            settings = { ...settings, ...patch }
+            syncTablesCount()
+            void handle.update()
+          }}
+          onReset={() => {
+            settings = { ...DEFAULT_TRAINER_SETTINGS, specificBoard: ['', '', '', '', ''], manualHands: [] }
+            syncTablesCount()
+            void handle.update()
+          }}
+          onApplyAndStart={() => {
+            settingsDialog?.close()
+            void startTrainingSession()
+          }}
+          onClose={() => settingsDialog?.close()}
+        />
+
+        {/* Stop Session Modal */}
+        <dialog
+          class="rw-dialog"
+          aria-label="结束本次训练"
+          mix={[
+            ref((el) => {
+              stopDialog = el
+            }),
+            on('click', (e) => {
+              if (e.target === e.currentTarget) stopDialog?.close()
+            }),
+          ]}
+        >
+          <div class="w-[min(440px,92vw)] p-5 flex flex-col gap-4">
+            <h2 class="text-[18px] font-bold">停止 Session 并保存结果？</h2>
+            <div class="rw-surface-2 p-3 grid grid-cols-3 gap-2 text-[12px] tabular-nums">
+              <div>
+                <div class="text-text-secondary text-[11px]">手牌数</div>
+                <strong>{sessionTotal}</strong>
+              </div>
+              <div>
+                <div class="text-text-secondary text-[11px]">Workbench 得分</div>
+                <strong class="text-primary-main">{sessionAvgScore}%</strong>
+              </div>
+              <div>
+                <div class="text-text-secondary text-[11px]">EV 损失</div>
+                <strong class="text-error-main">{sessionEvLoss} bb</strong>
+              </div>
+            </div>
+            <div class="flex justify-end gap-2">
+              <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => stopDialog?.close())}>
+                继续训练
+              </button>
+              <button
+                type="button"
+                disabled={savingSession}
+                data-tst="btn-confirm-stop-session"
+                class="rw-btn rw-btn-md rw-btn-primary"
+                mix={on('click', () => {
+                  void stopAndSaveSession()
+                })}
+              >
+                {savingSession ? '正在保存…' : '停止并保存'}
+              </button>
+            </div>
+          </div>
+        </dialog>
+      </section>
+    )
+  }
+}
