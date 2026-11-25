@@ -239,7 +239,7 @@ Alice: checks
 test('Hands redraw derives fallback selection and returns to an exact mounted row or count',async()=>{
   const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
   expect(js).not.toMatch(/analysis\.active\s*=\s*cursor\.current/);
-  expect(js).toContain("if(!hand){replace('#analysisDetail');return;}");
+  expect(js).toMatch(/if\(!hand\)\{replace\('#analysisDetail'\);[^{}]*return;\}/);
   expect(js).toContain('shown.findIndex(h=>h.id===cursor.current)');
   expect(js).toContain("button.dataset.analysisHandId===hand.id");
   expect(js).toContain("else $('#analysisHandsCount')?.focus();");
