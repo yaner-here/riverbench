@@ -476,11 +476,14 @@ export function analysisStudyHandoff(hand,position,action,steps=analysisScoredRe
     return {kind:'no-exact-step',message:'无法将当前实录动作与原评分一一对应，不能用近似节点替代。'};
   if(a.model==='turn-river')
     return {kind:'joint',message:'此步已与原评分匹配，但没有可恢复的转河起始范围及联合路径快照。'};
-  if(action.street!=='river'||!score.node)
+  if(action.street!=='river'||score.action!==action.type||!score.node)
     return {kind:'no-exact-step',message:'缺少可核实的河牌节点，不能用近似节点替代。'};
   if(snapshot&&[a.pot,a.stack,a.bet].every(v=>Number.isFinite(v)&&v>0)&&a.bet<=a.stack&&hand.board?.length===5){
     return {kind:'river-basis',message:'此步已与本机河牌评分匹配，可查看本次评分的研究参数。不会自动计算或跳转。',
-      basis:{...snapshot,board:hand.board.join(' '),node:score.node,pot:a.pot,stack:a.stack,bet:a.bet,betSource:a.betSource}};
+      basis:{...snapshot,board:hand.board.join(' '),node:score.node,pot:a.pot,stack:a.stack,bet:a.bet,betSource:a.betSource},
+      comboStudy:Array.isArray(hand.hole)&&hand.hole.length===2&&[score.ev,score.bestEv,score.loss,score.frequency].every(Number.isFinite)&&
+        score.frequency>=0&&score.frequency<=1&&score.loss>=0?
+        {hole:[...hand.hole],action:action.type,step:position+1,frequency:score.frequency,ev:score.ev,bestEv:score.bestEv,loss:score.loss}:null};
   }
   return {kind:'no-model-snapshot',message:'此步已与本机河牌评分匹配，但评分记录没有保存双方原始范围和求解配置。不能用当前草稿替代。'};
 }

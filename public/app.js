@@ -2235,16 +2235,54 @@ function renderAnalysis(){
   const handoff=flex('analysis-study-handoff',e('strong','研究节点恢复'),handoffStatus);
   const basisPanel=e('details');
   basisPanel.hidden=true;handoff.append(basisPanel);
-  let lastBasisNode=null;
-  const scoredSteps=analysisScoredReplaySteps(hand);
+  let lastBasisStep=null,activeStudyStep=null;
+  const batch=analysis.data, scoredSteps=analysisScoredReplaySteps(hand);
+  const comboDialog=e('dialog',null,'panel');
+  comboDialog.setAttribute('aria-labelledby','analysisComboStudyTitle');
+  Object.assign(comboDialog.style,{width:'min(38rem, calc(100% - 24px))',maxHeight:'calc(100% - 24px)',overflow:'auto',margin:'auto',padding:'16px',
+    background:'var(--panel, #172027)',color:'var(--text, #eef2f4)'});
+  handoff.append(comboDialog);
+  let comboOpener=null;
+  comboDialog.addEventListener('close',()=>{
+    comboDialog.replaceChildren();
+    if(comboOpener?.isConnected)comboOpener.focus({preventScroll:true});
+    comboOpener=null;
+  });
+  function openComboStudy(opener,step,action){
+    if(!opener.isConnected||analysis.data!==batch||analysis.tab!=='hands'||$('#analysisDetailTitle')!==detailTitle||
+      activeStudyStep!==step||hand.actions[step]!==action||comboDialog.open)return;
+    const {basis,comboStudy}=analysisStudyHandoff(hand,step,action,scoredSteps,currentAnalysisRiverSnapshot);
+    if(!basis||!comboStudy)return;
+    const title=e('h2','河牌单组合研究');
+    title.id='analysisComboStudyTitle';title.tabIndex=-1;
+    const returns=btn('返回原实录动作',()=>comboDialog.close());
+    returns.style.minHeight='44px';
+    const pricing={recorded:'实录下注',configured:'评估时指定',illustrative:'评估时示例尺寸'}[basis.betSource];
+    const facts=[
+      '原评分节点：'+basis.node,
+      '起始底池 '+bb(basis.pot)+' · 有效筹码 '+bb(basis.stack),
+      '模型下注 '+bb(basis.bet)+(pricing?'（'+pricing+'）':'')+' · '+basis.iterations+' 次迭代',
+      'OOP 原始范围：'+basis.oop,'IP 原始范围：'+basis.ip,
+    ].map(text=>{const p=e('p',text);p.style.overflowWrap='anywhere';return p;});
+    comboDialog.replaceChildren(title,returns,e('p','实录第 '+comboStudy.step+' 步 · '+(actionWord[comboStudy.action]??comboStudy.action)),
+      flex('analysis-replay-cards',
+        flex('analysis-replay-card-group',e('strong','英雄底牌'),cardRow(comboStudy.hole)),
+        flex('analysis-replay-card-group',e('strong','当前公共牌'),cardRow(hand.board))),
+      table(['原模型频率','原模型动作 EV','同节点最佳 EV','相对最佳的 EV 损失'],
+        [[pct(comboStudy.frequency),bb(comboStudy.ev),bb(comboStudy.bestEv),bb(comboStudy.loss)]]),
+      ...facts,e('p','仅展示原评分中此组合的已计算结果，不是全范围策略；不重新求解、不修改 Study、不保存。','muted'));
+    comboOpener=opener;
+    comboDialog.showModal();title.focus();
+  }
   const replay=renderRecordedReplay({actions:hand.actions,hero:hand.hero,board:hand.board,streetName:key=>streetLabel[key]??'摊牌',actionName:key=>actionWord[key]??key,
     initialStep:analysisReplaySteps.get(hand),onStep:(step,action)=>{
       if(action)analysisReplaySteps.set(hand,step);
-      const {message,basis}=analysisStudyHandoff(hand,step,action,scoredSteps,currentAnalysisRiverSnapshot);
+      activeStudyStep=step;
+      const {message,basis,comboStudy}=analysisStudyHandoff(hand,step,action,scoredSteps,currentAnalysisRiverSnapshot);
       if(!basis){
-        basisPanel.hidden=true;basisPanel.open=false;basisPanel.replaceChildren();lastBasisNode=null;
-      }else if(basis.node!==lastBasisNode){
-        lastBasisNode=basis.node;
+        basisPanel.hidden=true;basisPanel.open=false;basisPanel.replaceChildren();lastBasisStep=null;
+      }else if(step!==lastBasisStep){
+        lastBasisStep=step;
         const origin={recorded:'实录下注',configured:'评估时指定',illustrative:'评估时示例尺寸'}[basis.betSource];
         const strings=[
           '公共牌：'+basis.board,'节点：'+basis.node,'初始底池：'+basis.pot+' BB','有效筹码：'+basis.stack+' BB',
@@ -2254,6 +2292,10 @@ function renderAnalysis(){
         basisPanel.replaceChildren(e('summary','查看本次评分的研究参数'),
           e('p',(basis.example?'本机内置示例。':'当前导入批次。')+' 可复制参数到 Study 的单尺寸河牌模式；仅保留在当前导入批次内，刷新后清除，不会恢复或修改 Study。','muted'),
           ...strings.map(text=>{const p=e('p',text);p.style.overflowWrap='anywhere';return p;}));
+        if(comboStudy){
+          const open=btn('查看河牌单组合研究',()=>openComboStudy(open,step,action));
+          open.style.minHeight='44px';basisPanel.append(open);
+        }
         basisPanel.hidden=false;
       }
       if(handoffStatus.textContent!==message)handoffStatus.textContent=message;

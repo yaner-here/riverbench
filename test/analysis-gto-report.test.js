@@ -173,3 +173,35 @@ test('exact river replay exposes only its accepted request inputs and actual sol
   expect(js).toContain('installAnalysis(annotateParse(parseHistory(input.text)))');
   expect(js).toContain('basisPanel.hidden=true;basisPanel.open=false;basisPanel.replaceChildren()');
 });
+
+
+test('single-combo study uses the exact scored hero step without consulting shown opponent cards or old batches',async()=>{
+  const {analysisStudyHandoff,analysisRiverRequestSnapshot}=await import('../app/client/analyze/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const base=analyzerSample.text.replace('876543210','995800001')
+    .replaceAll('7c 4h 2s Jd Ac','2h 7h Kc 9s Td')
+    .replaceAll('7c 4h 2s Jd','2h 7h Kc 9s').replaceAll('7c 4h 2s','2h 7h Kc')
+    .replace('[Jd]','[9s]').replace('[Ac]','[Td]')
+    .replaceAll('As Kd','Ah Qh').replaceAll('Ah Qc','Kd Jc')
+    .replace('Hero collected','Villain collected').replace('and won ($12)','and lost').replace('[Kd Jc] and lost','[Kd Jc] and won ($12)');
+  const make=(text,oop)=>{const request={text,model:'river',oop,ip:'AhQh',iterations:1200};
+    const [h]=analyzeHistory(request).hands;
+    const resolve=(index)=>analysisStudyHandoff(h,index,h.actions[index],undefined,analysisRiverRequestSnapshot(request));
+    expect(resolve(8).comboStudy).toBeUndefined();
+    expect(resolve(10).comboStudy).toBeUndefined();
+    return resolve(9);
+  };
+  const a=make(base,'KdJc');
+  // Reveal different cards in the transcript without changing the declared solver range.
+  const b=base.replaceAll('Kd Jc','8c 5d').replace('Villain collected','Hero collected')
+    .replace('[Ah Qh] and lost','[Ah Qh] and won ($12)').replace('[8c 5d] and won ($12)','[8c 5d] and lost');
+  expect(make(b,'KdJc')).toEqual(a);
+  expect(a).toMatchObject({basis:{oop:'KdJc',bet:3},comboStudy:{step:10,hole:['Ah','Qh'],action:'call',ev:-6,bestEv:-3,loss:3}});
+  expect(make(b,'8c5d')).toMatchObject({basis:{oop:'8c5d',bet:3},comboStudy:{ev:6,bestEv:6,loss:0}});
+  const c=base.replace('bets $3','bets $6').replace('Hero: calls $3','Hero: calls $6').replaceAll('$12','$18');
+  expect(make(c,'KdJc')).toMatchObject({basis:{oop:'KdJc',bet:6},comboStudy:{ev:-9,bestEv:-3,loss:6}});
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain('analysis.data!==batch');
+  expect(js).toContain('activeStudyStep!==step');
+  expect(js).toContain('if(comboOpener?.isConnected)comboOpener.focus({preventScroll:true})');
+});
