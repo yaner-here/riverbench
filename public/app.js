@@ -6,7 +6,7 @@ import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/c
 import {analysisUploadStatuses,analysisRescorePairs,fingerprintAnalysisInput,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,createHandsColumnScroll,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
-import {bindStudyViewKeys,classicStudyView,classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,localReportTextures,mountTreeStudy,replaceStudyRail,bindStudyActionRailKeys,syncStudyActionRailTabStop} from '/assets/app/client/study/tree-study.ts';
+import {bindStudyViewKeys,classicStudyView,classicComboActions,enableMatrixKeyboard,localReportGroups,localReportGroupsCsv,localReportRows,localReportTextures,mountTreeStudy,replaceStudyRail,bindStudyActionRailKeys,syncStudyActionRailTabStop} from '/assets/app/client/study/tree-study.ts';
 import {mountStudyBoardPicker} from '/assets/app/client/study/board-picker.ts';
 import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
 import {compareClassicComboEV,formatClassicDelta} from '/assets/app/client/study/compare-ev.ts';
@@ -681,6 +681,14 @@ function reportPane(n,{title='局面报告',onReturn=returnToClassicStudy}={}){
   const clearTexture=btn('移除纹理筛选',()=>{reportFilters.texture=null;refresh();options.at(-1)?.focus();});
   const textureFilterRow=flex('study-report-controls',textureFilter,clearTexture);
   const reset=btn('清除筛选',()=>{reportFilters.board='';reportFilters.bet=null;reportFilters.texture=null;clearGroup();board.value='';bet.value='';refresh();board.focus();});
+  let groupedCsv='';
+  const exportGroups=btn('导出当前分组 CSV',()=>{
+    if(!groupedCsv)return;
+    const url=URL.createObjectURL(new Blob([groupedCsv],{type:'text/csv;charset=utf-8'}));
+    const link=e('a');link.href=url;link.download='river-workbench-study-groups.csv';
+    document.body.append(link);
+    try{link.click();}finally{link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+  });
   board.oninput=()=>{reportFilters.board=board.value;refresh();};
   bet.onchange=()=>{reportFilters.bet=bet.value===''?null:Number(bet.value);clearGroup();refresh();};
   function refresh(){
@@ -692,6 +700,9 @@ function reportPane(n,{title='局面报告',onReturn=returnToClassicStudy}={}){
     const {rows,mean,count}=localReportRows(stored,study.street,n.id,{...reportFilters,texture:reportFilters.texture?.key??null});
     summary.textContent=rows.length+' / '+count+' 条 · 等权平均 '+pct(mean);
     reset.disabled=!reportFilters.board&&reportFilters.bet===null&&!reportFilters.texture&&reportFilters.configuration===null;
+    groupedCsv='';
+    exportGroups.hidden=reportFilters.display!=='groups';
+    exportGroups.disabled=true;
     shown.replaceChildren();
     if(!rows.length){
       shown.append(e('p',count?'没有符合当前筛选的本地记录。可清除筛选后查看全部。':'当前街道和动作节点尚无可统计的本地记录。先回到策略界面打开局面。','study-report-empty'));
@@ -713,7 +724,10 @@ function reportPane(n,{title='局面报告',onReturn=returnToClassicStudy}={}){
       return;
     }
     if(reportFilters.display==='groups'){
-      const grouped=localReportGroups(rows,study.street).map(g=>{
+      const groups=localReportGroups(rows,study.street);
+      groupedCsv=localReportGroupsCsv(groups,study.street,n.id,rows.length,count);
+      exportGroups.disabled=false;
+      const grouped=groups.map(g=>{
         const open=btn('查看记录',()=>{
           Object.assign(reportFilters,{bet:g.bet,pot:g.pot,configuration:g.configuration,display:'table'});
           bet.value=String(g.bet);refresh();
@@ -722,7 +736,7 @@ function reportPane(n,{title='局面报告',onReturn=returnToClassicStudy}={}){
         open.setAttribute('aria-label','查看记录：底池 '+g.pot+' BB，下注 '+g.bet+' BB，'+reportConfigLabels[g.configuration]);
         return [g.pot,g.bet,reportConfigLabels[g.configuration],g.count,study.street==='preflop'?'—':g.boardCount,pct(g.mean),open];
       });
-      shown.append(e('p','按起始底池、配置的下注尺寸及锁定状态分组。样本数和不同公共牌路径分别计数；不保证组内范围相同，不能用各组均值判断下注尺寸的因果效果。','muted'),
+      shown.append(e('p','按起始底池、配置的下注尺寸及锁定状态分组。样本数和不同公共牌路径分别计数；不保证组内范围相同，不能用各组均值判断下注尺寸的因果效果。CSV 使用 0–1 频率，并分别记录分组、当前筛选、当前节点的样本数。','muted'),
         table(['底池 (BB)','下注 (BB)','原配置','记录','不同牌面路径',n.actions[1]+'等权平均','打开'],grouped));
       return;
     }
@@ -743,7 +757,7 @@ function reportPane(n,{title='局面报告',onReturn=returnToClassicStudy}={}){
   return flex('study-report',
     flex('study-report-head',flex('',e('p','STUDY / REPORTS','eyebrow'),e('h2',title),e('p',streetLabel[study.street]+' · '+n.title,'muted')),
       flex('study-report-controls',modes,btn('返回原研究视图',onReturn))),
-    flex('study-report-controls',board,bet,reset),groupFilterRow,textureFilterRow,summary,reopenStatus,shown,
+    flex('study-report-controls',board,bet,reset,exportGroups),groupFilterRow,textureFilterRow,summary,reopenStatus,shown,
     e('p','只统计当前浏览器访问过的同一街道、同一节点，按记录等权平均；不是全牌面或发牌概率加权报告。','muted'));
 }
 function breakdown(n){

@@ -878,6 +878,22 @@ export function localReportGroups(rows: readonly ReportRow[], street: string) {
 }
 
 
+// Only fixed labels and derived numbers leave the local report. Do not export
+// raw boards, browser filter text, ranges, or saved configuration keys.
+export function localReportGroupsCsv(
+  groups: ReturnType<typeof localReportGroups>, street: string, nodeId: string,
+  matchedRecords: number, nodeRecords: number,
+) {
+  const header='street,node_id,starting_pot_bb,bet_size_bb,configuration,group_records,distinct_board_paths,matched_records,node_records,mean_secondary_action_frequency_ratio';
+  const rows=groups.map(g=>[
+    Object.hasOwn(reportBoardSize,street)?street:'', reportNodes.includes(nodeId)?nodeId:'',
+    g.pot, g.bet, g.configuration, g.count, street==='preflop'?'':g.boardCount,
+    matchedRecords, nodeRecords, g.mean,
+  ].join(','));
+  return [header,...rows].join('\r\n')+'\r\n';
+}
+
+
 /** Reports is a route, not a replacement for the active Study workspace view. */
 export function classicStudyView(view: string, route: string) {
   return route === 'reports' ? 'reports' : view;
