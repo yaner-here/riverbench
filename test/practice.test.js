@@ -546,6 +546,17 @@ test('Stats action-row review intersects date and exact action, preserves siblin
     expect(timeline.children.map(x=>x.attrs['aria-pressed'])).toEqual(['false','true']);
     timeline.children[0].onclick();
     expect(find(root,n=>n.attrs['aria-label']==='本轮决策').children.map(x=>x.attrs['aria-pressed'])).toEqual(['true','false']);
+    const faces=()=>all(root,n=>n.className==='rw-p-card').map(n=>[n.textContent,n.attrs['data-suit']]);
+    expect(faces()).toEqual([['Q♠','s'],['J♦','d'],['3♥','h'],['2♣','c'],['A♠','s'],['K♦','d']]);
+    find(root,n=>n.attrs['aria-label']==='本轮决策').children[1].onclick();
+    expect(faces()).toEqual([['Q♠','s'],['J♦','d'],['3♥','h'],['2♣','c'],['4♦','d'],['A♠','s'],['K♦','d']]);
+    // The replay uses a different table than Trainer. Each face must pick up a
+    // global Practice suit style, not one scoped to the Trainer felt.
+    const style=find(head,n=>n.id==='rw-practice-style').textContent;
+    for(const [s,color] of [['s','#f3ca52'],['d','#286692'],['h','#9c333c'],['c','#326346']]){
+      const plainRule=style.match(new RegExp('(?:^|[}])\\s*\\.rw-p-card\\[data-suit='+s+'\\]\\{[^}]+\\}'))?.[0];
+      expect(plainRule).toContain(color);
+    }
     press(root,'返回练习统计');
     expect(button().focused).toBe(true);
     expect(find(root,n=>n.textContent==='回看匹配决策').focused).not.toBe(true);
