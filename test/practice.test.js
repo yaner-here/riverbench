@@ -1226,6 +1226,32 @@ test('trainer separates real setup controls from action stage without changing m
     expect(stage().children.indexOf(actionBar())).toBe(stage().children.indexOf(felt())+1);
     expect(actionBar().children.map(n=>[n.tag,n.attrs['data-action-tone']])).toEqual([['button','passive'],['button','aggressive']]);
     expect(actionBar().children[0].focused).toBe(true);
+    const [check,bet]=actionBar().children;
+    const move=(key,target=check,flags={})=>{
+      let consumed=false;
+      actionBar().onkeydown?.({key,target,...flags,preventDefault(){consumed=true;}});
+      return consumed;
+    };
+    expect(actionBar().attrs['aria-describedby']).toBe('trainer-decision-keyboard-help');
+    expect(move('ArrowRight',{tagName:'INPUT'})).toBe(false);
+    expect(move('ArrowRight',check,{ctrlKey:true})).toBe(false);
+    expect(move('ArrowRight',check,{isComposing:true})).toBe(false);
+    expect(move('Tab')).toBe(false);
+    expect(move('Enter')).toBe(false);
+    expect(move(' ')).toBe(false);
+    expect(bet.focused).toBeUndefined();
+    expect(move('End')).toBe(true);
+    expect(bet.focused).toBe(true);
+    expect(move('ArrowRight',bet)).toBe(true); // clamp, don't cycle to another action
+    check.focused=false;
+    expect(move('ArrowLeft',bet)).toBe(true);
+    expect(check.focused).toBe(true);
+    bet.focused=false;
+    expect(move('ArrowRight')).toBe(true);
+    expect(bet.focused).toBe(true);
+    check.focused=false;
+    expect(move('Home',bet)).toBe(true);
+    expect(check.focused).toBe(true);
     const feedbackPanel=()=>find(stage(),n=>n.attrs['aria-label']==='本题反馈');
     const feedbackData=()=>find(stage(),n=>n.attrs['aria-label']==='动作频率与 EV');
     const feedbackButton=label=>find(feedbackPanel(),n=>n.tag==='button'&&n.textContent===label);
@@ -1238,6 +1264,7 @@ test('trainer separates real setup controls from action stage without changing m
     expect(feedbackData()).toBeUndefined();
     expect(seat('hero').attrs['data-turn']).toBeUndefined();
     expect(actionBar().children.map(n=>[n.disabled,n.className==='active'])).toEqual([[true,true],[true,false]]);
+    expect(actionBar().onkeydown).toBeUndefined();
     expect(JSON.parse(memory.get(historyKey))).toHaveLength(1);
     press(stage(),'显示参考答案');
     expect(stage().textContent).toContain('模型 EV 损失');

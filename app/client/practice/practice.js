@@ -1569,7 +1569,29 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
         choice.setAttribute('data-action-tone',key==='fold'?'fold':['check','call'].includes(key)?'passive':aggressive?'aggressive':'other');
         choice.disabled=q.choice!==null||busy;if(!choice.disabled&&!trainerDecisionFocus)trainerDecisionFocus=choice;acts.append(choice);
       });
-      stage.append(acts);
+      if(!q.choice&&!busy&&acts.children.length>1){
+        const help=e('span','决策按钮：← / → 移动焦点，Enter 或空格确认。','rw-p-note');
+        help.id='trainer-decision-keyboard-help';
+        acts.setAttribute('aria-describedby',help.id);
+        acts.onkeydown=event=>{
+          if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+          const buttons=[...acts.children].filter(button=>!button.disabled);
+          const here=buttons.indexOf(event.target);
+          if(here<0)return;
+          const rtl=acts.closest?.('[dir]')?.getAttribute('dir')==='rtl';
+          let next;
+          switch(event.key){
+          case 'Home':next=0;break;
+          case 'End':next=buttons.length-1;break;
+          case 'ArrowLeft':next=Math.max(0,Math.min(buttons.length-1,here+(rtl?1:-1)));break;
+          case 'ArrowRight':next=Math.max(0,Math.min(buttons.length-1,here+(rtl?-1:1)));break;
+          default:return;
+          }
+          event.preventDefault();
+          if(next!==here)buttons[next]?.focus?.();
+        };
+        stage.append(acts,help);
+      }else stage.append(acts);
       const active=e('div',null,'rw-p-row');
       active.append(e('span',showStreet(q.street),'rw-p-fact'),e('span',(q.joint?jointModel:q.tree?'多尺寸河牌 CFR':modelLabel(q.street)),'rw-p-fact'));
       if(q.joint||q.street==='river')active.append(e('span','NashConv '+ev(q.data.nashConv)+' · '+q.data.iterations+' 次','rw-p-fact'));
