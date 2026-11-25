@@ -128,6 +128,11 @@ test('Classic Study keyboard navigation keeps native activation and independent 
   expect(app).toContain("bindStudyViewKeys($('#studyTabs'),'button[data-study]')");
   expect(app).toContain("bindStudyViewKeys($('#detailTabs'),'button[data-detail]')");
   expect(app).toContain('scrollByView.set(oldMatrix.dataset.classicMatrix,oldMatrix.scrollLeft)');
+  expect(app).toContain("btn('返回原研究视图',returnToClassicStudy)");
+  const returnRoute=app.slice(app.indexOf('function returnToClassicStudy(){'),app.indexOf('function reportPane(n){'));
+  expect(returnRoute).toContain("page('study','study')");
+  expect(returnRoute).toContain('#studyTabs [aria-pressed="true"]');
+
   for(const file of ['../public/index.html','../app/ui/study.tsx']){
     const markup=await Bun.file(new URL(file,import.meta.url)).text();
     expect(markup).toContain('id="studyTabs" role="group" aria-label="研究主视图"');

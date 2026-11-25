@@ -583,6 +583,10 @@ async function reopenReport(origin,button,notice){
   }finally{if(reopeningButton===button){button.removeAttribute('aria-disabled');reopeningButton=null;}}
 }
 
+function returnToClassicStudy(){
+  page('study','study');
+  $('#studyTabs [aria-pressed="true"]')?.focus();
+}
 function reportPane(n){
   const initial=localReportRows(stored,study.street,n.id);
   if(!initial.sizes.includes(reportFilters.bet)){reportFilters.bet=null;reportFilters.pot=null;reportFilters.configuration=null;}
@@ -655,7 +659,8 @@ function reportPane(n){
   }
   refresh();
   return flex('study-report',
-    flex('study-report-head',flex('',e('p','STUDY / REPORTS','eyebrow'),e('h2','局面报告'),e('p',streetLabel[study.street]+' · '+n.title,'muted')),modes),
+    flex('study-report-head',flex('',e('p','STUDY / REPORTS','eyebrow'),e('h2','局面报告'),e('p',streetLabel[study.street]+' · '+n.title,'muted')),
+      flex('study-report-controls',modes,btn('返回原研究视图',returnToClassicStudy))),
     flex('study-report-controls',board,bet,reset),groupFilterRow,summary,reopenStatus,shown,
     e('p','只统计当前浏览器访问过的同一街道、同一节点，按记录等权平均；不是全牌面或发牌概率加权报告。','muted'));
 }
@@ -1049,7 +1054,7 @@ function renderStudy(){
   replace('#studyDesktopActions',...(compact&&node?[e('h2','动作'),...studyActionBreakdown(node)]:[]));
   if(!node){
     const unavailable=view==='reports'
-      ? flex('study-report',e('h2','局面报告'),e('p',study.busy?'正在读取当前局面…':'当前局面无可报告的决策节点。','study-report-empty'),btn('返回策略',()=>page('study','study')))
+      ? flex('study-report',e('h2','局面报告'),e('p',study.busy?'正在读取当前局面…':'当前局面无可报告的决策节点。','study-report-empty'),btn('返回原研究视图',returnToClassicStudy))
       : e('p',study.busy?'正在计算策略…':'当前局面暂无策略。','muted');
     replace('#studyBody',unavailable);replace('#detailBody',e('p','完成计算后显示当前节点的动作频率和组合同类数据。','muted'));return;
   }
