@@ -1224,6 +1224,8 @@ test('Range Builder constrains mixed actions and isolates keyboard edits and rev
     expect(root.textContent).toContain('覆盖 25.0%');
     input().value='-30';control('AA').onclick();
     expect(control('AA').attrs['aria-label']).toBe('AA · 下注 0.0% / 过牌 100.0%');
+    expect(root.textContent).not.toContain('25.00 个百分点');
+    press(root,'提交并对照');
     expect(root.textContent).toContain('25.00 个百分点');
     press(root,'Reset · 重置');expect(root.textContent).toContain('0/2 类');
     press(root,'Undo · 撤销');expect(root.textContent).toContain('2/2 类');
@@ -1348,20 +1350,29 @@ test('Range Builder pins suit combinations; unit weights, class fallback and und
     expect(control('combo:AdAc')).toBeDefined();
     paint('100');control('combo:AdAc').onclick();
     expect(control('combo:AdAc').focused).toBe(true);
+    expect(root.textContent).not.toContain('加权绝对差');
+    press(root,'提交并对照');
     expect(root.textContent).toContain('1/3 组合 · 覆盖 16.7% · 加权绝对差 0.00 个百分点');
     expect(control('combo:AdAc').textContent).toContain('单独设置');
     // Class paint fills the other reachable combos but does not override the pinned edit.
     paint('50');control('AA').onclick();
+    expect(root.textContent).toContain('1/3 组合 · 覆盖 16.7% · 加权绝对差 0.00 个百分点');
+    press(root,'重新提交并对照');
     expect(root.textContent).toContain('2/3 组合 · 覆盖 66.7% · 加权绝对差 37.50 个百分点');
     expect(control('combo:AdAc').textContent).toContain('100.0% 单独设置');
     expect(row(root,'AA').textContent).toContain('62.5%25.0%37.50 个百分点');
     set(root,'筛选组合包含花色','all');
     expect(control('combo:AsAh').textContent).toContain('50.0% 继承整类');
     control('remove:AdAc').onclick();
+    expect(root.textContent).toContain('加权绝对差 37.50 个百分点');
+    press(root,'重新提交并对照');
     expect(root.textContent).toContain('加权绝对差 50.00 个百分点');
     press(root,'Undo · 撤销');
+    expect(root.textContent).toContain('草稿已修改');
+    press(root,'重新提交并对照');
     expect(root.textContent).toContain('加权绝对差 37.50 个百分点');
     press(root,'Redo · 重做');
+    press(root,'重新提交并对照');
     expect(root.textContent).toContain('加权绝对差 50.00 个百分点');
     press(root,'Undo · 撤销');
     control('AA').onkeydown({key:'ArrowRight',preventDefault(){}}); // AKs is blocked/unavailable
@@ -2173,10 +2184,12 @@ test('Range Builder keeps each applied node attempt with its exact combo overrid
     paint(50);control('AA').onclick();
     press(root,'固定当前牌型 AA');
     paint(100);control('combo:AdAc').onclick();
+    press(root,'提交并对照');
     expect(root.textContent).toContain('27.50 个百分点');
     press(root,'Summary · 摘要');
     st={...st,node:'ipAfterCheck'};ui.sync();
     expect(root.textContent).toContain('0/2 组合');
+    expect(root.textContent).not.toContain('加权绝对差');
     expect(control('undo').disabled).toBe(true);
     paint(70);control('AA').onclick();
     st={...st,result:null};ui.sync();
@@ -2206,5 +2219,63 @@ test('Range Builder keeps each applied node attempt with its exact combo overrid
     expect(root.textContent).toContain('0/2 组合');
     st={...st,result:{...result,cfg:{...cfg,pot:24}}};ui.sync();
     expect(control('AA').attrs['aria-label']).toContain('下注 24.0%');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+test('Range Builder submits a frozen weighted result, and a revision can be assessed or hidden independently',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  const writes=[];
+  globalThis.localStorage={getItem:()=>null,setItem:(...args)=>writes.push(args)};
+  const node={id:'oop',title:'OOP',actions:['过牌','下注'],hands:[
+    {hand:'AA',combo:'AsAh',reach:1,p:0.25},
+    {hand:'QQ',combo:'QsQh',reach:3,p:0.5},
+  ]};
+  const study={street:'river',node:'oop',result:{version:'submit-test',cfg:{board:'Ks Kd 7c 4h 2s'},nodes:[node]}};
+  const open=()=>mountPractice(root,{getStudy:()=>study,api:()=>{throw Error('submission must reuse the applied policy');}}).open('range');
+  const control=id=>find(root,n=>n.attrs['data-range-focus']===id);
+  const assessment=()=>find(root,n=>n.attrs['aria-label']==='提交的范围对照');
+  const paint=(hand,value)=>{find(root,n=>n.tag==='input').value=String(value);control(hand).onclick();};
+  try{
+    open();
+    expect(control('submit-result').disabled).toBe(true);
+    expect(assessment()).toBeUndefined();
+    paint('AA',0);
+    expect(root.textContent).toContain('未填写的组合不评分，也不算作 0%');
+    expect(control('submit-result').disabled).toBe(false);
+    expect(root.textContent).not.toContain('25.00 个百分点');
+    // Hints are available only when requested; using one does not submit.
+    press(root,'Hint · 提示');
+    expect(root.textContent).toContain('下注 25.0%');
+    expect(assessment()).toBeUndefined();
+    press(root,'Hint · 提示');
+    expect(root.textContent).not.toContain('下注 25.0%');
+    press(root,'提交并对照');
+    expect(control('submitted-result').focused).toBe(true);
+    expect(control('submit-result').disabled).toBe(true);
+    expect(assessment().textContent).toContain('1/2 组合 · 覆盖 25.0% · 加权绝对差 25.00 个百分点');
+    paint('QQ',50);
+    expect(root.textContent).toContain('2/2 组合 · 覆盖 100.0%');
+    expect(assessment().textContent).toContain('草稿已修改');
+    expect(assessment().textContent).not.toContain('QQ');
+    press(root,'Undo · 撤销');
+    expect(assessment().textContent).not.toContain('草稿已修改');
+    expect(control('submit-result').disabled).toBe(true);
+    press(root,'Redo · 重做');
+    press(root,'重新提交并对照');
+    expect(assessment().textContent).toContain('2/2 组合 · 覆盖 100.0% · 加权绝对差 6.25 个百分点');
+    expect(assessment().textContent).toContain('QQ');
+    press(root,'隐藏对照，继续练习');
+    expect(assessment()).toBeUndefined();
+    expect(control('submit-result').focused).toBe(true);
+    expect(control('QQ').attrs['aria-label']).toContain('下注 50.0%');
+    press(root,'提交并对照');
+    press(root,'Reset · 重置');
+    expect(assessment().textContent).toContain('加权绝对差 6.25 个百分点');
+    expect(control('submit-result').disabled).toBe(true);
+    open();
+    expect(assessment()).toBeUndefined();
+    expect(root.textContent).toContain('0/2 组合 · 覆盖 0.0%');
+    expect(writes).toEqual([]);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });

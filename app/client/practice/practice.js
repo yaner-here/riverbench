@@ -364,6 +364,8 @@ ${PRACTICE_STATS_CSS}
 .rw-p-range-tools input{display:block;width:100%;max-width:130px;margin:0}.rw-p-range-tools label{min-width:0;overflow-wrap:anywhere}
 .rw-p-range-edit button:focus-visible{outline:2px solid #beeccf;outline-offset:-2px}
 .rw-p-range-edit .rw-p-grid button{min-width:0}.rw-p-range-result p{overflow-wrap:anywhere}
+.rw-p-range-assessment{margin-top:10px;padding-top:10px;border-top:1px solid var(--edge,#354344)}
+.rw-p-range-assessment h4{margin:0 0 8px}
 .rw-p-range-edit .rw-p-grid button[data-range-pinned=true]{box-shadow:inset 0 0 0 2px #c9a65e}
 .rw-p-range-combos{margin:10px 0 0;padding:8px;border:1px solid var(--edge,#354344);border-radius:6px;min-width:0}
 .rw-p-range-combos h4,.rw-p-range-combos p{margin:4px 0 8px}
@@ -1098,7 +1100,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let sessionStreet='all',sessionDate='all',sessionSort='recent',sessionScore='all',sessionPage=0,ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let feedbackBeforePreset=null,retainedQuestionAfterDraw=false;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null,rangeBulkCategory='pair';
-  let rangeExport=false,rangeExportAction=1,rangeRestored=false,rangeDraftEvicted=false;
+  let rangeExport=false,rangeExportAction=1,rangeRestored=false,rangeDraftEvicted=false,rangeSubmitted=null;
   const rangeDrafts=new Map(),rangeDraftLimit=8;
   // A cache only for immutable results that have already been applied. Equal
   // recipes alone do not prove that a recomputed decision has the same policy.
@@ -1106,8 +1108,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   function switchRangeDraft(key){
     if(key===rangeContext)return;
     rangeRestored=false;
-    if(rangeContext&&(Object.keys(edited).length||rangeUndo.length||rangeRedo.length)){
-      rangeDrafts.set(rangeContext,{edited,rangeUndo,rangeRedo,paint,rangeFocus,rangePin,rangeSuit,rangeResultTab});
+    if(rangeContext&&(Object.keys(edited).length||rangeUndo.length||rangeRedo.length||rangeSubmitted)){
+      rangeDrafts.set(rangeContext,{edited,rangeUndo,rangeRedo,paint,rangeFocus,rangePin,rangeSuit,rangeResultTab,rangeSubmitted});
     }
     const saved=key&&rangeDrafts.get(key);
     if(saved){rangeDrafts.delete(key);rangeRestored=true;}
@@ -1115,7 +1117,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     rangeContext=key;edited=saved?.edited??Object.create(null);
     rangeUndo=saved?.rangeUndo??[];rangeRedo=saved?.rangeRedo??[];
     paint=saved?.paint??50;rangeFocus=saved?.rangeFocus??null;rangePin=saved?.rangePin??null;
-    rangeSuit=saved?.rangeSuit??'all';rangeResultTab=saved?.rangeResultTab??'hands';
+    rangeSuit=saved?.rangeSuit??'all';rangeResultTab=saved?.rangeResultTab??'hands';rangeSubmitted=saved?.rangeSubmitted??null;
     rangeUtility=null;rangeBulkCategory='pair';rangeExport=false;rangeExportAction=1;
   }
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,sessionReviewFocus=false,sessionReturn=null,sessionReturning=false,treeContext=null,studyContext=null,presetDraft=null;
@@ -2416,8 +2418,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       rangeUndo.push(edited);if(rangeUndo.length>100)rangeUndo.shift();
       edited=next;rangeRedo=[];
     }
-    function command(id,label,enabled,callback){
-      const control=btn(label,()=>{if(!enabled)return;callback();render();restoreFocus(id);});
+    function command(id,label,enabled,callback,after=id){
+      const control=btn(label,()=>{if(!enabled)return;callback();render();restoreFocus(after);});
       control.setAttribute('data-range-focus',id);control.disabled=!enabled;return control;
     }
     tools.append(wrap(node.actions[1]+'频率 (%)',input),
@@ -2600,22 +2602,50 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       }
     }
     syncUtility();
+    const resultHeader=e('div',null,'rw-p-range-result-head');
+    resultHeader.append(e('h3','当前练习进度'));
+    const coverageSummary=c=>`${c.n}/${c.classes.size} 类${c.nCombos?' · '+c.filledCombos+'/'+c.nCombos+' 组合':''} · 覆盖 ${pct(c.coverage)}`;
+    const coverage=e('p',coverageSummary(cmp),'rw-p-fact');
+    coverage.setAttribute('role','status');
+    resultHeader.append(coverage);
+    const submitTools=e('div',null,'rw-p-range-results-tabs');
+    const draftChanged=rangeSubmitted!==null&&edited!==rangeSubmitted.edits;
+    submitTools.append(command('submit-result',rangeSubmitted?'重新提交并对照':'提交并对照',cmp.n>0&&(!rangeSubmitted||draftChanged),()=>{
+      // Edits use copy-on-write. Capture this exact draft and its computed
+      // comparison, detached from undo/redo, resets and later matrix edits.
+      rangeSubmitted={edits:edited,comparison:cmp};
+    },'submitted-result'));
+    if(rangeSubmitted){
+      submitTools.append(command('hide-result','隐藏对照，继续练习',true,()=>{rangeSubmitted=null;},cmp.n?'submit-result':rangeFocus??'submit-result'));
+    }
+    resultHeader.append(submitTools);result.append(resultHeader);
+    if(!rangeSubmitted){
+      result.append(e('p',cmp.n?'提交后才显示对照结果；需要提前看参考频率，可主动打开「提示」。未填写的组合不评分，也不算作 0%。':'还没有填写任何有效牌型。先在矩阵填写至少一项。','rw-p-note'));
+      return;
+    }
+    const assessed=rangeSubmitted.comparison;
+    const assessment=e('section',null,'rw-p-range-assessment');
+    assessment.setAttribute('aria-label','提交的范围对照');
+    const heading=e('h4','上次提交的范围对照');
+    heading.tabIndex=-1;
+    heading.setAttribute('data-range-focus','submitted-result');
+    const score=e('p',coverageSummary(assessed)+' · 加权绝对差 '+(assessed.mean*100).toFixed(2)+' 个百分点','rw-p-fact');
+    score.setAttribute('role','status');
+    assessment.append(heading,score);
+    if(draftChanged)assessment.append(e('p','草稿已修改。下方仍显示上次提交的结果；重新提交才更新评分。','rw-p-warning'));
     const tabs=e('div',null,'rw-p-range-results-tabs');
     tabs.setAttribute('role','group');tabs.setAttribute('aria-label','范围对照方式');
     for(const [id,label] of [['hands','Hands · 手牌'],['summary','Summary · 摘要']]){
       const tab=btn(label,()=>{rangeResultTab=id;render();restoreFocus(id);});
       tab.setAttribute('aria-pressed',String(rangeResultTab===id));tab.setAttribute('data-range-focus',id);tabs.append(tab);
     }
-    const score=e('p',`${cmp.n}/${cmp.classes.size} 类${cmp.nCombos?' · '+cmp.filledCombos+'/'+cmp.nCombos+' 组合':''} · 覆盖 ${pct(cmp.coverage)} · 加权绝对差 ${cmp.mean===null?'—':(cmp.mean*100).toFixed(2)+' 个百分点'}`,'rw-p-fact');
-    score.setAttribute('role','status');
-    const resultHeader=e('div',null,'rw-p-range-result-head');
-    resultHeader.append(e('h3','当前练习进度'),score);
-    result.append(resultHeader,tabs);
+    assessment.append(tabs);
     if(rangeResultTab==='summary'){
-      result.append(e('p','覆盖按已填组合的到达权重统计。每个组合先求绝对差再加权，不把未填入的牌型算作错误。整类频率只对没有单独设置的组合生效。','rw-p-note'));
-    }else if(cmp.n){
-      result.append(dataTable(['牌型','你的频率','已填组合参考','加权绝对差'],[...cmp.classes].filter(([,g])=>g.user!=null).sort((a,b)=>b[1].error-a[1].error).map(([h,g])=>[h,pct(g.user),pct(g.userRef),(g.error*100).toFixed(2)+' 个百分点'])));
-    }else result.append(e('p','还没有填写任何有效牌型。','rw-p-note'));
+      assessment.append(e('p','覆盖按本次提交组合的到达权重统计。每个组合先求绝对差再加权，不把未填入的牌型算作错误。整类频率只对没有单独设置的组合生效。','rw-p-note'));
+    }else{
+      assessment.append(dataTable(['牌型','你的频率','已填组合参考','加权绝对差'],[...assessed.classes].filter(([,g])=>g.user!=null).sort((a,b)=>b[1].error-a[1].error).map(([h,g])=>[h,pct(g.user),pct(g.userRef),(g.error*100).toFixed(2)+' 个百分点'])));
+    }
+    result.append(assessment);
   }
   let renderedMode=null;
   function render(){
