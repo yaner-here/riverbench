@@ -132,3 +132,19 @@ test('the report view uses original decision row identity and exact replay scope
   expect(view).toContain('analysisReplaySteps.set(source,x.step)');
   expect(view).toContain("sameScope?$('#'+reportJump.rowId):null");
 });
+
+
+test('eligibility distinguishes a verified score match from a reconstructable Study origin',async()=>{
+  const {analysisStudyHandoff}=await import('../app/client/analyze/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const [h]=analyzeHistory({...analyzerSample,oop:'AhQc',ip:'AsKd'}).hands;
+  expect(analysisStudyHandoff(h,9,h.actions[9])).toMatchObject({kind:'no-model-snapshot'});
+  expect(analysisStudyHandoff(h,8,h.actions[8])).toMatchObject({kind:'not-hero'});
+  const heroFlop=h.actions.findIndex(x=>x.player===h.hero&&x.street==='flop');
+  expect(analysisStudyHandoff(h,heroFlop,h.actions[heroFlop])).toMatchObject({kind:'no-exact-step'});
+  expect(analysisStudyHandoff({...h,analysis:{status:'ungraded'}},9,h.actions[9])).toMatchObject({kind:'ungraded'});
+  expect(analysisStudyHandoff({...h,analysis:{...h.analysis,model:'turn-river'}},9,h.actions[9])).toMatchObject({kind:'joint'});
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain('analysisStudyHandoff(hand,step,action,scoredSteps).message');
+  expect(js).toContain("handoffStatus.setAttribute('role','status')");
+});

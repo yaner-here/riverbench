@@ -1,7 +1,7 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
@@ -2226,9 +2226,14 @@ function renderAnalysis(){
     else $('#analysisHandsCount')?.focus();
   });
   const currentBoard=flex('analysis-replay-board');
+  const handoffStatus=e('p',null,'muted');handoffStatus.setAttribute('role','status');
+  const handoff=flex('analysis-study-handoff',e('strong','研究节点恢复'),handoffStatus);
+  const scoredSteps=analysisScoredReplaySteps(hand);
   const replay=renderRecordedReplay({actions:hand.actions,hero:hand.hero,board:hand.board,streetName:key=>streetLabel[key]??'摊牌',actionName:key=>actionWord[key]??key,
     initialStep:analysisReplaySteps.get(hand),onStep:(step,action)=>{
       if(action)analysisReplaySteps.set(hand,step);
+      const message=analysisStudyHandoff(hand,step,action,scoredSteps).message;
+      if(handoffStatus.textContent!==message)handoffStatus.textContent=message;
       const cards=replayBoard(hand.board??[],action?.street);
       currentBoard.replaceChildren(cards.length?cardRow(cards):e('span','当前步骤无已发公共牌','muted'));
     }});
@@ -2249,7 +2254,7 @@ function renderAnalysis(){
     flex('analysis-replay-cards',
       flex('analysis-replay-card-group',e('strong','英雄底牌'),hand.hole?.length?cardRow(hand.hole):e('span','未记录','muted')),
       flex('analysis-replay-card-group',e('strong','当前步骤公共牌'),currentBoard)),
-    replay,renderAnalysisReviewNotes(analysisNotes,hand),expanded,
+    replay,renderAnalysisReviewNotes(analysisNotes,hand),expanded,handoff,
     ...(a.status!=='graded'?rows:[]),
     ...hand.warnings.map(x=>e('p',x,'note')));
   detail.setAttribute('role','region');detail.setAttribute('aria-labelledby',detailTitle.id);
