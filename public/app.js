@@ -372,6 +372,8 @@ $('#practiceFromStudy').onclick=()=>{
 };
 async function restoreStudyOrigin(origin,isCurrent){
   if(origin.kind==='custom-turn-river-v1'){
+    const blocker=turnStudy.restoreBlocker();
+    if(blocker)throw Error(blocker);
     const nav=navEpoch, revision=turnStudy.revision();
     const solution=await api('solve-turn',origin.config);
     if(!isCurrent()||navEpoch!==nav||turnStudy.revision()!==revision)throw Error('页面或研究局面已切换，本次恢复已取消。');

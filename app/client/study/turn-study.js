@@ -113,7 +113,16 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
     submit,message,draftNotice);
   root.replaceChildren(form,surface);
   let ready=null, byId=new Map(), path=[], selected=null, token=0, revision=0, dirty=true, postVisible=false, hero=0, showEV=false;
+  const fieldKeys=Object.keys(defaults);
+  const formValues=()=>fieldKeys.map(key=>String(form.elements[key].value));
+  let appliedFields=formValues();
   let pinnedPair=null;
+  function restoreBlocker(){
+    if(submit.disabled)return 'Study 正在计算转河联合局面。请等计算完成后再回到原节点。';
+    if(formValues().some((value,i)=>value!==appliedFields[i]))
+      return 'Study 有未应用的转河联合参数。请先回到「自定义 · 转河联合求解」处理草稿，再重试；当前草稿没有被覆盖。';
+    return null;
+  }
   function invalidate(){
     ++token;++revision;dirty=true;submit.disabled=false;
     setStatus('设置已更改，可提交新的联合求解。');render();
@@ -142,6 +151,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
       if(request!==token)return;
       if(!out?.nodes?.length||typeof out.root!=='string')throw Error('求解结果不完整。');
       if(!applySolution(out))throw Error('未找到求解树根节点。');
+      appliedFields=formValues();
       setStatus('已计算 '+ready.nodes.length+' 个公共节点 · '+(ready.matchups??'—')+' 个可相容底牌配对'+(ready.cacheHit?' · 命中本机缓存':'')+'。');
       render();
     }catch(err){
@@ -320,14 +330,15 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
   }
   render();
   return {
-    open(){return root;},revision(){return revision;},
+    open(){return root;},revision(){return revision;},restoreBlocker,
     restore(solution,nodeId){
-      if(!applySolution(solution,nodeId))return false;
+      if(restoreBlocker()||!applySolution(solution,nodeId))return false;
       ++token;submit.disabled=false;
-      for(const key of Object.keys(defaults)){
+      for(const key of fieldKeys){
         const value=solution.cfg[key];
         form.elements[key].value=Array.isArray(value)?value.join(','):String(value);
       }
+      appliedFields=formValues();
       postVisible=false;
       setStatus('已恢复当时求解的联合节点 · '+nodeId);
       render();
