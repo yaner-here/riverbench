@@ -1761,7 +1761,7 @@ function installAnalysis(data,riverSnapshot=null,fingerprint=null,preserveReview
   if(!pairs)analysis.active=data.hands[0]?.id??null;
   if(destination.tab!=='results')resultMode='actual';
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
-  if(pairs)note.push('同一牌谱重新评分，保留已保存备注、复盘标记及当前步骤');
+  if(pairs)note.push((Number.isFinite(data.summary.graded)?'同一牌谱重新评分':'同一牌谱仅重新解析')+'，保留已保存备注、复盘标记及当前步骤');
   if(data.warnings?.length)note.push(data.warnings.slice(0,2).join('；'));
   analysisIdleNote=note.join(' · ');analysisNotice(analysisIdleNote);const wasOpen=$('#analysisImportDrawer').open;
   page('analyze',destination.tab);
@@ -1799,7 +1799,7 @@ $('#parseOnly').onclick=()=>{
   analysisRequests.cancel();
   const input=analysisImport.currentInput();
   if(input.error){analysisNotice(input.error,true);return;}
-  return analysisRequests.run(async()=>({data:annotateParse(parseHistory(input.text)),fingerprint:await fingerprintAnalysisInput(input.text)}),
+  return analysisRequests.run(async()=>({data:annotateParse(parseHistory(input.text)),fingerprint:await fingerprintAnalysisInput(input.text),preserveReview:true}),
     installAnalysisResponse,rejectAnalysis);
 };
 importForm.onsubmit=ev=>{ev.preventDefault();grade();}

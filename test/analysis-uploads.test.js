@@ -338,3 +338,29 @@ test('a header-only replacement is diagnosed without losing the current replayab
   const importResult=js.slice(js.indexOf('function installAnalysis('),js.indexOf('async function requestAnalysis('));
   expect(importResult).toMatch(/if\(!data\.hands\.length\)[\s\S]*?已保留当前批次和复盘进度。[\s\S]*?return;[\s\S]*?analysisReview\.reset\(/);
 });
+
+test('manual parse of the same source retains review identity without retaining solver results',async()=>{
+  const {analysisRescorePairs,fingerprintAnalysisInput}=await import('../app/client/analyze/analysis-uploads.ts');
+  const {analyzerSample,analyzeHistory}=await import('../src/analyzer.js');
+  const {createAnalysisReviewNotes}=await import('../app/client/analyze/review-notes.js');
+  const request={...analyzerSample,oop:'AhQc',ip:'AsKd'};
+  const scored=analyzeHistory(request);
+  const parsed=parseHistory(request.text);
+  expect(scored.hands[0].analysis.status).toBe('graded');
+  expect(parsed.hands[0].analysis).toBeUndefined();
+  const key=await fingerprintAnalysisInput(request.text);
+  const notes=createAnalysisReviewNotes();
+  const [old]=scored.hands,[next]=parsed.hands;
+  notes.edit(old);notes.update(old,'Synthetic review');notes.save(old);
+  const pairs=analysisRescorePairs(scored.hands,parsed.hands,key,key);
+  expect(pairs).toEqual([[old,next]]);
+  for(const [bookmarked,parsedHand] of pairs)notes.transfer(bookmarked,parsedHand);
+  expect(notes.read(next)).toBe('Synthetic review');
+  expect(next.analysis).toBeUndefined();
+  expect(analysisRescorePairs(scored.hands,parsed.hands,key,await fingerprintAnalysisInput(request.text+'\n'))).toBeNull();
+  const js=await Bun.file('public/app.js').text();
+  const parseAction=js.slice(js.indexOf("$('#parseOnly').onclick"),js.indexOf('importForm.onsubmit'));
+  expect(parseAction).toContain('data:annotateParse(parseHistory(input.text)),fingerprint:await fingerprintAnalysisInput(input.text),preserveReview:true');
+  expect(js).toContain("currentAnalysisRiverSnapshot=riverSnapshot;currentAnalysisFingerprint=fingerprint;");
+  expect(js).toContain("?'同一牌谱重新评分':'同一牌谱仅重新解析'");
+});
