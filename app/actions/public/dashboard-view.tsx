@@ -1,15 +1,17 @@
 /**
  * Remix 3 client entry for the River Workbench Dashboard (/) view.
- *
- * * - Persist Dashboard custom shortcut visibility & drag-and-drop ordering to user preferences storage.
+ * Hydrates live Practice & Analyze telemetry, persists customizable 20-tile
+ * shortcut visibility + drag/button ordering via PUT /account/settings/.
  */
 import { clientEntry, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
+import { routes } from '../../routes.ts'
+import { LANG_CHANGE_EVENT, getLocale, t, type LocaleCode, type TranslationKey } from '../../ui/public/i18n.ts'
 import { WorkbenchIcon, GradeBadgeIcon, type IconName } from '../../ui/public/icons.tsx'
 import { routeHref, type WorkbenchPage } from '../../ui/public/navigation.tsx'
 
-interface ShortcutTile {
+export interface ShortcutTile {
   id: string
   title: string
   subTitle: string
@@ -17,22 +19,49 @@ interface ShortcutTile {
   page: WorkbenchPage
   sub?: string
   badge?: string
-  enabled: boolean
 }
 
-const DEFAULT_SHORTCUTS: ShortcutTile[] = [
-  { id: 'StudySolutions', title: '学习', subTitle: '研究任意牌面的对抗', icon: 'study', page: 'study', sub: 'study', enabled: true },
-  { id: 'PracticeTrainer', title: '练习模式', subTitle: '对抗GTO对手进行游戏', icon: 'trainer', page: 'practice', sub: 'trainer', enabled: true },
-  { id: 'AnalyzeFiles', title: '上传', subTitle: '分析你的游戏', icon: 'uploads', page: 'analyze', sub: 'uploads', enabled: true },
-  { id: 'StudyCustomSolutions', title: '自定义解算结果', subTitle: '使用AI解算任何场景', icon: 'custom', page: 'study', sub: 'custom', enabled: true },
-  { id: 'PracticeRangeBuilder', title: '范围构建', subTitle: '练习Range construction', icon: 'range', page: 'practice', sub: 'range', enabled: true },
-  { id: 'AnalyzeHands', title: '手牌', subTitle: '学习分析完的手牌', icon: 'hands', page: 'analyze', sub: 'hands', enabled: true },
-  { id: 'StudyReports', title: '自定义报告', subTitle: '使用AI技术学习所有翻牌', icon: 'reports', page: 'study', sub: 'reports', enabled: true },
-  { id: 'PracticeDrills', title: '练习预设', subTitle: '管理练习预设', icon: 'drills', page: 'practice', sub: 'drills', enabled: true },
-  { id: 'HelpCenter', title: '帮助中心', subTitle: 'River Workbench的提示和技巧', icon: 'help', page: 'study', sub: 'guide', enabled: true },
-  { id: 'Coaching', title: '教练课', subTitle: '线下职业选手教学', icon: 'coaching', page: 'study', sub: 'coaching', enabled: true },
-  { id: 'Deals', title: 'Deals', subTitle: 'View Rakeback & Calculator tools', icon: 'deals', page: 'tools', badge: '新的', enabled: true },
+export const ALL_SHORTCUT_TILES: ReadonlyArray<ShortcutTile> = [
+  // 11 Default Selected Tiles
+  { id: 'StudySolutions_lib', title: '学习', subTitle: '研究任意牌面的对抗', icon: 'study', page: 'study', sub: 'study' },
+  { id: 'PracticeTrainer', title: '练习模式', subTitle: '对抗GTO对手进行游戏', icon: 'trainer', page: 'practice', sub: 'trainer' },
+  { id: 'AnalyzeFilesV4', title: '上传', subTitle: '分析你的游戏', icon: 'uploads', page: 'analyze', sub: 'uploads' },
+  { id: 'StudyCustomSolutions', title: '自定义解算结果', subTitle: '使用AI解算任何场景', icon: 'custom', page: 'study', sub: 'custom' },
+  { id: 'PracticeRangeBuilder', title: '范围构建', subTitle: '练习Range construction', icon: 'range', page: 'practice', sub: 'range' },
+  { id: 'AnalyzeHandsV4', title: '手牌', subTitle: '学习分析完的手牌', icon: 'hands', page: 'analyze', sub: 'hands' },
+  { id: 'StudyCustomReports', title: '自定义报告', subTitle: '使用AI技术学习所有翻牌', icon: 'reports', page: 'study', sub: 'reports' },
+  { id: 'PracticeDrills', title: '练习预设', subTitle: '管理练习预设', icon: 'drills', page: 'practice', sub: 'drills' },
+  { id: 'external_HelpCenter', title: '帮助中心', subTitle: 'River Workbench的提示和技巧', icon: 'help', page: 'study', sub: 'guide' },
+  { id: 'Coaching', title: '教练课', subTitle: '线下职业选手教学', icon: 'coaching', page: 'study', sub: 'coaching' },
+  { id: 'external_Deals', title: 'Deals', subTitle: 'View Rakeback & Calculator tools', icon: 'deals', page: 'tools', badge: '新的' },
+  // 9 Extra Optional Tiles (dashboard-settings-available:*)
+  { id: 'StudySolLibSolutions', title: '翻后求解库', subTitle: '浏览预计算 Cash/MTT 解算库', icon: 'study', page: 'study', sub: 'strategy' },
+  { id: 'StudyReports', title: '聚合报告', subTitle: '研究全部 1,755 翻牌面频率', icon: 'reports', page: 'study', sub: 'reports' },
+  { id: 'StudyPlansDashboard', title: '学习方案', subTitle: '结构化 GTO 进阶课程路径', icon: 'plans', page: 'study', sub: 'plans' },
+  { id: 'PracticeHands', title: '已练手牌', subTitle: '按位置与失误级别复盘手牌', icon: 'hands', page: 'practice', sub: 'hands' },
+  { id: 'PracticeSessions', title: 'Sessions', subTitle: '回顾每次练习场次与 EV 损失', icon: 'sessions', page: 'practice', sub: 'sessions' },
+  { id: 'PracticeStats', title: '练习统计', subTitle: '追踪长期 GTO 分数与底池分布', icon: 'stats', page: 'practice', sub: 'stats' },
+  { id: 'AnalyzeHandsV4Results', title: '牌谱结果', subTitle: '查看实际盈亏与 All-in EV 曲线', icon: 'results', page: 'analyze', sub: 'results' },
+  { id: 'GtoReports', title: 'GTO 报告', subTitle: '对比自身频率与 GTO 基准偏差', icon: 'gtoReports', page: 'analyze', sub: 'reports' },
+  { id: 'UserAppearance', title: '外观主题', subTitle: '自定义矩阵配色与扑克牌面', icon: 'appearance', page: 'user', sub: 'appearance' },
 ]
+
+export const DEFAULT_SELECTED_TILE_IDS: ReadonlyArray<string> = [
+  'StudySolutions_lib',
+  'PracticeTrainer',
+  'AnalyzeFilesV4',
+  'StudyCustomSolutions',
+  'PracticeRangeBuilder',
+  'AnalyzeHandsV4',
+  'StudyCustomReports',
+  'PracticeDrills',
+  'external_HelpCenter',
+  'Coaching',
+  'external_Deals',
+]
+
+const TILE_BY_ID = new Map(ALL_SHORTCUT_TILES.map((t) => [t.id, t]))
+const DASHBOARD_TILES_STORAGE_KEY = 'workbench:dashboard-tiles'
 
 interface FeedArticle {
   title: string
@@ -45,14 +74,269 @@ interface FeedArticle {
 
 const FEED_ARTICLES: FeedArticle[] = []
 
+interface PracticeTelemetry {
+  hydrated: boolean
+  handsCount: number
+  movesCount: number
+  mistakesCount: number
+  gtoScoreAvg: number
+  gradingCounts: { best: number; correct: number; inaccuracy: number; mistake: number; blunder: number }
+}
+
+interface AnalyzeTelemetry {
+  hydrated: boolean
+  handsCount: number
+  gtoScorePct: number
+  evLossBb: number
+  avgEvLossPer100HandsBb: number
+  freqDiffPct: number
+  gradeBars: { best: number; correct: number; inaccuracy: number; mistake: number; blunder: number }
+}
+
+function normalizeSelectedTileIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_SELECTED_TILE_IDS]
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const item of raw) {
+    if (typeof item === 'string' && TILE_BY_ID.has(item) && !seen.has(item)) {
+      seen.add(item)
+      out.push(item)
+    }
+  }
+  return out.length > 0 ? out : [...DEFAULT_SELECTED_TILE_IDS]
+}
+
 export const DashboardView = clientEntry(
   import.meta.url,
   function DashboardView(handle: Handle) {
     let feedFilter: '所有' | '视频' | '公告' | '文章' = '所有'
     let feedPage = 1
-    let shortcuts = DEFAULT_SHORTCUTS.map((s) => ({ ...s }))
+    let locale: LocaleCode = getLocale()
+
+    let selectedIds: string[] = [...DEFAULT_SELECTED_TILE_IDS]
+    let draftSelectedIds: string[] = [...DEFAULT_SELECTED_TILE_IDS]
+    let draggingId: string | null = null
+    let savingTiles = false
+
     let editDialog: HTMLDialogElement | undefined
     let note = ''
+
+    // SSR initial telemetry keeps 159 / 297 baseline, then hydrates live SQLite totals on client mount
+    let practiceStats: PracticeTelemetry = {
+      hydrated: false,
+      handsCount: 159,
+      movesCount: 364,
+      mistakesCount: 86,
+      gtoScoreAvg: 46,
+      gradingCounts: { best: 220, correct: 50, inaccuracy: 8, mistake: 38, blunder: 48 },
+    }
+
+    let analyzeStats: AnalyzeTelemetry = {
+      hydrated: false,
+      handsCount: 297,
+      gtoScorePct: 22.8,
+      evLossBb: 13.19,
+      avgEvLossPer100HandsBb: -2.5,
+      freqDiffPct: 69.0,
+      gradeBars: { best: 23, correct: 28, inaccuracy: 15, mistake: 19, blunder: 15 },
+    }
+
+    async function fetchTelemetry(signal?: AbortSignal) {
+      try {
+        const [pRes, aRes, sRes] = await Promise.all([
+          fetch(routes.workbenchApi.practiceHandsTotals.href(), { signal }).catch(() => null),
+          fetch(routes.workbenchApi.hhHandStatistics.href(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+            signal,
+          }).catch(() => null),
+          fetch(routes.workbenchApi.availableShortcuts.href(), { signal }).catch(() => null),
+        ])
+        if (signal?.aborted) return
+
+        if (pRes?.ok) {
+          const p = (await pRes.json()) as {
+            handsCount?: number
+            movesCount?: number
+            mistakesCount?: number
+            gtoScoreAvg?: number
+            gradingCounts?: { best: number; correct: number; inaccuracy: number; mistake: number; blunder: number }
+          }
+          if (typeof p.handsCount === 'number' && p.handsCount > 0) {
+            practiceStats = {
+              hydrated: true,
+              handsCount: p.handsCount,
+              movesCount: p.movesCount ?? p.handsCount,
+              mistakesCount: p.mistakesCount ?? 0,
+              gtoScoreAvg: p.gtoScoreAvg ?? 0,
+              gradingCounts: p.gradingCounts ?? { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+            }
+          }
+        }
+
+        if (aRes?.ok) {
+          const a = (await aRes.json()) as {
+            handsCount?: number
+            gtoScorePct?: number
+            avgEvLossPer100HandsBb?: number
+            evLossPer100MistakesBb?: number
+            freqDiffPct?: number
+            byStreet?: Array<{
+              totalMoves: number
+              bestPct: number
+              correctPct: number
+              inaccuracyPct: number
+              mistakePct: number
+              blunderPct: number
+            }>
+          }
+          if (typeof a.handsCount === 'number' && a.handsCount > 0) {
+            const totalMoves = (a.byStreet ?? []).reduce((s, r) => s + r.totalMoves, 0) || 1
+            const avgBar = (field: 'bestPct' | 'correctPct' | 'inaccuracyPct' | 'mistakePct' | 'blunderPct') =>
+              Math.round((a.byStreet ?? []).reduce((s, r) => s + r[field] * r.totalMoves, 0) / totalMoves)
+            analyzeStats = {
+              hydrated: true,
+              handsCount: a.handsCount,
+              gtoScorePct: a.gtoScorePct ?? 0,
+              evLossBb: Number((((a.avgEvLossPer100HandsBb ?? 0) * a.handsCount) / 100).toFixed(2)),
+              avgEvLossPer100HandsBb: a.avgEvLossPer100HandsBb ?? 0,
+              freqDiffPct: a.freqDiffPct ?? 0,
+              gradeBars: {
+                best: avgBar('bestPct') || 25,
+                correct: avgBar('correctPct') || 25,
+                inaccuracy: avgBar('inaccuracyPct') || 15,
+                mistake: avgBar('mistakePct') || 20,
+                blunder: avgBar('blunderPct') || 15,
+              },
+            }
+          }
+        }
+
+        if (sRes?.ok) {
+          const s = (await sRes.json()) as { selected?: unknown }
+          if (Array.isArray(s.selected)) {
+            selectedIds = normalizeSelectedTileIds(s.selected)
+            draftSelectedIds = [...selectedIds]
+          }
+        }
+
+        void handle.update()
+      } catch {
+        // ignore network errors in offline mode
+      }
+    }
+
+    handle.queueTask(() => {
+      if (handle.signal.aborted) return
+      locale = getLocale()
+      try {
+        const local = window.localStorage.getItem(DASHBOARD_TILES_STORAGE_KEY)
+        if (local) {
+          selectedIds = normalizeSelectedTileIds(JSON.parse(local))
+          draftSelectedIds = [...selectedIds]
+        }
+      } catch {
+        // ignore
+      }
+
+      window.addEventListener(
+        LANG_CHANGE_EVENT,
+        (e: Event) => {
+          const next = (e as CustomEvent<{ locale?: LocaleCode }>).detail?.locale
+          if (next) {
+            locale = next
+            void handle.update()
+          }
+        },
+        { signal: handle.signal },
+      )
+
+      window.addEventListener(
+        'workbench:hh-uploaded',
+        () => {
+          void fetchTelemetry(handle.signal)
+        },
+        { signal: handle.signal },
+      )
+
+      void fetchTelemetry(handle.signal)
+    })
+
+    function openEditModal() {
+      draftSelectedIds = [...selectedIds]
+      note = ''
+      editDialog?.showModal()
+      void handle.update()
+    }
+
+    function moveDraftTile(id: string, delta: -1 | 1) {
+      const idx = draftSelectedIds.indexOf(id)
+      if (idx < 0) return
+      const nextIdx = idx + delta
+      if (nextIdx < 0 || nextIdx >= draftSelectedIds.length) return
+      const copy = [...draftSelectedIds]
+      ;[copy[idx], copy[nextIdx]] = [copy[nextIdx]!, copy[idx]!]
+      draftSelectedIds = copy
+      note = '已调整快捷方式排序，点击确认后保存。'
+      void handle.update()
+    }
+
+    function reorderDraftDrop(targetId: string) {
+      if (!draggingId || draggingId === targetId) return
+      const fromIdx = draftSelectedIds.indexOf(draggingId)
+      const toIdx = draftSelectedIds.indexOf(targetId)
+      if (fromIdx < 0 || toIdx < 0) return
+      const copy = [...draftSelectedIds]
+      const [moved] = copy.splice(fromIdx, 1)
+      copy.splice(toIdx, 0, moved!)
+      draftSelectedIds = copy
+      draggingId = null
+      note = '已拖拽调整位置，点击确认后保存。'
+      void handle.update()
+    }
+
+    function removeDraftTile(id: string) {
+      if (draftSelectedIds.length <= 1) {
+        note = '至少保留 1 个快捷方式磁贴。'
+        void handle.update()
+        return
+      }
+      draftSelectedIds = draftSelectedIds.filter((x) => x !== id)
+      note = '已从首页移除所选快捷方式。'
+      void handle.update()
+    }
+
+    function addDraftTile(id: string) {
+      if (draftSelectedIds.includes(id)) return
+      draftSelectedIds = [...draftSelectedIds, id]
+      note = '已添加到首页快捷方式。'
+      void handle.update()
+    }
+
+    async function confirmShortcuts() {
+      savingTiles = true
+      selectedIds = [...draftSelectedIds]
+      try {
+        window.localStorage.setItem(DASHBOARD_TILES_STORAGE_KEY, JSON.stringify(selectedIds))
+      } catch {
+        // ignore
+      }
+      try {
+        const res = await fetch(routes.workbenchApi.accountSettingsPut.href(), {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ dashboardTiles: selectedIds }),
+        })
+        note = res.ok ? '已保存自定义仪表盘布局。' : '已在本地应用布局。'
+      } catch {
+        note = '已在本地应用布局。'
+      } finally {
+        savingTiles = false
+        editDialog?.close()
+        void handle.update()
+      }
+    }
 
     const filteredFeed = () => {
       const items = feedFilter === '所有' ? FEED_ARTICLES : FEED_ARTICLES.filter((a) => a.kind === feedFilter)
@@ -64,134 +348,177 @@ export const DashboardView = clientEntry(
 
     return () => {
       const { slice, totalPages, page } = filteredFeed()
+      const tr = (key: TranslationKey) => t(key, locale)
+
+      const selectedTiles = selectedIds.map((id) => TILE_BY_ID.get(id)).filter((t): t is ShortcutTile => Boolean(t))
+      const draftSelectedTiles = draftSelectedIds
+        .map((id) => TILE_BY_ID.get(id))
+        .filter((t): t is ShortcutTile => Boolean(t))
+      const availableTiles = ALL_SHORTCUT_TILES.filter((tile) => !draftSelectedIds.includes(tile.id))
+
+      const pTotalMoves =
+        practiceStats.gradingCounts.best +
+          practiceStats.gradingCounts.correct +
+          practiceStats.gradingCounts.inaccuracy +
+          practiceStats.gradingCounts.mistake +
+          practiceStats.gradingCounts.blunder || 1
+      const pPct = (v: number) => `${Math.max(0, Math.round((v / pTotalMoves) * 100))}%`
+
       return (
-        <section id="dashboard" data-view="dashboard" class="rw-dashboard" aria-label="仪表盘">
+        <section
+          id="dashboard"
+          data-view="dashboard"
+          class="rw-dashboard mx-auto flex w-full max-w-[1280px] flex-col gap-4 px-5 pt-4 pb-10"
+          aria-label="仪表盘"
+        >
 
           {/* Quick Guide */}
-          <div style="display:grid;grid-template-columns:1fr 1.6fr;gap:12px" class="rw-banner-row">
+          <div class="rw-banner-row grid grid-cols-1 gap-3 md:grid-cols-[1fr_1.6fr]">
 
           </div>
 
           {/* Main 2-Column Dashboard Body */}
-          <div class="rw-dash-grid">
+          <div class="rw-dash-grid grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
             {/* Left/Center Main Content */}
-            <div class="rw-dash-main">
+            <div class="rw-dash-main flex min-w-0 flex-col gap-4">
               {/* Shortcuts Section */}
-              <div class="rw-surface" style="padding:16px;display:flex;flex-direction:column;gap:12px">
-                <div style="display:flex;align-items:center;justify-content:space-between">
-                  <h1 style="font-size:18px;font-weight:600">Dashboard</h1>
+              <div class="rw-surface flex flex-col gap-3 p-4">
+                <div class="flex items-center justify-between">
+                  <h1 class="font-heading text-[18px] font-semibold text-text-primary">{tr('dash.title')}</h1>
                   <button
                     type="button"
                     class="rw-icon-btn"
+                    data-tst="edit-dashboard-btn"
                     aria-label="编辑仪表盘链接"
                     title="自定义仪表盘"
-                    mix={on('click', () => editDialog?.showModal())}
+                    mix={on('click', openEditModal)}
                   >
-                    <WorkbenchIcon name="edit" />
+                    <WorkbenchIcon name="edit" class="h-5 w-5" />
                   </button>
                 </div>
-                <div class="rw-shortcuts-grid">
-                  {shortcuts
-                    .filter((s) => s.enabled)
-                    .map((tile) => (
-                      <a key={tile.id} class="rw-shortcut-card" href={routeHref(tile.page, tile.sub)}>
-                        <div class="rw-shortcut-icon">
-                          <WorkbenchIcon name={tile.icon} />
+                <div class="rw-shortcuts-grid grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                  {selectedTiles.map((tile) => (
+                    <a
+                      key={tile.id}
+                      data-tst={tile.id}
+                      class="rw-shortcut-card flex items-center gap-3 rounded-md border border-white/[0.06] bg-paper-elevation2 p-3 transition hover:border-primary-main/25 hover:bg-paper-elevation4"
+                      href={routeHref(tile.page, tile.sub)}
+                    >
+                      <div class="rw-shortcut-icon flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-md border border-white/[0.08] bg-paper-elevation5 text-primary-main">
+                        <WorkbenchIcon name={tile.icon} class="h-5 w-5" />
+                      </div>
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center gap-1.5">
+                          <span class="truncate text-[14px] font-semibold text-text-primary">{tile.title}</span>
+                          {tile.badge ? <span class="rw-badge-new">{tile.badge}</span> : null}
                         </div>
-                        <div style="min-width:0;flex:1">
-                          <div style="display:flex;align-items:center;gap:6px">
-                            <span style="font-weight:600;font-size:14px">{tile.title}</span>
-                            {tile.badge ? <span class="rw-badge-new">{tile.badge}</span> : null}
-                          </div>
-                          <div style="font-size:12px;color:var(--palette-text-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">
-                            {tile.subTitle}
-                          </div>
-                        </div>
-                      </a>
-                    ))}
+                        <div class="truncate text-[12px] text-text-secondary">{tile.subTitle}</div>
+                      </div>
+                    </a>
+                  ))}
                 </div>
               </div>
 
               {/* Practice & Analyze Overview Telemetry Cards */}
-              <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px">
-                <a href={routeHref('practice', 'stats')} class="rw-surface rw-stat-card">
-                  <div style="display:flex;justify-content:space-between;align-items:center">
-                    <span style="font-weight:600;font-size:15px">练习模式数据</span>
-                    <span style="font-size:12px;color:var(--palette-text-secondary)">查看全部 →</span>
+              <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                <a href={routeHref('practice', 'stats')} class="rw-surface rw-stat-card flex flex-col gap-3 p-4 transition hover:border-white/20">
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                      <span class="text-[15px] font-semibold text-text-primary">{tr('dash.practiceStats')}</span>
+                      {practiceStats.hydrated ? (
+                        <span class="rounded-full bg-primary-main/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary-main">
+                          LIVE
+                        </span>
+                      ) : null}
+                    </div>
+                    <span class="text-[12px] text-text-secondary">{tr('dash.viewAll')}</span>
                   </div>
-                  <div class="rw-kpi-row tabular-nums" style="grid-template-columns:repeat(4,minmax(0,1fr))">
+                  <div class="rw-kpi-row grid grid-cols-4 gap-2.5 tabular-nums">
                     <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">手牌</div>
-                      <div class="rw-kpi-value">159</div>
+                      <div class="rw-kpi-label">{tr('dash.hands')}</div>
+                      <div class="rw-kpi-value" data-tst="dash-practice-hands">
+                        {practiceStats.handsCount}
+                      </div>
                     </div>
                     <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">行动</div>
-                      <div class="rw-kpi-value">364</div>
+                      <div class="rw-kpi-label">{tr('dash.actions')}</div>
+                      <div class="rw-kpi-value">{practiceStats.movesCount}</div>
                     </div>
                     <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">错误</div>
-                      <div class="rw-kpi-value">86</div>
+                      <div class="rw-kpi-label">{tr('dash.mistakes')}</div>
+                      <div class="rw-kpi-value">{practiceStats.mistakesCount}</div>
                     </div>
                     <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">Workbench分数</div>
-                      <div class="rw-kpi-value" style="color:var(--palette-primary-main)">46%</div>
+                      <div class="rw-kpi-label">{tr('dash.workbenchScore')}</div>
+                      <div class="rw-kpi-value text-primary-main">{practiceStats.gtoScoreAvg}%</div>
                     </div>
                   </div>
                   <div class="rw-grade-bar" aria-label="动作评分分布">
-                    <span style="width:60%;background:var(--app-clr-best_move)" />
-                    <span style="width:14%;background:var(--app-clr-correct_move)" />
-                    <span style="width:3%;background:var(--app-clr-inaccuracy)" />
-                    <span style="width:10%;background:var(--app-clr-mistake)" />
-                    <span style="width:13%;background:var(--app-clr-blunder)" />
+                    <span style={{ width: pPct(practiceStats.gradingCounts.best), background: 'var(--app-clr-best_move)' }} />
+                    <span style={{ width: pPct(practiceStats.gradingCounts.correct), background: 'var(--app-clr-correct_move)' }} />
+                    <span style={{ width: pPct(practiceStats.gradingCounts.inaccuracy), background: 'var(--app-clr-inaccuracy)' }} />
+                    <span style={{ width: pPct(practiceStats.gradingCounts.mistake), background: 'var(--app-clr-mistake)' }} />
+                    <span style={{ width: pPct(practiceStats.gradingCounts.blunder), background: 'var(--app-clr-blunder)' }} />
                   </div>
-                  <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--palette-text-secondary)" class="tabular-nums">
-                    <span style="display:inline-flex;align-items:center;gap:4px">
-                      <GradeBadgeIcon grade="best" /> 最佳 220
+                  <div class="flex flex-wrap justify-between gap-2 text-[11px] text-text-secondary tabular-nums">
+                    <span class="inline-flex items-center gap-1">
+                      <GradeBadgeIcon grade="best" /> 最佳 {practiceStats.gradingCounts.best}
                     </span>
-                    <span>正确 50</span>
-                    <span>存疑 8</span>
-                    <span>错误 38</span>
-                    <span style="color:var(--app-clr-blunder)">巨大错误 48</span>
+                    <span>正确 {practiceStats.gradingCounts.correct}</span>
+                    <span>存疑 {practiceStats.gradingCounts.inaccuracy}</span>
+                    <span>错误 {practiceStats.gradingCounts.mistake}</span>
+                    <span style={{ color: 'var(--app-clr-blunder)' }}>巨大错误 {practiceStats.gradingCounts.blunder}</span>
                   </div>
                 </a>
 
-                <a href={routeHref('analyze', 'stats')} class="rw-surface rw-stat-card">
-                  <div style="display:flex;justify-content:space-between;align-items:center">
-                    <span style="font-weight:600;font-size:15px">分析数据</span>
-                    <span style="font-size:12px;color:var(--palette-text-secondary)">查看全部 →</span>
+                <a href={routeHref('analyze', 'stats')} class="rw-surface rw-stat-card flex flex-col gap-3 p-4 transition hover:border-white/20">
+                  <div class="flex items-center justify-between">
+                    <div class="flex items-center gap-2">
+                      <span class="text-[15px] font-semibold text-text-primary">{tr('dash.analyzeStats')}</span>
+                      {analyzeStats.hydrated ? (
+                        <span class="rounded-full bg-primary-main/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary-main">
+                          LIVE
+                        </span>
+                      ) : null}
+                    </div>
+                    <span class="text-[12px] text-text-secondary">{tr('dash.viewAll')}</span>
                   </div>
-                  <div class="rw-kpi-row tabular-nums" style="grid-template-columns:repeat(3,minmax(0,1fr))">
+                  <div class="rw-kpi-row grid grid-cols-3 gap-2.5 tabular-nums">
                     <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">手牌</div>
-                      <div class="rw-kpi-value">297</div>
+                      <div class="rw-kpi-label">{tr('dash.hands')}</div>
+                      <div class="rw-kpi-value" data-tst="dash-analyze-hands">
+                        {analyzeStats.handsCount}
+                      </div>
                     </div>
                     <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">GTO 评分</div>
-                      <div class="rw-kpi-value" style="color:var(--palette-primary-main)">22.8%</div>
+                      <div class="rw-kpi-label">{tr('dash.gtoScore')}</div>
+                      <div class="rw-kpi-value text-primary-main">{analyzeStats.gtoScorePct}%</div>
                     </div>
                     <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">EV 损失</div>
-                      <div class="rw-kpi-value" style="color:var(--app-clr-mistake)">13.19 bb</div>
+                      <div class="rw-kpi-label">{tr('dash.evLoss')}</div>
+                      <div class="rw-kpi-value" style={{ color: 'var(--app-clr-mistake)' }}>
+                        {analyzeStats.evLossBb} bb
+                      </div>
                     </div>
                   </div>
                   <div class="rw-grade-bar" aria-label="牌谱评分分布">
-                    <span style="width:23%;background:var(--app-clr-best_move)" />
-                    <span style="width:28%;background:var(--app-clr-correct_move)" />
-                    <span style="width:15%;background:var(--app-clr-inaccuracy)" />
-                    <span style="width:19%;background:var(--app-clr-mistake)" />
-                    <span style="width:15%;background:var(--app-clr-blunder)" />
+                    <span style={{ width: `${analyzeStats.gradeBars.best}%`, background: 'var(--app-clr-best_move)' }} />
+                    <span style={{ width: `${analyzeStats.gradeBars.correct}%`, background: 'var(--app-clr-correct_move)' }} />
+                    <span style={{ width: `${analyzeStats.gradeBars.inaccuracy}%`, background: 'var(--app-clr-inaccuracy)' }} />
+                    <span style={{ width: `${analyzeStats.gradeBars.mistake}%`, background: 'var(--app-clr-mistake)' }} />
+                    <span style={{ width: `${analyzeStats.gradeBars.blunder}%`, background: 'var(--app-clr-blunder)' }} />
                   </div>
-                  <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--palette-text-secondary)">
-                    <span>总盲注数 -2.5 bb</span>
-                    <span>频率差异 69.0%</span>
+                  <div class="flex justify-between text-[11px] text-text-secondary tabular-nums">
+                    <span>EV损失/100手 {analyzeStats.avgEvLossPer100HandsBb} bb</span>
+                    <span>频率差异 {analyzeStats.freqDiffPct}%</span>
                   </div>
                 </a>
               </div>
 
               {/* News & Video Strategy Feed */}
-              <div class="rw-surface" style="padding:16px;display:flex;flex-direction:column;gap:14px">
-                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px">
-                  <div style="display:flex;gap:4px">
+              <div class="rw-surface flex flex-col gap-3.5 p-4">
+                <div class="flex flex-wrap items-center justify-between gap-2.5">
+                  <div class="flex gap-1">
                     {(['所有', '视频', '公告', '文章'] as const).map((tab) => (
                       <button
                         key={tab}
@@ -208,13 +535,12 @@ export const DashboardView = clientEntry(
                       </button>
                     ))}
                   </div>
-                  <div style="display:flex;align-items:center;gap:4px;font-size:12px">
+                  <div class="flex items-center gap-1 text-[12px]">
                     {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
                       <button
                         key={p}
                         type="button"
-                        class="rw-toggle-btn"
-                        style="height:26px;min-width:26px;padding:0 8px"
+                        class="rw-toggle-btn h-[26px] min-w-[26px] px-2"
                         aria-pressed={page === p}
                         mix={on('click', () => {
                           feedPage = p
@@ -224,25 +550,25 @@ export const DashboardView = clientEntry(
                         {p}
                       </button>
                     ))}
-                    <span style="color:var(--palette-text-secondary);padding:0 4px">… 45</span>
+                    <span class="px-1 text-text-secondary">… 45</span>
                   </div>
                 </div>
 
-                <div style="display:flex;flex-direction:column;gap:10px">
+                <div class="flex flex-col gap-2.5">
                   {slice.map((item) => (
-                    <a key={item.title} href={routeHref('study', 'coaching')} class="rw-feed-card">
-                      <img src={item.img} alt={item.title} class="rw-feed-thumb" />
-                      <div style="display:flex;flex-direction:column;justify-content:space-between;gap:6px;min-width:0">
+                    <a
+                      key={item.title}
+                      href={routeHref('study', 'coaching')}
+                      class="rw-feed-card grid grid-cols-1 gap-3.5 rounded-md border border-white/[0.06] bg-paper-elevation2 p-2.5 transition hover:bg-paper-elevation4 sm:grid-cols-[190px_minmax(0,1fr)]"
+                    >
+                      <img src={item.img} alt={item.title} class="rw-feed-thumb h-[108px] w-full rounded-sm object-cover sm:w-[190px]" />
+                      <div class="flex min-w-0 flex-col justify-between gap-1.5">
                         <div>
-                          <div style="font-weight:600;font-size:14px;line-height:1.35">{item.title}</div>
-                          <p style="font-size:12px;color:var(--palette-text-secondary);margin-top:4px;line-height:1.45">
-                            {item.excerpt}
-                          </p>
+                          <div class="text-[14px] leading-snug font-semibold text-text-primary">{item.title}</div>
+                          <p class="mt-1 text-[12px] leading-relaxed text-text-secondary">{item.excerpt}</p>
                         </div>
-                        <div style="display:flex;align-items:center;gap:10px;font-size:11px;color:var(--palette-text-secondary)">
-                          <span style="padding:2px 8px;border-radius:4px;background:var(--palette-paper-elevation5);color:var(--palette-text-primary)">
-                            {item.kind}
-                          </span>
+                        <div class="flex items-center gap-2.5 text-[11px] text-text-secondary">
+                          <span class="rounded-xs bg-paper-elevation5 px-2 py-0.5 text-text-primary">{item.kind}</span>
                           <span>{item.date}</span>
                         </div>
                       </div>
@@ -253,31 +579,39 @@ export const DashboardView = clientEntry(
             </div>
 
             {/* Right Sidebar Cards */}
-            <aside class="rw-dash-aside" aria-label="推荐活动与学习资源">
+            <aside class="rw-dash-aside flex min-w-0 flex-col gap-4" aria-label="推荐活动与学习资源">
 
-              <div class="rw-surface" style="padding:16px;display:flex;flex-direction:column;gap:8px">
-                <div style="font-size:11px;color:var(--clr-blue);font-weight:600">词汇表 · Glossary</div>
-                <div style="font-weight:600;font-size:14px">OVERBET</div>
-                <p style="font-size:12px;color:var(--palette-text-secondary)">
+              <div class="rw-surface flex flex-col gap-2 p-4">
+                <div class="text-[11px] font-semibold text-info-main">词汇表 · Glossary</div>
+                <div class="text-[14px] font-semibold text-text-primary">OVERBET</div>
+                <p class="text-[12px] text-text-secondary">
                   Any bet made postflop that is larger than the size of the pot.
                 </p>
               </div>
 
-              <div class="rw-surface" style="padding:16px;display:flex;flex-direction:column;gap:12px">
-                <div style="font-weight:600;font-size:14px">Resources</div>
-                <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;font-size:12px">
-                  <a href={routeHref('tools')} class="rw-surface-2" style="padding:8px 10px">Poker Math / Tools</a>
-                  <a href={routeHref('study', 'coaching')} class="rw-surface-2" style="padding:8px 10px">加入 Discord</a>
-                  <a href={routeHref('study', 'plans')} class="rw-surface-2" style="padding:8px 10px">帮助中心 / Plans</a>
+              <div class="rw-surface flex flex-col gap-3 p-4">
+                <div class="text-[14px] font-semibold text-text-primary">Resources</div>
+                <div class="grid grid-cols-2 gap-2 text-[12px]">
+                  <a href={routeHref('tools')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
+                    Poker Math / Tools
+                  </a>
+                  <a href={routeHref('study', 'coaching')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
+                    加入 Discord
+                  </a>
+                  <a href={routeHref('study', 'plans')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
+                    帮助中心 / Plans
+                  </a>
                 </div>
-                <div style="font-size:11px;color:var(--palette-text-secondary)">Follow us · YouTube · X · Instagram · Twitch · Bilibili</div>
+                <div class="text-[11px] text-text-secondary">Follow us · YouTube · X · Instagram · Twitch · Bilibili</div>
               </div>
             </aside>
           </div>
 
+          {/* Full Customize Dashboard Modal (11 Selected + 9 Available Tiles + Drag/Button Reorder + PUT /account/settings/) */}
           <dialog
             class="rw-dialog"
-            aria-label="自定义仪表盘"
+            data-tst="dashboard-settings-dialog"
+            aria-label={tr('dash.editModalTitle')}
             mix={[
               ref((el) => {
                 editDialog = el
@@ -287,57 +621,150 @@ export const DashboardView = clientEntry(
               }),
             ]}
           >
-            <div style="width:min(28rem,92vw);padding:16px;display:grid;gap:12px">
-              <div style="display:flex;align-items:center;justify-content:space-between">
+            <div class="flex w-[min(660px,94vw)] flex-col gap-4 p-5">
+              <div class="flex items-start justify-between gap-4">
                 <div>
-                  <h2 style="font-size:18px;font-weight:600">自定义仪表盘</h2>
-                  <p style="font-size:12px;color:var(--palette-text-secondary);margin-top:2px">
-                    选择首页显示的快捷方式，点击确认后生效（持久化与拖拽排序待接入）。
+                  <h2 class="font-heading text-[18px] font-semibold text-text-primary">{tr('dash.editModalTitle')}</h2>
+                  <p class="mt-0.5 text-[12px] text-text-secondary">
+                    拖拽或使用上下按钮调整首页磁贴顺序，也可从下方可选库增删直达功能，确认后同步到当前账户。
                   </p>
                 </div>
-                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => editDialog?.close())}>
-                  <WorkbenchIcon name="close" />
+                <button
+                  type="button"
+                  class="rw-icon-btn"
+                  aria-label="关闭"
+                  mix={on('click', () => editDialog?.close())}
+                >
+                  <WorkbenchIcon name="close" class="h-5 w-5" />
                 </button>
               </div>
-              <div style="display:flex;flex-direction:column;gap:4px;max-height:44vh;overflow-y:auto">
-                {shortcuts.map((tile) => (
-                  <label
-                    key={tile.id}
-                    class="rw-surface-2"
-                    style="padding:6px 8px;display:flex;flex-direction:row-reverse;align-items:center;justify-content:flex-end;gap:8px;cursor:pointer"
-                  >
-                    <span style="font-size:13px;font-weight:500">{tile.title}</span>
-                    <input
-                      type="checkbox"
-                      checked={tile.enabled}
-                      mix={on('change', (e) => {
-                        tile.enabled = e.currentTarget.checked
-                        note = '已更新首页显示快捷方式预览。'
-                        void handle.update()
-                      })}
-                    />
-                  </label>
-                ))}
+
+              {/* Selected Tiles (Draggable & Reorderable) */}
+              <div class="flex flex-col gap-2">
+                <div class="flex items-center justify-between text-[12px] font-semibold text-text-secondary">
+                  <span>已选中快捷方式 ({draftSelectedTiles.length})</span>
+                  <span>拖拽排序或点击 ↑ / ↓</span>
+                </div>
+                <div class="grid max-h-[220px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                  {draftSelectedTiles.map((tile, idx) => (
+                    <div
+                      key={tile.id}
+                      data-tst={`dashboard-settings-selected:${tile.id}`}
+                      draggable
+                      class="rw-surface-2 flex items-center justify-between gap-2 px-2.5 py-2 transition hover:border-primary-main/40"
+                      mix={[
+                        on('dragstart', () => {
+                          draggingId = tile.id
+                        }),
+                        on('dragover', (e) => {
+                          e.preventDefault()
+                        }),
+                        on('drop', (e) => {
+                          e.preventDefault()
+                          reorderDraftDrop(tile.id)
+                        }),
+                      ]}
+                    >
+                      <div class="flex min-w-0 items-center gap-2">
+                        <span class="cursor-grab text-[12px] text-text-secondary" aria-hidden="true">
+                          ⋮⋮
+                        </span>
+                        <span class="truncate text-[13px] font-medium text-text-primary">{tile.title}</span>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-1">
+                        <button
+                          type="button"
+                          class="rounded-xs bg-white/5 px-1.5 py-0.5 text-[11px] text-text-secondary hover:bg-white/15 hover:text-text-primary"
+                          aria-label={`上移 ${tile.title}`}
+                          disabled={idx === 0}
+                          mix={on('click', () => moveDraftTile(tile.id, -1))}
+                        >
+                          ↑
+                        </button>
+                        <button
+                          type="button"
+                          class="rounded-xs bg-white/5 px-1.5 py-0.5 text-[11px] text-text-secondary hover:bg-white/15 hover:text-text-primary"
+                          aria-label={`下移 ${tile.title}`}
+                          disabled={idx === draftSelectedTiles.length - 1}
+                          mix={on('click', () => moveDraftTile(tile.id, 1))}
+                        >
+                          ↓
+                        </button>
+                        <button
+                          type="button"
+                          class="rounded-xs bg-error-main/15 px-1.5 py-0.5 text-[11px] text-error-light hover:bg-error-main/25"
+                          aria-label={`移除 ${tile.title}`}
+                          mix={on('click', () => removeDraftTile(tile.id))}
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
+
+              {/* Available Tiles Pool (9 Extra Tiles) */}
+              <div class="flex flex-col gap-2">
+                <div class="text-[12px] font-semibold text-text-secondary">
+                  可添加的快捷方式 ({availableTiles.length})
+                </div>
+                {availableTiles.length > 0 ? (
+                  <div class="grid max-h-[160px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
+                    {availableTiles.map((tile) => (
+                      <button
+                        key={tile.id}
+                        type="button"
+                        data-tst={`dashboard-settings-available:${tile.id}`}
+                        class="rw-surface-2 flex items-center justify-between gap-2 px-2.5 py-2 text-left transition hover:border-primary-main/50 hover:bg-paper-elevation4"
+                        mix={on('click', () => addDraftTile(tile.id))}
+                      >
+                        <div class="min-w-0">
+                          <div class="truncate text-[13px] font-medium text-text-primary">{tile.title}</div>
+                          <div class="truncate text-[11px] text-text-secondary">{tile.subTitle}</div>
+                        </div>
+                        <span class="shrink-0 rounded-xs bg-primary-main/15 px-2 py-0.5 text-[11px] font-semibold text-primary-main">
+                          + 添加
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <p class="rounded-sm bg-paper-elevation3 px-3 py-2 text-[12px] text-text-secondary">
+                    全部 20 个快捷方式均已添加到首页。
+                  </p>
+                )}
+              </div>
+
               {note ? (
-                <p role="status" style="font-size:12px;color:var(--palette-primary-main)">
+                <p role="status" class="text-[12px] text-primary-main">
                   {note}
                 </p>
               ) : null}
-              <div style="display:flex;justify-content:space-between;align-items:center">
+
+              <div class="flex items-center justify-between pt-1">
                 <button
                   type="button"
                   class="rw-btn rw-btn-md rw-btn-outline"
+                  data-tst="dashboard-reset-default"
                   mix={on('click', () => {
-                    shortcuts = DEFAULT_SHORTCUTS.map((s) => ({ ...s }))
-                    note = '已恢复到默认快捷方式。'
+                    draftSelectedIds = [...DEFAULT_SELECTED_TILE_IDS]
+                    note = '已恢复到默认 11 个快捷方式，点击确认后生效。'
                     void handle.update()
                   })}
                 >
-                  恢复到默认
+                  {tr('dash.resetDefault')}
                 </button>
-                <button type="button" class="rw-btn rw-btn-md rw-btn-primary" mix={on('click', () => editDialog?.close())}>
-                  确认
+                <button
+                  type="button"
+                  class="rw-btn rw-btn-md rw-btn-primary"
+                  data-tst="dashboard-settings-confirm"
+                  disabled={savingTiles}
+                  mix={on('click', () => {
+                    void confirmShortcuts()
+                  })}
+                >
+                  {savingTiles ? '保存中…' : tr('dash.confirm')}
                 </button>
               </div>
             </div>

@@ -125,7 +125,8 @@ test('upload drawer styles fit cleanly inside viewport in shell.css',async()=>{
   const css=await Bun.file(new URL('../app/ui/public/styles/shell.css',import.meta.url)).text();
   expect(css).toContain('dialog.rw-drawer');
   const navTsx=await Bun.file(new URL('../app/ui/public/navigation.tsx',import.meta.url)).text();
-  expect(navTsx).toContain('aria-label="上传手牌历史"');
+  expect(navTsx).toContain('id="uploads-onboarding-anchor"');
+  expect(navTsx).toContain('upload-file-input');
 });
 
 test('replacement files prevent parsing older text until a new source is ready',async()=>{
@@ -416,7 +417,10 @@ test('file dialog and drag-drop accept an ordered, atomic batch without silently
   expect(ui.currentInput()).toEqual({text:original});
 });
 
-test('global upload drawer documents HH formats and TODO import integration',async()=>{
+test('global upload drawer documents HH formats and real /hand-history/upload/ integration',async()=>{
   const markup=await Bun.file(new URL('../app/ui/public/navigation.tsx',import.meta.url)).text();
-  expect(markup).toContain('拖放或粘贴您的手牌历史');
+  const i18n=await Bun.file(new URL('../app/ui/public/i18n.ts',import.meta.url)).text();
+  expect(i18n).toContain('拖放或粘贴您的手牌历史');
+  expect(markup).toContain('routes.workbenchApi.hhUpload');
+  expect(markup).toContain('workbench:hh-uploaded');
 });

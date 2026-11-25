@@ -1,0 +1,455 @@
+/** @jsxImportSource remix/component */
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { RemixNode } from 'remix/component'
+import { renderToStream } from 'remix/component/server'
+
+import { ALL_SHORTCUT_TILES, DEFAULT_SELECTED_TILE_IDS, DashboardView } from '../app/actions/public/dashboard-view.tsx'
+import { UserPage } from '../app/actions/user/public/user-view.tsx'
+import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
+import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
+import { createAppRouter } from '../app/router.ts'
+import {
+  APPEARANCE_CHANGE_EVENT,
+  APPEARANCE_PRESETS,
+  APPEARANCE_STORAGE_KEY,
+  applyAppearancePrefs,
+  applyPresetToPrefs,
+  createDefaultAppearancePrefs,
+  formatBetValue,
+  formatEvValue,
+  getPreferredSeat,
+} from '../app/ui/public/appearance-engine.ts'
+import {
+  HOTKEY_TRIGGER_EVENT,
+  HOTKEYS_STORAGE_KEY,
+  createDefaultHotkeysPrefs,
+  installGlobalHotkeys,
+  matchHotkeyEvent,
+  resetHotkeysToDefault,
+  updateHotkeyBinding,
+} from '../app/ui/public/hotkeys-engine.ts'
+import {
+  DICTIONARIES,
+  LANG_CHANGE_EVENT,
+  LOCALE_STORAGE_KEY,
+  SUPPORTED_LANGUAGES,
+  setLocale,
+  t,
+} from '../app/ui/public/i18n.ts'
+import { WorkbenchNavigation, megaMenus } from '../app/ui/public/navigation.tsx'
+
+const resolveClientEntry = async (id: string, component: { name: string }) => ({
+  href: id.includes('navigation') ? '/assets/app/ui/public/navigation.tsx' : '/test/client.js',
+  exportName: component.name,
+  importMap: { imports: {} },
+  preloads: [],
+})
+
+async function renderHtml(node: RemixNode): Promise<string> {
+  return await new Response(renderToStream(node, { resolveClientEntry })).text()
+}
+
+function withIsolatedApp(run: (app: ReturnType<typeof createAppRouter>) => Promise<void>) {
+  const dir = mkdtempSync(join(tmpdir(), 'rw-ui-shell-'))
+  const gtoPath = join(dir, 'gto.sqlite')
+  const wbPath = join(dir, 'wb.sqlite')
+  const gto = openGtoLibrarySqlite(gtoPath, { readonly: false })
+  gto.sqlite.close()
+
+  const storage = createDrizzleStorageContext({
+    workbenchDbPath: wbPath,
+    gtoDbPath: gtoPath,
+    readonlyGto: true,
+    seedDefaults: true,
+  })
+  const app = createAppRouter({ storage })
+  return run(app).finally(() => {
+    storage.close()
+    Bun.gc(true)
+    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+  })
+}
+
+function installDomGlobals() {
+  const store = new Map<string, string>()
+  const cssProps = new Map<string, string>()
+  const attrs = new Map<string, string>()
+  const dispatched: Array<{ type: string; detail: unknown }> = []
+  const listeners = new Map<string, Set<EventListener>>()
+  const fetchCalls: Array<{ url: string; method: string; body: string }> = []
+
+  const prevWindow = (globalThis as Record<string, unknown>).window
+  const prevDoc = (globalThis as Record<string, unknown>).document
+  const prevFetch = globalThis.fetch
+
+  const doc = {
+    documentElement: {
+      lang: 'zh-CN',
+      style: {
+        colorScheme: 'dark',
+        setProperty: (k: string, v: string) => cssProps.set(k, v),
+        removeProperty: (k: string) => cssProps.delete(k),
+      },
+      setAttribute: (k: string, v: string) => attrs.set(k, v),
+    },
+    body: {
+      dataset: { initialPage: 'study', focusMode: 'false' } as Record<string, string>,
+    },
+    addEventListener: (type: string, cb: EventListener) => {
+      if (!listeners.has(type)) listeners.set(type, new Set())
+      listeners.get(type)!.add(cb)
+    },
+    removeEventListener: (type: string, cb: EventListener) => {
+      listeners.get(type)?.delete(cb)
+    },
+    querySelectorAll: () => [],
+  }
+
+  const win = {
+    location: { pathname: '/study/study' },
+    localStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => store.set(k, v),
+    },
+    dispatchEvent: (ev: Event) => {
+      const ce = ev as CustomEvent
+      dispatched.push({ type: ev.type, detail: ce.detail })
+      return true
+    },
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }
+
+  ;(globalThis as Record<string, unknown>).document = doc
+  ;(globalThis as Record<string, unknown>).window = win
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    fetchCalls.push({
+      url: String(input),
+      method: init?.method ?? 'GET',
+      body: typeof init?.body === 'string' ? init.body : '',
+    })
+    return new Response(JSON.stringify({ ok: true }), { status: 200 })
+  }) as unknown as typeof fetch
+
+  return {
+    store,
+    cssProps,
+    attrs,
+    dispatched,
+    listeners,
+    fetchCalls,
+    doc,
+    restore() {
+      ;(globalThis as Record<string, unknown>).window = prevWindow
+      ;(globalThis as Record<string, unknown>).document = prevDoc
+      globalThis.fetch = prevFetch
+    },
+  }
+}
+
+describe('Appearance, Hotkeys & i18n Engines', () => {
+  test('Appearance Engine defines all 11 presets, 19 color slots, 2/4 deck toggle, shadows, seats & units', () => {
+    expect(APPEARANCE_PRESETS.map((p) => p.name)).toEqual([
+      'Custom',
+      'Default',
+      'Aqua',
+      'Toxic',
+      'Lego',
+      'Dark',
+      'Minimalist',
+      'Forest',
+      'Late Night',
+      'Vibes',
+      'Safari',
+    ])
+
+    const env = installDomGlobals()
+    try {
+      let prefs = applyPresetToPrefs(createDefaultAppearancePrefs(), 'aqua')
+      prefs = {
+        ...prefs,
+        deckColors: 2,
+        cardTheme: 'blank',
+        textShadow: 'outlined',
+        showMatrixNumbers: false,
+        displayBetAs: 'bb+pot%',
+        displayEvAs: 'pct',
+        actionsGrouping: '4',
+        preferredSeat: { ...prefs.preferredSeat, 6: 3 },
+      }
+
+      const applied = applyAppearancePrefs(prefs)
+      expect(applied.preset).toBe('aqua')
+      expect(applied.deckColors).toBe(2)
+      expect(env.attrs.get('data-deck-colors')).toBe('2')
+      expect(env.attrs.get('data-card-theme')).toBe('blank')
+      expect(env.attrs.get('data-actions-grouping')).toBe('4')
+      // In 2-color deck, diamonds match hearts and clubs match spades
+      expect(env.cssProps.get('--clr-diamonds')).toBe(applied.colors.hearts)
+      expect(env.cssProps.get('--clr-clubs')).toBe(applied.colors.spades)
+      expect(env.cssProps.get('--clr-F')).toBe(applied.colors.fold)
+      expect(env.cssProps.get('--range-cell-text-shadow')).toContain('#000')
+      expect(env.store.has(APPEARANCE_STORAGE_KEY)).toBe(true)
+      expect(env.dispatched.some((d) => d.type === APPEARANCE_CHANGE_EVENT)).toBe(true)
+      expect(env.fetchCalls.some((c) => c.url === '/accounts/settings/' && c.method === 'PATCH')).toBe(true)
+
+      expect(getPreferredSeat(applied, 6)).toBe(3)
+      expect(formatBetValue(5, 10, 'bb+pot%')).toBe('5bb (50%)')
+      expect(formatEvValue(2.5, 10, 'pct')).toBe('+25.0%')
+    } finally {
+      env.restore()
+    }
+  })
+
+  test('Hotkeys Engine matches defaults, skips editable inputs, toggles focus mode, rebinds & resets', () => {
+    const defaults = createDefaultHotkeysPrefs()
+    expect(defaults.global.toggleUnits).toBe('Space')
+    expect(defaults.global.switchEvUnits).toBe('Shift+Space')
+    expect(defaults.global.focusMode).toBe('f')
+    expect(defaults.global.paintMode).toBe('b')
+    expect(defaults.global.resetHistory).toBe('j')
+    expect(defaults.global.openQuickSelect).toBe('g')
+    expect(defaults.global.toggleGrouping).toBe('s')
+    expect(defaults.rangeBuilder.undo).toBe('Control+z')
+    expect(defaults.rangeBuilder.redo).toBe('Control+y')
+    expect(defaults.practice.fold).toBe('1')
+    expect(defaults.practice.repeatHand).toBe('r')
+
+    // Skips editable input elements
+    expect(
+      matchHotkeyEvent(
+        {
+          key: 'f',
+          ctrlKey: false,
+          shiftKey: false,
+          altKey: false,
+          metaKey: false,
+          defaultPrevented: false,
+          target: { tagName: 'INPUT' } as unknown as EventTarget,
+        },
+        defaults,
+        'study',
+      ),
+    ).toBeNull()
+
+    // Matches Space on body in global scope
+    expect(
+      matchHotkeyEvent(
+        {
+          key: ' ',
+          ctrlKey: false,
+          shiftKey: false,
+          altKey: false,
+          metaKey: false,
+          defaultPrevented: false,
+          target: null,
+        },
+        defaults,
+        'study',
+      ),
+    ).toEqual({ category: 'global', action: 'toggleUnits', key: 'Space' })
+
+    const env = installDomGlobals()
+    try {
+      const controller = new AbortController()
+      installGlobalHotkeys(controller.signal)
+      const kdListeners = [...(env.listeners.get('keydown') ?? [])]
+      expect(kdListeners.length).toBe(1)
+
+      let prevented = false
+      kdListeners[0]!({
+        key: 'f',
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        metaKey: false,
+        defaultPrevented: false,
+        target: null,
+        preventDefault: () => {
+          prevented = true
+        },
+      } as unknown as KeyboardEvent)
+      expect(prevented).toBe(false)
+      expect(env.doc.body.dataset.focusMode).toBe('true')
+      expect(env.dispatched.some((d) => d.type === HOTKEY_TRIGGER_EVENT)).toBe(true)
+
+      const updated = updateHotkeyBinding('global', 'focusMode', 'Shift+F')
+      expect(updated.global.focusMode).toBe('Shift+F')
+      expect(env.store.has(HOTKEYS_STORAGE_KEY)).toBe(true)
+
+      const reset = resetHotkeysToDefault()
+      expect(reset.global.focusMode).toBe('f')
+      controller.abort()
+    } finally {
+      env.restore()
+    }
+  })
+
+  test('i18n supports all 18 River Workbench languages with Experimental badges and live setLocale()', async () => {
+    expect(SUPPORTED_LANGUAGES.length).toBe(18)
+    expect(SUPPORTED_LANGUAGES.filter((l) => l.experimental).length).toBeGreaterThan(0)
+    expect(DICTIONARIES.zh['dash.practiceStats']).toBe('练习模式数据')
+    expect(DICTIONARIES.en['dash.practiceStats']).toBe('Practice Stats')
+
+    const env = installDomGlobals()
+    try {
+      await setLocale('en')
+      expect(t('nav.play')).toBe('Play')
+      expect(env.store.get(LOCALE_STORAGE_KEY)).toBe('en')
+      expect(env.doc.documentElement.lang).toBe('en')
+      expect(env.dispatched.some((d) => d.type === LANG_CHANGE_EVENT)).toBe(true)
+      expect(env.fetchCalls.some((c) => c.url === '/accounts/settings/' && c.body.includes('"en"'))).toBe(true)
+
+      // Restore zh for subsequent SSR checks
+      await setLocale('zh', { persistRemote: false })
+      expect(t('nav.play')).toBe('游戏')
+    } finally {
+      env.restore()
+    }
+  })
+})
+
+describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => {
+  test('Navigation shell renders enabled btn-logout, upload drawer inputs, and promo code modal', async () => {
+    const html = await renderHtml(<WorkbenchNavigation page="dashboard" />)
+    expect(html).toContain('<header class="rw-topbar')
+    expect(html).toContain('data-tst="btn-logout"')
+    expect(html).not.toMatch(/data-tst="btn-logout"[^>]*disabled/)
+    expect(html).toContain('data-tst="upload-file-input"')
+    expect(html).toContain('data-tst="upload-folder-input"')
+    expect(html).toContain('data-tst="promo-code-input"')
+    expect(megaMenus.study.rows.map((r) => r.tst)).toContain('study-menu-link-StudySolutions')
+    expect(megaMenus.practice.rows.map((r) => r.tst)).toContain('practice-menu-link-PracticeTrainer')
+    expect(megaMenus.analyze.rows.map((r) => r.tst)).toContain('analyze-menu-link-AnalyzeHandsV4')
+  })
+
+  test('Dashboard renders 11 default tiles + all 9 extra tiles inside edit modal with preserved identifiers', async () => {
+    expect(ALL_SHORTCUT_TILES.length).toBe(20)
+    expect(DEFAULT_SELECTED_TILE_IDS.length).toBe(11)
+
+    const html = await renderHtml(<DashboardView />)
+    expect(html).toContain('id="dashboard"')
+    expect(html).toContain('练习模式数据')
+    expect(html).toContain('分析数据')
+    expect(html).toContain('data-tst="dashboard-settings-dialog"')
+
+    for (const id of DEFAULT_SELECTED_TILE_IDS) {
+      expect(html).toContain(`data-tst="dashboard-settings-selected:${id}"`)
+    }
+    const extraIds = ALL_SHORTCUT_TILES.map((t) => t.id).filter((id) => !DEFAULT_SELECTED_TILE_IDS.includes(id))
+    expect(extraIds.length).toBe(9)
+    for (const id of extraIds) {
+      expect(html).toContain(`data-tst="dashboard-settings-available:${id}"`)
+    }
+  })
+
+  test('UserPage renders all 6 Appearance tabs, 5 Hotkey groups, 5-step Insider wizard, 18 Language cards, and /code', async () => {
+    const appearanceHtml = await renderHtml(<UserPage section="appearance" />)
+    for (const tabId of ['colors', 'trainer', 'cards', 'text', 'seat', 'other']) {
+      expect(appearanceHtml).toContain(`data-tst="appearance-tab-${tabId}"`)
+    }
+    expect(appearanceHtml).toContain('data-tst="color-picker-call"')
+    expect(appearanceHtml).toContain('data-tst="color-picker-cardBack"')
+
+    const hotkeysHtml = await renderHtml(<UserPage section="hotkeys" />)
+    for (const group of ['global', 'study', 'rangeBuilder', 'replayer', 'practice']) {
+      expect(hotkeysHtml).toContain(`data-tst="hotkey-group-${group}"`)
+    }
+    expect(hotkeysHtml).toContain('Reset to default')
+
+    const insiderHtml = await renderHtml(<UserPage section="insider" />)
+    for (const tst of [
+      'pokerFormats-nlhe_cash',
+      'pokerFormats-nlhe_mtt',
+      'pokerFormats-nlhe_sng',
+      'pokerFormats-plo_cash',
+      'pokerFormats-plo_mtt',
+      'pokerFormats-other',
+    ]) {
+      expect(insiderHtml).toContain(`data-tst="${tst}"`)
+    }
+    expect(insiderHtml).toContain('Step 1 of 5')
+
+    const langHtml = await renderHtml(<UserPage section="lang" />)
+    for (const lang of SUPPORTED_LANGUAGES) {
+      expect(langHtml).toContain(`data-tst="language-card-${lang.code}"`)
+    }
+    expect(langHtml).toContain('Experimental')
+
+    const codeHtml = await renderHtml(<UserPage section="code" />)
+    expect(codeHtml).toContain('data-tst="user-promo-code-input"')
+    expect(codeHtml).toContain('data-tst="user-promo-code-submit"')
+  })
+
+  test('Login route SSR & end-to-end multi-user session, dashboard shortcuts, and promo code APIs work', async () => {
+    await withIsolatedApp(async (app) => {
+      const loginRes = await app.fetch(new Request('http://127.0.0.1/login'))
+      expect(loginRes.status).toBe(200)
+      const loginHtml = await loginRes.text()
+      expect(loginHtml).toContain('data-tst="auth-login-page"')
+      expect(loginHtml).toContain('action="/auth/login/"')
+      expect(loginHtml).toContain('data-tst="btn-demo-login"')
+      expect(loginHtml).toContain('data-tst="btn-pro-login"')
+      expect(loginHtml).toContain('/assets/app/ui/public/navigation.tsx')
+
+      // Register & verify isolated session cookie
+      const regRes = await app.fetch(
+        new Request('http://127.0.0.1/auth/register/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'shelltest@workbench.local', displayName: 'ShellTester', password: 'password123' }),
+        }),
+      )
+      expect(regRes.status).toBe(201)
+      const setCookie = regRes.headers.get('set-cookie')?.split(';')[0] ?? ''
+      expect(setCookie).toContain('rw_session=')
+
+      // Save reordered dashboard tiles via PUT /account/settings/
+      const customOrder = ['PracticeTrainer', 'StudySolutions_lib', 'UserAppearance']
+      const putRes = await app.fetch(
+        new Request('http://127.0.0.1/account/settings/', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Cookie: setCookie },
+          body: JSON.stringify({ dashboardTiles: customOrder }),
+        }),
+      )
+      expect(putRes.status).toBe(200)
+
+      const shortcutsRes = await app.fetch(
+        new Request('http://127.0.0.1/poker/shortcuts/available-shortcuts/', {
+          headers: { Cookie: setCookie },
+        }),
+      )
+      expect((await shortcutsRes.json()).selected).toEqual(customOrder)
+
+      // Redeem promo code
+      const codeRes = await app.fetch(
+        new Request('http://127.0.0.1/payments/redeem-code/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: setCookie },
+          body: JSON.stringify({ code: 'WorkbenchIZARD2026' }),
+        }),
+      )
+      expect(codeRes.status).toBe(200)
+      const codeJson = (await codeRes.json()) as { user: { subscriptionTier: string; monthlyHandLimit: number } }
+      expect(codeJson.user.subscriptionTier).toBe('elite')
+      expect(codeJson.user.monthlyHandLimit).toBe(500000)
+
+      // Verify new browser assets are reachable under Remix asset boundary
+      for (const assetPath of [
+        '/assets/app/ui/public/appearance-engine.ts',
+        '/assets/app/ui/public/hotkeys-engine.ts',
+        '/assets/app/ui/public/i18n.ts',
+        '/assets/app/ui/public/navigation.tsx',
+        '/assets/app/actions/public/dashboard-view.tsx',
+        '/assets/app/actions/user/public/user-view.tsx',
+      ]) {
+        const assetRes = await app.fetch(new Request('http://127.0.0.1' + assetPath))
+        expect({ assetPath, status: assetRes.status }).toEqual({ assetPath, status: 200 })
+      }
+    })
+  })
+})
