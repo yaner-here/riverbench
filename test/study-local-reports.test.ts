@@ -1,4 +1,5 @@
 import {expect,test} from 'bun:test';
+import {classicStudyConfigChanges} from '../app/client/study/classic-config';
 import {localReportGroups,localReportRows,reportBoardTexture,localReportTextures,reportOrigin} from '../app/client/study/tree-study';
 
 const snapshots=[
@@ -48,9 +49,10 @@ test('report reopens the exact original settings and node without inferring them
 test('report row click uses the archived configuration, restores focus and refuses stale completions',async()=>{
   const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
   const helper=js.slice(js.indexOf('function applyArchivedStudy('),js.indexOf('function reportPane('));
-  const setup=new Function(`
-    let navEpoch=5,run=10,studyRoute='reports',reopenSequence=0,reopeningButton=null;
-    const study={};const defaults={board:'4h 5s 6d 7c 8h',lockFreq:39};
+  const setup=new Function('classicStudyConfigChanges','applied',`
+    let navEpoch=5,run=10,studyRoute='reports',reopenSequence=0,reopeningButton=null,savedStudyRevision=0;
+    const study={mode:'custom',config:applied,busy:false};let draft={...applied};const config=()=>draft;
+    const defaults={board:'4h 5s 6d 7c 8h',lockFreq:39};
     const fields=['board','pot','stack','bet','iterations','position','oop','ip','lock','lockFreq'];
     const solver={elements:Object.fromEntries(fields.map(k=>[k,{value:null}]))};
     const deferred=[],calls=[],focus=[],shownModes=[];
@@ -62,10 +64,12 @@ test('report row click uses the archived configuration, restores focus and refus
     const preset={};
     const $=s=>s==='#preset'?preset:{focus:()=>focus.push(s)};
     ${helper}
-    return {reopenReport, deferred,calls,focus,shownModes,study,solver,preset,navigate:()=>navEpoch++};
+    return {reopenReport, deferred,calls,focus,shownModes,study,solver,preset,navigate:()=>navEpoch++,
+      edit:pot=>{draft={...applied,pot};savedStudyRevision++;}};
   `);
+  const mount=()=>setup(classicStudyConfigChanges,exact);
   const makeButton=()=>({isConnected:true,setAttribute(){},removeAttribute(){},focus(){}});
-  const o=setup();
+  const o=mount();
   const old=o.reopenReport(reportOrigin(source,'ipAfterCheck'),makeButton(),{});
   const newCfg={...exact,stack:99};
   const next=o.reopenReport(reportOrigin({...source,key:JSON.stringify(newCfg)},'oop'),makeButton(),{});
@@ -81,10 +85,34 @@ test('report row click uses the archived configuration, restores focus and refus
   expect(o.calls).toEqual([['study','study'],solution]);
   expect(o.focus).toEqual(['#actionRail [aria-pressed="true"]']);
   expect(o.shownModes).toEqual(['custom']);
-  const cancelled=setup(),wait=cancelled.reopenReport(reportOrigin(source,'ipAfterCheck'),makeButton(),{});
+  const cancelled=mount(),wait=cancelled.reopenReport(reportOrigin(source,'ipAfterCheck'),makeButton(),{});
   cancelled.navigate();
   cancelled.deferred[0].resolve({nodes:[{id:'ipAfterCheck'}]});await wait;
   expect(cancelled.calls).toEqual([]);
+
+  const blocked=mount(), notice={textContent:''}, row=reportOrigin(source,'ipAfterCheck');
+  blocked.edit(24);
+  await blocked.reopenReport(row,makeButton(),notice);
+  expect(notice.textContent).toContain('未应用的自定义参数（底池）');
+  expect(blocked.deferred).toEqual([]);
+  expect(blocked.study.config).toBe(exact);
+  expect(blocked.calls).toEqual([]);
+  blocked.edit(exact.pot);
+  blocked.study.busy=true;
+  await blocked.reopenReport(row,makeButton(),notice);
+  expect(notice.textContent).toContain('正在计算');
+  expect(blocked.deferred).toEqual([]);
+  blocked.study.busy=false;
+  const inFlight=blocked.reopenReport(row,makeButton(),notice);
+  blocked.edit(30);
+  blocked.deferred[0].resolve({nodes:[{id:'ipAfterCheck'}]});await inFlight;
+  expect(notice.textContent).toContain('本次恢复已取消');
+  expect(blocked.calls).toEqual([]);
+  blocked.edit(exact.pot);
+  const retried=blocked.reopenReport(row,makeButton(),notice);
+  const retryResult={nodes:[{id:'ipAfterCheck'}]};
+  blocked.deferred[1].resolve(retryResult);await retried;
+  expect(blocked.calls).toEqual([['study','study'],retryResult]);
 });
 
 

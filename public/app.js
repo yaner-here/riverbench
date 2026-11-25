@@ -584,15 +584,27 @@ function applyArchivedStudy({cfg,mode,nodeId},solution){
   return loadStudy(solution);
 }
 async function reopenReport(origin,button,notice){
-  const nav=navEpoch, token=run, seq=++reopenSequence, {cfg,mode,nodeId,key}=origin;
-  const same=()=>seq===reopenSequence&&navEpoch===nav&&run===token&&studyRoute==='reports'&&button.isConnected;
+  if(study.mode==='custom'){
+    if(study.busy){notice.textContent='Study 正在计算自定义局面。请等计算完成后再打开原局面。';return;}
+    const draft=classicStudyConfigChanges(study.mode,study.config,config);
+    if(!study.config||draft.length){
+      notice.textContent='Study 有未应用的自定义参数'+(draft.length?'（'+draft.join('、')+'）':'')+'。请先返回研究处理草稿，再打开原局面。';
+      return;
+    }
+  }
+  const nav=navEpoch, token=run, revision=savedStudyRevision, seq=++reopenSequence, {cfg,nodeId,key}=origin;
+  const stillHere=()=>seq===reopenSequence&&navEpoch===nav&&studyRoute==='reports'&&button.isConnected;
+  const same=()=>stillHere()&&run===token&&savedStudyRevision===revision;
   reopeningButton?.removeAttribute('aria-disabled');
   reopeningButton=button;
   button.setAttribute('aria-disabled','true');
   notice.textContent='正在恢复原局面…';
   try{
     const solution=cache.get(key)??await api(cfg.street==='river'?'solve':'study',cfg);
-    if(!same())return;
+    if(!same()){
+      if(stillHere())notice.textContent='研究状态已变化，本次恢复已取消；草稿未被覆盖。';
+      return;
+    }
     if(!solution?.nodes?.some(n=>n.id===nodeId))throw Error('当前求解版本没有原决策节点。');
     page('study','study');
     await applyArchivedStudy(origin,solution);
@@ -604,7 +616,7 @@ async function reopenReport(origin,button,notice){
       button.removeAttribute('aria-disabled');
       notice.textContent='无法恢复原局面：'+err.message;
       button.focus();
-    }
+    }else if(stillHere())notice.textContent='研究状态已变化，本次恢复已取消；草稿未被覆盖。';
   }finally{if(reopeningButton===button){button.removeAttribute('aria-disabled');reopeningButton=null;}}
 }
 
