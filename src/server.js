@@ -11,6 +11,12 @@ import {studyStreet} from './street.js';
 import {analyzeHistory,analyzerSample} from './analyzer.js';
 import {createSolveCache} from './solve-cache.ts';
 const root=join(import.meta.dir,'../public');
+const legacyClientAssets=new Set([
+  'guide-content.ts','practice/practice.js','settings-hotkeys.ts',
+  'analyze/analysis-stats.js','analyze/hand-replay.ts','analyze/analysis-uploads.ts','analyze/review-notes.js',
+  'study/flop-study.ts','study/tree-study.ts','study/turn-study.js','study/study-table.js',
+  'study/classic-config.ts','study/saved-config.ts','study/compare-ev.ts',
+].map(path=>'/assets/app/client/'+path));
 const cached=createSolveCache(process.env.GTO_DB||join(import.meta.dir,'../research.sqlite'));
 const json=(obj,n=200)=>Response.json(obj,{status:n,headers:{'Cache-Control':'no-store'}});
 const portArg=process.argv.indexOf('--port');
@@ -45,7 +51,7 @@ const server=Bun.serve({
     if(req.method!=='GET'&&req.method!=='HEAD')return json({error:'不支持此请求方式。'},405);
     if(pathname==='/api/analyze-sample')return json(analyzerSample);
     if(pathname==='/api/health')return json({ok:true,solver:version,treeSolver:treeVersion,turnSolver:turnVersion,local:true});
-    if(pathname.startsWith('/assets/app/client/'))return (await assets.fetch(req))??new Response('Not Found',{status:404});
+    if(legacyClientAssets.has(pathname))return (await assets.fetch(req))??new Response('Not Found',{status:404});
     const file=pathname==='/'?'index.html':pathname==='/poker.js'?'../src/poker.js':pathname==='/history.js'?'../src/history.js':/^\/[a-zA-Z0-9._-]+$/.test(pathname)?pathname.slice(1):null;
     if(!file||!existsSync(join(root,file)))return new Response('Not Found',{status:404});
     const body=Bun.file(join(root,file));
