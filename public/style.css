@@ -555,6 +555,9 @@
 #analyze[data-stats-view] .analysis-hands-filter-label{display:block;margin:0 4px 0 0}
 #analysisSavedPanel{margin-block:8px 12px;padding:10px;border:1px solid var(--edge);border-radius:7px;min-width:0}
 #analysisSavedPanel h3{margin:0 0 8px}
+#analysisManageFilter{margin-block:8px;padding:8px 10px;border:1px solid var(--edge);border-radius:6px;overflow-wrap:anywhere}
+#analysisManageFilter p{margin:0 0 6px}
+@media(max-width:600px){#analysisSavedPanel button{min-height:44px}}
 #analysisSavedPanel .toolbar{align-items:end}
 #analysisSavedPanel :is(label,input,select,button){max-width:100%;min-width:0}
 #analysisSavedPanel label{flex:0 1 220px;margin:0}

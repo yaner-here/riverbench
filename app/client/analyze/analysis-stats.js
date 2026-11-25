@@ -214,6 +214,21 @@ export function createAnalysisStats(storage){
       write(profiles,name);
       return {...profiles.get(name)};
     },
+    rename(from,raw){
+      if(!profiles.has(from))throw Error('请先选择已保存的筛选。');
+      const name=cleanName(raw);
+      if(!name)throw Error('请输入新筛选名称。');
+      if(name===from)return from;
+      if(profiles.has(name))throw Error('已有同名筛选；未覆盖任何内容。');
+      const next=new Map([...profiles].map(([key,filters])=>[key===from?name:key,filters]));
+      write(next,activeName===from?name:activeName);
+      return name;
+    },
+    remove(name){
+      if(!profiles.has(name))throw Error('请先选择已保存的筛选。');
+      const next=new Map(profiles);next.delete(name);
+      write(next,activeName===name?'':activeName);
+    },
     clearActive(){if(activeName)write(profiles,'');},
   };
 }

@@ -160,13 +160,109 @@ test('choosing a saved Stats preset fills the exact name for updates without app
   const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
   const start=source.indexOf("$('#analysisSavedFilter').onchange=");
   const end=source.indexOf("$('#analysisSaveFilter').onclick=",start);
-  const fields={'#analysisSavedFilter':{value:'  exact 内部名 '},'#analysisFilterName':{value:'other'},'#analysisApplyFilter':{disabled:true}};
-  new Function('$',source.slice(start,end))(selector=>fields[selector]);
+  const fields={'#analysisSavedFilter':{value:'  exact 内部名 '},'#analysisFilterName':{value:'other'},
+    '#analysisApplyFilter':{disabled:true},'#analysisRenameFilter':{disabled:true},'#analysisDeleteFilter':{disabled:true}};
+  const helpers=source.slice(source.indexOf('function updateSavedAnalysisSelection'),source.indexOf('function closeSavedAnalysisEdit'));
+  new Function('$','let analysisSavedEdit=null;'+helpers+source.slice(start,end))(selector=>fields[selector]);
   fields['#analysisSavedFilter'].onchange();
   expect(fields['#analysisFilterName'].value).toBe('  exact 内部名 ');
   expect(fields['#analysisApplyFilter'].disabled).toBe(false);
+  expect(fields['#analysisRenameFilter'].disabled).toBe(false);
+  expect(fields['#analysisDeleteFilter'].disabled).toBe(false);
   fields['#analysisSavedFilter'].value='';
   fields['#analysisSavedFilter'].onchange();
   expect(fields['#analysisFilterName'].value).toBe('  exact 内部名 ');
   expect(fields['#analysisApplyFilter'].disabled).toBe(true);
+});
+
+test('saved filters can be renamed without replacing conditions or overwriting other presets',()=>{
+  const browser=storage(), state=createAnalysisStats(()=>browser);
+  state.save('Older',{analysisAction:'call',analysisPosition:'IP'});
+  state.save('Active',{analysisAction:'raise',analysisPosition:'OOP'});
+  expect(()=>state.rename('Older',' Active ')).toThrow(/同名/);
+  expect(state.rename('Older','Renamed older')).toBe('Renamed older');
+  expect(state.activeName()).toBe('Active');
+  expect(state.rename('Active',' Current ')).toBe('Current');
+  expect(state.names()).toEqual(['Renamed older','Current']);
+  const reopened=createAnalysisStats(()=>browser);
+  expect(reopened.activeName()).toBe('Current');
+  expect(reopened.active()).toMatchObject({analysisAction:'raise',analysisPosition:'OOP'});
+  expect(reopened.apply('Renamed older')).toMatchObject({analysisAction:'call',analysisPosition:'IP'});
+  expect(()=>reopened.apply('Older')).toThrow();
+});
+
+test('removing only the named preset frees capacity and clearing an active preset affects refresh, not live filters',()=>{
+  const browser=storage(), state=createAnalysisStats(()=>browser);
+  for(let i=0;i<30;i++)state.save('Preset '+i,{analysisPosition:'IP'});
+  expect(()=>state.save('Extra',{})).toThrow(/30/);
+  state.remove('Preset 0');
+  expect(createAnalysisStats(()=>browser).activeName()).toBe('Preset 29');
+  const runningFilters=state.apply('Preset 29');
+  state.remove('Preset 29');
+  expect(runningFilters.analysisPosition).toBe('IP');
+  expect(createAnalysisStats(()=>browser).active()).toBeNull();
+  expect(state.save('Extra',{})).toBe('Extra');
+  expect(createAnalysisStats(()=>browser).names()).toHaveLength(29);
+});
+
+test('failed storage writes do not lose a preset or change the persisted active selection',()=>{
+  const browser=storage();let blocked=false;
+  const state=createAnalysisStats(()=>({
+    getItem:browser.getItem,
+    setItem(...args){if(blocked)throw Error('blocked');browser.setItem(...args);},
+  }));
+  state.save('Keep',{analysisAction:'bet'});blocked=true;
+  expect(()=>state.rename('Keep','New')).toThrow('blocked');
+  expect(()=>state.remove('Keep')).toThrow('blocked');
+  expect(state.names()).toEqual(['Keep']);
+  expect(state.activeName()).toBe('Keep');
+  expect(createAnalysisStats(()=>browser).active()).toMatchObject({analysisAction:'bet'});
+});
+
+test('Analyze management handlers protect the exact preset across selector changes and failed validation',async()=>{
+  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const browser=storage(), presets=createAnalysisStats(()=>browser);
+  presets.save('Earlier',{analysisAction:'check'});presets.save('Selected',{analysisAction:'raise'});
+  const fields=new Map();let focus='',note='';
+  const $=selector=>{
+    if(!fields.has(selector))fields.set(selector,{
+      hidden:false,value:'',disabled:false,
+      focus:()=>{focus=selector;},select(){},
+      replaceChildren(...children){this.firstChild=children[0];},
+    });
+    return fields.get(selector);
+  };
+  $('#analysisSavedFilter').value='Selected';
+  $('#analysisFilterName').value='Selected';
+  const funcs=source.slice(source.indexOf('function updateSavedAnalysisOptions'),source.indexOf('function invalidateSavedAnalysis'));
+  const selection=source.slice(source.indexOf("$('#analysisSavedFilter').onchange="),source.indexOf("$('#analysisSaveFilter').onclick="));
+  const actions=source.slice(source.indexOf("$('#analysisRenameFilter').onclick="),source.indexOf('function analysisNotice'));
+  new Function('$','e','analysisSaved','status','let analysisSavedEdit=null;'+funcs+selection+actions)(
+    $,(_tag,text)=>({text}),presets,(_selector,text)=>{note=text;});
+  $('#analysisDeleteFilter').onclick();
+  expect(focus).toBe('#analysisCancelFilter');
+  expect(presets.names()).toEqual(['Earlier','Selected']);
+  $('#analysisSavedFilter').value='Earlier';
+  $('#analysisSavedFilter').onchange();
+  expect($('#analysisManageFilter').hidden).toBe(true);
+  $('#analysisConfirmFilter').onclick();
+  expect(presets.names()).toEqual(['Earlier','Selected']);
+  $('#analysisRenameFilter').onclick();
+  $('#analysisRenameFilterName').value='Selected';
+  $('#analysisConfirmFilter').onclick();
+  expect(note).toContain('同名');
+  expect($('#analysisManageFilter').hidden).toBe(false);
+  $('#analysisRenameFilterName').value='Renamed';
+  $('#analysisConfirmFilter').onclick();
+  expect(presets.names()).toEqual(['Renamed','Selected']);
+  expect(focus).toBe('#analysisSavedFilter');
+  $('#analysisDeleteFilter').onclick();
+  $('#analysisCancelFilter').onclick();
+  expect($('#analysisManageFilter').hidden).toBe(true);
+  expect(focus).toBe('#analysisDeleteFilter');
+  $('#analysisDeleteFilter').onclick();
+  $('#analysisConfirmFilter').onclick();
+  expect(presets.names()).toEqual(['Selected']);
+  expect($('#analysisSavedFilter').value).toBe('Selected');
+  expect(note).toContain('当前筛选条件和牌谱不变');
 });

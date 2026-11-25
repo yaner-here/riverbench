@@ -1106,6 +1106,7 @@ let analysisHandsSort=null;
 const importForm=$('#importForm');
 const filterFields=Object.keys(analysisFilterDefaults);
 const analysisSaved=createAnalysisStats(()=>localStorage);
+let analysisSavedEdit=null;
 const analysisReview=createAnalysisReviewQueue();
 function writeAnalysisFilters(values=analysisFilterDefaults){for(const field of filterFields)$('#'+field).value=values[field];}
 function readAnalysisFilters(){return Object.fromEntries(filterFields.map(field=>[field,$('#'+field).value]));}
@@ -1113,7 +1114,50 @@ function updateSavedAnalysisOptions(selected=''){
   const select=$('#analysisSavedFilter');
   select.replaceChildren(e('option','选择已保存的筛选'),...analysisSaved.names().map(name=>e('option',name)));
   select.firstChild.value='';
-  select.value=selected;$('#analysisApplyFilter').disabled=!select.value;
+  select.value=selected;updateSavedAnalysisSelection();
+}
+function updateSavedAnalysisSelection(){
+  const selected=$('#analysisSavedFilter').value;
+  for(const id of ['analysisApplyFilter','analysisRenameFilter','analysisDeleteFilter'])$('#'+id).disabled=!selected;
+  if(analysisSavedEdit&&analysisSavedEdit.name!==selected)closeSavedAnalysisEdit();
+}
+function closeSavedAnalysisEdit(restoreFocus=false){
+  const editing=analysisSavedEdit;
+  analysisSavedEdit=null;$('#analysisManageFilter').hidden=true;
+  if(editing&&restoreFocus){
+    const trigger=$(editing.kind==='rename'?'#analysisRenameFilter':'#analysisDeleteFilter');
+    (trigger.disabled?$('#analysisSavedFilter'):trigger).focus();
+  }
+}
+function openSavedAnalysisEdit(kind){
+  const name=$('#analysisSavedFilter').value;
+  if(!name)return;
+  analysisSavedEdit={kind,name};
+  const rename=kind==='rename';
+  $('#analysisManageFilterPrompt').textContent=rename?'重命名筛选「'+name+'」':'确认删除「'+name+'」？这不会更改当前筛选条件或删除牌谱。';
+  $('#analysisRenameFilterField').hidden=!rename;
+  const input=$('#analysisRenameFilterName'),confirm=$('#analysisConfirmFilter');
+  input.value=rename?name:'';confirm.textContent=rename?'保存名称':'确认删除';
+  $('#analysisManageFilter').hidden=false;status('#analysisSavedNote','');
+  // Focus the safe action for deletion so one repeated Enter cannot delete.
+  (rename?input:$('#analysisCancelFilter')).focus();
+  if(rename)input.select();
+}
+function confirmSavedAnalysisEdit(){
+  const editing=analysisSavedEdit;
+  if(!editing||editing.name!==$('#analysisSavedFilter').value)return;
+  try{
+    if(editing.kind==='rename'){
+      const name=analysisSaved.rename(editing.name,$('#analysisRenameFilterName').value);
+      closeSavedAnalysisEdit();updateSavedAnalysisOptions(name);$('#analysisFilterName').value=name;
+      status('#analysisSavedNote','筛选已重命名，原筛选条件不变。');
+    }else{
+      analysisSaved.remove(editing.name);closeSavedAnalysisEdit();updateSavedAnalysisOptions(analysisSaved.activeName());
+      if($('#analysisFilterName').value===editing.name)$('#analysisFilterName').value=analysisSaved.activeName();
+      status('#analysisSavedNote','本地筛选已删除。当前筛选条件和牌谱不变。');
+    }
+    $('#analysisSavedFilter').focus();
+  }catch(err){status('#analysisSavedNote',err.message||'无法更新已保存的筛选。',true);}
 }
 function invalidateSavedAnalysis(){
   analysis.group=null;clearAnalysisLink();
@@ -1201,20 +1245,32 @@ $('#analysisHandsSearch').oninput=()=>{
 };
 $('#analysisSavedFilter').onchange=()=>{
   const selected=$('#analysisSavedFilter').value;
-  $('#analysisApplyFilter').disabled=!selected;
+  updateSavedAnalysisSelection();
   if(selected)$('#analysisFilterName').value=selected;
 };
 $('#analysisSaveFilter').onclick=()=>{
   try{
     const name=analysisSaved.save($('#analysisFilterName').value,readAnalysisFilters());
-    clearAnalysisLink();updateSavedAnalysisOptions(name);status('#analysisSavedNote','筛选已保存；本浏览器不保存导入的牌谱。');renderAnalysis();
+    closeSavedAnalysisEdit();clearAnalysisLink();updateSavedAnalysisOptions(name);status('#analysisSavedNote','筛选已保存；本浏览器不保存导入的牌谱。');renderAnalysis();
   }catch(err){status('#analysisSavedNote',err.message||'无法保存到此浏览器。',true);}
 };
 $('#analysisApplyFilter').onclick=()=>{
   try{
     const values=analysisSaved.apply($('#analysisSavedFilter').value);
-    analysis.group=null;clearAnalysisLink();writeAnalysisFilters(values);status('#analysisSavedNote',analysis.data?'已用当前导入重新统计。':'筛选已选用；待导入后统计。');renderAnalysis();
+    closeSavedAnalysisEdit();analysis.group=null;clearAnalysisLink();writeAnalysisFilters(values);status('#analysisSavedNote',analysis.data?'已用当前导入重新统计。':'筛选已选用；待导入后统计。');renderAnalysis();
   }catch(err){status('#analysisSavedNote',err.message||'无法应用已保存的筛选。',true);}
+};
+$('#analysisRenameFilter').onclick=()=>openSavedAnalysisEdit('rename');
+$('#analysisDeleteFilter').onclick=()=>openSavedAnalysisEdit('delete');
+$('#analysisConfirmFilter').onclick=confirmSavedAnalysisEdit;
+$('#analysisCancelFilter').onclick=()=>{closeSavedAnalysisEdit(true);status('#analysisSavedNote','');};
+$('#analysisManageFilter').onkeydown=event=>{
+  if(event.isComposing)return;
+  if(event.key==='Escape'){
+    event.preventDefault();closeSavedAnalysisEdit(true);status('#analysisSavedNote','');
+  }else if(event.key==='Enter'&&event.target===$('#analysisRenameFilterName')){
+    event.preventDefault();confirmSavedAnalysisEdit();
+  }
 };
 function analysisNotice(text,bad=false){
   status('#analysisNote',text,bad);status('#analysisImportNote',text,bad);
@@ -1311,6 +1367,7 @@ function renderAnalysis(){
   $('.analysis-hands-filter-label').hidden=!!uploadStatus;
   if(onUploads||uploadStatus)setAnalysisFiltersOpen(false);
   $('#analysisSavedPanel').hidden=analysis.tab!=='stats';
+  if(analysis.tab!=='stats'&&analysisSavedEdit)closeSavedAnalysisEdit();
   const analysisFilters=readAnalysisFilters();
   const activeFilters=describeAnalysisFilters(analysisFilters);
   $('#toggleAnalysisFilters').textContent=activeFilters.length?`▧ 筛选（${activeFilters.length}）`:'▧ 筛选';
