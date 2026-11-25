@@ -502,6 +502,16 @@
 .study-week-less, .study-week-details[open] .study-week-more { display: none; }
 .study-week-details[open] .study-week-less { display: inline; }
 .study-week-status { color: var(--muted); margin-bottom: 0; }
+.study-week-quiz { margin-block: 8px 12px; border-block: 1px solid var(--edge); padding-block: 10px; }
+.study-week-quiz h4 { margin: 0 0 6px; }
+.study-week-holding { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.study-week-holding .cards { margin-block: 0; }
+.study-week-quiz .study-week-actions button { min-height: 44px; }
+.study-week-quiz button[aria-pressed=true] { border-color: var(--mint); box-shadow: inset 0 0 0 1px var(--mint); }
+.study-week-result { margin-top: 8px; padding: 8px; border: 1px solid var(--edge); border-radius: 4px; }
+.study-week-result p { margin: 5px 0; overflow-wrap: anywhere; }
+.study-week-status:empty { margin: 0; }
+.study-week-quiz .study-week-actions:not(:has(button:not([hidden]))) { display: none; }
 /* Study Coaching: only authored local reading, not a remote media player. */
 .study-coaching-modes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; max-width:950px; margin:0 auto 10px; }
 .study-coaching-modes button { min-height:36px; border-bottom:2px solid var(--edge); }

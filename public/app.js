@@ -1360,10 +1360,80 @@ function renderLocalPlans(pane){
   };
   redraw();
 }
+const spotAnswerKey='rw-v1-spot-answer';
+function appendLocalSpotQuiz(card,week,recipe,combo){
+  const promptId=['v1',week,recipe.board,combo].join('|');
+  const choices=['过牌','下注 '+recipe.bet+' BB'];
+  const validChoice=value=>value===0||value===1;
+  let submitted=null,selected=null,pending=false,revealed=false;
+  function readChoice(){
+    try{
+      const saved=JSON.parse(localStorage.getItem(spotAnswerKey));
+      if(saved?.prompt===promptId&&validChoice(saved.choice))return saved.choice;
+    }catch{}
+    return null;
+  }
+  submitted=selected=readChoice();
+  const quiz=e('section',null,'study-week-quiz'), title=e('h4','本周作答');
+  title.id='study-week-quiz-title';quiz.setAttribute('aria-labelledby',title.id);
+  const actions=flex('study-week-actions');actions.setAttribute('role','group');
+  actions.setAttribute('aria-label','选择本周行动');
+  const buttons=choices.map((action,i)=>btn(action,()=>{
+    if(submitted!==null)return;
+    selected=i;note.textContent='';redraw();
+  }));
+  actions.append(...buttons);
+  const note=e('p',null,'study-week-status');note.setAttribute('role','status');
+  const result=e('div',null,'study-week-result');result.hidden=true;
+  const commit=btn('提交本周选择',()=>{
+    if(submitted!==null||selected===null)return;
+    const earlier=readChoice();
+    if(earlier!==null){
+      submitted=selected=earlier;note.textContent='已保留此前在本机提交的选择。';redraw();reveal.focus();return;
+    }
+    if(!writeStudyProgress(spotAnswerKey,{prompt:promptId,choice:selected})){
+      note.textContent='无法保存本周选择。请检查浏览器的本地存储权限。';return;
+    }
+    submitted=selected;note.textContent='选择已在本机保存。';redraw();reveal.focus();
+  },'primary');
+  const reveal=btn('揭晓模型结果',async()=>{
+    if(submitted===null||pending||revealed)return;
+    pending=true;redraw();note.textContent='正在计算固定局面的本机河牌模型…';
+    try{
+      const solution=cache.get(JSON.stringify(recipe))??await api('solve',recipe);
+      if(!reveal.isConnected)return;
+      const root=solution?.nodes?.find(n=>n.id==='oop');
+      const hand=root?.hands?.find(h=>h.combo===combo);
+      if(root?.actions?.length!==2||root.actions[0]!=='过牌'||root.actions[1]!=='下注'||
+        !hand||!(hand.reach>0)||!Number.isFinite(hand.p)||hand.p<0||hand.p>1||
+        hand.ev?.length!==2||!Number.isFinite(hand.ev[0])||!Number.isFinite(hand.ev[1]))
+        throw Error('当前组合没有可核实的动作结果');
+      const details=choices.map((action,i)=>e('p',action+'：频率 '+pct(i===1?hand.p:1-hand.p)+' · EV '+bb(hand.ev[i])));
+      const loss=Math.max(...hand.ev)-hand.ev[submitted];
+      const heading=e('h4','模型揭晓');heading.tabIndex=-1;
+      result.replaceChildren(heading,...details,e('p','你的选择：'+choices[submitted]+' · 与模型最高动作 EV 相差 '+bb(loss)+'。'),
+        e('p','本机双人简化河牌 CFR · '+recipe.iterations+' 次迭代。频率可混合，不按单一正确答案或排名计分。','muted'));
+      result.hidden=false;revealed=true;note.textContent='';redraw();heading.focus();
+    }catch(err){if(reveal.isConnected)note.textContent='暂时无法揭晓：'+err.message+'。已提交选择仍保留，可以重试。';}
+    finally{pending=false;redraw();}
+  });
+  function redraw(){
+    buttons.forEach((button,i)=>{aria(button,i===selected);button.disabled=submitted!==null;});
+    commit.hidden=submitted!==null;commit.disabled=selected===null;
+    reveal.hidden=submitted===null||revealed;
+    if(pending)reveal.setAttribute('aria-disabled','true');else reveal.removeAttribute('aria-disabled');
+    actions.hidden=submitted!==null;
+    answer.hidden=submitted===null;answer.textContent=submitted===null?'':'已提交：'+choices[submitted];
+  }
+  const answer=e('p',null,'study-week-answer');
+  quiz.append(title,flex('study-week-holding',e('span','你的底牌 · OOP'),cardRow([combo.slice(0,2),combo.slice(2)])),
+    actions,answer,flex('study-week-actions',commit,reveal),note,result);
+  redraw();card.append(quiz);
+}
 function renderLocalSpot(pane){
   const week=Math.floor(Date.now()/604800000);
-  const samples=['As Kd 7c 4h 2s','Ac Kh 7d 5s 3c','Ad Qs 7h 4d 2c'];
-  const board=samples[week%samples.length];
+  const samples=[['As Kd 7c 4h 2s','AhJh'],['Ac Kh 7d 5s 3c','7s7h'],['Ad Qs 7h 4d 2c','QhQc']];
+  const [board,combo]=samples[week%samples.length];
   const recipe={street:'river',board,pot:20,stack:100,bet:15,iterations:1600,position:'BTN',
     oop:'AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs',ip:'AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs',lock:null};
   const card=e('article',null,'study-week-card');
@@ -1373,6 +1443,7 @@ function renderLocalSpot(pane){
   more.append(summary,e('p','河牌 · OOP 首次行动 · 底池 '+recipe.pot+' BB · 有效筹码 '+recipe.stack+' BB · 下注 '+recipe.bet+' BB · 无节点锁。','muted'),
     e('p','OOP 范围：'+recipe.oop+'；IP 范围：'+recipe.ip+'。','muted'),e('p','先选矩阵中的一个有到达权重的组合，比较过牌和下注的频率与 EV。再在保持公共牌不变的情况下调整范围，观察结论是否变化。','muted'));
   card.append(more);
+  appendLocalSpotQuiz(card,week,recipe,combo);
   const launchStatus=e('p',null,'study-week-status');launchStatus.setAttribute('role','status');
   let pending=false;
   const open=btn('在研究中打开',async()=>{

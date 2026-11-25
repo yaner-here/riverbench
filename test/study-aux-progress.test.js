@@ -1,4 +1,5 @@
 import {expect,test} from 'bun:test';
+import {solve} from '../src/solver.js';
 
 const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
 const block=source.slice(source.indexOf('const planKey='),source.indexOf('function syncStudySection()'));
@@ -151,6 +152,68 @@ test('weekly spot preserves research until an exact root solve succeeds and retr
   expect(study.weight).toBe(1);
   expect(root.textContent).toContain('底池 20 BB');
   expect(t.storage.size).toBe(0);
+});
+
+const weeklyAnswer='rw-v1-spot-answer';
+const fixedWeek=n=>({now:()=>n*604800000});
+const pct=x=>(x*100).toFixed(1)+'%';
+const bb=x=>x.toFixed(3)+' BB';
+
+test('each rotating local quiz reveals the same reachable exact combo as the real CFR solver only after submission',async()=>{
+  for(const [week,combo] of [[300,'AhJh'],[301,'7s7h'],[302,'QhQc']]){
+    const calls=[];
+    const t=mount({}, {Date:fixedWeek(week),cache:new Map(),pct,bb,api(route,recipe){calls.push([route,recipe]);return solve(recipe);}});
+    const root=t.e('main');t.renderLocalSpot(root);
+    const submit=named(root,'提交本周选择'), reveal=named(root,'揭晓模型结果'), bet=named(root,'下注 15 BB');
+    expect(root.textContent).toContain(combo.slice(0,2)+' '+combo.slice(2));
+    expect(submit.disabled).toBe(true);expect(reveal.hidden).toBe(true);
+    await reveal.onclick();expect(calls).toEqual([]);
+    bet.click();
+    expect(bet.attrs['aria-pressed']).toBe('true');expect(t.storage.size).toBe(0);
+    submit.click();expect(reveal.focused).toBe(true);
+    expect(root.textContent).toContain('已提交：下注 15 BB');expect(calls).toEqual([]);
+    named(root,'过牌').click();
+    expect(JSON.parse(t.storage.get(weeklyAnswer)).choice).toBe(1);
+    await reveal.onclick();
+    expect(calls).toHaveLength(1);expect(calls[0][0]).toBe('solve');
+    const decision=solve(calls[0][1]).nodes[0].hands.find(h=>h.combo===combo);
+    expect(root.textContent).toContain('下注 15 BB：频率 '+pct(decision.p)+' · EV '+bb(decision.ev[1]));
+    expect(root.textContent).toContain('过牌：频率 '+pct(1-decision.p)+' · EV '+bb(decision.ev[0]));
+    expect(root.textContent).toContain('相差 '+bb(Math.max(...decision.ev)-decision.ev[1]));
+    expect(find(root,n=>n.tag==='h4'&&n.textContent==='模型揭晓').focused).toBe(true);
+    expect(root.textContent).toContain('本周尚未标为复盘');
+    const restored=t.e('main');t.renderLocalSpot(restored);
+    expect(restored.textContent).toContain('已提交：下注 15 BB');
+    expect(restored.textContent).not.toContain('模型揭晓');expect(calls).toHaveLength(1);
+    const next=mount({[weeklyAnswer]:JSON.parse(t.storage.get(weeklyAnswer))},{Date:fixedWeek(week+1)}), fresh=next.e('main');
+    next.renderLocalSpot(fresh);expect(named(fresh,'揭晓模型结果').hidden).toBe(true);
+  }
+});
+
+test('weekly quiz preserves saved choice on a failed solve, guards repeated reveals, and ignores disconnected results',async()=>{
+  const requests=[];
+  const t=mount({}, {Date:fixedWeek(300),cache:new Map(),pct,bb,api(route,recipe){
+    return new Promise(resolve=>requests.push(response=>resolve(response===undefined?solve(recipe):response)));
+  }});
+  const root=t.e('main');t.renderLocalSpot(root);
+  const home=()=>{const n=t.e('main');t.renderLocalSpot(n);return n;};
+  const earlier=home();
+  const oldSetter=t.localStorage.setItem;t.localStorage.setItem=()=>{throw Error('quota');};
+  named(root,'过牌').click();named(root,'提交本周选择').click();
+  expect(root.textContent).toContain('无法保存本周选择');expect(named(root,'揭晓模型结果').hidden).toBe(true);
+  t.localStorage.setItem=oldSetter;
+  named(root,'提交本周选择').click();
+  named(earlier,'下注 15 BB').click();named(earlier,'提交本周选择').click();
+  expect(earlier.textContent).toContain('已提交：过牌');
+  const button=named(root,'揭晓模型结果'), first=button.onclick();
+  await button.onclick();expect(requests).toHaveLength(1);expect(button.attrs['aria-disabled']).toBe('true');
+  requests[0]({nodes:[{id:'oop',actions:['过牌','下注'],hands:[]} ]});await first;
+  expect(root.textContent).toContain('当前组合没有可核实的动作结果');
+  expect(root.textContent).toContain('已提交：过牌');expect(button.attrs['aria-disabled']).toBeUndefined();
+  const late=button.onclick();button.isConnected=false;requests[1]();await late;
+  expect(root.textContent).not.toContain('模型揭晓');
+  const reopened=home(), retry=named(reopened,'揭晓模型结果').onclick();requests[2]();await retry;
+  expect(reopened.textContent).toContain('模型揭晓');expect(reopened.textContent).toContain('你的选择：过牌');
 });
 
 test('a plan can reopen an allowlisted workspace without marking the task complete',()=>{
