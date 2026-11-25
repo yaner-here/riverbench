@@ -1130,6 +1130,32 @@ const spotProgressKey='rw-v1-spot-progress';
 function writeStudyProgress(key,value){
   try{localStorage.setItem(key,JSON.stringify(value));return true;}catch{return false;}
 }
+const planDestinations=new Map([
+  ['study',['策略研究','study','study']],
+  ['spot',['本周局面','study','spot']],
+  ['trainer',['决策训练','practice','trainer']],
+  ['range',['范围构建','practice','range']],
+]);
+function planDestinationPicker(value='',label='计划打开的页面'){
+  const picker=e('select');picker.setAttribute('aria-label',label);
+  const none=e('option','不关联页面');none.value='';picker.append(none);
+  for(const [id,[title]] of planDestinations){
+    const option=e('option',title);option.value=id;picker.append(option);
+  }
+  picker.value=planDestinations.has(value)?value:'';
+  return picker;
+}
+function planDestinationLink(item){
+  const target=planDestinations.get(item.destination);
+  if(!target)return null;
+  const [title,view,sub]=target, link=e('a','打开'+title,'study-plan-link');
+  link.href=(modern?'/':'#')+view+'/'+sub;
+  link.onclick=event=>{
+    if(event.defaultPrevented||event.button!==0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+    event.preventDefault();page(view,sub);
+  };
+  return link;
+}
 function renderLocalPlans(pane){
   const catalog=e('section',null,'study-course-catalog');
   catalog.append(e('h3','课程分类'),flex('study-course-grid',...['Cash','MTT','PKO','Spin & Go'].map((category,i)=>{
@@ -1148,7 +1174,8 @@ function renderLocalPlans(pane){
   own.append(flex('study-plan-progress',meter,count));
   const form=e('form'),input=e('input'),submit=e('button','添加','primary');
   input.required=true;input.maxLength=100;input.placeholder='例如：比较不同下注尺寸';input.setAttribute('aria-label','计划项目');
-  submit.type='submit';form.append(flex('study-plan-form',input,submit));own.append(form);
+  const destination=planDestinationPicker();
+  submit.type='submit';form.append(flex('study-plan-form',input,destination,submit));own.append(form);
   const note=e('p',null,'study-plan-notice');note.setAttribute('role','alert');
   const tabs=flex('study-plan-filters');tabs.setAttribute('role','group');tabs.setAttribute('aria-label','计划状态');
   const filterButtons=['all','pending','complete'].map((filter,i)=>btn(['全部','待完成','已完成'][i],()=>{planFilter=filter;redraw();}));
@@ -1186,7 +1213,8 @@ function renderLocalPlans(pane){
         title.required=true;title.maxLength=100;title.value=item.text;
         title.setAttribute('aria-label','编辑计划项目');
         save.type='submit';cancel.type='button';
-        editor.append(title,flex('study-plan-controls',save,cancel));
+        const target=planDestinationPicker(item.destination,'编辑计划打开的页面');
+        editor.append(title,target,flex('study-plan-controls',save,cancel));
         editor.onkeydown=event=>{
           if(event.key!=='Escape'||event.isComposing)return;
           event.preventDefault();event.stopPropagation();discard();
@@ -1195,8 +1223,11 @@ function renderLocalPlans(pane){
           event.preventDefault();
           const text=title.value.trim();
           if(!text){note.textContent='计划项目不能为空。';title.focus();return;}
-          if(text===item.text){discard();return;}
-          const next=plans.map((p,i)=>i===index?{...item,text}:p);
+          const destination=planDestinations.has(target.value)?target.value:'';
+          if(text===item.text&&destination===(planDestinations.has(item.destination)?item.destination:'')){discard();return;}
+          const updated={...item,text};
+          if(destination)updated.destination=destination;else delete updated.destination;
+          const next=plans.map((p,i)=>i===index?updated:p);
           if(persist(next)){redraw(index,'edit');note.textContent='计划项目已保存。';}
           else title.focus();
         };
@@ -1204,7 +1235,8 @@ function renderLocalPlans(pane){
         row.replaceChildren(editor);title.focus();title.select();
       });
       edit.setAttribute('aria-label','编辑 '+item.text);edit.dataset.planEditIndex=String(index);
-      row.append(lbl,flex('study-plan-controls',edit,remove));return row;
+      const link=planDestinationLink(item);
+      row.append(lbl,flex('study-plan-controls',...(link?[link]:[]),edit,remove));return row;
     }));
     empty.hidden=visible.length>0;
     empty.textContent=rows.length?'当前筛选没有研究项目。':'尚未添加研究项目。可先添加一项自己的练习。';
@@ -1219,8 +1251,9 @@ function renderLocalPlans(pane){
     const text=input.value.trim();
     if(!text)return;
     if(plans.length>=100){note.textContent='研究计划已达 100 项，删除一项后再添加。';return;}
-    if(persist([{text,done:false},...plans])){
-      if(planFilter==='complete')planFilter='all';input.value='';redraw();input.focus();
+    const item={text,done:false};if(planDestinations.has(destination.value))item.destination=destination.value;
+    if(persist([item,...plans])){
+      if(planFilter==='complete')planFilter='all';input.value='';destination.value='';redraw();input.focus();
     }
   };
   redraw();

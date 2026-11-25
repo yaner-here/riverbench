@@ -718,3 +718,11 @@
 @media(max-width:600px){.analysis-hands-pages button{min-height:44px}}
 
 @media(max-width:600px){.analysis-report-pagination button,#analysisReportDecisionSort{min-height:44px}}
+
+.study-plan-form > select, .study-plan-editor > select { width: auto; max-width: 100%; margin: 0; }
+.study-plan-link { color: var(--mint); display: inline-flex; align-items: center; }
+.study-plan-controls:has(.study-plan-link) { flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto; }
+@media (max-width: 650px) {
+  .study-plan-form > select, .study-plan-editor > select, .study-plan-link { min-height: 44px; }
+  .study-plan-list > li:has(.study-plan-link) { flex-wrap: wrap; }
+}

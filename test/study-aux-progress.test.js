@@ -113,3 +113,35 @@ test('opening the weekly spot applies its displayed recipe and removes unrelated
   expect(study).toMatchObject({mode:'custom',street:'river',nodeId:'oop',suits:{high:'',low:''},madeHand:'',route:{},selectedActions:null,chosen:null,search:'',detail:'overview'});
   expect(t.storage.size).toBe(0);
 });
+
+test('a plan can reopen an allowlisted workspace without marking the task complete',()=>{
+  const key='rw-v3-study-plans', routes=[];
+  const unsafe={text:'外部链接',done:false,destination:'https://example.invalid/'};
+  const t=mount({[key]:[unsafe]},{modern:true,page:(...args)=>routes.push(args)}),root=t.e('main');
+  t.renderLocalPlans(root);
+  const item=label=>find(root,n=>n.attrs['aria-label']===label);
+  const read=()=>JSON.parse(t.storage.get(key));
+  const event={preventDefault(){}};
+  item('计划项目').value='随手练一题';
+  item('计划打开的页面').value='trainer';
+  find(root,n=>n.tag==='form').onsubmit(event);
+  expect(read()).toEqual([{text:'随手练一题',done:false,destination:'trainer'},unsafe]);
+  const link=find(root,n=>n.tag==='a');
+  expect(link.href).toBe('/practice/trainer');
+  expect(link.textContent).toBe('打开决策训练');
+  link.onclick({...event,button:0,ctrlKey:true});
+  expect(routes).toEqual([]);
+  link.onclick({...event,button:0});
+  expect(routes).toEqual([['practice','trainer']]);
+  expect(read()[0].done).toBe(false);
+  item('编辑 随手练一题').click();
+  item('编辑计划打开的页面').value='spot';
+  root.querySelector('.study-plan-editor').onsubmit(event);
+  expect(read()[0]).toEqual({text:'随手练一题',done:false,destination:'spot'});
+  const rebooted=mount({[key]:read()},{modern:true}),fresh=rebooted.e('main');rebooted.renderLocalPlans(fresh);
+  expect(find(fresh,n=>n.tag==='a').href).toBe('/study/spot');
+  find(fresh,n=>n.attrs['aria-label']==='编辑 随手练一题').click();
+  find(fresh,n=>n.attrs['aria-label']==='编辑计划打开的页面').value='';
+  fresh.querySelector('.study-plan-editor').onsubmit(event);
+  expect(find(fresh,n=>n.tag==='a')).toBeUndefined();
+});
