@@ -3,7 +3,7 @@ import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisRiverRequestSnapshot,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
-import {analysisUploadStatuses,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
+import {analysisUploadStatuses,analysisRescorePairs,fingerprintAnalysisInput,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {bindStudyViewKeys,classicStudyView,classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,localReportTextures,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
@@ -1611,33 +1611,44 @@ $$('[data-analysis]').forEach(x=>x.onclick=()=>page('analyze',x.dataset.analysis
 function annotateParse(raw){
   return {...raw,hands:raw.hands.map(h=>({...h,analysis:{status:'ungraded',streetActions:Object.fromEntries(streets.map(([key])=>[key,h.actions.filter(a=>a.street===key&&a.player===h.hero&&['raise','check','call','bet','fold'].includes(a.type)).map(x=>x.type)]))}}))};
 }
-let currentAnalysisRiverSnapshot=null;
-function installAnalysis(data,riverSnapshot=null){
+let currentAnalysisRiverSnapshot=null,currentAnalysisFingerprint=null;
+function installAnalysis(data,riverSnapshot=null,fingerprint=null,preserveReview=false){
   uploads.record(data,Number.isFinite(data.summary.graded)?'求解评估':'仅解析');
   if(!data.hands.length){
     analysisNotice(data.warnings?.[0]??'未识别到可导入的牌谱。',true);
     renderAnalysis();return;
   }
   const destination=analysisImportDestination(analysis.tab);
-  analysisReview.reset();
-  analysisNotes.reset();
-  currentAnalysisRiverSnapshot=riverSnapshot;
-  analysis.data=data;analysis.group=null;analysis.resultJump=null;analysis.active=data.hands[0]?.id??null;
+  const pairs=preserveReview?analysisRescorePairs(analysis.data?.hands??[],data.hands,currentAnalysisFingerprint,fingerprint):null;
+  if(pairs){
+    for(const [before,after] of pairs){
+      analysisNotes.transfer(before,after);
+      if(analysisReplaySteps.has(before))analysisReplaySteps.set(after,analysisReplaySteps.get(before));
+    }
+  }else{
+    analysisReview.reset();analysisNotes.reset();
+  }
+  currentAnalysisRiverSnapshot=riverSnapshot;currentAnalysisFingerprint=fingerprint;
+  analysis.data=data;analysis.group=null;analysis.resultJump=null;
+  if(!pairs)analysis.active=data.hands[0]?.id??null;
   if(destination.tab!=='results')resultMode='actual';
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
+  if(pairs)note.push('同一牌谱重新评分，保留已保存备注、复盘标记及当前步骤');
   if(data.warnings?.length)note.push(data.warnings.slice(0,2).join('；'));
   analysisIdleNote=note.join(' · ');analysisNotice(analysisIdleNote);const wasOpen=$('#analysisImportDrawer').open;
   page('analyze',destination.tab);
-  if(wasOpen||destination.tab!=='hands')$(destination.focus)?.focus();
+  if(pairs&&destination.tab==='hands')($('#analysisDetailTitle')??$(destination.focus))?.focus();
+  else if(wasOpen||destination.tab!=='hands')$(destination.focus)?.focus();
 }
 async function requestAnalysis(text,example=false){
   const bet=$('#analysisBet').value,model=$('#analysisModel').value,turnBet=$('#analysisTurnBet').value;
   const payload={text,oop:$('#analysisOop').value,ip:$('#analysisIp').value,
     model,...(model==='river'?{iterations:1200}:{}),...(bet?{bet:Number(bet)}:{}),...(model==='turn-river'&&turnBet?{turnBet:Number(turnBet)}:{})};
   const riverSnapshot=analysisRiverRequestSnapshot({...payload,example});
-  return {data:await api('analyze',payload),riverSnapshot};
+  const [data,fingerprint]=await Promise.all([api('analyze',payload),fingerprintAnalysisInput(text)]);
+  return {data,riverSnapshot,fingerprint,preserveReview:!example};
 }
-function installAnalysisResponse({data,riverSnapshot}){installAnalysis(data,riverSnapshot);}
+function installAnalysisResponse({data,riverSnapshot,fingerprint,preserveReview}){installAnalysis(data,riverSnapshot,fingerprint,preserveReview);}
 const rejectAnalysis=err=>analysisNotice(err?.message||'无法完成牌谱评估。',true);
 function grade(){
   const input=analysisImport.currentInput();
@@ -1660,8 +1671,8 @@ $('#parseOnly').onclick=()=>{
   analysisRequests.cancel();
   const input=analysisImport.currentInput();
   if(input.error){analysisNotice(input.error,true);return;}
-  try{installAnalysis(annotateParse(parseHistory(input.text)));}
-  catch(err){analysisNotice(err.message,true);}
+  return analysisRequests.run(async()=>({data:annotateParse(parseHistory(input.text)),fingerprint:await fingerprintAnalysisInput(input.text)}),
+    installAnalysisResponse,rejectAnalysis);
 };
 importForm.onsubmit=ev=>{ev.preventDefault();grade();}
 function returnToAnalysisStats(key){

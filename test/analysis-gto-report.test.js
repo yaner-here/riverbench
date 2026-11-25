@@ -170,7 +170,7 @@ test('exact river replay exposes only its accepted request inputs and actual sol
   const js=await Bun.file('public/app.js').text();
   expect(js).toContain('requestAnalysis(sample.text,true)');
   expect(js).toContain('analysisRequests.run(()=>requestAnalysis(input.text),installAnalysisResponse');
-  expect(js).toContain('installAnalysis(annotateParse(parseHistory(input.text)))');
+  expect(js).toContain('data:annotateParse(parseHistory(input.text)),fingerprint:await fingerprintAnalysisInput(input.text)');
   expect(js).toContain('basisPanel.hidden=true;basisPanel.open=false;basisPanel.replaceChildren()');
 });
 

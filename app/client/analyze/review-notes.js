@@ -15,6 +15,10 @@ export function createAnalysisReviewNotes(){
       else notes.delete(hand);
       drafts.delete(hand);return true;
     },
+    transfer(before,after){
+      if(notes.has(before))notes.set(after,notes.get(before));
+      notes.delete(before);drafts.delete(before);
+    },
     reset(){notes=new WeakMap();drafts=new WeakMap();},
   };
 }
@@ -36,7 +40,7 @@ export function renderAnalysisReviewNotes(notes,hand){
   panel.append(content,status);
   function draw(focus='',announcement=''){
     const heading=el('h3','手牌复盘备注');
-    const privacy=el('p','仅保存在当前导入的内存中，不会导出。刷新或成功导入新批次即清除。');
+    const privacy=el('p','仅保存在当前导入的内存中，不会导出。刷新或更换牌谱来源时清除；同一来源重新评分可保留已保存备注。');
     privacy.className='muted';
     const existing=notes.read(hand),draft=notes.draft(hand);
     if(draft===null){

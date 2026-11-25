@@ -105,6 +105,21 @@ export function createAnalysisRequestGate(onBusy:(busy:boolean)=>void){
   return {run,cancel};
 }
 
+/** Identify the exact accepted source within this tab without retaining extra raw text. */
+export async function fingerprintAnalysisInput(text:string,subtle=globalThis.crypto?.subtle){
+  if(!subtle)return null;
+  try{
+    const value=await subtle.digest('SHA-256',new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(value),n=>n.toString(16).padStart(2,'0')).join('');
+  }catch{return null;}
+}
+
+export function analysisRescorePairs<T extends {id:string}>(before:readonly T[],after:readonly T[],previous:string|null,next:string|null){
+  if(!previous||next!==previous||!before.length||before.length!==after.length||
+     before.some((hand,i)=>hand.id!==after[i].id))return null;
+  return after.map((hand,i)=>[before[i],hand] as const);
+}
+
 const importByteLimit=1_000_000;
 const oversized=(value:string)=>value.length>importByteLimit||new TextEncoder().encode(value).byteLength>importByteLimit;
 

@@ -284,3 +284,33 @@ test('same-tab diagnostics separate duplicates, malformed headers, warnings and 
   expect(view).toContain("编辑按钮打开的是当前草稿");
   expect(view).toContain('if(diagnosticsOpener?.isConnected)diagnosticsOpener.focus({preventScroll:true})');
 });
+
+test('same-source rescoring preserves only exact source and matched hand identities in memory',async()=>{
+  const {analysisRescorePairs,fingerprintAnalysisInput}=await import('../app/client/analyze/analysis-uploads.ts');
+  const {createAnalysisReviewNotes}=await import('../app/client/analyze/review-notes.js');
+  const text=fixture(99114)+fixture(99115);
+  const first=await fingerprintAnalysisInput(text);
+  const exact=await fingerprintAnalysisInput((' '+text).slice(1));
+  const changed=await fingerprintAnalysisInput(text.replace('PrivatePlayer','NewPlayer'));
+  expect(first).toMatch(/^[\da-f]{64}$/);
+  expect(exact).toBe(first);
+  expect(changed).not.toBe(first);
+  expect(await fingerprintAnalysisInput(text,{digest:async()=>{throw Error('unavailable');}})).toBeNull();
+  const before=parseHistory(text).hands,after=parseHistory(text).hands;
+  expect(analysisRescorePairs(before,after,first,changed)).toBeNull();
+  expect(analysisRescorePairs(before,after.slice().reverse(),first,exact)).toBeNull();
+  expect(analysisRescorePairs(before,after,null,null)).toBeNull();
+  const notes=createAnalysisReviewNotes();
+  notes.edit(before[1]);notes.update(before[1],'River note');notes.save(before[1]);
+  notes.edit(before[1]);notes.update(before[1],'unsaved edits');
+  for(const [old,next] of analysisRescorePairs(before,after,first,exact))notes.transfer(old,next);
+  expect(notes.read(after[1])).toBe('River note');
+  expect(notes.draft(after[1])).toBeNull();
+  expect(notes.read(after[0])).toBe('');
+  expect(notes.read(before[1])).toBe('');
+  expect(JSON.stringify(after)).not.toContain('River note');
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain('preserveReview:!example');
+  expect(js).toContain('analysisReplaySteps.set(after,analysisReplaySteps.get(before))');
+  expect(js).toContain("if(pairs&&destination.tab==='hands')($('#analysisDetailTitle')");
+});
