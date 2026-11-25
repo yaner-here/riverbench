@@ -162,7 +162,8 @@ function page(view,sub,source='interaction'){
 
   if(modern){
     const route=(view==='home'?'/play':'/'+view)+(sub?'/'+encodeURIComponent(sub):'');
-    if(source==='legacy-hash'||source==='coaching-return')history.replaceState(null,'',route);
+    if(source==='legacy-hash')history.replaceState(null,'',route);
+    else if(source==='coaching-return')history.replaceState(null,'',route);
     else if(['interaction','report-drilldown','result-drilldown','upload-drilldown','stats-drilldown','coaching-open'].includes(source)&&location.pathname!==route){
       const marker=source==='result-drilldown'?analysis.resultJump?.historyMarker:null;
       history.pushState(marker?{analysisResultReplay:marker}:null,'',route);
