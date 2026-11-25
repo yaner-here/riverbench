@@ -1331,8 +1331,8 @@ function renderLocalSpot(pane){
   const week=Math.floor(Date.now()/604800000);
   const samples=['As Kd 7c 4h 2s','Ac Kh 7d 5s 3c','Ad Qs 7h 4d 2c'];
   const board=samples[week%samples.length];
-  const recipe={board,position:'BTN',pot:20,stack:100,bet:15,iterations:1600,lock:'',lockFreq:65,
-    oop:'AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs',ip:'AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs'};
+  const recipe={street:'river',board,pot:20,stack:100,bet:15,iterations:1600,position:'BTN',
+    oop:'AKs, AKo, AQs, AJs, 77, 44, 22, QQ, JJ, QJs',ip:'AKs, AKo, AQo, ATs, 77, 44, KK, KQs, QQ, JTs, QJs',lock:null};
   const card=e('article',null,'study-week-card');
   card.append(e('h3','单挑河牌：过牌还是下注？'),e('p','本地原创练习，每周轮换牌面。为本地练习题。','muted'),cardRow(board.split(' ')));
   const more=e('details',null,'study-week-details'),summary=e('summary');
@@ -1340,13 +1340,34 @@ function renderLocalSpot(pane){
   more.append(summary,e('p','河牌 · OOP 首次行动 · 底池 '+recipe.pot+' BB · 有效筹码 '+recipe.stack+' BB · 下注 '+recipe.bet+' BB · 无节点锁。','muted'),
     e('p','OOP 范围：'+recipe.oop+'；IP 范围：'+recipe.ip+'。','muted'),e('p','先选矩阵中的一个有到达权重的组合，比较过牌和下注的频率与 EV。再在保持公共牌不变的情况下调整范围，观察结论是否变化。','muted'));
   card.append(more);
-  const open=btn('在研究中打开',()=>{
-    for(const [k,v] of Object.entries(recipe))solver.elements[k].value=String(v);
-    $('#preset').value='custom';solver.hidden=false;
-    Object.assign(study,{mode:'custom',street:'river',nodeId:'oop',tab:'strategy',detail:'overview',subset:'hands',
-      route:{},terminal:'',chosen:null,search:'',suits:{high:'',low:''},madeHand:'',drawHand:'',selectedActions:null,paint:'none',weight:1});
-    page('study','study');
-    return loadStudy();
+  const launchStatus=e('p',null,'study-week-status');launchStatus.setAttribute('role','status');
+  let pending=false;
+  const open=btn('在研究中打开',async()=>{
+    if(pending)return;
+    if(study.mode==='custom'){
+      if(study.busy){launchStatus.textContent='Study 正在计算自定义局面。请等计算完成后再打开本周局面。';return;}
+      if(!study.config||classicStudyConfigChanges(study.mode,study.config,config).length){
+        launchStatus.textContent='Study 有未应用的自定义参数。请先回到策略研究处理草稿，再打开本周局面。';return;
+      }
+    }
+    const nav=navEpoch, token=run, revision=savedStudyRevision;
+    const stillHere=()=>navEpoch===nav&&studyRoute==='spot'&&open.isConnected;
+    pending=true;open.setAttribute('aria-disabled','true');
+    launchStatus.textContent='正在计算本周局面；当前研究局面未更改。';
+    try{
+      const solution=cache.get(JSON.stringify(recipe))??await api('solve',recipe);
+      if(!stillHere())return;
+      if(run!==token||savedStudyRevision!==revision){
+        launchStatus.textContent='研究状态已变化，本次打开已取消；可以重试。';return;
+      }
+      if(!solution?.nodes?.some(n=>n.id==='oop'))throw Error('求解结果没有起始决策节点');
+      page('study','study');
+      study.weight=1;
+      await applyArchivedStudy({cfg:recipe,mode:'custom',nodeId:'oop'},solution);
+      if(navEpoch===nav+1&&studyRoute==='study'&&run===token+1)
+        ($('#actionRail [aria-pressed="true"]')??$('#studyTabs [aria-pressed="true"]'))?.focus();
+    }catch(err){if(stillHere())launchStatus.textContent='无法打开本周局面：'+err.message+'。当前研究未更改，可以重试。';}
+    finally{pending=false;open.removeAttribute('aria-disabled');}
   },'primary');
   let completed=false;
   try{completed=JSON.parse(localStorage.getItem(spotProgressKey))===week;}catch{}
@@ -1359,7 +1380,7 @@ function renderLocalSpot(pane){
     aria(mark,completed);mark.textContent=completed?'取消复盘标记':'标为已复盘';
     status.textContent=completed?'本周已标为复盘。':'本周尚未标为复盘。';
   }
-  redraw();card.append(flex('study-week-actions',open,mark),status);pane.append(card);
+  redraw();card.append(flex('study-week-actions',open,mark),launchStatus,status);pane.append(card);
 }
 const coachingKey='rw-v1-coaching-progress';
 const localCoaching=[

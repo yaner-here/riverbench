@@ -3,12 +3,13 @@ import {expect,test} from 'bun:test';
 const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
 const block=source.slice(source.indexOf('const planKey='),source.indexOf('function syncStudySection()'));
 class Node {
-  constructor(tag,text='',className=''){this.tag=tag;this.text=text??'';this.className=className;this.attrs={};this.children=[];this.dataset={};}
+  constructor(tag,text='',className=''){this.tag=tag;this.text=text??'';this.className=className;this.attrs={};this.children=[];this.dataset={};this.isConnected=true;}
   set textContent(v){this.text=v;this.children=[];}
   get textContent(){return this.text+this.children.map(c=>c.textContent).join('');}
   append(...nodes){this.children.push(...nodes);}
   replaceChildren(...nodes){this.children=nodes;}
   setAttribute(k,v){this.attrs[k]=v;}
+  removeAttribute(k){delete this.attrs[k];}
   querySelector(s){return find(this,x=>s==='input'?x.tag==='input':
     s==='.study-plan-editor'?x.className==='study-plan-editor':
     s==='[data-plan-index="'+x.dataset.planIndex+'"]'||s==='[data-plan-edit-index="'+x.dataset.planEditIndex+'"]');}
@@ -97,20 +98,58 @@ test('weekly completion is an explicit local toggle and is reloaded from the sam
 });
 
 
-test('opening the weekly spot applies its displayed recipe and removes unrelated Study state without marking progress',async()=>{
-  const solver={hidden:true,elements:Object.fromEntries(['board','position','pot','stack','bet','iterations','lock','lockFreq','oop','ip'].map(k=>[k,{value:'stale'}]))};
-  const preset={value:'tree'}, study={mode:'tree',route:{river:{oop:1}},suits:{high:'s',low:'d'},madeHand:'pair',selectedActions:[0],search:'AA',chosen:'AA',detail:'combos'};
-  const calls=[];
-  const t=mount({}, {solver,study,$:()=>preset,page:(...args)=>calls.push([args,study.mode,solver.elements.board.value]),loadStudy:()=>calls.push('solve')});
+test('weekly spot preserves research until an exact root solve succeeds and retries in place',async()=>{
+  const study={mode:'tree',route:{river:{oop:1}},suits:{high:'s',low:'d'},search:'AA',chosen:'AA',detail:'combos'};
+  const calls=[], pages=[], applied=[], completes=[];
+  let changes=['底池'];
+  const rail=new Node('button');
+  const t=mount({}, {study,$:()=>rail,page:(...args)=>pages.push(args),
+    applyArchivedStudy:(origin,result)=>applied.push({origin,result}),
+    api:(route,recipe)=>{calls.push([route,recipe]);return new Promise((resolve,reject)=>completes.push({resolve,reject}));},
+    navEpoch:3,run:7,savedStudyRevision:0,studyRoute:'spot',cache:new Map(),
+    classicStudyConfigChanges:()=>changes,config:()=>({})});
   const root=t.e('main');t.renderLocalSpot(root);
   const board=find(root,n=>n.tag==='cards').textContent;
-  await named(root,'在研究中打开').onclick();
-  expect(calls).toEqual([[['study','study'],'custom',board],'solve']);
-  expect(solver.hidden).toBe(false);
-  expect(preset.value).toBe('custom');
-  expect(Object.fromEntries(Object.entries(solver.elements).map(([k,v])=>[k,v.value]))).toMatchObject({board,pot:'20',stack:'100',bet:'15',lock:''});
+  const open=named(root,'在研究中打开');
+  study.mode='custom';study.busy=true;
+  await open.onclick();
+  expect(root.textContent).toContain('正在计算自定义局面');
+  study.busy=false;study.config={pot:24};
+  await open.onclick();
+  expect(root.textContent).toContain('未应用的自定义参数');
+  expect(calls).toEqual([]);
+  study.mode='tree';
+  const badNetwork=open.onclick();
+  expect(root.textContent).toContain('当前研究局面未更改');
+  expect(open.attrs['aria-disabled']).toBe('true');
+  await open.onclick();
+  expect(calls).toHaveLength(1);
+  expect(calls[0]).toEqual(['solve',expect.objectContaining({street:'river',board,pot:20,stack:100,bet:15,lock:null})]);
+  expect(pages).toEqual([]);
+  expect(applied).toEqual([]);
+  completes[0].reject(Error('测试网络错误'));await badNetwork;
+  expect(root.textContent).toContain('测试网络错误。当前研究未更改，可以重试');
+  expect(open.attrs['aria-disabled']).toBeUndefined();
+
+  const missingRoot=open.onclick();
+  completes[1].resolve({nodes:[{id:'ipFacingBet'}]}); await missingRoot;
+  expect(root.textContent).toContain('求解结果没有起始决策节点');
+  expect(pages).toEqual([]);
+  expect(study).toMatchObject({mode:'tree',search:'AA',chosen:'AA',route:{river:{oop:1}}});
+
+  const left=open.onclick();
+  open.isConnected=false;
+  const result={nodes:[{id:'oop'}]};
+  completes[2].resolve(result);await left;
+  expect(applied).toEqual([]);
+  open.isConnected=true;
+
+  study.mode='custom';changes=[];
+  const success=open.onclick();completes[3].resolve(result);await success;
+  expect(pages).toEqual([['study','study']]);
+  expect(applied).toEqual([{origin:{cfg:calls[3][1],mode:'custom',nodeId:'oop'},result}]);
+  expect(study.weight).toBe(1);
   expect(root.textContent).toContain('底池 20 BB');
-  expect(study).toMatchObject({mode:'custom',street:'river',nodeId:'oop',suits:{high:'',low:''},madeHand:'',route:{},selectedActions:null,chosen:null,search:'',detail:'overview'});
   expect(t.storage.size).toBe(0);
 });
 
