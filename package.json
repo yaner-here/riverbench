@@ -13,6 +13,7 @@
     "start": "NODE_ENV=production bun server.ts",
     "css:build": "bunx @tailwindcss/cli -i app/ui/styles/tailwind.input.css -o app/ui/public/styles/tailwind.css",
     "css:watch": "bunx @tailwindcss/cli -i app/ui/styles/tailwind.input.css -o app/ui/public/styles/tailwind.css --watch",
+    "db:generate": "bunx drizzle-kit generate --config=drizzle.config.ts; bunx drizzle-kit generate --config=drizzle.gto.config.ts",
     "db:build-gto": "bun scripts/build-gto-db.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
