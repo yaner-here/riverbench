@@ -1201,9 +1201,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
       if(!hand&&fixedHero)invalidField='指定手牌';
       if(!hand)throw Error(advance?'该手牌没有出现在下一街此节点的有效范围中。':fixedHero?'指定手牌不在此决策节点的有效范围中。':'该节点没有正权重的可训练组合。');
       if(!advance)run=globalThis.crypto?.randomUUID?.()??String(Date.now());
-      question={street:target,config:{...cfg,...source.cfg},setup,node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed,customHero:advance?prior.customHero:!!fixedHero};
-      street=target;nodeID=targetNode;
+      const applied={...cfg,...source.cfg};
+      question={street:target,config:applied,startConfig:advance?prior.startConfig:applied,setup,node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed,customHero:advance?prior.customHero:!!fixedHero};
+      // Advancing the current hand does not change where the next round starts.
       if(advance)trainerBoard=trainerHero='';
+      else{street=target;nodeID=targetNode;}
     }catch(err){if(token===epoch){error=err.message;retainedQuestionAfterDraw=!!prior&&question===prior;}}
     finally{if(token===epoch){
       busy=false;
@@ -1606,7 +1608,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
   }
   let orderUndo=null,orderFocus=null,orderNotice='';
   function createPreset({renderNow=true}={}){
-    const config=preset?.config??(!question?.tree&&!question?.origin?question?.config:null)??currentOptions().base;
+    const config=preset?.config??(!question?.tree&&!question?.origin?question?.startConfig:null)??currentOptions().base;
     presetTab='personal';drillStatsPreset=null;rearrangePresets=false;presetEditorFocus=true;presetDraft={source:null,kind:'create',data:{name:'',street:preset?.street??street,nodeID:preset?.nodeID??nodeID,feedback,config:structuredClone(config)}};
     presetDelete=null;error='';if(renderNow)render();
   }

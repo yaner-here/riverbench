@@ -2016,6 +2016,34 @@ test('Trainer does not overwrite unreadable snapshots or a storage change seen a
 });
 
 
+test('ordinary Trainer starts the next hand at its configured street and node after advancing',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head'),root=new Node('main'),mem=new Map();
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const requests=[];
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'flop',node:'ipFacingBet'}),
+      api:async(_mode,cfg)=>{
+        requests.push(cfg);
+        return {cfg,nodes:[
+          {id:'ipFacingBet',title:'IP 面对下注',actions:['弃牌','跟注'],hands:[{combo:'AhAc',reach:1,p:.5,ev:[0,0]}]},
+          {id:'ipAfterCheck',title:'IP 面对过牌',actions:['过牌','下注'],hands:[{combo:'AhAc',reach:1,p:.5,ev:[0,0]}]},
+        ]};
+      }});
+    ui.fromStudy();await press(root,'抽一题');
+    press(root,'跟注');await press(root,'下一街：转牌');
+    expect(find(root,n=>n.attrs['aria-label']==='起始街道').value).toBe('flop');
+    expect(find(root,n=>n.attrs['aria-label']==='决策节点').value).toBe('ipFacingBet');
+    expect(cards(requests[1].board).slice(0,3)).toEqual(cards(requests[0].board));
+    press(root,'过牌');await press(root,'下一题');press(root,'跟注');
+    expect(requests.map(x=>x.street)).toEqual(['flop','turn','flop']);
+    const history=JSON.parse(mem.get('rw-v02-drill-history'));
+    expect(history).toHaveLength(3);
+    expect(history[2].run).toBe(history[1].run);
+    expect(history[0].run).not.toBe(history[1].run);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('Trainer retry restores the originating control after request failure and does not record a failed draw',async()=>{
   const previousDocument=globalThis.document,previousStorage=globalThis.localStorage,head=new Node('head');
   const mem=new Map(),root=new Node('main');
