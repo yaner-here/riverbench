@@ -707,3 +707,5 @@
 @media(max-width:600px){.analysis-upload-links button{min-height:44px}}
 
 @media(max-width:600px){.analysis-hands-pages button{min-height:44px}}
+
+@media(max-width:600px){.analysis-report-pagination button,#analysisReportDecisionSort{min-height:44px}}

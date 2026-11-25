@@ -1,7 +1,7 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
@@ -1514,6 +1514,7 @@ const analysisImport=mountAnalysisImport({
   drop:$('#analysisDrop'),file:$('#file'),input:$('#historyInput'),notice:analysisNotice,onDraftChange:cancelAnalysisDraft,fallback:()=>$('#analysisUploadOpen')??$('#showImport'),
 });
 let uploadView='uploads',reportFocus='preflop',reportLayout='general',resultMode='actual';
+const reportDecisions=createAnalysisReportDecisionList();
 let resultPages={actual:1,model:1},resultBatch=null,resultFilterKey=null;
 $$('[data-analysis]').forEach(x=>x.onclick=()=>page('analyze',x.dataset.analysis));
 function annotateParse(raw){
@@ -1771,6 +1772,7 @@ function renderAnalysis(){
     replace('#analysisDetail');return;
   }
   if(analysis.tab==='reports'){
+    reportDecisions.sync(analysis.data,JSON.stringify(activeFilters),reportFocus);
     const r=summarizeAnalysisGtoReport(filtered);
     const openImport=btn('导入牌谱',()=>analysisImport.open(openImport),'primary');
     openImport.setAttribute('aria-haspopup','dialog');openImport.setAttribute('aria-controls','analysisImportDrawer');
@@ -1805,13 +1807,40 @@ function renderAnalysis(){
         view.append(e('p',`模型 EV 总损失 ${bb(street.lossBB)} · 平均 ${bb(street.lossBB/street.scored)}（分母：${street.scored} 次已评分决策）。`,'muted'));
         if(reportLayout==='overview')view.append(btn('查看损失明细',()=>{reportLayout='detail';renderAnalysis();$('#analysis-report-layout-'+reportLayout)?.focus();}));
         else if(!errors.length)view.append(e('p','本筛选的已评分决策未观察到正的模型 EV 损失。','muted'));
-        else view.append(e('p',`正损失决策 ${errors.length} 次，按损失从高到低最多显示 100 次。`,'muted'),
-          table(['手牌','英雄动作','模型 EV 损失'],errors.slice(0,100).map((x,i)=>{
-            const rowId='analysisReportDecision-'+i;
+        else{
+          const list=reportDecisions.view(errors);
+          const sort=e('select');
+          sort.id='analysisReportDecisionSort';sort.setAttribute('aria-label','损失决策排序');
+          for(const [key,label] of [['descending','损失从高到低'],['ascending','损失从低到高']]){
+            const item=e('option',label);item.value=key;sort.append(item);
+          }
+          sort.value=list.order;
+          sort.onchange=()=>{reportDecisions.sort(sort.value);renderAnalysis();$('#analysisReportDecisionSort')?.focus();};
+          const summary=e('p',`正损失决策 ${list.total} 次 · 当前第 ${list.start+1}–${list.end} 次`,'muted');
+          summary.setAttribute('role','status');
+          view.append(flex('toolbar',summary,sort));
+          if(list.pages>1){
+            const pager=e('nav',null,'toolbar analysis-report-pagination');
+            pager.setAttribute('aria-label','损失决策分页');
+            const makeMove=(direction,label,delta,disabled)=>{
+              const control=btn(label,()=>{
+                reportDecisions.go(list.page+delta);renderAnalysis();
+                const same=$('#analysisReportDecisionPage-'+direction);
+                const other=$('#analysisReportDecisionPage-'+(direction==='next'?'previous':'next'));
+                (same&&!same.disabled?same:other&&!other.disabled?other:$('#analysisReportDecisionSort'))?.focus();
+              });
+              control.id='analysisReportDecisionPage-'+direction;control.disabled=disabled;return control;
+            };
+            pager.append(makeMove('previous','上一页',-1,list.page===1),e('span',`第 ${list.page} / ${list.pages} 页`),
+              makeMove('next','下一页',1,list.page===list.pages));
+            view.append(pager);
+          }
+          view.append(table(['手牌','英雄动作','模型 EV 损失'],list.rows.map(({decision:x,index})=>{
+            const rowId='analysisReportDecision-'+index;
             const jump=btn('#'+x.id,()=>{
               const source=filtered.find(h=>h.id===x.id);
               if(!source)return;
-              analysis.reportJump={handId:x.id,rowId,previous:analysis.active,exact:Number.isInteger(x.step)};
+              analysis.reportJump={handId:x.id,rowId,scope:list.scope,previous:analysis.active,exact:Number.isInteger(x.step)};
               analysis.active=x.id;
               if(Number.isInteger(x.step))analysisReplaySteps.set(source,x.step);
               page('analyze','hands','report-drilldown');$('#analysisDetailTitle')?.focus();
@@ -1820,6 +1849,7 @@ function renderAnalysis(){
             jump.setAttribute('aria-label',(Number.isInteger(x.step)?'回放决策：':'打开手牌：')+'#'+x.id+' · '+(actionWord[x.action]??x.action));
             return [jump,actionWord[x.action]??x.action,bb(x.loss)];
           })));
+        }
       }
     }
     replace('#analysisRows',group,scope,view);replace('#analysisDetail');return;
@@ -2015,7 +2045,8 @@ function renderAnalysis(){
   }
   const reportNotice=reportJump?flex('toolbar',e('span',reportJump.exact?'从 GTO 报告打开对应实录决策。':'从 GTO 报告打开手牌；无法核对确切实录步骤。'),btn('返回 GTO 报告',()=>{
     analysis.active=reportJump.previous;page('analyze','reports');
-    ($('#'+reportJump.rowId)??$('#analysis-report-layout-'+reportLayout))?.focus();
+    const sameScope=reportJump.scope===reportDecisions.sync(analysis.data,JSON.stringify(describeAnalysisFilters(readAnalysisFilters())),reportFocus);
+    ((sameScope?$('#'+reportJump.rowId):null)??$('#analysis-report-layout-'+reportLayout))?.focus();
   })):null;
   const uploadNotice=uploadJump?flex('toolbar',
     e('span','当前导入：'+uploadJump.row.mode+' · '+uploadJump.row.count+' 手 · '+new Date(uploadJump.row.at).toLocaleString()),

@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {summarizeAnalysisGtoReport} from '../app/client/analyze/analysis-stats.js';
+import {createAnalysisReportDecisionList,summarizeAnalysisGtoReport} from '../app/client/analyze/analysis-stats.js';
 
 test('GTO report does not treat imported or unsupported decisions as covered or mask real zero',()=>{
   const data=[
@@ -81,4 +81,54 @@ test('synthetic bad call drills into the recorded hero call, not the preceding b
   const queue=createAnalysisReviewQueue();queue.setOnly(true);
   expect(queue.select([hand],false)).toMatchObject({hands:[hand],only:false});
   expect(queue.select([hand])).toMatchObject({hands:[],only:true});
+});
+
+
+test('loss decisions after the old cap remain accessible with stable occurrence IDs in either order',()=>{
+  const errors=Array.from({length:126},(_,i)=>({id:'hand-'+Math.floor(i/2),step:i%2,loss:126-i}));
+  errors[1].loss=errors[0].loss;
+  const batch={}, list=createAnalysisReportDecisionList();
+  const scope=list.sync(batch,'all','river');
+  let view=list.view(errors);
+  expect(view).toMatchObject({total:126,pages:6,page:1,start:0,end:25,order:'descending',scope});
+  expect(view.rows.slice(0,2).map(x=>x.index)).toEqual([0,1]);
+  list.go(6);
+  view=list.view(errors);
+  expect(view.rows).toEqual([{decision:errors[125],index:125}]);
+  expect(list.sync(batch,'all','river')).toBe(scope);
+  expect(list.view(errors).page).toBe(6);
+  list.sort('ascending');
+  expect(list.view(errors).rows[0]).toEqual({decision:errors[125],index:125});
+  list.go(6);
+  expect(list.view(errors).rows).toEqual([{decision:errors[1],index:1}]);
+  expect(list.view(errors.slice(0,1)).page).toBe(1);
+  expect(errors[125].loss).toBe(1);
+});
+
+test('report page scope resets only for a changed filter, street, or imported batch',()=>{
+  const list=createAnalysisReportDecisionList(), batch={}, errors=Array.from({length:52},(_,i)=>({loss:i+1}));
+  const start=list.sync(batch,'default','river');
+  list.go(3);
+  expect(list.view(errors).page).toBe(3);
+  expect(list.sync(batch,'default','river')).toBe(start);
+  expect(list.view(errors).page).toBe(3);
+  const filter=list.sync(batch,'only raises','river');
+  expect(filter).not.toBe(start);
+  expect(list.view(errors).page).toBe(1);
+  list.go(2);
+  const street=list.sync(batch,'only raises','turn');
+  expect(street).not.toBe(filter);
+  expect(list.view(errors).page).toBe(1);
+  list.go(2);
+  expect(list.sync({},'only raises','turn')).not.toBe(street);
+  expect(list.view([])).toMatchObject({rows:[],page:1,pages:0,total:0});
+});
+
+test('the report view uses original decision row identity and exact replay scope',async()=>{
+  const view=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  expect(view).toContain('reportDecisions.view(errors)');
+  expect(view).not.toContain('errors.slice(0,100)');
+  expect(view).toContain('rowId,scope:list.scope');
+  expect(view).toContain('analysisReplaySteps.set(source,x.step)');
+  expect(view).toContain("sameScope?$('#'+reportJump.rowId):null");
 });

@@ -489,6 +489,32 @@ export function summarizeAnalysisGtoReport(hands){
   return report;
 }
 
+const reportDecisionPageSize=25;
+export function createAnalysisReportDecisionList(){
+  let batch=null, filterKey=null, street=null, page=1, order='descending', scope={};
+  return {
+    sync(nextBatch,nextFilterKey,nextStreet){
+      if(batch!==nextBatch||filterKey!==nextFilterKey||street!==nextStreet){
+        batch=nextBatch;filterKey=nextFilterKey;street=nextStreet;page=1;scope={};
+      }
+      return scope;
+    },
+    sort(direction){
+      if(direction!=='ascending'&&direction!=='descending')return;
+      if(direction!==order){order=direction;page=1;}
+    },
+    go(nextPage){if(Number.isInteger(nextPage))page=nextPage;},
+    view(errors){
+      const rows=errors.map((decision,index)=>({decision,index}));
+      rows.sort((a,b)=>(order==='ascending'?a.decision.loss-b.decision.loss:b.decision.loss-a.decision.loss)||a.index-b.index);
+      const total=rows.length, pages=Math.ceil(total/reportDecisionPageSize);
+      page=Math.min(Math.max(1,page),Math.max(1,pages));
+      const start=(page-1)*reportDecisionPageSize,end=Math.min(start+reportDecisionPageSize,total);
+      return {page,pages,total,start,end,order,scope,rows:rows.slice(start,end)};
+    },
+  };
+}
+
 const reportOptions=Object.freeze({
   layout:[['general','总体'],['overview','街道概览'],['detail','损失明细']],
   street:[['preflop','翻前'],['flop','翻牌'],['turn','转牌'],['river','河牌']],
