@@ -2459,3 +2459,53 @@ test('Range Builder rejects retained Classic decisions outside a valid Study pos
     expect(cell().attrs['aria-label']).toContain('下注 50.0%');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Trainer My Drills opens creation directly, cancels back to the same decision, and saves a reusable recipe',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head'),root=new Node('main'),mem=new Map();
+  const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
+  const config={board:'8c 7d 6s 5c 4h',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc'};
+  const requests=[];
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const byLabel=label=>find(root,n=>n.attrs['aria-label']===label);
+  const byButton=label=>find(root,n=>n.tag==='button'&&n.textContent===label);
+  const type=(field,value)=>{field.value=value;field.oninput();};
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'flop',config}),api:async(_mode,cfg)=>{
+      requests.push(cfg);
+      return {cfg,nodes:[{id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{combo:'AhAc',reach:1,p:.5,ev:[0,1]}]}]};
+    }});
+    ui.open('presets');ui.fromStudy();
+    set(root,'反馈方式','manual');
+    type(byLabel('指定公共牌'),'As Td 2s');
+    type(byLabel('指定手牌'),'Ah Ac');
+    await press(root,'抽一题');press(root,'过牌');
+    const history=mem.get(historyKey);
+    expect(requests[0].board).toBe('As Td 2s');
+    press(root,'创建自定义训练');
+    expect(byLabel('新建训练')).toBeDefined();
+    const name=()=>find(root,n=>n.tag==='input'&&n.maxLength===48);
+    expect(name().focused).toBe(true);
+    type(name(),'不会保存');
+    byLabel('新建训练').onkeydown({key:'Escape',preventDefault(){},stopPropagation(){}});
+    expect(byButton('创建自定义训练').focused).toBe(true);
+    expect(byButton('显示参考答案')).toBeDefined();
+    expect(mem.get(presetKey)).toBeUndefined();
+    expect(requests).toHaveLength(1);
+    press(root,'创建自定义训练');
+    expect(root.textContent).toContain('临时指定的公共牌和手牌不写入预设');
+    type(name(),'可复用的翻牌');name().onkeydown({key:'Enter',preventDefault(){}});
+    const [saved]=JSON.parse(mem.get(presetKey));
+    expect(saved).toMatchObject({name:'可复用的翻牌',street:'flop',nodeID:'oop',feedback:'manual',config});
+    expect(byLabel('打开训练 可复用的翻牌').focused).toBe(true);
+    // Saving alone does not solve a new hand, clear feedback or mutate the history.
+    expect(requests).toHaveLength(1);
+    ui.open('drill');
+    expect(byButton('显示参考答案')).toBeDefined();
+    ui.open('presets');press(row(root,saved.name),'使用');
+    expect(byButton('抽一题').focused).toBe(true);
+    await press(root,'抽一题');
+    expect(requests[1].board).toBe('8c 7d 6s');
+    expect(mem.get(historyKey)).toBe(history);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});

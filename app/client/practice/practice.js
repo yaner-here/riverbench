@@ -1130,7 +1130,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
   shell.append(sidebar,body);root.replaceChildren(shell);
   let statsReview=null,statsReviewFocus=false,statsReturning=null;
   let trainerReview=null,trainerReviewFocus=false,trainerReviewButton=null;
-  let trainerPresetFocus=null,trainerPresetEditButton=null,trainerStartButton=null;
+  let trainerPresetFocus=null,trainerPresetEditButton=null,trainerStartButton=null,trainerShelfCreateButton=null;
   let trainerAdvanceButton=null,trainerNextButton=null,trainerUseStudyButton=null;
   function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;statsReturning=next==='stats'&&mode==='hands'&&statsReview!==null?statsReview.source:null;if(next!=='hands'&&statsReview){statsReview=null;statsReviewFocus=false;activeHand=null;activeDecision=0;}sessionReturning=next==='sessions'&&mode==='hands'&&sessionReturn!==null;if(next!=='hands'&&next!=='sessions')sessionReturn=null;if(next!=='hands'&&sessionReview){sessionReview=null;sessionReviewFocus=false;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}const returnTrainer=next==='drill'&&mode==='hands'&&trainerReview!==null;
     if(next!=='hands'&&trainerReview){trainerReview=null;trainerReviewFocus=false;activeHand=null;activeDecision=0;}
@@ -1140,7 +1140,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
       if(destination==='resume'&&question&&!busy){
         if(question.choice)focusTrainerFeedback();else focusTrainerDecision();
       }else{
-        const target=destination==='edit'?trainerPresetEditButton:trainerStartButton;target?.focus?.();
+        const target=destination==='edit'?trainerPresetEditButton:destination==='shelf-create'?trainerShelfCreateButton:trainerStartButton;target?.focus?.();
       }
     }
     if(returnTrainer){trainerReviewButton?.focus?.({preventScroll:true});trainerReviewButton?.scrollIntoView?.({block:'nearest'});}
@@ -1306,10 +1306,12 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
       if(updatePresets(presets.map(x=>x===p?identified:x)))p=identified;
     }
     if(!preset)feedbackBeforePreset=feedback;
+    trainerPresetFocus='start';
     treeContext=studyContext=null;trainerBoard=trainerHero='';preset=p;street=p.street;nodeID=p.nodeID;feedback=p.feedback;clearQuestion();navigate('drill');
   }
   function presetListEntry(){return presets.find(other=>sameDrill(other,preset));}
   function renderShelf(){
+    trainerShelfCreateButton=null;
     const shelf=e('section',null,'rw-p-shelf');shelf.setAttribute('aria-label','训练预设');
     const tabs=e('div',null,'rw-p-shelf-tabs');
     for(const [id,label] of [['personal','My Drills']]){
@@ -1353,7 +1355,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
           status.textContent='匹配 '+matches.length+' / '+records.length+' 个预设。'
             +(loadedHidden?'当前已加载的预设仍在使用。':'');
           results.replaceChildren(...(matches.length?matches.map(({p})=>{
-            const load=btn(p.name,()=>{trainerPresetFocus='start';usePreset(p);});
+            const load=btn(p.name,()=>usePreset(p));
             load.setAttribute('aria-pressed',String(sameDrill(preset,p)));return load;
           }):[e('p','没有符合筛选的预设。','rw-p-note')]));
           clear.disabled=!shelfQuery&&!shelfTag;
@@ -1364,7 +1366,13 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
         filters.append(clear);
         choices.append(filters,status,results);populate();
       }else choices.append(e('p','还没有保存的本地训练。','rw-p-note'));
-      choices.append(btn('创建自定义训练',()=>navigate('presets'),'rw-p-shelf-create'));
+      trainerShelfCreateButton=btn('创建自定义训练',()=>{
+        if(busy)return;
+        createPreset({renderNow:false,fromShelf:true});
+        navigate('presets');
+      },'rw-p-shelf-create');
+      trainerShelfCreateButton.disabled=busy;
+      choices.append(trainerShelfCreateButton);
     }
     shelf.append(e('h3','训练预设'),tabs,choices);return shelf;
   }
@@ -1607,9 +1615,13 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     presets=updated;error='';return true;
   }
   let orderUndo=null,orderFocus=null,orderNotice='';
-  function createPreset({renderNow=true}={}){
-    const config=preset?.config??(!question?.tree&&!question?.origin?question?.startConfig:null)??currentOptions().base;
-    presetTab='personal';drillStatsPreset=null;rearrangePresets=false;presetEditorFocus=true;presetDraft={source:null,kind:'create',data:{name:'',street:preset?.street??street,nodeID:preset?.nodeID??nodeID,feedback,config:structuredClone(config)}};
+  function createPreset({renderNow=true,fromShelf=false}={}){
+    const temporaryCards=!!(trainerBoard.trim()||trainerHero.trim()||question?.customBoard||question?.customHero);
+    const ordinary=!question?.tree&&!question?.origin;
+    // A drill created outside the Trainer settings cannot pin a one-off hand or board.
+    const config=preset?.config??(ordinary?(temporaryCards?question?.setup?.base:question?.startConfig):null)??currentOptions().base;
+    drillImport=null;drillNotice='';
+    presetTab='personal';drillStatsPreset=null;rearrangePresets=false;presetEditorFocus=true;presetDraft={source:null,kind:'create',fromShelf,temporaryCards:temporaryCards&&ordinary&&!preset,data:{name:'',street:preset?.street??street,nodeID:preset?.nodeID??nodeID,feedback,config:structuredClone(config)}};
     presetDelete=null;error='';if(renderNow)render();
   }
   function editPreset(p,copy,{fromTrainer=false,renderNow=true}={}){
@@ -1645,7 +1657,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     render();
   }
   function renderPresetEditor(){
-    const {source,kind,data,fromTrainer}=presetDraft;
+    const {source,kind,data,fromTrainer,fromShelf,temporaryCards}=presetDraft;
     const title={create:'新建训练',copy:'复制预设',edit:'编辑预设'}[kind];
     const editor=e('section',null,'rw-p-presets-editor');editor.setAttribute('aria-label',title);
     const name=e('input');name.type='text';name.maxLength=48;name.value=data.name;
@@ -1665,7 +1677,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     const tagNote=e('p','用逗号或分号分隔，例如「河牌, 3-bet」；标签仅保存在本机，不随预设导出。','rw-p-note');
     tagNote.id='rw-drill-tag-note';
     function cancel(){
-      if(fromTrainer){presetDraft=null;error='';trainerPresetFocus='edit';navigate('drill');return;}
+      if(fromTrainer||fromShelf){presetDraft=null;error='';trainerPresetFocus=fromShelf?'shelf-create':'edit';navigate('drill');return;}
       presetReturnFocus={name:source,action:kind};
       presetDraft=null;error='';render();
     }
@@ -1692,6 +1704,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     actions.append(btn({create:'保存训练',copy:'保存副本',edit:'保存修改'}[kind],save,'rw-cta'),
       btn('取消',cancel));
     if(fromTrainer)editor.append(e('p','保存后返回训练并清空旧题，已作答记录不受影响。取消则回到原训练。','rw-p-note'));
+    if(temporaryCards)editor.append(e('p','临时指定的公共牌和手牌不写入预设；新预设使用训练原有的基础局面。','rw-p-note'));
+    if(fromShelf)editor.append(e('p','保存后可从本地训练列表打开新预设；保存本身不会结束当前题目。','rw-p-note'));
     editor.append(row,tagNote,actions);return {editor,name};
   }
   function renderDrillImport(){
