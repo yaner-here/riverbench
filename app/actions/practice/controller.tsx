@@ -7,6 +7,7 @@ const practiceSections = new Set([
   'play',
   'trainer',
   'range',
+  'range-builder',
   'sessions',
   'stats',
   'drills',
@@ -19,7 +20,7 @@ const practiceSections = new Set([
 export default createController(routes.practice, {
   actions: {
     index(context) {
-      return renderPage(context, 'practice')
+      return renderPage(context, 'practice', 'play')
     },
     section(context) {
       if (!practiceSections.has(context.params.section)) return notFound()

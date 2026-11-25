@@ -64,15 +64,14 @@ test('saved and shared exact action lines stay canonical and keep an empty cohor
   }
 });
 
-test('Hands workspace and legacy document both expose one labeled exact sequence selector per street',async()=>{
+test('Analyze Hands workspace exposes the 1:1 River Workbench filter bar and left navigation rail',async()=>{
   const {router}=await import('../app/router.ts');
   const res=await router.fetch(new Request('http://127.0.0.1/analyze/hands'));
   expect(res.status).toBe(200);
-  for(const html of [await res.text()]){
-    expect(html).toContain('英雄行动线（精确）');
-    for(const id of ['analysisPreflopLine','analysisFlopLine','analysisTurnLine','analysisRiverLine']){
-      expect(html.match(new RegExp('id="'+id+'"','g'))).toHaveLength(1);
-      expect(html).toMatch(new RegExp('id="'+id+'"[^>]+aria-describedby="analysisActionLineHelp"'));
-    }
+  const html=await res.text();
+  expect(html).toContain('data-tst="hands-filter-streets-and-actions"');
+  for(const label of ['街道行动','手牌细节','统计与结果','底牌','游戏类型','其他']){
+    expect(html).toContain(label);
   }
+  expect(html).toContain('class="rw-left-rail"');
 });

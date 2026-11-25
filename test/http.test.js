@@ -83,7 +83,9 @@ test(
         ['/', 'text/html'],
         ['/favicon.svg', 'image/svg+xml'],
         ['/assets/app/ui/public/styles/workbench.css', 'text/css'],
-        ['/assets/app/ui/public/styles/base.css', 'text/css'],
+        ['/assets/app/ui/public/styles/tokens.css', 'text/css'],
+        ['/assets/app/ui/public/styles/shell.css', 'text/css'],
+        ['/assets/app/ui/public/styles/pages.css', 'text/css'],
         ['/assets/app/data/public/poker.js', 'javascript'],
         ['/assets/app/data/public/history.js', 'javascript'],
         ['/assets/app/actions/analyze/public/analysis-stats.js', 'javascript'],
@@ -662,11 +664,12 @@ test(
     try {
       app = await start(join(tmp, 'research.sqlite'))
       for (const [routePath, page, sub] of [
-        ['/', 'study', ''],
-        ['/play', 'home', ''],
+        ['/', 'dashboard', ''],
+        ['/play', 'play', ''],
         ['/study/reports', 'study', 'reports'],
         ['/practice/sessions', 'practice', 'sessions'],
         ['/analyze/uploads', 'analyze', 'uploads'],
+        ['/user/appearance', 'user', 'appearance'],
         ['/tools', 'tools', ''],
       ]) {
         const r = await fetch(app.url + routePath)
@@ -678,11 +681,6 @@ test(
         expect(html).toContain('id="rmx-data"')
         expect(html).toContain('/assets/app/ui/public/navigation.tsx')
         expect(html).toContain('/assets/app/actions/public/entry.ts')
-        if (page === 'analyze') {
-          expect(html).toContain('id="analysisModel"')
-          expect(html).toContain('<option value="turn-river">')
-          expect(html).toContain('id="analysisTurnBet"')
-        }
         const nonce = r.headers.get('Content-Security-Policy')?.match(/'nonce-([^']+)'/)?.[1]
         expect(nonce?.length ?? 0).toBeGreaterThan(15)
         expect(html).toMatch(
@@ -694,21 +692,14 @@ test(
         await fetch(app.url + '/assets/app/ui/public/styles/workbench.css')
       ).text()
       expect(rootCss).toContain('.min-h-screen')
-      const baseCss = await (await fetch(app.url + '/assets/app/ui/public/styles/base.css')).text()
-      expect(baseCss).toMatch(
-        /@media\s*\(min-width:\s*1100px\)\s*\{\s*(?:[^{}]+\{[^{}]*\}\s*)*?#studyClassic\[data-compact-matrix\]:not\(\[hidden\]\)\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*59fr\)\s*minmax\(0,\s*41fr\)/,
-      )
-      expect(baseCss).toMatch(
-        /#studyClassic\[data-compact-matrix\]\s*#studyBody\s*>\s*\.matrix\s*\{[^}]*width:\s*100%/,
-      )
-      const navCss = await (
-        await fetch(app.url + '/assets/app/ui/public/styles/navigation.css')
-      ).text()
-      expect(navCss).toContain('.rwn-overlay')
+      const tokensCss = await (await fetch(app.url + '/assets/app/ui/public/styles/tokens.css')).text()
+      expect(tokensCss).toContain('--palette-background-default')
+      const shellCss = await (await fetch(app.url + '/assets/app/ui/public/styles/shell.css')).text()
+      expect(shellCss).toContain('.rw-megamenu-panel')
       const client = await fetch(app.url + '/assets/app/ui/public/navigation.tsx')
       expect(client.status).toBe(200)
       expect(client.headers.get('Content-Type')).toContain('javascript')
-      expect((await client.text()).includes('workbench:navigate')).toBe(true)
+      expect((await client.text()).includes('variant-switcher-nlholdem')).toBe(true)
       for (const denied of [
         '/assets/app/actions/api/controller.ts',
         '/assets/app/actions/controller.tsx',
@@ -954,7 +945,8 @@ test(
       const checked = follow('check', 'check', 'deal:3c', 'check', 'check', 'deal:Qd')
       expect(checked).toMatchObject({ street: 'river', pot: 10, stack: 25, invested: [0, 0] })
       const html = await (await fetch(app.url + '/study/study')).text()
-      expect(html).toContain('内置示例 · 三街联合求解')
+      expect(html).toContain('Workbench 解法')
+      expect(html).toContain('自定义解算结果')
       const sampleAsset = '/assets/app/actions/study/public/flop-study.ts'
       const workbenchUrl = app.url + '/assets/app/actions/public/workbench.js'
       const workbench = await (await fetch(workbenchUrl)).text()

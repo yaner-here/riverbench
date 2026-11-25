@@ -4,12 +4,15 @@ import { ImportMap } from 'remix/component/server'
 
 import { WorkbenchGuide } from '../ui/guide.tsx'
 import { guides, isGuideGroup } from '../ui/public/guide-content.ts'
+import { SuitSpriteDefs } from '../ui/public/icons.tsx'
 import { WorkbenchNavigation, type WorkbenchPage } from '../ui/public/navigation.tsx'
 import { AnalyzePage } from './analyze/page.tsx'
+import { DashboardView } from './dashboard-page.tsx'
 import { WorkbenchPlay } from './play-page.tsx'
 import { PracticePage } from './practice/page.tsx'
 import { StudyPage } from './study/page.tsx'
 import { ToolsPage, type ToolsState } from './tools/page.tsx'
+import { UserPage } from './user/page.tsx'
 
 export type { WorkbenchPage }
 
@@ -22,28 +25,20 @@ export interface DocumentProps {
   toolsState?: ToolsState
 }
 
-const titles = {
-  home: '对局大厅',
-  study: '策略研究',
-  practice: '学习与训练',
-  analyze: '牌谱分析',
-  tools: '权益与 ICM',
-} satisfies Record<WorkbenchPage, string>
-
-function WorkbenchFooter() {
-  return () => (
-    <footer class="shell footer flex flex-wrap items-center justify-between gap-1.5">
-      <span>RIVER WORKBENCH · 0.7</span>
-      <span>仅用于离线学习与赛后复盘。与 River Workbench 无关联。</span>
-      <span id="globalNote" role="status"></span>
-    </footer>
-  )
+const titles: Record<WorkbenchPage, string> = {
+  dashboard: 'Dashboard',
+  play: 'Play',
+  study: 'Solutions',
+  practice: 'Practice',
+  analyze: 'Analyze',
+  user: 'Settings',
+  tools: 'Tools',
 }
 
 export function Document(handle: Handle<DocumentProps>) {
   return () => {
     const {
-      page = 'study',
+      page = 'dashboard',
       subpage = '',
       styles = '/assets/app/ui/public/styles/workbench.css',
       nonce,
@@ -57,9 +52,9 @@ export function Document(handle: Handle<DocumentProps>) {
         <head>
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width,initial-scale=1" />
-          <meta name="description" content="独立、离线的德州扑克策略研究与训练。" />
+          <meta name="description" content="RiverBench 本地扑克工作台 · 基于 Remix 3 + Bun 构建。" />
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-          <title>{(guide ? guides[guide].title : titles[page]) + ' · River Workbench'}</title>
+          <title>{(guide ? guides[guide].title : titles[page]) + ' - River Workbench'}</title>
           <link rel="stylesheet" href={styles} />
           {scriptEntry && (
             <>
@@ -71,25 +66,32 @@ export function Document(handle: Handle<DocumentProps>) {
             </>
           )}
         </head>
-        <body class="min-h-screen" data-initial-page={page} data-initial-subpage={subpage}>
+        <body class="rw-app-shell min-h-screen" data-initial-page={page} data-initial-subpage={subpage}>
+          <SuitSpriteDefs />
           <WorkbenchNavigation page={page} subpage={subpage} />
-          <main class="shell mx-auto min-w-0">
-            <section
-              id="home"
-              data-view="home"
-              hidden={page !== 'home'}
-              class="rwp-play"
-              aria-label="对局大厅"
-            >
+          <main class="rw-main min-w-0">
+            {guide ? (
+              <WorkbenchGuide active={guide} />
+            ) : page === 'dashboard' ? (
+              <DashboardView />
+            ) : page === 'play' ? (
               <WorkbenchPlay />
-            </section>
-            <StudyPage active={!guide && page === 'study'} />
-            <PracticePage active={!guide && page === 'practice'} />
-            <AnalyzePage active={!guide && page === 'analyze'} />
-            <ToolsPage active={page === 'tools'} state={toolsState} />
-            <WorkbenchGuide active={guide} />
+            ) : page === 'study' ? (
+              <StudyPage active subpage={subpage} />
+            ) : page === 'practice' ? (
+              <PracticePage active subpage={subpage} />
+            ) : page === 'analyze' ? (
+              <AnalyzePage active subpage={subpage} />
+            ) : page === 'user' ? (
+              <UserPage section={subpage} />
+            ) : (
+              <ToolsPage active state={toolsState} />
+            )}
           </main>
-          <WorkbenchFooter />
+          <footer class="rw-status-footer rw-focus-hide">
+            <span>River Workbench UI Parity · River Workbench Remix 3 + Bun</span>
+            <span>仅复刻前端视觉与界面交互，未接入账号/计费/云端 solver API。</span>
+          </footer>
         </body>
       </html>
     )

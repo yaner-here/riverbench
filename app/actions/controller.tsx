@@ -10,10 +10,10 @@ export default createController(routes, {
       return (await assets.fetch(context.request)) ?? new Response('Not Found', { status: 404 })
     },
     home(context) {
-      return renderPage(context, 'study')
+      return renderPage(context, 'dashboard')
     },
     play(context) {
-      return renderPage(context, 'home')
+      return renderPage(context, 'play')
     },
   },
 })

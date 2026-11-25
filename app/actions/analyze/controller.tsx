@@ -8,7 +8,7 @@ const analyzeSections = new Set(['hands', 'results', 'stats', 'reports', 'upload
 export default createController(routes.analyze, {
   actions: {
     index(context) {
-      return renderPage(context, 'analyze')
+      return renderPage(context, 'analyze', 'hands')
     },
     section(context) {
       if (!analyzeSections.has(context.params.section)) return notFound()

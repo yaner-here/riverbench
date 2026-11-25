@@ -11,6 +11,7 @@ import rootController from './actions/controller.tsx'
 import practiceController from './actions/practice/controller.tsx'
 import studyController from './actions/study/controller.tsx'
 import toolsController from './actions/tools/controller.tsx'
+import userController from './actions/user/controller.tsx'
 import { assets, rootDir } from './assets.ts'
 import type { SolveCache } from './data/solve-cache.ts'
 import { securityHeaders } from './middleware/security-headers.ts'
@@ -53,6 +54,8 @@ export function createAppRouter(options: AppRouterOptions = {}) {
           defaultSrc: ["'self'"],
           scriptSrc: ["'self'", `'nonce-${nonce}'`],
           styleSrc: ["'self'", "'unsafe-inline'"],
+          imgSrc: ["'self'", 'data:'],
+          fontSrc: ["'self'"],
           connectSrc: ["'self'"],
           frameAncestors: ["'none'"],
           objectSrc: ["'none'"],
@@ -69,6 +72,7 @@ export function createAppRouter(options: AppRouterOptions = {}) {
   instance.map(routes.study, studyController)
   instance.map(routes.practice, practiceController)
   instance.map(routes.analyze, analyzeController)
+  instance.map(routes.user, userController)
   instance.map(routes.tools, toolsController)
   instance.map(routes.api, apiController)
 

@@ -43,11 +43,10 @@ test('blind assignment, terminated lines and incomplete nodes never invent amoun
   expect(classicTableState({street:'river',cfg:{...cfg,bet:36},id:'ipFacingBet',board})).toMatchObject({currentPot:null,call:null,potOdds:null});
   expect(classicTableState({street:'flop',cfg,id:'toString',board})).toMatchObject({currentPot:null,call:null,potOdds:null});
 });
-test('classic modern and legacy routes offer a separate table and retain combo and equity tabs',async()=>{
+test('Study inspector exposes Table, Overview, Hands, Summary, Filters & Blockers tabs',async()=>{
   const read=p=>Bun.file(new URL(p,import.meta.url)).text();
-  for(const file of ['../app/actions/study/page.tsx']){
-    const html=await read(file);
-    expect(html).toMatch(/id="detailTabs"[^>]*>[\s\S]*?<button data-detail="overview">概览<\/button>[\s\S]*?<button data-detail="felt">牌桌<\/button>[\s\S]*?<button data-detail="equity">权益<\/button>[\s\S]*?<button data-detail="table">组合表<\/button>/);
+  const html=await read('../app/actions/study/public/study-view.tsx');
+  for(const label of ['牌桌','总览','手牌','总结','筛选器','阻断牌']){
+    expect(html).toContain(label);
   }
-  expect(await read('../app/actions/public/workbench.js')).toMatch(/if\(study.detail==='felt'\)return \[showStudyTable\(n\)\];/);
 });

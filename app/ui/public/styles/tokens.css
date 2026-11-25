@@ -1,0 +1,310 @@
+/* RiverBench design tokens, typography, color system, and local @font-face declarations */
+
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/inter-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/fonts/poppins-500-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/poppins-600-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Poppins';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/fonts/poppins-700-latin.woff2') format('woff2');
+}
+
+@font-face {
+  font-family: 'Caveat';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('/fonts/caveat-600-latin.woff2') format('woff2');
+}
+
+:root {
+  color-scheme: dark;
+
+  /* Typography */
+  --font-inter: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Poppins', 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-handwriting: 'Caveat', cursive;
+
+  /* Background & Elevation Surfaces */
+  --palette-background-default: #09090c;
+  --palette-paper-elevation0: #09090c;
+  --palette-paper-elevation1: #121214;
+  --palette-paper-elevation2: #161618;
+  --palette-paper-elevation3: #1b1b1d;
+  --palette-paper-elevation4: #1e1e21;
+  --palette-paper-elevation5: #26262a;
+  --palette-paper-elevation6: #2b2b30;
+  --palette-paper-elevation7: #303036;
+  --palette-paper-elevation8: #35353b;
+  --palette-paper-elevation9: #393940;
+  --gradient-paper1: linear-gradient(180deg, #121214 0%, #0f0f10 100%);
+
+  /* Legacy & App Surfaces */
+  --clr-black-0: #121212;
+  --clr-black-0-1: #131313;
+  --clr-black-0-2: #161616;
+  --clr-black-0-3: #191919;
+  --clr-black-0-4: #1a1a1a;
+  --clr-black-1: #1e1e1e;
+  --clr-black-1-1: #242424;
+  --clr-black-1-2: #262626;
+  --clr-black-1-3: #272727;
+  --clr-black-2: #2f2f2f;
+  --clr-black-2-1: #343434;
+  --clr-black-2-2: #363636;
+  --clr-black-2-3: #373737;
+  --clr-black-3: #3f3f3f;
+  --clr-black-4: #4f4f4f;
+  --clr-black-5: #5f5f5f;
+  --clr-black-6: #6f6f6f;
+  --clr-black-7: #7f7f7f;
+  --clr-black-8: #8f8f8f;
+  --clr-black-9: #9f9f9f;
+  --clr-black-10: #afafaf;
+  --clr-black-11: #cfcfcf;
+  --clr-black-13: #efefef;
+  --clr-black-14: #f5f5f5;
+  --clr-white-0: #f5f5f5;
+  --app-surface-table: #161616;
+  --app-clr-surface-table: linear-gradient(180deg, #161616 0%, #0003 100%);
+  --app-divider-clr: #ffffff14;
+  --app-light-2: #ffffff0a;
+  --app-light-3: #ffffff0f;
+  --app-light-4: #ffffff14;
+  --app-light-5: #ffffff1a;
+  --app-light-6: #ffffff1f;
+  --app-light-8: #ffffff29;
+  --app-light-10: #fff3;
+
+  /* Text & Action State Tokens */
+  --palette-text-primary: #fff;
+  --palette-text-secondary: #ffffffb3;
+  --palette-text-disabled: #ffffff38;
+  --palette-action-active: #a8a8b18f;
+  --palette-action-hover: #a8a8b114;
+  --palette-action-selected: #a8a8b133;
+  --palette-action-disabledBackground: #a7a7b138;
+  --palette-secondary-main: #a7a7b11a;
+  --palette-components-toggle-group-fill: #ffffff0f;
+  --palette-components-input-filled: #a8a8b11a;
+
+  /* Brand & Accent */
+  --clr-primary: #82ded1;
+  --clr-primary-brand: #aafcb2;
+  --clr-primary-brand-2: #69b671;
+  --clr-primary-dark: #74d47e;
+  --palette-primary-main: #82ded1;
+  --clr-white-in-primary: #000000de;
+  --clr-hero: #00ac8d;
+  --app-clr-primary: #00ac8d;
+  --clr-primary-1: #076e5b;
+  --clr-primary-2: #064b3b;
+  --clr-primary-2-2: #04352a;
+  --clr-primary-2-3: #1e2c28;
+  --clr-primary-3: #132420;
+  --clr-opponent: #ff8f00;
+  --clr-yellow: #ffb800;
+  --clr-blue: #23b5ef;
+  --clr-error: #f55353;
+  --clr-delete: #e72341;
+  --clr-cash: #ff009b;
+  --clr-mtt: #aa00dc;
+  --clr-spins: #0ff;
+  --clr-husng: gold;
+  --clr-plo4: #00b08d;
+  --clr-plo5: #34d399;
+
+  /* Poker Actions */
+  --clr-F: #3d7cb8;
+  --clr-C: #5ab966;
+  --clr-X: #5ab966;
+  --clr-R1: #f03c3c;
+  --clr-R1_2: #dd3737;
+  --clr-R2: #ca3232;
+  --clr-R2_2: #b62e2e;
+  --clr-R3: #a32929;
+  --clr-R3_2: #902424;
+  --clr-R4: #7d1f1f;
+  --clr-R4_2: #6a1a1a;
+  --clr-R_default: #f03c3c;
+
+  /* Grading Tokens */
+  --app-clr-best_move: #82ded1;
+  --app-clr-correct_move: #77be7e;
+  --app-clr-inaccuracy: #babb73;
+  --app-clr-mistake: #ee5b5b;
+  --app-clr-blunder: #e72341;
+  --palette-grading-best: #82ded1;
+  --palette-grading-correct: #82ded1;
+  --palette-grading-inaccurate: #fff176;
+  --palette-grading-mistake: #f44336;
+  --palette-grading-blunder: #f44336;
+  --palette-grading-noGrade: #29b6f6;
+
+  /* Card Suits */
+  --clr-spades: #504f4f;
+  --clr-default-spades: #bdbdbd;
+  --clr-hearts: #ad0e04;
+  --clr-default-hearts: #ef5350;
+  --clr-diamonds: #2235c5;
+  --clr-default-diamonds: #448aff;
+  --clr-clubs: #0ead2c;
+  --clr-default-clubs: #66bb6a;
+
+  /* Positions */
+  --clr-player_oop: #97eaf8;
+  --clr-player_ip: #25b336;
+  --clr-player_stack-short: #23b5ef;
+  --clr-player_stack-big: #fcd569;
+
+  /* Shadows & Glows */
+  --menu-shadow:
+    0px 5px 5px -3px #0003,
+    0px 8px 10px 1px #00000024,
+    0px 3px 14px 2px #0000001f;
+  --shadow-9:
+    0px 12px 32px -4px rgba(0, 0, 0, 0.7),
+    0px 4px 12px 0px rgba(0, 0, 0, 0.5);
+  --glow-primary: 0 0 14px rgba(130,222,209, 0.35);
+  --glow-hover: 0 0 0 1px rgba(130,222,209, 0.45);
+  --range-cell-text-shadow: #0009 0px 0px 0.5px, 1px 0px 2px #0009;
+  --header-height: 56px;
+}
+
+@layer base {
+  *,
+  *::before,
+  *::after {
+    box-sizing: border-box;
+  }
+
+  html {
+    background: var(--palette-background-default);
+    color: var(--palette-text-primary);
+    font-family: var(--font-inter);
+    font-size: 16px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+    scrollbar-width: thin;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background: var(--palette-background-default);
+    color: var(--palette-text-primary);
+    font-family: var(--font-inter);
+    font-size: 14px;
+    line-height: 1.43;
+    overflow-x: hidden;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-heading);
+    margin: 0;
+    letter-spacing: 0.15px;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  button,
+  input,
+  select,
+  textarea {
+    font: inherit;
+    color: inherit;
+  }
+
+  button {
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.16);
+    border-radius: 999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.28);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.font-heading {
+  font-family: var(--font-heading);
+}
+
+.font-inter {
+  font-family: var(--font-inter);
+}
+
+.font-handwriting {
+  font-family: var(--font-handwriting);
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

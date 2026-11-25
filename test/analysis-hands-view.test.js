@@ -31,10 +31,11 @@ test('blank Analyze and empty result cohorts have different reachable states',()
   expect(analysisHandsAvailability(9,1,true)).toBe('populated');
 });
 
-test('standalone Hands mirrors the labeled toolbar and its relationship to the existing filter panel',async()=>{
+test('Analyze Hands workspace mirrors River Workbench format tabs, table headers, and replay drawer',async()=>{
   const {router}=await import('../app/router.ts');
-  const legacy=await (await router.fetch(new Request('http://127.0.0.1/analyze/hands'))).text();
-  expect(legacy.match(/id="analysisHandsSearch"/g)).toHaveLength(1);
-  expect(legacy).toMatch(/快速搜索牌号<\/span><input id="analysisHandsSearch" type="search"/);
-  expect(legacy).toMatch(/id="toggleAnalysisFilters"[^>]*aria-controls="analysisFilters"/);
+  const html=await (await router.fetch(new Request('http://127.0.0.1/analyze/hands'))).text();
+  for(const text of ['Cash','MTT','RiverBench','聚合报告','上传手牌历史','总 EV 损失','Workbench','EV损失']){
+    expect(html).toContain(text);
+  }
+  expect(html).toContain('aria-label="手牌实录回放"');
 });

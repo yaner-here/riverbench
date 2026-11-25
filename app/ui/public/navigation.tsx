@@ -1,103 +1,85 @@
-/** Remix 3 client entries for the shared navigation and Play dashboard. */
+/** Remix 3 client entries for River Workbench global navbar, mega-menus, variant switcher, and drawers. */
 import { clientEntry, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
+import { WorkbenchIcon, RiverWordmarkSvg, RiverToolsLogoSvg, type IconName } from './icons.tsx'
 import { navigationLinkIndex } from './navigation-keys.ts'
-import { WorkbenchSettings } from './settings.tsx'
 
-const menus = {
+export type WorkbenchPage = 'dashboard' | 'play' | 'study' | 'practice' | 'analyze' | 'user' | 'tools'
+
+export interface MegaTile {
+  page: WorkbenchPage
+  sub?: string
+  title: string
+  subTitle: string
+  icon: IconName
+  isNew?: boolean
+}
+
+export interface MegaMenuGroup {
+  label: string
+  name: string
+  defaultSub: string
+  guideTitle: string
+  guideHref: string
+  rows: ReadonlyArray<MegaTile>
+}
+
+export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> = {
   study: {
+    label: '学习',
     name: 'Study',
-    zh: '研究',
-    default: 'study',
+    defaultSub: 'study',
+    guideTitle: 'Study guide',
+    guideHref: '/study/guide',
     rows: [
-      ['study', 'Study', '策略网格、决策线路和自定义求解', 'grid'],
-      ['reports', 'Reports', '按牌面和动作比较本地策略', 'chart'],
-      ['plans', 'Plans', '组织自己的学习计划', 'calendar'],
-      ['coaching', 'Coaching', '按主题复习，跟踪学习进度', 'book'],
-      ['spot', 'Weekly Practice', '研究本周精选的独立局面', 'spark'],
+      { page: 'study', sub: 'study', title: '学习', subTitle: 'Study any spot you want', icon: 'study' },
+      { page: 'study', sub: 'reports', title: '聚合报告', subTitle: 'Study board frequencies', icon: 'reports' },
+      { page: 'study', sub: 'plans', title: '订阅方案', subTitle: 'Structured GTO lessons', icon: 'plans' },
+      { page: 'study', sub: 'coaching', title: '教练服务', subTitle: 'Live coaching with PROs', icon: 'coaching' },
+      { page: 'study', sub: 'spot', title: 'Weekly Practice', subTitle: 'A famous hand every week', icon: 'spot', isNew: true },
     ],
   },
   practice: {
+    label: '练习',
     name: 'Practice',
-    zh: '练习',
-    default: 'play',
+    defaultSub: 'play',
+    guideTitle: 'Practice guide',
+    guideHref: '/practice/guide',
     rows: [
-      ['trainer', 'Trainer', '在训练桌上模拟决策', 'cards'],
-      ['range', 'Range Builder', '构建自己的范围并比较动作频率', 'grid'],
-      ['sessions', 'Sessions', '回顾最近的训练会话', 'history'],
-      ['stats', 'Stats', '查看决策表现与误差分布', 'chart'],
-      ['drills', 'Drills', '保存和重用训练设置', 'target'],
-      ['hands', 'Hands', '查看与筛选已练手牌', 'clipboard'],
+      { page: 'practice', sub: 'trainer', title: '训练器', subTitle: 'Play vs. GTO opponent', icon: 'trainer' },
+      { page: 'practice', sub: 'range', title: '范围构建', subTitle: 'Practice range construction', icon: 'range' },
+      { page: 'practice', sub: 'sessions', title: 'Sessions', subTitle: 'Review practiced sessions', icon: 'sessions' },
+      { page: 'practice', sub: 'stats', title: '统计数据', subTitle: 'Check your overall performance', icon: 'stats' },
+      { page: 'practice', sub: 'drills', title: '练习预设', subTitle: 'Manage training drills', icon: 'drills' },
+      { page: 'practice', sub: 'hands', title: '手牌', subTitle: 'Review practiced hands', icon: 'hands' },
     ],
   },
   analyze: {
+    label: '分析',
     name: 'Analyze',
-    zh: '分析',
-    default: 'hands',
+    defaultSub: 'hands',
+    guideTitle: 'Analyze guide',
+    guideHref: '/analyze/guide',
     rows: [
-      ['hands', 'Hands', '打开牌谱，逐街查看决策', 'cards'],
-      ['stats', 'Stats', '筛选并统计导入的手牌', 'chart'],
-      ['uploads', 'Uploads', '管理本机导入记录', 'upload'],
-      ['results', 'Results', '回顾真实盈亏与模型差异', 'history'],
-      ['reports', 'GTO Reports', '比较模型覆盖与动作偏差', 'clipboard'],
+      { page: 'analyze', sub: 'hands', title: '手牌', subTitle: 'Study analyzed hands', icon: 'hands' },
+      { page: 'analyze', sub: 'stats', title: '统计数据', subTitle: 'Check your overall performance', icon: 'stats' },
+      { page: 'analyze', sub: 'uploads', title: '上传', subTitle: 'Analyze your game', icon: 'uploads' },
+      { page: 'analyze', sub: 'results', title: '结果', subTitle: 'Analyze your hands with ease', icon: 'results', isNew: true },
+      { page: 'analyze', sub: 'reports', title: 'GTO 报告', subTitle: 'Compare yourself to GTO', icon: 'gtoReports' },
     ],
   },
-} as const
-
-const icons = {
-  grid: 'M5 3.5h14a1.5 1.5 0 0 1 1.5 1.5v14a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19V5A1.5 1.5 0 0 1 5 3.5ZM9 3.5v17m6-17v17M3.5 9h17m-17 6h17',
-  chart: 'M4 19.5h16M6 16v-4m4 4V7m4 9v-6m4 6V4',
-  calendar: 'M5 5h14a1.5 1.5 0 0 1 1.5 1.5v12a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5v-12A1.5 1.5 0 0 1 5 5Zm2.5-2v4m9-4v4M4 9.5h16m-13 4.5h3m3 0h3m-9 3h3',
-  book: 'M3.5 5.5c3.2-.8 6.1-.7 8.5 1.3v13c-2.4-2-5.3-2.2-8.5-1.4V5.5Zm17 0c-3.2-.8-6.1-.7-8.5 1.3v13c2.4-2 5.3-2.2 8.5-1.4V5.5Z',
-  spark: 'M12 2.5 13.9 9l6.6 3-6.6 2.6-1.9 6.9-2.4-6.9L3 12l6.6-3L12 2.5Z',
-  cards: 'm5 7.5 8-3a1.2 1.2 0 0 1 1.5.7l1.1 2.6M5.3 7.9a1.4 1.4 0 0 0-.8 1.7l3.2 9m-.6-9.2 9.8-1.6a1.4 1.4 0 0 1 1.6 1.1l1.4 8.6a1.4 1.4 0 0 1-1.2 1.6l-9.8 1.6a1.4 1.4 0 0 1-1.6-1.2l-1.4-8.5a1.4 1.4 0 0 1 1.2-1.6Zm6.4 2.2 2.4 2.3-1.6 3-2.4-2.4 1.6-2.9Z',
-  history: 'M4 11a8.1 8.1 0 1 1 2 6.2M4 7v4.5h4.5m3.5-4v5l3 2',
-  target: 'M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Zm0 4a4.5 4.5 0 1 0 0 9 4.5 4.5 0 0 0 0-9Zm0 3.9a.6.6 0 1 0 0 1.2.6.6 0 0 0 0-1.2Z',
-  clipboard: 'M8 5H6A1.5 1.5 0 0 0 4.5 6.5v13A1.5 1.5 0 0 0 6 21h12a1.5 1.5 0 0 0 1.5-1.5v-13A1.5 1.5 0 0 0 18 5h-2m-8-1a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V4Zm0 7h8m-8 4h8',
-  upload: 'M12 15V3m-4 4 4-4 4 4M4 14v5.5c0 .6.4 1 1 1h14c.6 0 1-.4 1-1V14',
-  gear: 'M10 4h4l.6 2.4 2.2 1.3L19 7l2 3.4-1.8 1.6v2L21 15.6 19 19l-2.2-.7-2.2 1.3-.6 2.4h-4l-.6-2.4-2.2-1.3L5 19l-2-3.4L4.8 14v-2L3 10.4 5 7l2.2.7 2.2-1.3L10 4Zm2 5.7a3.3 3.3 0 1 0 0 6.6 3.3 3.3 0 0 0 0-6.6Z',
-  user: 'M12 4.3a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Zm-6 15c.2-3.6 2.6-5.2 6-5.2s5.8 1.6 6 5.2',
-  arrow: 'M5 12h13m-5-5 5 5-5 5',
-  down: 'm7 10 5 5 5-5',
-} as const
-
-const playRows = [
-  ['practice', 'trainer', 'Trainer', '在训练桌上练习任意街道的决策。', 'cards', 'lilac'],
-  ['practice', 'range', 'Range Builder', '构建一组手牌的动作频率。', 'grid', 'lime'],
-  ['practice', 'drills', 'Drills', '保存和重用专练场景。', 'target', 'blue'],
-  ['study', 'study', 'Study', '浏览自算策略、权益与决策线路。', 'book', 'violet'],
-  ['analyze', 'hands', 'Analyze', '导入本机牌谱，按决策筛选复盘。', 'clipboard', 'teal'],
-  ['practice', 'sessions', 'Sessions', '查看已保存的训练会话与手牌。', 'history', 'amber'],
-] as const
-
-type Group = keyof typeof menus
-export type WorkbenchPage = 'home' | 'study' | 'practice' | 'analyze' | 'tools'
-type RouteDetail = { page: WorkbenchPage; sub?: string }
-type Mode = 'holdem' | 'plo'
-const groups = Object.keys(menus) as Group[]
-
-function Icon(handle: Handle<{ name: keyof typeof icons }>) {
-  return () => (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      stroke-width="1.55"
-      stroke-linecap="round"
-      stroke-linejoin="round"
-      aria-hidden="true"
-      focusable="false"
-    >
-      <path d={icons[handle.props.name]} />
-    </svg>
-  )
 }
+
+type MegaGroup = keyof typeof megaMenus
+const megaGroups = Object.keys(megaMenus) as MegaGroup[]
 
 export function routeHref(page: WorkbenchPage, sub?: string): string {
   switch (page) {
-    case 'home':
+    case 'dashboard':
+      return routes.home.href()
+    case 'play':
       return routes.play.href()
     case 'tools':
       return routes.tools.index.href()
@@ -107,435 +89,691 @@ export function routeHref(page: WorkbenchPage, sub?: string): string {
       return sub ? routes.practice.section.href({ section: sub }) : routes.practice.index.href()
     case 'analyze':
       return sub ? routes.analyze.section.href({ section: sub }) : routes.analyze.index.href()
+    case 'user':
+      return sub ? routes.user.section.href({ section: sub }) : routes.user.index.href()
   }
-}
-
-// A cancelable same-page bridge preserves live solver/session state across workspaces.
-// If the bridge is unavailable (including without JS), the native anchor navigates normally.
-function openRoute(ev: MouseEvent, page: WorkbenchPage, sub?: string) {
-  if (ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey) return false
-  const bridged = !window.dispatchEvent(
-    new CustomEvent<RouteDetail>('workbench:navigate', { cancelable: true, detail: { page, sub } }),
-  )
-  if (bridged) ev.preventDefault()
-  return bridged
 }
 
 export const WorkbenchNavigation = clientEntry(
   import.meta.url,
   function WorkbenchNavigation(handle: Handle<{ page?: WorkbenchPage; subpage?: string }>) {
-    let active: WorkbenchPage | undefined
-    let menu: Group | null = null
+    let variant: 'nlholdem' | 'plo4' | 'plo5' = 'nlholdem'
+    let ploExpanded = false
+    let activeMega: MegaGroup | null = null
+    let popover: 'logo' | 'help' | 'account' | null = null
+    let focusMode = false
     let closeTimer: ReturnType<typeof setTimeout> | undefined
     let header: HTMLElement | undefined
-    let nav: HTMLElement | undefined
-    let panel: HTMLElement | undefined
-    const triggers = new Map<Group, HTMLAnchorElement>()
-    let returnTo: HTMLElement | undefined
+    let navEl: HTMLElement | undefined
+    let panelEl: HTMLElement | undefined
+    let uploadDialog: HTMLDialogElement | undefined
+    let upgradeDialog: HTMLDialogElement | undefined
+    let toastNote = ''
 
-    function restoreFocus(group: Group) {
-      const origin = returnTo
-      ;(origin?.getClientRects().length ? origin : triggers.get(group))?.focus({
-        preventScroll: true,
-      })
-    }
-
-    const menuId = 'rwn-menu' // one shared app header per document
     const stopPending = () => {
       clearTimeout(closeTimer)
       closeTimer = undefined
     }
-    const close = () => {
+
+    const closeMega = () => {
       stopPending()
-      if (menu === null) return
-      menu = null
-      returnTo = undefined
+      if (activeMega === null) return
+      activeMega = null
       void handle.update()
     }
 
-    function delayClose() {
+    const delayCloseMega = () => {
       stopPending()
       closeTimer = setTimeout(() => {
-        if (!panel?.matches(':focus-within') && !nav?.matches(':hover')) close()
-      }, 155)
+        if (!panelEl?.matches(':hover') && !navEl?.matches(':hover') && !panelEl?.matches(':focus-within')) {
+          closeMega()
+        }
+      }, 150)
     }
 
-    function panelLinks() {
-      return Array.from(panel?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])
-    }
-
-    async function open(group: Group, focus?: 'first' | 'last', origin?: HTMLElement) {
+    function openMega(group: MegaGroup) {
       stopPending()
-      if (menu !== group || origin) returnTo = origin ?? triggers.get(group)
-      if (menu !== group) {
-        menu = group
-        const signal = await handle.update()
-        if (signal.aborted) return
-      }
-      if (menu !== group || !focus) return
-      const links = panelLinks()
-      links.at(focus === 'last' ? -1 : 0)?.focus()
-    }
-
-    function stepPanel(event: KeyboardEvent) {
-      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
-      const links = panelLinks()
-      const current = links.findIndex((link) => link === event.target)
-      if (current < 0) return
-      const index = navigationLinkIndex(event.key, current, links.length)
-      if (index === null) return
-      event.preventDefault()
-      links[index]?.focus()
-    }
-
-    function go(ev: MouseEvent, page: WorkbenchPage, sub?: string) {
-      if (openRoute(ev, page, sub)) {
-        active = page
-        close()
+      popover = null
+      if (activeMega !== group) {
+        activeMega = group
         void handle.update()
       }
     }
 
-    function mode(next: Mode) {
-      close()
-      window.dispatchEvent(new CustomEvent<{ mode: Mode }>('workbench:mode', { detail: { mode: next } }))
+    function togglePopover(next: 'logo' | 'help' | 'account') {
+      activeMega = null
+      popover = popover === next ? null : next
+      void handle.update()
     }
 
-    handle.queueTask(() => {
-      if (handle.signal.aborted) return
-      const routeChanged = (event: Event) => {
-        active = (event as CustomEvent<RouteDetail>).detail.page
-        if (menu !== null) close()
-        else void handle.update()
+    function toggleFocusMode() {
+      focusMode = !focusMode
+      if (typeof document !== 'undefined') {
+        document.body.dataset.focusMode = focusMode ? 'true' : 'false'
       }
-      window.addEventListener('workbench:route', routeChanged, { signal: handle.signal })
-      handle.signal.addEventListener('abort', stopPending, { once: true })
-    })
-
-    return () => {
-      const page = active ?? handle.props.page ?? 'study'
-      return (
-        <header
-          class="rwn top sticky top-0 isolate"
-          mix={[
-            ref((el) => {
-              header = el
-            }),
-            on('focusout', () => {
-              setTimeout(() => {
-                if (!header?.contains(document.activeElement)) close()
-              }, 0)
-            }),
-            on('keydown', (e) => {
-              if (e.key !== 'Escape' || !menu) return
-              restoreFocus(menu)
-              close()
-              e.preventDefault()
-            }),
-          ]}
-        >
-          <div class="rwn-inner">
-            <a
-              class="rwn-brand no-underline"
-              href={routeHref('home')}
-              aria-label="River Workbench 首页"
-              mix={on('click', (e) => go(e, 'home'))}
-            >
-              <span class="rwn-emblem">♠</span>
-              <span class="rwn-word">RIVER WORKBENCH</span>
-            </a>
-            <div class="rwn-center">
-              <div class="rwn-variants flex items-center" aria-label="牌局类型">
-                <button
-                  class="rwn-variant"
-                  data-game="holdem"
-                  type="button"
-                  aria-pressed="true"
-                  mix={on('click', () => mode('holdem'))}
-                >
-                  Hold’em
-                </button>
-                <button
-                  class="rwn-variant"
-                  data-game="plo"
-                  type="button"
-                  aria-pressed="false"
-                  mix={on('click', () => mode('plo'))}
-                >
-                  PLO
-                </button>
-              </div>
-              <nav
-                class="rwn-links"
-                aria-label="主导航"
-                mix={[
-                  ref((el) => {
-                    nav = el
-                  }),
-                  on('pointerleave', delayClose),
-                ]}
-              >
-                <a
-                  class="rwn-trigger no-underline text-center"
-                  href={routeHref('home')}
-                  aria-current={page === 'home' ? 'page' : undefined}
-                  mix={[on('click', (e) => go(e, 'home')), on('pointerenter', close)]}
-                >
-                  Play
-                </a>
-                {groups.map((group) => (
-                  <div class="rwn-group" key={group}>
-                    <a
-                      class="rwn-trigger no-underline text-center"
-                      href={routeHref(group, menus[group].default)}
-                      title={menus[group].zh}
-                      aria-current={page === group ? 'page' : undefined}
-                      aria-expanded={menu === group}
-                      aria-controls={menuId}
-                      mix={[
-                        ref((el) => {
-                          triggers.set(group, el)
-                        }),
-                        on('click', (e) => go(e, group, menus[group].default)),
-                        on('pointerenter', (e) => {
-                          if (e.pointerType === 'mouse' && !panel?.matches(':focus-within')) {
-                            void open(group)
-                          }
-                        }),
-                        on('keydown', (e) => {
-                          if (
-                            (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') ||
-                            e.altKey ||
-                            e.ctrlKey ||
-                            e.metaKey ||
-                            e.shiftKey
-                          ) {
-                            return
-                          }
-                          e.preventDefault()
-                          void open(group, e.key === 'ArrowDown' ? 'first' : 'last', e.currentTarget)
-                        }),
-                      ]}
-                    >
-                      {menus[group].name}
-                    </a>
-                    <button
-                      class="rwn-disclosure"
-                      type="button"
-                      aria-label={menus[group].name + ' menu'}
-                      aria-expanded={menu === group}
-                      aria-controls={menuId}
-                      mix={on('click', (e) => {
-                        if (menu === group && returnTo === e.currentTarget) {
-                          restoreFocus(group)
-                          close()
-                        } else void open(group, 'first', e.currentTarget)
-                      })}
-                    >
-                      <Icon name="down" />
-                    </button>
-                  </div>
-                ))}
-              </nav>
-            </div>
-            <div class="rwn-right">
-              <a
-                href={routeHref('tools')}
-                class="rwn-utility no-underline"
-                title="本地工具 / Local tools"
-                aria-label="本地工具"
-                mix={on('click', (e) => go(e, 'tools'))}
-              >
-                <Icon name="gear" />
-              </a>
-              <WorkbenchSettings />
-            </div>
-          </div>
-          <div
-            class="rwn-overlay"
-            hidden={menu === null}
-            mix={on('pointerdown', (e) => {
-              if (e.target !== e.currentTarget || !menu) return
-              if (panel?.contains(document.activeElement)) {
-                e.preventDefault()
-                restoreFocus(menu)
-              }
-              close()
-            })}
-          >
-            <div
-              id={menuId}
-              class="rwn-panel"
-              mix={[
-                ref((el) => {
-                  panel = el
-                }),
-                on('pointerenter', stopPending),
-                on('pointerleave', delayClose),
-                on('keydown', (e) => stepPanel(e)),
-              ]}
-            >
-              {menu && (
-                <div>
-                  <div class="rwn-pop-grid grid items-stretch">
-                    {menus[menu].rows.map(([sub, title, description, glyph]) => (
-                      <a
-                        key={sub}
-                        class="rwn-tile no-underline"
-                        href={routeHref(menu!, sub)}
-                        mix={on('click', (e) => {
-                          if (menu) go(e, menu, sub)
-                        })}
-                      >
-                        <div class="rwn-icon">
-                          <Icon name={glyph} />
-                        </div>
-                        <div class="rwn-tile-label">
-                          <strong>{title}</strong>
-                          <span>{description}</span>
-                        </div>
-                      </a>
-                    ))}
-                  </div>
-                  <div class="rwn-guide flex justify-end">
-                    <a
-                      class="rwn-guide-button no-underline"
-                      href={routeHref(menu, 'guide')}
-                      mix={on('click', (e) => {
-                        if (menu) go(e, menu, 'guide')
-                      })}
-                    >
-                      <Icon name="book" />
-                      <span>{menus[menu].name + ' guide'}</span>
-                      <Icon name="arrow" />
-                    </a>
-                  </div>
-                </div>
-              )}
-            </div>
-          </div>
-        </header>
-      )
+      void handle.update()
     }
-  },
-)
 
-function readRows<T>(key: string): T[] {
-  try {
-    const x: unknown = JSON.parse(window.localStorage.getItem(key) ?? 'null')
-    return Array.isArray(x) ? x : []
-  } catch {
-    return []
-  }
-}
-
-function CardArt() {
-  return () => (
-    <div class="rwn-art" aria-hidden="true">
-      <div class="rwn-felt">
-        {['24', '18', '100', '32', '76', '40'].map((amount, i) => (
-          <div class={'rwn-seat rwn-seat-' + i} key={i}>
-            <span>●</span>
-            <small>{amount + ' BB'}</small>
-          </div>
-        ))}
-        <div class="rwn-deal">
-          {['A♠', 'K♦', '7♣'].map((rank, i) => (
-            <b key={rank} class={i === 1 ? 'red' : undefined}>
-              {rank}
-            </b>
-          ))}
-        </div>
-        <span class="rwn-chip">♣</span>
-      </div>
-    </div>
-  )
-}
-
-export const WorkbenchHome = clientEntry(
-  import.meta.url,
-  function WorkbenchHome(handle: Handle) {
-    let counts = [0, 0, 0]
-
-    function refresh() {
-      const sessions = readRows<{ run?: string }>('rw-v02-drill-history')
-      const presets = readRows<unknown>('rw-v02-drill-presets')
-      counts = [
-        sessions.length,
-        new Set(sessions.map((x) => x?.run).filter(Boolean)).size,
-        presets.length,
-      ]
+    function selectVariant(next: 'nlholdem' | 'plo4' | 'plo5') {
+      variant = next
+      ploExpanded = next !== 'nlholdem'
+      window.dispatchEvent(new CustomEvent('workbench:variant', { detail: { variant: next } }))
       void handle.update()
     }
 
     handle.queueTask(() => {
       if (handle.signal.aborted) return
-      refresh()
-      window.addEventListener(
-        'workbench:route',
-        (e: Event) => {
-          if ((e as CustomEvent<RouteDetail>).detail.page === 'home') refresh()
-        },
-        { signal: handle.signal },
-      )
-      window.addEventListener('storage', refresh, { signal: handle.signal })
+      const onPointerDown = (e: PointerEvent) => {
+        if (e.target instanceof Node && !header?.contains(e.target)) {
+          popover = null
+          closeMega()
+          void handle.update()
+        }
+      }
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          popover = null
+          closeMega()
+          void handle.update()
+        } else if (
+          (e.key === 'f' || e.key === 'F') &&
+          !e.metaKey &&
+          !e.ctrlKey &&
+          !e.altKey &&
+          !(e.target instanceof HTMLInputElement) &&
+          !(e.target instanceof HTMLTextAreaElement) &&
+          !(e.target instanceof HTMLSelectElement)
+        ) {
+          toggleFocusMode()
+        }
+      }
+      const onOpenUpload = () => {
+        popover = null
+        closeMega()
+        uploadDialog?.showModal()
+      }
+      const onOpenUpgrade = () => {
+        popover = null
+        closeMega()
+        upgradeDialog?.showModal()
+      }
+      document.addEventListener('pointerdown', onPointerDown, { signal: handle.signal })
+      document.addEventListener('keydown', onKeyDown, { signal: handle.signal })
+      window.addEventListener('workbench:open-upload', onOpenUpload, { signal: handle.signal })
+      window.addEventListener('workbench:open-upgrade', onOpenUpgrade, { signal: handle.signal })
+      handle.signal.addEventListener('abort', stopPending, { once: true })
     })
 
-    return () => (
-      <>
-        <div class="rwn-hero">
-          <div class="rwn-copy">
-            <h1>Practice Poker</h1>
-            <p>在本地扑克工作台研究策略、训练决策并复盘手牌。</p>
-            <a
-              class="rwn-start no-underline"
-              href={routeHref('practice', 'trainer')}
-              mix={on('click', (e) => {
-                openRoute(e, 'practice', 'trainer')
-              })}
-            >
-              <span>Start practicing</span>
-              <Icon name="arrow" />
-            </a>
+    function stepPanel(event: KeyboardEvent) {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      const links = Array.from(panelEl?.querySelectorAll<HTMLAnchorElement>('a[href]') ?? [])
+      const idx = links.findIndex((a) => a === event.target)
+      if (idx < 0) return
+      const next = navigationLinkIndex(event.key, idx, links.length)
+      if (next === null) return
+      event.preventDefault()
+      links[next]?.focus()
+    }
+
+    return () => {
+      const page = handle.props.page ?? 'dashboard'
+      const sub = handle.props.subpage ?? ''
+
+      return (
+        <header
+          class="rw-topbar"
+          mix={ref((el) => {
+            header = el
+          })}
+        >
+          <div class="rw-topbar-inner">
+            {/* Left: Logo & River Tools Selector */}
+            <div class="rw-nav-left">
+              <div class="rw-logo-group">
+                <a class="rw-logo-link" href={routeHref('dashboard')} aria-label="River Workbench 首页">
+                  <RiverWordmarkSvg />
+                </a>
+                <button
+                  type="button"
+                  class="rw-logo-chevron"
+                  aria-label="River Workbench menu"
+                  aria-haspopup="menu"
+                  aria-expanded={popover === 'logo'}
+                  mix={on('click', () => togglePopover('logo'))}
+                >
+                  <WorkbenchIcon name="chevronDown" />
+                </button>
+                <div class="rw-popover-menu" data-align="start" role="menu" hidden={popover !== 'logo'}>
+                  <a
+                    role="menuitem"
+                    class="rw-menu-item"
+                    href={routeHref('tools')}
+                    mix={on('click', () => {
+                      popover = null
+                    })}
+                  >
+                    
+                    <RiverToolsLogoSvg />
+                  </a>
+                  <a role="menuitem" class="rw-menu-item" href={routeHref('tools')}>
+                    <WorkbenchIcon name="deals" />
+                    <span>权益与 ICM 计算器（本地工具）</span>
+                  </a>
+                </div>
+              </div>
+            </div>
+
+            {/* Center: Game Variant Switcher + 4 Primary Destinations */}
+            <div class="rw-nav-center">
+              <div class="rw-variant-host">
+                <div
+                  class="rw-variant-switcher"
+                  role="group"
+                  aria-label="Game variant"
+                  mix={on('pointerleave', () => {
+                    if (variant === 'nlholdem') {
+                      ploExpanded = false
+                      void handle.update()
+                    }
+                  })}
+                >
+                  <button
+                    type="button"
+                    class="rw-variant-btn"
+                    data-tst="variant-switcher-nlholdem"
+                    aria-pressed={variant === 'nlholdem'}
+                    mix={on('click', () => selectVariant('nlholdem'))}
+                  >
+                    Hold'em
+                  </button>
+                  <div class="rw-variant-plo-group" data-collapsed={ploExpanded ? 'false' : 'true'}>
+                    <button
+                      type="button"
+                      class="rw-variant-btn"
+                      data-tst="variant-switcher-plo4"
+                      aria-pressed={variant === 'plo4'}
+                      mix={on('click', () => selectVariant('plo4'))}
+                    >
+                      PLO4
+                    </button>
+                    <button
+                      type="button"
+                      class="rw-variant-btn"
+                      data-tst="variant-switcher-plo5"
+                      aria-pressed={variant === 'plo5'}
+                      mix={on('click', () => selectVariant('plo5'))}
+                    >
+                      <span>PLO5</span>
+                      <span class="rw-badge-new">新的</span>
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    class="rw-variant-btn"
+                    data-tst="variant-switcher-plo"
+                    aria-pressed={variant !== 'nlholdem'}
+                    mix={[
+                      on('pointerenter', () => {
+                        ploExpanded = true
+                        void handle.update()
+                      }),
+                      on('click', () => {
+                        ploExpanded = true
+                        if (variant === 'nlholdem') selectVariant('plo4')
+                        else void handle.update()
+                      }),
+                    ]}
+                  >
+                    PLO
+                  </button>
+                </div>
+              </div>
+
+              <nav
+                class="rw-nav-links"
+                aria-label="主导航"
+                mix={[
+                  ref((el) => {
+                    navEl = el
+                  }),
+                  on('pointerleave', delayCloseMega),
+                ]}
+              >
+                <a
+                  class="rw-nav-link"
+                  data-tst="play_menu_link_main"
+                  href={routeHref('play')}
+                  aria-current={page === 'play' ? 'page' : undefined}
+                  mix={on('pointerenter', closeMega)}
+                >
+                  游戏
+                </a>
+
+                {megaGroups.map((group) => {
+                  const cfg = megaMenus[group]
+                  return (
+                    <div class="rw-nav-group" key={group}>
+                      <a
+                        class="rw-nav-link"
+                        data-tst={`${group}-menu-opener`}
+                        href={routeHref(group, cfg.defaultSub)}
+                        aria-current={page === group ? 'page' : undefined}
+                        aria-expanded={activeMega === group}
+                        mix={[
+                          on('pointerenter', () => openMega(group)),
+                          on('keydown', (e) => {
+                            if (e.key === 'ArrowDown') {
+                              e.preventDefault()
+                              openMega(group)
+                            }
+                          }),
+                        ]}
+                      >
+                        {cfg.label}
+                      </a>
+                      <button
+                        type="button"
+                        class="rw-nav-disclosure"
+                        aria-label={`${cfg.name} menu`}
+                        aria-expanded={activeMega === group}
+                        mix={on('click', () => {
+                          if (activeMega === group) closeMega()
+                          else openMega(group)
+                        })}
+                      >
+                        <WorkbenchIcon name="chevronDown" />
+                      </button>
+                    </div>
+                  )
+                })}
+              </nav>
+            </div>
+
+            {/* Right: Upgrade, Upload, Focus Mode, Help, Account */}
+            <div class="rw-nav-right">
+              <div class="rw-nav-cta-pair">
+                <button
+                  type="button"
+                  class="rw-btn rw-btn-sm rw-btn-primary"
+                  data-tst="btn_go_premium"
+                  mix={on('click', () => upgradeDialog?.showModal())}
+                >
+                  升级
+                </button>
+                <button
+                  type="button"
+                  class="rw-btn rw-btn-sm rw-btn-secondary"
+                  data-tst="upload-button"
+                  mix={on('click', () => uploadDialog?.showModal())}
+                >
+                  <span style="width:15px;height:15px;display:inline-flex">
+                    <WorkbenchIcon name="upload" />
+                  </span>
+                  <span>上传</span>
+                </button>
+              </div>
+
+              <div class="rw-nav-icon-pair">
+                <button
+                  type="button"
+                  class="rw-icon-btn"
+                  data-tst="appbar-focus-mode"
+                  aria-label="切换专注模式 (F)"
+                  title="专注模式 (f)"
+                  aria-pressed={focusMode}
+                  mix={on('click', toggleFocusMode)}
+                >
+                  <WorkbenchIcon name={focusMode ? 'compress' : 'expand'} />
+                </button>
+
+                <div class="rw-menu-wrap">
+                  <button
+                    type="button"
+                    class="rw-icon-btn"
+                    data-tst="help-menu-opener"
+                    aria-label="帮助菜单"
+                    aria-haspopup="menu"
+                    aria-expanded={popover === 'help'}
+                    mix={on('click', () => togglePopover('help'))}
+                  >
+                    <WorkbenchIcon name="help" />
+                  </button>
+                  <div class="rw-popover-menu" role="menu" hidden={popover !== 'help'}>
+                    <button
+                      type="button"
+                      class="rw-menu-item"
+                      role="menuitem"
+                      mix={on('click', () => {
+                        popover = null
+                        toastNote = '新手引导流程尚未接入。'
+                        void handle.update()
+                      })}
+                    >
+                      <WorkbenchIcon name="study" />
+                      <span>Start tour</span>
+                    </button>
+                    <a role="menuitem" class="rw-menu-item" href={routeHref('study', 'guide')}>
+                      <WorkbenchIcon name="help" />
+                      <span>Help Center</span>
+                    </a>
+                    <a role="menuitem" class="rw-menu-item" href={routeHref('study', 'coaching')}>
+                      <WorkbenchIcon name="discord" />
+                      <span>Get help on Discord</span>
+                    </a>
+                    <button
+                      type="button"
+                      class="rw-menu-item"
+                      role="menuitem"
+                      mix={on('click', () => {
+                        popover = null
+                        toastNote = '在线客服组件尚未接入。'
+                        void handle.update()
+                      })}
+                    >
+                      <WorkbenchIcon name="chat" />
+                      <span>在线客服</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="rw-menu-item"
+                      role="menuitem"
+                      mix={on('click', () => {
+                        popover = null
+                        toastNote = 'Nolt 反馈看板尚未接入。'
+                        void handle.update()
+                      })}
+                    >
+                      <WorkbenchIcon name="suggest" />
+                      <span>提出建议</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="rw-menu-wrap">
+                  <button
+                    type="button"
+                    class="rw-icon-btn"
+                    data-tst="btn-account"
+                    aria-label="账户菜单"
+                    aria-haspopup="menu"
+                    aria-expanded={popover === 'account'}
+                    mix={on('click', () => togglePopover('account'))}
+                  >
+                    <WorkbenchIcon name="account" />
+                  </button>
+                  <div class="rw-popover-menu" role="menu" hidden={popover !== 'account'}>
+                    <a
+                      role="menuitem"
+                      class="rw-menu-item"
+                      data-active={page === 'user' && (sub === 'account' || sub === '')}
+                      href={routeHref('user', 'account')}
+                    >
+                      <WorkbenchIcon name="account" />
+                      <span>账户</span>
+                    </a>
+                    <a
+                      role="menuitem"
+                      class="rw-menu-item"
+                      data-active={page === 'user' && sub === 'subscription'}
+                      href={routeHref('user', 'subscription')}
+                    >
+                      <WorkbenchIcon name="subscription" />
+                      <span>订阅</span>
+                    </a>
+                    <a
+                      role="menuitem"
+                      class="rw-menu-item"
+                      data-active={page === 'user' && sub === 'game-settings'}
+                      href={routeHref('user', 'game-settings')}
+                    >
+                      <WorkbenchIcon name="settings" />
+                      <span>Analyzer Settings</span>
+                    </a>
+                    <a
+                      role="menuitem"
+                      class="rw-menu-item"
+                      data-active={page === 'user' && sub === 'appearance'}
+                      href={routeHref('user', 'appearance')}
+                    >
+                      <WorkbenchIcon name="appearance" />
+                      <span>外观</span>
+                    </a>
+                    <a
+                      role="menuitem"
+                      class="rw-menu-item"
+                      data-active={page === 'user' && sub === 'hotkeys'}
+                      href={routeHref('user', 'hotkeys')}
+                    >
+                      <WorkbenchIcon name="hotkeys" />
+                      <span>快捷键</span>
+                    </a>
+                    <a
+                      role="menuitem"
+                      class="rw-menu-item"
+                      data-active={page === 'user' && sub === 'insider'}
+                      href={routeHref('user', 'insider')}
+                    >
+                      <WorkbenchIcon name="insider" />
+                      <span>Insider</span>
+                    </a>
+                    <a
+                      role="menuitem"
+                      class="rw-menu-item"
+                      data-active={page === 'user' && sub === 'lang'}
+                      href={routeHref('user', 'lang')}
+                    >
+                      <WorkbenchIcon name="lang" />
+                      <span>语言</span>
+                      <span style="margin-left:auto;width:14px;height:14px;display:inline-flex">
+                        <WorkbenchIcon name="chevronRight" />
+                      </span>
+                    </a>
+                    <button
+                      type="button"
+                      class="rw-menu-item"
+                      role="menuitem"
+                      data-tst="btn-logout"
+                      disabled
+                      title="登录态与注销流程尚未接入"
+                    >
+                      <WorkbenchIcon name="logout" />
+                      <span>注销</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-          <CardArt />
-        </div>
-        <div class="rwn-shortcuts grid">
-          {playRows.map(([p, s, title, desc, glyph, color]) => (
-            <a
-              key={title}
-              class={'no-underline rwn-shortcut rwn-color-' + color}
-              href={routeHref(p, s)}
-              mix={on('click', (e) => {
-                openRoute(e, p, s)
-              })}
-            >
-              <div class="rwn-icon">
-                <Icon name={glyph} />
+
+          {/* Floating Mega Menu Overlay */}
+          <div
+            class="rw-megamenu-host"
+            hidden={activeMega === null}
+            mix={[
+              ref((el) => {
+                panelEl = el
+              }),
+              on('pointerenter', stopPending),
+              on('pointerleave', delayCloseMega),
+              on('keydown', (e) => stepPanel(e)),
+            ]}
+          >
+            {activeMega && (
+              <div class="rw-megamenu-panel" data-pane={activeMega}>
+                <div class="rw-megamenu-grid">
+                  {megaMenus[activeMega].rows.map((item) => (
+                    <a
+                      key={item.title}
+                      class="rw-megamenu-tile"
+                      href={routeHref(item.page, item.sub)}
+                    >
+                      <div class="rw-nav-card-stack" aria-hidden="true">
+                        <div class="rw-nav-card-back" data-nav-icon-card="back" />
+                        <div class="rw-nav-card-front" data-nav-icon-card="front">
+                          <WorkbenchIcon name={item.icon} />
+                        </div>
+                      </div>
+                      <span class="rw-megamenu-meta">
+                        <span class="rw-megamenu-title">
+                          <span>{item.title}</span>
+                          {item.isNew ? <span class="rw-badge-new">新的</span> : null}
+                        </span>
+                        <span class="rw-megamenu-sub">{item.subTitle}</span>
+                      </span>
+                    </a>
+                  ))}
+                </div>
+                <div class="rw-megamenu-footer">
+                  <span>Feeling lost? Try our</span>
+                  <a href={megaMenus[activeMega].guideHref}>
+                    <span style="width:16px;height:16px;display:inline-flex">
+                      <WorkbenchIcon name="help" />
+                    </span>
+                    <span>{megaMenus[activeMega].guideTitle}</span>
+                  </a>
+                </div>
               </div>
-              <div class="rwn-tile-label">
-                <strong>{title}</strong>
-                <span>{desc}</span>
-              </div>
-              <Icon name="arrow" />
-            </a>
-          ))}
-        </div>
-        <div class="rwn-stats">
-          <h2>Your training stats</h2>
-          <div class="rwn-stat-grid grid">
-            {['训练手牌', '训练会话', '保存的练习'].map((label, i) => (
-              <div class="rwn-stat" key={label}>
-                <span>{label}</span>
-                <strong>{counts[i]}</strong>
-              </div>
-            ))}
+            )}
           </div>
-          <p class="rwn-caption">
-            翻前至转牌的常规浏览为启发式；自定义转河及河牌策略由本机计算。未使用外部策略数据。
-          </p>
-        </div>
-      </>
-    )
+
+          <dialog
+            class="rw-dialog"
+            aria-label="上传手牌历史"
+            mix={[
+              ref((el) => {
+                uploadDialog = el
+              }),
+              on('click', (e) => {
+                if (e.target === e.currentTarget) uploadDialog?.close()
+              }),
+            ]}
+          >
+            <div style="width:min(40rem,92vw);display:grid;gap:12px;padding:16px">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <h2 style="font-size:18px;font-weight:600">上传手牌历史</h2>
+                <button
+                  type="button"
+                  class="rw-icon-btn"
+                  aria-label="关闭"
+                  mix={on('click', () => uploadDialog?.close())}
+                >
+                  <WorkbenchIcon name="close" />
+                </button>
+              </div>
+              <a class="rw-toggle-btn" style="flex:1" href={routeHref('analyze', 'uploads')}>
+                  全部上传记录
+                </a>
+              
+              <div style="border-top:1px solid var(--palette-divider);padding-top:12px;display:grid;gap:8px">
+                <div style="width:36px;height:36px;color:var(--palette-primary-main)">
+                  <WorkbenchIcon name="upload" />
+                </div>
+                <div style="font-weight:600;font-size:15px">拖放或粘贴您的手牌历史</div>
+                <div style="color:var(--palette-text-secondary);font-size:12px">
+                  支持 PokerStars / GGPoker / WPT / RiverBench 手牌历史文件
+                </div>
+                <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;margin-top:4px">
+                  
+                  <a href={routeHref('analyze', 'uploads')} class="rw-btn rw-btn-md rw-btn-primary">
+                    选择文件
+                  </a>
+                  <button
+                    type="button"
+                    class="rw-btn rw-btn-md rw-btn-outline"
+                    mix={on('click', () => {
+                      toastNote = '文件夹批量导入与自动同步尚待接入。'
+                      void handle.update()
+                    })}
+                  >
+                    选择文件夹
+                  </button>
+                </div>
+              </div>
+              <div class="rw-surface-2" style="padding:14px;display:flex;flex-direction:column;gap:8px">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <span style="font-weight:600;font-size:13px">尝试自动上传</span>
+                  <span class="rw-badge-new">新的</span>
+                </div>
+                <p style="font-size:12px;color:var(--palette-text-secondary)">
+                  桌面同步客户端设置与 Analyzer 预设匹配规则
+                </p>
+              </div>
+              <div class="rw-surface-2" style="padding:14px;display:flex;flex-direction:column;gap:6px">
+                <div style="display:flex;align-items:center;justify-content:space-between">
+                  <span style="font-weight:600;font-size:13px">游戏设置</span>
+                  <a href={routeHref('user', 'game-settings')} style="font-size:12px;color:var(--palette-primary-main)">
+                    更改
+                  </a>
+                </div>
+                <div style="font-size:12px;color:var(--palette-text-secondary)">Cash: General / NL50</div>
+                <div style="font-size:12px;color:var(--palette-text-secondary)">Spins: General / 无limp</div>
+                <div style="font-size:12px;color:var(--palette-text-secondary)">MTT: 自动</div>
+              </div>
+              {toastNote ? (
+                <div role="status" style="font-size:12px;color:var(--palette-primary-main)">
+                  {toastNote}
+                </div>
+              ) : null}
+            </div>
+          </dialog>
+
+          {/* Non-billing Upgrade Plan Preview Modal (strictly informational / no payment actions) */}
+          <dialog
+            class="rw-dialog"
+            aria-label="River Workbench 订阅方案预览"
+            mix={[
+              ref((el) => {
+                upgradeDialog = el
+              }),
+              on('click', (e) => {
+                if (e.target === e.currentTarget) upgradeDialog?.close()
+              }),
+            ]}
+          >
+            <div style="width:min(680px,92vw);padding:24px;display:flex;flex-direction:column;gap:16px">
+              <div style="display:flex;align-items:center;justify-content:space-between">
+                <div>
+                  <h2 style="font-size:20px;font-weight:600">River Workbench 订阅版本对比</h2>
+                  <p style="font-size:13px;color:var(--palette-text-secondary);margin-top:4px">
+                    当前账号等级：Free（前端静态复刻预览，未接入真实计费系统）
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  class="rw-icon-btn"
+                  aria-label="关闭"
+                  mix={on('click', () => upgradeDialog?.close())}
+                >
+                  <WorkbenchIcon name="close" />
+                </button>
+              </div>
+              <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px">
+                {[
+                  { tier: 'Free', desc: '100 翻前 Spot/天 · 1 翻后解法/天 · 10 练习手/天', badge: '当前方案' },
+                  { tier: 'Starter', desc: '全部翻前 Spot · 每日更多翻后查看与练习次数', badge: '热门' },
+                  { tier: 'Elite', desc: '无限解算图书馆 · 自定义 AI 解算 · Aggregate Reports', badge: '完整权限' },
+                ].map((plan) => (
+                  <div class="rw-surface-2" style="padding:16px;display:flex;flex-direction:column;gap:10px" key={plan.tier}>
+                    <div style="display:flex;align-items:center;justify-content:space-between">
+                      <strong style="font-size:16px">{plan.tier}</strong>
+                      <span class="rw-badge-new">{plan.badge}</span>
+                    </div>
+                    <p style="font-size:12px;color:var(--palette-text-secondary);line-height:1.5">{plan.desc}</p>
+                  </div>
+                ))}
+              </div>
+              <div style="display:flex;justify-content:space-between;align-items:center;padding-top:4px">
+                <a href={routeHref('user', 'subscription')} style="font-size:13px;color:var(--palette-primary-main)">
+                  前往订阅详情页 →
+                </a>
+                <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => upgradeDialog?.close())}>
+                  关闭
+                </button>
+              </div>
+            </div>
+          </dialog>
+        </header>
+      )
+    }
   },
 )

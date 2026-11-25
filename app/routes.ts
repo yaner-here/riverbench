@@ -16,6 +16,10 @@ export const routes = route({
     index: get('/'),
     section: get('/:section'),
   }),
+  user: route('/user', {
+    index: get('/'),
+    section: get('/:section'),
+  }),
   tools: route('/tools', {
     index: get('/'),
     equity: post('/equity'),

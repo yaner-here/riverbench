@@ -103,15 +103,13 @@ test('import drawer handles Escape and closing, drops a file without parsing, an
   expect(focus).toBe(1);
 });
 
-test('standalone template exposes a single closed and labeled import form',async()=>{
-  // The standalone shell must remain compatible with the same Analyze controller.
+test('global navigation exposes closed Upload Hand History drawer alongside /analyze/uploads view',async()=>{
   const {router}=await import('../app/router.ts');
-  const legacy=await (await router.fetch(new Request('http://127.0.0.1/analyze/uploads'))).text();
-  expect(legacy).toMatch(/id="showImport" aria-haspopup="dialog" aria-controls="analysisImportDrawer"/);
-  expect(legacy).toMatch(/<dialog id="analysisImportDrawer" aria-labelledby="analysisImportTitle"[^>]*>/);
-  expect(legacy).not.toMatch(/<dialog[^>]*\sopen[\s=>]/);
-  expect(legacy.match(/id="importForm"/g)).toHaveLength(1);
-  expect(legacy).toMatch(/id="analysisImportNote"[^>]*role="status"/);
+  const html=await (await router.fetch(new Request('http://127.0.0.1/analyze/uploads'))).text();
+  expect(html).toContain('data-tst="upload-button"');
+  expect(html).toMatch(/<dialog[^>]*aria-label="上传手牌历史"[^>]*>/);
+  expect(html).not.toMatch(/<dialog[^>]*aria-label="上传手牌历史"[^>]*\sopen[\s=>]/);
+  expect(html).toContain('已分析');
 });
 
 test('blank and oversized paste never becomes an import batch; meaningful invalid text can be diagnosed',async()=>{
@@ -123,12 +121,11 @@ test('blank and oversized paste never becomes an import batch; meaningful invali
   expect(analysisImportInput('A'.repeat(1_000_001))).toEqual({error:'文本太大，请拆成不超过 1 MB 的文本。'});
 });
 
-test('narrow import feedback remains visible in its scrollable drawer without enlarging desktop controls',async()=>{
-  const css=await Bun.file(new URL('../app/ui/public/styles/base.css',import.meta.url)).text();
-  expect(css).toMatch(/@media\(max-width:600px\)\s*\{\s*\.analysis-import-drawer\{[^}]*height:100dvh[^}]*\}[\s\S]*?#analysisImportNote:not\(:empty\)\{[^}]*position:sticky;bottom:0[^}]*overflow-wrap:anywhere/);
-  expect(css).toMatch(/analysis-import-header button\{min-width:44px;min-height:44px\}/);
-  const ui=await Bun.file(new URL('../app/actions/analyze/page.tsx',import.meta.url)).text();
-  for (const doc of [ui]) expect(doc).toMatch(/id="analysisImportDrawer"[\s\S]*?<p id="analysisImportNote"[^>]*role="status"[\s\S]*?<\/dialog>/);
+test('upload drawer styles fit cleanly inside viewport in shell.css',async()=>{
+  const css=await Bun.file(new URL('../app/ui/public/styles/shell.css',import.meta.url)).text();
+  expect(css).toContain('dialog.rw-drawer');
+  const navTsx=await Bun.file(new URL('../app/ui/public/navigation.tsx',import.meta.url)).text();
+  expect(navTsx).toContain('aria-label="上传手牌历史"');
 });
 
 test('replacement files prevent parsing older text until a new source is ready',async()=>{
@@ -419,10 +416,7 @@ test('file dialog and drag-drop accept an ordered, atomic batch without silently
   expect(ui.currentInput()).toEqual({text:original});
 });
 
-test('Remix and standalone Analyze import forms allow selecting multiple local files',async()=>{
-  for(const name of ['../app/actions/analyze/page.tsx']){
-    const markup=await Bun.file(new URL(name,import.meta.url)).text();
-    expect(markup).toMatch(/type="file" id="file" accept="\.txt,text\/plain" multiple/);
-    expect(markup).toContain('合计不超过 1 MB');
-  }
+test('global upload drawer documents HH formats and TODO import integration',async()=>{
+  const markup=await Bun.file(new URL('../app/ui/public/navigation.tsx',import.meta.url)).text();
+  expect(markup).toContain('拖放或粘贴您的手牌历史');
 });

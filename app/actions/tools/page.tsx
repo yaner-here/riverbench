@@ -27,71 +27,97 @@ export function ToolsPage(handle: Handle<{ active: boolean; state?: ToolsState }
     const icmResult = state?.icmResult
 
     return (
-      <section id="tools" data-view="tools" hidden={!active}>
-        <header class="work-head flex items-center justify-between gap-2">
+      <section id="tools" data-view="tools" hidden={!active} class="rw-study-container" aria-label="权益与 ICM 计算器">
+        <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px">
           <div>
-            <p class="eyebrow">WORKBENCH / TOOLS</p>
-            <h1>权益与 ICM</h1>
+            <span class="rw-badge-new">LOCAL TOOLS</span>
+            <h1 style="font-size:24px;font-weight:700;margin-top:6px">权益与 ICM 计算器</h1>
+            <p style="font-size:13px;color:var(--palette-text-secondary);margin-top:4px">
+              复用本地精确摊牌枚举与 ICM 奖金模型，支持无 JavaScript 原生表单提交。
+            </p>
           </div>
-        </header>
-        <div class="tools-grid grid items-start">
-          <article class="panel padded">
-            <h2>摊牌权益</h2>
-            <form id="equity" method="post" action={routes.tools.equity.href()}>
-              <label>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start">
+          <article class="rw-surface" style="padding:20px;display:flex;flex-direction:column;gap:14px">
+            <h2 style="font-size:18px;font-weight:600">摊牌权益计算 · Equity Calculator</h2>
+            <form id="equity" method="post" action={routes.tools.equity.href()} style="display:flex;flex-direction:column;gap:10px">
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--palette-text-secondary)">
                 英雄底牌
-                <input name="hero" defaultValue={equityInput?.hero ?? 'As Kc'} required />
+                <input
+                  name="hero"
+                  defaultValue={equityInput?.hero ?? 'As Kc'}
+                  required
+                  style="height:36px;padding:0 12px;border-radius:6px;background:var(--palette-paper-elevation4);border:1px solid rgba(255,255,255,0.1);color:var(--palette-text-primary)"
+                />
               </label>
-              <label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--palette-text-secondary)">
                 对手底牌
-                <input name="villain" defaultValue={equityInput?.villain ?? 'Qh Qd'} required />
+                <input
+                  name="villain"
+                  defaultValue={equityInput?.villain ?? 'Qh Qd'}
+                  required
+                  style="height:36px;padding:0 12px;border-radius:6px;background:var(--palette-paper-elevation4);border:1px solid rgba(255,255,255,0.1);color:var(--palette-text-primary)"
+                />
               </label>
-              <label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--palette-text-secondary)">
                 已知公共牌
-                <input name="board" defaultValue={equityInput?.board ?? 'Ts 7s 2h'} />
+                <input
+                  name="board"
+                  defaultValue={equityInput?.board ?? 'Ts 7s 2h'}
+                  style="height:36px;padding:0 12px;border-radius:6px;background:var(--palette-paper-elevation4);border:1px solid rgba(255,255,255,0.1);color:var(--palette-text-primary)"
+                />
               </label>
-              <button type="submit" class="primary">
+              <button type="submit" class="rw-btn rw-btn-lg rw-btn-primary">
                 计算权益
               </button>
             </form>
             <div id="equityResult">
               {equityResult ? (
                 equityResult.ok ? (
-                  <>
-                    <h3>权益 {(equityResult.equity * 100).toFixed(1)}%</h3>
-                    <p class="muted">
+                  <div class="rw-surface-2" style="padding:12px">
+                    <h3 style="font-size:18px;color:var(--palette-primary-main)">权益 {(equityResult.equity * 100).toFixed(1)}%</h3>
+                    <p style="font-size:12px;color:var(--palette-text-secondary);margin-top:4px">
                       {`${equityResult.exact ? '精确枚举' : '抽样近似'} · ${equityResult.total} 局 · 胜 ${equityResult.wins} · 平 ${equityResult.ties} · 负 ${equityResult.losses}`}
                     </p>
-                  </>
+                  </div>
                 ) : (
-                  <p class="note">{equityResult.error}</p>
+                  <p class="note" style="color:var(--app-clr-mistake);font-size:13px">{equityResult.error}</p>
                 )
               ) : null}
             </div>
-            <p class="muted">
-              至少三张公共牌时精确枚举，更早时使用可重复的 Monte Carlo 抽样。平局按半个底池计。
-            </p>
           </article>
-          <article class="panel padded">
-            <h2>ICM 奖金权益</h2>
-            <form id="icm" method="post" action={routes.tools.icm.href()}>
-              <label>
+
+          <article class="rw-surface" style="padding:20px;display:flex;flex-direction:column;gap:14px">
+            <h2 style="font-size:18px;font-weight:600">ICM 奖金权益计算 · ICM Calculator</h2>
+            <form id="icm" method="post" action={routes.tools.icm.href()} style="display:flex;flex-direction:column;gap:10px">
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--palette-text-secondary)">
                 各玩家筹码
-                <input name="stacks" defaultValue={icmInput?.stacks ?? '50,30,20'} required />
+                <input
+                  name="stacks"
+                  defaultValue={icmInput?.stacks ?? '50,30,20'}
+                  required
+                  style="height:36px;padding:0 12px;border-radius:6px;background:var(--palette-paper-elevation4);border:1px solid rgba(255,255,255,0.1);color:var(--palette-text-primary)"
+                />
               </label>
-              <label>
+              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--palette-text-secondary)">
                 奖金（从高到低）
-                <input name="payouts" defaultValue={icmInput?.payouts ?? '500,300,200'} required />
+                <input
+                  name="payouts"
+                  defaultValue={icmInput?.payouts ?? '500,300,200'}
+                  required
+                  style="height:36px;padding:0 12px;border-radius:6px;background:var(--palette-paper-elevation4);border:1px solid rgba(255,255,255,0.1);color:var(--palette-text-primary)"
+                />
               </label>
-              <button type="submit" class="primary">
+              <button type="submit" class="rw-btn rw-btn-lg rw-btn-primary">
                 计算 ICM
               </button>
             </form>
             <div id="icmResult">
               {icmResult ? (
                 icmResult.ok ? (
-                  <div class="scroll">
-                    <table class="data-table">
+                  <div class="rw-data-table-wrap">
+                    <table class="rw-data-table">
                       <thead>
                         <tr>
                           <th>玩家</th>
@@ -109,11 +135,10 @@ export function ToolsPage(handle: Handle<{ active: boolean; state?: ToolsState }
                     </table>
                   </div>
                 ) : (
-                  <p class="note">{icmResult.error}</p>
+                  <p class="note" style="color:var(--app-clr-mistake);font-size:13px">{icmResult.error}</p>
                 )
               ) : null}
             </div>
-            <p class="muted">计算给定筹码和奖金的期望，不求解锦标赛下注策略。</p>
           </article>
         </div>
       </section>
