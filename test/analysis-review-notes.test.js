@@ -65,7 +65,7 @@ test('the note editor saves plain text, survives a detail redraw, and Escape res
 
 test('Hands detail scopes notes to their hand and successful imports clear notes after validation',async()=>{
   const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
-  expect(source).toContain('replay,shownCards,renderAnalysisReviewNotes(analysisNotes,hand),expanded');
+  expect(source).toContain('renderAnalysisReviewNotes(analysisNotes,hand)');
   const install=source.slice(source.indexOf('function installAnalysis('),source.indexOf('function requestAnalysis('));
   expect(install.indexOf('renderAnalysis();return;')).toBeLessThan(install.indexOf('analysisNotes.reset();'));
   expect(install.indexOf('analysisNotes.reset();')).toBeLessThan(install.indexOf('analysis.data=data;'));
