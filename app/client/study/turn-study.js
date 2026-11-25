@@ -4,7 +4,7 @@ const defaults={board:'As Kd 7c 4h',pot:12,stack:30,oop:'AhKh, QsJs, 7h7d',ip:'A
 
 const stylesheet=`
 ${matrixEVStyle}
-.rw-turn-form{padding:11px}.rw-turn-form h3,.rw-turn-rail h3{margin:4px 0}.rw-turn-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.rw-turn-fields.three{grid-template-columns:repeat(3,minmax(0,1fr))}.rw-turn-top,.rw-turn-crumb,.rw-turn-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}.rw-turn-top{justify-content:space-between}.rw-turn-actions button{border-top:3px solid var(--rw-turn-color);text-align:left;font-size:12px}.rw-turn-actions button small{display:block;color:var(--muted)}.rw-turn-crumb button{padding:3px 7px;font-size:11px}.rw-turn-rail{margin:8px 0;padding:8px}.rw-turn-body .panel{padding:7px}.rw-turn-status{min-height:1.2em;margin:5px 0}.rw-turn-picks{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px;margin:8px 0}.rw-turn-picks button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;font-size:13px;padding:3px}.rw-turn-picks button small{font-size:10px;white-space:nowrap}.rw-turn-picks button.red{color:#f5ac9c}.rw-turn-picks button:disabled{opacity:.5}.rw-turn-empty{padding:12px;margin:8px 0}.rw-turn-draft{padding:6px 8px;border-inline-start:3px solid #ddad58;background:#372b1b;color:#ffe5ba;overflow-wrap:anywhere}
+.rw-turn-form{padding:11px}.rw-turn-form h3,.rw-turn-rail h3{margin:4px 0}.rw-turn-fields{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}.rw-turn-fields.three{grid-template-columns:repeat(3,minmax(0,1fr))}.rw-turn-top,.rw-turn-crumb,.rw-turn-actions{display:flex;align-items:center;flex-wrap:wrap;gap:5px}.rw-turn-top{justify-content:space-between}.rw-turn-actions button{border-top:3px solid var(--rw-turn-color);text-align:left;font-size:12px}.rw-turn-actions button small{display:block;color:var(--muted)}.rw-turn-crumb button{padding:3px 7px;font-size:11px}.rw-turn-rail{margin:8px 0;padding:8px}.rw-turn-body .panel{padding:7px}.rw-turn-status{min-height:1.2em;margin:5px 0}.rw-turn-picks{display:grid;grid-template-columns:repeat(13,minmax(0,1fr));gap:4px;margin:8px 0}.rw-turn-picks button{display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;font-size:13px;padding:3px}.rw-turn-picks button small{font-size:10px;white-space:nowrap}.rw-turn-picks button.red{color:#f5ac9c}.rw-turn-picks button:disabled{opacity:.5}.rw-turn-empty{padding:12px;margin:8px 0}.rw-turn-chance-report{margin:8px 0}.rw-turn-chance-report summary{min-height:44px;align-content:center;cursor:pointer}.rw-turn-chance-report table{width:100%}.rw-turn-draft{padding:6px 8px;border-inline-start:3px solid #ddad58;background:#372b1b;color:#ffe5ba;overflow-wrap:anywhere}
 @media(max-width:690px){.rw-turn-fields,.rw-turn-fields.three{grid-template-columns:repeat(2,minmax(0,1fr))}.rw-turn-picks{grid-template-columns:repeat(7,minmax(0,1fr))}}
 `;
 const tag=(name,text,cls)=>{const n=document.createElement(name);if(text!=null)n.textContent=text;if(cls)n.className=cls;return n;};
@@ -22,6 +22,42 @@ function formatAction(a){
   let label=a.label??a.key;
   if(typeof label!=='string')label=String(label);
   return label;
+}
+// Summarize only immediate river decisions under this one exact chance node.
+export function summarizeRiverChance(chance,byId){
+  const edges=chance.actions;
+  const prob=x=>Number.isFinite(x)&&x>=0&&x<=1;
+  if(chance.kind!=='chance'||chance.street!=='turn'||!(chance.reach>0)||!Number.isFinite(chance.reach)||
+    !Array.isArray(edges)||!edges.length||edges.some(a=>!prob(a.frequency)||!(/^[2-9TJQKA][shdc]$/).test(a.card)||typeof a.child!=='string')||
+    new Set(edges.map(a=>a.card)).size!==edges.length||new Set(edges.map(a=>a.child)).size!==edges.length||
+    Math.abs(edges.reduce((sum,a)=>sum+a.frequency,0)-1)>1e-8)return null;
+  let covered=0, coveredMass=0, blocked=0, missing=0, terminal=0;
+  let signature, actor, actions;
+  for(const edge of edges){
+    const p=edge.frequency;
+    if(p===0){blocked++;continue;}
+    const child=byId.get(edge.child);
+    if(!child||child.street!=='river'||child.river!==edge.card||
+      !Number.isFinite(child.reach)||Math.abs(child.reach/chance.reach-p)>Math.max(1e-12,p*1e-8)||
+      child.pot!==chance.pot||child.stack!==chance.stack){missing++;continue;}
+    if(child.kind==='terminal'){terminal++;continue;}
+    if(child.kind!=='decision'||![0,1].includes(child.actor)||!child.actions?.length||
+      child.actions.some(a=>typeof a.key!=='string'||!prob(a.frequency))||
+      Math.abs(child.actions.reduce((sum,a)=>sum+a.frequency,0)-1)>1e-8){missing++;continue;}
+    const key=JSON.stringify([child.actor,child.actions.map(a=>[a.key,a.amount])]);
+    if(signature!==undefined&&key!==signature)return null;
+    if(signature===undefined){
+      signature=key;actor=child.actor;
+      actions=child.actions.map(a=>({label:formatAction(a),weighted:0,plain:0}));
+    }
+    for(const [i,action] of child.actions.entries()){
+      actions[i].weighted+=p*action.frequency;
+      actions[i].plain+=action.frequency;
+    }
+    covered++;coveredMass+=p;
+  }
+  return {actor,covered,coveredMass,blocked,missing,terminal,reachable:edges.length-blocked,
+    actions:covered?actions.map(a=>({label:a.label,weighted:a.weighted/coveredMass,plain:a.plain/covered})):[]};
 }
 function num(form,k,min,max){
   const raw=String(form.get(k)??'').trim(), x=Number(raw);
@@ -211,7 +247,19 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
       b.setAttribute('aria-label','发出 '+cardDisplay(c)+'，概率 '+factor(prob));
       shown.append(b);
     }
-    pane.append(tag('h3','选择发出的河牌'),tag('p','公开候选 '+n.actions.length+' 张，当前路径下 '+legal+' 张可到达。概率已结合双方底牌阻断和本路径的策略权重；这不是对所有公开候选均匀抽牌。','muted'),shown);
+    const summary=tag('details',null,'rw-turn-chance-report');
+    summary.append(tag('summary','按发牌概率汇总河牌首个决策'));
+    const report=summarizeRiverChance(n,byId);
+    if(!report)summary.append(tag('p','无法核对完整的发牌概率或同一河牌动作集合，不计算加权。','muted'));
+    else{
+      summary.append(tag('p','已应用的转牌路径 · '+report.covered+' / '+report.reachable+' 张可到达牌面有可比较决策 · 发牌概率覆盖 '+factor(report.coveredMass)
+        +' · 零概率 '+report.blocked+' 张 · 缺少可靠决策 '+report.missing+' 张 · 直接结算 '+report.terminal+' 张。','muted'));
+      if(report.covered){
+        summary.append(tag('p',(report.actor===0?'OOP':'IP')+' 的河牌首个决策。分母只包含有可比较决策的发牌概率，不把缺失或结算当作零频率。','muted'),
+          tbody(['动作','发牌概率加权','可比较牌面等权'],report.actions.map(a=>[a.label,factor(a.weighted),factor(a.plain)])));
+      }else summary.append(tag('p','本路径没有可比较的河牌决策。','muted'));
+    }
+    pane.append(tag('h3','选择发出的河牌'),tag('p','公开候选 '+n.actions.length+' 张，当前路径下 '+legal+' 张可到达。概率已结合双方底牌阻断和本路径的策略权重；这不是对所有公开候选均匀抽牌。','muted'),summary,shown);
     return pane;
   }
   function render(){
