@@ -54,6 +54,22 @@ test('UI keeps one hand from turn through pause/history and river fold, and pers
     expect(find(root,n=>n.attrs['aria-label']==='停止会话')).toMatchObject({focused:true,className:'rws-modal rws-stop-dialog'});
     press(root,/^Show History/);
     expect(root.textContent).toContain('未结算');
+    const history=find(root,n=>n.attrs['aria-label']==='训练记录');
+    expect(history.textContent).toContain('A♦'); // The current hand is already on the river.
+    press(history,/^复盘第 1 个决策：转牌 过牌$/);
+    const rewind=find(history,n=>n.attrs['aria-label']==='当时决策快照');
+    expect(rewind).not.toBeNull();
+    expect(find(rewind,n=>n.tag==='h4')?.focused).toBe(true);
+    expect(rewind.textContent).toContain('当时底池 12.00 BB');
+    expect(rewind.textContent).toContain('2♠7♥J♦Q♣');
+    expect(rewind.textContent).not.toContain('A♦');
+    expect(rewind.textContent).not.toContain('A♥');
+    expect(rewind.textContent).toContain('参考频率 100.0%');
+    const before=records.get('rw-v05-turn-sessions');
+    press(history,/^返回本手总览$/);
+    expect(find(history,n=>n.tag==='button'&&n.textContent==='复盘第 1 个决策：转牌 过牌')?.focused).toBe(true);
+    expect(history.textContent).toContain('A♦');
+    expect(records.get('rw-v05-turn-sessions')).toBe(before);
     press(root,/^返回$/);
     expect(find(root,n=>n.attrs['aria-label']==='停止会话')?.focused).toBe(true);
     press(root,/^Continue Session/);
@@ -305,4 +321,23 @@ test('connected history quota failure retains the durable snapshot and offers th
     expect(exported.map(x=>x.status)).toEqual(['ended','ended']);
     expect(exported[1].id).toBe('existing');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;URL.createObjectURL=oldCreate;URL.revokeObjectURL=oldRevoke;}
+});
+
+test('a legacy connected history decision without a public snapshot never shows its final board as the turn',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new FakeNode('head'),root=new FakeNode('main');
+  const history=JSON.stringify([{id:'synthetic-legacy',status:'ended',hands:[{
+    done:true,settlement:'摊牌',heroCards:['As','Kd'],opponentCards:['Ah','Qd'],board:['2s','7h','Jd','Qc','Ad'],
+    events:[{hero:true,actor:0,street:'turn',key:'check',label:'过牌',ev:1,bestEv:2,loss:1,frequency:0.75}],
+  }]}]);
+  globalThis.document={head,createElement:t=>new FakeNode(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>history,setItem:()=>{throw Error('Review must not write');}};
+  try{
+    const ui=mountTurnSession(root);ui.showHistory();
+    press(root,/^复盘第 1 个决策：转牌 过牌$/);
+    const rewind=find(root,n=>n.attrs['aria-label']==='当时决策快照');
+    expect(rewind.textContent).toContain('不使用最终牌面替代');
+    expect(rewind.textContent).toContain('参考频率 75.0%');
+    expect(rewind.textContent).toContain('EV 损失 1.000 BB');
+    expect(rewind.textContent).not.toMatch(/A♦|A♥/);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });

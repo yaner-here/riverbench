@@ -43,6 +43,9 @@ const style=`
 .rws-modal-back{position:fixed;z-index:30;inset:0;display:grid;place-items:center;padding:12px;background:#090d0cc2;backdrop-filter:blur(3px)}
 .rws-modal{width:min(680px,100%);max-height:90vh;overflow:auto;padding:17px;border:1px solid #4a5952;background:#222925;border-radius:9px;box-shadow:0 12px 56px #000b}.rws-modal h2{font-size:20px;margin:0 0 4px}.rws-modal .rws-toolbar{margin-top:9px}.rws-settings-nav{display:flex;gap:4px;flex-wrap:wrap;margin:11px 0}.rws-settings-nav button[aria-pressed=true]{color:#beeccf;border-color:#81b497}
 .rws-history-row{display:grid;grid-template-columns:1fr auto auto auto;align-items:center;gap:8px;padding:6px;border-bottom:1px solid #404b45;font-size:12px}.rws-history-row[aria-current=true]{background:#32463b}.rws-history-list{min-height:105px;max-height:190px;overflow:auto}.rws-history-detail{margin-top:10px}.rws-history-detail details{margin:5px 0;padding:7px;border:1px solid #404b45;border-radius:4px}.rws-history-detail summary{cursor:pointer}.rws-setting-pairs{display:grid;grid-template-columns:minmax(120px,1fr) minmax(180px,2fr);gap:4px;font-size:13px}.rws-setting-pairs>*{padding:5px 3px;border-bottom:1px solid #404b45}.rws-off{color:#b9a594}
+.rws-history-actions{display:flex;flex-wrap:wrap;gap:6px;margin:7px 0}.rws-history-actions button,.rws-history-snapshot button{min-height:44px;white-space:normal;overflow-wrap:anywhere}
+.rws-history-snapshot{min-width:0;padding:8px;border:1px solid #404b45;border-radius:5px}.rws-history-snapshot h4{margin:0 0 6px}
+.rws-history-snapshot .rws-event{flex-wrap:wrap}.rws-history-snapshot .rws-cards{justify-content:flex-start}
 @media(max-width:760px){.rws-main{grid-template-columns:minmax(0,1fr)}.rws-table{height:190px}.rws-seat{grid-template-columns:64px 52px 64px;gap:4px}.rws-seat strong{width:52px;height:52px}.rws-head{flex-wrap:wrap;align-items:flex-start}.rws-toolbar{justify-content:flex-start}.rws-history-row{grid-template-columns:1fr auto}.rws-setting-pairs{grid-template-columns:minmax(85px,1fr) minmax(140px,2fr)}}
 
 /* The pause dialog keeps its controls reachable at low viewport heights. */
@@ -327,6 +330,45 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
       ...(warning?[warning]:[]),
       div('rws-stop-actions',button('Show History · 查看历史',openHistory),button('Continue Session · 继续会话',closeOverlay,'primary'),endButton())];
   }
+  function handHistory(hand,index,count){
+    const panel=el('details');panel.open=index===count-1;
+    const summary=el('summary','第 '+(index+1)+' 手 · '+(hand.done?hand.settlement:'未结算')+' · '+(hand.done?money(hand.payoff):'—'));
+    const detail=div('rws-history-hand');
+    const all=Array.isArray(hand.events)?hand.events:[];
+    const decisions=all.filter(event=>event?.hero);
+    const paintOverview=(focusIndex=null)=>{
+      const actions=div('rws-history-actions');
+      let target=null;
+      decisions.forEach((event,i)=>{
+        const b=button('复盘第 '+(i+1)+' 个决策：'+stage(event.street)+' '+event.label,()=>paintDecision(event,i));
+        if(i===focusIndex)target=b;
+        actions.append(b);
+      });
+      detail.replaceChildren(drawCards(cardList(hand.heroCards)),drawCards(cardList(hand.board)),
+        ...(hand.opponentCards?.length?[el('p','摊牌对手底牌','rws-small'),drawCards(cardList(hand.opponentCards))]:[]),
+        ...(decisions.length?[actions]:[]),eventsList(all,true));
+      target?.focus();
+    };
+    const paintDecision=(event,i)=>{
+      const street=event.street, board=cardList(event.board);
+      const expected=street==='turn'?4:street==='river'?5:0;
+      const heroCards=cardList(hand.heroCards);
+      const haveBoard=expected!==0&&board.length===expected&&heroCards.length===2&&!heroCards.some(card=>board.includes(card));
+      const title=el('h4','第 '+(i+1)+' 个决策 · '+stage(street)+' · '+event.label);title.tabIndex=-1;
+      const prices=div('rws-event',el('span','当时底池 '+money(event.pot)),
+        el('span','OOP 剩余 '+money(event.stacks?.[0])),el('span','IP 剩余 '+money(event.stacks?.[1])));
+      const chosen=div('rws-event',el('span','参考频率 '+pct(event.frequency)),
+        el('span','所选 EV '+money(event.ev,3)),el('span','最佳 EV '+money(event.bestEv,3)),el('b','EV 损失 '+money(event.loss,3)));
+      const alternatives=Array.isArray(event.choices)?event.choices.map(x=>div('rws-event',el('span',x?.label),el('b',pct(x?.frequency)),el('span',money(x?.ev,3)))):[];
+      const replay=div('rws-history-snapshot',title,
+        ...(haveBoard?[el('p','当时公共牌','rws-small'),drawCards(board),el('p','你的手牌','rws-small'),drawCards(heroCards)]:[el('p','未保存可核实的当时牌面，不使用最终牌面替代。','rws-meta')]),
+        prices,chosen,...(alternatives.length?[div('rws-event',el('b','动作'),el('b','参考频率'),el('b','模型 EV')),...alternatives]:[]),button('返回本手总览',()=>paintOverview(i)));
+      replay.setAttribute('role','region');replay.setAttribute('aria-label','当时决策快照');
+      detail.replaceChildren(replay);title.focus();
+    };
+    paintOverview();panel.append(summary,detail);
+    return panel;
+  }
   function historyView(){
     const now=snapshot(state&&done(state)?'completed':'paused');
     const list=now?[now,...records.filter(x=>x.id!==now.id)]:records;
@@ -352,13 +394,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
       const nav=div('rws-toolbar',prev,status,next);nav.setAttribute('role','navigation');nav.setAttribute('aria-label','连贯训练历史分页');return nav;
     };
     const stageLabel={completed:'最近一手已结束',paused:'已暂停',ended:'已结束'};
-    const descriptions=selected?selected.hands.map((h,i)=>{
-      const panel=el('details');panel.open=i===selected.hands.length-1;
-      panel.append(el('summary','第 '+(i+1)+' 手 · '+(h.done?h.settlement:'未结算')+' · '+(h.done?money(h.payoff):'—')),drawCards(h.heroCards),drawCards(h.board),...(h.opponentCards?.length?[el('p','摊牌对手底牌','rws-small'),drawCards(h.opponentCards)]:[]),eventsList(h.events,true));
-      const heroMoves=(h.events??[]).filter(x=>x.hero);
-      if(heroMoves.length)panel.append(...heroMoves.map(x=>div('rws-event',el('span',stage(x.street)+' '+x.label),el('span','EV '+money(x.ev,3)),el('span','最佳 '+money(x.bestEv,3)),el('b','损失 '+money(x.loss,3)))));
-      return panel;
-    }):[];
+    const descriptions=selected?selected.hands.map((h,i)=>handHistory(h,i,selected.hands.length)):[];
     const warning=historyNotice();
     return [el('h2','Sessions · 本地训练记录'),el('p','本浏览器保存结果与行动；暂停手牌只可在本页继续。导出包含本页已读取及待保存的会话更新，不限当前页。','rws-meta'),
       ...(warning?[warning]:[]),...(pages>1?[pageNav()]:[]),
