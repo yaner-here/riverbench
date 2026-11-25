@@ -139,3 +139,43 @@ test('Classic Study keyboard navigation keeps native activation and independent 
     expect(markup).toContain('id="detailTabs" role="group" aria-label="研究详情视图"');
   }
 });
+
+test('fresh Study or direct Reports can retry a missing calculation without losing the current route or focus',async()=>{
+  const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const helpers=app.slice(app.indexOf('async function retryMissingStudy('),app.indexOf('function renderStudy(){'));
+  const harness=new Function(`
+    const study={busy:false};let node=null,run=0,navEpoch=1,calls=0,pending;
+    const document={activeElement:null};
+    const el=(tag,text,cls)=>({tag,text,cls,children:[],attrs:{},append(...xs){this.children.push(...xs)},setAttribute(k,v){this.attrs[k]=v},focus(){document.activeElement=this}});
+    const e=el,flex=(cls)=>el('div',null,cls),btn=(text,onclick)=>Object.assign(el('button',text),{onclick});
+    const controls=Object.fromEntries(['#studyStatus','#studyBody [data-study-retry]','#studyTabs [aria-pressed="true"]'].map(s=>[s,el(s)]));
+    const $=selector=>controls[selector],getNode=()=>node,returnToClassicStudy=()=>{};
+    const loadStudy=async()=>{calls++;run++;study.busy=true;await new Promise(resolve=>pending=resolve);study.busy=false;};
+    ${helpers}
+    return {retryMissingStudy,missingStudy,study,calls:()=>calls,
+      focus:()=>document.activeElement?.tag,changeFocus:()=>el('other').focus(),navigate:()=>navEpoch++,
+      finish:value=>{node=value;pending();}};
+  `);
+  for(const view of ['strategy','reports']){
+    const h=harness(),body=h.missingStudy(view);
+    if(view==='reports')expect(body.children.some(e=>e.text==='返回原研究视图')).toBe(true);
+    const retry=body.children.find(e=>e.attrs['data-study-retry']==='');
+    expect(retry?.text).toBe('重试计算当前局面');
+    const failed=retry.onclick();
+    expect(h.focus()).toBe('#studyStatus');
+    expect(h.missingStudy(view).children.some(e=>e.attrs['data-study-retry']==='')).toBe(false);
+    await h.retryMissingStudy();
+    expect(h.calls()).toBe(1);
+    h.finish(null);await failed;
+    expect(h.focus()).toBe('#studyBody [data-study-retry]');
+    const succeeded=retry.onclick();h.finish({id:'oop'});await succeeded;
+    expect(h.focus()).toBe('#studyTabs [aria-pressed="true"]');
+  }
+  const h=harness(), stale=h.retryMissingStudy();h.navigate();h.changeFocus();h.finish({id:'oop'});await stale;
+  expect(h.focus()).toBe('other');
+  const select=app.slice(app.indexOf("$('#preset').onchange"),app.indexOf("$('#practiceFromStudy').onclick"));
+  expect(select).toContain("if(studyRoute!=='study')page('study','study')");
+  expect(select).not.toContain("studyRoute='study'");
+  const route=app.slice(app.indexOf('const wasReports'),app.indexOf('syncStudySection();',app.indexOf('const wasReports')));
+  expect(route.indexOf("studyRoute=sub??'study'")).toBeLessThan(route.indexOf('loadStudy()'));
+});

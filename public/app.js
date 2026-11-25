@@ -114,9 +114,9 @@ function page(view,sub,source='interaction'){
   showGuide(guide);
   $$('.nav button[data-page]').forEach(x=>x.setAttribute('aria-current',x.dataset.page===view?'page':'false'));
   if(!guide&&view==='study'){
-    if(!study.mounted){study.mounted=true;renderStudy();loadStudy();}
     const wasReports=studyRoute==='reports';
     studyRoute=sub??'study';
+    if(!study.mounted){study.mounted=true;loadStudy();}
     if(studyRoute==='reports'&&composedStudyModes.has(study.mode)){study.mode='cash';$('#preset').value='cash';}
     if(wasReports||studyRoute==='reports')renderStudy();
     syncStudySection();
@@ -349,7 +349,8 @@ function setStreet(s){
 $('#preset').onchange=(ev)=>{
   if(ev.target.value!=='tree')treeStudy.cancelPending();
   study.mode=ev.target.value;$('#solver').hidden=study.mode!=='custom';study.paint='none';study.route={};study.terminal='';
-  studyRoute='study';syncStudySection();
+  if(studyRoute!=='study')page('study','study');
+  else syncStudySection();
   if(study.mode==='tree'){treeStudy.open?.();return;}
   if(study.mode==='turnTree'){turnStudy.open?.();return;}
   if(study.mode==='flopSample'){flopStudy.open();return;}
@@ -1049,6 +1050,30 @@ function showDetail(n,view=study.tab){
   }
   return [flex('study-review-overview',summary,flex('study-inline-actions',...studyActionBreakdown(n)),controls,flex('study-review-content',...(actionNote?[actionNote]:[]),...content))];
 }
+async function retryMissingStudy(){
+  if(study.busy||getNode())return;
+  const nav=navEpoch, attempt=run+1;
+  const progress=$('#studyStatus');
+  progress.tabIndex=-1;progress.focus({preventScroll:true});
+  await loadStudy();
+  if(nav!==navEpoch||attempt!==run||document.activeElement!==progress)return;
+  if(!getNode())$('#studyBody [data-study-retry]')?.focus({preventScroll:true});
+  else $('#studyTabs [aria-pressed="true"]')?.focus({preventScroll:true});
+}
+function missingStudy(view){
+  const isReport=view==='reports';
+  const shell=flex(isReport?'study-report':'study-empty');
+  if(isReport)shell.append(e('h2','局面报告'));
+  shell.append(e('p',study.busy?(isReport?'正在读取当前局面…':'正在计算策略…')
+    :(isReport?'当前局面无可报告的决策节点。':'当前局面暂无策略。'),isReport?'study-report-empty':'muted'));
+  if(!study.busy){
+    const retry=btn('重试计算当前局面',retryMissingStudy);
+    retry.setAttribute('data-study-retry','');
+    shell.append(retry);
+  }
+  if(isReport)shell.append(btn('返回原研究视图',returnToClassicStudy));
+  return shell;
+}
 function renderStudy(){
   syncClassicConfigNotice();
   const view=classicStudyView(study.tab,studyRoute);
@@ -1078,10 +1103,7 @@ function renderStudy(){
   $('#studyDesktopActions').hidden=!compact||!node;
   replace('#studyDesktopActions',...(compact&&node?[e('h2','动作'),...studyActionBreakdown(node)]:[]));
   if(!node){
-    const unavailable=view==='reports'
-      ? flex('study-report',e('h2','局面报告'),e('p',study.busy?'正在读取当前局面…':'当前局面无可报告的决策节点。','study-report-empty'),btn('返回原研究视图',returnToClassicStudy))
-      : e('p',study.busy?'正在计算策略…':'当前局面暂无策略。','muted');
-    replace('#studyBody',unavailable);replace('#detailBody',e('p','完成计算后显示当前节点的动作频率和组合同类数据。','muted'));return;
+    replace('#studyBody',missingStudy(view));replace('#detailBody',e('p','完成计算后显示当前节点的动作频率和组合同类数据。','muted'));return;
   }
   const body=view==='strategy'||view==='ranges'?studyMatrix(node,view):view==='breakdown'?breakdown(node):reportPane(node);
   const jump=view==='strategy'&&study.chosen?btn('查看 '+study.chosen+' 组合',()=>{
