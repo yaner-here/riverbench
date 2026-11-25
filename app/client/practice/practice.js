@@ -1017,7 +1017,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
   let activeSettings=false,trainerDecisionFocus=null,trainerFeedbackFocus=null;
   let run=null,streetPreference=false,showRng=readPracticeRng(),trainerBoard='',trainerHero='';
-  let sessionStreet='all',sessionDate='all',sessionSort='recent',sessionPage=0,ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
+  let sessionStreet='all',sessionDate='all',sessionSort='recent',sessionScore='all',sessionPage=0,ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let feedbackBeforePreset=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null,rangeBulkCategory='pair';
   let rangeExport=false,rangeExportAction=1;
@@ -1725,7 +1725,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       return wrap(label,control);
     }
     function findControl(label){return body.querySelector('[aria-label="'+label+'"]');}
-    const rated=btn(ratedOnly?'显示所有结果':'只看 EV 差 > 0.05 BB',()=>{ratedOnly=!ratedOnly;sessionPage=0;render();findControl('训练记录 EV 筛选')?.focus?.();});
+    const rated=btn('已评分偏差 > 0.05 BB',()=>{ratedOnly=!ratedOnly;sessionPage=0;render();findControl('训练记录 EV 筛选')?.focus?.();});
+    rated.disabled=sessionScore==='unscored';
     rated.setAttribute('aria-label','训练记录 EV 筛选');rated.setAttribute('aria-pressed',String(ratedOnly));
     const download=btn('导出 JSON',()=>{
       const a=e('a'),url=URL.createObjectURL(new Blob([JSON.stringify(sessions,null,2)],{type:'application/json'}));a.href=url;a.download='river-workbench-drills.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
@@ -1733,10 +1734,15 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     controls.append(
       select('日期','训练记录日期',[['all','全部日期'],['7','最近 7 天'],['30','最近 30 天']],sessionDate,v=>{sessionDate=v;}),
       select('街道','训练记录街道',[['all','所有街道'],...order.map(s=>[s,showStreet(s)])],sessionStreet,v=>{sessionStreet=v;}),
+      select('评分来源','训练记录评分来源',[['all','全部评分来源'],['cfr','CFR 模型损失'],['approx','启发式差'],['unscored','未评分／未分类']],sessionScore,v=>{sessionScore=v;if(v==='unscored')ratedOnly=false;}),
       select('排序','训练记录排序',[['recent','最近练习'],['name','训练名称'],['decisions','决策数'],['cfr','CFR 总损失']],sessionSort,v=>{sessionSort=v;}),
       rated,download);
     const cutoff=sessionDate==='all'?-Infinity:Date.now()-Number(sessionDate)*86400000;
-    const rows=sessions.filter(s=>(sessionStreet==='all'||s.street===sessionStreet)&&(!ratedOnly||(Number.isFinite(s.loss)&&s.loss>0.05))&&timeValue(s)>=cutoff);
+    const rows=sessions.filter(s=>{
+      if((sessionStreet!=='all'&&s.street!==sessionStreet)||timeValue(s)<cutoff)return false;
+      const kind=decisionKind(s);
+      return (sessionScore==='all'||kind===sessionScore)&&(!ratedOnly||(kind!=='unscored'&&s.loss>handsDeviation));
+    });
     const status=e('p',`筛选后 ${countSessionRuns(rows)} 轮 · ${rows.length} 个动作。`,'rw-p-note');status.setAttribute('role','status');body.append(controls,status);
     const matching=new Map();
     rows.forEach((r,i)=>{

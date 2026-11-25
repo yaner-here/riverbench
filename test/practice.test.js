@@ -743,9 +743,9 @@ test('Sessions summarizes all matching saved decisions by street without blendin
     expect(all(detail,n=>n.tag==='tbody')).toHaveLength(1);
     set(root,'训练记录街道','flop');
     expect(values('河牌')).toBeUndefined();
-    press(root,'只看 EV 差 > 0.05 BB');
-    expect(root.textContent).toContain('筛选后 2 轮 · 2 个动作');
-    expect(values('翻牌')).toEqual(['翻牌','2','2','0','—','1','0.250 BB','1']);
+    press(root,'已评分偏差 > 0.05 BB');
+    expect(root.textContent).toContain('筛选后 1 轮 · 1 个动作');
+    expect(values('翻牌')).toEqual(['翻牌','1','1','0','—','1','0.250 BB','0']);
     ui.open('stats');
     expect(root.textContent).toContain('启发式平均差0.250 BB仅 1 个已评分决策');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
@@ -797,6 +797,56 @@ test('Sessions opens the exact saved decision, preserving the full round and ord
     press(expandSession(root,1),'回看此决策');
     expect(root.textContent).toContain('回看 · Ac Ks');
     expect(root.textContent).not.toContain('翻牌 · 过牌');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+test('Sessions keeps scoring cohorts separate and restores the filtered decision after full-round replay',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),history='rw-v02-drill-history';
+  const common={at:'2026-11-24T12:00:00.000Z',combo:'As Kd',node:'OOP',action:'过牌'};
+  const rows=[
+    {...common,run:'combo',street:'river',model:'河牌 CFR',loss:0.75},
+    {...common,run:'combo',street:'flop',model:'摊牌权益启发式',loss:0.25},
+    {...common,run:'near',street:'flop',model:'摊牌权益启发式',loss:0.05},
+    {...common,run:'legacy',street:'river',loss:3},
+    {...common,run:'missing',street:'flop',model:'摊牌权益启发式',loss:null},
+    {...common,run:'wrong-street',street:'flop',model:'河牌 CFR',loss:4},
+  ];
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>k===history?JSON.stringify(rows):null,setItem:()=>{throw Error('Filtering and reviewing should not write');}};
+  try{
+    const root=new Node('main');
+    let ui;
+    ui=mountPractice(root,{api:()=>{throw Error('Filtering and reviewing should not solve');},onNavigate:page=>{ui.sync();ui.open(page);}});
+    ui.open('sessions');
+    const control=name=>find(root,n=>n.attrs['aria-label']===name);
+    const score='训练记录评分来源',deviation='训练记录 EV 筛选';
+    expect(root.textContent).toContain('筛选后 5 轮 · 6 个动作');
+    set(root,score,'approx');
+    expect(control(score).focused).toBe(true);
+    expect(root.textContent).toContain('筛选后 2 轮 · 2 个动作');
+    expect(row(root,'翻牌').children.map(x=>x.textContent)).toEqual(['翻牌','2','2','0','—','2','0.150 BB','0']);
+    press(root,'已评分偏差 > 0.05 BB');
+    expect(control(deviation).attrs['aria-pressed']).toBe('true');
+    expect(root.textContent).toContain('筛选后 1 轮 · 1 个动作');
+    set(root,'训练记录排序','decisions');
+    press(expandSession(root),'回看此决策');
+    expect(root.textContent).toContain('启发式 EV 差 0.250 BB');
+    press(root,'河牌 · 过牌');
+    expect(root.textContent).toContain('模型 EV 损失 0.750 BB');
+    press(root,'返回训练记录');
+    expect(control(score).value).toBe('approx');
+    expect(control('训练记录排序').value).toBe('decisions');
+    expect(control(deviation).attrs['aria-pressed']).toBe('true');
+    expect(find(sessionRounds(root)[0],n=>n.tag==='button'&&n.textContent==='回看此决策').focused).toBe(true);
+    set(root,score,'unscored');
+    expect(root.textContent).toContain('筛选后 3 轮 · 3 个动作');
+    expect(control(deviation).disabled).toBe(true);
+    expect(control(deviation).attrs['aria-pressed']).toBe('false');
+    set(root,score,'cfr');
+    expect(root.textContent).toContain('筛选后 1 轮 · 1 个动作');
+    expect(control(deviation).disabled).toBe(false);
+    expect(row(root,'河牌').children.map(x=>x.textContent)).toEqual(['河牌','1','1','1','0.750 BB','0','—','0']);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 
