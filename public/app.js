@@ -140,6 +140,7 @@ function page(view,sub,source='interaction'){
     if(modern&&analysis.tab==='stats'&&['initial','popstate'].includes(source))loadAnalysisLink();
     if(analysis.tab!=='hands')analysis.group=null;
     if(analysis.tab!=='hands'||source!=='report-drilldown')analysis.reportJump=null;
+    if(analysis.tab!=='hands'||source!=='result-drilldown')analysis.resultJump=null;
     if(analysis.tab!=='hands'||source!=='upload-drilldown')analysis.uploadJump=null;
     renderAnalysis();
   }
@@ -1309,7 +1310,7 @@ function renderAux(){
   replace('#studyAux',pane);
 }
 
-let analysis={data:null,active:null,tab:'hands',group:null,reportJump:null,uploadJump:null};
+let analysis={data:null,active:null,tab:'hands',group:null,reportJump:null,resultJump:null,uploadJump:null};
 const analysisReplaySteps=new WeakMap();
 let analysisReplayMode='full';
 const analysisHandsDensity=createAnalysisHandsDensity(()=>localStorage);
@@ -1539,7 +1540,7 @@ function installAnalysis(data){
   }
   analysisReview.reset();
   analysisNotes.reset();
-  analysis.data=data;analysis.group=null;analysis.active=data.hands[0]?.id??null;analysis.tab='hands';
+  analysis.data=data;analysis.group=null;analysis.resultJump=null;resultMode='actual';analysis.active=data.hands[0]?.id??null;analysis.tab='hands';
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
   if(data.warnings?.length)note.push(data.warnings.slice(0,2).join('；'));
   analysisIdleNote=note.join(' · ');analysisNotice(analysisIdleNote);const wasOpen=$('#analysisImportDrawer').open;page('analyze','hands');
@@ -1649,8 +1650,10 @@ function renderAnalysis(){
   const matched=matchAnalysisHands(all,analysisFilters,safeCards);
   const activeGroup=analysis.tab==='hands'?analysis.group:null;
   const reportJump=analysis.tab==='hands'?analysis.reportJump:null;
-  const scopedHands=!!(uploadStatus||reportJump);
-  const cohort=uploadStatus?uploads.hands(uploadJump.row,uploadStatus):reportJump?matched.filter(h=>h.id===reportJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
+  const resultJump=analysis.tab==='hands'&&analysis.resultJump?.batch===analysis.data?analysis.resultJump:null;
+  const singleHandJump=reportJump??resultJump;
+  const scopedHands=!!(uploadStatus||singleHandJump);
+  const cohort=uploadStatus?uploads.hands(uploadJump.row,uploadStatus):singleHandJump?matched.filter(h=>h.id===singleHandJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
   const review=analysis.tab==='hands'?analysisReview.select(cohort,!scopedHands):null;
   const filtered=review?sortAnalysisHands(review.hands,analysisHandsSort):cohort;
   const cursor=handsCursor(filtered,analysis.active);
@@ -1748,16 +1751,34 @@ function renderAnalysis(){
       view.append(e('h3',actual?'没有可核实的净额样本':'没有已评分的模型决策'),
         e('p',actual?'缺少可核验的结算记录，不将未知当作 0 BB。':'仅解析或模型未覆盖的局面不会被计入损失。','muted'));
     }else{
-      const openHand=id=>btn('#'+id,()=>{analysis.active=id;page('analyze','hands');$('#analysisDetailTitle')?.focus();});
       const count=actual?coverage.matched:samples;
       const actualRows=actual?analysisActualResultRows(filtered):[];
       const {page:current,pages,start,end}=analysisResultPage(count,resultPages[resultMode]);
+      const openHand=(row,index)=>{
+        const rowId='analysisResultRow-'+resultMode+'-'+index;
+        const exact=!actual&&Number.isInteger(row.step);
+        const button=btn('#'+row.id,()=>{
+          const source=filtered.find(h=>h.id===row.id);
+          if(!source)return;
+          analysis.resultJump={handId:row.id,rowId,mode:resultMode,page:current,batch:analysis.data,filterKey,
+            previous:analysis.active,exact};
+          analysis.active=row.id;
+          if(exact)analysisReplaySteps.set(source,row.step);
+          page('analyze','hands','result-drilldown');
+          ($('#analysisDetailTitle')??$('#analysisReturnToResults'))?.focus();
+        });
+        button.id=rowId;
+        button.setAttribute('aria-label',exact
+          ?'回放决策：#'+row.id+' · '+(streetLabel[row.street]??'')+' · '+(actionWord[row.action]??row.action??'')
+          :'打开手牌：#'+row.id);
+        return button;
+      };
       const details=actual?table(['序号','手牌','记录日期','位置','底池类型','实际净额','已核实累计净额'],
-        actualRows.slice(start,end).map(x=>[
-          x.index,openHand(x.id),formatAnalysisHandTime(x.recordedAt),x.position??'—',x.potType??'—',
+        actualRows.slice(start,end).map((x,i)=>[
+          x.index,openHand(x,start+i),formatAnalysisHandTime(x.recordedAt),x.position??'—',x.potType??'—',
           x.value===null?'未知':bb(x.value),bb(x.verifiedSubtotal),
-        ])):table(['手牌','街道','模型节点','动作','参考频率','最佳 EV','实选 EV','模型损失'],summary.decisions.slice(start,end).map(d=>[
-        openHand(d.id),streetLabel[d.street]??'—',d.node??'—',actionWord[d.action]??d.action??'—',pct(d.frequency),bb(d.bestEv),bb(d.ev),bb(d.loss),
+        ])):table(['手牌','街道','模型节点','动作','参考频率','最佳 EV','实选 EV','模型损失'],summary.decisions.slice(start,end).map((d,i)=>[
+        openHand(d,start+i),streetLabel[d.street]??'—',d.node??'—',actionWord[d.action]??d.action??'—',pct(d.frequency),bb(d.bestEv),bb(d.ev),bb(d.loss),
       ]));
       details.tabIndex=0;details.setAttribute('role','region');details.setAttribute('aria-label','结果明细表，可横向滚动');
       if(actual&&samples>=2)details.setAttribute('aria-describedby','analysisActualChartNote');
@@ -2103,6 +2124,21 @@ function renderAnalysis(){
     const sameScope=reportJump.scope===reportDecisions.sync(analysis.data,JSON.stringify(describeAnalysisFilters(readAnalysisFilters())),reportFocus);
     ((sameScope?$('#'+reportJump.rowId):null)??$('#analysis-report-layout-'+reportLayout))?.focus();
   })):null;
+  let resultNotice=null;
+  if(resultJump){
+    const back=btn('返回结果',()=>{
+      if(resultJump.batch!==analysis.data)return;
+      analysis.active=resultJump.previous;
+      resultMode=resultJump.mode;
+      const sameScope=resultJump.filterKey===JSON.stringify(readAnalysisFilters());
+      if(sameScope)resultPages[resultMode]=resultJump.page;
+      page('analyze','results');
+      ((sameScope?$('#'+resultJump.rowId):null)??$('#analysisResultMode-'+resultMode))?.focus();
+    });
+    back.id='analysisReturnToResults';
+    resultNotice=flex('toolbar',e('span',resultJump.exact?'从模型 EV 损失打开对应实录决策。'
+      :resultJump.mode==='model'?'从模型 EV 损失打开手牌；无法核对确切实录步骤。':'从实际净额结果打开对应手牌。'),back);
+  }
   const uploadNotice=uploadJump?flex('toolbar',
     e('span','当前导入：'+uploadJump.row.mode+' · '+uploadJump.row.count+' 手 · '+new Date(uploadJump.row.at).toLocaleString()),
     ...(uploadStatus?[e('span',analysisUploadStatuses[uploadStatus]+' · '+cohort.length+' 手；按当前批次查看，暂不应用手牌筛选。')]:[]),
@@ -2113,7 +2149,7 @@ function renderAnalysis(){
       page('analyze','uploads');
       ($('#'+uploadJump.focus)??$('#analysisCurrentUpload')??$('#analysisUpload-'+uploadView))?.focus();
     })):null;
-  replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(uploadNotice?[uploadNotice]:[]),...(groupNotice?[groupNotice]:[]),...(!uploadStatus&&activeFilters.length?[filterBar]:[]),
+  replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(resultNotice?[resultNotice]:[]),...(uploadNotice?[uploadNotice]:[]),...(groupNotice?[groupNotice]:[]),...(!uploadStatus&&activeFilters.length?[filterBar]:[]),
     flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
     all.length?renderAnalysisReviewSummary(review):e('span'),...(bulkControls?[bulkControls]:[]),...(pageControls?[pageControls]:[]),
     ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);

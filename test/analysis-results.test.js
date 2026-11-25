@@ -86,3 +86,29 @@ test('only Analyze actual mode mounts the chart linked to the explanation and ex
   expect(js).toContain("details.setAttribute('aria-describedby','analysisActualChartNote')");
   expect(js).toContain('至少需要 2 手已核实结算');
 });
+
+test('Results model decisions map to a real occurrence before loss sorting, and omit unverifiable steps',()=>{
+  const h={id:'ordered',hero:'Hero',
+    actions:[{player:'Hero',street:'river',type:'check'},{player:'Other',street:'river',type:'bet'},
+      {player:'Hero',street:'river',type:'call'}],
+    analysis:{status:'graded',decisions:[{street:'river',action:'check',loss:0},{street:'river',action:'call',loss:3}]}};
+  const ambiguous={...h,id:'ambiguous',analysis:{status:'graded',decisions:[{street:'river',action:'call',loss:2}]}};
+  const rows=summarizeAnalysisResults([h,ambiguous]).decisions;
+  expect(rows.map(r=>[r.id,r.action,r.step])).toEqual([
+    ['ordered','call',2],['ambiguous','call',undefined],['ordered','check',0],
+  ]);
+  expect(rows[1]).not.toHaveProperty('step');
+  const real=analyzeHistory({...analyzerSample,oop:'AhQc',ip:'AsKd'});
+  expect(summarizeAnalysisResults(real.hands).decisions[0]).toMatchObject({action:'call',step:9});
+});
+
+test('Results review scopes to the selected hand and returns to the original row only within the same filter and batch',async()=>{
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain("singleHandJump?matched.filter(h=>h.id===singleHandJump.handId)");
+  expect(js).toContain("analysis.resultJump?.batch===analysis.data");
+  expect(js).toContain("analysis.data=data;analysis.group=null;analysis.resultJump=null;resultMode='actual'");
+  expect(js).toContain("const rowId='analysisResultRow-'+resultMode+'-'+index");
+  expect(js).toContain("if(exact)analysisReplaySteps.set(source,row.step)");
+  expect(js).toContain("if(sameScope)resultPages[resultMode]=resultJump.page");
+  expect(js).toContain("((sameScope?$('#'+resultJump.rowId):null)??$('#analysisResultMode-'+resultMode))?.focus()");
+});

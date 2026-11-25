@@ -556,9 +556,10 @@ export function summarizeAnalysisResults(hands){
       netBB=(netBB??0)+a.resultBB;
     }
     if(a.status!=='graded'||!Array.isArray(a.decisions))continue;
-    for(const d of a.decisions){
+    const steps=analysisScoredReplaySteps(hand);
+    for(const [index,d] of a.decisions.entries()){
       if(!Number.isFinite(d.loss))continue;
-      decisions.push({id:hand.id,street:d.street??'river',action:d.action,node:d.node,frequency:d.frequency,bestEv:d.bestEv,ev:d.ev,loss:d.loss});
+      decisions.push({id:hand.id,street:d.street??'river',action:d.action,node:d.node,frequency:d.frequency,bestEv:d.bestEv,ev:d.ev,loss:d.loss,...(steps.has(index)?{step:steps.get(index)}:{})});
       lossBB=(lossBB??0)+d.loss;
     }
   }
