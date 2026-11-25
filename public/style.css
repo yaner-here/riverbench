@@ -705,3 +705,5 @@
 .analysis-upload-links,.analysis-upload-statuses{display:flex;gap:5px;flex-wrap:wrap}
 .analysis-upload-links{flex-direction:column;align-items:flex-start}
 @media(max-width:600px){.analysis-upload-links button{min-height:44px}}
+
+@media(max-width:600px){.analysis-hands-pages button{min-height:44px}}

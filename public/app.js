@@ -4,7 +4,7 @@ import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
-import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
+import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
@@ -1825,14 +1825,21 @@ function renderAnalysis(){
     replace('#analysisRows',group,scope,view);replace('#analysisDetail');return;
   }
   const act=a=>a?.map(x=>actionWord[x]??x).join(' → ')||'—';
-  const shown=filtered.slice(0,1000);
+  const resultsPage=handsPage(filtered,cursor);
+  const shown=resultsPage.rows;
+  const pageControls=renderHandsPagination(resultsPage,(id,direction)=>{
+    analysis.active=id;renderAnalysis();
+    const same=$('#analysisHandsPage-'+direction);
+    const opposite=$('#analysisHandsPage-'+(direction==='next'?'previous':'next'));
+    (same&&!same.disabled?same:opposite&&!opposite.disabled?opposite:$('#analysisHandsCount'))?.focus();
+  });
   const groupLabel=activeGroup?e('span','统计分组：'+activeGroup.name):null;
   if(groupLabel){groupLabel.id='analysisGroupLabel';groupLabel.tabIndex=-1;}
   const groupNotice=groupLabel?flex('toolbar',groupLabel,
     btn('清除分组',()=>{
       analysis.group=null;renderAnalysis();$('#analysisHandsCount').focus();
     }),btn('返回统计',()=>returnToAnalysisStats(activeGroup.key))):null;
-  const resultsCount=e('p',`${shown.length} / ${filtered.length} 筛选结果`,'muted');
+  const resultsCount=e('p',resultsPage.pages>1?`筛选命中 ${resultsPage.total} 手 · 本页 ${shown.length} 手`:`${shown.length} / ${filtered.length} 筛选结果`,'muted');
   resultsCount.id='analysisHandsCount';resultsCount.tabIndex=-1;
   const onlyMarked=renderAnalysisReviewToggle('仅看待复盘',review.only,()=>{
     analysisReview.setOnly(!analysisReview.only());renderAnalysis();$('#analysisOnlyMarked').focus();
@@ -1868,7 +1875,7 @@ function renderAnalysis(){
     status.id='analysisBulkReviewStatus';status.setAttribute('role','status');status.setAttribute('aria-atomic','true');
     const actions=flex('toolbar analysis-bulk-review',add,remove,undo);
     actions.setAttribute('role','group');actions.setAttribute('aria-label','批量待复盘');
-    bulkControls=flex('analysis-bulk-review-panel',e('p',`批量范围：当前筛选及分组的 ${cohort.length} 手，不限表格展示行数。标记只保留在当前导入。`,'muted'),actions,status);
+    bulkControls=flex('analysis-bulk-review-panel',e('p',`批量范围：当前筛选及分组的 ${cohort.length} 手，不限当前页展示。标记只保留在当前导入。`,'muted'),actions,status);
   }
   const filterBar=flex('analysis-active-filters');
   filterBar.setAttribute('role','group');filterBar.setAttribute('aria-label','当前手牌筛选');
@@ -2022,7 +2029,7 @@ function renderAnalysis(){
     })):null;
   replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(uploadNotice?[uploadNotice]:[]),...(groupNotice?[groupNotice]:[]),...(!uploadStatus&&activeFilters.length?[filterBar]:[]),
     flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
-    all.length?renderAnalysisReviewSummary(review):e('span'),...(bulkControls?[bulkControls]:[]),
+    all.length?renderAnalysisReviewSummary(review):e('span'),...(bulkControls?[bulkControls]:[]),...(pageControls?[pageControls]:[]),
     ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);
   if(!hand){replace('#analysisDetail');return;}
   const a=hand.analysis??{}, rows=[];

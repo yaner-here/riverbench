@@ -26,6 +26,18 @@ export function handsCursor(hands:readonly HandId[], selected:string|null){
   };
 }
 
+export const handsPageSize=50;
+
+export function handsPage<T extends HandId>(hands:readonly T[], cursor:Pick<ReturnType<typeof handsCursor>,'index'>){
+  const total=hands.length, pages=Math.ceil(total/handsPageSize);
+  const page=total===0?0:Math.floor(Math.max(0,Math.min(cursor.index,total-1))/handsPageSize)+1;
+  const start=page?(page-1)*handsPageSize:0;
+  const end=Math.min(start+handsPageSize,total);
+  return {page,pages,total,start,end,rows:hands.slice(start,end),
+    previous:page>1?hands[start-handsPageSize].id:null,
+    next:page<pages?hands[end].id:null};
+}
+
 export function recordedStep(actions:readonly Action[], requested:number){
   const index=Number.isInteger(requested)?Math.max(0,Math.min(requested,actions.length-1)):0;
   return {index,action:actions[index]??null,count:actions.length};
@@ -86,6 +98,23 @@ function button(text:string,activate:()=>void){
   result.type='button';
   result.onclick=activate;
   return result;
+}
+
+export function renderHandsPagination(page:ReturnType<typeof handsPage>,select:(id:string,direction:'previous'|'next')=>void){
+  if(page.pages<2)return null;
+  const nav=el('nav');
+  nav.className='toolbar analysis-hands-pages';
+  nav.setAttribute('aria-label','手牌结果分页');
+  const move=(label:string,id:string|null,direction:'previous'|'next')=>{
+    const control=button(label,()=>{if(id!==null)select(id,direction);});
+    control.id='analysisHandsPage-'+direction;
+    control.disabled=id===null;
+    return control;
+  };
+  const location=el('span',`第 ${page.page} / ${page.pages} 页 · 第 ${page.start+1}–${page.end} 手，共 ${page.total} 手`);
+  location.setAttribute('role','status');
+  nav.append(move('上一页',page.previous,'previous'),location,move('下一页',page.next,'next'));
+  return nav;
 }
 
 export function renderHandsNavigation(cursor:ReturnType<typeof handsCursor>,count:number,select:(id:string,direction:'previous'|'next')=>void,returnToList?:()=>void){

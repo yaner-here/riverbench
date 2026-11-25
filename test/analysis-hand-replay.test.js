@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
 import {parseHistory} from '../src/history.js';
 import {applyReplayArrowKeys,replayArrowKeysTarget} from '../app/client/settings-hotkeys.ts';
-import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '../app/client/analyze/hand-replay.ts';
+import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '../app/client/analyze/hand-replay.ts';
 import {analysisGroupHands,matchAnalysisHands,analysisFilterDefaults,summarizeAnalysisStats,sortAnalysisHands} from '../app/client/analyze/analysis-stats.js';
 
 class Control {
@@ -49,6 +49,49 @@ test('Hands buttons follow the selected filter and exact Stats group, never the 
   expect(active).toBe('one');
   expect(filters.analysisAction).toBe('call');
 }));
+
+test('pagination and replay share the full filtered, grouped and sorted hand order',()=>withDOM(()=>{
+  const all=Array.from({length:2400},(_,i)=>({id:String(i),analysis:{position:i%2?'IP':'OOP',potType:'SRP',resultBB:i,streetActions:{river:['call']}}}));
+  const matching=matchAnalysisHands(all,{...analysisFilterDefaults,analysisAction:'call'},()=>[]);
+  const key=summarizeAnalysisStats(matching).groups.find(group=>group.name==='IP / SRP').key;
+  const cohort=sortAnalysisHands(analysisGroupHands(matching,key),{key:'resultBB',direction:'descending'});
+  let selected=cohort[49].id;
+  let cursor=handsCursor(cohort,selected);
+  let page=handsPage(cohort,cursor);
+  expect(page.rows.map(h=>h.id)).toEqual(cohort.slice(0,50).map(h=>h.id));
+  expect(page.pages).toBe(24);
+  const select=id=>{selected=id;};
+  renderHandsNavigation(cursor,cohort.length,select).children[2].click();
+  cursor=handsCursor(cohort,selected);
+  page=handsPage(cohort,cursor);
+  expect(cursor.index).toBe(50);
+  expect(page.rows[0].id).toBe(selected);
+  expect(page.page).toBe(2);
+  renderHandsNavigation(cursor,cohort.length,select).children[0].click();
+  expect(handsPage(cohort,handsCursor(cohort,selected)).page).toBe(1);
+  const [firstPrev,status,firstNext]=renderHandsPagination(handsPage(cohort,handsCursor(cohort,selected)),select).children;
+  expect(firstPrev.disabled).toBe(true);
+  expect(status.textContent).toBe('第 1 / 24 页 · 第 1–50 手，共 1200 手');
+  firstNext.click();expect(selected).toBe(cohort[50].id);
+  selected=cohort[1105].id;
+  page=handsPage(cohort,handsCursor(cohort,selected));
+  expect(page.page).toBe(23);
+  expect(page.rows.find(h=>h.id===selected)).toBe(cohort[1105]);
+  expect(handsPage(cohort.slice(0,40),handsCursor(cohort.slice(0,40),selected)).page).toBe(1);
+  expect(handsPage(cohort,handsCursor(cohort,selected)).page).toBe(23);
+  expect(renderHandsPagination(handsPage([],handsCursor([],selected)),select)).toBeNull();
+  expect(renderHandsPagination(handsPage(cohort.slice(0,40),handsCursor(cohort.slice(0,40),selected)),select)).toBeNull();
+}));
+
+test('the Analyze view pages only the table while preserving CSV, review cohort and return-to-list wiring',async()=>{
+  const view=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  expect(view).toContain('const resultsPage=handsPage(filtered,cursor);');
+  expect(view).toContain('shown.map(h=>');
+  expect(view).toContain('renderAnalysisCsvExport(filtered)');
+  expect(view).toContain('analysisReview.bulk(cohort,value)');
+  expect(view).toContain('renderHandsNavigation(cursor,filtered.length');
+  expect(view).toContain('button.dataset.analysisHandId===hand.id');
+});
 
 test('replay steps use parsed source actions, native amounts including all-in and refund, no inferred actions',()=>withDOM(()=>{
   const {hands:[hand]}=parseHistory(`PokerStars Hand #731: Holdem No Limit (1/2)
