@@ -240,7 +240,9 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     try{
       state=playSession({solution:context.solution,session:state,action:{nodeId,key},random});
       error='';revealed=false;
-      if(done(state))persist('completed');
+      // Keep a replayable record even when this decision does not finish the hand.
+      // This is the public history snapshot, not a resumable solver state.
+      persist(done(state)?'completed':'in-progress');
     }catch(e){error=e.message;}
     render();focusSessionAction?.focus();
   }
@@ -370,7 +372,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     return panel;
   }
   function historyView(){
-    const now=snapshot(state&&done(state)?'completed':'paused');
+    const now=snapshot(done(state)?'completed':returnOverlay==='stop'?'paused':'in-progress');
     const list=now?[now,...records.filter(x=>x.id!==now.id)]:records;
     const pages=Math.ceil(list.length/historyPageSize);
     historyPage=Math.max(0,Math.min(historyPage,pages-1));
@@ -393,10 +395,11 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
       const status=el('span','第 '+(start+1)+'–'+(start+visible.length)+' 个会话，共 '+list.length+' 个');status.setAttribute('role','status');
       const nav=div('rws-toolbar',prev,status,next);nav.setAttribute('role','navigation');nav.setAttribute('aria-label','连贯训练历史分页');return nav;
     };
-    const stageLabel={completed:'最近一手已结束',paused:'已暂停',ended:'已结束'};
+    const stageLabel={completed:'最近一手已结束',paused:'已暂停',ended:'已结束',
+      'in-progress':selected?.id===meta?.id&&state?'当前会话 · 未结算':'未结算 · 仅可复盘'};
     const descriptions=selected?selected.hands.map((h,i)=>handHistory(h,i,selected.hands.length)):[];
     const warning=historyNotice();
-    return [el('h2','Sessions · 本地训练记录'),el('p','本浏览器保存结果与行动；暂停手牌只可在本页继续。导出包含本页已读取及待保存的会话更新，不限当前页。','rws-meta'),
+    return [el('h2','Sessions · 本地训练记录'),el('p','本浏览器保存已作答的行动和结果。刷新前的未结算记录可以复盘，但不会恢复原来的牌局。导出包含本页已读取及待保存的会话更新，不限当前页。','rws-meta'),
       ...(warning?[warning]:[]),...(pages>1?[pageNav()]:[]),
       div('rws-history-list',...(rows.length?rows:[el('p','还没有训练记录。','rws-meta')])),
       ...(selected?[div('rws-history-detail',el('h3',stageLabel[selected.status]??'训练记录'),counters(selected),...descriptions)]:[]),
@@ -466,5 +469,5 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     root.replaceChildren(shell);
   }
   render();
-  return {open,showHistory:openHistory,hasActive:()=>!!state&&!done(state)};
+  return {open,showHistory:openHistory,hasActive:()=>!!state&&!done(state),hasSession:()=>!!state&&!!meta};
 }

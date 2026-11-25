@@ -125,9 +125,10 @@ function page(view,sub,source='interaction'){
     const liveMode=sub==='connected'||sub==='tree-history';
     $('#livePractice').hidden=!liveMode;
     $('#classicPractice').hidden=liveMode;
-    $('#practiceTools').hidden=sub==='play';
-    $('#returnLiveButton').hidden=!live.hasActive?.()||sub==='connected';
-    $('#liveHistoryButton').hidden=sub==='tree-history';
+    const canReturn=live.hasSession()&&sub!=='connected';
+    $('#practiceTools').hidden=sub==='play'&&!canReturn;
+    $('#returnLiveButton').hidden=!canReturn;
+    $('#liveHistoryButton').hidden=sub==='tree-history'||sub==='play';
     if(sub==='tree-history')live.showHistory?.();
     const lane={play:'play',trainer:'drill',range:'range',sessions:'sessions',stats:'stats',drills:'presets',hands:'hands'}[sub];
     if(!liveMode)practice.open?.(lane??'drill');

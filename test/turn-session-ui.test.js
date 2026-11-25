@@ -80,12 +80,14 @@ test('UI keeps one hand from turn through pause/history and river fold, and pers
     expect(root.textContent).toContain('河牌 · 底池 18.00 BB');
     press(root,/^弃牌$/);
     expect(ui.hasActive()).toBe(false);
+    expect(ui.hasSession()).toBe(true);
     expect(root.textContent).toContain('弃牌 · 相对初始半底池的结果 -6.00 BB');
     expect(find(root,n=>n.className==='rws-settlement')?.attrs.role).toBe('status');
     expect(find(root,n=>n.tag==='button'&&n.textContent==='下一手')?.focused).toBe(true);
     expect(root.textContent).not.toContain('A♥');
     press(root,/^Stop Session/);
     press(root,/^End Session/);
+    expect(ui.hasSession()).toBe(false);
     expect(roles).toEqual(['ended']);
     const saved=JSON.parse(records.get('rw-v05-turn-sessions'));
     expect(saved).toHaveLength(1);
@@ -95,6 +97,44 @@ test('UI keeps one hand from turn through pause/history and river fold, and pers
   }finally{
     globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
   }
+});
+
+test('a connected workout saves each answered decision before settlement without retaining a resumable hidden state',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new FakeNode('head');
+  globalThis.document={head,createElement:t=>new FakeNode(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  const key='rw-v05-turn-sessions',writes=[],root=new FakeNode('main');
+  globalThis.localStorage={getItem:k=>k===key?writes.at(-1):null,setItem:(k,v)=>{expect(k).toBe(key);writes.push(v);}};
+  try{
+    const solution=solveTurn({board:'2s 7h Jd Qc',pot:12,stack:30,oop:'AsKd',ip:'AhQd',turnBets:[],riverBets:[],iterations:20});
+    const ui=mountTurnSession(root,{random:()=>0});
+    ui.open({solution,hero:0});
+    expect(writes).toHaveLength(0);
+    press(root,/^过牌$/);
+    expect(writes).toHaveLength(1);
+    const [first]=JSON.parse(writes[0]),[hand]=first.hands;
+    expect(first).toMatchObject({status:'in-progress',decisions:1,complete:0});
+    expect(hand).toMatchObject({done:false,heroCards:['As','Kd'],opponentCards:[]});
+    expect(writes[0]).not.toMatch(/Ah|Qd|posterior|dealSeed/);
+    const reload=new FakeNode('main'),review=mountTurnSession(reload);
+    expect(review.hasSession()).toBe(false);
+    review.showHistory();
+    expect(reload.textContent).toContain('未结算 · 仅可复盘');
+    press(reload,/^复盘第 1 个决策：转牌 过牌$/);
+    const rewind=find(reload,n=>n.attrs['aria-label']==='当时决策快照');
+    expect(rewind.textContent).toContain('2♠7♥J♦Q♣');
+    expect(rewind.textContent).not.toMatch(/A♦|A♥/);
+    expect(writes).toHaveLength(1);
+    press(root,/^过牌$/);
+    expect(writes).toHaveLength(2);
+    expect(JSON.parse(writes[1])).toMatchObject([{id:first.id,status:'completed',complete:1,decisions:2}]);
+    expect(ui.hasSession()).toBe(true);
+    expect(root.textContent).toContain('下一手');
+    // Remix/legacy bootstrap routes share the same resumed-session predicate,
+    // including the Play landing, rather than requiring a pending decision.
+    const bootstrap=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+    expect(bootstrap).toContain("const canReturn=live.hasSession()&&sub!=='connected'");
+    expect(bootstrap).toContain("$('#practiceTools').hidden=sub==='play'&&!canReturn");
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 
 test('next hand uses a fresh exact draw and stopping cancels pending UI updates',async()=>{
