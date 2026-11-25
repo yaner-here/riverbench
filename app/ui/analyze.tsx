@@ -99,6 +99,34 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
               </label>
             </details>
             <details>
+              <summary>英雄行动线（精确）</summary>
+              <p id="analysisActionLineHelp" class="muted">精确匹配每个已选街道的完整英雄动作顺序，只看牌谱记载的过牌、下注、跟注、弃牌和加注。不包括对手、盲注和结算；括号内为本批手数。</p>
+              <label>
+                翻前英雄行动线
+                <select id="analysisPreflopLine" aria-describedby="analysisActionLineHelp">
+                  <option value="">不限制</option>
+                </select>
+              </label>
+              <label>
+                翻牌英雄行动线
+                <select id="analysisFlopLine" aria-describedby="analysisActionLineHelp">
+                  <option value="">不限制</option>
+                </select>
+              </label>
+              <label>
+                转牌英雄行动线
+                <select id="analysisTurnLine" aria-describedby="analysisActionLineHelp">
+                  <option value="">不限制</option>
+                </select>
+              </label>
+              <label>
+                河牌英雄行动线
+                <select id="analysisRiverLine" aria-describedby="analysisActionLineHelp">
+                  <option value="">不限制</option>
+                </select>
+              </label>
+            </details>
+            <details>
               <summary>手牌详情</summary>
               <label>
                 搜索手牌号

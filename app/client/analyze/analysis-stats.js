@@ -1,6 +1,57 @@
+export const analysisActionLineFields=Object.freeze({
+  analysisPreflopLine:'preflop',analysisFlopLine:'flop',analysisTurnLine:'turn',analysisRiverLine:'river',
+});
+const lineStreets=Object.entries(analysisActionLineFields);
+const streetLabels={preflop:'翻前',flop:'翻牌',turn:'转牌',river:'河牌'};
+const actionLabels=Object.freeze({check:'过牌',bet:'下注',call:'跟注',fold:'弃牌',raise:'加注'});
+const isHeroDecision=type=>Object.hasOwn(actionLabels,type);
+const cleanActionLine=value=>value.length<=240&&value.split('.').every(isHeroDecision)?value:'';
+export const formatAnalysisActionLine=value=>value.split('.').map(type=>actionLabels[type]).join(' → ');
+
+function recordedHeroActionLines(hand){
+  const lines={preflop:[],flop:[],turn:[],river:[]};
+  if(hand.hero&&Array.isArray(hand.actions)){
+    for(const event of hand.actions){
+      if(event?.player===hand.hero&&Object.hasOwn(lines,event.street)&&isHeroDecision(event.type))
+        lines[event.street].push(event.type);
+    }
+  }
+  return lines;
+}
+
+export function analysisActionLineChoices(hands){
+  const byStreet=new Map(lineStreets.map(([,street])=>[street,new Map()]));
+  for(const hand of hands){
+    const lines=recordedHeroActionLines(hand);
+    for(const [,street] of lineStreets){
+      const key=cleanActionLine(lines[street].join('.'));
+      const counts=byStreet.get(street);
+      if(key)counts.set(key,(counts.get(key)??0)+1);
+    }
+  }
+  return Object.fromEntries([...byStreet].map(([street,lines])=>[street,
+    [...lines].sort(([a,n],[b,m])=>m-n||a.localeCompare(b))]));
+}
+
+export function renderAnalysisActionLineOptions(select,choices=[],value=''){
+  const option=(key,label)=>{
+    const o=document.createElement('option');
+    o.value=key;o.textContent=label;
+    return o;
+  };
+  const selected=cleanActionLine(value);
+  const items=choices.map(([key,count])=>option(key,formatAnalysisActionLine(key)+'（'+count+' 手）'));
+  // A saved/shared filter may legitimately have no match after a different batch.
+  if(selected&&!choices.some(([key])=>key===selected))
+    items.unshift(option(selected,formatAnalysisActionLine(selected)+'（本批无记录）'));
+  select.replaceChildren(option('','不限制'),...items);
+  select.value=selected;
+}
+
 export const analysisFilterDefaults=Object.freeze({
   analysisStatus:'all',analysisPosition:'all',analysisMin:'',analysisSearch:'',
   analysisAction:'all',analysisPotType:'all',analysisCards:'',analysisResult:'all',
+  analysisPreflopLine:'',analysisFlopLine:'',analysisTurnLine:'',analysisRiverLine:'',
 });
 
 const choices={
@@ -17,6 +68,7 @@ function cleanFilters(input){
     const value=input?.[field];
     if(typeof value!=='string')continue;
     if(choices[field])safe[field]=choices[field].includes(value)?value:fallback;
+    else if(Object.hasOwn(analysisActionLineFields,field))safe[field]=cleanActionLine(value);
     else if(field==='analysisMin')safe[field]=value.trim()&&Number.isFinite(Number(value))&&Number(value)>=0?String(Number(value)):'';
     else safe[field]=value.trim().slice(0,120);
   }
@@ -28,6 +80,7 @@ function cleanFilters(input){
 const sharedKeys=Object.freeze({
   status:'analysisStatus', position:'analysisPosition', minLoss:'analysisMin',
   riverAction:'analysisAction', pot:'analysisPotType', result:'analysisResult',
+  preflopLine:'analysisPreflopLine',flopLine:'analysisFlopLine',turnLine:'analysisTurnLine',riverLine:'analysisRiverLine',
 });
 export function sharedAnalysisFilters(input){
   const values=cleanFilters(input);
@@ -51,7 +104,7 @@ const filterNames={
 };
 const filterValues={
   analysisStatus:{graded:'已评分',unsupported:'不支持评分',ungraded:'未求解'},
-  analysisAction:{check:'过牌',bet:'下注',call:'跟注',fold:'弃牌',raise:'加注'},
+  analysisAction:actionLabels,
   analysisResult:{win:'盈利',loss:'亏损',zero:'持平'},
 };
 
@@ -60,6 +113,8 @@ export function describeAnalysisFilters(input){
   const values=cleanFilters(input);
   return Object.entries(values).flatMap(([field,value])=>{
     if(value===analysisFilterDefaults[field]||(field==='analysisSearch'&&value==='#'))return [];
+    if(Object.hasOwn(analysisActionLineFields,field))
+      return [{field,label:streetLabels[analysisActionLineFields[field]]+'英雄行动线：'+formatAnalysisActionLine(value)}];
     const display=field==='analysisMin'?value+' BB':filterValues[field]?.[value]??value;
     return [{field,label:filterNames[field]+'：'+display}];
   });
@@ -237,6 +292,7 @@ export function matchAnalysisHands(hands,input,parseCards){
   const f=cleanFilters(input);
   const query=f.analysisCards, wanted=query?parseCards(query):[];
   const floor=f.analysisMin===''?null:Number(f.analysisMin), search=f.analysisSearch.replace(/^#/,'');
+  const selectedLines=lineStreets.filter(([field])=>f[field]);
   return hands.filter(h=>{
     const a=h.analysis??{}, x=a.resultBB, result=f.analysisResult;
     return (f.analysisStatus==='all'||a.status===f.analysisStatus)
@@ -246,8 +302,14 @@ export function matchAnalysisHands(hands,input,parseCards){
       &&(f.analysisAction==='all'||a.streetActions?.river?.includes(f.analysisAction))
       &&(f.analysisPotType==='all'||a.potType===f.analysisPotType)
       &&(!query||(wanted.length>0&&wanted.every(c=>h.hole?.includes(c))))
-      &&(result==='all'||(Number.isFinite(x)&&(result==='win'?x>0:result==='loss'?x<0:x===0)));
+      &&(result==='all'||(Number.isFinite(x)&&(result==='win'?x>0:result==='loss'?x<0:x===0)))
+      &&(!selectedLines.length||matchesActionLines(h,selectedLines,f));
   });
+}
+
+function matchesActionLines(hand,selected,filters){
+  const lines=recordedHeroActionLines(hand);
+  return selected.every(([field,street])=>lines[street].join('.')===filters[field]);
 }
 
 // A missing dimension is an exact bucket, not a wildcard for that dimension.
@@ -374,9 +436,8 @@ export function renderAnalysisReviewSummary({pending,total,only}){
 export function analysisScoredReplaySteps(hand){
   const byStreet=new Map(), recorded=new Map(), result=new Map();
   if(!hand.hero||!Array.isArray(hand.actions)||!Array.isArray(hand.analysis?.decisions))return result;
-  const heroActions=new Set(['check','call','bet','raise','fold']);
   for(const [step,action] of hand.actions.entries()){
-    if(action.player!==hand.hero||!heroActions.has(action.type))continue;
+    if(action.player!==hand.hero||!isHeroDecision(action.type))continue;
     if(!recorded.has(action.street))recorded.set(action.street,[]);
     recorded.get(action.street).push([step,action.type]);
   }

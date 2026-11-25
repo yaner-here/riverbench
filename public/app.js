@@ -1,7 +1,7 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
@@ -1310,7 +1310,24 @@ const analysisSaved=createAnalysisStats(()=>localStorage);
 let analysisSavedEdit=null;
 const analysisReview=createAnalysisReviewQueue();
 const analysisNotes=createAnalysisReviewNotes();
-function writeAnalysisFilters(values=analysisFilterDefaults){for(const field of filterFields)$('#'+field).value=values[field];}
+let actionLineBatch=null,actionLineChoices={};
+function syncAnalysisActionLines(hands){
+  if(actionLineBatch===hands)return;
+  actionLineBatch=hands;actionLineChoices=analysisActionLineChoices(hands??[]);
+  for(const [field,street] of Object.entries(analysisActionLineFields)){
+    const select=$('#'+field);
+    renderAnalysisActionLineOptions(select,actionLineChoices[street],select.value);
+  }
+}
+function writeAnalysisFilters(values=analysisFilterDefaults){
+  syncAnalysisActionLines(analysis.data?.hands??null);
+  for(const field of filterFields){
+    const select=$('#'+field);
+    if(Object.hasOwn(analysisActionLineFields,field))
+      renderAnalysisActionLineOptions(select,actionLineChoices[analysisActionLineFields[field]],values[field]??'');
+    else select.value=values[field];
+  }
+}
 function readAnalysisFilters(){return Object.fromEntries(filterFields.map(field=>[field,$('#'+field).value]));}
 function updateSavedAnalysisOptions(selected=''){
   const select=$('#analysisSavedFilter');
@@ -1555,6 +1572,7 @@ function returnToAnalysisStats(key){
 function renderAnalysis(){
   $$('[data-analysis]').forEach(x=>aria(x,x.dataset.analysis===analysis.tab));
   const all=analysis.data?.hands??[];
+  syncAnalysisActionLines(analysis.data?.hands??null);
   const onUploads=analysis.tab==='uploads';
   $('#analyze').toggleAttribute('data-uploads-view',onUploads);
   $('#analyze').toggleAttribute('data-hands-view',analysis.tab==='hands');
