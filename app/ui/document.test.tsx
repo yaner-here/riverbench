@@ -123,6 +123,7 @@ test("each Guide deep link renders standalone help and same-origin next steps be
 });
 
 test("every local import of the workspace bootstrap is served by the real Remix router", async () => {
+  const { router } = await import("../router.ts");
   const base = "http://127.0.0.1";
   const script = await router.fetch(new Request(base + "/app.js"));
   expect(script.status).toBe(200);
