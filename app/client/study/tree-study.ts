@@ -707,7 +707,7 @@ export function localReportRows(
   snapshots: LocalReportSnapshot[],
   street: string,
   nodeId: string,
-  filter: { board?: string; bet?: number | null; pot?: number | null; configuration?: ReportConfiguration | null } = {},
+  filter: { board?: string; bet?: number | null; pot?: number | null; configuration?: ReportConfiguration | null; texture?: string | null } = {},
 ) {
   const scoped = snapshots.flatMap(snapshot => {
     if (snapshot?.street !== street || typeof snapshot.board !== 'string' ||
@@ -726,6 +726,7 @@ export function localReportRows(
     (filter.bet == null || row.bet === filter.bet) &&
     (filter.pot == null || row.pot === filter.pot) &&
     (filter.configuration == null || reportConfiguration(row) === filter.configuration) &&
+    (filter.texture == null || reportBoardTexture(row.board, street)?.key === filter.texture) &&
     (!phrase || normalize(row.board || '翻前').includes(phrase)),
   ).reverse();
   return {
@@ -795,4 +796,32 @@ export function bindStudyViewKeys(group: HTMLElement, selector: string) {
     event.preventDefault();
     buttons[next].focus();
   });
+}
+
+/** Texture uses only the observed board, not hole cards or model configuration. */
+export function reportBoardTexture(board: string, street: string) {
+  const expected = street === 'flop' ? 3 : street === 'turn' ? 4 : 0;
+  if (!expected) return null;
+  const cards = board.trim().toLowerCase().split(/\s+/);
+  if (cards.length !== expected || new Set(cards).size !== expected ||
+      !cards.every(card => /^[2-9tjqka][cdhs]$/.test(card))) return null;
+  const suits = new Set(cards.map(card => card[1])).size;
+  const paired = new Set(cards.map(card => card[0])).size < expected;
+  return {key: (paired ? 'paired-' : 'unpaired-') + suits,
+    label: (paired ? '有公共牌同点数' : '无公共牌同点数') + ' · ' + suits + ' 种花色'};
+}
+
+export function localReportTextures(rows: readonly ReportRow[], street: string) {
+  const groups = new Map<string,{key:string;label:string;count:number;sum:number}>();
+  let unclassified = 0;
+  for (const row of rows) {
+    const texture = reportBoardTexture(row.board, street);
+    if (!texture) { unclassified++; continue; }
+    const group = groups.get(texture.key) ?? {...texture,count:0,sum:0};
+    group.count++;
+    group.sum += row.frequency;
+    groups.set(texture.key,group);
+  }
+  return {unclassified, groups:[...groups.values()].sort((a,b)=>a.key.localeCompare(b.key))
+    .map(({sum,...group})=>({...group,mean:sum/group.count}))};
 }

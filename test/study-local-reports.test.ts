@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {localReportGroups,localReportRows,reportOrigin} from '../app/client/study/tree-study';
+import {localReportGroups,localReportRows,reportBoardTexture,localReportTextures,reportOrigin} from '../app/client/study/tree-study';
 
 const snapshots=[
   {street:'flop',board:'As Kd 7c',pot:10,bet:2,locked:true,nodes:[{id:'r',frequency:0}]},
@@ -111,4 +111,31 @@ test('groups only the active cohort, separates unverified lock state, and counts
   const constrained=localReportRows(records,'river','ipAfterCheck',{...groups[0],board:'as kd 7c 2s td'});
   expect(constrained.rows.map(r=>r.frequency)).toEqual([1]);
   expect(localReportGroups(constrained.rows,'river')[0]?.boardCount).toBe(1);
+});
+
+test('texture recognizes exact observed rank and suit counts, not future or duplicate cards',()=>{
+  expect(reportBoardTexture('As Kd 7c','flop')?.key).toBe('unpaired-3');
+  expect(reportBoardTexture(' Kd  As   Ad ','flop')).toEqual({key:'paired-2',label:'有公共牌同点数 · 2 种花色'});
+  expect(reportBoardTexture('Ah Kh Qh','flop')?.key).toBe('unpaired-1');
+  expect(reportBoardTexture('As Kd 7c 5h','turn')?.key).toBe('unpaired-4');
+  expect(reportBoardTexture('As Ad Ac 5h','turn')?.key).toBe('paired-4');
+  expect(reportBoardTexture('As As 7c','flop')).toBeNull();
+  expect(reportBoardTexture('As Kd 7c 5d','flop')).toBeNull();
+  expect(reportBoardTexture('As Kd 7c 5d 3h','river')).toBeNull();
+});
+
+test('texture partitions filtered sampled records, preserves genuine zero frequency and intersects other filters',()=>{
+  const data=[...snapshots,
+    {street:'flop',board:'As Ad 7c',pot:10,bet:4,nodes:[{id:'r',frequency:.8}]},
+    {street:'flop',board:'As As 7c',pot:10,bet:4,nodes:[{id:'r',frequency:.9}]}];
+  const {rows}=localReportRows(data,'flop','r',{board:'As',bet:4,pot:10});
+  expect(localReportTextures(rows,'flop')).toEqual({unclassified:1,groups:[
+    {key:'paired-3',label:'有公共牌同点数 · 3 种花色',count:1,mean:.8},
+    {key:'unpaired-3',label:'无公共牌同点数 · 3 种花色',count:1,mean:.5},
+  ]});
+  const matching=localReportRows(data,'flop','r',{board:'As',bet:2,texture:'unpaired-3'});
+  expect(matching.count).toBe(5);
+  expect(matching.rows.map(x=>x.board)).toEqual(['As Kd 7c']);
+  expect(matching.mean).toBe(0);
+  expect(localReportRows(data,'flop','r',{board:'Qs',bet:2,texture:'unpaired-3'}).mean).toBeNull();
 });
