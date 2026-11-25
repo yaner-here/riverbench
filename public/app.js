@@ -2034,10 +2034,11 @@ function renderAnalysis(){
   if($('#analysisHandsSearch').value!==$('#analysisSearch').value)$('#analysisHandsSearch').value=$('#analysisSearch').value;
   const uploadJump=analysis.tab==='hands'&&analysis.uploadJump&&uploads.canOpen(analysis.uploadJump.row)?analysis.uploadJump:null;
   const uploadStatus=uploadJump?.status??null;
-  $('#toggleAnalysisFilters').hidden=onUploads||!!uploadStatus;
-  $('.analysis-hands-search').hidden=!!uploadStatus;
-  $('.analysis-hands-filter-label').hidden=!!uploadStatus;
-  if(onUploads||uploadStatus)setAnalysisFiltersOpen(false);
+  const uploadScoped=!!(uploadStatus||uploadJump?.warnings);
+  $('#toggleAnalysisFilters').hidden=onUploads||uploadScoped;
+  $('.analysis-hands-search').hidden=uploadScoped;
+  $('.analysis-hands-filter-label').hidden=uploadScoped;
+  if(onUploads||uploadScoped)setAnalysisFiltersOpen(false);
   $('#analysisSavedPanel').hidden=analysis.tab!=='stats';
   if(analysis.tab!=='stats'&&analysisSavedEdit)closeSavedAnalysisEdit();
   const analysisFilters=readAnalysisFilters();
@@ -2049,8 +2050,8 @@ function renderAnalysis(){
   const resultJump=analysis.tab==='hands'&&analysis.resultJump?.batch===analysis.data?analysis.resultJump:null;
   const reasonJump=reportJump?.reason?reportJump:null;
   const singleHandJump=(reasonJump?null:reportJump)??resultJump;
-  const scopedHands=!!(uploadStatus||singleHandJump||reasonJump);
-  const cohort=uploadStatus?uploads.hands(uploadJump.row,uploadStatus):reasonJump?matched.filter(hand=>analysisUnsupportedReason(hand)===reasonJump.reason):singleHandJump?matched.filter(h=>h.id===singleHandJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
+  const scopedHands=!!(uploadScoped||singleHandJump||reasonJump);
+  const cohort=uploadJump?.warnings?uploads.warnedHands(uploadJump.row):uploadStatus?uploads.hands(uploadJump.row,uploadStatus):reasonJump?matched.filter(hand=>analysisUnsupportedReason(hand)===reasonJump.reason):singleHandJump?matched.filter(h=>h.id===singleHandJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
   const review=analysis.tab==='hands'?analysisReview.select(cohort,!scopedHands&&!activeGroup):null;
   const filtered=review?sortAnalysisHands(review.hands,analysisHandsSort):cohort;
   const cursor=handsCursor(filtered,analysis.active);
@@ -2101,7 +2102,17 @@ function renderAnalysis(){
         analysisImport.open(opener);
       });
       correction.style.minHeight='44px';correction.setAttribute('aria-haspopup','dialog');correction.setAttribute('aria-controls','analysisImportDrawer');
-      diagnostics.replaceChildren(heading,close,facts,
+      const warned=uploads.warnedHands(row).length;
+      const openWarned=warned?btn(`查看带解析警告的 ${warned} 手牌`,()=>{
+        if(!uploads.canOpen(row))return;
+        diagnosticsOpener=null;
+        diagnostics.close();
+        analysis.uploadJump={row,view:uploadView,previous:analysis.active,warnings:true,focus:opener.id};
+        page('analyze','hands','upload-drilldown');
+        $('#analysisHandsCount')?.focus();
+      }):null;
+      if(openWarned){openWarned.id='analysisUploadWarned';openWarned.style.minHeight='44px';}
+      diagnostics.replaceChildren(heading,close,facts,...(openWarned?[openWarned]:[]),
         ...(d.notices.length?[e('h4','解析器提示'),...d.notices.map(line=>e('p',line,'muted'))]:[]),
         ...(d.reasonGroups.length?[e('h4','不支持评分的原因'),reasons,...(d.additionalReasons?[e('p',`另有 ${d.additionalReasons} 种原因，未在此展开。`,'muted')]:[])]:[]),
         e('p','批内重复保留首份可回放的记录。带警告的手牌可能仍可回看；不支持评分不等于未导入。','muted'),
@@ -2134,7 +2145,7 @@ function renderAnalysis(){
         control=flex('analysis-upload-links',drill('analysisCurrentUpload','查看当前手牌'),byStatus);
       }
       const inspect=uploads.diagnostics(x)?btn('查看导入诊断',()=>explainImport(x,inspect)):null;
-      if(inspect){inspect.style.minHeight='44px';inspect.setAttribute('aria-haspopup','dialog');}
+      if(inspect){if(state==='current')inspect.id='analysisCurrentUploadDiagnostics';inspect.style.minHeight='44px';inspect.setAttribute('aria-haspopup','dialog');}
       return [time,x.mode,x.count,x.graded??'—',x.duplicates??'—',x.warnings,inspect?flex('analysis-upload-links',control,inspect):control];
     });
     const emptyImport=btn('导入牌谱',()=>analysisImport.open(emptyImport));
@@ -2629,15 +2640,19 @@ function renderAnalysis(){
   }
   const uploadNotice=uploadJump?flex('toolbar',
     e('span','当前导入：'+uploadJump.row.mode+' · '+uploadJump.row.count+' 手 · '+new Date(uploadJump.row.at).toLocaleString()),
-    ...(uploadStatus?[e('span',analysisUploadStatuses[uploadStatus]+' · '+cohort.length+' 手；按当前批次查看，暂不应用手牌筛选。')]:[]),
+    ...(uploadScoped?[e('span',(uploadJump.warnings?'解析警告':analysisUploadStatuses[uploadStatus])+' · '+cohort.length+' 手；按当前批次查看，暂不应用手牌筛选。')]:[]),
     btn('返回导入记录',()=>{
       if(!uploads.canOpen(uploadJump.row))return;
       analysis.active=uploadJump.previous;
       uploadView=uploadJump.view;
       page('analyze','uploads');
-      ($('#'+uploadJump.focus)??$('#analysisCurrentUpload')??$('#analysisUpload-'+uploadView))?.focus();
+      const returnControl=$('#'+uploadJump.focus);
+      if(uploadJump.warnings&&returnControl){
+        returnControl.click();
+        ($('#analysisUploadWarned')??returnControl).focus();
+      }else (returnControl??$('#analysisCurrentUpload')??$('#analysisUpload-'+uploadView))?.focus();
     })):null;
-  replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(resultNotice?[resultNotice]:[]),...(uploadNotice?[uploadNotice]:[]),...(groupNotice?[groupNotice]:[]),...(!uploadStatus&&activeFilters.length?[filterBar]:[]),
+  replace('#analysisRows',...(reportNotice?[reportNotice]:[]),...(resultNotice?[resultNotice]:[]),...(uploadNotice?[uploadNotice]:[]),...(groupNotice?[groupNotice]:[]),...(!uploadScoped&&activeFilters.length?[filterBar]:[]),
     flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
     all.length?renderAnalysisReviewSummary(review):e('span'),...(bulkControls?[bulkControls]:[]),...(pageControls?[pageControls]:[]),
     ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);

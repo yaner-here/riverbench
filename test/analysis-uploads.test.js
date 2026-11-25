@@ -426,3 +426,21 @@ test('Remix and standalone Analyze import forms allow selecting multiple local f
     expect(markup).toContain('合计不超过 1 MB');
   }
 });
+
+test('parser warning drilldown includes retained warned hands only and never leaks across batches',()=>{
+  const {connect,raw}=storage(),uploads=connect();
+  const warned=fixture(995901).replace('*** SUMMARY ***','');
+  const base=fixture(995900)+warned+fixture(995902);
+  const data=parseHistory(base);
+  expect(data.hands.map(h=>[h.id,h.warnings.length])).toEqual([['995900',0],['995901',1],['995902',0]]);
+  const first=uploads.record(data,'仅解析');
+  expect(uploads.diagnostics(first).warnedHands).toBe(1);
+  expect(uploads.warnedHands(first).map(h=>h.id)).toEqual(['995901']);
+  uploads.record(parseHistory('bad header'),'仅解析');
+  expect(uploads.warnedHands(first)).toHaveLength(1);
+  const replacement=uploads.record(parseHistory(fixture(995901)),'仅解析');
+  expect(uploads.warnedHands(first)).toEqual([]);
+  expect(uploads.warnedHands(replacement)).toEqual([]);
+  expect(connect().warnedHands(replacement)).toEqual([]);
+  expect(raw()).not.toMatch(/995901|PrivatePlayer|SUMMARY/);
+});

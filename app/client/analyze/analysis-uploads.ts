@@ -63,6 +63,7 @@ export function createAnalysisUploads<T extends {analysis?:{status?:string;reaso
       }
       return counts;
     },
+    warnedHands:(row:ImportRow)=>row===current?currentHands.filter(h=>!!h.warnings?.length):[],
     hands:(row:ImportRow,status:AnalysisUploadStatus)=>
       row===current?currentHands.filter(h=>h.analysis?.status===status):[],
     list:()=>rows.map(row=>({
