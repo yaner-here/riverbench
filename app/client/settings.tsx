@@ -6,7 +6,7 @@ import {
 } from './settings-model.ts';
 import type { Appearance,SettingsSection } from './settings-model.ts';
 
-import {applyReplayArrowKeys,currentReplayArrowKeys,replayArrowKeysKey} from './settings-hotkeys.ts';
+import {applyReplayArrowKeys,currentReplayArrowKeys,replayArrowKeysKey,applyStudyActionRailKeys,currentStudyActionRailKeys,studyActionRailKeysKey} from './settings-hotkeys.ts';
 
 const hotkeyScopes=['Global','Study','Range Builder','Trainer','Analyze'] as const;
 type HotkeyScope=typeof hotkeyScopes[number];
@@ -29,6 +29,7 @@ export const WorkbenchSettings=clientEntry(import.meta.url,function WorkbenchSet
   let theme=defaultAppearance();
   let scope:HotkeyScope='Global';
   let replayArrowKeys=true;
+  let studyActionRailKeys=true;
   let hotkeyFeedback='';
   let feedback='';
   let openIntent=0, editIntent=0;
@@ -42,12 +43,19 @@ export const WorkbenchSettings=clientEntry(import.meta.url,function WorkbenchSet
   handle.queueTask(()=>{
     if(handle.signal.aborted)return;
     replayArrowKeys=currentReplayArrowKeys();
+    studyActionRailKeys=currentStudyActionRailKeys();
     window.addEventListener('storage',event=>{
-      if(event.key!==null&&event.key!==replayArrowKeysKey)return;
+      if(event.key!==null&&event.key!==replayArrowKeysKey&&event.key!==studyActionRailKeysKey)return;
       try{if(event.storageArea!==window.localStorage)return;}catch{return;}
-      replayArrowKeys=event.newValue!=='off';
+      if(event.key===null||event.key===replayArrowKeysKey){
+        replayArrowKeys=event.newValue!=='off';
+        applyReplayArrowKeys(replayArrowKeys,{persist:false});
+      }
+      if(event.key===null||event.key===studyActionRailKeysKey){
+        studyActionRailKeys=event.newValue!=='off';
+        applyStudyActionRailKeys(studyActionRailKeys,{persist:false});
+      }
       hotkeyFeedback='';
-      applyReplayArrowKeys(replayArrowKeys,{persist:false});
       void handle.update();
     },{signal:handle.signal});
     try{
@@ -154,6 +162,13 @@ export const WorkbenchSettings=clientEntry(import.meta.url,function WorkbenchSet
       :'本页已更新，但浏览器未允许保存，刷新后可能恢复。';
     void handle.update();
   }
+  function changeStudyActionRailKeys(enabled:boolean){
+    studyActionRailKeys=enabled;
+    hotkeyFeedback=applyStudyActionRailKeys(enabled)
+      ?'已保存到此浏览器。'
+      :'本页已更新，但浏览器未允许保存，刷新后可能恢复。';
+    void handle.update();
+  }
   function panel(){
     switch(section){
       case 'account':return <><p>这是 River Workbench 离线工作区。没有登录账户或远程同步。</p><div class="rwsettings-row"><strong>工作区</strong><span>本地浏览器 · Offline</span></div></>;
@@ -167,7 +182,7 @@ export const WorkbenchSettings=clientEntry(import.meta.url,function WorkbenchSet
       case 'appearance':return appearance();
       case 'hotkeys':return <>
         <div class="rwsettings-scopes flex flex-wrap gap-2" aria-label="快捷键分类">
-          {hotkeyScopes.map(item=><button key={item} type="button" aria-pressed={scope===item} mix={on('click',()=>{scope=item;void handle.update();})}>{item}</button>)}
+          {hotkeyScopes.map(item=><button key={item} type="button" aria-pressed={scope===item} mix={on('click',()=>{scope=item;hotkeyFeedback='';void handle.update();})}>{item}</button>)}
         </div>
         {scope==='Analyze'?<>
           <label class="rwsettings-row">用 ← / → 逐步回放
@@ -176,10 +191,18 @@ export const WorkbenchSettings=clientEntry(import.meta.url,function WorkbenchSet
           <p>仅在手牌分析的实录回放获得焦点时生效。关闭后仍可用 Tab 和 Enter 操作回放按钮。</p>
           <button type="button" mix={on('click',()=>changeReplayArrowKeys(true))}>恢复默认（开启）</button>
           <p class="rwsettings-feedback" role="status">{hotkeyFeedback}</p>
+        </>:scope==='Study'?<>
+          <label class="rwsettings-row">用 ← / → 和 Home / End 浏览经典行动线
+            <input type="checkbox" checked={studyActionRailKeys} mix={on('change',e=>changeStudyActionRailKeys(e.currentTarget.checked))}/>
+          </label>
+          <p>关闭后仍可用 Tab 逐项浏览，Enter 或空格选择。只影响经典行动线，不影响策略矩阵或分析回放。</p>
+          <button type="button" mix={on('click',()=>changeStudyActionRailKeys(true))}>恢复默认（开启）</button>
+          <dl>{localShortcuts.Study.map(([key,label])=><div key={key} class="rwsettings-row"><dt>{label}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl>
+          <p class="rwsettings-feedback" role="status">{hotkeyFeedback}</p>
         </>:localShortcuts[scope].length>0
           ?<dl>{localShortcuts[scope].map(([key,label])=><div key={key} class="rwsettings-row"><dt>{label}</dt><dd><kbd>{key}</kbd></dd></div>)}</dl>
           :<p>此工作区目前没有额外的可配置快捷键。</p>}
-        {scope!=='Analyze'?<p>这些是当前的键盘操作，此处不会更改它们。</p>:null}
+        {scope!=='Analyze'&&scope!=='Study'?<p>这些是当前的键盘操作，此处不会更改它们。</p>:null}
       </>;
       case 'languages':return <><div class="rwsettings-row"><strong>界面语言</strong><span>简体中文</span></div><p>英文保留在参考导航名称和扑克术语中；暂不提供整站语言切换。</p></>;
       case 'insider':return <p>本机版本不连接 Insider 会员或活动服务。</p>;

@@ -57,3 +57,23 @@ test('replay arrow preference alone persists in local storage, defaults on, and 
   values.set(replayArrowKeysKey,'invalid');
   expect(loadReplayArrowKeys(storage)).toBe(true);
 });
+
+
+test('Classic action-line setting persists independently of Analyze and defaults enabled',async()=>{
+  const {loadReplayArrowKeys,saveReplayArrowKeys,loadStudyActionRailKeys,saveStudyActionRailKeys,studyActionRailKeysKey}=await import('../app/client/settings-hotkeys.ts');
+  const values=new Map<string,string>();
+  const storage={
+    getItem:(key:string)=>values.get(key)??null,
+    setItem:(key:string,value:string)=>values.set(key,value),
+  };
+  expect(loadStudyActionRailKeys(storage)).toBe(true);
+  saveStudyActionRailKeys(storage,false);
+  expect(loadStudyActionRailKeys(storage)).toBe(false);
+  expect(loadReplayArrowKeys(storage)).toBe(true);
+  saveReplayArrowKeys(storage,false);
+  saveStudyActionRailKeys(storage,true);
+  expect(loadStudyActionRailKeys(storage)).toBe(true);
+  expect(loadReplayArrowKeys(storage)).toBe(false);
+  values.set(studyActionRailKeysKey,'obsolete');
+  expect(loadStudyActionRailKeys(storage)).toBe(true);
+});

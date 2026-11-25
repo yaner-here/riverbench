@@ -1,4 +1,5 @@
 import {classicRangeExport,copyClassicRange} from './range-export.ts';
+import {currentStudyActionRailKeys,studyActionRailKeysChange} from '../settings-hotkeys.ts';
 
 type Poker = {
   cards: (text: string) => number[];
@@ -674,6 +675,10 @@ const actionRailButtons = (rail: HTMLElement) =>
 
 export function syncStudyActionRailTabStop(rail: HTMLElement, preferredKey: string, target?: EventTarget | null) {
   const buttons = actionRailButtons(rail);
+  if(rail.dataset.railKeys==='off'){
+    for(const button of buttons)button.tabIndex=0;
+    return;
+  }
   const active = target ?? rail.ownerDocument.activeElement;
   const chosen = buttons.find(button => button === active) ??
     buttons.find(button => button.dataset.railKey === preferredKey) ?? buttons[0];
@@ -682,12 +687,26 @@ export function syncStudyActionRailTabStop(rail: HTMLElement, preferredKey: stri
 
 /** Navigate the visible action strip without changing the selected branch. */
 export function bindStudyActionRailKeys(rail: HTMLElement) {
+  function setMode(enabled:boolean){
+    const previous=actionRailButtons(rail).find(button=>button.getAttribute('aria-pressed')==='true');
+    rail.dataset.railKeys=enabled?'on':'off';
+    rail.setAttribute('role',enabled?'toolbar':'group');
+    rail.setAttribute('aria-label',enabled?'行动线（左右方向键浏览，Enter 选择）':'行动线（Tab 浏览，Enter 选择）');
+    if(enabled)rail.setAttribute('aria-orientation','horizontal');
+    else rail.removeAttribute('aria-orientation');
+    syncStudyActionRailTabStop(rail,previous?.dataset.railKey??'');
+  }
+  setMode(currentStudyActionRailKeys());
+  rail.addEventListener(studyActionRailKeysChange,event=>{
+    const enabled=(event as CustomEvent<unknown>).detail;
+    if(typeof enabled==='boolean')setMode(enabled);
+  });
   rail.addEventListener('focusin', event => {
     if (actionRailButtons(rail).some(button => button === event.target))
       syncStudyActionRailTabStop(rail, '', event.target);
   });
   rail.addEventListener('keydown', event => {
-    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (rail.dataset.railKeys==='off'||event.defaultPrevented||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
     const buttons = actionRailButtons(rail);
     const index = buttons.findIndex(button => button === event.target);
     if (index < 0) return;

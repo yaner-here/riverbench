@@ -1,4 +1,5 @@
 import {expect,test} from 'bun:test';
+import {applyStudyActionRailKeys,studyActionRailKeysChange,studyActionRailKeysTarget,studyActionRailKeysKey} from '../app/client/settings-hotkeys.ts';
 import {bindStudyActionRailKeys,replaceStudyRail,syncStudyActionRailTabStop} from '../app/client/study/tree-study.ts';
 
 async function railHarness(street){
@@ -61,13 +62,19 @@ test('Classic preflop independent openers cannot leak selected actions into each
 
 test('action toolbar roves one tab stop, reveals controls inside the strip and leaves activation to native buttons',()=>{
   const oldStyle=globalThis.getComputedStyle;
+  const oldDocument=Object.getOwnPropertyDescriptor(globalThis,'document');
+  const oldWindow=Object.getOwnPropertyDescriptor(globalThis,'window');
   globalThis.getComputedStyle=()=>({direction:'ltr'});
   try {
     const handlers={};
     const ownerDocument={activeElement:null};
     let buttons=[];
+    const attributes=new Map();
     const rail={ownerDocument,dataset:{},scrollLeft:0,addEventListener(name,fn){handlers[name]=fn;},
       querySelectorAll(){return buttons;},
+      setAttribute(name,value){attributes.set(name,value);},
+      removeAttribute(name){attributes.delete(name);},
+      dispatchEvent(event){handlers[event.type]?.(event);},
       contains(el){return buttons.includes(el);},
       replaceChildren(...nodes){buttons=nodes;ownerDocument.activeElement=null;},
       getBoundingClientRect(){return {left:0,right:125};}};
@@ -110,5 +117,37 @@ test('action toolbar roves one tab stop, reveals controls inside the strip and l
     replaceStudyRail(rail,'turn',...turn);
     syncStudyActionRailTabStop(rail,'ipAfterCheck');
     expect(tabs()).toEqual(['ipAfterCheck']);
-  } finally {globalThis.getComputedStyle=oldStyle;}
+    const preferences=new Map();
+    const storage={getItem:key=>preferences.get(key)??null,setItem:(key,value)=>preferences.set(key,value)};
+    Object.defineProperty(globalThis,'window',{configurable:true,value:{localStorage:storage}});
+    Object.defineProperty(globalThis,'document',{configurable:true,value:{querySelectorAll(selector){
+      expect(selector).toBe(studyActionRailKeysTarget);return [rail];
+    }}});
+    turn[0].focus();
+    expect(applyStudyActionRailKeys(false)).toBe(true);
+    expect(preferences.get(studyActionRailKeysKey)).toBe('off');
+    expect(attributes.get('role')).toBe('group');
+    expect(attributes.has('aria-orientation')).toBe(false);
+    expect(tabs()).toEqual(['oop','ipAfterCheck']);
+    expect(key(turn[0],'ArrowRight')).toBe(false);
+    expect(key(turn[0],'End')).toBe(false);
+    expect(ownerDocument.activeElement).toBe(turn[0]);
+    expect(key(turn[0],'Enter')).toBe(false);
+    replaceStudyRail(rail,'turn',...turn);
+    syncStudyActionRailTabStop(rail,'ipAfterCheck');
+    expect(tabs()).toEqual(['oop','ipAfterCheck']);
+    rail.dispatchEvent(new CustomEvent(studyActionRailKeysChange,{detail:'invalid'}));
+    expect(tabs()).toEqual(['oop','ipAfterCheck']);
+    expect(applyStudyActionRailKeys(true)).toBe(true);
+    expect(preferences.get(studyActionRailKeysKey)).toBe('on');
+    expect(attributes.get('role')).toBe('toolbar');
+    expect(attributes.get('aria-orientation')).toBe('horizontal');
+    expect(tabs()).toEqual(['oop']);
+    expect(key(turn[0],'ArrowRight')).toBe(true);
+    expect(ownerDocument.activeElement).toBe(turn[1]);
+  } finally {
+    globalThis.getComputedStyle=oldStyle;
+    if(oldDocument)Object.defineProperty(globalThis,'document',oldDocument);else delete globalThis.document;
+    if(oldWindow)Object.defineProperty(globalThis,'window',oldWindow);else delete globalThis.window;
+  }
 });
