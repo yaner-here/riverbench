@@ -47,7 +47,7 @@ test('report reopens the exact original settings and node without inferring them
 
 test('report row click uses the archived configuration, restores focus and refuses stale completions',async()=>{
   const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
-  const helper=js.slice(js.indexOf('async function reopenReport('),js.indexOf('function reportPane('));
+  const helper=js.slice(js.indexOf('function applyArchivedStudy('),js.indexOf('function reportPane('));
   const setup=new Function(`
     let navEpoch=5,run=10,studyRoute='reports',reopenSequence=0,reopeningButton=null;
     const study={};const defaults={board:'4h 5s 6d 7c 8h',lockFreq:39};

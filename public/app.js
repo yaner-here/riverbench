@@ -7,6 +7,7 @@ import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
 import {classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
+import {createSavedStudyConfigs,resolveSavedStudyConfig} from '/assets/app/client/study/saved-config.ts';
 import {classicTableState} from '/assets/app/client/study/study-table.js';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
 import {sampledSessionPosterior} from '/turn-session-engine.js';
@@ -103,6 +104,7 @@ function showGuide(group){
 }
 function page(view,sub,source='interaction'){
   navEpoch++;
+  stopOpeningSavedStudy();
   if(!Object.hasOwn(viewTitles,view)){view='study';sub=undefined;}
   const guide=sub==='guide'&&isGuideGroup(view)?view:null;
   $$('[data-view]').forEach(el=>el.hidden=!!guide||el.dataset.view!==view);
@@ -201,6 +203,7 @@ function syncClassicConfigNotice(){
   else train.removeAttribute('aria-describedby');
   const message=changed.length?'待应用：'+changed.join('、')+'。当前显示上次已计算的局面（底池 '+study.config.pot+' BB，下注 '+study.config.bet+' BB）；应用并计算后再练此节点。':'';
   if(note.textContent!==message)note.textContent=message;
+  syncSavedStudy(blocked);
   return blocked;
 }
 function appendReport(cfg,result,mode){
@@ -210,11 +213,113 @@ function appendReport(cfg,result,mode){
   if(stored.length>128)stored.splice(0,stored.length-128);
   set('rw-v2-reports',stored);
 }
+const savedStudy=createSavedStudyConfigs(()=>localStorage);
+const savedStudyPanel=e('details',null,'settings'), savedStudyNotice=e('p','', 'muted');
+const savedStudyName=e('input'), savedStudyList=e('select');
+savedStudyName.maxLength=60;
+savedStudyName.placeholder='例如：按钮位 45 BB';
+savedStudyName.setAttribute('aria-label','局面名称');
+savedStudyList.setAttribute('aria-label','选择已保存局面');
+savedStudyNotice.setAttribute('role','status');
+const saveStudyButton=btn('保存已应用局面',saveClassicStudy);
+const loadStudyButton=btn('载入并计算',openClassicStudy);
+const removeStudyButton=btn('删除所选',()=>{
+  if(!savedStudyList.value)return;
+  removingStudy=savedStudyList.value;syncSavedStudy();
+  confirmStudyRemoval.focus();
+});
+const confirmStudyRemoval=btn('确认删除',()=>{
+  try{
+    stopOpeningSavedStudy();
+    if(!savedStudy.remove(removingStudy))throw Error('此预设已不在列表中。');
+    savedStudyNotice.textContent='已删除局面预设；当前策略及报告未改变。';
+    removingStudy='';refreshSavedStudy();savedStudyList.focus();
+  }catch(err){savedStudyNotice.textContent='未删除局面：'+err.message;}
+});
+const cancelStudyRemoval=btn('取消删除',()=>{removingStudy='';syncSavedStudy();removeStudyButton.focus();});
+const removeStudyLabel=e('span');
+const removeStudyConfirm=flex('toolbar',removeStudyLabel,confirmStudyRemoval,cancelStudyRemoval);
+let savedStudyRevision=0,openStudySequence=0,pendingStudyRequest=0,removingStudy='';
+function canUseSavedStudy(){
+  return study.mode==='custom'&&studyRoute==='study'&&!!study.config&&!study.busy&&!classicStudyConfigChanges(study.mode,study.config,config).length;
+}
+function stopOpeningSavedStudy(message=''){
+  if(!pendingStudyRequest)return;
+  pendingStudyRequest=0;openStudySequence++;
+  savedStudyNotice.textContent=message;
+}
+function syncSavedStudy(blocked=!canUseSavedStudy()){
+  savedStudyPanel.hidden=solver.hidden||study.mode!=='custom'||studyRoute!=='study';
+  saveStudyButton.disabled=blocked||!study.config||study.mode!=='custom';
+  loadStudyButton.disabled=saveStudyButton.disabled||!savedStudyList.value;
+  removeStudyButton.disabled=!savedStudyList.value;
+  removeStudyConfirm.hidden=!removingStudy;
+  removeStudyLabel.textContent=removingStudy?'删除此浏览器中的「'+removingStudy+'」？':'';
+}
+function refreshSavedStudy(name=savedStudyList.value){
+  try{
+    const options=savedStudy.names();
+    savedStudyList.replaceChildren(e('option','选择已保存局面'),...options.map(title=>e('option',title)));
+    savedStudyList.options[0].value='';
+    savedStudyList.value=options.includes(name)?name:'';
+  }catch(err){
+    savedStudyList.replaceChildren();
+    savedStudyNotice.textContent='无法访问浏览器中的局面预设。';
+  }
+  syncSavedStudy();
+}
+function saveClassicStudy(){
+  if(!canUseSavedStudy())return;
+  const cfg=study.config;
+  try{
+    const name=savedStudy.save(savedStudyName.value,{config:JSON.stringify(cfg),...cfg,locked:!!cfg.lock});
+    savedStudyName.value='';refreshSavedStudy(name);
+    savedStudyNotice.textContent='已在此浏览器保存「'+name+'」的已应用参数。';
+    savedStudyList.focus();
+  }catch(err){savedStudyNotice.textContent='未保存局面：'+err.message;}
+}
+async function openClassicStudy(){
+  if(!canUseSavedStudy()||!savedStudyList.value)return;
+  const name=savedStudyList.value, nav=navEpoch, oldRun=run, revision=savedStudyRevision, request=++openStudySequence;
+  const current=()=>navEpoch===nav&&run===oldRun&&studyRoute==='study'&&study.mode==='custom'&&
+    savedStudyRevision===revision&&openStudySequence===request;
+  pendingStudyRequest=request;
+  savedStudyNotice.textContent='正在计算「'+name+'」；仍显示当前局面…';
+  try{
+    const origin=savedStudy.load(name);
+    if(!origin)throw Error('此预设已不在列表中。');
+    const {cfg,key}=origin;
+    const applied=await resolveSavedStudyConfig(async()=>cache.get(key)??api(cfg.street==='river'?'solve':'study',cfg),current,solution=>{
+      if(!solution?.nodes?.some(n=>n.id===origin.nodeId))throw Error('当前求解版本没有起始决策节点。');
+      pendingStudyRequest=0;
+      applyArchivedStudy(origin,solution);
+    });
+    if(applied&&navEpoch===nav&&run===oldRun+1){
+      savedStudyNotice.textContent='已应用「'+name+'」并打开起始决策。';
+      $('#actionRail [aria-pressed="true"]')?.focus();
+    }
+  }catch(err){
+    if(current())savedStudyNotice.textContent='无法载入局面：'+err.message+'。当前局面未更改。';
+  }finally{if(pendingStudyRequest===request)pendingStudyRequest=0;}
+}
+savedStudyList.onchange=()=>{
+  removingStudy='';stopOpeningSavedStudy();
+  savedStudyNotice.textContent='';
+  syncSavedStudy();
+};
+savedStudyPanel.append(e('summary','已保存的局面'),
+  e('p','只保存当前已应用的自定义参数，不存策略结果。修改参数后请先应用；重新载入从保存街道的起始决策打开。','muted'),
+  flex('toolbar',savedStudyName,saveStudyButton),
+  flex('toolbar',savedStudyList,loadStudyButton,removeStudyButton),
+  removeStudyConfirm,savedStudyNotice);
+solver.after(savedStudyPanel);
+refreshSavedStudy();
 let run=0;
 async function loadStudy(preloaded=null,{keepApplied=false}={}){
   const token=++run;
   const retained=keepApplied&&study.mode==='custom'&&study.config?.street===study.street&&!!study.result;
   study.busy=true;
+  stopOpeningSavedStudy();
   if(!retained){study.result=null;study.config=null;}
   status('#studyStatus','本机计算中…');
   renderStudy();
@@ -293,10 +398,15 @@ $('#settingsBtn').onclick=()=>{
   if(study.mode==='turnTree'){$('#turnStudy').querySelector('input')?.focus();return;}
   if(study.mode!=='custom'){
     $('#preset').value='custom';$('#preset').dispatchEvent(new Event('change'));
-  }else {solver.hidden=!solver.hidden;}
+  }else {solver.hidden=!solver.hidden;syncSavedStudy();}
 };
-solver.addEventListener('input',syncClassicConfigNotice);
-solver.addEventListener('change',syncClassicConfigNotice);
+const studyInputChanged=()=>{
+  savedStudyRevision++;
+  stopOpeningSavedStudy('参数已改动，取消载入保存的局面。');
+  syncClassicConfigNotice();
+};
+solver.addEventListener('input',studyInputChanged);
+solver.addEventListener('change',studyInputChanged);
 solver.onsubmit=ev=>{ev.preventDefault();study.route={};study.terminal='';loadStudy(null,{keepApplied:true});};
 $('#resetScenario').onclick=()=>{for(const [k,v] of Object.entries(defaults))solver.elements[k].value=v;study.route={};study.chosen=null;study.terminal='';loadStudy();};
 $$('[data-study]').forEach(x=>x.onclick=()=>{
@@ -308,6 +418,7 @@ $$('[data-study]').forEach(x=>x.onclick=()=>{
 $$('[data-detail]').forEach(x=>x.onclick=()=>{study.detail=x.dataset.detail;renderStudy();});
 const roles={oop:'BB · OOP',ipAfterCheck:'BTN · IP',ipFacingBet:'BTN · IP',oopFacingBet:'BB · OOP'};
 function nextRail(node,index){
+  stopOpeningSavedStudy();
   const action=node.actions[index];
   const id=node.id;
   if(study.street==='preflop'){
@@ -333,7 +444,7 @@ function renderRail(){
   else {
     const rail=nodes.map(n=>{
       const role=study.street==='preflop'?n.title:roles[n.id];
-      const show=btn(role,()=>{study.nodeId=n.id;study.chosen=null;study.terminal='';renderStudy();});
+      const show=btn(role,()=>{stopOpeningSavedStudy();study.nodeId=n.id;study.chosen=null;study.terminal='';renderStudy();});
       show.title=n.title;show.dataset.railKey=n.id;aria(show,n.id===study.nodeId);
       const col=flex('action-chunk'+(n.id===study.nodeId?' selected':''),show,...n.actions.map((a,i)=>{
         const size=i&&(a==='下注'||a==='加注')?' '+study.config.bet:'';
@@ -426,6 +537,17 @@ function studyMatrix(n,variant){
 const reportFilters={board:'',bet:null,pot:null,configuration:null,display:'table'};
 const reportConfigLabels={locked:'节点锁',unlocked:'未锁',unverified:'原配置未核实'};
 let reopenSequence=0, reopeningButton=null;
+function applyArchivedStudy({cfg,mode,nodeId},solution){
+  for(const k of ['board','pot','stack','bet','iterations','position','oop','ip'])solver.elements[k].value=cfg[k];
+  // Preflop records contain no public cards; retain a starter board only as a
+  // future draft, never as part of the restored preflop strategy.
+  if(cfg.street==='preflop')solver.elements.board.value=defaults.board;
+  solver.elements.lock.value=cfg.lock?.node??'';
+  solver.elements.lockFreq.value=cfg.lock?100*cfg.lock.freq:defaults.lockFreq;
+  $('#preset').value=mode;solver.hidden=mode!=='custom';
+  Object.assign(study,{mode,street:cfg.street,nodeId,route:{},chosen:null,tab:'strategy',detail:'overview',subset:'hands',search:'',suits:{high:'',low:''},madeHand:'',selectedActions:null,terminal:'',paint:'none'});
+  return loadStudy(solution);
+}
 async function reopenReport(origin,button,notice){
   const nav=navEpoch, token=run, seq=++reopenSequence, {cfg,mode,nodeId,key}=origin;
   const same=()=>seq===reopenSequence&&navEpoch===nav&&run===token&&studyRoute==='reports'&&button.isConnected;
@@ -437,16 +559,8 @@ async function reopenReport(origin,button,notice){
     const solution=cache.get(key)??await api(cfg.street==='river'?'solve':'study',cfg);
     if(!same())return;
     if(!solution?.nodes?.some(n=>n.id===nodeId))throw Error('当前求解版本没有原决策节点。');
-    for(const k of ['board','pot','stack','bet','iterations','position','oop','ip'])solver.elements[k].value=cfg[k];
-    // The archived preflop computation had no public cards. Retain the
-    // starter board for future streets, which does not enter that computation.
-    if(cfg.street==='preflop')solver.elements.board.value=defaults.board;
-    solver.elements.lock.value=cfg.lock?.node??'';
-    solver.elements.lockFreq.value=cfg.lock?100*cfg.lock.freq:defaults.lockFreq;
-    $('#preset').value=mode;solver.hidden=mode!=='custom';
-    Object.assign(study,{mode,street:cfg.street,nodeId,route:{},chosen:null,tab:'strategy',detail:'overview',subset:'hands',search:'',suits:{high:'',low:''},selectedActions:null,terminal:'',paint:'none'});
     page('study','study');
-    await loadStudy(solution);
+    await applyArchivedStudy(origin,solution);
     if(navEpoch!==nav+1||run!==token+1||studyRoute!=='study')return;
     const current=$('#actionRail [aria-pressed="true"]')??$('#studyTabs [aria-pressed="true"]');
     current?.focus();

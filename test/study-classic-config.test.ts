@@ -24,7 +24,7 @@ test('only river requests use the CFR count and node lock',()=>{
 });
 test('classic form updates the warning without redrawing the inputs and range matrix uses applied range',async()=>{
   const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
-  expect(js).toContain("solver.addEventListener('input',syncClassicConfigNotice)");
+  expect(js).toMatch(/const studyInputChanged=\(\)=>\{[\s\S]*?syncClassicConfigNotice\(\);[\s\S]*?solver\.addEventListener\('input',studyInputChanged\)/);
   expect(js).toContain("if(syncClassicConfigNotice())return");
   expect(js).toContain("const activeRange=variant==='ranges'?rangeStats(study.config[source],study.config.board):null");
 });
@@ -44,7 +44,7 @@ async function classicHarness(){
     slice('let run=0;','function defaultNode(')+
     slice("$('#practiceFromStudy').onclick=",'async function restoreStudyOrigin(')+
     slice('solver.onsubmit=','$(\'#resetScenario\').onclick=')+
-    ';function renderStudy(){syncClassicConfigNotice();}return {syncClassicConfigNotice};');
+    ';function syncSavedStudy(){} function stopOpeningSavedStudy(){} function renderStudy(){syncClassicConfigNotice();}return {syncClassicConfigNotice};');
   const {syncClassicConfigNotice}=make((s:string)=>s==='#studyDraftNotice'?note:button,state,changes,()=>({...draft}),
     (_:string,msg:string)=>{message=msg;},new Map(),api,{fromStudy(){started++;}},()=>{},()=>{},()=>({id:'oop'}),solver);
   const resolve=(pot:number)=>requests.get(pot)!.resolve({tag:pot,iterations:1600,matchups:2});
