@@ -88,6 +88,12 @@ ${PRACTICE_STATS_CSS}
 .rw-p-hands-empty{min-height:200px;display:grid;align-content:center;justify-items:start;padding:10px}
 .rw-p-hands-details-title,.rw-p-hands-list button{scroll-margin-top:94px}
 .rw-p-hands-details-title:focus-visible{outline:2px solid #87cda4;outline-offset:3px}
+.rw-p-decision-source{margin:10px 0;border:1px solid var(--edge,#354344);border-radius:8px;padding:0 10px;min-width:0;overflow-wrap:anywhere}
+.rw-p-decision-source summary{display:list-item;align-content:center;min-height:44px;padding:8px 0;cursor:pointer;font-weight:700}
+.rw-p-decision-source summary:focus-visible{outline:2px solid #87cda4;outline-offset:1px}
+.rw-p-decision-source dl{margin:0 0 10px;display:grid;grid-template-columns:minmax(90px,1fr) minmax(0,3fr);gap:6px 12px;font-size:13px}
+.rw-p-decision-source dt{color:var(--mute,#abbdbc)}.rw-p-decision-source dd{margin:0;min-width:0}
+.rw-p-decision-source h4{margin:10px 0 6px}
 .rw-p-hands-work button,.rw-p-hands-work h3{overflow-wrap:anywhere;white-space:normal}
 @media(max-width:850px){.rw-p-hands-work{grid-template-columns:minmax(0,1fr)}}
 .rw-p-hands-column-label{display:none}
@@ -995,7 +1001,8 @@ function rollPracticeRng(){
 const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
 const trainingBackupLimit=5_000_000;
 const trainingBackupSizeError='备份超过 5 MB（5,000,000 字节）。可保留原备份，复制后拆成多个完整 JSON 数组再逐份恢复。';
-const backupFields=['run','at','street','board','combo','node','action','loss','frequency','nashConv','model','pot','bet','betSizes','stack','tree','actionKey','provenance','actions','studyOrigin','drill'];
+const historyVersion=value=>typeof value==='string'&&/^[a-z][a-z0-9-]{0,79}$/.test(value);
+const backupFields=['modelVersion','modelIterations','run','at','street','board','combo','node','action','loss','frequency','nashConv','model','pot','bet','betSizes','stack','tree','actionKey','provenance','actions','studyOrigin','drill'];
 const recordKey=r=>JSON.stringify([r.run,r.at,r.street]);
 function backupCanonical(x){
   if(Array.isArray(x))return x.map(backupCanonical);
@@ -1013,7 +1020,8 @@ function backupRow(x){
     !number(x.pot)||x.pot<=0||!number(x.stack)||x.stack<0||typeof x.tree!=='boolean'||
     x.nashConv!=null&&!number(x.nashConv)||x.bet!=null&&(!number(x.bet)||x.bet<0)||
     x.betSizes!=null&&(!Array.isArray(x.betSizes)||x.betSizes.length>16||x.betSizes.some(v=>!number(v)||v<=0))||
-    x.actionKey!=null&&!str(x.actionKey,80)||x.provenance!=null&&!str(x.provenance,4000))return false;
+    x.actionKey!=null&&!str(x.actionKey,80)||x.provenance!=null&&!str(x.provenance,4000)||
+    x.modelVersion!=null&&!historyVersion(x.modelVersion)||x.modelIterations!=null&&!validIterations(x.modelIterations))return false;
   const hole=cards(x.combo), board=cards(x.board);
   if(hole.length!==2||board.length!==nCards[x.street]||hole.some(value=>board.includes(value)))return false;
   if(!Array.isArray(x.actions)||x.actions.length<2||x.actions.length>20||
@@ -1091,6 +1099,52 @@ function drillMatchesTags(p,selected,mode){
 }
 // Local organization never leaves the preset list or enters recorded decisions.
 function drillSnapshot({tags,...recipe}){return structuredClone(recipe);}
+
+function practiceDecisionModel(r){
+  if(typeof r.model!=='string'||!r.model)return '未记录参考模型';
+  return r.tree===true&&r.model==='河牌 CFR'?'多尺寸河牌 CFR':r.model;
+}
+function sourceFields(fields){
+  const dl=e('dl');
+  for(const [label,value] of fields)dl.append(e('dt',label),e('dd',value));
+  return dl;
+}
+const moneyBB=value=>Number.isFinite(value)?value+' BB':'未记录';
+const sourceText=value=>typeof value==='string'&&value.trim()?value:'未记录';
+function decisionInputFields(c){
+  const sizes=arr=>Array.isArray(arr)?arr.map(moneyBB).join(' ／ ')||'无':'未记录';
+  const multiStreet=Array.isArray(c.turnBets)&&Array.isArray(c.riverBets);
+  return [
+    ['起始底池／有效筹码',moneyBB(c.pot)+' ／ '+moneyBB(c.stack)],
+    ['下注尺寸',multiStreet?'转牌 '+sizes(c.turnBets)+'；河牌 '+sizes(c.riverBets):
+      Array.isArray(c.betSizes)?sizes(c.betSizes):moneyBB(c.bet)],
+    ...(multiStreet?[['加注尺寸','转牌 '+sizes(c.turnRaises)+'；河牌 '+sizes(c.riverRaises)]]:
+      Array.isArray(c.raiseSizes)?[['加注尺寸',sizes(c.raiseSizes)]]:[]),
+    ['OOP 范围',sourceText(c.oop)],['IP 范围',sourceText(c.ip)],
+  ];
+}
+function practiceDecisionSource(r,origin,open){
+  const source=e('details',null,'rw-p-decision-source');
+  source.open=open;
+  source.append(e('summary','查看本次评分来源'),sourceFields([
+    ['参考模型',practiceDecisionModel(r)],
+    ['模型版本',sourceText(historyVersion(r.modelVersion)?r.modelVersion:origin?.version)],
+    ['CFR 迭代',String((validIterations(r.modelIterations)?r.modelIterations:origin?.config?.iterations)??'未记录')],
+    ['评分口径',sourceText(r.provenance)],
+  ]));
+  if(origin){
+    source.append(e('h4','原 Study 求解输入'),sourceFields([
+      ['节点 ID',origin.nodeId],['起始牌面',origin.config.board],...decisionInputFields(origin.config),
+    ]));
+  }else if(r.drill?.config&&typeof r.drill.config==='object'){
+    const c=r.drill.config;
+    source.append(e('h4','当时的预设起始设置'),
+      e('p','这是作答时保存的预设，不是当前预设；后续街道的牌面与实际计算参数以该次决策的记录为准。','rw-p-note'),
+      sourceFields([['起始街道／节点',showStreet(r.drill.street)+' ／ '+(nodeTitles[r.drill.nodeID]??'未记录')],
+        ['起始牌面',sourceText(c.board)],...decisionInputFields(c)]));
+  }else source.append(e('p','这条记录未保存完整的求解输入。不会从当前 Study 或训练配置补齐。','rw-p-note'));
+  return source;
+}
 
 export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpenStudy,hrefFor=key=>'/practice/'+practiceHref[key],trainingRoll=rollPracticeRng}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
@@ -1248,7 +1302,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     const {selected,options:choiceOptions,loss}=grade;
     question.choice={i,key:actionKey(node,i),loss,frequency:selected.frequency};
     question.revealed=feedback==='instant';
-    const recorded={run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:question.joint?jointModel:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,...(question.tree?{actionKey:question.choice.key}:{}),provenance:data.provenance,actions:choiceOptions,...(question.origin?{studyOrigin:question.origin}:{}),...(question.drill?{drill:question.drill}:{})};
+    const recorded={run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:question.joint?jointModel:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,...(question.tree?{actionKey:question.choice.key}:{}),provenance:data.provenance,...(historyVersion(data.version)?{modelVersion:data.version}:{}),...(validIterations(data.iterations)?{modelIterations:data.iterations}:{}),actions:choiceOptions,...(question.origin?{studyOrigin:question.origin}:{}),...(question.drill?{drill:question.drill}:{})};
     question.choice.recorded=recorded;sessions.unshift(recorded);pendingHistory++;
     persistPracticeHistory();
     render();focusTrainerFeedback();
@@ -2282,7 +2336,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     detail.setAttribute('aria-label','练习手牌回看');
     const work=e('div',null,'rw-p-hands-work');work.append(list,detail);
     const rowButtons=new Map();
-    let visibleHands=[],manualReview=false,page=0,pageCount=1;
+    let visibleHands=[],manualReview=false,page=0,pageCount=1,sourceDetails=null;
     const pageSize=10,pager=e('nav',null,'rw-p-hands-pagination');
     pager.setAttribute('aria-label','练习手牌分页');
     function goPage(step){
@@ -2389,12 +2443,14 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
       if(r.drill)overview.append(e('p','当时的预设：'+r.drill.name+' · '+showStreet(r.drill.street)+' · '+(r.drill.feedback==='manual'?'手动揭示':'立即反馈'),'rw-p-note'));
       overview.append(timeline);
       const felt=e('div',null,'rw-p-table');
-      felt.append(e('span',r.node,'rw-p-player'),boxCards(cards(r.board??'').map(i=>deck[i])),boxCards(cards(r.combo).map(i=>deck[i])),e('span',(r.model??'未记录参考模型')+' · '+(r.pot!=null?'底池 '+r.pot+' BB':'未记录底池')+(r.bet!=null?' · 下注 '+r.bet+' BB':r.betSizes?.length?' · 下注档位 '+r.betSizes.join('/')+' BB':''),'rw-p-fact'));
+      const multiSize=r.tree===true&&r.model==='河牌 CFR';
+      felt.append(e('span',r.node,'rw-p-player'),boxCards(cards(r.board??'').map(i=>deck[i])),boxCards(cards(r.combo).map(i=>deck[i])),e('span',practiceDecisionModel(r)+' · '+(r.pot!=null?(multiSize?'树根底池 ':'底池 ')+r.pot+' BB':'未记录底池')+(r.bet!=null?' · 下注 '+r.bet+' BB':r.betSizes?.length?' · 下注档位 '+r.betSizes.join('/')+' BB':''),'rw-p-fact'));
       const kind=decisionKind(r);
       overview.append(felt,e('p','已选 '+r.action+' · 参考频率 '+pct(r.frequency)+' · '+(kind==='cfr'?'模型 EV 损失 '+ev(r.loss):kind==='approx'?'启发式 EV 差 '+ev(r.loss):Number.isFinite(r.loss)&&r.loss>=0?'未分类的历史 EV 差 '+ev(r.loss):'没有 EV 评分'),'rw-p-summary'));
       if(r.actions?.length)overview.append(dataTable(['动作','参考频率','EV'],r.actions.map(x=>[x.label,pct(x.frequency),ev(x.value)])));
       else overview.append(e('p','这条记录未保存其他动作的 EV。','rw-p-note'));
       const origin=readRiverStudyOrigin(r.studyOrigin);
+      sourceDetails=practiceDecisionSource(r,origin,sourceDetails?.open??false);overview.append(sourceDetails);
       if(origin&&onRestoreStudy){
         const feedbackNode=e('p',null,'rw-p-warning');feedbackNode.setAttribute('role','status');
         const restore=btn('回到原 Study 节点',async()=>{

@@ -223,6 +223,14 @@ test('Drills copies and edits a preset independently and replay retains the conf
     ui.open('hands');
     expect(root.textContent).toContain('当时的预设：我的副本 · 河牌 · 手动揭示');
     expect(root.textContent).not.toContain('后来改名');
+    const source=find(root,n=>n.tag==='details'&&n.className==='rw-p-decision-source');
+    expect(source.open).toBe(false);
+    expect(source.textContent).toContain('模型版本river-cfr-2');
+    expect(source.textContent).toContain('CFR 迭代20');
+    expect(source.textContent).toContain('当时的预设起始设置');
+    expect(source.textContent).toContain('底池／有效筹码12 BB ／ 25 BB');
+    expect(source.textContent).toContain('OOP 范围AhAcIP 范围KhKc');
+    expect(source.textContent).not.toContain('原 Study 求解输入');
     expect(json(history)[0].drill).toEqual(copy);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
@@ -719,6 +727,8 @@ test('Hands persists scoped filters and opens real saved results without drawing
     set(root,'手牌结果','unscored');
     expect(combos(root)).toEqual(['Ah Kc']);
     expect(root.textContent).toContain('这条记录未保存其他动作的 EV');
+    expect(root.textContent).toContain('模型版本未记录');
+    expect(root.textContent).toContain('这条记录未保存完整的求解输入。不会从当前 Study 或训练配置补齐。');
     control(root,'搜索练习手牌').value='not-a-real-hand';control(root,'搜索练习手牌').oninput();
     expect(control(root,'练习手牌回看').hidden).toBe(true);
     press(root,'清空手牌筛选');
@@ -1036,10 +1046,16 @@ test('multi-size river training persists the public recipe and exact paths/actio
     press(root,'加注到 24');
     const saved=JSON.parse(storage.get(history))[0];
     expect(saved.studyOrigin).toEqual(expected);
+    expect(saved.modelVersion).toBe(solution.version);
+    expect(saved.modelIterations).toBe(37);
     expect(saved.actionKey).toBe('raise:24');
     expect(saved.actions.map(a=>[a.key,a.amount,a.child])).toEqual(expected.actions.map(a=>[a.key,a.amount,a.child]));
     expect(storage.get(history)).not.toContain('opponentCards');
     ({root,ui}=boot());ui.open('hands');
+    expect(root.textContent).toContain('多尺寸河牌 CFR · 树根底池 12.5 BB · 下注档位 6.25/8 BB');
+    const source=find(root,n=>n.tag==='details'&&n.className==='rw-p-decision-source');
+    expect(source.textContent).toContain('原 Study 求解输入节点 IDr.1');
+    expect(source.textContent).toContain('OOP 范围AsAc QhQc:0.4IP 范围JsJc KhKc:0.8');
     await press(root,'回到原 Study 节点');
     expect(returned.id).toBe(n.id);
     expect(returned.actions).toEqual(n.actions);
