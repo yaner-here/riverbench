@@ -1,5 +1,5 @@
 import {test,expect,beforeAll} from 'bun:test';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {Database} from 'bun:sqlite';
@@ -12,11 +12,19 @@ beforeAll(async()=>{
   if(out.exitCode!==0)throw Error(new TextDecoder().decode(out.stderr));
 });
 
-async function materializeRangeExport(app,tmp){
-  const response=await fetch(app.url+'/assets/app/client/study/range-export.ts');
-  expect(response.status).toBe(200);
-  expect(response.headers.get('content-type')).toContain('javascript');
-  await Bun.write(join(tmp,'range-export.ts'),await response.text());
+async function materializeStudyDependencies(app,tmp){
+  const study=join(tmp,'study');
+  await mkdir(study,{recursive:true});
+  for(const [url,destination] of [
+    ['/assets/app/client/study/range-export.ts',join(study,'range-export.ts')],
+    ['/assets/app/client/settings-hotkeys.ts',join(tmp,'settings-hotkeys.ts')],
+  ]){
+    const response=await fetch(app.url+url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('javascript');
+    await Bun.write(destination,await response.text());
+  }
+  return study;
 }
 
 async function start(db,legacy=false) {
@@ -256,8 +264,8 @@ test('multi-size river endpoint reports valid raise actions and reuses the same 
     expect(asset.status).toBe(200);
     expect(asset.headers.get('content-type')).toContain('javascript');
     const source=await asset.text();
-    const moduleFile=join(tmp,'served-tree-study.mjs');
-    await materializeRangeExport(app,tmp);
+    const study=await materializeStudyDependencies(app,tmp);
+    const moduleFile=join(study,'served-tree-study.mjs');
     await Bun.write(moduleFile,source);
     const module=await import(moduleFile);
     expect(typeof module.mountTreeStudy).toBe('function');
@@ -326,8 +334,8 @@ test('real turn-river API ignores synthetic-deck overrides, preserves called chi
     expect(shared.status).toBe(200);
     // Execute the HTTP responses as a module graph. Keep their relative import
     // shape in the temporary directory, not a copied controller implementation.
-    const treeFile=join(tmp,'tree-study.mjs'), turnFile=join(tmp,'turn-study.mjs');
-    await materializeRangeExport(app,tmp);
+    const study=await materializeStudyDependencies(app,tmp);
+    const treeFile=join(study,'tree-study.mjs'), turnFile=join(study,'turn-study.mjs');
     await Bun.write(treeFile,await shared.text());
     await Bun.write(turnFile,emitted.replace(specifier,'./tree-study.mjs'));
     const exported=await import(turnFile);
