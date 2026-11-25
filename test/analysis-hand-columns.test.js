@@ -103,5 +103,11 @@ test('Hands restoration runs once the new table is mounted and captures before a
   expect(page.indexOf('captureAnalysisColumnScroll();')).toBeGreaterThan(-1);
   expect(page.indexOf('captureAnalysisColumnScroll();')).toBeLessThan(page.indexOf("el.hidden=!!guide"));
   expect(app).toContain('function renderAnalysis(){\n  captureAnalysisColumnScroll();');
-  expect(app).toMatch(/replace\('#analysisRows',\.\.\.\(reportNotice[^]*?\),view\);\s*analysisColumnScroll\.restore\(analysisScrollGrid\(\),analysis\.data\)/);
+  const mountDetail=app.indexOf("replace('#analysisDetail',detail);");
+  const restoreMounted=app.indexOf('analysisColumnScroll.restore(analysisScrollGrid(),analysis.data);');
+  expect(mountDetail).toBeGreaterThan(-1);
+  expect(restoreMounted).toBeGreaterThan(mountDetail);
+  // Desktop shrinks the Hands table only after the sidecar is present.
+  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  expect(css).toContain('.analysis-main:has(.analysis-replay-sidecar){display:grid');
 });

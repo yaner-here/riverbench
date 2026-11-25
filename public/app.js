@@ -2434,8 +2434,7 @@ function renderAnalysis(){
     flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
     all.length?renderAnalysisReviewSummary(review):e('span'),...(bulkControls?[bulkControls]:[]),...(pageControls?[pageControls]:[]),
     ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);
-  analysisColumnScroll.restore(analysisScrollGrid(),analysis.data);
-  if(!hand){replace('#analysisDetail');return;}
+  if(!hand){replace('#analysisDetail');analysisColumnScroll.restore(null,analysis.data);return;}
   const a=hand.analysis??{}, rows=[];
   const batch=analysis.data, scoredSteps=analysisScoredReplaySteps(hand);
   let modelRowOpener=null;
@@ -2588,6 +2587,9 @@ function renderAnalysis(){
     ...hand.warnings.map(x=>e('p',x,'note')));
   detail.setAttribute('role','region');detail.setAttribute('aria-labelledby',detailTitle.id);
   replace('#analysisDetail',detail);
+  // On desktop the sidecar determines the table's available width. Restore
+  // after both are mounted so the wider, intermediate grid cannot clamp it.
+  analysisColumnScroll.restore(analysisScrollGrid(),analysis.data);
 }
 for(const kind of ['equity','icm'])$('#'+kind).onsubmit=async ev=>{
   ev.preventDefault();const payload=Object.fromEntries(new FormData(ev.currentTarget)),out='#'+kind+'Result';
