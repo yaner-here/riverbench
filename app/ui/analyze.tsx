@@ -184,10 +184,10 @@ export function AnalyzePage(handle: Handle<{ active: boolean }>) {
             </header>
             <form id="importForm" class="import-box">
               <div id="analysisDrop" class="analysis-import-drop">
-                <p>将牌谱文件拖到这里，或粘贴文本</p>
+                <p>可拖入或选择多个牌谱文件（合计不超过 1 MB），也可粘贴文本</p>
                 <label>
-                  选择文件
-                  <input type="file" id="file" accept=".txt,text/plain" />
+                  选择牌谱文件
+                  <input type="file" id="file" accept=".txt,text/plain" multiple />
                 </label>
               </div>
               <label>

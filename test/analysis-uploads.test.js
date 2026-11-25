@@ -364,3 +364,65 @@ test('manual parse of the same source retains review identity without retaining 
   expect(js).toContain("currentAnalysisRiverSnapshot=riverSnapshot;currentAnalysisFingerprint=fingerprint;");
   expect(js).toContain("?'同一牌谱重新评分':'同一牌谱仅重新解析'");
 });
+
+test('file dialog and drag-drop accept an ordered, atomic batch without silently consuming a prefix',async()=>{
+  const {mountAnalysisImport}=await import('../app/client/analyze/analysis-uploads.ts');
+  const dialog=Object.assign(new EventTarget(),{open:false,showModal(){this.open=true;},close(){this.open=false;}});
+  const original=fixture(30001);
+  const input=Object.assign(new EventTarget(),{value:original});
+  const file={files:[],value:'chosen'},notices=[];
+  const drop={setAttribute(){},removeAttribute(){}};
+  const ui=mountAnalysisImport({dialog,trigger:{isConnected:true,focus(){}},closeButton:{},file,input,drop,notice:(...x)=>notices.push(x)});
+  const dropFiles=(...files)=>drop.ondrop({preventDefault(){},dataTransfer:{files}});
+  const pause=()=>new Promise(resolve=>setTimeout(resolve,0));
+  const makeFile=(text)=>new File([text],'synthetic.txt');
+  ui.open();
+
+  const first=fixture(30003).trimEnd(),second=fixture(30002).trimEnd();
+  file.files=[makeFile(first),makeFile(second),makeFile(first)];
+  file.onchange();
+  expect(file.value).toBe('');
+  expect(ui.currentInput().error).toContain('正在读取');
+  expect(input.value).toBe(original);
+  await pause();
+  expect(notices.at(-1)).toEqual(['3 个文件已合并到草稿，尚未解析。']);
+  const combined=first+'\n\n'+second+'\n\n'+first;
+  expect(ui.currentInput()).toEqual({text:combined});
+  const parsed=parseHistory(combined);
+  expect(parsed.hands.map(hand=>String(hand.id))).toEqual(['30003','30002']);
+  expect(parsed.summary.duplicateCount).toBe(1);
+
+  dropFiles(makeFile(first),makeFile(' \t'));
+  await pause();
+  expect(notices.at(-1)[0]).toContain('有空文本');
+  expect(input.value).toBe(combined);
+  expect(ui.currentInput().error).toContain('未载入');
+
+  dropFiles(makeFile(first),{size:3,text:async()=>{throw Error('failure');}});
+  await pause();
+  expect(notices.at(-1)[0]).toContain('无法读取所选文件');
+  expect(input.value).toBe(combined);
+  expect(ui.currentInput().error).toContain('未载入');
+
+  const noRead={size:500_000,text(){throw Error('must not read');}};
+  dropFiles(noRead,noRead);
+  expect(notices.at(-1)[0]).toContain('合计超过 1 MB');
+  expect(ui.currentInput().error).toContain('未载入');
+
+  let resolveLate;
+  dropFiles(makeFile(second),{size:100,text:()=>new Promise(r=>{resolveLate=r;})});
+  await pause();
+  input.value=original;
+  input.dispatchEvent(new Event('input'));
+  resolveLate(first);
+  await pause();
+  expect(ui.currentInput()).toEqual({text:original});
+});
+
+test('Remix and standalone Analyze import forms allow selecting multiple local files',async()=>{
+  for(const name of ['../app/ui/analyze.tsx','../public/index.html']){
+    const markup=await Bun.file(new URL(name,import.meta.url)).text();
+    expect(markup).toMatch(/type="file" id="file" accept="\.txt,text\/plain" multiple/);
+    expect(markup).toContain('合计不超过 1 MB');
+  }
+});

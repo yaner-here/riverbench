@@ -176,21 +176,28 @@ export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,
     invalidate();
     invalid=true;
     const request=readId;
-    if(files.length!==1){notice('请一次选择一个文本文件。',true);return;}
-    const item=files[0];
-    if(item.size>importByteLimit){notice('文件太大，请拆成不超过 1 MB 的文本。',true);return;}
+    const items=Array.from(files);
+    const separator='\n\n';
+    const totalBytes=items.reduce((total,item)=>total+item.size,separator.length*(items.length-1));
+    if(totalBytes>importByteLimit){notice(items.length===1?'文件太大，请拆成不超过 1 MB 的文本。':'所选文件合计超过 1 MB，请分批导入。',true);return;}
     pending=true;file.setAttribute?.('aria-busy','true');
-    notice('正在读取文件，尚未解析…');
+    notice(items.length===1?'正在读取文件，尚未解析…':'正在读取 '+items.length+' 个文件，尚未解析…');
     try{
-      const value=await item.text();
-      if(request!==readId||!dialog.open)return;
+      const contents:string[]=[];
+      for(const item of items){
+        const value=await item.text();
+        if(request!==readId||!dialog.open)return;
+        if(!value.trim()){notice(items.length===1?'文件没有可解析的文本。':'所选文件中有空文本；没有替换当前草稿。',true);return;}
+        contents.push(value);
+      }
+      const value=contents.join(separator);
       const result=analysisImportInput(value);
-      if(result.error){notice(value.trim()?result.error:'文件没有可解析的文本。',true);return;}
+      if(result.error){notice(result.error,true);return;}
       input.value=value;
       invalid=false;
-      notice('文本已载入，尚未求解。');
+      notice(items.length===1?'文本已载入，尚未求解。':items.length+' 个文件已合并到草稿，尚未解析。');
     }catch{
-      if(request===readId&&dialog.open)notice('无法读取此文件。请重新选择可读取的文本文件。',true);
+      if(request===readId&&dialog.open)notice(items.length===1?'无法读取此文件。请重新选择可读取的文本文件。':'无法读取所选文件。当前草稿未替换，请重新选择。',true);
     }finally{
       if(request===readId){pending=false;file.removeAttribute?.('aria-busy');}
     }
