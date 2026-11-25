@@ -1835,3 +1835,89 @@ test('Trainer My Drills filters locally without rewriting presets or clearing a 
     expect(emptyRoot.textContent).not.toContain('没有符合筛选的预设。');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Trainer appends beyond 1000 decisions and exports all pending records even when Sessions is filtered',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  const key='rw-v02-drill-history',mem=new Map(),oldCreate=URL.createObjectURL;
+  const cfg={board:'As Kd 7c 4h 2s',pot:18,stack:30,bet:8,oop:'AhKh',ip:'AdKc',iterations:80};
+  const initial=Array.from({length:1000},(_,i)=>({
+    run:'synthetic-'+i,at:'2026-01-01T00:00:00.000Z',street:'river',combo:'AhKh',loss:0,model:'河牌 CFR'
+  }));
+  mem.set(key,JSON.stringify(initial));
+  let reject=false,exported,download;
+  globalThis.document={head,createElement:t=>{
+    const element=new Node(t);
+    if(t==='a')element.click=()=>{download=element.download;};
+    return element;
+  },querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k)??null,setItem:(k,v)=>{if(reject&&k===key)throw Error('QuotaExceeded');mem.set(k,v);}};
+  URL.createObjectURL=blob=>{exported=blob;return 'blob:test-training-export';};
+  const byLabel=label=>find(root,n=>n.attrs['aria-label']===label);
+  const raw=()=>mem.get(key),rows=()=>JSON.parse(raw()),text=()=>root.textContent;
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'river',config:cfg,node:'oop'}),api:async(_,cfg)=>({
+      cfg,nodes:[{id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{combo:'AhKh',reach:1,p:.5,v:[0,0]}]}]
+    })});
+    ui.sync();
+    await press(root,'抽一题');press(root,'过牌');
+    expect(rows()).toHaveLength(1001);
+    expect(rows().slice(1)).toEqual(initial);
+    const durable=raw();
+    reject=true;
+    await press(root,'下一题');press(root,'过牌');
+    expect(text()).toContain('1 个新决策仅保留在此页');
+    await press(root,'下一题');press(root,'下注');
+    expect(raw()).toBe(durable);
+    expect(text()).toContain('2 个新决策仅保留在此页');
+    press(root,'去训练记录导出');
+    expect(byLabel('导出 JSON').focused).toBe(true);
+    set(root,'训练记录街道','flop');
+    expect(text()).toContain('当前筛选没有训练记录');
+    expect(text()).toContain('2 个新决策仅保留在此页');
+    press(root,'导出 JSON');
+    expect(download).toBe('river-workbench-drills.json');
+    const pendingExport=JSON.parse(await exported.text());
+    expect(pendingExport).toHaveLength(1003);
+    expect(pendingExport.map(r=>r.action).slice(0,3)).toEqual(['下注','过牌','过牌']);
+    expect(pendingExport.slice(3)).toEqual(initial);
+    expect(raw()).toBe(durable);
+    press(root,'重试保存');
+    expect(byLabel('重试保存训练记录').focused).toBe(true);
+    expect(raw()).toBe(durable);
+    reject=false;
+    press(root,'重试保存');
+    expect(rows()).toEqual(pendingExport);
+    expect(byLabel('导出 JSON').focused).toBe(true);
+    expect(text()).not.toContain('仅保留在此页');
+  }finally{URL.createObjectURL=oldCreate;globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+test('Trainer does not overwrite unreadable snapshots or a storage change seen after the page opened',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
+  const key='rw-v02-drill-history',cfg={board:'As Kd 7c 4h 2s',pot:18,stack:30,bet:8,oop:'AhKh',ip:'AdKc',iterations:80};
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  let raw,writes=0,unreadable=false;
+  globalThis.localStorage={getItem:k=>{if(k!==key)return null;if(unreadable)throw Error('SecurityError');return raw;},setItem:(k,v)=>{if(k===key){writes++;raw=v;}}};
+  const mount=root=>{const ui=mountPractice(root,{getStudy:()=>({street:'river',config:cfg,node:'oop'}),api:async(_,cfg)=>({
+    cfg,nodes:[{id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{combo:'AhKh',reach:1,p:.5,v:[0,0]}]}]
+  })});ui.sync();};
+  const run=async root=>{await press(root,'抽一题');press(root,'过牌');press(root,'去训练记录导出');};
+  try{
+    for(const old of ['corrupt-data','[{"run":"valid-but-inaccessible"}]']){
+      raw=old;unreadable=old.startsWith('[');
+      const root=new Node('main');mount(root);unreadable=false;
+      await run(root);
+      expect(root.textContent).toContain('未能读取以前的训练记录');
+      expect(root.textContent).toContain('1 个新决策仅保留在此页');
+      expect(root.textContent).not.toContain('重试保存');
+      expect(raw).toBe(old);
+    }
+    raw='[]';const root=new Node('main');mount(root);
+    const newer='[{"run":"written-in-another-tab"}]';raw=newer;
+    await run(root);
+    expect(root.textContent).toContain('不会覆盖较新的版本');
+    expect(root.textContent).toContain('1 个新决策仅保留在此页');
+    expect(raw).toBe(newer);
+    expect(writes).toBe(0);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});

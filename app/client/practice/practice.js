@@ -988,6 +988,14 @@ function rollPracticeRng(){
   return sample[0]%100+1;
 }
 const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
+function readPracticeHistory(){
+  try{
+    const raw=localStorage.getItem(historyKey)??null;
+    const rows=raw===null?[]:JSON.parse(raw);
+    // A broken or inaccessible snapshot must not be mistaken for an empty list.
+    return Array.isArray(rows)?{raw,rows,readable:true}:{raw:null,rows:[],readable:false};
+  }catch{return {raw:null,rows:[],readable:false};}
+}
 const drillTagLimit=8, drillTagLength=24;
 const drillTagKey=tag=>tag.normalize('NFC').toLowerCase();
 function normalizeDrillTags(values,{strict=false}={}){
@@ -1020,7 +1028,9 @@ function drillSnapshot({tags,...recipe}){return structuredClone(recipe);}
 
 export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key],trainingRoll=rollPracticeRng}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
-  let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=load(historyKey), presets=load(presetKey);
+  const openedHistory=readPracticeHistory();
+  let savedHistoryRaw=openedHistory.raw,pendingHistory=0,historyIssue=openedHistory.readable?'':'unreadable';
+  let mode='drill', shelfTab='personal', extraSetup=false, street='preflop', nodeID='oop', feedback='instant', question=null, busy=false,error='', epoch=0, preset=null, sessions=openedHistory.rows, presets=load(presetKey);
   let shelfQuery='',shelfTag='';
   let activeSettings=false,trainerDecisionFocus=null,trainerFeedbackFocus=null;
   let run=null,streetPreference=false,showRng=readPracticeRng(),trainerBoard='',trainerHero='';
@@ -1124,10 +1134,43 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     question.choice={i,key:actionKey(node,i),loss,frequency:selected.frequency};
     question.revealed=feedback==='instant';
     const recorded={run,at:new Date().toISOString(),street:question.street,board:question.config.board,combo:hand.combo,node:node.title,action:node.actions[i],loss,frequency:question.choice.frequency,nashConv:data.nashConv,model:question.joint?jointModel:modelLabel(question.street),pot:question.config.pot,bet:question.config.bet,betSizes:question.config.betSizes,stack:question.config.stack,tree:question.tree??false,...(question.tree?{actionKey:question.choice.key}:{}),provenance:data.provenance,actions:choiceOptions,...(question.origin?{studyOrigin:question.origin}:{}),...(question.drill?{drill:question.drill}:{})};
-    question.choice.recorded=recorded;sessions.unshift(recorded);
-    sessions=sessions.slice(0,1000);
-    if(!store(historyKey,sessions))error='浏览器存储不可用，记录仅保留在本页。';
+    question.choice.recorded=recorded;sessions.unshift(recorded);pendingHistory++;
+    persistPracticeHistory();
     render();focusTrainerFeedback();
+  }
+  function persistPracticeHistory(){
+    if(!pendingHistory||!openedHistory.readable)return;
+    try{
+      // Do not overwrite a newer snapshot observed after this page opened.
+      if((localStorage.getItem(historyKey)??null)!==savedHistoryRaw){
+        historyIssue='changed';return;
+      }
+      const raw=JSON.stringify(sessions);
+      localStorage.setItem(historyKey,raw);
+      savedHistoryRaw=raw;pendingHistory=0;historyIssue='';
+    }catch{historyIssue='write';}
+  }
+  function historyNotice(scope){
+    if(!historyIssue)return null;
+    const box=e('div',null,'rw-p-warning');
+    const problem=historyIssue==='unreadable'?'未能读取以前的训练记录，本页不会覆盖它们。'
+      :historyIssue==='changed'?'浏览器里的训练记录已在别处变更，本页不会覆盖较新的版本。'
+      :'暂时无法保存训练记录到浏览器。';
+    const pending=pendingHistory?' '+pendingHistory+' 个新决策仅保留在此页，关闭或刷新前请先导出。':'';
+    const fallback=pendingHistory&&scope==='sessions'?'「导出 JSON」包含本页已读及尚未保存的全部训练记录，不受筛选影响。':'';
+    const message=e('p',problem+pending+fallback);message.setAttribute('role','alert');box.append(message);
+    if(pendingHistory&&scope==='drill')box.append(btn('去训练记录导出',()=>{
+      navigate('sessions');body.querySelector('[aria-label="导出 JSON"]')?.focus?.();
+    }));
+    if(pendingHistory&&scope==='sessions'&&historyIssue==='write'){
+      const retry=btn('重试保存',()=>{
+        persistPracticeHistory();render();
+        const target=body.querySelector('[aria-label="'+(historyIssue==='write'?'重试保存训练记录':'导出 JSON')+'"]');
+        target?.focus?.();
+      });
+      retry.setAttribute('aria-label','重试保存训练记录');box.append(retry);
+    }
+    return box;
   }
   function clearQuestion(){++epoch;busy=false;activeSettings=false;question=null;error='';}
   function setStreet(value){if(preset)return;treeContext=studyContext=null;streetPreference=true;street=value;trainerBoard=trainerHero='';clearQuestion();render();}
@@ -1706,7 +1749,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         panel.append(numbers,dataTable(['评分来源','决策数','合计','平均每个已评分决策'],[
           ['CFR 模型损失',info.cfr.count,ev(info.cfr.count?info.cfr.total:null),ev(info.cfr.count?info.cfr.total/info.cfr.count:null)],
           ['启发式近似差',info.approx.count,ev(info.approx.count?info.approx.total:null),ev(info.approx.count?info.approx.total/info.approx.count:null)]
-        ]),e('p','仅统计最多 1000 条近期本地训练决策中与此预设标识绑定的记录；不同评分来源分开计算。','rw-p-note'));
+        ]),e('p','统计本页全部本地训练记录中与此预设标识绑定的决策；不同评分来源分开计算。','rw-p-note'));
       }
       body.append(panel);
     }
@@ -1771,6 +1814,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   function renderSessions(){
     const title=e('h2','训练记录');title.tabIndex=-1;
     body.append(title,e('p','按本机训练轮次展开并回看决策；连贯训练会话在上方的独立历史中。','rw-p-note'));
+    const storageNotice=historyNotice('sessions');if(storageNotice)body.append(storageNotice);
     const controls=e('div',null,'rw-p-row rw-p-session-filters');
     function select(label,accessible,items,selected,assign){
       const control=option(items,selected,value=>{assign(value);sessionPage=0;render();findControl(accessible)?.focus?.();},accessible);
@@ -1782,7 +1826,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     rated.setAttribute('aria-label','训练记录 EV 筛选');rated.setAttribute('aria-pressed',String(ratedOnly));
     const download=btn('导出 JSON',()=>{
       const a=e('a'),url=URL.createObjectURL(new Blob([JSON.stringify(sessions,null,2)],{type:'application/json'}));a.href=url;a.download='river-workbench-drills.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
-    });download.disabled=sessions.length===0;
+    });download.disabled=sessions.length===0;download.setAttribute('aria-label','导出 JSON');
     controls.append(
       select('日期','训练记录日期',[['all','全部日期'],['7','最近 7 天'],['30','最近 30 天']],sessionDate,v=>{sessionDate=v;}),
       select('街道','训练记录街道',[['all','所有街道'],...order.map(s=>[s,showStreet(s)])],sessionStreet,v=>{sessionStreet=v;}),
@@ -2413,6 +2457,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     for(const [id,title] of Object.entries(activeMode)){const b=btn(title,()=>{error='';navigate(id);});b.setAttribute('aria-pressed',String(mode===id));sidebar.append(b);}
     body.replaceChildren(e('div','RIVER WORKBENCH / TRAINING','rw-p-kicker'));
     if(error){const warning=e('p',error,'rw-p-warning');warning.setAttribute('role','alert');body.append(warning);}
+    if(mode==='drill'){const storageNotice=historyNotice('drill');if(storageNotice)body.append(storageNotice);}
     if(mode==='play')renderPlay();else if(mode==='drill')renderDrill();else if(mode==='presets')renderPresets();else if(mode==='sessions')renderSessions();else if(mode==='stats')renderStats();else if(mode==='hands')renderHands();else renderRange();
   }
   function fromStudy({start=false,exact=false}={}){
