@@ -23,10 +23,15 @@ export const assets = createAssetServer({
 })
 
 const SCRIPT_ENTRY = 'app/actions/public/entry.ts'
+const CFR_WORKER_ENTRY = 'app/data/public/cfr-worker.ts'
 const STYLESHEET = 'app/ui/public/styles/workbench.css'
 
 export async function getMainScriptEntry() {
   return await assets.getScriptEntry(SCRIPT_ENTRY)
+}
+
+export async function getCfrWorkerHref() {
+  return await assets.getHref(CFR_WORKER_ENTRY)
 }
 
 export async function getStylesheetHref() {

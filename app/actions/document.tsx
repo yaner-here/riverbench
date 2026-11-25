@@ -20,6 +20,7 @@ export interface DocumentProps {
   page?: WorkbenchPage
   subpage?: string
   styles?: string
+  cfrWorkerHref?: string
   scriptEntry?: ScriptEntry
   nonce?: string
   toolsState?: ToolsState
@@ -41,6 +42,7 @@ export function Document(handle: Handle<DocumentProps>) {
       page = 'dashboard',
       subpage = '',
       styles = '/assets/app/ui/public/styles/workbench.css',
+      cfrWorkerHref = '/assets/app/data/public/cfr-worker.ts',
       nonce,
       scriptEntry,
       toolsState,
@@ -55,6 +57,7 @@ export function Document(handle: Handle<DocumentProps>) {
           <meta name="description" content="RiverBench 本地扑克工作台 · 基于 Remix 3 + Bun 构建。" />
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <title>{(guide ? guides[guide].title : titles[page]) + ' - River Workbench'}</title>
+          <meta name="rw-cfr-worker" content={cfrWorkerHref} />
           <link rel="stylesheet" href={styles} />
           {scriptEntry && (
             <>
