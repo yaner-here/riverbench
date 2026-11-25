@@ -1,29 +1,86 @@
-import {join} from 'node:path';
-import {csp} from 'remix/middleware/csp';
-import {render} from 'remix/middleware/render';
-import {staticFiles} from 'remix/middleware/static';
-import {createRouter,type RouterContext} from 'remix/router';
-import {assets,rootDir} from './assets.ts';
-import {routes} from './routes.ts';
-import {apiController} from './actions/api.ts';
-import {pagesController} from './actions/pages.tsx';
-import {assetsController} from './actions/assets.ts';
+import * as path from 'node:path'
+import { cop } from 'remix/middleware/cop'
+import { csp } from 'remix/middleware/csp'
+import { render } from 'remix/middleware/render'
+import { staticFiles } from 'remix/middleware/static'
+import { createRouter, type Middleware, type RouterContext } from 'remix/router'
 
-const legacyBrowserModules=new Set(['app.js','nav-ui.js','turn-session-ui.js','turn-session-engine.js']);
-export const router=createRouter({middleware:[
-  staticFiles(join(rootDir,'public'),{
-    index:false,cacheControl:'no-cache',
-    filter:path=>legacyBrowserModules.has(path.replace(/^\//,'')),
-  }),
-  csp({policy:({nonce})=>({
-    defaultSrc:["'self'"],scriptSrc:["'self'",`'nonce-${nonce}'`],styleSrc:["'self'","'unsafe-inline'"],connectSrc:["'self'"],
-    frameAncestors:["'none'"],objectSrc:["'none'"],baseUri:["'none'"],formAction:["'self'"],
-  })}),
-  render({assets}),
-]});
-export type AppContext=RouterContext<typeof router>;
-declare module 'remix' { interface RouterTypes { context:AppContext } }
+import analyzeController from './actions/analyze/controller.tsx'
+import apiController from './actions/api/controller.ts'
+import rootController from './actions/controller.tsx'
+import practiceController from './actions/practice/controller.tsx'
+import studyController from './actions/study/controller.tsx'
+import toolsController from './actions/tools/controller.tsx'
+import { assets, rootDir } from './assets.ts'
+import type { SolveCache } from './data/solve-cache.ts'
+import { securityHeaders } from './middleware/security-headers.ts'
+import { createLazySolveCache, solveCache } from './middleware/solve-cache.ts'
+import { routes } from './routes.ts'
 
-router.map(routes.pages,pagesController);
-router.map(routes.api,apiController);
-router.map(routes.assets,assetsController);
+const denyCrossOrigin = () =>
+  Response.json({ error: '拒绝跨站请求。' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
+
+function strictSameOrigin(): Middleware {
+  return (context, next) => {
+    const method = context.request.method.toUpperCase()
+    if (method !== 'GET' && method !== 'HEAD' && method !== 'OPTIONS') {
+      const origin = context.headers.get('origin')
+      if (origin && origin !== context.url.origin) return denyCrossOrigin()
+    }
+    return next()
+  }
+}
+
+export interface AppRouterOptions {
+  solveCache?: SolveCache
+}
+
+export const defaultSolveCache = createLazySolveCache()
+
+export function createAppRouter(options: AppRouterOptions = {}) {
+  const store = options.solveCache ?? defaultSolveCache
+  const instance = createRouter({
+    middleware: [
+      securityHeaders(),
+      staticFiles(path.join(rootDir, 'public'), {
+        index: false,
+        filter: (filePath) => !filePath.split('/').some((segment) => segment.startsWith('.')),
+      }),
+      cop({ onDeny: denyCrossOrigin }),
+      strictSameOrigin(),
+      csp({
+        policy: ({ nonce }) => ({
+          defaultSrc: ["'self'"],
+          scriptSrc: ["'self'", `'nonce-${nonce}'`],
+          styleSrc: ["'self'", "'unsafe-inline'"],
+          connectSrc: ["'self'"],
+          frameAncestors: ["'none'"],
+          objectSrc: ["'none'"],
+          baseUri: ["'none'"],
+          formAction: ["'self'"],
+        }),
+      }),
+      solveCache(store),
+      render({ assets }),
+    ],
+  })
+
+  instance.map(routes, rootController)
+  instance.map(routes.study, studyController)
+  instance.map(routes.practice, practiceController)
+  instance.map(routes.analyze, analyzeController)
+  instance.map(routes.tools, toolsController)
+  instance.map(routes.api, apiController)
+
+  return instance
+}
+
+export const router = createAppRouter()
+
+export type AppContext = RouterContext<typeof router>
+
+declare module 'remix' {
+  interface RouterTypes {
+    context: AppContext
+  }
+}

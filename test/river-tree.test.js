@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {buildRiverTree} from '../src/river-tree.js';
+import {buildRiverTree} from '../app/data/river-tree.js';
 const build=(params={})=>buildRiverTree({pot:20,stack:40,betSizes:[5,10],raiseSizes:[10,15,20,30,40],maxRaises:2,...params});
 const byID=t=>new Map(t.nodes.map(n=>[n.id,n]));
 const findAction=(index,node,key)=>index.get(node.actions.find(a=>a.key===key)?.child);

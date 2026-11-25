@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
-import {cards} from '../src/poker.js';
-import {buildTurnTree} from '../src/turn-tree.js';
+import {cards} from '../app/data/public/poker.js';
+import {buildTurnTree} from '../app/data/turn-tree.js';
 
 const board=cards('As Kd 7c 4h');
 const base={board,pot:20,stack:35,turnBets:[8,15],turnRaises:[24,33,35],riverBets:[8,15],riverRaises:[22,26,35],turnMaxRaises:1,riverMaxRaises:1};

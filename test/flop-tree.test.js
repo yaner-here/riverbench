@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
-import {cards} from '../src/poker.js';
-import {buildFlopTree} from '../src/flop-tree.js';
+import {cards} from '../app/data/public/poker.js';
+import {buildFlopTree} from '../app/data/flop-tree.js';
 
 const board=cards('As Kd 7c');
 const base={board,pot:20,stack:35};

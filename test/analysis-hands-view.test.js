@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,matchAnalysisHands} from '../app/client/analyze/analysis-stats.js';
+import {analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,matchAnalysisHands} from '../app/actions/analyze/public/analysis-stats.js';
 
 test('the visible filter chips use the same semantics as the matching hand cohort',()=>{
   const one={id:'123',analysis:{position:'IP',status:'graded',loss:0,resultBB:0,streetActions:{river:['raise']}}};
@@ -32,7 +32,8 @@ test('blank Analyze and empty result cohorts have different reachable states',()
 });
 
 test('standalone Hands mirrors the labeled toolbar and its relationship to the existing filter panel',async()=>{
-  const legacy=await Bun.file(new URL('../public/index.html',import.meta.url)).text();
+  const {router}=await import('../app/router.ts');
+  const legacy=await (await router.fetch(new Request('http://127.0.0.1/analyze/hands'))).text();
   expect(legacy.match(/id="analysisHandsSearch"/g)).toHaveLength(1);
   expect(legacy).toMatch(/快速搜索牌号<\/span><input id="analysisHandsSearch" type="search"/);
   expect(legacy).toMatch(/id="toggleAnalysisFilters"[^>]*aria-controls="analysisFilters"/);

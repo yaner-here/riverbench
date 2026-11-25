@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {compareClassicComboEV,formatClassicDelta} from '../app/client/study/compare-ev.ts';
+import {compareClassicComboEV,formatClassicDelta} from '../app/actions/study/public/compare-ev.ts';
 test('action delta uses the two exact values, not probability, equity or reached weight',()=>{
   expect(compareClassicComboEV({p:.9,equity:.75,reach:0.001,ev:[-2,1.25]})).toEqual({left:-2,right:1.25,delta:3.25});
   expect(compareClassicComboEV({ev:[0,-1.5678]})).toEqual({left:0,right:-1.5678,delta:-1.5678});

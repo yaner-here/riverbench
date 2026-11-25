@@ -1,6 +1,6 @@
 import {describe,expect,test} from 'bun:test';
-import {analyzeHistory,analyzerSample} from '../src/analyzer.js';
-import {solveTurn} from '../src/solver-turn.js';
+import {analyzeHistory,analyzerSample} from '../app/data/analyzer.js';
+import {solveTurn} from '../app/data/solver-turn.js';
 
 const base=analyzerSample;
 const analyze=(text=base.text,opts={})=>analyzeHistory({...base,text,iterations:800,...opts});

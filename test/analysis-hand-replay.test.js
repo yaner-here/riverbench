@@ -1,8 +1,8 @@
 import {expect,test} from 'bun:test';
-import {parseHistory} from '../src/history.js';
-import {applyReplayArrowKeys,replayArrowKeysTarget} from '../app/client/settings-hotkeys.ts';
-import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '../app/client/analyze/hand-replay.ts';
-import {analysisGroupHands,matchAnalysisHands,analysisFilterDefaults,summarizeAnalysisStats,sortAnalysisHands} from '../app/client/analyze/analysis-stats.js';
+import {parseHistory} from '../app/data/public/history.js';
+import {applyReplayArrowKeys,replayArrowKeysTarget} from '../app/ui/public/settings-hotkeys.ts';
+import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '../app/actions/analyze/public/hand-replay.ts';
+import {analysisGroupHands,matchAnalysisHands,analysisFilterDefaults,summarizeAnalysisStats,sortAnalysisHands} from '../app/actions/analyze/public/analysis-stats.js';
 
 class Control {
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.disabled=false;this.listeners={};}
@@ -84,7 +84,7 @@ test('pagination and replay share the full filtered, grouped and sorted hand ord
 }));
 
 test('the Analyze view pages only the table while preserving CSV, review cohort and return-to-list wiring',async()=>{
-  const view=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const view=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(view).toContain('const resultsPage=handsPage(filtered,cursor);');
   expect(view).toContain('shown.map(h=>');
   expect(view).toContain('renderAnalysisCsvExport(filtered)');
@@ -105,7 +105,7 @@ test('the replay close control delegates to the list without advancing the hand'
 }));
 
 test('closing the replay leaves the selected list cursor and restores the actual full-width grid',async()=>{
-  const view=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const view=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(view).toContain("analysis.active=hand.id;analysis.replayCollapsed=true;\n    renderAnalysis();");
   expect(view).toContain("if(!hand||analysis.replayCollapsed){\n    replace('#analysisDetail');analysisColumnScroll.restore(analysisScrollGrid(),analysis.data);return;");
   expect(view).toContain("opener.setAttribute('aria-expanded',String(!analysis.replayCollapsed&&h.id===cursor.current));");
@@ -114,7 +114,7 @@ test('closing the replay leaves the selected list cursor and restores the actual
   expect(view).toContain("analysis.active=row.id;analysis.replayCollapsed=false;"); // Results chart and table
   expect(view).toContain("analysis.active=x.id;analysis.replayCollapsed=false;"); // GTO Reports
   expect(view).toContain("analysis.replayCollapsed=resultJump.previousReplayCollapsed;");
-  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  const css=await Bun.file(new URL('../app/ui/public/styles/base.css',import.meta.url)).text();
   expect(css).toContain('.analysis-main:has(.analysis-replay-sidecar){display:grid;grid-template-columns:');
   expect(css).toContain('td[data-column="board"]>.cards{display:inline-flex;inline-size:max-content;flex-wrap:nowrap');
 });
@@ -263,7 +263,7 @@ Alice: checks
 }));
 
 test('Hands redraw derives fallback selection and returns to an exact mounted row or count',async()=>{
-  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).not.toMatch(/analysis\.active\s*=\s*cursor\.current/);
   expect(js).toMatch(/if\(!hand\|\|analysis\.replayCollapsed\)\{\s*replace\('#analysisDetail'\);[^{}]*return;\s*\}/);
   expect(js).toContain('shown.findIndex(h=>h.id===cursor.current)');
@@ -319,7 +319,7 @@ Alice collected 4 from pot
 }));
 
 test('Hands wires only the hand’s parsed hero into recorded replay',async()=>{
-  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toContain('renderRecordedReplay({actions:hand.actions,hero:hand.hero,');
 });
 
@@ -431,8 +431,8 @@ test('optional replay arrows update in place, keeping native button steps and ex
 }));
 
 test('a joint model row targets its exact real action and preserves the known board prefix',async()=>{
-  const {analysisScoredReplaySteps}=await import('../app/client/analyze/analysis-stats.js');
-  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const {analysisScoredReplaySteps}=await import('../app/actions/analyze/public/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../app/data/analyzer.js');
   const [hand]=analyzeHistory({...analyzerSample,...analyzerSample.joint,model:'turn-river',iterations:80}).hands;
   const map=analysisScoredReplaySteps(hand);
   expect([...map]).toEqual([[0,7],[1,9]]);

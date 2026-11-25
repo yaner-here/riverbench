@@ -1,5 +1,5 @@
 import {describe, expect, test} from 'bun:test';
-import {parseHistory} from '../src/history.js';
+import {parseHistory} from '../app/data/public/history.js';
 
 const complete = `PokerStars Hand #123:  Hold'em No Limit ($0.10/$0.25 USD) - 2026/11/22
 Table 'Example' 2-max Seat #1 is the button

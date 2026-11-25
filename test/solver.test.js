@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
-import {solve} from '../src/solver.js';
-import {cards,parseRange,score,cardText} from '../src/poker.js';
+import {solve} from '../app/data/solver.js';
+import {cards,parseRange,score,cardText} from '../app/data/public/poker.js';
 const base={board:'As Kd 7c 4h 2s',pot:20,stack:35,bet:15,oop:'AhKh:0.5 7s7d QsJs',ip:'AdKc 4s4d:0.2 QsTs',iterations:1600};
 test('finite CFR produces four conditional policies and normalized reach',()=>{
   const result=solve(base), nodes=result.nodes;

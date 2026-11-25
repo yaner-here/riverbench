@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
-import {cards,parseRange,cardText} from '../src/poker.js';
-import {solveFlop} from '../src/solver-flop.js';
-import {solveTurn} from '../src/solver-turn.js';
+import {cards,parseRange,cardText} from '../app/data/public/poker.js';
+import {solveFlop} from '../app/data/solver-flop.js';
+import {solveTurn} from '../app/data/solver-turn.js';
 
 const base={board:'2c 7d Jc',oop:'AsAh',ip:'KsKh',pot:10,stack:25,iterations:40};
 const combo=h=>cardText(h.a)+cardText(h.b);

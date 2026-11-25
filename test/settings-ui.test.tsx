@@ -1,14 +1,14 @@
 /** @jsxImportSource remix/component */
 import { expect, test } from 'bun:test';
-import { renderToString } from 'remix/component/server';
-import { WorkbenchNavigation } from '../app/client/navigation.tsx';
-import { defaultAppearance, parseAppearance, settingsMenu, settingsSections } from '../app/client/settings-model.ts';
+import { renderToStream } from 'remix/component/server';
+import { WorkbenchNavigation } from '../app/ui/public/navigation.tsx';
+import { defaultAppearance, parseAppearance, settingsMenu, settingsSections } from '../app/ui/public/settings-model.ts';
 
 test('profile and drawer expose the observed section order without opening by default',async()=>{
-  const resolveClientEntry=async (_id:string, component:Function)=>({
+  const resolveClientEntry=async (_id:string, component:{name:string})=>({
     href:'/test/navigation.js', exportName:component.name, importMap:{imports:{}}, preloads:[],
   });
-  const html=await renderToString(<WorkbenchNavigation page="study"/>,{resolveClientEntry});
+  const html=await new Response(renderToStream(<WorkbenchNavigation page="study"/>,{resolveClientEntry})).text();
   const profile=html.match(/<details class="rwsettings-disclosure"[^>]*>(.*?)<\/details>/s);
   expect(profile?.[0]).toBeDefined();
   expect(profile?.[0]).not.toMatch(/^<details[^>]*\sopen\b/);
@@ -42,7 +42,7 @@ test('appearance profile accepts exactly the supported model and rejects injecte
 });
 
 test('replay arrow preference alone persists in local storage, defaults on, and handles stale values',async()=>{
-  const {loadReplayArrowKeys,saveReplayArrowKeys,replayArrowKeysKey}=await import('../app/client/settings-hotkeys.ts');
+  const {loadReplayArrowKeys,saveReplayArrowKeys,replayArrowKeysKey}=await import('../app/ui/public/settings-hotkeys.ts');
   const values=new Map<string,string>();
   const storage={
     getItem:(key:string)=>values.get(key)??null,
@@ -60,7 +60,7 @@ test('replay arrow preference alone persists in local storage, defaults on, and 
 
 
 test('Classic action-line setting persists independently of Analyze and defaults enabled',async()=>{
-  const {loadReplayArrowKeys,saveReplayArrowKeys,loadStudyActionRailKeys,saveStudyActionRailKeys,studyActionRailKeysKey}=await import('../app/client/settings-hotkeys.ts');
+  const {loadReplayArrowKeys,saveReplayArrowKeys,loadStudyActionRailKeys,saveStudyActionRailKeys,studyActionRailKeysKey}=await import('../app/ui/public/settings-hotkeys.ts');
   const values=new Map<string,string>();
   const storage={
     getItem:(key:string)=>values.get(key)??null,

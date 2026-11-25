@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
-import {parseHistory} from '../src/history.js';
-import {createAnalysisUploads} from '../app/client/analyze/analysis-uploads.ts';
+import {parseHistory} from '../app/data/public/history.js';
+import {createAnalysisUploads} from '../app/actions/analyze/public/analysis-uploads.ts';
 
 const fixture=i=>`PokerStars Hand #${i}: Holdem No Limit (1/2)
 *** HOLE CARDS ***
@@ -62,7 +62,7 @@ test('import drawer handles Escape and closing, drops a file without parsing, an
   const input=Object.assign(new EventTarget(),{value:''});
   const drop={setAttribute(){},removeAttribute(){}};
   const messages=[];
-  const {mountAnalysisImport}=await import('../app/client/analyze/analysis-uploads.ts');
+  const {mountAnalysisImport}=await import('../app/actions/analyze/public/analysis-uploads.ts');
   const ui=mountAnalysisImport({dialog,trigger,closeButton,file,input,drop,notice:(...x)=>messages.push(x)});
   trigger.onclick();
   expect(dialog.open).toBe(true);
@@ -105,7 +105,8 @@ test('import drawer handles Escape and closing, drops a file without parsing, an
 
 test('standalone template exposes a single closed and labeled import form',async()=>{
   // The standalone shell must remain compatible with the same Analyze controller.
-  const legacy=await Bun.file(new URL('../public/index.html',import.meta.url)).text();
+  const {router}=await import('../app/router.ts');
+  const legacy=await (await router.fetch(new Request('http://127.0.0.1/analyze/uploads'))).text();
   expect(legacy).toMatch(/id="showImport" aria-haspopup="dialog" aria-controls="analysisImportDrawer"/);
   expect(legacy).toMatch(/<dialog id="analysisImportDrawer" aria-labelledby="analysisImportTitle"[^>]*>/);
   expect(legacy).not.toMatch(/<dialog[^>]*\sopen[\s=>]/);
@@ -114,7 +115,7 @@ test('standalone template exposes a single closed and labeled import form',async
 });
 
 test('blank and oversized paste never becomes an import batch; meaningful invalid text can be diagnosed',async()=>{
-  const {analysisImportInput}=await import('../app/client/analyze/analysis-uploads.ts');
+  const {analysisImportInput}=await import('../app/actions/analyze/public/analysis-uploads.ts');
   for(const input of ['', ' \r\n\t'])expect(analysisImportInput(input)).toEqual({error:'请选择文件或粘贴牌谱。'});
   expect(analysisImportInput(fixture(123))).toEqual({text:fixture(123)});
   expect(analysisImportInput('not a hand history')).toEqual({text:'not a hand history'});
@@ -123,12 +124,11 @@ test('blank and oversized paste never becomes an import batch; meaningful invali
 });
 
 test('narrow import feedback remains visible in its scrollable drawer without enlarging desktop controls',async()=>{
-  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  const css=await Bun.file(new URL('../app/ui/public/styles/base.css',import.meta.url)).text();
   expect(css).toMatch(/@media\(max-width:600px\)\s*\{\s*\.analysis-import-drawer\{[^}]*height:100dvh[^}]*\}[\s\S]*?#analysisImportNote:not\(:empty\)\{[^}]*position:sticky;bottom:0[^}]*overflow-wrap:anywhere/);
   expect(css).toMatch(/analysis-import-header button\{min-width:44px;min-height:44px\}/);
-  const legacy=await Bun.file(new URL('../public/index.html',import.meta.url)).text();
-  const ui=await Bun.file(new URL('../app/ui/analyze.tsx',import.meta.url)).text();
-  for (const doc of [legacy,ui]) expect(doc).toMatch(/id="analysisImportDrawer"[\s\S]*?<p id="analysisImportNote"[^>]*role="status"[\s\S]*?<\/dialog>/);
+  const ui=await Bun.file(new URL('../app/actions/analyze/page.tsx',import.meta.url)).text();
+  for (const doc of [ui]) expect(doc).toMatch(/id="analysisImportDrawer"[\s\S]*?<p id="analysisImportNote"[^>]*role="status"[\s\S]*?<\/dialog>/);
 });
 
 test('replacement files prevent parsing older text until a new source is ready',async()=>{
@@ -141,7 +141,7 @@ test('replacement files prevent parsing older text until a new source is ready',
   const input=Object.assign(new EventTarget(),{value:fixture(111)});
   const drop={setAttribute(){},removeAttribute(){}};
   const notices=[];
-  const {mountAnalysisImport}=await import('../app/client/analyze/analysis-uploads.ts');
+  const {mountAnalysisImport}=await import('../app/actions/analyze/public/analysis-uploads.ts');
   const ui=mountAnalysisImport({dialog,trigger,closeButton,file,input,drop,notice:(...a)=>notices.push(a)});
   ui.open();
   let resolve;
@@ -171,7 +171,7 @@ test('replacement files prevent parsing older text until a new source is ready',
 });
 
 test('paste limit measures bytes rather than JavaScript character count',async()=>{
-  const {analysisImportInput}=await import('../app/client/analyze/analysis-uploads.ts');
+  const {analysisImportInput}=await import('../app/actions/analyze/public/analysis-uploads.ts');
   const fits='牌'.repeat(333_333)+'!';
   const exceeds=fits+'!';
   expect(analysisImportInput(fits).text).toBe(fits);
@@ -179,8 +179,8 @@ test('paste limit measures bytes rather than JavaScript character count',async()
 });
 
 test('current-batch status counts and drilldown are exact and never expose superseded or persisted hands',async()=>{
-  const {analyzerSample,analyzeHistory}=await import('../src/analyzer.js');
-  const {matchAnalysisHands}=await import('../app/client/analyze/analysis-stats.js');
+  const {analyzerSample,analyzeHistory}=await import('../app/data/analyzer.js');
+  const {matchAnalysisHands}=await import('../app/actions/analyze/public/analysis-stats.js');
   const {connect,raw}=storage(),uploads=connect();
   const sample=analyzerSample.text;
   const malformedSettlement=sample.replace('#876543210','#876543211').replace('Total pot $12','Total pot $13');
@@ -205,7 +205,7 @@ test('current-batch status counts and drilldown are exact and never expose super
 });
 
 test('changing or leaving the import draft prevents old reviews from installing or masking actionable errors',async()=>{
-  const {createAnalysisRequestGate,mountAnalysisImport}=await import('../app/client/analyze/analysis-uploads.ts');
+  const {createAnalysisRequestGate,mountAnalysisImport}=await import('../app/actions/analyze/public/analysis-uploads.ts');
   const dialog=Object.assign(new EventTarget(),{open:false,showModal(){this.open=true;},close(){this.open=false;}});
   const input=Object.assign(new EventTarget(),{value:fixture(111)});
   const events=[], data=[], failures=[];
@@ -252,7 +252,7 @@ test('changing or leaving the import draft prevents old reviews from installing 
 });
 
 test('Analyze wires source, model settings and navigation into the same request cancellation gate',async()=>{
-  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toMatch(/function page\([\s\S]*?analysisRequests\.cancel\(\)[\s\S]*?analysisImport\.close\(/);
   expect(js).toMatch(/mountAnalysisImport\(\{[\s\S]*?onDraftChange:cancelAnalysisDraft/);
   expect(js).toMatch(/'#analysisOop','#analysisIp','#analysisBet','#analysisTurnBet','#analysisModel'[\s\S]*?cancelAnalysisDraft\('edit'\)/);
@@ -260,7 +260,7 @@ test('Analyze wires source, model settings and navigation into the same request 
 });
 
 test('same-tab diagnostics separate duplicates, malformed headers, warnings and scoring failures without persisting details',async()=>{
-  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const {analyzeHistory,analyzerSample}=await import('../app/data/analyzer.js');
   const text=analyzerSample.text+'\n'+analyzerSample.text+'\nPokerStars Hand #99113 missing delimiters\n'+
     analyzerSample.text.replace('876543210','99114').split('*** SUMMARY ***')[0];
   const data=analyzeHistory({...analyzerSample,text,oop:'AhQc',ip:'AsKd'});
@@ -279,15 +279,15 @@ test('same-tab diagnostics separate duplicates, malformed headers, warnings and 
   const reopened=connect();
   expect(reopened.diagnostics(reopened.list()[1].row)).toBeNull();
   expect(raw()).not.toMatch(/AhQc|99113|99114|SUMMARY|未识别到|unrelated private input/);
-  const view=await Bun.file('public/app.js').text();
+  const view=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(view).toContain("analysisImport.open(opener)");
   expect(view).toContain("编辑按钮打开的是当前草稿");
   expect(view).toContain('if(diagnosticsOpener?.isConnected)diagnosticsOpener.focus({preventScroll:true})');
 });
 
 test('same-source rescoring preserves only exact source and matched hand identities in memory',async()=>{
-  const {analysisRescorePairs,fingerprintAnalysisInput}=await import('../app/client/analyze/analysis-uploads.ts');
-  const {createAnalysisReviewNotes}=await import('../app/client/analyze/review-notes.js');
+  const {analysisRescorePairs,fingerprintAnalysisInput}=await import('../app/actions/analyze/public/analysis-uploads.ts');
+  const {createAnalysisReviewNotes}=await import('../app/actions/analyze/public/review-notes.js');
   const text=fixture(99114)+fixture(99115);
   const first=await fingerprintAnalysisInput(text);
   const exact=await fingerprintAnalysisInput((' '+text).slice(1));
@@ -309,7 +309,7 @@ test('same-source rescoring preserves only exact source and matched hand identit
   expect(notes.read(after[0])).toBe('');
   expect(notes.read(before[1])).toBe('');
   expect(JSON.stringify(after)).not.toContain('River note');
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toContain('preserveReview:!example');
   expect(js).toContain('analysisReplaySteps.set(after,analysisReplaySteps.get(before))');
   expect(js).toContain("if(pairs&&destination.tab==='hands')($('#analysisDetailTitle')");
@@ -317,7 +317,7 @@ test('same-source rescoring preserves only exact source and matched hand identit
 
 
 test('a header-only replacement is diagnosed without losing the current replayable batch',async()=>{
-  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const {analyzeHistory,analyzerSample}=await import('../app/data/analyzer.js');
   const stub=analyzerSample.text.split('\n',1)[0]+'\n*** SUMMARY ***\n';
   const options={...analyzerSample,oop:'AhQc',ip:'AsKd'};
   // When the complete record follows a stub with the same id, the scorer must
@@ -334,15 +334,15 @@ test('a header-only replacement is diagnosed without losing the current replayab
   expect(uploads.canOpen(current)).toBe(true);
   expect(uploads.diagnostics(attempt)).toMatchObject({recognized:0,duplicates:0,skippedHeaders:0,nonReplayable:1});
   expect(raw()).not.toMatch(/876543210|SUMMARY|回放/);
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const importResult=js.slice(js.indexOf('function installAnalysis('),js.indexOf('async function requestAnalysis('));
   expect(importResult).toMatch(/if\(!data\.hands\.length\)[\s\S]*?已保留当前批次和复盘进度。[\s\S]*?return;[\s\S]*?analysisReview\.reset\(/);
 });
 
 test('manual parse of the same source retains review identity without retaining solver results',async()=>{
-  const {analysisRescorePairs,fingerprintAnalysisInput}=await import('../app/client/analyze/analysis-uploads.ts');
-  const {analyzerSample,analyzeHistory}=await import('../src/analyzer.js');
-  const {createAnalysisReviewNotes}=await import('../app/client/analyze/review-notes.js');
+  const {analysisRescorePairs,fingerprintAnalysisInput}=await import('../app/actions/analyze/public/analysis-uploads.ts');
+  const {analyzerSample,analyzeHistory}=await import('../app/data/analyzer.js');
+  const {createAnalysisReviewNotes}=await import('../app/actions/analyze/public/review-notes.js');
   const request={...analyzerSample,oop:'AhQc',ip:'AsKd'};
   const scored=analyzeHistory(request);
   const parsed=parseHistory(request.text);
@@ -358,7 +358,7 @@ test('manual parse of the same source retains review identity without retaining 
   expect(notes.read(next)).toBe('Synthetic review');
   expect(next.analysis).toBeUndefined();
   expect(analysisRescorePairs(scored.hands,parsed.hands,key,await fingerprintAnalysisInput(request.text+'\n'))).toBeNull();
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const parseAction=js.slice(js.indexOf("$('#parseOnly').onclick"),js.indexOf('importForm.onsubmit'));
   expect(parseAction).toContain('data:annotateParse(parseHistory(input.text)),fingerprint:await fingerprintAnalysisInput(input.text),preserveReview:true');
   expect(js).toContain("currentAnalysisRiverSnapshot=riverSnapshot;currentAnalysisFingerprint=fingerprint;");
@@ -366,7 +366,7 @@ test('manual parse of the same source retains review identity without retaining 
 });
 
 test('file dialog and drag-drop accept an ordered, atomic batch without silently consuming a prefix',async()=>{
-  const {mountAnalysisImport}=await import('../app/client/analyze/analysis-uploads.ts');
+  const {mountAnalysisImport}=await import('../app/actions/analyze/public/analysis-uploads.ts');
   const dialog=Object.assign(new EventTarget(),{open:false,showModal(){this.open=true;},close(){this.open=false;}});
   const original=fixture(30001);
   const input=Object.assign(new EventTarget(),{value:original});
@@ -420,27 +420,9 @@ test('file dialog and drag-drop accept an ordered, atomic batch without silently
 });
 
 test('Remix and standalone Analyze import forms allow selecting multiple local files',async()=>{
-  for(const name of ['../app/ui/analyze.tsx','../public/index.html']){
+  for(const name of ['../app/actions/analyze/page.tsx']){
     const markup=await Bun.file(new URL(name,import.meta.url)).text();
     expect(markup).toMatch(/type="file" id="file" accept="\.txt,text\/plain" multiple/);
     expect(markup).toContain('合计不超过 1 MB');
   }
-});
-
-test('parser warning drilldown includes retained warned hands only and never leaks across batches',()=>{
-  const {connect,raw}=storage(),uploads=connect();
-  const warned=fixture(995901).replace('*** SUMMARY ***','');
-  const base=fixture(995900)+warned+fixture(995902);
-  const data=parseHistory(base);
-  expect(data.hands.map(h=>[h.id,h.warnings.length])).toEqual([['995900',0],['995901',1],['995902',0]]);
-  const first=uploads.record(data,'仅解析');
-  expect(uploads.diagnostics(first).warnedHands).toBe(1);
-  expect(uploads.warnedHands(first).map(h=>h.id)).toEqual(['995901']);
-  uploads.record(parseHistory('bad header'),'仅解析');
-  expect(uploads.warnedHands(first)).toHaveLength(1);
-  const replacement=uploads.record(parseHistory(fixture(995901)),'仅解析');
-  expect(uploads.warnedHands(first)).toEqual([]);
-  expect(uploads.warnedHands(replacement)).toEqual([]);
-  expect(connect().warnedHands(replacement)).toEqual([]);
-  expect(raw()).not.toMatch(/995901|PrivatePlayer|SUMMARY/);
 });

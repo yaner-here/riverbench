@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
-import {createAnalysisHandsDensity,formatAnalysisHandTime,nextAnalysisHandSort,sortAnalysisHands} from '../app/client/analyze/analysis-stats.js';
-import {parseHistory} from '../src/history.js';
-import {handsCursor} from '../app/client/analyze/hand-replay.ts';
+import {createAnalysisHandsDensity,formatAnalysisHandTime,nextAnalysisHandSort,sortAnalysisHands} from '../app/actions/analyze/public/analysis-stats.js';
+import {parseHistory} from '../app/data/public/history.js';
+import {handsCursor} from '../app/actions/analyze/public/hand-replay.ts';
 
 const hand=(id,analysis)=>({id,analysis});
 

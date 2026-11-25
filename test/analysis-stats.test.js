@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
-import {analyzeHistory,analyzerSample} from '../src/analyzer.js';
-import {cards,cardText} from '../src/poker.js';
-import {analysisGroupHands,analysisStatsMetrics,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '../app/client/analyze/analysis-stats.js';
+import {analyzeHistory,analyzerSample} from '../app/data/analyzer.js';
+import {cards,cardText} from '../app/data/public/poker.js';
+import {analysisGroupHands,analysisStatsMetrics,createAnalysisStats,matchAnalysisHands,summarizeAnalysisStats} from '../app/actions/analyze/public/analysis-stats.js';
 
 function storage(){
   const store=new Map();
@@ -137,7 +137,7 @@ test('Stats cards preserve actual zero and missing model output after filtering'
 });
 
 test('explicit Stats drill-down return restores the exact bucket button; missing bucket focuses heading',async()=>{
-  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const source=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const slice=source.slice(source.indexOf('function returnToAnalysisStats('),source.indexOf('function renderAnalysis()'));
   const names=['heading','similar','unknown','exact'];
   const focused=[],routes=[];
@@ -158,7 +158,7 @@ test('explicit Stats drill-down return restores the exact bucket button; missing
 });
 
 test('choosing a saved Stats preset fills the exact name for updates without applying yet',async()=>{
-  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const source=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const start=source.indexOf("$('#analysisSavedFilter').onchange=");
   const end=source.indexOf("$('#analysisSaveFilter').onclick=",start);
   const fields={'#analysisSavedFilter':{value:'  exact 内部名 '},'#analysisFilterName':{value:'other'},
@@ -221,7 +221,7 @@ test('failed storage writes do not lose a preset or change the persisted active 
 });
 
 test('Analyze management handlers protect the exact preset across selector changes and failed validation',async()=>{
-  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const source=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const browser=storage(), presets=createAnalysisStats(()=>browser);
   presets.save('Earlier',{analysisAction:'check'});presets.save('Selected',{analysisAction:'raise'});
   const fields=new Map();let focus='',note='';
@@ -269,11 +269,11 @@ test('Analyze management handlers protect the exact preset across selector chang
 });
 
 test('a Stats group temporarily uses its own cursor and shows all members without changing the Hands review queue',async()=>{
-  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const source=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const helpers=source.slice(source.indexOf('function enterAnalysisStatsGroup('),source.indexOf('function returnToAnalysisStats('));
   const analysis={active:'marked-hand',group:null};
   const {enterAnalysisStatsGroup,leaveAnalysisStatsGroup}=new Function('analysis',helpers+'return {enterAnalysisStatsGroup,leaveAnalysisStatsGroup};')(analysis);
-  const {createAnalysisReviewQueue}=await import('../app/client/analyze/analysis-stats.js');
+  const {createAnalysisReviewQueue}=await import('../app/actions/analyze/public/analysis-stats.js');
   const review=createAnalysisReviewQueue(), hands=[{id:'marked-hand'},{id:'unmarked-hand'},{id:'another-hand'}];
   review.toggle(hands[0].id);review.setOnly(true);
   const listed=source.match(/const review=analysis.tab==='hands'\?([^;]+):null;/)[1];
@@ -292,7 +292,7 @@ test('a Stats group temporarily uses its own cursor and shows all members withou
 });
 
 test('unknown settlement can be saved and round-tripped in share links without private data', async()=>{
-  const {sharedAnalysisFilters,readSharedAnalysisFilters,describeAnalysisFilters}=await import('../app/client/analyze/analysis-stats.js');
+  const {sharedAnalysisFilters,readSharedAnalysisFilters,describeAnalysisFilters}=await import('../app/actions/analyze/public/analysis-stats.js');
   const browser=storage(),filter={analysisResult:'unknown',analysisSearch:'#876543210',analysisPosition:'OOP'};
   createAnalysisStats(()=>browser).save('Needs settlement review',filter);
   expect(createAnalysisStats(()=>browser).active()).toMatchObject(filter);

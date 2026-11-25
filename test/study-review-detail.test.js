@@ -1,10 +1,10 @@
 import {expect,test} from 'bun:test';
-import {cards,cardText,parseRange,score} from '../src/poker.js';
-import {classicRangeExport,copyClassicRange} from '../app/client/study/range-export.ts';
-import {compareClassicComboEV,formatClassicDelta} from '../app/client/study/compare-ev.ts';
+import {cards,cardText,parseRange,score} from '../app/data/public/poker.js';
+import {classicRangeExport,copyClassicRange} from '../app/actions/study/public/range-export.ts';
+import {compareClassicComboEV,formatClassicDelta} from '../app/actions/study/public/compare-ev.ts';
 
 async function detail(study){
-  const src=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const src=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const code=src.slice(src.indexOf('function filterStudyCombos('),src.indexOf('function renderStudy()'))
     .replace(/const studyWideLayout=[\s\S]*?studyWideLayout\.addEventListener\('change',syncStudySidebar\);/,'');
   let focused=null;

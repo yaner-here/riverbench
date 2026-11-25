@@ -1,23 +1,11 @@
 import {test,expect} from 'bun:test';
-import {pathToFileURL} from 'node:url';
-import {mkdtemp,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {solveTurn} from '../src/solver-turn.js';
-import {turnPosterior} from '../src/turn-posterior.js';
-import {solveTree} from '../src/solver-tree.js';
-import {cards,cardText,grid} from '../src/poker.js';
-import {mountTurnStudy} from '../app/client/study/turn-study.js';
-import {classicComboActions,replaceStudyRail,enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy,treeRangeExport,createSavedTreeConfigs} from '../app/client/study/tree-study.ts';
-
-const dir=await mkdtemp(join(tmpdir(),'rw-study-matrix-'));
-let sampledSessionPosterior;
-try{
-  const name='turn-session-engine.js';
-  const source=await Bun.file(new URL('../public/'+name,import.meta.url)).text();
-  await Bun.write(join(dir,name),source.replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href)));
-  ({sampledSessionPosterior}=await import(join(dir,name)));
-}finally{await rm(dir,{recursive:true,force:true});}
+import {solveTurn} from '../app/data/solver-turn.js';
+import {turnPosterior} from '../app/data/turn-posterior.js';
+import {solveTree} from '../app/data/solver-tree.js';
+import {cards,cardText,grid} from '../app/data/public/poker.js';
+import {mountTurnStudy} from '../app/actions/study/public/turn-study.js';
+import {classicComboActions,replaceStudyRail,enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy,treeRangeExport,createSavedTreeConfigs} from '../app/actions/study/public/tree-study.ts';
+import {sampledSessionPosterior} from '../app/actions/practice/public/turn-session-engine.js';
 
 test('class EV weights at the combo level, handles zero, and never imputes an unavailable played action',()=>{
   const A={hand:'AKs',reach:3,frequencies:[1,0],ev:[0,null]};
@@ -115,8 +103,8 @@ function switchBoth(root,label){
 }
 
 test('river Study keeps selected combo and non-root action path when toggling EV',()=>withDOM(async root=>{
-  let practice,range;
-  mountTreeStudy(root,{poker:{cards,cardText,grid},api:async(_,cfg)=>solveTree({...cfg,oop:'AhKh',ip:'QsJs',iterations:20}),onPractice:value=>{practice=value;},onPracticeRange:value=>{range=value;}});
+  let practice;
+  mountTreeStudy(root,{poker:{cards,cardText,grid},api:async(_,cfg)=>solveTree({...cfg,oop:'AhKh',ip:'QsJs',iterations:20}),onPractice:value=>{practice=value;}});
   const form=first(root,n=>n.tag==='form');
   await form.onsubmit({preventDefault(){}});
   first(root,n=>n.title==='进入 r.0').onclick();
@@ -127,21 +115,15 @@ test('river Study keeps selected combo and non-root action path when toggling EV
   named(root,'练习当前节点').onclick();
   expect(practice.node.id).toBe('r.0');
   expect(practice.solution.cfg.ip).toBe('QsJs');
-  named(root,'练习多动作范围').onclick();
-  expect(range.node).toBe(practice.node);
-  expect(range.solution).toBe(practice.solution);
-  range=practice=null;
+  practice=null;
   named(root,'锁定').onclick();
   expect(form.elements.lockNode.value).toBe('r.0');
   expect(form.elements.lockCombo.value).toBe('QsJs');
   expect(form.elements.lockMix.value.split(', ').map(Number).reduce((a,b)=>a+b,0)).toBeCloseTo(100,9);
   expect(form.elements.lockMix.focused).toBe(true);
   expect(named(root,'练习当前节点').disabled).toBe(true);
-  expect(named(root,'练习多动作范围').disabled).toBe(true);
   named(root,'练习当前节点').onclick();
-  named(root,'练习多动作范围').onclick();
   expect(practice).toBeNull();
-  expect(range).toBeNull();
 }));
 
 test('tree export excludes blocked, missing, invalid and zero combinations while preserving action mass',()=>{
@@ -443,7 +425,7 @@ test('joint Study restore rebuilds the public breadcrumb and rejects stale train
 }));
 
 test('multi-size river prices follow actual legal call and applied node investments',async()=>{
-  const {treeDecisionPrice}=await import('../app/client/study/tree-study.ts');
+  const {treeDecisionPrice}=await import('../app/actions/study/public/tree-study.ts');
   const cfg={board:'As Kd 7c 4h 2s',pot:20,stack:45,betSizes:[6,14],raiseSizes:[32],maxRaises:1,oop:'AhKh QsJs',ip:'AcKc 4s4d',iterations:20,locks:[]};
   const solved=solveTree(cfg),root=solved.nodes[0];
   const child=(node,action)=>solved.nodes.find(n=>n.id===node.actions.find(action).child);

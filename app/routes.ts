@@ -1,34 +1,37 @@
-import {get, post, route} from 'remix/routes';
+import { get, post, route } from 'remix/routes'
 
-export const routes=route({
-  pages:{
-    home:get('/'),
-    play:get('/play'),
-    study:get('/study'),
-    studySection:get('/study/:section'),
-    practice:get('/practice'),
-    practiceSection:get('/practice/:section'),
-    analyze:get('/analyze'),
-    analyzeSection:get('/analyze/:section'),
-    tools:get('/tools'),
-  },
-  api:route('/api',{
-    health:get('/health'),
-    analyzerSample:get('/analyze-sample'),
-    solve:post('/solve'),
-    solveTree:post('/solve-tree'),
-    solveTurn:post('/solve-turn'),
-    solveFlopSample:post('/solve-flop-sample'),
-    turnPosterior:post('/turn-posterior'),
-    study:post('/study'),
-    analyze:post('/analyze'),
-    equity:post('/equity'),
-    icm:post('/icm'),
+export const routes = route({
+  assets: get('/assets/*path'),
+  home: get('/'),
+  play: get('/play'),
+  study: route('/study', {
+    index: get('/'),
+    section: get('/:section'),
   }),
-  assets:{
-    styles:get('/assets/workbench.css'),
-    module:get('/assets/*path'),
-    poker:get('/poker.js'),
-    history:get('/history.js'),
-  },
-});
+  practice: route('/practice', {
+    index: get('/'),
+    section: get('/:section'),
+  }),
+  analyze: route('/analyze', {
+    index: get('/'),
+    section: get('/:section'),
+  }),
+  tools: route('/tools', {
+    index: get('/'),
+    equity: post('/equity'),
+    icm: post('/icm'),
+  }),
+  api: route('/api', {
+    health: get('/health'),
+    analyzerSample: get('/analyze-sample'),
+    solve: post('/solve'),
+    solveTree: post('/solve-tree'),
+    solveTurn: post('/solve-turn'),
+    solveFlopSample: post('/solve-flop-sample'),
+    turnPosterior: post('/turn-posterior'),
+    study: post('/study'),
+    analyze: post('/analyze'),
+    equity: post('/equity'),
+    icm: post('/icm'),
+  }),
+})

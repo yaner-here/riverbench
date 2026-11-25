@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
-import {matchAnalysisHands,summarizeAnalysisResults,analysisResultsAvailability,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisImportDestination} from '../app/client/analyze/analysis-stats.js';
-import {analyzeHistory,analyzerSample} from '../src/analyzer.js';
+import {matchAnalysisHands,summarizeAnalysisResults,analysisResultsAvailability,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisImportDestination} from '../app/actions/analyze/public/analysis-stats.js';
+import {analyzeHistory,analyzerSample} from '../app/data/analyzer.js';
 
 const hands=[
   {id:'actual-only',analysis:{position:'IP',status:'unsupported',resultBB:5,decisions:[{loss:99}]}},
@@ -80,7 +80,7 @@ test('chart has a stable zero baseline for flat, negative, and mixed signed tota
 });
 
 test('only Analyze actual mode mounts the chart linked to the explanation and existing table',async()=>{
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toContain("...(actual&&samples?[renderActualResultChart(actualRows,row=>openResultHand(row,'analysisActualPointReplay'))]:[]),details");
   expect(js).toContain("'aria-describedby':'analysisActualChartNote analysisActualChartTotal'");
   expect(js).toContain("details.setAttribute('aria-describedby','analysisActualChartNote')");
@@ -103,7 +103,7 @@ test('Results model decisions map to a real occurrence before loss sorting, and 
 });
 
 test('Results review scopes to the selected hand and returns to the original row only within the same filter and batch',async()=>{
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toContain("singleHandJump?matched.filter(h=>h.id===singleHandJump.handId)");
   expect(js).toContain("analysis.resultJump?.batch===analysis.data");
   expect(js).toContain("leaveAnalysisStatsGroup();analysis.data=data;analysis.resultJump=null;");
@@ -117,7 +117,7 @@ test('Results review scopes to the selected hand and returns to the original row
 test('direct Analyze summary entries keep their screen after a successful import',async()=>{
   for(const tab of ['results','reports','stats'])expect(analysisImportDestination(tab)).toEqual({tab,focus:'#analyzeTitle'});
   for(const tab of ['uploads','hands',undefined])expect(analysisImportDestination(tab)).toEqual({tab:'hands',focus:'#analysisHandsCount'});
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toContain('const destination=analysisImportDestination(analysis.tab);');
   expect(js).toContain("page('analyze',destination.tab);");
   expect(js).toContain("if(wasOpen||destination.tab!=='hands')$(destination.focus)?.focus();");
@@ -125,8 +125,8 @@ test('direct Analyze summary entries keep their screen after a successful import
 });
 
 test('Results replay aligns browser history with the actual view and does not store hand data in browser history',async()=>{
-  const js=await Bun.file('public/app.js').text();
-  const block=js.slice(js.indexOf("    if(source==='legacy-hash')history.replaceState"),js.indexOf('    document.title='));
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
+  const block=js.slice(js.indexOf("  if(source==='legacy-hash')history.replaceState"),js.indexOf('  document.title='));
   const restoreStart=js.indexOf("    if(analysis.tab==='hands'&&source==='popstate')");
   const restore=js.slice(restoreStart,js.indexOf("    if(analysis.tab!=='hands'||source!=='upload-drilldown')",restoreStart));
   const runRoute=Function('source','route','history','location','analysis',block);
@@ -151,7 +151,7 @@ test('Results replay aligns browser history with the actual view and does not st
 });
 
 test('chart point replay is limited to verified indices and shares the exact Results return path',async()=>{
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toContain('const coordinates=segments.flat()');
   expect(js).toContain('const options=points.map(({index},i)=>');
   expect(js).toContain('if(point)openHand(rows[point.index-1]);');
@@ -166,7 +166,7 @@ test('chart point replay is limited to verified indices and shares the exact Res
 });
 
 test('selecting a verified chart point displays that hand and replay callback receives the exact source row',async()=>{
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const snip=js.slice(js.indexOf('function renderActualResultChart('),js.indexOf('function renderAnalysis(){'));
   const node=(tag,text='',cls)=>({tag,textContent:text,cls,children:[],attrs:{},append(...items){this.children.push(...items)},setAttribute(k,v){this.attrs[k]=v}});
   const flex=(cls,...items)=>{const view=node('div','',cls);view.append(...items);return view;};
@@ -196,7 +196,7 @@ test('unknown settlement is filterable, cannot turn into zero, and leaves each u
   expect(summary.decisions).toHaveLength(2);
   expect(analysisActualResultRows(unknown).map(row=>[row.id,row.value,row.verifiedSubtotal]))
     .toEqual([['na',null,null],['models-only',null,null],['non-finite',null,null]]);
-  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const source=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(source).toContain("state==='not-covered'&&!actual");
   expect(source).toContain("actual&&!samples)view.append(e('h3','没有可核实的净额样本')");
   expect(source).toContain("x.index,openHand(x,start+i)");

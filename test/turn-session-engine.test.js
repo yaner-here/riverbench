@@ -1,20 +1,8 @@
 import {test,expect} from 'bun:test';
-import {cards,cardText} from '../src/poker.js';
-import {solveTurn} from '../src/solver-turn.js';
-import {turnPosterior} from '../src/turn-posterior.js';
-import {pathToFileURL} from 'node:url';
-import {mkdtemp,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-
-const dir=await mkdtemp(join(tmpdir(),'rw-turn-session-'));
-let startSession,playSession,sessionView,sampledSessionPosterior;
-try {
-  const path=join(dir,'engine.mjs');
-  const src=await Bun.file(new URL('../public/turn-session-engine.js',import.meta.url)).text();
-  await Bun.write(path,src.replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href)));
-  ({startSession,playSession,sessionView,sampledSessionPosterior}=await import(path));
-}finally{await rm(dir,{force:true,recursive:true});}
+import {cards,cardText} from '../app/data/public/poker.js';
+import {solveTurn} from '../app/data/solver-turn.js';
+import {turnPosterior} from '../app/data/turn-posterior.js';
+import {startSession,playSession,sessionView,sampledSessionPosterior} from '../app/actions/practice/public/turn-session-engine.js';
 const cfg={board:'2s 7h Jd Qc',pot:12,stack:30,oop:'AsKd',ip:'AhQd',turnBets:[6],riverBets:[],iterations:20};
 const source=()=>solveTurn(cfg);
 const at=(s,id)=>s.nodes.find(n=>n.id===id);

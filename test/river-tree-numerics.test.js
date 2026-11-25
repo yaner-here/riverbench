@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {solveTree} from '../src/solver-tree.js';
+import {solveTree} from '../app/data/solver-tree.js';
 
 // Hand-write the public histories of a 20 BB pot with 6/9 BB bets and a
 // 15 BB all-in raise (full over 6, short over 9). These payoffs and action

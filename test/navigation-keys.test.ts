@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {navigationLinkIndex} from '../app/client/navigation-keys.ts';
+import {navigationLinkIndex} from '../app/ui/public/navigation-keys.ts';
 
 test('disclosure navigation retains normal tab and wraps up/down across the guide link',()=>{
   // The Study panel includes five destinations plus its guide in normal DOM order.

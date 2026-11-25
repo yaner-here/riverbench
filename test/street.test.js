@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
-import {studyStreet,normalizeStreet} from '../src/street.js';
-import {cards} from '../src/poker.js';
+import {studyStreet,normalizeStreet} from '../app/data/street.js';
+import {cards} from '../app/data/public/poker.js';
 const config={street:'turn',board:'As Kd 7c 4h',oop:'AhAd AhKh:0.5 QsJs',ip:'AdKc 4s4d:0.2 QsTs',pot:20,stack:35,bet:15,samples:96};
 test('valid distinct streets; preflop position adjustment and legal action names',()=>{
   const cfg={...config,street:'preflop',board:'',bet:2.5,position:'UTG'};

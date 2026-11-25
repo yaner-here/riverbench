@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
-import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '../app/client/analyze/review-notes.js';
-import {analysisFilterDefaults,sharedAnalysisFilters} from '../app/client/analyze/analysis-stats.js';
+import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '../app/actions/analyze/public/review-notes.js';
+import {analysisFilterDefaults,sharedAnalysisFilters} from '../app/actions/analyze/public/analysis-stats.js';
 
 test('notes and drafts stay on the exact hand object and are excluded from source serialization',()=>{
   const notes=createAnalysisReviewNotes(), first=Object.freeze({id:'41'}),sameId=Object.freeze({id:'41'}),other=Object.freeze({id:'42'});
@@ -64,7 +64,7 @@ test('the note editor saves plain text, survives a detail redraw, and Escape res
 }));
 
 test('Hands detail scopes notes to their hand and successful imports clear notes after validation',async()=>{
-  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const source=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(source).toContain('renderAnalysisReviewNotes(analysisNotes,hand)');
   const install=source.slice(source.indexOf('function installAnalysis('),source.indexOf('function requestAnalysis('));
   expect(install.indexOf('renderAnalysis();return;')).toBeLessThan(install.indexOf('analysisNotes.reset();'));

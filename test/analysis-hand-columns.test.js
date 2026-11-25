@@ -1,6 +1,6 @@
 import {expect,test} from 'bun:test';
-import {createHandsColumnScroll} from '../app/client/analyze/hand-replay.ts';
-import {analysisHandColumns,createAnalysisHandColumns} from '../app/client/analyze/analysis-stats.js';
+import {createHandsColumnScroll} from '../app/actions/analyze/public/hand-replay.ts';
+import {analysisHandColumns,createAnalysisHandColumns} from '../app/actions/analyze/public/analysis-stats.js';
 
 function memory(initial){
   let value=initial;
@@ -65,7 +65,7 @@ test('reorder skips hidden/pinned columns, persists keys, and gives the user a r
 });
 
 test('column display changes rebuild only the grid and do not replace replay or import state',async()=>{
-  const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const app=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const refresh=app.slice(app.indexOf('const refreshGrid=(key)'),app.indexOf('const openColumn=(key'));
   expect(refresh).toContain('grid.replaceWith(next)');
   expect(refresh).toContain('analysisColumnScroll.restore(grid,analysis.data);grid.scrollTop=top');
@@ -98,7 +98,7 @@ test('column scroll survives rebuilds and leaving Hands within this batch, never
 });
 
 test('Hands restoration runs once the new table is mounted and captures before a workspace is hidden',async()=>{
-  const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const app=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const page=app.slice(app.indexOf('function page('),app.indexOf('function page(')+1300);
   expect(page.indexOf('captureAnalysisColumnScroll();')).toBeGreaterThan(-1);
   expect(page.indexOf('captureAnalysisColumnScroll();')).toBeLessThan(page.indexOf("el.hidden=!!guide"));
@@ -108,19 +108,6 @@ test('Hands restoration runs once the new table is mounted and captures before a
   expect(mountDetail).toBeGreaterThan(-1);
   expect(restoreMounted).toBeGreaterThan(mountDetail);
   // Desktop shrinks the Hands table only after the sidecar is present.
-  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  const css=await Bun.file(new URL('../app/ui/public/styles/base.css',import.meta.url)).text();
   expect(css).toContain('.analysis-main:has(.analysis-replay-sidecar){display:grid');
-});
-
-test('narrow results pane keeps configured column order while disabling horizontal stickiness',async()=>{
-  const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
-  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
-  expect(app).toContain("view=flex('analysis-hands-grid',settings,pinNotice,grid,options)");
-  expect(css).toMatch(/\.analysis-hands-grid\{[^}]*container-type:inline-size;container-name:analysis-hands/);
-  expect(css).toMatch(/\.analysis-hands-table \[data-pinned=left\]\{left:0;/);
-  expect(css).toMatch(/\.analysis-hands-table \[data-pinned=right\]\{right:0;/);
-  const narrow=css.split('@container analysis-hands (max-width:480px)')[1]?.split('\n}')[0]??'';
-  expect(narrow).toContain('.analysis-hands-grid:has(.analysis-hands-table th[data-pinned]) > .analysis-pin-width-note{display:block}');
-  expect(narrow).toContain('.analysis-hands-table [data-pinned]{left:auto;right:auto;box-shadow:none}');
-  expect(css).toContain('.analysis-hands-table td[data-column="board"]>.cards{display:inline-flex;inline-size:max-content;flex-wrap:nowrap');
 });

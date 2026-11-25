@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
-import {mountFlopStudy} from '../app/client/study/flop-study.ts';
-import {requireFixedFlopSample,solveFlopStudySample} from '../src/flop-study-sample.js';
+import {mountFlopStudy} from '../app/actions/study/public/flop-study.ts';
+import {requireFixedFlopSample,solveFlopStudySample} from '../app/data/flop-study-sample.js';
 
 class FakeNode{
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.text='';this.classList={add(){},remove(){}};}

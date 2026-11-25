@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {createSavedStudyConfigs,resolveSavedStudyConfig} from '../app/client/study/saved-config.ts';
+import {createSavedStudyConfigs,resolveSavedStudyConfig} from '../app/actions/study/public/saved-config.ts';
 
 const river={street:'river', board:'As Kd 7c 4h 2s', position:'CO', pot:38, stack:45, bet:9, iterations:1000,
   oop:'77,QQ',ip:'AKs,JJ',lock:{node:'oop',freq:0.45}};

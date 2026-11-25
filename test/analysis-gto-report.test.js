@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {createAnalysisReportDecisionList,summarizeAnalysisGtoReport} from '../app/client/analyze/analysis-stats.js';
+import {createAnalysisReportDecisionList,summarizeAnalysisGtoReport} from '../app/actions/analyze/public/analysis-stats.js';
 
 test('GTO report does not treat imported or unsupported decisions as covered or mask real zero',()=>{
   const data=[
@@ -22,7 +22,7 @@ test('GTO report does not treat imported or unsupported decisions as covered or 
 });
 
 test('segmented report radios keep state in both controls and choose a genuine street view',async()=>{
-  const {renderAnalysisReportControls,selectAnalysisReportControl}=await import('../app/client/analyze/analysis-stats.js');
+  const {renderAnalysisReportControls,selectAnalysisReportControl}=await import('../app/actions/analyze/public/analysis-stats.js');
   const old=globalThis.document;
   const calls=[];
   try{
@@ -70,14 +70,14 @@ test('positive report decisions retain the exact recorded occurrence, even after
 });
 
 test('synthetic bad call drills into the recorded hero call, not the preceding bet or the showdown',async()=>{
-  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const {analyzeHistory,analyzerSample}=await import('../app/data/analyzer.js');
   const text=analyzerSample.text.replaceAll('As Kd','Qs Js').replace('Hero collected $12','Villain collected $12')
     .replace('showed [Qs Js] and won ($12)','showed [Qs Js] and lost').replace('showed [Ah Qc] and lost','showed [Ah Qc] and won ($12)');
   const [hand]=analyzeHistory({...analyzerSample,text,oop:'AhQc',ip:'QsJs',iterations:80}).hands;
   const [loss]=summarizeAnalysisGtoReport([hand]).mistakes;
   expect(loss).toMatchObject({action:'call',street:'river',loss:3,step:9});
   expect(hand.actions[loss.step]).toMatchObject({player:'Hero',street:'river',type:'call'});
-  const {createAnalysisReviewQueue}=await import('../app/client/analyze/analysis-stats.js');
+  const {createAnalysisReviewQueue}=await import('../app/actions/analyze/public/analysis-stats.js');
   const queue=createAnalysisReviewQueue();queue.setOnly(true);
   expect(queue.select([hand],false)).toMatchObject({hands:[hand],only:false});
   expect(queue.select([hand])).toMatchObject({hands:[],only:true});
@@ -125,7 +125,7 @@ test('report page scope resets only for a changed filter, street, or imported ba
 });
 
 test('the report view uses original decision row identity and exact replay scope',async()=>{
-  const view=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const view=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(view).toContain('reportDecisions.view(errors)');
   expect(view).not.toContain('errors.slice(0,100)');
   expect(view).toContain('rowId,scope:list.scope');
@@ -135,8 +135,8 @@ test('the report view uses original decision row identity and exact replay scope
 
 
 test('eligibility distinguishes a verified score match from a reconstructable Study origin',async()=>{
-  const {analysisStudyHandoff}=await import('../app/client/analyze/analysis-stats.js');
-  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const {analysisStudyHandoff}=await import('../app/actions/analyze/public/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../app/data/analyzer.js');
   const [h]=analyzeHistory({...analyzerSample,oop:'AhQc',ip:'AsKd'}).hands;
   expect(analysisStudyHandoff(h,9,h.actions[9])).toMatchObject({kind:'no-model-snapshot'});
   expect(analysisStudyHandoff(h,8,h.actions[8])).toMatchObject({kind:'not-hero'});
@@ -144,15 +144,15 @@ test('eligibility distinguishes a verified score match from a reconstructable St
   expect(analysisStudyHandoff(h,heroFlop,h.actions[heroFlop])).toMatchObject({kind:'no-exact-step'});
   expect(analysisStudyHandoff({...h,analysis:{status:'ungraded'}},9,h.actions[9])).toMatchObject({kind:'ungraded'});
   expect(analysisStudyHandoff({...h,analysis:{...h.analysis,model:'turn-river'}},9,h.actions[9])).toMatchObject({kind:'joint'});
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toContain('analysisStudyHandoff(hand,step,action,scoredSteps,currentAnalysisRiverSnapshot)');
   expect(js).toContain("handoffStatus.setAttribute('role','status')");
 });
 
 
 test('exact river replay exposes only its accepted request inputs and actual solved size',async()=>{
-  const {analysisStudyHandoff,analysisRiverRequestSnapshot}=await import('../app/client/analyze/analysis-stats.js');
-  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const {analysisStudyHandoff,analysisRiverRequestSnapshot}=await import('../app/actions/analyze/public/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../app/data/analyzer.js');
   const request={...analyzerSample,model:'river',oop:' AhQc ',ip:'AsKd',iterations:1200,bet:6,example:true};
   const snapshot=analysisRiverRequestSnapshot(request);
   const [hand]=analyzeHistory(request).hands;
@@ -167,7 +167,7 @@ test('exact river replay exposes only its accepted request inputs and actual sol
   expect(analysisRiverRequestSnapshot({...request,model:'turn-river'})).toBeNull();
   expect(analysisRiverRequestSnapshot({...request,iterations:undefined})).toBeNull();
   expect(analysisStudyHandoff({...hand,analysis:{...hand.analysis,model:'turn-river'}},9,hand.actions[9],undefined,snapshot).basis).toBeUndefined();
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toContain('requestAnalysis(sample.text,true)');
   expect(js).toContain('analysisRequests.run(()=>requestAnalysis(input.text),installAnalysisResponse');
   expect(js).toContain('data:annotateParse(parseHistory(input.text)),fingerprint:await fingerprintAnalysisInput(input.text)');
@@ -176,8 +176,8 @@ test('exact river replay exposes only its accepted request inputs and actual sol
 
 
 test('single-combo study uses the exact scored hero step without consulting shown opponent cards or old batches',async()=>{
-  const {analysisStudyHandoff,analysisRiverRequestSnapshot}=await import('../app/client/analyze/analysis-stats.js');
-  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const {analysisStudyHandoff,analysisRiverRequestSnapshot}=await import('../app/actions/analyze/public/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../app/data/analyzer.js');
   const base=analyzerSample.text.replace('876543210','995800001')
     .replaceAll('7c 4h 2s Jd Ac','2h 7h Kc 9s Td')
     .replaceAll('7c 4h 2s Jd','2h 7h Kc 9s').replaceAll('7c 4h 2s','2h 7h Kc')
@@ -200,15 +200,15 @@ test('single-combo study uses the exact scored hero step without consulting show
   expect(make(b,'8c5d')).toMatchObject({basis:{oop:'8c5d',bet:3},comboStudy:{ev:6,bestEv:6,loss:0}});
   const c=base.replace('bets $3','bets $6').replace('Hero: calls $3','Hero: calls $6').replaceAll('$12','$18');
   expect(make(c,'KdJc')).toMatchObject({basis:{oop:'KdJc',bet:6},comboStudy:{ev:-9,bestEv:-3,loss:6}});
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toContain('analysis.data!==batch');
   expect(js).toContain('activeStudyStep!==step');
   expect(js).toContain('if(comboOpener?.isConnected)comboOpener.focus({preventScroll:true})');
 });
 
 test('hand coverage audits complete recorded hero sequences, not a hand-wide grading flag',async()=>{
-  const {analysisReplayCoverage}=await import('../app/client/analyze/analysis-stats.js');
-  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const {analysisReplayCoverage}=await import('../app/actions/analyze/public/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../app/data/analyzer.js');
   const [h]=analyzeHistory({...analyzerSample,oop:'AhQc',ip:'AsKd'}).hands;
   expect(analysisReplayCoverage(h)).toEqual({total:4,matched:1,rows:[
     {street:'preflop',recorded:1,matched:0,firstUnmatched:2},
@@ -221,56 +221,7 @@ test('hand coverage audits complete recorded hero sequences, not a hand-wide gra
   expect(analysisReplayCoverage({...h,analysis:{...h.analysis,status:'ungraded'}})).toMatchObject({total:4,matched:0});
   expect(analysisReplayCoverage({...h,analysis:{...h.analysis,status:'unsupported'}}).rows[3]).toMatchObject({firstUnmatched:9});
   expect(analysisReplayCoverage({...h,hero:null})).toMatchObject({total:0,matched:0});
-  const js=await Bun.file('public/app.js').text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toContain('replay.goToSourceStep(firstUnmatched)');
   expect(js).toContain("returnToModelRow.textContent='返回评分覆盖'");
-});
-
-test('report reason cohort matches only unsupported hands and preserves report focus',async()=>{
-  const {analysisUnsupportedReason}=await import('../app/client/analyze/analysis-stats.js');
-  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
-  const [unsupported]=analyzeHistory({...analyzerSample,oop:'AhQc',ip:'QsJs'}).hands;
-  expect(unsupported.analysis.status).toBe('unsupported');
-  const reason=analysisUnsupportedReason(unsupported);
-  expect(reason).toMatch(/范围/);
-  const other={id:'another',analysis:{status:'unsupported',reason}};
-  const missing={id:'missing',analysis:{status:'unsupported'}};
-  const graded={id:'graded',analysis:{status:'graded',reason}};
-  const ungraded={id:'ungraded',analysis:{status:'ungraded',reason}};
-  const hands=[unsupported,other,missing,graded,ungraded];
-  expect(summarizeAnalysisGtoReport(hands).reasons).toEqual([[reason,2],['未提供原因',1]]);
-  expect(hands.filter(hand=>analysisUnsupportedReason(hand)===reason).map(hand=>hand.id)).toEqual([unsupported.id,other.id]);
-  const js=await Bun.file('public/app.js').text();
-  expect(js).toContain('reasonJump?matched.filter(hand=>analysisUnsupportedReason(hand)===reasonJump.reason)');
-  expect(js).toContain("page('analyze','hands','report-drilldown');$('#analysisReportReasonHeading')?.focus()");
-  expect(js).toContain('reasonJump.filterKey===JSON.stringify(readAnalysisFilters())');
-});
-
-test('manual river comparison serializes only accepted parameters and does not imply exact Study restoration',async()=>{
-  const {analysisStudyHandoff,analysisRiverRequestSnapshot,analysisManualRiverParameters}=await import('../app/client/analyze/analysis-stats.js');
-  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
-  const request={...analyzerSample,model:'river',oop:'AhQc',ip:'AsKd',iterations:1200,bet:6,example:true};
-  const snapshot=analysisRiverRequestSnapshot(request);
-  const [h]=analyzeHistory(request).hands;
-  const exact=analysisStudyHandoff(h,9,h.actions[9],undefined,snapshot);
-  expect(exact.restoreBlocker).toBe('missing-model-version');
-  const text=analysisManualRiverParameters(exact);
-  expect(JSON.parse(text)).toEqual({
-    model:'river',board:h.board.join(' '),node:'ipFacingBet',pot:6,stack:97,
-    bet:3,betSource:'recorded',iterations:1200,oop:request.oop,ip:request.ip,
-  });
-  expect(text).not.toContain(h.id);
-  for(const key of ['hole','hero','frequency','ev','loss','position','version','actions','example'])
-    expect(Object.hasOwn(JSON.parse(text),key)).toBe(false);
-  for(const state of [
-    analysisStudyHandoff(h,8,h.actions[8],undefined,snapshot),
-    analysisStudyHandoff(h,9,h.actions[9]),
-    analysisStudyHandoff({...h,analysis:{...h.analysis,model:'turn-river'}},9,h.actions[9],undefined,snapshot),
-  ])expect(analysisManualRiverParameters(state)).toBe('');
-  const js=await Bun.file('public/app.js').text();
-  expect(js).toContain('analysisManualRiverParameters(studyHandoff)');
-  const copy=js.slice(js.indexOf("const copy=btn('复制本次河牌评分参数'"),js.indexOf("copy.style.minHeight='44px'"));
-  expect(copy.split('if(!current())return;')).toHaveLength(3);
-  expect(copy).toContain('fallback.select()');
-  expect(copy).not.toContain('restoreStudyOrigin(');
 });

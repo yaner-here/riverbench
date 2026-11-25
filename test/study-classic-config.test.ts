@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {classicStudyConfigChanges as changes} from '../app/client/study/classic-config.ts';
+import {classicStudyConfigChanges as changes} from '../app/actions/study/public/classic-config.ts';
 
 const applied={street:'river',board:'As Kd 7c 4h 2s',pot:20,stack:100,bet:15,iterations:1600,position:'BTN',oop:'AA',ip:'QQ',lock:null};
 test('draft changes are measured against the request that actually produced the retained result',()=>{
@@ -23,14 +23,14 @@ test('only river requests use the CFR count and node lock',()=>{
   expect(changes('custom',applied,()=>({...applied,iterations:2000,lock:{node:'oop',freq:.6}}))).toEqual(['CFR 迭代','河牌节点锁']);
 });
 test('classic form updates the warning without redrawing the inputs and range matrix uses applied range',async()=>{
-  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   expect(js).toMatch(/const studyInputChanged=\(\)=>\{[\s\S]*?syncClassicConfigNotice\(\);[\s\S]*?solver\.addEventListener\('input',studyInputChanged\)/);
   expect(js).toContain("if(syncClassicConfigNotice())return");
   expect(js).toContain("const activeRange=variant==='ranges'?rangeStats(study.config[source],study.config.board):null");
 });
 
 async function classicHarness(){
-  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const slice=(start:string,end:string)=>js.slice(js.indexOf(start),js.indexOf(end));
   const state={mode:'custom',street:'river',config:applied,result:{tag:20},busy:false,route:{},terminal:''};
   let draft={...applied}, message='', started=0;
@@ -92,7 +92,7 @@ test('newer accepted request wins; a failed recompute retains its last valid sna
 });
 
 test('return from a recorded Classic decision never overwrites unapplied edits or a newer request',async()=>{
-  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const src=js.slice(js.indexOf('async function restoreStudyOrigin('),js.indexOf("$('#settingsBtn').onclick="));
   const build=new Function('study','classicStudyConfigChanges','config','api','solver','page','loadStudy',`
     let navEpoch=0,run=0,savedStudyRevision=0;
@@ -137,10 +137,10 @@ test('return from a recorded Classic decision never overwrites unapplied edits o
 });
 
 test('Classic Strategy selects hands without writing the armed Ranges draft',async()=>{
-  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const matrix=js.slice(js.indexOf('function studyMatrix('),js.indexOf('const reportFilters='));
   const form={elements:{oop:{value:'AA'},ip:{value:'QQ'}}};
-  const study={paint:'oop',mode:'custom',config:applied,chosen:null,weight:0.25};
+  const study={paint:'oop',mode:'custom',config:applied,chosen:null as string|null,weight:0.25};
   let revisions=0;
   const create=new Function('study','solver','onInput',`
     const grid=['AA','KK'], actionColor={}, matrixCursor={}, groups=()=>new Map();

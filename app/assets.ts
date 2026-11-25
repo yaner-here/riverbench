@@ -1,14 +1,34 @@
-import {createAssetServer} from 'remix/assets';
-import {resolve} from 'node:path';
+import * as path from 'node:path'
+import { createAssetServer } from 'remix/assets'
 
-export const rootDir = resolve(import.meta.dir, '..');
+export const rootDir = path.resolve(import.meta.dirname, '..')
+const nodeEnv = process.env.NODE_ENV ?? 'development'
+const isDevelopment = nodeEnv === 'development'
+const isProduction = nodeEnv === 'production'
+
 export const assets = createAssetServer({
-  basePath:'/assets',
+  basePath: '/assets',
   rootDir,
-  allowFiles:['app/client/**/*.ts','app/client/**/*.tsx','app/client/study/turn-study.js', 'app/client/study/study-table.js',
-    'app/client/practice/practice.js','app/client/analyze/analysis-stats.js','app/client/analyze/review-notes.js'],
-  // The poker helpers already have a shared same-origin route on both servers.
-  scripts:{external:['/poker.js']},
-  allowPackages:['remix'],
-  denyFiles:['**/*.test.*'],
-});
+  allowFiles: ['app/routes.ts', 'app/**/public/**'],
+  allowPackages: ['remix'],
+  denyFiles: ['app/**/*.test.*'],
+  files: {
+    extensions: ['.svg'],
+  },
+  target: { chrome: '109', firefox: '115', safari: '16' },
+  sourceMaps: isDevelopment ? 'external' : undefined,
+  minify: isProduction,
+  fingerprint: isProduction,
+  watch: isDevelopment,
+})
+
+const SCRIPT_ENTRY = 'app/actions/public/entry.ts'
+const STYLESHEET = 'app/ui/public/styles/workbench.css'
+
+export async function getMainScriptEntry() {
+  return await assets.getScriptEntry(SCRIPT_ENTRY)
+}
+
+export async function getStylesheetHref() {
+  return await assets.getHref(STYLESHEET)
+}

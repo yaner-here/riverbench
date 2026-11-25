@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
-import {solveTree} from '../src/solver-tree.js';
-import {cards,parseRange,score,cardText} from '../src/poker.js';
+import {solveTree} from '../app/data/solver-tree.js';
+import {cards,parseRange,score,cardText} from '../app/data/public/poker.js';
 
 const cfg={board:'As Kd 7c 4h 2s',pot:20,stack:35,betSizes:[8,15],raiseSizes:[24,35],maxRaises:1,oop:'AhKh:0.4 QsJs',ip:'AdKc 4s4d:0.3',iterations:1800};
 const label=h=>cardText(h.a)+cardText(h.b);
@@ -59,7 +59,7 @@ test('best response is exact over all legal complete pure policies, also with mi
   expect(r.nodes[0].hands.find(h=>h.combo==='QsJs').locked).toBe(false);
 });
 test('regression against single-bet river solver on identical game',async()=>{
-  const {solve}=await import('../src/solver.js');
+  const {solve}=await import('../app/data/solver.js');
   const raw={...cfg,iterations:10000,bet:15,betSizes:[15],raiseSizes:[],maxRaises:0};
   const legacy=solve(raw), tree=solveTree(raw);
   expect(tree.matchups).toBe(legacy.matchups);

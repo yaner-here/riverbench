@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {cards,score,grid,parseRange,equity,icm} from '../src/poker.js';
+import {cards,score,grid,parseRange,equity,icm} from '../app/data/public/poker.js';
 test('169 classes and 1326 combos; remove blockers, override and remove weights',()=>{
   expect(new Set(grid).size).toBe(169);
   expect(parseRange('*').length).toBe(1326);

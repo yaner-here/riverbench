@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {analysisGroupHands,analysisHandsCsv,matchAnalysisHands,renderAnalysisCsvExport} from '../app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisHandsCsv,matchAnalysisHands,renderAnalysisCsvExport} from '../app/actions/analyze/public/analysis-stats.js';
 
 test('export serializes all exact matches in order, with derived metrics only and missing values distinct from zero',()=>{
   const wanted=Array.from({length:1001},(_,i)=>({

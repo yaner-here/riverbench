@@ -1,7 +1,7 @@
 import {expect,test} from 'bun:test';
-import {classicTableState} from '../app/client/study/study-table.js';
-import {studyStreet} from '../src/street.js';
-import {solve} from '../src/solver.js';
+import {classicTableState} from '../app/actions/study/public/study-table.js';
+import {studyStreet} from '../app/data/street.js';
+import {solve} from '../app/data/solver.js';
 
 const board=['As','Kd','7c','4h','2s'];
 const cfg={board:board.join(' '),pot:20,stack:35,bet:15,iterations:20,oop:'99,AA',ip:'QQ,JJ'};
@@ -45,9 +45,9 @@ test('blind assignment, terminated lines and incomplete nodes never invent amoun
 });
 test('classic modern and legacy routes offer a separate table and retain combo and equity tabs',async()=>{
   const read=p=>Bun.file(new URL(p,import.meta.url)).text();
-  for(const file of ['../app/ui/study.tsx','../public/index.html']){
+  for(const file of ['../app/actions/study/page.tsx']){
     const html=await read(file);
     expect(html).toMatch(/id="detailTabs"[^>]*>[\s\S]*?<button data-detail="overview">概览<\/button>[\s\S]*?<button data-detail="felt">牌桌<\/button>[\s\S]*?<button data-detail="equity">权益<\/button>[\s\S]*?<button data-detail="table">组合表<\/button>/);
   }
-  expect(await read('../public/app.js')).toMatch(/if\(study.detail==='felt'\)return \[showStudyTable\(n\)\];/);
+  expect(await read('../app/actions/public/workbench.js')).toMatch(/if\(study.detail==='felt'\)return \[showStudyTable\(n\)\];/);
 });

@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
-import {mountTurnStudy} from '../app/client/study/turn-study.js';
-import {cards,cardText} from '../src/poker.js';
-import {solveTurn} from '../src/solver-turn.js';
+import {mountTurnStudy} from '../app/actions/study/public/turn-study.js';
+import {cards,cardText} from '../app/data/public/poker.js';
+import {solveTurn} from '../app/data/solver-turn.js';
 
 class Node{
   constructor(tag){
@@ -57,7 +57,7 @@ test('joint Study keeps dirty applied context explicit and ignores superseded so
 });
 
 test('joint history restore waits for the destination draft and rejects a late response after new edits',async()=>{
-  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const js=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const src=js.slice(js.indexOf('async function restoreStudyOrigin('),js.indexOf("$('#settingsBtn').onclick="));
   const makeRestore=new Function('turnStudy','study','api','page',`
     let navEpoch=0; const preset={};const $=()=>preset;

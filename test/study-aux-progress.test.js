@@ -1,8 +1,9 @@
 import {expect,test} from 'bun:test';
-import {solve} from '../src/solver.js';
+import {solve} from '../app/data/solver.js';
+import {routeHref} from '../app/ui/public/navigation.tsx';
 
-const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
-const block=source.slice(source.indexOf('const planKey='),source.indexOf('function syncStudySection('));
+const source=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
+const block=source.slice(source.indexOf('const planKey='),source.indexOf('function syncStudySection()'));
 class Node {
   constructor(tag,text='',className=''){this.tag=tag;this.text=text??'';this.className=className;this.attrs={};this.children=[];this.dataset={};this.isConnected=true;}
   set textContent(v){this.text=v;this.children=[];}
@@ -27,8 +28,8 @@ function mount(initial={},deps={}){
   const btn=(text,onclick)=>Object.assign(e('button',text),{onclick});
   const flex=(c,...nodes)=>{const el=e('div',null,c);el.append(...nodes);return el;};
   const aria=(el,v)=>el.setAttribute('aria-pressed',String(v));
-  const methods=new Function('localStorage','e','flex','btn','aria','get','cardRow',...Object.keys(deps),block+'return {renderLocalPlans,renderLocalSpot};')(
-    localStorage,e,flex,btn,aria,k=>JSON.parse(localStorage.getItem(k)??'[]'),cards=>e('cards',cards.join(' ')),...Object.values(deps),
+  const methods=new Function('localStorage','e','flex','btn','aria','get','cardRow','routeHref',...Object.keys(deps),block+'return {renderLocalPlans,renderLocalSpot};')(
+    localStorage,e,flex,btn,aria,k=>JSON.parse(localStorage.getItem(k)??'[]'),cards=>e('cards',cards.join(' ')),routeHref,...Object.values(deps),
   );
   return {storage,localStorage,e,...methods};
 }

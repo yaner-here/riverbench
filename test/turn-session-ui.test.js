@@ -1,20 +1,6 @@
 import {test,expect} from 'bun:test';
-import {solveTurn} from '../src/solver-turn.js';
-import {pathToFileURL} from 'node:url';
-import {mkdtemp,rm} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-
-const dir=await mkdtemp(join(tmpdir(),'rw-turn-session-ui-'));
-let mountTurnSession;
-try{
-  for(const name of ['turn-session-engine.js','turn-session-ui.js']){
-    const path=join(dir,name);
-    const source=await Bun.file(new URL('../public/'+name,import.meta.url)).text();
-    await Bun.write(path,source.replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href)).replace("'/turn-session-engine.js'","'./turn-session-engine.js'"));
-  }
-  ({mountTurnSession}=await import(join(dir,'turn-session-ui.js')));
-}finally{await rm(dir,{force:true,recursive:true});}
+import {solveTurn} from '../app/data/solver-turn.js';
+import {mountTurnSession} from '../app/actions/practice/public/turn-session-ui.js';
 
 class FakeNode{
   constructor(tag){this.tag=tag;this.children=[];this.attrs={};this.dataset={};this.text='';}
@@ -131,7 +117,7 @@ test('a connected workout saves each answered decision before settlement without
     expect(root.textContent).toContain('下一手');
     // Remix/legacy bootstrap routes share the same resumed-session predicate,
     // including the Play landing, rather than requiring a pending decision.
-    const bootstrap=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+    const bootstrap=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
     expect(bootstrap).toContain("const canReturn=live.hasSession()&&sub!=='connected'");
     expect(bootstrap).toContain("$('#practiceTools').hidden=sub==='play'&&!canReturn");
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}

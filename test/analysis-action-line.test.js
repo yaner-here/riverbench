@@ -1,10 +1,10 @@
 import {expect,test} from 'bun:test';
-import {parseHistory} from '../src/history.js';
-import {analyzerSample} from '../src/analyzer.js';
+import {parseHistory} from '../app/data/public/history.js';
+import {analyzerSample} from '../app/data/analyzer.js';
 import {
   analysisActionLineChoices,describeAnalysisFilters,matchAnalysisHands,
   createAnalysisStats,readSharedAnalysisFilters,sharedAnalysisFilters,renderAnalysisActionLineOptions,
-} from '../app/client/analyze/analysis-stats.js';
+} from '../app/actions/analyze/public/analysis-stats.js';
 
 const ids=hands=>hands.map(h=>h.id);
 const match=(hands,filters)=>ids(matchAnalysisHands(hands,filters,()=>[]));
@@ -68,7 +68,7 @@ test('Hands workspace and legacy document both expose one labeled exact sequence
   const {router}=await import('../app/router.ts');
   const res=await router.fetch(new Request('http://127.0.0.1/analyze/hands'));
   expect(res.status).toBe(200);
-  for(const html of [await res.text(),await Bun.file(new URL('../public/index.html',import.meta.url)).text()]){
+  for(const html of [await res.text()]){
     expect(html).toContain('英雄行动线（精确）');
     for(const id of ['analysisPreflopLine','analysisFlopLine','analysisTurnLine','analysisRiverLine']){
       expect(html.match(new RegExp('id="'+id+'"','g'))).toHaveLength(1);

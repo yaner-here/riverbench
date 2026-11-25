@@ -1,9 +1,9 @@
 import {expect,test} from 'bun:test';
-import {applyStudyActionRailKeys,studyActionRailKeysChange,studyActionRailKeysTarget,studyActionRailKeysKey} from '../app/client/settings-hotkeys.ts';
-import {bindStudyActionRailKeys,replaceStudyRail,syncStudyActionRailTabStop} from '../app/client/study/tree-study.ts';
+import {applyStudyActionRailKeys,studyActionRailKeysChange,studyActionRailKeysTarget,studyActionRailKeysKey} from '../app/ui/public/settings-hotkeys.ts';
+import {bindStudyActionRailKeys,replaceStudyRail,syncStudyActionRailTabStop} from '../app/actions/study/public/tree-study.ts';
 
 async function railHarness(street){
-  const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const source=await Bun.file(new URL('../app/actions/public/workbench.js',import.meta.url)).text();
   const rail=source.slice(source.indexOf('const roles='),source.indexOf('function freqBar('));
   const container=new Map();
   const $=id=>{if(!container.has(id))container.set(id,{});return container.get(id);};

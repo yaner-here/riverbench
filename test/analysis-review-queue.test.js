@@ -1,5 +1,5 @@
 import {expect,test} from 'bun:test';
-import {analysisFilterDefaults,analysisGroupHands,createAnalysisReviewQueue,matchAnalysisHands,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats} from '../app/client/analyze/analysis-stats.js';
+import {analysisFilterDefaults,analysisGroupHands,createAnalysisReviewQueue,matchAnalysisHands,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats} from '../app/actions/analyze/public/analysis-stats.js';
 
 test('marked Hands refine the current cohort, preserve other markers, and never survive a replacement',()=>{
   const hands=[['overlap','IP','call'],['group-excluded','OOP','call'],['filter-excluded','IP','fold'],['not-marked','IP','call']]

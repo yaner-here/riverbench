@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {
   analysisFilterDefaults,createAnalysisStats,matchAnalysisHands,
   readSharedAnalysisFilters,sharedAnalysisFilters,
-} from '../app/client/analyze/analysis-stats.js';
+} from '../app/actions/analyze/public/analysis-stats.js';
 
 test('sharing a saved filter exports only generic conditions, never hand/card selectors or preset name',()=>{
   let saved=null;

@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {changeBoardCard,mountStudyBoardPicker} from '../app/client/study/board-picker.ts';
+import {changeBoardCard,mountStudyBoardPicker} from '../app/actions/study/public/board-picker.ts';
 
 test('the board picker only appends contiguous slots; editing keeps street order',()=>{
   const flop=['As','Kd','7c'];
