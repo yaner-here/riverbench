@@ -1,0 +1,311 @@
+/** @jsxImportSource remix/component */
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
+import { createAppRouter, router } from '../app/router.ts'
+import { DEFAULT_GAME_MODES, STUDY_PLANS, getStudyPlanBySlug } from '../app/actions/study/public/study-gmf.ts'
+import {
+  DEFAULT_OFFLINE_SPOT,
+  buildActionRailNodes,
+  buildMatrixGradient,
+  buildPracticeTrainerHref,
+  defaultGmfFilters,
+  filterGameModes,
+  normalizeBrowserSolve,
+  normalizeRangeTextForCfr,
+  normalizeSpotSolution,
+  parseStudySearchParams,
+} from '../app/actions/study/public/study-types.ts'
+
+describe('Study Solution Browser, GMF, Reports, PLO, Plans, Coaching & WEEKLY_PRACTICE UI', () => {
+  test('SSR renders /solutions, /solutions/plo, /study-plans/*, /coaching/previous, /weekly-practice and /play cleanly', async () => {
+    const routesToCheck: Array<[string, string[]]> = [
+      [
+        '/solutions?strategy_view=strategy',
+        [
+          'rw-spot-bar',
+          'rw-action-rail',
+          'rw-matrix-13x13',
+          'rw-felt-box',
+          'data-tst="floating_gmf_selector"',
+          'data-tst="gmf_selector_opener"',
+          'data-tst="gmf_selector_try_plo"',
+          'data-tst="shrtbtn_practice_spot"',
+          'data-tst="hsboard_btn_prefill_ai"',
+          'data-tst="tab_strategy"',
+          'data-tst="tab_range"',
+          'data-tst="tab_breakdown"',
+          'data-tst="tab_reports"',
+          'data-tst="tab_hands"',
+          'data-tst="tab_summary"',
+          'data-tst="tab_filters"',
+          'data-tst="tab_blockers"',
+          'data-tst="tab_poker_table"',
+        ],
+      ],
+      ['/solutions?strategy_view=reports', ['报告：翻牌聚合分析', '全部翻牌', '子集 25', '彩虹面']],
+      ['/solutions/plo', ['PLO4', 'PLO5', 'PLO4Cash6m500zSimpleAI', 'AAxx (Double Suited)']],
+      [
+        '/study-plans/dashboard',
+        [
+          '现金桌范围练习',
+          'MTT Fundamentals',
+          'PKO Study Plan',
+          'Spin &amp; Go Study Plan',
+          '/study-plans/plan/cash_range_practice',
+          '',
+        ],
+      ],
+      [
+        '/study-plans/plan/cash_range_practice',
+        ['现金桌范围练习', '返回学习计划总览', '阅读翻前范围矩阵'],
+      ],
+      ['/study-plans/plan/pko_study_plan', ['PKO Study Plan', 'Converting Bounties into Starting-Stack BB']],
+      [
+        '/coaching/previous',
+        [
+          'data-tst="coaching-featured-player"',
+          'data-tst="coaching-filter-bar"',
+          'data-tst="coaching-coaches-marquee"',
+          '复盘一个本地范围',
+          '',
+        ],
+      ],
+      [
+        '/weekly-practice',
+        [
+          '从按钮位练习首次行动',
+          'data-tst="weekly-practice-tasks"',
+          'data-tst="weekly-practice-task-study-link"',
+          'data-tst="weekly-practice-task-drill-link"',
+          '',
+        ],
+      ],
+      ['/play', ['本地扑克练习', '进入 GTO 训练器', '打开手牌复盘']],
+    ]
+
+    for (const [path, tokens] of routesToCheck) {
+      const res = await router.fetch(new Request(`http://127.0.0.1${path}`))
+      expect(res.status).toBe(200)
+      const html = await res.text()
+      for (const tok of tokens) {
+        expect(html).toContain(tok)
+      }
+    }
+  })
+
+  test('Study client modules make zero /api/solve* calls and contain no paywall locks', async () => {
+    for (const rel of [
+      '../app/actions/study/public/study-view.tsx',
+      '../app/actions/study/public/study-types.ts',
+      '../app/actions/study/public/study-gmf.ts',
+    ]) {
+      const src = await Bun.file(new URL(rel, import.meta.url)).text()
+      expect(src).not.toMatch(/\/api\/solve/)
+      expect(src).not.toMatch(/routes\.api\.solve/)
+      expect(src).not.toContain('升级为高级版')
+      expect(src).not.toContain('breakdown_table_upgrade_btn')
+    }
+  })
+
+  test('parseStudySearchParams & buildPracticeTrainerHref preserve Workbench query parameters', () => {
+    const parsed = parseStudySearchParams(
+      '?strategy_view=reports&gametype=Cash6mGeneral_6mNL50R50&depth=100&board=AsKd7c&preflop_actions=F-F-F-R2.5-F-C&flop_actions=X&history_spot=1',
+    )
+    expect(parsed.tab).toBe('reports')
+    expect(parsed.gametype).toBe('Cash6mGeneral_6mNL50R50')
+    expect(parsed.depth).toBe('100')
+    expect(parsed.board).toBe('AsKd7c')
+    expect(parsed.flopActions).toBe('X')
+    expect(parsed.historySpot).toBe(1)
+
+    const aiParsed = parseStudySearchParams(
+      '?solution_type=custom&dialogs=create-custom-solution',
+    )
+    expect(aiParsed.tab).toBe('custom')
+    expect(aiParsed.openCreateDialog).toBe(true)
+
+    const trainerUrl = buildPracticeTrainerHref({
+      gametype: 'Cash6mGeneral_6mNL25R25',
+      depth: '30',
+      board: 'Ts7h3s',
+      preflopActions: 'F-F-R2.5-F-F-R7-C',
+      historySpot: 0,
+      actorPos: 'CO',
+      villainPos: 'BB',
+    })
+    expect(trainerUrl).toContain('/practice/trainer?')
+    expect(trainerUrl).toContain('fh_start_spot=custom_spot')
+    expect(trainerUrl).toContain('gametype=Cash6mGeneral_6mNL25R25')
+    expect(trainerUrl).toContain('board=Ts7h3s')
+    expect(trainerUrl).toContain('preflop_actions=F-F-R2.5-F-F-R7-C')
+  })
+
+  test('filterGameModes filters GMF catalog accurately across Format, Type, Players, Stack, Style, Search & Starred', () => {
+    const starred = new Set(['Cash6mGeneral_6mNL25R25'])
+    expect(
+      filterGameModes(DEFAULT_GAME_MODES, { ...defaultGmfFilters(), format: 'Mtt' }, '', starred, false).map(
+        (m) => m.id,
+      ),
+    ).toEqual(['Mtt8mClassic_Ante40', 'Mtt8mPko_Pko40'])
+
+    expect(
+      filterGameModes(
+        DEFAULT_GAME_MODES,
+        { ...defaultGmfFilters(), format: 'Cash', stackBb: 30, preflopStyle: 'General' },
+        'NL25',
+        starred,
+        true,
+      ).map((m) => m.id),
+    ).toEqual(['Cash6mGeneral_6mNL25R25'])
+
+    expect(
+      filterGameModes(DEFAULT_GAME_MODES, { ...defaultGmfFilters(), players: 9 }, '', starred, false).map(
+        (m) => m.id,
+      ),
+    ).toEqual(['Cash9mAnte_9mNL100R100'])
+  })
+
+  test('buildActionRailNodes, buildMatrixGradient & normalizeBrowserSolve support Web Worker CFR + Nodelocking', () => {
+    const rail = buildActionRailNodes(DEFAULT_OFFLINE_SPOT)
+    expect(rail.preflopSteps.map((s) => s.pos)).toEqual(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB', 'CO'])
+    expect(rail.flopSteps.length).toBe(1)
+    expect(rail.flopSteps[0]?.options.map((o) => o.code)).toEqual(['X', 'B33', 'B75', 'B125'])
+
+    const grad = buildMatrixGradient(
+      { X: 0.5, B33: 0.3, B75: 0.2, B125: 0 },
+      DEFAULT_OFFLINE_SPOT.actions,
+    )
+    expect(grad).toContain('linear-gradient(90deg')
+    expect(grad).toContain('var(--clr-X)')
+    expect(grad).toContain('var(--clr-R1)')
+
+    const solved = solveCustomSpotInBrowser({
+      board: 'Ts7h3sJh',
+      pot: 14.5,
+      stack: 23,
+      oopRange: normalizeRangeTextForCfr('AA,KK,QQ,AKs,QJs'),
+      ipRange: normalizeRangeTextForCfr('JJ+,AQs+,KQs,JTs'),
+      betSizes: [33, 75],
+      iterations: 120,
+      actor: 'OOP',
+      locks: [{ hand: 'AA', probs: { X: 0, B33: 1, B75: 0 } }],
+    })
+    const normalized = normalizeBrowserSolve(solved, {
+      gametype: 'Cash6mGeneral_6mNL25R25',
+      depth: '30',
+      preflopActions: 'F-F-R2.5-F-F-R7-C',
+      flopActions: 'X-B33-C',
+      turnActions: '',
+      riverActions: '',
+      historySpot: 3,
+    })
+    expect(normalized.solvedInBrowser).toBe(true)
+    expect(normalized.exactPrecomputed).toBe(false)
+    expect(normalized.street).toBe('turn')
+    expect(normalized.matrix.AA?.locked).toBe(true)
+    expect(normalized.matrix.AA?.probs.B33).toBeCloseTo(1, 3)
+  })
+
+  test('Study Plans slugs resolve cleanly', () => {
+    expect(STUDY_PLANS).toHaveLength(4)
+    expect(getStudyPlanBySlug('mtt_fundamentals').title).toBe('MTT Fundamentals')
+    expect(getStudyPlanBySlug('spin_and_go_study_plan').steps).toBe(23)
+  })
+
+  test('queries real 14MB GTO library via versionless solutions/game-modes endpoints and isolates saved spots CRUD', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rw-study-v4-'))
+    const wbPath = join(dir, 'wb.sqlite')
+    const gtoPath = join(import.meta.dir, '../data/gto-library.sqlite')
+    const storage = createDrizzleStorageContext({
+      workbenchDbPath: wbPath,
+      gtoDbPath: gtoPath,
+      readonlyGto: true,
+      seedDefaults: true,
+    })
+    const app = createAppRouter({ storage })
+    try {
+      const modesRes = await (await app.fetch(new Request('http://127.0.0.1/game-modes/'))).json()
+      expect(modesRes.results.length).toBeGreaterThanOrEqual(12)
+
+      const spotRes = await (
+        await app.fetch(
+          new Request(
+            'http://127.0.0.1/solutions/spot-solution/?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-R2.5-F-F-R7-C&board=Ts7h3s&history_spot=0',
+          ),
+        )
+      ).json()
+      expect(spotRes.found).toBe(true)
+      expect(spotRes.precomputed).toBe(true)
+      expect(spotRes.fallbackToClientSolver).toBe(false)
+      const norm = normalizeSpotSolution(spotRes.spot)
+      expect(Object.keys(norm.matrix)).toHaveLength(169)
+
+      // Custom turn card outside precomputed library signals Web Worker CFR fallback
+      const missRes = await (
+        await app.fetch(
+          new Request(
+            'http://127.0.0.1/solutions/spot-solution/?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-R2.5-F-F-R7-C&board=Ts7h3s2d&history_spot=3',
+          ),
+        )
+      ).json()
+      expect(missRes.found).toBe(false)
+      expect(missRes.fallbackToClientSolver).toBe(true)
+
+      // Aggregated reports returns 85 flops and supports texture filters
+      const repAll = await (
+        await app.fetch(
+          new Request(
+            'http://127.0.0.1/solutions/aggregated-reports/?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&subset=85',
+          ),
+        )
+      ).json()
+      expect(repAll.total).toBe(85)
+
+      const repSub25 = await (
+        await app.fetch(
+          new Request(
+            'http://127.0.0.1/solutions/aggregated-reports/?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&subset=25&suitClass=rainbow',
+          ),
+        )
+      ).json()
+      expect(repSub25.total).toBeGreaterThan(0)
+      expect(repSub25.total).toBeLessThan(25)
+
+      // Saved Spots create, list & delete
+      const createRes = await app.fetch(
+        new Request('http://127.0.0.1/solutions/saved-spots/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: 'CO vs BB Ts7h3s',
+            gametype: 'Cash6mGeneral_6mNL25R25',
+            depth: '30',
+            urlQuery: 'board=Ts7h3s',
+            configJson: '{"board":"Ts7h3s"}',
+            starred: true,
+          }),
+        }),
+      )
+      expect(createRes.status).toBe(201)
+      const created = await createRes.json()
+      const listRes = await (
+        await app.fetch(new Request('http://127.0.0.1/solutions/saved-spots/'))
+      ).json()
+      expect(listRes.results.some((s: any) => s.id === created.id)).toBe(true)
+
+      const delRes = await app.fetch(
+        new Request(`http://127.0.0.1/solutions/saved-spots/${created.id}/`, { method: 'DELETE' }),
+      )
+      expect(delRes.status).toBe(200)
+    } finally {
+      storage.close()
+      Bun.gc(true)
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
+  })
+})
