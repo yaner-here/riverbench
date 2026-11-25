@@ -740,13 +740,16 @@ export function practiceMultiRangeContext(node,solution){
     currentPot:origin.config.pot+node.invested.reduce((sum,amount)=>sum+amount,0),
     key:JSON.stringify(['multi-range-v1',origin,labels,rows])};
 }
+function validMultiRangeMix(mix,count){
+  return Array.isArray(mix)&&mix.length===count&&Array.from(mix).every(v=>Number.isInteger(v)&&v>=0&&v<=100)&&mix.reduce((a,b)=>a+b,0)===100;
+}
 export function multiRangeComparison(context,edits){
   const {labels,rows,total}=context, count=labels.length;
   const user=Array(count).fill(0),reference=Array(count).fill(0);
   let weight=0,loss=0,filled=0;
   for(const row of rows){
     const mix=edits[row.combo];
-    if(!Array.isArray(mix)||mix.length!==count||mix.some(v=>!Number.isInteger(v)||v<0||v>100)||mix.reduce((a,b)=>a+b,0)!==100)continue;
+    if(!validMultiRangeMix(mix,count))continue;
     filled++;weight+=row.reach;
     for(let i=0;i<count;i++){
       const p=mix[i]/100;
@@ -756,6 +759,16 @@ export function multiRangeComparison(context,edits){
   }
   return {filled,coverage:total?weight/total:0,distance:weight?loss/weight:null,
     user:weight?user.map(p=>p/weight):null,reference:weight?reference.map(p=>p/weight):null};
+}
+export function multiRangeDraftCsv({rows,labels},edits){
+  const csvField=text=>'"'+(/^\s*[=+@-]|^[\t\r\n]/.test(text)?"'":'')+text.replaceAll('"','""')+'"';
+  const lines=[];
+  for(const {combo} of rows){
+    const mix=edits[combo];
+    if(!validMultiRangeMix(mix,labels.length))continue;
+    for(let i=0;i<labels.length;i++)lines.push([csvField(combo),csvField(labels[i]),mix[i]].join(','));
+  }
+  return lines.length?'\uFEFFcombo,action,frequency_percent\r\n'+lines.join('\r\n')+'\r\n':'';
 }
 export function practiceOptions(node,hand){
   return node.actions.map((label,i)=>({label,...(node.treeActions?.[i]??{}),frequency:hand.frequencies?.[i]??(i?hand.p:1-hand.p),value:hand.ev?.[i]??null}));
@@ -2639,6 +2652,20 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     const changed=rangeSubmitted&&edited!==rangeSubmitted.edits;
     const summary=cmp.filled+'/'+rows.length+' 个组合 · 到达覆盖 '+pct(cmp.coverage);
     result.append(e('h3','当前练习进度'),e('p',summary,'rw-p-fact'));
+    const exportStatus=e('p',null,'rw-p-note');exportStatus.setAttribute('role','status');
+    const exportDraft=btn('下载练习草稿 CSV',()=>{
+      const csv=multiRangeDraftCsv(context,edited);
+      if(!csv)return;
+      let url;
+      try{
+        url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+        const a=e('a');a.href=url;a.download='river-workbench-range-draft.csv';a.click();
+        exportStatus.textContent='已生成 '+cmp.filled+' 个组合、'+(cmp.filled*labels.length)+' 条动作频率。';
+      }catch{exportStatus.textContent='无法生成下载，请重试；草稿仍保留。';}
+      finally{if(url)setTimeout(()=>URL.revokeObjectURL(url),500);}
+    });
+    exportDraft.disabled=!cmp.filled;exportDraft.setAttribute('data-range-focus','multi-export');
+    result.append(exportDraft,e('p','仅导出当前草稿已应用的组合与各动作频率（含 0%）。不含参考答案、到达权重或牌面。草稿不等于上次提交。','rw-p-note'),exportStatus);
     const submit=btn(rangeSubmitted?'重新提交并对照':'提交并对照',()=>{
       if(!cmp.filled||(rangeSubmitted&&!changed))return;
       rangeSubmitted={comparison:cmp,edits:edited};refresh('multi-assessed');

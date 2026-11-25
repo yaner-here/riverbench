@@ -11,11 +11,11 @@ import {join} from 'node:path';
 const source=(await Bun.file(new URL('../app/client/practice/practice.js',import.meta.url)).text())
   .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href));
 const temp=await mkdtemp(join(tmpdir(),'river-workbench-practice-'));
-let practiceMultiRangeContext,multiRangeComparison,prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
+let practiceMultiRangeContext,multiRangeComparison,multiRangeDraftCsv,prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
 try {
   const moduleFile=join(temp,'practice.mjs');
   await Bun.write(moduleFile,source);
-  ({practiceMultiRangeContext,multiRangeComparison,prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
+  ({practiceMultiRangeContext,multiRangeComparison,multiRangeDraftCsv,prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
 }
@@ -2674,4 +2674,53 @@ test('multi-action batch fills only unused exact combos in its category and is a
     expect(byLabel('过牌 频率（%）').value).toBe('20');
     expect(byLabel('下注 6 频率（%）').value).toBe('10');
   }finally{globalThis.document=doc;globalThis.localStorage=storage;}
+});
+
+test('multi-action draft CSV contains only valid current combinations and spreadsheet-safe fields',()=>{
+  const context={rows:[{combo:'AhKh'},{combo:'QsJs'},{combo:'JcTc'}],labels:['Check','  =1+2','Bet "large", 14']};
+  expect(multiRangeDraftCsv(context,{'AdKd':[0,0,100],'QsJs':[50,50,50],'JcTc':[,0,100]})).toBe('');
+  expect(multiRangeDraftCsv(context,{'AhKh':[0,50,50]})).toBe(
+    '\uFEFFcombo,action,frequency_percent\r\n"AhKh","Check",0\r\n"AhKh","\'  =1+2",50\r\n"AhKh","Bet ""large"", 14",50\r\n');
+});
+
+test('multi-action CSV download works before grading and follows edits without changing the submitted score',async()=>{
+  const doc=globalThis.document,storage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  const create=URL.createObjectURL,revoke=URL.revokeObjectURL;
+  let output,filename,reject=false;
+  URL.createObjectURL=blob=>{if(reject)throw Error('Unavailable');output=blob;return 'blob:test-multi-range';};
+  URL.revokeObjectURL=()=>{};
+  globalThis.document={head,createElement:t=>{
+    const node=new Node(t);
+    if(t==='a')node.click=()=>{filename=node.download;};
+    return node;
+  },querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('No persistence');}};
+  try{
+    const solution=solveTree(rangeTreeCfg),node=solution.nodes.find(n=>n.id===solution.root);
+    const ui=mountPractice(root,{getStudy:()=>({mode:'tree'}),api:()=>{throw Error('No new solver requests');}});
+    const byLabel=label=>find(root,n=>n.attrs['aria-label']===label);
+    const edit=(name,value)=>{const x=byLabel(name+' 频率（%）');x.value=value;x.oninput();};
+    const button='下载练习草稿 CSV';
+    ui.fromTreeRange({node,solution});
+    expect(find(root,n=>n.tag==='button'&&n.textContent===button).disabled).toBe(true);
+    const pick=byLabel('选择具体组合');
+    pick.value=pick.children.find(n=>n.textContent.includes('A♥K♥')).value;
+    pick.onchange();
+    edit('下注 6','50');press(root,'应用到当前组合');
+    edit('下注 6','40');press(root,button); // do not leak or apply the uncommitted field
+    expect(filename).toBe('river-workbench-range-draft.csv');
+    expect(await output.text()).toBe('combo,action,frequency_percent\r\n"AhKh","过牌",0\r\n"AhKh","下注 6",50\r\n"AhKh","下注 14",50\r\n');
+    expect(root.textContent).toContain('1 个组合、3 条动作频率');
+    expect(root.textContent).not.toContain('提交加权均值');
+    press(root,'提交并对照');edit('下注 6','60');press(root,'应用到当前组合');
+    expect(row(root,'下注 6').children[1].text).toBe('50.0%');
+    press(root,button);
+    expect(await output.text()).toContain('"AhKh","下注 6",60');
+    expect(row(root,'下注 6').children[1].text).toBe('50.0%');
+    reject=true;press(root,button);
+    expect(root.textContent).toContain('无法生成下载，请重试；草稿仍保留。');
+    expect(byLabel('下注 6 频率（%）').value).toBe('60');
+  }finally{
+    globalThis.document=doc;globalThis.localStorage=storage;URL.createObjectURL=create;URL.revokeObjectURL=revoke;
+  }
 });
