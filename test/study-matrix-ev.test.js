@@ -8,7 +8,7 @@ import {turnPosterior} from '../src/turn-posterior.js';
 import {solveTree} from '../src/solver-tree.js';
 import {cards,cardText,grid} from '../src/poker.js';
 import {mountTurnStudy} from '../app/client/study/turn-study.js';
-import {classicComboActions,replaceStudyRail,enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy} from '../app/client/study/tree-study.ts';
+import {classicComboActions,replaceStudyRail,enableMatrixKeyboard,aggregateClasses,matrixPolicyEV,matrixActionEV,showMatrixActionEV,mountTreeStudy,treeRangeExport} from '../app/client/study/tree-study.ts';
 
 const dir=await mkdtemp(join(tmpdir(),'rw-study-matrix-'));
 let sampledSessionPosterior;
@@ -135,6 +135,54 @@ test('river Study keeps selected combo and non-root action path when toggling EV
   expect(named(root,'练习当前节点').disabled).toBe(true);
   named(root,'练习当前节点').onclick();
   expect(practice).toBeNull();
+}));
+
+test('tree export excludes blocked, missing, invalid and zero combinations while preserving action mass',()=>{
+  const board='As Kd 7c 4h 2s', node={actor:0,actions:[{},{}]}, poker={cards,cardText,grid};
+  const rows=[
+    {combo:'AhKh',reach:.4,frequencies:[.25,.75]},
+    {combo:'QsJs',reach:.2,frequencies:[1,0]},
+    {combo:'QhJh',reach:.3,frequencies:[1]},
+    {combo:'KsJs',reach:.8,frequencies:[0,1.1]},
+    {combo:'AsQs',reach:.4,frequencies:[.25,.75]},
+    {combo:'Th9s',reach:2,frequencies:[.75,.25]},
+  ];
+  expect(treeRangeExport(node,rows,board,poker,1)).toEqual({text:'AhKh:0.3',count:1});
+  expect(treeRangeExport(node,rows,board,poker,null).count).toBe(4);
+  expect(treeRangeExport({...node,actor:null},rows,board,poker,1).count).toBe(0);
+  expect(treeRangeExport(node,rows,'?',poker,null).count).toBe(0);
+  expect(treeRangeExport(node,rows,board,poker,2).count).toBe(0);
+});
+
+test('river tree export respects selected class, actor and action even after changing nodes or drafting a board',()=>withDOM(async root=>{
+  const poker={cards,cardText,grid};
+  let solution;
+  mountTreeStudy(root,{poker,api:async(_,cfg)=>solution=solveTree({...cfg,oop:'AhKh QsJs',ip:'AcKc 4s4d',iterations:20})});
+  const form=first(root,n=>n.tag==='form');
+  await form.onsubmit({preventDefault(){}});
+  const range=()=>first(root,n=>n.attrs['aria-label']==='多尺寸精确组合范围文本');
+  const selector=()=>first(root,n=>n.attrs['aria-label']==='多尺寸范围导出动作');
+  const panel=()=>first(root,n=>n.className==='rwt-range-export rwt-pad');
+  const inputFor=(id)=>first(root,n=>n.title==='进入 '+id);
+  expect(range().value).toContain('QsJs:');
+  expect(range().value).not.toContain('AcKc:');
+  cell(root,'AKs').onclick();
+  expect(range().value).toBe('AhKh:'+Number(solution.nodes[0].hands.find(h=>h.combo==='AhKh').reach.toPrecision(12)));
+  selector().value='1';selector().onchange();
+  const original=solution.nodes[0].hands.find(h=>h.combo==='AhKh');
+  expect(Number(range().value.split(':')[1])).toBeCloseTo(original.reach*original.frequencies[1],10);
+  panel().open=true;panel().isConnected=true;panel().ontoggle();
+  named(root,'范围').onclick();
+  expect(panel().open).toBe(true);
+  expect(selector().value).toBe('1');
+  form.elements.board.value='Ah Kd 7c 4h 2s';form.oninput();
+  expect(panel().textContent).toContain('上次已求解配置（不使用草稿）');
+  expect(range().value).toContain('AhKh:');
+  inputFor('r.0').onclick();
+  expect(panel().open).toBe(false);
+  expect(selector().value).toBe('');
+  expect(range().value).toContain('AcKc:');
+  expect(range().value).not.toContain('QsJs:');
 }));
 
 test('joint Study keeps river card, actions and selected hand when toggling EV',()=>withDOM(async root=>{

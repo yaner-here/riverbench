@@ -1,3 +1,5 @@
+import {classicRangeExport,copyClassicRange} from './range-export.ts';
+
 type Poker = {
   cards: (text: string) => number[];
   cardText: (card: number) => string;
@@ -51,6 +53,9 @@ const css=`
 .rwt-card{background:#222a26;border:1px solid var(--edge);padding:5px;border-radius:4px;min-width:0}
 .rwt-card small{display:block;overflow:hidden;text-overflow:ellipsis;font-size:10px;color:var(--muted)}
 .rwt-solution{margin-top:8px}.rwt-scroll{max-height:480px;overflow:auto}.rwt-node-tab{margin:2px 0}
+.rwt-range-export{margin-top:9px}.rwt-range-export textarea{display:block;width:100%;min-width:0;box-sizing:border-box}
+.rwt-range-export summary{cursor:pointer}
+@media(max-width:520px){.rwt-range-export :is(summary,select,button){min-height:44px}}
 .rwt-empty{padding:18px 9px;color:var(--muted)}.rwt-legend{font-size:11px;margin:5px 0;color:var(--muted)}
 .rwt-main .cell{aspect-ratio:1.29}${matrixEVStyle}.rwt-color{color:var(--rwt-color);font-weight:700}
 @media(max-width:890px){.rwt-inputs{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -215,6 +220,18 @@ function decisionSummary(node:TreeNode,cfg:TreeConfig){
   return flex('summary-strip',e('b',node.title??role(node.actor)),e('span',node.id),e('span','当前底池 '+money(cfg.pot+(node.invested??[]).reduce((a,b)=>a+b,0))+' BB'),
     e('span','到达 '+pct(node.reach)),e('span','OOP / IP 投入 '+(node.invested??[]).map(money).join(' / ')+' BB'));
 }
+export function treeRangeExport(
+  node: TreeNode, hands: readonly TreeHand[], board: string, poker: Poker, action: number | null,
+) {
+  try{if(!isPlaying(node)||node.terminal||!node.actions?.length||poker.cards(board).length!==5)return {text:'',count:0};}
+  catch{return {text:'',count:0};}
+  if(action===null)return classicRangeExport(hands,board,poker);
+  if(!Number.isInteger(action)||action<0||action>=node.actions.length)return {text:'',count:0};
+  return classicRangeExport(hands.flatMap(h=>{
+    const f=h.frequencies?.[action];
+    return finite(f)&&f>0&&f<=1&&finite(h.reach)&&h.reach>0&&h.reach<=1?[{...h,reach:h.reach*f}]:[];
+  }),board,poker);
+}
 export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}:TreeOptions){
   const {cards,grid}=poker;
   if(!document.querySelector('#rw-tree-style')){const tag=e('style',css);tag.id='rw-tree-style';document.head.append(tag);}
@@ -236,6 +253,8 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
   root.replaceChildren(form,status,rail,main);
   let sequence=0, revision=0, selected='r', tab='strategy', search='', pulled=false, dirty=false;
   let solution:TreeSolution|null=null, hand:string|null=null;
+  let exportOpen=false, exportAction:number|null=null;
+  const resetExport=()=>{exportOpen=false;exportAction=null;};
   const field=(name:string)=>form.elements.namedItem(name) as HTMLInputElement|HTMLTextAreaElement;
   function note(s:string,bad=false){status.textContent=s;status.classList.toggle('bad',bad);}
   function seedForm(defaults:boolean){
@@ -255,7 +274,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
     for(const k of ['lockNode','lockCombo','lockMix'])field(k).value='';
   }
   function clear(){
-    ++revision;++sequence;solution=null;selected='r';hand=null;search='';dirty=false;submit.disabled=false;note('配置尺寸、范围和牌面，再求解。');render();
+    ++revision;++sequence;solution=null;selected='r';hand=null;search='';resetExport();dirty=false;submit.disabled=false;note('配置尺寸、范围和牌面，再求解。');render();
   }
   form.oninput=()=>{++revision;if(!dirty){dirty=true;render();}if(solution)note('配置已修改；当前仍显示上一次已求解结果。');};
   form.onsubmit=async ev=>{
@@ -265,14 +284,14 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
       const data=await api('solve-tree',cfg);
       if(id!==sequence)return;
       if(!Array.isArray(data?.nodes)||!data.nodes.some(n=>n.id==='r'))throw Error('求解结果缺少根节点。');
-      ++revision;solution={...data,cfg:{...cfg,...data.cfg}};selected='r';hand=null;search='';
+      ++revision;solution={...data,cfg:{...cfg,...data.cfg}};selected='r';hand=null;search='';resetExport();
       note('求解完成 · '+data.nodes.length+' 个动作树节点 · '+(data.cacheHit?'SQLite 命中':'本地结果')+(dirty?' · 当前显示提交时的配置':''));
     }catch(err){if(id===sequence){dirty=true;note(err instanceof Error?err.message:'求解失败。',true);}}
     finally{if(id===sequence){submit.disabled=false;render();}}
   };
   function select(id:string){
     if(!solution?.nodes.some(x=>x.id===id))return;
-    ++revision;selected=id;hand=null;search='';render();
+    ++revision;selected=id;hand=null;search='';resetExport();render();
   }
   function applyLock(node:TreeNode,h:TreeHand){
     field('lockNode').value=node.id;field('lockCombo').value=h.combo;
@@ -346,6 +365,43 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
       table(['组合','到达',...actions.map(actionName),'操作'],slice.map(h=>[h.combo,pct(h.reach),...h.frequencies.map((p,i)=>pct(p)+' / '+bb(h.ev?.[i])),
         btn(h.locked?'已锁定 · 编辑':'锁定',()=>applyLock(node,h))])),
       e('p','每个动作格显示频率 / 条件 EV。未到达组合不用于频率矩阵；显示“—”表示模型没有可定义的条件值。','muted')));
+    const exportPanel=e('details',null,'rwt-range-export rwt-pad');
+    exportPanel.open=exportOpen;
+    exportPanel.ontoggle=()=>{if(exportPanel.isConnected)exportOpen=exportPanel.open;};
+    exportPanel.append(e('summary','导出多尺寸节点范围'));
+    const modes=e('select');modes.setAttribute('aria-label','多尺寸范围导出动作');
+    const option=(label:string,value:string)=>{const item=e('option',label); item.value=value;return item;};
+    modes.append(option('行动前范围',''),...actions.map((action,index)=>option(actionName(action),String(index))));
+    modes.value=exportAction===null?'':String(exportAction);
+    const scope=e('p',null,'muted'), help=e('p',null,'muted');
+    const output=e('textarea');output.readOnly=true;output.spellcheck=false;output.rows=4;
+    output.setAttribute('aria-label','多尺寸精确组合范围文本');
+    const feedback=e('p',null,'muted');feedback.setAttribute('role','status');
+    let exportRevision=0;
+    const copy=btn('复制多尺寸范围',async()=>{
+      let clipboard: Clipboard|undefined;
+      try{clipboard=globalThis.navigator?.clipboard;}catch{}
+      const request=++exportRevision, text=output.value;
+      const copied=await copyClassicRange(text,clipboard);
+      if(!exportPanel.isConnected||request!==exportRevision)return;
+      if(copied){feedback.textContent='已复制当前精确组合范围。';return;}
+      feedback.textContent='无法直接写入剪贴板，已选中文本，可按 Ctrl+C 或 Command+C 复制。';
+      output.focus();output.select();
+    });
+    const refreshExport=()=>{
+      ++exportRevision;
+      const result=treeRangeExport(node,rows,current.cfg.board,poker,exportAction);
+      output.value=result.text;output.hidden=!result.count;copy.disabled=!result.count;
+      feedback.textContent=result.count?'':'当前动作及筛选没有可导出的已知组合。';
+      const when=dirty||submit.disabled?'上次已求解配置（不使用草稿）':'已求解配置';
+      scope.textContent='本地 CFR · '+when+' · '+role(node.actor)+' · '+node.id+' · '+result.count+' 个精确组合。仅导出行动方，沿用牌型与组合筛选。';
+      help.textContent=(exportAction===null?'行动前的节点到达权重。':'所选动作的组合权重＝节点到达权重 × 该组合的动作频率。')+
+        ' 不重新归一化，不等于单独的动作频率。精确组合:权重。';
+    };
+    modes.onchange=()=>{exportAction=modes.value===''?null:Number(modes.value);refreshExport();};
+    exportPanel.append(modes,scope,help,output,copy,feedback);
+    refreshExport();
+    right.append(exportPanel);
     if(onPractice&&(node.reach??0)>0){
       const practice=btn('练习当前节点',()=>{if(!dirty&&!submit.disabled&&solution===current&&selected===node.id)onPractice({node,solution:current});});
       practice.disabled=dirty||submit.disabled;
@@ -364,7 +420,7 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker}
       for(const k of ['board','pot','stack','betSizes','raiseSizes','maxRaises','oop','ip','iterations'] as const)field(k).value=String(cfg[k]);
       for(const k of ['lockNode','lockCombo','lockMix'])field(k).value='';
       lockBox.open=false;
-      solution=data;selected=id;hand=null;search='';tab='strategy';
+      solution=data;selected=id;hand=null;search='';resetExport();tab='strategy';
       note('已恢复当时求解的多尺寸河牌节点 · '+id);
       render();return true;
     },

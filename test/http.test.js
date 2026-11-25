@@ -12,6 +12,13 @@ beforeAll(async()=>{
   if(out.exitCode!==0)throw Error(new TextDecoder().decode(out.stderr));
 });
 
+async function materializeRangeExport(app,tmp){
+  const response=await fetch(app.url+'/assets/app/client/study/range-export.ts');
+  expect(response.status).toBe(200);
+  expect(response.headers.get('content-type')).toContain('javascript');
+  await Bun.write(join(tmp,'range-export.ts'),await response.text());
+}
+
 async function start(db,legacy=false) {
   const p=Bun.spawn([process.execPath,legacy?'src/server.js':'app/server.tsx','--port','0'],{stdout:'pipe',stderr:'pipe',cwd:join(import.meta.dir,'..'),env:{...process.env,GTO_DB:db}});
   const reader=p.stdout.getReader();
@@ -250,6 +257,7 @@ test('multi-size river endpoint reports valid raise actions and reuses the same 
     expect(asset.headers.get('content-type')).toContain('javascript');
     const source=await asset.text();
     const moduleFile=join(tmp,'served-tree-study.mjs');
+    await materializeRangeExport(app,tmp);
     await Bun.write(moduleFile,source);
     const module=await import(moduleFile);
     expect(typeof module.mountTreeStudy).toBe('function');
@@ -319,6 +327,7 @@ test('real turn-river API ignores synthetic-deck overrides, preserves called chi
     // Execute the HTTP responses as a module graph. Keep their relative import
     // shape in the temporary directory, not a copied controller implementation.
     const treeFile=join(tmp,'tree-study.mjs'), turnFile=join(tmp,'turn-study.mjs');
+    await materializeRangeExport(app,tmp);
     await Bun.write(treeFile,await shared.text());
     await Bun.write(turnFile,emitted.replace(specifier,'./tree-study.mjs'));
     const exported=await import(turnFile);
