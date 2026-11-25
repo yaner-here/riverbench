@@ -17,7 +17,7 @@ const PRACTICE_STATS_CSS=`
 .rw-p-stats-summary{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:8px}
 .rw-p-stats-summary>section{min-width:0;padding:10px;border:1px solid var(--edge,#354344);border-radius:8px}
 .rw-p-stats-summary h3{margin:0 0 4px}
-.rw-p-stats-empty{min-height:200px;display:grid;place-items:center;text-align:center;padding:12px;border:1px dashed var(--edge,#354344);border-radius:8px}
+.rw-p-stats-empty,.rw-p-session-empty{min-height:200px;display:grid;align-content:center;justify-items:center;gap:6px;text-align:center;padding:12px;border:1px dashed var(--edge,#354344);border-radius:8px}.rw-p-stats-empty :is(h3,p),.rw-p-session-empty :is(h3,p){margin:0}.rw-p-empty-next{min-height:44px;max-width:100%;white-space:normal}
 .rw-p-stats-bar{display:inline-block;vertical-align:middle;height:7px;margin-left:4px;background:#87cda4;border-radius:3px;width:80px;max-width:35%;accent-color:#87cda4}
 @media(max-width:820px){.rw-p-stats-summary{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:570px){.rw-p-layout[data-practice-view=stats]>.rw-p-body{padding:9px}.rw-p-stats-head .rw-p-row,.rw-p-stats-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}.rw-p-stats-dates{grid-column:1/-1}.rw-p-stats-head :is(select,input,button){box-sizing:border-box;width:100%;min-width:0;min-height:44px;font-size:16px}.rw-p-stats-scroll-note{display:block}.rw-p-layout[data-practice-view=stats]>.rw-p-sidebar button{white-space:normal;overflow-wrap:anywhere}}
@@ -1051,8 +1051,12 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(next!=='hands'&&trainerReview){trainerReview=null;trainerReviewFocus=false;activeHand=null;activeDecision=0;}
     mode=next;render();
     if(next==='drill'&&trainerPresetFocus){
-      const target=trainerPresetFocus==='edit'?trainerPresetEditButton:trainerStartButton;
-      trainerPresetFocus=null;target?.focus?.();
+      const destination=trainerPresetFocus;trainerPresetFocus=null;
+      if(destination==='resume'&&question&&!busy){
+        if(question.choice)focusTrainerFeedback();else focusTrainerDecision();
+      }else{
+        const target=destination==='edit'?trainerPresetEditButton:trainerStartButton;target?.focus?.();
+      }
     }
     if(returnTrainer){trainerReviewButton?.focus?.({preventScroll:true});trainerReviewButton?.scrollIntoView?.({block:'nearest'});}
   }
@@ -1827,6 +1831,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     else if(studioHeading&&!presetDraft&&!drillImport)studioHeading.focus?.();
     if(preset)body.append(btn('不使用预设，跟随研究局面',leavePreset));
   }
+  function emptyTrainerLink(){
+    return btn(question?'继续决策训练':'前往决策训练',()=>{
+      trainerPresetFocus='resume';navigate('drill');
+    },'rw-p-empty-next');
+  }
   function renderSessions(){
     const title=e('h2','训练记录');title.tabIndex=-1;
     body.append(title,e('p','按本机训练轮次展开并回看决策；连贯训练会话在上方的独立历史中。','rw-p-note'));
@@ -1884,7 +1893,17 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       columns.append(...['日期','训练名称','决策数','CFR 总损失','CFR 平均损失'].map(label=>e('span',label)));
       list.append(columns);
     }
-    if(!rows.length)list.append(e('p',sessions.length?'当前筛选没有训练记录。':'还没有保存的决策训练记录。','rw-p-note'));
+    if(!rows.length){
+      const hasHistory=sessions.length>0, empty=e('div',null,'rw-p-session-empty');
+      empty.append(e('h3',hasHistory?'当前筛选没有训练记录':'还没有保存的决策训练记录'),
+        e('p',hasHistory?'清空条件后可查看同一批本地记录。':'回答一道本机练习题后，训练轮次和逐街决策会显示在这里。','rw-p-note'));
+      if(hasHistory)empty.append(btn('清空训练记录筛选',()=>{
+        sessionDate=sessionStreet=sessionScore='all';ratedOnly=false;sessionPage=0;render();
+        findControl('训练记录日期')?.focus?.();
+      },'rw-p-empty-next'));
+      else empty.append(emptyTrainerLink());
+      list.append(empty);
+    }
     const pageSize=10,pageCount=Math.max(1,Math.ceil(sorted.length/pageSize));
     if(sessionReturning){
       const index=sorted.findIndex(g=>g.rows.includes(sessionReturn));
@@ -1983,7 +2002,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       }
       status.textContent=`匹配 ${rounds} 轮 · ${records.length} 个决策。各街道或日期可分别包含同一轮。`;
       if(!records.length){
-        content.replaceChildren(e('p',sessions.length?'当前日期和街道没有匹配的决策。':'还没有本地决策训练记录。作答后可在这里查看表现。','rw-p-stats-empty'));
+        const hasHistory=sessions.length>0, empty=e('div',null,'rw-p-stats-empty');
+        empty.append(e('h3',hasHistory?'当前筛选没有统计结果':'还没有本地决策训练记录'),
+          e('p',hasHistory?'当前日期和街道没有匹配的决策。':'作答后可在这里查看各街道的本地训练表现。','rw-p-note'),
+          hasHistory?btn('清空统计筛选',()=>reset.onclick(),'rw-p-empty-next'):emptyTrainerLink());
+        content.replaceChildren(empty);
         return;
       }
       const reviewButtons=new Map(), byAction=new Map();
@@ -2162,7 +2185,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
             body.querySelector('[aria-label="搜索练习手牌"]')?.focus?.();
           }));
         }else if(!exactReview){
-          empty.append(e('p','回答一道本机练习题后，才会出现可回看的记录。','rw-p-note'),btn('前往决策训练',()=>navigate('drill')));
+          empty.append(e('p','回答一道本机练习题后，才会出现可回看的记录。','rw-p-note'),emptyTrainerLink());
         }
         list.append(empty);
         return;

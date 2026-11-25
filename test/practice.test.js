@@ -1167,7 +1167,7 @@ test('Sessions date filtering uses actual timestamps and distinguishes no histor
     const root=new Node('main');
     const mount=()=>mountPractice(root,{api:()=>{throw Error('Session lists must not call the solver');}});
     mount().open('sessions');
-    expect(root.textContent).toContain('还没有保存的决策训练记录。');
+    expect(root.textContent).toContain('还没有保存的决策训练记录');
     expect(find(root,n=>n.textContent==='导出 JSON'&&n.tag==='button').disabled).toBe(true);
     const past=new Date(Date.now()-10*86400000).toISOString();
     const recent=new Date(Date.now()-86400000).toISOString();
@@ -1180,7 +1180,7 @@ test('Sessions date filtering uses actual timestamps and distinguishes no histor
     expect(sessionRounds(root)).toHaveLength(1);
     expect(sessionRounds(root)[0].textContent).toContain('Ac Ks');
     set(root,'训练记录街道','flop');
-    expect(root.textContent).toContain('当前筛选没有训练记录。');
+    expect(root.textContent).toContain('当前筛选没有训练记录');
     expect(sessionRounds(root)).toHaveLength(0);
   }finally{
     globalThis.document=oldDoc;globalThis.localStorage=oldStorage;
@@ -1955,5 +1955,46 @@ test('Trainer retry restores the originating control after request failure and d
     fail=false;await press(root,'下一街：转牌');
     expect(button('过牌').focused).toBe(true);
     expect(requests.map(x=>x.street)).toEqual(['flop','flop','turn','turn']);
+  }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
+});
+
+test('empty Practice history takes a new player to explicit draw, or returns to the same unanswered decision',async()=>{
+  const previousDocument=globalThis.document,previousStorage=globalThis.localStorage,head=new Node('head');
+  const mem=new Map(),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  let requests=0;
+  const button=text=>find(root,n=>n.tag==='button'&&n.textContent===text);
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'flop'}),api:async(_mode,cfg)=>{
+      requests++;
+      return {cfg,nodes:[{id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{combo:'AhAc',reach:1,p:.2,ev:[2,5]}]}]};
+    }});
+    ui.fromStudy();
+    for(const mode of ['sessions','stats','hands']){
+      ui.open(mode);press(root,'前往决策训练');
+      expect(button('抽一题').focused).toBe(true);
+      expect(requests).toBe(0);
+    }
+    await press(root,'抽一题');
+    for(const mode of ['sessions','stats','hands']){
+      ui.open(mode);press(root,'继续决策训练');
+      expect(button('过牌').focused).toBe(true);
+      expect(requests).toBe(1);
+      expect(mem.has('rw-v02-drill-history')).toBe(false);
+    }
+    press(root,'过牌');
+    ui.open('sessions');
+    const field=label=>find(root,n=>n.attrs['aria-label']===label);
+    const select=(label,value)=>{const f=field(label);f.value=value;f.onchange();};
+    select('训练记录排序','decisions');select('训练记录街道','river');
+    expect(root.textContent).toContain('当前筛选没有训练记录');
+    press(root,'清空训练记录筛选');
+    expect(field('训练记录日期').focused).toBe(true);
+    expect(field('训练记录排序').value).toBe('decisions');
+    expect(root.textContent).toContain('筛选后 1 轮');
+    ui.open('stats');select('统计街道','river');press(root,'清空统计筛选');
+    expect(field('统计日期').focused).toBe(true);
+    expect(root.textContent).toContain('匹配 1 轮');
   }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
 });
