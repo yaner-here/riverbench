@@ -1,5 +1,5 @@
 import { assets } from './app/assets.ts'
-import { defaultSolveCache, router } from './app/router.ts'
+import { defaultSolveCache, defaultStorage, router } from './app/router.ts'
 
 const portArg = process.argv.indexOf('--port')
 const rawPort = (portArg >= 0 ? process.argv[portArg + 1] : undefined) ?? process.env.PORT ?? '3150'
@@ -11,7 +11,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port,
-  maxRequestBodySize: 2 * 1024 * 1024,
+  maxRequestBodySize: 16 * 1024 * 1024,
   fetch(request) {
     return router.fetch(request)
   },
@@ -31,6 +31,7 @@ async function shutdown() {
   await server.stop()
   await assets.close().catch(() => {})
   defaultSolveCache.close()
+  defaultStorage.close()
   process.exit(0)
 }
 

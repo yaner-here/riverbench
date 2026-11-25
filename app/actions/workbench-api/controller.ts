@@ -1,0 +1,801 @@
+import { createController } from 'remix/router'
+
+import { importMultiFormatHands } from '../../data/hand-history-importer.ts'
+import type { HandHistoryFilter } from '../../data/storage/interfaces.ts'
+import { toPublicUser } from '../../data/storage/drizzle/user-repo.ts'
+import { DEFAULT_DASHBOARD_TILES } from '../../data/storage/index.ts'
+import {
+  logoutCookie,
+  requireActorUser,
+  sessionCookie,
+  StorageKey,
+  AuthKey,
+} from '../../middleware/storage.ts'
+import type { AppContext } from '../../router.ts'
+import { routes } from '../../routes.ts'
+
+function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
+  return Response.json(body, {
+    status,
+    headers: { 'Cache-Control': 'no-store', ...headers },
+  })
+}
+
+async function readJsonOrForm(request: Request): Promise<{ isForm: boolean; data: Record<string, any> }> {
+  const ct = request.headers.get('content-type') ?? ''
+  if (ct.includes('application/x-www-form-urlencoded') || ct.includes('multipart/form-data')) {
+    const fd = await request.formData()
+    const out: Record<string, any> = {}
+    for (const [k, v] of fd.entries()) {
+      out[k] = v
+    }
+    return { isForm: true, data: out }
+  }
+  const parsed = await request.json().catch(() => null)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('需要有效 JSON 对象。')
+  }
+  return { isForm: false, data: parsed as Record<string, any> }
+}
+
+const AVAILABLE_HAND_COLUMNS = [
+  { key: 'playedAt', label: '日期', sortable: true, defaultVisible: true },
+  { key: 'format', label: '格式', sortable: false, defaultVisible: true },
+  { key: 'site', label: 'Site', sortable: false, defaultVisible: true },
+  { key: 'heroPos', label: '位置', sortable: false, defaultVisible: true },
+  { key: 'holeCards', label: '手牌', sortable: false, defaultVisible: true },
+  { key: 'board', label: '牌面', sortable: false, defaultVisible: true },
+  { key: 'potType', label: '底池类型', sortable: false, defaultVisible: true },
+  { key: 'preflop', label: '翻前', sortable: false, defaultVisible: true },
+  { key: 'flop', label: '翻牌', sortable: false, defaultVisible: true },
+  { key: 'turn', label: '转牌', sortable: false, defaultVisible: true },
+  { key: 'river', label: '河牌', sortable: false, defaultVisible: true },
+  { key: 'potBb', label: '底池 (bb)', sortable: true, defaultVisible: true },
+  { key: 'winLossBb', label: '盈亏 (bb)', sortable: true, defaultVisible: true },
+  { key: 'evLossBb', label: 'EV损失 (bb)', sortable: true, defaultVisible: true },
+  { key: 'evLossPct', label: 'EV损失%', sortable: true, defaultVisible: true },
+  { key: 'gtoResult', label: 'GTO 结果', sortable: false, defaultVisible: true },
+  { key: 'gtoScore', label: 'GTO 分数%', sortable: true, defaultVisible: true },
+  { key: 'freqDiffPct', label: '频率 差异%', sortable: true, defaultVisible: false },
+  { key: 'stakes', label: 'Stakes', sortable: false, defaultVisible: true },
+  { key: 'rake', label: 'Rake', sortable: false, defaultVisible: false },
+  { key: 'heroNickname', label: '昵称', sortable: false, defaultVisible: false },
+  { key: 'effStackBb', label: '有效筹码量(bb)', sortable: true, defaultVisible: true },
+  { key: 'playersCount', label: '玩家', sortable: false, defaultVisible: false },
+  { key: 'tag', label: '标签', sortable: false, defaultVisible: true },
+]
+
+export default createController(routes.workbenchApi, {
+  actions: {
+    async authLogin(context: AppContext) {
+      try {
+        const storage = context.get(StorageKey)
+        const { isForm, data } = await readJsonOrForm(context.request)
+        const email = String(data.email ?? '').trim().toLowerCase()
+        const password = String(data.password ?? '')
+        if (!email || !password) {
+          return json({ error: '请输入邮箱与密码。' }, 400)
+        }
+        const user = storage.users.findByEmail(email)
+        if (!user || !Bun.password.verifySync(password, user.passwordHash)) {
+          if (isForm) return Response.redirect(new URL('/login?error=invalid_credentials', context.url), 303)
+          return json({ error: '邮箱或密码错误。' }, 401)
+        }
+        const session = storage.users.createSession(user.id, 1000 * 60 * 60 * 24 * 30)
+        const headers = new Headers()
+        headers.append('Set-Cookie', await sessionCookie.serialize(session.id))
+        headers.append('Set-Cookie', await logoutCookie.serialize('', { maxAge: 0 }))
+        headers.set('Cache-Control', 'no-store')
+
+        if (isForm) {
+          headers.set('Location', '/')
+          return new Response(null, { status: 303, headers })
+        }
+        const settings = storage.settings.getSettings(user.id)
+        headers.set('Content-Type', 'application/json')
+        return new Response(JSON.stringify({ user: toPublicUser(user), settings }), {
+          status: 200,
+          headers,
+        })
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '登录失败。' }, 400)
+      }
+    },
+
+    async authRegister(context: AppContext) {
+      try {
+        const storage = context.get(StorageKey)
+        const { isForm, data } = await readJsonOrForm(context.request)
+        const email = String(data.email ?? '').trim().toLowerCase()
+        const displayName = String(data.displayName ?? email.split('@')[0] ?? 'Player').trim()
+        const password = String(data.password ?? '')
+        if (!email || !email.includes('@') || password.length < 6) {
+          return json({ error: '请输入有效邮箱且密码不少于 6 位。' }, 400)
+        }
+        if (storage.users.findByEmail(email)) {
+          return json({ error: '该邮箱已注册。' }, 409)
+        }
+        const created = storage.users.createUser({
+          email,
+          displayName,
+          passwordHash: Bun.password.hashSync(password),
+          role: 'premium',
+          subscriptionTier: 'elite',
+          monthlyHandLimit: 100000,
+        })
+        const settings = storage.settings.getSettings(created.id)
+        const session = storage.users.createSession(created.id, 1000 * 60 * 60 * 24 * 30)
+        const headers = new Headers()
+        headers.append('Set-Cookie', await sessionCookie.serialize(session.id))
+        headers.append('Set-Cookie', await logoutCookie.serialize('', { maxAge: 0 }))
+        headers.set('Cache-Control', 'no-store')
+
+        if (isForm) {
+          headers.set('Location', '/')
+          return new Response(null, { status: 303, headers })
+        }
+        headers.set('Content-Type', 'application/json')
+        return new Response(JSON.stringify({ user: toPublicUser(created), settings }), { status: 201, headers })
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '注册失败。' }, 400)
+      }
+    },
+
+    async authLogout(context: AppContext) {
+      const storage = context.get(StorageKey)
+      const auth = context.get(AuthKey)
+      if (auth?.sessionId) {
+        storage.users.deleteSession(auth.sessionId)
+      }
+      const headers = new Headers()
+      headers.append('Set-Cookie', await sessionCookie.serialize('', { maxAge: 0 }))
+      headers.append('Set-Cookie', await logoutCookie.serialize('1'))
+      headers.set('Cache-Control', 'no-store')
+      headers.set('Content-Type', 'application/json')
+      return new Response(JSON.stringify({ ok: true, redirectTo: '/login' }), { status: 200, headers })
+    },
+
+    authMe(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      return json({
+        user: actor.user,
+        settings: storage.settings.getSettings(actor.user.id),
+        quota: storage.analysis.getQuotaUsage(actor.user.id),
+      })
+    },
+
+    async tokenRefresh(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const session = storage.users.createSession(actor.user.id, 1000 * 60 * 60 * 24 * 30)
+      return new Response(JSON.stringify({ ok: true, expiresAt: session.expiresAt, user: actor.user }), {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+          'Set-Cookie': await sessionCookie.serialize(session.id),
+        },
+      })
+    },
+
+    accountSettingsGet(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      return json(storage.settings.getSettings(actor.user.id))
+    },
+
+    async accountSettingsPut(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const storage = context.get(StorageKey)
+        const body = (await context.request.json()) as Record<string, any>
+        const updated = storage.settings.upsertSettings(actor.user.id, {
+          ...(body.locale !== undefined ? { locale: body.locale } : {}),
+          ...(body.variant !== undefined ? { variant: body.variant } : {}),
+          ...(body.appearance !== undefined ? { appearanceJson: JSON.stringify(body.appearance) } : {}),
+          ...(body.appearanceJson !== undefined ? { appearanceJson: body.appearanceJson } : {}),
+          ...(body.hotkeys !== undefined ? { hotkeysJson: JSON.stringify(body.hotkeys) } : {}),
+          ...(body.hotkeysJson !== undefined ? { hotkeysJson: body.hotkeysJson } : {}),
+          ...(body.gameSettings !== undefined ? { gameSettingsJson: JSON.stringify(body.gameSettings) } : {}),
+          ...(body.gameSettingsJson !== undefined ? { gameSettingsJson: body.gameSettingsJson } : {}),
+          ...(body.dashboardTiles !== undefined ? { dashboardTilesJson: JSON.stringify(body.dashboardTiles) } : {}),
+          ...(body.dashboardTilesJson !== undefined ? { dashboardTilesJson: body.dashboardTilesJson } : {}),
+          ...(body.trainerPrefs !== undefined ? { trainerPrefsJson: JSON.stringify(body.trainerPrefs) } : {}),
+          ...(body.trainerPrefsJson !== undefined ? { trainerPrefsJson: body.trainerPrefsJson } : {}),
+        })
+        return json(updated)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '保存设置失败。' }, 400)
+      }
+    },
+
+    practiceDrillsList(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const q = context.url.searchParams
+      const drills = storage.practice.listDrills(actor.user.id, {
+        type: (q.get('type') as any) ?? 'all',
+        format: q.get('format') ?? 'any',
+        starredOnly: q.get('starred') === 'true',
+        tag: q.get('tag') ?? undefined,
+      })
+      const totals = q.get('with_totals') === 'true' ? storage.practice.getPracticeTotals(actor.user.id) : undefined
+      return json({ results: drills, totals })
+    },
+
+    async practiceDrillsCreate(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const storage = context.get(StorageKey)
+        const body = (await context.request.json()) as Record<string, any>
+        const created = storage.practice.createDrill(actor.user.id, {
+          name: String(body.name || '未命名练习预设'),
+          format: (body.format as any) ?? 'Cash',
+          tags: Array.isArray(body.tags) ? body.tags : [],
+          starred: Boolean(body.starred),
+          sortOrder: Number(body.sortOrder ?? 0),
+          configJson: typeof body.configJson === 'string' ? body.configJson : JSON.stringify(body.config ?? {}),
+        })
+        return json(created, 201)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '创建预设失败。' }, 400)
+      }
+    },
+
+    async practiceDrillsUpdate(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const storage = context.get(StorageKey)
+        const body = (await context.request.json()) as Record<string, any>
+        const id = (context.params as { id: string }).id
+        const updated = storage.practice.updateDrill(actor.user.id, id, {
+          ...(body.name !== undefined ? { name: String(body.name) } : {}),
+          ...(body.format !== undefined ? { format: body.format } : {}),
+          ...(body.tags !== undefined ? { tags: body.tags } : {}),
+          ...(body.starred !== undefined ? { starred: Boolean(body.starred) } : {}),
+          ...(body.sortOrder !== undefined ? { sortOrder: Number(body.sortOrder) } : {}),
+          ...(body.config !== undefined ? { configJson: JSON.stringify(body.config) } : {}),
+        })
+        return updated ? json(updated) : json({ error: '未找到预设。' }, 404)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '更新预设失败。' }, 400)
+      }
+    },
+
+    practiceDrillsDelete(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const ok = storage.practice.deleteDrill(actor.user.id, (context.params as { id: string }).id)
+      return ok ? json({ ok: true }) : json({ error: '未找到或无权删除。' }, 404)
+    },
+
+    practiceSessionsList(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const q = context.url.searchParams
+      const rows = storage.practice.listSessions(actor.user.id, {
+        format: q.get('format') ?? 'any',
+        starredOnly: q.get('starred') === 'true',
+        limit: Number(q.get('limit') ?? 100),
+      })
+      return json({ results: rows })
+    },
+
+    async practiceSessionsCreate(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const storage = context.get(StorageKey)
+        const b = (await context.request.json()) as Record<string, any>
+        const created = storage.practice.createSessionRecord(actor.user.id, {
+          drillId: b.drillId ?? null,
+          name: String(b.name || 'Practice Session'),
+          format: String(b.format || 'Cash'),
+          handsCount: Number(b.handsCount ?? 0),
+          movesCount: Number(b.movesCount ?? 0),
+          mistakesCount: Number(b.mistakesCount ?? 0),
+          gtoScoreAvg: Number(b.gtoScoreAvg ?? 0),
+          evLossTotal: Number(b.evLossTotal ?? 0),
+          evLossAvg: Number(b.evLossAvg ?? 0),
+          freqDiffAvg: Number(b.freqDiffAvg ?? 0),
+          starred: Boolean(b.starred),
+          gradingCounts: b.gradingCounts ?? { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+        })
+        return json(created, 201)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '创建 Session 失败。' }, 400)
+      }
+    },
+
+    async practiceSessionsPatch(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const b = (await context.request.json()) as { id: string; starred: boolean }
+      const ok = storage.practice.toggleSessionStar(actor.user.id, b.id, Boolean(b.starred))
+      return ok ? json({ ok: true }) : json({ error: '未找到 Session。' }, 404)
+    },
+
+    practiceTags(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const drills = storage.practice.listDrills(actor.user.id, { type: 'all' })
+      const tags = [...new Set(drills.flatMap((d) => d.tags))]
+      return json({ tags })
+    },
+
+    practiceHandsList(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const q = context.url.searchParams
+      const res = storage.practice.listPracticeHands(actor.user.id, {
+        format: q.get('format') ?? 'any',
+        potType: q.get('ffph_shortcut_type') ?? q.get('potType') ?? 'any',
+        heroPos: q.get('heroPos') ?? 'any',
+        grade: q.get('grade') ?? 'any',
+        starredOnly: q.get('starred') === 'true',
+        handClass: q.get('hand') ?? undefined,
+        limit: Number(q.get('limit') ?? 100),
+        offset: Number(q.get('offset') ?? 0),
+      })
+      return json(res)
+    },
+
+    async practiceHandsCreate(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const storage = context.get(StorageKey)
+        const b = (await context.request.json()) as Record<string, any>
+        const created = storage.practice.recordPracticeHand(actor.user.id, {
+          sessionId: b.sessionId ?? null,
+          format: String(b.format || 'Cash'),
+          potType: String(b.potType || 'SRP'),
+          heroPos: String(b.heroPos || 'BTN'),
+          holeCards: String(b.holeCards || 'AsKd'),
+          board: String(b.board || ''),
+          grade: (b.grade as any) ?? 'correct',
+          gtoScore: Number(b.gtoScore ?? 85),
+          evLossBb: Number(b.evLossBb ?? 0.1),
+          evLossPotPct: Number(b.evLossPotPct ?? 1.5),
+          freqDiffPct: Number(b.freqDiffPct ?? 12),
+          actionsJson: typeof b.actionsJson === 'string' ? b.actionsJson : JSON.stringify(b.actions ?? []),
+          spotUrl: String(b.spotUrl || '/solutions?strategy_view=strategy'),
+          starred: Boolean(b.starred),
+        })
+        return json(created, 201)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '保存练习手牌失败。' }, 400)
+      }
+    },
+
+    async practiceHandsPatch(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const b = (await context.request.json()) as { id: string; starred: boolean }
+      const ok = storage.practice.togglePracticeHandStar(actor.user.id, b.id, Boolean(b.starred))
+      return ok ? json({ ok: true }) : json({ error: '未找到手牌。' }, 404)
+    },
+
+    practiceHandsTotals(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const fmt = context.url.searchParams.get('format') ?? 'any'
+      return json(storage.practice.getPracticeTotals(actor.user.id, { format: fmt }))
+    },
+
+    rangeBuilderGet(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      return json({ attempts: storage.practice.listRangeBuilderAttempts(actor.user.id) })
+    },
+
+    async rangeBuilderPost(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const storage = context.get(StorageKey)
+        const b = (await context.request.json()) as Record<string, any>
+        const saved = storage.practice.saveRangeBuilderAttempt(actor.user.id, {
+          gametype: String(b.gametype || 'Cash6mGeneral_6mNL25R25'),
+          depth: String(b.depth || '100'),
+          spotKey: String(b.spotKey || ''),
+          difficulty: (b.difficulty as any) ?? 'medium',
+          accuracyPct: Number(b.accuracyPct ?? 0),
+          userGridJson: typeof b.userGridJson === 'string' ? b.userGridJson : JSON.stringify(b.userGrid ?? {}),
+        })
+        return json(saved, 201)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '保存范围训练结果失败。' }, 400)
+      }
+    },
+
+    savedFiltersList(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const scope = context.url.searchParams.get('scope') === 'practice' ? 'practice' : 'analyze'
+      return json({ results: storage.analysis.listSavedFilters(actor.user.id, scope) })
+    },
+
+    async savedFiltersCreate(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const b = (await context.request.json()) as Record<string, any>
+      const created = storage.analysis.createSavedFilter(
+        actor.user.id,
+        b.scope === 'practice' ? 'practice' : 'analyze',
+        String(b.name || 'Saved Filter'),
+        typeof b.filterJson === 'string' ? b.filterJson : JSON.stringify(b.filter ?? {}),
+      )
+      return json(created, 201)
+    },
+
+    savedFiltersDelete(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const id = context.url.searchParams.get('id') ?? ''
+      return storage.analysis.deleteSavedFilter(actor.user.id, id)
+        ? json({ ok: true })
+        : json({ error: '未找到筛选配置。' }, 404)
+    },
+
+    availableShortcuts(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const settings = storage.settings.getSettings(actor.user.id)
+      let activeIds = DEFAULT_DASHBOARD_TILES
+      try {
+        activeIds = JSON.parse(settings.dashboardTilesJson) as string[]
+      } catch {}
+      return json({
+        selected: activeIds,
+        available: [
+          'StudySolutions_lib', 'PracticeTrainer', 'AnalyzeFilesV4',
+          'StudyCustomSolutions', 'PracticeRangeBuilder', 'AnalyzeHandsV4',
+          'StudyCustomReports', 'PracticeDrills', 'external_HelpCenter',
+          'Coaching', 'external_Deals',
+          'StudySolLibSolutions', 'StudyReports', 'StudyPlansDashboard',
+          'PracticeHands', 'PracticeSessions', 'PracticeStats',
+          'AnalyzeHandsV4Results', 'GtoReports', 'UserAppearance',
+        ],
+      })
+    },
+
+    serverTime() {
+      const now = Date.now()
+      return json({ serverTime: now, iso: new Date(now).toISOString(), localReplica: true })
+    },
+
+    subscriptionPlan(context: AppContext) {
+      const auth = context.get(AuthKey)
+      return json({
+        plan: auth?.user?.subscriptionTier ?? 'elite',
+        status: 'active',
+        allFeaturesUnlocked: true,
+        features: [
+          'blockers',
+          'exact_combos',
+          'aggregated_reports',
+          'custom_ai_solving',
+          'nodelocking',
+          'unlimited_preflop_postflop',
+          'unlimited_hh_uploads',
+        ],
+      })
+    },
+
+    async redeemCode(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const b = (await context.request.json().catch(() => ({}))) as { code?: string }
+      const code = String(b.code ?? '').trim().toUpperCase()
+      if (!code || code.length < 4) return json({ error: '请输入有效兑换码（如 WorkbenchIZARD2026）。' }, 400)
+      const storage = context.get(StorageKey)
+      const updated = storage.users.updateUser(actor.user.id, {
+        subscriptionTier: 'elite',
+        role: 'premium',
+        monthlyHandLimit: 500000,
+      })
+      return json({ ok: true, code, user: updated ? toPublicUser(updated) : actor.user })
+    },
+
+    accountsSettingsGet(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      return json(storage.settings.getSettings(actor.user.id))
+    },
+
+    async accountsSettingsPatch(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const storage = context.get(StorageKey)
+        const body = (await context.request.json()) as Record<string, any>
+        const updated = storage.settings.upsertSettings(actor.user.id, {
+          ...(body.locale !== undefined ? { locale: body.locale } : {}),
+          ...(body.variant !== undefined ? { variant: body.variant } : {}),
+          ...(body.appearance !== undefined ? { appearanceJson: JSON.stringify(body.appearance) } : {}),
+          ...(body.hotkeys !== undefined ? { hotkeysJson: JSON.stringify(body.hotkeys) } : {}),
+          ...(body.gameSettings !== undefined ? { gameSettingsJson: JSON.stringify(body.gameSettings) } : {}),
+          ...(body.dashboardTiles !== undefined ? { dashboardTilesJson: JSON.stringify(body.dashboardTiles) } : {}),
+          ...(body.trainerPrefs !== undefined ? { trainerPrefsJson: JSON.stringify(body.trainerPrefs) } : {}),
+        })
+        return json(updated)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '更新设置失败。' }, 400)
+      }
+    },
+
+    gameModes(context: AppContext) {
+      const storage = context.get(StorageKey)
+      const q = context.url.searchParams
+      const modes = storage.gto.listGameModes({
+        variant: (q.get('variant') as any) || undefined,
+        format: (q.get('format') as any) || undefined,
+        gameType: q.get('gameType') || undefined,
+        players: q.get('players') ? Number(q.get('players')) : undefined,
+        stackBb: q.get('stackBb') ? Number(q.get('stackBb')) : undefined,
+        treeStyle: q.get('treeStyle') || undefined,
+      })
+      return json({ results: modes })
+    },
+
+    spotSolution(context: AppContext) {
+      const storage = context.get(StorageKey)
+      const q = context.url.searchParams
+      const gametype = q.get('gametype') ?? 'Cash6mGeneral_6mNL50R50'
+      const depth = q.get('depth') ?? '100'
+      const preflopActions = q.get('preflop_actions') ?? ''
+      const flopActions = q.get('flop_actions') ?? ''
+      const turnActions = q.get('turn_actions') ?? ''
+      const riverActions = q.get('river_actions') ?? ''
+      const board = q.get('board') ?? ''
+      const historySpot = Number(q.get('history_spot') ?? 0)
+
+      const spot = storage.gto.getSpotSolution({
+        gametype,
+        depth,
+        preflopActions,
+        flopActions,
+        turnActions,
+        riverActions,
+        board,
+        historySpot,
+      })
+
+      return json({
+        found: !!spot,
+        precomputed: !!spot,
+        fallbackToClientSolver: !spot,
+        query: { gametype, depth, preflopActions, flopActions, turnActions, riverActions, board, historySpot },
+        spot,
+      })
+    },
+
+    boardUsage(context: AppContext) {
+      const storage = context.get(StorageKey)
+      const q = context.url.searchParams
+      const items = storage.gto.listBoardUsage(
+        q.get('gametype') ?? 'Cash6mGeneral_6mNL50R50',
+        q.get('depth') ?? '100',
+        q.get('preflop_actions') ?? undefined,
+      )
+      return json({ results: items })
+    },
+
+    aggregatedReports(context: AppContext) {
+      const storage = context.get(StorageKey)
+      const q = context.url.searchParams
+      const res = storage.gto.listAggregatedReports({
+        gametype: q.get('gametype') ?? 'Cash6mGeneral_6mNL50R50',
+        depth: q.get('depth') ?? '100',
+        preflopActions: q.get('preflop_actions') ?? undefined,
+        suitClass: (q.get('suitClass') as any) ?? 'all',
+        pairClass: (q.get('pairClass') as any) ?? 'all',
+        connClass: (q.get('connClass') as any) ?? 'all',
+        subset: (q.get('subset') as any) ?? 'all',
+        highCard: q.get('highCard') ?? 'all',
+        sortBy: (q.get('sortBy') as any) ?? 'flop',
+        sortDir: (q.get('sortDir') as any) ?? 'desc',
+        limit: Number(q.get('limit') ?? 85),
+        offset: Number(q.get('offset') ?? 0),
+      })
+      return json(res)
+    },
+
+    savedSpotsList(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      return json({ results: storage.settings.listSavedSpots(actor.user.id) })
+    },
+
+    async savedSpotsCreate(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const b = (await context.request.json()) as Record<string, any>
+      const created = storage.settings.createSavedSpot(actor.user.id, {
+        name: String(b.name || 'Saved Spot'),
+        gametype: String(b.gametype || 'Cash6mGeneral_6mNL50R50'),
+        depth: String(b.depth || '100'),
+        urlQuery: String(b.urlQuery || ''),
+        configJson: typeof b.configJson === 'string' ? b.configJson : JSON.stringify(b.config ?? {}),
+        starred: Boolean(b.starred),
+      })
+      return json(created, 201)
+    },
+
+    savedSpotsDelete(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      return storage.settings.deleteSavedSpot(actor.user.id, (context.params as { id: string }).id)
+        ? json({ ok: true })
+        : json({ error: '未找到收藏场景。' }, 404)
+    },
+
+    async hhUpload(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const storage = context.get(StorageKey)
+        const ct = context.headers.get('content-type') ?? ''
+        let text = ''
+        let filename = 'uploaded-hands.txt'
+        let sourceOverride: string | undefined
+
+        if (ct.includes('multipart/form-data')) {
+          const fd = await context.request.formData()
+          const files = fd.getAll('files').concat(fd.getAll('file')).filter((x): x is File => x instanceof File)
+          const rawField = fd.get('text')
+          sourceOverride = fd.get('source') ? String(fd.get('source')) : undefined
+          if (files.length > 0) {
+            filename = files.map((f) => f.name).join(', ').slice(0, 120)
+            const parts = await Promise.all(files.map((f) => f.text()))
+            text = parts.join('\n\n')
+          } else if (typeof rawField === 'string') {
+            text = rawField
+            if (fd.get('filename')) filename = String(fd.get('filename'))
+          }
+        } else {
+          const b = (await context.request.json()) as { text?: string; filename?: string; source?: string }
+          text = String(b.text ?? '')
+          if (b.filename) filename = b.filename
+          sourceOverride = b.source
+        }
+
+        if (!text.trim()) {
+          return json({ error: '请提供或拖入有效的手牌历史文本。' }, 400)
+        }
+
+        const imported = importMultiFormatHands(text, storage.gto, { sourceOverride })
+        if (imported.hands.length === 0) {
+          return json({ error: '未能解析出可回放手牌。', warnings: imported.warnings }, 400)
+        }
+
+        const batch = storage.analysis.createBatch(actor.user.id, {
+          source: imported.summary.source,
+          filename,
+          handCount: imported.summary.handCount,
+          gradedCount: imported.summary.gradedCount,
+          avgGtoScore: imported.summary.avgGtoScore,
+          netWonBb: imported.summary.netWonBb,
+          allInEvBb: imported.summary.allInEvBb,
+          status: 'completed',
+        })
+
+        const hands = storage.analysis.insertHands(actor.user.id, batch.id, imported.hands)
+        return json({ batch, hands, warnings: imported.warnings }, 201)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '导入手牌失败。' }, 400)
+      }
+    },
+
+    hhBatchesList(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const q = context.url.searchParams
+      return json({
+        results: storage.analysis.listBatches(actor.user.id, {
+          limit: Number(q.get('limit') ?? 100),
+          offset: Number(q.get('offset') ?? 0),
+        }),
+        quota: storage.analysis.getQuotaUsage(actor.user.id),
+      })
+    },
+
+    hhBatchesDelete(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const id = context.url.searchParams.get('id') ?? ''
+      return storage.analysis.deleteBatch(actor.user.id, id)
+        ? json({ ok: true })
+        : json({ error: '未找到批次。' }, 404)
+    },
+
+    hhReportsColumns() {
+      return json({ columns: AVAILABLE_HAND_COLUMNS })
+    },
+
+    async hhHandsQuery(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const filter = ((await context.request.json().catch(() => ({}))) ?? {}) as HandHistoryFilter
+      return json(storage.analysis.listHands(actor.user.id, filter))
+    },
+
+    async hhHandsNote(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const b = (await context.request.json()) as { id: string; note?: string; tag?: string; tagColor?: string }
+      const updated = storage.analysis.updateHandNoteTag(actor.user.id, b.id, {
+        note: b.note,
+        tag: b.tag,
+        tagColor: b.tagColor,
+      })
+      return updated ? json(updated) : json({ error: '未找到手牌。' }, 404)
+    },
+
+    async hhHandsResults(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const filter = ((await context.request.json().catch(() => ({}))) ?? {}) as HandHistoryFilter
+      return json(storage.analysis.getHandsResults(actor.user.id, filter))
+    },
+
+    async hhHandStatistics(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const filter = ((await context.request.json().catch(() => ({}))) ?? {}) as HandHistoryFilter
+      return json(storage.analysis.getHandsStats(actor.user.id, filter))
+    },
+
+    async hhReports(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const body = (await context.request.json().catch(() => ({}))) as {
+        variant?: string
+        format?: string
+        players?: number
+        street?: string
+        diff?: string
+      }
+      return json({ metrics: storage.analysis.getGtoReports(actor.user.id, body) })
+    },
+
+    hhQuota(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      return json(storage.analysis.getQuotaUsage(actor.user.id))
+    },
+  },
+})

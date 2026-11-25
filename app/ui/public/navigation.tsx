@@ -6,7 +6,7 @@ import { routes } from '../../routes.ts'
 import { WorkbenchIcon, RiverWordmarkSvg, RiverToolsLogoSvg, type IconName } from './icons.tsx'
 import { navigationLinkIndex } from './navigation-keys.ts'
 
-export type WorkbenchPage = 'dashboard' | 'play' | 'study' | 'practice' | 'analyze' | 'user' | 'tools'
+export type WorkbenchPage = 'dashboard' | 'play' | 'study' | 'practice' | 'analyze' | 'user' | 'tools' | 'login'
 
 export interface MegaTile {
   page: WorkbenchPage
@@ -79,6 +79,8 @@ export function routeHref(page: WorkbenchPage, sub?: string): string {
   switch (page) {
     case 'dashboard':
       return routes.home.href()
+    case 'login':
+      return '/login'
     case 'play':
       return routes.play.href()
     case 'tools':

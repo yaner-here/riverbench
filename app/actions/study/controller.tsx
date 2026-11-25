@@ -3,7 +3,7 @@ import { createController } from 'remix/router'
 import { routes } from '../../routes.ts'
 import { notFound, renderPage } from '../render-page.tsx'
 
-const studySections = new Set([
+export const studySections = new Set([
   'study',
   'strategy',
   'ranges',
@@ -13,6 +13,7 @@ const studySections = new Set([
   'plans',
   'coaching',
   'spot',
+  'plo',
   'guide',
 ])
 

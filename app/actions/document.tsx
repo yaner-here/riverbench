@@ -2,12 +2,14 @@ import type { ScriptEntry } from 'remix/assets'
 import type { Handle } from 'remix/component'
 import { ImportMap } from 'remix/component/server'
 
+import type { PublicUser } from '../data/storage/interfaces.ts'
 import { WorkbenchGuide } from '../ui/guide.tsx'
 import { guides, isGuideGroup } from '../ui/public/guide-content.ts'
 import { SuitSpriteDefs } from '../ui/public/icons.tsx'
 import { WorkbenchNavigation, type WorkbenchPage } from '../ui/public/navigation.tsx'
 import { AnalyzePage } from './analyze/page.tsx'
 import { DashboardView } from './dashboard-page.tsx'
+import { LoginPage } from './login-page.tsx'
 import { WorkbenchPlay } from './play-page.tsx'
 import { PracticePage } from './practice/page.tsx'
 import { StudyPage } from './study/page.tsx'
@@ -24,6 +26,7 @@ export interface DocumentProps {
   scriptEntry?: ScriptEntry
   nonce?: string
   toolsState?: ToolsState
+  currentUser?: PublicUser | null
 }
 
 const titles: Record<WorkbenchPage, string> = {
@@ -34,6 +37,7 @@ const titles: Record<WorkbenchPage, string> = {
   analyze: 'Analyze',
   user: 'Settings',
   tools: 'Tools',
+  login: 'Sign In',
 }
 
 export function Document(handle: Handle<DocumentProps>) {
@@ -46,6 +50,7 @@ export function Document(handle: Handle<DocumentProps>) {
       nonce,
       scriptEntry,
       toolsState,
+      currentUser = null,
     } = handle.props
     const guide = subpage === 'guide' && isGuideGroup(page) ? page : null
 
@@ -69,12 +74,20 @@ export function Document(handle: Handle<DocumentProps>) {
             </>
           )}
         </head>
-        <body class="rw-app-shell min-h-screen" data-initial-page={page} data-initial-subpage={subpage}>
+        <body
+          class="rw-app-shell min-h-screen"
+          data-initial-page={page}
+          data-initial-subpage={subpage}
+          data-user-email={currentUser?.email ?? ''}
+          data-user-tier={currentUser?.subscriptionTier ?? 'elite'}
+        >
           <SuitSpriteDefs />
-          <WorkbenchNavigation page={page} subpage={subpage} />
+          {page !== 'login' && <WorkbenchNavigation page={page} subpage={subpage} />}
           <main class="rw-main min-w-0">
             {guide ? (
               <WorkbenchGuide active={guide} />
+            ) : page === 'login' ? (
+              <LoginPage mode={subpage === 'register' ? 'register' : 'login'} />
             ) : page === 'dashboard' ? (
               <DashboardView />
             ) : page === 'play' ? (
@@ -92,8 +105,8 @@ export function Document(handle: Handle<DocumentProps>) {
             )}
           </main>
           <footer class="rw-status-footer rw-focus-hide">
-            <span>River Workbench UI Parity · River Workbench Remix 3 + Bun</span>
-            <span>仅复刻前端视觉与界面交互，未接入账号/计费/云端 solver API。</span>
+            <span>River Workbench Parity · River Workbench (Remix 3 + Bun + Drizzle SQLite)</span>
+            <span>预计算 14MB GTO 决策库 + 浏览器 Web Worker 实时求解 · 多用户隔离存储</span>
           </footer>
         </body>
       </html>

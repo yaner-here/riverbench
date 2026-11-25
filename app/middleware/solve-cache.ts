@@ -1,7 +1,5 @@
-import * as path from 'node:path'
 import { createContextKey, type Middleware } from 'remix/router'
 
-import { rootDir } from '../assets.ts'
 import { createSolveCache, type SolveCache } from '../data/solve-cache.ts'
 
 export const SolveCacheKey = createContextKey<SolveCache>()
@@ -10,7 +8,11 @@ export function createLazySolveCache(dbPath?: string): SolveCache {
   let inner: SolveCache | undefined
   function ensure() {
     if (!inner) {
-      inner = createSolveCache(dbPath ?? process.env.GTO_DB ?? path.join(rootDir, 'research.sqlite'))
+      const explicitDb = dbPath ?? process.env.GTO_DB
+      // Requirement A2: Do NOT cache dynamic solves to disk unless GTO_DB is explicitly provided for legacy tests.
+      inner = explicitDb
+        ? createSolveCache(explicitDb)
+        : createSolveCache(':memory:', { maxBytes: 0 })
     }
     return inner
   }

@@ -1,11 +1,13 @@
 import { getCspNonce } from 'remix/middleware/csp'
 
 import { getCfrWorkerHref, getMainScriptEntry, getStylesheetHref } from '../assets.ts'
+import { AuthKey } from '../middleware/storage.ts'
 import type { AppContext } from '../router.ts'
 import { Document, type WorkbenchPage } from './document.tsx'
 import type { ToolsState } from './tools/page.tsx'
 
-type RenderableContext = Pick<AppContext, 'render'> & Parameters<typeof getCspNonce>[0]
+type RenderableContext = Pick<AppContext, 'render'> &
+  Parameters<typeof getCspNonce>[0] & { get?: (key: any) => any }
 
 export async function renderPage(
   context: RenderableContext,
@@ -13,6 +15,14 @@ export async function renderPage(
   subpage?: string,
   options?: { status?: number; toolsState?: ToolsState },
 ) {
+  let auth: { user: any; loggedOut: boolean } | undefined
+  try {
+    auth = typeof context.get === 'function' ? context.get(AuthKey) : undefined
+  } catch {}
+  if (auth?.loggedOut && page !== 'login' && page !== 'tools') {
+    return Response.redirect('http://127.0.0.1/login', 302)
+  }
+
   const [scriptEntry, styles, cfrWorkerHref] = await Promise.all([
     getMainScriptEntry(),
     getStylesheetHref(),
@@ -27,6 +37,7 @@ export async function renderPage(
       nonce={getCspNonce(context)}
       scriptEntry={scriptEntry}
       toolsState={options?.toolsState}
+      currentUser={auth?.user ?? null}
     />,
     {
       status: options?.status ?? 200,
