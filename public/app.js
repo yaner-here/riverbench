@@ -2650,7 +2650,8 @@ function renderAnalysis(){
         settings.open=false;settingsTrigger.focus();ev.preventDefault();
       }
     });
-    view=flex('analysis-hands-grid',settings,grid,options);
+    const pinNotice=e('p','表格较窄，已固定的列仍保留在两端，但会随表格滚动。扩大表格后自动恢复固定。','analysis-pin-width-note muted');
+    view=flex('analysis-hands-grid',settings,pinNotice,grid,options);
   }else if(displayStatus==='empty-import'){
     const open=btn('导入牌谱',()=>analysisImport.open(open),'primary');
     open.setAttribute('aria-haspopup','dialog');open.setAttribute('aria-controls','analysisImportDrawer');

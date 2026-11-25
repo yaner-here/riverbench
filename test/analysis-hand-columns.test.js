@@ -111,3 +111,16 @@ test('Hands restoration runs once the new table is mounted and captures before a
   const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
   expect(css).toContain('.analysis-main:has(.analysis-replay-sidecar){display:grid');
 });
+
+test('narrow results pane keeps configured column order while disabling horizontal stickiness',async()=>{
+  const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  expect(app).toContain("view=flex('analysis-hands-grid',settings,pinNotice,grid,options)");
+  expect(css).toMatch(/\.analysis-hands-grid\{[^}]*container-type:inline-size;container-name:analysis-hands/);
+  expect(css).toMatch(/\.analysis-hands-table \[data-pinned=left\]\{left:0;/);
+  expect(css).toMatch(/\.analysis-hands-table \[data-pinned=right\]\{right:0;/);
+  const narrow=css.split('@container analysis-hands (max-width:480px)')[1]?.split('\n}')[0]??'';
+  expect(narrow).toContain('.analysis-hands-grid:has(.analysis-hands-table th[data-pinned]) > .analysis-pin-width-note{display:block}');
+  expect(narrow).toContain('.analysis-hands-table [data-pinned]{left:auto;right:auto;box-shadow:none}');
+  expect(css).toContain('.analysis-hands-table td[data-column="board"]>.cards{display:inline-flex;inline-size:max-content;flex-wrap:nowrap');
+});

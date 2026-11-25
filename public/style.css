@@ -339,7 +339,8 @@
 @media(max-width:640px){.analysis-bulk-review button{min-height:44px}}
 .analysis-active-filters{padding:4px 0 8px}
 .analysis-active-filters button{max-width:100%;overflow-wrap:anywhere;text-align:left;background:#23332b;color:var(--mint)}
-.analysis-hands-grid{min-width:0}
+.analysis-hands-grid{min-width:0;container-type:inline-size;container-name:analysis-hands}
+.analysis-pin-width-note{display:none;margin:0 0 5px}
 .analysis-hands-options{width:max-content;max-width:100%;margin:0 0 5px auto;text-align:end}
 .analysis-hands-options summary{min-height:28px;cursor:pointer;padding:4px 8px;border:1px solid var(--edge);border-radius:4px}
 .analysis-hands-options label{display:flex;align-items:center;gap:8px;margin:4px 0 0}
@@ -365,8 +366,14 @@
 .analysis-column-menu button{text-align:start}
 @media(max-width:600px){
   .analysis-hands-table .analysis-column-trigger,.analysis-column-menu button,.analysis-columns-choices label,.analysis-columns-choices summary,.analysis-columns-choices>button{min-height:44px}
-  .analysis-hands-table [data-pinned]:not([data-column="board"]){max-inline-size:110px;white-space:normal;overflow-wrap:anywhere}
-  .analysis-hands-table [data-pinned] .analysis-column-heading{flex-wrap:wrap}
+}
+.analysis-hands-table [data-pinned]:not([data-column="board"]){max-inline-size:170px;white-space:normal;overflow-wrap:anywhere}
+.analysis-hands-table [data-pinned] .analysis-column-heading{flex-wrap:wrap}
+/* Use the table's width, not the viewport: the open replay also narrows this pane.
+   Two pinned columns (including five full-size cards) must not cover the center. */
+@container analysis-hands (max-width:480px){
+  .analysis-hands-grid:has(.analysis-hands-table th[data-pinned]) > .analysis-pin-width-note{display:block}
+  .analysis-hands-table [data-pinned]{left:auto;right:auto;box-shadow:none}
 }
 .analysis-hands-table .analysis-hands-sort{white-space:nowrap;margin:0;padding:2px 5px;font:inherit;color:inherit}
 .analysis-hands-table th[aria-sort] .analysis-hands-sort{color:var(--mint)}
