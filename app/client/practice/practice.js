@@ -1131,7 +1131,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let statsReview=null,statsReviewFocus=false,statsReturning=null;
   let trainerReview=null,trainerReviewFocus=false,trainerReviewButton=null;
   let trainerPresetFocus=null,trainerPresetEditButton=null,trainerStartButton=null;
-  let trainerAdvanceButton=null,trainerNextButton=null;
+  let trainerAdvanceButton=null,trainerNextButton=null,trainerUseStudyButton=null;
   function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;statsReturning=next==='stats'&&mode==='hands'&&statsReview!==null?statsReview.source:null;if(next!=='hands'&&statsReview){statsReview=null;statsReviewFocus=false;activeHand=null;activeDecision=0;}sessionReturning=next==='sessions'&&mode==='hands'&&sessionReturn!==null;if(next!=='hands'&&next!=='sessions')sessionReturn=null;if(next!=='hands'&&sessionReview){sessionReview=null;sessionReviewFocus=false;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}const returnTrainer=next==='drill'&&mode==='hands'&&trainerReview!==null;
     if(next!=='hands'&&trainerReview){trainerReview=null;trainerReviewFocus=false;activeHand=null;activeDecision=0;}
     mode=next;render();
@@ -1163,17 +1163,24 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const base={...fixedRange,board:'As Kd 7c 4h 2s',pot:20,stack:35,bet:15,iterations:1600,position:'BTN',...studyResult?.cfg,...st.config};
     return {st,studyResult,sid,base};
   }
-  async function draw({advance=false,trigger=advance?'advance':'start'}={}){
+  async function draw({advance=false,trigger=advance?'advance':'start',useCurrentStudy=false}={}){
     if(busy)return;
     if(treeContext&&!advance)return drawTree();
     if(studyContext&&!advance)return drawStudyOrigin();
     const target=advance?order[order.indexOf(question?.street)+1]:preset?.street??street;
     if(!target)return;
     const prior=question;
-    const base=advance?prior.config:preset?.config??currentOptions().base;
+    // An ordinary training series samples from its own setup, not from
+    // whatever Study happens to display when the next question is requested.
+    let setup=useCurrentStudy?null:prior?.setup;
+    if(!preset&&!setup){
+      const {st,base}=currentOptions();
+      setup={base:structuredClone(base),studyStreet:st.street};
+    }
+    const base=advance?prior.config:preset?.config??setup.base;
     const fixed=!advance&&!preset&&trainerBoard.trim();
     const fixedHero=!advance&&!preset&&trainerHero.trim();
-    const sameStudy=currentOptions().st.street===target;
+    const sameStudy=setup?.studyStreet===target;
     const targetNode=advance?(prior.node.id.startsWith('ip')?'ipAfterCheck':'oop'):preset?.nodeID??nodeID;
     // Validate and solve before replacing the displayed decision. In particular,
     // drafting exact cards must not destroy an unanswered hand or its feedback.
@@ -1194,7 +1201,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       if(!hand&&fixedHero)invalidField='指定手牌';
       if(!hand)throw Error(advance?'该手牌没有出现在下一街此节点的有效范围中。':fixedHero?'指定手牌不在此决策节点的有效范围中。':'该节点没有正权重的可训练组合。');
       if(!advance)run=globalThis.crypto?.randomUUID?.()??String(Date.now());
-      question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed,customHero:advance?prior.customHero:!!fixedHero};
+      question={street:target,config:{...cfg,...source.cfg},setup,node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed,customHero:advance?prior.customHero:!!fixedHero};
       street=target;nodeID=targetNode;
       if(advance)trainerBoard=trainerHero='';
     }catch(err){if(token===epoch){error=err.message;retainedQuestionAfterDraw=!!prior&&question===prior;}}
@@ -1204,7 +1211,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       if(error&&invalidField){extraSetup=true;if(question)activeSettings=true;}
       render();
       if(mode==='drill'&&error){
-        const retry=trigger==='advance'?trainerAdvanceButton:trigger==='next'?trainerNextButton:trainerStartButton;
+        const retry=trigger==='advance'?trainerAdvanceButton:trigger==='next'?trainerNextButton:trigger==='refresh'?trainerUseStudyButton:trainerStartButton;
         const field=invalidField&&body.querySelector('[aria-label="'+invalidField+'"]');
         (field||retry||trainerStartButton)?.focus?.();
       }else if(question&&!error)focusTrainerDecision();
@@ -1362,7 +1369,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   function renderDrill(){
     trainerReviewButton=null;
     trainerDecisionFocus=trainerFeedbackFocus=null;
-    trainerPresetEditButton=trainerStartButton=trainerAdvanceButton=trainerNextButton=null;
+    trainerPresetEditButton=trainerStartButton=trainerAdvanceButton=trainerNextButton=trainerUseStudyButton=null;
     const title=e('h2','Trainer · 决策训练');
     const arena=e('section',null,'rw-p-arena'),configPanel=e('div',null,'rw-p-config');
     const stage=e('div',null,'rw-p-stage');
@@ -1561,6 +1568,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(!treeContext&&!studyContext){
       saveSetup=btn('保存当前训练设置',()=>{createPreset({renderNow:false});navigate('presets');});
       saveSetup.disabled=!saveSetupAllowed();settingsActions.append(saveSetup);
+      if(q&&!preset){
+        trainerUseStudyButton=btn('用当前 Study 参数重新抽题',()=>draw({useCurrentStudy:true,trigger:'refresh'}));
+        trainerUseStudyButton.disabled=busy;
+        settingsActions.append(e('p','后续题目沿用本轮的底池、范围和下注参数；切换 Study 不会自动改变它们。','rw-p-note'),trainerUseStudyButton);
+      }
       if(customHeroAvailable||q?.customBoard||q?.customHero)settingsActions.append(e('p','指定公共牌或手牌仅用于当前练习。要保存常规设置，请清空后重新抽题。','rw-p-note'));
     }
     if(q){

@@ -108,6 +108,39 @@ function expandSession(root,index=0){
   const n=sessionRounds(root)[index];expect(n.children[0].tag).toBe('summary');n.open=true;n.ontoggle();return n;
 }
 
+test('ordinary Trainer keeps its setup across Study navigation until explicitly adopting the new setup',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),root=new Node('main'),mem=new Map(),requests=[];
+  const a={board:'As Kd 7c 4h 2s',pot:20,stack:45,bet:8,iterations:20,oop:'AhAc',ip:'KhKc',position:'BTN'};
+  const b={...a,pot:30,bet:12,oop:'QsQc'};
+  let config=a,blockReplacement=false;
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'river',node:'oop',config}),api:async(route,cfg)=>{
+      expect(route).toBe('solve');requests.push(cfg);
+      if(blockReplacement&&cfg.pot===30)throw Error('变更未成功');
+      return solve(cfg);
+    }});
+    ui.sync();ui.open('drill');await press(root,'抽一题');press(root,'过牌');
+    ui.open('play');config=b;ui.sync();ui.open('drill');
+    await press(root,'下一题');
+    expect(requests.map(({pot,bet,oop})=>[pot,bet,oop])).toEqual([[20,8,'AhAc'],[20,8,'AhAc']]);
+    expect(root.textContent).toContain('底池 20 BB');
+    press(root,'训练设置');blockReplacement=true;
+    await press(root,'用当前 Study 参数重新抽题');
+    expect(root.textContent).toContain('变更未成功');
+    expect(root.textContent).toContain('底池 20 BB');
+    expect(find(root,n=>n.textContent==='用当前 Study 参数重新抽题'&&n.tag==='button').focused).toBe(true);
+    blockReplacement=false;await press(root,'用当前 Study 参数重新抽题');
+    expect(requests.at(-1)).toMatchObject({pot:30,bet:12,oop:'QsQc'});
+    expect(root.textContent).toContain('底池 30 BB');
+    press(root,'过牌');await press(root,'下一题');
+    expect(requests.at(-1)).toMatchObject({pot:30,bet:12,oop:'QsQc'});
+    expect(JSON.parse(mem.get('rw-v02-drill-history')).map(r=>r.pot)).toEqual([30,20]);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('deleting a loaded saved drill preserves the live hand, unrevealed feedback and repeat setup',async()=>{
   const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
   const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history',head=new Node('head'),root=new Node('main');
