@@ -123,7 +123,7 @@ test('Classic Study keyboard navigation keeps native activation and independent 
   expect(classicStudyView('ranges','study')).toBe('ranges');
   expect(classicStudyView('breakdown','study')).toBe('breakdown');
   const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
-  const route=app.slice(app.indexOf('const wasReports'),app.indexOf('syncStudySection();',app.indexOf('const wasReports')));
+  const route=app.slice(app.indexOf('const wasReports'),app.indexOf("if(!guide&&view==='practice')",app.indexOf('const wasReports')));
   expect(route).not.toMatch(/study\.tab\s*=/);
   expect(app).toContain("bindStudyViewKeys($('#studyTabs'),'button[data-study]')");
   expect(app).toContain("bindStudyViewKeys($('#detailTabs'),'button[data-detail]')");
@@ -176,17 +176,17 @@ test('fresh Study or direct Reports can retry a missing calculation without losi
   const select=app.slice(app.indexOf("$('#preset').onchange"),app.indexOf("$('#practiceFromStudy').onclick"));
   expect(select).toContain("if(studyRoute!=='study')page('study','study')");
   expect(select).not.toContain("studyRoute='study'");
-  const route=app.slice(app.indexOf('const wasReports'),app.indexOf('syncStudySection();',app.indexOf('const wasReports')));
+  const route=app.slice(app.indexOf('const wasReports'),app.indexOf("if(!guide&&view==='practice')",app.indexOf('const wasReports')));
   expect(route.indexOf("studyRoute=sub??'study'")).toBeLessThan(route.indexOf('loadStudy()'));
 });
 
 
 test('global Study Reports preserves composed workspaces and identifies the separate Classic data',async()=>{
   const app=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
-  const route=app.slice(app.indexOf('const wasReports'),app.indexOf('syncStudySection();',app.indexOf('const wasReports')));
+  const route=app.slice(app.indexOf('const wasReports'),app.indexOf("if(!guide&&view==='practice')",app.indexOf('const wasReports')));
   expect(route).not.toMatch(/study\.mode\s*=/);
   expect(route).not.toContain("$('#preset').value");
-  const source=app.slice(app.indexOf('function composedStudyReport(){'),app.indexOf('function renderAux(){'));
+  const source=app.slice(app.indexOf('function composedStudyReport(){'),app.indexOf('function renderAux('));
   for(const [mode,root,focusTarget] of [
     ['tree','treeStudy','#treeStudy .rwt-crumbs .rwt-selected'],
     ['turnTree','turnStudy','#turnStudy .rw-turn-crumb [aria-current="step"]'],

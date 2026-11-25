@@ -514,6 +514,8 @@
 .study-week-status:empty { margin: 0; }
 .study-week-quiz .study-week-actions:not(:has(button:not([hidden]))) { display: none; }
 /* Study Coaching: only authored local reading, not a remote media player. */
+.coaching-return-row { display:flex; justify-content:flex-start; margin:0 0 8px; }
+.coaching-return-button { min-height:44px; max-width:100%; color:var(--mint); overflow-wrap:anywhere; scroll-margin-top:94px; }
 .study-coaching-modes { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; max-width:950px; margin:0 auto 10px; }
 .study-coaching-modes button { min-height:36px; border-bottom:2px solid var(--edge); }
 .study-coaching-modes button[aria-pressed=true] { border-bottom-color:var(--mint); color:var(--mint); }

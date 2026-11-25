@@ -110,6 +110,8 @@ function page(view,sub,source='interaction'){
   navEpoch++;
   stopOpeningSavedStudy();treeStudy.cancelPending();
   if(!Object.hasOwn(viewTitles,view)){view='study';sub=undefined;}
+  const coachingRestore=coachingVisit.enter(view,sub,source);
+  $('#coachingReturn')?.parentElement?.remove();
   captureAnalysisColumnScroll();
   analysisColumnScroll.restore(null,analysis.data);
   if(!(view==='analyze'&&sub==='hands'&&source==='stats-drilldown'))leaveAnalysisStatsGroup();
@@ -122,7 +124,7 @@ function page(view,sub,source='interaction'){
     studyRoute=sub??'study';
     if(!study.mounted){study.mounted=true;loadStudy();}
     if((wasReports||studyRoute==='reports')&&!composedStudyModes.has(study.mode))renderStudy();
-    syncStudySection();
+    syncStudySection(coachingRestore);
   }
   if(!guide&&view==='practice'){
     practice.sync?.();if(sub!=='play'&&!study.mounted){study.mounted=true;loadStudy();}
@@ -161,7 +163,7 @@ function page(view,sub,source='interaction'){
   if(modern){
     const route=(view==='home'?'/play':'/'+view)+(sub?'/'+encodeURIComponent(sub):'');
     if(source==='legacy-hash')history.replaceState(null,'',route);
-    else if(['interaction','report-drilldown','result-drilldown','upload-drilldown','stats-drilldown'].includes(source)&&location.pathname!==route){
+    else if(['interaction','report-drilldown','result-drilldown','upload-drilldown','stats-drilldown','coaching-open'].includes(source)&&location.pathname!==route){
       const marker=source==='result-drilldown'?analysis.resultJump?.historyMarker:null;
       history.pushState(marker?{analysisResultReplay:marker}:null,'',route);
     }
@@ -171,6 +173,18 @@ function page(view,sub,source='interaction'){
     const route='#'+view+(sub?'/'+sub:'');
     if(location.hash!==route)history.replaceState(null,'',route);
   }
+  if(source==='coaching-open'&&coachingVisit.isActive()){
+    const back=btn('返回原复盘指引',()=>{
+      // The guide opened this destination as a new history entry. Go back
+      // rather than adding a duplicate guide entry to browser history.
+      if(modern){back.disabled=true;history.back();}
+      else page('study','coaching','coaching-return');
+    },'coaching-return-button');
+    back.id='coachingReturn';
+    $('#'+view).prepend(flex('coaching-return-row',back));
+    back.focus();
+  }
+  if(coachingRestore)($('#study-coach-workflow-'+coachingRestore.id)??$('#study-coach-filter-'+coachingRestore.filter))?.focus();
   if(guide&&source==='interaction')$('#guide-title-'+guide)?.focus();
 }
 addEventListener('click',ev=>{
@@ -1539,28 +1553,59 @@ const localCoaching=[
     detail:'导入本人牌谱后，分别查看实际净额与已评分决策的 EV 损失。点入单手核对真实动作和对应模型节点；未覆盖的手牌不计为零损失。',route:['analyze','results'],action:'查看牌谱结果'},
 ];
 
-function renderLocalCoaching(pane){
+function createCoachingVisit(){
+  let pending=null, active=null;
+  return {
+    begin(route,state){pending={route,state};active=null;},
+    enter(view,sub,source){
+      const fromGuide=source==='coaching-open'&&pending?.route[0]===view&&pending.route[1]===sub;
+      const restore=view==='study'&&sub==='coaching'&&['coaching-return','popstate'].includes(source)?active?.state:null;
+      active=fromGuide?pending:null;pending=null;
+      return restore??null;
+    },
+    isActive(){return active!==null;},
+  };
+}
+const coachingVisit=createCoachingVisit();
+function openCoachingWorkflow(route, state){
+  coachingVisit.begin(route,state);
+  page(...route,'coaching-open');
+}
+
+function renderLocalCoaching(pane,restore=null){
   let saved;
   try{saved=JSON.parse(localStorage.getItem(coachingKey));}catch{}
   let progress=Object.fromEntries(localCoaching.map(({id})=>[id,{
     read:saved?.[id]?.read===true, favorite:saved?.[id]?.favorite===true,
   }]));
-  let active='all', mode='library', query='';
+  let active=restore?.filter??'all', mode='library';
+  const reading=new Set(restore?.opened??[]);
+  let displayedDetails=new Map();
+  function rememberOpened(){
+    for(const [id,details] of displayedDetails){
+      if(details.open)reading.add(id);else reading.delete(id);
+    }
+  }
   const status=e('p',null,'study-coaching-status');status.setAttribute('role','status');
   const filters=flex('study-coaching-filters');filters.setAttribute('role','group');filters.setAttribute('aria-label','复盘指导状态');
   const filterButtons=Object.fromEntries([['all','全部'],['unread','未读'],['read','已读'],['favorite','已收藏']].map(([key,label])=>
     [key,btn(label,()=>{active=key;draw();})]
   ));
+  for(const [key,button] of Object.entries(filterButtons))button.id='study-coach-filter-'+key;
   filters.append(...Object.values(filterButtons));
   const catalog=e('div',null,'study-coaching-grid');
   const modes=Object.fromEntries([['library','本地指引'],['upcoming','即将开展']].map(([key,label])=>[key,btn(label,()=>{mode=key;draw();})]));
   const nav=flex('study-coaching-modes',...Object.values(modes));nav.setAttribute('role','group');nav.setAttribute('aria-label','复盘指导栏目');
   const search=e('input');search.type='search';search.placeholder='搜索本地指引';search.setAttribute('aria-label','搜索本地指引');
-  search.oninput=()=>{query=search.value.trim().toLowerCase();draw();};
+  search.value=restore?.search??'';
+  search.oninput=()=>draw();
   const toolbar=flex('study-coaching-toolbar',filters,search);
   pane.append(e('p','原创本地复盘指引。没有真人教练、直播、课程视频或预约；阅读和收藏只保存在当前浏览器。','muted'),nav,toolbar,status,catalog);
 
   function draw(change){
+    rememberOpened();
+    displayedDetails=new Map();
+    const query=search.value.trim().toLowerCase();
     for(const [key,button] of Object.entries(modes))aria(button,key===mode);
     toolbar.hidden=mode!=='library';
     if(mode==='upcoming'){
@@ -1579,7 +1624,7 @@ function renderLocalCoaching(pane){
       const article=e('article',null,'study-coaching-card');article.setAttribute('aria-labelledby',slug);
       const title=e('h3',item.title);title.id=slug;
       const details=e('details');details.append(e('summary','阅读指引'),e('p',item.detail));
-      details.open=change?.id===id&&change.open;
+      details.open=reading.has(id);displayedDetails.set(id,details);
       const controls=flex('study-coaching-actions');
       for(const [field,label] of [['read','已读'],['favorite','收藏']]){
         const button=btn(label,()=>{
@@ -1587,16 +1632,21 @@ function renderLocalCoaching(pane){
           if(!writeStudyProgress(coachingKey,next)){
             status.textContent='无法保存本地阅读状态，原状态未更改。';return;
           }
-          progress=next;draw({id,field,open:details.open});
+          progress=next;draw({id,field});
         });
         button.setAttribute('aria-label',label+'：'+item.title);
         aria(button,state[field]);controls.append(button);newControls.set(id+'-'+field,button);
       }
-      controls.append(btn(item.action,()=>page(...item.route)));
+      const workflow=btn(item.action,()=>{
+        rememberOpened();
+        openCoachingWorkflow(item.route,{id,filter:active,search:search.value,opened:[...reading]});
+      });
+      workflow.id='study-coach-workflow-'+id;
+      controls.append(workflow);
       article.append(e('p',item.topic,'eyebrow'),title,details,controls);
       return article;
     }));
-    if(!visible.length)catalog.append(e('p','此筛选下暂无本地指引。','muted'),btn('显示全部',()=>{active='all';query='';search.value='';draw();filterButtons.all.focus();}));
+    if(!visible.length)catalog.append(e('p','此筛选下暂无本地指引。','muted'),btn('显示全部',()=>{active='all';search.value='';draw();filterButtons.all.focus();}));
     if(change)(newControls.get(change.id+'-'+change.field)??filterButtons[active]).focus();
   }
   draw();
@@ -1614,7 +1664,7 @@ function composedStudyReport(){
   else pane.append(e('h2','经典局面报告'),e('p','尚无可查看的经典决策节点。','study-report-empty'),btn('返回原研究视图',onReturn));
   return pane;
 }
-function syncStudySection(){
+function syncStudySection(coachingRestore=null){
   syncClassicConfigNotice();
   const isolatedReport=studyRoute==='reports'&&composedStudyModes.has(study.mode);
   const isAux=['plans','coaching','spot'].includes(studyRoute);
@@ -1627,9 +1677,9 @@ function syncStudySection(){
   $('#practiceFromStudy').hidden=isolatedReport||study.mode==='flopSample'||study.mode==='tree';
   $('#studyAux').hidden=!hidden;
   if(isolatedReport)replace('#studyAux',composedStudyReport());
-  else if(isAux)renderAux();
+  else if(isAux)renderAux(coachingRestore);
 }
-function renderAux(){
+function renderAux(coachingRestore){
   const pane=e('section',null,'panel empty-section'), caption={plans:'研究计划',coaching:'复盘指导',spot:'本周局面'};
   pane.append(e('p','STUDY / '+studyRoute.toUpperCase(),'eyebrow'),e('h2',caption[studyRoute]));
   if(studyRoute==='plans'){
@@ -1637,7 +1687,7 @@ function renderAux(){
   }else if(studyRoute==='spot'){
     renderLocalSpot(pane);
   }else if(studyRoute==='coaching'){
-    renderLocalCoaching(pane);
+    renderLocalCoaching(pane,coachingRestore);
   }
   replace('#studyAux',pane);
 }
