@@ -366,6 +366,9 @@ ${PRACTICE_STATS_CSS}
 .rw-p-range-edit .rw-p-grid button{min-width:0}.rw-p-range-result p{overflow-wrap:anywhere}
 .rw-p-range-assessment{margin-top:10px;padding-top:10px;border-top:1px solid var(--edge,#354344)}
 .rw-p-range-assessment h4{margin:0 0 8px}
+.rw-p-range-assessment .rw-p-data :is(td,th){white-space:normal;overflow-wrap:anywhere;padding:5px}
+.rw-p-range-assessment .rw-p-data button{white-space:normal}
+@media(max-width:820px){.rw-p-range-assessment button[aria-controls="rw-p-submitted-combos"],#rw-p-submitted-combos>button{min-height:44px}}
 .rw-p-range-edit .rw-p-grid button[data-range-pinned=true]{box-shadow:inset 0 0 0 2px #c9a65e}
 .rw-p-range-combos{margin:10px 0 0;padding:8px;border:1px solid var(--edge,#354344);border-radius:6px;min-width:0}
 .rw-p-range-combos h4,.rw-p-range-combos p{margin:4px 0 8px}
@@ -2643,7 +2646,37 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(rangeResultTab==='summary'){
       assessment.append(e('p','覆盖按本次提交组合的到达权重统计。每个组合先求绝对差再加权，不把未填入的牌型算作错误。整类频率只对没有单独设置的组合生效。','rw-p-note'));
     }else{
-      assessment.append(dataTable(['牌型','你的频率','已填组合参考','加权绝对差'],[...assessed.classes].filter(([,g])=>g.user!=null).sort((a,b)=>b[1].error-a[1].error).map(([h,g])=>[h,pct(g.user),pct(g.userRef),(g.error*100).toFixed(2)+' 个百分点'])));
+      const detail=e('section',null,'rw-p-range-assessment');
+      detail.id='rw-p-submitted-combos';
+      detail.setAttribute('aria-label','已提交组合细节');
+      detail.hidden=true;
+      let opener=null;
+      const points=d=>(Math.abs(d)*100).toFixed(2)+' 个百分点';
+      const showCombos=(h,rows,filled,button)=>{
+        opener?.setAttribute('aria-expanded','false');
+        opener=button;button.setAttribute('aria-expanded','true');
+        const title=e('h4',h+' · 已提交组合');title.tabIndex=-1;
+        const close=btn('返回 '+h+' 对照行',()=>{
+          detail.hidden=true;detail.replaceChildren();button.setAttribute('aria-expanded','false');opener=null;button.focus?.();
+        });
+        const label=id=>id.replace(/[shdc]/g,s=>({s:'♠',h:'♥',d:'♦',c:'♣'}[s]));
+        detail.replaceChildren(title,close,e('p',rows.length+' 个已提交组合 · '+node.actions[1]+'频率；另一动作使用剩余频率。只显示参与上次评分的具体组合，不修改草稿。','rw-p-note'),
+          dataTable(['具体组合','提交频率','参考频率','差值（提交 − 参考）','牌型评分权重占比','设置来源'],rows.map(c=>{
+            const d=c.user-c.freq,p=Math.round(Math.abs(d)*10000);
+            return [label(c.combo),pct(c.user),pct(c.freq),(p?(d>0?'偏高 ':'偏低 '):'相同 ')+points(d),pct(c.reach/filled),c.override?'单独设置':'继承整类'];
+          })));
+        detail.hidden=false;title.focus?.();
+      };
+      assessment.append(dataTable(['牌型','你的频率','已填组合参考','加权绝对差','组合细节'],[...assessed.classes].filter(([,g])=>g.user!=null).sort((a,b)=>b[1].error-a[1].error).map(([h,g])=>{
+        const rows=[...g.combos.values()].filter(c=>c.combo&&c.user!=null).sort((a,b)=>Math.abs(b.user-b.freq)-Math.abs(a.user-a.freq)||a.combo.localeCompare(b.combo));
+        let control='无具体组合记录';
+        if(rows.length){
+          const button=btn('查看 '+h+' 提交组合',()=>showCombos(h,rows,g.filled,button));
+          button.setAttribute('aria-controls',detail.id);button.setAttribute('aria-expanded','false');
+          control=button;
+        }
+        return [h,pct(g.user),pct(g.userRef),points(g.error),control];
+      })),detail);
     }
     result.append(assessment);
   }

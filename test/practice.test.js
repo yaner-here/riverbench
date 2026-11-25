@@ -2279,3 +2279,57 @@ test('Range Builder submits a frozen weighted result, and a revision can be asse
     expect(writes).toEqual([]);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('submitted range rows reveal only frozen, scored precise combos with direction and restore focus',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  const writes=[];
+  globalThis.localStorage={getItem:()=>null,setItem:(...args)=>writes.push(args)};
+  const node={id:'oop',title:'OOP',actions:['过牌','下注'],hands:[
+    {hand:'AA',combo:'AsAh',reach:1,p:0.75},
+    {hand:'AA',combo:'AsAd',reach:1,p:0.25},
+    {hand:'AA',combo:'AhAd',reach:2,p:0.5},
+    {hand:'AA',combo:'AsAc',reach:1,p:0.9},
+    {hand:'AA',combo:'AdAc',reach:1,p:0.9},
+    {hand:'QQ',combo:'QsQh',reach:1,p:0.8},
+    {hand:'KK',reach:1,p:0.5},
+  ]};
+  const study={street:'river',node:'oop',result:{version:'submitted-combos',cfg:{board:'Ac 9d 7c 4h 2s'},nodes:[node]}};
+  const lookup=id=>find(root,n=>n.attrs['data-range-focus']===id);
+  const detail=()=>find(root,n=>n.id==='rw-p-submitted-combos');
+  const setPaint=value=>{find(root,n=>n.tag==='input').value=String(value);};
+  try{
+    const ui=mountPractice(root,{getStudy:()=>study,api:()=>{throw Error('review must not request new reference data');}});
+    ui.open('range');
+    lookup('AA').onclick();
+    lookup('pin').onclick();
+    setPaint(0);lookup('combo:AsAh').onclick();
+    setPaint(100);lookup('combo:AsAd').onclick();
+    lookup('KK').onclick();
+    expect(detail()).toBeUndefined();
+    press(root,'提交并对照');
+    expect(detail().hidden).toBe(true);
+    expect(root.textContent).toContain('无具体组合记录');
+    expect(root.textContent).not.toContain('查看 QQ 提交组合');
+    press(root,'查看 AA 提交组合');
+    expect(detail().hidden).toBe(false);
+    expect(find(detail(),n=>n.tag==='h4').focused).toBe(true);
+    expect(detail().textContent).toContain('3 个已提交组合');
+    expect(detail().textContent).toContain('A♠A♥0.0%75.0%偏低 75.00 个百分点25.0%单独设置');
+    expect(detail().textContent).toContain('A♠A♦100.0%25.0%偏高 75.00 个百分点25.0%单独设置');
+    expect(detail().textContent).toContain('A♥A♦50.0%50.0%相同 0.00 个百分点50.0%继承整类');
+    expect(detail().textContent).not.toContain('A♠A♣');
+    expect(detail().textContent).not.toContain('Q♠Q♥');
+    press(root,'返回 AA 对照行');
+    expect(detail().hidden).toBe(true);
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='查看 AA 提交组合').focused).toBe(true);
+    setPaint(25);lookup('combo:AsAh').onclick();
+    press(root,'查看 AA 提交组合');
+    expect(detail().textContent).toContain('A♠A♥0.0%75.0%偏低 75.00');
+    press(root,'返回 AA 对照行');
+    press(root,'重新提交并对照');
+    press(root,'查看 AA 提交组合');
+    expect(detail().textContent).toContain('A♠A♥25.0%75.0%偏低 50.00');
+    expect(writes).toEqual([]);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
