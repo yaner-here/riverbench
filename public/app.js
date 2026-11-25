@@ -6,7 +6,7 @@ import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/c
 import {analysisUploadStatuses,analysisRescorePairs,fingerprintAnalysisInput,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,createHandsColumnScroll,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
-import {bindStudyViewKeys,classicStudyView,classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,localReportTextures,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
+import {bindStudyViewKeys,classicStudyView,classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,localReportTextures,mountTreeStudy,replaceStudyRail,bindStudyActionRailKeys,syncStudyActionRailTabStop} from '/assets/app/client/study/tree-study.ts';
 import {mountStudyBoardPicker} from '/assets/app/client/study/board-picker.ts';
 import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
 import {compareClassicComboEV,formatClassicDelta} from '/assets/app/client/study/compare-ev.ts';
@@ -452,6 +452,7 @@ $$('[data-study]').forEach(x=>x.onclick=()=>{
 $$('[data-detail]').forEach(x=>x.onclick=()=>{study.detail=x.dataset.detail;renderStudy();});
 bindStudyViewKeys($('#studyTabs'),'button[data-study]');
 bindStudyViewKeys($('#detailTabs'),'button[data-detail]');
+bindStudyActionRailKeys($('#actionRail'));
 const roles={oop:'BB · OOP',ipAfterCheck:'BTN · IP',ipFacingBet:'BTN · IP',oopFacingBet:'BB · OOP'};
 // Both preflop openers are independent; postflop nodes have a single path from OOP.
 function classicNodePath(street,id){
@@ -502,6 +503,7 @@ function renderRail(){
     });
     replaceStudyRail($('#actionRail'),study.street,...rail,...(study.terminal?[e('span',study.terminal,'rail-tip')]:[]));
   }
+  syncStudyActionRailTabStop($('#actionRail'),study.nodeId);
   const prepared=study.config?.board??safeCards(solver.elements.board.value).slice(0,streets.find(([id])=>id===study.street)[2]).join(' ');
   replace('#board',prepared?cardRow(prepared.split(' ')):e('span','尚无公共牌'));
   const c=study.config;

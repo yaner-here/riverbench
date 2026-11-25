@@ -668,6 +668,50 @@ export function replaceStudyRail(rail: HTMLElement, scope: string, ...children: 
   rail.scrollLeft = scroll;
 }
 
+const actionRailButtons = (rail: HTMLElement) =>
+  [...rail.querySelectorAll<HTMLButtonElement>('button[data-rail-key]')]
+    .filter(button => !button.disabled && !button.hidden);
+
+export function syncStudyActionRailTabStop(rail: HTMLElement, preferredKey: string, target?: EventTarget | null) {
+  const buttons = actionRailButtons(rail);
+  const active = target ?? rail.ownerDocument.activeElement;
+  const chosen = buttons.find(button => button === active) ??
+    buttons.find(button => button.dataset.railKey === preferredKey) ?? buttons[0];
+  for (const button of buttons) button.tabIndex = button === chosen ? 0 : -1;
+}
+
+/** Navigate the visible action strip without changing the selected branch. */
+export function bindStudyActionRailKeys(rail: HTMLElement) {
+  rail.addEventListener('focusin', event => {
+    if (actionRailButtons(rail).some(button => button === event.target))
+      syncStudyActionRailTabStop(rail, '', event.target);
+  });
+  rail.addEventListener('keydown', event => {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const buttons = actionRailButtons(rail);
+    const index = buttons.findIndex(button => button === event.target);
+    if (index < 0) return;
+    const rtl = getComputedStyle(rail).direction === 'rtl';
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft': next = index + (rtl ? 1 : -1); break;
+      case 'ArrowRight': next = index + (rtl ? -1 : 1); break;
+      case 'Home': next = 0; break;
+      case 'End': next = buttons.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    const target = buttons[Math.min(buttons.length - 1, Math.max(0, next))];
+    if (target === buttons[index]) return;
+    syncStudyActionRailTabStop(rail, '', target);
+    target.focus({preventScroll: true});
+    const outer = rail.getBoundingClientRect();
+    const inner = target.getBoundingClientRect();
+    if (inner.left < outer.left) rail.scrollLeft += inner.left - outer.left;
+    else if (inner.right > outer.right) rail.scrollLeft += inner.right - outer.right;
+  });
+}
+
 type MatrixCursor = { index: number };
 
 /** Native buttons keep Enter/Space activation; arrows only move the tab stop. */

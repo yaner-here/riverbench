@@ -18,7 +18,7 @@
 <section id="study" data-view="study" hidden>
 <header class="work-head"><div><p class="eyebrow">WORKBENCH / STUDY</p><h1>策略研究</h1></div><div class="toolbar"><label class="visually-hidden" for="preset">方案</label><select id="preset"><option value="cash">Cash · 6-max · 100 BB · BTN vs BB</option><option value="custom">自定义解决方案</option><option value="tree">自定义 · 多尺寸河牌</option><option value="turnTree">自定义 · 转河联合求解</option><option value="flopSample">内置示例 · 三街联合求解</option></select><button id="settingsBtn" type="button">局面设置 ▾</button><button id="practiceFromStudy" type="button">练此节点</button></div></header>
 <div id="studyClassic"><section class="panel rail-shell" aria-label="动作与街道">
-<div class="street-rail" id="streetRail"></div><div id="actionRail" class="action-rail"></div>
+<div class="street-rail" id="streetRail"></div><div id="actionRail" class="action-rail" role="toolbar" aria-label="行动线（左右方向键浏览，Enter 选择）" aria-orientation="horizontal"></div>
 <div class="rail-footer"><div id="board" class="cards"></div><span id="railInfo"></span></div>
 <form id="solver" class="settings" hidden>
 <div class="settings-title"><strong>局面与模型参数</strong><button type="button" id="resetScenario">使用示例参数</button></div>

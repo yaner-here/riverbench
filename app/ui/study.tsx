@@ -34,7 +34,7 @@ export function StudyPage(handle: Handle<{ active: boolean }>) {
           aria-label="动作与街道"
         >
           <div class="street-rail" id="streetRail"></div>
-          <div id="actionRail" class="action-rail"></div>
+          <div id="actionRail" class="action-rail" role="toolbar" aria-label="行动线（左右方向键浏览，Enter 选择）" aria-orientation="horizontal"></div>
           <div class="rail-footer flex items-center justify-between">
             <div id="board" class="cards"></div>
             <span id="railInfo"></span>

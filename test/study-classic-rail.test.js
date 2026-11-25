@@ -1,4 +1,5 @@
 import {expect,test} from 'bun:test';
+import {bindStudyActionRailKeys,replaceStudyRail,syncStudyActionRailTabStop} from '../app/client/study/tree-study.ts';
 
 async function railHarness(street){
   const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
@@ -14,6 +15,7 @@ async function railHarness(street){
     const aria=(b,pressed)=>b.pressed=pressed;
     const e=(_tag,label)=>({label}),flex=(kind,...children)=>({kind,children}),cardRow=()=>null;
     const replace=()=>{},replaceStudyRail=(el,_scope,...children)=>{el.children=children;};
+    const syncStudyActionRailTabStop=()=>{};
     function renderStudy(){renderRail();}
     ${rail}
     return {renderRail};
@@ -55,4 +57,58 @@ test('Classic preflop independent openers cannot leak selected actions into each
   h.click('ipFacingBet');
   expect(h.picked()).toEqual(['oop:1']);
   expect(h.study.terminal).toBe('');
+});
+
+test('action toolbar roves one tab stop, reveals controls inside the strip and leaves activation to native buttons',()=>{
+  const oldStyle=globalThis.getComputedStyle;
+  globalThis.getComputedStyle=()=>({direction:'ltr'});
+  try {
+    const handlers={};
+    const ownerDocument={activeElement:null};
+    let buttons=[];
+    const rail={ownerDocument,dataset:{},scrollLeft:0,addEventListener(name,fn){handlers[name]=fn;},
+      querySelectorAll(){return buttons;},
+      contains(el){return buttons.includes(el);},
+      replaceChildren(...nodes){buttons=nodes;ownerDocument.activeElement=null;},
+      getBoundingClientRect(){return {left:0,right:125};}};
+    const button=(railKey,x)=>({dataset:{railKey},disabled:false,hidden:false,tabIndex:-1,
+      getAttribute(name){return name==='data-rail-key'?railKey:null;},
+      focus(){ownerDocument.activeElement=this;handlers.focusin({target:this});},
+      getBoundingClientRect(){return {left:x-rail.scrollLeft,right:x+50-rail.scrollLeft};}});
+    const controls=[button('oop',0),button('oop:0',60),button('oop:1',120),button('ipFacingBet',180)];
+    const key=(from,key,modifiers={})=>{
+      const event={target:from,key,defaultPrevented:false,...modifiers,preventDefault(){this.defaultPrevented=true;}};
+      handlers.keydown(event);return event.defaultPrevented;
+    };
+    const tabs=()=>buttons.filter(btn=>btn.tabIndex===0).map(btn=>btn.dataset.railKey);
+    bindStudyActionRailKeys(rail);
+    replaceStudyRail(rail,'river',...controls);
+    syncStudyActionRailTabStop(rail,'oop');
+    expect(tabs()).toEqual(['oop']);
+    controls[0].focus();
+    expect(key(controls[0],'ArrowRight')).toBe(true);
+    expect(ownerDocument.activeElement).toBe(controls[1]);
+    expect(key(controls[1],'ArrowRight')).toBe(true);
+    expect(tabs()).toEqual(['oop:1']);
+    expect(rail.scrollLeft).toBe(45);
+    expect(key(controls[2],'Enter')).toBe(false);
+    expect(key(controls[2],' ',{})).toBe(false);
+    expect(key(controls[2],'ArrowRight',{ctrlKey:true})).toBe(false);
+    expect(key(controls[2],'End')).toBe(true);
+    expect(tabs()).toEqual(['ipFacingBet']);
+    expect(rail.scrollLeft).toBe(105);
+    const refreshed=controls.map(btn=>button(btn.dataset.railKey,controls.indexOf(btn)*60));
+    replaceStudyRail(rail,'river',...refreshed);
+    syncStudyActionRailTabStop(rail,'oop');
+    expect(ownerDocument.activeElement).toBe(refreshed[3]);
+    expect(tabs()).toEqual(['ipFacingBet']);
+    expect(rail.scrollLeft).toBe(105);
+    expect(key(refreshed[3],'Home')).toBe(true);
+    expect(tabs()).toEqual(['oop']);
+    expect(rail.scrollLeft).toBe(0);
+    const turn=[button('oop',0),button('ipAfterCheck',56)];
+    replaceStudyRail(rail,'turn',...turn);
+    syncStudyActionRailTabStop(rail,'ipAfterCheck');
+    expect(tabs()).toEqual(['ipAfterCheck']);
+  } finally {globalThis.getComputedStyle=oldStyle;}
 });
