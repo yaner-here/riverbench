@@ -1,5 +1,6 @@
 import {expect,test} from 'bun:test';
-import {cards,score} from '../src/poker.js';
+import {cards,cardText,parseRange,score} from '../src/poker.js';
+import {classicRangeExport,copyClassicRange} from '../app/client/study/range-export.ts';
 import {compareClassicComboEV,formatClassicDelta} from '../app/client/study/compare-ev.ts';
 
 async function detail(study){
@@ -13,12 +14,13 @@ async function detail(study){
     append(...children){this.children.push(...children);},
     replaceChildren(...children){this.children=children;},
     focus(){focused=this;},
+    select(){this.selected=true;},
   });
   const flex=(cls,...children)=>Object.assign(e('div',null,cls),{children});
   const btn=(title,onclick)=>Object.assign(e('button',title),{onclick});
   const table=(headers,rows)=>({headers,rows,children:[]});
   let rerenders=0;
-  const deps={study,cards,score,renderStudy:()=>{rerenders++;},$:selector=>study.focusTarget?.[selector]??null,$$:()=>[],e,flex,btn,table,aria:(x,v)=>x.setAttribute('aria-pressed',String(v)),safeCards:x=>x,cardRow:(x)=>x,
+  const deps={study,cards,cardText,score,classicRangeExport,copyClassicRange,renderStudy:()=>{rerenders++;},$:selector=>study.focusTarget?.[selector]??null,$$:()=>[],e,flex,btn,table,aria:(x,v)=>x.setAttribute('aria-pressed',String(v)),safeCards:x=>x,cardRow:(x)=>x,
     compareClassicComboEV,formatClassicDelta,actionColor:{},freqBar:()=>{},tone:x=>x,pct:x=>Number.isFinite(x)?(x*100)+'%':'—',bb:x=>Number.isFinite(x)?x+' BB':'—',classicComboActions:()=>{}};
   const render=new Function(...Object.keys(deps),code+';return {showDetail,studySuitHands,studySuitFrequency,studyActionHands,studyMadeBoard,studyMadeHands};')(...Object.values(deps));
   return {render:render.showDetail,match:render.studySuitHands,frequency:render.studySuitFrequency,actionHands:render.studyActionHands,madeBoard:render.studyMadeBoard,madeHands:render.studyMadeHands,getFocus:()=>focused,rerenders:()=>rerenders};
@@ -244,4 +246,63 @@ test('Compare EV uses the selected physical combo and labels proxy versus CFR wi
   expect(render(node(hands))[1].children[1].textContent).toContain('河牌 CFR');
   expect(render(node([hands[2]]))[1].children[2].textContent).toContain('没有到达组合');
   expect(study.evCombo).toBe('');
+});
+
+test('Classic Study Summary exports exact compatible node reach after action, not raw combo frequency',async()=>{
+  const d={...node([
+    {...h('AKo','KhAs',0.4,0.4),p:0.75},
+    {...h('AKo','AcKd',0.4,0.1),p:0.25}, // blocked by the board
+    {...h('AKo','AhKs',0.4,0),p:0.75}, // unreachable
+    {...h('AKo','AdKs',0.4,0.2),p:null}, // unavailable action strategy
+    {...h('AKo','AhKd',0.4,0.1),p:0}, // zero for selected action
+    {...h('AA','AdAh',0.4,0.1),p:0.5}, // outside selection
+  ]),reach:0.9};
+  const study={config:{...cfg,board:'Ac Jd 8c 2h 3c'},result:{},detail:'overview',subset:'summary',street:'river',chosen:'AKo',search:'unused'};
+  const {render}=await detail(study);
+  const panel=()=>render(d)[0].children[3].children.find(x=>x.cls==='study-range-export');
+  const output=p=>p.children.find(x=>x.tag==='textarea');
+  expect(panel().children[0].textContent).toBe('导出范围');
+  expect(output(panel()).value).toBe('AsKh:0.4, AhKd:0.1, AdKs:0.2');
+  study.selectedActions={node:d,ids:[1]};
+  const after=panel();
+  expect(output(after).value).toBe('AsKh:0.3');
+  expect(output(after).readOnly).toBe(true);
+  expect(after.children.map(x=>x.textContent).join(' ')).toContain('不等于组合的动作频率');
+  expect(parseRange(output(after).value,cards(study.config.board)).map(x=>x.w)).toEqual([0.3]);
+  // Selecting both actions preserves the known positive pre-action mass, but never
+  // invents strategy for the unavailable action row.
+  study.selectedActions.ids=[0,1];
+  expect(output(panel()).value).toBe('AsKh:0.4, AhKd:0.1');
+  study.suits={high:'d'};
+  expect(output(panel())).toBeUndefined();
+  expect(panel().children[1].textContent).toContain('没有可导出的已知组合');
+  study.terminal='摊牌';
+  expect(output(panel())).toBeUndefined();
+  expect(panel().children[1].textContent).toContain('行动线已结束');
+});
+
+test('Classic Study range clipboard rejection preserves selectable manual text',async()=>{
+  const d={...node([h('AKs','AsKs',0.4,0.25)]),reach:0.25};
+  const study={config:cfg,result:{},detail:'overview',subset:'summary',street:'preflop'};
+  const {render,getFocus}=await detail(study);
+  const panel=render(d)[0].children[3].children.find(x=>x.cls==='study-range-export');
+  panel.isConnected=true;
+  const [,,,output,button,status]=panel.children;
+  const onClipboard=Object.getOwnPropertyDescriptor(globalThis.navigator,'clipboard');
+  Object.defineProperty(globalThis.navigator,'clipboard',{configurable:true,value:{async writeText(){throw new Error('permission denied');}}});
+  try{
+    await button.onclick();
+    expect(output.value).toBe('AsKs:0.25');
+    expect(output.selected).toBe(true);
+    expect(getFocus()).toBe(output);
+    expect(status.textContent).toContain('无法直接写入剪贴板');
+    expect(status.textContent).not.toContain('已复制');
+  }finally{
+    if(onClipboard)Object.defineProperty(globalThis.navigator,'clipboard',onClipboard);
+    else delete globalThis.navigator.clipboard;
+  }
+  const copied=[];
+  expect(await copyClassicRange(output.value,{async writeText(text){copied.push(text);}})).toBe(true);
+  expect(copied).toEqual(['AsKs:0.25']);
+  expect(await copyClassicRange(output.value)).toBe(false);
 });

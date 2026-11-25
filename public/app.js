@@ -9,6 +9,7 @@ import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiver
 import {classicComboActions,enableMatrixKeyboard,localReportGroups,localReportRows,mountTreeStudy,replaceStudyRail} from '/assets/app/client/study/tree-study.ts';
 import {classicStudyConfigChanges} from '/assets/app/client/study/classic-config.ts';
 import {compareClassicComboEV,formatClassicDelta} from '/assets/app/client/study/compare-ev.ts';
+import {classicRangeExport,copyClassicRange} from '/assets/app/client/study/range-export.ts';
 import {createSavedStudyConfigs,resolveSavedStudyConfig} from '/assets/app/client/study/saved-config.ts';
 import {classicTableState} from '/assets/app/client/study/study-table.js';
 import {mountTurnStudy} from '/assets/app/client/study/turn-study.js';
@@ -534,7 +535,11 @@ function studyMatrix(n,variant){
     renderStudy();};
   const weight=e('select');for(const i of [0,0.25,0.5,0.75,1]){const o=e('option',String(i*100)+'%');o.value=i;o.selected=i===study.weight;weight.append(o);}
   weight.onchange=()=>study.weight=Number(weight.value);weight.setAttribute('aria-label','写入范围权重');
-  return flex('',flex('matrix-controls',e('span','范围编辑 · 数字和颜色为已应用范围；编辑时边框提示草稿包含的手牌'),flex('toolbar',chooser,weight)),box);
+  const openRangeExport=btn('导出行动方范围',()=>{
+    study.detail='overview';study.subset='summary';study.rangeExportOpen=true;renderStudy();
+    $('#detailBody .study-range-export > summary')?.focus();
+  });
+  return flex('',flex('matrix-controls',e('span','范围编辑 · 数字和颜色为已应用范围；编辑时边框提示草稿包含的手牌'),flex('toolbar',chooser,weight,openRangeExport)),box);
 }
 const reportFilters={board:'',bet:null,pot:null,configuration:null,display:'table'};
 const reportConfigLabels={locked:'节点锁',unlocked:'未锁',unverified:'原配置未核实'};
@@ -853,6 +858,35 @@ function showClassicEVCompare(n,chosen,metric,summary,actionNote){
   shell.append(label,result,back);draw();
   return [summary,...(actionNote?[actionNote]:[]),shell];
 }
+function showStudyRangeExport(n,chosen,actionNote){
+  const panel=e('details',null,'study-range-export');
+  panel.open=!!study.rangeExportOpen;
+  panel.ontoggle=()=>{if(panel.isConnected)study.rangeExportOpen=panel.open;};
+  panel.append(e('summary','导出范围'));
+  const {text,count}=study.terminal?{text:'',count:0}:classicRangeExport(chosen,study.config.board,{cards,cardText});
+  if(!count){
+    panel.append(e('p',study.terminal?'当前行动线已结束，没有可导出的决策范围。':'当前节点与筛选条件没有可导出的已知组合。','muted'));
+    return panel;
+  }
+  const labels=studyActionSelection(n).map(id=>n.actions[id]);
+  const format=actionNote?'动作后的组合权重＝动作前到达权重 × 所选动作频率之和。':'未选择动作：导出动作前到达权重。';
+  const help=e('p',format+' 保留原权重，不重新归一化；不等于组合的动作频率。采用「精确组合:权重」格式。','muted');
+  const output=e('textarea');output.rows=4;output.readOnly=true;output.spellcheck=false;
+  output.value=text;output.setAttribute('aria-label','Study 精确组合范围文本');output.style.width='100%';output.style.minWidth='0';
+  const status=e('p',null,'muted');status.setAttribute('role','status');
+  const copy=btn('复制范围',async()=>{
+    let clipboard;
+    try{clipboard=globalThis.navigator?.clipboard;}catch{}
+    const copied=await copyClassicRange(output.value,clipboard);
+    if(!panel.isConnected)return;
+    if(copied){status.textContent='已复制 '+count+' 个精确组合。';return;}
+    status.textContent='无法直接写入剪贴板，已选中文本，可按 Ctrl+C 或 Command+C 复制。';
+    output.focus();output.select();
+  });
+  const scope=(study.chosen?'牌型 '+study.chosen:'全部牌型')+(labels.length?' · '+labels.join(' / '):'');
+  panel.append(e('p','上次已计算的局面 · '+scope+' · '+count+' 个精确组合。沿用牌型、花色、已成牌和动作筛选；不使用文字搜索。','muted'),help,output,copy,status);
+  return panel;
+}
 function showDetail(n){
   const cfg=study.config, chosen=studyActionHands(n).filter(x=>!study.chosen||x.hand===study.chosen);
   const color=n.actions.map(a=>actionColor[a]??'#386d52');
@@ -914,6 +948,7 @@ function showDetail(n){
     const mass=chosen.reduce((s,h)=>s+h.reach,0);
     const avg=mass?chosen.reduce((s,h)=>s+h.p*h.reach,0)/mass:null;
     content.push(flex('facts',e('span','组合 '+chosen.length),e('span',actionNote?'匹配权重 '+pct(n.reach>0?mass/n.reach:null):'到达 '+pct(n.reach)),e('span','所选主动 '+pct(avg)),e('span','NashConv '+bb(study.result.nashConv)),e('span',study.result.cfg?.lock?'节点锁定':'未锁定')),e('p',study.result.note??(cfg.lock?'NashConv 相对于未锁定原游戏。':'双方最佳反应改进量之和，仅针对当前简化河牌树。'),'muted'));
+    content.push(showStudyRangeExport(n,chosen,actionNote));
   }else if(study.subset==='blockers'){
     const blocked=safeCards(cfg.board);
     const side=n.id==='oop'||n.id==='oopFacingBet'?'oop':'ip', before=rangeStats(cfg[side],'');
