@@ -2,6 +2,7 @@ import {cards,cardText} from '/poker.js';
 import {startSession,playSession,sessionView} from '/turn-session-engine.js';
 
 const HISTORY_KEY='rw-v05-turn-sessions';
+const historyPageSize=10;
 const FEEDBACK_KEY='rw-v05-turn-feedback';
 const sessionTargets=[0,2,5,10,20];
 const style=`
@@ -91,8 +92,12 @@ function drawCards(list,fill=0,type='empty'){
   });
   return div('rws-cards',...faces,...slots);
 }
-function stored(){
-  try{const v=JSON.parse(localStorage.getItem(HISTORY_KEY));return Array.isArray(v)?v:[];}catch{return [];}
+function readRecords(){
+  try{
+    const raw=localStorage.getItem(HISTORY_KEY);
+    const rows=raw==null?[]:JSON.parse(raw);
+    return Array.isArray(rows)&&rows.every(x=>x&&typeof x.id==='string'&&Array.isArray(x.hands))?rows:null;
+  }catch{return null;}
 }
 function saveRecords(records){
   try{localStorage.setItem(HISTORY_KEY,JSON.stringify(records));return true;}catch{return false;}
@@ -117,7 +122,9 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     const node=el('style',style);node.id='rws-turn-style';document.head.append(node);
   }
   let context=null,state=null,meta=null,hands=[],overlay=null,feedback=startMode(),revealed=false,tab='Game',historyId=null,returnOverlay=null,error='',drawing=false,drawEpoch=0;
-  let records=stored(), focusSettingsTab=null, focusSettingsTrigger=null, focusHistoryTrigger=null, focusSessionAction=null;
+  let records=[],historyPage=0, historyIssue='',focusHistoryRow=null, focusHistoryNav=null;
+  const pendingRecords=new Map();
+  let focusSettingsTab=null, focusSettingsTrigger=null, focusHistoryTrigger=null, focusSessionAction=null;
   const done=s=>!!s?.result;
   const completed=()=>hands.length+Number(done(state));
   const targetReached=()=>!!meta?.target&&completed()>=meta.target;
@@ -152,11 +159,32 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     const list=[...hands,...(state?[extract(state)]:[])];
     return {...meta,status,updatedAt:new Date().toISOString(),hands:list,...summarizeTurnSessions(list)};
   }
+  function refreshRecords({write=false}={}){
+    const saved=readRecords();
+    // Preserve the last snapshot read and this page's pending records if storage
+    // is unreadable. Never replace an unknown stored value with a partial list.
+    const merged=new Map((saved??records).map(x=>[x.id,x]));
+    for(const [id,item] of pendingRecords)merged.set(id,item);
+    records=[...merged.values()].sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    if(saved===null){historyIssue='read';return false;}
+    if(!write||!pendingRecords.size){if(!pendingRecords.size)historyIssue='';return true;}
+    if(!saveRecords(records)){historyIssue='write';return false;}
+    pendingRecords.clear();historyIssue='';return true;
+  }
   function persist(status){
     const item=snapshot(status);if(!item)return;
-    const other=new Map([...records,...stored()].map(x=>[x.id,x]));other.delete(item.id);
-    records=[item,...[...other.values()].sort((a,b)=>String(b.updatedAt).localeCompare(String(a.updatedAt)))].slice(0,48);
-    if(!saveRecords(records))error='浏览器无法写入本地存储；记录暂保存在当前页面。';
+    pendingRecords.set(item.id,item);refreshRecords({write:true});
+  }
+  function historyNotice(){
+    if(!historyIssue)return null;
+    const message=historyIssue==='read'?'无法读取浏览器中的连贯训练记录，本页不会覆盖已有记录。':'无法保存连贯训练记录到浏览器。';
+    const suffix=pendingRecords.size?' '+pendingRecords.size+' 个会话的更新仅保留在本页，请在关闭或刷新前导出。':'';
+    const warning=el('p',message+suffix,'rws-alert');warning.setAttribute('role','alert');return warning;
+  }
+  function exportSessionHistory(){
+    const url=URL.createObjectURL(new Blob([JSON.stringify(records,null,2)],{type:'application/json'}));
+    const link=el('a');link.href=url;link.download='river-workbench-connected-sessions.json';link.click();
+    setTimeout(()=>URL.revokeObjectURL(url),500);
   }
   function createHand(){
     try{
@@ -177,7 +205,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     createHand();render();
   }
   function openHistory(){
-    records=stored().length?stored():records;
+    refreshRecords();historyPage=0;
     returnOverlay=overlay;overlay='history';
     historyId=meta?.id??records[0]?.id??null;render(true);
   }
@@ -294,17 +322,35 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
   }
   function stopView(){
     const summary=snapshot(done(state)?'completed':'paused');
+    const warning=historyNotice();
     return [div('rws-stop-summary',el('h2','Session stopped · 会话已暂停'),el('p','继续会话会保留现在这手牌、对手与公共牌。','rws-meta'),counters(summary)),
+      ...(warning?[warning]:[]),
       div('rws-stop-actions',button('Show History · 查看历史',openHistory),button('Continue Session · 继续会话',closeOverlay,'primary'),endButton())];
   }
   function historyView(){
     const now=snapshot(state&&done(state)?'completed':'paused');
     const list=now?[now,...records.filter(x=>x.id!==now.id)]:records;
-    const selected=list.find(x=>x.id===historyId)??list[0], selectedId=selected?.id??null;
-    const rows=list.map(x=>{
-      const row=div('rws-history-row',el('span',new Date(x.at).toLocaleString()+' · '+x.position),el('span',x.complete+' 手'),el('span',x.rated?money(x.evLoss,3):'—'),button('查看记录',()=>{historyId=x.id;render(true);}));
+    const pages=Math.ceil(list.length/historyPageSize);
+    historyPage=Math.max(0,Math.min(historyPage,pages-1));
+    const start=historyPage*historyPageSize, visible=list.slice(start,start+historyPageSize);
+    const selected=visible.find(x=>x.id===historyId)??visible[0], selectedId=selected?.id??null;
+    const rows=visible.map(x=>{
+      const view=button('查看记录',()=>{historyId=x.id;render(true);focusHistoryRow?.focus();});
+      if(x.id===selectedId)focusHistoryRow=view;
+      const row=div('rws-history-row',el('span',new Date(x.at).toLocaleString()+' · '+x.position),el('span',x.complete+' 手'),el('span',x.rated?money(x.evLoss,3):'—'),view);
       row.setAttribute('aria-current',String(x.id===selectedId));return row;
     });
+    const pageNav=()=>{
+      function move(delta){
+        historyPage+=delta;historyId=null;render(true);
+        (focusHistoryNav?.[delta]&&!focusHistoryNav[delta].disabled?focusHistoryNav[delta]:focusHistoryRow)?.focus();
+      }
+      const prev=button('上一页',()=>move(-1)), next=button('下一页',()=>move(1));
+      prev.disabled=historyPage===0;next.disabled=historyPage>=pages-1;
+      focusHistoryNav={[-1]:prev,[1]:next};
+      const status=el('span','第 '+(start+1)+'–'+(start+visible.length)+' 个会话，共 '+list.length+' 个');status.setAttribute('role','status');
+      const nav=div('rws-toolbar',prev,status,next);nav.setAttribute('role','navigation');nav.setAttribute('aria-label','连贯训练历史分页');return nav;
+    };
     const stageLabel={completed:'最近一手已结束',paused:'已暂停',ended:'已结束'};
     const descriptions=selected?selected.hands.map((h,i)=>{
       const panel=el('details');panel.open=i===selected.hands.length-1;
@@ -313,10 +359,12 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
       if(heroMoves.length)panel.append(...heroMoves.map(x=>div('rws-event',el('span',stage(x.street)+' '+x.label),el('span','EV '+money(x.ev,3)),el('span','最佳 '+money(x.bestEv,3)),el('b','损失 '+money(x.loss,3)))));
       return panel;
     }):[];
-    return [el('h2','Sessions · 本地训练记录'),el('p','本浏览器保存结果与行动；暂停手牌只可在本页继续。','rws-meta'),
+    const warning=historyNotice();
+    return [el('h2','Sessions · 本地训练记录'),el('p','本浏览器保存结果与行动；暂停手牌只可在本页继续。导出包含本页已读取及待保存的会话更新，不限当前页。','rws-meta'),
+      ...(warning?[warning]:[]),...(pages>1?[pageNav()]:[]),
       div('rws-history-list',...(rows.length?rows:[el('p','还没有训练记录。','rws-meta')])),
       ...(selected?[div('rws-history-detail',el('h3',stageLabel[selected.status]??'训练记录'),counters(selected),...descriptions)]:[]),
-      div('rws-toolbar',button('返回',closeOverlay,'primary'))];
+      div('rws-toolbar',...(records.length?[button('导出会话 JSON',exportSessionHistory)]:[]),button('返回',closeOverlay,'primary'))];
   }
   function settingsView(){
     const cfg=context?.solution?.cfg;
@@ -356,7 +404,9 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
     const header=div('rws-head',div('',el('p','PRACTICE / ACTION TRAINER','rws-kicker'),el('h2','转河连续训练'),
       ...(meta?[el('p','会话进度：'+completed()+(meta.target?' / '+meta.target:'')+' 手','rws-meta')]:[])),
       div('rws-toolbar',focusSettingsTrigger,focusHistoryTrigger,...(state?[button('Stop Session · 停止会话',stop,'rws-stop')]:[]),...(onExit?[button('返回',()=>{if(state)stop();else onExit('back');})]:[])));
-    const shell=div('rws-shell',header,...(error?[el('p',error,'rws-alert')]:[]),...(state?[playView(state)]:[div('rws-pane',el('p','从研究中的「转河联合求解」选择一个节点，即可开始连续训练。','rws-meta'))]));
+    focusHistoryRow=focusHistoryNav=null;
+    const storageWarning=overlay?null:historyNotice();
+    const shell=div('rws-shell',header,...(storageWarning?[storageWarning]:[]),...(error?[el('p',error,'rws-alert')]:[]),...(state?[playView(state)]:[div('rws-pane',el('p','从研究中的「转河联合求解」选择一个节点，即可开始连续训练。','rws-meta'))]));
     if(overlay){
       for(const child of shell.children)child.inert=true;
       const settings=overlay==='settings';

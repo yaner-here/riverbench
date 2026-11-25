@@ -257,3 +257,52 @@ test('Connected felt renders only public cards in play and exposes a real showdo
     expect(seat('opponent').textContent).toContain('对手 · 摊牌');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('connected history retains older than 48 sessions and pages all results',()=>{
+  const oldDoc=globalThis.document, oldStorage=globalThis.localStorage;
+  const head=new FakeNode('head'), key='rw-v05-turn-sessions', root=new FakeNode('main');
+  const prior=Array.from({length:49},(_,i)=>({id:'old'+i,at:new Date(2024,0,i+1).toISOString(),
+    updatedAt:new Date(2024,0,i+1).toISOString(),position:i===0?'OLDEST':'OOP',status:'ended',hands:[],complete:0,rated:0,decisions:0,evLoss:0,realized:0}));
+  const storage=new Map([[key,JSON.stringify(prior)]]);
+  globalThis.document={head,createElement:t=>new FakeNode(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+  try{
+    const ui=mountTurnSession(root,{random:()=>0});
+    const solution=solveTurn({board:'2s 7h Jd Qc',pot:12,stack:30,oop:'AsKd',ip:'AhQd',turnBets:[],riverBets:[6],iterations:20});
+    ui.open({solution,hero:0});
+    press(root,/^Stop Session/);press(root,/^End Session/);
+    expect(JSON.parse(storage.get(key)).map(x=>x.id)).toContain('old0');
+    expect(JSON.parse(storage.get(key))).toHaveLength(50);
+    ui.showHistory();
+    expect(root.textContent).toContain('第 1–10 个会话，共 50 个');
+    for(let i=0;i<4;i++)press(root,/^下一页$/);
+    expect(root.textContent).toContain('第 41–50 个会话，共 50 个');
+    expect(root.textContent).toContain('OLDEST');
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='下一页').disabled).toBe(true);
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='查看记录').focused).toBe(true);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+test('connected history quota failure retains the durable snapshot and offers the pending update in JSON',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,oldCreate=URL.createObjectURL,oldRevoke=URL.revokeObjectURL;
+  const head=new FakeNode('head'),root=new FakeNode('main'),key='rw-v05-turn-sessions';
+  const durable=JSON.stringify([{id:'existing',at:'2024-02-02T00:00:00Z',updatedAt:'2024-02-02T00:00:00Z',position:'OOP',status:'ended',hands:[],complete:0,rated:0,decisions:0,evLoss:0,realized:0}]);
+  const storage=new Map([[key,durable]]);let blob=null, download='';
+  globalThis.document={head,createElement:t=>{const n=new FakeNode(t);if(t==='a')n.click=()=>download=n.download;return n;},querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>storage.get(k),setItem:()=>{throw Error('synthetic quota');}};
+  URL.createObjectURL=b=>{blob=b;return 'blob:synthetic';};URL.revokeObjectURL=()=>{};
+  try{
+    const ui=mountTurnSession(root,{random:()=>0});
+    const solution=solveTurn({board:'2s 7h Jd Qc',pot:12,stack:30,oop:'AsKd',ip:'AhQd',turnBets:[],riverBets:[6],iterations:20});
+    ui.open({solution,hero:0});press(root,/^Stop Session/);press(root,/^End Session/);
+    expect(storage.get(key)).toBe(durable);
+    ui.showHistory();
+    expect(root.textContent).toContain('1 个会话的更新仅保留在本页');
+    press(root,/^导出会话 JSON$/);
+    expect(download).toBe('river-workbench-connected-sessions.json');
+    const exported=JSON.parse(await blob.text());
+    expect(exported).toHaveLength(2);
+    expect(exported.map(x=>x.status)).toEqual(['ended','ended']);
+    expect(exported[1].id).toBe('existing');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;URL.createObjectURL=oldCreate;URL.revokeObjectURL=oldRevoke;}
+});
