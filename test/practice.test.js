@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {cards} from '../src/poker.js';
+import {cards,parseRange} from '../src/poker.js';
 import {solveTree} from '../src/solver-tree.js';
 import {solve} from '../src/solver.js';
 import {solveTurn} from '../src/solver-turn.js';
@@ -1300,6 +1300,45 @@ test('Range Builder pins suit combinations; unit weights, class fallback and und
     expect(root.textContent).toContain('0/3 组合 · 覆盖 0.0%');
     press(root,'Undo · 撤销');
     expect(root.textContent).toContain('2/3 组合');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+test('Range Builder exports exact edited frequencies, complements, and no missing combinations',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('text export must not affect storage');}};
+  try{
+    const root=new Node('main');
+    const node={id:'oop',title:'OOP',actions:['过牌','下注'],hands:[
+      {hand:'AA',combo:'As Ah',reach:3,p:0},{hand:'AA',combo:'AcAd',reach:1,p:1},
+      {hand:'AA',combo:'AdAs',reach:0,p:1},{hand:'AA',reach:1,p:0.5},
+      {hand:'QQ',combo:'QsQd',reach:2,p:0.2},{hand:'22',combo:'2s2c',reach:9,p:1},
+    ]};
+    const result={version:'export',cfg:{board:'Ks Kd 7c 4h 2s'},nodes:[node]};
+    const ui=mountPractice(root,{getStudy:()=>({street:'river',node:'oop',result}),
+      api:()=>{throw Error('text export must not call solver');}});
+    ui.open('range');
+    const control=id=>find(root,n=>n.attrs['data-range-focus']===id);
+    const output=()=>find(root,n=>n.attrs['aria-label']==='加权组合范围文本');
+    const paint=value=>{find(root,n=>n.tag==='input').value=value;};
+    press(root,'Tools · 工具');press(root,'显示范围文本');
+    expect(control('range-export-toggle').focused).toBe(true);
+    expect(output().hidden).toBe(true);
+    expect(root.textContent).toContain('没有已填写的具体组合');
+    paint('75');control('AA').onclick();
+    press(root,'固定当前牌型 AA');paint('0');control('combo:AdAc').onclick();
+    expect(output().readOnly).toBe(true);expect(output().hidden).toBe(false);
+    expect(output().value).toBe('AdAc:0, AsAh:0.75');
+    expect(parseRange(output().value)).toEqual([{a:0,b:1,w:0.75}]);
+    set(root,'导出动作','0');
+    expect(output().value).toBe('AdAc:1, AsAh:0.25');
+    press(root,'Undo · 撤销');expect(output().value).toBe('AdAc:0.25, AsAh:0.25');
+    press(root,'Redo · 重做');expect(output().value).toBe('AdAc:1, AsAh:0.25');
+    result.version='new node';ui.sync();
+    expect(output()).toBeUndefined();
+    press(root,'Tools · 工具');press(root,'显示范围文本');
+    expect(output().hidden).toBe(true);
+    expect(find(root,n=>n.attrs['aria-label']==='导出动作').value).toBe('1');
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 

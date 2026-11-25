@@ -352,7 +352,7 @@ ${PRACTICE_STATS_CSS}
 .rw-p-range-utilities{display:flex;gap:5px;flex-wrap:wrap;margin:0 0 9px}
 .rw-p-range-utilities button[aria-expanded=true]{background:#274237;color:#cef0d9}
 .rw-p-range-utility{border:1px solid var(--edge,#354344);border-radius:6px;padding:8px;margin-bottom:9px;min-width:0}
-.rw-p-range-utility h4{margin:0 0 5px}.rw-p-range-utility p{margin:5px 0}.rw-p-range-bulk{margin-top:10px;padding-top:8px;border-top:1px solid var(--edge,#354344);display:grid;gap:5px}.rw-p-range-bulk select{max-width:100%;min-height:36px}@media(max-width:820px){.rw-p-range-bulk select,.rw-p-range-bulk button{min-height:44px}}
+.rw-p-range-utility h4{margin:0 0 5px}.rw-p-range-utility p{margin:5px 0}.rw-p-range-bulk{margin-top:10px;padding-top:8px;border-top:1px solid var(--edge,#354344);display:grid;gap:5px}.rw-p-range-bulk[hidden]{display:none}.rw-p-range-bulk select{max-width:100%;min-height:36px}.rw-p-range-bulk textarea{width:100%;min-width:0;box-sizing:border-box;resize:vertical;font-size:16px}@media(max-width:820px){.rw-p-range-bulk select,.rw-p-range-bulk button{min-height:44px}}
 .rw-p-range-table{display:grid;gap:4px;margin:0}.rw-p-range-table>div{display:grid;grid-template-columns:minmax(65px,.5fr) minmax(0,1fr);gap:5px}.rw-p-range-table dd{margin:0;overflow-wrap:anywhere}
 .rw-p-range-tools,.rw-p-range-results-tabs{display:flex;align-items:end;flex-wrap:wrap;gap:6px;margin:0 0 8px}
 .rw-p-range-tools input{display:block;width:100%;max-width:130px;margin:0}.rw-p-range-tools label{min-width:0;overflow-wrap:anywhere}
@@ -520,6 +520,17 @@ export function rangeComparison(rows,edits,board=[]){
     }
   }
   return {classes,n,nCombos,filledCombos,mean:reach?loss/reach:null,coverage:total?reach/total:0};
+}
+function editedRangeText(comparison,actionIndex){
+  if(actionIndex!==0&&actionIndex!==1)return '';
+  const weights=new Map();
+  for(const group of comparison.classes.values()){
+    for(const [combo,{user}] of group.combos){
+      if(!combo||!Number.isFinite(user))continue;
+      weights.set(combo,actionIndex===1?user:1-user);
+    }
+  }
+  return [...weights].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([combo,w])=>combo+':'+w).join(', ');
 }
 const statsActionKey=r=>JSON.stringify([r.street,r.action]);
 export function summarizePractice(rows){
@@ -1009,6 +1020,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let sessionStreet='all',sessionDate='all',sessionSort='recent',sessionPage=0,ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
   let feedbackBeforePreset=null;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null,rangeBulkCategory='pair';
+  let rangeExport=false,rangeExportAction=1;
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,sessionReviewFocus=false,sessionReturn=null,sessionReturning=false,treeContext=null,studyContext=null,presetDraft=null;
   let presetTab='personal',presetFilter='all',rearrangePresets=false,presetDelete=null,presetEditorFocus=false,presetReturnFocus=null,drillImport=null,drillImportFocus='',drillNotice='',drillStatsPreset=null;
   let taggedDrills=new Set(),drillTagMode='any',tagFilterFocus=null;
@@ -2100,12 +2112,13 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     body.append(e('h2','范围构建器'));
     const spot=e('section',null,'rw-p-range-spot');spot.append(e('h3','起始局面'));body.append(spot);
     if(!node||node.actions?.length!==2){
+      rangeExport=false;rangeExportAction=1;
       edited=Object.create(null);rangeContext=null;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;rangeBulkCategory='pair';
       spot.append(e('p','先在策略研究载入只有两个合法动作的决策节点，再估计混合频率。','rw-p-note'));
       return;
     }
     const key=JSON.stringify([st.street,studyResult.cfg,node.id,node.actions,studyResult.version]);
-    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;rangeBulkCategory='pair';}
+    if(key!==rangeContext){edited=Object.create(null);rangeContext=key;rangeUndo=[];rangeRedo=[];rangeFocus=null;rangePin=null;rangeSuit='all';rangeUtility=null;rangeBulkCategory='pair';rangeExport=false;rangeExportAction=1;}
     const shownCfg={...st.config,...studyResult.cfg};
     const boardIds=cards(shownCfg.board??'').slice(0,nCards[st.street]??0);
     const publicBoard=boardIds.map(i=>deck[i]);
@@ -2267,6 +2280,33 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         syncBulk();
         bulk.append(e('h4','按类别批量编辑'),wrap('批量范围类别',category),summary,apply);
         utilityPanel.append(bulk);
+        const recipe=e('section',null,'rw-p-range-bulk');
+        const toggle=btn(rangeExport?'隐藏范围文本':'显示范围文本',()=>{
+          rangeExport=!rangeExport;render();restoreFocus('range-export-toggle');
+        });
+        toggle.setAttribute('data-range-focus','range-export-toggle');
+        toggle.setAttribute('aria-expanded',String(rangeExport));
+        toggle.setAttribute('aria-controls','rw-range-export');
+        const content=e('div',null,'rw-p-range-bulk');content.id='rw-range-export';content.hidden=!rangeExport;
+        if(rangeExport){
+          const output=e('textarea');output.readOnly=true;output.rows=4;output.spellcheck=false;
+          output.setAttribute('aria-label','加权组合范围文本');
+          const measure=e('p',null,'rw-p-note');measure.setAttribute('role','status');
+          const action=option(node.actions.map((label,i)=>[String(i),label]),String(rangeExportAction),value=>{
+            rangeExportAction=Number(value);syncExport();
+          },'导出动作');
+          function syncExport(){
+            output.value=editedRangeText(cmp,rangeExportAction);
+            output.hidden=!output.value;
+            measure.textContent=output.value
+              ?'已填写的具体组合：'+cmp.filledCombos+' 个。每项格式为「组合:频率」，可手动复制。'
+              :'当前没有已填写的具体组合可导出。';
+          }
+          syncExport();
+          content.append(wrap('导出动作',action),measure,output,
+            e('p','仅列出当前节点中可达且已填写的具体组合。不含未填写或被阻断的组合，也不补齐仅有牌型的旧数据。0 是已知的动作频率，不代表未知。此处的权重是所选动作频率，未乘到达权重。','rw-p-note'));
+        }
+        recipe.append(e('h4','导出已编辑范围'),toggle,content);utilityPanel.append(recipe);
 
       }else if(rangeUtility==='hint'){
         utilityPanel.setAttribute('aria-label','本机策略提示');
