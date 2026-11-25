@@ -427,6 +427,10 @@ test('joint Study restore rebuilds the public breadcrumb and rejects stale train
   expect(launch).toBeNull();
   expect(form.elements.riverBets.value).toBe('5,8');
   expect(named(root,'练习当前联合节点')).toBeUndefined();
+  expect(ui.restore(solution,decision.id)).toBe(false);
+  expect(form.elements.riverBets.value).toBe('5,8');
+  form.elements.riverBets.value='4,8';
+  form.oninput();
   expect(ui.restore(solution,decision.id)).toBe(true);
   expect(form.elements.riverBets.value).toBe('4,8');
   expect(root.textContent).toContain('已恢复当时求解的联合节点 · '+decision.id);
