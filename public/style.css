@@ -762,3 +762,10 @@ span.rw-board-picker-face{border-radius:3px;padding:1px 4px}
 .rw-board-picker [data-suit=d]{background:var(--diamond-face);color:#fff}
 .rw-board-picker [data-suit=c]{background:var(--club-face);color:#fff}
 @media(max-width:690px){.rw-board-picker-open{grid-column:1/-1;grid-row:auto;min-height:44px}}
+
+.analysis-replay-coverage{min-width:0;border:1px solid var(--border,#323a43);border-radius:6px;padding:6px 8px}
+.analysis-replay-coverage summary{min-height:44px;align-content:center;cursor:pointer;overflow-wrap:anywhere}
+.analysis-replay-coverage ul{list-style:none;margin:4px 0 0;padding:0}
+.analysis-replay-coverage li{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:4px 0}
+.analysis-replay-coverage li+li{border-top:1px solid var(--border,#323a43)}
+.analysis-replay-coverage li button{min-height:44px;max-width:100%;margin-inline-start:auto;white-space:normal}

@@ -1,7 +1,7 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisRiverRequestSnapshot,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisReplayCoverage,analysisRiverRequestSnapshot,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,analysisRescorePairs,fingerprintAnalysisInput,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,createHandsColumnScroll,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '/assets/app/client/analyze/hand-replay.ts';
@@ -2518,6 +2518,7 @@ function renderAnalysis(){
           const jump=btn('查看实录',()=>{
             if(!jump.isConnected||analysis.data!==batch||analysis.tab!=='hands'||!replay.goToSourceStep(step))return;
             modelRowOpener=jump;
+            returnToModelRow.textContent='返回原模型评估行';
             returnToModelRow.hidden=false;
             replay.focus();
           });
@@ -2624,6 +2625,28 @@ function renderAnalysis(){
         flex('analysis-replay-cards',...reveals.map(({player,cards})=>
           flex('analysis-replay-card-group',e('strong',player),cardRow(cards))))]:[]));
     }});
+  const coverage=analysisReplayCoverage(hand,scoredSteps);
+  const coveragePanel=e('details',null,'analysis-replay-coverage');
+  coveragePanel.append(e('summary',`核对评分覆盖 · ${coverage.matched}/${coverage.total} 个英雄决策`),
+    e('p',coverage.total?'仅计与该街完整实录动作序列一一对应的评分；未匹配不按 0 损失计算。':'没有可识别的英雄实录决策。','muted'));
+  if(coverage.total){
+    const coverageRows=e('ul');
+    for(const {street,recorded,matched,firstUnmatched} of coverage.rows){
+      const row=e('li');
+      row.append(e('strong',streetLabel[street]),e('span',recorded?`${matched} / ${recorded} 个已核对`:'无英雄决策'));
+      if(firstUnmatched!==null){
+        const jump=btn('查看首个未匹配动作',()=>{
+          if(!jump.isConnected||analysis.data!==batch||analysis.tab!=='hands'||!replay.goToSourceStep(firstUnmatched))return;
+          modelRowOpener=jump;returnToModelRow.textContent='返回评分覆盖';returnToModelRow.hidden=false;
+          replay.focus();
+        });
+        jump.setAttribute('aria-label','查看'+streetLabel[street]+'首个未匹配动作 · 第 '+(firstUnmatched+1)+' 步');
+        row.append(jump);
+      }
+      coverageRows.append(row);
+    }
+    coveragePanel.append(coverageRows);
+  }
   replay.append(returnToModelRow);
   const mark=renderAnalysisReviewToggle('标记待复盘',analysisReview.has(hand.id),()=>{
     analysisReview.toggle(hand.id);renderAnalysis();
@@ -2636,14 +2659,14 @@ function renderAnalysis(){
   const mode=renderReplayMode(analysisReplayMode,value=>{
     analysisReplayMode=value;
     expanded.hidden=value==='compact';
-    if(expanded.hidden){modelRowOpener=null;returnToModelRow.hidden=true;}
+    if(expanded.hidden&&expanded.contains(modelRowOpener)){modelRowOpener=null;returnToModelRow.hidden=true;}
   });
   const detail=flex('analysis-replay-sidecar',
     flex('analysis-replay-heading',detailTitle,navigation,mark,mode),
     flex('analysis-replay-cards',
       flex('analysis-replay-card-group',e('strong','英雄底牌'),hand.hole?.length?cardRow(hand.hole):e('span','未记录','muted')),
       flex('analysis-replay-card-group',e('strong','当前步骤公共牌'),currentBoard)),
-    replay,shownCards,renderAnalysisReviewNotes(analysisNotes,hand),expanded,handoff,
+    replay,coveragePanel,shownCards,renderAnalysisReviewNotes(analysisNotes,hand),expanded,handoff,
     ...(a.status!=='graded'?rows:[]),
     ...hand.warnings.map(x=>e('p',x,'note')));
   detail.setAttribute('role','region');detail.setAttribute('aria-labelledby',detailTitle.id);

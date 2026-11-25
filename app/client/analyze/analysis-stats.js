@@ -454,6 +454,22 @@ export function analysisScoredReplaySteps(hand){
   return result;
 }
 
+// This audit concerns exact replay coverage, not whether a solver returns EV
+// somewhere else in the hand. Ignore posting, collection and showdown events.
+export function analysisReplayCoverage(hand,steps=analysisScoredReplaySteps(hand)){
+  const mapped=new Set(hand.analysis?.status==='graded'?steps.values():[]);
+  const rows=Object.keys(streetLabels).map(street=>({street,recorded:0,matched:0,firstUnmatched:null}));
+  const byStreet=new Map(rows.map(row=>[row.street,row]));
+  if(hand.hero&&Array.isArray(hand.actions))for(const [step,action] of hand.actions.entries()){
+    const row=byStreet.get(action.street);
+    if(!row||action.player!==hand.hero||!isHeroDecision(action.type))continue;
+    row.recorded++;
+    if(mapped.has(step))row.matched++;
+    else row.firstUnmatched??=step;
+  }
+  return {rows,total:rows.reduce((n,row)=>n+row.recorded,0),matched:rows.reduce((n,row)=>n+row.matched,0)};
+}
+
 // Snapshot only the submitted input used by the river solver. Never retain raw
 // hand text or read the live draft while inspecting a completed import.
 export function analysisRiverRequestSnapshot({model,oop,ip,iterations,example=false}={}){

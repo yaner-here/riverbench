@@ -205,3 +205,23 @@ test('single-combo study uses the exact scored hero step without consulting show
   expect(js).toContain('activeStudyStep!==step');
   expect(js).toContain('if(comboOpener?.isConnected)comboOpener.focus({preventScroll:true})');
 });
+
+test('hand coverage audits complete recorded hero sequences, not a hand-wide grading flag',async()=>{
+  const {analysisReplayCoverage}=await import('../app/client/analyze/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const [h]=analyzeHistory({...analyzerSample,oop:'AhQc',ip:'AsKd'}).hands;
+  expect(analysisReplayCoverage(h)).toEqual({total:4,matched:1,rows:[
+    {street:'preflop',recorded:1,matched:0,firstUnmatched:2},
+    {street:'flop',recorded:1,matched:0,firstUnmatched:5},
+    {street:'turn',recorded:1,matched:0,firstUnmatched:7},
+    {street:'river',recorded:1,matched:1,firstUnmatched:null},
+  ]});
+  const mixed={...h,analysis:{...h.analysis,decisions:[...h.analysis.decisions,{street:'river',action:'call',loss:0}]}};
+  expect(analysisReplayCoverage(mixed)).toMatchObject({total:4,matched:0});
+  expect(analysisReplayCoverage({...h,analysis:{...h.analysis,status:'ungraded'}})).toMatchObject({total:4,matched:0});
+  expect(analysisReplayCoverage({...h,analysis:{...h.analysis,status:'unsupported'}}).rows[3]).toMatchObject({firstUnmatched:9});
+  expect(analysisReplayCoverage({...h,hero:null})).toMatchObject({total:0,matched:0});
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain('replay.goToSourceStep(firstUnmatched)');
+  expect(js).toContain("returnToModelRow.textContent='返回评分覆盖'");
+});
