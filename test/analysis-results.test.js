@@ -123,3 +123,29 @@ test('direct Analyze summary entries keep their screen after a successful import
   expect(js).toContain("if(wasOpen||destination.tab!=='hands')$(destination.focus)?.focus();");
   expect(js).toContain("if(destination.tab!=='results')resultMode='actual';");
 });
+
+test('Results replay aligns browser history with the actual view and does not store hand data in browser history',async()=>{
+  const js=await Bun.file('public/app.js').text();
+  const block=js.slice(js.indexOf("    if(source==='legacy-hash')history.replaceState"),js.indexOf('    document.title='));
+  const restoreStart=js.indexOf("    if(analysis.tab==='hands'&&source==='popstate')");
+  const restore=js.slice(restoreStart,js.indexOf("    if(analysis.tab!=='hands'||source!=='upload-drilldown')",restoreStart));
+  const runRoute=Function('source','route','history','location','analysis',block);
+  const runRestore=Function('source','history','analysis','analysisResultReplayHistory','analysisReplaySteps','readAnalysisFilters',restore);
+  const hand={id:'synthetic'},batch={hands:[hand]},entry={handId:hand.id,batch,filterKey:'{}',step:9,exact:true,historyMarker:'opaque'};
+  const analysis={tab:'hands',data:batch,resultJump:entry};
+  const history={pushState(state,title,route){this.state=state;this.route=route;}};
+  runRoute('result-drilldown','/analyze/hands',history,{pathname:'/analyze/results'},analysis);
+  expect(history).toMatchObject({route:'/analyze/hands',state:{analysisResultReplay:'opaque'}});
+  expect(Object.keys(history.state)).toEqual(['analysisResultReplay']);
+  const replaySteps=new WeakMap(),entries=new Map([['opaque',entry]]);
+  analysis.resultJump=null;
+  runRestore('popstate',history,analysis,entries,replaySteps,()=>({}));
+  expect(analysis.resultJump).toBe(entry);
+  expect(analysis.active).toBe(hand.id);
+  expect(replaySteps.get(hand)).toBe(9);
+  runRestore('popstate',history,analysis,entries,replaySteps,()=>({changed:true}));
+  expect(analysis.resultJump).toBeNull();
+  analysis.data={hands:[{id:hand.id}]};
+  runRestore('popstate',history,analysis,entries,replaySteps,()=>({}));
+  expect(analysis.resultJump).toBeNull();
+});

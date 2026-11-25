@@ -140,7 +140,16 @@ function page(view,sub,source='interaction'){
     if(modern&&analysis.tab==='stats'&&['initial','popstate'].includes(source))loadAnalysisLink();
     if(analysis.tab!=='hands')analysis.group=null;
     if(analysis.tab!=='hands'||source!=='report-drilldown')analysis.reportJump=null;
-    if(analysis.tab!=='hands'||source!=='result-drilldown')analysis.resultJump=null;
+    if(analysis.tab==='hands'&&source==='popstate'){
+      const entry=analysisResultReplayHistory.get(history.state?.analysisResultReplay);
+      const hand=entry&&entry.batch===analysis.data&&entry.filterKey===JSON.stringify(readAnalysisFilters())
+        ? analysis.data.hands.find(h=>h.id===entry.handId):null;
+      analysis.resultJump=hand?entry:null;
+      if(hand){
+        analysis.active=hand.id;
+        if(entry.exact)analysisReplaySteps.set(hand,entry.step);
+      }
+    }else if(analysis.tab!=='hands'||source!=='result-drilldown')analysis.resultJump=null;
     if(analysis.tab!=='hands'||source!=='upload-drilldown')analysis.uploadJump=null;
     renderAnalysis();
   }
@@ -149,7 +158,10 @@ function page(view,sub,source='interaction'){
   if(modern){
     const route=(view==='home'?'/play':'/'+view)+(sub?'/'+encodeURIComponent(sub):'');
     if(source==='legacy-hash')history.replaceState(null,'',route);
-    else if(['interaction','report-drilldown','upload-drilldown'].includes(source)&&location.pathname!==route)history.pushState(null,'',route);
+    else if(['interaction','report-drilldown','result-drilldown','upload-drilldown'].includes(source)&&location.pathname!==route){
+      const marker=source==='result-drilldown'?analysis.resultJump?.historyMarker:null;
+      history.pushState(marker?{analysisResultReplay:marker}:null,'',route);
+    }
     document.title=(guide?guides[guide].title:(viewTitles[view]??'扑克研究台'))+' · River Workbench';
     window.dispatchEvent(new CustomEvent('workbench:route',{detail:{page:view,sub}}));
   }else{
@@ -1464,6 +1476,8 @@ function renderAux(){
 
 let analysis={data:null,active:null,tab:'hands',group:null,reportJump:null,resultJump:null,uploadJump:null};
 const analysisReplaySteps=new WeakMap();
+// History entries carry only an opaque token; replay data stays in this import's tab memory.
+const analysisResultReplayHistory=new Map();
 let analysisReplayMode='full';
 const analysisHandsDensity=createAnalysisHandsDensity(()=>localStorage);
 const analysisColumns=createAnalysisHandColumns(()=>localStorage);
@@ -1703,7 +1717,7 @@ function installAnalysis(data,riverSnapshot=null,fingerprint=null,preserveReview
     analysisReview.reset();analysisNotes.reset();
   }
   currentAnalysisRiverSnapshot=riverSnapshot;currentAnalysisFingerprint=fingerprint;
-  analysis.data=data;analysis.group=null;analysis.resultJump=null;
+  analysis.data=data;analysis.group=null;analysis.resultJump=null;analysisResultReplayHistory.clear();
   if(!pairs)analysis.active=data.hands[0]?.id??null;
   if(destination.tab!=='results')resultMode='actual';
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
@@ -1972,8 +1986,13 @@ function renderAnalysis(){
         const button=btn('#'+row.id,()=>{
           const source=filtered.find(h=>h.id===row.id);
           if(!source)return;
+          const marker=modern?crypto.randomUUID():null;
           analysis.resultJump={handId:row.id,rowId,mode:resultMode,page:current,batch:analysis.data,filterKey,
-            previous:analysis.active,exact};
+            previous:analysis.active,exact,step:exact?row.step:null,historyMarker:marker};
+          if(marker){
+            analysisResultReplayHistory.set(marker,analysis.resultJump);
+            if(analysisResultReplayHistory.size>50)analysisResultReplayHistory.delete(analysisResultReplayHistory.keys().next().value);
+          }
           analysis.active=row.id;
           if(exact)analysisReplaySteps.set(source,row.step);
           page('analyze','hands','result-drilldown');
