@@ -1546,10 +1546,13 @@ test('classic Trainer selects only a reachable exact hero without changing the s
     ui.fromStudy();
     write('指定手牌','Ah Ah');await press(root,'抽一题');
     expect(root.textContent).toContain('重复');expect(requests).toHaveLength(0);
+    expect(find(root,n=>n.attrs['aria-label']==='指定手牌').focused).toBe(true);
     write('指定手牌','Ah Ac');write('指定公共牌','Ah Td 2s');await press(root,'抽一题');
     expect(root.textContent).toContain('公共牌与手牌冲突');expect(requests).toHaveLength(0);
+    expect(find(root,n=>n.attrs['aria-label']==='指定公共牌').focused).toBe(true);
     write('指定公共牌','As Td 2s');write('指定手牌','9c 9h');await press(root,'抽一题');
     expect(root.textContent).toContain('指定手牌不在此决策节点的有效范围中');expect(requests).toHaveLength(1);
+    expect(find(root,n=>n.attrs['aria-label']==='指定手牌').focused).toBe(true);
     write('指定手牌','a♣ a♥');await press(root,'抽一题');
     expect(requests[1].cfg).toMatchObject({oop:config.oop,ip:config.ip,board:'As Td 2s'});
     expect(root.textContent).toContain('对手 · 底牌隐藏');
@@ -1920,4 +1923,37 @@ test('Trainer does not overwrite unreadable snapshots or a storage change seen a
     expect(raw).toBe(newer);
     expect(writes).toBe(0);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+
+test('Trainer retry restores the originating control after request failure and does not record a failed draw',async()=>{
+  const previousDocument=globalThis.document,previousStorage=globalThis.localStorage,head=new Node('head');
+  const mem=new Map(),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const requests=[];
+  let fail=true;
+  const button=text=>find(root,n=>n.tag==='button'&&n.textContent===text);
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'flop'}),api:async(_mode,cfg)=>{
+      requests.push(cfg);
+      if(fail)throw Error('合成连接错误');
+      return {cfg,nodes:[{id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{combo:'AhAc',reach:1,p:.2,ev:[2,5]}]}]};
+    }});
+    ui.fromStudy();
+    const hero=find(root,n=>n.attrs['aria-label']==='指定手牌');
+    hero.value='Ah Ac';hero.oninput();
+    await press(root,'抽一题');
+    expect(button('抽一题').focused).toBe(true);
+    expect(find(root,n=>n.attrs['aria-label']==='指定手牌').value).toBe('Ah Ac');
+    expect(root.textContent).toContain('合成连接错误');expect(mem.has('rw-v02-drill-history')).toBe(false);
+    fail=false;await press(root,'抽一题');press(root,'过牌');
+    fail=true;await press(root,'下一街：转牌');
+    expect(button('下一街：转牌').focused).toBe(true);
+    expect(root.textContent).toContain('合成连接错误');
+    expect(JSON.parse(mem.get('rw-v02-drill-history'))).toHaveLength(1);
+    fail=false;await press(root,'下一街：转牌');
+    expect(button('过牌').focused).toBe(true);
+    expect(requests.map(x=>x.street)).toEqual(['flop','flop','turn','turn']);
+  }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
 });

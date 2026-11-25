@@ -1046,6 +1046,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let statsReview=null,statsReviewFocus=false,statsReturning=null;
   let trainerReview=null,trainerReviewFocus=false,trainerReviewButton=null;
   let trainerPresetFocus=null,trainerPresetEditButton=null,trainerStartButton=null;
+  let trainerAdvanceButton=null,trainerNextButton=null;
   function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;statsReturning=next==='stats'&&mode==='hands'&&statsReview!==null?statsReview.source:null;if(next!=='hands'&&statsReview){statsReview=null;statsReviewFocus=false;activeHand=null;activeDecision=0;}sessionReturning=next==='sessions'&&mode==='hands'&&sessionReturn!==null;if(next!=='hands'&&next!=='sessions')sessionReturn=null;if(next!=='hands'&&sessionReview){sessionReview=null;sessionReviewFocus=false;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}const returnTrainer=next==='drill'&&mode==='hands'&&trainerReview!==null;
     if(next!=='hands'&&trainerReview){trainerReview=null;trainerReviewFocus=false;activeHand=null;activeDecision=0;}
     mode=next;render();
@@ -1073,7 +1074,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const base={...fixedRange,board:'As Kd 7c 4h 2s',pot:20,stack:35,bet:15,iterations:1600,position:'BTN',...studyResult?.cfg,...st.config};
     return {st,studyResult,sid,base};
   }
-  async function draw({advance=false}={}){
+  async function draw({advance=false,trigger=advance?'advance':'start'}={}){
     if(busy)return;
     if(treeContext&&!advance)return drawTree();
     if(studyContext&&!advance)return drawStudyOrigin();
@@ -1088,21 +1089,36 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     ++epoch;const token=epoch;busy=true;error='';
     if(fixed||fixedHero)question=null;
     render();
+    let invalidField=null;
     try{
+      invalidField=fixedHero?'指定手牌':null;
       const required=advance?prior.hand.combo:fixedHero?parseTrainerHero(fixedHero):'';
+      invalidField=fixed?'指定公共牌':fixedHero?'指定手牌':null;
       const cfg=configFor(fixed?{...base,board:parseTrainerBoard(fixed,target),lock:null}:base,target,required,!advance&&!fixed&&!sameStudy&&!preset);
+      invalidField=null;
       const source=await api(target==='river'?'solve':'study',target==='river'?cfg:{...cfg,street:target});
       if(token!==epoch)return;
       const node=pickNode(source,targetNode);
       if(!node)throw Error('该决策节点不受这个模型支持。');
       const hand=advance?node.hands.find(h=>h.reach>0&&comboMatch(h.combo,required)):weighted(required?node.hands.filter(h=>h.reach>0&&comboMatch(h.combo,required)):node.hands);
+      if(!hand&&fixedHero)invalidField='指定手牌';
       if(!hand)throw Error(advance?'该手牌没有出现在下一街此节点的有效范围中。':fixedHero?'指定手牌不在此决策节点的有效范围中。':'该节点没有正权重的可训练组合。');
       if(!advance)run=globalThis.crypto?.randomUUID?.()??String(Date.now());
       question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed,customHero:advance?prior.customHero:!!fixedHero};
       street=target;nodeID=targetNode;
       if(advance)trainerBoard=trainerHero='';
     }catch(err){if(token===epoch)error=err.message;}
-    finally{if(token===epoch){busy=false;if(!error&&question)extraSetup=activeSettings=false;render();if(question){if(error&&question.choice)focusTrainerFeedback();else if(!error)focusTrainerDecision();}}}
+    finally{if(token===epoch){
+      busy=false;
+      if(!error&&question)extraSetup=activeSettings=false;
+      if(error&&invalidField)extraSetup=true;
+      render();
+      if(mode==='drill'&&error){
+        const retry=trigger==='advance'?trainerAdvanceButton:trigger==='next'?trainerNextButton:trainerStartButton;
+        const field=invalidField&&body.querySelector('[aria-label="'+invalidField+'"]');
+        (field||retry||trainerStartButton)?.focus?.();
+      }else if(question&&!error)focusTrainerDecision();
+    }}
   }
   function drawTree(){
     clearQuestion();
@@ -1256,7 +1272,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   function renderDrill(){
     trainerReviewButton=null;
     trainerDecisionFocus=trainerFeedbackFocus=null;
-    trainerPresetEditButton=trainerStartButton=null;
+    trainerPresetEditButton=trainerStartButton=trainerAdvanceButton=trainerNextButton=null;
     const title=e('h2','Trainer · 决策训练');
     const arena=e('section',null,'rw-p-arena'),configPanel=e('div',null,'rw-p-config');
     const stage=e('div',null,'rw-p-stage');
@@ -1429,10 +1445,10 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         }
         if(canAdvance){
           const nextStreet=btn('下一街：'+showStreet(order[order.indexOf(q.street)+1]),()=>draw({advance:true}));
-          nextStreet.disabled=busy;footer.append(nextStreet);
+          nextStreet.disabled=busy;trainerAdvanceButton=nextStreet;footer.append(nextStreet);
         }
-        const next=btn(busy?'求解中…':'下一题',()=>draw(),q.revealed?'rw-cta':'');
-        next.disabled=busy;footer.append(next);
+        const next=btn(busy?'求解中…':'下一题',()=>draw({trigger:'next'}),q.revealed?'rw-cta':'');
+        next.disabled=busy;trainerNextButton=next;footer.append(next);
         if(q.revealed&&q.choice.recorded){
           trainerReviewButton=btn('回看本次决策',()=>{
             if(busy||question!==q)return;
