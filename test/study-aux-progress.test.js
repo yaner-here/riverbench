@@ -2,7 +2,7 @@ import {expect,test} from 'bun:test';
 import {solve} from '../src/solver.js';
 
 const source=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
-const block=source.slice(source.indexOf('const planKey='),source.indexOf('function syncStudySection()'));
+const block=source.slice(source.indexOf('const planKey='),source.indexOf('function syncStudySection('));
 class Node {
   constructor(tag,text='',className=''){this.tag=tag;this.text=text??'';this.className=className;this.attrs={};this.children=[];this.dataset={};this.isConnected=true;}
   set textContent(v){this.text=v;this.children=[];}
