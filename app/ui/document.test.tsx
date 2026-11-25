@@ -121,3 +121,18 @@ test("each Guide deep link renders standalone help and same-origin next steps be
   expect(asset.status).toBe(200);
   expect(await asset.text()).toContain("isGuideGroup");
 });
+
+test("every local import of the workspace bootstrap is served by the real Remix router", async () => {
+  const base = "http://127.0.0.1";
+  const script = await router.fetch(new Request(base + "/app.js"));
+  expect(script.status).toBe(200);
+  const imports = [...(await script.text()).matchAll(/\bfrom\s*['"](\/[^'"]+)['"]/g)].map((match) => match[1]);
+  expect(imports).toContain("/assets/app/client/analyze/review-notes.js");
+  expect(imports).toContain("/assets/app/client/study/compare-ev.ts");
+  for (const path of imports) {
+    const response = await router.fetch(new Request(base + path));
+    expect({ path, status: response.status }).toEqual({ path, status: 200 });
+    expect(response.headers.get("content-type")).toMatch(/javascript/);
+    await response.text();
+  }
+});
