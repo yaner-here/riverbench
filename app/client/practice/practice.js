@@ -988,6 +988,65 @@ function rollPracticeRng(){
   return sample[0]%100+1;
 }
 const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
+const trainingBackupLimit=5_000_000;
+const backupFields=['run','at','street','board','combo','node','action','loss','frequency','nashConv','model','pot','bet','betSizes','stack','tree','actionKey','provenance','actions','studyOrigin','drill'];
+const recordKey=r=>JSON.stringify([r.run,r.at,r.street]);
+function backupCanonical(x){
+  if(Array.isArray(x))return x.map(backupCanonical);
+  if(x&&typeof x==='object')return Object.fromEntries(Object.keys(x).sort().map(k=>[k,backupCanonical(x[k])]));
+  return x;
+}
+function backupRow(x){
+  const str=(v,max=120)=>typeof v==='string'&&v.length>0&&v.length<=max&&!/[\u0000-\u001f\u007f]/.test(v);
+  const number=v=>Number.isFinite(v)&&Math.abs(v)<=1e9;
+  if(!ownFields(x,backupFields)||!str(x.run)||!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(x.at)||
+    !Number.isFinite(Date.parse(x.at))||new Date(x.at).toISOString()!==x.at||!order.includes(x.street)||
+    !str(x.combo,8)||typeof x.board!=='string'||x.board.length>40||!str(x.node)||!str(x.action)||
+    x.model!==modelLabel(x.street)&&!(x.model===jointModel&&['turn','river'].includes(x.street))||
+    x.loss!==null&&(!number(x.loss)||x.loss<0)||!number(x.frequency)||x.frequency<0||x.frequency>1||
+    !number(x.pot)||x.pot<=0||!number(x.stack)||x.stack<0||typeof x.tree!=='boolean'||
+    x.nashConv!=null&&!number(x.nashConv)||x.bet!=null&&(!number(x.bet)||x.bet<0)||
+    x.betSizes!=null&&(!Array.isArray(x.betSizes)||x.betSizes.length>16||x.betSizes.some(v=>!number(v)||v<=0))||
+    x.actionKey!=null&&!str(x.actionKey,80)||x.provenance!=null&&!str(x.provenance,4000))return false;
+  const hole=cards(x.combo), board=cards(x.board);
+  if(hole.length!==2||board.length!==nCards[x.street]||hole.some(value=>board.includes(value)))return false;
+  if(!Array.isArray(x.actions)||x.actions.length<2||x.actions.length>20||
+    x.actions.some(a=>!ownFields(a,['label','key','amount','child','frequency','value'])||!str(a.label)||
+      !number(a.frequency)||a.frequency<0||a.frequency>1||a.value!==null&&!number(a.value)||
+      a.key!=null&&!str(a.key)||a.child!=null&&!str(a.child)||a.amount!=null&&(!number(a.amount)||a.amount<0)))return false;
+  if(!x.actions.some(a=>a.label===x.action&&a.frequency===x.frequency))return false;
+  if(x.studyOrigin!=null){
+    const origin=readRiverStudyOrigin(x.studyOrigin);
+    if(!origin||JSON.stringify(backupCanonical(origin))!==JSON.stringify(backupCanonical(x.studyOrigin)))return false;
+  }
+  if(x.drill!=null){
+    if(!ownFields(x.drill,['id','name','street','nodeID','feedback','config'])||x.drill.id!=null&&!drillId(x.drill))return false;
+    try{const {id,...recipe}=x.drill;normalizeDrillPreset(recipe);}catch{return false;}
+  }
+  return true;
+}
+export function prepareTrainingHistoryImport(text,current){
+  if(typeof text!=='string'||!text.trim()||text.length>trainingBackupLimit)throw Error('请输入不超过 500 万字符的训练记录 JSON。');
+  let rows;try{rows=JSON.parse(text);}catch{throw Error('无法读取训练记录 JSON。');}
+  if(!Array.isArray(rows)||!rows.length||rows.length>10000)throw Error('仅支持本应用导出的决策训练记录数组，每次最多 10,000 条。');
+  const existing=new Map(), added=[], signatures=x=>JSON.stringify(backupCanonical(x));
+  let duplicates=0,conflicts=0,invalid=0;
+  for(const item of current){
+    const key=recordKey(item),sig=signatures(item);
+    if(!existing.has(key))existing.set(key,sig);
+    else if(existing.get(key)!==sig)existing.set(key,null);
+  }
+  for(const row of rows){
+    try{if(!backupRow(row)){invalid++;continue;}}catch{invalid++;continue;}
+    const key=recordKey(row),sig=signatures(row);
+    if(existing.has(key)){
+      if(existing.get(key)===sig)duplicates++;else conflicts++;
+    }else{existing.set(key,sig);added.push(row);}
+  }
+  // A contradictory backup must not yield a partial, order-dependent restore.
+  if(conflicts||invalid)return {added:[],duplicates,conflicts,invalid};
+  return {added,duplicates,conflicts,invalid};
+}
 function readPracticeHistory(){
   try{
     const raw=localStorage.getItem(historyKey)??null;
@@ -1852,6 +1911,50 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const download=btn('导出 JSON',()=>{
       const a=e('a'),url=URL.createObjectURL(new Blob([JSON.stringify(sessions,null,2)],{type:'application/json'}));a.href=url;a.download='river-workbench-drills.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
     });download.disabled=sessions.length===0;download.setAttribute('aria-label','导出 JSON');
+    const restorePanel=e('details',null,'rw-p-panel');
+    restorePanel.append(e('summary','恢复训练记录 JSON'),e('p','粘贴本应用导出的决策训练记录。只追加缺少的记录；有冲突或格式不支持时整批不写入。不支持连贯会话或预设备份。','rw-p-note'));
+    const rawInput=e('textarea');rawInput.rows=5;rawInput.maxLength=trainingBackupLimit;rawInput.setAttribute('aria-label','训练记录备份 JSON');
+    const file=e('input');file.type='file';file.accept='.json,application/json';file.setAttribute('aria-label','训练记录备份文件');
+    const restoreStatus=e('p',null,'rw-p-note');restoreStatus.setAttribute('role','status');
+    let inspected=null,revision=0;
+    const restore=btn('确认追加到浏览器',()=>{
+      if(!inspected)return;
+      try{
+        if(inspected.text!==rawInput.value||localStorage.getItem(historyKey)!==inspected.raw)throw Error('预览后本地记录或输入已变化，请重新预览。');
+        const next=[...sessions,...inspected.added].sort((a,b)=>timeValue(b)-timeValue(a));
+        const raw=JSON.stringify(next);
+        localStorage.setItem(historyKey,raw);
+        sessions=next;savedHistoryRaw=raw;historyIssue='';sessionDate=sessionStreet=sessionScore='all';ratedOnly=false;sessionPage=0;
+        const count=inspected.added.length;render();
+        const notice=e('p','已追加 '+count+' 条训练记录。','rw-p-note');notice.setAttribute('role','status');notice.tabIndex=-1;body.append(notice);notice.focus();
+      }catch(err){restoreStatus.textContent=err.message?.includes('重新预览')?err.message:'浏览器未能写入，现有记录未更改。';inspected=null;restore.disabled=true;}
+    });
+    restore.disabled=true;
+    rawInput.oninput=()=>{revision++;inspected=null;restore.disabled=true;preview.disabled=false;restoreStatus.textContent='';};
+    file.onchange=async()=>{
+      const selected=file.files?.[0];if(!selected)return;
+      rawInput.oninput();preview.disabled=true;rawInput.value='';
+      const version=revision;
+      const current=()=>version===revision&&restorePanel.isConnected;
+      try{
+        if(selected.size>trainingBackupLimit)throw Error('文件超过 5 MB，请改用较小的备份。');
+        const value=await selected.text();if(!current())return;
+        rawInput.value=value;restoreStatus.textContent='文件已读取，请预览恢复。';
+      }catch(err){if(current())restoreStatus.textContent=err.message||'无法读取备份文件。';}
+      finally{if(current())preview.disabled=false;}
+    };
+    const preview=btn('预览恢复',()=>{
+      inspected=null;restore.disabled=true;
+      try{
+        if(!openedHistory.readable||pendingHistory)throw Error('本页有无法读取或未保存的历史，不能合并；请先导出备份。');
+        const raw=localStorage.getItem(historyKey);
+        if((raw??null)!==savedHistoryRaw)throw Error('本地记录已在别处变动，请重新打开此页面后预览。');
+        const {added,duplicates,conflicts,invalid}=prepareTrainingHistoryImport(rawInput.value,sessions);
+        restoreStatus.textContent='可追加 '+added.length+' 条；已存在 '+duplicates+' 条；内容冲突 '+conflicts+' 条；格式不支持 '+invalid+' 条。未写入任何内容。';
+        if(added.length){inspected={raw,text:rawInput.value,added};restore.disabled=false;}
+      }catch(err){restoreStatus.textContent=err.message||'预览失败，未写入任何内容。';}
+    });
+    restorePanel.append(wrap('选择本地 JSON 文件',file),wrap('或粘贴 JSON',rawInput),preview,restore,restoreStatus);
     controls.append(
       select('日期','训练记录日期',[['all','全部日期'],['7','最近 7 天'],['30','最近 30 天']],sessionDate,v=>{sessionDate=v;}),
       select('街道','训练记录街道',[['all','所有街道'],...order.map(s=>[s,showStreet(s)])],sessionStreet,v=>{sessionStreet=v;}),
@@ -1864,7 +1967,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const kind=decisionKind(s);
       return (sessionScore==='all'||kind===sessionScore)&&(!ratedOnly||(kind!=='unscored'&&s.loss>handsDeviation));
     });
-    const status=e('p',`筛选后 ${countSessionRuns(rows)} 轮 · ${rows.length} 个动作。`,'rw-p-note');status.setAttribute('role','status');body.append(controls,status);
+    const status=e('p',`筛选后 ${countSessionRuns(rows)} 轮 · ${rows.length} 个动作。`,'rw-p-note');status.setAttribute('role','status');body.append(controls,restorePanel,status);
     const matching=new Map();
     rows.forEach((r,i)=>{
       // A legacy row without a run cannot merge with another legacy row or a

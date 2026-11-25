@@ -10,11 +10,11 @@ import {join} from 'node:path';
 const source=(await Bun.file(new URL('../app/client/practice/practice.js',import.meta.url)).text())
   .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href));
 const temp=await mkdtemp(join(tmpdir(),'river-workbench-practice-'));
-let summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
+let prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
 try {
   const moduleFile=join(temp,'practice.mjs');
   await Bun.write(moduleFile,source);
-  ({summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
+  ({prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
 }
@@ -1996,5 +1996,44 @@ test('empty Practice history takes a new player to explicit draw, or returns to 
     ui.open('stats');select('统计街道','river');press(root,'清空统计筛选');
     expect(field('统计日期').focused).toBe(true);
     expect(root.textContent).toContain('匹配 1 轮');
+  }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
+});
+
+test('Sessions previews and appends only validated, unique backup records without writing conflicts or stale previews',async()=>{
+  const previousDocument=globalThis.document,previousStorage=globalThis.localStorage,head=new Node('head');
+  const mem=new Map(),root=new Node('main'),key='rw-v02-drill-history';
+  let quota=false;
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k)??null,setItem:(k,v)=>{if(quota&&k===key)throw Error('quota');mem.set(k,v);}};
+  const button=text=>find(root,n=>n.tag==='button'&&n.textContent===text);
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'flop'}),api:async(_mode,cfg)=>({cfg,nodes:[
+      {id:'oop',title:'OOP 首次行动',actions:['过牌','下注'],hands:[{combo:'AhAc',reach:1,p:.2,ev:[2,5]}]},
+    ]})});
+    ui.fromStudy();await press(root,'抽一题');press(root,'过牌');
+    const original=mem.get(key),[record]=JSON.parse(original);
+    const second={...record,run:'synthetic-backup-other-run'};
+    const alter={...record,loss:9};
+    expect(prepareTrainingHistoryImport(JSON.stringify([second,alter]),[record])).toMatchObject({added:[],conflicts:1,invalid:0});
+    expect(prepareTrainingHistoryImport(JSON.stringify([second,{...second,board:'Ah Kd 7c'}]),[record])).toMatchObject({added:[],invalid:1});
+    ui.open('sessions');
+    const field=find(root,n=>n.attrs['aria-label']==='训练记录备份 JSON');
+    const write=rows=>{field.value=JSON.stringify(rows);field.oninput();};
+    write([second,record,second]);press(root,'预览恢复');
+    expect(root.textContent).toContain('可追加 1 条；已存在 2 条');
+    expect(mem.get(key)).toBe(original);
+    mem.set(key,' '+original);
+    press(root,'确认追加到浏览器');
+    expect(root.textContent).toContain('重新预览');
+    expect(mem.get(key)).toBe(' '+original);
+    mem.set(key,original);
+    press(root,'预览恢复');quota=true;press(root,'确认追加到浏览器');
+    expect(root.textContent).toContain('现有记录未更改');
+    expect(button('确认追加到浏览器').disabled).toBe(true);
+    expect(mem.get(key)).toBe(original);
+    quota=false;press(root,'预览恢复');press(root,'确认追加到浏览器');
+    expect(JSON.parse(mem.get(key))).toEqual([record,second]);
+    expect(root.textContent).toContain('已追加 1 条训练记录。');
+    expect(root.textContent).toContain('筛选后 2 轮');
   }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
 });
