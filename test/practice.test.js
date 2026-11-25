@@ -2401,3 +2401,33 @@ test('submitted range rows reveal only frozen, scored precise combos with direct
     expect(writes).toEqual([]);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Range Builder rejects retained Classic decisions outside a valid Study position, without losing submitted work',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('Range attempts stay in this page');}};
+  const cfg={board:'Ks Kd 7c 4h 2s',pot:12,stack:25,bet:6,oop:'AA',ip:'QQ'};
+  const node={id:'oop',title:'OOP',actions:['过牌','下注'],hands:[{hand:'AA',combo:'AsAh',reach:1,p:.25}]};
+  const same={mode:'custom',street:'river',node,result:{version:'fixture',cfg,nodes:[node]}};
+  let st=same,reopened=0;
+  const cell=()=>find(root,n=>n.attrs['data-range-focus']==='AA');
+  try{
+    const ui=mountPractice(root,{getStudy:()=>st,api:()=>{throw Error('No extra solving');},onOpenStudy:()=>reopened++});
+    ui.open('range');
+    cell().onclick();
+    press(root,'提交并对照');
+    expect(root.textContent).toContain('25.00 个百分点');
+    for(const [extra,reason] of [[{terminal:'摊牌'},'行动线已结束'],[{mode:'tree'},'之前的经典策略'],[{mode:'turnTree'},'之前的经典策略'],[{mode:'flopSample'},'之前的经典策略']]){
+      st={...same,...extra};ui.sync();
+      expect(root.textContent).toContain(reason);
+      expect(cell()).toBeUndefined();
+      expect(root.textContent).not.toContain('25.00 个百分点');
+      press(root,'返回策略研究');
+    }
+    expect(reopened).toBe(4);
+    st=same;ui.sync();
+    expect(root.textContent).toContain('已恢复此节点的练习草稿');
+    expect(root.textContent).toContain('25.00 个百分点');
+    expect(cell().attrs['aria-label']).toContain('下注 50.0%');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});

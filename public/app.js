@@ -63,9 +63,9 @@ const matrixCursor={index:0};
 const samplePostflop={flop:{pot:5.5,bet:2.25},turn:{pot:10,bet:5.5},river:{pot:20,bet:15}};
 const cache=new Map(), stored=get('rw-v2-reports');
 function getNode(){return study.result?.nodes.find(a=>a.id===study.nodeId)??null;}
-const getStudy=()=>({result:study.result,config:study.config,street:study.street,node:getNode()});
+const getStudy=()=>({result:study.result,config:study.config,street:study.street,node:getNode(),mode:study.mode,terminal:study.terminal});
 const practiceSub={play:'play',drill:'trainer',range:'range',sessions:'sessions',stats:'stats',presets:'drills',hands:'hands'};
-const practice=mountPractice($('#classicPractice'),{api,getStudy,hrefFor:mode=>(document.body.hasAttribute('data-initial-page')?'/practice/':'#practice/')+(practiceSub[mode]??mode),onNavigate:mode=>page('practice',practiceSub[mode]),onRestoreStudy:restoreStudyOrigin});
+const practice=mountPractice($('#classicPractice'),{api,getStudy,hrefFor:mode=>(document.body.hasAttribute('data-initial-page')?'/practice/':'#practice/')+(practiceSub[mode]??mode),onNavigate:mode=>page('practice',practiceSub[mode]),onRestoreStudy:restoreStudyOrigin,onOpenStudy:()=>{page('study','study');$('#preset').focus();}});
 const live=mountTurnSession($('#livePractice'),{onExit:()=>page('practice','trainer')});
 const treeStudy=mountTreeStudy($('#treeStudy'),{api,poker:{cards,cardText,grid},getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
 const turnStudy=mountTurnStudy($('#turnStudy'),{api,poker:{cards,cardText,grid},sampledSessionPosterior,captureOrigin:captureJointStudyOrigin,onPracticeDecision:payload=>{page('practice','trainer');practice.fromJointNode(payload);},getConfig:()=>study.config??config(),onPractice:async payload=>{

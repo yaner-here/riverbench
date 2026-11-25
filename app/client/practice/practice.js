@@ -1092,7 +1092,7 @@ function drillMatchesTags(p,selected,mode){
 // Local organization never leaves the preset list or enters recorded decisions.
 function drillSnapshot({tags,...recipe}){return structuredClone(recipe);}
 
-export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefFor=key=>'/practice/'+practiceHref[key],trainingRoll=rollPracticeRng}){
+export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpenStudy,hrefFor=key=>'/practice/'+practiceHref[key],trainingRoll=rollPracticeRng}){
   if(!document.querySelector('#rw-practice-style')){const style=e('style',PRACTICE_CSS);style.id='rw-practice-style';document.head.append(style);}
   const openedHistory=readPracticeHistory();
   let savedHistoryRaw=openedHistory.raw,pendingHistory=0,historyIssue=openedHistory.readable?'':'unreadable';
@@ -2406,9 +2406,14 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
         '草稿按已求解节点分开，仅保留在当前标签页。最多记住最近 '+rangeDraftLimit+' 个离开的草稿；刷新不保留。'+
         (rangeDraftEvicted?'已超出该上限，最早离开的草稿已移除。':''),'rw-p-note');
     }
-    if(!node||node.actions?.length!==2){
+    const unavailable=st.mode&&st.mode!=='cash'&&st.mode!=='custom'?'当前 Study 方案不支持范围练习。此处不会用之前的经典策略代替。':
+      st.terminal?'当前 Study 行动线已结束，没有可练习的决策。':
+      !node||node.actions?.length!==2?'先在策略研究载入只有两个合法动作的决策节点，再估计混合频率。':'';
+    if(unavailable){
       switchRangeDraft(null);
-      spot.append(e('p','先在策略研究载入只有两个合法动作的决策节点，再估计混合频率。','rw-p-note'),draftNote());
+      const reason=e('p',unavailable,'rw-p-note');reason.setAttribute('role','status');
+      spot.append(reason,draftNote());
+      if(onOpenStudy)spot.append(btn('返回策略研究',onOpenStudy));
       return;
     }
     const shownCfg=studyResult.cfg??{};
