@@ -1661,7 +1661,8 @@ let currentAnalysisRiverSnapshot=null,currentAnalysisFingerprint=null;
 function installAnalysis(data,riverSnapshot=null,fingerprint=null,preserveReview=false){
   uploads.record(data,Number.isFinite(data.summary.graded)?'求解评估':'仅解析');
   if(!data.hands.length){
-    analysisNotice(data.warnings?.[0]??'未识别到可导入的牌谱。',true);
+    const reason=data.summary.nonReplayableCount>0?'本次没有可回放的牌谱；识别到的标题没有有效动作或牌面。':data.warnings?.[0]??'未识别到可导入的牌谱。';
+    analysisNotice(reason+(analysis.data?' 已保留当前批次和复盘进度。':''),true);
     renderAnalysis();return;
   }
   const destination=analysisImportDestination(analysis.tab);
@@ -1837,6 +1838,7 @@ function renderAnalysis(){
       const facts=e('ul');
       const text=[`识别并保留 ${d.recognized} 手`,`批内重复编号已跳过 ${d.duplicates} 手`,
         ...(d.skippedHeaders===null?[]:[`未识别标题已跳过 ${d.skippedHeaders} 手`]),
+        ...(d.nonReplayable===null?[]:[`有标题但无可回放动作或有效牌面，已跳过 ${d.nonReplayable} 手`]),
         `保留手牌中含解析警告 ${d.warnedHands} 手`,
         `已评分 ${d.grade.graded} 手 · 不支持评分 ${d.grade.unsupported} 手 · 未评估 ${d.grade.ungraded} 手`];
       facts.append(...text.map(line=>e('li',line)));
@@ -1850,7 +1852,7 @@ function renderAnalysis(){
       diagnostics.replaceChildren(heading,close,facts,
         ...(d.notices.length?[e('h4','解析器提示'),...d.notices.map(line=>e('p',line,'muted'))]:[]),
         ...(d.reasonGroups.length?[e('h4','不支持评分的原因'),reasons,...(d.additionalReasons?[e('p',`另有 ${d.additionalReasons} 种原因，未在此展开。`,'muted')]:[])]:[]),
-        e('p','批内重复保留首次出现的记录。带警告的手牌可能仍可回看；不支持评分不等于未导入。','muted'),
+        e('p','批内重复保留首份可回放的记录。带警告的手牌可能仍可回看；不支持评分不等于未导入。','muted'),
         e('p','诊断仅在当前标签页保留。编辑按钮打开的是当前草稿，不会自动恢复旧输入或替换已导入的手牌。','muted'),correction);
       diagnosticsOpener=opener;
       diagnostics.showModal();heading.focus();

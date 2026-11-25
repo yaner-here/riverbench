@@ -48,7 +48,7 @@ describe('offline PokerStars history', () => {
   test('multiple hands, CRLF, unicode hero, no double-count from SUMMARY', () => {
     const parsed = parseHistory('\uFEFF' + (complete + second).replaceAll('\n', '\r\n'));
     const [first, other] = parsed.hands;
-    expect(parsed.summary).toEqual({handCount:2,actionCount:20,heroActionCount:9,duplicateCount:0,skippedHeaderCount:0});
+    expect(parsed.summary).toEqual({handCount:2,actionCount:20,heroActionCount:9,duplicateCount:0,skippedHeaderCount:0,nonReplayableCount:0});
     expect(parsed.warnings).toEqual([]);
     expect(first).toMatchObject({id:'123', stakes:{smallBlind:0.10,bigBlind:0.25,currency:'USD'}, hero:'Hero: 玩家', hole:['As','Qh'], board:['2s','Td','3c','5s','Jc'], warnings:[]});
     expect(other).toMatchObject({id:'124', stakes:{smallBlind:100,bigBlind:200,currency:null}, hero:'B', hole:['2h','3h'], board:[], warnings:[]});
@@ -95,7 +95,7 @@ test('source dates require a valid explicit PokerStars header date and never syn
     ' - 2025/02/28 10:00:00 +14:01',
     '',
   ];
-  const {hands}=parseHistory(suffix.map((x,i)=>`PokerStars Hand #${i+1}: Holdem No Limit ($1/$2)${x}\n*** SUMMARY ***`).join('\n'));
+  const {hands}=parseHistory(suffix.map((x,i)=>`PokerStars Hand #${i+1}: Holdem No Limit ($1/$2)${x}\nB: posts big blind $2\n*** SUMMARY ***`).join('\n'));
   expect(hands.map(h=>h.recordedAt)).toEqual([
     {date:'2024/02/29',time:'08:09:10',zone:'ET'},
     {date:'2025/02/28',time:'10:00:00',zone:'CET'},
@@ -104,4 +104,25 @@ test('source dates require a valid explicit PokerStars header date and never syn
     {date:'2025/02/28',time:'10:00:00',zone:'+08:00'},
     undefined,undefined,undefined,undefined,
   ]);
+});
+
+
+test('header-only stubs cannot replace a real replay or shadow a later usable record with the same id',()=>{
+  const stub = `PokerStars Hand #123:  Hold'em No Limit ($0.10/$0.25 USD)
+Seat 1: Hero ($12 in chips)
+*** SUMMARY ***
+Total pot $0 | Rake $0
+`;
+  const only = parseHistory(stub);
+  expect(only.hands).toEqual([]);
+  expect(only.summary.nonReplayableCount).toBe(1);
+  expect(only.warnings).toEqual(['跳过 1 手没有可回放动作或有效牌面的记录。']);
+  const accepted=[];
+  const mixed=parseHistory(stub+complete+complete+second,(...args)=>accepted.push(args));
+  expect(mixed.hands.map(h=>h.id)).toEqual(['123','124']);
+  expect(mixed.summary).toMatchObject({nonReplayableCount:1,duplicateCount:1});
+  expect(accepted).toEqual([['123',5],['124',5+2*(complete.match(/\n/g)?.length??0)]]);
+  const partial=parseHistory('PokerStars Hand #42: Holdem No Limit (1/2)\n*** FLOP *** [8h 9h 2c]');
+  expect(partial.hands[0].board).toEqual(['8h','9h','2c']);
+  expect(partial.hands[0].warnings).toHaveLength(2);
 });

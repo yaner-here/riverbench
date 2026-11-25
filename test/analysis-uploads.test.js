@@ -314,3 +314,27 @@ test('same-source rescoring preserves only exact source and matched hand identit
   expect(js).toContain('analysisReplaySteps.set(after,analysisReplaySteps.get(before))');
   expect(js).toContain("if(pairs&&destination.tab==='hands')($('#analysisDetailTitle')");
 });
+
+
+test('a header-only replacement is diagnosed without losing the current replayable batch',async()=>{
+  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const stub=analyzerSample.text.split('\n',1)[0]+'\n*** SUMMARY ***\n';
+  const options={...analyzerSample,oop:'AhQc',ip:'AsKd'};
+  // When the complete record follows a stub with the same id, the scorer must
+  // use source details from the complete block, not from the ignored header.
+  const corrected=analyzeHistory({...options,text:stub+analyzerSample.text});
+  expect(corrected.summary).toMatchObject({handCount:1,graded:1,duplicateCount:0,nonReplayableCount:1});
+  expect(corrected.hands[0].analysis).toMatchObject({status:'graded',pot:6,resultBB:6});
+  const {connect,raw}=storage(), uploads=connect();
+  const current=uploads.record(corrected,'求解评估');
+  const empty=analyzeHistory({...options,text:stub});
+  expect(empty.hands).toEqual([]);
+  const attempt=uploads.record(empty,'求解评估');
+  expect(uploads.list().map(entry=>entry.state)).toEqual(['empty','current']);
+  expect(uploads.canOpen(current)).toBe(true);
+  expect(uploads.diagnostics(attempt)).toMatchObject({recognized:0,duplicates:0,skippedHeaders:0,nonReplayable:1});
+  expect(raw()).not.toMatch(/876543210|SUMMARY|回放/);
+  const js=await Bun.file('public/app.js').text();
+  const importResult=js.slice(js.indexOf('function installAnalysis('),js.indexOf('async function requestAnalysis('));
+  expect(importResult).toMatch(/if\(!data\.hands\.length\)[\s\S]*?已保留当前批次和复盘进度。[\s\S]*?return;[\s\S]*?analysisReview\.reset\(/);
+});

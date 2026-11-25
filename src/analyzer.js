@@ -46,13 +46,13 @@ const sum=(xs)=>[...xs].reduce((a,b)=>a+b,0);
 function fail(reason){throw Error(reason)}
 const num=(s)=>Number(s.replaceAll(',',''));
 
-function blocks(text){
+function blocks(text,accepted){
   const keep=new Map();
   let active=null;
-  for(const raw of text.replace(/^\uFEFF/,'').split(/\r\n?|\n/)){
+  for(const [index,raw] of text.replace(/^\uFEFF/,'').split(/\r\n?|\n/).entries()){
     const line=raw.trim(), h=line.match(header);
     if(h||numberedHeader.test(line)){
-      active=h&&!keep.has(h[1])?{rules:h[2],lines:[]}:null;
+      active=h&&accepted.get(h[1])===index+1?{rules:h[2],lines:[]}:null;
       if(active)keep.set(h[1],active);
     }else if(active)active.lines.push(line);
   }
@@ -272,7 +272,8 @@ function replayJoint(h,replay,opts,resolve){
 export function analyzeHistory({text,oop,ip,model='river',iterations=model==='turn-river'?350:1200,bet,turnBet}={}){
   if(!['river','turn-river'].includes(model))fail('不支持的牌谱评分模型。');
   const joint=model==='turn-river';
-  const parsed=parseHistory(text), raw=blocks(text);
+  const accepted=new Map();
+  const parsed=parseHistory(text,(id,start)=>accepted.set(id,start)), raw=blocks(text,accepted);
   let remaining=cap;
   const byConfig=new Map();
   let graded=0,totalModelLoss=0;

@@ -6,13 +6,13 @@ export const analysisUploadStatuses={graded:'已评分',unsupported:'不支持�
 export type AnalysisUploadStatus=keyof typeof analysisUploadStatuses;
 type ImportData<T>={
   hands:readonly T[];
-  summary:{graded?:number;duplicateCount?:number;skippedHeaderCount?:number};
+  summary:{graded?:number;duplicateCount?:number;skippedHeaderCount?:number;nonReplayableCount?:number};
   warnings?:readonly unknown[];
 };
 type ImportStore={read:()=>ImportRow[];write:(rows:ImportRow[])=>void;now?:()=>string};
 export function createAnalysisUploads<T extends {analysis?:{status?:string;reason?:string};warnings?:readonly unknown[]}>({read,write,now=()=>new Date().toISOString()}:ImportStore){
   const rows=read();
-  type Diagnostics={recognized:number;duplicates:number;skippedHeaders:number|null;warnedHands:number;
+  type Diagnostics={recognized:number;duplicates:number;skippedHeaders:number|null;nonReplayable:number|null;warnedHands:number;
     grade:{graded:number;unsupported:number;ungraded:number};reasonGroups:[string,number][];additionalReasons:number;notices:string[]};
   const diagnostics=new WeakMap<ImportRow,Diagnostics>();
   function getDiagnostics(data:ImportData<T>,row:ImportRow):Diagnostics{
@@ -29,7 +29,7 @@ export function createAnalysisUploads<T extends {analysis?:{status?:string;reaso
       }else grade.ungraded++;
     }
     const groups=[...reasons].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]));
-    return {recognized:row.count,duplicates:row.duplicates??0,skippedHeaders:data.summary.skippedHeaderCount??null,warnedHands,grade,
+    return {recognized:row.count,duplicates:row.duplicates??0,skippedHeaders:data.summary.skippedHeaderCount??null,nonReplayable:data.summary.nonReplayableCount??null,warnedHands,grade,
       reasonGroups:groups.slice(0,8),additionalReasons:Math.max(0,groups.length-8),
       notices:(data.warnings??[]).filter((line):line is string=>typeof line==='string').slice(0,8).map(line=>line.slice(0,240))};
   }

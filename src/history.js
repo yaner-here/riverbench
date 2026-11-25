@@ -94,20 +94,28 @@ function newHand(header, lineNo) {
  * Parses pasted text. Hands do not share street state. amounts are as displayed
  * by the source (raises record the increment and the raise-to separately).
  * Chip/currency amounts are not converted to BB or used to reconstruct pots.
+ * The optional admission callback gives the scorer the 1-based line of the
+ * exact accepted source block without exposing source offsets on the replay.
  */
-export function parseHistory(text) {
+export function parseHistory(text, onAdmit) {
   if (typeof text !== 'string') throw new TypeError('请提供文本牌谱。');
   if (text.length > LIMIT) throw new RangeError('单次最多导入 100 万字符。');
   const input = text.replace(/^\uFEFF/, '');
   const lines = input.split(/\r\n?|\n/);
   if (lines.length > 40_000) throw new RangeError('单次最多导入 4 万行。');
-  const hands = [], warnings = [], seen = new Set();
-  let hand = null, street, unfinished = false, skippedHeader = 0, duplicate = 0;
+  const hands = [], warnings = [], seen = new Set(), candidateIds = new Set();
+  let hand = null, street, unfinished = false, skippedHeader = 0, noReplay = 0, duplicate = 0;
   const close = () => {
     if (!hand) return;
     if (unfinished) warn(hand, hand.start, '未找到 SUMMARY 段，记录可能被截断。');
     if (!hand.hero) warn(hand, hand.start, '未找到 Dealt to 行，不能标识 Hero。');
+    const start = hand.start;
     delete hand.start;
+    // A header, stacks or a summary label alone cannot replace a replayable batch.
+    if (hand.actions.length || hand.hole.length || hand.board.length) {
+      hands.push(hand); seen.add(hand.id);
+      onAdmit?.(hand.id,start);
+    } else noReplay++;
     hand = null;
   };
   for (let i = 0; i < lines.length; i++) {
@@ -119,10 +127,10 @@ export function parseHistory(text) {
       close();
       if (!h) { skippedHeader++; continue; }
       if (seen.has(h[1])) { duplicate++; continue; }
-      if (hands.length >= MAX_HANDS) throw new RangeError('单次最多导入 500 手牌。');
+      if (!candidateIds.has(h[1]) && candidateIds.size >= MAX_HANDS) throw new RangeError('单次最多导入 500 手牌。');
+      candidateIds.add(h[1]);
       hand = newHand(h, ln);
       hand.start = ln;
-      hands.push(hand); seen.add(h[1]);
       street = 'preflop'; unfinished = true;
       continue;
     }
@@ -189,8 +197,9 @@ export function parseHistory(text) {
   close();
   if (duplicate) warnings.push(`跳过 ${duplicate} 个重复牌谱编号。`);
   if (skippedHeader) warnings.push(`跳过 ${skippedHeader} 手无法识别标题的记录。`);
-  if (!hands.length) warnings.push('未识别到英文 PokerStars 牌谱标题，例如 PokerStars Hand #123:。');
+  if (noReplay) warnings.push(`跳过 ${noReplay} 手没有可回放动作或有效牌面的记录。`);
+  if (!hands.length && !noReplay) warnings.push('未识别到英文 PokerStars 牌谱标题，例如 PokerStars Hand #123:。');
   let actionCount=0, heroActionCount=0;
   for(const h of hands) { actionCount += h.actions.length; heroActionCount += h.actions.filter(a=>a.player===h.hero).length; }
-  return {hands, warnings, summary:{handCount:hands.length, actionCount, heroActionCount, duplicateCount:duplicate,skippedHeaderCount:skippedHeader}};
+  return {hands, warnings, summary:{handCount:hands.length, actionCount, heroActionCount, duplicateCount:duplicate,skippedHeaderCount:skippedHeader,nonReplayableCount:noReplay}};
 }
