@@ -145,6 +145,31 @@ test('eligibility distinguishes a verified score match from a reconstructable St
   expect(analysisStudyHandoff({...h,analysis:{status:'ungraded'}},9,h.actions[9])).toMatchObject({kind:'ungraded'});
   expect(analysisStudyHandoff({...h,analysis:{...h.analysis,model:'turn-river'}},9,h.actions[9])).toMatchObject({kind:'joint'});
   const js=await Bun.file('public/app.js').text();
-  expect(js).toContain('analysisStudyHandoff(hand,step,action,scoredSteps).message');
+  expect(js).toContain('analysisStudyHandoff(hand,step,action,scoredSteps,currentAnalysisRiverSnapshot)');
   expect(js).toContain("handoffStatus.setAttribute('role','status')");
+});
+
+
+test('exact river replay exposes only its accepted request inputs and actual solved size',async()=>{
+  const {analysisStudyHandoff,analysisRiverRequestSnapshot}=await import('../app/client/analyze/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const request={...analyzerSample,model:'river',oop:' AhQc ',ip:'AsKd',iterations:1200,bet:6,example:true};
+  const snapshot=analysisRiverRequestSnapshot(request);
+  const [hand]=analyzeHistory(request).hands;
+  request.oop='22';
+  expect(snapshot).toEqual({oop:'AhQc',ip:'AsKd',iterations:1200,example:true});
+  expect(Object.isFrozen(snapshot)).toBe(true);
+  expect(analysisStudyHandoff(hand,9,hand.actions[9],undefined,snapshot)).toMatchObject({
+    kind:'river-basis',basis:{oop:'AhQc',ip:'AsKd',bet:3,betSource:'recorded',pot:6,stack:97,
+      board:hand.board.join(' '),node:'ipFacingBet',iterations:1200,example:true}
+  });
+  for(const index of [8,10])expect(analysisStudyHandoff(hand,index,hand.actions[index],undefined,snapshot).basis).toBeUndefined();
+  expect(analysisRiverRequestSnapshot({...request,model:'turn-river'})).toBeNull();
+  expect(analysisRiverRequestSnapshot({...request,iterations:undefined})).toBeNull();
+  expect(analysisStudyHandoff({...hand,analysis:{...hand.analysis,model:'turn-river'}},9,hand.actions[9],undefined,snapshot).basis).toBeUndefined();
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain('requestAnalysis(sample.text,true)');
+  expect(js).toContain('analysisRequests.run(()=>requestAnalysis(input.text),installAnalysisResponse');
+  expect(js).toContain('installAnalysis(annotateParse(parseHistory(input.text)))');
+  expect(js).toContain('basisPanel.hidden=true;basisPanel.open=false;basisPanel.replaceChildren()');
 });

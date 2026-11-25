@@ -454,8 +454,16 @@ export function analysisScoredReplaySteps(hand){
   return result;
 }
 
+// Snapshot only the submitted input used by the river solver. Never retain raw
+// hand text or read the live draft while inspecting a completed import.
+export function analysisRiverRequestSnapshot({model,oop,ip,iterations,example=false}={}){
+  if(model!=='river'||typeof oop!=='string'||typeof ip!=='string'||!oop.trim()||!ip.trim()||
+    !Number.isInteger(iterations)||iterations<20||iterations>10000)return null;
+  return Object.freeze({oop:oop.trim(),ip:ip.trim(),iterations,example:example===true});
+}
+
 // An exact recorded action match is not sufficient to recover its original model input.
-export function analysisStudyHandoff(hand,position,action,steps=analysisScoredReplaySteps(hand)){
+export function analysisStudyHandoff(hand,position,action,steps=analysisScoredReplaySteps(hand),snapshot=null){
   const a=hand.analysis;
   if(!action||action.player!==hand.hero||!isHeroDecision(action.type))
     return {kind:'not-hero',message:'当前不是英雄的实录决策；请选择要复盘的动作。'};
@@ -470,6 +478,10 @@ export function analysisStudyHandoff(hand,position,action,steps=analysisScoredRe
     return {kind:'joint',message:'此步已与原评分匹配，但没有可恢复的转河起始范围及联合路径快照。'};
   if(action.street!=='river'||!score.node)
     return {kind:'no-exact-step',message:'缺少可核实的河牌节点，不能用近似节点替代。'};
+  if(snapshot&&[a.pot,a.stack,a.bet].every(v=>Number.isFinite(v)&&v>0)&&a.bet<=a.stack&&hand.board?.length===5){
+    return {kind:'river-basis',message:'此步已与本机河牌评分匹配，可查看本次评分的研究参数。不会自动计算或跳转。',
+      basis:{...snapshot,board:hand.board.join(' '),node:score.node,pot:a.pot,stack:a.stack,bet:a.bet,betSource:a.betSource}};
+  }
   return {kind:'no-model-snapshot',message:'此步已与本机河牌评分匹配，但评分记录没有保存双方原始范围和求解配置。不能用当前草稿替代。'};
 }
 

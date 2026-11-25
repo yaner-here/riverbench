@@ -1,7 +1,7 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisRiverRequestSnapshot,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
@@ -1578,7 +1578,8 @@ $$('[data-analysis]').forEach(x=>x.onclick=()=>page('analyze',x.dataset.analysis
 function annotateParse(raw){
   return {...raw,hands:raw.hands.map(h=>({...h,analysis:{status:'ungraded',streetActions:Object.fromEntries(streets.map(([key])=>[key,h.actions.filter(a=>a.street===key&&a.player===h.hero&&['raise','check','call','bet','fold'].includes(a.type)).map(x=>x.type)]))}}))};
 }
-function installAnalysis(data){
+let currentAnalysisRiverSnapshot=null;
+function installAnalysis(data,riverSnapshot=null){
   uploads.record(data,Number.isFinite(data.summary.graded)?'求解评估':'仅解析');
   if(!data.hands.length){
     analysisNotice(data.warnings?.[0]??'未识别到可导入的牌谱。',true);
@@ -1587,6 +1588,7 @@ function installAnalysis(data){
   const destination=analysisImportDestination(analysis.tab);
   analysisReview.reset();
   analysisNotes.reset();
+  currentAnalysisRiverSnapshot=riverSnapshot;
   analysis.data=data;analysis.group=null;analysis.resultJump=null;analysis.active=data.hands[0]?.id??null;
   if(destination.tab!=='results')resultMode='actual';
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
@@ -1595,17 +1597,20 @@ function installAnalysis(data){
   page('analyze',destination.tab);
   if(wasOpen||destination.tab!=='hands')$(destination.focus)?.focus();
 }
-function requestAnalysis(text){
+async function requestAnalysis(text,example=false){
   const bet=$('#analysisBet').value,model=$('#analysisModel').value,turnBet=$('#analysisTurnBet').value;
-  return api('analyze',{text,oop:$('#analysisOop').value,ip:$('#analysisIp').value,
-    model,...(bet?{bet:Number(bet)}:{}),...(model==='turn-river'&&turnBet?{turnBet:Number(turnBet)}:{})});
+  const payload={text,oop:$('#analysisOop').value,ip:$('#analysisIp').value,
+    model,...(model==='river'?{iterations:1200}:{}),...(bet?{bet:Number(bet)}:{}),...(model==='turn-river'&&turnBet?{turnBet:Number(turnBet)}:{})};
+  const riverSnapshot=analysisRiverRequestSnapshot({...payload,example});
+  return {data:await api('analyze',payload),riverSnapshot};
 }
+function installAnalysisResponse({data,riverSnapshot}){installAnalysis(data,riverSnapshot);}
 const rejectAnalysis=err=>analysisNotice(err?.message||'无法完成牌谱评估。',true);
 function grade(){
   const input=analysisImport.currentInput();
   if(input.error){analysisRequests.cancel();analysisNotice(input.error,true);return;}
   analysisNotice('本机重建牌谱并对支持的局面求解…');
-  return analysisRequests.run(()=>requestAnalysis(input.text),installAnalysis,rejectAnalysis);
+  return analysisRequests.run(()=>requestAnalysis(input.text),installAnalysisResponse,rejectAnalysis);
 }
 $('#sampleHistory').onclick=()=>{
   analysisNotice('正在读取本机示例…');
@@ -1615,8 +1620,8 @@ $('#sampleHistory').onclick=()=>{
     const example=$('#analysisModel').value==='turn-river'?sample.joint:sample;
     analysisImport.replaceText(sample.text);$('#analysisOop').value=example.oop;$('#analysisIp').value=example.ip;$('#analysisBet').value=example.bet;
     $('#analysisTurnBet').value=example.turnBet??'';
-    return requestAnalysis(sample.text);
-  },installAnalysis,rejectAnalysis);
+    return requestAnalysis(sample.text,true);
+  },installAnalysisResponse,rejectAnalysis);
 };
 $('#parseOnly').onclick=()=>{
   analysisRequests.cancel();
@@ -2228,11 +2233,29 @@ function renderAnalysis(){
   const currentBoard=flex('analysis-replay-board');
   const handoffStatus=e('p',null,'muted');handoffStatus.setAttribute('role','status');
   const handoff=flex('analysis-study-handoff',e('strong','研究节点恢复'),handoffStatus);
+  const basisPanel=e('details');
+  basisPanel.hidden=true;handoff.append(basisPanel);
+  let lastBasisNode=null;
   const scoredSteps=analysisScoredReplaySteps(hand);
   const replay=renderRecordedReplay({actions:hand.actions,hero:hand.hero,board:hand.board,streetName:key=>streetLabel[key]??'摊牌',actionName:key=>actionWord[key]??key,
     initialStep:analysisReplaySteps.get(hand),onStep:(step,action)=>{
       if(action)analysisReplaySteps.set(hand,step);
-      const message=analysisStudyHandoff(hand,step,action,scoredSteps).message;
+      const {message,basis}=analysisStudyHandoff(hand,step,action,scoredSteps,currentAnalysisRiverSnapshot);
+      if(!basis){
+        basisPanel.hidden=true;basisPanel.open=false;basisPanel.replaceChildren();lastBasisNode=null;
+      }else if(basis.node!==lastBasisNode){
+        lastBasisNode=basis.node;
+        const origin={recorded:'实录下注',configured:'评估时指定',illustrative:'评估时示例尺寸'}[basis.betSource];
+        const strings=[
+          '公共牌：'+basis.board,'节点：'+basis.node,'初始底池：'+basis.pot+' BB','有效筹码：'+basis.stack+' BB',
+          '模型下注：'+basis.bet+' BB'+(origin?'（'+origin+'）':''),
+          '迭代次数：'+basis.iterations,'OOP 原始范围：'+basis.oop,'IP 原始范围：'+basis.ip,
+        ];
+        basisPanel.replaceChildren(e('summary','查看本次评分的研究参数'),
+          e('p',(basis.example?'本机内置示例。':'当前导入批次。')+' 可复制参数到 Study 的单尺寸河牌模式；仅保留在当前导入批次内，刷新后清除，不会恢复或修改 Study。','muted'),
+          ...strings.map(text=>{const p=e('p',text);p.style.overflowWrap='anywhere';return p;}));
+        basisPanel.hidden=false;
+      }
       if(handoffStatus.textContent!==message)handoffStatus.textContent=message;
       const cards=replayBoard(hand.board??[],action?.street);
       currentBoard.replaceChildren(cards.length?cardRow(cards):e('span','当前步骤无已发公共牌','muted'));
