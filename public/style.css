@@ -582,6 +582,14 @@
 .analysis-replay-sidecar h3,.analysis-replay-sidecar p{margin:0}
 #analysisDetailTitle{scroll-margin-top:100px;overflow-wrap:anywhere}
 .analysis-replay-sidecar .scroll{min-width:0;max-width:100%}
+.analysis-review-note{display:grid;justify-items:start;gap:5px;width:100%;min-width:0;padding:8px;background:var(--panel);border:1px solid var(--edge);border-radius:5px;overflow-wrap:anywhere}
+.analysis-note-main{display:grid;justify-items:start;gap:5px;width:100%;min-width:0}
+.analysis-review-note form,.analysis-review-note textarea{width:100%;min-width:0}
+.analysis-review-note textarea{display:block;margin-bottom:3px}
+.analysis-review-note .toolbar{margin-top:5px}
+.analysis-review-note .analysis-note-content{white-space:pre-wrap}
+.analysis-review-note [role=status]:empty{display:none}
+@media(max-width:600px){.analysis-review-note button{min-height:44px}}
 .analysis-replay-heading,.analysis-replay-cards,.analysis-replay-streets{display:flex;flex-wrap:wrap;gap:5px;align-items:center;min-width:0}
 .analysis-replay-heading>h3{flex-basis:100%}
 .analysis-replay-heading>.toolbar{flex:1 1 auto}

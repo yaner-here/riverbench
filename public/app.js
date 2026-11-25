@@ -2,6 +2,7 @@ import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
 import {analysisGroupHands,analysisFilterDefaults,analysisHandsAvailability,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
+import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard} from '/assets/app/client/analyze/hand-replay.ts';
 import {captureJointStudyOrigin,mountPractice,resolveJointStudyNode,resolveRiverStudyNode} from '/assets/app/client/practice/practice.js';
@@ -1222,6 +1223,7 @@ const filterFields=Object.keys(analysisFilterDefaults);
 const analysisSaved=createAnalysisStats(()=>localStorage);
 let analysisSavedEdit=null;
 const analysisReview=createAnalysisReviewQueue();
+const analysisNotes=createAnalysisReviewNotes();
 function writeAnalysisFilters(values=analysisFilterDefaults){for(const field of filterFields)$('#'+field).value=values[field];}
 function readAnalysisFilters(){return Object.fromEntries(filterFields.map(field=>[field,$('#'+field).value]));}
 function updateSavedAnalysisOptions(selected=''){
@@ -1421,6 +1423,7 @@ function installAnalysis(data){
     renderAnalysis();return;
   }
   analysisReview.reset();
+  analysisNotes.reset();
   analysis.data=data;analysis.group=null;analysis.active=data.hands[0]?.id??null;analysis.tab='hands';
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
   if(data.warnings?.length)note.push(data.warnings.slice(0,2).join('；'));
@@ -1964,7 +1967,7 @@ function renderAnalysis(){
     flex('analysis-replay-cards',
       flex('analysis-replay-card-group',e('strong','英雄底牌'),hand.hole?.length?cardRow(hand.hole):e('span','未记录','muted')),
       flex('analysis-replay-card-group',e('strong','当前步骤公共牌'),currentBoard)),
-    replay,expanded,
+    replay,renderAnalysisReviewNotes(analysisNotes,hand),expanded,
     ...(a.status!=='graded'?rows:[]),
     ...hand.warnings.map(x=>e('p',x,'note')));
   detail.setAttribute('role','region');detail.setAttribute('aria-labelledby',detailTitle.id);
