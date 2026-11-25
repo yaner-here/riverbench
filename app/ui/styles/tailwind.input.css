@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@source "../../actions";
+@source "../../ui";
+
+@theme {
+  --font-inter: 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system, sans-serif;
+  --font-heading: 'Poppins', 'Inter', 'PingFang SC', 'Microsoft YaHei', system-ui, sans-serif;
+  --font-handwriting: 'Caveat', cursive;
+
+  --color-background-default: var(--palette-background-default);
+  --color-paper-elevation0: var(--palette-paper-elevation0);
+  --color-paper-elevation1: var(--palette-paper-elevation1);
+  --color-paper-elevation2: var(--palette-paper-elevation2);
+  --color-paper-elevation3: var(--palette-paper-elevation3);
+  --color-paper-elevation4: var(--palette-paper-elevation4);
+  --color-paper-elevation5: var(--palette-paper-elevation5);
+  --color-paper-elevation6: var(--palette-paper-elevation6);
+  --color-paper-elevation7: var(--palette-paper-elevation7);
+  --color-paper-elevation8: var(--palette-paper-elevation8);
+  --color-paper-elevation9: var(--palette-paper-elevation9);
+
+  --color-text-primary: var(--palette-text-primary);
+  --color-text-secondary: var(--palette-text-secondary);
+  --color-text-disabled: var(--palette-text-disabled);
+
+  --color-primary-main: var(--palette-primary-main);
+  --color-primary-dark: var(--clr-primary-dark);
+  --color-primary-contrastText: #0b0e0c;
+
+  --color-secondary-main: var(--palette-secondary-main);
+  --color-secondary-dark: rgba(167, 167, 177, 0.24);
+  --color-secondary-contrastText: var(--palette-text-primary);
+
+  --color-button-primary-main: var(--palette-primary-main);
+  --color-button-primary-contrastText: #0b0e0c;
+  --color-button-secondary-main: var(--palette-secondary-main);
+  --color-button-secondary-hover: var(--palette-action-hover);
+  --color-button-secondary-focus: var(--palette-action-selected);
+  --color-button-secondary-selected: var(--palette-action-selected);
+  --color-button-secondary-contrastText: var(--palette-text-primary);
+
+  --color-info-main: var(--clr-blue);
+  --color-warning-main: var(--clr-yellow);
+  --color-error-main: var(--clr-error);
+  --color-error-light: #ff7a7a;
+
+  --color-action-fold: var(--clr-F);
+  --color-action-call: var(--clr-C);
+  --color-action-check: var(--clr-X);
+  --color-action-r1: var(--clr-R1);
+  --color-action-r2: var(--clr-R2);
+  --color-action-r3: var(--clr-R3);
+  --color-action-r4: var(--clr-R4);
+
+  --spacing-panel: 16px;
+  --spacing-gutter: 16px;
+
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+
+  --shadow-glow-primary: var(--glow-primary);
+  --shadow-menu: var(--menu-shadow);
+  --shadow-elevation-9: var(--shadow-9);
+}
+
+@layer utilities {
+  .bg-gradient-primary-horizontal {
+    background: linear-gradient(90deg, rgba(130,222,209, 0.14) 0%, rgba(18, 18, 20, 0.92) 58%, #09090c 100%);
+  }
+  .bg-gradient-paper1 {
+    background: var(--gradient-paper1);
+  }
+  .text-shadow-range {
+    text-shadow: var(--range-cell-text-shadow);
+  }
+}
