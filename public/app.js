@@ -1,7 +1,7 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisReplayCoverage,analysisRiverRequestSnapshot,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,analysisUnsupportedReason,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisReplayCoverage,analysisRiverRequestSnapshot,analysisStudyHandoff,analysisManualRiverParameters,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,analysisUnsupportedReason,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,analysisRescorePairs,fingerprintAnalysisInput,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,createHandsColumnScroll,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '/assets/app/client/analyze/hand-replay.ts';
@@ -2811,7 +2811,8 @@ function renderAnalysis(){
     initialStep:analysisReplaySteps.get(hand),onStep:(step,action)=>{
       if(action)analysisReplaySteps.set(hand,step);
       activeStudyStep=step;
-      const {message,basis,comboStudy}=analysisStudyHandoff(hand,step,action,scoredSteps,currentAnalysisRiverSnapshot);
+      const studyHandoff=analysisStudyHandoff(hand,step,action,scoredSteps,currentAnalysisRiverSnapshot);
+      const {message,basis,comboStudy}=studyHandoff;
       if(!basis){
         basisPanel.hidden=true;basisPanel.open=false;basisPanel.replaceChildren();lastBasisStep=null;
       }else if(step!==lastBasisStep){
@@ -2828,6 +2829,25 @@ function renderAnalysis(){
         if(comboStudy){
           const open=btn('查看河牌单组合研究',()=>openComboStudy(open,step,action));
           open.style.minHeight='44px';basisPanel.append(open);
+        }
+        const recipe=analysisManualRiverParameters(studyHandoff);
+        if(recipe){
+          const fallback=e('textarea');fallback.value=recipe;fallback.readOnly=true;fallback.hidden=true;fallback.rows=6;
+          fallback.setAttribute('aria-label','本次河牌评分参数 JSON');fallback.style.width='100%';
+          const copyStatus=e('p',null,'muted');copyStatus.setAttribute('role','status');
+          const copy=btn('复制本次河牌评分参数',async()=>{
+            const current=()=>copy.isConnected&&analysis.data===batch&&analysis.tab==='hands'&&
+              $('#analysisDetailTitle')===detailTitle&&activeStudyStep===step&&hand.actions[step]===action;
+            if(!current())return;
+            // The clipboard getter may not be present outside a secure context.
+            let copied=false;
+            try{copied=await copyClassicRange(recipe,navigator.clipboard);}catch{}
+            if(!current())return;
+            if(copied){fallback.hidden=true;copyStatus.textContent='已复制当前评分参数 JSON。未切换 Study，也未重新求解。';}
+            else {fallback.hidden=false;fallback.focus();fallback.select();copyStatus.textContent='自动复制不可用，请手动复制已选中的参数。';}
+          });
+          copy.style.minHeight='44px';
+          basisPanel.append(e('p','复制内容包含当前公共牌、双方输入范围、模型尺寸和节点编号，不含牌号、玩家名、英雄底牌、实录动作或评分数值。','muted'),copy,fallback,copyStatus);
         }
         basisPanel.hidden=false;
       }

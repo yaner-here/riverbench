@@ -245,3 +245,32 @@ test('report reason cohort matches only unsupported hands and preserves report f
   expect(js).toContain("page('analyze','hands','report-drilldown');$('#analysisReportReasonHeading')?.focus()");
   expect(js).toContain('reasonJump.filterKey===JSON.stringify(readAnalysisFilters())');
 });
+
+test('manual river comparison serializes only accepted parameters and does not imply exact Study restoration',async()=>{
+  const {analysisStudyHandoff,analysisRiverRequestSnapshot,analysisManualRiverParameters}=await import('../app/client/analyze/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const request={...analyzerSample,model:'river',oop:'AhQc',ip:'AsKd',iterations:1200,bet:6,example:true};
+  const snapshot=analysisRiverRequestSnapshot(request);
+  const [h]=analyzeHistory(request).hands;
+  const exact=analysisStudyHandoff(h,9,h.actions[9],undefined,snapshot);
+  expect(exact.restoreBlocker).toBe('missing-model-version');
+  const text=analysisManualRiverParameters(exact);
+  expect(JSON.parse(text)).toEqual({
+    model:'river',board:h.board.join(' '),node:'ipFacingBet',pot:6,stack:97,
+    bet:3,betSource:'recorded',iterations:1200,oop:request.oop,ip:request.ip,
+  });
+  expect(text).not.toContain(h.id);
+  for(const key of ['hole','hero','frequency','ev','loss','position','version','actions','example'])
+    expect(Object.hasOwn(JSON.parse(text),key)).toBe(false);
+  for(const state of [
+    analysisStudyHandoff(h,8,h.actions[8],undefined,snapshot),
+    analysisStudyHandoff(h,9,h.actions[9]),
+    analysisStudyHandoff({...h,analysis:{...h.analysis,model:'turn-river'}},9,h.actions[9],undefined,snapshot),
+  ])expect(analysisManualRiverParameters(state)).toBe('');
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain('analysisManualRiverParameters(studyHandoff)');
+  const copy=js.slice(js.indexOf("const copy=btn('复制本次河牌评分参数'"),js.indexOf("copy.style.minHeight='44px'"));
+  expect(copy.split('if(!current())return;')).toHaveLength(3);
+  expect(copy).toContain('fallback.select()');
+  expect(copy).not.toContain('restoreStudyOrigin(');
+});

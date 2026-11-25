@@ -495,13 +495,22 @@ export function analysisStudyHandoff(hand,position,action,steps=analysisScoredRe
   if(action.street!=='river'||score.action!==action.type||!score.node)
     return {kind:'no-exact-step',message:'缺少可核实的河牌节点，不能用近似节点替代。'};
   if(snapshot&&[a.pot,a.stack,a.bet].every(v=>Number.isFinite(v)&&v>0)&&a.bet<=a.stack&&hand.board?.length===5){
-    return {kind:'river-basis',message:'此步已与本机河牌评分匹配，可查看本次评分的研究参数。不会自动计算或跳转。',
+    return {kind:'river-basis',restoreBlocker:'missing-model-version',
+      message:'此步已匹配本机河牌评分。可复制已知参数手动对照；原评分记录缺少求解版本，不能核实并恢复同一 Study 节点。',
       basis:{...snapshot,board:hand.board.join(' '),node:score.node,pot:a.pot,stack:a.stack,bet:a.bet,betSource:a.betSource},
       comboStudy:Array.isArray(hand.hole)&&hand.hole.length===2&&[score.ev,score.bestEv,score.loss,score.frequency].every(Number.isFinite)&&
         score.frequency>=0&&score.frequency<=1&&score.loss>=0?
         {hole:[...hand.hole],action:action.type,step:position+1,frequency:score.frequency,ev:score.ev,bestEv:score.bestEv,loss:score.loss}:null};
   }
   return {kind:'no-model-snapshot',message:'此步已与本机河牌评分匹配，但评分记录没有保存双方原始范围和求解配置。不能用当前草稿替代。'};
+}
+
+// Serialize only the independently accepted scoring inputs; never turn this
+// manual recipe into a restore origin or include raw replay data.
+export function analysisManualRiverParameters({kind,basis}={}){
+  if(kind!=='river-basis'||!basis)return '';
+  const {board,node,pot,stack,bet,betSource,iterations,oop,ip}=basis;
+  return JSON.stringify({model:'river',board,node,pot,stack,bet,betSource,iterations,oop,ip},null,2);
 }
 
 export function analysisUnsupportedReason(hand){
