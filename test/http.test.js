@@ -70,6 +70,30 @@ test('loopback web app, bad input, node-lock cache isolation and persistence acr
   }
 },10000);
 
+test('legacy home serves the shared suit backgrounds for every decorative card face',async()=>{
+  const tmp=await mkdtemp(join(tmpdir(),'rw-home-palette-'));
+  let app;
+  try{
+    app=await start(join(tmp,'research.sqlite'),true);
+    const home=await fetch(app.url+'/');
+    expect(home.status).toBe(200);
+    const suits=[];
+    let chipSuit;
+    await new HTMLRewriter()
+      .on('.hero-board .card',{element(el){suits.push(el.getAttribute('data-suit'));}})
+      .on('.hero-board .mini-chip',{element(el){chipSuit=el.getAttribute('data-suit');}})
+      .transform(home).text();
+    expect(suits).toEqual(['s','d','c']);
+    expect(chipSuit).toBeNull();
+    const css=await (await fetch(app.url+'/style.css')).text();
+    expect(css).toContain('.card[data-suit=d]{background:var(--diamond-face)');
+    expect(css).toContain('.card[data-suit=s]{background:var(--spade-face);color:var(--spade-ink)}');
+  }finally{
+    if(app)await app.stop();
+    await rm(tmp,{recursive:true,force:true});
+  }
+},10000);
+
 test('Practice loads one Remix asset through both server entry points and no public copy',async()=>{
   const tmp=await mkdtemp(join(tmpdir(),'rw-practice-assets-'));let app=null;
   const modulePath='/assets/app/client/practice/practice.js';
