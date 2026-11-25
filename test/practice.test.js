@@ -2,6 +2,7 @@ import {test,expect} from 'bun:test';
 import {cards,parseRange} from '../src/poker.js';
 import {solveTree} from '../src/solver-tree.js';
 import {solve} from '../src/solver.js';
+import {studyStreet} from '../src/street.js';
 import {solveTurn} from '../src/solver-turn.js';
 import {pathToFileURL} from 'node:url';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -17,6 +18,12 @@ try {
   ({prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
+}
+function expectBackupRoundTrip(serialized){
+  const rows=JSON.parse(serialized);
+  expect(rows.length).toBeGreaterThan(0);
+  expect(prepareTrainingHistoryImport(serialized,[])).toEqual({added:rows,duplicates:0,conflicts:0,invalid:0});
+  expect(prepareTrainingHistoryImport(serialized,rows)).toEqual({added:[],duplicates:rows.length,conflicts:0,invalid:0});
 }
 test('an advancing drill preserves the three flop cards and never reuses either hero card',()=>{
   const turn=makePracticeBoard('As Kd 7c','turn','Ah Ks',()=>0);
@@ -129,6 +136,7 @@ test('Drills copies and edits a preset independently and replay retains the conf
     await press(root,'抽一题');press(root,'过牌');
     expect(root.textContent).toContain('显示参考答案');
     expect(json(history)[0].drill).toEqual(copy);
+    expectBackupRoundTrip(mem.get(history));
     ui.open('presets');
     press(row(root,copy.name),'编辑');input(root,'后来改名');
     set(root,'预设起始街道','flop');set(root,'预设决策节点','ipFacingBet');set(root,'预设反馈','instant');
@@ -881,6 +889,7 @@ test('custom river Study training reuses the exact solution and Hands restores o
     const record=JSON.parse(storage.get(history))[0];
     const origin={kind:'classic-custom-river-v1',version:source.version,nodeId:'ipFacingBet',config};
     expect(record.studyOrigin).toEqual(origin);
+    expectBackupRoundTrip(storage.get(history));
     const savedHand=node.hands.find(h=>h.combo===record.combo);
     expect(savedHand).toBeDefined();
     expect(record.actions.map(a=>a.value)).toEqual(gradePracticeChoice(node,savedHand,1).options.map(a=>a.value));
@@ -970,6 +979,7 @@ test('multi-size river training persists the public recipe and exact paths/actio
     press(root,'跟注');
     const all=JSON.parse(storage.get(history));
     expect(all[0].studyOrigin).toBeUndefined();
+    expectBackupRoundTrip(storage.get(history));
     storage.set(history,JSON.stringify([all[0]]));
     ({root,ui}=boot());ui.open('hands');
     expect(root.textContent).not.toContain('回到原 Study 节点');
@@ -1043,6 +1053,7 @@ test('joint Study single-decision records and restores the exact public turn and
     const tr=JSON.parse(storage.get(history))[0];
     expect(tr).toMatchObject({street:'turn',model:'转河联合 CFR',board:cfg.board});
     expect(summarizePractice([tr])[0].solverCount).toBe(1);
+    expectBackupRoundTrip(storage.get(history));
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 
@@ -2036,4 +2047,67 @@ test('Sessions previews and appends only validated, unique backup records withou
     expect(root.textContent).toContain('已追加 1 条训练记录。');
     expect(root.textContent).toContain('筛选后 2 轮');
   }finally{globalThis.document=previousDocument;globalThis.localStorage=previousStorage;}
+});
+
+test('every Classic street records a restorable decision using actual solver output',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,oldObjectUrl=URL.createObjectURL;
+  const head=new Node('head'),root=new Node('main'),history='rw-v02-drill-history',storage=new Map();
+  let downloaded;URL.createObjectURL=blob=>{downloaded=blob;return 'blob:synthetic-backup';};
+  globalThis.document={head,createElement:t=>{const n=new Node(t);if(t==='a')n.click=()=>{};return n;},querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
+  const config={board:'As Kd 7c 4h 2s',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc',samples:16,position:'BTN'};
+  try{
+    for(const street of ['preflop','flop','turn','river']){
+      const ui=mountPractice(root,{getStudy:()=>({street,config,node:'oop'}),
+        api:async (route,cfg)=>route==='solve'?solve(cfg):studyStreet(cfg)});
+      ui.fromStudy();
+      await press(root,'抽一题');
+      const controls=find(root,n=>n.attrs['aria-label']==='决策选项');
+      expect(controls).toBeDefined();
+      controls.children[0].onclick();
+      const rows=JSON.parse(storage.get(history));
+      expect(rows[0].street).toBe(street);
+      expectBackupRoundTrip(storage.get(history));
+      if(street==='river'){
+        ui.open('sessions');press(root,'导出 JSON');
+        const exported=await downloaded.text();
+        expect(JSON.parse(exported)).toEqual(rows);
+        expectBackupRoundTrip(exported);
+      }
+    }
+  }finally{URL.createObjectURL=oldObjectUrl;globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+test('Sessions applies the same byte limit to pasted and selected backups without clearing the original draft',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('The preview must not write');}};
+  const note='备份超过 5 MB';
+  const text='牌'.repeat(1_666_667);
+  expect(text.length).toBeLessThan(5_000_000);
+  expect(()=>prepareTrainingHistoryImport(text,[])).toThrow(note);
+  try{
+    const ui=mountPractice(root,{api:async()=>{throw Error('Not needed');}});
+    ui.open('sessions');
+    const field=find(root,n=>n.attrs['aria-label']==='训练记录备份 JSON');
+    const file=find(root,n=>n.attrs['aria-label']==='训练记录备份文件');
+    find(root,n=>n.tag==='details'&&n.children[0]?.textContent==='恢复训练记录 JSON').isConnected=true;
+    field.value=text;field.oninput();press(root,'预览恢复');
+    expect(root.textContent).toContain(note);
+    expect(field.value).toBe(text);
+    field.value='[手动草稿]';field.oninput();
+    file.files=[{size:5_000_001,text:async()=>{throw Error('Should not read large file');}}];
+    await file.onchange();
+    expect(root.textContent).toContain(note);
+    expect(field.value).toBe('[手动草稿]');
+    const preview=find(root,n=>n.tag==='button'&&n.textContent==='预览恢复');
+    expect(preview.disabled).toBe(false);
+    let complete;file.files=[{size:2,text:()=>new Promise(resolve=>{complete=resolve;})}];
+    const loading=file.onchange();
+    expect(preview.disabled).toBe(true);
+    field.value='[更新的手动草稿]';field.oninput();
+    complete('[]');await loading;
+    expect(field.value).toBe('[更新的手动草稿]');
+    expect(preview.disabled).toBe(false);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });

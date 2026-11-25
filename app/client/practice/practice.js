@@ -989,6 +989,7 @@ function rollPracticeRng(){
 }
 const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history';
 const trainingBackupLimit=5_000_000;
+const trainingBackupSizeError='备份超过 5 MB（5,000,000 字节）。可保留原备份，复制后拆成多个完整 JSON 数组再逐份恢复。';
 const backupFields=['run','at','street','board','combo','node','action','loss','frequency','nashConv','model','pot','bet','betSizes','stack','tree','actionKey','provenance','actions','studyOrigin','drill'];
 const recordKey=r=>JSON.stringify([r.run,r.at,r.street]);
 function backupCanonical(x){
@@ -1026,9 +1027,10 @@ function backupRow(x){
   return true;
 }
 export function prepareTrainingHistoryImport(text,current){
-  if(typeof text!=='string'||!text.trim()||text.length>trainingBackupLimit)throw Error('请输入不超过 500 万字符的训练记录 JSON。');
+  if(typeof text!=='string'||!text.trim())throw Error('请选择文件或粘贴训练记录 JSON。');
+  if(text.length>trainingBackupLimit||new TextEncoder().encode(text).byteLength>trainingBackupLimit)throw Error(trainingBackupSizeError);
   let rows;try{rows=JSON.parse(text);}catch{throw Error('无法读取训练记录 JSON。');}
-  if(!Array.isArray(rows)||!rows.length||rows.length>10000)throw Error('仅支持本应用导出的决策训练记录数组，每次最多 10,000 条。');
+  if(!Array.isArray(rows)||!rows.length||rows.length>10000)throw Error('仅支持本应用导出的决策训练记录数组，每次 1 至 10,000 条；更多请拆成多个完整 JSON 数组。');
   const existing=new Map(), added=[], signatures=x=>JSON.stringify(backupCanonical(x));
   let duplicates=0,conflicts=0,invalid=0;
   for(const item of current){
@@ -1912,8 +1914,8 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const a=e('a'),url=URL.createObjectURL(new Blob([JSON.stringify(sessions,null,2)],{type:'application/json'}));a.href=url;a.download='river-workbench-drills.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),500);
     });download.disabled=sessions.length===0;download.setAttribute('aria-label','导出 JSON');
     const restorePanel=e('details',null,'rw-p-panel');
-    restorePanel.append(e('summary','恢复训练记录 JSON'),e('p','粘贴本应用导出的决策训练记录。只追加缺少的记录；有冲突或格式不支持时整批不写入。不支持连贯会话或预设备份。','rw-p-note'));
-    const rawInput=e('textarea');rawInput.rows=5;rawInput.maxLength=trainingBackupLimit;rawInput.setAttribute('aria-label','训练记录备份 JSON');
+    restorePanel.append(e('summary','恢复训练记录 JSON'),e('p','选择或粘贴本应用导出的决策训练记录。每份最多 5 MB、10,000 条；较大的导出文件可复制后拆成多个完整 JSON 数组。只追加缺少的记录；有冲突或格式不支持时整批不写入。不支持连贯会话或预设备份。','rw-p-note'));
+    const rawInput=e('textarea');rawInput.rows=5;rawInput.setAttribute('aria-label','训练记录备份 JSON');
     const file=e('input');file.type='file';file.accept='.json,application/json';file.setAttribute('aria-label','训练记录备份文件');
     const restoreStatus=e('p',null,'rw-p-note');restoreStatus.setAttribute('role','status');
     let inspected=null,revision=0;
@@ -1933,11 +1935,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     rawInput.oninput=()=>{revision++;inspected=null;restore.disabled=true;preview.disabled=false;restoreStatus.textContent='';};
     file.onchange=async()=>{
       const selected=file.files?.[0];if(!selected)return;
-      rawInput.oninput();preview.disabled=true;rawInput.value='';
+      rawInput.oninput();preview.disabled=true;
       const version=revision;
       const current=()=>version===revision&&restorePanel.isConnected;
       try{
-        if(selected.size>trainingBackupLimit)throw Error('文件超过 5 MB，请改用较小的备份。');
+        if(selected.size>trainingBackupLimit)throw Error(trainingBackupSizeError);
         const value=await selected.text();if(!current())return;
         rawInput.value=value;restoreStatus.textContent='文件已读取，请预览恢复。';
       }catch(err){if(current())restoreStatus.textContent=err.message||'无法读取备份文件。';}
