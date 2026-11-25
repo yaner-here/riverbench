@@ -135,3 +135,39 @@ test('return from a recorded Classic decision never overwrites unapplied edits o
   expect(study).toMatchObject({nodeId:'ipFacingBet',route:{river:{oop:1}}});
   expect(pages).toEqual(['study:study']);
 });
+
+test('Classic Strategy selects hands without writing the armed Ranges draft',async()=>{
+  const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  const matrix=js.slice(js.indexOf('function studyMatrix('),js.indexOf('const reportFilters='));
+  const form={elements:{oop:{value:'AA'},ip:{value:'QQ'}}};
+  const study={paint:'oop',mode:'custom',config:applied,chosen:null,weight:0.25};
+  let revisions=0;
+  const create=new Function('study','solver','onInput',`
+    const grid=['AA','KK'], actionColor={}, matrixCursor={}, groups=()=>new Map();
+    const colored=()=>'',pct=()=>'—',rangeStats=()=>new Map([['AA',{n:1,w:1}]]);
+    const e=(tag,label,kind)=>({tag,label,kind,dataset:{},style:{},children:[],append(...els){this.children.push(...els);},setAttribute(){}});
+    const btn=(label,onclick,kind)=>Object.assign(e('button',label,kind),{onclick});
+    const aria=(el,pressed)=>el.pressed=pressed;
+    const flex=(kind,...children)=>{const el=e('div',null,kind);el.append(...children);return el;};
+    const renderStudy=()=>{}, studyInputChanged=onInput, studyActionHands=()=>[];
+    let select;
+    const enableMatrixKeyboard=(_cells,_columns,_cursor,action)=>select=action;
+    ${matrix}
+    return {studyMatrix, keyboard:i=>select(i)};
+  `);
+  const {studyMatrix,keyboard}=create(study,form,()=>++revisions);
+  const strategy=studyMatrix({id:'oop',actions:[],hands:[]},'strategy');
+  expect(strategy.children[0].dataset.paint).toBe('false');
+  strategy.children[0].onclick();
+  expect(study.chosen).toBe('AA');
+  keyboard(1);
+  expect(study.chosen).toBe('KK');
+  expect(form.elements.oop.value).toBe('AA');
+  expect(revisions).toBe(0);
+  const ranges=studyMatrix({id:'oop',actions:[],hands:[]},'ranges').children[1];
+  expect(ranges.children[0].dataset.paint).toBe('true');
+  ranges.children[1].onclick();
+  expect(form.elements.oop.value).toBe('AA, KK:0.25');
+  expect(form.elements.ip.value).toBe('QQ');
+  expect(revisions).toBe(1);
+});

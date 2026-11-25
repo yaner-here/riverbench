@@ -530,15 +530,17 @@ function rangeStats(input,board){try{
 }catch{return new Map();}}
 function studyMatrix(n,variant){
   const box=e('div',null,'matrix'), by=groups(variant==='strategy'?studyActionHands(n):n.hands), color=n.actions.map(a=>actionColor[a]??'#3b6b54');
-  const source=study.paint==='none'?((n.id==='oop'||n.id==='oopFacingBet')?'oop':'ip'):study.paint;
-  const input=rangeStats(solver.elements[source].value,study.config.board);
+  const paint=variant==='ranges'&&study.mode==='custom'&&study.paint!=='none'?study.paint:null;
+  const source=paint??((n.id==='oop'||n.id==='oopFacingBet')?'oop':'ip');
+  const input=paint?rangeStats(solver.elements[source].value,study.config.board):null;
   const activeRange=variant==='ranges'?rangeStats(study.config[source],study.config.board):null;
   box.setAttribute('aria-label','169 格范围与策略矩阵');
   box.setAttribute('data-classic-matrix',variant);
   const choose=hand=>{
-    if(study.paint!=='none'){
-      const field=solver.elements[study.paint];
+    if(paint){
+      const field=solver.elements[paint];
       field.value+=(field.value.trim()?', ':'')+hand+':'+study.weight;
+      studyInputChanged();
     }
     study.chosen=study.chosen===hand?null:hand;renderStudy();
   };
@@ -546,7 +548,7 @@ function studyMatrix(n,variant){
   for(const hand of grid){
     const b=by.get(hand), f=b?.weight?b.pos/b.weight:null, r=activeRange?.get(hand);
     const x=btn(hand,()=>choose(hand),'cell'+((variant==='ranges'?!r:f==null)?' empty':''));
-    x.dataset.paint=String(study.paint!=='none'&&input.has(hand));
+    x.dataset.paint=String(!!input?.has(hand));
     aria(x,study.chosen===hand);x.title=variant==='ranges'?hand+' · '+(r?.n??0)+' 组':hand+' · '+pct(f);
     if(variant==='ranges'&&r)x.style.background=`linear-gradient(90deg,#3e8b69 ${r.w/r.n*100}%,#29342e ${r.w/r.n*100}%)`;
     else if(f!=null&&variant==='strategy')x.style.background=colored(f,color);
