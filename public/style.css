@@ -423,6 +423,7 @@
 @media(min-width:701px){#analyze[data-reports-view]>.work-head{margin-left:84px;min-height:68px}}
 .analysis-report-board{background:var(--panel);border:1px solid var(--edge);border-radius:7px;padding:12px}
 .analysis-report-board h3{margin:4px 0 6px}
+.analysis-report-reason{min-height:44px;text-align:left;white-space:normal;overflow-wrap:anywhere}
 .analysis-report-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}
 .analysis-report-metrics .panel{display:grid;gap:4px;padding:8px;min-width:0}
 .analysis-report-metrics .panel span{color:var(--muted);font-size:12px}

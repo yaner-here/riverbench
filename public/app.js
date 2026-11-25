@@ -1,7 +1,7 @@
 import {guides,isGuideGroup} from '/assets/app/client/guide-content.ts';
 import {grid,parseRange,cards,cardText,handClass,score} from '/poker.js';
 import {parseHistory} from '/history.js';
-import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisReplayCoverage,analysisRiverRequestSnapshot,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
+import {analysisGroupHands,analysisFilterDefaults,analysisActionLineFields,analysisActionLineChoices,renderAnalysisActionLineOptions,analysisHandsAvailability,analysisScoredReplaySteps,analysisReplayCoverage,analysisRiverRequestSnapshot,analysisStudyHandoff,describeAnalysisFilters,createAnalysisReviewQueue,createAnalysisStats,matchAnalysisHands,renderAnalysisCsvExport,renderAnalysisReviewSummary,renderAnalysisReviewToggle,summarizeAnalysisStats,analysisStatsMetrics,summarizeAnalysisGtoReport,analysisUnsupportedReason,createAnalysisReportDecisionList,renderAnalysisReportControls,selectAnalysisReportControl,summarizeAnalysisResults,analysisActualResultRows,analysisActualResultSeries,analysisResultCoverage,analysisResultPage,analysisResultsAvailability,analysisImportDestination,readSharedAnalysisFilters,sharedAnalysisFilters,nextAnalysisHandSort,sortAnalysisHands,handSortKeys,formatAnalysisHandTime,createAnalysisHandsDensity,analysisHandColumns,createAnalysisHandColumns} from '/assets/app/client/analyze/analysis-stats.js';
 import {createAnalysisReviewNotes,renderAnalysisReviewNotes} from '/assets/app/client/analyze/review-notes.js';
 import {analysisUploadStatuses,analysisRescorePairs,fingerprintAnalysisInput,createAnalysisRequestGate,createAnalysisUploads,mountAnalysisImport} from '/assets/app/client/analyze/analysis-uploads.ts';
 import {handsCursor,createHandsColumnScroll,handsPage,renderHandsPagination,renderHandsNavigation,renderRecordedReplay,renderReplayMode,replayBoard,recordedShowdownReveals} from '/assets/app/client/analyze/hand-replay.ts';
@@ -2045,11 +2045,12 @@ function renderAnalysis(){
   $('#toggleAnalysisFilters').textContent=activeFilters.length?`▧ 筛选（${activeFilters.length}）`:'▧ 筛选';
   const matched=matchAnalysisHands(all,analysisFilters,safeCards);
   const activeGroup=analysis.tab==='hands'?analysis.group:null;
-  const reportJump=analysis.tab==='hands'?analysis.reportJump:null;
+  const reportJump=analysis.tab==='hands'&&(!analysis.reportJump?.batch||analysis.reportJump.batch===analysis.data)?analysis.reportJump:null;
   const resultJump=analysis.tab==='hands'&&analysis.resultJump?.batch===analysis.data?analysis.resultJump:null;
-  const singleHandJump=reportJump??resultJump;
-  const scopedHands=!!(uploadStatus||singleHandJump);
-  const cohort=uploadStatus?uploads.hands(uploadJump.row,uploadStatus):singleHandJump?matched.filter(h=>h.id===singleHandJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
+  const reasonJump=reportJump?.reason?reportJump:null;
+  const singleHandJump=(reasonJump?null:reportJump)??resultJump;
+  const scopedHands=!!(uploadStatus||singleHandJump||reasonJump);
+  const cohort=uploadStatus?uploads.hands(uploadJump.row,uploadStatus):reasonJump?matched.filter(hand=>analysisUnsupportedReason(hand)===reasonJump.reason):singleHandJump?matched.filter(h=>h.id===singleHandJump.handId):activeGroup?analysisGroupHands(matched,activeGroup.key):matched;
   const review=analysis.tab==='hands'?analysisReview.select(cohort,!scopedHands&&!activeGroup):null;
   const filtered=review?sortAnalysisHands(review.hands,analysisHandsSort):cohort;
   const cursor=handsCursor(filtered,analysis.active);
@@ -2332,7 +2333,19 @@ function renderAnalysis(){
         e('p',`整手 EV 有效样本：${r.lossCount} 手；可核实净额样本：${r.netCount} 手。实际盈亏与模型 EV 损失不是同一个指标。`,'muted'),
         e('h3','各街评分覆盖'),
         table(['街道','识别的英雄动作','已评分英雄决策','决策 EV 损失'],r.streets.map(x=>[streetLabel[x.street],x.observed,x.scored,x.scored?bb(x.lossBB):'未覆盖'])));
-      if(r.reasons.length)view.append(e('h3','未评分原因'),table(['原因','手数'],r.reasons));
+      if(r.reasons.length)view.append(e('h3','未评分原因'),table(['原因','手数'],r.reasons.map(([reason,count],index)=>{
+        const rowId='analysisReportReason-'+index;
+        const openReason=btn(reason,()=>{
+          const first=filtered.find(hand=>analysisUnsupportedReason(hand)===reason);
+          if(!first)return;
+          analysis.reportJump={reason,rowId,batch:analysis.data,filterKey:JSON.stringify(readAnalysisFilters()),
+            previous:analysis.active,previousReplayCollapsed:analysis.replayCollapsed};
+          analysis.active=first.id;analysis.replayCollapsed=true;
+          page('analyze','hands','report-drilldown');$('#analysisReportReasonHeading')?.focus();
+        },'analysis-report-reason');
+        openReason.id=rowId;openReason.setAttribute('aria-label','查看未评分手牌：'+reason+' · '+count+' 手');
+        return [openReason,count];
+      })));
     }else{
       const street=r.streets.find(x=>x.street===reportFocus), errors=r.mistakes.filter(x=>x.street===reportFocus);
       view.append(e('h3',`${streetLabel[reportFocus]}决策报告`),
@@ -2587,10 +2600,16 @@ function renderAnalysis(){
     view=flex('analysis-hands-empty',e('h3','没有符合条件的手牌'),e('p','清空筛选可返回当前导入批次。','muted'),
       btn('清除手牌筛选',()=>{resetAnalysisFilters();$('#analysisHandsCount').focus();}));
   }
-  const reportNotice=reportJump?flex('toolbar',e('span',reportJump.exact?'从 GTO 报告打开对应实录决策。':'从 GTO 报告打开手牌；无法核对确切实录步骤。'),btn('返回 GTO 报告',()=>{
+  const reportOrigin=reasonJump
+    ? e('strong','未评分原因：'+reasonJump.reason+' · '+filtered.length+' 手')
+    : e('span',reportJump?.exact?'从 GTO 报告打开对应实录决策。':'从 GTO 报告打开手牌；无法核对确切实录步骤。');
+  if(reasonJump){reportOrigin.id='analysisReportReasonHeading';reportOrigin.tabIndex=-1;}
+  const reportNotice=reportJump?flex('toolbar',reportOrigin,btn('返回 GTO 报告',()=>{
     analysis.active=reportJump.previous;analysis.replayCollapsed=reportJump.previousReplayCollapsed;
     page('analyze','reports');
-    const sameScope=reportJump.scope===reportDecisions.sync(analysis.data,JSON.stringify(describeAnalysisFilters(readAnalysisFilters())),reportFocus);
+    const sameScope=reasonJump
+      ? reasonJump.filterKey===JSON.stringify(readAnalysisFilters())
+      : reportJump.scope===reportDecisions.sync(analysis.data,JSON.stringify(describeAnalysisFilters(readAnalysisFilters())),reportFocus);
     ((sameScope?$('#'+reportJump.rowId):null)??$('#analysis-report-layout-'+reportLayout))?.focus();
   })):null;
   let resultNotice=null;

@@ -504,6 +504,10 @@ export function analysisStudyHandoff(hand,position,action,steps=analysisScoredRe
   return {kind:'no-model-snapshot',message:'此步已与本机河牌评分匹配，但评分记录没有保存双方原始范围和求解配置。不能用当前草稿替代。'};
 }
 
+export function analysisUnsupportedReason(hand){
+  return hand.analysis?.status==='unsupported' ? hand.analysis.reason||'未提供原因' : null;
+}
+
 // Coverage and denominators for this imported, filtered cohort; missing values are never zero.
 export function summarizeAnalysisGtoReport(hands){
   const report={count:hands.length,graded:0,unsupported:0,ungraded:0,
@@ -517,7 +521,7 @@ export function summarizeAnalysisGtoReport(hands){
     if(graded)report.graded++;
     else if(a.status==='unsupported'){
       report.unsupported++;
-      const why=a.reason||'未提供原因';
+      const why=analysisUnsupportedReason(hand);
       reasons.set(why,(reasons.get(why)??0)+1);
     }else report.ungraded++;
     if(Number.isFinite(a.resultBB)){report.netCount++;report.netBB=(report.netBB??0)+a.resultBB;}

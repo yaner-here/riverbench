@@ -225,3 +225,23 @@ test('hand coverage audits complete recorded hero sequences, not a hand-wide gra
   expect(js).toContain('replay.goToSourceStep(firstUnmatched)');
   expect(js).toContain("returnToModelRow.textContent='返回评分覆盖'");
 });
+
+test('report reason cohort matches only unsupported hands and preserves report focus',async()=>{
+  const {analysisUnsupportedReason}=await import('../app/client/analyze/analysis-stats.js');
+  const {analyzeHistory,analyzerSample}=await import('../src/analyzer.js');
+  const [unsupported]=analyzeHistory({...analyzerSample,oop:'AhQc',ip:'QsJs'}).hands;
+  expect(unsupported.analysis.status).toBe('unsupported');
+  const reason=analysisUnsupportedReason(unsupported);
+  expect(reason).toMatch(/范围/);
+  const other={id:'another',analysis:{status:'unsupported',reason}};
+  const missing={id:'missing',analysis:{status:'unsupported'}};
+  const graded={id:'graded',analysis:{status:'graded',reason}};
+  const ungraded={id:'ungraded',analysis:{status:'ungraded',reason}};
+  const hands=[unsupported,other,missing,graded,ungraded];
+  expect(summarizeAnalysisGtoReport(hands).reasons).toEqual([[reason,2],['未提供原因',1]]);
+  expect(hands.filter(hand=>analysisUnsupportedReason(hand)===reason).map(hand=>hand.id)).toEqual([unsupported.id,other.id]);
+  const js=await Bun.file('public/app.js').text();
+  expect(js).toContain('reasonJump?matched.filter(hand=>analysisUnsupportedReason(hand)===reasonJump.reason)');
+  expect(js).toContain("page('analyze','hands','report-drilldown');$('#analysisReportReasonHeading')?.focus()");
+  expect(js).toContain('reasonJump.filterKey===JSON.stringify(readAnalysisFilters())');
+});
