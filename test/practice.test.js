@@ -2111,3 +2111,47 @@ test('Sessions applies the same byte limit to pasted and selected backups withou
     expect(preview.disabled).toBe(false);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
+
+test('Trainer exact-card replacement preserves the previous decision and feedback until a valid new solve succeeds',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  const history='rw-v02-drill-history',mem=new Map();
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  const cfg={board:'As Kd 7c',pot:12,stack:25,bet:6,oop:'AhAc',ip:'KhKc',samples:16,position:'BTN'};
+  const byLabel=label=>find(root,n=>n.attrs['aria-label']===label);
+  const write=(label,value)=>{const f=byLabel(label);f.value=value;f.oninput();};
+  let requests=0,reject=false;
+  try{
+    const ui=mountPractice(root,{getStudy:()=>({street:'flop',config:cfg,node:'oop'}),
+      api:async(_,cfg)=>{requests++;if(reject)throw Error('合成连接失败');return studyStreet(cfg);}});
+    ui.fromStudy();await press(root,'抽一题');
+    expect(byLabel('训练牌桌').textContent).toContain('A♠K♦7♣');
+    press(root,'过牌');
+    const recorded=mem.get(history);
+    expect(byLabel('本题反馈').textContent).toContain('已选 过牌');
+    byLabel('训练设置').onclick();
+    write('指定手牌','Ah Ah');
+    await byLabel('重新抽题').onclick();
+    expect(requests).toBe(1);
+    expect(byLabel('训练牌桌').textContent).toContain('A♠K♦7♣');
+    expect(byLabel('本题反馈').textContent).toContain('已选 过牌');
+    expect(byLabel('训练设置').attrs['aria-expanded']).toBe('true');
+    expect(byLabel('指定手牌')).toMatchObject({value:'Ah Ah',focused:true});
+    expect(root.textContent).toContain('仍显示原题');
+    expect(mem.get(history)).toBe(recorded);
+    write('指定手牌','Ah Ac');write('指定公共牌','9s 8d 7c');
+    reject=true;await byLabel('重新抽题').onclick();
+    expect(byLabel('重新抽题').focused).toBe(true);
+    expect(byLabel('指定公共牌').value).toBe('9s 8d 7c');
+    expect(root.textContent).toContain('合成连接失败');
+    expect(byLabel('训练牌桌').textContent).toContain('A♠K♦7♣');
+    expect(mem.get(history)).toBe(recorded);
+    reject=false;await byLabel('重新抽题').onclick();
+    expect(requests).toBe(3);
+    expect(byLabel('训练牌桌').textContent).toContain('9♠8♦7♣');
+    expect(byLabel('本题反馈')).toBeUndefined();
+    expect(byLabel('决策选项').children[0].focused).toBe(true);
+    expect(root.textContent).not.toContain('仍显示原题');
+    expect(mem.get(history)).toBe(recorded);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});

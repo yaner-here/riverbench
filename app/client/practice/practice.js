@@ -1096,7 +1096,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
   let activeSettings=false,trainerDecisionFocus=null,trainerFeedbackFocus=null;
   let run=null,streetPreference=false,showRng=readPracticeRng(),trainerBoard='',trainerHero='';
   let sessionStreet='all',sessionDate='all',sessionSort='recent',sessionScore='all',sessionPage=0,ratedOnly=false,edited=Object.create(null), paint=50,rangeContext=null;
-  let feedbackBeforePreset=null;
+  let feedbackBeforePreset=null,retainedQuestionAfterDraw=false;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null,rangeBulkCategory='pair';
   let rangeExport=false,rangeExportAction=1;
   let statsStreet='all',statsPeriod='all',statsFrom='',statsTo='',handsFilters=loadHandsFilters(),activeHand=null,activeDecision=0,sessionReview=null,sessionReviewFocus=false,sessionReturn=null,sessionReturning=false,treeContext=null,studyContext=null,presetDraft=null;
@@ -1151,8 +1151,9 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     const fixedHero=!advance&&!preset&&trainerHero.trim();
     const sameStudy=currentOptions().st.street===target;
     const targetNode=advance?(prior.node.id.startsWith('ip')?'ipAfterCheck':'oop'):preset?.nodeID??nodeID;
-    ++epoch;const token=epoch;busy=true;error='';
-    if(fixed||fixedHero)question=null;
+    // Validate and solve before replacing the displayed decision. In particular,
+    // drafting exact cards must not destroy an unanswered hand or its feedback.
+    ++epoch;const token=epoch;busy=true;error='';retainedQuestionAfterDraw=false;
     render();
     let invalidField=null;
     try{
@@ -1172,11 +1173,11 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       question={street:target,config:{...cfg,...source.cfg},node,hand,data:source,choice:null,revealed:false,drill:advance?prior.drill:preset?drillSnapshot(preset):null,customBoard:advance?prior.customBoard:!!fixed,customHero:advance?prior.customHero:!!fixedHero};
       street=target;nodeID=targetNode;
       if(advance)trainerBoard=trainerHero='';
-    }catch(err){if(token===epoch)error=err.message;}
+    }catch(err){if(token===epoch){error=err.message;retainedQuestionAfterDraw=!!prior&&question===prior;}}
     finally{if(token===epoch){
       busy=false;
       if(!error&&question)extraSetup=activeSettings=false;
-      if(error&&invalidField)extraSetup=true;
+      if(error&&invalidField){extraSetup=true;if(question)activeSettings=true;}
       render();
       if(mode==='drill'&&error){
         const retry=trigger==='advance'?trainerAdvanceButton:trigger==='next'?trainerNextButton:trainerStartButton;
@@ -1253,7 +1254,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     }
     return box;
   }
-  function clearQuestion(){++epoch;busy=false;activeSettings=false;question=null;error='';}
+  function clearQuestion(){++epoch;busy=false;activeSettings=false;question=null;error='';retainedQuestionAfterDraw=false;}
   function setStreet(value){if(preset)return;treeContext=studyContext=null;streetPreference=true;street=value;trainerBoard=trainerHero='';clearQuestion();render();}
   function setNode(value){if(preset)return;treeContext=studyContext=null;nodeID=value;clearQuestion();render();}
   function releasePreset(){
@@ -2600,7 +2601,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     sidebar.replaceChildren(e('span','PRACTICE / 训练','rw-p-kicker'),...(mode==='drill'?[renderShelf()]:[]));
     for(const [id,title] of Object.entries(activeMode)){const b=btn(title,()=>{error='';navigate(id);});b.setAttribute('aria-pressed',String(mode===id));sidebar.append(b);}
     body.replaceChildren(e('div','RIVER WORKBENCH / TRAINING','rw-p-kicker'));
-    if(error){const warning=e('p',error,'rw-p-warning');warning.setAttribute('role','alert');body.append(warning);}
+    if(error){const preserved=mode==='drill'&&retainedQuestionAfterDraw?'。仍显示原题；新题成功载入后才替换。':'';const warning=e('p',error+preserved,'rw-p-warning');warning.setAttribute('role','alert');body.append(warning);}
     if(mode==='drill'){const storageNotice=historyNotice('drill');if(storageNotice)body.append(storageNotice);}
     if(mode==='play')renderPlay();else if(mode==='drill')renderDrill();else if(mode==='presets')renderPresets();else if(mode==='sessions')renderSessions();else if(mode==='stats')renderStats();else if(mode==='hands')renderHands();else renderRange();
   }
