@@ -157,7 +157,7 @@ export function renderHandsNavigation(cursor:ReturnType<typeof handsCursor>,coun
     return control;
   };
   nav.append(move('上一手',cursor.previous,'previous'),el('span',`第 ${cursor.index+1} / ${count} 手（当前筛选）`),move('下一手',cursor.next,'next'));
-  if(returnToList)nav.append(button('返回手牌结果',returnToList));
+  if(returnToList)nav.append(button('关闭回放，返回手牌结果',returnToList));
   return nav;
 }
 

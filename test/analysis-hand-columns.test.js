@@ -104,7 +104,7 @@ test('Hands restoration runs once the new table is mounted and captures before a
   expect(page.indexOf('captureAnalysisColumnScroll();')).toBeLessThan(page.indexOf("el.hidden=!!guide"));
   expect(app).toContain('function renderAnalysis(){\n  captureAnalysisColumnScroll();');
   const mountDetail=app.indexOf("replace('#analysisDetail',detail);");
-  const restoreMounted=app.indexOf('analysisColumnScroll.restore(analysisScrollGrid(),analysis.data);');
+  const restoreMounted=app.indexOf('analysisColumnScroll.restore(analysisScrollGrid(),analysis.data);',mountDetail);
   expect(mountDetail).toBeGreaterThan(-1);
   expect(restoreMounted).toBeGreaterThan(mountDetail);
   // Desktop shrinks the Hands table only after the sidecar is present.

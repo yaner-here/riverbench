@@ -93,6 +93,32 @@ test('the Analyze view pages only the table while preserving CSV, review cohort 
   expect(view).toContain('button.dataset.analysisHandId===hand.id');
 });
 
+test('the replay close control delegates to the list without advancing the hand',()=>withDOM(()=>{
+  const cohort=[{id:'one'},{id:'two'}];
+  let advances=0,closes=0;
+  const nav=renderHandsNavigation(handsCursor(cohort,'two'),2,()=>{advances++;},()=>{closes++;});
+  const close=nav.children.at(-1);
+  expect(close.textContent).toBe('关闭回放，返回手牌结果');
+  close.click();
+  expect(closes).toBe(1);
+  expect(advances).toBe(0);
+}));
+
+test('closing the replay leaves the selected list cursor and restores the actual full-width grid',async()=>{
+  const view=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
+  expect(view).toContain("analysis.active=hand.id;analysis.replayCollapsed=true;\n    renderAnalysis();");
+  expect(view).toContain("if(!hand||analysis.replayCollapsed){\n    replace('#analysisDetail');analysisColumnScroll.restore(analysisScrollGrid(),analysis.data);return;");
+  expect(view).toContain("opener.setAttribute('aria-expanded',String(!analysis.replayCollapsed&&h.id===cursor.current));");
+  expect(view).toContain("analysis.active=h.id;analysis.replayCollapsed=false;");
+  expect(view).toContain("initialStep:analysisReplaySteps.get(hand)");
+  expect(view).toContain("analysis.active=row.id;analysis.replayCollapsed=false;"); // Results chart and table
+  expect(view).toContain("analysis.active=x.id;analysis.replayCollapsed=false;"); // GTO Reports
+  expect(view).toContain("analysis.replayCollapsed=resultJump.previousReplayCollapsed;");
+  const css=await Bun.file(new URL('../public/style.css',import.meta.url)).text();
+  expect(css).toContain('.analysis-main:has(.analysis-replay-sidecar){display:grid;grid-template-columns:');
+  expect(css).toContain('td[data-column="board"]>.cards{display:inline-flex;inline-size:max-content;flex-wrap:nowrap');
+});
+
 test('replay steps use parsed source actions, native amounts including all-in and refund, no inferred actions',()=>withDOM(()=>{
   const {hands:[hand]}=parseHistory(`PokerStars Hand #731: Holdem No Limit (1/2)
 Alice: posts big blind 2
@@ -239,7 +265,7 @@ Alice: checks
 test('Hands redraw derives fallback selection and returns to an exact mounted row or count',async()=>{
   const js=await Bun.file(new URL('../public/app.js',import.meta.url)).text();
   expect(js).not.toMatch(/analysis\.active\s*=\s*cursor\.current/);
-  expect(js).toMatch(/if\(!hand\)\{replace\('#analysisDetail'\);[^{}]*return;\}/);
+  expect(js).toMatch(/if\(!hand\|\|analysis\.replayCollapsed\)\{\s*replace\('#analysisDetail'\);[^{}]*return;\s*\}/);
   expect(js).toContain('shown.findIndex(h=>h.id===cursor.current)');
   expect(js).toContain("button.dataset.analysisHandId===hand.id");
   expect(js).toContain("else $('#analysisHandsCount')?.focus();");

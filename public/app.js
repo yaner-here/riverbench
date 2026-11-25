@@ -148,7 +148,7 @@ function page(view,sub,source='interaction'){
         ? analysis.data.hands.find(h=>h.id===entry.handId):null;
       analysis.resultJump=hand?entry:null;
       if(hand){
-        analysis.active=hand.id;
+        analysis.active=hand.id;analysis.replayCollapsed=false;
         if(entry.exact)analysisReplaySteps.set(hand,entry.step);
       }
     }else if(analysis.tab!=='hands'||source!=='result-drilldown')analysis.resultJump=null;
@@ -1522,7 +1522,7 @@ function renderAux(){
   replace('#studyAux',pane);
 }
 
-let analysis={data:null,active:null,tab:'hands',group:null,reportJump:null,resultJump:null,uploadJump:null};
+let analysis={data:null,active:null,replayCollapsed:false,tab:'hands',group:null,reportJump:null,resultJump:null,uploadJump:null};
 const analysisReplaySteps=new WeakMap();
 const analysisColumnScroll=createHandsColumnScroll();
 const analysisScrollGrid=()=>$('#analysisRows .analysis-hands-table');
@@ -1771,7 +1771,7 @@ function installAnalysis(data,riverSnapshot=null,fingerprint=null,preserveReview
   }
   currentAnalysisRiverSnapshot=riverSnapshot;currentAnalysisFingerprint=fingerprint;
   leaveAnalysisStatsGroup();analysis.data=data;analysis.resultJump=null;analysisResultReplayHistory.clear();
-  if(!pairs)analysis.active=data.hands[0]?.id??null;
+  if(!pairs){analysis.active=data.hands[0]?.id??null;analysis.replayCollapsed=false;}
   if(destination.tab!=='results')resultMode='actual';
   const note=[`${data.hands.length} 手牌谱`,Number.isFinite(data.summary.graded)?`${data.summary.graded} 手可评分 · ${data.summary.unsupported} 手不支持`:'仅解析 · 无 EV'];
   if(pairs)note.push((Number.isFinite(data.summary.graded)?'同一牌谱重新评分':'同一牌谱仅重新解析')+'，保留已保存备注、复盘标记及当前步骤');
@@ -2075,12 +2075,13 @@ function renderAnalysis(){
         if(!source)return;
         const marker=modern?crypto.randomUUID():null;
         analysis.resultJump={handId:row.id,rowId,mode:resultMode,page:current,batch:analysis.data,filterKey,
-          previous:analysis.active,exact,step:exact?row.step:null,historyMarker:marker};
+          previous:analysis.active,previousReplayCollapsed:analysis.replayCollapsed,
+          exact,step:exact?row.step:null,historyMarker:marker};
         if(marker){
           analysisResultReplayHistory.set(marker,analysis.resultJump);
           if(analysisResultReplayHistory.size>50)analysisResultReplayHistory.delete(analysisResultReplayHistory.keys().next().value);
         }
-        analysis.active=row.id;
+        analysis.active=row.id;analysis.replayCollapsed=false;
         if(exact)analysisReplaySteps.set(source,row.step);
         page('analyze','hands','result-drilldown');
         ($('#analysisDetailTitle')??$('#analysisReturnToResults'))?.focus();
@@ -2237,8 +2238,9 @@ function renderAnalysis(){
             const jump=btn('#'+x.id,()=>{
               const source=filtered.find(h=>h.id===x.id);
               if(!source)return;
-              analysis.reportJump={handId:x.id,rowId,scope:list.scope,previous:analysis.active,exact:Number.isInteger(x.step)};
-              analysis.active=x.id;
+              analysis.reportJump={handId:x.id,rowId,scope:list.scope,previous:analysis.active,
+                previousReplayCollapsed:analysis.replayCollapsed,exact:Number.isInteger(x.step)};
+              analysis.active=x.id;analysis.replayCollapsed=false;
               if(Number.isInteger(x.step))analysisReplaySteps.set(source,x.step);
               page('analyze','hands','report-drilldown');$('#analysisDetailTitle')?.focus();
             });
@@ -2376,8 +2378,13 @@ function renderAnalysis(){
       });
       const box=table(headers,shown.map(h=>{
         const a=h.analysis??{};
-        const opener=btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{analysis.active=h.id;renderAnalysis();$('#analysisDetailTitle')?.focus();});
+        const opener=btn('#'+h.id+(analysisReview.has(h.id)?' · 待复盘':''),()=>{
+          analysis.active=h.id;analysis.replayCollapsed=false;
+          renderAnalysis();$('#analysisDetailTitle')?.focus();
+        });
         opener.dataset.analysisHandId=h.id;
+        opener.setAttribute('aria-controls','analysisDetail');
+        opener.setAttribute('aria-expanded',String(!analysis.replayCollapsed&&h.id===cursor.current));
         const cols={
           hand:opener,recordedAt:formatAnalysisHandTime(h.recordedAt),
           position:a.position??'—',board:cardRow(h.board),potType:a.potType??'—',
@@ -2444,7 +2451,8 @@ function renderAnalysis(){
       btn('清除手牌筛选',()=>{resetAnalysisFilters();$('#analysisHandsCount').focus();}));
   }
   const reportNotice=reportJump?flex('toolbar',e('span',reportJump.exact?'从 GTO 报告打开对应实录决策。':'从 GTO 报告打开手牌；无法核对确切实录步骤。'),btn('返回 GTO 报告',()=>{
-    analysis.active=reportJump.previous;page('analyze','reports');
+    analysis.active=reportJump.previous;analysis.replayCollapsed=reportJump.previousReplayCollapsed;
+    page('analyze','reports');
     const sameScope=reportJump.scope===reportDecisions.sync(analysis.data,JSON.stringify(describeAnalysisFilters(readAnalysisFilters())),reportFocus);
     ((sameScope?$('#'+reportJump.rowId):null)??$('#analysis-report-layout-'+reportLayout))?.focus();
   })):null;
@@ -2452,7 +2460,7 @@ function renderAnalysis(){
   if(resultJump){
     const back=btn('返回结果',()=>{
       if(resultJump.batch!==analysis.data)return;
-      analysis.active=resultJump.previous;
+      analysis.active=resultJump.previous;analysis.replayCollapsed=resultJump.previousReplayCollapsed;
       resultMode=resultJump.mode;
       const sameScope=resultJump.filterKey===JSON.stringify(readAnalysisFilters());
       if(sameScope)resultPages[resultMode]=resultJump.page;
@@ -2477,7 +2485,9 @@ function renderAnalysis(){
     flex('analysis-hands-summary',resultsCount,flex('toolbar',onlyMarked,renderAnalysisCsvExport(filtered))),
     all.length?renderAnalysisReviewSummary(review):e('span'),...(bulkControls?[bulkControls]:[]),...(pageControls?[pageControls]:[]),
     ...(all.length?[e('p','CSV 包含全部筛选命中手牌的衍生统计，不含牌号、玩家名、卡牌或原始动作。','muted')]:[]),view);
-  if(!hand){replace('#analysisDetail');analysisColumnScroll.restore(null,analysis.data);return;}
+  if(!hand||analysis.replayCollapsed){
+    replace('#analysisDetail');analysisColumnScroll.restore(analysisScrollGrid(),analysis.data);return;
+  }
   const a=hand.analysis??{}, rows=[];
   const batch=analysis.data, scoredSteps=analysisScoredReplaySteps(hand);
   let modelRowOpener=null;
@@ -2522,6 +2532,8 @@ function renderAnalysis(){
     const opposite=$('#analysisHandMove-'+(direction==='next'?'previous':'next'));
     (same&&!same.disabled?same:opposite&&!opposite.disabled?opposite:$('#analysisDetailTitle'))?.focus();
   },()=>{
+    analysis.active=hand.id;analysis.replayCollapsed=true;
+    renderAnalysis();
     const row=$$('#analysisRows [data-analysis-hand-id]').find(button=>button.dataset.analysisHandId===hand.id);
     if(row){row.scrollIntoView({block:'nearest',inline:'nearest'});row.focus();}
     else $('#analysisHandsCount')?.focus();
