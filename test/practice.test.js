@@ -202,6 +202,42 @@ test('Drills separates source and type empty states and never replaces or reorde
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
 });
 
+test('Drills restores reorder focus across boundaries and persists one-step undo on retry',()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const head=new Node('head'),root=new Node('main'),key='rw-v02-drill-presets';
+  const original=['A','B','C'].map(name=>({name,street:'river',nodeID:'oop',feedback:'instant',config:{}}));
+  const mem=new Map([[key,JSON.stringify(original)]]);let writable=true;
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>{if(!writable)throw Error('quota');mem.set(k,v);}};
+  const saved=()=>JSON.parse(mem.get(key)).map(p=>p.name);
+  const visual=target=>all(target,n=>n.tag==='tbody').flatMap(n=>n.children.map(r=>r.children[0].textContent));
+  const control=label=>find(root,n=>n.tag==='button'&&(n.attrs['aria-label']??n.textContent)===label);
+  try{
+    const options={api:()=>{throw Error('Preset order must not invoke a solver');}};
+    mountPractice(root,options).open('presets');
+    press(root,'Rearrange · 排序');expect(control('完成排序').focused).toBe(true);
+    expect(control('撤销上次移动').disabled).toBe(true);
+    press(row(root,'C'),'上移');
+    expect(control('上移 C').focused).toBe(true);expect(saved()).toEqual(['A','C','B']);
+    press(row(root,'C'),'上移');
+    expect(control('上移 C').disabled).toBe(true);
+    expect(control('下移 C').focused).toBe(true);expect(saved()).toEqual(['C','A','B']);
+    expect(root.textContent).toContain('C 已移至第 1 / 3 位');
+    writable=false;press(root,'撤销上次移动');
+    expect(control('撤销上次移动').focused).toBe(true);
+    expect(saved()).toEqual(['C','A','B']);expect(visual(root)).toEqual(saved());
+    expect(root.textContent).toContain('未保存更改');
+    writable=true;press(root,'撤销上次移动');
+    expect(control('上移 C').focused).toBe(true);
+    expect(control('撤销上次移动').disabled).toBe(true);
+    expect(saved()).toEqual(['A','C','B']);expect(visual(root)).toEqual(saved());
+    expect(root.textContent).toContain('C 回到第 2 / 3 位');
+    press(root,'完成排序');expect(control('Rearrange · 排序').focused).toBe(true);
+    const reloaded=new Node('main');mountPractice(reloaded,options).open('presets');
+    expect(visual(reloaded)).toEqual(['A','C','B']);
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('Drills opens the current Trainer setup, cancels unsaved edits, and restores the precise control',()=>{
   const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
   const head=new Node('head'),root=new Node('main'),key='rw-v02-drill-presets';
