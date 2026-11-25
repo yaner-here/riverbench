@@ -32,6 +32,7 @@ type TreeOptions = {
   api: (route: 'solve-tree', config: TreeConfig) => Promise<TreeSolution>;
   getConfig?: () => Scene;
   storage?: () => Pick<Storage,'getItem'|'setItem'>;
+  onPracticeRange?: (value: { node: TreeNode; solution: TreeSolution }) => void;
   onPractice?: (value: { node: TreeNode; solution: TreeSolution }) => void;
 };
 
@@ -321,7 +322,7 @@ export function treeRangeExport(
     return finite(f)&&f>0&&f<=1&&finite(h.reach)&&h.reach>0&&h.reach<=1?[{...h,reach:h.reach*f}]:[];
   }),board,poker);
 }
-export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,storage=()=>localStorage}:TreeOptions){
+export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,onPracticeRange,poker,storage=()=>localStorage}:TreeOptions){
   const {cards,grid}=poker;
   if(!document.querySelector('#rw-tree-style')){const tag=e('style',css);tag.id='rw-tree-style';document.head.append(tag);}
   let priceOpen=false;
@@ -631,7 +632,15 @@ export function mountTreeStudy(root:HTMLElement,{api,getConfig,onPractice,poker,
     if(onPractice&&(node.reach??0)>0){
       const practice=btn('练习当前节点',()=>{if(!dirty&&!submit.disabled&&solution===current&&selected===node.id)onPractice({node,solution:current});});
       practice.disabled=dirty||submit.disabled;
-      right.append(flex('rwt-pad',practice));
+      const handoff=flex('rwt-pad',practice);
+      if(onPracticeRange&&node.actions.length>=3&&!current.cfg.locks.length){
+        const range=btn('练习多动作范围',()=>{
+          if(!dirty&&!submit.disabled&&solution===current&&selected===node.id)onPracticeRange({node,solution:current});
+        });
+        range.disabled=dirty||submit.disabled;
+        handoff.append(range);
+      }
+      right.append(handoff);
     }
     main.replaceChildren(left,right);
     focusReportButton?.focus();

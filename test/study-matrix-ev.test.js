@@ -115,8 +115,8 @@ function switchBoth(root,label){
 }
 
 test('river Study keeps selected combo and non-root action path when toggling EV',()=>withDOM(async root=>{
-  let practice;
-  mountTreeStudy(root,{poker:{cards,cardText,grid},api:async(_,cfg)=>solveTree({...cfg,oop:'AhKh',ip:'QsJs',iterations:20}),onPractice:value=>{practice=value;}});
+  let practice,range;
+  mountTreeStudy(root,{poker:{cards,cardText,grid},api:async(_,cfg)=>solveTree({...cfg,oop:'AhKh',ip:'QsJs',iterations:20}),onPractice:value=>{practice=value;},onPracticeRange:value=>{range=value;}});
   const form=first(root,n=>n.tag==='form');
   await form.onsubmit({preventDefault(){}});
   first(root,n=>n.title==='进入 r.0').onclick();
@@ -127,15 +127,21 @@ test('river Study keeps selected combo and non-root action path when toggling EV
   named(root,'练习当前节点').onclick();
   expect(practice.node.id).toBe('r.0');
   expect(practice.solution.cfg.ip).toBe('QsJs');
-  practice=null;
+  named(root,'练习多动作范围').onclick();
+  expect(range.node).toBe(practice.node);
+  expect(range.solution).toBe(practice.solution);
+  range=practice=null;
   named(root,'锁定').onclick();
   expect(form.elements.lockNode.value).toBe('r.0');
   expect(form.elements.lockCombo.value).toBe('QsJs');
   expect(form.elements.lockMix.value.split(', ').map(Number).reduce((a,b)=>a+b,0)).toBeCloseTo(100,9);
   expect(form.elements.lockMix.focused).toBe(true);
   expect(named(root,'练习当前节点').disabled).toBe(true);
+  expect(named(root,'练习多动作范围').disabled).toBe(true);
   named(root,'练习当前节点').onclick();
+  named(root,'练习多动作范围').onclick();
   expect(practice).toBeNull();
+  expect(range).toBeNull();
 }));
 
 test('tree export excludes blocked, missing, invalid and zero combinations while preserving action mass',()=>{

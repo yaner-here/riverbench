@@ -68,7 +68,7 @@ const getStudy=()=>({result:study.result,config:study.config,street:study.street
 const practiceSub={play:'play',drill:'trainer',range:'range',sessions:'sessions',stats:'stats',presets:'drills',hands:'hands'};
 const practice=mountPractice($('#classicPractice'),{api,getStudy,hrefFor:mode=>(document.body.hasAttribute('data-initial-page')?'/practice/':'#practice/')+(practiceSub[mode]??mode),onNavigate:mode=>page('practice',practiceSub[mode]),onRestoreStudy:restoreStudyOrigin,onOpenStudy:()=>{page('study','study');$('#preset').focus();}});
 const live=mountTurnSession($('#livePractice'),{onExit:()=>page('practice','trainer')});
-const treeStudy=mountTreeStudy($('#treeStudy'),{api,poker:{cards,cardText,grid},getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);}});
+const treeStudy=mountTreeStudy($('#treeStudy'),{api,poker:{cards,cardText,grid},getConfig:()=>study.config??config(),onPractice:payload=>{page('practice','trainer');practice.fromTree(payload);},onPracticeRange:payload=>{page('practice','range');practice.fromTreeRange(payload);}});
 const turnStudy=mountTurnStudy($('#turnStudy'),{api,poker:{cards,cardText,grid},sampledSessionPosterior,captureOrigin:captureJointStudyOrigin,onPracticeDecision:payload=>{page('practice','trainer');practice.fromJointNode(payload);},getConfig:()=>study.config??config(),onPractice:async payload=>{
   await live.open(payload);page('practice','connected');
 }});
@@ -116,6 +116,7 @@ function page(view,sub,source='interaction'){
   analysisColumnScroll.restore(null,analysis.data);
   if(!(view==='analyze'&&sub==='hands'&&source==='stats-drilldown'))leaveAnalysisStatsGroup();
   const guide=sub==='guide'&&isGuideGroup(view)?view:null;
+  if(view!=='practice'||guide)practice.releaseTreeRange?.();
   $$('[data-view]').forEach(el=>el.hidden=!!guide||el.dataset.view!==view);
   showGuide(guide);
   $$('.nav button[data-page]').forEach(x=>x.setAttribute('aria-current',x.dataset.page===view?'page':'false'));

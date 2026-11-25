@@ -11,11 +11,11 @@ import {join} from 'node:path';
 const source=(await Bun.file(new URL('../app/client/practice/practice.js',import.meta.url)).text())
   .replace("'/poker.js'",JSON.stringify(pathToFileURL(import.meta.dir+'/../src/poker.js').href));
 const temp=await mkdtemp(join(tmpdir(),'river-workbench-practice-'));
-let prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
+let practiceMultiRangeContext,multiRangeComparison,prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode;
 try {
   const moduleFile=join(temp,'practice.mjs');
   await Bun.write(moduleFile,source);
-  ({prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
+  ({practiceMultiRangeContext,multiRangeComparison,prepareTrainingHistoryImport,summarizeDrillPerformance,writeDrillPresets,prepareDrillImport,makePracticeBoard,rangeComparison,summarizePractice,practiceStatsCohort,groupPracticeHands,normalizePracticeTree,gradePracticeChoice,mountPractice,captureRiverTreeOrigin,readRiverStudyOrigin,resolveRiverStudyNode,captureJointStudyOrigin,resolveJointStudyNode}=await import(moduleFile));
 } finally {
   await rm(temp,{force:true,recursive:true});
 }
@@ -2568,4 +2568,68 @@ test('Trainer My Drills opens creation directly, cancels back to the same decisi
     expect(requests[1].board).toBe('8c 7d 6s');
     expect(mem.get(historyKey)).toBe(history);
   }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
+const rangeTreeCfg={board:'As Kd 7c 4h 2s',pot:20,stack:45,betSizes:[6,14],raiseSizes:[32],maxRaises:1,
+  oop:'AhKh:0.4 QsJs',ip:'AcKc 4s4d',iterations:20};
+test('multi-action range uses exact applied solver vectors, absolute reach and proper total variation',()=>{
+  const solved=solveTree(rangeTreeCfg), root=solved.nodes.find(n=>n.id===solved.root);
+  const context=practiceMultiRangeContext(root,solved);
+  expect(context.labels).toEqual(['过牌','下注 6','下注 14']);
+  expect(context.total).toBeCloseTo(root.reach);
+  expect(practiceMultiRangeContext({...root},solved)).toBeNull();
+  const earlier=root.hands.find(h=>h.reach>0);
+  const rejected=earlier.frequencies.pop();
+  expect(practiceMultiRangeContext(root,solved)).toBeNull();
+  earlier.frequencies.push(rejected);
+  const [a,b]=context.rows;
+  const cmp=multiRangeComparison(context,{[a.combo]:[15,25,60],[b.combo]:[34,33,32]});
+  expect(cmp.filled).toBe(1);
+  expect(cmp.coverage).toBeCloseTo(a.reach/root.reach);
+  expect(cmp.user[2]).toBeCloseTo(.6);
+  expect(cmp.reference[2]).toBeCloseTo(a.p[2]);
+  expect(cmp.distance).toBeCloseTo([.15,.25,.60].reduce((sum,v,i)=>sum+Math.abs(v-a.p[i]),0)/2);
+  const locked=solveTree({...rangeTreeCfg,locks:[{node:'r',combo:'AhKh',frequencies:[.2,.3,.5]}]});
+  expect(practiceMultiRangeContext(locked.nodes[0],locked)).toBeNull();
+});
+test('three-action Range Builder applies valid mixes only and preserves frozen score and node drafts',()=>{
+  const doc=globalThis.document,storage=globalThis.localStorage,head=new Node('head'),root=new Node('main');
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:()=>null,setItem:()=>{throw Error('Range Builder should stay ephemeral');}};
+  try{
+    const solved=solveTree(rangeTreeCfg),node=solved.nodes.find(n=>n.id===solved.root),branch=solved.nodes.find(n=>n.id==='r.2');
+    const ui=mountPractice(root,{getStudy:()=>({mode:'tree'}),api:()=>{throw Error('No new solver requests');}});
+    const edit=(label,value)=>{
+      const inp=find(root,n=>n.attrs['aria-label']===label+' 频率（%）');
+      inp.value=value;inp.oninput();
+    };
+    ui.fromTreeRange({node,solution:solved});
+    expect(root.textContent).toContain('范围构建器 · 多动作');
+    expect(root.textContent).toContain('当前底池 20 BB');
+    expect(root.textContent).not.toContain('提交加权均值');
+    edit('过牌','60');edit('下注 6','50');
+    expect(find(root,n=>n.textContent==='应用到当前组合'&&n.tag==='button').disabled).toBe(true);
+    press(root,'应用到当前组合');expect(root.textContent).toContain('0/2 个组合');
+    edit('过牌','30');
+    expect(root.textContent).toContain('下注 14使用剩余 20%');
+    press(root,'应用到当前组合');
+    expect(root.textContent).toContain('1/2 个组合');expect(root.textContent).not.toContain('提交加权均值');
+    press(root,'提交并对照');
+    expect(row(root,'下注 14').children[1].text).toBe('20.0%');
+    edit('过牌','40');press(root,'应用到当前组合');
+    expect(row(root,'下注 14').children[1].text).toBe('20.0%');
+    expect(root.textContent).toContain('重新提交才更新评分');
+    press(root,'撤销');
+    expect(find(root,n=>n.attrs['aria-label']==='过牌 频率（%）').value).toBe('30');
+    press(root,'重做');
+    expect(find(root,n=>n.attrs['aria-label']==='过牌 频率（%）').value).toBe('40');
+    ui.fromTreeRange({node:branch,solution:solved});
+    expect(root.textContent).toContain('当前底池 34 BB');
+    expect(root.textContent).not.toContain('提交加权均值');
+    ui.fromTreeRange({node,solution:solved});
+    expect(row(root,'下注 14').children[1].text).toBe('20.0%');
+    press(root,'重新提交并对照');
+    expect(row(root,'下注 14').children[1].text).toBe('10.0%');
+    ui.releaseTreeRange();ui.open('range');expect(root.textContent).not.toContain('范围构建器 · 多动作');
+  }finally{globalThis.document=doc;globalThis.localStorage=storage;}
 });

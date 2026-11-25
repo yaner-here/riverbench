@@ -369,6 +369,8 @@ ${PRACTICE_STATS_CSS}
 .rw-p-range-utility h4{margin:0 0 5px}.rw-p-range-utility p{margin:5px 0}.rw-p-range-bulk{margin-top:10px;padding-top:8px;border-top:1px solid var(--edge,#354344);display:grid;gap:5px}.rw-p-range-bulk[hidden]{display:none}.rw-p-range-bulk select{max-width:100%;min-height:36px}.rw-p-range-bulk textarea{width:100%;min-width:0;box-sizing:border-box;resize:vertical;font-size:16px}@media(max-width:820px){.rw-p-range-bulk select,.rw-p-range-bulk button{min-height:44px}}
 .rw-p-range-table{display:grid;gap:4px;margin:0}.rw-p-range-table>div{display:grid;grid-template-columns:minmax(65px,.5fr) minmax(0,1fr);gap:5px}.rw-p-range-table dd{margin:0;overflow-wrap:anywhere}
 .rw-p-range-tools,.rw-p-range-results-tabs{display:flex;align-items:end;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.rw-p-range-edit [aria-label='选择具体组合']{width:min(100%,240px);min-width:0}
+@media(max-width:600px){.rw-p-range-edit :is([data-range-focus^=multi-],.rw-p-range-tools input),.rw-p-range-result [data-range-focus^=multi-]{min-height:44px}}
 .rw-p-range-tools input{display:block;width:100%;max-width:130px;margin:0}.rw-p-range-tools label{min-width:0;overflow-wrap:anywhere}
 .rw-p-range-edit button:focus-visible{outline:2px solid #beeccf;outline-offset:-2px}
 .rw-p-range-edit .rw-p-grid button{min-width:0}.rw-p-range-result p{overflow-wrap:anywhere}
@@ -713,6 +715,47 @@ export function normalizePracticeTree(node){
   if(actions.some(a=>typeof a!=='string'))return null;
   const hands=node.hands.filter(h=>h.reach>0&&Array.isArray(h.frequencies)&&h.frequencies.length===actions.length);
   return {...node,actions,actionKeys,treeActions:node.actions.map(({key,amount,child})=>({key,amount,child})),hands};
+}
+// Only the applied, unlocked river tree can supply exact combo reach and
+// a complete distribution across every legal action. Never infer missing mass.
+export function practiceMultiRangeContext(node,solution){
+  const origin=captureRiverTreeOrigin(node,solution);
+  if(!origin||node.actions.length<3||!Array.isArray(node.invested)||node.invested.length!==2||
+    !node.invested.every(v=>Number.isFinite(v)&&v>=0&&v<=origin.config.stack))return null;
+  const labels=node.actions.map(a=>a.label);
+  if(labels.some(a=>typeof a!=='string'||!a.trim())||new Set(labels).size!==labels.length)return null;
+  const board=cards(origin.config.board),blocked=new Set(board),seen=new Set(),rows=[];
+  let total=0;
+  if(!Array.isArray(node.hands))return null;
+  for(const h of node.hands){
+    if(!Number.isFinite(h.reach)||h.reach<0)return null;
+    if(h.reach===0)continue;
+    const combo=concreteRangeCombo(h.combo,h.hand,blocked),p=h.frequencies;
+    if(!combo||seen.has(combo)||!Array.isArray(p)||p.length!==labels.length||
+      p.some(x=>!Number.isFinite(x)||x<0||x>1)||Math.abs(p.reduce((a,b)=>a+b,0)-1)>1e-8)return null;
+    seen.add(combo);total+=h.reach;rows.push({combo,hand:h.hand,reach:h.reach,p:[...p]});
+  }
+  if(!rows.length||Math.abs(total-node.reach)>Math.max(1e-10,total*1e-8))return null;
+  return {origin,rows,total,labels,board,actor:node.actor,
+    currentPot:origin.config.pot+node.invested.reduce((sum,amount)=>sum+amount,0),
+    key:JSON.stringify(['multi-range-v1',origin,labels,rows])};
+}
+export function multiRangeComparison(context,edits){
+  const {labels,rows,total}=context, count=labels.length;
+  const user=Array(count).fill(0),reference=Array(count).fill(0);
+  let weight=0,loss=0,filled=0;
+  for(const row of rows){
+    const mix=edits[row.combo];
+    if(!Array.isArray(mix)||mix.length!==count||mix.some(v=>!Number.isInteger(v)||v<0||v>100)||mix.reduce((a,b)=>a+b,0)!==100)continue;
+    filled++;weight+=row.reach;
+    for(let i=0;i<count;i++){
+      const p=mix[i]/100;
+      user[i]+=p*row.reach;reference[i]+=row.p[i]*row.reach;
+      loss+=Math.abs(p-row.p[i])*row.reach/2;
+    }
+  }
+  return {filled,coverage:total?weight/total:0,distance:weight?loss/weight:null,
+    user:weight?user.map(p=>p/weight):null,reference:weight?reference.map(p=>p/weight):null};
 }
 export function practiceOptions(node,hand){
   return node.actions.map((label,i)=>({label,...(node.treeActions?.[i]??{}),frequency:hand.frequencies?.[i]??(i?hand.p:1-hand.p),value:hand.ev?.[i]??null}));
@@ -1160,6 +1203,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
   let feedbackBeforePreset=null,retainedQuestionAfterDraw=false;
   let rangeUndo=[],rangeRedo=[],rangeFocus=null,rangePin=null,rangeSuit='all',rangeResultTab='hands',rangeUtility=null,rangeBulkCategory='pair';
   let rangeExport=false,rangeExportAction=1,rangeRestored=false,rangeDraftEvicted=false,rangeSubmitted=null;
+  let rangeTree=null;
   const rangeDrafts=new Map(),rangeDraftLimit=8;
   // A cache only for immutable results that have already been applied. Equal
   // recipes alone do not prove that a recomputed decision has the same policy.
@@ -1190,6 +1234,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
   let trainerAdvanceButton=null,trainerNextButton=null,trainerUseStudyButton=null;
   function open(next){if(next!=='play'&&!Object.hasOwn(activeMode,next))return;statsReturning=next==='stats'&&mode==='hands'&&statsReview!==null?statsReview.source:null;if(next!=='hands'&&statsReview){statsReview=null;statsReviewFocus=false;activeHand=null;activeDecision=0;}sessionReturning=next==='sessions'&&mode==='hands'&&sessionReturn!==null;if(next!=='hands'&&next!=='sessions')sessionReturn=null;if(next!=='hands'&&sessionReview){sessionReview=null;sessionReviewFocus=false;activeHand=null;activeDecision=0;}if(mode==='presets'&&next!=='presets'){presetDraft=presetDelete=drillImport=drillStatsPreset=null;presetReturnFocus=null;drillImportFocus=drillNotice='';}const returnTrainer=next==='drill'&&mode==='hands'&&trainerReview!==null;
     if(next!=='hands'&&trainerReview){trainerReview=null;trainerReviewFocus=false;activeHand=null;activeDecision=0;}
+    if(next!=='range')rangeTree=null;
     mode=next;render();
     if(next==='drill'&&trainerPresetFocus){
       const destination=trainerPresetFocus;trainerPresetFocus=null;
@@ -2504,7 +2549,94 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     populate();
     if(sessionReviewFocus||statsReviewFocus||trainerReviewFocus){sessionReviewFocus=false;statsReviewFocus=false;trainerReviewFocus=false;goTo(detail.querySelector('h3'));}
   }
+  function renderMultiRange(context){
+    switchRangeDraft(context.key);
+    const {origin,rows,labels,board,actor,currentPot}=context;
+    if(!rows.some(row=>row.combo===rangeFocus))rangeFocus=rows[0].combo;
+    const current=rows.find(row=>row.combo===rangeFocus);
+    const heading=e('h2','范围构建器 · 多动作');heading.tabIndex=-1;
+    heading.setAttribute('data-range-focus','multi-title');
+    const spot=e('section',null,'rw-p-range-spot');
+    spot.append(e('h3','已求解的河牌决策'),e('p','本地河牌 CFR · '+origin.nodeId+' · '+(actor===0?'OOP':'IP')+
+      ' · 当前底池 '+currentPot+' BB · 有效筹码设置 '+origin.config.stack+' BB','rw-p-note'),
+      boxCards(board.map(i=>deck[i])),e('p','仅当前已应用的未锁定决策；切换节点后草稿按原局面隔离，刷新不保留。','rw-p-note'));
+    if(onOpenStudy)spot.append(btn('返回多尺寸研究',onOpenStudy));
+    const editor=e('section',null,'rw-p-range-edit'), result=e('section',null,'rw-p-range-result');
+    const label=combo=>combo.replace(/[shdc]/g,s=>({s:'♠',h:'♥',d:'♦',c:'♣'}[s]));
+    const pick=option(rows.map(r=>[r.combo,r.hand+' · '+label(r.combo)+(edited[r.combo]?' · 已填写':'')]),rangeFocus,value=>{
+      rangeFocus=value;render();focus('multi-pick');
+    },'选择具体组合');
+    pick.setAttribute('data-range-focus','multi-pick');
+    const controls=e('div',null,'rw-p-range-tools');
+    const changes=e('div',null,'rw-p-range-tools');
+    const status=e('p',null,'rw-p-note');status.setAttribute('aria-live','polite');
+    const inputs=labels.slice(0,-1).map((name,i)=>{
+      const input=e('input');input.type='number';input.min='0';input.max='100';input.step='1';
+      input.value=String(edited[current.combo]?.[i]??0);
+      input.setAttribute('aria-label',name+' 频率（%）');input.oninput=()=>sync();
+      controls.append(wrap(name+' (%)',input));return input;
+    });
+    function focus(id){body.querySelector('[data-range-focus="'+id+'"]')?.focus?.();}
+    function command(name,id,fn,disabled=false){
+      const x=btn(name,fn);x.disabled=disabled;x.setAttribute('data-range-focus',id);changes.append(x);return x;
+    }
+    function refresh(id){render();focus(id);}
+    function commit(next){
+      rangeUndo.push(edited);if(rangeUndo.length>100)rangeUndo.shift();
+      edited=next;rangeRedo=[];
+    }
+    function pending(){
+      const values=inputs.map(inp=>inp.value.trim()===''?NaN:Number(inp.value));
+      const sum=values.reduce((a,b)=>a+b,0);
+      return sum<=100&&values.every(v=>Number.isInteger(v)&&v>=0)?[...values,100-sum]:null;
+    }
+    function sync(){
+      const mix=pending();
+      apply.disabled=!mix||mix.every((v,i)=>v===edited[current.combo]?.[i]);
+      status.textContent=mix?labels.at(-1)+'使用剩余 '+mix.at(-1)+'%，合计 100%。':'请输入非负整数百分比，已填动作合计不能超过 100%。';
+    }
+    const apply=command('应用到当前组合','multi-apply',()=>{
+      const mix=pending();
+      if(!mix||apply.disabled)return;
+      commit({...edited,[current.combo]:mix});refresh('multi-pick');
+    });
+    command('清除当前组合','multi-clear',()=>{
+      if(!Object.hasOwn(edited,current.combo))return;
+      const next={...edited};delete next[current.combo];commit(next);refresh('multi-pick');
+    },!Object.hasOwn(edited,current.combo));
+    command('撤销','multi-undo',()=>{if(rangeUndo.length){rangeRedo.push(edited);edited=rangeUndo.pop();refresh('multi-pick');}},!rangeUndo.length);
+    command('重做','multi-redo',()=>{if(rangeRedo.length){rangeUndo.push(edited);edited=rangeRedo.pop();refresh('multi-pick');}},!rangeRedo.length);
+    sync();
+    editor.append(e('h3','填写组合动作频率'),wrap('具体组合',pick),boxCards(current.combo.match(/../g)),
+      controls,status,changes,e('p','只有点击「应用到当前组合」才写入草稿。未填写的组合不计入评分。','rw-p-note'));
+
+    const cmp=multiRangeComparison(context,edited);
+    const changed=rangeSubmitted&&edited!==rangeSubmitted.edits;
+    const summary=cmp.filled+'/'+rows.length+' 个组合 · 到达覆盖 '+pct(cmp.coverage);
+    result.append(e('h3','当前练习进度'),e('p',summary,'rw-p-fact'));
+    const submit=btn(rangeSubmitted?'重新提交并对照':'提交并对照',()=>{
+      if(!cmp.filled||(rangeSubmitted&&!changed))return;
+      rangeSubmitted={comparison:cmp,edits:edited};refresh('multi-assessed');
+    });
+    submit.disabled=!cmp.filled||!!(rangeSubmitted&&!changed);submit.setAttribute('data-range-focus','multi-submit');result.append(submit);
+    if(!rangeSubmitted)result.append(e('p','提交后才显示参考频率和差距。','rw-p-note'));
+    else{
+      const old=rangeSubmitted,score=old.comparison;
+      const title=e('h4','上次提交的范围对照');title.tabIndex=-1;title.setAttribute('data-range-focus','multi-assessed');
+      const hide=btn('隐藏对照，继续练习',()=>{rangeSubmitted=null;refresh(cmp.filled?'multi-submit':'multi-pick');});
+      result.append(title,e('p',score.filled+'/'+rows.length+' 个组合 · 到达覆盖 '+pct(score.coverage)+
+        ' · 加权总变差 '+(100*score.distance).toFixed(2)+' 个百分点','rw-p-fact'),hide);
+      if(changed)result.append(e('p','草稿已修改，重新提交才更新评分。','rw-p-warning'));
+      result.append(dataTable(['动作','提交加权均值','参考加权均值'],labels.map((name,i)=>[name,pct(score.user[i]),pct(score.reference[i])]),{narrowCards:true,firstLabel:false}));
+      const previous=old.edits[current.combo];
+      if(previous)result.append(e('h4',label(current.combo)+' · 上次提交'),dataTable(['动作','提交频率','本机参考'],
+        labels.map((name,i)=>[name,pct(previous[i]/100),pct(current.p[i])]),{narrowCards:true,firstLabel:false}));
+      result.append(e('p','每个组合先取全部动作绝对差之和的一半，再按该组合到达节点的权重平均。不是 EV 损失。','rw-p-note'));
+    }
+    const work=e('div',null,'rw-p-range-work');work.append(editor,result);body.append(heading,spot,work);
+  }
   function renderRange(){
+    if(rangeTree){renderMultiRange(rangeTree);return;}
     const {st,studyResult,sid}=currentOptions(), node=pickNode(studyResult,sid??'oop');
     body.append(e('h2','范围构建器'));
     const spot=e('section',null,'rw-p-range-spot');spot.append(e('h3','起始局面'));body.append(spot);
@@ -2841,6 +2973,12 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
   return {
     sync(){const c=currentOptions();if(!question&&!treeContext&&!studyContext&&!preset&&!busy&&!streetPreference&&c.st.street){street=c.st.street;nodeID=c.sid??'oop';}render();},
     fromStudy,
+    fromTreeRange({node,solution}){
+      rangeTree=practiceMultiRangeContext(node,solution);
+      open('range');
+      body.querySelector('[data-range-focus="multi-title"]')?.focus?.();
+    },
+    releaseTreeRange(){rangeTree=null;},
     fromTree({node,solution}){studyContext=null;releasePreset();trainerBoard=trainerHero='';clearQuestion();street='river';treeContext={node:normalizePracticeTree(node),solution,origin:captureRiverTreeOrigin(node,solution)};open('drill');drawTree();},
     fromJointNode({node,solution,origin}){
       treeContext=studyContext=null;releasePreset();trainerBoard=trainerHero='';clearQuestion();
