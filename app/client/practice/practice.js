@@ -1428,6 +1428,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
       const unload=btn('退出预设，跟随研究局面',leavePreset);
       const stored=presetListEntry();
       configPanel.append(e('p','已加载训练预设：'+preset.name+'。起始街道、节点和反馈由预设决定。退出预设会清空当前题目，不会删除训练记录。','rw-p-note'));
+      if(!stored)configPanel.append(e('p','这个预设不在保存列表中；当前训练继续使用已加载的设置。','rw-p-note'));
       if(stored){
         trainerPresetEditButton=btn('编辑此预设',()=>{
           presetTab='personal';rearrangePresets=false;
@@ -1884,11 +1885,14 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
           }
           cell.append(up,down);
         }else if(presetDelete===p.name){
+          const loaded=sameDrill(preset,p);
+          if(loaded)cell.append(e('small','仅删除保存的预设，不会中断 Trainer 中已加载的训练。','rw-p-note'));
           cell.append(btn('确认删除',()=>{
             if(updatePresets(presets.filter(x=>x!==p))){
               if(presetDraft?.source===p.name)presetDraft=null;
-              if(sameDrill(preset,p)){releasePreset();clearQuestion();streetPreference=false;}
               presetDelete=null;
+              drillNotice=loaded?'已删除保存的预设；Trainer 中已加载的训练和作答不变。':'已删除保存的预设；历史决策不变。';
+              presetReturnFocus={action:'deleted'};
             }
             render();
           }),btn('取消删除',()=>{presetDelete=null;error='';render();}));
@@ -1902,7 +1906,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
           if(expanded)stats.setAttribute('aria-controls','rw-drill-statistics');
           stats.setAttribute('aria-expanded',String(expanded));
           if(returnFocus?.name===p.name)targetFocus={launch,edit,copy,stats}[returnFocus.action]??create;
-          cell.append(launch,stats,edit,copy,btn('删除',()=>{presetDelete=p.name;drillStatsPreset=null;error='';render();}));
+          cell.append(launch,stats,edit,copy,btn('删除',()=>{presetDelete=p.name;drillStatsPreset=null;error=drillNotice='';render();}));
         }
         const tags=drillTags(p);
         const label=tags.length?e('div',p.name):p.name;
@@ -1913,6 +1917,9 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,hrefF
     if(moveFocus==='arrange')arrange?.focus?.();
     else if(moveFocus==='undo')undo?.focus?.();
     else if(positionFocus)positionFocus.focus?.();
+    else if(returnFocus?.action==='deleted'&&preset&&!presetListEntry()){
+      const resume=emptyTrainerLink();body.append(resume);resume.focus?.();
+    }
     else if(returnFocus)targetFocus.focus?.();
     else if(studioHeading&&!presetDraft&&!drillImport)studioHeading.focus?.();
     if(preset)body.append(btn('不使用预设，跟随研究局面',leavePreset));

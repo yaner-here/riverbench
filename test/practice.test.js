@@ -108,6 +108,41 @@ function expandSession(root,index=0){
   const n=sessionRounds(root)[index];expect(n.children[0].tag).toBe('summary');n.open=true;n.ontoggle();return n;
 }
 
+test('deleting a loaded saved drill preserves the live hand, unrevealed feedback and repeat setup',async()=>{
+  const oldDoc=globalThis.document,oldStorage=globalThis.localStorage;
+  const presetKey='rw-v02-drill-presets',historyKey='rw-v02-drill-history',head=new Node('head'),root=new Node('main');
+  const preset={id:'sole-preset',name:'删除测试',street:'river',nodeID:'oop',feedback:'manual',
+    config:{board:'As Kd 7c 4h 2s',pot:12,stack:25,bet:6,iterations:20,oop:'AhAc',ip:'KhKc'}};
+  const mem=new Map([[presetKey,JSON.stringify([preset])]]);
+  const solves=[];
+  globalThis.document={head,createElement:t=>new Node(t),querySelector:s=>find(head,n=>'#'+n.id===s)};
+  globalThis.localStorage={getItem:k=>mem.get(k),setItem:(k,v)=>mem.set(k,v)};
+  try{
+    const ui=mountPractice(root,{api:async(route,cfg)=>{expect(route).toBe('solve');solves.push(cfg);return solve(cfg);}});
+    ui.open('presets');press(row(root,preset.name),'使用');
+    await press(root,'抽一题');press(root,'过牌');
+    const history=mem.get(historyKey);
+    expect(root.textContent).toContain('显示参考答案');
+    ui.open('presets');press(row(root,preset.name),'删除');
+    expect(root.textContent).toContain('不会中断 Trainer 中已加载的训练');
+    press(row(root,preset.name),'确认删除');
+    expect(JSON.parse(mem.get(presetKey))).toEqual([]);
+    expect(mem.get(historyKey)).toBe(history);
+    expect(find(root,n=>n.tag==='button'&&n.textContent==='继续决策训练').focused).toBe(true);
+    press(root,'继续决策训练');
+    expect(root.textContent).toContain('这个预设不在保存列表中');
+    expect(root.textContent).toContain('显示参考答案');
+    expect(solves).toHaveLength(1);
+    press(root,'显示参考答案');
+    await press(root,'下一题');expect(solves).toHaveLength(2);
+    expect(solves[1]).toEqual(solves[0]);
+    expect(mem.get(historyKey)).toBe(history);
+    expect(JSON.parse(mem.get(presetKey))).toEqual([]);
+    press(root,'退出预设，跟随研究局面');
+    expect(root.textContent).not.toContain('已加载训练预设');
+  }finally{globalThis.document=oldDoc;globalThis.localStorage=oldStorage;}
+});
+
 test('Drills copies and edits a preset independently and replay retains the configuration used',async()=>{
   const oldDoc=globalThis.document, oldStorage=globalThis.localStorage;
   const stored='rw-v02-drill-presets', history='rw-v02-drill-history', head=new Node('head');
