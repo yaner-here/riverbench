@@ -151,6 +151,8 @@ ${PRACTICE_STATS_CSS}
 .rw-p-trainer-context>span:last-child{border-color:#5a6657;color:#e0efdc;overflow-wrap:anywhere}
 .rw-p-trainer-context strong{color:#eee}
 .rw-p-active-settings:not([hidden]){display:grid;justify-items:center;gap:12px;margin-top:12px;padding:12px;border:1px solid #373737;border-radius:7px}
+.rw-p-active-settings h3:focus-visible,.rw-p-active-settings button:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.rw-p-active-settings .rw-p-settings-close{min-height:44px}
 @media(max-width:600px){
   .rw-p-arena[data-trainer-state=playing]{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
   .rw-p-trainer-tools{flex-direction:row}
@@ -1644,19 +1646,30 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
       rail.setAttribute('role','group');rail.setAttribute('aria-label','当前决策工具');
       const panel=e('div',null,'rw-p-active-settings');
       panel.id='trainer-active-settings';panel.hidden=!activeSettings;
-      panel.setAttribute('role','region');panel.setAttribute('aria-label','训练设置');
-      panel.append(configPanel,options,settingsActions);
+      panel.setAttribute('role','region');panel.setAttribute('aria-labelledby','trainer-active-settings-title');
+      const panelTitle=e('h3','当前训练设置');
+      panelTitle.id='trainer-active-settings-title';panelTitle.tabIndex=-1;
+      const close=btn('关闭训练设置',()=>showSettings(false),'rw-p-settings-close');
+      panel.append(panelTitle,configPanel,options,settingsActions,close);
       const icon=(button,glyph,label)=>{
         button.className='rw-p-icon';button.title=label;button.setAttribute('aria-label',label);
         button.setAttribute('data-glyph',glyph);
         button.textContent='';button.append(e('span',label,'rw-p-icon-text'));
         return button;
       };
-      const toggle=icon(btn('训练设置',()=>{activeSettings=!activeSettings;panel.hidden=!activeSettings;
-        toggle.setAttribute('aria-expanded',String(activeSettings));
-        if(activeSettings)panel.scrollIntoView?.({block:'nearest'});
-      }),'⚙','训练设置');
+      const toggle=icon(btn('训练设置',()=>showSettings(!activeSettings)),'⚙','训练设置');
       toggle.setAttribute('aria-controls',panel.id);toggle.setAttribute('aria-expanded',String(activeSettings));
+      function showSettings(open){
+        activeSettings=open;panel.hidden=!open;toggle.setAttribute('aria-expanded',String(open));
+        const target=open?panelTitle:toggle;
+        target.focus?.({preventScroll:true});
+        target.scrollIntoView?.({block:'nearest',inline:'nearest'});
+      }
+      panel.onkeydown=event=>{
+        // Closed/native selects may consume Escape for their own popup.
+        if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||event.target?.tagName==='SELECT')return;
+        event.preventDefault();event.stopPropagation();showSettings(false);
+      };
       rail.append(icon(start,'↻',busy?'求解中…':'重新抽题'),toggle);
       arena.append(rail);
       if(actions.children.length)stage.append(actions);
