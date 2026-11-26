@@ -1101,12 +1101,12 @@ export function getTableSeatLayoutCoords(playersCount: number): Array<{ x: numbe
   }
   // 6-max default clockwise around oval
   return [
-    { x: 30, y: 19 },
-    { x: 70, y: 19 },
-    { x: 85, y: 50 },
-    { x: 70, y: 81 },
-    { x: 30, y: 81 },
-    { x: 15, y: 50 },
+    { x: 30, y: 21 },
+    { x: 70, y: 21 },
+    { x: 84, y: 50 },
+    { x: 70, y: 79 },
+    { x: 30, y: 79 },
+    { x: 16, y: 50 },
   ]
 }
 

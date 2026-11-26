@@ -63,8 +63,8 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
   let targetRailU = 150
   let targetAngleDeg = 0
   let boxW = 468
-  let boxH = 276
-  let ringW = 342
+  let boxH = 292
+  let ringW = 326
   let ringH = 194
   let boxEl: HTMLElement | undefined
   let boxObserver: ResizeObserver | undefined
@@ -84,7 +84,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
     const activeIdx = seats.findIndex((s) => s.isHero)
     const activeSeat = activeIdx >= 0 ? seats[activeIdx] : undefined
     const activeCoords = activeIdx >= 0 ? seatCoords[activeIdx] : undefined
-    const nominalBoxH = seats.length >= 8 ? 296 : 276
+    const nominalBoxH = seats.length >= 8 ? 316 : 292
 
     const currentTurnKey = `${activeSeat?.pos ?? ''}|${transitionKey}`
     const seatChanged = Boolean(prevTurnKey && activeSeat && prevSeatPos !== activeSeat.pos)
@@ -140,8 +140,8 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
           const syncSize = () => {
             const bw = Math.round(el.clientWidth)
             const bh = Math.round(el.clientHeight)
-            const padX = seats.length >= 8 ? 76 : 68
-            const padY = seats.length >= 8 ? 50 : 46
+            const padX = seats.length >= 8 ? 84 : 76
+            const padY = seats.length >= 8 ? 58 : 54
             const rw = Math.max(120, bw - padX * 2 + 10)
             const rh = Math.max(80, bh - padY * 2 + 10)
             if (bw > 80 && (bw !== boxW || bh !== boxH || rw !== ringW || rh !== ringH)) {
@@ -162,7 +162,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
       >
         <div
           class="rw-felt-ring"
-          style={{ inset: seats.length >= 8 ? '50px 76px' : '46px 68px' }}
+          style={{ inset: seats.length >= 8 ? '58px 84px' : '54px 76px' }}
         >
           {/* Pure GPU-compositor CSS @keyframes clockwise flowing light ribbon + transform transition */}
           <div
