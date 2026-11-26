@@ -57,7 +57,7 @@ describe('Study Solution Browser, GMF, Reports, PLO, Plans, Coaching & WEEKLY_PR
           'PKO Study Plan',
           'Spin &amp; Go Study Plan',
           '/study-plans/plan/cash_range_practice',
-          '',
+          '/svg/icon-study.svg',
         ],
       ],
       [
@@ -72,7 +72,7 @@ describe('Study Solution Browser, GMF, Reports, PLO, Plans, Coaching & WEEKLY_PR
           'data-tst="coaching-filter-bar"',
           'data-tst="coaching-coaches-marquee"',
           '复盘一个本地范围',
-          '',
+          '/svg/icon-study.svg',
         ],
       ],
       [
@@ -82,7 +82,7 @@ describe('Study Solution Browser, GMF, Reports, PLO, Plans, Coaching & WEEKLY_PR
           'data-tst="weekly-practice-tasks"',
           'data-tst="weekly-practice-task-study-link"',
           'data-tst="weekly-practice-task-drill-link"',
-          '',
+          '/svg/art/banner-weekly-practice-spot.svg',
         ],
       ],
       ['/play', ['本地扑克练习', '进入 GTO 训练器', '打开手牌复盘']],

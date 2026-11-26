@@ -115,7 +115,7 @@ export const STUDY_PLANS: StudyPlanItem[] = [
     sub: 'Low to Mid stakes MTT roadmap covering ante open sizing, stack depth transitions (15bb-72bb+), and final table ICM pressure.',
     steps: 30,
     tier: 'Premium',
-    img: '',
+    img: '/svg/art/plan-mtt-fundamentals.svg',
     audience: 'Multi-Table Tournament Players (15bb - 72bb+)',
     lessons: [
       { step: 1, title: 'Ante Economics: Why 8Max MTT Calls Wider', module: 'Module 1 · Tournament Chip EV', duration: '14 min', kind: 'Study', studyQuery: 'gametype=Mtt8mClassic_Ante40&depth=40&history_spot=0&strategy_view=strategy', summary: 'Dead money from antes compresses fold thresholds and reshapes BB defense frequencies.' },
@@ -131,7 +131,7 @@ export const STUDY_PLANS: StudyPlanItem[] = [
     sub: 'Free 10-step progressive knockout curriculum covering bounty value conversions, covering-stack aggression, and postflop adjustments.',
     steps: 10,
     tier: 'Free',
-    img: '',
+    img: '/svg/art/plan-pko-bounty.svg',
     audience: 'Progressive Knockout (PKO) MTT Grinders',
     lessons: [
       { step: 1, title: 'Converting Bounties into Starting-Stack BB', module: 'Core PKO Math', duration: '10 min', kind: 'Article', studyQuery: 'gametype=Mtt8mPko_Pko40&depth=40&history_spot=0&strategy_view=strategy', summary: 'Why a 1x starting bounty typically adds ~25-33% of a starting stack to pot equity.' },
@@ -146,7 +146,7 @@ export const STUDY_PLANS: StudyPlanItem[] = [
     sub: 'High-variance 3-way & heads-up preflop tactics, short-stack c-betting, and Nash equilibrium push/fold mastery across 23 steps.',
     steps: 23,
     tier: 'Premium',
-    img: '',
+    img: '/svg/art/plan-spin-and-go.svg',
     audience: '3-Max Spin & Go & Hyper-Turbo Sit & Go',
     lessons: [
       { step: 1, title: '3-Max BTN Opening & SB Limp-Raise Trees', module: '3-Max Preflop', duration: '11 min', kind: 'Study', studyQuery: 'gametype=Spins3mGeneral_NoLimp&depth=20&history_spot=0&strategy_view=strategy', summary: 'Balancing min-raises, open-limps, and trap hands at 20bb effective.' },

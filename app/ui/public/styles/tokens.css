@@ -308,3 +308,59 @@
   white-space: nowrap;
   border: 0;
 }
+
+/* Individual @tabler/icons SVG mask primitives & container sizing parity */
+.rw-svg-icon {
+  display: inline-block;
+  flex-shrink: 0;
+  width: 100%;
+  height: 100%;
+  background-color: currentColor;
+  -webkit-mask-position: center;
+  mask-position: center;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-size: contain;
+  mask-size: contain;
+}
+
+.rw-icon-btn .rw-svg-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.rw-menu-item .rw-svg-icon {
+  width: 16px;
+  height: 16px;
+  color: var(--palette-action-active);
+  flex-shrink: 0;
+}
+
+.rw-menu-item:hover .rw-svg-icon {
+  color: var(--palette-text-primary);
+}
+
+.rw-menu-item[data-active='true'] .rw-svg-icon {
+  color: var(--palette-primary-main);
+}
+
+.rw-shortcut-icon .rw-svg-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.rw-rail-item .rw-svg-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.rw-nav-card-front .rw-svg-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.rw-settings-link .rw-svg-icon {
+  width: 17px;
+  height: 17px;
+}
+
