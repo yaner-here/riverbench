@@ -1203,12 +1203,19 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(raisePoint).not.toBeNull()
       await cdp.clickPoint(raisePoint!.x, raisePoint!.y)
       await sleep(140)
-      const afterHjRaise = await cdp.eval<{ search: string; activePos: string }>(
-        `({ search: window.location.search, activePos: document.querySelector('.rw-rail-node[data-active="true"] strong')?.textContent?.trim() ?? '' })`,
+      const afterHjRaise = await cdp.eval<{ search: string; activePos: string; tableActive: string; turnTick: number }>(
+        `({
+          search: window.location.search,
+          activePos: document.querySelector('.rw-rail-node[data-active="true"] strong')?.textContent?.trim() ?? '',
+          tableActive: document.querySelector('[data-tst="study-poker-table"]')?.getAttribute('data-active-seat') ?? '',
+          turnTick: Number(document.querySelector('[data-tst="study-poker-table"]')?.getAttribute('data-turn-tick') ?? 0),
+        })`,
       )
       expect(afterHjRaise.search).toContain('preflop_actions=F-R')
       expect(afterHjRaise.search).not.toContain('board=')
       expect(afterHjRaise.activePos).toBe('CO')
+      expect(afterHjRaise.tableActive).toBe('CO')
+      expect(afterHjRaise.turnTick).toBeGreaterThanOrEqual(2)
 
       // 3d. Study Flop X-X-...-X loop normalization & Deal Turn runout
       await cdp.navigate(

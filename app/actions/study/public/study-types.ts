@@ -997,17 +997,30 @@ export function buildTableSeatsState(params: {
     return null
   })()
 
+  const postflopOrder = ['SB', 'BB', 'UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN']
+  let resolvedActorPos = spot.actorPos
+  let resolvedVillainPos = spot.villainPos
+  if ((spot.actorPos === 'OOP' || spot.actorPos === 'IP') && pf.activePositions.length >= 2) {
+    const orderedActive = [...pf.activePositions].sort(
+      (a, b) => postflopOrder.indexOf(a) - postflopOrder.indexOf(b),
+    )
+    const oopPos = orderedActive[0]!
+    const ipPos = orderedActive[orderedActive.length - 1]!
+    resolvedActorPos = spot.actorPos === 'OOP' ? oopPos : ipPos
+    resolvedVillainPos = spot.actorPos === 'OOP' ? ipPos : oopPos
+  }
+
   return pf.seats.map((pos) => {
     const isFolded = pf.folded.has(pos) || postflopFoldedPos === pos
     const committedPreflop = pf.committed[pos] ?? 0
     const isPostflop = spot.street !== 'preflop' && parseBoardCards(spot.board).length >= 3
-    const isHero = !isFolded && !closed && spot.actorPos === pos
+    const isHero = !isFolded && !closed && resolvedActorPos === pos
     const isVillain =
       !isHero &&
       !isFolded &&
-      (spot.villainPos === pos ||
+      (resolvedVillainPos === pos ||
         (!pf.closed && pf.lastAggressorPos === pos) ||
-        (pf.activePositions.length === 2 && pf.activePositions.includes(pos) && spot.actorPos !== pos))
+        (pf.activePositions.length === 2 && pf.activePositions.includes(pos) && resolvedActorPos !== pos))
     const remainingBb = isPostflop
       ? spot.stackBb
       : Math.max(0, Number((depthVal - committedPreflop).toFixed(1)))

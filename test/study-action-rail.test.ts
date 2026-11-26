@@ -475,10 +475,27 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(seats6.find((s) => s.pos === 'HJ')).toMatchObject({ isFolded: false, isVillain: true, committedBb: 2.5 })
     expect(seats6.find((s) => s.pos === 'CO')).toMatchObject({ isFolded: false, isHero: true })
 
-    // SSR /solutions renders all 6-max seats on the table
+    // Custom Web Worker CFR OOP/IP maps cleanly to active table seats (never double Villain)
+    const customOopSeats = buildTableSeatsState({
+      spot: {
+        ...spotCo,
+        street: 'flop',
+        board: 'Jd6c2c',
+        preflopActions: 'F-F-R2.5-F-C-F',
+        actorPos: 'OOP',
+        villainPos: 'IP',
+      },
+      playersCount: 6,
+    })
+    expect(customOopSeats.filter((s) => s.isHero).map((s) => s.pos)).toEqual(['SB'])
+    expect(customOopSeats.filter((s) => s.isVillain).map((s) => s.pos)).toEqual(['CO'])
+
+    // SSR /solutions renders StudyPokerTable with all 6-max seats + turn beacon
     const res = await router.fetch(new Request('http://127.0.0.1/solutions?strategy_view=strategy'))
     expect(res.status).toBe(200)
     const html = await res.text()
+    expect(html).toContain('data-tst="study-poker-table"')
+    expect(html).toContain('data-tst="table-turn-beacon"')
     for (const pos of ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB']) {
       expect(html).toContain(`data-tst="table-seat-${pos}"`)
     }

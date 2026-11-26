@@ -36,6 +36,7 @@ import {
   StudyPlanDetailView,
   StudyPlansDashboardView,
 } from './study-subpages.tsx'
+import { StudyPokerTable } from './study-poker-table.tsx'
 import {
   DEFAULT_OFFLINE_SPOT,
   RANKS_DESC,
@@ -54,7 +55,6 @@ import {
   formatBoardCompact,
   getCurrentStreetStatus,
   getDefaultPreflopLineForMode,
-  getTableSeatLayoutCoords,
   inferPlayersCountFromGametype,
   normalizeBrowserSolve,
   normalizeClosedStreetActions,
@@ -1075,7 +1075,6 @@ export const StudyPage = clientEntry(
         playersCount: activePlayersCount,
         closed: currentStreetStatus.closed,
       })
-      const seatCoords = getTableSeatLayoutCoords(tableSeats.length)
       const inspectedHand = hoveredHand ?? chosenHand
       const selectedCell: MatrixCell | undefined = spot.matrix[inspectedHand] ?? spot.matrix[chosenHand]
       const isCellLocked = Boolean(customDraft.locks.some((l) => l.hand === chosenHand))
@@ -2530,68 +2529,12 @@ export const StudyPage = clientEntry(
                 </div>
 
                 {rightTopTab === 'table' ? (
-                  <div
-                    class="rw-felt-box"
-                    data-players={tableSeats.length}
-                    style={{ height: tableSeats.length >= 8 ? '268px' : '242px' }}
-                  >
-                    <div
-                      class="rw-felt-ring"
-                      style={{ inset: tableSeats.length >= 8 ? '40px 64px' : '36px 54px' }}
-                    >
-                      <div class="text-[11px] font-semibold text-text-secondary tabular-nums">
-                        POT {spot.potBb} BB
-                      </div>
-                      <div class="flex gap-1">
-                        {boardCardsList.length > 0 ? (
-                          boardCardsList.map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} />)
-                        ) : (
-                          <span class="text-[11px] text-text-secondary">翻前决策</span>
-                        )}
-                      </div>
-                    </div>
-                    {tableSeats.map((seat, idx) => {
-                      const coords = seatCoords[idx] ?? { x: 50, y: 50 }
-                      return (
-                        <div
-                          key={seat.pos}
-                          data-tst={`table-seat-${seat.pos}`}
-                          data-seat-pos={seat.pos}
-                          data-hero={seat.isHero ? 'true' : 'false'}
-                          data-villain={seat.isVillain ? 'true' : 'false'}
-                          data-folded={seat.isFolded ? 'true' : 'false'}
-                          class="rw-felt-seat flex flex-col items-center leading-tight"
-                          style={{
-                            left: `${coords.x}%`,
-                            top: `${coords.y}%`,
-                            transform: 'translate(-50%, -50%)',
-                            opacity: seat.isFolded ? 0.42 : 1,
-                            borderColor: seat.isHero
-                              ? 'var(--clr-hero)'
-                              : seat.isVillain
-                                ? 'rgba(255, 193, 7, 0.55)'
-                                : 'rgba(255, 255, 255, 0.12)',
-                            zIndex: seat.isHero ? 4 : seat.isVillain ? 3 : 2,
-                          }}
-                        >
-                          <div class="flex items-center gap-1">
-                            <strong class="text-[11px] font-bold text-text-primary">{seat.pos}</strong>
-                            {seat.isHero ? (
-                              <span class="text-[9px] font-semibold text-primary-main">Hero</span>
-                            ) : seat.isVillain ? (
-                              <span class="text-[9px] font-semibold text-[var(--clr-yellow)]">Villain</span>
-                            ) : null}
-                          </div>
-                          <div class="flex items-center gap-1 text-[10px] tabular-nums text-text-secondary">
-                            <span>{seat.isFolded ? 'Fold' : `${seat.remainingBb}bb`}</span>
-                            {!seat.isFolded && seat.committedBb > 0 ? (
-                              <span class="text-primary-main">· {seat.committedBb}</span>
-                            ) : null}
-                          </div>
-                        </div>
-                      )
-                    })}
-                  </div>
+                  <StudyPokerTable
+                    potBb={spot.potBb}
+                    boardCards={boardCardsList}
+                    seats={tableSeats}
+                    transitionKey={`${spot.street}:${spot.preflopActions}:${spot.flopActions}:${spot.turnActions}:${spot.riverActions}:${spot.historySpot}`}
+                  />
                 ) : (
                   <div class="grid grid-cols-2 gap-2">
                     {currentStreetStatus.closed ? (

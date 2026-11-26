@@ -592,6 +592,9 @@
   .min-h-0 {
     min-height: 0px;
   }
+  .min-h-\[26px\] {
+    min-height: 26px;
+  }
   .min-h-\[30px\] {
     min-height: 30px;
   }
@@ -1453,6 +1456,9 @@
   .py-12 {
     padding-block: calc(var(--spacing) * 12);
   }
+  .py-px {
+    padding-block: 1px;
+  }
   .pt-1 {
     padding-top: var(--spacing);
   }
@@ -1703,6 +1709,12 @@
   }
   .text-text-secondary {
     color: var(--color-text-secondary);
+  }
+  .text-text-secondary\/85 {
+    color: var(--color-text-secondary);
+    @supports (color: color-mix(in lab, red, red)) {
+      color: color-mix(in oklab, var(--color-text-secondary) 85%, transparent);
+    }
   }
   .text-warning-main {
     color: var(--color-warning-main);
