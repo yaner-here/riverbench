@@ -21,9 +21,6 @@ export default createController(routes, {
     play(context) {
       return renderPage(context, 'play')
     },
-    spotOfTheWeek(context) {
-      return renderPage(context, 'study', 'spot')
-    },
     insider(context) {
       return renderPage(context, 'user', 'insider')
     },

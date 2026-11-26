@@ -11,15 +11,6 @@ export const routes = route({
     section: get('/:section'),
     nested: get('/:section/:sub'),
   }),
-  studyPlans: route('/study-plans', {
-    index: get('/'),
-    dashboard: get('/dashboard'),
-    plan: get('/plan/:slug'),
-  }),
-  coaching: route('/coaching', {
-    previous: get('/previous'),
-  }),
-  spotOfTheWeek: get('/weekly-practice'),
   insider: get('/insider'),
   subscription: get('/subscription'),
   subscriptionTier: get('/subscription/tier-overview'),

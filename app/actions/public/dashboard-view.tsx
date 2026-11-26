@@ -33,12 +33,12 @@ export const ALL_SHORTCUT_TILES: ReadonlyArray<ShortcutTile> = [
   { id: 'StudyCustomReports', title: '自定义报告', subTitle: '使用AI技术学习所有翻牌', icon: 'reports', page: 'study', sub: 'reports' },
   { id: 'PracticeDrills', title: '练习预设', subTitle: '管理练习预设', icon: 'drills', page: 'practice', sub: 'drills' },
   { id: 'external_HelpCenter', title: '帮助中心', subTitle: 'River Workbench 使用指南与技巧', icon: 'help', page: 'study', sub: 'guide' },
-  { id: 'Coaching', title: '教练课', subTitle: '线下职业选手教学', icon: 'coaching', page: 'study', sub: 'coaching' },
+  { id: 'Coaching', title: '学习策略', subTitle: '浏览策略矩阵与决策树', icon: 'coaching', page: 'study', sub: 'study' },
   { id: 'external_Deals', title: '工具箱', subTitle: 'Equity & ICM 计算工具', icon: 'deals', page: 'tools', badge: '新的' },
   // 9 Extra Optional Tiles (dashboard-settings-available:*)
   { id: 'StudySolLibSolutions', title: '翻后求解库', subTitle: '浏览预计算 Cash/MTT 解算库', icon: 'study', page: 'study', sub: 'strategy' },
   { id: 'StudyReports', title: '聚合报告', subTitle: '研究全部 1,755 翻牌面频率', icon: 'reports', page: 'study', sub: 'reports' },
-  { id: 'StudyPlansDashboard', title: '学习方案', subTitle: '结构化 GTO 进阶课程路径', icon: 'plans', page: 'study', sub: 'plans' },
+  { id: 'StudyPlansDashboard', title: '研究指南', subTitle: '查看策略矩阵与训练指南', icon: 'plans', page: 'study', sub: 'guide' },
   { id: 'PracticeHands', title: '对局', subTitle: '按位置与失误级别复盘单局与 Turn', icon: 'hands', page: 'practice', sub: 'hands' },
   { id: 'PracticeSessions', title: '对局集', subTitle: '回顾每次训练对局集与 EV 损失', icon: 'sessions', page: 'practice', sub: 'sessions' },
   { id: 'PracticeStats', title: '练习统计', subTitle: '追踪长期 GTO 分数与底池分布', icon: 'stats', page: 'practice', sub: 'stats' },
@@ -605,7 +605,7 @@ export const DashboardView = clientEntry(
                   {slice.map((item) => (
                     <a
                       key={item.title}
-                      href={routeHref('study', 'coaching')}
+                      href={routeHref('study', 'study')}
                       class="rw-feed-card"
                     >
                       <img src={item.img} alt={item.title} class="rw-feed-thumb" />
@@ -642,11 +642,11 @@ export const DashboardView = clientEntry(
                   <a href={routeHref('tools')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
                     Poker Math / Tools
                   </a>
-                  <a href={routeHref('study', 'coaching')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
-                    加入 Discord
+                  <a href={routeHref('study', 'study')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
+                    策略浏览器
                   </a>
-                  <a href={routeHref('study', 'plans')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
-                    帮助中心 / Plans
+                  <a href={routeHref('study', 'reports')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
+                    聚合报告
                   </a>
                 </div>
                 <div class="text-[11px] text-text-secondary">Follow us · YouTube · X · Instagram · Twitch · Bilibili</div>

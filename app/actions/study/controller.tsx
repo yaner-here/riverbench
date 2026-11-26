@@ -10,9 +10,6 @@ export const studySections = new Set([
   'breakdown',
   'reports',
   'custom',
-  'plans',
-  'coaching',
-  'spot',
   'plo',
   'guide',
 ])

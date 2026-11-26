@@ -42,7 +42,7 @@ test('Remix SSR renders River Workbench Dashboard shortcuts and telemetry cards'
     ['practice', 'range'],
     ['analyze', 'hands'],
     ['practice', 'drills'],
-    ['study', 'coaching'],
+    ['study', 'reports'],
   ] as const) {
     expect(html).toContain('href="' + routeHref(page, sub) + '"')
   }
@@ -95,9 +95,9 @@ test('each mega-menu disclosure button exposes accessibility attributes', async 
   }
 })
 
-test('all 6 under-development sections render the frosted WIP overlay text', async () => {
+test('under-development sections render the frosted WIP overlay text', async () => {
   const { router } = await import('../app/router.ts')
-  for (const path of ['/', '/play', '/coaching/previous', '/weekly-practice', '/user/subscription']) {
+  for (const path of ['/', '/user/subscription']) {
     const res = await router.fetch(new Request('http://127.0.0.1' + path))
     expect(res.status).toBe(200)
     const html = await res.text()

@@ -8,9 +8,6 @@ export type StudyTab =
   | 'breakdown'
   | 'reports'
   | 'custom'
-  | 'plans'
-  | 'coaching'
-  | 'spot'
   | 'plo'
 
 export type GameVariant = 'nlholdem' | 'plo4' | 'plo5'
@@ -1281,9 +1278,6 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
 
   let tab: StudyTab = 'strategy'
   if (subpage === 'plo') tab = 'plo'
-  else if (subpage === 'plans' || subpage?.startsWith('plan:')) tab = 'plans'
-  else if (subpage === 'coaching') tab = 'coaching'
-  else if (subpage === 'spot') tab = 'spot'
   else if (subpage === 'custom' || solType === 'custom' || openCreateDialog) tab = 'custom'
   else if (subpage === 'reports' || strategy_view === 'reports') tab = 'reports'
   else if (subpage === 'ranges' || strategy_view === 'ranges') tab = 'ranges'

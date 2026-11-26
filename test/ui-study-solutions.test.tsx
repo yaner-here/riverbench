@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter, router } from '../app/router.ts'
-import { DEFAULT_GAME_MODES, STUDY_PLANS, getStudyPlanBySlug } from '../app/actions/study/public/study-gmf.ts'
+import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
 import {
   DEFAULT_OFFLINE_SPOT,
   buildActionRailNodes,
@@ -21,8 +21,8 @@ import {
   parseStudySearchParams,
 } from '../app/actions/study/public/study-types.ts'
 
-describe('Study Solution Browser, GMF, Reports, PLO, Plans, Coaching & WEEKLY_PRACTICE UI', () => {
-  test('SSR renders /solutions, /solutions/plo, /study-plans/*, /coaching/previous, /weekly-practice and /play cleanly', async () => {
+describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
+  test('SSR renders /solutions, /solutions/plo and /play cleanly while removed sections return 404', async () => {
     const routesToCheck: Array<[string, string[]]> = [
       [
         '/solutions?strategy_view=strategy',
@@ -51,42 +51,6 @@ describe('Study Solution Browser, GMF, Reports, PLO, Plans, Coaching & WEEKLY_PR
       ],
       ['/solutions?strategy_view=reports', ['报告：翻牌聚合分析', '全部翻牌', '子集 25', '彩虹面']],
       ['/solutions/plo', ['PLO4', 'PLO5', 'PLO4Cash6m500zSimpleAI', 'AAxx (Double Suited)']],
-      [
-        '/study-plans/dashboard',
-        [
-          '现金桌范围练习',
-          'MTT Fundamentals',
-          'PKO Study Plan',
-          'Spin &amp; Go Study Plan',
-          '/study-plans/plan/cash_range_practice',
-          '/svg/icon-study.svg',
-        ],
-      ],
-      [
-        '/study-plans/plan/cash_range_practice',
-        ['现金桌范围练习', '返回学习计划总览', '阅读翻前范围矩阵'],
-      ],
-      ['/study-plans/plan/pko_study_plan', ['PKO Study Plan', 'Converting Bounties into Starting-Stack BB']],
-      [
-        '/coaching/previous',
-        [
-          'data-tst="coaching-featured-player"',
-          'data-tst="coaching-filter-bar"',
-          'data-tst="coaching-coaches-marquee"',
-          '复盘一个本地范围',
-          '/svg/icon-study.svg',
-        ],
-      ],
-      [
-        '/weekly-practice',
-        [
-          '从按钮位练习首次行动',
-          'data-tst="weekly-practice-tasks"',
-          'data-tst="weekly-practice-task-study-link"',
-          'data-tst="weekly-practice-task-drill-link"',
-          '/svg/art/banner-weekly-practice-spot.svg',
-        ],
-      ],
       ['/play', ['本地扑克练习', '进入 GTO 训练器', '打开手牌复盘']],
     ]
 
@@ -97,6 +61,11 @@ describe('Study Solution Browser, GMF, Reports, PLO, Plans, Coaching & WEEKLY_PR
       for (const tok of tokens) {
         expect(html).toContain(tok)
       }
+    }
+
+    for (const removed of ['/study/plans', '/study/coaching', '/study/spot', '/coaching/previous', '/weekly-practice', '/study-plans/dashboard']) {
+      const res = await router.fetch(new Request(`http://127.0.0.1${removed}`))
+      expect({ removed, status: res.status }).toEqual({ removed, status: 404 })
     }
   })
 
@@ -211,12 +180,6 @@ describe('Study Solution Browser, GMF, Reports, PLO, Plans, Coaching & WEEKLY_PR
     expect(normalized.street).toBe('turn')
     expect(normalized.matrix.AA?.locked).toBe(true)
     expect(normalized.matrix.AA?.probs.B33).toBeCloseTo(1, 3)
-  })
-
-  test('Study Plans slugs resolve cleanly', () => {
-    expect(STUDY_PLANS).toHaveLength(4)
-    expect(getStudyPlanBySlug('mtt_fundamentals').title).toBe('MTT Fundamentals')
-    expect(getStudyPlanBySlug('spin_and_go_study_plan').steps).toBe(23)
   })
 
   test('queries real 14MB GTO library via versionless solutions/game-modes endpoints and isolates saved spots CRUD', async () => {

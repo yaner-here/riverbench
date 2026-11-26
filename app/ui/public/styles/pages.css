@@ -293,8 +293,6 @@
 .rw-dash-grid > *,
 .rw-trainer-shell > *,
 .rw-settings-shell > *,
-.rw-plan-card > *,
-.rw-coaching-grid > *,
 .rw-practice-hub-grid > * {
   min-width: 0;
 }
@@ -757,7 +755,7 @@
 
 }
 
-/* Study Plans / Coaching / Weekly Practice */
+/* Study Container */
 .rw-study-container {
   max-width: 1220px;
   width: 100%;
@@ -766,43 +764,6 @@
   display: flex;
   flex-direction: column;
   gap: 20px;
-}
-
-.rw-plan-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 260px;
-  gap: 20px;
-  padding: 24px;
-  border-radius: 14px;
-  background: var(--palette-paper-elevation1);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  align-items: center;
-}
-
-.rw-coaching-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 14px;
-}
-
-.rw-coach-card {
-  border-radius: 10px;
-  background: var(--palette-paper-elevation2);
-  border: 1px solid rgba(255, 255, 255, 0.06);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-}
-
-.rw-coach-card:nth-child(n + 5) {
-  content-visibility: auto;
-  contain-intrinsic-size: auto none auto 240px;
-}
-
-.rw-coach-card img {
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  object-fit: cover;
 }
 
 /* ==================== PRACTICE WORKSPACE (/practice/*) ==================== */
@@ -1015,10 +976,6 @@
     border-top: 1px solid rgba(255, 255, 255, 0.06);
   }
 
-  .rw-coaching-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .rw-shortcuts-grid,
   .rw-practice-hub-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1032,9 +989,7 @@
 
   .rw-shortcuts-grid,
   .rw-practice-hub-grid,
-  .rw-coaching-grid,
-  .rw-kpi-row,
-  .rw-plan-card {
+  .rw-kpi-row {
     grid-template-columns: minmax(0, 1fr);
   }
 

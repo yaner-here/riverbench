@@ -1,6 +1,6 @@
 /**
  * Remix 3 client entry for River Workbench Study Solution Browser, Custom AI CFR,
- * Aggregated Flop Reports, PLO, Study Plans, Coaching Archive, and Weekly Practice.
+ * Aggregated Flop Reports, and PLO.
  *
  * Uses read-only precomputed /game-modes/, /solutions/spot-solution/,
  * /solutions/aggregated-reports/, /solutions/saved-spots/
@@ -30,13 +30,7 @@ import {
   GMF_PREFLOP_STYLES,
   GMF_STAKES,
 } from './study-gmf.ts'
-import {
-  CoachingView,
-  PloStudyView,
-  SpotOfTheWeekView,
-  StudyPlanDetailView,
-  StudyPlansDashboardView,
-} from './study-subpages.tsx'
+import { PloStudyView } from './study-subpages.tsx'
 import { StudyPokerTable } from './study-poker-table.tsx'
 import {
   DEFAULT_OFFLINE_SPOT,
@@ -513,7 +507,7 @@ export const StudyPage = clientEntry(
 
     const syncBrowserUrl = (tabToWrite: StudyTab) => {
       if (typeof window === 'undefined') return
-      if (tabToWrite === 'plans' || tabToWrite === 'coaching' || tabToWrite === 'spot' || tabToWrite === 'plo') return
+      if (tabToWrite === 'plo') return
       const qs = buildStudyQueryString({
         tab: tabToWrite,
         gametype,
@@ -970,7 +964,7 @@ export const StudyPage = clientEntry(
       }
 
       const sub = handle.props.subpage ?? ''
-      if (!sub.startsWith('plan:') && sub !== 'plans' && sub !== 'coaching' && sub !== 'spot' && sub !== 'plo') {
+      if (sub !== 'plo') {
         void loadGameModesAndSaved()
         if (activeTab === 'custom' && !initStreetStatus.closed) {
           void runCfrForSpot(undefined, { reason: 'Custom AI Web Worker 初始化计算中…' })
@@ -1036,10 +1030,8 @@ export const StudyPage = clientEntry(
       window.addEventListener('storage', onStorage, { signal: handle.signal })
     })
 
-    const currentSection = (): StudyTab | `plan:${string}` => {
+    const currentSection = (): StudyTab => {
       const sub = handle.props.subpage ?? ''
-      if (sub.startsWith('plan:')) return sub as `plan:${string}`
-      if (sub === 'plans' || sub === 'coaching' || sub === 'spot') return sub
       if (sub === 'plo') {
         if (initializedBrowser && variant === 'nlholdem') return activeTab
         return 'plo'
@@ -1484,10 +1476,6 @@ export const StudyPage = clientEntry(
     return () => {
       const view = currentSection()
 
-      if (typeof view === 'string' && view.startsWith('plan:')) return <StudyPlanDetailView slug={view.slice(5)} />
-      if (view === 'plans') return <StudyPlansDashboardView />
-      if (view === 'coaching') return <CoachingView />
-      if (view === 'spot') return <SpotOfTheWeekView />
       if (view === 'plo') {
         return (
           <PloStudyView

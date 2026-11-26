@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { jsx } from 'remix/component/jsx-runtime'
 import { renderToStream } from 'remix/component/server'
 
-import { COACHING_SESSIONS, WEEKLY_PRACTICE_ARCHIVE, STUDY_PLANS } from '../app/actions/study/public/study-gmf.ts'
 import { router } from '../app/router.ts'
 import {
   CardMini,
@@ -94,18 +93,13 @@ describe('Individual @tabler/icons SVGs & original SVG art assets', () => {
     }
   })
 
-  test('every art SVG referenced in dashboard-view.tsx and study-gmf.ts exists and serves 200 image/svg+xml', async () => {
+  test('every art SVG referenced in dashboard-view.tsx exists and serves 200 image/svg+xml', async () => {
     const dashboardSrc = readFileSync(join(ROOT_DIR, 'app/actions/public/dashboard-view.tsx'), 'utf8')
     const dashboardArtRefs = [...dashboardSrc.matchAll(/\/svg\/art\/[a-z0-9-]+\.svg/g)].map((m) => m[0])
     expect(dashboardArtRefs.length).toBeGreaterThanOrEqual(15)
 
-    const studyArtRefs = [
-      ...STUDY_PLANS.map((p) => p.img),
-      ...COACHING_SESSIONS.map((c) => c.img),
-      ...WEEKLY_PRACTICE_ARCHIVE.map((s) => s.img),
-    ]
-    const allRefs = Array.from(new Set([...dashboardArtRefs, ...studyArtRefs]))
-    expect(allRefs.length).toBeGreaterThanOrEqual(27)
+    const allRefs = Array.from(new Set(dashboardArtRefs))
+    expect(allRefs.length).toBeGreaterThanOrEqual(15)
 
     for (const urlPath of allRefs) {
       expect(urlPath.startsWith('/svg/art/')).toBe(true)

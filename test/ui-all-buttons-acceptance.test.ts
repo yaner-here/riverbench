@@ -918,9 +918,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         '/play',
         '/study/study',
         '/study/reports',
-        '/study/plans',
-        '/coaching/previous',
-        '/weekly-practice',
         '/solutions/plo',
         '/practice/play',
         '/practice/trainer',
@@ -1269,8 +1266,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         expect(delta).toBeLessThanOrEqual(1.5)
       }
 
-      // 4. Study Reports, Plans, Coaching, WEEKLY_PRACTICE, PLO
-      for (const route of ['/study/reports', '/study/plans', '/coaching/previous', '/weekly-practice', '/solutions/plo']) {
+      // 4. Study Reports & PLO
+      for (const route of ['/study/reports', '/solutions/plo']) {
         await verifyRouteBothViewports(cdp, route)
         await sweepVisibleButtons(cdp, { skipTsts: ['tab_custom', 'hsboard_btn_prefill_ai'] })
       }

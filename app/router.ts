@@ -7,12 +7,10 @@ import { createRouter, type Middleware, type RouterContext } from 'remix/router'
 
 import analyzeController from './actions/analyze/controller.tsx'
 import apiController from './actions/api/controller.ts'
-import coachingController from './actions/coaching/controller.tsx'
 import rootController from './actions/controller.tsx'
 import workbenchApiController from './actions/workbench-api/controller.ts'
 import practiceController from './actions/practice/controller.tsx'
 import solutionsController from './actions/solutions/controller.tsx'
-import studyPlansController from './actions/study-plans/controller.tsx'
 import studyController from './actions/study/controller.tsx'
 import toolsController from './actions/tools/controller.tsx'
 import userController from './actions/user/controller.tsx'
@@ -103,8 +101,6 @@ export function createAppRouter(options: AppRouterOptions = {}) {
   instance.map(routes, rootController)
   instance.map(routes.study, studyController)
   instance.map(routes.solutions, solutionsController)
-  instance.map(routes.studyPlans, studyPlansController)
-  instance.map(routes.coaching, coachingController)
   instance.map(routes.practice, practiceController)
   instance.map(routes.analyze, analyzeController)
   instance.map(routes.user, userController)

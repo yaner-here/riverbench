@@ -31,11 +31,11 @@ export const guides = {
         title: '把一个发现变成练习',
         steps: [
           '在矩阵按「练此节点」把当前局面送入训练；不受支持的解不会显示为可练题目。',
-          '可在「研究计划」记下待复盘问题，或从本周局面进入同一牌面继续研究。',
+          '也可在聚合报告查看翻牌面整体频率，并跳转至训练器反复演练。',
         ],
         links: [
-          ['打开研究计划', routes.study.section.href({ section: 'plans' })],
-          ['看看本周局面', routes.study.section.href({ section: 'spot' })],
+          ['打开训练器', routes.practice.section.href({ section: 'trainer' })],
+          ['打开聚合报告', routes.study.section.href({ section: 'reports' })],
         ],
       },
     ],

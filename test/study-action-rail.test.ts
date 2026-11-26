@@ -545,22 +545,13 @@ describe('Study Action Rail & Street Closure Progression', () => {
     }
   })
 
-  test('H15/H16/M17: Study Plan preflop links stay preflop, Turn/River rails emit cumulative historySpot, and SB vs BB OOP/IP order is accurate', async () => {
-    const { STUDY_PLANS, WEEKLY_PRACTICE_ARCHIVE } = await import('../app/actions/study/public/study-gmf.ts')
-    for (const plan of STUDY_PLANS) {
-      for (const lesson of plan.lessons) {
-        if (!lesson.studyQuery) continue
-        const parsed = parseStudySearchParams(`?${lesson.studyQuery}`)
-        if (lesson.studyQuery.includes('board=')) {
-          const hasBoardCards = /board=[2-9TJQKA]/i.test(lesson.studyQuery)
-          expect(parsed.board.length > 0).toBe(hasBoardCards)
-        } else {
-          expect(parsed.board).toBe('')
-        }
-      }
-    }
-    const weeklyPracticePreflop = parseStudySearchParams(`?${WEEKLY_PRACTICE_ARCHIVE[0]!.studyQuery}`)
-    expect(weeklyPracticePreflop.board).toBe('')
+  test('H15/H16/M17: Preflop links stay preflop, Turn/River rails emit cumulative historySpot, and SB vs BB OOP/IP order is accurate', async () => {
+    const pfRoot = parseStudySearchParams('?gametype=Cash6mGeneral_6mNL50R50&depth=100&history_spot=0&strategy_view=strategy')
+    expect(pfRoot.board).toBe('')
+    const pfLimp = parseStudySearchParams(
+      '?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-F-C&history_spot=5&board=&strategy_view=strategy',
+    )
+    expect(pfLimp.board).toBe('')
 
     // Turn & River rail nodes carry cumulative historySpot offsets matching DB
     const riverRail = buildActionRailNodes(
