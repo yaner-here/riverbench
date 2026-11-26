@@ -1457,6 +1457,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       )
       if (hasReplay) {
         await cdp.clickSelector('[data-tst^="hands-table-row-replay-button-"]')
+        const feltHeight = await cdp.eval<number>(
+          `document.querySelector('dialog.rw-drawer[open] .rw-felt-box')?.getBoundingClientRect().height ?? 0`,
+        )
+        expect(feltHeight).toBeGreaterThanOrEqual(260)
         await sweepVisibleButtons(cdp, { skipTsts: ['hands-csv-export-btn'] })
       } else {
         await sweepVisibleButtons(cdp, { skipTsts: ['hands-csv-export-btn'] })

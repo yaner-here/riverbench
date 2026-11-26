@@ -171,7 +171,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
             </div>
 
             {/* Felt Table Visual */}
-            <div class="rw-felt-box">
+            <div class="rw-felt-box shrink-0">
               <div class="rw-felt-ring">
                 <div class="text-[11px] font-semibold text-text-secondary tabular-nums">
                   {currentStep ? STREET_LABELS[currentStep.street] ?? currentStep.street : '总览'} · POT{' '}
@@ -343,7 +343,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
             </div>
 
             {/* Full Recorded Action Timeline */}
-            <div class="flex flex-col gap-1.5 rounded-lg border border-white/10 bg-paper-elevation1 p-3">
+            <div class="flex shrink-0 flex-col gap-1.5 rounded-lg border border-white/10 bg-paper-elevation1 p-3">
               <div class="text-[12px] font-semibold text-text-secondary">实录行动时间线</div>
               <div class="flex max-h-40 flex-col gap-1 overflow-y-auto text-[12px]">
                 {steps.map((s, idx) => (

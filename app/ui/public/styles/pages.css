@@ -378,6 +378,7 @@
 .rw-felt-box {
   position: relative;
   height: 292px;
+  flex-shrink: 0;
   border-radius: 14px;
   background:
     radial-gradient(ellipse at 50% 45%, rgba(28, 72, 58, 0.55) 0%, rgba(14, 24, 22, 0.92) 66%, #09090c 100%);
