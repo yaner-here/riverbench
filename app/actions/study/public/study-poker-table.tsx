@@ -49,17 +49,11 @@ export function getTableRailPerimeterU(
   return Math.round(((s / total) * 1000 + 1000) % 1000)
 }
 
-function buildStadiumPath(width: number, height: number): string {
-  const r = Math.max(12, Math.min(width, height) / 2 - 2)
-  const x0 = Number((r + 2).toFixed(1))
-  const x1 = Number(Math.max(x0, width - r - 2).toFixed(1))
-  const yTop = 2
-  const yBot = Number((height - 2).toFixed(1))
-  const rFixed = Number(r.toFixed(1))
-  return `M ${x0} ${yTop} L ${x1} ${yTop} A ${rFixed} ${rFixed} 0 0 1 ${x1} ${yBot} L ${x0} ${yBot} A ${rFixed} ${rFixed} 0 0 1 ${x0} ${yTop} Z`
+function getSeatAngleDeg(xPct: number, yPct: number, boxW: number, boxH: number): number {
+  const dx = ((xPct - 50) / 100) * boxW
+  const dy = ((yPct - 50) / 100) * boxH
+  return Math.round(((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360)
 }
-
-let railMaskSeq = 0
 
 export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
   let prevTurnKey = ''
@@ -67,18 +61,20 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
   let turnArrivalTick = 0
   let railInitialized = false
   let targetRailU = 150
+  let targetAngleDeg = 0
   let railDir: 1 | -1 = 1
+  let boxW = 468
+  let boxH = 248
   let ringW = 360
   let ringH = 176
-  let ringEl: HTMLElement | undefined
-  let ringObserver: ResizeObserver | undefined
-  const maskId = `rw-rail-mask-${++railMaskSeq}`
+  let boxEl: HTMLElement | undefined
+  let boxObserver: ResizeObserver | undefined
 
   handle.signal.addEventListener(
     'abort',
     () => {
-      ringObserver?.disconnect()
-      ringObserver = undefined
+      boxObserver?.disconnect()
+      boxObserver = undefined
     },
     { once: true },
   )
@@ -89,6 +85,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
     const activeIdx = seats.findIndex((s) => s.isHero)
     const activeSeat = activeIdx >= 0 ? seats[activeIdx] : undefined
     const activeCoords = activeIdx >= 0 ? seatCoords[activeIdx] : undefined
+    const nominalBoxH = seats.length >= 8 ? 272 : 248
 
     const currentTurnKey = `${activeSeat?.pos ?? ''}|${transitionKey}`
     if (activeSeat && currentTurnKey !== prevTurnKey) {
@@ -99,8 +96,10 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
 
     if (activeCoords) {
       const targetMod = getTableRailPerimeterU(activeCoords.x, activeCoords.y, ringW, ringH)
+      const nextAngleMod = getSeatAngleDeg(activeCoords.x, activeCoords.y, boxW, boxH || nominalBoxH)
       if (!railInitialized) {
         targetRailU = targetMod
+        targetAngleDeg = nextAngleMod
         railInitialized = true
       } else {
         const curMod = ((targetRailU % 1000) + 1000) % 1000
@@ -112,13 +111,19 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
           railDir = delta > 0 ? 1 : -1
           targetRailU += delta
         }
+
+        const curAngleMod = ((targetAngleDeg % 360) + 360) % 360
+        let angleDelta = nextAngleMod - curAngleMod
+        if (angleDelta > 180) angleDelta -= 360
+        if (angleDelta < -180) angleDelta += 360
+        if (angleDelta !== 0) targetAngleDeg += angleDelta
       }
     }
 
-    const railPath = buildStadiumPath(ringW, ringH)
-    const auraOffset = -(targetRailU - 105)
-    const bodyOffset = railDir > 0 ? -(targetRailU - 82) : -(targetRailU - 33)
-    const headOffset = railDir > 0 ? -(targetRailU - 29) : -(targetRailU - 5)
+    const activeBoxW = boxW || 468
+    const activeBoxH = boxH || nominalBoxH
+    const beaconX = ((activeCoords?.x ?? 50) / 100) * activeBoxW
+    const beaconY = ((activeCoords?.y ?? 50) / 100) * activeBoxH
 
     return (
       <div
@@ -128,97 +133,59 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
         data-active-seat={activeSeat?.pos ?? ''}
         data-turn-tick={turnArrivalTick}
         data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
-        style={{ height: seats.length >= 8 ? '272px' : '248px' }}
+        style={{ height: `${nominalBoxH}px` }}
+        mix={ref((el) => {
+          if (!el || el === boxEl) return
+          boxEl = el
+          const syncSize = () => {
+            const bw = Math.round(el.clientWidth)
+            const bh = Math.round(el.clientHeight)
+            const padX = seats.length >= 8 ? 64 : 54
+            const padY = seats.length >= 8 ? 40 : 36
+            const rw = Math.max(120, bw - padX * 2 + 10)
+            const rh = Math.max(80, bh - padY * 2 + 10)
+            if (bw > 80 && (bw !== boxW || bh !== boxH || rw !== ringW || rh !== ringH)) {
+              boxW = bw
+              boxH = bh
+              ringW = rw
+              ringH = rh
+              void handle.update()
+            }
+          }
+          syncSize()
+          if (typeof ResizeObserver !== 'undefined') {
+            boxObserver?.disconnect()
+            boxObserver = new ResizeObserver(syncSize)
+            boxObserver.observe(el)
+          }
+        })}
       >
         <div
           class="rw-felt-ring"
           style={{ inset: seats.length >= 8 ? '40px 64px' : '36px 54px' }}
-          mix={ref((el) => {
-            if (!el || el === ringEl) return
-            ringEl = el
-            const syncSize = () => {
-              const nextW = Math.round(el.clientWidth + 10)
-              const nextH = Math.round(el.clientHeight + 10)
-              if (nextW > 40 && nextH > 40 && (nextW !== ringW || nextH !== ringH)) {
-                ringW = nextW
-                ringH = nextH
-                void handle.update()
-              }
-            }
-            syncSize()
-            if (typeof ResizeObserver !== 'undefined') {
-              ringObserver?.disconnect()
-              ringObserver = new ResizeObserver(syncSize)
-              ringObserver.observe(el)
-            }
-          })}
         >
-          {/* Pure CSS @keyframes flowing light ribbon + CSS transition on turn switch */}
-          <svg
-            key="rail-ribbon-svg"
+          {/* Pure GPU-compositor CSS @keyframes flowing light ribbon + transform transition */}
+          <div
+            key="rail-ribbon-shell"
             data-tst="table-turn-rail"
             data-rail-u={((targetRailU % 1000) + 1000) % 1000}
             data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
-            class="rw-table-rail-svg"
-            viewBox={`-5 -5 ${ringW + 10} ${ringH + 10}`}
-            preserveAspectRatio="none"
+            class="rw-table-rail-shell"
             aria-hidden="true"
             style={{ opacity: activeCoords ? 1 : 0 }}
           >
-            <defs>
-              <mask id={maskId}>
-                <path
-                  key="rail-mask-arc"
-                  d={railPath}
-                  pathLength={1000}
-                  class="rw-rail-mask-arc"
-                  style={{ strokeDashoffset: `${auraOffset}px` }}
-                />
-              </mask>
-            </defs>
-            <path
-              key="rail-track"
-              d={railPath}
-              pathLength={1000}
-              class="rw-rail-base"
-            />
-            <path
-              key="rail-aura-outer"
-              d={railPath}
-              pathLength={1000}
-              class="rw-rail-aura-outer"
-              style={{ strokeDashoffset: `${auraOffset}px` }}
-            />
-            <path
-              key="rail-aura"
-              d={railPath}
-              pathLength={1000}
-              class="rw-rail-aura"
-              style={{ strokeDashoffset: `${auraOffset}px` }}
-            />
-            <path
-              key="rail-body"
-              d={railPath}
-              pathLength={1000}
-              class="rw-rail-body"
-              style={{ strokeDashoffset: `${bodyOffset}px` }}
-            />
-            <path
-              key="rail-flow"
-              d={railPath}
-              pathLength={1000}
-              class="rw-rail-flow"
-              data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
-              mask={`url(#${maskId})`}
-            />
-            <path
-              key="rail-head"
-              d={railPath}
-              pathLength={1000}
-              class="rw-rail-head"
-              style={{ strokeDashoffset: `${headOffset}px` }}
-            />
-          </svg>
+            <div
+              key="rail-sector-arc"
+              class="rw-rail-sector-arc"
+              style={{ transform: `rotate(${targetAngleDeg}deg)` }}
+            >
+              <div
+                key="rail-flow-ring"
+                class="rw-rail-flow-ring"
+                data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
+              />
+            </div>
+          </div>
 
           <div class="rw-felt-pot-pill tabular-nums">
             <span class="rw-pot-chip" aria-hidden="true" />
@@ -233,7 +200,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
           </div>
         </div>
 
-        {/* Smoothly gliding ambient turn spotlight orbiting to the newly active player */}
+        {/* GPU compositor transform-gliding ambient turn spotlight */}
         <div
           key="turn-beacon"
           data-tst="table-turn-beacon"
@@ -241,8 +208,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
           class="rw-turn-beacon"
           data-active={activeCoords ? 'true' : 'false'}
           style={{
-            left: `${activeCoords?.x ?? 50}%`,
-            top: `${activeCoords?.y ?? 50}%`,
+            transform: `translate3d(${(beaconX - 63).toFixed(1)}px, ${(beaconY - 37).toFixed(1)}px, 0)`,
             opacity: activeCoords ? 1 : 0,
           }}
         />

@@ -409,9 +409,9 @@ export const StudyPage = clientEntry(
     let cachedSeats: ReturnType<typeof buildTableSeatsState> = []
 
     const flushStatusDom = () => {
-      const visible = Boolean(statusMessage || solvingCfr || loadingSpot)
-      if (cfrStatusWrapEl) cfrStatusWrapEl.style.display = visible ? 'flex' : 'none'
-      if (cfrStatusTextEl) cfrStatusTextEl.textContent = statusMessage
+      if (cfrStatusTextEl) {
+        cfrStatusTextEl.textContent = statusMessage || (spot.solvedInBrowser ? 'Web Worker CFR 已完成' : 'GTO 策略视图已就绪')
+      }
       if (cfrProgressWrapEl) cfrProgressWrapEl.style.display = solvingCfr ? 'flex' : 'none'
       if (cfrCancelBtnEl) {
         cfrCancelBtnEl.style.display = solvingCfr ? 'inline-flex' : 'none'
@@ -422,6 +422,15 @@ export const StudyPage = clientEntry(
       if (cfrSolveBtnLabelEl) {
         cfrSolveBtnLabelEl.textContent = solvingCfr ? `求解中 ${solveProgress}% · 重新解算` : '运行浏览器 CFR 解算'
       }
+    }
+
+    const spotCache = new Map<string, SpotSolutionModel>()
+    const cacheSpot = (key: string, val: SpotSolutionModel) => {
+      if (spotCache.size >= 64) {
+        const oldest = spotCache.keys().next().value
+        if (oldest !== undefined) spotCache.delete(oldest)
+      }
+      spotCache.set(key, val)
     }
 
     const flushCfrProgressDom = (pct: number) => {
@@ -464,24 +473,20 @@ export const StudyPage = clientEntry(
       }
     }
 
-    let railLoadTimer: ReturnType<typeof setTimeout> | undefined
+    let railLoadSeq = 0
     const scheduleAsyncRailLoad = () => {
-      if (railLoadTimer) clearTimeout(railLoadTimer)
-      railLoadTimer = setTimeout(() => {
-        railLoadTimer = undefined
-        if (handle.signal.aborted) return
+      const seq = ++railLoadSeq
+      queueMicrotask(() => {
+        if (handle.signal.aborted || seq !== railLoadSeq) return
         syncBrowserUrl(activeTab)
         void loadSpotSolution()
-      }, 0)
+      })
     }
 
     handle.signal.addEventListener(
       'abort',
       () => {
-        if (railLoadTimer) {
-          clearTimeout(railLoadTimer)
-          railLoadTimer = undefined
-        }
+        ++railLoadSeq
         hoverStore.dispose()
         cancelActiveCfr()
       },
@@ -707,6 +712,24 @@ export const StudyPage = clientEntry(
 
       cancelActiveCfr()
       const seq = ++requestSeq
+      const locksKey = customDraft.locks.length
+        ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
+        : ''
+      const cacheKey = `${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}`
+      const cached = spotCache.get(cacheKey)
+      if (cached) {
+        spot = cached
+        loadingSpot = false
+        statusMessage = cached.exactPrecomputed
+          ? `预计算 GTO 库 · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
+          : boardCards.length === 0
+            ? `翻前推演 · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
+            : `Web Worker CFR · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
+        flushStatusDom()
+        void handle.update()
+        return
+      }
+
       loadingSpot = true
       statusMessage = '正在查询预计算 GTO 决策库…'
       flushStatusDom()
@@ -740,6 +763,7 @@ export const StudyPage = clientEntry(
 
         if (precomputedUsable) {
           spot = normalizeSpotSolution(data.spot)
+          cacheSpot(cacheKey, spot)
           const derivedFacing = deriveFacingBetFromSpot(spot)
           customDraft = {
             ...customDraft,
@@ -764,6 +788,7 @@ export const StudyPage = clientEntry(
             historySpot,
             playersCount: activePlayers,
           })
+          cacheSpot(cacheKey, spot)
           statusMessage = `翻前推演 · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
           void handle.update()
           return
@@ -1534,10 +1559,13 @@ export const StudyPage = clientEntry(
       const tableSeats = cachedSeats
       if (cachedGradSpot !== spot) {
         const nextGrads: Record<string, string> = {}
+        const noActions = spot.actions.length === 0
         for (const h of grid) {
           const c = spot.matrix[h]
           if (c && c.reach > 0.005) {
-            nextGrads[h] = buildMatrixGradient(c.probs, spot.actions)
+            nextGrads[h] = noActions
+              ? `linear-gradient(90deg, var(--clr-hero) ${(c.reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(c.reach * 100).toFixed(1)}%)`
+              : buildMatrixGradient(c.probs, spot.actions)
           }
         }
         cachedGradients = nextGrads
@@ -2081,13 +2109,12 @@ export const StudyPage = clientEntry(
             ) : null}
           </div>
 
-          {/* Status & Progress Bar (always mounted, updated directly via DOM refs to avoid click re-renders) */}
+          {/* Status & Progress Bar (always mounted with fixed flex height to eliminate workspace LayoutShift) */}
           <div
             mix={ref((el) => {
               cfrStatusWrapEl = el
             })}
-            class="items-center justify-between gap-3 border-b border-white/10 bg-paper-elevation1 px-3.5 py-1.5 text-[11px]"
-            style={{ display: statusMessage || solvingCfr || loadingSpot ? 'flex' : 'none' }}
+            class="flex items-center justify-between gap-3 border-b border-white/10 bg-paper-elevation1 px-3.5 py-1.5 text-[11px] min-h-[28px]"
           >
             <span
               mix={ref((el) => {
@@ -2095,7 +2122,7 @@ export const StudyPage = clientEntry(
               })}
               class="text-text-secondary"
             >
-              {statusMessage}
+              {statusMessage || (spot.solvedInBrowser ? 'Web Worker CFR 已完成' : 'GTO 策略视图已就绪')}
             </span>
             <div
               mix={ref((el) => {
@@ -2967,7 +2994,7 @@ export const StudyPage = clientEntry(
                       const matches = cellMatchesFilters(hand)
                       const locked = Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
                       const isRangeView = view === 'ranges'
-                      const bg = isRangeView
+                      const bg = isRangeView || spot.actions.length === 0
                         ? `linear-gradient(90deg, var(--clr-hero) ${(reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(reach * 100).toFixed(1)}%)`
                         : reach <= 0.005
                           ? 'var(--palette-paper-elevation3)'
@@ -2975,7 +3002,7 @@ export const StudyPage = clientEntry(
                             ? `linear-gradient(90deg, ${colorByCode[highlightActionCode] ?? 'var(--clr-R1)'} ${((probs[highlightActionCode] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightActionCode] ?? 0) * 100).toFixed(1)}%)`
                             : cachedGradients[hand] ?? buildMatrixGradient(probs, spot.actions)
 
-                      const subMetric = isRangeView
+                      const subMetric = isRangeView || spot.actions.length === 0
                         ? `${(reach * 100).toFixed(0)}%`
                         : matrixMetric === 'ev'
                           ? `${cell ? cell.ev.toFixed(2) : '—'}`
@@ -3001,10 +3028,7 @@ export const StudyPage = clientEntry(
                             opacity: matches ? (reach <= 0.005 && !isRangeView ? 0.4 : 1) : 0.22,
                           }}
                         >
-                          <span class="flex items-center justify-between w-full">
-                            <span>{hand}</span>
-                            {locked ? <span class="text-[9px]">🔒</span> : null}
-                          </span>
+                          <span>{locked ? `${hand} 🔒` : hand}</span>
                           <small class="tabular-nums">{subMetric}</small>
                         </button>
                       )

@@ -172,9 +172,10 @@
 
 .rw-action-rail {
   display: flex;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 6px;
   padding: 8px 14px;
+  min-height: 112px;
   max-width: 100%;
   background: var(--palette-background-default);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
@@ -272,11 +273,10 @@
   font-size: 11px;
   font-weight: 600;
   color: #fff;
-  text-shadow: 0 1px 1px rgba(0, 0, 0, 0.8);
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.72);
   overflow: hidden;
   text-align: left;
   border: 1px solid rgba(255, 255, 255, 0.05);
-  contain: layout style paint;
 }
 
 .rw-matrix-cell > * {
@@ -376,90 +376,91 @@
   box-shadow: 0 0 8px rgba(130,222,209, 0.85);
 }
 
-.rw-table-rail-svg {
+.rw-table-rail-shell {
   position: absolute;
-  inset: -10px;
-  width: calc(100% + 20px);
-  height: calc(100% + 20px);
+  inset: -6px;
+  border-radius: 999px;
+  padding: 3.5px;
   pointer-events: none;
   overflow: hidden;
   z-index: 2;
-  contain: layout style paint;
-  will-change: transform;
+  background: rgba(130,222,209, 0.14);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  contain: strict;
+  will-change: transform, opacity;
   transform: translateZ(0);
   transition: opacity 280ms ease;
 }
 
-.rw-rail-base {
-  fill: none;
-  stroke: rgba(130,222,209, 0.14);
-  stroke-width: 1.5;
+.rw-rail-sector-arc {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 900px;
+  height: 900px;
+  margin-left: -450px;
+  margin-top: -450px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: conic-gradient(
+    from -42deg,
+    transparent 0deg,
+    rgba(74, 222, 128, 0.42) 18deg,
+    rgba(130,222,209, 0.9) 38deg,
+    #ecfff1 44deg,
+    rgba(130,222,209, 0.9) 50deg,
+    rgba(74, 222, 128, 0.42) 68deg,
+    transparent 86deg
+  );
+  -webkit-mask-image: conic-gradient(
+    from -45deg,
+    transparent 0deg,
+    rgba(0, 0, 0, 0.35) 14deg,
+    #000 28deg,
+    #000 62deg,
+    rgba(0, 0, 0, 0.35) 76deg,
+    transparent 90deg
+  );
+  mask-image: conic-gradient(
+    from -45deg,
+    transparent 0deg,
+    rgba(0, 0, 0, 0.35) 14deg,
+    #000 28deg,
+    #000 62deg,
+    rgba(0, 0, 0, 0.35) 76deg,
+    transparent 90deg
+  );
+  will-change: transform;
+  transition: transform 560ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.rw-rail-mask-arc {
-  fill: none;
-  stroke: #ffffff;
-  stroke-width: 18;
-  stroke-linecap: round;
-  stroke-dasharray: 210px 790px;
-  transition: stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1);
+.rw-rail-flow-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: repeating-conic-gradient(
+    from 0deg,
+    rgba(232, 255, 240, 0.92) 0deg 2deg,
+    transparent 2deg 7deg
+  );
+  will-change: transform;
+  animation: rw-rail-spin-cw 12s linear infinite;
 }
 
-.rw-rail-aura-outer {
-  fill: none;
-  stroke: rgba(130,222,209, 0.11);
-  stroke-width: 18;
-  stroke-linecap: round;
-  stroke-dasharray: 210px 790px;
-  transition: stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.rw-rail-aura {
-  fill: none;
-  stroke: rgba(130,222,209, 0.24);
-  stroke-width: 10;
-  stroke-linecap: round;
-  stroke-dasharray: 210px 790px;
-  transition: stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.rw-rail-body {
-  fill: none;
-  stroke: rgba(74, 222, 128, 0.72);
-  stroke-width: 3.2;
-  stroke-linecap: round;
-  stroke-dasharray: 115px 885px;
-  transition: stroke-dashoffset 600ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.rw-rail-flow {
-  fill: none;
-  stroke: rgba(217, 255, 228, 0.94);
-  stroke-width: 3.2;
-  stroke-linecap: round;
-  stroke-dasharray: 12px 18px;
-  animation: rw-rail-flow-cw 340ms linear infinite;
-}
-
-.rw-rail-flow[data-rail-dir='ccw'] {
-  animation: rw-rail-flow-ccw 340ms linear infinite;
-}
-
-.rw-rail-head {
-  fill: none;
-  stroke: #ecfff1;
-  stroke-width: 4;
-  stroke-linecap: round;
-  stroke-dasharray: 34px 966px;
-  transition: stroke-dashoffset 580ms cubic-bezier(0.22, 1, 0.36, 1);
+.rw-rail-flow-ring[data-rail-dir='ccw'] {
+  animation: rw-rail-spin-ccw 12s linear infinite;
 }
 
 .rw-turn-beacon {
   position: absolute;
+  left: 0;
+  top: 0;
   width: 126px;
   height: 74px;
   border-radius: 999px;
-  transform: translate(-50%, -50%) translateZ(0);
   background: radial-gradient(
     circle,
     rgba(130,222,209, 0.32) 0%,
@@ -469,10 +470,9 @@
   );
   pointer-events: none;
   z-index: 1;
-  will-change: left, top, opacity;
+  will-change: transform, opacity;
   transition:
-    left 560ms cubic-bezier(0.22, 1, 0.36, 1),
-    top 560ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 560ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 320ms ease;
 }
 
@@ -490,8 +490,7 @@
   transition:
     transform 560ms cubic-bezier(0.22, 1, 0.36, 1),
     opacity 560ms ease,
-    border-color 600ms cubic-bezier(0.22, 1, 0.36, 1),
-    box-shadow 620ms cubic-bezier(0.22, 1, 0.36, 1);
+    border-color 600ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Smooth green fill layer: fades in on turn gain and gradually dims out on turn loss */
@@ -608,21 +607,21 @@
   }
 }
 
-@keyframes rw-rail-flow-cw {
+@keyframes rw-rail-spin-cw {
   from {
-    stroke-dashoffset: 0px;
+    transform: rotate(0deg);
   }
   to {
-    stroke-dashoffset: -30px;
+    transform: rotate(360deg);
   }
 }
 
-@keyframes rw-rail-flow-ccw {
+@keyframes rw-rail-spin-ccw {
   from {
-    stroke-dashoffset: 0px;
+    transform: rotate(360deg);
   }
   to {
-    stroke-dashoffset: 30px;
+    transform: rotate(0deg);
   }
 }
 

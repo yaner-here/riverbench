@@ -767,8 +767,8 @@ export function computePreflopFallbackSpot(params: {
     BB: 0.56,
   }
   const baseVpip = posLoosenessMap[actorPos] ?? 0.3
-  const pressureScale = pf.raisesCount === 0 ? 1 : pf.raisesCount === 1 ? 0.58 : pf.raisesCount === 2 ? 0.32 : 0.18
-  const continueThresh = Math.max(0.08, Math.min(0.9, 1 - baseVpip * pressureScale))
+  const pressureScale = pf.raisesCount === 0 ? 1 : pf.raisesCount === 1 ? 0.64 : pf.raisesCount === 2 ? 0.46 : 0.34
+  const continueThresh = Math.max(0.08, Math.min(0.84, 1 - baseVpip * pressureScale))
 
   const foldAct = rawActions.find((a) => a.kind === 'fold')
   const checkAct = rawActions.find((a) => a.kind === 'check')
@@ -822,11 +822,11 @@ export function computePreflopFallbackSpot(params: {
         if (raiseAct) probs[raiseAct.code] = Number(raiseFrac.toFixed(4))
         if (allinAct) probs[allinAct.code] = Number(raiFrac.toFixed(4))
       } else if (foldAct && callAct) {
-        // Facing open / 3-bet / 4-bet
-        const margin = (score - continueThresh) * 4.5
+        // Facing open / 3-bet / 4-bet with smooth mixed defense frequencies
+        const margin = (score - continueThresh) * 2.6
         const contFrac = Math.max(0, Math.min(1, 0.5 + margin * 0.5))
-        const raiFrac = allinAct && score > 0.88 && (pf.raisesCount >= 2 || depthVal <= 35) ? contFrac * 0.45 : 0
-        const aggFrac = raiseAct ? Math.max(0, Math.min(contFrac - raiFrac, (score - 0.62) * 1.9)) : 0
+        const raiFrac = allinAct && score > 0.85 && (pf.raisesCount >= 2 || depthVal <= 35) ? contFrac * 0.38 : 0
+        const aggFrac = raiseAct ? Math.max(0, Math.min(contFrac - raiFrac, (score - 0.55) * 1.35)) : 0
         const callFrac = Math.max(0, contFrac - raiFrac - aggFrac)
         const foldFrac = Math.max(0, 1 - callFrac - aggFrac - raiFrac)
         probs[foldAct.code] = Number(foldFrac.toFixed(4))
@@ -836,7 +836,12 @@ export function computePreflopFallbackSpot(params: {
       }
     }
 
-    const reach = pf.raisesCount === 0 ? 1 : Math.max(0.05, Math.min(1, score * 1.1))
+    const closedThreshold = pf.raisesCount === 0 ? 0.4 : pf.raisesCount === 1 ? 0.56 : 0.72
+    const reach = pf.closed
+      ? Math.max(0.04, Math.min(1, 0.5 + (score - closedThreshold) * 2.4))
+      : pf.raisesCount === 0
+        ? 1
+        : Math.max(0.05, Math.min(1, score * 1.1))
     const eq = Number((0.32 + score * 0.38).toFixed(3))
     const ev = Number(((score - 0.48) * (pf.potBb * 1.45)).toFixed(2))
     const actionEvs: Record<string, number> = {}
