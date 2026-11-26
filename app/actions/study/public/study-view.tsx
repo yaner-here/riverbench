@@ -183,11 +183,50 @@ export const StudyPage = clientEntry(
     let reportsSeq = 0
     let lastReportsKey = ''
     let initializedBrowser = false
+    let gmfOpen = false
+    let boardOpen = false
+    let savedOpen = false
+    let exportOpen = false
+    let nodelockOpen = false
     let cfrAbortController: AbortController | null = null
+    let cfrStatusWrapEl: HTMLElement | undefined
+    let cfrStatusTextEl: HTMLElement | undefined
+    let cfrProgressWrapEl: HTMLElement | undefined
     let cfrProgressBarEl: HTMLElement | undefined
     let cfrProgressPctEl: HTMLElement | undefined
     let cfrSolveBtnLabelEl: HTMLElement | undefined
+    let cfrCancelBtnEl: HTMLElement | undefined
     let cfrProgressRaf = 0
+
+    // Per-spot render memoization caches (avoids recomputing 169 gradients, combos, rail & seats on unrelated updates)
+    let cachedGradSpot: SpotSolutionModel | null = null
+    let cachedGradients: Record<string, string> = {}
+    let cachedComboCatsSpot: SpotSolutionModel | null = null
+    let cachedUniqueMadeCats: string[] = []
+    let cachedUniqueDrawCats: string[] = []
+    let cachedRailSpot: SpotSolutionModel | null = null
+    let cachedRailPlayers = -1
+    let cachedRailNodes: ReturnType<typeof buildActionRailNodes> | null = null
+    let cachedSeatsSpot: SpotSolutionModel | null = null
+    let cachedSeatsPlayers = -1
+    let cachedSeatsClosed: boolean | null = null
+    let cachedSeats: ReturnType<typeof buildTableSeatsState> = []
+
+    const flushStatusDom = () => {
+      const visible = Boolean(statusMessage || solvingCfr || loadingSpot)
+      if (cfrStatusWrapEl) cfrStatusWrapEl.style.display = visible ? 'flex' : 'none'
+      if (cfrStatusTextEl) cfrStatusTextEl.textContent = statusMessage
+      if (cfrProgressWrapEl) cfrProgressWrapEl.style.display = solvingCfr ? 'flex' : 'none'
+      if (cfrCancelBtnEl) {
+        cfrCancelBtnEl.style.display = solvingCfr ? 'inline-flex' : 'none'
+        ;(cfrCancelBtnEl as HTMLButtonElement).disabled = !solvingCfr
+      }
+      if (cfrProgressBarEl) cfrProgressBarEl.style.width = `${solveProgress}%`
+      if (cfrProgressPctEl) cfrProgressPctEl.textContent = `${solveProgress}%`
+      if (cfrSolveBtnLabelEl) {
+        cfrSolveBtnLabelEl.textContent = solvingCfr ? `求解中 ${solveProgress}% · 重新解算` : '运行浏览器 CFR 解算'
+      }
+    }
 
     const flushCfrProgressDom = (pct: number) => {
       if (cfrProgressBarEl) cfrProgressBarEl.style.width = `${pct}%`
@@ -224,7 +263,7 @@ export const StudyPage = clientEntry(
         solvingCfr = false
         solveProgress = 0
         statusMessage = nextStatus
-        flushCfrProgressDom(0)
+        flushStatusDom()
         void handle.update()
       }
     }
@@ -287,7 +326,6 @@ export const StudyPage = clientEntry(
       const seq = ++requestSeq
       const ctrl = new AbortController()
       cfrAbortController = ctrl
-      const wasSolving = solvingCfr
       solvingCfr = true
       solveProgress = 8
       const req: CustomSolveDraft = {
@@ -315,11 +353,7 @@ export const StudyPage = clientEntry(
         },
         { signal: ctrl.signal },
       )
-      if (!wasSolving) {
-        void handle.update()
-      } else {
-        scheduleCfrProgressDom(8)
-      }
+      flushStatusDom()
       try {
         const res = await solvePromise
         if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
@@ -342,7 +376,7 @@ export const StudyPage = clientEntry(
         if (seq === requestSeq) {
           if (cfrAbortController === ctrl) cfrAbortController = null
           solvingCfr = false
-          flushCfrProgressDom(solveProgress)
+          flushStatusDom()
           void handle.update()
         }
       }
@@ -463,7 +497,7 @@ export const StudyPage = clientEntry(
       const seq = ++requestSeq
       loadingSpot = true
       statusMessage = '正在查询预计算 GTO 决策库…'
-      void handle.update()
+      flushStatusDom()
 
       try {
         const q = new URLSearchParams({
@@ -825,6 +859,7 @@ export const StudyPage = clientEntry(
         typeof slotOverride === 'number'
           ? Math.min(Math.max(0, slotOverride), Math.min(boardDraft.length, 4))
           : Math.min(boardDraft.length, 4)
+      boardOpen = true
       boardDialog?.showModal()
       void handle.update()
     }
@@ -1084,6 +1119,7 @@ export const StudyPage = clientEntry(
         init[a.code] = Math.round(val * 100)
       }
       lockEditProbs = init
+      nodelockOpen = true
       nodelockDialog?.showModal()
       void handle.update()
     }
@@ -1131,6 +1167,7 @@ export const StudyPage = clientEntry(
       exportText = out.text || Object.values(spot.matrix).filter((m) => m.reach > 0.1).map((m) => `${m.hand}:${m.reach.toFixed(2)}`).join(', ')
       exportCount = out.count || Object.values(spot.matrix).filter((m) => m.reach > 0.1).length
       copyToast = ''
+      exportOpen = true
       exportDialog?.showModal()
       void handle.update()
     }
@@ -1262,24 +1299,53 @@ export const StudyPage = clientEntry(
               .slice(0, 6)
           : []
       const colorByCode = actionColorMap(spot.actions)
-      const { preflopSteps, flopSteps, turnSteps, riverSteps } = buildActionRailNodes(spot, activePlayersCount)
-      const tableSeats = buildTableSeatsState({
-        spot,
-        playersCount: activePlayersCount,
-        closed: currentStreetStatus.closed,
-      })
+      if (cachedRailSpot !== spot || cachedRailPlayers !== activePlayersCount || !cachedRailNodes) {
+        cachedRailNodes = buildActionRailNodes(spot, activePlayersCount)
+        cachedRailSpot = spot
+        cachedRailPlayers = activePlayersCount
+      }
+      const { preflopSteps, flopSteps, turnSteps, riverSteps } = cachedRailNodes
+      if (
+        cachedSeatsSpot !== spot ||
+        cachedSeatsPlayers !== activePlayersCount ||
+        cachedSeatsClosed !== currentStreetStatus.closed
+      ) {
+        cachedSeats = buildTableSeatsState({
+          spot,
+          playersCount: activePlayersCount,
+          closed: currentStreetStatus.closed,
+        })
+        cachedSeatsSpot = spot
+        cachedSeatsPlayers = activePlayersCount
+        cachedSeatsClosed = currentStreetStatus.closed
+      }
+      const tableSeats = cachedSeats
+      if (cachedGradSpot !== spot) {
+        const nextGrads: Record<string, string> = {}
+        for (const h of grid) {
+          const c = spot.matrix[h]
+          if (c && c.reach > 0.005) {
+            nextGrads[h] = buildMatrixGradient(c.probs, spot.actions)
+          }
+        }
+        cachedGradients = nextGrads
+        cachedGradSpot = spot
+      }
       const inspectedHand = hoveredHand ?? chosenHand
       const selectedCell: MatrixCell | undefined = spot.matrix[inspectedHand] ?? spot.matrix[chosenHand]
       const isCellLocked = Boolean(customDraft.locks.some((l) => l.hand === chosenHand))
 
-      const matchingModes = filterGameModes(gameModes, gmfFilters, gmfSearch, gmfStarredIds, gmfOnlyStarred).sort(
-        (a, b) => {
-          const dir = gmfSortDir === 'asc' ? 1 : -1
-          if (gmfSortBy === 'stackBb') return (a.stackBb - b.stackBb) * dir
-          if (gmfSortBy === 'nodeCount') return (a.nodeCount - b.nodeCount) * dir
-          return a.name.localeCompare(b.name) * dir
-        },
-      )
+      const showGmfBody = !initializedBrowser || gmfOpen
+      const matchingModes = showGmfBody
+        ? filterGameModes(gameModes, gmfFilters, gmfSearch, gmfStarredIds, gmfOnlyStarred).sort(
+            (a, b) => {
+              const dir = gmfSortDir === 'asc' ? 1 : -1
+              if (gmfSortBy === 'stackBb') return (a.stackBb - b.stackBb) * dir
+              if (gmfSortBy === 'nodeCount') return (a.nodeCount - b.nodeCount) * dir
+              return a.name.localeCompare(b.name) * dir
+            },
+          )
+        : []
 
       const filteredCombos = spot.combos.filter((c) => {
         if (showOnlyChosenCombos && chosenHand && c.hand !== chosenHand) return false
@@ -1302,8 +1368,13 @@ export const StudyPage = clientEntry(
         return matching
       }
 
-      const uniqueMadeCats = Array.from(new Set(spot.combos.map((c) => c.handCategory))).filter(Boolean)
-      const uniqueDrawCats = Array.from(new Set(spot.combos.map((c) => c.drawCategory))).filter((d) => d && d !== '无听牌')
+      if (cachedComboCatsSpot !== spot) {
+        cachedUniqueMadeCats = Array.from(new Set(spot.combos.map((c) => c.handCategory))).filter(Boolean)
+        cachedUniqueDrawCats = Array.from(new Set(spot.combos.map((c) => c.drawCategory))).filter((d) => d && d !== '无听牌')
+        cachedComboCatsSpot = spot
+      }
+      const uniqueMadeCats = cachedUniqueMadeCats
+      const uniqueDrawCats = cachedUniqueDrawCats
 
       const practiceHref = buildPracticeTrainerHref({
         gametype,
@@ -1335,6 +1406,7 @@ export const StudyPage = clientEntry(
                 class="rw-surface-2 flex items-center gap-2 px-2.5 py-1 text-[12px] hover:border-primary-main/40"
                 mix={on('click', () => {
                   gmfTab = view === 'custom' ? 'ai_sols' : 'library'
+                  gmfOpen = true
                   gmfDialog?.showModal()
                   void handle.update()
                 })}
@@ -1388,6 +1460,7 @@ export const StudyPage = clientEntry(
                 type="button"
                 class="rw-btn rw-btn-sm rw-btn-outline"
                 mix={on('click', () => {
+                  savedOpen = true
                   savedDialog?.showModal()
                   void handle.update()
                 })}
@@ -1801,40 +1874,55 @@ export const StudyPage = clientEntry(
             ) : null}
           </div>
 
-          {/* Status & Progress Bar */}
-          {statusMessage || solvingCfr || loadingSpot ? (
-            <div class="flex items-center justify-between gap-3 border-b border-white/10 bg-paper-elevation1 px-3.5 py-1.5 text-[11px]">
-              <span class="text-text-secondary">{statusMessage}</span>
-              {solvingCfr ? (
-                <div class="flex items-center gap-2">
-                  <div class="h-1.5 w-28 overflow-hidden rounded-full bg-paper-elevation4">
-                    <div
-                      mix={ref((el) => {
-                        cfrProgressBarEl = el
-                      })}
-                      class="h-full bg-button-primary-main transition-[width] duration-75"
-                      style={{ width: `${solveProgress}%` }}
-                    />
-                  </div>
-                  <span
-                    mix={ref((el) => {
-                      cfrProgressPctEl = el
-                    })}
-                    class="font-semibold text-primary-main tabular-nums"
-                  >
-                    {solveProgress}%
-                  </span>
-                  <button
-                    type="button"
-                    class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
-                    mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
-                  >
-                    停止
-                  </button>
-                </div>
-              ) : null}
+          {/* Status & Progress Bar (always mounted, updated directly via DOM refs to avoid click re-renders) */}
+          <div
+            mix={ref((el) => {
+              cfrStatusWrapEl = el
+            })}
+            class="items-center justify-between gap-3 border-b border-white/10 bg-paper-elevation1 px-3.5 py-1.5 text-[11px]"
+            style={{ display: statusMessage || solvingCfr || loadingSpot ? 'flex' : 'none' }}
+          >
+            <span
+              mix={ref((el) => {
+                cfrStatusTextEl = el
+              })}
+              class="text-text-secondary"
+            >
+              {statusMessage}
+            </span>
+            <div
+              mix={ref((el) => {
+                cfrProgressWrapEl = el
+              })}
+              class="items-center gap-2"
+              style={{ display: solvingCfr ? 'flex' : 'none' }}
+            >
+              <div class="h-1.5 w-28 overflow-hidden rounded-full bg-paper-elevation4">
+                <div
+                  mix={ref((el) => {
+                    cfrProgressBarEl = el
+                  })}
+                  class="h-full bg-button-primary-main transition-[width] duration-75"
+                  style={{ width: `${solveProgress}%` }}
+                />
+              </div>
+              <span
+                mix={ref((el) => {
+                  cfrProgressPctEl = el
+                })}
+                class="font-semibold text-primary-main tabular-nums"
+              >
+                {solveProgress}%
+              </span>
+              <button
+                type="button"
+                class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
+                mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
+              >
+                停止
+              </button>
             </div>
-          ) : null}
+          </div>
 
           {/* Main Center Stage + Right Inspector */}
           <div class="rw-study-workspace">
@@ -2045,16 +2133,21 @@ export const StudyPage = clientEntry(
                       >
                         🔒 锁定 {chosenHand} 频率
                       </button>
-                      {solvingCfr ? (
-                        <button
-                          type="button"
-                          data-tst="cfr_cancel_btn"
-                          class="rw-btn rw-btn-sm rw-btn-outline"
-                          mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
-                        >
-                          停止求解
-                        </button>
-                      ) : null}
+                      <button
+                        type="button"
+                        data-tst="cfr_cancel_btn"
+                        class="rw-btn rw-btn-sm rw-btn-outline"
+                        disabled={!solvingCfr}
+                        style={{ display: solvingCfr ? 'inline-flex' : 'none' }}
+                        mix={[
+                          ref((el) => {
+                            cfrCancelBtnEl = el
+                          }),
+                          on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解')),
+                        ]}
+                      >
+                        停止求解
+                      </button>
                       <button
                         type="button"
                         data-tst="cfr_solve_btn"
@@ -2651,7 +2744,7 @@ export const StudyPage = clientEntry(
                           ? 'var(--palette-paper-elevation3)'
                           : highlightActionCode
                             ? `linear-gradient(90deg, ${colorByCode[highlightActionCode] ?? 'var(--clr-R1)'} ${((probs[highlightActionCode] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightActionCode] ?? 0) * 100).toFixed(1)}%)`
-                            : buildMatrixGradient(probs, spot.actions)
+                            : cachedGradients[hand] ?? buildMatrixGradient(probs, spot.actions)
 
                       const subMetric = isRangeView
                         ? `${(reach * 100).toFixed(0)}%`
@@ -3081,8 +3174,15 @@ export const StudyPage = clientEntry(
               on('click', (e) => {
                 if (!gmfPinned) handleDialogBackdropClick(e, () => closeTopLayerDialog(gmfDialog))
               }),
+              on('close', () => {
+                if (gmfOpen) {
+                  gmfOpen = false
+                  void handle.update()
+                }
+              }),
             ]}
           >
+            {!initializedBrowser || gmfOpen ? (
             <div class="w-[min(980px,96vw)] max-h-[88vh] overflow-y-auto p-5 flex flex-col gap-3.5">
               {/* Modal Header: Tabs + Try PLO + 4 Toggles */}
               <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
@@ -3565,6 +3665,7 @@ export const StudyPage = clientEntry(
                 </>
               )}
             </div>
+            ) : null}
           </dialog>
 
           {/* ==================== VISUAL BOARD PICKER MODAL ==================== */}
@@ -3579,8 +3680,15 @@ export const StudyPage = clientEntry(
               on('click', (e) => {
                 handleDialogBackdropClick(e, () => closeTopLayerDialog(boardDialog))
               }),
+              on('close', () => {
+                if (boardOpen) {
+                  boardOpen = false
+                  void handle.update()
+                }
+              }),
             ]}
           >
+            {boardOpen ? (
             <div class="w-[min(700px,96vw)] p-5 flex flex-col gap-3.5">
               <div class="flex items-center justify-between">
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">选择公共牌 (Flop / Turn / River)</h2>
@@ -3702,6 +3810,7 @@ export const StudyPage = clientEntry(
                 </button>
               </div>
             </div>
+            ) : null}
           </dialog>
 
           {/* ==================== SAVED SPOTS MODAL ==================== */}
@@ -3716,8 +3825,15 @@ export const StudyPage = clientEntry(
               on('click', (e) => {
                 handleDialogBackdropClick(e, () => closeTopLayerDialog(savedDialog))
               }),
+              on('close', () => {
+                if (savedOpen) {
+                  savedOpen = false
+                  void handle.update()
+                }
+              }),
             ]}
           >
+            {savedOpen ? (
             <div class="w-[min(540px,94vw)] p-5 flex flex-col gap-3">
               <div class="flex items-center justify-between">
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">保存与载入场景 · Saved Spots</h2>
@@ -3782,6 +3898,7 @@ export const StudyPage = clientEntry(
                 )}
               </div>
             </div>
+            ) : null}
           </dialog>
 
           {/* ==================== RANGE COPY / EXPORT MODAL ==================== */}
@@ -3796,8 +3913,15 @@ export const StudyPage = clientEntry(
               on('click', (e) => {
                 handleDialogBackdropClick(e, () => closeTopLayerDialog(exportDialog))
               }),
+              on('close', () => {
+                if (exportOpen) {
+                  exportOpen = false
+                  void handle.update()
+                }
+              }),
             ]}
           >
+            {exportOpen ? (
             <div class="w-[min(520px,94vw)] p-5 flex flex-col gap-3">
               <div class="flex items-center justify-between">
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">
@@ -3832,6 +3956,7 @@ export const StudyPage = clientEntry(
                 </button>
               </div>
             </div>
+            ) : null}
           </dialog>
 
           {/* ==================== NODELOCKING MODAL ==================== */}
@@ -3846,8 +3971,15 @@ export const StudyPage = clientEntry(
               on('click', (e) => {
                 handleDialogBackdropClick(e, () => closeTopLayerDialog(nodelockDialog))
               }),
+              on('close', () => {
+                if (nodelockOpen) {
+                  nodelockOpen = false
+                  void handle.update()
+                }
+              }),
             ]}
           >
+            {nodelockOpen ? (
             <div class="w-[min(460px,94vw)] p-5 flex flex-col gap-3.5">
               <div class="flex items-center justify-between">
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">
@@ -3891,6 +4023,7 @@ export const StudyPage = clientEntry(
                 </button>
               </div>
             </div>
+            ) : null}
           </dialog>
         </section>
       )
