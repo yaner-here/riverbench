@@ -168,12 +168,12 @@ const zhDict = {
   'user.lang.backHome': '返回首页',
   // Auth
   'auth.loginTitle': '登录 River Workbench',
-  'auth.registerTitle': '创建隔离账户',
+  'auth.registerTitle': '注册',
   'auth.email': '邮箱',
   'auth.password': '密码',
   'auth.displayName': '昵称',
   'auth.loginSubmit': '登录',
-  'auth.registerSubmit': '创建账户并进入',
+  'auth.registerSubmit': '注册',
 } as const
 
 export type TranslationKey = keyof typeof zhDict

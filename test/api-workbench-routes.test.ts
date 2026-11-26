@@ -277,21 +277,30 @@ describe('River Workbench APIs & multi-user auth isolation', () => {
       )
       expect(denied.status).toBe(401)
 
-      // Seeded Pro JSON login returns rw_session cookie & isolated profile
-      const loginPro = await app.fetch(
+      // Seeded Demo JSON login returns rw_session cookie & isolated profile; removed Pro account is rejected
+      const loginDemo = await app.fetch(
+        new Request('http://127.0.0.1/auth/login/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'player@example.com', password: 'player123' }),
+        }),
+      )
+      expect(loginDemo.status).toBe(200)
+      const demoCookie = extractCookies(loginDemo)
+      expect(demoCookie).toContain('rw_session=')
+      const demoMe = await (
+        await app.fetch(new Request('http://127.0.0.1/auth/me/', { headers: { Cookie: demoCookie } }))
+      ).json()
+      expect(demoMe.user.email).toBe('player@example.com')
+
+      const removedProLogin = await app.fetch(
         new Request('http://127.0.0.1/auth/login/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email: 'pro@riverworkbench.local', password: 'pro123' }),
         }),
       )
-      expect(loginPro.status).toBe(200)
-      const proCookie = extractCookies(loginPro)
-      expect(proCookie).toContain('rw_session=')
-      const proMe = await (
-        await app.fetch(new Request('http://127.0.0.1/auth/me/', { headers: { Cookie: proCookie } }))
-      ).json()
-      expect(proMe.user.email).toBe('pro@riverworkbench.local')
+      expect(removedProLogin.status).toBe(401)
 
       // Alice updates appearance & saves a Practice Drill -> Bob / logged-out unaffected
       const setRes = await app.fetch(

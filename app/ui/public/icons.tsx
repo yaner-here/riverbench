@@ -19,7 +19,7 @@ export function parseCards(raw: string): Array<{ rank: string; suit: CardSuit }>
   return out
 }
 
-export function RiverWordmarkSvg() {
+export function RiverWordmarkSvg(handle: Handle<{ class?: string }>) {
   return () => (
     <img
       src="/svg/logo-river-wordmark.svg"
@@ -27,7 +27,7 @@ export function RiverWordmarkSvg() {
       height="24"
       alt=""
       aria-hidden="true"
-      class="h-6 w-[136px] shrink-0"
+      class={handle.props.class ?? 'h-6 w-[136px] shrink-0'}
     />
   )
 }

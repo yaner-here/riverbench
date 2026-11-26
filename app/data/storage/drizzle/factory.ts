@@ -99,9 +99,7 @@ function seedDefaultEntities(db: WorkbenchDb) {
   const existingUsers = db.select().from(users).all()
   if (existingUsers.length === 0) {
     const demoPass = Bun.password.hashSync('player123')
-    const proPass = Bun.password.hashSync('pro123')
     const demoId = 'user-demo-player'
-    const proId = 'user-pro-grind'
     db.insert(users)
       .values([
         {
@@ -115,24 +113,12 @@ function seedDefaultEntities(db: WorkbenchDb) {
           createdAt: now,
           updatedAt: now,
         },
-        {
-          id: proId,
-          email: 'pro@riverworkbench.local',
-          displayName: 'Grinder Pro',
-          passwordHash: proPass,
-          role: 'admin',
-          subscriptionTier: 'elite',
-          monthlyHandLimit: 250000,
-          createdAt: now,
-          updatedAt: now,
-        },
       ])
       .onConflictDoNothing()
       .run()
 
     const settingsRepo = new DrizzleUserSettingsRepository(db)
     settingsRepo.upsertSettings(demoId, defaultUserSettings(demoId))
-    settingsRepo.upsertSettings(proId, defaultUserSettings(proId))
   }
 
   for (let i = 0; i < PUBLIC_WORKBENCH_DRILLS.length; i++) {

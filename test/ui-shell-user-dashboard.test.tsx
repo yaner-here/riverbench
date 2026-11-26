@@ -406,7 +406,10 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
       expect(loginHtml).toContain('data-tst="auth-login-page"')
       expect(loginHtml).toContain('action="/auth/login/"')
       expect(loginHtml).toContain('data-tst="btn-demo-login"')
-      expect(loginHtml).toContain('data-tst="btn-pro-login"')
+      expect(loginHtml).not.toContain('data-tst="btn-pro-login"')
+      expect(loginHtml).not.toContain('pro@riverworkbench.local')
+      expect(loginHtml).toContain('注册')
+      expect(loginHtml).not.toContain('创建隔离账户')
       expect(loginHtml).toContain('/assets/app/ui/public/navigation.tsx')
 
       // Register & verify isolated session cookie

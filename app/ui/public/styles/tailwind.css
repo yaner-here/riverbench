@@ -390,8 +390,8 @@
   .mb-5 {
     margin-bottom: calc(var(--spacing) * 5);
   }
-  .mb-6 {
-    margin-bottom: calc(var(--spacing) * 6);
+  .mb-7 {
+    margin-bottom: calc(var(--spacing) * 7);
   }
   .ml-1 {
     margin-left: var(--spacing);
@@ -731,6 +731,9 @@
   }
   .w-\[min\(980px\,96vw\)\] {
     width: min(980px, 96vw);
+  }
+  .w-auto {
+    width: auto;
   }
   .w-fit {
     width: fit-content;

@@ -1856,7 +1856,7 @@ export const LoginGateClient = clientEntry(
     ) {
       busy = true
       errorMsg = ''
-      statusMsg = activeTab === 'register' ? '正在创建隔离账户…' : '正在验证登录凭证…'
+      statusMsg = activeTab === 'register' ? '正在注册账户…' : '正在验证登录凭证…'
       void handle.update()
       try {
         const res = await fetch(endpoint, {
@@ -1892,11 +1892,11 @@ export const LoginGateClient = clientEntry(
           data-tst="auth-login-page"
           data-redirect-to={redirectTo}
         >
-          <div class="mb-6 flex flex-col items-center gap-2 text-center">
+          <div class="mb-7 flex flex-col items-center gap-3.5 text-center">
             <a href="/" aria-label="River Workbench" class="inline-flex items-center justify-center">
-              <RiverWordmarkSvg />
+              <RiverWordmarkSvg class="h-11 w-auto shrink-0" />
             </a>
-            <span class="rounded-full border border-primary-main/30 bg-primary-main/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary-main">
+            <span class="rounded-full border border-primary-main/30 bg-primary-main/10 px-4 py-1 text-[14px] font-semibold text-primary-main">
               River Workbench · 多用户隔离 SQLite 工作台
             </span>
           </div>
@@ -1947,18 +1947,18 @@ export const LoginGateClient = clientEntry(
                   on('click', () => switchAuthTab('register')),
                 ]}
               >
-                创建隔离账户
+                注册
               </button>
             </div>
 
             <div class="mb-4 flex flex-col gap-1 text-center">
               <h1 class="font-heading text-[22px] font-semibold text-text-primary">
-                {isRegister ? '创建隔离账户' : '登录 River Workbench'}
+                {isRegister ? '注册 River Workbench' : '登录 River Workbench'}
               </h1>
               <p class="text-[12px] text-text-secondary">
                 {isRegister
                   ? '新账户自动获得独立手牌分析库、训练统计、外观与快捷键存储。'
-                  : '使用本地邮箱账户登录，或使用下方一键演示/专业账号进入。'}
+                  : '使用本地邮箱账户登录，或使用下方一键演示账号进入。'}
               </p>
             </div>
 
@@ -2084,22 +2084,22 @@ export const LoginGateClient = clientEntry(
                   class="mt-1 rw-btn rw-btn-md rw-btn-primary"
                   data-tst="btn-login-submit"
                 >
-                  {busy ? '处理中…' : isRegister ? '创建隔离账户并登录' : '登录'}
+                  {busy ? '处理中…' : isRegister ? '注册' : '登录'}
                 </button>
               </form>
 
-              {/* 1-Click Seeded Test Accounts */}
+              {/* 1-Click Seeded Demo Account */}
               <div class="border-t border-white/10 pt-4">
                 <div class="mb-2.5 flex items-center justify-between text-[11px] text-text-secondary">
                   <span>快速体验预设账户（1-Click Test Sign-In）</span>
                   <span class="text-primary-main">Elite 已解锁</span>
                 </div>
-                <div class="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div class="flex flex-col gap-2">
                   <button
                     type="button"
                     disabled={busy}
                     data-tst="btn-demo-login"
-                    class="flex flex-col items-start gap-0.5 rounded-sm border border-white/10 bg-paper-elevation2 px-3 py-2 text-left transition hover:border-primary-main/50 hover:bg-paper-elevation3"
+                    class="flex w-full items-center justify-between gap-2 rounded-sm border border-white/10 bg-paper-elevation2 px-3.5 py-2.5 text-left transition hover:border-primary-main/50 hover:bg-paper-elevation3"
                     mix={on('click', () => {
                       void performAuth(
                         routes.workbenchApi.authLogin.href(),
@@ -2108,25 +2108,8 @@ export const LoginGateClient = clientEntry(
                       )
                     })}
                   >
-                    <span class="text-[12px] font-semibold text-text-primary">Demo 玩家登录</span>
-                    <span class="text-[11px] text-text-secondary">player@example.com</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busy}
-                    data-tst="btn-pro-login"
-                    class="flex flex-col items-start gap-0.5 rounded-sm border border-white/10 bg-paper-elevation2 px-3 py-2 text-left transition hover:border-primary-main/50 hover:bg-paper-elevation3"
-                    mix={on('click', () => {
-                      void performAuth(
-                        routes.workbenchApi.authLogin.href(),
-                        { email: 'pro@riverworkbench.local', password: 'pro123' },
-                        redirectTo,
-                      )
-                    })}
-                  >
-                    <span class="text-[12px] font-semibold text-text-primary">Pro 职业账户登录</span>
-                    <span class="text-[11px] text-text-secondary">pro@riverworkbench.local</span>
+                    <span class="text-[13px] font-semibold text-text-primary">Demo 玩家登录</span>
+                    <span class="text-[12px] text-text-secondary">player@example.com</span>
                   </button>
                 </div>
               </div>
