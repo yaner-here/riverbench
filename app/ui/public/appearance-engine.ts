@@ -598,25 +598,54 @@ export function applyAppearancePrefs(
     if (prefs.theme === 'light') {
       root.style.colorScheme = 'light'
       s.setProperty('--palette-background-default', '#f3f4f6')
+      s.setProperty('--palette-paper-elevation0', '#f3f4f6')
       s.setProperty('--palette-paper-elevation1', '#ffffff')
       s.setProperty('--palette-paper-elevation2', '#f9fafb')
       s.setProperty('--palette-paper-elevation3', '#f1f5f9')
       s.setProperty('--palette-paper-elevation4', '#e2e8f0')
+      s.setProperty('--palette-paper-elevation5', '#cbd5e1')
+      s.setProperty('--palette-paper-elevation6', '#bcc7d6')
+      s.setProperty('--palette-paper-elevation7', '#adb9ca')
+      s.setProperty('--palette-paper-elevation8', '#94a3b8')
+      s.setProperty('--palette-paper-elevation9', '#64748b')
       s.setProperty('--palette-text-primary', '#111827')
       s.setProperty('--palette-text-secondary', '#4b5563')
+      s.setProperty('--palette-text-disabled', '#9ca3af')
+      s.setProperty('--palette-primary-main', '#047857')
+      s.setProperty('--clr-white-in-primary', '#ffffff')
+      s.setProperty('--palette-action-active', 'rgba(17, 24, 39, 0.56)')
+      s.setProperty('--palette-action-hover', 'rgba(17, 24, 39, 0.06)')
+      s.setProperty('--palette-action-selected', 'rgba(17, 24, 39, 0.12)')
+      s.setProperty('--palette-secondary-main', 'rgba(17, 24, 39, 0.08)')
+      s.setProperty('--palette-components-toggle-group-fill', 'rgba(15, 23, 42, 0.06)')
     } else {
       root.style.colorScheme = 'dark'
       s.removeProperty('--palette-background-default')
+      s.removeProperty('--palette-paper-elevation0')
       s.removeProperty('--palette-paper-elevation1')
       s.removeProperty('--palette-paper-elevation2')
       s.removeProperty('--palette-paper-elevation3')
       s.removeProperty('--palette-paper-elevation4')
+      s.removeProperty('--palette-paper-elevation5')
+      s.removeProperty('--palette-paper-elevation6')
+      s.removeProperty('--palette-paper-elevation7')
+      s.removeProperty('--palette-paper-elevation8')
+      s.removeProperty('--palette-paper-elevation9')
       s.removeProperty('--palette-text-primary')
       s.removeProperty('--palette-text-secondary')
+      s.removeProperty('--palette-text-disabled')
+      s.removeProperty('--palette-primary-main')
+      s.removeProperty('--clr-white-in-primary')
+      s.removeProperty('--palette-action-active')
+      s.removeProperty('--palette-action-hover')
+      s.removeProperty('--palette-action-selected')
+      s.removeProperty('--palette-secondary-main')
+      s.removeProperty('--palette-components-toggle-group-fill')
     }
 
     root.setAttribute('data-deck-colors', String(prefs.deckColors))
     root.setAttribute('data-card-theme', prefs.cardTheme)
+    root.setAttribute('data-deck-theme', prefs.cardTheme)
     root.setAttribute('data-theme', prefs.theme)
     root.setAttribute('data-preset', prefs.preset)
     root.setAttribute('data-text-shadow', prefs.textShadow)
@@ -650,14 +679,18 @@ export function applyAppearancePrefs(
 }
 
 export function hydrateAppearanceFromServer(settings?: { appearanceJson?: string } | null): AppearancePrefs {
+  const local = loadAppearancePrefs()
   if (!settings?.appearanceJson) {
-    return applyAppearancePrefs(loadAppearancePrefs(), { persistRemote: false })
+    return applyAppearancePrefs(local, { persistRemote: false })
   }
   try {
     const parsed = JSON.parse(settings.appearanceJson) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length === 0) {
+      return applyAppearancePrefs(local, { persistRemote: false })
+    }
     return applyAppearancePrefs(normalizeAppearancePrefs(parsed), { persistRemote: false })
   } catch {
-    return applyAppearancePrefs(loadAppearancePrefs(), { persistRemote: false })
+    return applyAppearancePrefs(local, { persistRemote: false })
   }
 }
 

@@ -277,12 +277,16 @@
 
 .rw-btn-primary {
   background: var(--palette-primary-main);
-  color: #0b0e0c;
+  color: var(--clr-white-in-primary);
 }
 
 .rw-btn-primary:hover {
   box-shadow: var(--glow-primary);
   background: #9cf5a5;
+}
+
+:root[data-theme='light'] .rw-btn-primary:hover {
+  background: #065f46;
 }
 
 .rw-btn-secondary {
@@ -674,6 +678,75 @@ dialog.rw-drawer::backdrop {
 
 .rw-card-tall[data-suit='c'] {
   background: var(--clr-clubs);
+}
+
+/* Blank Card Face Theme (M15) */
+:root[data-card-theme='blank'] .rw-card-mini,
+:root[data-card-theme='blank'] .rw-card-tall,
+:root[data-deck-theme='blank'] .rw-card-mini,
+:root[data-deck-theme='blank'] .rw-card-tall {
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.22);
+}
+
+:root[data-card-theme='blank'] .rw-card-mini[data-suit='s'],
+:root[data-card-theme='blank'] .rw-card-tall[data-suit='s'],
+:root[data-deck-theme='blank'] .rw-card-mini[data-suit='s'],
+:root[data-deck-theme='blank'] .rw-card-tall[data-suit='s'] {
+  color: var(--clr-spades);
+}
+
+:root[data-card-theme='blank'] .rw-card-mini[data-suit='h'],
+:root[data-card-theme='blank'] .rw-card-tall[data-suit='h'],
+:root[data-deck-theme='blank'] .rw-card-mini[data-suit='h'],
+:root[data-deck-theme='blank'] .rw-card-tall[data-suit='h'] {
+  color: var(--clr-hearts);
+}
+
+:root[data-card-theme='blank'] .rw-card-mini[data-suit='d'],
+:root[data-card-theme='blank'] .rw-card-tall[data-suit='d'],
+:root[data-deck-theme='blank'] .rw-card-mini[data-suit='d'],
+:root[data-deck-theme='blank'] .rw-card-tall[data-suit='d'] {
+  color: var(--clr-diamonds);
+}
+
+:root[data-card-theme='blank'] .rw-card-mini[data-suit='c'],
+:root[data-card-theme='blank'] .rw-card-tall[data-suit='c'],
+:root[data-deck-theme='blank'] .rw-card-mini[data-suit='c'],
+:root[data-deck-theme='blank'] .rw-card-tall[data-suit='c'] {
+  color: var(--clr-clubs);
+}
+
+/* Light Mode Surface Borders & Logo Readability (M15) */
+:root[data-theme='light'] .rw-topbar,
+:root[data-theme='light'] .rw-megamenu-panel,
+:root[data-theme='light'] .rw-popover-menu,
+:root[data-theme='light'] dialog.rw-dialog,
+:root[data-theme='light'] dialog.rw-drawer,
+:root[data-theme='light'] .rw-surface,
+:root[data-theme='light'] .rw-surface-2,
+:root[data-theme='light'] .rw-left-rail,
+:root[data-theme='light'] .rw-status-footer {
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+:root[data-theme='light'] .rw-btn-outline {
+  border-color: rgba(15, 23, 42, 0.18);
+}
+
+:root[data-theme='light'] .rw-nav-link[aria-current='page'] {
+  background: rgba(4, 120, 87, 0.1);
+}
+
+:root[data-theme='light'] .rw-logo-link img,
+:root[data-theme='light'] .rw-menu-item img {
+  filter: drop-shadow(0 1px 2px rgba(15, 23, 42, 0.55));
+}
+
+@media (min-width: 721px) {
+  .rw-kpi-row.rw-kpi-row-3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 /* Segmented Toggle Group */

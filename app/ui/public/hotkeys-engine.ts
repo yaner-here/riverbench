@@ -439,14 +439,18 @@ export function saveHotkeysPrefs(
 }
 
 export function hydrateHotkeysFromServer(settings?: { hotkeysJson?: string } | null): HotkeysPrefs {
+  const local = loadHotkeysPrefs()
   if (!settings?.hotkeysJson) {
-    return saveHotkeysPrefs(loadHotkeysPrefs(), { persistRemote: false })
+    return saveHotkeysPrefs(local, { persistRemote: false })
   }
   try {
     const parsed = JSON.parse(settings.hotkeysJson) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || Object.keys(parsed).length === 0) {
+      return saveHotkeysPrefs(local, { persistRemote: false })
+    }
     return saveHotkeysPrefs(normalizeHotkeysPrefs(parsed), { persistRemote: false })
   } catch {
-    return saveHotkeysPrefs(loadHotkeysPrefs(), { persistRemote: false })
+    return saveHotkeysPrefs(local, { persistRemote: false })
   }
 }
 
@@ -527,7 +531,7 @@ export function matchHotkeyEvent(
     searchOrder.push('practice', 'rangeBuilder')
   } else if (activeRouteCategory === 'study') {
     searchOrder.push('study')
-  } else if (activeRouteCategory === 'replayer' && prefs.replayer.arrowNav) {
+  } else if (activeRouteCategory === 'replayer') {
     searchOrder.push('replayer')
   }
   searchOrder.push('global')
@@ -535,6 +539,9 @@ export function matchHotkeyEvent(
   for (const cat of searchOrder) {
     const group = prefs[cat] as Record<string, string | boolean>
     for (const [action, binding] of Object.entries(group)) {
+      if (cat === 'replayer' && !prefs.replayer.arrowNav && (action === 'prevStep' || action === 'nextStep')) {
+        continue
+      }
       if (typeof binding !== 'string') continue
       if (normalizeKeyCombo(binding).toLowerCase() === combo.toLowerCase()) {
         return { category: cat, action, key: combo }

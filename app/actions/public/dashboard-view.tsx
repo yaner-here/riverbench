@@ -111,7 +111,7 @@ export const DashboardView = clientEntry(
   function DashboardView(handle: Handle) {
     let feedFilter: '所有' | '视频' | '公告' | '文章' = '所有'
     let feedPage = 1
-    let locale: LocaleCode = getLocale()
+    let locale: LocaleCode = 'zh'
 
     let selectedIds: string[] = [...DEFAULT_SELECTED_TILE_IDS]
     let draftSelectedIds: string[] = [...DEFAULT_SELECTED_TILE_IDS]
@@ -231,7 +231,13 @@ export const DashboardView = clientEntry(
 
     handle.queueTask(() => {
       if (handle.signal.aborted) return
-      locale = getLocale()
+      const savedLocale = getLocale()
+      if (savedLocale !== locale) {
+        locale = savedLocale
+        document.documentElement.lang = savedLocale === 'zh' ? 'zh-CN' : savedLocale
+        document.documentElement.setAttribute('data-locale', savedLocale)
+        void handle.update()
+      }
       try {
         const local = window.localStorage.getItem(DASHBOARD_TILES_STORAGE_KEY)
         if (local) {
@@ -394,9 +400,9 @@ export const DashboardView = clientEntry(
           </div>
 
           {/* Main 2-Column Dashboard Body */}
-          <div class="rw-dash-grid grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+          <div class="rw-dash-grid">
             {/* Left/Center Main Content */}
-            <div class="rw-dash-main flex min-w-0 flex-col gap-4">
+            <div class="rw-dash-main">
               {/* Shortcuts Section */}
               <div class="rw-surface flex flex-col gap-3 p-4">
                 <div class="flex items-center justify-between">
@@ -412,15 +418,15 @@ export const DashboardView = clientEntry(
                     <WorkbenchIcon name="edit" class="h-5 w-5" />
                   </button>
                 </div>
-                <div class="rw-shortcuts-grid grid grid-cols-1 gap-2.5 sm:grid-cols-2 xl:grid-cols-3">
+                <div class="rw-shortcuts-grid">
                   {selectedTiles.map((tile) => (
                     <a
                       key={tile.id}
                       data-tst={tile.id}
-                      class="rw-shortcut-card flex items-center gap-3 rounded-md border border-white/[0.06] bg-paper-elevation2 p-3 transition hover:border-primary-main/25 hover:bg-paper-elevation4"
+                      class="rw-shortcut-card"
                       href={routeHref(tile.page, tile.sub)}
                     >
-                      <div class="rw-shortcut-icon flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-md border border-white/[0.08] bg-paper-elevation5 text-primary-main">
+                      <div class="rw-shortcut-icon">
                         <WorkbenchIcon name={tile.icon} class="h-5 w-5" />
                       </div>
                       <div class="min-w-0 flex-1">
@@ -437,7 +443,7 @@ export const DashboardView = clientEntry(
 
               {/* Practice & Analyze Overview Telemetry Cards */}
               <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                <a href={routeHref('practice', 'stats')} class="rw-surface rw-stat-card flex flex-col gap-3 p-4 transition hover:border-white/20">
+                <a href={routeHref('practice', 'stats')} class="rw-surface rw-stat-card transition hover:border-white/20">
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
                       <span class="text-[15px] font-semibold text-text-primary">{tr('dash.practiceStats')}</span>
@@ -449,7 +455,7 @@ export const DashboardView = clientEntry(
                     </div>
                     <span class="text-[12px] text-text-secondary">{tr('dash.viewAll')}</span>
                   </div>
-                  <div class="rw-kpi-row grid grid-cols-4 gap-2.5 tabular-nums">
+                  <div class="rw-kpi-row tabular-nums">
                     <div class="rw-kpi-box">
                       <div class="rw-kpi-label">{tr('dash.hands')}</div>
                       <div class="rw-kpi-value" data-tst="dash-practice-hands">
@@ -493,7 +499,7 @@ export const DashboardView = clientEntry(
                   </div>
                 </a>
 
-                <a href={routeHref('analyze', 'stats')} class="rw-surface rw-stat-card flex flex-col gap-3 p-4 transition hover:border-white/20">
+                <a href={routeHref('analyze', 'stats')} class="rw-surface rw-stat-card transition hover:border-white/20">
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
                       <span class="text-[15px] font-semibold text-text-primary">{tr('dash.analyzeStats')}</span>
@@ -505,7 +511,7 @@ export const DashboardView = clientEntry(
                     </div>
                     <span class="text-[12px] text-text-secondary">{tr('dash.viewAll')}</span>
                   </div>
-                  <div class="rw-kpi-row grid grid-cols-3 gap-2.5 tabular-nums">
+                  <div class="rw-kpi-row rw-kpi-row-3 tabular-nums">
                     <div class="rw-kpi-box">
                       <div class="rw-kpi-label">{tr('dash.hands')}</div>
                       <div class="rw-kpi-value" data-tst="dash-analyze-hands">
@@ -587,9 +593,9 @@ export const DashboardView = clientEntry(
                     <a
                       key={item.title}
                       href={routeHref('study', 'coaching')}
-                      class="rw-feed-card grid grid-cols-1 gap-3.5 rounded-md border border-white/[0.06] bg-paper-elevation2 p-2.5 transition hover:bg-paper-elevation4 sm:grid-cols-[190px_minmax(0,1fr)]"
+                      class="rw-feed-card"
                     >
-                      <img src={item.img} alt={item.title} class="rw-feed-thumb h-[108px] w-full rounded-sm object-cover sm:w-[190px]" />
+                      <img src={item.img} alt={item.title} class="rw-feed-thumb" />
                       <div class="flex min-w-0 flex-col justify-between gap-1.5">
                         <div>
                           <div class="text-[14px] leading-snug font-semibold text-text-primary">{item.title}</div>

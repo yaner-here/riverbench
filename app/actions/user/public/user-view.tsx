@@ -15,8 +15,8 @@ import {
   createDefaultAppearancePrefs,
   formatBetValue,
   formatEvValue,
+  hydrateAppearanceFromServer,
   loadAppearancePrefs,
-  normalizeAppearancePrefs,
   type ActionsGroupingMode,
   type AppearancePrefs,
   type AppearancePresetId,
@@ -34,8 +34,8 @@ import {
   HOTKEY_CATEGORIES,
   createDefaultHotkeysPrefs,
   formatKeyCombo,
+  hydrateHotkeysFromServer,
   loadHotkeysPrefs,
-  normalizeHotkeysPrefs,
   resetHotkeysToDefault,
   saveHotkeysPrefs,
   setHotkeyCapturePaused,
@@ -53,7 +53,7 @@ import {
   type TranslationKey,
 } from '../../../ui/public/i18n.ts'
 import { CardMini, WorkbenchIcon, type IconName } from '../../../ui/public/icons.tsx'
-import { routeHref } from '../../../ui/public/navigation.tsx'
+import { fetchAuthMeOnce, invalidateAuthMeCache, routeHref } from '../../../ui/public/navigation.tsx'
 import {
   applyReplayArrowKeys,
   applyStudyActionRailKeys,
@@ -114,16 +114,17 @@ const PREVIEW_CELLS = [
 export const UserPage = clientEntry(
   import.meta.url,
   function UserPage(handle: Handle<{ section?: string }>) {
-    let locale: LocaleCode = getLocale()
+    let locale: LocaleCode = 'zh'
 
     // Account & Quota state
     let userEmail = ''
     let userDisplayName = ''
-    let userTier = 'elite'
-    let monthlyHandLimit = 100000
+    let userTier = 'free'
+    let monthlyHandLimit = 10
+    let existingTrainerPrefs: Record<string, unknown> = {}
     let quota = {
       usedHands: 0,
-      limitHands: 100000,
+      limitHands: 10,
       totalHands: 0,
       totalMoves: 0,
       correctMoves: 0,
@@ -267,6 +268,7 @@ export const UserPage = clientEntry(
           monthlyHandLimit = data.user.monthlyHandLimit
           quota = { ...quota, limitHands: data.user.monthlyHandLimit }
         }
+        invalidateAuthMeCache()
         promoCode = ''
         feedback = `兑换成功 (${data.code ?? trimmed.toUpperCase()})：已激活 ${userTier.toUpperCase()} 权限！`
       } catch (err) {
@@ -281,22 +283,42 @@ export const UserPage = clientEntry(
       insiderCompleted = true
       feedback = '感谢参与 River Workbench Insider Program！您的产品调研反馈已保存。'
       try {
+        if (Object.keys(existingTrainerPrefs).length === 0 && typeof fetch === 'function') {
+          const settingsRes = await fetch(routes.workbenchApi.accountsSettingsGet.href()).catch(() => null)
+          if (settingsRes?.ok) {
+            const s = (await settingsRes.json()) as { trainerPrefsJson?: string }
+            if (s.trainerPrefsJson) {
+              try {
+                const parsed = JSON.parse(s.trainerPrefsJson) as unknown
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                  existingTrainerPrefs = parsed as Record<string, unknown>
+                }
+              } catch {
+                // ignore malformed json
+              }
+            }
+          }
+        }
+        const mergedTrainerPrefs = {
+          ...existingTrainerPrefs,
+          insider: {
+            formats: insiderFormats,
+            stakes: insiderStakes,
+            topFeature: insiderTopFeature,
+            notes: insiderNotes,
+            optIn: insiderOptIn,
+            submittedAt: Date.now(),
+          },
+        }
+        existingTrainerPrefs = mergedTrainerPrefs
         await fetch(routes.workbenchApi.accountsSettingsPatch.href(), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            trainerPrefs: {
-              insider: {
-                formats: insiderFormats,
-                stakes: insiderStakes,
-                topFeature: insiderTopFeature,
-                notes: insiderNotes,
-                optIn: insiderOptIn,
-                submittedAt: Date.now(),
-              },
-            },
+            trainerPrefs: mergedTrainerPrefs,
           }),
         })
+        invalidateAuthMeCache()
       } catch {
         // ignore offline fallback
       }
@@ -305,7 +327,13 @@ export const UserPage = clientEntry(
 
     handle.queueTask(() => {
       if (handle.signal.aborted) return
-      locale = getLocale()
+      const savedLocale = getLocale()
+      if (savedLocale !== locale) {
+        locale = savedLocale
+        document.documentElement.lang = savedLocale === 'zh' ? 'zh-CN' : savedLocale
+        document.documentElement.setAttribute('data-locale', savedLocale)
+        void handle.update()
+      }
       if (typeof document !== 'undefined') {
         userEmail = document.body?.dataset?.userEmail || userEmail
         userTier = document.body?.dataset?.userTier || userTier
@@ -373,42 +401,33 @@ export const UserPage = clientEntry(
         { capture: true, signal: handle.signal },
       )
 
-      // Hydrate user + quota + settings + subscription plan from API
+      // Hydrate user + quota + settings + subscription plan from API (reusing shared /auth/me/ request)
       void (async () => {
         try {
-          const [meRes, quotaRes, planRes] = await Promise.all([
-            fetch(routes.workbenchApi.authMe.href(), { signal: handle.signal }).catch(() => null),
+          const [me, quotaRes, planRes] = await Promise.all([
+            fetchAuthMeOnce(),
             fetch(routes.workbenchApi.hhQuota.href(), { signal: handle.signal }).catch(() => null),
             fetch(routes.workbenchApi.subscriptionPlan.href(), { signal: handle.signal }).catch(() => null),
           ])
           if (handle.signal.aborted) return
 
-          if (meRes?.ok) {
-            const me = (await meRes.json()) as {
-              user?: { email: string; displayName: string; subscriptionTier: string; monthlyHandLimit: number }
-              settings?: {
-                appearanceJson?: string
-                hotkeysJson?: string
-                gameSettingsJson?: string
-                locale?: LocaleCode
-              }
-              quota?: typeof quota
-            }
+          if (me) {
             if (me.user) {
               userEmail = me.user.email
               userDisplayName = me.user.displayName
               userTier = me.user.subscriptionTier
               monthlyHandLimit = me.user.monthlyHandLimit
             }
-            if (me.quota) quota = me.quota
+            if (me.quota) {
+              quota = {
+                ...quota,
+                ...me.quota,
+              }
+            }
             if (me.settings) {
-              if (me.settings.appearanceJson) {
-                appearance = normalizeAppearancePrefs(JSON.parse(me.settings.appearanceJson))
-              }
-              if (me.settings.hotkeysJson) {
-                hotkeys = normalizeHotkeysPrefs(JSON.parse(me.settings.hotkeysJson))
-                replayKeys = hotkeys.replayer.arrowNav
-              }
+              appearance = hydrateAppearanceFromServer(me.settings)
+              hotkeys = hydrateHotkeysFromServer(me.settings)
+              replayKeys = hotkeys.replayer.arrowNav
               if (me.settings.gameSettingsJson) {
                 try {
                   const gs = JSON.parse(me.settings.gameSettingsJson) as {
@@ -423,6 +442,16 @@ export const UserPage = clientEntry(
                   if (gs.mtt?.mode) mttMode = gs.mtt.mode
                 } catch {
                   // ignore
+                }
+              }
+              if (me.settings.trainerPrefsJson) {
+                try {
+                  const parsedTp = JSON.parse(me.settings.trainerPrefsJson) as unknown
+                  if (parsedTp && typeof parsedTp === 'object' && !Array.isArray(parsedTp)) {
+                    existingTrainerPrefs = parsedTp as Record<string, unknown>
+                  }
+                } catch {
+                  // ignore malformed json
                 }
               }
             }
@@ -478,7 +507,7 @@ export const UserPage = clientEntry(
                   <span class="text-[13px] text-text-secondary">Email</span>
                   <div class="flex items-center gap-2">
                     <strong class="text-[14px] text-text-primary" data-tst="account-email">
-                      {userEmail}
+                      {userEmail || '未登录访客'}
                     </strong>
                     <span class="rounded-full border border-primary-main/50 bg-primary-main/15 px-2 py-0.5 text-[10px] font-bold text-primary-main uppercase">
                       {userTier}
@@ -488,7 +517,7 @@ export const UserPage = clientEntry(
 
                 <div class="flex items-center justify-between border-b border-white/[0.06] pb-3">
                   <span class="text-[13px] text-text-secondary">Display Name</span>
-                  <strong class="text-[14px] text-text-primary">{userDisplayName}</strong>
+                  <strong class="text-[14px] text-text-primary">{userDisplayName || '—'}</strong>
                 </div>
 
                 <div class="flex flex-col gap-2 border-b border-white/[0.06] pb-3">
@@ -520,12 +549,18 @@ export const UserPage = clientEntry(
 
                 <div class="flex items-center justify-between">
                   <span class="text-[13px] text-text-secondary">Support & Subscription Contact</span>
-                  <a
-                    href={`mailto:${userEmail}?subject=Subscription`}
-                    class="text-[12px] text-primary-main hover:underline"
-                  >
-                    联系客服 ({userEmail})
-                  </a>
+                  {userEmail ? (
+                    <a
+                      href={`mailto:${userEmail}?subject=Subscription`}
+                      class="text-[12px] text-primary-main hover:underline"
+                    >
+                      联系客服 ({userEmail})
+                    </a>
+                  ) : (
+                    <a href="/login" class="text-[12px] text-primary-main hover:underline">
+                      前往登录
+                    </a>
+                  )}
                 </div>
               </div>
 
@@ -589,13 +624,18 @@ export const UserPage = clientEntry(
                 </p>
                 <div class="flex flex-col gap-2 sm:flex-row">
                   <input
+                    id="user-promo-code"
+                    name="promoCode"
                     type="text"
+                    autocomplete="off"
+                    aria-label="兑换码"
                     value={promoCode}
                     placeholder="输入兑换码（如 WorkbenchIZARD2026）"
                     data-tst="user-promo-code-input"
                     class="h-9 flex-1 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary uppercase focus:border-primary-main focus:outline-none"
                     mix={on('input', (e) => {
                       promoCode = e.currentTarget.value
+                      void handle.update()
                     })}
                   />
                   <button
@@ -812,6 +852,8 @@ export const UserPage = clientEntry(
                         </p>
                       </div>
                       <select
+                        id="appearance-preset-select"
+                        name="appearancePreset"
                         aria-label="选择预设配色方案"
                         value={appearance.preset}
                         class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary"
@@ -835,10 +877,13 @@ export const UserPage = clientEntry(
                             {group.slots.map((slot) => (
                               <label
                                 key={slot.key}
+                                for={`appearance-color-${slot.key}`}
                                 class="flex items-center justify-between gap-2 rounded-sm bg-paper-elevation3 px-2.5 py-1.5 text-[12px]"
                               >
                                 <span class="truncate text-text-primary">{slot.label}</span>
                                 <input
+                                  id={`appearance-color-${slot.key}`}
+                                  name={`color-${slot.key}`}
                                   type="color"
                                   aria-label={slot.label}
                                   data-tst={`color-picker-${slot.key}`}
@@ -1042,10 +1087,13 @@ export const UserPage = clientEntry(
                       ).map(([key, label]) => (
                         <label
                           key={key}
+                          for={`cards-color-${key}`}
                           class="flex items-center justify-between rounded-sm bg-paper-elevation3 px-2.5 py-2 text-[12px]"
                         >
                           <span>{label}</span>
                           <input
+                            id={`cards-color-${key}`}
+                            name={`cards-color-${key}`}
                             type="color"
                             aria-label={label}
                             value={appearance.colors[key]}
@@ -1061,6 +1109,8 @@ export const UserPage = clientEntry(
                       <div class="flex items-center justify-between">
                         <strong class="text-[13px] text-text-primary">牌背风格 · Card Back</strong>
                         <input
+                          id="appearance-card-back-color"
+                          name="cardBackColor"
                           type="color"
                           aria-label="自定义牌背颜色"
                           value={appearance.cardBack}
@@ -1139,12 +1189,14 @@ export const UserPage = clientEntry(
                     </div>
                   </div>
 
-                  <label class="flex cursor-pointer items-center justify-between border-t border-white/[0.06] pt-3">
+                  <label class="flex cursor-pointer items-center justify-between border-t border-white/[0.06] pt-3" for="appearance-show-matrix-numbers">
                     <div>
                       <strong class="text-[13px] text-text-primary">在矩阵格子内显示数字 (Show Matrix Numbers)</strong>
                       <div class="text-[11px] text-text-secondary">切换是否在 13×13 矩阵单元格右下角显示频率/EV 数值</div>
                     </div>
                     <input
+                      id="appearance-show-matrix-numbers"
+                      name="showMatrixNumbers"
                       type="checkbox"
                       checked={appearance.showMatrixNumbers}
                       data-tst="toggle-show-numbers"
@@ -1411,12 +1463,14 @@ export const UserPage = clientEntry(
 
               {/* Local Replay & Study Rail quick toggles preserved for existing settings-hotkeys integration */}
               <div class="rw-surface flex flex-col gap-3 p-4">
-                <label class="flex cursor-pointer items-center justify-between gap-4">
+                <label class="flex cursor-pointer items-center justify-between gap-4" for="hotkeys-replay-arrows">
                   <div>
                     <strong class="text-[13px] text-text-primary">分析器实录回放方向键 (← / →)</strong>
                     <div class="text-[12px] text-text-secondary">控制 Replayer 是否响应方向键逐步推进</div>
                   </div>
                   <input
+                    id="hotkeys-replay-arrows"
+                    name="replayArrowKeys"
                     type="checkbox"
                     checked={replayKeys}
                     mix={on('change', (e) => {
@@ -1431,12 +1485,14 @@ export const UserPage = clientEntry(
                     })}
                   />
                 </label>
-                <label class="flex cursor-pointer items-center justify-between gap-4 border-t border-white/[0.06] pt-3">
+                <label class="flex cursor-pointer items-center justify-between gap-4 border-t border-white/[0.06] pt-3" for="hotkeys-study-rail">
                   <div>
                     <strong class="text-[13px] text-text-primary">Study 行动轨键盘导航 (← / → / Home / End)</strong>
                     <div class="text-[12px] text-text-secondary">允许使用方向键浏览 Study 行动线节点</div>
                   </div>
                   <input
+                    id="hotkeys-study-rail"
+                    name="studyActionRailKeys"
                     type="checkbox"
                     checked={railKeys}
                     mix={on('change', (e) => {
@@ -1682,14 +1738,19 @@ export const UserPage = clientEntry(
 
                   {insiderStep === 4 ? (
                     <>
-                      <div class="text-[14px] font-semibold text-text-primary">Any specific workflow or feature requests?</div>
+                      <label for="insider-notes" class="text-[14px] font-semibold text-text-primary">
+                        Any specific workflow or feature requests?
+                      </label>
                       <textarea
+                        id="insider-notes"
+                        name="insiderNotes"
                         rows={3}
                         value={insiderNotes}
                         placeholder="告诉我们您最希望优先改进或新增的求解/分析能力…"
                         class="w-full rounded-sm border border-white/15 bg-paper-elevation1 p-2.5 text-[12px] text-text-primary focus:border-primary-main focus:outline-none"
                         mix={on('input', (e) => {
                           insiderNotes = e.currentTarget.value
+                          void handle.update()
                         })}
                       />
                     </>
@@ -1698,8 +1759,10 @@ export const UserPage = clientEntry(
                   {insiderStep === 5 ? (
                     <>
                       <div class="text-[14px] font-semibold text-text-primary">Confirm Insider Early Access</div>
-                      <label class="flex cursor-pointer items-center gap-2.5 text-[13px] text-text-secondary">
+                      <label for="insider-opt-in" class="flex cursor-pointer items-center gap-2.5 text-[13px] text-text-secondary">
                         <input
+                          id="insider-opt-in"
+                          name="insiderOptIn"
                           type="checkbox"
                           checked={insiderOptIn}
                           mix={on('change', (e) => {
@@ -1707,7 +1770,7 @@ export const UserPage = clientEntry(
                             void handle.update()
                           })}
                         />
-                        <span>愿意接收 River Workbench 测试版邀请与问卷回访 ({userEmail})</span>
+                        <span>愿意接收 River Workbench 测试版邀请与问卷回访 ({userEmail || '当前账户'})</span>
                       </label>
                       {insiderCompleted ? (
                         <div class="rounded-sm border border-primary-main/30 bg-primary-main/10 px-3 py-2 text-[12px] text-primary-main">
@@ -1821,15 +1884,15 @@ export const UserPage = clientEntry(
         <section
           id="user"
           data-view="user"
-          class="rw-settings-shell mx-auto grid w-full max-w-[1180px] grid-cols-1 items-start gap-6 px-5 pt-6 pb-12 md:grid-cols-[220px_minmax(0,1fr)]"
+          class="rw-settings-shell"
           aria-label="账户与设置"
         >
-          <nav class="rw-settings-nav flex flex-col gap-0.5 rounded-lg border border-white/[0.07] bg-paper-elevation1 p-1.5" aria-label="设置分类">
+          <nav class="rw-settings-nav" aria-label="设置分类">
             {USER_NAV.map((item) => (
               <a
                 key={item.id}
                 href={routeHref('user', item.id)}
-                class="rw-settings-link flex h-9 items-center gap-2.5 rounded-sm px-3 text-[13px] font-medium"
+                class="rw-settings-link"
                 aria-current={currentNav === item.id ? 'page' : undefined}
               >
                 <WorkbenchIcon name={item.icon} class="h-[17px] w-[17px]" />
