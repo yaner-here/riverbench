@@ -415,6 +415,7 @@ export function pickSpotBlueprint(
   const depth = settings.depth || String(mode?.stackBb ?? 100)
 
   if (settings.startSpot === 'custom') {
+    const customDepth = String(settings.customStackBb || Number(depth) || 100)
     const hero: SeatPos =
       settings.heroPos !== 'random' ? settings.heroPos : settings.customActorSide === 'IP' ? 'BTN' : 'BB'
     const villain: SeatPos =
@@ -425,7 +426,7 @@ export function pickSpotBlueprint(
           : 'BB'
     return {
       gametype: settings.gametype,
-      depth,
+      depth: customDepth,
       format,
       potType: normalizePotKey(settings.preflopAction),
       preflopActions: settings.customPreflopActions || 'F-F-F-R2.5-F-C',
@@ -478,7 +479,7 @@ export function pickSpotBlueprint(
   if (settings.villainPos !== 'random' && settings.villainPos !== actorPos) villainPos = settings.villainPos
   if (settings.swapPositions) {
     ;[actorPos, villainPos] = [villainPos, actorPos]
-    heroRelPos = heroRelPos === 'IP' ? 'OOP' : 'IP'
+    heroRelPos = inferRelPos(actorPos, villainPos)
   } else if (settings.relPos !== 'random') {
     heroRelPos = settings.relPos
   } else {
@@ -579,13 +580,14 @@ export function dealPracticeBoard(
       const b3 = [row.flop.slice(0, 2), row.flop.slice(2, 4), row.flop.slice(4, 6)]
       return boardMatchesFilters(b3, settings)
     })
-    const pool = matching.length > 0 ? matching : reportRows
-    const picked = pool[Math.min(pool.length - 1, Math.floor(rand() * pool.length))]
-    if (picked) {
-      for (const card of [picked.flop.slice(0, 2), picked.flop.slice(2, 4), picked.flop.slice(4, 6)]) {
-        if (!used.has(card)) {
-          fixed.push(card)
-          used.add(card)
+    if (matching.length > 0) {
+      const picked = matching[Math.min(matching.length - 1, Math.floor(rand() * matching.length))]
+      if (picked) {
+        for (const card of [picked.flop.slice(0, 2), picked.flop.slice(2, 4), picked.flop.slice(4, 6)]) {
+          if (!used.has(card)) {
+            fixed.push(card)
+            used.add(card)
+          }
         }
       }
     }
@@ -593,17 +595,32 @@ export function dealPracticeBoard(
 
   // Otherwise try sampling random 3-card flop matching texture filters (bounded attempts)
   if (fixed.length < 3) {
-    for (let attempt = 0; attempt < 250; attempt++) {
+    const hasRankPin = settings.highCard !== 'all' || settings.midCard !== 'all' || settings.lowCard !== 'all'
+    const rankTargets = [settings.highCard, settings.midCard, settings.lowCard]
+    const maxAttempts = hasRankPin ? 600 : 250
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const temp = [...fixed]
       const tempSet = new Set(used)
+      if (hasRankPin && temp.length === 0) {
+        for (const reqR of rankTargets) {
+          if (reqR !== 'all' && temp.length < 3) {
+            const matchingDeck = deck.filter((c) => c[0] === reqR && !tempSet.has(c))
+            if (matchingDeck.length > 0) {
+              const c = matchingDeck[Math.floor(rand() * matchingDeck.length)]!
+              temp.push(c)
+              tempSet.add(c)
+            }
+          }
+        }
+      }
       const avail = deck.filter((c) => !tempSet.has(c))
       while (temp.length < 3 && avail.length > 0) {
         const idx = Math.floor(rand() * avail.length)
-        const c = avail.splice(idx, 1)[0]
+        const c = avail.splice(idx, 1)[0]!
         temp.push(c)
         tempSet.add(c)
       }
-      if (boardMatchesFilters(temp, settings) || attempt === 249) {
+      if (boardMatchesFilters(temp, settings) || attempt === maxAttempts - 1) {
         fixed.splice(0, fixed.length, ...temp)
         for (const c of temp) used.add(c)
         break
@@ -655,30 +672,31 @@ export function dealHeroHand(
   const candidates: Candidate[] = []
 
   const allCombos: Array<{ combo: string; hand: string; probs: Record<string, number>; actionEvs: Record<string, number>; reach: number }> = []
+  const seenHands = new Set<string>()
   if (spot.combos && spot.combos.length > 0) {
     for (const c of spot.combos) {
       allCombos.push({ combo: c.combo, hand: c.hand, probs: c.probs, actionEvs: c.actionEvs, reach: c.weight })
+      seenHands.add(c.hand)
     }
   }
 
-  // Fallback enumerate all deck pairs if combos missing or too narrow
-  if (allCombos.length < 16) {
-    const live = deck.filter((c) => !blocked.has(c))
-    for (let i = 0; i < live.length; i++) {
-      for (let j = i + 1; j < live.length; j++) {
-        const aIdx = deck.indexOf(live[i])
-        const bIdx = deck.indexOf(live[j])
-        const hc = handClass(aIdx, bIdx)
-        const cell = spot.matrix[hc]
-        if (cell && cell.reach > 0.05) {
-          allCombos.push({
-            combo: live[i] + live[j],
-            hand: hc,
-            probs: cell.probs,
-            actionEvs: cell.actionEvs,
-            reach: cell.reach,
-          })
-        }
+  // Supplement from full matrix/deck so all hand classes (e.g. manualHands, handType, freq filters) are sampled fairly
+  const live = deck.filter((c) => !blocked.has(c))
+  for (let i = 0; i < live.length; i++) {
+    for (let j = i + 1; j < live.length; j++) {
+      const aIdx = deck.indexOf(live[i]!)
+      const bIdx = deck.indexOf(live[j]!)
+      const hc = handClass(aIdx, bIdx)
+      if (seenHands.has(hc) && !manualSet?.has(hc)) continue
+      const cell = spot.matrix[hc]
+      if (cell && (cell.reach > 0.05 || manualSet?.has(hc))) {
+        allCombos.push({
+          combo: live[i]! + live[j]!,
+          hand: hc,
+          probs: cell.probs,
+          actionEvs: cell.actionEvs,
+          reach: cell.reach,
+        })
       }
     }
   }
@@ -694,7 +712,7 @@ export function dealHeroHand(
     if (playFreq < minFreq - 0.001 || playFreq > maxFreq + 0.001) continue
 
     const evs = Object.values(item.actionEvs).sort((a, b) => b - a)
-    const evDelta = evs.length >= 2 ? Math.abs(evs[0] - evs[1]) : 1
+    const evDelta = evs.length >= 2 ? Math.abs(evs[0]! - evs[1]!) : 1
     if (settings.handsMode === 'close_decisions' && evDelta > 0.45) continue
 
     candidates.push({
@@ -706,20 +724,24 @@ export function dealHeroHand(
   }
 
   if (candidates.length === 0) {
-    // Fallback any two unblocked cards (preferring manual selection if given)
-    const live = deck.filter((c) => !blocked.has(c))
+    // Fallback any two unblocked cards (sampling randomly across manual selection if given)
     if (manualSet) {
+      const manualMatches: Array<[string, string]> = []
       for (let i = 0; i < live.length; i++) {
         for (let j = i + 1; j < live.length; j++) {
-          const hc = handClass(deck.indexOf(live[i]), deck.indexOf(live[j]))
-          if (manualSet.has(hc)) return [live[i], live[j]]
+          const hc = handClass(deck.indexOf(live[i]!), deck.indexOf(live[j]!))
+          if (manualSet.has(hc)) manualMatches.push([live[i]!, live[j]!])
         }
       }
+      if (manualMatches.length > 0) {
+        return manualMatches[Math.floor(rand() * manualMatches.length)]!
+      }
     }
-    const i1 = Math.floor(rand() * live.length)
-    const c1 = live.splice(i1, 1)[0] ?? 'As'
-    const i2 = Math.floor(rand() * live.length)
-    const c2 = live.splice(i2, 1)[0] ?? 'Kd'
+    const pool = [...live]
+    const i1 = Math.floor(rand() * pool.length)
+    const c1 = pool.splice(i1, 1)[0] ?? 'As'
+    const i2 = Math.floor(rand() * pool.length)
+    const c2 = pool.splice(i2, 1)[0] ?? 'Kd'
     return [c1, c2]
   }
 
@@ -754,7 +776,7 @@ export async function fetchMatchingFlopReports(
   blueprint: SpotBlueprint,
   settings: TrainerSettings,
 ): Promise<FlopReportRow[]> {
-  const key = `${blueprint.gametype}|${blueprint.depth}|${settings.suitClass}|${settings.pairClass}|${settings.connClass}|${settings.subset}|${settings.highCard}`
+  const key = `${blueprint.gametype}|${blueprint.depth}|${settings.suitClass}|${settings.pairClass}|${settings.connClass}|${settings.subset}|${settings.highCard}|${settings.midCard}|${settings.lowCard}`
   const cached = reportCache.get(key)
   if (cached) return cached
   try {
@@ -797,7 +819,24 @@ export async function resolveTrainerSpotSolution(params: {
   difficulty?: 'standard' | 'simple'
 }): Promise<{ spot: SpotSolutionPayload; sourceMode: 'precomputed' | 'browser-cfr' }> {
   const boardNorm = (params.board ?? '').replace(/\s+/g, '')
-  const cacheKey = `${params.gametype}|${params.depth}|${params.preflopActions}|${params.flopActions ?? ''}|${params.turnActions ?? ''}|${params.riverActions ?? ''}|${boardNorm}|${params.historySpot ?? 0}`
+  const cacheKey = [
+    params.gametype,
+    params.depth,
+    params.preflopActions,
+    params.flopActions ?? '',
+    params.turnActions ?? '',
+    params.riverActions ?? '',
+    boardNorm,
+    params.historySpot ?? 0,
+    params.potBb,
+    params.stackBb,
+    params.heroRelPos,
+    params.isFacingBet ? 1 : 0,
+    params.facingBetBb ?? 0,
+    params.heroRange ?? '',
+    params.villainRange ?? '',
+    params.difficulty ?? 'standard',
+  ].join('|')
   const cached = spotCache.get(cacheKey)
   if (cached) return { spot: cached, sourceMode: cached.exactPrecomputed ? 'precomputed' : 'browser-cfr' }
 
@@ -1163,11 +1202,40 @@ export function evaluateShowdownWinner(
   heroHole: [string, string],
   villainHole: [string, string],
 ): 'hero' | 'villain' | 'tie' {
-  const b = cards(boardCards.join(''))
-  const h = cards(heroHole.join(''))
-  const v = cards(villainHole.join(''))
-  if (b.length < 5 || h.length < 2 || v.length < 2) return 'tie'
-  const hs = score([...b.slice(0, 5), h[0], h[1]])
-  const vs = score([...b.slice(0, 5), v[0], v[1]])
-  return hs > vs ? 'hero' : hs < vs ? 'villain' : 'tie'
+  const b = cards(boardCards.join('')) as number[]
+  const h = cards(heroHole.join('')) as number[]
+  const v = cards(villainHole.join('')) as number[]
+  if (h.length < 2 || v.length < 2) return 'tie'
+  if (b.length >= 5) {
+    const hs = score([...b.slice(0, 5), h[0]!, h[1]!])
+    const vs = score([...b.slice(0, 5), v[0]!, v[1]!])
+    return hs > vs ? 'hero' : hs < vs ? 'villain' : 'tie'
+  }
+  if (b.length < 3) return 'tie'
+  const used = new Set([...b, ...h, ...v])
+  const remaining = Array.from({ length: 52 }, (_, i) => i).filter((c) => !used.has(c))
+  let heroWins = 0
+  let villainWins = 0
+  if (b.length === 4) {
+    for (const r of remaining) {
+      const hs = score([...b, r, h[0]!, h[1]!])
+      const vs = score([...b, r, v[0]!, v[1]!])
+      if (hs > vs) heroWins++
+      else if (vs > hs) villainWins++
+    }
+  } else {
+    // 3-card flop: deterministic sampled runouts across remaining deck
+    const step = Math.max(1, Math.floor(remaining.length / 8))
+    for (let i = 0; i < remaining.length; i += step) {
+      for (let j = i + 1; j < remaining.length; j += step) {
+        const t = remaining[i]!
+        const r = remaining[j]!
+        const hs = score([...b, t, r, h[0]!, h[1]!])
+        const vs = score([...b, t, r, v[0]!, v[1]!])
+        if (hs > vs) heroWins++
+        else if (vs > hs) villainWins++
+      }
+    }
+  }
+  return heroWins > villainWins ? 'hero' : villainWins > heroWins ? 'villain' : 'tie'
 }

@@ -73,13 +73,19 @@ export const PracticePage = clientEntry(
     handle.queueTask(() => {
       if (handle.signal.aborted) return
       if (typeof window !== 'undefined') {
-        clientQuery = window.location.search.replace(/^\?/, '')
+        const nextQuery = window.location.search.replace(/^\?/, '')
         const pathSessionId = extractPracticeSessionId(window.location.pathname)
+        let changed = false
+        if (nextQuery !== clientQuery) {
+          clientQuery = nextQuery
+          changed = true
+        }
         if (pathSessionId && pathSessionId !== extractPracticeSessionId(handle.props.subpage)) {
           clientSub = 'session-detail'
           clientSessionId = pathSessionId
-          void handle.update()
+          changed = true
         }
+        if (changed) void handle.update()
       }
       const onPopState = () => {
         if (typeof window === 'undefined') return

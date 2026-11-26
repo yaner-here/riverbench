@@ -500,4 +500,66 @@ describe('Study Action Rail & Street Closure Progression', () => {
       expect(html).toContain(`data-tst="table-seat-${pos}"`)
     }
   })
+
+  test('H15/H16/M17: Study Plan preflop links stay preflop, Turn/River rails emit cumulative historySpot, and SB vs BB OOP/IP order is accurate', async () => {
+    const { STUDY_PLANS, WEEKLY_PRACTICE_ARCHIVE } = await import('../app/actions/study/public/study-gmf.ts')
+    for (const plan of STUDY_PLANS) {
+      for (const lesson of plan.lessons) {
+        if (!lesson.studyQuery) continue
+        const parsed = parseStudySearchParams(`?${lesson.studyQuery}`)
+        if (lesson.studyQuery.includes('board=')) {
+          const hasBoardCards = /board=[2-9TJQKA]/i.test(lesson.studyQuery)
+          expect(parsed.board.length > 0).toBe(hasBoardCards)
+        } else {
+          expect(parsed.board).toBe('')
+        }
+      }
+    }
+    const weeklyPracticePreflop = parseStudySearchParams(`?${WEEKLY_PRACTICE_ARCHIVE[0]!.studyQuery}`)
+    expect(weeklyPracticePreflop.board).toBe('')
+
+    // Turn & River rail nodes carry cumulative historySpot offsets matching DB
+    const riverRail = buildActionRailNodes(
+      makeSpot({
+        street: 'river',
+        board: 'AsKd7c4h2s',
+        preflopActions: 'F-F-F-R2.5-F-C',
+        flopActions: 'X-B33-C',
+        turnActions: 'X-B75-C',
+        riverActions: '',
+        historySpot: 6,
+        actorPos: 'BB',
+        villainPos: 'BTN',
+      }),
+    )
+    expect(riverRail.turnSteps.map((s) => s.historySpot)).toEqual([3, 4, 5])
+    expect(riverRail.riverSteps).toHaveLength(1)
+    expect(riverRail.riverSteps[0]?.historySpot).toBe(6)
+    expect(riverRail.riverSteps[0]?.options[0]?.nextHistorySpot).toBe(7)
+
+    // SB vs BB when BB is actorPos must still put SB as OOP and BB as IP
+    const sbVsBbRail = buildActionRailNodes(
+      makeSpot({
+        gametype: 'Cash6mGeneral_6mNL50R50',
+        street: 'flop',
+        board: 'AsKd7c',
+        preflopActions: 'F-F-F-F-C-X',
+        flopActions: 'X',
+        historySpot: 1,
+        actorPos: 'BB',
+        villainPos: 'SB',
+      }),
+    )
+    expect(sbVsBbRail.flopSteps[0]?.pos).toBe('SB OOP')
+    expect(sbVsBbRail.flopSteps[1]?.pos).toBe('BB IP')
+  })
+
+  test('H17/H18/H20/M16/M17: study-view.tsx guards reportsSeq, Nodelocking facingBetBb, empty combo filter state, and PLO background CFR', async () => {
+    const src = await Bun.file(new URL('../app/actions/study/public/study-view.tsx', import.meta.url)).text()
+    expect(src).toContain('reportsSeq')
+    expect(src).toContain('lastReportsKey')
+    expect(src).toContain('deriveFacingBetFromSpot')
+    expect(src).toContain('没有符合筛选条件的组合')
+    expect(src).toContain("sub !== 'plo'")
+  })
 })

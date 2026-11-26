@@ -859,4 +859,53 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
       expect(src).not.toContain('/api/study')
     }
   })
+
+  test('Regression fixes: practice-stats unique SVG keys, HuSng casing, paintRangeCell 3-action sum, showdown 3/4-card boards, and preflop deep links', async () => {
+    // M18: unique SVG keys in practice-stats.tsx
+    const statsSrc = readFileSync(
+      join(import.meta.dir, '..', 'app', 'actions', 'practice', 'public', 'practice-stats.tsx'),
+      'utf8',
+    )
+    expect(statsSrc).toContain('key={`grid-${v}`}')
+    expect(statsSrc).toContain('key={`pt-${p.handIndex}`}')
+
+    // H22: HuSng casing consistency across all Practice UI modules
+    for (const f of [
+      'practice-types.ts',
+      'practice-sessions.tsx',
+      'practice-hands.tsx',
+      'practice-stats.tsx',
+      'practice-drills.tsx',
+    ]) {
+      const s = readFileSync(join(import.meta.dir, '..', 'app', 'actions', 'practice', 'public', f), 'utf8')
+      expect(s).not.toContain('HuSnG')
+      expect(s).toContain('HuSng')
+    }
+
+    // H26: paintRangeCell multi-action normalization preserves sum = 1 instead of double-deducting
+    let cellState = paintRangeCell({}, 'AKs', 'R2.5', 'Raise', 60)
+    cellState = paintRangeCell(cellState, 'AKs', 'C', 'Call', 40)
+    cellState = paintRangeCell(cellState, 'AKs', 'R7.5', 'Raise', 50)
+    const sum = Object.values(cellState.AKs ?? {}).reduce((a, b) => a + b, 0)
+    expect(sum).toBeCloseTo(1, 3)
+
+    // H23: evaluateShowdownWinner handles 3-card and 4-card boards without always returning tie
+    const { evaluateShowdownWinner } = await import('../app/actions/practice/public/trainer-engine.ts')
+    expect(evaluateShowdownWinner(['Ts', '7h', '3s'], ['As', 'Ad'], ['Ks', 'Kd'])).toBe('hero')
+    expect(evaluateShowdownWinner(['Ts', '7h', '3s', '2c'], ['Ks', 'Kd'], ['As', 'Ad'])).toBe('villain')
+
+    // M20: preflop deep links with hero_pos / fh_start_spot=preflop auto-start in preflop
+    const pfInit = parseTrainerUrlParams('?fh_start_spot=preflop&preflop_actions=F-F&hero_pos=CO')
+    expect(pfInit.patch.startSpot).toBe('preflop')
+    expect(pfInit.patch.heroPos).toBe('CO')
+    expect(pfInit.autoStart).toBe(true)
+
+    // M22: dealPracticeBoard respects midCard/lowCard filters
+    const pinnedBoard = dealPracticeBoard(
+      { ...DEFAULT_TRAINER_SETTINGS, street: 'flop', highCard: 'A', midCard: 'T', lowCard: '4' },
+      [],
+    )
+    expect(pinnedBoard).toHaveLength(3)
+    expect(classifyFlopBoard(pinnedBoard)).toMatchObject({ highCard: 'A', midCard: 'T', lowCard: '4' })
+  })
 })

@@ -108,7 +108,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
     )
 
     return (
-      <div class="relative flex flex-col gap-2">
+      <div class="relative flex flex-col gap-2" data-analyze-popover-zone="true">
         <div class="flex flex-wrap items-center justify-between gap-2">
           {/* Keep exact class="rw-filter-bar" for narrow-screen/contract tests */}
           <div class="rw-filter-bar" role="toolbar" aria-label="手牌筛选栏">

@@ -331,7 +331,7 @@ export function buildApiFilterPayload(
     const maxB = Math.max(...state.effStackBuckets)
     stackMin = stackMin != null ? Math.max(stackMin, minB) : minB
     if (maxB < 25) {
-      stackMax = stackMax != null ? Math.min(stackMax, maxB + 0.99) : maxB + 0.99
+      stackMax = stackMax != null ? Math.min(stackMax, maxB + 0.999) : maxB + 0.999
     }
   }
   if (stackMin != null) payload.effStackMin = stackMin
@@ -373,6 +373,16 @@ export function buildApiFilterPayload(
   return payload
 }
 
+export function hasClientRefinements(state: AnalyzeFilterState): boolean {
+  return (
+    state.evLossPctMin.trim() !== '' ||
+    state.evLossPctMax.trim() !== '' ||
+    state.freqDiffMin.trim() !== '' ||
+    state.freqDiffMax.trim() !== '' ||
+    state.effStackBuckets.length > 0
+  )
+}
+
 export function applyClientRangeRefinements(rows: HandHistoryRow[], state: AnalyzeFilterState): HandHistoryRow[] {
   const num = (v: string) => (v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
   const evPctMin = num(state.evLossPctMin)
@@ -389,12 +399,116 @@ export function applyClientRangeRefinements(rows: HandHistoryRow[], state: Analy
     if (fdMin !== null && r.freqDiffPct < fdMin) return false
     if (fdMax !== null && r.freqDiffPct > fdMax) return false
     if (buckets.length > 0) {
-      const bb = Math.round(r.effStackBb)
-      const matched = buckets.some((b) => (b >= 25 ? bb >= 25 : bb === b))
+      const matched = buckets.some((b) =>
+        b >= 25 ? r.effStackBb >= 25 : r.effStackBb >= b && r.effStackBb < b + 1,
+      )
       if (!matched) return false
     }
     return true
   })
+}
+
+export function computeResultsFromHands(rows: HandHistoryRow[]): HandResultsData {
+  const ordered = [...rows].sort((a, b) => a.playedAt - b.playedAt)
+  let netWonBb = 0
+  let allInEvBb = 0
+  let wonWithSdBb = 0
+  let wonWithoutSdBb = 0
+  const series: HandResultsData['series'] = []
+  const matrix: HandResultsData['matrix'] = {}
+
+  ordered.forEach((r, i) => {
+    netWonBb += r.winLossBb
+    allInEvBb += r.allInEvBb
+    wonWithSdBb += r.wonWithSdBb
+    wonWithoutSdBb += r.wonWithoutSdBb
+    series.push({
+      index: i + 1,
+      handId: r.id,
+      cumWonBb: Number(netWonBb.toFixed(2)),
+      cumEvBb: Number(allInEvBb.toFixed(2)),
+      cumSdBb: Number(wonWithSdBb.toFixed(2)),
+      cumNoSdBb: Number(wonWithoutSdBb.toFixed(2)),
+    })
+    const existing = matrix[r.handClass] ?? { hand: r.handClass, count: 0, winLossBb: 0, evBb: 0 }
+    existing.count += 1
+    existing.winLossBb = Number((existing.winLossBb + r.winLossBb).toFixed(2))
+    existing.evBb = Number((existing.evBb + r.allInEvBb).toFixed(2))
+    matrix[r.handClass] = existing
+  })
+
+  return {
+    handsCount: ordered.length,
+    netWonBb: Number(netWonBb.toFixed(2)),
+    allInEvBb: Number(allInEvBb.toFixed(2)),
+    wonWithSdBb: Number(wonWithSdBb.toFixed(2)),
+    wonWithoutSdBb: Number(wonWithoutSdBb.toFixed(2)),
+    series,
+    matrix,
+    recentHands: [...ordered].reverse().slice(0, 100),
+  }
+}
+
+export function computeStatsFromHands(rows: HandHistoryRow[]): HandStatsData {
+  const count = rows.length
+  const solved = rows.filter((r) => r.status === 'solved')
+  const scoreCount = solved.length || count || 1
+  const totalEvLoss = rows.reduce((s, r) => s + r.evLossBb, 0)
+  const totalEvLossPct = rows.reduce((s, r) => s + r.evLossPct, 0)
+  const totalScore = (solved.length ? solved : rows).reduce((s, r) => s + r.gtoScore, 0)
+  const totalFreqDiff = rows.reduce((s, r) => s + r.freqDiffPct, 0)
+  const mistakes = rows.filter((r) => r.gtoResult === 'mistake' || r.gtoResult === 'blunder')
+
+  const summarizeGroup = (key: string, label: string, grp: HandHistoryRow[]): HandStatsBreakdownRow => {
+    const n = grp.length || 1
+    let best = 0
+    let correct = 0
+    let inaccuracy = 0
+    let mistake = 0
+    let blunder = 0
+    let evLossSum = 0
+    let scoreSum = 0
+    for (const r of grp) {
+      if (r.gtoResult === 'best') best++
+      else if (r.gtoResult === 'correct') correct++
+      else if (r.gtoResult === 'inaccuracy') inaccuracy++
+      else if (r.gtoResult === 'mistake') mistake++
+      else if (r.gtoResult === 'blunder') blunder++
+      evLossSum += r.evLossBb
+      scoreSum += r.gtoScore
+    }
+    return {
+      key,
+      label,
+      totalMoves: grp.length,
+      bestPct: (best / n) * 100,
+      correctPct: (correct / n) * 100,
+      inaccuracyPct: (inaccuracy / n) * 100,
+      mistakePct: (mistake / n) * 100,
+      blunderPct: (blunder / n) * 100,
+      avgEvLossBb: evLossSum / n,
+      gtoScorePct: scoreSum / n,
+    }
+  }
+
+  const groupBy = (keys: string[], getter: (r: HandHistoryRow) => string): HandStatsBreakdownRow[] =>
+    keys.map((k) => summarizeGroup(k, k, rows.filter((r) => getter(r) === k)))
+
+  return {
+    handsCount: count,
+    movesCount: count * 2,
+    gtoScorePct: Number((totalScore / scoreCount).toFixed(1)),
+    avgEvLossPer100HandsBb: count ? Number(((totalEvLoss / count) * 100).toFixed(2)) : 0,
+    avgEvLossPotPct: count ? Number((totalEvLossPct / count).toFixed(2)) : 0,
+    evLossPer100MistakesBb: mistakes.length
+      ? Number(((mistakes.reduce((s, r) => s + r.evLossBb, 0) / mistakes.length) * 100).toFixed(2))
+      : 0,
+    freqDiffPct: count ? Number((totalFreqDiff / count).toFixed(2)) : 0,
+    byStreet: groupBy(['preflop', 'flop', 'turn', 'river'], (r) => r.streetReached),
+    byPreflopAction: groupBy(['RFI', 'SRP', '3-Bet', '4-Bet', 'Limp', 'Iso', 'Squeeze'], (r) => r.potType),
+    byPosition: groupBy(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'], (r) => r.heroPos),
+    byAggression: groupBy(['Raiser', 'Caller', 'Blind'], (r) => r.aggression),
+  }
 }
 
 export function countActiveFilterBadges(state: AnalyzeFilterState): Record<FilterPopoverId, number> {
@@ -515,19 +629,35 @@ export function parseHandReplay(hand: HandHistoryRow): ParsedReplay {
     const bbMatch = hand.stakes.match(/\/([\d.]+)/)
     const bb = bbMatch && Number(bbMatch[1]) > 0 ? Number(bbMatch[1]) : 1
     let runningPot = 0
+    let currentStreet = ''
+    const streetContrib = new Map<string, number>()
     const steps: ReplayStepItem[] = rawSteps.map((s) => {
-      if (
-        s.type === 'small-blind' ||
-        s.type === 'big-blind' ||
-        s.type === 'ante' ||
-        s.type === 'call' ||
-        s.type === 'bet'
-      ) {
-        runningPot += Number(s.amount ?? 0) / bb
-      } else if (s.type === 'raise') {
-        runningPot += Number(s.amount ?? s.to ?? 0) / bb
+      if (s.street !== currentStreet) {
+        currentStreet = s.street
+        streetContrib.clear()
+      }
+      if (s.type === 'ante' || s.type === 'dead-blind') {
+        runningPot += Math.max(0, Number(s.amount ?? 0)) / bb
+      } else if (s.type === 'small-blind' || s.type === 'big-blind' || s.type === 'post') {
+        const amt = Math.max(0, Number(s.amount ?? 0)) / bb
+        streetContrib.set(s.player, (streetContrib.get(s.player) ?? 0) + amt)
+        runningPot += amt
+      } else if (s.type === 'call' || s.type === 'bet' || s.type === 'raise') {
+        if (s.to != null && Number.isFinite(Number(s.to))) {
+          const toBb = Math.max(0, Number(s.to)) / bb
+          const prev = streetContrib.get(s.player) ?? 0
+          const delta = Math.max(0, toBb - prev)
+          streetContrib.set(s.player, Math.max(prev, toBb))
+          runningPot += delta
+        } else {
+          const amt = Math.max(0, Number(s.amount ?? 0)) / bb
+          streetContrib.set(s.player, (streetContrib.get(s.player) ?? 0) + amt)
+          runningPot += amt
+        }
       } else if (s.type === 'refund') {
-        runningPot = Math.max(0, runningPot - Number(s.amount ?? 0) / bb)
+        const refBb = Math.max(0, Number(s.amount ?? 0)) / bb
+        runningPot = Math.max(0, runningPot - refBb)
+        streetContrib.set(s.player, Math.max(0, (streetContrib.get(s.player) ?? 0) - refBb))
       }
       const boardVisibleCount =
         s.street === 'flop'
@@ -624,15 +754,18 @@ export function buildPracticeDeepLink(hand: HandHistoryRow): string {
         : 'F-F-F-R2.5-F-C'
   const params = new URLSearchParams()
   if (hand.board) params.set('board', hand.board)
+  else params.set('fh_start_spot', 'preflop')
   params.set('preflop_actions', preflopActions)
-  params.set('hero_pos', hand.heroPos)
+  if (hand.heroPos) params.set('heroPos', hand.heroPos)
+  if (hand.effStackBb) params.set('depth', String(Math.round(hand.effStackBb) || 100))
   return `/practice/trainer?${params.toString()}`
 }
 
 export function buildHandsCsv(rows: HandHistoryRow[]): string {
   const esc = (v: unknown) => {
     const raw = String(v ?? '')
-    const safe = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
+    const isSignedNumber = /^[+-]?\d+(?:\.\d+)?$/.test(raw.trim())
+    const safe = !isSignedNumber && /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw
     return `"${safe.replaceAll('"', '""')}"`
   }
   const headers = [

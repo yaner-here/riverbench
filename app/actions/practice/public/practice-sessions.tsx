@@ -8,7 +8,7 @@ import { GRADE_META, type PracticeHandItem, type PracticeSessionItem, type Pract
 const SESSION_FORMATS = [
   { id: 'any', label: '任意' },
   { id: 'Cash', label: 'Cash' },
-  { id: 'HuSnG', label: 'Hu SnG' },
+  { id: 'HuSng', label: 'Hu SnG' },
   { id: 'Mtt', label: 'MTT' },
   { id: 'Spins', label: 'Spin & Go' },
   { id: 'Straddle+Ante', label: 'Straddle+Ante' },
@@ -25,6 +25,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
   let loadingHandsId: string | null = null
   let loading = true
   let error = ''
+  let loadSeq = 0
 
   const openSessionDetail = (sessionId: string) => {
     if (handle.props.onNavigate) {
@@ -50,19 +51,22 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
   }
 
   const loadSessions = async (signal?: AbortSignal) => {
+    const seq = ++loadSeq
     loading = true
     void handle.update()
     try {
       const res = await apiListSessions({ format, starred: starredOnly, limit: pageSize })
-      if (signal?.aborted || handle.signal.aborted) return
+      if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       sessions = res.results
       error = ''
     } catch (err) {
-      if (signal?.aborted || handle.signal.aborted) return
+      if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       error = err instanceof Error ? err.message : '加载 Sessions 失败'
     } finally {
-      loading = false
-      void handle.update()
+      if (seq === loadSeq && !signal?.aborted && !handle.signal.aborted) {
+        loading = false
+        void handle.update()
+      }
     }
   }
 

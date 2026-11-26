@@ -2,7 +2,7 @@ import type { GradeKind } from '../../../ui/public/icons.tsx'
 
 export type PracticeSub = 'play' | 'trainer' | 'range-builder' | 'sessions' | 'stats' | 'drills' | 'hands'
 
-export type DrillFormat = 'Cash' | 'Mtt' | 'Spins' | 'HuSnG' | 'Straddle+Ante' | 'Custom'
+export type DrillFormat = 'Cash' | 'Mtt' | 'Spins' | 'HuSng' | 'Straddle+Ante' | 'Custom'
 export type PotTypeKey = 'SRP' | '3bet' | '4bet' | '5bet' | 'iso' | 'limp'
 export type SeatPos = 'UTG' | 'HJ' | 'CO' | 'BTN' | 'SB' | 'BB'
 
@@ -404,6 +404,7 @@ export interface TrainerTableState {
   villainHole: [string, string]
   villainRevealed: boolean
   potBb: number
+  facingBetBb?: number
   heroStackBb: number
   villainStackBb: number
   preflopActions: string
@@ -578,7 +579,7 @@ export function parseTrainerUrlParams(search: string): TrainerUrlInit {
     patch.specificBoard = boardCards
     patch.street = boardRaw.length >= 10 ? 'river' : boardRaw.length >= 8 ? 'turn' : 'flop'
     if (!patch.startSpot) patch.startSpot = 'flop'
-  } else if (q.has('preflop_actions') && !boardRaw) {
+  } else if ((q.has('preflop_actions') || startSpot === 'preflop') && !boardRaw) {
     patch.startSpot = 'preflop'
   }
 
@@ -611,7 +612,7 @@ export function parseTrainerUrlParams(search: string): TrainerUrlInit {
     else if (preflopActions.includes('C')) patch.preflopAction = 'limp'
   }
 
-  const heroPos = q.get('heroPos') ?? q.get('fh_hero_tmp')
+  const heroPos = q.get('heroPos') ?? q.get('hero_pos') ?? q.get('fh_hero_tmp')
   if (heroPos && (SEAT_POSITIONS as readonly string[]).includes(heroPos)) {
     patch.heroPos = heroPos as SeatPos
   }
@@ -620,7 +621,9 @@ export function parseTrainerUrlParams(search: string): TrainerUrlInit {
   const openSettingsModal = dialogs.includes('trainer-advanced-filter-dialog')
   const drillId = q.get('drillId')
   const heroCardsStr = (q.get('hand_tmp') ?? q.get('holeCards') ?? '').replace(/\s+/g, '')
-  const autoStart = Boolean(gametype || boardRaw || drillId || startSpot === 'custom_spot')
+  const autoStart = Boolean(
+    gametype || boardRaw || drillId || startSpot === 'custom_spot' || startSpot === 'preflop' || q.has('preflop_actions'),
+  )
 
   return { patch, boardStr: boardRaw, heroCardsStr, drillId, autoStart, openSettingsModal }
 }
