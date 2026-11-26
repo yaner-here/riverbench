@@ -89,7 +89,7 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
     ],
   },
   practice: {
-    label: '练习',
+    label: '站内练习',
     labelKey: 'nav.practice',
     name: 'Practice',
     defaultSub: 'play',
@@ -139,7 +139,7 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
     ],
   },
   analyze: {
-    label: '分析',
+    label: '站外分析',
     labelKey: 'nav.analyze',
     name: 'Analyze',
     defaultSub: 'hands',

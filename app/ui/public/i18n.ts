@@ -61,8 +61,8 @@ const zhDict = {
   // Topbar & Navigation
   'nav.play': '游戏',
   'nav.study': '学习',
-  'nav.practice': '练习',
-  'nav.analyze': '分析',
+  'nav.practice': '站内练习',
+  'nav.analyze': '站外分析',
   'nav.upgrade': '升级',
   'nav.upload': '上传',
   'nav.focusMode': '专注模式',
@@ -136,8 +136,8 @@ const zhDict = {
   'upgrade.redeemBtn': '立即兑换',
   // Dashboard
   'dash.title': 'Dashboard',
-  'dash.practiceStats': '练习模式数据',
-  'dash.analyzeStats': '分析数据',
+  'dash.practiceStats': '站内练习数据',
+  'dash.analyzeStats': '站外分析数据',
   'dash.viewAll': '查看全部 →',
   'dash.hands': '手牌',
   'dash.actions': '行动',

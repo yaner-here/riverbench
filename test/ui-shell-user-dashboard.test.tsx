@@ -294,7 +294,7 @@ describe('Appearance, Hotkeys & i18n Engines', () => {
   test('i18n supports all 18 workbench languages with Experimental badges and live setLocale()', async () => {
     expect(SUPPORTED_LANGUAGES.length).toBe(18)
     expect(SUPPORTED_LANGUAGES.filter((l) => l.experimental).length).toBeGreaterThan(0)
-    expect(DICTIONARIES.zh['dash.practiceStats']).toBe('练习模式数据')
+    expect(DICTIONARIES.zh['dash.practiceStats']).toBe('站内练习数据')
     expect(DICTIONARIES.en['dash.practiceStats']).toBe('Practice Stats')
 
     const env = installDomGlobals()
@@ -336,8 +336,8 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     const html = await renderHtml(<DashboardView />)
     expect(html).toContain('id="dashboard"')
     expect(html).toContain('River Workbench 实战指南')
-    expect(html).toContain('练习模式数据')
-    expect(html).toContain('分析数据')
+    expect(html).toContain('站内练习数据')
+    expect(html).toContain('站外分析数据')
     expect(html).toContain('data-tst="dashboard-settings-dialog"')
     expect(html).toMatch(/data-tst="dash-practice-hands"[^>]*>0<\/div>/)
     expect(html).toMatch(/data-tst="dash-analyze-hands"[^>]*>0<\/div>/)

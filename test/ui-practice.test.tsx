@@ -205,7 +205,7 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
 
     // 1. Practice Hub (/practice/play) — unified 4 cards (Trainer, Range Builder, 对局集·对局, Stats)
     const hubHtml = await renderHtml(<PracticePage active subpage="play" />)
-    expect(hubHtml).toContain('练习 · Practice')
+    expect(hubHtml).toContain('站内练习 · Practice')
     expect(hubHtml).toContain('整体练习表现')
     for (const target of ['trainer', 'range-builder', 'sessions', 'stats']) {
       expect(hubHtml).toContain(`href="/practice/${target}"`)

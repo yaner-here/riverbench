@@ -46,8 +46,8 @@ test('Remix SSR renders River Workbench Dashboard shortcuts and telemetry cards'
   ] as const) {
     expect(html).toContain('href="' + routeHref(page, sub) + '"')
   }
-  expect(html).toContain('练习模式数据')
-  expect(html).toContain('分析数据')
+  expect(html).toContain('站内练习数据')
+  expect(html).toContain('站外分析数据')
 })
 
 test('Practice Play and Trainer resolve cleanly alongside Play and Study routes', async () => {
