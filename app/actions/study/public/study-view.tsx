@@ -1804,21 +1804,17 @@ export const StudyPage = clientEntry(
                   </div>
                 </div>
               ))}
-              {boardCardsList.length === 0 && preflopAnalysis.closed ? (
+              {boardCardsList.length === 0 && preflopAnalysis.closed && preflopAnalysis.closeReason === 'fold' ? (
                 <span
                   data-tst="preflop-closed-pill"
                   class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
                   style={{
-                    background:
-                      preflopAnalysis.closeReason === 'fold' ? 'rgba(167,167,177,0.16)' : 'rgba(130,222,209,0.12)',
-                    color:
-                      preflopAnalysis.closeReason === 'fold'
-                        ? 'var(--palette-text-secondary)'
-                        : 'var(--palette-primary-main)',
+                    background: 'rgba(167,167,177,0.16)',
+                    color: 'var(--palette-text-secondary)',
                     border: '1px solid rgba(255,255,255,0.1)',
                   }}
                 >
-                  {preflopAnalysis.closeReason === 'fold' ? '弃牌结束' : '跟注进入翻牌'}
+                  弃牌结束
                 </span>
               ) : null}
             </div>
@@ -1868,17 +1864,17 @@ export const StudyPage = clientEntry(
                     ))}
                   </div>
                 ))}
-                {flopAnalysis.reason === 'fold' || flopAnalysis.reason === 'check_check' ? (
+                {flopAnalysis.reason === 'fold' ? (
                   <span
                     data-tst="flop-closed-pill"
                     class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
                     style={{
-                      background: flopAnalysis.reason === 'fold' ? 'rgba(167,167,177,0.16)' : 'rgba(130,222,209,0.12)',
-                      color: flopAnalysis.reason === 'fold' ? 'var(--palette-text-secondary)' : 'var(--palette-primary-main)',
+                      background: 'rgba(167,167,177,0.16)',
+                      color: 'var(--palette-text-secondary)',
                       border: '1px solid rgba(255,255,255,0.1)',
                     }}
                   >
-                    {flopAnalysis.reason === 'fold' ? '弃牌结束' : '过牌至下一街'}
+                    弃牌结束
                   </span>
                 ) : null}
               </div>
@@ -1925,17 +1921,17 @@ export const StudyPage = clientEntry(
                     ))}
                   </div>
                 ))}
-                {turnAnalysis.reason === 'fold' || turnAnalysis.reason === 'check_check' ? (
+                {turnAnalysis.reason === 'fold' ? (
                   <span
                     data-tst="turn-closed-pill"
                     class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
                     style={{
-                      background: turnAnalysis.reason === 'fold' ? 'rgba(167,167,177,0.16)' : 'rgba(130,222,209,0.12)',
-                      color: turnAnalysis.reason === 'fold' ? 'var(--palette-text-secondary)' : 'var(--palette-primary-main)',
+                      background: 'rgba(167,167,177,0.16)',
+                      color: 'var(--palette-text-secondary)',
                       border: '1px solid rgba(255,255,255,0.1)',
                     }}
                   >
-                    {turnAnalysis.reason === 'fold' ? '弃牌结束' : '过牌至下一街'}
+                    弃牌结束
                   </span>
                 ) : null}
               </div>
@@ -1980,21 +1976,17 @@ export const StudyPage = clientEntry(
                     ))}
                   </div>
                 ))}
-                {riverAnalysis.closed ? (
+                {riverAnalysis.closed && riverAnalysis.reason === 'fold' ? (
                   <span
                     data-tst="river-closed-pill"
                     class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
                     style={{
-                      background: riverAnalysis.reason === 'fold' ? 'rgba(167,167,177,0.16)' : 'rgba(130,222,209,0.12)',
-                      color: riverAnalysis.reason === 'fold' ? 'var(--palette-text-secondary)' : 'var(--palette-primary-main)',
+                      background: 'rgba(167,167,177,0.16)',
+                      color: 'var(--palette-text-secondary)',
                       border: '1px solid rgba(255,255,255,0.1)',
                     }}
                   >
-                    {riverAnalysis.reason === 'fold'
-                      ? '弃牌结束'
-                      : riverAnalysis.reason === 'call'
-                        ? '跟注至摊牌'
-                        : '过牌至摊牌'}
+                    弃牌结束
                   </span>
                 ) : null}
               </div>
@@ -2233,13 +2225,7 @@ export const StudyPage = clientEntry(
                               : '等待发出河牌 · 选择上方/下方河牌'}
                         </strong>
                         <span class="text-text-secondary">
-                          ({currentStreetStatus.actionsStr}
-                          {currentStreetStatus.reason === 'check_check'
-                            ? ' · 过牌至下一街'
-                            : currentStreetStatus.nextStreet === 'flop'
-                              ? ' · 跟注进入翻牌'
-                              : ''}
-                          )
+                          ({currentStreetStatus.actionsStr})
                         </span>
                       </div>
                       <div class="flex flex-wrap items-center gap-1.5">
