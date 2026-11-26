@@ -80,7 +80,7 @@ const USER_NAV: Array<{ id: UserNavKey; labelKey: TranslationKey; defaultLabel: 
   { id: 'game-settings', labelKey: 'user.nav.gameSettings', defaultLabel: '分析器', icon: 'settings' },
   { id: 'appearance', labelKey: 'user.nav.appearance', defaultLabel: '外观', icon: 'appearance' },
   { id: 'hotkeys', labelKey: 'user.nav.hotkeys', defaultLabel: '快捷键', icon: 'hotkeys' },
-  { id: 'insider', labelKey: 'user.nav.insider', defaultLabel: 'Insider', icon: 'insider' },
+  { id: 'insider', labelKey: 'user.nav.insider', defaultLabel: '内测', icon: 'insider' },
   { id: 'lang', labelKey: 'user.nav.lang', defaultLabel: '语言', icon: 'lang' },
 ]
 

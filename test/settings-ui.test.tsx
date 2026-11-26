@@ -24,10 +24,10 @@ test('User Settings SSR routes (/user/:section) render left rail and section vie
   for (const [slug, heading] of [
     ['account', '账户'],
     ['subscription', '订阅'],
-    ['game-settings', 'Analyzer 游戏设置'],
+    ['game-settings', '分析设置'],
     ['appearance', '外观'],
     ['hotkeys', '快捷键'],
-    ['insider', 'Insider Program'],
+    ['insider', '内测计划'],
     ['lang', '语言'],
   ] as const) {
     const res = await router.fetch(new Request(`http://127.0.0.1/user/${slug}`))
