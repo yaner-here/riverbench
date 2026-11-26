@@ -80,12 +80,20 @@
   height: 100%;
 }
 
-/* Game Variant Switcher positioned just left of nav links */
+/* Game Variant Switcher anchored strictly left of nav links so 4 nav tabs stay viewport-centered */
 .rw-variant-host {
-  position: relative;
   display: flex;
   align-items: center;
-  margin-right: 10px;
+}
+
+@media (min-width: 940px) {
+  .rw-variant-host {
+    position: absolute;
+    right: calc(100% + 10px);
+    top: 50%;
+    transform: translateY(-50%);
+    margin-right: 0;
+  }
 }
 
 .rw-variant-switcher {
@@ -225,6 +233,7 @@
   align-items: center;
   justify-content: flex-end;
   gap: 12px;
+  min-width: 0;
 }
 
 .rw-nav-cta-pair,
@@ -335,8 +344,9 @@
   z-index: 60;
 }
 
-.rw-megamenu-host[hidden] {
-  display: none;
+.rw-megamenu-host[hidden],
+.rw-popover-menu[hidden] {
+  display: none !important;
 }
 
 .rw-megamenu-panel {
@@ -560,6 +570,7 @@ dialog.rw-dialog {
   box-shadow: var(--shadow-9);
   max-width: calc(100vw - 32px);
   max-height: calc(100vh - 32px);
+  overflow: auto;
   margin: auto;
 }
 
@@ -669,6 +680,8 @@ dialog.rw-drawer::backdrop {
 .rw-toggle-group {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
   gap: 2px;
   padding: 2px;
   border-radius: 6px;
@@ -758,13 +771,13 @@ dialog.rw-drawer::backdrop {
   background: var(--palette-background-default);
 }
 
-@media (max-width: 900px) {
+@media (max-width: 939px) {
   .rw-topbar-inner {
     grid-template-columns: auto 1fr auto;
   }
 
   .rw-variant-host {
-    display: none;
+    display: none !important;
   }
 
   .rw-nav-link {
@@ -778,6 +791,6 @@ dialog.rw-drawer::backdrop {
   }
 
   .rw-nav-cta-pair .rw-btn-primary {
-    display: none;
+    display: none !important;
   }
 }

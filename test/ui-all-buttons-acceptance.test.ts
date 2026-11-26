@@ -1,0 +1,1299 @@
+/** @jsxImportSource remix/component */
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-types.ts'
+import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
+import { DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/study-types.ts'
+import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
+import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
+import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
+import { createAppRouter } from '../app/router.ts'
+
+interface RectBox {
+  left: number
+  top: number
+  right: number
+  bottom: number
+  width: number
+  height: number
+}
+
+interface NavGeometry {
+  vw: number
+  vh: number
+  play: RectBox
+  study: RectBox
+  practice: RectBox
+  analyze: RectBox
+  navCenterX: number
+  headerBottom: number
+  megaVisible: boolean
+  megaPane: string | null
+  megaHostRect: RectBox | null
+  megaPanelRect: RectBox | null
+  ploExpanded: boolean
+  plo4Rect: RectBox | null
+  plo5Rect: RectBox | null
+  popoversHidden: boolean
+}
+
+const BROWSER_CANDIDATES = [
+  process.env.RW_ACCEPTANCE_BROWSER,
+  'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe',
+  'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe',
+  'C:\\Program Files\\Microsoft\\Edge\\Application\\msedge.exe',
+  '/usr/bin/google-chrome',
+  '/usr/bin/chromium',
+  '/usr/bin/chromium-browser',
+].filter((p): p is string => Boolean(p))
+
+function findBrowserExecutable(): string | null {
+  for (const candidate of BROWSER_CANDIDATES) {
+    if (existsSync(candidate)) return candidate
+  }
+  return null
+}
+
+async function sleep(ms: number): Promise<void> {
+  await new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+class CdpSession {
+  private ws: WebSocket
+  private nextId = 1
+  private pending = new Map<
+    number,
+    { resolve: (value: any) => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }
+  >()
+  private loadResolvers: Array<() => void> = []
+  private activeRequests = new Set<string>()
+  public exceptions: string[] = []
+  public failedRequests: Array<{ url: string; status: number; type: string }> = []
+
+  constructor(wsUrl: string) {
+    this.ws = new WebSocket(wsUrl)
+    this.ws.addEventListener('message', (event) => {
+      const msg = JSON.parse(String(event.data)) as {
+        id?: number
+        result?: any
+        error?: { message?: string }
+        method?: string
+        params?: any
+      }
+      if (typeof msg.id === 'number') {
+        const entry = this.pending.get(msg.id)
+        if (!entry) return
+        this.pending.delete(msg.id)
+        clearTimeout(entry.timer)
+        if (msg.error) {
+          entry.reject(new Error(msg.error.message || 'CDP command failed'))
+        } else {
+          entry.resolve(msg.result)
+        }
+        return
+      }
+      this.handleEvent(msg.method ?? '', msg.params)
+    })
+  }
+
+  async ready(): Promise<void> {
+    if (this.ws.readyState === WebSocket.OPEN) return
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('CDP WebSocket connect timeout')), 8000)
+      this.ws.addEventListener(
+        'open',
+        () => {
+          clearTimeout(timer)
+          resolve()
+        },
+        { once: true },
+      )
+      this.ws.addEventListener(
+        'error',
+        () => {
+          clearTimeout(timer)
+          reject(new Error('CDP WebSocket error'))
+        },
+        { once: true },
+      )
+    })
+  }
+
+  private handleEvent(method: string, params: any) {
+    if (method === 'Page.loadEventFired') {
+      const resolvers = this.loadResolvers.splice(0, this.loadResolvers.length)
+      for (const r of resolvers) r()
+    } else if (method === 'Runtime.exceptionThrown') {
+      const details = params?.exceptionDetails
+      const desc =
+        details?.exception?.description ||
+        details?.text ||
+        JSON.stringify(details ?? 'Unknown Runtime.exceptionThrown')
+      this.exceptions.push(String(desc))
+    } else if (method === 'Page.javascriptDialogOpening') {
+      void this.send('Page.handleJavaScriptDialog', { accept: true }).catch(() => undefined)
+    } else if (method === 'Network.requestWillBeSent') {
+      const url = String(params?.request?.url ?? '')
+      if (params?.requestId && !url.startsWith('data:') && !url.startsWith('blob:')) {
+        this.activeRequests.add(String(params.requestId))
+      }
+    } else if (
+      method === 'Network.loadingFinished' ||
+      method === 'Network.loadingFailed' ||
+      method === 'Network.requestServedFromCache'
+    ) {
+      if (params?.requestId) this.activeRequests.delete(String(params.requestId))
+    } else if (method === 'Network.responseReceived') {
+      const url = String(params?.response?.url ?? '')
+      const status = Number(params?.response?.status ?? 0)
+      const type = String(params?.type ?? '')
+      if (status >= 500 || (url.includes('/assets/') && status >= 400)) {
+        this.failedRequests.push({ url, status, type })
+      } else if (url.startsWith('http://127.0.0.1:') && status === 404 && !url.includes('not-a-section')) {
+        this.failedRequests.push({ url, status, type })
+      }
+    }
+  }
+
+  send<T = any>(method: string, params: Record<string, unknown> = {}, timeoutMs = 8000): Promise<T> {
+    const id = this.nextId++
+    return new Promise<T>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id)
+        reject(new Error(`CDP timeout for ${method}`))
+      }, timeoutMs)
+      this.pending.set(id, { resolve, reject, timer })
+      this.ws.send(JSON.stringify({ id, method, params }))
+    })
+  }
+
+  async init(width = 1440, height = 900): Promise<void> {
+    await this.send('Page.enable')
+    await this.send('Runtime.enable')
+    await this.send('DOM.enable')
+    await this.send('Network.enable')
+    await this.setViewport(width, height)
+  }
+
+  async setViewport(width: number, height: number): Promise<void> {
+    await this.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: 1,
+      mobile: false,
+    })
+    await sleep(16)
+  }
+
+  async eval<T = any>(expression: string): Promise<T> {
+    const res = await this.send<{
+      result?: { value?: T; type?: string; description?: string }
+      exceptionDetails?: { text?: string; exception?: { description?: string } }
+    }>('Runtime.evaluate', {
+      expression,
+      awaitPromise: true,
+      returnByValue: true,
+    })
+    if (res.exceptionDetails) {
+      const msg = res.exceptionDetails.exception?.description || res.exceptionDetails.text || 'Eval exception'
+      throw new Error(`Runtime.evaluate failed: ${msg}`)
+    }
+    return res.result?.value as T
+  }
+
+  async waitForIdle(maxWaitMs = 700): Promise<void> {
+    const deadline = Date.now() + maxWaitMs
+    while (this.activeRequests.size > 0 && Date.now() < deadline) {
+      await sleep(20)
+    }
+    await sleep(20)
+  }
+
+  async navigate(url: string): Promise<void> {
+    this.activeRequests.clear()
+    const loadPromise = new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, 6000)
+      this.loadResolvers.push(() => {
+        clearTimeout(timer)
+        resolve()
+      })
+    })
+    await this.send('Page.navigate', { url })
+    await loadPromise
+    const readyDeadline = Date.now() + 3000
+    while (Date.now() < readyDeadline) {
+      const ready = await this.eval<boolean>(`document.readyState === 'complete' && Boolean(document.body)`)
+      if (ready) break
+      await sleep(20)
+    }
+    await this.waitForIdle(700)
+  }
+
+  async moveMouse(x: number, y: number): Promise<void> {
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x,
+      y,
+      pointerType: 'mouse',
+    })
+  }
+
+  async clickPoint(x: number, y: number): Promise<void> {
+    await this.moveMouse(x, y)
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mousePressed',
+      x,
+      y,
+      button: 'left',
+      clickCount: 1,
+      pointerType: 'mouse',
+    })
+    await this.send('Input.dispatchMouseEvent', {
+      type: 'mouseReleased',
+      x,
+      y,
+      button: 'left',
+      clickCount: 1,
+      pointerType: 'mouse',
+    })
+  }
+
+  async hoverSelector(selector: string, waitMs = 120): Promise<RectBox> {
+    const rect = await this.eval<RectBox | null>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    })()`)
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      throw new Error(`Cannot hover selector (missing or zero-size): ${selector}`)
+    }
+    await this.moveMouse(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    await sleep(waitMs)
+    return rect
+  }
+
+  async clickSelector(selector: string, waitMs = 30): Promise<RectBox> {
+    const rect = await this.eval<RectBox | null>(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return null;
+      el.scrollIntoView({ block: 'center', inline: 'nearest' });
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    })()`)
+    if (!rect || rect.width <= 0 || rect.height <= 0) {
+      throw new Error(`Cannot click selector (missing or zero-size): ${selector}`)
+    }
+    await this.clickPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+    await sleep(waitMs)
+    await this.waitForIdle(400)
+    return rect
+  }
+
+  async pressEscape(): Promise<void> {
+    await this.send('Input.dispatchKeyEvent', {
+      type: 'keyDown',
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 27,
+      nativeVirtualKeyCode: 27,
+    })
+    await this.send('Input.dispatchKeyEvent', {
+      type: 'keyUp',
+      key: 'Escape',
+      code: 'Escape',
+      windowsVirtualKeyCode: 27,
+      nativeVirtualKeyCode: 27,
+    })
+    await sleep(40)
+  }
+
+  close() {
+    for (const [id, entry] of this.pending) {
+      clearTimeout(entry.timer)
+      entry.reject(new Error('CDP session closed'))
+      this.pending.delete(id)
+    }
+    try {
+      this.ws.close()
+    } catch {}
+  }
+}
+
+async function launchBrowserAndConnect(executablePath: string): Promise<{
+  cdp: CdpSession
+  closeBrowser: () => Promise<void>
+}> {
+  const profileDir = mkdtempSync(join(tmpdir(), 'rw-cdp-profile-'))
+  const proc = Bun.spawn(
+    [
+      executablePath,
+      '--headless=new',
+      '--disable-gpu',
+      '--no-sandbox',
+      '--disable-dev-shm-usage',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profileDir}`,
+      '--window-size=1440,900',
+      'about:blank',
+    ],
+    {
+      stdout: 'ignore',
+      stderr: 'pipe',
+    },
+  )
+
+  let cdp: CdpSession | null = null
+  const closeBrowser = async () => {
+    try {
+      cdp?.close()
+    } catch {}
+    try {
+      proc.kill()
+    } catch {}
+    if (process.platform === 'win32' && proc.pid) {
+      try {
+        const killer = Bun.spawn(['taskkill', '/PID', String(proc.pid), '/T', '/F'], {
+          stdout: 'ignore',
+          stderr: 'ignore',
+        })
+        await killer.exited.catch(() => undefined)
+      } catch {}
+    }
+    await Promise.race([proc.exited.catch(() => undefined), sleep(1000)])
+    try {
+      rmSync(profileDir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 })
+    } catch {}
+  }
+
+  try {
+    let debugPort: number | null = null
+    let stderrText = ''
+    const reader = proc.stderr.getReader()
+    const decoder = new TextDecoder()
+
+    const stderrPump = (async () => {
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          if (done) break
+          stderrText += decoder.decode(value, { stream: true })
+          const m = stderrText.match(/DevTools listening on ws:\/\/127\.0\.0\.1:(\d+)\//)
+          if (m?.[1]) debugPort = Number(m[1])
+        }
+      } catch {}
+    })()
+
+    const portFile = join(profileDir, 'DevToolsActivePort')
+    const deadline = Date.now() + 10000
+    while (debugPort === null && Date.now() < deadline) {
+      if (existsSync(portFile)) {
+        try {
+          const raw = readFileSync(portFile, 'utf8').trim().split(/\r?\n/)
+          const parsedPort = Number(raw[0])
+          if (Number.isInteger(parsedPort) && parsedPort > 0) {
+            debugPort = parsedPort
+            break
+          }
+        } catch {}
+      }
+      await sleep(25)
+    }
+
+    if (!debugPort) {
+      void stderrPump
+      throw new Error(`Timed out waiting for headless browser DevTools port. stderr=${stderrText.slice(0, 400)}`)
+    }
+
+    let targetWsUrl = ''
+    const listDeadline = Date.now() + 5000
+    while (!targetWsUrl && Date.now() < listDeadline) {
+      try {
+        const res = await fetch(`http://127.0.0.1:${debugPort}/json/list`)
+        if (res.ok) {
+          const targets = (await res.json()) as Array<{ type?: string; webSocketDebuggerUrl?: string }>
+          const pageTarget = targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
+          if (pageTarget?.webSocketDebuggerUrl) {
+            targetWsUrl = pageTarget.webSocketDebuggerUrl
+            break
+          }
+        }
+      } catch {}
+      await sleep(25)
+    }
+
+    if (!targetWsUrl) {
+      throw new Error(`No inspectable page target on DevTools port ${debugPort}`)
+    }
+
+    cdp = new CdpSession(targetWsUrl)
+    await cdp.ready()
+    await cdp.init(1440, 900)
+    return { cdp, closeBrowser }
+  } catch (err) {
+    await closeBrowser()
+    throw err
+  }
+}
+
+async function seedAndStartTestServer() {
+  const dir = mkdtempSync(join(tmpdir(), 'rw-acceptance-'))
+  const gtoPath = join(dir, 'gto.sqlite')
+  const wbPath = join(dir, 'wb.sqlite')
+
+  const gtoSeed = openGtoLibrarySqlite(gtoPath, { readonly: false })
+  try {
+    for (const mode of DEFAULT_GAME_MODES.slice(0, 12)) {
+      gtoSeed.db
+        .insert(gtoGameModes)
+        .values({
+          id: mode.id,
+          variant: mode.variant,
+          format: mode.format,
+          gameType: mode.gameType,
+          players: mode.players,
+          stackBb: mode.stackBb,
+          treeStyle: mode.treeStyle,
+          stakes: mode.stakes,
+          openSize: mode.openSize,
+          cashDrop: mode.cashDrop,
+          name: mode.name,
+          isDefault: mode.isDefault ? 1 : 0,
+          nodeCount: mode.nodeCount,
+          spotCount: mode.spotCount,
+        })
+        .onConflictDoNothing()
+        .run()
+    }
+
+    const nl50Solved = solveCustomSpotInBrowser({
+      board: 'AsKd7c',
+      pot: 5.5,
+      stack: 97,
+      oopRange: 'AA,KK,QQ,AKs,AQs,JTs,77',
+      ipRange: 'AA,KK,QQ,JJ,AKs,AQs,AQo,KQs,T9s',
+      betSizes: [33, 75],
+      iterations: 60,
+      actor: 'OOP',
+    })
+
+    const spotsToSeed = [
+      {
+        spotKey: DEFAULT_OFFLINE_SPOT.spotKey,
+        gametype: DEFAULT_OFFLINE_SPOT.gametype,
+        depth: DEFAULT_OFFLINE_SPOT.depth,
+        preflopActions: DEFAULT_OFFLINE_SPOT.preflopActions,
+        board: DEFAULT_OFFLINE_SPOT.board,
+        actorPos: DEFAULT_OFFLINE_SPOT.actorPos,
+        villainPos: DEFAULT_OFFLINE_SPOT.villainPos,
+        potType: DEFAULT_OFFLINE_SPOT.potType,
+        potBb: DEFAULT_OFFLINE_SPOT.potBb,
+        stackBb: DEFAULT_OFFLINE_SPOT.stackBb,
+        payload: DEFAULT_OFFLINE_SPOT,
+      },
+      {
+        spotKey: 'Cash6mGeneral_6mNL50R50|100|F-F-F-R2.5-F-C|0|AsKd7c|||',
+        gametype: 'Cash6mGeneral_6mNL50R50',
+        depth: '100',
+        preflopActions: 'F-F-F-R2.5-F-C',
+        board: 'AsKd7c',
+        actorPos: 'BB',
+        villainPos: 'BTN',
+        potType: 'SRP',
+        potBb: 5.5,
+        stackBb: 97,
+        payload: {
+          spotKey: 'Cash6mGeneral_6mNL50R50|100|F-F-F-R2.5-F-C|0|AsKd7c|||',
+          gametype: 'Cash6mGeneral_6mNL50R50',
+          depth: '100',
+          street: 'flop',
+          board: 'AsKd7c',
+          preflopActions: 'F-F-F-R2.5-F-C',
+          flopActions: '',
+          turnActions: '',
+          riverActions: '',
+          historySpot: 0,
+          actorPos: 'BB',
+          villainPos: 'BTN',
+          potType: 'SRP',
+          potBb: 5.5,
+          stackBb: 97,
+          exactPrecomputed: true,
+          actions: nl50Solved.actions,
+          heroRangeCount: 120,
+          villainRangeCount: 100,
+          avgEv: nl50Solved.avgEv,
+          avgEq: nl50Solved.avgEq,
+          avgEqr: nl50Solved.avgEqr,
+          matrix: nl50Solved.matrix,
+          combos: nl50Solved.combos,
+          breakdown: nl50Solved.breakdown,
+          blockers: nl50Solved.blockers,
+        },
+      },
+    ]
+
+    for (const s of spotsToSeed) {
+      gtoSeed.db
+        .insert(gtoNodes)
+        .values({
+          spotKey: s.spotKey,
+          gametype: s.gametype,
+          depth: s.depth,
+          preflopActions: s.preflopActions,
+          flopActions: '',
+          turnActions: '',
+          riverActions: '',
+          board: s.board,
+          historySpot: 0,
+          street: 'flop',
+          actorPos: s.actorPos,
+          villainPos: s.villainPos,
+          potType: s.potType,
+          potBb: s.potBb,
+          stackBb: s.stackBb,
+          payloadZstd: Buffer.from(Bun.zstdCompressSync(new TextEncoder().encode(JSON.stringify(s.payload)))),
+        })
+        .onConflictDoNothing()
+        .run()
+    }
+
+    for (const rep of [
+      {
+        flop: 'AsKd7c',
+        suitClass: 'rainbow',
+        pairClass: 'unpaired',
+        connClass: 'disconnected',
+        highCard: 'A',
+        midCard: 'K',
+        lowCard: '7',
+      },
+      {
+        flop: 'Ts7h3s',
+        suitClass: 'flush_draw',
+        pairClass: 'unpaired',
+        connClass: 'disconnected',
+        highCard: 'T',
+        midCard: '7',
+        lowCard: '3',
+      },
+      {
+        flop: 'QhJd9s',
+        suitClass: 'rainbow',
+        pairClass: 'unpaired',
+        connClass: 'connected',
+        highCard: 'Q',
+        midCard: 'J',
+        lowCard: '9',
+      },
+    ]) {
+      gtoSeed.db
+        .insert(gtoFlopReports)
+        .values({
+          gametype: 'Cash6mGeneral_6mNL50R50',
+          depth: '100',
+          preflopActions: 'F-F-F-R2.5-F-C',
+          ...rep,
+          subset25: 1,
+          subset49: 1,
+          subset85: 1,
+          oopEq: 44.5,
+          ipEq: 55.5,
+          oopEv: 2.1,
+          ipEv: 3.4,
+          potBb: 5.5,
+          actionFreqsJson: JSON.stringify({ X: 0.45, B33: 0.35, B75: 0.15, B125: 0.05 }),
+        })
+        .run()
+    }
+  } finally {
+    gtoSeed.sqlite.close()
+  }
+
+  const storage = createDrizzleStorageContext({
+    workbenchDbPath: wbPath,
+    gtoDbPath: gtoPath,
+    readonlyGto: true,
+    seedDefaults: true,
+  })
+  const app = createAppRouter({ storage })
+  const server = Bun.serve({
+    hostname: '127.0.0.1',
+    port: 0,
+    maxRequestBodySize: 16 * 1024 * 1024,
+    fetch(request) {
+      return app.fetch(request)
+    },
+  })
+
+  const baseUrl = `http://127.0.0.1:${server.port}`
+
+  for (const demo of DEMO_BATCHES.slice(0, 2)) {
+    await fetch(`${baseUrl}/hand-history/upload/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(demo),
+    })
+  }
+  const sessRes = await fetch(`${baseUrl}/poker/practice/sessions/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'Acceptance Seed Session',
+      format: 'Cash',
+      handsCount: 0,
+      movesCount: 0,
+      mistakesCount: 0,
+      gtoScoreAvg: 0,
+      evLossTotal: 0,
+      evLossAvg: 0,
+      freqDiffAvg: 0,
+      gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+    }),
+  })
+  const sess = (await sessRes.json()) as { id: string }
+  await fetch(`${baseUrl}/poker/practice/practice-hands/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      sessionId: sess.id,
+      format: 'Cash',
+      potType: 'SRP',
+      heroPos: 'BTN',
+      holeCards: 'AsKs',
+      board: 'AsKd7c',
+      grade: 'best',
+      gtoScore: 98,
+      evLossBb: 0,
+      evLossPotPct: 0,
+      freqDiffPct: 2,
+      actions: [{ street: 'flop', actor: 'BTN', label: 'Bet 33%', code: 'B33', potBb: 5.5, isHero: true }],
+      spotUrl: '/solutions?strategy_view=strategy',
+    }),
+  })
+  await fetch(`${baseUrl}/solutions/saved-spots/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      name: 'CO vs BB Seed Spot',
+      gametype: 'Cash6mGeneral_6mNL25R25',
+      depth: '30',
+      urlQuery: 'board=Ts7h3s',
+      configJson: JSON.stringify({ gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', board: 'Ts7h3s' }),
+      starred: true,
+    }),
+  })
+  await fetch(`${baseUrl}/poker/saved-filters/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      scope: 'analyze',
+      name: 'Seeded SRP Filter',
+      filterJson: JSON.stringify({ potTypes: ['SRP'] }),
+    }),
+  })
+
+  return {
+    baseUrl,
+    app,
+    cleanup: async () => {
+      try {
+        await server.stop(true)
+      } catch {}
+      try {
+        storage.close()
+      } catch {}
+      Bun.gc(true)
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+      } catch {}
+    },
+  }
+}
+
+async function readNavGeometry(cdp: CdpSession): Promise<NavGeometry> {
+  return await cdp.eval<NavGeometry>(`(() => {
+    const box = (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height };
+    };
+    const play = box('[data-tst="play_menu_link_main"]');
+    const study = box('[data-tst="study-menu-opener"]');
+    const practice = box('[data-tst="practice-menu-opener"]');
+    const analyze = box('[data-tst="analyze-menu-opener"]');
+    const host = document.querySelector('.rw-megamenu-host');
+    const panel = document.querySelector('.rw-megamenu-panel');
+    const hostStyle = host ? getComputedStyle(host) : null;
+    const megaVisible = Boolean(host && !host.hidden && hostStyle && hostStyle.display !== 'none' && host.getBoundingClientRect().width > 0);
+    const ploGroup = document.querySelector('.rw-variant-plo-group');
+    const popoversHidden = Array.from(document.querySelectorAll('.rw-popover-menu')).every((el) => {
+      const st = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return el.hidden && st.display === 'none' && r.width === 0 && r.height === 0;
+    });
+    return {
+      vw: window.innerWidth,
+      vh: window.innerHeight,
+      play,
+      study,
+      practice,
+      analyze,
+      headerBottom: box('.rw-topbar')?.bottom ?? -1,
+      navCenterX: play && analyze ? (play.left + analyze.right) / 2 : -1,
+      megaVisible,
+      megaPane: panel ? panel.getAttribute('data-pane') : null,
+      megaHostRect: megaVisible ? box('.rw-megamenu-host') : null,
+      megaPanelRect: megaVisible && panel ? box('.rw-megamenu-panel') : null,
+      ploExpanded: ploGroup?.getAttribute('data-collapsed') === 'false',
+      plo4Rect: box('[data-tst="variant-switcher-plo4"]'),
+      plo5Rect: box('[data-tst="variant-switcher-plo5"]'),
+      popoversHidden,
+    };
+  })()`)
+}
+
+async function assertNoOverflow(cdp: CdpSession, label: string) {
+  const metrics = await cdp.eval<{ scrollWidth: number; clientWidth: number }>(
+    `({ scrollWidth: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth })`,
+  )
+  if (metrics.scrollWidth > metrics.clientWidth + 2) {
+    throw new Error(
+      `Horizontal overflow on ${label}: scrollWidth=${metrics.scrollWidth} > clientWidth=${metrics.clientWidth}`,
+    )
+  }
+}
+
+async function sweepVisibleButtons(
+  cdp: CdpSession,
+  opts: {
+    skipTsts?: string[]
+    skipTexts?: string[]
+    maxButtons?: number
+  } = {},
+): Promise<number> {
+  const skipTsts = new Set([
+    'btn-logout',
+    'account-logout-btn',
+    'account-delete-btn',
+    ...(opts.skipTsts ?? []),
+  ])
+  const skipTexts = new Set(['注销登录', '退出登录', '删除', ...(opts.skipTexts ?? [])])
+  const maxButtons = opts.maxButtons ?? 30
+
+  const clickedKeys = new Set<string>()
+  let count = 0
+  let matrixSampleCount = 0
+  let railSampleCount = 0
+
+  for (let pass = 0; pass < maxButtons; pass++) {
+    const nextBtn = await cdp.eval<{
+      key: string
+      isMatrix: boolean
+      isRail: boolean
+      x: number
+      y: number
+    } | null>(`(() => {
+      const openDialog = document.querySelector('dialog[open]');
+      const root = openDialog || document.querySelector('main.rw-main') || document.body;
+      const skipTsts = new Set(${JSON.stringify([...skipTsts])});
+      const skipTexts = new Set(${JSON.stringify([...skipTexts])});
+      const clicked = new Set(${JSON.stringify([...clickedKeys])});
+      const matrixSampled = ${matrixSampleCount};
+      const railSampled = ${railSampleCount};
+      const buttons = Array.from(root.querySelectorAll('button:not([disabled])'));
+      for (let i = 0; i < buttons.length; i++) {
+        const b = buttons[i];
+        if (b.closest('header.rw-topbar') && !openDialog) continue;
+        if (b.closest('[hidden]')) continue;
+        const isMatrix = b.classList.contains('rw-matrix-cell') || (b.getAttribute('data-tst') || '').startsWith('filter-hole-card-');
+        if (isMatrix && matrixSampled >= 2) continue;
+        const isRail = b.getAttribute('data-rail-btn') === 'true';
+        if (isRail && railSampled >= 1) continue;
+        const tst = b.getAttribute('data-tst') || '';
+        const txt = (b.textContent || '').trim().replace(/\\s+/g, ' ');
+        const aria = b.getAttribute('aria-label') || '';
+        if (skipTsts.has(tst)) continue;
+        if (skipTexts.has(txt)) continue;
+        if (b.type === 'submit' && !openDialog && !b.closest('#tools')) continue;
+        if (openDialog && (aria === '关闭' || txt === '关闭' || txt === '✕' || txt === '取消')) continue;
+        const st = getComputedStyle(b);
+        if (st.display === 'none' || st.visibility === 'hidden' || st.pointerEvents === 'none') continue;
+        const r = b.getBoundingClientRect();
+        if (r.width < 4 || r.height < 4) continue;
+        const key = tst || aria || txt || ('btn-' + i);
+        if (clicked.has(key)) continue;
+        b.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const r2 = b.getBoundingClientRect();
+        if (r2.width < 4 || r2.height < 4) continue;
+        return { key, isMatrix, isRail, x: r2.left + r2.width / 2, y: r2.top + r2.height / 2 };
+      }
+      if (openDialog) {
+        return { key: '__CLOSE_OPEN_DIALOG__', isMatrix: false, isRail: false, x: -1, y: -1 };
+      }
+      return null;
+    })()`)
+
+    if (!nextBtn) break
+
+    if (nextBtn.key === '__CLOSE_OPEN_DIALOG__') {
+      await cdp.eval(`(() => {
+        const d = document.querySelector('dialog[open]');
+        if (d) d.close();
+      })()`)
+      await sleep(15)
+      continue
+    }
+
+    clickedKeys.add(nextBtn.key)
+    if (nextBtn.isMatrix) matrixSampleCount++
+    if (nextBtn.isRail) railSampleCount++
+    await cdp.clickPoint(nextBtn.x, nextBtn.y)
+    await sleep(15)
+    count++
+  }
+
+  await cdp.eval(`(() => {
+    for (const d of document.querySelectorAll('dialog[open]')) d.close();
+  })()`)
+  await cdp.waitForIdle(300)
+  return count
+}
+
+describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suite', () => {
+  let ctx: Awaited<ReturnType<typeof seedAndStartTestServer>>
+  let cdp: CdpSession | null = null
+  let closeBrowser: (() => Promise<void>) | undefined
+  let browserExe: string | null = null
+
+  beforeAll(async () => {
+    ctx = await seedAndStartTestServer()
+    browserExe = findBrowserExecutable()
+    if (browserExe) {
+      const launched = await launchBrowserAndConnect(browserExe)
+      cdp = launched.cdp
+      closeBrowser = launched.closeBrowser
+    }
+  })
+
+  afterAll(async () => {
+    if (closeBrowser) await closeBrowser()
+    await ctx?.cleanup()
+  })
+
+  async function verifyRouteBothViewports(session: CdpSession, route: string) {
+    await session.setViewport(1440, 900)
+    await session.navigate(`${ctx.baseUrl}${route}`)
+    await assertNoOverflow(session, `${route} @1440x900`)
+    await session.setViewport(768, 900)
+    await assertNoOverflow(session, `${route} @768x900`)
+    if (route !== '/login') {
+      const variantHidden = await session.eval<boolean>(
+        `(() => {
+          const el = document.querySelector('.rw-variant-host');
+          return !el || getComputedStyle(el).display === 'none';
+        })()`,
+      )
+      expect(variantHidden).toBe(true)
+    }
+    await session.setViewport(1440, 900)
+  }
+
+  test(
+    '1. HTTP baseline + Topbar header hover tabs stay mathematically centered with zero PLO jump and aligned mega-menus/popovers',
+    async () => {
+      const allRoutes = [
+        '/',
+        '/play',
+        '/study/study',
+        '/study/reports',
+        '/study/plans',
+        '/coaching/previous',
+        '/weekly-practice',
+        '/solutions/plo',
+        '/practice/play',
+        '/practice/trainer',
+        '/practice/range-builder',
+        '/practice/drills',
+        '/practice/sessions',
+        '/practice/stats',
+        '/practice/hands',
+        '/analyze/hands',
+        '/analyze/results',
+        '/analyze/stats',
+        '/analyze/uploads',
+        '/analyze/reports',
+        '/user/account',
+        '/user/subscription',
+        '/user/appearance',
+        '/user/hotkeys',
+        '/user/insider',
+        '/user/lang',
+        '/tools',
+        '/login',
+      ]
+
+      for (const route of allRoutes) {
+        const res = await fetch(`${ctx.baseUrl}${route}`)
+        expect({ route, status: res.status }).toEqual({ route, status: 200 })
+      }
+
+      if (!cdp) {
+        console.warn('No headless Chrome/Edge executable found; skipping CDP phase 1.')
+        return
+      }
+
+      for (const route of ['/', '/play', '/study/study', '/practice/play']) {
+        await cdp.setViewport(1440, 900)
+        await cdp.navigate(`${ctx.baseUrl}${route}`)
+
+        const base = await readNavGeometry(cdp)
+        expect(base.popoversHidden).toBe(true)
+        expect(base.megaVisible).toBe(false)
+        expect(Math.abs(base.navCenterX - base.vw / 2)).toBeLessThanOrEqual(12)
+
+        const tabs = [base.play, base.study, base.practice, base.analyze]
+        for (const t of tabs) {
+          expect(Math.abs(t.top - base.play.top)).toBeLessThanOrEqual(1)
+          expect(Math.abs(t.height - base.play.height)).toBeLessThanOrEqual(1)
+        }
+
+        // Hover PLO -> PLO4/PLO5 expand LEFTWARD, 4 nav tabs have ZERO horizontal shift
+        await cdp.hoverSelector('[data-tst="variant-switcher-plo"]', 140)
+        const afterPloHover = await readNavGeometry(cdp)
+        expect(afterPloHover.ploExpanded).toBe(true)
+        expect(afterPloHover.plo4Rect!.width).toBeGreaterThan(20)
+        expect(afterPloHover.plo5Rect!.width).toBeGreaterThan(20)
+        expect(Math.abs(afterPloHover.play.left - base.play.left)).toBeLessThanOrEqual(0.5)
+        expect(Math.abs(afterPloHover.study.left - base.study.left)).toBeLessThanOrEqual(0.5)
+        expect(Math.abs(afterPloHover.practice.left - base.practice.left)).toBeLessThanOrEqual(0.5)
+        expect(Math.abs(afterPloHover.analyze.right - base.analyze.right)).toBeLessThanOrEqual(0.5)
+
+        await cdp.moveMouse(8, 8)
+        await sleep(100)
+
+        // Hover 学习 / 练习 / 分析 -> mega-menu centered under nav tabs, directly below header, zero tab shift
+        for (const [group, openerSel] of [
+          ['study', '[data-tst="study-menu-opener"]'],
+          ['practice', '[data-tst="practice-menu-opener"]'],
+          ['analyze', '[data-tst="analyze-menu-opener"]'],
+        ] as const) {
+          await cdp.hoverSelector(openerSel, 120)
+          const hovered = await readNavGeometry(cdp)
+          expect(hovered.megaVisible).toBe(true)
+          expect(hovered.megaPane).toBe(group)
+          expect(hovered.megaHostRect).not.toBeNull()
+          expect(hovered.megaPanelRect).not.toBeNull()
+
+          const hostRect = hovered.megaHostRect!
+          const panelRect = hovered.megaPanelRect!
+          const megaCenterX = (panelRect.left + panelRect.right) / 2
+
+          expect(Math.abs(megaCenterX - hovered.navCenterX)).toBeLessThan(12)
+          expect(panelRect.left).toBeGreaterThanOrEqual(0)
+          expect(panelRect.right).toBeLessThanOrEqual(hovered.vw)
+          expect(Math.abs(hostRect.top - hovered.headerBottom)).toBeLessThan(2)
+          expect(Math.abs(panelRect.top - hovered.headerBottom)).toBeLessThan(12)
+
+          expect(Math.abs(hovered.play.left - base.play.left)).toBeLessThanOrEqual(0.5)
+          expect(Math.abs(hovered.analyze.right - base.analyze.right)).toBeLessThanOrEqual(0.5)
+        }
+
+        // Hover 游戏 -> closes mega-menu with zero shift
+        await cdp.hoverSelector('[data-tst="play_menu_link_main"]', 120)
+        const onPlay = await readNavGeometry(cdp)
+        expect(onPlay.megaVisible).toBe(false)
+        expect(Math.abs(onPlay.play.left - base.play.left)).toBeLessThanOrEqual(0.5)
+        expect(Math.abs(onPlay.analyze.right - base.analyze.right)).toBeLessThanOrEqual(0.5)
+      }
+
+      // Header popovers, drawers, modals, and focus mode on /
+      await cdp.navigate(`${ctx.baseUrl}/`)
+      await cdp.clickSelector('[aria-label="River Workbench menu"]')
+      expect(
+        await cdp.eval<boolean>(`(() => {
+          const m = document.querySelector('.rw-logo-group .rw-popover-menu');
+          if (!m || m.hidden) return false;
+          const r = m.getBoundingClientRect();
+          return r.width > 100 && r.left >= 0 && r.right <= window.innerWidth;
+        })()`),
+      ).toBe(true)
+      await cdp.pressEscape()
+
+      await cdp.clickSelector('[data-tst="help-menu-opener"]')
+      expect(
+        await cdp.eval<boolean>(`(() => {
+          const m = document.querySelector('[data-tst="help-menu-opener"] + .rw-popover-menu');
+          if (!m || m.hidden) return false;
+          const r = m.getBoundingClientRect();
+          return r.width > 100 && r.left >= 0 && r.right <= window.innerWidth;
+        })()`),
+      ).toBe(true)
+      await cdp.pressEscape()
+
+      await cdp.clickSelector('[data-tst="btn-account"]')
+      const acctMenuCheck = await cdp.eval<{ visible: boolean; inBounds: boolean; logoutEnabled: boolean }>(
+        `(() => {
+          const m = document.querySelector('[data-tst="btn-account"] + .rw-popover-menu');
+          const logout = document.querySelector('[data-tst="btn-logout"]');
+          if (!m || m.hidden) return { visible: false, inBounds: false, logoutEnabled: false };
+          const r = m.getBoundingClientRect();
+          return {
+            visible: r.width > 100,
+            inBounds: r.left >= 0 && r.right <= window.innerWidth,
+            logoutEnabled: Boolean(logout && !logout.disabled),
+          };
+        })()`,
+      )
+      expect(acctMenuCheck).toEqual({ visible: true, inBounds: true, logoutEnabled: true })
+      await cdp.pressEscape()
+
+      await cdp.clickSelector('[data-tst="btn_go_premium"]')
+      expect(
+        await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="upgrade-modal"]')?.hasAttribute('open'))`),
+      ).toBe(true)
+      await cdp.clickSelector('[data-tst="upgrade-modal"] button:last-of-type')
+
+      await cdp.clickSelector('[data-tst="upload-button"]')
+      expect(
+        await cdp.eval<boolean>(
+          `Boolean(document.querySelector('#uploads-onboarding-anchor')?.hasAttribute('open'))`,
+        ),
+      ).toBe(true)
+      await cdp.clickSelector('#uploads-onboarding-anchor [aria-label="关闭"]')
+
+      await cdp.clickSelector('[data-tst="appbar-focus-mode"]')
+      expect(await cdp.eval<string>(`document.body.dataset.focusMode ?? ''`)).toBe('true')
+      await cdp.clickSelector('[data-tst="appbar-focus-mode"]')
+      expect(await cdp.eval<string>(`document.body.dataset.focusMode ?? ''`)).toBe('false')
+
+      expect(cdp.exceptions).toEqual([])
+      expect(cdp.failedRequests).toEqual([])
+    },
+    60000,
+  )
+
+  test(
+    '2. Dashboard, Play, Study, and Practice pages render with zero overflow (1440 & 768) and all buttons work interactively',
+    async () => {
+      if (!cdp) {
+        console.warn('No headless Chrome/Edge executable found; skipping CDP phase 2.')
+        return
+      }
+      cdp.exceptions = []
+      cdp.failedRequests = []
+
+      // 1. Dashboard (/)
+      await verifyRouteBothViewports(cdp, '/')
+      await cdp.clickSelector('[data-tst="edit-dashboard-btn"]')
+      expect(
+        await cdp.eval<boolean>(
+          `Boolean(document.querySelector('[data-tst="dashboard-settings-dialog"]')?.hasAttribute('open'))`,
+        ),
+      ).toBe(true)
+      await cdp.eval(`document.querySelector('[data-tst="dashboard-settings-dialog"]')?.close()`)
+      await sweepVisibleButtons(cdp, { skipTsts: ['edit-dashboard-btn'] })
+
+      // 2. Play (/play)
+      await verifyRouteBothViewports(cdp, '/play')
+      await sweepVisibleButtons(cdp)
+
+      // 3. Study Solutions (/study/study)
+      await verifyRouteBothViewports(cdp, '/study/study')
+      for (const tst of ['tab_range', 'tab_breakdown', 'tab_reports', 'tab_custom', 'tab_strategy']) {
+        await cdp.clickSelector(`[data-tst="${tst}"]`)
+        expect(
+          await cdp.eval<string>(`document.querySelector('[data-tst="${tst}"]')?.getAttribute('aria-selected') ?? ''`),
+        ).toBe('true')
+      }
+      for (const tst of [
+        'tab_poker_table_tile',
+        'tab_poker_table',
+        'tab_summary',
+        'tab_filters',
+        'tab_blockers',
+        'tab_hands',
+      ]) {
+        await cdp.clickSelector(`[data-tst="${tst}"]`)
+      }
+      await cdp.clickSelector('[data-tst="gmf_selector_opener"]')
+      expect(
+        await cdp.eval<boolean>(
+          `Boolean(document.querySelector('[data-tst="floating_gmf_selector"]')?.hasAttribute('open'))`,
+        ),
+      ).toBe(true)
+      await cdp.clickSelector('[data-tst="tab_ai_sols"]')
+      await cdp.clickSelector('[data-tst="tab_library"]')
+      await cdp.eval(`document.querySelector('[data-tst="floating_gmf_selector"]')?.close()`)
+      await sweepVisibleButtons(cdp, { skipTsts: ['gmf_selector_opener', 'tab_custom', 'hsboard_btn_prefill_ai'] })
+
+      // 4. Study Reports, Plans, Coaching, WEEKLY_PRACTICE, PLO
+      for (const route of ['/study/reports', '/study/plans', '/coaching/previous', '/weekly-practice', '/solutions/plo']) {
+        await verifyRouteBothViewports(cdp, route)
+        await sweepVisibleButtons(cdp, { skipTsts: ['tab_custom', 'hsboard_btn_prefill_ai'] })
+      }
+
+      // 5. Practice Hub (/practice/play)
+      await verifyRouteBothViewports(cdp, '/practice/play')
+      await sweepVisibleButtons(cdp)
+
+      // 6. Practice Trainer (/practice/trainer)
+      await verifyRouteBothViewports(cdp, '/practice/trainer')
+      await cdp.clickSelector('[data-tst="btn_trainer_settings"]')
+      expect(await cdp.eval<boolean>(`Boolean(document.querySelector('dialog[open]'))`)).toBe(true)
+      for (const tabLabel of ['牌面', '手牌', '模式', '显示', '游戏']) {
+        await cdp.eval(`(() => {
+          const btns = Array.from(document.querySelectorAll('dialog[open] button'));
+          const target = btns.find((b) => (b.textContent || '').trim() === ${JSON.stringify(tabLabel)});
+          target?.click();
+        })()`)
+        await sleep(20)
+      }
+      await cdp.eval(`document.querySelector('dialog[open]')?.close()`)
+      await cdp.clickSelector('[data-tst="trainer-rng-dice"]')
+      await cdp.clickSelector('[data-tst="btn-start-training"]')
+      await sleep(200)
+      await cdp.waitForIdle(1200)
+      const actionBtnExists = await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst^="trainer-action-"]'))`)
+      expect(actionBtnExists).toBe(true)
+      await cdp.clickSelector('[data-tst^="trainer-action-"]')
+      await sleep(100)
+      await cdp.clickSelector('[data-tst="btn-stop-session"]')
+      await cdp.clickSelector('[data-tst="btn-confirm-stop-session"]')
+      await sleep(100)
+      await sweepVisibleButtons(cdp, { skipTsts: ['btn-start-training', 'btn-stop-session', 'btn_trainer_settings'] })
+
+      // 7. Practice Range Builder (/practice/range-builder)
+      await verifyRouteBothViewports(cdp, '/practice/range-builder')
+      await cdp.clickSelector('[data-tst="range_table_cell_0_0"]')
+      await cdp.clickSelector('[data-tst="btn-rb-undo"]')
+      await cdp.clickSelector('[data-tst="btn-rb-redo"]')
+      await cdp.clickSelector('[data-tst="range_table_cell_0_1"]')
+      await cdp.clickSelector('[data-tst="btn-submit-range-builder"]')
+      await sleep(120)
+      await sweepVisibleButtons(cdp, { skipTsts: ['btn-submit-range-builder'] })
+
+      // 8. Practice Drills, Sessions, Stats, Hands
+      for (const route of ['/practice/drills', '/practice/sessions', '/practice/stats', '/practice/hands']) {
+        await verifyRouteBothViewports(cdp, route)
+        await sweepVisibleButtons(cdp)
+      }
+
+      expect(cdp.exceptions).toEqual([])
+      expect(cdp.failedRequests).toEqual([])
+    },
+    60000,
+  )
+
+  test(
+    '3. Analyze, User Settings, Tools, and Login pages render with zero overflow (1440 & 768) and all buttons work interactively',
+    async () => {
+      if (!cdp) {
+        console.warn('No headless Chrome/Edge executable found; skipping CDP phase 3.')
+        return
+      }
+      cdp.exceptions = []
+      cdp.failedRequests = []
+
+      // 9. Analyze Hands (/analyze/hands) — filter popovers at 1440x900 AND 768x900 + replay drawer
+      await verifyRouteBothViewports(cdp, '/analyze/hands')
+      for (const tst of [
+        'hands-filter-streets-and-actions',
+        'hands-filter-hands-details',
+        'hands-filter-stats-and-results',
+        'hands-filter-hole-cards',
+        'hands-filter-game-type',
+        'hands-filter-other',
+      ]) {
+        await cdp.clickSelector(`[data-tst="${tst}"]`)
+        await assertNoOverflow(cdp, `/analyze/hands (${tst} open) @1440x900`)
+        await cdp.setViewport(768, 900)
+        await assertNoOverflow(cdp, `/analyze/hands (${tst} open) @768x900`)
+        await cdp.setViewport(1440, 900)
+      }
+      await cdp.pressEscape()
+      await cdp.clickSelector('[data-tst="analyze-saved-filters-btn"]')
+      await cdp.pressEscape()
+      await cdp.clickSelector('[data-tst="hands-columns-btn"]')
+      await cdp.clickSelector('[data-tst="hands-density-btn"]')
+      const hasReplay = await cdp.eval<boolean>(
+        `Boolean(document.querySelector('[data-tst^="hands-table-row-replay-button-"]'))`,
+      )
+      if (hasReplay) {
+        await cdp.clickSelector('[data-tst^="hands-table-row-replay-button-"]')
+        await sweepVisibleButtons(cdp, { skipTsts: ['hands-csv-export-btn'] })
+      } else {
+        await sweepVisibleButtons(cdp, { skipTsts: ['hands-csv-export-btn'] })
+      }
+
+      // 10. Analyze Results, Stats, Uploads, Reports
+      for (const route of ['/analyze/results', '/analyze/stats', '/analyze/uploads', '/analyze/reports']) {
+        await verifyRouteBothViewports(cdp, route)
+        await sweepVisibleButtons(cdp, { skipTexts: ['删除', '清空'] })
+      }
+
+      // 11. User Settings pages
+      await verifyRouteBothViewports(cdp, '/user/account')
+      expect(await cdp.eval<string>(`document.querySelector('[data-tst="account-email"]')?.textContent ?? ''`)).toContain(
+        'player@example.com',
+      )
+      await sweepVisibleButtons(cdp, { skipTsts: ['account-logout-btn', 'btn-logout'] })
+
+      await verifyRouteBothViewports(cdp, '/user/subscription')
+      await sweepVisibleButtons(cdp)
+
+      await verifyRouteBothViewports(cdp, '/user/appearance')
+      for (const tab of ['trainer', 'cards', 'text', 'seat', 'other', 'colors']) {
+        await cdp.clickSelector(`[data-tst="appearance-tab-${tab}"]`)
+        await sweepVisibleButtons(cdp, { skipTsts: ['appearance-reset-all'] })
+      }
+      await cdp.clickSelector('[data-tst="appearance-reset-all"]')
+
+      await verifyRouteBothViewports(cdp, '/user/hotkeys')
+      await cdp.clickSelector('[data-tst^="hotkey-bind-"]')
+      expect(await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="hotkey-capture-save"]'))`)).toBe(true)
+      await cdp.pressEscape()
+      await sweepVisibleButtons(cdp)
+
+      await verifyRouteBothViewports(cdp, '/user/insider')
+      for (let step = 1; step < 5; step++) {
+        await sweepVisibleButtons(cdp, { skipTsts: ['insider-next-step', 'insider-submit'] })
+        await cdp.clickSelector('[data-tst="insider-next-step"]')
+      }
+      await cdp.clickSelector('[data-tst="insider-submit"]')
+
+      await verifyRouteBothViewports(cdp, '/user/lang')
+      await cdp.clickSelector('[data-tst="language-card-en"]')
+      expect(await cdp.eval<string>(`document.documentElement.lang`)).toBe('en')
+      await cdp.clickSelector('[data-tst="language-card-zh"]')
+      expect(await cdp.eval<string>(`document.documentElement.lang`)).toBe('zh-CN')
+
+      // 12. Tools (/tools)
+      await verifyRouteBothViewports(cdp, '/tools')
+      await cdp.clickSelector('#equity button[type="submit"]')
+      expect(await cdp.eval<string>(`document.querySelector('#equityResult')?.textContent ?? ''`)).toContain('权益')
+      await cdp.clickSelector('#icm button[type="submit"]')
+      expect(await cdp.eval<string>(`document.querySelector('#icmResult')?.textContent ?? ''`)).toContain('玩家 1')
+
+      // 13. Login (/login)
+      await verifyRouteBothViewports(cdp, '/login')
+      await cdp.clickSelector('[data-tst="auth-tab-register"]')
+      expect(await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="register-form"]'))`)).toBe(true)
+      await cdp.clickSelector('[data-tst="auth-tab-login"]')
+      expect(await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="login-form"]'))`)).toBe(true)
+
+      expect(cdp.exceptions).toEqual([])
+      expect(cdp.failedRequests).toEqual([])
+    },
+    60000,
+  )
+})
