@@ -82,7 +82,7 @@ CREATE INDEX `idx_drills_user` ON `practice_drills` (`user_id`,`is_public`);--> 
 CREATE TABLE `practice_hands` (
 	`id` text PRIMARY KEY NOT NULL,
 	`user_id` text NOT NULL,
-	`session_id` text,
+	`session_id` text NOT NULL,
 	`format` text NOT NULL,
 	`pot_type` text NOT NULL,
 	`hero_pos` text NOT NULL,

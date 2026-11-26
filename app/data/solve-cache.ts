@@ -1,10 +1,9 @@
 import { Database } from 'bun:sqlite'
 import { statSync } from 'node:fs'
 
-type StoredResult = string | Uint8Array
 const decoder = new TextDecoder('utf-8', { fatal: true })
 const encoder = new TextEncoder()
-// Count storage bytes, not characters, without reading each result payload.
+// Count storage bytes without decompressing every cached payload.
 const bytes = 'octet_length(result)'
 
 export function parseCacheBudget(value: string | undefined) {
@@ -19,10 +18,6 @@ export function parseCacheBudget(value: string | undefined) {
 const emptyUsage = {
   rows: 0,
   payloadBytes: 0,
-  textRows: 0,
-  textBytes: 0,
-  zstdRows: 0,
-  zstdBytes: 0,
 }
 
 function fileBytes(path: string) {
@@ -61,14 +56,7 @@ export function readSolveCacheStats(path: string) {
     }
     return db
       .query<typeof emptyUsage, []>(
-        'SELECT COUNT(*) AS rows, COALESCE(SUM(' +
-          bytes +
-          '),0) AS payloadBytes, ' +
-          "COUNT(CASE WHEN typeof(result)='text' THEN 1 END) AS textRows, COALESCE(SUM(CASE WHEN typeof(result)='text' THEN " +
-          bytes +
-          " END),0) AS textBytes, COUNT(CASE WHEN typeof(result)='blob' THEN 1 END) AS zstdRows, COALESCE(SUM(CASE WHEN typeof(result)='blob' THEN " +
-          bytes +
-          ' END),0) AS zstdBytes FROM solves',
+        'SELECT COUNT(*) AS rows, COALESCE(SUM(' + bytes + '),0) AS payloadBytes FROM solves',
       )
       .get()!
   } finally {
@@ -169,15 +157,13 @@ export function createSolveCache(
 ): SolveCache {
   if (maxBytes !== undefined) validateByteBudget(maxBytes)
   const db = new Database(path)
-  // Existing installs declare result TEXT (not STRICT). SQLite still stores byte
-  // bindings as BLOB. Storage class is the codec tag: TEXT = JSON, BLOB = Zstd JSON.
-  db.exec('CREATE TABLE IF NOT EXISTS solves (k TEXT PRIMARY KEY, result TEXT NOT NULL, at INTEGER NOT NULL);')
+  db.exec('CREATE TABLE IF NOT EXISTS solves (k TEXT PRIMARY KEY, result BLOB NOT NULL, at INTEGER NOT NULL);')
   if (maxBytes !== undefined && maxBytes > 0) {
     db.exec('CREATE INDEX IF NOT EXISTS solves_lru ON solves(at,k);')
   }
   const total = db.query<{ bytes: number }, []>('SELECT COALESCE(SUM(' + bytes + '),0) AS bytes FROM solves')
-  const get = db.query<{ result: StoredResult }, [string]>('SELECT result FROM solves WHERE k=?1')
-  const put = db.query<unknown, [string, StoredResult, number]>(
+  const get = db.query<{ result: Uint8Array }, [string]>('SELECT result FROM solves WHERE k=?1')
+  const put = db.query<unknown, [string, Uint8Array, number]>(
     'INSERT OR REPLACE INTO solves (k,result,at) VALUES (?1,?2,?3);',
   )
   const trimRows = db.query(
@@ -192,7 +178,7 @@ export function createSolveCache(
   const nextAt = db.query<{ at: number }, [number]>(
     'SELECT MAX(?1, COALESCE(MAX(at),0)+1) AS at FROM solves',
   )
-  const write = db.transaction((key: string, value: StoredResult) => {
+  const write = db.transaction((key: string, value: Uint8Array) => {
     const now = Date.now()
     if (maxBytes === undefined) {
       put.run(key, value, now)
@@ -208,22 +194,15 @@ export function createSolveCache(
     const key = new Bun.CryptoHasher('sha256').update(JSON.stringify([id, cfg])).digest('hex')
     const row = get.get(key)
     if (row) {
-      const serialized =
-        typeof row.result === 'string'
-          ? row.result
-          : decoder.decode(Bun.zstdDecompressSync(row.result))
-      const result = JSON.parse(serialized) as R
+      const result = JSON.parse(decoder.decode(Bun.zstdDecompressSync(row.result))) as R
       if (maxBytes !== undefined && maxBytes > 0) touch.run(key, Date.now())
       return { result, cacheHit: true }
     }
     const result = solve(cfg)
     if (maxBytes === 0) return { result, cacheHit: false }
-    const serialized = JSON.stringify(result)
-    const raw = encoder.encode(serialized)
-    const compressed = Bun.zstdCompressSync(raw)
-    const small = compressed.byteLength < raw.byteLength
-    if (maxBytes === undefined || Math.min(compressed.byteLength, raw.byteLength) <= maxBytes) {
-      write.immediate(key, small ? compressed : serialized)
+    const compressed = Bun.zstdCompressSync(encoder.encode(JSON.stringify(result)))
+    if (maxBytes === undefined || compressed.byteLength <= maxBytes) {
+      write.immediate(key, compressed)
     }
     return { result, cacheHit: false }
   }

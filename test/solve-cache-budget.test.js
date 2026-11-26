@@ -13,8 +13,8 @@ import {
 
 const key = (cfg) => new Bun.CryptoHasher('sha256').update(JSON.stringify(['fixture', cfg])).digest('hex')
 const value = '你好'
-const payload = JSON.stringify(value)
-const len = Buffer.byteLength(payload)
+const payload = Bun.zstdCompressSync(Buffer.from(JSON.stringify(value)))
+const len = payload.byteLength
 const fail = () => {
   throw Error('cache miss')
 }
@@ -38,7 +38,7 @@ function localDb(run) {
 function seed(path, configs) {
   const db = new Database(path)
   try {
-    db.exec('CREATE TABLE solves (k TEXT PRIMARY KEY, result TEXT NOT NULL, at INTEGER NOT NULL);')
+    db.exec('CREATE TABLE solves (k TEXT PRIMARY KEY, result BLOB NOT NULL, at INTEGER NOT NULL);')
     db.exec("CREATE TABLE training (x TEXT); INSERT INTO training VALUES ('fixture');")
     for (const cfg of configs) {
       db.query('INSERT INTO solves VALUES (?,?,?)').run(key(cfg), payload, Date.now() + 1e9)
@@ -49,7 +49,7 @@ function seed(path, configs) {
   }
 }
 
-test('legacy bytes and deterministic tied LRU survive restarts; touch outranks same-time entries', () =>
+test('cached blob bytes and deterministic tied LRU survive restarts; touch outranks same-time entries', () =>
   localDb((path, createSolveCache) => {
     const [lowest, middle, highest] = ['a', 'b', 'c'].sort((a, b) => key(a).localeCompare(key(b)))
     seed(path, [lowest, middle, highest])
@@ -57,10 +57,6 @@ test('legacy bytes and deterministic tied LRU survive restarts; touch outranks s
     expect(readSolveCacheStats(path)).toEqual({
       rows: 3,
       payloadBytes: 3 * len,
-      textRows: 3,
-      textBytes: 3 * len,
-      zstdRows: 0,
-      zstdBytes: 0,
     })
     expect(cache('fixture', lowest, fail)).toEqual({ result: value, cacheHit: true })
     expect(cache('fixture', 'new', () => value)).toEqual({ result: value, cacheHit: false })
@@ -83,7 +79,7 @@ test('oversized solve remains available without evicting; cap counts compressed 
   localDb((path, createSolveCache) => {
     const compressible = 'x'.repeat(1600)
     const blobBytes = Bun.zstdCompressSync(Buffer.from(JSON.stringify(compressible))).byteLength
-    seed(path, ['legacy'])
+    seed(path, ['seed-entry'])
     const budget = blobBytes + len
     const cache = createSolveCache(path, { maxBytes: budget })
     expect(cache('fixture', 'large', () => compressible)).toEqual({
@@ -97,14 +93,10 @@ test('oversized solve remains available without evicting; cap counts compressed 
       cacheHit: false,
     })
     expect(() => cache('fixture', 'too-big', fail)).toThrow('cache miss')
-    expect(cache('fixture', 'legacy', fail).cacheHit).toBe(true)
+    expect(cache('fixture', 'seed-entry', fail).cacheHit).toBe(true)
     expect(readSolveCacheStats(path)).toEqual({
       rows: 2,
       payloadBytes: budget,
-      textRows: 1,
-      textBytes: len,
-      zstdRows: 1,
-      zstdBytes: blobBytes,
     })
     const stats = Bun.spawnSync([process.execPath, 'scripts/cache-stats.ts'], {
       cwd: join(import.meta.dir, '..'),
@@ -139,7 +131,7 @@ test('byte cap is explicit and replaces the row limit; zero creates no new cache
 
 test('physical lengths cover SQLite sidecars, disappearance, and private memory', () =>
   localDb((path) => {
-    seed(path, ['legacy'])
+    seed(path, ['seed-entry'])
     const mainBytes = statSync(path).size
     expect(readSolveCacheFileSizes(path)).toEqual({
       mainBytes,
@@ -229,7 +221,7 @@ test('manual trim CLI requires explicit path and budget and defaults to planning
     expect(cli('--apply').exitCode).toBe(1)
     expect(cli('--db', path, '--max-bytes', '0', '--apply').exitCode).toBe(1)
     expect(existsSync(path)).toBe(false)
-    seed(path, ['legacy'])
+    seed(path, ['seed-entry'])
     expect(cli('--db', path, '--max-bytes', '1e2', '--apply').exitCode).toBe(1)
     const dry = cli('--db', path, '--max-bytes', '0')
     expect(dry.exitCode).toBe(0)
@@ -243,7 +235,7 @@ test('manual trim CLI requires explicit path and budget and defaults to planning
 
 test('manual trim refuses deletes with trigger or inbound foreign key effects', () =>
   localDb((path) => {
-    seed(path, ['legacy'])
+    seed(path, ['seed-entry'])
     const db = new Database(path)
     try {
       db.exec(
@@ -267,16 +259,17 @@ test('manual trim refuses deletes with trigger or inbound foreign key effects', 
 
 test('manual trim counts compressed bytes and does not skip a newer oversized row to keep stale rows', () =>
   localDb((path, createSolveCache) => {
-    seed(path, ['legacy'])
+    seed(path, ['seed-entry'])
     const compressed = 'abcd'.repeat(900)
     const cache = createSolveCache(path, { maxBytes: 10000 })
     cache('fixture', 'compressed', () => compressed)
     const usage = readSolveCacheStats(path)
-    expect(usage).toMatchObject({ textBytes: len, zstdRows: 1 })
-    expect(usage.zstdBytes).toBeGreaterThan(len)
-    expect(trimSolveCache(path, usage.zstdBytes)).toMatchObject({
+    expect(usage.rows).toBe(2)
+    expect(usage.payloadBytes).toBeGreaterThan(2 * len)
+    const newerBytes = usage.payloadBytes - len
+    expect(trimSolveCache(path, newerBytes)).toMatchObject({
       retainedRows: 1,
-      retainedBytes: usage.zstdBytes,
+      retainedBytes: newerBytes,
       removeBytes: len,
     })
     expect(trimSolveCache(path, len)).toMatchObject({ retainedRows: 0, removeRows: 2 })
@@ -284,7 +277,7 @@ test('manual trim counts compressed bytes and does not skip a newer oversized ro
 
 test('unexpected row count rolls back the entire trim transaction', () =>
   localDb((path) => {
-    seed(path, ['legacy'])
+    seed(path, ['seed-entry'])
     const db = new Database(path)
     try {
       db.query('INSERT INTO solves VALUES (NULL,?,?)').run(payload, 10)

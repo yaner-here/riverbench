@@ -16,10 +16,6 @@ try {
         ...(usage ?? {
           rows: null,
           payloadBytes: null,
-          textRows: null,
-          textBytes: null,
-          zstdRows: null,
-          zstdBytes: null,
         }),
         maxBytes,
         files,

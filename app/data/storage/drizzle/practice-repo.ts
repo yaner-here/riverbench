@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, isNotNull, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, or, sql } from 'drizzle-orm'
 
 import type {
   IPracticeRepository,
@@ -54,7 +54,7 @@ function mapPracticeHand(r: typeof practiceHands.$inferSelect): PracticeHandReco
   return {
     id: r.id,
     userId: r.userId,
-    sessionId: r.sessionId ?? '',
+    sessionId: r.sessionId,
     format: r.format,
     potType: r.potType,
     heroPos: r.heroPos,
@@ -375,7 +375,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
   }
 
   listPracticeHands(userId: string, filter?: PracticeHandFilter): { rows: PracticeHandRecord[]; total: number } {
-    const conds = [eq(practiceHands.userId, userId), isNotNull(practiceHands.sessionId)]
+    const conds = [eq(practiceHands.userId, userId)]
     if (filter?.sessionId) conds.push(eq(practiceHands.sessionId, filter.sessionId))
     if (filter?.format && filter.format !== 'any') {
       conds.push(sql`lower(${practiceHands.format}) = ${filter.format.toLowerCase()}`)
@@ -460,7 +460,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
   }
 
   getPracticeTotals(userId: string, opts?: { format?: string }): PracticeStatsOverview {
-    const conds = [eq(practiceHands.userId, userId), isNotNull(practiceHands.sessionId)]
+    const conds = [eq(practiceHands.userId, userId)]
     if (opts?.format && opts.format !== 'any') {
       conds.push(sql`lower(${practiceHands.format}) = ${opts.format.toLowerCase()}`)
     }

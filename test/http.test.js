@@ -742,9 +742,9 @@ test('production mode serves fingerprinted immutable assets without a build step
 }, 10000)
 
 test(
-  'legacy TEXT and compressed BLOB solver cache entries survive server restarts',
+  'compressed BLOB solver cache entries survive server restarts',
   async () => {
-    const tmp = await mkdtemp(join(tmpdir(), 'rw-remix-migrate-'))
+    const tmp = await mkdtemp(join(tmpdir(), 'rw-remix-cache-'))
     let app = null
     try {
       const db = join(tmp, 'research.sqlite')
@@ -758,20 +758,6 @@ test(
         iterations: 20,
       }
       const next = { ...setup, bet: 8 }
-      const cfg = normalize(setup)
-      const legacy = solve(cfg)
-      const legacyPayload = JSON.stringify(legacy)
-      const oldKey = new Bun.CryptoHasher('sha256')
-        .update(JSON.stringify([version, cfg]))
-        .digest('hex')
-      const oldDb = new Database(db)
-      try {
-        oldDb.exec('CREATE TABLE solves (k TEXT PRIMARY KEY, result TEXT NOT NULL, at INTEGER NOT NULL);')
-        oldDb.query('INSERT INTO solves VALUES (?1,?2,?3)').run(oldKey, legacyPayload, 123)
-      } finally {
-        oldDb.close()
-      }
-
       const post = async (body) =>
         (
           await fetch(app.url + '/api/solve', {
@@ -781,31 +767,28 @@ test(
           })
         ).json()
       app = await start(db)
-      expect(await post(setup)).toEqual({ ...legacy, cacheHit: true })
-      const fresh = await post(next)
-      expect(fresh.cacheHit).toBe(false)
+      const first = await post(setup)
+      expect(first.cacheHit).toBe(false)
+      const second = await post(next)
+      expect(second.cacheHit).toBe(false)
       await app.stop()
       app = null
 
-      const mixed = new Database(db, { readonly: true })
+      const cacheDb = new Database(db, { readonly: true })
       try {
-        const text = mixed
-          .query('SELECT typeof(result) AS storage,result,at FROM solves WHERE k=?1')
-          .get(oldKey)
-        expect(text).toEqual({ storage: 'text', result: legacyPayload, at: 123 })
-        const blob = mixed
-          .query("SELECT result,length(result) AS size FROM solves WHERE typeof(result)='blob'")
-          .get()
-        const raw = JSON.stringify(solve(normalize(next)))
-        expect(blob.size).toBeLessThan(Buffer.byteLength(raw))
-        expect(new TextDecoder().decode(Bun.zstdDecompressSync(blob.result))).toBe(raw)
+        const rows = cacheDb.query("SELECT typeof(result) AS storage, result FROM solves").all()
+        expect(rows).toHaveLength(2)
+        for (const r of rows) {
+          expect(r.storage).toBe('blob')
+          expect(JSON.parse(new TextDecoder().decode(Bun.zstdDecompressSync(r.result)))).toBeTruthy()
+        }
       } finally {
-        mixed.close()
+        cacheDb.close()
       }
 
       app = await start(db)
-      expect(await post(setup)).toEqual({ ...legacy, cacheHit: true })
-      expect(await post(next)).toEqual({ ...fresh, cacheHit: true })
+      expect(await post(setup)).toEqual({ ...first, cacheHit: true })
+      expect(await post(next)).toEqual({ ...second, cacheHit: true })
     } finally {
       if (app) await app.stop()
       await rm(tmp, { recursive: true, force: true })

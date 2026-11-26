@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "083fc9cd-3b63-4ae5-9a29-25c752a022e9",
+  "id": "fd79e57c-d692-4eff-a68a-dcc41c6c199b",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "analysis_batches": {
@@ -609,7 +609,7 @@
           "name": "session_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
         "format": {

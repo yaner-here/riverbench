@@ -199,7 +199,9 @@ export const practiceHands = sqliteTable(
     userId: text('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    sessionId: text('session_id').references(() => practiceSessions.id, { onDelete: 'cascade' }),
+    sessionId: text('session_id')
+      .notNull()
+      .references(() => practiceSessions.id, { onDelete: 'cascade' }),
     format: text('format').notNull(),
     potType: text('pot_type').notNull(),
     heroPos: text('hero_pos').notNull(),
