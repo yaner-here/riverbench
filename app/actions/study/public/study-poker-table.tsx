@@ -160,7 +160,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
             data-rail-u={((targetRailU % 1000) + 1000) % 1000}
             data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
             class="rw-table-rail-svg"
-            viewBox={`0 0 ${ringW} ${ringH}`}
+            viewBox={`-5 -5 ${ringW + 10} ${ringH + 10}`}
             preserveAspectRatio="none"
             aria-hidden="true"
             style={{ opacity: activeCoords ? 1 : 0 }}
@@ -181,6 +181,13 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
               d={railPath}
               pathLength={1000}
               class="rw-rail-base"
+            />
+            <path
+              key="rail-aura-outer"
+              d={railPath}
+              pathLength={1000}
+              class="rw-rail-aura-outer"
+              style={{ strokeDashoffset: `${auraOffset}px` }}
             />
             <path
               key="rail-aura"

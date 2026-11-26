@@ -6,7 +6,7 @@
  * /solutions/aggregated-reports/, /solutions/saved-spots/
  * and client-side Web Worker CFR (`runBrowserCfrSolve`) for Custom AI, fallback spots, and Nodelocking.
  */
-import { attrs, clientEntry, on, ref } from 'remix/component'
+import { attrs, clientEntry, on, ref, TypedEventTarget } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { cards, cardText, grid } from '../../../data/public/poker.js'
@@ -77,6 +77,202 @@ import {
   type StudyTab,
 } from './study-types.ts'
 
+class MatrixHoverStore extends TypedEventTarget<{ hover: Event }> {
+  hoveredHand: string | null = null
+  private pendingHand: string | null = null
+  private raf = 0
+
+  setHovered(hand: string | null) {
+    if (this.hoveredHand === hand && !this.raf) return
+    this.pendingHand = hand
+    if (typeof requestAnimationFrame !== 'function') {
+      this.hoveredHand = hand
+      this.dispatchEvent(new Event('hover'))
+      return
+    }
+    if (this.raf) return
+    this.raf = requestAnimationFrame(() => {
+      this.raf = 0
+      if (this.hoveredHand === this.pendingHand) return
+      this.hoveredHand = this.pendingHand
+      this.dispatchEvent(new Event('hover'))
+    })
+  }
+
+  dispose() {
+    if (this.raf && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.raf)
+      this.raf = 0
+    }
+  }
+}
+
+function MatrixTooltipBar(
+  handle: Handle<{
+    store: MatrixHoverStore
+    spot: SpotSolutionModel
+    chosenHand: string
+    colorByCode: Record<string, string>
+    closed: boolean
+    nextStreet?: string | null
+  }>,
+) {
+  let handEl: HTMLElement | undefined
+  let combosEl: HTMLElement | undefined
+  let reachEl: HTMLElement | undefined
+  let evEl: HTMLElement | undefined
+  let eqEl: HTMLElement | undefined
+  let eqrEl: HTMLElement | undefined
+  const actionPctEls = new Map<string, HTMLElement>()
+
+  let latestSpot: SpotSolutionModel = DEFAULT_OFFLINE_SPOT
+  let latestChosenHand = 'AKs'
+
+  const setSlotText = (el: HTMLElement | undefined, text: string) => {
+    if (el && el.textContent !== text) el.textContent = text
+  }
+
+  const flushHoverDom = () => {
+    const { store } = handle.props
+    const inspectedHand = store.hoveredHand ?? latestChosenHand
+    const cell = latestSpot.matrix[inspectedHand] ?? latestSpot.matrix[latestChosenHand]
+    setSlotText(handEl, inspectedHand)
+    setSlotText(combosEl, cell?.combos?.toFixed(1) ?? '0')
+    setSlotText(reachEl, `${((cell?.reach ?? 0) * 100).toFixed(0)}%`)
+    setSlotText(evEl, cell?.ev?.toFixed(2) ?? '0.00')
+    setSlotText(eqEl, `${((cell?.eq ?? 0) * 100).toFixed(1)}%`)
+    setSlotText(eqrEl, `${((cell?.eqr ?? 1) * 100).toFixed(0)}%`)
+    for (const a of latestSpot.actions) {
+      setSlotText(actionPctEls.get(a.code), `${((cell?.probs[a.code] ?? 0) * 100).toFixed(1)}%`)
+    }
+  }
+
+  handle.queueTask(() => {
+    if (handle.signal.aborted) return
+    handle.props.store.addEventListener('hover', flushHoverDom, { signal: handle.signal })
+  })
+
+  return () => {
+    const { store, spot, chosenHand, colorByCode, closed, nextStreet } = handle.props
+    latestSpot = spot
+    latestChosenHand = chosenHand
+    for (const k of actionPctEls.keys()) {
+      if (!spot.actions.some((a) => a.code === k)) actionPctEls.delete(k)
+    }
+    if (typeof window !== 'undefined') {
+      queueMicrotask(() => {
+        if (!handle.signal.aborted) flushHoverDom()
+      })
+    }
+    const inspectedHand = store.hoveredHand ?? chosenHand
+    const cell = spot.matrix[inspectedHand] ?? spot.matrix[chosenHand]
+    return (
+      <div class="rw-matrix-tooltip flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-paper-elevation2 px-3 py-2 text-[12px] tabular-nums">
+        <div class="flex flex-wrap items-center gap-3">
+          <strong
+            data-tst="matrix-tooltip-hand"
+            class="rw-tooltip-slot justify-start text-primary-main text-[13px]"
+            style={{ width: '4ch' }}
+            mix={ref((el) => {
+              handEl = el
+            })}
+          >
+            {inspectedHand}
+          </strong>
+          <span>
+            组合数{' '}
+            <strong
+              class="rw-tooltip-slot justify-end"
+              style={{ width: '4.8ch' }}
+              mix={ref((el) => {
+                combosEl = el
+              })}
+            >
+              {cell?.combos?.toFixed(1) ?? '0'}
+            </strong>
+          </span>
+          <span>
+            到达率{' '}
+            <strong
+              class="rw-tooltip-slot justify-end"
+              style={{ width: '4.8ch' }}
+              mix={ref((el) => {
+                reachEl = el
+              })}
+            >
+              {((cell?.reach ?? 0) * 100).toFixed(0)}%
+            </strong>
+          </span>
+          <span>
+            EV:{' '}
+            <strong
+              class="rw-tooltip-slot justify-end text-primary-main"
+              style={{ width: '7.2ch' }}
+              mix={ref((el) => {
+                evEl = el
+              })}
+            >
+              {cell?.ev?.toFixed(2) ?? '0.00'}
+            </strong>
+          </span>
+          <span>
+            Equity:{' '}
+            <strong
+              class="rw-tooltip-slot justify-end"
+              style={{ width: '6.2ch' }}
+              mix={ref((el) => {
+                eqEl = el
+              })}
+            >
+              {((cell?.eq ?? 0) * 100).toFixed(1)}%
+            </strong>
+          </span>
+          <span>
+            EQR:{' '}
+            <strong
+              class="rw-tooltip-slot justify-end"
+              style={{ width: '4.8ch' }}
+              mix={ref((el) => {
+                eqrEl = el
+              })}
+            >
+              {((cell?.eqr ?? 1) * 100).toFixed(0)}%
+            </strong>
+          </span>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          {closed ? (
+            <span class="text-primary-main font-semibold">
+              {nextStreet
+                ? nextStreet === 'flop'
+                  ? '等待发出翻牌'
+                  : nextStreet === 'turn'
+                    ? '等待发出转牌'
+                    : '等待发出河牌'
+                : '当前街已结束'}
+            </span>
+          ) : (
+            spot.actions.map((a) => (
+              <span key={a.code} style={{ color: colorByCode[a.code] }}>
+                {a.label}{' '}
+                <strong
+                  class="rw-tooltip-slot justify-end"
+                  style={{ width: '6.2ch' }}
+                  mix={ref((el) => {
+                    actionPctEls.set(a.code, el)
+                  })}
+                >
+                  {((cell?.probs[a.code] ?? 0) * 100).toFixed(1)}%
+                </strong>
+              </span>
+            ))
+          )}
+        </div>
+      </div>
+    )
+  }
+}
+
 export const StudyPage = clientEntry(
   import.meta.url,
   function StudyPage(handle: Handle<{ active?: boolean; subpage?: string }>) {
@@ -102,7 +298,7 @@ export const StudyPage = clientEntry(
 
     let spot: SpotSolutionModel = DEFAULT_OFFLINE_SPOT
     let chosenHand = 'AKs'
-    let hoveredHand: string | null = null
+    const hoverStore = new MatrixHoverStore()
     let matrixMetric: 'strategy' | 'ev' | 'eq' | 'eqr' = 'strategy'
     let matrixSearch = ''
     let highlightActionCode: string | null = null
@@ -268,9 +464,25 @@ export const StudyPage = clientEntry(
       }
     }
 
+    let railLoadTimer: ReturnType<typeof setTimeout> | undefined
+    const scheduleAsyncRailLoad = () => {
+      if (railLoadTimer) clearTimeout(railLoadTimer)
+      railLoadTimer = setTimeout(() => {
+        railLoadTimer = undefined
+        if (handle.signal.aborted) return
+        syncBrowserUrl(activeTab)
+        void loadSpotSolution()
+      }, 0)
+    }
+
     handle.signal.addEventListener(
       'abort',
       () => {
+        if (railLoadTimer) {
+          clearTimeout(railLoadTimer)
+          railLoadTimer = undefined
+        }
+        hoverStore.dispose()
         cancelActiveCfr()
       },
       { once: true },
@@ -1331,8 +1543,7 @@ export const StudyPage = clientEntry(
         cachedGradients = nextGrads
         cachedGradSpot = spot
       }
-      const inspectedHand = hoveredHand ?? chosenHand
-      const selectedCell: MatrixCell | undefined = spot.matrix[inspectedHand] ?? spot.matrix[chosenHand]
+      const chosenCell: MatrixCell | undefined = spot.matrix[chosenHand]
       const isCellLocked = Boolean(customDraft.locks.some((l) => l.hand === chosenHand))
 
       const showGmfBody = !initializedBrowser || gmfOpen
@@ -1555,8 +1766,7 @@ export const StudyPage = clientEntry(
                           const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
                           historySpot = Math.min(rawNextHistory, nextPf.tokens.length)
                           customDraft = { ...customDraft, locks: [] }
-                          syncBrowserUrl(activeTab)
-                          void loadSpotSolution()
+                          scheduleAsyncRailLoad()
                         })}
                       >
                         <span>{opt.label}</span>
@@ -1621,8 +1831,7 @@ export const StudyPage = clientEntry(
                           const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
                           historySpot = Math.min(rawNextHistory, nextAnalysis.tokens.length)
                           customDraft = { ...customDraft, locks: [] }
-                          syncBrowserUrl(activeTab)
-                          void loadSpotSolution()
+                          scheduleAsyncRailLoad()
                         })}
                       >
                         <span>{opt.label}</span>
@@ -1679,8 +1888,7 @@ export const StudyPage = clientEntry(
                           const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
                           historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
                           customDraft = { ...customDraft, locks: [] }
-                          syncBrowserUrl(activeTab)
-                          void loadSpotSolution()
+                          scheduleAsyncRailLoad()
                         })}
                       >
                         <span>{opt.label}</span>
@@ -1735,8 +1943,7 @@ export const StudyPage = clientEntry(
                           const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
                           historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
                           customDraft = { ...customDraft, locks: [] }
-                          syncBrowserUrl(activeTab)
-                          void loadSpotSolution()
+                          scheduleAsyncRailLoad()
                         })}
                       >
                         <span>{opt.label}</span>
@@ -2729,8 +2936,30 @@ export const StudyPage = clientEntry(
                     </div>
                   </div>
 
-                  {/* 13x13 GTO Grid */}
-                  <div class="rw-matrix-13x13" role="group" aria-label="169 手牌策略矩阵">
+                  {/* 13x13 GTO Grid (single delegated click/hover handlers; zero StudyPage re-render on hover) */}
+                  <div
+                    class="rw-matrix-13x13"
+                    role="group"
+                    aria-label="169 手牌策略矩阵"
+                    mix={[
+                      on('click', (e) => {
+                        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-hand]')
+                        const h = btn?.dataset.hand
+                        if (h && h !== chosenHand) {
+                          chosenHand = h
+                          void handle.update()
+                        }
+                      }),
+                      on('pointerover', (e) => {
+                        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-hand]')
+                        const h = btn?.dataset.hand ?? null
+                        if (h) hoverStore.setHovered(h)
+                      }),
+                      on('pointerleave', () => {
+                        hoverStore.setHovered(null)
+                      }),
+                    ]}
+                  >
                     {grid.map((hand) => {
                       const cell = spot.matrix[hand]
                       const reach = cell?.reach ?? 0
@@ -2764,28 +2993,13 @@ export const StudyPage = clientEntry(
                         <button
                           key={hand}
                           type="button"
+                          data-hand={hand}
                           class="rw-matrix-cell"
                           aria-pressed={chosenHand === hand}
                           style={{
                             background: bg,
                             opacity: matches ? (reach <= 0.005 && !isRangeView ? 0.4 : 1) : 0.22,
                           }}
-                          mix={[
-                            on('click', () => {
-                              chosenHand = hand
-                              void handle.update()
-                            }),
-                            on('pointerenter', () => {
-                              hoveredHand = hand
-                              void handle.update()
-                            }),
-                            on('pointerleave', () => {
-                              if (hoveredHand === hand) {
-                                hoveredHand = null
-                                void handle.update()
-                              }
-                            }),
-                          ]}
                         >
                           <span class="flex items-center justify-between w-full">
                             <span>{hand}</span>
@@ -2797,36 +3011,17 @@ export const StudyPage = clientEntry(
                     })}
                   </div>
 
-                  {/* Live Hover / Selected Hand Tooltip Bar */}
-                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-paper-elevation2 px-3 py-2 text-[12px] tabular-nums">
-                    <div class="flex flex-wrap items-center gap-3">
-                      <strong class="text-primary-main text-[13px]">{inspectedHand}</strong>
-                      <span>组合数 <strong>{selectedCell?.combos?.toFixed(1) ?? '0'}</strong></span>
-                      <span>到达率 <strong>{((selectedCell?.reach ?? 0) * 100).toFixed(0)}%</strong></span>
-                      <span>EV: <strong class="text-primary-main">{selectedCell?.ev?.toFixed(2) ?? '0.00'}</strong></span>
-                      <span>Equity: <strong>{((selectedCell?.eq ?? 0) * 100).toFixed(1)}%</strong></span>
-                      <span>EQR: <strong>{((selectedCell?.eqr ?? 1) * 100).toFixed(0)}%</strong></span>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2">
-                      {currentStreetStatus.closed ? (
-                        <span class="text-primary-main font-semibold">
-                          {currentStreetStatus.needsNextStreetCard
-                            ? currentStreetStatus.nextStreet === 'flop'
-                              ? '等待发出翻牌'
-                              : currentStreetStatus.nextStreet === 'turn'
-                                ? '等待发出转牌'
-                                : '等待发出河牌'
-                            : '当前街已结束'}
-                        </span>
-                      ) : (
-                        spot.actions.map((a) => (
-                          <span key={a.code} style={{ color: colorByCode[a.code] }}>
-                            {a.label} <strong>{((selectedCell?.probs[a.code] ?? 0) * 100).toFixed(1)}%</strong>
-                          </span>
-                        ))
-                      )}
-                    </div>
-                  </div>
+                  {/* Live Hover / Selected Hand Tooltip Bar (isolated TypedEventTarget subscriber) */}
+                  <MatrixTooltipBar
+                    store={hoverStore}
+                    spot={spot}
+                    chosenHand={chosenHand}
+                    colorByCode={colorByCode}
+                    closed={currentStreetStatus.closed}
+                    nextStreet={
+                      currentStreetStatus.needsNextStreetCard ? currentStreetStatus.nextStreet : undefined
+                    }
+                  />
                 </div>
               )}
             </div>
@@ -3016,7 +3211,7 @@ export const StudyPage = clientEntry(
                       <div class="flex justify-between">
                         <span class="text-text-secondary">当前选中 ({chosenHand})</span>
                         <span class="text-primary-main">
-                          EV {selectedCell?.ev.toFixed(2) ?? '0.00'} · EQ {((selectedCell?.eq ?? 0.5) * 100).toFixed(1)}%
+                          EV {chosenCell?.ev.toFixed(2) ?? '0.00'} · EQ {((chosenCell?.eq ?? 0.5) * 100).toFixed(1)}%
                         </span>
                       </div>
                     </div>
