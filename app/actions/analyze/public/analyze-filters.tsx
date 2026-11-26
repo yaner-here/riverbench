@@ -108,7 +108,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
     )
 
     return (
-      <div class="relative flex flex-col gap-2" style="position:relative">
+      <div class="relative flex flex-col gap-2">
         <div class="flex flex-wrap items-center justify-between gap-2">
           {/* Keep exact class="rw-filter-bar" for narrow-screen/contract tests */}
           <div class="rw-filter-bar" role="toolbar" aria-label="手牌筛选栏">
@@ -172,7 +172,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
           </div>
 
           {/* Saved Filters Dropdown (GET/POST/DELETE /poker/saved-filters/?scope=analyze) */}
-          <div class="relative inline-flex items-center gap-2" style="position:relative">
+          <div class="relative inline-flex items-center gap-2">
             <button
               type="button"
               class="rw-filter-pill"
@@ -194,7 +194,6 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                 role="dialog"
                 aria-label="已保存筛选管理"
                 class="rw-surface absolute right-0 top-[calc(100%+8px)] z-50 flex w-[320px] flex-col gap-3 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-                style="position:absolute;right:0;top:calc(100% + 8px);z-index:50;width:320px;padding:16px;background:var(--palette-paper-elevation4);box-shadow:var(--shadow-9)"
               >
                 <div class="flex items-center justify-between">
                   <strong class="text-[13px] font-semibold">已保存的 Analyze 筛选</strong>
@@ -273,8 +272,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
           <div
             role="dialog"
             aria-label="街道行动筛选"
-            class="rw-surface absolute left-0 top-[calc(100%+4px)] z-40 flex w-[min(700px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-            style="position:absolute;left:0;top:calc(100% + 6px);z-index:40;width:min(700px,95vw);padding:16px;background:var(--palette-paper-elevation4);box-shadow:var(--shadow-9)"
+            class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(700px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
           >
             <div class="flex items-center justify-between">
               <strong class="text-[14px] font-semibold">街道行动 (Streets &amp; Actions)</strong>
@@ -421,8 +419,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
           <div
             role="dialog"
             aria-label="手牌细节筛选"
-            class="rw-surface absolute left-0 top-[calc(100%+4px)] z-40 flex w-[min(760px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-            style="position:absolute;left:0;top:calc(100% + 6px);z-index:40;width:min(760px,95vw);padding:16px;background:var(--palette-paper-elevation4);box-shadow:var(--shadow-9)"
+            class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(760px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
           >
             <div class="flex items-center justify-between">
               <strong class="text-[14px] font-semibold">手牌细节 (Hand Details)</strong>
@@ -615,8 +612,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
           <div
             role="dialog"
             aria-label="统计与结果筛选"
-            class="rw-surface absolute left-0 top-[calc(100%+4px)] z-40 flex w-[min(740px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-            style="position:absolute;left:0;top:calc(100% + 6px);z-index:40;width:min(740px,95vw);padding:16px;background:var(--palette-paper-elevation4);box-shadow:var(--shadow-9)"
+            class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(740px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
           >
             <div class="flex items-center justify-between">
               <strong class="text-[14px] font-semibold">统计与结果 (Stats &amp; Results)</strong>
@@ -765,8 +761,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
           <div
             role="dialog"
             aria-label="底牌筛选矩阵"
-            class="rw-surface absolute left-0 top-[calc(100%+4px)] z-40 flex w-[min(560px,95vw)] flex-col gap-3 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-            style="position:absolute;left:0;top:calc(100% + 6px);z-index:40;width:min(560px,95vw);padding:16px;background:var(--palette-paper-elevation4);box-shadow:var(--shadow-9)"
+            class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(560px,95vw)] flex-col gap-3 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
           >
             <div class="flex items-center justify-between">
               <strong class="text-[14px] font-semibold">底牌 13×13 矩阵 ({filters.handClasses.length} 已选)</strong>
@@ -854,8 +849,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
           <div
             role="dialog"
             aria-label="游戏类型筛选"
-            class="rw-surface absolute left-0 top-[calc(100%+4px)] z-40 flex w-[min(560px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-            style="position:absolute;left:0;top:calc(100% + 6px);z-index:40;width:min(560px,95vw);padding:16px;background:var(--palette-paper-elevation4);box-shadow:var(--shadow-9)"
+            class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(560px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
           >
             <div class="flex items-center justify-between">
               <strong class="text-[14px] font-semibold">游戏类型 (Game Type)</strong>
@@ -942,8 +936,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
           <div
             role="dialog"
             aria-label="其他条件筛选"
-            class="rw-surface absolute left-0 top-[calc(100%+4px)] z-40 flex w-[min(560px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
-            style="position:absolute;left:0;top:calc(100% + 6px);z-index:40;width:min(560px,95vw);padding:16px;background:var(--palette-paper-elevation4);box-shadow:var(--shadow-9)"
+            class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(560px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
           >
             <div class="flex items-center justify-between">
               <strong class="text-[14px] font-semibold">其他筛选 (Other Filters)</strong>

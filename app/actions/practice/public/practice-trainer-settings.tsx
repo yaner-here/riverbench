@@ -404,7 +404,7 @@ export function TrainerSettingsModal(handle: Handle<{
                             清除此槽位
                           </button>
                         </div>
-                        <div class="grid gap-1" style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))' }}>
+                        <div class="grid grid-cols-13 gap-1">
                           {['s', 'h', 'd', 'c'].map((suit) =>
                             [...ranks].map((rank) => {
                               const code = `${rank}${suit}`
@@ -634,7 +634,7 @@ export function TrainerSettingsModal(handle: Handle<{
                   </div>
 
                   {settings.handsMode === 'manual' ? (
-                    <div class="grid gap-0.5 max-w-[520px]" style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))' }} role="group" aria-label="13x13 手牌过滤矩阵">
+                    <div class="grid grid-cols-13 gap-0.5 max-w-[520px]" role="group" aria-label="13x13 手牌过滤矩阵">
                       {grid.map((hc) => {
                         const active = settings.manualHands.includes(hc)
                         return (

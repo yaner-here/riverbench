@@ -28,44 +28,44 @@ export function ToolsPage(handle: Handle<{ active: boolean; state?: ToolsState }
 
     return (
       <section id="tools" data-view="tools" hidden={!active} class="rw-study-container" aria-label="权益与 ICM 计算器">
-        <div style="display:flex;justify-content:space-between;align-items:flex-end;flex-wrap:wrap;gap:12px">
+        <div class="flex flex-wrap items-end justify-between gap-3">
           <div>
             <span class="rw-badge-new">LOCAL TOOLS</span>
-            <h1 style="font-size:24px;font-weight:700;margin-top:6px">权益与 ICM 计算器</h1>
-            <p style="font-size:13px;color:var(--palette-text-secondary);margin-top:4px">
+            <h1 class="mt-1.5 text-2xl font-bold">权益与 ICM 计算器</h1>
+            <p class="mt-1 text-[13px] text-text-secondary">
               复用本地精确摊牌枚举与 ICM 奖金模型，支持无 JavaScript 原生表单提交。
             </p>
           </div>
         </div>
 
-        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start">
-          <article class="rw-surface" style="padding:20px;display:flex;flex-direction:column;gap:14px">
-            <h2 style="font-size:18px;font-weight:600">摊牌权益计算 · Equity Calculator</h2>
-            <form id="equity" method="post" action={routes.tools.equity.href()} style="display:flex;flex-direction:column;gap:10px">
-              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--palette-text-secondary)">
+        <div class="grid grid-cols-1 items-start gap-4 md:grid-cols-2">
+          <article class="rw-surface flex flex-col gap-3.5 p-5">
+            <h2 class="text-[18px] font-semibold">摊牌权益计算 · Equity Calculator</h2>
+            <form id="equity" method="post" action={routes.tools.equity.href()} class="flex flex-col gap-2.5">
+              <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
                 英雄底牌
                 <input
                   name="hero"
                   defaultValue={equityInput?.hero ?? 'As Kc'}
                   required
-                  style="height:36px;padding:0 12px;border-radius:6px;background:var(--palette-paper-elevation4);border:1px solid rgba(255,255,255,0.1);color:var(--palette-text-primary)"
+                  class="h-9 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-text-primary outline-none focus:border-primary-main"
                 />
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--palette-text-secondary)">
+              <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
                 对手底牌
                 <input
                   name="villain"
                   defaultValue={equityInput?.villain ?? 'Qh Qd'}
                   required
-                  style="height:36px;padding:0 12px;border-radius:6px;background:var(--palette-paper-elevation4);border:1px solid rgba(255,255,255,0.1);color:var(--palette-text-primary)"
+                  class="h-9 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-text-primary outline-none focus:border-primary-main"
                 />
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--palette-text-secondary)">
+              <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
                 已知公共牌
                 <input
                   name="board"
                   defaultValue={equityInput?.board ?? 'Ts 7s 2h'}
-                  style="height:36px;padding:0 12px;border-radius:6px;background:var(--palette-paper-elevation4);border:1px solid rgba(255,255,255,0.1);color:var(--palette-text-primary)"
+                  class="h-9 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-text-primary outline-none focus:border-primary-main"
                 />
               </label>
               <button type="submit" class="rw-btn rw-btn-lg rw-btn-primary">
@@ -75,38 +75,38 @@ export function ToolsPage(handle: Handle<{ active: boolean; state?: ToolsState }
             <div id="equityResult">
               {equityResult ? (
                 equityResult.ok ? (
-                  <div class="rw-surface-2" style="padding:12px">
-                    <h3 style="font-size:18px;color:var(--palette-primary-main)">权益 {(equityResult.equity * 100).toFixed(1)}%</h3>
-                    <p style="font-size:12px;color:var(--palette-text-secondary);margin-top:4px">
+                  <div class="rw-surface-2 p-3">
+                    <h3 class="text-[18px] text-primary-main">权益 {(equityResult.equity * 100).toFixed(1)}%</h3>
+                    <p class="mt-1 text-[12px] text-text-secondary">
                       {`${equityResult.exact ? '精确枚举' : '抽样近似'} · ${equityResult.total} 局 · 胜 ${equityResult.wins} · 平 ${equityResult.ties} · 负 ${equityResult.losses}`}
                     </p>
                   </div>
                 ) : (
-                  <p class="note" style="color:var(--app-clr-mistake);font-size:13px">{equityResult.error}</p>
+                  <p class="note text-[13px] text-[var(--app-clr-mistake)]">{equityResult.error}</p>
                 )
               ) : null}
             </div>
           </article>
 
-          <article class="rw-surface" style="padding:20px;display:flex;flex-direction:column;gap:14px">
-            <h2 style="font-size:18px;font-weight:600">ICM 奖金权益计算 · ICM Calculator</h2>
-            <form id="icm" method="post" action={routes.tools.icm.href()} style="display:flex;flex-direction:column;gap:10px">
-              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--palette-text-secondary)">
+          <article class="rw-surface flex flex-col gap-3.5 p-5">
+            <h2 class="text-[18px] font-semibold">ICM 奖金权益计算 · ICM Calculator</h2>
+            <form id="icm" method="post" action={routes.tools.icm.href()} class="flex flex-col gap-2.5">
+              <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
                 各玩家筹码
                 <input
                   name="stacks"
                   defaultValue={icmInput?.stacks ?? '50,30,20'}
                   required
-                  style="height:36px;padding:0 12px;border-radius:6px;background:var(--palette-paper-elevation4);border:1px solid rgba(255,255,255,0.1);color:var(--palette-text-primary)"
+                  class="h-9 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-text-primary outline-none focus:border-primary-main"
                 />
               </label>
-              <label style="display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--palette-text-secondary)">
+              <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
                 奖金（从高到低）
                 <input
                   name="payouts"
                   defaultValue={icmInput?.payouts ?? '500,300,200'}
                   required
-                  style="height:36px;padding:0 12px;border-radius:6px;background:var(--palette-paper-elevation4);border:1px solid rgba(255,255,255,0.1);color:var(--palette-text-primary)"
+                  class="h-9 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-text-primary outline-none focus:border-primary-main"
                 />
               </label>
               <button type="submit" class="rw-btn rw-btn-lg rw-btn-primary">
@@ -135,7 +135,7 @@ export function ToolsPage(handle: Handle<{ active: boolean; state?: ToolsState }
                     </table>
                   </div>
                 ) : (
-                  <p class="note" style="color:var(--app-clr-mistake);font-size:13px">{icmResult.error}</p>
+                  <p class="note text-[13px] text-[var(--app-clr-mistake)]">{icmResult.error}</p>
                 )
               ) : null}
             </div>

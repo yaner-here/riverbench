@@ -178,10 +178,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
               </div>
 
               {/* Villain Top Seat */}
-              <div
-                class="rw-felt-seat"
-                style="top:8px;left:50%;transform:translateX(-50%)"
-              >
+              <div class="rw-felt-seat top-2 left-1/2 -translate-x-1/2">
                 <div class="font-semibold">Villain ({replay.villainPos})</div>
                 {shownCards.size > 0 ? (
                   <div class="mt-1 flex justify-center gap-1">
@@ -193,11 +190,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
               </div>
 
               {/* Hero Bottom Seat */}
-              <div
-                class="rw-felt-seat"
-                data-hero="true"
-                style="bottom:8px;left:50%;transform:translateX(-50%)"
-              >
+              <div class="rw-felt-seat bottom-2 left-1/2 -translate-x-1/2" data-hero="true">
                 <div class="flex items-center justify-center gap-1.5">
                   <span class="font-semibold">Hero ({hand.heroPos})</span>
                   <span class="flex gap-1">

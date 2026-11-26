@@ -1297,7 +1297,7 @@ export function PracticeTrainerView(handle: Handle<{
                   {settings.showHeroStrategy && activeSpot ? (
                     <div class="flex flex-col gap-1">
                       <div class="text-[11px] text-text-secondary">节点 13×13 GTO 策略矩阵</div>
-                      <div class="grid gap-[1px]" style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))' }} aria-label="检查器策略矩阵">
+                      <div class="grid grid-cols-13 gap-[1px]" aria-label="检查器策略矩阵">
                         {grid.map((hc) => {
                           const cell = activeSpot.matrix[hc]
                           const fBet = activeSpot.actions

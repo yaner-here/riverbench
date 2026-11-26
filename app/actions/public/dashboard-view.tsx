@@ -467,7 +467,7 @@ export const DashboardView = clientEntry(
                     <span>正确 {practiceStats.gradingCounts.correct}</span>
                     <span>存疑 {practiceStats.gradingCounts.inaccuracy}</span>
                     <span>错误 {practiceStats.gradingCounts.mistake}</span>
-                    <span style={{ color: 'var(--app-clr-blunder)' }}>巨大错误 {practiceStats.gradingCounts.blunder}</span>
+                    <span class="text-[var(--app-clr-blunder)]">巨大错误 {practiceStats.gradingCounts.blunder}</span>
                   </div>
                 </a>
 
@@ -496,7 +496,7 @@ export const DashboardView = clientEntry(
                     </div>
                     <div class="rw-kpi-box">
                       <div class="rw-kpi-label">{tr('dash.evLoss')}</div>
-                      <div class="rw-kpi-value" style={{ color: 'var(--app-clr-mistake)' }}>
+                      <div class="rw-kpi-value text-[var(--app-clr-mistake)]">
                         {analyzeStats.evLossBb} bb
                       </div>
                     </div>

@@ -1496,7 +1496,7 @@ export const StudyPage = clientEntry(
                   </button>
                 </div>
                 <div class="rw-surface-2 px-2.5 py-1 flex items-center gap-2 text-[12px]">
-                  <span class="rw-badge-new" style="border-color:var(--clr-plo4);color:var(--clr-plo4)">PLO Cash</span>
+                  <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">PLO Cash</span>
                   <strong>6Max · 100bb · 500z SimpleAI ({activePloModeId})</strong>
                 </div>
               </div>
@@ -1533,7 +1533,7 @@ export const StudyPage = clientEntry(
                       覆盖 270,725 组 PLO4 / 2,598,960 组 PLO5 起手组合的分桶 equilibrium 频率与 EV
                     </p>
                   </div>
-                  <span class="rw-badge-new" style="border-color:var(--clr-plo4);color:var(--clr-plo4)">
+                  <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">
                     SimpleAI · 100bb
                   </span>
                 </div>
@@ -1566,9 +1566,9 @@ export const StudyPage = clientEntry(
                               <span style={{ width: `${r.checkOrFold}%`, background: 'var(--clr-F)' }} />
                             </div>
                           </td>
-                          <td style="color:var(--clr-F)">{r.checkOrFold}%</td>
-                          <td style="color:var(--clr-X)">{r.callOrBet33}%</td>
-                          <td style="color:var(--clr-R1)">{r.raiseOrBet75}%</td>
+                          <td class="text-[var(--clr-F)]">{r.checkOrFold}%</td>
+                          <td class="text-[var(--clr-X)]">{r.callOrBet33}%</td>
+                          <td class="text-[var(--clr-R1)]">{r.raiseOrBet75}%</td>
                           <td>{r.eq}</td>
                           <td class="text-primary-main font-semibold">{r.ev}</td>
                         </tr>
@@ -1590,10 +1590,10 @@ export const StudyPage = clientEntry(
                         <CardMini rank="7" suit="c" />
                       </div>
                     </div>
-                    <div class="rw-felt-seat" data-hero="true" style="bottom:8px;left:50%;transform:translateX(-50%)">
+                    <div class="rw-felt-seat bottom-2 left-1/2 -translate-x-1/2" data-hero="true">
                       BTN (Hero) · 97bb
                     </div>
-                    <div class="rw-felt-seat" style="top:8px;left:50%;transform:translateX(-50%)">BB (Villain) · 97bb</div>
+                    <div class="rw-felt-seat top-2 left-1/2 -translate-x-1/2">BB (Villain) · 97bb</div>
                   </div>
                 </div>
                 <div class="rw-surface p-4 flex flex-col gap-2 text-[12px] text-text-secondary">
@@ -1844,7 +1844,7 @@ export const StudyPage = clientEntry(
                   <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
                     <div class="flex items-center justify-between gap-2 text-[11px]">
                       <strong class="text-text-primary">{step.pos}</strong>
-                      <span style="color:var(--clr-player_oop)" class="tabular-nums">{step.stackBb}bb</span>
+                      <span class="tabular-nums text-[var(--clr-player_oop)]">{step.stackBb}bb</span>
                     </div>
                     {step.options.map((opt) => (
                       <button
@@ -2014,7 +2014,7 @@ export const StudyPage = clientEntry(
                     选中手牌: <strong class="text-primary-main">{chosenHand}</strong>
                   </span>
                   {customDraft.locks.length > 0 ? (
-                    <span class="rw-badge-new" style="border-color:var(--clr-yellow);color:var(--clr-yellow)">
+                    <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
                       已锁定 {customDraft.locks.length} 组
                     </span>
                   ) : null}
@@ -2163,8 +2163,7 @@ export const StudyPage = clientEntry(
                       {customDraft.locks.map((l) => (
                         <span
                           key={l.hand}
-                          class="inline-flex items-center gap-1.5 rounded border px-2 py-0.5 bg-paper-elevation3"
-                          style="border-color:var(--clr-yellow)"
+                          class="inline-flex items-center gap-1.5 rounded border border-[var(--clr-yellow)] px-2 py-0.5 bg-paper-elevation3"
                         >
                           <strong>🔒 {l.hand}</strong>
                           <button
@@ -2458,8 +2457,8 @@ export const StudyPage = clientEntry(
                                       ))}
                                     </span>
                                   </td>
-                                  <td style="color:var(--clr-X)">{(chk * 100).toFixed(1)}%</td>
-                                  <td style="color:var(--clr-R1)">{(betTot * 100).toFixed(1)}%</td>
+                                  <td class="text-[var(--clr-X)]">{(chk * 100).toFixed(1)}%</td>
+                                  <td class="text-[var(--clr-R1)]">{(betTot * 100).toFixed(1)}%</td>
                                   <td>{row.oopEq.toFixed(1)}%</td>
                                   <td>{row.ipEq.toFixed(1)}%</td>
                                   <td class="text-primary-main">{row.oopEv.toFixed(2)}</td>
@@ -2525,8 +2524,7 @@ export const StudyPage = clientEntry(
                           <button
                             key={m}
                             type="button"
-                            class="rw-toggle-btn"
-                            style="height:24px;padding:0 8px;font-size:11px"
+                            class="rw-toggle-btn h-6 px-2 text-[11px]"
                             aria-pressed={matrixMetric === m}
                             mix={on('click', () => {
                               matrixMetric = m
@@ -2698,14 +2696,14 @@ export const StudyPage = clientEntry(
                         )}
                       </div>
                     </div>
-                    <div class="rw-felt-seat" data-hero="true" style="bottom:8px;left:50%;transform:translateX(-50%)">
+                    <div class="rw-felt-seat bottom-2 left-1/2 -translate-x-1/2" data-hero="true">
                       {spot.actorPos} (Hero) · {spot.stackBb}bb
                     </div>
-                    <div class="rw-felt-seat" style="top:8px;left:50%;transform:translateX(-50%)">
+                    <div class="rw-felt-seat top-2 left-1/2 -translate-x-1/2">
                       {spot.villainPos} (Villain) · {spot.stackBb}bb
                     </div>
-                    <div class="rw-felt-seat" style="left:8px;top:42%">SB</div>
-                    <div class="rw-felt-seat" style="right:8px;top:42%">BTN</div>
+                    <div class="rw-felt-seat left-2 top-[42%]">SB</div>
+                    <div class="rw-felt-seat right-2 top-[42%]">BTN</div>
                   </div>
                 ) : (
                   <div class="grid grid-cols-2 gap-2">
@@ -3011,8 +3009,7 @@ export const StudyPage = clientEntry(
                   <a
                     href="/solutions/plo"
                     data-tst="gmf_selector_try_plo"
-                    class="rw-btn rw-btn-sm rw-btn-outline"
-                    style="border-color:var(--clr-plo4);color:var(--clr-plo4)"
+                    class="rw-btn rw-btn-sm rw-btn-outline border-[var(--clr-plo4)] text-[var(--clr-plo4)]"
                   >
                     尝试PLO
                   </a>
@@ -3115,8 +3112,7 @@ export const StudyPage = clientEntry(
                       <div class="rw-toggle-group">
                         <button
                           type="button"
-                          class="rw-toggle-btn"
-                          style="height:26px;padding:0 8px;font-size:11px"
+                          class="rw-toggle-btn h-[26px] px-2 text-[11px]"
                           aria-pressed={gmfViewMode === 'table'}
                           mix={on('click', () => {
                             gmfViewMode = 'table'
@@ -3127,8 +3123,7 @@ export const StudyPage = clientEntry(
                         </button>
                         <button
                           type="button"
-                          class="rw-toggle-btn"
-                          style="height:26px;padding:0 8px;font-size:11px"
+                          class="rw-toggle-btn h-[26px] px-2 text-[11px]"
                           aria-pressed={gmfViewMode === 'grid'}
                           mix={on('click', () => {
                             gmfViewMode = 'grid'

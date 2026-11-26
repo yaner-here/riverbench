@@ -15,6 +15,8 @@
     --container-md: 28rem;
     --container-lg: 32rem;
     --container-xl: 36rem;
+    --text-2xl: 1.5rem;
+    --text-2xl--line-height: calc(2 / 1.5);
     --font-weight-normal: 400;
     --font-weight-medium: 500;
     --font-weight-semibold: 600;
@@ -257,11 +259,11 @@
   .top-12 {
     top: calc(var(--spacing) * 12);
   }
+  .top-\[42\%\] {
+    top: 42%;
+  }
   .top-\[42px\] {
     top: 42px;
-  }
-  .top-\[calc\(100\%\+4px\)\] {
-    top: calc(100% + 4px);
   }
   .top-\[calc\(100\%\+6px\)\] {
     top: calc(100% + 6px);
@@ -307,6 +309,9 @@
   }
   .z-\[1\] {
     z-index: 1;
+  }
+  .z-\[45\] {
+    z-index: 45;
   }
   .z-\[60\] {
     z-index: 60;
@@ -541,6 +546,9 @@
   }
   .h-\[190px\] {
     height: 190px;
+  }
+  .h-\[220px\] {
+    height: 220px;
   }
   .h-\[min\(650px\,90vh\)\] {
     height: min(650px, 90vh);
@@ -794,6 +802,9 @@
   .min-w-\[140px\] {
     min-width: 140px;
   }
+  .min-w-\[160px\] {
+    min-width: 160px;
+  }
   .min-w-\[165px\] {
     min-width: 165px;
   }
@@ -863,6 +874,9 @@
   }
   .grid-cols-9 {
     grid-template-columns: repeat(9, minmax(0, 1fr));
+  }
+  .grid-cols-13 {
+    grid-template-columns: repeat(13, minmax(0, 1fr));
   }
   .grid-cols-\[1\.15fr_1fr_0\.75fr_0\.75fr\] {
     grid-template-columns: 1.15fr 1fr 0.75fr 0.75fr;
@@ -1031,6 +1045,15 @@
   .border-\[\#ff4d4f\] {
     border-color: #ff4d4f;
   }
+  .border-\[rgba\(130\,222\,209\,0\.35\)\] {
+    border-color: rgba(130,222,209,0.35);
+  }
+  .border-\[var\(--clr-plo4\)\] {
+    border-color: var(--clr-plo4);
+  }
+  .border-\[var\(--clr-yellow\)\] {
+    border-color: var(--clr-yellow);
+  }
   .border-error-main\/40 {
     border-color: var(--color-error-main);
     @supports (color: color-mix(in lab, red, red)) {
@@ -1157,6 +1180,9 @@
       border-color: color-mix(in oklab, var(--color-white) 8%, transparent);
     }
   }
+  .bg-\[\#3d7cb8\] {
+    background-color: #3d7cb8;
+  }
   .bg-\[\#07c160\]\/15 {
     background-color: color-mix(in oklab, #07c160 15%, transparent);
   }
@@ -1165,6 +1191,9 @@
   }
   .bg-\[\#132520\] {
     background-color: #132520;
+  }
+  .bg-\[rgba\(255\,184\,0\,0\.16\)\] {
+    background-color: rgba(255,184,0,0.16);
   }
   .bg-background-default {
     background-color: var(--color-background-default);
@@ -1309,6 +1338,9 @@
     @supports (color: color-mix(in lab, red, red)) {
       background-color: color-mix(in oklab, var(--color-white) 6%, transparent);
     }
+  }
+  .bg-\[linear-gradient\(135deg\,\#00ac8d\,\#82ded1\)\] {
+    background-image: linear-gradient(135deg,#00ac8d,#82ded1);
   }
   .object-contain {
     object-fit: contain;
@@ -1475,6 +1507,10 @@
   .font-mono {
     font-family: var(--font-mono);
   }
+  .text-2xl {
+    font-size: var(--text-2xl);
+    line-height: var(--tw-leading, var(--text-2xl--line-height));
+  }
   .text-\[6px\] {
     font-size: 6px;
   }
@@ -1572,11 +1608,71 @@
   .text-\[\#07c160\] {
     color: #07c160;
   }
+  .text-\[\#09090c\] {
+    color: #09090c;
+  }
+  .text-\[\#e72341\] {
+    color: #e72341;
+  }
+  .text-\[\#f44336\] {
+    color: #f44336;
+  }
   .text-\[\#ff8f00\] {
     color: #ff8f00;
   }
   .text-\[\#ff8585\] {
     color: #ff8585;
+  }
+  .text-\[\#ffd54f\] {
+    color: #ffd54f;
+  }
+  .text-\[\#fff176\] {
+    color: #fff176;
+  }
+  .text-\[var\(--app-clr-best_move\)\] {
+    color: var(--app-clr-best_move);
+  }
+  .text-\[var\(--app-clr-blunder\)\] {
+    color: var(--app-clr-blunder);
+  }
+  .text-\[var\(--app-clr-correct_move\)\] {
+    color: var(--app-clr-correct_move);
+  }
+  .text-\[var\(--app-clr-inaccuracy\)\] {
+    color: var(--app-clr-inaccuracy);
+  }
+  .text-\[var\(--app-clr-mistake\)\] {
+    color: var(--app-clr-mistake);
+  }
+  .text-\[var\(--clr-F\)\] {
+    color: var(--clr-F);
+  }
+  .text-\[var\(--clr-R1\)\] {
+    color: var(--clr-R1);
+  }
+  .text-\[var\(--clr-X\)\] {
+    color: var(--clr-X);
+  }
+  .text-\[var\(--clr-blue\)\] {
+    color: var(--clr-blue);
+  }
+  .text-\[var\(--clr-error\)\] {
+    color: var(--clr-error);
+  }
+  .text-\[var\(--clr-player_oop\)\] {
+    color: var(--clr-player_oop);
+  }
+  .text-\[var\(--clr-plo4\)\] {
+    color: var(--clr-plo4);
+  }
+  .text-\[var\(--clr-primary\,\#82ded1\)\] {
+    color: var(--clr-primary,#82ded1);
+  }
+  .text-\[var\(--clr-primary\,\#82ded1\)\] {
+    color: var(--clr-primary,#82ded1);
+  }
+  .text-\[var\(--clr-yellow\)\] {
+    color: var(--clr-yellow);
   }
   .text-black {
     color: var(--color-black);

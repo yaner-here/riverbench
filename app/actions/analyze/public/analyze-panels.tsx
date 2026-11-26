@@ -149,7 +149,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
 
           <div class="flex flex-wrap items-center gap-2">
             {/* Column Configurator Trigger */}
-            <div class="relative" style="position:relative">
+            <div class="relative">
               <button
                 type="button"
                 class="rw-btn rw-btn-sm rw-btn-outline"
@@ -167,8 +167,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
                 <div
                   role="dialog"
                   aria-label="自定义表格列"
-                  class="rw-surface absolute right-0 top-[calc(100%+6px)] z-40 flex w-[320px] flex-col gap-2.5 rounded-lg border border-white/10 bg-paper-elevation4 p-3.5 shadow-elevation-9"
-                  style="position:absolute;right:0;top:calc(100% + 6px);z-index:45;width:320px;padding:14px;background:var(--palette-paper-elevation4);box-shadow:var(--shadow-9)"
+                  class="rw-surface absolute right-0 top-[calc(100%+6px)] z-[45] flex w-[320px] flex-col gap-2.5 rounded-lg border border-white/10 bg-paper-elevation4 p-3.5 shadow-elevation-9"
                 >
                   <div class="flex items-center justify-between">
                     <strong class="text-[13px] font-semibold">自定义列 (拖拽或点击调整)</strong>
@@ -806,27 +805,26 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
           <div class="rw-kpi-box">
             <div class="rw-kpi-label">WIN/LOSS (BB)</div>
             <div
-              class="rw-kpi-value"
-              style={{ color: summary.netWonBb < 0 ? 'var(--app-clr-mistake)' : 'var(--app-clr-best_move)' }}
+              class={`rw-kpi-value ${summary.netWonBb < 0 ? 'text-[var(--app-clr-mistake)]' : 'text-[var(--app-clr-best_move)]'}`}
             >
               {fmtBb(summary.netWonBb)}
             </div>
           </div>
           <div class="rw-kpi-box">
             <div class="rw-kpi-label">ALL-IN EV (BB)</div>
-            <div class="rw-kpi-value" style={{ color: 'var(--clr-yellow)' }}>
+            <div class="rw-kpi-value text-[var(--clr-yellow)]">
               {fmtBb(summary.allInEvBb)}
             </div>
           </div>
           <div class="rw-kpi-box">
             <div class="rw-kpi-label">WON WITH SD (bb)</div>
-            <div class="rw-kpi-value" style={{ color: 'var(--clr-blue)' }}>
+            <div class="rw-kpi-value text-[var(--clr-blue)]">
               {fmtBb(summary.wonWithSdBb)}
             </div>
           </div>
           <div class="rw-kpi-box">
             <div class="rw-kpi-label">WON WITHOUT SD (bb)</div>
-            <div class="rw-kpi-value" style={{ color: 'var(--clr-error)' }}>
+            <div class="rw-kpi-value text-[var(--clr-error)]">
               {fmtBb(summary.wonWithoutSdBb)}
             </div>
           </div>
@@ -885,8 +883,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
 
             <svg
               viewBox={`0 0 ${W} ${H}`}
-              class="w-full rounded-md bg-paper-elevation2"
-              style="height:220px"
+              class="h-[220px] w-full rounded-md bg-paper-elevation2"
               role="img"
               aria-label="盈亏与 All-in EV 多序列走势图"
             >
@@ -930,7 +927,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
                       cy={toY(p.cumWonBb)}
                       r={selectedPoint?.index === p.index ? '5' : '3.5'}
                       fill={selectedPoint?.index === p.index ? '#82ded1' : '#5ab966'}
-                      style="cursor:pointer"
+                      class="cursor-pointer"
                       mix={on('click', () => {
                         activePointIdx = idx
                         void handle.update()
@@ -1159,8 +1156,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
                         )}
                       </td>
                       <td
-                        class="font-semibold"
-                        style={{ color: h.winLossBb < 0 ? 'var(--app-clr-mistake)' : 'var(--app-clr-best_move)' }}
+                        class={`font-semibold ${h.winLossBb < 0 ? 'text-[var(--app-clr-mistake)]' : 'text-[var(--app-clr-best_move)]'}`}
                       >
                         {fmtBb(h.winLossBb)}
                       </td>
@@ -1258,7 +1254,7 @@ export function StatsView(handle: Handle<StatsViewProps>) {
           </div>
           <div class="rw-kpi-box">
             <div class="rw-kpi-label">平均EV损失 (/100手)</div>
-            <div class="rw-kpi-value" style={{ color: 'var(--app-clr-mistake)' }}>
+            <div class="rw-kpi-value text-[var(--app-clr-mistake)]">
               {stats.avgEvLossPer100HandsBb.toFixed(2)} bb
             </div>
             <div class="text-[11px] text-text-secondary">底池占比 {stats.avgEvLossPotPct.toFixed(2)}%</div>
@@ -1325,7 +1321,7 @@ export function StatsView(handle: Handle<StatsViewProps>) {
                   <th>手牌/行动</th>
                   <th>平均EV损失</th>
                   <th>GTO 评分%</th>
-                  <th style="min-width:160px">评分分布条</th>
+                  <th class="min-w-[160px]">评分分布条</th>
                   <th>完美%</th>
                   <th>好%</th>
                   <th>不准确%</th>
@@ -1356,11 +1352,11 @@ export function StatsView(handle: Handle<StatsViewProps>) {
                           <span style={{ width: `${row.blunderPct}%`, background: 'var(--app-clr-blunder)' }} />
                         </div>
                       </td>
-                      <td style="color:var(--app-clr-best_move)">{row.bestPct.toFixed(1)}%</td>
-                      <td style="color:var(--app-clr-correct_move)">{row.correctPct.toFixed(1)}%</td>
-                      <td style="color:var(--app-clr-inaccuracy)">{row.inaccuracyPct.toFixed(1)}%</td>
-                      <td style="color:var(--app-clr-mistake)">{row.mistakePct.toFixed(1)}%</td>
-                      <td style="color:var(--app-clr-blunder)">{row.blunderPct.toFixed(1)}%</td>
+                      <td class="text-[var(--app-clr-best_move)]">{row.bestPct.toFixed(1)}%</td>
+                      <td class="text-[var(--app-clr-correct_move)]">{row.correctPct.toFixed(1)}%</td>
+                      <td class="text-[var(--app-clr-inaccuracy)]">{row.inaccuracyPct.toFixed(1)}%</td>
+                      <td class="text-[var(--app-clr-mistake)]">{row.mistakePct.toFixed(1)}%</td>
+                      <td class="text-[var(--app-clr-blunder)]">{row.blunderPct.toFixed(1)}%</td>
                     </tr>
                   ))
                 )}
@@ -1980,7 +1976,7 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
                     <span>Hero %</span>
                   </span>
                   <span class="inline-flex items-center gap-1.5">
-                    <span class="inline-block h-2.5 w-2.5 rounded-sm" style="background:#3d7cb8" />
+                    <span class="inline-block h-2.5 w-2.5 rounded-sm bg-[#3d7cb8]" />
                     <span>GTO %</span>
                   </span>
                 </div>
@@ -2011,15 +2007,15 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
                       <div class="text-[10px] text-text-secondary tabular-nums">
                         {b.heroPct.toFixed(0)}% / {b.gtoPct.toFixed(0)}%
                       </div>
-                      <div class="flex h-[126px] items-end gap-1.5" style="display:flex;height:126px;align-items:flex-end;gap:6px">
+                      <div class="flex h-[126px] items-end gap-1.5">
                         <span
                           class="w-3.5 rounded-t-sm bg-primary-main transition-all"
-                          style={{ width: '14px', height: `${heroH}px`, backgroundColor: 'var(--palette-primary-main)' }}
+                          style={{ height: `${heroH}px` }}
                           title={`Hero ${b.heroPct}%`}
                         />
                         <span
-                          class="w-3.5 rounded-t-sm transition-all"
-                          style={{ width: '14px', height: `${gtoH}px`, backgroundColor: '#3d7cb8' }}
+                          class="w-3.5 rounded-t-sm bg-[#3d7cb8] transition-all"
+                          style={{ height: `${gtoH}px` }}
                           title={`GTO ${b.gtoPct}%`}
                         />
                       </div>
