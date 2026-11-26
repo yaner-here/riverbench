@@ -1,7 +1,8 @@
-/* SVG sprite-backed icons, brand marks, suit sprites & grade badges sourced from /svg/icons.svg */
+/* Individual standalone @tabler/icons SVGs, brand marks, poker suits & grade badges under /svg/ */
 import type { Handle } from 'remix/component'
 
-export const ICON_SPRITE_HREF = '/svg/icons.svg'
+/** @deprecated Legacy reference kept for settings compatibility; icons now load standalone /svg/icon-*.svg files */
+export const ICON_SPRITE_HREF = '/svg'
 
 export function SuitSpriteDefs() {
   return () => null
@@ -9,29 +10,27 @@ export function SuitSpriteDefs() {
 
 export function RiverWordmarkSvg() {
   return () => (
-    <svg
+    <img
+      src="/svg/logo-river-wordmark.svg"
       width="115"
       height="24"
-      viewBox="0 0 115 24"
-      class="text-[var(--clr-primary,#82ded1)]"
+      alt=""
       aria-hidden="true"
-    >
-      <use href={`${ICON_SPRITE_HREF}#logo-workbench-wordmark`} />
-    </svg>
+      class="h-6 w-[115px] shrink-0"
+    />
   )
 }
 
 export function RiverToolsLogoSvg() {
   return () => (
-    <svg
+    <img
+      src="/svg/logo-river-tools.svg"
       width="148"
       height="24"
-      viewBox="0 0 148 24"
-      class="text-[var(--clr-primary,#82ded1)]"
+      alt=""
       aria-hidden="true"
-    >
-      <use href={`${ICON_SPRITE_HREF}#logo-river-tools`} />
-    </svg>
+      class="h-6 w-[148px] shrink-0"
+    />
   )
 }
 
@@ -78,21 +77,64 @@ export type IconName =
   | 'star'
   | 'check'
 
-const CUSTOM_ICON_VIEWBOX: Partial<Record<IconName, string>> = {
-  spot: '0 0 30 27',
-  trainer: '0 0.364 24 23.273',
-  drills: '0 0.364 24 23.273',
-  hands: '-0.84 -0.437 25.661 24.884',
-}
+export const ICON_NAMES: ReadonlyArray<IconName> = [
+  'study',
+  'reports',
+  'plans',
+  'coaching',
+  'spot',
+  'trainer',
+  'range',
+  'sessions',
+  'stats',
+  'drills',
+  'hands',
+  'uploads',
+  'results',
+  'gtoReports',
+  'custom',
+  'deals',
+  'upload',
+  'expand',
+  'compress',
+  'help',
+  'account',
+  'subscription',
+  'settings',
+  'appearance',
+  'hotkeys',
+  'insider',
+  'lang',
+  'logout',
+  'chevronDown',
+  'chevronRight',
+  'discord',
+  'chat',
+  'suggest',
+  'mail',
+  'close',
+  'edit',
+  'search',
+  'filter',
+  'play',
+  'star',
+  'check',
+]
 
 export function WorkbenchIcon(handle: Handle<{ name: IconName; class?: string }>) {
   return () => {
     const { name, class: className } = handle.props
-    const viewBox = CUSTOM_ICON_VIEWBOX[name] ?? '0 0 24 24'
+    const maskUrl = `url(/svg/icon-${name}.svg)`
+    const cls = className ? `rw-svg-icon ${className}` : 'rw-svg-icon'
     return (
-      <svg aria-hidden="true" class={className} viewBox={viewBox}>
-        <use href={`${ICON_SPRITE_HREF}#icon-${name}`} />
-      </svg>
+      <span
+        aria-hidden="true"
+        class={cls}
+        style={{
+          WebkitMaskImage: maskUrl,
+          maskImage: maskUrl,
+        }}
+      />
     )
   }
 }
@@ -100,12 +142,21 @@ export function WorkbenchIcon(handle: Handle<{ name: IconName; class?: string }>
 export function CardMini(handle: Handle<{ rank: string; suit: 's' | 'h' | 'd' | 'c'; tall?: boolean }>) {
   return () => {
     const { rank, suit, tall = false } = handle.props
+    const maskUrl = `url(/svg/suit-${suit}.svg)`
+    const size = tall ? '12px' : '10px'
     return (
       <span class={tall ? 'rw-card-tall' : 'rw-card-mini'} data-suit={suit}>
         <span>{rank}</span>
-        <svg width={tall ? '11' : '9'} height={tall ? '14' : '11'} viewBox="0 0 12 16" aria-hidden="true">
-          <use href={`${ICON_SPRITE_HREF}#rw-suit-${suit}`} />
-        </svg>
+        <span
+          aria-hidden="true"
+          class="rw-svg-icon"
+          style={{
+            width: size,
+            height: size,
+            WebkitMaskImage: maskUrl,
+            maskImage: maskUrl,
+          }}
+        />
       </span>
     )
   }
@@ -124,18 +175,20 @@ const GRADE_COLOR_CLASSES: Record<GradeKind, string> = {
 export function GradeBadgeIcon(handle: Handle<{ grade: GradeKind }>) {
   return () => {
     const { grade } = handle.props
-    const symbolId =
-      grade === 'best' || grade === 'correct' || grade === 'blunder' ? `grade-${grade}` : 'grade-alert'
+    const badgeKey =
+      grade === 'best' || grade === 'correct' || grade === 'blunder' ? grade : 'alert'
+    const maskUrl = `url(/svg/grade-${badgeKey}.svg)`
     return (
-      <svg
+      <span
         aria-hidden="true"
-        width="18"
-        height="18"
-        viewBox="0 0 24 24"
-        class={GRADE_COLOR_CLASSES[grade]}
-      >
-        <use href={`${ICON_SPRITE_HREF}#${symbolId}`} />
-      </svg>
+        class={`rw-svg-icon ${GRADE_COLOR_CLASSES[grade]}`}
+        style={{
+          width: '18px',
+          height: '18px',
+          WebkitMaskImage: maskUrl,
+          maskImage: maskUrl,
+        }}
+      />
     )
   }
 }

@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="320" height="200" viewBox="0 0 320 200" fill="none">
+  <rect width="320" height="200" rx="10" fill="#121216" stroke="#ffffff" stroke-opacity="0.08"/>
+  <circle cx="245" cy="95" r="76" fill="#aa00dc" fill-opacity="0.12"/>
+  <rect x="20" y="22" width="102" height="22" rx="11" fill="#aa00dc" fill-opacity="0.15" stroke="#aa00dc" stroke-opacity="0.5"/>
+  <text x="71" y="37" text-anchor="middle" fill="#aa00dc" font-family="Inter,system-ui,sans-serif" font-size="10" font-weight="700">MTT ROADMAP</text>
+  <text x="20" y="72" fill="#f5f5f5" font-family="Poppins,Inter,system-ui,sans-serif" font-size="18" font-weight="700">15bb–72bb</text>
+  <rect x="20.0" y="96.0" width="19.8" height="18.3" rx="2" fill="#f03c3c" fill-opacity="0.85"/>
+  <rect x="42.8" y="96.0" width="19.8" height="18.3" rx="2" fill="#f03c3c" fill-opacity="0.85"/>
+  <rect x="65.7" y="96.0" width="19.8" height="18.3" rx="2" fill="#2b2b30" fill-opacity="0.45"/>
+  <rect x="88.5" y="96.0" width="19.8" height="18.3" rx="2" fill="#2b2b30" fill-opacity="0.25"/>
+  <rect x="111.3" y="96.0" width="19.8" height="18.3" rx="2" fill="#aa00dc" fill-opacity="0.85"/>
+  <rect x="134.2" y="96.0" width="19.8" height="18.3" rx="2" fill="#00ac8d" fill-opacity="0.85"/>
+  <rect x="20.0" y="117.3" width="19.8" height="18.3" rx="2" fill="#00ac8d" fill-opacity="0.85"/>
+  <rect x="42.8" y="117.3" width="19.8" height="18.3" rx="2" fill="#f03c3c" fill-opacity="0.85"/>
+  <rect x="65.7" y="117.3" width="19.8" height="18.3" rx="2" fill="#f03c3c" fill-opacity="0.85"/>
+  <rect x="88.5" y="117.3" width="19.8" height="18.3" rx="2" fill="#2b2b30" fill-opacity="0.45"/>
+  <rect x="111.3" y="117.3" width="19.8" height="18.3" rx="2" fill="#2b2b30" fill-opacity="0.25"/>
+  <rect x="134.2" y="117.3" width="19.8" height="18.3" rx="2" fill="#aa00dc" fill-opacity="0.85"/>
+  <rect x="20.0" y="138.5" width="19.8" height="18.3" rx="2" fill="#00ac8d" fill-opacity="0.85"/>
+  <rect x="42.8" y="138.5" width="19.8" height="18.3" rx="2" fill="#00ac8d" fill-opacity="0.85"/>
+  <rect x="65.7" y="138.5" width="19.8" height="18.3" rx="2" fill="#f03c3c" fill-opacity="0.85"/>
+  <rect x="88.5" y="138.5" width="19.8" height="18.3" rx="2" fill="#f03c3c" fill-opacity="0.85"/>
+  <rect x="111.3" y="138.5" width="19.8" height="18.3" rx="2" fill="#2b2b30" fill-opacity="0.45"/>
+  <rect x="134.2" y="138.5" width="19.8" height="18.3" rx="2" fill="#2b2b30" fill-opacity="0.25"/>
+  <rect x="20.0" y="159.8" width="19.8" height="18.3" rx="2" fill="#aa00dc" fill-opacity="0.85"/>
+  <rect x="42.8" y="159.8" width="19.8" height="18.3" rx="2" fill="#00ac8d" fill-opacity="0.85"/>
+  <rect x="65.7" y="159.8" width="19.8" height="18.3" rx="2" fill="#00ac8d" fill-opacity="0.85"/>
+  <rect x="88.5" y="159.8" width="19.8" height="18.3" rx="2" fill="#f03c3c" fill-opacity="0.85"/>
+  <rect x="111.3" y="159.8" width="19.8" height="18.3" rx="2" fill="#f03c3c" fill-opacity="0.85"/>
+  <rect x="134.2" y="159.8" width="19.8" height="18.3" rx="2" fill="#2b2b30" fill-opacity="0.45"/>
+  <g transform="rotate(-7 193 60)">
+    <rect x="176" y="36" width="34" height="48" rx="5" fill="#16181d" stroke="#aa00dc" stroke-width="1.4"/>
+    <text x="183" y="54" fill="#f5f5f5" font-family="Inter,system-ui,sans-serif" font-size="13" font-weight="700">Q</text>
+    <text x="193" y="73" text-anchor="middle" fill="#aa00dc" font-family="Inter,system-ui,sans-serif" font-size="16" font-weight="700">♥</text>
+  </g>
+  <g>
+    <rect x="214" y="42" width="34" height="48" rx="5" fill="#16181d" stroke="#aa00dc" stroke-width="1.4"/>
+    <text x="221" y="60" fill="#f5f5f5" font-family="Inter,system-ui,sans-serif" font-size="13" font-weight="700">J</text>
+    <text x="231" y="79" text-anchor="middle" fill="#aa00dc" font-family="Inter,system-ui,sans-serif" font-size="16" font-weight="700">♠</text>
+  </g>
+  <g transform="rotate(7 269 72)">
+    <rect x="252" y="48" width="34" height="48" rx="5" fill="#16181d" stroke="#aa00dc" stroke-width="1.4"/>
+    <text x="259" y="66" fill="#f5f5f5" font-family="Inter,system-ui,sans-serif" font-size="13" font-weight="700">T</text>
+    <text x="269" y="85" text-anchor="middle" fill="#aa00dc" font-family="Inter,system-ui,sans-serif" font-size="16" font-weight="700">♦</text>
+  </g>
+</svg>

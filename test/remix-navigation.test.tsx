@@ -31,11 +31,9 @@ test('Remix SSR owns the 1:1 River Workbench top nav, variant switcher, and fall
   expect(html).toContain('data-tst="upload-button"')
 })
 
-test('Remix SSR renders River Workbench Dashboard shortcuts and telemetry cards with mirrored local images', async () => {
+test('Remix SSR renders River Workbench Dashboard shortcuts and telemetry cards', async () => {
   const html = await renderHtml(<DashboardView />)
   expect(html).toContain('Dashboard')
-  expect(html).toContain('')
-  expect(html).toContain('')
   for (const [page, sub] of [
     ['study', 'study'],
     ['practice', 'trainer'],
