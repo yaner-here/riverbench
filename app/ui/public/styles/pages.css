@@ -146,6 +146,7 @@
   display: flex;
   flex-direction: column;
   flex: 1;
+  min-width: 0;
   min-height: calc(100vh - 56px);
 }
 
@@ -165,6 +166,7 @@
   align-items: stretch;
   gap: 6px;
   padding: 8px 14px;
+  max-width: 100%;
   background: var(--palette-background-default);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   overflow-x: auto;
@@ -218,6 +220,17 @@
   gap: 10px;
   padding: 10px 14px 24px;
   flex: 1;
+  min-width: 0;
+}
+
+.rw-study-workspace > *,
+.rw-dash-grid > *,
+.rw-trainer-shell > *,
+.rw-settings-shell > *,
+.rw-plan-card > *,
+.rw-coaching-grid > *,
+.rw-practice-hub-grid > * {
+  min-width: 0;
 }
 
 /* 13x13 GTO Matrix */
@@ -372,6 +385,7 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
+  min-width: 0;
 }
 
 .rw-trainer-inspector {
@@ -385,6 +399,7 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;
+  min-width: 0;
   background: var(--palette-background-default);
 }
 
@@ -392,6 +407,7 @@
 .rw-workspace-with-rail {
   display: flex;
   flex: 1;
+  min-width: 0;
   min-height: calc(100vh - 56px);
 }
 
@@ -402,6 +418,10 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.rw-workspace-main [role='dialog'] {
+  max-width: 100%;
 }
 
 .rw-filter-bar {
@@ -526,6 +546,16 @@
   .rw-study-workspace,
   .rw-trainer-shell,
 
+  .rw-trainer-rail {
+    border-right: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .rw-trainer-inspector {
+    border-left: none;
+    border-top: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
   .rw-coaching-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -538,7 +568,7 @@
 
 @media (max-width: 720px) {
   .rw-settings-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .rw-shortcuts-grid,
@@ -546,11 +576,11 @@
   .rw-coaching-grid,
   .rw-kpi-row,
   .rw-plan-card {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .rw-feed-card {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .rw-feed-thumb {

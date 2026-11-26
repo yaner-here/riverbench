@@ -719,7 +719,7 @@ export const WorkbenchNavigation = clientEntry(
             header = el
           })}
         >
-          <div class="rw-topbar-inner grid h-full w-full grid-cols-[1fr_auto_1fr] items-center gap-2">
+          <div class="rw-topbar-inner">
             {/* Left: Logo & Rakeback Selector */}
             <div class="rw-nav-left flex min-w-0 items-center">
               <div class="rw-logo-group relative inline-flex items-center">
@@ -741,7 +741,10 @@ export const WorkbenchNavigation = clientEntry(
                   <WorkbenchIcon name="chevronDown" class="h-4 w-4" />
                 </button>
                 <div
-                  class="rw-popover-menu absolute top-[calc(100%+6px)] left-0 z-[70] flex min-w-[220px] flex-col gap-0.5 rounded-md border border-white/10 bg-paper-elevation4 p-1 shadow-elevation-9"
+                  class={
+                    'rw-popover-menu min-w-[220px] rounded-md border border-white/10 bg-paper-elevation4 p-1 shadow-elevation-9 ' +
+                    (popover === 'logo' ? 'flex flex-col gap-0.5' : '')
+                  }
                   data-align="start"
                   role="menu"
                   hidden={popover !== 'logo'}
@@ -769,8 +772,8 @@ export const WorkbenchNavigation = clientEntry(
             </div>
 
             {/* Center: Game Variant Switcher + 4 Primary Destinations */}
-            <div class="rw-nav-center relative flex h-full items-center justify-center">
-              <div class="rw-variant-host relative mr-2.5 flex items-center">
+            <div class="rw-nav-center">
+              <div class="rw-variant-host">
                 <div
                   class="rw-variant-switcher inline-flex h-6 items-center gap-0.5 rounded-sm bg-white/[0.06] p-0.5"
                   role="group"
@@ -899,7 +902,7 @@ export const WorkbenchNavigation = clientEntry(
               <div class="rw-nav-cta-pair flex items-center gap-1.5">
                 <button
                   type="button"
-                  class="rw-btn rw-btn-sm rw-btn-primary inline-flex h-6 items-center justify-center rounded-sm bg-button-primary-main px-2.5 text-[12px] font-semibold text-button-primary-contrastText transition hover:shadow-glow-primary"
+                  class="rw-btn rw-btn-sm rw-btn-primary h-6 items-center justify-center rounded-sm bg-button-primary-main px-2.5 text-[12px] font-semibold text-button-primary-contrastText transition hover:shadow-glow-primary"
                   data-tst="btn_go_premium"
                   mix={on('click', () => upgradeDialog?.showModal())}
                 >
@@ -944,7 +947,10 @@ export const WorkbenchNavigation = clientEntry(
                     <WorkbenchIcon name="help" class="h-5 w-5" />
                   </button>
                   <div
-                    class="rw-popover-menu absolute top-[calc(100%+6px)] right-0 z-[70] flex min-w-[208px] flex-col gap-0.5 rounded-md border border-white/10 bg-paper-elevation4 p-1 shadow-elevation-9"
+                    class={
+                      'rw-popover-menu min-w-[208px] rounded-md border border-white/10 bg-paper-elevation4 p-1 shadow-elevation-9 ' +
+                      (popover === 'help' ? 'flex flex-col gap-0.5' : '')
+                    }
                     role="menu"
                     hidden={popover !== 'help'}
                   >
@@ -1007,7 +1013,10 @@ export const WorkbenchNavigation = clientEntry(
                     <WorkbenchIcon name="account" class="h-5 w-5" />
                   </button>
                   <div
-                    class="rw-popover-menu absolute top-[calc(100%+6px)] right-0 z-[70] flex min-w-[236px] flex-col gap-0.5 rounded-md border border-white/10 bg-paper-elevation4 p-1.5 shadow-elevation-9"
+                    class={
+                      'rw-popover-menu min-w-[236px] rounded-md border border-white/10 bg-paper-elevation4 p-1.5 shadow-elevation-9 ' +
+                      (popover === 'account' ? 'flex flex-col gap-0.5' : '')
+                    }
                     role="menu"
                     hidden={popover !== 'account'}
                   >
@@ -1141,7 +1150,7 @@ export const WorkbenchNavigation = clientEntry(
 
           {/* Floating Mega Menu Overlay (716px exact) */}
           <div
-            class="rw-megamenu-host fixed top-[42px] left-1/2 z-[60] -translate-x-1/2 pt-2"
+            class="rw-megamenu-host"
             hidden={activeMega === null}
             mix={[
               ref((el) => {
