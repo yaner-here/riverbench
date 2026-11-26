@@ -1,20 +1,9 @@
 import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { CardMini, GradeBadgeIcon } from '../../../ui/public/icons.tsx'
+import { CardMini, GradeBadgeIcon, parseCards } from '../../../ui/public/icons.tsx'
 import { apiListPracticeHands, apiTogglePracticeHandStar } from './practice-api.ts'
 import { GRADE_META, SEAT_POSITIONS, type PracticeHandItem, type PracticeSub } from './practice-types.ts'
-
-function splitCards(raw: string): Array<{ rank: string; suit: 's' | 'h' | 'd' | 'c' }> {
-  const clean = (raw || '').replace(/\s+/g, '')
-  const out: Array<{ rank: string; suit: 's' | 'h' | 'd' | 'c' }> = []
-  for (let i = 0; i + 1 < clean.length; i += 2) {
-    const r = clean[i]!.toUpperCase()
-    const s = clean[i + 1]!.toLowerCase()
-    if ('shdc'.includes(s)) out.push({ rank: r, suit: s as 's' | 'h' | 'd' | 'c' })
-  }
-  return out
-}
 
 export function PracticeHandsView(handle: Handle<{
   initialQuery?: string
@@ -365,8 +354,8 @@ export function PracticeHandsView(handle: Handle<{
                 </tr>
               ) : (
                 hands.map((h, idx) => {
-                  const hole = splitCards(h.holeCards)
-                  const board = splitCards(h.board)
+                  const hole = parseCards(h.holeCards)
+                  const board = parseCards(h.board)
                   const gMeta = GRADE_META[h.grade] ?? GRADE_META.correct
                   return (
                     <tr key={h.id} data-tst={`practice_hands_table_row_${idx}`}>
@@ -518,14 +507,14 @@ export function PracticeHandsView(handle: Handle<{
               <div class="flex items-center justify-between flex-wrap gap-3 rounded-lg bg-paper-elevation3 p-3">
                 <div class="flex items-center gap-2">
                   <span class="text-[12px] text-text-secondary">起手牌</span>
-                  {splitCards(selectedHand.holeCards).map((c, i) => (
+                  {parseCards(selectedHand.holeCards).map((c, i) => (
                     <CardMini key={i} rank={c.rank} suit={c.suit} tall />
                   ))}
                 </div>
                 <div class="flex items-center gap-2">
                   <span class="text-[12px] text-text-secondary">公共牌</span>
-                  {splitCards(selectedHand.board).length > 0 ? (
-                    splitCards(selectedHand.board).map((c, i) => <CardMini key={i} rank={c.rank} suit={c.suit} tall />)
+                  {parseCards(selectedHand.board).length > 0 ? (
+                    parseCards(selectedHand.board).map((c, i) => <CardMini key={i} rank={c.rank} suit={c.suit} tall />)
                   ) : (
                     <span class="text-[12px] text-text-secondary">翻前场景</span>
                   )}

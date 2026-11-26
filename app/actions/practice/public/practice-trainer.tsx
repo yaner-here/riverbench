@@ -2,7 +2,7 @@ import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { grid } from '../../../data/public/poker.js'
-import { CardMini, GradeBadgeIcon } from '../../../ui/public/icons.tsx'
+import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icons.tsx'
 import {
   apiCreateDrill,
   apiCreateSession,
@@ -46,13 +46,6 @@ import {
   resolveTrainerSpotSolution,
   rollRngDice,
 } from './trainer-engine.ts'
-
-function parseCardMini(code: string): { rank: string; suit: 's' | 'h' | 'd' | 'c' } {
-  const rank = (code[0] ?? 'A').toUpperCase()
-  const rawS = (code[1] ?? 's').toLowerCase()
-  const suit = ('shdc'.includes(rawS) ? rawS : 's') as 's' | 'h' | 'd' | 'c'
-  return { rank, suit }
-}
 
 function actionToneColor(kind: SpotActionItem['kind'], idx: number): string {
   if (kind === 'fold') return 'var(--clr-F)'
@@ -1108,8 +1101,8 @@ export function PracticeTrainerView(handle: Handle<{
                         {trainerLive ? (
                           tbl.villainRevealed ? (
                             <span class="inline-flex gap-0.5">
-                              <CardMini {...parseCardMini(tbl.villainHole[0])} />
-                              <CardMini {...parseCardMini(tbl.villainHole[1])} />
+                              <CardMini {...parseCardCode(tbl.villainHole[0])} />
+                              <CardMini {...parseCardCode(tbl.villainHole[1])} />
                             </span>
                           ) : (
                             <span class="inline-flex gap-0.5">
@@ -1128,7 +1121,7 @@ export function PracticeTrainerView(handle: Handle<{
                       <div class="flex items-center justify-center gap-1.5 min-h-[50px]">
                         {trainerLive ? (
                           tbl.boardCards.length > 0 ? (
-                            tbl.boardCards.map((c, idx) => <CardMini key={idx} {...parseCardMini(c)} tall />)
+                            tbl.boardCards.map((c, idx) => <CardMini key={idx} {...parseCardCode(c)} tall />)
                           ) : (
                             <span class="text-[12px] text-text-secondary border border-dashed border-white/15 rounded px-3 py-1.5">
                               翻前行动节点
@@ -1155,8 +1148,8 @@ export function PracticeTrainerView(handle: Handle<{
                         <span class="text-text-secondary tabular-nums">{tbl.heroStackBb}bb</span>
                         {trainerLive ? (
                           <span class="inline-flex gap-1" data-tst={`hero-cards-${tIdx}`}>
-                            <CardMini {...parseCardMini(tbl.heroHole[0])} />
-                            <CardMini {...parseCardMini(tbl.heroHole[1])} />
+                            <CardMini {...parseCardCode(tbl.heroHole[0])} />
+                            <CardMini {...parseCardCode(tbl.heroHole[1])} />
                           </span>
                         ) : null}
                       </div>

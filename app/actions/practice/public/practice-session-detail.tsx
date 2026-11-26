@@ -1,7 +1,7 @@
 import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { CardMini, GradeBadgeIcon, type GradeKind } from '../../../ui/public/icons.tsx'
+import { CardMini, GradeBadgeIcon, parseCards, type GradeKind } from '../../../ui/public/icons.tsx'
 import {
   apiListPracticeHands,
   apiListSessions,
@@ -27,16 +27,7 @@ const GRADE_TEXT_CLASSES: Record<GradeKind, string> = {
   blunder: 'text-[var(--app-clr-blunder)]',
 }
 
-export function splitSessionCards(raw: string): Array<{ rank: string; suit: 's' | 'h' | 'd' | 'c' }> {
-  const clean = (raw || '').replace(/\s+/g, '')
-  const out: Array<{ rank: string; suit: 's' | 'h' | 'd' | 'c' }> = []
-  for (let i = 0; i + 1 < clean.length; i += 2) {
-    const r = clean[i]!.toUpperCase()
-    const s = clean[i + 1]!.toLowerCase()
-    if ('shdc'.includes(s)) out.push({ rank: r, suit: s as 's' | 'h' | 'd' | 'c' })
-  }
-  return out
-}
+export const splitSessionCards = parseCards
 
 export function matchesSessionHandSearch(h: PracticeHandItem, query: string): boolean {
   const q = query.trim().toLowerCase().replace(/\s+/g, '')

@@ -393,10 +393,6 @@ export function setHotkeyCapturePaused(paused: boolean): void {
   capturePaused = paused
 }
 
-export function getCurrentHotkeysPrefs(): HotkeysPrefs {
-  return inMemoryHotkeys
-}
-
 export function loadHotkeysPrefs(): HotkeysPrefs {
   if (typeof window === 'undefined') return createDefaultHotkeysPrefs()
   try {

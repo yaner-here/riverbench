@@ -1,11 +1,22 @@
 /* Individual standalone @tabler/icons SVGs, brand marks, poker suits & grade badges under /svg/ */
 import type { Handle } from 'remix/component'
 
-/** @deprecated Legacy reference kept for settings compatibility; icons now load standalone /svg/icon-*.svg files */
-export const ICON_SPRITE_HREF = '/svg'
+export type CardSuit = 's' | 'h' | 'd' | 'c'
 
-export function SuitSpriteDefs() {
-  return () => null
+export function parseCardCode(code: string): { rank: string; suit: CardSuit } {
+  const rank = (code[0] ?? 'A').toUpperCase()
+  const rawS = (code[1] ?? 's').toLowerCase()
+  return { rank, suit: ('shdc'.includes(rawS) ? rawS : 's') as CardSuit }
+}
+
+export function parseCards(raw: string): Array<{ rank: string; suit: CardSuit }> {
+  const clean = (raw || '').replace(/\s+/g, '')
+  const out: Array<{ rank: string; suit: CardSuit }> = []
+  for (let i = 0; i + 1 < clean.length; i += 2) {
+    const s = clean[i + 1]!.toLowerCase()
+    if ('shdc'.includes(s)) out.push({ rank: clean[i]!.toUpperCase(), suit: s as CardSuit })
+  }
+  return out
 }
 
 export function RiverWordmarkSvg() {

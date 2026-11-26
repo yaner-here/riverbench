@@ -553,10 +553,6 @@ export interface ApplyAppearanceOptions {
 
 let inMemoryPrefs: AppearancePrefs = createDefaultAppearancePrefs()
 
-export function getCurrentAppearancePrefs(): AppearancePrefs {
-  return inMemoryPrefs
-}
-
 export function applyAppearancePrefs(
   input: AppearancePrefs | Partial<AppearancePrefs>,
   options: ApplyAppearanceOptions = {},
