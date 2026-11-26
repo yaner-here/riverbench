@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, or } from 'drizzle-orm'
+import { and, asc, desc, eq, or, sql } from 'drizzle-orm'
 
 import type {
   IPracticeRepository,
@@ -72,6 +72,27 @@ function mapPracticeHand(r: typeof practiceHands.$inferSelect): PracticeHandReco
   }
 }
 
+function matchesHoleCardsQuery(holeCards: string, rawQuery: string): boolean {
+  const q = rawQuery.trim().toLowerCase().replace(/\s+/g, '')
+  if (!q) return true
+  const hole = (holeCards || '').replace(/\s+/g, '').toLowerCase()
+  if (hole.includes(q)) return true
+  if (hole.length >= 4) {
+    const r1 = hole[0]!
+    const s1 = hole[1]!
+    const r2 = hole[2]!
+    const s2 = hole[3]!
+    if (r1 === r2) {
+      if (`${r1}${r2}` === q) return true
+    } else {
+      const suffix = s1 === s2 ? 's' : 'o'
+      const patterns = [`${r1}${r2}`, `${r2}${r1}`, `${r1}${r2}${suffix}`, `${r2}${r1}${suffix}`]
+      if (patterns.includes(q)) return true
+    }
+  }
+  return false
+}
+
 export class DrizzlePracticeRepository implements IPracticeRepository {
   constructor(private readonly db: WorkbenchDb) {}
 
@@ -87,7 +108,9 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
           : or(eq(practiceDrills.isPublic, 1), eq(practiceDrills.userId, userId))
 
     const conds = [scopeCond!]
-    if (opts?.format && opts.format !== 'any') conds.push(eq(practiceDrills.format, opts.format))
+    if (opts?.format && opts.format !== 'any') {
+      conds.push(sql`lower(${practiceDrills.format}) = ${opts.format.toLowerCase()}`)
+    }
     if (opts?.starredOnly) conds.push(eq(practiceDrills.starred, 1))
 
     let rows = this.db
@@ -173,16 +196,20 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
       .where(and(eq(practiceDrills.id, id), eq(practiceDrills.userId, userId)))
       .get()
     if (!existing) return null
+    const updateFields: Partial<typeof practiceDrills.$inferInsert> = {}
+    if (patch.name !== undefined && patch.name.trim()) updateFields.name = patch.name.trim()
+    if (patch.format !== undefined) updateFields.format = patch.format
+    if (patch.tags !== undefined) updateFields.tagsJson = JSON.stringify(patch.tags)
+    if (patch.starred !== undefined) updateFields.starred = patch.starred ? 1 : 0
+    if (patch.sortOrder !== undefined) updateFields.sortOrder = patch.sortOrder
+    if (patch.configJson !== undefined) updateFields.configJson = patch.configJson
+    if (Object.keys(updateFields).length === 0) return mapDrill(existing)
+
     const now = Date.now()
     this.db
       .update(practiceDrills)
       .set({
-        ...(patch.name !== undefined ? { name: patch.name } : {}),
-        ...(patch.format !== undefined ? { format: patch.format } : {}),
-        ...(patch.tags !== undefined ? { tagsJson: JSON.stringify(patch.tags) } : {}),
-        ...(patch.starred !== undefined ? { starred: patch.starred ? 1 : 0 } : {}),
-        ...(patch.sortOrder !== undefined ? { sortOrder: patch.sortOrder } : {}),
-        ...(patch.configJson !== undefined ? { configJson: patch.configJson } : {}),
+        ...updateFields,
         updatedAt: now,
       })
       .where(and(eq(practiceDrills.id, id), eq(practiceDrills.userId, userId)))
@@ -204,7 +231,9 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     opts?: { format?: string; starredOnly?: boolean; limit?: number },
   ): PracticeSessionRecord[] {
     const conds = [eq(practiceSessions.userId, userId)]
-    if (opts?.format && opts.format !== 'any') conds.push(eq(practiceSessions.format, opts.format))
+    if (opts?.format && opts.format !== 'any') {
+      conds.push(sql`lower(${practiceSessions.format}) = ${opts.format.toLowerCase()}`)
+    }
     if (opts?.starredOnly) conds.push(eq(practiceSessions.starred, 1))
     return this.db
       .select()
@@ -256,13 +285,13 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
       .where(and(eq(practiceSessions.id, id), eq(practiceSessions.userId, userId)))
       .get()
     if (!existing) return null
-    if (patch.starred !== undefined || patch.name !== undefined) {
+    const updateFields: Partial<typeof practiceSessions.$inferInsert> = {}
+    if (patch.starred !== undefined) updateFields.starred = patch.starred ? 1 : 0
+    if (patch.name !== undefined && patch.name.trim()) updateFields.name = patch.name.trim()
+    if (Object.keys(updateFields).length > 0) {
       this.db
         .update(practiceSessions)
-        .set({
-          ...(patch.starred !== undefined ? { starred: patch.starred ? 1 : 0 } : {}),
-          ...(patch.name !== undefined && patch.name.trim() ? { name: patch.name.trim() } : {}),
-        })
+        .set(updateFields)
         .where(and(eq(practiceSessions.id, id), eq(practiceSessions.userId, userId)))
         .run()
     }
@@ -348,7 +377,9 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
   listPracticeHands(userId: string, filter?: PracticeHandFilter): { rows: PracticeHandRecord[]; total: number } {
     const conds = [eq(practiceHands.userId, userId)]
     if (filter?.sessionId) conds.push(eq(practiceHands.sessionId, filter.sessionId))
-    if (filter?.format && filter.format !== 'any') conds.push(eq(practiceHands.format, filter.format))
+    if (filter?.format && filter.format !== 'any') {
+      conds.push(sql`lower(${practiceHands.format}) = ${filter.format.toLowerCase()}`)
+    }
     if (filter?.potType && filter.potType !== 'any') conds.push(eq(practiceHands.potType, filter.potType))
     if (filter?.heroPos && filter.heroPos !== 'any') conds.push(eq(practiceHands.heroPos, filter.heroPos))
     if (filter?.grade && filter.grade !== 'any') conds.push(eq(practiceHands.grade, filter.grade))
@@ -362,9 +393,9 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
       .all()
       .map(mapPracticeHand)
 
-    if (filter?.handClass) {
-      const target = filter.handClass.trim().toLowerCase()
-      rows = rows.filter((h) => h.holeCards.toLowerCase().includes(target))
+    if (filter?.handClass?.trim()) {
+      const target = filter.handClass
+      rows = rows.filter((h) => matchesHoleCardsQuery(h.holeCards, target))
     }
     const total = rows.length
     const offset = filter?.offset ?? 0
@@ -378,31 +409,43 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
   ): PracticeHandRecord {
     const id = crypto.randomUUID()
     const createdAt = Date.now()
-    this.db
-      .insert(practiceHands)
-      .values({
-        id,
-        userId,
-        sessionId: input.sessionId,
-        format: input.format,
-        potType: input.potType,
-        heroPos: input.heroPos,
-        holeCards: input.holeCards,
-        board: input.board,
-        grade: input.grade,
-        gtoScore: input.gtoScore,
-        evLossBb: input.evLossBb,
-        evLossPotPct: input.evLossPotPct,
-        freqDiffPct: input.freqDiffPct,
-        actionsJson: input.actionsJson,
-        spotUrl: input.spotUrl,
-        starred: input.starred ? 1 : 0,
-        createdAt,
-      })
-      .run()
-    if (input.sessionId) {
-      this.syncSessionAndDrillMetrics(userId, input.sessionId)
-    }
+    this.db.transaction(() => {
+      if (input.sessionId) {
+        const sess = this.db
+          .select({ id: practiceSessions.id })
+          .from(practiceSessions)
+          .where(and(eq(practiceSessions.id, input.sessionId), eq(practiceSessions.userId, userId)))
+          .get()
+        if (!sess) {
+          throw new Error('无效的练习场次 sessionId。')
+        }
+      }
+      this.db
+        .insert(practiceHands)
+        .values({
+          id,
+          userId,
+          sessionId: input.sessionId,
+          format: input.format,
+          potType: input.potType,
+          heroPos: input.heroPos,
+          holeCards: input.holeCards,
+          board: input.board,
+          grade: input.grade,
+          gtoScore: input.gtoScore,
+          evLossBb: input.evLossBb,
+          evLossPotPct: input.evLossPotPct,
+          freqDiffPct: input.freqDiffPct,
+          actionsJson: input.actionsJson,
+          spotUrl: input.spotUrl,
+          starred: input.starred ? 1 : 0,
+          createdAt,
+        })
+        .run()
+      if (input.sessionId) {
+        this.syncSessionAndDrillMetrics(userId, input.sessionId)
+      }
+    })
     return { ...input, id, userId, createdAt }
   }
 
@@ -418,7 +461,9 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
 
   getPracticeTotals(userId: string, opts?: { format?: string }): PracticeStatsOverview {
     const conds = [eq(practiceHands.userId, userId)]
-    if (opts?.format && opts.format !== 'any') conds.push(eq(practiceHands.format, opts.format))
+    if (opts?.format && opts.format !== 'any') {
+      conds.push(sql`lower(${practiceHands.format}) = ${opts.format.toLowerCase()}`)
+    }
     const hands = this.db
       .select()
       .from(practiceHands)
@@ -433,7 +478,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     let freqDiffSum = 0
 
     for (const h of hands) {
-      counts[h.grade] += 1
+      if (Object.hasOwn(counts, h.grade)) counts[h.grade] += 1
       scoreSum += h.gtoScore
       evLossTotal += h.evLossBb
       freqDiffSum += h.freqDiffPct

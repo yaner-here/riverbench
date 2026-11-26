@@ -146,6 +146,39 @@ export function defaultUserSettings(userId: string): UserSettingsRecord {
   }
 }
 
+function mergeJsonObjects(existingJson: string, incomingJson: string | undefined): string {
+  if (incomingJson === undefined) return existingJson
+  try {
+    const incoming = JSON.parse(incomingJson)
+    if (incoming && typeof incoming === 'object' && !Array.isArray(incoming)) {
+      let existing: Record<string, unknown> = {}
+      try {
+        const parsed = JSON.parse(existingJson)
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          existing = parsed as Record<string, unknown>
+        }
+      } catch {}
+      const merged: Record<string, unknown> = { ...existing }
+      for (const [k, v] of Object.entries(incoming as Record<string, unknown>)) {
+        if (
+          v &&
+          typeof v === 'object' &&
+          !Array.isArray(v) &&
+          merged[k] &&
+          typeof merged[k] === 'object' &&
+          !Array.isArray(merged[k])
+        ) {
+          merged[k] = { ...(merged[k] as Record<string, unknown>), ...(v as Record<string, unknown>) }
+        } else {
+          merged[k] = v
+        }
+      }
+      return JSON.stringify(merged)
+    }
+  } catch {}
+  return incomingJson
+}
+
 export class DrizzleUserSettingsRepository implements IUserSettingsRepository {
   constructor(private readonly db: WorkbenchDb) {}
 
@@ -183,7 +216,7 @@ export class DrizzleUserSettingsRepository implements IUserSettingsRepository {
       hotkeysJson: patch.hotkeysJson ?? current.hotkeysJson,
       gameSettingsJson: patch.gameSettingsJson ?? current.gameSettingsJson,
       dashboardTilesJson: patch.dashboardTilesJson ?? current.dashboardTilesJson,
-      trainerPrefsJson: patch.trainerPrefsJson ?? current.trainerPrefsJson,
+      trainerPrefsJson: mergeJsonObjects(current.trainerPrefsJson, patch.trainerPrefsJson),
       updatedAt: now,
     }
     this.db

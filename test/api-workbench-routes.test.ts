@@ -7,9 +7,14 @@ import { analyzerSample } from '../app/data/analyzer.js'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
-import { createAppRouter } from '../app/router.ts'
+import { createAppRouter, defaultStorage } from '../app/router.ts'
 
-function withTestApp(run: (app: ReturnType<typeof createAppRouter>) => Promise<void>) {
+function withTestApp(
+  run: (
+    app: ReturnType<typeof createAppRouter>,
+    storage: ReturnType<typeof createDrizzleStorageContext>,
+  ) => Promise<void>,
+) {
   const dir = mkdtempSync(join(tmpdir(), 'rw-workbench-api-'))
   const gtoPath = join(dir, 'gto.sqlite')
   const wbPath = join(dir, 'wb.sqlite')
@@ -127,10 +132,12 @@ function withTestApp(run: (app: ReturnType<typeof createAppRouter>) => Promise<v
     seedDefaults: true,
   })
   const app = createAppRouter({ storage })
-  return run(app).finally(() => {
+  return run(app, storage).finally(() => {
     storage.close()
     Bun.gc(true)
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    } catch {}
   })
 }
 
@@ -295,6 +302,165 @@ describe('River Workbench aligned APIs & multi-user auth isolation', () => {
         }),
       )
       expect((await setRes.json()).locale).toBe('en')
+    })
+  })
+
+  test('regression H1/H2/H6/H7/M2/M3/M4/M5/M6/L1: auth cookies, redirects, validation & admin role preservation', async () => {
+    // L1: calling close() on uninitialized defaultStorage must not throw or eagerly initialize
+    expect(() => defaultStorage.close()).not.toThrow()
+
+    await withTestApp(async (app, storage) => {
+      // H1: logged-out page redirect uses relative Location '/login' preserving non-80 port
+      const logoutDemo = await app.fetch(new Request('http://127.0.0.1:3150/auth/logout/', { method: 'POST' }))
+      const loggedOutCookie = extractCookies(logoutDemo)
+      const redirRes = await app.fetch(new Request('http://127.0.0.1:3150/', { headers: { Cookie: loggedOutCookie } }))
+      expect(redirRes.status).toBe(302)
+      expect(redirRes.headers.get('location')).toBe('/login')
+
+      // M5: expired or revoked rw_session cookie (without rw_logged_out=1) must return 401, not impersonate demo user
+      const regRes = await app.fetch(
+        new Request('http://127.0.0.1:3150/auth/register/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'm5user@test.local', displayName: 'M5User', password: 'password123' }),
+        }),
+      )
+      expect(regRes.status).toBe(201)
+      const activeSessionCookie = extractCookies(regRes)
+      const meBefore = await app.fetch(new Request('http://127.0.0.1:3150/auth/me/', { headers: { Cookie: activeSessionCookie } }))
+      expect(meBefore.status).toBe(200)
+      const m5UserId = ((await meBefore.json()) as { user: { id: string } }).user.id
+      // Revoke session in storage directly (simulates expiry/revocation without rw_logged_out cookie)
+      storage.users.deleteExpiredSessions(Date.now() + 1000 * 60 * 60 * 24 * 60)
+
+      const meRevoked = await app.fetch(new Request('http://127.0.0.1:3150/auth/me/', { headers: { Cookie: activeSessionCookie } }))
+      expect(meRevoked.status).toBe(401)
+      const pageRevoked = await app.fetch(new Request('http://127.0.0.1:3150/study', { headers: { Cookie: activeSessionCookie } }))
+      expect(pageRevoked.status).toBe(302)
+      expect(pageRevoked.headers.get('location')).toBe('/login')
+      const tamperedMe = await app.fetch(new Request('http://127.0.0.1:3150/auth/me/', { headers: { Cookie: 'rw_session=tampered-invalid-sig' } }))
+      expect(tamperedMe.status).toBe(401)
+
+      // M6: redeemCode preserves admin role
+      storage.users.updateUser(m5UserId, { role: 'admin', subscriptionTier: 'free', monthlyHandLimit: 100 })
+      const adminLogin = await app.fetch(
+        new Request('http://127.0.0.1:3150/auth/login/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: 'm5user@test.local', password: 'password123' }),
+        }),
+      )
+      const adminCookie = extractCookies(adminLogin)
+      const redeemRes = await app.fetch(
+        new Request('http://127.0.0.1:3150/payments/redeem-code/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ code: 'WorkbenchIZARD2026' }),
+        }),
+      )
+      expect(redeemRes.status).toBe(200)
+      const redeemJson = (await redeemRes.json()) as { user: { role: string; subscriptionTier: string } }
+      expect(redeemJson.user.role).toBe('admin')
+      expect(redeemJson.user.subscriptionTier).toBe('elite')
+
+      // H7: PATCH /accounts/settings/ merges trainerPrefs instead of wiping defaults
+      const patchSettingsRes = await app.fetch(
+        new Request('http://127.0.0.1:3150/accounts/settings/', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ trainerPrefs: { insider: { optIn: true } } }),
+        }),
+      )
+      expect(patchSettingsRes.status).toBe(200)
+      const settingsJson = (await patchSettingsRes.json()) as { trainerPrefsJson: string }
+      const prefsObj = JSON.parse(settingsJson.trainerPrefsJson)
+      expect(prefsObj.tables).toBe(1)
+      expect(prefsObj.insider).toEqual({ optIn: true })
+
+      // H6: malformed JSON / null bodies return 400 instead of 500
+      for (const [method, url, body] of [
+        ['PATCH', '/poker/practice/sessions/', '{bad'],
+        ['PATCH', '/poker/practice/practice-hands/', 'null'],
+        ['POST', '/poker/saved-filters/', '{bad'],
+        ['POST', '/solutions/saved-spots/', '[]'],
+        ['PATCH', '/hand-history/hands/note/', '{bad'],
+        ['POST', '/hand-history/hands/', '{bad'],
+        ['POST', '/hand-history/hands/', JSON.stringify({ streets: 'flop' })],
+        ['POST', '/hand-history/hands/results/', JSON.stringify({ potTypes: 'SRP' })],
+        ['POST', '/hand-history/hand-statistics/', JSON.stringify({ playersCounts: ['6'] })],
+        ['POST', '/hand-history/reports/', JSON.stringify({ players: 'six' })],
+      ] as const) {
+        const res = await app.fetch(
+          new Request('http://127.0.0.1:3150' + url, {
+            method,
+            headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+            body,
+          }),
+        )
+        expect({ url, method, status: res.status }).toEqual({ url, method, status: 400 })
+      }
+
+      // M2: invalid grade returns 400
+      const badGradeRes = await app.fetch(
+        new Request('http://127.0.0.1:3150/poker/practice/practice-hands/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ grade: 'cheated', holeCards: 'AsKd' }),
+        }),
+      )
+      expect(badGradeRes.status).toBe(400)
+
+      // M3: tags: null on drill update returns 400
+      const drillRes = await app.fetch(
+        new Request('http://127.0.0.1:3150/poker/practice/drills/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ name: 'Test Drill', format: 'Cash', tags: ['3bet'] }),
+        }),
+      )
+      const drill = (await drillRes.json()) as { id: string }
+      const badTagsRes = await app.fetch(
+        new Request(`http://127.0.0.1:3150/poker/practice/drills/${drill.id}/`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ tags: null }),
+        }),
+      )
+      expect(badTagsRes.status).toBe(400)
+
+      // H2 via HTTP: blank session rename returns 200 without crashing
+      const sessRes = await app.fetch(
+        new Request('http://127.0.0.1:3150/poker/practice/sessions/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ name: 'Original Name', format: 'Cash' }),
+        }),
+      )
+      const sess = (await sessRes.json()) as { id: string }
+      const blankRenameRes = await app.fetch(
+        new Request('http://127.0.0.1:3150/poker/practice/sessions/', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ id: sess.id, name: '   ' }),
+        }),
+      )
+      expect(blankRenameRes.status).toBe(200)
+      expect(((await blankRenameRes.json()) as { session: { name: string } }).session.name).toBe('Original Name')
+
+      // M4: negative limit/offset/history_spot clamped safely
+      const negHandsRes = await app.fetch(
+        new Request('http://127.0.0.1:3150/poker/practice/practice-hands/?limit=-1&offset=-5', {
+          headers: { Cookie: adminCookie },
+        }),
+      )
+      expect(negHandsRes.status).toBe(200)
+      const negSpotRes = await app.fetch(
+        new Request(
+          'http://127.0.0.1:3150/solutions/spot-solution/?gametype=Cash6mGeneral_6mNL50R50&depth=100&history_spot=-3',
+        ),
+      )
+      expect(negSpotRes.status).toBe(200)
+      expect(((await negSpotRes.json()) as { query: { historySpot: number } }).query.historySpot).toBe(0)
     })
   })
 })

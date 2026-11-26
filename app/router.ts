@@ -48,6 +48,12 @@ export const defaultSolveCache = createLazySolveCache()
 let lazyDefaultStorage: IStorageContext | undefined
 export const defaultStorage: IStorageContext = new Proxy({} as IStorageContext, {
   get(_target, prop, receiver) {
+    if (prop === 'close') {
+      return () => {
+        lazyDefaultStorage?.close()
+        lazyDefaultStorage = undefined
+      }
+    }
     if (!lazyDefaultStorage) {
       lazyDefaultStorage = createDrizzleStorageContext({
         workbenchDbPath: process.env.RW_WORKBENCH_DB ?? path.join(rootDir, 'data', 'workbench.sqlite'),
@@ -55,12 +61,6 @@ export const defaultStorage: IStorageContext = new Proxy({} as IStorageContext, 
         readonlyGto: true,
         seedDefaults: true,
       })
-    }
-    if (prop === 'close') {
-      return () => {
-        lazyDefaultStorage?.close()
-        lazyDefaultStorage = undefined
-      }
     }
     return Reflect.get(lazyDefaultStorage, prop, receiver)
   },

@@ -20,7 +20,7 @@ export async function renderPage(
     auth = typeof context.get === 'function' ? context.get(AuthKey) : undefined
   } catch {}
   if (auth?.loggedOut && page !== 'login' && page !== 'tools') {
-    return Response.redirect('http://127.0.0.1/login', 302)
+    return new Response(null, { status: 302, headers: { Location: '/login' } })
   }
 
   const [scriptEntry, styles, cfrWorkerHref] = await Promise.all([
