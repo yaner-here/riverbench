@@ -1,4 +1,5 @@
 import * as fs from 'node:fs'
+import * as os from 'node:os'
 import * as path from 'node:path'
 
 import { cards, cardText } from '../app/data/public/poker.js'
@@ -11,30 +12,114 @@ import type {
   GtoSpotPayload,
 } from '../app/data/storage/interfaces.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
-import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/schema.ts'
+import { gtoGameModes } from '../app/data/storage/drizzle/schema.ts'
 
-const RANKS_DESC = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'] as const
-const SUITS = ['s', 'h', 'd', 'c'] as const
+export const RANKS_DESC = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'] as const
+export const SUITS = ['s', 'h', 'd', 'c'] as const
 const RANK_VAL: Record<string, number> = Object.fromEntries(RANKS_DESC.map((r, i) => [r, 14 - i]))
 
-const cardRankIdx = (c: number) => c >> 2 // 0=A .. 12=2
 const cardRankVal = (c: number) => 14 - (c >> 2) // 14=A .. 2=2
 const cardSuitIdx = (c: number) => c & 3 // 0=s, 1=h, 2=d, 3=c
 
 const encoder = new TextEncoder()
 
+const r4 = (x: number) => Math.round(x * 10000) / 10000
+const r3 = (x: number) => Math.round(x * 1000) / 1000
+const r2 = (x: number) => Math.round(x * 100) / 100
+const r1 = (x: number) => Math.round(x * 10) / 10
+
+const SIGMOID_MIN = -16
+const SIGMOID_MAX = 16
+const SIGMOID_STEPS = 4096
+const SIGMOID_SCALE = SIGMOID_STEPS / (SIGMOID_MAX - SIGMOID_MIN)
+const SIGMOID_LUT = new Float64Array(SIGMOID_STEPS + 1)
+for (let i = 0; i <= SIGMOID_STEPS; i++) {
+  const x = SIGMOID_MIN + (i / SIGMOID_STEPS) * (SIGMOID_MAX - SIGMOID_MIN)
+  SIGMOID_LUT[i] = 1 / (1 + Math.exp(-x))
+}
+
+function fastSigmoid(x: number): number {
+  if (x <= SIGMOID_MIN) return SIGMOID_LUT[0]!
+  if (x >= SIGMOID_MAX) return SIGMOID_LUT[SIGMOID_STEPS]!
+  const f = (x - SIGMOID_MIN) * SIGMOID_SCALE
+  const i = f | 0
+  return SIGMOID_LUT[i]! + (SIGMOID_LUT[i + 1]! - SIGMOID_LUT[i]!) * (f - i)
+}
+
+function normalizeProbs(probs: Record<string, number>, codes: readonly string[]): Record<string, number> {
+  const out: Record<string, number> = {}
+  let sum = 0
+  let maxCode = codes[0]!
+  let maxVal = -1
+  for (const code of codes) {
+    const v = Math.max(0, r4(probs[code] ?? 0))
+    out[code] = v
+    sum += v
+    if (v > maxVal) {
+      maxVal = v
+      maxCode = code
+    }
+  }
+  if (sum <= 0) {
+    const eq = r4(1 / codes.length)
+    for (let i = 0; i < codes.length; i++) out[codes[i]!] = eq
+    return out
+  }
+  if (Math.abs(sum - 1) > 1e-6) {
+    let otherSum = 0
+    for (const code of codes) {
+      if (code !== maxCode) {
+        out[code] = r4(out[code]! / sum)
+        otherSum += out[code]!
+      }
+    }
+    out[maxCode] = Math.max(0, r4(1 - otherSum))
+  }
+  return out
+}
+
+function buildProbsObj(codes: readonly string[], p0: number, p1: number, p2: number, p3: number): Record<string, number> {
+  const n = codes.length
+  const arr = [Math.max(0, r4(p0)), Math.max(0, r4(p1)), Math.max(0, r4(p2)), Math.max(0, r4(p3))]
+  let sum = 0
+  let maxIdx = 0
+  for (let i = 0; i < n; i++) {
+    sum += arr[i]!
+    if (arr[i]! > arr[maxIdx]!) maxIdx = i
+  }
+  if (sum <= 0) {
+    const eq = r4(1 / n)
+    const out: Record<string, number> = {}
+    for (let i = 0; i < n; i++) out[codes[i]!] = eq
+    return out
+  }
+  if (Math.abs(sum - 1) > 1e-6) {
+    let otherSum = 0
+    for (let i = 0; i < n; i++) {
+      if (i !== maxIdx) {
+        arr[i] = r4(arr[i]! / sum)
+        otherSum += arr[i]!
+      }
+    }
+    arr[maxIdx] = Math.max(0, r4(1 - otherSum))
+  }
+  const out: Record<string, number> = {}
+  for (let i = 0; i < n; i++) out[codes[i]!] = arr[i]!
+  return out
+}
+
 // 169 canonical hand classes in 13x13 grid order
-const ALL_169_CLASSES: string[] = []
+export const ALL_169_CLASSES: string[] = []
 for (let r = 0; r < 13; r++) {
   for (let c = 0; c < 13; c++) {
-    if (r === c) ALL_169_CLASSES.push(RANKS_DESC[r] + RANKS_DESC[c])
-    else if (c > r) ALL_169_CLASSES.push(RANKS_DESC[r] + RANKS_DESC[c] + 's')
-    else ALL_169_CLASSES.push(RANKS_DESC[c] + RANKS_DESC[r] + 'o')
+    if (r === c) ALL_169_CLASSES.push(RANKS_DESC[r]! + RANKS_DESC[c]!)
+    else if (c > r) ALL_169_CLASSES.push(RANKS_DESC[r]! + RANKS_DESC[c]! + 's')
+    else ALL_169_CLASSES.push(RANKS_DESC[c]! + RANKS_DESC[r]! + 'o')
   }
 }
 
 // Stratified 85 canonical flops with nested 25-, 49-, and 85-board subsets
-const CANONICAL_85_FLOPS: string[] = [
+export const CANONICAL_85_FLOPS: string[] = [
   // Subset 25 (0..24) - core benchmark textures
   'AsKd7c', 'AdQh5s', 'AcTc4d', 'Ks7d2c', 'Kh9s4h',
   'QsJs2s', 'Qd8c3h', 'Jc9d5s', 'JhJd3c', 'Ts7h3s',
@@ -58,7 +143,136 @@ const CANONICAL_85_FLOPS: string[] = [
   'KcQc9s',
 ]
 
-function classifyFlop(flopStr: string) {
+/** Smooth preflop hand strength scalar (0..1) matching 6-max equity/playability */
+export function preflopStrength(hc: string): number {
+  const r1 = RANK_VAL[hc[0]!]!
+  const r2 = RANK_VAL[hc[1]!]!
+  const hi = Math.max(r1, r2)
+  const lo = Math.min(r1, r2)
+  const paired = hc.length === 2
+  const suited = hc.endsWith('s')
+
+  if (paired) {
+    return 0.56 + ((hi - 2) / 12) * 0.43 // 22 -> 0.56, AA -> 0.99
+  }
+  const gap = hi - lo
+  let s = (hi - 2) * 0.032 + (lo - 2) * 0.021
+  if (suited) s += 0.085
+  if (gap <= 1) s += 0.048
+  else if (gap === 2) s += 0.030
+  else if (gap === 3) s += 0.014
+  else if (gap >= 6) s -= 0.045
+  if (hi === 14 && lo <= 5 && suited) s += 0.045 // wheel aces (A5s-A2s)
+  return Math.max(0.08, Math.min(0.95, s))
+}
+
+interface StaticCombo {
+  c1: number
+  c2: number
+  combo: string
+  r1: number
+  r2: number
+  s1: number
+  s2: number
+}
+
+interface StaticHandClass {
+  hc: string
+  preStr: number
+  isPocket: boolean
+  isSuited: boolean
+  isBroadway: boolean
+  isSuitedAce: boolean
+  priority: number
+  combos: StaticCombo[]
+}
+
+const PRIORITY_HANDS = new Set([
+  'AA', 'KK', 'QQ', 'JJ', 'TT', '99', '88', '77', '66', '55', '44', '33', '22',
+  'AKs', 'AQs', 'AJs', 'ATs', 'A5s', 'A4s',
+  'AKo', 'AQo', 'AJo', 'KQs', 'KJs', 'KTs', 'KQo',
+  'QJs', 'QTs', 'JTs', 'T9s', '98s', '87s', '76s', '65s', '54s',
+])
+
+const CARD_CODE_TO_IDX = new Map<string, number>()
+for (let r = 0; r < 13; r++) {
+  for (let s = 0; s < 4; s++) {
+    CARD_CODE_TO_IDX.set(RANKS_DESC[r]! + SUITS[s]!, r * 4 + s)
+  }
+}
+
+const STATIC_CLASSES: StaticHandClass[] = ALL_169_CLASSES.map((hc) => {
+  const r1Char = hc[0]!
+  const r2Char = hc[1]!
+  const r1Val = RANK_VAL[r1Char]!
+  const r2Val = RANK_VAL[r2Char]!
+  const list: StaticCombo[] = []
+  if (hc.length === 2) {
+    for (let i = 0; i < 4; i++) {
+      for (let j = i + 1; j < 4; j++) {
+        const s1 = r1Char + SUITS[i]!
+        const s2 = r2Char + SUITS[j]!
+        list.push({
+          c1: CARD_CODE_TO_IDX.get(s1)!,
+          c2: CARD_CODE_TO_IDX.get(s2)!,
+          combo: s1 + s2,
+          r1: r1Val,
+          r2: r2Val,
+          s1: i,
+          s2: j,
+        })
+      }
+    }
+  } else if (hc[2] === 's') {
+    for (let i = 0; i < 4; i++) {
+      const s1 = r1Char + SUITS[i]!
+      const s2 = r2Char + SUITS[i]!
+      list.push({
+        c1: CARD_CODE_TO_IDX.get(s1)!,
+        c2: CARD_CODE_TO_IDX.get(s2)!,
+        combo: s1 + s2,
+        r1: r1Val,
+        r2: r2Val,
+        s1: i,
+        s2: i,
+      })
+    }
+  } else {
+    for (let i = 0; i < 4; i++) {
+      for (let j = 0; j < 4; j++) {
+        if (i === j) continue
+        const s1 = r1Char + SUITS[i]!
+        const s2 = r2Char + SUITS[j]!
+        list.push({
+          c1: CARD_CODE_TO_IDX.get(s1)!,
+          c2: CARD_CODE_TO_IDX.get(s2)!,
+          combo: s1 + s2,
+          r1: r1Val,
+          r2: r2Val,
+          s1: i,
+          s2: j,
+        })
+      }
+    }
+  }
+  const preStr = preflopStrength(hc)
+  return {
+    hc,
+    preStr,
+    isPocket: hc.length === 2,
+    isSuited: hc.endsWith('s'),
+    isBroadway: r1Val >= 10 && r2Val >= 10,
+    isSuitedAce: r1Val === 14 && hc.endsWith('s'),
+    priority: PRIORITY_HANDS.has(hc) ? 2 + preStr : preStr,
+    combos: list,
+  }
+})
+
+const DIVERSE_CLASS_ORDER: number[] = STATIC_CLASSES.map((cls, idx) => ({ cls, idx }))
+  .sort((a, b) => b.cls.priority - a.cls.priority || a.idx - b.idx)
+  .map((x) => x.idx)
+
+export function classifyFlop(flopStr: string) {
   const cs = cards(flopStr) as number[]
   const suits = cs.map(cardSuitIdx)
   const suitSet = new Set(suits)
@@ -66,14 +280,14 @@ function classifyFlop(flopStr: string) {
     suitSet.size === 1 ? 'monotone' : suitSet.size === 2 ? 'flush_draw' : 'rainbow'
 
   const ranks = cs.map(cardRankVal).sort((a, b) => b - a)
-  const rankChars = ranks.map((v) => RANKS_DESC[14 - v])
+  const rankChars = ranks.map((v) => RANKS_DESC[14 - v]!)
   const uniqueRanks = new Set(ranks)
   const pairClass: 'unpaired' | 'paired' | 'trips' =
     uniqueRanks.size === 1 ? 'trips' : uniqueRanks.size === 2 ? 'paired' : 'unpaired'
 
-  const maxSpan = ranks[0] - ranks[2]
-  const step01 = ranks[0] - ranks[1]
-  const step12 = ranks[1] - ranks[2]
+  const maxSpan = ranks[0]! - ranks[2]!
+  const step01 = ranks[0]! - ranks[1]!
+  const step12 = ranks[1]! - ranks[2]!
   const isStraightable =
     (uniqueRanks.size >= 2 && maxSpan <= 4) ||
     (ranks.includes(14) && ranks.filter((r) => r <= 5).length >= 2)
@@ -90,33 +304,21 @@ function classifyFlop(flopStr: string) {
     suitClass,
     pairClass,
     connClass,
-    highCard: rankChars[0],
-    midCard: rankChars[1],
-    lowCard: rankChars[2],
+    highCard: rankChars[0]!,
+    midCard: rankChars[1]!,
+    lowCard: rankChars[2]!,
   }
 }
 
-/** Smooth preflop hand strength scalar (0..1) matching 6-max equity/playability */
-function preflopStrength(hc: string): number {
-  const r1 = RANK_VAL[hc[0]]
-  const r2 = RANK_VAL[hc[1]]
-  const hi = Math.max(r1, r2)
-  const lo = Math.min(r1, r2)
-  const paired = hc.length === 2
-  const suited = hc.endsWith('s')
-
-  if (paired) {
-    return 0.56 + ((hi - 2) / 12) * 0.43 // 22 -> 0.56, AA -> 0.99
+const FLOP_CLASS_CACHE = new Map<string, ReturnType<typeof classifyFlop>>()
+function classifyFlopCached(flopStr: string) {
+  let info = FLOP_CLASS_CACHE.get(flopStr)
+  if (!info) {
+    info = classifyFlop(flopStr)
+    if (FLOP_CLASS_CACHE.size > 200) FLOP_CLASS_CACHE.clear()
+    FLOP_CLASS_CACHE.set(flopStr, info)
   }
-  const gap = hi - lo
-  let s = ((hi - 2) * 0.032 + (lo - 2) * 0.021)
-  if (suited) s += 0.085
-  if (gap <= 1) s += 0.048
-  else if (gap === 2) s += 0.030
-  else if (gap === 3) s += 0.014
-  else if (gap >= 6) s -= 0.045
-  if (hi === 14 && lo <= 5 && suited) s += 0.045 // wheel aces (A5s-A2s)
-  return Math.max(0.08, Math.min(0.95, s))
+  return info
 }
 
 function deterministicNoise(seedStr: string): number {
@@ -128,40 +330,16 @@ function deterministicNoise(seedStr: string): number {
   return ((h >>> 0) % 1000) / 1000
 }
 
-function combosForClass(hc: string, blocked: Set<string>): string[] {
-  const r1 = hc[0]
-  const r2 = hc[1]
-  const out: string[] = []
-  if (hc.length === 2) {
-    for (let i = 0; i < 4; i++) {
-      for (let j = i + 1; j < 4; j++) {
-        const c1 = r1 + SUITS[i]
-        const c2 = r2 + SUITS[j]
-        if (!blocked.has(c1) && !blocked.has(c2)) out.push(c1 + c2)
-      }
-    }
-  } else if (hc[2] === 's') {
-    for (let i = 0; i < 4; i++) {
-      const c1 = r1 + SUITS[i]
-      const c2 = r2 + SUITS[i]
-      if (!blocked.has(c1) && !blocked.has(c2)) out.push(c1 + c2)
-    }
-  } else {
-    for (let i = 0; i < 4; i++) {
-      for (let j = 0; j < 4; j++) {
-        if (i === j) continue
-        const c1 = r1 + SUITS[i]
-        const c2 = r2 + SUITS[j]
-        if (!blocked.has(c1) && !blocked.has(c2)) out.push(c1 + c2)
-      }
-    }
+function fnv1aHash(str: string): number {
+  let h = 2166136261
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i)
+    h = Math.imul(h, 16777619)
   }
-  return out
+  return h >>> 0
 }
 
-const sigmoid = (x: number) => 1 / (1 + Math.exp(-x))
-
-interface PreflopNodeSpec {
+export interface PreflopNodeSpec {
   preflopActions: string
   historySpot: number
   actorPos: string
@@ -170,156 +348,269 @@ interface PreflopNodeSpec {
   potBb: number
   openThreshold: number
   facingBet?: boolean
+  facingAllin?: boolean
+  canLimp?: boolean
+  limpFreqScale?: number
   raiseLabel?: string
   raiseCode?: string
   raiseSizeBb?: number
   callWidth?: number
   threeBetPolar?: boolean
-  historyTrail: GtoSpotPayload['historyTrail']
+  historyTrail?: GtoSpotPayload['historyTrail']
 }
 
-function buildPreflopSpotPayload(
+const MAX_PREFLOP_COMBOS = 44
+const MAX_POSTFLOP_COMBOS = 44
+
+export function buildPreflopSpotPayload(
   gametype: string,
   stackBb: number,
   spec: PreflopNodeSpec,
 ): GtoSpotPayload {
   const depth = String(stackBb)
-  const actions: GtoSpotAction[] = spec.facingBet
+  const isAnte = gametype.includes('Ante') || gametype.includes('Mtt') || gametype.includes('Pko')
+  const isPko = gametype.includes('Pko')
+  const isStraddle = gametype.includes('Straddle')
+  const isHu = gametype.includes('Hu')
+  const isSpins = gametype.includes('Spins')
+
+  let adjOpenThr = spec.openThreshold
+  if (isAnte) adjOpenThr -= 0.025
+  if (isPko) adjOpenThr -= 0.015
+  if (isStraddle) adjOpenThr -= 0.02
+  if (isHu && !spec.facingBet) adjOpenThr -= 0.08
+  if (isSpins && !spec.facingBet) adjOpenThr -= 0.03
+  adjOpenThr = Math.max(0.18, Math.min(0.84, adjOpenThr))
+
+  const actions: GtoSpotAction[] = spec.facingAllin
     ? [
         { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
         { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 },
-        {
-          code: spec.raiseCode ?? 'R7.5',
-          label: spec.raiseLabel ?? 'Raise 7.5',
-          sizeBb: spec.raiseSizeBb ?? 7.5,
-          kind: 'raise',
-          totalFreq: 0,
-          combosCount: 0,
-        },
-        { code: 'RAI', label: `Allin ${stackBb}`, sizeBb: stackBb, kind: 'allin', totalFreq: 0, combosCount: 0 },
       ]
-    : [
-        { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
-        {
-          code: spec.raiseCode ?? 'R2.5',
-          label: spec.raiseLabel ?? 'Raise 2.5',
-          sizeBb: spec.raiseSizeBb ?? 2.5,
-          kind: 'raise',
-          totalFreq: 0,
-          combosCount: 0,
-        },
-        { code: 'RAI', label: `Allin ${stackBb}`, sizeBb: stackBb, kind: 'allin', totalFreq: 0, combosCount: 0 },
-      ]
+    : spec.facingBet
+      ? [
+          { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
+          { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 },
+          {
+            code: spec.raiseCode ?? 'R7.5',
+            label: spec.raiseLabel ?? 'Raise 7.5',
+            sizeBb: spec.raiseSizeBb ?? 7.5,
+            kind: 'raise',
+            totalFreq: 0,
+            combosCount: 0,
+          },
+          { code: 'RAI', label: `Allin ${stackBb}`, sizeBb: stackBb, kind: 'allin', totalFreq: 0, combosCount: 0 },
+        ]
+      : spec.canLimp
+        ? [
+            { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
+            { code: 'C', label: 'Limp 1', sizeBb: 1, kind: 'call', totalFreq: 0, combosCount: 0 },
+            {
+              code: spec.raiseCode ?? 'R3',
+              label: spec.raiseLabel ?? 'Raise 3',
+              sizeBb: spec.raiseSizeBb ?? 3,
+              kind: 'raise',
+              totalFreq: 0,
+              combosCount: 0,
+            },
+            { code: 'RAI', label: `Allin ${stackBb}`, sizeBb: stackBb, kind: 'allin', totalFreq: 0, combosCount: 0 },
+          ]
+        : [
+            { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
+            {
+              code: spec.raiseCode ?? 'R2.5',
+              label: spec.raiseLabel ?? 'Raise 2.5',
+              sizeBb: spec.raiseSizeBb ?? 2.5,
+              kind: 'raise',
+              totalFreq: 0,
+              combosCount: 0,
+            },
+            { code: 'RAI', label: `Allin ${stackBb}`, sizeBb: stackBb, kind: 'allin', totalFreq: 0, combosCount: 0 },
+          ]
 
+  const actionCodes = actions.map((a) => a.code)
   const matrix: Record<string, GtoHandClassCell> = {}
-  const combos: GtoComboDetail[] = []
-  const actionTotals: Record<string, number> = Object.fromEntries(actions.map((a) => [a.code, 0]))
+  const actionTotals: Record<string, number> = Object.fromEntries(actionCodes.map((c) => [c, 0]))
   let totalCombosWeight = 0
   let evWeightedSum = 0
   let eqWeightedSum = 0
-  const blocked = new Set<string>()
 
-  for (const hc of ALL_169_CLASSES) {
-    const clsCombos = combosForClass(hc, blocked)
-    const str = preflopStrength(hc)
+  const buckets: Record<string, { group: 'made' | 'draw'; combos: number; evSum: number; eqSum: number; probsSum: Record<string, number> }> = {
+    '口袋对子': { group: 'made', combos: 0, evSum: 0, eqSum: 0, probsSum: Object.fromEntries(actionCodes.map((c) => [c, 0])) },
+    '同花 Ax': { group: 'draw', combos: 0, evSum: 0, eqSum: 0, probsSum: Object.fromEntries(actionCodes.map((c) => [c, 0])) },
+    '同花连张/高牌': { group: 'made', combos: 0, evSum: 0, eqSum: 0, probsSum: Object.fromEntries(actionCodes.map((c) => [c, 0])) },
+    '非同花高张': { group: 'made', combos: 0, evSum: 0, eqSum: 0, probsSum: Object.fromEntries(actionCodes.map((c) => [c, 0])) },
+    '弱非同花杂牌': { group: 'made', combos: 0, evSum: 0, eqSum: 0, probsSum: Object.fromEntries(actionCodes.map((c) => [c, 0])) },
+  }
+
+  for (let i = 0; i < STATIC_CLASSES.length; i++) {
+    const cls = STATIC_CLASSES[i]!
+    const hc = cls.hc
+    const str = cls.preStr
+    const nCombos = cls.combos.length
     const jitter = (deterministicNoise(`${gametype}|${depth}|${spec.preflopActions}|${hc}`) - 0.5) * 0.04
-    const eq = Math.min(0.86, Math.max(0.28, 0.24 + str * 0.62))
-    const eqr = spec.facingBet ? (hc.endsWith('s') ? 1.08 : 0.94) : hc.endsWith('s') ? 1.12 : 1.02
+    const eq = r3(Math.min(0.86, Math.max(0.28, 0.24 + str * 0.62)))
+    const eqr = r2(spec.facingBet ? (cls.isSuited ? 1.08 : 0.94) : cls.isSuited ? 1.12 : 1.02)
 
-    const probs: Record<string, number> = {}
+    const rawProbs: Record<string, number> = {}
     const actionEvs: Record<string, number> = {}
 
-    if (!spec.facingBet) {
-      // RFI spot
-      const openCode = actions[1].code
-      const openP = Math.round(sigmoid((str + jitter - spec.openThreshold) * 26) * 1000) / 1000
-      const allinP = stackBb <= 22 && str > 0.66 && str < 0.78 ? Math.min(0.35, openP * 0.45) : str > 0.95 && stackBb <= 20 ? 0.25 : 0
-      const rP = Math.max(0, Math.min(1, openP - allinP))
-      const fP = Math.max(0, 1 - rP - allinP)
-      probs.F = fP
-      probs[openCode] = rP
-      probs.RAI = allinP
-
-      const baseEv = (str - spec.openThreshold) * (spec.potBb + 4.2) + (hc.endsWith('s') ? 0.14 : 0)
+    if (spec.facingAllin) {
+      const thr = adjOpenThr
+      const callP = fastSigmoid((str + jitter - thr) * 24)
+      rawProbs.F = 1 - callP
+      rawProbs.C = callP
       actionEvs.F = 0
-      actionEvs[openCode] = Number(baseEv.toFixed(2))
-      actionEvs.RAI = Number((baseEv - (stackBb > 30 ? (stackBb - 30) * 0.06 : 0)).toFixed(2))
+      actionEvs.C = r2((str - thr) * (spec.potBb * 0.72) + (cls.isPocket ? 0.4 : 0))
+    } else if (!spec.facingBet) {
+      const openCode = spec.raiseCode ?? 'R2.5'
+      const openP = fastSigmoid((str + jitter - adjOpenThr) * 26)
+      const allinP =
+        stackBb <= 22 && str > 0.64 && str < 0.78
+          ? Math.min(0.38, openP * 0.45)
+          : str > 0.94 && stackBb <= 20
+            ? 0.28
+            : 0
+      let rP = Math.max(0, Math.min(1, openP - allinP))
+      let limpP = 0
+      if (spec.canLimp) {
+        const limpBand = fastSigmoid((str + jitter - (adjOpenThr - 0.11)) * 22)
+        limpP = Math.max(0, (limpBand - openP) * (spec.limpFreqScale ?? 0.65) + (str < 0.72 && str > 0.48 ? openP * 0.22 : 0))
+        rP = Math.max(0, rP - limpP * 0.35)
+      }
+      const fP = Math.max(0, 1 - rP - allinP - limpP)
+      rawProbs.F = fP
+      if (spec.canLimp) rawProbs.C = limpP
+      rawProbs[openCode] = rP
+      rawProbs.RAI = allinP
+
+      const baseEv = (str - adjOpenThr) * (spec.potBb + (isStraddle ? 6.0 : 4.2)) + (cls.isSuited ? 0.14 : 0)
+      actionEvs.F = 0
+      if (spec.canLimp) actionEvs.C = r2(baseEv * 0.72 + (cls.isSuited ? 0.08 : -0.05))
+      actionEvs[openCode] = r2(baseEv)
+      actionEvs.RAI = r2(baseEv - (stackBb > 30 ? (stackBb - 30) * 0.06 : 0))
     } else {
-      const rCode = actions[2].code
-      const thr = spec.openThreshold
-      const callW = spec.callWidth ?? 0.16
-      const isPolarBluff = spec.threeBetPolar && hc.startsWith('A') && hc.endsWith('s') && RANK_VAL[hc[1]] <= 5
+      const rCode = spec.raiseCode ?? 'R7.5'
+      const thr = adjOpenThr
+      const callW = (spec.callWidth ?? 0.16) + (isAnte ? 0.03 : 0) + (isPko ? 0.025 : 0)
+      const isPolarBluff =
+        Boolean(spec.threeBetPolar) &&
+        ((hc.startsWith('A') && cls.isSuited && RANK_VAL[hc[1]!]! <= 5) ||
+          (hc.startsWith('K') && cls.isSuited && RANK_VAL[hc[1]!]! >= 4 && RANK_VAL[hc[1]!]! <= 6))
       const rawRaise = isPolarBluff
-        ? sigmoid((str - (thr - 0.07)) * 18) * 0.65
-        : sigmoid((str + jitter - (thr + callW * 0.68)) * 22)
-      const allinP = stackBb <= 35 && str > 0.87 ? Math.min(0.55, rawRaise * 0.6) : 0
+        ? fastSigmoid((str - (thr - 0.07)) * 18) * 0.62
+        : fastSigmoid((str + jitter - (thr + callW * 0.68)) * 22)
+      const allinP = stackBb <= 35 && str > 0.85 ? Math.min(0.6, rawRaise * 0.62) : stackBb <= 25 && str > 0.76 ? Math.min(0.35, rawRaise * 0.4) : 0
       const rP = Math.max(0, rawRaise - allinP)
-      const continueP = Math.min(1, Math.max(rP + allinP, sigmoid((str + jitter - (thr - callW * 0.45)) * 20)))
+      const continueP = Math.min(1, Math.max(rP + allinP, fastSigmoid((str + jitter - (thr - callW * 0.45)) * 20)))
       const cP = Math.max(0, continueP - rP - allinP)
       const fP = Math.max(0, 1 - cP - rP - allinP)
 
-      probs.F = fP
-      probs.C = cP
-      probs[rCode] = rP
-      probs.RAI = allinP
+      rawProbs.F = fP
+      rawProbs.C = cP
+      rawProbs[rCode] = rP
+      rawProbs.RAI = allinP
 
       const potFactor = spec.potBb * 0.55
       actionEvs.F = 0
-      actionEvs.C = Number((((str - thr) * potFactor) + (hc.endsWith('s') ? 0.18 : -0.04)).toFixed(2))
-      actionEvs[rCode] = Number(((str - (thr + 0.04)) * (potFactor * 1.45) + (isPolarBluff ? 0.25 : 0)).toFixed(2))
-      actionEvs.RAI = Number(((str - 0.72) * (stackBb * 0.45)).toFixed(2))
+      actionEvs.C = r2((str - thr) * potFactor + (cls.isSuited ? 0.18 : -0.04))
+      actionEvs[rCode] = r2((str - (thr + 0.04)) * (potFactor * 1.45) + (isPolarBluff ? 0.25 : 0))
+      actionEvs.RAI = r2((str - 0.72) * (stackBb * 0.45))
     }
 
-    const bestEv = Math.max(...Object.values(actionEvs))
-    const nCombos = clsCombos.length
+    const probs = normalizeProbs(rawProbs, actionCodes)
+    const bestEv = r2(Math.max(...Object.values(actionEvs)))
     totalCombosWeight += nCombos
     evWeightedSum += bestEv * nCombos
     eqWeightedSum += eq * nCombos
-    for (const a of actions) actionTotals[a.code] += (probs[a.code] ?? 0) * nCombos
+    for (const code of actionCodes) actionTotals[code]! += (probs[code] ?? 0) * nCombos
 
     matrix[hc] = {
       hand: hc,
       combos: nCombos,
       reach: 1,
-      ev: Number(bestEv.toFixed(2)),
-      eq: Number(eq.toFixed(3)),
-      eqr: Number(eqr.toFixed(2)),
+      ev: bestEv,
+      eq,
+      eqr,
       probs,
       actionEvs,
     }
 
-    // Store top representative combo + suit variants in payload (keeps DB fast & compact)
-    const sampleCombos = clsCombos.slice(0, 2)
-    for (const cStr of sampleCombos) {
-      combos.push({
-        combo: cStr,
-        hand: hc,
-        weight: 1,
-        ev: matrix[hc].ev,
-        eq: matrix[hc].eq,
-        eqr: matrix[hc].eqr,
-        blockerEvDelta: hc.includes('A') ? 0.14 : hc.includes('K') ? 0.09 : 0.02,
-        blockerFoldDelta: hc.includes('A') ? 2.6 : hc.includes('K') ? 1.7 : 0.3,
-        probs,
-        actionEvs,
-        handCategory: hc.length === 2 ? 'pocket_pair' : hc[2] === 's' ? 'suited' : 'offsuit',
-        drawCategory: hc[0] === 'A' || hc[1] === 'K' ? 'high_card' : 'connected',
-      })
-    }
+    const bKey = cls.isPocket
+      ? '口袋对子'
+      : cls.isSuitedAce
+        ? '同花 Ax'
+        : cls.isSuited
+          ? '同花连张/高牌'
+          : cls.isBroadway
+            ? '非同花高张'
+            : '弱非同花杂牌'
+    const bk = buckets[bKey]!
+    bk.combos += nCombos
+    bk.evSum += bestEv * nCombos
+    bk.eqSum += eq * nCombos
+    for (const code of actionCodes) bk.probsSum[code]! += (probs[code] ?? 0) * nCombos
+  }
+
+  const combos: GtoComboDetail[] = []
+  for (const idx of DIVERSE_CLASS_ORDER) {
+    if (combos.length >= MAX_PREFLOP_COMBOS) break
+    const cls = STATIC_CLASSES[idx]!
+    const cell = matrix[cls.hc]!
+    const playFreq = 1 - (cell.probs.F ?? 0)
+    if (playFreq < 0.04 && !PRIORITY_HANDS.has(cls.hc) && combos.length >= 36) continue
+    const c = cls.combos[0]!
+    combos.push({
+      combo: c.combo,
+      hand: cls.hc,
+      weight: 1,
+      ev: cell.ev,
+      eq: cell.eq,
+      eqr: cell.eqr,
+      blockerEvDelta: cls.hc.includes('A') ? 0.14 : cls.hc.includes('K') ? 0.09 : 0.02,
+      blockerFoldDelta: cls.hc.includes('A') ? 2.6 : cls.hc.includes('K') ? 1.7 : 0.3,
+      probs: cell.probs,
+      actionEvs: cell.actionEvs,
+      handCategory: cls.isPocket ? 'pocket_pair' : cls.isSuited ? 'suited' : 'offsuit',
+      drawCategory: cls.hc[0] === 'A' || cls.hc[1] === 'K' ? 'high_card' : 'connected',
+    })
+  }
+  for (const idx of DIVERSE_CLASS_ORDER) {
+    if (combos.length >= MAX_PREFLOP_COMBOS) break
+    const cls = STATIC_CLASSES[idx]!
+    if (cls.combos.length < 2) continue
+    const cell = matrix[cls.hc]!
+    const c = cls.combos[1]!
+    combos.push({
+      combo: c.combo,
+      hand: cls.hc,
+      weight: 1,
+      ev: cell.ev,
+      eq: cell.eq,
+      eqr: cell.eqr,
+      blockerEvDelta: cls.hc.includes('A') ? 0.14 : cls.hc.includes('K') ? 0.09 : 0.02,
+      blockerFoldDelta: cls.hc.includes('A') ? 2.6 : cls.hc.includes('K') ? 1.7 : 0.3,
+      probs: cell.probs,
+      actionEvs: cell.actionEvs,
+      handCategory: cls.isPocket ? 'pocket_pair' : cls.isSuited ? 'suited' : 'offsuit',
+      drawCategory: cls.hc[0] === 'A' || cls.hc[1] === 'K' ? 'high_card' : 'connected',
+    })
   }
 
   for (const a of actions) {
-    a.totalFreq = Number((actionTotals[a.code] / (totalCombosWeight || 1)).toFixed(4))
-    a.combosCount = Math.round(actionTotals[a.code])
+    a.totalFreq = r4(actionTotals[a.code]! / (totalCombosWeight || 1))
+    a.combosCount = Math.round(actionTotals[a.code]!)
   }
 
-  const breakdown: GtoBreakdownBucket[] = [
-    { category: '口袋对子', group: 'made', combos: 78, pct: 5.9, ev: 3.12, eq: 0.69, probs: { F: 0.25, [actions[1].code]: 0.75 } },
-    { category: '同花连张/高牌', group: 'made', combos: 312, pct: 23.5, ev: 0.84, eq: 0.54, probs: { F: 0.42, [actions[1].code]: 0.58 } },
-    { category: '同花 Ax', group: 'draw', combos: 48, pct: 3.6, ev: 1.42, eq: 0.59, probs: { F: 0.12, [actions[1].code]: 0.88 } },
-    { category: '非同花高张', group: 'made', combos: 192, pct: 14.5, ev: 0.46, eq: 0.53, probs: { F: 0.48, [actions[1].code]: 0.52 } },
-    { category: '弱非同花杂牌', group: 'made', combos: 696, pct: 52.5, ev: -0.45, eq: 0.36, probs: { F: 0.96, [actions[1].code]: 0.04 } },
-  ]
+  const breakdown: GtoBreakdownBucket[] = Object.entries(buckets).map(([category, b]) => ({
+    category,
+    group: b.group,
+    combos: b.combos,
+    pct: r1((b.combos / (totalCombosWeight || 1)) * 100),
+    ev: b.combos ? r2(b.evSum / b.combos) : 0,
+    eq: b.combos ? r3(b.eqSum / b.combos) : 0,
+    probs: Object.fromEntries(actionCodes.map((c) => [c, b.combos ? r4(b.probsSum[c]! / b.combos) : 0])),
+  }))
 
   const blockers: GtoBlockerImpact[] = [
     { card: 'As', rank: 'A', suit: 's', heroFoldDeltaPct: -3.2, villainContinueDeltaPct: -4.1, evShiftBb: 0.19 },
@@ -348,125 +639,327 @@ function buildPreflopSpotPayload(
     actions,
     heroRangeCount: 1326,
     villainRangeCount: 1326,
-    avgEv: Number((evWeightedSum / (totalCombosWeight || 1)).toFixed(2)),
-    avgEq: Number((eqWeightedSum / (totalCombosWeight || 1)).toFixed(3)),
+    avgEv: r2(evWeightedSum / (totalCombosWeight || 1)),
+    avgEq: r3(eqWeightedSum / (totalCombosWeight || 1)),
     avgEqr: 1.04,
     matrix,
     combos,
     breakdown,
     blockers,
-    historyTrail: spec.historyTrail,
+    historyTrail: spec.historyTrail ?? [],
   }
 }
 
-/** Fast postflop hand classifier on flop/turn/river board */
-function evaluatePostflopHand(
-  holeCards: [number, number],
+const STRAIGHT_MASKS = [
+  (1 << 14) | (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5),
+  (1 << 2) | (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6),
+  (1 << 3) | (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7),
+  (1 << 4) | (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8),
+  (1 << 5) | (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9),
+  (1 << 6) | (1 << 7) | (1 << 8) | (1 << 9) | (1 << 10),
+  (1 << 7) | (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11),
+  (1 << 8) | (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12),
+  (1 << 9) | (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13),
+  (1 << 10) | (1 << 11) | (1 << 12) | (1 << 13) | (1 << 14),
+]
+
+function popcount(n: number): number {
+  let c = 0
+  let v = n
+  while (v) {
+    v &= v - 1
+    c++
+  }
+  return c
+}
+
+function maxContiguousRun(rankMask: number): number {
+  let m = rankMask
+  if (m & (1 << 14)) m |= 1 << 1
+  let maxRun = 0
+  let cur = 0
+  for (let r = 1; r <= 14; r++) {
+    if (m & (1 << r)) {
+      cur++
+      if (cur > maxRun) maxRun = cur
+    } else {
+      cur = 0
+    }
+  }
+  return maxRun
+}
+
+const MADE_CAT_NAMES = [
+  '高牌',       // 0
+  '底对/弱对',  // 1
+  '中对',       // 2
+  '第二大对子', // 3
+  '顶对',       // 4
+  '超对',       // 5
+  '两对',       // 6
+  '明三条',     // 7
+  '暗三条',     // 8
+  '顺子',       // 9
+  '同花',       // 10
+  '葫芦/四条',  // 11
+] as const
+
+const DRAW_CAT_NAMES = [
+  '无听牌',     // 0
+  '两张高牌',   // 1
+  '卡顺+高牌',  // 2
+  '双头顺听牌', // 3
+  '同花听牌',   // 4
+] as const
+
+const TOTAL_CAT_SLOTS = 17
+
+const scratchRanks = new Uint8Array(15)
+const scratchSuits = new Uint8Array(4)
+
+function evaluatePostflopHandFast(
+  c0: number,
+  c1: number,
   boardCards: number[],
-): { strength: number; madeCat: string; drawCat: string } {
-  const all = [holeCards[0], holeCards[1], ...boardCards]
-  const boardRanks = boardCards.map(cardRankVal).sort((a, b) => b - a)
-  const hr = [cardRankVal(holeCards[0]), cardRankVal(holeCards[1])].sort((a, b) => b - a)
-  const hs = [cardSuitIdx(holeCards[0]), cardSuitIdx(holeCards[1])]
-  const bs = boardCards.map(cardSuitIdx)
+): { strength: number; madeIdx: number; drawIdx: number } {
+  const hr0v = cardRankVal(c0)
+  const hr1v = cardRankVal(c1)
+  const hrHi = hr0v >= hr1v ? hr0v : hr1v
+  const hrLo = hr0v >= hr1v ? hr1v : hr0v
+  const hs0 = cardSuitIdx(c0)
+  const hs1 = cardSuitIdx(c1)
 
-  const rankCounts = new Map<number, number>()
-  for (const c of all) rankCounts.set(cardRankVal(c), (rankCounts.get(cardRankVal(c)) ?? 0) + 1)
-  const suitCounts = new Map<number, number>()
-  for (const c of all) suitCounts.set(cardSuitIdx(c), (suitCounts.get(cardSuitIdx(c)) ?? 0) + 1)
+  scratchRanks.fill(0)
+  scratchSuits.fill(0)
 
-  const maxSuit = Math.max(...suitCounts.values())
-  const holeMatchesFlush = hs.filter((s) => bs.filter((x) => x === s).length >= 2 || (hs[0] === hs[1] && bs.filter((x) => x === hs[0]).length >= 2)).length > 0
-  const uniqueAllRanks = [...new Set(all.map(cardRankVal))].sort((a, b) => a - b)
+  scratchRanks[hr0v]++
+  scratchRanks[hr1v]++
+  scratchSuits[hs0]++
+  scratchSuits[hs1]++
 
-  let maxRun = 1
-  let curRun = 1
-  for (let i = 1; i < uniqueAllRanks.length; i++) {
-    if (uniqueAllRanks[i] === uniqueAllRanks[i - 1] + 1) {
-      curRun++
-      if (curRun > maxRun) maxRun = curRun
-    } else curRun = 1
+  let topBoard = 2
+  let midBoard = 2
+  let boardRankMask = 0
+  let allRankMask = (1 << hr0v) | (1 << hr1v)
+  let boardPaired = false
+  let boardSuit0 = 0
+  let boardSuit1 = 0
+  let boardSuit2 = 0
+  let boardSuit3 = 0
+
+  const bLen = boardCards.length
+  for (let i = 0; i < bLen; i++) {
+    const bc = boardCards[i]!
+    const rv = cardRankVal(bc)
+    const sv = cardSuitIdx(bc)
+    if (rv > topBoard) {
+      midBoard = topBoard
+      topBoard = rv
+    } else if (rv > midBoard) {
+      midBoard = rv
+    }
+    if (boardRankMask & (1 << rv)) boardPaired = true
+    boardRankMask |= 1 << rv
+    allRankMask |= 1 << rv
+    scratchRanks[rv]++
+    scratchSuits[sv]++
+    if (sv === 0) boardSuit0++
+    else if (sv === 1) boardSuit1++
+    else if (sv === 2) boardSuit2++
+    else boardSuit3++
   }
 
+  let maxSuit = 0
+  let maxSuitIdx = 0
+  for (let s = 0; s < 4; s++) {
+    if (scratchSuits[s]! > maxSuit) {
+      maxSuit = scratchSuits[s]!
+      maxSuitIdx = s
+    }
+  }
+  const boardSuitsMaxSuit =
+    maxSuitIdx === 0 ? boardSuit0 : maxSuitIdx === 1 ? boardSuit1 : maxSuitIdx === 2 ? boardSuit2 : boardSuit3
+  const holeMatchesFlush = maxSuit > boardSuitsMaxSuit && (hs0 === maxSuitIdx || hs1 === maxSuitIdx)
+
+  let hasStraight = false
+  let hasGutshotWindow = false
+  for (let i = 0; i < 10; i++) {
+    const sm = STRAIGHT_MASKS[i]!
+    const hits = popcount(allRankMask & sm)
+    if (hits === 5) {
+      hasStraight = true
+      break
+    }
+    if (hits === 4) {
+      const boardHits = popcount(boardRankMask & sm)
+      if (boardHits < 4) hasGutshotWindow = true
+    }
+  }
+  const maxRun = hasStraight ? 5 : maxContiguousRun(allRankMask)
+  const boardMaxRun = maxContiguousRun(boardRankMask)
+
+  let quads = 0
   let trips = 0
   let pairs = 0
-  let quads = 0
-  for (const cnt of rankCounts.values()) {
+  for (let r = 2; r <= 14; r++) {
+    const cnt = scratchRanks[r]!
     if (cnt === 4) quads++
     else if (cnt === 3) trips++
     else if (cnt === 2) pairs++
   }
 
-  const isPocket = hr[0] === hr[1]
-  const topBoard = boardRanks[0]
-  const midBoard = boardRanks[1] ?? topBoard
-  const pairBoard = boardRanks.some((r, idx) => boardRanks.indexOf(r) !== idx)
-  const heroHitsTop = hr[0] === topBoard || hr[1] === topBoard
-  const heroHitsMid = hr[0] === midBoard || hr[1] === midBoard
-  const heroHitsAny = hr.some((r) => boardRanks.includes(r))
-  const twoHolePairs = hr.every((r) => boardRanks.includes(r))
+  const isPocket = hr0v === hr1v
+  const heroHitsTop = hr0v === topBoard || hr1v === topBoard
+  const heroHitsMid = hr0v === midBoard || hr1v === midBoard
+  const heroHits0 = (boardRankMask & (1 << hr0v)) !== 0
+  const heroHits1 = (boardRankMask & (1 << hr1v)) !== 0
+  const heroHitsAny = heroHits0 || heroHits1
+  const twoHolePairs = heroHits0 && heroHits1
 
-  let madeCat = '高牌'
-  let strength = 0.16 + ((hr[0] - 2) / 12) * 0.14
+  let madeIdx = 0
+  let strength = 0.16 + ((hrHi - 2) / 12) * 0.14
 
-  if (quads > 0 || (trips > 0 && pairs > 0)) {
-    madeCat = '葫芦/四条'
-    strength = 0.96
+  if (quads > 0 || (trips > 0 && pairs > 0) || trips >= 2) {
+    madeIdx = 11
+    strength = quads > 0 ? 0.98 : 0.95
   } else if (maxSuit >= 5) {
-    madeCat = '同花'
-    strength = 0.90 + ((hr[0] - 2) / 12) * 0.04
-  } else if (maxRun >= 5) {
-    madeCat = '顺子'
-    strength = 0.87 + ((hr[0] - 2) / 12) * 0.03
+    madeIdx = 10
+    strength = 0.90 + ((hrHi - 2) / 12) * 0.04
+  } else if (hasStraight) {
+    madeIdx = 9
+    strength = 0.87 + ((hrHi - 2) / 12) * 0.03
   } else if (trips > 0) {
-    madeCat = isPocket ? '暗三条' : '明三条'
-    strength = isPocket ? 0.84 : 0.78 + ((hr[0] - 2) / 12) * 0.04
-  } else if ((twoHolePairs && hr[0] !== hr[1]) || (pairs >= 2 && heroHitsAny && !pairBoard)) {
-    madeCat = '两对'
-    strength = 0.72 + ((hr[0] - 2) / 12) * 0.07
-  } else if (isPocket && hr[0] > topBoard) {
-    madeCat = '超对'
-    strength = 0.67 + ((hr[0] - topBoard) / 12) * 0.11
+    madeIdx = isPocket ? 8 : 7
+    strength = isPocket ? 0.84 : 0.78 + ((hrHi - 2) / 12) * 0.04
+  } else if ((twoHolePairs && !isPocket) || (pairs >= 2 && heroHitsAny && !boardPaired)) {
+    madeIdx = 6
+    strength = 0.72 + ((hrHi - 2) / 12) * 0.07
+  } else if (isPocket && hrHi > topBoard) {
+    madeIdx = 5
+    strength = 0.67 + ((hrHi - topBoard) / 12) * 0.11
   } else if (heroHitsTop) {
-    madeCat = '顶对'
-    strength = 0.56 + ((Math.max(hr[0], hr[1]) - 2) / 12) * 0.12
-  } else if (isPocket && hr[0] > midBoard) {
-    madeCat = '第二大对子'
+    madeIdx = 4
+    strength = 0.56 + ((hrHi - 2) / 12) * 0.12
+  } else if (isPocket && hrHi > midBoard) {
+    madeIdx = 3
     strength = 0.48
   } else if (heroHitsMid) {
-    madeCat = '中对'
-    strength = 0.42 + ((hr[0] - 2) / 12) * 0.05
+    madeIdx = 2
+    strength = 0.42 + ((hrHi - 2) / 12) * 0.05
   } else if (heroHitsAny || isPocket) {
-    madeCat = '底对/弱对'
-    strength = 0.34 + ((hr[0] - 2) / 12) * 0.05
+    madeIdx = 1
+    strength = 0.34 + ((hrHi - 2) / 12) * 0.05
   }
 
-  let drawCat = '无听牌'
+  let drawIdx = 0
   let drawBonus = 0
-  if (boardCards.length < 5) {
+  if (bLen < 5) {
     if (maxSuit === 4 && holeMatchesFlush) {
-      drawCat = '同花听牌'
-      drawBonus = 0.18
-    } else if (maxRun === 4) {
-      drawCat = '双头顺听牌'
-      drawBonus = 0.14
-    } else if (maxRun === 3 && hr[0] > topBoard) {
-      drawCat = '卡顺+高牌'
-      drawBonus = 0.08
-    } else if (hr[0] > topBoard && hr[1] > midBoard && madeCat === '高牌') {
-      drawCat = '两张高牌'
-      drawBonus = 0.06
+      drawIdx = 4
+      drawBonus = bLen === 3 ? 0.18 : 0.12
+    } else if (maxRun === 4 && boardMaxRun < 4 && hasGutshotWindow) {
+      drawIdx = 3
+      drawBonus = bLen === 3 ? 0.14 : 0.09
+    } else if (hasGutshotWindow && hrHi > topBoard) {
+      drawIdx = 2
+      drawBonus = bLen === 3 ? 0.08 : 0.05
+    } else if (hrHi > topBoard && hrLo > midBoard && madeIdx === 0) {
+      drawIdx = 1
+      drawBonus = bLen === 3 ? 0.06 : 0.03
     }
   }
 
   return {
     strength: Math.min(0.99, strength + drawBonus),
-    madeCat,
-    drawCat,
+    madeIdx,
+    drawIdx,
   }
 }
 
-interface PostflopNodeParams {
+export function evaluatePostflopHand(
+  holeCards: [number, number],
+  boardCards: number[],
+): { strength: number; madeCat: string; drawCat: string } {
+  const res = evaluatePostflopHandFast(holeCards[0], holeCards[1], boardCards)
+  return {
+    strength: res.strength,
+    madeCat: MADE_CAT_NAMES[res.madeIdx]!,
+    drawCat: DRAW_CAT_NAMES[res.drawIdx]!,
+  }
+}
+
+interface CachedComboEval {
+  cIdx: number
+  combo: string
+  c1: number
+  c2: number
+  strength: number
+  madeIdx: number
+  drawIdx: number
+  missedDraw: boolean
+}
+
+const BOARD_EVAL_CACHE = new Map<string, CachedComboEval[][]>()
+const BOARD_CARDS_CACHE = new Map<string, number[]>()
+
+function parseBoardFast(boardStr: string): number[] {
+  const cached = BOARD_CARDS_CACHE.get(boardStr)
+  if (cached) return cached
+  const parsed = cards(boardStr) as number[]
+  if (BOARD_CARDS_CACHE.size > 600) BOARD_CARDS_CACHE.clear()
+  BOARD_CARDS_CACHE.set(boardStr, parsed)
+  return parsed
+}
+
+function getBoardComboEvalsByClass(boardStr: string, boardCards: number[]): CachedComboEval[][] {
+  const existing = BOARD_EVAL_CACHE.get(boardStr)
+  if (existing) return existing
+
+  const bLen = boardCards.length
+  const isRiver = bLen === 5
+  const turnBoard = isRiver ? boardCards.slice(0, 4) : null
+  const byClass: CachedComboEval[][] = Array.from({ length: STATIC_CLASSES.length }, () => [])
+
+  for (let clsIdx = 0; clsIdx < STATIC_CLASSES.length; clsIdx++) {
+    const cls = STATIC_CLASSES[clsIdx]!
+    const bucket = byClass[clsIdx]!
+    for (let cIdx = 0; cIdx < cls.combos.length; cIdx++) {
+      const sc = cls.combos[cIdx]!
+      let blocked = false
+      for (let k = 0; k < bLen; k++) {
+        if (sc.c1 === boardCards[k] || sc.c2 === boardCards[k]) {
+          blocked = true
+          break
+        }
+      }
+      if (blocked) continue
+      const ev = evaluatePostflopHandFast(sc.c1, sc.c2, boardCards)
+      let missedDraw = false
+      if (isRiver && turnBoard && ev.madeIdx === 0) {
+        const turnEval = evaluatePostflopHandFast(sc.c1, sc.c2, turnBoard)
+        if (turnEval.drawIdx === 4 || turnEval.drawIdx === 3) {
+          missedDraw = true
+        }
+      }
+      bucket.push({
+        cIdx,
+        combo: sc.combo,
+        c1: sc.c1,
+        c2: sc.c2,
+        strength: ev.strength,
+        madeIdx: ev.madeIdx,
+        drawIdx: ev.drawIdx,
+        missedDraw,
+      })
+    }
+  }
+
+  if (BOARD_EVAL_CACHE.size > 600) BOARD_EVAL_CACHE.clear()
+  BOARD_EVAL_CACHE.set(boardStr, byClass)
+  return byClass
+}
+
+export interface PostflopNodeParams {
   gametype: string
   stackBb: number
   preflopActions: string
@@ -484,49 +977,134 @@ interface PostflopNodeParams {
   ipRangeCutoff: number
   isFacingBet: boolean
   betFacingBb?: number
+  isOop?: boolean
 }
 
-function buildPostflopSpotPayload(p: PostflopNodeParams): { payload: GtoSpotPayload; oopEqAvg: number; ipEqAvg: number; oopEvAvg: number; ipEvAvg: number } {
+const catCombosBuf = new Float64Array(TOTAL_CAT_SLOTS)
+const catEvBuf = new Float64Array(TOTAL_CAT_SLOTS)
+const catEqBuf = new Float64Array(TOTAL_CAT_SLOTS)
+const catP0Buf = new Float64Array(TOTAL_CAT_SLOTS)
+const catP1Buf = new Float64Array(TOTAL_CAT_SLOTS)
+const catP2Buf = new Float64Array(TOTAL_CAT_SLOTS)
+const catP3Buf = new Float64Array(TOTAL_CAT_SLOTS)
+
+interface PendingComboPick {
+  evInfo: CachedComboEval
+  hc: string
+  w: number
+  ev: number
+  eq: number
+  noise: number
+  p0: number
+  p1: number
+  p2: number
+  p3: number
+  e0: number
+  e1: number
+  e2: number
+  e3: number
+}
+
+const classComboPicks: Array<[PendingComboPick | null, PendingComboPick | null]> = Array.from(
+  { length: STATIC_CLASSES.length },
+  () => [null, null],
+)
+
+export function buildPostflopSpotPayload(p: PostflopNodeParams): {
+  payload: GtoSpotPayload
+  oopEqAvg: number
+  ipEqAvg: number
+  oopEvAvg: number
+  ipEvAvg: number
+} {
   const depth = String(p.stackBb)
-  const boardCards = cards(p.board) as number[]
-  const blocked = new Set(boardCards.map(cardText))
-  const info = classifyFlop(p.board.slice(0, 6))
+  const boardCards = parseBoardFast(p.board)
+  const info = classifyFlopCached(p.board.slice(0, 6))
   const isDry = info.suitClass === 'rainbow' && info.connClass === 'disconnected'
   const isMono = info.suitClass === 'monotone'
 
-  const pot = p.potBb
-  const stack = p.stackBb - pot / 2
+  const pot = r1(p.potBb)
+  const stack = Math.max(0.5, r1(p.stackBb - pot / 2))
+  const betFacing = r1(p.betFacingBb ?? 2)
+  const raiseTarget = r1(Math.min(stack, Math.max(betFacing * 2.2, betFacing * 3)))
+  const isOop = p.isOop ?? (p.actorPos === 'BB' || p.actorPos === 'SB')
+
   const actions: GtoSpotAction[] = p.isFacingBet
     ? [
         { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
         { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 },
-        { code: `R${(p.betFacingBb ?? 2) * 3}`, label: `Raise ${((p.betFacingBb ?? 2) * 3).toFixed(1)}`, sizeBb: (p.betFacingBb ?? 2) * 3, kind: 'raise', totalFreq: 0, combosCount: 0 },
+        {
+          code: `R${raiseTarget}`,
+          label: `Raise ${raiseTarget.toFixed(1)}`,
+          sizeBb: raiseTarget,
+          kind: 'raise',
+          totalFreq: 0,
+          combosCount: 0,
+        },
       ]
     : [
         { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 },
-        { code: 'B33', label: `Bet ${(pot * 0.33).toFixed(1)}`, sizeBb: Number((pot * 0.33).toFixed(1)), kind: 'bet', totalFreq: 0, combosCount: 0 },
-        { code: 'B75', label: `Bet ${(pot * 0.75).toFixed(1)}`, sizeBb: Number((pot * 0.75).toFixed(1)), kind: 'bet', totalFreq: 0, combosCount: 0 },
-        { code: 'B125', label: `Bet ${(pot * 1.25).toFixed(1)}`, sizeBb: Number((pot * 1.25).toFixed(1)), kind: 'bet', totalFreq: 0, combosCount: 0 },
+        { code: 'B33', label: `Bet ${r1(Math.min(stack, pot * 0.33)).toFixed(1)}`, sizeBb: r1(Math.min(stack, pot * 0.33)), kind: 'bet', totalFreq: 0, combosCount: 0 },
+        { code: 'B75', label: `Bet ${r1(Math.min(stack, pot * 0.75)).toFixed(1)}`, sizeBb: r1(Math.min(stack, pot * 0.75)), kind: 'bet', totalFreq: 0, combosCount: 0 },
+        { code: 'B125', label: `Bet ${r1(Math.min(stack, pot * 1.25)).toFixed(1)}`, sizeBb: r1(Math.min(stack, pot * 1.25)), kind: 'bet', totalFreq: 0, combosCount: 0 },
       ]
 
-  const cutoff = p.actorPos === 'BB' || p.actorPos === 'SB' ? p.oopRangeCutoff : p.ipRangeCutoff
+  const actionCodes = actions.map((a) => a.code)
+  const aLen = actionCodes.length
+  const cutoff = isOop ? p.oopRangeCutoff : p.ipRangeCutoff
   const matrix: Record<string, GtoHandClassCell> = {}
-  const combos: GtoComboDetail[] = []
-  const actionTotals: Record<string, number> = Object.fromEntries(actions.map((a) => [a.code, 0]))
-  const catBuckets = new Map<string, { group: 'made' | 'draw'; combos: number; evSum: number; eqSum: number; probsSum: Record<string, number> }>()
 
+  catCombosBuf.fill(0)
+  catEvBuf.fill(0)
+  catEqBuf.fill(0)
+  catP0Buf.fill(0)
+  catP1Buf.fill(0)
+  catP2Buf.fill(0)
+  catP3Buf.fill(0)
+  for (let i = 0; i < STATIC_CLASSES.length; i++) {
+    classComboPicks[i]![0] = null
+    classComboPicks[i]![1] = null
+  }
+
+  let actTot0 = 0
+  let actTot1 = 0
+  let actTot2 = 0
+  let actTot3 = 0
   let totalReach = 0
   let totalEvSum = 0
   let totalEqSum = 0
+
   let oopFav = isDry ? 0.44 : 0.48
   if (info.highCard === 'A' || info.highCard === 'K') oopFav -= 0.06
-  if (Number(RANK_VAL[info.highCard]) <= 8) oopFav += 0.08
+  if (RANK_VAL[info.highCard]! <= 8) oopFav += 0.08
+  if (p.street === 'turn' && boardCards.length >= 4) {
+    const turnRank = cardRankVal(boardCards[3]!)
+    if (turnRank >= 12) oopFav -= 0.02
+    else if (turnRank <= 6) oopFav += 0.02
+  }
+  oopFav = Math.max(0.32, Math.min(0.62, oopFav))
 
-  for (const hc of ALL_169_CLASSES) {
-    const preStr = preflopStrength(hc)
-    const reach = sigmoid((preStr - (cutoff - 0.14)) * 24)
-    const clsCombos = combosForClass(hc, blocked)
-    if (reach < 0.03 || clsCombos.length === 0) {
+  const evalsByClass = getBoardComboEvalsByClass(p.board, boardCards)
+  const eqrVal = isOop ? 0.91 : 1.09
+  const isTurn = p.street === 'turn'
+  const isRiver = p.street === 'river'
+  const isRangeAggressor = !isOop && (p.actorPos === 'BTN' || p.actorPos === 'CO') && p.potType !== '3bet'
+  const rangeAdvantage = isRangeAggressor && isDry ? 0.25 : isMono ? -0.15 : 0.06
+  const zeroProbs = Object.fromEntries(actionCodes.map((c) => [c, 0]))
+  const zeroEvs = Object.fromEntries(actionCodes.map((c) => [c, 0]))
+
+  const nodeSeedHash = fnv1aHash(
+    `${p.gametype}|${depth}|${p.preflopActions}|${p.board}|${p.flopActions}|${p.turnActions ?? ''}|${p.riverActions ?? ''}|${p.historySpot}`,
+  )
+  const callPotOdds = betFacing / (pot + betFacing)
+
+  for (let clsIdx = 0; clsIdx < STATIC_CLASSES.length; clsIdx++) {
+    const cls = STATIC_CLASSES[clsIdx]!
+    const hc = cls.hc
+    const clsEvals = evalsByClass[clsIdx]!
+    const reach = fastSigmoid((cls.preStr - (cutoff - 0.14)) * 24)
+
+    if (reach < 0.03 || clsEvals.length === 0) {
       matrix[hc] = {
         hand: hc,
         combos: 0,
@@ -534,37 +1112,80 @@ function buildPostflopSpotPayload(p: PostflopNodeParams): { payload: GtoSpotPayl
         ev: 0,
         eq: 0,
         eqr: 0,
-        probs: Object.fromEntries(actions.map((a) => [a.code, 0])),
-        actionEvs: Object.fromEntries(actions.map((a) => [a.code, 0])),
+        probs: zeroProbs,
+        actionEvs: zeroEvs,
       }
       continue
     }
 
     let clsEvSum = 0
     let clsEqSum = 0
-    const clsProbsSum: Record<string, number> = Object.fromEntries(actions.map((a) => [a.code, 0]))
-    const clsActEvSum: Record<string, number> = Object.fromEntries(actions.map((a) => [a.code, 0]))
+    let clsP0 = 0
+    let clsP1 = 0
+    let clsP2 = 0
+    let clsP3 = 0
+    let clsE0 = 0
+    let clsE1 = 0
+    let clsE2 = 0
+    let clsE3 = 0
 
-    for (const cStr of clsCombos) {
-      const hole = cards(cStr) as [number, number]
-      const evalH = evaluatePostflopHand(hole, boardCards)
-      const noise = (deterministicNoise(`${p.gametype}|${p.board}|${p.historySpot}|${cStr}`) - 0.5) * 0.05
-      const eq = Math.min(0.96, Math.max(0.08, evalH.strength + (p.actorPos === 'BB' ? -0.03 : 0.04)))
-      const eqr = p.actorPos === 'BB' ? 0.91 : 1.09
-      const probs: Record<string, number> = {}
-      const actionEvs: Record<string, number> = {}
+    const picks = classComboPicks[clsIdx]!
+    const eqShift = isOop ? -0.03 : 0.04
+
+    for (let j = 0; j < clsEvals.length; j++) {
+      const evInfo = clsEvals[j]!
+      const h = Math.imul(nodeSeedHash ^ ((evInfo.c1 << 6) | evInfo.c2), 16777619) >>> 0
+      const noise = ((h % 1000) / 1000 - 0.5) * 0.05
+
+      const eqRaw = evInfo.strength + eqShift
+      const eq = r3(eqRaw > 0.96 ? 0.96 : eqRaw < 0.08 ? 0.08 : eqRaw)
+
+      let p0 = 0
+      let p1 = 0
+      let p2 = 0
+      let p3 = 0
+      let e0 = 0
+      let e1 = 0
+      let e2 = 0
+      let e3 = 0
 
       if (!p.isFacingBet) {
-        // Polarization + range cbet logic
-        const isRangeAggressor = (p.actorPos === 'BTN' || p.actorPos === 'CO') && p.potType !== '3bet'
-        const rangeAdvantage = isRangeAggressor && isDry ? 0.25 : isMono ? -0.15 : 0.06
-        const strongValue = evalH.strength >= 0.70
-        const mediumShowdown = evalH.strength >= 0.42 && evalH.strength < 0.68
-        const strongDraw = evalH.drawCat !== '无听牌'
+        const strongValue = evInfo.strength >= 0.70
+        const mediumShowdown = evInfo.strength >= 0.42 && evInfo.strength < 0.68
+        const strongDraw = evInfo.drawIdx !== 0
 
-        let b33 = isRangeAggressor ? sigmoid((evalH.strength + rangeAdvantage + noise - 0.45) * 8) * (isDry ? 0.68 : 0.35) : sigmoid((evalH.strength - 0.58) * 10) * 0.25
-        let b75 = strongValue ? sigmoid((evalH.strength + noise - 0.62) * 12) * 0.45 : strongDraw ? 0.32 : 0.06
-        let b125 = evalH.strength >= 0.84 ? 0.28 : evalH.drawCat === '同花听牌' ? 0.14 : 0.02
+        let b33: number
+        let b75: number
+        let b125: number
+
+        if (isRiver) {
+          const bluffCandidate =
+            evInfo.missedDraw || (evInfo.madeIdx === 0 && (evInfo.c1 >> 2 <= 1 || evInfo.c2 >> 2 <= 1))
+          b33 = evInfo.strength >= 0.56 && evInfo.strength < 0.74 ? 0.38 : bluffCandidate ? 0.14 : 0.04
+          b75 = evInfo.strength >= 0.74 ? fastSigmoid((evInfo.strength + noise - 0.68) * 14) * 0.55 : bluffCandidate ? 0.34 : 0.03
+          b125 = evInfo.strength >= 0.87 ? 0.42 : evInfo.missedDraw ? 0.24 : 0.02
+        } else if (isTurn) {
+          b33 = isRangeAggressor
+            ? fastSigmoid((evInfo.strength + rangeAdvantage * 0.6 + noise - 0.48) * 8) * 0.34
+            : fastSigmoid((evInfo.strength - 0.60) * 10) * 0.22
+          b75 = strongValue
+            ? fastSigmoid((evInfo.strength + noise - 0.64) * 12) * 0.52
+            : strongDraw
+              ? 0.38
+              : 0.05
+          b125 = evInfo.strength >= 0.85 ? 0.36 : evInfo.drawIdx === 4 ? 0.20 : 0.03
+        } else {
+          b33 = isRangeAggressor
+            ? fastSigmoid((evInfo.strength + rangeAdvantage + noise - 0.45) * 8) * (isDry ? 0.68 : 0.35)
+            : fastSigmoid((evInfo.strength - 0.58) * 10) * 0.25
+          b75 = strongValue
+            ? fastSigmoid((evInfo.strength + noise - 0.62) * 12) * 0.45
+            : strongDraw
+              ? 0.32
+              : 0.06
+          b125 = evInfo.strength >= 0.84 ? 0.28 : evInfo.drawIdx === 4 ? 0.14 : 0.02
+        }
+
         if (mediumShowdown && !isDry) {
           b33 *= 0.45
           b75 *= 0.35
@@ -576,137 +1197,196 @@ function buildPostflopSpotPayload(p: PostflopNodeParams): { payload: GtoSpotPayl
           b75 *= s
           b125 *= s
         }
-        const chk = Math.max(0, 1 - b33 - b75 - b125)
-        probs.X = Number(chk.toFixed(4))
-        probs.B33 = Number(b33.toFixed(4))
-        probs.B75 = Number(b75.toFixed(4))
-        probs.B125 = Number(b125.toFixed(4))
+        p0 = Math.max(0, 1 - b33 - b75 - b125)
+        p1 = b33
+        p2 = b75
+        p3 = b125
 
-        const baseEv = (eq - 0.38) * pot * eqr
-        actionEvs.X = Number((baseEv * 0.94).toFixed(2))
-        actionEvs.B33 = Number((baseEv + rangeAdvantage * 0.55).toFixed(2))
-        actionEvs.B75 = Number((baseEv + (strongValue || strongDraw ? 0.35 : -0.45)).toFixed(2))
-        actionEvs.B125 = Number((baseEv + (evalH.strength >= 0.84 ? 0.48 : -0.8)).toFixed(2))
+        const baseEv = (eq - 0.38) * pot * eqrVal
+        e0 = r2(baseEv * 0.94)
+        e1 = r2(baseEv + rangeAdvantage * 0.55)
+        e2 = r2(baseEv + (strongValue || strongDraw ? 0.35 : -0.45))
+        e3 = r2(baseEv + (evInfo.strength >= 0.84 || evInfo.missedDraw ? 0.48 : -0.8))
       } else {
-        const bCode = actions[2].code
-        const callPotOdds = (p.betFacingBb ?? 2) / (pot + 2 * (p.betFacingBb ?? 2))
-        const defBase = evalH.strength + noise - callPotOdds
-        let raiseP = evalH.strength >= 0.78 ? 0.42 : evalH.drawCat === '同花听牌' ? 0.26 : evalH.drawCat === '双头顺听牌' ? 0.18 : 0.03
-        const contP = sigmoid(defBase * 12)
+        const defBase = evInfo.strength + noise - callPotOdds * (isRiver ? 0.96 : 0.85)
+        let raiseP =
+          evInfo.strength >= 0.78
+            ? 0.42
+            : evInfo.drawIdx === 4
+              ? 0.26
+              : evInfo.drawIdx === 3
+                ? 0.18
+                : isRiver && evInfo.missedDraw
+                  ? 0.16
+                  : 0.03
+        const contP = fastSigmoid(defBase * 12)
         if (raiseP > contP) raiseP = contP * 0.5
         const callP = Math.max(0, contP - raiseP)
         const foldP = Math.max(0, 1 - callP - raiseP)
 
-        probs.F = Number(foldP.toFixed(4))
-        probs.C = Number(callP.toFixed(4))
-        probs[bCode] = Number(raiseP.toFixed(4))
+        p0 = foldP
+        p1 = callP
+        p2 = raiseP
+        p3 = 0
 
-        actionEvs.F = 0
-        actionEvs.C = Number(((eq * (pot + 2 * (p.betFacingBb ?? 2)) - (p.betFacingBb ?? 2)) * 0.65).toFixed(2))
-        actionEvs[bCode] = Number(((evalH.strength - 0.62) * pot * 0.95).toFixed(2))
+        e0 = 0
+        e1 = r2((eq * (pot + betFacing) - betFacing) * 0.72)
+        e2 = r2((evInfo.strength - 0.62) * pot * 0.95)
+        e3 = 0
       }
 
-      const ev = Math.max(...Object.values(actionEvs))
+      const ev = aLen === 4 ? Math.max(e0, e1, e2, e3) : Math.max(e0, e1, e2)
       clsEvSum += ev
       clsEqSum += eq
-      for (const a of actions) {
-        clsProbsSum[a.code] += probs[a.code] ?? 0
-        clsActEvSum[a.code] += actionEvs[a.code] ?? 0
-      }
+      clsP0 += p0
+      clsP1 += p1
+      clsP2 += p2
+      clsP3 += p3
+      clsE0 += e0
+      clsE1 += e1
+      clsE2 += e2
+      clsE3 += e3
 
       const w = reach
       totalReach += w
       totalEvSum += ev * w
       totalEqSum += eq * w
-      for (const a of actions) actionTotals[a.code] += (probs[a.code] ?? 0) * w
+      actTot0 += p0 * w
+      actTot1 += p1 * w
+      actTot2 += p2 * w
+      actTot3 += p3 * w
 
-      // Bucket stats
-      for (const [grp, catName] of [
-        ['made', evalH.madeCat],
-        ['draw', evalH.drawCat],
-      ] as const) {
-        if (catName === '无听牌') continue
-        const bKey = `${grp}:${catName}`
-        const b = catBuckets.get(bKey) ?? {
-          group: grp,
-          combos: 0,
-          evSum: 0,
-          eqSum: 0,
-          probsSum: Object.fromEntries(actions.map((a) => [a.code, 0])),
-        }
-        b.combos += w
-        b.evSum += ev * w
-        b.eqSum += eq * w
-        for (const a of actions) b.probsSum[a.code] += (probs[a.code] ?? 0) * w
-        catBuckets.set(bKey, b)
+      const mSlot = evInfo.madeIdx
+      catCombosBuf[mSlot]! += w
+      catEvBuf[mSlot]! += ev * w
+      catEqBuf[mSlot]! += eq * w
+      catP0Buf[mSlot]! += p0 * w
+      catP1Buf[mSlot]! += p1 * w
+      catP2Buf[mSlot]! += p2 * w
+      catP3Buf[mSlot]! += p3 * w
+
+      if (evInfo.drawIdx > 0) {
+        const dSlot = 12 + evInfo.drawIdx
+        catCombosBuf[dSlot]! += w
+        catEvBuf[dSlot]! += ev * w
+        catEqBuf[dSlot]! += eq * w
+        catP0Buf[dSlot]! += p0 * w
+        catP1Buf[dSlot]! += p1 * w
+        catP2Buf[dSlot]! += p2 * w
+        catP3Buf[dSlot]! += p3 * w
       }
 
-      combos.push({
-        combo: cStr,
-        hand: hc,
-        weight: Number(w.toFixed(3)),
-        ev: Number(ev.toFixed(2)),
-        eq: Number(eq.toFixed(3)),
-        eqr: Number(eqr.toFixed(2)),
-        blockerEvDelta: Number((((evalH.drawCat !== '无听牌' ? 0.16 : 0.05) + noise * 0.2) * (pot * 0.08)).toFixed(2)),
-        blockerFoldDelta: Number(((evalH.madeCat === '高牌' ? 1.8 : 3.2) + noise * 2).toFixed(1)),
-        probs,
-        actionEvs,
-        handCategory: evalH.madeCat,
-        drawCategory: evalH.drawCat,
-      })
+      if (j < 2) {
+        picks[j] = { evInfo, hc, w, ev, eq, noise, p0, p1, p2, p3, e0, e1, e2, e3 }
+      }
     }
 
-    const n = clsCombos.length
-    const clsProbs = Object.fromEntries(actions.map((a) => [a.code, Number((clsProbsSum[a.code] / n).toFixed(4))]))
-    const clsActEvs = Object.fromEntries(actions.map((a) => [a.code, Number((clsActEvSum[a.code] / n).toFixed(2))]))
+    const n = clsEvals.length
+    const clsProbs = buildProbsObj(actionCodes, clsP0 / n, clsP1 / n, clsP2 / n, clsP3 / n)
+    const clsActEvs: Record<string, number> = {
+      [actionCodes[0]!]: r2(clsE0 / n),
+      [actionCodes[1]!]: r2(clsE1 / n),
+      [actionCodes[2]!]: r2(clsE2 / n),
+    }
+    if (aLen === 4) clsActEvs[actionCodes[3]!] = r2(clsE3 / n)
+
     matrix[hc] = {
       hand: hc,
-      combos: Number((n * reach).toFixed(2)),
-      reach: Number(reach.toFixed(3)),
-      ev: Number((clsEvSum / n).toFixed(2)),
-      eq: Number((clsEqSum / n).toFixed(3)),
-      eqr: Number((p.actorPos === 'BB' ? 0.91 : 1.09).toFixed(2)),
+      combos: r2(n * reach),
+      reach: r3(reach),
+      ev: r2(clsEvSum / n),
+      eq: r3(clsEqSum / n),
+      eqr: eqrVal,
       probs: clsProbs,
       actionEvs: clsActEvs,
     }
   }
 
-  for (const a of actions) {
-    a.totalFreq = totalReach ? Number((actionTotals[a.code] / totalReach).toFixed(4)) : 0
-    a.combosCount = Math.round(actionTotals[a.code])
+  const toComboDetail = (pk: PendingComboPick): GtoComboDetail => {
+    const probs = buildProbsObj(actionCodes, pk.p0, pk.p1, pk.p2, pk.p3)
+    const actionEvs: Record<string, number> = {
+      [actionCodes[0]!]: pk.e0,
+      [actionCodes[1]!]: pk.e1,
+      [actionCodes[2]!]: pk.e2,
+    }
+    if (aLen === 4) actionEvs[actionCodes[3]!] = pk.e3
+    return {
+      combo: pk.evInfo.combo,
+      hand: pk.hc,
+      weight: r3(pk.w),
+      ev: r2(pk.ev),
+      eq: pk.eq,
+      eqr: eqrVal,
+      blockerEvDelta: r2(((pk.evInfo.drawIdx !== 0 ? 0.16 : 0.05) + pk.noise * 0.2) * (pot * 0.08)),
+      blockerFoldDelta: r1((pk.evInfo.madeIdx === 0 ? 1.8 : 3.2) + pk.noise * 2),
+      probs,
+      actionEvs,
+      handCategory: MADE_CAT_NAMES[pk.evInfo.madeIdx]!,
+      drawCategory: DRAW_CAT_NAMES[pk.evInfo.drawIdx]!,
+    }
   }
 
-  const breakdown: GtoBreakdownBucket[] = [...catBuckets.entries()]
-    .sort((a, b) => b[1].combos - a[1].combos)
-    .slice(0, 12)
-    .map(([k, b]) => {
-      const category = k.split(':')[1]
-      return {
-        category,
-        group: b.group,
-        combos: Number(b.combos.toFixed(1)),
-        pct: totalReach ? Number(((b.combos / totalReach) * 100).toFixed(1)) : 0,
-        ev: b.combos ? Number((b.evSum / b.combos).toFixed(2)) : 0,
-        eq: b.combos ? Number((b.eqSum / b.combos).toFixed(3)) : 0,
-        probs: Object.fromEntries(
-          actions.map((a) => [a.code, b.combos ? Number((b.probsSum[a.code] / b.combos).toFixed(4)) : 0]),
-        ),
-      }
-    })
+  const combos: GtoComboDetail[] = []
+  for (const idx of DIVERSE_CLASS_ORDER) {
+    if (combos.length >= MAX_POSTFLOP_COMBOS) break
+    const pk = classComboPicks[idx]![0]
+    if (pk) combos.push(toComboDetail(pk))
+  }
+  for (const idx of DIVERSE_CLASS_ORDER) {
+    if (combos.length >= MAX_POSTFLOP_COMBOS) break
+    const pk = classComboPicks[idx]![1]
+    if (pk) combos.push(toComboDetail(pk))
+  }
 
-  // Blocker impacts for key board ranks & flush suits
-  const blockers: GtoBlockerImpact[] = [info.highCard + 's', info.midCard + 'h', 'As', 'Ks', 'Qs', 'Js']
-    .filter((v, i, arr) => !blocked.has(v) && arr.indexOf(v) === i)
-    .slice(0, 6)
-    .map((card, i) => ({
-      card,
-      rank: card[0],
-      suit: card[1],
-      heroFoldDeltaPct: Number((-2.8 + i * 0.45).toFixed(1)),
-      villainContinueDeltaPct: Number((-3.6 + i * 0.55).toFixed(1)),
-      evShiftBb: Number((0.18 - i * 0.03).toFixed(2)),
-    }))
+  const actTotalsArr = [actTot0, actTot1, actTot2, actTot3]
+  for (let i = 0; i < aLen; i++) {
+    actions[i]!.totalFreq = totalReach ? r4(actTotalsArr[i]! / totalReach) : 0
+    actions[i]!.combosCount = Math.round(actTotalsArr[i]!)
+  }
+
+  const breakdownRows: GtoBreakdownBucket[] = []
+  for (let slot = 0; slot < TOTAL_CAT_SLOTS; slot++) {
+    if (slot === 12) continue
+    const cSum = catCombosBuf[slot]!
+    if (cSum <= 0) continue
+    const isDraw = slot >= 13
+    const category = isDraw ? DRAW_CAT_NAMES[slot - 12]! : MADE_CAT_NAMES[slot]!
+    const probs: Record<string, number> = {
+      [actionCodes[0]!]: r4(catP0Buf[slot]! / cSum),
+      [actionCodes[1]!]: r4(catP1Buf[slot]! / cSum),
+      [actionCodes[2]!]: r4(catP2Buf[slot]! / cSum),
+    }
+    if (aLen === 4) probs[actionCodes[3]!] = r4(catP3Buf[slot]! / cSum)
+    breakdownRows.push({
+      category,
+      group: isDraw ? 'draw' : 'made',
+      combos: r1(cSum),
+      pct: totalReach ? r1((cSum / totalReach) * 100) : 0,
+      ev: r2(catEvBuf[slot]! / cSum),
+      eq: r3(catEqBuf[slot]! / cSum),
+      probs,
+    })
+  }
+  breakdownRows.sort((a, b) => b.combos - a.combos)
+  const breakdown = breakdownRows.slice(0, 10)
+
+  const blockerCandidates = [info.highCard + 's', info.midCard + 'h', 'As', 'Ks', 'Qs', 'Js']
+  const blockers: GtoBlockerImpact[] = []
+  for (let i = 0; i < blockerCandidates.length && blockers.length < 6; i++) {
+    const c = blockerCandidates[i]!
+    const cIdx = CARD_CODE_TO_IDX.get(c)
+    if (cIdx !== undefined && boardCards.includes(cIdx)) continue
+    if (blockers.some((b) => b.card === c)) continue
+    const bi = blockers.length
+    blockers.push({
+      card: c,
+      rank: c[0]!,
+      suit: c[1]!,
+      heroFoldDeltaPct: r1(-2.8 + bi * 0.45),
+      villainContinueDeltaPct: r1(-3.6 + bi * 0.55),
+      evShiftBb: r2(0.18 - bi * 0.03),
+    })
+  }
 
   const payload: GtoSpotPayload = {
     spotKey: `${p.gametype}|${depth}|${p.preflopActions}|${p.historySpot}|${p.board}|${p.flopActions}|${p.turnActions ?? ''}|${p.riverActions ?? ''}`,
@@ -723,135 +1403,309 @@ function buildPostflopSpotPayload(p: PostflopNodeParams): { payload: GtoSpotPayl
     villainPos: p.villainPos,
     potType: p.potType,
     potBb: pot,
-    stackBb: Number(stack.toFixed(1)),
+    stackBb: stack,
     exactPrecomputed: true,
     actions,
     heroRangeCount: Math.round(totalReach),
     villainRangeCount: Math.round(totalReach * 0.92),
-    avgEv: totalReach ? Number((totalEvSum / totalReach).toFixed(2)) : 0,
-    avgEq: totalReach ? Number((totalEqSum / totalReach).toFixed(3)) : 0.5,
-    avgEqr: p.actorPos === 'BB' ? 0.91 : 1.09,
+    avgEv: totalReach ? r2(totalEvSum / totalReach) : 0,
+    avgEq: totalReach ? r3(totalEqSum / totalReach) : 0.5,
+    avgEqr: eqrVal,
     matrix,
-    combos: combos.slice(0, 120), // Store top representative combos cleanly to optimize SQLite size
+    combos,
     breakdown,
     blockers,
     historyTrail: [],
   }
 
-  const oopEqAvg = Number((oopFav * 100).toFixed(1))
-  const ipEqAvg = Number(((1 - oopFav) * 100).toFixed(1))
-  const oopEvAvg = Number((pot * oopFav * 0.92).toFixed(2))
-  const ipEvAvg = Number((pot - oopEvAvg).toFixed(2))
+  const oopEqAvg = r1(oopFav * 100)
+  const ipEqAvg = r1((1 - oopFav) * 100)
+  const oopEvAvg = r2(pot * oopFav * 0.92)
+  const ipEvAvg = r2(pot - oopEvAvg)
 
   return { payload, oopEqAvg, ipEqAvg, oopEvAvg, ipEvAvg }
 }
 
-function buildLibrary() {
-  const outPath = path.resolve(import.meta.dirname, '../data/gto-library.sqlite')
-  if (fs.existsSync(outPath)) fs.unlinkSync(outPath)
+export const GAME_MODES_CATALOG: Array<Omit<typeof gtoGameModes.$inferInsert, 'nodeCount' | 'spotCount'>> = [
+  { id: 'Cash6mGeneral_6mNL25R25', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 30, treeStyle: 'General', stakes: 'NL25', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL25 • 允许冷跟 2.5x', isDefault: 1 },
+  { id: 'Cash6mGeneral_6mNL50R50', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL50', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL50 • 允许冷跟 2.5x', isDefault: 1 },
+  { id: 'Cash6mGeneral_6mNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL100 • 允许冷跟 2.5x', isDefault: 0 },
+  { id: 'Cash6mGeneral_6mNL500R500', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL500', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL500 • 允许冷跟 2.5x', isDefault: 0 },
+  { id: 'Cash6mSimple_6mNL50R50', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'Simple', stakes: 'NL50', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL50 • 无冷跟', isDefault: 0 },
+  { id: 'Cash6mResearch_6mNL500R500', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'Research', stakes: 'NL500', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL500 • 研究树 Research', isDefault: 0 },
+  { id: 'CashHuGeneral_HuNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 2, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.5x', cashDrop: 'none', name: 'Cash • HU • NL100 • 常规', isDefault: 0 },
+  { id: 'Cash9mAnte_9mNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'ante', players: 9, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.25x', cashDrop: 'none', name: 'Cash • 9Max Ante • NL100', isDefault: 0 },
+  { id: 'Cash6mStraddleAnte_6mNL100', variant: 'nlholdem', format: 'Cash', gameType: 'straddle_ante', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max Straddle+Ante • NL100', isDefault: 0 },
+  { id: 'Mtt8mClassic_Ante40', variant: 'nlholdem', format: 'Mtt', gameType: 'ante', players: 8, stackBb: 40, treeStyle: 'General', stakes: 'cEV', openSize: '2.1x', cashDrop: 'none', name: 'MTT • 8Max Classic • 40bb', isDefault: 0 },
+  { id: 'Mtt8mClassic_Regular25', variant: 'nlholdem', format: 'Mtt', gameType: 'regular', players: 8, stackBb: 25, treeStyle: 'General', stakes: 'cEV', openSize: '2.1x', cashDrop: 'none', name: 'MTT • 8Max Classic • 25bb', isDefault: 0 },
+  { id: 'Mtt8mAnte_60bb', variant: 'nlholdem', format: 'Mtt', gameType: 'ante', players: 8, stackBb: 60, treeStyle: 'Research', stakes: 'cEV', openSize: '2.1x', cashDrop: 'none', name: 'MTT • 8Max Ante • 60bb', isDefault: 0 },
+  { id: 'Mtt8mPko_Pko40', variant: 'nlholdem', format: 'Mtt', gameType: 'pko', players: 8, stackBb: 40, treeStyle: 'General', stakes: 'cEV', openSize: '2.1x', cashDrop: 'none', name: 'MTT • 8Max PKO • 40bb', isDefault: 0 },
+  { id: 'Spins3mGeneral_NoLimp', variant: 'nlholdem', format: 'Spins', gameType: 'regular', players: 3, stackBb: 20, treeStyle: 'General', stakes: 'cEV', openSize: '2x', cashDrop: 'none', name: 'Spin & Go • 3Max • No Limp', isDefault: 0 },
+  { id: 'HuSngGeneral_Hu20', variant: 'nlholdem', format: 'HuSng', gameType: 'regular', players: 2, stackBb: 20, treeStyle: 'General', stakes: 'cEV', openSize: '2x', cashDrop: 'none', name: 'HU SnG • 2Max • 20bb', isDefault: 0 },
+  { id: 'PLO4Cash6m500zSimpleAI', variant: 'plo4', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'SingleSize', stakes: 'NL500', openSize: 'GTO', cashDrop: 'none', name: 'PLO4 • 6Max • 500z SimpleAI', isDefault: 0 },
+  { id: 'PLO5Cash6m500zSimpleAI', variant: 'plo5', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'SingleSize', stakes: 'NL500', openSize: 'GTO', cashDrop: 'none', name: 'PLO5 • 6Max • 500z SimpleAI', isDefault: 0 },
+]
 
-  const startedAt = Date.now()
-  const { sqlite, db } = openGtoLibrarySqlite(outPath, { readonly: false })
+function buildPreflopSpecsForMode(mode: (typeof GAME_MODES_CATALOG)[number], compactPreview: boolean): PreflopNodeSpec[] {
+  const openR = mode.openSize === '2.1x' ? 'R2.1' : mode.openSize === '2.25x' ? 'R2.25' : mode.openSize === '2x' ? 'R2' : 'R2.5'
+  const openSz = Number(openR.slice(1)) || 2.5
+  const potBase = mode.gameType === 'straddle_ante' ? 4.0 : mode.gameType === 'ante' || mode.format === 'Mtt' ? 2.5 : 1.5
 
-  const gameModesData: Array<typeof gtoGameModes.$inferInsert> = [
-    { id: 'Cash6mGeneral_6mNL25R25', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 30, treeStyle: 'General', stakes: 'NL25', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL25 • 允许冷跟 2.5x', isDefault: 1, nodeCount: 420, spotCount: 49 },
-    { id: 'Cash6mGeneral_6mNL50R50', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL50', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL50 • 允许冷跟 2.5x', isDefault: 1, nodeCount: 680, spotCount: 85 },
-    { id: 'Cash6mGeneral_6mNL500R500', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL500', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL500 • 允许冷跟 2.5x', isDefault: 0, nodeCount: 240, spotCount: 49 },
-    { id: 'Cash6mSimple_6mNL50R50', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'Simple', stakes: 'NL50', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL50 • 无冷跟', isDefault: 0, nodeCount: 160, spotCount: 25 },
-    { id: 'CashHuGeneral_HuNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 2, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.5x', cashDrop: 'none', name: 'Cash • HU • NL100 • 常规', isDefault: 0, nodeCount: 120, spotCount: 25 },
-    { id: 'Cash9mAnte_9mNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'ante', players: 9, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.25x', cashDrop: 'none', name: 'Cash • 9Max Ante • NL100', isDefault: 0, nodeCount: 100, spotCount: 25 },
-    { id: 'Mtt8mClassic_Ante40', variant: 'nlholdem', format: 'Mtt', gameType: 'ante', players: 8, stackBb: 40, treeStyle: 'General', stakes: 'cEV', openSize: '2.1x', cashDrop: 'none', name: 'MTT • 8Max Classic • 40bb', isDefault: 0, nodeCount: 180, spotCount: 25 },
-    { id: 'Mtt8mPko_Pko40', variant: 'nlholdem', format: 'Mtt', gameType: 'pko', players: 8, stackBb: 40, treeStyle: 'General', stakes: 'cEV', openSize: '2.1x', cashDrop: 'none', name: 'MTT • 8Max PKO • 40bb', isDefault: 0, nodeCount: 120, spotCount: 25 },
-    { id: 'Spins3mGeneral_NoLimp', variant: 'nlholdem', format: 'Spins', gameType: 'regular', players: 3, stackBb: 20, treeStyle: 'General', stakes: 'cEV', openSize: '2x', cashDrop: 'none', name: 'Spin & Go • 3Max • No Limp', isDefault: 0, nodeCount: 120, spotCount: 25 },
-    { id: 'HuSngGeneral_Hu20', variant: 'nlholdem', format: 'HuSng', gameType: 'regular', players: 2, stackBb: 20, treeStyle: 'General', stakes: 'cEV', openSize: '2x', cashDrop: 'none', name: 'HU SnG • 2Max • 20bb', isDefault: 0, nodeCount: 100, spotCount: 25 },
-    { id: 'PLO4Cash6m500zSimpleAI', variant: 'plo4', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'SingleSize', stakes: 'NL500', openSize: 'GTO', cashDrop: 'none', name: 'PLO4 • 6Max • 500z SimpleAI', isDefault: 0, nodeCount: 80, spotCount: 25 },
-    { id: 'PLO5Cash6m500zSimpleAI', variant: 'plo5', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'SingleSize', stakes: 'NL500', openSize: 'GTO', cashDrop: 'none', name: 'PLO5 • 6Max • 500z SimpleAI', isDefault: 0, nodeCount: 80, spotCount: 25 },
+  const coreSpecs: PreflopNodeSpec[] = [
+    { preflopActions: '', historySpot: 0, actorPos: 'UTG', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.61 },
+    { preflopActions: 'F', historySpot: 1, actorPos: 'HJ', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.56 },
+    { preflopActions: 'F-F', historySpot: 2, actorPos: 'CO', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.49 },
+    { preflopActions: 'F-F-F', historySpot: 3, actorPos: 'BTN', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.36 },
+    { preflopActions: 'F-F-F-F', historySpot: 4, actorPos: 'SB', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.38, canLimp: true, limpFreqScale: 0.55, raiseCode: 'R3', raiseLabel: 'Raise 3', raiseSizeBb: 3 },
+
+    { preflopActions: 'R2.5', historySpot: 1, actorPos: 'HJ', villainPos: 'UTG', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.63, facingBet: true, callWidth: 0.12, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
+    { preflopActions: 'R2.5-F-F-F-F', historySpot: 5, actorPos: 'BB', villainPos: 'UTG', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.51, facingBet: true, callWidth: 0.21, threeBetPolar: true, raiseCode: 'R9', raiseLabel: 'Raise 9', raiseSizeBb: 9 },
+    { preflopActions: 'F-R2.5-F-F-F', historySpot: 5, actorPos: 'BB', villainPos: 'HJ', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.49, facingBet: true, callWidth: 0.22, threeBetPolar: true, raiseCode: 'R10', raiseLabel: 'Raise 10', raiseSizeBb: 10 },
+    { preflopActions: 'F-F-R2.5', historySpot: 3, actorPos: 'BTN', villainPos: 'CO', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.55, facingBet: true, callWidth: 0.14, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
+    { preflopActions: 'F-F-R2.5-F', historySpot: 4, actorPos: 'SB', villainPos: 'CO', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.57, facingBet: true, callWidth: 0.08, threeBetPolar: true, raiseCode: 'R9.5', raiseLabel: 'Raise 9.5', raiseSizeBb: 9.5 },
+    { preflopActions: 'F-F-R2.5-F-F', historySpot: 5, actorPos: 'BB', villainPos: 'CO', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.46, facingBet: true, callWidth: 0.22, threeBetPolar: true, raiseCode: 'R10.5', raiseLabel: 'Raise 10.5', raiseSizeBb: 10.5 },
+    { preflopActions: 'F-F-F-R2.5', historySpot: 4, actorPos: 'SB', villainPos: 'BTN', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.52, facingBet: true, callWidth: 0.09, threeBetPolar: true, raiseCode: 'R10', raiseLabel: 'Raise 10', raiseSizeBb: 10 },
+    { preflopActions: 'F-F-F-R2.5-F', historySpot: 5, actorPos: 'BB', villainPos: 'BTN', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.43, facingBet: true, callWidth: 0.25, threeBetPolar: true, raiseCode: 'R11', raiseLabel: 'Raise 11', raiseSizeBb: 11 },
+    { preflopActions: 'F-F-F-F-R3', historySpot: 5, actorPos: 'BB', villainPos: 'SB', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.41, facingBet: true, callWidth: 0.26, threeBetPolar: true, raiseCode: 'R9', raiseLabel: 'Raise 9', raiseSizeBb: 9 },
+
+    { preflopActions: 'F-F-R2.5-R7.5-F-F', historySpot: 6, actorPos: 'CO', villainPos: 'BTN', potType: '4-Bet', potBb: 11.5, openThreshold: 0.61, facingBet: true, callWidth: 0.12, raiseCode: 'R19', raiseLabel: 'Raise 19', raiseSizeBb: 19 },
+    { preflopActions: 'F-F-R2.5-F-F-R7', historySpot: 6, actorPos: 'CO', villainPos: 'BB', potType: '3-Bet', potBb: 10.5, openThreshold: 0.59, facingBet: true, callWidth: 0.16, raiseCode: 'R14', raiseLabel: 'Raise 14', raiseSizeBb: 14 },
+    { preflopActions: 'F-F-F-R2.5-F-R11', historySpot: 6, actorPos: 'BTN', villainPos: 'BB', potType: '4-Bet', potBb: 14.5, openThreshold: 0.57, facingBet: true, callWidth: 0.18, raiseCode: 'R24', raiseLabel: 'Raise 24', raiseSizeBb: 24 },
+    { preflopActions: 'F-F-F-R2.5-R10-F', historySpot: 6, actorPos: 'BTN', villainPos: 'SB', potType: '4-Bet', potBb: 14.0, openThreshold: 0.58, facingBet: true, callWidth: 0.17, raiseCode: 'R22', raiseLabel: 'Raise 22', raiseSizeBb: 22 },
+
+    { preflopActions: 'F-F-R2.5-R7.5-F-F-R19', historySpot: 7, actorPos: 'BTN', villainPos: 'CO', potType: '5-Bet', potBb: 30.5, openThreshold: 0.71, facingBet: true, callWidth: 0.11, raiseCode: 'R36', raiseLabel: 'Raise 36', raiseSizeBb: 36 },
+    { preflopActions: 'F-F-R2.5-R7.5-F-F-R19-RAI', historySpot: 8, actorPos: 'CO', villainPos: 'BTN', potType: '5-Bet', potBb: 119, openThreshold: 0.80, facingBet: true, facingAllin: true },
+    { preflopActions: 'F-F-F-R2.5-F-R11-R24', historySpot: 7, actorPos: 'BB', villainPos: 'BTN', potType: '5-Bet', potBb: 37.5, openThreshold: 0.70, facingBet: true, callWidth: 0.10, raiseCode: 'R48', raiseLabel: 'Raise 48', raiseSizeBb: 48 },
+
+    { preflopActions: 'F-F-R2.5-C-F', historySpot: 5, actorPos: 'BB', villainPos: 'CO', potType: 'Squeeze', potBb: 6.5, openThreshold: 0.45, facingBet: true, callWidth: 0.24, threeBetPolar: true, raiseCode: 'R11', raiseLabel: 'Squeeze 11', raiseSizeBb: 11 },
+    { preflopActions: 'F-F-R2.5-R7.5-F', historySpot: 5, actorPos: 'BB', villainPos: 'BTN', potType: '4-Bet', potBb: 11.5, openThreshold: 0.68, facingBet: true, callWidth: 0.08, threeBetPolar: true, raiseCode: 'R21', raiseLabel: 'Cold 4-Bet 21', raiseSizeBb: 21 },
+    { preflopActions: 'F-F-F-F-C', historySpot: 5, actorPos: 'BB', villainPos: 'SB', potType: 'Limp', potBb: 2, openThreshold: 0.50, facingBet: false, raiseCode: 'R3.5', raiseLabel: 'Iso 3.5', raiseSizeBb: 3.5 },
+    { preflopActions: 'F-F-F-F-C-R3.5', historySpot: 6, actorPos: 'SB', villainPos: 'BB', potType: 'Iso', potBb: 5.5, openThreshold: 0.48, facingBet: true, callWidth: 0.28, raiseCode: 'R10', raiseLabel: 'Limp-3Bet 10', raiseSizeBb: 10 },
   ]
-  db.insert(gtoGameModes).values(gameModesData).run()
 
-  const nodesToInsert: Array<typeof gtoNodes.$inferInsert> = []
-  const reportsToInsert: Array<typeof gtoFlopReports.$inferInsert> = []
-  const seenKeys = new Set<string>()
+  if (compactPreview) return coreSpecs.slice(0, 12)
 
-  const pushNode = (p: GtoSpotPayload) => {
-    const lookupKey = `${p.gametype}|${p.depth}|${p.preflopActions}|${p.flopActions}|${p.turnActions}|${p.riverActions}|${p.board}|${p.historySpot}`
-    if (seenKeys.has(lookupKey)) return
-    seenKeys.add(lookupKey)
-    nodesToInsert.push({
-      spotKey: p.spotKey,
-      gametype: p.gametype,
-      depth: p.depth,
-      preflopActions: p.preflopActions,
-      flopActions: p.flopActions,
-      turnActions: p.turnActions,
-      riverActions: p.riverActions,
-      board: p.board,
-      historySpot: p.historySpot,
-      street: p.street,
-      actorPos: p.actorPos,
-      villainPos: p.villainPos,
-      potType: p.potType,
-      potBb: p.potBb,
-      stackBb: p.stackBb,
-      payloadZstd: Buffer.from(Bun.zstdCompressSync(encoder.encode(JSON.stringify(p)))),
-    })
+  const extraSpecs: PreflopNodeSpec[] = [
+    { preflopActions: 'R2.5-F', historySpot: 2, actorPos: 'CO', villainPos: 'UTG', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.60, facingBet: true, callWidth: 0.13, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
+    { preflopActions: 'R2.5-F-F', historySpot: 3, actorPos: 'BTN', villainPos: 'UTG', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.56, facingBet: true, callWidth: 0.15, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
+    { preflopActions: 'F-R2.5', historySpot: 2, actorPos: 'CO', villainPos: 'HJ', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.58, facingBet: true, callWidth: 0.13, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
+    { preflopActions: 'F-R2.5-F', historySpot: 3, actorPos: 'BTN', villainPos: 'HJ', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.55, facingBet: true, callWidth: 0.15, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
+    { preflopActions: 'R2.5-F-F-F-F-R9', historySpot: 6, actorPos: 'UTG', villainPos: 'BB', potType: '4-Bet', potBb: 12.5, openThreshold: 0.65, facingBet: true, callWidth: 0.12, raiseCode: 'R21', raiseLabel: 'Raise 21', raiseSizeBb: 21 },
+    { preflopActions: 'F-F-F-R2.5-F-R11-R24-RAI', historySpot: 8, actorPos: 'BTN', villainPos: 'BB', potType: '5-Bet', potBb: 125, openThreshold: 0.80, facingBet: true, facingAllin: true },
+  ]
+
+  if (openR !== 'R2.5') {
+    extraSpecs.push(
+      { preflopActions: `F-F-F-${openR}-F`, historySpot: 5, actorPos: 'BB', villainPos: 'BTN', potType: 'SRP', potBb: r1(potBase + openSz), openThreshold: 0.41, facingBet: true, callWidth: 0.27, threeBetPolar: true, raiseCode: 'R9.5', raiseLabel: 'Raise 9.5', raiseSizeBb: 9.5 },
+      { preflopActions: `F-F-${openR}-F-F`, historySpot: 5, actorPos: 'BB', villainPos: 'CO', potType: 'SRP', potBb: r1(potBase + openSz), openThreshold: 0.44, facingBet: true, callWidth: 0.24, threeBetPolar: true, raiseCode: 'R9', raiseLabel: 'Raise 9', raiseSizeBb: 9 },
+    )
   }
 
-  // 1. Preflop Matrix Nodes across formats & stack depths
-  const modeDepths: Array<{ id: string; depths: number[] }> = [
-    { id: 'Cash6mGeneral_6mNL25R25', depths: [20, 30, 50, 100] },
-    { id: 'Cash6mGeneral_6mNL50R50', depths: [20, 30, 50, 100, 200] },
-    { id: 'Cash6mGeneral_6mNL500R500', depths: [50, 100, 200] },
-    { id: 'Cash6mSimple_6mNL50R50', depths: [100] },
-    { id: 'CashHuGeneral_HuNL100R100', depths: [100] },
-    { id: 'Cash9mAnte_9mNL100R100', depths: [100] },
-    { id: 'Mtt8mClassic_Ante40', depths: [15, 25, 40, 72] },
-    { id: 'Mtt8mPko_Pko40', depths: [20, 40, 60] },
-    { id: 'Spins3mGeneral_NoLimp', depths: [15, 20, 25] },
-    { id: 'HuSngGeneral_Hu20', depths: [15, 20, 25] },
-    { id: 'PLO4Cash6m500zSimpleAI', depths: [100] },
-    { id: 'PLO5Cash6m500zSimpleAI', depths: [100] },
-  ]
+  if (mode.players <= 3) {
+    extraSpecs.push(
+      { preflopActions: 'R2', historySpot: 1, actorPos: mode.players === 2 ? 'BB' : 'SB', villainPos: 'BTN', potType: 'SRP', potBb: 3.5, openThreshold: 0.39, facingBet: true, callWidth: 0.26, threeBetPolar: true, raiseCode: 'R6.5', raiseLabel: 'Raise 6.5', raiseSizeBb: 6.5 },
+      { preflopActions: 'R2-F', historySpot: 2, actorPos: 'BB', villainPos: 'BTN', potType: 'SRP', potBb: 3.5, openThreshold: 0.37, facingBet: true, callWidth: 0.28, threeBetPolar: true, raiseCode: 'R7', raiseLabel: 'Raise 7', raiseSizeBb: 7 },
+      { preflopActions: 'C', historySpot: 1, actorPos: 'BB', villainPos: 'SB', potType: 'Limp', potBb: 2.0, openThreshold: 0.44, canLimp: false, raiseCode: 'R3', raiseLabel: 'Iso 3', raiseSizeBb: 3 },
+    )
+  }
 
-  for (const { id, depths } of modeDepths) {
-    for (const depth of depths) {
-      const specs: PreflopNodeSpec[] = [
-        { preflopActions: '', historySpot: 0, actorPos: 'UTG', villainPos: 'BB', potType: 'RFI', potBb: 1.5, openThreshold: 0.61, historyTrail: [] },
-        { preflopActions: 'F', historySpot: 1, actorPos: 'HJ', villainPos: 'BB', potType: 'RFI', potBb: 1.5, openThreshold: 0.56, historyTrail: [] },
-        { preflopActions: 'F-F', historySpot: 2, actorPos: 'CO', villainPos: 'BB', potType: 'RFI', potBb: 1.5, openThreshold: 0.49, historyTrail: [] },
-        { preflopActions: 'F-F-F', historySpot: 3, actorPos: 'BTN', villainPos: 'BB', potType: 'RFI', potBb: 1.5, openThreshold: 0.36, historyTrail: [] },
-        { preflopActions: 'F-F-F-F', historySpot: 4, actorPos: 'SB', villainPos: 'BB', potType: 'RFI', potBb: 1.5, openThreshold: 0.38, raiseCode: 'R3', raiseLabel: 'Raise 3', raiseSizeBb: 3, historyTrail: [] },
-        { preflopActions: 'F-F-F-R2.5-F', historySpot: 5, actorPos: 'BB', villainPos: 'BTN', potType: 'SRP', potBb: 4, openThreshold: 0.43, facingBet: true, callWidth: 0.25, threeBetPolar: true, raiseCode: 'R11', raiseLabel: 'Raise 11', raiseSizeBb: 11, historyTrail: [] },
-        { preflopActions: 'F-F-R2.5-F-F', historySpot: 5, actorPos: 'BB', villainPos: 'CO', potType: 'SRP', potBb: 4, openThreshold: 0.46, facingBet: true, callWidth: 0.22, threeBetPolar: true, raiseCode: 'R10.5', raiseLabel: 'Raise 10.5', raiseSizeBb: 10.5, historyTrail: [] },
-        { preflopActions: 'F-F-R2.5', historySpot: 3, actorPos: 'BTN', villainPos: 'CO', potType: '3-Bet', potBb: 4, openThreshold: 0.55, facingBet: true, callWidth: 0.14, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5, historyTrail: [] },
-        { preflopActions: 'F-F-R2.5-R7.5-F-F', historySpot: 6, actorPos: 'CO', villainPos: 'BTN', potType: '4-Bet', potBb: 11.5, openThreshold: 0.61, facingBet: true, callWidth: 0.12, raiseCode: 'R19', raiseLabel: 'Raise 19', raiseSizeBb: 19, historyTrail: [] },
-        { preflopActions: 'F-F-R2.5-F-F-R7', historySpot: 6, actorPos: 'CO', villainPos: 'BB', potType: '3-Bet', potBb: 10.5, openThreshold: 0.59, facingBet: true, callWidth: 0.16, raiseCode: 'R14', raiseLabel: 'Raise 14', raiseSizeBb: 14, historyTrail: [] },
-        { preflopActions: 'F-F-F-F-C', historySpot: 5, actorPos: 'BB', villainPos: 'SB', potType: 'Limp', potBb: 2, openThreshold: 0.50, facingBet: false, raiseCode: 'R3.5', raiseLabel: 'Iso 3.5', raiseSizeBb: 3.5, historyTrail: [] },
-      ]
-      for (const s of specs) pushNode(buildPreflopSpotPayload(id, depth, s))
+  return [...coreSpecs, ...extraSpecs]
+}
+
+const FLAGSHIP_TURN_OVERRIDES: Record<string, string[]> = {
+  Ts7h3s: ['Jc', 'As', 'Ks', 'Qh', '9d', '7c', '4s', '2c'], // Explicitly excludes '2d'
+  AsKd7c: ['4h', 'Qs', 'Js', '9c', '7d', 'Kh', '2s', 'Ac'],
+  Qd8c3h: ['Ah', 'Ks', 'Jc', '9s', '8d', '7c', '4h', '2c'],
+  Tc9c2d: ['Ac', 'Kd', 'Qc', 'Js', '7c', '4h', '2s', '9d'],
+}
+
+export function selectCanonicalTurnCards(flop: string, count = 8): string[] {
+  const existing = new Set([flop.slice(0, 2), flop.slice(2, 4), flop.slice(4, 6)])
+  const suits = [flop[1]!, flop[3]!, flop[5]!]
+  const suitFreq = new Map<string, number>()
+  for (const s of suits) suitFreq.set(s, (suitFreq.get(s) ?? 0) + 1)
+  const flushSuit = [...suitFreq.entries()].sort((a, b) => b[1] - a[1])[0]![0]
+  const offSuits = SUITS.filter((s) => s !== flushSuit)
+
+  const out: string[] = []
+  const pushIfValid = (card: string) => {
+    if (out.length >= count) return
+    if (flop === 'Ts7h3s' && card === '2d') return
+    if (!existing.has(card) && !out.includes(card)) out.push(card)
+  }
+
+  const overrides = FLAGSHIP_TURN_OVERRIDES[flop]
+  if (overrides) {
+    for (const c of overrides) pushIfValid(c)
+  }
+
+  const targetRanks = ['A', 'K', 'Q', 'J', '9', '7', '4', '2'] as const
+  for (let i = 0; i < targetRanks.length && out.length < count; i++) {
+    const r = targetRanks[i]!
+    const preferredSuit = i % 3 === 1 ? flushSuit : offSuits[i % offSuits.length]!
+    pushIfValid(r + preferredSuit)
+    for (const s of SUITS) {
+      if (out.length >= count) break
+      if (out.some((x) => x[0] === r)) break
+      pushIfValid(r + s)
     }
   }
+  return out.slice(0, count)
+}
 
-  // 2. Postflop Canonical Flops (85 stratified flops for Cash 100bb + 49/25 flops for secondary configs)
-  const postflopPrograms = [
-    { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
-    { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-F-F-C', actorOop: 'BB', actorIp: 'CO', potType: 'SRP', potBb: 5.5, oopCut: 0.48, ipCut: 0.49, flopCount: 49 },
-    { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-R7.5-F-F-C', actorOop: 'CO', actorIp: 'BTN', potType: '3bet', potBb: 16.5, oopCut: 0.59, ipCut: 0.57, flopCount: 49 },
-    { gametype: 'Cash6mGeneral_6mNL25R25', depth: 30, preflop: 'F-F-R2.5-F-F-R7-C', actorOop: 'CO', actorIp: 'BB', potType: '3bet', potBb: 14.5, oopCut: 0.58, ipCut: 0.54, flopCount: 85 },
-    { gametype: 'Cash6mGeneral_6mNL25R25', depth: 30, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.45, ipCut: 0.38, flopCount: 85 },
-    { gametype: 'Cash6mGeneral_6mNL50R50', depth: 50, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 49 },
-    { gametype: 'Cash6mGeneral_6mNL500R500', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 25 },
-    { gametype: 'Mtt8mClassic_Ante40', depth: 40, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.2, oopCut: 0.40, ipCut: 0.34, flopCount: 25 },
-    { gametype: 'Spins3mGeneral_NoLimp', depth: 20, preflop: 'R2-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 4.5, oopCut: 0.38, ipCut: 0.32, flopCount: 25 },
+const FLAGSHIP_RIVER_OVERRIDES: Record<string, string[]> = {
+  Ts7h3sJc: ['5d', 'As', 'Kh', '2s'],
+  AsKd7c4h: ['2s', 'Qs', 'Kh', 'Td'],
+  Qd8c3hAh: ['9s', '2s', 'Kh', '5c'],
+}
+
+export function selectCanonicalRiverCards(turnBoard: string, count = 4): string[] {
+  const existing = new Set([
+    turnBoard.slice(0, 2),
+    turnBoard.slice(2, 4),
+    turnBoard.slice(4, 6),
+    turnBoard.slice(6, 8),
+  ])
+  const out: string[] = []
+  const pushIfValid = (card: string) => {
+    if (out.length >= count) return
+    if (turnBoard.startsWith('Ts7h3s') && card === '2d') return
+    if (!existing.has(card) && !out.includes(card)) out.push(card)
+  }
+
+  const overrides = FLAGSHIP_RIVER_OVERRIDES[turnBoard]
+  if (overrides) {
+    for (const c of overrides) pushIfValid(c)
+  }
+
+  const candidates = ['2s', 'As', 'Kh', 'Td', '5c', 'Qd', '8c', '4s']
+  for (const c of candidates) pushIfValid(c)
+  return out.slice(0, count)
+}
+
+function computeStreetPot(startPot: number, stackBb: number, streetLine: string): number {
+  const remEff = Math.max(0.5, stackBb - startPot / 2)
+  if (streetLine === 'X-X') return r1(startPot)
+  if (streetLine === 'X-B33-C' || streetLine === 'B33-C') {
+    const b = Math.min(remEff, r1(startPot * 0.33))
+    return r1(startPot + 2 * b)
+  }
+  if (streetLine === 'X-B75-C') {
+    const b = Math.min(remEff, r1(startPot * 0.75))
+    return r1(startPot + 2 * b)
+  }
+  return r1(startPot)
+}
+
+interface PostflopProgram {
+  gametype: string
+  depth: number
+  preflop: string
+  actorOop: string
+  actorIp: string
+  potType: string
+  potBb: number
+  oopCut: number
+  ipCut: number
+  flopCount: number
+  turnEnabled?: boolean
+  riverEnabled?: boolean
+}
+
+const POSTFLOP_PROGRAMS: PostflopProgram[] = [
+  { gametype: 'Cash6mGeneral_6mNL25R25', depth: 30, preflop: 'F-F-R2.5-F-F-R7-C', actorOop: 'CO', actorIp: 'BB', potType: '3bet', potBb: 14.5, oopCut: 0.58, ipCut: 0.54, flopCount: 85, turnEnabled: true, riverEnabled: true },
+  { gametype: 'Cash6mGeneral_6mNL25R25', depth: 30, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.45, ipCut: 0.38, flopCount: 85, turnEnabled: true },
+  { gametype: 'Cash6mGeneral_6mNL25R25', depth: 50, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.37, flopCount: 85 },
+
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85, turnEnabled: true, riverEnabled: true },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-F-F-C', actorOop: 'BB', actorIp: 'CO', potType: 'SRP', potBb: 5.5, oopCut: 0.48, ipCut: 0.49, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-R7.5-F-F-C', actorOop: 'CO', actorIp: 'BTN', potType: '3bet', potBb: 16.5, oopCut: 0.59, ipCut: 0.57, flopCount: 85, turnEnabled: true, riverEnabled: true },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-F-R2.5-F-R11-C', actorOop: 'BB', actorIp: 'BTN', potType: '3bet', potBb: 22.5, oopCut: 0.57, ipCut: 0.53, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-R7.5-R19-F-F-C', actorOop: 'CO', actorIp: 'BTN', potType: '4bet', potBb: 39.5, oopCut: 0.67, ipCut: 0.65, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-R7.5-R19-R36-C', actorOop: 'CO', actorIp: 'BTN', potType: '5bet', potBb: 73.5, oopCut: 0.74, ipCut: 0.73, flopCount: 49 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-F-F-C-X', actorOop: 'SB', actorIp: 'BB', potType: 'limp', potBb: 2.0, oopCut: 0.42, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-F-F-C-R3.5-C', actorOop: 'SB', actorIp: 'BB', potType: 'iso', potBb: 7.0, oopCut: 0.52, ipCut: 0.50, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-C-F-R11-C-F', actorOop: 'BB', actorIp: 'CO', potType: '3bet', potBb: 24.5, oopCut: 0.58, ipCut: 0.56, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 50, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 200, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.43, ipCut: 0.35, flopCount: 85 },
+
+  { gametype: 'Cash6mGeneral_6mNL100R100', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85, turnEnabled: true },
+  { gametype: 'Cash6mGeneral_6mNL100R100', depth: 100, preflop: 'F-F-R2.5-R7.5-F-F-C', actorOop: 'CO', actorIp: 'BTN', potType: '3bet', potBb: 16.5, oopCut: 0.59, ipCut: 0.57, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL500R500', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL500R500', depth: 100, preflop: 'F-F-R2.5-R7.5-F-F-C', actorOop: 'CO', actorIp: 'BTN', potType: '3bet', potBb: 16.5, oopCut: 0.59, ipCut: 0.57, flopCount: 85 },
+  { gametype: 'Cash6mSimple_6mNL50R50', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'Cash6mResearch_6mNL500R500', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'CashHuGeneral_HuNL100R100', depth: 100, preflop: 'R2.5-C', actorOop: 'BB', actorIp: 'SB', potType: 'SRP', potBb: 5.0, oopCut: 0.34, ipCut: 0.25, flopCount: 85 },
+  { gametype: 'Cash9mAnte_9mNL100R100', depth: 100, preflop: 'F-F-F-R2.25-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 6.0, oopCut: 0.42, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'Cash6mStraddleAnte_6mNL100', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 8.5, oopCut: 0.40, ipCut: 0.35, flopCount: 85 },
+  { gametype: 'Cash6mStraddleAnte_6mNL100', depth: 200, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 8.5, oopCut: 0.40, ipCut: 0.35, flopCount: 49 },
+
+  { gametype: 'Mtt8mClassic_Ante40', depth: 40, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.40, ipCut: 0.34, flopCount: 85, turnEnabled: true, riverEnabled: true },
+  { gametype: 'Mtt8mClassic_Ante40', depth: 40, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 6.5, oopCut: 0.41, ipCut: 0.35, flopCount: 85 },
+  { gametype: 'Mtt8mClassic_Ante40', depth: 25, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.41, ipCut: 0.35, flopCount: 85 },
+  { gametype: 'Mtt8mClassic_Regular25', depth: 25, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 4.7, oopCut: 0.43, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'Mtt8mAnte_60bb', depth: 60, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.40, ipCut: 0.34, flopCount: 85 },
+  { gametype: 'Mtt8mPko_Pko40', depth: 40, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.37, ipCut: 0.32, flopCount: 85 },
+  { gametype: 'Mtt8mPko_Pko40', depth: 40, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 6.5, oopCut: 0.38, ipCut: 0.33, flopCount: 49 },
+  { gametype: 'Spins3mGeneral_NoLimp', depth: 20, preflop: 'R2-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 4.5, oopCut: 0.38, ipCut: 0.32, flopCount: 85 },
+  { gametype: 'HuSngGeneral_Hu20', depth: 20, preflop: 'R2-C', actorOop: 'BB', actorIp: 'SB', potType: 'SRP', potBb: 4.0, oopCut: 0.34, ipCut: 0.28, flopCount: 85 },
+  { gametype: 'PLO4Cash6m500zSimpleAI', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'PLO5Cash6m500zSimpleAI', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
+]
+
+type RawNodeRow = [string, string, string, string, string, string, string, string, number, string, string, string, string, number, number, Uint8Array]
+type RawReportRow = [string, string, string, string, string, string, string, string, string, string, number, number, number, number, number, number, number, number, string]
+
+interface WorkTask {
+  kind: 'flop' | 'turnRiver'
+  progIdx: number
+  flopStart: number
+  flopEnd: number
+  compactPreview: boolean
+}
+
+function encodeNodeRow(p: GtoSpotPayload, zstdLevel: number): RawNodeRow {
+  return [
+    p.spotKey,
+    p.gametype,
+    p.depth,
+    p.preflopActions,
+    p.flopActions,
+    p.turnActions,
+    p.riverActions,
+    p.board,
+    p.historySpot,
+    p.street,
+    p.actorPos,
+    p.villainPos,
+    p.potType,
+    p.potBb,
+    p.stackBb,
+    Bun.zstdCompressSync(encoder.encode(JSON.stringify(p)), { level: zstdLevel }),
   ]
+}
 
-  for (const prog of postflopPrograms) {
-    const flops = CANONICAL_85_FLOPS.slice(0, prog.flopCount)
-    for (let idx = 0; idx < flops.length; idx++) {
-      const flop = flops[idx]
-      const info = classifyFlop(flop)
+function runProgramTask(
+  task: WorkTask,
+  emitNode: (row: RawNodeRow) => void,
+  emitReport: (row: RawReportRow) => void,
+) {
+  const prog = POSTFLOP_PROGRAMS[task.progIdx]!
+  const compactPreview = task.compactPreview
+  const zstdLevel = 3
 
-      // Node 0: OOP First Action
+  if (task.kind === 'flop') {
+    const remFlopEff = Math.max(1, prog.depth - prog.potBb / 2)
+    const bet33 = r1(Math.min(remFlopEff, prog.potBb * 0.33))
+    const bet75 = r1(Math.min(remFlopEff, prog.potBb * 0.75))
+    const bet125 = r1(Math.min(remFlopEff, prog.potBb * 1.25))
+    const xr33 = r1(Math.min(remFlopEff, Math.max(bet33 * 2.2, bet33 * 3)))
+    const xrCallDiff = r1(Math.max(0.5, xr33 - bet33))
+
+    for (let idx = task.flopStart; idx < task.flopEnd; idx++) {
+      const flop = CANONICAL_85_FLOPS[idx]!
+      const info = classifyFlopCached(flop)
+
       const n0 = buildPostflopSpotPayload({
         gametype: prog.gametype,
         stackBb: prog.depth,
@@ -867,10 +1721,10 @@ function buildLibrary() {
         oopRangeCutoff: prog.oopCut,
         ipRangeCutoff: prog.ipCut,
         isFacingBet: false,
+        isOop: true,
       })
-      pushNode(n0.payload)
+      emitNode(encodeNodeRow(n0.payload, zstdLevel))
 
-      // Node 1: IP after OOP Check
       const n1 = buildPostflopSpotPayload({
         gametype: prog.gametype,
         stackBb: prog.depth,
@@ -886,131 +1740,690 @@ function buildLibrary() {
         oopRangeCutoff: prog.oopCut,
         ipRangeCutoff: prog.ipCut,
         isFacingBet: false,
+        isOop: false,
       })
-      pushNode(n1.payload)
+      emitNode(encodeNodeRow(n1.payload, zstdLevel))
 
-      // Node 2: OOP Facing IP B33 C-Bet
-      const bet33 = Number((prog.potBb * 0.33).toFixed(1))
-      const n2 = buildPostflopSpotPayload({
-        gametype: prog.gametype,
-        stackBb: prog.depth,
-        preflopActions: prog.preflop,
-        flopActions: 'X-B33',
-        board: flop,
-        street: 'flop',
-        historySpot: 2,
-        actorPos: prog.actorOop,
-        villainPos: prog.actorIp,
-        potType: prog.potType,
-        potBb: prog.potBb + bet33,
-        oopRangeCutoff: prog.oopCut,
-        ipRangeCutoff: prog.ipCut,
-        isFacingBet: true,
-        betFacingBb: bet33,
-      })
-      pushNode(n2.payload)
+      emitNode(
+        encodeNodeRow(
+          buildPostflopSpotPayload({
+            gametype: prog.gametype,
+            stackBb: prog.depth,
+            preflopActions: prog.preflop,
+            flopActions: 'X-B33',
+            board: flop,
+            street: 'flop',
+            historySpot: 2,
+            actorPos: prog.actorOop,
+            villainPos: prog.actorIp,
+            potType: prog.potType,
+            potBb: r1(prog.potBb + bet33),
+            oopRangeCutoff: prog.oopCut,
+            ipRangeCutoff: prog.ipCut,
+            isFacingBet: true,
+            betFacingBb: bet33,
+            isOop: true,
+          }).payload,
+          zstdLevel,
+        ),
+      )
 
-      // Store Aggregated Flop Report row (OOP/IP equilibrium on check node)
+      if (!compactPreview) {
+        emitNode(
+          encodeNodeRow(
+            buildPostflopSpotPayload({
+              gametype: prog.gametype,
+              stackBb: prog.depth,
+              preflopActions: prog.preflop,
+              flopActions: 'X-B75',
+              board: flop,
+              street: 'flop',
+              historySpot: 2,
+              actorPos: prog.actorOop,
+              villainPos: prog.actorIp,
+              potType: prog.potType,
+              potBb: r1(prog.potBb + bet75),
+              oopRangeCutoff: prog.oopCut,
+              ipRangeCutoff: prog.ipCut,
+              isFacingBet: true,
+              betFacingBb: bet75,
+              isOop: true,
+            }).payload,
+            zstdLevel,
+          ),
+        )
+
+        emitNode(
+          encodeNodeRow(
+            buildPostflopSpotPayload({
+              gametype: prog.gametype,
+              stackBb: prog.depth,
+              preflopActions: prog.preflop,
+              flopActions: 'X-B125',
+              board: flop,
+              street: 'flop',
+              historySpot: 2,
+              actorPos: prog.actorOop,
+              villainPos: prog.actorIp,
+              potType: prog.potType,
+              potBb: r1(prog.potBb + bet125),
+              oopRangeCutoff: prog.oopCut,
+              ipRangeCutoff: prog.ipCut,
+              isFacingBet: true,
+              betFacingBb: bet125,
+              isOop: true,
+            }).payload,
+            zstdLevel,
+          ),
+        )
+
+        emitNode(
+          encodeNodeRow(
+            buildPostflopSpotPayload({
+              gametype: prog.gametype,
+              stackBb: prog.depth,
+              preflopActions: prog.preflop,
+              flopActions: `X-B33-R${xr33}`,
+              board: flop,
+              street: 'flop',
+              historySpot: 3,
+              actorPos: prog.actorIp,
+              villainPos: prog.actorOop,
+              potType: prog.potType,
+              potBb: r1(prog.potBb + bet33 + xr33),
+              oopRangeCutoff: Math.min(0.84, prog.oopCut + 0.08),
+              ipRangeCutoff: Math.min(0.84, prog.ipCut + 0.04),
+              isFacingBet: true,
+              betFacingBb: xrCallDiff,
+              isOop: false,
+            }).payload,
+            zstdLevel,
+          ),
+        )
+
+        emitNode(
+          encodeNodeRow(
+            buildPostflopSpotPayload({
+              gametype: prog.gametype,
+              stackBb: prog.depth,
+              preflopActions: prog.preflop,
+              flopActions: 'B33',
+              board: flop,
+              street: 'flop',
+              historySpot: 1,
+              actorPos: prog.actorIp,
+              villainPos: prog.actorOop,
+              potType: prog.potType,
+              potBb: r1(prog.potBb + bet33),
+              oopRangeCutoff: prog.oopCut,
+              ipRangeCutoff: prog.ipCut,
+              isFacingBet: true,
+              betFacingBb: bet33,
+              isOop: false,
+            }).payload,
+            zstdLevel,
+          ),
+        )
+      }
+
       const freqs: Record<string, number> = {}
       for (const a of n1.payload.actions) freqs[a.code] = a.totalFreq
-      reportsToInsert.push({
-        gametype: prog.gametype,
-        depth: String(prog.depth),
-        preflopActions: prog.preflop,
+      emitReport([
+        prog.gametype,
+        String(prog.depth),
+        prog.preflop,
         flop,
-        suitClass: info.suitClass,
-        pairClass: info.pairClass,
-        connClass: info.connClass,
-        highCard: info.highCard,
-        midCard: info.midCard,
-        lowCard: info.lowCard,
-        subset25: idx < 25 ? 1 : 0,
-        subset49: idx < 49 ? 1 : 0,
-        subset85: 1,
-        oopEq: n1.oopEqAvg,
-        ipEq: n1.ipEqAvg,
-        oopEv: n1.oopEvAvg,
-        ipEv: n1.ipEvAvg,
-        potBb: prog.potBb,
-        actionFreqsJson: JSON.stringify(freqs),
+        info.suitClass,
+        info.pairClass,
+        info.connClass,
+        info.highCard,
+        info.midCard,
+        info.lowCard,
+        idx < 25 ? 1 : 0,
+        idx < 49 ? 1 : 0,
+        1,
+        n1.oopEqAvg,
+        n1.ipEqAvg,
+        n1.oopEvAvg,
+        n1.ipEvAvg,
+        prog.potBb,
+        JSON.stringify(freqs),
+      ])
+    }
+    return
+  }
+
+  // Turn & River task
+  const turnCardsPerFlop = compactPreview ? 2 : 8
+  const flopLines = compactPreview
+    ? (['X-B33-C'] as const)
+    : (['X-X', 'X-B33-C', 'X-B75-C', 'B33-C'] as const)
+
+  for (let fIdx = task.flopStart; fIdx < task.flopEnd; fIdx++) {
+    const flop = CANONICAL_85_FLOPS[fIdx]!
+    const turnCards = selectCanonicalTurnCards(flop, turnCardsPerFlop)
+
+    for (let tIdx = 0; tIdx < turnCards.length; tIdx++) {
+      const turnBoard = flop + turnCards[tIdx]!
+      for (const fLine of flopLines) {
+        const turnPot = computeStreetPot(prog.potBb, prog.depth, fLine)
+        const remTurnEff = Math.max(0.5, prog.depth - turnPot / 2)
+        if (remTurnEff <= 0.6) continue
+
+        const turnRootHs = fLine.split('-').length
+        const cutBump = fLine === 'X-X' ? 0.02 : fLine === 'X-B75-C' ? 0.08 : 0.05
+        const tOopCut = Math.min(0.84, prog.oopCut + cutBump)
+        const tIpCut = Math.min(0.84, prog.ipCut + cutBump)
+
+        emitNode(
+          encodeNodeRow(
+            buildPostflopSpotPayload({
+              gametype: prog.gametype,
+              stackBb: prog.depth,
+              preflopActions: prog.preflop,
+              flopActions: fLine,
+              turnActions: '',
+              board: turnBoard,
+              street: 'turn',
+              historySpot: turnRootHs,
+              actorPos: prog.actorOop,
+              villainPos: prog.actorIp,
+              potType: prog.potType,
+              potBb: turnPot,
+              oopRangeCutoff: tOopCut,
+              ipRangeCutoff: tIpCut,
+              isFacingBet: false,
+              isOop: true,
+            }).payload,
+            zstdLevel,
+          ),
+        )
+
+        if (!compactPreview) {
+          emitNode(
+            encodeNodeRow(
+              buildPostflopSpotPayload({
+                gametype: prog.gametype,
+                stackBb: prog.depth,
+                preflopActions: prog.preflop,
+                flopActions: fLine,
+                turnActions: 'X',
+                board: turnBoard,
+                street: 'turn',
+                historySpot: 1,
+                actorPos: prog.actorIp,
+                villainPos: prog.actorOop,
+                potType: prog.potType,
+                potBb: turnPot,
+                oopRangeCutoff: tOopCut,
+                ipRangeCutoff: tIpCut,
+                isFacingBet: false,
+                isOop: false,
+              }).payload,
+              zstdLevel,
+            ),
+          )
+
+          const tB33 = r1(Math.min(remTurnEff, turnPot * 0.33))
+          emitNode(
+            encodeNodeRow(
+              buildPostflopSpotPayload({
+                gametype: prog.gametype,
+                stackBb: prog.depth,
+                preflopActions: prog.preflop,
+                flopActions: fLine,
+                turnActions: 'X-B33',
+                board: turnBoard,
+                street: 'turn',
+                historySpot: 2,
+                actorPos: prog.actorOop,
+                villainPos: prog.actorIp,
+                potType: prog.potType,
+                potBb: r1(turnPot + tB33),
+                oopRangeCutoff: tOopCut,
+                ipRangeCutoff: tIpCut,
+                isFacingBet: true,
+                betFacingBb: tB33,
+                isOop: true,
+              }).payload,
+              zstdLevel,
+            ),
+          )
+
+          const tB75 = r1(Math.min(remTurnEff, turnPot * 0.75))
+          emitNode(
+            encodeNodeRow(
+              buildPostflopSpotPayload({
+                gametype: prog.gametype,
+                stackBb: prog.depth,
+                preflopActions: prog.preflop,
+                flopActions: fLine,
+                turnActions: 'X-B75',
+                board: turnBoard,
+                street: 'turn',
+                historySpot: 2,
+                actorPos: prog.actorOop,
+                villainPos: prog.actorIp,
+                potType: prog.potType,
+                potBb: r1(turnPot + tB75),
+                oopRangeCutoff: tOopCut,
+                ipRangeCutoff: tIpCut,
+                isFacingBet: true,
+                betFacingBb: tB75,
+                isOop: true,
+              }).payload,
+              zstdLevel,
+            ),
+          )
+        }
+
+        const riverAllowed =
+          prog.riverEnabled &&
+          (compactPreview
+            ? fIdx < 3 && tIdx === 0 && fLine === 'X-B33-C'
+            : fIdx < 10 && tIdx < 4 && (fLine === 'X-B33-C' || fLine === 'X-X'))
+
+        if (riverAllowed) {
+          const riverCards = selectCanonicalRiverCards(turnBoard, compactPreview ? 1 : 3)
+          const riverTurnLines = compactPreview ? (['X-B75-C'] as const) : (['X-X', 'X-B33-C', 'X-B75-C'] as const)
+
+          for (const rc of riverCards) {
+            const riverBoard = turnBoard + rc
+            for (const tLine of riverTurnLines) {
+              const riverPot = computeStreetPot(turnPot, prog.depth, tLine)
+              const remRiverEff = Math.max(0.5, prog.depth - riverPot / 2)
+              if (remRiverEff <= 0.5) continue
+
+              const riverRootHs = fLine.split('-').length + tLine.split('-').length
+              const rCutBump = tLine === 'X-X' ? 0.02 : tLine === 'X-B75-C' ? 0.08 : 0.05
+              const rOopCut = Math.min(0.86, tOopCut + rCutBump)
+              const rIpCut = Math.min(0.86, tIpCut + rCutBump)
+
+              emitNode(
+                encodeNodeRow(
+                  buildPostflopSpotPayload({
+                    gametype: prog.gametype,
+                    stackBb: prog.depth,
+                    preflopActions: prog.preflop,
+                    flopActions: fLine,
+                    turnActions: tLine,
+                    riverActions: '',
+                    board: riverBoard,
+                    street: 'river',
+                    historySpot: riverRootHs,
+                    actorPos: prog.actorOop,
+                    villainPos: prog.actorIp,
+                    potType: prog.potType,
+                    potBb: riverPot,
+                    oopRangeCutoff: rOopCut,
+                    ipRangeCutoff: rIpCut,
+                    isFacingBet: false,
+                    isOop: true,
+                  }).payload,
+                  zstdLevel,
+                ),
+              )
+
+              if (!compactPreview) {
+                emitNode(
+                  encodeNodeRow(
+                    buildPostflopSpotPayload({
+                      gametype: prog.gametype,
+                      stackBb: prog.depth,
+                      preflopActions: prog.preflop,
+                      flopActions: fLine,
+                      turnActions: tLine,
+                      riverActions: 'X',
+                      board: riverBoard,
+                      street: 'river',
+                      historySpot: 1,
+                      actorPos: prog.actorIp,
+                      villainPos: prog.actorOop,
+                      potType: prog.potType,
+                      potBb: riverPot,
+                      oopRangeCutoff: rOopCut,
+                      ipRangeCutoff: rIpCut,
+                      isFacingBet: false,
+                      isOop: false,
+                    }).payload,
+                    zstdLevel,
+                  ),
+                )
+
+                const rB75 = r1(Math.min(remRiverEff, riverPot * 0.75))
+                emitNode(
+                  encodeNodeRow(
+                    buildPostflopSpotPayload({
+                      gametype: prog.gametype,
+                      stackBb: prog.depth,
+                      preflopActions: prog.preflop,
+                      flopActions: fLine,
+                      turnActions: tLine,
+                      riverActions: 'X-B75',
+                      board: riverBoard,
+                      street: 'river',
+                      historySpot: 2,
+                      actorPos: prog.actorOop,
+                      villainPos: prog.actorIp,
+                      potType: prog.potType,
+                      potBb: r1(riverPot + rB75),
+                      oopRangeCutoff: rOopCut,
+                      ipRangeCutoff: rIpCut,
+                      isFacingBet: true,
+                      betFacingBb: rB75,
+                      isOop: true,
+                    }).payload,
+                    zstdLevel,
+                  ),
+                )
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+if (!Bun.isMainThread) {
+  const workerSelf = globalThis as unknown as {
+    onmessage: ((e: MessageEvent) => void) | null
+    postMessage: (msg: unknown) => void
+  }
+  workerSelf.onmessage = (e: MessageEvent) => {
+    const msg = e.data as { type: string; task?: WorkTask }
+    if (msg.type !== 'runTask' || !msg.task) return
+    let nodes: RawNodeRow[] = []
+    let reports: RawReportRow[] = []
+    runProgramTask(
+      msg.task,
+      (row) => {
+        nodes.push(row)
+        if (nodes.length >= 250) {
+          workerSelf.postMessage({ type: 'batch', nodes, reports })
+          nodes = []
+          reports = []
+        }
+      },
+      (rep) => {
+        reports.push(rep)
+      },
+    )
+    if (nodes.length > 0 || reports.length > 0) {
+      workerSelf.postMessage({ type: 'batch', nodes, reports })
+    }
+    workerSelf.postMessage({ type: 'taskDone' })
+  }
+}
+
+async function runTasksWithWorkers(
+  tasks: WorkTask[],
+  workerCount: number,
+  onNode: (row: RawNodeRow) => void,
+  onReport: (row: RawReportRow) => void,
+): Promise<void> {
+  if (tasks.length === 0) return
+  const count = Math.min(workerCount, tasks.length)
+  let cursor = 0
+  let completed = 0
+
+  await new Promise<void>((resolve, reject) => {
+    const workers: Worker[] = []
+    let settled = false
+    const cleanup = () => {
+      for (const w of workers) {
+        try {
+          w.terminate()
+        } catch {}
+      }
+    }
+
+    for (let i = 0; i < count; i++) {
+      const w = new Worker(new URL('./build-gto-db.ts', import.meta.url).href)
+      workers.push(w)
+
+      const dispatchNext = () => {
+        if (settled) return
+        if (cursor < tasks.length) {
+          const task = tasks[cursor++]!
+          w.postMessage({ type: 'runTask', task })
+        }
+      }
+
+      w.onmessage = (e: MessageEvent) => {
+        const msg = e.data as { type: string; nodes?: RawNodeRow[]; reports?: RawReportRow[] }
+        if (msg.type === 'batch') {
+          if (msg.nodes) {
+            for (let k = 0; k < msg.nodes.length; k++) onNode(msg.nodes[k]!)
+          }
+          if (msg.reports) {
+            for (let k = 0; k < msg.reports.length; k++) onReport(msg.reports[k]!)
+          }
+        } else if (msg.type === 'taskDone') {
+          completed++
+          if (completed >= tasks.length) {
+            settled = true
+            cleanup()
+            resolve()
+          } else {
+            dispatchNext()
+          }
+        }
+      }
+
+      w.onerror = (err) => {
+        if (!settled) {
+          settled = true
+          cleanup()
+          reject(err instanceof Error ? err : new Error(String(err.message || err)))
+        }
+      }
+
+      dispatchNext()
+    }
+  })
+}
+
+export async function buildLibrary(options: { outPath?: string; compactPreview?: boolean } = {}) {
+  const compactPreview = Boolean(options.compactPreview)
+  const outPath = options.outPath ?? path.resolve(import.meta.dirname, '../data/gto-library.sqlite')
+  if (fs.existsSync(outPath)) fs.unlinkSync(outPath)
+
+  const startedAt = Date.now()
+  const { sqlite, db } = openGtoLibrarySqlite(outPath, { readonly: false })
+  sqlite.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -131072;')
+
+  const insertNodeStmt = sqlite.prepare(
+    `INSERT OR IGNORE INTO gto_nodes (
+      spot_key, gametype, depth, preflop_actions, flop_actions, turn_actions, river_actions,
+      board, history_spot, street, actor_pos, villain_pos, pot_type, pot_bb, stack_bb, payload_zstd
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+  const insertReportStmt = sqlite.prepare(
+    `INSERT INTO gto_flop_reports (
+      gametype, depth, preflop_actions, flop, suit_class, pair_class, conn_class,
+      high_card, mid_card, low_card, subset_25, subset_49, subset_85,
+      oop_eq, ip_eq, oop_ev, ip_ev, pot_bb, action_freqs_json
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  )
+
+  const seenKeys = new Set<string>()
+  const modeNodeCounts = new Map<string, number>()
+  const modeSpotKeys = new Map<string, Set<string>>()
+  for (const m of GAME_MODES_CATALOG) {
+    modeNodeCounts.set(m.id, 0)
+    modeSpotKeys.set(m.id, new Set())
+  }
+
+  let totalNodes = 0
+  let totalReportRows = 0
+
+  let nodeBatch: RawNodeRow[] = []
+  let reportBatch: RawReportRow[] = []
+
+  const flushNodes = sqlite.transaction((items: RawNodeRow[]) => {
+    for (let i = 0; i < items.length; i++) insertNodeStmt.run(...items[i]!)
+  })
+
+  const flushReports = sqlite.transaction((items: RawReportRow[]) => {
+    for (let i = 0; i < items.length; i++) insertReportStmt.run(...items[i]!)
+  })
+
+  const acceptRawNode = (row: RawNodeRow) => {
+    const [, gametype, depth, preflopActions, flopActions, turnActions, riverActions, board, historySpot] = row
+    const lookupKey = `${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${board}|${historySpot}`
+    if (seenKeys.has(lookupKey)) return
+    seenKeys.add(lookupKey)
+
+    modeNodeCounts.set(gametype, (modeNodeCounts.get(gametype) ?? 0) + 1)
+    const rootSpotId = board ? `${depth}|${preflopActions}|${board.slice(0, 6)}` : `${depth}|${preflopActions}`
+    modeSpotKeys.get(gametype)?.add(rootSpotId)
+
+    totalNodes++
+    nodeBatch.push(row)
+    if (nodeBatch.length >= 1000) {
+      flushNodes(nodeBatch)
+      nodeBatch = []
+    }
+  }
+
+  const acceptRawReport = (row: RawReportRow) => {
+    totalReportRows++
+    reportBatch.push(row)
+    if (reportBatch.length >= 1000) {
+      flushReports(reportBatch)
+      reportBatch = []
+    }
+  }
+
+  // 1. Preflop Matrix Nodes across all 17 Game Modes & Depths
+  const modeDepths: Array<{ id: string; depths: number[] }> = compactPreview
+    ? [
+        { id: 'Cash6mGeneral_6mNL25R25', depths: [30] },
+        { id: 'Cash6mGeneral_6mNL50R50', depths: [100] },
+        { id: 'Cash6mGeneral_6mNL100R100', depths: [100] },
+        { id: 'Cash6mGeneral_6mNL500R500', depths: [100] },
+        { id: 'Cash6mSimple_6mNL50R50', depths: [100] },
+        { id: 'Cash6mResearch_6mNL500R500', depths: [100] },
+        { id: 'CashHuGeneral_HuNL100R100', depths: [100] },
+        { id: 'Cash9mAnte_9mNL100R100', depths: [100] },
+        { id: 'Cash6mStraddleAnte_6mNL100', depths: [100] },
+        { id: 'Mtt8mClassic_Ante40', depths: [40] },
+        { id: 'Mtt8mClassic_Regular25', depths: [25] },
+        { id: 'Mtt8mAnte_60bb', depths: [60] },
+        { id: 'Mtt8mPko_Pko40', depths: [40] },
+        { id: 'Spins3mGeneral_NoLimp', depths: [20] },
+        { id: 'HuSngGeneral_Hu20', depths: [20] },
+        { id: 'PLO4Cash6m500zSimpleAI', depths: [100] },
+        { id: 'PLO5Cash6m500zSimpleAI', depths: [100] },
+      ]
+    : [
+        { id: 'Cash6mGeneral_6mNL25R25', depths: [20, 30, 50, 100] },
+        { id: 'Cash6mGeneral_6mNL50R50', depths: [20, 30, 50, 100, 150, 200] },
+        { id: 'Cash6mGeneral_6mNL100R100', depths: [30, 50, 100, 150, 200] },
+        { id: 'Cash6mGeneral_6mNL500R500', depths: [50, 100, 150, 200] },
+        { id: 'Cash6mSimple_6mNL50R50', depths: [50, 100, 200] },
+        { id: 'Cash6mResearch_6mNL500R500', depths: [100, 150, 200] },
+        { id: 'CashHuGeneral_HuNL100R100', depths: [50, 100, 200] },
+        { id: 'Cash9mAnte_9mNL100R100', depths: [50, 100, 150] },
+        { id: 'Cash6mStraddleAnte_6mNL100', depths: [100, 200] },
+        { id: 'Mtt8mClassic_Ante40', depths: [15, 25, 40, 60, 72] },
+        { id: 'Mtt8mClassic_Regular25', depths: [15, 25, 40] },
+        { id: 'Mtt8mAnte_60bb', depths: [25, 40, 60, 72] },
+        { id: 'Mtt8mPko_Pko40', depths: [15, 25, 40, 60, 72] },
+        { id: 'Spins3mGeneral_NoLimp', depths: [15, 20, 25] },
+        { id: 'HuSngGeneral_Hu20', depths: [15, 20, 25] },
+        { id: 'PLO4Cash6m500zSimpleAI', depths: [50, 100] },
+        { id: 'PLO5Cash6m500zSimpleAI', depths: [50, 100] },
+      ]
+
+  const modeById = new Map(GAME_MODES_CATALOG.map((m) => [m.id, m]))
+  const preflopZstdLevel = 3
+  for (const { id, depths } of modeDepths) {
+    const mode = modeById.get(id)!
+    const specs = buildPreflopSpecsForMode(mode, compactPreview)
+    for (const depth of depths) {
+      for (const s of specs) acceptRawNode(encodeNodeRow(buildPreflopSpotPayload(id, depth, s), preflopZstdLevel))
+    }
+  }
+
+  // 2. Build Postflop Flop + Turn + River Tasks
+  const flopLimit = compactPreview ? 25 : 85
+  const progCount = compactPreview ? 12 : POSTFLOP_PROGRAMS.length
+  const tasks: WorkTask[] = []
+
+  for (let pIdx = 0; pIdx < progCount; pIdx++) {
+    const prog = POSTFLOP_PROGRAMS[pIdx]!
+    const totalFlops = Math.min(prog.flopCount, flopLimit)
+    const flopStep = compactPreview ? totalFlops : 25
+    for (let s = 0; s < totalFlops; s += flopStep) {
+      tasks.push({
+        kind: 'flop',
+        progIdx: pIdx,
+        flopStart: s,
+        flopEnd: Math.min(totalFlops, s + flopStep),
+        compactPreview,
       })
     }
+
+    if (prog.turnEnabled) {
+      const turnFlopCount = compactPreview ? 3 : 25
+      const turnStep = compactPreview ? turnFlopCount : prog.riverEnabled ? 5 : 10
+      for (let s = 0; s < turnFlopCount; s += turnStep) {
+        tasks.push({
+          kind: 'turnRiver',
+          progIdx: pIdx,
+          flopStart: s,
+          flopEnd: Math.min(turnFlopCount, s + turnStep),
+          compactPreview,
+        })
+      }
+    }
   }
 
-  // 3. Flagship Turn & River nodes for immediate drill-down without waiting
-  const flagshipTurnRivers: Array<{ gametype: string; depth: number; preflop: string; flop: string; turn: string; river: string }> = [
-    { gametype: 'Cash6mGeneral_6mNL25R25', depth: 30, preflop: 'F-F-R2.5-F-F-R7-C', flop: 'Ts7h3s', turn: 'Ts7h3sJc', river: 'Ts7h3sJc5d' },
-    { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-F-R2.5-F-C', flop: 'AsKd7c', turn: 'AsKd7c4h', river: 'AsKd7c4h2s' },
-    { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-F-R2.5-F-C', flop: 'Qd8c3h', turn: 'Qd8c3hAh', river: 'Qd8c3hAh9s' },
-  ]
-  for (const fr of flagshipTurnRivers) {
-    const turnNode = buildPostflopSpotPayload({
-      gametype: fr.gametype,
-      stackBb: fr.depth,
-      preflopActions: fr.preflop,
-      flopActions: 'X-B33-C',
-      turnActions: '',
-      board: fr.turn,
-      street: 'turn',
-      historySpot: 3,
-      actorPos: 'BB',
-      villainPos: 'BTN',
-      potType: 'SRP',
-      potBb: 9.2,
-      oopRangeCutoff: 0.48,
-      ipRangeCutoff: 0.42,
-      isFacingBet: false,
-    })
-    pushNode(turnNode.payload)
-
-    const riverNode = buildPostflopSpotPayload({
-      gametype: fr.gametype,
-      stackBb: fr.depth,
-      preflopActions: fr.preflop,
-      flopActions: 'X-B33-C',
-      turnActions: 'X-B75-C',
-      riverActions: '',
-      board: fr.river,
-      street: 'river',
-      historySpot: 6,
-      actorPos: 'BB',
-      villainPos: 'BTN',
-      potType: 'SRP',
-      potBb: 23.0,
-      oopRangeCutoff: 0.54,
-      ipRangeCutoff: 0.48,
-      isFacingBet: false,
-    })
-    pushNode(riverNode.payload)
+  const workerCount = compactPreview ? 1 : Math.min(10, Math.max(2, os.cpus().length - 1))
+  if (workerCount > 1 && Bun.isMainThread) {
+    await runTasksWithWorkers(tasks, workerCount, acceptRawNode, acceptRawReport)
+  } else {
+    for (const task of tasks) {
+      runProgramTask(task, acceptRawNode, acceptRawReport)
+    }
   }
 
-  // Batch insert inside transactions for speed
-  sqlite.transaction(() => {
-    for (let i = 0; i < nodesToInsert.length; i += 25) {
-      db.insert(gtoNodes).values(nodesToInsert.slice(i, i + 25)).run()
-    }
-    for (let i = 0; i < reportsToInsert.length; i += 25) {
-      db.insert(gtoFlopReports).values(reportsToInsert.slice(i, i + 25)).run()
-    }
-  })()
+  if (nodeBatch.length > 0) flushNodes(nodeBatch)
+  if (reportBatch.length > 0) flushReports(reportBatch)
+
+  const gameModesRows: Array<typeof gtoGameModes.$inferInsert> = GAME_MODES_CATALOG.map((m) => ({
+    ...m,
+    nodeCount: modeNodeCounts.get(m.id) ?? 0,
+    spotCount: modeSpotKeys.get(m.id)?.size ?? 0,
+  }))
+  db.insert(gtoGameModes).values(gameModesRows).run()
 
   sqlite.exec('VACUUM;')
+  sqlite.exec('PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;')
   sqlite.close()
 
   const stat = fs.statSync(outPath)
-  const sizeMb = (stat.size / (1024 * 1024)).toFixed(2)
-  console.log(
-    JSON.stringify({
-      ok: true,
-      outPath,
-      gameModes: gameModesData.length,
-      nodes: nodesToInsert.length,
-      flopReportRows: reportsToInsert.length,
-      sizeBytes: stat.size,
-      sizeMb: Number(sizeMb),
-      elapsedMs: Date.now() - startedAt,
-    }),
-  )
+  const sizeMb = Number((stat.size / (1024 * 1024)).toFixed(2))
+  return {
+    ok: true,
+    outPath,
+    compactPreview,
+    gameModes: gameModesRows.length,
+    nodes: totalNodes,
+    flopReportRows: totalReportRows,
+    sizeBytes: stat.size,
+    sizeMb,
+    elapsedMs: Date.now() - startedAt,
+  }
 }
 
-buildLibrary()
+if (import.meta.main && Bun.isMainThread) {
+  const args = process.argv.slice(2)
+  const compactPreview = args.includes('--compact-preview')
+  const outIdx = args.indexOf('--out')
+  const outPath = outIdx >= 0 && args[outIdx + 1] ? path.resolve(args[outIdx + 1]!) : undefined
+  const summary = await buildLibrary({ outPath, compactPreview })
+  console.log(JSON.stringify(summary))
+}
