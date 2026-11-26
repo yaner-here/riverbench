@@ -450,10 +450,6 @@
   animation: rw-rail-spin-cw 12s linear infinite;
 }
 
-.rw-rail-flow-ring[data-rail-dir='ccw'] {
-  animation: rw-rail-spin-ccw 12s linear infinite;
-}
-
 .rw-turn-beacon {
   position: absolute;
   left: 0;
@@ -613,15 +609,6 @@
   }
   to {
     transform: rotate(360deg);
-  }
-}
-
-@keyframes rw-rail-spin-ccw {
-  from {
-    transform: rotate(360deg);
-  }
-  to {
-    transform: rotate(0deg);
   }
 }
 

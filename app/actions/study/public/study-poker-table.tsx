@@ -62,7 +62,6 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
   let railInitialized = false
   let targetRailU = 150
   let targetAngleDeg = 0
-  let railDir: 1 | -1 = 1
   let boxW = 468
   let boxH = 248
   let ringW = 360
@@ -88,8 +87,9 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
     const nominalBoxH = seats.length >= 8 ? 272 : 248
 
     const currentTurnKey = `${activeSeat?.pos ?? ''}|${transitionKey}`
+    const seatChanged = Boolean(prevTurnKey && activeSeat && prevSeatPos !== activeSeat.pos)
     if (activeSeat && currentTurnKey !== prevTurnKey) {
-      if (prevTurnKey && prevSeatPos !== activeSeat.pos) turnArrivalTick++
+      if (seatChanged) turnArrivalTick++
       prevTurnKey = currentTurnKey
       prevSeatPos = activeSeat.pos
     }
@@ -104,18 +104,18 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
       } else {
         const curMod = ((targetRailU % 1000) + 1000) % 1000
         let delta = targetMod - curMod
-        if (delta > 500) delta -= 1000
-        if (delta < -500) delta += 1000
-        if (Math.abs(Math.abs(delta) - 500) <= 2) delta = 500
-        if (delta !== 0) {
-          railDir = delta > 0 ? 1 : -1
-          targetRailU += delta
-        }
+        if (delta < 0) delta += 1000
+        if (seatChanged && delta !== 0) targetRailU += delta
+        else targetRailU = targetMod
 
         const curAngleMod = ((targetAngleDeg % 360) + 360) % 360
         let angleDelta = nextAngleMod - curAngleMod
-        if (angleDelta > 180) angleDelta -= 360
-        if (angleDelta < -180) angleDelta += 360
+        if (seatChanged) {
+          if (angleDelta < 0) angleDelta += 360
+        } else {
+          if (angleDelta > 180) angleDelta -= 360
+          if (angleDelta < -180) angleDelta += 360
+        }
         if (angleDelta !== 0) targetAngleDeg += angleDelta
       }
     }
@@ -132,7 +132,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
         data-players={seats.length}
         data-active-seat={activeSeat?.pos ?? ''}
         data-turn-tick={turnArrivalTick}
-        data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
+        data-rail-dir="cw"
         style={{ height: `${nominalBoxH}px` }}
         mix={ref((el) => {
           if (!el || el === boxEl) return
@@ -164,12 +164,12 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
           class="rw-felt-ring"
           style={{ inset: seats.length >= 8 ? '40px 64px' : '36px 54px' }}
         >
-          {/* Pure GPU-compositor CSS @keyframes flowing light ribbon + transform transition */}
+          {/* Pure GPU-compositor CSS @keyframes clockwise flowing light ribbon + transform transition */}
           <div
             key="rail-ribbon-shell"
             data-tst="table-turn-rail"
             data-rail-u={((targetRailU % 1000) + 1000) % 1000}
-            data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
+            data-rail-dir="cw"
             class="rw-table-rail-shell"
             aria-hidden="true"
             style={{ opacity: activeCoords ? 1 : 0 }}
@@ -182,7 +182,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
               <div
                 key="rail-flow-ring"
                 class="rw-rail-flow-ring"
-                data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
+                data-rail-dir="cw"
               />
             </div>
           </div>
