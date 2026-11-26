@@ -15,6 +15,7 @@
     --container-md: 28rem;
     --container-lg: 32rem;
     --container-xl: 36rem;
+    --container-3xl: 48rem;
     --text-2xl: 1.5rem;
     --text-2xl--line-height: calc(2 / 1.5);
     --font-weight-normal: 400;
@@ -273,9 +274,6 @@
   .right-1\.5 {
     right: calc(var(--spacing) * 1.5);
   }
-  .right-2 {
-    right: calc(var(--spacing) * 2);
-  }
   .right-2\.5 {
     right: calc(var(--spacing) * 2.5);
   }
@@ -290,9 +288,6 @@
   }
   .left-1\/2 {
     left: calc(1 / 2 * 100%);
-  }
-  .left-2 {
-    left: calc(var(--spacing) * 2);
   }
   .z-10 {
     z-index: 10;
@@ -369,17 +364,11 @@
   .mt-auto {
     margin-top: auto;
   }
-  .mr-1 {
-    margin-right: var(--spacing);
-  }
   .mr-1\.5 {
     margin-right: calc(var(--spacing) * 1.5);
   }
   .mb-1 {
     margin-bottom: var(--spacing);
-  }
-  .mb-1\.5 {
-    margin-bottom: calc(var(--spacing) * 1.5);
   }
   .mb-2\.5 {
     margin-bottom: calc(var(--spacing) * 2.5);
@@ -441,9 +430,6 @@
   .aspect-square {
     aspect-ratio: 1 / 1;
   }
-  .aspect-video {
-    aspect-ratio: var(--aspect-video);
-  }
   .h-1\.5 {
     height: calc(var(--spacing) * 1.5);
   }
@@ -494,9 +480,6 @@
   }
   .h-36 {
     height: calc(var(--spacing) * 36);
-  }
-  .h-40 {
-    height: calc(var(--spacing) * 40);
   }
   .h-\[15px\] {
     height: 15px;
@@ -564,9 +547,6 @@
   .max-h-\[140px\] {
     max-height: 140px;
   }
-  .max-h-\[155px\] {
-    max-height: 155px;
-  }
   .max-h-\[160px\] {
     max-height: 160px;
   }
@@ -626,9 +606,6 @@
   }
   .w-5 {
     width: calc(var(--spacing) * 5);
-  }
-  .w-6 {
-    width: calc(var(--spacing) * 6);
   }
   .w-7 {
     width: calc(var(--spacing) * 7);
@@ -740,6 +717,9 @@
   }
   .w-full {
     width: 100%;
+  }
+  .max-w-3xl {
+    max-width: var(--container-3xl);
   }
   .max-w-\[110px\] {
     max-width: 110px;
@@ -1200,18 +1180,6 @@
       background-color: color-mix(in oklab, var(--color-black) 75%, transparent);
     }
   }
-  .bg-black\/80 {
-    background-color: color-mix(in srgb, #000 80%, transparent);
-    @supports (color: color-mix(in lab, red, red)) {
-      background-color: color-mix(in oklab, var(--color-black) 80%, transparent);
-    }
-  }
-  .bg-black\/85 {
-    background-color: color-mix(in srgb, #000 85%, transparent);
-    @supports (color: color-mix(in lab, red, red)) {
-      background-color: color-mix(in oklab, var(--color-black) 85%, transparent);
-    }
-  }
   .bg-button-primary-main {
     background-color: var(--color-button-primary-main);
   }
@@ -1226,9 +1194,6 @@
     @supports (color: color-mix(in lab, red, red)) {
       background-color: color-mix(in oklab, var(--color-error-main) 15%, transparent);
     }
-  }
-  .bg-paper-elevation0 {
-    background-color: var(--color-paper-elevation0);
   }
   .bg-paper-elevation1 {
     background-color: var(--color-paper-elevation1);
@@ -1322,9 +1287,6 @@
   }
   .bg-\[linear-gradient\(135deg\,\#00ac8d\,\#82ded1\)\] {
     background-image: linear-gradient(135deg,#00ac8d,#82ded1);
-  }
-  .object-contain {
-    object-fit: contain;
   }
   .object-cover {
     object-fit: cover;
@@ -2042,12 +2004,6 @@
     .md\:grid-cols-6 {
       grid-template-columns: repeat(6, minmax(0, 1fr));
     }
-    .md\:grid-cols-\[1\.25fr_1fr\] {
-      grid-template-columns: 1.25fr 1fr;
-    }
-    .md\:grid-cols-\[1\.35fr_1fr\] {
-      grid-template-columns: 1.35fr 1fr;
-    }
     .md\:grid-cols-\[1fr_1\.6fr\] {
       grid-template-columns: 1fr 1.6fr;
     }
@@ -2062,6 +2018,12 @@
     }
     .md\:py-10 {
       padding-block: calc(var(--spacing) * 10);
+    }
+    .md\:text-\[14px\] {
+      font-size: 14px;
+    }
+    .md\:text-\[30px\] {
+      font-size: 30px;
     }
     .md\:text-\[38px\] {
       font-size: 38px;

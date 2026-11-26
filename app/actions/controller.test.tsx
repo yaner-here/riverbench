@@ -90,6 +90,13 @@ test('each Guide deep link renders standalone help and same-origin next steps', 
     )?.[0]
     expect(article).toContain(`data-guide-route="true" href="${backlink}"`)
     expect(article).toContain(step)
+    if (page === 'practice') {
+      expect(article).toContain('data-tst="guide-concepts"')
+      expect(article).toContain('data-tst="guide-grading-section"')
+      expect(article).toContain('data-tst="guide-hotkeys-section"')
+      expect(article).toContain('5 级决策评分体系说明')
+      expect(article).toContain('训练器键盘快捷键')
+    }
     expect((await router.fetch(new Request(`http://127.0.0.1${backlink}`))).status).toBe(200)
   }
 })
