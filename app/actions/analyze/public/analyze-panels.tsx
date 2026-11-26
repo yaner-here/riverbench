@@ -735,6 +735,7 @@ export interface ResultsViewProps {
   data: HandResultsData | null
   loading: boolean
   importingDemo: boolean
+  embedded?: boolean
   onOpenReplay: (hand: HandHistoryRow) => void
   onImportDemo: () => void
 }
@@ -750,7 +751,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
   let shareFeedback = ''
 
   return () => {
-    const { data, loading, importingDemo, onOpenReplay, onImportDemo } = handle.props
+    const { data, loading, importingDemo, embedded, onOpenReplay, onImportDemo } = handle.props
     const summary: HandResultsData = data ?? {
       handsCount: 0,
       netWonBb: 0,
@@ -810,7 +811,11 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
       <div class="flex flex-col gap-4">
         {/* Top KPI Strip */}
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h1 class="font-heading text-[18px] font-bold">结果总览 · Results ({summary.handsCount} 手)</h1>
+          {embedded ? (
+            <h2 class="font-heading text-[16px] font-bold">结果总览 · Results ({summary.handsCount} 手)</h2>
+          ) : (
+            <h1 class="font-heading text-[18px] font-bold">结果总览 · Results ({summary.handsCount} 手)</h1>
+          )}
           <div class="flex items-center gap-2">
             {shareFeedback ? <span class="text-[12px] text-primary-main">{shareFeedback}</span> : null}
             <button
@@ -861,7 +866,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
           </div>
         </div>
 
-        {summary.handsCount === 0 && !loading ? (
+        {!embedded && summary.handsCount === 0 && !loading ? (
           <div class="rw-surface flex flex-col items-center gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-8 text-center">
             <div class="text-[15px] font-semibold">尚无结果数据</div>
             <p class="text-[12px] text-text-secondary">导入手牌历史或一键加载示例手牌，立即查看盈亏走势图与 13×13 范围盈亏热力图。</p>
@@ -1221,6 +1226,7 @@ export interface StatsViewProps {
   data: HandStatsData | null
   loading: boolean
   importingDemo: boolean
+  embedded?: boolean
   onImportDemo: () => void
 }
 
@@ -1240,7 +1246,7 @@ export function StatsView(handle: Handle<StatsViewProps>) {
   let activeTab: StatsBreakdownTab = 'street'
 
   return () => {
-    const { data, loading, importingDemo, onImportDemo } = handle.props
+    const { data, loading, importingDemo, embedded, onImportDemo } = handle.props
     const stats: HandStatsData = data ?? {
       handsCount: 0,
       movesCount: 0,
@@ -1267,7 +1273,11 @@ export function StatsView(handle: Handle<StatsViewProps>) {
     return (
       <div class="flex flex-col gap-4">
         <div class="flex items-center justify-between">
-          <h1 class="font-heading text-[18px] font-bold">统计数据 · Analyzed Hands Statistics</h1>
+          {embedded ? (
+            <h2 class="font-heading text-[16px] font-bold">统计数据 · Analyzed Hands Statistics</h2>
+          ) : (
+            <h1 class="font-heading text-[18px] font-bold">统计数据 · Analyzed Hands Statistics</h1>
+          )}
           {loading ? <span class="text-[12px] text-text-secondary">加载中…</span> : null}
         </div>
 
@@ -1300,7 +1310,7 @@ export function StatsView(handle: Handle<StatsViewProps>) {
           </div>
         </div>
 
-        {stats.handsCount === 0 && !loading ? (
+        {!embedded && stats.handsCount === 0 && !loading ? (
           <div class="rw-surface flex flex-col items-center gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-8 text-center">
             <div class="text-[15px] font-semibold">暂无手牌统计数据</div>
             <p class="text-[12px] text-text-secondary">导入手牌后即可按街道、翻前动作、位置和激进度分析失误分布。</p>
@@ -1797,6 +1807,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
 export interface ReportsViewProps {
   metrics: GtoReportMetric[]
   loading: boolean
+  embedded?: boolean
   streetFilter: 'all' | 'preflop' | 'flop' | 'turn' | 'river'
   diffFilter: 'all' | 'higher' | 'lower'
   valuesMode: 'relative' | 'diff' | 'gto'
@@ -1818,6 +1829,7 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
     const {
       metrics,
       loading,
+      embedded,
       streetFilter,
       diffFilter,
       valuesMode,
@@ -1838,6 +1850,12 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
 
     return (
       <div class="flex flex-col gap-4">
+        {embedded ? (
+          <div class="flex items-center justify-between">
+            <h2 class="font-heading text-[16px] font-bold">GTO 报告 · GTO Reports</h2>
+            {loading ? <span class="text-[12px] text-text-secondary">更新中…</span> : null}
+          </div>
+        ) : null}
         {/* Report Filter Toolbar */}
         <div class="rw-surface flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-3">
           <div class="flex flex-wrap items-center gap-3">

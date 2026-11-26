@@ -212,8 +212,8 @@ export const guides = {
     returnLink: ['返回手牌分析', routes.analyze.section.href({ section: 'hands' })],
     quickLinks: [
       ['分析手牌', routes.analyze.section.href({ section: 'hands' })],
+      ['分析报告', routes.analyze.section.href({ section: 'reports' })],
       ['上传牌谱', routes.analyze.section.href({ section: 'uploads' })],
-      ['GTO 报告', routes.analyze.section.href({ section: 'reports' })],
     ],
     sections: [
       {
@@ -247,10 +247,7 @@ export const guides = {
           'Results 的实际净额按有结算样本的手牌统计，模型 EV 损失按已评分决策统计；不是全下调整 EV。',
           'Stats 可保存筛选配置并重新应用；换一批牌谱后，样本随当前筛选重新计算。',
         ],
-        links: [
-          ['打开结果分析', routes.analyze.section.href({ section: 'results' })],
-          ['打开统计数据', routes.analyze.section.href({ section: 'stats' })],
-        ],
+        links: [['打开分析报告（结果 · 统计 · GTO）', routes.analyze.section.href({ section: 'reports' })]],
       },
     ],
   },

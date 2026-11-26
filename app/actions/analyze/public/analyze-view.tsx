@@ -49,27 +49,32 @@ const RAIL_ITEMS: ReadonlyArray<{
 }> = [
   { id: 'hands', label: '手牌', icon: 'hands', href: () => routes.analyze.v4Hands.href({ tab: 'table' }) },
   {
-    id: 'results',
-    label: '结果',
-    icon: 'results',
-    href: () => routes.analyze.v4Hands.href({ tab: 'results' }),
-    badge: '新的',
-  },
-  { id: 'stats', label: '统计数据', icon: 'stats', href: () => routes.analyze.v4Hands.href({ tab: 'stats' }) },
-  {
     id: 'reports',
-    label: 'GTO报告',
+    label: '分析报告',
     icon: 'gtoReports',
-    href: () => routes.analyze.reportsStat.href({ group: 'general', street: 'preflop', stat: 'VPIP' }),
+    href: () => routes.analyze.section.href({ section: 'reports' }),
+    badge: '新的',
   },
   { id: 'uploads', label: '上传', icon: 'uploads', href: () => routes.analyze.v4UploadsAll.href() },
 ]
 
+function normalizeAnalyzeSection(raw: string | undefined): AnalyzeSection {
+  if (raw === 'uploads') return 'uploads'
+  if (raw === 'results' || raw === 'stats' || raw === 'reports') return 'reports'
+  return 'hands'
+}
+
 function parseSectionFromLocation(pathname: string): AnalyzeSection | null {
-  if (pathname.startsWith('/analyze/v4/hands/results') || pathname === '/analyze/results') return 'results'
-  if (pathname.startsWith('/analyze/v4/hands/stats') || pathname === '/analyze/stats') return 'stats'
+  if (
+    pathname.startsWith('/analyze/v4/hands/results') ||
+    pathname === '/analyze/results' ||
+    pathname.startsWith('/analyze/v4/hands/stats') ||
+    pathname === '/analyze/stats' ||
+    pathname.startsWith('/analyze/reports')
+  ) {
+    return 'reports'
+  }
   if (pathname.startsWith('/analyze/v4/uploads') || pathname === '/analyze/uploads') return 'uploads'
-  if (pathname.startsWith('/analyze/reports')) return 'reports'
   if (pathname.startsWith('/analyze/v4/hands/table') || pathname === '/analyze/hands' || pathname === '/analyze') {
     return 'hands'
   }
@@ -152,8 +157,7 @@ export const AnalyzePage = clientEntry(
 
     const currentSection = (): AnalyzeSection => {
       if (sectionOverride) return sectionOverride
-      const s = handle.props.subpage as AnalyzeSection | undefined
-      return RAIL_ITEMS.some((i) => i.id === s) ? s! : 'hands'
+      return normalizeAnalyzeSection(handle.props.subpage)
     }
 
     const persistColumns = () => {
@@ -424,13 +428,13 @@ export const AnalyzePage = clientEntry(
       }
     }
 
+    const loadUnifiedReports = () => Promise.all([loadResults(), loadStats(), loadReports()])
+
     const refreshCurrentAndShared = async () => {
       const sec = currentSection()
       const tasks: Promise<unknown>[] = [loadUploadsAndQuota()]
       if (sec === 'hands') tasks.push(loadHands())
-      else if (sec === 'results') tasks.push(loadResults())
-      else if (sec === 'stats') tasks.push(loadStats())
-      else if (sec === 'reports') tasks.push(loadReports())
+      else if (sec === 'reports') tasks.push(loadUnifiedReports())
       await Promise.all(tasks)
     }
 
@@ -439,12 +443,11 @@ export const AnalyzePage = clientEntry(
       page = 1
       void handle.update()
       const sec = currentSection()
-      await Promise.all([
-        sec === 'hands' ? loadHands() : Promise.resolve(),
-        sec === 'results' ? loadResults() : Promise.resolve(),
-        sec === 'stats' ? loadStats() : Promise.resolve(),
-        sec === 'reports' ? loadReports() : Promise.resolve(),
-      ])
+      if (sec === 'hands') {
+        await loadHands()
+      } else if (sec === 'reports') {
+        await loadUnifiedReports()
+      }
     }
 
     const navigateToSection = (sec: AnalyzeSection, href: string) => {
@@ -456,9 +459,7 @@ export const AnalyzePage = clientEntry(
       }
       void handle.update()
       if (sec === 'hands') void loadHands()
-      else if (sec === 'results') void loadResults()
-      else if (sec === 'stats') void loadStats()
-      else if (sec === 'reports') void loadReports()
+      else if (sec === 'reports') void loadUnifiedReports()
       else if (sec === 'uploads') void loadUploadsAndQuota()
     }
 
@@ -767,21 +768,24 @@ export const AnalyzePage = clientEntry(
                 </div>
 
                 <a
-                  href={routes.analyze.reportsStat.href({ group: 'general', street: 'preflop', stat: 'VPIP' })}
+                  href={routes.analyze.section.href({ section: 'reports' })}
                   class="rw-btn rw-btn-md rw-btn-secondary"
                   mix={on('click', (e) => {
                     if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
                     e.preventDefault()
-                    navigateToSection(
-                      'reports',
-                      routes.analyze.reportsStat.href({ group: 'general', street: 'preflop', stat: 'VPIP' }),
-                    )
+                    if (sec === 'reports') {
+                      document
+                        .getElementById('analyze-section-gto-reports')
+                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                    } else {
+                      navigateToSection('reports', routes.analyze.section.href({ section: 'reports' }))
+                    }
                   })}
                 >
                   <span class="inline-flex h-4 w-4">
                     <WorkbenchIcon name="gtoReports" />
                   </span>
-                  <span>聚合报告</span>
+                  <span>{sec === 'reports' ? '跳转 GTO 报告' : '分析报告'}</span>
                 </a>
               </div>
 
@@ -807,17 +811,15 @@ export const AnalyzePage = clientEntry(
               </div>
             </div>
 
-            {/* 6 Filter Popovers + Saved Filters (shown on Hands / Results / Stats) */}
-            {sec !== 'uploads' && sec !== 'reports' ? (
+            {/* 6 Filter Popovers + Saved Filters (shown on Hands & Unified Reports) */}
+            {sec !== 'uploads' ? (
               <AnalyzeFilterBar
                 filters={filters}
                 openPopover={openPopover}
                 totalMatched={
-                  sec === 'results'
-                    ? (resultsData?.handsCount ?? handsTotal)
-                    : sec === 'stats'
-                      ? (statsData?.handsCount ?? handsTotal)
-                      : handsTotal
+                  sec === 'reports'
+                    ? (resultsData?.handsCount ?? statsData?.handsCount ?? handsTotal)
+                    : handsTotal
                 }
                 savedFilters={savedFilters}
                 savedMenuOpen={savedMenuOpen}
@@ -949,63 +951,136 @@ export const AnalyzePage = clientEntry(
                   void handleImportDemo()
                 }}
               />
-            ) : sec === 'results' ? (
-              <ResultsView
-                data={resultsData}
-                loading={loadingResults}
-                importingDemo={importingDemo}
-                onOpenReplay={(hand) => {
-                  replayHand = hand
-                  void handle.update()
-                }}
-                onImportDemo={() => {
-                  void handleImportDemo()
-                }}
-              />
-            ) : sec === 'stats' ? (
-              <StatsView
-                data={statsData}
-                loading={loadingStats}
-                importingDemo={importingDemo}
-                onImportDemo={() => {
-                  void handleImportDemo()
-                }}
-              />
             ) : sec === 'reports' ? (
-              <ReportsView
-                metrics={reportMetrics}
-                loading={loadingReports}
-                streetFilter={reportStreet}
-                diffFilter={reportDiff}
-                valuesMode={reportValues}
-                formatFilter={reportFormat}
-                selectedStatKey={reportStatKey}
-                onChangeFilter={(next) => {
-                  if (next.street !== undefined) reportStreet = next.street
-                  if (next.diff !== undefined) reportDiff = next.diff
-                  if (next.values !== undefined) reportValues = next.values
-                  if (next.format !== undefined) reportFormat = next.format
-                  if (next.statKey !== undefined) reportStatKey = next.statKey
-                  if ((next.street !== undefined || next.statKey !== undefined) && typeof window !== 'undefined') {
-                    const nextStreet = reportStreet === 'all' ? 'all' : reportStreet
-                    const nextHref = routes.analyze.reportsStat.href({
-                      group: 'general',
-                      street: nextStreet,
-                      stat: reportStatKey,
-                    })
-                    window.history.replaceState(null, '', nextHref)
-                  }
-                  if (
-                    next.street !== undefined ||
-                    next.diff !== undefined ||
-                    next.format !== undefined
-                  ) {
-                    void loadReports()
-                  } else {
-                    void handle.update()
-                  }
-                }}
-              />
+              <div data-tst="analyze-unified-reports" class="flex flex-col gap-6">
+                {/* Unified Header + Quick Section Anchors */}
+                <div class="rw-surface flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-paper-elevation1 px-4 py-3">
+                  <div class="flex flex-wrap items-baseline gap-2.5">
+                    <h1 class="font-heading text-[18px] font-bold">分析报告 · 结果 / 统计 / GTO 报告</h1>
+                    <span class="text-[12px] text-text-secondary tabular-nums">
+                      共 {resultsData?.handsCount ?? statsData?.handsCount ?? 0} 手样本
+                    </span>
+                  </div>
+                  <div class="flex flex-wrap items-center gap-1.5" role="navigation" aria-label="分析报告分区跳转">
+                    {(
+                      [
+                        ['analyze-section-results', '结果总览'],
+                        ['analyze-section-stats', '统计数据'],
+                        ['analyze-section-gto-reports', 'GTO 报告'],
+                      ] as const
+                    ).map(([anchorId, label]) => (
+                      <button
+                        key={anchorId}
+                        type="button"
+                        data-tst={`jump-${anchorId}`}
+                        class="rw-btn rw-btn-sm rw-btn-outline"
+                        mix={on('click', () => {
+                          document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                        })}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Single unified empty-state CTA when no hands are imported */}
+                {(resultsData?.handsCount ?? 0) === 0 &&
+                (statsData?.handsCount ?? 0) === 0 &&
+                !loadingResults &&
+                !loadingStats ? (
+                  <div class="rw-surface flex flex-col items-center gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-7 text-center">
+                    <div class="text-[15px] font-semibold">尚无站外手牌分析数据</div>
+                    <p class="text-[12px] text-text-secondary">
+                      导入手牌历史或一键加载示例手牌，即可在同一页面查看盈亏走势图、13×13 热力图、维度统计与 GTO 偏差报告。
+                    </p>
+                    <button
+                      type="button"
+                      class="rw-btn rw-btn-md rw-btn-primary"
+                      data-tst="reports-import-demo-btn"
+                      disabled={importingDemo}
+                      mix={on('click', () => {
+                        void handleImportDemo()
+                      })}
+                    >
+                      {importingDemo ? '正在导入…' : '一键导入示例手牌 (Demo Batch)'}
+                    </button>
+                  </div>
+                ) : null}
+
+                {/* Section 1: Results */}
+                <section id="analyze-section-results" data-tst="analyze-section-results" class="scroll-mt-4">
+                  <ResultsView
+                    data={resultsData}
+                    loading={loadingResults}
+                    importingDemo={importingDemo}
+                    embedded
+                    onOpenReplay={(hand) => {
+                      replayHand = hand
+                      void handle.update()
+                    }}
+                    onImportDemo={() => {
+                      void handleImportDemo()
+                    }}
+                  />
+                </section>
+
+                {/* Section 2: Stats */}
+                <section
+                  id="analyze-section-stats"
+                  data-tst="analyze-section-stats"
+                  class="scroll-mt-4 border-t border-white/10 pt-5"
+                >
+                  <StatsView
+                    data={statsData}
+                    loading={loadingStats}
+                    importingDemo={importingDemo}
+                    embedded
+                    onImportDemo={() => {
+                      void handleImportDemo()
+                    }}
+                  />
+                </section>
+
+                {/* Section 3: GTO Reports */}
+                <section
+                  id="analyze-section-gto-reports"
+                  data-tst="analyze-section-gto-reports"
+                  class="scroll-mt-4 border-t border-white/10 pt-5"
+                >
+                  <ReportsView
+                    metrics={reportMetrics}
+                    loading={loadingReports}
+                    embedded
+                    streetFilter={reportStreet}
+                    diffFilter={reportDiff}
+                    valuesMode={reportValues}
+                    formatFilter={reportFormat}
+                    selectedStatKey={reportStatKey}
+                    onChangeFilter={(next) => {
+                      if (next.street !== undefined) reportStreet = next.street
+                      if (next.diff !== undefined) reportDiff = next.diff
+                      if (next.values !== undefined) reportValues = next.values
+                      if (next.format !== undefined) reportFormat = next.format
+                      if (next.statKey !== undefined) reportStatKey = next.statKey
+                      if ((next.street !== undefined || next.statKey !== undefined) && typeof window !== 'undefined') {
+                        const nextStreet = reportStreet === 'all' ? 'all' : reportStreet
+                        const nextHref = routes.analyze.reportsStat.href({
+                          group: 'general',
+                          street: nextStreet,
+                          stat: reportStatKey,
+                        })
+                        window.history.replaceState(null, '', nextHref)
+                      }
+                      if (next.street !== undefined || next.diff !== undefined || next.format !== undefined) {
+                        void loadReports()
+                      } else {
+                        void handle.update()
+                      }
+                    }}
+                  />
+                </section>
+              </div>
             ) : (
               <UploadsView
                 batches={batches}

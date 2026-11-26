@@ -1462,11 +1462,28 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         await sweepVisibleButtons(cdp, { skipTsts: ['hands-csv-export-btn'] })
       }
 
-      // 10. Analyze Results, Stats, Uploads, Reports
-      for (const route of ['/analyze/results', '/analyze/stats', '/analyze/uploads', '/analyze/reports']) {
-        await verifyRouteBothViewports(cdp, route)
-        await sweepVisibleButtons(cdp, { skipTexts: ['删除', '清空'] })
+      // 10. Analyze Unified Reports (Results + Stats + GTO Reports) & Uploads
+      await verifyRouteBothViewports(cdp, '/analyze/reports')
+      const unifiedSections = await cdp.eval<{ results: boolean; stats: boolean; gto: boolean }>(
+        `({
+          results: Boolean(document.querySelector('[data-tst="analyze-section-results"]')),
+          stats: Boolean(document.querySelector('[data-tst="analyze-section-stats"]')),
+          gto: Boolean(document.querySelector('[data-tst="analyze-section-gto-reports"]')),
+        })`,
+      )
+      expect(unifiedSections).toEqual({ results: true, stats: true, gto: true })
+      await sweepVisibleButtons(cdp, { skipTexts: ['删除', '清空'] })
+
+      // Legacy aliases (/analyze/results, /analyze/stats) resolve to the same unified reports page
+      for (const alias of ['/analyze/results', '/analyze/stats']) {
+        await verifyRouteBothViewports(cdp, alias)
+        expect(await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="analyze-unified-reports"]'))`)).toBe(
+          true,
+        )
       }
+
+      await verifyRouteBothViewports(cdp, '/analyze/uploads')
+      await sweepVisibleButtons(cdp, { skipTexts: ['删除', '清空'] })
 
       // 11. User Settings pages
       await verifyRouteBothViewports(cdp, '/user/account')

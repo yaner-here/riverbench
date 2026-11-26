@@ -158,16 +158,20 @@ function withIsolatedApp(run: (app: ReturnType<typeof createAppRouter>) => Promi
 }
 
 describe('Analyze Workspace SSR & UI parity', () => {
-  test('all canonical Analyze routes render 200 with 72px left rail, active aria-current, and toolbar', async () => {
-    const cases: Array<[string, string, string]> = [
-      ['/analyze/v4/hands/table', '/analyze/v4/hands/table', '手牌'],
-      ['/analyze/v4/hands/results', '/analyze/v4/hands/results', '结果'],
-      ['/analyze/v4/hands/stats', '/analyze/v4/hands/stats', '统计数据'],
-      ['/analyze/reports/general/preflop/VPIP', '/analyze/reports/general/preflop/VPIP', 'GTO报告'],
-      ['/analyze/v4/uploads/all', '/analyze/v4/uploads/all', '上传'],
+  test('all canonical Analyze routes render 200 with unified 3-item left rail, active aria-current, and merged reports view', async () => {
+    const railHrefs = ['/analyze/v4/hands/table', '/analyze/reports', '/analyze/v4/uploads/all']
+    const cases: Array<[string, string, string, boolean]> = [
+      ['/analyze/v4/hands/table', '/analyze/v4/hands/table', '手牌', false],
+      ['/analyze/v4/hands/results', '/analyze/reports', '分析报告', true],
+      ['/analyze/v4/hands/stats', '/analyze/reports', '分析报告', true],
+      ['/analyze/reports/general/preflop/VPIP', '/analyze/reports', '分析报告', true],
+      ['/analyze/results', '/analyze/reports', '分析报告', true],
+      ['/analyze/stats', '/analyze/reports', '分析报告', true],
+      ['/analyze/reports', '/analyze/reports', '分析报告', true],
+      ['/analyze/v4/uploads/all', '/analyze/v4/uploads/all', '上传', false],
     ]
 
-    for (const [url, activeHref, label] of cases) {
+    for (const [url, activeHref, label, isUnifiedReports] of cases) {
       const res = await router.fetch(new Request(`http://127.0.0.1${url}`))
       expect(res.status).toBe(200)
       const html = await res.text()
@@ -176,12 +180,20 @@ describe('Analyze Workspace SSR & UI parity', () => {
       expect(html).toContain('Cash')
       expect(html).toContain('MTT')
       expect(html).toContain('RiverBench')
-      expect(html).toContain('聚合报告')
       expect(html).toContain('上传手牌历史')
-      for (const [target] of cases) {
+      for (const target of railHrefs) {
         expect(html).toContain(`href="${target}"`)
       }
       expect(html).toMatch(new RegExp(`href="${activeHref}"[^>]*aria-current="page"`))
+      if (isUnifiedReports) {
+        expect(html).toContain('data-tst="analyze-unified-reports"')
+        expect(html).toContain('data-tst="analyze-section-results"')
+        expect(html).toContain('data-tst="analyze-section-stats"')
+        expect(html).toContain('data-tst="analyze-section-gto-reports"')
+        expect(html).toContain('data-tst="winnings-chart"')
+        expect(html).toContain('data-tst="statistics-gto-score"')
+        expect(html).toContain('GTO 报告 · GTO Reports')
+      }
     }
   })
 

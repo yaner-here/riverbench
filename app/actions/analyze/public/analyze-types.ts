@@ -1,6 +1,6 @@
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 
-export type AnalyzeSection = 'hands' | 'results' | 'stats' | 'reports' | 'uploads'
+export type AnalyzeSection = 'hands' | 'reports' | 'uploads'
 export type FormatGroup = 'all' | 'CASH' | 'TOURNAMENT' | 'RIVERBENCH'
 export type FilterPopoverId =
   | 'streets'
