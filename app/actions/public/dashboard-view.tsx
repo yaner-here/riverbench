@@ -3,10 +3,11 @@
  * Hydrates live Practice & Analyze telemetry, persists customizable 20-tile
  * shortcut visibility + drag/button ordering via PUT /account/settings/.
  */
-import { clientEntry, on, ref } from 'remix/component'
+import { attrs, clientEntry, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
+import { closeTopLayerDialog, handleDialogBackdropClick } from '../../ui/public/dialog-utils.ts'
 import { LANG_CHANGE_EVENT, getLocale, t, type LocaleCode, type TranslationKey } from '../../ui/public/i18n.ts'
 import { WorkbenchIcon, GradeBadgeIcon, WipOverlay, type IconName } from '../../ui/public/icons.tsx'
 import { routeHref, type WorkbenchPage } from '../../ui/public/navigation.tsx'
@@ -349,7 +350,7 @@ export const DashboardView = clientEntry(
         note = '已在本地应用布局。'
       } finally {
         savingTiles = false
-        editDialog?.close()
+        closeTopLayerDialog(editDialog)
         void handle.update()
       }
     }
@@ -659,11 +660,15 @@ export const DashboardView = clientEntry(
             data-tst="dashboard-settings-dialog"
             aria-label={tr('dash.editModalTitle')}
             mix={[
+              attrs({ closedby: 'any' } as Record<string, string>),
               ref((el) => {
                 editDialog = el
               }),
+              on('close', () => {
+                draggingId = null
+              }),
               on('click', (e) => {
-                if (e.target === e.currentTarget) editDialog?.close()
+                handleDialogBackdropClick(e, () => closeTopLayerDialog(editDialog))
               }),
             ]}
           >
@@ -679,7 +684,7 @@ export const DashboardView = clientEntry(
                   type="button"
                   class="rw-icon-btn"
                   aria-label="关闭"
-                  mix={on('click', () => editDialog?.close())}
+                  mix={on('click', () => closeTopLayerDialog(editDialog))}
                 >
                   <WorkbenchIcon name="close" class="h-5 w-5" />
                 </button>

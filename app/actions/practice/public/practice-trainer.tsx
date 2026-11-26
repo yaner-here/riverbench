@@ -1,7 +1,8 @@
-import { on, ref } from 'remix/component'
+import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { grid } from '../../../data/public/poker.js'
+import { closeTopLayerDialog, handleDialogBackdropClick, isImeComposing } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icons.tsx'
 import {
   apiCreateDrill,
@@ -724,7 +725,7 @@ export function PracticeTrainerView(handle: Handle<{
       sessionHands = []
       streakCount = 0
       tables = tables.map((_, i) => createIdleTable(i, settings))
-      stopDialog?.close()
+      closeTopLayerDialog(stopDialog)
     } catch (err) {
       statusBanner = err instanceof Error ? err.message : '保存 Session 失败'
     } finally {
@@ -778,6 +779,7 @@ export function PracticeTrainerView(handle: Handle<{
     handle.signal.addEventListener('abort', stopTimers, { once: true })
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isImeComposing(e)) return
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -1840,10 +1842,10 @@ export function PracticeTrainerView(handle: Handle<{
             void handle.update()
           }}
           onApplyAndStart={() => {
-            settingsDialog?.close()
+            closeTopLayerDialog(settingsDialog)
             void startTrainingSession()
           }}
-          onClose={() => settingsDialog?.close()}
+          onClose={() => closeTopLayerDialog(settingsDialog)}
         />
 
         {/* Stop Session Modal */}
@@ -1851,11 +1853,12 @@ export function PracticeTrainerView(handle: Handle<{
           class="rw-dialog"
           aria-label="结束本次训练"
           mix={[
+            attrs({ closedby: 'any' } as Record<string, string>),
             ref((el) => {
               stopDialog = el
             }),
             on('click', (e) => {
-              if (e.target === e.currentTarget) stopDialog?.close()
+              handleDialogBackdropClick(e, () => closeTopLayerDialog(stopDialog))
             }),
           ]}
         >
@@ -1876,7 +1879,7 @@ export function PracticeTrainerView(handle: Handle<{
               </div>
             </div>
             <div class="flex justify-end gap-2">
-              <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => stopDialog?.close())}>
+              <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => closeTopLayerDialog(stopDialog))}>
                 继续训练
               </button>
               <button

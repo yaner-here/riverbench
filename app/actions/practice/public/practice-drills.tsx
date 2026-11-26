@@ -1,6 +1,7 @@
-import { on, ref } from 'remix/component'
+import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
+import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import {
   apiCreateDrill,
   apiDeleteDrill,
@@ -167,7 +168,7 @@ export function PracticeDrillsView(handle: Handle<{
         })
         statusMsg = `已创建预设「${formName.trim()}」`
       }
-      editDialog?.close()
+      closeTopLayerDialog(editDialog)
       await loadAll()
     } catch (err) {
       error = err instanceof Error ? err.message : '保存预设失败'
@@ -293,7 +294,7 @@ export function PracticeDrillsView(handle: Handle<{
         })
         count++
       }
-      importDialog?.close()
+      closeTopLayerDialog(importDialog)
       importJsonText = ''
       statusMsg = `成功导入 ${count} 条练习预设`
       await loadAll()
@@ -603,18 +604,22 @@ export function PracticeDrillsView(handle: Handle<{
           class="rw-dialog"
           aria-label={editingId ? '编辑练习预设' : '新建练习预设'}
           mix={[
+            attrs({ closedby: 'any' } as Record<string, string>),
             ref((el) => {
               editDialog = el
             }),
+            on('close', () => {
+              editingId = null
+            }),
             on('click', (e) => {
-              if (e.target === e.currentTarget) editDialog?.close()
+              handleDialogBackdropClick(e, () => closeTopLayerDialog(editDialog))
             }),
           ]}
         >
           <div class="w-[min(560px,94vw)] p-5 flex flex-col gap-4">
             <div class="flex items-center justify-between">
               <h2 class="text-[18px] font-bold">{editingId ? '编辑练习预设' : '新建练习预设'}</h2>
-              <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => editDialog?.close())}>
+              <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(editDialog))}>
                 ✕
               </button>
             </div>
@@ -779,7 +784,7 @@ export function PracticeDrillsView(handle: Handle<{
             </div>
 
             <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
-              <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => editDialog?.close())}>
+              <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => closeTopLayerDialog(editDialog))}>
                 取消
               </button>
               <button type="button" class="rw-btn rw-btn-md rw-btn-primary" mix={on('click', () => { void saveDrillForm() })}>
@@ -794,18 +799,19 @@ export function PracticeDrillsView(handle: Handle<{
           class="rw-dialog"
           aria-label="导入练习预设 JSON"
           mix={[
+            attrs({ closedby: 'any' } as Record<string, string>),
             ref((el) => {
               importDialog = el
             }),
             on('click', (e) => {
-              if (e.target === e.currentTarget) importDialog?.close()
+              handleDialogBackdropClick(e, () => closeTopLayerDialog(importDialog))
             }),
           ]}
         >
           <div class="w-[min(520px,94vw)] p-5 flex flex-col gap-4">
             <div class="flex items-center justify-between">
               <h2 class="text-[17px] font-bold">导入练习预设 JSON</h2>
-              <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => importDialog?.close())}>
+              <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(importDialog))}>
                 ✕
               </button>
             </div>
@@ -820,7 +826,7 @@ export function PracticeDrillsView(handle: Handle<{
               })}
             />
             <div class="flex justify-end gap-2">
-              <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => importDialog?.close())}>
+              <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => closeTopLayerDialog(importDialog))}>
                 取消
               </button>
               <button type="button" class="rw-btn rw-btn-md rw-btn-primary" mix={on('click', () => { void importDrillsJson() })}>

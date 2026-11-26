@@ -1,6 +1,7 @@
-import { on, ref } from 'remix/component'
+import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
+import { closeTopLayerDialog, handleDialogBackdropClick, isImeComposing } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, GradeBadgeIcon, WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import {
   TAG_COLORS,
@@ -57,7 +58,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
   handle.queueTask(() => {
     if (handle.signal.aborted) return
     const onDocKeyDown = (e: KeyboardEvent) => {
-      if (!dialogEl?.open || !handle.props.hand) return
+      if (!dialogEl?.open || !handle.props.hand || isImeComposing(e)) return
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
@@ -97,7 +98,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
       if (hand && !dialogEl.open) {
         dialogEl.showModal()
       } else if (!hand && dialogEl.open) {
-        dialogEl.close()
+        closeTopLayerDialog(dialogEl)
       }
     })
 
@@ -129,15 +130,15 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
         class="rw-drawer"
         aria-label="手牌实录回放"
         mix={[
+          attrs({ closedby: 'any' } as Record<string, string>),
           ref((el) => {
             dialogEl = el
           }),
-          on('cancel', (e) => {
-            e.preventDefault()
-            onClose()
+          on('close', () => {
+            if (handle.props.hand) handle.props.onClose()
           }),
           on('click', (e) => {
-            if (e.target === e.currentTarget) onClose()
+            handleDialogBackdropClick(e, () => closeTopLayerDialog(dialogEl))
           }),
         ]}
       >
@@ -156,7 +157,15 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
                   {formatHandDate(hand.playedAt)} · {hand.stakes} · {hand.potType} · 有效 {hand.effStackBb} bb
                 </div>
               </div>
-              <button type="button" class="rw-icon-btn" aria-label="关闭回放" mix={on('click', () => onClose())}>
+              <button
+                type="button"
+                class="rw-icon-btn"
+                aria-label="关闭回放"
+                mix={on('click', () => {
+                  if (dialogEl?.open) closeTopLayerDialog(dialogEl)
+                  else onClose()
+                })}
+              >
                 <WorkbenchIcon name="close" />
               </button>
             </div>
@@ -400,7 +409,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
                 placeholder="自定义标签文字（如：River Bluff Catch）…"
                 aria-label="标签文字"
                 value={tagDraft}
-                class="h-8 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary outline-none focus:border-primary-main"
+                class="h-8 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                 mix={on('input', (e) => {
                   tagDraft = e.currentTarget.value
                   void handle.update()
@@ -411,7 +420,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
                 placeholder="添加本手牌复盘笔记…"
                 aria-label="复盘笔记内容"
                 value={noteDraft}
-                class="rounded-sm border border-white/15 bg-paper-elevation2 p-2 text-[12px] text-text-primary outline-none focus:border-primary-main"
+                class="rounded-sm border border-white/15 bg-paper-elevation2 p-2 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                 mix={on('input', (e) => {
                   noteDraft = e.currentTarget.value
                   void handle.update()

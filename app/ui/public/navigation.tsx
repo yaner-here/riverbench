@@ -9,6 +9,12 @@ import {
   loadAppearancePrefs,
 } from './appearance-engine.ts'
 import {
+  announceStatus,
+  closeTopLayerDialog,
+  handleDialogBackdropClick,
+  isImeComposing,
+} from './dialog-utils.ts'
+import {
   FOCUS_MODE_EVENT,
   hydrateHotkeysFromServer,
   installGlobalHotkeys,
@@ -367,6 +373,13 @@ export const WorkbenchNavigation = clientEntry(
     let header: HTMLElement | undefined
     let navEl: HTMLElement | undefined
     let panelEl: HTMLElement | undefined
+    let logoBtnEl: HTMLButtonElement | undefined
+    let helpBtnEl: HTMLButtonElement | undefined
+    let accountBtnEl: HTMLButtonElement | undefined
+    let logoMenuEl: HTMLDivElement | undefined
+    let helpMenuEl: HTMLDivElement | undefined
+    let accountMenuEl: HTMLDivElement | undefined
+    let toastEl: HTMLDivElement | undefined
     let uploadDialog: HTMLDialogElement | undefined
     let upgradeDialog: HTMLDialogElement | undefined
     let fileInput: HTMLInputElement | undefined
@@ -436,6 +449,96 @@ export const WorkbenchNavigation = clientEntry(
     function togglePopover(next: 'logo' | 'help' | 'account') {
       activeMega = null
       popover = popover === next ? null : next
+      void handle.update()
+    }
+
+    function getMenuEl(which: 'logo' | 'help' | 'account'): HTMLDivElement | undefined {
+      return which === 'logo' ? logoMenuEl : which === 'help' ? helpMenuEl : accountMenuEl
+    }
+
+    function getTriggerEl(which: 'logo' | 'help' | 'account'): HTMLButtonElement | undefined {
+      return which === 'logo' ? logoBtnEl : which === 'help' ? helpBtnEl : accountBtnEl
+    }
+
+    function getMenuItems(menuEl: HTMLElement | undefined): HTMLElement[] {
+      if (!menuEl) return []
+      return Array.from(menuEl.querySelectorAll<HTMLElement>('[role="menuitem"]')).filter(
+        (el) => !(el as HTMLButtonElement).disabled && el.getAttribute('aria-disabled') !== 'true',
+      )
+    }
+
+    function focusMenuEdge(which: 'logo' | 'help' | 'account', edge: 'first' | 'last') {
+      const items = getMenuItems(getMenuEl(which))
+      if (items.length === 0) return
+      ;(edge === 'first' ? items[0] : items[items.length - 1])?.focus()
+    }
+
+    function onMenuTriggerKeyDown(event: KeyboardEvent, which: 'logo' | 'help' | 'account') {
+      if (isImeComposing(event)) return
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      event.preventDefault()
+      activeMega = null
+      popover = which
+      const edge = event.key === 'ArrowUp' ? 'last' : 'first'
+      void handle.update().then(() => focusMenuEdge(which, edge))
+    }
+
+    function stepMenu(event: KeyboardEvent, which: 'logo' | 'help' | 'account') {
+      if (isImeComposing(event)) return
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        popover = null
+        void handle.update()
+        getTriggerEl(which)?.focus()
+        return
+      }
+      if (event.key === 'Tab') {
+        popover = null
+        void handle.update()
+        return
+      }
+      const items = getMenuItems(getMenuEl(which))
+      if (items.length === 0) return
+      const target =
+        event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[role="menuitem"]') : null
+      const idx = target ? items.indexOf(target) : -1
+      const next = navigationLinkIndex(event.key, idx, items.length)
+      if (next === null) return
+      event.preventDefault()
+      items[next]?.focus()
+    }
+
+    function showToast(message: string) {
+      toastNote = message
+      announceStatus(message)
+      void handle.update().then(() => {
+        if (!toastEl || !toastNote) return
+        if (typeof toastEl.showPopover === 'function') {
+          try {
+            if (!toastEl.matches(':popover-open')) {
+              toastEl.showPopover()
+            }
+          } catch {
+            // ignore if disconnected or unsupported
+          }
+        }
+      })
+    }
+
+    function dismissToast() {
+      toastNote = ''
+      if (toastEl && typeof toastEl.hidePopover === 'function') {
+        try {
+          if (toastEl.matches(':popover-open')) {
+            toastEl.hidePopover()
+          }
+        } catch {
+          // ignore
+        }
+      }
       void handle.update()
     }
 
@@ -784,7 +887,13 @@ export const WorkbenchNavigation = clientEntry(
                   aria-label="River Workbench menu"
                   aria-haspopup="menu"
                   aria-expanded={popover === 'logo'}
-                  mix={on('click', () => togglePopover('logo'))}
+                  mix={[
+                    ref((el) => {
+                      logoBtnEl = el
+                    }),
+                    on('click', () => togglePopover('logo')),
+                    on('keydown', (e) => onMenuTriggerKeyDown(e, 'logo')),
+                  ]}
                 >
                   <WorkbenchIcon name="chevronDown" class="h-4 w-4" />
                 </button>
@@ -796,6 +905,12 @@ export const WorkbenchNavigation = clientEntry(
                   data-align="start"
                   role="menu"
                   hidden={popover !== 'logo'}
+                  mix={[
+                    ref((el) => {
+                      logoMenuEl = el
+                    }),
+                    on('keydown', (e) => stepMenu(e, 'logo')),
+                  ]}
                 >
                   <a
                     role="menuitem"
@@ -991,7 +1106,13 @@ export const WorkbenchNavigation = clientEntry(
                     aria-label="帮助菜单"
                     aria-haspopup="menu"
                     aria-expanded={popover === 'help'}
-                    mix={on('click', () => togglePopover('help'))}
+                    mix={[
+                      ref((el) => {
+                        helpBtnEl = el
+                      }),
+                      on('click', () => togglePopover('help')),
+                      on('keydown', (e) => onMenuTriggerKeyDown(e, 'help')),
+                    ]}
                   >
                     <WorkbenchIcon name="help" class="h-5 w-5" />
                   </button>
@@ -1002,6 +1123,12 @@ export const WorkbenchNavigation = clientEntry(
                     }
                     role="menu"
                     hidden={popover !== 'help'}
+                    mix={[
+                      ref((el) => {
+                        helpMenuEl = el
+                      }),
+                      on('keydown', (e) => stepMenu(e, 'help')),
+                    ]}
                   >
                     <button
                       type="button"
@@ -1009,8 +1136,7 @@ export const WorkbenchNavigation = clientEntry(
                       role="menuitem"
                       mix={on('click', () => {
                         popover = null
-                        toastNote = '新手引导：顶部可切换 Hold’em / PLO 变体，点击“研究/练习/分析”进入对应工作台。'
-                        void handle.update()
+                        showToast('新手引导：顶部可切换 Hold’em / PLO 变体，点击“研究/练习/分析”进入对应工作台。')
                       })}
                     >
                       <WorkbenchIcon name="study" class="h-4 w-4" />
@@ -1035,8 +1161,7 @@ export const WorkbenchNavigation = clientEntry(
                       role="menuitem"
                       mix={on('click', () => {
                         popover = null
-                        toastNote = '本地支持服务已就绪：可前往 /study/guide 或 /user/insider 提交问题与建议。'
-                        void handle.update()
+                        showToast('本地支持服务已就绪：可前往 /study/guide 或 /user/insider 提交问题与建议。')
                       })}
                     >
                       <WorkbenchIcon name="chat" class="h-4 w-4" />
@@ -1061,7 +1186,13 @@ export const WorkbenchNavigation = clientEntry(
                     aria-label="账户菜单"
                     aria-haspopup="menu"
                     aria-expanded={popover === 'account'}
-                    mix={on('click', () => togglePopover('account'))}
+                    mix={[
+                      ref((el) => {
+                        accountBtnEl = el
+                      }),
+                      on('click', () => togglePopover('account')),
+                      on('keydown', (e) => onMenuTriggerKeyDown(e, 'account')),
+                    ]}
                   >
                     <WorkbenchIcon name="account" class="h-5 w-5" />
                   </button>
@@ -1072,6 +1203,12 @@ export const WorkbenchNavigation = clientEntry(
                     }
                     role="menu"
                     hidden={popover !== 'account'}
+                    mix={[
+                      ref((el) => {
+                        accountMenuEl = el
+                      }),
+                      on('keydown', (e) => stepMenu(e, 'account')),
+                    ]}
                   >
                     {/* Active User Header inside Account Menu */}
                     <div class="mb-1 flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-paper-elevation2 px-2.5 py-2">
@@ -1182,26 +1319,35 @@ export const WorkbenchNavigation = clientEntry(
             </div>
           </div>
 
-          {/* Inline Help Toast Notification */}
-          {toastNote ? (
+          {/* Persistent Notification Region & Top-Layer Manual Popover Toast */}
+          <div role="region" aria-label="通知">
+            <div id="rw-live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true" />
             <div
               role="status"
-              class="fixed top-12 right-4 z-[80] flex max-w-sm items-center gap-3 rounded-md border border-primary-main/30 bg-paper-elevation4 px-3.5 py-2.5 text-[12px] text-text-primary shadow-elevation-9"
+              hidden={!toastNote}
+              class={
+                'fixed z-[80] max-w-sm items-center gap-3 rounded-md border border-primary-main/30 bg-paper-elevation4 px-3.5 py-2.5 text-[12px] text-text-primary shadow-elevation-9 ' +
+                (toastNote ? 'flex' : 'hidden')
+              }
+              style={{ inset: 'auto', top: '3rem', right: '1rem', margin: 0 }}
+              mix={[
+                attrs({ popover: 'manual' } as Record<string, string>),
+                ref((el) => {
+                  toastEl = el
+                }),
+              ]}
             >
               <span class="flex-1">{toastNote}</span>
               <button
                 type="button"
                 class="text-text-secondary hover:text-text-primary"
                 aria-label="关闭提示"
-                mix={on('click', () => {
-                  toastNote = ''
-                  void handle.update()
-                })}
+                mix={on('click', () => dismissToast())}
               >
                 <WorkbenchIcon name="close" class="h-4 w-4" />
               </button>
             </div>
-          ) : null}
+          </div>
 
           {/* Floating Mega Menu Overlay (716px exact) */}
           <div
@@ -1266,11 +1412,12 @@ export const WorkbenchNavigation = clientEntry(
             class="rw-drawer"
             aria-label={tr('upload.title')}
             mix={[
+              attrs({ closedby: 'any' } as Record<string, string>),
               ref((el) => {
                 uploadDialog = el
               }),
               on('click', (e) => {
-                if (e.target === e.currentTarget) uploadDialog?.close()
+                handleDialogBackdropClick(e, () => closeTopLayerDialog(uploadDialog))
               }),
             ]}
           >
@@ -1281,7 +1428,7 @@ export const WorkbenchNavigation = clientEntry(
                   type="button"
                   class="rw-icon-btn"
                   aria-label="关闭"
-                  mix={on('click', () => uploadDialog?.close())}
+                  mix={on('click', () => closeTopLayerDialog(uploadDialog))}
                 >
                   <WorkbenchIcon name="close" class="h-5 w-5" />
                 </button>
@@ -1446,7 +1593,7 @@ export const WorkbenchNavigation = clientEntry(
                   value={uploadText}
                   placeholder="也可直接粘贴 PokerStars / GGPoker 原始手牌文本，然后点击下方解析按钮…"
                   aria-label="粘贴手牌历史文本"
-                  class="w-full rounded-sm border border-white/15 bg-paper-elevation3 p-2.5 font-mono text-[11px] text-text-primary placeholder:text-text-disabled focus:border-primary-main focus:outline-none"
+                  class="w-full rounded-sm border border-white/15 bg-paper-elevation3 p-2.5 font-mono text-[11px] text-text-primary placeholder:text-text-disabled focus:border-primary-main focus-visible:outline-2 focus-visible:outline-primary-main"
                   mix={on('input', (e) => {
                     uploadText = e.currentTarget.value
                     void handle.update()
@@ -1517,11 +1664,12 @@ export const WorkbenchNavigation = clientEntry(
             data-tst="upgrade-modal"
             aria-label={tr('upgrade.title')}
             mix={[
+              attrs({ closedby: 'any' } as Record<string, string>),
               ref((el) => {
                 upgradeDialog = el
               }),
               on('click', (e) => {
-                if (e.target === e.currentTarget) upgradeDialog?.close()
+                handleDialogBackdropClick(e, () => closeTopLayerDialog(upgradeDialog))
               }),
             ]}
           >
@@ -1539,7 +1687,7 @@ export const WorkbenchNavigation = clientEntry(
                   type="button"
                   class="rw-icon-btn"
                   aria-label="关闭"
-                  mix={on('click', () => upgradeDialog?.close())}
+                  mix={on('click', () => closeTopLayerDialog(upgradeDialog))}
                 >
                   <WorkbenchIcon name="close" class="h-5 w-5" />
                 </button>
@@ -1609,7 +1757,7 @@ export const WorkbenchNavigation = clientEntry(
                     value={promoCode}
                     placeholder="输入兑换码（如 RIVER2026）"
                     data-tst="promo-code-input"
-                    class="h-9 flex-1 rounded-sm border border-white/15 bg-paper-elevation1 px-3 text-[13px] text-text-primary uppercase focus:border-primary-main focus:outline-none"
+                    class="h-9 flex-1 rounded-sm border border-white/15 bg-paper-elevation1 px-3 text-[13px] text-text-primary uppercase focus:border-primary-main focus-visible:outline-2 focus-visible:outline-primary-main"
                     mix={on('input', (e) => {
                       promoCode = e.currentTarget.value
                       void handle.update()
@@ -1648,7 +1796,7 @@ export const WorkbenchNavigation = clientEntry(
                 <button
                   type="button"
                   class="rw-btn rw-btn-md rw-btn-outline"
-                  mix={on('click', () => upgradeDialog?.close())}
+                  mix={on('click', () => closeTopLayerDialog(upgradeDialog))}
                 >
                   关闭
                 </button>
@@ -1674,9 +1822,41 @@ export const LoginGateClient = clientEntry(
     let email = ''
     let displayName = ''
     let password = ''
+    let showPassword = false
     let busy = false
     let errorMsg = handle.props.initialError ?? ''
     let statusMsg = ''
+    let loginTabEl: HTMLButtonElement | undefined
+    let registerTabEl: HTMLButtonElement | undefined
+
+    function switchAuthTab(next: 'login' | 'register', focusTab = false) {
+      if (activeTab !== next) {
+        activeTab = next
+        errorMsg = ''
+        showPassword = false
+        void handle.update().then(() => {
+          if (focusTab) (next === 'login' ? loginTabEl : registerTabEl)?.focus()
+        })
+      } else if (focusTab) {
+        ;(next === 'login' ? loginTabEl : registerTabEl)?.focus()
+      }
+    }
+
+    function onAuthTabKeyDown(event: KeyboardEvent) {
+      if (isImeComposing(event)) return
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      let next: 'login' | 'register' | null = null
+      if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        next = activeTab === 'login' ? 'register' : 'login'
+      } else if (event.key === 'Home') {
+        next = 'login'
+      } else if (event.key === 'End') {
+        next = 'register'
+      }
+      if (!next) return
+      event.preventDefault()
+      switchAuthTab(next, true)
+    }
 
     handle.queueTask(() => {
       if (handle.signal.aborted) return
@@ -1743,38 +1923,49 @@ export const LoginGateClient = clientEntry(
 
           <div class="rounded-lg border border-white/10 bg-paper-elevation1 p-6 shadow-elevation-9">
             {/* Segmented Mode Switcher */}
-            <div class="mb-5 grid grid-cols-2 gap-1 rounded-md bg-white/[0.06] p-1" role="tablist" aria-label="认证模式">
+            <div
+              class="mb-5 grid grid-cols-2 gap-1 rounded-md bg-white/[0.06] p-1"
+              role="tablist"
+              aria-label="认证模式"
+              mix={on('keydown', (e) => onAuthTabKeyDown(e))}
+            >
               <button
+                id="auth-tab-login"
                 type="button"
                 role="tab"
+                tabIndex={!isRegister ? 0 : -1}
                 aria-selected={!isRegister}
                 data-tst="auth-tab-login"
                 class={
                   'h-8 rounded-sm text-[13px] font-semibold transition ' +
                   (!isRegister ? 'bg-white/15 text-text-primary' : 'text-text-secondary hover:text-text-primary')
                 }
-                mix={on('click', () => {
-                  activeTab = 'login'
-                  errorMsg = ''
-                  void handle.update()
-                })}
+                mix={[
+                  ref((el) => {
+                    loginTabEl = el
+                  }),
+                  on('click', () => switchAuthTab('login')),
+                ]}
               >
                 登录
               </button>
               <button
+                id="auth-tab-register"
                 type="button"
                 role="tab"
+                tabIndex={isRegister ? 0 : -1}
                 aria-selected={isRegister}
                 data-tst="auth-tab-register"
                 class={
                   'h-8 rounded-sm text-[13px] font-semibold transition ' +
                   (isRegister ? 'bg-white/15 text-text-primary' : 'text-text-secondary hover:text-text-primary')
                 }
-                mix={on('click', () => {
-                  activeTab = 'register'
-                  errorMsg = ''
-                  void handle.update()
-                })}
+                mix={[
+                  ref((el) => {
+                    registerTabEl = el
+                  }),
+                  on('click', () => switchAuthTab('register')),
+                ]}
               >
                 创建隔离账户
               </button>
@@ -1791,7 +1982,12 @@ export const LoginGateClient = clientEntry(
               </p>
             </div>
 
-            <div id="rw-auth-root" class="flex flex-col gap-4">
+            <div
+              id="rw-auth-root"
+              role="tabpanel"
+              aria-labelledby={isRegister ? 'auth-tab-register' : 'auth-tab-login'}
+              class="flex flex-col gap-4"
+            >
               <form
                 action={actionUrl}
                 method="post"
@@ -1822,11 +2018,14 @@ export const LoginGateClient = clientEntry(
                       autocomplete="nickname"
                       value={displayName}
                       placeholder="SharkPlayer"
-                      class="h-9 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary outline-none focus:border-primary-main"
-                      mix={on('input', (e) => {
-                        displayName = e.currentTarget.value
-                        void handle.update()
-                      })}
+                      class="h-9 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
+                      mix={[
+                        attrs({ enterkeyhint: 'next' } as Record<string, string>),
+                        on('input', (e) => {
+                          displayName = e.currentTarget.value
+                          void handle.update()
+                        }),
+                      ]}
                     />
                   </label>
                 ) : null}
@@ -1837,36 +2036,56 @@ export const LoginGateClient = clientEntry(
                     id="auth-email"
                     type="email"
                     name="email"
-                    autocomplete="email"
+                    autocomplete={isRegister ? 'email' : 'username'}
                     required
                     value={email}
                     placeholder="player@example.com"
-                    class="h-9 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary outline-none focus:border-primary-main"
-                    mix={on('input', (e) => {
-                      email = e.currentTarget.value
-                      void handle.update()
-                    })}
+                    class="h-9 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
+                    mix={[
+                      attrs({ spellcheck: 'false', enterkeyhint: 'next' } as Record<string, string>),
+                      on('input', (e) => {
+                        email = e.currentTarget.value
+                        void handle.update()
+                      }),
+                    ]}
                   />
                 </label>
 
-                <label class="flex flex-col gap-1 text-[12px] text-text-secondary" for="auth-password">
-                  <span>密码</span>
-                  <input
-                    id="auth-password"
-                    type="password"
-                    name="password"
-                    autocomplete={isRegister ? 'new-password' : 'current-password'}
-                    required
-                    minLength={isRegister ? 6 : undefined}
-                    value={password}
-                    placeholder={isRegister ? '至少 6 位字符' : '••••••'}
-                    class="h-9 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary outline-none focus:border-primary-main"
-                    mix={on('input', (e) => {
-                      password = e.currentTarget.value
-                      void handle.update()
-                    })}
-                  />
-                </label>
+                <div class="flex flex-col gap-1 text-[12px] text-text-secondary">
+                  <label for="auth-password">密码</label>
+                  <div class="relative flex items-center">
+                    <input
+                      id="auth-password"
+                      name="password"
+                      autocomplete={isRegister ? 'new-password' : 'current-password'}
+                      required
+                      minLength={isRegister ? 6 : undefined}
+                      value={password}
+                      placeholder={isRegister ? '至少 6 位字符' : '••••••'}
+                      class="h-9 w-full rounded-sm border border-white/15 bg-paper-elevation3 pr-14 pl-3 text-[13px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
+                      mix={[
+                        attrs({ type: showPassword ? 'text' : 'password', enterkeyhint: 'done' } as Record<string, string>),
+                        on('input', (e) => {
+                          password = e.currentTarget.value
+                          void handle.update()
+                        }),
+                      ]}
+                    />
+                    <button
+                      type="button"
+                      data-tst="btn-toggle-password"
+                      aria-pressed={showPassword}
+                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
+                      class="absolute right-1.5 rounded-xs px-2 py-1 text-[11px] font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main"
+                      mix={on('click', () => {
+                        showPassword = !showPassword
+                        void handle.update()
+                      })}
+                    >
+                      {showPassword ? '隐藏' : '显示'}
+                    </button>
+                  </div>
+                </div>
 
                 {errorMsg ? (
                   <p role="alert" class="rounded-sm border border-error-main/40 bg-error-main/10 px-3 py-2 text-[12px] text-error-light">

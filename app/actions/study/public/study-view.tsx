@@ -6,12 +6,13 @@
  * /solutions/aggregated-reports/, /solutions/saved-spots/
  * and client-side Web Worker CFR (`runBrowserCfrSolve`) for Custom AI, fallback spots, and Nodelocking.
  */
-import { clientEntry, on, ref } from 'remix/component'
+import { attrs, clientEntry, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { cards, cardText, grid } from '../../../data/public/poker.js'
 import { isCfrAbortError, runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
 import { routes } from '../../../routes.ts'
+import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { routeHref } from '../../../ui/public/navigation.tsx'
 import { appearanceKey, parseAppearance } from '../../../ui/public/settings-model.ts'
@@ -811,7 +812,7 @@ export const StudyPage = clientEntry(
       } else {
         variant = 'nlholdem'
       }
-      if (!gmfPinned) gmfDialog?.close()
+      if (!gmfPinned) closeTopLayerDialog(gmfDialog)
       syncBrowserUrl(activeTab)
       void loadSpotSolution()
       if (activeTab === 'reports') void loadAggregatedReports()
@@ -908,7 +909,7 @@ export const StudyPage = clientEntry(
           (riverActions ? analyzeStreetActions(riverActions).tokens.length : 0)
       }
       customDraft = { ...customDraft, board: nextBoard || 'Ts7h3s', actor: 'OOP', facingBetBb: 0, locks: [] }
-      boardDialog?.close()
+      closeTopLayerDialog(boardDialog)
       syncBrowserUrl(activeTab)
       if (activeTab === 'custom' && nextCards.length >= 3) {
         void runCfrForSpot({ board: customDraft.board, actor: 'OOP', facingBetBb: 0, locks: [] })
@@ -1098,7 +1099,7 @@ export const StudyPage = clientEntry(
         { hand: lockEditHand, probs: norm },
       ]
       customDraft = { ...customDraft, locks: nextLocks }
-      nodelockDialog?.close()
+      closeTopLayerDialog(nodelockDialog)
       await runCfrForSpot(
         { locks: nextLocks, board: board || customDraft.board },
         { reason: `已锁定 ${lockEditHand} 策略并触发浏览器 Web Worker CFR 重新平衡…` },
@@ -3073,11 +3074,12 @@ export const StudyPage = clientEntry(
             data-tst="floating_gmf_selector"
             aria-label="选择解算结果库"
             mix={[
+              attrs({ closedby: gmfPinned ? 'closerequest' : 'any' } as Record<string, string>),
               ref((el) => {
                 gmfDialog = el
               }),
               on('click', (e) => {
-                if (e.target === e.currentTarget && !gmfPinned) gmfDialog?.close()
+                if (!gmfPinned) handleDialogBackdropClick(e, () => closeTopLayerDialog(gmfDialog))
               }),
             ]}
           >
@@ -3143,7 +3145,7 @@ export const StudyPage = clientEntry(
                       {lbl}
                     </button>
                   ))}
-                  <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => gmfDialog?.close())}>
+                  <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(gmfDialog))}>
                     <WorkbenchIcon name="close" />
                   </button>
                 </div>
@@ -3162,7 +3164,7 @@ export const StudyPage = clientEntry(
                       type="button"
                       class="rw-btn rw-btn-md rw-btn-primary"
                       mix={on('click', () => {
-                        gmfDialog?.close()
+                        closeTopLayerDialog(gmfDialog)
                         selectTab('custom')
                       })}
                     >
@@ -3570,18 +3572,19 @@ export const StudyPage = clientEntry(
             class="rw-dialog"
             aria-label="公共牌选择器"
             mix={[
+              attrs({ closedby: 'any' } as Record<string, string>),
               ref((el) => {
                 boardDialog = el
               }),
               on('click', (e) => {
-                if (e.target === e.currentTarget) boardDialog?.close()
+                handleDialogBackdropClick(e, () => closeTopLayerDialog(boardDialog))
               }),
             ]}
           >
             <div class="w-[min(700px,96vw)] p-5 flex flex-col gap-3.5">
               <div class="flex items-center justify-between">
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">选择公共牌 (Flop / Turn / River)</h2>
-                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => boardDialog?.close())}>
+                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(boardDialog))}>
                   <WorkbenchIcon name="close" />
                 </button>
               </div>
@@ -3706,18 +3709,19 @@ export const StudyPage = clientEntry(
             class="rw-dialog"
             aria-label="收藏的场景"
             mix={[
+              attrs({ closedby: 'any' } as Record<string, string>),
               ref((el) => {
                 savedDialog = el
               }),
               on('click', (e) => {
-                if (e.target === e.currentTarget) savedDialog?.close()
+                handleDialogBackdropClick(e, () => closeTopLayerDialog(savedDialog))
               }),
             ]}
           >
             <div class="w-[min(540px,94vw)] p-5 flex flex-col gap-3">
               <div class="flex items-center justify-between">
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">保存与载入场景 · Saved Spots</h2>
-                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => savedDialog?.close())}>
+                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(savedDialog))}>
                   <WorkbenchIcon name="close" />
                 </button>
               </div>
@@ -3726,7 +3730,7 @@ export const StudyPage = clientEntry(
                   type="text"
                   value={saveSpotName}
                   placeholder="输入场景名称（如 CO vs BB 3bet Ts7h3s）…"
-                  class="h-9 flex-1 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-[12px] text-text-primary outline-none focus:border-primary-main"
+                  class="h-9 flex-1 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                   mix={on('input', (e) => {
                     saveSpotName = e.currentTarget.value
                     void handle.update()
@@ -3757,7 +3761,7 @@ export const StudyPage = clientEntry(
                             riverActions = normalizeClosedStreetActions(cfg.riverActions ?? '')
                             historySpot = Number(cfg.historySpot ?? 0)
                             customDraft = { ...customDraft, locks: [] }
-                            savedDialog?.close()
+                            closeTopLayerDialog(savedDialog)
                             syncBrowserUrl(activeTab)
                             void loadSpotSolution()
                           } catch {}
@@ -3785,11 +3789,12 @@ export const StudyPage = clientEntry(
             class="rw-dialog"
             aria-label="导出手牌范围"
             mix={[
+              attrs({ closedby: 'any' } as Record<string, string>),
               ref((el) => {
                 exportDialog = el
               }),
               on('click', (e) => {
-                if (e.target === e.currentTarget) exportDialog?.close()
+                handleDialogBackdropClick(e, () => closeTopLayerDialog(exportDialog))
               }),
             ]}
           >
@@ -3798,7 +3803,7 @@ export const StudyPage = clientEntry(
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">
                   导出精确范围 ({exportCount} Combos)
                 </h2>
-                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => exportDialog?.close())}>
+                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(exportDialog))}>
                   <WorkbenchIcon name="close" />
                 </button>
               </div>
@@ -3807,7 +3812,7 @@ export const StudyPage = clientEntry(
                 rows={6}
                 value={exportText}
                 aria-label="导出的范围文本"
-                class="w-full rounded-sm border border-white/10 bg-paper-elevation4 p-2.5 text-[11px] text-text-primary outline-none"
+                class="w-full rounded-sm border border-white/10 bg-paper-elevation4 p-2.5 text-[11px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
               />
               <div class="flex items-center justify-between">
                 <span class="text-[12px] text-primary-main">{copyToast}</span>
@@ -3834,11 +3839,12 @@ export const StudyPage = clientEntry(
             class="rw-dialog"
             aria-label="节点锁定编辑器"
             mix={[
+              attrs({ closedby: 'any' } as Record<string, string>),
               ref((el) => {
                 nodelockDialog = el
               }),
               on('click', (e) => {
-                if (e.target === e.currentTarget) nodelockDialog?.close()
+                handleDialogBackdropClick(e, () => closeTopLayerDialog(nodelockDialog))
               }),
             ]}
           >
@@ -3847,7 +3853,7 @@ export const StudyPage = clientEntry(
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">
                   Nodelocking · 锁定 {lockEditHand}
                 </h2>
-                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => nodelockDialog?.close())}>
+                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(nodelockDialog))}>
                   <WorkbenchIcon name="close" />
                 </button>
               </div>
@@ -3877,7 +3883,7 @@ export const StudyPage = clientEntry(
                 })}
               </div>
               <div class="flex justify-end gap-2 pt-2">
-                <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => nodelockDialog?.close())}>
+                <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => closeTopLayerDialog(nodelockDialog))}>
                   取消
                 </button>
                 <button type="button" class="rw-btn rw-btn-md rw-btn-primary" mix={on('click', () => void applyNodelock())}>

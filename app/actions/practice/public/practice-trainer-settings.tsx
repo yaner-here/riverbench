@@ -1,7 +1,8 @@
-import { on, ref } from 'remix/component'
+import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { grid, ranks } from '../../../data/public/poker.js'
+import { handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import {
   BOARD_CONN_OPTIONS,
@@ -49,9 +50,16 @@ export function TrainerSettingsModal(handle: Handle<{
         aria-label="训练器所有设置"
         data-tst="trainer-settings-modal"
         mix={[
+          attrs({ closedby: 'any' } as Record<string, string>),
           ref((el) => handle.props.dialogRef(el)),
+          on('close', () => {
+            if (activeBoardSlot !== null) {
+              activeBoardSlot = null
+              void handle.update()
+            }
+          }),
           on('click', (e) => {
-            if (e.target === e.currentTarget) handle.props.onClose()
+            handleDialogBackdropClick(e, () => handle.props.onClose())
           }),
         ]}
       >

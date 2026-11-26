@@ -1,7 +1,8 @@
-import { on, ref } from 'remix/component'
+import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { grid } from '../../../data/public/poker.js'
+import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, GradeBadgeIcon, WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import {
   DEFAULT_COLUMNS,
@@ -58,11 +59,27 @@ export interface HandsTableViewProps {
 
 export function HandsTableView(handle: Handle<HandsTableViewProps>) {
   let colMenuOpen = false
+  let colBtnEl: HTMLButtonElement | undefined
+  let colMenuEl: HTMLDivElement | undefined
   let draggingColKey: string | null = null
   let editingHandId: string | null = null
   let editTag = ''
   let editTagColor = ''
   let editNote = ''
+
+  handle.queueTask(() => {
+    if (handle.signal.aborted || typeof document === 'undefined') return
+    const onDocKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && colMenuOpen) {
+        const shouldRestoreFocus =
+          e.target instanceof Node && Boolean(colMenuEl?.contains(e.target) || colBtnEl?.contains(e.target))
+        colMenuOpen = false
+        void handle.update()
+        if (shouldRestoreFocus) colBtnEl?.focus()
+      }
+    }
+    document.addEventListener('keydown', onDocKeyDown, { signal: handle.signal })
+  })
 
   const triggerCsvExport = (rows: HandHistoryRow[]) => {
     if (!rows.length || typeof URL === 'undefined' || typeof document === 'undefined') return
@@ -161,10 +178,15 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
                 class="rw-btn rw-btn-sm rw-btn-outline"
                 data-tst="hands-columns-btn"
                 aria-expanded={colMenuOpen}
-                mix={on('click', () => {
-                  colMenuOpen = !colMenuOpen
-                  void handle.update()
-                })}
+                mix={[
+                  ref((el) => {
+                    colBtnEl = el
+                  }),
+                  on('click', () => {
+                    colMenuOpen = !colMenuOpen
+                    void handle.update()
+                  }),
+                ]}
               >
                 列 ({activeCols.length}/{columns.length})
               </button>
@@ -174,6 +196,9 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
                   role="dialog"
                   aria-label="自定义表格列"
                   class="rw-surface absolute right-0 top-[calc(100%+6px)] z-[45] flex w-[320px] flex-col gap-2.5 rounded-lg border border-white/10 bg-paper-elevation4 p-3.5 shadow-elevation-9"
+                  mix={ref((el) => {
+                    colMenuEl = el
+                  })}
                 >
                   <div class="flex items-center justify-between">
                     <strong class="text-[13px] font-semibold">自定义列 (拖拽或点击调整)</strong>
@@ -645,7 +670,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
                             placeholder="标签名称…"
                             aria-label="编辑标签名称"
                             value={editTag}
-                            class="h-8 w-44 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] outline-none focus:border-primary-main"
+                            class="h-8 w-44 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                             mix={on('input', (e) => {
                               editTag = e.currentTarget.value
                               void handle.update()
@@ -656,7 +681,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
                             placeholder="添加手牌复盘笔记…"
                             aria-label="编辑手牌笔记"
                             value={editNote}
-                            class="h-8 min-w-[220px] flex-1 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] outline-none focus:border-primary-main"
+                            class="h-8 min-w-[220px] flex-1 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                             mix={on('input', (e) => {
                               editNote = e.currentTarget.value
                               void handle.update()
@@ -1587,7 +1612,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
             <select
               aria-label="上传来源筛选"
               value={sourceFilter}
-              class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary outline-none focus:border-primary-main"
+              class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
               mix={on('change', (e) => {
                 sourceFilter = e.currentTarget.value
                 void handle.update()
@@ -1671,11 +1696,12 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
           class="rw-dialog"
           aria-label="粘贴手牌历史导入"
           mix={[
+            attrs({ closedby: 'any' } as Record<string, string>),
             ref((el) => {
               pasteDialog = el
             }),
             on('click', (e) => {
-              if (e.target === e.currentTarget) pasteDialog?.close()
+              handleDialogBackdropClick(e, () => closeTopLayerDialog(pasteDialog))
             }),
           ]}
         >
@@ -1686,7 +1712,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
                 type="button"
                 class="rw-icon-btn"
                 aria-label="关闭粘贴框"
-                mix={on('click', () => pasteDialog?.close())}
+                mix={on('click', () => closeTopLayerDialog(pasteDialog))}
               >
                 <WorkbenchIcon name="close" />
               </button>
@@ -1697,7 +1723,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
                 <input
                   type="text"
                   value={pasteFilename}
-                  class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary outline-none focus:border-primary-main"
+                  class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                   mix={on('input', (e) => {
                     pasteFilename = e.currentTarget.value
                     void handle.update()
@@ -1708,7 +1734,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
                 <span>来源平台</span>
                 <select
                   value={pasteSource}
-                  class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary outline-none focus:border-primary-main"
+                  class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                   mix={on('change', (e) => {
                     pasteSource = e.currentTarget.value
                     void handle.update()
@@ -1727,7 +1753,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
               placeholder="在此粘贴一手或多手 PokerStars / GGPoker / WPT / RiverBench 手牌历史文本…"
               aria-label="手牌历史文本"
               value={pasteText}
-              class="rounded-sm border border-white/15 bg-paper-elevation3 p-3 font-mono text-[12px] text-text-primary outline-none focus:border-primary-main"
+              class="rounded-sm border border-white/15 bg-paper-elevation3 p-3 font-mono text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
               mix={on('input', (e) => {
                 pasteText = e.currentTarget.value
                 void handle.update()
@@ -1737,7 +1763,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
               <button
                 type="button"
                 class="rw-btn rw-btn-md rw-btn-outline"
-                mix={on('click', () => pasteDialog?.close())}
+                mix={on('click', () => closeTopLayerDialog(pasteDialog))}
               >
                 取消
               </button>
@@ -1749,7 +1775,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
                   const ok = await onUploadText(pasteText, pasteFilename || 'pasted-hands.txt', pasteSource || undefined)
                   if (ok) {
                     pasteText = ''
-                    pasteDialog?.close()
+                    closeTopLayerDialog(pasteDialog)
                     void handle.update()
                   }
                 })}
@@ -1892,7 +1918,7 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
             <select
               aria-label="报告格式筛选"
               value={formatFilter}
-              class="h-7 rounded-sm border border-white/15 bg-paper-elevation3 px-2 text-[12px] text-text-primary outline-none focus:border-primary-main"
+              class="h-7 rounded-sm border border-white/15 bg-paper-elevation3 px-2 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
               mix={on('change', (e) => onChangeFilter({ format: e.currentTarget.value }))}
             >
               <option value="" selected={formatFilter === ''}>

@@ -4,6 +4,7 @@
  * Dispatches `rwb:hotkey` events, syncs Focus Mode (`b`/`f`), and persists to `/accounts/settings/`.
  */
 import { routes } from '../../routes.ts'
+import { isImeComposing } from './dialog-utils.ts'
 import { applyReplayArrowKeys } from './settings-hotkeys.ts'
 
 export type HotkeyCategory = 'global' | 'study' | 'rangeBuilder' | 'replayer' | 'practice'
@@ -513,11 +514,14 @@ export interface HotkeyMatch {
 }
 
 export function matchHotkeyEvent(
-  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey' | 'target' | 'defaultPrevented'>,
+  event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey' | 'target' | 'defaultPrevented'> & {
+    isComposing?: boolean
+    keyCode?: number
+  },
   prefs: HotkeysPrefs = inMemoryHotkeys,
   activeRouteCategory: HotkeyCategory | null = detectActiveRouteCategory(),
 ): HotkeyMatch | null {
-  if (event.defaultPrevented || capturePaused) return null
+  if (event.defaultPrevented || capturePaused || isImeComposing(event)) return null
   if (isEditableTarget(event.target)) return null
 
   const combo = formatKeyCombo(event)
@@ -569,6 +573,7 @@ export function installGlobalHotkeys(signal?: AbortSignal): () => void {
   inMemoryHotkeys = loadHotkeysPrefs()
 
   const handler = (event: KeyboardEvent) => {
+    if (isImeComposing(event)) return
     const match = matchHotkeyEvent(event, inMemoryHotkeys)
     if (!match) return
 

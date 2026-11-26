@@ -213,7 +213,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                     placeholder="输入筛选名称…"
                     aria-label="新筛选名称"
                     value={newFilterName}
-                    class="h-8 flex-1 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary outline-none focus:border-primary-main"
+                    class="h-8 flex-1 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                     mix={on('input', (e) => {
                       newFilterName = e.currentTarget.value
                       void handle.update()
@@ -697,7 +697,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                       placeholder={phMin}
                       aria-label={`${title} 最小值`}
                       value={filters[minKey]}
-                      class="h-7 w-full rounded-sm border border-white/10 bg-paper-elevation3 px-2 text-[12px] tabular-nums outline-none focus:border-primary-main"
+                      class="h-7 w-full rounded-sm border border-white/10 bg-paper-elevation3 px-2 text-[12px] tabular-nums focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                       mix={on('input', (e) => {
                         const v = e.currentTarget.value
                         onChangeFilters((prev) => ({ ...prev, [minKey]: v }))
@@ -710,7 +710,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                       placeholder={phMax}
                       aria-label={`${title} 最大值`}
                       value={filters[maxKey]}
-                      class="h-7 w-full rounded-sm border border-white/10 bg-paper-elevation3 px-2 text-[12px] tabular-nums outline-none focus:border-primary-main"
+                      class="h-7 w-full rounded-sm border border-white/10 bg-paper-elevation3 px-2 text-[12px] tabular-nums focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                       mix={on('input', (e) => {
                         const v = e.currentTarget.value
                         onChangeFilters((prev) => ({ ...prev, [maxKey]: v }))
@@ -952,7 +952,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                   type="text"
                   placeholder="输入玩家昵称…"
                   value={filters.nickname}
-                  class="h-8 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary outline-none focus:border-primary-main"
+                  class="h-8 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                   mix={on('input', (e) => {
                     const v = e.currentTarget.value
                     onChangeFilters((prev) => ({ ...prev, nickname: v }))
@@ -966,7 +966,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                   type="search"
                   placeholder="搜索笔记、标签、AsKd…"
                   value={filters.search}
-                  class="h-8 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary outline-none focus:border-primary-main"
+                  class="h-8 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                   mix={on('input', (e) => {
                     const v = e.currentTarget.value
                     onChangeFilters((prev) => ({ ...prev, search: v }))

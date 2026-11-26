@@ -1,6 +1,7 @@
-import { on, ref } from 'remix/component'
+import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
+import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, GradeBadgeIcon, parseCards, type GradeKind } from '../../../ui/public/icons.tsx'
 import {
   apiListPracticeHands,
@@ -734,11 +735,18 @@ export function PracticeSessionDetailView(handle: Handle<{
           class="rw-dialog"
           aria-label="练习手牌详情"
           mix={[
+            attrs({ closedby: 'any' } as Record<string, string>),
             ref((el) => {
               detailDialog = el
             }),
+            on('close', () => {
+              if (selectedHand !== null) {
+                selectedHand = null
+                void handle.update()
+              }
+            }),
             on('click', (e) => {
-              if (e.target === e.currentTarget) detailDialog?.close()
+              handleDialogBackdropClick(e, () => closeTopLayerDialog(detailDialog))
             }),
           ]}
         >
@@ -751,7 +759,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                     {GRADE_META[selectedHand.grade]?.label ?? selectedHand.grade} · {selectedHand.potType} · {selectedHand.heroPos}
                   </h2>
                 </div>
-                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => detailDialog?.close())}>
+                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(detailDialog))}>
                   ✕
                 </button>
               </div>
@@ -863,7 +871,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                   </button>
                 </div>
                 <div class="flex items-center gap-2">
-                  <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => detailDialog?.close())}>
+                  <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => closeTopLayerDialog(detailDialog))}>
                     关闭
                   </button>
                   <a href={selectedHand.spotUrl || '/solutions?strategy_view=strategy'} class="rw-btn rw-btn-md rw-btn-primary">
