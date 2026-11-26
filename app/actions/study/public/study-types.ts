@@ -1662,6 +1662,9 @@ export function buildActionRailNodes(
   const flopAnalysis = analyzeStreetActions(spot.flopActions)
   const turnAnalysis = analyzeStreetActions(spot.turnActions)
 
+  const formatStreetPos = (seatPos: string, role: 'OOP' | 'IP') =>
+    !seatPos || seatPos === role ? role : `${seatPos} ${role}`
+
   const buildStreetRail = (
     streetName: 'flop' | 'turn' | 'river',
     actionsStr: string,
@@ -1681,7 +1684,7 @@ export function buildActionRailNodes(
       targetList.push({
         id: `${streetName}-0`,
         street: streetName,
-        pos: `${resolvedRootPos} ${resolvedRootPos === oopPos ? 'OOP' : 'IP'}`,
+        pos: formatStreetPos(resolvedRootPos, resolvedRootPos === oopPos ? 'OOP' : 'IP'),
         stackBb: spot.stackBb,
         potBb: spot.potBb,
         active: true,
@@ -1706,7 +1709,7 @@ export function buildActionRailNodes(
     for (let i = 0; i < acts.length; i++) {
       const prefix = acts.slice(0, i).join('-')
       const tok = acts[i]!
-      const pos = i % 2 === 0 ? `${oopPos} OOP` : `${ipPos} IP`
+      const pos = i % 2 === 0 ? formatStreetPos(oopPos, 'OOP') : formatStreetPos(ipPos, 'IP')
       targetList.push({
         id: `${streetName}-${i}`,
         street: streetName,
@@ -1736,10 +1739,13 @@ export function buildActionRailNodes(
       const activeIdx = acts.length
       const activePosLabel =
         spot.actorPos === 'OOP'
-          ? `${oopPos} OOP`
+          ? formatStreetPos(oopPos, 'OOP')
           : spot.actorPos === 'IP'
-            ? `${ipPos} IP`
-            : `${spot.actorPos} ${spot.actorPos === oopPos ? 'OOP' : spot.actorPos === ipPos ? 'IP' : activeIdx % 2 === 0 ? 'OOP' : 'IP'}`
+            ? formatStreetPos(ipPos, 'IP')
+            : formatStreetPos(
+                spot.actorPos,
+                spot.actorPos === oopPos ? 'OOP' : spot.actorPos === ipPos ? 'IP' : activeIdx % 2 === 0 ? 'OOP' : 'IP',
+              )
       targetList.push({
         id: `${streetName}-${acts.length}`,
         street: streetName,

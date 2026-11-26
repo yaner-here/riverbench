@@ -490,6 +490,29 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(customOopSeats.filter((s) => s.isHero).map((s) => s.pos)).toEqual(['SB'])
     expect(customOopSeats.filter((s) => s.isVillain).map((s) => s.pos)).toEqual(['CO'])
 
+    // Custom AI spots resolve real seat positions when >=2 active, or fall back to 'OOP'/'IP' without duplicating 'OOP OOP'/'IP IP'
+    const customResolvedRail = buildActionRailNodes({
+      ...spotCo,
+      street: 'flop',
+      board: 'TsJdTd',
+      preflopActions: '',
+      flopActions: 'X-B125-C',
+      actorPos: 'OOP',
+      villainPos: 'IP',
+    })
+    expect(customResolvedRail.flopSteps.map((s) => s.pos)).toEqual(['SB OOP', 'BTN IP', 'SB OOP'])
+
+    const customFallbackRail = buildActionRailNodes({
+      ...spotCo,
+      street: 'flop',
+      board: 'TsJdTd',
+      preflopActions: 'F-F-F-F-F',
+      flopActions: 'X-B125-C',
+      actorPos: 'OOP',
+      villainPos: 'IP',
+    })
+    expect(customFallbackRail.flopSteps.map((s) => s.pos)).toEqual(['OOP', 'IP', 'OOP'])
+
     // SSR /solutions renders StudyPokerTable with all 6-max seats + turn beacon
     const res = await router.fetch(new Request('http://127.0.0.1/solutions?strategy_view=strategy'))
     expect(res.status).toBe(200)
