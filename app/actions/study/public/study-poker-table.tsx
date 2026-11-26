@@ -59,23 +59,125 @@ function buildStadiumPath(width: number, height: number): string {
   return `M ${x0} ${yTop} L ${x1} ${yTop} A ${rFixed} ${rFixed} 0 0 1 ${x1} ${yBot} L ${x0} ${yBot} A ${rFixed} ${rFixed} 0 0 1 ${x0} ${yTop} Z`
 }
 
+let railMaskSeq = 0
+
 export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
   let prevTurnKey = ''
   let prevSeatPos = ''
   let turnArrivalTick = 0
   let railInitialized = false
-  let railPosU = 150
+  let targetRailU = 150
   let railDir: 1 | -1 = 1
   let ringW = 360
   let ringH = 176
   let ringEl: HTMLElement | undefined
   let ringObserver: ResizeObserver | undefined
 
+  // Live SVG refs driven directly at 60fps (zero Remix re-renders)
+  let maskPathEl: SVGPathElement | undefined
+  let auraPathEl: SVGPathElement | undefined
+  let bodyPathEl: SVGPathElement | undefined
+  let flowPathEl: SVGPathElement | undefined
+  let headPathEl: SVGPathElement | undefined
+
+  // Continuous animation state
+  let animRaf = 0
+  let animCurrentU = 150
+  let animFromU = 150
+  let animStartMs = 0
+  let animDurationMs = 680
+  let isTransitioning = false
+  let flowOffset = 0
+  let lastFrameMs = 0
+  const maskId = `rw-rail-mask-${++railMaskSeq}`
+
+  const applyRailFrame = (now: number) => {
+    const dt = lastFrameMs ? Math.min(0.05, (now - lastFrameMs) / 1000) : 0.016
+    lastFrameMs = now
+
+    // Smoothly interpolate ribbon position from prev seat -> next seat along the curved rim
+    let surge = 0
+    if (isTransitioning) {
+      const elapsed = now - animStartMs
+      const t = Math.max(0, Math.min(1, elapsed / animDurationMs))
+      // Cubic ease-out
+      const eased = 1 - Math.pow(1 - t, 3)
+      animCurrentU = animFromU + (targetRailU - animFromU) * eased
+      surge = Math.sin(t * Math.PI) // Peaks mid-flight between seats
+      if (t >= 1) {
+        animCurrentU = targetRailU
+        isTransitioning = false
+      }
+    } else {
+      animCurrentU = targetRailU
+    }
+
+    // Continuous directional flowing droplets (always moving in `railDir`)
+    const flowSpeed = 95 + surge * 170
+    flowOffset -= railDir * flowSpeed * dt
+
+    // Continuous breathing pulse (0.58 .. 1.0) boosted by arrival/flight surge
+    const breath = 0.58 + 0.42 * (0.5 + 0.5 * Math.sin(now * 0.0032))
+    const dynamicOpacity = Math.min(1, breath + surge * 0.38)
+    const bodyLen = 115 + surge * 75
+    const headLen = 34 + surge * 22
+    const maskLen = 210 + surge * 85
+
+    const maskOffset = -(animCurrentU - maskLen * 0.5)
+    const auraOffset = -(animCurrentU - maskLen * 0.5)
+    const bodyOffset =
+      railDir > 0 ? -(animCurrentU - bodyLen * 0.72) : -(animCurrentU - bodyLen * 0.28)
+    const headOffset =
+      railDir > 0 ? -(animCurrentU - headLen * 0.85) : -(animCurrentU - headLen * 0.15)
+
+    if (maskPathEl) {
+      maskPathEl.setAttribute('stroke-dasharray', `${maskLen.toFixed(1)} ${(1000 - maskLen).toFixed(1)}`)
+      maskPathEl.setAttribute('stroke-dashoffset', maskOffset.toFixed(2))
+    }
+    if (auraPathEl) {
+      auraPathEl.setAttribute('stroke-dasharray', `${maskLen.toFixed(1)} ${(1000 - maskLen).toFixed(1)}`)
+      auraPathEl.setAttribute('stroke-dashoffset', auraOffset.toFixed(2))
+      auraPathEl.style.opacity = dynamicOpacity.toFixed(3)
+    }
+    if (bodyPathEl) {
+      bodyPathEl.setAttribute('stroke-dasharray', `${bodyLen.toFixed(1)} ${(1000 - bodyLen).toFixed(1)}`)
+      bodyPathEl.setAttribute('stroke-dashoffset', bodyOffset.toFixed(2))
+      bodyPathEl.style.opacity = Math.min(1, 0.72 + breath * 0.28).toFixed(3)
+    }
+    if (flowPathEl) {
+      flowPathEl.setAttribute('stroke-dashoffset', flowOffset.toFixed(2))
+      flowPathEl.style.opacity = Math.min(1, 0.75 + surge * 0.25).toFixed(3)
+    }
+    if (headPathEl) {
+      headPathEl.setAttribute('stroke-dasharray', `${headLen.toFixed(1)} ${(1000 - headLen).toFixed(1)}`)
+      headPathEl.setAttribute('stroke-dashoffset', headOffset.toFixed(2))
+      headPathEl.style.opacity = Math.min(1, 0.78 + breath * 0.22).toFixed(3)
+    }
+  }
+
+  const ensureAnimLoop = () => {
+    if (typeof window === 'undefined' || typeof requestAnimationFrame !== 'function') return
+    if (animRaf) return
+    const step = (now: number) => {
+      if (handle.signal.aborted) {
+        animRaf = 0
+        return
+      }
+      applyRailFrame(now)
+      animRaf = requestAnimationFrame(step)
+    }
+    animRaf = requestAnimationFrame(step)
+  }
+
   handle.signal.addEventListener(
     'abort',
     () => {
       ringObserver?.disconnect()
       ringObserver = undefined
+      if (animRaf && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(animRaf)
+        animRaf = 0
+      }
     },
     { once: true },
   )
@@ -97,26 +199,30 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
     if (activeCoords) {
       const targetMod = getTableRailPerimeterU(activeCoords.x, activeCoords.y, ringW, ringH)
       if (!railInitialized) {
-        railPosU = targetMod
+        targetRailU = targetMod
+        animCurrentU = targetMod
+        animFromU = targetMod
         railInitialized = true
       } else {
-        const curMod = ((railPosU % 1000) + 1000) % 1000
+        const curMod = ((targetRailU % 1000) + 1000) % 1000
         let delta = targetMod - curMod
         if (delta > 500) delta -= 1000
         if (delta < -500) delta += 1000
         if (Math.abs(Math.abs(delta) - 500) <= 2) delta = 500
         if (delta !== 0) {
           railDir = delta > 0 ? 1 : -1
-          railPosU += delta
+          animFromU = animCurrentU
+          targetRailU += delta
+          animStartMs = typeof performance !== 'undefined' ? performance.now() : Date.now()
+          isTransitioning = true
         }
       }
     }
 
     const railPath = buildStadiumPath(ringW, ringH)
-    const auraOffset = -(railPosU - 95)
-    const tailBodyOffset = railDir > 0 ? -(railPosU - 92) : -(railPosU - 24)
-    const streamDashArray = railDir > 0 ? '8 10 18 8 52 904' : '52 8 18 10 8 904'
-    const headDashOffset = railDir > 0 ? -(railPosU - 32) : -(railPosU - 6)
+    const staticAuraOffset = -(targetRailU - 105)
+    const staticBodyOffset = railDir > 0 ? -(targetRailU - 82) : -(targetRailU - 33)
+    const staticHeadOffset = railDir > 0 ? -(targetRailU - 29) : -(targetRailU - 5)
 
     return (
       <div
@@ -144,6 +250,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
               }
             }
             syncSize()
+            ensureAnimLoop()
             if (typeof ResizeObserver !== 'undefined') {
               ringObserver?.disconnect()
               ringObserver = new ResizeObserver(syncSize)
@@ -155,7 +262,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
           <svg
             key="rail-ribbon-svg"
             data-tst="table-turn-rail"
-            data-rail-u={((railPosU % 1000) + 1000) % 1000}
+            data-rail-u={((targetRailU % 1000) + 1000) % 1000}
             data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
             class="rw-table-rail-svg"
             viewBox={`0 0 ${ringW} ${ringH}`}
@@ -163,6 +270,25 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
             aria-hidden="true"
             style={{ opacity: activeCoords ? 1 : 0 }}
           >
+            <defs>
+              <mask id={maskId}>
+                <path
+                  key="rail-mask-arc"
+                  d={railPath}
+                  pathLength={1000}
+                  fill="none"
+                  stroke="#ffffff"
+                  stroke-width="18"
+                  stroke-linecap="round"
+                  mix={ref((el) => {
+                    maskPathEl = el as unknown as SVGPathElement
+                    maskPathEl.setAttribute('stroke-dasharray', '210 790')
+                    maskPathEl.setAttribute('stroke-dashoffset', `${staticAuraOffset}`)
+                    ensureAnimLoop()
+                  })}
+                />
+              </mask>
+            </defs>
             <path
               key="rail-track"
               d={railPath}
@@ -174,21 +300,45 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
               d={railPath}
               pathLength={1000}
               class="rw-rail-aura"
-              style={{ strokeDasharray: '190 810', strokeDashoffset: `${auraOffset}` }}
+              mix={ref((el) => {
+                auraPathEl = el as unknown as SVGPathElement
+                auraPathEl.setAttribute('stroke-dasharray', '210 790')
+                auraPathEl.setAttribute('stroke-dashoffset', `${staticAuraOffset}`)
+              })}
             />
             <path
-              key="rail-stream"
+              key="rail-body"
               d={railPath}
               pathLength={1000}
-              class="rw-rail-stream"
-              style={{ strokeDasharray: streamDashArray, strokeDashoffset: `${tailBodyOffset}` }}
+              class="rw-rail-body"
+              mix={ref((el) => {
+                bodyPathEl = el as unknown as SVGPathElement
+                bodyPathEl.setAttribute('stroke-dasharray', '115 885')
+                bodyPathEl.setAttribute('stroke-dashoffset', `${staticBodyOffset}`)
+              })}
+            />
+            <path
+              key="rail-flow"
+              d={railPath}
+              pathLength={1000}
+              class="rw-rail-flow"
+              stroke-dasharray="12 18"
+              mask={`url(#${maskId})`}
+              mix={ref((el) => {
+                flowPathEl = el as unknown as SVGPathElement
+                flowPathEl.setAttribute('stroke-dashoffset', '0')
+              })}
             />
             <path
               key="rail-head"
               d={railPath}
               pathLength={1000}
               class="rw-rail-head"
-              style={{ strokeDasharray: '38 962', strokeDashoffset: `${headDashOffset}` }}
+              mix={ref((el) => {
+                headPathEl = el as unknown as SVGPathElement
+                headPathEl.setAttribute('stroke-dasharray', '34 966')
+                headPathEl.setAttribute('stroke-dashoffset', `${staticHeadOffset}`)
+              })}
             />
           </svg>
 
