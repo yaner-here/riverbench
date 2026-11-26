@@ -149,7 +149,9 @@ function withTempStorage(fn: (ctx: ReturnType<typeof createDrizzleStorageContext
     try {
       ctx.close()
     } catch {}
-    rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    } catch {}
   }
 }
 
@@ -480,6 +482,301 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
       })
       expect(reports.total).toBe(1)
       expect(reports.rows[0].flop).toBe('AsKd7c')
+    })
+  })
+
+  test('regression H2/H3/H4/H5/H7/H22/L2/M1/M29: repo edge cases, search normalization, GTO fallback & transactions', () => {
+    withTempStorage((ctx, dir) => {
+      const userA = ctx.users.findByEmail('player@example.com')!
+      const userB = ctx.users.createUser({
+        email: 'repo-regress@example.com',
+        displayName: 'Repo Regress',
+        passwordHash: Bun.password.hashSync('secret456'),
+      })
+
+      // H7: merging trainerPrefsJson preserves default keys
+      const mergedSettings = ctx.settings.upsertSettings(userA.id, {
+        trainerPrefsJson: JSON.stringify({ insider: { optIn: true, topFeature: 'Study' } }),
+      })
+      const parsedTrainer = JSON.parse(mergedSettings.trainerPrefsJson)
+      expect(parsedTrainer.tables).toBe(1)
+      expect(parsedTrainer.showTips).toBe(true)
+      expect(parsedTrainer.insider).toEqual({ optIn: true, topFeature: 'Study' })
+
+      // H22: HuSng vs HuSnG case-insensitive matching across drills, sessions, hands & totals
+      const huDrill = ctx.practice.createDrill(userA.id, {
+        name: 'HU SNG Spot',
+        format: 'HuSng' as any,
+        tags: ['hu'],
+        starred: false,
+        sortOrder: 0,
+        configJson: '{}',
+      })
+      const huSess = ctx.practice.createSessionRecord(userA.id, {
+        drillId: huDrill.id,
+        name: 'HU Session',
+        format: 'HuSng',
+        handsCount: 0,
+        movesCount: 0,
+        mistakesCount: 0,
+        gtoScoreAvg: 0,
+        evLossTotal: 0,
+        evLossAvg: 0,
+        freqDiffAvg: 0,
+        starred: false,
+        gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+      })
+      ctx.practice.recordPracticeHand(userA.id, {
+        sessionId: huSess.id,
+        format: 'HuSng',
+        potType: 'SRP',
+        heroPos: 'SB',
+        holeCards: 'AsKd',
+        board: '7c4h2s',
+        grade: 'best',
+        gtoScore: 100,
+        evLossBb: 0,
+        evLossPotPct: 0,
+        freqDiffPct: 0,
+        actionsJson: '[]',
+        spotUrl: '/solutions?strategy_view=strategy',
+        starred: false,
+      })
+      ctx.practice.recordPracticeHand(userA.id, {
+        sessionId: huSess.id,
+        format: 'HuSng',
+        potType: '3bet',
+        heroPos: 'BB',
+        holeCards: 'AhKh',
+        board: 'Qs7h2c',
+        grade: 'correct',
+        gtoScore: 90,
+        evLossBb: 0.1,
+        evLossPotPct: 1,
+        freqDiffPct: 5,
+        actionsJson: '[]',
+        spotUrl: '/solutions?strategy_view=strategy',
+        starred: false,
+      })
+      ctx.practice.recordPracticeHand(userA.id, {
+        sessionId: huSess.id,
+        format: 'HuSng',
+        potType: 'SRP',
+        heroPos: 'BTN',
+        holeCards: 'AdAs',
+        board: 'Kc8d3s',
+        grade: 'best',
+        gtoScore: 100,
+        evLossBb: 0,
+        evLossPotPct: 0,
+        freqDiffPct: 0,
+        actionsJson: '[]',
+        spotUrl: '/solutions?strategy_view=strategy',
+        starred: false,
+      })
+
+      expect(ctx.practice.listDrills(userA.id, { type: 'my', format: 'HuSnG' }).map((d) => d.id)).toEqual([huDrill.id])
+      expect(ctx.practice.listSessions(userA.id, { format: 'HuSnG' }).map((s) => s.id)).toEqual([huSess.id])
+      expect(ctx.practice.listPracticeHands(userA.id, { format: 'HuSnG' }).total).toBe(3)
+      expect(ctx.practice.getPracticeTotals(userA.id, { format: 'HuSnG' }).handsCount).toBe(3)
+
+      // H5: handClass search matches AK / AKo / AKs / AA / exact cards
+      expect(ctx.practice.listPracticeHands(userA.id, { handClass: 'AK' }).total).toBe(2)
+      expect(ctx.practice.listPracticeHands(userA.id, { handClass: 'AKo' }).rows.map((h) => h.holeCards)).toEqual(['AsKd'])
+      expect(ctx.practice.listPracticeHands(userA.id, { handClass: 'AKs' }).rows.map((h) => h.holeCards)).toEqual(['AhKh'])
+      expect(ctx.practice.listPracticeHands(userA.id, { handClass: 'AA' }).rows.map((h) => h.holeCards)).toEqual(['AdAs'])
+
+      // H2: blank rename / empty patch does not throw Drizzle "No values to set"
+      expect(ctx.practice.updateSession(userA.id, huSess.id, { name: '   ' })?.name).toBe('HU Session')
+      expect(ctx.practice.updateDrill(userA.id, huDrill.id, { name: '   ' })?.name).toBe('HU SNG Spot')
+
+      // M1: foreign sessionId rejected
+      expect(() =>
+        ctx.practice.recordPracticeHand(userB.id, {
+          sessionId: huSess.id,
+          format: 'Cash',
+          potType: 'SRP',
+          heroPos: 'BTN',
+          holeCards: '2c3d',
+          board: 'AsKd7c',
+          grade: 'blunder',
+          gtoScore: 0,
+          evLossBb: 5,
+          evLossPotPct: 50,
+          freqDiffPct: 100,
+          actionsJson: '[]',
+          spotUrl: '/solutions?strategy_view=strategy',
+          starred: false,
+        }),
+      ).toThrow()
+      expect(ctx.practice.listPracticeHands(userA.id, { sessionId: huSess.id }).total).toBe(3)
+
+      // H3 + L2 + M29: analysis reports VPIP_TO_PFR byPosition, players filter, and full-set byPosition in getHandsResults
+      const batchA = ctx.analysis.createBatch(userA.id, {
+        source: 'PokerStars',
+        filename: 'm29.txt',
+        handCount: 105,
+        gradedCount: 105,
+        avgGtoScore: 80,
+        netWonBb: 105,
+        allInEvBb: 105,
+        status: 'completed',
+      })
+      const bulkHands = Array.from({ length: 105 }, (_, i) => ({
+        site: 'PokerStars',
+        format: 'Cash',
+        playersCount: 6,
+        stakes: 'NL50',
+        rake: '5%',
+        heroNickname: 'HeroA',
+        heroPos: i < 5 ? 'UTG' : 'BTN',
+        villainPos: 'BB',
+        relPos: (i < 5 ? 'OOP' : 'IP') as 'IP' | 'OOP',
+        holeCards: 'AsKd',
+        handClass: 'AKo',
+        board: '7c4h2s',
+        streetReached: 'flop' as const,
+        potType: 'SRP' as const,
+        heroPreflopAction: 'made_rfi',
+        aggression: 'Raiser' as const,
+        effStackBb: 100,
+        potBb: 6,
+        winLossBb: 1,
+        allInEvBb: 1,
+        wonWithSdBb: 0,
+        wonWithoutSdBb: 1,
+        evLossBb: 0,
+        evLossPct: 0,
+        gtoResult: 'best' as const,
+        gtoScore: 90,
+        freqDiffPct: 0,
+        status: 'solved' as const,
+        actionsJson: '{}',
+        replayJson: '{}',
+        rawText: `raw-${i}`,
+        tag: '',
+        tagColor: '',
+        note: '',
+        playedAt: 1700000000000 + i * 1000,
+      }))
+      const insertedBulk = ctx.analysis.insertHands(userA.id, batchA.id, bulkHands)
+
+      // H2 on updateHandNoteTag with empty patch
+      expect(ctx.analysis.updateHandNoteTag(userA.id, insertedBulk[0]!.id, {})?.id).toBe(insertedBulk[0]!.id)
+
+      // M29: 5 oldest hands are UTG (outside recentHands slice(0, 100)), must still appear in byPosition
+      const resultsWithPos = ctx.analysis.getHandsResults(userA.id) as ReturnType<typeof ctx.analysis.getHandsResults> & {
+        byPosition?: Array<{ pos: string; hands: number; net: number; ev: number; gto: number }>
+      }
+      expect(resultsWithPos.recentHands).toHaveLength(100)
+      expect(resultsWithPos.byPosition?.find((p) => p.pos === 'UTG')?.hands).toBe(5)
+      expect(resultsWithPos.byPosition?.find((p) => p.pos === 'BTN')?.hands).toBe(100)
+
+      // H3: VPIP_TO_PFR byPosition is 100% for UTG and BTN, not 0.0%
+      const rep6 = ctx.analysis.getGtoReports(userA.id, { players: 6 })
+      const vpipToPfr = rep6.find((m) => m.statKey === 'VPIP_TO_PFR')!
+      expect(vpipToPfr.byPosition.find((p) => p.pos === 'UTG')?.heroPct).toBe(100)
+      expect(vpipToPfr.byPosition.find((p) => p.pos === 'BTN')?.heroPct).toBe(100)
+
+      // L2: players filter excludes 6-max hands when players: 2 is queried
+      const rep2 = ctx.analysis.getGtoReports(userA.id, { players: 2 })
+      expect(rep2.find((m) => m.statKey === 'VPIP')?.sampleCount).toBe(0)
+
+      // H4: gto-library-repo fallback must preserve preflopActions & avoid returning flop root for turn/river branches
+      const gtoPath2 = join(dir, 'gto-h4.sqlite')
+      const workbenchrite = openGtoLibrarySqlite(gtoPath2, { readonly: false })
+      try {
+        const flopSpot = {
+          spotKey: 'Cash6mGeneral_6mNL50R50|100|F-F-F-R2.5-F-C|0|Ts7h3s',
+          gametype: 'Cash6mGeneral_6mNL50R50',
+          depth: '100',
+          street: 'flop',
+          board: 'Ts7h3s',
+          preflopActions: 'F-F-F-R2.5-F-C',
+          flopActions: '',
+          turnActions: '',
+          riverActions: '',
+          historySpot: 0,
+          actorPos: 'BB',
+          villainPos: 'BTN',
+          potType: 'SRP',
+          potBb: 5.5,
+          stackBb: 97.5,
+          exactPrecomputed: true,
+          actions: [],
+          heroRangeCount: 100,
+          villainRangeCount: 100,
+          avgEv: 2.5,
+          avgEq: 0.45,
+          avgEqr: 1.0,
+          matrix: {},
+          combos: [],
+          breakdown: [],
+          blockers: [],
+          historyTrail: [],
+        }
+        workbenchrite.db
+          .insert(gtoNodes)
+          .values({
+            spotKey: flopSpot.spotKey,
+            gametype: flopSpot.gametype,
+            depth: '100',
+            preflopActions: 'F-F-F-R2.5-F-C',
+            flopActions: '',
+            turnActions: '',
+            riverActions: '',
+            board: 'Ts7h3s',
+            historySpot: 0,
+            street: 'flop',
+            actorPos: 'BB',
+            villainPos: 'BTN',
+            potType: 'SRP',
+            potBb: 5.5,
+            stackBb: 97.5,
+            payloadZstd: Buffer.from(Bun.zstdCompressSync(new TextEncoder().encode(JSON.stringify(flopSpot)))),
+          })
+          .run()
+      } finally {
+        workbenchrite.sqlite.close()
+      }
+      const gtoReadCtx = createDrizzleStorageContext({
+        workbenchDbPath: join(dir, 'wb-h4.sqlite'),
+        gtoDbPath: gtoPath2,
+        readonlyGto: true,
+        seedDefaults: false,
+      })
+      try {
+        expect(
+          gtoReadCtx.gto.getSpotSolution({
+            gametype: 'Cash6mGeneral_6mNL50R50',
+            depth: '100',
+            preflopActions: 'F-F-R2.5-F-R7-F-R18-C',
+            board: 'Ts7h3s',
+            historySpot: 0,
+          }),
+        ).toBeNull()
+        expect(
+          gtoReadCtx.gto.getSpotSolution({
+            gametype: 'Cash6mGeneral_6mNL50R50',
+            depth: '100',
+            preflopActions: 'F-F-F-R2.5-F-C',
+            turnActions: 'X',
+            board: 'Ts7h3s',
+            historySpot: 0,
+          }),
+        ).toBeNull()
+        expect(
+          gtoReadCtx.gto.getSpotSolution({
+            gametype: 'Cash6mGeneral_6mNL50R50',
+            depth: '100',
+            preflopActions: 'F-F-F-R2.5-F-C',
+            board: 'Ts7h3s',
+            historySpot: 1,
+          })?.spotKey,
+        ).toBe('Cash6mGeneral_6mNL50R50|100|F-F-F-R2.5-F-C|0|Ts7h3s')
+      } finally {
+        gtoReadCtx.close()
+      }
     })
   })
 })

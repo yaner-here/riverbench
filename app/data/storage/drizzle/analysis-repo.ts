@@ -497,13 +497,14 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
   ): HandHistoryRecord | null {
     const current = this.getHand(userId, handId)
     if (!current) return null
+    const updateFields: Partial<typeof handHistories.$inferInsert> = {}
+    if (patch.note !== undefined) updateFields.note = patch.note
+    if (patch.tag !== undefined) updateFields.tag = patch.tag
+    if (patch.tagColor !== undefined) updateFields.tagColor = patch.tagColor
+    if (Object.keys(updateFields).length === 0) return current
     this.db
       .update(handHistories)
-      .set({
-        ...(patch.note !== undefined ? { note: patch.note } : {}),
-        ...(patch.tag !== undefined ? { tag: patch.tag } : {}),
-        ...(patch.tagColor !== undefined ? { tagColor: patch.tagColor } : {}),
-      })
+      .set(updateFields)
       .where(and(eq(handHistories.id, handId), eq(handHistories.userId, userId)))
       .run()
     return this.getHand(userId, handId)
@@ -538,7 +539,18 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       matrix[r.handClass] = existing
     })
 
-    return {
+    const posKeys = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
+    const byPosition = posKeys.map((pos) => {
+      const subset = rows.filter((r) => r.heroPos === pos)
+      const net = Number(subset.reduce((s, r) => s + r.winLossBb, 0).toFixed(2))
+      const ev = Number(subset.reduce((s, r) => s + r.allInEvBb, 0).toFixed(2))
+      const gto = subset.length ? Number((subset.reduce((s, r) => s + r.gtoScore, 0) / subset.length).toFixed(1)) : 0
+      return { pos, hands: subset.length, net, ev, gto }
+    })
+
+    const summary: HandResultsSummary & {
+      byPosition: Array<{ pos: string; hands: number; net: number; ev: number; gto: number }>
+    } = {
       handsCount: rows.length,
       netWonBb: Number(netWonBb.toFixed(2)),
       allInEvBb: Number(allInEvBb.toFixed(2)),
@@ -547,7 +559,9 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       series,
       matrix,
       recentHands: [...rows].reverse().slice(0, 100),
+      byPosition,
     }
+    return summary
   }
 
   getHandsStats(userId: string, filter?: HandHistoryFilter): HandStatsSummary {
@@ -586,7 +600,12 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     userId: string,
     opts?: { variant?: string; format?: string; players?: number; street?: string; diff?: string },
   ): GtoReportMetricRow[] {
-    const rows = this.queryMatchingHands(userId, opts?.format ? { formats: [opts.format] } : undefined)
+    const filter: HandHistoryFilter = {}
+    if (opts?.format) filter.formats = [opts.format]
+    if (opts?.players != null && Number.isFinite(opts.players) && opts.players > 0) {
+      filter.playersCounts = [opts.players]
+    }
+    const rows = this.queryMatchingHands(userId, Object.keys(filter).length > 0 ? filter : undefined)
     const total = rows.length
     const positions = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
 
@@ -632,8 +651,15 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       const byPosition = positions.map((pos) => {
         const posRows = rows.filter((r) => r.heroPos === pos)
         const posGto = m.byPosGto[pos]
-        const posHits = posRows.filter((r) => matchStat(m.statKey, r)).length
-        const posHero = posRows.length > 0 ? Number(((posHits / posRows.length) * 100).toFixed(1)) : 0
+        let posHero = 0
+        if (m.statKey === 'VPIP_TO_PFR') {
+          const posVpip = posRows.filter((r) => matchStat('VPIP', r)).length
+          const posPfr = posRows.filter((r) => matchStat('PFR', r)).length
+          posHero = posVpip > 0 ? Number(((posPfr / posVpip) * 100).toFixed(1)) : 0
+        } else {
+          const posHits = posRows.filter((r) => matchStat(m.statKey, r)).length
+          posHero = posRows.length > 0 ? Number(((posHits / posRows.length) * 100).toFixed(1)) : 0
+        }
         return {
           pos,
           heroPct: posHero,

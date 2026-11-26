@@ -49,20 +49,28 @@ export function authSessionProvider(store: IStorageContext): Middleware<{
 }> {
   return async (context, next) => {
     const cookieHeader = context.headers.get('cookie')
+    const hasExplicitSessionCookie =
+      typeof cookieHeader === 'string' && /(?:^|;\s*)rw_session=([^;]+)/.test(cookieHeader)
     const rawSessionId = await sessionCookie.parse(cookieHeader).catch(() => null)
     const rawLoggedOut = await logoutCookie.parse(cookieHeader).catch(() => null)
-    const loggedOut = rawLoggedOut === '1'
 
     let user: PublicUser | null = null
     let sessionId: string | null = null
+    let invalidSessionCookie = false
 
     if (typeof rawSessionId === 'string' && rawSessionId.length > 0) {
       const found = store.users.findSession(rawSessionId)
       if (found) {
         user = found.user
         sessionId = found.session.id
+      } else {
+        invalidSessionCookie = true
       }
+    } else if (hasExplicitSessionCookie) {
+      invalidSessionCookie = true
     }
+
+    const loggedOut = rawLoggedOut === '1' || invalidSessionCookie
 
     if (!user && !loggedOut) {
       const demo = store.users.findByEmail('player@example.com')

@@ -76,8 +76,8 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
       )
       .get()
 
-    // Fallback match on same depth & board without strict turn/river suffix when navigating depth switches
-    if (!row && board) {
+    // Fallback match on same preflop line, depth & flop root only when on Flop (no turn/river branch)
+    if (!row && board && turnActions === '' && riverActions === '') {
       row = this.db
         .select()
         .from(gtoNodes)
@@ -85,8 +85,12 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
           and(
             eq(gtoNodes.gametype, query.gametype),
             eq(gtoNodes.depth, query.depth),
-            eq(gtoNodes.board, board),
+            eq(gtoNodes.preflopActions, query.preflopActions),
             eq(gtoNodes.flopActions, flopActions),
+            eq(gtoNodes.turnActions, ''),
+            eq(gtoNodes.riverActions, ''),
+            eq(gtoNodes.board, board),
+            eq(gtoNodes.historySpot, 0),
           ),
         )
         .get()

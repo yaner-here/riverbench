@@ -21,6 +21,14 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   })
 }
 
+async function readJsonBody(request: Request): Promise<Record<string, any>> {
+  const parsed = await request.json().catch(() => null)
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('需要有效 JSON 对象。')
+  }
+  return parsed as Record<string, any>
+}
+
 async function readJsonOrForm(request: Request): Promise<{ isForm: boolean; data: Record<string, any> }> {
   const ct = request.headers.get('content-type') ?? ''
   if (ct.includes('application/x-www-form-urlencoded') || ct.includes('multipart/form-data')) {
@@ -31,11 +39,103 @@ async function readJsonOrForm(request: Request): Promise<{ isForm: boolean; data
     }
     return { isForm: true, data: out }
   }
-  const parsed = await request.json().catch(() => null)
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    throw new Error('需要有效 JSON 对象。')
+  return { isForm: false, data: await readJsonBody(request) }
+}
+
+function parseClampedInt(raw: unknown, fallback: number, min: number, max?: number): number {
+  if (raw === null || raw === undefined || raw === '') return fallback
+  const n = Number(raw)
+  if (!Number.isFinite(n)) return fallback
+  const truncated = Math.trunc(n)
+  const lo = Math.max(min, truncated)
+  return max !== undefined ? Math.min(max, lo) : lo
+}
+
+const VALID_PRACTICE_GRADES = new Set(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'])
+
+const HAND_FILTER_STRING_ARRAYS = [
+  'streets',
+  'potTypes',
+  'heroPreflopActions',
+  'heroPositions',
+  'villainPositions',
+  'aggression',
+  'gtoResults',
+  'statuses',
+  'handClasses',
+  'sites',
+  'formats',
+  'tagColors',
+] as const
+
+const HAND_FILTER_NUMBER_FIELDS = [
+  'effStackMin',
+  'effStackMax',
+  'evLossMin',
+  'evLossMax',
+  'gtoScoreMin',
+  'gtoScoreMax',
+  'winLossMin',
+  'winLossMax',
+  'potMin',
+  'potMax',
+] as const
+
+const HAND_FILTER_STRING_FIELDS = ['batchId', 'formatGroup', 'relPos', 'nickname', 'search', 'sortBy', 'sortDir'] as const
+
+function parseHandHistoryFilter(raw: Record<string, any>): HandHistoryFilter {
+  const out: Record<string, any> = {}
+  for (const key of HAND_FILTER_STRING_ARRAYS) {
+    if (raw[key] !== undefined) {
+      if (!Array.isArray(raw[key]) || !raw[key].every((x: unknown) => typeof x === 'string')) {
+        throw new Error(`筛选字段 ${key} 必须为字符串数组。`)
+      }
+      out[key] = raw[key]
+    }
   }
-  return { isForm: false, data: parsed as Record<string, any> }
+  if (raw.playersCounts !== undefined) {
+    if (!Array.isArray(raw.playersCounts) || !raw.playersCounts.every((x: unknown) => typeof x === 'number' && Number.isFinite(x))) {
+      throw new Error('筛选字段 playersCounts 必须为数字数组。')
+    }
+    out.playersCounts = raw.playersCounts
+  }
+  for (const key of HAND_FILTER_NUMBER_FIELDS) {
+    if (raw[key] !== undefined && raw[key] !== null) {
+      if (typeof raw[key] !== 'number' || !Number.isFinite(raw[key])) {
+        throw new Error(`筛选字段 ${key} 必须为有效数字。`)
+      }
+      out[key] = raw[key]
+    }
+  }
+  for (const key of HAND_FILTER_STRING_FIELDS) {
+    if (raw[key] !== undefined && raw[key] !== null) {
+      if (typeof raw[key] !== 'string') {
+        throw new Error(`筛选字段 ${key} 必须为字符串。`)
+      }
+      out[key] = raw[key]
+    }
+  }
+  for (const key of ['vpipOnly', 'onlySolved'] as const) {
+    if (raw[key] !== undefined) {
+      if (typeof raw[key] !== 'boolean') {
+        throw new Error(`筛选字段 ${key} 必须为布尔值。`)
+      }
+      out[key] = raw[key]
+    }
+  }
+  if (raw.limit !== undefined) {
+    if (typeof raw.limit !== 'number' || !Number.isFinite(raw.limit)) {
+      throw new Error('limit 必须为数字。')
+    }
+    out.limit = parseClampedInt(raw.limit, 100, 1, 500)
+  }
+  if (raw.offset !== undefined) {
+    if (typeof raw.offset !== 'number' || !Number.isFinite(raw.offset)) {
+      throw new Error('offset 必须为数字。')
+    }
+    out.offset = parseClampedInt(raw.offset, 0, 0)
+  }
+  return out as HandHistoryFilter
 }
 
 const AVAILABLE_HAND_COLUMNS = [
@@ -193,7 +293,13 @@ export default createController(routes.workbenchApi, {
       if (!actor.ok) return actor.response
       try {
         const storage = context.get(StorageKey)
-        const body = (await context.request.json()) as Record<string, any>
+        const body = await readJsonBody(context.request)
+        if (
+          body.trainerPrefs !== undefined &&
+          (!body.trainerPrefs || typeof body.trainerPrefs !== 'object' || Array.isArray(body.trainerPrefs))
+        ) {
+          return json({ error: 'trainerPrefs 必须为对象。' }, 400)
+        }
         const updated = storage.settings.upsertSettings(actor.user.id, {
           ...(body.locale !== undefined ? { locale: body.locale } : {}),
           ...(body.variant !== undefined ? { variant: body.variant } : {}),
@@ -234,7 +340,13 @@ export default createController(routes.workbenchApi, {
       if (!actor.ok) return actor.response
       try {
         const storage = context.get(StorageKey)
-        const body = (await context.request.json()) as Record<string, any>
+        const body = await readJsonBody(context.request)
+        if (
+          body.tags !== undefined &&
+          (!Array.isArray(body.tags) || !body.tags.every((t: unknown) => typeof t === 'string'))
+        ) {
+          return json({ error: 'tags 必须为字符串数组。' }, 400)
+        }
         const created = storage.practice.createDrill(actor.user.id, {
           name: String(body.name || '未命名练习预设'),
           format: (body.format as any) ?? 'Cash',
@@ -254,14 +366,38 @@ export default createController(routes.workbenchApi, {
       if (!actor.ok) return actor.response
       try {
         const storage = context.get(StorageKey)
-        const body = (await context.request.json()) as Record<string, any>
+        const body = await readJsonBody(context.request)
+        if (body.name !== undefined && typeof body.name !== 'string') {
+          return json({ error: 'name 必须为字符串。' }, 400)
+        }
+        if (body.format !== undefined && typeof body.format !== 'string') {
+          return json({ error: 'format 必须为字符串。' }, 400)
+        }
+        if (
+          body.tags !== undefined &&
+          (!Array.isArray(body.tags) || !body.tags.every((t: unknown) => typeof t === 'string'))
+        ) {
+          return json({ error: 'tags 必须为字符串数组。' }, 400)
+        }
+        if (body.starred !== undefined && typeof body.starred !== 'boolean') {
+          return json({ error: 'starred 必须为布尔值。' }, 400)
+        }
+        if (body.sortOrder !== undefined && (typeof body.sortOrder !== 'number' || !Number.isFinite(body.sortOrder))) {
+          return json({ error: 'sortOrder 必须为数字。' }, 400)
+        }
+        if (
+          body.config !== undefined &&
+          (!body.config || typeof body.config !== 'object' || Array.isArray(body.config))
+        ) {
+          return json({ error: 'config 必须为对象。' }, 400)
+        }
         const id = (context.params as { id: string }).id
         const updated = storage.practice.updateDrill(actor.user.id, id, {
-          ...(body.name !== undefined ? { name: String(body.name) } : {}),
-          ...(body.format !== undefined ? { format: body.format } : {}),
+          ...(body.name !== undefined ? { name: body.name } : {}),
+          ...(body.format !== undefined ? { format: body.format as any } : {}),
           ...(body.tags !== undefined ? { tags: body.tags } : {}),
-          ...(body.starred !== undefined ? { starred: Boolean(body.starred) } : {}),
-          ...(body.sortOrder !== undefined ? { sortOrder: Number(body.sortOrder) } : {}),
+          ...(body.starred !== undefined ? { starred: body.starred } : {}),
+          ...(body.sortOrder !== undefined ? { sortOrder: body.sortOrder } : {}),
           ...(body.config !== undefined ? { configJson: JSON.stringify(body.config) } : {}),
         })
         return updated ? json(updated) : json({ error: '未找到预设。' }, 404)
@@ -286,7 +422,7 @@ export default createController(routes.workbenchApi, {
       const rows = storage.practice.listSessions(actor.user.id, {
         format: q.get('format') ?? 'any',
         starredOnly: q.get('starred') === 'true',
-        limit: Number(q.get('limit') ?? 100),
+        limit: parseClampedInt(q.get('limit'), 100, 1, 500),
       })
       return json({ results: rows })
     },
@@ -296,7 +432,7 @@ export default createController(routes.workbenchApi, {
       if (!actor.ok) return actor.response
       try {
         const storage = context.get(StorageKey)
-        const b = (await context.request.json()) as Record<string, any>
+        const b = await readJsonBody(context.request)
         const created = storage.practice.createSessionRecord(actor.user.id, {
           drillId: b.drillId ?? null,
           name: String(b.name || 'Practice Session'),
@@ -320,13 +456,26 @@ export default createController(routes.workbenchApi, {
     async practiceSessionsPatch(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      const b = (await context.request.json()) as { id: string; starred?: boolean; name?: string }
-      const updated = storage.practice.updateSession(actor.user.id, b.id, {
-        ...(b.starred !== undefined ? { starred: Boolean(b.starred) } : {}),
-        ...(b.name !== undefined ? { name: String(b.name) } : {}),
-      })
-      return updated ? json({ ok: true, session: updated }) : json({ error: '未找到 Session。' }, 404)
+      try {
+        const storage = context.get(StorageKey)
+        const b = await readJsonBody(context.request)
+        if (typeof b.id !== 'string' || !b.id.trim()) {
+          return json({ error: '缺少有效的 session id。' }, 400)
+        }
+        if (b.starred !== undefined && typeof b.starred !== 'boolean') {
+          return json({ error: 'starred 必须为布尔值。' }, 400)
+        }
+        if (b.name !== undefined && typeof b.name !== 'string') {
+          return json({ error: 'name 必须为字符串。' }, 400)
+        }
+        const updated = storage.practice.updateSession(actor.user.id, b.id, {
+          ...(b.starred !== undefined ? { starred: b.starred } : {}),
+          ...(b.name !== undefined ? { name: b.name } : {}),
+        })
+        return updated ? json({ ok: true, session: updated }) : json({ error: '未找到 Session。' }, 404)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '更新 Session 失败。' }, 400)
+      }
     },
 
     practiceTags(context: AppContext) {
@@ -351,8 +500,8 @@ export default createController(routes.workbenchApi, {
         grade: q.get('grade') ?? 'any',
         starredOnly: q.get('starred') === 'true',
         handClass: q.get('hand') ?? undefined,
-        limit: Number(q.get('limit') ?? 100),
-        offset: Number(q.get('offset') ?? 0),
+        limit: parseClampedInt(q.get('limit'), 100, 1, 500),
+        offset: parseClampedInt(q.get('offset'), 0, 0),
       })
       return json(res)
     },
@@ -362,7 +511,19 @@ export default createController(routes.workbenchApi, {
       if (!actor.ok) return actor.response
       try {
         const storage = context.get(StorageKey)
-        const b = (await context.request.json()) as Record<string, any>
+        const b = await readJsonBody(context.request)
+        if (b.sessionId !== undefined && b.sessionId !== null && typeof b.sessionId !== 'string') {
+          return json({ error: 'sessionId 必须为字符串或 null。' }, 400)
+        }
+        const grade = b.grade === undefined ? 'correct' : b.grade
+        if (typeof grade !== 'string' || !VALID_PRACTICE_GRADES.has(grade)) {
+          return json({ error: '无效的评分 grade。' }, 400)
+        }
+        for (const numKey of ['gtoScore', 'evLossBb', 'evLossPotPct', 'freqDiffPct'] as const) {
+          if (b[numKey] !== undefined && (typeof b[numKey] !== 'number' || !Number.isFinite(b[numKey]))) {
+            return json({ error: `${numKey} 必须为有效数字。` }, 400)
+          }
+        }
         const created = storage.practice.recordPracticeHand(actor.user.id, {
           sessionId: b.sessionId ?? null,
           format: String(b.format || 'Cash'),
@@ -370,11 +531,11 @@ export default createController(routes.workbenchApi, {
           heroPos: String(b.heroPos || 'BTN'),
           holeCards: String(b.holeCards || 'AsKd'),
           board: String(b.board || ''),
-          grade: (b.grade as any) ?? 'correct',
-          gtoScore: Number(b.gtoScore ?? 85),
-          evLossBb: Number(b.evLossBb ?? 0.1),
-          evLossPotPct: Number(b.evLossPotPct ?? 1.5),
-          freqDiffPct: Number(b.freqDiffPct ?? 12),
+          grade: grade as any,
+          gtoScore: b.gtoScore ?? 85,
+          evLossBb: b.evLossBb ?? 0.1,
+          evLossPotPct: b.evLossPotPct ?? 1.5,
+          freqDiffPct: b.freqDiffPct ?? 12,
           actionsJson: typeof b.actionsJson === 'string' ? b.actionsJson : JSON.stringify(b.actions ?? []),
           spotUrl: String(b.spotUrl || '/solutions?strategy_view=strategy'),
           starred: Boolean(b.starred),
@@ -388,10 +549,20 @@ export default createController(routes.workbenchApi, {
     async practiceHandsPatch(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      const b = (await context.request.json()) as { id: string; starred: boolean }
-      const ok = storage.practice.togglePracticeHandStar(actor.user.id, b.id, Boolean(b.starred))
-      return ok ? json({ ok: true }) : json({ error: '未找到手牌。' }, 404)
+      try {
+        const storage = context.get(StorageKey)
+        const b = await readJsonBody(context.request)
+        if (typeof b.id !== 'string' || !b.id.trim()) {
+          return json({ error: '缺少有效的手牌 id。' }, 400)
+        }
+        if (typeof b.starred !== 'boolean') {
+          return json({ error: 'starred 必须为布尔值。' }, 400)
+        }
+        const ok = storage.practice.togglePracticeHandStar(actor.user.id, b.id, b.starred)
+        return ok ? json({ ok: true }) : json({ error: '未找到手牌。' }, 404)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '更新手牌状态失败。' }, 400)
+      }
     },
 
     practiceHandsTotals(context: AppContext) {
@@ -414,7 +585,7 @@ export default createController(routes.workbenchApi, {
       if (!actor.ok) return actor.response
       try {
         const storage = context.get(StorageKey)
-        const b = (await context.request.json()) as Record<string, any>
+        const b = await readJsonBody(context.request)
         const saved = storage.practice.saveRangeBuilderAttempt(actor.user.id, {
           gametype: String(b.gametype || 'Cash6mGeneral_6mNL25R25'),
           depth: String(b.depth || '100'),
@@ -440,15 +611,31 @@ export default createController(routes.workbenchApi, {
     async savedFiltersCreate(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      const b = (await context.request.json()) as Record<string, any>
-      const created = storage.analysis.createSavedFilter(
-        actor.user.id,
-        b.scope === 'practice' ? 'practice' : 'analyze',
-        String(b.name || 'Saved Filter'),
-        typeof b.filterJson === 'string' ? b.filterJson : JSON.stringify(b.filter ?? {}),
-      )
-      return json(created, 201)
+      try {
+        const storage = context.get(StorageKey)
+        const b = await readJsonBody(context.request)
+        if (b.scope !== undefined && b.scope !== 'analyze' && b.scope !== 'practice') {
+          return json({ error: 'scope 必须为 analyze 或 practice。' }, 400)
+        }
+        if (b.name !== undefined && typeof b.name !== 'string') {
+          return json({ error: 'name 必须为字符串。' }, 400)
+        }
+        if (b.filterJson !== undefined && typeof b.filterJson !== 'string') {
+          return json({ error: 'filterJson 必须为字符串。' }, 400)
+        }
+        if (b.filter !== undefined && (!b.filter || typeof b.filter !== 'object' || Array.isArray(b.filter))) {
+          return json({ error: 'filter 必须为对象。' }, 400)
+        }
+        const created = storage.analysis.createSavedFilter(
+          actor.user.id,
+          b.scope === 'practice' ? 'practice' : 'analyze',
+          String(b.name || 'Saved Filter'),
+          typeof b.filterJson === 'string' ? b.filterJson : JSON.stringify(b.filter ?? {}),
+        )
+        return json(created, 201)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '保存筛选配置失败。' }, 400)
+      }
     },
 
     savedFiltersDelete(context: AppContext) {
@@ -510,16 +697,20 @@ export default createController(routes.workbenchApi, {
     async redeemCode(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
-      const b = (await context.request.json().catch(() => ({}))) as { code?: string }
-      const code = String(b.code ?? '').trim().toUpperCase()
-      if (!code || code.length < 4) return json({ error: '请输入有效兑换码（如 WorkbenchIZARD2026）。' }, 400)
-      const storage = context.get(StorageKey)
-      const updated = storage.users.updateUser(actor.user.id, {
-        subscriptionTier: 'elite',
-        role: 'premium',
-        monthlyHandLimit: 500000,
-      })
-      return json({ ok: true, code, user: updated ? toPublicUser(updated) : actor.user })
+      try {
+        const b = await readJsonBody(context.request)
+        const code = String(b.code ?? '').trim().toUpperCase()
+        if (!code || code.length < 4) return json({ error: '请输入有效兑换码（如 WorkbenchIZARD2026）。' }, 400)
+        const storage = context.get(StorageKey)
+        const updated = storage.users.updateUser(actor.user.id, {
+          subscriptionTier: 'elite',
+          ...(actor.user.role !== 'admin' ? { role: 'premium' } : {}),
+          monthlyHandLimit: 500000,
+        })
+        return json({ ok: true, code, user: updated ? toPublicUser(updated) : actor.user })
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '兑换码请求格式无效。' }, 400)
+      }
     },
 
     accountsSettingsGet(context: AppContext) {
@@ -534,7 +725,13 @@ export default createController(routes.workbenchApi, {
       if (!actor.ok) return actor.response
       try {
         const storage = context.get(StorageKey)
-        const body = (await context.request.json()) as Record<string, any>
+        const body = await readJsonBody(context.request)
+        if (
+          body.trainerPrefs !== undefined &&
+          (!body.trainerPrefs || typeof body.trainerPrefs !== 'object' || Array.isArray(body.trainerPrefs))
+        ) {
+          return json({ error: 'trainerPrefs 必须为对象。' }, 400)
+        }
         const updated = storage.settings.upsertSettings(actor.user.id, {
           ...(body.locale !== undefined ? { locale: body.locale } : {}),
           ...(body.variant !== undefined ? { variant: body.variant } : {}),
@@ -553,12 +750,14 @@ export default createController(routes.workbenchApi, {
     gameModes(context: AppContext) {
       const storage = context.get(StorageKey)
       const q = context.url.searchParams
+      const rawPlayers = q.get('players') ? Number(q.get('players')) : undefined
+      const rawStackBb = q.get('stackBb') ? Number(q.get('stackBb')) : undefined
       const modes = storage.gto.listGameModes({
         variant: (q.get('variant') as any) || undefined,
         format: (q.get('format') as any) || undefined,
         gameType: q.get('gameType') || undefined,
-        players: q.get('players') ? Number(q.get('players')) : undefined,
-        stackBb: q.get('stackBb') ? Number(q.get('stackBb')) : undefined,
+        players: rawPlayers !== undefined && Number.isFinite(rawPlayers) ? rawPlayers : undefined,
+        stackBb: rawStackBb !== undefined && Number.isFinite(rawStackBb) ? rawStackBb : undefined,
         treeStyle: q.get('treeStyle') || undefined,
       })
       return json({ results: modes })
@@ -574,7 +773,7 @@ export default createController(routes.workbenchApi, {
       const turnActions = q.get('turn_actions') ?? ''
       const riverActions = q.get('river_actions') ?? ''
       const board = q.get('board') ?? ''
-      const historySpot = Number(q.get('history_spot') ?? 0)
+      const historySpot = parseClampedInt(q.get('history_spot'), 0, 0)
 
       const spot = storage.gto.getSpotSolution({
         gametype,
@@ -621,8 +820,8 @@ export default createController(routes.workbenchApi, {
         highCard: q.get('highCard') ?? 'all',
         sortBy: (q.get('sortBy') as any) ?? 'flop',
         sortDir: (q.get('sortDir') as any) ?? 'desc',
-        limit: Number(q.get('limit') ?? 85),
-        offset: Number(q.get('offset') ?? 0),
+        limit: parseClampedInt(q.get('limit'), 85, 1, 500),
+        offset: parseClampedInt(q.get('offset'), 0, 0),
       })
       return json(res)
     },
@@ -637,17 +836,32 @@ export default createController(routes.workbenchApi, {
     async savedSpotsCreate(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      const b = (await context.request.json()) as Record<string, any>
-      const created = storage.settings.createSavedSpot(actor.user.id, {
-        name: String(b.name || 'Saved Spot'),
-        gametype: String(b.gametype || 'Cash6mGeneral_6mNL50R50'),
-        depth: String(b.depth || '100'),
-        urlQuery: String(b.urlQuery || ''),
-        configJson: typeof b.configJson === 'string' ? b.configJson : JSON.stringify(b.config ?? {}),
-        starred: Boolean(b.starred),
-      })
-      return json(created, 201)
+      try {
+        const storage = context.get(StorageKey)
+        const b = await readJsonBody(context.request)
+        for (const strKey of ['name', 'gametype', 'depth', 'urlQuery', 'configJson'] as const) {
+          if (b[strKey] !== undefined && typeof b[strKey] !== 'string') {
+            return json({ error: `${strKey} 必须为字符串。` }, 400)
+          }
+        }
+        if (b.config !== undefined && (!b.config || typeof b.config !== 'object' || Array.isArray(b.config))) {
+          return json({ error: 'config 必须为对象。' }, 400)
+        }
+        if (b.starred !== undefined && typeof b.starred !== 'boolean') {
+          return json({ error: 'starred 必须为布尔值。' }, 400)
+        }
+        const created = storage.settings.createSavedSpot(actor.user.id, {
+          name: String(b.name || 'Saved Spot'),
+          gametype: String(b.gametype || 'Cash6mGeneral_6mNL50R50'),
+          depth: String(b.depth || '100'),
+          urlQuery: String(b.urlQuery || ''),
+          configJson: typeof b.configJson === 'string' ? b.configJson : JSON.stringify(b.config ?? {}),
+          starred: Boolean(b.starred),
+        })
+        return json(created, 201)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '保存场景失败。' }, 400)
+      }
     },
 
     savedSpotsDelete(context: AppContext) {
@@ -683,10 +897,10 @@ export default createController(routes.workbenchApi, {
             if (fd.get('filename')) filename = String(fd.get('filename'))
           }
         } else {
-          const b = (await context.request.json()) as { text?: string; filename?: string; source?: string }
+          const b = await readJsonBody(context.request)
           text = String(b.text ?? '')
-          if (b.filename) filename = b.filename
-          sourceOverride = b.source
+          if (b.filename) filename = String(b.filename)
+          if (b.source) sourceOverride = String(b.source)
         }
 
         if (!text.trim()) {
@@ -723,8 +937,8 @@ export default createController(routes.workbenchApi, {
       const q = context.url.searchParams
       return json({
         results: storage.analysis.listBatches(actor.user.id, {
-          limit: Number(q.get('limit') ?? 100),
-          offset: Number(q.get('offset') ?? 0),
+          limit: parseClampedInt(q.get('limit'), 100, 1, 500),
+          offset: parseClampedInt(q.get('offset'), 0, 0),
         }),
         quota: storage.analysis.getQuotaUsage(actor.user.id),
       })
@@ -747,52 +961,93 @@ export default createController(routes.workbenchApi, {
     async hhHandsQuery(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      const filter = ((await context.request.json().catch(() => ({}))) ?? {}) as HandHistoryFilter
-      return json(storage.analysis.listHands(actor.user.id, filter))
+      try {
+        const storage = context.get(StorageKey)
+        const raw = await readJsonBody(context.request)
+        const filter = parseHandHistoryFilter(raw)
+        return json(storage.analysis.listHands(actor.user.id, filter))
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '查询手牌参数无效。' }, 400)
+      }
     },
 
     async hhHandsNote(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      const b = (await context.request.json()) as { id: string; note?: string; tag?: string; tagColor?: string }
-      const updated = storage.analysis.updateHandNoteTag(actor.user.id, b.id, {
-        note: b.note,
-        tag: b.tag,
-        tagColor: b.tagColor,
-      })
-      return updated ? json(updated) : json({ error: '未找到手牌。' }, 404)
+      try {
+        const storage = context.get(StorageKey)
+        const b = await readJsonBody(context.request)
+        if (typeof b.id !== 'string' || !b.id.trim()) {
+          return json({ error: '缺少有效的手牌 id。' }, 400)
+        }
+        for (const strKey of ['note', 'tag', 'tagColor'] as const) {
+          if (b[strKey] !== undefined && typeof b[strKey] !== 'string') {
+            return json({ error: `${strKey} 必须为字符串。` }, 400)
+          }
+        }
+        const updated = storage.analysis.updateHandNoteTag(actor.user.id, b.id, {
+          note: b.note,
+          tag: b.tag,
+          tagColor: b.tagColor,
+        })
+        return updated ? json(updated) : json({ error: '未找到手牌。' }, 404)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '更新手牌笔记失败。' }, 400)
+      }
     },
 
     async hhHandsResults(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      const filter = ((await context.request.json().catch(() => ({}))) ?? {}) as HandHistoryFilter
-      return json(storage.analysis.getHandsResults(actor.user.id, filter))
+      try {
+        const storage = context.get(StorageKey)
+        const raw = await readJsonBody(context.request)
+        const filter = parseHandHistoryFilter(raw)
+        return json(storage.analysis.getHandsResults(actor.user.id, filter))
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '查询结果参数无效。' }, 400)
+      }
     },
 
     async hhHandStatistics(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      const filter = ((await context.request.json().catch(() => ({}))) ?? {}) as HandHistoryFilter
-      return json(storage.analysis.getHandsStats(actor.user.id, filter))
+      try {
+        const storage = context.get(StorageKey)
+        const raw = await readJsonBody(context.request)
+        const filter = parseHandHistoryFilter(raw)
+        return json(storage.analysis.getHandsStats(actor.user.id, filter))
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '查询统计参数无效。' }, 400)
+      }
     },
 
     async hhReports(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      const body = (await context.request.json().catch(() => ({}))) as {
-        variant?: string
-        format?: string
-        players?: number
-        street?: string
-        diff?: string
+      try {
+        const storage = context.get(StorageKey)
+        const body = await readJsonBody(context.request)
+        for (const strKey of ['variant', 'format', 'street', 'diff'] as const) {
+          if (body[strKey] !== undefined && typeof body[strKey] !== 'string') {
+            return json({ error: `${strKey} 必须为字符串。` }, 400)
+          }
+        }
+        if (body.players !== undefined && (typeof body.players !== 'number' || !Number.isFinite(body.players))) {
+          return json({ error: 'players 必须为有效数字。' }, 400)
+        }
+        return json({
+          metrics: storage.analysis.getGtoReports(actor.user.id, {
+            variant: body.variant,
+            format: body.format,
+            players: body.players,
+            street: body.street,
+            diff: body.diff,
+          }),
+        })
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '查询 GTO 报告参数无效。' }, 400)
       }
-      return json({ metrics: storage.analysis.getGtoReports(actor.user.id, body) })
     },
 
     hhQuota(context: AppContext) {
