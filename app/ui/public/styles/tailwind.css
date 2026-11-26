@@ -874,14 +874,14 @@
   .grid-cols-13 {
     grid-template-columns: repeat(13, minmax(0, 1fr));
   }
-  .grid-cols-\[1\.15fr_1fr_0\.75fr_0\.75fr\] {
-    grid-template-columns: 1.15fr 1fr 0.75fr 0.75fr;
-  }
   .grid-cols-\[1fr_auto\] {
     grid-template-columns: 1fr auto;
   }
   .grid-cols-\[72px_110px_minmax\(0\,1fr\)_auto\] {
     grid-template-columns: 72px 110px minmax(0,1fr) auto;
+  }
+  .grid-cols-\[auto_minmax\(32px\,1fr\)_auto_auto\] {
+    grid-template-columns: auto minmax(32px,1fr) auto auto;
   }
   .flex-col {
     flex-direction: column;

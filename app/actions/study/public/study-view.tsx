@@ -3116,241 +3116,249 @@ export const StudyPage = clientEntry(
                 )}
               </div>
 
-              {/* Unified Bottom Inspector: Hands + Summary + Filters + Blockers in One Box */}
-              <div class="rw-surface p-3 flex flex-col gap-4 flex-1" data-tst="study-right-inspector">
-                {/* Section 1: Hands (Exact Combos) */}
-                <div class="flex flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
-                  <div class="flex items-center justify-between gap-2 text-[11px]">
-                    <div class="flex items-center gap-2 min-w-0">
-                      <span class="font-semibold text-text-primary">手牌</span>
-                      <span class="text-text-secondary truncate">
-                        {showOnlyChosenCombos ? `${chosenHand} 精确组合` : '全范围前 30 组合'}
-                      </span>
-                    </div>
-                    <div class="flex items-center gap-2 shrink-0">
-                      <button
-                        type="button"
-                        class="text-primary-main hover:underline"
-                        mix={on('click', () => {
-                          showOnlyChosenCombos = !showOnlyChosenCombos
-                          void handle.update()
-                        })}
-                      >
-                        {showOnlyChosenCombos ? '显示全部' : `仅看 ${chosenHand}`}
-                      </button>
-                      <button
-                        type="button"
-                        class="text-text-primary hover:text-primary-main"
-                        mix={on('click', () => openNodelockEditor(chosenHand))}
-                      >
-                        🔒 锁定
-                      </button>
-                    </div>
-                  </div>
-
-                  <div class="flex flex-col gap-1.5 max-h-[260px] overflow-y-auto">
-                    {(() => {
-                      const hasComboFilters = filterMadeCat !== 'all' || filterDrawCat !== 'all' || filterSuit !== 'all'
-                      const displayedCombos =
-                        filteredCombos.length > 0
-                          ? filteredCombos.slice(0, 24)
-                          : hasComboFilters
-                            ? []
-                            : spot.combos.slice(0, 12)
-                      if (displayedCombos.length === 0) {
-                        return (
-                          <div class="rw-surface-2 px-3 py-4 text-center text-[12px] text-text-secondary">
-                            没有符合筛选条件的组合
-                          </div>
-                        )
-                      }
-                      return displayedCombos.map((row) => (
-                        <div
-                          key={row.combo}
-                          class="rw-surface-2 px-2.5 py-2 grid grid-cols-[1.15fr_1fr_0.75fr_0.75fr] gap-2 items-center"
-                        >
-                          <div class="flex items-center gap-1">
-                            <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
-                            <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
-                          </div>
-                          <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
-                          <span class="text-text-secondary">EQ {(row.eq * 100).toFixed(0)}%</span>
-                          <span class="text-primary-main text-right font-semibold">EV {row.ev.toFixed(2)}</span>
+              {/* Unified Bottom Inspector: Two-Column Layout (Left: Hands + Filters, Right: Summary + Blockers) */}
+              <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
+                <div class="rw-inspector-grid">
+                  {/* Left Column: Hands (Exact Combos) + Filters */}
+                  <div class="rw-inspector-col">
+                    {/* Section 1: Hands (Exact Combos) */}
+                    <div class="flex flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
+                      <div class="flex items-center justify-between gap-2 text-[11px]">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <span class="font-semibold text-text-primary shrink-0">手牌</span>
+                          <span class="text-text-secondary truncate">
+                            {showOnlyChosenCombos ? `${chosenHand} 精确组合` : '全范围前 30'}
+                          </span>
                         </div>
-                      ))
-                    })()}
-                  </div>
-                </div>
-
-                {/* Section 2: Summary */}
-                <div class="flex flex-col gap-2 text-[12px] tabular-nums pt-3 border-t border-white/10" data-tst="study-section-summary">
-                  <div class="text-[11px] font-semibold text-text-primary">总结</div>
-                  <div class="grid grid-cols-3 gap-2">
-                    <div class="rw-surface-2 p-2.5 text-center">
-                      <div class="text-[11px] text-text-secondary">平均 EV</div>
-                      <strong class="text-[15px] text-primary-main">{spot.avgEv.toFixed(2)} bb</strong>
-                    </div>
-                    <div class="rw-surface-2 p-2.5 text-center">
-                      <div class="text-[11px] text-text-secondary">平均 Equity</div>
-                      <strong class="text-[15px] text-text-primary">{(spot.avgEq * 100).toFixed(1)}%</strong>
-                    </div>
-                    <div class="rw-surface-2 p-2.5 text-center">
-                      <div class="text-[11px] text-text-secondary">平均 EQR</div>
-                      <strong class="text-[15px] text-text-primary">{(spot.avgEqr * 100).toFixed(0)}%</strong>
-                    </div>
-                  </div>
-                  <div class="rw-surface-2 p-3 flex flex-col gap-1.5">
-                    <div class="flex justify-between">
-                      <span class="text-text-secondary">Hero 组合数 ({spot.actorPos})</span>
-                      <strong>{spot.heroRangeCount}</strong>
-                    </div>
-                    <div class="flex justify-between">
-                      <span class="text-text-secondary">Villain 组合数 ({spot.villainPos})</span>
-                      <strong>{spot.villainRangeCount}</strong>
-                    </div>
-                    <div class="flex justify-between">
-                      <span class="text-text-secondary">当前选中 ({chosenHand})</span>
-                      <span class="text-primary-main">
-                        EV {chosenCell?.ev.toFixed(2) ?? '0.00'} · EQ {((chosenCell?.eq ?? 0.5) * 100).toFixed(1)}%
-                      </span>
-                    </div>
-                  </div>
-                  <div class="flex gap-2">
-                    <button
-                      type="button"
-                      class="rw-btn rw-btn-sm rw-btn-outline flex-1"
-                      mix={on('click', () => openNodelockEditor(chosenHand))}
-                    >
-                      {isCellLocked ? `编辑锁定 ${chosenHand}` : `🔒 Nodelock ${chosenHand}`}
-                    </button>
-                    {isCellLocked ? (
-                      <button
-                        type="button"
-                        class="rw-btn rw-btn-sm rw-btn-secondary"
-                        mix={on('click', () => {
-                          void removeNodelock(chosenHand)
-                        })}
-                      >
-                        解锁
-                      </button>
-                    ) : null}
-                  </div>
-                </div>
-
-                {/* Section 3: Filters */}
-                <div class="flex flex-col gap-2.5 text-[12px] pt-3 border-t border-white/10" data-tst="study-section-filters">
-                  <div class="text-[11px] font-semibold text-text-primary">筛选器</div>
-                  <div>
-                    <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
-                    <div class="flex flex-wrap gap-1">
-                      <button
-                        type="button"
-                        class="rw-filter-pill"
-                        style={filterMadeCat === 'all' ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                        mix={on('click', () => {
-                          filterMadeCat = 'all'
-                          void handle.update()
-                        })}
-                      >
-                        全部
-                      </button>
-                      {uniqueMadeCats.map((cat) => (
-                        <button
-                          key={cat}
-                          type="button"
-                          class="rw-filter-pill"
-                          style={filterMadeCat === cat ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                          mix={on('click', () => {
-                            filterMadeCat = filterMadeCat === cat ? 'all' : cat
-                            void handle.update()
-                          })}
-                        >
-                          {cat}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                  {uniqueDrawCats.length > 0 ? (
-                    <div>
-                      <div class="text-[11px] text-text-secondary mb-1">听牌类别筛选</div>
-                      <div class="flex flex-wrap gap-1">
-                        {uniqueDrawCats.map((d) => (
+                        <div class="flex items-center gap-2 shrink-0">
                           <button
-                            key={d}
                             type="button"
-                            class="rw-filter-pill"
-                            style={filterDrawCat === d ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                            class="text-primary-main hover:underline"
                             mix={on('click', () => {
-                              filterDrawCat = filterDrawCat === d ? 'all' : d
+                              showOnlyChosenCombos = !showOnlyChosenCombos
                               void handle.update()
                             })}
                           >
-                            {d}
+                            {showOnlyChosenCombos ? '显示全部' : `仅看 ${chosenHand}`}
                           </button>
-                        ))}
+                          <button
+                            type="button"
+                            class="text-text-primary hover:text-primary-main"
+                            mix={on('click', () => openNodelockEditor(chosenHand))}
+                          >
+                            🔒 锁定
+                          </button>
+                        </div>
+                      </div>
+
+                      <div class="flex flex-col gap-1.5 max-h-[240px] overflow-y-auto">
+                        {(() => {
+                          const hasComboFilters = filterMadeCat !== 'all' || filterDrawCat !== 'all' || filterSuit !== 'all'
+                          const displayedCombos =
+                            filteredCombos.length > 0
+                              ? filteredCombos.slice(0, 24)
+                              : hasComboFilters
+                                ? []
+                                : spot.combos.slice(0, 12)
+                          if (displayedCombos.length === 0) {
+                            return (
+                              <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
+                                没有符合筛选条件的组合
+                              </div>
+                            )
+                          }
+                          return displayedCombos.map((row) => (
+                            <div
+                              key={row.combo}
+                              class="rw-surface-2 px-2 py-1.5 grid grid-cols-[auto_minmax(32px,1fr)_auto_auto] gap-1.5 items-center text-[11px]"
+                            >
+                              <div class="flex items-center gap-0.5 shrink-0">
+                                <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
+                                <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
+                              </div>
+                              <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
+                              <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span>
+                              <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span>
+                            </div>
+                          ))
+                        })()}
                       </div>
                     </div>
-                  ) : null}
-                  <div>
-                    <div class="text-[11px] text-text-secondary mb-1">花色阻断筛选</div>
-                    <div class="flex flex-wrap gap-1">
-                      {(
-                        [
-                          ['all', '全部'],
-                          ['s', '♠ 黑桃'],
-                          ['h', '♥ 红桃'],
-                          ['d', '♦ 方片'],
-                          ['c', '♣ 梅花'],
-                        ] as const
-                      ).map(([s, lbl]) => (
-                        <button
-                          key={s}
-                          type="button"
-                          class="rw-filter-pill"
-                          style={filterSuit === s ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                          mix={on('click', () => {
-                            filterSuit = s
-                            void handle.update()
-                          })}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
+
+                    {/* Section 3: Filters */}
+                    <div class="flex flex-col gap-2 text-[12px] pt-3 border-t border-white/10" data-tst="study-section-filters">
+                      <div class="text-[11px] font-semibold text-text-primary">筛选器</div>
+                      <div>
+                        <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
+                        <div class="flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            class="rw-filter-pill h-6 px-2 text-[11px]"
+                            style={filterMadeCat === 'all' ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                            mix={on('click', () => {
+                              filterMadeCat = 'all'
+                              void handle.update()
+                            })}
+                          >
+                            全部
+                          </button>
+                          {uniqueMadeCats.map((cat) => (
+                            <button
+                              key={cat}
+                              type="button"
+                              class="rw-filter-pill h-6 px-2 text-[11px]"
+                              style={filterMadeCat === cat ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                              mix={on('click', () => {
+                                filterMadeCat = filterMadeCat === cat ? 'all' : cat
+                                void handle.update()
+                              })}
+                            >
+                              {cat}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                      {uniqueDrawCats.length > 0 ? (
+                        <div>
+                          <div class="text-[11px] text-text-secondary mb-1">听牌类别筛选</div>
+                          <div class="flex flex-wrap gap-1">
+                            {uniqueDrawCats.map((d) => (
+                              <button
+                                key={d}
+                                type="button"
+                                class="rw-filter-pill h-6 px-2 text-[11px]"
+                                style={filterDrawCat === d ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                                mix={on('click', () => {
+                                  filterDrawCat = filterDrawCat === d ? 'all' : d
+                                  void handle.update()
+                                })}
+                              >
+                                {d}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                      ) : null}
+                      <div>
+                        <div class="text-[11px] text-text-secondary mb-1">花色阻断筛选</div>
+                        <div class="flex flex-wrap gap-1">
+                          {(
+                            [
+                              ['all', '全部'],
+                              ['s', '♠ 黑桃'],
+                              ['h', '♥ 红桃'],
+                              ['d', '♦ 方片'],
+                              ['c', '♣ 梅花'],
+                            ] as const
+                          ).map(([s, lbl]) => (
+                            <button
+                              key={s}
+                              type="button"
+                              class="rw-filter-pill h-6 px-2 text-[11px]"
+                              style={filterSuit === s ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                              mix={on('click', () => {
+                                filterSuit = s
+                                void handle.update()
+                              })}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                {/* Section 4: Blockers */}
-                <div class="flex flex-col gap-1.5 text-[12px] tabular-nums pt-3 border-t border-white/10" data-tst="study-section-blockers">
-                  <div class="flex items-center justify-between text-[11px]">
-                    <span class="font-semibold text-text-primary">阻断牌 · Card Removal Impact</span>
-                    <span class="rw-badge-new">已解锁</span>
-                  </div>
-                  <div class="rw-data-table-wrap">
-                    <table class="rw-data-table">
-                      <thead>
-                        <tr>
-                          <th>单牌</th>
-                          <th>Hero 弃牌 Δ</th>
-                          <th>对手继续 Δ</th>
-                          <th>EV 偏移</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {spot.blockers.map((b) => (
-                          <tr key={b.card}>
-                            <td>
-                              <CardMini rank={b.rank} suit={b.suit as 's' | 'h' | 'd' | 'c'} />
-                            </td>
-                            <td>{b.heroFoldDeltaPct > 0 ? `+${b.heroFoldDeltaPct}%` : `${b.heroFoldDeltaPct}%`}</td>
-                            <td>{b.villainContinueDeltaPct > 0 ? `+${b.villainContinueDeltaPct}%` : `${b.villainContinueDeltaPct}%`}</td>
-                            <td class="text-primary-main font-semibold">
-                              {b.evShiftBb >= 0 ? `+${b.evShiftBb.toFixed(2)}` : b.evShiftBb.toFixed(2)} bb
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                  {/* Right Column: Summary + Blockers */}
+                  <div class="rw-inspector-col">
+                    {/* Section 2: Summary */}
+                    <div class="flex flex-col gap-2 text-[12px] tabular-nums" data-tst="study-section-summary">
+                      <div class="text-[11px] font-semibold text-text-primary">总结</div>
+                      <div class="grid grid-cols-3 gap-1.5">
+                        <div class="rw-surface-2 p-2 text-center">
+                          <div class="text-[10px] text-text-secondary">平均 EV</div>
+                          <strong class="text-[13px] text-primary-main">{spot.avgEv.toFixed(2)} bb</strong>
+                        </div>
+                        <div class="rw-surface-2 p-2 text-center">
+                          <div class="text-[10px] text-text-secondary">平均 Equity</div>
+                          <strong class="text-[13px] text-text-primary">{(spot.avgEq * 100).toFixed(1)}%</strong>
+                        </div>
+                        <div class="rw-surface-2 p-2 text-center">
+                          <div class="text-[10px] text-text-secondary">平均 EQR</div>
+                          <strong class="text-[13px] text-text-primary">{(spot.avgEqr * 100).toFixed(0)}%</strong>
+                        </div>
+                      </div>
+                      <div class="rw-surface-2 p-2.5 flex flex-col gap-1 text-[11px]">
+                        <div class="flex justify-between gap-2">
+                          <span class="text-text-secondary">Hero 组合 ({spot.actorPos})</span>
+                          <strong>{spot.heroRangeCount}</strong>
+                        </div>
+                        <div class="flex justify-between gap-2">
+                          <span class="text-text-secondary">Villain 组合 ({spot.villainPos})</span>
+                          <strong>{spot.villainRangeCount}</strong>
+                        </div>
+                        <div class="flex justify-between gap-2">
+                          <span class="text-text-secondary">当前 ({chosenHand})</span>
+                          <span class="text-primary-main">
+                            EV {chosenCell?.ev.toFixed(2) ?? '0.00'} · EQ {((chosenCell?.eq ?? 0.5) * 100).toFixed(1)}%
+                          </span>
+                        </div>
+                      </div>
+                      <div class="flex gap-1.5">
+                        <button
+                          type="button"
+                          class="rw-btn rw-btn-sm rw-btn-outline flex-1"
+                          mix={on('click', () => openNodelockEditor(chosenHand))}
+                        >
+                          {isCellLocked ? `编辑锁定 ${chosenHand}` : `🔒 Nodelock ${chosenHand}`}
+                        </button>
+                        {isCellLocked ? (
+                          <button
+                            type="button"
+                            class="rw-btn rw-btn-sm rw-btn-secondary"
+                            mix={on('click', () => {
+                              void removeNodelock(chosenHand)
+                            })}
+                          >
+                            解锁
+                          </button>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    {/* Section 4: Blockers */}
+                    <div class="flex flex-col gap-1.5 text-[12px] tabular-nums pt-3 border-t border-white/10" data-tst="study-section-blockers">
+                      <div class="flex items-center justify-between text-[11px]">
+                        <span class="font-semibold text-text-primary">阻断牌 · Blockers</span>
+                        <span class="rw-badge-new">已解锁</span>
+                      </div>
+                      <div class="rw-data-table-wrap">
+                        <table class="rw-data-table">
+                          <thead>
+                            <tr>
+                              <th>单牌</th>
+                              <th>弃牌 Δ</th>
+                              <th>继续 Δ</th>
+                              <th>EV 偏移</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {spot.blockers.map((b) => (
+                              <tr key={b.card}>
+                                <td>
+                                  <CardMini rank={b.rank} suit={b.suit as 's' | 'h' | 'd' | 'c'} />
+                                </td>
+                                <td>{b.heroFoldDeltaPct > 0 ? `+${b.heroFoldDeltaPct}%` : `${b.heroFoldDeltaPct}%`}</td>
+                                <td>{b.villainContinueDeltaPct > 0 ? `+${b.villainContinueDeltaPct}%` : `${b.villainContinueDeltaPct}%`}</td>
+                                <td class="text-primary-main font-semibold">
+                                  {b.evShiftBb >= 0 ? `+${b.evShiftBb.toFixed(2)}` : b.evShiftBb.toFixed(2)} bb
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
                   </div>
                 </div>
               </div>
