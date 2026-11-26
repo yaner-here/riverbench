@@ -40,19 +40,29 @@ import {
   RANKS_DESC,
   SUITS,
   actionColorMap,
+  analyzePreflopActions,
+  analyzeStreetActions,
   buildActionRailNodes,
   buildMatrixGradient,
   buildPracticeTrainerHref,
   buildStudyQueryString,
+  buildTableSeatsState,
+  computePreflopFallbackSpot,
   defaultGmfFilters,
   filterGameModes,
   formatBoardCompact,
+  getCurrentStreetStatus,
   getDefaultPreflopLineForMode,
+  getTableSeatLayoutCoords,
+  inferPlayersCountFromGametype,
   normalizeBrowserSolve,
+  normalizeClosedStreetActions,
   normalizeRangeTextForCfr,
   normalizeSpotSolution,
   parseBoardCards,
   parseStudySearchParams,
+  pickRandomFlopBoard,
+  pickRandomNextBoardCard,
   type CustomSolveDraft,
   type FlopReportItem,
   type GameModeItem,
@@ -289,8 +299,101 @@ export const StudyPage = clientEntry(
       }
     }
 
+    const deriveOpenStreetCfrContext = (actionsStr: string, potVal: number, stackVal: number) => {
+      const analysis = analyzeStreetActions(actionsStr)
+      const tokens = analysis.tokens
+      const actor: 'OOP' | 'IP' = tokens.length % 2 === 0 ? 'OOP' : 'IP'
+      const lastTok = (tokens[tokens.length - 1] ?? '').toUpperCase()
+      let facingBetBb = 0
+      if (lastTok.startsWith('B')) {
+        const pct = Number(lastTok.slice(1)) || 33
+        facingBetBb = Math.min(stackVal, Number(((potVal * pct) / 100).toFixed(1)))
+      } else if (lastTok.startsWith('R') && lastTok !== 'RAI') {
+        facingBetBb = Math.min(stackVal, Number(lastTok.slice(1)) || Number((potVal * 0.75).toFixed(1)))
+      } else if (lastTok === 'RAI' || lastTok === 'AI') {
+        facingBetBb = stackVal
+      }
+      return { actor, facingBetBb }
+    }
+
+    const getActivePlayersCount = () =>
+      gameModes.find((m) => m.id === gametype)?.players ?? inferPlayersCountFromGametype(gametype)
+
     const loadSpotSolution = async (opts?: { forceCfrIfMissing?: boolean }) => {
       if (typeof window === 'undefined') return
+      const activePlayers = getActivePlayersCount()
+      const boardCards = parseBoardCards(board)
+      if (boardCards.length === 0) {
+        preflopActions = analyzePreflopActions(preflopActions, activePlayers, Number(depth) || 100).normalized
+        flopActions = ''
+        turnActions = ''
+        riverActions = ''
+      } else {
+        flopActions = normalizeClosedStreetActions(flopActions)
+        turnActions = normalizeClosedStreetActions(turnActions)
+        riverActions = normalizeClosedStreetActions(riverActions)
+      }
+
+      const streetStatus = getCurrentStreetStatus({
+        board,
+        preflopActions,
+        flopActions,
+        turnActions,
+        riverActions,
+        playersCount: activePlayers,
+        depth,
+      })
+
+      if (streetStatus.closed) {
+        ++requestSeq
+        loadingSpot = false
+        solvingCfr = false
+        if (boardCards.length === 0) {
+          spot = computePreflopFallbackSpot({
+            gametype,
+            depth,
+            preflopActions,
+            historySpot,
+            playersCount: activePlayers,
+          })
+          statusMessage =
+            streetStatus.reason === 'fold'
+              ? `本手已在翻牌前弃牌结束 (${streetStatus.actionsStr})`
+              : `翻前行动已结束 (${streetStatus.actionsStr}) · 请发出翻牌继续分析。`
+        } else {
+          spot = {
+            ...spot,
+            gametype,
+            depth,
+            street: streetStatus.street,
+            board,
+            preflopActions,
+            flopActions,
+            turnActions,
+            riverActions,
+            historySpot,
+          }
+          if (streetStatus.reason === 'fold') {
+            const streetLabel = streetStatus.street === 'flop' ? '翻牌圈' : streetStatus.street === 'turn' ? '转牌圈' : '河牌圈'
+            statusMessage = `本手已在${streetLabel}弃牌结束 (${streetStatus.actionsStr})`
+          } else if (streetStatus.nextStreet === 'turn') {
+            statusMessage =
+              streetStatus.reason === 'check_check'
+                ? '翻牌圈双方过牌结束 (X-X)，请发出转牌继续分析。'
+                : `翻牌圈跟注结束 (${streetStatus.actionsStr})，请发出转牌继续分析。`
+          } else if (streetStatus.nextStreet === 'river') {
+            statusMessage =
+              streetStatus.reason === 'check_check'
+                ? '转牌圈双方过牌结束 (X-X)，请发出河牌继续分析。'
+                : `转牌圈跟注结束 (${streetStatus.actionsStr})，请发出河牌继续分析。`
+          } else {
+            statusMessage = `河牌圈行动已结束 (${streetStatus.actionsStr}) · 进入摊牌结算。`
+          }
+        }
+        void handle.update()
+        return
+      }
+
       const seq = ++requestSeq
       loadingSpot = true
       statusMessage = '正在查询预计算 GTO 决策库…'
@@ -319,7 +422,11 @@ export const StudyPage = clientEntry(
           spot: any
         }
 
-        if (data.found && data.spot && customDraft.locks.length === 0) {
+        const precomputedUsable =
+          Boolean(data.found && data.spot && customDraft.locks.length === 0) &&
+          (boardCards.length > 0 || activePlayers === 6)
+
+        if (precomputedUsable) {
           spot = normalizeSpotSolution(data.spot)
           customDraft = {
             ...customDraft,
@@ -335,12 +442,34 @@ export const StudyPage = clientEntry(
         }
 
         loadingSpot = false
+        if (boardCards.length === 0) {
+          spot = computePreflopFallbackSpot({
+            gametype,
+            depth,
+            preflopActions,
+            historySpot,
+            playersCount: activePlayers,
+          })
+          statusMessage = `翻前推演 · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
+          void handle.update()
+          return
+        }
+
         if (opts?.forceCfrIfMissing !== false) {
+          const potVal = spot.potBb || 14.5
+          const stackVal = spot.stackBb || Number(depth) || 30
+          const cfrCtx =
+            streetStatus.street === 'flop' || streetStatus.street === 'turn' || streetStatus.street === 'river'
+              ? deriveOpenStreetCfrContext(streetStatus.actionsStr, potVal, stackVal)
+              : { actor: customDraft.actor, facingBetBb: customDraft.facingBetBb }
+
           await runCfrForSpot(
             {
-              board: board || 'Ts7h3s',
-              pot: spot.potBb || 14.5,
-              stack: spot.stackBb || Number(depth) || 30,
+              board,
+              pot: potVal,
+              stack: stackVal,
+              actor: cfrCtx.actor,
+              facingBetBb: cfrCtx.facingBetBb,
             },
             {
               reason:
@@ -444,6 +573,49 @@ export const StudyPage = clientEntry(
       if (variant === 'plo5') ploMode = 'plo5'
       else if (variant === 'plo4') ploMode = 'plo4'
 
+      const initPlayersCount = getActivePlayersCount()
+      const initStreetStatus = getCurrentStreetStatus({
+        board,
+        preflopActions,
+        flopActions,
+        turnActions,
+        riverActions,
+        playersCount: initPlayersCount,
+        depth,
+      })
+      if (parseBoardCards(board).length === 0) {
+        spot = computePreflopFallbackSpot({
+          gametype,
+          depth,
+          preflopActions,
+          historySpot,
+          playersCount: initPlayersCount,
+        })
+      } else {
+        spot = {
+          ...spot,
+          gametype,
+          depth,
+          street: initStreetStatus.street,
+          board,
+          preflopActions,
+          flopActions,
+          turnActions,
+          riverActions,
+          historySpot,
+        }
+      }
+
+      const rawSearchQ = new URLSearchParams(window.location.search)
+      if (
+        (rawSearchQ.get('flop_actions') ?? '') !== flopActions ||
+        (rawSearchQ.get('turn_actions') ?? '') !== turnActions ||
+        (rawSearchQ.get('river_actions') ?? '') !== riverActions ||
+        (rawSearchQ.has('history_spot') && Number(rawSearchQ.get('history_spot')) !== historySpot)
+      ) {
+        syncBrowserUrl(activeTab)
+      }
+
       customDraft = {
         ...customDraft,
         board: board || 'Ts7h3s',
@@ -453,7 +625,7 @@ export const StudyPage = clientEntry(
       const sub = handle.props.subpage ?? ''
       if (!sub.startsWith('plan:') && sub !== 'plans' && sub !== 'coaching' && sub !== 'spot') {
         void loadGameModesAndSaved()
-        if (activeTab === 'custom') {
+        if (activeTab === 'custom' && !initStreetStatus.closed) {
           void runCfrForSpot(undefined, { reason: 'Custom AI Web Worker 初始化计算中…' })
         } else if (activeTab === 'reports') {
           void loadAggregatedReports()
@@ -537,43 +709,199 @@ export const StudyPage = clientEntry(
       if (activeTab === 'reports') void loadAggregatedReports()
     }
 
-    const openBoardPicker = () => {
-      boardDraft = parseBoardCards(board).map((c) => c.code)
-      boardSlot = Math.min(boardDraft.length, 4)
+    const openBoardPicker = (slotOverride?: number) => {
+      const currentBoardStr = initializedBrowser ? board : spot.board
+      boardDraft = parseBoardCards(currentBoardStr).map((c) => c.code)
+      boardSlot =
+        typeof slotOverride === 'number'
+          ? Math.min(Math.max(0, slotOverride), Math.min(boardDraft.length, 4))
+          : Math.min(boardDraft.length, 4)
       boardSuit = (boardDraft[boardSlot]?.[1] as 's' | 'h' | 'd' | 'c') ?? 's'
       boardDialog?.showModal()
       void handle.update()
     }
 
     const applyBoardDraft = () => {
+      const prevBoard = board
+      const prevCards = parseBoardCards(prevBoard)
       const nextBoard = formatBoardCompact(boardDraft)
+      const nextCards = parseBoardCards(nextBoard)
       board = nextBoard
-      if (nextBoard.length >= 6 && !preflopActions) {
+      if (nextCards.length >= 3 && !preflopActions) {
         preflopActions = getDefaultPreflopLineForMode(gametype)
       }
-      if (nextBoard.length === 0) {
+      if (nextCards.length === 0) {
         preflopActions = ''
         flopActions = ''
         turnActions = ''
         riverActions = ''
         historySpot = 0
-      } else if (nextBoard.length === 6) {
+      } else if (nextCards.length === 3) {
+        flopActions = normalizeClosedStreetActions(flopActions)
         turnActions = ''
         riverActions = ''
-      } else if (nextBoard.length === 8) {
-        if (!flopActions) flopActions = 'X-B33-C'
+        historySpot = flopActions ? analyzeStreetActions(flopActions).tokens.length : 0
+      } else if (nextCards.length === 4) {
+        const normFlop = normalizeClosedStreetActions(flopActions)
+        flopActions = normFlop || 'X-B33-C'
+        if (prevCards.length !== 4 || prevBoard !== nextBoard) {
+          turnActions = ''
+          historySpot = 0
+        } else {
+          turnActions = normalizeClosedStreetActions(turnActions)
+        }
         riverActions = ''
-        historySpot = 3
-      } else if (nextBoard.length === 10) {
-        if (!flopActions) flopActions = 'X-B33-C'
-        if (!turnActions) turnActions = 'X-B75-C'
-        historySpot = 6
+      } else if (nextCards.length === 5) {
+        const normFlop = normalizeClosedStreetActions(flopActions)
+        const normTurn = normalizeClosedStreetActions(turnActions)
+        flopActions = normFlop || 'X-B33-C'
+        turnActions = normTurn || 'X-B75-C'
+        if (prevCards.length !== 5 || prevBoard !== nextBoard) {
+          riverActions = ''
+          historySpot = 0
+        } else {
+          riverActions = normalizeClosedStreetActions(riverActions)
+        }
       }
-      customDraft = { ...customDraft, board: nextBoard || 'Ts7h3s' }
+      customDraft = { ...customDraft, board: nextBoard || 'Ts7h3s', actor: 'OOP', facingBetBb: 0 }
       boardDialog?.close()
       syncBrowserUrl(activeTab)
-      if (activeTab === 'custom') void runCfrForSpot({ board: customDraft.board })
-      else void loadSpotSolution()
+      if (activeTab === 'custom' && nextCards.length >= 3) {
+        void runCfrForSpot({ board: customDraft.board, actor: 'OOP', facingBetBb: 0 })
+      } else {
+        void loadSpotSolution()
+      }
+    }
+
+    const dealRandomFlop = (explicitFlop?: string) => {
+      const nextBoard = explicitFlop && parseBoardCards(explicitFlop).length === 3 ? explicitFlop : pickRandomFlopBoard()
+      const activePlayers = getActivePlayersCount()
+      const pf = analyzePreflopActions(preflopActions, activePlayers, Number(depth) || 100)
+      preflopActions = pf.normalized || getDefaultPreflopLineForMode(gametype)
+      board = nextBoard
+      flopActions = ''
+      turnActions = ''
+      riverActions = ''
+      historySpot = 0
+      customDraft = {
+        ...customDraft,
+        board: nextBoard,
+        actor: 'OOP',
+        facingBetBb: 0,
+      }
+      spot = {
+        ...spot,
+        gametype,
+        depth,
+        street: 'flop',
+        board: nextBoard,
+        preflopActions,
+        flopActions: '',
+        turnActions: '',
+        riverActions: '',
+        historySpot: 0,
+      }
+      syncBrowserUrl(activeTab)
+      if (activeTab === 'custom') {
+        void runCfrForSpot({ board: nextBoard, actor: 'OOP', facingBetBb: 0 })
+      } else {
+        void loadSpotSolution()
+      }
+    }
+
+    const dealNextStreetCard = (explicitCard?: string) => {
+      const currentCards = parseBoardCards(initializedBrowser ? board : spot.board).map((c) => c.code)
+      if (currentCards.length === 0) {
+        dealRandomFlop()
+        return
+      }
+      if (currentCards.length !== 3 && currentCards.length !== 4) return
+      const currentBoardStr = formatBoardCompact(currentCards)
+      const nextCard =
+        explicitCard && !currentCards.includes(explicitCard)
+          ? explicitCard
+          : pickRandomNextBoardCard(currentBoardStr)
+      if (!nextCard) return
+
+      const nextCards = [...currentCards, nextCard]
+      const nextBoard = formatBoardCompact(nextCards)
+      if (currentCards.length === 3) {
+        flopActions = normalizeClosedStreetActions(flopActions) || 'X-X'
+        turnActions = ''
+        riverActions = ''
+      } else {
+        flopActions = normalizeClosedStreetActions(flopActions) || 'X-B33-C'
+        turnActions = normalizeClosedStreetActions(turnActions) || 'X-X'
+        riverActions = ''
+      }
+      board = nextBoard
+      historySpot = 0
+      customDraft = {
+        ...customDraft,
+        board: nextBoard,
+        actor: 'OOP',
+        facingBetBb: 0,
+      }
+      spot = {
+        ...spot,
+        gametype,
+        depth,
+        street: nextCards.length === 4 ? 'turn' : 'river',
+        board: nextBoard,
+        preflopActions,
+        flopActions,
+        turnActions,
+        riverActions,
+        historySpot: 0,
+      }
+      syncBrowserUrl(activeTab)
+      if (activeTab === 'custom') {
+        void runCfrForSpot({ board: nextBoard, actor: 'OOP', facingBetBb: 0 })
+      } else {
+        void loadSpotSolution()
+      }
+    }
+
+    const rewindLastStreetAction = () => {
+      const currentBoardStr = initializedBrowser ? board : spot.board
+      const activePlayers = getActivePlayersCount()
+      const status = getCurrentStreetStatus({
+        board: currentBoardStr,
+        preflopActions,
+        flopActions,
+        turnActions,
+        riverActions,
+        playersCount: activePlayers,
+        depth,
+      })
+      const popped = status.analysis.tokens.slice(0, -1).join('-')
+      const nextHist = Math.max(0, status.analysis.tokens.length - 1)
+      const parsedCards = parseBoardCards(currentBoardStr).map((c) => c.code)
+      if (status.street === 'preflop') {
+        preflopActions = popped
+        flopActions = ''
+        turnActions = ''
+        riverActions = ''
+        board = ''
+      } else if (status.street === 'flop') {
+        flopActions = popped
+        turnActions = ''
+        riverActions = ''
+        if (parsedCards.length > 3) {
+          board = formatBoardCompact(parsedCards.slice(0, 3))
+        }
+      } else if (status.street === 'turn') {
+        turnActions = popped
+        riverActions = ''
+        if (parsedCards.length > 4) {
+          board = formatBoardCompact(parsedCards.slice(0, 4))
+        }
+      } else if (status.street === 'river') {
+        riverActions = popped
+      }
+      historySpot = nextHist
+      syncBrowserUrl(activeTab)
+      void loadSpotSolution()
     }
 
     const openNodelockEditor = (hand: string) => {
@@ -1609,9 +1937,44 @@ export const StudyPage = clientEntry(
 
       // ==================== MAIN STUDY SOLUTION WORKSPACE (/solutions, /study/*) ====================
       const activeModeObj = gameModes.find((m) => m.id === gametype) ?? DEFAULT_GAME_MODES[0]!
-      const boardCardsList = parseBoardCards(spot.board || board)
+      const activePlayersCount = activeModeObj.players ?? inferPlayersCountFromGametype(gametype)
+      const activeBoardStr = initializedBrowser ? board : spot.board
+      const boardCardsList = parseBoardCards(activeBoardStr)
+      const effectivePreflopActions = initializedBrowser ? preflopActions : spot.preflopActions
+      const effectiveFlopActions = initializedBrowser ? flopActions : spot.flopActions
+      const effectiveTurnActions = initializedBrowser ? turnActions : spot.turnActions
+      const effectiveRiverActions = initializedBrowser ? riverActions : spot.riverActions
+      const preflopAnalysis = analyzePreflopActions(
+        effectivePreflopActions,
+        activePlayersCount,
+        Number(depth) || 100,
+      )
+      const flopAnalysis = analyzeStreetActions(effectiveFlopActions)
+      const turnAnalysis = analyzeStreetActions(effectiveTurnActions)
+      const riverAnalysis = analyzeStreetActions(effectiveRiverActions)
+      const currentStreetStatus = getCurrentStreetStatus({
+        board: activeBoardStr,
+        preflopActions: effectivePreflopActions,
+        flopActions: effectiveFlopActions,
+        turnActions: effectiveTurnActions,
+        riverActions: effectiveRiverActions,
+        playersCount: activePlayersCount,
+        depth,
+      })
+      const quickNextCards =
+        currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet !== 'flop'
+          ? ['Ah', 'Kd', 'Qc', 'Js', '8h', '5d', '2c', '9s']
+              .filter((c) => !boardCardsList.some((bc) => bc.code === c))
+              .slice(0, 6)
+          : []
       const colorByCode = actionColorMap(spot.actions)
-      const { preflopSteps, flopSteps, turnSteps, riverSteps } = buildActionRailNodes(spot)
+      const { preflopSteps, flopSteps, turnSteps, riverSteps } = buildActionRailNodes(spot, activePlayersCount)
+      const tableSeats = buildTableSeatsState({
+        spot,
+        playersCount: activePlayersCount,
+        closed: currentStreetStatus.closed,
+      })
+      const seatCoords = getTableSeatLayoutCoords(tableSeats.length)
       const inspectedHand = hoveredHand ?? chosenHand
       const selectedCell: MatrixCell | undefined = spot.matrix[inspectedHand] ?? spot.matrix[chosenHand]
       const isCellLocked = Boolean(customDraft.locks.some((l) => l.hand === chosenHand))
@@ -1719,7 +2082,7 @@ export const StudyPage = clientEntry(
                 data-tst="board_picker_opener"
                 aria-label="选择公共牌"
                 class="flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2 py-1 hover:border-primary-main/40"
-                mix={on('click', openBoardPicker)}
+                mix={on('click', () => openBoardPicker())}
               >
                 {boardCardsList.length > 0 ? (
                   boardCardsList.map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} />)
@@ -1792,7 +2155,10 @@ export const StudyPage = clientEntry(
             ]}
           >
             {/* Preflop Rail */}
-            <div class="rw-rail-street">
+            <div
+              class="rw-rail-street"
+              style={{ borderColor: spot.street === 'preflop' ? 'rgba(130,222,209,0.35)' : undefined }}
+            >
               <div class="text-[11px] font-semibold text-text-secondary px-1">翻前</div>
               {preflopSteps.map((step) => (
                 <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
@@ -1810,12 +2176,18 @@ export const StudyPage = clientEntry(
                         data-picked={opt.picked ? 'true' : 'false'}
                         style={{ background: getActionColorByKind(opt.kind) }}
                         mix={on('click', () => {
-                          preflopActions = opt.picked ? step.preflopActions : opt.nextActions
+                          const nextPf = analyzePreflopActions(
+                            opt.picked ? step.preflopActions : opt.nextActions,
+                            activePlayersCount,
+                            Number(depth) || 100,
+                          )
+                          preflopActions = nextPf.normalized
                           flopActions = ''
                           turnActions = ''
                           riverActions = ''
                           board = ''
-                          historySpot = opt.picked ? step.historySpot : opt.nextHistorySpot
+                          const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
+                          historySpot = Math.min(rawNextHistory, nextPf.tokens.length)
                           syncBrowserUrl(activeTab)
                           void loadSpotSolution()
                         })}
@@ -1827,6 +2199,23 @@ export const StudyPage = clientEntry(
                   </div>
                 </div>
               ))}
+              {boardCardsList.length === 0 && preflopAnalysis.closed ? (
+                <span
+                  data-tst="preflop-closed-pill"
+                  class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
+                  style={{
+                    background:
+                      preflopAnalysis.closeReason === 'fold' ? 'rgba(167,167,177,0.16)' : 'rgba(130,222,209,0.12)',
+                    color:
+                      preflopAnalysis.closeReason === 'fold'
+                        ? 'var(--palette-text-secondary)'
+                        : 'var(--palette-primary-main)',
+                    border: '1px solid rgba(255,255,255,0.1)',
+                  }}
+                >
+                  {preflopAnalysis.closeReason === 'fold' ? '弃牌结束' : '跟注进入翻牌'}
+                </span>
+              ) : null}
             </div>
 
             {/* Flop Rail */}
@@ -1855,10 +2244,15 @@ export const StudyPage = clientEntry(
                         data-picked={opt.picked ? 'true' : 'false'}
                         style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
                         mix={on('click', () => {
-                          flopActions = opt.picked ? step.flopActions : opt.nextActions
+                          const nextAnalysis = analyzeStreetActions(opt.picked ? step.flopActions : opt.nextActions)
+                          flopActions = nextAnalysis.normalized
                           turnActions = ''
                           riverActions = ''
-                          historySpot = opt.picked ? step.historySpot : opt.nextHistorySpot
+                          if (boardCardsList.length > 3) {
+                            board = formatBoardCompact(boardCardsList.slice(0, 3).map((c) => c.code))
+                          }
+                          const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
+                          historySpot = Math.min(rawNextHistory, nextAnalysis.tokens.length)
                           syncBrowserUrl(activeTab)
                           void loadSpotSolution()
                         })}
@@ -1869,6 +2263,23 @@ export const StudyPage = clientEntry(
                     ))}
                   </div>
                 ))}
+                {flopAnalysis.closed ? (
+                  <span
+                    data-tst="flop-closed-pill"
+                    class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
+                    style={{
+                      background: flopAnalysis.reason === 'fold' ? 'rgba(167,167,177,0.16)' : 'rgba(130,222,209,0.12)',
+                      color: flopAnalysis.reason === 'fold' ? 'var(--palette-text-secondary)' : 'var(--palette-primary-main)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                    }}
+                  >
+                    {flopAnalysis.reason === 'fold'
+                      ? '弃牌结束'
+                      : flopAnalysis.reason === 'call'
+                        ? '跟注进入转牌'
+                        : '过牌至下一街'}
+                  </span>
+                ) : null}
               </div>
             ) : null}
 
@@ -1894,9 +2305,14 @@ export const StudyPage = clientEntry(
                         data-picked={opt.picked ? 'true' : 'false'}
                         style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
                         mix={on('click', () => {
-                          turnActions = opt.picked ? step.turnActions : opt.nextActions
+                          const nextAnalysis = analyzeStreetActions(opt.picked ? step.turnActions : opt.nextActions)
+                          turnActions = nextAnalysis.normalized
                           riverActions = ''
-                          historySpot = opt.picked ? step.historySpot : opt.nextHistorySpot
+                          if (boardCardsList.length > 4) {
+                            board = formatBoardCompact(boardCardsList.slice(0, 4).map((c) => c.code))
+                          }
+                          const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
+                          historySpot = Math.min(rawNextHistory, nextAnalysis.tokens.length)
                           syncBrowserUrl(activeTab)
                           void loadSpotSolution()
                         })}
@@ -1907,6 +2323,23 @@ export const StudyPage = clientEntry(
                     ))}
                   </div>
                 ))}
+                {turnAnalysis.closed ? (
+                  <span
+                    data-tst="turn-closed-pill"
+                    class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
+                    style={{
+                      background: turnAnalysis.reason === 'fold' ? 'rgba(167,167,177,0.16)' : 'rgba(130,222,209,0.12)',
+                      color: turnAnalysis.reason === 'fold' ? 'var(--palette-text-secondary)' : 'var(--palette-primary-main)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                    }}
+                  >
+                    {turnAnalysis.reason === 'fold'
+                      ? '弃牌结束'
+                      : turnAnalysis.reason === 'call'
+                        ? '跟注进入河牌'
+                        : '过牌至下一街'}
+                  </span>
+                ) : null}
               </div>
             ) : null}
 
@@ -1932,8 +2365,10 @@ export const StudyPage = clientEntry(
                         data-picked={opt.picked ? 'true' : 'false'}
                         style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
                         mix={on('click', () => {
-                          riverActions = opt.picked ? step.riverActions : opt.nextActions
-                          historySpot = opt.picked ? step.historySpot : opt.nextHistorySpot
+                          const nextAnalysis = analyzeStreetActions(opt.picked ? step.riverActions : opt.nextActions)
+                          riverActions = nextAnalysis.normalized
+                          const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
+                          historySpot = Math.min(rawNextHistory, nextAnalysis.tokens.length)
                           syncBrowserUrl(activeTab)
                           void loadSpotSolution()
                         })}
@@ -1944,16 +2379,129 @@ export const StudyPage = clientEntry(
                     ))}
                   </div>
                 ))}
+                {riverAnalysis.closed ? (
+                  <span
+                    data-tst="river-closed-pill"
+                    class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
+                    style={{
+                      background: riverAnalysis.reason === 'fold' ? 'rgba(167,167,177,0.16)' : 'rgba(130,222,209,0.12)',
+                      color: riverAnalysis.reason === 'fold' ? 'var(--palette-text-secondary)' : 'var(--palette-primary-main)',
+                      border: '1px solid rgba(255,255,255,0.1)',
+                    }}
+                  >
+                    {riverAnalysis.reason === 'fold'
+                      ? '弃牌结束'
+                      : riverAnalysis.reason === 'call'
+                        ? '跟注至摊牌'
+                        : '过牌至摊牌'}
+                  </span>
+                ) : null}
               </div>
             ) : null}
 
-            {/* Deal Next Street Card Trigger */}
-            {boardCardsList.length >= 3 && boardCardsList.length < 5 ? (
+            {/* Deal Next Street Card / Street Completion Runout Bar */}
+            {currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'flop' ? (
+              <div
+                data-tst="deal-flop-runout-bar"
+                class="rw-rail-street shrink-0"
+                style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
+              >
+                <span class="text-[11px] font-bold text-primary-main whitespace-nowrap">发出翻牌 (Deal Flop)</span>
+                <button
+                  type="button"
+                  data-rail-btn="true"
+                  data-tst="btn-deal-random-flop"
+                  class="rw-btn rw-btn-sm rw-btn-primary"
+                  mix={on('click', () => dealRandomFlop())}
+                >
+                  🎲 随机发出翻牌
+                </button>
+                <button
+                  type="button"
+                  data-rail-btn="true"
+                  data-tst="btn-pick-flop-cards"
+                  class="rw-btn rw-btn-sm rw-btn-outline"
+                  mix={on('click', () => openBoardPicker(0))}
+                >
+                  指定翻牌…
+                </button>
+              </div>
+            ) : currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'turn' ? (
+              <div
+                data-tst="deal-turn-runout-bar"
+                class="rw-rail-street shrink-0"
+                style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
+              >
+                <span class="text-[11px] font-bold text-primary-main whitespace-nowrap">发出转牌 (Deal Turn)</span>
+                <button
+                  type="button"
+                  data-rail-btn="true"
+                  data-tst="btn-deal-random-turn"
+                  class="rw-btn rw-btn-sm rw-btn-primary"
+                  mix={on('click', () => dealNextStreetCard())}
+                >
+                  🎲 随机发出转牌
+                </button>
+                <button
+                  type="button"
+                  data-rail-btn="true"
+                  data-tst="btn-pick-turn-card"
+                  class="rw-btn rw-btn-sm rw-btn-outline"
+                  mix={on('click', () => openBoardPicker(3))}
+                >
+                  指定转牌…
+                </button>
+              </div>
+            ) : currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'river' ? (
+              <div
+                data-tst="deal-river-runout-bar"
+                class="rw-rail-street shrink-0"
+                style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
+              >
+                <span class="text-[11px] font-bold text-primary-main whitespace-nowrap">发出河牌 (Deal River)</span>
+                <button
+                  type="button"
+                  data-rail-btn="true"
+                  data-tst="btn-deal-random-river"
+                  class="rw-btn rw-btn-sm rw-btn-primary"
+                  mix={on('click', () => dealNextStreetCard())}
+                >
+                  🎲 随机发出河牌
+                </button>
+                <button
+                  type="button"
+                  data-rail-btn="true"
+                  data-tst="btn-pick-river-card"
+                  class="rw-btn rw-btn-sm rw-btn-outline"
+                  mix={on('click', () => openBoardPicker(4))}
+                >
+                  指定河牌…
+                </button>
+              </div>
+            ) : currentStreetStatus.isHandComplete ? (
+              <div
+                data-tst="hand-complete-rail-bar"
+                class="rw-rail-street shrink-0"
+                style={{ borderColor: 'rgba(255,255,255,0.16)' }}
+              >
+                <span class="text-[11px] font-semibold text-text-secondary whitespace-nowrap">
+                  {currentStreetStatus.reason === 'fold' ? '弃牌结束 · 本手完结' : '摊牌结算 · 本手完结'}
+                </span>
+                <button
+                  type="button"
+                  data-rail-btn="true"
+                  class="rw-btn rw-btn-sm rw-btn-outline"
+                  mix={on('click', () => rewindLastStreetAction())}
+                >
+                  ↩ 回退
+                </button>
+              </div>
+            ) : boardCardsList.length >= 3 && boardCardsList.length < 5 ? (
               <button
                 type="button"
                 data-rail-btn="true"
                 class="rw-filter-pill self-center shrink-0"
-                mix={on('click', openBoardPicker)}
+                mix={on('click', () => openBoardPicker(boardCardsList.length))}
               >
                 + {boardCardsList.length === 3 ? '发出转牌' : '发出河牌'}
               </button>
@@ -2021,6 +2569,155 @@ export const StudyPage = clientEntry(
                 </div>
               </div>
 
+              {/* CLOSED STREET / DEAL NEXT CARD PANEL BANNER */}
+              {view !== 'reports' && currentStreetStatus.closed ? (
+                <div
+                  data-tst="study-street-closed-banner"
+                  class="border-b border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
+                  style={{
+                    background: currentStreetStatus.needsNextStreetCard
+                      ? 'rgba(130,222,209, 0.08)'
+                      : 'rgba(255, 255, 255, 0.03)',
+                  }}
+                >
+                  {currentStreetStatus.needsNextStreetCard ? (
+                    <>
+                      <div class="flex flex-wrap items-center gap-2 text-[12px]">
+                        <span class="rw-badge-new">
+                          {currentStreetStatus.nextStreet === 'flop'
+                            ? '发出翻牌 (Deal Flop)'
+                            : currentStreetStatus.nextStreet === 'turn'
+                              ? '发出转牌 (Deal Turn)'
+                              : '发出河牌 (Deal River)'}
+                        </span>
+                        <strong class="text-primary-main">
+                          {currentStreetStatus.nextStreet === 'flop'
+                            ? '等待发出翻牌 · 选择上方/下方翻牌'
+                            : currentStreetStatus.nextStreet === 'turn'
+                              ? '等待发出转牌 · 选择上方/下方转牌'
+                              : '等待发出河牌 · 选择上方/下方河牌'}
+                        </strong>
+                        <span class="text-text-secondary">
+                          ({currentStreetStatus.actionsStr} ·{' '}
+                          {currentStreetStatus.reason === 'check_check'
+                            ? '过牌至下一街'
+                            : currentStreetStatus.nextStreet === 'flop'
+                              ? '跟注进入翻牌'
+                              : currentStreetStatus.nextStreet === 'turn'
+                                ? '跟注进入转牌'
+                                : '跟注进入河牌'}
+                          )
+                        </span>
+                      </div>
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        {currentStreetStatus.nextStreet === 'flop'
+                          ? ['Ts7h3s', 'AsKd7c', 'Qd8c3h'].map((presetFlop) => (
+                              <button
+                                key={presetFlop}
+                                type="button"
+                                class="rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-[11px] font-semibold text-text-primary hover:border-primary-main"
+                                mix={on('click', () => dealRandomFlop(presetFlop))}
+                              >
+                                {presetFlop}
+                              </button>
+                            ))
+                          : quickNextCards.map((cardCode) => (
+                              <button
+                                key={cardCode}
+                                type="button"
+                                class="rounded border border-white/15 bg-paper-elevation3 px-1.5 py-1 hover:border-primary-main"
+                                aria-label={`发出 ${cardCode}`}
+                                mix={on('click', () => dealNextStreetCard(cardCode))}
+                              >
+                                <CardMini rank={cardCode[0]!} suit={cardCode[1]! as 's' | 'h' | 'd' | 'c'} />
+                              </button>
+                            ))}
+                        <button
+                          type="button"
+                          data-tst={
+                            currentStreetStatus.nextStreet === 'flop'
+                              ? 'panel-deal-random-flop'
+                              : currentStreetStatus.nextStreet === 'turn'
+                                ? 'panel-deal-random-turn'
+                                : 'panel-deal-random-river'
+                          }
+                          class="rw-btn rw-btn-sm rw-btn-primary"
+                          mix={on('click', () =>
+                            currentStreetStatus.nextStreet === 'flop' ? dealRandomFlop() : dealNextStreetCard(),
+                          )}
+                        >
+                          {currentStreetStatus.nextStreet === 'flop'
+                            ? '🎲 随机翻牌'
+                            : currentStreetStatus.nextStreet === 'turn'
+                              ? '🎲 随机转牌'
+                              : '🎲 随机河牌'}
+                        </button>
+                        <button
+                          type="button"
+                          data-tst={
+                            currentStreetStatus.nextStreet === 'flop'
+                              ? 'panel-pick-flop-cards'
+                              : currentStreetStatus.nextStreet === 'turn'
+                                ? 'panel-pick-turn-card'
+                                : 'panel-pick-river-card'
+                          }
+                          class="rw-btn rw-btn-sm rw-btn-outline"
+                          mix={on('click', () =>
+                            openBoardPicker(
+                              currentStreetStatus.nextStreet === 'flop'
+                                ? 0
+                                : currentStreetStatus.nextStreet === 'turn'
+                                  ? 3
+                                  : 4,
+                            ),
+                          )}
+                        >
+                          {currentStreetStatus.nextStreet === 'flop'
+                            ? '指定翻牌…'
+                            : currentStreetStatus.nextStreet === 'turn'
+                              ? '指定转牌…'
+                              : '指定河牌…'}
+                        </button>
+                        <button
+                          type="button"
+                          class="rw-btn rw-btn-sm rw-btn-outline"
+                          mix={on('click', () => rewindLastStreetAction())}
+                        >
+                          ↩ 回退
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div class="flex flex-wrap items-center gap-2 text-[12px]">
+                        <span class="rw-badge-new">
+                          {currentStreetStatus.reason === 'fold' ? '弃牌结束' : '摊牌结算 · Showdown'}
+                        </span>
+                        <strong class="text-text-primary">
+                          {currentStreetStatus.reason === 'fold'
+                            ? currentStreetStatus.street === 'preflop'
+                              ? '本手已在翻牌前弃牌结束'
+                              : currentStreetStatus.street === 'flop'
+                                ? '本手已在翻牌圈弃牌结束'
+                                : currentStreetStatus.street === 'turn'
+                                  ? '本手已在转牌圈弃牌结束'
+                                  : '本手已在河牌圈弃牌结束'
+                            : '河牌圈行动已结束 · 进入摊牌结算 (Showdown)'}
+                        </strong>
+                        <span class="text-text-secondary">({currentStreetStatus.actionsStr})</span>
+                      </div>
+                      <button
+                        type="button"
+                        class="rw-btn rw-btn-sm rw-btn-outline"
+                        mix={on('click', () => rewindLastStreetAction())}
+                      >
+                        ↩ 回退上一动作
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : null}
+
               {/* CUSTOM AI BUILDER PANEL (collapsible top or side inside Custom AI tab) */}
               {view === 'custom' ? (
                 <div class="border-b border-white/10 bg-paper-elevation2 p-3 flex flex-col gap-3">
@@ -2050,7 +2747,31 @@ export const StudyPage = clientEntry(
                             ...customDraft,
                             betSizes: parsedSizes.length ? parsedSizes : [33, 75, 125],
                           }
-                          board = customDraft.board.replace(/\s+/g, '')
+                          const nextBoard = customDraft.board.replace(/\s+/g, '')
+                          const nextCards = parseBoardCards(nextBoard)
+                          board = nextBoard
+                          if (nextCards.length !== boardCardsList.length || nextBoard !== activeBoardStr) {
+                            if (nextCards.length <= 3) {
+                              flopActions = ''
+                              turnActions = ''
+                              riverActions = ''
+                            } else if (nextCards.length === 4) {
+                              flopActions = normalizeClosedStreetActions(flopActions) || 'X-B33-C'
+                              turnActions = ''
+                              riverActions = ''
+                            } else {
+                              flopActions = normalizeClosedStreetActions(flopActions) || 'X-B33-C'
+                              turnActions = normalizeClosedStreetActions(turnActions) || 'X-B75-C'
+                              riverActions = ''
+                            }
+                            historySpot = 0
+                          } else if (currentStreetStatus.closed) {
+                            if (currentStreetStatus.street === 'flop') flopActions = ''
+                            else if (currentStreetStatus.street === 'turn') turnActions = ''
+                            else if (currentStreetStatus.street === 'river') riverActions = ''
+                            historySpot = 0
+                          }
+                          syncBrowserUrl(activeTab)
                           void runCfrForSpot()
                         })}
                       >
@@ -2485,30 +3206,53 @@ export const StudyPage = clientEntry(
                   {/* Action Frequency Legend + Matrix Toolbar */}
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-1.5">
-                      {spot.actions.map((a) => {
-                        const clr = colorByCode[a.code] ?? 'var(--clr-R1)'
-                        const activeHighlight = highlightActionCode === a.code
-                        return (
-                          <button
-                            key={a.code}
-                            type="button"
-                            class="flex items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-semibold tabular-nums"
-                            style={{
-                              borderColor: activeHighlight ? '#fff' : 'rgba(255,255,255,0.1)',
-                              background: activeHighlight ? 'rgba(255,255,255,0.1)' : 'var(--palette-paper-elevation2)',
-                            }}
-                            mix={on('click', () => {
-                              highlightActionCode = activeHighlight ? null : a.code
-                              void handle.update()
-                            })}
-                          >
-                            <span class="h-2.5 w-2.5 rounded-xs" style={{ background: clr }} />
-                            <span class="text-text-primary">{a.label}</span>
-                            <span style={{ color: clr }}>{(a.totalFreq * 100).toFixed(1)}%</span>
-                            <span class="text-text-secondary">({a.combosCount})</span>
-                          </button>
-                        )
-                      })}
+                      {currentStreetStatus.closed ? (
+                        <span
+                          data-tst="matrix-closed-status"
+                          class="rounded border border-white/10 bg-paper-elevation2 px-2.5 py-1 text-[11px] font-semibold text-primary-main"
+                        >
+                          {currentStreetStatus.needsNextStreetCard
+                            ? currentStreetStatus.nextStreet === 'flop'
+                              ? '等待发出翻牌 · 选择上方/下方翻牌'
+                              : currentStreetStatus.nextStreet === 'turn'
+                                ? '等待发出转牌 · 选择上方/下方转牌'
+                                : '等待发出河牌 · 选择上方/下方河牌'
+                            : currentStreetStatus.reason === 'fold'
+                              ? currentStreetStatus.street === 'preflop'
+                                ? '本手已在翻牌前弃牌结束'
+                                : currentStreetStatus.street === 'flop'
+                                  ? '本手已在翻牌圈弃牌结束'
+                                  : currentStreetStatus.street === 'turn'
+                                    ? '本手已在转牌圈弃牌结束'
+                                    : '本手已在河牌圈弃牌结束'
+                              : '河牌圈行动已结束 · 摊牌结算'}
+                        </span>
+                      ) : (
+                        spot.actions.map((a) => {
+                          const clr = colorByCode[a.code] ?? 'var(--clr-R1)'
+                          const activeHighlight = highlightActionCode === a.code
+                          return (
+                            <button
+                              key={a.code}
+                              type="button"
+                              class="flex items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-semibold tabular-nums"
+                              style={{
+                                borderColor: activeHighlight ? '#fff' : 'rgba(255,255,255,0.1)',
+                                background: activeHighlight ? 'rgba(255,255,255,0.1)' : 'var(--palette-paper-elevation2)',
+                              }}
+                              mix={on('click', () => {
+                                highlightActionCode = activeHighlight ? null : a.code
+                                void handle.update()
+                              })}
+                            >
+                              <span class="h-2.5 w-2.5 rounded-xs" style={{ background: clr }} />
+                              <span class="text-text-primary">{a.label}</span>
+                              <span style={{ color: clr }}>{(a.totalFreq * 100).toFixed(1)}%</span>
+                              <span class="text-text-secondary">({a.combosCount})</span>
+                            </button>
+                          )
+                        })
+                      )}
                     </div>
 
                     <div class="flex flex-wrap items-center gap-1.5">
@@ -2635,11 +3379,23 @@ export const StudyPage = clientEntry(
                       <span>EQR: <strong>{((selectedCell?.eqr ?? 1) * 100).toFixed(0)}%</strong></span>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
-                      {spot.actions.map((a) => (
-                        <span key={a.code} style={{ color: colorByCode[a.code] }}>
-                          {a.label} <strong>{((selectedCell?.probs[a.code] ?? 0) * 100).toFixed(1)}%</strong>
+                      {currentStreetStatus.closed ? (
+                        <span class="text-primary-main font-semibold">
+                          {currentStreetStatus.needsNextStreetCard
+                            ? currentStreetStatus.nextStreet === 'flop'
+                              ? '等待发出翻牌'
+                              : currentStreetStatus.nextStreet === 'turn'
+                                ? '等待发出转牌'
+                                : '等待发出河牌'
+                            : '当前街已结束'}
                         </span>
-                      ))}
+                      ) : (
+                        spot.actions.map((a) => (
+                          <span key={a.code} style={{ color: colorByCode[a.code] }}>
+                            {a.label} <strong>{((selectedCell?.probs[a.code] ?? 0) * 100).toFixed(1)}%</strong>
+                          </span>
+                        ))
+                      )}
                     </div>
                   </div>
                 </div>
@@ -2683,8 +3439,15 @@ export const StudyPage = clientEntry(
                 </div>
 
                 {rightTopTab === 'table' ? (
-                  <div class="rw-felt-box">
-                    <div class="rw-felt-ring">
+                  <div
+                    class="rw-felt-box"
+                    data-players={tableSeats.length}
+                    style={{ height: tableSeats.length >= 8 ? '268px' : '242px' }}
+                  >
+                    <div
+                      class="rw-felt-ring"
+                      style={{ inset: tableSeats.length >= 8 ? '40px 64px' : '36px 54px' }}
+                    >
                       <div class="text-[11px] font-semibold text-text-secondary tabular-nums">
                         POT {spot.potBb} BB
                       </div>
@@ -2696,26 +3459,73 @@ export const StudyPage = clientEntry(
                         )}
                       </div>
                     </div>
-                    <div class="rw-felt-seat bottom-2 left-1/2 -translate-x-1/2" data-hero="true">
-                      {spot.actorPos} (Hero) · {spot.stackBb}bb
-                    </div>
-                    <div class="rw-felt-seat top-2 left-1/2 -translate-x-1/2">
-                      {spot.villainPos} (Villain) · {spot.stackBb}bb
-                    </div>
-                    <div class="rw-felt-seat left-2 top-[42%]">SB</div>
-                    <div class="rw-felt-seat right-2 top-[42%]">BTN</div>
+                    {tableSeats.map((seat, idx) => {
+                      const coords = seatCoords[idx] ?? { x: 50, y: 50 }
+                      return (
+                        <div
+                          key={seat.pos}
+                          data-tst={`table-seat-${seat.pos}`}
+                          data-seat-pos={seat.pos}
+                          data-hero={seat.isHero ? 'true' : 'false'}
+                          data-villain={seat.isVillain ? 'true' : 'false'}
+                          data-folded={seat.isFolded ? 'true' : 'false'}
+                          class="rw-felt-seat flex flex-col items-center leading-tight"
+                          style={{
+                            left: `${coords.x}%`,
+                            top: `${coords.y}%`,
+                            transform: 'translate(-50%, -50%)',
+                            opacity: seat.isFolded ? 0.42 : 1,
+                            borderColor: seat.isHero
+                              ? 'var(--clr-hero)'
+                              : seat.isVillain
+                                ? 'rgba(255, 193, 7, 0.55)'
+                                : 'rgba(255, 255, 255, 0.12)',
+                            zIndex: seat.isHero ? 4 : seat.isVillain ? 3 : 2,
+                          }}
+                        >
+                          <div class="flex items-center gap-1">
+                            <strong class="text-[11px] font-bold text-text-primary">{seat.pos}</strong>
+                            {seat.isHero ? (
+                              <span class="text-[9px] font-semibold text-primary-main">Hero</span>
+                            ) : seat.isVillain ? (
+                              <span class="text-[9px] font-semibold text-[var(--clr-yellow)]">Villain</span>
+                            ) : null}
+                          </div>
+                          <div class="flex items-center gap-1 text-[10px] tabular-nums text-text-secondary">
+                            <span>{seat.isFolded ? 'Fold' : `${seat.remainingBb}bb`}</span>
+                            {!seat.isFolded && seat.committedBb > 0 ? (
+                              <span class="text-primary-main">· {seat.committedBb}</span>
+                            ) : null}
+                          </div>
+                        </div>
+                      )
+                    })}
                   </div>
                 ) : (
                   <div class="grid grid-cols-2 gap-2">
-                    {spot.actions.map((a) => (
-                      <div key={a.code} class="rw-surface-2 p-2.5 text-center">
-                        <div class="text-[11px] text-text-secondary">{a.label}</div>
-                        <strong class="text-[16px] tabular-nums" style={{ color: colorByCode[a.code] }}>
-                          {(a.totalFreq * 100).toFixed(1)}%
-                        </strong>
-                        <div class="text-[10px] text-text-secondary tabular-nums">{a.combosCount} 组合</div>
+                    {currentStreetStatus.closed ? (
+                      <div class="rw-surface-2 p-3 col-span-2 text-center text-[12px] text-primary-main font-semibold">
+                        {currentStreetStatus.needsNextStreetCard
+                          ? currentStreetStatus.nextStreet === 'flop'
+                            ? '翻前行动已结束 · 等待发出翻牌'
+                            : currentStreetStatus.nextStreet === 'turn'
+                              ? '翻牌圈行动已结束 · 等待发出转牌'
+                              : '转牌圈行动已结束 · 等待发出河牌'
+                          : currentStreetStatus.reason === 'fold'
+                            ? '本手已弃牌结束'
+                            : '河牌圈行动已结束 · 摊牌结算'}
                       </div>
-                    ))}
+                    ) : (
+                      spot.actions.map((a) => (
+                        <div key={a.code} class="rw-surface-2 p-2.5 text-center">
+                          <div class="text-[11px] text-text-secondary">{a.label}</div>
+                          <strong class="text-[16px] tabular-nums" style={{ color: colorByCode[a.code] }}>
+                            {(a.totalFreq * 100).toFixed(1)}%
+                          </strong>
+                          <div class="text-[10px] text-text-secondary tabular-nums">{a.combosCount} 组合</div>
+                        </div>
+                      ))
+                    )}
                   </div>
                 )}
               </div>
@@ -3644,9 +4454,9 @@ export const StudyPage = clientEntry(
                             depth = String(cfg.depth ?? sp.depth)
                             board = cfg.board ?? ''
                             preflopActions = cfg.preflopActions ?? ''
-                            flopActions = cfg.flopActions ?? ''
-                            turnActions = cfg.turnActions ?? ''
-                            riverActions = cfg.riverActions ?? ''
+                            flopActions = normalizeClosedStreetActions(cfg.flopActions ?? '')
+                            turnActions = normalizeClosedStreetActions(cfg.turnActions ?? '')
+                            riverActions = normalizeClosedStreetActions(cfg.riverActions ?? '')
                             historySpot = Number(cfg.historySpot ?? 0)
                             savedDialog?.close()
                             syncBrowserUrl(activeTab)
