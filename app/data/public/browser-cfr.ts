@@ -116,18 +116,33 @@ function classifyComboOnBoard(a: number, b: number, boardCards: number[]): { mad
   const br = boardCards.map((c) => 14 - (c >> 2)).sort((x, y) => y - x)
   const rc = new Map<number, number>()
   const sc = new Map<number, number>()
+  let rankMask = 0
   for (const c of all) {
-    rc.set(14 - (c >> 2), (rc.get(14 - (c >> 2)) ?? 0) + 1)
+    const r = 14 - (c >> 2)
+    rc.set(r, (rc.get(r) ?? 0) + 1)
     sc.set(c & 3, (sc.get(c & 3) ?? 0) + 1)
+    rankMask |= 1 << r
+  }
+  if (rankMask & (1 << 14)) rankMask |= 1 << 1
+  let hasStraight = false
+  for (let hi = 14; hi >= 5; hi--) {
+    if (((rankMask >> (hi - 4)) & 31) === 31) {
+      hasStraight = true
+      break
+    }
   }
   const maxS = Math.max(...sc.values())
+  const flushSuit = [...sc.entries()].find(([, cnt]) => cnt === 4)?.[0]
+  const hasFlushDraw =
+    flushSuit !== undefined && boardCards.length < 5 && ((a & 3) === flushSuit || (b & 3) === flushSuit)
   const trips = [...rc.values()].filter((v) => v === 3).length
   const pairs = [...rc.values()].filter((v) => v === 2).length
   const topB = br[0]
   const midB = br[1] ?? topB
   let made = '高牌'
-  if ([...rc.values()].some((v) => v === 4) || (trips > 0 && pairs > 0)) made = '葫芦/四条'
+  if ([...rc.values()].some((v) => v === 4) || trips >= 2 || (trips > 0 && pairs > 0)) made = '葫芦/四条'
   else if (maxS >= 5) made = '同花'
+  else if (hasStraight) made = '顺子'
   else if (trips > 0) made = hr[0] === hr[1] ? '暗三条' : '明三条'
   else if (pairs >= 2 && hr.some((r) => br.includes(r))) made = '两对'
   else if (hr[0] === hr[1] && hr[0] > topB) made = '超对'
@@ -135,7 +150,11 @@ function classifyComboOnBoard(a: number, b: number, boardCards: number[]): { mad
   else if (hr.includes(midB) || (hr[0] === hr[1] && hr[0] > midB)) made = '中对'
   else if (hr.some((r) => br.includes(r)) || hr[0] === hr[1]) made = '底对'
 
-  const draw = maxS === 4 && boardCards.length < 5 ? '同花听牌' : hr[0] > topB ? '两张高牌' : '无听牌'
+  const draw = hasFlushDraw
+    ? '同花听牌'
+    : boardCards.length < 5 && hr[0] > topB && hr[1] > topB
+      ? '两张高牌'
+      : '无听牌'
   return { made, draw }
 }
 
@@ -165,44 +184,56 @@ export function solveCustomSpotInBrowser(
   const sizeUnit = req.sizeUnit ?? 'pot_pct'
 
   const rawBetSizes = (req.betSizes?.length ? req.betSizes : [33, 75, 125]).slice(0, 4)
+  const rawRaiseSizes = (req.raiseSizes?.length ? req.raiseSizes : rawBetSizes).slice(0, 2)
+  const minRaiseBb = facing * 2
   const actions: BrowserAction[] =
     facing > 0
       ? [
           { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
           { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 },
-          ...rawBetSizes.slice(0, 2).map((s) => {
-            const bb = sizeUnit === 'bb' ? Math.min(stack, s) : Math.min(stack, Number(((pot + facing * 2) * (s / 100)).toFixed(1)))
-            return {
-              code: `R${bb}`,
-              label: `Raise ${bb}`,
-              sizeBb: bb,
-              kind: (bb >= stack ? 'allin' : 'raise') as BrowserAction['kind'],
-              totalFreq: 0,
-              combosCount: 0,
-            }
-          }),
+          ...(stack > facing
+            ? rawRaiseSizes.map((s) => {
+                const rawBb = sizeUnit === 'bb' ? s : Number(((pot + facing * 2) * (s / 100)).toFixed(1))
+                const bb = Number(Math.min(stack, Math.max(minRaiseBb, rawBb)).toFixed(1))
+                const isAllin = bb >= stack
+                return {
+                  code: isAllin ? 'RAI' : `R${bb}`,
+                  label: isAllin ? `Allin ${bb}` : `Raise ${bb}`,
+                  sizeBb: bb,
+                  kind: (isAllin ? 'allin' : 'raise') as BrowserAction['kind'],
+                  totalFreq: 0,
+                  combosCount: 0,
+                }
+              })
+            : []),
         ]
       : [
           { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 },
           ...rawBetSizes.map((s) => {
-            const bb = sizeUnit === 'bb' ? Math.min(stack, s) : Math.min(stack, Number((pot * (s / 100)).toFixed(1)))
+            const rawBb = sizeUnit === 'bb' ? s : Number((pot * (s / 100)).toFixed(1))
+            const bb = Number(Math.min(stack, rawBb).toFixed(1))
+            const isAllin = bb >= stack
             return {
-              code: `B${Math.round(s)}`,
-              label: `Bet ${bb}`,
+              code: isAllin ? 'RAI' : `B${Math.round(s)}`,
+              label: isAllin ? `Allin ${bb}` : `Bet ${bb}`,
               sizeBb: bb,
-              kind: (bb >= stack ? 'allin' : 'bet') as BrowserAction['kind'],
+              kind: (isAllin ? 'allin' : 'bet') as BrowserAction['kind'],
               totalFreq: 0,
               combosCount: 0,
             }
           }),
         ]
 
-  // Deduplicate codes if stacked sizes collapse at short SPR
+  // Deduplicate codes (and all-in sizes) if stacked sizes collapse at short SPR
   const uniqueActions: BrowserAction[] = []
   const seenCodes = new Set<string>()
+  let hasAllin = false
   for (const a of actions) {
+    const isAllinAction = a.kind === 'allin' || (a.sizeBb != null && a.sizeBb >= stack)
+    if (isAllinAction && hasAllin) continue
     if (!seenCodes.has(a.code)) {
       seenCodes.add(a.code)
+      if (isAllinAction) hasAllin = true
       uniqueActions.push(a)
     }
   }
@@ -264,7 +295,7 @@ export function solveCustomSpotInBrowser(
         }
         const runBoard = [...boardCards, ...extra]
         const heroScore = score([...runBoard, hc.a, hc.b])
-        for (let vi = 0; vi < validV.length; vi += 2) {
+        for (let vi = 0; vi < validV.length; vi++) {
           const vc = validV[vi]
           if (extra.includes(vc.a) || extra.includes(vc.b)) continue
           const vs = score([...runBoard, vc.a, vc.b])
@@ -298,13 +329,14 @@ export function solveCustomSpotInBrowser(
         const totalPot = pot + 2 * facing
         out[k] = eq * totalPot - facing
       } else {
+        const currentPot = pot + facing
         const betBb = a.sizeBb ?? pot * 0.5
         // Fold equity inversely scaled by pot commitment & polarization benefit
-        const foldEq = Math.min(0.62, Math.max(0.16, (betBb / (pot + betBb)) * 0.72 + (eq < 0.28 ? 0.04 : 0)))
+        const foldEq = Math.min(0.62, Math.max(0.16, (betBb / (currentPot + betBb)) * 0.72 + (eq < 0.28 ? 0.04 : 0)))
         const calledPot = pot + 2 * betBb
         // Called opponent equity range is stronger than raw range
         const vsCalledEq = Math.max(0.05, Math.min(0.95, (eq - 0.14) / 0.86 + drawBonus))
-        out[k] = foldEq * pot + (1 - foldEq) * (vsCalledEq * calledPot - betBb) - (facing > 0 ? facing * 0.15 : 0)
+        out[k] = foldEq * currentPot + (1 - foldEq) * (vsCalledEq * calledPot - betBb)
       }
     }
     return out
@@ -469,10 +501,11 @@ export function solveCustomSpotInBrowser(
     if (!m || m.combos <= 0) {
       matrix[hc] = { hand: hc, combos: 0, reach: 0, ev: 0, eq: 0, eqr: 0, probs: { ...zeroProbs }, actionEvs: { ...zeroProbs } }
     } else {
+      const maxCombos = hc.length === 2 ? 6 : hc.endsWith('s') ? 4 : 12
       matrix[hc] = {
         hand: hc,
         combos: Number(m.combos.toFixed(2)),
-        reach: Number(Math.min(1, m.reach / 6).toFixed(3)),
+        reach: Number(Math.min(1, m.reach / maxCombos).toFixed(3)),
         ev: Number((m.evSum / m.combos).toFixed(2)),
         eq: Number((m.eqSum / m.combos).toFixed(3)),
         eqr: actor === 'IP' ? 1.08 : 0.93,
@@ -537,7 +570,7 @@ export function solveCustomSpotInBrowser(
 
 export function gradeRangeBuilderGrid(
   userProbs: Record<string, Record<string, number>>,
-  gtoMatrix: Record<string, { probs: Record<string, number> }>,
+  gtoMatrix: Record<string, { probs: Record<string, number>; reach?: number; combos?: number }>,
   difficulty: 'easy' | 'medium' | 'hard' = 'medium',
 ): { accuracyPct: number; mistakes: Array<{ hand: string; delta: number }>; gradedCells: number } {
   const stepTol = difficulty === 'easy' ? 0.35 : difficulty === 'medium' ? 0.18 : 0.06
@@ -546,9 +579,16 @@ export function gradeRangeBuilderGrid(
   let count = 0
 
   for (const hc of grid) {
-    const gto = gtoMatrix[hc]?.probs
+    const gtoCell = gtoMatrix[hc]
+    const gto = gtoCell?.probs
     if (!gto) continue
     const usr = userProbs[hc] ?? {}
+    const gtoActive =
+      (gtoCell.reach ?? 0) > 0 ||
+      (gtoCell.combos ?? 0) > 0 ||
+      Object.values(gto).some((p) => Number(p) > 0)
+    const userActive = Object.values(usr).some((p) => Number(p) > 0)
+    if (!gtoActive && !userActive) continue
     let cellErr = 0
     for (const [act, pGto] of Object.entries(gto)) {
       const pUsr = Number(usr[act] ?? 0)

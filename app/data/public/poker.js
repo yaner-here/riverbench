@@ -30,7 +30,9 @@ export function parseRange(input, blocked=[]){
     if(rest.length||weight===''||!Number.isFinite(w)||w<0||w>1) throw Error('范围权重须介于 0 和 1，例如 AKs:0.5。');
     const norm=token.slice(0,2).toUpperCase()+token.slice(2).toLowerCase();
     const pairPlus=/^([2-9TJQKA])\1\+$/.exec(norm);
-    const items=norm==='*'?Object.values(combos).flat():pairPlus?[...ranks.slice(0,ranks.indexOf(pairPlus[1])+1)].flatMap(r=>combos[r+r]):combos[norm]??[cards(token)];
+    const suitedPlus=/^([2-9TJQKA])([2-9TJQKA])([so])\+$/.exec(norm);
+    const hiIdx=suitedPlus?ranks.indexOf(suitedPlus[1]):-1, loIdx=suitedPlus?ranks.indexOf(suitedPlus[2]):-1;
+    const items=norm==='*'?Object.values(combos).flat():pairPlus?[...ranks.slice(0,ranks.indexOf(pairPlus[1])+1)].flatMap(r=>combos[r+r]):(suitedPlus&&loIdx>hiIdx)?[...ranks.slice(hiIdx+1,loIdx+1)].flatMap(r=>combos[suitedPlus[1]+r+suitedPlus[3]]):combos[norm]??[cards(token)];
     for(const c of items){
       if(c.length!==2) throw Error('无法识别范围项：'+raw);
       const [a,b]=[...c].sort((x,y)=>x-y);
