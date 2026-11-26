@@ -54,7 +54,7 @@ export const guides = {
         ],
         links: [
           ['打开 Trainer', routes.practice.section.href({ section: 'trainer' })],
-          ['管理本机预设', routes.practice.section.href({ section: 'drills' })],
+          ['在 Trainer 左侧栏管理预设', routes.practice.section.href({ section: 'trainer' })],
         ],
       },
       {
@@ -72,7 +72,7 @@ export const guides = {
           'Stats 把 CFR 损失与启发式差值分别汇总。先看有效决策数，再比较均值。',
         ],
         links: [
-          ['打开 Sessions', routes.practice.section.href({ section: 'sessions' })],
+          ['打开对局集', routes.practice.section.href({ section: 'sessions' })],
           ['打开训练统计', routes.practice.section.href({ section: 'stats' })],
         ],
       },

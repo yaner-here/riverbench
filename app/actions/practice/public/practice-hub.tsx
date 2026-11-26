@@ -17,8 +17,8 @@ const HUB_CARDS: ReadonlyArray<{
     sub: 'trainer',
     tst: 'practice_dashboard_link_PracticeTrainer',
     title: '训练器 · Trainer',
-    subTitle: '对抗 GTO 对手进行游戏',
-    desc: '在 1-4 牌桌同时与 GTO 对手进行翻前至河牌实战对抗，支持 RNG 骰子与实时 EV 损失评估。',
+    subTitle: '对抗 GTO 对手 · 内置练习预设管理',
+    desc: '在 1-4 牌桌实时对抗 GTO 对手，并在左侧边栏一站式创建、收藏、筛选、导入导出练习预设。',
     icon: 'trainer',
   },
   {
@@ -30,27 +30,11 @@ const HUB_CARDS: ReadonlyArray<{
     icon: 'range',
   },
   {
-    sub: 'drills',
-    tst: 'practice_dashboard_link_PracticeDrills',
-    title: '练习预设 · Drills',
-    subTitle: '管理练习预设',
-    desc: '创建、收藏、筛选、导入/导出自定义场景预设或一键启动系统推荐训练。',
-    icon: 'drills',
-  },
-  {
-    sub: 'hands',
-    tst: 'practice_dashboard_link_PracticeHands',
-    title: '手牌 · Practiced Hands',
-    subTitle: '复习练习过的手牌',
-    desc: '按底池类型、格式、Hero 位置与评分等级过滤已练手牌并一键跳转 Study 复盘。',
-    icon: 'hands',
-  },
-  {
     sub: 'sessions',
     tst: 'practice_dashboard_link_PracticeSessions',
-    title: 'Sessions',
-    subTitle: '回顾已练习的 Session',
-    desc: '按场次追踪手牌数、GTO 得分百分比、EV 损失汇总及 5 级决策质量分布。',
+    title: '对局集 · 对局',
+    subTitle: '管理对局集、对局与 Turn 回放',
+    desc: '按对局集（Session）汇总训练场次、按对局（Hand）筛选复盘，并在对局集、对局与单个 Turn 之间互相跳转引用。',
     icon: 'sessions',
   },
   {
@@ -123,8 +107,8 @@ export function PracticeHubView(handle: Handle<{ onNavigate?: (sub: PracticeSub)
           <p class="text-[14px] text-text-secondary">选择训练方式，或打开训练记录复盘。</p>
         </header>
 
-        {/* 6 Hub Entry Cards */}
-        <div class="rw-practice-hub-grid grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+        {/* 4 Unified Hub Entry Cards */}
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {HUB_CARDS.map((card) => (
             <a
               key={card.sub}

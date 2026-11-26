@@ -127,7 +127,7 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
                 }
               })}
             >
-              显示手牌
+              查看全部对局
             </a>
             <a
               href="/practice/guide"
@@ -248,7 +248,7 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
         <div class="flex flex-col gap-3">
           <div class="flex items-center justify-between">
             <h2 class="text-[16px] font-semibold text-text-primary">按底池类型下钻复盘</h2>
-            <span class="text-[12px] text-text-secondary">点击任意底池卡片查看对应手牌</span>
+            <span class="text-[12px] text-text-secondary">点击任意底池卡片查看对应对局</span>
           </div>
           <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" data-tst="stats-pot-type-grid">
             {POT_TYPE_CARDS.map((card) => {
@@ -277,7 +277,7 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
                     <strong class="text-[15px] font-semibold text-text-primary group-hover:text-primary-main">
                       {card.label}
                     </strong>
-                    <span class="text-[12px] text-primary-main font-medium">查看手牌 →</span>
+                    <span class="text-[12px] text-primary-main font-medium">查看对局 →</span>
                   </div>
                   <div class="grid grid-cols-3 gap-2 text-[12px]">
                     <div class="rounded bg-paper-elevation2 p-2">

@@ -1,7 +1,6 @@
-import { attrs, on, ref } from 'remix/component'
+import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, GradeBadgeIcon, parseCards, type GradeKind } from '../../../ui/public/icons.tsx'
 import {
   apiListPracticeHands,
@@ -10,6 +9,7 @@ import {
   apiTogglePracticeHandStar,
   apiToggleSessionStar,
 } from './practice-api.ts'
+import { parseHandTurns, PracticeHandDetailDialog } from './practice-hand-detail.tsx'
 import {
   GRADE_META,
   SEAT_POSITIONS,
@@ -63,6 +63,7 @@ export function filterSessionHands(
 
 export function PracticeSessionDetailView(handle: Handle<{
   sessionId: string
+  initialQuery?: string
   onNavigate?: (sub: PracticeSub, query?: string, sessionId?: string) => void
 }>) {
   let session: PracticeSessionItem | null = null
@@ -82,8 +83,27 @@ export function PracticeSessionDetailView(handle: Handle<{
   let starredOnly = false
 
   let selectedHand: PracticeHandItem | null = null
+  let selectedTurnIdx = 0
   let detailDialog: HTMLDialogElement | undefined
+  let pendingDeepLinkHandId = ''
+  let pendingDeepLinkTurn = 0
   let loadSeq = 0
+
+  const readDeepLinkParams = (rawSearch?: string) => {
+    const src = rawSearch ?? handle.props.initialQuery ?? (typeof window !== 'undefined' ? window.location.search : '')
+    const q = new URLSearchParams(src.startsWith('?') ? src.slice(1) : src)
+    pendingDeepLinkHandId = q.get('handId') ?? ''
+    const t = Number(q.get('turn'))
+    pendingDeepLinkTurn = Number.isInteger(t) && t >= 0 ? t : 0
+  }
+
+  const openHandModal = (hand: PracticeHandItem, turnIdx = 0) => {
+    selectedHand = hand
+    selectedTurnIdx = Math.max(0, turnIdx)
+    void handle.update().then(() => {
+      if (detailDialog && !detailDialog.open) detailDialog.showModal()
+    })
+  }
 
   const loadDetail = async (targetId: string, signal?: AbortSignal) => {
     const seq = ++loadSeq
@@ -113,9 +133,23 @@ export function PracticeSessionDetailView(handle: Handle<{
       if (found && (prevId !== found.id || !titleDraft || titleDraft === prevName)) {
         titleDraft = found.name
       }
+      if (pendingDeepLinkHandId) {
+        const targetHand = hands.find((h) => h.id === pendingDeepLinkHandId)
+        const targetTurn = pendingDeepLinkTurn
+        pendingDeepLinkHandId = ''
+        pendingDeepLinkTurn = 0
+        if (targetHand) {
+          selectedHand = targetHand
+          selectedTurnIdx = targetTurn
+          loading = false
+          await handle.update()
+          if (detailDialog && !detailDialog.open) detailDialog.showModal()
+          return
+        }
+      }
     } catch (err) {
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
-      error = err instanceof Error ? err.message : '加载 Session 详情失败'
+      error = err instanceof Error ? err.message : '加载对局集详情失败'
     } finally {
       if (seq === loadSeq && !signal?.aborted && !handle.signal.aborted) {
         loading = false
@@ -125,6 +159,7 @@ export function PracticeSessionDetailView(handle: Handle<{
   }
 
   handle.queueTask(() => {
+    readDeepLinkParams()
     void loadDetail(handle.props.sessionId, handle.signal)
     if (typeof window !== 'undefined') {
       window.addEventListener(
@@ -186,11 +221,6 @@ export function PracticeSessionDetailView(handle: Handle<{
     }
   }
 
-  const openHandModal = (hand: PracticeHandItem) => {
-    selectedHand = hand
-    void handle.update().then(() => detailDialog?.showModal())
-  }
-
   const navigateBackToSessions = (e: MouseEvent) => {
     if (handle.props.onNavigate) {
       e.preventDefault()
@@ -209,10 +239,12 @@ export function PracticeSessionDetailView(handle: Handle<{
       statusMsg = ''
       titleDraft = ''
       selectedHand = null
+      selectedTurnIdx = 0
       gradeFilter = 'any'
       heroPosFilter = 'any'
       handSearch = ''
       starredOnly = false
+      readDeepLinkParams()
       handle.queueTask(() => {
         void loadDetail(currentId, handle.signal)
       })
@@ -247,8 +279,8 @@ export function PracticeSessionDetailView(handle: Handle<{
         data-view="practice"
         data-tst="session-detail-view"
         data-session-id={currentId}
-        class="rw-study-container mx-auto max-w-[1220px] px-5 py-6 flex flex-col gap-4"
-        aria-label="训练场次详情"
+        class="rw-study-container mx-auto max-w-[1280px] px-5 py-6 flex flex-col gap-4"
+        aria-label="对局集详情"
       >
         {/* Top Breadcrumb & Actions Bar */}
         <div class="flex items-center justify-between flex-wrap gap-3">
@@ -259,7 +291,7 @@ export function PracticeSessionDetailView(handle: Handle<{
               class="inline-flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2.5 py-1.5 text-[12px] text-text-secondary hover:text-text-primary transition-colors"
               mix={on('click', (e) => navigateBackToSessions(e))}
             >
-              ← Sessions
+              ← 对局集
             </a>
             {session ? (
               <>
@@ -299,7 +331,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                 }
               })}
             >
-              在 Hands 查看全部
+              在全部对局中查看
             </a>
             <a
               href="/practice/trainer"
@@ -322,7 +354,7 @@ export function PracticeSessionDetailView(handle: Handle<{
           {session ? (
             <div class="flex items-center justify-between flex-wrap gap-3">
               <div class="flex flex-col gap-1 min-w-0">
-                <span class="text-[11px] font-medium text-primary-main">Session · 训练场次详情</span>
+                <span class="text-[11px] font-medium text-primary-main">对局集 · Session 详情</span>
                 <h1 class="font-heading text-[22px] font-bold text-text-primary truncate" data-tst="session-detail-title">
                   {session.name}
                 </h1>
@@ -337,10 +369,10 @@ export function PracticeSessionDetailView(handle: Handle<{
               >
                 <input
                   type="text"
-                  aria-label="编辑 Session 名称"
+                  aria-label="编辑对局集名称"
                   data-tst="session-rename-input"
                   value={titleDraft}
-                  placeholder="输入新的场次名称…"
+                  placeholder="输入新的对局集名称…"
                   class="rounded-md border border-white/15 bg-paper-elevation3 px-3 py-1.5 text-[13px] text-text-primary min-w-[220px]"
                   mix={on('input', (e) => {
                     titleDraft = e.currentTarget.value
@@ -360,9 +392,9 @@ export function PracticeSessionDetailView(handle: Handle<{
           ) : (
             <div class="flex items-center justify-between flex-wrap gap-3">
               <div>
-                <span class="text-[11px] font-medium text-primary-main">Session · 训练场次详情</span>
+                <span class="text-[11px] font-medium text-primary-main">对局集 · Session 详情</span>
                 <h1 class="font-heading text-[22px] font-bold text-text-primary" data-tst="session-detail-title">
-                  {loading ? `正在加载场次 ${currentId}…` : `场次未找到 (${currentId})`}
+                  {loading ? `正在加载对局集 ${currentId}…` : `对局集未找到 (${currentId})`}
                 </h1>
               </div>
             </div>
@@ -384,16 +416,16 @@ export function PracticeSessionDetailView(handle: Handle<{
         {/* Loading or Not Found States */}
         {loading && !session ? (
           <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-8 text-center text-[13px] text-text-secondary">
-            正在加载本场训练数据与逐手明细…
+            正在加载本对局集数据与逐局 Turn 明细…
           </div>
         ) : notFound || !session ? (
           <div
             data-tst="session-detail-not-found"
             class="rw-surface rounded-xl border border-dashed border-white/15 bg-paper-elevation1 p-8 flex flex-col items-center gap-3 text-center"
           >
-            <h2 class="font-heading text-[18px] font-semibold text-text-primary">未找到该训练场次</h2>
+            <h2 class="font-heading text-[18px] font-semibold text-text-primary">未找到该对局集</h2>
             <p class="text-[13px] text-text-secondary max-w-[460px]">
-              场次 ID「{currentId}」不存在或尚未同步到当前账户记录。你可以返回 Sessions 列表选择其他已保存场次，或开启一轮新训练。
+              对局集 ID「{currentId}」不存在或尚未同步到当前账户记录。你可以返回对局集列表选择其他记录，或开启一轮新训练。
             </p>
             <div class="flex items-center gap-2.5 pt-2">
               <a
@@ -401,7 +433,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                 class="rw-btn rw-btn-md rw-btn-primary"
                 mix={on('click', (e) => navigateBackToSessions(e))}
               >
-                ← 返回 Sessions 列表
+                ← 返回对局集列表
               </a>
               <a
                 href="/practice/trainer"
@@ -423,11 +455,11 @@ export function PracticeSessionDetailView(handle: Handle<{
             <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-4 flex flex-col gap-4">
               <div class="flex flex-wrap gap-3 tabular-nums" data-tst="session-detail-kpis">
                 <div class="rw-kpi-box flex-1 min-w-[140px] rounded-lg bg-paper-elevation2 p-3 border border-white/5">
-                  <div class="text-[11px] text-text-secondary">手牌数</div>
+                  <div class="text-[11px] text-text-secondary">对局数</div>
                   <div class="font-heading text-[20px] font-bold text-text-primary mt-0.5">{session.handsCount}</div>
                 </div>
                 <div class="rw-kpi-box flex-1 min-w-[140px] rounded-lg bg-paper-elevation2 p-3 border border-white/5">
-                  <div class="text-[11px] text-text-secondary">决策数</div>
+                  <div class="text-[11px] text-text-secondary">Turn 决策数</div>
                   <div class="font-heading text-[20px] font-bold text-text-primary mt-0.5">{session.movesCount}</div>
                 </div>
                 <div class="rw-kpi-box flex-1 min-w-[140px] rounded-lg bg-paper-elevation2 p-3 border border-white/5">
@@ -553,7 +585,7 @@ export function PracticeSessionDetailView(handle: Handle<{
 
                 <input
                   type="search"
-                  aria-label="搜索手牌"
+                  aria-label="搜索对局底牌"
                   data-tst="session-detail-hand-search"
                   placeholder="搜索底牌如 AsKd / AK…"
                   value={handSearch}
@@ -597,11 +629,11 @@ export function PracticeSessionDetailView(handle: Handle<{
               </div>
 
               <span class="text-[12px] text-text-secondary tabular-nums">
-                显示 {filteredHands.length} / {hands.length} 手
+                显示 {filteredHands.length} / {hands.length} 局
               </span>
             </div>
 
-            {/* Complete Session Hands Table */}
+            {/* Complete Session Hands Table (with clickable Turn pills) */}
             <div class="rw-data-table-wrap rounded-xl border border-white/10 bg-paper-elevation1 overflow-x-auto">
               <table class="rw-data-table w-full text-left text-[12px] tabular-nums">
                 <thead>
@@ -611,8 +643,9 @@ export function PracticeSessionDetailView(handle: Handle<{
                     <th>结果</th>
                     <th>底池类型</th>
                     <th>位置</th>
-                    <th>手牌</th>
+                    <th>底牌</th>
                     <th>牌面</th>
+                    <th>Turns</th>
                     <th>GTO 得分%</th>
                     <th>EV 损失</th>
                     <th>频率差异%</th>
@@ -622,17 +655,17 @@ export function PracticeSessionDetailView(handle: Handle<{
                 <tbody>
                   {filteredHands.length === 0 ? (
                     <tr>
-                      <td colSpan={11} class="py-10 text-center text-text-secondary">
+                      <td colSpan={12} class="py-10 text-center text-text-secondary">
                         {hands.length === 0 ? (
                           <>
-                            本 Session 暂无关联逐手记录。前往{' '}
+                            本对局集暂无关联对局记录。前往{' '}
                             <a href="/practice/trainer" class="text-primary-main underline">
                               GTO 训练器
                             </a>{' '}
-                            继续训练即可自动归档每手回放。
+                            继续训练即可自动归档每局回放。
                           </>
                         ) : (
-                          '没有符合当前筛选条件的本场手牌。'
+                          '没有符合当前筛选条件的对局。'
                         )}
                       </td>
                     </tr>
@@ -640,6 +673,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                     filteredHands.map((h, idx) => {
                       const hole = splitSessionCards(h.holeCards)
                       const board = splitSessionCards(h.board)
+                      const turns = parseHandTurns(h)
                       const gMeta = GRADE_META[h.grade] ?? GRADE_META.correct
                       const gradeCls = GRADE_TEXT_CLASSES[h.grade] ?? 'text-text-primary'
                       return (
@@ -647,12 +681,12 @@ export function PracticeSessionDetailView(handle: Handle<{
                           key={h.id}
                           data-tst={`session_detail_hand_row_${idx}`}
                           class="cursor-pointer transition-colors"
-                          mix={on('click', () => openHandModal(h))}
+                          mix={on('click', () => openHandModal(h, 0))}
                         >
                           <td>
                             <button
                               type="button"
-                              aria-label={h.starred ? '取消收藏' : '收藏手牌'}
+                              aria-label={h.starred ? '取消收藏' : '收藏对局'}
                               class={`text-[15px] ${h.starred ? 'text-[var(--clr-yellow)]' : 'text-text-secondary'}`}
                               mix={on('click', (e) => {
                                 e.stopPropagation()
@@ -689,6 +723,31 @@ export function PracticeSessionDetailView(handle: Handle<{
                               <span class="text-text-secondary">翻前</span>
                             )}
                           </td>
+                          <td>
+                            {turns.length > 0 ? (
+                              <div class="flex items-center gap-1 flex-wrap max-w-[200px]">
+                                {turns.slice(0, 3).map((t) => (
+                                  <button
+                                    key={t.index}
+                                    type="button"
+                                    data-tst={`session_hand_turn_pill_${idx}_${t.index}`}
+                                    class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-[10px] text-text-secondary hover:text-primary-main border border-white/10"
+                                    mix={on('click', (e) => {
+                                      e.stopPropagation()
+                                      openHandModal(h, t.index)
+                                    })}
+                                  >
+                                    T{t.index + 1} {t.code || t.label}
+                                  </button>
+                                ))}
+                                {turns.length > 3 ? (
+                                  <span class="text-[10px] text-text-secondary">+{turns.length - 3}</span>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <span class="text-text-secondary">—</span>
+                            )}
+                          </td>
                           <td class="font-semibold text-primary-main">{h.gtoScore.toFixed(1)}%</td>
                           <td>
                             <span class={h.evLossBb > 0.1 ? 'text-error-main' : 'text-text-primary'}>
@@ -704,10 +763,10 @@ export function PracticeSessionDetailView(handle: Handle<{
                                 class="rw-btn rw-btn-sm rw-btn-outline"
                                 mix={on('click', (e) => {
                                   e.stopPropagation()
-                                  openHandModal(h)
+                                  openHandModal(h, 0)
                                 })}
                               >
-                                详情
+                                对局详情
                               </button>
                               <a
                                 href={h.spotUrl || '/solutions?strategy_view=strategy'}
@@ -730,158 +789,53 @@ export function PracticeSessionDetailView(handle: Handle<{
           </>
         )}
 
-        {/* Hand Replay Modal */}
-        <dialog
-          class="rw-dialog"
-          aria-label="练习手牌详情"
-          mix={[
-            attrs({ closedby: 'any' } as Record<string, string>),
-            ref((el) => {
-              detailDialog = el
-            }),
-            on('close', () => {
-              if (selectedHand !== null) {
-                selectedHand = null
-                void handle.update()
-              }
-            }),
-            on('click', (e) => {
-              handleDialogBackdropClick(e, () => closeTopLayerDialog(detailDialog))
-            }),
-          ]}
-        >
-          {selectedHand ? (
-            <div class="w-[min(580px,94vw)] p-5 flex flex-col gap-4">
-              <div class="flex items-center justify-between">
-                <div class="flex items-center gap-2">
-                  <GradeBadgeIcon grade={selectedHand.grade} />
-                  <h2 class="text-[18px] font-bold">
-                    {GRADE_META[selectedHand.grade]?.label ?? selectedHand.grade} · {selectedHand.potType} · {selectedHand.heroPos}
-                  </h2>
-                </div>
-                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(detailDialog))}>
-                  ✕
-                </button>
-              </div>
-
-              <div class="flex items-center justify-between flex-wrap gap-3 rounded-lg bg-paper-elevation3 p-3">
-                <div class="flex items-center gap-2">
-                  <span class="text-[12px] text-text-secondary">起手牌</span>
-                  {splitSessionCards(selectedHand.holeCards).map((c, i) => (
-                    <CardMini key={i} rank={c.rank} suit={c.suit} tall />
-                  ))}
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="text-[12px] text-text-secondary">公共牌</span>
-                  {splitSessionCards(selectedHand.board).length > 0 ? (
-                    splitSessionCards(selectedHand.board).map((c, i) => <CardMini key={i} rank={c.rank} suit={c.suit} tall />)
-                  ) : (
-                    <span class="text-[12px] text-text-secondary">翻前场景</span>
-                  )}
-                </div>
-              </div>
-
-              <div class="grid grid-cols-3 gap-2 text-[12px] tabular-nums">
-                <div class="rw-surface-2 p-3">
-                  <div class="text-text-secondary text-[11px]">GTO 得分</div>
-                  <strong class="text-[16px] text-primary-main">{selectedHand.gtoScore.toFixed(1)}%</strong>
-                </div>
-                <div class="rw-surface-2 p-3">
-                  <div class="text-text-secondary text-[11px]">EV 损失</div>
-                  <strong class="text-[16px] text-error-main">
-                    {selectedHand.evLossBb.toFixed(2)} bb ({selectedHand.evLossPotPct.toFixed(1)}%)
-                  </strong>
-                </div>
-                <div class="rw-surface-2 p-3">
-                  <div class="text-text-secondary text-[11px]">频率差异</div>
-                  <strong class="text-[16px]">{selectedHand.freqDiffPct.toFixed(1)}%</strong>
-                </div>
-              </div>
-
-              <div class="flex flex-col gap-1.5">
-                <div class="text-[12px] font-semibold text-text-secondary">行动轨迹</div>
-                <div class="max-h-[180px] overflow-y-auto flex flex-col gap-1 text-[12px]">
-                  {(() => {
-                    let parsed: Array<{
-                      street?: string
-                      actor?: string
-                      label?: string
-                      code?: string
-                      potBb?: number
-                      isHero?: boolean
-                      grade?: GradeKind
-                      evLossBb?: number
-                    }> = []
-                    try {
-                      parsed = JSON.parse(selectedHand.actionsJson || '[]')
-                    } catch {}
-                    if (!Array.isArray(parsed) || parsed.length === 0) {
-                      return <div class="text-text-secondary">未记录逐手行动明细</div>
-                    }
-                    return parsed.map((step, i) => (
-                      <div
-                        key={i}
-                        class="grid grid-cols-[120px_minmax(0,1fr)_auto] items-center gap-3 rounded bg-paper-elevation2 px-3 py-1.5"
-                      >
-                        <span class="truncate">
-                          <strong class={step.isHero ? 'text-primary-main' : 'text-text-primary'}>
-                            {step.actor ?? (step.isHero ? selectedHand!.heroPos : 'Villain')}
-                          </strong>{' '}
-                          <span class="text-text-secondary">({step.street ?? 'spot'})</span>
-                        </span>
-                        <span class="font-medium text-left">{step.label ?? step.code}</span>
-                        {step.potBb ? (
-                          <span class="text-text-secondary text-right tabular-nums">底池 {step.potBb} bb</span>
-                        ) : (
-                          <span />
-                        )}
-                      </div>
-                    ))
-                  })()}
-                </div>
-              </div>
-
-              <div class="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-white/10">
-                <div class="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    class="rw-btn rw-btn-sm rw-btn-outline"
-                    disabled={selectedIdx <= 0}
-                    mix={on('click', () => {
-                      if (selectedIdx > 0) {
-                        selectedHand = filteredHands[selectedIdx - 1]!
-                        void handle.update()
-                      }
-                    })}
-                  >
-                    ← 上一手
-                  </button>
-                  <button
-                    type="button"
-                    class="rw-btn rw-btn-sm rw-btn-outline"
-                    disabled={selectedIdx < 0 || selectedIdx >= filteredHands.length - 1}
-                    mix={on('click', () => {
-                      if (selectedIdx >= 0 && selectedIdx < filteredHands.length - 1) {
-                        selectedHand = filteredHands[selectedIdx + 1]!
-                        void handle.update()
-                      }
-                    })}
-                  >
-                    下一手 →
-                  </button>
-                </div>
-                <div class="flex items-center gap-2">
-                  <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => closeTopLayerDialog(detailDialog))}>
-                    关闭
-                  </button>
-                  <a href={selectedHand.spotUrl || '/solutions?strategy_view=strategy'} class="rw-btn rw-btn-md rw-btn-primary">
-                    在 Study 查看
-                  </a>
-                </div>
-              </div>
-            </div>
-          ) : null}
-        </dialog>
+        {/* Shared Hand & Turn Cross-Reference Modal */}
+        <PracticeHandDetailDialog
+          hand={selectedHand}
+          sessionName={session?.name}
+          selectedTurnIdx={selectedTurnIdx}
+          canPrevHand={selectedIdx > 0}
+          canNextHand={selectedIdx >= 0 && selectedIdx < filteredHands.length - 1}
+          dialogRef={(el) => {
+            detailDialog = el
+          }}
+          onSelectTurn={(idx) => {
+            selectedTurnIdx = idx
+            void handle.update()
+          }}
+          onPrevHand={() => {
+            if (selectedIdx > 0) {
+              selectedHand = filteredHands[selectedIdx - 1]!
+              selectedTurnIdx = 0
+              void handle.update()
+            }
+          }}
+          onNextHand={() => {
+            if (selectedIdx >= 0 && selectedIdx < filteredHands.length - 1) {
+              selectedHand = filteredHands[selectedIdx + 1]!
+              selectedTurnIdx = 0
+              void handle.update()
+            }
+          }}
+          onClose={() => {
+            if (selectedHand !== null) {
+              selectedHand = null
+              void handle.update()
+            }
+          }}
+          onOpenSession={(sid) => {
+            if (sid !== currentId && handle.props.onNavigate) {
+              handle.props.onNavigate('sessions', '', sid)
+            }
+          }}
+          onOpenHandInList={(hand, turnIdx) => {
+            if (handle.props.onNavigate) {
+              const q = `sessionId=${encodeURIComponent(hand.sessionId)}&handId=${encodeURIComponent(hand.id)}${turnIdx !== undefined ? `&turn=${turnIdx}` : ''}`
+              handle.props.onNavigate('hands', q)
+            }
+          }}
+          onNavigate={handle.props.onNavigate}
+        />
       </section>
     )
   }
