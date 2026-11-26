@@ -81,7 +81,7 @@ export function createAppRouter(options: AppRouterOptions = {}) {
       csp({
         policy: ({ nonce }) => ({
           defaultSrc: ["'self'"],
-          scriptSrc: ["'self'", `'nonce-${nonce}'`],
+          scriptSrc: ["'self'", `'nonce-${nonce}'`, "'report-sample'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
           imgSrc: ["'self'", 'data:'],
           fontSrc: ["'self'"],

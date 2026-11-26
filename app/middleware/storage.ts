@@ -16,10 +16,12 @@ export const AuthKey = createContextKey<AuthState>()
 export const SESSION_COOKIE_NAME = 'rw_session'
 export const LOGOUT_COOKIE_NAME = 'rw_logged_out'
 const SESSION_SECRET = process.env.SESSION_SECRET ?? 'river-workbench-local-session-secret-v1'
+const IS_PRODUCTION = process.env.NODE_ENV === 'production'
 
 export const sessionCookie = createCookie(SESSION_COOKIE_NAME, {
   httpOnly: true,
   sameSite: 'Lax',
+  secure: IS_PRODUCTION,
   path: '/',
   maxAge: 60 * 60 * 24 * 30,
   secrets: [SESSION_SECRET],
@@ -28,6 +30,7 @@ export const sessionCookie = createCookie(SESSION_COOKIE_NAME, {
 export const logoutCookie = createCookie(LOGOUT_COOKIE_NAME, {
   httpOnly: true,
   sameSite: 'Lax',
+  secure: IS_PRODUCTION,
   path: '/',
   maxAge: 60 * 60 * 24 * 30,
   secrets: [SESSION_SECRET],

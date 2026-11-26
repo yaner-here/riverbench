@@ -35,3 +35,8 @@ Refer to `./.agents/skills/remix/SKILL.md` for the Remix mental model and how to
 - `app/data/` owns CFR solvers, hand-history parsing, equity/ICM math, and SQLite Zstd/JSON caching (`solve-cache.ts`). Browser-safe domain helpers live in `app/data/public/` (`poker.js`, `history.js`).
 - `app/ui/` holds shared components (`guide.tsx`) and shared browser-reachable UI & native `@layer` stylesheets (`app/ui/public/`).
 - Root `public/` contains static files served unchanged from the app root (`favicon.svg`).
+
+## Browser Support & Modern Web Policy
+
+- **Baseline Widely Available** features require no fallbacks and may be used directly.
+- **Newly Available** and **Limited Availability** features must follow `modern-web-guidance` progressive enhancement (`@supports` / feature detection) and lightweight inline JS fallbacks rather than adding external polyfill dependencies unless explicitly approved.

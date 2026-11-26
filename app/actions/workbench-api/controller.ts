@@ -250,6 +250,9 @@ export default createController(routes.workbenchApi, {
       const headers = new Headers()
       headers.append('Set-Cookie', await sessionCookie.serialize('', { maxAge: 0 }))
       headers.append('Set-Cookie', await logoutCookie.serialize('1'))
+      // Omit "cookies" so rw_logged_out=1 persists and prevents automatic demo-user fallback;
+      // rw_session is explicitly expired above with maxAge: 0.
+      headers.set('Clear-Site-Data', '"cache", "storage"')
       headers.set('Cache-Control', 'no-store')
       headers.set('Content-Type', 'application/json')
       return new Response(JSON.stringify({ ok: true, redirectTo: '/login' }), { status: 200, headers })

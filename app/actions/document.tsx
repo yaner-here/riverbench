@@ -39,6 +39,27 @@ const titles: Record<WorkbenchPage, string> = {
   login: 'Sign In',
 }
 
+const SPECULATION_RULES_JSON = JSON.stringify({
+  tag: 'river-workbench-nav-prefetch',
+  prefetch: [
+    {
+      where: {
+        and: [
+          { href_matches: '/*' },
+          { not: { href_matches: '/login*' } },
+          { not: { href_matches: '/api/*' } },
+          { not: { href_matches: '/auth/*' } },
+          { not: { href_matches: '/accounts/*' } },
+          { not: { href_matches: '/hand-history/*' } },
+          { not: { href_matches: '/poker/*' } },
+          { not: { selector_matches: '[rel~=nofollow], .do-not-prefetch' } },
+        ],
+      },
+      eagerness: 'moderate',
+    },
+  ],
+})
+
 export function Document(handle: Handle<DocumentProps>) {
   return () => {
     const {
@@ -58,11 +79,16 @@ export function Document(handle: Handle<DocumentProps>) {
         <head>
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width,initial-scale=1" />
+          <meta name="color-scheme" content="dark light" />
+          <meta name="text-scale" content="scale" />
           <meta name="description" content="River Workbench · 基于 Remix 3 + Bun 构建的德州扑克 GTO 求解与复盘工作台。" />
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <title>{(guide ? guides[guide].title : titles[page]) + ' - River Workbench'}</title>
           <meta name="rw-cfr-worker" content={cfrWorkerHref} />
           <link rel="stylesheet" href={styles} />
+          <script type="speculationrules" nonce={nonce}>
+            {SPECULATION_RULES_JSON}
+          </script>
           {scriptEntry && (
             <>
               <ImportMap value={scriptEntry.importMap} nonce={nonce} />
