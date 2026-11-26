@@ -512,8 +512,8 @@ export default createController(routes.workbenchApi, {
       try {
         const storage = context.get(StorageKey)
         const b = await readJsonBody(context.request)
-        if (b.sessionId !== undefined && b.sessionId !== null && typeof b.sessionId !== 'string') {
-          return json({ error: 'sessionId 必须为字符串或 null。' }, 400)
+        if (typeof b.sessionId !== 'string' || !b.sessionId.trim()) {
+          return json({ error: '必须提供有效的练习场次 sessionId。' }, 400)
         }
         const grade = b.grade === undefined ? 'correct' : b.grade
         if (typeof grade !== 'string' || !VALID_PRACTICE_GRADES.has(grade)) {
@@ -525,7 +525,7 @@ export default createController(routes.workbenchApi, {
           }
         }
         const created = storage.practice.recordPracticeHand(actor.user.id, {
-          sessionId: b.sessionId ?? null,
+          sessionId: b.sessionId.trim(),
           format: String(b.format || 'Cash'),
           potType: String(b.potType || 'SRP'),
           heroPos: String(b.heroPos || 'BTN'),

@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, isNotNull, or, sql } from 'drizzle-orm'
 
 import type {
   IPracticeRepository,
@@ -54,7 +54,7 @@ function mapPracticeHand(r: typeof practiceHands.$inferSelect): PracticeHandReco
   return {
     id: r.id,
     userId: r.userId,
-    sessionId: r.sessionId,
+    sessionId: r.sessionId ?? '',
     format: r.format,
     potType: r.potType,
     heroPos: r.heroPos,
@@ -375,7 +375,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
   }
 
   listPracticeHands(userId: string, filter?: PracticeHandFilter): { rows: PracticeHandRecord[]; total: number } {
-    const conds = [eq(practiceHands.userId, userId)]
+    const conds = [eq(practiceHands.userId, userId), isNotNull(practiceHands.sessionId)]
     if (filter?.sessionId) conds.push(eq(practiceHands.sessionId, filter.sessionId))
     if (filter?.format && filter.format !== 'any') {
       conds.push(sql`lower(${practiceHands.format}) = ${filter.format.toLowerCase()}`)
@@ -407,25 +407,27 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     userId: string,
     input: Omit<PracticeHandRecord, 'id' | 'userId' | 'createdAt'>,
   ): PracticeHandRecord {
+    const sid = typeof input.sessionId === 'string' ? input.sessionId.trim() : ''
+    if (!sid) {
+      throw new Error('必须提供有效的练习场次 sessionId。')
+    }
     const id = crypto.randomUUID()
     const createdAt = Date.now()
     this.db.transaction(() => {
-      if (input.sessionId) {
-        const sess = this.db
-          .select({ id: practiceSessions.id })
-          .from(practiceSessions)
-          .where(and(eq(practiceSessions.id, input.sessionId), eq(practiceSessions.userId, userId)))
-          .get()
-        if (!sess) {
-          throw new Error('无效的练习场次 sessionId。')
-        }
+      const sess = this.db
+        .select({ id: practiceSessions.id })
+        .from(practiceSessions)
+        .where(and(eq(practiceSessions.id, sid), eq(practiceSessions.userId, userId)))
+        .get()
+      if (!sess) {
+        throw new Error('无效的练习场次 sessionId。')
       }
       this.db
         .insert(practiceHands)
         .values({
           id,
           userId,
-          sessionId: input.sessionId,
+          sessionId: sid,
           format: input.format,
           potType: input.potType,
           heroPos: input.heroPos,
@@ -442,11 +444,9 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
           createdAt,
         })
         .run()
-      if (input.sessionId) {
-        this.syncSessionAndDrillMetrics(userId, input.sessionId)
-      }
+      this.syncSessionAndDrillMetrics(userId, sid)
     })
-    return { ...input, id, userId, createdAt }
+    return { ...input, sessionId: sid, id, userId, createdAt }
   }
 
   togglePracticeHandStar(userId: string, id: string, starred: boolean): boolean {
@@ -460,7 +460,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
   }
 
   getPracticeTotals(userId: string, opts?: { format?: string }): PracticeStatsOverview {
-    const conds = [eq(practiceHands.userId, userId)]
+    const conds = [eq(practiceHands.userId, userId), isNotNull(practiceHands.sessionId)]
     if (opts?.format && opts.format !== 'any') {
       conds.push(sql`lower(${practiceHands.format}) = ${opts.format.toLowerCase()}`)
     }

@@ -169,7 +169,7 @@ export interface PracticeSessionItem {
 export interface PracticeHandItem {
   id: string
   userId: string
-  sessionId: string | null
+  sessionId: string
   format: string
   potType: string
   heroPos: string

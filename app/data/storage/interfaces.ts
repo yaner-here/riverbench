@@ -456,7 +456,7 @@ export interface PracticeSessionRecord {
 export interface PracticeHandRecord {
   id: string
   userId: string
-  sessionId: string | null
+  sessionId: string
   format: string
   potType: string
   heroPos: string

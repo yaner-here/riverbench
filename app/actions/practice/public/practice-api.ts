@@ -162,7 +162,7 @@ export async function apiListPracticeHands(opts?: {
 }
 
 export async function apiRecordPracticeHand(input: {
-  sessionId?: string | null
+  sessionId: string
   format: string
   potType: string
   heroPos: string

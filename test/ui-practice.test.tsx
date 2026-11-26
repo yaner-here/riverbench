@@ -642,12 +642,34 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
       const drill = await createDrill.json()
       expect(drill.name).toBe('Custom BTN 3bet Drill')
 
-      // 3. Record Practice Hand -> Query with ffph_shortcut_type -> Check Totals
+      // 3. Create Session -> Record Practice Hand linked to Session -> Query with ffph_shortcut_type -> Check Totals
+      const createSess = await app.fetch(
+        new Request('http://127.0.0.1/poker/practice/sessions/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: '3bet Session',
+            format: 'Cash',
+            handsCount: 0,
+            movesCount: 0,
+            mistakesCount: 0,
+            gtoScoreAvg: 0,
+            evLossTotal: 0,
+            evLossAvg: 0,
+            freqDiffAvg: 0,
+            gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+          }),
+        }),
+      )
+      expect(createSess.status).toBe(201)
+      const sess = await createSess.json()
+
       const recHand = await app.fetch(
         new Request('http://127.0.0.1/poker/practice/practice-hands/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            sessionId: sess.id,
             format: 'Cash',
             potType: '3bet',
             heroPos: 'BTN',
@@ -678,28 +700,7 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
       expect(totals.byPotType).toHaveLength(6)
       expect(totals.byPotType.find((x: any) => x.potType === '3bet').handsCount).toBe(1)
 
-      // 4. Create & Star Session
-      const createSess = await app.fetch(
-        new Request('http://127.0.0.1/poker/practice/sessions/', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            name: '3bet Session',
-            format: 'Cash',
-            handsCount: 1,
-            movesCount: 1,
-            mistakesCount: 0,
-            gtoScoreAvg: 100,
-            evLossTotal: 0,
-            evLossAvg: 0,
-            freqDiffAvg: 0,
-            gradingCounts: { best: 1, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
-          }),
-        }),
-      )
-      expect(createSess.status).toBe(201)
-      const sess = await createSess.json()
-
+      // 4. Star & Rename Session
       const patchSess = await app.fetch(
         new Request('http://127.0.0.1/poker/practice/sessions/', {
           method: 'PATCH',

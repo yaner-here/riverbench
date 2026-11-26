@@ -400,12 +400,21 @@ describe('River Workbench aligned APIs & multi-user auth isolation', () => {
         expect({ url, method, status: res.status }).toEqual({ url, method, status: 400 })
       }
 
-      // M2: invalid grade returns 400
+      // M2: invalid grade & missing sessionId return 400
+      const missingSessRes = await app.fetch(
+        new Request('http://127.0.0.1:3150/poker/practice/practice-hands/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
+          body: JSON.stringify({ grade: 'best', holeCards: 'AsKd' }),
+        }),
+      )
+      expect(missingSessRes.status).toBe(400)
+
       const badGradeRes = await app.fetch(
         new Request('http://127.0.0.1:3150/poker/practice/practice-hands/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-          body: JSON.stringify({ grade: 'cheated', holeCards: 'AsKd' }),
+          body: JSON.stringify({ sessionId: null, grade: 'cheated', holeCards: 'AsKd' }),
         }),
       )
       expect(badGradeRes.status).toBe(400)

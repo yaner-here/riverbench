@@ -385,6 +385,7 @@ export function PracticeTrainerView(handle: Handle<{
     const persistTask = (async () => {
       try {
         const sid = await ensureActiveSession(format)
+        if (!sid) return
         await apiRecordPracticeHand({
           sessionId: sid,
           format,
