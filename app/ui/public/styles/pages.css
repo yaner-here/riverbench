@@ -172,14 +172,15 @@
 
 .rw-action-rail {
   display: flex;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 6px;
   padding: 8px 14px;
-  min-height: 112px;
+  height: 160px;
   max-width: 100%;
   background: var(--palette-background-default);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .rw-rail-street {
@@ -189,7 +190,7 @@
   padding: 6px 10px;
   border-radius: 8px;
   background: var(--palette-paper-elevation2);
-  border: 1px solid rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(130,222,209, 0.35);
 }
 
 .rw-rail-node {
@@ -201,6 +202,8 @@
   background: var(--palette-paper-elevation3);
   border: 1px solid rgba(255, 255, 255, 0.06);
   min-width: 82px;
+  max-height: 100%;
+  overflow-y: auto;
 }
 
 .rw-rail-node[data-active='true'] {

@@ -1762,7 +1762,7 @@ export const StudyPage = clientEntry(
             {/* Preflop Rail */}
             <div
               class="rw-rail-street"
-              style={{ borderColor: spot.street === 'preflop' ? 'rgba(130,222,209,0.35)' : undefined }}
+              style={{ borderColor: spot.street === 'preflop' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
             >
               <div class="text-[11px] font-semibold text-text-secondary px-1">翻前</div>
               {preflopSteps.map((step) => (
@@ -1821,7 +1821,10 @@ export const StudyPage = clientEntry(
 
             {/* Flop Rail */}
             {flopSteps.length > 0 ? (
-              <div class="rw-rail-street" style={{ borderColor: spot.street === 'flop' ? 'rgba(130,222,209,0.35)' : undefined }}>
+              <div
+                class="rw-rail-street"
+                style={{ borderColor: spot.street === 'flop' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
+              >
                 <div class="flex flex-col gap-1 pr-1">
                   <span class="text-[11px] font-semibold text-primary-main">翻牌 · {spot.potBb}bb</span>
                   <div class="flex gap-1">
@@ -1882,7 +1885,10 @@ export const StudyPage = clientEntry(
 
             {/* Turn Rail */}
             {turnSteps.length > 0 ? (
-              <div class="rw-rail-street" style={{ borderColor: spot.street === 'turn' ? 'rgba(130,222,209,0.35)' : undefined }}>
+              <div
+                class="rw-rail-street"
+                style={{ borderColor: spot.street === 'turn' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
+              >
                 <div class="flex flex-col gap-1 pr-1">
                   <span class="text-[11px] font-semibold text-primary-main">转牌</span>
                   {boardCardsList[3] ? <CardMini rank={boardCardsList[3].rank} suit={boardCardsList[3].suit} /> : null}
@@ -1939,7 +1945,10 @@ export const StudyPage = clientEntry(
 
             {/* River Rail */}
             {riverSteps.length > 0 ? (
-              <div class="rw-rail-street" style={{ borderColor: spot.street === 'river' ? 'rgba(130,222,209,0.35)' : undefined }}>
+              <div
+                class="rw-rail-street"
+                style={{ borderColor: spot.street === 'river' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
+              >
                 <div class="flex flex-col gap-1 pr-1">
                   <span class="text-[11px] font-semibold text-primary-main">河牌</span>
                   {boardCardsList[4] ? <CardMini rank={boardCardsList[4].rank} suit={boardCardsList[4].suit} /> : null}
