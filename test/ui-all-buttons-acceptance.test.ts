@@ -225,11 +225,13 @@ class CdpSession {
     })
     await this.send('Page.navigate', { url })
     await loadPromise
-    const readyDeadline = Date.now() + 3000
+    const readyDeadline = Date.now() + 4000
     while (Date.now() < readyDeadline) {
-      const ready = await this.eval<boolean>(`document.readyState === 'complete' && Boolean(document.body)`)
+      const ready = await this.eval<boolean>(
+        `document.readyState === 'complete' && Boolean(document.body) && (!document.querySelector('header.rw-topbar') || Boolean(document.querySelector('header.rw-topbar[data-hydrated="true"]')))`,
+      )
       if (ready) break
-      await sleep(20)
+      await sleep(25)
     }
     await this.waitForIdle(700)
   }
@@ -1136,6 +1138,99 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await cdp.eval(`document.querySelector('[data-tst="floating_gmf_selector"]')?.close()`)
       await sweepVisibleButtons(cdp, { skipTsts: ['gmf_selector_opener', 'tab_custom', 'hsboard_btn_prefill_ai'] })
 
+      // 3b. Individual standalone SVG files + no shared image sprite
+      for (const svgPath of [
+        '/svg/icon-study.svg',
+        '/svg/suit-s.svg',
+        '/svg/grade-best.svg',
+        '/svg/logo-river-wordmark.svg',
+      ]) {
+        const res = await fetch(`${ctx.baseUrl}${svgPath}`)
+        expect(res.status).toBe(200)
+        expect(res.headers.get('content-type') || '').toContain('svg')
+        const body = await res.text()
+        expect(body).toContain('<svg')
+        expect(body).not.toContain('<symbol')
+      }
+
+      // 3c. Study 6-max table (all 6 seats) & Preflop action progression (no premature jump to Flop)
+      await cdp.navigate(`${ctx.baseUrl}/study/strategy?strategy_view=strategy&gametype=Cash6mGeneral_6mNL50R50&depth=100&history_spot=0`)
+      const deadline6m = Date.now() + 3000
+      while (Date.now() < deadline6m) {
+        const ready = await cdp.eval<boolean>(
+          `document.querySelectorAll('[data-tst^="table-seat-"]').length === 6 && Boolean(document.querySelector('.rw-rail-node[data-active="true"] button[data-rail-btn="true"]'))`,
+        )
+        if (ready) break
+        await sleep(30)
+      }
+      const sixMaxSeats = await cdp.eval<string[]>(
+        `Array.from(document.querySelectorAll('[data-tst^="table-seat-"]')).map((el) => el.getAttribute('data-tst'))`,
+      )
+      expect(sixMaxSeats).toEqual([
+        'table-seat-UTG',
+        'table-seat-HJ',
+        'table-seat-CO',
+        'table-seat-BTN',
+        'table-seat-SB',
+        'table-seat-BB',
+      ])
+      const foldPoint = await cdp.eval<{ x: number; y: number } | null>(`(() => {
+        const btns = Array.from(document.querySelectorAll('.rw-rail-node[data-active="true"] button[data-rail-btn="true"]'));
+        const b = btns.find((el) => (el.textContent || '').includes('Fold') || (el.textContent || '').includes('弃牌'));
+        if (!b) return null;
+        b.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const r = b.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`)
+      expect(foldPoint).not.toBeNull()
+      await cdp.clickPoint(foldPoint!.x, foldPoint!.y)
+      await sleep(140)
+      const afterUtgFold = await cdp.eval<{ activePos: string; search: string }>(
+        `({ search: window.location.search, activePos: document.querySelector('.rw-rail-node[data-active="true"] strong')?.textContent?.trim() ?? '' })`,
+      )
+      expect(afterUtgFold.search).toContain('preflop_actions=F')
+      expect(afterUtgFold.search).not.toContain('board=')
+      expect(afterUtgFold.activePos).toBe('HJ')
+
+      const raisePoint = await cdp.eval<{ x: number; y: number } | null>(`(() => {
+        const btns = Array.from(document.querySelectorAll('.rw-rail-node[data-active="true"] button[data-rail-btn="true"]'));
+        const b = btns.find((el) => /Raise|加注/i.test(el.textContent || ''));
+        if (!b) return null;
+        b.scrollIntoView({ block: 'center', inline: 'nearest' });
+        const r = b.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`)
+      expect(raisePoint).not.toBeNull()
+      await cdp.clickPoint(raisePoint!.x, raisePoint!.y)
+      await sleep(140)
+      const afterHjRaise = await cdp.eval<{ search: string; activePos: string }>(
+        `({ search: window.location.search, activePos: document.querySelector('.rw-rail-node[data-active="true"] strong')?.textContent?.trim() ?? '' })`,
+      )
+      expect(afterHjRaise.search).toContain('preflop_actions=F-R')
+      expect(afterHjRaise.search).not.toContain('board=')
+      expect(afterHjRaise.activePos).toBe('CO')
+
+      // 3d. Study Flop X-X-...-X loop normalization & Deal Turn runout
+      await cdp.navigate(
+        `${ctx.baseUrl}/study/strategy?strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ts7h3s&preflop_actions=F-F-R2.5-F-F-R7-C&flop_actions=X-X-X-X-X-X-X-X-X-X-X-X-X&history_spot=13`,
+      )
+      const deadlineTurn = Date.now() + 3000
+      while (Date.now() < deadlineTurn) {
+        const ready = await cdp.eval<boolean>(
+          `Boolean(document.querySelector('[data-tst="btn-deal-random-turn"]'))`,
+        )
+        if (ready) break
+        await sleep(30)
+      }
+      const turnPromptBtn = await cdp.eval<boolean>(
+        `Boolean(document.querySelector('[data-tst="btn-deal-random-turn"]'))`,
+      )
+      expect(turnPromptBtn).toBe(true)
+      await cdp.clickSelector('[data-tst="btn-deal-random-turn"]')
+      await sleep(160)
+      const dealtSearch = await cdp.eval<string>(`window.location.search`)
+      expect(dealtSearch).toMatch(/board=[2-9TJQKA][shdc][2-9TJQKA][shdc][2-9TJQKA][shdc][2-9TJQKA][shdc]/)
+
       // 4. Study Reports, Plans, Coaching, WEEKLY_PRACTICE, PLO
       for (const route of ['/study/reports', '/study/plans', '/coaching/previous', '/weekly-practice', '/solutions/plo']) {
         await verifyRouteBothViewports(cdp, route)
@@ -1182,11 +1277,25 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await sleep(120)
       await sweepVisibleButtons(cdp, { skipTsts: ['btn-submit-range-builder'] })
 
-      // 8. Practice Drills, Sessions, Stats, Hands
+      // 8. Practice Drills, Sessions (including clickable Session Detail), Stats, Hands
       for (const route of ['/practice/drills', '/practice/sessions', '/practice/stats', '/practice/hands']) {
         await verifyRouteBothViewports(cdp, route)
         await sweepVisibleButtons(cdp)
       }
+      await cdp.navigate(`${ctx.baseUrl}/practice/sessions`)
+      const firstRowTst = await cdp.eval<string | null>(
+        `document.querySelector('[data-tst^="session-row-"]')?.getAttribute('data-tst') ?? null`,
+      )
+      expect(firstRowTst).toBeTruthy()
+      await cdp.clickSelector(`[data-tst="${firstRowTst}"]`)
+      await sleep(150)
+      const detailOk = await cdp.eval<{ path: string; hasDetail: boolean; hasKpis: boolean }>(
+        `({ path: window.location.pathname, hasDetail: Boolean(document.querySelector('[data-tst="session-detail-view"]')), hasKpis: Boolean(document.querySelector('[data-tst="session-detail-kpis"]')) })`,
+      )
+      expect(detailOk.path).toMatch(/^\/practice\/sessions\/.+/)
+      expect(detailOk.hasDetail).toBe(true)
+      expect(detailOk.hasKpis).toBe(true)
+      await sweepVisibleButtons(cdp)
 
       expect(cdp.exceptions).toEqual([])
       expect(cdp.failedRequests).toEqual([])

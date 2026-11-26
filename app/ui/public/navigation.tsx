@@ -568,6 +568,7 @@ export const WorkbenchNavigation = clientEntry(
 
     handle.queueTask(() => {
       if (handle.signal.aborted) return
+      if (header) header.dataset.hydrated = 'true'
 
       // 1. Apply local appearance & hotkeys immediately on boot
       applyAppearancePrefs(loadAppearancePrefs(), { persistRemote: false })
@@ -665,9 +666,9 @@ export const WorkbenchNavigation = clientEntry(
             quota = payload.quota
           }
           if (payload.settings) {
-            if (payload.settings.variant) {
+            if (payload.settings.variant && payload.settings.variant !== 'nlholdem') {
               variant = payload.settings.variant
-              ploExpanded = variant !== 'nlholdem'
+              ploExpanded = true
             }
             if (payload.settings.locale && isSupportedLocale(payload.settings.locale)) {
               locale = await setLocale(payload.settings.locale, { persistRemote: false })
