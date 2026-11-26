@@ -395,7 +395,7 @@ export function PracticeDrillsView(handle: Handle<{
               >
                 {DRILL_FORMATS.map((f) => (
                   <option key={f.id} value={f.id}>
-                    格式: {f.label}
+                    {f.label === '全部' ? '全部赛制' : `仅看 ${f.label}`}
                   </option>
                 ))}
               </select>
@@ -430,7 +430,7 @@ export function PracticeDrillsView(handle: Handle<{
 
           {availableTags.length > 0 ? (
             <div class="flex items-center gap-1.5 flex-wrap" data-tst="tags_opener">
-              <span class="text-[11px] text-text-secondary mr-1">标签:</span>
+              <span class="text-[11px] text-text-secondary mr-1">标签筛选</span>
               <button
                 type="button"
                 class="rw-filter-pill text-[11px] h-6"

@@ -87,7 +87,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
 
     const footerBar = (onResetSection: () => void) => (
       <div class="flex items-center justify-between gap-3 border-t border-white/10 pt-3 text-[12px]">
-        <span class="text-text-secondary tabular-nums">已筛选的牌局: {totalMatched}</span>
+        <span class="text-text-secondary tabular-nums">已筛选出{totalMatched}个牌局</span>
         <div class="flex items-center gap-2">
           <button
             type="button"

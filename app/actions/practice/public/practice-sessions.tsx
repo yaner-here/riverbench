@@ -247,12 +247,12 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                 {(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'] as const).map((g) => (
                                   <span key={g} class="inline-flex items-center gap-1.5">
                                     <GradeBadgeIcon grade={g} />
-                                    <span>{GRADE_META[g].label}:</span>
+                                    <span>{GRADE_META[g].label}</span>
                                     <strong style={{ color: GRADE_META[g].textHex }}>{counts[g] ?? 0}</strong>
                                   </span>
                                 ))}
                                 <span class="ml-auto text-text-secondary">
-                                  总决策: {s.movesCount} · 失误/巨大错误: {s.mistakesCount}
+                                  共 {s.movesCount} 次决策 · 失误/严重失误 {s.mistakesCount} 次
                                 </span>
                               </div>
                             </div>

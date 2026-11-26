@@ -476,13 +476,13 @@ export function PracticeHandsView(handle: Handle<{
 
               <div class="flex items-center justify-between flex-wrap gap-3 rounded-lg bg-paper-elevation3 p-3">
                 <div class="flex items-center gap-2">
-                  <span class="text-[12px] text-text-secondary">底牌:</span>
+                  <span class="text-[12px] text-text-secondary">起手牌</span>
                   {splitCards(selectedHand.holeCards).map((c, i) => (
                     <CardMini key={i} rank={c.rank} suit={c.suit} tall />
                   ))}
                 </div>
                 <div class="flex items-center gap-2">
-                  <span class="text-[12px] text-text-secondary">牌面:</span>
+                  <span class="text-[12px] text-text-secondary">公共牌</span>
                   {splitCards(selectedHand.board).length > 0 ? (
                     splitCards(selectedHand.board).map((c, i) => <CardMini key={i} rank={c.rank} suit={c.suit} tall />)
                   ) : (

@@ -642,7 +642,7 @@ export const DashboardView = clientEntry(
               {/* Selected Tiles (Draggable & Reorderable) */}
               <div class="flex flex-col gap-2">
                 <div class="flex items-center justify-between text-[12px] font-semibold text-text-secondary">
-                  <span>已选中快捷方式 ({draftSelectedTiles.length})</span>
+                  <span>已开启快捷入口（共 {draftSelectedTiles.length} 项）</span>
                   <span>拖拽排序或点击 ↑ / ↓</span>
                 </div>
                 <div class="grid max-h-[220px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">

@@ -129,14 +129,14 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
               <strong data-tst="hands-table-total-count" class="text-text-primary">
                 {total}
               </strong>{' '}
-              <span class="text-text-secondary">手牌</span>
+              <span class="text-text-secondary">手牌数</span>
             </span>
             <span>
               <span class="text-text-secondary">总 EV 损失</span>{' '}
-              <strong class="text-text-primary">{avgEvLoss} bb/hand</strong>
+              <strong class="text-text-primary">{avgEvLoss} bb/手</strong>
             </span>
             <span>
-              <span class="text-text-secondary">总盲注数</span>{' '}
+              <span class="text-text-secondary">净胜盲注</span>{' '}
               <strong
                 style={{
                   color: Number(netBb) < 0 ? 'var(--app-clr-mistake)' : 'var(--app-clr-best_move)',
@@ -269,7 +269,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
               aria-pressed={density === 'compact'}
               mix={on('click', () => onToggleDensity())}
             >
-              紧密度: {density === 'compact' ? '紧凑' : '正常'}
+              表格行高：{density === 'compact' ? '紧凑' : '标准'}
             </button>
 
             <button
@@ -1019,7 +1019,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
                     void handle.update()
                   })}
                 >
-                  筛选手牌: {selectedHandClass} ×
+                  仅看 {selectedHandClass} ×
                 </button>
               ) : null}
             </div>
@@ -1092,7 +1092,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
         >
           <div class="flex items-center justify-between border-b border-white/10 px-4 py-2.5">
             <strong class="text-[13px] font-semibold">
-              已筛选手牌明细 ({filteredTableHands.length} 手)
+              共筛选出 {filteredTableHands.length} 手牌谱
             </strong>
           </div>
           <table class="rw-data-table w-full text-[12px]">
@@ -1465,10 +1465,10 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
             <div class="h-full bg-primary-main transition-all" style={{ width: `${quotaPct.toFixed(1)}%` }} />
           </div>
           <div class="flex flex-wrap gap-4 text-[11px] text-text-secondary tabular-nums">
-            <span>总手牌: {quota?.totalHands ?? 0}</span>
-            <span>总行动: {quota?.totalMoves ?? 0}</span>
-            <span>正确行动: {quota?.correctMoves ?? 0}</span>
-            <span>失误行动: {quota?.mistakeMoves ?? 0}</span>
+            <span>累计分析 {quota?.totalHands ?? 0} 手</span>
+            <span>总决策 {quota?.totalMoves ?? 0} 次</span>
+            <span>正确 {quota?.correctMoves ?? 0} 次</span>
+            <span>失误 {quota?.mistakeMoves ?? 0} 次</span>
           </div>
         </div>
 
@@ -1577,7 +1577,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
           </div>
 
           <label class="flex items-center gap-2 text-[12px] text-text-secondary">
-            <span>来源:</span>
+            <span>平台来源</span>
             <select
               aria-label="上传来源筛选"
               value={sourceFilter}
@@ -1809,7 +1809,7 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
         <div class="rw-surface flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-3">
           <div class="flex flex-wrap items-center gap-3">
             <div class="flex items-center gap-1.5">
-              <span class="text-[11px] text-text-secondary">街:</span>
+              <span class="text-[11px] text-text-secondary">阶段</span>
               <div class="rw-toggle-group">
                 {(
                   [
@@ -1834,7 +1834,7 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
             </div>
 
             <div class="flex items-center gap-1.5">
-              <span class="text-[11px] text-text-secondary">偏离GTO:</span>
+              <span class="text-[11px] text-text-secondary">对比 GTO</span>
               <div class="rw-toggle-group">
                 {(
                   [
@@ -1857,7 +1857,7 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
             </div>
 
             <div class="flex items-center gap-1.5">
-              <span class="text-[11px] text-text-secondary">数值:</span>
+              <span class="text-[11px] text-text-secondary">数值视图</span>
               <div class="rw-toggle-group">
                 {(
                   [
@@ -1881,7 +1881,7 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
           </div>
 
           <label class="flex items-center gap-1.5 text-[12px] text-text-secondary">
-            <span>格式:</span>
+            <span>赛制</span>
             <select
               aria-label="报告格式筛选"
               value={formatFilter}
@@ -1955,8 +1955,8 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
                     </span>
                   </div>
                   <div class="mt-0.5 text-[12px] text-text-secondary tabular-nums">
-                    Hero: <strong class="text-primary-main">{activeMetric.heroPct.toFixed(1)}%</strong> · GTO 基准:{' '}
-                    <strong>{activeMetric.gtoPct.toFixed(1)}%</strong> · 偏离:{' '}
+                    Hero 均值 <strong class="text-primary-main">{activeMetric.heroPct.toFixed(1)}%</strong> · GTO 基准{' '}
+                    <strong>{activeMetric.gtoPct.toFixed(1)}%</strong> · 偏差{' '}
                     <strong
                       style={{
                         color:
@@ -1967,7 +1967,7 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
                     >
                       {activeMetric.diffPct > 0 ? `+${activeMetric.diffPct.toFixed(1)}%` : `${activeMetric.diffPct.toFixed(1)}%`}
                     </strong>{' '}
-                    ({activeMetric.sampleCount} 手样本)
+                    （共 {activeMetric.sampleCount} 手样本）
                   </div>
                 </div>
                 <div class="flex items-center gap-3 text-[11px]">

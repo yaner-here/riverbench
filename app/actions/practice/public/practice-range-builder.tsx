@@ -500,7 +500,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
           <div class="rw-surface rw-matrix-wrap rounded-xl border border-white/10 bg-paper-elevation1 p-3 flex flex-col gap-3 select-none">
             <div class="flex items-center justify-between flex-wrap gap-2 text-[12px]">
               <div class="flex items-center gap-2">
-                <span class="text-text-secondary">已涂抹手牌类:</span>
+                <span class="text-text-secondary">已标记牌型</span>
                 <strong class="text-primary-main">{paintedCount} / 169</strong>
                 {loadingSpot ? <span class="text-text-secondary">· 加载 GTO 参考中…</span> : null}
               </div>
@@ -748,7 +748,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
                       </div>
                       {gradeResult.mistakes.length > 0 ? (
                         <div class="flex flex-col gap-1 max-h-[140px] overflow-y-auto pt-1 border-t border-white/10">
-                          <div class="text-[11px] text-text-secondary">主要偏差手牌:</div>
+                          <div class="text-[11px] text-text-secondary">偏差较大的牌型</div>
                           {gradeResult.mistakes.slice(0, 8).map((m) => (
                             <div key={m.hand} class="flex justify-between text-[11px]">
                               <strong>{m.hand}</strong>
@@ -790,15 +790,15 @@ export function PracticeRangeBuilderView(handle: Handle<{
               {inspectorTab === 'hands' ? (
                 <div class="rw-surface-2 p-3 flex flex-col gap-2 text-[12px] tabular-nums">
                   <div class="flex justify-between">
-                    <strong>选中手牌: {activeHand}</strong>
-                    <span class="text-text-secondary">{activeGtoCell?.combos ?? 0} combos</span>
+                    <strong>当前选中 {activeHand}</strong>
+                    <span class="text-text-secondary">{activeGtoCell?.combos ?? 0} 个组合</span>
                   </div>
                   <div class="text-[11px] text-text-secondary">
-                    当前涂抹: {JSON.stringify(history.present[activeHand] ?? { Fold: 1 })}
+                    当前策略分配：{JSON.stringify(history.present[activeHand] ?? { Fold: 1 })}
                   </div>
                   {activeGtoCell ? (
                     <div class="flex flex-col gap-1 pt-1 border-t border-white/10">
-                      <div class="text-[11px] text-text-secondary">GTO 频率 (EV {activeGtoCell.ev} bb):</div>
+                      <div class="text-[11px] text-text-secondary">GTO 参考频率（EV {activeGtoCell.ev} bb）</div>
                       {Object.entries(activeGtoCell.probs).map(([code, p]) => (
                         <div key={code} class="flex justify-between">
                           <span>{code}</span>

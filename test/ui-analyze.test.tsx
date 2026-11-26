@@ -220,7 +220,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
       )
 
       expect(html).toContain('应用筛选')
-      expect(html).toContain('已筛选的牌局: 12')
+      expect(html).toContain('已筛选出12个牌局')
       if (popoverId === 'streets') {
         for (const text of ['翻前', '翻牌', '转牌', '河牌', 'OOP', 'IP', '仅 VPIP', '做了 RFI', '面对 RFI', '跟注的 RFI', '弃牌给 RFI', '加注 vs RFI']) {
           expect(html).toContain(text)

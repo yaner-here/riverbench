@@ -1058,7 +1058,7 @@ export const StudyPage = clientEntry(
 
                 {/* Coaches Filter Marquee */}
                 <div data-tst="coaching-coaches-marquee" class="flex flex-wrap items-center gap-1.5">
-                  <span class="text-[11px] font-semibold text-text-secondary mr-1">教练筛选:</span>
+                  <span class="text-[11px] font-semibold text-text-secondary mr-1">按教练筛选</span>
                   {coaches.map((coach) => (
                     <button
                       key={coach}
@@ -2011,7 +2011,7 @@ export const StudyPage = clientEntry(
 
                 <div class="flex items-center gap-2 text-[12px] text-text-secondary">
                   <span>
-                    选中手牌: <strong class="text-primary-main">{chosenHand}</strong>
+                    当前选中手牌 <strong class="text-primary-main">{chosenHand}</strong>
                   </span>
                   {customDraft.locks.length > 0 ? (
                     <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
@@ -2159,7 +2159,7 @@ export const StudyPage = clientEntry(
 
                   {customDraft.locks.length > 0 ? (
                     <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span class="text-text-secondary">已锁定节点:</span>
+                      <span class="text-text-secondary">当前已锁定节点</span>
                       {customDraft.locks.map((l) => (
                         <span
                           key={l.hand}
@@ -2371,9 +2371,9 @@ export const StudyPage = clientEntry(
                         void loadAggregatedReports()
                       })}
                     >
-                      <option value="all" selected={reportHighCard === 'all'}>高牌: 全部</option>
+                      <option value="all" selected={reportHighCard === 'all'}>全部高牌</option>
                       {RANKS_DESC.map((r) => (
-                        <option key={r} value={r} selected={reportHighCard === r}>高牌: {r}</option>
+                        <option key={r} value={r} selected={reportHighCard === r}>{r} 高牌面</option>
                       ))}
                     </select>
                   </div>
@@ -2628,8 +2628,8 @@ export const StudyPage = clientEntry(
                   <div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-paper-elevation2 px-3 py-2 text-[12px] tabular-nums">
                     <div class="flex flex-wrap items-center gap-3">
                       <strong class="text-primary-main text-[13px]">{inspectedHand}</strong>
-                      <span>组合: <strong>{selectedCell?.combos?.toFixed(1) ?? '0'}</strong></span>
-                      <span>到达: <strong>{((selectedCell?.reach ?? 0) * 100).toFixed(0)}%</strong></span>
+                      <span>组合数 <strong>{selectedCell?.combos?.toFixed(1) ?? '0'}</strong></span>
+                      <span>到达率 <strong>{((selectedCell?.reach ?? 0) * 100).toFixed(0)}%</strong></span>
                       <span>EV: <strong class="text-primary-main">{selectedCell?.ev?.toFixed(2) ?? '0.00'}</strong></span>
                       <span>Equity: <strong>{((selectedCell?.eq ?? 0) * 100).toFixed(1)}%</strong></span>
                       <span>EQR: <strong>{((selectedCell?.eqr ?? 1) * 100).toFixed(0)}%</strong></span>
@@ -3070,7 +3070,7 @@ export const StudyPage = clientEntry(
                   <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div class="flex items-center gap-2">
                       <span class="text-[12px] font-semibold text-primary-main tabular-nums">
-                        {matchingModes.length} 情况
+                        共匹配 {matchingModes.length} 个解算方案
                       </span>
                       <button
                         type="button"

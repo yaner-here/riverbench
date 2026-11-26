@@ -1175,7 +1175,7 @@ export function PracticeTrainerView(handle: Handle<{
                               </span>
                             </div>
                             <span class="text-text-secondary">
-                              {decision.rngTargetLabel ? `🎲 目标: ${decision.rngTargetLabel} · ` : ''}最佳: {decision.bestLabel} ({decision.bestFreqPct}%)
+                              {decision.rngTargetLabel ? `🎲 本手目标：${decision.rngTargetLabel} · ` : ''}最优解：{decision.bestLabel} ({decision.bestFreqPct}%)
                             </span>
                           </div>
                         ) : null

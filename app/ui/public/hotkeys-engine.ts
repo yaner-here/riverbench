@@ -104,7 +104,7 @@ export const HOTKEY_CATEGORIES: ReadonlyArray<{
   labelZh: string
   labelEn: string
 }> = [
-  { id: 'global', labelZh: '全球', labelEn: 'Global' },
+  { id: 'global', labelZh: '全局', labelEn: 'Global' },
   { id: 'study', labelZh: '学习', labelEn: 'Study' },
   { id: 'rangeBuilder', labelZh: '范围构建', labelEn: 'Range Builder' },
   { id: 'replayer', labelZh: '手牌回放器', labelEn: 'Hand Replayer' },
@@ -124,7 +124,7 @@ export const HOTKEY_CATALOG: ReadonlyArray<HotkeyCatalogItem> = [
   {
     category: 'global',
     action: 'switchEvUnits',
-    labelZh: 'Switch EV conversion units',
+    labelZh: '切换 EV 显示单位',
     labelEn: 'Switch EV conversion units',
     descriptionZh: '在 EV(bb) 与 EV% 之间快速切换',
     defaultKey: 'Shift+Space',
