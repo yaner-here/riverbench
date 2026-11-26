@@ -379,7 +379,7 @@
 /* Felt Poker Table Overview */
 .rw-felt-box {
   position: relative;
-  height: 248px;
+  height: 276px;
   border-radius: 14px;
   background:
     radial-gradient(ellipse at 50% 45%, rgba(28, 72, 58, 0.55) 0%, rgba(14, 24, 22, 0.92) 66%, #09090c 100%);
@@ -392,7 +392,7 @@
 
 .rw-felt-ring {
   position: absolute;
-  inset: 36px 54px;
+  inset: 46px 68px;
   border-radius: 999px;
   border: 8px solid #23252b;
   background:
@@ -406,15 +406,6 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-}
-
-.rw-felt-ring::before {
-  content: '';
-  position: absolute;
-  inset: 9px;
-  border-radius: 999px;
-  border: 1px dashed rgba(130,222,209, 0.16);
-  pointer-events: none;
 }
 
 .rw-felt-pot-pill {
@@ -646,6 +637,59 @@
   border: 1px solid rgba(15, 23, 42, 0.55);
   box-shadow: 0 2px 5px rgba(0, 0, 0, 0.55);
   z-index: 2;
+}
+
+.rw-seat-avatar {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(25, 28, 36, 0.88);
+  border: 1px solid rgba(220, 224, 230, 0.24);
+  color: #dce0e6;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  z-index: 2;
+  transition: color 240ms ease, border-color 240ms ease, background-color 240ms ease;
+}
+
+.rw-seat-avatar .rw-svg-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.rw-seat-avatar[data-folded='true'] {
+  color: #4b505c;
+  background: rgba(16, 18, 24, 0.72);
+  border-color: rgba(255, 255, 255, 0.06);
+  box-shadow: none;
+}
+
+.rw-seat-avatar[data-side='top'] {
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.rw-seat-avatar[data-side='bottom'] {
+  top: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.rw-seat-avatar[data-side='left'] {
+  right: calc(100% + 5px);
+  top: 50%;
+  transform: translateY(-50%);
+}
+
+.rw-seat-avatar[data-side='right'] {
+  left: calc(100% + 5px);
+  top: 50%;
+  transform: translateY(-50%);
 }
 
 @keyframes rw-seat-turn-glow {

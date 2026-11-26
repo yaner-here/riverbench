@@ -1,7 +1,7 @@
 import { ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { CardMini } from '../../../ui/public/icons.tsx'
+import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { getTableSeatLayoutCoords, type TableSeatInfo } from './study-types.ts'
 
 export interface StudyPokerTableProps {
@@ -63,9 +63,9 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
   let targetRailU = 150
   let targetAngleDeg = 0
   let boxW = 468
-  let boxH = 248
-  let ringW = 360
-  let ringH = 176
+  let boxH = 276
+  let ringW = 342
+  let ringH = 194
   let boxEl: HTMLElement | undefined
   let boxObserver: ResizeObserver | undefined
 
@@ -84,7 +84,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
     const activeIdx = seats.findIndex((s) => s.isHero)
     const activeSeat = activeIdx >= 0 ? seats[activeIdx] : undefined
     const activeCoords = activeIdx >= 0 ? seatCoords[activeIdx] : undefined
-    const nominalBoxH = seats.length >= 8 ? 272 : 248
+    const nominalBoxH = seats.length >= 8 ? 296 : 276
 
     const currentTurnKey = `${activeSeat?.pos ?? ''}|${transitionKey}`
     const seatChanged = Boolean(prevTurnKey && activeSeat && prevSeatPos !== activeSeat.pos)
@@ -140,8 +140,8 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
           const syncSize = () => {
             const bw = Math.round(el.clientWidth)
             const bh = Math.round(el.clientHeight)
-            const padX = seats.length >= 8 ? 64 : 54
-            const padY = seats.length >= 8 ? 40 : 36
+            const padX = seats.length >= 8 ? 76 : 68
+            const padY = seats.length >= 8 ? 50 : 46
             const rw = Math.max(120, bw - padX * 2 + 10)
             const rh = Math.max(80, bh - padY * 2 + 10)
             if (bw > 80 && (bw !== boxW || bh !== boxH || rw !== ringW || rh !== ringH)) {
@@ -162,7 +162,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
       >
         <div
           class="rw-felt-ring"
-          style={{ inset: seats.length >= 8 ? '40px 64px' : '36px 54px' }}
+          style={{ inset: seats.length >= 8 ? '50px 76px' : '46px 68px' }}
         >
           {/* Pure GPU-compositor CSS @keyframes clockwise flowing light ribbon + transform transition */}
           <div
@@ -216,6 +216,8 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
         {seats.map((seat, idx) => {
           const coords = seatCoords[idx] ?? { x: 50, y: 50 }
           const isTurn = seat.isHero
+          const avatarSide: 'top' | 'bottom' | 'left' | 'right' =
+            coords.y <= 32 ? 'top' : coords.y >= 68 ? 'bottom' : coords.x >= 50 ? 'right' : 'left'
           return (
             <div
               key={seat.pos}
@@ -230,10 +232,19 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
                 left: `${coords.x}%`,
                 top: `${coords.y}%`,
                 transform: isTurn ? 'translate(-50%, -50%) scale(1.06)' : 'translate(-50%, -50%) scale(1)',
-                opacity: seat.isFolded ? 0.38 : 1,
+                opacity: seat.isFolded ? 0.45 : 1,
                 zIndex: isTurn ? 5 : seat.isVillain ? 3 : 2,
               }}
             >
+              <span
+                data-tst={`seat-avatar-${seat.pos}`}
+                data-side={avatarSide}
+                data-folded={seat.isFolded ? 'true' : 'false'}
+                class="rw-seat-avatar"
+                aria-hidden="true"
+              >
+                <WorkbenchIcon name="account" />
+              </span>
               {isTurn ? (
                 <span
                   key={`ripple-${turnArrivalTick}`}
