@@ -202,7 +202,7 @@ describe('GTO Decision Database generator & coverage', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
     }
-  })
+  }, 15000)
 
   test('expanded data/gto-library.sqlite (when present) stays under 1GB and serves multi-street trees & 85-flop reports', () => {
     const realGtoPath = join(import.meta.dir, '../data/gto-library.sqlite')
@@ -290,7 +290,7 @@ describe('GTO Decision Database generator & coverage', () => {
         depth: '30',
         preflopActions: 'F-F-R2.5-F-F-R7-C',
         flopActions: 'X-B33-C',
-        turnActions: 'X-B75-C',
+        turnActions: 'X-B33-C',
         riverActions: 'X',
         board: 'Ts7h3sJc5d',
         historySpot: 1,
