@@ -5,7 +5,6 @@ import { ImportMap } from 'remix/component/server'
 import type { PublicUser } from '../data/storage/interfaces.ts'
 import { WorkbenchGuide } from '../ui/guide.tsx'
 import { guides, isGuideGroup } from '../ui/public/guide-content.ts'
-import { SuitSpriteDefs } from '../ui/public/icons.tsx'
 import { WorkbenchNavigation, type WorkbenchPage } from '../ui/public/navigation.tsx'
 import { AnalyzePage } from './analyze/page.tsx'
 import { DashboardView } from './dashboard-page.tsx'
@@ -81,7 +80,6 @@ export function Document(handle: Handle<DocumentProps>) {
           data-user-email={currentUser?.email ?? ''}
           data-user-tier={currentUser?.subscriptionTier ?? 'elite'}
         >
-          <SuitSpriteDefs />
           {page !== 'login' && <WorkbenchNavigation page={page} subpage={subpage} />}
           <main class="rw-main min-w-0">
             {guide ? (

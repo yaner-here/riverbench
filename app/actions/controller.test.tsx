@@ -32,6 +32,12 @@ test('GET / returns the server-rendered River Workbench Dashboard home page', as
 })
 
 test('all server routes render their respective workspace SSR sections cleanly', async () => {
+  const spriteRes = await router.fetch(new Request('http://127.0.0.1/svg/icons.svg'))
+  expect(spriteRes.status).toBe(200)
+  const spriteSvg = await spriteRes.text()
+  expect(spriteSvg).toContain('id="rw-suit-s"')
+  expect(spriteSvg).toContain('id="logo-workbench-wordmark"')
+
   for (const page of pages) {
     const stream = renderToStream(<Document page={page} subpage={page === 'user' ? 'account' : ''} />, {
       resolveClientEntry,
@@ -39,7 +45,6 @@ test('all server routes render their respective workspace SSR sections cleanly',
     const html = await new Response(stream).text()
     expect(html).toContain(`data-initial-page="${page}"`)
     expect(html).toContain(`id="${page}"`)
-    expect(html).toContain('id="rw-suit-s"')
     expect(html).toContain('data-tst="variant-switcher-nlholdem"')
   }
 })
@@ -164,5 +169,5 @@ test('Tools forms progressively enhance: native POST computes Equity and ICM wit
     }),
   )
   expect(badRes.status).toBe(400)
-  expect(await badRes.text()).toContain('class="note"')
+  expect(await badRes.text()).toMatch(/class="note\b/)
 })

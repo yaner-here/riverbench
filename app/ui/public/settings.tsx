@@ -8,6 +8,8 @@ import type { Appearance,SettingsSection } from './settings-model.ts';
 
 import {applyReplayArrowKeys,currentReplayArrowKeys,replayArrowKeysKey,applyStudyActionRailKeys,currentStudyActionRailKeys,studyActionRailKeysKey} from './settings-hotkeys.ts';
 
+import { ICON_SPRITE_HREF } from './icons.tsx';
+
 const hotkeyScopes=['Global','Study','Range Builder','Trainer','Analyze'] as const;
 type HotkeyScope=typeof hotkeyScopes[number];
 const localShortcuts: Record<HotkeyScope, ReadonlyArray<readonly [string,string]>>={
@@ -19,7 +21,7 @@ const localShortcuts: Record<HotkeyScope, ReadonlyArray<readonly [string,string]
 };
 
 function PersonIcon(){
-  return ()=><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" aria-hidden="true" focusable="false"><path d="M12 4.3a3.6 3.6 0 1 0 0 7.2 3.6 3.6 0 0 0 0-7.2Zm-6 15c.2-3.6 2.6-5.2 6-5.2s5.8 1.6 6 5.2"/></svg>;
+  return ()=><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href={`${ICON_SPRITE_HREF}#icon-person`}/></svg>;
 }
 
 export const WorkbenchSettings=clientEntry(import.meta.url,function WorkbenchSettings(handle:Handle){
