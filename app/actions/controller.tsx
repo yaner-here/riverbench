@@ -21,9 +21,6 @@ export default createController(routes, {
     play(context) {
       return renderPage(context, 'play')
     },
-    insider(context) {
-      return renderPage(context, 'user', 'insider')
-    },
     subscription(context) {
       return renderPage(context, 'user', 'subscription')
     },

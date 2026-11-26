@@ -496,12 +496,12 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
 
       // H7: merging trainerPrefsJson preserves default keys
       const mergedSettings = ctx.settings.upsertSettings(userA.id, {
-        trainerPrefsJson: JSON.stringify({ insider: { optIn: true, topFeature: 'Study' } }),
+        trainerPrefsJson: JSON.stringify({ customFlag: { enabled: true, mode: 'Study' } }),
       })
       const parsedTrainer = JSON.parse(mergedSettings.trainerPrefsJson)
       expect(parsedTrainer.tables).toBe(1)
       expect(parsedTrainer.showTips).toBe(true)
-      expect(parsedTrainer.insider).toEqual({ optIn: true, topFeature: 'Study' })
+      expect(parsedTrainer.customFlag).toEqual({ enabled: true, mode: 'Study' })
 
       // H22: HuSng vs HuSnG case-insensitive matching across drills, sessions, hands & totals
       const huDrill = ctx.practice.createDrill(userA.id, {

@@ -360,7 +360,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     expect(accountHtml).not.toContain('player@example.com')
   })
 
-  test('UserPage renders all 6 Appearance tabs, 5 Hotkey groups, 5-step Insider wizard, 18 Language cards, and /code', async () => {
+  test('UserPage renders all 6 Appearance tabs, 5 Hotkey groups, 18 Language cards, and /code', async () => {
     const appearanceHtml = await renderHtml(<UserPage section="appearance" />)
     for (const tabId of ['colors', 'trainer', 'cards', 'text', 'seat', 'other']) {
       expect(appearanceHtml).toContain(`data-tst="appearance-tab-${tabId}"`)
@@ -373,19 +373,6 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
       expect(hotkeysHtml).toContain(`data-tst="hotkey-group-${group}"`)
     }
     expect(hotkeysHtml).toContain('Reset to default')
-
-    const insiderHtml = await renderHtml(<UserPage section="insider" />)
-    for (const tst of [
-      'pokerFormats-nlhe_cash',
-      'pokerFormats-nlhe_mtt',
-      'pokerFormats-nlhe_sng',
-      'pokerFormats-plo_cash',
-      'pokerFormats-plo_mtt',
-      'pokerFormats-other',
-    ]) {
-      expect(insiderHtml).toContain(`data-tst="${tst}"`)
-    }
-    expect(insiderHtml).toContain('Step 1 of 5')
 
     const langHtml = await renderHtml(<UserPage section="lang" />)
     for (const lang of SUPPORTED_LANGUAGES) {

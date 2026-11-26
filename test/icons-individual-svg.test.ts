@@ -51,8 +51,8 @@ describe('Individual @tabler/icons SVGs & original SVG art assets', () => {
     }
   })
 
-  test('every IconName (41), suit (s/h/d/c), grade badge (4), and brand mark exists standalone and renders visibly', async () => {
-    expect(ICON_NAMES).toHaveLength(41)
+  test('every IconName (40), suit (s/h/d/c), grade badge (4), and brand mark exists standalone and renders visibly', async () => {
+    expect(ICON_NAMES).toHaveLength(40)
 
     for (const name of ICON_NAMES) {
       const urlPath = `/svg/icon-${name}.svg`

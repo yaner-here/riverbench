@@ -131,7 +131,6 @@ test('every River Workbench workspace sub-route returns HTTP 200', async () => {
     '/user/game-settings',
     '/user/appearance',
     '/user/hotkeys',
-    '/user/insider',
     '/user/lang',
     '/tools',
   ]

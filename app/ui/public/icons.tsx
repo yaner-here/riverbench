@@ -71,7 +71,6 @@ export type IconName =
   | 'settings'
   | 'appearance'
   | 'hotkeys'
-  | 'insider'
   | 'lang'
   | 'logout'
   | 'chevronDown'
@@ -114,7 +113,6 @@ export const ICON_NAMES: ReadonlyArray<IconName> = [
   'settings',
   'appearance',
   'hotkeys',
-  'insider',
   'lang',
   'logout',
   'chevronDown',

@@ -5,7 +5,7 @@ import { router } from '../app/router.ts'
 import { WorkbenchNavigation } from '../app/ui/public/navigation.tsx'
 import { defaultAppearance, parseAppearance } from '../app/ui/public/settings-model.ts'
 
-test('Account popover menu exposes all 7 /user settings routes plus disabled Logout', async () => {
+test('Account popover menu exposes all 6 /user settings routes plus Logout', async () => {
   const resolveClientEntry = async (_id: string, component: { name: string }) => ({
     href: '/test/navigation.js',
     exportName: component.name,
@@ -13,9 +13,10 @@ test('Account popover menu exposes all 7 /user settings routes plus disabled Log
     preloads: [],
   })
   const html = await new Response(renderToStream(<WorkbenchNavigation page="study" />, { resolveClientEntry })).text()
-  for (const slug of ['account', 'subscription', 'game-settings', 'appearance', 'hotkeys', 'insider', 'lang']) {
+  for (const slug of ['account', 'subscription', 'game-settings', 'appearance', 'hotkeys', 'lang']) {
     expect(html).toContain(`href="/user/${slug}"`)
   }
+  expect(html).not.toContain('href="/user/insider"')
   expect(html).toContain('data-tst="btn-logout"')
   expect(html).toContain('href="/tools"')
 })
@@ -27,7 +28,6 @@ test('User Settings SSR routes (/user/:section) render left rail and section vie
     ['game-settings', '分析设置'],
     ['appearance', '外观'],
     ['hotkeys', '快捷键'],
-    ['insider', '内测计划'],
     ['lang', '语言'],
   ] as const) {
     const res = await router.fetch(new Request(`http://127.0.0.1/user/${slug}`))

@@ -11,7 +11,6 @@ export const routes = route({
     section: get('/:section'),
     nested: get('/:section/:sub'),
   }),
-  insider: get('/insider'),
   subscription: get('/subscription'),
   subscriptionTier: get('/subscription/tier-overview'),
   code: get('/code'),

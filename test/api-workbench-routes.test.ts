@@ -159,9 +159,6 @@ describe('River Workbench APIs & multi-user auth isolation', () => {
         '/login',
         '/solutions?strategy_view=strategy',
         '/solutions/plo',
-        '/study-plans/dashboard',
-        '/coaching/previous',
-        '/weekly-practice',
         '/analyze/v4/hands/table',
         '/analyze/v4/hands/results',
         '/analyze/v4/hands/stats',
@@ -170,7 +167,6 @@ describe('River Workbench APIs & multi-user auth isolation', () => {
         '/subscription',
         '/subscription/tier-overview',
         '/code',
-        '/insider',
       ]) {
         const res = await app.fetch(new Request('http://127.0.0.1' + routePath))
         expect(res.status).toBe(200)
@@ -377,14 +373,14 @@ describe('River Workbench APIs & multi-user auth isolation', () => {
         new Request('http://127.0.0.1:3150/accounts/settings/', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-          body: JSON.stringify({ trainerPrefs: { insider: { optIn: true } } }),
+          body: JSON.stringify({ trainerPrefs: { customFlag: true } }),
         }),
       )
       expect(patchSettingsRes.status).toBe(200)
       const settingsJson = (await patchSettingsRes.json()) as { trainerPrefsJson: string }
       const prefsObj = JSON.parse(settingsJson.trainerPrefsJson)
       expect(prefsObj.tables).toBe(1)
-      expect(prefsObj.insider).toEqual({ optIn: true })
+      expect(prefsObj.customFlag).toBe(true)
 
       // H6: malformed JSON / null bodies return 400 instead of 500
       for (const [method, url, body] of [

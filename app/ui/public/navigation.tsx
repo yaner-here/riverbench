@@ -1099,7 +1099,7 @@ export const WorkbenchNavigation = clientEntry(
                       role="menuitem"
                       data-tst="menu_item_discord"
                       class="rw-menu-item"
-                      href={routeHref('study', 'coaching')}
+                      href={routeHref('study', 'guide')}
                     >
                       <WorkbenchIcon name="discord" class="h-4 w-4" />
                       <span>{tr('help.discord')}</span>
@@ -1110,13 +1110,13 @@ export const WorkbenchNavigation = clientEntry(
                       role="menuitem"
                       mix={on('click', () => {
                         popover = null
-                        showToast('本地支持服务已就绪：可前往 /study/guide 或 /user/insider 提交问题与建议。')
+                        showToast('本地支持服务已就绪：可前往 /study/guide 或 /practice/guide 查看使用指南。')
                       })}
                     >
                       <WorkbenchIcon name="chat" class="h-4 w-4" />
                       <span>{tr('help.chat')}</span>
                     </button>
-                    <a role="menuitem" class="rw-menu-item" href={routeHref('user', 'insider')}>
+                    <a role="menuitem" class="rw-menu-item" href={routeHref('study', 'guide')}>
                       <WorkbenchIcon name="suggest" class="h-4 w-4" />
                       <span>{tr('help.suggest')}</span>
                     </a>
@@ -1226,16 +1226,6 @@ export const WorkbenchNavigation = clientEntry(
                     >
                       <WorkbenchIcon name="hotkeys" class="h-4 w-4" />
                       <span>{tr('account.hotkeys')}</span>
-                    </a>
-                    <a
-                      role="menuitem"
-                      data-tst="menu_item_UserExperimentalFeatures"
-                      class="rw-menu-item"
-                      data-active={page === 'user' && sub === 'insider'}
-                      href={routeHref('user', 'insider')}
-                    >
-                      <WorkbenchIcon name="insider" class="h-4 w-4" />
-                      <span>{tr('account.insider')}</span>
                     </a>
                     <a
                       role="menuitem"

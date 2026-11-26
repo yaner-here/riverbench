@@ -1,5 +1,5 @@
 /**
- * Remix 3 client entry for River Workbench User Settings & Account workspace (/user/:section, /subscription, /code, /insider).
+ * Remix 3 client entry for River Workbench User Settings & Account workspace (/user/:section, /subscription, /code).
  */
 import { clientEntry, on } from 'remix/component'
 import type { Handle } from 'remix/component'
@@ -69,18 +69,16 @@ export type UserSectionKey =
   | 'game-settings'
   | 'appearance'
   | 'hotkeys'
-  | 'insider'
   | 'lang'
 
-type UserNavKey = 'account' | 'subscription' | 'game-settings' | 'appearance' | 'hotkeys' | 'insider' | 'lang'
+type UserNavKey = 'account' | 'subscription' | 'game-settings' | 'appearance' | 'hotkeys' | 'lang'
 
 const USER_NAV: Array<{ id: UserNavKey; labelKey: TranslationKey; defaultLabel: string; icon: IconName }> = [
   { id: 'account', labelKey: 'user.nav.account', defaultLabel: '账户', icon: 'account' },
   { id: 'subscription', labelKey: 'user.nav.subscription', defaultLabel: '订阅', icon: 'subscription' },
-  { id: 'game-settings', labelKey: 'user.nav.gameSettings', defaultLabel: '分析器', icon: 'settings' },
+  { id: 'game-settings', labelKey: 'user.nav.gameSettings', defaultLabel: '分析设置', icon: 'settings' },
   { id: 'appearance', labelKey: 'user.nav.appearance', defaultLabel: '外观', icon: 'appearance' },
   { id: 'hotkeys', labelKey: 'user.nav.hotkeys', defaultLabel: '快捷键', icon: 'hotkeys' },
-  { id: 'insider', labelKey: 'user.nav.insider', defaultLabel: '内测', icon: 'insider' },
   { id: 'lang', labelKey: 'user.nav.lang', defaultLabel: '语言', icon: 'lang' },
 ]
 
@@ -93,15 +91,6 @@ const APPEARANCE_TABS: ReadonlyArray<{ id: AppearanceTabKey; label: string }> = 
   { id: 'text', label: 'Text & Backgrounds' },
   { id: 'seat', label: 'Preferred Seat' },
   { id: 'other', label: '其他' },
-]
-
-const INSIDER_FORMATS: ReadonlyArray<{ id: string; label: string; tst: string }> = [
-  { id: 'nlhe_cash', label: 'NLH Cash', tst: 'pokerFormats-nlhe_cash' },
-  { id: 'nlhe_mtt', label: 'NLH MTTs', tst: 'pokerFormats-nlhe_mtt' },
-  { id: 'nlhe_sng', label: 'NLH SnG / Spins', tst: 'pokerFormats-nlhe_sng' },
-  { id: 'plo_cash', label: 'PLO Cash', tst: 'pokerFormats-plo_cash' },
-  { id: 'plo_mtt', label: 'PLO MTTs', tst: 'pokerFormats-plo_mtt' },
-  { id: 'other', label: 'Other', tst: 'pokerFormats-other' },
 ]
 
 const PREVIEW_CELLS = [
@@ -121,7 +110,6 @@ export const UserPage = clientEntry(
     let userDisplayName = ''
     let userTier = 'free'
     let monthlyHandLimit = 10
-    let existingTrainerPrefs: Record<string, unknown> = {}
     let quota = {
       usedHands: 0,
       limitHands: 10,
@@ -162,15 +150,6 @@ export const UserPage = clientEntry(
     let rebindingTarget: { category: HotkeyCategory; action: string; label: string; current: string } | null = null
     let pendingCombo = ''
 
-    // Insider 5-step wizard state
-    let insiderStep = 1
-    let insiderFormats: string[] = ['nlhe_cash']
-    let insiderStakes = 'Mid Stakes (NL50 - NL200)'
-    let insiderTopFeature = 'Custom AI Solving & Nodelocking'
-    let insiderNotes = ''
-    let insiderOptIn = true
-    let insiderCompleted = false
-
     let feedback = ''
 
     const sec = (): UserSectionKey => {
@@ -183,7 +162,6 @@ export const UserPage = clientEntry(
         'game-settings',
         'appearance',
         'hotkeys',
-        'insider',
         'lang',
       ]
       return s && valid.includes(s) ? s : 'account'
@@ -277,52 +255,6 @@ export const UserPage = clientEntry(
         promoBusy = false
         void handle.update()
       }
-    }
-
-    async function submitInsiderWizard() {
-      insiderCompleted = true
-      feedback = '感谢参与 River Workbench Insider Program！您的产品调研反馈已保存。'
-      try {
-        if (Object.keys(existingTrainerPrefs).length === 0 && typeof fetch === 'function') {
-          const settingsRes = await fetch(routes.workbenchApi.accountsSettingsGet.href()).catch(() => null)
-          if (settingsRes?.ok) {
-            const s = (await settingsRes.json()) as { trainerPrefsJson?: string }
-            if (s.trainerPrefsJson) {
-              try {
-                const parsed = JSON.parse(s.trainerPrefsJson) as unknown
-                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-                  existingTrainerPrefs = parsed as Record<string, unknown>
-                }
-              } catch {
-                // ignore malformed json
-              }
-            }
-          }
-        }
-        const mergedTrainerPrefs = {
-          ...existingTrainerPrefs,
-          insider: {
-            formats: insiderFormats,
-            stakes: insiderStakes,
-            topFeature: insiderTopFeature,
-            notes: insiderNotes,
-            optIn: insiderOptIn,
-            submittedAt: Date.now(),
-          },
-        }
-        existingTrainerPrefs = mergedTrainerPrefs
-        await fetch(routes.workbenchApi.accountsSettingsPatch.href(), {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            trainerPrefs: mergedTrainerPrefs,
-          }),
-        })
-        invalidateAuthMeCache()
-      } catch {
-        // ignore offline fallback
-      }
-      void handle.update()
     }
 
     handle.queueTask(() => {
@@ -442,16 +374,6 @@ export const UserPage = clientEntry(
                   if (gs.mtt?.mode) mttMode = gs.mtt.mode
                 } catch {
                   // ignore
-                }
-              }
-              if (me.settings.trainerPrefsJson) {
-                try {
-                  const parsedTp = JSON.parse(me.settings.trainerPrefsJson) as unknown
-                  if (parsedTp && typeof parsedTp === 'object' && !Array.isArray(parsedTp)) {
-                    existingTrainerPrefs = parsedTp as Record<string, unknown>
-                  }
-                } catch {
-                  // ignore malformed json
                 }
               }
             }
@@ -1616,213 +1538,6 @@ export const UserPage = clientEntry(
             </div>
           )
 
-        case 'insider':
-          return (
-            <div class="flex flex-col gap-4">
-              <h1 class="font-heading text-[22px] font-bold text-text-primary">{tr('user.insider.title')}</h1>
-              <div class="rw-surface flex flex-col gap-4 p-5">
-                <div>
-                  <h2 class="text-[18px] font-bold text-text-primary">Help Us Build a Better River Workbench</h2>
-                  <p class="mt-1 text-[13px] text-text-secondary">
-                    Get early access to new features, influence product roadmap, and speak directly with the product team.
-                  </p>
-                </div>
-
-                {/* Progress Indicator */}
-                <div class="flex gap-1.5">
-                  {[1, 2, 3, 4, 5].map((stepNum) => (
-                    <button
-                      key={stepNum}
-                      type="button"
-                      class={
-                        'h-2 flex-1 rounded-full transition ' +
-                        (stepNum <= insiderStep ? 'bg-primary-main' : 'bg-paper-elevation5')
-                      }
-                      aria-label={`Step ${stepNum}`}
-                      mix={on('click', () => {
-                        insiderStep = stepNum
-                        void handle.update()
-                      })}
-                    />
-                  ))}
-                </div>
-
-                <div class="rw-surface-2 flex flex-col gap-3 p-4">
-                  <div class="text-[12px] font-semibold text-primary-main">Step {insiderStep} of 5</div>
-
-                  {insiderStep === 1 ? (
-                    <>
-                      <div class="text-[14px] font-semibold text-text-primary">What poker formats do you play?</div>
-                      <div class="flex flex-wrap gap-2">
-                        {INSIDER_FORMATS.map((fmt) => {
-                          const selected = insiderFormats.includes(fmt.id)
-                          return (
-                            <button
-                              key={fmt.id}
-                              type="button"
-                              data-tst={fmt.tst}
-                              aria-pressed={selected}
-                              class={
-                                'rw-toggle-btn border ' +
-                                (selected ? 'border-primary-main bg-primary-main/15 text-primary-main' : 'border-white/10')
-                              }
-                              mix={on('click', () => {
-                                insiderFormats = selected
-                                  ? insiderFormats.filter((x) => x !== fmt.id)
-                                  : [...insiderFormats, fmt.id]
-                                void handle.update()
-                              })}
-                            >
-                              {fmt.label}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </>
-                  ) : null}
-
-                  {insiderStep === 2 ? (
-                    <>
-                      <div class="text-[14px] font-semibold text-text-primary">What stakes do you primarily play?</div>
-                      <div class="flex flex-wrap gap-2">
-                        {[
-                          'Micro Stakes (NL2 - NL25)',
-                          'Mid Stakes (NL50 - NL200)',
-                          'High Stakes (NL500+)',
-                          'MTT Low/Mid ($5 - $55)',
-                          'MTT High ($109+)',
-                        ].map((s) => (
-                          <button
-                            key={s}
-                            type="button"
-                            class="rw-toggle-btn"
-                            aria-pressed={insiderStakes === s}
-                            mix={on('click', () => {
-                              insiderStakes = s
-                              void handle.update()
-                            })}
-                          >
-                            {s}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  ) : null}
-
-                  {insiderStep === 3 ? (
-                    <>
-                      <div class="text-[14px] font-semibold text-text-primary">Which feature matters most to your study?</div>
-                      <div class="flex flex-wrap gap-2">
-                        {[
-                          'Custom AI Solving & Nodelocking',
-                          'Practice Trainer & Drills',
-                          'Hand History Analyzer & Reports',
-                          'PLO4 / PLO5 Library',
-                          'Aggregated Flop Reports',
-                        ].map((feat) => (
-                          <button
-                            key={feat}
-                            type="button"
-                            class="rw-toggle-btn"
-                            aria-pressed={insiderTopFeature === feat}
-                            mix={on('click', () => {
-                              insiderTopFeature = feat
-                              void handle.update()
-                            })}
-                          >
-                            {feat}
-                          </button>
-                        ))}
-                      </div>
-                    </>
-                  ) : null}
-
-                  {insiderStep === 4 ? (
-                    <>
-                      <label for="insider-notes" class="text-[14px] font-semibold text-text-primary">
-                        Any specific workflow or feature requests?
-                      </label>
-                      <textarea
-                        id="insider-notes"
-                        name="insiderNotes"
-                        rows={3}
-                        value={insiderNotes}
-                        placeholder="告诉我们您最希望优先改进或新增的求解/分析能力…"
-                        class="w-full rounded-sm border border-white/15 bg-paper-elevation1 p-2.5 text-[12px] text-text-primary focus:border-primary-main focus:outline-none"
-                        mix={on('input', (e) => {
-                          insiderNotes = e.currentTarget.value
-                          void handle.update()
-                        })}
-                      />
-                    </>
-                  ) : null}
-
-                  {insiderStep === 5 ? (
-                    <>
-                      <div class="text-[14px] font-semibold text-text-primary">Confirm Insider Early Access</div>
-                      <label for="insider-opt-in" class="flex cursor-pointer items-center gap-2.5 text-[13px] text-text-secondary">
-                        <input
-                          id="insider-opt-in"
-                          name="insiderOptIn"
-                          type="checkbox"
-                          checked={insiderOptIn}
-                          mix={on('change', (e) => {
-                            insiderOptIn = e.currentTarget.checked
-                            void handle.update()
-                          })}
-                        />
-                        <span>愿意接收 River Workbench 测试版邀请与问卷回访 ({userEmail || '当前账户'})</span>
-                      </label>
-                      {insiderCompleted ? (
-                        <div class="rounded-sm border border-primary-main/30 bg-primary-main/10 px-3 py-2 text-[12px] text-primary-main">
-                          ✓ 已登记为 Insider Program 测试成员（关注赛制：{insiderFormats.join(', ') || '全部'}）。
-                        </div>
-                      ) : null}
-                    </>
-                  ) : null}
-
-                  <div class="mt-1 flex items-center justify-between">
-                    <button
-                      type="button"
-                      class="rw-btn rw-btn-md rw-btn-outline"
-                      disabled={insiderStep === 1}
-                      mix={on('click', () => {
-                        insiderStep = Math.max(1, insiderStep - 1)
-                        void handle.update()
-                      })}
-                    >
-                      Previous
-                    </button>
-                    {insiderStep < 5 ? (
-                      <button
-                        type="button"
-                        class="rw-btn rw-btn-md rw-btn-primary"
-                        data-tst="insider-next-step"
-                        mix={on('click', () => {
-                          insiderStep = Math.min(5, insiderStep + 1)
-                          void handle.update()
-                        })}
-                      >
-                        Next Step
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        class="rw-btn rw-btn-md rw-btn-primary"
-                        data-tst="insider-submit"
-                        mix={on('click', () => {
-                          void submitInsiderWizard()
-                        })}
-                      >
-                        Submit Application
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )
-
         case 'lang':
           return (
             <div class="flex flex-col gap-4">
@@ -1832,7 +1547,7 @@ export const UserPage = clientEntry(
                   <a href="/" class="text-primary-main hover:underline">
                     {tr('user.lang.backHome')}
                   </a>
-                  <a href={routeHref('study', 'coaching')} class="text-text-secondary hover:text-text-primary hover:underline">
+                  <a href={routeHref('study', 'guide')} class="text-text-secondary hover:text-text-primary hover:underline">
                     翻译反馈 Discord
                   </a>
                 </div>

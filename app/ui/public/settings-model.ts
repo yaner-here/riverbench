@@ -5,7 +5,6 @@ export const settingsSections = [
   ['appearance','Appearance'],
   ['hotkeys','Hotkeys'],
   ['languages','Languages'],
-  ['insider','Insider'],
 ] as const;
 export type SettingsSection = typeof settingsSections[number][0];
 
@@ -15,7 +14,6 @@ export const settingsMenu = [
   ['analyzer','Analyzer Settings'],
   ['appearance','Appearance'],
   ['hotkeys','Hotkeys'],
-  ['insider','Insider'],
   ['languages','Languages'],
 ] as const satisfies ReadonlyArray<readonly [SettingsSection,string]>;
 

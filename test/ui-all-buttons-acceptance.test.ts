@@ -935,7 +935,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         '/user/subscription',
         '/user/appearance',
         '/user/hotkeys',
-        '/user/insider',
         '/user/lang',
         '/tools',
         '/login',
@@ -1491,13 +1490,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="hotkey-capture-save"]'))`)).toBe(true)
       await cdp.pressEscape()
       await sweepVisibleButtons(cdp)
-
-      await verifyRouteBothViewports(cdp, '/user/insider')
-      for (let step = 1; step < 5; step++) {
-        await sweepVisibleButtons(cdp, { skipTsts: ['insider-next-step', 'insider-submit'] })
-        await cdp.clickSelector('[data-tst="insider-next-step"]')
-      }
-      await cdp.clickSelector('[data-tst="insider-submit"]')
 
       await verifyRouteBothViewports(cdp, '/user/lang')
       await cdp.clickSelector('[data-tst="language-card-en"]')

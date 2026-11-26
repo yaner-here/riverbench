@@ -11,8 +11,6 @@ const userSections = new Set([
   'game-settings',
   'appearance',
   'hotkeys',
-  'insider',
-  'insider-program',
   'lang',
 ])
 
@@ -23,8 +21,7 @@ export default createController(routes.user, {
     },
     section(context) {
       if (!userSections.has(context.params.section)) return notFound()
-      const normalized = context.params.section === 'insider-program' ? 'insider' : context.params.section
-      return renderPage(context, 'user', normalized)
+      return renderPage(context, 'user', context.params.section)
     },
   },
 })
