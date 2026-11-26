@@ -15,7 +15,7 @@ const SESSION_FORMATS = [
   { id: 'Custom', label: '自定义' },
 ] as const
 
-export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: PracticeSub, query?: string) => void }>) {
+export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: PracticeSub, query?: string, sessionId?: string) => void }>) {
   let sessions: PracticeSessionItem[] = []
   let format = 'any'
   let starredOnly = false
@@ -25,6 +25,14 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
   let loadingHandsId: string | null = null
   let loading = true
   let error = ''
+
+  const openSessionDetail = (sessionId: string) => {
+    if (handle.props.onNavigate) {
+      handle.props.onNavigate('sessions', '', sessionId)
+    } else if (typeof window !== 'undefined') {
+      window.location.assign(`/practice/sessions/${encodeURIComponent(sessionId)}`)
+    }
+  }
 
   const loadHandsForSession = async (sessionId: string) => {
     loadingHandsId = sessionId
@@ -218,16 +226,23 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                   const isOpen = expandedId === s.id
                   const counts = s.gradingCounts ?? { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
                   const totalMoves = Math.max(1, s.movesCount || s.handsCount || 1)
+                  const detailHref = `/practice/sessions/${encodeURIComponent(s.id)}`
                   return (
                     <>
-                      <tr key={s.id}>
+                      <tr
+                        key={s.id}
+                        data-tst={`session-row-${s.id}`}
+                        class="cursor-pointer transition-colors"
+                        mix={on('click', () => openSessionDetail(s.id))}
+                      >
                         <td>
                           <button
                             type="button"
                             aria-label={s.starred ? `取消收藏 ${s.name}` : `收藏 ${s.name}`}
                             class="text-[15px]"
                             style={{ color: s.starred ? 'var(--clr-yellow)' : 'var(--palette-text-secondary)' }}
-                            mix={on('click', () => {
+                            mix={on('click', (e) => {
+                              e.stopPropagation()
                               void toggleStar(s)
                             })}
                           >
@@ -235,7 +250,21 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                           </button>
                         </td>
                         <td class="text-text-secondary">{new Date(s.createdAt).toLocaleString('zh-CN')}</td>
-                        <td class="font-semibold text-text-primary">{s.name}</td>
+                        <td class="font-semibold text-text-primary">
+                          <a
+                            href={detailHref}
+                            class="hover:text-primary-main hover:underline"
+                            mix={on('click', (e) => {
+                              e.stopPropagation()
+                              if (handle.props.onNavigate) {
+                                e.preventDefault()
+                                openSessionDetail(s.id)
+                              }
+                            })}
+                          >
+                            {s.name}
+                          </a>
+                        </td>
                         <td>
                           <span class="inline-flex items-center rounded px-2 py-0.5 text-[11px] bg-paper-elevation4 border border-white/10">
                             {s.format}
@@ -247,22 +276,39 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                         <td>{s.evLossAvg.toFixed(2)} bb</td>
                         <td>{s.freqDiffAvg.toFixed(1)}%</td>
                         <td>
-                          <button
-                            type="button"
-                            class="rw-btn rw-btn-sm rw-btn-outline"
-                            aria-expanded={isOpen}
-                            mix={on('click', () => {
-                              const nextOpen = isOpen ? null : s.id
-                              expandedId = nextOpen
-                              if (nextOpen && !sessionHandsMap[nextOpen]) {
-                                void loadHandsForSession(nextOpen)
-                              } else {
-                                void handle.update()
-                              }
-                            })}
-                          >
-                            {isOpen ? '收起 ▴' : '详情 ▾'}
-                          </button>
+                          <div class="flex items-center gap-1.5">
+                            <a
+                              href={detailHref}
+                              data-tst={`session-open-link-${s.id}`}
+                              class="rw-btn rw-btn-sm rw-btn-primary"
+                              mix={on('click', (e) => {
+                                e.stopPropagation()
+                                if (handle.props.onNavigate) {
+                                  e.preventDefault()
+                                  openSessionDetail(s.id)
+                                }
+                              })}
+                            >
+                              打开完整场次 →
+                            </a>
+                            <button
+                              type="button"
+                              class="rw-btn rw-btn-sm rw-btn-outline"
+                              aria-expanded={isOpen}
+                              mix={on('click', (e) => {
+                                e.stopPropagation()
+                                const nextOpen = isOpen ? null : s.id
+                                expandedId = nextOpen
+                                if (nextOpen && !sessionHandsMap[nextOpen]) {
+                                  void loadHandsForSession(nextOpen)
+                                } else {
+                                  void handle.update()
+                                }
+                              })}
+                            >
+                              {isOpen ? '收起 ▴' : '详情 ▾'}
+                            </button>
+                          </div>
                         </td>
                       </tr>
                       {isOpen ? (
@@ -289,23 +335,38 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                 </span>
                               </div>
                               <div class="border-t border-white/10 pt-2.5 flex flex-col gap-2">
-                                <div class="flex items-center justify-between gap-2 text-[12px]">
+                                <div class="flex items-center justify-between flex-wrap gap-2 text-[12px]">
                                   <span class="font-medium text-text-secondary">
                                     本场已保存手牌明细 ({(sessionHandsMap[s.id]?.length ?? s.handsCount)})
                                   </span>
-                                  <a
-                                    href={`/practice/hands?sessionId=${encodeURIComponent(s.id)}`}
-                                    data-tst={`session-hands-link-${s.id}`}
-                                    class="text-primary-main hover:underline font-medium"
-                                    mix={on('click', (e) => {
-                                      if (handle.props.onNavigate) {
-                                        e.preventDefault()
-                                        handle.props.onNavigate('hands', `sessionId=${encodeURIComponent(s.id)}`)
-                                      }
-                                    })}
-                                  >
-                                    在 Hands 中查看本场手牌 →
-                                  </a>
+                                  <div class="flex items-center gap-3">
+                                    <a
+                                      href={detailHref}
+                                      data-tst={`session-drawer-open-link-${s.id}`}
+                                      class="text-primary-main hover:underline font-medium"
+                                      mix={on('click', (e) => {
+                                        if (handle.props.onNavigate) {
+                                          e.preventDefault()
+                                          openSessionDetail(s.id)
+                                        }
+                                      })}
+                                    >
+                                      打开完整场次 →
+                                    </a>
+                                    <a
+                                      href={`/practice/hands?sessionId=${encodeURIComponent(s.id)}`}
+                                      data-tst={`session-hands-link-${s.id}`}
+                                      class="text-text-secondary hover:text-primary-main hover:underline font-medium"
+                                      mix={on('click', (e) => {
+                                        if (handle.props.onNavigate) {
+                                          e.preventDefault()
+                                          handle.props.onNavigate('hands', `sessionId=${encodeURIComponent(s.id)}`)
+                                        }
+                                      })}
+                                    >
+                                      在 Hands 中查看本场手牌 →
+                                    </a>
+                                  </div>
                                 </div>
                                 {loadingHandsId === s.id && !sessionHandsMap[s.id] ? (
                                   <div class="text-[11px] text-text-secondary py-2">正在加载本场手牌明细…</div>

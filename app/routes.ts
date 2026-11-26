@@ -30,6 +30,7 @@ export const routes = route({
   }),
   practice: route('/practice', {
     index: get('/'),
+    sessionDetail: get('/sessions/:id'),
     section: get('/:section'),
   }),
   analyze: route('/analyze', {
