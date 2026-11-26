@@ -193,6 +193,15 @@
   border: 1px solid rgba(130,222,209, 0.35);
 }
 
+.rw-rail-runout {
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 8px;
+  min-width: 176px;
+  padding: 10px 12px;
+}
+
 .rw-rail-node {
   display: flex;
   flex-direction: column;
@@ -303,9 +312,18 @@
   min-height: 36px;
 }
 
+.rw-matrix-tooltip > div > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 18px;
+  line-height: 18px;
+}
+
 .rw-tooltip-slot {
   display: inline-flex;
   align-items: center;
+  vertical-align: middle;
   contain: strict;
   height: 18px;
   line-height: 18px;
@@ -708,7 +726,7 @@
 
 .rw-trainer-shell {
   display: grid;
-  grid-template-columns: 230px minmax(0, 1fr) 310px;
+  grid-template-columns: clamp(276px, 21vw, 312px) minmax(0, 1fr) 300px;
   flex: 1;
   min-height: calc(100vh - 56px);
 }
@@ -722,6 +740,13 @@
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+}
+
+.rw-trainer-rail {
+  position: sticky;
+  top: 56px;
+  max-height: calc(100vh - 56px);
+  overflow: hidden;
 }
 
 .rw-trainer-inspector {
@@ -890,6 +915,9 @@
   .rw-trainer-shell,
 
   .rw-trainer-rail {
+    position: static;
+    max-height: none;
+    overflow: visible;
     border-right: none;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   }
