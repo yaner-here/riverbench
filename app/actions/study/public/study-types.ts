@@ -243,8 +243,51 @@ export interface CurrentStreetStatus {
   closed: boolean
   reason: StreetCloseReason
   needsNextStreetCard: boolean
-  nextStreet: 'turn' | 'river' | null
+  nextStreet: 'flop' | 'turn' | 'river' | null
   isHandComplete: boolean
+}
+
+export interface PreflopStepInfo {
+  index: number
+  pos: string
+  code: string
+  kind: SpotAction['kind']
+  potBb: number
+  committedAfter: number
+  highestBetAfter: number
+  prefix: string
+}
+
+export interface PreflopActionAnalysis {
+  seats: string[]
+  tokens: string[]
+  normalized: string
+  steps: PreflopStepInfo[]
+  folded: Set<string>
+  committed: Record<string, number>
+  lastActionBySeat: Record<string, string>
+  potBb: number
+  highestBet: number
+  raisesCount: number
+  lastAggressorPos: string | null
+  actorPos: string | null
+  villainPos: string
+  activePositions: string[]
+  closed: boolean
+  closeReason: 'fold' | 'call' | null
+  winnerPos: string | null
+  readyForFlop: boolean
+}
+
+export interface TableSeatInfo {
+  pos: string
+  isHero: boolean
+  isVillain: boolean
+  isFolded: boolean
+  isDealer: boolean
+  committedBb: number
+  remainingBb: number
+  lastAction?: string
 }
 
 export const RANKS_DESC = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'] as const
@@ -418,11 +461,644 @@ export function pickRandomNextBoardCard(boardStr: string, rng: () => number = Ma
   return pool[idx] ?? null
 }
 
+export function pickRandomFlopBoard(rng: () => number = Math.random): string {
+  const pool = [...getUnusedDeckCards('')]
+  const picked: string[] = []
+  for (let i = 0; i < 3 && pool.length > 0; i++) {
+    const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(rng() * pool.length)))
+    picked.push(pool[idx]!)
+    pool.splice(idx, 1)
+  }
+  return picked.join('')
+}
+
+export function getTableSeatsForPlayers(playersCount = 6): string[] {
+  if (playersCount === 2) return ['BTN', 'BB']
+  if (playersCount === 3) return ['BTN', 'SB', 'BB']
+  if (playersCount === 4) return ['CO', 'BTN', 'SB', 'BB']
+  if (playersCount === 5) return ['HJ', 'CO', 'BTN', 'SB', 'BB']
+  if (playersCount === 8) return ['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB']
+  if (playersCount === 9) return ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB']
+  return ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB']
+}
+
+export function inferPlayersCountFromGametype(gametype: string): number {
+  const id = String(gametype ?? '')
+  if (/Hu|2m/i.test(id)) return 2
+  if (/3m|Spins/i.test(id)) return 3
+  if (/8m/i.test(id)) return 8
+  if (/9m/i.test(id)) return 9
+  return 6
+}
+
+export function analyzePreflopActions(
+  preflopActions: string,
+  playersCount = 6,
+  depthBb = 100,
+): PreflopActionAnalysis {
+  const seats = getTableSeatsForPlayers(playersCount)
+  const n = seats.length
+  const stackCap = Math.max(1, Number(depthBb) || 100)
+  const committed: Record<string, number> = Object.fromEntries(seats.map((s) => [s, 0]))
+  const lastActionBySeat: Record<string, string> = {}
+
+  if (n === 2) {
+    committed[seats[0]!] = Math.min(stackCap, 0.5)
+    committed[seats[1]!] = Math.min(stackCap, 1.0)
+  } else {
+    committed[seats[n - 2]!] = Math.min(stackCap, 0.5)
+    committed[seats[n - 1]!] = Math.min(stackCap, 1.0)
+  }
+
+  let potBb = Number(
+    Object.values(committed)
+      .reduce((acc, v) => acc + v, 0)
+      .toFixed(2),
+  )
+  let highestBet = Math.min(stackCap, 1.0)
+  let raisesCount = 0
+  let lastAggressorPos: string | null = null
+  const folded = new Set<string>()
+  let pending: number[] = seats.map((_, idx) => idx)
+
+  const rawTokens = String(preflopActions ?? '')
+    .split('-')
+    .map((t) => t.trim())
+    .filter(Boolean)
+
+  const steps: PreflopStepInfo[] = []
+  const tokens: string[] = []
+  let closed = false
+  let closeReason: 'fold' | 'call' | null = null
+  let winnerPos: string | null = null
+
+  for (let i = 0; i < rawTokens.length; i++) {
+    if (pending.length === 0) break
+    const seatIdx = pending.shift()!
+    const pos = seats[seatIdx]!
+    const raw = rawTokens[i]!
+    const upper = raw.toUpperCase()
+    const tok = upper === 'X' || upper === 'F' || upper === 'C' || upper === 'RAI' || upper === 'AI' ? upper : raw
+    const kind = classifyCodeKind(tok)
+    const prefix = tokens.join('-')
+
+    if (upper === 'F') {
+      folded.add(pos)
+      lastActionBySeat[pos] = 'Fold'
+    } else if (upper === 'X') {
+      lastActionBySeat[pos] = 'Check'
+    } else if (upper === 'C') {
+      const target = Math.min(stackCap, highestBet)
+      const added = Math.max(0, target - (committed[pos] ?? 0))
+      committed[pos] = Number(((committed[pos] ?? 0) + added).toFixed(2))
+      potBb = Number((potBb + added).toFixed(2))
+      lastActionBySeat[pos] = 'Call'
+    } else {
+      const parsedSize =
+        upper === 'RAI' || upper === 'AI'
+          ? stackCap
+          : Number(tok.slice(1)) || Number((highestBet * 2.5).toFixed(1))
+      const target = Math.min(stackCap, Math.max(highestBet, parsedSize))
+      const added = Math.max(0, target - (committed[pos] ?? 0))
+      committed[pos] = Number(((committed[pos] ?? 0) + added).toFixed(2))
+      potBb = Number((potBb + added).toFixed(2))
+      if (target > highestBet + 1e-6) {
+        highestBet = target
+        raisesCount++
+        lastAggressorPos = pos
+        const nextPending: number[] = []
+        for (let offset = 1; offset < n; offset++) {
+          const j = (seatIdx + offset) % n
+          const candidate = seats[j]!
+          if (!folded.has(candidate) && (committed[candidate] ?? 0) < stackCap - 1e-6) {
+            nextPending.push(j)
+          }
+        }
+        pending = nextPending
+      }
+      lastActionBySeat[pos] = upper === 'RAI' || upper === 'AI' ? 'Allin' : tok
+    }
+
+    tokens.push(tok)
+    steps.push({
+      index: steps.length,
+      pos,
+      code: tok,
+      kind,
+      potBb: Number(potBb.toFixed(1)),
+      committedAfter: committed[pos] ?? 0,
+      highestBetAfter: highestBet,
+      prefix,
+    })
+
+    const remaining = seats.filter((s) => !folded.has(s))
+    if (remaining.length <= 1) {
+      closed = true
+      closeReason = 'fold'
+      winnerPos = remaining[0] ?? null
+      pending = []
+      break
+    }
+
+    const activeUnmatched = remaining.some(
+      (s) => (committed[s] ?? 0) < highestBet - 1e-6 && (committed[s] ?? 0) < stackCap - 1e-6,
+    )
+    if (pending.length === 0 && !activeUnmatched) {
+      closed = true
+      closeReason = 'call'
+      break
+    }
+  }
+
+  const activePositions = seats.filter((s) => !folded.has(s))
+  const actorPos = closed ? null : seats[pending[0] ?? 0] ?? null
+  const villainPos =
+    lastAggressorPos && lastAggressorPos !== actorPos
+      ? lastAggressorPos
+      : actorPos !== 'BB'
+        ? 'BB'
+        : (activePositions.find((p) => p !== actorPos) ?? 'SB')
+
+  return {
+    seats,
+    tokens,
+    normalized: tokens.join('-'),
+    steps,
+    folded,
+    committed,
+    lastActionBySeat,
+    potBb: Number(potBb.toFixed(1)),
+    highestBet: Number(highestBet.toFixed(2)),
+    raisesCount,
+    lastAggressorPos,
+    actorPos,
+    villainPos,
+    activePositions,
+    closed,
+    closeReason,
+    winnerPos,
+    readyForFlop: closed && closeReason === 'call',
+  }
+}
+
+function preflopHandRankScore(hand: string): number {
+  const rankIdx = (ch: string) => {
+    const i = RANKS_DESC.indexOf(ch as (typeof RANKS_DESC)[number])
+    return i < 0 ? 12 : i
+  }
+  const r1 = rankIdx(hand[0] ?? '2')
+  const r2 = rankIdx(hand[1] ?? '2')
+  const hi = Math.min(r1, r2)
+  const lo = Math.max(r1, r2)
+  const isPair = hand.length === 2
+  const isSuited = hand.endsWith('s')
+  if (isPair) return Number((0.46 + ((12 - hi) / 12) * 0.54).toFixed(4))
+  const highScore = ((12 - hi) / 12) * 0.44
+  const lowScore = ((12 - lo) / 12) * 0.24
+  const suitedBonus = isSuited ? 0.11 : 0
+  const gap = lo - hi
+  const connBonus = gap === 1 ? 0.06 : gap === 2 ? 0.035 : gap === 3 ? 0.015 : 0
+  const broadwayBonus = hi <= 4 && lo <= 4 ? 0.08 : 0
+  return Math.min(0.95, Number((highScore + lowScore + suitedBonus + connBonus + broadwayBonus).toFixed(4)))
+}
+
+export function computePreflopFallbackSpot(params: {
+  gametype: string
+  depth: string
+  preflopActions: string
+  historySpot: number
+  playersCount?: number
+}): SpotSolutionModel {
+  const depthVal = Math.max(5, Number(params.depth) || 100)
+  const playersCount = params.playersCount ?? inferPlayersCountFromGametype(params.gametype)
+  const pf = analyzePreflopActions(params.preflopActions, playersCount, depthVal)
+  const actorPos = pf.actorPos ?? pf.winnerPos ?? pf.lastAggressorPos ?? pf.seats[0]!
+  const villainPos = pf.villainPos
+  const committedActor = pf.committed[actorPos] ?? 0
+  const toCall = Math.max(0, Number((pf.highestBet - committedActor).toFixed(2)))
+  const isBbOption = actorPos === 'BB' && toCall <= 0.01 && pf.raisesCount === 0
+
+  const rawActions: SpotAction[] = []
+  if (!pf.closed) {
+    if (pf.raisesCount === 0 && toCall <= 0.01) {
+      if (isBbOption) {
+        rawActions.push({ code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 })
+        const isoAmt = Math.min(depthVal, 3.5)
+        if (isoAmt < depthVal) {
+          rawActions.push({
+            code: `R${isoAmt}`,
+            label: `Iso ${isoAmt}`,
+            sizeBb: isoAmt,
+            kind: 'raise',
+            totalFreq: 0,
+            combosCount: 0,
+          })
+        }
+        rawActions.push({
+          code: 'RAI',
+          label: `Allin ${depthVal}`,
+          sizeBb: depthVal,
+          kind: 'allin',
+          totalFreq: 0,
+          combosCount: 0,
+        })
+      } else {
+        rawActions.push({ code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 })
+        const openAmt = Math.min(depthVal, actorPos === 'SB' ? 3 : 2.5)
+        if (openAmt < depthVal) {
+          rawActions.push({
+            code: `R${openAmt}`,
+            label: `Raise ${openAmt}`,
+            sizeBb: openAmt,
+            kind: 'raise',
+            totalFreq: 0,
+            combosCount: 0,
+          })
+        }
+        rawActions.push({
+          code: 'RAI',
+          label: `Allin ${depthVal}`,
+          sizeBb: depthVal,
+          kind: 'allin',
+          totalFreq: 0,
+          combosCount: 0,
+        })
+      }
+    } else {
+      rawActions.push({ code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 })
+      rawActions.push({ code: 'C', label: 'Call', sizeBb: toCall, kind: 'call', totalFreq: 0, combosCount: 0 })
+      if (pf.highestBet < depthVal * 0.85) {
+        const mult = pf.raisesCount === 0 ? 3.5 : pf.raisesCount === 1 ? (actorPos === 'SB' || actorPos === 'BB' ? 4 : 3) : 2.5
+        const nextRaise = pf.raisesCount === 0 ? 3.5 : Number((pf.highestBet * mult).toFixed(1))
+        if (nextRaise > pf.highestBet && nextRaise < depthVal * 0.85) {
+          rawActions.push({
+            code: `R${nextRaise}`,
+            label: `Raise ${nextRaise}`,
+            sizeBb: nextRaise,
+            kind: 'raise',
+            totalFreq: 0,
+            combosCount: 0,
+          })
+        }
+      }
+      if (pf.highestBet < depthVal) {
+        rawActions.push({
+          code: 'RAI',
+          label: `Allin ${depthVal}`,
+          sizeBb: depthVal,
+          kind: 'allin',
+          totalFreq: 0,
+          combosCount: 0,
+        })
+      }
+    }
+  }
+
+  const posLoosenessMap: Record<string, number> = {
+    UTG: 0.16,
+    'UTG+1': 0.19,
+    MP: 0.22,
+    LJ: 0.25,
+    HJ: 0.28,
+    CO: 0.35,
+    BTN: 0.49,
+    SB: 0.44,
+    BB: 0.56,
+  }
+  const baseVpip = posLoosenessMap[actorPos] ?? 0.3
+  const pressureScale = pf.raisesCount === 0 ? 1 : pf.raisesCount === 1 ? 0.58 : pf.raisesCount === 2 ? 0.32 : 0.18
+  const continueThresh = Math.max(0.08, Math.min(0.9, 1 - baseVpip * pressureScale))
+
+  const foldAct = rawActions.find((a) => a.kind === 'fold')
+  const checkAct = rawActions.find((a) => a.kind === 'check')
+  const callAct = rawActions.find((a) => a.kind === 'call')
+  const raiseAct = rawActions.find((a) => a.kind === 'raise')
+  const allinAct = rawActions.find((a) => a.kind === 'allin')
+
+  const matrix: Record<string, MatrixCell> = {}
+  const combos: ComboItem[] = []
+  const totals: Record<string, number> = Object.fromEntries(rawActions.map((a) => [a.code, 0]))
+  let totalCombosWeight = 0
+  let evSum = 0
+  let eqSum = 0
+
+  const buckets = new Map<string, { combos: number; evSum: number; eqSum: number; probsSum: Record<string, number> }>()
+  const addBucket = (cat: string, w: number, ev: number, eq: number, probs: Record<string, number>) => {
+    const b = buckets.get(cat) ?? {
+      combos: 0,
+      evSum: 0,
+      eqSum: 0,
+      probsSum: Object.fromEntries(rawActions.map((a) => [a.code, 0])),
+    }
+    b.combos += w
+    b.evSum += ev * w
+    b.eqSum += eq * w
+    for (const a of rawActions) b.probsSum[a.code] = (b.probsSum[a.code] ?? 0) + (probs[a.code] ?? 0) * w
+    buckets.set(cat, b)
+  }
+
+  for (const hand of grid) {
+    const count = hand.length === 2 ? 6 : hand.endsWith('s') ? 4 : 12
+    const score = preflopHandRankScore(hand)
+    const probs: Record<string, number> = Object.fromEntries(rawActions.map((a) => [a.code, 0]))
+
+    if (rawActions.length > 0) {
+      if (isBbOption && checkAct) {
+        const isoFrac = score > 0.72 ? Math.min(0.85, (score - 0.65) * 2.2) : score < 0.34 ? 0.08 : 0.14
+        const raiFrac = depthVal <= 25 && score > 0.78 ? 0.12 : 0
+        const chkFrac = Math.max(0, 1 - isoFrac - raiFrac)
+        probs[checkAct.code] = Number(chkFrac.toFixed(4))
+        if (raiseAct) probs[raiseAct.code] = Number(isoFrac.toFixed(4))
+        if (allinAct) probs[allinAct.code] = Number(raiFrac.toFixed(4))
+      } else if (!callAct && foldAct) {
+        // Unopened open-raise vs fold
+        const margin = (score - continueThresh) * 5.2
+        const playFrac = Math.max(0, Math.min(1, 0.5 + margin * 0.5))
+        const raiFrac = depthVal <= 20 && score > 0.76 ? playFrac * 0.25 : 0
+        const raiseFrac = raiseAct ? Math.max(0, playFrac - raiFrac) : 0
+        const foldFrac = Math.max(0, 1 - raiseFrac - raiFrac)
+        probs[foldAct.code] = Number(foldFrac.toFixed(4))
+        if (raiseAct) probs[raiseAct.code] = Number(raiseFrac.toFixed(4))
+        if (allinAct) probs[allinAct.code] = Number(raiFrac.toFixed(4))
+      } else if (foldAct && callAct) {
+        // Facing open / 3-bet / 4-bet
+        const margin = (score - continueThresh) * 4.5
+        const contFrac = Math.max(0, Math.min(1, 0.5 + margin * 0.5))
+        const raiFrac = allinAct && score > 0.88 && (pf.raisesCount >= 2 || depthVal <= 35) ? contFrac * 0.45 : 0
+        const aggFrac = raiseAct ? Math.max(0, Math.min(contFrac - raiFrac, (score - 0.62) * 1.9)) : 0
+        const callFrac = Math.max(0, contFrac - raiFrac - aggFrac)
+        const foldFrac = Math.max(0, 1 - callFrac - aggFrac - raiFrac)
+        probs[foldAct.code] = Number(foldFrac.toFixed(4))
+        probs[callAct.code] = Number(callFrac.toFixed(4))
+        if (raiseAct) probs[raiseAct.code] = Number(aggFrac.toFixed(4))
+        if (allinAct) probs[allinAct.code] = Number(raiFrac.toFixed(4))
+      }
+    }
+
+    const reach = pf.raisesCount === 0 ? 1 : Math.max(0.05, Math.min(1, score * 1.1))
+    const eq = Number((0.32 + score * 0.38).toFixed(3))
+    const ev = Number(((score - 0.48) * (pf.potBb * 1.45)).toFixed(2))
+    const actionEvs: Record<string, number> = {}
+    for (const a of rawActions) {
+      actionEvs[a.code] = a.kind === 'fold' ? 0 : Number((ev + (a.kind === 'raise' ? 0.08 : 0)).toFixed(2))
+    }
+
+    matrix[hand] = {
+      hand,
+      combos: count,
+      reach: Number(reach.toFixed(3)),
+      ev,
+      eq,
+      eqr: 1,
+      probs,
+      actionEvs,
+    }
+
+    for (const a of rawActions) {
+      totals[a.code] = (totals[a.code] ?? 0) + (probs[a.code] ?? 0) * count
+    }
+    totalCombosWeight += count
+    evSum += ev * count
+    eqSum += eq * count
+
+    const cat =
+      hand.length === 2
+        ? '口袋对子'
+        : hand.endsWith('s') && 'AKQJT'.includes(hand[0]!) && 'AKQJT'.includes(hand[1]!)
+          ? '同花大牌'
+          : hand.endsWith('s')
+            ? '同花起手'
+            : 'AKQJT'.includes(hand[0]!) && 'AKQJT'.includes(hand[1]!)
+              ? '非同花大牌'
+              : '其他起手牌'
+    addBucket(cat, count, ev, eq, probs)
+
+    if (hand === 'AKs' || hand === 'AA' || hand === 'QQ' || hand === 'JTs' || hand === 'A5s') {
+      const suitsPair =
+        hand.length === 2
+          ? [`${hand[0]}s${hand[1]}h`, `${hand[0]}d${hand[1]}c`]
+          : hand.endsWith('s')
+            ? [`${hand[0]}s${hand[1]}s`, `${hand[0]}h${hand[1]}h`]
+            : [`${hand[0]}s${hand[1]}h`]
+      for (const comboStr of suitsPair) {
+        combos.push({
+          combo: comboStr,
+          hand,
+          weight: reach,
+          ev,
+          eq,
+          eqr: 1,
+          blockerEvDelta: 0.05,
+          blockerFoldDelta: 1.2,
+          probs,
+          actionEvs,
+          handCategory: cat,
+          drawCategory: '翻前起手',
+        })
+      }
+    }
+  }
+
+  for (const a of rawActions) {
+    const w = totals[a.code] ?? 0
+    a.totalFreq = totalCombosWeight > 0 ? Number((w / totalCombosWeight).toFixed(4)) : 0
+    a.combosCount = Math.round(w)
+  }
+
+  const breakdown: BreakdownItem[] = [...buckets.entries()]
+    .sort((a, b) => b[1].combos - a[1].combos)
+    .map(([category, b]) => ({
+      category,
+      group: 'made',
+      combos: Number(b.combos.toFixed(1)),
+      pct: totalCombosWeight > 0 ? Number(((b.combos / totalCombosWeight) * 100).toFixed(1)) : 0,
+      ev: b.combos > 0 ? Number((b.evSum / b.combos).toFixed(2)) : 0,
+      eq: b.combos > 0 ? Number((b.eqSum / b.combos).toFixed(3)) : 0.5,
+      probs: Object.fromEntries(
+        rawActions.map((a) => [a.code, b.combos > 0 ? Number(((b.probsSum[a.code] ?? 0) / b.combos).toFixed(4)) : 0]),
+      ),
+    }))
+
+  const potType =
+    pf.raisesCount === 0
+      ? pf.steps.some((s) => s.kind === 'call')
+        ? 'Limped'
+        : 'Unopened'
+      : pf.raisesCount === 1
+        ? 'SRP'
+        : pf.raisesCount === 2
+          ? '3bet'
+          : '4bet+'
+
+  return {
+    spotKey: `${params.gametype}|${params.depth}|${pf.normalized}|${params.historySpot}||||`,
+    gametype: params.gametype,
+    depth: params.depth,
+    street: 'preflop',
+    board: '',
+    preflopActions: pf.normalized,
+    flopActions: '',
+    turnActions: '',
+    riverActions: '',
+    historySpot: params.historySpot,
+    actorPos,
+    villainPos,
+    potType,
+    potBb: pf.potBb,
+    stackBb: depthVal,
+    exactPrecomputed: false,
+    solvedInBrowser: true,
+    exploitabilityBb100: 0.45,
+    actions: rawActions,
+    heroRangeCount: Math.round(totalCombosWeight * (pf.raisesCount === 0 ? 1 : 0.38)),
+    villainRangeCount: Math.round(totalCombosWeight * 0.42),
+    avgEv: totalCombosWeight > 0 ? Number((evSum / totalCombosWeight).toFixed(2)) : 0,
+    avgEq: totalCombosWeight > 0 ? Number((eqSum / totalCombosWeight).toFixed(3)) : 0.5,
+    avgEqr: 1,
+    matrix,
+    combos,
+    breakdown,
+    blockers: [
+      { card: 'As', rank: 'A', suit: 's', heroFoldDeltaPct: -1.8, villainContinueDeltaPct: -2.4, evShiftBb: 0.12 },
+      { card: 'Ks', rank: 'K', suit: 's', heroFoldDeltaPct: -1.4, villainContinueDeltaPct: -1.9, evShiftBb: 0.09 },
+      { card: 'Qs', rank: 'Q', suit: 's', heroFoldDeltaPct: -1.1, villainContinueDeltaPct: -1.5, evShiftBb: 0.07 },
+    ],
+  }
+}
+
+export function buildTableSeatsState(params: {
+  spot: SpotSolutionModel
+  playersCount?: number
+  closed?: boolean
+}): TableSeatInfo[] {
+  const { spot, closed = false } = params
+  const playersCount = params.playersCount ?? inferPlayersCountFromGametype(spot.gametype)
+  const depthVal = Number(spot.depth) || 100
+  const pf = analyzePreflopActions(spot.preflopActions, playersCount, depthVal)
+
+  const postflopFoldedPos = (() => {
+    const flopAn = analyzeStreetActions(spot.flopActions)
+    const turnAn = analyzeStreetActions(spot.turnActions)
+    const riverAn = analyzeStreetActions(spot.riverActions)
+    const activePF = pf.activePositions
+    if (flopAn.reason === 'fold' && activePF.length >= 2) {
+      const idx = (flopAn.tokens.length - 1) % 2
+      return activePF[idx] ?? null
+    }
+    if (turnAn.reason === 'fold' && activePF.length >= 2) {
+      const idx = (turnAn.tokens.length - 1) % 2
+      return activePF[idx] ?? null
+    }
+    if (riverAn.reason === 'fold' && activePF.length >= 2) {
+      const idx = (riverAn.tokens.length - 1) % 2
+      return activePF[idx] ?? null
+    }
+    return null
+  })()
+
+  return pf.seats.map((pos) => {
+    const isFolded = pf.folded.has(pos) || postflopFoldedPos === pos
+    const committedPreflop = pf.committed[pos] ?? 0
+    const isPostflop = spot.street !== 'preflop' && parseBoardCards(spot.board).length >= 3
+    const isHero = !isFolded && !closed && spot.actorPos === pos
+    const isVillain =
+      !isHero &&
+      !isFolded &&
+      (spot.villainPos === pos ||
+        (!pf.closed && pf.lastAggressorPos === pos) ||
+        (pf.activePositions.length === 2 && pf.activePositions.includes(pos) && spot.actorPos !== pos))
+    const remainingBb = isPostflop
+      ? spot.stackBb
+      : Math.max(0, Number((depthVal - committedPreflop).toFixed(1)))
+
+    return {
+      pos,
+      isHero,
+      isVillain,
+      isFolded,
+      isDealer: pos === 'BTN',
+      committedBb: spot.street === 'preflop' ? committedPreflop : 0,
+      remainingBb,
+      lastAction: pf.lastActionBySeat[pos],
+    }
+  })
+}
+
+export function getTableSeatLayoutCoords(playersCount: number): Array<{ x: number; y: number }> {
+  if (playersCount === 2) {
+    return [
+      { x: 50, y: 84 },
+      { x: 50, y: 16 },
+    ]
+  }
+  if (playersCount === 3) {
+    return [
+      { x: 50, y: 84 },
+      { x: 18, y: 24 },
+      { x: 82, y: 24 },
+    ]
+  }
+  if (playersCount === 4) {
+    return [
+      { x: 24, y: 18 },
+      { x: 76, y: 18 },
+      { x: 76, y: 82 },
+      { x: 24, y: 82 },
+    ]
+  }
+  if (playersCount === 5) {
+    return [
+      { x: 50, y: 14 },
+      { x: 86, y: 38 },
+      { x: 72, y: 83 },
+      { x: 28, y: 83 },
+      { x: 14, y: 38 },
+    ]
+  }
+  if (playersCount === 8) {
+    return [
+      { x: 34, y: 14 },
+      { x: 66, y: 14 },
+      { x: 89, y: 34 },
+      { x: 89, y: 66 },
+      { x: 66, y: 86 },
+      { x: 34, y: 86 },
+      { x: 11, y: 66 },
+      { x: 11, y: 34 },
+    ]
+  }
+  if (playersCount === 9) {
+    return [
+      { x: 26, y: 14 },
+      { x: 50, y: 11 },
+      { x: 74, y: 14 },
+      { x: 89, y: 37 },
+      { x: 88, y: 68 },
+      { x: 66, y: 87 },
+      { x: 34, y: 87 },
+      { x: 12, y: 68 },
+      { x: 11, y: 37 },
+    ]
+  }
+  // 6-max default clockwise around oval
+  return [
+    { x: 30, y: 16 },
+    { x: 70, y: 16 },
+    { x: 90, y: 50 },
+    { x: 70, y: 84 },
+    { x: 30, y: 84 },
+    { x: 10, y: 50 },
+  ]
+}
+
 export function getCurrentStreetStatus(params: {
   board: string
+  preflopActions?: string
   flopActions?: string
   turnActions?: string
   riverActions?: string
+  playersCount?: number
+  depth?: string | number
 }): CurrentStreetStatus {
   const boardCount = parseBoardCards(params.board).length
   const flopAnalysis = analyzeStreetActions(params.flopActions ?? '')
@@ -430,17 +1106,28 @@ export function getCurrentStreetStatus(params: {
   const riverAnalysis = analyzeStreetActions(params.riverActions ?? '')
 
   if (boardCount < 3) {
-    const empty = analyzeStreetActions('')
+    const pf = analyzePreflopActions(
+      params.preflopActions ?? '',
+      params.playersCount ?? 6,
+      Number(params.depth) || 100,
+    )
+    const pfAsStreet: StreetActionAnalysis = {
+      tokens: pf.tokens,
+      normalized: pf.normalized,
+      closed: pf.closed,
+      reason: pf.closeReason,
+      hasAggression: pf.raisesCount > 0,
+    }
     return {
       street: 'preflop',
       boardCount,
-      actionsStr: '',
-      analysis: empty,
-      closed: false,
-      reason: null,
-      needsNextStreetCard: false,
-      nextStreet: null,
-      isHandComplete: false,
+      actionsStr: pf.normalized,
+      analysis: pfAsStreet,
+      closed: pf.closed,
+      reason: pf.closeReason,
+      needsNextStreetCard: pf.readyForFlop,
+      nextStreet: pf.readyForFlop ? 'flop' : null,
+      isHandComplete: pf.closed && pf.closeReason === 'fold',
     }
   }
 
@@ -602,24 +1289,36 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
   const depth = q.get('depth') || (gametype === 'Cash6mGeneral_6mNL25R25' ? '30' : '100')
   const hasExplicitBoard = q.has('board')
   const hasExplicitPreflop = q.has('preflop_actions')
+  const hasExplicitHistory = q.has('history_spot')
+  const rawFlopActions = q.get('flop_actions') ?? ''
+  const rawTurnActions = q.get('turn_actions') ?? ''
+  const rawRiverActions = q.get('river_actions') ?? ''
+  const hasPostflopActions = Boolean(rawFlopActions) || Boolean(rawTurnActions) || Boolean(rawRiverActions)
+
+  const openInPreflop = !hasExplicitBoard && (hasExplicitHistory || hasExplicitPreflop) && !hasPostflopActions
   const board = hasExplicitBoard
     ? (q.get('board') ?? '').replace(/\s+/g, '')
-    : tab === 'custom'
-      ? 'Ts7h3s'
-      : gametype === 'Cash6mGeneral_6mNL25R25'
+    : openInPreflop
+      ? ''
+      : tab === 'custom'
         ? 'Ts7h3s'
-        : 'AsKd7c'
+        : gametype === 'Cash6mGeneral_6mNL25R25'
+          ? 'Ts7h3s'
+          : 'AsKd7c'
 
-  const preflopActions = hasExplicitPreflop
+  const rawPreflopActions = hasExplicitPreflop
     ? (q.get('preflop_actions') ?? '')
     : board
       ? getDefaultPreflopLineForMode(gametype)
       : ''
 
   const boardCards = parseBoardCards(board)
-  const rawFlopActions = q.get('flop_actions') ?? ''
-  const rawTurnActions = q.get('turn_actions') ?? ''
-  const rawRiverActions = q.get('river_actions') ?? ''
+  const pfAnalysis = analyzePreflopActions(
+    rawPreflopActions,
+    inferPlayersCountFromGametype(gametype),
+    Number(depth) || 100,
+  )
+  const preflopActions = boardCards.length === 0 ? pfAnalysis.normalized : rawPreflopActions
 
   const flopAnalysis = analyzeStreetActions(rawFlopActions)
   const turnAnalysis = analyzeStreetActions(rawTurnActions)
@@ -633,7 +1332,6 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
       : ''
 
   const rawHistorySpot = Math.max(0, Math.trunc(Number(q.get('history_spot') ?? 0) || 0))
-  const hasPostflopActions = Boolean(rawFlopActions) || Boolean(rawTurnActions) || Boolean(rawRiverActions)
   const normalizedPostflopCount =
     (boardCards.length >= 3 ? flopAnalysis.tokens.length : 0) +
     (boardCards.length >= 4 && flopAnalysis.reason !== 'fold' ? turnAnalysis.tokens.length : 0) +
@@ -643,8 +1341,7 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
 
   let historySpot = rawHistorySpot
   if (boardCards.length === 0) {
-    const preflopCount = preflopActions ? preflopActions.split('-').filter(Boolean).length : 0
-    historySpot = Math.min(rawHistorySpot, preflopCount)
+    historySpot = Math.min(rawHistorySpot, pfAnalysis.tokens.length)
   } else if (hasPostflopActions) {
     historySpot = Math.min(rawHistorySpot, normalizedPostflopCount)
   }
@@ -823,24 +1520,27 @@ function formatCodeLabel(code: string): string {
   return code
 }
 
-export function buildActionRailNodes(spot: SpotSolutionModel): {
+export function buildActionRailNodes(
+  spot: SpotSolutionModel,
+  playersCount = inferPlayersCountFromGametype(spot.gametype),
+): {
   preflopSteps: RailStep[]
   flopSteps: RailStep[]
   turnSteps: RailStep[]
   riverSteps: RailStep[]
 } {
   const depthVal = Number(spot.depth) || 100
-  const seats = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB']
-  const tokens = spot.preflopActions ? spot.preflopActions.split('-').filter(Boolean) : []
+  const pf = analyzePreflopActions(spot.preflopActions, playersCount, depthVal)
+  const tokens = pf.tokens
   const preflopSteps: RailStep[] = []
 
   if (tokens.length === 0 && spot.street === 'preflop') {
     preflopSteps.push({
       id: 'pf-0',
       street: 'preflop',
-      pos: spot.actorPos || 'UTG',
+      pos: spot.actorPos || pf.actorPos || pf.seats[0] || 'UTG',
       stackBb: depthVal,
-      potBb: spot.potBb || 1.5,
+      potBb: spot.potBb || pf.potBb || 1.5,
       active: true,
       preflopActions: '',
       flopActions: '',
@@ -858,70 +1558,53 @@ export function buildActionRailNodes(spot: SpotSolutionModel): {
       })),
     })
   } else {
-    const folded = new Set<number>()
-    let cursor = 0
-    let runningPot = 1.5
-    for (let i = 0; i < tokens.length; i++) {
-      while (folded.has(cursor % seats.length) && folded.size < seats.length) cursor++
-      const seatIdx = cursor % seats.length
-      const pos = seats[seatIdx]!
-      const tok = tokens[i]!
-      const kind = classifyCodeKind(tok)
-      const prefix = tokens.slice(0, i).join('-')
-      const isCurrentPreflop = spot.street === 'preflop' && i === tokens.length - 1 && spot.historySpot === i
-      if (kind === 'fold') folded.add(seatIdx)
-      if (tok.startsWith('R')) {
-        const amt = Number(tok.slice(1))
-        if (Number.isFinite(amt)) runningPot += amt
-      } else if (kind === 'call') {
-        runningPot += 2.5
-      }
+    for (const s of pf.steps) {
+      const isCurrentPreflop = spot.street === 'preflop' && s.index === tokens.length - 1 && spot.historySpot === s.index
       preflopSteps.push({
-        id: `pf-${i}`,
+        id: `pf-${s.index}`,
         street: 'preflop',
-        pos,
+        pos: s.pos,
         stackBb: depthVal,
-        potBb: Number(runningPot.toFixed(1)),
+        potBb: s.potBb,
         active: isCurrentPreflop,
-        preflopActions: prefix,
+        preflopActions: s.prefix,
         flopActions: '',
         turnActions: '',
         riverActions: '',
-        historySpot: i,
+        historySpot: s.index,
         options: [
           {
-            code: tok,
-            label: formatCodeLabel(tok),
-            kind,
+            code: s.code,
+            label: formatCodeLabel(s.code),
+            kind: s.kind,
             picked: true,
-            nextActions: tokens.slice(0, i + 1).join('-'),
-            nextHistorySpot: i + 1,
+            nextActions: tokens.slice(0, s.index + 1).join('-'),
+            nextHistorySpot: s.index + 1,
           },
         ],
       })
-      cursor++
     }
-    if (spot.street === 'preflop' && tokens.length > 0) {
+    if (spot.street === 'preflop' && tokens.length > 0 && !pf.closed) {
       preflopSteps.push({
         id: `pf-${tokens.length}`,
         street: 'preflop',
-        pos: spot.actorPos,
+        pos: spot.actorPos || pf.actorPos || pf.seats[0]!,
         stackBb: depthVal,
-        potBb: spot.potBb,
+        potBb: spot.potBb || pf.potBb,
         active: true,
-        preflopActions: spot.preflopActions,
+        preflopActions: pf.normalized,
         flopActions: '',
         turnActions: '',
         riverActions: '',
-        historySpot: spot.historySpot,
+        historySpot: tokens.length,
         options: spot.actions.map((a) => ({
           code: a.code,
           label: a.label,
           kind: a.kind,
           freq: a.totalFreq,
           picked: false,
-          nextActions: `${spot.preflopActions}-${a.code}`,
-          nextHistorySpot: spot.historySpot + 1,
+          nextActions: `${pf.normalized}-${a.code}`,
+          nextHistorySpot: tokens.length + 1,
         })),
       })
     }

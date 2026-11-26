@@ -1,13 +1,19 @@
 import { describe, expect, test } from 'bun:test'
 
+import { router } from '../app/router.ts'
 import {
   DEFAULT_OFFLINE_SPOT,
+  analyzePreflopActions,
   analyzeStreetActions,
   buildActionRailNodes,
+  buildTableSeatsState,
+  computePreflopFallbackSpot,
   getCurrentStreetStatus,
+  getTableSeatsForPlayers,
   getUnusedDeckCards,
   normalizeClosedStreetActions,
   parseStudySearchParams,
+  pickRandomFlopBoard,
   pickRandomNextBoardCard,
   type SpotSolutionModel,
 } from '../app/actions/study/public/study-types.ts'
@@ -329,12 +335,148 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(src).toContain('data-tst="btn-pick-turn-card"')
     expect(src).toContain('data-tst="btn-deal-random-river"')
     expect(src).toContain('data-tst="btn-pick-river-card"')
+    expect(src).toContain('data-tst="btn-deal-random-flop"')
+    expect(src).toContain('data-tst="btn-pick-flop-cards"')
     expect(src).toContain('等待发出转牌 · 选择上方/下方转牌')
     expect(src).toContain('等待发出河牌 · 选择上方/下方河牌')
+    expect(src).toContain('等待发出翻牌 · 选择上方/下方翻牌')
     expect(src).toContain('本手已在翻牌圈弃牌结束')
     expect(src).toContain('过牌至下一街')
     expect(src).toContain('跟注进入转牌')
     expect(src).not.toMatch(/historySpot\s*=\s*3\b/)
     expect(src).not.toMatch(/historySpot\s*=\s*6\b/)
+    const loadSpotSlice = src.slice(src.indexOf('const loadSpotSolution'), src.indexOf('const loadAggregatedReports'))
+    expect(loadSpotSlice).toContain('computePreflopFallbackSpot')
+    expect(loadSpotSlice).not.toContain('Ts7h3s')
+  })
+
+  test('parseStudySearchParams opens history_spot=0 without board in Preflop while bare /solutions stays on Flop', () => {
+    const preflopRoot = parseStudySearchParams(
+      '?strategy_view=strategy&gametype=Cash6mGeneral_6mNL50R50&depth=100&history_spot=0',
+      'strategy',
+    )
+    expect(preflopRoot.board).toBe('')
+    expect(preflopRoot.preflopActions).toBe('')
+    expect(preflopRoot.historySpot).toBe(0)
+
+    const preflopBranch = parseStudySearchParams(
+      '?strategy_view=strategy&gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-R2.5&history_spot=2',
+      'strategy',
+    )
+    expect(preflopBranch.board).toBe('')
+    expect(preflopBranch.preflopActions).toBe('F-R2.5')
+    expect(preflopBranch.historySpot).toBe(2)
+
+    const bareStrategy = parseStudySearchParams('?strategy_view=strategy', 'strategy')
+    expect(bareStrategy.board).toBe('Ts7h3s')
+    expect(bareStrategy.preflopActions).toBe('F-F-R2.5-F-F-R7-C')
+  })
+
+  test('UTG Fold -> HJ Raise 2.5 -> CO -> BTN -> SB -> BB Call stays in Preflop and closes ready for Flop', () => {
+    // UTG Fold -> HJ acts
+    const afterUtgFold = computePreflopFallbackSpot({
+      gametype: 'Cash6mGeneral_6mNL50R50',
+      depth: '100',
+      preflopActions: 'F',
+      historySpot: 1,
+      playersCount: 6,
+    })
+    expect(afterUtgFold.street).toBe('preflop')
+    expect(afterUtgFold.board).toBe('')
+    expect(afterUtgFold.actorPos).toBe('HJ')
+    expect(afterUtgFold.potBb).toBe(1.5)
+
+    // HJ Raise 2.5 -> CO acts in preflop (never jumps to Ts7h3s flop!)
+    const afterHjRaise = computePreflopFallbackSpot({
+      gametype: 'Cash6mGeneral_6mNL50R50',
+      depth: '100',
+      preflopActions: 'F-R2.5',
+      historySpot: 2,
+      playersCount: 6,
+    })
+    expect(afterHjRaise.street).toBe('preflop')
+    expect(afterHjRaise.board).toBe('')
+    expect(afterHjRaise.actorPos).toBe('CO')
+    expect(afterHjRaise.villainPos).toBe('HJ')
+    expect(afterHjRaise.potBb).toBe(4)
+    expect(afterHjRaise.actions.map((a) => a.code)).toContain('F')
+    expect(afterHjRaise.actions.map((a) => a.code)).toContain('C')
+    expect(afterHjRaise.actions.some((a) => a.kind === 'raise')).toBe(true)
+    expect(Object.keys(afterHjRaise.matrix)).toHaveLength(169)
+
+    const coRail = buildActionRailNodes(afterHjRaise, 6)
+    expect(coRail.preflopSteps.map((s) => s.pos)).toEqual(['UTG', 'HJ', 'CO'])
+    expect(coRail.preflopSteps[2]?.active).toBe(true)
+    expect(coRail.flopSteps).toHaveLength(0)
+
+    // CO Fold -> BTN acts
+    expect(analyzePreflopActions('F-R2.5-F', 6, 100).actorPos).toBe('BTN')
+    // BTN Fold -> SB acts
+    expect(analyzePreflopActions('F-R2.5-F-F', 6, 100).actorPos).toBe('SB')
+    // SB Fold -> BB acts
+    expect(analyzePreflopActions('F-R2.5-F-F-F', 6, 100).actorPos).toBe('BB')
+
+    // BB Call -> closes Preflop ready for Flop
+    const pfClosed = analyzePreflopActions('F-R2.5-F-F-F-C', 6, 100)
+    expect(pfClosed.closed).toBe(true)
+    expect(pfClosed.closeReason).toBe('call')
+    expect(pfClosed.readyForFlop).toBe(true)
+    expect(pfClosed.potBb).toBe(5.5)
+
+    const closedStatus = getCurrentStreetStatus({
+      board: '',
+      preflopActions: 'F-R2.5-F-F-F-C',
+      playersCount: 6,
+      depth: 100,
+    })
+    expect(closedStatus.street).toBe('preflop')
+    expect(closedStatus.closed).toBe(true)
+    expect(closedStatus.needsNextStreetCard).toBe(true)
+    expect(closedStatus.nextStreet).toBe('flop')
+
+    const closedSpot = computePreflopFallbackSpot({
+      gametype: 'Cash6mGeneral_6mNL50R50',
+      depth: '100',
+      preflopActions: 'F-R2.5-F-F-F-C',
+      historySpot: 6,
+      playersCount: 6,
+    })
+    const closedRail = buildActionRailNodes(closedSpot, 6)
+    expect(closedRail.preflopSteps).toHaveLength(6)
+    expect(closedRail.preflopSteps.some((s) => s.active)).toBe(false)
+
+    // Random flop draws 3 distinct valid cards
+    const rndFlop = pickRandomFlopBoard(() => 0)
+    expect(rndFlop).toHaveLength(6)
+    expect(rndFlop).toBe('AsAhAd')
+  })
+
+  test('Table seats render all 2/3/6/8/9-max seats with live folded/Hero/Villain state', async () => {
+    expect(getTableSeatsForPlayers(2)).toEqual(['BTN', 'BB'])
+    expect(getTableSeatsForPlayers(3)).toEqual(['BTN', 'SB', 'BB'])
+    expect(getTableSeatsForPlayers(6)).toEqual(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'])
+    expect(getTableSeatsForPlayers(8)).toEqual(['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'])
+    expect(getTableSeatsForPlayers(9)).toEqual(['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'])
+
+    const spotCo = computePreflopFallbackSpot({
+      gametype: 'Cash6mGeneral_6mNL50R50',
+      depth: '100',
+      preflopActions: 'F-R2.5',
+      historySpot: 2,
+      playersCount: 6,
+    })
+    const seats6 = buildTableSeatsState({ spot: spotCo, playersCount: 6 })
+    expect(seats6.map((s) => s.pos)).toEqual(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'])
+    expect(seats6.find((s) => s.pos === 'UTG')).toMatchObject({ isFolded: true, isHero: false })
+    expect(seats6.find((s) => s.pos === 'HJ')).toMatchObject({ isFolded: false, isVillain: true, committedBb: 2.5 })
+    expect(seats6.find((s) => s.pos === 'CO')).toMatchObject({ isFolded: false, isHero: true })
+
+    // SSR /solutions renders all 6-max seats on the table
+    const res = await router.fetch(new Request('http://127.0.0.1/solutions?strategy_view=strategy'))
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    for (const pos of ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB']) {
+      expect(html).toContain(`data-tst="table-seat-${pos}"`)
+    }
   })
 })
