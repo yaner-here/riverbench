@@ -10,7 +10,7 @@ import { clientEntry, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { cards, cardText, grid } from '../../../data/public/poker.js'
-import { runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
+import { isCfrAbortError, runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
 import { routes } from '../../../routes.ts'
 import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { routeHref } from '../../../ui/public/navigation.tsx'
@@ -182,6 +182,59 @@ export const StudyPage = clientEntry(
     let reportsSeq = 0
     let lastReportsKey = ''
     let initializedBrowser = false
+    let cfrAbortController: AbortController | null = null
+    let cfrProgressBarEl: HTMLElement | undefined
+    let cfrProgressPctEl: HTMLElement | undefined
+    let cfrSolveBtnLabelEl: HTMLElement | undefined
+    let cfrProgressRaf = 0
+
+    const flushCfrProgressDom = (pct: number) => {
+      if (cfrProgressBarEl) cfrProgressBarEl.style.width = `${pct}%`
+      if (cfrProgressPctEl) cfrProgressPctEl.textContent = `${pct}%`
+      if (cfrSolveBtnLabelEl) {
+        cfrSolveBtnLabelEl.textContent = solvingCfr ? `求解中 ${pct}% · 重新解算` : '运行浏览器 CFR 解算'
+      }
+    }
+
+    const scheduleCfrProgressDom = (pct: number) => {
+      solveProgress = pct
+      if (typeof requestAnimationFrame !== 'function') {
+        flushCfrProgressDom(pct)
+        return
+      }
+      if (cfrProgressRaf) return
+      cfrProgressRaf = requestAnimationFrame(() => {
+        cfrProgressRaf = 0
+        flushCfrProgressDom(solveProgress)
+      })
+    }
+
+    const cancelActiveCfr = (nextStatus?: string) => {
+      if (cfrProgressRaf && typeof cancelAnimationFrame === 'function') {
+        cancelAnimationFrame(cfrProgressRaf)
+        cfrProgressRaf = 0
+      }
+      if (cfrAbortController) {
+        cfrAbortController.abort()
+        cfrAbortController = null
+      }
+      if (nextStatus !== undefined) {
+        ++requestSeq
+        solvingCfr = false
+        solveProgress = 0
+        statusMessage = nextStatus
+        flushCfrProgressDom(0)
+        void handle.update()
+      }
+    }
+
+    handle.signal.addEventListener(
+      'abort',
+      () => {
+        cancelActiveCfr()
+      },
+      { once: true },
+    )
 
     const applyAppearanceFromStorage = () => {
       if (typeof window === 'undefined') return
@@ -229,7 +282,11 @@ export const StudyPage = clientEntry(
       overrides?: Partial<CustomSolveDraft>,
       meta?: { reason?: string },
     ) => {
+      cancelActiveCfr()
       const seq = ++requestSeq
+      const ctrl = new AbortController()
+      cfrAbortController = ctrl
+      const wasSolving = solvingCfr
       solvingCfr = true
       solveProgress = 8
       const req: CustomSolveDraft = {
@@ -237,29 +294,34 @@ export const StudyPage = clientEntry(
         ...overrides,
         board: overrides?.board ?? (board || customDraft.board),
       }
-      statusMessage = meta?.reason ?? '正在浏览器 Web Worker 中运行实时 CFR 求解…'
-      void handle.update()
+      statusMessage = meta?.reason ?? '正在浏览器 Web Worker 中异步运行实时 CFR 求解…'
+      const solvePromise = runBrowserCfrSolve(
+        {
+          board: req.board,
+          pot: req.pot,
+          stack: req.stack,
+          actor: req.actor,
+          facingBetBb: req.facingBetBb,
+          oopRange: normalizeRangeTextForCfr(req.oopRange),
+          ipRange: normalizeRangeTextForCfr(req.ipRange),
+          betSizes: req.betSizes,
+          iterations: req.iterations,
+          locks: req.locks,
+        },
+        (pct) => {
+          if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
+          scheduleCfrProgressDom(pct)
+        },
+        { signal: ctrl.signal },
+      )
+      if (!wasSolving) {
+        void handle.update()
+      } else {
+        scheduleCfrProgressDom(8)
+      }
       try {
-        const res = await runBrowserCfrSolve(
-          {
-            board: req.board,
-            pot: req.pot,
-            stack: req.stack,
-            actor: req.actor,
-            facingBetBb: req.facingBetBb,
-            oopRange: normalizeRangeTextForCfr(req.oopRange),
-            ipRange: normalizeRangeTextForCfr(req.ipRange),
-            betSizes: req.betSizes,
-            iterations: req.iterations,
-            locks: req.locks,
-          },
-          (pct) => {
-            if (seq !== requestSeq || handle.signal.aborted) return
-            solveProgress = pct
-            void handle.update()
-          },
-        )
-        if (seq !== requestSeq || handle.signal.aborted) return
+        const res = await solvePromise
+        if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
         spot = normalizeBrowserSolve(res, {
           gametype,
           depth,
@@ -273,11 +335,13 @@ export const StudyPage = clientEntry(
         solveProgress = 100
         statusMessage = `Web Worker CFR 已完成 (${res.iterations} 次迭代 · ${res.elapsedMs}ms · Exploitability ${res.exploitabilityBb100} bb/100)`
       } catch (err) {
-        if (seq !== requestSeq) return
+        if (seq !== requestSeq || ctrl.signal.aborted || isCfrAbortError(err)) return
         statusMessage = `CFR 求解出错：${err instanceof Error ? err.message : String(err)}`
       } finally {
         if (seq === requestSeq) {
+          if (cfrAbortController === ctrl) cfrAbortController = null
           solvingCfr = false
+          flushCfrProgressDom(solveProgress)
           void handle.update()
         }
       }
@@ -344,6 +408,7 @@ export const StudyPage = clientEntry(
 
       if (streetStatus.closed) {
         ++requestSeq
+        cancelActiveCfr()
         loadingSpot = false
         solvingCfr = false
         if (boardCards.length === 0) {
@@ -393,6 +458,7 @@ export const StudyPage = clientEntry(
         return
       }
 
+      cancelActiveCfr()
       const seq = ++requestSeq
       loadingSpot = true
       statusMessage = '正在查询预计算 GTO 决策库…'
@@ -652,6 +718,7 @@ export const StudyPage = clientEntry(
         variant = detail.variant
         if (variant === 'plo4' || variant === 'plo5') {
           ++requestSeq
+          cancelActiveCfr()
           loadingSpot = false
           solvingCfr = false
           activeTab = 'plo'
@@ -1740,9 +1807,29 @@ export const StudyPage = clientEntry(
               {solvingCfr ? (
                 <div class="flex items-center gap-2">
                   <div class="h-1.5 w-28 overflow-hidden rounded-full bg-paper-elevation4">
-                    <div class="h-full bg-button-primary-main" style={{ width: `${solveProgress}%` }} />
+                    <div
+                      mix={ref((el) => {
+                        cfrProgressBarEl = el
+                      })}
+                      class="h-full bg-button-primary-main transition-[width] duration-75"
+                      style={{ width: `${solveProgress}%` }}
+                    />
                   </div>
-                  <span class="font-semibold text-primary-main tabular-nums">{solveProgress}%</span>
+                  <span
+                    mix={ref((el) => {
+                      cfrProgressPctEl = el
+                    })}
+                    class="font-semibold text-primary-main tabular-nums"
+                  >
+                    {solveProgress}%
+                  </span>
+                  <button
+                    type="button"
+                    class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
+                    mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
+                  >
+                    停止
+                  </button>
                 </div>
               ) : null}
             </div>
@@ -1957,10 +2044,20 @@ export const StudyPage = clientEntry(
                       >
                         🔒 锁定 {chosenHand} 频率
                       </button>
+                      {solvingCfr ? (
+                        <button
+                          type="button"
+                          data-tst="cfr_cancel_btn"
+                          class="rw-btn rw-btn-sm rw-btn-outline"
+                          mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
+                        >
+                          停止求解
+                        </button>
+                      ) : null}
                       <button
                         type="button"
+                        data-tst="cfr_solve_btn"
                         class="rw-btn rw-btn-md rw-btn-primary"
-                        disabled={solvingCfr}
                         mix={on('click', () => {
                           const parsedSizes = betSizesText
                             .split(/[,\s]+/)
@@ -1998,7 +2095,13 @@ export const StudyPage = clientEntry(
                           void runCfrForSpot()
                         })}
                       >
-                        {solvingCfr ? `求解中 ${solveProgress}%…` : '运行浏览器 CFR 解算'}
+                        <span
+                          mix={ref((el) => {
+                            cfrSolveBtnLabelEl = el
+                          })}
+                        >
+                          {solvingCfr ? `求解中 ${solveProgress}% · 重新解算` : '运行浏览器 CFR 解算'}
+                        </span>
                       </button>
                     </div>
                   </div>

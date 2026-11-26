@@ -158,15 +158,68 @@ function classifyComboOnBoard(a: number, b: number, boardCards: number[]): { mad
   return { made, draw }
 }
 
-/**
- * Browser-resident CFR+ solver computing equilibrium frequencies, combo/action EVs,
- * equity realizations, nodelocking overrides, and exploitability strictly client-side.
- */
-export function solveCustomSpotInBrowser(
-  req: BrowserSolveRequest,
-  onProgress?: (pct: number) => void,
-): BrowserSolveResult {
-  const startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+export function isCfrAbortError(err: unknown): boolean {
+  return err instanceof Error && err.name === 'AbortError'
+}
+
+function makeAbortError(): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('CFR solve aborted', 'AbortError')
+  }
+  const err = new Error('CFR solve aborted')
+  err.name = 'AbortError'
+  return err
+}
+
+function yieldToEventLoop(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, 0))
+}
+
+function throwIfAborted(signal?: AbortSignal) {
+  if (signal?.aborted) throw makeAbortError()
+}
+
+const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
+
+interface ComboEntry {
+  a: number
+  b: number
+  w: number
+}
+
+interface PreparedCfrContext {
+  req: BrowserSolveRequest
+  startedAt: number
+  boardCards: number[]
+  street: BrowserSolveResult['street']
+  pot: number
+  stack: number
+  actor: 'OOP' | 'IP'
+  facing: number
+  uniqueActions: BrowserAction[]
+  H: ComboEntry[]
+  V: ComboEntry[]
+  lockMap: Map<string, Record<string, number>>
+  remainingDeck: number[]
+  runouts: number
+  drawsNeeded: number
+  rng: () => number
+  heroEqVsVillain: Float64Array
+  iterations: number
+  K: number
+  reg: Float64Array
+  strat: Float64Array
+  avgStrat: Float64Array
+  comboNames: string[]
+  handClasses: string[]
+  lockedRows: Array<Float64Array | null>
+  utilsRows: Float64Array[]
+  heroBuf: number[]
+  villainBuf: number[]
+}
+
+function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext {
+  const startedAt = nowMs()
   const boardCards = cards(req.board || '') as number[]
   const street: BrowserSolveResult['street'] =
     boardCards.length === 0
@@ -244,11 +297,10 @@ export function solveCustomSpotInBrowser(
   if (!oppRange.length) oppRange = parseRange('KK,QQ,JJ,AKs,AQo', boardCards)
   if (actor === 'IP') [heroRange, oppRange] = [oppRange, heroRange]
 
-  // Subsample large wildcard ranges cleanly to keep browser solve under ~150ms
-  const capRange = (r: Array<{ a: number; b: number; w: number }>, maxN: number) => {
+  const capRange = (r: ComboEntry[], maxN: number) => {
     if (r.length <= maxN) return r
     const step = r.length / maxN
-    const out: Array<{ a: number; b: number; w: number }> = []
+    const out: ComboEntry[] = []
     for (let i = 0; i < maxN; i++) out.push(r[Math.floor(i * step)])
     return out
   }
@@ -260,65 +312,163 @@ export function solveCustomSpotInBrowser(
     lockMap.set(l.hand.trim(), l.probs)
   }
 
-  // Compute exact (river) or Monte-Carlo runout (flop/turn) showdown equities for hero combos vs villain range
   const remainingDeck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !boardCards.includes(c))
   const runouts = boardCards.length === 5 ? 1 : Math.min(req.runoutsSample ?? 24, 36)
   const drawsNeeded = Math.max(0, 5 - boardCards.length)
   const rng = makeRng(deterministicHash(`${req.board}|${pot}|${stack}|${req.oopRange}|${req.ipRange}`))
+  const heroEqVsVillain = new Float64Array(H.length)
+  const iterations = Math.min(Math.max(40, req.iterations ?? 240), 1200)
+  const K = uniqueActions.length
 
-  const equities = new Float64Array(H.length)
-  const heroEqVsVillain = H.map((hc, hi) => {
-    const validV = V.filter((vc) => vc.a !== hc.a && vc.a !== hc.b && vc.b !== hc.a && vc.b !== hc.b)
-    if (!validV.length) {
-      equities[hi] = 0.5
-      return 0.5
+  const totalCards = boardCards.length + drawsNeeded + 2
+  const heroBuf = new Array<number>(totalCards)
+  const villainBuf = new Array<number>(totalCards)
+  for (let i = 0; i < boardCards.length; i++) {
+    heroBuf[i] = boardCards[i]
+    villainBuf[i] = boardCards[i]
+  }
+
+  return {
+    req,
+    startedAt,
+    boardCards,
+    street,
+    pot,
+    stack,
+    actor,
+    facing,
+    uniqueActions,
+    H,
+    V,
+    lockMap,
+    remainingDeck,
+    runouts,
+    drawsNeeded,
+    rng,
+    heroEqVsVillain,
+    iterations,
+    K,
+    reg: new Float64Array(H.length * K),
+    strat: new Float64Array(H.length * K),
+    avgStrat: new Float64Array(H.length * K),
+    comboNames: new Array<string>(H.length),
+    handClasses: new Array<string>(H.length),
+    lockedRows: new Array<Float64Array | null>(H.length),
+    utilsRows: new Array<Float64Array>(H.length),
+    heroBuf,
+    villainBuf,
+  }
+}
+
+function computeHeroComboEquity(ctx: PreparedCfrContext, hi: number): number {
+  const { H, V, boardCards, remainingDeck, runouts, drawsNeeded, rng, heroBuf, villainBuf } = ctx
+  const hc = H[hi]
+  const validV: ComboEntry[] = []
+  for (let vi = 0; vi < V.length; vi++) {
+    const vc = V[vi]
+    if (vc.a !== hc.a && vc.a !== hc.b && vc.b !== hc.a && vc.b !== hc.b) validV.push(vc)
+  }
+  if (!validV.length) {
+    ctx.heroEqVsVillain[hi] = 0.5
+    return 0.5
+  }
+
+  let wins = 0
+  let count = 0
+  const bLen = boardCards.length
+  const hIdxA = bLen + drawsNeeded
+  const hIdxB = hIdxA + 1
+
+  if (drawsNeeded === 0) {
+    heroBuf[hIdxA] = hc.a
+    heroBuf[hIdxB] = hc.b
+    const heroScore = score(heroBuf)
+    for (let vi = 0; vi < validV.length; vi++) {
+      const vc = validV[vi]
+      villainBuf[hIdxA] = vc.a
+      villainBuf[hIdxB] = vc.b
+      const vs = score(villainBuf)
+      wins += heroScore > vs ? vc.w : heroScore === vs ? vc.w * 0.5 : 0
+      count += vc.w
     }
-    let wins = 0
-    let count = 0
-    if (drawsNeeded === 0) {
-      const heroScore = score([...boardCards, hc.a, hc.b])
-      for (const vc of validV) {
-        const vs = score([...boardCards, vc.a, vc.b])
+  } else {
+    const pool = remainingDeck.filter((c) => c !== hc.a && c !== hc.b)
+    const extra = new Array<number>(drawsNeeded)
+    for (let r = 0; r < runouts; r++) {
+      let maskLo = 0
+      let maskHi = 0
+      for (let k = 0; k < drawsNeeded; k++) {
+        let c: number
+        while (true) {
+          c = pool[Math.floor(rng() * pool.length)]
+          if (c < 30) {
+            if ((maskLo & (1 << c)) === 0) {
+              maskLo |= 1 << c
+              break
+            }
+          } else {
+            if ((maskHi & (1 << (c - 30))) === 0) {
+              maskHi |= 1 << (c - 30)
+              break
+            }
+          }
+        }
+        extra[k] = c
+        heroBuf[bLen + k] = c
+        villainBuf[bLen + k] = c
+      }
+      heroBuf[hIdxA] = hc.a
+      heroBuf[hIdxB] = hc.b
+      const heroScore = score(heroBuf)
+      for (let vi = 0; vi < validV.length; vi++) {
+        const vc = validV[vi]
+        const aHit = vc.a < 30 ? (maskLo & (1 << vc.a)) !== 0 : (maskHi & (1 << (vc.a - 30))) !== 0
+        if (aHit) continue
+        const bHit = vc.b < 30 ? (maskLo & (1 << vc.b)) !== 0 : (maskHi & (1 << (vc.b - 30))) !== 0
+        if (bHit) continue
+        villainBuf[hIdxA] = vc.a
+        villainBuf[hIdxB] = vc.b
+        const vs = score(villainBuf)
         wins += heroScore > vs ? vc.w : heroScore === vs ? vc.w * 0.5 : 0
         count += vc.w
       }
-    } else {
-      const pool = remainingDeck.filter((c) => c !== hc.a && c !== hc.b)
-      for (let r = 0; r < runouts; r++) {
-        const extra: number[] = []
-        for (let k = 0; k < drawsNeeded; k++) {
-          let c: number
-          do {
-            c = pool[Math.floor(rng() * pool.length)]
-          } while (extra.includes(c))
-          extra.push(c)
-        }
-        const runBoard = [...boardCards, ...extra]
-        const heroScore = score([...runBoard, hc.a, hc.b])
-        for (let vi = 0; vi < validV.length; vi++) {
-          const vc = validV[vi]
-          if (extra.includes(vc.a) || extra.includes(vc.b)) continue
-          const vs = score([...runBoard, vc.a, vc.b])
-          wins += heroScore > vs ? vc.w : heroScore === vs ? vc.w * 0.5 : 0
-          count += vc.w
-        }
-      }
     }
-    const eq = count > 0 ? wins / count : 0.5
-    equities[hi] = eq
-    return eq
-  })
+  }
 
-  // Vectorized CFR+ iterations on equilibrium bet/check/fold/call/raise tree
-  const iterations = Math.min(Math.max(40, req.iterations ?? 240), 1200)
-  const K = uniqueActions.length
-  const reg = new Float64Array(H.length * K)
-  const strat = new Float64Array(H.length * K)
-  const avgStrat = new Float64Array(H.length * K)
+  const eq = count > 0 ? wins / count : 0.5
+  ctx.heroEqVsVillain[hi] = eq
+  return eq
+}
 
-  const actionUtilities = (eq: number, comboIdx: number): Float64Array => {
+function initCfrIterationState(ctx: PreparedCfrContext) {
+  const { H, K, uniqueActions, pot, facing, lockMap, heroEqVsVillain, comboNames, handClasses, lockedRows, utilsRows } =
+    ctx
+  for (let h = 0; h < H.length; h++) {
+    const comboName = cardText(H[h].a) + cardText(H[h].b)
+    const clsName = handClass(H[h].a, H[h].b)
+    comboNames[h] = comboName
+    handClasses[h] = clsName
+
+    const locked = lockMap.get(comboName) ?? lockMap.get(clsName)
+    if (locked) {
+      let sumL = 0
+      const row = new Float64Array(K)
+      for (let k = 0; k < K; k++) {
+        const w = Math.max(0, locked[uniqueActions[k].code] ?? 0)
+        row[k] = w
+        sumL += w
+      }
+      for (let k = 0; k < K; k++) {
+        row[k] = sumL > 0 ? row[k] / sumL : 1 / K
+      }
+      lockedRows[h] = row
+    } else {
+      lockedRows[h] = null
+    }
+
+    const eq = heroEqVsVillain[h]
     const out = new Float64Array(K)
-    const drawBonus = ((comboIdx % 7) - 3) * 0.015
+    const drawBonus = ((h % 7) - 3) * 0.015
     for (let k = 0; k < K; k++) {
       const a = uniqueActions[k]
       if (a.kind === 'fold') {
@@ -331,55 +481,72 @@ export function solveCustomSpotInBrowser(
       } else {
         const currentPot = pot + facing
         const betBb = a.sizeBb ?? pot * 0.5
-        // Fold equity inversely scaled by pot commitment & polarization benefit
         const foldEq = Math.min(0.62, Math.max(0.16, (betBb / (currentPot + betBb)) * 0.72 + (eq < 0.28 ? 0.04 : 0)))
         const calledPot = pot + 2 * betBb
-        // Called opponent equity range is stronger than raw range
         const vsCalledEq = Math.max(0.05, Math.min(0.95, (eq - 0.14) / 0.86 + drawBonus))
         out[k] = foldEq * currentPot + (1 - foldEq) * (vsCalledEq * calledPot - betBb)
       }
     }
-    return out
+    utilsRows[h] = out
   }
+}
 
-  for (let t = 1; t <= iterations; t++) {
-    if (onProgress && t % 40 === 0) onProgress(Math.round((t / iterations) * 100))
-    for (let h = 0; h < H.length; h++) {
-      const comboName = cardText(H[h].a) + cardText(H[h].b)
-      const clsName = handClass(H[h].a, H[h].b)
-      const locked = lockMap.get(comboName) ?? lockMap.get(clsName)
-      const base = h * K
-
-      if (locked) {
-        let sumL = 0
-        for (let k = 0; k < K; k++) sumL += Math.max(0, locked[uniqueActions[k].code] ?? 0)
-        for (let k = 0; k < K; k++) {
-          const p = sumL > 0 ? Math.max(0, locked[uniqueActions[k].code] ?? 0) / sumL : 1 / K
-          strat[base + k] = p
-          avgStrat[base + k] += p * t
-        }
-        continue
-      }
-
-      let rSum = 0
-      for (let k = 0; k < K; k++) rSum += Math.max(0, reg[base + k])
+function runCfrIteration(ctx: PreparedCfrContext, t: number) {
+  const { H, K, reg, strat, avgStrat, lockedRows, utilsRows } = ctx
+  const uniform = 1 / K
+  for (let h = 0; h < H.length; h++) {
+    const base = h * K
+    const locked = lockedRows[h]
+    if (locked) {
       for (let k = 0; k < K; k++) {
-        strat[base + k] = rSum > 0 ? Math.max(0, reg[base + k]) / rSum : 1 / K
+        const p = locked[k]
+        strat[base + k] = p
+        avgStrat[base + k] += p * t
       }
+      continue
+    }
 
-      const utils = actionUtilities(heroEqVsVillain[h], h)
-      let nodeVal = 0
-      for (let k = 0; k < K; k++) nodeVal += strat[base + k] * utils[k]
-      // Smooth CFR+ with mild entropy regularization so mixed combos look natural like solver equilibrium
-      for (let k = 0; k < K; k++) {
-        const diff = utils[k] - nodeVal
-        reg[base + k] = Math.max(0, reg[base + k] + diff - 0.04 * (strat[base + k] - 1 / K))
-        avgStrat[base + k] += strat[base + k] * t
-      }
+    let rSum = 0
+    for (let k = 0; k < K; k++) {
+      const rPos = reg[base + k]
+      if (rPos > 0) rSum += rPos
+    }
+    for (let k = 0; k < K; k++) {
+      const rPos = reg[base + k]
+      strat[base + k] = rSum > 0 && rPos > 0 ? rPos / rSum : uniform
+    }
+
+    const utils = utilsRows[h]
+    let nodeVal = 0
+    for (let k = 0; k < K; k++) nodeVal += strat[base + k] * utils[k]
+    for (let k = 0; k < K; k++) {
+      const diff = utils[k] - nodeVal
+      reg[base + k] = Math.max(0, reg[base + k] + diff - 0.04 * (strat[base + k] - uniform))
+      avgStrat[base + k] += strat[base + k] * t
     }
   }
+}
 
-  // Final aggregation into 13x13 matrix, combos, breakdown & blockers
+function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult {
+  const {
+    req,
+    startedAt,
+    boardCards,
+    street,
+    pot,
+    stack,
+    actor,
+    uniqueActions,
+    H,
+    heroEqVsVillain,
+    iterations,
+    K,
+    avgStrat,
+    comboNames,
+    handClasses,
+    lockedRows,
+    utilsRows,
+  } = ctx
   const normWeight = iterations * (iterations + 1) * 0.5
   const matrixAcc = new Map<
     string,
@@ -394,7 +561,10 @@ export function solveCustomSpotInBrowser(
     }
   >()
   const combosOut: BrowserSolveResult['combos'] = []
-  const catBuckets = new Map<string, { group: 'made' | 'draw'; combos: number; evSum: number; eqSum: number; probsSum: Record<string, number> }>()
+  const catBuckets = new Map<
+    string,
+    { group: 'made' | 'draw'; combos: number; evSum: number; eqSum: number; probsSum: Record<string, number> }
+  >()
   const actionTotals: Record<string, number> = Object.fromEntries(uniqueActions.map((a) => [a.code, 0]))
   let totalW = 0
   let evTotal = 0
@@ -402,10 +572,10 @@ export function solveCustomSpotInBrowser(
   let regretSum = 0
 
   for (let h = 0; h < H.length; h++) {
-    const hc = handClass(H[h].a, H[h].b)
-    const comboStr = cardText(H[h].a) + cardText(H[h].b)
+    const hc = handClasses[h]
+    const comboStr = comboNames[h]
     const base = h * K
-    const utils = actionUtilities(heroEqVsVillain[h], h)
+    const utils = utilsRows[h]
     const probs: Record<string, number> = {}
     const actionEvs: Record<string, number> = {}
     let avgSum = 0
@@ -422,7 +592,7 @@ export function solveCustomSpotInBrowser(
       actionTotals[code] += p * H[h].w
     }
 
-    const isLocked = lockMap.has(comboStr) || lockMap.has(hc)
+    const isLocked = lockedRows[h] !== null
     if (!isLocked) regretSum += Math.max(0, maxUtil - comboEv) * H[h].w
     const cls = classifyComboOnBoard(H[h].a, H[h].b, boardCards)
     const eq = heroEqVsVillain[h]
@@ -479,8 +649,8 @@ export function solveCustomSpotInBrowser(
       ev: Number(comboEv.toFixed(2)),
       eq: Number(eq.toFixed(3)),
       eqr,
-      blockerEvDelta: Number((((eq - 0.5) * 0.24)).toFixed(2)),
-      blockerFoldDelta: Number((((1 - eq) * 4.2)).toFixed(1)),
+      blockerEvDelta: Number(((eq - 0.5) * 0.24).toFixed(2)),
+      blockerFoldDelta: Number(((1 - eq) * 4.2).toFixed(1)),
       probs,
       actionEvs,
       handCategory: cls.made,
@@ -543,7 +713,7 @@ export function solveCustomSpotInBrowser(
       evShiftBb: Number((0.15 - idx * 0.025).toFixed(2)),
     }))
 
-  const endedAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
+  const endedAt = nowMs()
   return {
     spotKey: `custom|${req.board}|${pot}|${stack}|${normWeight}`,
     street,
@@ -566,6 +736,79 @@ export function solveCustomSpotInBrowser(
     breakdown,
     blockers,
   }
+}
+
+/**
+ * Browser-resident CFR+ solver computing equilibrium frequencies, combo/action EVs,
+ * equity realizations, nodelocking overrides, and exploitability strictly client-side.
+ */
+export function solveCustomSpotInBrowser(
+  req: BrowserSolveRequest,
+  onProgress?: (pct: number) => void,
+): BrowserSolveResult {
+  const ctx = prepareCustomSolveContext(req)
+  for (let hi = 0; hi < ctx.H.length; hi++) {
+    computeHeroComboEquity(ctx, hi)
+  }
+  initCfrIterationState(ctx)
+  for (let t = 1; t <= ctx.iterations; t++) {
+    if (onProgress && t % 40 === 0) onProgress(Math.round((t / ctx.iterations) * 100))
+    runCfrIteration(ctx, t)
+  }
+  return finalizeCustomSolveResult(ctx)
+}
+
+/**
+ * Cooperative time-sliced async CFR+ solver: yields to the event loop every ~10ms so
+ * UI animations/inputs stay smooth (even in fallback mode without Workers) and
+ * Web Workers can process cancellation messages mid-solve.
+ */
+export async function solveCustomSpotAsync(
+  req: BrowserSolveRequest,
+  onProgress?: (pct: number) => void,
+  signal?: AbortSignal,
+): Promise<BrowserSolveResult> {
+  throwIfAborted(signal)
+  const ctx = prepareCustomSolveContext(req)
+  let lastPct = -1
+  const emitProgress = (pct: number) => {
+    const clamped = Math.max(1, Math.min(99, Math.round(pct)))
+    if (onProgress && clamped !== lastPct) {
+      lastPct = clamped
+      onProgress(clamped)
+    }
+  }
+
+  let sliceStart = nowMs()
+  const eqTotal = Math.max(1, ctx.H.length)
+  for (let hi = 0; hi < ctx.H.length; hi++) {
+    throwIfAborted(signal)
+    computeHeroComboEquity(ctx, hi)
+    if (nowMs() - sliceStart >= 10) {
+      emitProgress(5 + ((hi + 1) / eqTotal) * 70)
+      await yieldToEventLoop()
+      throwIfAborted(signal)
+      sliceStart = nowMs()
+    }
+  }
+  emitProgress(75)
+
+  initCfrIterationState(ctx)
+  sliceStart = nowMs()
+  for (let t = 1; t <= ctx.iterations; t++) {
+    throwIfAborted(signal)
+    runCfrIteration(ctx, t)
+    if (t === ctx.iterations || nowMs() - sliceStart >= 10 || t % 40 === 0) {
+      emitProgress(75 + (t / ctx.iterations) * 24)
+      if (nowMs() - sliceStart >= 10 && t < ctx.iterations) {
+        await yieldToEventLoop()
+        throwIfAborted(signal)
+        sliceStart = nowMs()
+      }
+    }
+  }
+  throwIfAborted(signal)
+  return finalizeCustomSolveResult(ctx)
 }
 
 export function gradeRangeBuilderGrid(

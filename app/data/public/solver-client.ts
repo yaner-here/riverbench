@@ -1,21 +1,33 @@
 import {
-  solveCustomSpotInBrowser,
+  solveCustomSpotAsync,
   gradeRangeBuilderGrid,
+  isCfrAbortError,
   type BrowserSolveRequest,
   type BrowserSolveResult,
 } from './browser-cfr.ts'
 
+export { isCfrAbortError }
 export type { BrowserSolveRequest, BrowserSolveResult }
 
 type PendingTask = {
   resolve: (value: any) => void
   reject: (err: Error) => void
   onProgress?: (pct: number) => void
+  cleanup?: () => void
 }
 
 let sharedWorker: Worker | null = null
 let seq = 0
 const pending = new Map<string, PendingTask>()
+
+function createAbortError(): Error {
+  if (typeof DOMException !== 'undefined') {
+    return new DOMException('CFR solve aborted', 'AbortError')
+  }
+  const err = new Error('CFR solve aborted')
+  err.name = 'AbortError'
+  return err
+}
 
 function resolveWorkerHref(): string {
   if (typeof document !== 'undefined') {
@@ -28,6 +40,7 @@ function resolveWorkerHref(): string {
 function failAllPending(reason: string) {
   for (const [id, entry] of pending.entries()) {
     pending.delete(id)
+    entry.cleanup?.()
     entry.reject(new Error(reason))
   }
 }
@@ -41,7 +54,7 @@ function getWorker(): Worker | null {
       const msg = event.data as
         | { id: string; type: 'progress'; progress: number }
         | { id: string; type: 'done'; ok: true; result: unknown }
-        | { id: string; type: 'done'; ok: false; error: string }
+        | { id: string; type: 'done'; ok: false; aborted?: boolean; error: string }
       const entry = pending.get(msg.id)
       if (!entry) return
       if (msg.type === 'progress') {
@@ -49,7 +62,9 @@ function getWorker(): Worker | null {
         return
       }
       pending.delete(msg.id)
+      entry.cleanup?.()
       if (msg.ok) entry.resolve(msg.result)
+      else if (msg.aborted) entry.reject(createAbortError())
       else entry.reject(new Error(msg.error))
     }
     sharedWorker.onerror = () => {
@@ -69,19 +84,44 @@ function getWorker(): Worker | null {
 export async function runBrowserCfrSolve(
   req: BrowserSolveRequest,
   onProgress?: (pct: number) => void,
+  options?: { signal?: AbortSignal },
 ): Promise<BrowserSolveResult> {
+  const signal = options?.signal
+  if (signal?.aborted) throw createAbortError()
+
   const worker = getWorker()
   if (!worker) {
-    return solveCustomSpotInBrowser(req, onProgress)
+    return solveCustomSpotAsync(req, onProgress, signal)
   }
+
   const id = `cfr-${++seq}`
   try {
     return await new Promise<BrowserSolveResult>((resolve, reject) => {
-      pending.set(id, { resolve, reject, onProgress })
+      const onAbort = () => {
+        const entry = pending.get(id)
+        if (!entry) return
+        pending.delete(id)
+        try {
+          worker.postMessage({ id, kind: 'cancel' })
+        } catch {
+          // ignore worker disconnect during abort
+        }
+        reject(createAbortError())
+      }
+      const cleanup = () => {
+        signal?.removeEventListener('abort', onAbort)
+      }
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true })
+      }
+      pending.set(id, { resolve, reject, onProgress, cleanup })
       worker.postMessage({ id, kind: 'solve', payload: req })
     })
-  } catch {
-    return solveCustomSpotInBrowser(req, onProgress)
+  } catch (err) {
+    if (isCfrAbortError(err) || signal?.aborted) {
+      throw isCfrAbortError(err) ? err : createAbortError()
+    }
+    return solveCustomSpotAsync(req, onProgress, signal)
   }
 }
 

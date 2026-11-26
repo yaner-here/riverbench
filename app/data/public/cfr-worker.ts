@@ -1,12 +1,14 @@
 /// <reference lib="webworker" />
 import {
-  solveCustomSpotInBrowser,
+  solveCustomSpotAsync,
   gradeRangeBuilderGrid,
+  isCfrAbortError,
   type BrowserSolveRequest,
 } from './browser-cfr.ts'
 
 export type CfrWorkerRequest =
   | { id: string; kind: 'solve'; payload: BrowserSolveRequest }
+  | { id: string; kind: 'cancel' }
   | {
       id: string
       kind: 'grade-range'
@@ -17,14 +19,36 @@ export type CfrWorkerRequest =
       }
     }
 
-self.onmessage = (event: MessageEvent<CfrWorkerRequest>) => {
+const activeSolves = new Map<string, AbortController>()
+
+self.onmessage = async (event: MessageEvent<CfrWorkerRequest>) => {
   const msg = event.data
   try {
+    if (msg.kind === 'cancel') {
+      const ctrl = activeSolves.get(msg.id)
+      if (ctrl) {
+        ctrl.abort()
+        activeSolves.delete(msg.id)
+      }
+      return
+    }
     if (msg.kind === 'solve') {
-      const result = solveCustomSpotInBrowser(msg.payload, (progress) => {
-        self.postMessage({ id: msg.id, type: 'progress', progress })
-      })
-      self.postMessage({ id: msg.id, type: 'done', ok: true, result })
+      const ctrl = new AbortController()
+      activeSolves.set(msg.id, ctrl)
+      try {
+        const result = await solveCustomSpotAsync(
+          msg.payload,
+          (progress) => {
+            if (!ctrl.signal.aborted) {
+              self.postMessage({ id: msg.id, type: 'progress', progress })
+            }
+          },
+          ctrl.signal,
+        )
+        self.postMessage({ id: msg.id, type: 'done', ok: true, result })
+      } finally {
+        activeSolves.delete(msg.id)
+      }
       return
     }
     if (msg.kind === 'grade-range') {
@@ -40,6 +64,10 @@ self.onmessage = (event: MessageEvent<CfrWorkerRequest>) => {
     self.postMessage({ id: reqId, type: 'done', ok: false, error: 'Unsupported worker command' })
   } catch (error) {
     const reqId = (msg as { id?: string }).id ?? ''
+    if (isCfrAbortError(error)) {
+      self.postMessage({ id: reqId, type: 'done', ok: false, aborted: true, error: 'CFR solve cancelled' })
+      return
+    }
     self.postMessage({
       id: reqId,
       type: 'done',

@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test'
 
-import { gradeRangeBuilderGrid, solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import {
+  gradeRangeBuilderGrid,
+  isCfrAbortError,
+  solveCustomSpotAsync,
+  solveCustomSpotInBrowser,
+} from '../app/data/public/browser-cfr.ts'
 import { router } from '../app/router.ts'
 
 describe('Browser real-time CFR Web Worker solver', () => {
@@ -198,6 +203,84 @@ describe('Browser real-time CFR Web Worker solver', () => {
       expect(solved.solvedInBrowser).toBe(true)
       expect(solved.actions.length).toBeGreaterThanOrEqual(2)
     } finally {
+      ;(globalThis as Record<string, unknown>).Worker = prevWorker
+    }
+  })
+
+  test('solveCustomSpotAsync matches sync math, yields to event loop, and aborts cleanly via AbortController', async () => {
+    const req = {
+      board: 'Ts 7h 3s',
+      pot: 14.5,
+      stack: 97,
+      oopRange: 'QQ+,AKs,AKo,AQs,KQs,JTs,T9s,98s',
+      ipRange: 'JJ+,AQs+,AQo,KQs,QJs,JTs,T9s,87s',
+      betSizes: [33, 75, 125],
+      iterations: 240,
+      actor: 'OOP' as const,
+    }
+    const syncRes = solveCustomSpotInBrowser(req)
+    const asyncProgress: number[] = []
+    const asyncRes = await solveCustomSpotAsync(req, (pct) => asyncProgress.push(pct))
+
+    expect(asyncRes.spotKey).toBe(syncRes.spotKey)
+    expect(asyncRes.actions.map((a) => a.totalFreq)).toEqual(syncRes.actions.map((a) => a.totalFreq))
+    expect(asyncRes.matrix.AA.probs).toEqual(syncRes.matrix.AA.probs)
+    expect(asyncRes.avgEv).toBe(syncRes.avgEv)
+    expect(asyncRes.avgEq).toBe(syncRes.avgEq)
+    expect(asyncProgress.length).toBeGreaterThan(1)
+
+    // Verify cooperative event-loop yielding on heavy wildcard solve
+    let timerTicks = 0
+    const timer = setInterval(() => {
+      timerTicks++
+    }, 5)
+    try {
+      await solveCustomSpotAsync({
+        board: 'Ts 7h 3s',
+        pot: 14.5,
+        stack: 97,
+        oopRange: '*',
+        ipRange: '*',
+        iterations: 400,
+        runoutsSample: 24,
+        actor: 'OOP',
+      })
+      expect(timerTicks).toBeGreaterThan(0)
+    } finally {
+      clearInterval(timer)
+    }
+
+    // Verify cancellation via AbortController does not fall back to main thread
+    const { runBrowserCfrSolve } = await import('../app/data/public/solver-client.ts')
+    const ctrl = new AbortController()
+    const prevWorker = (globalThis as Record<string, unknown>).Worker
+    const posted: unknown[] = []
+    let workerInst: FakeWorker | null = null
+    class FakeWorker {
+      onerror: ((ev: unknown) => void) | null = null
+      onmessage: ((ev: unknown) => void) | null = null
+      onmessageerror: ((ev: unknown) => void) | null = null
+      constructor() {
+        workerInst = this
+      }
+      postMessage(msg: unknown) {
+        posted.push(msg)
+      }
+    }
+    ;(globalThis as Record<string, unknown>).Worker = FakeWorker
+    try {
+      const p = runBrowserCfrSolve(req, undefined, { signal: ctrl.signal })
+      ctrl.abort()
+      let caught: unknown = null
+      try {
+        await p
+      } catch (err) {
+        caught = err
+      }
+      expect(isCfrAbortError(caught)).toBe(true)
+      expect(posted.some((m) => (m as { kind?: string }).kind === 'cancel')).toBe(true)
+    } finally {
+      ;(workerInst as FakeWorker | null)?.onerror?.(new Error('test cleanup'))
       ;(globalThis as Record<string, unknown>).Worker = prevWorker
     }
   })
