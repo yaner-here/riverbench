@@ -98,6 +98,36 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
       .all()
       .map(mapDrill)
 
+    // Overlay per-user session counts so public drills also show strictly user-isolated metrics
+    const userSessions = this.db
+      .select({
+        drillId: practiceSessions.drillId,
+        handsCount: practiceSessions.handsCount,
+        gtoScoreAvg: practiceSessions.gtoScoreAvg,
+      })
+      .from(practiceSessions)
+      .where(eq(practiceSessions.userId, userId))
+      .all()
+    if (userSessions.length > 0) {
+      const agg = new Map<string, { hands: number; weightedScore: number }>()
+      for (const s of userSessions) {
+        if (!s.drillId || s.handsCount <= 0) continue
+        const cur = agg.get(s.drillId) ?? { hands: 0, weightedScore: 0 }
+        cur.hands += s.handsCount
+        cur.weightedScore += s.gtoScoreAvg * s.handsCount
+        agg.set(s.drillId, cur)
+      }
+      rows = rows.map((d) => {
+        const stats = agg.get(d.id)
+        if (!stats) return d
+        return {
+          ...d,
+          handsPlayed: stats.hands,
+          avgGtoScore: Number((stats.weightedScore / stats.hands).toFixed(1)),
+        }
+      })
+    }
+
     if (opts?.tag) rows = rows.filter((d) => d.tags.includes(opts.tag!))
     return rows
   }
@@ -215,18 +245,109 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     return { ...input, id, userId, createdAt }
   }
 
-  toggleSessionStar(userId: string, id: string, starred: boolean): boolean {
-    const updated = this.db
-      .update(practiceSessions)
-      .set({ starred: starred ? 1 : 0 })
+  updateSession(
+    userId: string,
+    id: string,
+    patch: { starred?: boolean; name?: string },
+  ): PracticeSessionRecord | null {
+    const existing = this.db
+      .select()
+      .from(practiceSessions)
       .where(and(eq(practiceSessions.id, id), eq(practiceSessions.userId, userId)))
-      .returning({ id: practiceSessions.id })
+      .get()
+    if (!existing) return null
+    if (patch.starred !== undefined || patch.name !== undefined) {
+      this.db
+        .update(practiceSessions)
+        .set({
+          ...(patch.starred !== undefined ? { starred: patch.starred ? 1 : 0 } : {}),
+          ...(patch.name !== undefined && patch.name.trim() ? { name: patch.name.trim() } : {}),
+        })
+        .where(and(eq(practiceSessions.id, id), eq(practiceSessions.userId, userId)))
+        .run()
+    }
+    const updated = this.db
+      .select()
+      .from(practiceSessions)
+      .where(and(eq(practiceSessions.id, id), eq(practiceSessions.userId, userId)))
+      .get()
+    return updated ? mapSession(updated) : null
+  }
+
+  toggleSessionStar(userId: string, id: string, starred: boolean): boolean {
+    return this.updateSession(userId, id, { starred }) !== null
+  }
+
+  private syncSessionAndDrillMetrics(userId: string, sessionId: string) {
+    const sessionRow = this.db
+      .select()
+      .from(practiceSessions)
+      .where(and(eq(practiceSessions.id, sessionId), eq(practiceSessions.userId, userId)))
+      .get()
+    if (!sessionRow) return
+
+    const sessionHands = this.db
+      .select()
+      .from(practiceHands)
+      .where(and(eq(practiceHands.userId, userId), eq(practiceHands.sessionId, sessionId)))
       .all()
-    return updated.length > 0
+
+    const counts = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
+    let scoreSum = 0
+    let evLossTotal = 0
+    let freqDiffSum = 0
+    for (const h of sessionHands) {
+      const g = h.grade as PracticeHandRecord['grade']
+      if (g in counts) counts[g] += 1
+      scoreSum += h.gtoScore
+      evLossTotal += h.evLossBb
+      freqDiffSum += h.freqDiffPct
+    }
+    const n = sessionHands.length
+    const mistakesCount = counts.mistake + counts.blunder
+    const gtoScoreAvg = n ? Number((scoreSum / n).toFixed(1)) : 0
+    const evLossTotalRounded = Number(evLossTotal.toFixed(2))
+    const evLossAvg = n ? Number((evLossTotal / n).toFixed(2)) : 0
+    const freqDiffAvg = n ? Number((freqDiffSum / n).toFixed(1)) : 0
+
+    this.db
+      .update(practiceSessions)
+      .set({
+        handsCount: n,
+        movesCount: n,
+        mistakesCount,
+        gtoScoreAvg,
+        evLossTotal: evLossTotalRounded,
+        evLossAvg,
+        freqDiffAvg,
+        gradingCountsJson: JSON.stringify(counts),
+      })
+      .where(and(eq(practiceSessions.id, sessionId), eq(practiceSessions.userId, userId)))
+      .run()
+
+    if (sessionRow.drillId) {
+      const drillSessions = this.db
+        .select()
+        .from(practiceSessions)
+        .where(and(eq(practiceSessions.userId, userId), eq(practiceSessions.drillId, sessionRow.drillId)))
+        .all()
+      const totalHands = drillSessions.reduce((s, x) => s + x.handsCount, 0)
+      const weightedScore = drillSessions.reduce((s, x) => s + x.gtoScoreAvg * x.handsCount, 0)
+      this.db
+        .update(practiceDrills)
+        .set({
+          handsPlayed: totalHands,
+          avgGtoScore: totalHands ? Number((weightedScore / totalHands).toFixed(1)) : 0,
+          updatedAt: Date.now(),
+        })
+        .where(and(eq(practiceDrills.id, sessionRow.drillId), eq(practiceDrills.userId, userId)))
+        .run()
+    }
   }
 
   listPracticeHands(userId: string, filter?: PracticeHandFilter): { rows: PracticeHandRecord[]; total: number } {
     const conds = [eq(practiceHands.userId, userId)]
+    if (filter?.sessionId) conds.push(eq(practiceHands.sessionId, filter.sessionId))
     if (filter?.format && filter.format !== 'any') conds.push(eq(practiceHands.format, filter.format))
     if (filter?.potType && filter.potType !== 'any') conds.push(eq(practiceHands.potType, filter.potType))
     if (filter?.heroPos && filter.heroPos !== 'any') conds.push(eq(practiceHands.heroPos, filter.heroPos))
@@ -279,6 +400,9 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
         createdAt,
       })
       .run()
+    if (input.sessionId) {
+      this.syncSessionAndDrillMetrics(userId, input.sessionId)
+    }
     return { ...input, id, userId, createdAt }
   }
 

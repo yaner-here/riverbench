@@ -117,8 +117,8 @@ export const UserPage = clientEntry(
     let locale: LocaleCode = getLocale()
 
     // Account & Quota state
-    let userEmail = 'player@example.com'
-    let userDisplayName = 'Player Demo'
+    let userEmail = ''
+    let userDisplayName = ''
     let userTier = 'elite'
     let monthlyHandLimit = 100000
     let quota = {
@@ -306,6 +306,10 @@ export const UserPage = clientEntry(
     handle.queueTask(() => {
       if (handle.signal.aborted) return
       locale = getLocale()
+      if (typeof document !== 'undefined') {
+        userEmail = document.body?.dataset?.userEmail || userEmail
+        userTier = document.body?.dataset?.userTier || userTier
+      }
       appearance = loadAppearancePrefs()
       hotkeys = loadHotkeysPrefs()
       replayKeys = currentReplayArrowKeys()

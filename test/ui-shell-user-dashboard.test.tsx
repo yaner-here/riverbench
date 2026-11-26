@@ -326,7 +326,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     expect(megaMenus.analyze.rows.map((r) => r.tst)).toContain('analyze-menu-link-AnalyzeHandsV4')
   })
 
-  test('Dashboard renders 11 default tiles + all 9 extra tiles inside edit modal with preserved identifiers', async () => {
+  test('Dashboard renders 11 default tiles + all 9 extra tiles without fake hardcoded 159/297 telemetry', async () => {
     expect(ALL_SHORTCUT_TILES.length).toBe(20)
     expect(DEFAULT_SELECTED_TILE_IDS.length).toBe(11)
 
@@ -335,6 +335,10 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     expect(html).toContain('练习模式数据')
     expect(html).toContain('分析数据')
     expect(html).toContain('data-tst="dashboard-settings-dialog"')
+    expect(html).toMatch(/data-tst="dash-practice-hands"[^>]*>0<\/div>/)
+    expect(html).toMatch(/data-tst="dash-analyze-hands"[^>]*>0<\/div>/)
+    expect(html).not.toMatch(/data-tst="dash-practice-hands"[^>]*>159<\/div>/)
+    expect(html).not.toMatch(/data-tst="dash-analyze-hands"[^>]*>297<\/div>/)
 
     for (const id of DEFAULT_SELECTED_TILE_IDS) {
       expect(html).toContain(`data-tst="dashboard-settings-selected:${id}"`)
@@ -344,6 +348,12 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     for (const id of extraIds) {
       expect(html).toContain(`data-tst="dashboard-settings-available:${id}"`)
     }
+  })
+
+  test('User account SSR does not leak hardcoded player@example.com fallback', async () => {
+    const accountHtml = await renderHtml(<UserPage section="account" />)
+    expect(accountHtml).toContain('data-tst="account-email"')
+    expect(accountHtml).not.toContain('player@example.com')
   })
 
   test('UserPage renders all 6 Appearance tabs, 5 Hotkey groups, 5-step Insider wizard, 18 Language cards, and /code', async () => {

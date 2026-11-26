@@ -625,10 +625,96 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
         new Request('http://127.0.0.1/poker/practice/sessions/', {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ id: sess.id, starred: true }),
+          body: JSON.stringify({ id: sess.id, starred: true, name: '3bet Session Renamed' }),
         }),
       )
       expect(patchSess.status).toBe(200)
+      const patchSessJson = (await patchSess.json()) as { ok: boolean; session: { name: string; starred: boolean } }
+      expect(patchSessJson.session.name).toBe('3bet Session Renamed')
+      expect(patchSessJson.session.starred).toBe(true)
+
+      // 4b. Trainer flow: create linked session first -> record 2 hands with sessionId -> verify auto-synced session, drill & hands filter
+      const linkedSessRes = await app.fetch(
+        new Request('http://127.0.0.1/poker/practice/sessions/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            drillId: drill.id,
+            name: drill.name,
+            format: 'Cash',
+            handsCount: 0,
+            movesCount: 0,
+            mistakesCount: 0,
+            gtoScoreAvg: 0,
+            evLossTotal: 0,
+            evLossAvg: 0,
+            freqDiffAvg: 0,
+            gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+          }),
+        }),
+      )
+      expect(linkedSessRes.status).toBe(201)
+      const linkedSess = (await linkedSessRes.json()) as { id: string }
+
+      for (const h of [
+        { holeCards: 'AhKh', board: 'As7d2c', grade: 'best', gtoScore: 100, evLossBb: 0, evLossPotPct: 0, freqDiffPct: 0 },
+        { holeCards: 'QcJc', board: 'Kc8h3s', grade: 'mistake', gtoScore: 60, evLossBb: 1.5, evLossPotPct: 12, freqDiffPct: 30 },
+      ]) {
+        const postHand = await app.fetch(
+          new Request('http://127.0.0.1/poker/practice/practice-hands/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              sessionId: linkedSess.id,
+              format: 'Cash',
+              potType: '3bet',
+              heroPos: 'BTN',
+              ...h,
+              actions: [{ street: 'flop', actor: 'BTN', label: 'Bet', code: 'B33', potBb: 12, isHero: true }],
+              spotUrl: '/solutions?strategy_view=strategy',
+            }),
+          }),
+        )
+        expect(postHand.status).toBe(201)
+      }
+
+      const sessionsAfter = (await (await app.fetch(new Request('http://127.0.0.1/poker/practice/sessions/'))).json()) as {
+        results: Array<{
+          id: string
+          handsCount: number
+          movesCount: number
+          mistakesCount: number
+          gtoScoreAvg: number
+          evLossTotal: number
+          gradingCounts: Record<string, number>
+        }>
+      }
+      const synced = sessionsAfter.results.find((s) => s.id === linkedSess.id)!
+      expect(synced.handsCount).toBe(2)
+      expect(synced.movesCount).toBe(2)
+      expect(synced.mistakesCount).toBe(1)
+      expect(synced.gtoScoreAvg).toBe(80)
+      expect(synced.evLossTotal).toBe(1.5)
+      expect(synced.gradingCounts).toEqual({ best: 1, correct: 0, inaccuracy: 0, mistake: 1, blunder: 0 })
+
+      const bySessionHands = (await (
+        await app.fetch(new Request(`http://127.0.0.1/poker/practice/practice-hands/?sessionId=${linkedSess.id}`))
+      ).json()) as { total: number; rows: Array<{ sessionId: string }> }
+      expect(bySessionHands.total).toBe(2)
+      expect(bySessionHands.rows.every((r) => r.sessionId === linkedSess.id)).toBe(true)
+
+      const drillsAfter = (await (await app.fetch(new Request('http://127.0.0.1/poker/practice/drills/?type=my'))).json()) as {
+        results: Array<{ id: string; handsPlayed: number; avgGtoScore: number }>
+      }
+      const syncedDrill = drillsAfter.results.find((d) => d.id === drill.id)!
+      expect(syncedDrill.handsPlayed).toBe(2)
+      expect(syncedDrill.avgGtoScore).toBe(80)
+
+      const totalsAfter = (await (
+        await app.fetch(new Request('http://127.0.0.1/poker/practice/practice-hands/totals/'))
+      ).json()) as { handsCount: number; evLossTotal: number }
+      expect(totalsAfter.handsCount).toBe(3)
+      expect(totalsAfter.evLossTotal).toBe(1.5)
 
       // 5. Range Builder Attempt POST + GET
       const rbSave = await app.fetch(

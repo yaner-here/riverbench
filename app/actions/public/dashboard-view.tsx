@@ -121,24 +121,24 @@ export const DashboardView = clientEntry(
     let editDialog: HTMLDialogElement | undefined
     let note = ''
 
-    // SSR initial telemetry keeps 159 / 297 baseline, then hydrates live SQLite totals on client mount
+    // Initialize empty baseline (0); live SQLite totals always overwrite cleanly on mount (even when 0)
     let practiceStats: PracticeTelemetry = {
       hydrated: false,
-      handsCount: 159,
-      movesCount: 364,
-      mistakesCount: 86,
-      gtoScoreAvg: 46,
-      gradingCounts: { best: 220, correct: 50, inaccuracy: 8, mistake: 38, blunder: 48 },
+      handsCount: 0,
+      movesCount: 0,
+      mistakesCount: 0,
+      gtoScoreAvg: 0,
+      gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
     }
 
     let analyzeStats: AnalyzeTelemetry = {
       hydrated: false,
-      handsCount: 297,
-      gtoScorePct: 22.8,
-      evLossBb: 13.19,
-      avgEvLossPer100HandsBb: -2.5,
-      freqDiffPct: 69.0,
-      gradeBars: { best: 23, correct: 28, inaccuracy: 15, mistake: 19, blunder: 15 },
+      handsCount: 0,
+      gtoScorePct: 0,
+      evLossBb: 0,
+      avgEvLossPer100HandsBb: 0,
+      freqDiffPct: 0,
+      gradeBars: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
     }
 
     async function fetchTelemetry(signal?: AbortSignal) {
@@ -163,7 +163,7 @@ export const DashboardView = clientEntry(
             gtoScoreAvg?: number
             gradingCounts?: { best: number; correct: number; inaccuracy: number; mistake: number; blunder: number }
           }
-          if (typeof p.handsCount === 'number' && p.handsCount > 0) {
+          if (typeof p.handsCount === 'number') {
             practiceStats = {
               hydrated: true,
               handsCount: p.handsCount,
@@ -191,10 +191,12 @@ export const DashboardView = clientEntry(
               blunderPct: number
             }>
           }
-          if (typeof a.handsCount === 'number' && a.handsCount > 0) {
-            const totalMoves = (a.byStreet ?? []).reduce((s, r) => s + r.totalMoves, 0) || 1
+          if (typeof a.handsCount === 'number') {
+            const totalMoves = (a.byStreet ?? []).reduce((s, r) => s + r.totalMoves, 0)
             const avgBar = (field: 'bestPct' | 'correctPct' | 'inaccuracyPct' | 'mistakePct' | 'blunderPct') =>
-              Math.round((a.byStreet ?? []).reduce((s, r) => s + r[field] * r.totalMoves, 0) / totalMoves)
+              totalMoves > 0
+                ? Math.round((a.byStreet ?? []).reduce((s, r) => s + r[field] * r.totalMoves, 0) / totalMoves)
+                : 0
             analyzeStats = {
               hydrated: true,
               handsCount: a.handsCount,
@@ -203,11 +205,11 @@ export const DashboardView = clientEntry(
               avgEvLossPer100HandsBb: a.avgEvLossPer100HandsBb ?? 0,
               freqDiffPct: a.freqDiffPct ?? 0,
               gradeBars: {
-                best: avgBar('bestPct') || 25,
-                correct: avgBar('correctPct') || 25,
-                inaccuracy: avgBar('inaccuracyPct') || 15,
-                mistake: avgBar('mistakePct') || 20,
-                blunder: avgBar('blunderPct') || 15,
+                best: avgBar('bestPct'),
+                correct: avgBar('correctPct'),
+                inaccuracy: avgBar('inaccuracyPct'),
+                mistake: avgBar('mistakePct'),
+                blunder: avgBar('blunderPct'),
               },
             }
           }
@@ -254,6 +256,14 @@ export const DashboardView = clientEntry(
 
       window.addEventListener(
         'workbench:hh-uploaded',
+        () => {
+          void fetchTelemetry(handle.signal)
+        },
+        { signal: handle.signal },
+      )
+
+      window.addEventListener(
+        'workbench:practice-updated',
         () => {
           void fetchTelemetry(handle.signal)
         },
@@ -358,11 +368,17 @@ export const DashboardView = clientEntry(
 
       const pTotalMoves =
         practiceStats.gradingCounts.best +
-          practiceStats.gradingCounts.correct +
-          practiceStats.gradingCounts.inaccuracy +
-          practiceStats.gradingCounts.mistake +
-          practiceStats.gradingCounts.blunder || 1
-      const pPct = (v: number) => `${Math.max(0, Math.round((v / pTotalMoves) * 100))}%`
+        practiceStats.gradingCounts.correct +
+        practiceStats.gradingCounts.inaccuracy +
+        practiceStats.gradingCounts.mistake +
+        practiceStats.gradingCounts.blunder
+      const pPct = (v: number) => `${pTotalMoves > 0 ? Math.max(0, Math.round((v / pTotalMoves) * 100)) : 0}%`
+      const aTotalBars =
+        analyzeStats.gradeBars.best +
+        analyzeStats.gradeBars.correct +
+        analyzeStats.gradeBars.inaccuracy +
+        analyzeStats.gradeBars.mistake +
+        analyzeStats.gradeBars.blunder
 
       return (
         <section
@@ -454,11 +470,17 @@ export const DashboardView = clientEntry(
                     </div>
                   </div>
                   <div class="rw-grade-bar" aria-label="动作评分分布">
-                    <span style={{ width: pPct(practiceStats.gradingCounts.best), background: 'var(--app-clr-best_move)' }} />
-                    <span style={{ width: pPct(practiceStats.gradingCounts.correct), background: 'var(--app-clr-correct_move)' }} />
-                    <span style={{ width: pPct(practiceStats.gradingCounts.inaccuracy), background: 'var(--app-clr-inaccuracy)' }} />
-                    <span style={{ width: pPct(practiceStats.gradingCounts.mistake), background: 'var(--app-clr-mistake)' }} />
-                    <span style={{ width: pPct(practiceStats.gradingCounts.blunder), background: 'var(--app-clr-blunder)' }} />
+                    {pTotalMoves > 0 ? (
+                      <>
+                        <span style={{ width: pPct(practiceStats.gradingCounts.best), background: 'var(--app-clr-best_move)' }} />
+                        <span style={{ width: pPct(practiceStats.gradingCounts.correct), background: 'var(--app-clr-correct_move)' }} />
+                        <span style={{ width: pPct(practiceStats.gradingCounts.inaccuracy), background: 'var(--app-clr-inaccuracy)' }} />
+                        <span style={{ width: pPct(practiceStats.gradingCounts.mistake), background: 'var(--app-clr-mistake)' }} />
+                        <span style={{ width: pPct(practiceStats.gradingCounts.blunder), background: 'var(--app-clr-blunder)' }} />
+                      </>
+                    ) : (
+                      <span class="w-full bg-white/[0.06]" />
+                    )}
                   </div>
                   <div class="flex flex-wrap justify-between gap-2 text-[11px] text-text-secondary tabular-nums">
                     <span class="inline-flex items-center gap-1">
@@ -502,11 +524,17 @@ export const DashboardView = clientEntry(
                     </div>
                   </div>
                   <div class="rw-grade-bar" aria-label="牌谱评分分布">
-                    <span style={{ width: `${analyzeStats.gradeBars.best}%`, background: 'var(--app-clr-best_move)' }} />
-                    <span style={{ width: `${analyzeStats.gradeBars.correct}%`, background: 'var(--app-clr-correct_move)' }} />
-                    <span style={{ width: `${analyzeStats.gradeBars.inaccuracy}%`, background: 'var(--app-clr-inaccuracy)' }} />
-                    <span style={{ width: `${analyzeStats.gradeBars.mistake}%`, background: 'var(--app-clr-mistake)' }} />
-                    <span style={{ width: `${analyzeStats.gradeBars.blunder}%`, background: 'var(--app-clr-blunder)' }} />
+                    {aTotalBars > 0 ? (
+                      <>
+                        <span style={{ width: `${analyzeStats.gradeBars.best}%`, background: 'var(--app-clr-best_move)' }} />
+                        <span style={{ width: `${analyzeStats.gradeBars.correct}%`, background: 'var(--app-clr-correct_move)' }} />
+                        <span style={{ width: `${analyzeStats.gradeBars.inaccuracy}%`, background: 'var(--app-clr-inaccuracy)' }} />
+                        <span style={{ width: `${analyzeStats.gradeBars.mistake}%`, background: 'var(--app-clr-mistake)' }} />
+                        <span style={{ width: `${analyzeStats.gradeBars.blunder}%`, background: 'var(--app-clr-blunder)' }} />
+                      </>
+                    ) : (
+                      <span class="w-full bg-white/[0.06]" />
+                    )}
                   </div>
                   <div class="flex justify-between text-[11px] text-text-secondary tabular-nums">
                     <span>EV损失/100手 {analyzeStats.avgEvLossPer100HandsBb} bb</span>

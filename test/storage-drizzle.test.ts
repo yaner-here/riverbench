@@ -354,6 +354,106 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
       expect(ctx.practice.listDrills(userA.id, { type: 'my' }).map((d) => d.id)).toEqual([drillA.id])
       expect(ctx.practice.listDrills(userB.id, { type: 'my' })).toEqual([])
       expect(ctx.practice.listDrills(userB.id, { type: 'public' }).length).toBeGreaterThanOrEqual(5)
+
+      // Practice session + linked hands recompute session & drill metrics with strict user isolation
+      const publicDrillId = ctx.practice.listDrills(userA.id, { type: 'public' })[0]!.id
+      const sessCustom = ctx.practice.createSessionRecord(userA.id, {
+        drillId: drillA.id,
+        name: 'Custom BTN Cbet Session',
+        format: 'Cash',
+        handsCount: 0,
+        movesCount: 0,
+        mistakesCount: 0,
+        gtoScoreAvg: 0,
+        evLossTotal: 0,
+        evLossAvg: 0,
+        freqDiffAvg: 0,
+        starred: false,
+        gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+      })
+      ctx.practice.recordPracticeHand(userA.id, {
+        sessionId: sessCustom.id,
+        format: 'Cash',
+        potType: 'SRP',
+        heroPos: 'BTN',
+        holeCards: 'AsKd',
+        board: 'Qs7h2c',
+        grade: 'best',
+        gtoScore: 100,
+        evLossBb: 0,
+        evLossPotPct: 0,
+        freqDiffPct: 0,
+        actionsJson: '[]',
+        spotUrl: '/solutions?strategy_view=strategy',
+        starred: false,
+      })
+      ctx.practice.recordPracticeHand(userA.id, {
+        sessionId: sessCustom.id,
+        format: 'Cash',
+        potType: 'SRP',
+        heroPos: 'BTN',
+        holeCards: 'JhTd',
+        board: 'AdKc4s',
+        grade: 'mistake',
+        gtoScore: 60,
+        evLossBb: 1.4,
+        evLossPotPct: 22,
+        freqDiffPct: 35,
+        actionsJson: '[]',
+        spotUrl: '/solutions?strategy_view=strategy',
+        starred: false,
+      })
+
+      const sessListA = ctx.practice.listSessions(userA.id)
+      expect(sessListA).toHaveLength(1)
+      expect(sessListA[0]!.handsCount).toBe(2)
+      expect(sessListA[0]!.movesCount).toBe(2)
+      expect(sessListA[0]!.mistakesCount).toBe(1)
+      expect(sessListA[0]!.gtoScoreAvg).toBe(80)
+      expect(sessListA[0]!.evLossTotal).toBe(1.4)
+      expect(sessListA[0]!.gradingCounts).toEqual({ best: 1, correct: 0, inaccuracy: 0, mistake: 1, blunder: 0 })
+
+      const filteredBySess = ctx.practice.listPracticeHands(userA.id, { sessionId: sessCustom.id })
+      expect(filteredBySess.total).toBe(2)
+      expect(ctx.practice.listPracticeHands(userB.id, { sessionId: sessCustom.id }).total).toBe(0)
+
+      const updatedDrillA = ctx.practice.listDrills(userA.id, { type: 'my' })[0]!
+      expect(updatedDrillA.handsPlayed).toBe(2)
+      expect(updatedDrillA.avgGtoScore).toBe(80)
+
+      // Public drill stats are aggregated per user without leaking across users
+      const sessPub = ctx.practice.createSessionRecord(userA.id, {
+        drillId: publicDrillId,
+        name: 'Public Drill Session',
+        format: 'Cash',
+        handsCount: 0,
+        movesCount: 0,
+        mistakesCount: 0,
+        gtoScoreAvg: 0,
+        evLossTotal: 0,
+        evLossAvg: 0,
+        freqDiffAvg: 0,
+        starred: false,
+        gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+      })
+      ctx.practice.recordPracticeHand(userA.id, {
+        sessionId: sessPub.id,
+        format: 'Cash',
+        potType: '3bet',
+        heroPos: 'CO',
+        holeCards: 'AcKc',
+        board: 'Ts8h3d',
+        grade: 'correct',
+        gtoScore: 90,
+        evLossBb: 0.1,
+        evLossPotPct: 1,
+        freqDiffPct: 8,
+        actionsJson: '[]',
+        spotUrl: '/solutions?strategy_view=strategy',
+        starred: false,
+      })
+      expect(ctx.practice.listDrills(userA.id, { type: 'public' }).find((d) => d.id === publicDrillId)?.handsPlayed).toBe(1)
+      expect(ctx.practice.listDrills(userB.id, { type: 'public' }).find((d) => d.id === publicDrillId)?.handsPlayed).toBe(0)
     })
   })
 

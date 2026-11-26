@@ -68,7 +68,7 @@ export function PracticeHubView(handle: Handle<{ onNavigate?: (sub: PracticeSub)
   let loading = true
   let error = ''
 
-  handle.queueTask(async () => {
+  const loadTotals = async () => {
     if (handle.signal.aborted) return
     try {
       const res = await apiGetPracticeTotals('any')
@@ -81,6 +81,19 @@ export function PracticeHubView(handle: Handle<{ onNavigate?: (sub: PracticeSub)
     } finally {
       loading = false
       void handle.update()
+    }
+  }
+
+  handle.queueTask(() => {
+    void loadTotals()
+    if (typeof window !== 'undefined') {
+      window.addEventListener(
+        'workbench:practice-updated',
+        () => {
+          void loadTotals()
+        },
+        { signal: handle.signal },
+      )
     }
   })
 

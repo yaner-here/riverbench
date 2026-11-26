@@ -7,8 +7,10 @@ import {
   apiCreateDrill,
   apiCreateSession,
   apiDeleteDrill,
+  apiGetPracticeTotals,
   apiListDrills,
   apiListGameModes,
+  apiPatchSession,
   apiRecordPracticeHand,
   apiUpdateDrill,
 } from './practice-api.ts'
@@ -21,6 +23,7 @@ import {
   PREFLOP_ACTION_OPTIONS,
   type GtoGameModeItem,
   type PracticeDrillItem,
+  type PracticeStatsOverview,
   type PracticeSub,
   type SessionTelemetryHand,
   type SpotActionItem,
@@ -80,6 +83,10 @@ export function PracticeTrainerView(handle: Handle<{
   let rightTab: 'strategy' | 'range' | 'history' | 'stats' = 'strategy'
 
   let sessionHands: SessionTelemetryHand[] = []
+  let activeSessionId: string | null = null
+  let activeSessionPromise: Promise<string | null> | null = null
+  let pendingPersistPromises: Promise<unknown>[] = []
+  let overallTotals: PracticeStatsOverview | null = null
   let streakCount = 0
   let bestStreak = 0
   let totalHandsDealt = 0
@@ -89,6 +96,48 @@ export function PracticeTrainerView(handle: Handle<{
   let timeBankInterval: ReturnType<typeof setInterval> | undefined
   let statusBanner = ''
   let savingSession = false
+
+  const refreshOverallTotals = async () => {
+    try {
+      const res = await apiGetPracticeTotals('any')
+      if (handle.signal.aborted) return
+      overallTotals = res
+    } catch {
+      // ignore transient error
+    }
+  }
+
+  const ensureActiveSession = async (formatHint: string): Promise<string | null> => {
+    if (activeSessionId) return activeSessionId
+    if (activeSessionPromise) return activeSessionPromise
+    activeSessionPromise = (async () => {
+      try {
+        const created = await apiCreateSession({
+          drillId: activeDrill?.id ?? null,
+          name: activeDrill ? activeDrill.name : `${settings.preflopAction} · ${settings.depth}bb Session`,
+          format: formatHint || tables[0]?.format || 'Cash',
+          handsCount: 0,
+          movesCount: 0,
+          mistakesCount: 0,
+          gtoScoreAvg: 0,
+          evLossTotal: 0,
+          evLossAvg: 0,
+          freqDiffAvg: 0,
+          starred: false,
+          gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
+        })
+        if (!handle.signal.aborted) {
+          activeSessionId = created.id
+        }
+        return created.id
+      } catch {
+        return null
+      } finally {
+        activeSessionPromise = null
+      }
+    })()
+    return activeSessionPromise
+  }
 
   const stopTimers = () => {
     clearTimeout(autoNextTimer)
@@ -228,6 +277,12 @@ export function PracticeTrainerView(handle: Handle<{
 
   const startTrainingSession = async () => {
     stopTimers()
+    if (!trainerLive) {
+      activeSessionId = null
+      activeSessionPromise = null
+      sessionHands = []
+      streakCount = 0
+    }
     trainerLive = true
     syncTablesCount()
     statusBanner = ''
@@ -277,23 +332,48 @@ export function PracticeTrainerView(handle: Handle<{
       streakCount = 0
     }
 
-    // Persist asynchronously to SQLite via POST /poker/practice/practice-hands/
-    void apiRecordPracticeHand({
-      sessionId: null,
-      format: tbl.format,
-      potType: tbl.potType,
-      heroPos: tbl.heroPos,
-      holeCards: tbl.heroHole.join(''),
-      board: tbl.boardCards.join(''),
-      grade: res.grade,
-      gtoScore: res.gtoScore,
-      evLossBb: res.evLossBb,
-      evLossPotPct: res.evLossPotPct,
-      freqDiffPct: res.freqDiffPct,
-      actions: tbl.trail,
-      spotUrl,
-      starred: false,
-    }).catch(() => {})
+    const format = tbl.format || 'Cash'
+    const potType = tbl.potType
+    const heroPos = tbl.heroPos
+    const holeCards = tbl.heroHole.join('')
+    const board = tbl.boardCards.join('')
+    const actionsSnapshot = tbl.trail.map((step) => ({ ...step }))
+
+    // Ensure session exists and immediately persist decision to SQLite linked to activeSessionId
+    const persistTask = (async () => {
+      try {
+        const sid = await ensureActiveSession(format)
+        await apiRecordPracticeHand({
+          sessionId: sid,
+          format,
+          potType,
+          heroPos,
+          holeCards,
+          board,
+          grade: res.grade,
+          gtoScore: res.gtoScore,
+          evLossBb: res.evLossBb,
+          evLossPotPct: res.evLossPotPct,
+          freqDiffPct: res.freqDiffPct,
+          actions: actionsSnapshot,
+          spotUrl,
+          starred: false,
+        })
+        await refreshOverallTotals()
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('workbench:practice-updated', { detail: { sessionId: sid } }))
+        }
+        if (!handle.signal.aborted) void handle.update()
+      } catch (err) {
+        if (!handle.signal.aborted) {
+          statusBanner = err instanceof Error ? `手牌保存失败：${err.message}` : '手牌保存失败'
+          void handle.update()
+        }
+      }
+    })().finally(() => {
+      pendingPersistPromises = pendingPersistPromises.filter((p) => p !== persistTask)
+    })
+    pendingPersistPromises.push(persistTask)
   }
 
   const advanceStreetOrComplete = async (tbl: TrainerTableState, chosenAction: SpotActionItem) => {
@@ -435,7 +515,12 @@ export function PracticeTrainerView(handle: Handle<{
     const delayMs = settings.gameSpeed === 'instant' ? 60 : settings.gameSpeed === 'fast' ? 280 : 650
     setTimeout(async () => {
       if (handle.signal.aborted || !trainerLive) return
-      await advanceStreetOrComplete(tbl, chosenAct)
+      try {
+        await advanceStreetOrComplete(tbl, chosenAct)
+      } catch (err) {
+        tbl.phase = 'hand_complete'
+        tbl.error = err instanceof Error ? err.message : '推进回合失败'
+      }
       void handle.update()
 
       if (tbl.phase === 'hand_complete' && settings.autoNextHand !== 'off') {
@@ -457,6 +542,16 @@ export function PracticeTrainerView(handle: Handle<{
       userFreqs: freqInputs,
     })
     tbl.lastDecision = res
+    tbl.trail.push({
+      street: tbl.street,
+      actor: tbl.heroPos,
+      label: res.chosenLabel,
+      code: res.chosenCode,
+      potBb: tbl.potBb,
+      isHero: true,
+      grade: res.grade,
+      evLossBb: res.evLossBb,
+    })
     tbl.phase = 'hand_complete'
     tbl.settlementNote = `频率输入评分：${res.gtoScore}%（频率差异 ${res.freqDiffPct}%）`
     recordDecisionPersistence(tbl, res)
@@ -468,35 +563,53 @@ export function PracticeTrainerView(handle: Handle<{
     savingSession = true
     void handle.update()
     try {
+      if (activeSessionPromise) {
+        await activeSessionPromise
+      }
+      if (pendingPersistPromises.length > 0) {
+        await Promise.allSettled([...pendingPersistPromises])
+      }
       const n = sessionHands.length
       if (n > 0) {
-        const counts = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
-        let scoreSum = 0
-        let evLossSum = 0
-        let freqSum = 0
-        for (const h of sessionHands) {
-          counts[h.grade]++
-          scoreSum += h.gtoScore
-          evLossSum += h.evLossBb
-          freqSum += h.freqDiffPct
+        const sessionName = activeDrill ? activeDrill.name : `${settings.preflopAction} · ${settings.depth}bb Session`
+        const avgScore = (sessionHands.reduce((s, x) => s + x.gtoScore, 0) / n).toFixed(1)
+        if (activeSessionId) {
+          await apiPatchSession(activeSessionId, { name: sessionName })
+        } else {
+          const counts = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
+          let scoreSum = 0
+          let evLossSum = 0
+          let freqSum = 0
+          for (const h of sessionHands) {
+            counts[h.grade]++
+            scoreSum += h.gtoScore
+            evLossSum += h.evLossBb
+            freqSum += h.freqDiffPct
+          }
+          await apiCreateSession({
+            drillId: activeDrill?.id ?? null,
+            name: sessionName,
+            format: tables[0]?.format || 'Cash',
+            handsCount: n,
+            movesCount: n,
+            mistakesCount: counts.mistake + counts.blunder,
+            gtoScoreAvg: Number((scoreSum / n).toFixed(1)),
+            evLossTotal: Number(evLossSum.toFixed(2)),
+            evLossAvg: Number((evLossSum / n).toFixed(2)),
+            freqDiffAvg: Number((freqSum / n).toFixed(1)),
+            starred: false,
+            gradingCounts: counts,
+          })
         }
-        await apiCreateSession({
-          drillId: activeDrill?.id ?? null,
-          name: activeDrill ? activeDrill.name : `${settings.preflopAction} · ${settings.depth}bb Session`,
-          format: tables[0]?.format || 'Cash',
-          handsCount: n,
-          movesCount: n,
-          mistakesCount: counts.mistake + counts.blunder,
-          gtoScoreAvg: Number((scoreSum / n).toFixed(1)),
-          evLossTotal: Number(evLossSum.toFixed(2)),
-          evLossAvg: Number((evLossSum / n).toFixed(2)),
-          freqDiffAvg: Number((freqSum / n).toFixed(1)),
-          starred: false,
-          gradingCounts: counts,
-        })
-        statusBanner = `已保存本次训练 Session（${n} 手，平均 Workbench 分数 ${(scoreSum / n).toFixed(1)}%）`
+        await Promise.all([refreshOverallTotals(), refreshDrills()])
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('workbench:practice-updated', { detail: { sessionId: activeSessionId } }))
+        }
+        statusBanner = `已保存本次训练 Session（${n} 手，平均 Workbench 分数 ${avgScore}%）`
       }
       trainerLive = false
+      activeSessionId = null
+      activeSessionPromise = null
       sessionHands = []
       streakCount = 0
       tables = tables.map((_, i) => createIdleTable(i, settings))
@@ -510,6 +623,12 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const applyDrill = async (drill: PracticeDrillItem, autoStart = true) => {
+    if (activeDrill?.id !== drill.id && (activeSessionId || sessionHands.length > 0)) {
+      activeSessionId = null
+      activeSessionPromise = null
+      sessionHands = []
+      streakCount = 0
+    }
     activeDrill = drill
     try {
       const cfg = JSON.parse(drill.configJson || '{}') as Record<string, unknown>
@@ -600,6 +719,7 @@ export function PracticeTrainerView(handle: Handle<{
       const [modesRes, drillsRes] = await Promise.all([
         apiListGameModes().catch(() => ({ results: [] })),
         apiListDrills({ type: 'all' }).catch(() => ({ results: [] })),
+        refreshOverallTotals(),
       ])
       if (handle.signal.aborted) return
       gameModes = modesRes.results
@@ -1424,7 +1544,23 @@ export function PracticeTrainerView(handle: Handle<{
                   )}
                 </div>
 
-                <div class="text-text-secondary font-medium mt-1">本次 Session 历史 ({sessionHands.length})</div>
+                <div class="flex items-center justify-between gap-2 mt-1">
+                  <span class="text-text-secondary font-medium">本次 Session 历史 ({sessionHands.length})</span>
+                  {activeSessionId ? (
+                    <a
+                      href={`/practice/hands?sessionId=${encodeURIComponent(activeSessionId)}`}
+                      class="text-[11px] text-primary-main hover:underline"
+                      mix={on('click', (e) => {
+                        if (handle.props.onNavigate && activeSessionId) {
+                          e.preventDefault()
+                          handle.props.onNavigate('hands', `sessionId=${encodeURIComponent(activeSessionId)}`)
+                        }
+                      })}
+                    >
+                      在 Hands 查看 ↗
+                    </a>
+                  ) : null}
+                </div>
                 {sessionHands.slice(0, 15).map((h) => (
                   <div key={h.id} class="rw-surface-2 p-2 flex items-center justify-between gap-2">
                     <span class="inline-flex items-center gap-1.5">
@@ -1441,16 +1577,33 @@ export function PracticeTrainerView(handle: Handle<{
             {rightTab === 'stats' ? (
               <div class="flex flex-col gap-2.5 text-[12px] tabular-nums">
                 <div class="rw-surface-2 p-3 flex flex-col gap-2">
+                  <div class="flex items-center justify-between text-[11px] text-text-secondary">
+                    <span class="font-medium">本次训练 Session</span>
+                    {activeSessionId ? (
+                      <a
+                        href="/practice/sessions"
+                        class="text-primary-main hover:underline"
+                        mix={on('click', (e) => {
+                          if (handle.props.onNavigate) {
+                            e.preventDefault()
+                            handle.props.onNavigate('sessions')
+                          }
+                        })}
+                      >
+                        场次详情 →
+                      </a>
+                    ) : null}
+                  </div>
                   <div class="flex justify-between">
                     <span class="text-text-secondary">Workbench 分数</span>
                     <strong class="text-primary-main">{sessionAvgScore}%</strong>
                   </div>
                   <div class="flex justify-between">
-                    <span class="text-text-secondary">总体 EV 损失</span>
+                    <span class="text-text-secondary">本次 EV 损失</span>
                     <strong class="text-error-main">{sessionEvLoss} bb</strong>
                   </div>
                   <div class="flex justify-between">
-                    <span class="text-text-secondary">已练手牌</span>
+                    <span class="text-text-secondary">本次手牌</span>
                     <strong>{sessionTotal}</strong>
                   </div>
                 </div>
@@ -1464,6 +1617,35 @@ export function PracticeTrainerView(handle: Handle<{
                       <strong style={{ color: GRADE_META[g].textHex }}>{sessionGrades[g]}</strong>
                     </div>
                   ))}
+                </div>
+                <div class="rw-surface-2 p-3 flex flex-col gap-1.5 text-[11px]">
+                  <div class="flex items-center justify-between text-text-secondary">
+                    <span class="font-medium">总体训练统计 (SQLite)</span>
+                    <a
+                      href="/practice/stats"
+                      class="text-primary-main hover:underline"
+                      mix={on('click', (e) => {
+                        if (handle.props.onNavigate) {
+                          e.preventDefault()
+                          handle.props.onNavigate('stats')
+                        }
+                      })}
+                    >
+                      统计面板 →
+                    </a>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-text-secondary">累计已练手牌</span>
+                    <strong data-tst="trainer-overall-hands">{overallTotals?.handsCount ?? 0}</strong>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-text-secondary">历史 Workbench 均分</span>
+                    <strong class="text-primary-main">{overallTotals ? `${overallTotals.gtoScoreAvg}%` : '0%'}</strong>
+                  </div>
+                  <div class="flex justify-between">
+                    <span class="text-text-secondary">历史总 EV 损失</span>
+                    <strong class="text-error-main">{overallTotals?.evLossTotal ?? 0} bb</strong>
+                  </div>
                 </div>
               </div>
             ) : null}

@@ -28,6 +28,7 @@ export function PracticeHandsView(handle: Handle<{
   let gradeFilter = 'any'
   let starredOnly = false
   let handSearch = ''
+  let sessionIdFilter = ''
   let limit = 50
   let offset = 0
   let loading = true
@@ -35,20 +36,23 @@ export function PracticeHandsView(handle: Handle<{
   let selectedHand: PracticeHandItem | null = null
   let detailDialog: HTMLDialogElement | undefined
   let lastQueryApplied = ''
+  let initialized = false
 
   const syncFromSearch = (searchStr: string) => {
     const q = new URLSearchParams(searchStr.startsWith('?') ? searchStr.slice(1) : searchStr)
     const shortcut = q.get('ffph_shortcut_type') ?? q.get('potType')
-    if (shortcut) potType = shortcut
+    potType = shortcut || 'any'
     const fmt = q.get('format')
-    if (fmt) format = fmt
+    format = fmt || 'any'
     const pos = q.get('heroPos')
-    if (pos) heroPos = pos
+    heroPos = pos || 'any'
     const gr = q.get('grade')
-    if (gr) gradeFilter = gr
-    if (q.get('starred') === 'true') starredOnly = true
+    gradeFilter = gr || 'any'
+    starredOnly = q.get('starred') === 'true'
     const hs = q.get('hand')
-    if (hs) handSearch = hs
+    handSearch = hs || ''
+    const sid = q.get('sessionId')
+    sessionIdFilter = sid || ''
   }
 
   const loadHands = async (signal?: AbortSignal) => {
@@ -56,6 +60,7 @@ export function PracticeHandsView(handle: Handle<{
     void handle.update()
     try {
       const res = await apiListPracticeHands({
+        sessionId: sessionIdFilter || undefined,
         potType,
         format,
         heroPos,
@@ -80,9 +85,19 @@ export function PracticeHandsView(handle: Handle<{
 
   handle.queueTask(() => {
     const search = handle.props.initialQuery || (typeof window !== 'undefined' ? window.location.search : '')
-    lastQueryApplied = search
-    if (search) syncFromSearch(search)
+    lastQueryApplied = search.replace(/^\?/, '')
+    initialized = true
+    if (lastQueryApplied) syncFromSearch(lastQueryApplied)
     void loadHands(handle.signal)
+    if (typeof window !== 'undefined') {
+      window.addEventListener(
+        'workbench:practice-updated',
+        () => {
+          void loadHands(handle.signal)
+        },
+        { signal: handle.signal },
+      )
+    }
   })
 
   const toggleStar = async (item: PracticeHandItem) => {
@@ -98,8 +113,8 @@ export function PracticeHandsView(handle: Handle<{
   }
 
   return () => {
-    const propQ = handle.props.initialQuery ?? ''
-    if (propQ && propQ !== lastQueryApplied) {
+    const propQ = (handle.props.initialQuery ?? '').replace(/^\?/, '')
+    if (initialized && propQ !== lastQueryApplied) {
       lastQueryApplied = propQ
       handle.queueTask(() => {
         syncFromSearch(propQ)
@@ -278,12 +293,38 @@ export function PracticeHandsView(handle: Handle<{
               gradeFilter = 'any'
               starredOnly = false
               handSearch = ''
+              sessionIdFilter = ''
               offset = 0
               void loadHands()
             })}
           >
             清除筛选
           </button>
+
+          {sessionIdFilter ? (
+            <span
+              data-tst="hands-session-filter-pill"
+              class="inline-flex items-center gap-1.5 rounded-full border border-primary-main/40 bg-primary-main/15 px-3 py-1 text-[11px] font-medium text-primary-main"
+            >
+              <span>Session: {sessionIdFilter.slice(0, 8)}…</span>
+              <button
+                type="button"
+                class="underline hover:text-text-primary"
+                mix={on('click', () => {
+                  sessionIdFilter = ''
+                  offset = 0
+                  if (typeof window !== 'undefined') {
+                    const u = new URL(window.location.href)
+                    u.searchParams.delete('sessionId')
+                    window.history.replaceState(null, '', u.pathname + u.search)
+                  }
+                  void loadHands()
+                })}
+              >
+                显示全部
+              </button>
+            </span>
+          ) : null}
         </div>
 
         {error ? (

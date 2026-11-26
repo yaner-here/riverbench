@@ -25,6 +25,13 @@ function resolveWorkerHref(): string {
   return '/assets/app/data/public/cfr-worker.ts'
 }
 
+function failAllPending(reason: string) {
+  for (const [id, entry] of pending.entries()) {
+    pending.delete(id)
+    entry.reject(new Error(reason))
+  }
+}
+
 function getWorker(): Worker | null {
   if (typeof Worker === 'undefined') return null
   if (sharedWorker) return sharedWorker
@@ -47,6 +54,11 @@ function getWorker(): Worker | null {
     }
     sharedWorker.onerror = () => {
       sharedWorker = null
+      failAllPending('CFR worker failed to load or execute')
+    }
+    sharedWorker.onmessageerror = () => {
+      sharedWorker = null
+      failAllPending('CFR worker message serialization error')
     }
     return sharedWorker
   } catch {
@@ -63,10 +75,14 @@ export async function runBrowserCfrSolve(
     return solveCustomSpotInBrowser(req, onProgress)
   }
   const id = `cfr-${++seq}`
-  return new Promise<BrowserSolveResult>((resolve, reject) => {
-    pending.set(id, { resolve, reject, onProgress })
-    worker.postMessage({ id, kind: 'solve', payload: req })
-  })
+  try {
+    return await new Promise<BrowserSolveResult>((resolve, reject) => {
+      pending.set(id, { resolve, reject, onProgress })
+      worker.postMessage({ id, kind: 'solve', payload: req })
+    })
+  } catch {
+    return solveCustomSpotInBrowser(req, onProgress)
+  }
 }
 
 export async function runRangeBuilderGrade(
@@ -79,8 +95,12 @@ export async function runRangeBuilderGrade(
     return gradeRangeBuilderGrid(userProbs, gtoMatrix, difficulty)
   }
   const id = `rb-${++seq}`
-  return new Promise<ReturnType<typeof gradeRangeBuilderGrid>>((resolve, reject) => {
-    pending.set(id, { resolve, reject })
-    worker.postMessage({ id, kind: 'grade-range', payload: { userProbs, gtoMatrix, difficulty } })
-  })
+  try {
+    return await new Promise<ReturnType<typeof gradeRangeBuilderGrid>>((resolve, reject) => {
+      pending.set(id, { resolve, reject })
+      worker.postMessage({ id, kind: 'grade-range', payload: { userProbs, gtoMatrix, difficulty } })
+    })
+  } catch {
+    return gradeRangeBuilderGrid(userProbs, gtoMatrix, difficulty)
+  }
 }

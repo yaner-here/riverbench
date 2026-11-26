@@ -122,14 +122,22 @@ export async function apiCreateSession(input: {
   })
 }
 
-export async function apiToggleSessionStar(id: string, starred: boolean): Promise<{ ok: boolean }> {
+export async function apiPatchSession(
+  id: string,
+  patch: { starred?: boolean; name?: string },
+): Promise<{ ok: boolean; session?: PracticeSessionItem }> {
   return fetchJson(routes.workbenchApi.practiceSessionsPatch.href(), {
     method: 'PATCH',
-    body: JSON.stringify({ id, starred }),
+    body: JSON.stringify({ id, ...patch }),
   })
 }
 
+export async function apiToggleSessionStar(id: string, starred: boolean): Promise<{ ok: boolean; session?: PracticeSessionItem }> {
+  return apiPatchSession(id, { starred })
+}
+
 export async function apiListPracticeHands(opts?: {
+  sessionId?: string
   format?: string
   potType?: string
   heroPos?: string
@@ -140,6 +148,7 @@ export async function apiListPracticeHands(opts?: {
   offset?: number
 }): Promise<{ rows: PracticeHandItem[]; total: number }> {
   const sp = new URLSearchParams()
+  if (opts?.sessionId) sp.set('sessionId', opts.sessionId)
   if (opts?.format && opts.format !== 'any') sp.set('format', opts.format)
   if (opts?.potType && opts.potType !== 'any') sp.set('ffph_shortcut_type', opts.potType)
   if (opts?.heroPos && opts.heroPos !== 'any') sp.set('heroPos', opts.heroPos)

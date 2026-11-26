@@ -2,8 +2,8 @@ import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { GradeBadgeIcon } from '../../../ui/public/icons.tsx'
-import { apiListSessions, apiToggleSessionStar } from './practice-api.ts'
-import { GRADE_META, type PracticeSessionItem, type PracticeSub } from './practice-types.ts'
+import { apiListPracticeHands, apiListSessions, apiToggleSessionStar } from './practice-api.ts'
+import { GRADE_META, type PracticeHandItem, type PracticeSessionItem, type PracticeSub } from './practice-types.ts'
 
 const SESSION_FORMATS = [
   { id: 'any', label: '任意' },
@@ -15,14 +15,31 @@ const SESSION_FORMATS = [
   { id: 'Custom', label: '自定义' },
 ] as const
 
-export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: PracticeSub) => void }>) {
+export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: PracticeSub, query?: string) => void }>) {
   let sessions: PracticeSessionItem[] = []
   let format = 'any'
   let starredOnly = false
   let pageSize = 50
   let expandedId: string | null = null
+  let sessionHandsMap: Record<string, PracticeHandItem[]> = {}
+  let loadingHandsId: string | null = null
   let loading = true
   let error = ''
+
+  const loadHandsForSession = async (sessionId: string) => {
+    loadingHandsId = sessionId
+    void handle.update()
+    try {
+      const res = await apiListPracticeHands({ sessionId, limit: 100 })
+      if (handle.signal.aborted) return
+      sessionHandsMap = { ...sessionHandsMap, [sessionId]: res.rows }
+    } catch {
+      // ignore transient error
+    } finally {
+      if (loadingHandsId === sessionId) loadingHandsId = null
+      void handle.update()
+    }
+  }
 
   const loadSessions = async (signal?: AbortSignal) => {
     loading = true
@@ -43,6 +60,17 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
 
   handle.queueTask(() => {
     void loadSessions(handle.signal)
+    if (typeof window !== 'undefined') {
+      window.addEventListener(
+        'workbench:practice-updated',
+        () => {
+          sessionHandsMap = {}
+          void loadSessions(handle.signal)
+          if (expandedId) void loadHandsForSession(expandedId)
+        },
+        { signal: handle.signal },
+      )
+    }
   })
 
   const toggleStar = async (item: PracticeSessionItem) => {
@@ -224,8 +252,13 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                             class="rw-btn rw-btn-sm rw-btn-outline"
                             aria-expanded={isOpen}
                             mix={on('click', () => {
-                              expandedId = isOpen ? null : s.id
-                              void handle.update()
+                              const nextOpen = isOpen ? null : s.id
+                              expandedId = nextOpen
+                              if (nextOpen && !sessionHandsMap[nextOpen]) {
+                                void loadHandsForSession(nextOpen)
+                              } else {
+                                void handle.update()
+                              }
                             })}
                           >
                             {isOpen ? '收起 ▴' : '详情 ▾'}
@@ -235,7 +268,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                       {isOpen ? (
                         <tr key={`${s.id}-detail`}>
                           <td colSpan={10} class="bg-paper-elevation2 p-4">
-                            <div class="flex flex-col gap-2.5">
+                            <div class="flex flex-col gap-3">
                               <div class="rw-grade-bar h-2.5 rounded-full overflow-hidden flex gap-0.5 bg-paper-elevation4">
                                 <span style={{ width: `${(counts.best / totalMoves) * 100}%`, background: 'var(--app-clr-best_move)' }} />
                                 <span style={{ width: `${(counts.correct / totalMoves) * 100}%`, background: 'var(--app-clr-correct_move)' }} />
@@ -254,6 +287,54 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                 <span class="ml-auto text-text-secondary">
                                   共 {s.movesCount} 次决策 · 失误/严重失误 {s.mistakesCount} 次
                                 </span>
+                              </div>
+                              <div class="border-t border-white/10 pt-2.5 flex flex-col gap-2">
+                                <div class="flex items-center justify-between gap-2 text-[12px]">
+                                  <span class="font-medium text-text-secondary">
+                                    本场已保存手牌明细 ({(sessionHandsMap[s.id]?.length ?? s.handsCount)})
+                                  </span>
+                                  <a
+                                    href={`/practice/hands?sessionId=${encodeURIComponent(s.id)}`}
+                                    data-tst={`session-hands-link-${s.id}`}
+                                    class="text-primary-main hover:underline font-medium"
+                                    mix={on('click', (e) => {
+                                      if (handle.props.onNavigate) {
+                                        e.preventDefault()
+                                        handle.props.onNavigate('hands', `sessionId=${encodeURIComponent(s.id)}`)
+                                      }
+                                    })}
+                                  >
+                                    在 Hands 中查看本场手牌 →
+                                  </a>
+                                </div>
+                                {loadingHandsId === s.id && !sessionHandsMap[s.id] ? (
+                                  <div class="text-[11px] text-text-secondary py-2">正在加载本场手牌明细…</div>
+                                ) : (sessionHandsMap[s.id]?.length ?? 0) === 0 ? (
+                                  <div class="text-[11px] text-text-secondary py-1">本 Session 暂无关联逐手记录。</div>
+                                ) : (
+                                  <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                                    {(sessionHandsMap[s.id] ?? []).slice(0, 12).map((h) => {
+                                      const gMeta = GRADE_META[h.grade] ?? GRADE_META.correct
+                                      return (
+                                        <div
+                                          key={h.id}
+                                          class="rounded-md border border-white/10 bg-paper-elevation3 px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]"
+                                        >
+                                          <span class="inline-flex items-center gap-1.5 min-w-0">
+                                            <GradeBadgeIcon grade={h.grade} />
+                                            <strong class="text-text-primary">{h.holeCards}</strong>
+                                            <span class="text-text-secondary truncate">
+                                              {h.heroPos} · {h.potType} {h.board ? `· ${h.board}` : ''}
+                                            </span>
+                                          </span>
+                                          <span class="shrink-0 tabular-nums font-medium" style={{ color: gMeta.textHex }}>
+                                            {h.gtoScore.toFixed(0)}% ({h.evLossBb.toFixed(2)} bb)
+                                          </span>
+                                        </div>
+                                      )
+                                    })}
+                                  </div>
+                                )}
                               </div>
                             </div>
                           </td>

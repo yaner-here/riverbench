@@ -85,6 +85,15 @@ export function PracticeDrillsView(handle: Handle<{
 
   handle.queueTask(() => {
     void loadAll(handle.signal)
+    if (typeof window !== 'undefined') {
+      window.addEventListener(
+        'workbench:practice-updated',
+        () => {
+          void loadAll(handle.signal)
+        },
+        { signal: handle.signal },
+      )
+    }
   })
 
   const openCreateModal = () => {

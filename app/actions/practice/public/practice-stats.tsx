@@ -38,6 +38,15 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
 
   handle.queueTask(() => {
     void loadTotals(handle.signal)
+    if (typeof window !== 'undefined') {
+      window.addEventListener(
+        'workbench:practice-updated',
+        () => {
+          void loadTotals(handle.signal)
+        },
+        { signal: handle.signal },
+      )
+    }
   })
 
   return () => {

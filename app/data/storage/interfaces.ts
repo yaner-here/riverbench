@@ -474,6 +474,7 @@ export interface PracticeHandRecord {
 }
 
 export interface PracticeHandFilter {
+  sessionId?: string
   format?: string
   potType?: string
   heroPos?: string
@@ -569,6 +570,7 @@ export interface IPracticeRepository {
   deleteDrill(userId: string, id: string): boolean
   listSessions(userId: string, opts?: { format?: string; starredOnly?: boolean; limit?: number }): PracticeSessionRecord[]
   createSessionRecord(userId: string, input: Omit<PracticeSessionRecord, 'id' | 'userId' | 'createdAt'>): PracticeSessionRecord
+  updateSession(userId: string, id: string, patch: { starred?: boolean; name?: string }): PracticeSessionRecord | null
   toggleSessionStar(userId: string, id: string, starred: boolean): boolean
   listPracticeHands(userId: string, filter?: PracticeHandFilter): { rows: PracticeHandRecord[]; total: number }
   recordPracticeHand(userId: string, input: Omit<PracticeHandRecord, 'id' | 'userId' | 'createdAt'>): PracticeHandRecord

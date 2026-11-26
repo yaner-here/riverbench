@@ -321,9 +321,12 @@ export default createController(routes.workbenchApi, {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
       const storage = context.get(StorageKey)
-      const b = (await context.request.json()) as { id: string; starred: boolean }
-      const ok = storage.practice.toggleSessionStar(actor.user.id, b.id, Boolean(b.starred))
-      return ok ? json({ ok: true }) : json({ error: '未找到 Session。' }, 404)
+      const b = (await context.request.json()) as { id: string; starred?: boolean; name?: string }
+      const updated = storage.practice.updateSession(actor.user.id, b.id, {
+        ...(b.starred !== undefined ? { starred: Boolean(b.starred) } : {}),
+        ...(b.name !== undefined ? { name: String(b.name) } : {}),
+      })
+      return updated ? json({ ok: true, session: updated }) : json({ error: '未找到 Session。' }, 404)
     },
 
     practiceTags(context: AppContext) {
@@ -341,6 +344,7 @@ export default createController(routes.workbenchApi, {
       const storage = context.get(StorageKey)
       const q = context.url.searchParams
       const res = storage.practice.listPracticeHands(actor.user.id, {
+        sessionId: q.get('sessionId') ?? undefined,
         format: q.get('format') ?? 'any',
         potType: q.get('ffph_shortcut_type') ?? q.get('potType') ?? 'any',
         heroPos: q.get('heroPos') ?? 'any',

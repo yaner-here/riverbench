@@ -60,4 +60,36 @@ describe('Browser real-time CFR Web Worker solver', () => {
       expect(res.headers.get('content-type')).toContain('javascript')
     }
   })
+
+  test('runBrowserCfrSolve falls back cleanly to main-thread solver if Web Worker fails', async () => {
+    const { runBrowserCfrSolve } = await import('../app/data/public/solver-client.ts')
+    const prevWorker = (globalThis as Record<string, unknown>).Worker
+    class BrokenWorker {
+      onerror: ((ev: unknown) => void) | null = null
+      onmessage: ((ev: unknown) => void) | null = null
+      onmessageerror: ((ev: unknown) => void) | null = null
+      postMessage() {
+        queueMicrotask(() => {
+          this.onerror?.(new Error('404 failed'))
+        })
+      }
+    }
+    ;(globalThis as Record<string, unknown>).Worker = BrokenWorker
+    try {
+      const solved = await runBrowserCfrSolve({
+        board: 'Tc2s2d8h',
+        pot: 9.1,
+        stack: 95,
+        oopRange: 'AA,KK,QQ,AKs',
+        ipRange: 'AA,KK,QQ,JJ,AKs',
+        betSizes: [33, 75],
+        iterations: 40,
+        actor: 'IP',
+      })
+      expect(solved.solvedInBrowser).toBe(true)
+      expect(solved.actions.length).toBeGreaterThanOrEqual(2)
+    } finally {
+      ;(globalThis as Record<string, unknown>).Worker = prevWorker
+    }
+  })
 })
