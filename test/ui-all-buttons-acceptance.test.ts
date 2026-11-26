@@ -1117,16 +1117,19 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           await cdp.eval<string>(`document.querySelector('[data-tst="${tst}"]')?.getAttribute('aria-selected') ?? ''`),
         ).toBe('true')
       }
-      for (const tst of [
-        'tab_poker_table_tile',
-        'tab_poker_table',
-        'tab_summary',
-        'tab_filters',
-        'tab_blockers',
-        'tab_hands',
-      ]) {
+      for (const tst of ['tab_poker_table_tile', 'tab_poker_table']) {
         await cdp.clickSelector(`[data-tst="${tst}"]`)
       }
+      // Verify all 4 inspector sections (Hands, Summary, Filters, Blockers) render together in one unified box without tabs
+      const unifiedInspector = await cdp.eval<{ hasTabs: boolean; sections: number }>(
+        `({
+          hasTabs: Boolean(document.querySelector('[data-tst="study-right-inspector"] [data-tst^="tab_"]')),
+          sections: ['study-section-hands', 'study-section-summary', 'study-section-filters', 'study-section-blockers']
+            .filter((t) => Boolean(document.querySelector('[data-tst="' + t + '"]'))).length,
+        })`,
+      )
+      expect(unifiedInspector.hasTabs).toBe(false)
+      expect(unifiedInspector.sections).toBe(4)
       await cdp.clickSelector('[data-tst="gmf_selector_opener"]')
       expect(
         await cdp.eval<boolean>(
@@ -1247,6 +1250,21 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(deckCardCount).toBe(52)
       await cdp.eval(`document.querySelector('dialog[open]')?.close()`)
 
+      // 3f. Matrix tooltip numbers (.rw-tooltip-slot) stay vertically aligned with their labels
+      const tooltipDeltas = await cdp.eval<number[]>(`(() => {
+        return Array.from(document.querySelectorAll('.rw-matrix-tooltip > div > span')).map((sp) => {
+          const slot = sp.querySelector('.rw-tooltip-slot');
+          if (!slot) return 0;
+          const sr = sp.getBoundingClientRect();
+          const nr = slot.getBoundingClientRect();
+          return Math.abs((sr.top + sr.height / 2) - (nr.top + nr.height / 2));
+        });
+      })()`)
+      expect(tooltipDeltas.length).toBeGreaterThanOrEqual(5)
+      for (const delta of tooltipDeltas) {
+        expect(delta).toBeLessThanOrEqual(1.5)
+      }
+
       // 4. Study Reports, Plans, Coaching, WEEKLY_PRACTICE, PLO
       for (const route of ['/study/reports', '/study/plans', '/coaching/previous', '/weekly-practice', '/solutions/plo']) {
         await verifyRouteBothViewports(cdp, route)
@@ -1257,8 +1275,70 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await verifyRouteBothViewports(cdp, '/practice/play')
       await sweepVisibleButtons(cdp)
 
-      // 6. Practice Trainer (/practice/trainer)
+      // 6. Practice Trainer (/practice/trainer) + Integrated Drills Sidebar
       await verifyRouteBothViewports(cdp, '/practice/trainer')
+      await cdp.waitForIdle(1200)
+      const sidebarReady = await cdp.eval<{ hasSidebar: boolean; hasNewBtn: boolean; hasImportBtn: boolean; hasExportBtn: boolean; drillCards: number }>(
+        `({
+          hasSidebar: Boolean(document.querySelector('[data-tst="trainer-drills-sidebar"]')),
+          hasNewBtn: Boolean(document.querySelector('[data-tst="drills_table_new_drill"]')),
+          hasImportBtn: Boolean(document.querySelector('[data-tst="btn_import_drills"]')),
+          hasExportBtn: Boolean(document.querySelector('[data-tst="btn_export_drills"]')),
+          drillCards: document.querySelectorAll('[data-tst="drill-card"]').length,
+        })`,
+      )
+      expect(sidebarReady.hasSidebar).toBe(true)
+      expect(sidebarReady.hasNewBtn).toBe(true)
+      expect(sidebarReady.hasImportBtn).toBe(true)
+      expect(sidebarReady.hasExportBtn).toBe(true)
+      expect(sidebarReady.drillCards).toBeGreaterThan(0)
+
+      // Open Create Drill modal from Trainer sidebar, create a custom drill, verify it renders & can be filtered
+      await cdp.clickSelector('[data-tst="drills_table_new_drill"]')
+      await sleep(60)
+      expect(await cdp.eval<boolean>(`Boolean(document.querySelector('dialog[open]'))`)).toBe(true)
+      await cdp.eval(`(() => {
+        const input = document.querySelector('dialog[open] input[type="text"]');
+        if (input) {
+          input.value = 'Sidebar Custom Drill';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        const btns = Array.from(document.querySelectorAll('dialog[open] button'));
+        btns.find((b) => (b.textContent || '').trim() === '保存预设')?.click();
+      })()`)
+      await sleep(180)
+      await cdp.waitForIdle(1200)
+      const createdVisible = await cdp.eval<boolean>(
+        `(document.querySelector('[data-tst="trainer-drills-sidebar"]')?.textContent || '').includes('Sidebar Custom Drill')`,
+      )
+      expect(createdVisible).toBe(true)
+
+      // Multi-select tag filter dropdown opens, selects 2 tags, filters cards, and closes cleanly
+      expect(await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="tags_dropdown_panel"]'))`)).toBe(false)
+      await cdp.clickSelector('[data-tst="tags_opener"]')
+      await sleep(50)
+      const tagsDropInfo = await cdp.eval<{ open: boolean; checkboxes: number }>(
+        `({
+          open: Boolean(document.querySelector('[data-tst="tags_dropdown_panel"]')),
+          checkboxes: document.querySelectorAll('[data-tst="tags_dropdown_panel"] input[type="checkbox"]').length,
+        })`,
+      )
+      expect(tagsDropInfo.open).toBe(true)
+      expect(tagsDropInfo.checkboxes).toBeGreaterThanOrEqual(2)
+      await cdp.eval(`(() => {
+        const boxes = Array.from(document.querySelectorAll('[data-tst="tags_dropdown_panel"] input[type="checkbox"]'));
+        boxes[0]?.click();
+        boxes[1]?.click();
+      })()`)
+      await sleep(50)
+      const multiLabel = await cdp.eval<string>(`(document.querySelector('[data-tst="tags_opener"]')?.textContent || '').trim()`)
+      expect(multiLabel).toContain('已选 2 项')
+      await cdp.clickSelector('[data-tst="btn_clear_tags"]')
+      await sleep(40)
+      await cdp.clickSelector('[data-tst="btn_close_tags_dropdown"]')
+      await sleep(40)
+      expect(await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="tags_dropdown_panel"]'))`)).toBe(false)
+
       await cdp.clickSelector('[data-tst="btn_trainer_settings"]')
       expect(await cdp.eval<boolean>(`Boolean(document.querySelector('dialog[open]'))`)).toBe(true)
       for (const tabLabel of ['牌面', '手牌', '模式', '显示', '游戏']) {
@@ -1311,6 +1391,28 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(detailOk.path).toMatch(/^\/practice\/sessions\/.+/)
       expect(detailOk.hasDetail).toBe(true)
       expect(detailOk.hasKpis).toBe(true)
+      // Verify Turn <-> 对局 <-> 对局集 cross-references inside Hand Detail dialog
+      const hasFirstHandRow = await cdp.eval<boolean>(
+        `Boolean(document.querySelector('[data-tst="session_detail_hand_row_0"]'))`,
+      )
+      if (hasFirstHandRow) {
+        await cdp.clickSelector('[data-tst="session_detail_hand_row_0"]')
+        await sleep(80)
+        const refCheck = await cdp.eval<{ open: boolean; hasBreadcrumb: boolean; hasSessionRef: boolean; hasHandRef: boolean }>(
+          `({
+            open: Boolean(document.querySelector('[data-tst="hand-detail-dialog"][open]')),
+            hasBreadcrumb: Boolean(document.querySelector('[data-tst="entity-ref-breadcrumb"]')),
+            hasSessionRef: Boolean(document.querySelector('[data-tst="ref-link-session"]')),
+            hasHandRef: Boolean(document.querySelector('[data-tst="ref-link-hand"]')),
+          })`,
+        )
+        expect(refCheck).toEqual({ open: true, hasBreadcrumb: true, hasSessionRef: true, hasHandRef: true })
+        await cdp.clickSelector('[data-tst="ref-link-hand"]')
+        await sleep(120)
+        expect(await cdp.eval<string>(`window.location.pathname`)).toBe('/practice/hands')
+        await cdp.eval(`document.querySelector('dialog[open]')?.close()`)
+      }
+      await cdp.navigate(`${ctx.baseUrl}/practice/sessions`)
       await sweepVisibleButtons(cdp)
 
       expect(cdp.exceptions).toEqual([])

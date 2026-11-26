@@ -264,6 +264,9 @@
   .top-\[calc\(100\%\+8px\)\] {
     top: calc(100% + 8px);
   }
+  .top-full {
+    top: 100%;
+  }
   .right-0 {
     right: 0px;
   }
@@ -293,6 +296,9 @@
   }
   .z-10 {
     z-index: 10;
+  }
+  .z-30 {
+    z-index: 30;
   }
   .z-40 {
     z-index: 40;
@@ -501,6 +507,9 @@
   .h-\[26px\] {
     height: 26px;
   }
+  .h-\[28px\] {
+    height: 28px;
+  }
   .h-\[30px\] {
     height: 30px;
   }
@@ -573,9 +582,6 @@
   .max-h-\[260px\] {
     max-height: 260px;
   }
-  .max-h-\[340px\] {
-    max-height: 340px;
-  }
   .max-h-\[540px\] {
     max-height: 540px;
   }
@@ -584,6 +590,9 @@
   }
   .min-h-\[26px\] {
     min-height: 26px;
+  }
+  .min-h-\[28px\] {
+    min-height: 28px;
   }
   .min-h-\[30px\] {
     min-height: 30px;
@@ -693,11 +702,11 @@
   .w-\[min\(560px\,95vw\)\] {
     width: min(560px, 95vw);
   }
-  .w-\[min\(580px\,94vw\)\] {
-    width: min(580px, 94vw);
-  }
   .w-\[min\(640px\,94vw\)\] {
     width: min(640px, 94vw);
+  }
+  .w-\[min\(640px\,95vw\)\] {
+    width: min(640px, 95vw);
   }
   .w-\[min\(660px\,94vw\)\] {
     width: min(660px, 94vw);
@@ -734,6 +743,15 @@
   }
   .max-w-\[140px\] {
     max-width: 140px;
+  }
+  .max-w-\[160px\] {
+    max-width: 160px;
+  }
+  .max-w-\[180px\] {
+    max-width: 180px;
+  }
+  .max-w-\[200px\] {
+    max-width: 200px;
   }
   .max-w-\[460px\] {
     max-width: 460px;
@@ -788,9 +806,6 @@
   }
   .min-w-\[165px\] {
     min-width: 165px;
-  }
-  .min-w-\[200px\] {
-    min-width: 200px;
   }
   .min-w-\[208px\] {
     min-width: 208px;
@@ -865,8 +880,8 @@
   .grid-cols-\[1fr_auto\] {
     grid-template-columns: 1fr auto;
   }
-  .grid-cols-\[120px_minmax\(0\,1fr\)_auto\] {
-    grid-template-columns: 120px minmax(0,1fr) auto;
+  .grid-cols-\[72px_110px_minmax\(0\,1fr\)_auto\] {
+    grid-template-columns: 72px 110px minmax(0,1fr) auto;
   }
   .flex-col {
     flex-direction: column;
@@ -1422,6 +1437,9 @@
   .py-px {
     padding-block: 1px;
   }
+  .pt-0\.5 {
+    padding-top: calc(var(--spacing) * 0.5);
+  }
   .pt-1 {
     padding-top: var(--spacing);
   }
@@ -1451,6 +1469,9 @@
   }
   .pb-1 {
     padding-bottom: var(--spacing);
+  }
+  .pb-2 {
+    padding-bottom: calc(var(--spacing) * 2);
   }
   .pb-3 {
     padding-bottom: calc(var(--spacing) * 3);
@@ -1531,6 +1552,10 @@
   .text-\[32px\] {
     font-size: 32px;
   }
+  .leading-none {
+    --tw-leading: 1;
+    line-height: 1;
+  }
   .leading-relaxed {
     --tw-leading: var(--leading-relaxed);
     line-height: var(--leading-relaxed);
@@ -1570,6 +1595,9 @@
   .tracking-wider {
     --tw-tracking: var(--tracking-wider);
     letter-spacing: var(--tracking-wider);
+  }
+  .break-words {
+    overflow-wrap: break-word;
   }
   .whitespace-nowrap {
     white-space: nowrap;
@@ -1733,6 +1761,10 @@
   }
   .shadow-md {
     --tw-shadow: 0 4px 6px -1px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 2px 4px -2px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+  .shadow-xl {
+    --tw-shadow: 0 20px 25px -5px var(--tw-shadow-color, rgb(0 0 0 / 0.1)), 0 8px 10px -6px var(--tw-shadow-color, rgb(0 0 0 / 0.1));
     box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
   }
   .ring-1 {
@@ -1950,6 +1982,9 @@
   }
   .disabled\:opacity-25:disabled {
     opacity: 25%;
+  }
+  .disabled\:opacity-40:disabled {
+    opacity: 40%;
   }
   @media (width >= 40rem) {
     .sm\:col-span-2 {

@@ -20,6 +20,7 @@ import {
   type PracticeHandItem,
   type SpotSolutionPayload,
 } from '../app/actions/practice/public/practice-types.ts'
+import { parseHandTurns } from '../app/actions/practice/public/practice-hand-detail.tsx'
 import {
   filterSessionHands,
   matchesSessionHandSearch,
@@ -195,25 +196,43 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
     expect(normalizePracticeSub('range')).toBe('range-builder')
     expect(normalizePracticeSub('range-builder')).toBe('range-builder')
     expect(normalizePracticeSub('connected')).toBe('trainer')
+    expect(normalizePracticeSub('drills')).toBe('trainer')
     expect(normalizePracticeSub('tree-history')).toBe('sessions')
     expect(normalizePracticeSub('sessions/sess-123')).toBe('session-detail')
     expect(extractPracticeSessionId('sessions/sess-123')).toBe('sess-123')
     expect(extractPracticeSessionId('/practice/sessions/sess%20456')).toBe('sess 456')
     expect(extractPracticeSessionId('sessions')).toBeNull()
 
-    // 1. Practice Hub (/practice/play)
+    // 1. Practice Hub (/practice/play) — unified 4 cards (Trainer, Range Builder, 对局集·对局, Stats)
     const hubHtml = await renderHtml(<PracticePage active subpage="play" />)
     expect(hubHtml).toContain('练习 · Practice')
     expect(hubHtml).toContain('整体练习表现')
-    for (const target of ['trainer', 'range-builder', 'drills', 'hands', 'sessions', 'stats']) {
+    for (const target of ['trainer', 'range-builder', 'sessions', 'stats']) {
       expect(hubHtml).toContain(`href="/practice/${target}"`)
     }
+    expect(hubHtml).not.toContain('href="/practice/drills"')
+    expect(hubHtml).not.toContain('href="/practice/hands"')
 
-    // 2. GTO Trainer (/practice/trainer) + 5-tab settings modal + 13 display toggles
+    // 2. GTO Trainer (/practice/trainer) + full Drills sidebar + 5-tab settings modal + 13 display toggles
     const trainerHtml = await renderHtml(<PracticePage active subpage="trainer" />)
+    expect(trainerHtml).toContain('data-tst="trainer-drills-sidebar"')
+    expect(trainerHtml).toContain('练习预设 · Drills')
+    expect(trainerHtml).toContain('data-tst="drills_table_new_drill"')
+    expect(trainerHtml).toContain('data-tst="btn_import_drills"')
+    expect(trainerHtml).toContain('data-tst="btn_export_drills"')
+    expect(trainerHtml).toContain('data-tst="drill_type_opener"')
+    expect(trainerHtml).toContain('全部预设')
     expect(trainerHtml).toContain('我的练习预设')
     expect(trainerHtml).toContain('系统练习预设')
-    expect(trainerHtml).toContain('href="/practice/drills"')
+    expect(trainerHtml).toContain('data-tst="l_gmf_format_opener"')
+    expect(trainerHtml).toContain('data-tst="btn_filter_starred"')
+    expect(trainerHtml).toContain('data-tst="tags_opener"')
+    expect(trainerHtml).toContain('aria-haspopup="listbox"')
+    expect(trainerHtml).toContain('标签筛选：全部')
+    expect(trainerHtml).not.toContain('data-tst="tags_dropdown_panel"')
+    expect(trainerHtml).toContain('aria-label="搜索练习预设"')
+    expect(trainerHtml).toContain('href="/practice/guide"')
+    expect(trainerHtml).not.toContain('href="/practice/drills"')
     expect(trainerHtml).toContain('data-tst="btn_trainer_settings"')
     expect(trainerHtml).toContain('data-tst="trainer-rng-dice"')
     expect(trainerHtml).toContain('data-tst="btn-start-training"')
@@ -247,24 +266,32 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
       expect(statsHtml).toContain(`href="/practice/hands?ffph_shortcut_type=${pot}"`)
     }
 
-    // 5. Drills, Sessions, Hands
+    // 5. Legacy /practice/drills route resolves directly into Trainer with Drills sidebar, plus Sessions & Hands
     const drillsHtml = await renderHtml(<PracticePage active subpage="drills" />)
+    expect(drillsHtml).toContain('data-tst="trainer-drills-sidebar"')
     expect(drillsHtml).toContain('练习预设 · Drills')
     expect(drillsHtml).toContain('data-tst="drills_table_new_drill"')
+    expect(drillsHtml).toContain('data-tst="btn-start-training"')
 
     const sessionsHtml = await renderHtml(<PracticePage active subpage="sessions" />)
-    expect(sessionsHtml).toContain('Sessions · 训练场次')
+    expect(sessionsHtml).toContain('对局集 · Sessions')
+    expect(sessionsHtml).toContain('data-tst="practice-records-switcher"')
+    expect(sessionsHtml).toContain('data-tst="switch-to-hands"')
 
     const sessionDetailHtml = await renderHtml(<PracticePage active subpage="sessions/sess-123" />)
     expect(sessionDetailHtml).toContain('data-tst="session-detail-view"')
     expect(sessionDetailHtml).toContain('data-session-id="sess-123"')
     expect(sessionDetailHtml).toContain('href="/practice/sessions"')
-    expect(sessionDetailHtml).toContain('← Sessions')
+    expect(sessionDetailHtml).toContain('← 对局集')
     expect(sessionDetailHtml).toContain('href="/practice/hands?sessionId=sess-123"')
     expect(sessionDetailHtml).toContain('href="/practice/trainer"')
 
     const handsHtml = await renderHtml(<PracticePage active subpage="hands" />)
-    expect(handsHtml).toContain('手牌 · Practiced Hands')
+    expect(handsHtml).toContain('对局 · Practiced Hands')
+    expect(handsHtml).toContain('data-tst="practice-records-switcher"')
+    expect(handsHtml).toContain('data-tst="switch-to-sessions"')
+    expect(handsHtml).toContain('所属对局集')
+    expect(handsHtml).toContain('Turns')
   })
 
   test('Session Detail filtering & card splitting handle grade, position, starred, and rank/combo search', () => {
@@ -322,6 +349,17 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
     expect(filterSessionHands(sampleHands, { heroPos: 'BTN' }).map((h) => h.id)).toEqual(['h1'])
     expect(filterSessionHands(sampleHands, { starredOnly: true }).map((h) => h.id)).toEqual(['h1'])
     expect(filterSessionHands(sampleHands, { handSearch: 'qjo' }).map((h) => h.id)).toEqual(['h2'])
+
+    const turnsParsed = parseHandTurns({
+      ...sampleHands[0]!,
+      actionsJson: JSON.stringify([
+        { street: 'flop', actor: 'BTN', label: 'Bet 33%', code: 'B33', potBb: 12, isHero: true, grade: 'best', evLossBb: 0 },
+        { street: 'flop', actor: 'BB', label: 'Call', code: 'C', potBb: 16, isHero: false },
+      ]),
+    })
+    expect(turnsParsed).toHaveLength(2)
+    expect(turnsParsed[0]).toMatchObject({ index: 0, street: 'flop', actor: 'BTN', code: 'B33', isHero: true })
+    expect(turnsParsed[1]).toMatchObject({ index: 1, street: 'flop', actor: 'BB', code: 'C', isHero: false })
   })
 
   test('URL deep-link parsing & Solutions link building preserve spot parameters', () => {
@@ -791,7 +829,7 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
       expect(sessionDetailHtml).toContain(`data-initial-subpage="sessions/${linkedSess.id}"`)
       expect(sessionDetailHtml).toContain('data-tst="session-detail-view"')
       expect(sessionDetailHtml).toContain(`data-session-id="${linkedSess.id}"`)
-      expect(sessionDetailHtml).toContain('← Sessions')
+      expect(sessionDetailHtml).toContain('← 对局集')
 
       const missingDetailRes = await app.fetch(new Request('http://127.0.0.1/practice/sessions/non-existent-session'))
       expect(missingDetailRes.status).toBe(200)

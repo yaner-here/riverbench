@@ -14,25 +14,32 @@ import type { DrillFormat, GtoGameModeItem, PracticeDrillItem, PracticeSub, Seat
 import { SEAT_POSITIONS } from './practice-types.ts'
 
 const DRILL_FORMATS: Array<{ id: string; label: string }> = [
-  { id: 'any', label: '任意' },
+  { id: 'any', label: '全部赛制' },
   { id: 'Cash', label: 'Cash' },
   { id: 'Mtt', label: 'Mtt' },
   { id: 'Spins', label: 'Spin & Go' },
-  { id: 'HuSng', label: 'Hu SnG' },
+  { id: 'HuSng', label: 'Hu Sng' },
   { id: 'Straddle+Ante', label: 'Straddle+Ante' },
   { id: 'Custom', label: '自定义' },
 ]
 
-export function PracticeDrillsView(handle: Handle<{
+export function PracticeDrillsSidebar(handle: Handle<{
+  activeDrillId?: string | null
+  gameModes?: GtoGameModeItem[]
   onNavigate?: (sub: PracticeSub, query?: string) => void
   onStartDrill?: (drill: PracticeDrillItem) => void
+  onDrillUpdated?: (drill: PracticeDrillItem) => void
+  onDrillDeleted?: (id: string) => void
+  onOpenSettings?: () => void
 }>) {
   let drills: PracticeDrillItem[] = []
-  let gameModes: GtoGameModeItem[] = []
+  let loadedGameModes: GtoGameModeItem[] = []
   let availableTags: string[] = []
   let scopeTab: 'all' | 'my' | 'public' = 'all'
   let formatFilter = 'any'
-  let tagFilter = ''
+  let selectedTags: string[] = []
+  let tagsDropdownOpen = false
+  let tagsDropdownWrap: HTMLDivElement | undefined
   let starredOnly = false
   let searchText = ''
   let loading = true
@@ -57,25 +64,32 @@ export function PracticeDrillsView(handle: Handle<{
   let importJsonText = ''
   let loadSeq = 0
 
+  const getGameModes = () => {
+    const propModes = handle.props.gameModes
+    return propModes && propModes.length > 0 ? propModes : loadedGameModes
+  }
+
   const loadAll = async (signal?: AbortSignal) => {
     const seq = ++loadSeq
     loading = true
     void handle.update()
     try {
+      const existingModes = getGameModes()
       const [drillsRes, tagsRes, modesRes] = await Promise.all([
         apiListDrills({
           type: scopeTab,
           format: formatFilter,
           starred: starredOnly,
-          tag: tagFilter || undefined,
         }),
         apiListPracticeTags().catch(() => ({ tags: [] })),
-        gameModes.length ? Promise.resolve({ results: gameModes }) : apiListGameModes().catch(() => ({ results: [] })),
+        existingModes.length > 0
+          ? Promise.resolve({ results: existingModes })
+          : apiListGameModes().catch(() => ({ results: [] })),
       ])
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       drills = drillsRes.results
       availableTags = tagsRes.tags
-      gameModes = modesRes.results
+      if (modesRes.results.length > 0) loadedGameModes = modesRes.results
       error = ''
     } catch (err) {
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
@@ -98,15 +112,40 @@ export function PracticeDrillsView(handle: Handle<{
         },
         { signal: handle.signal },
       )
+      const onDocMouseDown = (e: MouseEvent) => {
+        if (!tagsDropdownOpen) return
+        if (tagsDropdownWrap && e.target instanceof Node && !tagsDropdownWrap.contains(e.target)) {
+          tagsDropdownOpen = false
+          void handle.update()
+        }
+      }
+      const onDocKeyDown = (e: KeyboardEvent) => {
+        if (tagsDropdownOpen && e.key === 'Escape') {
+          tagsDropdownOpen = false
+          void handle.update()
+        }
+      }
+      document.addEventListener('mousedown', onDocMouseDown, { signal: handle.signal })
+      document.addEventListener('keydown', onDocKeyDown, { signal: handle.signal })
     }
   })
 
+  const toggleTagSelection = (tag: string) => {
+    if (selectedTags.includes(tag)) {
+      selectedTags = selectedTags.filter((t) => t !== tag)
+    } else {
+      selectedTags = [...selectedTags, tag]
+    }
+    void handle.update()
+  }
+
   const openCreateModal = () => {
+    const modes = getGameModes()
     editingId = null
     formName = ''
     formFormat = 'Cash'
     formTagsStr = 'Postflop, SRP'
-    formGametype = gameModes[0]?.id ?? 'Cash6mGeneral_6mNL50R50'
+    formGametype = modes[0]?.id ?? 'Cash6mGeneral_6mNL50R50'
     formDepth = '100'
     formStartSpot = 'flop'
     formPotType = 'SRP'
@@ -127,10 +166,10 @@ export function PracticeDrillsView(handle: Handle<{
     } catch {}
     formGametype = String(cfg.gametype ?? 'Cash6mGeneral_6mNL50R50')
     formDepth = String(cfg.depth ?? '100')
-    formStartSpot = (cfg.startSpot as any) ?? 'flop'
+    formStartSpot = (cfg.startSpot as 'preflop' | 'flop' | 'custom') ?? 'flop'
     formPotType = String(cfg.potType ?? 'SRP')
-    formHeroPos = (cfg.heroPos as any) ?? 'BTN'
-    formVillainPos = (cfg.villainPos as any) ?? 'BB'
+    formHeroPos = (cfg.heroPos as 'random' | SeatPos) ?? 'BTN'
+    formVillainPos = (cfg.villainPos as 'random' | SeatPos) ?? 'BB'
     formStarred = d.starred
     void handle.update().then(() => editDialog?.showModal())
   }
@@ -148,26 +187,29 @@ export function PracticeDrillsView(handle: Handle<{
       heroPos: formHeroPos,
       villainPos: formVillainPos,
     }
+    const cleanName = formName.trim() || '未命名练习预设'
     try {
       if (editingId) {
-        await apiUpdateDrill(editingId, {
-          name: formName.trim() || '未命名练习预设',
+        const updated = await apiUpdateDrill(editingId, {
+          name: cleanName,
           format: formFormat,
           tags,
           starred: formStarred,
           config,
         })
-        statusMsg = `已更新预设「${formName.trim()}」`
+        handle.props.onDrillUpdated?.(updated)
+        statusMsg = `已更新预设「${cleanName}」`
       } else {
         await apiCreateDrill({
-          name: formName.trim() || '未命名练习预设',
+          name: cleanName,
           format: formFormat,
           tags,
           starred: formStarred,
           config,
         })
-        statusMsg = `已创建预设「${formName.trim()}」`
+        statusMsg = `已创建预设「${cleanName}」`
       }
+      error = ''
       closeTopLayerDialog(editDialog)
       await loadAll()
     } catch (err) {
@@ -176,50 +218,38 @@ export function PracticeDrillsView(handle: Handle<{
     }
   }
 
-  const cloneDrill = async (d: PracticeDrillItem) => {
-    let cfg: Record<string, unknown> = {}
-    try {
-      cfg = JSON.parse(d.configJson || '{}') as Record<string, unknown>
-    } catch {}
-    try {
-      await apiCreateDrill({
-        name: `${d.name} (副本)`,
-        format: d.format,
-        tags: d.tags,
-        starred: false,
-        config: cfg,
-      })
-      statusMsg = `已克隆「${d.name}」到我的练习预设`
-      await loadAll()
-    } catch (err) {
-      error = err instanceof Error ? err.message : '克隆失败'
-      void handle.update()
-    }
-  }
-
   const toggleStar = async (d: PracticeDrillItem) => {
     if (d.isPublic) {
-      // Public River Workbench drill -> clone to user's starred drills
       let cfg: Record<string, unknown> = {}
       try {
         cfg = JSON.parse(d.configJson || '{}') as Record<string, unknown>
       } catch {}
-      await apiCreateDrill({
-        name: d.name,
-        format: d.format,
-        tags: d.tags,
-        starred: true,
-        config: cfg,
-      })
-      statusMsg = `已收藏并添加到我的预设：「${d.name}」`
-      await loadAll()
+      try {
+        await apiCreateDrill({
+          name: d.name,
+          format: d.format,
+          tags: d.tags,
+          starred: true,
+          config: cfg,
+        })
+        error = ''
+        statusMsg = `已收藏并添加到我的预设：「${d.name}」`
+        await loadAll()
+      } catch (err) {
+        error = err instanceof Error ? err.message : '收藏预设失败'
+        void handle.update()
+      }
       return
     }
     const next = !d.starred
     d.starred = next
     void handle.update()
     try {
-      await apiUpdateDrill(d.id, { starred: next })
+      const updated = await apiUpdateDrill(d.id, { starred: next })
+      handle.props.onDrillUpdated?.(updated)
+      if (starredOnly && !next) {
+        await loadAll()
+      }
     } catch {
       d.starred = !next
       void handle.update()
@@ -230,6 +260,8 @@ export function PracticeDrillsView(handle: Handle<{
     if (d.isPublic) return
     try {
       await apiDeleteDrill(d.id)
+      handle.props.onDrillDeleted?.(d.id)
+      error = ''
       statusMsg = `已删除预设「${d.name}」`
       await loadAll()
     } catch (err) {
@@ -267,6 +299,7 @@ export function PracticeDrillsView(handle: Handle<{
     a.download = 'rwb-practice-drills.json'
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 500)
+    error = ''
     statusMsg = `已导出 ${drills.length} 条练习预设 JSON`
     void handle.update()
   }
@@ -276,26 +309,28 @@ export function PracticeDrillsView(handle: Handle<{
       const parsed = JSON.parse(importJsonText) as unknown
       const list = Array.isArray(parsed)
         ? parsed
-        : parsed && typeof parsed === 'object' && Array.isArray((parsed as any).drills)
-          ? (parsed as any).drills
-          : parsed && typeof parsed === 'object' && Array.isArray((parsed as any).presets)
-            ? (parsed as any).presets
+        : parsed && typeof parsed === 'object' && Array.isArray((parsed as { drills?: unknown[] }).drills)
+          ? (parsed as { drills: unknown[] }).drills
+          : parsed && typeof parsed === 'object' && Array.isArray((parsed as { presets?: unknown[] }).presets)
+            ? (parsed as { presets: unknown[] }).presets
             : null
       if (!list) throw new Error('无效的 JSON 格式，需要包含 drills 数组')
       let count = 0
       for (const raw of list.slice(0, 20)) {
         if (!raw || typeof raw !== 'object') continue
+        const obj = raw as Record<string, unknown>
         await apiCreateDrill({
-          name: String((raw as any).name || '导入预设'),
-          format: ((raw as any).format as DrillFormat) || 'Cash',
-          tags: Array.isArray((raw as any).tags) ? (raw as any).tags.map(String) : [],
-          starred: Boolean((raw as any).starred),
-          config: ((raw as any).config as Record<string, unknown>) ?? {},
+          name: String(obj.name || '导入预设'),
+          format: (obj.format as DrillFormat) || 'Cash',
+          tags: Array.isArray(obj.tags) ? obj.tags.map(String) : [],
+          starred: Boolean(obj.starred),
+          config: (obj.config as Record<string, unknown>) ?? {},
         })
         count++
       }
       closeTopLayerDialog(importDialog)
       importJsonText = ''
+      error = ''
       statusMsg = `成功导入 ${count} 条练习预设`
       await loadAll()
     } catch (err) {
@@ -305,298 +340,423 @@ export function PracticeDrillsView(handle: Handle<{
   }
 
   return () => {
+    const gameModes = getGameModes()
+    const activeDrillId = handle.props.activeDrillId ?? null
     const filtered = drills.filter((d) => {
+      if (selectedTags.length > 0 && !selectedTags.some((t) => d.tags.includes(t))) {
+        return false
+      }
       if (!searchText.trim()) return true
       const q = searchText.trim().toLowerCase()
       return d.name.toLowerCase().includes(q) || d.tags.some((t) => t.toLowerCase().includes(q))
     })
+    const tagsTriggerLabel =
+      selectedTags.length === 0
+        ? '标签筛选：全部'
+        : selectedTags.length === 1
+          ? `标签：${selectedTags[0]}`
+          : `标签：已选 ${selectedTags.length} 项`
 
     return (
-      <section id="practice" data-view="practice" class="rw-study-container mx-auto max-w-[1220px] px-5 py-6 flex flex-col gap-4" aria-label="练习预设管理">
-        {/* Top Bar */}
-        <div class="flex items-center justify-between flex-wrap gap-3">
-          <div class="flex items-center gap-3">
-            <a
-              href="/practice/play"
-              class="inline-flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2.5 py-1.5 text-[12px] text-text-secondary hover:text-text-primary"
-              mix={on('click', (e) => {
-                if (handle.props.onNavigate) {
-                  e.preventDefault()
-                  handle.props.onNavigate('play')
-                }
-              })}
-            >
-              ← 练习中心
-            </a>
-            <div>
-              <h1 class="font-heading text-[22px] font-bold text-text-primary">练习预设 · Drills</h1>
-              <p class="text-[12px] text-text-secondary">
-                创建、编辑、收藏、导入导出并一键启动自定义 GTO 训练场景
-              </p>
-            </div>
-          </div>
+      <aside class="rw-trainer-rail" aria-label="练习预设侧栏" data-tst="trainer-drills-sidebar">
+        {/* Top Nav Row */}
+        <div class="flex items-center justify-between gap-2">
+          <a
+            href="/practice/play"
+            class="text-[12px] text-text-secondary hover:text-text-primary"
+            mix={on('click', (e) => {
+              if (handle.props.onNavigate) {
+                e.preventDefault()
+                handle.props.onNavigate('play')
+              }
+            })}
+          >
+            ← 练习中心
+          </a>
+          <a
+            href="/practice/guide"
+            class="text-[11px] text-text-secondary hover:text-primary-main"
+          >
+            帮助指南 →
+          </a>
+        </div>
 
-          <div class="flex items-center gap-2 flex-wrap">
+        {/* Title & Primary CRUD / JSON Actions */}
+        <div class="flex flex-col gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <h2 class="font-heading text-[14px] font-bold text-text-primary leading-tight">
+              练习预设 · Drills
+            </h2>
             <button
               type="button"
               data-tst="drills_table_new_drill"
-              class="rw-btn rw-btn-md rw-btn-primary"
+              class="rw-btn rw-btn-sm rw-btn-primary shrink-0"
               mix={on('click', openCreateModal)}
             >
               + 新建预设
             </button>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
             <button
               type="button"
-              class="rw-btn rw-btn-md rw-btn-outline"
+              data-tst="btn_import_drills"
+              class="rw-btn rw-btn-sm rw-btn-outline w-full"
               mix={on('click', () => importDialog?.showModal())}
             >
               导入 JSON
             </button>
             <button
               type="button"
-              class="rw-btn rw-btn-md rw-btn-outline"
+              data-tst="btn_export_drills"
+              class="rw-btn rw-btn-sm rw-btn-outline w-full"
               mix={on('click', exportDrillsJson)}
             >
               导出 JSON
             </button>
-            <a
-              href="/practice/guide"
-              class="rw-btn rw-btn-md rw-btn-secondary"
-            >
-              帮助指南 →
-            </a>
           </div>
         </div>
 
         {/* Filter Toolbar */}
-        <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-3 flex flex-col gap-3">
-          <div class="flex items-center justify-between flex-wrap gap-3">
-            <div class="flex items-center gap-2 flex-wrap">
-              <div class="rw-toggle-group" data-tst="drill_type_opener" role="group" aria-label="预设归属">
-                {(
-                  [
-                    ['all', '全部预设'],
-                    ['my', '我的练习预设'],
-                    ['public', '系统练习预设'],
-                  ] as const
-                ).map(([id, label]) => (
-                  <button
-                    key={id}
-                    type="button"
-                    class="rw-toggle-btn"
-                    aria-pressed={scopeTab === id}
-                    mix={on('click', () => {
-                      scopeTab = id
-                      void loadAll()
-                    })}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <select
-                aria-label="赛制格式过滤"
-                data-tst="l_gmf_format_opener"
-                value={formatFilter}
-                class="rounded-md border border-white/15 bg-paper-elevation3 px-2.5 py-1.5 text-[12px] text-text-primary"
-                mix={on('change', (e) => {
-                  formatFilter = e.currentTarget.value
-                  void loadAll()
-                })}
-              >
-                {DRILL_FORMATS.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.label === '全部' ? '全部赛制' : `仅看 ${f.label}`}
-                  </option>
-                ))}
-              </select>
-
+        <div class="flex flex-col gap-2 pb-2 border-b border-white/10">
+          {/* Scope Tabs */}
+          <div class="rw-toggle-group w-full" data-tst="drill_type_opener" role="group" aria-label="预设归属">
+            {(
+              [
+                ['all', '全部预设'],
+                ['my', '我的练习预设'],
+                ['public', '系统练习预设'],
+              ] as const
+            ).map(([id, label]) => (
               <button
+                key={id}
                 type="button"
-                class="rw-filter-pill"
-                aria-pressed={starredOnly}
-                style={starredOnly ? { borderColor: 'var(--clr-yellow)', color: 'var(--clr-yellow)' } : undefined}
+                class="rw-toggle-btn flex-1 text-[11px] px-1 whitespace-nowrap"
+                aria-pressed={scopeTab === id}
                 mix={on('click', () => {
-                  starredOnly = !starredOnly
+                  scopeTab = id
                   void loadAll()
                 })}
               >
-                <span>{starredOnly ? '★' : '☆'}</span>
-                <span>仅收藏</span>
+                {label}
               </button>
-            </div>
-
-            <input
-              type="search"
-              aria-label="搜索练习预设"
-              placeholder="搜索预设名称或标签…"
-              value={searchText}
-              class="rounded-md border border-white/15 bg-paper-elevation3 px-3 py-1.5 text-[12px] text-text-primary min-w-[200px]"
-              mix={on('input', (e) => {
-                searchText = e.currentTarget.value
-                void handle.update()
-              })}
-            />
+            ))}
           </div>
 
-          {availableTags.length > 0 ? (
-            <div class="flex items-center gap-1.5 flex-wrap" data-tst="tags_opener">
-              <span class="text-[11px] text-text-secondary mr-1">标签筛选</span>
-              <button
-                type="button"
-                class="rw-filter-pill text-[11px] h-6"
-                aria-pressed={tagFilter === ''}
-                mix={on('click', () => {
-                  tagFilter = ''
-                  void loadAll()
-                })}
-              >
-                全部
-              </button>
-              {availableTags.map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  class="rw-filter-pill text-[11px] h-6"
-                  aria-pressed={tagFilter === t}
-                  style={tagFilter === t ? { borderColor: 'var(--palette-primary-main)', color: 'var(--palette-primary-main)' } : undefined}
-                  mix={on('click', () => {
-                    tagFilter = tagFilter === t ? '' : t
-                    void loadAll()
-                  })}
-                >
-                  {t}
-                </button>
+          {/* Search Input */}
+          <input
+            type="search"
+            aria-label="搜索练习预设"
+            placeholder="搜索预设名称或标签…"
+            value={searchText}
+            class="w-full min-w-0 rounded-md border border-white/15 bg-paper-elevation3 px-2.5 py-1.5 text-[12px] text-text-primary"
+            mix={on('input', (e) => {
+              searchText = e.currentTarget.value
+              void handle.update()
+            })}
+          />
+
+          {/* Format Dropdown + Starred Toggle */}
+          <div class="flex items-center gap-1.5">
+            <select
+              aria-label="赛制格式过滤"
+              data-tst="l_gmf_format_opener"
+              value={formatFilter}
+              class="flex-1 min-w-0 rounded-md border border-white/15 bg-paper-elevation3 px-2 py-1 text-[11px] text-text-primary h-[28px]"
+              mix={on('change', (e) => {
+                formatFilter = e.currentTarget.value
+                void loadAll()
+              })}
+            >
+              {DRILL_FORMATS.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.id === 'any' ? f.label : `仅看 ${f.label}`}
+                </option>
               ))}
-            </div>
-          ) : null}
+            </select>
+
+            <button
+              type="button"
+              data-tst="btn_filter_starred"
+              class="rw-filter-pill shrink-0 h-[28px] px-2 text-[11px]"
+              aria-pressed={starredOnly}
+              style={starredOnly ? { borderColor: 'var(--clr-yellow)', color: 'var(--clr-yellow)' } : undefined}
+              mix={on('click', () => {
+                starredOnly = !starredOnly
+                void loadAll()
+              })}
+            >
+              <span>{starredOnly ? '★' : '☆'}</span>
+              <span>仅收藏</span>
+            </button>
+          </div>
+
+          {/* Multi-Select Tag Filter Dropdown */}
+          <div
+            class="relative"
+            mix={ref((el) => {
+              tagsDropdownWrap = el
+            })}
+          >
+            <button
+              type="button"
+              data-tst="tags_opener"
+              aria-label="标签筛选"
+              aria-haspopup="listbox"
+              aria-expanded={tagsDropdownOpen}
+              title={selectedTags.length > 0 ? `已选标签：${selectedTags.join('、')}` : '点击选择多个标签进行筛选'}
+              class="w-full h-[28px] rounded-md border border-white/15 bg-paper-elevation3 px-2.5 text-[11px] flex items-center justify-between gap-2 transition-colors hover:border-primary-main/50"
+              style={
+                selectedTags.length > 0
+                  ? { borderColor: 'var(--palette-primary-main)', color: 'var(--palette-primary-main)' }
+                  : { color: 'var(--palette-text-primary)' }
+              }
+              mix={on('click', () => {
+                tagsDropdownOpen = !tagsDropdownOpen
+                void handle.update()
+              })}
+            >
+              <span class="truncate">{tagsTriggerLabel}</span>
+              <span class="flex items-center gap-1 shrink-0 text-[10px] text-text-secondary">
+                {selectedTags.length > 0 ? (
+                  <span class="rounded-full bg-primary-main/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary-main tabular-nums">
+                    {selectedTags.length}
+                  </span>
+                ) : null}
+                <span aria-hidden="true">{tagsDropdownOpen ? '▴' : '▾'}</span>
+              </span>
+            </button>
+
+            {tagsDropdownOpen ? (
+              <div
+                role="listbox"
+                aria-multiselectable="true"
+                aria-label="选择筛选标签"
+                data-tst="tags_dropdown_panel"
+                class="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-white/15 bg-paper-elevation2 shadow-xl p-2 flex flex-col gap-1.5"
+              >
+                <div class="flex items-center justify-between gap-2 pb-1 border-b border-white/10 text-[11px]">
+                  <span class="text-text-secondary tabular-nums">
+                    多选标签 ({selectedTags.length}/{availableTags.length})
+                  </span>
+                  <button
+                    type="button"
+                    data-tst="btn_clear_tags"
+                    disabled={selectedTags.length === 0}
+                    class="text-[11px] text-primary-main hover:underline disabled:opacity-40"
+                    mix={on('click', () => {
+                      selectedTags = []
+                      void handle.update()
+                    })}
+                  >
+                    清空
+                  </button>
+                </div>
+
+                <div class="max-h-[180px] overflow-y-auto flex flex-col gap-0.5">
+                  {availableTags.length === 0 ? (
+                    <div class="py-3 text-center text-[11px] text-text-secondary">暂无可用标签</div>
+                  ) : (
+                    availableTags.map((t) => {
+                      const checked = selectedTags.includes(t)
+                      return (
+                        <label
+                          key={t}
+                          class="flex items-center gap-2 rounded px-2 py-1 text-[12px] cursor-pointer hover:bg-paper-elevation3 select-none"
+                          style={checked ? { background: 'rgba(130,222,209, 0.08)', color: 'var(--palette-primary-main)' } : undefined}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            class="shrink-0 accent-primary-main"
+                            mix={on('change', () => {
+                              toggleTagSelection(t)
+                            })}
+                          />
+                          <span class="truncate">{t}</span>
+                        </label>
+                      )
+                    })
+                  )}
+                </div>
+
+                <div class="flex justify-end pt-1 border-t border-white/10">
+                  <button
+                    type="button"
+                    data-tst="btn_close_tags_dropdown"
+                    class="rw-btn rw-btn-sm rw-btn-outline h-6 px-2.5 text-[11px]"
+                    mix={on('click', () => {
+                      tagsDropdownOpen = false
+                      void handle.update()
+                    })}
+                  >
+                    完成
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
         </div>
 
+        {/* Inline Status / Error Feedback */}
         {statusMsg ? (
-          <div role="status" class="rounded-lg border border-primary-main/30 bg-paper-elevation2 px-4 py-2 text-[12px] text-primary-main">
-            {statusMsg}
+          <div role="status" class="rounded-md border border-primary-main/30 bg-paper-elevation2 px-2.5 py-1.5 text-[11px] text-primary-main flex items-center justify-between gap-1.5">
+            <span class="min-w-0 break-words">{statusMsg}</span>
+            <button
+              type="button"
+              aria-label="关闭提示"
+              class="text-text-secondary hover:text-text-primary shrink-0 text-[11px]"
+              mix={on('click', () => {
+                statusMsg = ''
+                void handle.update()
+              })}
+            >
+              ✕
+            </button>
           </div>
         ) : null}
         {error ? (
-          <div role="alert" class="rounded-lg border border-error-main/40 bg-paper-elevation2 px-4 py-2 text-[12px] text-error-main">
-            {error}
+          <div role="alert" class="rounded-md border border-error-main/40 bg-paper-elevation2 px-2.5 py-1.5 text-[11px] text-error-main flex items-center justify-between gap-1.5">
+            <span class="min-w-0 break-words">{error}</span>
+            <button
+              type="button"
+              aria-label="关闭错误"
+              class="text-text-secondary hover:text-text-primary shrink-0 text-[11px]"
+              mix={on('click', () => {
+                error = ''
+                void handle.update()
+              })}
+            >
+              ✕
+            </button>
           </div>
         ) : null}
 
-        {/* Drills Table */}
-        <div class="rw-data-table-wrap rounded-xl border border-white/10 bg-paper-elevation1 overflow-x-auto">
-          <table class="rw-data-table w-full text-left text-[12px] tabular-nums">
-            <thead>
-              <tr>
-                <th>收藏</th>
-                <th>名字 / 标签</th>
-                <th>来源</th>
-                <th>格式</th>
-                <th>已练手牌</th>
-                <th>GTO 得分%</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {loading && filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={7} class="py-10 text-center text-text-secondary">正在加载练习预设…</td>
-                </tr>
-              ) : filtered.length === 0 ? (
-                <tr>
-                  <td colSpan={7} class="py-10 text-center text-text-secondary">暂无匹配的练习预设。点击右上角「+ 新建预设」创建自定义练习。</td>
-                </tr>
-              ) : (
-                filtered.map((d) => (
-                  <tr key={d.id}>
-                    <td>
-                      <button
-                        type="button"
-                        aria-label={d.starred ? `取消收藏 ${d.name}` : `收藏 ${d.name}`}
-                        class="text-[15px]"
-                        style={{ color: d.starred ? 'var(--clr-yellow)' : 'var(--palette-text-secondary)' }}
-                        mix={on('click', () => {
-                          void toggleStar(d)
-                        })}
+        {/* Scrollable Drills List */}
+        <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5">
+          {loading && filtered.length === 0 ? (
+            <div class="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-text-secondary">
+              正在加载练习预设…
+            </div>
+          ) : filtered.length === 0 ? (
+            <div class="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-text-secondary leading-relaxed">
+              暂无匹配的练习预设。点击上方「+ 新建预设」创建自定义练习。
+            </div>
+          ) : (
+            filtered.map((d) => (
+              <div
+                key={d.id}
+                data-tst="drill-card"
+                class="rw-surface-2 p-2.5 flex flex-col gap-1.5 hover:border-primary-main/40 transition-colors"
+                style={activeDrillId === d.id ? { borderColor: 'var(--palette-primary-main)' } : undefined}
+              >
+                {/* Row 1: Name + Star */}
+                <div class="flex items-start justify-between gap-1.5">
+                  <button
+                    type="button"
+                    class="text-left text-[12px] font-semibold text-text-primary hover:text-primary-main leading-snug flex-1 min-w-0 break-words"
+                    mix={on('click', () => {
+                      handle.props.onStartDrill?.(d)
+                    })}
+                  >
+                    {d.name}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={d.starred ? `取消收藏 ${d.name}` : `收藏 ${d.name}`}
+                    class="text-[14px] leading-none shrink-0"
+                    style={{ color: d.starred ? 'var(--clr-yellow)' : 'var(--palette-text-secondary)' }}
+                    mix={on('click', () => {
+                      void toggleStar(d)
+                    })}
+                  >
+                    {d.starred ? '★' : '☆'}
+                  </button>
+                </div>
+
+                {/* Row 2: Source Badge, Format, Hands Played & Avg GTO Score */}
+                <div class="flex items-center justify-between gap-1.5 text-[10px] text-text-secondary tabular-nums flex-wrap">
+                  <div class="flex items-center gap-1.5 min-w-0">
+                    <span class="rw-badge-new" style={d.isPublic ? undefined : { borderColor: '#23b5ef', color: '#23b5ef' }}>
+                      {d.isPublic ? '预设' : '我的'}
+                    </span>
+                    <span class="truncate">{d.format}</span>
+                  </div>
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <span title="已练手牌">{d.handsPlayed} 手</span>
+                    <span>·</span>
+                    <span class="font-semibold text-primary-main" title="平均 GTO 得分">
+                      {d.avgGtoScore ? `${d.avgGtoScore.toFixed(1)}%` : '—'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Row 3: Tags (compact, capped at 3 visible pills) */}
+                {d.tags.length > 0 ? (
+                  <div class="flex flex-wrap gap-1" title={d.tags.join(', ')}>
+                    {d.tags.slice(0, 3).map((t) => (
+                      <span
+                        key={t}
+                        class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-[10px] text-text-secondary border border-white/5"
                       >
-                        {d.starred ? '★' : '☆'}
-                      </button>
-                    </td>
-                    <td>
-                      <div class="font-semibold text-text-primary">{d.name}</div>
-                      {d.tags.length > 0 ? (
-                        <div class="flex flex-wrap gap-1 mt-1">
-                          {d.tags.map((t) => (
-                            <span key={t} class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-[10px] text-text-secondary border border-white/5">
-                              {t}
-                            </span>
-                          ))}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td>
-                      <span class="rw-badge-new" style={d.isPublic ? undefined : { borderColor: '#23b5ef', color: '#23b5ef' }}>
-                        {d.isPublic ? '预设' : '我的'}
+                        {t}
                       </span>
-                    </td>
-                    <td>{d.format}</td>
-                    <td>{d.handsPlayed}</td>
-                    <td class="font-semibold text-primary-main">{d.avgGtoScore ? `${d.avgGtoScore.toFixed(1)}%` : '—'}</td>
-                    <td>
-                      <div class="flex items-center gap-1.5 flex-wrap">
-                        <a
-                          href={`/practice/trainer?drillId=${encodeURIComponent(d.id)}`}
-                          data-tst="btn_start_drill"
-                          class="rw-btn rw-btn-sm rw-btn-primary"
-                          mix={on('click', (e) => {
-                            if (handle.props.onStartDrill) {
-                              e.preventDefault()
-                              handle.props.onStartDrill(d)
-                            } else if (handle.props.onNavigate) {
-                              e.preventDefault()
-                              handle.props.onNavigate('trainer', `drillId=${encodeURIComponent(d.id)}`)
-                            }
-                          })}
-                        >
-                          开始练习
-                        </a>
-                        <button
-                          type="button"
-                          data-tst="btn_clone_drill"
-                          class="rw-btn rw-btn-sm rw-btn-outline"
-                          mix={on('click', () => {
-                            void cloneDrill(d)
-                          })}
-                        >
-                          克隆
-                        </button>
-                        <button
-                          type="button"
-                          data-tst="btn_edit_drill"
-                          class="rw-btn rw-btn-sm rw-btn-outline"
-                          mix={on('click', () => openEditModal(d))}
-                        >
-                          {d.isPublic ? '复制编辑' : '编辑'}
-                        </button>
-                        {!d.isPublic ? (
-                          <button
-                            type="button"
-                            class="rw-btn rw-btn-sm rw-btn-secondary text-error-main"
-                            mix={on('click', () => {
-                              void deleteDrill(d)
-                            })}
-                          >
-                            删除
-                          </button>
-                        ) : null}
-                      </div>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                    ))}
+                    {d.tags.length > 3 ? (
+                      <span class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-[10px] text-text-secondary border border-white/5">
+                        +{d.tags.length - 3}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {/* Row 4: Action Buttons */}
+                <div class="flex items-center gap-1 flex-wrap pt-0.5">
+                  <button
+                    type="button"
+                    data-tst="btn_start_drill"
+                    class="rw-btn rw-btn-sm rw-btn-primary px-2 h-6 text-[11px]"
+                    mix={on('click', () => {
+                      handle.props.onStartDrill?.(d)
+                    })}
+                  >
+                    开始练习
+                  </button>
+                  <button
+                    type="button"
+                    data-tst="btn_edit_drill"
+                    class="rw-btn rw-btn-sm rw-btn-outline px-2 h-6 text-[11px]"
+                    mix={on('click', () => openEditModal(d))}
+                  >
+                    {d.isPublic ? '克隆' : '编辑'}
+                  </button>
+                  {!d.isPublic ? (
+                    <button
+                      type="button"
+                      data-tst="btn_delete_drill"
+                      class="rw-btn rw-btn-sm rw-btn-secondary px-2 h-6 text-[11px] text-error-main"
+                      mix={on('click', () => {
+                        void deleteDrill(d)
+                      })}
+                    >
+                      删除
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+
+        {/* Bottom Pinned Action */}
+        <div class="pt-2 border-t border-white/10 flex flex-col gap-2 mt-auto shrink-0">
+          <button
+            type="button"
+            data-tst="btn_trainer_settings"
+            class="rw-btn rw-btn-md rw-btn-outline w-full"
+            mix={on('click', () => handle.props.onOpenSettings?.())}
+          >
+            所有设置 (All Settings)
+          </button>
         </div>
 
         {/* Create / Edit Drill Modal */}
@@ -710,7 +870,7 @@ export function PracticeDrillsView(handle: Handle<{
                   value={formStartSpot}
                   class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                   mix={on('change', (e) => {
-                    formStartSpot = e.currentTarget.value as any
+                    formStartSpot = e.currentTarget.value as 'preflop' | 'flop' | 'custom'
                     void handle.update()
                   })}
                 >
@@ -742,7 +902,7 @@ export function PracticeDrillsView(handle: Handle<{
                   value={formHeroPos}
                   class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                   mix={on('change', (e) => {
-                    formHeroPos = e.currentTarget.value as any
+                    formHeroPos = e.currentTarget.value as 'random' | SeatPos
                     void handle.update()
                   })}
                 >
@@ -759,7 +919,7 @@ export function PracticeDrillsView(handle: Handle<{
                   value={formVillainPos}
                   class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                   mix={on('change', (e) => {
-                    formVillainPos = e.currentTarget.value as any
+                    formVillainPos = e.currentTarget.value as 'random' | SeatPos
                     void handle.update()
                   })}
                 >
@@ -779,7 +939,7 @@ export function PracticeDrillsView(handle: Handle<{
                     void handle.update()
                   })}
                 />
-                <span>默认收藏此练习预设（显示在训练器左侧快速栏）</span>
+                <span>默认收藏此练习预设（可在左侧栏筛选「仅收藏」快速定位）</span>
               </label>
             </div>
 
@@ -835,7 +995,7 @@ export function PracticeDrillsView(handle: Handle<{
             </div>
           </div>
         </dialog>
-      </section>
+      </aside>
     )
   }
 }

@@ -1,11 +1,10 @@
 /**
  * Remix 3 client entry for River Workbench Practice workspace (/practice/:section).
- * Orchestrates Practice Hub, GTO Trainer, Range Builder, Drills, Sessions, Stats, and Practiced Hands.
+ * Orchestrates Practice Hub, GTO Trainer (with integrated Drills sidebar), Range Builder, Sessions, Stats, and Practiced Hands.
  */
 import { clientEntry } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { PracticeDrillsView } from './practice-drills.tsx'
 import { PracticeHandsView } from './practice-hands.tsx'
 import { PracticeHubView } from './practice-hub.tsx'
 import { PracticeRangeBuilderView } from './practice-range-builder.tsx'
@@ -42,10 +41,10 @@ export function extractPracticeSessionId(subpage?: string): string | null {
 export function normalizePracticeSub(subpage?: string): PracticeViewSub {
   if (extractPracticeSessionId(subpage)) return 'session-detail'
   const s = subpage ?? 'play'
-  if (s === 'trainer' || s === 'connected') return 'trainer'
+  if (s === 'trainer' || s === 'connected' || s === 'drills') return 'trainer'
   if (s === 'range' || s === 'range-builder') return 'range-builder'
   if (s === 'sessions' || s === 'tree-history') return 'sessions'
-  if (s === 'stats' || s === 'drills' || s === 'hands') return s
+  if (s === 'stats' || s === 'hands') return s
   return 'play'
 }
 
@@ -128,17 +127,17 @@ export const PracticePage = clientEntry(
           return <PracticeTrainerView initialQuery={clientQuery} onNavigate={navigate} />
         case 'range-builder':
           return <PracticeRangeBuilderView onNavigate={navigate} />
-        case 'drills':
-          return (
-            <PracticeDrillsView
-              onNavigate={navigate}
-              onStartDrill={(drill) => navigate('trainer', `drillId=${encodeURIComponent(drill.id)}`)}
-            />
-          )
         case 'sessions':
           return <PracticeSessionsView onNavigate={navigate} />
         case 'session-detail':
-          return <PracticeSessionDetailView key={activeSessionId} sessionId={activeSessionId} onNavigate={navigate} />
+          return (
+            <PracticeSessionDetailView
+              key={activeSessionId}
+              sessionId={activeSessionId}
+              initialQuery={clientQuery}
+              onNavigate={navigate}
+            />
+          )
         case 'stats':
           return <PracticeStatsView onNavigate={navigate} />
         case 'hands':

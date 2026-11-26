@@ -5,16 +5,14 @@ import { grid } from '../../../data/public/poker.js'
 import { closeTopLayerDialog, handleDialogBackdropClick, isImeComposing } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icons.tsx'
 import {
-  apiCreateDrill,
   apiCreateSession,
-  apiDeleteDrill,
   apiGetPracticeTotals,
   apiListDrills,
   apiListGameModes,
   apiPatchSession,
   apiRecordPracticeHand,
-  apiUpdateDrill,
 } from './practice-api.ts'
+import { PracticeDrillsSidebar } from './practice-drills.tsx'
 import { TrainerSettingsModal, type TrainerSettingsTab } from './practice-trainer-settings.tsx'
 import {
   buildSolutionsUrl,
@@ -58,7 +56,7 @@ function actionToneColor(kind: SpotActionItem['kind'], idx: number): string {
 
 export function PracticeTrainerView(handle: Handle<{
   initialQuery?: string
-  onNavigate?: (sub: PracticeSub, query?: string) => void
+  onNavigate?: (sub: PracticeSub, query?: string, sessionId?: string) => void
 }>) {
   let settings: TrainerSettings = { ...DEFAULT_TRAINER_SETTINGS, specificBoard: ['', '', '', '', ''], manualHands: [] }
   let settingsTab: TrainerSettingsTab = 'game'
@@ -66,9 +64,6 @@ export function PracticeTrainerView(handle: Handle<{
   let stopDialog: HTMLDialogElement | undefined
 
   let gameModes: GtoGameModeItem[] = []
-  let myDrills: PracticeDrillItem[] = []
-  let publicDrills: PracticeDrillItem[] = []
-  let drillTab: 'my' | 'public' = 'public'
   let activeDrill: PracticeDrillItem | null = null
 
   let trainerLive = false
@@ -712,7 +707,7 @@ export function PracticeTrainerView(handle: Handle<{
             gradingCounts: counts,
           })
         }
-        await Promise.all([refreshOverallTotals(), refreshDrills()])
+        await refreshOverallTotals()
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('rwb:practice-updated', { detail: { sessionId: activeSessionId } }))
         }
@@ -763,14 +758,14 @@ export function PracticeTrainerView(handle: Handle<{
     else void handle.update()
   }
 
-  const refreshDrills = async () => {
+  const findDrillById = async (drillId: string): Promise<PracticeDrillItem | undefined> => {
     try {
       const res = await apiListDrills({ type: 'all' })
-      if (handle.signal.aborted) return
-      myDrills = res.results.filter((d) => !d.isPublic)
-      publicDrills = res.results.filter((d) => d.isPublic)
-    } catch {}
-    void handle.update()
+      if (handle.signal.aborted) return undefined
+      return res.results.find((d) => d.id === drillId)
+    } catch {
+      return undefined
+    }
   }
 
   // Browser hydration + keyboard shortcuts (1/2/3/4, e, r, Shift+S)
@@ -783,7 +778,8 @@ export function PracticeTrainerView(handle: Handle<{
       if (
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
-        e.target instanceof HTMLSelectElement
+        e.target instanceof HTMLSelectElement ||
+        (e.target instanceof Element && e.target.closest('dialog[open]'))
       ) {
         return
       }
@@ -832,19 +828,16 @@ export function PracticeTrainerView(handle: Handle<{
     settings = { ...settings, ...urlInit.patch }
 
     try {
-      const [modesRes, drillsRes] = await Promise.all([
+      const [modesRes] = await Promise.all([
         apiListGameModes().catch(() => ({ results: [] })),
-        apiListDrills({ type: 'all' }).catch(() => ({ results: [] })),
         refreshOverallTotals(),
       ])
       if (handle.signal.aborted) return
       gameModes = modesRes.results
-      myDrills = drillsRes.results.filter((d) => !d.isPublic)
-      publicDrills = drillsRes.results.filter((d) => d.isPublic)
     } catch {}
 
     if (urlInit.drillId) {
-      const found = [...myDrills, ...publicDrills].find((d) => d.id === urlInit.drillId)
+      const found = await findDrillById(urlInit.drillId)
       if (found) await applyDrill(found, true)
       else await startTrainingSession()
     } else if (urlInit.autoStart) {
@@ -877,7 +870,7 @@ export function PracticeTrainerView(handle: Handle<{
         const nextInit = parseTrainerUrlParams(propQ)
         settings = { ...DEFAULT_TRAINER_SETTINGS, specificBoard: ['', '', '', '', ''], manualHands: [], ...nextInit.patch }
         if (nextInit.drillId) {
-          const found = [...myDrills, ...publicDrills].find((d) => d.id === nextInit.drillId)
+          const found = await findDrillById(nextInit.drillId)
           if (found) await applyDrill(found, true)
           else await startTrainingSession()
         } else if (nextInit.autoStart) {
@@ -905,8 +898,6 @@ export function PracticeTrainerView(handle: Handle<{
         ? resolveRngTargetAction(activeSpot.actions, activeHoleStrat.probs, activeTbl.rngRoll, settings.rngMode)
         : null
 
-    const drillsShown = drillTab === 'my' ? myDrills : publicDrills
-
     const sessionTotal = sessionHands.length
     const sessionAvgScore = sessionTotal ? (sessionHands.reduce((s, x) => s + x.gtoScore, 0) / sessionTotal).toFixed(1) : '—'
     const sessionEvLoss = sessionHands.reduce((s, x) => s + x.evLossBb, 0).toFixed(2)
@@ -931,165 +922,28 @@ export function PracticeTrainerView(handle: Handle<{
 
     return (
       <section id="practice" data-view="practice" class="rw-trainer-shell" aria-label="GTO 训练器">
-        {/* LEFT SIDEBAR: Presets & Quick Actions */}
-        <aside class="rw-trainer-rail" aria-label="练习预设侧栏">
-          <div class="flex items-center justify-between gap-2">
-            <a
-              href="/practice/play"
-              class="text-[12px] text-text-secondary hover:text-text-primary"
-              mix={on('click', (e) => {
-                if (handle.props.onNavigate) {
-                  e.preventDefault()
-                  handle.props.onNavigate('play')
-                }
-              })}
-            >
-              ← 练习中心
-            </a>
-            <span class="text-[11px] font-semibold text-primary-main">Trainer</span>
-          </div>
-
-          <div class="rw-toggle-group w-full">
-            <button
-              type="button"
-              class="rw-toggle-btn flex-1 text-[11px] px-1.5"
-              aria-pressed={drillTab === 'my'}
-              mix={on('click', () => {
-                drillTab = 'my'
-                void handle.update()
-              })}
-            >
-              我的练习预设
-            </button>
-            <button
-              type="button"
-              class="rw-toggle-btn flex-1 text-[11px] px-1.5"
-              aria-pressed={drillTab === 'public'}
-              mix={on('click', () => {
-                drillTab = 'public'
-                void handle.update()
-              })}
-            >
-              系统练习预设
-            </button>
-          </div>
-
-          <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
-            {drillsShown.length === 0 ? (
-              <div class="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-text-secondary">
-                {drillTab === 'my' ? '暂无自定义预设，可在下方创建或从系统预设克隆。' : '正在加载系统推荐预设…'}
-              </div>
-            ) : (
-              drillsShown.map((d) => (
-                <div
-                  key={d.id}
-                  class="rw-surface-2 p-2.5 flex flex-col gap-1.5 hover:border-primary-main/40 transition-colors"
-                  style={activeDrill?.id === d.id ? { borderColor: 'var(--palette-primary-main)' } : undefined}
-                >
-                  <div class="flex items-start justify-between gap-1">
-                    <button
-                      type="button"
-                      class="text-left text-[12px] font-semibold text-text-primary hover:text-primary-main leading-snug flex-1"
-                      mix={on('click', () => {
-                        void applyDrill(d, true)
-                      })}
-                    >
-                      {d.name}
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`收藏 ${d.name}`}
-                      class="text-[13px] shrink-0"
-                      style={{ color: d.starred ? 'var(--clr-yellow)' : 'var(--palette-text-secondary)' }}
-                      mix={on('click', async () => {
-                        if (d.isPublic) {
-                          let cfg = {}
-                          try {
-                            cfg = JSON.parse(d.configJson || '{}')
-                          } catch {}
-                          await apiCreateDrill({ name: d.name, format: d.format, tags: d.tags, starred: true, config: cfg })
-                          drillTab = 'my'
-                        } else {
-                          await apiUpdateDrill(d.id, { starred: !d.starred })
-                        }
-                        await refreshDrills()
-                      })}
-                    >
-                      {d.starred ? '★' : '☆'}
-                    </button>
-                  </div>
-                  <div class="flex items-center justify-between text-[10px] text-text-secondary">
-                    <span>{d.format} · {d.tags.slice(0, 2).join('/')}</span>
-                    <div class="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        class="hover:text-primary-main"
-                        title="运行此预设"
-                        mix={on('click', () => {
-                          void applyDrill(d, true)
-                        })}
-                      >
-                        ▶
-                      </button>
-                      <button
-                        type="button"
-                        class="hover:text-text-primary"
-                        title="克隆到我的预设"
-                        mix={on('click', async () => {
-                          let cfg = {}
-                          try {
-                            cfg = JSON.parse(d.configJson || '{}')
-                          } catch {}
-                          await apiCreateDrill({ name: `${d.name} (副本)`, format: d.format, tags: d.tags, config: cfg })
-                          drillTab = 'my'
-                          await refreshDrills()
-                        })}
-                      >
-                        复制
-                      </button>
-                      {!d.isPublic ? (
-                        <button
-                          type="button"
-                          class="hover:text-error-main"
-                          title="删除预设"
-                          mix={on('click', async () => {
-                            await apiDeleteDrill(d.id)
-                            await refreshDrills()
-                          })}
-                        >
-                          删除
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-              ))
-            )}
-          </div>
-
-          <div class="pt-2 border-t border-white/10 flex flex-col gap-2 mt-auto">
-            <button
-              type="button"
-              data-tst="btn_trainer_settings"
-              class="rw-btn rw-btn-md rw-btn-outline w-full"
-              mix={on('click', () => settingsDialog?.showModal())}
-            >
-              所有设置 (All Settings)
-            </button>
-            <a
-              href="/practice/drills"
-              class="text-center text-[12px] text-primary-main hover:underline py-1"
-              mix={on('click', (e) => {
-                if (handle.props.onNavigate) {
-                  e.preventDefault()
-                  handle.props.onNavigate('drills')
-                }
-              })}
-            >
-              管理练习预设 →
-            </a>
-          </div>
-        </aside>
+        {/* LEFT SIDEBAR: Full Practice Presets (Drills) Management */}
+        <PracticeDrillsSidebar
+          activeDrillId={activeDrill?.id ?? null}
+          gameModes={gameModes}
+          onNavigate={handle.props.onNavigate}
+          onStartDrill={(d) => {
+            void applyDrill(d, true)
+          }}
+          onDrillUpdated={(updated) => {
+            if (activeDrill?.id === updated.id) {
+              activeDrill = updated
+              void handle.update()
+            }
+          }}
+          onDrillDeleted={(id) => {
+            if (activeDrill?.id === id) {
+              activeDrill = null
+              void handle.update()
+            }
+          }}
+          onOpenSettings={() => settingsDialog?.showModal()}
+        />
 
         {/* CENTER RIVERBENCH */}
         <div class="rw-trainer-stage flex flex-col gap-3 min-w-0">
@@ -1689,7 +1543,7 @@ export function PracticeTrainerView(handle: Handle<{
                 </div>
 
                 <div class="flex items-center justify-between gap-2 mt-1">
-                  <span class="text-text-secondary font-medium">本次 Session 历史 ({sessionHands.length})</span>
+                  <span class="text-text-secondary font-medium">本次对局集历史 ({sessionHands.length})</span>
                   {activeSessionId ? (
                     <a
                       href={`/practice/hands?sessionId=${encodeURIComponent(activeSessionId)}`}
@@ -1701,7 +1555,7 @@ export function PracticeTrainerView(handle: Handle<{
                         }
                       })}
                     >
-                      在 Hands 查看 ↗
+                      在全部对局查看 ↗
                     </a>
                   ) : null}
                 </div>
@@ -1722,19 +1576,19 @@ export function PracticeTrainerView(handle: Handle<{
               <div class="flex flex-col gap-2.5 text-[12px] tabular-nums">
                 <div class="rw-surface-2 p-3 flex flex-col gap-2">
                   <div class="flex items-center justify-between text-[11px] text-text-secondary">
-                    <span class="font-medium">本次训练 Session</span>
+                    <span class="font-medium">本次训练对局集</span>
                     {activeSessionId ? (
                       <a
-                        href="/practice/sessions"
+                        href={`/practice/sessions/${encodeURIComponent(activeSessionId)}`}
                         class="text-primary-main hover:underline"
                         mix={on('click', (e) => {
-                          if (handle.props.onNavigate) {
+                          if (handle.props.onNavigate && activeSessionId) {
                             e.preventDefault()
-                            handle.props.onNavigate('sessions')
+                            handle.props.onNavigate('sessions', '', activeSessionId)
                           }
                         })}
                       >
-                        场次详情 →
+                        对局集详情 →
                       </a>
                     ) : null}
                   </div>

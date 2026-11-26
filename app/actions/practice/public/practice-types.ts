@@ -1,6 +1,6 @@
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 
-export type PracticeSub = 'play' | 'trainer' | 'range-builder' | 'sessions' | 'stats' | 'drills' | 'hands'
+export type PracticeSub = 'play' | 'trainer' | 'range-builder' | 'sessions' | 'stats' | 'hands'
 
 export type DrillFormat = 'Cash' | 'Mtt' | 'Spins' | 'HuSng' | 'Straddle+Ante' | 'Custom'
 export type PotTypeKey = 'SRP' | '3bet' | '4bet' | '5bet' | 'iso' | 'limp'
