@@ -128,10 +128,6 @@ export function Document(handle: Handle<DocumentProps>) {
               <ToolsPage active state={toolsState} />
             )}
           </main>
-          <footer class="rw-status-footer rw-focus-hide">
-            <span>River Workbench · Remix 3 + Bun + Drizzle SQLite</span>
-            <span>预计算 GTO 决策库 + 浏览器 Web Worker 实时求解 · 多用户隔离存储</span>
-          </footer>
         </body>
       </html>
     )

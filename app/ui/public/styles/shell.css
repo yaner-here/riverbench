@@ -969,8 +969,7 @@ dialog.rw-drawer[open]:where(:not([data-closing]))::backdrop {
 :root[data-theme='light'] dialog.rw-drawer,
 :root[data-theme='light'] .rw-surface,
 :root[data-theme='light'] .rw-surface-2,
-:root[data-theme='light'] .rw-left-rail,
-:root[data-theme='light'] .rw-status-footer {
+:root[data-theme='light'] .rw-left-rail {
   border-color: rgba(15, 23, 42, 0.12);
 }
 
@@ -1072,20 +1071,6 @@ dialog.rw-drawer[open]:where(:not([data-closing]))::backdrop {
 .rw-rail-item[data-active='true'] {
   background: var(--palette-action-selected);
   color: var(--palette-primary-main);
-}
-
-/* Status Pill */
-.rw-status-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 10px 20px;
-  border-top: 1px solid rgba(255, 255, 255, 0.06);
-  font-size: 12px;
-  color: var(--palette-text-secondary);
-  background: var(--palette-background-default);
 }
 
 @media (max-width: 939px) {
