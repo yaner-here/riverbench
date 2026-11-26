@@ -232,6 +232,7 @@ describe('GTO Decision Database generator & coverage', () => {
       // 85-flop aggregated reports across primary formats
       for (const q of [
         { gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflopActions: 'F-F-F-R2.5-F-C' },
+        { gametype: 'Cash4mGeneral_4mNL50R50', depth: '100', preflopActions: 'F-R2.5-F-C' },
         { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'F-F-R2.5-F-F-R7-C' },
         { gametype: 'Mtt8mClassic_Ante40', depth: '40', preflopActions: 'F-F-F-R2.1-F-C' },
         { gametype: 'Spins3mGeneral_NoLimp', depth: '20', preflopActions: 'R2-F-C' },

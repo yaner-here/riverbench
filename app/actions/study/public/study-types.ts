@@ -486,6 +486,7 @@ export function inferPlayersCountFromGametype(gametype: string): number {
   const id = String(gametype ?? '')
   if (/Hu|2m/i.test(id)) return 2
   if (/3m|Spins/i.test(id)) return 3
+  if (/4m/i.test(id)) return 4
   if (/8m/i.test(id)) return 8
   if (/9m/i.test(id)) return 9
   return 6
@@ -1222,6 +1223,7 @@ export function getCurrentStreetStatus(params: {
 
 export function getDefaultPreflopLineForMode(gametype: string): string {
   if (gametype === 'Cash6mGeneral_6mNL25R25') return 'F-F-R2.5-F-F-R7-C'
+  if (/4m/i.test(gametype)) return 'F-R2.5-F-C'
   if (gametype === 'Mtt8mClassic_Ante40') return 'F-F-F-R2.1-F-C'
   if (gametype === 'Spins3mGeneral_NoLimp') return 'R2-F-C'
   return 'F-F-F-R2.5-F-C'

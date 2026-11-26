@@ -1231,6 +1231,15 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const dealtSearch = await cdp.eval<string>(`window.location.search`)
       expect(dealtSearch).toMatch(/board=[2-9TJQKA][shdc][2-9TJQKA][shdc][2-9TJQKA][shdc][2-9TJQKA][shdc]/)
 
+      // 3e. Study Visual Board Picker renders all 13x4 = 52 cards simultaneously without suit tabs
+      await cdp.clickSelector('[data-tst="board_picker_opener"]')
+      await sleep(80)
+      const deckCardCount = await cdp.eval<number>(
+        `document.querySelectorAll('[data-tst="board-picker-deck-grid"] button[data-tst^="board-picker-card-"]').length`,
+      )
+      expect(deckCardCount).toBe(52)
+      await cdp.eval(`document.querySelector('dialog[open]')?.close()`)
+
       // 4. Study Reports, Plans, Coaching, WEEKLY_PRACTICE, PLO
       for (const route of ['/study/reports', '/study/plans', '/coaching/previous', '/weekly-practice', '/solutions/plo']) {
         await verifyRouteBothViewports(cdp, route)

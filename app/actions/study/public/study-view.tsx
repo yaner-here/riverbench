@@ -136,7 +136,6 @@ export const StudyPage = clientEntry(
     // Board picker modal draft
     let boardDraft: string[] = []
     let boardSlot = 0
-    let boardSuit: 's' | 'h' | 'd' | 'c' = 's'
 
     // Aggregated Flop Reports state
     let reportsRows: FlopReportItem[] = []
@@ -695,7 +694,6 @@ export const StudyPage = clientEntry(
         typeof slotOverride === 'number'
           ? Math.min(Math.max(0, slotOverride), Math.min(boardDraft.length, 4))
           : Math.min(boardDraft.length, 4)
-      boardSuit = (boardDraft[boardSlot]?.[1] as 's' | 'h' | 'd' | 'c') ?? 's'
       boardDialog?.showModal()
       void handle.update()
     }
@@ -1366,7 +1364,7 @@ export const StudyPage = clientEntry(
                     ))}
                   </div>
                 ))}
-                {flopAnalysis.closed ? (
+                {flopAnalysis.reason === 'fold' || flopAnalysis.reason === 'check_check' ? (
                   <span
                     data-tst="flop-closed-pill"
                     class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
@@ -1376,11 +1374,7 @@ export const StudyPage = clientEntry(
                       border: '1px solid rgba(255,255,255,0.1)',
                     }}
                   >
-                    {flopAnalysis.reason === 'fold'
-                      ? '弃牌结束'
-                      : flopAnalysis.reason === 'call'
-                        ? '跟注进入转牌'
-                        : '过牌至下一街'}
+                    {flopAnalysis.reason === 'fold' ? '弃牌结束' : '过牌至下一街'}
                   </span>
                 ) : null}
               </div>
@@ -1426,7 +1420,7 @@ export const StudyPage = clientEntry(
                     ))}
                   </div>
                 ))}
-                {turnAnalysis.closed ? (
+                {turnAnalysis.reason === 'fold' || turnAnalysis.reason === 'check_check' ? (
                   <span
                     data-tst="turn-closed-pill"
                     class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
@@ -1436,11 +1430,7 @@ export const StudyPage = clientEntry(
                       border: '1px solid rgba(255,255,255,0.1)',
                     }}
                   >
-                    {turnAnalysis.reason === 'fold'
-                      ? '弃牌结束'
-                      : turnAnalysis.reason === 'call'
-                        ? '跟注进入河牌'
-                        : '过牌至下一街'}
+                    {turnAnalysis.reason === 'fold' ? '弃牌结束' : '过牌至下一街'}
                   </span>
                 ) : null}
               </div>
@@ -1701,14 +1691,12 @@ export const StudyPage = clientEntry(
                               : '等待发出河牌 · 选择上方/下方河牌'}
                         </strong>
                         <span class="text-text-secondary">
-                          ({currentStreetStatus.actionsStr} ·{' '}
+                          ({currentStreetStatus.actionsStr}
                           {currentStreetStatus.reason === 'check_check'
-                            ? '过牌至下一街'
+                            ? ' · 过牌至下一街'
                             : currentStreetStatus.nextStreet === 'flop'
-                              ? '跟注进入翻牌'
-                              : currentStreetStatus.nextStreet === 'turn'
-                                ? '跟注进入转牌'
-                                : '跟注进入河牌'}
+                              ? ' · 跟注进入翻牌'
+                              : ''}
                           )
                         </span>
                       </div>
@@ -3386,7 +3374,7 @@ export const StudyPage = clientEntry(
               }),
             ]}
           >
-            <div class="w-[min(580px,94vw)] p-5 flex flex-col gap-3.5">
+            <div class="w-[min(700px,96vw)] p-5 flex flex-col gap-3.5">
               <div class="flex items-center justify-between">
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">选择公共牌 (Flop / Turn / River)</h2>
                 <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => boardDialog?.close())}>
@@ -3419,53 +3407,55 @@ export const StudyPage = clientEntry(
                 })}
               </div>
 
-              <div class="flex gap-1.5">
-                {(
-                  [
-                    ['s', '♠ 黑桃'],
-                    ['h', '♥ 红桃'],
-                    ['d', '♦ 方片'],
-                    ['c', '♣ 梅花'],
-                  ] as const
-                ).map(([s, lbl]) => (
-                  <button
-                    key={s}
-                    type="button"
-                    class="rw-filter-pill flex-1 justify-center"
-                    style={boardSuit === s ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                    mix={on('click', () => {
-                      boardSuit = s
-                      void handle.update()
-                    })}
-                  >
-                    {lbl}
-                  </button>
-                ))}
-              </div>
-
-              <div class="grid grid-cols-7 gap-1.5">
-                {RANKS_DESC.map((rank) => {
-                  const code = `${rank}${boardSuit}`
-                  const usedElsewhere = boardDraft.some((c, i) => c === code && i !== boardSlot)
-                  return (
-                    <button
-                      key={code}
-                      type="button"
-                      disabled={usedElsewhere}
-                      class="h-9 rounded border border-white/10 bg-paper-elevation4 font-bold text-[13px] hover:border-primary-main"
-                      mix={on('click', () => {
-                        const next = [...boardDraft]
-                        next[boardSlot] = code
-                        boardDraft = next
-                        if (boardSlot < 4) boardSlot = Math.min(next.length, 4)
-                        void handle.update()
-                      })}
-                    >
-                      {rank}
-                      {boardSuit === 's' ? '♠' : boardSuit === 'h' ? '♥' : boardSuit === 'd' ? '♦' : '♣'}
-                    </button>
-                  )
-                })}
+              <div class="overflow-x-auto">
+                <div class="flex flex-col gap-1.5 min-w-[540px]" data-tst="board-picker-deck-grid">
+                  {SUITS.map((suit) => {
+                    const suitBg =
+                      suit === 's'
+                        ? 'var(--clr-spades)'
+                        : suit === 'h'
+                          ? 'var(--clr-hearts)'
+                          : suit === 'd'
+                            ? 'var(--clr-diamonds)'
+                            : 'var(--clr-clubs)'
+                    const suitSym = suit === 's' ? '♠' : suit === 'h' ? '♥' : suit === 'd' ? '♦' : '♣'
+                    return (
+                      <div key={suit} class="grid gap-1" style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))' }}>
+                        {RANKS_DESC.map((rank) => {
+                          const code = `${rank}${suit}`
+                          const usedElsewhere = boardDraft.some((c, i) => c === code && i !== boardSlot)
+                          const isSelectedInSlot = boardDraft[boardSlot] === code
+                          return (
+                            <button
+                              key={code}
+                              type="button"
+                              data-tst={`board-picker-card-${code}`}
+                              disabled={usedElsewhere}
+                              aria-label={`${rank}${suitSym}`}
+                              aria-pressed={isSelectedInSlot}
+                              class="h-9 rounded border font-bold text-[12px] text-white transition hover:brightness-110 disabled:opacity-25 disabled:cursor-not-allowed"
+                              style={{
+                                background: suitBg,
+                                borderColor: isSelectedInSlot ? 'var(--palette-primary-main)' : 'rgba(255,255,255,0.14)',
+                                boxShadow: isSelectedInSlot ? '0 0 0 1px var(--palette-primary-main)' : undefined,
+                              }}
+                              mix={on('click', () => {
+                                const next = [...boardDraft]
+                                next[boardSlot] = code
+                                boardDraft = next
+                                if (boardSlot < 4) boardSlot = Math.min(next.length, 4)
+                                void handle.update()
+                              })}
+                            >
+                              {rank}
+                              {suitSym}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    )
+                  })}
+                </div>
               </div>
 
               <div class="flex items-center justify-between pt-2">

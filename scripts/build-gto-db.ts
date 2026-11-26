@@ -1433,6 +1433,8 @@ export const GAME_MODES_CATALOG: Array<Omit<typeof gtoGameModes.$inferInsert, 'n
   { id: 'Cash6mGeneral_6mNL500R500', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL500', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL500 • 允许冷跟 2.5x', isDefault: 0 },
   { id: 'Cash6mSimple_6mNL50R50', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'Simple', stakes: 'NL50', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL50 • 无冷跟', isDefault: 0 },
   { id: 'Cash6mResearch_6mNL500R500', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'Research', stakes: 'NL500', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL500 • 研究树 Research', isDefault: 0 },
+  { id: 'Cash4mGeneral_4mNL50R50', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 4, stackBb: 100, treeStyle: 'General', stakes: 'NL50', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 4Max • NL50 • 允许冷跟 2.5x', isDefault: 0 },
+  { id: 'Cash4mGeneral_4mNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 4, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 4Max • NL100 • 允许冷跟 2.5x', isDefault: 0 },
   { id: 'CashHuGeneral_HuNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 2, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.5x', cashDrop: 'none', name: 'Cash • HU • NL100 • 常规', isDefault: 0 },
   { id: 'Cash9mAnte_9mNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'ante', players: 9, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.25x', cashDrop: 'none', name: 'Cash • 9Max Ante • NL100', isDefault: 0 },
   { id: 'Cash6mStraddleAnte_6mNL100', variant: 'nlholdem', format: 'Cash', gameType: 'straddle_ante', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max Straddle+Ante • NL100', isDefault: 0 },
@@ -1450,6 +1452,24 @@ function buildPreflopSpecsForMode(mode: (typeof GAME_MODES_CATALOG)[number], com
   const openR = mode.openSize === '2.1x' ? 'R2.1' : mode.openSize === '2.25x' ? 'R2.25' : mode.openSize === '2x' ? 'R2' : 'R2.5'
   const openSz = Number(openR.slice(1)) || 2.5
   const potBase = mode.gameType === 'straddle_ante' ? 4.0 : mode.gameType === 'ante' || mode.format === 'Mtt' ? 2.5 : 1.5
+
+  if (mode.players === 4) {
+    const specs4m: PreflopNodeSpec[] = [
+      { preflopActions: '', historySpot: 0, actorPos: 'CO', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.49 },
+      { preflopActions: 'F', historySpot: 1, actorPos: 'BTN', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.36 },
+      { preflopActions: 'F-F', historySpot: 2, actorPos: 'SB', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.38, canLimp: true, limpFreqScale: 0.55, raiseCode: 'R3', raiseLabel: 'Raise 3', raiseSizeBb: 3 },
+      { preflopActions: 'R2.5', historySpot: 1, actorPos: 'BTN', villainPos: 'CO', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.55, facingBet: true, callWidth: 0.14, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
+      { preflopActions: 'R2.5-F', historySpot: 2, actorPos: 'SB', villainPos: 'CO', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.57, facingBet: true, callWidth: 0.08, threeBetPolar: true, raiseCode: 'R9.5', raiseLabel: 'Raise 9.5', raiseSizeBb: 9.5 },
+      { preflopActions: 'R2.5-F-F', historySpot: 3, actorPos: 'BB', villainPos: 'CO', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.46, facingBet: true, callWidth: 0.22, threeBetPolar: true, raiseCode: 'R10.5', raiseLabel: 'Raise 10.5', raiseSizeBb: 10.5 },
+      { preflopActions: 'F-R2.5', historySpot: 2, actorPos: 'SB', villainPos: 'BTN', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.52, facingBet: true, callWidth: 0.09, threeBetPolar: true, raiseCode: 'R10', raiseLabel: 'Raise 10', raiseSizeBb: 10 },
+      { preflopActions: 'F-R2.5-F', historySpot: 3, actorPos: 'BB', villainPos: 'BTN', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.43, facingBet: true, callWidth: 0.25, threeBetPolar: true, raiseCode: 'R11', raiseLabel: 'Raise 11', raiseSizeBb: 11 },
+      { preflopActions: 'F-F-R3', historySpot: 3, actorPos: 'BB', villainPos: 'SB', potType: 'SRP', potBb: r1(potBase + 3), openThreshold: 0.41, facingBet: true, callWidth: 0.26, threeBetPolar: true, raiseCode: 'R9', raiseLabel: 'Raise 9', raiseSizeBb: 9 },
+      { preflopActions: 'R2.5-R7.5-F-F', historySpot: 4, actorPos: 'CO', villainPos: 'BTN', potType: '4-Bet', potBb: 11.5, openThreshold: 0.61, facingBet: true, callWidth: 0.12, raiseCode: 'R19', raiseLabel: 'Raise 19', raiseSizeBb: 19 },
+      { preflopActions: 'F-R2.5-F-R11', historySpot: 4, actorPos: 'BTN', villainPos: 'BB', potType: '4-Bet', potBb: 14.5, openThreshold: 0.57, facingBet: true, callWidth: 0.18, raiseCode: 'R24', raiseLabel: 'Raise 24', raiseSizeBb: 24 },
+      { preflopActions: 'F-F-C', historySpot: 3, actorPos: 'BB', villainPos: 'SB', potType: 'Limp', potBb: 2.0, openThreshold: 0.50, facingBet: false, raiseCode: 'R3.5', raiseLabel: 'Iso 3.5', raiseSizeBb: 3.5 },
+    ]
+    return compactPreview ? specs4m.slice(0, 8) : specs4m
+  }
 
   const coreSpecs: PreflopNodeSpec[] = [
     { preflopActions: '', historySpot: 0, actorPos: 'UTG', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.61 },
@@ -1635,6 +1655,11 @@ const POSTFLOP_PROGRAMS: PostflopProgram[] = [
   { gametype: 'Cash6mGeneral_6mNL500R500', depth: 100, preflop: 'F-F-R2.5-R7.5-F-F-C', actorOop: 'CO', actorIp: 'BTN', potType: '3bet', potBb: 16.5, oopCut: 0.59, ipCut: 0.57, flopCount: 85 },
   { gametype: 'Cash6mSimple_6mNL50R50', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
   { gametype: 'Cash6mResearch_6mNL500R500', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'Cash4mGeneral_4mNL50R50', depth: 100, preflop: 'F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85, turnEnabled: true, riverEnabled: true },
+  { gametype: 'Cash4mGeneral_4mNL50R50', depth: 100, preflop: 'R2.5-F-F-C', actorOop: 'BB', actorIp: 'CO', potType: 'SRP', potBb: 5.5, oopCut: 0.48, ipCut: 0.49, flopCount: 85, turnEnabled: true },
+  { gametype: 'Cash4mGeneral_4mNL50R50', depth: 100, preflop: 'R2.5-R7.5-F-F-C', actorOop: 'CO', actorIp: 'BTN', potType: '3bet', potBb: 16.5, oopCut: 0.59, ipCut: 0.57, flopCount: 85 },
+  { gametype: 'Cash4mGeneral_4mNL50R50', depth: 50, preflop: 'F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 49 },
+  { gametype: 'Cash4mGeneral_4mNL100R100', depth: 100, preflop: 'F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85, turnEnabled: true },
   { gametype: 'CashHuGeneral_HuNL100R100', depth: 100, preflop: 'R2.5-C', actorOop: 'BB', actorIp: 'SB', potType: 'SRP', potBb: 5.0, oopCut: 0.34, ipCut: 0.25, flopCount: 85 },
   { gametype: 'Cash9mAnte_9mNL100R100', depth: 100, preflop: 'F-F-F-R2.25-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 6.0, oopCut: 0.42, ipCut: 0.36, flopCount: 85 },
   { gametype: 'Cash6mStraddleAnte_6mNL100', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 8.5, oopCut: 0.40, ipCut: 0.35, flopCount: 85 },
@@ -2305,6 +2330,8 @@ export async function buildLibrary(options: { outPath?: string; compactPreview?:
         { id: 'Cash6mGeneral_6mNL500R500', depths: [100] },
         { id: 'Cash6mSimple_6mNL50R50', depths: [100] },
         { id: 'Cash6mResearch_6mNL500R500', depths: [100] },
+        { id: 'Cash4mGeneral_4mNL50R50', depths: [100] },
+        { id: 'Cash4mGeneral_4mNL100R100', depths: [100] },
         { id: 'CashHuGeneral_HuNL100R100', depths: [100] },
         { id: 'Cash9mAnte_9mNL100R100', depths: [100] },
         { id: 'Cash6mStraddleAnte_6mNL100', depths: [100] },
@@ -2324,6 +2351,8 @@ export async function buildLibrary(options: { outPath?: string; compactPreview?:
         { id: 'Cash6mGeneral_6mNL500R500', depths: [50, 100, 150, 200] },
         { id: 'Cash6mSimple_6mNL50R50', depths: [50, 100, 200] },
         { id: 'Cash6mResearch_6mNL500R500', depths: [100, 150, 200] },
+        { id: 'Cash4mGeneral_4mNL50R50', depths: [50, 100, 200] },
+        { id: 'Cash4mGeneral_4mNL100R100', depths: [50, 100] },
         { id: 'CashHuGeneral_HuNL100R100', depths: [50, 100, 200] },
         { id: 'Cash9mAnte_9mNL100R100', depths: [50, 100, 150] },
         { id: 'Cash6mStraddleAnte_6mNL100', depths: [100, 200] },
