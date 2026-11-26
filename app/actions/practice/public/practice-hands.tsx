@@ -84,7 +84,7 @@ export function PracticeHandsView(handle: Handle<{
     void loadHands(handle.signal)
     if (typeof window !== 'undefined') {
       window.addEventListener(
-        'workbench:practice-updated',
+        'rwb:practice-updated',
         () => {
           void loadHands(handle.signal)
         },
@@ -340,7 +340,7 @@ export function PracticeHandsView(handle: Handle<{
                 <th>位置</th>
                 <th>手牌</th>
                 <th>牌面</th>
-                <th>Workbench 得分%</th>
+                <th>GTO 得分%</th>
                 <th>EV 损失</th>
                 <th>频率差异%</th>
                 <th>操作</th>
@@ -528,7 +528,7 @@ export function PracticeHandsView(handle: Handle<{
 
               <div class="grid grid-cols-3 gap-2 text-[12px] tabular-nums">
                 <div class="rw-surface-2 p-3">
-                  <div class="text-text-secondary text-[11px]">Workbench 得分</div>
+                  <div class="text-text-secondary text-[11px]">GTO 得分</div>
                   <strong class="text-[16px] text-primary-main">{selectedHand.gtoScore.toFixed(1)}%</strong>
                 </div>
                 <div class="rw-surface-2 p-3">

@@ -58,7 +58,7 @@ export function Document(handle: Handle<DocumentProps>) {
         <head>
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width,initial-scale=1" />
-          <meta name="description" content="RiverBench 本地扑克工作台 · 基于 Remix 3 + Bun 构建。" />
+          <meta name="description" content="River Workbench · 基于 Remix 3 + Bun 构建的德州扑克 GTO 求解与复盘工作台。" />
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <title>{(guide ? guides[guide].title : titles[page]) + ' - River Workbench'}</title>
           <meta name="rw-cfr-worker" content={cfrWorkerHref} />
@@ -103,7 +103,7 @@ export function Document(handle: Handle<DocumentProps>) {
             )}
           </main>
           <footer class="rw-status-footer rw-focus-hide">
-            <span>River Workbench Parity · River Workbench (Remix 3 + Bun + Drizzle SQLite)</span>
+            <span>River Workbench · Remix 3 + Bun + Drizzle SQLite</span>
             <span>预计算 GTO 决策库 + 浏览器 Web Worker 实时求解 · 多用户隔离存储</span>
           </footer>
         </body>

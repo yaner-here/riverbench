@@ -118,7 +118,7 @@ for (let r = 0; r < 13; r++) {
   }
 }
 
-// Stratified 85 canonical flops with nested 25-, 49-, and 85-board subsets
+// Stratified 85 canonical flops covering standard texture subsets (25 ⊂ 49 ⊂ 85)
 export const CANONICAL_85_FLOPS: string[] = [
   // Subset 25 (0..24) - core benchmark textures
   'AsKd7c', 'AdQh5s', 'AcTc4d', 'Ks7d2c', 'Kh9s4h',

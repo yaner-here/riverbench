@@ -159,7 +159,7 @@ const GTO_BENCHMARKS = [
     definition: '在线扑克中 "Voluntarily Put In Pot（自愿投入彩池）"的缩写，是衡量玩家在翻牌前自愿将钱投入彩池的频率的统计数据。',
     proTip: '如果VPIP过高，尝试找出你在翻牌前应该弃掉的牌；如果VPIP过低，则留意你应该继续游戏的牌。学习并练习每个位置的翻牌前范围。',
     articleTitle: 'Preflop Range Morphology',
-    articleUrl: '',
+    articleUrl: '/analyze/guide',
   },
   {
     statKey: 'PFR',
@@ -170,7 +170,7 @@ const GTO_BENCHMARKS = [
     definition: 'Pre-Flop Raise（翻牌前加注）衡量玩家在翻牌前主动加注（含 Open、ISO、3-Bet、4-Bet）进入底池的频率。',
     proTip: '缩小 VPIP 与 PFR 之间的差距通常意味着减少了翻前被动平跟，只在 BTN 或多路有利赔率时合理使用平跟或溜入策略。',
     articleTitle: 'Mastering Preflop Ranges',
-    articleUrl: '',
+    articleUrl: '/analyze/guide',
   },
   {
     statKey: 'VPIP_TO_PFR',
@@ -181,7 +181,7 @@ const GTO_BENCHMARKS = [
     definition: 'PFR 占 VPIP 的比例，用于识别你在入池时是倾向于主动加注还是被动跟注。',
     proTip: '前位与中间位应当保持接近 95%+ 的主动比；大盲由于已投入 1BB 拥有出色赔率，较低的 VPIP/PFR 是正常的。',
     articleTitle: 'Why Limping Works Sometimes',
-    articleUrl: '',
+    articleUrl: '/analyze/guide',
   },
   {
     statKey: 'RFI',
@@ -192,7 +192,7 @@ const GTO_BENCHMARKS = [
     definition: 'Raise First In（首先开池加注）指无人入池时 Hero 选择主动 Open 的频率。',
     proTip: '对照不同筹码深度与抽水结构的开池矩阵，BTN 与 CO 应保持高频偷盲压迫盲注位。',
     articleTitle: 'First-In Opening Charts Explained',
-    articleUrl: '',
+    articleUrl: '/study/guide',
   },
   {
     statKey: 'LIMP',
@@ -203,7 +203,7 @@ const GTO_BENCHMARKS = [
     definition: '翻牌前仅补齐 1 个大盲（平跟大盲）而未加注的频率，主要出现于浅筹码 SB 或单挑。',
     proTip: '6-Max Cash 在 BTN 之前通常不含 Limp；只有在 SB 对抗 BB 尤其是 20-40bb 时才系统性地构建 Limp 范围。',
     articleTitle: 'SB Limp Strategy',
-    articleUrl: '',
+    articleUrl: '/study/guide',
   },
   {
     statKey: 'SQUEEZE',
@@ -214,7 +214,7 @@ const GTO_BENCHMARKS = [
     definition: '在前方已有开池者与至少一名平跟者时进行翻牌前再加注（Squeeze）的频率。',
     proTip: '利用好阻塞牌（如 Axs / Kxs / Broadway）惩罚前方较宽的跟注范围，尺寸应随前方跟注人数适当放大。',
     articleTitle: 'Art of Squeezing Preflop',
-    articleUrl: '',
+    articleUrl: '/study/guide',
   },
   {
     statKey: 'THREE_BET',
@@ -225,7 +225,7 @@ const GTO_BENCHMARKS = [
     definition: '面对前方单个开池加注者选择 3-Bet 再加注的频率。',
     proTip: '区分线性 3-Bet（SB 对抗位置）与极化 3-Bet（BB 对抗 CO/BTN）的构成差异。',
     articleTitle: '3-Betting Linear vs Polar',
-    articleUrl: '',
+    articleUrl: '/study/guide',
   },
   {
     statKey: 'FOUR_BET',
@@ -236,7 +236,7 @@ const GTO_BENCHMARKS = [
     definition: '遭遇对手 3-Bet 后选择 4-Bet 反击的频率。',
     proTip: '关注高牌阻塞手牌（如 A5s, AQo, KQs）在不同 4-Bet 尺寸下作为诈唬组合的混合频率。',
     articleTitle: '4-Bet Strategy in Cash Games',
-    articleUrl: '',
+    articleUrl: '/study/guide',
   },
   {
     statKey: 'FIVE_BET',
@@ -247,7 +247,7 @@ const GTO_BENCHMARKS = [
     definition: '面对对手 4-Bet 时推入 5-Bet 全下的频率。',
     proTip: '在 100bb 筹码深度下，QQ+/AK 构成核心价值区间，并搭配少量 A5s/A4s 平衡全下范围。',
     articleTitle: '5-Bet Shoving Ranges',
-    articleUrl: '',
+    articleUrl: '/study/guide',
   },
   {
     statKey: 'FLOP_CBET',
@@ -258,7 +258,7 @@ const GTO_BENCHMARKS = [
     definition: '翻前进攻方在翻牌圈持续下注（Continuation Bet）的总频率。',
     proTip: '根据牌面高张分布与公共牌连接性调整下注尺寸：干牌面多用 33% 底池高频下注，湿牌面更倾向极化大注。',
     articleTitle: 'Flop C-Betting Theory',
-    articleUrl: '',
+    articleUrl: '/study/guide',
   },
   {
     statKey: 'TURN_CBET',
@@ -269,7 +269,7 @@ const GTO_BENCHMARKS = [
     definition: '翻牌持续下注后在转牌继续开火（Double Barrel）的频率。',
     proTip: '转牌发出高张（Overs）或完成花顺听牌改变双方坚果优势时，过牌保护与极化超池需要重新分配。',
     articleTitle: 'Turn C-Betting & Overbets',
-    articleUrl: '',
+    articleUrl: '/study/guide',
   },
   {
     statKey: 'RIVER_CBET',
@@ -280,7 +280,7 @@ const GTO_BENCHMARKS = [
     definition: '河牌圈在有利或不利位置通过下注或加注施加压力的总体频率。',
     proTip: '河牌诈唬应优先选择带有关键阻断牌（Blocking Value Calling Range）且自身无摊牌价值的组合。',
     articleTitle: 'River Bluff Selection',
-    articleUrl: '',
+    articleUrl: '/study/guide',
   },
 ]
 

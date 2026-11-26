@@ -499,12 +499,10 @@ export function TrainerSettingsModal(handle: Handle<{
                       <div class="flex items-center justify-between">
                         <span class="text-[12px] text-text-secondary font-medium">子集</span>
                         <a
-                          href=""
-                          target="_blank"
-                          rel="noopener noreferrer"
+                          href="/study/reports"
                           class="text-[11px] text-primary-main hover:underline"
                         >
-                          显示更多子集 ↗
+                          查看聚合报告子集 →
                         </a>
                       </div>
                       <div class="rw-toggle-group flex-wrap">

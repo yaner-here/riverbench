@@ -34,7 +34,7 @@ const HUB_CARDS: ReadonlyArray<{
     tst: 'practice_dashboard_link_PracticeDrills',
     title: '练习预设 · Drills',
     subTitle: '管理练习预设',
-    desc: '创建、收藏、筛选、导入/导出自定义场景预设或一键启动 Workbench 官方推荐训练。',
+    desc: '创建、收藏、筛选、导入/导出自定义场景预设或一键启动系统推荐训练。',
     icon: 'drills',
   },
   {
@@ -50,7 +50,7 @@ const HUB_CARDS: ReadonlyArray<{
     tst: 'practice_dashboard_link_PracticeSessions',
     title: 'Sessions',
     subTitle: '回顾已练习的 Session',
-    desc: '按场次追踪手牌数、Workbench 得分百分比、EV 损失汇总及 5 级决策质量分布。',
+    desc: '按场次追踪手牌数、GTO 得分百分比、EV 损失汇总及 5 级决策质量分布。',
     icon: 'sessions',
   },
   {
@@ -88,7 +88,7 @@ export function PracticeHubView(handle: Handle<{ onNavigate?: (sub: PracticeSub)
     void loadTotals()
     if (typeof window !== 'undefined') {
       window.addEventListener(
-        'workbench:practice-updated',
+        'rwb:practice-updated',
         () => {
           void loadTotals()
         },
@@ -193,7 +193,7 @@ export function PracticeHubView(handle: Handle<{ onNavigate?: (sub: PracticeSub)
               <div class="rw-kpi-value text-[20px] font-semibold text-error-main">{totals?.mistakesCount ?? 0}</div>
             </div>
             <div class="rw-kpi-box rounded-lg bg-paper-elevation2 p-3 border border-white/5">
-              <div class="rw-kpi-label text-[11px] text-text-secondary">Workbench 分数</div>
+              <div class="rw-kpi-label text-[11px] text-text-secondary">GTO 分数</div>
               <div class="rw-kpi-value text-[20px] font-semibold text-primary-main">
                 {totals ? `${totals.gtoScoreAvg}%` : '—'}
               </div>

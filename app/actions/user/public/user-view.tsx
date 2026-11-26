@@ -200,7 +200,7 @@ export const UserPage = clientEntry(
         spins: { type: spinsType, withLimp: spinsLimps },
         mtt: { mode: mttMode },
       }
-      window.dispatchEvent(new CustomEvent('workbench:game-settings-change', { detail: gameSettings }))
+      window.dispatchEvent(new CustomEvent('rwb:game-settings-change', { detail: gameSettings }))
       try {
         const res = await fetch(routes.workbenchApi.accountsSettingsPatch.href(), {
           method: 'PATCH',
@@ -243,7 +243,7 @@ export const UserPage = clientEntry(
       e.preventDefault()
       const trimmed = promoCode.trim()
       if (!trimmed) {
-        promoError = '请输入有效兑换码（例如 WorkbenchIZARD2026）。'
+        promoError = '请输入有效兑换码（例如 RIVER2026）。'
         void handle.update()
         return
       }
@@ -620,7 +620,7 @@ export const UserPage = clientEntry(
                   <span class="rw-badge-new">INSTANT ACTIVATION</span>
                 </div>
                 <p class="text-[12px] text-text-secondary">
-                  输入邀请码或兑换码（例如 <code class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-primary-main">WorkbenchIZARD2026</code>）以更新当前账户的分析额度。
+                  输入邀请码或兑换码（例如 <code class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-primary-main">RIVER2026</code>）以更新当前账户的分析额度。
                 </p>
                 <div class="flex flex-col gap-2 sm:flex-row">
                   <input
@@ -630,7 +630,7 @@ export const UserPage = clientEntry(
                     autocomplete="off"
                     aria-label="兑换码"
                     value={promoCode}
-                    placeholder="输入兑换码（如 WorkbenchIZARD2026）"
+                    placeholder="输入兑换码（如 RIVER2026）"
                     data-tst="user-promo-code-input"
                     class="h-9 flex-1 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary uppercase focus:border-primary-main focus:outline-none"
                     mix={on('input', (e) => {
@@ -975,7 +975,7 @@ export const UserPage = clientEntry(
                   <div>
                     <h2 class="text-[15px] font-semibold text-text-primary">训练器与矩阵预设主题 · 11 Trainer Themes</h2>
                     <p class="text-[12px] text-text-secondary">
-                      覆盖全部 11 款 River Workbench 官方预设主题，选择即刻应用并保存至账户。
+                      覆盖全部 11 款 River Workbench 预设主题，选择即刻应用并保存至账户。
                     </p>
                   </div>
                   <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
@@ -1505,7 +1505,7 @@ export const UserPage = clientEntry(
                 </label>
               </div>
 
-              {/* All 5 River Workbench Hotkey Categories */}
+              {/* All 5 Workbench Hotkey Categories */}
               <div class="flex flex-col gap-3.5">
                 {HOTKEY_CATEGORIES.map((cat) => {
                   const items = HOTKEY_CATALOG.filter((item) => item.category === cat.id)

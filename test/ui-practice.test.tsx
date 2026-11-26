@@ -212,7 +212,7 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
     // 2. GTO Trainer (/practice/trainer) + 5-tab settings modal + 13 display toggles
     const trainerHtml = await renderHtml(<PracticePage active subpage="trainer" />)
     expect(trainerHtml).toContain('我的练习预设')
-    expect(trainerHtml).toContain('Workbench练习预设')
+    expect(trainerHtml).toContain('系统练习预设')
     expect(trainerHtml).toContain('href="/practice/drills"')
     expect(trainerHtml).toContain('data-tst="btn_trainer_settings"')
     expect(trainerHtml).toContain('data-tst="trainer-rng-dice"')

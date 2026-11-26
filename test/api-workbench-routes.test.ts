@@ -15,7 +15,7 @@ function withTestApp(
     storage: ReturnType<typeof createDrizzleStorageContext>,
   ) => Promise<void>,
 ) {
-  const dir = mkdtempSync(join(tmpdir(), 'rw-workbench-api-'))
+  const dir = mkdtempSync(join(tmpdir(), 'rw-api-'))
   const gtoPath = join(dir, 'gto.sqlite')
   const wbPath = join(dir, 'wb.sqlite')
 
@@ -152,8 +152,8 @@ function extractCookies(res: Response): string {
   return cookies.join('; ')
 }
 
-describe('River Workbench aligned APIs & multi-user auth isolation', () => {
-  test('supports canonical Workbench page routes and read-only /solutions/* lookup', async () => {
+describe('River Workbench APIs & multi-user auth isolation', () => {
+  test('supports canonical page routes and read-only /solutions/* lookup', async () => {
     await withTestApp(async (app) => {
       for (const routePath of [
         '/login',
@@ -282,7 +282,7 @@ describe('River Workbench aligned APIs & multi-user auth isolation', () => {
         new Request('http://127.0.0.1/auth/login/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: 'pro@river-workbench.local', password: 'pro123' }),
+          body: JSON.stringify({ email: 'pro@riverworkbench.local', password: 'pro123' }),
         }),
       )
       expect(loginPro.status).toBe(200)
@@ -291,7 +291,7 @@ describe('River Workbench aligned APIs & multi-user auth isolation', () => {
       const proMe = await (
         await app.fetch(new Request('http://127.0.0.1/auth/me/', { headers: { Cookie: proCookie } }))
       ).json()
-      expect(proMe.user.email).toBe('pro@river-workbench.local')
+      expect(proMe.user.email).toBe('pro@riverworkbench.local')
 
       // Alice updates appearance & saves a Practice Drill -> Bob / logged-out unaffected
       const setRes = await app.fetch(
@@ -355,7 +355,7 @@ describe('River Workbench aligned APIs & multi-user auth isolation', () => {
         new Request('http://127.0.0.1:3150/payments/redeem-code/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-          body: JSON.stringify({ code: 'WorkbenchIZARD2026' }),
+          body: JSON.stringify({ code: 'RIVER2026' }),
         }),
       )
       expect(redeemRes.status).toBe(200)

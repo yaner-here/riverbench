@@ -247,8 +247,8 @@ Total pot 400 | Rake 0
   expect(ggRes.hands[1].handClass).toBe('');
   expect(ggRes.hands[1].wonWithSdBb).toBe(-1);
 
-  // H11: River Workbench Arena multi-hand split
-  const arenaText = `River Workbench Arena Hand #801: Hold'em No Limit ($0.50/$1.00) - 2026/11/22 11:00:00
+  // H11: RiverBench multi-hand split
+  const arenaText = `RiverBench Hand #801: Hold'em No Limit ($0.50/$1.00) - 2026/11/22 11:00:00
 Table 'Arena' 2-max Seat #1 is the button
 Seat 1: Hero ($100 in chips)
 Seat 2: Villain ($100 in chips)
@@ -263,7 +263,7 @@ Hero collected $2.00 from pot
 *** SUMMARY ***
 Total pot $2.00 | Rake $0
 
-River Workbench Arena Hand #802: Hold'em No Limit ($0.50/$1.00) - 2026/11/22 11:01:00
+RiverBench Hand #802: Hold'em No Limit ($0.50/$1.00) - 2026/11/22 11:01:00
 Table 'Arena' 2-max Seat #1 is the button
 Seat 1: Villain ($100 in chips)
 Seat 2: Hero ($100 in chips)

@@ -323,34 +323,34 @@ export interface AuthMePayload {
 }
 
 type AuthMeCacheWindow = Window & {
-  __workbenchAuthMePromise?: Promise<AuthMePayload | null>
-  __workbenchAuthMeTimestamp?: number
+  __rwbAuthMePromise?: Promise<AuthMePayload | null>
+  __rwbAuthMeTimestamp?: number
 }
 
 export function invalidateAuthMeCache(): void {
   if (typeof window === 'undefined') return
   const win = window as AuthMeCacheWindow
-  win.__workbenchAuthMePromise = undefined
-  win.__workbenchAuthMeTimestamp = undefined
+  win.__rwbAuthMePromise = undefined
+  win.__rwbAuthMeTimestamp = undefined
 }
 
 export function fetchAuthMeOnce(force = false): Promise<AuthMePayload | null> {
   if (typeof window === 'undefined' || typeof fetch !== 'function') return Promise.resolve(null)
   const win = window as AuthMeCacheWindow
   const now = Date.now()
-  if (!force && win.__workbenchAuthMePromise && win.__workbenchAuthMeTimestamp && now - win.__workbenchAuthMeTimestamp < 5000) {
-    return win.__workbenchAuthMePromise
+  if (!force && win.__rwbAuthMePromise && win.__rwbAuthMeTimestamp && now - win.__rwbAuthMeTimestamp < 5000) {
+    return win.__rwbAuthMePromise
   }
-  win.__workbenchAuthMeTimestamp = now
+  win.__rwbAuthMeTimestamp = now
   const promise = fetch(routes.workbenchApi.authMe.href())
     .then(async (res) => {
       if (!res.ok) return null
       const data = (await res.json()) as AuthMePayload
-      window.dispatchEvent(new CustomEvent('workbench:auth-me', { detail: data }))
+      window.dispatchEvent(new CustomEvent('rwb:auth-me', { detail: data }))
       return data
     })
     .catch(() => null)
-  win.__workbenchAuthMePromise = promise
+  win.__rwbAuthMePromise = promise
   return promise
 }
 
@@ -448,8 +448,8 @@ export const WorkbenchNavigation = clientEntry(
       variant = next
       ploExpanded = next !== 'nlholdem'
       if (typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('workbench:variant-change', { detail: { variant: next } }))
-        window.dispatchEvent(new CustomEvent('workbench:variant', { detail: { variant: next } }))
+        window.dispatchEvent(new CustomEvent('rwb:variant-change', { detail: { variant: next } }))
+        window.dispatchEvent(new CustomEvent('rwb:variant', { detail: { variant: next } }))
         if (typeof fetch === 'function') {
           void fetch(routes.workbenchApi.accountsSettingsPatch.href(), {
             method: 'PATCH',
@@ -505,7 +505,7 @@ export const WorkbenchNavigation = clientEntry(
         uploadFeedback = `导入成功：${count} 手牌（${data.batch?.source ?? '自动识别'}）已加入分析库。`
         uploadError = ''
         uploadText = ''
-        window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: data }))
+        window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: data }))
         void refreshQuota()
       } catch (err) {
         uploadError = err instanceof Error ? err.message : '导入手牌失败。'
@@ -549,7 +549,7 @@ export const WorkbenchNavigation = clientEntry(
         uploadFeedback = `导入成功：已解析 ${count} 手牌（${data.batch?.source ?? '自动识别'}）。`
         uploadError = ''
         uploadText = ''
-        window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: data }))
+        window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: data }))
         void refreshQuota()
       } catch (err) {
         uploadError = err instanceof Error ? err.message : '导入手牌失败。'
@@ -577,7 +577,7 @@ export const WorkbenchNavigation = clientEntry(
       e.preventDefault()
       const trimmed = promoCode.trim()
       if (!trimmed) {
-        promoError = '请输入优惠码或兑换码（例如 WorkbenchIZARD2026）。'
+        promoError = '请输入优惠码或兑换码（例如 RIVER2026）。'
         promoFeedback = ''
         void handle.update()
         return
@@ -610,7 +610,7 @@ export const WorkbenchNavigation = clientEntry(
         invalidateAuthMeCache()
         promoFeedback = `兑换码 ${data.code ?? trimmed.toUpperCase()} 已生效，当前方案：${tierDisplayLabel(currentUser.tier)}。`
         promoCode = ''
-        window.dispatchEvent(new CustomEvent('workbench:subscription-updated', { detail: data }))
+        window.dispatchEvent(new CustomEvent('rwb:subscription-updated', { detail: data }))
       } catch (err) {
         promoError = err instanceof Error ? err.message : '兑换码无效。'
       } finally {
@@ -691,9 +691,9 @@ export const WorkbenchNavigation = clientEntry(
       document.addEventListener('keydown', onKeyDown, { signal: handle.signal })
       window.addEventListener(FOCUS_MODE_EVENT, onFocusModeSync, { signal: handle.signal })
       window.addEventListener(LANG_CHANGE_EVENT, onLangChange, { signal: handle.signal })
-      window.addEventListener('workbench:game-settings-change', onGameSettingsChange, { signal: handle.signal })
-      window.addEventListener('workbench:open-upload', onOpenUpload, { signal: handle.signal })
-      window.addEventListener('workbench:open-upgrade', onOpenUpgrade, { signal: handle.signal })
+      window.addEventListener('rwb:game-settings-change', onGameSettingsChange, { signal: handle.signal })
+      window.addEventListener('rwb:open-upload', onOpenUpload, { signal: handle.signal })
+      window.addEventListener('rwb:open-upgrade', onOpenUpgrade, { signal: handle.signal })
       handle.signal.addEventListener('abort', stopPending, { once: true })
 
       // 2. Hydrate user profile, active tier, quota, appearance, hotkeys, locale, variant & game settings
@@ -768,7 +768,7 @@ export const WorkbenchNavigation = clientEntry(
           })}
         >
           <div class="rw-topbar-inner">
-            {/* Left: Logo & Rakeback Selector */}
+            {/* Left: Logo & Tools Quick Menu */}
             <div class="rw-nav-left">
               <div class="rw-logo-group">
                 <a
@@ -1044,6 +1044,10 @@ export const WorkbenchNavigation = clientEntry(
                     <a role="menuitem" class="rw-menu-item" href={routeHref('user', 'insider')}>
                       <WorkbenchIcon name="suggest" class="h-4 w-4" />
                       <span>{tr('help.suggest')}</span>
+                    </a>
+                    <a role="menuitem" class="rw-menu-item" href={routeHref('study', 'guide')}>
+                      <WorkbenchIcon name="mail" class="h-4 w-4" />
+                      <span>{tr('help.email')}</span>
                     </a>
                   </div>
                 </div>
@@ -1601,7 +1605,7 @@ export const WorkbenchNavigation = clientEntry(
                     type="text"
                     autocomplete="off"
                     value={promoCode}
-                    placeholder="输入兑换码（如 WorkbenchIZARD2026）"
+                    placeholder="输入兑换码（如 RIVER2026）"
                     data-tst="promo-code-input"
                     class="h-9 flex-1 rounded-sm border border-white/15 bg-paper-elevation1 px-3 text-[13px] text-text-primary uppercase focus:border-primary-main focus:outline-none"
                     mix={on('input', (e) => {
@@ -1915,13 +1919,13 @@ export const LoginGateClient = clientEntry(
                     mix={on('click', () => {
                       void performAuth(
                         routes.workbenchApi.authLogin.href(),
-                        { email: 'pro@river-workbench.local', password: 'pro123' },
+                        { email: 'pro@riverworkbench.local', password: 'pro123' },
                         redirectTo,
                       )
                     })}
                   >
                     <span class="text-[12px] font-semibold text-text-primary">Pro 职业账户登录</span>
-                    <span class="text-[11px] text-text-secondary">pro@river-workbench.local</span>
+                    <span class="text-[11px] text-text-secondary">pro@riverworkbench.local</span>
                   </button>
                 </div>
               </div>

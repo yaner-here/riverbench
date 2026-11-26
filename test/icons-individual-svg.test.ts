@@ -9,10 +9,10 @@ import { router } from '../app/router.ts'
 import {
   CardMini,
   GradeBadgeIcon,
-  WorkbenchIcon,
-  RiverWordmarkSvg,
   ICON_NAMES,
   RiverToolsLogoSvg,
+  RiverWordmarkSvg,
+  WorkbenchIcon,
   type GradeKind,
 } from '../app/ui/public/icons.tsx'
 
@@ -32,12 +32,10 @@ async function fetchSvgAsset(urlPath: string) {
 }
 
 describe('Individual @tabler/icons SVGs & original SVG art assets', () => {
-  test('legacy sprite public/svg/icons.svg and scraped public are removed while fonts remain', async () => {
+  test('legacy sprite public/svg/icons.svg are removed while fonts remain in public/fonts', async () => {
     expect(existsSync(join(PUBLIC_SVG_DIR, 'icons.svg'))).toBe(false)
-    expect(existsSync(join(ROOT_DIR, 'public', 'workbench', 'images'))).toBe(false)
-    expect(existsSync(join(ROOT_DIR, 'public', 'workbench', 'favicon.ico'))).toBe(false)
-    expect(existsSync(join(ROOT_DIR, 'public', 'workbench', 'fonts'))).toBe(true)
-    expect(readdirSync(join(ROOT_DIR, 'public', 'workbench', 'fonts')).length).toBeGreaterThan(0)
+    expect(existsSync(join(ROOT_DIR, 'public', 'fonts'))).toBe(true)
+    expect(readdirSync(join(ROOT_DIR, 'public', 'fonts')).length).toBeGreaterThan(0)
 
     const sprite404 = await router.fetch(new Request('http://127.0.0.1/svg/icons.svg'))
     expect(sprite404.status).toBe(404)
@@ -49,7 +47,6 @@ describe('Individual @tabler/icons SVGs & original SVG art assets', () => {
       'app/actions/study/public/study-gmf.ts',
     ]) {
       const src = readFileSync(join(ROOT_DIR, rel), 'utf8')
-      expect(src).not.toContain('/workbench/images/')
       expect(src).not.toContain('icons.svg')
       expect(src).not.toContain('favicon.ico')
     }

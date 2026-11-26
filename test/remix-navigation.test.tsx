@@ -15,7 +15,7 @@ async function renderHtml(node: RemixNode) {
   return await new Response(renderToStream(node, { resolveClientEntry })).text()
 }
 
-test('Remix SSR owns the 1:1 River Workbench top nav, variant switcher, and fallback href routes', async () => {
+test('Remix SSR owns the River Workbench top nav, variant switcher, and fallback href routes', async () => {
   const html = await renderHtml(<WorkbenchNavigation page="practice" subpage="sessions" />)
   expect(html).toContain('<header class="rw-topbar"')
   expect(html).toContain('href="/"')
@@ -34,6 +34,7 @@ test('Remix SSR owns the 1:1 River Workbench top nav, variant switcher, and fall
 test('Remix SSR renders River Workbench Dashboard shortcuts and telemetry cards', async () => {
   const html = await renderHtml(<DashboardView />)
   expect(html).toContain('Dashboard')
+  expect(html).toContain('River Workbench 实战指南')
   for (const [page, sub] of [
     ['study', 'study'],
     ['practice', 'trainer'],

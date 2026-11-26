@@ -928,7 +928,7 @@ test(
       const checked = follow('check', 'check', 'deal:3c', 'check', 'check', 'deal:Qd')
       expect(checked).toMatchObject({ street: 'river', pot: 10, stack: 25, invested: [0, 0] })
       const html = await (await fetch(app.url + '/study/study')).text()
-      expect(html).toContain('Workbench 解法')
+      expect(html).toContain('解法库')
       expect(html).toContain('自定义解算结果')
       const sampleAsset = '/assets/app/actions/study/public/flop-study.ts'
       const workbenchUrl = app.url + '/assets/app/actions/public/workbench.js'

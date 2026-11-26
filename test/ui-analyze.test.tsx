@@ -185,7 +185,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
     }
   })
 
-  test('all 6 filter popovers and Saved Filters dropdown render complete River Workbench options', async () => {
+  test('all 6 filter popovers and Saved Filters dropdown render complete filter options', async () => {
     const baseFilters = createDefaultFilterState()
     const noop = () => {}
 
@@ -403,7 +403,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
         definition: 'VPIP 定义测试',
         proTip: 'VPIP 专业提示测试',
         articleTitle: 'Preflop Range Morphology',
-        articleUrl: '',
+        articleUrl: '/analyze/guide',
       },
     ]
     const reportsHtml = await renderHtml(

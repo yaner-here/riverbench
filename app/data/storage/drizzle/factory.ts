@@ -16,9 +16,9 @@ export interface CreateDrizzleStorageOptions {
   seedDefaults?: boolean
 }
 
-const PUBLIC_Workbench_DRILLS = [
+const PUBLIC_WORKBENCH_DRILLS = [
   {
-    id: 'workbench-public-btn-vs-bb-srp',
+    id: 'rwb-public-btn-vs-bb-srp',
     name: 'BTN Open vs BB Defend (SRP 100bb Flop C-Bet)',
     format: 'Cash',
     tags: ['Postflop', 'SRP', 'IP C-Bet'],
@@ -33,7 +33,7 @@ const PUBLIC_Workbench_DRILLS = [
     },
   },
   {
-    id: 'workbench-public-bb-vs-co-3bet',
+    id: 'rwb-public-bb-vs-co-3bet',
     name: 'CO Open vs BTN 3-Bet (40bb/100bb Defense)',
     format: 'Cash',
     tags: ['3-Bet Pot', 'Defense', 'Preflop'],
@@ -48,7 +48,7 @@ const PUBLIC_Workbench_DRILLS = [
     },
   },
   {
-    id: 'workbench-public-sb-limp-bb',
+    id: 'rwb-public-sb-limp-bb',
     name: 'SB vs BB Limped Pot (30bb Blind War)',
     format: 'Cash',
     tags: ['Blind vs Blind', 'Limp'],
@@ -63,7 +63,7 @@ const PUBLIC_Workbench_DRILLS = [
     },
   },
   {
-    id: 'workbench-public-mtt-40bb-iso',
+    id: 'rwb-public-mtt-40bb-iso',
     name: 'MTT 8-Max 40bb ICM Pressure Spots',
     format: 'Mtt',
     tags: ['MTT', '40bb', 'ICM'],
@@ -78,7 +78,7 @@ const PUBLIC_Workbench_DRILLS = [
     },
   },
   {
-    id: 'workbench-public-spins-20bb',
+    id: 'rwb-public-spins-20bb',
     name: 'Spin & Go 3-Max 20bb BTN vs BB SRP',
     format: 'Spins',
     tags: ['Spin & Go', 'Shortstack'],
@@ -117,7 +117,7 @@ function seedDefaultEntities(db: WorkbenchDb) {
         },
         {
           id: proId,
-          email: 'pro@river-workbench.local',
+          email: 'pro@riverworkbench.local',
           displayName: 'Grinder Pro',
           passwordHash: proPass,
           role: 'admin',
@@ -135,8 +135,8 @@ function seedDefaultEntities(db: WorkbenchDb) {
     settingsRepo.upsertSettings(proId, defaultUserSettings(proId))
   }
 
-  for (let i = 0; i < PUBLIC_Workbench_DRILLS.length; i++) {
-    const d = PUBLIC_Workbench_DRILLS[i]
+  for (let i = 0; i < PUBLIC_WORKBENCH_DRILLS.length; i++) {
+    const d = PUBLIC_WORKBENCH_DRILLS[i]
     const row = db.select().from(practiceDrills).where(eq(practiceDrills.id, d.id)).get()
     if (!row) {
       db.insert(practiceDrills)

@@ -2341,7 +2341,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
       metrics.append(item);
     }
     results.append(e('h2','Results · 本机练习分布'),metrics,e('p',records.length
-      ?'按全部已保存决策计数。CFR 与启发式分开，不提供 EV Score。'
+      ?'按全部已保存决策计数。CFR 与启发式分开，不汇总为单一总分。'
       :'还没有已保存的练习决策。先在 Trainer 回答一题，这里才会显示结果分布。','rw-p-note'));
     page.append(hero,links,results);body.append(page);
   }

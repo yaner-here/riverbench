@@ -318,7 +318,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
             <thead>
               <tr class="border-b border-white/10 text-left text-[12px] text-text-secondary">
                 {activeCols.map((col) => {
-                  const headerLabel = col.key === 'gtoScore' ? 'Workbench 分数%' : col.label
+                  const headerLabel = col.key === 'gtoScore' ? 'GTO 分数%' : col.label
                   const isSorted = sortBy === col.key
                   return (
                     <th key={col.key} class={`${cellPad} font-semibold whitespace-nowrap`}>
@@ -375,7 +375,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
                           type="button"
                           class="rw-btn rw-btn-md rw-btn-outline"
                           mix={on('click', () => {
-                            window.dispatchEvent(new CustomEvent('workbench:open-upload'))
+                            window.dispatchEvent(new CustomEvent('rwb:open-upload'))
                           })}
                         >
                           上传手牌文件
@@ -1638,7 +1638,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
                   <div class="flex flex-wrap gap-3 text-[12px] text-text-secondary tabular-nums">
                     <span>{formatHandDate(b.createdAt)}</span>
                     <span>共 {b.handCount} 手牌（已评分 {b.gradedCount}）</span>
-                    <span>平均 Workbench {b.avgGtoScore.toFixed(1)}%</span>
+                    <span>平均 GTO {b.avgGtoScore.toFixed(1)}%</span>
                     <span>Net {b.netWonBb > 0 ? `+${b.netWonBb.toFixed(2)}` : b.netWonBb.toFixed(2)} bb</span>
                   </div>
                 </div>

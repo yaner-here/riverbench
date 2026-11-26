@@ -31,9 +31,9 @@ export const ALL_SHORTCUT_TILES: ReadonlyArray<ShortcutTile> = [
   { id: 'AnalyzeHandsV4', title: '手牌', subTitle: '学习分析完的手牌', icon: 'hands', page: 'analyze', sub: 'hands' },
   { id: 'StudyCustomReports', title: '自定义报告', subTitle: '使用AI技术学习所有翻牌', icon: 'reports', page: 'study', sub: 'reports' },
   { id: 'PracticeDrills', title: '练习预设', subTitle: '管理练习预设', icon: 'drills', page: 'practice', sub: 'drills' },
-  { id: 'external_HelpCenter', title: '帮助中心', subTitle: 'River Workbench的提示和技巧', icon: 'help', page: 'study', sub: 'guide' },
+  { id: 'external_HelpCenter', title: '帮助中心', subTitle: 'River Workbench 使用指南与技巧', icon: 'help', page: 'study', sub: 'guide' },
   { id: 'Coaching', title: '教练课', subTitle: '线下职业选手教学', icon: 'coaching', page: 'study', sub: 'coaching' },
-  { id: 'external_Deals', title: 'Deals', subTitle: 'View Rakeback & Calculator tools', icon: 'deals', page: 'tools', badge: '新的' },
+  { id: 'external_Deals', title: '工具箱', subTitle: 'Equity & ICM 计算工具', icon: 'deals', page: 'tools', badge: '新的' },
   // 9 Extra Optional Tiles (dashboard-settings-available:*)
   { id: 'StudySolLibSolutions', title: '翻后求解库', subTitle: '浏览预计算 Cash/MTT 解算库', icon: 'study', page: 'study', sub: 'strategy' },
   { id: 'StudyReports', title: '聚合报告', subTitle: '研究全部 1,755 翻牌面频率', icon: 'reports', page: 'study', sub: 'reports' },
@@ -61,7 +61,7 @@ export const DEFAULT_SELECTED_TILE_IDS: ReadonlyArray<string> = [
 ]
 
 const TILE_BY_ID = new Map(ALL_SHORTCUT_TILES.map((t) => [t.id, t]))
-const DASHBOARD_TILES_STORAGE_KEY = 'workbench:dashboard-tiles'
+const DASHBOARD_TILES_STORAGE_KEY = 'rwb:dashboard-tiles'
 
 interface FeedArticle {
   title: string
@@ -261,7 +261,7 @@ export const DashboardView = clientEntry(
       )
 
       window.addEventListener(
-        'workbench:hh-uploaded',
+        'rwb:hh-uploaded',
         () => {
           void fetchTelemetry(handle.signal)
         },
@@ -269,7 +269,7 @@ export const DashboardView = clientEntry(
       )
 
       window.addEventListener(
-        'workbench:practice-updated',
+        'rwb:practice-updated',
         () => {
           void fetchTelemetry(handle.signal)
         },
@@ -394,8 +394,20 @@ export const DashboardView = clientEntry(
           aria-label="仪表盘"
         >
 
-          {/* Quick Guide */}
+            {/* Quick Guide */}
           <div class="rw-banner-row grid grid-cols-1 gap-3 md:grid-cols-[1fr_1.6fr]">
+            <a href={routeHref('study', 'guide')} class="rw-quick-guide flex items-center justify-between gap-3 rounded-md px-4 py-2.5">
+              <div class="flex items-center gap-2.5">
+                <span class="inline-flex h-7 w-7 items-center justify-center rounded-md bg-primary-main/15 font-bold text-primary-main">
+                  RW
+                </span>
+                <div>
+                  <div class="text-[13px] font-semibold text-text-primary">River Workbench 实战指南</div>
+                  <div class="text-[11px] text-text-secondary">查看策略矩阵、训练器与牌谱复盘教程</div>
+                </div>
+              </div>
+              <span class="text-[12px] font-semibold text-primary-main">→</span>
+            </a>
 
           </div>
 
@@ -471,7 +483,7 @@ export const DashboardView = clientEntry(
                       <div class="rw-kpi-value">{practiceStats.mistakesCount}</div>
                     </div>
                     <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">{tr('dash.workbenchScore')}</div>
+                      <div class="rw-kpi-label">{tr('dash.gtoScore')}</div>
                       <div class="rw-kpi-value text-primary-main">{practiceStats.gtoScoreAvg}%</div>
                     </div>
                   </div>

@@ -127,7 +127,7 @@ export function PracticeSessionDetailView(handle: Handle<{
     void loadDetail(handle.props.sessionId, handle.signal)
     if (typeof window !== 'undefined') {
       window.addEventListener(
-        'workbench:practice-updated',
+        'rwb:practice-updated',
         () => {
           void loadDetail(handle.props.sessionId, handle.signal)
         },
@@ -434,7 +434,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                   <div class="font-heading text-[20px] font-bold text-error-main mt-0.5">{session.mistakesCount}</div>
                 </div>
                 <div class="rw-kpi-box flex-1 min-w-[140px] rounded-lg bg-paper-elevation2 p-3 border border-white/5">
-                  <div class="text-[11px] text-text-secondary">Workbench 得分%</div>
+                  <div class="text-[11px] text-text-secondary">GTO 得分%</div>
                   <div class="font-heading text-[20px] font-bold text-primary-main mt-0.5">
                     {session.gtoScoreAvg.toFixed(1)}%
                   </div>
@@ -612,7 +612,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                     <th>位置</th>
                     <th>手牌</th>
                     <th>牌面</th>
-                    <th>Workbench 得分%</th>
+                    <th>GTO 得分%</th>
                     <th>EV 损失</th>
                     <th>频率差异%</th>
                     <th>操作</th>
@@ -775,7 +775,7 @@ export function PracticeSessionDetailView(handle: Handle<{
 
               <div class="grid grid-cols-3 gap-2 text-[12px] tabular-nums">
                 <div class="rw-surface-2 p-3">
-                  <div class="text-text-secondary text-[11px]">Workbench 得分</div>
+                  <div class="text-text-secondary text-[11px]">GTO 得分</div>
                   <strong class="text-[16px] text-primary-main">{selectedHand.gtoScore.toFixed(1)}%</strong>
                 </div>
                 <div class="rw-surface-2 p-3">

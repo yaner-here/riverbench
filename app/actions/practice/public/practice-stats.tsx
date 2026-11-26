@@ -44,7 +44,7 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
     void loadTotals(handle.signal)
     if (typeof window !== 'undefined') {
       window.addEventListener(
-        'workbench:practice-updated',
+        'rwb:practice-updated',
         () => {
           void loadTotals(handle.signal)
         },
@@ -94,7 +94,7 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
             <div>
               <h1 class="font-heading text-[22px] font-bold text-text-primary">统计数据 · Stats</h1>
               <p class="text-[12px] text-text-secondary">
-                追踪整体 Workbench 得分、EV 损失、5 级评分分布与翻前底池类型下钻
+                追踪整体 GTO 得分、EV 损失、5 级评分分布与翻前底池类型下钻
               </p>
             </div>
           </div>
@@ -130,12 +130,10 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
               显示手牌
             </a>
             <a
-              href=""
-              target="_blank"
-              rel="noopener noreferrer"
+              href="/practice/guide"
               class="rw-btn rw-btn-md rw-btn-secondary"
             >
-              评分说明 ↗
+              评分说明 →
             </a>
           </div>
         </div>
@@ -155,7 +153,7 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
             </div>
           </div>
           <div class="rw-kpi-box rounded-lg bg-paper-elevation1 border border-white/10 p-4">
-            <div class="text-[11px] text-text-secondary">Workbench 分数</div>
+            <div class="text-[11px] text-text-secondary">GTO 分数</div>
             <div class="font-heading text-[24px] font-bold text-primary-main mt-1">
               {totals ? `${totals.gtoScoreAvg}%` : '0%'}
             </div>
@@ -287,7 +285,7 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
                       <div class="font-semibold text-[14px]">{row.handsCount}</div>
                     </div>
                     <div class="rounded bg-paper-elevation2 p-2">
-                      <div class="text-[10px] text-text-secondary">Workbench 分数</div>
+                      <div class="text-[10px] text-text-secondary">GTO 分数</div>
                       <div class="font-semibold text-[14px] text-primary-main">
                         {row.handsCount > 0 ? `${row.gtoScoreAvg}%` : '—'}
                       </div>

@@ -482,7 +482,7 @@ export const AnalyzePage = clientEntry(
         uploadMessage = `成功导入 ${totalAdded} 手多平台示例手牌（PokerStars / GGPoker / RiverBench）并完成 GTO 评分。`
         statusBanner = uploadMessage
         skipNextUploadEvent = true
-        window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: { count: totalAdded } }))
+        window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: { count: totalAdded } }))
         await refreshCurrentAndShared()
       } catch (err) {
         uploadError = err instanceof Error ? err.message : '示例手牌导入失败。'
@@ -508,7 +508,7 @@ export const AnalyzePage = clientEntry(
         )
         uploadMessage = `已上传 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}）。`
         skipNextUploadEvent = true
-        window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: { batchId: res.batch.id } }))
+        window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: { batchId: res.batch.id } }))
         await refreshCurrentAndShared()
       } catch (err) {
         uploadError = err instanceof Error ? err.message : '上传文件失败。'
@@ -531,7 +531,7 @@ export const AnalyzePage = clientEntry(
         })
         uploadMessage = `已导入 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}）。`
         skipNextUploadEvent = true
-        window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: { batchId: res.batch.id } }))
+        window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: { batchId: res.batch.id } }))
         await refreshCurrentAndShared()
         return true
       } catch (err) {
@@ -691,7 +691,7 @@ export const AnalyzePage = clientEntry(
         }
       }
 
-      window.addEventListener('workbench:hh-uploaded', onUploaded, { signal: handle.signal })
+      window.addEventListener('rwb:hh-uploaded', onUploaded, { signal: handle.signal })
       window.addEventListener('popstate', onPopState, { signal: handle.signal })
       document.addEventListener('pointerdown', onPointerDown, { signal: handle.signal })
       document.addEventListener('keydown', onKeyDown, { signal: handle.signal })
@@ -796,7 +796,7 @@ export const AnalyzePage = clientEntry(
                   class="rw-btn rw-btn-md rw-btn-primary"
                   data-tst="analyze-upload-trigger"
                   mix={on('click', () => {
-                    window.dispatchEvent(new CustomEvent('workbench:open-upload'))
+                    window.dispatchEvent(new CustomEvent('rwb:open-upload'))
                   })}
                 >
                   <span class="inline-flex h-4 w-4">

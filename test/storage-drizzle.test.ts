@@ -684,7 +684,7 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
 
       // H4: gto-library-repo fallback must preserve preflopActions & avoid returning flop root for turn/river branches
       const gtoPath2 = join(dir, 'gto-h4.sqlite')
-      const workbenchrite = openGtoLibrarySqlite(gtoPath2, { readonly: false })
+      const gtoWrite = openGtoLibrarySqlite(gtoPath2, { readonly: false })
       try {
         const flopSpot = {
           spotKey: 'Cash6mGeneral_6mNL50R50|100|F-F-F-R2.5-F-C|0|Ts7h3s',
@@ -715,7 +715,7 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
           blockers: [],
           historyTrail: [],
         }
-        workbenchrite.db
+        gtoWrite.db
           .insert(gtoNodes)
           .values({
             spotKey: flopSpot.spotKey,
@@ -737,7 +737,7 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
           })
           .run()
       } finally {
-        workbenchrite.sqlite.close()
+        gtoWrite.sqlite.close()
       }
       const gtoReadCtx = createDrizzleStorageContext({
         workbenchDbPath: join(dir, 'wb-h4.sqlite'),

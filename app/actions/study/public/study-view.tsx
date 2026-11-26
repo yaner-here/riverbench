@@ -762,7 +762,7 @@ export const StudyPage = clientEntry(
         }
       }
 
-      window.addEventListener('workbench:variant', onVariant, { signal: handle.signal })
+      window.addEventListener('rwb:variant', onVariant, { signal: handle.signal })
       window.addEventListener('storage', onStorage, { signal: handle.signal })
     })
 
@@ -1415,7 +1415,7 @@ export const StudyPage = clientEntry(
                     if (view === 'custom') selectTab('strategy')
                   })}
                 >
-                  Workbench 解法
+                  解法库
                 </button>
                 <button
                   type="button"

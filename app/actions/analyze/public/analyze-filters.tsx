@@ -682,7 +682,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                 [
                   ['EV损失 (bb)', 'evLossMin', 'evLossMax', '0', '148'],
                   ['EV损失%', 'evLossPctMin', 'evLossPctMax', '0', '100'],
-                  ['Workbench分数%', 'gtoScoreMin', 'gtoScoreMax', '0', '100'],
+                  ['GTO分数%', 'gtoScoreMin', 'gtoScoreMax', '0', '100'],
                   ['频率差值%', 'freqDiffMin', 'freqDiffMax', '0', '100'],
                   ['盈亏 (bb)', 'winLossMin', 'winLossMax', '-100', '100'],
                   ['底池大小 (bb)', 'potMin', 'potMax', '0', '200'],

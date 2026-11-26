@@ -112,7 +112,7 @@ describe('Study Solution Browser, GMF, Reports, PLO, Plans, Coaching & WEEKLY_PR
     }
   })
 
-  test('parseStudySearchParams & buildPracticeTrainerHref preserve Workbench query parameters', () => {
+  test('parseStudySearchParams & buildPracticeTrainerHref preserve Study query parameters', () => {
     const parsed = parseStudySearchParams(
       '?strategy_view=reports&gametype=Cash6mGeneral_6mNL50R50&depth=100&board=AsKd7c&preflop_actions=F-F-F-R2.5-F-C&flop_actions=X&history_spot=1',
     )

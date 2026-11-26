@@ -23,11 +23,11 @@ export function RiverWordmarkSvg() {
   return () => (
     <img
       src="/svg/logo-river-wordmark.svg"
-      width="115"
+      width="136"
       height="24"
       alt=""
       aria-hidden="true"
-      class="h-6 w-[115px] shrink-0"
+      class="h-6 w-[136px] shrink-0"
     />
   )
 }

@@ -413,12 +413,10 @@ export function PracticeRangeBuilderView(handle: Handle<{
             </a>
 
             <a
-              href=""
-              target="_blank"
-              rel="noopener noreferrer"
+              href="/practice/guide"
               class="rw-btn rw-btn-md rw-btn-outline"
             >
-              指南 ↗
+              指南 →
             </a>
           </div>
         </div>

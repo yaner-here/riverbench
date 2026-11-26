@@ -91,7 +91,7 @@ export function PracticeDrillsView(handle: Handle<{
     void loadAll(handle.signal)
     if (typeof window !== 'undefined') {
       window.addEventListener(
-        'workbench:practice-updated',
+        'rwb:practice-updated',
         () => {
           void loadAll(handle.signal)
         },
@@ -198,7 +198,7 @@ export function PracticeDrillsView(handle: Handle<{
 
   const toggleStar = async (d: PracticeDrillItem) => {
     if (d.isPublic) {
-      // Public Workbench drill -> clone to user's starred drills
+      // Public River Workbench drill -> clone to user's starred drills
       let cfg: Record<string, unknown> = {}
       try {
         cfg = JSON.parse(d.configJson || '{}') as Record<string, unknown>
@@ -240,7 +240,7 @@ export function PracticeDrillsView(handle: Handle<{
   const exportDrillsJson = () => {
     const payload = JSON.stringify(
       {
-        version: 'workbench-drills-v1',
+        version: 'rwb-drills-v1',
         exportedAt: new Date().toISOString(),
         drills: drills.map((d) => ({
           name: d.name,
@@ -263,7 +263,7 @@ export function PracticeDrillsView(handle: Handle<{
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = 'workbench-practice-drills.json'
+    a.download = 'rwb-practice-drills.json'
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 500)
     statusMsg = `已导出 ${drills.length} 条练习预设 JSON`
@@ -359,12 +359,10 @@ export function PracticeDrillsView(handle: Handle<{
               导出 JSON
             </button>
             <a
-              href=""
-              target="_blank"
-              rel="noopener noreferrer"
+              href="/practice/guide"
               class="rw-btn rw-btn-md rw-btn-secondary"
             >
-              帮助指南 ↗
+              帮助指南 →
             </a>
           </div>
         </div>
@@ -378,7 +376,7 @@ export function PracticeDrillsView(handle: Handle<{
                   [
                     ['all', '全部预设'],
                     ['my', '我的练习预设'],
-                    ['public', 'Workbench练习预设'],
+                    ['public', '系统练习预设'],
                   ] as const
                 ).map(([id, label]) => (
                   <button
@@ -495,7 +493,7 @@ export function PracticeDrillsView(handle: Handle<{
                 <th>来源</th>
                 <th>格式</th>
                 <th>已练手牌</th>
-                <th>Workbench 得分%</th>
+                <th>GTO 得分%</th>
                 <th>操作</th>
               </tr>
             </thead>
@@ -538,7 +536,7 @@ export function PracticeDrillsView(handle: Handle<{
                     </td>
                     <td>
                       <span class="rw-badge-new" style={d.isPublic ? undefined : { borderColor: '#23b5ef', color: '#23b5ef' }}>
-                        {d.isPublic ? 'Workbench' : '我的'}
+                        {d.isPublic ? '预设' : '我的'}
                       </span>
                     </td>
                     <td>{d.format}</td>

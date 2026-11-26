@@ -1,6 +1,7 @@
 /**
  * River Workbench Global & Page-Scoped Hotkeys Engine.
- * Dispatches `workbench:hotkey` events, syncs Focus Mode (`b`/`f`), and persists to `/accounts/settings/`.
+ * Categories: Global, Study, Range Builder, Hand Replayer, Practice.
+ * Dispatches `rwb:hotkey` events, syncs Focus Mode (`b`/`f`), and persists to `/accounts/settings/`.
  */
 import { routes } from '../../routes.ts'
 import { applyReplayArrowKeys } from './settings-hotkeys.ts'
@@ -54,10 +55,10 @@ export interface HotkeyCatalogItem {
   defaultKey: string
 }
 
-export const HOTKEYS_STORAGE_KEY = 'workbench:hotkeys-prefs'
-export const HOTKEYS_CHANGE_EVENT = 'workbench:hotkeys-change'
-export const HOTKEY_TRIGGER_EVENT = 'workbench:hotkey'
-export const FOCUS_MODE_EVENT = 'workbench:focus-mode'
+export const HOTKEYS_STORAGE_KEY = 'rwb:hotkeys-prefs'
+export const HOTKEYS_CHANGE_EVENT = 'rwb:hotkeys-change'
+export const HOTKEY_TRIGGER_EVENT = 'rwb:hotkey'
+export const FOCUS_MODE_EVENT = 'rwb:focus-mode'
 
 export function createDefaultHotkeysPrefs(): HotkeysPrefs {
   return {

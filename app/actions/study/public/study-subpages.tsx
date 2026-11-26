@@ -133,7 +133,7 @@ export function StudyPlansDashboardView(handle: Handle) {
           </div>
           <h1 class="font-heading text-[24px] font-bold text-text-primary">学习计划 · Study Plans</h1>
           <p class="mt-1 text-[13px] text-text-secondary">
-            学习计划提供了一套结构化的课程、精选内容和训练练习，帮助你成为真正的 River Workbench！
+            学习计划提供了一套结构化的课程、精选内容和训练练习，帮助你构建完整的 GTO 决策体系！
           </p>
         </div>
         <a href={routes.solutions.index.href()} class="rw-btn rw-btn-md rw-btn-outline">

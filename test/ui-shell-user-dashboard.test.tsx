@@ -291,7 +291,7 @@ describe('Appearance, Hotkeys & i18n Engines', () => {
     }
   })
 
-  test('i18n supports all 18 River Workbench languages with Experimental badges and live setLocale()', async () => {
+  test('i18n supports all 18 workbench languages with Experimental badges and live setLocale()', async () => {
     expect(SUPPORTED_LANGUAGES.length).toBe(18)
     expect(SUPPORTED_LANGUAGES.filter((l) => l.experimental).length).toBeGreaterThan(0)
     expect(DICTIONARIES.zh['dash.practiceStats']).toBe('练习模式数据')
@@ -335,6 +335,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
 
     const html = await renderHtml(<DashboardView />)
     expect(html).toContain('id="dashboard"')
+    expect(html).toContain('River Workbench 实战指南')
     expect(html).toContain('练习模式数据')
     expect(html).toContain('分析数据')
     expect(html).toContain('data-tst="dashboard-settings-dialog"')
@@ -413,7 +414,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
         new Request('http://127.0.0.1/auth/register/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email: 'shelltest@workbench.local', displayName: 'ShellTester', password: 'password123' }),
+          body: JSON.stringify({ email: 'shelltest@rwb.local', displayName: 'ShellTester', password: 'password123' }),
         }),
       )
       expect(regRes.status).toBe(201)
@@ -443,7 +444,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
         new Request('http://127.0.0.1/payments/redeem-code/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Cookie: setCookie },
-          body: JSON.stringify({ code: 'WorkbenchIZARD2026' }),
+          body: JSON.stringify({ code: 'RIVER2026' }),
         }),
       )
       expect(codeRes.status).toBe(200)

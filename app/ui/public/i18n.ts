@@ -1,8 +1,8 @@
 /**
  * River Workbench Internationalization (i18n) Engine.
- * Supports all 18 River Workbench languages with full zh-CN & en dictionaries,
+ * Supports 18 languages with full zh-CN & en dictionaries,
  * localized navigation/settings bundles, `/accounts/settings/` persistence,
- * and `workbench:lang-change` event broadcasting.
+ * and `rwb:lang-change` event broadcasting.
  */
 import { routes } from '../../routes.ts'
 
@@ -54,8 +54,8 @@ export const SUPPORTED_LANGUAGES: ReadonlyArray<LanguageOption> = [
   { code: 'cs', name: 'Czech', native: 'Čeština', experimental: true },
 ]
 
-export const LOCALE_STORAGE_KEY = 'workbench:locale'
-export const LANG_CHANGE_EVENT = 'workbench:lang-change'
+export const LOCALE_STORAGE_KEY = 'rwb:locale'
+export const LANG_CHANGE_EVENT = 'rwb:lang-change'
 
 const zhDict = {
   // Topbar & Navigation
@@ -132,7 +132,7 @@ const zhDict = {
   'upload.gameSettings': '游戏设置',
   'upload.change': '更改',
   'upload.submit': '解析并导入手牌',
-  'upgrade.title': 'River Workbench 订阅版本对比',
+  'upgrade.title': 'River Workbench 版本方案对比',
   'upgrade.redeemCode': '兑换优惠码 / 礼品码',
   'upgrade.redeemBtn': '立即兑换',
   // Dashboard
@@ -143,7 +143,6 @@ const zhDict = {
   'dash.hands': '手牌',
   'dash.actions': '行动',
   'dash.mistakes': '错误',
-  'dash.workbenchScore': 'Workbench分数',
   'dash.gtoScore': 'GTO 评分',
   'dash.evLoss': 'EV 损失',
   'dash.joinUpgrade': '升级以加入',
@@ -250,7 +249,7 @@ const enDict: Record<TranslationKey, string> = {
   'upload.gameSettings': 'Game settings',
   'upload.change': 'Change',
   'upload.submit': 'Parse & Upload Hands',
-  'upgrade.title': 'River Workbench Subscription Tiers',
+  'upgrade.title': 'River Workbench Tiers',
   'upgrade.redeemCode': 'Redeem Promo / Gift Code',
   'upgrade.redeemBtn': 'Redeem Code',
   'dash.title': 'Dashboard',
@@ -260,7 +259,6 @@ const enDict: Record<TranslationKey, string> = {
   'dash.hands': 'Hands',
   'dash.actions': 'Actions',
   'dash.mistakes': 'Mistakes',
-  'dash.workbenchScore': 'EV Score',
   'dash.gtoScore': 'GTO Score',
   'dash.evLoss': 'EV Loss',
   'dash.joinUpgrade': 'Upgrade to join',

@@ -404,7 +404,7 @@ export function PracticeTrainerView(handle: Handle<{
         })
         await refreshOverallTotals()
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('workbench:practice-updated', { detail: { sessionId: sid } }))
+          window.dispatchEvent(new CustomEvent('rwb:practice-updated', { detail: { sessionId: sid } }))
         }
         if (!handle.signal.aborted) void handle.update()
       } catch (err) {
@@ -713,9 +713,9 @@ export function PracticeTrainerView(handle: Handle<{
         }
         await Promise.all([refreshOverallTotals(), refreshDrills()])
         if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('workbench:practice-updated', { detail: { sessionId: activeSessionId } }))
+          window.dispatchEvent(new CustomEvent('rwb:practice-updated', { detail: { sessionId: activeSessionId } }))
         }
-        statusBanner = `已保存本次训练 Session（${n} 手，平均 Workbench 分数 ${avgScore}%）`
+        statusBanner = `已保存本次训练 Session（${n} 手，平均 GTO 分数 ${avgScore}%）`
       }
       trainerLive = false
       sessionEpoch++
@@ -968,14 +968,14 @@ export function PracticeTrainerView(handle: Handle<{
                 void handle.update()
               })}
             >
-              Workbench练习预设
+              系统练习预设
             </button>
           </div>
 
           <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-1.5 pr-0.5">
             {drillsShown.length === 0 ? (
               <div class="rounded-lg border border-dashed border-white/10 p-3 text-center text-[11px] text-text-secondary">
-                {drillTab === 'my' ? '暂无自定义预设，可在下方创建或从 Workbench 克隆。' : '正在加载 Workbench 推荐预设…'}
+                {drillTab === 'my' ? '暂无自定义预设，可在下方创建或从系统预设克隆。' : '正在加载系统推荐预设…'}
               </div>
             ) : (
               drillsShown.map((d) => (
@@ -1431,7 +1431,7 @@ export function PracticeTrainerView(handle: Handle<{
                             <div class="flex items-center gap-2">
                               <GradeBadgeIcon grade={decision.grade} />
                               <strong style={{ color: GRADE_META[decision.grade].textHex }}>{decision.gradeLabel}</strong>
-                              <span>Workbench {decision.gtoScore}%</span>
+                              <span>GTO {decision.gtoScore}%</span>
                               <span class="text-text-secondary">
                                 EV 损失 {decision.evLossBb.toFixed(2)} bb ({decision.evLossPotPct.toFixed(1)}%)
                               </span>
@@ -1737,7 +1737,7 @@ export function PracticeTrainerView(handle: Handle<{
                     ) : null}
                   </div>
                   <div class="flex justify-between">
-                    <span class="text-text-secondary">Workbench 分数</span>
+                    <span class="text-text-secondary">GTO 分数</span>
                     <strong class="text-primary-main">{sessionAvgScore}%</strong>
                   </div>
                   <div class="flex justify-between">
@@ -1781,7 +1781,7 @@ export function PracticeTrainerView(handle: Handle<{
                     <strong data-tst="trainer-overall-hands">{overallTotals?.handsCount ?? 0}</strong>
                   </div>
                   <div class="flex justify-between">
-                    <span class="text-text-secondary">历史 Workbench 均分</span>
+                    <span class="text-text-secondary">历史 GTO 均分</span>
                     <strong class="text-primary-main">{overallTotals ? `${overallTotals.gtoScoreAvg}%` : '0%'}</strong>
                   </div>
                   <div class="flex justify-between">
@@ -1809,12 +1809,10 @@ export function PracticeTrainerView(handle: Handle<{
               </strong>
             </div>
             <a
-              href=""
-              target="_blank"
-              rel="noopener noreferrer"
+              href="/tools"
               class="text-[11px] text-primary-main hover:underline"
             >
-              了解更多关于底池赔率 ↗
+              前往 Equity &amp; ICM 计算器 →
             </a>
           </div>
         </aside>
@@ -1869,7 +1867,7 @@ export function PracticeTrainerView(handle: Handle<{
                 <strong>{sessionTotal}</strong>
               </div>
               <div>
-                <div class="text-text-secondary text-[11px]">Workbench 得分</div>
+                <div class="text-text-secondary text-[11px]">GTO 得分</div>
                 <strong class="text-primary-main">{sessionAvgScore}%</strong>
               </div>
               <div>

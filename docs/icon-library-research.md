@@ -50,7 +50,7 @@ Previously, `public/svg/icons.svg` bundled 46+ symbols into one monolithic SVG s
 2. **Browser-Visible Standalone Rendering + `currentColor` Masking**:
    - Every icon `.svg` under `public/svg/` replaces `currentColor` with `#1f2937` (preserving `fill="none"` / `stroke="none"` on the invisible `0 0 24 24` bounding path) and contains zero `<defs><symbol>` wrappers. Opening any `/svg/icon-*.svg`, `/svg/suit-*.svg`, or `/svg/grade-*.svg` directly in a browser tab displays a crisp dark `#1f2937` glyph on the default white tab background.
    - In the dark workbench UI, `<WorkbenchIcon>`, `<GradeBadgeIcon>`, and `<CardMini>` render `<span aria-hidden="true" class="rw-svg-icon ..." style={{ WebkitMaskImage: "url('/svg/...')", maskImage: "url('/svg/...')" }} />`. Because CSS `mask-image` samples the SVG's **alpha channel** and paints `background-color: currentColor`, every icon inherits theme tokens (`--palette-primary-main`, `--app-clr-best_move`, hover states, etc.) with zero inline `<path>` elements in `.ts`/`.tsx`.
-   - Brand wordmarks (`<RiverWordmarkSvg />`, `<RiverToolsLogoSvg />`) render via `<img src="/svg/logo-*.svg" />` with explicit `#82ded1` emblem + `#f5f5f5` wordmark outlined by a subtle `#09090c` stroke (`paint-order="stroke"`).
+   - Brand wordmarks (`<RiverWordmarkSvg />`, `<RiverToolsLogoSvg />`) render via `<img src="/svg/logo-*.svg" />` with `#82ded1` emblem + `#f5f5f5` wordmark, legible on both the dark `#09090c` header and light standalone backgrounds.
 
 ---
 
@@ -75,7 +75,7 @@ Previously, `public/svg/icons.svg` bundled 46+ symbols into one monolithic SVG s
 | `results` | `/svg/icon-results.svg` | `chart-line.svg` | Winnings & All-in EV curve |
 | `gtoReports` | `/svg/icon-gtoReports.svg` | `report-analytics.svg` | Analyze GTO leak reports |
 | `custom` | `/svg/icon-custom.svg` | `sparkles.svg` | Custom AI solver |
-| `deals` | `/svg/icon-deals.svg` | `discount.svg` | Rakeback & Deals / Tools |
+| `deals` | `/svg/icon-deals.svg` | `discount.svg` | Calculators / Tools |
 | `upload` | `/svg/icon-upload.svg` | `upload.svg` | Upload hand history drawer |
 | `expand` | `/svg/icon-expand.svg` | `arrows-maximize.svg` | Enter focus mode |
 | `compress` | `/svg/icon-compress.svg` | `arrows-minimize.svg` | Exit focus mode |

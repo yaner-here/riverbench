@@ -77,8 +77,8 @@ export interface AppearancePresetDefinition {
   colors: Partial<CardColorPalette>
 }
 
-export const APPEARANCE_STORAGE_KEY = 'workbench:appearance-prefs'
-export const APPEARANCE_CHANGE_EVENT = 'workbench:appearance-change'
+export const APPEARANCE_STORAGE_KEY = 'rwb:appearance-prefs'
+export const APPEARANCE_CHANGE_EVENT = 'rwb:appearance-change'
 
 export const DEFAULT_APPEARANCE_COLORS: CardColorPalette = {
   call: '#398861',
@@ -114,7 +114,7 @@ export const APPEARANCE_PRESETS: ReadonlyArray<AppearancePresetDefinition> = [
   {
     id: 'default',
     name: 'Default',
-    subtitle: '经典 River Workbench 绿红蓝配色',
+    subtitle: '经典 River 绿红蓝配色',
     feltBg: '#132520',
     feltRing: '#26262a',
     colors: { ...DEFAULT_APPEARANCE_COLORS },

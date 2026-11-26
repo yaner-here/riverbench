@@ -29,10 +29,10 @@ function normalizeMultiFormatText(rawText: string): { normalizedText: string; de
     return { normalizedText: normalized, detectedSite, detectedFormat }
   }
 
-  if (/^RiverBench|^River Workbench Arena/im.test(trimmed)) {
+  if (/^RiverBench/im.test(trimmed)) {
     detectedSite = 'RiverBench'
     detectedFormat = 'Hu SnG'
-    const normalized = trimmed.replace(/^(?:RiverBench|River Workbench Arena) Hand #([\w-]+):/gim, 'PokerStars Hand #$1:')
+    const normalized = trimmed.replace(/^RiverBench Hand #([\w-]+):/gim, 'PokerStars Hand #$1:')
     return { normalizedText: normalized, detectedSite, detectedFormat }
   }
 
@@ -42,7 +42,7 @@ function normalizeMultiFormatText(rawText: string): { normalizedText: string; de
   return { normalizedText: trimmed, detectedSite, detectedFormat }
 }
 
-const RAW_BLOCK_HEADER = /^(?:PokerStars|Poker Hand|GGPoker\s+Poker Hand|WPT Global|Game Hand|RiverBench|River Workbench Arena)\b/i
+const RAW_BLOCK_HEADER = /^(?:PokerStars|Poker Hand|GGPoker\s+Poker Hand|WPT Global|Game Hand|RiverBench)\b/i
 
 function splitRawBlocksWithLines(text: string): Array<{ startLine: number; endLine: number; text: string }> {
   const clean = text.replace(/^\uFEFF/, '').trim()

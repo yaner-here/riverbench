@@ -700,7 +700,7 @@ export default createController(routes.workbenchApi, {
       try {
         const b = await readJsonBody(context.request)
         const code = String(b.code ?? '').trim().toUpperCase()
-        if (!code || code.length < 4) return json({ error: '请输入有效兑换码（如 WorkbenchIZARD2026）。' }, 400)
+        if (!code || code.length < 4) return json({ error: '请输入有效兑换码（如 RIVER2026）。' }, 400)
         const storage = context.get(StorageKey)
         const updated = storage.users.updateUser(actor.user.id, {
           subscriptionTier: 'elite',

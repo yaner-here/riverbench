@@ -1,7 +1,6 @@
 # River Workbench (Remix 3 + Bun)
 
-River Workbench is a local poker study, practice, and hand-history analysis application built with Remix and Bun.
-
+**River Workbench** is a standalone Texas Hold'em & Omaha GTO study, training, and hand-history analysis workbench built directly on **Remix 3.3.0 + TypeScript + Bun + Drizzle SQLite**, with zero external bundler, strict `'self'` CSP compliance, a precomputed GTO SQLite library, and a real-time non-blocking browser Web Worker CFR solver.
 
 ---
 
@@ -33,20 +32,19 @@ bun test
 
 - **Routes (`app/routes.ts`)**:
   - `/` (`home`) — **Dashboard** (`app/actions/public/dashboard-view.tsx`)
-  - `/play` — **RiverBench** (`app/actions/public/play-view.tsx`)
+  - `/play` — **Practice Table** (`app/actions/public/play-view.tsx`)
   - `/study`, `/study/:section` (`strategy`, `study`, `ranges`, `breakdown`, `reports`, `custom`, `plans`, `coaching`, `spot`, `guide`) — **Study Workspace** (`app/actions/study/public/study-view.tsx`)
   - `/practice`, `/practice/:section` (`play`, `trainer`, `range`, `range-builder`, `sessions`, `stats`, `drills`, `hands`, `guide`) — **Practice Workspace** (`app/actions/practice/public/practice-view.tsx`)
   - `/analyze`, `/analyze/:section` (`hands`, `results`, `stats`, `reports`, `uploads`, `guide`) — **Analyze Workspace** (`app/actions/analyze/public/analyze-view.tsx`)
   - `/user`, `/user/:section` (`account`, `subscription`, `game-settings`, `appearance`, `hotkeys`, `lang`) — **Settings & Account** (`app/actions/user/public/user-view.tsx`)
   - `/tools`, `/tools/equity`, `/tools/icm` — Progressive-enhanced **Equity & ICM Calculators** (`app/actions/tools/page.tsx`)
-  - `/api/*` — Local CFR Solver & Hand Analysis REST endpoints (`app/actions/api/controller.ts`)
+  - `/api/*` & Workbench REST APIs (`app/actions/api/controller.ts`, `app/actions/workbench-api/controller.ts`)
 - **Shared Shell & Native CSS Layers (`app/ui/public/`)**:
-  - `app/ui/public/navigation.tsx` — Exact `56px` sticky top navigation bar, `River Tools` dropdown, collapsible `Hold'em / PLO4 / PLO5 新的 / PLO` switcher, dropdown navigation and icon badges (`data-nav-icon-card`), Focus mode (`f`), Help `?` & Account menus, Upload Hand History slide-over drawer, and non-billing Upgrade preview modal.
-  - `app/ui/public/icons.tsx` — Exact River Workbench & River Tools SVG marks, suit sprite `<defs>` (`suit-s/h/d/c`), navigation Heroicons, and 5-level GTO grading badges.
-  - `app/ui/public/styles/` — Pure CSS `@layer theme, base, components, rmx, utilities` tokens (`tokens.css`), shell layout (`shell.css`), and page stylesheets (`pages.css`).
+  - `app/ui/public/navigation.tsx` — `56px` sticky top navigation bar, collapsible `Hold'em / PLO4 / PLO5 / PLO` variant switcher, mega-menu dropdowns, Focus mode (`f`), Help `?` & Account menus, Upload Hand History drawer, and Plan/Code modal.
+  - `app/ui/public/icons.tsx` — River Workbench wordmark & tools brand marks (`RiverWordmarkSvg`, `RiverToolsLogoSvg`), standalone `@tabler/icons` SVGs (`WorkbenchIcon`), suit badges (`CardMini`), and 5-level GTO grading badges (`GradeBadgeIcon`).
+  - `app/ui/public/styles/` — Native CSS `@layer theme, base, components, rmx, utilities` tokens (`tokens.css`), shell layout (`shell.css`), and page stylesheets (`pages.css`).
 - **Local Static Assets (`public/`)**:
   - Fonts (`public/fonts/`): `inter-latin.woff2`, `poppins-{500,600,700}-latin.woff2`, `caveat-600-latin.woff2`.
-  - App Icon (`public/favicon.svg`).
-
----
-
+  - Brand Marks & SVG Art (`public/svg/`, `public/svg/art/`, `public/favicon.svg`).
+- **Client & Server Solvers (`app/data/`)**:
+  - Precomputed Zstd-compressed GTO library (`data/gto-library.sqlite`), multi-user isolated workbench SQLite (`data/workbench.sqlite`), and non-blocking time-sliced Browser Web Worker CFR+ solver (`app/data/public/browser-cfr.ts`, `cfr-worker.ts`, `solver-client.ts`).

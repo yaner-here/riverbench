@@ -64,7 +64,7 @@ test('saved and shared exact action lines stay canonical and keep an empty cohor
   }
 });
 
-test('Analyze Hands workspace exposes the 1:1 River Workbench filter bar and left navigation rail',async()=>{
+test('Analyze Hands workspace exposes the River Workbench filter bar and left navigation rail',async()=>{
   const {router}=await import('../app/router.ts');
   const res=await router.fetch(new Request('http://127.0.0.1/analyze/hands'));
   expect(res.status).toBe(200);

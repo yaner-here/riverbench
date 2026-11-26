@@ -422,5 +422,5 @@ test('global upload drawer documents HH formats and real /hand-history/upload/ i
   const i18n=await Bun.file(new URL('../app/ui/public/i18n.ts',import.meta.url)).text();
   expect(i18n).toContain('拖放或粘贴您的手牌历史');
   expect(markup).toContain('routes.workbenchApi.hhUpload');
-  expect(markup).toContain('workbench:hh-uploaded');
+  expect(markup).toContain('rwb:hh-uploaded');
 });

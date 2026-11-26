@@ -74,7 +74,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
     void loadSessions(handle.signal)
     if (typeof window !== 'undefined') {
       window.addEventListener(
-        'workbench:practice-updated',
+        'rwb:practice-updated',
         () => {
           sessionHandsMap = {}
           void loadSessions(handle.signal)
@@ -207,7 +207,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                 <th>名字</th>
                 <th>格式</th>
                 <th>手牌</th>
-                <th>Workbench得分%</th>
+                <th>GTO得分%</th>
                 <th>EV损失</th>
                 <th>平均EV损失</th>
                 <th>频率差异%</th>
