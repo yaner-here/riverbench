@@ -308,7 +308,6 @@ export const StudyPage = clientEntry(
     let statusMessage = ''
 
     // Right inspector state
-    let rightTopTab: 'table' | 'overview' = 'table'
     let showOnlyChosenCombos = true
     let filterMadeCat = 'all'
     let filterDrawCat = 'all'
@@ -3046,80 +3045,27 @@ export const StudyPage = clientEntry(
 
             {/* Right Inspector Panel */}
             <aside class="flex flex-col gap-2.5 min-w-0">
-              {/* Top Inspector: Poker Table / Overview */}
-              <div class="rw-surface p-3 flex flex-col gap-2.5">
-                <div class="flex items-center justify-between">
-                  <div class="rw-toggle-group">
-                    <button
-                      type="button"
-                      data-tst="tab_poker_table"
-                      class="rw-toggle-btn"
-                      aria-pressed={rightTopTab === 'table'}
-                      mix={on('click', () => {
-                        rightTopTab = 'table'
-                        void handle.update()
-                      })}
-                    >
-                      牌桌
-                    </button>
-                    <button
-                      type="button"
-                      data-tst="tab_poker_table_tile"
-                      class="rw-toggle-btn"
-                      aria-pressed={rightTopTab === 'overview'}
-                      mix={on('click', () => {
-                        rightTopTab = 'overview'
-                        void handle.update()
-                      })}
-                    >
-                      总览
-                    </button>
-                  </div>
+              {/* Top Inspector: Live Poker Table */}
+              <div class="rw-surface p-3 flex flex-col gap-2.5" data-tst="study-poker-table-panel">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[12px] font-semibold text-text-primary">牌桌</span>
                   <span class="text-[12px] text-text-secondary">
                     {spot.actorPos} vs {spot.villainPos} · {spot.potType}
                   </span>
                 </div>
 
-                {rightTopTab === 'table' ? (
-                  <StudyPokerTable
-                    potBb={spot.potBb}
-                    boardCards={boardCardsList}
-                    seats={tableSeats}
-                    transitionKey={`${spot.street}:${spot.preflopActions}:${spot.flopActions}:${spot.turnActions}:${spot.riverActions}:${spot.historySpot}`}
-                  />
-                ) : (
-                  <div class="grid grid-cols-2 gap-2">
-                    {currentStreetStatus.closed ? (
-                      <div class="rw-surface-2 p-3 col-span-2 text-center text-[12px] text-primary-main font-semibold">
-                        {currentStreetStatus.needsNextStreetCard
-                          ? currentStreetStatus.nextStreet === 'flop'
-                            ? '翻前行动已结束 · 等待发出翻牌'
-                            : currentStreetStatus.nextStreet === 'turn'
-                              ? '翻牌圈行动已结束 · 等待发出转牌'
-                              : '转牌圈行动已结束 · 等待发出河牌'
-                          : currentStreetStatus.reason === 'fold'
-                            ? '本手已弃牌结束'
-                            : '河牌圈行动已结束 · 摊牌结算'}
-                      </div>
-                    ) : (
-                      spot.actions.map((a) => (
-                        <div key={a.code} class="rw-surface-2 p-2.5 text-center">
-                          <div class="text-[11px] text-text-secondary">{a.label}</div>
-                          <strong class="text-[16px] tabular-nums" style={{ color: colorByCode[a.code] }}>
-                            {(a.totalFreq * 100).toFixed(1)}%
-                          </strong>
-                          <div class="text-[10px] text-text-secondary tabular-nums">{a.combosCount} 组合</div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-                )}
+                <StudyPokerTable
+                  potBb={spot.potBb}
+                  boardCards={boardCardsList}
+                  seats={tableSeats}
+                  transitionKey={`${spot.street}:${spot.preflopActions}:${spot.flopActions}:${spot.turnActions}:${spot.riverActions}:${spot.historySpot}`}
+                />
               </div>
 
-              {/* Unified Bottom Inspector: Two-Column Layout (Left: Hands + Filters, Right: Summary + Blockers) */}
+              {/* Unified Bottom Inspector: Two-Column Layout (Left: Hands + Filters + Overview, Right: Summary + Blockers) */}
               <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
                 <div class="rw-inspector-grid">
-                  {/* Left Column: Hands (Exact Combos) + Filters */}
+                  {/* Left Column: Hands (Exact Combos) + Filters + Overview */}
                   <div class="rw-inspector-col">
                     {/* Section 1: Hands (Exact Combos) */}
                     <div class="flex flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
@@ -3265,6 +3211,36 @@ export const StudyPage = clientEntry(
                             </button>
                           ))}
                         </div>
+                      </div>
+                    </div>
+
+                    {/* Overview: Action Frequency Cards */}
+                    <div class="flex flex-col gap-2 text-[12px] pt-3 border-t border-white/10" data-tst="study-section-overview">
+                      <div class="text-[11px] font-semibold text-text-primary">总览</div>
+                      <div class="grid grid-cols-2 gap-1.5">
+                        {currentStreetStatus.closed ? (
+                          <div class="rw-surface-2 p-2.5 col-span-2 text-center text-[11px] text-primary-main font-semibold">
+                            {currentStreetStatus.needsNextStreetCard
+                              ? currentStreetStatus.nextStreet === 'flop'
+                                ? '翻前行动已结束 · 等待发出翻牌'
+                                : currentStreetStatus.nextStreet === 'turn'
+                                  ? '翻牌圈行动已结束 · 等待发出转牌'
+                                  : '转牌圈行动已结束 · 等待发出河牌'
+                              : currentStreetStatus.reason === 'fold'
+                                ? '本手已弃牌结束'
+                                : '河牌圈行动已结束 · 摊牌结算'}
+                          </div>
+                        ) : (
+                          spot.actions.map((a) => (
+                            <div key={a.code} class="rw-surface-2 p-2 text-center">
+                              <div class="text-[10px] text-text-secondary truncate">{a.label}</div>
+                              <strong class="text-[14px] tabular-nums" style={{ color: colorByCode[a.code] }}>
+                                {(a.totalFreq * 100).toFixed(1)}%
+                              </strong>
+                              <div class="text-[10px] text-text-secondary tabular-nums">{a.combosCount} 组合</div>
+                            </div>
+                          ))
+                        )}
                       </div>
                     </div>
                   </div>

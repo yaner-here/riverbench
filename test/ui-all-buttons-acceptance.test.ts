@@ -1117,19 +1117,23 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           await cdp.eval<string>(`document.querySelector('[data-tst="${tst}"]')?.getAttribute('aria-selected') ?? ''`),
         ).toBe('true')
       }
-      for (const tst of ['tab_poker_table_tile', 'tab_poker_table']) {
-        await cdp.clickSelector(`[data-tst="${tst}"]`)
-      }
-      // Verify all 4 inspector sections (Hands, Summary, Filters, Blockers) render together in one unified box without tabs
-      const unifiedInspector = await cdp.eval<{ hasTabs: boolean; sections: number }>(
+      // Verify Table is always visible without tabs, and Overview + 4 inspector sections render together in the two-column box
+      const unifiedInspector = await cdp.eval<{ hasTableTabs: boolean; hasBottomTabs: boolean; sections: number }>(
         `({
-          hasTabs: Boolean(document.querySelector('[data-tst="study-right-inspector"] [data-tst^="tab_"]')),
-          sections: ['study-section-hands', 'study-section-summary', 'study-section-filters', 'study-section-blockers']
-            .filter((t) => Boolean(document.querySelector('[data-tst="' + t + '"]'))).length,
+          hasTableTabs: Boolean(document.querySelector('[data-tst="tab_poker_table"], [data-tst="tab_poker_table_tile"]')),
+          hasBottomTabs: Boolean(document.querySelector('[data-tst="study-right-inspector"] [data-tst^="tab_"]')),
+          sections: [
+            'study-section-hands',
+            'study-section-filters',
+            'study-section-overview',
+            'study-section-summary',
+            'study-section-blockers',
+          ].filter((t) => Boolean(document.querySelector('[data-tst="' + t + '"]'))).length,
         })`,
       )
-      expect(unifiedInspector.hasTabs).toBe(false)
-      expect(unifiedInspector.sections).toBe(4)
+      expect(unifiedInspector.hasTableTabs).toBe(false)
+      expect(unifiedInspector.hasBottomTabs).toBe(false)
+      expect(unifiedInspector.sections).toBe(5)
       await cdp.clickSelector('[data-tst="gmf_selector_opener"]')
       expect(
         await cdp.eval<boolean>(
