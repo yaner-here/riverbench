@@ -126,3 +126,159 @@ Total pot $0 | Rake $0
   expect(partial.hands[0].board).toEqual(['8h','9h','2c']);
   expect(partial.hands[0].warnings).toHaveLength(2);
 });
+
+test('multi-format importer fixes per-street invested, GGPoker Player actions, block alignment, button positions, and M7 metrics', async () => {
+  const { importMultiFormatHands } = await import('../app/data/hand-history-importer.ts');
+  const mockGto = {
+    getSpotSolution: () => ({
+      spotKey: 'mock', gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', street: 'flop',
+      board: 'AsKd7c', preflopActions: '', flopActions: '', turnActions: '', riverActions: '',
+      historySpot: 0, actorPos: 'BB', villainPos: 'BTN', potType: 'SRP', potBb: 6, stackBb: 97,
+      exactPrecomputed: true, actions: [], heroRangeCount: 0, villainRangeCount: 0,
+      avgEv: 0, avgEq: 0, avgEqr: 1,
+      matrix: { AKo: { hand: 'AKo', combos: 12, reach: 0, ev: 0, eq: 0, eqr: 1, probs: {}, actionEvs: {} } },
+      combos: [], breakdown: [], blockers: [], historyTrail: [],
+    }),
+  };
+
+  // C3 + H12 + M7: preflop raise to $3 + dead-blind $1.50 + flop raise to $10 + refund $4 -> invested = 3 + 1.5 + 10 - 4 = 10.5
+  const c3Hand = `PokerStars Hand #5001: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/22 10:00:00 ET
+Table 'Six' 6-max Seat #3 is the button
+Seat 1: Hero ($100 in chips)
+Seat 2: Villain ($100 in chips)
+Seat 3: SeatBtn ($100 in chips)
+Seat 4: SeatSb ($100 in chips)
+Seat 5: SeatBb ($100 in chips)
+Seat 6: SeatUtg ($100 in chips)
+SeatSb: posts small blind $0.50
+SeatBb: posts big blind $1.00
+Hero: posts small & big blinds $1.50
+*** HOLE CARDS ***
+Dealt to Hero [As Kd]
+SeatUtg: folds
+Hero: raises $2.00 to $3.00
+Villain: calls $3.00
+SeatBtn: folds
+SeatSb: folds
+SeatBb: folds
+*** FLOP *** [2c 7d 9h]
+Hero: bets $2.00
+Villain: raises $2.00 to $4.00
+Hero: raises $6.00 to $10.00
+Villain: folds
+Uncalled bet ($4.00) returned to Hero
+Hero collected $14.00 from pot
+*** SUMMARY ***
+Total pot $14.50 | Rake $0.50
+Board [2c 7d 9h]
+`;
+  const c3Res = importMultiFormatHands(c3Hand, mockGto);
+  expect(c3Res.hands).toHaveLength(1);
+  // Hero is Seat 1 with Seat 3 button -> offset 4 in 6-max = HJ; CO is Villain (offset 5) -> OOP
+  expect(c3Res.hands[0].heroPos).toBe('HJ');
+  expect(c3Res.hands[0].villainPos).toBe('CO');
+  expect(c3Res.hands[0].relPos).toBe('OOP');
+  // invested = 1.50 (dead-blind) + 3.00 (preflop raise) + 10.00 (flop raise) - 4.00 (refund) = 10.50; collected = 14.00 -> +3.50 BB
+  expect(c3Res.hands[0].winLossBb).toBe(3.5);
+  expect(c3Res.hands[0].heroPreflopAction).toBe('made_rfi');
+  expect(c3Res.hands[0].gtoScore).toBeGreaterThan(0);
+
+  // H11 + H12 + M7: GGPoker Player N action lines + skipped duplicate alignment + HU BTN=IP + fold before showdown + checked BB + missing hole cards
+  const ggText = `Poker Hand #TM7001: Tournament #10, Hold'em No Limit (100/200) - 2026/11/22 10:00:00
+Table 'HU' 2-max Seat #1 is the button
+Seat 1: Hero (5000 in chips)
+Seat 2: Player 1 (5000 in chips)
+Hero: posts small blind 100
+Player 1: posts big blind 200
+*** HOLE CARDS ***
+Dealt to Hero [Qh Js]
+Hero: raises 300 to 500
+Player 1: raises 1000 to 1500
+Hero: folds
+Uncalled bet (1000) returned to Player 1
+Player 1 collected 1000 from pot
+*** SUMMARY ***
+Total pot 1000 | Rake 0
+
+Poker Hand #TM7001: Tournament #10, Hold'em No Limit (100/200) - 2026/11/22 10:00:00
+Table 'HU' 2-max Seat #1 is the button
+Seat 1: Hero (5000 in chips)
+Seat 2: Player 1 (5000 in chips)
+Hero: posts small blind 100
+Player 1: posts big blind 200
+*** HOLE CARDS ***
+Dealt to Hero [Qh Js]
+Hero: folds
+*** SUMMARY ***
+Total pot 9999 | Rake 0
+
+Poker Hand #TM7002: Tournament #10, Hold'em No Limit (100/200) - 2026/11/22 10:05:00
+Table 'HU' 2-max Seat #1 is the button
+Seat 1: Player 1 (5000 in chips)
+Seat 2: Hero (5000 in chips)
+Player 1: posts small blind 100
+Hero: posts big blind 200
+*** HOLE CARDS ***
+Player 1: calls 100
+Hero: checks
+*** FLOP *** [2s 5d 9c]
+Hero: checks
+Player 1: checks
+*** SHOW DOWN ***
+Player 1: shows [Ac Kc]
+Hero: mucks
+Player 1 collected 400 from pot
+*** SUMMARY ***
+Total pot 400 | Rake 0
+`;
+  const ggRes = importMultiFormatHands(ggText, mockGto);
+  expect(ggRes.hands).toHaveLength(2);
+  expect(ggRes.hands[0].heroPos).toBe('BTN');
+  expect(ggRes.hands[0].relPos).toBe('IP');
+  expect(ggRes.hands[0].heroPreflopAction).toBe('made_rfi');
+  expect(ggRes.hands[0].wonWithSdBb).toBe(0);
+  expect(ggRes.hands[0].wonWithoutSdBb).toBe(-2.5);
+  expect(ggRes.hands[0].rawText).toContain('Total pot 1000');
+  // Second admitted hand must align with #TM7002 (pot 400 = 2 BB), NOT the skipped duplicate #TM7001 (pot 9999)!
+  expect(ggRes.hands[1].potBb).toBe(2);
+  expect(ggRes.hands[1].heroPos).toBe('BB');
+  expect(ggRes.hands[1].relPos).toBe('OOP');
+  expect(ggRes.hands[1].heroPreflopAction).toBe('checked_bb');
+  expect(ggRes.hands[1].handClass).toBe('');
+  expect(ggRes.hands[1].wonWithSdBb).toBe(-1);
+
+  // H11: River Workbench Arena multi-hand split
+  const arenaText = `River Workbench Arena Hand #801: Hold'em No Limit ($0.50/$1.00) - 2026/11/22 11:00:00
+Table 'Arena' 2-max Seat #1 is the button
+Seat 1: Hero ($100 in chips)
+Seat 2: Villain ($100 in chips)
+Hero: posts small blind $0.50
+Villain: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [As Ad]
+Hero: raises $1.50 to $2.50
+Villain: folds
+Uncalled bet ($1.50) returned to Hero
+Hero collected $2.00 from pot
+*** SUMMARY ***
+Total pot $2.00 | Rake $0
+
+River Workbench Arena Hand #802: Hold'em No Limit ($0.50/$1.00) - 2026/11/22 11:01:00
+Table 'Arena' 2-max Seat #1 is the button
+Seat 1: Villain ($100 in chips)
+Seat 2: Hero ($100 in chips)
+Villain: posts small blind $0.50
+Hero: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Ks Kd]
+Villain: folds
+Uncalled bet ($0.50) returned to Hero
+Hero collected $1.00 from pot
+*** SUMMARY ***
+Total pot $1.00 | Rake $0
+`;
+  const arenaRes = importMultiFormatHands(arenaText, mockGto);
+  expect(arenaRes.hands).toHaveLength(2);
+  expect(arenaRes.hands[0].rawText).toContain('#801');
+  expect(arenaRes.hands[1].rawText).toContain('#802');
+});

@@ -4,10 +4,17 @@ test('169 classes and 1326 combos; remove blockers, override and remove weights'
   expect(new Set(grid).size).toBe(169);
   expect(parseRange('*').length).toBe(1326);
   expect(parseRange('77+').length).toBe(48);
+  expect(parseRange('AQs+').length).toBe(8);
+  expect(parseRange('KTs+').length).toBe(12);
+  expect(parseRange('AQo+').length).toBe(24);
+  expect(parseRange('J9o+:0.5')).toHaveLength(24);
+  expect(parseRange('J9o+:0.5').every(x=>x.w===0.5)).toBe(true);
   expect(parseRange('AKs AKo',cards('As')).length).toBe(12);
   expect(parseRange('QQ QQ:0.5 QsQc:0').every(x=>x.w===0.5)).toBe(true);
   expect(parseRange('QQ QQ:0.5 QsQc:0').length).toBe(5);
   expect(()=>parseRange('foo')).toThrow();
+  expect(()=>parseRange('QAs+')).toThrow();
+  expect(()=>parseRange('AAs+')).toThrow();
   expect(()=>parseRange('AKs:1.01')).toThrow();
 });
 test('score orders every category and wheel below six-high',()=>{

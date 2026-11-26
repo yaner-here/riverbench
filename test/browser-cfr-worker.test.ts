@@ -39,14 +39,123 @@ describe('Browser real-time CFR Web Worker solver', () => {
     expect(locked.matrix.AA.locked).toBe(true)
     expect(locked.matrix.AA.probs.B125).toBeCloseTo(1, 3)
 
-    // Test Range Builder grading
+    // Test Range Builder grading (M10: scores only active GTO or user-painted cells, not empty 0-weight cells)
     const userGrid: Record<string, Record<string, number>> = {
       AA: { ...base.matrix.AA.probs },
       KK: { ...base.matrix.KK.probs },
     }
     const grade = gradeRangeBuilderGrid(userGrid, base.matrix, 'medium')
-    expect(grade.gradedCells).toBe(169)
-    expect(grade.accuracyPct).toBeGreaterThanOrEqual(85)
+    expect(grade.gradedCells).toBe(8)
+    expect(grade.accuracyPct).toBeLessThan(85)
+
+    // M11: reach normalizes by actual combo count (pairs=6, suited=4, offsuit=12)
+    const fullReach = solveCustomSpotInBrowser({
+      board: '',
+      pot: 6,
+      stack: 100,
+      oopRange: 'AA,AKs,AQo',
+      ipRange: '',
+      iterations: 40,
+      actor: 'OOP',
+    })
+    expect(fullReach.matrix.AA.reach).toBe(1)
+    expect(fullReach.matrix.AKs.reach).toBe(1)
+    expect(fullReach.matrix.AQo.reach).toBe(1)
+  })
+
+  test('enforces facing raise sizing/min-raise/allin dedup (H10), flop combo parity (H9), hand classification (M9), and Range Builder denominator (M10)', () => {
+    // H10: uses raiseSizes, enforces min-raise (facing * 2), clamps to stack, deduplicates RAI
+    const facing = solveCustomSpotInBrowser({
+      board: 'As Kd 7c',
+      pot: 6,
+      stack: 15,
+      oopRange: 'AA,KK,QQ',
+      ipRange: 'AA,KK,QQ',
+      betSizes: [33, 75],
+      raiseSizes: [33, 200],
+      facingBetBb: 6,
+      iterations: 60,
+      actor: 'OOP',
+    })
+    expect(facing.actions.map((a) => a.code)).toEqual(['F', 'C', 'R12', 'RAI'])
+    expect(facing.actions[3]).toMatchObject({ code: 'RAI', kind: 'allin', sizeBb: 15 })
+
+    const shortAllin = solveCustomSpotInBrowser({
+      board: 'As Kd 7c',
+      pot: 6,
+      stack: 12,
+      oopRange: 'AA,KK',
+      ipRange: 'AA,KK',
+      raiseSizes: [50, 150],
+      facingBetBb: 6,
+      iterations: 40,
+      actor: 'OOP',
+    })
+    expect(shortAllin.actions.filter((a) => a.kind === 'allin')).toHaveLength(1)
+    expect(shortAllin.actions.map((a) => a.code)).toEqual(['F', 'C', 'RAI'])
+
+    // H9: odd-indexed suited villain combos are not skipped in flop Monte Carlo equity
+    const mcFlop = solveCustomSpotInBrowser({
+      board: '2h 7h 9d',
+      pot: 10,
+      stack: 90,
+      oopRange: 'QcQs',
+      ipRange: 'AhKh',
+      iterations: 40,
+      runoutsSample: 24,
+      actor: 'OOP',
+    })
+    // AhKh has flush draw + 2 overcards vs QQ -> QQ equity is clearly below 0.65 (not defaulted 0.5)
+    expect(mcFlop.combos[0]!.eq).toBeGreaterThan(0.51)
+    expect(mcFlop.combos[0]!.eq).toBeLessThan(0.65)
+
+    // M9: straight (including wheel), double-trips full house, and strict 2-overcard draw detection
+    const straightCheck = solveCustomSpotInBrowser({
+      board: '3c 4h 5s',
+      pot: 10,
+      stack: 90,
+      oopRange: 'As2d',
+      ipRange: '77',
+      iterations: 40,
+      actor: 'OOP',
+    })
+    expect(straightCheck.combos.find((c) => c.combo === 'As2d')?.handCategory).toBe('顺子')
+
+    const overcardCheck = solveCustomSpotInBrowser({
+      board: 'Qs 8d 3c',
+      pot: 10,
+      stack: 90,
+      oopRange: 'Ac4d,AcKd',
+      ipRange: '77',
+      iterations: 40,
+      actor: 'OOP',
+    })
+    expect(overcardCheck.combos.find((c) => c.combo === 'Ac4d')?.drawCategory).toBe('无听牌')
+    expect(overcardCheck.combos.find((c) => c.combo === 'AcKd')?.drawCategory).toBe('两张高牌')
+
+    const doubleTrips = solveCustomSpotInBrowser({
+      board: '3h 9s 9d 9c 2h',
+      pot: 10,
+      stack: 90,
+      oopRange: '3s3d',
+      ipRange: 'AA',
+      iterations: 40,
+      actor: 'OOP',
+    })
+    expect(doubleTrips.combos[0]?.handCategory).toBe('葫芦/四条')
+
+    // M10: 20 wrong painted cells out of 20 active GTO cells must score 0%, not ~88%
+    const activeHands = Object.keys(facing.matrix).slice(0, 20)
+    const mockMatrix = Object.fromEntries(
+      Object.keys(facing.matrix).map((hc) => [
+        hc,
+        activeHands.includes(hc) ? { probs: { F: 0, C: 0, R12: 1 } } : { probs: { F: 0, C: 0, R12: 0 } },
+      ]),
+    )
+    const wrongUser = Object.fromEntries(activeHands.map((hc) => [hc, { F: 1, C: 0, R12: 0 }]))
+    const m10 = gradeRangeBuilderGrid(wrongUser, mockMatrix, 'medium')
+    expect(m10.gradedCells).toBe(20)
+    expect(m10.accuracyPct).toBe(0)
   })
 
   test('serves cfr-worker.ts and solver-client.ts cleanly under Remix asset boundary', async () => {
