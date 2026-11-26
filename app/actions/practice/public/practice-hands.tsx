@@ -553,15 +553,22 @@ export function PracticeHandsView(handle: Handle<{
                       return <div class="text-text-secondary">未记录逐手行动明细</div>
                     }
                     return parsed.map((step, i) => (
-                      <div key={i} class="flex items-center justify-between rounded bg-paper-elevation2 px-3 py-1.5">
-                        <span>
+                      <div
+                        key={i}
+                        class="grid grid-cols-[120px_minmax(0,1fr)_auto] items-center gap-3 rounded bg-paper-elevation2 px-3 py-1.5"
+                      >
+                        <span class="truncate">
                           <strong class={step.isHero ? 'text-primary-main' : 'text-text-primary'}>
                             {step.actor ?? (step.isHero ? selectedHand!.heroPos : 'Villain')}
                           </strong>{' '}
                           <span class="text-text-secondary">({step.street ?? 'spot'})</span>
                         </span>
-                        <span class="font-medium">{step.label ?? step.code}</span>
-                        {step.potBb ? <span class="text-text-secondary">底池 {step.potBb} bb</span> : null}
+                        <span class="font-medium text-left">{step.label ?? step.code}</span>
+                        {step.potBb ? (
+                          <span class="text-text-secondary text-right tabular-nums">底池 {step.potBb} bb</span>
+                        ) : (
+                          <span />
+                        )}
                       </div>
                     ))
                   })()}

@@ -868,6 +868,9 @@
   .grid-cols-\[1fr_auto\] {
     grid-template-columns: 1fr auto;
   }
+  .grid-cols-\[120px_minmax\(0\,1fr\)_auto\] {
+    grid-template-columns: 120px minmax(0,1fr) auto;
+  }
   .flex-col {
     flex-direction: column;
   }
