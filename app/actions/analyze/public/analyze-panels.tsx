@@ -43,6 +43,7 @@ export interface HandsTableViewProps {
   page: number
   pageSize: number
   savingNote: boolean
+  summaryTotals?: { avgEvLossBb: number; netWonBb: number } | null
   onSort: (key: SortKey) => void
   onToggleDensity: () => void
   onToggleColumn: (key: string) => void
@@ -94,6 +95,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
       page,
       pageSize,
       savingNote,
+      summaryTotals,
       onSort,
       onToggleDensity,
       onToggleColumn,
@@ -110,10 +112,14 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
       .map((k) => columns.find((c) => c.key === k) ?? DEFAULT_COLUMNS.find((c) => c.key === k))
       .filter((c): c is HandColumnDef => Boolean(c))
 
-    const avgEvLoss = rows.length
-      ? (rows.reduce((s, r) => s + r.evLossBb, 0) / rows.length).toFixed(2)
-      : '0.00'
-    const netBb = rows.reduce((s, r) => s + r.winLossBb, 0).toFixed(2)
+    const avgEvLoss = summaryTotals
+      ? summaryTotals.avgEvLossBb.toFixed(2)
+      : rows.length
+        ? (rows.reduce((s, r) => s + r.evLossBb, 0) / rows.length).toFixed(2)
+        : '0.00'
+    const netBb = summaryTotals
+      ? summaryTotals.netWonBb.toFixed(2)
+      : rows.reduce((s, r) => s + r.winLossBb, 0).toFixed(2)
     const totalPages = Math.max(1, Math.ceil(total / pageSize))
     const cellPad = density === 'compact' ? 'px-2.5 py-1.5 text-[11px]' : 'px-3 py-2.5 text-[12px]'
 
@@ -1744,6 +1750,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
                   if (ok) {
                     pasteText = ''
                     pasteDialog?.close()
+                    void handle.update()
                   }
                 })}
               >

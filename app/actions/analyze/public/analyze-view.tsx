@@ -1,4 +1,4 @@
-import { clientEntry, on, ref } from 'remix/component'
+import { clientEntry, on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { routes } from '../../../routes.ts'
@@ -17,7 +17,10 @@ import {
   DEMO_BATCHES,
   applyClientRangeRefinements,
   buildApiFilterPayload,
+  computeResultsFromHands,
+  computeStatsFromHands,
   createDefaultFilterState,
+  hasClientRefinements,
   type AnalysisBatchRow,
   type AnalyzeFilterState,
   type AnalyzeSection,
@@ -80,8 +83,13 @@ function parseReportParamsFromPath(pathname: string): {
   const parts = pathname.split('/').filter(Boolean)
   // /analyze/reports/:group/:street/:stat
   if (parts[0] === 'analyze' && parts[1] === 'reports') {
+    const rawStreet = parts[3]
+    const street =
+      rawStreet === 'all' || rawStreet === 'preflop' || rawStreet === 'flop' || rawStreet === 'turn' || rawStreet === 'river'
+        ? rawStreet
+        : undefined
     const stat = parts[4]
-    return { statKey: stat || 'VPIP' }
+    return { street, statKey: stat || 'VPIP' }
   }
   return {}
 }
@@ -91,7 +99,6 @@ export const AnalyzePage = clientEntry(
   function AnalyzePage(handle: Handle<{ active?: boolean; subpage?: string }>) {
     let sectionOverride: AnalyzeSection | null = null
     let lastPropSubpage: string | undefined
-    let rootEl: HTMLElement | undefined
 
     let filters: AnalyzeFilterState = createDefaultFilterState()
     let openPopover: FilterPopoverId | null = null
@@ -108,7 +115,14 @@ export const AnalyzePage = clientEntry(
 
     let handsRows: HandHistoryRow[] = []
     let handsTotal = 0
+    let handsSummaryTotals: { avgEvLossBb: number; netWonBb: number } | null = null
     let loadingHands = false
+    let handsSeq = 0
+    let resultsSeq = 0
+    let statsSeq = 0
+    let uploadsSeq = 0
+    let reportsSeq = 0
+    let skipNextUploadEvent = false
 
     let resultsData: HandResultsData | null = null
     let loadingResults = false
@@ -210,69 +224,151 @@ export const AnalyzePage = clientEntry(
     }
 
     const loadHands = async () => {
+      const seq = ++handsSeq
       loadingHands = true
       void handle.update()
       try {
+        const clientRefined = hasClientRefinements(filters)
         const body = buildApiFilterPayload(filters, {
           sortBy,
           sortDir,
-          limit: PAGE_SIZE,
-          offset: (page - 1) * PAGE_SIZE,
+          limit: clientRefined ? 1000 : PAGE_SIZE,
+          offset: clientRefined ? 0 : (page - 1) * PAGE_SIZE,
         })
         const res = await fetchJson<{ rows: HandHistoryRow[]; total: number }>(routes.workbenchApi.hhHandsQuery.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         })
-        const refined = applyClientRangeRefinements(res.rows ?? [], filters)
-        handsRows = refined
-        handsTotal = refined.length === (res.rows?.length ?? 0) ? (res.total ?? refined.length) : refined.length
+        if (seq !== handsSeq || handle.signal.aborted) return
+        if (clientRefined) {
+          const refined = applyClientRangeRefinements(res.rows ?? [], filters)
+          const totalPages = Math.max(1, Math.ceil(refined.length / PAGE_SIZE))
+          if (page > totalPages) page = totalPages
+          const start = (page - 1) * PAGE_SIZE
+          handsRows = refined.slice(start, start + PAGE_SIZE)
+          handsTotal = refined.length
+          handsSummaryTotals = refined.length
+            ? {
+                avgEvLossBb: refined.reduce((s, r) => s + r.evLossBb, 0) / refined.length,
+                netWonBb: refined.reduce((s, r) => s + r.winLossBb, 0),
+              }
+            : { avgEvLossBb: 0, netWonBb: 0 }
+        } else {
+          handsRows = res.rows ?? []
+          handsTotal = res.total ?? handsRows.length
+          if (handsRows.length >= handsTotal) {
+            handsSummaryTotals = handsRows.length
+              ? {
+                  avgEvLossBb: handsRows.reduce((s, r) => s + r.evLossBb, 0) / handsRows.length,
+                  netWonBb: handsRows.reduce((s, r) => s + r.winLossBb, 0),
+                }
+              : { avgEvLossBb: 0, netWonBb: 0 }
+          } else {
+            // Fetch summary across all matched hands when paginated beyond 1 page
+            handsSummaryTotals = null
+            void fetchJson<HandResultsData>(routes.workbenchApi.hhHandsResults.href(), {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(buildApiFilterPayload(filters)),
+            })
+              .then((sumRes) => {
+                if (seq !== handsSeq || handle.signal.aborted) return
+                const n = sumRes.handsCount || 1
+                const evAvg = sumRes.recentHands?.length
+                  ? sumRes.recentHands.reduce((s, r) => s + r.evLossBb, 0) / sumRes.recentHands.length
+                  : 0
+                handsSummaryTotals = { avgEvLossBb: evAvg, netWonBb: sumRes.netWonBb }
+                void handle.update()
+              })
+              .catch(() => {})
+          }
+        }
       } catch {
+        if (seq !== handsSeq || handle.signal.aborted) return
         handsRows = []
         handsTotal = 0
+        handsSummaryTotals = null
       } finally {
-        loadingHands = false
-        void handle.update()
+        if (seq === handsSeq && !handle.signal.aborted) {
+          loadingHands = false
+          void handle.update()
+        }
       }
     }
 
     const loadResults = async () => {
+      const seq = ++resultsSeq
       loadingResults = true
       void handle.update()
       try {
-        const body = buildApiFilterPayload(filters)
-        resultsData = await fetchJson<HandResultsData>(routes.workbenchApi.hhHandsResults.href(), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        })
+        if (hasClientRefinements(filters)) {
+          const body = buildApiFilterPayload(filters, { sortBy: 'playedAt', sortDir: 'asc', limit: 1000, offset: 0 })
+          const res = await fetchJson<{ rows: HandHistoryRow[]; total: number }>(routes.workbenchApi.hhHandsQuery.href(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+          if (seq !== resultsSeq || handle.signal.aborted) return
+          resultsData = computeResultsFromHands(applyClientRangeRefinements(res.rows ?? [], filters))
+        } else {
+          const body = buildApiFilterPayload(filters)
+          const res = await fetchJson<HandResultsData>(routes.workbenchApi.hhHandsResults.href(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+          if (seq !== resultsSeq || handle.signal.aborted) return
+          resultsData = res
+        }
       } catch {
+        if (seq !== resultsSeq || handle.signal.aborted) return
         resultsData = null
       } finally {
-        loadingResults = false
-        void handle.update()
+        if (seq === resultsSeq && !handle.signal.aborted) {
+          loadingResults = false
+          void handle.update()
+        }
       }
     }
 
     const loadStats = async () => {
+      const seq = ++statsSeq
       loadingStats = true
       void handle.update()
       try {
-        const body = buildApiFilterPayload(filters)
-        statsData = await fetchJson<HandStatsData>(routes.workbenchApi.hhHandStatistics.href(), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        })
+        if (hasClientRefinements(filters)) {
+          const body = buildApiFilterPayload(filters, { sortBy: 'playedAt', sortDir: 'desc', limit: 1000, offset: 0 })
+          const res = await fetchJson<{ rows: HandHistoryRow[]; total: number }>(routes.workbenchApi.hhHandsQuery.href(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+          if (seq !== statsSeq || handle.signal.aborted) return
+          statsData = computeStatsFromHands(applyClientRangeRefinements(res.rows ?? [], filters))
+        } else {
+          const body = buildApiFilterPayload(filters)
+          const res = await fetchJson<HandStatsData>(routes.workbenchApi.hhHandStatistics.href(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+          })
+          if (seq !== statsSeq || handle.signal.aborted) return
+          statsData = res
+        }
       } catch {
+        if (seq !== statsSeq || handle.signal.aborted) return
         statsData = null
       } finally {
-        loadingStats = false
-        void handle.update()
+        if (seq === statsSeq && !handle.signal.aborted) {
+          loadingStats = false
+          void handle.update()
+        }
       }
     }
 
     const loadUploadsAndQuota = async () => {
+      const seq = ++uploadsSeq
       loadingUploads = true
       void handle.update()
       try {
@@ -280,39 +376,51 @@ export const AnalyzePage = clientEntry(
           fetchJson<{ results: AnalysisBatchRow[]; quota: QuotaSummary }>(routes.workbenchApi.hhBatchesList.href()),
           fetchJson<QuotaSummary>(routes.workbenchApi.hhQuota.href()),
         ])
+        if (seq !== uploadsSeq || handle.signal.aborted) return
         batches = batchRes.results ?? []
         quota = quotaRes ?? batchRes.quota ?? null
       } catch {
+        if (seq !== uploadsSeq || handle.signal.aborted) return
         batches = []
       } finally {
-        loadingUploads = false
-        void handle.update()
+        if (seq === uploadsSeq && !handle.signal.aborted) {
+          loadingUploads = false
+          void handle.update()
+        }
       }
     }
 
     const loadReports = async () => {
+      const seq = ++reportsSeq
       loadingReports = true
       void handle.update()
       try {
+        const effectiveFormat =
+          reportFormat ||
+          (filters.formatGroup === 'CASH' ? 'Cash' : filters.formatGroup === 'TOURNAMENT' ? 'MTT' : '')
         const res = await fetchJson<{ metrics: GtoReportMetric[] }>(routes.workbenchApi.hhReports.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             variant: 'nlholdem',
-            format: reportFormat || undefined,
+            format: effectiveFormat || undefined,
             street: reportStreet,
             diff: reportDiff,
           }),
         })
+        if (seq !== reportsSeq || handle.signal.aborted) return
         reportMetrics = res.metrics ?? []
         if (reportMetrics.length > 0 && !reportMetrics.some((m) => m.statKey === reportStatKey)) {
           reportStatKey = reportMetrics[0]!.statKey
         }
       } catch {
+        if (seq !== reportsSeq || handle.signal.aborted) return
         reportMetrics = []
       } finally {
-        loadingReports = false
-        void handle.update()
+        if (seq === reportsSeq && !handle.signal.aborted) {
+          loadingReports = false
+          void handle.update()
+        }
       }
     }
 
@@ -329,11 +437,13 @@ export const AnalyzePage = clientEntry(
     const applyFiltersEverywhere = async () => {
       openPopover = null
       page = 1
+      void handle.update()
       const sec = currentSection()
       await Promise.all([
         sec === 'hands' ? loadHands() : Promise.resolve(),
         sec === 'results' ? loadResults() : Promise.resolve(),
         sec === 'stats' ? loadStats() : Promise.resolve(),
+        sec === 'reports' ? loadReports() : Promise.resolve(),
       ])
     }
 
@@ -371,6 +481,7 @@ export const AnalyzePage = clientEntry(
         }
         uploadMessage = `成功导入 ${totalAdded} 手多平台示例手牌（PokerStars / GGPoker / RiverBench）并完成 GTO 评分。`
         statusBanner = uploadMessage
+        skipNextUploadEvent = true
         window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: { count: totalAdded } }))
         await refreshCurrentAndShared()
       } catch (err) {
@@ -396,6 +507,7 @@ export const AnalyzePage = clientEntry(
           { method: 'POST', body: fd },
         )
         uploadMessage = `已上传 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}）。`
+        skipNextUploadEvent = true
         window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: { batchId: res.batch.id } }))
         await refreshCurrentAndShared()
       } catch (err) {
@@ -418,6 +530,7 @@ export const AnalyzePage = clientEntry(
           body: JSON.stringify({ text, filename, ...(source ? { source } : {}) }),
         })
         uploadMessage = `已导入 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}）。`
+        skipNextUploadEvent = true
         window.dispatchEvent(new CustomEvent('workbench:hh-uploaded', { detail: { batchId: res.batch.id } }))
         await refreshCurrentAndShared()
         return true
@@ -525,6 +638,7 @@ export const AnalyzePage = clientEntry(
       const fromPath = parseSectionFromLocation(loc.pathname)
       if (fromPath) sectionOverride = fromPath
       const repPath = parseReportParamsFromPath(loc.pathname)
+      if (repPath.street) reportStreet = repPath.street
       if (repPath.statKey) reportStatKey = repPath.statKey
 
       const sp = new URLSearchParams(loc.search)
@@ -536,6 +650,10 @@ export const AnalyzePage = clientEntry(
       void refreshCurrentAndShared()
 
       const onUploaded = () => {
+        if (skipNextUploadEvent) {
+          skipNextUploadEvent = false
+          return
+        }
         statusBanner = '检测到新导入手牌，已自动刷新 SQLite 分析视图。'
         void refreshCurrentAndShared()
       }
@@ -543,16 +661,26 @@ export const AnalyzePage = clientEntry(
         const parsed = parseSectionFromLocation(window.location.pathname)
         if (parsed) {
           sectionOverride = parsed
-          void refreshCurrentAndShared()
         }
+        const rep = parseReportParamsFromPath(window.location.pathname)
+        if (rep.street) reportStreet = rep.street
+        if (rep.statKey) reportStatKey = rep.statKey
+        const nextSp = new URLSearchParams(window.location.search)
+        const nextBatch = nextSp.get('batchId') ?? ''
+        if (nextBatch !== filters.batchId) {
+          filters = { ...filters, batchId: nextBatch }
+        }
+        void handle.update()
+        void refreshCurrentAndShared()
       }
       const onPointerDown = (e: PointerEvent) => {
-        if (e.target instanceof Node && rootEl && !rootEl.contains(e.target)) {
-          if (openPopover !== null || savedMenuOpen) {
-            openPopover = null
-            savedMenuOpen = false
-            void handle.update()
-          }
+        if (openPopover === null && !savedMenuOpen) return
+        const insidePopoverZone =
+          e.target instanceof Element && Boolean(e.target.closest('[data-analyze-popover-zone="true"]'))
+        if (!insidePopoverZone) {
+          openPopover = null
+          savedMenuOpen = false
+          void handle.update()
         }
       }
       const onKeyDown = (e: KeyboardEvent) => {
@@ -582,9 +710,6 @@ export const AnalyzePage = clientEntry(
           data-view="analyze"
           class="rw-workspace-with-rail flex flex-1 bg-background-default"
           aria-label="牌谱分析"
-          mix={ref((el) => {
-            rootEl = el
-          })}
         >
           {/* Persistent Left Icon Rail (72px) — keep exact class="rw-left-rail" */}
           <nav class="rw-left-rail" aria-label="分析功能导航">
@@ -751,6 +876,7 @@ export const AnalyzePage = clientEntry(
                 page={page}
                 pageSize={PAGE_SIZE}
                 savingNote={savingNote}
+                summaryTotals={handsSummaryTotals}
                 onSort={(key) => {
                   if (sortBy === key) {
                     sortDir = sortDir === 'desc' ? 'asc' : 'desc'
@@ -859,18 +985,15 @@ export const AnalyzePage = clientEntry(
                   if (next.diff !== undefined) reportDiff = next.diff
                   if (next.values !== undefined) reportValues = next.values
                   if (next.format !== undefined) reportFormat = next.format
-                  if (next.statKey !== undefined) {
-                    reportStatKey = next.statKey
-                    if (typeof window !== 'undefined') {
-                      const nextStreet =
-                        reportStreet === 'all' ? 'preflop' : reportStreet
-                      const nextHref = routes.analyze.reportsStat.href({
-                        group: 'general',
-                        street: nextStreet,
-                        stat: reportStatKey,
-                      })
-                      window.history.replaceState(null, '', nextHref)
-                    }
+                  if (next.statKey !== undefined) reportStatKey = next.statKey
+                  if ((next.street !== undefined || next.statKey !== undefined) && typeof window !== 'undefined') {
+                    const nextStreet = reportStreet === 'all' ? 'all' : reportStreet
+                    const nextHref = routes.analyze.reportsStat.href({
+                      group: 'general',
+                      street: nextStreet,
+                      stat: reportStatKey,
+                    })
+                    window.history.replaceState(null, '', nextHref)
                   }
                   if (
                     next.street !== undefined ||

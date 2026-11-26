@@ -26,6 +26,7 @@ export function PracticeHandsView(handle: Handle<{
   let detailDialog: HTMLDialogElement | undefined
   let lastQueryApplied = ''
   let initialized = false
+  let loadSeq = 0
 
   const syncFromSearch = (searchStr: string) => {
     const q = new URLSearchParams(searchStr.startsWith('?') ? searchStr.slice(1) : searchStr)
@@ -45,6 +46,7 @@ export function PracticeHandsView(handle: Handle<{
   }
 
   const loadHands = async (signal?: AbortSignal) => {
+    const seq = ++loadSeq
     loading = true
     void handle.update()
     try {
@@ -59,16 +61,18 @@ export function PracticeHandsView(handle: Handle<{
         limit,
         offset,
       })
-      if (signal?.aborted || handle.signal.aborted) return
+      if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       hands = res.rows
       total = res.total
       error = ''
     } catch (err) {
-      if (signal?.aborted || handle.signal.aborted) return
+      if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       error = err instanceof Error ? err.message : '加载已练习手牌失败'
     } finally {
-      loading = false
-      void handle.update()
+      if (seq === loadSeq && !signal?.aborted && !handle.signal.aborted) {
+        loading = false
+        void handle.update()
+      }
     }
   }
 
@@ -102,7 +106,8 @@ export function PracticeHandsView(handle: Handle<{
   }
 
   return () => {
-    const propQ = (handle.props.initialQuery ?? '').replace(/^\?/, '')
+    const liveSearch = typeof window !== 'undefined' ? window.location.search.replace(/^\?/, '') : ''
+    const propQ = (handle.props.initialQuery ?? '').replace(/^\?/, '') || liveSearch
     if (initialized && propQ !== lastQueryApplied) {
       lastQueryApplied = propQ
       handle.queueTask(() => {
@@ -205,7 +210,7 @@ export function PracticeHandsView(handle: Handle<{
             <option value="Cash">Cash</option>
             <option value="Mtt">MTT</option>
             <option value="Spins">Spin & Go</option>
-            <option value="HuSnG">Hu SnG</option>
+            <option value="HuSng">Hu SnG</option>
           </select>
 
           <select

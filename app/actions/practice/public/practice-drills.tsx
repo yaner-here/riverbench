@@ -17,7 +17,7 @@ const DRILL_FORMATS: Array<{ id: string; label: string }> = [
   { id: 'Cash', label: 'Cash' },
   { id: 'Mtt', label: 'Mtt' },
   { id: 'Spins', label: 'Spin & Go' },
-  { id: 'HuSnG', label: 'Hu SnG' },
+  { id: 'HuSng', label: 'Hu SnG' },
   { id: 'Straddle+Ante', label: 'Straddle+Ante' },
   { id: 'Custom', label: '自定义' },
 ]
@@ -54,8 +54,10 @@ export function PracticeDrillsView(handle: Handle<{
   let formVillainPos: 'random' | SeatPos = 'BB'
   let formStarred = false
   let importJsonText = ''
+  let loadSeq = 0
 
   const loadAll = async (signal?: AbortSignal) => {
+    const seq = ++loadSeq
     loading = true
     void handle.update()
     try {
@@ -69,17 +71,19 @@ export function PracticeDrillsView(handle: Handle<{
         apiListPracticeTags().catch(() => ({ tags: [] })),
         gameModes.length ? Promise.resolve({ results: gameModes }) : apiListGameModes().catch(() => ({ results: [] })),
       ])
-      if (signal?.aborted || handle.signal.aborted) return
+      if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       drills = drillsRes.results
       availableTags = tagsRes.tags
       gameModes = modesRes.results
       error = ''
     } catch (err) {
-      if (signal?.aborted || handle.signal.aborted) return
+      if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       error = err instanceof Error ? err.message : '加载练习预设失败'
     } finally {
-      loading = false
-      void handle.update()
+      if (seq === loadSeq && !signal?.aborted && !handle.signal.aborted) {
+        loading = false
+        void handle.update()
+      }
     }
   }
 
@@ -645,7 +649,7 @@ export function PracticeDrillsView(handle: Handle<{
                   <option value="Cash">Cash</option>
                   <option value="Mtt">Mtt</option>
                   <option value="Spins">Spins</option>
-                  <option value="HuSnG">HuSnG</option>
+                  <option value="HuSng">HuSng</option>
                   <option value="Straddle+Ante">Straddle+Ante</option>
                   <option value="Custom">Custom</option>
                 </select>

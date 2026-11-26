@@ -179,6 +179,8 @@ export const StudyPage = clientEntry(
     let appearanceVars: Record<string, string> = {}
 
     let requestSeq = 0
+    let reportsSeq = 0
+    let lastReportsKey = ''
     let initializedBrowser = false
 
     const applyAppearanceFromStorage = () => {
@@ -298,6 +300,20 @@ export const StudyPage = clientEntry(
       return { actor, facingBetBb }
     }
 
+    const deriveFacingBetFromSpot = (s: SpotSolutionModel): number => {
+      const callAct = s.actions.find((a) => a.kind === 'call')
+      if (!callAct) return 0
+      if ((callAct.sizeBb ?? 0) > 0) return Number(callAct.sizeBb)
+      const potVal = s.potBb || 14.5
+      const stackVal = s.stackBb || Number(depth) || 30
+      if (s.street === 'flop' || s.street === 'turn' || s.street === 'river') {
+        const streetActs = s.street === 'flop' ? s.flopActions : s.street === 'turn' ? s.turnActions : s.riverActions
+        const ctx = deriveOpenStreetCfrContext(streetActs, potVal, stackVal)
+        if (ctx.facingBetBb > 0) return ctx.facingBetBb
+      }
+      return Math.min(stackVal, Number((potVal * 0.33).toFixed(1)) || 2)
+    }
+
     const getActivePlayersCount = () =>
       gameModes.find((m) => m.id === gametype)?.players ?? inferPlayersCountFromGametype(gametype)
 
@@ -347,6 +363,7 @@ export const StudyPage = clientEntry(
             ...spot,
             gametype,
             depth,
+            stackBb: Number(depth) || spot.stackBb || 100,
             street: streetStatus.street,
             board,
             preflopActions,
@@ -410,12 +427,14 @@ export const StudyPage = clientEntry(
 
         if (precomputedUsable) {
           spot = normalizeSpotSolution(data.spot)
+          const derivedFacing = deriveFacingBetFromSpot(spot)
           customDraft = {
             ...customDraft,
             board: spot.board || customDraft.board,
             pot: spot.potBb || 14.5,
             stack: spot.stackBb || 30,
             actor: spot.actorPos === 'BTN' || spot.actorPos === 'CO' || spot.actorPos === 'IP' ? 'IP' : 'OOP',
+            facingBetBb: derivedFacing,
           }
           statusMessage = `预计算 GTO 库 · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
           loadingSpot = false
@@ -471,6 +490,8 @@ export const StudyPage = clientEntry(
 
     const loadAggregatedReports = async () => {
       if (typeof window === 'undefined') return
+      const seq = ++reportsSeq
+      lastReportsKey = `${gametype}|${depth}|${preflopActions}`
       reportsLoading = true
       void handle.update()
       try {
@@ -493,7 +514,10 @@ export const StudyPage = clientEntry(
         let res = await fetch(`${routes.workbenchApi.aggregatedReports.href()}?${q.toString()}`, {
           signal: handle.signal,
         })
+        if (seq !== reportsSeq || handle.signal.aborted) return
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
         let data = (await res.json()) as { rows: FlopReportItem[]; total: number }
+        if (seq !== reportsSeq || handle.signal.aborted) return
         // If current gamemode/depth has no pre-aggregated report rows, fall back to Cash 100bb canonical 85 flops
         if ((data.total ?? 0) === 0 && (gametype !== 'Cash6mGeneral_6mNL50R50' || depth !== '100')) {
           q.set('gametype', 'Cash6mGeneral_6mNL50R50')
@@ -502,16 +526,22 @@ export const StudyPage = clientEntry(
           res = await fetch(`${routes.workbenchApi.aggregatedReports.href()}?${q.toString()}`, {
             signal: handle.signal,
           })
+          if (seq !== reportsSeq || handle.signal.aborted) return
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
           data = (await res.json()) as { rows: FlopReportItem[]; total: number }
+          if (seq !== reportsSeq || handle.signal.aborted) return
         }
         reportsRows = data.rows ?? []
         reportsTotal = data.total ?? reportsRows.length
       } catch {
+        if (seq !== reportsSeq || handle.signal.aborted) return
         reportsRows = []
         reportsTotal = 0
       } finally {
-        reportsLoading = false
-        void handle.update()
+        if (seq === reportsSeq && !handle.signal.aborted) {
+          reportsLoading = false
+          void handle.update()
+        }
       }
     }
 
@@ -576,6 +606,7 @@ export const StudyPage = clientEntry(
           ...spot,
           gametype,
           depth,
+          stackBb: Number(depth) || spot.stackBb || 100,
           street: initStreetStatus.street,
           board,
           preflopActions,
@@ -603,7 +634,7 @@ export const StudyPage = clientEntry(
       }
 
       const sub = handle.props.subpage ?? ''
-      if (!sub.startsWith('plan:') && sub !== 'plans' && sub !== 'coaching' && sub !== 'spot') {
+      if (!sub.startsWith('plan:') && sub !== 'plans' && sub !== 'coaching' && sub !== 'spot' && sub !== 'plo') {
         void loadGameModesAndSaved()
         if (activeTab === 'custom' && !initStreetStatus.closed) {
           void runCfrForSpot(undefined, { reason: 'Custom AI Web Worker 初始化计算中…' })
@@ -620,13 +651,39 @@ export const StudyPage = clientEntry(
         if (!detail?.variant) return
         variant = detail.variant
         if (variant === 'plo4' || variant === 'plo5') {
+          ++requestSeq
+          loadingSpot = false
+          solvingCfr = false
           activeTab = 'plo'
           gametype = variant === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
           depth = '100'
-        } else if (activeTab === 'plo') {
+          customDraft = { ...customDraft, locks: [] }
+        } else if (activeTab === 'plo' || (handle.props.subpage ?? '') === 'plo') {
           activeTab = 'strategy'
           gametype = 'Cash6mGeneral_6mNL25R25'
           depth = '30'
+          board = DEFAULT_OFFLINE_SPOT.board
+          preflopActions = getDefaultPreflopLineForMode(gametype)
+          flopActions = ''
+          turnActions = ''
+          riverActions = ''
+          historySpot = 0
+          spot = DEFAULT_OFFLINE_SPOT
+          customDraft = {
+            ...customDraft,
+            board: DEFAULT_OFFLINE_SPOT.board,
+            pot: DEFAULT_OFFLINE_SPOT.potBb,
+            stack: DEFAULT_OFFLINE_SPOT.stackBb,
+            actor: 'OOP',
+            facingBetBb: 0,
+            locks: [],
+          }
+          if (window.location.pathname === '/solutions/plo') {
+            window.history.replaceState(null, '', '/solutions?strategy_view=strategy')
+          }
+          syncBrowserUrl('strategy')
+          void loadGameModesAndSaved()
+          void loadSpotSolution()
         }
         void handle.update()
       }
@@ -645,7 +702,12 @@ export const StudyPage = clientEntry(
     const currentSection = (): StudyTab | `plan:${string}` => {
       const sub = handle.props.subpage ?? ''
       if (sub.startsWith('plan:')) return sub as `plan:${string}`
-      if (sub === 'plans' || sub === 'coaching' || sub === 'spot' || sub === 'plo') return sub
+      if (sub === 'plans' || sub === 'coaching' || sub === 'spot') return sub
+      if (sub === 'plo') {
+        if (initializedBrowser && variant === 'nlholdem') return activeTab
+        return 'plo'
+      }
+      if (initializedBrowser && (variant === 'plo4' || variant === 'plo5') && activeTab === 'plo') return 'plo'
       if (
         !initializedBrowser &&
         (sub === 'reports' || sub === 'ranges' || sub === 'breakdown' || sub === 'custom' || sub === 'strategy')
@@ -658,7 +720,8 @@ export const StudyPage = clientEntry(
     const selectTab = (tab: StudyTab) => {
       activeTab = tab
       syncBrowserUrl(tab)
-      if (tab === 'reports' && reportsRows.length === 0) {
+      const reportsKey = `${gametype}|${depth}|${preflopActions}`
+      if (tab === 'reports' && (reportsRows.length === 0 || lastReportsKey !== reportsKey)) {
         void loadAggregatedReports()
       }
       if (tab === 'custom') {
@@ -701,11 +764,24 @@ export const StudyPage = clientEntry(
     const applyBoardDraft = () => {
       const prevBoard = board
       const prevCards = parseBoardCards(prevBoard)
+      const prevFlop = formatBoardCompact(prevCards.slice(0, 3).map((c) => c.code))
       const nextBoard = formatBoardCompact(boardDraft)
       const nextCards = parseBoardCards(nextBoard)
+      const nextFlop = formatBoardCompact(nextCards.slice(0, 3).map((c) => c.code))
+      const ensureClosedNonFold = (rawActs: string, defaultLine: string) => {
+        const an = analyzeStreetActions(rawActs)
+        if (an.closed && an.reason !== 'fold') return an.normalized
+        if (an.reason === 'fold' || an.tokens.length === 0) return defaultLine
+        const last = an.tokens[an.tokens.length - 1]!.toUpperCase()
+        return last === 'X' ? `${an.normalized}-X` : `${an.normalized}-C`
+      }
+
       board = nextBoard
-      if (nextCards.length >= 3 && !preflopActions) {
-        preflopActions = getDefaultPreflopLineForMode(gametype)
+      if (nextCards.length >= 3) {
+        const pfCheck = analyzePreflopActions(preflopActions, getActivePlayersCount(), Number(depth) || 100)
+        if (!pfCheck.readyForFlop) {
+          preflopActions = getDefaultPreflopLineForMode(gametype)
+        }
       }
       if (nextCards.length === 0) {
         preflopActions = ''
@@ -714,37 +790,61 @@ export const StudyPage = clientEntry(
         riverActions = ''
         historySpot = 0
       } else if (nextCards.length === 3) {
-        flopActions = normalizeClosedStreetActions(flopActions)
+        if (prevCards.length !== 3 || prevFlop !== nextFlop) {
+          flopActions = ''
+          historySpot = 0
+        } else {
+          flopActions = normalizeClosedStreetActions(flopActions)
+          historySpot = flopActions ? analyzeStreetActions(flopActions).tokens.length : 0
+        }
         turnActions = ''
         riverActions = ''
-        historySpot = flopActions ? analyzeStreetActions(flopActions).tokens.length : 0
       } else if (nextCards.length === 4) {
-        const normFlop = normalizeClosedStreetActions(flopActions)
-        flopActions = normFlop || 'X-B33-C'
-        if (prevCards.length !== 4 || prevBoard !== nextBoard) {
+        if (prevFlop !== nextFlop) {
+          flopActions = 'X-B33-C'
           turnActions = ''
-          historySpot = 0
         } else {
-          turnActions = normalizeClosedStreetActions(turnActions)
+          flopActions = ensureClosedNonFold(flopActions, 'X-B33-C')
+          if (prevCards.length !== 4 || prevBoard !== nextBoard) {
+            turnActions = ''
+          } else {
+            turnActions = normalizeClosedStreetActions(turnActions)
+          }
         }
         riverActions = ''
+        historySpot =
+          analyzeStreetActions(flopActions).tokens.length +
+          (turnActions ? analyzeStreetActions(turnActions).tokens.length : 0)
       } else if (nextCards.length === 5) {
-        const normFlop = normalizeClosedStreetActions(flopActions)
-        const normTurn = normalizeClosedStreetActions(turnActions)
-        flopActions = normFlop || 'X-B33-C'
-        turnActions = normTurn || 'X-B75-C'
-        if (prevCards.length !== 5 || prevBoard !== nextBoard) {
+        if (prevFlop !== nextFlop) {
+          flopActions = 'X-B33-C'
+          turnActions = 'X-B75-C'
           riverActions = ''
-          historySpot = 0
         } else {
-          riverActions = normalizeClosedStreetActions(riverActions)
+          flopActions = ensureClosedNonFold(flopActions, 'X-B33-C')
+          const prevTurnCard = prevCards[3]?.code ?? ''
+          const nextTurnCard = nextCards[3]?.code ?? ''
+          if (prevTurnCard !== nextTurnCard) {
+            turnActions = 'X-B75-C'
+          } else {
+            turnActions = ensureClosedNonFold(turnActions, 'X-B75-C')
+          }
+          if (prevCards.length !== 5 || prevBoard !== nextBoard) {
+            riverActions = ''
+          } else {
+            riverActions = normalizeClosedStreetActions(riverActions)
+          }
         }
+        historySpot =
+          analyzeStreetActions(flopActions).tokens.length +
+          analyzeStreetActions(turnActions).tokens.length +
+          (riverActions ? analyzeStreetActions(riverActions).tokens.length : 0)
       }
-      customDraft = { ...customDraft, board: nextBoard || 'Ts7h3s', actor: 'OOP', facingBetBb: 0 }
+      customDraft = { ...customDraft, board: nextBoard || 'Ts7h3s', actor: 'OOP', facingBetBb: 0, locks: [] }
       boardDialog?.close()
       syncBrowserUrl(activeTab)
       if (activeTab === 'custom' && nextCards.length >= 3) {
-        void runCfrForSpot({ board: customDraft.board, actor: 'OOP', facingBetBb: 0 })
+        void runCfrForSpot({ board: customDraft.board, actor: 'OOP', facingBetBb: 0, locks: [] })
       } else {
         void loadSpotSolution()
       }
@@ -765,11 +865,13 @@ export const StudyPage = clientEntry(
         board: nextBoard,
         actor: 'OOP',
         facingBetBb: 0,
+        locks: [],
       }
       spot = {
         ...spot,
         gametype,
         depth,
+        stackBb: Number(depth) || spot.stackBb || 100,
         street: 'flop',
         board: nextBoard,
         preflopActions,
@@ -780,7 +882,7 @@ export const StudyPage = clientEntry(
       }
       syncBrowserUrl(activeTab)
       if (activeTab === 'custom') {
-        void runCfrForSpot({ board: nextBoard, actor: 'OOP', facingBetBb: 0 })
+        void runCfrForSpot({ board: nextBoard, actor: 'OOP', facingBetBb: 0, locks: [] })
       } else {
         void loadSpotSolution()
       }
@@ -806,34 +908,39 @@ export const StudyPage = clientEntry(
         flopActions = normalizeClosedStreetActions(flopActions) || 'X-X'
         turnActions = ''
         riverActions = ''
+        historySpot = analyzeStreetActions(flopActions).tokens.length
       } else {
         flopActions = normalizeClosedStreetActions(flopActions) || 'X-B33-C'
         turnActions = normalizeClosedStreetActions(turnActions) || 'X-X'
         riverActions = ''
+        historySpot =
+          analyzeStreetActions(flopActions).tokens.length +
+          analyzeStreetActions(turnActions).tokens.length
       }
       board = nextBoard
-      historySpot = 0
       customDraft = {
         ...customDraft,
         board: nextBoard,
         actor: 'OOP',
         facingBetBb: 0,
+        locks: [],
       }
       spot = {
         ...spot,
         gametype,
         depth,
+        stackBb: Number(depth) || spot.stackBb || 100,
         street: nextCards.length === 4 ? 'turn' : 'river',
         board: nextBoard,
         preflopActions,
         flopActions,
         turnActions,
         riverActions,
-        historySpot: 0,
+        historySpot,
       }
       syncBrowserUrl(activeTab)
       if (activeTab === 'custom') {
-        void runCfrForSpot({ board: nextBoard, actor: 'OOP', facingBetBb: 0 })
+        void runCfrForSpot({ board: nextBoard, actor: 'OOP', facingBetBb: 0, locks: [] })
       } else {
         void loadSpotSolution()
       }
@@ -852,7 +959,8 @@ export const StudyPage = clientEntry(
         depth,
       })
       const popped = status.analysis.tokens.slice(0, -1).join('-')
-      const nextHist = Math.max(0, status.analysis.tokens.length - 1)
+      const poppedCount = Math.max(0, status.analysis.tokens.length - 1)
+      let nextHist = poppedCount
       const parsedCards = parseBoardCards(currentBoardStr).map((c) => c.code)
       if (status.street === 'preflop') {
         preflopActions = popped
@@ -873,16 +981,33 @@ export const StudyPage = clientEntry(
         if (parsedCards.length > 4) {
           board = formatBoardCompact(parsedCards.slice(0, 4))
         }
+        nextHist = analyzeStreetActions(flopActions).tokens.length + poppedCount
       } else if (status.street === 'river') {
         riverActions = popped
+        nextHist =
+          analyzeStreetActions(flopActions).tokens.length +
+          analyzeStreetActions(turnActions).tokens.length +
+          poppedCount
       }
       historySpot = nextHist
+      customDraft = { ...customDraft, locks: [] }
       syncBrowserUrl(activeTab)
       void loadSpotSolution()
     }
 
     const openNodelockEditor = (hand: string) => {
       lockEditHand = hand
+      if (customDraft.locks.length === 0) {
+        const derivedFacing = deriveFacingBetFromSpot(spot)
+        customDraft = {
+          ...customDraft,
+          board: spot.board || customDraft.board,
+          pot: spot.potBb || customDraft.pot,
+          stack: spot.stackBb || Number(depth) || customDraft.stack,
+          actor: spot.actorPos === 'BTN' || spot.actorPos === 'CO' || spot.actorPos === 'IP' ? 'IP' : 'OOP',
+          facingBetBb: derivedFacing,
+        }
+      }
       const cell = spot.matrix[hand]
       const init: Record<string, number> = {}
       const existing = customDraft.locks.find((l) => l.hand === hand)
@@ -1288,6 +1413,7 @@ export const StudyPage = clientEntry(
                           board = ''
                           const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
                           historySpot = Math.min(rawNextHistory, nextPf.tokens.length)
+                          customDraft = { ...customDraft, locks: [] }
                           syncBrowserUrl(activeTab)
                           void loadSpotSolution()
                         })}
@@ -1353,6 +1479,7 @@ export const StudyPage = clientEntry(
                           }
                           const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
                           historySpot = Math.min(rawNextHistory, nextAnalysis.tokens.length)
+                          customDraft = { ...customDraft, locks: [] }
                           syncBrowserUrl(activeTab)
                           void loadSpotSolution()
                         })}
@@ -1407,8 +1534,10 @@ export const StudyPage = clientEntry(
                           if (boardCardsList.length > 4) {
                             board = formatBoardCompact(boardCardsList.slice(0, 4).map((c) => c.code))
                           }
+                          const baseOffset = analyzeStreetActions(flopActions).tokens.length
                           const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
-                          historySpot = Math.min(rawNextHistory, nextAnalysis.tokens.length)
+                          historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
+                          customDraft = { ...customDraft, locks: [] }
                           syncBrowserUrl(activeTab)
                           void loadSpotSolution()
                         })}
@@ -1459,8 +1588,12 @@ export const StudyPage = clientEntry(
                         mix={on('click', () => {
                           const nextAnalysis = analyzeStreetActions(opt.picked ? step.riverActions : opt.nextActions)
                           riverActions = nextAnalysis.normalized
+                          const baseOffset =
+                            analyzeStreetActions(flopActions).tokens.length +
+                            analyzeStreetActions(turnActions).tokens.length
                           const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
-                          historySpot = Math.min(rawNextHistory, nextAnalysis.tokens.length)
+                          historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
+                          customDraft = { ...customDraft, locks: [] }
                           syncBrowserUrl(activeTab)
                           void loadSpotSolution()
                         })}
@@ -1879,6 +2012,7 @@ export const StudyPage = clientEntry(
                         class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
                         mix={on('input', (e) => {
                           customDraft = { ...customDraft, board: e.currentTarget.value }
+                          void handle.update()
                         })}
                       />
                     </label>
@@ -1891,6 +2025,7 @@ export const StudyPage = clientEntry(
                         class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
                         mix={on('input', (e) => {
                           customDraft = { ...customDraft, pot: Math.max(1, Number(e.currentTarget.value) || 14.5) }
+                          void handle.update()
                         })}
                       />
                     </label>
@@ -1903,6 +2038,7 @@ export const StudyPage = clientEntry(
                         class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
                         mix={on('input', (e) => {
                           customDraft = { ...customDraft, stack: Math.max(2, Number(e.currentTarget.value) || 23) }
+                          void handle.update()
                         })}
                       />
                     </label>
@@ -1912,6 +2048,7 @@ export const StudyPage = clientEntry(
                         class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
                         mix={on('change', (e) => {
                           customDraft = { ...customDraft, actor: e.currentTarget.value === 'IP' ? 'IP' : 'OOP' }
+                          void handle.update()
                         })}
                       >
                         <option value="OOP" selected={customDraft.actor === 'OOP'}>OOP 先手</option>
@@ -1926,6 +2063,7 @@ export const StudyPage = clientEntry(
                         class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
                         mix={on('input', (e) => {
                           betSizesText = e.currentTarget.value
+                          void handle.update()
                         })}
                       />
                     </label>
@@ -1938,6 +2076,7 @@ export const StudyPage = clientEntry(
                         class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
                         mix={on('input', (e) => {
                           customDraft = { ...customDraft, facingBetBb: Math.max(0, Number(e.currentTarget.value) || 0) }
+                          void handle.update()
                         })}
                       />
                     </label>
@@ -1952,6 +2091,7 @@ export const StudyPage = clientEntry(
                         class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
                         mix={on('input', (e) => {
                           customDraft = { ...customDraft, oopRange: e.currentTarget.value }
+                          void handle.update()
                         })}
                       />
                     </label>
@@ -1963,6 +2103,7 @@ export const StudyPage = clientEntry(
                         class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
                         mix={on('input', (e) => {
                           customDraft = { ...customDraft, ipRange: e.currentTarget.value }
+                          void handle.update()
                         })}
                       />
                     </label>
@@ -2256,6 +2397,7 @@ export const StudyPage = clientEntry(
                                     turnActions = ''
                                     riverActions = ''
                                     historySpot = 1
+                                    customDraft = { ...customDraft, locks: [] }
                                     activeTab = 'strategy'
                                     syncBrowserUrl('strategy')
                                     void loadSpotSolution()
@@ -2617,20 +2759,36 @@ export const StudyPage = clientEntry(
                     </div>
 
                     <div class="flex flex-col gap-1.5 max-h-[340px] overflow-y-auto">
-                      {(filteredCombos.length > 0 ? filteredCombos : spot.combos.slice(0, 12)).slice(0, 24).map((row) => (
-                        <div
-                          key={row.combo}
-                          class="rw-surface-2 px-2.5 py-2 grid grid-cols-[1.15fr_1fr_0.75fr_0.75fr] gap-2 items-center"
-                        >
-                          <div class="flex items-center gap-1">
-                            <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
-                            <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
+                      {(() => {
+                        const hasComboFilters = filterMadeCat !== 'all' || filterDrawCat !== 'all' || filterSuit !== 'all'
+                        const displayedCombos =
+                          filteredCombos.length > 0
+                            ? filteredCombos.slice(0, 24)
+                            : hasComboFilters
+                              ? []
+                              : spot.combos.slice(0, 12)
+                        if (displayedCombos.length === 0) {
+                          return (
+                            <div class="rw-surface-2 px-3 py-4 text-center text-[12px] text-text-secondary">
+                              没有符合筛选条件的组合
+                            </div>
+                          )
+                        }
+                        return displayedCombos.map((row) => (
+                          <div
+                            key={row.combo}
+                            class="rw-surface-2 px-2.5 py-2 grid grid-cols-[1.15fr_1fr_0.75fr_0.75fr] gap-2 items-center"
+                          >
+                            <div class="flex items-center gap-1">
+                              <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
+                              <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
+                            </div>
+                            <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
+                            <span class="text-text-secondary">EQ {(row.eq * 100).toFixed(0)}%</span>
+                            <span class="text-primary-main text-right font-semibold">EV {row.ev.toFixed(2)}</span>
                           </div>
-                          <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
-                          <span class="text-text-secondary">EQ {(row.eq * 100).toFixed(0)}%</span>
-                          <span class="text-primary-main text-right font-semibold">EV {row.ev.toFixed(2)}</span>
-                        </div>
-                      ))}
+                        ))
+                      })()}
                     </div>
                   </div>
                 ) : rightBottomTab === 'summary' ? (
@@ -3468,6 +3626,7 @@ export const StudyPage = clientEntry(
                   class="h-9 flex-1 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-[12px] text-text-primary outline-none focus:border-primary-main"
                   mix={on('input', (e) => {
                     saveSpotName = e.currentTarget.value
+                    void handle.update()
                   })}
                 />
                 <button type="button" class="rw-btn rw-btn-md rw-btn-primary" mix={on('click', () => void saveCurrentSpot())}>
@@ -3494,6 +3653,7 @@ export const StudyPage = clientEntry(
                             turnActions = normalizeClosedStreetActions(cfg.turnActions ?? '')
                             riverActions = normalizeClosedStreetActions(cfg.riverActions ?? '')
                             historySpot = Number(cfg.historySpot ?? 0)
+                            customDraft = { ...customDraft, locks: [] }
                             savedDialog?.close()
                             syncBrowserUrl(activeTab)
                             void loadSpotSolution()

@@ -79,12 +79,14 @@ export function paintRangeCell(
     if (k !== 'F') sum += Math.max(0, v)
   }
   if (sum > 1) {
-    const excess = sum - 1
+    let remainingExcess = sum - 1
     for (const k of Object.keys(prev)) {
       if (k !== actionCode && k !== 'F') {
-        const drop = Math.min(prev[k], excess)
-        prev[k] = Number((prev[k] - drop).toFixed(4))
-        if (prev[k] <= 0.001) delete prev[k]
+        if (remainingExcess <= 0) break
+        const drop = Math.min(prev[k]!, remainingExcess)
+        prev[k] = Number((prev[k]! - drop).toFixed(4))
+        remainingExcess = Number((remainingExcess - drop).toFixed(4))
+        if (prev[k]! <= 0.001) delete prev[k]
       }
     }
   }
@@ -112,11 +114,11 @@ export function mapUserGridToSpotActions(
       let val = cell[a.code]
       if (val === undefined) {
         if ((a.kind === 'raise' || a.kind === 'bet' || a.kind === 'allin') && a.code === raiseCode) {
-          val = cell.Raise ?? 0
+          val = cell.Raise ?? Object.entries(cell).find(([k]) => /^(?:R|B|AI|RAI)/i.test(k))?.[1] ?? 0
         } else if (a.kind === 'call' && a.code === callCode) {
-          val = cell.Call ?? 0
+          val = cell.Call ?? cell.C ?? 0
         } else if (a.kind === 'check' && a.code === checkCode) {
-          val = cell.Check ?? 0
+          val = cell.Check ?? cell.X ?? 0
         } else {
           val = 0
         }

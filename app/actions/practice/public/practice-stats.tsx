@@ -10,7 +10,7 @@ const FORMAT_TABS = [
   { id: 'Cash', label: 'Cash' },
   { id: 'Mtt', label: 'MTT' },
   { id: 'Spins', label: 'Spin & Go' },
-  { id: 'HuSnG', label: 'Hu SnG' },
+  { id: 'HuSng', label: 'Hu SnG' },
 ] as const
 
 export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSub, query?: string) => void }>) {
@@ -18,21 +18,25 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
   let totals: PracticeStatsOverview | null = null
   let loading = true
   let error = ''
+  let loadSeq = 0
 
   const loadTotals = async (signal?: AbortSignal) => {
+    const seq = ++loadSeq
     loading = true
     void handle.update()
     try {
       const res = await apiGetPracticeTotals(format)
-      if (signal?.aborted || handle.signal.aborted) return
+      if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       totals = res
       error = ''
     } catch (err) {
-      if (signal?.aborted || handle.signal.aborted) return
+      if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       error = err instanceof Error ? err.message : '加载统计数据失败'
     } finally {
-      loading = false
-      void handle.update()
+      if (seq === loadSeq && !signal?.aborted && !handle.signal.aborted) {
+        loading = false
+        void handle.update()
+      }
     }
   }
 
@@ -218,7 +222,7 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
               {[0, 25, 50, 75, 100].map((v) => {
                 const y = padY + (1 - v / 100) * plotH
                 return (
-                  <g key={v}>
+                  <g key={`grid-${v}`}>
                     <line x1={padX} y1={y} x2={svgW - padX} y2={y} stroke="rgba(255,255,255,0.08)" stroke-dasharray="3 3" />
                     <text x={8} y={y + 3} fill="rgba(255,255,255,0.45)" font-size="10">
                       {v}%
@@ -229,8 +233,8 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
               {points.length > 1 ? (
                 <polyline fill="none" stroke="#82ded1" stroke-width="2.5" stroke-linejoin="round" points={polylineStr} />
               ) : null}
-              {points.map((p, idx) => (
-                <circle key={idx} cx={p.x} cy={p.y} r="3.5" fill="#82ded1">
+              {points.map((p) => (
+                <circle key={`pt-${p.handIndex}`} cx={p.x} cy={p.y} r="3.5" fill="#82ded1">
                   <title>{`手 #${p.handIndex}: ${p.score}%`}</title>
                 </circle>
               ))}

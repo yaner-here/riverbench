@@ -1630,24 +1630,58 @@ export function buildActionRailNodes(
   const turnSteps: RailStep[] = []
   const riverSteps: RailStep[] = []
 
+  const postflopOrder = ['SB', 'BB', 'UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN']
+  const resolvePostflopPositions = (actor: string, villain: string): { oopPos: string; ipPos: string } => {
+    if (actor === 'OOP' || villain === 'OOP' || actor === 'IP' || villain === 'IP') {
+      if (pf.activePositions.length >= 2) {
+        const ordered = [...pf.activePositions].sort((a, b) => {
+          const ia = postflopOrder.indexOf(a)
+          const ib = postflopOrder.indexOf(b)
+          return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
+        })
+        return { oopPos: ordered[0]!, ipPos: ordered[ordered.length - 1]! }
+      }
+      return { oopPos: 'OOP', ipPos: 'IP' }
+    }
+    const idxA = postflopOrder.indexOf(actor)
+    const idxB = postflopOrder.indexOf(villain)
+    if (idxA >= 0 && idxB >= 0 && idxA !== idxB) {
+      return idxA < idxB ? { oopPos: actor, ipPos: villain } : { oopPos: villain, ipPos: actor }
+    }
+    if (pf.activePositions.length >= 2) {
+      const ordered = [...pf.activePositions].sort((a, b) => {
+        const ia = postflopOrder.indexOf(a)
+        const ib = postflopOrder.indexOf(b)
+        return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
+      })
+      return { oopPos: ordered[0]!, ipPos: ordered[ordered.length - 1]! }
+    }
+    return { oopPos: actor || 'OOP', ipPos: villain || 'IP' }
+  }
+
+  const flopAnalysis = analyzeStreetActions(spot.flopActions)
+  const turnAnalysis = analyzeStreetActions(spot.turnActions)
+
   const buildStreetRail = (
     streetName: 'flop' | 'turn' | 'river',
     actionsStr: string,
     targetList: RailStep[],
+    streetBaseOffset: number,
   ) => {
     const analysis = analyzeStreetActions(actionsStr)
     const acts = analysis.tokens
-    const oopPos = spot.actorPos === 'BB' || spot.actorPos === 'SB' || spot.actorPos === 'OOP' ? spot.actorPos : spot.villainPos
-    const ipPos = oopPos === spot.actorPos ? spot.villainPos : spot.actorPos
+    const { oopPos, ipPos } = resolvePostflopPositions(spot.actorPos, spot.villainPos)
     const isCurrentStreet = spot.street === streetName
 
     // Root decision of this street
     if (acts.length === 0) {
       if (!isCurrentStreet) return
+      const resolvedRootPos =
+        spot.actorPos === 'OOP' ? oopPos : spot.actorPos === 'IP' ? ipPos : spot.actorPos
       targetList.push({
         id: `${streetName}-0`,
         street: streetName,
-        pos: `${spot.actorPos} ${spot.actorPos === oopPos ? 'OOP' : 'IP'}`,
+        pos: `${resolvedRootPos} ${resolvedRootPos === oopPos ? 'OOP' : 'IP'}`,
         stackBb: spot.stackBb,
         potBb: spot.potBb,
         active: true,
@@ -1655,7 +1689,7 @@ export function buildActionRailNodes(
         flopActions: streetName === 'flop' ? '' : spot.flopActions,
         turnActions: streetName === 'turn' ? '' : spot.turnActions,
         riverActions: streetName === 'river' ? '' : spot.riverActions,
-        historySpot: 0,
+        historySpot: streetBaseOffset,
         options: spot.actions.map((a) => ({
           code: a.code,
           label: a.label,
@@ -1663,7 +1697,7 @@ export function buildActionRailNodes(
           freq: a.totalFreq,
           picked: false,
           nextActions: a.code,
-          nextHistorySpot: 1,
+          nextHistorySpot: streetBaseOffset + 1,
         })),
       })
       return
@@ -1684,7 +1718,7 @@ export function buildActionRailNodes(
         flopActions: streetName === 'flop' ? prefix : spot.flopActions,
         turnActions: streetName === 'turn' ? prefix : spot.turnActions,
         riverActions: streetName === 'river' ? prefix : spot.riverActions,
-        historySpot: i,
+        historySpot: streetBaseOffset + i,
         options: [
           {
             code: tok,
@@ -1692,17 +1726,24 @@ export function buildActionRailNodes(
             kind: classifyCodeKind(tok),
             picked: true,
             nextActions: prefix,
-            nextHistorySpot: i,
+            nextHistorySpot: streetBaseOffset + i,
           },
         ],
       })
     }
 
     if (isCurrentStreet && !analysis.closed) {
+      const activeIdx = acts.length
+      const activePosLabel =
+        spot.actorPos === 'OOP'
+          ? `${oopPos} OOP`
+          : spot.actorPos === 'IP'
+            ? `${ipPos} IP`
+            : `${spot.actorPos} ${spot.actorPos === oopPos ? 'OOP' : spot.actorPos === ipPos ? 'IP' : activeIdx % 2 === 0 ? 'OOP' : 'IP'}`
       targetList.push({
         id: `${streetName}-${acts.length}`,
         street: streetName,
-        pos: `${spot.actorPos}`,
+        pos: activePosLabel,
         stackBb: spot.stackBb,
         potBb: spot.potBb,
         active: true,
@@ -1710,7 +1751,7 @@ export function buildActionRailNodes(
         flopActions: streetName === 'flop' ? analysis.normalized : spot.flopActions,
         turnActions: streetName === 'turn' ? analysis.normalized : spot.turnActions,
         riverActions: streetName === 'river' ? analysis.normalized : spot.riverActions,
-        historySpot: spot.historySpot,
+        historySpot: streetBaseOffset + acts.length,
         options: spot.actions.map((a) => ({
           code: a.code,
           label: a.label,
@@ -1718,23 +1759,20 @@ export function buildActionRailNodes(
           freq: a.totalFreq,
           picked: false,
           nextActions: `${analysis.normalized}-${a.code}`,
-          nextHistorySpot: acts.length + 1,
+          nextHistorySpot: streetBaseOffset + acts.length + 1,
         })),
       })
     }
   }
 
-  const flopAnalysis = analyzeStreetActions(spot.flopActions)
-  const turnAnalysis = analyzeStreetActions(spot.turnActions)
-
   if (boardCards.length >= 3) {
-    buildStreetRail('flop', spot.flopActions, flopSteps)
+    buildStreetRail('flop', spot.flopActions, flopSteps, 0)
   }
   if (boardCards.length >= 4 && flopAnalysis.reason !== 'fold') {
-    buildStreetRail('turn', spot.turnActions, turnSteps)
+    buildStreetRail('turn', spot.turnActions, turnSteps, flopAnalysis.tokens.length)
   }
   if (boardCards.length >= 5 && flopAnalysis.reason !== 'fold' && turnAnalysis.reason !== 'fold') {
-    buildStreetRail('river', spot.riverActions, riverSteps)
+    buildStreetRail('river', spot.riverActions, riverSteps, flopAnalysis.tokens.length + turnAnalysis.tokens.length)
   }
 
   return { preflopSteps, flopSteps, turnSteps, riverSteps }

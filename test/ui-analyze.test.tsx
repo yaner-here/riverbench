@@ -439,9 +439,55 @@ describe('Analyze Workspace SSR & UI parity', () => {
     })
     const replay = parseHandReplay(sample)
     expect(replay.steps.map((s) => s.boardVisibleCount)).toEqual([0, 3, 4, 5])
-    const csv = buildHandsCsv([makeSampleHand({ note: '=SUM(A1:A2)', tag: '+evil' })])
+    const csv = buildHandsCsv([makeSampleHand({ note: '=SUM(A1:A2)', tag: '+evil', winLossBb: -15.5 })])
     expect(csv).toContain(`"'=SUM(A1:A2)"`)
     expect(csv).toContain(`"'+evil"`)
+    expect(csv).toContain(`"-15.5"`)
+    expect(csv).not.toContain(`"'-15.5"`)
+  })
+
+  test('H27/H28/M20: parseHandReplay tracks 4-bet pot + dead-blind accurately, stack buckets align [b, b+1), and Practice deep link includes heroPos', async () => {
+    const { applyClientRangeRefinements } = await import('../app/actions/analyze/public/analyze-types.ts')
+    const fourBetHand = makeSampleHand({
+      stakes: '0.5/1',
+      potBb: 45.5,
+      replayJson: JSON.stringify({
+        hole: ['Ad', 'Qd'],
+        board: ['Qs', '9c', '4d'],
+        heroPos: 'UTG',
+        villainPos: 'BTN',
+        potBb: 45.5,
+        steps: [
+          { street: 'preflop', player: 'PlayerSB', type: 'small-blind', amount: 0.5 },
+          { street: 'preflop', player: 'PlayerBB', type: 'big-blind', amount: 1.0 },
+          { street: 'preflop', player: 'DeadPlayer', type: 'dead-blind', amount: 1.0 },
+          { street: 'preflop', player: 'Hero', type: 'raise', amount: 1.5, to: 2.5 },
+          { street: 'preflop', player: 'Villain', type: 'raise', amount: 5.5, to: 8.0 },
+          { street: 'preflop', player: 'Hero', type: 'raise', amount: 14.0, to: 22.0 },
+          { street: 'preflop', player: 'Villain', type: 'call', amount: 14.0 },
+          { street: 'flop', player: 'Hero', type: 'bet', amount: 14.0 },
+          { street: 'flop', player: 'Villain', type: 'fold' },
+          { street: 'flop', player: 'Hero', type: 'refund', amount: 14.0 },
+        ],
+      }),
+    })
+    const replay = parseHandReplay(fourBetHand)
+    const lastStep = replay.steps[replay.steps.length - 1]!
+    expect(lastStep.potEstimateBb).toBe(46.5) // 45.5 + 1.0 dead-blind
+
+    // H28: effStackBuckets [10, 11) alignment
+    const f = createDefaultFilterState()
+    f.effStackBuckets = [10]
+    const matched = applyClientRangeRefinements(
+      [makeSampleHand({ id: 'in', effStackBb: 10.6 }), makeSampleHand({ id: 'out', effStackBb: 11.0 })],
+      f,
+    )
+    expect(matched.map((r) => r.id)).toEqual(['in'])
+
+    // M20: Practice deep link includes heroPos and fh_start_spot=preflop when no board
+    const pfLink = buildPracticeDeepLink(makeSampleHand({ board: '', heroPos: 'CO' }))
+    expect(pfLink).toContain('heroPos=CO')
+    expect(pfLink).toContain('fh_start_spot=preflop')
   })
 })
 

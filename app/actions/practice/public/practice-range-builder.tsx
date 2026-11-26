@@ -169,10 +169,12 @@ export function PracticeRangeBuilderView(handle: Handle<{
   let loadingSpot = false
   let grading = false
   let statusMsg = ''
+  let loadSeq = 0
 
   const currentSpotPreset = () => RANGE_SPOTS.find((s) => s.id === activeSpotId) ?? RANGE_SPOTS[0]!
 
   const loadGtoSpot = async () => {
+    const seq = ++loadSeq
     loadingSpot = true
     void handle.update()
     try {
@@ -192,12 +194,14 @@ export function PracticeRangeBuilderView(handle: Handle<{
         potType: sp.potType,
         isFacingBet: sp.flopActions.includes('B') || sp.preflopActions.includes('R'),
       })
-      if (!handle.signal.aborted) gtoSpot = res.spot
+      if (seq === loadSeq && !handle.signal.aborted) gtoSpot = res.spot
     } catch {
       // handled gracefully
     } finally {
-      loadingSpot = false
-      void handle.update()
+      if (seq === loadSeq && !handle.signal.aborted) {
+        loadingSpot = false
+        void handle.update()
+      }
     }
   }
 
@@ -329,7 +333,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
   return () => {
     const sp = currentSpotPreset()
     const paintedCount = Object.keys(history.present).length
-    const trainerDeepQuery = `fh_start_spot=custom_spot&fh_groups_selection=manual&fh_groups=${encodeURIComponent(Object.keys(history.present).slice(0, 20).join(','))}&gametype=${encodeURIComponent(gametype)}&depth=${encodeURIComponent(depth)}&preflop_actions=${encodeURIComponent(sp.preflopActions)}&history_spot=${sp.historySpot}${sp.board ? `&board=${encodeURIComponent(sp.board)}` : ''}`
+    const trainerDeepQuery = `fh_start_spot=${sp.board ? 'custom_spot' : 'preflop'}&fh_groups_selection=manual&fh_groups=${encodeURIComponent(Object.keys(history.present).slice(0, 20).join(','))}&gametype=${encodeURIComponent(gametype)}&depth=${encodeURIComponent(depth)}&heroPos=${encodeURIComponent(sp.actorPos)}&preflop_actions=${encodeURIComponent(sp.preflopActions)}&history_spot=${sp.historySpot}${sp.board ? `&board=${encodeURIComponent(sp.board)}` : ''}`
 
     // Summary counts across 169 cells
     let raiseWeightSum = 0
@@ -457,6 +461,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
                   style={activeSpotId === s.id ? { borderColor: 'var(--palette-primary-main)', color: 'var(--palette-primary-main)' } : undefined}
                   mix={on('click', () => {
                     activeSpotId = s.id
+                    history = createRangeHistory({})
                     gradeResult = null
                     viewMode = 'user'
                     void loadGtoSpot()

@@ -82,8 +82,10 @@ export function PracticeSessionDetailView(handle: Handle<{
 
   let selectedHand: PracticeHandItem | null = null
   let detailDialog: HTMLDialogElement | undefined
+  let loadSeq = 0
 
   const loadDetail = async (targetId: string, signal?: AbortSignal) => {
+    const seq = ++loadSeq
     if (!targetId) {
       session = null
       hands = []
@@ -100,7 +102,7 @@ export function PracticeSessionDetailView(handle: Handle<{
         apiListSessions({ limit: 500 }),
         apiListPracticeHands({ sessionId: targetId, limit: 500 }),
       ])
-      if (signal?.aborted || handle.signal.aborted) return
+      if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       const found = sessionsRes.results.find((item) => item.id === targetId) ?? null
       const prevId = session?.id ?? ''
       const prevName = session?.name ?? ''
@@ -111,10 +113,10 @@ export function PracticeSessionDetailView(handle: Handle<{
         titleDraft = found.name
       }
     } catch (err) {
-      if (signal?.aborted || handle.signal.aborted) return
+      if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       error = err instanceof Error ? err.message : '加载 Session 详情失败'
     } finally {
-      if (!signal?.aborted && !handle.signal.aborted) {
+      if (seq === loadSeq && !signal?.aborted && !handle.signal.aborted) {
         loading = false
         void handle.update()
       }
