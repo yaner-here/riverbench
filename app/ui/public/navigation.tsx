@@ -23,7 +23,7 @@ import {
   type LocaleCode,
   type TranslationKey,
 } from './i18n.ts'
-import { WorkbenchIcon, RiverWordmarkSvg, RiverToolsLogoSvg, type IconName } from './icons.tsx'
+import { WorkbenchIcon, RiverWordmarkSvg, RiverToolsLogoSvg, WipOverlay, type IconName } from './icons.tsx'
 import { navigationLinkIndex } from './navigation-keys.ts'
 
 export type WorkbenchPage = 'dashboard' | 'play' | 'study' | 'practice' | 'analyze' | 'user' | 'tools' | 'login'
@@ -896,9 +896,10 @@ export const WorkbenchNavigation = clientEntry(
                 ]}
               >
                 <a
-                  class="rw-nav-link"
+                  class="rw-nav-link opacity-65"
                   data-tst="play_menu_link_main"
                   href={routeHref('play')}
+                  title="正在开发中，敬请期待"
                   aria-current={page === 'play' ? 'page' : undefined}
                   mix={on('pointerenter', closeMega)}
                 >
@@ -1524,8 +1525,9 @@ export const WorkbenchNavigation = clientEntry(
               }),
             ]}
           >
-            <div class="flex w-[min(720px,92vw)] flex-col gap-4 p-6">
-              <div class="flex items-start justify-between gap-4">
+            <div class="rw-wip-host flex w-[min(720px,92vw)] flex-col gap-4 p-6">
+              <WipOverlay />
+              <div class="rw-wip-above flex items-start justify-between gap-4">
                 <div>
                   <h2 class="font-heading text-[20px] font-semibold text-text-primary">{tr('upgrade.title')}</h2>
                   <p class="mt-1 text-[13px] text-text-secondary">
@@ -1634,7 +1636,7 @@ export const WorkbenchNavigation = clientEntry(
                 ) : null}
               </form>
 
-              <div class="flex items-center justify-between pt-1">
+              <div class="rw-wip-above flex items-center justify-between pt-1">
                 <div class="flex items-center gap-4 text-[13px]">
                   <a href={routeHref('user', 'subscription')} class="text-primary-main hover:underline">
                     前往订阅详情页 →

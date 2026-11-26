@@ -8,7 +8,7 @@ import type { Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
 import { LANG_CHANGE_EVENT, getLocale, t, type LocaleCode, type TranslationKey } from '../../ui/public/i18n.ts'
-import { WorkbenchIcon, GradeBadgeIcon, type IconName } from '../../ui/public/icons.tsx'
+import { WorkbenchIcon, GradeBadgeIcon, WipOverlay, type IconName } from '../../ui/public/icons.tsx'
 import { routeHref, type WorkbenchPage } from '../../ui/public/navigation.tsx'
 
 export interface ShortcutTile {

@@ -2,7 +2,7 @@ import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { routes } from '../../../routes.ts'
-import { CardMini } from '../../../ui/public/icons.tsx'
+import { CardMini, WipOverlay } from '../../../ui/public/icons.tsx'
 import { routeHref } from '../../../ui/public/navigation.tsx'
 import {
   COACHING_SESSIONS,
@@ -238,7 +238,8 @@ export function CoachingView(handle: Handle) {
     const featured = COACHING_SESSIONS.find((s) => s.id === activeCoachingId) ?? filteredSessions[0] ?? COACHING_SESSIONS[0]!
 
     return (
-      <section id="study" data-view="study" class="rw-study-container" aria-label="教练课">
+      <section id="study" data-view="study" class="rw-study-container rw-wip-host" aria-label="教练课">
+        <WipOverlay />
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h1 class="font-heading text-[24px] font-bold text-text-primary">教练课 · Coaching</h1>
@@ -555,7 +556,8 @@ export function SpotOfTheWeekView(handle: Handle) {
   return () => {
     const currentSpotWeek = WEEKLY_PRACTICE_ARCHIVE[0]!
     return (
-      <section id="study" data-view="study" class="rw-study-container" aria-label="Weekly Practice">
+      <section id="study" data-view="study" class="rw-study-container rw-wip-host" aria-label="Weekly Practice">
+        <WipOverlay />
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex items-center gap-2">
             <span class="rw-badge-new">SEASON 14</span>

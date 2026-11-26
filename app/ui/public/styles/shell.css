@@ -867,3 +867,50 @@ dialog.rw-drawer::backdrop {
     display: none !important;
   }
 }
+
+/* Unified Work-In-Progress Frosted Gray Overlay */
+.rw-wip-host {
+  position: relative;
+  overflow: hidden;
+}
+
+.rw-wip-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  text-align: center;
+  background: rgba(68, 72, 82, 0.72);
+  backdrop-filter: grayscale(1) blur(2.5px);
+  -webkit-backdrop-filter: grayscale(1) blur(2.5px);
+  border-radius: inherit;
+}
+
+.rw-wip-overlay-compact {
+  padding: 10px 14px;
+}
+
+.rw-wip-label {
+  max-width: 100%;
+  font-family: var(--font-heading);
+  font-size: clamp(22px, 2.8vw, 36px);
+  font-weight: 800;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
+  color: #f5f5f7;
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.8);
+  user-select: none;
+}
+
+.rw-wip-overlay-compact .rw-wip-label {
+  font-size: clamp(16px, 1.5vw, 22px);
+  letter-spacing: 0.04em;
+}
+
+.rw-wip-above {
+  position: relative;
+  z-index: 30;
+}

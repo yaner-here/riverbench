@@ -203,3 +203,14 @@ export function GradeBadgeIcon(handle: Handle<{ grade: GradeKind }>) {
     )
   }
 }
+
+export function WipOverlay(handle: Handle<{ compact?: boolean }>) {
+  return () => (
+    <div
+      class={handle.props.compact ? 'rw-wip-overlay rw-wip-overlay-compact' : 'rw-wip-overlay'}
+      data-wip-overlay="true"
+    >
+      <span class="rw-wip-label">正在开发中，敬请期待</span>
+    </div>
+  )
+}

@@ -94,3 +94,16 @@ test('each mega-menu disclosure button exposes accessibility attributes', async 
     expect(html).toContain('aria-label="' + name + ' menu"')
   }
 })
+
+test('all 6 under-development sections render the frosted WIP overlay text', async () => {
+  const { router } = await import('../app/router.ts')
+  for (const path of ['/', '/play', '/coaching/previous', '/weekly-practice', '/user/subscription']) {
+    const res = await router.fetch(new Request('http://127.0.0.1' + path))
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain('data-wip-overlay="true"')
+    expect(html).toContain('正在开发中，敬请期待')
+  }
+  const dashHtml = await renderHtml(<DashboardView />)
+  expect(dashHtml).not.toContain('data-wip-overlay="true"')
+})

@@ -52,7 +52,7 @@ import {
   type LocaleCode,
   type TranslationKey,
 } from '../../../ui/public/i18n.ts'
-import { CardMini, WorkbenchIcon, type IconName } from '../../../ui/public/icons.tsx'
+import { CardMini, WorkbenchIcon, WipOverlay, type IconName } from '../../../ui/public/icons.tsx'
 import { fetchAuthMeOnce, invalidateAuthMeCache, routeHref } from '../../../ui/public/navigation.tsx'
 import {
   applyReplayArrowKeys,
@@ -587,7 +587,8 @@ export const UserPage = clientEntry(
         case 'code': {
           const isCodeFocus = active === 'code'
           return (
-            <div class="flex flex-col gap-4">
+            <div class="rw-wip-host flex flex-col gap-4 rounded-xl">
+              <WipOverlay />
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h1 class="font-heading text-[22px] font-bold text-text-primary">{tr('user.subscription.title')}</h1>
                 <div class="flex items-center gap-3 text-[12px]">
