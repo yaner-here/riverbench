@@ -775,7 +775,7 @@
 
 .rw-trainer-shell {
   display: grid;
-  grid-template-columns: clamp(276px, 21vw, 312px) minmax(0, 1fr) 300px;
+  grid-template-columns: clamp(340px, 31.5vw, 468px) minmax(0, 1fr) clamp(320px, 31.25vw, 450px);
   flex: 1;
   min-height: calc(100vh - 56px);
 }
