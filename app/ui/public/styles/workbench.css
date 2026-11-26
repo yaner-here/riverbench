@@ -2,8 +2,8 @@
    Includes the `rmx` layer for Remix component `css(...)` mixins. */
 @layer theme, base, components, rmx, utilities;
 
-@import "./tokens.css" layer(theme);
 @import "./tailwind.css";
+@import "./tokens.css";
 @import "./shell.css" layer(components);
 @import "./pages.css" layer(components);
 

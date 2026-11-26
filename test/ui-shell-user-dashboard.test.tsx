@@ -1,6 +1,6 @@
 /** @jsxImportSource remix/component */
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RemixNode } from 'remix/component'
@@ -21,14 +21,17 @@ import {
   formatBetValue,
   formatEvValue,
   getPreferredSeat,
+  hydrateAppearanceFromServer,
 } from '../app/ui/public/appearance-engine.ts'
 import {
   HOTKEY_TRIGGER_EVENT,
   HOTKEYS_STORAGE_KEY,
   createDefaultHotkeysPrefs,
+  hydrateHotkeysFromServer,
   installGlobalHotkeys,
   matchHotkeyEvent,
   resetHotkeysToDefault,
+  saveHotkeysPrefs,
   updateHotkeyBinding,
 } from '../app/ui/public/hotkeys-engine.ts'
 import {
@@ -461,5 +464,85 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
         expect({ assetPath, status: assetRes.status }).toEqual({ assetPath, status: 200 })
       }
     })
+  })
+
+  test('Audit regressions: M14 replayer Space vs arrowNav, M15 Blank card & light theme tokens, H14 base layer, M13 local fallback', async () => {
+    // M14: Disabling replay arrow keys skips prevStep/nextStep but keeps Space bound to toggleReplay (not global toggleUnits)
+    const hk = createDefaultHotkeysPrefs()
+    hk.replayer.arrowNav = false
+    const spaceMatch = matchHotkeyEvent(
+      {
+        key: ' ',
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        metaKey: false,
+        defaultPrevented: false,
+        target: null,
+      },
+      hk,
+      'replayer',
+    )
+    expect(spaceMatch).toEqual({ category: 'replayer', action: 'toggleReplay', key: 'Space' })
+    const leftMatch = matchHotkeyEvent(
+      {
+        key: 'ArrowLeft',
+        ctrlKey: false,
+        shiftKey: false,
+        altKey: false,
+        metaKey: false,
+        defaultPrevented: false,
+        target: null,
+      },
+      hk,
+      'replayer',
+    )
+    expect(leftMatch).toBeNull()
+
+    // M15 + M13: Light theme sets elevation5..9 & readable primary/text, Blank card sets data-deck-theme & data-card-theme,
+    // and empty/malformed server settings preserve local prefs
+    const env = installDomGlobals()
+    try {
+      const localAppearance = applyAppearancePrefs({ theme: 'light', cardTheme: 'blank', preset: 'aqua' }, { persistRemote: false })
+      expect(env.attrs.get('data-theme')).toBe('light')
+      expect(env.attrs.get('data-card-theme')).toBe('blank')
+      expect(env.attrs.get('data-deck-theme')).toBe('blank')
+      expect(env.cssProps.get('--palette-paper-elevation5')).toBe('#cbd5e1')
+      expect(env.cssProps.get('--palette-paper-elevation9')).toBe('#64748b')
+      expect(env.cssProps.get('--palette-primary-main')).toBe('#047857')
+
+      const preservedAppearance = hydrateAppearanceFromServer({ appearanceJson: '{}' })
+      expect(preservedAppearance.theme).toBe('light')
+      expect(preservedAppearance.cardTheme).toBe('blank')
+      expect(preservedAppearance.preset).toBe(localAppearance.preset)
+
+      const customHotkeys = createDefaultHotkeysPrefs()
+      customHotkeys.global.focusMode = 'Shift+F'
+      saveHotkeysPrefs(customHotkeys, { persistRemote: false })
+      const preservedHotkeys = hydrateHotkeysFromServer({ hotkeysJson: '{bad json' })
+      expect(preservedHotkeys.global.focusMode).toBe('Shift+F')
+    } finally {
+      env.restore()
+    }
+
+    // H14 + H13 + M15 CSS verification
+    const workbenchCss = readFileSync(join(import.meta.dir, '..', 'app/ui/public/styles/workbench.css'), 'utf8')
+    expect(workbenchCss).not.toContain('layer(theme)')
+    expect(workbenchCss.indexOf('./tailwind.css')).toBeLessThan(workbenchCss.indexOf('./tokens.css'))
+
+    const tokensCss = readFileSync(join(import.meta.dir, '..', 'app/ui/public/styles/tokens.css'), 'utf8')
+    expect(tokensCss).toContain(":root[data-theme='light']")
+    expect(tokensCss).toContain('--palette-paper-elevation5:')
+    expect(tokensCss).toContain('--palette-paper-elevation9:')
+    expect(tokensCss).toContain('@layer base')
+    expect(tokensCss).toContain('button:disabled')
+
+    const shellCss = readFileSync(join(import.meta.dir, '..', 'app/ui/public/styles/shell.css'), 'utf8')
+    expect(shellCss).toContain("[data-card-theme='blank']")
+    expect(shellCss).toContain("[data-deck-theme='blank']")
+
+    // M13 SSR check: WorkbenchNavigation does not render hardcoded player@example.com fallback
+    const navHtml = await renderHtml(<WorkbenchNavigation page="tools" />)
+    expect(navHtml).not.toContain('player@example.com')
   })
 })

@@ -302,6 +302,58 @@ function tierDisplayLabel(tier: string): string {
   }
 }
 
+export interface AuthMePayload {
+  user?: { email: string; displayName: string; subscriptionTier: string; monthlyHandLimit: number }
+  settings?: {
+    locale?: string
+    variant?: PokerVariant
+    appearanceJson?: string
+    hotkeysJson?: string
+    gameSettingsJson?: string
+    trainerPrefsJson?: string
+  }
+  quota?: {
+    usedHands: number
+    limitHands: number
+    totalHands: number
+    totalMoves?: number
+    correctMoves?: number
+    mistakeMoves?: number
+  }
+}
+
+type AuthMeCacheWindow = Window & {
+  __workbenchAuthMePromise?: Promise<AuthMePayload | null>
+  __workbenchAuthMeTimestamp?: number
+}
+
+export function invalidateAuthMeCache(): void {
+  if (typeof window === 'undefined') return
+  const win = window as AuthMeCacheWindow
+  win.__workbenchAuthMePromise = undefined
+  win.__workbenchAuthMeTimestamp = undefined
+}
+
+export function fetchAuthMeOnce(force = false): Promise<AuthMePayload | null> {
+  if (typeof window === 'undefined' || typeof fetch !== 'function') return Promise.resolve(null)
+  const win = window as AuthMeCacheWindow
+  const now = Date.now()
+  if (!force && win.__workbenchAuthMePromise && win.__workbenchAuthMeTimestamp && now - win.__workbenchAuthMeTimestamp < 5000) {
+    return win.__workbenchAuthMePromise
+  }
+  win.__workbenchAuthMeTimestamp = now
+  const promise = fetch(routes.workbenchApi.authMe.href())
+    .then(async (res) => {
+      if (!res.ok) return null
+      const data = (await res.json()) as AuthMePayload
+      window.dispatchEvent(new CustomEvent('workbench:auth-me', { detail: data }))
+      return data
+    })
+    .catch(() => null)
+  win.__workbenchAuthMePromise = promise
+  return promise
+}
+
 export const WorkbenchNavigation = clientEntry(
   import.meta.url,
   function WorkbenchNavigation(handle: Handle<{ page?: WorkbenchPage; subpage?: string }>) {
@@ -310,7 +362,7 @@ export const WorkbenchNavigation = clientEntry(
     let activeMega: MegaGroup | null = null
     let popover: 'logo' | 'help' | 'account' | null = null
     let focusMode = false
-    let locale: LocaleCode = getLocale()
+    let locale: LocaleCode = 'zh'
     let closeTimer: ReturnType<typeof setTimeout> | undefined
     let header: HTMLElement | undefined
     let navEl: HTMLElement | undefined
@@ -321,12 +373,12 @@ export const WorkbenchNavigation = clientEntry(
     let folderInput: HTMLInputElement | undefined
 
     let currentUser: AuthMeSummary = {
-      email: 'player@example.com',
-      displayName: 'Player Demo',
-      tier: 'elite',
-      monthlyHandLimit: 100000,
+      email: '',
+      displayName: '',
+      tier: 'free',
+      monthlyHandLimit: 10,
     }
-    let quota: QuotaSummary = { usedHands: 0, limitHands: 100000, totalHands: 0 }
+    let quota: QuotaSummary = { usedHands: 0, limitHands: 10, totalHands: 0 }
     let gameSettings: GameSettingsSummary = {
       cash: { type: 'General', rake: 'NL50' },
       spins: { type: 'General', withLimp: 'No' },
@@ -555,6 +607,7 @@ export const WorkbenchNavigation = clientEntry(
           }
           quota = { ...quota, limitHands: currentUser.monthlyHandLimit }
         }
+        invalidateAuthMeCache()
         promoFeedback = `兑换码 ${data.code ?? trimmed.toUpperCase()} 已生效，当前方案：${tierDisplayLabel(currentUser.tier)}。`
         promoCode = ''
         window.dispatchEvent(new CustomEvent('workbench:subscription-updated', { detail: data }))
@@ -582,7 +635,13 @@ export const WorkbenchNavigation = clientEntry(
         }
       }
       focusMode = document.body.dataset.focusMode === 'true'
-      locale = getLocale()
+      const savedLocale = getLocale()
+      if (savedLocale !== locale) {
+        locale = savedLocale
+        document.documentElement.lang = savedLocale === 'zh' ? 'zh-CN' : savedLocale
+        document.documentElement.setAttribute('data-locale', savedLocale)
+        void handle.update()
+      }
 
       const onPointerDown = (e: PointerEvent) => {
         if (e.target instanceof Node && !header?.contains(e.target)) {
@@ -640,20 +699,8 @@ export const WorkbenchNavigation = clientEntry(
       // 2. Hydrate user profile, active tier, quota, appearance, hotkeys, locale, variant & game settings
       void (async () => {
         try {
-          const res = await fetch(routes.workbenchApi.authMe.href(), { signal: handle.signal })
-          if (!res.ok || handle.signal.aborted) return
-          const payload = (await res.json()) as {
-            user?: { email: string; displayName: string; subscriptionTier: string; monthlyHandLimit: number }
-            settings?: {
-              locale?: string
-              variant?: PokerVariant
-              appearanceJson?: string
-              hotkeysJson?: string
-              gameSettingsJson?: string
-            }
-            quota?: QuotaSummary
-          }
-          if (handle.signal.aborted) return
+          const payload = await fetchAuthMeOnce()
+          if (!payload || handle.signal.aborted) return
           if (payload.user) {
             currentUser = {
               email: payload.user.email,
@@ -722,10 +769,10 @@ export const WorkbenchNavigation = clientEntry(
         >
           <div class="rw-topbar-inner">
             {/* Left: Logo & Rakeback Selector */}
-            <div class="rw-nav-left flex min-w-0 items-center">
-              <div class="rw-logo-group relative inline-flex items-center">
+            <div class="rw-nav-left">
+              <div class="rw-logo-group">
                 <a
-                  class="rw-logo-link inline-flex h-8 items-center rounded-sm px-1.5 transition hover:bg-white/10"
+                  class="rw-logo-link"
                   href={routeHref('dashboard')}
                   aria-label="River Workbench 首页"
                 >
@@ -733,7 +780,7 @@ export const WorkbenchNavigation = clientEntry(
                 </a>
                 <button
                   type="button"
-                  class="rw-logo-chevron inline-flex h-8 w-[22px] items-center justify-center rounded-xs text-white/55 transition hover:text-primary-main"
+                  class="rw-logo-chevron"
                   aria-label="River Workbench menu"
                   aria-haspopup="menu"
                   aria-expanded={popover === 'logo'}
@@ -743,7 +790,7 @@ export const WorkbenchNavigation = clientEntry(
                 </button>
                 <div
                   class={
-                    'rw-popover-menu min-w-[220px] rounded-md border border-white/10 bg-paper-elevation4 p-1 shadow-elevation-9 ' +
+                    'rw-popover-menu min-w-[220px] ' +
                     (popover === 'logo' ? 'flex flex-col gap-0.5' : '')
                   }
                   data-align="start"
@@ -752,7 +799,7 @@ export const WorkbenchNavigation = clientEntry(
                 >
                   <a
                     role="menuitem"
-                    class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10"
+                    class="rw-menu-item"
                     href={routeHref('tools')}
                     mix={on('click', () => {
                       popover = null
@@ -762,10 +809,10 @@ export const WorkbenchNavigation = clientEntry(
                   </a>
                   <a
                     role="menuitem"
-                    class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10"
+                    class="rw-menu-item"
                     href={routeHref('tools')}
                   >
-                    <WorkbenchIcon name="deals" class="h-4 w-4 text-white/60" />
+                    <WorkbenchIcon name="deals" class="h-4 w-4" />
                     <span>{tr('nav.toolsLink')}</span>
                   </a>
                 </div>
@@ -839,7 +886,7 @@ export const WorkbenchNavigation = clientEntry(
               </div>
 
               <nav
-                class="rw-nav-links flex h-full items-center gap-1"
+                class="rw-nav-links"
                 aria-label="主导航"
                 mix={[
                   ref((el) => {
@@ -849,7 +896,7 @@ export const WorkbenchNavigation = clientEntry(
                 ]}
               >
                 <a
-                  class="rw-nav-link inline-flex h-8 items-center justify-center rounded-sm px-3 font-heading text-[12px] font-semibold whitespace-nowrap text-text-primary transition hover:bg-white/10"
+                  class="rw-nav-link"
                   data-tst="play_menu_link_main"
                   href={routeHref('play')}
                   aria-current={page === 'play' ? 'page' : undefined}
@@ -861,9 +908,9 @@ export const WorkbenchNavigation = clientEntry(
                 {megaGroups.map((group) => {
                   const cfg = megaMenus[group]
                   return (
-                    <div class="rw-nav-group relative inline-flex items-center" key={group}>
+                    <div class="rw-nav-group" key={group}>
                       <a
-                        class="rw-nav-link inline-flex h-8 items-center justify-center rounded-sm px-3 font-heading text-[12px] font-semibold whitespace-nowrap text-text-primary transition hover:bg-white/10"
+                        class="rw-nav-link"
                         data-tst={`${group}-menu-opener`}
                         href={routeHref(group, cfg.defaultSub)}
                         aria-current={page === group ? 'page' : undefined}
@@ -899,11 +946,11 @@ export const WorkbenchNavigation = clientEntry(
             </div>
 
             {/* Right: Upgrade, Upload, Focus Mode, Help, Account */}
-            <div class="rw-nav-right flex items-center justify-end gap-3">
-              <div class="rw-nav-cta-pair flex items-center gap-1.5">
+            <div class="rw-nav-right">
+              <div class="rw-nav-cta-pair">
                 <button
                   type="button"
-                  class="rw-btn rw-btn-sm rw-btn-primary h-6 items-center justify-center rounded-sm bg-button-primary-main px-2.5 text-[12px] font-semibold text-button-primary-contrastText transition hover:shadow-glow-primary"
+                  class="rw-btn rw-btn-sm rw-btn-primary"
                   data-tst="btn_go_premium"
                   mix={on('click', () => upgradeDialog?.showModal())}
                 >
@@ -911,7 +958,7 @@ export const WorkbenchNavigation = clientEntry(
                 </button>
                 <button
                   type="button"
-                  class="rw-btn rw-btn-sm rw-btn-secondary inline-flex h-6 items-center justify-center gap-1.5 rounded-sm bg-button-secondary-main px-2.5 text-[12px] font-semibold text-text-primary transition hover:bg-white/20"
+                  class="rw-btn rw-btn-sm rw-btn-secondary"
                   data-tst="upload-button"
                   mix={on('click', () => uploadDialog?.showModal())}
                 >
@@ -922,10 +969,10 @@ export const WorkbenchNavigation = clientEntry(
                 </button>
               </div>
 
-              <div class="rw-nav-icon-pair flex items-center gap-1.5">
+              <div class="rw-nav-icon-pair">
                 <button
                   type="button"
-                  class="rw-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-sm p-0.5 text-text-secondary transition hover:bg-white/10 hover:text-text-primary"
+                  class="rw-icon-btn"
                   data-tst="appbar-focus-mode"
                   aria-label="切换专注模式 (F)"
                   title={`${tr('nav.focusMode')} (f)`}
@@ -935,10 +982,10 @@ export const WorkbenchNavigation = clientEntry(
                   <WorkbenchIcon name={focusMode ? 'compress' : 'expand'} class="h-5 w-5" />
                 </button>
 
-                <div class="rw-menu-wrap relative inline-flex items-center">
+                <div class="rw-menu-wrap">
                   <button
                     type="button"
-                    class="rw-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-sm p-0.5 text-text-secondary transition hover:bg-white/10 hover:text-text-primary"
+                    class="rw-icon-btn"
                     data-tst="help-menu-opener"
                     aria-label="帮助菜单"
                     aria-haspopup="menu"
@@ -949,7 +996,7 @@ export const WorkbenchNavigation = clientEntry(
                   </button>
                   <div
                     class={
-                      'rw-popover-menu min-w-[208px] rounded-md border border-white/10 bg-paper-elevation4 p-1 shadow-elevation-9 ' +
+                      'rw-popover-menu min-w-[208px] ' +
                       (popover === 'help' ? 'flex flex-col gap-0.5' : '')
                     }
                     role="menu"
@@ -957,7 +1004,7 @@ export const WorkbenchNavigation = clientEntry(
                   >
                     <button
                       type="button"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[13px] font-medium text-text-primary hover:bg-white/10"
+                      class="rw-menu-item"
                       role="menuitem"
                       mix={on('click', () => {
                         popover = null
@@ -968,14 +1015,14 @@ export const WorkbenchNavigation = clientEntry(
                       <WorkbenchIcon name="study" class="h-4 w-4" />
                       <span>{tr('help.tour')}</span>
                     </button>
-                    <a role="menuitem" class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10" href={routeHref('study', 'guide')}>
+                    <a role="menuitem" class="rw-menu-item" href={routeHref('study', 'guide')}>
                       <WorkbenchIcon name="help" class="h-4 w-4" />
                       <span>{tr('help.center')}</span>
                     </a>
                     <a
                       role="menuitem"
                       data-tst="menu_item_discord"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10"
+                      class="rw-menu-item"
                       href={routeHref('study', 'coaching')}
                     >
                       <WorkbenchIcon name="discord" class="h-4 w-4" />
@@ -983,7 +1030,7 @@ export const WorkbenchNavigation = clientEntry(
                     </a>
                     <button
                       type="button"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[13px] font-medium text-text-primary hover:bg-white/10"
+                      class="rw-menu-item"
                       role="menuitem"
                       mix={on('click', () => {
                         popover = null
@@ -994,17 +1041,17 @@ export const WorkbenchNavigation = clientEntry(
                       <WorkbenchIcon name="chat" class="h-4 w-4" />
                       <span>{tr('help.chat')}</span>
                     </button>
-                    <a role="menuitem" class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10" href={routeHref('user', 'insider')}>
+                    <a role="menuitem" class="rw-menu-item" href={routeHref('user', 'insider')}>
                       <WorkbenchIcon name="suggest" class="h-4 w-4" />
                       <span>{tr('help.suggest')}</span>
                     </a>
                   </div>
                 </div>
 
-                <div class="rw-menu-wrap relative inline-flex items-center">
+                <div class="rw-menu-wrap">
                   <button
                     type="button"
-                    class="rw-icon-btn inline-flex h-6 w-6 items-center justify-center rounded-sm p-0.5 text-text-secondary transition hover:bg-white/10 hover:text-text-primary"
+                    class="rw-icon-btn"
                     data-tst="btn-account"
                     aria-label="账户菜单"
                     aria-haspopup="menu"
@@ -1015,7 +1062,7 @@ export const WorkbenchNavigation = clientEntry(
                   </button>
                   <div
                     class={
-                      'rw-popover-menu min-w-[236px] rounded-md border border-white/10 bg-paper-elevation4 p-1.5 shadow-elevation-9 ' +
+                      'rw-popover-menu min-w-[236px] p-1.5 ' +
                       (popover === 'account' ? 'flex flex-col gap-0.5' : '')
                     }
                     role="menu"
@@ -1025,9 +1072,11 @@ export const WorkbenchNavigation = clientEntry(
                     <div class="mb-1 flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-paper-elevation2 px-2.5 py-2">
                       <div class="min-w-0">
                         <div class="truncate text-[12px] font-semibold text-text-primary" data-tst="account-menu-email">
-                          {currentUser.email}
+                          {currentUser.email || '未登录访客'}
                         </div>
-                        <div class="truncate text-[11px] text-text-secondary">{currentUser.displayName}</div>
+                        <div class="truncate text-[11px] text-text-secondary">
+                          {currentUser.displayName || (currentUser.email ? '' : '请登录以同步数据')}
+                        </div>
                       </div>
                       <span
                         class="shrink-0 rounded-full border border-primary-main/50 bg-primary-main/15 px-2 py-0.5 text-[10px] font-bold tracking-wide text-primary-main uppercase"
@@ -1040,7 +1089,7 @@ export const WorkbenchNavigation = clientEntry(
                     <a
                       role="menuitem"
                       data-tst="menu_item_UserAccount"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10"
+                      class="rw-menu-item"
                       data-active={page === 'user' && (sub === 'account' || sub === '')}
                       href={routeHref('user', 'account')}
                     >
@@ -1050,7 +1099,7 @@ export const WorkbenchNavigation = clientEntry(
                     <a
                       role="menuitem"
                       data-tst="menu_item_UserSubscription"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10"
+                      class="rw-menu-item"
                       data-active={page === 'user' && (sub === 'subscription' || sub === 'tier-overview' || sub === 'code')}
                       href={routeHref('user', 'subscription')}
                     >
@@ -1060,7 +1109,7 @@ export const WorkbenchNavigation = clientEntry(
                     <a
                       role="menuitem"
                       data-tst="menu_item_UserSettings"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10"
+                      class="rw-menu-item"
                       data-active={page === 'user' && sub === 'game-settings'}
                       href={routeHref('user', 'game-settings')}
                     >
@@ -1070,7 +1119,7 @@ export const WorkbenchNavigation = clientEntry(
                     <a
                       role="menuitem"
                       data-tst="menu_item_UserAppearance"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10"
+                      class="rw-menu-item"
                       data-active={page === 'user' && sub === 'appearance'}
                       href={routeHref('user', 'appearance')}
                     >
@@ -1080,7 +1129,7 @@ export const WorkbenchNavigation = clientEntry(
                     <a
                       role="menuitem"
                       data-tst="menu_item_UserHotkeys"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10"
+                      class="rw-menu-item"
                       data-active={page === 'user' && sub === 'hotkeys'}
                       href={routeHref('user', 'hotkeys')}
                     >
@@ -1090,7 +1139,7 @@ export const WorkbenchNavigation = clientEntry(
                     <a
                       role="menuitem"
                       data-tst="menu_item_UserExperimentalFeatures"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10"
+                      class="rw-menu-item"
                       data-active={page === 'user' && sub === 'insider'}
                       href={routeHref('user', 'insider')}
                     >
@@ -1099,7 +1148,7 @@ export const WorkbenchNavigation = clientEntry(
                     </a>
                     <a
                       role="menuitem"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-[13px] font-medium text-text-primary hover:bg-white/10"
+                      class="rw-menu-item"
                       data-active={page === 'user' && sub === 'lang'}
                       href={routeHref('user', 'lang')}
                     >
@@ -1112,7 +1161,7 @@ export const WorkbenchNavigation = clientEntry(
                     <div class="my-1 h-px bg-white/10" />
                     <button
                       type="button"
-                      class="rw-menu-item flex h-8 w-full items-center gap-2 rounded-sm px-2 text-left text-[13px] font-medium text-error-light transition hover:bg-error-main/15"
+                      class="rw-menu-item text-error-light hover:bg-error-main/15"
                       role="menuitem"
                       data-tst="btn-logout"
                       mix={on('click', () => {
@@ -1164,10 +1213,10 @@ export const WorkbenchNavigation = clientEntry(
           >
             {activeMega && (
               <div
-                class="rw-megamenu-panel flex w-[716px] max-w-[calc(100vw-24px)] flex-col gap-2 rounded-lg border border-white/10 bg-paper-elevation1 p-2 shadow-elevation-9"
+                class="rw-megamenu-panel"
                 data-pane={activeMega}
               >
-                <div class="rw-megamenu-grid grid grid-cols-1 gap-2 sm:grid-cols-2">
+                <div class="rw-megamenu-grid">
                   {megaMenus[activeMega].rows.map((item) => (
                     <a
                       key={item.tst}
@@ -1225,7 +1274,7 @@ export const WorkbenchNavigation = clientEntry(
                 <h2 class="font-heading text-[18px] font-semibold text-text-primary">{tr('upload.title')}</h2>
                 <button
                   type="button"
-                  class="rw-icon-btn inline-flex h-7 w-7 items-center justify-center rounded-sm text-text-secondary hover:bg-white/10 hover:text-text-primary"
+                  class="rw-icon-btn"
                   aria-label="关闭"
                   mix={on('click', () => uploadDialog?.close())}
                 >
@@ -1257,6 +1306,8 @@ export const WorkbenchNavigation = clientEntry(
 
               {/* Hidden file & folder inputs */}
               <input
+                id="nav-upload-file-input"
+                name="uploadFiles"
                 type="file"
                 accept=".txt,.xml,.hh"
                 multiple
@@ -1275,6 +1326,8 @@ export const WorkbenchNavigation = clientEntry(
                 ]}
               />
               <input
+                id="nav-upload-folder-input"
+                name="uploadFolder"
                 type="file"
                 multiple
                 class="visually-hidden"
@@ -1364,6 +1417,7 @@ export const WorkbenchNavigation = clientEntry(
                   </label>
                   <select
                     id="nav-upload-source"
+                    name="uploadSource"
                     value={uploadSource}
                     class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary"
                     mix={on('change', (e) => {
@@ -1381,6 +1435,8 @@ export const WorkbenchNavigation = clientEntry(
                 </div>
 
                 <textarea
+                  id="nav-upload-text"
+                  name="uploadText"
                   rows={4}
                   value={uploadText}
                   placeholder="也可直接粘贴 PokerStars / GGPoker 原始手牌文本，然后点击下方解析按钮…"
@@ -1388,6 +1444,7 @@ export const WorkbenchNavigation = clientEntry(
                   class="w-full rounded-sm border border-white/15 bg-paper-elevation3 p-2.5 font-mono text-[11px] text-text-primary placeholder:text-text-disabled focus:border-primary-main focus:outline-none"
                   mix={on('input', (e) => {
                     uploadText = e.currentTarget.value
+                    void handle.update()
                   })}
                 />
 
@@ -1468,13 +1525,13 @@ export const WorkbenchNavigation = clientEntry(
                 <div>
                   <h2 class="font-heading text-[20px] font-semibold text-text-primary">{tr('upgrade.title')}</h2>
                   <p class="mt-1 text-[13px] text-text-secondary">
-                    当前账号：{currentUser.email} · 方案等级：
+                    当前账号：{currentUser.email || '未登录访客'} · 方案等级：
                     <strong class="text-primary-main"> {tierLabel}</strong>（月度分析上限 {currentUser.monthlyHandLimit.toLocaleString()} 手）
                   </p>
                 </div>
                 <button
                   type="button"
-                  class="rw-icon-btn inline-flex h-7 w-7 items-center justify-center rounded-sm text-text-secondary hover:bg-white/10 hover:text-text-primary"
+                  class="rw-icon-btn"
                   aria-label="关闭"
                   mix={on('click', () => upgradeDialog?.close())}
                 >
@@ -1540,13 +1597,16 @@ export const WorkbenchNavigation = clientEntry(
                 <div class="flex gap-2">
                   <input
                     id="upgrade-promo-code"
+                    name="promoCode"
                     type="text"
+                    autocomplete="off"
                     value={promoCode}
                     placeholder="输入兑换码（如 WorkbenchIZARD2026）"
                     data-tst="promo-code-input"
                     class="h-9 flex-1 rounded-sm border border-white/15 bg-paper-elevation1 px-3 text-[13px] text-text-primary uppercase focus:border-primary-main focus:outline-none"
                     mix={on('input', (e) => {
                       promoCode = e.currentTarget.value
+                      void handle.update()
                     })}
                   />
                   <button
@@ -1747,41 +1807,49 @@ export const LoginGateClient = clientEntry(
                 })}
               >
                 {isRegister ? (
-                  <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
+                  <label class="flex flex-col gap-1 text-[12px] text-text-secondary" for="auth-display-name">
                     <span>昵称 (Display Name)</span>
                     <input
+                      id="auth-display-name"
                       type="text"
                       name="displayName"
+                      autocomplete="nickname"
                       value={displayName}
                       placeholder="SharkPlayer"
                       class="h-9 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary outline-none focus:border-primary-main"
                       mix={on('input', (e) => {
                         displayName = e.currentTarget.value
+                        void handle.update()
                       })}
                     />
                   </label>
                 ) : null}
 
-                <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
+                <label class="flex flex-col gap-1 text-[12px] text-text-secondary" for="auth-email">
                   <span>邮箱</span>
                   <input
+                    id="auth-email"
                     type="email"
                     name="email"
+                    autocomplete="email"
                     required
                     value={email}
                     placeholder="player@example.com"
                     class="h-9 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary outline-none focus:border-primary-main"
                     mix={on('input', (e) => {
                       email = e.currentTarget.value
+                      void handle.update()
                     })}
                   />
                 </label>
 
-                <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
+                <label class="flex flex-col gap-1 text-[12px] text-text-secondary" for="auth-password">
                   <span>密码</span>
                   <input
+                    id="auth-password"
                     type="password"
                     name="password"
+                    autocomplete={isRegister ? 'new-password' : 'current-password'}
                     required
                     minLength={isRegister ? 6 : undefined}
                     value={password}
@@ -1789,6 +1857,7 @@ export const LoginGateClient = clientEntry(
                     class="h-9 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary outline-none focus:border-primary-main"
                     mix={on('input', (e) => {
                       password = e.currentTarget.value
+                      void handle.update()
                     })}
                   />
                 </label>
@@ -1807,7 +1876,7 @@ export const LoginGateClient = clientEntry(
                 <button
                   type="submit"
                   disabled={busy}
-                  class="mt-1 inline-flex h-9 items-center justify-center rounded-sm bg-button-primary-main px-4 text-[13px] font-semibold text-button-primary-contrastText transition hover:shadow-glow-primary"
+                  class="mt-1 rw-btn rw-btn-md rw-btn-primary"
                   data-tst="btn-login-submit"
                 >
                   {busy ? '处理中…' : isRegister ? '创建隔离账户并登录' : '登录'}
