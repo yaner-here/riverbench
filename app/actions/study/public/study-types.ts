@@ -225,6 +225,28 @@ export interface RailStep {
   options: RailStepOption[]
 }
 
+export type StreetCloseReason = 'check_check' | 'call' | 'fold' | null
+
+export interface StreetActionAnalysis {
+  tokens: string[]
+  normalized: string
+  closed: boolean
+  reason: StreetCloseReason
+  hasAggression: boolean
+}
+
+export interface CurrentStreetStatus {
+  street: 'preflop' | 'flop' | 'turn' | 'river'
+  boardCount: number
+  actionsStr: string
+  analysis: StreetActionAnalysis
+  closed: boolean
+  reason: StreetCloseReason
+  needsNextStreetCard: boolean
+  nextStreet: 'turn' | 'river' | null
+  isHandComplete: boolean
+}
+
 export const RANKS_DESC = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'] as const
 export const SUITS = ['s', 'h', 'd', 'c'] as const
 
@@ -315,6 +337,202 @@ export function formatBoardCompact(cardsList: readonly string[]): string {
   return cardsList.map((c) => c.trim()).filter(Boolean).join('')
 }
 
+function isAggressivePostflopAction(tok: string): boolean {
+  const upper = tok.toUpperCase()
+  return upper.startsWith('B') || upper.startsWith('R') || upper === 'RAI' || upper === 'AI'
+}
+
+export function analyzeStreetActions(actionsStr: string): StreetActionAnalysis {
+  const rawTokens = String(actionsStr ?? '')
+    .split('-')
+    .map((t) => t.trim())
+    .filter(Boolean)
+
+  const tokens: string[] = []
+  let closed = false
+  let reason: StreetCloseReason = null
+  let hasAggression = false
+
+  for (let i = 0; i < rawTokens.length; i++) {
+    const raw = rawTokens[i]!
+    const upper = raw.toUpperCase()
+    const tok = upper === 'X' || upper === 'F' || upper === 'C' || upper === 'RAI' || upper === 'AI' ? upper : raw
+
+    if (upper === 'F') {
+      tokens.push(tok)
+      closed = true
+      reason = 'fold'
+      break
+    }
+
+    if (tokens.length === 1 && tokens[0]!.toUpperCase() === 'X' && upper === 'X') {
+      tokens.push(tok)
+      closed = true
+      reason = 'check_check'
+      break
+    }
+
+    if (hasAggression && upper === 'C') {
+      tokens.push(tok)
+      closed = true
+      reason = 'call'
+      break
+    }
+
+    if (isAggressivePostflopAction(tok)) {
+      hasAggression = true
+    }
+
+    tokens.push(tok)
+  }
+
+  return {
+    tokens,
+    normalized: tokens.join('-'),
+    closed,
+    reason,
+    hasAggression,
+  }
+}
+
+export function normalizeClosedStreetActions(actionsStr: string): string {
+  return analyzeStreetActions(actionsStr).normalized
+}
+
+export function getUnusedDeckCards(boardStr: string): string[] {
+  const used = new Set(parseBoardCards(boardStr).map((c) => c.code))
+  const out: string[] = []
+  for (const r of RANKS_DESC) {
+    for (const s of SUITS) {
+      const code = `${r}${s}`
+      if (!used.has(code)) out.push(code)
+    }
+  }
+  return out
+}
+
+export function pickRandomNextBoardCard(boardStr: string, rng: () => number = Math.random): string | null {
+  const pool = getUnusedDeckCards(boardStr)
+  if (pool.length === 0) return null
+  const idx = Math.min(pool.length - 1, Math.max(0, Math.floor(rng() * pool.length)))
+  return pool[idx] ?? null
+}
+
+export function getCurrentStreetStatus(params: {
+  board: string
+  flopActions?: string
+  turnActions?: string
+  riverActions?: string
+}): CurrentStreetStatus {
+  const boardCount = parseBoardCards(params.board).length
+  const flopAnalysis = analyzeStreetActions(params.flopActions ?? '')
+  const turnAnalysis = analyzeStreetActions(params.turnActions ?? '')
+  const riverAnalysis = analyzeStreetActions(params.riverActions ?? '')
+
+  if (boardCount < 3) {
+    const empty = analyzeStreetActions('')
+    return {
+      street: 'preflop',
+      boardCount,
+      actionsStr: '',
+      analysis: empty,
+      closed: false,
+      reason: null,
+      needsNextStreetCard: false,
+      nextStreet: null,
+      isHandComplete: false,
+    }
+  }
+
+  if (boardCount === 3) {
+    const closed = flopAnalysis.closed
+    const reason = flopAnalysis.reason
+    const needsNextStreetCard = closed && (reason === 'check_check' || reason === 'call')
+    return {
+      street: 'flop',
+      boardCount,
+      actionsStr: flopAnalysis.normalized,
+      analysis: flopAnalysis,
+      closed,
+      reason,
+      needsNextStreetCard,
+      nextStreet: needsNextStreetCard ? 'turn' : null,
+      isHandComplete: closed && reason === 'fold',
+    }
+  }
+
+  if (boardCount === 4) {
+    if (flopAnalysis.reason === 'fold') {
+      return {
+        street: 'flop',
+        boardCount,
+        actionsStr: flopAnalysis.normalized,
+        analysis: flopAnalysis,
+        closed: true,
+        reason: 'fold',
+        needsNextStreetCard: false,
+        nextStreet: null,
+        isHandComplete: true,
+      }
+    }
+    const closed = turnAnalysis.closed
+    const reason = turnAnalysis.reason
+    const needsNextStreetCard = closed && (reason === 'check_check' || reason === 'call')
+    return {
+      street: 'turn',
+      boardCount,
+      actionsStr: turnAnalysis.normalized,
+      analysis: turnAnalysis,
+      closed,
+      reason,
+      needsNextStreetCard,
+      nextStreet: needsNextStreetCard ? 'river' : null,
+      isHandComplete: closed && reason === 'fold',
+    }
+  }
+
+  if (flopAnalysis.reason === 'fold') {
+    return {
+      street: 'flop',
+      boardCount,
+      actionsStr: flopAnalysis.normalized,
+      analysis: flopAnalysis,
+      closed: true,
+      reason: 'fold',
+      needsNextStreetCard: false,
+      nextStreet: null,
+      isHandComplete: true,
+    }
+  }
+  if (turnAnalysis.reason === 'fold') {
+    return {
+      street: 'turn',
+      boardCount,
+      actionsStr: turnAnalysis.normalized,
+      analysis: turnAnalysis,
+      closed: true,
+      reason: 'fold',
+      needsNextStreetCard: false,
+      nextStreet: null,
+      isHandComplete: true,
+    }
+  }
+
+  const closed = riverAnalysis.closed
+  const reason = riverAnalysis.reason
+  return {
+    street: 'river',
+    boardCount,
+    actionsStr: riverAnalysis.normalized,
+    analysis: riverAnalysis,
+    closed,
+    reason,
+    needsNextStreetCard: false,
+    nextStreet: null,
+    isHandComplete: closed,
+  }
+}
+
 export function getDefaultPreflopLineForMode(gametype: string): string {
   if (gametype === 'Cash6mGeneral_6mNL25R25') return 'F-F-R2.5-F-F-R7-C'
   if (gametype === 'Mtt8mClassic_Ante40') return 'F-F-F-R2.1-F-C'
@@ -398,6 +616,39 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
       ? getDefaultPreflopLineForMode(gametype)
       : ''
 
+  const boardCards = parseBoardCards(board)
+  const rawFlopActions = q.get('flop_actions') ?? ''
+  const rawTurnActions = q.get('turn_actions') ?? ''
+  const rawRiverActions = q.get('river_actions') ?? ''
+
+  const flopAnalysis = analyzeStreetActions(rawFlopActions)
+  const turnAnalysis = analyzeStreetActions(rawTurnActions)
+  const riverAnalysis = analyzeStreetActions(rawRiverActions)
+
+  const flopActions = boardCards.length >= 3 ? flopAnalysis.normalized : ''
+  const turnActions = boardCards.length >= 4 && flopAnalysis.reason !== 'fold' ? turnAnalysis.normalized : ''
+  const riverActions =
+    boardCards.length >= 5 && flopAnalysis.reason !== 'fold' && turnAnalysis.reason !== 'fold'
+      ? riverAnalysis.normalized
+      : ''
+
+  const rawHistorySpot = Math.max(0, Math.trunc(Number(q.get('history_spot') ?? 0) || 0))
+  const hasPostflopActions = Boolean(rawFlopActions) || Boolean(rawTurnActions) || Boolean(rawRiverActions)
+  const normalizedPostflopCount =
+    (boardCards.length >= 3 ? flopAnalysis.tokens.length : 0) +
+    (boardCards.length >= 4 && flopAnalysis.reason !== 'fold' ? turnAnalysis.tokens.length : 0) +
+    (boardCards.length >= 5 && flopAnalysis.reason !== 'fold' && turnAnalysis.reason !== 'fold'
+      ? riverAnalysis.tokens.length
+      : 0)
+
+  let historySpot = rawHistorySpot
+  if (boardCards.length === 0) {
+    const preflopCount = preflopActions ? preflopActions.split('-').filter(Boolean).length : 0
+    historySpot = Math.min(rawHistorySpot, preflopCount)
+  } else if (hasPostflopActions) {
+    historySpot = Math.min(rawHistorySpot, normalizedPostflopCount)
+  }
+
   return {
     tab,
     solutionType: tab === 'custom' ? 'custom' : solType,
@@ -405,10 +656,10 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
     depth,
     board,
     preflopActions,
-    flopActions: q.get('flop_actions') ?? '',
-    turnActions: q.get('turn_actions') ?? '',
-    riverActions: q.get('river_actions') ?? '',
-    historySpot: Number(q.get('history_spot') ?? 0) || 0,
+    flopActions,
+    turnActions,
+    riverActions,
+    historySpot,
     variant,
     openCreateDialog,
   }
@@ -480,9 +731,9 @@ export function normalizeSpotSolution(raw: any): SpotSolutionModel {
     street: (raw.street ?? 'flop') as SpotSolutionModel['street'],
     board: String(raw.board ?? ''),
     preflopActions: String(raw.preflopActions ?? ''),
-    flopActions: String(raw.flopActions ?? ''),
-    turnActions: String(raw.turnActions ?? ''),
-    riverActions: String(raw.riverActions ?? ''),
+    flopActions: normalizeClosedStreetActions(String(raw.flopActions ?? '')),
+    turnActions: normalizeClosedStreetActions(String(raw.turnActions ?? '')),
+    riverActions: normalizeClosedStreetActions(String(raw.riverActions ?? '')),
     historySpot: Number(raw.historySpot ?? 0),
     actorPos: String(raw.actorPos ?? 'BB'),
     villainPos: String(raw.villainPos ?? 'CO'),
@@ -527,9 +778,9 @@ export function normalizeBrowserSolve(
     street: res.street,
     board: res.board,
     preflopActions: meta.preflopActions,
-    flopActions: meta.flopActions,
-    turnActions: meta.turnActions,
-    riverActions: meta.riverActions,
+    flopActions: normalizeClosedStreetActions(meta.flopActions),
+    turnActions: normalizeClosedStreetActions(meta.turnActions),
+    riverActions: normalizeClosedStreetActions(meta.riverActions),
     historySpot: meta.historySpot,
     actorPos: res.actorPos,
     villainPos: res.villainPos,
@@ -686,20 +937,22 @@ export function buildActionRailNodes(spot: SpotSolutionModel): {
     actionsStr: string,
     targetList: RailStep[],
   ) => {
-    const acts = actionsStr ? actionsStr.split('-').filter(Boolean) : []
+    const analysis = analyzeStreetActions(actionsStr)
+    const acts = analysis.tokens
     const oopPos = spot.actorPos === 'BB' || spot.actorPos === 'SB' || spot.actorPos === 'OOP' ? spot.actorPos : spot.villainPos
     const ipPos = oopPos === spot.actorPos ? spot.villainPos : spot.actorPos
     const isCurrentStreet = spot.street === streetName
 
     // Root decision of this street
     if (acts.length === 0) {
+      if (!isCurrentStreet) return
       targetList.push({
         id: `${streetName}-0`,
         street: streetName,
         pos: `${spot.actorPos} ${spot.actorPos === oopPos ? 'OOP' : 'IP'}`,
         stackBb: spot.stackBb,
         potBb: spot.potBb,
-        active: isCurrentStreet,
+        active: true,
         preflopActions: spot.preflopActions,
         flopActions: streetName === 'flop' ? '' : spot.flopActions,
         turnActions: streetName === 'turn' ? '' : spot.turnActions,
@@ -747,7 +1000,7 @@ export function buildActionRailNodes(spot: SpotSolutionModel): {
       })
     }
 
-    if (isCurrentStreet) {
+    if (isCurrentStreet && !analysis.closed) {
       targetList.push({
         id: `${streetName}-${acts.length}`,
         street: streetName,
@@ -756,9 +1009,9 @@ export function buildActionRailNodes(spot: SpotSolutionModel): {
         potBb: spot.potBb,
         active: true,
         preflopActions: spot.preflopActions,
-        flopActions: spot.flopActions,
-        turnActions: spot.turnActions,
-        riverActions: spot.riverActions,
+        flopActions: streetName === 'flop' ? analysis.normalized : spot.flopActions,
+        turnActions: streetName === 'turn' ? analysis.normalized : spot.turnActions,
+        riverActions: streetName === 'river' ? analysis.normalized : spot.riverActions,
         historySpot: spot.historySpot,
         options: spot.actions.map((a) => ({
           code: a.code,
@@ -766,20 +1019,23 @@ export function buildActionRailNodes(spot: SpotSolutionModel): {
           kind: a.kind,
           freq: a.totalFreq,
           picked: false,
-          nextActions: `${actionsStr}-${a.code}`,
+          nextActions: `${analysis.normalized}-${a.code}`,
           nextHistorySpot: acts.length + 1,
         })),
       })
     }
   }
 
+  const flopAnalysis = analyzeStreetActions(spot.flopActions)
+  const turnAnalysis = analyzeStreetActions(spot.turnActions)
+
   if (boardCards.length >= 3) {
     buildStreetRail('flop', spot.flopActions, flopSteps)
   }
-  if (boardCards.length >= 4) {
+  if (boardCards.length >= 4 && flopAnalysis.reason !== 'fold') {
     buildStreetRail('turn', spot.turnActions, turnSteps)
   }
-  if (boardCards.length >= 5) {
+  if (boardCards.length >= 5 && flopAnalysis.reason !== 'fold' && turnAnalysis.reason !== 'fold') {
     buildStreetRail('river', spot.riverActions, riverSteps)
   }
 
