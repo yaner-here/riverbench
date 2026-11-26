@@ -1,3 +1,4 @@
+import { ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { CardMini } from '../../../ui/public/icons.tsx'
@@ -10,9 +11,74 @@ export interface StudyPokerTableProps {
   transitionKey: string
 }
 
+/**
+ * Maps a seat percentage coordinate (0..100, 0..100) onto normalized perimeter [0, 1000)
+ * of a stadium capsule of size (width x height) matching CSS `border-radius: 999px`.
+ */
+export function getTableRailPerimeterU(
+  xPct: number,
+  yPct: number,
+  width = 360,
+  height = 176,
+): number {
+  const r = Math.max(12, Math.min(width, height) / 2 - 2)
+  const x0 = r + 2
+  const x1 = Math.max(x0, width - r - 2)
+  const straight = Math.max(0, x1 - x0)
+  const arc = Math.PI * r
+  const total = 2 * straight + 2 * arc
+
+  const x = (xPct / 100) * width
+  const y = (yPct / 100) * height
+  const cy = height / 2
+
+  let s = 0
+  if (x >= x0 && x <= x1) {
+    s = y <= cy ? x - x0 : straight + arc + (x1 - x)
+  } else if (x > x1) {
+    const theta = Math.atan2(y - cy, x - x1)
+    const norm = Math.max(0, Math.min(Math.PI, theta + Math.PI / 2))
+    s = straight + norm * r
+  } else {
+    const theta = Math.atan2(y - cy, x - x0)
+    let rel = theta - Math.PI / 2
+    if (rel < 0) rel += 2 * Math.PI
+    const norm = Math.max(0, Math.min(Math.PI, rel))
+    s = 2 * straight + arc + norm * r
+  }
+  return Math.round(((s / total) * 1000 + 1000) % 1000)
+}
+
+function buildStadiumPath(width: number, height: number): string {
+  const r = Math.max(12, Math.min(width, height) / 2 - 2)
+  const x0 = Number((r + 2).toFixed(1))
+  const x1 = Number(Math.max(x0, width - r - 2).toFixed(1))
+  const yTop = 2
+  const yBot = Number((height - 2).toFixed(1))
+  const rFixed = Number(r.toFixed(1))
+  return `M ${x0} ${yTop} L ${x1} ${yTop} A ${rFixed} ${rFixed} 0 0 1 ${x1} ${yBot} L ${x0} ${yBot} A ${rFixed} ${rFixed} 0 0 1 ${x0} ${yTop} Z`
+}
+
 export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
   let prevTurnKey = ''
+  let prevSeatPos = ''
   let turnArrivalTick = 0
+  let railInitialized = false
+  let railPosU = 150
+  let railDir: 1 | -1 = 1
+  let ringW = 360
+  let ringH = 176
+  let ringEl: HTMLElement | undefined
+  let ringObserver: ResizeObserver | undefined
+
+  handle.signal.addEventListener(
+    'abort',
+    () => {
+      ringObserver?.disconnect()
+      ringObserver = undefined
+    },
+    { once: true },
+  )
 
   return () => {
     const { potBb, boardCards, seats, transitionKey } = handle.props
@@ -23,9 +89,34 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
 
     const currentTurnKey = `${activeSeat?.pos ?? ''}|${transitionKey}`
     if (activeSeat && currentTurnKey !== prevTurnKey) {
-      if (prevTurnKey) turnArrivalTick++
+      if (prevTurnKey && prevSeatPos !== activeSeat.pos) turnArrivalTick++
       prevTurnKey = currentTurnKey
+      prevSeatPos = activeSeat.pos
     }
+
+    if (activeCoords) {
+      const targetMod = getTableRailPerimeterU(activeCoords.x, activeCoords.y, ringW, ringH)
+      if (!railInitialized) {
+        railPosU = targetMod
+        railInitialized = true
+      } else {
+        const curMod = ((railPosU % 1000) + 1000) % 1000
+        let delta = targetMod - curMod
+        if (delta > 500) delta -= 1000
+        if (delta < -500) delta += 1000
+        if (Math.abs(Math.abs(delta) - 500) <= 2) delta = 500
+        if (delta !== 0) {
+          railDir = delta > 0 ? 1 : -1
+          railPosU += delta
+        }
+      }
+    }
+
+    const railPath = buildStadiumPath(ringW, ringH)
+    const auraOffset = -(railPosU - 95)
+    const tailBodyOffset = railDir > 0 ? -(railPosU - 92) : -(railPosU - 24)
+    const streamDashArray = railDir > 0 ? '8 10 18 8 52 904' : '52 8 18 10 8 904'
+    const headDashOffset = railDir > 0 ? -(railPosU - 32) : -(railPosU - 6)
 
     return (
       <div
@@ -34,12 +125,73 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
         data-players={seats.length}
         data-active-seat={activeSeat?.pos ?? ''}
         data-turn-tick={turnArrivalTick}
+        data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
         style={{ height: seats.length >= 8 ? '272px' : '248px' }}
       >
         <div
           class="rw-felt-ring"
           style={{ inset: seats.length >= 8 ? '40px 64px' : '36px 54px' }}
+          mix={ref((el) => {
+            if (!el || el === ringEl) return
+            ringEl = el
+            const syncSize = () => {
+              const nextW = Math.round(el.clientWidth + 10)
+              const nextH = Math.round(el.clientHeight + 10)
+              if (nextW > 40 && nextH > 40 && (nextW !== ringW || nextH !== ringH)) {
+                ringW = nextW
+                ringH = nextH
+                void handle.update()
+              }
+            }
+            syncSize()
+            if (typeof ResizeObserver !== 'undefined') {
+              ringObserver?.disconnect()
+              ringObserver = new ResizeObserver(syncSize)
+              ringObserver.observe(el)
+            }
+          })}
         >
+          {/* Directional breathing flowing light ribbon along the table rim */}
+          <svg
+            key="rail-ribbon-svg"
+            data-tst="table-turn-rail"
+            data-rail-u={((railPosU % 1000) + 1000) % 1000}
+            data-rail-dir={railDir > 0 ? 'cw' : 'ccw'}
+            class="rw-table-rail-svg"
+            viewBox={`0 0 ${ringW} ${ringH}`}
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            style={{ opacity: activeCoords ? 1 : 0 }}
+          >
+            <path
+              key="rail-track"
+              d={railPath}
+              pathLength={1000}
+              class="rw-rail-base"
+            />
+            <path
+              key="rail-aura"
+              d={railPath}
+              pathLength={1000}
+              class="rw-rail-aura"
+              style={{ strokeDasharray: '190 810', strokeDashoffset: `${auraOffset}` }}
+            />
+            <path
+              key="rail-stream"
+              d={railPath}
+              pathLength={1000}
+              class="rw-rail-stream"
+              style={{ strokeDasharray: streamDashArray, strokeDashoffset: `${tailBodyOffset}` }}
+            />
+            <path
+              key="rail-head"
+              d={railPath}
+              pathLength={1000}
+              class="rw-rail-head"
+              style={{ strokeDasharray: '38 962', strokeDashoffset: `${headDashOffset}` }}
+            />
+          </svg>
+
           <div class="rw-felt-pot-pill tabular-nums">
             <span class="rw-pot-chip" aria-hidden="true" />
             <span>POT {potBb} BB</span>

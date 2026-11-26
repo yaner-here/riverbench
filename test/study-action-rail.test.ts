@@ -513,14 +513,23 @@ describe('Study Action Rail & Street Closure Progression', () => {
     })
     expect(customFallbackRail.flopSteps.map((s) => s.pos)).toEqual(['OOP', 'IP', 'OOP'])
 
-    // SSR /solutions renders StudyPokerTable with all 6-max seats + turn beacon
+    // SSR /solutions renders StudyPokerTable with all 6-max seats + turn beacon + directional turn rail SVG
     const res = await router.fetch(new Request('http://127.0.0.1/solutions?strategy_view=strategy'))
     expect(res.status).toBe(200)
     const html = await res.text()
     expect(html).toContain('data-tst="study-poker-table"')
     expect(html).toContain('data-tst="table-turn-beacon"')
+    expect(html).toContain('data-tst="table-turn-rail"')
     for (const pos of ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB']) {
       expect(html).toContain(`data-tst="table-seat-${pos}"`)
+    }
+
+    const { getTableRailPerimeterU } = await import('../app/actions/study/public/study-poker-table.tsx')
+    const { getTableSeatLayoutCoords } = await import('../app/actions/study/public/study-types.ts')
+    const sixCoords = getTableSeatLayoutCoords(6)
+    const us = sixCoords.map((c) => getTableRailPerimeterU(c.x, c.y))
+    for (let i = 1; i < us.length; i++) {
+      expect(us[i]).toBeGreaterThan(us[i - 1]!)
     }
   })
 
