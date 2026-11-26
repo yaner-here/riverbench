@@ -35,7 +35,7 @@ export function parseRange(input, blocked=[]){
     const items=norm==='*'?Object.values(combos).flat():pairPlus?[...ranks.slice(0,ranks.indexOf(pairPlus[1])+1)].flatMap(r=>combos[r+r]):(suitedPlus&&loIdx>hiIdx)?[...ranks.slice(hiIdx+1,loIdx+1)].flatMap(r=>combos[suitedPlus[1]+r+suitedPlus[3]]):combos[norm]??[cards(token)];
     for(const c of items){
       if(c.length!==2) throw Error('无法识别范围项：'+raw);
-      const [a,b]=[...c].sort((x,y)=>x-y);
+      const [a,b]=c.toSorted((x,y)=>x-y);
       if(!bans.has(a)&&!bans.has(b)) { if(w) all.set(a*52+b,{a,b,w}); else all.delete(a*52+b); }
     }
   }

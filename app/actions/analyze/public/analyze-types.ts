@@ -409,7 +409,7 @@ export function applyClientRangeRefinements(rows: HandHistoryRow[], state: Analy
 }
 
 export function computeResultsFromHands(rows: HandHistoryRow[]): HandResultsData {
-  const ordered = [...rows].sort((a, b) => a.playedAt - b.playedAt)
+  const ordered = rows.toSorted((a, b) => a.playedAt - b.playedAt)
   let netWonBb = 0
   let allInEvBb = 0
   let wonWithSdBb = 0
@@ -445,7 +445,7 @@ export function computeResultsFromHands(rows: HandHistoryRow[]): HandResultsData
     wonWithoutSdBb: Number(wonWithoutSdBb.toFixed(2)),
     series,
     matrix,
-    recentHands: [...ordered].reverse().slice(0, 100),
+    recentHands: ordered.toReversed().slice(0, 100),
   }
 }
 

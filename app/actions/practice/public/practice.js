@@ -1574,7 +1574,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
         help.id='trainer-decision-keyboard-help';
         acts.setAttribute('aria-describedby',help.id);
         acts.onkeydown=event=>{
-          if(event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+          if(event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
           const buttons=[...acts.children].filter(button=>!button.disabled);
           const here=buttons.indexOf(event.target);
           if(here<0)return;
@@ -1689,7 +1689,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
       }
       panel.onkeydown=event=>{
         // Closed/native selects may consume Escape for their own popup.
-        if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||event.target?.tagName==='SELECT')return;
+        if(event.key!=='Escape'||event.defaultPrevented||event.isComposing||event.keyCode===229||event.target?.tagName==='SELECT')return;
         event.preventDefault();event.stopPropagation();showSettings(false);
       };
       rail.append(icon(start,'↻',busy?'求解中…':'重新抽题'),toggle);
@@ -1770,7 +1770,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
       presetReturnFocus={name:source,action:kind};
       presetDraft=null;error='';render();
     }
-    editor.onkeydown=ev=>{if(ev.key==='Escape'&&!ev.isComposing){ev.preventDefault();ev.stopPropagation();cancel();}};
+    editor.onkeydown=ev=>{if(ev.key==='Escape'&&!ev.isComposing&&ev.keyCode!==229){ev.preventDefault();ev.stopPropagation();cancel();}};
     function save(){
       const nextName=name.value.trim(), isNew=kind!=='edit';
       if(!nextName||nextName.length>48){error='请输入 1 到 48 个字符的预设名称。';presetEditorFocus=true;render();return;}
@@ -1788,7 +1788,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
       if(!drillMatchesTags(next,taggedDrills,drillTagMode))taggedDrills.clear();
       presetReturnFocus={name:nextName,action:'launch'};presetDraft=null;render();
     }
-    name.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing){ev.preventDefault();save();}};
+    name.onkeydown=ev=>{if(ev.key==='Enter'&&!ev.isComposing&&ev.keyCode!==229){ev.preventDefault();save();}};
     const actions=e('div',null,'rw-p-row');
     actions.append(btn({create:'保存训练',copy:'保存副本',edit:'保存修改'}[kind],save,'rw-cta'),
       btn('取消',cancel));
@@ -1807,7 +1807,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
     const status=e('p',entry.error??'','rw-p-note');status.setAttribute('role','status');
     const report=message=>{status.textContent=entry.error=message;};
     const cancel=()=>{drillImport=null;drillImportFocus='open';render();};
-    editor.onkeydown=event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();cancel();}};
+    editor.onkeydown=event=>{if(event.key==='Escape'&&!event.isComposing&&event.keyCode!==229){event.preventDefault();event.stopPropagation();cancel();}};
     let revision=0, reading=false;
     const view=entry.view={};
     function currentRead(token){return token===revision&&drillImport===entry&&entry.view===view;}
@@ -1964,7 +1964,7 @@ export function mountPractice(root,{api,getStudy,onNavigate,onRestoreStudy,onOpe
       };
       studioHeading=heading;
       panel.setAttribute('aria-labelledby',heading.id);
-      panel.onkeydown=event=>{if(event.key==='Escape'&&!event.isComposing){event.preventDefault();event.stopPropagation();close();}};
+      panel.onkeydown=event=>{if(event.key==='Escape'&&!event.isComposing&&event.keyCode!==229){event.preventDefault();event.stopPropagation();close();}};
       panel.append(heading,btn('关闭训练统计',close));
       if(!info.rows.length)panel.append(e('p','这个预设还没有可归属的本地记录。旧版记录没有稳定标识，继续保留在 Sessions，但不按名称归入此预设。','rw-p-note'));
       else {

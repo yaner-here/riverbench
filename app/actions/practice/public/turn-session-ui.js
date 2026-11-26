@@ -282,7 +282,7 @@ export function mountTurnSession(root,{onExit,random=Math.random}={}){
       ...(withScores&&v.hero?[el('span',Number.isFinite(v.loss)?'−'+money(v.loss,3):'未评分')]:[]))));
   }
   function reviewFeedback(active){
-    const list=events(active), last=[...list].reverse().find(x=>x.hero);
+    const list=events(active), last=list.findLast(x=>x.hero);
     if(!last)return el('p','作答后显示动作频率和模型 EV。','rws-meta');
     if(feedback==='manual'&&!revealed){
       focusReveal=button('查看上一步反馈',()=>{revealed=true;render();focusRevealedFeedback?.focus();});

@@ -148,7 +148,7 @@ function compareRecordedTimes(l,r,sign){
 export function sortAnalysisHands(hands,sort){
   if(!handSortKeys.includes(sort?.key))return hands;
   const sign=sort.direction==='ascending'?1:-1;
-  return [...hands].sort((a,b)=>{
+  return hands.toSorted((a,b)=>{
     if(sort.key==='recordedAt')return compareRecordedTimes(a.recordedAt,b.recordedAt,sign);
     const l=a.analysis?.[sort.key],r=b.analysis?.[sort.key];
     const lf=Number.isFinite(l),rf=Number.isFinite(r);

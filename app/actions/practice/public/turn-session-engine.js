@@ -5,7 +5,7 @@ const bounded=v=>typeof v==='number'&&Number.isFinite(v);
 const precision=1e-8;
 const boardText=xs=>xs.map(cardText);
 const compatible=(a,b)=>a.every(x=>!b.includes(x));
-const comboText=h=>boardText([...h].sort((a,b)=>a-b)).join('');
+const comboText=h=>boardText(h.toSorted((a,b)=>a-b)).join('');
 const identity=s=>JSON.stringify([s.version,s.cfg,s.root,s.iterations,s.matchups,s.nodes.length]);
 const assert=(ok,msg)=>{if(!ok)throw Error(msg);};
 function randomUnit(random) {

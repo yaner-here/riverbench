@@ -1001,7 +1001,7 @@ export function buildTableSeatsState(params: {
   let resolvedActorPos = spot.actorPos
   let resolvedVillainPos = spot.villainPos
   if ((spot.actorPos === 'OOP' || spot.actorPos === 'IP') && pf.activePositions.length >= 2) {
-    const orderedActive = [...pf.activePositions].sort(
+    const orderedActive = pf.activePositions.toSorted(
       (a, b) => postflopOrder.indexOf(a) - postflopOrder.indexOf(b),
     )
     const oopPos = orderedActive[0]!
@@ -1634,7 +1634,7 @@ export function buildActionRailNodes(
   const resolvePostflopPositions = (actor: string, villain: string): { oopPos: string; ipPos: string } => {
     if (actor === 'OOP' || villain === 'OOP' || actor === 'IP' || villain === 'IP') {
       if (pf.activePositions.length >= 2) {
-        const ordered = [...pf.activePositions].sort((a, b) => {
+        const ordered = pf.activePositions.toSorted((a, b) => {
           const ia = postflopOrder.indexOf(a)
           const ib = postflopOrder.indexOf(b)
           return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
@@ -1649,7 +1649,7 @@ export function buildActionRailNodes(
       return idxA < idxB ? { oopPos: actor, ipPos: villain } : { oopPos: villain, ipPos: actor }
     }
     if (pf.activePositions.length >= 2) {
-      const ordered = [...pf.activePositions].sort((a, b) => {
+      const ordered = pf.activePositions.toSorted((a, b) => {
         const ia = postflopOrder.indexOf(a)
         const ib = postflopOrder.indexOf(b)
         return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)

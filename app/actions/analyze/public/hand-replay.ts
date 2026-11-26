@@ -250,7 +250,7 @@ export function renderRecordedReplay({actions:source,board=[],streetName,actionN
     }
   }
   panel.onkeydown=event=>{
-    if(!arrowKeysEnabled||event.defaultPrevented||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+    if(!arrowKeysEnabled||event.defaultPrevented||event.isComposing||event.keyCode===229||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
     // Native inputs and surrounding row/modal controls keep their shortcuts.
     const target=event.target;
     if(target!==panel&&target!==first&&target!==previous&&target!==next&&target!==last&&

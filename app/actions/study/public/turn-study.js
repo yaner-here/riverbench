@@ -184,7 +184,7 @@ export function mountTurnStudy(root,{api,getConfig,onPractice,onPracticeDecision
       const b=button(formatAction(a),()=>visit(a));b.style.setProperty('--rw-turn-color',colors[i]);b.append(tag('small','动作频率 '+factor(a.frequency)));return b;
     }));
     const key=selected, rows=(n.hands??[]).filter(h=>!key||h.hand===key)
-      .slice().sort((a,b)=>b.reach-a.reach);
+      .toSorted((a,b)=>b.reach-a.reach);
     const left=tag('article',null,'panel'),right=tag('aside',null,'panel');
     const modes=div('inline-tabs',...[false,true].map(ev=>{
       const b=button(ev?'策略 + EV':'策略',()=>{showEV=ev;render();});

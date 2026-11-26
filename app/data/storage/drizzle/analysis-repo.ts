@@ -558,7 +558,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       wonWithoutSdBb: Number(wonWithoutSdBb.toFixed(2)),
       series,
       matrix,
-      recentHands: [...rows].reverse().slice(0, 100),
+      recentHands: rows.toReversed().slice(0, 100),
       byPosition,
     }
     return summary

@@ -1064,7 +1064,7 @@ function showDetail(n,view=study.tab){
     count.setAttribute('role','status');
     const refresh=()=>{
       const visible=study.subset==='filters'?filterStudyCombos(chosen,study.search):chosen;
-      const list=visible.slice().sort((a,b)=>b.reach-a.reach).slice(0,study.chosen?16:18);
+      const list=visible.toSorted((a,b)=>b.reach-a.reach).slice(0,study.chosen?16:18);
       results.replaceChildren(list.length?flex('combo-grid',...list.map(h=>{
         const parts=safeCards(h.combo);
         return flex('combo-card',cardRow(parts),e('span',h.hand),freqBar(h.p,color),classicComboActions(n.actions,h,metric,color));
@@ -1303,7 +1303,7 @@ function renderLocalPlans(pane){
         const target=planDestinationPicker(item.destination,'编辑计划打开的页面');
         editor.append(title,target,flex('study-plan-controls',save,cancel));
         editor.onkeydown=event=>{
-          if(event.key!=='Escape'||event.isComposing)return;
+          if(event.key!=='Escape'||event.isComposing||event.keyCode===229)return;
           event.preventDefault();event.stopPropagation();discard();
         };
         editor.onsubmit=event=>{
@@ -1752,7 +1752,7 @@ function setAnalysisFiltersOpen(open,restoreFocus=false){
 $('#toggleAnalysisFilters').onclick=()=>setAnalysisFiltersOpen($('#analysisFilters').hidden);
 $('#analysisFilterClose').onclick=()=>setAnalysisFiltersOpen(false,true);
 $('#analysisFilters').addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&isNarrowAnalyze()&&!event.defaultPrevented){
+  if(event.key==='Escape'&&isNarrowAnalyze()&&!event.defaultPrevented&&!event.isComposing&&event.keyCode!==229){
     event.preventDefault();setAnalysisFiltersOpen(false,true);
   }
 });
@@ -1806,7 +1806,7 @@ $('#analysisDeleteFilter').onclick=()=>openSavedAnalysisEdit('delete');
 $('#analysisConfirmFilter').onclick=confirmSavedAnalysisEdit;
 $('#analysisCancelFilter').onclick=()=>{closeSavedAnalysisEdit(true);status('#analysisSavedNote','');};
 $('#analysisManageFilter').onkeydown=event=>{
-  if(event.isComposing)return;
+  if(event.isComposing||event.keyCode===229)return;
   if(event.key==='Escape'){
     event.preventDefault();closeSavedAnalysisEdit(true);status('#analysisSavedNote','');
   }else if(event.key==='Enter'&&event.target===$('#analysisRenameFilterName')){
@@ -2542,7 +2542,7 @@ function renderAnalysis(){
     }));
     settings.append(settingsTrigger,densityLabel,columns);
     settings.addEventListener('keydown',ev=>{
-      if(ev.key==='Escape'&&settings.open&&!ev.defaultPrevented){
+      if(ev.key==='Escape'&&settings.open&&!ev.defaultPrevented&&!ev.isComposing&&ev.keyCode!==229){
         settings.open=false;settingsTrigger.focus();ev.preventDefault();
       }
     });

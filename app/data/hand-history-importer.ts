@@ -315,10 +315,10 @@ export function importMultiFormatHands(
       heroPos = 'BTN'
     }
 
-    const postflopVillain = [...h.actions]
-      .reverse()
-      .find((a: any) => a.street !== 'preflop' && a.street !== 'showdown' && a.player !== heroName && VOLUNTARY_TYPES.has(a.type))
-    const preflopVillain = [...preflopVol].reverse().find((a: any) => a.player !== heroName && a.type !== 'fold')
+    const postflopVillain = h.actions.findLast(
+      (a: any) => a.street !== 'preflop' && a.street !== 'showdown' && a.player !== heroName && VOLUNTARY_TYPES.has(a.type),
+    )
+    const preflopVillain = preflopVol.findLast((a: any) => a.player !== heroName && a.type !== 'fold')
     const villainName = postflopVillain?.player ?? preflopVillain?.player
     const villainSeatIdx = villainName ? seats.findIndex((s) => s.name === villainName) : -1
     const villainPos =

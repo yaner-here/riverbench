@@ -71,7 +71,7 @@ export function renderAnalysisReviewNotes(notes,hand){
     form.onsubmit=event=>{event.preventDefault();finish();};
     cancel.onclick=discard;
     form.onkeydown=event=>{
-      if(event.isComposing||event.defaultPrevented)return;
+      if(event.isComposing||event.keyCode===229||event.defaultPrevented)return;
       if(event.key==='Escape'){
         event.preventDefault();event.stopPropagation();discard();
       }
