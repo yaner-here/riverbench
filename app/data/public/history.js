@@ -1,7 +1,8 @@
 // Offline replay parser for the English PokerStars text format. This module does
 // not map decisions to an equilibrium strategy or estimate EV.
-const LIMIT = 1_000_000;
-const MAX_HANDS = 500;
+const LIMIT = 10_000_000;
+const MAX_LINES = 400_000;
+const MAX_HANDS = 5_000;
 const HEADER = /^PokerStars (?:Zoom )?(?:Hand|Game) #([\w-]+):\s*(.*)$/i;
 const ANY_POKERSTARS = /^PokerStars\s+.*?\b(?:Hand|Game)\s+#/i;
 const POS_NUMBER = '([\\d]{1,12}(?:[,][\\d]{3})*(?:\\.[\\d]{1,8})?)';
@@ -99,10 +100,10 @@ function newHand(header, lineNo) {
  */
 export function parseHistory(text, onAdmit) {
   if (typeof text !== 'string') throw new TypeError('请提供文本牌谱。');
-  if (text.length > LIMIT) throw new RangeError('单次最多导入 100 万字符。');
+  if (text.length > LIMIT) throw new RangeError('单次最多导入 1000 万字符。');
   const input = text.replace(/^\uFEFF/, '');
   const lines = input.split(/\r\n?|\n/);
-  if (lines.length > 40_000) throw new RangeError('单次最多导入 4 万行。');
+  if (lines.length > MAX_LINES) throw new RangeError('单次最多导入 40 万行。');
   const hands = [], warnings = [], seen = new Set(), candidateIds = new Set();
   let hand = null, street, unfinished = false, skippedHeader = 0, noReplay = 0, duplicate = 0;
   const close = () => {
@@ -137,7 +138,7 @@ export function parseHistory(text, onAdmit) {
       close();
       if (!h) { skippedHeader++; continue; }
       if (seen.has(h[1])) { duplicate++; continue; }
-      if (!candidateIds.has(h[1]) && candidateIds.size >= MAX_HANDS) throw new RangeError('单次最多导入 500 手牌。');
+      if (!candidateIds.has(h[1]) && candidateIds.size >= MAX_HANDS) throw new RangeError('单次最多导入 5000 手牌。');
       candidateIds.add(h[1]);
       hand = newHand(h, ln);
       hand.start = ln;

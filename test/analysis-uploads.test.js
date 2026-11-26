@@ -82,8 +82,8 @@ test('import drawer handles Escape and closing, drops a file without parsing, an
   resolve('late file');
   await delay;
   expect(input.value).toBe('pasted after selecting a file');
-  drop.ondrop(dropEvent([{size:1_000_001,text:()=>{throw Error('must not read');}}]));
-  expect(messages.at(-1)).toEqual(['文件太大，请拆成不超过 1 MB 的文本。',true]);
+  drop.ondrop(dropEvent([{size:10_000_001,text:()=>{throw Error('must not read');}}]));
+  expect(messages.at(-1)).toEqual(['文件太大，请拆成不超过 10 MB 的文本。',true]);
   drop.ondrop(dropEvent([{size:10,text:async()=>fixture(1213)}]));
   await Promise.resolve();
   expect(input.value).toContain('PokerStars Hand #1213');
@@ -117,8 +117,9 @@ test('blank and oversized paste never becomes an import batch; meaningful invali
   for(const input of ['', ' \r\n\t'])expect(analysisImportInput(input)).toEqual({error:'请选择文件或粘贴牌谱。'});
   expect(analysisImportInput(fixture(123))).toEqual({text:fixture(123)});
   expect(analysisImportInput('not a hand history')).toEqual({text:'not a hand history'});
-  expect(analysisImportInput('A'.repeat(1_000_000)).text).toHaveLength(1_000_000);
-  expect(analysisImportInput('A'.repeat(1_000_001))).toEqual({error:'文本太大，请拆成不超过 1 MB 的文本。'});
+  expect(analysisImportInput('A'.repeat(1_000_001)).text).toHaveLength(1_000_001);
+  expect(analysisImportInput('A'.repeat(10_000_000)).text).toHaveLength(10_000_000);
+  expect(analysisImportInput('A'.repeat(10_000_001))).toEqual({error:'文本太大，请拆成不超过 10 MB 的文本。'});
 });
 
 test('upload drawer styles fit cleanly inside viewport in shell.css',async()=>{
@@ -170,10 +171,10 @@ test('replacement files prevent parsing older text until a new source is ready',
 
 test('paste limit measures bytes rather than JavaScript character count',async()=>{
   const {analysisImportInput}=await import('../app/actions/analyze/public/analysis-uploads.ts');
-  const fits='牌'.repeat(333_333)+'!';
+  const fits='牌'.repeat(3_333_333)+'!';
   const exceeds=fits+'!';
   expect(analysisImportInput(fits).text).toBe(fits);
-  expect(analysisImportInput(exceeds).error).toContain('1 MB');
+  expect(analysisImportInput(exceeds).error).toContain('10 MB');
 });
 
 test('current-batch status counts and drilldown are exact and never expose superseded or persisted hands',async()=>{
@@ -402,9 +403,9 @@ test('file dialog and drag-drop accept an ordered, atomic batch without silently
   expect(input.value).toBe(combined);
   expect(ui.currentInput().error).toContain('未载入');
 
-  const noRead={size:500_000,text(){throw Error('must not read');}};
+  const noRead={size:5_000_001,text(){throw Error('must not read');}};
   dropFiles(noRead,noRead);
-  expect(notices.at(-1)[0]).toContain('合计超过 1 MB');
+  expect(notices.at(-1)[0]).toContain('合计超过 10 MB');
   expect(ui.currentInput().error).toContain('未载入');
 
   let resolveLate;

@@ -11,7 +11,7 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port,
-  maxRequestBodySize: 16 * 1024 * 1024,
+  maxRequestBodySize: 160 * 1024 * 1024,
   fetch(request) {
     return router.fetch(request)
   },

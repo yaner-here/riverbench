@@ -78,8 +78,12 @@ describe('offline PokerStars history', () => {
   test('handles absence of recognized headers and rejects excessive input', () => {
     expect(parseHistory('Full Tilt Poker Game #123').hands).toEqual([]);
     expect(parseHistory('').warnings).toHaveLength(1);
-    expect(()=>parseHistory('x'.repeat(1_000_001))).toThrow(RangeError);
-    expect(()=>parseHistory(Array.from({length:501},(_,i)=>`PokerStars Hand #${i}: Holdem No Limit (1/2)`).join('\n'))).toThrow(RangeError);
+    expect(parseHistory('x'.repeat(1_000_001)).hands).toEqual([]);
+    expect(parseHistory(Array.from({length:40_001},()=>'').join('\n')).hands).toEqual([]);
+    expect(parseHistory(Array.from({length:501},(_,i)=>`PokerStars Hand #${i}: Holdem No Limit (1/2)\nHero: posts big blind 2\n*** SUMMARY ***`).join('\n')).hands).toHaveLength(501);
+    expect(()=>parseHistory('x'.repeat(10_000_001))).toThrow('单次最多导入 1000 万字符。');
+    expect(()=>parseHistory(Array.from({length:400_001},()=>'').join('\n'))).toThrow('单次最多导入 40 万行。');
+    expect(()=>parseHistory(Array.from({length:5_001},(_,i)=>`PokerStars Hand #${i}: Holdem No Limit (1/2)`).join('\n'))).toThrow('单次最多导入 5000 手牌。');
   });
 });
 

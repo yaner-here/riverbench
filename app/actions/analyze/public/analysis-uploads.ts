@@ -120,11 +120,11 @@ export function analysisRescorePairs<T extends {id:string}>(before:readonly T[],
   return after.map((hand,i)=>[before[i],hand] as const);
 }
 
-const importByteLimit=1_000_000;
+const importByteLimit=10_000_000;
 const oversized=(value:string)=>value.length>importByteLimit||new TextEncoder().encode(value).byteLength>importByteLimit;
 
 export function analysisImportInput(value:string){
-  if(oversized(value))return {error:'文本太大，请拆成不超过 1 MB 的文本。'};
+  if(oversized(value))return {error:'文本太大，请拆成不超过 10 MB 的文本。'};
   if(!value.trim())return {error:'请选择文件或粘贴牌谱。'};
   return {text:value};
 }
@@ -179,7 +179,7 @@ export function mountAnalysisImport({dialog,trigger,closeButton,drop,file,input,
     const items=Array.from(files);
     const separator='\n\n';
     const totalBytes=items.reduce((total,item)=>total+item.size,separator.length*(items.length-1));
-    if(totalBytes>importByteLimit){notice(items.length===1?'文件太大，请拆成不超过 1 MB 的文本。':'所选文件合计超过 1 MB，请分批导入。',true);return;}
+    if(totalBytes>importByteLimit){notice(items.length===1?'文件太大，请拆成不超过 10 MB 的文本。':'所选文件合计超过 10 MB，请分批导入。',true);return;}
     pending=true;file.setAttribute?.('aria-busy','true');
     notice(items.length===1?'正在读取文件，尚未解析…':'正在读取 '+items.length+' 个文件，尚未解析…');
     try{
