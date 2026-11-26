@@ -2169,9 +2169,9 @@ export const StudyPage = clientEntry(
                     [
                       ['strategy', '策略', 'tab_strategy'],
                       ['ranges', '范围', 'tab_range'],
-                      ['breakdown', 'Breakdown · 明细', 'tab_breakdown'],
-                      ['reports', '报告：翻牌 · 聚合报告', 'tab_reports'],
-                      ['custom', 'Custom AI', 'tab_custom'],
+                      ['breakdown', '明细', 'tab_breakdown'],
+                      ['reports', '报告', 'tab_reports'],
+                      ['custom', '自定义', 'tab_custom'],
                     ] as const
                   ).map(([id, label, tst]) => {
                     const isActive = view === id || ((view as string) === 'study' && id === 'strategy')
