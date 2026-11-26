@@ -417,6 +417,20 @@ describe('Analyze Workspace SSR & UI parity', () => {
         articleTitle: 'Preflop Range Morphology',
         articleUrl: '/analyze/guide',
       },
+      {
+        statKey: 'LIMP',
+        label: 'LIMP',
+        street: 'preflop',
+        heroPct: 47.3,
+        gtoPct: 6.2,
+        diffPct: 41.1,
+        sampleCount: 8,
+        byPosition: [{ pos: 'BTN', heroPct: 20, gtoPct: 0, diffPct: 20, sampleCount: 2 }],
+        definition: 'LIMP 定义测试',
+        proTip: 'LIMP 专业提示测试',
+        articleTitle: 'SB Limp Strategy',
+        articleUrl: '/study/guide',
+      },
     ]
     const reportsHtml = await renderHtml(
       <ReportsView
@@ -431,6 +445,10 @@ describe('Analyze Workspace SSR & UI parity', () => {
       />,
     )
     expect(reportsHtml).toContain('open-stat-VPIP')
+    expect(reportsHtml).toContain('stat-diff-VPIP')
+    expect(reportsHtml).toContain('stat-diff-LIMP')
+    expect(reportsHtml).toMatch(/stat-diff-VPIP[^>]*color:\s*var\(--app-clr-best_move\)[^>]*>-32\.6%/)
+    expect(reportsHtml).toMatch(/stat-diff-LIMP[^>]*color:\s*var\(--app-clr-mistake\)[^>]*>\+41\.1%/)
     expect(reportsHtml).toContain('reports-position-chart')
     expect(reportsHtml).toContain('VPIP 定义测试')
     expect(reportsHtml).toContain('VPIP 专业提示测试')

@@ -1841,12 +1841,14 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
     const activeMetric =
       metrics.find((m) => m.statKey === selectedStatKey) ?? metrics[0] ?? null
 
-    const fmtVal = (hero: number, gto: number, diff: number) =>
-      valuesMode === 'diff'
-        ? `${diff > 0 ? '+' : ''}${diff.toFixed(1)}%`
-        : valuesMode === 'gto'
-          ? `${gto.toFixed(1)}%`
-          : `${hero.toFixed(1)}%`
+    const diffColor = (diff: number) =>
+      diff > 0
+        ? 'var(--app-clr-mistake)'
+        : diff < 0
+          ? 'var(--app-clr-best_move)'
+          : 'var(--palette-text-secondary)'
+
+    const fmtDiff = (diff: number) => `${diff > 0 ? '+' : ''}${diff.toFixed(1)}%`
 
     return (
       <div class="flex flex-col gap-4">
@@ -1956,37 +1958,58 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
         </div>
 
         {/* Left Metric List + Right Detail Chart */}
-        <div class="grid gap-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+        <div class="grid gap-4 lg:grid-cols-[360px_minmax(0,1fr)]">
           {/* Metric Pills */}
           <div class="rw-surface flex flex-col gap-1.5 rounded-lg border border-white/10 bg-paper-elevation1 p-3">
             <div class="flex items-center justify-between px-1 pb-1">
               <strong class="text-[13px] font-semibold">统计指标目录</strong>
               {loading ? <span class="text-[11px] text-text-secondary">更新中…</span> : null}
             </div>
+            {metrics.length > 0 ? (
+              <div class="grid grid-cols-[minmax(0,1fr)_54px_54px_62px] items-center gap-1.5 px-3 pb-0.5 text-[11px] text-text-secondary">
+                <span>指标</span>
+                <span class="text-right">Hero</span>
+                <span class="text-right">GTO</span>
+                <span class="text-right">差值</span>
+              </div>
+            ) : null}
             {metrics.length === 0 ? (
               <div class="p-3 text-[12px] text-text-secondary">当前筛选下没有匹配的指标。</div>
             ) : (
               metrics.map((m) => {
                 const isActive = activeMetric?.statKey === m.statKey
+                const valueColor = diffColor(m.diffPct)
                 return (
                   <button
                     key={m.statKey}
                     type="button"
                     data-tst={`open-stat-${m.statKey}`}
                     aria-current={isActive ? 'page' : undefined}
-                    class={`flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-[12px] transition-colors ${
+                    class={`grid grid-cols-[minmax(0,1fr)_54px_54px_62px] items-center gap-1.5 rounded-md border px-3 py-2 text-left text-[12px] transition-colors ${
                       isActive
                         ? 'border-primary-main/50 bg-primary-main/10 text-text-primary'
                         : 'border-white/5 bg-paper-elevation2 text-text-secondary hover:bg-paper-elevation4 hover:text-text-primary'
                     }`}
                     mix={on('click', () => onChangeFilter({ statKey: m.statKey }))}
                   >
-                    <span class="font-semibold">{m.label}</span>
-                    <span class="flex items-center gap-2 tabular-nums">
-                      <span class="font-semibold text-primary-main">
-                        {fmtVal(m.heroPct, m.gtoPct, m.diffPct)}
-                      </span>
-                      <span class="text-[11px] opacity-70">vs {m.gtoPct.toFixed(1)}%</span>
+                    <span class="truncate font-semibold">{m.label}</span>
+                    <span
+                      class={`text-right tabular-nums ${valuesMode === 'relative' ? 'font-semibold' : 'font-medium'}`}
+                      style={{ color: valueColor }}
+                    >
+                      {m.heroPct.toFixed(1)}%
+                    </span>
+                    <span
+                      class={`text-right tabular-nums ${valuesMode === 'gto' ? 'font-semibold text-text-primary' : 'opacity-75'}`}
+                    >
+                      {m.gtoPct.toFixed(1)}%
+                    </span>
+                    <span
+                      data-tst={`stat-diff-${m.statKey}`}
+                      class={`text-right tabular-nums ${valuesMode === 'diff' ? 'font-bold' : 'font-semibold'}`}
+                      style={{ color: valueColor }}
+                    >
+                      {fmtDiff(m.diffPct)}
                     </span>
                   </button>
                 )
@@ -2006,17 +2029,13 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
                     </span>
                   </div>
                   <div class="mt-0.5 text-[12px] text-text-secondary tabular-nums">
-                    Hero 均值 <strong class="text-primary-main">{activeMetric.heroPct.toFixed(1)}%</strong> · GTO 基准{' '}
-                    <strong>{activeMetric.gtoPct.toFixed(1)}%</strong> · 偏差{' '}
-                    <strong
-                      style={{
-                        color:
-                          Math.abs(activeMetric.diffPct) <= 3
-                            ? 'var(--app-clr-best_move)'
-                            : 'var(--clr-yellow)',
-                      }}
-                    >
-                      {activeMetric.diffPct > 0 ? `+${activeMetric.diffPct.toFixed(1)}%` : `${activeMetric.diffPct.toFixed(1)}%`}
+                    Hero 均值{' '}
+                    <strong style={{ color: diffColor(activeMetric.diffPct) }}>
+                      {activeMetric.heroPct.toFixed(1)}%
+                    </strong>{' '}
+                    · GTO 基准 <strong>{activeMetric.gtoPct.toFixed(1)}%</strong> · 偏差{' '}
+                    <strong style={{ color: diffColor(activeMetric.diffPct) }}>
+                      {fmtDiff(activeMetric.diffPct)}
                     </strong>{' '}
                     （共 {activeMetric.sampleCount} 手样本）
                   </div>
@@ -2096,14 +2115,12 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
                       >
                         <td class="font-semibold">{b.pos}</td>
                         <td>{b.sampleCount}</td>
-                        <td class="font-semibold text-primary-main">{b.heroPct.toFixed(1)}%</td>
+                        <td class="font-semibold" style={{ color: diffColor(b.diffPct) }}>
+                          {b.heroPct.toFixed(1)}%
+                        </td>
                         <td>{b.gtoPct.toFixed(1)}%</td>
-                        <td
-                          style={{
-                            color: b.diffPct >= 0 ? 'var(--app-clr-best_move)' : 'var(--clr-yellow)',
-                          }}
-                        >
-                          {b.diffPct > 0 ? `+${b.diffPct.toFixed(1)}%` : `${b.diffPct.toFixed(1)}%`}
+                        <td class="font-semibold" style={{ color: diffColor(b.diffPct) }}>
+                          {fmtDiff(b.diffPct)}
                         </td>
                       </tr>
                     ))}
