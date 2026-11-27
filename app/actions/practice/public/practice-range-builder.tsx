@@ -105,14 +105,14 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
   {
     id: 'btn-vs-co-3bet',
     tst: 'hs_3_preflop_BTN_3bet',
-    label: 'BTN vs CO 3-Bet',
-    preflopActions: 'F-F-R2.5',
+    label: 'SB vs BTN RFI (3-Bet 决策)',
+    preflopActions: 'F-F-F-R2.5',
     flopActions: '',
     board: '',
-    historySpot: 3,
-    actorPos: 'BTN',
-    villainPos: 'CO',
-    relPos: 'IP',
+    historySpot: 4,
+    actorPos: 'SB',
+    villainPos: 'BTN',
+    relPos: 'OOP',
     potType: '3bet',
     potBb: 4.0,
   },
@@ -129,6 +129,20 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
     relPos: 'OOP',
     potType: 'SRP',
     potBb: 7.3,
+  },
+  {
+    id: 'btn-flop-t73-cbet',
+    tst: 'hs_flop_BTN_SRP_T73',
+    label: 'Flop Ts7h3s · BTN IP C-Bet',
+    preflopActions: 'F-F-F-R2.5-F-C',
+    flopActions: 'X',
+    board: 'Ts7h3s',
+    historySpot: 1,
+    actorPos: 'BTN',
+    villainPos: 'BB',
+    relPos: 'IP',
+    potType: 'SRP',
+    potBb: 5.5,
   },
 ]
 
@@ -862,9 +876,11 @@ export function PracticeRangeBuilderView(handle: Handle<{
                   </div>
                   {sp.board ? (
                     <div class="flex items-center gap-1.5 pt-1">
-                      <CardMini rank="A" suit="s" />
-                      <CardMini rank="K" suit="d" />
-                      <CardMini rank="7" suit="c" />
+                      {Array.from({ length: Math.floor(sp.board.length / 2) }, (_, idx) => {
+                        const r = sp.board[idx * 2]!
+                        const s = sp.board[idx * 2 + 1] as 's' | 'h' | 'd' | 'c'
+                        return <CardMini key={`${r}${s}-${idx}`} rank={r} suit={s} />
+                      })}
                     </div>
                   ) : null}
                 </div>
@@ -874,7 +890,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
                 <div class="rw-surface-2 p-3 text-[12px] text-text-secondary leading-relaxed">
                   提示：{sp.actorPos} 在 {depth}bb {sp.potType} 场景下的总入池比例约为{' '}
                   <strong class="text-primary-main">
-                    {gtoSpot ? `${((1 - (gtoSpot.actions.find((a) => a.kind === 'fold')?.totalFreq ?? 0)) * 100).toFixed(1)}%` : '22%'}
+                    {gtoSpot ? `${((1 - (gtoSpot.actions.find((a) => a.kind === 'fold')?.totalFreq ?? 0)) * 100).toFixed(1)}%` : '—'}
                   </strong>
                   。可点击「提示」结合同花 Ax 与口袋对子先涂抹核心范围再提交对比。
                 </div>

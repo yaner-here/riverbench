@@ -106,38 +106,25 @@ const PREFLOP_SCENARIOS: ReadonlyArray<ScenarioTemplate> = [
   },
   {
     potType: '3bet',
-    preflopActions: 'F-F-R2.5',
-    historySpot: 3,
-    actorPos: 'BTN',
-    villainPos: 'CO',
+    preflopActions: 'F-F-F-R2.5',
+    historySpot: 4,
+    actorPos: 'SB',
+    villainPos: 'BTN',
     potBb: 4.0,
-    relPos: 'IP',
-    trail: [{ street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false }],
-  },
-  {
-    potType: '3bet',
-    preflopActions: 'F-F-R2.5-F-F-R7',
-    historySpot: 6,
-    actorPos: 'CO',
-    villainPos: 'BB',
-    potBb: 10.5,
-    relPos: 'IP',
-    trail: [
-      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
-      { street: 'preflop', actor: 'BB', label: 'Raise 7', code: 'R7', potBb: 10.5, isHero: false },
-    ],
+    relPos: 'OOP',
+    trail: [{ street: 'preflop', actor: 'BTN', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false }],
   },
   {
     potType: '4bet',
-    preflopActions: 'F-F-R2.5-R7.5-F-F',
+    preflopActions: 'F-F-F-R2.5-F-R10.5',
     historySpot: 6,
-    actorPos: 'CO',
-    villainPos: 'BTN',
-    potBb: 11.5,
-    relPos: 'OOP',
+    actorPos: 'BTN',
+    villainPos: 'BB',
+    potBb: 13.5,
+    relPos: 'IP',
     trail: [
-      { street: 'preflop', actor: 'CO', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
-      { street: 'preflop', actor: 'BTN', label: 'Raise 7.5', code: 'R7.5', potBb: 11.5, isHero: false },
+      { street: 'preflop', actor: 'BTN', label: 'Raise 2.5', code: 'R2.5', potBb: 4.0, isHero: false },
+      { street: 'preflop', actor: 'BB', label: '3-Bet 10.5', code: 'R10.5', potBb: 13.5, isHero: false },
     ],
   },
   {
@@ -762,14 +749,89 @@ export function dealHeroHand(
   return [last.c1, last.c2]
 }
 
-export function dealVillainHand(boardCards: string[], heroHole: [string, string], rand = Math.random): [string, string] {
-  const blocked = new Set([...boardCards, ...heroHole])
-  const live = deck.filter((c) => !blocked.has(c))
+export function deriveTrainerDefaultRange(pos: string, potType: string, isPreflop: boolean): string {
+  if (isPreflop && (potType === 'RFI' || potType === 'SRP' || potType === 'limp' || potType === 'iso')) {
+    return '*'
+  }
+  if (potType === '4bet' || potType === '5bet') {
+    return 'AA,KK,QQ,JJ,TT,AKs,AQs,A5s,A4s,AKo'
+  }
+  if (potType === '3bet') {
+    return 'AA,KK,QQ,JJ,TT,99,88,77,AKs,AQs,AJs,ATs,A5s,A4s,KQs,KJs,QJs,JTs,T9s,98s,AKo,AQo'
+  }
+  if (potType === 'limp' || potType === 'iso') {
+    return 'TT,99,88,77,66,55,44,33,22,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,QJs,QTs,Q9s,JTs,J9s,T9s,98s,87s,76s,65s,54s,AQo,AJo,ATo,KQo,KJo,QJo,JTo'
+  }
+  if (pos === 'UTG' || pos === 'HJ') {
+    return 'AA,KK,QQ,JJ,TT,99,88,77,66,AKs,AQs,AJs,ATs,A5s,A4s,KQs,KJs,KTs,QJs,QTs,JTs,T9s,98s,AKo,AQo,AJo,KQo'
+  }
+  if (pos === 'BB') {
+    return 'JJ,TT,99,88,77,66,55,44,33,22,AQs,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,K8s,QJs,QTs,Q9s,JTs,J9s,T9s,T8s,98s,87s,76s,65s,54s,AQo,AJo,ATo,KQo,KJo,QJo,JTo'
+  }
+  return 'AA,KK,QQ,JJ,TT,99,88,77,66,55,44,33,22,AKs,AQs,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,QJs,QTs,Q9s,JTs,J9s,T9s,98s,87s,76s,65s,54s,AKo,AQo,AJo,ATo,KQo,KJo,QJo'
+}
+
+export function dealVillainHand(
+  boardCards: string[],
+  heroHole: [string, string],
+  randOrRange: (() => number) | string = Math.random,
+  randArg = Math.random,
+): [string, string] {
+  const rangeStr = typeof randOrRange === 'string' ? randOrRange : ''
+  const rand = typeof randOrRange === 'function' ? randOrRange : randArg
+  const blockedCards = new Set([...boardCards, ...heroHole])
+  if (rangeStr.trim()) {
+    try {
+      const blockedIndices = cards([...blockedCards].join(' ')) as number[]
+      const parsed = parseRange(rangeStr, blockedIndices)
+      if (parsed.length > 0) {
+        const totalW = parsed.reduce((s, c) => s + c.w, 0)
+        let r = rand() * totalW
+        for (const c of parsed) {
+          r -= c.w
+          if (r <= 0) return [deck[c.a]!, deck[c.b]!]
+        }
+        const last = parsed[parsed.length - 1]!
+        return [deck[last.a]!, deck[last.b]!]
+      }
+    } catch {}
+  }
+  const live = deck.filter((c) => !blockedCards.has(c))
   const i1 = Math.floor(rand() * live.length)
   const c1 = live.splice(i1, 1)[0] ?? 'Qh'
   const i2 = Math.floor(rand() * live.length)
   const c2 = live.splice(i2, 1)[0] ?? 'Jd'
   return [c1, c2]
+}
+
+export function sampleSpotActionForHand(
+  spot: SpotSolutionPayload,
+  hole: [string, string],
+  rand = Math.random,
+): SpotActionItem | null {
+  if (spot.actions.length === 0) return null
+  const { probs } = lookupHandStrategy(spot, hole)
+  let sum = 0
+  const weights = spot.actions.map((a) => {
+    const p = Math.max(0, Number(probs[a.code] ?? a.totalFreq ?? 0))
+    sum += p
+    return p
+  })
+  if (sum <= 0) {
+    sum = 0
+    for (let i = 0; i < spot.actions.length; i++) {
+      const tf = Math.max(0, Number(spot.actions[i]!.totalFreq ?? 0))
+      weights[i] = tf
+      sum += tf
+    }
+  }
+  if (sum <= 0) return spot.actions[0]!
+  let target = rand() * sum
+  for (let i = 0; i < spot.actions.length; i++) {
+    target -= weights[i]!
+    if (target <= 0) return spot.actions[i]!
+  }
+  return spot.actions[spot.actions.length - 1]!
 }
 
 export async function fetchMatchingFlopReports(
@@ -861,8 +923,9 @@ export async function resolveTrainerSpotSolution(params: {
   }
 
   // 2. Fallback to Browser CFR Web Worker (ZERO server-side dynamic solver calls)
-  const defaultHero = 'QQ+,AKs,AKo,AQs,AJs,KQs,QJs,JTs,T9s,98s,77,44'
-  const defaultVillain = 'JJ+,AKs,AQs,AJs,AKo,AQo,KQs,QJs,JTs,T9s,87s,66'
+  const isPreflop = boardNorm.length < 6
+  const defaultHero = deriveTrainerDefaultRange(params.actorPos, params.potType, isPreflop)
+  const defaultVillain = deriveTrainerDefaultRange(params.villainPos, params.potType, isPreflop)
   const safeRange = (raw: string | undefined, fallback: string) => {
     const val = (raw || fallback).trim()
     try {
@@ -874,16 +937,21 @@ export async function resolveTrainerSpotSolution(params: {
   }
   const oopRaw = params.heroRelPos === 'OOP' ? safeRange(params.heroRange, defaultHero) : safeRange(params.villainRange, defaultVillain)
   const ipRaw = params.heroRelPos === 'IP' ? safeRange(params.heroRange, defaultHero) : safeRange(params.villainRange, defaultVillain)
+  const facingAmt = params.isFacingBet ? Math.max(0, Number(params.facingBetBb ?? 0)) : 0
+  const cfrPot = Math.max(0.5, Number((params.potBb - facingAmt).toFixed(2)))
   const solveReq = {
     board: boardNorm,
-    pot: params.potBb,
+    pot: cfrPot,
+    displayPotBb: params.potBb,
     stack: params.stackBb,
     oopRange: oopRaw,
     ipRange: ipRaw,
     betSizes: params.difficulty === 'simple' ? [50] : [33, 75, 125],
     iterations: 180,
     actor: params.heroRelPos,
-    facingBetBb: params.isFacingBet ? (params.facingBetBb || Number((params.potBb * 0.33).toFixed(1))) : 0,
+    actorPos: params.actorPos,
+    villainPos: params.villainPos,
+    facingBetBb: facingAmt,
   }
   const solved =
     typeof window !== 'undefined' && typeof Worker !== 'undefined'
@@ -909,8 +977,8 @@ export async function resolveTrainerSpotSolution(params: {
     exactPrecomputed: false,
     solvedInBrowser: true,
     actions: solved.actions,
-    heroRangeCount: Object.values(solved.matrix).reduce((s, c) => s + c.combos, 0),
-    villainRangeCount: 120,
+    heroRangeCount: solved.heroRangeCount || Object.values(solved.matrix).reduce((s, c) => s + c.combos, 0),
+    villainRangeCount: solved.villainRangeCount,
     avgEv: solved.avgEv,
     avgEq: solved.avgEq,
     avgEqr: solved.avgEqr,
@@ -1123,7 +1191,27 @@ export function gradeFrequencyInput(params: {
   const gtoScore = Math.max(0, Math.round(100 - freqDiffPct))
   const grade: GradeKind =
     freqDiffPct <= 8 ? 'best' : freqDiffPct <= 18 ? 'correct' : freqDiffPct <= 32 ? 'inaccuracy' : freqDiffPct <= 55 ? 'mistake' : 'blunder'
-  const evLossBb = Number(((freqDiffPct / 100) * spot.potBb * 0.12).toFixed(2))
+
+  // Compute exact expected EV loss of user's mixed strategy relative to optimal GTO EV (zero magic constants)
+  let maxEv = -Infinity
+  let usrWeightSum = 0
+  let usrWeightedEv = 0
+  for (const a of spot.actions) {
+    const ev = Number(actionEvs[a.code] ?? 0)
+    const pGto = Number(probs[a.code] ?? 0)
+    if (pGto > 0.01 && ev > maxEv) maxEv = ev
+    const uWeight = Math.max(0, Number(userFreqs[a.code] ?? 0))
+    usrWeightSum += uWeight
+    usrWeightedEv += uWeight * ev
+  }
+  if (!Number.isFinite(maxEv)) {
+    maxEv = spot.actions.reduce((mx, a) => Math.max(mx, Number(actionEvs[a.code] ?? 0)), 0)
+  }
+  const userMixEv =
+    usrWeightSum > 0
+      ? usrWeightedEv / usrWeightSum
+      : Number(actionEvs[spot.actions[0]?.code ?? ''] ?? maxEv)
+  const evLossBb = Math.max(0, Number((maxEv - userMixEv).toFixed(2)))
   const evLossPotPct = spot.potBb > 0 ? Number(((evLossBb / spot.potBb) * 100).toFixed(2)) : 0
 
   return {
@@ -1224,14 +1312,19 @@ export function evaluateShowdownWinner(
       else if (vs > hs) villainWins++
     }
   } else {
-    // 3-card flop: deterministic sampled runouts across remaining deck
-    const step = Math.max(1, Math.floor(remaining.length / 8))
-    for (let i = 0; i < remaining.length; i += step) {
-      for (let j = i + 1; j < remaining.length; j += step) {
-        const t = remaining[i]!
+    // 3-card flop: exact enumeration of all C(45, 2) = 990 two-card runouts
+    const evalHero = [b[0]!, b[1]!, b[2]!, 0, 0, h[0]!, h[1]!]
+    const evalVil = [b[0]!, b[1]!, b[2]!, 0, 0, v[0]!, v[1]!]
+    for (let i = 0; i < remaining.length; i++) {
+      const t = remaining[i]!
+      evalHero[3] = t
+      evalVil[3] = t
+      for (let j = i + 1; j < remaining.length; j++) {
         const r = remaining[j]!
-        const hs = score([...b, t, r, h[0]!, h[1]!])
-        const vs = score([...b, t, r, v[0]!, v[1]!])
+        evalHero[4] = r
+        evalVil[4] = r
+        const hs = score(evalHero)
+        const vs = score(evalVil)
         if (hs > vs) heroWins++
         else if (vs > hs) villainWins++
       }

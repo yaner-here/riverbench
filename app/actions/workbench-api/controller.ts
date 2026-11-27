@@ -528,9 +528,11 @@ export default createController(routes.workbenchApi, {
         if (typeof b.sessionId !== 'string' || !b.sessionId.trim()) {
           return json({ error: '必须提供有效的练习场次 sessionId。' }, 400)
         }
-        const grade = b.grade === undefined ? 'correct' : b.grade
-        if (typeof grade !== 'string' || !VALID_PRACTICE_GRADES.has(grade)) {
+        if (typeof b.grade !== 'string' || !VALID_PRACTICE_GRADES.has(b.grade)) {
           return json({ error: '无效的评分 grade。' }, 400)
+        }
+        if (typeof b.holeCards !== 'string' || b.holeCards.trim().length < 4) {
+          return json({ error: '必须提供有效的练习手牌 holeCards。' }, 400)
         }
         for (const numKey of ['gtoScore', 'evLossBb', 'evLossPotPct', 'freqDiffPct'] as const) {
           if (b[numKey] !== undefined && (typeof b[numKey] !== 'number' || !Number.isFinite(b[numKey]))) {
@@ -542,13 +544,13 @@ export default createController(routes.workbenchApi, {
           format: String(b.format || 'Cash'),
           potType: String(b.potType || 'SRP'),
           heroPos: String(b.heroPos || 'BTN'),
-          holeCards: String(b.holeCards || 'AsKd'),
+          holeCards: b.holeCards.trim(),
           board: String(b.board || ''),
-          grade: grade as any,
-          gtoScore: b.gtoScore ?? 85,
-          evLossBb: b.evLossBb ?? 0.1,
-          evLossPotPct: b.evLossPotPct ?? 1.5,
-          freqDiffPct: b.freqDiffPct ?? 12,
+          grade: b.grade as any,
+          gtoScore: b.gtoScore ?? 0,
+          evLossBb: b.evLossBb ?? 0,
+          evLossPotPct: b.evLossPotPct ?? 0,
+          freqDiffPct: b.freqDiffPct ?? 0,
           actionsJson: typeof b.actionsJson === 'string' ? b.actionsJson : JSON.stringify(b.actions ?? []),
           spotUrl: String(b.spotUrl || '/solutions?strategy_view=strategy'),
           starred: Boolean(b.starred),

@@ -543,7 +543,7 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
     expect(g3.grade).toBe('best')
     expect(g3.rngTargetCode).toBe('B75')
 
-    // Frequency input mode grading
+    // Frequency input mode grading computes exact EV loss from actionEvs (0 EV loss when mixing equal-EV actions)
     const freqGrade = gradeFrequencyInput({
       spot,
       heroHole: ['As', 'Ks'],
@@ -551,6 +551,28 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
     })
     expect(freqGrade.grade).toBe('best')
     expect(freqGrade.gtoScore).toBe(100)
+
+    const equalEvSpot: SpotSolutionPayload = {
+      ...spot,
+      matrix: {
+        AKs: {
+          ...spot.matrix.AKs!,
+          actionEvs: { X: 2.2, B33: 2.2, B75: 2.2 },
+        },
+      },
+      combos: [
+        {
+          ...spot.combos[0]!,
+          actionEvs: { X: 2.2, B33: 2.2, B75: 2.2 },
+        },
+      ],
+    }
+    const equalEvFreqGrade = gradeFrequencyInput({
+      spot: equalEvSpot,
+      heroHole: ['As', 'Ks'],
+      userFreqs: { X: 100, B33: 0, B75: 0 },
+    })
+    expect(equalEvFreqGrade.evLossBb).toBe(0)
   })
 
   test('Range Builder drag-paint undo/redo stack & GTO grading work end-to-end', async () => {

@@ -35,6 +35,7 @@ import {
   dealPracticeBoard,
   dealRandomCardExcluding,
   dealVillainHand,
+  deriveTrainerDefaultRange,
   evaluateShowdownWinner,
   fetchMatchingFlopReports,
   gradeFrequencyInput,
@@ -44,6 +45,7 @@ import {
   resolveRngTargetAction,
   resolveTrainerSpotSolution,
   rollRngDice,
+  sampleSpotActionForHand,
 } from './trainer-engine.ts'
 
 function actionToneColor(kind: SpotActionItem['kind'], idx: number): string {
@@ -229,6 +231,10 @@ export function PracticeTrainerView(handle: Handle<{
           ? (settings.customStackBb || Number(bp.depth) || 100)
           : (Number(bp.depth) || settings.customStackBb || 100)
 
+      const heroRangeHint =
+        settings.handsMode === 'manual' && settings.manualHands.length > 0
+          ? settings.manualHands.join(',')
+          : settings.customHeroRange
       const resolved = await resolveTrainerSpotSolution({
         gametype: bp.gametype,
         depth: bp.depth,
@@ -246,19 +252,22 @@ export function PracticeTrainerView(handle: Handle<{
         potType: bp.potType,
         isFacingBet: bp.isFacingBet,
         facingBetBb: bp.facingBetBb,
-        heroRange: settings.customHeroRange,
+        heroRange: heroRangeHint,
         villainRange: settings.customVillainRange,
         difficulty: settings.difficulty,
       })
       if (handle.signal.aborted || tableDealSeq.get(tIdx) !== dealSeq) return
 
       const heroHole = fixedHero ?? dealHeroHand(settings, resolved.spot, boardCards)
-      const villainHole = dealVillainHand(boardCards, heroHole)
+      const vilRangeForDeal =
+        settings.customVillainRange ||
+        deriveTrainerDefaultRange(bp.villainPos, bp.potType, street === 'preflop')
+      const villainHole = dealVillainHand(boardCards, heroHole, vilRangeForDeal)
       const dice = rollRngDice()
 
       const callAction = resolved.spot.actions.find((a) => a.kind === 'call')
       const resolvedFacingBetBb = callAction
-        ? Number(callAction.sizeBb ?? (bp.facingBetBb || Number(((resolved.spot.potBb || bp.potBb) * 0.33).toFixed(1))))
+        ? Number(callAction.sizeBb ?? bp.facingBetBb ?? 0)
         : 0
 
       totalHandsDealt++
@@ -432,13 +441,160 @@ export function PracticeTrainerView(handle: Handle<{
 
     const isCall = chosenAction.kind === 'call'
     const isAgg = chosenAction.kind === 'bet' || chosenAction.kind === 'raise' || chosenAction.kind === 'allin'
-    const callAmt = isCall
-      ? Number(chosenAction.sizeBb ?? (tbl.facingBetBb || Number((tbl.potBb * 0.33).toFixed(1))))
-      : 0
-    const betAdded = isCall ? callAmt : Number(chosenAction.sizeBb ?? 0)
-    if (betAdded > 0) {
-      tbl.potBb = Number((tbl.potBb + betAdded).toFixed(1))
-      tbl.heroStackBb = Math.max(0, Number((tbl.heroStackBb - betAdded).toFixed(1)))
+    const prevFacing = tbl.facingBetBb || 0
+    const heroPutIn = isCall
+      ? Number(chosenAction.sizeBb ?? prevFacing)
+      : isAgg
+        ? Math.min(tbl.heroStackBb, Number(chosenAction.sizeBb ?? 0))
+        : 0
+    if (heroPutIn > 0) {
+      tbl.potBb = Number((tbl.potBb + heroPutIn).toFixed(1))
+      tbl.heroStackBb = Math.max(0, Number((tbl.heroStackBb - heroPutIn).toFixed(1)))
+    }
+
+    const appendActs = (prev: string, extra: string[]) =>
+      [...prev.split('-').filter(Boolean), ...extra].join('-')
+
+    const applyStreetAddition = (code: string) => {
+      if (tbl.street === 'preflop') {
+        tbl.preflopActions = appendActs(tbl.preflopActions, [code])
+        tbl.historySpot = tbl.preflopActions.split('-').filter(Boolean).length
+      } else if (tbl.street === 'flop') {
+        tbl.flopActions = appendActs(tbl.flopActions, [code])
+        tbl.historySpot = tbl.flopActions.split('-').filter(Boolean).length
+      } else if (tbl.street === 'turn') {
+        tbl.turnActions = appendActs(tbl.turnActions, [code])
+        tbl.historySpot =
+          tbl.flopActions.split('-').filter(Boolean).length +
+          tbl.turnActions.split('-').filter(Boolean).length
+      } else {
+        tbl.riverActions = appendActs(tbl.riverActions, [code])
+        tbl.historySpot =
+          tbl.flopActions.split('-').filter(Boolean).length +
+          tbl.turnActions.split('-').filter(Boolean).length +
+          tbl.riverActions.split('-').filter(Boolean).length
+      }
+    }
+
+    applyStreetAddition(chosenAction.code)
+
+    // Street closes immediately if Hero called a bet, OR if Hero checked back IP (closing X-X)
+    let streetClosed = isCall || (chosenAction.kind === 'check' && tbl.heroRelPos === 'IP')
+
+    // Otherwise Villain genuinely acts on the current street using GTO solver frequencies!
+    if (!streetClosed && tbl.villainStackBb > 0.05) {
+      const vilFacingBb = isAgg ? Math.max(0, Number((heroPutIn - prevFacing).toFixed(1))) : 0
+      const vilRelPos: 'IP' | 'OOP' = tbl.heroRelPos === 'OOP' ? 'IP' : 'OOP'
+      const vilResolved = await resolveTrainerSpotSolution({
+        gametype: tbl.gametype,
+        depth: tbl.depth,
+        preflopActions: tbl.preflopActions,
+        flopActions: tbl.flopActions,
+        turnActions: tbl.turnActions,
+        riverActions: tbl.riverActions,
+        board: tbl.boardCards.join(''),
+        historySpot: tbl.historySpot,
+        potBb: tbl.potBb,
+        stackBb: Math.max(1, Math.min(tbl.heroStackBb + heroPutIn, tbl.villainStackBb + prevFacing)),
+        actorPos: tbl.villainPos,
+        villainPos: tbl.heroPos,
+        heroRelPos: vilRelPos,
+        potType: tbl.potType,
+        isFacingBet: vilFacingBb > 0,
+        facingBetBb: vilFacingBb,
+        heroRange: settings.customVillainRange,
+        villainRange: settings.customHeroRange,
+        difficulty: settings.difficulty,
+      })
+      if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
+
+      const vAct = sampleSpotActionForHand(vilResolved.spot, tbl.villainHole)
+      if (vAct) {
+        if (vAct.kind === 'fold') {
+          tbl.trail.push({
+            street: tbl.street,
+            actor: tbl.villainPos,
+            label: 'Fold',
+            code: 'F',
+            potBb: tbl.potBb,
+            isHero: false,
+          })
+          applyStreetAddition('F')
+          tbl.phase = 'hand_complete'
+          tbl.settlementNote = `对手 (${tbl.villainPos}) 弃牌 — Hero 赢得底池 ${tbl.potBb} BB`
+          return
+        }
+
+        if (vAct.kind === 'check' || vAct.kind === 'call') {
+          const vCallAmt = vAct.kind === 'call' ? Math.min(tbl.villainStackBb, vilFacingBb) : 0
+          if (vCallAmt > 0) {
+            tbl.potBb = Number((tbl.potBb + vCallAmt).toFixed(1))
+            tbl.villainStackBb = Math.max(0, Number((tbl.villainStackBb - vCallAmt).toFixed(1)))
+          }
+          tbl.trail.push({
+            street: tbl.street,
+            actor: tbl.villainPos,
+            label: vAct.kind === 'call' ? 'Call' : 'Check',
+            code: vAct.kind === 'call' ? 'C' : 'X',
+            potBb: tbl.potBb,
+            isHero: false,
+          })
+          applyStreetAddition(vAct.kind === 'call' ? 'C' : 'X')
+          streetClosed = true
+        } else {
+          // Villain bets (stabbing after Hero OOP check) or raises Hero's bet -> Hero gets to respond on the SAME street!
+          const vRawTarget = Math.min(tbl.villainStackBb + prevFacing, Math.max(vilFacingBb * 2, Number(vAct.sizeBb ?? tbl.potBb * 0.5)))
+          const vPutIn = Math.min(tbl.villainStackBb, Math.max(0.5, Number((vRawTarget - prevFacing).toFixed(1))))
+          const heroToCall = Math.max(0, Number((vPutIn - vilFacingBb).toFixed(1)))
+          tbl.potBb = Number((tbl.potBb + vPutIn).toFixed(1))
+          tbl.villainStackBb = Math.max(0, Number((tbl.villainStackBb - vPutIn).toFixed(1)))
+          tbl.trail.push({
+            street: tbl.street,
+            actor: tbl.villainPos,
+            label: vAct.label,
+            code: vAct.code,
+            potBb: tbl.potBb,
+            isHero: false,
+          })
+          applyStreetAddition(vAct.code)
+
+          if (heroToCall > 0 && tbl.heroStackBb > 0.05) {
+            tbl.facingBetBb = heroToCall
+            tbl.rngRoll = rollRngDice()
+            const heroResp = await resolveTrainerSpotSolution({
+              gametype: tbl.gametype,
+              depth: tbl.depth,
+              preflopActions: tbl.preflopActions,
+              flopActions: tbl.flopActions,
+              turnActions: tbl.turnActions,
+              riverActions: tbl.riverActions,
+              board: tbl.boardCards.join(''),
+              historySpot: tbl.historySpot,
+              potBb: tbl.potBb,
+              stackBb: Math.max(1, tbl.heroStackBb + heroToCall),
+              actorPos: tbl.heroPos,
+              villainPos: tbl.villainPos,
+              heroRelPos: tbl.heroRelPos,
+              potType: tbl.potType,
+              isFacingBet: true,
+              facingBetBb: heroToCall,
+              heroRange: settings.customHeroRange,
+              villainRange: settings.customVillainRange,
+              difficulty: settings.difficulty,
+            })
+            if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
+            tbl.spot = heroResp.spot
+            tbl.sourceMode = heroResp.sourceMode
+            tbl.phase = 'awaiting_action'
+            if (tbl.tableIndex === activeTableIdx && heroResp.spot.actions.length > 0) {
+              freqInputs = Object.fromEntries(heroResp.spot.actions.map((a, i) => [a.code, i === 0 ? 100 : 0]))
+              startTimeBankForActive()
+            }
+            return
+          }
+          streetClosed = true
+        }
+      }
     }
 
     // Check if we should deal next street or finish hand
@@ -449,53 +605,41 @@ export function PracticeTrainerView(handle: Handle<{
       river: null,
     }
     const targetStreet = nextStreet[tbl.street]
-    if (!targetStreet || (settings.gameMode === 'street' && tbl.street !== 'preflop')) {
+    const allInRunout = tbl.heroStackBb <= 0.05 || tbl.villainStackBb <= 0.05
+    if (!targetStreet || allInRunout || (settings.gameMode === 'street' && tbl.street !== 'preflop')) {
+      if (allInRunout && tbl.boardCards.length < 5) {
+        const usedAllIn = new Set([...tbl.boardCards, ...tbl.heroHole, ...tbl.villainHole])
+        while (tbl.boardCards.length < 5) {
+          const c = dealRandomCardExcluding(usedAllIn)
+          usedAllIn.add(c)
+          tbl.boardCards = [...tbl.boardCards, c]
+        }
+      }
       tbl.villainRevealed = true
       const winner = evaluateShowdownWinner(tbl.boardCards, tbl.heroHole, tbl.villainHole)
       tbl.phase = 'hand_complete'
+      const prefix = tbl.boardCards.length >= 5 ? '摊牌' : '本街结束（全跑出权益优胜）'
       tbl.settlementNote =
         winner === 'hero'
-          ? `摊牌：Hero (${tbl.heroHole.join('')}) 赢得底池 ${tbl.potBb} BB`
+          ? `${prefix}：Hero (${tbl.heroHole.join('')}) 赢得底池 ${tbl.potBb} BB`
           : winner === 'villain'
-            ? `摊牌：对手 (${tbl.villainHole.join('')}) 赢得底池 ${tbl.potBb} BB`
-            : `摊牌平分底池 ${tbl.potBb} BB`
+            ? `${prefix}：对手 (${tbl.villainHole.join('')}) 赢得底池 ${tbl.potBb} BB`
+            : `${prefix}：平分底池 ${tbl.potBb} BB`
       return
     }
 
-    // Record Villain response only when Hero did NOT close the street via Call
-    const streetAdditions: string[] = [chosenAction.code]
-    if (!isCall) {
-      const villainAct = isAgg ? 'Call' : 'Check'
-      const villainCode = isAgg ? 'C' : 'X'
-      if (betAdded > 0) {
-        tbl.potBb = Number((tbl.potBb + betAdded).toFixed(1))
-        tbl.villainStackBb = Math.max(0, Number((tbl.villainStackBb - betAdded).toFixed(1)))
-      }
-      tbl.trail.push({
-        street: tbl.street,
-        actor: tbl.villainPos,
-        label: villainAct,
-        code: villainCode,
-        potBb: tbl.potBb,
-        isHero: false,
-      })
-      streetAdditions.push(villainCode)
-    }
-
-    const appendActs = (prev: string, extra: string[]) =>
-      [...prev.split('-').filter(Boolean), ...extra].join('-')
-
+    // Prepare transition to next street
     if (tbl.street === 'preflop') {
-      tbl.preflopActions = appendActs(tbl.preflopActions, streetAdditions)
       tbl.flopActions = ''
       tbl.turnActions = ''
       tbl.riverActions = ''
       tbl.historySpot = 0
     } else if (tbl.street === 'flop') {
-      tbl.flopActions = appendActs(tbl.flopActions, streetAdditions)
+      tbl.turnActions = ''
+      tbl.riverActions = ''
       tbl.historySpot = tbl.flopActions.split('-').filter(Boolean).length
     } else if (tbl.street === 'turn') {
-      tbl.turnActions = appendActs(tbl.turnActions, streetAdditions)
+      tbl.riverActions = ''
       tbl.historySpot =
         tbl.flopActions.split('-').filter(Boolean).length +
         tbl.turnActions.split('-').filter(Boolean).length
@@ -513,6 +657,63 @@ export function PracticeTrainerView(handle: Handle<{
     tbl.facingBetBb = 0
     tbl.rngRoll = rollRngDice()
 
+    const effNextStack = Math.max(1, Math.min(tbl.heroStackBb, tbl.villainStackBb) || 40)
+
+    // If Hero is IP postflop, Villain (OOP) acts first on the new street!
+    let nextFacingBetBb = 0
+    if (tbl.heroRelPos === 'IP') {
+      const vilOopRoot = await resolveTrainerSpotSolution({
+        gametype: tbl.gametype,
+        depth: tbl.depth,
+        preflopActions: tbl.preflopActions,
+        flopActions: tbl.flopActions,
+        turnActions: tbl.turnActions,
+        riverActions: tbl.riverActions,
+        board: tbl.boardCards.join(''),
+        historySpot: tbl.historySpot,
+        potBb: tbl.potBb,
+        stackBb: effNextStack,
+        actorPos: tbl.villainPos,
+        villainPos: tbl.heroPos,
+        heroRelPos: 'OOP',
+        potType: tbl.potType,
+        isFacingBet: false,
+        facingBetBb: 0,
+        heroRange: settings.customVillainRange,
+        villainRange: settings.customHeroRange,
+        difficulty: settings.difficulty,
+      })
+      if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
+
+      const vLead = sampleSpotActionForHand(vilOopRoot.spot, tbl.villainHole)
+      if (vLead && (vLead.kind === 'bet' || vLead.kind === 'allin')) {
+        const leadAmt = Math.min(tbl.villainStackBb, Math.max(0.5, Number(vLead.sizeBb ?? tbl.potBb * 0.33)))
+        tbl.potBb = Number((tbl.potBb + leadAmt).toFixed(1))
+        tbl.villainStackBb = Math.max(0, Number((tbl.villainStackBb - leadAmt).toFixed(1)))
+        nextFacingBetBb = leadAmt
+        tbl.trail.push({
+          street: tbl.street,
+          actor: tbl.villainPos,
+          label: vLead.label,
+          code: vLead.code,
+          potBb: tbl.potBb,
+          isHero: false,
+        })
+        applyStreetAddition(vLead.code)
+      } else {
+        tbl.trail.push({
+          street: tbl.street,
+          actor: tbl.villainPos,
+          label: 'Check',
+          code: 'X',
+          potBb: tbl.potBb,
+          isHero: false,
+        })
+        applyStreetAddition('X')
+      }
+    }
+
+    tbl.facingBetBb = nextFacingBetBb
     const resolved = await resolveTrainerSpotSolution({
       gametype: tbl.gametype,
       depth: tbl.depth,
@@ -523,13 +724,13 @@ export function PracticeTrainerView(handle: Handle<{
       board: tbl.boardCards.join(''),
       historySpot: tbl.historySpot,
       potBb: tbl.potBb,
-      stackBb: Math.min(tbl.heroStackBb, tbl.villainStackBb) || 40,
+      stackBb: effNextStack,
       actorPos: tbl.heroPos,
       villainPos: tbl.villainPos,
       heroRelPos: tbl.heroRelPos,
       potType: tbl.potType,
-      isFacingBet: false,
-      facingBetBb: 0,
+      isFacingBet: nextFacingBetBb > 0,
+      facingBetBb: nextFacingBetBb,
       heroRange: settings.customHeroRange,
       villainRange: settings.customVillainRange,
       difficulty: settings.difficulty,
@@ -1486,11 +1687,11 @@ export function PracticeTrainerView(handle: Handle<{
                   <div class="rw-surface-2 p-3 flex flex-col gap-2">
                     <div class="flex justify-between">
                       <span class="text-text-secondary">Hero 范围组合</span>
-                      <strong>{Math.round(activeSpot?.heroRangeCount ?? 180)} combos</strong>
+                      <strong>{activeSpot ? `${Math.round(activeSpot.heroRangeCount)} combos` : '—'}</strong>
                     </div>
                     <div class="flex justify-between">
                       <span class="text-text-secondary">对手范围组合</span>
-                      <strong>{Math.round(activeSpot?.villainRangeCount ?? 160)} combos</strong>
+                      <strong>{activeSpot ? `${Math.round(activeSpot.villainRangeCount)} combos` : '—'}</strong>
                     </div>
                   </div>
                 ) : null}
@@ -1498,14 +1699,20 @@ export function PracticeTrainerView(handle: Handle<{
                 {settings.showEquityChart ? (
                   <div class="rw-surface-2 p-3 flex flex-col gap-2">
                     <div class="text-[11px] text-text-secondary">范围平均权益 (Equity) 与 EQR</div>
-                    <div class="h-2.5 rounded-full overflow-hidden flex bg-paper-elevation4">
-                      <span style={{ width: `${Math.round((activeSpot?.avgEq ?? 0.5) * 100)}%`, background: 'var(--clr-hero)' }} />
-                      <span style={{ width: `${Math.round((1 - (activeSpot?.avgEq ?? 0.5)) * 100)}%`, background: 'var(--clr-opponent)' }} />
-                    </div>
-                    <div class="flex justify-between text-[11px] tabular-nums">
-                      <span class="text-primary-main">Hero {((activeSpot?.avgEq ?? 0.5) * 100).toFixed(1)}%</span>
-                      <span class="text-[#ff8f00]">对手 {((1 - (activeSpot?.avgEq ?? 0.5)) * 100).toFixed(1)}%</span>
-                    </div>
+                    {activeSpot ? (
+                      <>
+                        <div class="h-2.5 rounded-full overflow-hidden flex bg-paper-elevation4">
+                          <span style={{ width: `${Math.round(activeSpot.avgEq * 100)}%`, background: 'var(--clr-hero)' }} />
+                          <span style={{ width: `${Math.round((1 - activeSpot.avgEq) * 100)}%`, background: 'var(--clr-opponent)' }} />
+                        </div>
+                        <div class="flex justify-between text-[11px] tabular-nums">
+                          <span class="text-primary-main">Hero {(activeSpot.avgEq * 100).toFixed(1)}%</span>
+                          <span class="text-[#ff8f00]">对手 {((1 - activeSpot.avgEq) * 100).toFixed(1)}%</span>
+                        </div>
+                      </>
+                    ) : (
+                      <div class="text-[11px] text-text-secondary">开始训练后显示当前节点双方真实权益</div>
+                    )}
                   </div>
                 ) : null}
 
