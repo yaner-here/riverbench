@@ -945,6 +945,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
     const exactTurnComplete = `document.querySelector('[data-tst="study-solve-status"]')?.textContent.includes('转河 DCFR')`
     await waitFor(exactTurnComplete)
+    await browser.clickSelector('.rw-matrix-cell[data-hand="77"]')
     await browser.clickSelector('[data-tst="study-edit-nodelock"]')
     await browser.clickSelector('[data-tst="study-apply-nodelock"]')
     await waitFor(`(${exactTurnComplete}) && document.querySelector('[data-tst="study-edit-nodelock"]')?.textContent.includes('编辑锁定')`)
