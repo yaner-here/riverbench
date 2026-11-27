@@ -98,10 +98,8 @@ export const DEFAULT_DASHBOARD_TILES = [
   'StudyCustomSolutions',
   'PracticeRangeBuilder',
   'AnalyzeHandsV4',
-  'StudyCustomReports',
-  'PracticeDrills',
+  'StudyReports',
   'external_HelpCenter',
-  'Coaching',
   'external_Deals',
 ]
 

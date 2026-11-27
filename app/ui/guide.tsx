@@ -63,18 +63,6 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
                   {guide.intro}
                 </p>
               </div>
-              <nav class="flex flex-wrap items-center gap-2 pt-1" aria-label="快速直达入口">
-                {guide.quickLinks.map(([label, href], idx) => (
-                  <a
-                    key={href + label}
-                    data-guide-route
-                    href={href}
-                    class={idx === 0 ? 'rw-btn rw-btn-md rw-btn-primary' : 'rw-btn rw-btn-md rw-btn-outline'}
-                  >
-                    {label}
-                  </a>
-                ))}
-              </nav>
             </header>
 
             {/* Core Concept Strip (when provided) */}
@@ -124,21 +112,23 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
                     </ol>
                   </div>
 
-                  <nav
-                    class="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10"
-                    aria-label={section.title + '相关页面'}
-                  >
-                    {section.links.map(([label, href], lIdx) => (
-                      <a
-                        key={href + label}
-                        data-guide-route
-                        href={href}
-                        class={lIdx === 0 ? 'rw-btn rw-btn-sm rw-btn-outline' : 'rw-btn rw-btn-sm rw-btn-secondary'}
-                      >
-                        {label} →
-                      </a>
-                    ))}
-                  </nav>
+                  {section.links.length > 0 ? (
+                    <nav
+                      class="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10"
+                      aria-label={section.title + '相关页面'}
+                    >
+                      {section.links.map(([label, href], lIdx) => (
+                        <a
+                          key={href + label}
+                          data-guide-route
+                          href={href}
+                          class={lIdx === 0 ? 'rw-btn rw-btn-sm rw-btn-outline' : 'rw-btn rw-btn-sm rw-btn-secondary'}
+                        >
+                          {label} →
+                        </a>
+                      ))}
+                    </nav>
+                  ) : null}
                 </section>
               ))}
             </div>
@@ -149,20 +139,11 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
                 data-tst="guide-grading-section"
                 class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-5 flex flex-col gap-3.5"
               >
-                <div class="flex items-center justify-between flex-wrap gap-2">
-                  <div>
-                    <h2 class="font-heading text-[17px] font-bold text-text-primary">5 级决策评分体系说明</h2>
-                    <p class="text-[12px] text-text-secondary mt-0.5">
-                      训练器与统计面板统一依据 GTO 频率偏差与 EV 损失（bb / 占底池比例）对每次英雄决策评定等级
-                    </p>
-                  </div>
-                  <a
-                    data-guide-route
-                    href={routes.practice.section.href({ section: 'stats' })}
-                    class="rw-btn rw-btn-sm rw-btn-outline"
-                  >
-                    查看我的评分统计 →
-                  </a>
+                <div>
+                  <h2 class="font-heading text-[17px] font-bold text-text-primary">5 级决策评分体系说明</h2>
+                  <p class="text-[12px] text-text-secondary mt-0.5">
+                    训练器与统计面板统一依据 GTO 频率偏差与 EV 损失（bb / 占底池比例）对每次英雄决策评定等级
+                  </p>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
                   {guide.grades.map((g) => (

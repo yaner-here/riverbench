@@ -1497,7 +1497,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await sweepVisibleButtons(cdp)
 
       await verifyRouteBothViewports(cdp, '/user/appearance')
-      for (const tab of ['trainer', 'cards', 'text', 'seat', 'other', 'colors']) {
+      for (const tab of ['cards', 'text', 'seat', 'other', 'colors']) {
         await cdp.clickSelector(`[data-tst="appearance-tab-${tab}"]`)
         await sweepVisibleButtons(cdp, { skipTsts: ['appearance-reset-all'] })
       }

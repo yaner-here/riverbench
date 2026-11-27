@@ -82,11 +82,10 @@ const USER_NAV: Array<{ id: UserNavKey; labelKey: TranslationKey; defaultLabel: 
   { id: 'lang', labelKey: 'user.nav.lang', defaultLabel: '语言', icon: 'lang' },
 ]
 
-type AppearanceTabKey = 'colors' | 'trainer' | 'cards' | 'text' | 'seat' | 'other'
+type AppearanceTabKey = 'colors' | 'cards' | 'text' | 'seat' | 'other'
 
 const APPEARANCE_TABS: ReadonlyArray<{ id: AppearanceTabKey; label: string }> = [
   { id: 'colors', label: 'Colors' },
-  { id: 'trainer', label: 'Trainer' },
   { id: 'cards', label: 'Cards' },
   { id: 'text', label: 'Text & Backgrounds' },
   { id: 'seat', label: 'Preferred Seat' },
@@ -406,25 +405,20 @@ export const UserPage = clientEntry(
             <div class="flex flex-col gap-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h1 class="font-heading text-[22px] font-bold text-text-primary">{tr('user.account.title')}</h1>
-                <div class="flex items-center gap-2">
-                  <a href="/login" class="rw-btn rw-btn-md rw-btn-outline" data-tst="btn-switch-account">
-                    切换账户
-                  </a>
-                  <button
-                    type="button"
-                    class="rw-btn rw-btn-md border border-error-main/40 bg-error-main/15 text-error-light hover:bg-error-main/25"
-                    data-tst="account-logout-btn"
-                    mix={on('click', async () => {
-                      try {
-                        await fetch(routes.workbenchApi.authLogout.href(), { method: 'POST' })
-                      } finally {
-                        window.location.assign('/login')
-                      }
-                    })}
-                  >
-                    注销登录
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  class="rw-btn rw-btn-md border border-error-main/40 bg-error-main/15 text-error-light hover:bg-error-main/25"
+                  data-tst="account-logout-btn"
+                  mix={on('click', async () => {
+                    try {
+                      await fetch(routes.workbenchApi.authLogout.href(), { method: 'POST' })
+                    } finally {
+                      window.location.assign('/login')
+                    }
+                  })}
+                >
+                  注销登录
+                </button>
               </div>
 
               <div class="rw-surface flex flex-col gap-3.5 p-5">
@@ -513,18 +507,6 @@ export const UserPage = clientEntry(
               <WipOverlay />
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h1 class="font-heading text-[22px] font-bold text-text-primary">{tr('user.subscription.title')}</h1>
-                <div class="flex items-center gap-3 text-[12px]">
-                  <a
-                    href="/code"
-                    data-tst="subscription-header-redeem-code"
-                    class="font-semibold text-primary-main hover:underline"
-                  >
-                    Have a code?
-                  </a>
-                  <a href="/subscription/tier-overview" class="text-text-secondary hover:text-text-primary hover:underline">
-                    账户方案
-                  </a>
-                </div>
               </div>
 
               {/* Promo Code Redemption Card (always available, highlighted on /code) */}
@@ -793,7 +775,7 @@ export const UserPage = clientEntry(
                     </div>
 
                     <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                      {COLOR_SLOT_GROUPS.map((group) => (
+                      {COLOR_SLOT_GROUPS.filter((group) => !group.slots.some((s) => s.key === 'cardBack')).map((group) => (
                         <div key={group.title} class="rw-surface-2 flex flex-col gap-2.5 p-3.5">
                           <div class="text-[12px] font-semibold text-text-secondary">{group.title}</div>
                           <div class="grid grid-cols-2 gap-2.5">
@@ -892,55 +874,7 @@ export const UserPage = clientEntry(
                 </div>
               ) : null}
 
-              {/* Tab 2: Trainer Themes (All 11 Presets) */}
-              {appearanceTab === 'trainer' ? (
-                <div class="rw-surface flex flex-col gap-4 p-5">
-                  <div>
-                    <h2 class="text-[15px] font-semibold text-text-primary">训练器与矩阵预设主题 · 11 Trainer Themes</h2>
-                    <p class="text-[12px] text-text-secondary">
-                      覆盖全部 11 款 River Workbench 预设主题，选择即刻应用并保存至账户。
-                    </p>
-                  </div>
-                  <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
-                    {APPEARANCE_PRESETS.map((preset) => {
-                      const activePreset = appearance.preset === preset.id
-                      const fold = preset.colors.fold ?? appearance.colors.fold
-                      const call = preset.colors.call ?? appearance.colors.call
-                      const raise = preset.colors.raise ?? appearance.colors.raise
-                      const overbet = preset.colors.overbet ?? appearance.colors.overbet
-                      return (
-                        <button
-                          key={preset.id}
-                          type="button"
-                          data-tst={`trainer-theme-${preset.id}`}
-                          aria-pressed={activePreset}
-                          class={
-                            'rw-surface-2 flex flex-col gap-2 p-3 text-left transition ' +
-                            (activePreset ? 'border-primary-main bg-primary-main/10' : 'hover:border-white/25')
-                          }
-                          mix={on('click', () => selectPreset(preset.id))}
-                        >
-                          <div class="flex h-10 items-center justify-center rounded-sm border border-white/10 px-2" style={{ background: preset.feltBg }}>
-                            <div class="flex w-full gap-1">
-                              <span class="h-3 flex-1 rounded-xs" style={{ background: fold }} />
-                              <span class="h-3 flex-1 rounded-xs" style={{ background: call }} />
-                              <span class="h-3 flex-1 rounded-xs" style={{ background: raise }} />
-                              <span class="h-3 flex-1 rounded-xs" style={{ background: overbet }} />
-                            </div>
-                          </div>
-                          <div class="flex items-center justify-between">
-                            <strong class="text-[13px] text-text-primary">{preset.name}</strong>
-                            {activePreset ? <span class="rw-badge-new">ACTIVE</span> : null}
-                          </div>
-                          <span class="text-[11px] text-text-secondary">{preset.subtitle}</span>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              ) : null}
-
-              {/* Tab 3: Cards (2-vs-4 Color Deck, Colored/Blank Theme, Suit Pickers & Card Back) */}
+              {/* Tab 2: Cards (2-vs-4 Color Deck, Colored/Blank Theme, Suit Pickers & Card Back) */}
               {appearanceTab === 'cards' ? (
                 <div class="flex flex-col gap-4">
                   <div class="rw-surface flex flex-col gap-4 p-5" data-tst="appearance-card-themes">
@@ -1035,6 +969,7 @@ export const UserPage = clientEntry(
                           id="appearance-card-back-color"
                           name="cardBackColor"
                           type="color"
+                          data-tst="color-picker-cardBack"
                           aria-label="自定义牌背颜色"
                           value={appearance.cardBack}
                           class="h-6 w-8 cursor-pointer rounded border border-white/15 bg-transparent p-0"
@@ -1384,62 +1319,57 @@ export const UserPage = clientEntry(
                 </button>
               </div>
 
-              {/* Local Replay & Study Rail quick toggles preserved for existing settings-hotkeys integration */}
-              <div class="rw-surface flex flex-col gap-3 p-4">
-                <label class="flex cursor-pointer items-center justify-between gap-4" for="hotkeys-replay-arrows">
-                  <div>
-                    <strong class="text-[13px] text-text-primary">分析器实录回放方向键 (← / →)</strong>
-                    <div class="text-[12px] text-text-secondary">控制 Replayer 是否响应方向键逐步推进</div>
-                  </div>
-                  <input
-                    id="hotkeys-replay-arrows"
-                    name="replayArrowKeys"
-                    type="checkbox"
-                    checked={replayKeys}
-                    mix={on('change', (e) => {
-                      replayKeys = e.currentTarget.checked
-                      applyReplayArrowKeys(replayKeys)
-                      hotkeys = saveHotkeysPrefs({
-                        ...hotkeys,
-                        replayer: { ...hotkeys.replayer, arrowNav: replayKeys },
-                      })
-                      feedback = '已保存回放快捷键偏好。'
-                      void handle.update()
-                    })}
-                  />
-                </label>
-                <label class="flex cursor-pointer items-center justify-between gap-4 border-t border-white/[0.06] pt-3" for="hotkeys-study-rail">
-                  <div>
-                    <strong class="text-[13px] text-text-primary">Study 行动轨键盘导航 (← / → / Home / End)</strong>
-                    <div class="text-[12px] text-text-secondary">允许使用方向键浏览 Study 行动线节点</div>
-                  </div>
-                  <input
-                    id="hotkeys-study-rail"
-                    name="studyActionRailKeys"
-                    type="checkbox"
-                    checked={railKeys}
-                    mix={on('change', (e) => {
-                      railKeys = e.currentTarget.checked
-                      applyStudyActionRailKeys(railKeys)
-                      feedback = '已保存行动轨快捷键偏好。'
-                      void handle.update()
-                    })}
-                  />
-                </label>
-              </div>
-
-              {/* All 5 Workbench Hotkey Categories */}
+              {/* All 5 Workbench Hotkey Categories (with contextual Arrow-Key toggles integrated in-place) */}
               <div class="flex flex-col gap-3.5">
                 {HOTKEY_CATEGORIES.map((cat) => {
                   const items = HOTKEY_CATALOG.filter((item) => item.category === cat.id)
                   const groupBindings = hotkeys[cat.id] as Record<string, string | boolean>
                   return (
                     <div key={cat.id} class="rw-surface flex flex-col gap-2 p-4" data-tst={`hotkey-group-${cat.id}`}>
-                      <div class="mb-1 flex items-center justify-between">
+                      <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
                         <h2 class="text-[14px] font-semibold text-primary-main">
                           {cat.labelZh} · {cat.labelEn}
                         </h2>
-                        <span class="text-[11px] text-text-secondary">{items.length} 项绑定</span>
+                        <div class="flex items-center gap-3">
+                          {cat.id === 'study' ? (
+                            <label class="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-text-secondary" for="hotkeys-study-rail">
+                              <input
+                                id="hotkeys-study-rail"
+                                name="studyActionRailKeys"
+                                type="checkbox"
+                                checked={railKeys}
+                                mix={on('change', (e) => {
+                                  railKeys = e.currentTarget.checked
+                                  applyStudyActionRailKeys(railKeys)
+                                  feedback = '已保存行动轨快捷键偏好。'
+                                  void handle.update()
+                                })}
+                              />
+                              <span>启用行动轨方向键</span>
+                            </label>
+                          ) : cat.id === 'replayer' ? (
+                            <label class="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-text-secondary" for="hotkeys-replay-arrows">
+                              <input
+                                id="hotkeys-replay-arrows"
+                                name="replayArrowKeys"
+                                type="checkbox"
+                                checked={replayKeys}
+                                mix={on('change', (e) => {
+                                  replayKeys = e.currentTarget.checked
+                                  applyReplayArrowKeys(replayKeys)
+                                  hotkeys = saveHotkeysPrefs({
+                                    ...hotkeys,
+                                    replayer: { ...hotkeys.replayer, arrowNav: replayKeys },
+                                  })
+                                  feedback = '已保存回放快捷键偏好。'
+                                  void handle.update()
+                                })}
+                              />
+                              <span>启用方向键步进</span>
+                            </label>
+                          ) : null}
+                          <span class="text-[11px] text-text-secondary">{items.length} 项绑定</span>
+                        </div>
                       </div>
                       {items.map((item) => {
                         const currentKey = String(groupBindings[item.action] ?? item.defaultKey)
@@ -1543,14 +1473,6 @@ export const UserPage = clientEntry(
             <div class="flex flex-col gap-4">
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h1 class="font-heading text-[22px] font-bold text-text-primary">{tr('user.lang.title')}</h1>
-                <div class="flex items-center gap-3 text-[12px]">
-                  <a href="/" class="text-primary-main hover:underline">
-                    {tr('user.lang.backHome')}
-                  </a>
-                  <a href={routeHref('study', 'guide')} class="text-text-secondary hover:text-text-primary hover:underline">
-                    翻译反馈 Discord
-                  </a>
-                </div>
               </div>
               <div class="rw-surface grid grid-cols-1 gap-2.5 p-4 sm:grid-cols-2 md:grid-cols-3">
                 {SUPPORTED_LANGUAGES.map((l) => {

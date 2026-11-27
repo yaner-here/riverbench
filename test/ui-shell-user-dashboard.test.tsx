@@ -334,13 +334,16 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     expect(megaMenus.analyze.rows.map((r) => r.tst)).toContain('analyze-menu-link-AnalyzeHandsV4')
   })
 
-  test('Dashboard renders 11 default tiles + all 9 extra tiles without fake hardcoded 159/297 telemetry', async () => {
-    expect(ALL_SHORTCUT_TILES.length).toBe(20)
-    expect(DEFAULT_SELECTED_TILE_IDS.length).toBe(11)
+  test('Dashboard renders 9 unique default tiles + 5 extra tiles without duplicate destinations or fake telemetry', async () => {
+    expect(ALL_SHORTCUT_TILES.length).toBe(14)
+    expect(DEFAULT_SELECTED_TILE_IDS.length).toBe(9)
+    // Every shortcut tile must point to a strictly unique route href
+    const tileHrefs = ALL_SHORTCUT_TILES.map((tile) => `${tile.page}:${tile.sub ?? ''}`)
+    expect(new Set(tileHrefs).size).toBe(ALL_SHORTCUT_TILES.length)
 
     const html = await renderHtml(<DashboardView />)
     expect(html).toContain('id="dashboard"')
-    expect(html).toContain('River Workbench 实战指南')
+    expect(html).toContain('使用指南')
     expect(html).toContain('站内练习数据')
     expect(html).toContain('站外分析数据')
     expect(html).toContain('data-tst="dashboard-settings-dialog"')
@@ -356,7 +359,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
       expect(html).toContain(`data-tst="dashboard-settings-selected:${id}"`)
     }
     const extraIds = ALL_SHORTCUT_TILES.map((t) => t.id).filter((id) => !DEFAULT_SELECTED_TILE_IDS.includes(id))
-    expect(extraIds.length).toBe(9)
+    expect(extraIds.length).toBe(5)
     for (const id of extraIds) {
       expect(html).toContain(`data-tst="dashboard-settings-available:${id}"`)
     }
@@ -366,15 +369,20 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     const accountHtml = await renderHtml(<UserPage section="account" />)
     expect(accountHtml).toContain('data-tst="account-email"')
     expect(accountHtml).not.toContain('player@example.com')
+    expect(accountHtml).not.toContain('data-tst="btn-switch-account"')
   })
 
-  test('UserPage renders all 6 Appearance tabs, 5 Hotkey groups, 18 Language cards, and /code', async () => {
+  test('UserPage renders 5 non-overlapping Appearance tabs, 5 Hotkey groups, 18 Language cards, and /code', async () => {
     const appearanceHtml = await renderHtml(<UserPage section="appearance" />)
-    for (const tabId of ['colors', 'trainer', 'cards', 'text', 'seat', 'other']) {
+    for (const tabId of ['colors', 'cards', 'text', 'seat', 'other']) {
       expect(appearanceHtml).toContain(`data-tst="appearance-tab-${tabId}"`)
     }
+    expect(appearanceHtml).not.toContain('data-tst="appearance-tab-trainer"')
     expect(appearanceHtml).toContain('data-tst="color-picker-call"')
-    expect(appearanceHtml).toContain('data-tst="color-picker-cardBack"')
+    expect(appearanceHtml).not.toContain('data-tst="color-picker-cardBack"')
+
+    const subHtml = await renderHtml(<UserPage section="subscription" />)
+    expect(subHtml).not.toContain('data-tst="subscription-header-redeem-code"')
 
     const hotkeysHtml = await renderHtml(<UserPage section="hotkeys" />)
     for (const group of ['global', 'study', 'rangeBuilder', 'replayer', 'practice']) {
