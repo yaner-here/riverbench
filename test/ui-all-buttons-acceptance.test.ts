@@ -1254,6 +1254,14 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(afterUtgFold.search).toContain('preflop_actions=F')
       expect(afterUtgFold.search).not.toContain('board=')
       expect(afterUtgFold.activePos).toBe('HJ')
+      const foldedBorder = await cdp.eval<string | null>(`(async () => {
+        const seat = document.querySelector('[data-tst="table-seat-UTG"][data-folded="true"]');
+        if (!seat) return null;
+        await Promise.all(seat.getAnimations().filter((animation) => animation instanceof CSSTransition)
+          .map((transition) => transition.finished));
+        return getComputedStyle(seat).borderTopColor;
+      })()`)
+      expect(foldedBorder).toBe('rgba(0, 0, 0, 0)')
 
       const raisePoint = await cdp.eval<{ x: number; y: number } | null>(`(() => {
         const btns = Array.from(document.querySelectorAll('.rw-rail-node[data-active="true"] button[data-rail-btn="true"]'));

@@ -590,6 +590,10 @@
     0 6px 16px rgba(0, 0, 0, 0.55);
 }
 
+.rw-felt-seat[data-folded='true'] {
+  border-color: transparent;
+}
+
 .rw-felt-seat[data-hero='true']::before,
 .rw-felt-seat[data-turn-active='true']::before {
   opacity: 1;
