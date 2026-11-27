@@ -44,6 +44,60 @@ describe('Browser real-time CFR Web Worker solver', () => {
     expect(locked.matrix.AA.locked).toBe(true)
     expect(locked.matrix.AA.probs.B125).toBeCloseTo(1, 3)
 
+    // Genuine 2-player CFR+ verification: locking value hands (AA, KK, AKs) to 100% Check
+    // removes traps/nut bets from B125, shifting Villain's counter-response and changing unlocked hands' action EVs!
+    const lockedTraps = solveCustomSpotInBrowser({
+      board: 'As Kd 7c 4h 2s',
+      pot: 14.5,
+      stack: 35,
+      oopRange: 'AA,KK,QQ,AKs,AQs,KQs,77,44',
+      ipRange: 'AA,KK,QQ,JJ,AKs,AQs,AQo,KQs,JTs',
+      betSizes: [33, 75, 125],
+      iterations: 200,
+      actor: 'OOP',
+      locks: [
+        { hand: 'AA', probs: { X: 1, B33: 0, B75: 0, B125: 0 } },
+        { hand: 'KK', probs: { X: 1, B33: 0, B75: 0, B125: 0 } },
+        { hand: 'AKs', probs: { X: 1, B33: 0, B75: 0, B125: 0 } },
+      ],
+    })
+    expect(lockedTraps.matrix['44'].actionEvs.B125).not.toBe(base.matrix['44'].actionEvs.B125)
+
+    // Genuine tree-geometry EQR: on identical ranges, IP realizes strictly more equity than OOP (never hardcoded 1.08/0.93)
+    const ipSym = solveCustomSpotInBrowser({
+      board: 'As Kd 7c 4h 2s',
+      pot: 10,
+      stack: 30,
+      oopRange: 'AA,KK,QQ,JJ,TT,99,AKs,KQs,76s,65s',
+      ipRange: 'AA,KK,QQ,JJ,TT,99,AKs,KQs,76s,65s',
+      betSizes: [50, 100],
+      iterations: 200,
+      actor: 'IP',
+    })
+    const oopSym = solveCustomSpotInBrowser({
+      board: 'As Kd 7c 4h 2s',
+      pot: 10,
+      stack: 30,
+      oopRange: 'AA,KK,QQ,JJ,TT,99,AKs,KQs,76s,65s',
+      ipRange: 'AA,KK,QQ,JJ,TT,99,AKs,KQs,76s,65s',
+      betSizes: [50, 100],
+      iterations: 200,
+      actor: 'OOP',
+    })
+    expect(ipSym.avgEqr).toBeGreaterThan(oopSym.avgEqr)
+    // Polarized OOP range (nuts + bluffs vs condensed bluff-catchers) achieves > 1.0 EQR even OOP, proving EQR is never hardcoded
+    const polarOop = solveCustomSpotInBrowser({
+      board: 'As Kd 7c 4h 2s',
+      pot: 10,
+      stack: 30,
+      oopRange: 'AA,77,65s,54s',
+      ipRange: 'QQ,JJ,TT,99',
+      betSizes: [75, 125],
+      iterations: 200,
+      actor: 'OOP',
+    })
+    expect(polarOop.avgEqr).toBeGreaterThan(1.1)
+
     // Test Range Builder grading (M10: scores only active GTO or user-painted cells, not empty 0-weight cells)
     const userGrid: Record<string, Record<string, number>> = {
       AA: { ...base.matrix.AA.probs },
