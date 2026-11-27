@@ -47,8 +47,11 @@ function run(inputPath: string, outputDir: string): number {
   const archivedInput = join(outputDir, 'input.json')
   writeFileSync(archivedInput, input, { flag: 'wx' })
 
-  const sourcePaths = ['solver-tree.js', 'river-tree.js', 'omaha-river.js', 'public/poker.js']
-  const solverFiles = Object.fromEntries(sourcePaths.map((path) => {
+  const enginePaths = [
+    'solver-tree.js', 'river-tree.js', 'omaha-river.js',
+    'public/poker.js', 'public/wasm-solver.ts', 'public/river-gto.wasm',
+  ]
+  const solverFiles = Object.fromEntries(enginePaths.map((path) => {
     const from = join(import.meta.dir, '../app/data', path)
     const to = join(outputDir, 'engine', path)
     mkdirSync(join(to, '..'), { recursive: true })

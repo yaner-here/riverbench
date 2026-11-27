@@ -1,9 +1,10 @@
-import {cards,parseRange,score,cardText,handClass} from './public/poker.js';
+import {cards,parseRange,cardText,handClass} from './public/poker.js';
+import {Arena,getGtoWasmSync,rankHandWasm,readLastWasmError} from './public/wasm-solver.ts';
 import {buildRiverTree} from './river-tree.js';
-import {parseOmahaRange,scoreOmahaRiver} from './omaha-river.js';
+import {parseOmahaRange} from './omaha-river.js';
 
-export const version='river-tree-cfr-1';
-const omahaVersion='omaha-river-tree-cfr-1';
+export const version='river-tree-wasm-1';
+const omahaVersion='omaha-river-tree-wasm-1';
 const REACH=1e-15;
 const LIMIT=80e6;
 const mismatch=(u,v)=>u.a===v.a||u.a===v.b||u.b===v.a||u.b===v.b;
@@ -46,18 +47,20 @@ export function solveOmahaRiver(raw, variant, {workLimit=LIMIT}={}){
 
 function solveRiver(raw,holeCount,workLimit){
   if(!Number.isSafeInteger(workLimit)||workLimit<=0)throw Error('求解工作量上限必须为正整数。');
-  const cfg=normalizeRiver(raw,holeCount), {pot,stack,iterations,locks}=cfg;
+  const cfg=normalizeRiver(raw,holeCount), {pot,iterations,locks}=cfg;
   const omaha=holeCount!==2;
+  const variant=omaha?(holeCount===4?'plo4':'plo5'):'nlhe';
   const tree=buildRiverTree(cfg,{potLimit:omaha,minBet:cfg.minBet}), board=cards(cfg.board);
   const ranges=[cfg.oop,cfg.ip].map(range=>omaha?parseOmahaRange(range,board,holeCount):parseRange(range,board));
   if(ranges.some(r=>!r.length))throw Error('双方至少需要一个未被公共牌阻断的组合。');
-  const L=tree.nodes.length, actionCount=tree.nodes.reduce((s,n)=>s+n.actions.length,0), work=ranges[0].length*ranges[1].length*Math.max(1,actionCount)*iterations;
+  const actionCount=tree.nodes.reduce((s,n)=>s+n.actions.length,0), work=ranges[0].length*ranges[1].length*Math.max(1,actionCount)*iterations;
   if(work>workLimit)throw Error('求解工作量超过 '+(workLimit/1e4)+' 万个组合×动作×迭代。请缩短范围、减少尺寸、加注层数或迭代次数。');
 
   const combo=omaha?h=>h.combo:h=>cardText(h.a)+cardText(h.b);
   const overlaps=omaha?(u,v)=>u.holes.some(card=>v.holes.includes(card)):mismatch;
   for(const range of ranges){const max=range.reduce((s,h)=>Math.max(s,h.w),0);for(const h of range)h.w/=max;}
-  const [A,B]=ranges, marks=ranges.map(range=>range.map(h=>omaha?scoreOmahaRiver(h.holes,board):score([...board,h.a,h.b])));
+  const wasm=getGtoWasmSync();
+  const [A,B]=ranges, marks=ranges.map(range=>range.map(h=>rankHandWasm(variant,omaha?h.holes:[h.a,h.b],board,wasm)));
   const ds=[],aa=[],bb=[],ww=[];
   let W=0;
   for(let i=0;i<A.length;i++)for(let j=0;j<B.length;j++)if(!overlaps(A[i],B[j])){
@@ -70,149 +73,103 @@ function solveRiver(raw,holeCount,workLimit){
   for(let m=0;m<M;m++){ww[m]/=W;
     eq[0][aa[m]]+=ww[m]*(ds[m]+1)/2;eq[1][bb[m]]+=ww[m]*(1-ds[m])/2;
     eqw[0][aa[m]]+=ww[m];eqw[1][bb[m]]+=ww[m];}
-  const indexes=new Map(tree.nodes.map((n,i)=>[n.id,i]));
-  const nodes=tree.nodes.map(n=>{
-    const nk=n.actions.length, children=n.actions.map(a=>indexes.get(a.child));
-    if(n.actor==null)return {...n,nk,children};
-    const H=ranges[n.actor].length, N=H*nk;
-    return {...n,nk,H,children,p:new Float64Array(N),reg:new Float64Array(N),delta:new Float64Array(N),avg:new Float64Array(N),frozen:Array.from({length:H},()=>null)};
+
+  const indexes = new Map(tree.nodes.map((node, i) => [node.id, i]));
+  const nodeMeta = [], investments = [], children = [];
+  let totalHands = 0, totalCells = 0;
+  const nodes = tree.nodes.map(node => {
+    const { actor, actions, terminal, winner, invested } = node;
+    const actionCount = actions.length;
+    const terminalKind = terminal === 'fold' ? 1 : terminal === 'showdown' ? 2 : 0;
+    // The ABI derives hand and cell offsets by scanning the tree in this order.
+    nodeMeta.push(actor ?? -1, terminalKind, winner ?? -1, children.length, actionCount);
+    investments.push(...invested);
+    children.push(...actions.map(action => indexes.get(action.child)));
+    if (actor == null) return node;
+    const handOffset = totalHands, cellOffset = totalCells;
+    totalHands += ranges[actor].length;
+    totalCells += ranges[actor].length * actionCount;
+    return { ...node, handOffset, cellOffset };
   });
-  const root=indexes.get(tree.root);
-  for(const {node,combo:id,frequencies} of locks){
-    const n=nodes[indexes.get(node)];
-    if(!n||n.actor==null||n.nk!==frequencies.length)throw Error('锁定节点无效，或动作概率数量与节点动作数不一致：'+node);
-    const sum=frequencies.reduce((s,p)=>s+p,0), f=frequencies.map(p=>p/sum);
-    if(id==='*')n.frozen.fill(f);
-    else{const i=ranges[n.actor].findIndex(h=>combo(h)===id);if(i===-1)throw Error('锁定组合不在此节点行动方的合法范围：'+id);n.frozen[i]=f;}
-  }
-
-  const Hpot=pot/2, vals=new Float64Array(L), reachO=new Float64Array(L),reachI=new Float64Array(L);
-  const terminal=(n,d)=>n.terminal==='showdown'?d*(Hpot+n.invested[0]):(n.winner===0?1:-1)*(Hpot+n.invested[1-n.winner]);
-  for(let t=1;t<=iterations;t++){
-    for(const n of nodes)if(n.actor!=null){
-      n.delta.fill(0);
-      for(let h=0;h<n.H;h++){
-        const base=h*n.nk, fixed=n.frozen[h];
-        let total=0;for(let k=0;k<n.nk;k++)total+=n.reg[base+k];
-        for(let k=0;k<n.nk;k++)n.p[base+k]=fixed?fixed[k]:total?n.reg[base+k]/total:1/n.nk;
-      }
+  const frozenMask = new Uint8Array(totalHands), frozenProbs = new Float64Array(totalCells);
+  for (const { node, combo: id, frequencies } of locks) {
+    const n = nodes[indexes.get(node)];
+    if (!n || n.actor == null || n.actions.length !== frequencies.length) {
+      throw Error('锁定节点无效，或动作概率数量与节点动作数不一致：'+node);
     }
-    for(let m=0;m<M;m++){
-      const i=aa[m], j=bb[m], d=ds[m], w=ww[m];
-      for(let ni=L-1;ni>=0;ni--){
-        const n=nodes[ni];
-        if(n.actor==null){vals[ni]=terminal(n,d);continue;}
-        const start=(n.actor===0?i:j)*n.nk;
-        let x=0;
-        for(let k=0;k<n.nk;k++)x+=n.p[start+k]*vals[n.children[k]];
-        vals[ni]=x;
-      }
-      reachO[root]=reachI[root]=1;
-      for(let ni=root;ni<L;ni++){
-        const n=nodes[ni];if(n.actor==null)continue;
-        const h=n.actor===0?i:j, start=h*n.nk;
-        const cf=n.actor===0?w*reachI[ni]:-w*reachO[ni], own=n.actor===0?reachO[ni]:reachI[ni];
-        for(let k=0;k<n.nk;k++){
-          const child=n.children[k], p=n.p[start+k];
-          reachO[child]=reachO[ni]*(n.actor===0?p:1);
-          reachI[child]=reachI[ni]*(n.actor===1?p:1);
-          if(!n.frozen[h])n.delta[start+k]+=cf*(vals[child]-vals[ni]);
-          n.avg[start+k]+=own*t*w*p;
-        }
-      }
-    }
-    for(const n of nodes)if(n.actor!=null)for(let k=0;k<n.p.length;k++)n.reg[k]=Math.max(0,n.reg[k]+n.delta[k]);
-  }
-  for(const n of nodes)if(n.actor!=null){
-    n.ev=new Float64Array(n.p.length);n.cfReach=new Float64Array(n.H);n.actualReach=new Float64Array(n.H);
-    for(let h=0;h<n.H;h++){
-      const start=h*n.nk, fixed=n.frozen[h];
-      let total=0;for(let k=0;k<n.nk;k++)total+=n.avg[start+k];
-      for(let k=0;k<n.nk;k++)n.p[start+k]=fixed?fixed[k]:total?n.avg[start+k]/total:1/n.nk;
-    }
-  }
-  let oopValue=0;
-  for(let m=0;m<M;m++){
-    const i=aa[m],j=bb[m],d=ds[m],w=ww[m];
-    for(let ni=L-1;ni>=0;ni--){
-      const n=nodes[ni];
-      if(n.actor==null){vals[ni]=terminal(n,d);continue;}
-      const start=(n.actor===0?i:j)*n.nk;
-      let q=0;for(let k=0;k<n.nk;k++)q+=n.p[start+k]*vals[n.children[k]];
-      vals[ni]=q;
-    }
-    oopValue+=w*vals[root];
-    reachO[root]=reachI[root]=1;
-    for(let ni=root;ni<L;ni++){
-      const n=nodes[ni];if(n.actor==null)continue;
-      const h=n.actor===0?i:j, start=h*n.nk;
-      const cf=n.actor===0?w*reachI[ni]:w*reachO[ni], sign=n.actor===0?1:-1;
-      n.cfReach[h]+=cf;n.actualReach[h]+=w*reachO[ni]*reachI[ni];
-      for(let k=0;k<n.nk;k++){
-        const child=n.children[k],p=n.p[start+k];
-        reachO[child]=reachO[ni]*(n.actor===0?p:1);reachI[child]=reachI[ni]*(n.actor===1?p:1);
-        n.ev[start+k]+=cf*sign*vals[child];
-      }
+    const range = ranges[n.actor];
+    const first = id === '*' ? 0 : range.findIndex(h => combo(h) === id);
+    if (first === -1) throw Error('锁定组合不在此节点行动方的合法范围：'+id);
+    const end = id === '*' ? range.length : first + 1;
+    const sum = frequencies.reduce((s, p) => s+p, 0);
+    const normalized = frequencies.map(p => p/sum);
+    for (let i = first; i < end; i++) {
+      frozenMask[n.handOffset + i] = 1;
+      frozenProbs.set(normalized, n.cellOffset + i * n.actions.length);
     }
   }
 
-  // Choose a single best action per information set, not per opponent hand.
-  // Compute reach induced by only the other strategy, so off-path deviations count.
-  function bestResponse(target, constrained){
-    const vs=new Float64Array(M*L), oppReach=new Float64Array(M*L), idx=(n,m)=>n*M+m;
-    for(let m=0;m<M;m++)oppReach[idx(root,m)]=1;
-    for(let ni=root;ni<L;ni++){
-      const n=nodes[ni];
-      if(n.actor==null)continue;
-      for(let m=0;m<M;m++){
-        const reach=oppReach[idx(ni,m)], st=(n.actor===0?aa[m]:bb[m])*n.nk;
-        for(let k=0;k<n.nk;k++)oppReach[idx(n.children[k],m)]=reach*(n.actor===target?1:n.p[st+k]);
-      }
+  const { probabilities, evSums, actualReach, cfReach, scalars } = solvePackedRiver(wasm, {
+    pot, iterations, rangeSizes: [A.length, B.length], aa, bb, ds, ww,
+    nodeMeta, investments, nodeCount: nodes.length, root: indexes.get(tree.root), children, frozenMask, frozenProbs,
+  });
+  const [oopValue, nashConv, constrainedNashConv] = scalars;
+  const out = nodes.map(n => {
+    const { id, actor, invested, handOffset, cellOffset } = n;
+    if (actor == null) {
+      return { id, actor, invested, title: n.terminal === 'fold' ? '弃牌结算' : '摊牌结算', terminal: n.terminal, winner: n.winner, hands: [], actions: [] };
     }
-    const sign=target===0?1:-1;
-    for(let ni=L-1;ni>=0;ni--){
-      const n=nodes[ni];
-      if(n.actor==null){for(let m=0;m<M;m++)vs[idx(ni,m)]=sign*terminal(n,ds[m]);continue;}
-      if(n.actor!==target){
-        for(let m=0;m<M;m++){
-          const st=(n.actor===0?aa[m]:bb[m])*n.nk;
-          let v=0;for(let k=0;k<n.nk;k++)v+=n.p[st+k]*vs[idx(n.children[k],m)];
-          vs[idx(ni,m)]=v;
-        }
-        continue;
-      }
-      const cf=new Float64Array(n.H*n.nk), pick=new Uint16Array(n.H);
-      for(let m=0;m<M;m++){
-        const h=target===0?aa[m]:bb[m], w=ww[m]*oppReach[idx(ni,m)];
-        for(let k=0;k<n.nk;k++)cf[h*n.nk+k]+=w*vs[idx(n.children[k],m)];
-      }
-      for(let h=0;h<n.H;h++)for(let k=1;k<n.nk;k++)if(cf[h*n.nk+k]>cf[h*n.nk+pick[h]])pick[h]=k;
-      for(let m=0;m<M;m++){
-        const h=target===0?aa[m]:bb[m], fixed=constrained?n.frozen[h]:null;
-        if(fixed){let v=0;for(let k=0;k<n.nk;k++)v+=fixed[k]*vs[idx(n.children[k],m)];vs[idx(ni,m)]=v;}
-        else vs[idx(ni,m)]=vs[idx(n.children[pick[h]],m)];
-      }
-    }
-    return ww.reduce((s,w,m)=>s+w*vs[idx(root,m)],0);
-  }
-  const nashConv=Math.max(0,bestResponse(0,false)+bestResponse(1,false));
-  const constrainedNashConv=locks.length?Math.max(0,bestResponse(0,true)+bestResponse(1,true)):nashConv;
-  const out=nodes.map(n=>{
-    const {id,actor,invested}=n;
-    if(actor==null)return {id,actor,invested,title:n.terminal==='fold'?'弃牌结算':'摊牌结算',terminal:n.terminal,winner:n.winner,hands:[],actions:[]};
-    const reach=n.actualReach.reduce((s,v)=>s+v,0), totals=new Float64Array(n.nk);
-    const hands=ranges[actor].flatMap((h,i)=>{
-      const w=n.actualReach[i],cf=n.cfReach[i];
-      if(cf<=REACH)return [];
-      const start=i*n.nk;
-      const frequencies=Array.from(n.p.subarray(start,start+n.nk));
-      for(let k=0;k<n.nk;k++)totals[k]+=w*frequencies[k];
-      return [{combo:combo(h),hand:omaha?combo(h):handClass(h.a,h.b),reach:w,frequencies,ev:Array.from(n.ev.subarray(start,start+n.nk),z=>z/cf),equity:eq[actor][i]/eqw[actor][i],locked:!!n.frozen[i]}];
+    const actionCount = n.actions.length;
+    const range = ranges[actor];
+    const reach = actualReach.subarray(handOffset, handOffset + range.length).reduce((s, v) => s + v, 0);
+    const totals = new Float64Array(actionCount);
+    const hands = range.flatMap((h, i) => {
+      const handIndex = handOffset + i;
+      const w = actualReach[handIndex], cf = cfReach[handIndex];
+      if (cf <= REACH) return [];
+      const start = cellOffset + i * actionCount;
+      const frequencies = Array.from(probabilities.subarray(start, start + actionCount));
+      for (let k = 0; k < actionCount; k++) totals[k] += w * frequencies[k];
+      return [{
+        combo: combo(h), hand: omaha ? combo(h) : handClass(h.a, h.b), reach: w, frequencies,
+        ev: Array.from(evSums.subarray(start, start + actionCount), value => value / cf),
+        equity: eq[actor][i] / eqw[actor][i], locked: !!frozenMask[handIndex],
+      }];
     });
     const title=(actor===0?'OOP':'IP')+' · '+(invested[1-actor]>invested[actor]?'面对 '+(invested[1-actor]-invested[actor]).toFixed(2).replace(/\.?0+$/,'')+' BB':'首次行动');
-    return {id,actor,invested,title,reach,actions:n.actions.map((a,k)=>({...a,frequency:reach?totals[k]/reach:null})),hands};
+    return { id, actor, invested, title, reach, actions: n.actions.map((a, k) => ({ ...a, frequency: reach ? totals[k] / reach : null })), hands };
   });
   const provenance=omaha?'本地奥马哈河牌 CFR · 配置的限池下注树':'本地河牌 CFR · 配置的多尺寸下注树';
-  const game=omaha?{variant:holeCount===4?'plo4':'plo5'}:{};
+  const game=omaha?{variant}:{};
   return {version:omaha?omahaVersion:version,street:'river',provenance,...game,cfg,iterations,matchups:M,work,root:tree.root,nashConv,constrainedNashConv,oopValue,nodes:out};
+}
+
+function solvePackedRiver(wasm, {
+  pot, iterations, rangeSizes, aa, bb, ds, ww, nodeMeta, investments, nodeCount, root, children, frozenMask, frozenProbs,
+}) {
+  const arena = new Arena(wasm);
+  try {
+    const totalHands = frozenMask.length, totalCells = frozenProbs.length;
+    const probabilities = arena.allocEmptyF64(totalCells);
+    const evSums = arena.allocEmptyF64(totalCells);
+    const actualReach = arena.allocEmptyF64(totalHands);
+    const cfReach = arena.allocEmptyF64(totalHands);
+    const scalars = arena.allocEmptyF64(3);
+    const status = wasm.gto_solve_river_tree(
+      pot, iterations, rangeSizes[0], rangeSizes[1],
+      arena.allocI32(aa), arena.allocI32(bb), arena.allocI8(ds), arena.allocF64(ww), aa.length,
+      arena.allocI32(nodeMeta), arena.allocF64(investments), nodeCount, root, arena.allocI32(children),
+      arena.allocU8(frozenMask), arena.allocF64(frozenProbs), probabilities, evSums, actualReach, cfReach, scalars,
+    );
+    if (status !== 0) throw new Error(readLastWasmError(wasm));
+    return {
+      probabilities: arena.readF64(probabilities, totalCells),
+      evSums: arena.readF64(evSums, totalCells),
+      actualReach: arena.readF64(actualReach, totalHands),
+      cfReach: arena.readF64(cfReach, totalHands),
+      scalars: arena.readF64(scalars, 3),
+    };
+  } finally {
+    arena.freeAll();
+  }
 }

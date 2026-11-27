@@ -58,6 +58,26 @@ test('best response is exact over all legal complete pure policies, also with mi
   expect(r.nodes[0].hands.find(h=>h.combo==='AhKh').frequencies).toEqual([.25,.25,.5]);
   expect(r.nodes[0].hands.find(h=>h.combo==='QsJs').locked).toBe(false);
 });
+test('later node locks override earlier locks for their targeted hands', () => {
+  const model = { ...cfg, betSizes: [8], raiseSizes: [], maxRaises: 0, iterations: 20 };
+  const unlocked = solveTree(model);
+  const result = solveTree({ ...model, locks: [
+    { node: 'r', combo: '*', frequencies: [1, 0] },
+    { node: 'r', combo: 'KhAh', frequencies: [0.25, 0.75] },
+    { node: 'r.1', combo: 'AdKc', frequencies: [1, 0] },
+    { node: 'r.1', combo: '*', frequencies: [0, 1] },
+  ] });
+  expect(result.nodes[0].hands).toEqual([
+    expect.objectContaining({ combo: 'AhKh', locked: true, frequencies: [0.25, 0.75] }),
+    expect.objectContaining({ combo: 'QsJs', locked: true, frequencies: [1, 0] }),
+  ]);
+  expect(result.nodes.find(node => node.id === 'r.1').hands).toEqual([
+    expect.objectContaining({ combo: 'AdKc', locked: true, frequencies: [0, 1] }),
+    expect.objectContaining({ combo: '4s4d', locked: true, frequencies: [0, 1] }),
+  ]);
+  expect(solveTree(model)).toEqual(unlocked);
+});
+
 test('reject bad node locks and work caps without emitting data',()=>{
   expect(()=>solveTree({...cfg,locks:[{node:'r.100',combo:'*',frequencies:[0.5,0.5]}]})).toThrow();
   expect(()=>solveTree({...cfg,locks:[{node:'r',combo:'AsAd',frequencies:[1,0,0]}]})).toThrow();

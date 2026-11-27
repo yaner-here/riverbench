@@ -23,6 +23,11 @@ test('the fifth hole card participates in the optimal two-card selection', () =>
   const board = 'As Ks 8s 6d 2c'
   expect(rankOnBoard('Qs7h5d4cJs', board)).toBe(score(cards('QsJsAsKs8s')))
   expect(rankOnBoard('Qs7h5d4cJs', board)).toBeGreaterThan(rankOnBoard('Qs7h5d4c', board))
+  const oop = 'Qs7h5d4cJs', ip = 'Ts9s7c3c2d'
+  expect(rankOnBoard('Qs7h5d4c', board)).toBeLessThan(rankOnBoard(ip, board))
+  const solved = solveOmahaRiver({ ...model, board, oop, ip }, 'plo5')
+  expect(solved.oopValue).toBe(6)
+  expect(solved.nodes[0].hands[0]).toMatchObject({ equity: 1, ev: [6] })
 })
 
 test('PLO4 exact checkdown EV and NashConv exclude every overlapping private deal', () => {
