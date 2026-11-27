@@ -1335,6 +1335,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
             return width > 0 && width === height;
           }).length`)
         expect({ viewportWidth, squareCount }).toEqual({ viewportWidth, squareCount: 169 })
+        const fontSizes = await cdp.eval<string[]>(`Array.from(
+          document.querySelectorAll('.rw-matrix-cell[data-hand="A4s"] > span, .rw-matrix-cell[data-hand="A4s"] > small'),
+          (label) => getComputedStyle(label).fontSize,
+        )`)
+        expect(fontSizes).toEqual([viewportWidth === 390 ? '11px' : '14px', '9px'])
       }
       await cdp.setViewport(1440, 900)
 
