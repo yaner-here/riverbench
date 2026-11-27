@@ -10,7 +10,7 @@ import { attrs, clientEntry, on, ref, TypedEventTarget } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { cards, cardText, grid } from '../../../data/public/poker.js'
-import { isCfrAbortError, runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
+import { isCfrAbortError, runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
 import { preloadGtoWasm } from '../../../data/public/wasm-solver.ts'
 import { routes } from '../../../routes.ts'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
@@ -18,7 +18,6 @@ import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { routeHref } from '../../../ui/public/navigation.tsx'
 import { appearanceKey, parseAppearance } from '../../../ui/public/settings-model.ts'
 import { classicRangeExport, copyClassicRange } from './range-export.ts'
-import { DEFAULT_SOLVED_PLO4_SPOT, DEFAULT_SOLVED_PLO5_SPOT } from './default-solved-spot.ts'
 import {
   DEFAULT_GAME_MODES,
   GMF_CASH_DROPS,
@@ -355,6 +354,7 @@ export const StudyPage = clientEntry(
       ipRange: 'JJ+,AKs,AKo,AQs,AQo,KQs,QJs,JTs,T9s,98s,87s,66',
       betSizes: [33, 75, 125],
       iterations: 240,
+      precisionMode: 'fast',
       locks: [],
     }
     let betSizesText = '33, 75, 125'
@@ -368,10 +368,13 @@ export const StudyPage = clientEntry(
     let exportText = ''
 
     // PLO solved spot state
-    let ploSpot: SpotSolutionModel = DEFAULT_SOLVED_PLO4_SPOT
+    let ploSpot: SpotSolutionModel | undefined
     let ploPresetId = 'pre-utg'
+    let ploCustomBoard = 'AsKd7c4h2s'
+    let ploLocks: NodelockEntry[] = []
     let ploLoading = false
-    let ploSeq = 0
+    let ploStatus = ''
+    let ploAbortController: AbortController | undefined
     let exportCount = 0
     let copyToast = ''
 
@@ -487,6 +490,7 @@ export const StudyPage = clientEntry(
         ++railLoadSeq
         hoverStore.dispose()
         cancelActiveCfr()
+        ploAbortController?.abort()
       },
       { once: true },
     )
@@ -574,6 +578,7 @@ export const StudyPage = clientEntry(
           ipRange: normalizeRangeTextForCfr(req.ipRange),
           betSizes: req.betSizes,
           iterations: req.iterations,
+          precisionMode: activeTab === 'custom' ? req.precisionMode : undefined,
           locks: req.locks,
         },
         (pct) => {
@@ -601,7 +606,10 @@ export const StudyPage = clientEntry(
           cacheSpot(meta.cacheKeyToSave, spot)
         }
         solveProgress = 100
-        statusMessage = `Web Worker CFR 已完成 (${res.iterations} 次迭代 · ${res.elapsedMs}ms · Exploitability ${res.exploitabilityBb100} bb/100)`
+        const precisionLabel = res.solverBackend === 'wasm_compact_dcfr'
+          ? res.street === 'turn' ? '转河 DCFR' : '河牌 DCFR'
+          : '单街 CFR'
+        statusMessage = `Web Worker CFR 已完成 (${precisionLabel} · ${res.iterations} 次迭代 · ${res.elapsedMs}ms · Exploitability ${res.exploitabilityBb100} bb/100)`
       } catch (err) {
         if (seq !== requestSeq || ctrl.signal.aborted || isCfrAbortError(err)) return
         statusMessage = `CFR 求解出错：${err instanceof Error ? err.message : String(err)}`
@@ -755,7 +763,9 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const cacheKey = `${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}`
-      const cached = spotCache.get(cacheKey)
+      const useExactCustom = activeTab === 'custom' && customDraft.precisionMode === 'exact' &&
+        boardCards.length >= 4 && handProg.currentActivePositions.length === 2
+      const cached = useExactCustom ? undefined : spotCache.get(cacheKey)
       if (cached) {
         spot = cached
         loadingSpot = false
@@ -800,7 +810,7 @@ export const StudyPage = clientEntry(
           spot: any
         }
 
-        const precomputedUsable = Boolean(data.found && data.spot && customDraft.locks.length === 0)
+        const precomputedUsable = !useExactCustom && data.found && data.spot && customDraft.locks.length === 0
 
         if (precomputedUsable) {
           spot = normalizeSpotSolution(data.spot)
@@ -972,37 +982,92 @@ export const StudyPage = clientEntry(
       }
     }
 
-    const loadPloSpot = async (mode: 'plo4' | 'plo5', presetId: string) => {
-      if (typeof window === 'undefined') return
-      const seq = ++ploSeq
-      const preset = PLO_SOLVED_SPOT_PRESETS.find((p) => p.id === presetId) ?? PLO_SOLVED_SPOT_PRESETS[0]!
+    const loadPloSpot = async (mode: 'plo4' | 'plo5', presetId: string, locks?: NodelockEntry[]) => {
+      ploAbortController?.abort()
+      const controller = new AbortController()
+      ploAbortController = controller
+      const { signal } = controller
+      const isCustom = presetId === 'custom-river'
+      const preset = isCustom
+        ? {
+            street: 'river',
+            board: ploCustomBoard,
+            preflopActions: 'F-F-F-R2.5-F-C',
+            flopActions: 'X-X',
+            turnActions: 'X-X',
+            riverActions: '',
+            historySpot: 0,
+          }
+        : PLO_SOLVED_SPOT_PRESETS.find((p) => p.id === presetId) ?? PLO_SOLVED_SPOT_PRESETS[0]!
       const ploGametype = mode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
+      const meta = { ...preset, gametype: ploGametype, depth: '100' }
+      if (locks === undefined) {
+        ploLocks = []
+        ploSpot = undefined
+      }
       ploLoading = true
+      ploStatus = isCustom || locks ? '正在浏览器中求解河牌…' : '正在加载预计算节点…'
       void handle.update()
       try {
-        const q = new URLSearchParams({
-          gametype: ploGametype,
-          depth: '100',
-          preflop_actions: preset.preflopActions,
-          flop_actions: preset.flopActions,
-          turn_actions: preset.turnActions,
-          river_actions: preset.riverActions,
-          board: preset.board,
-          history_spot: String(preset.historySpot),
-        })
-        const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q.toString()}`, {
-          signal: handle.signal,
-        })
-        if (seq !== ploSeq || handle.signal.aborted) return
-        if (res.ok) {
-          const data = (await res.json()) as { found: boolean; spot: any }
+        if (!isCustom && locks === undefined) {
+          const q = new URLSearchParams({
+            gametype: ploGametype,
+            depth: meta.depth,
+            preflop_actions: preset.preflopActions,
+            flop_actions: preset.flopActions,
+            turn_actions: preset.turnActions,
+            river_actions: preset.riverActions,
+            board: preset.board,
+            history_spot: String(preset.historySpot),
+          })
+          const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q.toString()}`, { signal })
+          if (!res.ok) throw new Error(`HTTP ${res.status}`)
+          const data = (await res.json()) as { found: boolean; spot: unknown }
+          if (signal.aborted) return
           if (data.found && data.spot) {
             ploSpot = normalizeSpotSolution(data.spot)
+            ploStatus = ''
+            return
           }
         }
-      } catch {
+        if (preset.street !== 'river') {
+          ploStatus = presetId === 'pre-utg' ? '' : '预计算库暂无此节点。'
+          return
+        }
+        const progression = simulateHandProgression(meta)
+        const positions = progression.currentActivePositions
+        const range = 'AAxx KKxx Broadway Rundown SuitedAx'
+        const facingBetBb = progression.facingBetBb
+        const request: BrowserSolveRequest = {
+          variant: mode,
+          precisionMode: 'exact',
+          board: preset.board,
+          pot: Math.max(1, progression.currentPotBb - facingBetBb),
+          stack: progression.actorStreetStartStackBb,
+          actor: progression.actorPos === positions.at(-1) ? 'IP' : 'OOP',
+          actorPos: progression.actorPos ?? undefined,
+          villainPos: progression.villainPos,
+          facingBetBb,
+          displayPotBb: progression.currentPotBb,
+          displayStackBb: progression.actorStackBeforeBb,
+          oopRange: range,
+          ipRange: range,
+          betSizes: [50, 100],
+          locks,
+        }
+        ploStatus = '正在浏览器中求解河牌…'
+        void handle.update()
+        const result = await runBrowserCfrSolve(request, undefined, { signal })
+        if (signal.aborted) return
+        ploSpot = normalizeBrowserSolve(result, meta)
+        ploLocks = locks ?? []
+        ploStatus = ''
+      } catch (err) {
+        if (signal.aborted || isCfrAbortError(err)) return
+        ploStatus = `加载或求解失败：${err instanceof Error ? err.message : String(err)}`
       } finally {
-        if (seq === ploSeq && !handle.signal.aborted) {
+        if (!signal.aborted) {
+          ploAbortController = undefined
           ploLoading = false
           void handle.update()
         }
@@ -1127,7 +1192,6 @@ export const StudyPage = clientEntry(
           void loadSpotSolution()
         }
       } else {
-        ploSpot = variant === 'plo5' ? DEFAULT_SOLVED_PLO5_SPOT : DEFAULT_SOLVED_PLO4_SPOT
         void loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId)
       }
 
@@ -1143,10 +1207,10 @@ export const StudyPage = clientEntry(
           activeTab = 'plo'
           gametype = variant === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
           depth = '100'
-          ploSpot = variant === 'plo5' ? DEFAULT_SOLVED_PLO5_SPOT : DEFAULT_SOLVED_PLO4_SPOT
           customDraft = { ...customDraft, locks: [] }
           void loadPloSpot(variant, ploPresetId)
         } else if (activeTab === 'plo' || (handle.props.subpage ?? '') === 'plo') {
+          ploAbortController?.abort()
           activeTab = 'strategy'
           gametype = 'Cash6mGeneral_6mNL25R25'
           depth = '30'
@@ -1237,7 +1301,9 @@ export const StudyPage = clientEntry(
     }
 
     const openBoardPicker = (slotOverride?: number) => {
-      const currentBoardStr = initializedBrowser ? board : spot.board
+      const currentBoardStr = currentSection() === 'plo'
+        ? (ploSpot?.street === 'river' ? ploSpot.board : ploCustomBoard)
+        : initializedBrowser ? board : spot.board
       boardDraft = parseBoardCards(currentBoardStr).map((c) => c.code)
       boardSlot =
         typeof slotOverride === 'number'
@@ -1249,6 +1315,14 @@ export const StudyPage = clientEntry(
     }
 
     const applyBoardDraft = () => {
+      if (currentSection() === 'plo') {
+        if (boardDraft.length !== 5) return
+        ploCustomBoard = formatBoardCompact(boardDraft)
+        ploPresetId = 'custom-river'
+        closeTopLayerDialog(boardDialog)
+        void loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId)
+        return
+      }
       const prevBoard = board
       const prevCards = parseBoardCards(prevBoard)
       const prevFlop = formatBoardCompact(prevCards.slice(0, 3).map((c) => c.code))
@@ -1596,8 +1670,11 @@ export const StudyPage = clientEntry(
     }
 
     const openNodelockEditor = (hand: string) => {
+      const isPlo = currentSection() === 'plo'
+      const activeSpot = isPlo ? ploSpot : spot
+      if (!activeSpot) return
       lockEditHand = hand
-      if (customDraft.locks.length === 0) {
+      if (!isPlo && activeTab !== 'custom' && customDraft.locks.length === 0) {
         const derivedFacing = deriveFacingBetFromSpot(spot)
         customDraft = {
           ...customDraft,
@@ -1608,10 +1685,10 @@ export const StudyPage = clientEntry(
           facingBetBb: derivedFacing,
         }
       }
-      const cell = spot.matrix[hand]
+      const cell = isPlo ? activeSpot.ploBuckets?.[hand] : activeSpot.matrix[hand]
       const init: Record<string, number> = {}
-      const existing = customDraft.locks.find((l) => l.hand === hand)
-      for (const a of spot.actions) {
+      const existing = (isPlo ? ploLocks : customDraft.locks).find((l) => l.hand === hand)
+      for (const a of activeSpot.actions) {
         const val = existing ? (existing.probs[a.code] ?? 0) : (cell?.probs[a.code] ?? 0)
         init[a.code] = Math.round(val * 100)
       }
@@ -1622,24 +1699,36 @@ export const StudyPage = clientEntry(
     }
 
     const applyNodelock = async () => {
-      const sum = Object.values(lockEditProbs).reduce((a, b) => a + Math.max(0, b), 0)
+      const isPlo = currentSection() === 'plo'
+      const activeSpot = isPlo ? ploSpot : spot
+      if (!activeSpot) return
+      const actions = activeSpot.actions
+      const sum = actions.reduce((total, action) => total + Math.max(0, lockEditProbs[action.code] ?? 0), 0)
       const norm: Record<string, number> = {}
-      for (const a of spot.actions) {
-        norm[a.code] = sum > 0 ? Number((Math.max(0, lockEditProbs[a.code] ?? 0) / sum).toFixed(4)) : 1 / Math.max(1, spot.actions.length)
+      for (const a of actions) {
+        norm[a.code] = sum > 0 ? Number((Math.max(0, lockEditProbs[a.code] ?? 0) / sum).toFixed(4)) : 1 / actions.length
       }
       const nextLocks: NodelockEntry[] = [
-        ...customDraft.locks.filter((l) => l.hand !== lockEditHand),
+        ...(isPlo ? ploLocks : customDraft.locks).filter((l) => l.hand !== lockEditHand),
         { hand: lockEditHand, probs: norm },
       ]
-      customDraft = { ...customDraft, locks: nextLocks }
       closeTopLayerDialog(nodelockDialog)
-      await runCfrForSpot(
-        { locks: nextLocks, board: board || customDraft.board },
-        { reason: `已锁定 ${lockEditHand} 策略并触发浏览器 Web Worker CFR 重新平衡…` },
-      )
+      if (isPlo) {
+        await loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId, nextLocks)
+      } else {
+        customDraft = { ...customDraft, locks: nextLocks }
+        await runCfrForSpot(
+          { locks: nextLocks, board: board || customDraft.board },
+          { reason: `已锁定 ${lockEditHand} 策略并触发浏览器 Web Worker CFR 重新平衡…` },
+        )
+      }
     }
 
     const removeNodelock = async (hand: string) => {
+      if (currentSection() === 'plo') {
+        await loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId, ploLocks.filter((l) => l.hand !== hand))
+        return
+      }
       const nextLocks = customDraft.locks.filter((l) => l.hand !== hand)
       customDraft = { ...customDraft, locks: nextLocks }
       if (nextLocks.length === 0 && activeTab !== 'custom') {
@@ -1743,30 +1832,263 @@ export const StudyPage = clientEntry(
       }
     }
 
+    const renderBoardPicker = (riverOnly: boolean) => (
+      <dialog
+        class="rw-dialog"
+        aria-label="公共牌选择器"
+        mix={[
+          attrs({ closedby: 'any' } as Record<string, string>),
+          ref((el) => {
+            boardDialog = el
+          }),
+          on('click', (e) => {
+            handleDialogBackdropClick(e, () => closeTopLayerDialog(boardDialog))
+          }),
+          on('close', () => {
+            if (boardOpen) {
+              boardOpen = false
+              void handle.update()
+            }
+          }),
+        ]}
+      >
+        {boardOpen ? (
+          <div class="w-[min(700px,96vw)] p-5 flex flex-col gap-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex flex-col gap-0.5">
+                <h2 class="font-heading text-[17px] font-bold text-text-primary">选择公共牌 (Flop / Turn / River)</h2>
+                <p class="text-[12px] text-primary-main font-medium" data-tst="board-picker-active-slot-label">
+                  当前正在选择：第 {boardSlot + 1} 张公共牌（{['翻牌 1', '翻牌 2', '翻牌 3', '转牌', '河牌'][boardSlot] ?? '河牌'}）
+                </p>
+              </div>
+              <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(boardDialog))}>
+                <WorkbenchIcon name="close" />
+              </button>
+            </div>
+            <div class="grid grid-cols-5 gap-2">
+              {['翻牌 1', '翻牌 2', '翻牌 3', '转牌', '河牌'].map((lbl, idx) => {
+                const code = boardDraft[idx]
+                const isActiveSlot = boardSlot === idx
+                return (
+                  <button
+                    key={lbl}
+                    type="button"
+                    data-tst={`board-picker-slot-${idx}`}
+                    aria-pressed={isActiveSlot}
+                    class="rounded-lg border p-2 flex flex-col items-center gap-1 bg-paper-elevation3 transition-colors"
+                    style={{
+                      borderColor: isActiveSlot ? 'var(--palette-primary-main)' : 'rgba(255,255,255,0.1)',
+                      background: isActiveSlot ? 'rgba(130,222,209,0.12)' : undefined,
+                      boxShadow: isActiveSlot ? '0 0 0 1px rgba(130,222,209,0.35)' : undefined,
+                    }}
+                    disabled={idx > boardDraft.length}
+                    mix={on('click', () => {
+                      boardSlot = idx
+                      void handle.update()
+                    })}
+                  >
+                    <span class="text-[10px]" style={{ color: isActiveSlot ? 'var(--palette-primary-main)' : 'var(--palette-text-secondary)' }}>
+                      第 {idx + 1} 张 · {lbl}
+                    </span>
+                    {code ? (
+                      <CardMini rank={code[0]!} suit={code[1]! as 's' | 'h' | 'd' | 'c'} />
+                    ) : (
+                      <span class="text-[14px]" style={{ color: isActiveSlot ? 'var(--palette-primary-main)' : 'var(--palette-text-secondary)' }}>+</span>
+                    )}
+                  </button>
+                )
+              })}
+            </div>
+
+            <div class="overflow-x-auto">
+              <div class="flex flex-col gap-1.5 min-w-[540px]" data-tst="board-picker-deck-grid">
+                {SUITS.map((suit) => {
+                  const suitBg =
+                    suit === 's'
+                      ? 'var(--clr-spades)'
+                      : suit === 'h'
+                        ? 'var(--clr-hearts)'
+                        : suit === 'd'
+                          ? 'var(--clr-diamonds)'
+                          : 'var(--clr-clubs)'
+                  const suitSym = suit === 's' ? '♠' : suit === 'h' ? '♥' : suit === 'd' ? '♦' : '♣'
+                  return (
+                    <div key={suit} class="grid gap-1" style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))' }}>
+                      {RANKS_DESC.map((rank) => {
+                        const code = `${rank}${suit}`
+                        const usedElsewhere = boardDraft.some((c, i) => c === code && i !== boardSlot)
+                        const isSelectedInSlot = boardDraft[boardSlot] === code
+                        return (
+                          <button
+                            key={code}
+                            type="button"
+                            data-tst={`board-picker-card-${code}`}
+                            disabled={usedElsewhere}
+                            aria-label={`${rank}${suitSym}`}
+                            aria-pressed={isSelectedInSlot}
+                            class="h-9 rounded border font-bold text-[12px] text-white transition hover:brightness-110 disabled:opacity-25 disabled:cursor-not-allowed"
+                            style={{
+                              background: suitBg,
+                              borderColor: isSelectedInSlot ? 'var(--palette-primary-main)' : 'rgba(255,255,255,0.14)',
+                              boxShadow: isSelectedInSlot ? '0 0 0 1px var(--palette-primary-main)' : undefined,
+                            }}
+                            mix={on('click', () => {
+                              const next = [...boardDraft]
+                              next[boardSlot] = code
+                              boardDraft = next
+                              if (boardSlot < 4) boardSlot = Math.min(next.length, 4)
+                              void handle.update()
+                            })}
+                          >
+                            {rank}
+                            {suitSym}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+
+            <div class="flex items-center justify-between pt-2">
+              <div class="flex gap-2">
+                <button
+                  type="button"
+                  class="rw-btn rw-btn-sm rw-btn-outline"
+                  mix={on('click', () => {
+                    if (boardDraft.length > 0) {
+                      boardDraft = boardDraft.slice(0, -1)
+                      boardSlot = Math.min(boardSlot, boardDraft.length)
+                      void handle.update()
+                    }
+                  })}
+                >
+                  移除最后一张
+                </button>
+                <button
+                  type="button"
+                  class="rw-btn rw-btn-sm rw-btn-outline"
+                  mix={on('click', () => {
+                    boardDraft = []
+                    boardSlot = 0
+                    void handle.update()
+                  })}
+                >
+                  {riverOnly ? '清空' : '清空 (查看翻前)'}
+                </button>
+              </div>
+              <button
+                type="button"
+                class="rw-btn rw-btn-md rw-btn-primary"
+                data-tst="board-picker-apply"
+                disabled={riverOnly ? boardDraft.length !== 5 : boardDraft.length > 0 && boardDraft.length < 3}
+                mix={on('click', applyBoardDraft)}
+              >
+                {riverOnly ? '求解河牌' : '应用公共牌'}
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </dialog>
+    )
+
+    const renderNodelockDialog = (actions: SpotSolutionModel['actions']) => {
+      const colors = actionColorMap(actions)
+      return (
+        <dialog
+          class="rw-dialog"
+          aria-label="节点锁定编辑器"
+          mix={[
+            attrs({ closedby: 'any' } as Record<string, string>),
+            ref((el) => {
+              nodelockDialog = el
+            }),
+            on('click', (e) => {
+              handleDialogBackdropClick(e, () => closeTopLayerDialog(nodelockDialog))
+            }),
+            on('close', () => {
+              if (nodelockOpen) {
+                nodelockOpen = false
+                void handle.update()
+              }
+            }),
+          ]}
+        >
+          {nodelockOpen ? (
+            <div class="w-[min(460px,94vw)] p-5 flex flex-col gap-3.5">
+              <div class="flex items-center justify-between">
+                <h2 class="font-heading text-[17px] font-bold text-text-primary">
+                  Nodelocking · 锁定 {lockEditHand}
+                </h2>
+                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(nodelockDialog))}>
+                  <WorkbenchIcon name="close" />
+                </button>
+              </div>
+              <p class="text-[12px] text-text-secondary">
+                自定义 {lockEditHand} 的动作频率，提交后将在浏览器 Web Worker CFR 中实时重新求解其余手牌平衡！
+              </p>
+              <div class="flex flex-col gap-2">
+                {actions.map((a) => {
+                  const pct = lockEditProbs[a.code] ?? 0
+                  return (
+                    <label key={a.code} class="flex items-center justify-between gap-3 text-[12px]">
+                      <span class="font-semibold min-w-[90px]" style={{ color: colors[a.code] }}>{a.label}</span>
+                      <input
+                        type="range"
+                        data-tst={`study-lock-frequency-${a.code}`}
+                        min="0"
+                        max="100"
+                        value={String(pct)}
+                        class="flex-1"
+                        mix={on('input', (e) => {
+                          lockEditProbs = { ...lockEditProbs, [a.code]: Number(e.currentTarget.value) || 0 }
+                          void handle.update()
+                        })}
+                      />
+                      <span class="w-12 text-right tabular-nums">{pct}%</span>
+                    </label>
+                  )
+                })}
+              </div>
+              <div class="flex justify-end gap-2 pt-2">
+                <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => closeTopLayerDialog(nodelockDialog))}>
+                  取消
+                </button>
+                <button type="button" class="rw-btn rw-btn-md rw-btn-primary" data-tst="study-apply-nodelock" mix={on('click', () => void applyNodelock())}>
+                  锁定并 CFR 重算
+                </button>
+              </div>
+            </div>
+          ) : null}
+        </dialog>
+      )
+    }
+
     return () => {
       const view = currentSection()
 
       if (view === 'plo') {
         const activePloMode = variant === 'plo5' ? 'plo5' : 'plo4'
         return (
-          <PloStudyView
-            ploMode={activePloMode}
-            spot={ploSpot}
-            loading={ploLoading}
-            selectedPresetId={ploPresetId}
-            onSwitchMode={(nextMode) => {
-              variant = nextMode
-              gametype = nextMode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
-              ploSpot = nextMode === 'plo5' ? DEFAULT_SOLVED_PLO5_SPOT : DEFAULT_SOLVED_PLO4_SPOT
-              void loadPloSpot(nextMode, ploPresetId)
-              void handle.update()
-            }}
-            onSelectPreset={(nextPresetId) => {
-              ploPresetId = nextPresetId
-              void loadPloSpot(activePloMode, nextPresetId)
-              void handle.update()
-            }}
-          />
+          <>
+            <PloStudyView
+              ploMode={activePloMode}
+              spot={ploSpot}
+              loading={ploLoading}
+              status={ploStatus}
+              selectedPresetId={ploPresetId}
+              onSelectPreset={(nextPresetId) => {
+                ploPresetId = nextPresetId
+                void loadPloSpot(activePloMode, nextPresetId)
+              }}
+              onChooseRiverBoard={() => openBoardPicker()}
+              onEditLock={openNodelockEditor}
+              onRemoveLock={(hand) => void removeNodelock(hand)}
+            />
+            {renderBoardPicker(true)}
+            {renderNodelockDialog(ploSpot?.actions ?? [])}
+          </>
         )
       }
 
@@ -2375,6 +2697,8 @@ export const StudyPage = clientEntry(
             class="flex items-center justify-between gap-3 border-b border-white/10 bg-paper-elevation1 px-3.5 py-1.5 text-[11px] min-h-[28px]"
           >
             <span
+              role="status"
+              data-tst="study-solve-status"
               mix={ref((el) => {
                 cfrStatusTextEl = el
               })}
@@ -2488,6 +2812,7 @@ export const StudyPage = clientEntry(
                           const nextCards = parseBoardCards(nextBoard)
                           board = nextBoard
                           if (nextCards.length !== boardCardsList.length || nextBoard !== activeBoardStr) {
+                            customDraft = { ...customDraft, locks: [] }
                             if (nextCards.length <= 3) {
                               flopActions = ''
                               turnActions = ''
@@ -2609,6 +2934,22 @@ export const StudyPage = clientEntry(
                       />
                     </label>
                   </div>
+
+                  <label class="flex flex-col gap-1 text-[12px]">
+                    <span class="text-text-secondary">求解精度</span>
+                    <select
+                      data-tst="custom-solve-precision"
+                      class="h-8 w-fit max-w-full rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
+                      mix={on('change', (e) => {
+                        customDraft = { ...customDraft, precisionMode: e.currentTarget.value === 'exact' ? 'exact' : 'fast' }
+                        void handle.update()
+                      })}
+                    >
+                      <option value="fast" selected={customDraft.precisionMode !== 'exact'}>极速单街 (Fast)</option>
+                      <option value="exact" selected={customDraft.precisionMode === 'exact'}>精确跨街 (Turn + River DCFR)</option>
+                    </select>
+                    <span class="text-text-secondary">精确模式支持双人转牌与河牌。宽范围使用代表组合，转牌会为这些组合求解所有合法河牌及后续下注。</span>
+                  </label>
 
                   <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[12px]">
                     <label class="flex flex-col gap-1">
@@ -3378,6 +3719,7 @@ export const StudyPage = clientEntry(
                         <button
                           type="button"
                           class="rw-btn rw-btn-sm rw-btn-outline flex-1"
+                          data-tst="study-edit-nodelock"
                           mix={on('click', () => openNodelockEditor(chosenHand))}
                         >
                           {isCellLocked ? `编辑锁定 ${chosenHand}` : `🔒 Nodelock ${chosenHand}`}
@@ -3885,164 +4227,7 @@ export const StudyPage = clientEntry(
             ) : null}
           </dialog>
 
-          {/* ==================== VISUAL BOARD PICKER MODAL ==================== */}
-          <dialog
-            class="rw-dialog"
-            aria-label="公共牌选择器"
-            mix={[
-              attrs({ closedby: 'any' } as Record<string, string>),
-              ref((el) => {
-                boardDialog = el
-              }),
-              on('click', (e) => {
-                handleDialogBackdropClick(e, () => closeTopLayerDialog(boardDialog))
-              }),
-              on('close', () => {
-                if (boardOpen) {
-                  boardOpen = false
-                  void handle.update()
-                }
-              }),
-            ]}
-          >
-            {boardOpen ? (
-            <div class="w-[min(700px,96vw)] p-5 flex flex-col gap-3.5">
-              <div class="flex items-center justify-between gap-2">
-                <div class="flex flex-col gap-0.5">
-                  <h2 class="font-heading text-[17px] font-bold text-text-primary">选择公共牌 (Flop / Turn / River)</h2>
-                  <p class="text-[12px] text-primary-main font-medium" data-tst="board-picker-active-slot-label">
-                    当前正在选择：第 {boardSlot + 1} 张公共牌（{['翻牌 1', '翻牌 2', '翻牌 3', '转牌', '河牌'][boardSlot] ?? '河牌'}）
-                  </p>
-                </div>
-                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(boardDialog))}>
-                  <WorkbenchIcon name="close" />
-                </button>
-              </div>
-              <div class="grid grid-cols-5 gap-2">
-                {['翻牌 1', '翻牌 2', '翻牌 3', '转牌', '河牌'].map((lbl, idx) => {
-                  const code = boardDraft[idx]
-                  const isActiveSlot = boardSlot === idx
-                  return (
-                    <button
-                      key={lbl}
-                      type="button"
-                      data-tst={`board-picker-slot-${idx}`}
-                      aria-pressed={isActiveSlot}
-                      class="rounded-lg border p-2 flex flex-col items-center gap-1 bg-paper-elevation3 transition-colors"
-                      style={{
-                        borderColor: isActiveSlot ? 'var(--palette-primary-main)' : 'rgba(255,255,255,0.1)',
-                        background: isActiveSlot ? 'rgba(130,222,209,0.12)' : undefined,
-                        boxShadow: isActiveSlot ? '0 0 0 1px rgba(130,222,209,0.35)' : undefined,
-                      }}
-                      disabled={idx > boardDraft.length}
-                      mix={on('click', () => {
-                        boardSlot = idx
-                        void handle.update()
-                      })}
-                    >
-                      <span class="text-[10px]" style={{ color: isActiveSlot ? 'var(--palette-primary-main)' : 'var(--palette-text-secondary)' }}>
-                        第 {idx + 1} 张 · {lbl}
-                      </span>
-                      {code ? (
-                        <CardMini rank={code[0]!} suit={code[1]! as 's' | 'h' | 'd' | 'c'} />
-                      ) : (
-                        <span class="text-[14px]" style={{ color: isActiveSlot ? 'var(--palette-primary-main)' : 'var(--palette-text-secondary)' }}>+</span>
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
-
-              <div class="overflow-x-auto">
-                <div class="flex flex-col gap-1.5 min-w-[540px]" data-tst="board-picker-deck-grid">
-                  {SUITS.map((suit) => {
-                    const suitBg =
-                      suit === 's'
-                        ? 'var(--clr-spades)'
-                        : suit === 'h'
-                          ? 'var(--clr-hearts)'
-                          : suit === 'd'
-                            ? 'var(--clr-diamonds)'
-                            : 'var(--clr-clubs)'
-                    const suitSym = suit === 's' ? '♠' : suit === 'h' ? '♥' : suit === 'd' ? '♦' : '♣'
-                    return (
-                      <div key={suit} class="grid gap-1" style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))' }}>
-                        {RANKS_DESC.map((rank) => {
-                          const code = `${rank}${suit}`
-                          const usedElsewhere = boardDraft.some((c, i) => c === code && i !== boardSlot)
-                          const isSelectedInSlot = boardDraft[boardSlot] === code
-                          return (
-                            <button
-                              key={code}
-                              type="button"
-                              data-tst={`board-picker-card-${code}`}
-                              disabled={usedElsewhere}
-                              aria-label={`${rank}${suitSym}`}
-                              aria-pressed={isSelectedInSlot}
-                              class="h-9 rounded border font-bold text-[12px] text-white transition hover:brightness-110 disabled:opacity-25 disabled:cursor-not-allowed"
-                              style={{
-                                background: suitBg,
-                                borderColor: isSelectedInSlot ? 'var(--palette-primary-main)' : 'rgba(255,255,255,0.14)',
-                                boxShadow: isSelectedInSlot ? '0 0 0 1px var(--palette-primary-main)' : undefined,
-                              }}
-                              mix={on('click', () => {
-                                const next = [...boardDraft]
-                                next[boardSlot] = code
-                                boardDraft = next
-                                if (boardSlot < 4) boardSlot = Math.min(next.length, 4)
-                                void handle.update()
-                              })}
-                            >
-                              {rank}
-                              {suitSym}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-
-              <div class="flex items-center justify-between pt-2">
-                <div class="flex gap-2">
-                  <button
-                    type="button"
-                    class="rw-btn rw-btn-sm rw-btn-outline"
-                    mix={on('click', () => {
-                      if (boardDraft.length > 0) {
-                        boardDraft = boardDraft.slice(0, -1)
-                        boardSlot = Math.min(boardSlot, boardDraft.length)
-                        void handle.update()
-                      }
-                    })}
-                  >
-                    移除最后一张
-                  </button>
-                  <button
-                    type="button"
-                    class="rw-btn rw-btn-sm rw-btn-outline"
-                    mix={on('click', () => {
-                      boardDraft = []
-                      boardSlot = 0
-                      void handle.update()
-                    })}
-                  >
-                    清空 (查看翻前)
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  class="rw-btn rw-btn-md rw-btn-primary"
-                  disabled={boardDraft.length > 0 && boardDraft.length < 3}
-                  mix={on('click', applyBoardDraft)}
-                >
-                  应用公共牌
-                </button>
-              </div>
-            </div>
-            ) : null}
-          </dialog>
+          {renderBoardPicker(false)}
 
           {/* ==================== SAVED SPOTS MODAL ==================== */}
           <dialog
@@ -4199,72 +4384,7 @@ export const StudyPage = clientEntry(
             ) : null}
           </dialog>
 
-          {/* ==================== NODELOCKING MODAL ==================== */}
-          <dialog
-            class="rw-dialog"
-            aria-label="节点锁定编辑器"
-            mix={[
-              attrs({ closedby: 'any' } as Record<string, string>),
-              ref((el) => {
-                nodelockDialog = el
-              }),
-              on('click', (e) => {
-                handleDialogBackdropClick(e, () => closeTopLayerDialog(nodelockDialog))
-              }),
-              on('close', () => {
-                if (nodelockOpen) {
-                  nodelockOpen = false
-                  void handle.update()
-                }
-              }),
-            ]}
-          >
-            {nodelockOpen ? (
-            <div class="w-[min(460px,94vw)] p-5 flex flex-col gap-3.5">
-              <div class="flex items-center justify-between">
-                <h2 class="font-heading text-[17px] font-bold text-text-primary">
-                  Nodelocking · 锁定 {lockEditHand}
-                </h2>
-                <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(nodelockDialog))}>
-                  <WorkbenchIcon name="close" />
-                </button>
-              </div>
-              <p class="text-[12px] text-text-secondary">
-                自定义 {lockEditHand} 的动作频率，提交后将在浏览器 Web Worker CFR 中实时重新求解其余手牌平衡！
-              </p>
-              <div class="flex flex-col gap-2">
-                {spot.actions.map((a) => {
-                  const pct = lockEditProbs[a.code] ?? 0
-                  return (
-                    <label key={a.code} class="flex items-center justify-between gap-3 text-[12px]">
-                      <span class="font-semibold min-w-[90px]" style={{ color: colorByCode[a.code] }}>{a.label}</span>
-                      <input
-                        type="range"
-                        min="0"
-                        max="100"
-                        value={String(pct)}
-                        class="flex-1"
-                        mix={on('input', (e) => {
-                          lockEditProbs = { ...lockEditProbs, [a.code]: Number(e.currentTarget.value) || 0 }
-                          void handle.update()
-                        })}
-                      />
-                      <span class="w-12 text-right tabular-nums">{pct}%</span>
-                    </label>
-                  )
-                })}
-              </div>
-              <div class="flex justify-end gap-2 pt-2">
-                <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => closeTopLayerDialog(nodelockDialog))}>
-                  取消
-                </button>
-                <button type="button" class="rw-btn rw-btn-md rw-btn-primary" mix={on('click', () => void applyNodelock())}>
-                  锁定并 CFR 重算
-                </button>
-              </div>
-            </div>
-            ) : null}
-          </dialog>
+          {renderNodelockDialog(spot.actions)}
         </section>
       )
     }

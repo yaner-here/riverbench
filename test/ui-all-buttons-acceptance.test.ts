@@ -910,6 +910,70 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await session.setViewport(1440, 900)
   }
 
+  test('Study runs exact Hold’em turns and custom Omaha rivers in the browser', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping Study solver interactions.')
+      return
+    }
+    const waitFor = async (condition: string) => {
+      const deadline = Date.now() + 10_000
+      while (Date.now() < deadline) {
+        if (await browser.eval<boolean>(condition)) return
+        await sleep(40)
+      }
+      const status = await browser.eval<string>(`document.querySelector('#study [role="status"]')?.textContent ?? ''`)
+      throw new Error(`Timed out waiting for ${condition}. Study status: ${status}`)
+    }
+    await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/study/custom?board=AsKd7c4h`)
+    expect(await browser.eval(`document.querySelector('[data-tst="custom-solve-precision"]').value`)).toBe('fast')
+    await browser.eval(`(() => {
+      const select = document.querySelector('[data-tst="custom-solve-precision"]');
+      select.value = 'exact';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      for (const [label, value] of [
+        ['OOP Range', 'AhKh,7s7d,QsJs,AcQc'],
+        ['IP Range', 'AdKc,4s4d,QhJh,TT'],
+        ['% Pot', '50'],
+      ]) {
+        const input = [...document.querySelectorAll('label')].find((el) => el.textContent.includes(label)).querySelector('input');
+        input.value = value;
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    })()`)
+    await browser.clickSelector('[data-tst="cfr_solve_btn"]')
+    const exactTurnComplete = `document.querySelector('[data-tst="study-solve-status"]')?.textContent.includes('转河 DCFR')`
+    await waitFor(exactTurnComplete)
+    await browser.clickSelector('[data-tst="study-edit-nodelock"]')
+    await browser.clickSelector('[data-tst="study-apply-nodelock"]')
+    await waitFor(`(${exactTurnComplete}) && document.querySelector('[data-tst="study-edit-nodelock"]')?.textContent.includes('编辑锁定')`)
+
+    for (const variant of ['plo4', 'plo5']) {
+      await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=${variant}`)
+      await browser.clickSelector('[data-tst="plo-preset-river-ak742-ip"]')
+      await waitFor(`Boolean(document.querySelector('[data-tst="plo-study-result"][data-solver-backend="wasm_compact_dcfr"]'))`)
+      expect(await browser.eval(`document.querySelector('#study h1')?.textContent`)).toContain(variant.toUpperCase())
+
+      await browser.clickSelector('[data-tst="plo-custom-board"]')
+      await browser.clickSelector('[data-tst="board-picker-card-3s"]')
+      await browser.clickSelector('[data-tst="board-picker-apply"]')
+      await waitFor(`document.querySelector('[data-tst="shrtbtn_practice_spot"]')?.href.includes('board=AsKd7c4h3s')`)
+      await browser.clickSelector('[data-tst="plo-edit-lock"]')
+      await browser.eval(`(() => {
+        for (const input of document.querySelectorAll('dialog[open] input[type="range"]')) {
+          input.value = input.dataset.tst.endsWith('-X') ? '100' : '0';
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      })()`)
+      await browser.clickSelector('[data-tst="study-apply-nodelock"]')
+      await waitFor(`Boolean(document.querySelector('tr[data-locked="true"]'))`)
+      expect(await browser.eval(`document.querySelector('tr[data-locked="true"]')?.textContent`)).toContain('100.0%')
+      await browser.clickSelector('[data-tst="plo-remove-lock"]')
+      await waitFor(`!document.querySelector('tr[data-locked="true"]')`)
+    }
+  }, 60_000)
+
   test(
     '1. HTTP baseline + Topbar header hover tabs stay mathematically centered with zero PLO jump and aligned mega-menus/popovers',
     async () => {

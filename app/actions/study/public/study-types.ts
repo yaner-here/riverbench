@@ -105,6 +105,7 @@ export interface SpotSolutionModel {
   stackBb: number
   exactPrecomputed: boolean
   solvedInBrowser: boolean
+  solverBackend?: BrowserSolveResult['solverBackend']
   exploitabilityBb100?: number
   elapsedMs?: number
   iterations?: number
@@ -1820,10 +1821,10 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
 
   const variantParam = q.get('variant')
   const variant: GameVariant =
-    variantParam === 'plo4' || subpage === 'plo'
-      ? 'plo4'
-      : variantParam === 'plo5'
-        ? 'plo5'
+    variantParam === 'plo5'
+      ? 'plo5'
+      : variantParam === 'plo4' || subpage === 'plo'
+        ? 'plo4'
         : 'nlholdem'
 
   const gametype =
@@ -2068,6 +2069,7 @@ export function normalizeBrowserSolve(
     stackBb: res.stackBb,
     exactPrecomputed: false,
     solvedInBrowser: true,
+    solverBackend: res.solverBackend,
     exploitabilityBb100: res.exploitabilityBb100,
     elapsedMs: res.elapsedMs,
     iterations: res.iterations,

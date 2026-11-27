@@ -17,21 +17,27 @@ export function PloStudyView(
     ploMode: 'plo4' | 'plo5'
     spot?: SpotSolutionModel
     loading?: boolean
+    status?: string
     selectedPresetId?: string
-    onSwitchMode?: (mode: 'plo4' | 'plo5') => void
     onSelectPreset?: (presetId: string) => void
+    onChooseRiverBoard?: () => void
+    onEditLock?: (hand: string) => void
+    onRemoveLock?: (hand: string) => void
   }>,
 ) {
   return () => {
-    const { ploMode, loading = false, selectedPresetId = 'pre-utg', onSelectPreset } = handle.props
+    const {
+      ploMode, loading = false, status, selectedPresetId = 'pre-utg', spot,
+      onSelectPreset, onChooseRiverBoard, onEditLock, onRemoveLock,
+    } = handle.props
     const activePloModeId = ploMode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
     const fallbackSpot = ploMode === 'plo5' ? DEFAULT_SOLVED_PLO5_SPOT : DEFAULT_SOLVED_PLO4_SPOT
-    const activeSpot = handle.props.spot && handle.props.spot.gametype === activePloModeId ? handle.props.spot : fallbackSpot
-
-    const actions = activeSpot.actions
+    const activeSpot = spot?.gametype === activePloModeId ? spot : selectedPresetId === 'pre-utg' ? fallbackSpot : undefined
+    const canLock = activeSpot?.solvedInBrowser && activeSpot.street === 'river'
+    const actions = activeSpot?.actions ?? []
     const colorByCode = actionColorMap(actions)
-    const boardCards = parseBoardCards(activeSpot.board)
-    const bucketEntries = Object.entries(activeSpot.ploBuckets ?? {})
+    const boardCards = parseBoardCards(activeSpot?.board ?? '')
+    const bucketEntries = Object.entries(activeSpot?.ploBuckets ?? {})
       .filter(([, cell]) => cell.combos > 0)
       .sort((a, b) => b[1].ev - a[1].ev || b[1].combos - a[1].combos)
 
@@ -44,13 +50,13 @@ export function PloStudyView(
                 {ploMode === 'plo5' ? 'PLO5 · 5张底牌' : 'PLO4 · 4张底牌'}
               </span>
               <strong>
-                6Max · {activeSpot.depth}bb · 500z SimpleAI ({activePloModeId})
+                6Max · {activeSpot?.depth ?? 100}bb · 500z SimpleAI ({activePloModeId})
               </strong>
               <span class="text-text-secondary">（顶部栏切换 Hold&apos;em / PLO4 / PLO5）</span>
             </div>
           </div>
-          <div class="flex items-center gap-2">
-            <a
+          <div class="flex flex-wrap items-center gap-2">
+            {activeSpot ? <a
               href={buildPracticeTrainerHref({
                 gametype: activePloModeId,
                 depth: activeSpot.depth,
@@ -67,7 +73,7 @@ export function PloStudyView(
               class="rw-btn rw-btn-md rw-btn-primary"
             >
               练习这个场景
-            </a>
+            </a> : null}
           </div>
         </div>
 
@@ -80,15 +86,25 @@ export function PloStudyView(
               type="button"
               class="rw-filter-pill"
               aria-pressed={selectedPresetId === preset.id}
+              data-tst={`plo-preset-${preset.id}`}
               mix={on('click', () => onSelectPreset?.(preset.id))}
             >
               {preset.label}
             </button>
           ))}
-          {loading ? <span class="ml-auto text-primary-main">正在加载原生解算节点…</span> : null}
+          <button
+            type="button"
+            class="rw-filter-pill"
+            data-tst="plo-custom-board"
+            aria-pressed={selectedPresetId === 'custom-river'}
+            mix={on('click', () => onChooseRiverBoard?.())}
+          >
+            自定义河牌
+          </button>
+          <span role="status" class="ml-auto text-primary-main">{status}</span>
         </div>
 
-        <div class="rw-study-workspace">
+        {activeSpot ? <div class="rw-study-workspace" data-tst="plo-study-result" data-solver-backend={activeSpot.solverBackend}>
           <div class="rw-surface p-4 flex flex-col gap-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -96,7 +112,8 @@ export function PloStudyView(
                   {ploMode.toUpperCase()} 手牌类别矩阵 · {activeSpot.street.toUpperCase()} ({activeSpot.actorPos} vs {activeSpot.villainPos})
                 </h1>
                 <p class="text-[12px] text-text-secondary">
-                  源自 river-gto 原生 Pot-Limit Omaha 求解结果 · 当前节点覆盖 {activeSpot.heroRangeCount} 组代表起手组合
+                  {activeSpot.solvedInBrowser ? '浏览器实时 DCFR · Pot-Limit Omaha' : '预计算 Pot-Limit Omaha'}
+                  {' · '}{activeSpot.heroRangeCount} 组代表起手组合
                 </p>
               </div>
               <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">
@@ -117,18 +134,19 @@ export function PloStudyView(
                     ))}
                     <th>EQ</th>
                     <th>EV (bb)</th>
+                    {canLock ? <th>节点锁</th> : null}
                   </tr>
                 </thead>
                 <tbody>
                   {bucketEntries.length === 0 ? (
                     <tr>
-                      <td colSpan={6 + actions.length} class="py-6 text-center text-text-secondary">
+                      <td colSpan={6 + actions.length + (canLock ? 1 : 0)} class="py-6 text-center text-text-secondary">
                         当前节点暂无分桶数据
                       </td>
                     </tr>
                   ) : (
                     bucketEntries.map(([bucket, cell]) => (
-                      <tr key={bucket}>
+                      <tr key={bucket} data-locked={cell.locked ? 'true' : undefined}>
                         <td class="font-semibold text-text-primary">{bucket}</td>
                         <td class="text-text-secondary">{describeOmahaBucketCategory(bucket)}</td>
                         <td class="tabular-nums">{cell.combos}</td>
@@ -149,7 +167,35 @@ export function PloStudyView(
                         <td class="tabular-nums">{(cell.eq * 100).toFixed(1)}%</td>
                         <td class="text-primary-main font-semibold tabular-nums">
                           {cell.ev >= 0 ? `+${cell.ev.toFixed(2)}` : cell.ev.toFixed(2)}
-                        </td>
+                          </td>
+                        {canLock ? (
+                          <td>
+                            <div class="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                class="rw-btn rw-btn-sm rw-btn-outline"
+                                data-tst="plo-edit-lock"
+                                aria-label={`锁定 ${bucket}`}
+                                disabled={loading}
+                                mix={on('click', () => onEditLock?.(bucket))}
+                              >
+                                {cell.locked ? '编辑锁定' : '锁定'}
+                              </button>
+                              {cell.locked ? (
+                                <button
+                                  type="button"
+                                  class="rw-btn rw-btn-sm rw-btn-outline"
+                                  data-tst="plo-remove-lock"
+                                  aria-label={`解锁 ${bucket}`}
+                                  disabled={loading}
+                                  mix={on('click', () => onRemoveLock?.(bucket))}
+                                >
+                                  解锁
+                                </button>
+                              ) : null}
+                            </div>
+                          </td>
+                        ) : null}
                       </tr>
                     ))
                   )}
@@ -215,7 +261,7 @@ export function PloStudyView(
               ) : null}
             </div>
           </aside>
-        </div>
+        </div> : null}
       </section>
     )
   }
