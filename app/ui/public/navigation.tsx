@@ -212,18 +212,6 @@ interface AuthMeSummary {
   monthlyHandLimit: number
 }
 
-interface QuotaSummary {
-  usedHands: number
-  limitHands: number
-  totalHands: number
-}
-
-interface GameSettingsSummary {
-  cash: { type: string; rake: string }
-  spins: { type: string; withLimp: string }
-  mtt: { mode: string }
-}
-
 function tierDisplayLabel(tier: string): string {
   switch (tier.toLowerCase()) {
     case 'elite':
@@ -309,10 +297,7 @@ export const WorkbenchNavigation = clientEntry(
     let helpMenuEl: HTMLDivElement | undefined
     let accountMenuEl: HTMLDivElement | undefined
     let toastEl: HTMLDivElement | undefined
-    let uploadDialog: HTMLDialogElement | undefined
     let upgradeDialog: HTMLDialogElement | undefined
-    let fileInput: HTMLInputElement | undefined
-    let folderInput: HTMLInputElement | undefined
 
     let currentUser: AuthMeSummary = {
       email: '',
@@ -320,21 +305,6 @@ export const WorkbenchNavigation = clientEntry(
       tier: 'free',
       monthlyHandLimit: 10,
     }
-    let quota: QuotaSummary = { usedHands: 0, limitHands: 10, totalHands: 0 }
-    let gameSettings: GameSettingsSummary = {
-      cash: { type: 'General', rake: 'NL50' },
-      spins: { type: 'General', withLimp: 'No' },
-      mtt: { mode: 'Auto' },
-    }
-
-    // Upload drawer state
-    let uploadTab: 'upload' | 'analyses' = 'upload'
-    let uploadText = ''
-    let uploadSource = 'auto'
-    let uploadDragOver = false
-    let uploadBusy = false
-    let uploadFeedback = ''
-    let uploadError = ''
 
     // Upgrade / Promo modal state
     let promoCode = ''
@@ -501,110 +471,6 @@ export const WorkbenchNavigation = clientEntry(
       }
     }
 
-    async function uploadHandFiles(files: FileList | File[]) {
-      const list = Array.from(files).filter((f) => {
-        const lower = f.name.toLowerCase()
-        return lower.endsWith('.txt') || lower.endsWith('.hh') || !lower.includes('.')
-      })
-      if (list.length === 0) {
-        uploadError = '请选择有效的 .txt 或 .hh 文本手牌历史文件。'
-        uploadFeedback = ''
-        void handle.update()
-        return
-      }
-      uploadBusy = true
-      uploadError = ''
-      uploadFeedback = `正在上传并解析 ${list.length} 个文件…`
-      void handle.update()
-      try {
-        const fd = new FormData()
-        for (const f of list) fd.append('files', f)
-        if (uploadSource !== 'auto') fd.set('source', uploadSource)
-        const res = await fetch(routes.workbenchApi.hhUpload.href(), {
-          method: 'POST',
-          body: fd,
-        })
-        const data = (await res.json()) as {
-          batch?: { handCount: number; gradedCount: number; source: string; filename: string }
-          hands?: unknown[]
-          warnings?: string[]
-          error?: string
-        }
-        if (!res.ok) {
-          throw new Error(data.error || '手牌解析失败。')
-        }
-        const count = data.hands?.length ?? data.batch?.handCount ?? 0
-        uploadFeedback = `导入成功：${count} 手牌（${data.batch?.source ?? '自动识别'}）已加入分析库。`
-        uploadError = ''
-        uploadText = ''
-        window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: data }))
-        void refreshQuota()
-      } catch (err) {
-        uploadError = err instanceof Error ? err.message : '导入手牌失败。'
-        uploadFeedback = ''
-      } finally {
-        uploadBusy = false
-        void handle.update()
-      }
-    }
-
-    async function uploadRawText() {
-      if (!uploadText.trim()) {
-        uploadError = '请先粘贴或拖入手牌历史文本。'
-        uploadFeedback = ''
-        void handle.update()
-        return
-      }
-      uploadBusy = true
-      uploadError = ''
-      uploadFeedback = '正在解析并评分手牌历史…'
-      void handle.update()
-      try {
-        const res = await fetch(routes.workbenchApi.hhUpload.href(), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            text: uploadText,
-            filename: 'pasted-hands.txt',
-            ...(uploadSource !== 'auto' ? { source: uploadSource } : {}),
-          }),
-        })
-        const data = (await res.json()) as {
-          batch?: { handCount: number; gradedCount: number; source: string }
-          hands?: unknown[]
-          error?: string
-        }
-        if (!res.ok) {
-          throw new Error(data.error || '手牌解析失败。')
-        }
-        const count = data.hands?.length ?? data.batch?.handCount ?? 0
-        uploadFeedback = `导入成功：已解析 ${count} 手牌（${data.batch?.source ?? '自动识别'}）。`
-        uploadError = ''
-        uploadText = ''
-        window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: data }))
-        void refreshQuota()
-      } catch (err) {
-        uploadError = err instanceof Error ? err.message : '导入手牌失败。'
-        uploadFeedback = ''
-      } finally {
-        uploadBusy = false
-        void handle.update()
-      }
-    }
-
-    async function refreshQuota() {
-      try {
-        const res = await fetch(routes.workbenchApi.hhQuota.href())
-        if (res.ok) {
-          const data = (await res.json()) as QuotaSummary
-          quota = data
-          void handle.update()
-        }
-      } catch {
-        // ignore
-      }
-    }
-
     async function submitPromoCode(e: SubmitEvent) {
       e.preventDefault()
       const trimmed = promoCode.trim()
@@ -637,7 +503,6 @@ export const WorkbenchNavigation = clientEntry(
             tier: data.user.subscriptionTier,
             monthlyHandLimit: data.user.monthlyHandLimit ?? currentUser.monthlyHandLimit,
           }
-          quota = { ...quota, limitHands: currentUser.monthlyHandLimit }
         }
         invalidateAuthMeCache()
         promoFeedback = `兑换码 ${data.code ?? trimmed.toUpperCase()} 已生效，当前方案：${tierDisplayLabel(currentUser.tier)}。`
@@ -701,17 +566,10 @@ export const WorkbenchNavigation = clientEntry(
           void handle.update()
         }
       }
-      const onGameSettingsChange = (e: Event) => {
-        const next = (e as CustomEvent<GameSettingsSummary>).detail
-        if (next) {
-          gameSettings = next
-          void handle.update()
-        }
-      }
       const onOpenUpload = () => {
         popover = null
         closeMega()
-        uploadDialog?.showModal()
+        window.location.assign(routeHref('analyze', 'uploads'))
       }
       const onOpenUpgrade = () => {
         popover = null
@@ -719,21 +577,15 @@ export const WorkbenchNavigation = clientEntry(
         upgradeDialog?.showModal()
       }
 
-      const onQuotaRefresh = () => {
-        void refreshQuota()
-      }
-
       document.addEventListener('pointerdown', onPointerDown, { signal: handle.signal })
       document.addEventListener('keydown', onKeyDown, { signal: handle.signal })
       window.addEventListener(FOCUS_MODE_EVENT, onFocusModeSync, { signal: handle.signal })
       window.addEventListener(LANG_CHANGE_EVENT, onLangChange, { signal: handle.signal })
-      window.addEventListener('rwb:game-settings-change', onGameSettingsChange, { signal: handle.signal })
       window.addEventListener('rwb:open-upload', onOpenUpload, { signal: handle.signal })
       window.addEventListener('rwb:open-upgrade', onOpenUpgrade, { signal: handle.signal })
-      window.addEventListener('rwb:hh-quota-refresh', onQuotaRefresh, { signal: handle.signal })
       handle.signal.addEventListener('abort', stopPending, { once: true })
 
-      // 2. Hydrate user profile, active tier, quota, appearance, hotkeys, locale, variant & game settings
+      // 2. Hydrate user profile, active tier, appearance, hotkeys, locale & variant
       void (async () => {
         try {
           const payload = await fetchAuthMeOnce()
@@ -746,9 +598,6 @@ export const WorkbenchNavigation = clientEntry(
               monthlyHandLimit: payload.user.monthlyHandLimit,
             }
           }
-          if (payload.quota) {
-            quota = payload.quota
-          }
           if (payload.settings) {
             if (payload.settings.variant && payload.settings.variant !== 'nlholdem') {
               variant = payload.settings.variant
@@ -759,18 +608,6 @@ export const WorkbenchNavigation = clientEntry(
             }
             hydrateAppearanceFromServer(payload.settings)
             hydrateHotkeysFromServer(payload.settings)
-            if (payload.settings.gameSettingsJson) {
-              try {
-                const parsedGs = JSON.parse(payload.settings.gameSettingsJson) as Partial<GameSettingsSummary>
-                gameSettings = {
-                  cash: parsedGs.cash ?? gameSettings.cash,
-                  spins: parsedGs.spins ?? gameSettings.spins,
-                  mtt: parsedGs.mtt ?? gameSettings.mtt,
-                }
-              } catch {
-                // ignore
-              }
-            }
           }
           void handle.update()
         } catch {
@@ -795,7 +632,6 @@ export const WorkbenchNavigation = clientEntry(
       const sub = handle.props.subpage ?? ''
       const tr = (key: TranslationKey) => t(key, locale)
       const tierLabel = tierDisplayLabel(currentUser.tier)
-      const quotaPct = quota.limitHands > 0 ? Math.min(100, Math.round((quota.usedHands / quota.limitHands) * 100)) : 0
 
       return (
         <header
@@ -848,21 +684,17 @@ export const WorkbenchNavigation = clientEntry(
                 >
                   <a
                     role="menuitem"
-                    class="rw-menu-item"
+                    class="rw-menu-item flex-col items-start gap-1 py-2"
                     href={routeHref('tools')}
                     mix={on('click', () => {
                       popover = null
                     })}
                   >
                     <RiverToolsLogoSvg />
-                  </a>
-                  <a
-                    role="menuitem"
-                    class="rw-menu-item"
-                    href={routeHref('tools')}
-                  >
-                    <WorkbenchIcon name="deals" class="h-4 w-4" />
-                    <span>{tr('nav.toolsLink')}</span>
+                    <span class="inline-flex items-center gap-1.5 text-[12px] text-text-secondary">
+                      <WorkbenchIcon name="deals" class="h-3.5 w-3.5 text-primary-main" />
+                      <span>{tr('nav.toolsLink')}</span>
+                    </span>
                   </a>
                 </div>
               </div>
@@ -916,16 +748,18 @@ export const WorkbenchNavigation = clientEntry(
                     type="button"
                     class="rw-variant-btn inline-flex h-5 items-center justify-center rounded-xs px-2 text-[12px] font-semibold whitespace-nowrap transition"
                     data-tst="variant-switcher-plo"
-                    aria-pressed={variant !== 'nlholdem'}
+                    aria-expanded={ploExpanded}
+                    aria-pressed={!ploExpanded && variant !== 'nlholdem'}
                     mix={[
                       on('pointerenter', () => {
                         ploExpanded = true
                         void handle.update()
                       }),
                       on('click', () => {
-                        ploExpanded = true
-                        if (variant === 'nlholdem') selectVariant('plo4')
-                        else void handle.update()
+                        if (variant === 'nlholdem') {
+                          ploExpanded = !ploExpanded
+                          void handle.update()
+                        }
                       }),
                     ]}
                   >
@@ -1006,17 +840,17 @@ export const WorkbenchNavigation = clientEntry(
                 >
                   {tr('nav.upgrade')}
                 </button>
-                <button
-                  type="button"
+                <a
+                  href={routeHref('analyze', 'uploads')}
                   class="rw-btn rw-btn-sm rw-btn-secondary"
                   data-tst="upload-button"
-                  mix={on('click', () => uploadDialog?.showModal())}
+                  aria-current={page === 'analyze' && sub === 'uploads' ? 'page' : undefined}
                 >
                   <span class="inline-flex h-[15px] w-[15px]">
                     <WorkbenchIcon name="upload" class="h-[15px] w-[15px]" />
                   </span>
                   <span>{tr('nav.upload')}</span>
-                </button>
+                </a>
               </div>
 
               <div class="rw-nav-icon-pair">
@@ -1078,36 +912,19 @@ export const WorkbenchNavigation = clientEntry(
                     </button>
                     <a role="menuitem" class="rw-menu-item" href={routeHref('study', 'guide')}>
                       <WorkbenchIcon name="help" class="h-4 w-4" />
-                      <span>{tr('help.center')}</span>
+                      <span>{tr('help.studyGuide')}</span>
                     </a>
-                    <a
-                      role="menuitem"
-                      data-tst="menu_item_discord"
-                      class="rw-menu-item"
-                      href={routeHref('study', 'guide')}
-                    >
-                      <WorkbenchIcon name="discord" class="h-4 w-4" />
-                      <span>{tr('help.discord')}</span>
+                    <a role="menuitem" class="rw-menu-item" href={routeHref('practice', 'guide')}>
+                      <WorkbenchIcon name="trainer" class="h-4 w-4" />
+                      <span>{tr('help.practiceGuide')}</span>
                     </a>
-                    <button
-                      type="button"
-                      class="rw-menu-item"
-                      role="menuitem"
-                      mix={on('click', () => {
-                        popover = null
-                        showToast('本地支持服务已就绪：可前往 /study/guide 或 /practice/guide 查看使用指南。')
-                      })}
-                    >
-                      <WorkbenchIcon name="chat" class="h-4 w-4" />
-                      <span>{tr('help.chat')}</span>
-                    </button>
-                    <a role="menuitem" class="rw-menu-item" href={routeHref('study', 'guide')}>
-                      <WorkbenchIcon name="suggest" class="h-4 w-4" />
-                      <span>{tr('help.suggest')}</span>
+                    <a role="menuitem" class="rw-menu-item" href={routeHref('analyze', 'guide')}>
+                      <WorkbenchIcon name="hands" class="h-4 w-4" />
+                      <span>{tr('help.analyzeGuide')}</span>
                     </a>
-                    <a role="menuitem" class="rw-menu-item" href={routeHref('study', 'guide')}>
-                      <WorkbenchIcon name="mail" class="h-4 w-4" />
-                      <span>{tr('help.email')}</span>
+                    <a role="menuitem" class="rw-menu-item" href={routeHref('user', 'hotkeys')}>
+                      <WorkbenchIcon name="hotkeys" class="h-4 w-4" />
+                      <span>{tr('help.hotkeys')}</span>
                     </a>
                   </div>
                 </div>
@@ -1330,257 +1147,6 @@ export const WorkbenchNavigation = clientEntry(
             )}
           </div>
 
-          {/* Global Upload Hand History Slide-Over Drawer */}
-          <dialog
-            id="uploads-onboarding-anchor"
-            class="rw-drawer"
-            aria-label={tr('upload.title')}
-            mix={[
-              attrs({ closedby: 'any' } as Record<string, string>),
-              ref((el) => {
-                uploadDialog = el
-              }),
-              on('click', (e) => {
-                handleDialogBackdropClick(e, () => closeTopLayerDialog(uploadDialog))
-              }),
-            ]}
-          >
-            <div class="flex h-full flex-col gap-4 overflow-y-auto p-5">
-              <div class="flex items-center justify-between">
-                <h2 class="font-heading text-[18px] font-semibold text-text-primary">{tr('upload.title')}</h2>
-                <button
-                  type="button"
-                  class="rw-icon-btn"
-                  aria-label="关闭"
-                  mix={on('click', () => closeTopLayerDialog(uploadDialog))}
-                >
-                  <WorkbenchIcon name="close" class="h-5 w-5" />
-                </button>
-              </div>
-
-              <div class="rw-toggle-group flex w-full">
-                <button
-                  type="button"
-                  data-tst="uploads-view-switch-uploads"
-                  class="rw-toggle-btn flex-1"
-                  aria-pressed={uploadTab === 'upload'}
-                  mix={on('click', () => {
-                    uploadTab = 'upload'
-                    void handle.update()
-                  })}
-                >
-                  {tr('upload.tabUpload')}
-                </button>
-                <a
-                  data-tst="uploads-view-switch-analyses"
-                  class="rw-toggle-btn flex-1"
-                  href={routeHref('analyze', 'uploads')}
-                >
-                  {tr('upload.tabAll')}
-                </a>
-              </div>
-
-              {/* Hidden file & folder inputs */}
-              <input
-                id="nav-upload-file-input"
-                name="uploadFiles"
-                type="file"
-                accept=".txt,.hh"
-                multiple
-                class="visually-hidden"
-                data-tst="upload-file-input"
-                aria-label="选择手牌历史文件"
-                mix={[
-                  ref((el) => {
-                    fileInput = el
-                  }),
-                  on('change', (e) => {
-                    const files = e.currentTarget.files
-                    if (files && files.length > 0) void uploadHandFiles(files)
-                    e.currentTarget.value = ''
-                  }),
-                ]}
-              />
-              <input
-                id="nav-upload-folder-input"
-                name="uploadFolder"
-                type="file"
-                multiple
-                class="visually-hidden"
-                data-tst="upload-folder-input"
-                aria-label="选择手牌历史文件夹"
-                mix={[
-                  attrs({ webkitdirectory: '' } as Record<string, string>),
-                  ref((el) => {
-                    folderInput = el
-                  }),
-                  on('change', (e) => {
-                    const files = e.currentTarget.files
-                    if (files && files.length > 0) void uploadHandFiles(files)
-                    e.currentTarget.value = ''
-                  }),
-                ]}
-              />
-
-              {/* Drag-and-drop & file selection zone */}
-              <div
-                class={
-                  'flex flex-col items-center gap-3 rounded-lg border-2 border-dashed p-5 text-center transition ' +
-                  (uploadDragOver
-                    ? 'border-primary-main bg-primary-main/10'
-                    : 'border-primary-main/35 bg-paper-elevation3')
-                }
-                mix={[
-                  on('dragover', (e) => {
-                    e.preventDefault()
-                    if (!uploadDragOver) {
-                      uploadDragOver = true
-                      void handle.update()
-                    }
-                  }),
-                  on('dragleave', () => {
-                    if (uploadDragOver) {
-                      uploadDragOver = false
-                      void handle.update()
-                    }
-                  }),
-                  on('drop', (e) => {
-                    e.preventDefault()
-                    uploadDragOver = false
-                    const dt = e.dataTransfer
-                    if (dt?.files && dt.files.length > 0) {
-                      void uploadHandFiles(dt.files)
-                      return
-                    }
-                    const pasted = dt?.getData('text/plain')
-                    if (pasted) {
-                      uploadText = pasted
-                      void handle.update()
-                    }
-                  }),
-                ]}
-              >
-                <div class="h-8 w-8 text-primary-main">
-                  <WorkbenchIcon name="upload" class="h-8 w-8" />
-                </div>
-                <div class="text-[14px] font-semibold text-text-primary">{tr('upload.dropTitle')}</div>
-                <div class="text-[12px] text-text-secondary">{tr('upload.dropHint')}</div>
-                <div class="mt-1 flex flex-wrap justify-center gap-2">
-                  <button
-                    type="button"
-                    class="rw-btn rw-btn-md rw-btn-primary"
-                    disabled={uploadBusy}
-                    mix={on('click', () => fileInput?.click())}
-                  >
-                    {tr('upload.selectFile')}
-                  </button>
-                  <button
-                    type="button"
-                    class="rw-btn rw-btn-md rw-btn-outline"
-                    disabled={uploadBusy}
-                    mix={on('click', () => folderInput?.click())}
-                  >
-                    {tr('upload.selectFolder')}
-                  </button>
-                </div>
-              </div>
-
-              {/* Source selector + Paste textarea */}
-              <div class="flex flex-col gap-2">
-                <div class="flex items-center justify-between gap-2">
-                  <label class="text-[12px] font-medium text-text-secondary" for="nav-upload-source">
-                    牌谱来源平台
-                  </label>
-                  <select
-                    id="nav-upload-source"
-                    name="uploadSource"
-                    value={uploadSource}
-                    class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary"
-                    mix={on('change', (e) => {
-                      uploadSource = e.currentTarget.value
-                      void handle.update()
-                    })}
-                  >
-                    <option value="auto">自动识别 (Auto)</option>
-                    <option value="PokerStars">PokerStars</option>
-                    <option value="GGPoker">GGPoker</option>
-                    <option value="WPT">WPT Global</option>
-                    <option value="RiverBench">RiverBench</option>
-                  </select>
-                </div>
-
-                <textarea
-                  id="nav-upload-text"
-                  name="uploadText"
-                  rows={4}
-                  value={uploadText}
-                  placeholder="也可直接粘贴 PokerStars / GGPoker 原始手牌文本，然后点击下方解析按钮…"
-                  aria-label="粘贴手牌历史文本"
-                  class="w-full rounded-sm border border-white/15 bg-paper-elevation3 p-2.5 font-mono text-[11px] text-text-primary placeholder:text-text-disabled focus:border-primary-main focus-visible:outline-2 focus-visible:outline-primary-main"
-                  mix={on('input', (e) => {
-                    uploadText = e.currentTarget.value
-                    void handle.update()
-                  })}
-                />
-
-                <button
-                  type="button"
-                  class="rw-btn rw-btn-md rw-btn-primary w-full"
-                  data-tst="upload-submit-text"
-                  disabled={uploadBusy}
-                  mix={on('click', () => {
-                    void uploadRawText()
-                  })}
-                >
-                  {uploadBusy ? '正在解析导入…' : tr('upload.submit')}
-                </button>
-              </div>
-
-              {uploadFeedback ? (
-                <div role="status" class="rounded-sm border border-primary-main/30 bg-primary-main/10 px-3 py-2 text-[12px] text-primary-main">
-                  {uploadFeedback}
-                </div>
-              ) : null}
-              {uploadError ? (
-                <div role="alert" class="rounded-sm border border-error-main/40 bg-error-main/10 px-3 py-2 text-[12px] text-error-light">
-                  {uploadError}
-                </div>
-              ) : null}
-
-              {/* Quota Usage Card */}
-              <div class="rw-surface-2 flex flex-col gap-2 p-3.5">
-                <div class="flex items-center justify-between text-[12px]">
-                  <span class="font-semibold text-text-primary">本月手牌配额 ({tierLabel})</span>
-                  <a href={routeHref('user', 'account')} class="text-primary-main hover:underline">
-                    {quota.usedHands.toLocaleString()} / {quota.limitHands.toLocaleString()}
-                  </a>
-                </div>
-                <div class="h-1.5 w-full overflow-hidden rounded-full bg-paper-elevation5">
-                  <div class="h-full rounded-full bg-primary-main transition-all" style={{ width: `${quotaPct}%` }} />
-                </div>
-              </div>
-
-              {/* Game Settings Card */}
-              <div class="rw-surface-2 flex flex-col gap-1.5 p-3.5">
-                <div class="flex items-center justify-between">
-                  <span class="text-[13px] font-semibold text-text-primary">{tr('upload.gameSettings')}</span>
-                  <a href={routeHref('user', 'game-settings')} class="text-[12px] text-primary-main hover:underline">
-                    {tr('upload.change')}
-                  </a>
-                </div>
-                <div class="text-[12px] text-text-secondary">
-                  Cash: {gameSettings.cash.type} / {gameSettings.cash.rake}
-                </div>
-                <div class="text-[12px] text-text-secondary">
-                  Spins: {gameSettings.spins.type} / {gameSettings.spins.withLimp === 'Yes' ? '含limp' : '无limp'}
-                </div>
-                <div class="text-[12px] text-text-secondary">
-                  MTT: {gameSettings.mtt.mode === 'Auto' ? '自动' : gameSettings.mtt.mode}
-                </div>
-              </div>
-            </div>
-          </dialog>
-
           {/* Upgrade / Subscription Plan & Promo Code Modal */}
           <dialog
             class="rw-dialog"
@@ -1663,14 +1229,9 @@ export const WorkbenchNavigation = clientEntry(
                   void submitPromoCode(e)
                 })}
               >
-                <div class="flex items-center justify-between">
-                  <label for="upgrade-promo-code" class="text-[13px] font-semibold text-text-primary">
-                    {tr('upgrade.redeemCode')}
-                  </label>
-                  <a href="/code" class="text-[12px] text-primary-main hover:underline">
-                    前往独立兑换页 →
-                  </a>
-                </div>
+                <label for="upgrade-promo-code" class="text-[13px] font-semibold text-text-primary">
+                  {tr('upgrade.redeemCode')}
+                </label>
                 <div class="flex gap-2">
                   <input
                     id="upgrade-promo-code"
@@ -1707,22 +1268,10 @@ export const WorkbenchNavigation = clientEntry(
                 ) : null}
               </form>
 
-              <div class="rw-wip-above flex items-center justify-between pt-1">
-                <div class="flex items-center gap-4 text-[13px]">
-                  <a href={routeHref('user', 'subscription')} class="text-primary-main hover:underline">
-                    前往订阅详情页 →
-                  </a>
-                  <a href="/subscription/tier-overview" class="text-text-secondary hover:text-text-primary hover:underline">
-                    完整权限对比表
-                  </a>
-                </div>
-                <button
-                  type="button"
-                  class="rw-btn rw-btn-md rw-btn-outline"
-                  mix={on('click', () => closeTopLayerDialog(upgradeDialog))}
-                >
-                  关闭
-                </button>
+              <div class="rw-wip-above flex items-center justify-end pt-1">
+                <a href={routeHref('user', 'subscription')} class="text-[13px] text-primary-main hover:underline">
+                  前往订阅与完整权限对比 →
+                </a>
               </div>
             </div>
           </dialog>

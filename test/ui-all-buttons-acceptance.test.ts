@@ -1059,15 +1059,12 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(
         await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="upgrade-modal"]')?.hasAttribute('open'))`),
       ).toBe(true)
-      await cdp.clickSelector('[data-tst="upgrade-modal"] button:last-of-type')
+      await cdp.clickSelector('[data-tst="upgrade-modal"] [aria-label="关闭"]')
 
       await cdp.clickSelector('[data-tst="upload-button"]')
-      expect(
-        await cdp.eval<boolean>(
-          `Boolean(document.querySelector('#uploads-onboarding-anchor')?.hasAttribute('open'))`,
-        ),
-      ).toBe(true)
-      await cdp.clickSelector('#uploads-onboarding-anchor [aria-label="关闭"]')
+      await cdp.waitForIdle(400)
+      expect(await cdp.eval<string>(`window.location.pathname`)).toBe('/analyze/uploads')
+      await cdp.navigate(`${ctx.baseUrl}/`)
 
       await cdp.clickSelector('[data-tst="appbar-focus-mode"]')
       expect(await cdp.eval<string>(`document.body.dataset.focusMode ?? ''`)).toBe('true')

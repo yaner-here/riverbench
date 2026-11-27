@@ -316,13 +316,18 @@ describe('Appearance, Hotkeys & i18n Engines', () => {
 })
 
 describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => {
-  test('Navigation shell renders enabled btn-logout, upload drawer inputs, and promo code modal', async () => {
+  test('Navigation shell renders enabled btn-logout, standalone upload link, distinct help guides, and promo code modal', async () => {
     const html = await renderHtml(<WorkbenchNavigation page="dashboard" />)
     expect(html).toContain('<header class="rw-topbar')
     expect(html).toContain('data-tst="btn-logout"')
     expect(html).not.toMatch(/data-tst="btn-logout"[^>]*disabled/)
-    expect(html).toContain('data-tst="upload-file-input"')
-    expect(html).toContain('data-tst="upload-folder-input"')
+    expect(html).toContain('data-tst="upload-button"')
+    expect(html).toContain('href="/analyze/uploads"')
+    expect(html).not.toContain('id="uploads-onboarding-anchor"')
+    expect(html).toContain('href="/study/guide"')
+    expect(html).toContain('href="/practice/guide"')
+    expect(html).toContain('href="/analyze/guide"')
+    expect(html).not.toContain('data-tst="menu_item_discord"')
     expect(html).toContain('data-tst="promo-code-input"')
     expect(megaMenus.study.rows.map((r) => r.tst)).toContain('study-menu-link-StudySolutions')
     expect(megaMenus.practice.rows.map((r) => r.tst)).toContain('practice-menu-link-PracticeTrainer')
