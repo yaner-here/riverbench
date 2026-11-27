@@ -80,6 +80,9 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       expect(src).not.toMatch(/routes\.api\.solve/)
       expect(src).not.toContain('升级为高级版')
       expect(src).not.toContain('breakdown_table_upgrade_btn')
+      expect(src).not.toContain('buildDefaultMatrix')
+      expect(src).not.toContain('preflopHandRankScore')
+      expect(src).not.toContain('PLO_BUCKETS')
     }
   })
 
@@ -143,12 +146,12 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
 
   test('buildActionRailNodes, buildMatrixGradient & normalizeBrowserSolve support Web Worker CFR + Nodelocking', () => {
     const rail = buildActionRailNodes(DEFAULT_OFFLINE_SPOT)
-    expect(rail.preflopSteps.map((s) => s.pos)).toEqual(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB', 'CO'])
+    expect(rail.preflopSteps.map((s) => s.pos)).toEqual(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'])
     expect(rail.flopSteps.length).toBe(1)
-    expect(rail.flopSteps[0]?.options.map((o) => o.code)).toEqual(['X', 'B33', 'B75', 'B125'])
+    expect(rail.flopSteps[0]?.options.map((o) => o.code)).toEqual(['X', 'B33', 'B75'])
 
     const grad = buildMatrixGradient(
-      { X: 0.5, B33: 0.3, B75: 0.2, B125: 0 },
+      { X: 0.5, B33: 0.3, B75: 0.2 },
       DEFAULT_OFFLINE_SPOT.actions,
     )
     expect(grad).toContain('linear-gradient(90deg')

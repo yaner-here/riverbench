@@ -1,6 +1,8 @@
 import { grid } from '../../../data/public/poker.js'
+import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
 import type { BrowserSolveResult } from '../../../data/public/solver-client.ts'
 import { routes } from '../../../routes.ts'
+import { DEFAULT_SOLVED_NLH_SPOT } from './default-solved-spot.ts'
 
 export type StudyTab =
   | 'strategy'
@@ -113,6 +115,7 @@ export interface SpotSolutionModel {
   avgEq: number
   avgEqr: number
   matrix: Record<string, MatrixCell>
+  ploBuckets?: Record<string, MatrixCell>
   combos: ComboItem[]
   breakdown: BreakdownItem[]
   blockers: BlockerItem[]
@@ -1162,25 +1165,41 @@ export function derivePostflopRangesFromPreflop(
   }
 }
 
-function preflopHandRankScore(hand: string): number {
-  const rankIdx = (ch: string) => {
-    const i = RANKS_DESC.indexOf(ch as (typeof RANKS_DESC)[number])
-    return i < 0 ? 12 : i
+export function createClosedSpotState(
+  base: SpotSolutionModel,
+  overrides: Partial<SpotSolutionModel>,
+): SpotSolutionModel {
+  const emptyMatrix: Record<string, MatrixCell> = {}
+  for (const hc of grid) {
+    emptyMatrix[hc] = {
+      hand: hc,
+      combos: 0,
+      reach: 0,
+      ev: 0,
+      eq: 0,
+      eqr: 0,
+      probs: {},
+      actionEvs: {},
+    }
   }
-  const r1 = rankIdx(hand[0] ?? '2')
-  const r2 = rankIdx(hand[1] ?? '2')
-  const hi = Math.min(r1, r2)
-  const lo = Math.max(r1, r2)
-  const isPair = hand.length === 2
-  const isSuited = hand.endsWith('s')
-  if (isPair) return Number((0.46 + ((12 - hi) / 12) * 0.54).toFixed(4))
-  const highScore = ((12 - hi) / 12) * 0.44
-  const lowScore = ((12 - lo) / 12) * 0.24
-  const suitedBonus = isSuited ? 0.11 : 0
-  const gap = lo - hi
-  const connBonus = gap === 1 ? 0.06 : gap === 2 ? 0.035 : gap === 3 ? 0.015 : 0
-  const broadwayBonus = hi <= 4 && lo <= 4 ? 0.08 : 0
-  return Math.min(0.95, Number((highScore + lowScore + suitedBonus + connBonus + broadwayBonus).toFixed(4)))
+  return {
+    ...base,
+    ...overrides,
+    exactPrecomputed: false,
+    solvedInBrowser: false,
+    exploitabilityBb100: undefined,
+    elapsedMs: undefined,
+    iterations: undefined,
+    actions: [],
+    avgEv: 0,
+    avgEq: 0.5,
+    avgEqr: 0,
+    matrix: emptyMatrix,
+    ploBuckets: undefined,
+    combos: [],
+    breakdown: [],
+    blockers: [],
+  }
 }
 
 export function computePreflopFallbackSpot(params: {
@@ -1321,177 +1340,7 @@ export function computePreflopFallbackSpot(params: {
     }
   }
 
-  const posLoosenessMap: Record<string, number> = {
-    UTG: 0.16,
-    'UTG+1': 0.19,
-    MP: 0.22,
-    LJ: 0.25,
-    HJ: 0.28,
-    CO: 0.35,
-    BTN: 0.49,
-    SB: 0.44,
-    BB: 0.56,
-  }
-  const baseVpip = posLoosenessMap[actorPos] ?? 0.3
-  const pressureScale = pf.raisesCount === 0 ? 1 : pf.raisesCount === 1 ? 0.64 : pf.raisesCount === 2 ? 0.46 : 0.34
-  const continueThresh = Math.max(0.08, Math.min(0.84, 1 - baseVpip * pressureScale))
-
-  const foldAct = rawActions.find((a) => a.kind === 'fold')
-  const checkAct = rawActions.find((a) => a.kind === 'check')
-  const callAct = rawActions.find((a) => a.kind === 'call')
-  const raiseAct = rawActions.find((a) => a.kind === 'raise')
-  const allinAct = rawActions.find((a) => a.kind === 'allin')
-
-  const matrix: Record<string, MatrixCell> = {}
-  const combos: ComboItem[] = []
-  const totals: Record<string, number> = Object.fromEntries(rawActions.map((a) => [a.code, 0]))
-  let totalCombosWeight = 0
-  let evSum = 0
-  let eqSum = 0
-
-  const buckets = new Map<string, { combos: number; evSum: number; eqSum: number; probsSum: Record<string, number> }>()
-  const addBucket = (cat: string, w: number, ev: number, eq: number, probs: Record<string, number>) => {
-    const b = buckets.get(cat) ?? {
-      combos: 0,
-      evSum: 0,
-      eqSum: 0,
-      probsSum: Object.fromEntries(rawActions.map((a) => [a.code, 0])),
-    }
-    b.combos += w
-    b.evSum += ev * w
-    b.eqSum += eq * w
-    for (const a of rawActions) b.probsSum[a.code] = (b.probsSum[a.code] ?? 0) + (probs[a.code] ?? 0) * w
-    buckets.set(cat, b)
-  }
-
-  for (const hand of grid) {
-    const count = hand.length === 2 ? 6 : hand.endsWith('s') ? 4 : 12
-    const score = preflopHandRankScore(hand)
-    const probs: Record<string, number> = Object.fromEntries(rawActions.map((a) => [a.code, 0]))
-
-    if (rawActions.length > 0) {
-      if (isBbOption && checkAct) {
-        const isoFrac = score > 0.72 ? Math.min(0.85, (score - 0.65) * 2.2) : score < 0.34 ? 0.08 : 0.14
-        const raiFrac = depthVal <= 25 && score > 0.78 ? 0.12 : 0
-        const chkFrac = Math.max(0, 1 - isoFrac - raiFrac)
-        probs[checkAct.code] = Number(chkFrac.toFixed(4))
-        if (raiseAct) probs[raiseAct.code] = Number(isoFrac.toFixed(4))
-        if (allinAct) probs[allinAct.code] = Number(raiFrac.toFixed(4))
-      } else if (!callAct && foldAct) {
-        // Unopened open-raise vs fold
-        const margin = (score - continueThresh) * 5.2
-        const playFrac = Math.max(0, Math.min(1, 0.5 + margin * 0.5))
-        const raiFrac = depthVal <= 20 && score > 0.76 ? playFrac * 0.25 : 0
-        const raiseFrac = raiseAct ? Math.max(0, playFrac - raiFrac) : 0
-        const foldFrac = Math.max(0, 1 - raiseFrac - raiFrac)
-        probs[foldAct.code] = Number(foldFrac.toFixed(4))
-        if (raiseAct) probs[raiseAct.code] = Number(raiseFrac.toFixed(4))
-        if (allinAct) probs[allinAct.code] = Number(raiFrac.toFixed(4))
-      } else if (foldAct && callAct) {
-        // Facing open / 3-bet / 4-bet with smooth mixed defense frequencies
-        const margin = (score - continueThresh) * 2.6
-        const contFrac = Math.max(0, Math.min(1, 0.5 + margin * 0.5))
-        const raiFrac = allinAct && score > 0.85 && (pf.raisesCount >= 2 || depthVal <= 35) ? contFrac * 0.38 : 0
-        const aggFrac = raiseAct ? Math.max(0, Math.min(contFrac - raiFrac, (score - 0.55) * 1.35)) : 0
-        const callFrac = Math.max(0, contFrac - raiFrac - aggFrac)
-        const foldFrac = Math.max(0, 1 - callFrac - aggFrac - raiFrac)
-        probs[foldAct.code] = Number(foldFrac.toFixed(4))
-        probs[callAct.code] = Number(callFrac.toFixed(4))
-        if (raiseAct) probs[raiseAct.code] = Number(aggFrac.toFixed(4))
-        if (allinAct) probs[allinAct.code] = Number(raiFrac.toFixed(4))
-      }
-    }
-
-    const closedThreshold = pf.raisesCount === 0 ? 0.4 : pf.raisesCount === 1 ? 0.56 : 0.72
-    const reach = pf.closed
-      ? Math.max(0.04, Math.min(1, 0.5 + (score - closedThreshold) * 2.4))
-      : pf.raisesCount === 0
-        ? 1
-        : Math.max(0.05, Math.min(1, score * 1.1))
-    const eq = Number((0.32 + score * 0.38).toFixed(3))
-    const ev = Number(((score - 0.48) * (pf.potBb * 1.45)).toFixed(2))
-    const actionEvs: Record<string, number> = {}
-    for (const a of rawActions) {
-      actionEvs[a.code] = a.kind === 'fold' ? 0 : Number((ev + (a.kind === 'raise' ? 0.08 : 0)).toFixed(2))
-    }
-
-    matrix[hand] = {
-      hand,
-      combos: count,
-      reach: Number(reach.toFixed(3)),
-      ev,
-      eq,
-      eqr: 1,
-      probs,
-      actionEvs,
-    }
-
-    for (const a of rawActions) {
-      totals[a.code] = (totals[a.code] ?? 0) + (probs[a.code] ?? 0) * count
-    }
-    totalCombosWeight += count
-    evSum += ev * count
-    eqSum += eq * count
-
-    const cat =
-      hand.length === 2
-        ? '口袋对子'
-        : hand.endsWith('s') && 'AKQJT'.includes(hand[0]!) && 'AKQJT'.includes(hand[1]!)
-          ? '同花大牌'
-          : hand.endsWith('s')
-            ? '同花起手'
-            : 'AKQJT'.includes(hand[0]!) && 'AKQJT'.includes(hand[1]!)
-              ? '非同花大牌'
-              : '其他起手牌'
-    addBucket(cat, count, ev, eq, probs)
-
-    if (hand === 'AKs' || hand === 'AA' || hand === 'QQ' || hand === 'JTs' || hand === 'A5s') {
-      const suitsPair =
-        hand.length === 2
-          ? [`${hand[0]}s${hand[1]}h`, `${hand[0]}d${hand[1]}c`]
-          : hand.endsWith('s')
-            ? [`${hand[0]}s${hand[1]}s`, `${hand[0]}h${hand[1]}h`]
-            : [`${hand[0]}s${hand[1]}h`]
-      for (const comboStr of suitsPair) {
-        combos.push({
-          combo: comboStr,
-          hand,
-          weight: reach,
-          ev,
-          eq,
-          eqr: 1,
-          blockerEvDelta: 0.05,
-          blockerFoldDelta: 1.2,
-          probs,
-          actionEvs,
-          handCategory: cat,
-          drawCategory: '翻前起手',
-        })
-      }
-    }
-  }
-
-  for (const a of rawActions) {
-    const w = totals[a.code] ?? 0
-    a.totalFreq = totalCombosWeight > 0 ? Number((w / totalCombosWeight).toFixed(4)) : 0
-    a.combosCount = Math.round(w)
-  }
-
-  const breakdown: BreakdownItem[] = [...buckets.entries()]
-    .sort((a, b) => b[1].combos - a[1].combos)
-    .map(([category, b]) => ({
-      category,
-      group: 'made',
-      combos: Number(b.combos.toFixed(1)),
-      pct: totalCombosWeight > 0 ? Number(((b.combos / totalCombosWeight) * 100).toFixed(1)) : 0,
-      ev: b.combos > 0 ? Number((b.evSum / b.combos).toFixed(2)) : 0,
-      eq: b.combos > 0 ? Number((b.eqSum / b.combos).toFixed(3)) : 0.5,
-      probs: Object.fromEntries(
-        rawActions.map((a) => [a.code, b.combos > 0 ? Number(((b.probsSum[a.code] ?? 0) / b.combos).toFixed(4)) : 0]),
-      ),
-    }))
-
-  const potType =
+  const basePotType =
     pf.raisesCount === 0
       ? pf.steps.some((s) => s.kind === 'call')
         ? 'Limped'
@@ -1501,6 +1350,89 @@ export function computePreflopFallbackSpot(params: {
         : pf.raisesCount === 2
           ? '3bet'
           : '4bet+'
+  const resolvedPotType =
+    pf.closed && pf.activePositions.length >= 3 ? `${pf.activePositions.length}人底池 · ${basePotType}` : basePotType
+
+  // Closed preflop round (fold end or ready for flop): return honest closed state with zero fabricated actions/metrics
+  if (pf.closed || rawActions.length === 0) {
+    const emptyMatrix: Record<string, MatrixCell> = {}
+    for (const hc of grid) {
+      emptyMatrix[hc] = {
+        hand: hc,
+        combos: 0,
+        reach: 0,
+        ev: 0,
+        eq: 0,
+        eqr: 0,
+        probs: {},
+        actionEvs: {},
+      }
+    }
+    return {
+      spotKey: `${params.gametype}|${params.depth}|${pf.normalized}|${params.historySpot}||||`,
+      gametype: params.gametype,
+      depth: params.depth,
+      street: 'preflop',
+      board: '',
+      preflopActions: pf.normalized,
+      flopActions: '',
+      turnActions: '',
+      riverActions: '',
+      historySpot: params.historySpot,
+      actorPos,
+      villainPos,
+      potType: resolvedPotType,
+      potBb: pf.potBb,
+      stackBb: actorRemainingBeforeBb || depthVal,
+      exactPrecomputed: false,
+      solvedInBrowser: false,
+      actions: [],
+      heroRangeCount: 0,
+      villainRangeCount: 0,
+      avgEv: 0,
+      avgEq: 0.5,
+      avgEqr: 0,
+      matrix: emptyMatrix,
+      combos: [],
+      breakdown: [],
+      blockers: [],
+    }
+  }
+
+  // Open preflop node outside the precomputed DB: solve via genuine 2-player extensive-form CFR+
+  const heroActedEarlier = pf.steps.some((s) => s.pos === actorPos)
+  const derived = derivePostflopRangesFromPreflop(pf, actorPos, villainPos)
+  const orderedSeats = orderPostflopPositions([actorPos, villainPos])
+  const cfrActor: 'OOP' | 'IP' = orderedSeats[orderedSeats.length - 1] === actorPos ? 'IP' : 'OOP'
+  const heroRangeStr = heroActedEarlier
+    ? cfrActor === 'OOP'
+      ? derived.oopRange
+      : derived.ipRange
+    : '*'
+  const villainRangeStr =
+    pf.raisesCount === 0
+      ? '*'
+      : cfrActor === 'OOP'
+        ? derived.ipRange
+        : derived.oopRange
+
+  const cfrRes = solveCustomSpotInBrowser({
+    board: '',
+    pot: Math.max(0.5, Number((pf.potBb - toCall).toFixed(2))),
+    stack: depthVal,
+    oopRange: cfrActor === 'OOP' ? heroRangeStr : villainRangeStr,
+    ipRange: cfrActor === 'IP' ? heroRangeStr : villainRangeStr,
+    actor: cfrActor,
+    actorPos,
+    villainPos,
+    facingBetBb: isBbOption ? 0 : toCall,
+    displayPotBb: pf.potBb,
+    displayStackBb: actorRemainingBeforeBb || depthVal,
+    customActions: rawActions,
+    sizeUnit: 'bb',
+    iterations: 48,
+    runoutsSample: 16,
+  })
 
   return {
     spotKey: `${params.gametype}|${params.depth}|${pf.normalized}|${params.historySpot}||||`,
@@ -1515,26 +1447,24 @@ export function computePreflopFallbackSpot(params: {
     historySpot: params.historySpot,
     actorPos,
     villainPos,
-    potType: pf.closed && pf.activePositions.length >= 3 ? `${pf.activePositions.length}人底池 · ${potType}` : potType,
+    potType: resolvedPotType,
     potBb: pf.potBb,
     stackBb: actorRemainingBeforeBb || depthVal,
     exactPrecomputed: false,
     solvedInBrowser: true,
-    exploitabilityBb100: 0.45,
-    actions: rawActions,
-    heroRangeCount: Math.round(totalCombosWeight * (pf.raisesCount === 0 ? 1 : 0.38)),
-    villainRangeCount: Math.round(totalCombosWeight * 0.42),
-    avgEv: totalCombosWeight > 0 ? Number((evSum / totalCombosWeight).toFixed(2)) : 0,
-    avgEq: totalCombosWeight > 0 ? Number((eqSum / totalCombosWeight).toFixed(3)) : 0.5,
-    avgEqr: 1,
-    matrix,
-    combos,
-    breakdown,
-    blockers: [
-      { card: 'As', rank: 'A', suit: 's', heroFoldDeltaPct: -1.8, villainContinueDeltaPct: -2.4, evShiftBb: 0.12 },
-      { card: 'Ks', rank: 'K', suit: 's', heroFoldDeltaPct: -1.4, villainContinueDeltaPct: -1.9, evShiftBb: 0.09 },
-      { card: 'Qs', rank: 'Q', suit: 's', heroFoldDeltaPct: -1.1, villainContinueDeltaPct: -1.5, evShiftBb: 0.07 },
-    ],
+    exploitabilityBb100: cfrRes.exploitabilityBb100,
+    elapsedMs: cfrRes.elapsedMs,
+    iterations: cfrRes.iterations,
+    actions: cfrRes.actions,
+    heroRangeCount: cfrRes.heroRangeCount,
+    villainRangeCount: cfrRes.villainRangeCount,
+    avgEv: cfrRes.avgEv,
+    avgEq: cfrRes.avgEq,
+    avgEqr: cfrRes.avgEqr,
+    matrix: cfrRes.matrix,
+    combos: cfrRes.combos,
+    breakdown: cfrRes.breakdown,
+    blockers: cfrRes.blockers,
   }
 }
 
@@ -1836,7 +1766,6 @@ export function getCurrentStreetStatus(params: {
 }
 
 export function getDefaultPreflopLineForMode(gametype: string): string {
-  if (gametype === 'Cash6mGeneral_6mNL25R25') return 'F-F-R2.5-F-F-R7-C'
   if (/Straddle/i.test(gametype)) return 'F-F-R4-F-C-F'
   if (/9m/i.test(gametype)) return 'F-F-F-F-F-F-R2.25-F-C'
   if (/8m/i.test(gametype)) return 'F-F-F-F-F-R2.1-F-C'
@@ -2083,6 +2012,7 @@ export function normalizeSpotSolution(raw: any): SpotSolutionModel {
     avgEq: Number(raw.avgEq ?? 0.5),
     avgEqr: Number(raw.avgEqr ?? 1),
     matrix: raw.matrix ?? {},
+    ...(raw.ploBuckets ? { ploBuckets: raw.ploBuckets } : {}),
     combos: Array.isArray(raw.combos) ? raw.combos : [],
     breakdown: Array.isArray(raw.breakdown) ? raw.breakdown : [],
     blockers: Array.isArray(raw.blockers) ? raw.blockers : [],
@@ -2140,8 +2070,8 @@ export function normalizeBrowserSolve(
     elapsedMs: res.elapsedMs,
     iterations: res.iterations,
     actions: res.actions,
-    heroRangeCount,
-    villainRangeCount: Math.round(heroRangeCount * 0.9),
+    heroRangeCount: res.heroRangeCount || heroRangeCount,
+    villainRangeCount: res.villainRangeCount || heroRangeCount,
     avgEv: res.avgEv,
     avgEq: res.avgEq,
     avgEqr: res.avgEqr,
@@ -2476,163 +2406,4 @@ export function filterGameModes(
   })
 }
 
-function buildDefaultMatrix(): Record<string, MatrixCell> {
-  const actions = [
-    { code: 'X', kind: 'check' },
-    { code: 'B33', kind: 'bet' },
-    { code: 'B75', kind: 'bet' },
-    { code: 'B125', kind: 'bet' },
-  ] as const
-  const matrix: Record<string, MatrixCell> = {}
-  for (const hand of grid) {
-    let h = 0
-    for (let i = 0; i < hand.length; i++) h = (h * 33 + hand.charCodeAt(i)) % 1009
-    const isStrong = hand.includes('A') || hand.includes('K') || (hand.length === 2 && 'AKQJT9'.includes(hand[0]!))
-    const isSuited = hand.endsWith('s')
-    const b33 = isStrong ? 0.34 + (h % 25) / 100 : 0.14 + (h % 15) / 100
-    const b75 = isStrong ? 0.18 + (h % 18) / 100 : isSuited ? 0.12 : 0.04
-    const b125 = isStrong && h % 3 === 0 ? 0.12 : 0.02
-    const x = Math.max(0, Number((1 - b33 - b75 - b125).toFixed(4)))
-    const ev = isStrong ? Number((2.4 + (h % 45) / 10).toFixed(2)) : Number(((h % 24) / 10 - 0.5).toFixed(2))
-    const eq = isStrong ? Number((0.54 + (h % 22) / 100).toFixed(3)) : Number((0.28 + (h % 22) / 100).toFixed(3))
-    matrix[hand] = {
-      hand,
-      combos: hand.length === 2 ? 6 : isSuited ? 4 : 12,
-      reach: isStrong ? 0.92 : isSuited ? 0.68 : 0.35,
-      ev,
-      eq,
-      eqr: 0.96,
-      probs: {
-        X: x,
-        B33: Number(b33.toFixed(4)),
-        B75: Number(b75.toFixed(4)),
-        B125: Number(b125.toFixed(4)),
-      },
-      actionEvs: {
-        [actions[0].code]: Number((ev * 0.96).toFixed(2)),
-        [actions[1].code]: ev,
-        [actions[2].code]: Number((ev + (isStrong ? 0.14 : -0.35)).toFixed(2)),
-        [actions[3].code]: Number((ev + (isStrong ? 0.22 : -0.68)).toFixed(2)),
-      },
-    }
-  }
-  return matrix
-}
-
-export const DEFAULT_OFFLINE_SPOT: SpotSolutionModel = {
-  spotKey: 'Cash6mGeneral_6mNL25R25|30|F-F-R2.5-F-F-R7-C|0|Ts7h3s|||',
-  gametype: 'Cash6mGeneral_6mNL25R25',
-  depth: '30',
-  street: 'flop',
-  board: 'Ts7h3s',
-  preflopActions: 'F-F-R2.5-F-F-R7-C',
-  flopActions: '',
-  turnActions: '',
-  riverActions: '',
-  historySpot: 0,
-  actorPos: 'BB',
-  villainPos: 'CO',
-  potType: '3bet',
-  potBb: 14.5,
-  stackBb: 23,
-  exactPrecomputed: true,
-  solvedInBrowser: false,
-  actions: [
-    { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0.642, combosCount: 184 },
-    { code: 'B33', label: 'Bet 4.8', sizeBb: 4.8, kind: 'bet', totalFreq: 0.245, combosCount: 70 },
-    { code: 'B75', label: 'Bet 10.9', sizeBb: 10.9, kind: 'bet', totalFreq: 0.088, combosCount: 25 },
-    { code: 'B125', label: 'Bet 18.1', sizeBb: 18.1, kind: 'bet', totalFreq: 0.025, combosCount: 7 },
-  ],
-  heroRangeCount: 286,
-  villainRangeCount: 263,
-  avgEv: 6.95,
-  avgEq: 0.486,
-  avgEqr: 0.96,
-  matrix: buildDefaultMatrix(),
-  combos: [
-    {
-      combo: 'AsKs',
-      hand: 'AKs',
-      weight: 0.95,
-      ev: 9.84,
-      eq: 0.614,
-      eqr: 1.04,
-      blockerEvDelta: 0.19,
-      blockerFoldDelta: 3.1,
-      probs: { X: 0.32, B33: 0.44, B75: 0.18, B125: 0.06 },
-      actionEvs: { X: 9.41, B33: 9.84, B75: 9.72, B125: 9.35 },
-      handCategory: '高牌',
-      drawCategory: '同花听牌',
-    },
-    {
-      combo: 'AhKh',
-      hand: 'AKs',
-      weight: 0.95,
-      ev: 7.12,
-      eq: 0.462,
-      eqr: 0.95,
-      blockerEvDelta: 0.11,
-      blockerFoldDelta: 2.2,
-      probs: { X: 0.56, B33: 0.34, B75: 0.08, B125: 0.02 },
-      actionEvs: { X: 7.12, B33: 7.04, B75: 6.72, B125: 6.21 },
-      handCategory: '高牌',
-      drawCategory: '两张高牌',
-    },
-    {
-      combo: 'AdKd',
-      hand: 'AKs',
-      weight: 0.95,
-      ev: 7.05,
-      eq: 0.458,
-      eqr: 0.95,
-      blockerEvDelta: 0.09,
-      blockerFoldDelta: 2.0,
-      probs: { X: 0.58, B33: 0.33, B75: 0.07, B125: 0.02 },
-      actionEvs: { X: 7.05, B33: 6.99, B75: 6.65, B125: 6.18 },
-      handCategory: '高牌',
-      drawCategory: '两张高牌',
-    },
-    {
-      combo: 'AcKc',
-      hand: 'AKs',
-      weight: 0.95,
-      ev: 7.08,
-      eq: 0.46,
-      eqr: 0.95,
-      blockerEvDelta: 0.1,
-      blockerFoldDelta: 2.1,
-      probs: { X: 0.57, B33: 0.34, B75: 0.07, B125: 0.02 },
-      actionEvs: { X: 7.08, B33: 7.01, B75: 6.68, B125: 6.19 },
-      handCategory: '高牌',
-      drawCategory: '两张高牌',
-    },
-    {
-      combo: 'QsQd',
-      hand: 'QQ',
-      weight: 1.0,
-      ev: 11.42,
-      eq: 0.784,
-      eqr: 1.08,
-      blockerEvDelta: 0.15,
-      blockerFoldDelta: 2.8,
-      probs: { X: 0.24, B33: 0.42, B75: 0.28, B125: 0.06 },
-      actionEvs: { X: 10.91, B33: 11.42, B75: 11.35, B125: 10.88 },
-      handCategory: '超对',
-      drawCategory: '无听牌',
-    },
-  ],
-  breakdown: [
-    { category: '顶对', group: 'made', combos: 42.4, pct: 14.8, ev: 9.21, eq: 0.682, probs: { X: 0.382, B33: 0.44, B75: 0.148, B125: 0.03 } },
-    { category: '超对', group: 'made', combos: 18.0, pct: 6.3, ev: 11.45, eq: 0.788, probs: { X: 0.215, B33: 0.41, B75: 0.295, B125: 0.08 } },
-    { category: '同花听牌', group: 'draw', combos: 31.2, pct: 10.9, ev: 8.64, eq: 0.562, probs: { X: 0.48, B33: 0.32, B75: 0.15, B125: 0.05 } },
-    { category: '双头顺听牌', group: 'draw', combos: 19.5, pct: 6.8, ev: 7.82, eq: 0.514, probs: { X: 0.412, B33: 0.368, B75: 0.17, B125: 0.05 } },
-    { category: '高牌', group: 'made', combos: 68.8, pct: 24.1, ev: 3.12, eq: 0.312, probs: { X: 0.794, B33: 0.161, B75: 0.035, B125: 0.01 } },
-  ],
-  blockers: [
-    { card: 'As', rank: 'A', suit: 's', heroFoldDeltaPct: -2.8, villainContinueDeltaPct: -3.6, evShiftBb: 0.18 },
-    { card: 'Ks', rank: 'K', suit: 's', heroFoldDeltaPct: -2.3, villainContinueDeltaPct: -3.0, evShiftBb: 0.15 },
-    { card: 'Qs', rank: 'Q', suit: 's', heroFoldDeltaPct: -1.9, villainContinueDeltaPct: -2.5, evShiftBb: 0.12 },
-    { card: 'Js', rank: 'J', suit: 's', heroFoldDeltaPct: -1.4, villainContinueDeltaPct: -1.9, evShiftBb: 0.09 },
-    { card: 'Th', rank: 'T', suit: 'h', heroFoldDeltaPct: -1.0, villainContinueDeltaPct: -1.4, evShiftBb: 0.06 },
-  ],
-}
+export const DEFAULT_OFFLINE_SPOT: SpotSolutionModel = DEFAULT_SOLVED_NLH_SPOT

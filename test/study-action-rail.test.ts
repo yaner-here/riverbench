@@ -384,7 +384,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
 
     const bareStrategy = parseStudySearchParams('?strategy_view=strategy', 'strategy')
     expect(bareStrategy.board).toBe('Ts7h3s')
-    expect(bareStrategy.preflopActions).toBe('F-F-R2.5-F-F-R7-C')
+    expect(bareStrategy.preflopActions).toBe('F-F-F-R2.5-F-C')
   })
 
   test('UTG Fold -> HJ Raise 2.5 -> CO -> BTN -> SB -> BB Call stays in Preflop and closes ready for Flop', () => {

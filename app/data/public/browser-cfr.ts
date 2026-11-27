@@ -26,6 +26,7 @@ export interface BrowserSolveRequest {
   displayPotBb?: number
   displayStackBb?: number
   facingBetBb?: number
+  customActions?: BrowserAction[]
   locks?: Array<{ hand: string; probs: Record<string, number> }>
   runoutsSample?: number
 }
@@ -637,10 +638,11 @@ function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext
         ]
 
   // Deduplicate codes (and all-in sizes) if stacked sizes collapse at short SPR
+  const sourceActions = req.customActions?.length ? req.customActions.map((a) => ({ ...a })) : actions
   const uniqueActions: BrowserAction[] = []
   const seenCodes = new Set<string>()
   let hasAllin = false
-  for (const a of actions) {
+  for (const a of sourceActions) {
     const isAllinAction = a.kind === 'allin' || (a.sizeBb != null && a.sizeBb >= stack)
     if (isAllinAction && hasAllin) continue
     if (!seenCodes.has(a.code)) {

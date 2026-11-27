@@ -17,6 +17,7 @@ import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { routeHref } from '../../../ui/public/navigation.tsx'
 import { appearanceKey, parseAppearance } from '../../../ui/public/settings-model.ts'
 import { classicRangeExport, copyClassicRange } from './range-export.ts'
+import { DEFAULT_SOLVED_PLO4_SPOT, DEFAULT_SOLVED_PLO5_SPOT } from './default-solved-spot.ts'
 import {
   DEFAULT_GAME_MODES,
   GMF_CASH_DROPS,
@@ -29,6 +30,7 @@ import {
   GMF_PLAYERS,
   GMF_PREFLOP_STYLES,
   GMF_STAKES,
+  PLO_SOLVED_SPOT_PRESETS,
 } from './study-gmf.ts'
 import { PloStudyView } from './study-subpages.tsx'
 import { StudyPokerTable } from './study-poker-table.tsx'
@@ -45,6 +47,7 @@ import {
   buildStudyQueryString,
   buildTableSeatsState,
   computePreflopFallbackSpot,
+  createClosedSpotState,
   defaultGmfFilters,
   derivePostflopRangesFromPreflop,
   ensureClosedNonFoldStreet,
@@ -363,6 +366,12 @@ export const StudyPage = clientEntry(
     let savedSpots: SavedSpotItem[] = []
     let saveSpotName = ''
     let exportText = ''
+
+    // PLO solved spot state
+    let ploSpot: SpotSolutionModel = DEFAULT_SOLVED_PLO4_SPOT
+    let ploPresetId = 'pre-utg'
+    let ploLoading = false
+    let ploSeq = 0
     let exportCount = 0
     let copyToast = ''
 
@@ -706,8 +715,7 @@ export const StudyPage = clientEntry(
               ? `本手已在翻牌前弃牌结束 (${streetStatus.actionsStr})`
               : `翻前行动已结束 (${streetStatus.actionsStr}) · 请发出翻牌继续分析。`
         } else {
-          spot = {
-            ...spot,
+          spot = createClosedSpotState(spot, {
             gametype,
             depth,
             potBb: handProg.preflop.readyForFlop ? handProg.currentPotBb : spot.potBb,
@@ -720,7 +728,7 @@ export const StudyPage = clientEntry(
             turnActions,
             riverActions,
             historySpot,
-          }
+          })
           if (streetStatus.reason === 'fold') {
             const streetLabel = streetStatus.street === 'flop' ? '翻牌圈' : streetStatus.street === 'turn' ? '转牌圈' : '河牌圈'
             statusMessage = `本手已在${streetLabel}弃牌结束 (${streetStatus.actionsStr})`
@@ -939,11 +947,11 @@ export const StudyPage = clientEntry(
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
         let data = (await res.json()) as { rows: FlopReportItem[]; total: number }
         if (seq !== reportsSeq || handle.signal.aborted) return
-        // If current gamemode/depth has no pre-aggregated report rows, fall back to Cash 100bb canonical 85 flops
-        if ((data.total ?? 0) === 0 && (gametype !== 'Cash6mGeneral_6mNL50R50' || depth !== '100')) {
-          q.set('gametype', 'Cash6mGeneral_6mNL50R50')
-          q.set('depth', '100')
+        // Retry within the SAME gametype at its nominal solved depth if preflop line/depth missed — never swap to another gametype
+        const modeDefaultDepth = String(gameModes.find((m) => m.id === gametype)?.stackBb ?? depth)
+        if ((data.total ?? 0) === 0 && (q.has('preflop_actions') || depth !== modeDefaultDepth)) {
           q.delete('preflop_actions')
+          q.set('depth', modeDefaultDepth)
           res = await fetch(`${routes.workbenchApi.aggregatedReports.href()}?${q.toString()}`, {
             signal: handle.signal,
           })
@@ -961,6 +969,43 @@ export const StudyPage = clientEntry(
       } finally {
         if (seq === reportsSeq && !handle.signal.aborted) {
           reportsLoading = false
+          void handle.update()
+        }
+      }
+    }
+
+    const loadPloSpot = async (mode: 'plo4' | 'plo5', presetId: string) => {
+      if (typeof window === 'undefined') return
+      const seq = ++ploSeq
+      const preset = PLO_SOLVED_SPOT_PRESETS.find((p) => p.id === presetId) ?? PLO_SOLVED_SPOT_PRESETS[0]!
+      const ploGametype = mode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
+      ploLoading = true
+      void handle.update()
+      try {
+        const q = new URLSearchParams({
+          gametype: ploGametype,
+          depth: '100',
+          preflop_actions: preset.preflopActions,
+          flop_actions: preset.flopActions,
+          turn_actions: preset.turnActions,
+          river_actions: preset.riverActions,
+          board: preset.board,
+          history_spot: String(preset.historySpot),
+        })
+        const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q.toString()}`, {
+          signal: handle.signal,
+        })
+        if (seq !== ploSeq || handle.signal.aborted) return
+        if (res.ok) {
+          const data = (await res.json()) as { found: boolean; spot: any }
+          if (data.found && data.spot) {
+            ploSpot = normalizeSpotSolution(data.spot)
+          }
+        }
+      } catch {
+      } finally {
+        if (seq === ploSeq && !handle.signal.aborted) {
+          ploLoading = false
           void handle.update()
         }
       }
@@ -1082,6 +1127,9 @@ export const StudyPage = clientEntry(
         } else {
           void loadSpotSolution()
         }
+      } else {
+        ploSpot = variant === 'plo5' ? DEFAULT_SOLVED_PLO5_SPOT : DEFAULT_SOLVED_PLO4_SPOT
+        void loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId)
       }
 
       const onVariant = (e: Event) => {
@@ -1096,7 +1144,9 @@ export const StudyPage = clientEntry(
           activeTab = 'plo'
           gametype = variant === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
           depth = '100'
+          ploSpot = variant === 'plo5' ? DEFAULT_SOLVED_PLO5_SPOT : DEFAULT_SOLVED_PLO4_SPOT
           customDraft = { ...customDraft, locks: [] }
+          void loadPloSpot(variant, ploPresetId)
         } else if (activeTab === 'plo' || (handle.props.subpage ?? '') === 'plo') {
           activeTab = 'strategy'
           gametype = 'Cash6mGeneral_6mNL25R25'
@@ -1698,12 +1748,23 @@ export const StudyPage = clientEntry(
       const view = currentSection()
 
       if (view === 'plo') {
+        const activePloMode = variant === 'plo5' ? 'plo5' : 'plo4'
         return (
           <PloStudyView
-            ploMode={variant === 'plo5' ? 'plo5' : 'plo4'}
+            ploMode={activePloMode}
+            spot={ploSpot}
+            loading={ploLoading}
+            selectedPresetId={ploPresetId}
             onSwitchMode={(nextMode) => {
               variant = nextMode
               gametype = nextMode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
+              ploSpot = nextMode === 'plo5' ? DEFAULT_SOLVED_PLO5_SPOT : DEFAULT_SOLVED_PLO4_SPOT
+              void loadPloSpot(nextMode, ploPresetId)
+              void handle.update()
+            }}
+            onSelectPreset={(nextPresetId) => {
+              ploPresetId = nextPresetId
+              void loadPloSpot(activePloMode, nextPresetId)
               void handle.update()
             }}
           />
@@ -1929,8 +1990,10 @@ export const StudyPage = clientEntry(
 
               <span class="text-[11px] text-primary-main font-medium">
                 {spot.solvedInBrowser
-                  ? `Web Worker CFR · Exploitability ${spot.exploitabilityBb100 ?? 0} bb/100`
-                  : 'All GTO Features Unlocked · 14MB Precomputed Library'}
+                  ? `Web Worker CFR+ · Exploitability ${spot.exploitabilityBb100 ?? 0} bb/100`
+                  : spot.exactPrecomputed
+                    ? `river-gto 原生求解库 · ${spot.gametype}`
+                    : '本街行动已闭合'}
               </span>
             </div>
 
