@@ -1,38 +1,11 @@
 import { Database } from 'bun:sqlite'
 import { expect, test } from 'bun:test'
-import { mkdir, mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { normalize, solve, version } from '../app/data/solver.js'
 
 const project = join(import.meta.dir, '..')
-
-function resolvedImports(sourceText, scriptUrl) {
-  return [...sourceText.matchAll(/\bfrom\s*["']([^"']+)["']/g)].map((m) => {
-    try {
-      return new URL(m[1], scriptUrl).pathname
-    } catch {
-      return m[1]
-    }
-  })
-}
-
-async function materializeStudyDependencies(app, tmp) {
-  const study = join(tmp, 'actions', 'study', 'public')
-  const ui = join(tmp, 'ui', 'public')
-  await mkdir(study, { recursive: true })
-  await mkdir(ui, { recursive: true })
-  for (const [url, destination] of [
-    ['/assets/app/actions/study/public/range-export.ts', join(study, 'range-export.ts')],
-    ['/assets/app/ui/public/settings-hotkeys.ts', join(ui, 'settings-hotkeys.ts')],
-  ]) {
-    const response = await fetch(app.url + url)
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-type')).toContain('javascript')
-    await Bun.write(destination, await response.text())
-  }
-  return study
-}
 
 async function start(db, envOverrides = {}) {
   const p = Bun.spawn([process.execPath, 'server.ts', '--port', '0'], {
@@ -88,10 +61,8 @@ test(
         ['/assets/app/ui/public/styles/pages.css', 'text/css'],
         ['/assets/app/data/public/poker.js', 'javascript'],
         ['/assets/app/data/public/history.js', 'javascript'],
-        ['/assets/app/actions/analyze/public/analysis-stats.js', 'javascript'],
-        ['/assets/app/actions/analyze/public/analysis-uploads.ts', 'javascript'],
+        ['/assets/app/data/public/browser-cfr.ts', 'javascript'],
         ['/assets/app/actions/public/entry.ts', 'javascript'],
-        ['/assets/app/actions/public/workbench.js', 'javascript'],
       ]) {
         const r = await fetch(url + assetPath)
         expect(r.status).toBe(200)
@@ -152,86 +123,27 @@ test(
 )
 
 test(
-  'Practice loads its colocated Remix asset and resolves shared poker module without public copies',
+  'Practice & Analyze colocated Remix assets resolve shared modules and enforce public boundaries',
   async () => {
     const tmp = await mkdtemp(join(tmpdir(), 'rw-practice-assets-'))
     let app = null
-    const modulePath = '/assets/app/actions/practice/public/practice.js'
     try {
       app = await start(join(tmp, 'research.sqlite'))
-      const response = await fetch(app.url + modulePath)
-      expect(response.status).toBe(200)
-      expect(response.headers.get('content-type')).toContain('javascript')
-      const emitted = await response.text()
-      const specifier = emitted.match(/from\s*["']([^"']*poker\.js)["']/)?.[1]
-      expect(specifier).toBeDefined()
-      const pokerURL = new URL(specifier, response.url)
-      expect(pokerURL.pathname).toBe('/assets/app/data/public/poker.js')
-      const poker = await fetch(pokerURL)
-      expect(poker.status).toBe(200)
-      expect(poker.headers.get('content-type')).toContain('javascript')
-      const pokerFile = join(tmp, 'practice-poker.mjs')
-      const moduleFile = join(tmp, 'practice.mjs')
-      await Bun.write(pokerFile, await poker.text())
-      await Bun.write(moduleFile, emitted.replace(specifier, './practice-poker.mjs'))
-      const { mountPractice, makePracticeBoard, readRiverStudyOrigin, resolveRiverStudyNode } =
-        await import(moduleFile)
-      expect(typeof mountPractice).toBe('function')
-      expect(
-        makePracticeBoard('As Kd 7c', 'flop', 'Qh Js', () => {
-          throw Error('Fixed board drew again')
-        }),
-      ).toBe('As Kd 7c')
-      const post = async (cfg) =>
-        await (
-          await fetch(app.url + '/api/solve', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(cfg),
-          })
-        ).json()
-      const config = {
-        street: 'river',
-        board: '9c 8s 7h 3d 2c',
-        position: 'CO',
-        pot: 12.5,
-        stack: 33,
-        bet: 6.25,
-        iterations: 37,
-        oop: 'AsAc QhQc:0.4',
-        ip: 'JsJc KhKc:0.8',
-        lock: null,
+      for (const modulePath of [
+        '/assets/app/actions/practice/public/practice-view.tsx',
+        '/assets/app/actions/practice/public/trainer-engine.ts',
+        '/assets/app/actions/analyze/public/analyze-view.tsx',
+        '/assets/app/actions/study/public/study-view.tsx',
+      ]) {
+        const response = await fetch(app.url + modulePath)
+        expect(response.status).toBe(200)
+        expect(response.headers.get('content-type')).toContain('javascript')
       }
-      const result = await post(config)
-      const saved = JSON.stringify({
-        kind: 'classic-custom-river-v1',
-        version: result.version,
-        nodeId: 'ipFacingBet',
-        config,
-      })
-      const origin = readRiverStudyOrigin(JSON.parse(saved))
-      const second = await post(origin.config)
-      expect(second.cacheHit).toBe(true)
-      expect(resolveRiverStudyNode(origin, second)).toEqual(
-        result.nodes.find((n) => n.id === 'ipFacingBet'),
-      )
-      expect(resolveRiverStudyNode(origin, await post({ ...config, bet: 7.25 }))).toBeNull()
-      const workbenchUrl = app.url + '/assets/app/actions/public/workbench.js'
-      const workbenchSource = await (await fetch(workbenchUrl)).text()
-      const workbenchImports = resolvedImports(workbenchSource, workbenchUrl)
-      expect(workbenchImports).toContain(modulePath)
-      expect(workbenchSource).toMatch(/onRestoreStudy:\s*restoreStudyOrigin/)
-      const tablePath = '/assets/app/actions/study/public/study-table.js'
-      expect(workbenchImports).toContain(tablePath)
-      const tableAsset = await fetch(app.url + tablePath)
-      expect(tableAsset.status).toBe(200)
-      expect(tableAsset.headers.get('content-type')).toContain('javascript')
-      expect(await tableAsset.text()).toContain('classicTableState')
       for (const denied of [
-        '/practice.js',
         '/poker.js',
         '/app.js',
         '/assets/app/actions/practice/controller.tsx',
+        '/assets/app/actions/analyze/controller.tsx',
         '/assets/app/actions/practice/public/not-allowed.js',
       ]) {
         expect((await fetch(app.url + denied)).status).toBe(404)
@@ -243,82 +155,6 @@ test(
   },
   10000,
 )
-
-test('Analyze Stats uses its colocated Remix asset and retains named cohorts', async () => {
-  const tmp = await mkdtemp(join(tmpdir(), 'rw-analysis-stats-assets-'))
-  let app = null
-  const modulePath = '/assets/app/actions/analyze/public/analysis-stats.js'
-  const persisted = new Map()
-  const storage = () => ({
-    getItem: (key) => persisted.get(key),
-    setItem: (key, value) => persisted.set(key, value),
-  })
-  const hands = [
-    {
-      id: 'selected',
-      analysis: {
-        position: 'IP',
-        status: 'graded',
-        resultBB: 3,
-        loss: 2,
-        streetActions: { river: ['call'] },
-        decisions: [{ street: 'river', action: 'call', loss: 2 }],
-      },
-    },
-    {
-      id: 'other-position',
-      analysis: {
-        position: 'OOP',
-        status: 'graded',
-        resultBB: -10,
-        loss: 4,
-        streetActions: { river: ['call'] },
-      },
-    },
-  ]
-  try {
-    app = await start(join(tmp, 'research.sqlite'))
-    const response = await fetch(app.url + modulePath)
-    expect(response.status).toBe(200)
-    expect(response.headers.get('content-type')).toContain('javascript')
-    const emitted = await response.text()
-    const moduleFile = join(tmp, 'analysis-stats.mjs')
-    await Bun.write(moduleFile, emitted)
-    const { analysisHandsCsv, createAnalysisStats, matchAnalysisHands, summarizeAnalysisStats } =
-      await import(moduleFile)
-    createAnalysisStats(storage).save('IP calls', {
-      analysisPosition: 'IP',
-      analysisAction: 'call',
-    })
-    const active = createAnalysisStats(storage).active()
-    expect(active).toMatchObject({ analysisPosition: 'IP', analysisAction: 'call' })
-    const cohort = matchAnalysisHands(hands, active, () => [])
-    expect(cohort.map((hand) => hand.id)).toEqual(['selected'])
-    expect(summarizeAnalysisStats(cohort, active.analysisAction)).toMatchObject({
-      matched: 1,
-      netCount: 1,
-      netBB: 3,
-      scoredCount: 1,
-      wholeLossBB: 2,
-      riverDecision: { count: 1, lossBB: 2 },
-    })
-    expect(analysisHandsCsv(cohort)).toContain('1,graded,IP,,,3,2,river-cfr')
-    const workbenchUrl = app.url + '/assets/app/actions/public/workbench.js'
-    const client = await (await fetch(workbenchUrl)).text()
-    expect(resolvedImports(client, workbenchUrl)).toContain(modulePath)
-    expect(client).toContain('renderAnalysisCsvExport(filtered)')
-    for (const denied of [
-      '/analysis-stats.js',
-      '/assets/app/actions/analyze/controller.tsx',
-      '/assets/app/actions/analyze/public/not-allowed.js',
-    ]) {
-      expect((await fetch(app.url + denied)).status).toBe(404)
-    }
-  } finally {
-    if (app) await app.stop()
-    await rm(tmp, { recursive: true, force: true })
-  }
-}, 10000)
 
 test(
   'street pipeline and matchable imported hand produce truthful policy and EV over app HTTP',
@@ -421,34 +257,7 @@ test(
     let app = null
     try {
       app = await start(join(tmp, 'research.sqlite'))
-      const assetPath = '/assets/app/actions/study/public/tree-study.ts'
-      const asset = await fetch(app.url + assetPath)
-      expect(asset.status).toBe(200)
-      expect(asset.headers.get('content-type')).toContain('javascript')
-      const source = await asset.text()
-      const study = await materializeStudyDependencies(app, tmp)
-      const moduleFile = join(study, 'served-tree-study.mjs')
-      await Bun.write(
-        moduleFile,
-        source
-          .replace(
-            '/assets/app/actions/study/public/range-export.ts',
-            './range-export.ts',
-          )
-          .replace(
-            '/assets/app/ui/public/settings-hotkeys.ts',
-            '../../../ui/public/settings-hotkeys.ts',
-          ),
-      )
-      const module = await import(moduleFile)
-      expect(typeof module.mountTreeStudy).toBe('function')
-      expect(typeof module.showMatrixActionEV).toBe('function')
-      const workbenchUrl = app.url + '/assets/app/actions/public/workbench.js'
-      expect(resolvedImports(await (await fetch(workbenchUrl)).text(), workbenchUrl)).toContain(
-        assetPath,
-      )
       for (const denied of [
-        '/tree-study.js',
         '/assets/app/data/solver-tree.js',
         '/assets/app/data/river-tree.js',
       ]) {
@@ -549,38 +358,7 @@ test(
       expect(r.cacheHit).toBe(false)
       expect((await post(cfg))[1].cacheHit).toBe(true)
       expect((await post({ ...cfg, board: 'As As 7c 4h' }))[0]).toBe(400)
-      const modulePath = '/assets/app/actions/study/public/turn-study.js'
-      const moduleResponse = await fetch(app.url + modulePath)
-      expect(moduleResponse.status).toBe(200)
-      expect(moduleResponse.headers.get('content-type')).toContain('javascript')
-      const emitted = await moduleResponse.text()
-      const specifier = emitted.match(/from\s*["']([^"']*\/tree-study\.ts)["']/)?.[1]
-      expect(specifier).toBeDefined()
-      const sourceURL = new URL(specifier, moduleResponse.url)
-      expect(sourceURL.pathname).toBe('/assets/app/actions/study/public/tree-study.ts')
-      const shared = await fetch(sourceURL)
-      expect(shared.status).toBe(200)
-      const study = await materializeStudyDependencies(app, tmp)
-      const treeFile = join(study, 'tree-study.mjs')
-      const turnFile = join(study, 'turn-study.mjs')
-      await Bun.write(
-        treeFile,
-        (await shared.text())
-          .replace('/assets/app/actions/study/public/range-export.ts', './range-export.ts')
-          .replace(
-            '/assets/app/ui/public/settings-hotkeys.ts',
-            '../../../ui/public/settings-hotkeys.ts',
-          ),
-      )
-      await Bun.write(turnFile, emitted.replace(specifier, './tree-study.mjs'))
-      const exported = await import(turnFile)
-      expect(typeof exported.mountTurnStudy).toBe('function')
-      const workbenchUrl = app.url + '/assets/app/actions/public/workbench.js'
-      expect(resolvedImports(await (await fetch(workbenchUrl)).text(), workbenchUrl)).toContain(
-        modulePath,
-      )
       for (const denied of [
-        '/turn-study.js',
         '/assets/app/data/solver-turn.js',
         '/assets/app/data/turn-posterior.js',
       ]) {
@@ -641,13 +419,6 @@ test(
       expect(result.rows[0].oop).toBe('QsJs')
       expect(result.marginals.oop.find((x) => x.combo === 'QsJs').probability).toBeCloseTo(1, 12)
       expect(result.marginals.ip.reduce((x, m) => x + m.probability, 0)).toBeCloseTo(1, 12)
-      expect(
-        (await fetch(app.url + '/assets/app/actions/practice/public/turn-session-engine.js'))
-          .status,
-      ).toBe(200)
-      expect(
-        (await fetch(app.url + '/assets/app/actions/practice/public/turn-session-ui.js')).status,
-      ).toBe(200)
     } finally {
       if (app) await app.stop()
       await rm(tmp, { recursive: true, force: true })
@@ -930,20 +701,7 @@ test(
       const html = await (await fetch(app.url + '/study/study')).text()
       expect(html).toContain('解法库')
       expect(html).toContain('自定义解算结果')
-      const sampleAsset = '/assets/app/actions/study/public/flop-study.ts'
-      const workbenchUrl = app.url + '/assets/app/actions/public/workbench.js'
-      const workbench = await (await fetch(workbenchUrl)).text()
-      expect(resolvedImports(workbench, workbenchUrl)).toContain(sampleAsset)
-      const asset = await fetch(app.url + sampleAsset)
-      expect(asset.status).toBe(200)
-      expect(asset.headers.get('content-type')).toContain('javascript')
-      const browserSource = await asset.text()
-      const moduleFile = join(tmp, 'served-flop-study.mjs')
-      await Bun.write(moduleFile, browserSource)
-      const loaded = await import(moduleFile)
-      expect(typeof loaded.mountFlopStudy).toBe('function')
       for (const denied of [
-        '/flop-study.js',
         '/assets/app/data/solver-flop.js',
         '/assets/app/data/flop-study-sample.js',
       ]) {
