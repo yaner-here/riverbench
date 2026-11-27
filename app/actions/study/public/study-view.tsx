@@ -3247,9 +3247,9 @@ export const StudyPage = clientEntry(
                         )
                       })}
                     </div>
-                    <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-4">
+                    <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-5">
                       <div class="flex flex-col gap-2 text-[12px]" role="group" aria-label="显示内容" data-tst="study-matrix-display">
-                        <span class="text-[11px] font-semibold text-text-primary">显示内容</span>
+                        <span class="text-[13px] font-semibold text-text-primary">显示内容</span>
                         <div class="flex flex-wrap gap-1">
                           {(
                             [
@@ -3275,7 +3275,7 @@ export const StudyPage = clientEntry(
                         </div>
                       </div>
                       <div class="flex flex-col gap-2 text-[12px]" role="group" aria-label="节点锁定" data-tst="study-inline-nodelock">
-                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-text-primary">
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-semibold text-text-primary">
                           <span>节点锁定</span>
                           {selectedHand === null ? null : <span class="text-primary-main">{selectedHand}{isCellLocked ? ' · 已锁定' : ''}</span>}
                         </div>
@@ -3318,7 +3318,7 @@ export const StudyPage = clientEntry(
                         )}
                       </div>
                       <div class="rw-study-hand-filters flex flex-col gap-2 text-[12px]" data-tst="study-section-filters">
-                        <div class="text-[11px] font-semibold text-text-primary">手牌筛选</div>
+                        <div class="text-[13px] font-semibold text-text-primary">手牌筛选</div>
                         <div>
                           <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
                           <div class="flex flex-wrap gap-1">
