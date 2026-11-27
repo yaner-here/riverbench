@@ -1331,20 +1331,64 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }
       await cdp.setViewport(1440, 900)
 
-      // 3f. Matrix tooltip numbers (.rw-tooltip-slot) stay vertically aligned with their labels
-      const tooltipDeltas = await cdp.eval<number[]>(`(() => {
-        return Array.from(document.querySelectorAll('.rw-matrix-tooltip > div > span')).map((sp) => {
-          const slot = sp.querySelector('.rw-tooltip-slot');
-          if (!slot) return 0;
-          const sr = sp.getBoundingClientRect();
-          const nr = slot.getBoundingClientRect();
-          return Math.abs((sr.top + sr.height / 2) - (nr.top + nr.height / 2));
-        });
+      // The action buttons above the matrix switch between range and hand frequencies.
+      const defaultSpot = DEFAULT_OFFLINE_SPOT
+      const spotQuery = new URLSearchParams({
+        gametype: defaultSpot.gametype,
+        depth: defaultSpot.depth,
+        board: defaultSpot.board,
+        preflop_actions: defaultSpot.preflopActions,
+      })
+      await cdp.navigate(`${ctx.baseUrl}/study/strategy?${spotQuery}`)
+      const actionSummaryAboveMatrix = await cdp.eval<boolean>(`(() => {
+        const summary = document.querySelector('[data-tst="matrix-action-summary"]');
+        const matrix = document.querySelector('.rw-matrix-13x13');
+        return Boolean(summary && matrix && summary.getBoundingClientRect().bottom <= matrix.getBoundingClientRect().top);
       })()`)
-      expect(tooltipDeltas.length).toBeGreaterThanOrEqual(5)
-      for (const delta of tooltipDeltas) {
-        expect(delta).toBeLessThanOrEqual(1.5)
+      expect(actionSummaryAboveMatrix).toBe(true)
+      expect(await cdp.eval<boolean>(`Boolean(document.querySelector('.rw-matrix-tooltip'))`)).toBe(false)
+
+      const matrixSession = cdp
+      const readMatrixStats = () => matrixSession.eval<{ check: string; combos: string; pressed: string | null }>(`({
+        check: document.querySelector('[data-tst="matrix-action-frequency-X"]')?.textContent?.trim(),
+        combos: document.querySelector('[data-tst="matrix-action-combos-X"]')?.textContent?.trim(),
+        pressed: document.querySelector('.rw-matrix-cell[aria-pressed="true"]')?.getAttribute('data-hand') ?? null,
+      })`)
+      const rangeCheck = defaultSpot.actions.find((action) => action.code === 'X')!
+      const rangeStats = { check: `${(rangeCheck.totalFreq * 100).toFixed(1)}%`, combos: `(${rangeCheck.combosCount})`, pressed: null }
+      expect(await readMatrixStats()).toEqual(rangeStats)
+
+      const a8sCell = '.rw-matrix-cell[data-hand="A8s"]'
+      await cdp.hoverSelector(a8sCell)
+      expect(await readMatrixStats()).toEqual(rangeStats)
+      await cdp.clickSelector(a8sCell)
+      const a8sStats = { check: '0.0%', combos: '(0)', pressed: 'A8s' }
+      expect(await readMatrixStats()).toEqual(a8sStats)
+
+      const ajsCell = '.rw-matrix-cell[data-hand="AJs"]'
+      await cdp.hoverSelector(ajsCell)
+      expect(await readMatrixStats()).toEqual(a8sStats)
+      await cdp.clickSelector(ajsCell)
+      const ajs = defaultSpot.matrix.AJs!
+      const ajsCheck = ajs.probs.X!
+      const ajsStats = {
+        check: `${(ajsCheck * 100).toFixed(1)}%`,
+        combos: `(${Number((ajsCheck * ajs.combos).toFixed(1))})`,
+        pressed: 'AJs',
       }
+      expect(await readMatrixStats()).toEqual(ajsStats)
+
+      const checkButton = '[data-tst="matrix-action-summary"] button:has([data-tst="matrix-action-frequency-X"])'
+      const readAjsBackground = `document.querySelector('${ajsCell}')?.style.background`
+      const ajsBackground = await cdp.eval<string>(readAjsBackground)
+      await cdp.clickSelector(checkButton)
+      expect(await cdp.eval<string>(readAjsBackground)).not.toBe(ajsBackground)
+      expect(await readMatrixStats()).toEqual(ajsStats)
+      await cdp.clickSelector(checkButton)
+      expect(await cdp.eval<string>(readAjsBackground)).toBe(ajsBackground)
+
+      await cdp.clickSelector(ajsCell)
+      expect(await readMatrixStats()).toEqual(rangeStats)
 
       // 4. Study Reports & PLO
       for (const route of ['/study/reports', '/solutions/plo']) {

@@ -360,31 +360,6 @@
   opacity: 0.9;
 }
 
-.rw-matrix-tooltip {
-  contain: layout style paint;
-  min-height: 36px;
-}
-
-.rw-matrix-tooltip > div > span {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 18px;
-  line-height: 18px;
-}
-
-.rw-tooltip-slot {
-  display: inline-flex;
-  align-items: center;
-  vertical-align: middle;
-  contain: strict;
-  height: 18px;
-  line-height: 18px;
-  overflow: hidden;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-
 /* Felt Poker Table Overview */
 .rw-felt-box {
   position: relative;

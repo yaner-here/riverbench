@@ -6,7 +6,7 @@
  * /solutions/aggregated-reports/, /solutions/saved-spots/
  * and client-side Web Worker CFR (`runBrowserCfrSolve`) for Custom AI, fallback spots, and Nodelocking.
  */
-import { attrs, clientEntry, on, ref, TypedEventTarget } from 'remix/component'
+import { attrs, clientEntry, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { cards, cardText, grid } from '../../../data/public/poker.js'
@@ -69,208 +69,11 @@ import {
   type GameModeItem,
   type GameVariant,
   type GmfFilters,
-  type MatrixCell,
   type NodelockEntry,
   type SavedSpotItem,
   type SpotSolutionModel,
   type StudyTab,
 } from './study-types.ts'
-
-class MatrixHoverStore extends TypedEventTarget<{ hover: Event }> {
-  hoveredHand: string | null = null
-  private pendingHand: string | null = null
-  private raf = 0
-
-  setHovered(hand: string | null) {
-    if (this.hoveredHand === hand && !this.raf) return
-    this.pendingHand = hand
-    if (typeof requestAnimationFrame !== 'function') {
-      this.hoveredHand = hand
-      this.dispatchEvent(new Event('hover'))
-      return
-    }
-    if (this.raf) return
-    this.raf = requestAnimationFrame(() => {
-      this.raf = 0
-      if (this.hoveredHand === this.pendingHand) return
-      this.hoveredHand = this.pendingHand
-      this.dispatchEvent(new Event('hover'))
-    })
-  }
-
-  dispose() {
-    if (this.raf && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(this.raf)
-      this.raf = 0
-    }
-  }
-}
-
-function MatrixTooltipBar(
-  handle: Handle<{
-    store: MatrixHoverStore
-    spot: SpotSolutionModel
-    chosenHand: string
-    colorByCode: Record<string, string>
-    closed: boolean
-    nextStreet?: string | null
-  }>,
-) {
-  let handEl: HTMLElement | undefined
-  let combosEl: HTMLElement | undefined
-  let reachEl: HTMLElement | undefined
-  let evEl: HTMLElement | undefined
-  let eqEl: HTMLElement | undefined
-  let eqrEl: HTMLElement | undefined
-  const actionPctEls = new Map<string, HTMLElement>()
-
-  let latestSpot: SpotSolutionModel = DEFAULT_OFFLINE_SPOT
-  let latestChosenHand = 'AKs'
-
-  const setSlotText = (el: HTMLElement | undefined, text: string) => {
-    if (el && el.textContent !== text) el.textContent = text
-  }
-
-  const flushHoverDom = () => {
-    const { store } = handle.props
-    const inspectedHand = store.hoveredHand ?? latestChosenHand
-    const cell = latestSpot.matrix[inspectedHand] ?? latestSpot.matrix[latestChosenHand]
-    setSlotText(handEl, inspectedHand)
-    setSlotText(combosEl, cell?.combos?.toFixed(1) ?? '0')
-    setSlotText(reachEl, `${((cell?.reach ?? 0) * 100).toFixed(0)}%`)
-    setSlotText(evEl, cell?.ev?.toFixed(2) ?? '0.00')
-    setSlotText(eqEl, `${((cell?.eq ?? 0) * 100).toFixed(1)}%`)
-    setSlotText(eqrEl, `${((cell?.eqr ?? 1) * 100).toFixed(0)}%`)
-    for (const a of latestSpot.actions) {
-      setSlotText(actionPctEls.get(a.code), `${((cell?.probs[a.code] ?? 0) * 100).toFixed(1)}%`)
-    }
-  }
-
-  handle.queueTask(() => {
-    if (handle.signal.aborted) return
-    handle.props.store.addEventListener('hover', flushHoverDom, { signal: handle.signal })
-  })
-
-  return () => {
-    const { store, spot, chosenHand, colorByCode, closed, nextStreet } = handle.props
-    latestSpot = spot
-    latestChosenHand = chosenHand
-    for (const k of actionPctEls.keys()) {
-      if (!spot.actions.some((a) => a.code === k)) actionPctEls.delete(k)
-    }
-    if (typeof window !== 'undefined') {
-      queueMicrotask(() => {
-        if (!handle.signal.aborted) flushHoverDom()
-      })
-    }
-    const inspectedHand = store.hoveredHand ?? chosenHand
-    const cell = spot.matrix[inspectedHand] ?? spot.matrix[chosenHand]
-    return (
-      <div class="rw-matrix-tooltip flex flex-wrap items-center justify-between gap-2 rounded-lg border border-white/10 bg-paper-elevation2 px-3 py-2 text-[12px] tabular-nums">
-        <div class="flex flex-wrap items-center gap-3">
-          <strong
-            data-tst="matrix-tooltip-hand"
-            class="rw-tooltip-slot justify-start text-primary-main text-[13px]"
-            style={{ width: '4ch' }}
-            mix={ref((el) => {
-              handEl = el
-            })}
-          >
-            {inspectedHand}
-          </strong>
-          <span>
-            组合数{' '}
-            <strong
-              class="rw-tooltip-slot justify-end"
-              style={{ width: '4.8ch' }}
-              mix={ref((el) => {
-                combosEl = el
-              })}
-            >
-              {cell?.combos?.toFixed(1) ?? '0'}
-            </strong>
-          </span>
-          <span>
-            到达率{' '}
-            <strong
-              class="rw-tooltip-slot justify-end"
-              style={{ width: '4.8ch' }}
-              mix={ref((el) => {
-                reachEl = el
-              })}
-            >
-              {((cell?.reach ?? 0) * 100).toFixed(0)}%
-            </strong>
-          </span>
-          <span>
-            EV:{' '}
-            <strong
-              class="rw-tooltip-slot justify-end text-primary-main"
-              style={{ width: '7.2ch' }}
-              mix={ref((el) => {
-                evEl = el
-              })}
-            >
-              {cell?.ev?.toFixed(2) ?? '0.00'}
-            </strong>
-          </span>
-          <span>
-            Equity:{' '}
-            <strong
-              class="rw-tooltip-slot justify-end"
-              style={{ width: '6.2ch' }}
-              mix={ref((el) => {
-                eqEl = el
-              })}
-            >
-              {((cell?.eq ?? 0) * 100).toFixed(1)}%
-            </strong>
-          </span>
-          <span>
-            EQR:{' '}
-            <strong
-              class="rw-tooltip-slot justify-end"
-              style={{ width: '4.8ch' }}
-              mix={ref((el) => {
-                eqrEl = el
-              })}
-            >
-              {((cell?.eqr ?? 1) * 100).toFixed(0)}%
-            </strong>
-          </span>
-        </div>
-        <div class="flex flex-wrap items-center gap-2">
-          {closed ? (
-            <span class="text-primary-main font-semibold">
-              {nextStreet
-                ? nextStreet === 'flop'
-                  ? '等待发出翻牌'
-                  : nextStreet === 'turn'
-                    ? '等待发出转牌'
-                    : '等待发出河牌'
-                : '当前街已结束'}
-            </span>
-          ) : (
-            spot.actions.map((a) => (
-              <span key={a.code} style={{ color: colorByCode[a.code] }}>
-                {a.label}{' '}
-                <strong
-                  class="rw-tooltip-slot justify-end"
-                  style={{ width: '6.2ch' }}
-                  mix={ref((el) => {
-                    actionPctEls.set(a.code, el)
-                  })}
-                >
-                  {((cell?.probs[a.code] ?? 0) * 100).toFixed(1)}%
-                </strong>
-              </span>
-            ))
-          )}
-        </div>
-      </div>
-    )
-  }
-}
 
 export const StudyPage = clientEntry(
   import.meta.url,
@@ -296,8 +99,7 @@ export const StudyPage = clientEntry(
     let historySpot = 0
 
     let spot: SpotSolutionModel = DEFAULT_OFFLINE_SPOT
-    let chosenHand = 'AKs'
-    const hoverStore = new MatrixHoverStore()
+    let chosenHand: string | null = null
     let matrixMetric: 'strategy' | 'ev' | 'eq' | 'eqr' = 'strategy'
     let matrixSearch = ''
     let highlightActionCode: string | null = null
@@ -488,7 +290,6 @@ export const StudyPage = clientEntry(
       'abort',
       () => {
         ++railLoadSeq
-        hoverStore.dispose()
         cancelActiveCfr()
         ploAbortController?.abort()
       },
@@ -2169,8 +1970,11 @@ export const StudyPage = clientEntry(
         cachedGradients = nextGrads
         cachedGradSpot = spot
       }
-      const chosenCell: MatrixCell | undefined = spot.matrix[chosenHand]
-      const isCellLocked = Boolean(customDraft.locks.some((l) => l.hand === chosenHand))
+      const selectedHand = chosenHand
+      const chosenCell = selectedHand === null ? undefined : spot.matrix[selectedHand]
+      const highlightedAction = spot.actions.find((action) => action.code === highlightActionCode)
+      const isCellLocked = customDraft.locks.some((l) => l.hand === selectedHand)
+      const showExactCombos = selectedHand !== null && showOnlyChosenCombos
 
       const showGmfBody = !initializedBrowser || gmfOpen
       const matchingModes = showGmfBody
@@ -2185,7 +1989,7 @@ export const StudyPage = clientEntry(
         : []
 
       const filteredCombos = spot.combos.filter((c) => {
-        if (showOnlyChosenCombos && chosenHand && c.hand !== chosenHand) return false
+        if (showExactCombos && c.hand !== selectedHand) return false
         if (filterMadeCat !== 'all' && c.handCategory !== filterMadeCat) return false
         if (filterDrawCat !== 'all' && c.drawCategory !== filterDrawCat) return false
         if (filterSuit !== 'all' && !c.combo.includes(filterSuit)) return false
@@ -3299,9 +3103,8 @@ export const StudyPage = clientEntry(
               ) : (
                 /* STRATEGY / RANGES / CUSTOM AI 13x13 GTO MATRIX */
                 <div class="rw-matrix-wrap">
-                  {/* Action Frequency Legend + Matrix Toolbar */}
                   <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex flex-wrap items-center gap-1.5">
+                    <div class="flex flex-wrap items-center gap-1.5" data-tst="matrix-action-summary">
                       {currentStreetStatus.closed ? (
                         <span
                           data-tst="matrix-closed-status"
@@ -3326,12 +3129,17 @@ export const StudyPage = clientEntry(
                       ) : (
                         spot.actions.map((a) => {
                           const clr = colorByCode[a.code] ?? 'var(--clr-R1)'
-                          const activeHighlight = highlightActionCode === a.code
+                          const activeHighlight = highlightedAction === a
+                          const frequency = selectedHand === null ? a.totalFreq : chosenCell?.probs[a.code] ?? 0
+                          const combos = selectedHand === null
+                            ? a.combosCount
+                            : Number((frequency * (chosenCell?.combos ?? 0)).toFixed(1))
                           return (
                             <button
                               key={a.code}
                               type="button"
-                              class="flex items-center gap-1.5 rounded border px-2 py-1 text-[11px] font-semibold tabular-nums"
+                              aria-pressed={activeHighlight}
+                              class="flex items-center gap-1.5 whitespace-nowrap rounded border px-2 py-1 text-[11px] font-semibold tabular-nums"
                               style={{
                                 borderColor: activeHighlight ? '#fff' : 'rgba(255,255,255,0.1)',
                                 background: activeHighlight ? 'rgba(255,255,255,0.1)' : 'var(--palette-paper-elevation2)',
@@ -3343,8 +3151,12 @@ export const StudyPage = clientEntry(
                             >
                               <span class="h-2.5 w-2.5 rounded-xs" style={{ background: clr }} />
                               <span class="text-text-primary">{a.label}</span>
-                              <span style={{ color: clr }}>{(a.totalFreq * 100).toFixed(1)}%</span>
-                              <span class="text-text-secondary">({a.combosCount})</span>
+                              <span data-tst={`matrix-action-frequency-${a.code}`} style={{ color: clr }}>
+                                {(frequency * 100).toFixed(1)}%
+                              </span>
+                              <span data-tst={`matrix-action-combos-${a.code}`} class="text-text-secondary">
+                                ({combos})
+                              </span>
                             </button>
                           )
                         })
@@ -3389,29 +3201,18 @@ export const StudyPage = clientEntry(
                     </div>
                   </div>
 
-                  {/* 13x13 GTO Grid (single delegated click/hover handlers; zero StudyPage re-render on hover) */}
+                  {/* 13x13 GTO Grid */}
                   <div
                     class="rw-matrix-13x13 rw-matrix-13x13--square"
                     role="group"
                     aria-label="169 手牌策略矩阵"
-                    mix={[
-                      on('click', (e) => {
-                        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-hand]')
-                        const h = btn?.dataset.hand
-                        if (h && h !== chosenHand) {
-                          chosenHand = h
-                          void handle.update()
-                        }
-                      }),
-                      on('pointerover', (e) => {
-                        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-hand]')
-                        const h = btn?.dataset.hand ?? null
-                        if (h) hoverStore.setHovered(h)
-                      }),
-                      on('pointerleave', () => {
-                        hoverStore.setHovered(null)
-                      }),
-                    ]}
+                    mix={on('click', (e) => {
+                      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-hand]')
+                      const hand = btn?.dataset.hand
+                      if (!hand) return
+                      chosenHand = hand === chosenHand ? null : hand
+                      void handle.update()
+                    })}
                   >
                     {grid.map((hand) => {
                       const cell = spot.matrix[hand]
@@ -3424,8 +3225,8 @@ export const StudyPage = clientEntry(
                         ? `linear-gradient(90deg, var(--clr-hero) ${(reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(reach * 100).toFixed(1)}%)`
                         : reach <= 0.005
                           ? 'var(--palette-paper-elevation3)'
-                          : highlightActionCode
-                            ? `linear-gradient(90deg, ${colorByCode[highlightActionCode] ?? 'var(--clr-R1)'} ${((probs[highlightActionCode] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightActionCode] ?? 0) * 100).toFixed(1)}%)`
+                          : highlightedAction
+                            ? `linear-gradient(90deg, ${colorByCode[highlightedAction.code] ?? 'var(--clr-R1)'} ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%)`
                             : cachedGradients[hand] ?? buildMatrixGradient(probs, spot.actions)
 
                       const subMetric = isRangeView || spot.actions.length === 0
@@ -3460,18 +3261,6 @@ export const StudyPage = clientEntry(
                       )
                     })}
                   </div>
-
-                  {/* Live Hover / Selected Hand Tooltip Bar (isolated TypedEventTarget subscriber) */}
-                  <MatrixTooltipBar
-                    store={hoverStore}
-                    spot={spot}
-                    chosenHand={chosenHand}
-                    colorByCode={colorByCode}
-                    closed={currentStreetStatus.closed}
-                    nextStreet={
-                      currentStreetStatus.needsNextStreetCard ? currentStreetStatus.nextStreet : undefined
-                    }
-                  />
                 </div>
               )}
             </div>
@@ -3510,32 +3299,28 @@ export const StudyPage = clientEntry(
                         <div class="flex items-center gap-1.5 min-w-0">
                           <span class="font-semibold text-text-primary shrink-0">手牌</span>
                           <span class="text-text-secondary truncate">
-                            {showOnlyChosenCombos ? `${chosenHand} 精确组合` : '全范围前 30'}
+                            {showExactCombos ? `${selectedHand} 精确组合` : '全范围前 30'}
                           </span>
                         </div>
-                        <div class="flex items-center gap-2 shrink-0">
-                          <button
-                            type="button"
-                            class="text-primary-main hover:underline"
-                            mix={on('click', () => {
-                              showOnlyChosenCombos = !showOnlyChosenCombos
-                              void handle.update()
-                            })}
-                          >
-                            {showOnlyChosenCombos ? '显示全部' : `仅看 ${chosenHand}`}
-                          </button>
-                        </div>
+                        {selectedHand !== null ? (
+                          <div class="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              class="text-primary-main hover:underline"
+                              mix={on('click', () => {
+                                showOnlyChosenCombos = !showOnlyChosenCombos
+                                void handle.update()
+                              })}
+                            >
+                              {showOnlyChosenCombos ? '显示全部' : `仅看 ${selectedHand}`}
+                            </button>
+                          </div>
+                        ) : null}
                       </div>
 
                       <div class="flex flex-col gap-1.5 max-h-[240px] overflow-y-auto">
                         {(() => {
-                          const hasComboFilters = filterMadeCat !== 'all' || filterDrawCat !== 'all' || filterSuit !== 'all'
-                          const displayedCombos =
-                            filteredCombos.length > 0
-                              ? filteredCombos.slice(0, 24)
-                              : hasComboFilters
-                                ? []
-                                : spot.combos.slice(0, 12)
+                          const displayedCombos = filteredCombos.slice(0, 24)
                           if (displayedCombos.length === 0) {
                             return (
                               <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
@@ -3673,34 +3458,38 @@ export const StudyPage = clientEntry(
                           <span class="text-text-secondary">Villain 组合 ({spot.villainPos})</span>
                           <strong>{spot.villainRangeCount}</strong>
                         </div>
-                        <div class="flex justify-between gap-2">
-                          <span class="text-text-secondary">当前 ({chosenHand})</span>
-                          <span class="text-primary-main">
-                            EV {chosenCell?.ev.toFixed(2) ?? '0.00'} · EQ {((chosenCell?.eq ?? 0.5) * 100).toFixed(1)}%
-                          </span>
-                        </div>
-                      </div>
-                      <div class="flex gap-1.5">
-                        <button
-                          type="button"
-                          class="rw-btn rw-btn-sm rw-btn-outline flex-1"
-                          data-tst="study-edit-nodelock"
-                          mix={on('click', () => openNodelockEditor(chosenHand))}
-                        >
-                          {isCellLocked ? `编辑锁定 ${chosenHand}` : `🔒 Nodelock ${chosenHand}`}
-                        </button>
-                        {isCellLocked ? (
-                          <button
-                            type="button"
-                            class="rw-btn rw-btn-sm rw-btn-secondary"
-                            mix={on('click', () => {
-                              void removeNodelock(chosenHand)
-                            })}
-                          >
-                            解锁
-                          </button>
+                        {selectedHand !== null ? (
+                          <div class="flex justify-between gap-2">
+                            <span class="text-text-secondary">当前 ({selectedHand})</span>
+                            <span class="text-primary-main">
+                              EV {chosenCell?.ev.toFixed(2) ?? '0.00'} · EQ {((chosenCell?.eq ?? 0.5) * 100).toFixed(1)}%
+                            </span>
+                          </div>
                         ) : null}
                       </div>
+                      {selectedHand !== null ? (
+                        <div class="flex gap-1.5">
+                          <button
+                            type="button"
+                            class="rw-btn rw-btn-sm rw-btn-outline flex-1"
+                            data-tst="study-edit-nodelock"
+                            mix={on('click', () => openNodelockEditor(selectedHand))}
+                          >
+                            {isCellLocked ? `编辑锁定 ${selectedHand}` : `🔒 Nodelock ${selectedHand}`}
+                          </button>
+                          {isCellLocked ? (
+                            <button
+                              type="button"
+                              class="rw-btn rw-btn-sm rw-btn-secondary"
+                              mix={on('click', () => {
+                                void removeNodelock(selectedHand)
+                              })}
+                            >
+                              解锁
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
 
                     {/* Section 4: Blockers */}
