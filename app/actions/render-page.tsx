@@ -1,6 +1,6 @@
 import { getCspNonce } from 'remix/middleware/csp'
 
-import { getCfrWorkerHref, getMainScriptEntry, getStylesheetHref } from '../assets.ts'
+import { getCfrWorkerHref, getGtoWasmHref, getMainScriptEntry, getStylesheetHref } from '../assets.ts'
 import { AuthKey } from '../middleware/storage.ts'
 import type { AppContext } from '../router.ts'
 import { Document, type WorkbenchPage } from './document.tsx'
@@ -23,10 +23,11 @@ export async function renderPage(
     return new Response(null, { status: 302, headers: { Location: '/login' } })
   }
 
-  const [scriptEntry, styles, cfrWorkerHref] = await Promise.all([
+  const [scriptEntry, styles, cfrWorkerHref, gtoWasmHref] = await Promise.all([
     getMainScriptEntry(),
     getStylesheetHref(),
     getCfrWorkerHref(),
+    getGtoWasmHref(),
   ])
   return context.render(
     <Document
@@ -34,6 +35,7 @@ export async function renderPage(
       subpage={subpage}
       styles={styles}
       cfrWorkerHref={cfrWorkerHref}
+      gtoWasmHref={gtoWasmHref}
       nonce={getCspNonce(context)}
       scriptEntry={scriptEntry}
       toolsState={options?.toolsState}

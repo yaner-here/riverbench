@@ -217,16 +217,25 @@ describe('Browser real-time CFR Web Worker solver', () => {
     expect(m10.accuracyPct).toBe(0)
   })
 
-  test('serves cfr-worker.ts and solver-client.ts cleanly under Remix asset boundary', async () => {
+  test('serves cfr-worker.ts, solver-client.ts, wasm-solver.ts, and river-gto.wasm cleanly under Remix asset boundary with wasm-unsafe-eval CSP', async () => {
     for (const p of [
       '/assets/app/data/public/browser-cfr.ts',
       '/assets/app/data/public/cfr-worker.ts',
       '/assets/app/data/public/solver-client.ts',
+      '/assets/app/data/public/wasm-solver.ts',
     ]) {
       const res = await router.fetch(new Request('http://127.0.0.1' + p))
       expect(res.status).toBe(200)
       expect(res.headers.get('content-type')).toContain('javascript')
     }
+    const wasmRes = await router.fetch(new Request('http://127.0.0.1/assets/app/data/public/river-gto.wasm'))
+    expect(wasmRes.status).toBe(200)
+    expect(wasmRes.headers.get('content-type')).toContain('wasm')
+
+    const docRes = await router.fetch(new Request('http://127.0.0.1/'))
+    expect(docRes.headers.get('Content-Security-Policy')).toContain("'wasm-unsafe-eval'")
+    const docHtml = await docRes.text()
+    expect(docHtml).toContain('meta name="rw-gto-wasm"')
   })
 
   test('runBrowserCfrSolve falls back cleanly to main-thread solver if Web Worker fails', async () => {
