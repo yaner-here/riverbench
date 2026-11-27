@@ -1,7 +1,7 @@
 import { ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
+import { CardMini } from '../../../ui/public/icons.tsx'
 import { getTableSeatLayoutCoords, type TableSeatInfo } from './study-types.ts'
 
 export interface StudyPokerTableProps {
@@ -216,8 +216,6 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
         {seats.map((seat, idx) => {
           const coords = seatCoords[idx] ?? { x: 50, y: 50 }
           const isTurn = seat.isHero
-          const avatarSide: 'top' | 'bottom' | 'left' | 'right' =
-            coords.y <= 32 ? 'top' : coords.y >= 68 ? 'bottom' : coords.x >= 50 ? 'right' : 'left'
           return (
             <div
               key={seat.pos}
@@ -236,15 +234,6 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
                 zIndex: isTurn ? 5 : seat.isVillain ? 3 : 2,
               }}
             >
-              <span
-                data-tst={`seat-avatar-${seat.pos}`}
-                data-side={avatarSide}
-                data-folded={seat.isFolded ? 'true' : 'false'}
-                class="rw-seat-avatar"
-                aria-hidden="true"
-              >
-                <WorkbenchIcon name="account" />
-              </span>
               {isTurn ? (
                 <span
                   key={`ripple-${turnArrivalTick}`}

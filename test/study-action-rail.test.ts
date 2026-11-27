@@ -534,11 +534,10 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(html).toContain('data-tst="table-turn-rail"')
     for (const pos of ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB']) {
       expect(html).toContain(`data-tst="table-seat-${pos}"`)
-      expect(html).toContain(`data-tst="seat-avatar-${pos}"`)
     }
+    expect(html).not.toContain('data-tst="seat-avatar-')
     const pagesCss = await Bun.file(new URL('../app/ui/public/styles/pages.css', import.meta.url)).text()
     expect(pagesCss).not.toContain('.rw-felt-ring::before')
-    expect(pagesCss).toContain('.rw-seat-avatar[data-folded=\'true\']')
 
     const { getTableRailPerimeterU } = await import('../app/actions/study/public/study-poker-table.tsx')
     const { getTableSeatLayoutCoords } = await import('../app/actions/study/public/study-types.ts')
