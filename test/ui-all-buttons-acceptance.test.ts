@@ -1361,31 +1361,28 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await cdp.eval<boolean>(`Boolean(document.querySelector('.rw-matrix-tooltip'))`)).toBe(false)
 
       const matrixSession = cdp
-      const readMatrixStats = () => matrixSession.eval<{ check: string; combos: string; pressed: string | null }>(`({
+      const readMatrixStats = () => matrixSession.eval<{ check: string; pressed: string | null }>(`({
         check: document.querySelector('[data-tst="matrix-action-frequency-X"]')?.textContent?.trim(),
-        combos: document.querySelector('[data-tst="matrix-action-combos-X"]')?.textContent?.trim(),
         pressed: document.querySelector('.rw-matrix-cell[aria-pressed="true"]')?.getAttribute('data-hand') ?? null,
       })`)
       const rangeCheck = defaultSpot.actions.find((action) => action.code === 'X')!
-      const rangeStats = { check: `${(rangeCheck.totalFreq * 100).toFixed(1)}%`, combos: `(${rangeCheck.combosCount})`, pressed: null }
+      const rangeStats = { check: `${(rangeCheck.totalFreq * 100).toFixed(1)}%`, pressed: null }
       expect(await readMatrixStats()).toEqual(rangeStats)
 
       const a8sCell = '.rw-matrix-cell[data-hand="A8s"]'
       await cdp.hoverSelector(a8sCell)
       expect(await readMatrixStats()).toEqual(rangeStats)
       await cdp.clickSelector(a8sCell)
-      const a8sStats = { check: '0.0%', combos: '(0)', pressed: 'A8s' }
+      const a8sStats = { check: '0.0%', pressed: 'A8s' }
       expect(await readMatrixStats()).toEqual(a8sStats)
 
       const ajsCell = '.rw-matrix-cell[data-hand="AJs"]'
       await cdp.hoverSelector(ajsCell)
       expect(await readMatrixStats()).toEqual(a8sStats)
       await cdp.clickSelector(ajsCell)
-      const ajs = defaultSpot.matrix.AJs!
-      const ajsCheck = ajs.probs.X!
+      const ajsCheck = defaultSpot.matrix.AJs!.probs.X!
       const ajsStats = {
         check: `${(ajsCheck * 100).toFixed(1)}%`,
-        combos: `(${Number((ajsCheck * ajs.combos).toFixed(1))})`,
         pressed: 'AJs',
       }
       expect(await readMatrixStats()).toEqual(ajsStats)

@@ -3131,9 +3131,6 @@ export const StudyPage = clientEntry(
                           const clr = colorByCode[a.code] ?? 'var(--clr-R1)'
                           const activeHighlight = highlightedAction === a
                           const frequency = selectedHand === null ? a.totalFreq : chosenCell?.probs[a.code] ?? 0
-                          const combos = selectedHand === null
-                            ? a.combosCount
-                            : Number((frequency * (chosenCell?.combos ?? 0)).toFixed(1))
                           return (
                             <button
                               key={a.code}
@@ -3153,9 +3150,6 @@ export const StudyPage = clientEntry(
                               <span class="text-text-primary">{a.label}</span>
                               <span data-tst={`matrix-action-frequency-${a.code}`} style={{ color: clr }}>
                                 {(frequency * 100).toFixed(1)}%
-                              </span>
-                              <span data-tst={`matrix-action-combos-${a.code}`} class="text-text-secondary">
-                                ({combos})
                               </span>
                             </button>
                           )
