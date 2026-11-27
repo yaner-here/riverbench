@@ -192,8 +192,6 @@ export const StudyPage = clientEntry(
     let exportOpen = false
     let nodelockOpen = false
     let cfrAbortController: AbortController | null = null
-    let cfrStatusWrapEl: HTMLElement | undefined
-    let cfrStatusTextEl: HTMLElement | undefined
     let cfrProgressWrapEl: HTMLElement | undefined
     let cfrProgressBarEl: HTMLElement | undefined
     let cfrProgressPctEl: HTMLElement | undefined
@@ -214,10 +212,7 @@ export const StudyPage = clientEntry(
     let cachedSeatsClosed: boolean | null = null
     let cachedSeats: ReturnType<typeof buildTableSeatsState> = []
 
-    const flushStatusDom = () => {
-      if (cfrStatusTextEl) {
-        cfrStatusTextEl.textContent = statusMessage || (spot.solvedInBrowser ? 'Web Worker CFR 已完成' : 'GTO 策略视图已就绪')
-      }
+    const flushCfrStateDom = () => {
       if (cfrProgressWrapEl) cfrProgressWrapEl.style.display = solvingCfr ? 'flex' : 'none'
       if (cfrProgressBarEl) cfrProgressBarEl.style.width = `${solveProgress}%`
       if (cfrProgressPctEl) cfrProgressPctEl.textContent = `${solveProgress}%`
@@ -270,7 +265,7 @@ export const StudyPage = clientEntry(
         solvingCfr = false
         solveProgress = 0
         statusMessage = nextStatus
-        flushStatusDom()
+        flushCfrStateDom()
         void handle.update()
       }
     }
@@ -387,7 +382,8 @@ export const StudyPage = clientEntry(
         },
         { signal: ctrl.signal },
       )
-      flushStatusDom()
+      flushCfrStateDom()
+      void handle.update()
       try {
         const res = await solvePromise
         if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
@@ -417,7 +413,7 @@ export const StudyPage = clientEntry(
         if (seq === requestSeq) {
           if (cfrAbortController === ctrl) cfrAbortController = null
           solvingCfr = false
-          flushStatusDom()
+          flushCfrStateDom()
           void handle.update()
         }
       }
@@ -558,6 +554,7 @@ export const StudyPage = clientEntry(
       }
 
       cancelActiveCfr()
+      solvingCfr = false
       const seq = ++requestSeq
       const locksKey = customDraft.locks.length
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
@@ -578,14 +575,13 @@ export const StudyPage = clientEntry(
           : boardCards.length === 0
             ? `翻前推演 · ${spot.actorPos} vs ${oppLabel} · 底池 ${spot.potBb} bb`
             : `Web Worker CFR · ${spot.actorPos} vs ${oppLabel} · 底池 ${spot.potBb} bb`
-        flushStatusDom()
         void handle.update()
         return
       }
 
       loadingSpot = true
       statusMessage = '正在查询预计算 GTO 决策库…'
-      flushStatusDom()
+      void handle.update()
 
       try {
         const q = new URLSearchParams({
@@ -609,6 +605,7 @@ export const StudyPage = clientEntry(
           fallbackToClientSolver: boolean
           spot: any
         }
+        if (seq !== requestSeq || handle.signal.aborted) return
 
         const precomputedUsable = !useExactCustom && data.found && data.spot && customDraft.locks.length === 0
 
@@ -631,6 +628,8 @@ export const StudyPage = clientEntry(
         }
 
         if (boardCards.length === 0) {
+          statusMessage = '正在加载翻前推演…'
+          void handle.update()
           await preloadGtoWasm()
           if (seq !== requestSeq || handle.signal.aborted) return
           spot = computePreflopFallbackSpot({
@@ -2494,17 +2493,11 @@ export const StudyPage = clientEntry(
 
           {/* Status & Progress Bar (always mounted with fixed flex height to eliminate workspace LayoutShift) */}
           <div
-            mix={ref((el) => {
-              cfrStatusWrapEl = el
-            })}
             class="flex items-center justify-between gap-3 border-b border-white/10 bg-paper-elevation1 px-3.5 py-1.5 text-[11px] min-h-[28px]"
           >
             <span
               role="status"
               data-tst="study-solve-status"
-              mix={ref((el) => {
-                cfrStatusTextEl = el
-              })}
               class="text-text-secondary"
             >
               {statusMessage || (spot.solvedInBrowser ? 'Web Worker CFR 已完成' : 'GTO 策略视图已就绪')}

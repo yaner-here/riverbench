@@ -910,6 +910,30 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await session.setViewport(1440, 900)
   }
 
+  test('Study replaces the GTO lookup status after loading a decision', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping Study lookup status check.')
+      return
+    }
+    const spot = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C'
+    const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+    for (const [query, expected] of [
+      ['board=AsKd7c', /^预计算 GTO 库 · BB vs BTN/],
+      ['board=AsKd7c&flop_actions=X', /^Web Worker CFR 已完成/],
+      ['board=AsKd7c&flop_actions=X-X', /^翻牌圈双方过牌结束/],
+    ] as const) {
+      await browser.navigate(`${ctx.baseUrl}/study/study?${spot}&${query}`)
+      const deadline = Date.now() + 5_000
+      let displayed = await browser.eval<string>(status)
+      while (!expected.test(displayed) && Date.now() < deadline) {
+        await sleep(40)
+        displayed = await browser.eval<string>(status)
+      }
+      expect(displayed).toMatch(expected)
+    }
+  }, 30_000)
+
   test('Study runs exact Hold’em turns and custom Omaha rivers in the browser', async () => {
     const browser = cdp
     if (!browser) {
