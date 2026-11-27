@@ -1175,23 +1175,24 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           await cdp.eval<string>(`document.querySelector('[data-tst="${tst}"]')?.getAttribute('aria-selected') ?? ''`),
         ).toBe('true')
       }
-      // Verify Table is always visible without tabs, and Overview + 4 inspector sections render together in the two-column box
-      const unifiedInspector = await cdp.eval<{ hasTableTabs: boolean; hasBottomTabs: boolean; sections: number }>(
-        `({
-          hasTableTabs: Boolean(document.querySelector('[data-tst="tab_poker_table"], [data-tst="tab_poker_table_tile"]')),
-          hasBottomTabs: Boolean(document.querySelector('[data-tst="study-right-inspector"] [data-tst^="tab_"]')),
-          sections: [
-            'study-section-hands',
-            'study-section-filters',
-            'study-section-overview',
-            'study-section-summary',
-            'study-section-blockers',
-          ].filter((t) => Boolean(document.querySelector('[data-tst="' + t + '"]'))).length,
-        })`,
-      )
-      expect(unifiedInspector.hasTableTabs).toBe(false)
-      expect(unifiedInspector.hasBottomTabs).toBe(false)
-      expect(unifiedInspector.sections).toBe(5)
+      // The table and four inspector sections are visible together without tabs.
+      const unifiedInspector = await cdp.eval<{
+        hasTableTabs: boolean
+        hasBottomTabs: boolean
+        hasOverview: boolean
+        sections: number
+      }>(`({
+        hasTableTabs: Boolean(document.querySelector('[data-tst="tab_poker_table"], [data-tst="tab_poker_table_tile"]')),
+        hasBottomTabs: Boolean(document.querySelector('[data-tst="study-right-inspector"] [data-tst^="tab_"]')),
+        hasOverview: Boolean(document.querySelector('[data-tst="study-section-overview"]')),
+        sections: [
+          'study-section-hands',
+          'study-section-filters',
+          'study-section-summary',
+          'study-section-blockers',
+        ].filter((t) => Boolean(document.querySelector('[data-tst="' + t + '"]'))).length,
+      })`)
+      expect(unifiedInspector).toEqual({ hasTableTabs: false, hasBottomTabs: false, hasOverview: false, sections: 4 })
       await cdp.clickSelector('[data-tst="gmf_selector_opener"]')
       expect(
         await cdp.eval<boolean>(

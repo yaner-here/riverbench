@@ -3499,10 +3499,10 @@ export const StudyPage = clientEntry(
                 />
               </div>
 
-              {/* Unified Bottom Inspector: Two-Column Layout (Left: Hands + Filters + Overview, Right: Summary + Blockers) */}
+              {/* Bottom Inspector */}
               <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
                 <div class="rw-inspector-grid">
-                  {/* Left Column: Hands (Exact Combos) + Filters + Overview */}
+                  {/* Left Column: Hands + Filters */}
                   <div class="rw-inspector-col">
                     {/* Section 1: Hands (Exact Combos) */}
                     <div class="flex flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
@@ -3641,36 +3641,6 @@ export const StudyPage = clientEntry(
                             </button>
                           ))}
                         </div>
-                      </div>
-                    </div>
-
-                    {/* Overview: Action Frequency Cards */}
-                    <div class="flex flex-col gap-2 text-[12px] pt-3 border-t border-white/10" data-tst="study-section-overview">
-                      <div class="text-[11px] font-semibold text-text-primary">总览</div>
-                      <div class="grid grid-cols-2 gap-1.5">
-                        {currentStreetStatus.closed ? (
-                          <div class="rw-surface-2 p-2.5 col-span-2 text-center text-[11px] text-primary-main font-semibold">
-                            {currentStreetStatus.needsNextStreetCard
-                              ? currentStreetStatus.nextStreet === 'flop'
-                                ? '翻前行动已结束 · 等待发出翻牌'
-                                : currentStreetStatus.nextStreet === 'turn'
-                                  ? '翻牌圈行动已结束 · 等待发出转牌'
-                                  : '转牌圈行动已结束 · 等待发出河牌'
-                              : currentStreetStatus.reason === 'fold'
-                                ? '本手已弃牌结束'
-                                : '河牌圈行动已结束 · 摊牌结算'}
-                          </div>
-                        ) : (
-                          spot.actions.map((a) => (
-                            <div key={a.code} class="rw-surface-2 p-2 text-center">
-                              <div class="text-[10px] text-text-secondary truncate">{a.label}</div>
-                              <strong class="text-[14px] tabular-nums" style={{ color: colorByCode[a.code] }}>
-                                {(a.totalFreq * 100).toFixed(1)}%
-                              </strong>
-                              <div class="text-[10px] text-text-secondary tabular-nums">{a.combosCount} 组合</div>
-                            </div>
-                          ))
-                        )}
                       </div>
                     </div>
                   </div>

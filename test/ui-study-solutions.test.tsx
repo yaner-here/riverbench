@@ -43,7 +43,6 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
           'data-tst="study-section-hands"',
           'data-tst="study-section-summary"',
           'data-tst="study-section-filters"',
-          'data-tst="study-section-overview"',
           'data-tst="study-section-blockers"',
           'data-tst="study-poker-table"',
         ],
