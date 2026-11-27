@@ -168,8 +168,8 @@ test(
     try {
       app = await start(join(tmp, 'research.sqlite'))
       for (const denied of [
-        '/assets/app/data/solver-tree.js',
-        '/assets/app/data/river-tree.js',
+        '/assets/app/data/reference/river.js',
+        '/assets/app/data/reference/river-model.js',
       ]) {
         expect((await fetch(app.url + denied)).status).toBe(404)
       }
@@ -269,8 +269,8 @@ test(
       expect((await post(cfg))[1].cacheHit).toBe(true)
       expect((await post({ ...cfg, board: 'As As 7c 4h' }))[0]).toBe(400)
       for (const denied of [
-        '/assets/app/data/solver-turn.js',
-        '/assets/app/data/turn-posterior.js',
+        '/assets/app/data/reference/turn.js',
+        '/assets/app/data/reference/turn-posterior.js',
       ]) {
         expect((await fetch(app.url + denied)).status).toBe(404)
       }
@@ -385,8 +385,8 @@ test(
         '/assets/app/actions/api/controller.ts',
         '/assets/app/actions/controller.tsx',
         '/assets/app/router.ts',
-        '/assets/app/data/solver-tree.js',
-        '/assets/app/data/solver-flop.js',
+        '/assets/app/data/reference/river.js',
+        '/assets/app/data/reference/flop.js',
         '/assets/app/data/solve-cache.ts',
         '/index.html',
         '/study/not-a-section',

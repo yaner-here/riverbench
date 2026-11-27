@@ -9,14 +9,15 @@
      - `sample`：确定性多线程外部采样 MCCFR（支持 $S_4$ 花色同构归并 `--canonical` 与多街手牌/牌面分桶 `--buckets`）。
    - 配套 `native/gto/tools/` 离线批处理、公共状态回放校验（`replay`）、跨街贝叶斯后验投影（`posterior.ts`）及打包工具（`pack-library.ts`、`solve-19-scenarios.ts`），产出 `exports/gto-results/` 并由 `scripts/build-gto-db.ts` 校验 SHA-256 后写入只读 `data/gto-library.sqlite`。
 
-2. **浏览器端实时 Web Worker CFR+ 引擎（`app/data/public/browser-cfr.ts`）**
-   - 运行在 `'self'` 同源 Web Worker（`cfr-worker.ts`）中的时间分片双人扩展式 CFR+ 求解器，支持进度回调、中止信号、根节点手牌频率锁定（Nodelocking）、多人底池权益折算与阻断牌效应计算。
-   - 支撑前端 **Study**（自定义 AI / 节点锁 / 未命中回退）、**Practice**（Trainer 实时出题与 Range Builder 评分）及 **Analyze**（导入牌谱逐手实时 CFR 复盘评分），服务端零动态算力开销。
+2. **浏览器 Web Worker（`app/data/public/browser-cfr.ts`）**
+   - `cfr-worker.ts` 加载 `native/gto` 编译的 `river-gto.wasm`，分片执行 CFR+ 或 compact DCFR，支持进度、中止、根节点锁和阻断牌统计。
+   - Study、Practice 和 Analyze 共用这份二进制。Study 提供极速单街与双人转河精确模式。宽范围在浏览器侧会抽样代表组合，精确模式对所纳入组合枚举合法河牌和后续下注。
 
-3. **小规模无抽象精确 JS 参考求解器（`app/data/`）**
-   - `solver-tree.js`（配合 `river-tree.js`、`omaha-river.js`）：通用双人多尺寸/多加注河牌精确 CFR，支持组合级节点锁及 PLO4 / PLO5 限底池离线河牌求解（`bun scripts/solve-offline-river.ts`）。
-   - `solver-turn.js`（配合 `public-cfr.js`、`turn-tree.js`、`turn-posterior.js`）：转河两街联合精确公共树 CFR（真实 44 张河牌机会节点、配对阻断权重与跨街联合后验）。
-   - `solver-flop.js`（配合 `flop-tree.js`、`flop-chance.js`）：窄范围（每方 ≤16 明确组合）翻转河三街联合精确公共树 CFR 原型，用于纯策略枚举对拍与本地基准测试。
+3. **Bun 精确求解适配器（`app/data/reference/`）**
+   - 双人河牌 API 和离线任务通过同一 WASM 二进制求解 NLHE、PLO4 和 PLO5。离线输出归档原始结果、WASM 和适配器的 SHA-256，以便复查 NashConv。
+   - 转河与窄范围翻转河同样在 WASM 执行精确 CFR。适配器构造现有 API 的下注树、发牌概率和后验数据，保留既有节点 ID、输入限制及响应格式。
+
+使用 `bun run wasm:build` 重新生成 `app/data/public/river-gto.wasm`。常规启动使用仓库内的产物。
 
 ## 本地基准测试
 

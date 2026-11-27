@@ -1,6 +1,6 @@
-import { solveFlop } from '../app/data/solver-flop.js'
-import { solveTree } from '../app/data/solver-tree.js'
-import { solveTurn } from '../app/data/solver-turn.js'
+import { solveFlop } from '../app/data/reference/flop.js'
+import { solveTree } from '../app/data/reference/river.js'
+import { solveTurn } from '../app/data/reference/turn.js'
 
 const weighted = { oop: 'AsAh:0.35 3s3h', ip: 'KsKh QsQh:0.65', pot: 10, stack: 25 }
 const fixtures = {

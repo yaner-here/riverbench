@@ -1,4 +1,4 @@
-import {cards,cardText,parseRange} from './public/poker.js';
+import {cards,cardText,parseRange} from '../public/poker.js';
 
 const compatible=(a,b)=>a.a!==b.a&&a.a!==b.b&&a.b!==b.a&&a.b!==b.b;
 const combo=h=>cardText(h.a)+cardText(h.b);

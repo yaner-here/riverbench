@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test'
 
-import { scoreOmahaRiver } from '../app/data/omaha-river.js'
+import { scoreOmahaRiver } from './fixtures/score-omaha.js'
 import { cards, score } from '../app/data/public/poker.js'
 import {
   Arena,
@@ -11,8 +11,8 @@ import {
   getGtoWasmSync,
   rankHandWasm,
 } from '../app/data/public/wasm-solver.ts'
-import { solveOmahaRiver, solveTree } from '../app/data/solver-tree.js'
-import { solveTurn } from '../app/data/solver-turn.js'
+import { solveOmahaRiver, solveTree } from '../app/data/reference/river.js'
+import { solveTurn } from '../app/data/reference/turn.js'
 
 describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
   test('rankHandWasm matches NLHE, PLO4, and PLO5 exact hand evaluation ordering', () => {

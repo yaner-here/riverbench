@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, constants, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-import { solveOmahaRiver, solveTree } from '../app/data/solver-tree.js'
+import { solveOmahaRiver, solveTree } from '../app/data/reference/river.js'
 
 const usage = 'Usage: bun scripts/solve-offline-river.ts <input.json> <new-output-directory>'
 const offlineWorkLimit = 1_500_000_000
@@ -48,7 +48,7 @@ function run(inputPath: string, outputDir: string): number {
   writeFileSync(archivedInput, input, { flag: 'wx' })
 
   const enginePaths = [
-    'solver-tree.js', 'river-tree.js', 'omaha-river.js',
+    'reference/river.js', 'reference/river-model.js', 'reference/omaha-range.js',
     'public/poker.js', 'public/wasm-solver.ts', 'public/river-gto.wasm',
   ]
   const solverFiles = Object.fromEntries(enginePaths.map((path) => {

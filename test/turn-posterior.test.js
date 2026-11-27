@@ -1,6 +1,6 @@
 import {test,expect} from 'bun:test';
-import {turnPosterior} from '../app/data/turn-posterior.js';
-import {solveTurn} from '../app/data/solver-turn.js';
+import {turnPosterior} from '../app/data/reference/turn-posterior.js';
+import {solveTurn} from '../app/data/reference/turn.js';
 
 const leaf=id=>({id,kind:'terminal',actor:null,actions:[],hands:[]});
 const fixture={

@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {solveTurn} from '../app/data/solver-turn.js';
+import {solveTurn} from '../app/data/reference/turn.js';
 import {cards,cardText,parseRange,score,deck,equity} from '../app/data/public/poker.js';
 const cfg={board:'2s 7h Jd Qc',pot:18,stack:40,oop:'AsKd:0.35 9s8s',ip:'AcKh 9dTd:0.55',turnBets:[],riverBets:[8],iterations:700};
 const combo=x=>cardText(x.a)+cardText(x.b);

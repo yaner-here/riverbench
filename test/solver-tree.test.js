@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {solveTree} from '../app/data/solver-tree.js';
+import {solveTree} from '../app/data/reference/river.js';
 import {cards,parseRange,score,cardText} from '../app/data/public/poker.js';
 
 const cfg={board:'As Kd 7c 4h 2s',pot:20,stack:35,betSizes:[8,15],raiseSizes:[24,35],maxRaises:1,oop:'AhKh:0.4 QsJs',ip:'AdKc 4s4d:0.3',iterations:1800};

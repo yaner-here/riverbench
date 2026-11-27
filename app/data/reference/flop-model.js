@@ -1,8 +1,8 @@
 // Public topology only, not a strategy solution. As with buildTurnTree,
 // private-card blockers and chance probabilities belong to the solver.
-import {cardText} from './public/poker.js';
+import {cardText} from '../public/poker.js';
 import {normalizeFlopRunout} from './flop-chance.js';
-import {buildRiverTree} from './river-tree.js';
+import {buildRiverTree} from './river-model.js';
 
 const STREETS=['flop','turn','river'];
 const DEFAULT_MAX_NODES=32768, EXPANDED_MAX_NODES=65536, MAX_SIZES=16, MAX_BB=100000;

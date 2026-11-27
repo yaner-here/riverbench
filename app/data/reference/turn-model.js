@@ -1,7 +1,7 @@
 // Two-street public topology for equal-stack heads-up Hold'em.
 // Private-card blockers are applied by the CFR engine, not the public tree.
-import {cardText,deck} from './public/poker.js';
-import {buildRiverTree} from './river-tree.js';
+import {cardText,deck} from '../public/poker.js';
+import {buildRiverTree} from './river-model.js';
 
 const MAX_NODES=4096, MAX_SIZES=16;
 const validCard=c=>Number.isInteger(c)&&c>=0&&c<deck.length;

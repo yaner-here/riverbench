@@ -1,9 +1,9 @@
-import {cards,cardText,handClass,parseRange,score} from './public/poker.js';
+import {cards,cardText,handClass,parseRange,score} from '../public/poker.js';
 import {normalizeFlopRunout,prepareFlopChance} from './flop-chance.js';
-import {buildFlopTree} from './flop-tree.js';
-import {fillCfrNodes,runPublicCfr} from './public-cfr.js';
+import {buildFlopTree} from './flop-model.js';
+import {indexPublicTree,solvePublicTreeWithWasm} from './public-tree-wasm.js';
 
-export const version='flop-turn-river-joint-cfr-1';
+export const version='flop-turn-river-joint-cfr-wasm-1';
 const MAX_COMBOS=16,MAX_WORK=35e6,MAX_PAIR_NODES=400000,MAX_HAND_ACTIONS=250000;
 const compatible=(a,b)=>a.a!==b.a&&a.a!==b.b&&a.b!==b.a&&a.b!==b.b;
 const explicit=/^(?:(?:[2-9tjqka]|10)[shdc♠♥♦♣]){2}(?::[^:]+)?$/i;
@@ -70,13 +70,13 @@ export function solveFlop(raw,{runoutDeck,expandedTree=false}={}){
   if(!normalization)throw Error('双方范围没有可同时发出的底牌。');
   for(let m=0;m<ww.length;m++)ww[m]/=normalization;
 
-  const {nodes,root}=fillCfrNodes(tree,ranges);
+  const {nodes,root}=indexPublicTree(tree,ranges);
   for(const n of nodes)if(n.street==='river')n.runoutIndex=ix[n.turn]*S+ix[n.river];
   const qProb=(m,n,k)=>n.street==='flop'?weights[m].turnProbability(n.actions[k].card):weights[m].riverProbability(n.turn,n.actions[k].card);
   const pot=raw.pot;
   const terminal=(n,m)=>n.terminal==='fold'?(n.winner===0?1:-1)*(pot/2+n.invested[1-n.winner]):
     delta[m*S*S+n.runoutIndex]*(pot/2+n.invested[0]);
-  const {nashConv,oopValue}=runPublicCfr({nodes,root,na,nb,ww,iterations,qProb,terminal});
+  const {nashConv,oopValue}=solvePublicTreeWithWasm({nodes,root,rangeSizes:[A.length,B.length],na,nb,ww,iterations,qProb,terminal});
   const out=nodes.map(n=>{
     const {id,actor,kind,street,invested,pot,stack,reach}=n;
     const common={id,actor,kind,street,board:n.board.map(cardText),invested,pot,stack,reach};

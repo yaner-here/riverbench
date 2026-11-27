@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { solveTree } from '../app/data/solver-tree.js'
+import { solveTree } from '../app/data/reference/river.js'
 
 const cli = join(import.meta.dir, '../scripts/solve-offline-river.ts')
 const job = {
@@ -47,7 +47,7 @@ test('a passing run keeps byte-identical inputs, raw weighted solver data and en
   expect(raw.cfg.oop).toBe(job.model.oop)
   expect(raw.nodes[0].hands[0].frequencies).toEqual([1])
   const engineFiles = [
-    'solver-tree.js', 'river-tree.js', 'omaha-river.js',
+    'reference/river.js', 'reference/river-model.js', 'reference/omaha-range.js',
     'public/poker.js', 'public/wasm-solver.ts', 'public/river-gto.wasm',
   ]
   expect(Object.keys(report.solverFiles).sort()).toEqual(engineFiles.sort())
@@ -119,7 +119,7 @@ test('the CLI preserves the Omaha variant, Pot-Limit settings and engine source'
   expect(run(input, output).exitCode).toBe(0)
   const report = JSON.parse(readFileSync(join(output, 'report.json'), 'utf8'))
   expect(report).toMatchObject({ game: 'heads-up-pot-limit-plo5-river-zero-rake', solver: 'omaha-river-tree-wasm-1', passed: true })
-  expect(report.solverFiles['omaha-river.js']).toBe(digest(readFileSync(join(output, 'engine/omaha-river.js'))))
+  expect(report.solverFiles['reference/omaha-range.js']).toBe(digest(readFileSync(join(output, 'engine/reference/omaha-range.js'))))
   const raw = JSON.parse(readFileSync(join(output, 'raw-solve.json'), 'utf8'))
   expect(raw).toMatchObject({ variant: 'plo5', cfg: { minBet: 1 }, nashConv: 0 })
 }))

@@ -1,7 +1,7 @@
 import {test,expect} from 'bun:test';
 import {cards} from '../app/data/public/poker.js';
-import {buildFlopTree} from '../app/data/flop-tree.js';
-import {flopCheckdownEquity,prepareFlopChance} from '../app/data/flop-chance.js';
+import {buildFlopTree} from '../app/data/reference/flop-model.js';
+import {flopCheckdownEquity,prepareFlopChance} from '../app/data/reference/flop-chance.js';
 
 const board=cards('2c 7d Jc'),oop=cards('As Ah'),ip=cards('Ks Kh');
 test('real public topology gives exact 45 × 44 ordered pair-conditioned runouts with unit mass',()=>{

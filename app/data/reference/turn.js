@@ -1,8 +1,8 @@
-import {cards,parseRange,score,cardText,handClass} from './public/poker.js';
-import {buildTurnTree} from './turn-tree.js';
-import {fillCfrNodes,runPublicCfr} from './public-cfr.js';
+import {cards,parseRange,score,cardText,handClass} from '../public/poker.js';
+import {buildTurnTree} from './turn-model.js';
+import {indexPublicTree,solvePublicTreeWithWasm} from './public-tree-wasm.js';
 
-export const version='turn-river-joint-cfr-2';
+export const version='turn-river-joint-cfr-wasm-1';
 const LIMIT=70e6;
 const MAX_ROWS=160000;
 const compatible=(a,b)=>a.a!==b.a&&a.a!==b.b&&a.b!==b.a&&a.b!==b.b;
@@ -51,7 +51,7 @@ export function solveTurn(raw,{riverDeck}={}){
   if(!normalizer)throw Error('双方范围没有可同时发出的底牌。');
   for(let m=0;m<ww.length;m++)ww[m]/=normalizer;
   const M=ww.length, privateDelta=Int8Array.from(ds);
-  const {nodes,root}=fillCfrNodes(tree,ranges);
+  const {nodes,root}=indexPublicTree(tree,ranges);
   for(const n of nodes)n.ri=Number.isInteger(n.river)?riverIndices[n.river]:-1;
   const qProb=(m,n,k)=>privateDelta[m*S+riverIndices[n.actions[k].card]]===2?0:chanceDenom[m];
   const terminal=(n,m)=>{
@@ -73,7 +73,8 @@ export function solveTurn(raw,{riverDeck}={}){
     eq[0][S*nA+i]+=w*(1+avg)/2;eqW[0][S*nA+i]+=w;
     eq[1][S*nB+j]+=w*(1-avg)/2;eqW[1][S*nB+j]+=w;
   }
-  const {nashConv,oopValue}=runPublicCfr({nodes,root,na,nb,ww,iterations,qProb,terminal,observePair});
+  for (let m=0;m<M;m++)observePair(na[m],nb[m],m,ww[m]);
+  const {nashConv,oopValue}=solvePublicTreeWithWasm({nodes,root,rangeSizes:[nA,nB],na,nb,ww,iterations,qProb,terminal});
   const out=nodes.map(n=>{
     const {id,actor,kind,street,invested,pot,stack,reach}=n, river=n.ri===-1?undefined:cardText(n.river);
     const common={id,actor,kind,street,invested,pot,stack,river,reach};

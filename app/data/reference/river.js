@@ -1,7 +1,7 @@
-import {cards,parseRange,cardText,handClass} from './public/poker.js';
-import {Arena,getGtoWasmSync,rankHandWasm,readLastWasmError} from './public/wasm-solver.ts';
-import {buildRiverTree} from './river-tree.js';
-import {parseOmahaRange} from './omaha-river.js';
+import {cards,parseRange,cardText,handClass} from '../public/poker.js';
+import {Arena,getGtoWasmSync,rankHandWasm,readLastWasmError} from '../public/wasm-solver.ts';
+import {buildRiverTree} from './river-model.js';
+import {parseOmahaRange} from './omaha-range.js';
 
 export const version='river-tree-wasm-1';
 const omahaVersion='omaha-river-tree-wasm-1';

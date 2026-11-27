@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test'
 
-import { scoreOmahaRiver } from '../app/data/omaha-river.js'
+import { scoreOmahaRiver } from './fixtures/score-omaha.js'
 import { cards, score } from '../app/data/public/poker.js'
-import { solveOmahaRiver } from '../app/data/solver-tree.js'
+import { solveOmahaRiver } from '../app/data/reference/river.js'
 
 const model = {
   board: 'As Ks Qs Js Ts', oop: '2c3d4h5c', ip: 'AhAdKhKd',

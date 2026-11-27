@@ -1,6 +1,6 @@
 // Pair-conditioned public cards for a heads-up flop-root game. No betting
 // policy is assumed; a future CFR engine can use the same conditional weights.
-import {deck,score} from './public/poker.js';
+import {deck,score} from '../public/poker.js';
 
 const validCard=c=>Number.isInteger(c)&&c>=0&&c<deck.length;
 const validCards=(list,min,max)=>Array.isArray(list)&&list.length>=min&&list.length<=max&&
