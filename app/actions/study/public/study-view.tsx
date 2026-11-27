@@ -194,6 +194,7 @@ export const StudyPage = clientEntry(
       locks: [],
     }
     let betSizesText = '33, 75, 125'
+    let inlineLockDraft: { spot: SpotSolutionModel; hand: string; probs: Record<string, number> } | undefined
     let lockEditHand = 'AKs'
     let lockEditProbs: Record<string, number> = {}
 
@@ -378,12 +379,14 @@ export const StudyPage = clientEntry(
         displayStackBb?: number
         potType?: string
         cacheKeyToSave?: string
+        customActions?: BrowserSolveRequest['customActions']
       },
     ) => {
       cancelActiveCfr()
       const seq = ++requestSeq
       const ctrl = new AbortController()
       cfrAbortController = ctrl
+      loadingSpot = false
       solvingCfr = true
       solveProgress = 8
       const req: CustomSolveDraft = {
@@ -410,6 +413,7 @@ export const StudyPage = clientEntry(
           iterations: req.iterations,
           precisionMode: activeTab === 'custom' ? req.precisionMode : undefined,
           locks: req.locks,
+          customActions: meta?.customActions,
         },
         (pct) => {
           if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
@@ -1492,58 +1496,74 @@ export const StudyPage = clientEntry(
       void loadSpotSolution()
     }
 
-    const openNodelockEditor = (hand: string) => {
-      const isPlo = currentSection() === 'plo'
-      const activeSpot = isPlo ? ploSpot : spot
-      if (!activeSpot) return
+    const getLockPercentages = (activeSpot: SpotSolutionModel, hand: string, locks: NodelockEntry[]) => {
+      const cell = activeSpot.ploBuckets?.[hand] ?? activeSpot.matrix[hand]
+      const probs = locks.find((lock) => lock.hand === hand)?.probs ?? cell?.probs
+      return Object.fromEntries(activeSpot.actions.map((action) => [action.code, Math.round((probs?.[action.code] ?? 0) * 100)]))
+    }
+
+    const openPloNodelockEditor = (hand: string) => {
+      if (!ploSpot) return
       lockEditHand = hand
-      if (!isPlo && activeTab !== 'custom' && customDraft.locks.length === 0) {
-        const derivedFacing = deriveFacingBetFromSpot(spot)
-        customDraft = {
-          ...customDraft,
-          board: spot.board || customDraft.board,
-          pot: spot.potBb || customDraft.pot,
-          stack: spot.stackBb || Number(depth) || customDraft.stack,
-          actor: spot.actorPos === 'BTN' || spot.actorPos === 'CO' || spot.actorPos === 'IP' ? 'IP' : 'OOP',
-          facingBetBb: derivedFacing,
-        }
-      }
-      const cell = isPlo ? activeSpot.ploBuckets?.[hand] : activeSpot.matrix[hand]
-      const init: Record<string, number> = {}
-      const existing = (isPlo ? ploLocks : customDraft.locks).find((l) => l.hand === hand)
-      for (const a of activeSpot.actions) {
-        const val = existing ? (existing.probs[a.code] ?? 0) : (cell?.probs[a.code] ?? 0)
-        init[a.code] = Math.round(val * 100)
-      }
-      lockEditProbs = init
+      lockEditProbs = getLockPercentages(ploSpot, hand, ploLocks)
       nodelockOpen = true
       nodelockDialog?.showModal()
       void handle.update()
     }
 
-    const applyNodelock = async () => {
+    const runHoldemLockSolve = (locks: NodelockEntry[], reason: string) => {
+      const meta = { reason, customActions: spot.actions }
+      if (activeTab === 'custom') return runCfrForSpot({ locks, board: spot.board }, meta)
+
+      const facingBetBb = deriveFacingBetFromSpot(spot)
+      const actor = spot.actorPos === 'BTN' || spot.actorPos === 'CO' || spot.actorPos === 'IP' ? 'IP' : 'OOP'
+      const combos = spot.combos.filter((combo) => combo.weight > 0)
+      const handsWithCombos = new Set(combos.map((combo) => combo.hand))
+      // Some packed nodes only include combo details for a subset of their matrix.
+      const range = [
+        ...combos.map((combo) => `${combo.combo}:${Math.min(1, combo.weight)}`),
+        ...Object.values(spot.matrix)
+          .filter((cell) => cell.combos > 0 && !handsWithCombos.has(cell.hand))
+          .map((cell) => `${cell.hand}:${Math.min(1, cell.reach || 1)}`),
+      ].join(',')
+      return runCfrForSpot({
+        locks,
+        board: spot.board,
+        pot: Math.max(0.5, spot.potBb - facingBetBb),
+        stack: spot.stackBb || Number(depth) || customDraft.stack,
+        facingBetBb,
+        actor,
+        ...(actor === 'OOP' ? { oopRange: range || customDraft.oopRange } : { ipRange: range || customDraft.ipRange }),
+      }, {
+        ...meta,
+        actorPos: spot.actorPos,
+        villainPos: spot.villainPos,
+        displayPotBb: spot.potBb,
+        potType: spot.potType,
+      })
+    }
+
+    const applyNodelock = async (hand: string, percentages: Record<string, number>) => {
       const isPlo = currentSection() === 'plo'
-      const activeSpot = isPlo ? ploSpot : spot
-      if (!activeSpot) return
-      const actions = activeSpot.actions
-      const sum = actions.reduce((total, action) => total + Math.max(0, lockEditProbs[action.code] ?? 0), 0)
+      const actions = (isPlo ? ploSpot : spot)?.actions
+      if (!actions?.length) return
+      const sum = actions.reduce((total, action) => total + Math.max(0, percentages[action.code] ?? 0), 0)
       const norm: Record<string, number> = {}
-      for (const a of actions) {
-        norm[a.code] = sum > 0 ? Number((Math.max(0, lockEditProbs[a.code] ?? 0) / sum).toFixed(4)) : 1 / actions.length
+      for (const action of actions) {
+        const value = Math.max(0, percentages[action.code] ?? 0)
+        norm[action.code] = sum > 0 ? Number((value / sum).toFixed(4)) : 1 / actions.length
       }
       const nextLocks: NodelockEntry[] = [
-        ...(isPlo ? ploLocks : customDraft.locks).filter((l) => l.hand !== lockEditHand),
-        { hand: lockEditHand, probs: norm },
+        ...(isPlo ? ploLocks : customDraft.locks).filter((lock) => lock.hand !== hand),
+        { hand, probs: norm },
       ]
-      closeTopLayerDialog(nodelockDialog)
       if (isPlo) {
+        closeTopLayerDialog(nodelockDialog)
         await loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId, nextLocks)
       } else {
+        inlineLockDraft = undefined
         customDraft = { ...customDraft, locks: nextLocks }
-        await runCfrForSpot(
-          { locks: nextLocks, board: board || customDraft.board },
-          { reason: `已锁定 ${lockEditHand} 策略并触发浏览器 Web Worker CFR 重新平衡…` },
-        )
+        await runHoldemLockSolve(nextLocks, `已锁定 ${hand} 策略并触发浏览器 Web Worker CFR 重新平衡…`)
       }
     }
 
@@ -1557,7 +1577,8 @@ export const StudyPage = clientEntry(
       if (nextLocks.length === 0 && activeTab !== 'custom') {
         await loadSpotSolution()
       } else {
-        await runCfrForSpot({ locks: nextLocks }, { reason: `已移除 ${hand} 节点锁并重算平衡…` })
+        inlineLockDraft = undefined
+        await runHoldemLockSolve(nextLocks, `已移除 ${hand} 节点锁并重算平衡…`)
       }
     }
 
@@ -1816,8 +1837,40 @@ export const StudyPage = clientEntry(
       </dialog>
     )
 
-    const renderNodelockDialog = (actions: SpotSolutionModel['actions']) => {
+    const renderLockSliders = (
+      actions: SpotSolutionModel['actions'],
+      percentages: Record<string, number>,
+      updatePercentage: (code: string, value: number) => void,
+    ) => {
       const colors = actionColorMap(actions)
+      return (
+        <div class="flex flex-col gap-2">
+          {actions.map((a) => {
+            const pct = percentages[a.code] ?? 0
+            return (
+              <label key={a.code} class="flex min-w-0 items-center gap-2 text-[12px]">
+                <span class="min-w-0 basis-1/3 break-words font-semibold" style={{ color: colors[a.code] }}>{a.label}</span>
+                <input
+                  type="range"
+                  data-tst={`study-lock-frequency-${a.code}`}
+                  min="0"
+                  max="100"
+                  value={String(pct)}
+                  class="min-w-0 flex-1"
+                  mix={on('input', (e) => {
+                    updatePercentage(a.code, Number(e.currentTarget.value) || 0)
+                    void handle.update()
+                  })}
+                />
+                <span class="w-9 shrink-0 text-right tabular-nums">{pct}%</span>
+              </label>
+            )
+          })}
+        </div>
+      )
+    }
+
+    const renderNodelockDialog = (actions: SpotSolutionModel['actions']) => {
       return (
         <dialog
           class="rw-dialog"
@@ -1851,34 +1904,12 @@ export const StudyPage = clientEntry(
               <p class="text-[12px] text-text-secondary">
                 自定义 {lockEditHand} 的动作频率，提交后将在浏览器 Web Worker CFR 中实时重新求解其余手牌平衡！
               </p>
-              <div class="flex flex-col gap-2">
-                {actions.map((a) => {
-                  const pct = lockEditProbs[a.code] ?? 0
-                  return (
-                    <label key={a.code} class="flex items-center justify-between gap-3 text-[12px]">
-                      <span class="font-semibold min-w-[90px]" style={{ color: colors[a.code] }}>{a.label}</span>
-                      <input
-                        type="range"
-                        data-tst={`study-lock-frequency-${a.code}`}
-                        min="0"
-                        max="100"
-                        value={String(pct)}
-                        class="flex-1"
-                        mix={on('input', (e) => {
-                          lockEditProbs = { ...lockEditProbs, [a.code]: Number(e.currentTarget.value) || 0 }
-                          void handle.update()
-                        })}
-                      />
-                      <span class="w-12 text-right tabular-nums">{pct}%</span>
-                    </label>
-                  )
-                })}
-              </div>
+              {renderLockSliders(actions, lockEditProbs, (code, value) => { lockEditProbs = { ...lockEditProbs, [code]: value } })}
               <div class="flex justify-end gap-2 pt-2">
                 <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => closeTopLayerDialog(nodelockDialog))}>
                   取消
                 </button>
-                <button type="button" class="rw-btn rw-btn-md rw-btn-primary" data-tst="study-apply-nodelock" mix={on('click', () => void applyNodelock())}>
+                <button type="button" class="rw-btn rw-btn-md rw-btn-primary" data-tst="study-apply-nodelock" mix={on('click', () => void applyNodelock(lockEditHand, lockEditProbs))}>
                   锁定并 CFR 重算
                 </button>
               </div>
@@ -1906,7 +1937,7 @@ export const StudyPage = clientEntry(
                 void loadPloSpot(activePloMode, nextPresetId)
               }}
               onChooseRiverBoard={() => openBoardPicker()}
-              onEditLock={openNodelockEditor}
+              onEditLock={openPloNodelockEditor}
               onRemoveLock={(hand) => void removeNodelock(hand)}
             />
             {renderBoardPicker(true)}
@@ -1995,7 +2026,12 @@ export const StudyPage = clientEntry(
       const selectedHand = chosenHand
       const chosenCell = selectedHand === null ? undefined : spot.matrix[selectedHand]
       const highlightedAction = spot.actions.find((action) => action.code === highlightActionCode)
-      const isCellLocked = customDraft.locks.some((l) => l.hand === selectedHand)
+      const isCellLocked = customDraft.locks.some((lock) => lock.hand === selectedHand)
+      if (inlineLockDraft && (inlineLockDraft.spot !== spot || inlineLockDraft.hand !== selectedHand)) inlineLockDraft = undefined
+      const lockPercentages = selectedHand === null ? {} : inlineLockDraft?.probs ?? getLockPercentages(spot, selectedHand, customDraft.locks)
+      const lockTotal = Object.values(lockPercentages).reduce((sum, value) => sum + value, 0)
+      const lockBusy = loadingSpot || solvingCfr
+      const handInRange = (chosenCell?.combos ?? 0) > 0
       const showExactCombos = selectedHand !== null && showOnlyChosenCombos
 
       const showGmfBody = !initializedBrowser || gmfOpen
@@ -3178,6 +3214,7 @@ export const StudyPage = clientEntry(
                         const hand = btn?.dataset.hand
                         if (!hand) return
                         chosenHand = hand === chosenHand ? null : hand
+                        inlineLockDraft = undefined
                         void handle.update()
                       })}
                     >
@@ -3254,6 +3291,49 @@ export const StudyPage = clientEntry(
                             </button>
                           ))}
                         </div>
+                      </div>
+                      <div class="flex flex-col gap-2 text-[12px]" role="group" aria-label="节点锁定" data-tst="study-inline-nodelock">
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] font-semibold text-text-primary">
+                          <span>节点锁定</span>
+                          {selectedHand === null ? null : <span class="text-primary-main">{selectedHand}{isCellLocked ? ' · 已锁定' : ''}</span>}
+                        </div>
+                        {selectedHand === null ? (
+                          <p class="text-text-secondary">在矩阵中选择一手牌</p>
+                        ) : spot.actions.length === 0 ? (
+                          <p class="text-text-secondary">当前节点没有可锁定的动作</p>
+                        ) : (
+                          <fieldset class="flex min-w-0 flex-col gap-2 border-0 p-0" disabled={lockBusy || !handInRange} aria-label={`${selectedHand} 动作频率`}>
+                            {renderLockSliders(spot.actions, lockPercentages, (code, value) => {
+                              inlineLockDraft = { spot, hand: selectedHand, probs: { ...(inlineLockDraft?.probs ?? lockPercentages), [code]: value } }
+                            })}
+                            {handInRange ? (
+                              inlineLockDraft && lockTotal !== 100 ? (
+                                <p class="text-text-secondary">合计 {lockTotal}% · 应用时按比例归一化</p>
+                              ) : null
+                            ) : <p class="text-text-secondary">此手牌不在当前范围</p>}
+                            <div class="flex flex-wrap gap-1.5">
+                              <button type="button" class="rw-btn rw-btn-sm rw-btn-primary" data-tst="study-apply-nodelock" disabled={lockTotal === 0} mix={on('click', () => void applyNodelock(selectedHand, lockPercentages))}>
+                                锁定并重算
+                              </button>
+                              {inlineLockDraft ? (
+                                <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', () => {
+                                  inlineLockDraft = undefined
+                                  void handle.update()
+                                })}>
+                                  重置
+                                </button>
+                              ) : null}
+                              {isCellLocked ? (
+                                <button type="button" class="rw-btn rw-btn-sm rw-btn-secondary" data-tst="study-remove-nodelock" mix={on('click', () => {
+                                  inlineLockDraft = undefined
+                                  void removeNodelock(selectedHand)
+                                })}>
+                                  解锁
+                                </button>
+                              ) : null}
+                            </div>
+                          </fieldset>
+                        )}
                       </div>
                       <div class="rw-study-hand-filters flex flex-col gap-2 text-[12px]" data-tst="study-section-filters">
                         <div class="text-[11px] font-semibold text-text-primary">手牌筛选</div>
@@ -3463,29 +3543,6 @@ export const StudyPage = clientEntry(
                           </div>
                         ) : null}
                       </div>
-                      {selectedHand !== null ? (
-                        <div class="flex gap-1.5">
-                          <button
-                            type="button"
-                            class="rw-btn rw-btn-sm rw-btn-outline flex-1"
-                            data-tst="study-edit-nodelock"
-                            mix={on('click', () => openNodelockEditor(selectedHand))}
-                          >
-                            {isCellLocked ? `编辑锁定 ${selectedHand}` : `🔒 Nodelock ${selectedHand}`}
-                          </button>
-                          {isCellLocked ? (
-                            <button
-                              type="button"
-                              class="rw-btn rw-btn-sm rw-btn-secondary"
-                              mix={on('click', () => {
-                                void removeNodelock(selectedHand)
-                              })}
-                            >
-                              解锁
-                            </button>
-                          ) : null}
-                        </div>
-                      ) : null}
                     </div>
 
                     {/* Section 4: Blockers */}
@@ -4135,7 +4192,6 @@ export const StudyPage = clientEntry(
             ) : null}
           </dialog>
 
-          {renderNodelockDialog(spot.actions)}
         </section>
       )
     }

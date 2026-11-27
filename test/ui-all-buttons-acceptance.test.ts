@@ -1021,6 +1021,46 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(preflop['♠ 黑桃'].disabled).toBe(false)
   }, 20_000)
 
+  test('Study edits and applies nodelock frequencies beside the Hold’em matrix', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping Study inline lock check.')
+      return
+    }
+    await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/study/study`)
+    const panel = '[data-tst="study-inline-nodelock"]'
+    const sliders = `${panel} input[type="range"]`
+    const rangeValues = () => browser.eval<string[]>(`[...document.querySelectorAll('${sliders}')].map(input => input.value)`)
+    expect(await browser.eval(`Boolean(document.querySelector('.rw-study-matrix-controls ${panel}'))`)).toBe(true)
+    expect(await rangeValues()).toEqual([])
+    await browser.clickSelector('.rw-matrix-cell[data-hand="33"]')
+    const initialValues = await rangeValues()
+    expect(initialValues).toHaveLength(DEFAULT_OFFLINE_SPOT.actions.length)
+    expect(await browser.eval(`Boolean(document.querySelector('dialog[open]'))`)).toBe(false)
+    const edit = () => browser.eval(`(() => {
+      for (const input of document.querySelectorAll('${sliders}')) {
+        input.value = input.dataset.tst.endsWith('-B75') ? '100' : '0';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    })()`)
+    await edit()
+    expect(await rangeValues()).toEqual(['0', '0', '100'])
+    await browser.clickSelector('.rw-matrix-cell[data-hand="AKs"]')
+    await browser.clickSelector('.rw-matrix-cell[data-hand="33"]')
+    expect(await rangeValues()).toEqual(initialValues)
+    await edit()
+    await browser.clickSelector(`${panel} [data-tst="study-apply-nodelock"]`)
+    const frequency = `document.querySelector('[data-tst="matrix-action-frequency-B75"]')?.textContent`
+    const deadline = Date.now() + 8_000
+    while (Date.now() < deadline && await browser.eval(frequency) !== '100.0%') await sleep(40)
+    expect(await browser.eval(frequency)).toBe('100.0%')
+    expect(await browser.eval(`document.querySelector('.rw-matrix-cell[data-hand="33"]').textContent`)).toContain('🔒')
+    await browser.clickSelector(`${panel} [data-tst="study-remove-nodelock"]`)
+    await browser.waitForIdle()
+    expect(await rangeValues()).toEqual(initialValues)
+  }, 20_000)
+
   test('Study runs exact Hold’em turns and custom Omaha rivers in the browser', async () => {
     const browser = cdp
     if (!browser) {
@@ -1057,9 +1097,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const exactTurnComplete = `document.querySelector('[data-tst="study-solve-status"]')?.textContent.includes('转河 DCFR')`
     await waitFor(exactTurnComplete)
     await browser.clickSelector('.rw-matrix-cell[data-hand="77"]')
-    await browser.clickSelector('[data-tst="study-edit-nodelock"]')
+    expect(await browser.eval(`document.querySelector('[data-tst="study-inline-nodelock"] input[type="range"]').matches(':enabled')`)).toBe(true)
     await browser.clickSelector('[data-tst="study-apply-nodelock"]')
-    await waitFor(`(${exactTurnComplete}) && document.querySelector('[data-tst="study-edit-nodelock"]')?.textContent.includes('编辑锁定')`)
+    await waitFor(`(${exactTurnComplete}) && Boolean(document.querySelector('[data-tst="study-remove-nodelock"]'))`)
 
     for (const variant of ['plo4', 'plo5']) {
       await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=${variant}`)
