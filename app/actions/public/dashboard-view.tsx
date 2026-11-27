@@ -37,7 +37,7 @@ export const ALL_SHORTCUT_TILES: ReadonlyArray<ShortcutTile> = [
   { id: 'external_Deals', title: '工具箱', subTitle: 'Equity & ICM 计算工具', icon: 'deals', page: 'tools', badge: '新的' },
   // 9 Extra Optional Tiles (dashboard-settings-available:*)
   { id: 'StudySolLibSolutions', title: '翻后求解库', subTitle: '浏览预计算 Cash/MTT 解算库', icon: 'study', page: 'study', sub: 'strategy' },
-  { id: 'StudyReports', title: '聚合报告', subTitle: '研究全部 1,755 翻牌面频率', icon: 'reports', page: 'study', sub: 'reports' },
+  { id: 'StudyReports', title: '聚合报告', subTitle: '研究已解算翻牌面聚合频率', icon: 'reports', page: 'study', sub: 'reports' },
   { id: 'StudyPlansDashboard', title: '研究指南', subTitle: '查看策略矩阵与训练指南', icon: 'plans', page: 'study', sub: 'guide' },
   { id: 'PracticeHands', title: '对局', subTitle: '按位置与失误级别复盘单局与 Turn', icon: 'hands', page: 'practice', sub: 'hands' },
   { id: 'PracticeSessions', title: '对局集', subTitle: '回顾每次训练对局集与 EV 损失', icon: 'sessions', page: 'practice', sub: 'sessions' },
@@ -67,13 +67,110 @@ const DASHBOARD_TILES_STORAGE_KEY = 'rwb:dashboard-tiles'
 interface FeedArticle {
   title: string
   excerpt: string
-  kind: '视频' | '公告' | '文章'
+  kind: '指南' | '公告' | '文章'
   date: string
   img: string
-  page: number
+  href: string
 }
 
-const FEED_ARTICLES: FeedArticle[] = []
+const FEED_ARTICLES: FeedArticle[] = [
+  {
+    title: '原生 river-gto C++ 预计算均衡库已接入',
+    excerpt: '本地 SQLite 解算库支持 19 个 NLH / MTT / Spin & Go / HU / PLO4 & PLO5 场景，经过 SHA-256 校验与 Zstd 压缩打包。',
+    kind: '公告',
+    date: '本地版本更新',
+    img: '/svg/icon-study.svg',
+    href: routeHref('study', 'study'),
+  },
+  {
+    title: '浏览器双人博弈树 CFR+ 与节点锁定（Nodelocking）',
+    excerpt: '自定义求解与未命中预计算节点的开放局面均在浏览器 Web Worker 中运行真实双人扩展式 CFR+，并汇报实测 Best-Response 可剥削度。',
+    kind: '文章',
+    date: '求解器架构',
+    img: '/svg/icon-study.svg',
+    href: routeHref('study', 'custom'),
+  },
+  {
+    title: 'PLO4 与 PLO5 奥马哈双花色与阻断牌特征分析',
+    excerpt: '基于真实 C++ Pot-Limit 博弈树解算结果，按 AAKK、AAxx、Rundowns 与花色结构展示加注、跟注及牌面阻断牌效应。',
+    kind: '指南',
+    date: '奥马哈模块',
+    img: '/svg/icon-study.svg',
+    href: routeHref('study', 'plo'),
+  },
+  {
+    title: '奥马哈翻后底池限注加注尺度与坚果听牌权益实现',
+    excerpt: '对比 PLO4 与 PLO5 在连接牌面与同花听牌面上的 Pot 尺度进攻频率、过牌保护以及关键阻断牌偏移。',
+    kind: '文章',
+    date: '奥马哈进阶',
+    img: '/svg/icon-study.svg',
+    href: routeHref('study', 'plo'),
+  },
+  {
+    title: '翻牌面聚合报告：对比不同牌面结构的权益与下注频率',
+    excerpt: '按同花听牌、公对与连接性筛选已解算翻牌面，对比双方范围权益（EQ）、期望收益（EV）与持续下注分布。',
+    kind: '指南',
+    date: '学习工作台',
+    img: '/svg/icon-study.svg',
+    href: routeHref('study', 'reports'),
+  },
+  {
+    title: 'Straddle + Ante 与多盲注深筹码翻前对抗研究',
+    excerpt: '在策略浏览器中切换 6-Max Straddle+Ante 与 9-Max Ante 预计算场景，观察死钱增加后的开池与 3-Bet 防守阈值变化。',
+    kind: '文章',
+    date: '深筹码场景',
+    img: '/svg/icon-study.svg',
+    href: routeHref('study', 'study'),
+  },
+  {
+    title: '短码锦标赛与 Spin & Go 偷盲及再加注全下边界',
+    excerpt: '结合 20bb Spin & Go、25bb/40bb MTT 与 20bb HU SnG 预计算树，定位高前注与浅筹码下的高频加注与全下区间。',
+    kind: '文章',
+    date: '锦标赛策略',
+    img: '/svg/icon-study.svg',
+    href: routeHref('study', 'study'),
+  },
+  {
+    title: '实战训练器：按均衡策略采样对手行动与混合频率精确评分',
+    excerpt: 'GTO 训练器根据对手手牌组合的真实均衡概率采样过牌、下注与加注响应，并按动作期望值精确计算混合策略 EV 损失。',
+    kind: '指南',
+    date: '训练模块',
+    img: '/svg/icon-study.svg',
+    href: routeHref('practice', 'trainer'),
+  },
+  {
+    title: '自定义练习预设（Drills）与分底池类型训练统计',
+    excerpt: '创建针对特定位置、底池类型与街道的专属训练预设，并在练习统计面板中追踪长期 GTO 得分与失误分布。',
+    kind: '指南',
+    date: '训练追踪',
+    img: '/svg/icon-study.svg',
+    href: routeHref('practice', 'drills'),
+  },
+  {
+    title: '牌谱复盘与预计算 GTO 基准报告',
+    excerpt: '支持导入 PokerStars / GGPoker / WPT 手牌历史，在不窥探摊牌底牌的前提下通过浏览器 CFR+ 评估翻后决策并与均衡基准对照。',
+    kind: '公告',
+    date: '复盘分析',
+    img: '/svg/icon-study.svg',
+    href: routeHref('analyze', 'reports'),
+  },
+  {
+    title: '手牌实录逐街回放与 All-in EV 净胜曲线对账',
+    excerpt: '逐街回放历史牌谱底池演进，自动核算翻前/翻牌/转牌全下权益调整后的真实 All-in EV 与摊牌/非摊牌盈亏。',
+    kind: '指南',
+    date: '牌谱复盘',
+    img: '/svg/icon-study.svg',
+    href: routeHref('analyze', 'hands'),
+  },
+  {
+    title: '范围构建器与 Equity / Malmuth-Harville ICM 工具箱',
+    excerpt: '通过手牌网格默写训练记忆各位置翻前与翻后范围，并随时使用独立工具计算底池赔率、范围权益与锦标赛 ICM 泡沫压力。',
+    kind: '指南',
+    date: '数学工具',
+    img: '/svg/icon-study.svg',
+    href: routeHref('tools'),
+  },
+]
 
 interface PracticeTelemetry {
   hydrated: boolean
@@ -110,7 +207,7 @@ function normalizeSelectedTileIds(raw: unknown): string[] {
 export const DashboardView = clientEntry(
   import.meta.url,
   function DashboardView(handle: Handle) {
-    let feedFilter: '所有' | '视频' | '公告' | '文章' = '所有'
+    let feedFilter: '所有' | '指南' | '公告' | '文章' = '所有'
     let feedPage = 1
     let locale: LocaleCode = 'zh'
 
@@ -562,11 +659,11 @@ export const DashboardView = clientEntry(
                 </a>
               </div>
 
-              {/* News & Video Strategy Feed */}
+              {/* Local Documentation & Feature Feed */}
               <div class="rw-surface flex flex-col gap-3.5 p-4">
                 <div class="flex flex-wrap items-center justify-between gap-2.5">
                   <div class="flex gap-1">
-                    {(['所有', '视频', '公告', '文章'] as const).map((tab) => (
+                    {(['所有', '指南', '公告', '文章'] as const).map((tab) => (
                       <button
                         key={tab}
                         type="button"
@@ -597,7 +694,6 @@ export const DashboardView = clientEntry(
                         {p}
                       </button>
                     ))}
-                    <span class="px-1 text-text-secondary">… 45</span>
                   </div>
                 </div>
 
@@ -605,7 +701,7 @@ export const DashboardView = clientEntry(
                   {slice.map((item) => (
                     <a
                       key={item.title}
-                      href={routeHref('study', 'study')}
+                      href={item.href}
                       class="rw-feed-card"
                     >
                       <img src={item.img} alt={item.title} class="rw-feed-thumb" />

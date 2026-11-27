@@ -693,19 +693,23 @@ export default createController(routes.workbenchApi, {
 
     subscriptionPlan(context: AppContext) {
       const auth = context.get(AuthKey)
+      const tier = auth?.user?.subscriptionTier ?? 'free'
       return json({
-        plan: auth?.user?.subscriptionTier ?? 'elite',
-        status: 'active',
-        allFeaturesUnlocked: true,
-        features: [
-          'blockers',
-          'exact_combos',
-          'aggregated_reports',
-          'custom_ai_solving',
-          'nodelocking',
-          'unlimited_preflop_postflop',
-          'unlimited_hh_uploads',
-        ],
+        plan: tier,
+        status: auth?.user ? 'active' : 'guest',
+        allFeaturesUnlocked: tier === 'elite',
+        features:
+          tier === 'elite'
+            ? [
+                'blockers',
+                'exact_combos',
+                'aggregated_reports',
+                'custom_ai_solving',
+                'nodelocking',
+                'unlimited_preflop_postflop',
+                'unlimited_hh_uploads',
+              ]
+            : ['preflop_preview', 'basic_tools'],
       })
     },
 
@@ -715,7 +719,10 @@ export default createController(routes.workbenchApi, {
       try {
         const b = await readJsonBody(context.request)
         const code = String(b.code ?? '').trim().toUpperCase()
-        if (!code || code.length < 4) return json({ error: '请输入有效兑换码（如 RIVER2026）。' }, 400)
+        const validCodes = new Set(['RIVER2026', 'RIVER-ELITE', 'WORKBENCH2026'])
+        if (!validCodes.has(code)) {
+          return json({ error: '兑换码无效或不存在（本地激活码示例：RIVER2026）。' }, 400)
+        }
         const storage = context.get(StorageKey)
         const updated = storage.users.updateUser(actor.user.id, {
           subscriptionTier: 'elite',

@@ -5,8 +5,6 @@ import {
 } from 'remix/multiple-import-maps-polyfill'
 import { run } from 'remix/component'
 
-import { bootWorkbench } from './workbench.js'
-
 const app = run({
   async loadModule(moduleUrl, exportName) {
     let asset = new URL(moduleUrl, location.href)
@@ -33,7 +31,6 @@ app.addEventListener('error', (event) => {
 })
 
 await app.ready()
-bootWorkbench()
 
 if (import.meta.hot) {
   import.meta.hot.on('server:update', async () => {

@@ -267,8 +267,11 @@ export const UserPage = clientEntry(
         void handle.update()
       }
       if (typeof document !== 'undefined') {
-        userEmail = document.body?.dataset?.userEmail || userEmail
-        userTier = document.body?.dataset?.userTier || userTier
+        const bodyEmail = document.body?.dataset?.userEmail || ''
+        if (bodyEmail) {
+          userEmail = bodyEmail
+          userTier = document.body?.dataset?.userTier || userTier
+        }
       }
       appearance = loadAppearancePrefs()
       hotkeys = loadHotkeysPrefs()
@@ -470,14 +473,11 @@ export const UserPage = clientEntry(
                 </div>
 
                 <div class="flex items-center justify-between">
-                  <span class="text-[13px] text-text-secondary">Support & Subscription Contact</span>
+                  <span class="text-[13px] text-text-secondary">Account Storage & Mode</span>
                   {userEmail ? (
-                    <a
-                      href={`mailto:${userEmail}?subject=Subscription`}
-                      class="text-[12px] text-primary-main hover:underline"
-                    >
-                      联系客服 ({userEmail})
-                    </a>
+                    <span class="text-[12px] text-text-secondary">
+                      本地单机存储 · 当前登录：{userEmail}
+                    </span>
                   ) : (
                     <a href="/login" class="text-[12px] text-primary-main hover:underline">
                       前往登录

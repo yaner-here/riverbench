@@ -343,6 +343,9 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     expect(html).toMatch(/data-tst="dash-analyze-hands"[^>]*>0<\/div>/)
     expect(html).not.toMatch(/data-tst="dash-practice-hands"[^>]*>159<\/div>/)
     expect(html).not.toMatch(/data-tst="dash-analyze-hands"[^>]*>297<\/div>/)
+    expect(html).not.toContain('… 45')
+    expect(html).not.toContain('Jungleman')
+    expect(html).not.toContain('4d 5h left')
 
     for (const id of DEFAULT_SELECTED_TILE_IDS) {
       expect(html).toContain(`data-tst="dashboard-settings-selected:${id}"`)
@@ -387,6 +390,14 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
 
   test('Login route SSR & end-to-end multi-user session, dashboard shortcuts, and promo code APIs work', async () => {
     await withIsolatedApp(async (app) => {
+      const loggedOutLoginRes = await app.fetch(
+        new Request('http://127.0.0.1/login', { headers: { Cookie: 'rw_session=expired' } }),
+      )
+      expect(loggedOutLoginRes.status).toBe(200)
+      const loggedOutLoginHtml = await loggedOutLoginRes.text()
+      expect(loggedOutLoginHtml).not.toContain('data-user-tier="elite"')
+      expect(loggedOutLoginHtml).toContain('data-user-tier=""')
+
       const loginRes = await app.fetch(new Request('http://127.0.0.1/login'))
       expect(loginRes.status).toBe(200)
       const loginHtml = await loginRes.text()
@@ -429,7 +440,17 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
       )
       expect((await shortcutsRes.json()).selected).toEqual(customOrder)
 
-      // Redeem promo code
+      // Reject arbitrary fake promo codes
+      const badCodeRes = await app.fetch(
+        new Request('http://127.0.0.1/payments/redeem-code/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: setCookie },
+          body: JSON.stringify({ code: 'FAKECODE999' }),
+        }),
+      )
+      expect(badCodeRes.status).toBe(400)
+
+      // Redeem valid promo code
       const codeRes = await app.fetch(
         new Request('http://127.0.0.1/payments/redeem-code/', {
           method: 'POST',

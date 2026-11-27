@@ -104,7 +104,7 @@ export function Document(handle: Handle<DocumentProps>) {
           data-initial-page={page}
           data-initial-subpage={subpage}
           data-user-email={currentUser?.email ?? ''}
-          data-user-tier={currentUser?.subscriptionTier ?? 'elite'}
+          data-user-tier={currentUser?.subscriptionTier ?? ''}
         >
           {page !== 'login' && <WorkbenchNavigation page={page} subpage={subpage} />}
           <main class="rw-main min-w-0">
