@@ -417,6 +417,20 @@ test('production mode serves fingerprinted immutable assets without a build step
     const cssRes = await fetch(app.url + cssHref)
     expect(cssRes.status).toBe(200)
     expect(cssRes.headers.get('Cache-Control')).toContain('immutable')
+
+    const wasmHref = html.match(/name="rw-gto-wasm" content="([^"]+)"/)?.[1]
+    expect(wasmHref).toMatch(/^\/assets\/app\/data\/public\/river-gto\.@[A-Za-z0-9_-]+\.wasm$/)
+    const wasmRes = await fetch(app.url + wasmHref)
+    expect(wasmRes.status).toBe(200)
+    expect(wasmRes.headers.get('Content-Type')).toBe('application/wasm')
+    expect(wasmRes.headers.get('Cache-Control')).toContain('immutable')
+    expect(WebAssembly.validate(await wasmRes.arrayBuffer())).toBe(true)
+
+    const workerHref = html.match(/name="rw-cfr-worker" content="([^"]+)"/)?.[1]
+    expect(workerHref).toMatch(/^\/assets\/app\/data\/public\/cfr-worker\.@[A-Za-z0-9_-]+\.ts$/)
+    const workerRes = await fetch(app.url + workerHref + '?wasm=' + encodeURIComponent(wasmHref))
+    expect(workerRes.status).toBe(200)
+    expect(workerRes.headers.get('Cache-Control')).toContain('immutable')
   } finally {
     if (app) await app.stop()
     await rm(tmp, { recursive: true, force: true })

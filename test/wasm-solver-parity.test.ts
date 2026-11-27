@@ -9,10 +9,43 @@ import {
   COMPACT_FLAG_SINGLE_PRECISION,
   createCompactWasmSession,
   getGtoWasmSync,
+  jsCardToNative,
   rankHandWasm,
+  type CompactSolveOutput,
 } from '../app/data/public/wasm-solver.ts'
 import { solveOmahaRiver, solveTree } from '../app/data/reference/river.js'
 import { solveTurn } from '../app/data/reference/turn.js'
+
+function expectRootParity(
+  solution: {
+    root: string
+    cfg: { board: string }
+    nodes: Array<{ id: string; hands: Array<{
+      combo: string
+      frequencies: number[]
+      ev: number[] | null
+      equity: number
+    }> }>
+  },
+  output: CompactSolveOutput,
+  chipsPerBb: number,
+) {
+  const boardHistory = (cards(solution.cfg.board) as number[]).map((card) => `/${jsCardToNative(card)}`).join('')
+  const rootRows = output.strategy.filter((row) => row.player === 0 && row.information_set.endsWith(`|${boardHistory}`))
+  const hands = solution.nodes.find((node) => node.id === solution.root)!.hands
+  expect(rootRows).toHaveLength(hands.length)
+  for (const hand of hands) {
+    const identity = (cards(hand.combo) as number[]).map(jsCardToNative).sort((a, b) => a - b).join(',')
+    const row = rootRows.find((entry) => entry.information_set === `${identity},|${boardHistory}`)!
+    expect(row).toBeDefined()
+    expect(row.probabilities).toHaveLength(hand.frequencies.length)
+    for (let action = 0; action < hand.frequencies.length; action++) {
+      expect(row.probabilities[action]).toBeCloseTo(hand.frequencies[action]!, 6)
+      expect(row.action_evs[action]! / chipsPerBb).toBeCloseTo(hand.ev![action]!, 6)
+    }
+    expect(row.equity).toBeCloseTo(hand.equity, 6)
+  }
+}
 
 describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
   test('rankHandWasm matches NLHE, PLO4, and PLO5 exact hand evaluation ordering', () => {
@@ -37,7 +70,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
   })
 
   test('stateful time-sliced CompactSession matches solveTree & solveOmahaRiver and supports Turn+River DCFR', () => {
-    const jsRiver = solveTree({
+    const referenceRiver = solveTree({
       board: 'As Kd 7c 4h 2s',
       pot: 20,
       stack: 35,
@@ -90,14 +123,15 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
       expect(slices).toEqual([150, 300, 450, 600])
       const out = session.finalize()
       expect(out.schema).toBe('river-gto-compact-river/v1')
-      expect(out.expected_utilities[0]! / S).toBeCloseTo(jsRiver.oopValue, 8)
-      expect(out.nash_conv / S).toBeCloseTo(jsRiver.nashConv, 8)
+      expect(out.expected_utilities[0]! / S).toBeCloseTo(referenceRiver.oopValue, 8)
+      expect(out.nash_conv / S).toBeCloseTo(referenceRiver.nashConv, 8)
+      expectRootParity(referenceRiver, out, S)
     } finally {
       session.destroy()
     }
 
     // PLO4 exact compact river parity vs solveOmahaRiver
-    const jsPlo = solveOmahaRiver(
+    const referencePlo = solveOmahaRiver(
       {
         board: 'As Kd 7c 4h 2s',
         pot: 10,
@@ -143,14 +177,15 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     try {
       const ploOut = ploSess.finalize()
       expect(ploOut.variant).toBe('plo4')
-      expect(ploOut.expected_utilities[0]! / S).toBeCloseTo(jsPlo.oopValue, 8)
-      expect(ploOut.nash_conv / S).toBeCloseTo(jsPlo.nashConv, 8)
+      expect(ploOut.expected_utilities[0]! / S).toBeCloseTo(referencePlo.oopValue, 8)
+      expect(ploOut.nash_conv / S).toBeCloseTo(referencePlo.nashConv, 8)
+      expectRootParity(referencePlo, ploOut, S)
     } finally {
       ploSess.destroy()
     }
 
     // 2-street Turn+River DCFR with suit-isomorphic runout compression
-    const jsTurn = solveTurn({
+    const referenceTurn = solveTurn({
       board: 'As Kd 7c 4h',
       pot: 12,
       stack: 30,
@@ -192,13 +227,14 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
 
     const turnSess = createCompactWasmSession(
       turnModel,
-      COMPACT_FLAG_SINGLE_PRECISION | COMPACT_FLAG_COMPRESS_RUNOUTS | COMPACT_FLAG_INITIAL_STREET_ONLY,
+      COMPACT_FLAG_COMPRESS_RUNOUTS | COMPACT_FLAG_INITIAL_STREET_ONLY,
     )
     try {
       const turnOut = turnSess.finalize()
       expect(turnOut.schema).toBe('river-gto-compact-turn/v1')
-      expect(turnOut.nash_conv / ST).toBeCloseTo(jsTurn.nashConv, 4)
-      expect(turnOut.expected_utilities[0]! / ST).toBeCloseTo(jsTurn.oopValue, 4)
+      expect(turnOut.nash_conv / ST).toBeCloseTo(referenceTurn.nashConv, 4)
+      expect(turnOut.expected_utilities[0]! / ST).toBeCloseTo(referenceTurn.oopValue, 4)
+      expectRootParity(referenceTurn, turnOut, ST)
     } finally {
       turnSess.destroy()
     }
@@ -241,7 +277,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     }
     const memBefore = wasm.memory.buffer.byteLength
 
-    for (let i = 0; i < 500; i++) {
+    for (let i = 0; i < 1000; i++) {
       const s = createCompactWasmSession(tinyModel, COMPACT_FLAG_SINGLE_PRECISION)
       if (i % 2 === 0) {
         s.step(10)
