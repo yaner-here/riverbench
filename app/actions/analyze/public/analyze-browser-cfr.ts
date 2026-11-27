@@ -140,7 +140,9 @@ export function buildHandBrowserCfrSpot(
   iterations = 240,
 ): HandBrowserCfrSpot | null {
   const replay = parseHandReplay(hand)
-  if (replay.hole.length !== 2 || replay.board.length < 3) return null
+  const holeLen = replay.hole.length
+  if ((holeLen !== 2 && holeLen !== 4 && holeLen !== 5) || replay.board.length < 3) return null
+  const variant: 'nlhe' | 'plo4' | 'plo5' = holeLen === 4 ? 'plo4' : holeLen === 5 ? 'plo5' : 'nlhe'
 
   const bbMatch = hand.stakes.match(/\/([\d.]+)/)
   const bb = bbMatch && Number(bbMatch[1]) > 0 ? Number(bbMatch[1]) : 1
@@ -218,18 +220,24 @@ export function buildHandBrowserCfrSpot(
   const heroIsAggressor = hand.aggression === 'Raiser'
   const oopPos = actor === 'OOP' ? hand.heroPos || 'BB' : hand.villainPos || 'BB'
   const ipPos = actor === 'IP' ? hand.heroPos || 'BTN' : hand.villainPos || 'BTN'
-  const baseOop = derivePostflopPositionRange(
-    oopPos,
-    hand.potType,
-    hand.playersCount,
-    actor === 'OOP' ? heroIsAggressor : !heroIsAggressor,
-  )
-  const baseIp = derivePostflopPositionRange(
-    ipPos,
-    hand.potType,
-    hand.playersCount,
-    actor === 'IP' ? heroIsAggressor : !heroIsAggressor,
-  )
+  const baseOop =
+    variant === 'nlhe'
+      ? derivePostflopPositionRange(
+          oopPos,
+          hand.potType,
+          hand.playersCount,
+          actor === 'OOP' ? heroIsAggressor : !heroIsAggressor,
+        )
+      : 'AAxx KKxx Broadway Rundown SuitedAx'
+  const baseIp =
+    variant === 'nlhe'
+      ? derivePostflopPositionRange(
+          ipPos,
+          hand.potType,
+          hand.playersCount,
+          actor === 'IP' ? heroIsAggressor : !heroIsAggressor,
+        )
+      : 'AAxx KKxx Broadway Rundown SuitedAx'
 
   // Never inject Villain's revealed showdown cards into Villain's GTO range
   const oopRange = actor === 'OOP' ? `${baseOop} ${heroCombo}` : baseOop
@@ -237,10 +245,12 @@ export function buildHandBrowserCfrSpot(
 
   const betSizes =
     facingBetBb === 0 && heroBetBb && potStartOfStreetBb > 0
-      ? [...new Set([33, 75, Math.max(15, Math.min(200, Math.round((heroBetBb / potStartOfStreetBb) * 100)))])].sort(
+      ? [...new Set([variant === 'nlhe' ? 33 : 50, variant === 'nlhe' ? 75 : 100, Math.max(15, Math.min(variant === 'nlhe' ? 200 : 100, Math.round((heroBetBb / potStartOfStreetBb) * 100)))])].sort(
           (a, b) => a - b,
         )
-      : [33, 75, 125]
+      : variant === 'nlhe'
+        ? [33, 75, 125]
+        : [50, 100]
 
   const raiseSizes =
     facingBetBb > 0 && heroBetBb && potStartOfStreetBb + facingBetBb * 2 > 0
@@ -261,6 +271,7 @@ export function buildHandBrowserCfrSpot(
       pot: potStartOfStreetBb,
       displayPotBb: potAtDecision,
       stack: remainingStack,
+      variant,
       oopRange,
       ipRange,
       betSizes,
@@ -274,12 +285,11 @@ export function buildHandBrowserCfrSpot(
   }
 }
 
-function canonicalComboKey(cardsPair: [string, string]): string {
+function canonicalHoleKey(holeCards: readonly string[]): string {
   const rankOrder = 'AKQJT98765432'
   const suitOrder = 'shdc'
   const idx = (c: string) => rankOrder.indexOf(c[0]!) * 4 + suitOrder.indexOf(c[1]!)
-  const [a, b] = cardsPair
-  return idx(a) <= idx(b) ? `${a}${b}` : `${b}${a}`
+  return [...holeCards].sort((a, b) => idx(a) - idx(b)).join('')
 }
 
 /**
@@ -299,13 +309,12 @@ export async function gradeHandWithBrowserCfr(
 
   const result = await runBrowserCfrSolve(spot.request, opts?.onProgress, { signal: opts?.signal })
   const replay = parseHandReplay(hand)
-  const exactKey =
-    replay.hole.length === 2 ? canonicalComboKey([replay.hole[0]!, replay.hole[1]!]) : ''
+  const exactKey = replay.hole.length >= 2 ? canonicalHoleKey(replay.hole) : ''
 
   const comboEntry =
     result.combos.find((c) => c.combo === exactKey) ??
     result.combos.find((c) => c.hand === hand.handClass)
-  const cell = comboEntry ?? result.matrix[hand.handClass]
+  const cell = comboEntry ?? result.ploBuckets?.[hand.handClass] ?? result.matrix[hand.handClass]
   if (!cell) return null
 
   const probs = cell.probs ?? {}
