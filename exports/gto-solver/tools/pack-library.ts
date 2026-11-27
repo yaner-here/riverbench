@@ -494,6 +494,16 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
     .slice(0, 6)
 
   const matrix: Record<string, unknown> = {}
+  let maxGroupAvgWeight = 0
+  for (const g of groupAgg.values()) {
+    if (g.count > 0 && g.wSum > 0) {
+      const avgW = g.wSum / g.count
+      if (avgW > maxGroupAvgWeight) maxGroupAvgWeight = avgW
+    }
+  }
+  const reachNormDivisor = maxGroupAvgWeight > 0 ? maxGroupAvgWeight : 1
+  let activeRangeCombos = 0
+
   for (let r = 0; r < 13; r++) {
     for (let c = 0; c < 13; c++) {
       const hc =
@@ -518,10 +528,12 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
       }
       const cellEv = r2(g.evSum / g.wSum)
       const cellEq = r3(g.eqSum / g.wSum)
+      const relReach = r3(Math.min(1, Math.max(0.001, g.wSum / g.count / reachNormDivisor)))
+      activeRangeCombos += g.count * relReach
       matrix[hc] = {
         hand: hc,
         combos: g.count,
-        reach: r3(Math.min(1, g.wSum / g.count)),
+        reach: relReach,
         ev: cellEv,
         eq: cellEq,
         eqr: opts.potBb > 0 && cellEq > 0.01 ? r2(Math.max(0, cellEv / (opts.potBb * cellEq))) : 1.0,
@@ -530,6 +542,14 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
       }
     }
   }
+  let maxPloAvgWeight = 0
+  for (const g of ploBucketAgg.values()) {
+    if (g.count > 0 && g.wSum > 0) {
+      const avgW = g.wSum / g.count
+      if (avgW > maxPloAvgWeight) maxPloAvgWeight = avgW
+    }
+  }
+  const ploReachDivisor = maxPloAvgWeight > 0 ? maxPloAvgWeight : 1
   const ploBuckets: Record<string, unknown> | undefined =
     variant === 'nlhe'
       ? undefined
@@ -537,12 +557,13 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
           [...ploBucketAgg.entries()].map(([bucket, g]) => {
             const cellEv = r2(g.evSum / g.wSum)
             const cellEq = r3(g.eqSum / g.wSum)
+            const relReach = r3(Math.min(1, Math.max(0.001, g.wSum / g.count / ploReachDivisor)))
             return [
               bucket,
               {
                 hand: bucket,
                 combos: g.count,
-                reach: r3(Math.min(1, g.wSum / g.count)),
+                reach: relReach,
                 ev: cellEv,
                 eq: cellEq,
                 eqr: opts.potBb > 0 && cellEq > 0.01 ? r2(Math.max(0, cellEv / (opts.potBb * cellEq))) : 1.0,
@@ -553,25 +574,32 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
           }),
         )
 
-  const actions = mappings.map((m, i) => ({
-    code: m.code,
-    label: m.label,
-    sizeBb: m.sizeBb,
-    kind: m.kind,
-    totalFreq: totalWeight > 0 ? r4(actionTotals[i]! / totalWeight) : 0,
-    combosCount: Math.round(actionTotals[i]!),
-  }))
+  const comboScale = activeRangeCombos > 0 ? activeRangeCombos : concreteRows.length
+  const actions = mappings.map((m, i) => {
+    const totalFreq = totalWeight > 0 ? r4(actionTotals[i]! / totalWeight) : 0
+    return {
+      code: m.code,
+      label: m.label,
+      sizeBb: m.sizeBb,
+      kind: m.kind,
+      totalFreq,
+      combosCount: Math.round(totalFreq * comboScale),
+    }
+  })
 
   const breakdown = [...catAgg.entries()]
-    .map(([category, b]) => ({
-      category,
-      group: b.group,
-      combos: r1(b.wSum),
-      pct: totalWeight > 0 ? r1((b.wSum / totalWeight) * 100) : 0,
-      ev: r2(b.evSum / b.wSum),
-      eq: r3(b.eqSum / b.wSum),
-      probs: Object.fromEntries(actionCodes.map((ac, i) => [ac, r4(b.probsSum[i]! / b.wSum)])),
-    }))
+    .map(([category, b]) => {
+      const pct = totalWeight > 0 ? r1((b.wSum / totalWeight) * 100) : 0
+      return {
+        category,
+        group: b.group,
+        combos: r1((pct / 100) * comboScale),
+        pct,
+        ev: r2(b.evSum / b.wSum),
+        eq: r3(b.eqSum / b.wSum),
+        probs: Object.fromEntries(actionCodes.map((ac, i) => [ac, r4(b.probsSum[i]! / b.wSum)])),
+      }
+    })
     .sort((a, b) => b.combos - a.combos)
 
   const street = (['preflop', 'flop', 'turn', 'river'] as const)[

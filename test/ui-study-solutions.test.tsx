@@ -200,7 +200,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       const spotRes = await (
         await app.fetch(
           new Request(
-            'http://127.0.0.1/solutions/spot-solution/?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-R2.5-F-F-R7-C&board=Ts7h3s&history_spot=0',
+            'http://127.0.0.1/solutions/spot-solution/?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s&history_spot=0',
           ),
         )
       ).json()
@@ -214,14 +214,14 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       const missRes = await (
         await app.fetch(
           new Request(
-            'http://127.0.0.1/solutions/spot-solution/?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-R2.5-F-F-R7-C&board=Ts7h3s2d&history_spot=3',
+            'http://127.0.0.1/solutions/spot-solution/?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s2d&history_spot=3',
           ),
         )
       ).json()
       expect(missRes.found).toBe(false)
       expect(missRes.fallbackToClientSolver).toBe(true)
 
-      // Aggregated reports returns 85 flops and supports texture filters
+      // Aggregated reports returns solved core flops and supports texture filters
       const repAll = await (
         await app.fetch(
           new Request(
@@ -229,7 +229,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
           ),
         )
       ).json()
-      expect(repAll.total).toBe(85)
+      expect(repAll.total).toBe(6)
 
       const repSub25 = await (
         await app.fetch(
@@ -239,7 +239,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
         )
       ).json()
       expect(repSub25.total).toBeGreaterThan(0)
-      expect(repSub25.total).toBeLessThan(25)
+      expect(repSub25.total).toBeLessThan(repAll.total)
 
       // Saved Spots create, list & delete
       const createRes = await app.fetch(

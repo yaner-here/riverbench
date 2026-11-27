@@ -213,20 +213,28 @@ function mapFormatToGametypeAndDepths(
   playersCount: number,
   effStackBb: number,
 ): { gametype: string; depths: number[] } {
-  if (format === 'MTT') return { gametype: 'Mtt8mClassic_Ante40', depths: [15, 25, 40, 60, 72] }
-  if (format === 'Spin & Go') return { gametype: 'Spins3mGeneral_NoLimp', depths: [15, 20, 25] }
+  if (format === 'MTT') {
+    if (effStackBb <= 30) return { gametype: 'Mtt8mClassic_Regular25', depths: [25, 40, 60] }
+    if (effStackBb >= 52) return { gametype: 'Mtt8mAnte_60bb', depths: [60, 40, 25] }
+    return { gametype: 'Mtt8mClassic_Ante40', depths: [40, 25, 60] }
+  }
+  if (format === 'Spin & Go') return { gametype: 'Spins3mGeneral_NoLimp', depths: [20] }
   if (format === 'Hu SnG') {
     return effStackBb > 35
-      ? { gametype: 'CashHuGeneral_HuNL100R100', depths: [50, 100, 200] }
-      : { gametype: 'HuSngGeneral_Hu20', depths: [15, 20, 25] }
+      ? { gametype: 'CashHuGeneral_HuNL100R100', depths: [100] }
+      : { gametype: 'HuSngGeneral_Hu20', depths: [20] }
   }
   if (playersCount === 2) {
     return effStackBb <= 35
-      ? { gametype: 'HuSngGeneral_Hu20', depths: [15, 20, 25] }
-      : { gametype: 'CashHuGeneral_HuNL100R100', depths: [50, 100, 200] }
+      ? { gametype: 'HuSngGeneral_Hu20', depths: [20] }
+      : { gametype: 'CashHuGeneral_HuNL100R100', depths: [100] }
   }
-  if (playersCount >= 8) return { gametype: 'Cash9mAnte_9mNL100R100', depths: [50, 100, 150] }
-  return { gametype: 'Cash6mGeneral_6mNL50R50', depths: [20, 30, 50, 100, 150, 200] }
+  if (playersCount === 3) return { gametype: 'Spins3mGeneral_NoLimp', depths: [20] }
+  if (playersCount === 4) return { gametype: 'Cash4mGeneral_4mNL50R50', depths: [100] }
+  if (playersCount >= 8) return { gametype: 'Cash9mAnte_9mNL100R100', depths: [100] }
+  return effStackBb <= 45
+    ? { gametype: 'Cash6mGeneral_6mNL25R25', depths: [30, 100] }
+    : { gametype: 'Cash6mGeneral_6mNL50R50', depths: [100, 30] }
 }
 
 function nearestDepthCandidates(effStackBb: number, supportedDepths: number[]): string[] {
@@ -235,18 +243,23 @@ function nearestDepthCandidates(effStackBb: number, supportedDepths: number[]): 
     .map(String)
 }
 
-function mapPotTypeToFlopPreflopLine(potType: HandHistoryRecord['potType']): string {
-  if (potType === '3-Bet' || potType === 'Squeeze') return 'F-F-R2.5-R7.5-F-F-C'
-  if (potType === '4-Bet' || potType === '5-Bet') return 'F-F-R2.5-R7.5-R21-C'
-  if (potType === 'Limp') return 'F-F-F-F-C-X'
+function mapGametypeToSrpPreflopLine(gametype: string): string {
+  if (gametype.startsWith('CashHu')) return 'R2.5-C'
+  if (gametype.startsWith('HuSng')) return 'R2-C'
+  if (gametype.startsWith('Spins3m')) return 'R2-F-C'
+  if (gametype.startsWith('Cash4m')) return 'F-R2.5-F-C'
+  if (gametype.startsWith('Cash9m')) return 'F-F-F-F-F-F-R2.25-F-C'
+  if (gametype.includes('Straddle')) return 'F-F-R4-F-C-F'
+  if (gametype.startsWith('Mtt8m')) return 'F-F-F-F-F-R2.1-F-C'
   return 'F-F-F-R2.5-F-C'
 }
 
 /**
  * Maps Hero's actual preflop decision point to the corresponding precomputed
- * preflop node key (`preflop_actions`) in the local GTO library.
+ * preflop node key (`preflop_actions`) in the local river-gto solved library.
  */
 function mapHeroPreflopNodeCandidates(params: {
+  gametype: string
   heroPos: string
   playersCount: number
   heroPreflopAction: string
@@ -254,32 +267,90 @@ function mapHeroPreflopNodeCandidates(params: {
   heroFaced3Bet: boolean
   heroFaced4Bet: boolean
 }): string[] {
-  const { heroPos, playersCount, heroPreflopAction, potType, heroFaced3Bet, heroFaced4Bet } = params
+  const { gametype, heroPos, playersCount, heroPreflopAction, heroFaced3Bet } = params
   const out: string[] = []
   const push = (s: string) => {
     if (!out.includes(s)) out.push(s)
   }
 
-  // Facing 4-Bet
-  if (heroFaced4Bet) {
-    push('F-F-R2.5-R7.5-F-F-R19')
-    push('F-F-F-R2.5-F-R11-R24')
+  const isHu = playersCount === 2 || gametype.startsWith('CashHu') || gametype.startsWith('HuSng')
+  const is3m = playersCount === 3 || gametype.startsWith('Spins3m')
+  const is4m = playersCount === 4 || gametype.startsWith('Cash4m')
+  const is8m = gametype.startsWith('Mtt8m')
+  const is9m = gametype.startsWith('Cash9m')
+
+  if (isHu) {
+    if (heroFaced3Bet) {
+      push('R2-R3')
+      push('R2.5-R10.5')
+    }
+    if (heroPos === 'BTN' || heroPos === 'SB') {
+      push('')
+    } else {
+      push('R2')
+      push('R2.5')
+    }
+    return out
   }
 
-  // Facing 3-Bet (e.g., Hero opened CO/UTG/BTN and Villain 3-bet)
+  if (is3m) {
+    if (heroFaced3Bet) push('R2-F-R3')
+    if (heroPos === 'BTN') push('')
+    else if (heroPos === 'SB') push('R2')
+    else if (heroPos === 'BB') push('R2-F')
+    return out
+  }
+
+  if (is4m) {
+    if (heroFaced3Bet) push('F-R2.5-F-R10.5')
+    if (heroPos === 'CO') push('')
+    else if (heroPos === 'BTN') push('F')
+    else if (heroPos === 'SB') push('F-R2.5')
+    else if (heroPos === 'BB') push('F-R2.5-F')
+    return out
+  }
+
+  if (is8m) {
+    if (heroFaced3Bet) {
+      push('F-F-F-F-F-R2.1-F-R8.5')
+      push('F-F-F-F-F-R2.1-F-R6.5')
+      push('F-F-F-F-F-R2.1-F-R7.5')
+    }
+    if (heroPos === 'UTG') push('')
+    else if (heroPos === 'UTG+1') push('F')
+    else if (heroPos === 'MP' || heroPos === 'LJ') push('F-F')
+    else if (heroPos === 'HJ') push('F-F-F')
+    else if (heroPos === 'CO') push('F-F-F-F')
+    else if (heroPos === 'BTN') push('F-F-F-F-F')
+    else if (heroPos === 'SB') {
+      push('F-F-F-F-F-R2.1')
+      push('F-F-F-F-F')
+    } else if (heroPos === 'BB') {
+      push('F-F-F-F-F-R2.1-F')
+    }
+    return out
+  }
+
+  if (is9m) {
+    if (heroFaced3Bet) push('F-F-F-F-F-F-R2.25-F-R10.5')
+    if (heroPos === 'UTG') push('')
+    else if (heroPos === 'UTG+1') push('F')
+    else if (heroPos === 'MP') push('F-F')
+    else if (heroPos === 'LJ') push('F-F-F')
+    else if (heroPos === 'HJ') push('F-F-F-F')
+    else if (heroPos === 'CO') push('F-F-F-F-F')
+    else if (heroPos === 'BTN') push('F-F-F-F-F-F')
+    else if (heroPos === 'SB') push('F-F-F-F-F-F-R2.25')
+    else if (heroPos === 'BB') push('F-F-F-F-F-F-R2.25-F')
+    return out
+  }
+
+  // Standard 6-max solved tree
   if (heroFaced3Bet) {
-    if (heroPos === 'UTG' || heroPos === 'UTG+1') push('R2.5-F-F-F-F-R9')
-    if (heroPos === 'BTN') push('F-F-F-R2.5-F-R11')
-    push('F-F-R2.5-R7.5-F-F')
-    push('F-F-F-R2.5-F-R11')
+    push('F-F-F-R2.5-F-R10.5')
+    push('F-F-F-R2.5-F-R8.5')
   }
 
-  // Facing SB Limp in BB
-  if (heroPos === 'BB' && (heroPreflopAction === 'checked_bb' || potType === 'Limp' || heroPreflopAction === 'iso')) {
-    push('F-F-F-F-C')
-  }
-
-  // Facing RFI (call / fold / 3-bet / squeeze)
   if (
     heroPreflopAction === 'called_rfi' ||
     heroPreflopAction === 'fold_to_rfi' ||
@@ -287,43 +358,19 @@ function mapHeroPreflopNodeCandidates(params: {
     heroPreflopAction === 'squeeze' ||
     heroPreflopAction === 'raised_vs_rfi'
   ) {
-    if (heroPos === 'BB') {
-      push('F-F-F-R2.5-F')
-      push('F-F-R2.5-F-F')
-      push('R2.5-F-F-F-F')
-    } else if (heroPos === 'SB') {
-      push('F-F-F-R2.5')
-      push('F-F-R2.5-F')
-    } else if (heroPos === 'BTN') {
-      push('F-F-R2.5')
-      push('F-R2.5-F')
-    } else if (heroPos === 'CO') {
-      push('F-R2.5')
-      push('R2.5-F')
-    } else {
-      push('R2.5')
-      push('F-F-F-R2.5-F')
-    }
+    if (heroPos === 'BB') push('F-F-F-R2.5-F')
+    else if (heroPos === 'SB') push('F-F-F-R2.5')
   }
 
-  // First-in opening / limping decision by position
-  if (playersCount === 2 && heroPos === 'BTN') {
-    // HU BTN/SB posts small blind and has Limp ("C") + Open ("R3") options
-    push('F-F-F-F')
+  if (heroPos === 'UTG' || heroPos === 'UTG+1') push('')
+  else if (heroPos === 'MP' || heroPos === 'LJ' || heroPos === 'HJ') push('F')
+  else if (heroPos === 'CO') push('F-F')
+  else if (heroPos === 'BTN') push('F-F-F')
+  else if (heroPos === 'SB') {
+    push('F-F-F-R2.5')
     push('F-F-F')
-  } else if (heroPos === 'UTG' || heroPos === 'UTG+1') {
-    push('')
-  } else if (heroPos === 'MP' || heroPos === 'LJ' || heroPos === 'HJ') {
-    push('F')
-  } else if (heroPos === 'CO') {
-    push('F-F')
-  } else if (heroPos === 'BTN') {
-    push('F-F-F')
-  } else if (heroPos === 'SB') {
-    push('F-F-F-F')
   } else if (heroPos === 'BB') {
     push('F-F-F-R2.5-F')
-    push('F-F-F-F-C')
   }
 
   return out
@@ -465,22 +512,22 @@ function gradeAgainstGto(
   const primary = mapFormatToGametypeAndDepths(format, playersCount, effStackBb)
   const modeAttempts = [primary]
   if (primary.gametype !== 'Cash6mGeneral_6mNL50R50') {
-    modeAttempts.push({ gametype: 'Cash6mGeneral_6mNL50R50', depths: [20, 30, 50, 100, 150, 200] })
+    modeAttempts.push({ gametype: 'Cash6mGeneral_6mNL50R50', depths: [100] })
   }
 
-  // 1. Try exact 3-card flop root in precomputed 85-flop heuristic library
-  if (board.length >= 3 && heroFlopAct) {
+  // 1. Try exact 3-card flop root in precomputed river-gto solved library
+  if (board.length >= 3 && heroFlopAct && potType === 'SRP') {
     const flopBoard = board.slice(0, 3).join('')
-    const preflopLine = mapPotTypeToFlopPreflopLine(potType)
     for (const mode of modeAttempts) {
+      const preflopLine = mapGametypeToSrpPreflopLine(mode.gametype)
       for (const depth of nearestDepthCandidates(effStackBb, mode.depths).slice(0, 2)) {
         const spot = gto.getSpotSolution({
           gametype: mode.gametype,
           depth,
           preflopActions: preflopLine,
-          flopActions: '',
+          flopActions: heroPos === 'BTN' || heroPos === 'CO' ? 'X' : '',
           board: flopBoard,
-          historySpot: 0,
+          historySpot: heroPos === 'BTN' || heroPos === 'CO' ? 1 : 0,
         })
         if (spot) {
           const scored = scoreFromSpotCell(spot, hc, heroFlopAct, 'flop')
@@ -490,17 +537,18 @@ function gradeAgainstGto(
     }
   }
 
-  // 2. Grade against precomputed Preflop heuristic library node for Hero's position & decision point
+  // 2. Grade against precomputed Preflop solved library node for Hero's position & decision point
   if (heroPreflopDecisionAct) {
-    const preflopCandidates = mapHeroPreflopNodeCandidates({
-      heroPos,
-      playersCount,
-      heroPreflopAction,
-      potType,
-      heroFaced3Bet,
-      heroFaced4Bet,
-    })
     for (const mode of modeAttempts) {
+      const preflopCandidates = mapHeroPreflopNodeCandidates({
+        gametype: mode.gametype,
+        heroPos,
+        playersCount,
+        heroPreflopAction,
+        potType,
+        heroFaced3Bet,
+        heroFaced4Bet,
+      })
       const depths = nearestDepthCandidates(effStackBb, mode.depths).slice(0, 2)
       for (const depth of depths) {
         for (const preflopActions of preflopCandidates) {

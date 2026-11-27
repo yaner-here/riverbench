@@ -204,6 +204,7 @@ export interface GtoSpotPayload {
   avgEq: number
   avgEqr: number
   matrix: Record<string, GtoHandClassCell>
+  ploBuckets?: Record<string, GtoHandClassCell>
   combos: GtoComboDetail[]
   breakdown: GtoBreakdownBucket[]
   blockers: GtoBlockerImpact[]
