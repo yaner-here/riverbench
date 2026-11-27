@@ -3406,7 +3406,7 @@ export const StudyPage = clientEntry(
             </div>
 
             {/* Right Inspector Panel */}
-            <aside class="flex flex-col gap-2.5 min-w-0">
+            <aside class="rw-study-inspector flex flex-col gap-2.5 min-w-0">
               {/* Top Inspector: Live Poker Table */}
               <div class="rw-surface p-3 flex flex-col gap-2.5" data-tst="study-poker-table-panel">
                 <div class="flex items-center justify-between gap-2">
@@ -3434,12 +3434,12 @@ export const StudyPage = clientEntry(
                   {/* Left Column: Hands */}
                   <div class="rw-inspector-col">
                     {/* Section 1: Hands (Exact Combos) */}
-                    <div class="flex flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
+                    <div class="flex flex-1 min-h-0 flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
                       <div class="flex items-center justify-between gap-2 text-[11px]">
                         <div class="flex items-center gap-1.5 min-w-0">
                           <span class="font-semibold text-text-primary shrink-0">手牌</span>
                           <span class="text-text-secondary truncate">
-                            {showExactCombos ? `${selectedHand} 精确组合` : '全范围前 30'}
+                            {showExactCombos ? `${selectedHand} 精确组合` : `共 ${filteredCombos.length} 个组合`}
                           </span>
                         </div>
                         {selectedHand !== null ? (
@@ -3458,31 +3458,25 @@ export const StudyPage = clientEntry(
                         ) : null}
                       </div>
 
-                      <div class="flex flex-col gap-1.5 max-h-[240px] overflow-y-auto">
-                        {(() => {
-                          const displayedCombos = filteredCombos.slice(0, 24)
-                          if (displayedCombos.length === 0) {
-                            return (
-                              <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
-                                没有符合筛选条件的组合
-                              </div>
-                            )
-                          }
-                          return displayedCombos.map((row) => (
-                            <div
-                              key={row.combo}
-                              class="rw-surface-2 px-2 py-1.5 grid grid-cols-[auto_minmax(32px,1fr)_auto_auto] gap-1.5 items-center text-[11px]"
-                            >
-                              <div class="flex items-center gap-0.5 shrink-0">
-                                <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
-                                <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
-                              </div>
-                              <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
-                              <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span>
-                              <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span>
+                      <div class="rw-study-hand-list flex flex-col gap-1.5" role="region" aria-label="手牌组合" tabIndex={0} data-tst="study-hand-list">
+                        {filteredCombos.length === 0 ? (
+                          <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
+                            没有符合筛选条件的组合
+                          </div>
+                        ) : filteredCombos.map((row) => (
+                          <div
+                            key={row.combo}
+                            class="rw-surface-2 px-2 py-1.5 grid grid-cols-[auto_minmax(32px,1fr)_auto_auto] gap-1.5 items-center text-[11px]"
+                          >
+                            <div class="flex items-center gap-0.5 shrink-0">
+                              <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
+                              <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
                             </div>
-                          ))
-                        })()}
+                            <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
+                            <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span>
+                            <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span>
+                          </div>
+                        ))}
                       </div>
                     </div>
 

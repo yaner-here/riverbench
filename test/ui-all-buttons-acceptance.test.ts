@@ -1015,6 +1015,34 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(shades[0]!.lightness).toBeGreaterThan(shades.at(-1)!.lightness + 20)
   }, 20_000)
 
+  test('Study shows every hand combo in a scrollable inspector', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping Study hand list check.')
+      return
+    }
+    await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/study/study`)
+    const selector = '[data-tst="study-hand-list"]'
+    const inspectList = () => browser.eval<{ count: number; fillsPanel: boolean; scrolls: boolean }>(`(() => {
+      const list = document.querySelector('${selector}');
+      const section = list.closest('[data-tst="study-section-hands"]');
+      const listRect = list.getBoundingClientRect();
+      list.scrollTop = list.scrollHeight;
+      return {
+        count: list.children.length,
+        fillsPanel: Math.abs(listRect.bottom - section.getBoundingClientRect().bottom) < 2,
+        scrolls: list.scrollTop > 0 && list.lastElementChild.getBoundingClientRect().bottom <= listRect.bottom + 1,
+      };
+    })()`)
+    expect(DEFAULT_OFFLINE_SPOT.combos.length).toBeGreaterThan(30)
+    expect(await inspectList()).toEqual({ count: DEFAULT_OFFLINE_SPOT.combos.length, fillsPanel: true, scrolls: true })
+    await browser.setViewport(390, 844)
+    await assertNoOverflow(browser, 'Study full hand list @390x844')
+    expect(await inspectList()).toEqual({ count: DEFAULT_OFFLINE_SPOT.combos.length, fillsPanel: true, scrolls: true })
+    await browser.setViewport(1440, 900)
+  }, 20_000)
+
   test('Study groups matrix display controls above hand filters', async () => {
     const browser = cdp
     if (!browser) {
