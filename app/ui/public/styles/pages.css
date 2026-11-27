@@ -874,6 +874,10 @@
   color: var(--palette-primary-main);
 }
 
+.rw-study-hand-filters .rw-filter-pill:disabled {
+  opacity: 0.28;
+}
+
 .rw-data-table-wrap {
   border-radius: 10px;
   background: var(--palette-paper-elevation1);
