@@ -228,7 +228,6 @@ export const StudyPage = clientEntry(
     let exportOpen = false
     let nodelockOpen = false
     let cfrAbortController: AbortController | null = null
-    let cfrProgressWrapEl: HTMLElement | undefined
     let cfrProgressBarEl: HTMLElement | undefined
     let cfrProgressPctEl: HTMLElement | undefined
     let cfrSolveBtnLabelEl: HTMLElement | undefined
@@ -248,15 +247,6 @@ export const StudyPage = clientEntry(
     let cachedSeatsClosed: boolean | null = null
     let cachedSeats: ReturnType<typeof buildTableSeatsState> = []
 
-    const flushCfrStateDom = () => {
-      if (cfrProgressWrapEl) cfrProgressWrapEl.style.display = solvingCfr ? 'flex' : 'none'
-      if (cfrProgressBarEl) cfrProgressBarEl.style.width = `${solveProgress}%`
-      if (cfrProgressPctEl) cfrProgressPctEl.textContent = `${solveProgress}%`
-      if (cfrSolveBtnLabelEl) {
-        cfrSolveBtnLabelEl.textContent = solvingCfr ? `求解中 ${solveProgress}% · 重新解算` : '运行浏览器 CFR 解算'
-      }
-    }
-
     const spotCache = new Map<string, SpotSolutionModel>()
     const cacheSpot = (key: string, val: SpotSolutionModel) => {
       if (spotCache.size >= 64) {
@@ -266,24 +256,29 @@ export const StudyPage = clientEntry(
       spotCache.set(key, val)
     }
 
-    const flushCfrProgressDom = (pct: number) => {
-      if (cfrProgressBarEl) cfrProgressBarEl.style.width = `${pct}%`
-      if (cfrProgressPctEl) cfrProgressPctEl.textContent = `${pct}%`
-      if (cfrSolveBtnLabelEl) {
-        cfrSolveBtnLabelEl.textContent = solvingCfr ? `求解中 ${pct}% · 重新解算` : '运行浏览器 CFR 解算'
+    const flushCfrProgressDom = () => {
+      const pct = solvingCfr ? solveProgress : 100
+      if (cfrProgressBarEl) {
+        cfrProgressBarEl.setAttribute('aria-valuenow', String(pct))
+        cfrProgressBarEl.style.setProperty('--study-solve-progress', `${pct}%`)
+      }
+      // Update the text nodes Remix owns instead of replacing them.
+      if (cfrProgressPctEl?.firstChild) cfrProgressPctEl.firstChild.nodeValue = `${pct}%`
+      if (cfrSolveBtnLabelEl?.firstChild) {
+        cfrSolveBtnLabelEl.firstChild.nodeValue = solvingCfr ? `求解中 ${pct}% · 重新解算` : '运行浏览器 CFR 解算'
       }
     }
 
     const scheduleCfrProgressDom = (pct: number) => {
       solveProgress = pct
       if (typeof requestAnimationFrame !== 'function') {
-        flushCfrProgressDom(pct)
+        flushCfrProgressDom()
         return
       }
       if (cfrProgressRaf) return
       cfrProgressRaf = requestAnimationFrame(() => {
         cfrProgressRaf = 0
-        flushCfrProgressDom(solveProgress)
+        flushCfrProgressDom()
       })
     }
 
@@ -296,12 +291,11 @@ export const StudyPage = clientEntry(
         cfrAbortController.abort()
         cfrAbortController = null
       }
+      solvingCfr = false
+      flushCfrProgressDom()
       if (nextStatus !== undefined) {
         ++requestSeq
-        solvingCfr = false
-        solveProgress = 0
         statusMessage = nextStatus
-        flushCfrStateDom()
         void handle.update()
       }
     }
@@ -421,7 +415,7 @@ export const StudyPage = clientEntry(
         },
         { signal: ctrl.signal },
       )
-      flushCfrStateDom()
+      flushCfrProgressDom()
       void handle.update()
       try {
         const res = await solvePromise
@@ -440,7 +434,6 @@ export const StudyPage = clientEntry(
         if (meta?.cacheKeyToSave) {
           cacheSpot(meta.cacheKeyToSave, spot)
         }
-        solveProgress = 100
         statusMessage = ''
       } catch (err) {
         if (seq !== requestSeq || ctrl.signal.aborted || isCfrAbortError(err)) return
@@ -449,7 +442,7 @@ export const StudyPage = clientEntry(
         if (seq === requestSeq) {
           if (cfrAbortController === ctrl) cfrAbortController = null
           solvingCfr = false
-          flushCfrStateDom()
+          flushCfrProgressDom()
           void handle.update()
         }
       }
@@ -536,7 +529,6 @@ export const StudyPage = clientEntry(
         ++requestSeq
         cancelActiveCfr()
         loadingSpot = false
-        solvingCfr = false
         if (boardCards.length === 0) {
           spot = computePreflopFallbackSpot({
             gametype,
@@ -590,7 +582,6 @@ export const StudyPage = clientEntry(
       }
 
       cancelActiveCfr()
-      solvingCfr = false
       const seq = ++requestSeq
       const locksKey = customDraft.locks.length
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
@@ -1030,7 +1021,6 @@ export const StudyPage = clientEntry(
           ++requestSeq
           cancelActiveCfr()
           loadingSpot = false
-          solvingCfr = false
           activeTab = 'plo'
           gametype = variant === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
           depth = '100'
@@ -1946,6 +1936,8 @@ export const StudyPage = clientEntry(
         )
       }
 
+      const displayedProgress = solvingCfr ? solveProgress : 100
+
       // ==================== MAIN STUDY SOLUTION WORKSPACE (/solutions, /study/*) ====================
       const activeModeObj = gameModes.find((m) => m.id === gametype) ?? DEFAULT_GAME_MODES[0]!
       const activePlayersCount = activeModeObj.players ?? inferPlayersCountFromGametype(gametype)
@@ -2556,50 +2548,6 @@ export const StudyPage = clientEntry(
             ) : null}
           </div>
 
-          {/* Status & Progress Bar (always mounted with fixed flex height to eliminate workspace LayoutShift) */}
-          <div
-            class="flex items-center justify-between gap-3 border-b border-white/10 bg-paper-elevation1 px-3.5 py-1.5 text-[11px] min-h-[28px]"
-          >
-            <span
-              role="status"
-              data-tst="study-solve-status"
-              class="text-text-secondary"
-            >
-              {statusMessage || formatStrategySource(spot)}
-            </span>
-            <div
-              mix={ref((el) => {
-                cfrProgressWrapEl = el
-              })}
-              class="items-center gap-2"
-              style={{ display: solvingCfr ? 'flex' : 'none' }}
-            >
-              <div class="h-1.5 w-28 overflow-hidden rounded-full bg-paper-elevation4">
-                <div
-                  mix={ref((el) => {
-                    cfrProgressBarEl = el
-                  })}
-                  class="h-full bg-button-primary-main transition-[width] duration-75"
-                  style={{ width: `${solveProgress}%` }}
-                />
-              </div>
-              <span
-                mix={ref((el) => {
-                  cfrProgressPctEl = el
-                })}
-                class="font-semibold text-primary-main tabular-nums"
-              >
-                {solveProgress}%
-              </span>
-              <button
-                type="button"
-                class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
-                mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
-              >
-                停止
-              </button>
-            </div>
-          </div>
 
           {/* Main Center Stage + Right Inspector */}
           <div class="rw-study-workspace">
@@ -2640,6 +2588,39 @@ export const StudyPage = clientEntry(
                     已锁定 {customDraft.locks.length} 组
                   </span>
                 ) : null}
+                <div class="rw-study-tab-status" data-tst="study-tab-status">
+                  <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
+                    {statusMessage || formatStrategySource(spot)}
+                  </span>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <div
+                      role="progressbar"
+                      aria-label="浏览器求解进度"
+                      aria-valuenow={displayedProgress}
+                      class="rw-study-solve-progress"
+                      style={{ '--study-solve-progress': `${displayedProgress}%` }}
+                      mix={ref((el) => { cfrProgressBarEl = el })}
+                    />
+                    <span
+                      class="w-8 text-right font-semibold text-primary-main tabular-nums"
+                      aria-hidden="true"
+                      data-tst="study-solve-progress-value"
+                      mix={ref((el) => { cfrProgressPctEl = el })}
+                    >
+                      {`${displayedProgress}%`}
+                    </span>
+                    {solvingCfr ? (
+                      <button
+                        type="button"
+                        data-tst="study-stop-solve"
+                        class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
+                        mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
+                      >
+                        停止
+                      </button>
+                    ) : null}
+                  </div>
+                </div>
               </div>
 
               {/* CUSTOM AI BUILDER PANEL (collapsible top or side inside Custom AI tab) */}

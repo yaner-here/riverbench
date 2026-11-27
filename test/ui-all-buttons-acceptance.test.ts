@@ -940,6 +940,48 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 30_000)
 
+  test('Study keeps visible solve progress beside the tabs and restores idle progress', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping Study progress check.')
+      return
+    }
+    await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/study/study`)
+    const statusRow = `document.querySelector('[data-tst="study-tab-status"]')`
+    const value = `Number(${statusRow}.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'))`
+    const label = `${statusRow}.querySelector('[data-tst="study-solve-progress-value"]').textContent`
+    const stop = `${statusRow}.querySelector('[data-tst="study-stop-solve"]')`
+    expect(await browser.eval(`(() => {
+      const status = ${statusRow};
+      const tabs = status.parentElement.querySelector('[role="tablist"]').getBoundingClientRect();
+      const text = status.querySelector('[role="status"]').getBoundingClientRect();
+      const progress = status.querySelector('[role="progressbar"]').getBoundingClientRect();
+      return text.left >= tabs.right && progress.left >= text.right && progress.height > 0
+        && Math.max(tabs.top, progress.top) < Math.min(tabs.bottom, progress.bottom);
+    })()`)).toBe(true)
+    expect(await browser.eval(value)).toBe(100)
+    expect(await browser.eval(label)).toBe('100%')
+    expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
+
+    const starting = await browser.eval<number>(`(() => {
+      document.querySelector('[data-tst="tab_custom"]').click();
+      return ${value};
+    })()`)
+    expect(starting).toBeGreaterThanOrEqual(0)
+    expect(starting).toBeLessThan(100)
+    const deadline = Date.now() + 8_000
+    while (Date.now() < deadline && !(await browser.eval(`${value} === 100 && !${stop}`))) await sleep(40)
+    expect(await browser.eval(value)).toBe(100)
+    expect(await browser.eval(label)).toBe('100%')
+    expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
+
+    await browser.setViewport(390, 844)
+    await assertNoOverflow(browser, 'Study tab status @390x844')
+    expect(await browser.eval(label)).toBe('100%')
+    await browser.setViewport(1440, 900)
+  }, 20_000)
+
   test('Study groups matrix display controls above hand filters', async () => {
     const browser = cdp
     if (!browser) {

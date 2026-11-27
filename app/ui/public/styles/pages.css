@@ -248,6 +248,33 @@
   min-width: 0;
 }
 
+.rw-study-tab-status {
+  display: flex;
+  flex: 1 1 15rem;
+  min-width: 0;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 11px;
+}
+
+.rw-study-solve-progress {
+  inline-size: 5rem;
+  block-size: 0.375rem;
+  overflow: hidden;
+  border-radius: 9999px;
+  background: var(--palette-paper-elevation4);
+}
+
+.rw-study-solve-progress::before {
+  content: '';
+  display: block;
+  block-size: 100%;
+  inline-size: var(--study-solve-progress);
+  background: var(--palette-primary-main);
+  transition: inline-size 75ms ease;
+}
+
 .rw-inspector-box {
   container-type: inline-size;
 }
