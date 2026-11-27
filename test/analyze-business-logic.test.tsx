@@ -912,6 +912,44 @@ Board [Ac 5d 2s 8c 3h]`
     expect(studyUrl).toContain('board=Qs9c4d')
   })
 
+  test('grades the recorded PLO4 and PLO5 river combo with browser DCFR', async () => {
+    await withIsolatedApp(async ({ app }) => {
+      for (const holeCount of [4, 5]) {
+        const hero = holeCount === 4 ? 'As Ah Kd Qh' : 'As Ah Kd Qh 6d'
+        const villain = holeCount === 4 ? 'Kh Ks Qc Tc' : 'Kh Ks Qc Tc 8s'
+        let text = SAMPLE_POKERSTARS_HAND
+          .replace('876543210', `87654321${holeCount}`)
+          .replace("Hold'em No Limit", holeCount === 4 ? 'Omaha Pot Limit' : '5 Card Omaha Pot Limit')
+          .replaceAll('[As Kd]', `[${hero}]`)
+          .replaceAll('[Ah Qc]', `[${villain}]`)
+        if (holeCount === 5) {
+          const additionalSeats = [3, 4, 5, 6]
+          text = text.replace('2-max', '6-max')
+            .replace('Hero: posts small blind', additionalSeats.map((n) => `Seat ${n}: Player${n} ($100 in chips)`).join('\n') + '\nHero: posts small blind')
+            .replace('Hero: raises', additionalSeats.map((n) => `Player${n}: folds`).join('\n') + '\nHero: raises')
+        }
+        const up = await app.fetch(new Request('http://127.0.0.1/hand-history/upload/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text, filename: `plo${holeCount}.txt`, source: 'PokerStars' }),
+        }))
+        expect(up.status).toBe(201)
+        const { hands } = (await up.json()) as { hands: HandHistoryRow[] }
+        const [hand] = hands
+        const replay = parseHandReplay(hand!)
+        expect(replay.hole).toEqual(hero.split(' '))
+        expect(replay.steps.find((step) => step.type === 'show' && step.player === 'Villain')?.shownCards).toEqual(villain.split(' '))
+        expect(buildHandBrowserCfrSpot(hand!, 40)?.request).toMatchObject({
+          board: '7c4h2sJdAc', variant: `plo${holeCount}`, precisionMode: 'exact',
+        })
+        const grade = await gradeHandWithBrowserCfr(hand!, { iterations: 40 })
+        expect(grade?.grading).toMatchObject({ source: 'browser-cfr', street: 'river', heroAction: 'C' })
+        expect(grade?.grading.spotKey).toContain(`custom|plo${holeCount}|exact|`)
+        expect(Number.isFinite(grade?.evLossBb)).toBe(true)
+      }
+    })
+  })
+
   test('runs Browser CFR purely client-side, persists via PATCH /hand-history/hands/grade/, and renders honest CFR vs heuristic provenance badges', async () => {
     await withIsolatedApp(async ({ app }) => {
       // 1. Upload Hand #9101001 (goes to river)

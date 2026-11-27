@@ -1,3 +1,4 @@
+import { cards, cardText } from '../../../data/public/poker.js'
 import { isCfrAbortError, runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
 import {
   parseHandReplay,
@@ -167,6 +168,10 @@ export function buildHandBrowserCfrSpot(
   if (!targetStreet || heroStepIdx < 0) return null
 
   const firstTargetStreetIdx = replay.steps.findIndex((s) => s.street === targetStreet)
+  const streetPlayers = new Set(
+    replay.steps.filter((step) => step.street === targetStreet && VOLUNTARY_TYPES.has(step.type)).map((step) => step.player),
+  )
+  const numOpponents = Math.max(1, streetPlayers.size - 1)
   const heroStep = replay.steps[heroStepIdx]!
   const boardCount = targetStreet === 'river' ? 5 : targetStreet === 'turn' ? 4 : 3
   const boardStr = replay.board.slice(0, boardCount).join('')
@@ -216,7 +221,7 @@ export function buildHandBrowserCfrSpot(
   )
 
   const actor: 'OOP' | 'IP' = hand.relPos === 'OOP' ? 'OOP' : 'IP'
-  const heroCombo = replay.hole.join('')
+  const heroCombo = canonicalHoleKey(replay.hole)
   const heroIsAggressor = hand.aggression === 'Raiser'
   const oopPos = actor === 'OOP' ? hand.heroPos || 'BB' : hand.villainPos || 'BB'
   const ipPos = actor === 'IP' ? hand.heroPos || 'BTN' : hand.villainPos || 'BTN'
@@ -272,6 +277,10 @@ export function buildHandBrowserCfrSpot(
       displayPotBb: potAtDecision,
       stack: remainingStack,
       variant,
+      ...(variant !== 'nlhe' ? { numOpponents } : {}),
+      ...(variant !== 'nlhe' && targetStreet === 'river' && numOpponents === 1
+        ? { precisionMode: 'exact' as const }
+        : {}),
       oopRange,
       ipRange,
       betSizes,
@@ -286,10 +295,7 @@ export function buildHandBrowserCfrSpot(
 }
 
 function canonicalHoleKey(holeCards: readonly string[]): string {
-  const rankOrder = 'AKQJT98765432'
-  const suitOrder = 'shdc'
-  const idx = (c: string) => rankOrder.indexOf(c[0]!) * 4 + suitOrder.indexOf(c[1]!)
-  return [...holeCards].sort((a, b) => idx(a) - idx(b)).join('')
+  return cards(holeCards.join('')).filter((card): card is number => card !== undefined).sort((a, b) => a - b).map(cardText).join('')
 }
 
 /**
@@ -311,10 +317,10 @@ export async function gradeHandWithBrowserCfr(
   const replay = parseHandReplay(hand)
   const exactKey = replay.hole.length >= 2 ? canonicalHoleKey(replay.hole) : ''
 
-  const comboEntry =
-    result.combos.find((c) => c.combo === exactKey) ??
-    result.combos.find((c) => c.hand === hand.handClass)
-  const cell = comboEntry ?? result.ploBuckets?.[hand.handClass] ?? result.matrix[hand.handClass]
+  const exactCombo = result.combos.find((c) => c.combo === exactKey)
+  const cell = spot.request.variant === 'nlhe'
+    ? exactCombo ?? result.combos.find((c) => c.hand === hand.handClass) ?? result.matrix[hand.handClass]
+    : exactCombo
   if (!cell) return null
 
   const probs = cell.probs ?? {}
@@ -406,7 +412,7 @@ export async function gradeHandWithBrowserCfr(
       heroFreqPct: Number((chosenP * 100).toFixed(1)),
       bestAction,
       bestFreqPct: Number((maxP * 100).toFixed(1)),
-      provenance: `浏览器 Web Worker CFR 实时求解（${spot.street.toUpperCase()} · ${result.iterations} 次迭代 · 可剥削度 ${result.exploitabilityBb100} bb/100 · ${result.elapsedMs}ms）。`,
+      provenance: `浏览器 Web Worker ${result.solverBackend === 'wasm_compact_dcfr' ? 'DCFR' : 'CFR'} 实时求解（${spot.street.toUpperCase()} · ${result.iterations} 次迭代 · 可剥削度 ${result.exploitabilityBb100} bb/100 · ${result.elapsedMs}ms）。`,
     },
   }
 }

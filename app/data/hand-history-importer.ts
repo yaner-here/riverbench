@@ -537,7 +537,9 @@ function gradeAgainstGto(
         source: 'unsolved',
         street: null,
         label: '未解算',
-        provenance: '缺少有效 Hero 底牌，无法进行 GTO 评估。',
+        provenance: hole.length === 4 || hole.length === 5
+          ? '可在牌谱回放中运行奥马哈浏览器求解。'
+          : '缺少有效 Hero 底牌，无法进行 GTO 评估。',
       },
     }
   }

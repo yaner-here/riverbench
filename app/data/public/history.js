@@ -79,12 +79,20 @@ function recordedHandTime(rules) {
     zone:zone??null,
   };
 }
+function omahaHoleCount(rules) {
+  const isPotLimitOmaha = /\bplo(?:[ -]?[45])?\b/i.test(rules) ||
+    (/\bomaha(?:[ -]?[45])?\b/i.test(rules) && /\bpot[ -]limit\b/i.test(rules));
+  if (!isPotLimitOmaha || /\b(?:hi[ /-]?lo|high[ /-]?low|h\/l|8[ -]or[ -]better)\b/i.test(rules)) return 2;
+  return /\b(?:(?:5|five)[ -]card[ -]omaha|(?:omaha|plo)[ -]?5)\b/i.test(rules) ? 5 : 4;
+}
+
 function newHand(header, lineNo) {
   const [, id, rules] = header, sb = blinds.exec(rules);
   const stakes = sb ? {smallBlind:amount(sb[2]), bigBlind:amount(sb[4]), currency:sb[5]?.toUpperCase() ?? currencyOf(sb[1]+sb[3])} : null;
   const recordedAt=recordedHandTime(rules);
-  const hand = {id, stakes, hero:null, hole:[], board:[], actions:[], warnings:[], ...(recordedAt?{recordedAt}:{})};
-  if (!/hold['’]?em.*no limit/i.test(rules)) warn(hand, lineNo, '非标准无限注德州扑克标题；仍尝试解析通用记录。');
+  const holeCount = omahaHoleCount(rules);
+  const hand = {id, stakes, hero:null, hole:[], board:[], actions:[], warnings:[], holeCount, ...(recordedAt?{recordedAt}:{})};
+  if (holeCount === 2 && !/hold['’]?em.*no limit/i.test(rules)) warn(hand, lineNo, '非标准无限注德州扑克标题；仍尝试解析通用记录。');
   if (!stakes || !(stakes.smallBlind > 0 && stakes.bigBlind >= stakes.smallBlind)) {
     hand.stakes = null;
     warn(hand, lineNo, '未识别有效的盲注。');
@@ -122,6 +130,7 @@ export function parseHistory(text, onAdmit) {
     }
     const start = hand.start;
     delete hand.start;
+    delete hand.holeCount;
     // A header, stacks or a summary label alone cannot replace a replayable batch.
     if (hand.actions.length || hand.hole.length || hand.board.length) {
       hands.push(hand); seen.add(hand.id);
@@ -169,7 +178,7 @@ export function parseHistory(text, onAdmit) {
     const dealt = line.match(/^Dealt to (.+?) \[(.*)\]$/);
     if (dealt) {
       const hole = parseCardText(dealt[2]);
-      if (!hole || hole.length!==2 || hole.some(c=>hand.board.includes(c)) || hand.hero) {
+      if (!hole || hole.length!==hand.holeCount || hole.some(c=>hand.board.includes(c)) || hand.hero) {
         warn(hand, ln, '不支持重复的 Dealt to 行或无效底牌；此行忽略。');
       } else {
         hand.hero = dealt[1]; hand.hole = hole;
@@ -203,8 +212,8 @@ export function parseHistory(text, onAdmit) {
       const action=event(street, player, actionType[verb], a ? amount(a[1]) : null, a?.[2] ? amount(a[2]) : null, allIn);
       if(street==='showdown'&&verb==='shows'){
         const token=raw.match(/^\[([^\]]+)\](?:\s+\([^()]*\))?$/);
-        const pair=token?parseCardText(token[1]):null;
-        if(pair?.length===2)action.shownCards=pair;
+        const shown=token?parseCardText(token[1]):null;
+        if(shown?.length===hand.holeCount)action.shownCards=shown;
       }
       hand.actions.push(action);
     } else if (/^(?:Uncalled bet|Dealt to)\b/.test(line) || /: (?:posts|calls|bets|raises)\b/.test(line)) {

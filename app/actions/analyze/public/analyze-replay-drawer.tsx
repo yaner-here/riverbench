@@ -132,9 +132,10 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
     })
 
     const shownCards = new Map<string, Array<[string, 's' | 'h' | 'd' | 'c']>>()
+    const holeCount = replay?.hole.length || 2
     for (let i = 0; i <= clampedStep && i < steps.length; i++) {
       const s = steps[i]!
-      if (s.type === 'show' && s.shownCards?.length === 2 && s.player !== hand?.heroNickname) {
+      if (s.type === 'show' && s.shownCards?.length === holeCount && s.player !== hand?.heroNickname) {
         shownCards.set(s.player, parseCardPairs(s.shownCards.join('')))
       }
     }
