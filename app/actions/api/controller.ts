@@ -1,12 +1,6 @@
 import * as s from 'remix/data-schema'
 import { createController } from 'remix/router'
 
-import { analyzeHistory, analyzerSample } from '../../data/analyzer.js'
-import {
-  flopSampleVersion,
-  requireFixedFlopSample,
-  solveFlopStudySample,
-} from '../../data/flop-study-sample.js'
 import { equity, icm } from '../../data/public/poker.js'
 import type { SolveCache } from '../../data/solve-cache.ts'
 import {
@@ -63,20 +57,13 @@ export default createController(routes.api, {
         local: true,
       })
     },
-    analyzerSample() {
-      return json(analyzerSample)
-    },
     solveTree: jsonAction((v, cached) => reply(cached(treeVersion, normalizeTree(v), solveTree))),
     solveTurn: jsonAction((v, cached) => reply(cached(turnVersion, normalizeTurn(v), solveTurn))),
-    solveFlopSample: jsonAction((v, cached) =>
-      reply(cached(flopSampleVersion, requireFixedFlopSample(v), solveFlopStudySample)),
-    ),
     turnPosterior: jsonAction((v, cached) => {
       const { result } = cached(turnVersion, normalizeTurn(v.config), solveTurn)
       const request = { limit: v.limit, oop: v.oop, ip: v.ip, pair: v.pair, sample: v.sample }
       return turnPosterior(result, v.nodeId, request)
     }),
-    analyze: jsonAction((v) => analyzeHistory(v)),
     equity: jsonAction((v) => equity(v as Parameters<typeof equity>[0])),
     icm: jsonAction((v) => ({ awards: icm(v as Parameters<typeof icm>[0]) })),
   },

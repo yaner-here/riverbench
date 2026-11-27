@@ -1,21 +1,13 @@
 # Precomputed GTO Decision Database Architecture
 
-This project separates **read-only GTO decision lookup** from **real-time interactive solving**:
+This project separates **read-only precomputed GTO lookup** from **real-time interactive solving**:
 
-1. **No Server-Side Dynamic Solver Cache**:
-   - The backend exposes precomputed solution lookups (`/solutions/*`) strictly read-only against `data/gto-library.sqlite`.
-   - Dynamic Custom AI solving, arbitrary turn/river runouts, Nodelocking, and Range Builder checks execute directly in the user's browser via a dedicated `'self'`-origin **Web Worker** (`app/data/public/cfr-worker.ts`).
+1. **Read-Only Native C++ Precomputed Library (`data/gto-library.sqlite`)**:
+   - Solved offline by the C++17 `river-gto` engine (`native/gto/`) across 19 catalog profiles (`Cash` 6-Max/4-Max/HU/9-Max Ante/Straddle, `MTT`, `PKO`, `Spin & Go`, `HU SnG`, `PLO4`, `PLO5`), validated with SHA-256 manifests in `exports/gto-results/`, and packed via `scripts/build-gto-db.ts` (`bun run db:build-gto`).
+   - Exposed strictly read-only through `/game-modes`, `/solutions/spot-solution`, `/solutions/board-usage`, and `/solutions/aggregated-reports` using Zstd-compressed payloads (`Bun.zstdCompressSync`).
 
-2. **Storage Size Tradeoff & Balanced Compromise**:
-   - Storing complete unabstracted 1,755-flop × multi-turn × multi-river game trees across multiple stack depths requires **~180–250 GB** per format.
-   - Instead, `scripts/build-gto-db.ts` builds a **Balanced Compromise Library (~15–400 MB SQLite + Zstd)** containing:
-     - **Game Modes** (`Cash` 6-Max/4-Max/HU/9-Max Ante, `MTT`, `Spin & Go`, `HU SnG`, `PLO4`, `PLO5`).
-     - **Full Preflop Solution Trees** (`20bb / 30bb / 40bb / 50bb / 100bb / 200bb`) covering RFI, Facing Open, 3-Bet, 4-Bet, Squeeze, and Blind vs Blind Limp nodes.
-     - **85 Stratified Canonical Flops** (`25 ⊂ 49 ⊂ 85` flop subsets across suit/pairing/connectivity/high-card classifications) + postflop decision chains (`OOP First`, `IP vs Check`, `IP vs C-Bet`, `OOP vs Bet`) + **Aggregated Flop Report rows** + flagship Turn/River continuation nodes.
-     - **Zstd Blob Payloads (`Bun.zstdCompressSync`)**: full 13×13 class strategies (`EV`, `EQ`, `EQR`), individual suit-combo frequencies & EVs, blocker fold/EV shift metrics, and made-hand/draw breakdowns compress ~8–12× cleanly inside SQLite.
+2. **Client-Side Web Worker CFR+ (`app/data/public/browser-cfr.ts`)**:
+   - Dynamic Custom AI solving, arbitrary turn/river runouts, Nodelocking, Range Builder grading, and out-of-catalog hand-history review execute directly in the user's browser via `'self'`-origin `cfr-worker.ts` without blocking the UI thread.
 
-3. **Rebuilding Locally**:
-   ```sh
-   bun run db:build-gto
-   ```
-   Outputs `data/gto-library.sqlite` (typically ~18–25 MB) ready for read-only mounting by `server.ts`.
+3. **Exact Reference Solvers (`app/data/solver-*.js`)**:
+   - Exact zero-abstraction JS public-tree solvers (`solver-tree.js`, `solver-turn.js`, `solver-flop.js`) provide ground-truth NashConv verification, PLO4/PLO5 offline river solving (`scripts/solve-offline-river.ts`), and local benchmarks (`bun run solver:bench`).

@@ -23,8 +23,8 @@ import {
   type HandHistoryRow,
   type HandResultsData,
 } from '../app/actions/analyze/public/analyze-types.ts'
-import { analyzerSample } from '../app/data/analyzer.js'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
+import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { DrizzleGtoLibraryRepository } from '../app/data/storage/drizzle/gto-library-repo.ts'
 import { gtoGameModes } from '../app/data/storage/drizzle/gto-schema.ts'
@@ -105,8 +105,8 @@ function withIsolatedApp(
 
 describe('Analyze Phase 1: Importer parsing, poker math, positions, All-in EV & grading', () => {
   test('ignores SUMMARY seat lines (no phantom seats) and excludes sitting-out seats', () => {
-    // analyzerSample has "*** SUMMARY *** Seat 1: Hero (button) (small blind) showed [As Kd] and won ($12)"
-    const res = importMultiFormatHands(analyzerSample.text, emptyGto)
+    // SAMPLE_POKERSTARS_HAND has "*** SUMMARY *** Seat 1: Hero (button) (small blind) showed [As Kd] and won ($12)"
+    const res = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto)
     expect(res.hands).toHaveLength(1)
     const hand = res.hands[0]!
     expect(hand.playersCount).toBe(2)
@@ -435,7 +435,7 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
         new Request('http://127.0.0.1/hand-history/upload/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: analyzerSample.text, filename: 's1.txt' }),
+          body: JSON.stringify({ text: SAMPLE_POKERSTARS_HAND, filename: 's1.txt' }),
         }),
       )
       expect(up1.status).toBe(201)
@@ -447,7 +447,7 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
         new Request('http://127.0.0.1/hand-history/upload/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: analyzerSample.text, filename: 's1-copy.txt' }),
+          body: JSON.stringify({ text: SAMPLE_POKERSTARS_HAND, filename: 's1-copy.txt' }),
         }),
       )
       expect(dupRes.status).toBe(409)
@@ -472,7 +472,7 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
         new Request('http://127.0.0.1/hand-history/upload/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ text: analyzerSample.text, filename: 'over.txt' }),
+          body: JSON.stringify({ text: SAMPLE_POKERSTARS_HAND, filename: 'over.txt' }),
         }),
       )
       expect(overQuota.status).toBe(403)

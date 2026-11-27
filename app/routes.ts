@@ -96,12 +96,9 @@ export const routes = route({
   }),
   api: route('/api', {
     health: get('/health'),
-    analyzerSample: get('/analyze-sample'),
     solveTree: post('/solve-tree'),
     solveTurn: post('/solve-turn'),
-    solveFlopSample: post('/solve-flop-sample'),
     turnPosterior: post('/turn-posterior'),
-    analyze: post('/analyze'),
     equity: post('/equity'),
     icm: post('/icm'),
   }),

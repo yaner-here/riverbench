@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { analyzerSample } from '../app/data/analyzer.js'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
+import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter, defaultStorage } from '../app/router.ts'
@@ -216,7 +216,7 @@ describe('River Workbench APIs & multi-user auth isolation', () => {
         new Request('http://127.0.0.1/hand-history/upload/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Cookie: cookie1 },
-          body: JSON.stringify({ text: analyzerSample.text, filename: 'alice.txt', source: 'PokerStars' }),
+          body: JSON.stringify({ text: SAMPLE_POKERSTARS_HAND, filename: 'alice.txt', source: 'PokerStars' }),
         }),
       )
       expect(up1.status).toBe(201)
