@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "river-workbench",
+      "name": "riverbench",
       "dependencies": {
         "@tabler/icons": "^3.53.0",
         "drizzle-orm": "^0.45.4",

@@ -20,7 +20,7 @@ const resolveClientEntry = async (_id: string, component: { name: string }) => (
   importMap: { imports: {} },
 })
 
-test('GET / returns the server-rendered River Workbench Dashboard home page', async () => {
+test('GET / returns the server-rendered RiverBench Dashboard home page', async () => {
   const response = await router.fetch(new Request(new URL(routes.home.href(), 'http://127.0.0.1')))
   expect(response.status).toBe(200)
   expect(response.headers.get('Content-Type')).toMatch(/text\/html/)
@@ -82,7 +82,7 @@ test('each Guide deep link renders standalone help and same-origin next steps', 
     expect(response.status).toBe(200)
     const html = await response.text()
     expect(html).toContain('data-initial-subpage="guide"')
-    expect(html).toContain(`<title>${title} - River Workbench</title>`)
+    expect(html).toContain(`<title>${title} - RiverBench</title>`)
     expect(html).toContain('id="workbenchGuides"')
     expect(html).toContain(`id="guide-title-${page}" tabindex="-1">${title}</h1>`)
     const article = html.match(
@@ -101,7 +101,7 @@ test('each Guide deep link renders standalone help and same-origin next steps', 
   }
 })
 
-test('every River Workbench workspace sub-route returns HTTP 200', async () => {
+test('every RiverBench workspace sub-route returns HTTP 200', async () => {
   const subroutes = [
     '/',
     '/play',

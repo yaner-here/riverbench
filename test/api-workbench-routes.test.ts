@@ -152,7 +152,7 @@ function extractCookies(res: Response): string {
   return cookies.join('; ')
 }
 
-describe('River Workbench APIs & multi-user auth isolation', () => {
+describe('RiverBench APIs & multi-user auth isolation', () => {
   test('supports canonical page routes and read-only /solutions/* lookup', async () => {
     await withTestApp(async (app) => {
       for (const routePath of [

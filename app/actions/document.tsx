@@ -40,7 +40,7 @@ const titles: Record<WorkbenchPage, string> = {
 }
 
 const SPECULATION_RULES_JSON = JSON.stringify({
-  tag: 'river-workbench-nav-prefetch',
+  tag: 'riverbench-nav-prefetch',
   prefetch: [
     {
       where: {
@@ -81,9 +81,9 @@ export function Document(handle: Handle<DocumentProps>) {
           <meta name="viewport" content="width=device-width,initial-scale=1" />
           <meta name="color-scheme" content="dark light" />
           <meta name="text-scale" content="scale" />
-          <meta name="description" content="River Workbench · 基于 Remix 3 + Bun 构建的德州扑克 GTO 求解与复盘工作台。" />
+          <meta name="description" content="RiverBench · 基于 Remix 3 + Bun 构建的德州扑克 GTO 求解与复盘工作台。" />
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-          <title>{(guide ? guides[guide].title : titles[page]) + ' - River Workbench'}</title>
+          <title>{(guide ? guides[guide].title : titles[page]) + ' - RiverBench'}</title>
           <meta name="rw-cfr-worker" content={cfrWorkerHref} />
           <link rel="stylesheet" href={styles} />
           <script type="speculationrules" nonce={nonce}>

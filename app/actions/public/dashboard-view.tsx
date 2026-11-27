@@ -1,5 +1,5 @@
 /**
- * Remix 3 client entry for the River Workbench Dashboard (/) view.
+ * Remix 3 client entry for the RiverBench Dashboard (/) view.
  * Hydrates live Practice & Analyze telemetry, persists customizable 20-tile
  * shortcut visibility + drag/button ordering via PUT /account/settings/.
  */
@@ -23,27 +23,21 @@ export interface ShortcutTile {
 }
 
 export const ALL_SHORTCUT_TILES: ReadonlyArray<ShortcutTile> = [
-  // 11 Default Selected Tiles
-  { id: 'StudySolutions_lib', title: '学习', subTitle: '研究任意牌面的对抗', icon: 'study', page: 'study', sub: 'study' },
-  { id: 'PracticeTrainer', title: '练习模式', subTitle: '对抗GTO对手进行游戏', icon: 'trainer', page: 'practice', sub: 'trainer' },
-  { id: 'AnalyzeFilesV4', title: '上传', subTitle: '分析你的游戏', icon: 'uploads', page: 'analyze', sub: 'uploads' },
-  { id: 'StudyCustomSolutions', title: '自定义解算结果', subTitle: '使用AI解算任何场景', icon: 'custom', page: 'study', sub: 'custom' },
-  { id: 'PracticeRangeBuilder', title: '范围构建', subTitle: '练习Range construction', icon: 'range', page: 'practice', sub: 'range' },
-  { id: 'AnalyzeHandsV4', title: '手牌', subTitle: '学习分析完的手牌', icon: 'hands', page: 'analyze', sub: 'hands' },
-  { id: 'StudyCustomReports', title: '自定义报告', subTitle: '使用AI技术学习所有翻牌', icon: 'reports', page: 'study', sub: 'reports' },
-  { id: 'PracticeDrills', title: '练习预设', subTitle: '管理练习预设', icon: 'drills', page: 'practice', sub: 'drills' },
-  { id: 'external_HelpCenter', title: '帮助中心', subTitle: 'River Workbench 使用指南与技巧', icon: 'help', page: 'study', sub: 'guide' },
-  { id: 'Coaching', title: '学习策略', subTitle: '浏览策略矩阵与决策树', icon: 'coaching', page: 'study', sub: 'study' },
-  { id: 'external_Deals', title: '工具箱', subTitle: 'Equity & ICM 计算工具', icon: 'deals', page: 'tools', badge: '新的' },
-  // 9 Extra Optional Tiles (dashboard-settings-available:*)
-  { id: 'StudySolLibSolutions', title: '翻后求解库', subTitle: '浏览预计算 Cash/MTT 解算库', icon: 'study', page: 'study', sub: 'strategy' },
+  // 9 Default Selected Tiles (strictly 1-to-1 unique route targets)
+  { id: 'StudySolutions_lib', title: '策略矩阵', subTitle: '研究任意牌面的对抗', icon: 'study', page: 'study', sub: 'study' },
+  { id: 'PracticeTrainer', title: '练习模式', subTitle: '对抗GTO对手与管理预设', icon: 'trainer', page: 'practice', sub: 'trainer' },
+  { id: 'AnalyzeFilesV4', title: '上传牌谱', subTitle: '导入并分析你的牌谱', icon: 'uploads', page: 'analyze', sub: 'uploads' },
+  { id: 'StudyCustomSolutions', title: '自定义解算', subTitle: '浏览器 CFR+ 解算任意场景', icon: 'custom', page: 'study', sub: 'custom' },
+  { id: 'PracticeRangeBuilder', title: '范围构建', subTitle: '练习 169 格起手牌范围', icon: 'range', page: 'practice', sub: 'range' },
+  { id: 'AnalyzeHandsV4', title: '手牌复盘', subTitle: '学习分析完的手牌', icon: 'hands', page: 'analyze', sub: 'hands' },
   { id: 'StudyReports', title: '聚合报告', subTitle: '研究已解算翻牌面聚合频率', icon: 'reports', page: 'study', sub: 'reports' },
-  { id: 'StudyPlansDashboard', title: '研究指南', subTitle: '查看策略矩阵与训练指南', icon: 'plans', page: 'study', sub: 'guide' },
-  { id: 'PracticeHands', title: '对局', subTitle: '按位置与失误级别复盘单局与 Turn', icon: 'hands', page: 'practice', sub: 'hands' },
+  { id: 'external_HelpCenter', title: '使用指南', subTitle: 'RiverBench 实战教程', icon: 'help', page: 'study', sub: 'guide' },
+  { id: 'external_Deals', title: '工具箱', subTitle: 'Equity & ICM 计算工具', icon: 'deals', page: 'tools', badge: '新的' },
+  // 5 Extra Optional Tiles (dashboard-settings-available:*)
+  { id: 'PracticeHands', title: '对局记录', subTitle: '按位置与失误级别复盘单局与 Turn', icon: 'hands', page: 'practice', sub: 'hands' },
   { id: 'PracticeSessions', title: '对局集', subTitle: '回顾每次训练对局集与 EV 损失', icon: 'sessions', page: 'practice', sub: 'sessions' },
   { id: 'PracticeStats', title: '练习统计', subTitle: '追踪长期 GTO 分数与底池分布', icon: 'stats', page: 'practice', sub: 'stats' },
-  { id: 'AnalyzeHandsV4Results', title: '牌谱结果', subTitle: '查看实际盈亏与 All-in EV 曲线', icon: 'results', page: 'analyze', sub: 'results' },
-  { id: 'GtoReports', title: 'GTO 报告', subTitle: '对比自身频率与 GTO 基准偏差', icon: 'gtoReports', page: 'analyze', sub: 'reports' },
+  { id: 'GtoReports', title: '分析报告', subTitle: '结果曲线、统计数据与 GTO 偏差', icon: 'gtoReports', page: 'analyze', sub: 'reports' },
   { id: 'UserAppearance', title: '外观主题', subTitle: '自定义矩阵配色与扑克牌面', icon: 'appearance', page: 'user', sub: 'appearance' },
 ]
 
@@ -54,10 +48,8 @@ export const DEFAULT_SELECTED_TILE_IDS: ReadonlyArray<string> = [
   'StudyCustomSolutions',
   'PracticeRangeBuilder',
   'AnalyzeHandsV4',
-  'StudyCustomReports',
-  'PracticeDrills',
+  'StudyReports',
   'external_HelpCenter',
-  'Coaching',
   'external_Deals',
 ]
 
@@ -132,19 +124,19 @@ const FEED_ARTICLES: FeedArticle[] = [
   },
   {
     title: '实战训练器：按均衡策略采样对手行动与混合频率精确评分',
-    excerpt: 'GTO 训练器根据对手手牌组合的真实均衡概率采样过牌、下注与加注响应，并按动作期望值精确计算混合策略 EV 损失。',
+    excerpt: 'GTO 训练器根据对手手牌组合的真实均衡概率采样过牌、下注与加注响应，并在侧栏统一管理练习预设与分底池统计。',
     kind: '指南',
     date: '训练模块',
     img: '/svg/icon-study.svg',
     href: routeHref('practice', 'trainer'),
   },
   {
-    title: '自定义练习预设（Drills）与分底池类型训练统计',
-    excerpt: '创建针对特定位置、底池类型与街道的专属训练预设，并在练习统计面板中追踪长期 GTO 得分与失误分布。',
+    title: '对局集、对局与 Turn 三级追踪复盘体系',
+    excerpt: '每次训练自动归档为对局集，支持按底池类型与评分等级下钻复盘单手牌及每步 Turn 决策。',
     kind: '指南',
     date: '训练追踪',
     img: '/svg/icon-study.svg',
-    href: routeHref('practice', 'drills'),
+    href: routeHref('practice', 'sessions'),
   },
   {
     title: '牌谱复盘与预计算 GTO 基准报告',
@@ -492,23 +484,6 @@ export const DashboardView = clientEntry(
           aria-label="仪表盘"
         >
 
-            {/* Quick Guide */}
-          <div class="rw-banner-row grid grid-cols-1 gap-3 md:grid-cols-[1fr_1.6fr]">
-            <a href={routeHref('study', 'guide')} class="rw-quick-guide flex items-center justify-between gap-3 rounded-md px-4 py-2.5">
-              <div class="flex items-center gap-2.5">
-                <span class="inline-flex h-7 w-7 items-center justify-center rounded-md bg-primary-main/15 font-bold text-primary-main">
-                  RW
-                </span>
-                <div>
-                  <div class="text-[13px] font-semibold text-text-primary">River Workbench 实战指南</div>
-                  <div class="text-[11px] text-text-secondary">查看策略矩阵、训练器与牌谱复盘教程</div>
-                </div>
-              </div>
-              <span class="text-[12px] font-semibold text-primary-main">→</span>
-            </a>
-
-          </div>
-
           {/* Main 2-Column Dashboard Body */}
           <div class="rw-dash-grid">
             {/* Left/Center Main Content */}
@@ -609,7 +584,7 @@ export const DashboardView = clientEntry(
                   </div>
                 </a>
 
-                <a href={routeHref('analyze', 'stats')} class="rw-surface rw-stat-card transition hover:border-white/20">
+                <a href={routeHref('analyze', 'reports')} class="rw-surface rw-stat-card transition hover:border-white/20">
                   <div class="flex items-center justify-between">
                     <div class="flex items-center gap-2">
                       <span class="text-[15px] font-semibold text-text-primary">{tr('dash.analyzeStats')}</span>
@@ -731,26 +706,10 @@ export const DashboardView = clientEntry(
                   Any bet made postflop that is larger than the size of the pot.
                 </p>
               </div>
-
-              <div class="rw-surface flex flex-col gap-3 p-4">
-                <div class="text-[14px] font-semibold text-text-primary">Resources</div>
-                <div class="grid grid-cols-2 gap-2 text-[12px]">
-                  <a href={routeHref('tools')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
-                    Poker Math / Tools
-                  </a>
-                  <a href={routeHref('study', 'study')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
-                    策略浏览器
-                  </a>
-                  <a href={routeHref('study', 'reports')} class="rw-surface-2 px-2.5 py-2 hover:bg-paper-elevation4">
-                    聚合报告
-                  </a>
-                </div>
-                <div class="text-[11px] text-text-secondary">Follow us · YouTube · X · Instagram · Twitch · Bilibili</div>
-              </div>
             </aside>
           </div>
 
-          {/* Full Customize Dashboard Modal (11 Selected + 9 Available Tiles + Drag/Button Reorder + PUT /account/settings/) */}
+          {/* Full Customize Dashboard Modal (9 Selected + 5 Available Tiles + Drag/Button Reorder + PUT /account/settings/) */}
           <dialog
             class="rw-dialog"
             data-tst="dashboard-settings-dialog"
@@ -878,7 +837,7 @@ export const DashboardView = clientEntry(
                   </div>
                 ) : (
                   <p class="rounded-sm bg-paper-elevation3 px-3 py-2 text-[12px] text-text-secondary">
-                    全部 20 个快捷方式均已添加到首页。
+                    全部 {ALL_SHORTCUT_TILES.length} 个快捷方式均已添加到首页。
                   </p>
                 )}
               </div>
@@ -896,7 +855,7 @@ export const DashboardView = clientEntry(
                   data-tst="dashboard-reset-default"
                   mix={on('click', () => {
                     draftSelectedIds = [...DEFAULT_SELECTED_TILE_IDS]
-                    note = '已恢复到默认 11 个快捷方式，点击确认后生效。'
+                    note = `已恢复到默认 ${DEFAULT_SELECTED_TILE_IDS.length} 个快捷方式，点击确认后生效。`
                     void handle.update()
                   })}
                 >

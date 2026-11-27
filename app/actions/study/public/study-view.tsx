@@ -1,5 +1,5 @@
 /**
- * Remix 3 client entry for River Workbench Study Solution Browser, Custom AI CFR,
+ * Remix 3 client entry for RiverBench Study Solution Browser, Custom AI CFR,
  * Aggregated Flop Reports, and PLO.
  *
  * Uses read-only precomputed /game-modes/, /solutions/spot-solution/,
@@ -314,7 +314,6 @@ export const StudyPage = clientEntry(
 
     // GMF modal state
     let gameModes: GameModeItem[] = DEFAULT_GAME_MODES
-    let gmfTab: 'library' | 'ai_sols' = 'library'
     let gmfFilters: GmfFilters = defaultGmfFilters()
     let gmfSearch = ''
     let gmfStarredIds = new Set<string>(['Cash6mGeneral_6mNL25R25', 'Cash6mGeneral_6mNL50R50'])
@@ -394,7 +393,6 @@ export const StudyPage = clientEntry(
     let cfrProgressBarEl: HTMLElement | undefined
     let cfrProgressPctEl: HTMLElement | undefined
     let cfrSolveBtnLabelEl: HTMLElement | undefined
-    let cfrCancelBtnEl: HTMLElement | undefined
     let cfrProgressRaf = 0
 
     // Per-spot render memoization caches (avoids recomputing 169 gradients, combos, rail & seats on unrelated updates)
@@ -416,10 +414,6 @@ export const StudyPage = clientEntry(
         cfrStatusTextEl.textContent = statusMessage || (spot.solvedInBrowser ? 'Web Worker CFR 已完成' : 'GTO 策略视图已就绪')
       }
       if (cfrProgressWrapEl) cfrProgressWrapEl.style.display = solvingCfr ? 'flex' : 'none'
-      if (cfrCancelBtnEl) {
-        cfrCancelBtnEl.style.display = solvingCfr ? 'inline-flex' : 'none'
-        ;(cfrCancelBtnEl as HTMLButtonElement).disabled = !solvingCfr
-      }
       if (cfrProgressBarEl) cfrProgressBarEl.style.width = `${solveProgress}%`
       if (cfrProgressPctEl) cfrProgressPctEl.textContent = `${solveProgress}%`
       if (cfrSolveBtnLabelEl) {
@@ -1921,7 +1915,6 @@ export const StudyPage = clientEntry(
                 data-tst="gmf_selector_opener"
                 class="rw-surface-2 flex items-center gap-2 px-2.5 py-1 text-[12px] hover:border-primary-main/40"
                 mix={on('click', () => {
-                  gmfTab = view === 'custom' ? 'ai_sols' : 'library'
                   gmfOpen = true
                   gmfDialog?.showModal()
                   void handle.update()
@@ -1998,27 +1991,6 @@ export const StudyPage = clientEntry(
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
-              <div class="rw-toggle-group">
-                <button
-                  type="button"
-                  class="rw-toggle-btn"
-                  aria-pressed={view !== 'custom'}
-                  mix={on('click', () => {
-                    if (view === 'custom') selectTab('strategy')
-                  })}
-                >
-                  解法库
-                </button>
-                <button
-                  type="button"
-                  data-tst="hsboard_btn_prefill_ai"
-                  class="rw-toggle-btn"
-                  aria-pressed={view === 'custom'}
-                  mix={on('click', () => selectTab('custom'))}
-                >
-                  AI 解算 · Custom
-                </button>
-              </div>
               <a href={practiceHref} data-tst="shrtbtn_practice_spot" class="rw-btn rw-btn-md rw-btn-primary">
                 练习这个场景
               </a>
@@ -2385,15 +2357,6 @@ export const StudyPage = clientEntry(
                   ↩ 回退
                 </button>
               </div>
-            ) : boardCardsList.length >= 3 && boardCardsList.length < 5 ? (
-              <button
-                type="button"
-                data-rail-btn="true"
-                class="rw-filter-pill self-center shrink-0"
-                mix={on('click', () => openBoardPicker(boardCardsList.length))}
-              >
-                + {boardCardsList.length === 3 ? '发出转牌' : '发出河牌'}
-              </button>
             ) : null}
           </div>
 
@@ -2492,147 +2455,6 @@ export const StudyPage = clientEntry(
                 </div>
               </div>
 
-              {/* CLOSED STREET / DEAL NEXT CARD PANEL BANNER */}
-              {view !== 'reports' && currentStreetStatus.closed ? (
-                <div
-                  data-tst="study-street-closed-banner"
-                  class="border-b border-white/10 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5"
-                  style={{
-                    background: currentStreetStatus.needsNextStreetCard
-                      ? 'rgba(130,222,209, 0.08)'
-                      : 'rgba(255, 255, 255, 0.03)',
-                  }}
-                >
-                  {currentStreetStatus.needsNextStreetCard ? (
-                    <>
-                      <div class="flex flex-wrap items-center gap-2 text-[12px]">
-                        <span class="rw-badge-new">
-                          {currentStreetStatus.nextStreet === 'flop'
-                            ? '发出翻牌 (Deal Flop)'
-                            : currentStreetStatus.nextStreet === 'turn'
-                              ? '发出转牌 (Deal Turn)'
-                              : '发出河牌 (Deal River)'}
-                        </span>
-                        <strong class="text-primary-main">
-                          {currentStreetStatus.nextStreet === 'flop'
-                            ? '等待发出翻牌 · 选择上方/下方翻牌'
-                            : currentStreetStatus.nextStreet === 'turn'
-                              ? '等待发出转牌 · 选择上方/下方转牌'
-                              : '等待发出河牌 · 选择上方/下方河牌'}
-                        </strong>
-                        <span class="text-text-secondary">
-                          ({currentStreetStatus.actionsStr})
-                        </span>
-                      </div>
-                      <div class="flex flex-wrap items-center gap-1.5">
-                        {currentStreetStatus.nextStreet === 'flop'
-                          ? ['Ts7h3s', 'AsKd7c', 'Qd8c3h'].map((presetFlop) => (
-                              <button
-                                key={presetFlop}
-                                type="button"
-                                class="rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-[11px] font-semibold text-text-primary hover:border-primary-main"
-                                mix={on('click', () => dealRandomFlop(presetFlop))}
-                              >
-                                {presetFlop}
-                              </button>
-                            ))
-                          : quickNextCards.map((cardCode) => (
-                              <button
-                                key={cardCode}
-                                type="button"
-                                class="rounded border border-white/15 bg-paper-elevation3 px-1.5 py-1 hover:border-primary-main"
-                                aria-label={`发出 ${cardCode}`}
-                                mix={on('click', () => dealNextStreetCard(cardCode))}
-                              >
-                                <CardMini rank={cardCode[0]!} suit={cardCode[1]! as 's' | 'h' | 'd' | 'c'} />
-                              </button>
-                            ))}
-                        <button
-                          type="button"
-                          data-tst={
-                            currentStreetStatus.nextStreet === 'flop'
-                              ? 'panel-deal-random-flop'
-                              : currentStreetStatus.nextStreet === 'turn'
-                                ? 'panel-deal-random-turn'
-                                : 'panel-deal-random-river'
-                          }
-                          class="rw-btn rw-btn-sm rw-btn-primary"
-                          mix={on('click', () =>
-                            currentStreetStatus.nextStreet === 'flop' ? dealRandomFlop() : dealNextStreetCard(),
-                          )}
-                        >
-                          {currentStreetStatus.nextStreet === 'flop'
-                            ? '🎲 随机翻牌'
-                            : currentStreetStatus.nextStreet === 'turn'
-                              ? '🎲 随机转牌'
-                              : '🎲 随机河牌'}
-                        </button>
-                        <button
-                          type="button"
-                          data-tst={
-                            currentStreetStatus.nextStreet === 'flop'
-                              ? 'panel-pick-flop-cards'
-                              : currentStreetStatus.nextStreet === 'turn'
-                                ? 'panel-pick-turn-card'
-                                : 'panel-pick-river-card'
-                          }
-                          class="rw-btn rw-btn-sm rw-btn-outline"
-                          mix={on('click', () =>
-                            openBoardPicker(
-                              currentStreetStatus.nextStreet === 'flop'
-                                ? 0
-                                : currentStreetStatus.nextStreet === 'turn'
-                                  ? 3
-                                  : 4,
-                            ),
-                          )}
-                        >
-                          {currentStreetStatus.nextStreet === 'flop'
-                            ? '指定翻牌…'
-                            : currentStreetStatus.nextStreet === 'turn'
-                              ? '指定转牌…'
-                              : '指定河牌…'}
-                        </button>
-                        <button
-                          type="button"
-                          class="rw-btn rw-btn-sm rw-btn-outline"
-                          mix={on('click', () => rewindLastStreetAction())}
-                        >
-                          ↩ 回退
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <div class="flex flex-wrap items-center gap-2 text-[12px]">
-                        <span class="rw-badge-new">
-                          {currentStreetStatus.reason === 'fold' ? '弃牌结束' : '摊牌结算 · Showdown'}
-                        </span>
-                        <strong class="text-text-primary">
-                          {currentStreetStatus.reason === 'fold'
-                            ? currentStreetStatus.street === 'preflop'
-                              ? '本手已在翻牌前弃牌结束'
-                              : currentStreetStatus.street === 'flop'
-                                ? '本手已在翻牌圈弃牌结束'
-                                : currentStreetStatus.street === 'turn'
-                                  ? '本手已在转牌圈弃牌结束'
-                                  : '本手已在河牌圈弃牌结束'
-                            : '河牌圈行动已结束 · 进入摊牌结算 (Showdown)'}
-                        </strong>
-                        <span class="text-text-secondary">({currentStreetStatus.actionsStr})</span>
-                      </div>
-                      <button
-                        type="button"
-                        class="rw-btn rw-btn-sm rw-btn-outline"
-                        mix={on('click', () => rewindLastStreetAction())}
-                      >
-                        ↩ 回退上一动作
-                      </button>
-                    </>
-                  )}
-                </div>
-              ) : null}
-
               {/* CUSTOM AI BUILDER PANEL (collapsible top or side inside Custom AI tab) */}
               {view === 'custom' ? (
                 <div class="border-b border-white/10 bg-paper-elevation2 p-3 flex flex-col gap-3">
@@ -2642,28 +2464,6 @@ export const StudyPage = clientEntry(
                       <h2 class="font-heading text-[15px] font-bold text-text-primary">自定义场景 &amp; 节点锁 (Nodelocking)</h2>
                     </div>
                     <div class="flex items-center gap-2">
-                      <button
-                        type="button"
-                        class="rw-btn rw-btn-sm rw-btn-outline"
-                        mix={on('click', () => openNodelockEditor(chosenHand))}
-                      >
-                        🔒 锁定 {chosenHand} 频率
-                      </button>
-                      <button
-                        type="button"
-                        data-tst="cfr_cancel_btn"
-                        class="rw-btn rw-btn-sm rw-btn-outline"
-                        disabled={!solvingCfr}
-                        style={{ display: solvingCfr ? 'inline-flex' : 'none' }}
-                        mix={[
-                          ref((el) => {
-                            cfrCancelBtnEl = el
-                          }),
-                          on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解')),
-                        ]}
-                      >
-                        停止求解
-                      </button>
                       <button
                         type="button"
                         data-tst="cfr_solve_btn"
@@ -3166,10 +2966,10 @@ export const StudyPage = clientEntry(
                         >
                           {currentStreetStatus.needsNextStreetCard
                             ? currentStreetStatus.nextStreet === 'flop'
-                              ? '等待发出翻牌 · 选择上方/下方翻牌'
+                              ? '等待发出翻牌 · 请在上方行动轨发牌'
                               : currentStreetStatus.nextStreet === 'turn'
-                                ? '等待发出转牌 · 选择上方/下方转牌'
-                                : '等待发出河牌 · 选择上方/下方河牌'
+                                ? '等待发出转牌 · 请在上方行动轨发牌'
+                                : '等待发出河牌 · 请在上方行动轨发牌'
                             : currentStreetStatus.reason === 'fold'
                               ? currentStreetStatus.street === 'preflop'
                                 ? '本手已在翻牌前弃牌结束'
@@ -3243,13 +3043,6 @@ export const StudyPage = clientEntry(
                           void handle.update()
                         })}
                       />
-                      <button
-                        type="button"
-                        class="rw-btn rw-btn-sm rw-btn-outline"
-                        mix={on('click', () => openNodelockEditor(chosenHand))}
-                      >
-                        🔒 锁定 {chosenHand}
-                      </button>
                     </div>
                   </div>
 
@@ -3387,13 +3180,6 @@ export const StudyPage = clientEntry(
                             })}
                           >
                             {showOnlyChosenCombos ? '显示全部' : `仅看 ${chosenHand}`}
-                          </button>
-                          <button
-                            type="button"
-                            class="text-text-primary hover:text-primary-main"
-                            mix={on('click', () => openNodelockEditor(chosenHand))}
-                          >
-                            🔒 锁定
                           </button>
                         </div>
                       </div>
@@ -3665,42 +3451,10 @@ export const StudyPage = clientEntry(
           >
             {!initializedBrowser || gmfOpen ? (
             <div class="w-[min(980px,96vw)] max-h-[88vh] overflow-y-auto p-5 flex flex-col gap-3.5">
-              {/* Modal Header: Tabs + Try PLO + 4 Toggles */}
+              {/* Modal Header: Title + 4 Toggles */}
               <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                 <div class="flex items-center gap-2">
-                  <div class="rw-toggle-group">
-                    <button
-                      type="button"
-                      data-tst="tab_library"
-                      class="rw-toggle-btn"
-                      aria-pressed={gmfTab === 'library'}
-                      mix={on('click', () => {
-                        gmfTab = 'library'
-                        void handle.update()
-                      })}
-                    >
-                      解算结果库
-                    </button>
-                    <button
-                      type="button"
-                      data-tst="tab_ai_sols"
-                      class="rw-toggle-btn"
-                      aria-pressed={gmfTab === 'ai_sols'}
-                      mix={on('click', () => {
-                        gmfTab = 'ai_sols'
-                        void handle.update()
-                      })}
-                    >
-                      自定义解算结果
-                    </button>
-                  </div>
-                  <a
-                    href="/solutions/plo"
-                    data-tst="gmf_selector_try_plo"
-                    class="rw-btn rw-btn-sm rw-btn-outline border-[var(--clr-plo4)] text-[var(--clr-plo4)]"
-                  >
-                    尝试PLO
-                  </a>
+                  <strong class="text-[14px] font-bold text-text-primary">浏览本地解算库</strong>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2 text-[11px]">
@@ -3732,321 +3486,298 @@ export const StudyPage = clientEntry(
                 </div>
               </div>
 
-              {gmfTab === 'ai_sols' ? (
-                <div class="flex flex-col gap-3 rounded-lg border border-white/10 bg-paper-elevation2 p-4">
-                  <div class="flex items-center justify-between">
-                    <div>
-                      <h3 class="text-[16px] font-bold text-text-primary">River Workbench Custom AI Solutions</h3>
-                      <p class="text-[12px] text-text-secondary">
-                        使用内置浏览器 Web Worker CFR 求解任意自定义底池、双方范围与节点锁。
-                      </p>
-                    </div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div class="flex items-center gap-2">
+                  <span class="text-[12px] font-semibold text-primary-main tabular-nums">
+                    共匹配 {matchingModes.length} 个解算方案
+                  </span>
+                  <button
+                    type="button"
+                    class="rw-filter-pill"
+                    aria-pressed={gmfOnlyStarred}
+                    style={gmfOnlyStarred ? 'border-color:var(--clr-yellow);color:var(--clr-yellow)' : undefined}
+                    mix={on('click', () => {
+                      gmfOnlyStarred = !gmfOnlyStarred
+                      void handle.update()
+                    })}
+                  >
+                    ★ 只显示已标星(收藏)
+                  </button>
+                  <button
+                    type="button"
+                    class="rw-filter-pill"
+                    mix={on('click', () => {
+                      gmfFilters = defaultGmfFilters()
+                      gmfSearch = ''
+                      gmfOnlyStarred = false
+                      void handle.update()
+                    })}
+                  >
+                    重置筛选
+                  </button>
+                </div>
+                <div class="flex items-center gap-2">
+                  <input
+                    type="search"
+                    value={gmfSearch}
+                    placeholder="搜索解算库配置…"
+                    aria-label="搜索解算结果库"
+                    class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2.5 text-[12px] text-text-primary outline-none focus:border-primary-main"
+                    mix={on('input', (e) => {
+                      gmfSearch = e.currentTarget.value
+                      void handle.update()
+                    })}
+                  />
+                  <div class="rw-toggle-group">
                     <button
                       type="button"
-                      class="rw-btn rw-btn-md rw-btn-primary"
+                      class="rw-toggle-btn h-[26px] px-2 text-[11px]"
+                      aria-pressed={gmfViewMode === 'table'}
                       mix={on('click', () => {
-                        closeTopLayerDialog(gmfDialog)
-                        selectTab('custom')
+                        gmfViewMode = 'table'
+                        void handle.update()
                       })}
                     >
-                      打开 Custom AI 求解器
+                      列表
+                    </button>
+                    <button
+                      type="button"
+                      class="rw-toggle-btn h-[26px] px-2 text-[11px]"
+                      aria-pressed={gmfViewMode === 'grid'}
+                      mix={on('click', () => {
+                        gmfViewMode = 'grid'
+                        void handle.update()
+                      })}
+                    >
+                      网格
                     </button>
                   </div>
                 </div>
-              ) : (
-                <>
-                  <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
-                    <div class="flex items-center gap-2">
-                      <span class="text-[12px] font-semibold text-primary-main tabular-nums">
-                        共匹配 {matchingModes.length} 个解算方案
-                      </span>
-                      <button
-                        type="button"
-                        class="rw-filter-pill"
-                        aria-pressed={gmfOnlyStarred}
-                        style={gmfOnlyStarred ? 'border-color:var(--clr-yellow);color:var(--clr-yellow)' : undefined}
-                        mix={on('click', () => {
-                          gmfOnlyStarred = !gmfOnlyStarred
-                          void handle.update()
-                        })}
-                      >
-                        ★ 只显示已标星(收藏)
-                      </button>
-                      <button
-                        type="button"
-                        class="rw-filter-pill"
-                        mix={on('click', () => {
-                          gmfFilters = defaultGmfFilters()
-                          gmfSearch = ''
-                          gmfOnlyStarred = false
-                          void handle.update()
-                        })}
-                      >
-                        重置筛选
-                      </button>
+              </div>
+
+              <details class="rw-surface-2 p-3">
+                <summary class="cursor-pointer font-semibold text-text-primary">筛选解算库</summary>
+                <div class="flex flex-col gap-3 pt-3">
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
+                    {/* Format */}
+                    <div class="flex flex-col gap-1.5">
+                      <span class="text-[11px] text-text-secondary">赛制 · Format</span>
+                      <div class="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          class="rw-filter-pill"
+                          style={gmfFilters.format === 'all' ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                          mix={on('click', () => {
+                            gmfFilters = { ...gmfFilters, format: 'all' }
+                            void handle.update()
+                          })}
+                        >
+                          全部
+                        </button>
+                        {GMF_FORMATS.map((f) => (
+                          <button
+                            key={f.value}
+                            type="button"
+                            class="rw-filter-pill"
+                            style={gmfFilters.format === f.value ? `border-color:${f.color};color:${f.color}` : undefined}
+                            mix={on('click', () => {
+                              gmfFilters = { ...gmfFilters, format: f.value, gameType: 'all', stackBb: 'all' }
+                              void handle.update()
+                            })}
+                          >
+                            <span class="h-2 w-2 rounded-full" style={{ background: f.color }} />
+                            <span>{f.label}</span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                    <div class="flex items-center gap-2">
-                      <input
-                        type="search"
-                        value={gmfSearch}
-                        placeholder="搜索解算库配置…"
-                        aria-label="搜索解算结果库"
-                        class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2.5 text-[12px] text-text-primary outline-none focus:border-primary-main"
-                        mix={on('input', (e) => {
-                          gmfSearch = e.currentTarget.value
-                          void handle.update()
-                        })}
-                      />
-                      <div class="rw-toggle-group">
-                        <button
-                          type="button"
-                          class="rw-toggle-btn h-[26px] px-2 text-[11px]"
-                          aria-pressed={gmfViewMode === 'table'}
-                          mix={on('click', () => {
-                            gmfViewMode = 'table'
-                            void handle.update()
-                          })}
-                        >
-                          列表
-                        </button>
-                        <button
-                          type="button"
-                          class="rw-toggle-btn h-[26px] px-2 text-[11px]"
-                          aria-pressed={gmfViewMode === 'grid'}
-                          mix={on('click', () => {
-                            gmfViewMode = 'grid'
-                            void handle.update()
-                          })}
-                        >
-                          网格
-                        </button>
+
+                    {/* Type */}
+                    <div class="flex flex-col gap-1.5">
+                      <span class="text-[11px] text-text-secondary">类型 · Game Type</span>
+                      <div class="flex flex-wrap gap-1">
+                        {(gmfFilters.format === 'Mtt' ? GMF_MTT_TYPES : GMF_CASH_TYPES).map((t) => (
+                          <button
+                            key={t.value}
+                            type="button"
+                            class="rw-filter-pill"
+                            style={gmfFilters.gameType === t.value ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                            mix={on('click', () => {
+                              gmfFilters = { ...gmfFilters, gameType: t.value }
+                              void handle.update()
+                            })}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Players + Postflop */}
+                    <div class="flex flex-col gap-1.5">
+                      <span class="text-[11px] text-text-secondary">玩家人数 · Players</span>
+                      <div class="flex flex-wrap gap-1">
+                        {GMF_PLAYERS.map((p) => (
+                          <button
+                            key={String(p.value)}
+                            type="button"
+                            class="rw-filter-pill"
+                            style={gmfFilters.players === p.value ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                            mix={on('click', () => {
+                              gmfFilters = { ...gmfFilters, players: p.value }
+                              void handle.update()
+                            })}
+                          >
+                            {p.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div class="flex flex-col gap-1.5">
+                      <span class="text-[11px] text-text-secondary">翻后策略树 · Postflop Sizes</span>
+                      <div class="flex flex-wrap gap-1.5">
+                        {(
+                          [
+                            ['all', '全部', false],
+                            ['SingleSize', 'Single Size', true],
+                            ['MultiSize', 'Multi Size', false],
+                          ] as const
+                        ).map(([val, lbl, isNew]) => (
+                          <button
+                            key={val}
+                            type="button"
+                            class="rw-filter-pill"
+                            style={gmfFilters.postflop === val ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                            mix={on('click', () => {
+                              gmfFilters = { ...gmfFilters, postflop: val }
+                              void handle.update()
+                            })}
+                          >
+                            <span>{lbl}</span>
+                            {isNew ? <span class="rw-badge-new">新的</span> : null}
+                          </button>
+                        ))}
                       </div>
                     </div>
                   </div>
 
-                  <details class="rw-surface-2 p-3">
-                    <summary class="cursor-pointer font-semibold text-text-primary">筛选解算库</summary>
-                    <div class="flex flex-col gap-3 pt-3">
-                      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
-                        {/* Format */}
-                        <div class="flex flex-col gap-1.5">
-                          <span class="text-[11px] text-text-secondary">赛制 · Format</span>
-                          <div class="flex flex-wrap gap-1.5">
-                            <button
-                              type="button"
-                              class="rw-filter-pill"
-                              style={gmfFilters.format === 'all' ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                              mix={on('click', () => {
-                                gmfFilters = { ...gmfFilters, format: 'all' }
-                                void handle.update()
-                              })}
-                            >
-                              全部
-                            </button>
-                            {GMF_FORMATS.map((f) => (
-                              <button
-                                key={f.value}
-                                type="button"
-                                class="rw-filter-pill"
-                                style={gmfFilters.format === f.value ? `border-color:${f.color};color:${f.color}` : undefined}
-                                mix={on('click', () => {
-                                  gmfFilters = { ...gmfFilters, format: f.value, gameType: 'all', stackBb: 'all' }
-                                  void handle.update()
-                                })}
-                              >
-                                <span class="h-2 w-2 rounded-full" style={{ background: f.color }} />
-                                <span>{f.label}</span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
+                  {/* Effective Stacks */}
+                  <div class="flex flex-col gap-1.5">
+                    <span class="text-[11px] text-text-secondary">有效筹码 (bb)</span>
+                    <div class="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        class="rw-filter-pill"
+                        style={gmfFilters.stackBb === 'all' ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                        mix={on('click', () => {
+                          gmfFilters = { ...gmfFilters, stackBb: 'all' }
+                          void handle.update()
+                        })}
+                      >
+                        随机的
+                      </button>
+                      {(gmfFilters.format === 'Mtt' ? GMF_MTT_STACKS : GMF_CASH_STACKS).map((bb) => (
+                        <button
+                          key={bb}
+                          type="button"
+                          class="rw-filter-pill tabular-nums"
+                          style={gmfFilters.stackBb === bb ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                          mix={on('click', () => {
+                            gmfFilters = { ...gmfFilters, stackBb: bb }
+                            void handle.update()
+                          })}
+                        >
+                          {bb === 72 && gmfFilters.format === 'Mtt' ? '72+' : bb}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
 
-                        {/* Type */}
-                        <div class="flex flex-col gap-1.5">
-                          <span class="text-[11px] text-text-secondary">类型 · Game Type</span>
-                          <div class="flex flex-wrap gap-1">
-                            {(gmfFilters.format === 'Mtt' ? GMF_MTT_TYPES : GMF_CASH_TYPES).map((t) => (
-                              <button
-                                key={t.value}
-                                type="button"
-                                class="rw-filter-pill"
-                                style={gmfFilters.gameType === t.value ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                                mix={on('click', () => {
-                                  gmfFilters = { ...gmfFilters, gameType: t.value }
-                                  void handle.update()
-                                })}
-                              >
-                                {t.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        {/* Players + Postflop */}
-                        <div class="flex flex-col gap-1.5">
-                          <span class="text-[11px] text-text-secondary">玩家人数 · Players</span>
-                          <div class="flex flex-wrap gap-1">
-                            {GMF_PLAYERS.map((p) => (
-                              <button
-                                key={String(p.value)}
-                                type="button"
-                                class="rw-filter-pill"
-                                style={gmfFilters.players === p.value ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                                mix={on('click', () => {
-                                  gmfFilters = { ...gmfFilters, players: p.value }
-                                  void handle.update()
-                                })}
-                              >
-                                {p.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div class="flex flex-col gap-1.5">
-                          <span class="text-[11px] text-text-secondary">翻后策略树 · Postflop Sizes</span>
-                          <div class="flex flex-wrap gap-1.5">
-                            {(
-                              [
-                                ['all', '全部', false],
-                                ['SingleSize', 'Single Size', true],
-                                ['MultiSize', 'Multi Size', false],
-                              ] as const
-                            ).map(([val, lbl, isNew]) => (
-                              <button
-                                key={val}
-                                type="button"
-                                class="rw-filter-pill"
-                                style={gmfFilters.postflop === val ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                                mix={on('click', () => {
-                                  gmfFilters = { ...gmfFilters, postflop: val }
-                                  void handle.update()
-                                })}
-                              >
-                                <span>{lbl}</span>
-                                {isNew ? <span class="rw-badge-new">新的</span> : null}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* Effective Stacks */}
-                      <div class="flex flex-col gap-1.5">
-                        <span class="text-[11px] text-text-secondary">有效筹码 (bb)</span>
-                        <div class="flex flex-wrap gap-1">
+                  {/* Preflop + Stakes + Open Size + Cash Drop */}
+                  <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
+                    <div class="flex flex-col gap-1.5">
+                      <span class="text-[11px] text-text-secondary">翻前复杂度 · Preflop</span>
+                      <div class="flex flex-wrap gap-1">
+                        {GMF_PREFLOP_STYLES.map((s) => (
                           <button
+                            key={s.value}
                             type="button"
                             class="rw-filter-pill"
-                            style={gmfFilters.stackBb === 'all' ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                            style={gmfFilters.preflopStyle === s.value ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
                             mix={on('click', () => {
-                              gmfFilters = { ...gmfFilters, stackBb: 'all' }
+                              gmfFilters = { ...gmfFilters, preflopStyle: s.value }
                               void handle.update()
                             })}
                           >
-                            随机的
+                            {s.label}
                           </button>
-                          {(gmfFilters.format === 'Mtt' ? GMF_MTT_STACKS : GMF_CASH_STACKS).map((bb) => (
-                            <button
-                              key={bb}
-                              type="button"
-                              class="rw-filter-pill tabular-nums"
-                              style={gmfFilters.stackBb === bb ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                              mix={on('click', () => {
-                                gmfFilters = { ...gmfFilters, stackBb: bb }
-                                void handle.update()
-                              })}
-                            >
-                              {bb === 72 && gmfFilters.format === 'Mtt' ? '72+' : bb}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      {/* Preflop + Stakes + Open Size + Cash Drop */}
-                      <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">
-                        <div class="flex flex-col gap-1.5">
-                          <span class="text-[11px] text-text-secondary">翻前复杂度 · Preflop</span>
-                          <div class="flex flex-wrap gap-1">
-                            {GMF_PREFLOP_STYLES.map((s) => (
-                              <button
-                                key={s.value}
-                                type="button"
-                                class="rw-filter-pill"
-                                style={gmfFilters.preflopStyle === s.value ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                                mix={on('click', () => {
-                                  gmfFilters = { ...gmfFilters, preflopStyle: s.value }
-                                  void handle.update()
-                                })}
-                              >
-                                {s.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div class="flex flex-col gap-1.5">
-                          <span class="text-[11px] text-text-secondary">游戏级别 · Stakes / Rake</span>
-                          <div class="flex flex-wrap gap-1">
-                            {GMF_STAKES.map((st) => (
-                              <button
-                                key={st}
-                                type="button"
-                                class="rw-filter-pill"
-                                style={gmfFilters.stakes === st ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                                mix={on('click', () => {
-                                  gmfFilters = { ...gmfFilters, stakes: st }
-                                  void handle.update()
-                                })}
-                              >
-                                {st === 'all' ? '随机的' : st}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div class="flex flex-col gap-1.5">
-                          <span class="text-[11px] text-text-secondary">开池尺度 · Open Size</span>
-                          <div class="flex flex-wrap gap-1">
-                            {GMF_OPEN_SIZES.map((op) => (
-                              <button
-                                key={op}
-                                type="button"
-                                class="rw-filter-pill"
-                                style={gmfFilters.openSize === op ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                                mix={on('click', () => {
-                                  gmfFilters = { ...gmfFilters, openSize: op }
-                                  void handle.update()
-                                })}
-                              >
-                                {op === 'all' ? '随机的' : op}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div class="flex flex-col gap-1.5">
-                          <span class="text-[11px] text-text-secondary">Cash Drop</span>
-                          <div class="flex flex-wrap gap-1">
-                            {GMF_CASH_DROPS.map((cd) => (
-                              <button
-                                key={cd.value}
-                                type="button"
-                                class="rw-filter-pill"
-                                style={gmfFilters.cashDrop === cd.value ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                                mix={on('click', () => {
-                                  gmfFilters = { ...gmfFilters, cashDrop: cd.value }
-                                  void handle.update()
-                                })}
-                              >
-                                {cd.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
+                        ))}
                       </div>
                     </div>
-                  </details>
+
+                    <div class="flex flex-col gap-1.5">
+                      <span class="text-[11px] text-text-secondary">游戏级别 · Stakes / Rake</span>
+                      <div class="flex flex-wrap gap-1">
+                        {GMF_STAKES.map((st) => (
+                          <button
+                            key={st}
+                            type="button"
+                            class="rw-filter-pill"
+                            style={gmfFilters.stakes === st ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                            mix={on('click', () => {
+                              gmfFilters = { ...gmfFilters, stakes: st }
+                              void handle.update()
+                            })}
+                          >
+                            {st === 'all' ? '随机的' : st}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div class="flex flex-col gap-1.5">
+                      <span class="text-[11px] text-text-secondary">开池尺度 · Open Size</span>
+                      <div class="flex flex-wrap gap-1">
+                        {GMF_OPEN_SIZES.map((op) => (
+                          <button
+                            key={op}
+                            type="button"
+                            class="rw-filter-pill"
+                            style={gmfFilters.openSize === op ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                            mix={on('click', () => {
+                              gmfFilters = { ...gmfFilters, openSize: op }
+                              void handle.update()
+                            })}
+                          >
+                            {op === 'all' ? '随机的' : op}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div class="flex flex-col gap-1.5">
+                      <span class="text-[11px] text-text-secondary">Cash Drop</span>
+                      <div class="flex flex-wrap gap-1">
+                        {GMF_CASH_DROPS.map((cd) => (
+                          <button
+                            key={cd.value}
+                            type="button"
+                            class="rw-filter-pill"
+                            style={gmfFilters.cashDrop === cd.value ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                            mix={on('click', () => {
+                              gmfFilters = { ...gmfFilters, cashDrop: cd.value }
+                              void handle.update()
+                            })}
+                          >
+                            {cd.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </details>
 
                   {gmfViewMode === 'grid' ? (
                     <div class="grid grid-cols-1 md:grid-cols-3 gap-2 max-h-[260px] overflow-y-auto">
@@ -4143,8 +3874,6 @@ export const StudyPage = clientEntry(
                       </table>
                     </div>
                   )}
-                </>
-              )}
             </div>
             ) : null}
           </dialog>

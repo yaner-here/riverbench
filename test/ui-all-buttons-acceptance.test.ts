@@ -1016,7 +1016,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
       // Header popovers, drawers, modals, and focus mode on /
       await cdp.navigate(`${ctx.baseUrl}/`)
-      await cdp.clickSelector('[aria-label="River Workbench menu"]')
+      await cdp.clickSelector('[aria-label="RiverBench menu"]')
       expect(
         await cdp.eval<boolean>(`(() => {
           const m = document.querySelector('.rw-logo-group .rw-popover-menu');
@@ -1059,15 +1059,12 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(
         await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="upgrade-modal"]')?.hasAttribute('open'))`),
       ).toBe(true)
-      await cdp.clickSelector('[data-tst="upgrade-modal"] button:last-of-type')
+      await cdp.clickSelector('[data-tst="upgrade-modal"] [aria-label="关闭"]')
 
       await cdp.clickSelector('[data-tst="upload-button"]')
-      expect(
-        await cdp.eval<boolean>(
-          `Boolean(document.querySelector('#uploads-onboarding-anchor')?.hasAttribute('open'))`,
-        ),
-      ).toBe(true)
-      await cdp.clickSelector('#uploads-onboarding-anchor [aria-label="关闭"]')
+      await cdp.waitForIdle(400)
+      expect(await cdp.eval<string>(`window.location.pathname`)).toBe('/analyze/uploads')
+      await cdp.navigate(`${ctx.baseUrl}/`)
 
       await cdp.clickSelector('[data-tst="appbar-focus-mode"]')
       expect(await cdp.eval<string>(`document.body.dataset.focusMode ?? ''`)).toBe('true')
@@ -1136,10 +1133,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           `Boolean(document.querySelector('[data-tst="floating_gmf_selector"]')?.hasAttribute('open'))`,
         ),
       ).toBe(true)
-      await cdp.clickSelector('[data-tst="tab_ai_sols"]')
-      await cdp.clickSelector('[data-tst="tab_library"]')
       await cdp.eval(`document.querySelector('[data-tst="floating_gmf_selector"]')?.close()`)
-      await sweepVisibleButtons(cdp, { skipTsts: ['gmf_selector_opener', 'tab_custom', 'hsboard_btn_prefill_ai'] })
+      await sweepVisibleButtons(cdp, { skipTsts: ['gmf_selector_opener', 'tab_custom'] })
 
       // 3b. Individual standalone SVG files + no shared image sprite
       for (const svgPath of [
@@ -1500,7 +1495,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await sweepVisibleButtons(cdp)
 
       await verifyRouteBothViewports(cdp, '/user/appearance')
-      for (const tab of ['trainer', 'cards', 'text', 'seat', 'other', 'colors']) {
+      for (const tab of ['cards', 'text', 'seat', 'other', 'colors']) {
         await cdp.clickSelector(`[data-tst="appearance-tab-${tab}"]`)
         await sweepVisibleButtons(cdp, { skipTsts: ['appearance-reset-all'] })
       }

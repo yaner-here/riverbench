@@ -21,7 +21,7 @@ const server = Bun.serve({
   },
 })
 
-console.log(`River Workbench: http://${server.hostname}:${server.port} (Remix 3)`)
+console.log(`RiverBench: http://${server.hostname}:${server.port} (Remix 3)`)
 
 let shuttingDown = false
 

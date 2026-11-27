@@ -180,7 +180,6 @@ describe('Analyze Workspace SSR & UI parity', () => {
       expect(html).toContain('Cash')
       expect(html).toContain('MTT')
       expect(html).toContain('RiverBench')
-      expect(html).toContain('上传手牌历史')
       for (const target of railHrefs) {
         expect(html).toContain(`href="${target}"`)
       }
@@ -239,12 +238,12 @@ describe('Analyze Workspace SSR & UI parity', () => {
         }
       }
       if (popoverId === 'details') {
-        for (const text of ['起始筹码范围', 'Squeeze', '加注者', '跟注者', '25+']) {
+        for (const text of ['起始筹码范围', '加注者', '跟注者', '25+']) {
           expect(html).toContain(text)
         }
       }
       if (popoverId === 'stats') {
-        for (const text of ['最佳行动', '正确行动', '存疑超低频行动', '错误行动', '巨大错误', '完全解算', '不支持筹码深度', '仅完全解算的牌局']) {
+        for (const text of ['最佳行动', '正确行动', '存疑超低频行动', '错误行动', '巨大错误', '完全解算', '不支持筹码深度']) {
           expect(html).toContain(text)
         }
       }

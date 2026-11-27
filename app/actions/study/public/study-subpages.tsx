@@ -1,7 +1,6 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { routes } from '../../../routes.ts'
 import { CardMini } from '../../../ui/public/icons.tsx'
 import { DEFAULT_SOLVED_PLO4_SPOT, DEFAULT_SOLVED_PLO5_SPOT } from './default-solved-spot.ts'
 import { PLO_SOLVED_SPOT_PRESETS, describeOmahaBucketCategory } from './study-gmf.ts'
@@ -19,12 +18,12 @@ export function PloStudyView(
     spot?: SpotSolutionModel
     loading?: boolean
     selectedPresetId?: string
-    onSwitchMode: (mode: 'plo4' | 'plo5') => void
+    onSwitchMode?: (mode: 'plo4' | 'plo5') => void
     onSelectPreset?: (presetId: string) => void
   }>,
 ) {
   return () => {
-    const { ploMode, loading = false, selectedPresetId = 'pre-utg', onSwitchMode, onSelectPreset } = handle.props
+    const { ploMode, loading = false, selectedPresetId = 'pre-utg', onSelectPreset } = handle.props
     const activePloModeId = ploMode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
     const fallbackSpot = ploMode === 'plo5' ? DEFAULT_SOLVED_PLO5_SPOT : DEFAULT_SOLVED_PLO4_SPOT
     const activeSpot = handle.props.spot && handle.props.spot.gametype === activePloModeId ? handle.props.spot : fallbackSpot
@@ -40,35 +39,17 @@ export function PloStudyView(
       <section id="study" data-view="study" class="rw-study-shell" aria-label="PLO 解算浏览器">
         <div class="rw-spot-bar">
           <div class="flex flex-wrap items-center gap-2.5">
-            <div class="rw-toggle-group">
-              <button
-                type="button"
-                class="rw-toggle-btn"
-                aria-pressed={ploMode === 'plo4'}
-                mix={on('click', () => onSwitchMode('plo4'))}
-              >
-                PLO4 · 4张底牌
-              </button>
-              <button
-                type="button"
-                class="rw-toggle-btn"
-                aria-pressed={ploMode === 'plo5'}
-                mix={on('click', () => onSwitchMode('plo5'))}
-              >
-                PLO5 · 5张底牌 <span class="rw-badge-new">新的</span>
-              </button>
-            </div>
             <div class="rw-surface-2 px-2.5 py-1 flex items-center gap-2 text-[12px]">
-              <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">PLO Cash</span>
+              <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">
+                {ploMode === 'plo5' ? 'PLO5 · 5张底牌' : 'PLO4 · 4张底牌'}
+              </span>
               <strong>
                 6Max · {activeSpot.depth}bb · 500z SimpleAI ({activePloModeId})
               </strong>
+              <span class="text-text-secondary">（顶部栏切换 Hold&apos;em / PLO4 / PLO5）</span>
             </div>
           </div>
           <div class="flex items-center gap-2">
-            <a href={routes.solutions.index.href()} class="rw-btn rw-btn-sm rw-btn-outline">
-              切回 NL Hold'em
-            </a>
             <a
               href={buildPracticeTrainerHref({
                 gametype: activePloModeId,

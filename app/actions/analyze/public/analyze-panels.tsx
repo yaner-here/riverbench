@@ -419,15 +419,12 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
                             ? '正在导入示例手牌…'
                             : '一键导入示例手牌 (PokerStars / GGPoker / RiverBench Demo Batch)'}
                         </button>
-                        <button
-                          type="button"
+                        <a
+                          href="/analyze/uploads"
                           class="rw-btn rw-btn-md rw-btn-outline"
-                          mix={on('click', () => {
-                            window.dispatchEvent(new CustomEvent('rwb:open-upload'))
-                          })}
                         >
-                          上传手牌文件
-                        </button>
+                          前往上传牌谱
+                        </a>
                       </div>
                     </div>
                   </td>
@@ -1622,14 +1619,6 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
             >
               导入示例手牌 (Demo)
             </button>
-            <button
-              type="button"
-              class="rw-btn rw-btn-sm rw-btn-primary"
-              data-tst="uploads-paste-open-btn"
-              mix={on('click', () => pasteDialog?.showModal())}
-            >
-              粘贴手牌历史
-            </button>
           </div>
         </div>
 
@@ -1736,9 +1725,10 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
             <button
               type="button"
               class="rw-btn rw-btn-md rw-btn-outline"
+              data-tst="uploads-paste-open-btn"
               mix={on('click', () => pasteDialog?.showModal())}
             >
-              打开粘贴框
+              粘贴手牌历史
             </button>
           </div>
         </div>
@@ -2092,28 +2082,30 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
             </div>
           </div>
 
-          <label class="flex items-center gap-1.5 text-[12px] text-text-secondary">
-            <span>赛制</span>
-            <select
-              aria-label="报告格式筛选"
-              value={formatFilter}
-              class="h-7 rounded-sm border border-white/15 bg-paper-elevation3 px-2 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
-              mix={on('change', (e) => onChangeFilter({ format: e.currentTarget.value }))}
-            >
-              <option value="" selected={formatFilter === ''}>
-                全部
-              </option>
-              <option value="Cash" selected={formatFilter === 'Cash'}>
-                Cash
-              </option>
-              <option value="MTT" selected={formatFilter === 'MTT'}>
-                MTT
-              </option>
-              <option value="Hu SnG" selected={formatFilter === 'Hu SnG'}>
-                Hu SnG
-              </option>
-            </select>
-          </label>
+          {!embedded ? (
+            <label class="flex items-center gap-1.5 text-[12px] text-text-secondary">
+              <span>赛制</span>
+              <select
+                aria-label="报告格式筛选"
+                value={formatFilter}
+                class="h-7 rounded-sm border border-white/15 bg-paper-elevation3 px-2 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
+                mix={on('change', (e) => onChangeFilter({ format: e.currentTarget.value }))}
+              >
+                <option value="" selected={formatFilter === ''}>
+                  全部
+                </option>
+                <option value="Cash" selected={formatFilter === 'Cash'}>
+                  Cash
+                </option>
+                <option value="MTT" selected={formatFilter === 'MTT'}>
+                  MTT
+                </option>
+                <option value="Hu SnG" selected={formatFilter === 'Hu SnG'}>
+                  Hu SnG
+                </option>
+              </select>
+            </label>
+          ) : null}
         </div>
 
         {/* Left Metric List + Right Detail Chart */}

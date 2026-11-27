@@ -758,16 +758,6 @@ export function PracticeSessionDetailView(handle: Handle<{
                           <td>{h.freqDiffPct.toFixed(1)}%</td>
                           <td>
                             <div class="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                class="rw-btn rw-btn-sm rw-btn-outline"
-                                mix={on('click', (e) => {
-                                  e.stopPropagation()
-                                  openHandModal(h, 0)
-                                })}
-                              >
-                                对局详情
-                              </button>
                               <a
                                 href={h.spotUrl || '/solutions?strategy_view=strategy'}
                                 class="rw-btn rw-btn-sm rw-btn-secondary"
@@ -793,6 +783,7 @@ export function PracticeSessionDetailView(handle: Handle<{
         <PracticeHandDetailDialog
           hand={selectedHand}
           sessionName={session?.name}
+          contextView="session-detail"
           selectedTurnIdx={selectedTurnIdx}
           canPrevHand={selectedIdx > 0}
           canNextHand={selectedIdx >= 0 && selectedIdx < filteredHands.length - 1}

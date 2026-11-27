@@ -209,7 +209,11 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
     expect(hubHtml).toContain('整体练习表现')
     for (const target of ['trainer', 'range-builder', 'sessions', 'stats']) {
       expect(hubHtml).toContain(`href="/practice/${target}"`)
+      expect(hubHtml.split(`href="/practice/${target}"`).length - 1).toBe(1)
     }
+    expect(hubHtml).not.toContain('立即开始训练')
+    expect(hubHtml).not.toContain('<span>练习范围构建</span>')
+    expect(hubHtml).not.toContain('查看详细统计')
     expect(hubHtml).not.toContain('href="/practice/drills"')
     expect(hubHtml).not.toContain('href="/practice/hands"')
 

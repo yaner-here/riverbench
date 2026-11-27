@@ -34,7 +34,6 @@ export interface Guide {
   badge: string
   intro: string
   returnLink: GuideLink
-  quickLinks: readonly GuideLink[]
   sections: readonly GuideSection[]
   grades?: readonly GuideGradeItem[]
   hotkeys?: readonly GuideHotkeyItem[]
@@ -47,11 +46,6 @@ export const guides = {
     badge: '预计算 GTO 库 + 浏览器 CFR',
     intro: '从一个具体局面开始，读懂每个组合的行动频率与 EV，再将关键节点一键送入训练器反复巩固。',
     returnLink: ['返回策略研究', routes.study.section.href({ section: 'study' })],
-    quickLinks: [
-      ['策略矩阵', routes.study.section.href({ section: 'study' })],
-      ['聚合报告', routes.study.section.href({ section: 'reports' })],
-      ['进入训练器', routes.practice.section.href({ section: 'trainer' })],
-    ],
     sections: [
       {
         title: '选择局面、读取范围',
@@ -61,7 +55,7 @@ export const guides = {
           '点选矩阵里的牌型，查看可用的花色组合和各动作频率。公共牌阻挡的组合不应当计入。',
           '右侧双列检查器同屏展示精确组合、筛选器、行动总览、范围总结与阻断牌效应，无需反复切换选项卡。',
         ],
-        links: [['打开策略矩阵', routes.study.section.href({ section: 'study' })]],
+        links: [],
       },
       {
         title: '看清数据覆盖与自定义求解',
@@ -70,7 +64,7 @@ export const guides = {
           '先查看当前解的模型标签：命中预计算库时毫秒级返回精确策略，未命中或自定义节点由浏览器 Web Worker 实时 CFR 求解。',
           '聚合报告支持按花色、成对、连接性与子集筛选翻牌面，快速提炼整体 C-Bet 与过牌频率规律。',
         ],
-        links: [['打开局面报告', routes.study.section.href({ section: 'reports' })]],
+        links: [['打开聚合报告', routes.study.section.href({ section: 'reports' })]],
       },
       {
         title: '把一个发现变成练习',
@@ -79,10 +73,7 @@ export const guides = {
           '在矩阵按「练习这个场景」将当前牌面、筹码深度与行动线直接送入训练器，立即开始专项对抗。',
           '也可在聚合报告查看翻牌面整体频率，并跳转至训练器反复演练薄弱纹理。',
         ],
-        links: [
-          ['打开训练器', routes.practice.section.href({ section: 'trainer' })],
-          ['打开聚合报告', routes.study.section.href({ section: 'reports' })],
-        ],
+        links: [['进入 GTO 训练器', routes.practice.section.href({ section: 'trainer' })]],
       },
     ],
   },
@@ -91,12 +82,6 @@ export const guides = {
     badge: '本地 GTO 决策库 + 浏览器 Web Worker CFR',
     intro: '一站式掌握 GTO 训练器、左侧练习预设管理、5 级评分体系、范围构建器，以及「对局集 · 对局 · Turn」三级复盘工作流。',
     returnLink: ['返回决策训练', routes.practice.section.href({ section: 'trainer' })],
-    quickLinks: [
-      ['GTO 训练器', routes.practice.section.href({ section: 'trainer' })],
-      ['范围构建', routes.practice.section.href({ section: 'range-builder' })],
-      ['对局集与对局', routes.practice.section.href({ section: 'sessions' })],
-      ['统计数据', routes.practice.section.href({ section: 'stats' })],
-    ],
     sections: [
       {
         title: '使用训练器与左侧练习预设栏',
@@ -106,10 +91,7 @@ export const guides = {
           '点击「+ 新建预设」可自定义解算库、筹码深度、起始街、底池类型与双方位置；也可克隆系统预设、编辑或通过 JSON 批量导入导出。',
           '点击任意预设的「开始练习」或牌桌下方「开始训练」即可发牌作答；点击「所有设置」可配置 1–4 桌同屏、牌面纹理、手牌过滤、RNG 骰子、频率输入模式、时间银行与学习模式。',
         ],
-        links: [
-          ['打开 GTO 训练器', routes.practice.section.href({ section: 'trainer' })],
-          ['返回练习中心', routes.practice.section.href({ section: 'play' })],
-        ],
+        links: [['进入练习中心', routes.practice.section.href({ section: 'play' })]],
       },
       {
         title: '善用 RNG 骰子、频率输入与实时检查器',
@@ -119,10 +101,7 @@ export const guides = {
           '在「模式」设置中切换为「频率」输入模式，可为当前手牌手动拖动各行动百分比，直接评估你对混合频率分布的掌握准确度。',
           '作答后右侧实时检查器自动展开 13×13 策略矩阵、双方范围权益对比、阻断牌影响、本次对局集历史与底池赔率；开启「学习模式」可在决策前预览参考策略。',
         ],
-        links: [
-          ['在训练器中体验', routes.practice.section.href({ section: 'trainer' })],
-          ['前往 Equity & ICM 工具', routes.tools.index.href()],
-        ],
+        links: [['前往 Equity & ICM 工具', routes.tools.index.href()]],
       },
       {
         title: '给范围里的牌型填写频率',
@@ -210,11 +189,6 @@ export const guides = {
     badge: '本地牌谱导入 · 真实盈亏 + GTO 体检',
     intro: '先用内置示例熟悉回放与筛选，再导入你在外部扑克平台（PokerStars / GGPoker / WPT 等）的真实牌谱历史。',
     returnLink: ['返回手牌分析', routes.analyze.section.href({ section: 'hands' })],
-    quickLinks: [
-      ['分析手牌', routes.analyze.section.href({ section: 'hands' })],
-      ['分析报告', routes.analyze.section.href({ section: 'reports' })],
-      ['上传牌谱', routes.analyze.section.href({ section: 'uploads' })],
-    ],
     sections: [
       {
         title: '导入牌谱并选择分析模型',
@@ -223,10 +197,7 @@ export const guides = {
           '打开导入面板，载入本地 PokerStars 文本或先用内置可评分示例。不支持的牌谱或局面会标出原因。',
           '如需模型评分，请填写相应街道双方的输入范围。只有符合本地树、范围和可重建条件的决策才评分。',
         ],
-        links: [
-          ['打开导入记录', routes.analyze.section.href({ section: 'uploads' })],
-          ['打开分析手牌', routes.analyze.section.href({ section: 'hands' })],
-        ],
+        links: [['打开上传与批次记录', routes.analyze.section.href({ section: 'uploads' })]],
       },
       {
         title: '查看原始决策而不是模型改写的路线',
@@ -235,10 +206,7 @@ export const guides = {
           '在 Hands 筛选后点击牌号。普通步进按记录展示动作和公共牌；即使翻牌已全下，仍可查看已记录的转牌和河牌。',
           '「上一／下一英雄决策」只跳到实际选择，不把发牌、下盲注或收底池算作决策。原始金额与模型的动作频率、EV 是两套数据。模型结果没覆盖的动作不按零损失处理。',
         ],
-        links: [
-          ['打开手牌回放入口', routes.analyze.section.href({ section: 'hands' })],
-          ['查看模型覆盖', routes.analyze.section.href({ section: 'reports' })],
-        ],
+        links: [],
       },
       {
         title: '区分实际盈亏和模型损失',

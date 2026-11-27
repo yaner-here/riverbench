@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-We evaluated three MIT-licensed open-source SVG icon libraries for River Workbench (`@tabler/icons`, `lucide-static`, and `heroicons`) and recommend **`@tabler/icons` (`v3.53.0`, installed in `package.json`)** as our single unified icon library, paired with standalone individual `.svg` files under `public/svg/` and CSS `mask-image` rendering (`currentColor`).
+We evaluated three MIT-licensed open-source SVG icon libraries for RiverBench (`@tabler/icons`, `lucide-static`, and `heroicons`) and recommend **`@tabler/icons` (`v3.53.0`, installed in `package.json`)** as our single unified icon library, paired with standalone individual `.svg` files under `public/svg/` and CSS `mask-image` rendering (`currentColor`).
 
 This architecture replaces the monolithic `<defs><symbol>` sprite (`public/svg/icons.svg`) and legacy raster assets with clean, self-contained, MIT-licensed or original vector SVG files that render visibly both inside the dark workbench UI and when opened directly in a standalone browser tab.
 
@@ -21,7 +21,7 @@ This architecture replaces the monolithic `<defs><symbol>` sprite (`public/svg/i
 | **Standalone `.svg` Support** | Direct standalone `.svg` files per icon in `icons/outline/` and `icons/filled/` | Direct standalone `.svg` files | Direct standalone `.svg` files |
 | **Zero-Build Compatibility** | 100% compatible with Bun + Remix 3 static serving & CSS `mask-image` | 100% compatible | 100% compatible |
 
-### Why `@tabler/icons` Wins for River Workbench
+### Why `@tabler/icons` Wins for RiverBench
 
 1. **Native Poker Suits & Card Geometry**: `@tabler/icons/icons/filled/` provides crisp, optically balanced solid `spade.svg`, `heart.svg`, `diamonds.svg`, and `clubs.svg` on a unified `24×24` grid, plus `outline/cards.svg` and `outline/poker-chip.svg` for hand histories and poker concepts. Neither `lucide-static` nor `heroicons` provides filled poker suits.
 2. **Dual Style System (`outline` + `filled`)**: All 41 navigation, toolbar, and menu icons use uniform `24×24` `2px` outline strokes (`icons/outline/*.svg`), while card suits and grading status badges (`best`, `correct`, `alert`, `blunder`) use high-contrast filled geometry (`icons/filled/*.svg`) so status badges remain legible at `18×18` px and suit pips remain sharp at `10×10`–`13×13` px.
