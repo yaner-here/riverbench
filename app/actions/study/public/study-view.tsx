@@ -162,7 +162,6 @@ export const StudyPage = clientEntry(
     let betSizesText = '33, 75, 125'
     let lockEditHand = 'AKs'
     let lockEditProbs: Record<string, number> = {}
-    let breakdownGroupFilter: 'all' | 'made' | 'draw' = 'all'
 
     // Saved spots & export state
     let savedSpots: SavedSpotItem[] = []
@@ -2813,28 +2812,6 @@ export const StudyPage = clientEntry(
                         已解锁完整分类明细 · {spot.actorPos} 范围共 {spot.heroRangeCount} 组合
                       </p>
                     </div>
-                    <div class="rw-toggle-group">
-                      {(
-                        [
-                          ['all', '全部类别'],
-                          ['made', '成牌 Made'],
-                          ['draw', '听牌 Draws'],
-                        ] as const
-                      ).map(([k, lbl]) => (
-                        <button
-                          key={k}
-                          type="button"
-                          class="rw-toggle-btn"
-                          aria-pressed={breakdownGroupFilter === k}
-                          mix={on('click', () => {
-                            breakdownGroupFilter = k
-                            void handle.update()
-                          })}
-                        >
-                          {lbl}
-                        </button>
-                      ))}
-                    </div>
                   </div>
                   <div class="rw-data-table-wrap">
                     <table class="rw-data-table">
@@ -2853,22 +2830,20 @@ export const StudyPage = clientEntry(
                         </tr>
                       </thead>
                       <tbody>
-                        {spot.breakdown
-                          .filter((b) => breakdownGroupFilter === 'all' || b.group === breakdownGroupFilter)
-                          .map((row) => (
-                            <tr key={`${row.group}-${row.category}`}>
-                              <td class="font-semibold text-text-primary">{row.category}</td>
-                              <td class="text-text-secondary">{row.group === 'made' ? '成牌' : '听牌'}</td>
-                              <td>{row.combos}</td>
-                              <td>{row.pct}%</td>
-                              <td class="min-w-[130px]">
-                                <div class="h-2.5 w-full rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
+                        {spot.breakdown.map((row) => (
+                          <tr key={`${row.group}-${row.category}`}>
+                            <td class="font-semibold text-text-primary">{row.category}</td>
+                            <td class="rw-breakdown-kind" data-kind={row.group}>{row.group === 'made' ? '成牌' : '听牌'}</td>
+                            <td>{row.combos}</td>
+                            <td>{row.pct}%</td>
+                            <td class="min-w-[130px]">
+                              <div class="h-2.5 w-full rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
+                            </td>
+                            {spot.actions.map((a) => (
+                              <td key={a.code} style={{ color: colorByCode[a.code] }}>
+                                {((row.probs[a.code] ?? 0) * 100).toFixed(1)}%
                               </td>
-                              {spot.actions.map((a) => (
-                                <td key={a.code} style={{ color: colorByCode[a.code] }}>
-                                  {((row.probs[a.code] ?? 0) * 100).toFixed(1)}%
-                                </td>
-                              ))}
+                        ))}
                               <td>{(row.eq * 100).toFixed(1)}%</td>
                               <td class="text-primary-main font-semibold">{row.ev.toFixed(2)}</td>
                             </tr>

@@ -881,6 +881,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.rw-breakdown-kind[data-kind='made'] {
+  color: var(--palette-primary-main);
+}
+
+.rw-breakdown-kind[data-kind='draw'] {
+  color: var(--clr-yellow);
+}
+
+:root[data-theme='light'] .rw-breakdown-kind[data-kind='draw'] {
+  color: #92400e;
+}
+
 .rw-data-table tbody tr:hover {
   background: var(--palette-paper-elevation3);
 }
