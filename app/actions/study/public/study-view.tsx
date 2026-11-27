@@ -3154,42 +3154,17 @@ export const StudyPage = clientEntry(
                       )}
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-1.5">
-                      <div class="rw-toggle-group">
-                        {(
-                          [
-                            ['strategy', '策略'],
-                            ['ev', 'EV'],
-                            ['eq', 'EQ'],
-                            ['eqr', 'EQR'],
-                          ] as const
-                        ).map(([m, lbl]) => (
-                          <button
-                            key={m}
-                            type="button"
-                            class="rw-toggle-btn h-6 px-2 text-[11px]"
-                            aria-pressed={matrixMetric === m}
-                            mix={on('click', () => {
-                              matrixMetric = m
-                              void handle.update()
-                            })}
-                          >
-                            {lbl}
-                          </button>
-                        ))}
-                      </div>
-                      <input
-                        type="search"
-                        value={matrixSearch}
-                        placeholder="搜索手牌 (AK)…"
-                        aria-label="搜索矩阵手牌"
-                        class="h-6 w-28 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-[11px] text-text-primary outline-none focus:border-primary-main"
-                        mix={on('input', (e) => {
-                          matrixSearch = e.currentTarget.value
-                          void handle.update()
-                        })}
-                      />
-                    </div>
+                    <input
+                      type="search"
+                      value={matrixSearch}
+                      placeholder="搜索手牌 (AK)…"
+                      aria-label="搜索矩阵手牌"
+                      class="h-6 w-28 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-[11px] text-text-primary outline-none focus:border-primary-main"
+                      mix={on('input', (e) => {
+                        matrixSearch = e.currentTarget.value
+                        void handle.update()
+                      })}
+                    />
                   </div>
 
                   <div class="rw-study-matrix-body">
@@ -3253,85 +3228,113 @@ export const StudyPage = clientEntry(
                         )
                       })}
                     </div>
-                    <div class="rw-study-hand-filters flex flex-col gap-2 text-[12px]" data-tst="study-section-filters">
-                      <div class="text-[11px] font-semibold text-text-primary">手牌筛选</div>
-                      <div>
-                        <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
-                        <div class="flex flex-wrap gap-1">
-                          <button
-                            type="button"
-                            class="rw-filter-pill h-6 px-2 text-[11px]"
-                            aria-pressed={filterMadeCat === 'all'}
-                            mix={on('click', () => {
-                              filterMadeCat = 'all'
-                              void handle.update()
-                            })}
-                          >
-                            全部
-                          </button>
-                          {cachedUniqueMadeCats.map((cat) => (
-                            <button
-                              key={cat}
-                              type="button"
-                              class="rw-filter-pill h-6 px-2 text-[11px]"
-                              disabled={!availableMadeCats.has(cat)}
-                              aria-pressed={filterMadeCat === cat}
-                              mix={on('click', () => {
-                                filterMadeCat = filterMadeCat === cat ? 'all' : cat
-                                void handle.update()
-                              })}
-                            >
-                              {FILTER_CATEGORY_LABELS.get(cat) ?? cat}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <div class="text-[11px] text-text-secondary mb-1">听牌类别筛选</div>
-                        <div class="flex flex-wrap gap-1">
-                          {cachedUniqueDrawCats.map((d) => (
-                            <button
-                              key={d}
-                              type="button"
-                              class="rw-filter-pill h-6 px-2 text-[11px]"
-                              disabled={!availableDrawCats.has(d)}
-                              aria-pressed={filterDrawCat === d}
-                              mix={on('click', () => {
-                                filterDrawCat = filterDrawCat === d ? 'all' : d
-                                void handle.update()
-                              })}
-                            >
-                              {FILTER_CATEGORY_LABELS.get(d) ?? d}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                      <div>
-                        <div class="text-[11px] text-text-secondary mb-1">花色阻断筛选</div>
+                    <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-4">
+                      <div class="flex flex-col gap-2 text-[12px]" role="group" aria-label="显示内容" data-tst="study-matrix-display">
+                        <span class="text-[11px] font-semibold text-text-primary">显示内容</span>
                         <div class="flex flex-wrap gap-1">
                           {(
                             [
-                              ['all', '全部'],
-                              ['s', '♠ 黑桃'],
-                              ['h', '♥ 红桃'],
-                              ['d', '♦ 方片'],
-                              ['c', '♣ 梅花'],
+                              ['strategy', '策略'],
+                              ['ev', 'EV'],
+                              ['eq', 'EQ'],
+                              ['eqr', 'EQR'],
                             ] as const
-                          ).map(([s, lbl]) => (
+                          ).map(([m, lbl]) => (
                             <button
-                              key={s}
+                              key={m}
                               type="button"
                               class="rw-filter-pill h-6 px-2 text-[11px]"
-                              disabled={s !== 'all' && !availableSuits.has(s)}
-                              aria-pressed={filterSuit === s}
+                              aria-pressed={matrixMetric === m}
                               mix={on('click', () => {
-                                filterSuit = s
+                                matrixMetric = m
                                 void handle.update()
                               })}
                             >
                               {lbl}
                             </button>
                           ))}
+                        </div>
+                      </div>
+                      <div class="rw-study-hand-filters flex flex-col gap-2 text-[12px]" data-tst="study-section-filters">
+                        <div class="text-[11px] font-semibold text-text-primary">手牌筛选</div>
+                        <div>
+                          <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
+                          <div class="flex flex-wrap gap-1">
+                            <button
+                              type="button"
+                              class="rw-filter-pill h-6 px-2 text-[11px]"
+                              aria-pressed={filterMadeCat === 'all'}
+                              mix={on('click', () => {
+                                filterMadeCat = 'all'
+                                void handle.update()
+                              })}
+                            >
+                              全部
+                            </button>
+                            {cachedUniqueMadeCats.map((cat) => (
+                              <button
+                                key={cat}
+                                type="button"
+                                class="rw-filter-pill h-6 px-2 text-[11px]"
+                                disabled={!availableMadeCats.has(cat)}
+                                aria-pressed={filterMadeCat === cat}
+                                mix={on('click', () => {
+                                  filterMadeCat = filterMadeCat === cat ? 'all' : cat
+                                  void handle.update()
+                                })}
+                              >
+                                {FILTER_CATEGORY_LABELS.get(cat) ?? cat}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div>
+                          <div class="text-[11px] text-text-secondary mb-1">听牌类别筛选</div>
+                          <div class="flex flex-wrap gap-1">
+                            {cachedUniqueDrawCats.map((d) => (
+                              <button
+                                key={d}
+                                type="button"
+                                class="rw-filter-pill h-6 px-2 text-[11px]"
+                                disabled={!availableDrawCats.has(d)}
+                                aria-pressed={filterDrawCat === d}
+                                mix={on('click', () => {
+                                  filterDrawCat = filterDrawCat === d ? 'all' : d
+                                  void handle.update()
+                                })}
+                              >
+                                {FILTER_CATEGORY_LABELS.get(d) ?? d}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div>
+                          <div class="text-[11px] text-text-secondary mb-1">花色阻断筛选</div>
+                          <div class="flex flex-wrap gap-1">
+                            {(
+                              [
+                                ['all', '全部'],
+                                ['s', '♠ 黑桃'],
+                                ['h', '♥ 红桃'],
+                                ['d', '♦ 方片'],
+                                ['c', '♣ 梅花'],
+                              ] as const
+                            ).map(([s, lbl]) => (
+                              <button
+                                key={s}
+                                type="button"
+                                class="rw-filter-pill h-6 px-2 text-[11px]"
+                                disabled={s !== 'all' && !availableSuits.has(s)}
+                                aria-pressed={filterSuit === s}
+                                mix={on('click', () => {
+                                  filterSuit = s
+                                  void handle.update()
+                                })}
+                              >
+                                {lbl}
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       </div>
                     </div>

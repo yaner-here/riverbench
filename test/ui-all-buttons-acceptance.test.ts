@@ -940,6 +940,46 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 30_000)
 
+  test('Study groups matrix display controls above hand filters', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping Study matrix display check.')
+      return
+    }
+    const display = '[data-tst="study-matrix-display"]'
+    const placement = `(() => {
+      const matrix = document.querySelector('.rw-study-matrix-body .rw-matrix-13x13').getBoundingClientRect();
+      const display = document.querySelector('${display}').getBoundingClientRect();
+      const filters = document.querySelector('[data-tst="study-section-filters"]').getBoundingClientRect();
+      if (display.bottom > filters.top || Math.abs(display.left - filters.left) > 1) return 'separate';
+      if (display.left >= matrix.right && Math.abs(display.top - matrix.top) <= 1) return 'right';
+      if (display.top >= matrix.bottom) return 'below';
+      return 'overlap';
+    })()`
+    await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/study/study`)
+    expect(await browser.eval(placement)).toBe('right')
+    expect(await browser.eval(`document.querySelector('${display}').getAttribute('aria-label')`)).toBe('显示内容')
+    expect(await browser.eval(`[...document.querySelectorAll('${display} button')].map(button => button.textContent.trim())`)).toEqual(['策略', 'EV', 'EQ', 'EQR'])
+    expect(await browser.eval(`document.querySelector('input[aria-label="搜索矩阵手牌"]').closest('.rw-study-matrix-body') === null`)).toBe(true)
+
+    const cell = DEFAULT_OFFLINE_SPOT.matrix['33']!
+    const value = `document.querySelector('.rw-matrix-cell[data-hand="33"] small').textContent`
+    const activeLabel = `document.querySelector('${display} button[aria-pressed="true"]').textContent`
+    expect(await browser.eval(activeLabel)).toBe('策略')
+    expect(await browser.eval(value)).toBe(`+${cell.ev.toFixed(1)}`)
+    for (const [index, expected] of [cell.ev.toFixed(2), `${(cell.eq * 100).toFixed(0)}%`, `${(cell.eqr * 100).toFixed(0)}%`].entries()) {
+      await browser.clickSelector(`${display} button:nth-of-type(${index + 2})`)
+      expect(await browser.eval(value)).toBe(expected)
+    }
+    await browser.clickSelector(`${display} button:first-of-type`)
+    expect(await browser.eval(value)).toBe(`+${cell.ev.toFixed(1)}`)
+    await browser.setViewport(390, 844)
+    expect(await browser.eval(placement)).toBe('below')
+    await assertNoOverflow(browser, 'Study display controls @390x844')
+    await browser.setViewport(1440, 900)
+  }, 20_000)
+
   test('Study keeps unavailable hand filters visible and disabled across streets', async () => {
     const browser = cdp
     if (!browser) {

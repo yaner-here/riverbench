@@ -869,7 +869,7 @@
   border-color: var(--palette-primary-main);
 }
 
-.rw-study-hand-filters .rw-filter-pill[aria-pressed='true'] {
+.rw-study-matrix-controls .rw-filter-pill[aria-pressed='true'] {
   border-color: var(--palette-primary-main);
   color: var(--palette-primary-main);
 }
