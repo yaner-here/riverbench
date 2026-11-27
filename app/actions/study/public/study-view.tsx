@@ -2774,16 +2774,11 @@ export const StudyPage = clientEntry(
                   })}
                 </div>
 
-                <div class="flex items-center gap-2 text-[12px] text-text-secondary">
-                  <span>
-                    当前选中手牌 <strong class="text-primary-main">{chosenHand}</strong>
+                {customDraft.locks.length > 0 ? (
+                  <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
+                    已锁定 {customDraft.locks.length} 组
                   </span>
-                  {customDraft.locks.length > 0 ? (
-                    <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
-                      已锁定 {customDraft.locks.length} 组
-                    </span>
-                  ) : null}
-                </div>
+                ) : null}
               </div>
 
               {/* CUSTOM AI BUILDER PANEL (collapsible top or side inside Custom AI tab) */}
