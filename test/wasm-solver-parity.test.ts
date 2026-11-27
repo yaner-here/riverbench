@@ -1,0 +1,263 @@
+import { describe, expect, test } from 'bun:test'
+
+import { scoreOmahaRiver } from '../app/data/omaha-river.js'
+import { cards, score } from '../app/data/public/poker.js'
+import {
+  Arena,
+  COMPACT_FLAG_COMPRESS_RUNOUTS,
+  COMPACT_FLAG_INITIAL_STREET_ONLY,
+  COMPACT_FLAG_SINGLE_PRECISION,
+  createCompactWasmSession,
+  getGtoWasmSync,
+  rankHandWasm,
+} from '../app/data/public/wasm-solver.ts'
+import { solveOmahaRiver, solveTree } from '../app/data/solver-tree.js'
+import { solveTurn } from '../app/data/solver-turn.js'
+
+describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
+  test('rankHandWasm matches NLHE, PLO4, and PLO5 exact hand evaluation ordering', () => {
+    const c = (s: string) => cards(s) as number[]
+    const board = c('As Ks Qs Js Ts')
+    // On a board royal flush, PLO must use exactly 2 hole cards + 3 board cards
+    const ploAceLow = rankHandWasm('plo4', c('Ah 2d 3c 4h'), board)
+    const ploFlush = rankHandWasm('plo4', c('9s 2s 3c 4h'), board)
+    expect(ploFlush).toBeGreaterThan(ploAceLow)
+    expect(Math.sign(ploFlush - ploAceLow)).toBe(
+      Math.sign(scoreOmahaRiver(c('9s 2s 3c 4h'), board) - scoreOmahaRiver(c('Ah 2d 3c 4h'), board)),
+    )
+
+    // NLHE wheel straight vs trips
+    const wheelBoard = c('3c 4h 5s 9d Kd')
+    const nlheWheel = rankHandWasm('nlhe', c('As 2d'), wheelBoard)
+    const nlheTrips = rankHandWasm('nlhe', c('9h 9c'), wheelBoard)
+    expect(Math.sign(nlheWheel - nlheTrips)).toBe(
+      Math.sign(score([...wheelBoard, ...c('As 2d')]) - score([...wheelBoard, ...c('9h 9c')])),
+    )
+    expect(nlheWheel).toBeGreaterThan(nlheTrips)
+  })
+
+  test('stateful time-sliced CompactSession matches solveTree & solveOmahaRiver and supports Turn+River DCFR', () => {
+    const jsRiver = solveTree({
+      board: 'As Kd 7c 4h 2s',
+      pot: 20,
+      stack: 35,
+      betSizes: [10, 20],
+      raiseSizes: [35],
+      maxRaises: 1,
+      oop: 'AhKh 7s7d QsJs',
+      ip: 'AdKc 4s4d QsTs',
+      iterations: 600,
+    })
+
+    // Equivalent .gto v2 model scaled by 1,000,000 micro-chips per BB
+    const S = 1_000_000
+    const model = [
+      'river-gto-v2',
+      `mode custom 0 ${S}`,
+      'variant nlhe',
+      'utility chip_ev',
+      'limits 600 1 100000 500000000 512 100000',
+      'algorithm cfr_plus',
+      `state 0 0 0 ${S} 0 ${S} 0 1 1 0`,
+      'straddle -1 0',
+      'rake 0',
+      'board 5 As Kd 7c 4h 2s',
+      'deck 0',
+      'seats 2',
+      `seat ${35 * S} ${10 * S} 0 0 0 -1 3`,
+      'hand 1 Ah Kh',
+      'hand 1 7s 7d',
+      'hand 1 Qs Js',
+      `seat ${35 * S} ${10 * S} 0 0 0 -1 3`,
+      'hand 1 Ad Kc',
+      'hand 1 4s 4d',
+      'hand 1 Qs Ts',
+      'street_tree 0 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      'street_tree 1 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      'street_tree 2 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      `street_tree 3 max_raises 1 bets 1 2 to ${10 * S} to ${20 * S} oop_bets 0 ip_bets 0 raises 1 1 to ${35 * S} oop_raises 0 ip_raises 0`,
+      'locks 0',
+    ].join('\n')
+
+    const session = createCompactWasmSession(model, 0)
+    let progressed = 0
+    const slices: number[] = []
+    try {
+      while (progressed < 600) {
+        progressed = session.step(150)
+        slices.push(progressed)
+      }
+      expect(slices).toEqual([150, 300, 450, 600])
+      const out = session.finalize()
+      expect(out.schema).toBe('river-gto-compact-river/v1')
+      expect(out.expected_utilities[0]! / S).toBeCloseTo(jsRiver.oopValue, 8)
+      expect(out.nash_conv / S).toBeCloseTo(jsRiver.nashConv, 8)
+    } finally {
+      session.destroy()
+    }
+
+    // PLO4 exact compact river parity vs solveOmahaRiver
+    const jsPlo = solveOmahaRiver(
+      {
+        board: 'As Kd 7c 4h 2s',
+        pot: 10,
+        stack: 20,
+        minBet: 1,
+        betSizes: [5, 10],
+        raiseSizes: [],
+        maxRaises: 0,
+        oop: 'AhAdKhKc 7s7h6d5c',
+        ip: 'AcAdQcJc 4s4c9d8d',
+        iterations: 400,
+      },
+      'plo4',
+    )
+
+    const ploModel = [
+      'river-gto-v2',
+      `mode custom 0 ${S}`,
+      'variant plo4',
+      'utility chip_ev',
+      'limits 400 1 100000 500000000 512 100000',
+      'algorithm cfr_plus',
+      `state 0 0 0 ${S} 0 ${S} 0 1 1 0`,
+      'straddle -1 0',
+      'rake 0',
+      'board 5 As Kd 7c 4h 2s',
+      'deck 0',
+      'seats 2',
+      `seat ${20 * S} ${5 * S} 0 0 0 -1 2`,
+      'hand 1 Ah Ad Kh Kc',
+      'hand 1 7s 7h 6d 5c',
+      `seat ${20 * S} ${5 * S} 0 0 0 -1 2`,
+      'hand 1 Ac Ad Qc Jc',
+      'hand 1 4s 4c 9d 8d',
+      'street_tree 0 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      'street_tree 1 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      'street_tree 2 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      `street_tree 3 max_raises 0 bets 1 2 to ${5 * S} to ${10 * S} oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`,
+      'locks 0',
+    ].join('\n')
+
+    const ploSess = createCompactWasmSession(ploModel, 0)
+    try {
+      const ploOut = ploSess.finalize()
+      expect(ploOut.variant).toBe('plo4')
+      expect(ploOut.expected_utilities[0]! / S).toBeCloseTo(jsPlo.oopValue, 8)
+      expect(ploOut.nash_conv / S).toBeCloseTo(jsPlo.nashConv, 8)
+    } finally {
+      ploSess.destroy()
+    }
+
+    // 2-street Turn+River DCFR with suit-isomorphic runout compression
+    const jsTurn = solveTurn({
+      board: 'As Kd 7c 4h',
+      pot: 12,
+      stack: 30,
+      oop: 'AhKh 7s7d QsJs',
+      ip: 'AdKc 4s4d QhJh',
+      turnBets: [6],
+      riverBets: [8],
+      iterations: 250,
+    })
+
+    const ST = 1_000
+    const turnModel = [
+      'river-gto-v2',
+      `mode custom 0 ${ST}`,
+      'variant nlhe',
+      'utility chip_ev',
+      'limits 250 1 200000 500000000 512 100000',
+      'algorithm cfr_plus',
+      `state 0 0 0 ${ST} 0 ${ST} 0 1 1 0`,
+      'straddle -1 0',
+      'rake 0',
+      'board 4 As Kd 7c 4h',
+      'deck 0',
+      'seats 2',
+      `seat ${30 * ST} ${6 * ST} 0 0 0 -1 3`,
+      'hand 1 Ah Kh',
+      'hand 1 7s 7d',
+      'hand 1 Qs Js',
+      `seat ${30 * ST} ${6 * ST} 0 0 0 -1 3`,
+      'hand 1 Ad Kc',
+      'hand 1 4s 4d',
+      'hand 1 Qh Jh',
+      'street_tree 0 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      'street_tree 1 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      `street_tree 2 max_raises 0 bets 1 1 to ${6 * ST} oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`,
+      `street_tree 3 max_raises 0 bets 1 1 to ${8 * ST} oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`,
+      'locks 0',
+    ].join('\n')
+
+    const turnSess = createCompactWasmSession(
+      turnModel,
+      COMPACT_FLAG_SINGLE_PRECISION | COMPACT_FLAG_COMPRESS_RUNOUTS | COMPACT_FLAG_INITIAL_STREET_ONLY,
+    )
+    try {
+      const turnOut = turnSess.finalize()
+      expect(turnOut.schema).toBe('river-gto-compact-turn/v1')
+      expect(turnOut.nash_conv / ST).toBeCloseTo(jsTurn.nashConv, 4)
+      expect(turnOut.expected_utilities[0]! / ST).toBeCloseTo(jsTurn.oopValue, 4)
+    } finally {
+      turnSess.destroy()
+    }
+  })
+
+  test('repeated create + destroy cycles do not leak WASM linear memory', () => {
+    const wasm = getGtoWasmSync()
+    const S = 10_000
+    const tinyModel = [
+      'river-gto-v2',
+      `mode custom 0 ${S}`,
+      'variant nlhe',
+      'utility chip_ev',
+      'limits 20 1 10000 50000000 512 10000',
+      'algorithm dcfr',
+      `state 0 0 0 ${S} 0 ${S} 0 1 1 0`,
+      'straddle -1 0',
+      'rake 0',
+      'board 5 As Kd 7c 4h 2s',
+      'deck 0',
+      'seats 2',
+      `seat ${20 * S} ${5 * S} 0 0 0 -1 2`,
+      'hand 1 Ah Kh',
+      'hand 1 Qs Js',
+      `seat ${20 * S} ${5 * S} 0 0 0 -1 2`,
+      'hand 1 Ad Kc',
+      'hand 1 Qh Jh',
+      'street_tree 0 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      'street_tree 1 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      'street_tree 2 max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0',
+      `street_tree 3 max_raises 0 bets 1 1 to ${5 * S} oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`,
+      'locks 0',
+    ].join('\n')
+
+    // Warm up allocator high-water mark once
+    for (let i = 0; i < 5; i++) {
+      const s = createCompactWasmSession(tinyModel, COMPACT_FLAG_SINGLE_PRECISION)
+      s.step(10)
+      s.destroy()
+    }
+    const memBefore = wasm.memory.buffer.byteLength
+
+    for (let i = 0; i < 500; i++) {
+      const s = createCompactWasmSession(tinyModel, COMPACT_FLAG_SINGLE_PRECISION)
+      if (i % 2 === 0) {
+        s.step(10)
+        s.destroy() // mid-solve abort
+      } else {
+        s.finalize()
+        s.destroy()
+      }
+    }
+    const memAfter = wasm.memory.buffer.byteLength
+    expect(memAfter).toBe(memBefore)
+
+    // Verify Arena alloc/free roundtrip
+    const arena = new Arena(wasm)
+    arena.allocF64([1, 2, 3, 4])
+    arena.freeAll()
+    expect(wasm.memory.buffer.byteLength).toBe(memBefore)
+  })
+})

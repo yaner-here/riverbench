@@ -170,6 +170,7 @@ export interface CustomSolveDraft {
   ipRange: string
   betSizes: number[]
   iterations: number
+  precisionMode?: 'fast' | 'exact'
   locks: NodelockEntry[]
 }
 
@@ -2076,6 +2077,7 @@ export function normalizeBrowserSolve(
     avgEq: res.avgEq,
     avgEqr: res.avgEqr,
     matrix: res.matrix,
+    ...(res.ploBuckets ? { ploBuckets: res.ploBuckets } : {}),
     combos: res.combos,
     breakdown: res.breakdown,
     blockers: res.blockers,

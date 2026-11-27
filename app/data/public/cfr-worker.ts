@@ -5,9 +5,10 @@ import {
   isCfrAbortError,
   type BrowserSolveRequest,
 } from './browser-cfr.ts'
+import { preloadGtoWasm } from './wasm-solver.ts'
 
 export type CfrWorkerRequest =
-  | { id: string; kind: 'solve'; payload: BrowserSolveRequest }
+  | { id: string; kind: 'solve'; payload: BrowserSolveRequest; wasmHref?: string }
   | { id: string; kind: 'cancel' }
   | {
       id: string
@@ -36,6 +37,7 @@ self.onmessage = async (event: MessageEvent<CfrWorkerRequest>) => {
       const ctrl = new AbortController()
       activeSolves.set(msg.id, ctrl)
       try {
+        await preloadGtoWasm(msg.wasmHref)
         const result = await solveCustomSpotAsync(
           msg.payload,
           (progress) => {

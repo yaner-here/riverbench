@@ -32,7 +32,7 @@ export const assets = createAssetServer({
   allowPackages: ['remix'],
   denyFiles: ['app/**/*.test.*'],
   files: {
-    extensions: ['.svg'],
+    extensions: ['.svg', '.wasm'],
   },
   scripts: bundledCfrWorkerSource
     ? {
@@ -59,6 +59,7 @@ export const assets = createAssetServer({
 
 const SCRIPT_ENTRY = 'app/actions/public/entry.ts'
 const CFR_WORKER_ENTRY = 'app/data/public/cfr-worker.ts'
+const GTO_WASM_ENTRY = 'app/data/public/river-gto.wasm'
 const STYLESHEET = 'app/ui/public/styles/workbench.css'
 
 export async function getMainScriptEntry() {
@@ -67,6 +68,10 @@ export async function getMainScriptEntry() {
 
 export async function getCfrWorkerHref() {
   return await assets.getHref(CFR_WORKER_ENTRY)
+}
+
+export async function getGtoWasmHref() {
+  return await assets.getHref(GTO_WASM_ENTRY)
 }
 
 export async function getStylesheetHref() {

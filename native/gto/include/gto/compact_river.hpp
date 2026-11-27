@@ -2,6 +2,8 @@
 
 #include <gto/poker.hpp>
 
+#include <memory>
+
 namespace gto::poker {
 
 struct CompactRiverResult {
@@ -28,5 +30,23 @@ CompactRiverResult solve_compact_flop(const Config& config, const SolveOptions& 
 
 // Dispatch compact solver for any postflop board (3, 4, or 5 cards).
 CompactRiverResult solve_compact(const Config& config, const SolveOptions& options = {});
+
+// Stateful incremental session for cooperative time-sliced WASM / Worker execution.
+class CompactSession {
+public:
+    CompactSession(const Config& config, const SolveOptions& options = {});
+    ~CompactSession();
+    CompactSession(CompactSession&&) noexcept;
+    CompactSession& operator=(CompactSession&&) noexcept;
+
+    std::size_t step(std::size_t batch_iterations);
+    std::size_t completed_iterations() const;
+    std::size_t target_iterations() const;
+    CompactRiverResult finalize();
+
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 }  // namespace gto::poker

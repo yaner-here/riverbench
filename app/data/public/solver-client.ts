@@ -5,6 +5,7 @@ import {
   type BrowserSolveRequest,
   type BrowserSolveResult,
 } from './browser-cfr.ts'
+import { preloadGtoWasm, resolveGtoWasmUrl } from './wasm-solver.ts'
 
 export { isCfrAbortError }
 export type { BrowserSolveRequest, BrowserSolveResult }
@@ -30,11 +31,17 @@ function createAbortError(): Error {
 }
 
 function resolveWorkerHref(): string {
+  let base = '/assets/app/data/public/cfr-worker.ts'
   if (typeof document !== 'undefined') {
     const meta = document.querySelector('meta[name="rw-cfr-worker"]')?.getAttribute('content')
-    if (meta) return meta
+    if (meta) base = meta
   }
-  return '/assets/app/data/public/cfr-worker.ts'
+  const wasmHref = resolveGtoWasmUrl()
+  if (wasmHref && !base.includes('wasm=')) {
+    const sep = base.includes('?') ? '&' : '?'
+    return `${base}${sep}wasm=${encodeURIComponent(wasmHref)}`
+  }
+  return base
 }
 
 function failAllPending(reason: string) {
@@ -90,7 +97,9 @@ export async function runBrowserCfrSolve(
   if (signal?.aborted) throw createAbortError()
 
   const worker = getWorker()
+  const wasmHref = resolveGtoWasmUrl()
   if (!worker) {
+    await preloadGtoWasm(wasmHref)
     return solveCustomSpotAsync(req, onProgress, signal)
   }
 
@@ -115,12 +124,13 @@ export async function runBrowserCfrSolve(
         signal.addEventListener('abort', onAbort, { once: true })
       }
       pending.set(id, { resolve, reject, onProgress, cleanup })
-      worker.postMessage({ id, kind: 'solve', payload: req })
+      worker.postMessage({ id, kind: 'solve', payload: req, wasmHref })
     })
   } catch (err) {
     if (isCfrAbortError(err) || signal?.aborted) {
       throw isCfrAbortError(err) ? err : createAbortError()
     }
+    await preloadGtoWasm(wasmHref)
     return solveCustomSpotAsync(req, onProgress, signal)
   }
 }

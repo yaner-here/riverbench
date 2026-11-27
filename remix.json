@@ -11,7 +11,7 @@
     "allowPackages": ["remix"],
     "denyFiles": ["app/**/*.test.*"],
     "files": {
-      "extensions": [".svg"]
+      "extensions": [".svg", ".wasm"]
     }
   },
   "doctor": {

@@ -1,4 +1,17 @@
-import { cardText, cards, grid, handClass, parseRange, score } from './poker.js'
+import { cardText, cards, grid, handClass, parseRange } from './poker.js'
+import {
+  Arena,
+  COMPACT_FLAG_COMPRESS_RUNOUTS,
+  COMPACT_FLAG_INITIAL_STREET_ONLY,
+  COMPACT_FLAG_SINGLE_PRECISION,
+  createCompactWasmSession,
+  getGtoWasmSync,
+  jsCardToNative,
+  preloadGtoWasm,
+  readLastWasmError,
+  type CompactSolveOutput,
+  type GtoWasmExports,
+} from './wasm-solver.ts'
 
 export interface BrowserAction {
   code: string
@@ -15,6 +28,8 @@ export interface BrowserSolveRequest {
   stack: number
   oopRange: string
   ipRange: string
+  variant?: 'nlhe' | 'plo4' | 'plo5'
+  precisionMode?: 'fast' | 'exact'
   betSizes?: number[] // in % of pot (e.g. [33, 75, 125]) or BB when sizeUnit='bb'
   raiseSizes?: number[] // in % of pot or BB
   sizeUnit?: 'pot_pct' | 'bb'
@@ -31,8 +46,22 @@ export interface BrowserSolveRequest {
   runoutsSample?: number
 }
 
+export interface BrowserMatrixCell {
+  hand: string
+  combos: number
+  reach: number
+  ev: number
+  eq: number
+  eqr: number
+  locked?: boolean
+  probs: Record<string, number>
+  actionEvs: Record<string, number>
+}
+
 export interface BrowserSolveResult {
   spotKey: string
+  variant?: 'nlhe' | 'plo4' | 'plo5'
+  solverBackend?: 'wasm_fast_cfr' | 'wasm_compact_dcfr'
   street: 'preflop' | 'flop' | 'turn' | 'river'
   board: string
   actorPos: string
@@ -50,20 +79,8 @@ export interface BrowserSolveResult {
   avgEv: number
   avgEq: number
   avgEqr: number
-  matrix: Record<
-    string,
-    {
-      hand: string
-      combos: number
-      reach: number
-      ev: number
-      eq: number
-      eqr: number
-      locked?: boolean
-      probs: Record<string, number>
-      actionEvs: Record<string, number>
-    }
-  >
+  matrix: Record<string, BrowserMatrixCell>
+  ploBuckets?: Record<string, BrowserMatrixCell>
   combos: Array<{
     combo: string
     hand: string
@@ -117,10 +134,48 @@ function makeRng(seed: number) {
   }
 }
 
-function classifyComboOnBoard(a: number, b: number, boardCards: number[]): { made: string; draw: string } {
+export function classifyOmahaBucket(holeJsCards: readonly number[]): string {
+  const rankCounts = new Array<number>(15).fill(0)
+  const suitCounts = [0, 0, 0, 0]
+  const ranksDesc: number[] = []
+  let hasAce = false
+  let suitedAce = false
+
+  for (const c of holeJsCards) {
+    const r = 14 - (c >> 2) // 14=A .. 2=2
+    const s = c & 3
+    rankCounts[r]!++
+    suitCounts[s]!++
+  }
+  for (const c of holeJsCards) {
+    const r = 14 - (c >> 2)
+    const s = c & 3
+    if (r === 14) {
+      hasAce = true
+      if (suitCounts[s]! >= 2) suitedAce = true
+    }
+    ranksDesc.push(r)
+  }
+  ranksDesc.sort((a, b) => b - a)
+
+  const pairsSuit = suitCounts.filter((cnt) => cnt >= 2).length
+  const suitTag = pairsSuit >= 2 ? 'DS' : suitCounts.some((cnt) => cnt >= 2) ? 'SS' : 'R'
+
+  if (rankCounts[14]! >= 2) return `AAxx (${suitTag})`
+  if (rankCounts[13]! >= 2) return `KKxx (${suitTag})`
+
+  const uniq = [...new Set(ranksDesc)]
+  const top4Span = uniq.length >= 4 ? uniq[0]! - uniq[3]! : 99
+  if (top4Span <= 5 && uniq[0]! >= 11) return `Broadway Rundown (${suitTag})`
+  if (top4Span <= 5) return `Connected Rundown (${suitTag})`
+  if (hasAce && suitedAce) return `Suited Ax (${suitTag})`
+  return `Speculative (${suitTag})`
+}
+
+function classifyComboOnBoard(holeCards: readonly number[], boardCards: number[]): { made: string; draw: string } {
   if (boardCards.length < 3) return { made: '起手牌', draw: '翻前' }
-  const all = [a, b, ...boardCards]
-  const hr = [14 - (a >> 2), 14 - (b >> 2)].sort((x, y) => y - x)
+  const all = [...holeCards, ...boardCards]
+  const hr = holeCards.map((c) => 14 - (c >> 2)).sort((x, y) => y - x)
   const br = boardCards.map((c) => 14 - (c >> 2)).sort((x, y) => y - x)
   const rc = new Map<number, number>()
   const sc = new Map<number, number>()
@@ -142,10 +197,10 @@ function classifyComboOnBoard(a: number, b: number, boardCards: number[]): { mad
   const maxS = Math.max(...sc.values())
   const flushSuit = [...sc.entries()].find(([, cnt]) => cnt === 4)?.[0]
   const hasFlushDraw =
-    flushSuit !== undefined && boardCards.length < 5 && ((a & 3) === flushSuit || (b & 3) === flushSuit)
+    flushSuit !== undefined && boardCards.length < 5 && holeCards.some((c) => (c & 3) === flushSuit)
   const trips = [...rc.values()].filter((v) => v === 3).length
   const pairs = [...rc.values()].filter((v) => v === 2).length
-  const topB = br[0]
+  const topB = br[0]!
   const midB = br[1] ?? topB
   let made = '高牌'
   if ([...rc.values()].some((v) => v === 4) || trips >= 2 || (trips > 0 && pairs > 0)) made = '葫芦/四条'
@@ -153,14 +208,14 @@ function classifyComboOnBoard(a: number, b: number, boardCards: number[]): { mad
   else if (hasStraight) made = '顺子'
   else if (trips > 0) made = hr[0] === hr[1] ? '暗三条' : '明三条'
   else if (pairs >= 2 && hr.some((r) => br.includes(r))) made = '两对'
-  else if (hr[0] === hr[1] && hr[0] > topB) made = '超对'
+  else if (hr[0] === hr[1] && hr[0]! > topB) made = '超对'
   else if (hr.includes(topB)) made = '顶对'
-  else if (hr.includes(midB) || (hr[0] === hr[1] && hr[0] > midB)) made = '中对'
+  else if (hr.includes(midB) || (hr[0] === hr[1] && hr[0]! > midB)) made = '中对'
   else if (hr.some((r) => br.includes(r)) || hr[0] === hr[1]) made = '底对'
 
   const draw = hasFlushDraw
     ? '同花听牌'
-    : boardCards.length < 5 && hr[0] > topB && hr[1] > topB
+    : boardCards.length < 5 && hr.length >= 2 && hr[0]! > topB && hr[1]! > topB
       ? '两张高牌'
       : '无听牌'
   return { made, draw }
@@ -190,46 +245,132 @@ function throwIfAborted(signal?: AbortSignal) {
 const nowMs = () => (typeof performance !== 'undefined' ? performance.now() : Date.now())
 
 interface ComboEntry {
-  a: number
-  b: number
+  holes: number[] // sorted ascending poker.js card codes (length 2, 4, or 5)
   w: number
-  scale?: number
+  scale: number
+  combo: string
+  cls: string
 }
 
-interface TreeNode {
-  id: number
-  actor: 0 | 1 | -1 // 0 = Hero, 1 = Villain, -1 = Terminal
+interface TreeTopologyNode {
+  actor: 0 | 1 | -1
   terminalKind: 'none' | 'fold' | 'showdown'
   winner: 0 | 1 | -1
   inv0: number
   inv1: number
-  actionKinds: Array<BrowserAction['kind']>
   children: Int32Array
-  nk: number
-  H: number
-  p: Float64Array
-  effP: Float64Array
-  reg: Float64Array
-  delta: Float64Array
-  avg: Float64Array
   multiwayScale: 'none' | 'vil_vs_bet' | 'vil_after_check'
 }
 
-/**
- * Stratified range cap: preserves exact class total weights while keeping
- * bounded matchup counts so full `*` wildcard ranges cover all 169 hand classes.
- */
+function parseOmahaBrowserRange(
+  rawRange: string,
+  boardCards: readonly number[],
+  holeCount: 4 | 5,
+  seedTag: string,
+): ComboEntry[] {
+  const blocked = new Set(boardCards)
+  const liveDeck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !blocked.has(c))
+  const byKey = new Map<string, ComboEntry>()
+
+  const addCombo = (rawHoles: number[], w: number) => {
+    if (w <= 0 || rawHoles.length !== holeCount) return
+    const sorted = [...rawHoles].sort((a, b) => a - b)
+    for (let i = 0; i < sorted.length; i++) {
+      if (blocked.has(sorted[i]!) || (i > 0 && sorted[i] === sorted[i - 1])) return
+    }
+    const combo = sorted.map(cardText).join('')
+    byKey.set(combo, {
+      holes: sorted,
+      w,
+      scale: 1,
+      combo,
+      cls: classifyOmahaBucket(sorted),
+    })
+  }
+
+  const tokens = String(rawRange ?? '')
+    .trim()
+    .split(/[\s,;]+/)
+    .filter(Boolean)
+
+  let wantWildcard = tokens.length === 0
+  const bucketFilters: Array<(b: string) => boolean> = []
+
+  for (const tok of tokens) {
+    const [headRaw, wStr] = tok.split(':')
+    const w = wStr === undefined ? 1 : Math.max(0, Math.min(1, Number(wStr)))
+    if (!Number.isFinite(w) || w <= 0) continue
+    const head = headRaw!.trim()
+    const upper = head.toUpperCase()
+    if (head === '*' || upper === 'ANY' || upper === 'ALL') {
+      wantWildcard = true
+      continue
+    }
+    if (upper.startsWith('AA')) {
+      bucketFilters.push((b) => b.startsWith('AAxx'))
+      continue
+    }
+    if (upper.startsWith('KK')) {
+      bucketFilters.push((b) => b.startsWith('KKxx'))
+      continue
+    }
+    if (upper.includes('BROADWAY')) {
+      bucketFilters.push((b) => b.startsWith('Broadway'))
+      continue
+    }
+    if (upper.includes('RUNDOWN')) {
+      bucketFilters.push((b) => b.includes('Rundown'))
+      continue
+    }
+    if (upper.includes('AX') || upper.includes('SUITED')) {
+      bucketFilters.push((b) => b.startsWith('Suited Ax'))
+      continue
+    }
+    try {
+      const parsed = cards(head) as number[]
+      if (parsed.length === holeCount) {
+        addCombo(parsed, w)
+      }
+    } catch {
+      // ignore unrecognized shorthand token in mixed range text
+    }
+  }
+
+  if (wantWildcard || bucketFilters.length > 0 || byKey.size === 0) {
+    const rng = makeRng(deterministicHash(`plo|${holeCount}|${seedTag}|${boardCards.join(',')}`))
+    const targetCount = 48
+    let attempts = 0
+    while (byKey.size < targetCount && attempts < 1200 && liveDeck.length >= holeCount) {
+      attempts++
+      const pool = [...liveDeck]
+      for (let k = 0; k < holeCount; k++) {
+        const pick = k + Math.floor(rng() * (pool.length - k))
+        const tmp = pool[k]!
+        pool[k] = pool[pick]!
+        pool[pick] = tmp
+      }
+      const candidate = pool.slice(0, holeCount).sort((a, b) => a - b)
+      const bucket = classifyOmahaBucket(candidate)
+      if (!wantWildcard && bucketFilters.length > 0 && !bucketFilters.some((fn) => fn(bucket))) {
+        continue
+      }
+      addCombo(candidate, 1)
+    }
+  }
+
+  return [...byKey.values()]
+}
+
 function capRangeStratified(range: ComboEntry[], maxN: number): ComboEntry[] {
   if (range.length <= maxN) {
     return range.map((c) => ({ ...c, scale: 1 }))
   }
   const byClass = new Map<string, ComboEntry[]>()
   for (const c of range) {
-    const hc = handClass(c.a, c.b)
-    let list = byClass.get(hc)
+    let list = byClass.get(c.cls)
     if (!list) {
       list = []
-      byClass.set(hc, list)
+      byClass.set(c.cls, list)
     }
     list.push(c)
   }
@@ -242,7 +383,7 @@ function capRangeStratified(range: ComboEntry[], maxN: number): ComboEntry[] {
       const grp = classes[Math.floor(i * step)]!
       const sumW = grp.reduce((s, x) => s + x.w, 0)
       const rep = grp[0]!
-      picked.push({ a: rep.a, b: rep.b, w: rep.w, scale: rep.w > 0 ? sumW / rep.w : 1 })
+      picked.push({ ...rep, scale: rep.w > 0 ? sumW / rep.w : 1 })
     }
     return picked
   }
@@ -272,7 +413,6 @@ function capRangeStratified(range: ComboEntry[], maxN: number): ComboEntry[] {
     }
   }
 
-  // Preserve each hand class's total combo weight (`scale`) so `matrix[hc].combos` & `reach` stay exact
   for (const grp of classes) {
     const origSum = grp.reduce((s, x) => s + x.w, 0)
     const chosen = pickedPerGroup.get(grp)!
@@ -284,24 +424,31 @@ function capRangeStratified(range: ComboEntry[], maxN: number): ComboEntry[] {
   return out
 }
 
-function buildBrowserStreetTree(params: {
+function combosOverlap(a: readonly number[], b: readonly number[]): boolean {
+  for (let i = 0; i < a.length; i++) {
+    for (let j = 0; j < b.length; j++) {
+      if (a[i] === b[j]) return true
+    }
+  }
+  return false
+}
+
+function buildBrowserStreetTopology(params: {
   pot: number
   stack: number
   facing: number
   actor: 'OOP' | 'IP'
   numOpponents: number
+  potLimit: boolean
   uniqueActions: BrowserAction[]
-  heroCount: number
-  villainCount: number
-}): TreeNode[] {
-  const { pot, stack, facing, actor, numOpponents, uniqueActions, heroCount, villainCount } = params
+}): TreeTopologyNode[] {
+  const { pot, stack, facing, actor, numOpponents, potLimit, uniqueActions } = params
   const rawNodes: Array<{
     actor: 0 | 1 | -1
     terminalKind: 'none' | 'fold' | 'showdown'
     winner: 0 | 1 | -1
     inv0: number
     inv1: number
-    actionKinds: Array<BrowserAction['kind']>
     children: number[]
     multiwayScale: 'none' | 'vil_vs_bet' | 'vil_after_check'
   }> = []
@@ -319,7 +466,6 @@ function buildBrowserStreetTree(params: {
       winner,
       inv0,
       inv1,
-      actionKinds: [],
       children: [],
       multiwayScale: 'none',
     })
@@ -331,12 +477,10 @@ function buildBrowserStreetTree(params: {
       winner: -1,
       inv0,
       inv1,
-      actionKinds: [],
       children: [],
       multiwayScale: 'none',
     })
 
-  // Helper: Hero faces a Villain raise/bet to `vilTarget` after Hero already invested `heroInv`
   const buildHeroVsRaiseSubtree = (heroInv: number, vilTarget: number, allowRejam: boolean): number => {
     const nodeIdx = addNode({
       actor: 0,
@@ -344,40 +488,37 @@ function buildBrowserStreetTree(params: {
       winner: -1,
       inv0: heroInv,
       inv1: vilTarget,
-      actionKinds: [],
       children: [],
       multiwayScale: 'none',
     })
     const foldChild = addTerminalFold(1, heroInv, vilTarget)
     const callChild = addTerminalShowdown(vilTarget, vilTarget)
-    const kinds: Array<BrowserAction['kind']> = ['fold', 'call']
     const children = [foldChild, callChild]
 
     if (allowRejam && vilTarget < stack - 0.05) {
-      const jamNode = addNode({
-        actor: 1,
-        terminalKind: 'none',
-        winner: -1,
-        inv0: stack,
-        inv1: vilTarget,
-        actionKinds: ['fold', 'call'],
-        children: [],
-        multiwayScale: 'none',
-      })
-      rawNodes[jamNode]!.children.push(
-        addTerminalFold(0, stack, vilTarget),
-        addTerminalShowdown(stack, stack),
-      )
-      kinds.push('allin')
-      children.push(jamNode)
+      const maxHeroTarget = potLimit ? Math.min(stack, pot + 3 * vilTarget) : stack
+      if (maxHeroTarget > vilTarget + 0.05) {
+        const jamNode = addNode({
+          actor: 1,
+          terminalKind: 'none',
+          winner: -1,
+          inv0: maxHeroTarget,
+          inv1: vilTarget,
+          children: [],
+          multiwayScale: 'none',
+        })
+        rawNodes[jamNode]!.children.push(
+          addTerminalFold(0, maxHeroTarget, vilTarget),
+          addTerminalShowdown(maxHeroTarget, maxHeroTarget),
+        )
+        children.push(jamNode)
+      }
     }
 
-    rawNodes[nodeIdx]!.actionKinds = kinds
     rawNodes[nodeIdx]!.children = children
     return nodeIdx
   }
 
-  // Helper: Villain responds to Hero's bet/raise to `heroTarget` (Villain currently invested `vilInv`)
   const buildVillainVsBetSubtree = (heroTarget: number, vilInv: number, allowVillainRaise: boolean): number => {
     const clampedHero = Math.min(stack, heroTarget)
     if (clampedHero <= vilInv + 1e-6) {
@@ -389,32 +530,30 @@ function buildBrowserStreetTree(params: {
       winner: -1,
       inv0: clampedHero,
       inv1: vilInv,
-      actionKinds: [],
       children: [],
       multiwayScale: numOpponents > 1 && vilInv === 0 ? 'vil_vs_bet' : 'none',
     })
     const foldChild = addTerminalFold(0, clampedHero, vilInv)
     const callChild = addTerminalShowdown(clampedHero, clampedHero)
-    const kinds: Array<BrowserAction['kind']> = ['fold', 'call']
     const children = [foldChild, callChild]
 
     if (allowVillainRaise && clampedHero < stack - 0.05) {
       const potAfterCall = pot + 2 * clampedHero
-      const raiseTarget = Number(Math.min(stack, Math.max(clampedHero * 2.2, clampedHero + potAfterCall * 0.75)).toFixed(1))
+      const rawMax = potLimit ? Math.min(stack, pot + 3 * clampedHero) : stack
+      const raiseTarget = Number(
+        Math.min(rawMax, Math.max(clampedHero * 2.2, clampedHero + potAfterCall * 0.75)).toFixed(1),
+      )
       if (raiseTarget > clampedHero + 0.05) {
         const isJam = raiseTarget >= stack - 0.05
         const heroResp = buildHeroVsRaiseSubtree(clampedHero, isJam ? stack : raiseTarget, !isJam)
-        kinds.push(isJam ? 'allin' : 'raise')
         children.push(heroResp)
       }
     }
 
-    rawNodes[nodeIdx]!.actionKinds = kinds
     rawNodes[nodeIdx]!.children = children
     return nodeIdx
   }
 
-  // Root node (id = 0) ALWAYS belongs to Hero (actor = 0) with exact `uniqueActions`
   const fClamped = facing > 0 ? Math.min(stack, facing) : 0
   const rootIdx = addNode({
     actor: 0,
@@ -422,7 +561,6 @@ function buildBrowserStreetTree(params: {
     winner: -1,
     inv0: 0,
     inv1: fClamped,
-    actionKinds: uniqueActions.map((a) => a.kind),
     children: [],
     multiwayScale: 'none',
   })
@@ -435,51 +573,51 @@ function buildBrowserStreetTree(params: {
       } else if (a.kind === 'call') {
         rootChildren.push(addTerminalShowdown(fClamped, fClamped))
       } else {
-        const target = Math.min(stack, Math.max(fClamped, Number(a.sizeBb ?? stack)))
+        const maxT = potLimit ? Math.min(stack, pot + 3 * fClamped) : stack
+        const target = Math.min(maxT, Math.max(fClamped, Number(a.sizeBb ?? maxT)))
         const isJam = target >= stack - 0.05
         rootChildren.push(buildVillainVsBetSubtree(isJam ? stack : target, fClamped, !isJam))
       }
     }
   } else {
-    // Derive Villain's probe/stab sizes when OOP checks to IP
+    const maxStab = potLimit ? Math.min(stack, pot) : stack
     const candidateStabs = uniqueActions
       .filter((a) => a.kind === 'bet' || a.kind === 'allin')
-      .map((a) => Math.min(stack, Math.max(0.5, Number(a.sizeBb ?? pot * 0.5))))
-    const stabSizes = [...new Set(candidateStabs.length > 0 ? [candidateStabs[0]!, candidateStabs[candidateStabs.length - 1]!] : [Number(Math.min(stack, pot * 0.5).toFixed(1))])]
-      .filter((s) => s > 0 && s <= stack)
+      .map((a) => Math.min(maxStab, Math.max(0.5, Number(a.sizeBb ?? pot * 0.5))))
+    const stabSizes = [
+      ...new Set(
+        candidateStabs.length > 0
+          ? [candidateStabs[0]!, candidateStabs[candidateStabs.length - 1]!]
+          : [Number(Math.min(maxStab, pot * 0.5).toFixed(1))],
+      ),
+    ]
+      .filter((s) => s > 0 && s <= maxStab)
       .sort((a, b) => a - b)
 
     for (const a of uniqueActions) {
       if (a.kind === 'check') {
         if (actor === 'IP') {
-          // IP checking back closes the street immediately!
           rootChildren.push(addTerminalShowdown(0, 0))
         } else {
-          // OOP checks -> Villain IP decides whether to check back or stab
           const vilAfterCheckIdx = addNode({
             actor: 1,
             terminalKind: 'none',
             winner: -1,
             inv0: 0,
             inv1: 0,
-            actionKinds: [],
             children: [],
             multiwayScale: numOpponents > 1 ? 'vil_after_check' : 'none',
           })
-          const vKinds: Array<BrowserAction['kind']> = ['check']
           const vChildren: number[] = [addTerminalShowdown(0, 0)]
           for (const sb of stabSizes) {
             const isJam = sb >= stack - 0.05
-            const heroVsStab = buildHeroVsRaiseSubtree(0, isJam ? stack : sb, !isJam)
-            vKinds.push(isJam ? 'allin' : 'bet')
-            vChildren.push(heroVsStab)
+            vChildren.push(buildHeroVsRaiseSubtree(0, isJam ? stack : sb, !isJam))
           }
-          rawNodes[vilAfterCheckIdx]!.actionKinds = vKinds
           rawNodes[vilAfterCheckIdx]!.children = vChildren
           rootChildren.push(vilAfterCheckIdx)
         }
       } else {
-        const b = Math.min(stack, Math.max(0.5, Number(a.sizeBb ?? pot * 0.5)))
+        const b = Math.min(maxStab, Math.max(0.5, Number(a.sizeBb ?? pot * 0.5)))
         const isJam = b >= stack - 0.05
         rootChildren.push(buildVillainVsBetSubtree(isJam ? stack : b, 0, !isJam))
       }
@@ -487,7 +625,6 @@ function buildBrowserStreetTree(params: {
   }
   rawNodes[rootIdx]!.children = rootChildren
 
-  // Convert into parent-first topological order (root = 0, parent index < child index)
   const order: number[] = []
   const visited = new Uint8Array(rawNodes.length)
   const dfs = (u: number) => {
@@ -503,34 +640,26 @@ function buildBrowserStreetTree(params: {
     oldToNew[order[newIdx]!] = newIdx
   }
 
-  return order.map((oldIdx, newIdx) => {
+  return order.map((oldIdx) => {
     const raw = rawNodes[oldIdx]!
-    const nk = raw.children.length
-    const H = raw.actor === 0 ? heroCount : raw.actor === 1 ? villainCount : 0
-    const len = H * nk
     return {
-      id: newIdx,
       actor: raw.actor,
       terminalKind: raw.terminalKind,
       winner: raw.winner,
       inv0: raw.inv0,
       inv1: raw.inv1,
-      actionKinds: raw.actionKinds,
       children: Int32Array.from(raw.children.map((c) => oldToNew[c]!)),
-      nk,
-      H,
-      p: new Float64Array(len),
-      effP: new Float64Array(len),
-      reg: new Float64Array(len),
-      delta: new Float64Array(len),
-      avg: new Float64Array(len),
       multiwayScale: raw.multiwayScale,
     }
   })
 }
 
-interface PreparedCfrContext {
+interface PreparedWasmContext {
   req: BrowserSolveRequest
+  variant: 'nlhe' | 'plo4' | 'plo5'
+  holeCount: 2 | 4 | 5
+  potLimit: boolean
+  useCompactExact: boolean
   startedAt: number
   boardCards: number[]
   street: BrowserSolveResult['street']
@@ -544,41 +673,27 @@ interface PreparedCfrContext {
   V: ComboEntry[]
   heroFullCount: number
   villainFullCount: number
-  lockMap: Map<string, Record<string, number>>
   remainingDeck: number[]
-  runouts: number
   drawsNeeded: number
-  rng: () => number
   iterations: number
   K: number
-  comboNames: string[]
-  handClasses: string[]
-  lockedRows: Array<Float64Array | null>
-  // Matchup arrays (length M)
+  lockedMask: Uint8Array
+  lockedProbsFlat: Float64Array
   M: number
   aa: Int32Array
   bb: Int32Array
   ww: Float64Array
-  pairEq: Float32Array
-  mwCheckEq: Float32Array
-  mwCalledEq: Float32Array
-  heroEqVsVillain: Float64Array
-  rawHeroEq: Float64Array
-  // Extensive-form tree
-  nodes: TreeNode[]
-  valsBuf: Float64Array
-  reach0Buf: Float64Array
-  reach1Buf: Float64Array
-  // Scratch buffers for equity evaluation
+  topology: TreeTopologyNode[]
   runoutBoards: number[][]
-  hScoresScratch: Int32Array
-  vScoresScratch: Int32Array
-  pairWins: Float64Array
-  pairCounts: Float64Array
+  firstAggChildIdx: number
 }
 
-function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext {
+function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext {
   const startedAt = nowMs()
+  const variant = req.variant ?? 'nlhe'
+  const holeCount: 2 | 4 | 5 = variant === 'plo4' ? 4 : variant === 'plo5' ? 5 : 2
+  const potLimit = variant !== 'nlhe'
+
   const boardCards = cards(req.board || '') as number[]
   const street: BrowserSolveResult['street'] =
     boardCards.length === 0
@@ -596,18 +711,22 @@ function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext
   const facing = Math.max(0, Number(req.facingBetBb ?? 0))
   const sizeUnit = req.sizeUnit ?? 'pot_pct'
 
-  const rawBetSizes = (req.betSizes?.length ? req.betSizes : [33, 75, 125]).slice(0, 4)
+  const defaultBets = potLimit ? [50, 100] : [33, 75, 125]
+  const rawBetSizes = (req.betSizes?.length ? req.betSizes : defaultBets).slice(0, 4)
   const rawRaiseSizes = (req.raiseSizes?.length ? req.raiseSizes : rawBetSizes).slice(0, 2)
   const minRaiseBb = facing * 2
+  const maxBetTarget = potLimit ? Math.min(stack, pot) : stack
+  const maxRaiseTarget = potLimit ? Math.min(stack, pot + 3 * facing) : stack
+
   const actions: BrowserAction[] =
     facing > 0
       ? [
           { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
           { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 },
-          ...(stack > facing
+          ...(maxRaiseTarget > facing + 0.05
             ? rawRaiseSizes.map((s) => {
                 const rawBb = sizeUnit === 'bb' ? s : Number(((pot + facing * 2) * (s / 100)).toFixed(1))
-                const bb = Number(Math.min(stack, Math.max(minRaiseBb, rawBb)).toFixed(1))
+                const bb = Number(Math.min(maxRaiseTarget, Math.max(minRaiseBb, rawBb)).toFixed(1))
                 const isAllin = bb >= stack
                 return {
                   code: isAllin ? 'RAI' : `R${bb}`,
@@ -624,7 +743,7 @@ function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext
           { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 },
           ...rawBetSizes.map((s) => {
             const rawBb = sizeUnit === 'bb' ? s : Number((pot * (s / 100)).toFixed(1))
-            const bb = Number(Math.min(stack, rawBb).toFixed(1))
+            const bb = Number(Math.min(maxBetTarget, Math.max(0.5, rawBb)).toFixed(1))
             const isAllin = bb >= stack
             return {
               code: isAllin ? 'RAI' : `B${Math.round(s)}`,
@@ -637,46 +756,82 @@ function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext
           }),
         ]
 
-  // Deduplicate codes (and all-in sizes) if stacked sizes collapse at short SPR
   const sourceActions = req.customActions?.length ? req.customActions.map((a) => ({ ...a })) : actions
   const uniqueActions: BrowserAction[] = []
   const seenCodes = new Set<string>()
+  const seenSizes = new Set<number>()
   let hasAllin = false
   for (const a of sourceActions) {
-    const isAllinAction = a.kind === 'allin' || (a.sizeBb != null && a.sizeBb >= stack)
+    const clampedSize =
+      a.sizeBb != null
+        ? Number(Math.min(facing > 0 ? maxRaiseTarget : maxBetTarget, a.sizeBb).toFixed(1))
+        : null
+    const isAllinAction = a.kind === 'allin' || (clampedSize != null && clampedSize >= stack)
     if (isAllinAction && hasAllin) continue
+    if (clampedSize != null && !isAllinAction && seenSizes.has(clampedSize)) continue
     if (!seenCodes.has(a.code)) {
       seenCodes.add(a.code)
+      if (clampedSize != null) seenSizes.add(clampedSize)
       if (isAllinAction) hasAllin = true
-      uniqueActions.push(a)
+      uniqueActions.push(clampedSize != null ? { ...a, sizeBb: clampedSize } : a)
     }
   }
 
-  let heroRange = parseRange(req.oopRange || 'QQ+,AKs,AKo,AQs,KQs,JTs,T9s,98s,77,44', boardCards)
-  let oppRange = parseRange(req.ipRange || 'JJ+,AQs+,AQo,KQs,QJs,JTs,T9s,87s,66', boardCards)
-  if (!heroRange.length) heroRange = parseRange('AA,KK,QQ,AKs,AQs', boardCards)
-  if (!oppRange.length) oppRange = parseRange('KK,QQ,JJ,AKs,AQo', boardCards)
-  if (actor === 'IP') [heroRange, oppRange] = [oppRange, heroRange]
+  let heroRange: ComboEntry[]
+  let oppRange: ComboEntry[]
+  if (holeCount === 2) {
+    let h2 = parseRange(req.oopRange || 'QQ+,AKs,AKo,AQs,KQs,JTs,T9s,98s,77,44', boardCards)
+    let v2 = parseRange(req.ipRange || 'JJ+,AQs+,AQo,KQs,QJs,JTs,T9s,87s,66', boardCards)
+    if (!h2.length) h2 = parseRange('AA,KK,QQ,AKs,AQs', boardCards)
+    if (!v2.length) v2 = parseRange('KK,QQ,JJ,AKs,AQo', boardCards)
+    if (actor === 'IP') [h2, v2] = [v2, h2]
+    heroRange = h2.map((c) => ({
+      holes: [c.a, c.b],
+      w: c.w,
+      scale: 1,
+      combo: cardText(c.a) + cardText(c.b),
+      cls: handClass(c.a, c.b),
+    }))
+    oppRange = v2.map((c) => ({
+      holes: [c.a, c.b],
+      w: c.w,
+      scale: 1,
+      combo: cardText(c.a) + cardText(c.b),
+      cls: handClass(c.a, c.b),
+    }))
+  } else {
+    let hPlo = parseOmahaBrowserRange(req.oopRange, boardCards, holeCount, `oop|${req.oopRange}`)
+    let vPlo = parseOmahaBrowserRange(req.ipRange, boardCards, holeCount, `ip|${req.ipRange}`)
+    if (actor === 'IP') [hPlo, vPlo] = [vPlo, hPlo]
+    heroRange = hPlo
+    oppRange = vPlo
+  }
 
   const heroFullCount = Math.round(heroRange.reduce((s, c) => s + c.w, 0))
   const villainFullCount = Math.round(oppRange.reduce((s, c) => s + c.w, 0))
 
-  const H = capRangeStratified(heroRange, 112)
-  const V = capRangeStratified(oppRange, 68)
+  const useCompactExact =
+    req.precisionMode === 'exact' &&
+    (boardCards.length === 4 || boardCards.length === 5) &&
+    numOpponents <= 1
 
-  // Build valid non-overlapping matchup list (i, j)
+  const maxHeroCap = useCompactExact && boardCards.length === 4 ? 64 : holeCount === 2 ? 112 : 56
+  const maxVilCap = useCompactExact && boardCards.length === 4 ? 48 : holeCount === 2 ? 68 : 44
+  const H = capRangeStratified(heroRange, maxHeroCap)
+  const V = capRangeStratified(oppRange, maxVilCap)
+
   const aaList: number[] = []
   const bbList: number[] = []
   const wwList: number[] = []
   let wTotal = 0
   for (let i = 0; i < H.length; i++) {
     const hi = H[i]!
-    const hw = hi.w * (hi.scale ?? 1)
+    const hw = hi.w * hi.scale
     if (hw <= 0) continue
     for (let j = 0; j < V.length; j++) {
       const vj = V[j]!
-      if (hi.a === vj.a || hi.a === vj.b || hi.b === vj.a || hi.b === vj.b) continue
-      const vw = vj.w * (vj.scale ?? 1)
+      if (combosOverlap(hi.holes, vj.holes)) continue
+      const vw = vj.w * vj.scale
       const w = hw * vw
       if (w <= 0) continue
       aaList.push(i)
@@ -685,7 +840,6 @@ function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext
       wTotal += w
     }
   }
-  // If ranges completely collide on a tight 1-combo vs 1-combo test (e.g. AsKs vs AsQs), allow relaxed pairing so solver never crashes
   if (aaList.length === 0) {
     for (let i = 0; i < H.length; i++) {
       for (let j = 0; j < V.length; j++) {
@@ -714,9 +868,8 @@ function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext
 
   const remainingDeck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !boardCards.includes(c))
   const drawsNeeded = Math.max(0, 5 - boardCards.length)
-  const rng = makeRng(deterministicHash(`${req.board}|${pot}|${stack}|${req.oopRange}|${req.ipRange}`))
+  const rng = makeRng(deterministicHash(`${variant}|${req.board}|${pot}|${stack}|${req.oopRange}|${req.ipRange}`))
 
-  // Pre-build board runouts: exact all-card enumeration on River (1) and Turn (when not capped), deterministic Fisher-Yates on Flop/Preflop
   const runoutBoards: number[][] = []
   if (drawsNeeded === 0) {
     runoutBoards.push([...boardCards])
@@ -743,578 +896,520 @@ function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext
 
   const iterations = Math.min(Math.max(40, req.iterations ?? 240), 1200)
   const K = uniqueActions.length
-  const comboNames = new Array<string>(H.length)
-  const handClasses = new Array<string>(H.length)
-  const lockedRows = new Array<Float64Array | null>(H.length)
+  const lockedMask = new Uint8Array(H.length)
+  const lockedProbsFlat = new Float64Array(H.length * K)
 
   for (let h = 0; h < H.length; h++) {
-    const comboName = cardText(H[h]!.a) + cardText(H[h]!.b)
-    const clsName = handClass(H[h]!.a, H[h]!.b)
-    comboNames[h] = comboName
-    handClasses[h] = clsName
-
-    const locked = lockMap.get(comboName) ?? lockMap.get(clsName)
+    const entry = H[h]!
+    const locked = lockMap.get(entry.combo) ?? lockMap.get(entry.cls)
     if (locked) {
+      lockedMask[h] = 1
       let sumL = 0
-      const row = new Float64Array(K)
+      const base = h * K
       for (let k = 0; k < K; k++) {
         const w = Math.max(0, locked[uniqueActions[k]!.code] ?? 0)
-        row[k] = w
+        lockedProbsFlat[base + k] = w
         sumL += w
       }
       for (let k = 0; k < K; k++) {
-        row[k] = sumL > 0 ? row[k] / sumL : 1 / K
+        lockedProbsFlat[base + k] = sumL > 0 ? lockedProbsFlat[base + k]! / sumL : 1 / K
       }
-      lockedRows[h] = row
-    } else {
-      lockedRows[h] = null
     }
   }
 
-  const nodes = buildBrowserStreetTree({
+  const topology = buildBrowserStreetTopology({
     pot,
     stack,
     facing,
     actor,
     numOpponents,
+    potLimit,
     uniqueActions,
-    heroCount: H.length,
-    villainCount: V.length,
   })
 
-  return {
-    req,
-    startedAt,
-    boardCards,
-    street,
-    pot,
-    stack,
-    actor,
-    numOpponents,
-    facing,
-    uniqueActions,
-    H,
-    V,
-    heroFullCount,
-    villainFullCount,
-    lockMap,
-    remainingDeck,
-    runouts: runoutBoards.length,
-    drawsNeeded,
-    rng,
-    iterations,
-    K,
-    comboNames,
-    handClasses,
-    lockedRows,
-    M,
-    aa,
-    bb,
-    ww,
-    pairEq: new Float32Array(M),
-    mwCheckEq: new Float32Array(M),
-    mwCalledEq: new Float32Array(M),
-    heroEqVsVillain: new Float64Array(H.length),
-    rawHeroEq: new Float64Array(H.length),
-    nodes,
-    valsBuf: new Float64Array(nodes.length),
-    reach0Buf: new Float64Array(nodes.length),
-    reach1Buf: new Float64Array(nodes.length),
-    runoutBoards,
-    hScoresScratch: new Int32Array(H.length),
-    vScoresScratch: new Int32Array(V.length),
-    pairWins: new Float64Array(M),
-    pairCounts: new Float64Array(M),
-  }
-}
-
-function accumulateRunoutBoard(ctx: PreparedCfrContext, rIdx: number) {
-  const { H, V, M, aa, bb, drawsNeeded, runoutBoards, hScoresScratch, vScoresScratch, pairWins, pairCounts } = ctx
-  const board5 = runoutBoards[rIdx]!
-  const eval7 = [board5[0]!, board5[1]!, board5[2]!, board5[3]!, board5[4]!, 0, 0]
-
-  // Mask of extra runout cards (beyond known board) to check hole-card blockers in O(1)
-  let maskLo = 0
-  let maskHi = 0
-  const bStart = 5 - drawsNeeded
-  for (let k = bStart; k < 5; k++) {
-    const c = board5[k]!
-    if (c < 30) maskLo |= 1 << c
-    else maskHi |= 1 << (c - 30)
-  }
-  const hitsExtra = (c: number) =>
-    drawsNeeded > 0 && (c < 30 ? (maskLo & (1 << c)) !== 0 : (maskHi & (1 << (c - 30))) !== 0)
-
-  for (let i = 0; i < H.length; i++) {
-    const hi = H[i]!
-    if (hitsExtra(hi.a) || hitsExtra(hi.b)) {
-      hScoresScratch[i] = -1
-    } else {
-      eval7[5] = hi.a
-      eval7[6] = hi.b
-      hScoresScratch[i] = score(eval7)
-    }
-  }
-
-  for (let j = 0; j < V.length; j++) {
-    const vj = V[j]!
-    if (hitsExtra(vj.a) || hitsExtra(vj.b)) {
-      vScoresScratch[j] = -1
-    } else {
-      eval7[5] = vj.a
-      eval7[6] = vj.b
-      vScoresScratch[j] = score(eval7)
-    }
-  }
-
-  for (let m = 0; m < M; m++) {
-    const hs = hScoresScratch[aa[m]!]!
-    if (hs < 0) continue
-    const vs = vScoresScratch[bb[m]!]!
-    if (vs < 0) continue
-    pairWins[m] += hs > vs ? 1 : hs === vs ? 0.5 : 0
-    pairCounts[m] += 1
-  }
-}
-
-function finalizePairwiseEquities(ctx: PreparedCfrContext) {
-  const {
-    H,
-    V,
-    M,
-    aa,
-    bb,
-    ww,
-    boardCards,
-    drawsNeeded,
-    remainingDeck,
-    numOpponents,
-    pairWins,
-    pairCounts,
-    pairEq,
-    mwCheckEq,
-    mwCalledEq,
-    rawHeroEq,
-    heroEqVsVillain,
-  } = ctx
-
-  const heroW = new Float64Array(H.length)
-  const heroWinSum = new Float64Array(H.length)
-
-  for (let m = 0; m < M; m++) {
-    let eq: number
-    if (pairCounts[m]! > 0) {
-      eq = pairWins[m]! / pairCounts[m]!
-    } else if (drawsNeeded > 0) {
-      // Direct deterministic fallback if all sampled runouts collided with these 4 cards
-      const hi = H[aa[m]!]!
-      const vj = V[bb[m]!]!
-      const live = remainingDeck.filter((c) => c !== hi.a && c !== hi.b && c !== vj.a && c !== vj.b)
-      let w = 0
-      let cnt = 0
-      const step = Math.max(1, Math.floor((live.length - drawsNeeded) / 8))
-      for (let idx = 0; idx + drawsNeeded <= live.length && cnt < 8; idx += step) {
-        const extra = live.slice(idx, idx + drawsNeeded)
-        const hs = score([...boardCards, ...extra, hi.a, hi.b])
-        const vs = score([...boardCards, ...extra, vj.a, vj.b])
-        w += hs > vs ? 1 : hs === vs ? 0.5 : 0
-        cnt++
-      }
-      eq = cnt > 0 ? w / cnt : 0.5
-    } else {
-      eq = 0.5
-    }
-    pairEq[m] = eq
-    const i = aa[m]!
-    heroW[i] += ww[m]!
-    heroWinSum[i] += ww[m]! * eq
-  }
-
-  for (let i = 0; i < H.length; i++) {
-    const raw = heroW[i]! > 0 ? heroWinSum[i]! / heroW[i]! : 0.5
-    rawHeroEq[i] = raw
-    heroEqVsVillain[i] = numOpponents > 1 ? Math.pow(raw, numOpponents) : raw
-  }
-
-  for (let m = 0; m < M; m++) {
-    const eq = pairEq[m]!
-    if (numOpponents > 1) {
-      const i = aa[m]!
-      const otherFactor = Math.pow(Math.max(0, rawHeroEq[i]!), numOpponents - 1)
-      const mwEq = eq * otherFactor
-      mwCheckEq[m] = mwEq
-      mwCalledEq[m] = mwEq
-    } else {
-      mwCheckEq[m] = eq
-      mwCalledEq[m] = eq
-    }
-  }
-}
-
-function terminalHeroUtility(
-  node: TreeNode,
-  m: number,
-  pot: number,
-  mwCheckEq: Float32Array,
-  mwCalledEq: Float32Array,
-): number {
-  if (node.terminalKind === 'fold') {
-    return node.winner === 0 ? pot + node.inv1 : -node.inv0
-  }
-  const inv = node.inv0
-  const eq = inv === 0 ? mwCheckEq[m]! : mwCalledEq[m]!
-  return eq * (pot + 2 * inv) - inv
-}
-
-function syncNodeEffectiveProbs(n: TreeNode, numOpponents: number) {
-  if (numOpponents <= 1 || n.multiwayScale === 'none') {
-    n.effP.set(n.p)
-    return
-  }
-  for (let h = 0; h < n.H; h++) {
-    const start = h * n.nk
-    const p0 = n.p[start]!
-    const p0All = Math.pow(p0, numOpponents)
-    n.effP[start] = p0All
-    const remOrig = 1 - p0
-    const remNew = 1 - p0All
-    if (remOrig > 1e-9) {
-      const scale = remNew / remOrig
-      for (let k = 1; k < n.nk; k++) n.effP[start + k] = n.p[start + k]! * scale
-    } else {
-      for (let k = 1; k < n.nk; k++) n.effP[start + k] = k === 1 ? remNew : 0
-    }
-  }
-}
-
-function updateCurrentStrategiesFromRegrets(ctx: PreparedCfrContext) {
-  const { nodes, lockedRows, numOpponents } = ctx
-  for (let ni = 0; ni < nodes.length; ni++) {
-    const n = nodes[ni]!
-    if (n.actor < 0) continue
-    n.delta.fill(0)
-    const isRootHero = ni === 0 && n.actor === 0
-    const uniform = 1 / n.nk
-    for (let h = 0; h < n.H; h++) {
-      const base = h * n.nk
-      if (isRootHero && lockedRows[h] !== null) {
-        const locked = lockedRows[h]!
-        for (let k = 0; k < n.nk; k++) n.p[base + k] = locked[k]!
-        continue
-      }
-      let rSum = 0
-      for (let k = 0; k < n.nk; k++) rSum += n.reg[base + k]!
-      if (rSum > 0) {
-        for (let k = 0; k < n.nk; k++) n.p[base + k] = n.reg[base + k]! / rSum
-      } else {
-        for (let k = 0; k < n.nk; k++) n.p[base + k] = uniform
-      }
-    }
-    syncNodeEffectiveProbs(n, numOpponents)
-  }
-}
-
-function runCfrIteration(ctx: PreparedCfrContext, t: number) {
-  updateCurrentStrategiesFromRegrets(ctx)
-
-  const { M, aa, bb, ww, pot, nodes, lockedRows, mwCheckEq, mwCalledEq, valsBuf, reach0Buf, reach1Buf } = ctx
-  const L = nodes.length
-
-  for (let m = 0; m < M; m++) {
-    const i = aa[m]!
-    const j = bb[m]!
-    const w = ww[m]!
-
-    // 1. Backward pass: compute Hero node values `valsBuf[ni]`
-    for (let ni = L - 1; ni >= 0; ni--) {
-      const n = nodes[ni]!
-      if (n.actor < 0) {
-        valsBuf[ni] = terminalHeroUtility(n, m, pot, mwCheckEq, mwCalledEq)
-        continue
-      }
-      const start = (n.actor === 0 ? i : j) * n.nk
-      const effP = n.effP
-      const ch = n.children
-      let v = 0
-      for (let k = 0; k < n.nk; k++) {
-        v += effP[start + k]! * valsBuf[ch[k]!]!
-      }
-      valsBuf[ni] = v
-    }
-
-    // 2. Forward pass: accumulate counterfactual regrets & linear-weighted (`t`) average strategy
-    for (let ni = 1; ni < L; ni++) {
-      reach0Buf[ni] = 0
-      reach1Buf[ni] = 0
-    }
-    reach0Buf[0] = 1
-    reach1Buf[0] = 1
-
-    for (let ni = 0; ni < L; ni++) {
-      const n = nodes[ni]!
-      if (n.actor < 0) continue
-      const r0 = reach0Buf[ni]!
-      const r1 = reach1Buf[ni]!
-      if (r0 === 0 && r1 === 0) continue
-
-      const h = n.actor === 0 ? i : j
-      const start = h * n.nk
-      const isLockedRoot = ni === 0 && n.actor === 0 && lockedRows[h] !== null
-      const effP = n.effP
-      const rawP = n.p
-      const ch = n.children
-
-      // Constant-sum: Hero maximizes `valsBuf`, Villain maximizes `pot - valsBuf`
-      const cfWeight = n.actor === 0 ? w * r1 : -w * r0
-      const ownWeight = (n.actor === 0 ? r0 : r1) * w * t
-      const nodeVal = valsBuf[ni]!
-
-      if (n.actor === 0) {
-        for (let k = 0; k < n.nk; k++) {
-          const child = ch[k]!
-          reach0Buf[child] += r0 * effP[start + k]!
-          reach1Buf[child] += r1
-          if (!isLockedRoot) {
-            n.delta[start + k] += cfWeight * (valsBuf[child]! - nodeVal)
-          }
-          n.avg[start + k] += ownWeight * rawP[start + k]!
-        }
-      } else {
-        for (let k = 0; k < n.nk; k++) {
-          const child = ch[k]!
-          reach0Buf[child] += r0
-          reach1Buf[child] += r1 * effP[start + k]!
-          n.delta[start + k] += cfWeight * (valsBuf[child]! - nodeVal)
-          n.avg[start + k] += ownWeight * rawP[start + k]!
-        }
-      }
-    }
-  }
-
-  // CFR+ non-negative regret floor
-  for (let ni = 0; ni < L; ni++) {
-    const n = nodes[ni]!
-    if (n.actor < 0) continue
-    for (let idx = 0; idx < n.reg.length; idx++) {
-      n.reg[idx] = Math.max(0, n.reg[idx]! + n.delta[idx]!)
-    }
-  }
-}
-
-function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult {
-  const {
-    req,
-    startedAt,
-    boardCards,
-    street,
-    pot,
-    stack,
-    actor,
-    numOpponents,
-    facing,
-    uniqueActions,
-    H,
-    V,
-    heroFullCount,
-    villainFullCount,
-    M,
-    aa,
-    bb,
-    ww,
-    mwCheckEq,
-    mwCalledEq,
-    heroEqVsVillain,
-    iterations,
-    K,
-    comboNames,
-    handClasses,
-    lockedRows,
-    nodes,
-    valsBuf,
-  } = ctx
-
-  const L = nodes.length
-
-  // 1. Normalize average strategy across all decision nodes
-  for (let ni = 0; ni < L; ni++) {
-    const n = nodes[ni]!
-    if (n.actor < 0) continue
-    const isRootHero = ni === 0 && n.actor === 0
-    const uniform = 1 / n.nk
-    for (let h = 0; h < n.H; h++) {
-      const start = h * n.nk
-      if (isRootHero && lockedRows[h] !== null) {
-        const locked = lockedRows[h]!
-        for (let k = 0; k < n.nk; k++) n.p[start + k] = locked[k]!
-        continue
-      }
-      let sum = 0
-      for (let k = 0; k < n.nk; k++) sum += n.avg[start + k]!
-      if (sum > 0) {
-        for (let k = 0; k < n.nk; k++) n.p[start + k] = n.avg[start + k]! / sum
-      } else {
-        for (let k = 0; k < n.nk; k++) n.p[start + k] = uniform
-      }
-    }
-    syncNodeEffectiveProbs(n, numOpponents)
-  }
-
-  // 2. Evaluate exact root conditional action EVs under the converged 2-player strategy profile
-  const rootNode = nodes[0]!
-  const rootActionEvSum = new Float64Array(H.length * K)
-  const rootCfReach = new Float64Array(H.length)
-
-  // Also track Villain's root-bet response fold probability per Villain combo j for exact blocker analysis
   const firstAggChildIdx = uniqueActions.findIndex(
     (a) => a.kind === 'bet' || a.kind === 'raise' || a.kind === 'allin',
   )
-  const vilRespNode =
-    firstAggChildIdx >= 0 && nodes[rootNode.children[firstAggChildIdx]!]!.actor === 1
-      ? nodes[rootNode.children[firstAggChildIdx]!]!
-      : null
 
-  const vilFoldProbByJ = new Float64Array(V.length)
-  let totalVilWeight = 0
-  let avgVilFoldProb = 0
-  for (let j = 0; j < V.length; j++) {
-    const vw = V[j]!.w * (V[j]!.scale ?? 1)
-    const fp = vilRespNode ? vilRespNode.effP[j * vilRespNode.nk]! : 0
-    vilFoldProbByJ[j] = fp
-    totalVilWeight += vw
-    avgVilFoldProb += vw * fp
+  return {
+    req,
+    variant,
+    holeCount,
+    potLimit,
+    useCompactExact,
+    startedAt,
+    boardCards,
+    street,
+    pot,
+    stack,
+    actor,
+    numOpponents,
+    facing,
+    uniqueActions,
+    H,
+    V,
+    heroFullCount,
+    villainFullCount,
+    remainingDeck,
+    drawsNeeded,
+    iterations,
+    K,
+    lockedMask,
+    lockedProbsFlat,
+    M,
+    aa,
+    bb,
+    ww,
+    topology,
+    runoutBoards,
+    firstAggChildIdx,
   }
-  avgVilFoldProb = totalVilWeight > 0 ? avgVilFoldProb / totalVilWeight : 0
+}
 
-  const heroBlockedVilFoldSum = new Float64Array(H.length)
-  let profileHeroValue = 0
+function buildCompactModelFromContext(ctx: PreparedWasmContext): {
+  modelText: string
+  scale: number
+  heroSeat: 0 | 1
+  heroPriorChips: number
+  nativeIdToHeroIdx: Map<string, number>
+  nativeIdToVilIdx: Map<string, number>
+} {
+  const S = 1000 // milli-BB integer chips (preserves float32 DCFR precision + 0.001 BB exactness)
+  const heroSeat: 0 | 1 = ctx.actor === 'OOP' ? 0 : 1
+  const vilSeat: 0 | 1 = heroSeat === 0 ? 1 : 0
+  const halfPotChips = Math.max(1, Math.round((ctx.pot * S) / 2))
+  const fChips = Math.max(0, Math.min(Math.round(ctx.stack * S), Math.round(ctx.facing * S)))
+  const stackChips = Math.max(fChips + S, Math.round(ctx.stack * S))
 
-  for (let m = 0; m < M; m++) {
-    const i = aa[m]!
-    const j = bb[m]!
-    const w = ww[m]!
+  const seatRanges = [ctx.actor === 'OOP' ? ctx.H : ctx.V, ctx.actor === 'OOP' ? ctx.V : ctx.H]
+  const seatStacks = [0, 0]
+  const seatCommitted = [0, 0]
+  const seatStreet = [0, 0]
+  const seatLastActed = [-1, -1]
 
-    for (let ni = L - 1; ni >= 0; ni--) {
-      const n = nodes[ni]!
-      if (n.actor < 0) {
-        valsBuf[ni] = terminalHeroUtility(n, m, pot, mwCheckEq, mwCalledEq)
-        continue
+  seatStacks[heroSeat] = stackChips
+  seatCommitted[heroSeat] = halfPotChips
+  seatStreet[heroSeat] = 0
+  seatLastActed[heroSeat] = -1
+
+  seatStacks[vilSeat] = Math.max(0, stackChips - fChips)
+  seatCommitted[vilSeat] = halfPotChips + fChips
+  seatStreet[vilSeat] = fChips
+  if (fChips > 0) {
+    seatLastActed[vilSeat] = fChips
+  } else if (heroSeat === 1) {
+    // OOP checked to IP
+    seatLastActed[0] = 0
+  }
+
+  const nativeIdentity = (holes: readonly number[]) =>
+    holes
+      .map(jsCardToNative)
+      .sort((a, b) => a - b)
+      .map((c) => `${c},`)
+      .join('')
+
+  const nativeIdToHeroIdx = new Map<string, number>()
+  for (let i = 0; i < ctx.H.length; i++) nativeIdToHeroIdx.set(nativeIdentity(ctx.H[i]!.holes), i)
+  const nativeIdToVilIdx = new Map<string, number>()
+  for (let j = 0; j < ctx.V.length; j++) nativeIdToVilIdx.set(nativeIdentity(ctx.V[j]!.holes), j)
+
+  const streetIdx = ctx.boardCards.length === 4 ? 2 : 3
+  const aggTargetsChips = ctx.uniqueActions
+    .filter((a) => a.kind === 'bet' || a.kind === 'raise' || a.kind === 'allin')
+    .map((a) => Math.min(stackChips, Math.max(fChips + 1, Math.round((a.sizeBb ?? ctx.stack) * S))))
+
+  const formatOptSizes = (key: string, sizesChips: number[] | null) => {
+    if (!sizesChips) return `${key} 0`
+    if (sizesChips.length === 0) return `${key} 1 0`
+    return `${key} 1 ${sizesChips.length} ${sizesChips.map((c) => `to ${c}`).join(' ')}`
+  }
+
+  const streetLines: string[] = []
+  for (let st = 0; st < 4; st++) {
+    if (st < streetIdx) {
+      streetLines.push(
+        `street_tree ${st} max_raises 0 bets 0 oop_bets 0 ip_bets 0 raises 0 oop_raises 0 ip_raises 0`,
+      )
+    } else if (st === streetIdx) {
+      if (fChips > 0) {
+        streetLines.push(
+          `street_tree ${st} max_raises 2 ${formatOptSizes('bets', [fChips])} oop_bets 0 ip_bets 0 ${formatOptSizes('raises', aggTargetsChips)} oop_raises 0 ip_raises 0`,
+        )
+      } else {
+        const probeHalf = Math.min(stackChips, Math.max(S, Math.round(halfPotChips * 1.3)))
+        streetLines.push(
+          `street_tree ${st} max_raises 1 ${formatOptSizes('bets', aggTargetsChips.length ? aggTargetsChips : [probeHalf])} oop_bets 0 ip_bets 0 ${formatOptSizes('raises', null)} oop_raises 0 ip_raises 0`,
+        )
       }
-      const start = (n.actor === 0 ? i : j) * n.nk
-      const effP = n.effP
-      const ch = n.children
-      let v = 0
-      for (let k = 0; k < n.nk; k++) {
-        v += effP[start + k]! * valsBuf[ch[k]!]!
-      }
-      valsBuf[ni] = v
+    } else {
+      // River continuation street inside a 2-street Turn+River solve: 66% pot bet + all-in raise
+      streetLines.push(
+        `street_tree ${st} max_raises 1 bets 1 2 pot 0.66 allin oop_bets 0 ip_bets 0 raises 1 1 allin oop_raises 0 ip_raises 0`,
+      )
     }
+  }
 
-    profileHeroValue += w * valsBuf[0]!
-    rootCfReach[i] += w
+  const lockLines: string[] = []
+  const expectedActionCount = 1 + aggTargetsChips.length + (fChips > 0 ? 1 : 0)
+  if (expectedActionCount === ctx.K) {
+    for (let h = 0; h < ctx.H.length; h++) {
+      if (!ctx.lockedMask[h]) continue
+      const probs: number[] = []
+      for (let k = 0; k < ctx.K; k++) probs.push(ctx.lockedProbsFlat[h * ctx.K + k]!)
+      lockLines.push(`lock ${heroSeat} ${nativeIdentity(ctx.H[h]!.holes)} - ${ctx.K} ${probs.join(' ')}`)
+    }
+  }
+
+  const boardTokens = ctx.boardCards.map(cardText).join(' ')
+  const iters = ctx.boardCards.length === 4 ? Math.min(ctx.iterations, 160) : ctx.iterations
+  const lines: string[] = [
+    'river-gto-v2',
+    `mode custom 0 ${S}`,
+    `variant ${ctx.variant}`,
+    'utility chip_ev',
+    `limits ${iters} 1 250000 800000000 512 200000`,
+    'algorithm dcfr',
+    `state ${heroSeat} 0 0 ${S} ${fChips} ${Math.max(S, fChips)} 0 1 1 ${fChips > 0 ? 1 : 0}`,
+    'straddle -1 0',
+    'rake 0',
+    `board ${ctx.boardCards.length}${boardTokens ? ` ${boardTokens}` : ''}`,
+    'deck 0',
+    'seats 2',
+  ]
+
+  for (let s = 0; s < 2; s++) {
+    const r = seatRanges[s]!
+    lines.push(`seat ${seatStacks[s]} ${seatCommitted[s]} ${seatStreet[s]} 0 0 ${seatLastActed[s]} ${r.length}`)
+    for (const item of r) {
+      const w = Number((item.w * item.scale).toFixed(6))
+      lines.push(`hand ${w > 0 ? w : 0.0001} ${item.holes.map(cardText).join(' ')}`)
+    }
+  }
+
+  lines.push(...streetLines)
+  lines.push(`locks ${lockLines.length}`)
+  lines.push(...lockLines)
+
+  return {
+    modelText: lines.join('\n'),
+    scale: S,
+    heroSeat,
+    heroPriorChips: halfPotChips,
+    nativeIdToHeroIdx,
+    nativeIdToVilIdx,
+  }
+}
+
+function assembleFromCompactOutput(
+  ctx: PreparedWasmContext,
+  out: CompactSolveOutput,
+  meta: ReturnType<typeof buildCompactModelFromContext>,
+): BrowserSolveResult {
+  const { scale, heroSeat, heroPriorChips, nativeIdToHeroIdx, nativeIdToVilIdx } = meta
+  const vilSeat = heroSeat === 0 ? 1 : 0
+  const rootRows = out.strategy.filter((r) => r.player === heroSeat && r.information_set.endsWith('|'))
+
+  // Align actions with CompactSolver's actual legal root edges so action codes & probs match 1:1
+  const templateRow = rootRows[0]
+  if (templateRow && templateRow.actions.length > 0 && templateRow.actions.length !== ctx.uniqueActions.length) {
+    const mappedActions: BrowserAction[] = templateRow.actions.map((actStr) => {
+      if (actStr === 'fold') return { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 }
+      if (actStr === 'call') return { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 }
+      if (actStr === 'check') return { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 }
+      const targetChips = Number(actStr.split(':')[1] ?? 0)
+      const bb = Number((targetChips / scale).toFixed(1))
+      const isAllin = bb >= ctx.stack - 0.05
+      const isRaise = ctx.facing > 0
+      const pct = Math.round((bb / Math.max(0.5, ctx.pot)) * 100)
+      return {
+        code: isAllin ? 'RAI' : isRaise ? `R${bb}` : `B${pct}`,
+        label: isAllin ? `Allin ${bb}` : isRaise ? `Raise ${bb}` : `Bet ${bb}`,
+        sizeBb: bb,
+        kind: isAllin ? 'allin' : isRaise ? 'raise' : 'bet',
+        totalFreq: 0,
+        combosCount: 0,
+      }
+    })
+    ctx.uniqueActions = mappedActions
+    ctx.K = mappedActions.length
+  }
+
+  const HLen = ctx.H.length
+  const VLen = ctx.V.length
+  const K = ctx.K
+  const rootProbs = new Float64Array(HLen * K)
+  const rootActionEvSum = new Float64Array(HLen * K)
+  const heroEq = new Float64Array(HLen).fill(0.5)
+  const heroCfReach = new Float64Array(HLen)
+  const vilFoldProbByJ = new Float64Array(VLen)
+
+  // Default uniform for any blocked combo
+  for (let h = 0; h < HLen; h++) {
+    for (let k = 0; k < K; k++) rootProbs[h * K + k] = 1 / Math.max(1, K)
+  }
+
+  const priorShiftBb = heroPriorChips / scale
+  let firstAggNativeLabel = ''
+  if (templateRow) {
+    firstAggNativeLabel = templateRow.actions.find((a) => a.startsWith('raise:')) ?? ''
+  }
+
+  for (const row of rootRows) {
+    const bar = row.information_set.indexOf('|')
+    const idKey = bar >= 0 ? row.information_set.slice(0, bar) : ''
+    const hIdx = nativeIdToHeroIdx.get(idKey)
+    if (hIdx === undefined) continue
+    const cf = Math.max(row.counterfactual_reach, 1e-9)
+    heroCfReach[hIdx] = cf
+    if (row.equity !== undefined && Number.isFinite(row.equity)) {
+      heroEq[hIdx] = ctx.numOpponents > 1 ? Math.pow(row.equity, ctx.numOpponents) : row.equity
+    }
+    for (let k = 0; k < K && k < row.probabilities.length; k++) {
+      rootProbs[hIdx * K + k] = row.probabilities[k]!
+      const rawEv = row.action_evs[k]
+      const shiftedEvBb = rawEv != null ? rawEv / scale + priorShiftBb : 0
+      rootActionEvSum[hIdx * K + k] = shiftedEvBb * cf
+    }
+  }
+
+  if (firstAggNativeLabel) {
+    const respSuffix = `|/${heroSeat}=${firstAggNativeLabel}`
+    for (const row of out.strategy) {
+      if (row.player !== vilSeat || !row.information_set.endsWith(respSuffix)) continue
+      const bar = row.information_set.indexOf('|')
+      const vIdx = nativeIdToVilIdx.get(bar >= 0 ? row.information_set.slice(0, bar) : '')
+      if (vIdx === undefined) continue
+      const foldIdx = row.actions.indexOf('fold')
+      if (foldIdx >= 0) vilFoldProbByJ[vIdx] = row.probabilities[foldIdx] ?? 0
+    }
+  }
+
+  let totalVilW = 0
+  let avgVilFold = 0
+  for (let j = 0; j < VLen; j++) {
+    const vw = ctx.V[j]!.w * ctx.V[j]!.scale
+    totalVilW += vw
+    avgVilFold += vw * vilFoldProbByJ[j]!
+  }
+  avgVilFold = totalVilW > 0 ? avgVilFold / totalVilW : 0
+
+  const heroBlockedVilFoldSum = new Float64Array(HLen)
+  const heroPairWSum = new Float64Array(HLen)
+  for (let m = 0; m < ctx.M; m++) {
+    const i = ctx.aa[m]!
+    const j = ctx.bb[m]!
+    const w = ctx.ww[m]!
+    heroPairWSum[i] += w
     heroBlockedVilFoldSum[i] += w * vilFoldProbByJ[j]!
-    const base = i * K
-    for (let k = 0; k < K; k++) {
-      rootActionEvSum[base + k] += w * valsBuf[rootNode.children[k]!]!
-    }
+  }
+  for (let h = 0; h < HLen; h++) {
+    const condFold = heroPairWSum[h]! > 0 ? heroBlockedVilFoldSum[h]! / heroPairWSum[h]! : avgVilFold
+    heroBlockedVilFoldSum[h] = condFold * heroCfReach[h]!
   }
 
-  // 3. Exact 2-player Best Response (constrained to locks if locks are active) for true NashConv
-  const computeBestResponseGain = (target: 0 | 1): number => {
-    const vs = new Float64Array(L * M)
-    const oppReach = new Float64Array(L * M)
-    for (let m = 0; m < M; m++) oppReach[m] = 1
+  const effectiveNashBb =
+    (out.locked_information_sets > 0 ? out.constrained_nash_conv : out.nash_conv) / scale
+  const heroProfileEvBb = (out.expected_utilities[heroSeat] ?? 0) / scale + priorShiftBb
 
-    for (let ni = 0; ni < L; ni++) {
-      const n = nodes[ni]!
-      if (n.actor < 0) continue
-      const baseNi = ni * M
-      for (let m = 0; m < M; m++) {
-        const r = oppReach[baseNi + m]!
-        if (r === 0) continue
-        if (n.actor === target) {
-          for (let k = 0; k < n.nk; k++) {
-            oppReach[n.children[k]! * M + m] += r
-          }
-        } else {
-          const st = (n.actor === 0 ? aa[m]! : bb[m]!) * n.nk
-          for (let k = 0; k < n.nk; k++) {
-            oppReach[n.children[k]! * M + m] += r * n.effP[st + k]!
-          }
-        }
-      }
+  return assembleBrowserSolveResult(
+    ctx,
+    rootProbs,
+    rootActionEvSum,
+    heroEq,
+    heroCfReach,
+    heroBlockedVilFoldSum,
+    vilFoldProbByJ,
+    Float64Array.from([heroProfileEvBb, effectiveNashBb, avgVilFold]),
+    'wasm_compact_dcfr',
+  )
+}
+
+function createWasmFastSession(ctx: PreparedWasmContext, wasm: GtoWasmExports) {
+  const arena = new Arena(wasm)
+  let sessionId = 0
+  const vCode = ctx.variant === 'nlhe' ? 0 : ctx.variant === 'plo4' ? 1 : 2
+  const hc = ctx.holeCount
+  try {
+    const boardNative = ctx.boardCards.map(jsCardToNative)
+    const runoutsFlat = new Uint32Array(ctx.runoutBoards.length * 5)
+    for (let r = 0; r < ctx.runoutBoards.length; r++) {
+      const b5 = ctx.runoutBoards[r]!
+      for (let k = 0; k < 5; k++) runoutsFlat[r * 5 + k] = jsCardToNative(b5[k]!)
+    }
+    const remDeckNative = ctx.remainingDeck.map(jsCardToNative)
+
+    const heroCardsFlat = new Uint32Array(ctx.H.length * hc)
+    for (let i = 0; i < ctx.H.length; i++) {
+      const holes = ctx.H[i]!.holes
+      for (let c = 0; c < hc; c++) heroCardsFlat[i * hc + c] = jsCardToNative(holes[c]!)
     }
 
-    for (let ni = L - 1; ni >= 0; ni--) {
-      const n = nodes[ni]!
-      const baseNi = ni * M
-      if (n.actor < 0) {
-        for (let m = 0; m < M; m++) {
-          const heroU = terminalHeroUtility(n, m, pot, mwCheckEq, mwCalledEq)
-          vs[baseNi + m] = target === 0 ? heroU : pot - heroU
-        }
-        continue
-      }
-      if (n.actor !== target) {
-        for (let m = 0; m < M; m++) {
-          const st = (n.actor === 0 ? aa[m]! : bb[m]!) * n.nk
-          let val = 0
-          for (let k = 0; k < n.nk; k++) {
-            val += n.effP[st + k]! * vs[n.children[k]! * M + m]!
-          }
-          vs[baseNi + m] = val
-        }
-        continue
-      }
-
-      const cf = new Float64Array(n.H * n.nk)
-      const pick = new Uint16Array(n.H)
-      for (let m = 0; m < M; m++) {
-        const h = target === 0 ? aa[m]! : bb[m]!
-        const weight = ww[m]! * oppReach[baseNi + m]!
-        const st = h * n.nk
-        for (let k = 0; k < n.nk; k++) {
-          cf[st + k] += weight * vs[n.children[k]! * M + m]!
-        }
-      }
-      for (let h = 0; h < n.H; h++) {
-        const st = h * n.nk
-        let bestK = 0
-        for (let k = 1; k < n.nk; k++) {
-          if (cf[st + k]! > cf[st + bestK]!) bestK = k
-        }
-        pick[h] = bestK
-      }
-
-      const isRootHero = ni === 0 && target === 0
-      for (let m = 0; m < M; m++) {
-        const h = target === 0 ? aa[m]! : bb[m]!
-        if (isRootHero && lockedRows[h] !== null) {
-          const fixed = lockedRows[h]!
-          let val = 0
-          for (let k = 0; k < n.nk; k++) {
-            val += fixed[k]! * vs[n.children[k]! * M + m]!
-          }
-          vs[baseNi + m] = val
-        } else if (target === 1 && numOpponents > 1 && n.multiwayScale !== 'none') {
-          const kChosen = pick[h]!
-          // Pure action by Villain under symmetric multiway means p_k = 1 -> p0^N = 1 if k=0 else 0
-          vs[baseNi + m] = vs[n.children[kChosen]! * M + m]!
-        } else {
-          vs[baseNi + m] = vs[n.children[pick[h]!]! * M + m]!
-        }
-      }
+    const vilWeights = new Float64Array(ctx.V.length)
+    const vilCardsFlat = new Uint32Array(ctx.V.length * hc)
+    for (let j = 0; j < ctx.V.length; j++) {
+      vilWeights[j] = ctx.V[j]!.w * ctx.V[j]!.scale
+      const holes = ctx.V[j]!.holes
+      for (let c = 0; c < hc; c++) vilCardsFlat[j * hc + c] = jsCardToNative(holes[c]!)
     }
 
-    let brVal = 0
-    for (let m = 0; m < M; m++) brVal += ww[m]! * vs[m]!
-    const profileVal = target === 0 ? profileHeroValue : pot - profileHeroValue
-    return Math.max(0, brVal - profileVal)
+    const numNodes = ctx.topology.length
+    const nodeMeta = new Int32Array(numNodes * 7)
+    const nodeInv = new Float64Array(numNodes * 2)
+    const allChildren: number[] = []
+    for (let ni = 0; ni < numNodes; ni++) {
+      const n = ctx.topology[ni]!
+      const off = ni * 7
+      nodeMeta[off + 0] = n.actor
+      nodeMeta[off + 1] = n.terminalKind === 'fold' ? 1 : n.terminalKind === 'showdown' ? 2 : 0
+      nodeMeta[off + 2] = n.winner
+      nodeMeta[off + 3] =
+        n.multiwayScale === 'vil_vs_bet' ? 1 : n.multiwayScale === 'vil_after_check' ? 2 : 0
+      nodeMeta[off + 4] = allChildren.length
+      nodeMeta[off + 5] = n.children.length
+      nodeMeta[off + 6] = 0
+      nodeInv[ni * 2 + 0] = n.inv0
+      nodeInv[ni * 2 + 1] = n.inv1
+      for (let k = 0; k < n.children.length; k++) allChildren.push(n.children[k]!)
+    }
+
+    sessionId = wasm.gto_fast_create(
+      vCode,
+      hc,
+      ctx.pot,
+      ctx.numOpponents,
+      ctx.iterations,
+      ctx.drawsNeeded,
+      arena.allocU32(boardNative),
+      boardNative.length,
+      arena.allocU32(runoutsFlat),
+      ctx.runoutBoards.length,
+      arena.allocU32(remDeckNative),
+      remDeckNative.length,
+      arena.allocU32(heroCardsFlat),
+      ctx.H.length,
+      arena.allocF64(vilWeights),
+      arena.allocU32(vilCardsFlat),
+      ctx.V.length,
+      arena.allocI32(ctx.aa),
+      arena.allocI32(ctx.bb),
+      arena.allocF64(ctx.ww),
+      ctx.M,
+      arena.allocI32(nodeMeta),
+      arena.allocF64(nodeInv),
+      numNodes,
+      arena.allocI32(allChildren),
+      allChildren.length,
+      arena.allocU8(ctx.lockedMask),
+      arena.allocF64(ctx.lockedProbsFlat),
+      ctx.firstAggChildIdx,
+    )
+  } finally {
+    arena.freeAll()
   }
 
-  const nashConvBb = computeBestResponseGain(0) + computeBestResponseGain(1)
+  if (!sessionId) {
+    throw new Error(readLastWasmError(wasm))
+  }
+
+  let destroyed = false
+  return {
+    stepRunouts(batch: number): number {
+      const done = wasm.gto_fast_step_runouts(sessionId, Math.max(1, batch))
+      if (done < 0) throw new Error(readLastWasmError(wasm))
+      return done
+    },
+    stepCfr(batch: number): number {
+      const done = wasm.gto_fast_step_cfr(sessionId, Math.max(1, batch))
+      if (done < 0) throw new Error(readLastWasmError(wasm))
+      return done
+    },
+    finalize(): BrowserSolveResult {
+      const outArena = new Arena(wasm)
+      try {
+        const HLen = ctx.H.length
+        const VLen = ctx.V.length
+        const K = ctx.K
+        const rootProbsPtr = outArena.allocEmptyF64(HLen * K)
+        const rootActionEvsPtr = outArena.allocEmptyF64(HLen * K)
+        const heroEqPtr = outArena.allocEmptyF64(HLen)
+        const heroCfReachPtr = outArena.allocEmptyF64(HLen)
+        const heroBlockedVilFoldPtr = outArena.allocEmptyF64(HLen)
+        const vilFoldProbPtr = outArena.allocEmptyF64(VLen)
+        const scalarsPtr = outArena.allocEmptyF64(3)
+
+        const rc = wasm.gto_fast_finalize(
+          sessionId,
+          rootProbsPtr,
+          rootActionEvsPtr,
+          heroEqPtr,
+          heroCfReachPtr,
+          heroBlockedVilFoldPtr,
+          vilFoldProbPtr,
+          scalarsPtr,
+        )
+        if (rc !== 0) throw new Error(readLastWasmError(wasm))
+
+        return assembleBrowserSolveResult(
+          ctx,
+          outArena.readF64(rootProbsPtr, HLen * K),
+          outArena.readF64(rootActionEvsPtr, HLen * K),
+          outArena.readF64(heroEqPtr, HLen),
+          outArena.readF64(heroCfReachPtr, HLen),
+          outArena.readF64(heroBlockedVilFoldPtr, HLen),
+          outArena.readF64(vilFoldProbPtr, VLen),
+          outArena.readF64(scalarsPtr, 3),
+          'wasm_fast_cfr',
+        )
+      } finally {
+        outArena.freeAll()
+      }
+    },
+    destroy() {
+      if (!destroyed) {
+        destroyed = true
+        wasm.gto_fast_destroy(sessionId)
+      }
+    },
+  }
+}
+
+function assembleBrowserSolveResult(
+  ctx: PreparedWasmContext,
+  rootProbs: Float64Array,
+  rootActionEvSum: Float64Array,
+  heroEqVsVillain: Float64Array,
+  rootCfReach: Float64Array,
+  heroBlockedVilFoldSum: Float64Array,
+  vilFoldProbByJ: Float64Array,
+  scalars: Float64Array,
+  solverBackend: 'wasm_fast_cfr' | 'wasm_compact_dcfr',
+): BrowserSolveResult {
+  const {
+    req,
+    variant,
+    startedAt,
+    boardCards,
+    street,
+    pot,
+    stack,
+    actor,
+    numOpponents,
+    facing,
+    uniqueActions,
+    H,
+    V,
+    heroFullCount,
+    villainFullCount,
+    iterations,
+    K,
+    lockedMask,
+  } = ctx
+
+  const nashConvBb = scalars[1]!
+  const avgVilFoldProb = scalars[2]!
   const exploitabilityBb100 = Number((nashConvBb * 100).toFixed(2))
 
-  // 4. Aggregate root strategy, EVs, genuine EQR, Breakdown, and Card-Removal Blockers
   const matrixAcc = new Map<
     string,
     {
@@ -1343,9 +1438,10 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
   const displayPot = req.displayPotBb ?? pot + facing
 
   for (let h = 0; h < H.length; h++) {
-    const hc = handClasses[h]!
-    const comboStr = comboNames[h]!
-    const hw = H[h]!.w * (H[h]!.scale ?? 1)
+    const entry = H[h]!
+    const hc = entry.cls
+    const comboStr = entry.combo
+    const hw = entry.w * entry.scale
     const base = h * K
     const cf = rootCfReach[h]!
     const probs: Record<string, number> = {}
@@ -1355,7 +1451,7 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
     let passiveProb = 0
     for (let k = 0; k < K; k++) {
       const a = uniqueActions[k]!
-      const p = rootNode.p[base + k]!
+      const p = rootProbs[base + k]!
       const aEv = cf > 1e-12 ? rootActionEvSum[base + k]! / cf : 0
       probs[a.code] = Number(p.toFixed(4))
       actionEvs[a.code] = Number(aEv.toFixed(2))
@@ -1364,8 +1460,8 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
       if (a.kind === 'fold' || a.kind === 'check') passiveProb += p
     }
 
-    const isLocked = lockedRows[h] !== null
-    const cls = classifyComboOnBoard(H[h]!.a, H[h]!.b, boardCards)
+    const isLocked = lockedMask[h] === 1
+    const cls = classifyComboOnBoard(entry.holes, boardCards)
     const eq = heroEqVsVillain[h]!
     const eqShareBb = displayPot * eq
     const eqr = eqShareBb > 0.05 ? Number(Math.max(0, comboEv / eqShareBb).toFixed(2)) : 0
@@ -1378,7 +1474,7 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
     eqTotal += eq * hw
     heroPassiveTotal += passiveProb * hw
 
-    for (const cardIdx of [H[h]!.a, H[h]!.b]) {
+    for (const cardIdx of entry.holes) {
       let cs = cardHeroStats.get(cardIdx)
       if (!cs) {
         cs = { wSum: 0, passiveSum: 0, evSum: 0 }
@@ -1432,11 +1528,11 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
     combosOut.push({
       combo: comboStr,
       hand: hc,
-      weight: Number(H[h]!.w.toFixed(3)),
+      weight: Number(entry.w.toFixed(3)),
       ev: Number(comboEv.toFixed(2)),
       eq: Number(eq.toFixed(3)),
       eqr,
-      blockerEvDelta: 0, // Populated once class/range averages are finalized below
+      blockerEvDelta: 0,
       blockerFoldDelta,
       probs,
       actionEvs,
@@ -1452,7 +1548,6 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
     displayPot * avgEq > 0.05 ? Number(Math.max(0, avgEv / (displayPot * avgEq)).toFixed(2)) : 0
   const avgHeroPassivePct = totalW > 0 ? (heroPassiveTotal / totalW) * 100 : 0
 
-  // Populate each combo's exact card-removal EV delta relative to its canonical hand class (or range baseline)
   for (let i = 0; i < combosOut.length; i++) {
     const item = combosOut[i]!
     const clsAcc = matrixAcc.get(item.hand)
@@ -1503,6 +1598,32 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
     }
   }
 
+  let ploBuckets: Record<string, BrowserMatrixCell> | undefined
+  if (variant !== 'nlhe') {
+    ploBuckets = {}
+    for (const [bucket, m] of matrixAcc.entries()) {
+      if (m.combos <= 0) continue
+      const cellEv = Number((m.evSum / m.combos).toFixed(2))
+      const cellEq = Number((m.eqSum / m.combos).toFixed(3))
+      const cellEqShare = displayPot * cellEq
+      ploBuckets[bucket] = {
+        hand: bucket,
+        combos: Number(m.combos.toFixed(1)),
+        reach: Number(Math.min(1, m.combos / Math.max(1, totalW)).toFixed(3)),
+        ev: cellEv,
+        eq: cellEq,
+        eqr: cellEqShare > 0.05 ? Number(Math.max(0, cellEv / cellEqShare).toFixed(2)) : 0,
+        locked: m.locked,
+        probs: Object.fromEntries(
+          uniqueActions.map((a) => [a.code, Number((m.probsSum[a.code]! / m.combos).toFixed(4))]),
+        ),
+        actionEvs: Object.fromEntries(
+          uniqueActions.map((a) => [a.code, Number((m.actEvSum[a.code]! / m.combos).toFixed(2))]),
+        ),
+      }
+    }
+  }
+
   const breakdown = [...catBuckets.entries()]
     .sort((a, b) => b[1].combos - a[1].combos)
     .map(([k, b]) => ({
@@ -1517,16 +1638,13 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
       ),
     }))
 
-  // Genuine strategy & card-removal derived blockers across all non-board cards in H ∪ V
   const boardSet = new Set(boardCards)
   const candidateCards = new Set<number>()
   for (const h of H) {
-    if (!boardSet.has(h.a)) candidateCards.add(h.a)
-    if (!boardSet.has(h.b)) candidateCards.add(h.b)
+    for (const c of h.holes) if (!boardSet.has(c)) candidateCards.add(c)
   }
   for (const v of V) {
-    if (!boardSet.has(v.a)) candidateCards.add(v.a)
-    if (!boardSet.has(v.b)) candidateCards.add(v.b)
+    for (const c of v.holes) if (!boardSet.has(c)) candidateCards.add(c)
   }
 
   const avgVilContPct = (1 - avgVilFoldProb) * 100
@@ -1539,13 +1657,12 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
           ? Number(((hStat.passiveSum / hStat.wSum) * 100 - avgHeroPassivePct).toFixed(1))
           : 0
 
-      // Villain continue % when card `c` is blocked (removed from Villain's range)
       let unblockedVilW = 0
       let unblockedVilContSum = 0
       for (let j = 0; j < V.length; j++) {
         const vj = V[j]!
-        if (vj.a === c || vj.b === c) continue
-        const vw = vj.w * (vj.scale ?? 1)
+        if (vj.holes.includes(c)) continue
+        const vw = vj.w * vj.scale
         unblockedVilW += vw
         unblockedVilContSum += vw * (1 - vilFoldProbByJ[j]!)
       }
@@ -1577,9 +1694,13 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
 
   const normWeight = iterations * (iterations + 1) * 0.5
   const endedAt = nowMs()
+  const variantTag = variant !== 'nlhe' ? `${variant}|` : ''
+  const modeTag = solverBackend === 'wasm_compact_dcfr' ? 'exact|' : ''
 
   return {
-    spotKey: `custom|${req.board}|${pot}|${stack}|${numOpponents > 1 ? `${numOpponents}w|` : ''}${normWeight}`,
+    spotKey: `custom|${variantTag}${modeTag}${req.board}|${pot}|${stack}|${numOpponents > 1 ? `${numOpponents}w|` : ''}${normWeight}`,
+    variant,
+    solverBackend,
     street,
     board: boardCards.map(cardText).join(''),
     actorPos: req.actorPos || actor,
@@ -1598,6 +1719,7 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
     avgEq,
     avgEqr,
     matrix,
+    ...(ploBuckets ? { ploBuckets } : {}),
     combos: combosOut.slice(0, 120),
     breakdown,
     blockers,
@@ -1605,29 +1727,50 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
 }
 
 /**
- * Genuine two-player extensive-form CFR+ solver running client-side in Web Worker / browser.
- * Computes equilibrium strategies, conditional action EVs, true Best-Response NashConv,
- * nodelocking counter-equilibria, EQR, and card-removal blocker deltas.
+ * Synchronous extensive-form CFR+/DCFR solver powered by `native/gto` WebAssembly SIMD.
  */
 export function solveCustomSpotInBrowser(
   req: BrowserSolveRequest,
   onProgress?: (pct: number) => void,
 ): BrowserSolveResult {
-  const ctx = prepareCustomSolveContext(req)
-  for (let r = 0; r < ctx.runoutBoards.length; r++) {
-    accumulateRunoutBoard(ctx, r)
+  const wasm = getGtoWasmSync()
+  const ctx = prepareWasmSolveContext(req)
+  if (ctx.useCompactExact) {
+    const built = buildCompactModelFromContext(ctx)
+    const flags =
+      COMPACT_FLAG_SINGLE_PRECISION |
+      COMPACT_FLAG_COMPRESS_RUNOUTS |
+      COMPACT_FLAG_INITIAL_STREET_ONLY
+    const sess = createCompactWasmSession(built.modelText, flags, wasm)
+    try {
+      const total = ctx.boardCards.length === 4 ? Math.min(ctx.iterations, 160) : ctx.iterations
+      let done = 0
+      while (done < total) {
+        done = sess.step(25)
+        if (onProgress) onProgress(Math.round((done / total) * 100))
+      }
+      return assembleFromCompactOutput(ctx, sess.finalize(), built)
+    } finally {
+      sess.destroy()
+    }
   }
-  finalizePairwiseEquities(ctx)
-  for (let t = 1; t <= ctx.iterations; t++) {
-    if (onProgress && t % 40 === 0) onProgress(Math.round((t / ctx.iterations) * 100))
-    runCfrIteration(ctx, t)
+
+  const sess = createWasmFastSession(ctx, wasm)
+  try {
+    sess.stepRunouts(ctx.runoutBoards.length)
+    let done = 0
+    while (done < ctx.iterations) {
+      done = sess.stepCfr(40)
+      if (onProgress) onProgress(Math.round((done / ctx.iterations) * 100))
+    }
+    return sess.finalize()
+  } finally {
+    sess.destroy()
   }
-  return finalizeCustomSolveResult(ctx)
 }
 
 /**
- * Cooperative time-sliced async CFR+ solver: yields to the event loop every ~8ms so
- * UI animations/inputs stay smooth and Web Workers can process cancellation messages mid-solve.
+ * Cooperative time-sliced async CFR+/DCFR solver powered by `native/gto` WebAssembly SIMD.
  */
 export async function solveCustomSpotAsync(
   req: BrowserSolveRequest,
@@ -1635,7 +1778,10 @@ export async function solveCustomSpotAsync(
   signal?: AbortSignal,
 ): Promise<BrowserSolveResult> {
   throwIfAborted(signal)
-  const ctx = prepareCustomSolveContext(req)
+  const wasm = await preloadGtoWasm()
+  throwIfAborted(signal)
+
+  const ctx = prepareWasmSolveContext(req)
   let lastPct = -1
   const emitProgress = (pct: number) => {
     const clamped = Math.max(1, Math.min(99, Math.round(pct)))
@@ -1645,36 +1791,72 @@ export async function solveCustomSpotAsync(
     }
   }
 
-  let sliceStart = nowMs()
-  const totalRunouts = Math.max(1, ctx.runoutBoards.length)
-  for (let r = 0; r < ctx.runoutBoards.length; r++) {
-    throwIfAborted(signal)
-    accumulateRunoutBoard(ctx, r)
-    if (nowMs() - sliceStart >= 8) {
-      emitProgress(5 + ((r + 1) / totalRunouts) * 35)
+  if (ctx.useCompactExact) {
+    const built = buildCompactModelFromContext(ctx)
+    const flags =
+      COMPACT_FLAG_SINGLE_PRECISION |
+      COMPACT_FLAG_COMPRESS_RUNOUTS |
+      COMPACT_FLAG_INITIAL_STREET_ONLY
+    const sess = createCompactWasmSession(built.modelText, flags, wasm)
+    try {
+      const total = ctx.boardCards.length === 4 ? Math.min(ctx.iterations, 160) : ctx.iterations
+      emitProgress(10)
       await yieldToEventLoop()
       throwIfAborted(signal)
-      sliceStart = nowMs()
+
+      let sliceStart = nowMs()
+      let done = 0
+      while (done < total) {
+        throwIfAborted(signal)
+        done = sess.step(15)
+        emitProgress(10 + (done / total) * 88)
+        if (done < total && (nowMs() - sliceStart >= 8 || done % 30 === 0)) {
+          await yieldToEventLoop()
+          throwIfAborted(signal)
+          sliceStart = nowMs()
+        }
+      }
+      throwIfAborted(signal)
+      return assembleFromCompactOutput(ctx, sess.finalize(), built)
+    } finally {
+      sess.destroy()
     }
   }
-  finalizePairwiseEquities(ctx)
-  emitProgress(40)
 
-  sliceStart = nowMs()
-  for (let t = 1; t <= ctx.iterations; t++) {
-    throwIfAborted(signal)
-    runCfrIteration(ctx, t)
-    if (t === ctx.iterations || nowMs() - sliceStart >= 8 || t % 40 === 0) {
-      emitProgress(40 + (t / ctx.iterations) * 59)
-      if (nowMs() - sliceStart >= 8 && t < ctx.iterations) {
+  const sess = createWasmFastSession(ctx, wasm)
+  try {
+    let sliceStart = nowMs()
+    const totalRunouts = Math.max(1, ctx.runoutBoards.length)
+    let doneRunouts = 0
+    while (doneRunouts < totalRunouts) {
+      throwIfAborted(signal)
+      doneRunouts = sess.stepRunouts(8)
+      if (nowMs() - sliceStart >= 8 || doneRunouts >= totalRunouts) {
+        emitProgress(5 + (doneRunouts / totalRunouts) * 35)
         await yieldToEventLoop()
         throwIfAborted(signal)
         sliceStart = nowMs()
       }
     }
+
+    sliceStart = nowMs()
+    let doneCfr = 0
+    while (doneCfr < ctx.iterations) {
+      throwIfAborted(signal)
+      doneCfr = sess.stepCfr(40)
+      emitProgress(40 + (doneCfr / ctx.iterations) * 59)
+      if (doneCfr < ctx.iterations && (nowMs() - sliceStart >= 8 || doneCfr % 120 === 0)) {
+        await yieldToEventLoop()
+        throwIfAborted(signal)
+        sliceStart = nowMs()
+      }
+    }
+
+    throwIfAborted(signal)
+    return sess.finalize()
+  } finally {
+    sess.destroy()
   }
-  throwIfAborted(signal)
-  return finalizeCustomSolveResult(ctx)
 }
 
 export function gradeRangeBuilderGrid(

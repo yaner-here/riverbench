@@ -22,6 +22,7 @@ export interface DocumentProps {
   subpage?: string
   styles?: string
   cfrWorkerHref?: string
+  gtoWasmHref?: string
   scriptEntry?: ScriptEntry
   nonce?: string
   toolsState?: ToolsState
@@ -67,6 +68,7 @@ export function Document(handle: Handle<DocumentProps>) {
       subpage = '',
       styles = '/assets/app/ui/public/styles/workbench.css',
       cfrWorkerHref = '/assets/app/data/public/cfr-worker.ts',
+      gtoWasmHref = '/assets/app/data/public/river-gto.wasm',
       nonce,
       scriptEntry,
       toolsState,
@@ -85,6 +87,7 @@ export function Document(handle: Handle<DocumentProps>) {
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
           <title>{(guide ? guides[guide].title : titles[page]) + ' - RiverBench'}</title>
           <meta name="rw-cfr-worker" content={cfrWorkerHref} />
+          <meta name="rw-gto-wasm" content={gtoWasmHref} />
           <link rel="stylesheet" href={styles} />
           <script type="speculationrules" nonce={nonce}>
             {SPECULATION_RULES_JSON}
