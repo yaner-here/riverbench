@@ -30,6 +30,23 @@ function makeSpot(overrides: Partial<SpotSolutionModel>): SpotSolutionModel {
 }
 
 describe('Study Action Rail & Street Closure Progression', () => {
+  test('preflop fallback shows every eligible hand class after two limps', () => {
+    const spot = computePreflopFallbackSpot({
+      gametype: 'Cash6mGeneral_6mNL25R25',
+      depth: '30',
+      preflopActions: 'C-C',
+      historySpot: 2,
+      playersCount: 6,
+    })
+
+    expect(spot.actorPos).toBe('CO')
+    expect(spot.heroRangeCount).toBe(1326)
+    expect(Object.values(spot.matrix).filter((cell) => cell.combos > 0)).toHaveLength(169)
+    expect(spot.matrix.AJs?.combos).toBe(4)
+    expect(Object.values(spot.matrix.AJs!.probs).reduce((sum, probability) => sum + probability, 0)).toBeCloseTo(1, 3)
+    expect(new Set(spot.combos.map((combo) => combo.hand)).size).toBe(169)
+  })
+
   test('analyzeStreetActions & normalizeClosedStreetActions enforce NLHE heads-up postflop street closure', () => {
     expect(analyzeStreetActions('')).toEqual({
       tokens: [],

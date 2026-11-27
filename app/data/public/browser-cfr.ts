@@ -840,7 +840,11 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   const openingSizes = uniqueActions.filter((action) => (action.sizeBb ?? 0) > 0).length
   const turnPairBudget = Math.max(1, Math.floor(192 / Math.max(1, openingSizes)))
   const balancedTurnCap = Math.floor(Math.sqrt(turnPairBudget))
-  const heroCap = holeCount === 2 ? 112 : 56
+  let heroCap = holeCount === 2 ? 112 : 56
+  if (variant === 'nlhe' && boardCards.length === 0) {
+    // Give each eligible preflop hand class a representative in the strategy matrix.
+    heroCap = Math.max(heroCap, new Set(heroRange.map((combo) => combo.cls)).size)
+  }
   const villainCap = holeCount === 2 ? 68 : 44
   const maxHeroCap = exactTurn
     ? Math.min(heroCap, Math.floor(turnPairBudget / Math.max(1, Math.min(oppRange.length, balancedTurnCap))))
@@ -1761,7 +1765,7 @@ function assembleBrowserSolveResult(
     avgEqr,
     matrix,
     ...(ploBuckets ? { ploBuckets } : {}),
-    combos: combosOut.slice(0, 120),
+    combos: combosOut,
     breakdown,
     blockers,
   }
