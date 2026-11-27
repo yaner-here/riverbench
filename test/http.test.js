@@ -3,7 +3,6 @@ import { expect, test } from 'bun:test'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { normalize, solve, version } from '../app/data/solver.js'
 
 const project = join(import.meta.dir, '..')
 
@@ -81,32 +80,37 @@ test(
         board: 'As Kd 7c 4h 2s',
         pot: 20,
         stack: 35,
-        bet: 15,
+        betSizes: [15],
+        raiseSizes: [],
+        maxRaises: 0,
         oop: 'AKs AKo AQs AJs 77 44 22 QQ JJ QJs',
         ip: 'AKs AKo AQo ATs 77 44 KK KQs QQ JTs QJs',
         iterations: 1600,
       }
-      let r = await post('solve', { ...cfg, board: 'As As Kd 7c 2s' })
+      let r = await post('solve-tree', { ...cfg, board: 'As As Kd 7c 2s' })
       expect(r.status).toBe(400)
-      r = await post('solve', cfg, { Origin: 'https://example.com' })
+      r = await post('solve-tree', cfg, { Origin: 'https://example.com' })
       expect(r.status).toBe(403)
-      r = await post('solve', cfg, { 'Sec-Fetch-Site': 'cross-site' })
+      r = await post('solve-tree', cfg, { 'Sec-Fetch-Site': 'cross-site' })
       expect(r.status).toBe(403)
-      r = await post('solve', cfg)
+      r = await post('solve-tree', cfg)
       expect(r.status).toBe(200)
       const first = await r.json()
       expect(first.cacheHit).toBe(false)
       expect(first.matchups).toBe(1552)
       expect(first.nashConv).toBeLessThan(0.03)
-      const lockCfg = { ...cfg, lock: { node: 'oop', freq: 0.72 } }
-      const locked = await (await post('solve', lockCfg)).json()
+      const lockCfg = {
+        ...cfg,
+        locks: [{ node: 'r', combo: '*', frequencies: [0.28, 0.72] }],
+      }
+      const locked = await (await post('solve-tree', lockCfg)).json()
       expect(locked.cacheHit).toBe(false)
-      expect(locked.nodes[0].frequency).toBeCloseTo(0.72)
+      expect(locked.nodes[0].actions[1].frequency).toBeCloseTo(0.72)
       await app.stop()
       app = null
       app = await start(path)
-      expect(await (await post('solve', cfg)).json()).toEqual({ ...first, cacheHit: true })
-      expect(await (await post('solve', lockCfg)).json()).toEqual({ ...locked, cacheHit: true })
+      expect(await (await post('solve-tree', cfg)).json()).toEqual({ ...first, cacheHit: true })
+      expect(await (await post('solve-tree', lockCfg)).json()).toEqual({ ...locked, cacheHit: true })
       const eq = await (
         await post('equity', { hero: '2s 3s', villain: '4s 5s', board: 'Ks Kh Kd Kc As' })
       ).json()
@@ -157,7 +161,7 @@ test(
 )
 
 test(
-  'street pipeline and matchable imported hand produce truthful policy and EV over app HTTP',
+  'matchable imported hand produces truthful CFR policy and EV over app HTTP',
   async () => {
     const tmp = await mkdtemp(join(tmpdir(), 'rw-streets-'))
     let app = null
@@ -171,33 +175,6 @@ test(
         })
         expect(r.status).toBe(200)
         return r.json()
-      }
-      const ranges = {
-        oop: 'AsKd QsJs',
-        ip: 'AhQc 7s7d',
-        position: 'BTN',
-        pot: 6,
-        stack: 97,
-        bet: 3,
-        samples: 32,
-        iterations: 600,
-      }
-      for (const [street, board] of [
-        ['preflop', ''],
-        ['flop', '7c 4h 2s'],
-        ['turn', '7c 4h 2s Jd'],
-        ['river', '7c 4h 2s Jd Ac'],
-      ]) {
-        const model = await post(street === 'river' ? 'solve' : 'study', { ...ranges, street, board })
-        expect(model.street).toBe(street)
-        expect(model.cfg.board).toBe(board)
-        expect(model.nodes[0].hands.some((h) => h.combo === 'AsKd')).toBe(true)
-        expect(model.nodes[0].hands.every((h) => h.equity >= 0 && h.equity <= 1)).toBe(true)
-        if (street === 'river') expect(model.nashConv).toBeLessThan(0.1)
-        else {
-          expect(model.nashConv).toBeNull()
-          expect(model.provenance).toContain('非 GTO')
-        }
       }
       const sample = await (await fetch(app.url + '/api/analyze-sample')).json()
       const good = await post('analyze', { ...sample, text: sample.text + '\n' + sample.text })
@@ -523,15 +500,17 @@ test(
         board: 'As Kd 7c 4h 2s',
         pot: 20,
         stack: 30,
-        bet: 7,
+        betSizes: [7],
+        raiseSizes: [],
+        maxRaises: 0,
         oop: 'AhKh',
         ip: 'AdKc',
         iterations: 20,
       }
-      const next = { ...setup, bet: 8 }
+      const next = { ...setup, betSizes: [8] }
       const post = async (body) =>
         (
-          await fetch(app.url + '/api/solve', {
+          await fetch(app.url + '/api/solve-tree', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),

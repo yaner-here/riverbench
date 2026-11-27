@@ -9,7 +9,6 @@ import {
 } from '../../data/flop-study-sample.js'
 import { equity, icm } from '../../data/public/poker.js'
 import type { SolveCache } from '../../data/solve-cache.ts'
-import { normalize, solve, version } from '../../data/solver.js'
 import {
   normalizeTree,
   solveTree,
@@ -20,7 +19,6 @@ import {
   solveTurn,
   version as turnVersion,
 } from '../../data/solver-turn.js'
-import { studyStreet } from '../../data/street.js'
 import { turnPosterior } from '../../data/turn-posterior.js'
 import { SolveCacheKey } from '../../middleware/solve-cache.ts'
 import type { AppContext } from '../../router.ts'
@@ -60,7 +58,6 @@ export default createController(routes.api, {
     health() {
       return json({
         ok: true,
-        solver: version,
         treeSolver: treeVersion,
         turnSolver: turnVersion,
         local: true,
@@ -69,7 +66,6 @@ export default createController(routes.api, {
     analyzerSample() {
       return json(analyzerSample)
     },
-    solve: jsonAction((v, cached) => reply(cached(version, normalize(v), solve))),
     solveTree: jsonAction((v, cached) => reply(cached(treeVersion, normalizeTree(v), solveTree))),
     solveTurn: jsonAction((v, cached) => reply(cached(turnVersion, normalizeTurn(v), solveTurn))),
     solveFlopSample: jsonAction((v, cached) =>
@@ -80,7 +76,6 @@ export default createController(routes.api, {
       const request = { limit: v.limit, oop: v.oop, ip: v.ip, pair: v.pair, sample: v.sample }
       return turnPosterior(result, v.nodeId, request)
     }),
-    study: jsonAction((v) => studyStreet(v)),
     analyze: jsonAction((v) => analyzeHistory(v)),
     equity: jsonAction((v) => equity(v as Parameters<typeof equity>[0])),
     icm: jsonAction((v) => ({ awards: icm(v as Parameters<typeof icm>[0]) })),

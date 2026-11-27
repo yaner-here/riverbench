@@ -1,6 +1,6 @@
 import {parseHistory} from './public/history.js';
 import {cards,cardText,parseRange} from './public/poker.js';
-import {solve} from './solver.js';
+import {solveTree} from './solver-tree.js';
 import {solveTurn,normalizeTurn} from './solver-turn.js';
 import {buildTurnTree} from './turn-tree.js';
 
@@ -307,7 +307,8 @@ export function analyzeHistory({text,oop,ip,model='river',iterations=model==='tu
       if(!Number.isInteger(cfg.iterations)||cfg.iterations<20||cfg.iterations>10000)fail('CFR 迭代次数须为 20–10000 的整数。');
       if(typeof oop!=='string'||typeof ip!=='string'||oop.length>16000||ip.length>16000)fail('请设置双方手牌范围。');
       if(!positive(usedBet)||usedBet>stats.stack)fail('模拟下注额必须为正数且不超过剩余有效筹码。');
-      const key=JSON.stringify(cfg);
+      const treeCfg={board:h.board.join(' '),pot:stats.pot,stack:stats.stack,betSizes:[usedBet],raiseSizes:[],maxRaises:0,oop,ip,iterations:Number(iterations)};
+      const key=JSON.stringify(treeCfg);
       let result=byConfig.get(key);
       if(!result){
         const d=cards(cfg.board), a=parseRange(oop,d), b=parseRange(ip,d);
@@ -315,13 +316,14 @@ export function analyzeHistory({text,oop,ip,model='river',iterations=model==='tu
         if(work>50e6)fail('单局求解工作量过大，请缩小范围或减少迭代。');
         if(work>remaining)fail('本批求解工作量已达上限，请分批评分。');
         remaining-=work;
-        result=solve(cfg);byConfig.set(key,result);
+        result=solveTree(treeCfg,{workLimit:500e6});byConfig.set(key,result);
       }
+      const treeNodeMap={oop:'r',ipAfterCheck:'r.0',ipFacingBet:'r.1',oopFacingBet:'r.0.1'};
       const combo=cards(h.hole.join(' ')).sort((a,b)=>a-b).map(cardText).join('');
       const decisions=steps.filter(s=>s.player===h.hero).map(s=>{
-        const node=result.nodes.find(n=>n.id===s.node), row=node.hands.find(x=>x.combo===combo);
+        const node=result.nodes.find(n=>n.id===treeNodeMap[s.node]), row=node?.hands.find(x=>x.combo===combo);
         if(!row||!(row.reach>1e-12))fail('英雄底牌不在指定范围内，或该节点在模型下不可可靠评分。');
-        const ev=row.ev[s.choice], bestEv=Math.max(...row.ev), frequency=s.choice?row.p:1-row.p;
+        const ev=row.ev[s.choice], bestEv=Math.max(...row.ev), frequency=row.frequencies[s.choice];
         return {node:s.node,street:'river',action:s.type,frequency,ev,bestEv,loss:Math.max(0,bestEv-ev)};
       });
       if(!decisions.length)fail('未找到可评分的英雄河牌行动。');

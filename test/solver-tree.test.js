@@ -58,14 +58,6 @@ test('best response is exact over all legal complete pure policies, also with mi
   expect(r.nodes[0].hands.find(h=>h.combo==='AhKh').frequencies).toEqual([.25,.25,.5]);
   expect(r.nodes[0].hands.find(h=>h.combo==='QsJs').locked).toBe(false);
 });
-test('regression against single-bet river solver on identical game',async()=>{
-  const {solve}=await import('../app/data/solver.js');
-  const raw={...cfg,iterations:10000,bet:15,betSizes:[15],raiseSizes:[],maxRaises:0};
-  const legacy=solve(raw), tree=solveTree(raw);
-  expect(tree.matchups).toBe(legacy.matchups);
-  expect(tree.oopValue).toBeCloseTo(legacy.oopValue,8);
-  expect(tree.nashConv).toBeCloseTo(legacy.nashConv,8);
-});
 test('reject bad node locks and work caps without emitting data',()=>{
   expect(()=>solveTree({...cfg,locks:[{node:'r.100',combo:'*',frequencies:[0.5,0.5]}]})).toThrow();
   expect(()=>solveTree({...cfg,locks:[{node:'r',combo:'AsAd',frequencies:[1,0,0]}]})).toThrow();
