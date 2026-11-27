@@ -149,18 +149,6 @@ export function PracticeHubView(handle: Handle<{ onNavigate?: (sub: PracticeSub)
               {loading ? <span class="text-[11px] text-text-secondary">同步中…</span> : null}
               {error ? <span class="text-[11px] text-error-main">{error}</span> : null}
             </div>
-            <a
-              href="/practice/stats"
-              class="text-[12px] font-medium text-primary-main hover:underline"
-              mix={on('click', (e) => {
-                if (handle.props.onNavigate) {
-                  e.preventDefault()
-                  handle.props.onNavigate('stats')
-                }
-              })}
-            >
-              查看详细统计 →
-            </a>
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 tabular-nums">

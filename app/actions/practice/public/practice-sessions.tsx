@@ -316,20 +316,6 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                         <td>{s.freqDiffAvg.toFixed(1)}%</td>
                         <td>
                           <div class="flex items-center gap-1.5">
-                            <a
-                              href={detailHref}
-                              data-tst={`session-open-link-${s.id}`}
-                              class="rw-btn rw-btn-sm rw-btn-primary"
-                              mix={on('click', (e) => {
-                                e.stopPropagation()
-                                if (handle.props.onNavigate) {
-                                  e.preventDefault()
-                                  openSessionDetail(s.id)
-                                }
-                              })}
-                            >
-                              打开对局集 →
-                            </a>
                             <button
                               type="button"
                               class="rw-btn rw-btn-sm rw-btn-outline"
@@ -380,22 +366,9 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                   </span>
                                   <div class="flex items-center gap-3">
                                     <a
-                                      href={detailHref}
-                                      data-tst={`session-drawer-open-link-${s.id}`}
-                                      class="text-primary-main hover:underline font-medium"
-                                      mix={on('click', (e) => {
-                                        if (handle.props.onNavigate) {
-                                          e.preventDefault()
-                                          openSessionDetail(s.id)
-                                        }
-                                      })}
-                                    >
-                                      打开完整对局集 →
-                                    </a>
-                                    <a
                                       href={`/practice/hands?sessionId=${encodeURIComponent(s.id)}`}
                                       data-tst={`session-hands-link-${s.id}`}
-                                      class="text-text-secondary hover:text-primary-main hover:underline font-medium"
+                                      class="text-primary-main hover:underline font-medium"
                                       mix={on('click', (e) => {
                                         if (handle.props.onNavigate) {
                                           e.preventDefault()

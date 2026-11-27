@@ -62,6 +62,7 @@ export function formatShortId(id: string): string {
 export function PracticeHandDetailDialog(handle: Handle<{
   hand: PracticeHandItem | null
   sessionName?: string
+  contextView?: 'session-detail' | 'hands'
   selectedTurnIdx: number
   canPrevHand?: boolean
   canNextHand?: boolean
@@ -119,37 +120,57 @@ export function PracticeHandDetailDialog(handle: Handle<{
               class="flex items-center justify-between flex-wrap gap-2 rounded-lg border border-white/10 bg-paper-elevation1 px-3 py-2 text-[11px]"
             >
               <div class="flex items-center gap-1.5 flex-wrap min-w-0">
-                <a
-                  href={sessionHref}
-                  data-tst="ref-link-session"
-                  class="inline-flex items-center gap-1 rounded px-2 py-0.5 bg-paper-elevation3 border border-white/10 text-primary-main hover:border-primary-main/60 font-medium"
-                  mix={on('click', (e) => {
-                    if (handle.props.onOpenSession) {
-                      e.preventDefault()
-                      closeTopLayerDialog(dialogEl)
-                      handle.props.onOpenSession(hand.sessionId, hand.id, clampedTurnIdx)
-                    }
-                  })}
-                >
-                  <span>对局集</span>
-                  <span class="max-w-[160px] truncate">{sessionLabel}</span>
-                </a>
+                {handle.props.contextView === 'session-detail' ? (
+                  <span
+                    data-tst="ref-link-session"
+                    class="inline-flex items-center gap-1 rounded px-2 py-0.5 bg-paper-elevation3 border border-white/10 text-text-secondary font-medium"
+                  >
+                    <span>对局集</span>
+                    <span class="max-w-[160px] truncate">{sessionLabel}</span>
+                  </span>
+                ) : (
+                  <a
+                    href={sessionHref}
+                    data-tst="ref-link-session"
+                    class="inline-flex items-center gap-1 rounded px-2 py-0.5 bg-paper-elevation3 border border-white/10 text-primary-main hover:border-primary-main/60 font-medium"
+                    mix={on('click', (e) => {
+                      if (handle.props.onOpenSession) {
+                        e.preventDefault()
+                        closeTopLayerDialog(dialogEl)
+                        handle.props.onOpenSession(hand.sessionId, hand.id, clampedTurnIdx)
+                      }
+                    })}
+                  >
+                    <span>对局集</span>
+                    <span class="max-w-[160px] truncate">{sessionLabel}</span>
+                  </a>
+                )}
                 <span class="text-text-secondary" aria-hidden="true">›</span>
-                <a
-                  href={handsHref}
-                  data-tst="ref-link-hand"
-                  class="inline-flex items-center gap-1 rounded px-2 py-0.5 bg-paper-elevation3 border border-white/10 text-text-primary hover:border-primary-main/60 font-medium"
-                  mix={on('click', (e) => {
-                    if (handle.props.onOpenHandInList) {
-                      e.preventDefault()
-                      closeTopLayerDialog(dialogEl)
-                      handle.props.onOpenHandInList(hand, clampedTurnIdx)
-                    }
-                  })}
-                >
-                  <span>对局</span>
-                  <span>{hand.holeCards} · {hand.heroPos}</span>
-                </a>
+                {handle.props.contextView === 'hands' ? (
+                  <span
+                    data-tst="ref-link-hand"
+                    class="inline-flex items-center gap-1 rounded px-2 py-0.5 bg-paper-elevation3 border border-white/10 text-text-secondary font-medium"
+                  >
+                    <span>对局</span>
+                    <span>{hand.holeCards} · {hand.heroPos}</span>
+                  </span>
+                ) : (
+                  <a
+                    href={handsHref}
+                    data-tst="ref-link-hand"
+                    class="inline-flex items-center gap-1 rounded px-2 py-0.5 bg-paper-elevation3 border border-white/10 text-text-primary hover:border-primary-main/60 font-medium"
+                    mix={on('click', (e) => {
+                      if (handle.props.onOpenHandInList) {
+                        e.preventDefault()
+                        closeTopLayerDialog(dialogEl)
+                        handle.props.onOpenHandInList(hand, clampedTurnIdx)
+                      }
+                    })}
+                  >
+                    <span>对局</span>
+                    <span>{hand.holeCards} · {hand.heroPos}</span>
+                  </a>
+                )}
                 {activeTurn ? (
                   <>
                     <span class="text-text-secondary" aria-hidden="true">›</span>
@@ -325,53 +346,13 @@ export function PracticeHandDetailDialog(handle: Handle<{
                           ) : null}
                         </div>
                       </div>
-                      <div class="flex items-center justify-between flex-wrap gap-2 pt-1.5 border-t border-white/10 text-[11px]">
-                        <div class="flex items-center gap-2 flex-wrap text-text-secondary">
-                          <span>引用：</span>
-                          <a
-                            href={sessionHref}
-                            data-tst="turn-ref-session"
-                            class="text-primary-main hover:underline"
-                            mix={on('click', (e) => {
-                              if (handle.props.onOpenSession) {
-                                e.preventDefault()
-                                closeTopLayerDialog(dialogEl)
-                                handle.props.onOpenSession(hand.sessionId, hand.id, activeTurn.index)
-                              }
-                            })}
-                          >
-                            所属对局集 ({sessionLabel})
-                          </a>
-                          <span>·</span>
-                          <a
-                            href={handsHref}
-                            data-tst="turn-ref-hand"
-                            class="text-primary-main hover:underline"
-                            mix={on('click', (e) => {
-                              if (handle.props.onOpenHandInList) {
-                                e.preventDefault()
-                                closeTopLayerDialog(dialogEl)
-                                handle.props.onOpenHandInList(hand, activeTurn.index)
-                              }
-                            })}
-                          >
-                            所属对局 ({hand.holeCards} · {hand.heroPos})
-                          </a>
-                        </div>
-                        <a
-                          href={hand.spotUrl || '/solutions?strategy_view=strategy'}
-                          class="text-primary-main hover:underline font-medium"
-                        >
-                          在 Study 复盘此 Turn →
-                        </a>
-                      </div>
                     </div>
                   ) : null}
                 </>
               )}
             </div>
 
-            {/* Footer: Prev/Next Hand + Close + Study */}
+            {/* Footer: Prev/Next Hand + Study */}
             <div class="flex items-center justify-between flex-wrap gap-2 pt-2 border-t border-white/10">
               <div class="flex items-center gap-1.5">
                 {handle.props.onPrevHand ? (
@@ -396,13 +377,6 @@ export function PracticeHandDetailDialog(handle: Handle<{
                 ) : null}
               </div>
               <div class="flex items-center gap-2">
-                <button
-                  type="button"
-                  class="rw-btn rw-btn-md rw-btn-outline"
-                  mix={on('click', () => closeTopLayerDialog(dialogEl))}
-                >
-                  关闭
-                </button>
                 <a
                   href={hand.spotUrl || '/solutions?strategy_view=strategy'}
                   class="rw-btn rw-btn-md rw-btn-primary"

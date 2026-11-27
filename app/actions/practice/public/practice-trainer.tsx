@@ -1143,7 +1143,6 @@ export function PracticeTrainerView(handle: Handle<{
               void handle.update()
             }
           }}
-          onOpenSettings={() => settingsDialog?.showModal()}
         />
 
         {/* CENTER RIVERBENCH */}
@@ -1185,8 +1184,6 @@ export function PracticeTrainerView(handle: Handle<{
                     if (settings.rngMode === 'off') {
                       settings = { ...settings, rngMode: 'large' }
                       if (activeTbl) activeTbl.rngRoll = rollRngDice()
-                    } else if (trainerLive && activeTbl) {
-                      activeTbl.rngRoll = rollRngDice()
                     } else {
                       settings = { ...settings, rngMode: 'off' }
                     }
@@ -1212,6 +1209,7 @@ export function PracticeTrainerView(handle: Handle<{
 
               <button
                 type="button"
+                data-tst="btn_trainer_settings"
                 class="rw-btn rw-btn-sm rw-btn-outline"
                 mix={on('click', () => settingsDialog?.showModal())}
               >
@@ -1365,42 +1363,14 @@ export function PracticeTrainerView(handle: Handle<{
                   {/* Table Action Strip / Idle Setup Strip */}
                   {!trainerLive ? (
                     <div class="rw-surface-2 p-3 flex items-center justify-between flex-wrap gap-2 mt-2">
-                      <div class="flex items-center gap-2 flex-wrap">
-                        <select
-                          aria-label="快速选择翻前行动"
-                          value={settings.preflopAction}
-                          class="rounded border border-white/15 bg-paper-elevation4 px-2.5 py-1.5 text-[12px]"
-                          mix={on('change', (e) => {
-                            settings = { ...settings, preflopAction: e.currentTarget.value as TrainerSettings['preflopAction'] }
-                            void handle.update()
-                          })}
-                        >
-                          {PREFLOP_ACTION_OPTIONS.map((o) => (
-                            <option key={o.value} value={o.value}>{o.label}</option>
-                          ))}
-                        </select>
-
-                        <div class="rw-toggle-group">
-                          {(
-                            [
-                              ['preflop', '翻前'],
-                              ['flop', '翻牌'],
-                            ] as const
-                          ).map(([val, label]) => (
-                            <button
-                              key={val}
-                              type="button"
-                              class="rw-toggle-btn"
-                              aria-pressed={settings.startSpot === val}
-                              mix={on('click', () => {
-                                settings = { ...settings, startSpot: val }
-                                void handle.update()
-                              })}
-                            >
-                              {label}
-                            </button>
-                          ))}
-                        </div>
+                      <div class="flex items-center gap-2 flex-wrap text-[12px] text-text-secondary">
+                        <span class="rounded bg-paper-elevation4 border border-white/10 px-2 py-1 text-text-primary font-medium">
+                          {PREFLOP_ACTION_OPTIONS.find((o) => o.value === settings.preflopAction)?.label ?? settings.preflopAction}
+                        </span>
+                        <span class="rounded bg-paper-elevation4 border border-white/10 px-2 py-1 text-text-primary font-medium">
+                          {settings.startSpot === 'preflop' ? '翻前开始' : '翻牌开始'}
+                        </span>
+                        <span class="text-[11px]">（在右上角「所有设置」或左侧预设切换场景）</span>
                       </div>
 
                       <button

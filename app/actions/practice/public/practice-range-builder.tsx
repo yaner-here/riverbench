@@ -676,20 +676,9 @@ export function PracticeRangeBuilderView(handle: Handle<{
                 ))}
               </div>
 
-              {/* Weight Slider + Preset Buttons */}
-              <div class="flex flex-col gap-1.5 pt-1">
-                <input
-                  type="range"
-                  aria-label="画笔频率权重"
-                  min="0"
-                  max="100"
-                  step="25"
-                  value={String(weightPct)}
-                  mix={on('input', (e) => {
-                    weightPct = Number(e.currentTarget.value)
-                    void handle.update()
-                  })}
-                />
+              {/* Weight Preset Buttons */}
+              <div class="flex flex-col gap-1.5 pt-1" role="group" aria-label="画笔频率权重">
+                <span class="text-[11px] text-text-secondary">画笔权重</span>
                 <div class="flex justify-between gap-1">
                   {[0, 25, 50, 75, 100].map((w) => (
                     <button

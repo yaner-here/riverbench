@@ -30,7 +30,6 @@ export function PracticeDrillsSidebar(handle: Handle<{
   onStartDrill?: (drill: PracticeDrillItem) => void
   onDrillUpdated?: (drill: PracticeDrillItem) => void
   onDrillDeleted?: (id: string) => void
-  onOpenSettings?: () => void
 }>) {
   let drills: PracticeDrillItem[] = []
   let loadedGameModes: GtoGameModeItem[] = []
@@ -651,15 +650,9 @@ export function PracticeDrillsSidebar(handle: Handle<{
               >
                 {/* Row 1: Name + Star */}
                 <div class="flex items-start justify-between gap-1.5">
-                  <button
-                    type="button"
-                    class="text-left text-[12px] font-semibold text-text-primary hover:text-primary-main leading-snug flex-1 min-w-0 break-words"
-                    mix={on('click', () => {
-                      handle.props.onStartDrill?.(d)
-                    })}
-                  >
+                  <strong class="text-left text-[12px] font-semibold text-text-primary leading-snug flex-1 min-w-0 break-words">
                     {d.name}
-                  </button>
+                  </strong>
                   <button
                     type="button"
                     aria-label={d.starred ? `取消收藏 ${d.name}` : `收藏 ${d.name}`}
@@ -745,18 +738,6 @@ export function PracticeDrillsSidebar(handle: Handle<{
               </div>
             ))
           )}
-        </div>
-
-        {/* Bottom Pinned Action */}
-        <div class="pt-2 border-t border-white/10 flex flex-col gap-2 mt-auto shrink-0">
-          <button
-            type="button"
-            data-tst="btn_trainer_settings"
-            class="rw-btn rw-btn-md rw-btn-outline w-full"
-            mix={on('click', () => handle.props.onOpenSettings?.())}
-          >
-            所有设置 (All Settings)
-          </button>
         </div>
 
         {/* Create / Edit Drill Modal */}
