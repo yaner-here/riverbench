@@ -8,6 +8,7 @@ import {
   getGtoWasmSync,
   jsCardToNative,
   preloadGtoWasm,
+  rankHandWasm,
   readLastWasmError,
   type CompactSolveOutput,
   type GtoWasmExports,
@@ -170,6 +171,14 @@ export function classifyOmahaBucket(holeJsCards: readonly number[]): string {
   if (top4Span <= 5) return `Connected Rundown (${suitTag})`
   if (hasAce && suitedAce) return `Suited Ax (${suitTag})`
   return `Speculative (${suitTag})`
+}
+
+const omahaRiverCategories = ['高牌', '一对', '两对', '三条', '顺子', '同花', '葫芦', '四条', '同花顺']
+
+function classifyOmahaRiver(holes: number[], board: number[], variant: 'plo4' | 'plo5') {
+  // The native rank is the category followed by five base-15 tiebreaker ranks.
+  const category = Math.floor(rankHandWasm(variant, holes, board) / 15 ** 5)
+  return { made: omahaRiverCategories[category] ?? '高牌', draw: '无听牌' }
 }
 
 function classifyComboOnBoard(holeCards: readonly number[], boardCards: number[]): { made: string; draw: string } {
@@ -361,7 +370,11 @@ function parseOmahaBrowserRange(
   return [...byKey.values()]
 }
 
-function capRangeStratified(range: ComboEntry[], maxN: number): ComboEntry[] {
+function capRangeStratified(
+  range: ComboEntry[],
+  maxN: number,
+  locks?: ReadonlyMap<string, Record<string, number>>,
+): ComboEntry[] {
   if (range.length <= maxN) {
     return range.map((c) => ({ ...c, scale: 1 }))
   }
@@ -376,16 +389,24 @@ function capRangeStratified(range: ComboEntry[], maxN: number): ComboEntry[] {
   }
 
   const classes = [...byClass.values()]
+  for (const group of classes) {
+    group.sort((a, b) => Number(locks?.has(b.combo) ?? false) - Number(locks?.has(a.combo) ?? false))
+  }
   if (classes.length >= maxN) {
-    const step = classes.length / maxN
-    const picked: ComboEntry[] = []
-    for (let i = 0; i < maxN; i++) {
-      const grp = classes[Math.floor(i * step)]!
-      const sumW = grp.reduce((s, x) => s + x.w, 0)
-      const rep = grp[0]!
-      picked.push({ ...rep, scale: rep.w > 0 ? sumW / rep.w : 1 })
+    const isLocked = (group: ComboEntry[]) => locks?.has(group[0]!.cls) || locks?.has(group[0]!.combo)
+    const lockedClasses = classes.filter(isLocked)
+    const otherClasses = classes.filter((group) => !isLocked(group))
+    const remaining = maxN - lockedClasses.length
+    if (remaining < 0) throw new Error('节点锁超过当前求解范围预算。请减少锁定手牌或缩小范围。')
+    const selected = [...lockedClasses]
+    for (let i = 0; i < remaining; i++) {
+      selected.push(otherClasses[Math.floor((i * otherClasses.length) / remaining)]!)
     }
-    return picked
+    return selected.map((group) => {
+      const totalWeight = group.reduce((sum, entry) => sum + entry.w, 0)
+      const representative = group[0]!
+      return { ...representative, scale: totalWeight / representative.w }
+    })
   }
 
   const out: ComboEntry[] = []
@@ -814,10 +835,25 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     req.precisionMode === 'exact' &&
     (boardCards.length === 4 || boardCards.length === 5) &&
     numOpponents <= 1
+  const exactTurn = useCompactExact && boardCards.length === 4
+  // The turn tree expands every legal river for each retained private pair.
+  const openingSizes = uniqueActions.filter((action) => (action.sizeBb ?? 0) > 0).length
+  const turnPairBudget = Math.max(1, Math.floor(192 / Math.max(1, openingSizes)))
+  const balancedTurnCap = Math.floor(Math.sqrt(turnPairBudget))
+  const heroCap = holeCount === 2 ? 112 : 56
+  const villainCap = holeCount === 2 ? 68 : 44
+  const maxHeroCap = exactTurn
+    ? Math.min(heroCap, Math.floor(turnPairBudget / Math.max(1, Math.min(oppRange.length, balancedTurnCap))))
+    : heroCap
+  const maxVilCap = exactTurn
+    ? Math.min(villainCap, Math.floor(turnPairBudget / Math.max(1, Math.min(heroRange.length, balancedTurnCap))))
+    : villainCap
 
-  const maxHeroCap = useCompactExact && boardCards.length === 4 ? 64 : holeCount === 2 ? 112 : 56
-  const maxVilCap = useCompactExact && boardCards.length === 4 ? 48 : holeCount === 2 ? 68 : 44
-  const H = capRangeStratified(heroRange, maxHeroCap)
+  const lockMap = new Map<string, Record<string, number>>()
+  for (const lock of req.locks ?? []) {
+    lockMap.set(lock.hand.trim(), lock.probs)
+  }
+  const H = capRangeStratified(heroRange, maxHeroCap, lockMap)
   const V = capRangeStratified(oppRange, maxVilCap)
 
   const aaList: number[] = []
@@ -840,6 +876,9 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
       wTotal += w
     }
   }
+  if (useCompactExact && aaList.length === 0) {
+    throw new Error('双方范围没有可同时发出的底牌。请调整范围。')
+  }
   if (aaList.length === 0) {
     for (let i = 0; i < H.length; i++) {
       for (let j = 0; j < V.length; j++) {
@@ -859,11 +898,6 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   const ww = new Float64Array(M)
   if (wTotal > 0) {
     for (let m = 0; m < M; m++) ww[m] = wwList[m]! / wTotal
-  }
-
-  const lockMap = new Map<string, Record<string, number>>()
-  for (const l of req.locks ?? []) {
-    lockMap.set(l.hand.trim(), l.probs)
   }
 
   const remainingDeck = Array.from({ length: 52 }, (_, i) => i).filter((c) => !boardCards.includes(c))
@@ -894,7 +928,8 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     }
   }
 
-  const iterations = Math.min(Math.max(40, req.iterations ?? 240), 1200)
+  const turnIterationLimit = Math.min(160, Math.max(40, Math.floor(12_000 / Math.max(1, M * openingSizes))))
+  const iterations = Math.min(Math.max(40, req.iterations ?? 240), exactTurn ? turnIterationLimit : 1200)
   const K = uniqueActions.length
   const lockedMask = new Uint8Array(H.length)
   const lockedProbsFlat = new Float64Array(H.length * K)
@@ -968,6 +1003,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
 
 function buildCompactModelFromContext(ctx: PreparedWasmContext): {
   modelText: string
+  rootHistory: string
   scale: number
   heroSeat: 0 | 1
   heroPriorChips: number
@@ -1050,6 +1086,8 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
     }
   }
 
+  // Native public histories start with the ordered cards at the root.
+  const rootHistory = ctx.boardCards.map((card) => `/${jsCardToNative(card)}`).join('')
   const lockLines: string[] = []
   const expectedActionCount = 1 + aggTargetsChips.length + (fChips > 0 ? 1 : 0)
   if (expectedActionCount === ctx.K) {
@@ -1057,12 +1095,12 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
       if (!ctx.lockedMask[h]) continue
       const probs: number[] = []
       for (let k = 0; k < ctx.K; k++) probs.push(ctx.lockedProbsFlat[h * ctx.K + k]!)
-      lockLines.push(`lock ${heroSeat} ${nativeIdentity(ctx.H[h]!.holes)} - ${ctx.K} ${probs.join(' ')}`)
+      lockLines.push(`lock ${heroSeat} ${nativeIdentity(ctx.H[h]!.holes)} ${rootHistory} ${ctx.K} ${probs.join(' ')}`)
     }
   }
 
   const boardTokens = ctx.boardCards.map(cardText).join(' ')
-  const iters = ctx.boardCards.length === 4 ? Math.min(ctx.iterations, 160) : ctx.iterations
+  const iters = ctx.iterations
   const lines: string[] = [
     'river-gto-v2',
     `mode custom 0 ${S}`,
@@ -1093,6 +1131,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
 
   return {
     modelText: lines.join('\n'),
+    rootHistory,
     scale: S,
     heroSeat,
     heroPriorChips: halfPotChips,
@@ -1106,9 +1145,9 @@ function assembleFromCompactOutput(
   out: CompactSolveOutput,
   meta: ReturnType<typeof buildCompactModelFromContext>,
 ): BrowserSolveResult {
-  const { scale, heroSeat, heroPriorChips, nativeIdToHeroIdx, nativeIdToVilIdx } = meta
+  const { rootHistory, scale, heroSeat, heroPriorChips, nativeIdToHeroIdx, nativeIdToVilIdx } = meta
   const vilSeat = heroSeat === 0 ? 1 : 0
-  const rootRows = out.strategy.filter((r) => r.player === heroSeat && r.information_set.endsWith('|'))
+  const rootRows = out.strategy.filter((r) => r.player === heroSeat && r.information_set.endsWith(`|${rootHistory}`))
 
   // Align actions with CompactSolver's actual legal root edges so action codes & probs match 1:1
   const templateRow = rootRows[0]
@@ -1174,7 +1213,7 @@ function assembleFromCompactOutput(
   }
 
   if (firstAggNativeLabel) {
-    const respSuffix = `|/${heroSeat}=${firstAggNativeLabel}`
+    const respSuffix = `|${rootHistory}/${heroSeat}=${firstAggNativeLabel}`
     for (const row of out.strategy) {
       if (row.player !== vilSeat || !row.information_set.endsWith(respSuffix)) continue
       const bar = row.information_set.indexOf('|')
@@ -1461,7 +1500,9 @@ function assembleBrowserSolveResult(
     }
 
     const isLocked = lockedMask[h] === 1
-    const cls = classifyComboOnBoard(entry.holes, boardCards)
+    const cls = variant !== 'nlhe' && boardCards.length === 5
+      ? classifyOmahaRiver(entry.holes, boardCards, variant)
+      : classifyComboOnBoard(entry.holes, boardCards)
     const eq = heroEqVsVillain[h]!
     const eqShareBb = displayPot * eq
     const eqr = eqShareBb > 0.05 ? Number(Math.max(0, comboEv / eqShareBb).toFixed(2)) : 0
@@ -1743,7 +1784,7 @@ export function solveCustomSpotInBrowser(
       COMPACT_FLAG_INITIAL_STREET_ONLY
     const sess = createCompactWasmSession(built.modelText, flags, wasm)
     try {
-      const total = ctx.boardCards.length === 4 ? Math.min(ctx.iterations, 160) : ctx.iterations
+      const total = ctx.iterations
       let done = 0
       while (done < total) {
         done = sess.step(25)
@@ -1799,7 +1840,7 @@ export async function solveCustomSpotAsync(
       COMPACT_FLAG_INITIAL_STREET_ONLY
     const sess = createCompactWasmSession(built.modelText, flags, wasm)
     try {
-      const total = ctx.boardCards.length === 4 ? Math.min(ctx.iterations, 160) : ctx.iterations
+      const total = ctx.iterations
       emitProgress(10)
       await yieldToEventLoop()
       throwIfAborted(signal)
@@ -1808,7 +1849,7 @@ export async function solveCustomSpotAsync(
       let done = 0
       while (done < total) {
         throwIfAborted(signal)
-        done = sess.step(15)
+        done = sess.step(ctx.boardCards.length === 4 ? 2 : 15)
         emitProgress(10 + (done / total) * 88)
         if (done < total && (nowMs() - sliceStart >= 8 || done % 30 === 0)) {
           await yieldToEventLoop()

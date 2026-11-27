@@ -26,6 +26,36 @@ describe('Phase 3: WASM PLO4/PLO5 and exact Turn+River modes', () => {
     }
   })
 
+  test('exact Omaha river solves honor concrete hand weights, two-hole-card ranking, and node locks', () => {
+    for (const variant of ['plo4', 'plo5'] as const) {
+      const hero = variant === 'plo4' ? 'AhAd4c3h' : 'AhAd4c3h2d'
+      const villain = variant === 'plo4' ? '9s8s6h5h' : '9s8s6h5h2c'
+      const result = solveCustomSpotInBrowser({
+        board: 'As Ks Qs Js Ts',
+        pot: 10,
+        stack: 40,
+        variant,
+        oopRange: `${hero}:0.4`,
+        ipRange: villain,
+        betSizes: [50, 100],
+        iterations: 60,
+        precisionMode: 'exact',
+        actor: 'OOP',
+        locks: [{ hand: hero, probs: { X: 1 } }],
+      })
+      expect(result.solverBackend).toBe('wasm_compact_dcfr')
+      expect(result.combos).toHaveLength(1)
+      expect(result.combos[0]).toMatchObject({
+        combo: hero,
+        weight: 0.4,
+        handCategory: '三条',
+        locked: true,
+        probs: { X: 1 },
+      })
+      expect(result.actions.every((action) => (action.sizeBb ?? 0) <= 10)).toBe(true)
+    }
+  })
+
   test('exact precision mode runs compact DCFR on turn and river boards', () => {
     for (const board of ['As Kd 7c 4h', 'As Kd 7c 4h 2s']) {
       const res = solveCustomSpotInBrowser({
