@@ -64,6 +64,7 @@ import {
   pickRandomFlopBoard,
   pickRandomNextBoardCard,
   simulateHandProgression,
+  type ComboItem,
   type CustomSolveDraft,
   type FlopReportItem,
   type GameModeItem,
@@ -74,6 +75,20 @@ import {
   type SpotSolutionModel,
   type StudyTab,
 } from './study-types.ts'
+
+// The fixed options cover the live solver and packed GTO library classifications.
+const MADE_FILTER_CATEGORIES = [
+  '起手牌', '口袋对子', 'suited', 'offsuit', '同花 Ax', '同花连张/高牌', '非同花高张', '弱非同花杂牌',
+  '高牌', '底对', '底对/弱对', '中/底对', '中对', '第二大对子', '顶对', '超对',
+  '两对', '三条', '明三条', '暗三条', '顺子', '同花', '葫芦/四条',
+]
+const DRAW_FILTER_CATEGORIES = ['翻前', 'high_card', 'connected', '同花潜力', '两张高牌', '卡顺+高牌', '双头顺听牌', '同花听牌']
+const FILTER_CATEGORY_LABELS = new Map([
+  ['suited', '同花起手牌'],
+  ['offsuit', '非同花起手牌'],
+  ['high_card', '翻前高张'],
+  ['connected', '其他起手牌'],
+])
 
 function formatStrategySource(spot: SpotSolutionModel): string {
   switch (spot.gtoLibrarySource) {
@@ -1995,34 +2010,47 @@ export const StudyPage = clientEntry(
           )
         : []
 
-      const filteredCombos = spot.combos.filter((c) => {
-        if (showExactCombos && c.hand !== selectedHand) return false
-        if (filterMadeCat !== 'all' && c.handCategory !== filterMadeCat) return false
-        if (filterDrawCat !== 'all' && c.drawCategory !== filterDrawCat) return false
-        if (filterSuit !== 'all' && !c.combo.includes(filterSuit)) return false
-        return true
-      })
+      const madeCategory = (combo: ComboItem) => combo.handCategory === 'pocket_pair' ? '口袋对子' : combo.handCategory
+      const drawCategory = (combo: ComboItem) => combo.drawCategory === '起手牌' ? '翻前' : combo.drawCategory
+      const matchesMade = (combo: ComboItem) => filterMadeCat === 'all' || madeCategory(combo) === filterMadeCat
+      const matchesDraw = (combo: ComboItem) => filterDrawCat === 'all' || drawCategory(combo) === filterDrawCat
+      const matchesSuit = (combo: ComboItem) => filterSuit === 'all' || combo.combo.includes(filterSuit)
+
+      if (cachedComboCatsSpot !== spot) {
+        cachedUniqueMadeCats = [...new Set([...MADE_FILTER_CATEGORIES, ...spot.combos.map(madeCategory).filter(Boolean)])]
+        cachedUniqueDrawCats = [...new Set([
+          ...DRAW_FILTER_CATEGORIES,
+          ...spot.combos.map(drawCategory).filter((category) => category && category !== '无听牌'),
+        ])]
+        cachedComboCatsSpot = spot
+        if (filterMadeCat !== 'all' && !spot.combos.some(matchesMade)) filterMadeCat = 'all'
+        if (filterDrawCat !== 'all' && !spot.combos.some((combo) => matchesMade(combo) && matchesDraw(combo))) filterDrawCat = 'all'
+        if (filterSuit !== 'all' && !spot.combos.some((combo) => matchesMade(combo) && matchesDraw(combo) && matchesSuit(combo))) filterSuit = 'all'
+      }
+
+      const availableMadeCats = new Set<string>()
+      const availableDrawCats = new Set<string>()
+      const availableSuits = new Set<string>()
+      const filteredCombos: ComboItem[] = []
+      for (const combo of spot.combos) {
+        const made = matchesMade(combo)
+        const draw = matchesDraw(combo)
+        const suit = matchesSuit(combo)
+        if (draw && suit) availableMadeCats.add(madeCategory(combo))
+        if (made && suit) availableDrawCats.add(drawCategory(combo))
+        if (made && draw) {
+          for (const key of SUITS) {
+            if (combo.combo.includes(key)) availableSuits.add(key)
+          }
+        }
+        if (made && draw && suit && (!showExactCombos || combo.hand === selectedHand)) filteredCombos.push(combo)
+      }
 
       const cellMatchesFilters = (hand: string): boolean => {
         if (matrixSearch.trim() && !hand.toLowerCase().includes(matrixSearch.trim().toLowerCase())) return false
         if (filterMadeCat === 'all' && filterDrawCat === 'all' && filterSuit === 'all') return true
-        const matching = spot.combos.some(
-          (c) =>
-            c.hand === hand &&
-            (filterMadeCat === 'all' || c.handCategory === filterMadeCat) &&
-            (filterDrawCat === 'all' || c.drawCategory === filterDrawCat) &&
-            (filterSuit === 'all' || c.combo.includes(filterSuit)),
-        )
-        return matching
+        return spot.combos.some((combo) => combo.hand === hand && matchesMade(combo) && matchesDraw(combo) && matchesSuit(combo))
       }
-
-      if (cachedComboCatsSpot !== spot) {
-        cachedUniqueMadeCats = Array.from(new Set(spot.combos.map((c) => c.handCategory))).filter(Boolean)
-        cachedUniqueDrawCats = Array.from(new Set(spot.combos.map((c) => c.drawCategory))).filter((d) => d && d !== '无听牌')
-        cachedComboCatsSpot = spot
-      }
-      const uniqueMadeCats = cachedUniqueMadeCats
-      const uniqueDrawCats = cachedUniqueDrawCats
 
       const practiceHref = buildPracticeTrainerHref({
         gametype,
@@ -3225,7 +3253,7 @@ export const StudyPage = clientEntry(
                         )
                       })}
                     </div>
-                    <div class="flex flex-col gap-2 text-[12px]" data-tst="study-section-filters">
+                    <div class="rw-study-hand-filters flex flex-col gap-2 text-[12px]" data-tst="study-section-filters">
                       <div class="text-[11px] font-semibold text-text-primary">手牌筛选</div>
                       <div>
                         <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
@@ -3233,7 +3261,7 @@ export const StudyPage = clientEntry(
                           <button
                             type="button"
                             class="rw-filter-pill h-6 px-2 text-[11px]"
-                            style={filterMadeCat === 'all' ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                            aria-pressed={filterMadeCat === 'all'}
                             mix={on('click', () => {
                               filterMadeCat = 'all'
                               void handle.update()
@@ -3241,43 +3269,43 @@ export const StudyPage = clientEntry(
                           >
                             全部
                           </button>
-                          {uniqueMadeCats.map((cat) => (
+                          {cachedUniqueMadeCats.map((cat) => (
                             <button
                               key={cat}
                               type="button"
                               class="rw-filter-pill h-6 px-2 text-[11px]"
-                              style={filterMadeCat === cat ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                              disabled={!availableMadeCats.has(cat)}
+                              aria-pressed={filterMadeCat === cat}
                               mix={on('click', () => {
                                 filterMadeCat = filterMadeCat === cat ? 'all' : cat
                                 void handle.update()
                               })}
                             >
-                              {cat}
+                              {FILTER_CATEGORY_LABELS.get(cat) ?? cat}
                             </button>
                           ))}
                         </div>
                       </div>
-                      {uniqueDrawCats.length > 0 ? (
-                        <div>
-                          <div class="text-[11px] text-text-secondary mb-1">听牌类别筛选</div>
-                          <div class="flex flex-wrap gap-1">
-                            {uniqueDrawCats.map((d) => (
-                              <button
-                                key={d}
-                                type="button"
-                                class="rw-filter-pill h-6 px-2 text-[11px]"
-                                style={filterDrawCat === d ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                                mix={on('click', () => {
-                                  filterDrawCat = filterDrawCat === d ? 'all' : d
-                                  void handle.update()
-                                })}
-                              >
-                                {d}
-                              </button>
-                            ))}
-                          </div>
+                      <div>
+                        <div class="text-[11px] text-text-secondary mb-1">听牌类别筛选</div>
+                        <div class="flex flex-wrap gap-1">
+                          {cachedUniqueDrawCats.map((d) => (
+                            <button
+                              key={d}
+                              type="button"
+                              class="rw-filter-pill h-6 px-2 text-[11px]"
+                              disabled={!availableDrawCats.has(d)}
+                              aria-pressed={filterDrawCat === d}
+                              mix={on('click', () => {
+                                filterDrawCat = filterDrawCat === d ? 'all' : d
+                                void handle.update()
+                              })}
+                            >
+                              {FILTER_CATEGORY_LABELS.get(d) ?? d}
+                            </button>
+                          ))}
                         </div>
-                      ) : null}
+                      </div>
                       <div>
                         <div class="text-[11px] text-text-secondary mb-1">花色阻断筛选</div>
                         <div class="flex flex-wrap gap-1">
@@ -3294,7 +3322,8 @@ export const StudyPage = clientEntry(
                               key={s}
                               type="button"
                               class="rw-filter-pill h-6 px-2 text-[11px]"
-                              style={filterSuit === s ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                              disabled={s !== 'all' && !availableSuits.has(s)}
+                              aria-pressed={filterSuit === s}
                               mix={on('click', () => {
                                 filterSuit = s
                                 void handle.update()

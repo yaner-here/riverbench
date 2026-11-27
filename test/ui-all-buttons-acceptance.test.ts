@@ -940,6 +940,46 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 30_000)
 
+  test('Study keeps unavailable hand filters visible and disabled across streets', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping Study hand filter check.')
+      return
+    }
+    await browser.navigate(`${ctx.baseUrl}/study/study`)
+    const readFilters = () => browser.eval<Record<string, { disabled: boolean; pressed: boolean; opacity: number }>>(`(() => {
+      const buttons = document.querySelectorAll('[data-tst="study-section-filters"] .rw-filter-pill');
+      return Object.fromEntries([...buttons].map((button) => [button.textContent.trim(), {
+        disabled: button.disabled,
+        pressed: button.getAttribute('aria-pressed') === 'true',
+        opacity: Number(getComputedStyle(button).opacity),
+      }]));
+    })()`)
+    const flop = await readFilters()
+    expect(flop['起手牌'].disabled).toBe(true)
+    expect(flop['起手牌'].opacity).toBeLessThan(1)
+    expect(flop['三条'].disabled).toBe(false)
+    expect(flop['同花听牌'].disabled).toBe(false)
+    const clickFilter = (label: string) => browser.eval(`[...document.querySelectorAll('[data-tst="study-section-filters"] button')].find((button) => button.textContent.trim() === ${JSON.stringify(label)}).click()`)
+    await clickFilter('起手牌')
+    expect((await readFilters())['起手牌'].pressed).toBe(false)
+    await clickFilter('三条')
+    expect((await readFilters())['三条'].pressed).toBe(true)
+
+    await browser.clickSelector('.rw-action-rail .rw-rail-street:first-child [data-picked="true"]')
+    const deadline = Date.now() + 5_000
+    let preflop = await readFilters()
+    while (preflop['起手牌'].disabled && Date.now() < deadline) {
+      await sleep(40)
+      preflop = await readFilters()
+    }
+    expect(Object.keys(preflop)).toEqual(Object.keys(flop))
+    expect(preflop['起手牌'].disabled).toBe(false)
+    expect(preflop['三条']).toMatchObject({ disabled: true, pressed: false })
+    expect(preflop['同花听牌'].disabled).toBe(true)
+    expect(preflop['♠ 黑桃'].disabled).toBe(false)
+  }, 20_000)
+
   test('Study runs exact Hold’em turns and custom Omaha rivers in the browser', async () => {
     const browser = cdp
     if (!browser) {

@@ -863,10 +863,15 @@
   color: var(--palette-text-primary);
 }
 
-.rw-filter-pill:hover,
+.rw-filter-pill:hover:not(:disabled),
 .rw-filter-pill[aria-expanded='true'] {
   background: var(--palette-paper-elevation5);
   border-color: var(--palette-primary-main);
+}
+
+.rw-study-hand-filters .rw-filter-pill[aria-pressed='true'] {
+  border-color: var(--palette-primary-main);
+  color: var(--palette-primary-main);
 }
 
 .rw-data-table-wrap {
