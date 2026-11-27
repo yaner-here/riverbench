@@ -3077,7 +3077,7 @@ export const StudyPage = clientEntry(
                 </div>
               ) : (
                 /* STRATEGY / RANGES / CUSTOM AI 13x13 GTO MATRIX */
-                <div class="rw-matrix-wrap">
+                <div class="rw-matrix-wrap rw-study-matrix">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-1.5" data-tst="matrix-action-summary">
                       {currentStreetStatus.closed ? (
@@ -3170,154 +3170,69 @@ export const StudyPage = clientEntry(
                     </div>
                   </div>
 
-                  {/* 13x13 GTO Grid */}
-                  <div
-                    class="rw-matrix-13x13 rw-matrix-13x13--square"
-                    role="group"
-                    aria-label="169 手牌策略矩阵"
-                    mix={on('click', (e) => {
-                      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-hand]')
-                      const hand = btn?.dataset.hand
-                      if (!hand) return
-                      chosenHand = hand === chosenHand ? null : hand
-                      void handle.update()
-                    })}
-                  >
-                    {grid.map((hand) => {
-                      const cell = spot.matrix[hand]
-                      const reach = cell?.reach ?? 0
-                      const probs = cell?.probs ?? {}
-                      const matches = cellMatchesFilters(hand)
-                      const locked = Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
-                      const isRangeView = view === 'ranges'
-                      const bg = isRangeView || spot.actions.length === 0
-                        ? `linear-gradient(90deg, var(--clr-hero) ${(reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(reach * 100).toFixed(1)}%)`
-                        : reach <= 0.005
-                          ? 'var(--palette-paper-elevation3)'
-                          : highlightedAction
-                            ? `linear-gradient(90deg, ${colorByCode[highlightedAction.code] ?? 'var(--clr-R1)'} ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%)`
-                            : cachedGradients[hand] ?? buildMatrixGradient(probs, spot.actions)
+                  <div class="rw-study-matrix-body">
+                    {/* 13x13 GTO Grid */}
+                    <div
+                      class="rw-matrix-13x13 rw-matrix-13x13--square"
+                      role="group"
+                      aria-label="169 手牌策略矩阵"
+                      mix={on('click', (e) => {
+                        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-hand]')
+                        const hand = btn?.dataset.hand
+                        if (!hand) return
+                        chosenHand = hand === chosenHand ? null : hand
+                        void handle.update()
+                      })}
+                    >
+                      {grid.map((hand) => {
+                        const cell = spot.matrix[hand]
+                        const reach = cell?.reach ?? 0
+                        const probs = cell?.probs ?? {}
+                        const matches = cellMatchesFilters(hand)
+                        const locked = Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
+                        const isRangeView = view === 'ranges'
+                        const bg = isRangeView || spot.actions.length === 0
+                          ? `linear-gradient(90deg, var(--clr-hero) ${(reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(reach * 100).toFixed(1)}%)`
+                          : reach <= 0.005
+                            ? 'var(--palette-paper-elevation3)'
+                            : highlightedAction
+                              ? `linear-gradient(90deg, ${colorByCode[highlightedAction.code] ?? 'var(--clr-R1)'} ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%)`
+                              : cachedGradients[hand] ?? buildMatrixGradient(probs, spot.actions)
 
-                      const subMetric = isRangeView || spot.actions.length === 0
-                        ? `${(reach * 100).toFixed(0)}%`
-                        : matrixMetric === 'ev'
-                          ? `${cell ? cell.ev.toFixed(2) : '—'}`
-                          : matrixMetric === 'eq'
-                            ? `${cell ? (cell.eq * 100).toFixed(0) + '%' : '—'}`
-                            : matrixMetric === 'eqr'
-                              ? `${cell ? (cell.eqr * 100).toFixed(0) + '%' : '—'}`
-                              : cell
-                                ? cell.ev >= 0
-                                  ? `+${cell.ev.toFixed(1)}`
-                                  : cell.ev.toFixed(1)
-                                : '—'
+                        const subMetric = isRangeView || spot.actions.length === 0
+                          ? `${(reach * 100).toFixed(0)}%`
+                          : matrixMetric === 'ev'
+                            ? `${cell ? cell.ev.toFixed(2) : '—'}`
+                            : matrixMetric === 'eq'
+                              ? `${cell ? (cell.eq * 100).toFixed(0) + '%' : '—'}`
+                              : matrixMetric === 'eqr'
+                                ? `${cell ? (cell.eqr * 100).toFixed(0) + '%' : '—'}`
+                                : cell
+                                  ? cell.ev >= 0
+                                    ? `+${cell.ev.toFixed(1)}`
+                                    : cell.ev.toFixed(1)
+                                  : '—'
 
-                      return (
-                        <button
-                          key={hand}
-                          type="button"
-                          data-hand={hand}
-                          class="rw-matrix-cell"
-                          aria-pressed={chosenHand === hand}
-                          style={{
-                            background: bg,
-                            opacity: matches ? (reach <= 0.005 && !isRangeView ? 0.4 : 1) : 0.22,
-                          }}
-                        >
-                          <span>{locked ? `${hand} 🔒` : hand}</span>
-                          <small class="tabular-nums">{subMetric}</small>
-                        </button>
-                      )
-                    })}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Right Inspector Panel */}
-            <aside class="flex flex-col gap-2.5 min-w-0">
-              {/* Top Inspector: Live Poker Table */}
-              <div class="rw-surface p-3 flex flex-col gap-2.5" data-tst="study-poker-table-panel">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[12px] font-semibold text-text-primary">牌桌</span>
-                  <span class="text-[12px] text-text-secondary">
-                    {spot.actorPos} vs{' '}
-                    {handProg.street !== 'preflop' && handProg.currentActivePositions.length >= 3
-                      ? handProg.currentActivePositions.filter((p) => p !== spot.actorPos).join('/')
-                      : spot.villainPos}{' '}
-                    · {spot.potType}
-                  </span>
-                </div>
-
-                <StudyPokerTable
-                  potBb={spot.potBb}
-                  boardCards={boardCardsList}
-                  seats={tableSeats}
-                  transitionKey={`${spot.street}:${spot.preflopActions}:${spot.flopActions}:${spot.turnActions}:${spot.riverActions}:${spot.historySpot}`}
-                />
-              </div>
-
-              {/* Bottom Inspector */}
-              <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
-                <div class="rw-inspector-grid">
-                  {/* Left Column: Hands + Filters */}
-                  <div class="rw-inspector-col">
-                    {/* Section 1: Hands (Exact Combos) */}
-                    <div class="flex flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
-                      <div class="flex items-center justify-between gap-2 text-[11px]">
-                        <div class="flex items-center gap-1.5 min-w-0">
-                          <span class="font-semibold text-text-primary shrink-0">手牌</span>
-                          <span class="text-text-secondary truncate">
-                            {showExactCombos ? `${selectedHand} 精确组合` : '全范围前 30'}
-                          </span>
-                        </div>
-                        {selectedHand !== null ? (
-                          <div class="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              class="text-primary-main hover:underline"
-                              mix={on('click', () => {
-                                showOnlyChosenCombos = !showOnlyChosenCombos
-                                void handle.update()
-                              })}
-                            >
-                              {showOnlyChosenCombos ? '显示全部' : `仅看 ${selectedHand}`}
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div class="flex flex-col gap-1.5 max-h-[240px] overflow-y-auto">
-                        {(() => {
-                          const displayedCombos = filteredCombos.slice(0, 24)
-                          if (displayedCombos.length === 0) {
-                            return (
-                              <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
-                                没有符合筛选条件的组合
-                              </div>
-                            )
-                          }
-                          return displayedCombos.map((row) => (
-                            <div
-                              key={row.combo}
-                              class="rw-surface-2 px-2 py-1.5 grid grid-cols-[auto_minmax(32px,1fr)_auto_auto] gap-1.5 items-center text-[11px]"
-                            >
-                              <div class="flex items-center gap-0.5 shrink-0">
-                                <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
-                                <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
-                              </div>
-                              <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
-                              <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span>
-                              <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span>
-                            </div>
-                          ))
-                        })()}
-                      </div>
+                        return (
+                          <button
+                            key={hand}
+                            type="button"
+                            data-hand={hand}
+                            class="rw-matrix-cell"
+                            aria-pressed={chosenHand === hand}
+                            style={{
+                              background: bg,
+                              opacity: matches ? (reach <= 0.005 && !isRangeView ? 0.4 : 1) : 0.22,
+                            }}
+                          >
+                            <span>{locked ? `${hand} 🔒` : hand}</span>
+                            <small class="tabular-nums">{subMetric}</small>
+                          </button>
+                        )
+                      })}
                     </div>
-
-                    {/* Section 3: Filters */}
-                    <div class="flex flex-col gap-2 text-[12px] pt-3 border-t border-white/10" data-tst="study-section-filters">
-                      <div class="text-[11px] font-semibold text-text-primary">筛选器</div>
+                    <div class="flex flex-col gap-2 text-[12px]" data-tst="study-section-filters">
+                      <div class="text-[11px] font-semibold text-text-primary">手牌筛选</div>
                       <div>
                         <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
                         <div class="flex flex-wrap gap-1">
@@ -3397,6 +3312,92 @@ export const StudyPage = clientEntry(
                         </div>
                       </div>
                     </div>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* Right Inspector Panel */}
+            <aside class="flex flex-col gap-2.5 min-w-0">
+              {/* Top Inspector: Live Poker Table */}
+              <div class="rw-surface p-3 flex flex-col gap-2.5" data-tst="study-poker-table-panel">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[12px] font-semibold text-text-primary">牌桌</span>
+                  <span class="text-[12px] text-text-secondary">
+                    {spot.actorPos} vs{' '}
+                    {handProg.street !== 'preflop' && handProg.currentActivePositions.length >= 3
+                      ? handProg.currentActivePositions.filter((p) => p !== spot.actorPos).join('/')
+                      : spot.villainPos}{' '}
+                    · {spot.potType}
+                  </span>
+                </div>
+
+                <StudyPokerTable
+                  potBb={spot.potBb}
+                  boardCards={boardCardsList}
+                  seats={tableSeats}
+                  transitionKey={`${spot.street}:${spot.preflopActions}:${spot.flopActions}:${spot.turnActions}:${spot.riverActions}:${spot.historySpot}`}
+                />
+              </div>
+
+              {/* Bottom Inspector */}
+              <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
+                <div class="rw-inspector-grid">
+                  {/* Left Column: Hands */}
+                  <div class="rw-inspector-col">
+                    {/* Section 1: Hands (Exact Combos) */}
+                    <div class="flex flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
+                      <div class="flex items-center justify-between gap-2 text-[11px]">
+                        <div class="flex items-center gap-1.5 min-w-0">
+                          <span class="font-semibold text-text-primary shrink-0">手牌</span>
+                          <span class="text-text-secondary truncate">
+                            {showExactCombos ? `${selectedHand} 精确组合` : '全范围前 30'}
+                          </span>
+                        </div>
+                        {selectedHand !== null ? (
+                          <div class="flex items-center gap-2 shrink-0">
+                            <button
+                              type="button"
+                              class="text-primary-main hover:underline"
+                              mix={on('click', () => {
+                                showOnlyChosenCombos = !showOnlyChosenCombos
+                                void handle.update()
+                              })}
+                            >
+                              {showOnlyChosenCombos ? '显示全部' : `仅看 ${selectedHand}`}
+                            </button>
+                          </div>
+                        ) : null}
+                      </div>
+
+                      <div class="flex flex-col gap-1.5 max-h-[240px] overflow-y-auto">
+                        {(() => {
+                          const displayedCombos = filteredCombos.slice(0, 24)
+                          if (displayedCombos.length === 0) {
+                            return (
+                              <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
+                                没有符合筛选条件的组合
+                              </div>
+                            )
+                          }
+                          return displayedCombos.map((row) => (
+                            <div
+                              key={row.combo}
+                              class="rw-surface-2 px-2 py-1.5 grid grid-cols-[auto_minmax(32px,1fr)_auto_auto] gap-1.5 items-center text-[11px]"
+                            >
+                              <div class="flex items-center gap-0.5 shrink-0">
+                                <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
+                                <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
+                              </div>
+                              <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
+                              <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span>
+                              <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span>
+                            </div>
+                          ))
+                        })()}
+                      </div>
+                    </div>
+
                   </div>
 
                   {/* Right Column: Summary + Blockers */}

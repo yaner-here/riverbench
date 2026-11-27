@@ -309,6 +309,23 @@
   contain: layout style;
 }
 
+.rw-study-matrix {
+  container: study-matrix / inline-size;
+}
+
+.rw-study-matrix-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+@container study-matrix (min-width: 640px) {
+  .rw-study-matrix-body {
+    grid-template-columns: minmax(0, min(720px, 70%)) minmax(0, 1fr);
+  }
+}
+
 .rw-matrix-13x13 {
   display: grid;
   grid-template-columns: repeat(13, minmax(0, 1fr));
