@@ -1318,6 +1318,18 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(deckCardCount).toBe(52)
       await cdp.eval(`document.querySelector('dialog[open]')?.close()`)
 
+      // 3f. All 169 matrix cells are square at desktop and narrow widths.
+      for (const viewportWidth of [1440, 768, 390]) {
+        await cdp.setViewport(viewportWidth, 900)
+        const squareCount = await cdp.eval<number>(`Array.from(document.querySelectorAll('.rw-matrix-wrap .rw-matrix-cell'))
+          .filter((cell) => {
+            const { width, height } = cell.getBoundingClientRect();
+            return width > 0 && width === height;
+          }).length`)
+        expect({ viewportWidth, squareCount }).toEqual({ viewportWidth, squareCount: 169 })
+      }
+      await cdp.setViewport(1440, 900)
+
       // 3f. Matrix tooltip numbers (.rw-tooltip-slot) stay vertically aligned with their labels
       const tooltipDeltas = await cdp.eval<number[]>(`(() => {
         return Array.from(document.querySelectorAll('.rw-matrix-tooltip > div > span')).map((sp) => {

@@ -333,6 +333,17 @@
   border: 1px solid rgba(255, 255, 255, 0.05);
 }
 
+.rw-matrix-13x13--square {
+  aspect-ratio: auto;
+}
+
+.rw-matrix-13x13--square > .rw-matrix-cell {
+  align-self: start;
+  box-sizing: border-box;
+  width: 100%;
+  aspect-ratio: 1;
+}
+
 .rw-matrix-cell > * {
   pointer-events: none;
 }

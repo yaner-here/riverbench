@@ -3391,7 +3391,7 @@ export const StudyPage = clientEntry(
 
                   {/* 13x13 GTO Grid (single delegated click/hover handlers; zero StudyPage re-render on hover) */}
                   <div
-                    class="rw-matrix-13x13"
+                    class="rw-matrix-13x13 rw-matrix-13x13--square"
                     role="group"
                     aria-label="169 手牌策略矩阵"
                     mix={[
