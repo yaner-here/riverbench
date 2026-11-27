@@ -3512,10 +3512,7 @@ export const StudyPage = clientEntry(
 
                     {/* Section 4: Blockers */}
                     <div class="flex flex-col gap-1.5 text-[12px] tabular-nums pt-3 border-t border-white/10" data-tst="study-section-blockers">
-                      <div class="flex items-center justify-between text-[11px]">
-                        <span class="font-semibold text-text-primary">阻断牌 · Blockers</span>
-                        <span class="rw-badge-new">已解锁</span>
-                      </div>
+                      <div class="text-[11px] font-semibold text-text-primary">阻断牌 · Blockers</div>
                       <div class="rw-data-table-wrap">
                         <table class="rw-data-table">
                           <thead>
