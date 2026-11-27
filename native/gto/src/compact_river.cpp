@@ -453,10 +453,12 @@ public:
         bind_locks();
     }
 
-    CompactRiverResult solve() {
+    std::size_t step(std::size_t batch_iterations) {
+        if (finalized_) throw std::logic_error("compact solver session already finalized");
         const bool river_parallel_players = (tree_.board_size == 5 && pool_.lanes() >= 2);
-        for (std::size_t i = 0; i < options_.iterations; ++i) {
-            iteration_one_based_ = i + 1;
+        const std::size_t target = std::min(options_.iterations, completed_iterations_ + batch_iterations);
+        while (completed_iterations_ < target) {
+            iteration_one_based_ = ++completed_iterations_;
             refresh(false);
             if (river_parallel_players) {
                 std::array<std::size_t, 2> lane_work{0, 0};
@@ -472,6 +474,17 @@ public:
             }
             for (auto& policy : policies_) policy.post_iteration(options_.algorithm, iteration_one_based_);
         }
+        return completed_iterations_;
+    }
+
+    std::size_t completed_iterations() const { return completed_iterations_; }
+
+    CompactRiverResult finalize() {
+        if (finalized_) throw std::logic_error("compact solver session already finalized");
+        if (completed_iterations_ < options_.iterations) {
+            step(options_.iterations - completed_iterations_);
+        }
+        finalized_ = true;
         refresh(true);
         CompactRiverResult result{};
         result.public_nodes = tree_.nodes.size();
@@ -544,6 +557,11 @@ public:
             }
         }
         return result;
+    }
+
+    CompactRiverResult solve() {
+        step(options_.iterations);
+        return finalize();
     }
 
 private:
@@ -1071,11 +1089,56 @@ private:
     std::size_t deals_ = 0;
     std::size_t work_ = 0;
     std::size_t locked_info_sets_ = 0;
+    std::size_t completed_iterations_ = 0;
     std::size_t iteration_one_based_ = 1;
+    bool finalized_ = false;
     long double normalization_ = 0;
 };
 
 }  // namespace
+
+struct CompactSession::Impl {
+    SolveOptions options;
+    detail::RiverTree tree;
+    CompactSolver solver;
+
+    Impl(const Config& config, const SolveOptions& opts)
+        : options(opts),
+          tree([&] {
+              if (options.iterations == 0 || options.threads == 0) {
+                  throw std::invalid_argument("iteration and thread counts must be positive");
+              }
+              const auto n = config.board.size();
+              if (n < 3 || n > 5) {
+                  throw std::invalid_argument("compact solver requires a 3-card flop, 4-card turn, or 5-card river board");
+              }
+              return detail::build_river_tree(config, options, n);
+          }()),
+          solver(tree, options) {}
+};
+
+CompactSession::CompactSession(const Config& config, const SolveOptions& options)
+    : impl_(std::make_unique<Impl>(config, options)) {}
+
+CompactSession::~CompactSession() = default;
+CompactSession::CompactSession(CompactSession&&) noexcept = default;
+CompactSession& CompactSession::operator=(CompactSession&&) noexcept = default;
+
+std::size_t CompactSession::step(std::size_t batch_iterations) {
+    return impl_->solver.step(batch_iterations);
+}
+
+std::size_t CompactSession::completed_iterations() const {
+    return impl_->solver.completed_iterations();
+}
+
+std::size_t CompactSession::target_iterations() const {
+    return impl_->options.iterations;
+}
+
+CompactRiverResult CompactSession::finalize() {
+    return impl_->solver.finalize();
+}
 
 CompactRiverResult solve_compact_river(const Config& config, const SolveOptions& options) {
     if (options.iterations == 0 || options.threads == 0) throw std::invalid_argument("iteration and thread counts must be positive");
