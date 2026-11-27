@@ -461,6 +461,67 @@ void cfr_plus_dcfr_and_nodelocking_work_on_poker_trees() {
           "unconstrained exploitability is at least constrained exploitability");
 }
 
+void live_straddle_opening_preflop_distinguishes_limps_and_cold_calls() {
+    // 6-Max table with SB=50 (seat 4), BB=100 (seat 5), UTG Straddle=200 (seat 0), first_to_act=HJ (seat 1).
+    auto make_straddle_preflop = [](bool allow_limp, bool allow_cold_call) {
+        Config cfg;
+        cfg.runout_deck = cards("2c3d7h8s9c");  // Fixed single board runout so explicit tree stays tiny.
+        cfg.minimum_bet = 100;
+        cfg.current_bet = 200;
+        cfg.last_full_raise = 100;
+        cfg.first_to_act = 1;
+        cfg.postflop_first = 4;
+        cfg.live_straddle = std::make_pair(std::size_t{0}, Chips{200});
+        cfg.allow_limp = allow_limp;
+        cfg.allow_cold_call = allow_cold_call;
+        const std::array<std::string_view, 6> hands{"AsAh", "KsKh", "QsQh", "JsJh", "TsTh", "9s9h"};
+        cfg.seats.resize(6);
+        for (std::size_t i = 0; i < 6; ++i) {
+            cfg.seats[i] = seat(hands[i], 10000, 0);
+        }
+        cfg.seats[4].stack -= 50;
+        cfg.seats[4].committed = 50;
+        cfg.seats[4].street_committed = 50;
+        cfg.seats[5].stack -= 100;
+        cfg.seats[5].committed = 100;
+        cfg.seats[5].street_committed = 100;
+        cfg.seats[5].dead_committed = 50;
+        cfg.seats[0].stack -= 200;
+        cfg.seats[0].committed = 200;
+        cfg.seats[0].street_committed = 200;
+        cfg.raises[0] = {{RaiseKind::to, 400}};
+        return cfg;
+    };
+
+    // Case 1: allow_limp=false, allow_cold_call=true -> HJ facing unraised 200 straddle cannot limp ("call" omitted).
+    const auto no_limp_game = poker::build_game(make_straddle_preflop(false, true));
+    const auto& hj_no_limp = first_deal_node(no_limp_game);
+    check(hj_no_limp.player == 1 && actions_of(hj_no_limp) == std::vector<std::string>{"fold", "raise:400"},
+          "NoLimp blocks limping into an unraised 2bb live straddle");
+
+    // Case 2: allow_limp=true, allow_cold_call=false -> HJ CAN limp into unraised straddle,
+    // but after HJ raises to 400, CO (0 invested) and SB (50 < 100 invested) cannot cold-call,
+    // while BB (100 invested) and UTG Straddle (200 invested) CAN call to defend!
+    const auto no_cold_game = poker::build_game(make_straddle_preflop(true, false));
+    const auto& hj_open = first_deal_node(no_cold_game);
+    check(actions_of(hj_open) == std::vector<std::string>{"fold", "call", "raise:400"},
+          "NoColdCall still permits calling an unraised live straddle when limps are allowed");
+
+    const auto& co_vs_raise = no_cold_game.nodes[child_for(hj_open, "raise:400")];
+    check(co_vs_raise.player == 2 && actions_of(co_vs_raise) == std::vector<std::string>{"fold"},
+          "CO cannot cold-call 400 when allow_cold_call is false");
+    const auto& btn_vs_raise = no_cold_game.nodes[child_for(co_vs_raise, "fold")];
+    const auto& sb_vs_raise = no_cold_game.nodes[child_for(btn_vs_raise, "fold")];
+    check(sb_vs_raise.player == 4 && actions_of(sb_vs_raise) == std::vector<std::string>{"fold"},
+          "SB with 0.5bb invested cannot cold-call 400 when allow_cold_call is false");
+    const auto& bb_vs_raise = no_cold_game.nodes[child_for(sb_vs_raise, "fold")];
+    check(bb_vs_raise.player == 5 && actions_of(bb_vs_raise) == std::vector<std::string>{"fold", "call"},
+          "BB with 1bb posted can defend by calling 400");
+    const auto& utg_vs_raise = no_cold_game.nodes[child_for(bb_vs_raise, "fold")];
+    check(utg_vs_raise.player == 0 && actions_of(utg_vs_raise) == std::vector<std::string>{"fold", "call"},
+          "UTG straddler with 2bb posted can defend by calling 400");
+}
+
 }  // namespace
 
 int main() {
@@ -483,5 +544,6 @@ int main() {
                       {"decimal bet and rake integer boundaries", fractional_chip_amounts_preserve_exact_decimal_boundaries},
                       {"invalid cards, ranges and build budgets", invalid_poker_inputs_and_budgets_are_rejected},
                       {"street sizing separates bet/raise, OOP/IP, and max_raises", street_sizing_separates_bets_raises_positions_and_max_raises},
-                      {"CFR+, DCFR, and nodelocking on poker trees", cfr_plus_dcfr_and_nodelocking_work_on_poker_trees}});
+                      {"CFR+, DCFR, and nodelocking on poker trees", cfr_plus_dcfr_and_nodelocking_work_on_poker_trees},
+                      {"live straddle opening_preflop vs cold-call rules", live_straddle_opening_preflop_distinguishes_limps_and_cold_calls}});
 }

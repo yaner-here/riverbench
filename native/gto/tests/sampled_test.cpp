@@ -518,6 +518,59 @@ void multithreaded_bucketed_mccfr_solves_6max_plo5_and_multiway_pko() {
           "3 active seats in 8-max PKO train cleanly with multi-threaded canonical MCCFR");
 }
 
+void sampled_post_training_evaluation_nodelocking_and_plo4_canonical_classes() {
+    // 1. Verify all 270,725 PLO4 preflop 4-card combinations collapse to 16,432 canonical classes.
+    std::set<std::string> plo4_classes;
+    for (poker::Card a = 0; a < 52; ++a) {
+        for (poker::Card b = a + 1; b < 52; ++b) {
+            for (poker::Card c = b + 1; c < 52; ++c) {
+                for (poker::Card d = c + 1; d < 52; ++d) {
+                    plo4_classes.insert(poker::sampled_information_set_key(
+                        poker::Variant::plo4, {a, b, c, d}, {}, {}, "", poker::Abstraction::canonical));
+                }
+            }
+        }
+    }
+    check(plo4_classes.size() == 16'432, "270,725 PLO4 preflop combos collapse to 16,432 canonical suit classes");
+
+    // 2. Post-training Monte Carlo evaluation (EVs, equity, telescopic BR) matches exact oracle and across threads.
+    auto model = weighted_folded_blocker_game();
+    poker::SampleOptions serial_eval{6'000, 101};
+    serial_eval.cfr_plus = true;
+    serial_eval.eval_iterations = 4'000;
+    serial_eval.threads = 1;
+
+    poker::SampleOptions parallel_eval = serial_eval;
+    parallel_eval.threads = 4;
+
+    const auto eval_s = poker::solve_sampled(model, serial_eval);
+    const auto eval_p = poker::solve_sampled(model, parallel_eval);
+    check(eval_s.eval_iterations == 4'000 && eval_s.information_sets.size() == eval_s.strategy.size(),
+          "eval_iterations produces one evaluation record per sampled strategy row");
+    // Evaluation pass uses per-sample deterministic seeds independent of thread lane count!
+    // (Strategy from serial vs parallel training can differ slightly due to batch size, so check both against exact oracle.)
+    check(eval_s.sampled_nash_conv < 0.08 && eval_p.sampled_nash_conv < 0.08,
+          "sampled telescopic best response confirms convergence in serial and parallel MCCFR");
+    near(eval_s.expected_utilities[0], 1.0, "sampled expected utility matches exact oracle (+1.0)", 0.12);
+    near(eval_p.expected_utilities[0], 1.0, "parallel sampled expected utility matches exact oracle (+1.0)", 0.12);
+    for (const auto& info : eval_s.information_sets) {
+        check(info.counterfactual_reach > 0 && info.equity.has_value(), "visited root hands report positive reach and equity");
+        check(info.action_evs.size() == 2 && info.action_evs[0].has_value() && info.action_evs[1].has_value(),
+              "visited root hands report conditional action EVs");
+    }
+
+    // 3. Nodelocking in solve_sampled (locking AA to 25% fold / 75% call).
+    auto locked_model = model;
+    locked_model.locks = {{0, "/0/5/22/27/28", "AsAh", {0.25, 0.75}}};
+    const auto locked_res = poker::solve_sampled(locked_model, parallel_eval);
+    check(locked_res.locked_information_sets == 1, "sampled solver locks the targeted hand-history set");
+    for (const auto& row : locked_res.strategy) {
+        if (row.information_set.find("49,51,") == 0) {
+            vector_near(row.probabilities, {0.25, 0.75}, "locked sampled row preserves exact locked probabilities", 1e-9);
+        }
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -530,5 +583,6 @@ int main() {
                       {"uniform fixed-river heads-up joint draws match enumeration", uniform_fixed_river_joint_draws_match_enumeration},
                       {"uniform private mode rejects mixed ranges and inadequate public decks", uniform_private_mode_rejects_mixed_ranges_and_undersized_runouts},
                       {"canonical suit isomorphism collapses 169 classes and converges across threads", canonical_suit_isomorphism_collapses_169_preflop_classes_and_preserves_recall},
-                      {"multi-threaded bucketed MCCFR solves 6-max PLO5 and 8-max PKO", multithreaded_bucketed_mccfr_solves_6max_plo5_and_multiway_pko}});
+                      {"multi-threaded bucketed MCCFR solves 6-max PLO5 and 8-max PKO", multithreaded_bucketed_mccfr_solves_6max_plo5_and_multiway_pko},
+                      {"sampled EV/equity/telescopic BR evaluation, nodelocking, and PLO4 canonical classes", sampled_post_training_evaluation_nodelocking_and_plo4_canonical_classes}});
 }

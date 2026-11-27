@@ -1,9 +1,10 @@
 export type VariantKind = 'nlhe' | 'plo4' | 'plo5'
 export type FormatKind = 'cash' | 'tournament' | 'spin' | 'heads_up_sng'
 export type TableRuleKind = 'regular' | 'ante' | 'straddle_ante' | 'pko'
-export type UtilityKind = 'chip_ev' | 'icm' | 'pko'
+export type UtilityKind = 'chip_ev' | 'icm' | 'pko' | 'chip_ev_pko'
 export type TreeStyleKind = 'General' | 'Simple' | 'Research' | 'SingleSize'
 export type AlgorithmKind = 'vanilla' | 'cfr_plus' | 'dcfr'
+export type ContinuationModeKind = 'full' | 'compact_trunk'
 
 export type SizeSpec =
   | { kind: 'to'; chips: number }
@@ -251,6 +252,18 @@ const POSTFLOP_TREES: Record<TreeStyleKind, readonly [StreetTreeSpec, StreetTree
   ],
 }
 
+export const TRUNK_CONTINUATION_NLHE: StreetTreeSpec = {
+  maxRaises: 1,
+  bets: [pot(0.75), allin],
+  raises: [allin],
+}
+
+export const TRUNK_CONTINUATION_PLO: StreetTreeSpec = {
+  maxRaises: 1,
+  bets: [pot(0.75)],
+  raises: [pot(1.0)],
+}
+
 const SEATS_2M = ['BTN', 'BB'] as const
 const SEATS_3M = ['BTN', 'SB', 'BB'] as const
 const SEATS_4M = ['CO', 'BTN', 'SB', 'BB'] as const
@@ -267,13 +280,14 @@ const RAKE_SCHEDULES: Record<string, RakeScheduleSpec> = {
   PLO500: { fraction: 0.05, capBb: 0.6, noFlopNoDrop: true },
 }
 
-const MTT_8M_ICM_MODEL: TournamentModelSpec = {
+export const MTT_8M_FT_ICM_MODEL: TournamentModelSpec = {
   prizes: [30.0, 20.0, 14.5, 10.8, 8.0, 6.2, 5.5, 5.0],
   offTableStacksBb: [],
   bounties: null,
 }
+export const MTT_8M_ICM_MODEL = MTT_8M_FT_ICM_MODEL
 
-const MTT_8M_PKO_MODEL: TournamentModelSpec = {
+export const MTT_8M_FT_PKO_MODEL: TournamentModelSpec = {
   prizes: [25.0, 18.0, 13.0, 9.5, 7.0, 5.2, 4.0, 3.3],
   offTableStacksBb: [],
   bounties: {
@@ -283,7 +297,20 @@ const MTT_8M_PKO_MODEL: TournamentModelSpec = {
   },
 }
 
-const WTA_TOURNAMENT_MODEL: TournamentModelSpec = {
+// Linear cEV + PKO model normalized to a 100-unit prize pool (single-prize pool proportional
+// to chips, zero ICM bubble distortion, with starting head bounties in matching pool units).
+export const MTT_8M_CEV_PKO_MODEL: TournamentModelSpec = {
+  prizes: [100.0],
+  offTableStacksBb: [],
+  bounties: {
+    cashFraction: 0.5,
+    progressiveFactor: 0.5,
+    startingBounties: [8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0],
+  },
+}
+export const MTT_8M_PKO_MODEL = MTT_8M_CEV_PKO_MODEL
+
+export const WTA_TOURNAMENT_MODEL: TournamentModelSpec = {
   prizes: [100.0],
   offTableStacksBb: [],
   bounties: null,
@@ -527,14 +554,14 @@ export const PROFILE_SPECS_LIST: readonly ProfileSpec[] = [
     format: 'tournament',
     tableRule: 'ante',
     treeStyle: 'General',
-    stakesLabel: 'MTT',
+    stakesLabel: 'cEV',
     seats: SEATS_8M,
     openSizeBb: 2.1,
     defaultDepthBb: 40,
     depthsBb: [15, 25, 40, 60, 72],
     rake: null,
-    defaultUtility: 'icm',
-    tournament: MTT_8M_ICM_MODEL,
+    defaultUtility: 'chip_ev',
+    tournament: MTT_8M_FT_ICM_MODEL,
   }),
   makeSpec({
     id: 'Mtt8mClassic_Regular25',
@@ -542,14 +569,14 @@ export const PROFILE_SPECS_LIST: readonly ProfileSpec[] = [
     format: 'tournament',
     tableRule: 'regular',
     treeStyle: 'General',
-    stakesLabel: 'MTT',
+    stakesLabel: 'cEV',
     seats: SEATS_8M,
     openSizeBb: 2.1,
     defaultDepthBb: 25,
     depthsBb: [15, 25, 40],
     rake: null,
-    defaultUtility: 'icm',
-    tournament: MTT_8M_ICM_MODEL,
+    defaultUtility: 'chip_ev',
+    tournament: MTT_8M_FT_ICM_MODEL,
   }),
   makeSpec({
     id: 'Mtt8mAnte_60bb',
@@ -557,14 +584,14 @@ export const PROFILE_SPECS_LIST: readonly ProfileSpec[] = [
     format: 'tournament',
     tableRule: 'ante',
     treeStyle: 'Research',
-    stakesLabel: 'MTT',
+    stakesLabel: 'cEV',
     seats: SEATS_8M,
     openSizeBb: 2.1,
     defaultDepthBb: 60,
     depthsBb: [25, 40, 60, 72],
     rake: null,
-    defaultUtility: 'icm',
-    tournament: MTT_8M_ICM_MODEL,
+    defaultUtility: 'chip_ev',
+    tournament: MTT_8M_FT_ICM_MODEL,
   }),
   makeSpec({
     id: 'Mtt8mPko_Pko40',
@@ -572,14 +599,14 @@ export const PROFILE_SPECS_LIST: readonly ProfileSpec[] = [
     format: 'tournament',
     tableRule: 'pko',
     treeStyle: 'General',
-    stakesLabel: 'PKO',
+    stakesLabel: 'cEV',
     seats: SEATS_8M,
     openSizeBb: 2.1,
     defaultDepthBb: 40,
     depthsBb: [15, 25, 40, 60, 72],
     rake: null,
-    defaultUtility: 'pko',
-    tournament: MTT_8M_PKO_MODEL,
+    defaultUtility: 'chip_ev_pko',
+    tournament: MTT_8M_CEV_PKO_MODEL,
   }),
   makeSpec({
     id: 'Spins3mGeneral_NoLimp',
@@ -682,6 +709,7 @@ export interface BuildTreeOptions {
   chipsPerBb?: number
   startingStreet?: 0 | 1 | 2 | 3
   singleStreetOnly?: boolean
+  continuationMode?: ContinuationModeKind
   initialSeats?: PublicSeatState[]
   firstToAct?: number
   currentBet?: number
@@ -812,8 +840,16 @@ export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[]
     }
   }
 
+  const effectiveStreetSpec = (street: 0 | 1 | 2 | 3): StreetTreeSpec => {
+    if (opts.streetOverrides?.[street]) return opts.streetOverrides[street]!
+    if (opts.continuationMode === 'compact_trunk' && startStreet >= 1 && street > startStreet) {
+      return spec.potLimit ? TRUNK_CONTINUATION_PLO : TRUNK_CONTINUATION_NLHE
+    }
+    return spec.streets[street]
+  }
+
   const selectSizes = (street: 0 | 1 | 2 | 3, inPos: boolean, facingNoBet: boolean): readonly SizeSpec[] => {
-    const st = opts.streetOverrides?.[street] ?? spec.streets[street]
+    const st = effectiveStreetSpec(street)
     if (facingNoBet) {
       if (inPos && st.ipBets !== undefined && st.ipBets !== null) return st.ipBets
       if (!inPos && st.oopBets !== undefined && st.oopBets !== null) return st.oopBets
@@ -859,7 +895,9 @@ export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[]
     const inPos = isIp(seats, player)
     const owed = Math.max(0, pos.price - seat.streetCommitted)
     const call = Math.min(owed, seat.stack)
-    const openingPreflop = street === 0 && price <= minBet
+    const forcedPreflopPrice =
+      street === 0 && spec.straddle ? Math.round(spec.straddle.amountBb * chipsPerBb) : minBet
+    const openingPreflop = street === 0 && price <= forcedPreflopPrice
     const cold = street === 0 && !openingPreflop && seat.lastActedBet === null && seat.streetCommitted < minBet
 
     const rawMoves: Array<{ label: string; kind: 'fold' | 'check' | 'call' | 'bet' | 'raise'; targetChips: number }> = []
@@ -876,7 +914,7 @@ export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[]
       })
     }
 
-    const stSpec = opts.streetOverrides?.[street] ?? spec.streets[street]
+    const stSpec = effectiveStreetSpec(street)
     const capOk = price === 0 || stSpec.maxRaises === null || usedRaises < stSpec.maxRaises
     const canReopen = seat.lastActedBet === null || price - seat.lastActedBet >= fullRaise
     if (pos.solvent >= 2 && call < seat.stack && canReopen && capOk) {
@@ -987,6 +1025,7 @@ export interface EmitModelOptions {
   lastFullRaise?: number
   externalDeadPot?: number
   initialStreetRaises?: number
+  continuationMode?: ContinuationModeKind
   streetOverrides?: Partial<Record<0 | 1 | 2 | 3, StreetTreeSpec>>
   locks?: readonly ModelLockSpec[]
   formatVersion?: 1 | 2
@@ -1077,9 +1116,18 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
     }
   }
 
+  const startStreet = board.length === 0 ? 0 : ((board.length - 2) as 1 | 2 | 3)
+  const resolveStreetTree = (street: 0 | 1 | 2 | 3): StreetTreeSpec => {
+    if (opts.streetOverrides?.[street]) return opts.streetOverrides[street]!
+    if (opts.continuationMode === 'compact_trunk' && startStreet >= 1 && street > startStreet) {
+      return spec.potLimit ? TRUNK_CONTINUATION_PLO : TRUNK_CONTINUATION_NLHE
+    }
+    return spec.streets[street]
+  }
+
   if (version === 1) {
     for (const street of [0, 1, 2, 3] as const) {
-      const st = opts.streetOverrides?.[street] ?? spec.streets[street]
+      const st = resolveStreetTree(street)
       const merged = [
         ...(st.bets ?? []),
         ...(st.oopBets ?? []),
@@ -1100,7 +1148,7 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
     }
   } else {
     for (const street of [0, 1, 2, 3] as const) {
-      const st = opts.streetOverrides?.[street] ?? spec.streets[street]
+      const st = resolveStreetTree(street)
       lines.push(`street_tree ${street} max_raises ${st.maxRaises ?? -1}`)
       lines.push(`bets ${serializeSizeList(st.bets, chipsPerBb)}`)
       lines.push(`oop_bets ${serializeSizeList(st.oopBets, chipsPerBb)}`)
@@ -1119,26 +1167,51 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
   }
 
   if (tournament) {
-    lines.push(`prizes ${tournament.prizes.length} ${tournament.prizes.join(' ')}`)
-    const offChips = tournament.offTableStacksBb.map((bb) => Math.round(bb * chipsPerBb))
-    lines.push(offChips.length ? `outside ${offChips.length} ${offChips.join(' ')}` : 'outside 0')
-    if (utility === 'pko') {
-      if (!tournament.bounties) throw new Error('PKO tournament model requires bounties')
+    if (utility === 'chip_ev_pko') {
+      if (!tournament.bounties) throw new Error('chip_ev_pko utility requires bounties')
+      const chipBounties = tournament.bounties.startingBounties.map((b) => Math.round(b * chipsPerBb * 1000) / 1000)
       lines.push(
-        `bounties ${tournament.bounties.cashFraction} ${tournament.bounties.progressiveFactor} ${tournament.bounties.startingBounties.join(' ')}`,
+        `bounties ${tournament.bounties.cashFraction} ${tournament.bounties.progressiveFactor} ${chipBounties.join(' ')}`,
       )
+    } else {
+      lines.push(`prizes ${tournament.prizes.length} ${tournament.prizes.join(' ')}`)
+      const offChips = tournament.offTableStacksBb.map((bb) => Math.round(bb * chipsPerBb))
+      lines.push(offChips.length ? `outside ${offChips.length} ${offChips.join(' ')}` : 'outside 0')
+      if (utility === 'pko') {
+        if (!tournament.bounties) throw new Error('PKO tournament model requires bounties')
+        lines.push(
+          `bounties ${tournament.bounties.cashFraction} ${tournament.bounties.progressiveFactor} ${tournament.bounties.startingBounties.join(' ')}`,
+        )
+      }
     }
   }
 
   return `${lines.join('\n')}\n`
 }
 
-export function emitProfileReplayTrace(params: {
-  profileId: string
-  chipsPerBb?: number
-  actions: ReadonlyArray<{ seatPos: string; action: string }>
-  target: { kind: 'preflop'; expectedActorPos: string } | { kind: 'flop'; cards: readonly [string, string, string] }
-}): string {
+export type ReplayTraceStepSpec =
+  | { kind: 'act'; seatPos: string; action: string }
+  | { kind: 'flop'; cards: readonly [string, string, string] }
+  | { kind: 'turn'; card: string }
+  | { kind: 'river'; card: string }
+
+export function emitProfileReplayTrace(
+  params:
+    | {
+        profileId: string
+        chipsPerBb?: number
+        actions: ReadonlyArray<{ seatPos: string; action: string }>
+        target:
+          | { kind: 'preflop'; expectedActorPos: string }
+          | { kind: 'flop'; cards: readonly [string, string, string] }
+      }
+    | {
+        profileId: string
+        chipsPerBb?: number
+        steps: ReadonlyArray<ReplayTraceStepSpec>
+        stop: { street: 'preflop' | 'flop' | 'turn' | 'river'; expectedActorPos?: string }
+      },
+): string {
   const spec = getProfileSpec(params.profileId)
   const chipsPerBb = params.chipsPerBb ?? spec.defaultChipsPerBb
   const sbChips = Math.round(spec.smallBlindBb * chipsPerBb)
@@ -1146,6 +1219,22 @@ export function emitProfileReplayTrace(params: {
   const btnName = spec.seats[spec.buttonIndex]!
   const sbName = spec.seats[spec.smallBlindIndex]!
   const bbName = spec.seats[spec.bigBlindIndex]!
+
+  if ('steps' in params) {
+    const lines: string[] = [
+      'river-gto-trace-v2',
+      `seats ${spec.seats.length} ${spec.seats.join(' ')}`,
+      `forced ${btnName} ${sbName} ${bbName} ${sbChips} ${bbChips}`,
+      `steps ${params.steps.length}`,
+      ...params.steps.map((s) => {
+        if (s.kind === 'act') return `act ${s.seatPos} ${s.action}`
+        if (s.kind === 'flop') return `flop ${s.cards.join(' ')}`
+        return `${s.kind} ${s.card}`
+      }),
+      `stop ${params.stop.street} ${params.stop.expectedActorPos ?? '*'}`,
+    ]
+    return `${lines.join('\n')}\n`
+  }
 
   const lines: string[] = [
     'river-gto-trace-v1',

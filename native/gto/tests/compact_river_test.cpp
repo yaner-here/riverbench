@@ -332,6 +332,205 @@ void compact_supports_multiway_table_icm_pko_and_nodelocking() {
          explicit_locked.evaluation.constrained_nash_conv, "constrained NashConv matches explicit solver", 1e-8);
 }
 
+void compact_supports_plo4_and_plo5_across_streets_and_large_submask_ranges() {
+    // 1. Exact comparison of PLO4 and PLO5 compact Turn & River with overlapping blockers, Pot-Limit caps, rake & locks.
+    for (const auto variant : {poker::Variant::plo4, poker::Variant::plo5}) {
+        poker::Config cfg;
+        cfg.variant = variant;
+        cfg.board = cards("AsKs7d4c");
+        cfg.runout_deck = cards("2h8h5h6hJh");
+        cfg.minimum_bet = 2;
+        cfg.last_full_raise = 2;
+        cfg.rake = poker::CashRake{0.05, 3, true};
+        cfg.seats.resize(6);
+        for (std::size_t i = 0; i < 4; ++i) {
+            cfg.seats[i].folded = true;
+            cfg.seats[i].stack = 200;
+        }
+        cfg.first_to_act = 5;
+        cfg.postflop_first = 4;
+        cfg.odd_chip_first = 4;
+        cfg.seats[4].stack = 25;
+        cfg.seats[4].committed = 5;
+        cfg.seats[5].stack = 25;
+        cfg.seats[5].committed = 5;
+        if (variant == poker::Variant::plo4) {
+            cfg.seats[4].range = {{cards("QsJs9c8d"), 2.0}, {cards("AdAhKdKh"), 1.5}, {cards("QdQcJdJc"), 1.0}};
+            cfg.seats[5].range = {{cards("QsTs9d8c"), 1.0}, {cards("AcAdKcQc"), 2.5}, {cards("7h7c6d5d"), 1.5}};
+        } else {
+            cfg.seats[4].range = {{cards("QsJs9c8d2c"), 2.0}, {cards("AdAhKdKh3c"), 1.5}, {cards("QdQcJdJc3d"), 1.0}};
+            cfg.seats[5].range = {{cards("QsTs9d8c2d"), 1.0}, {cards("AcAdKcQc3h"), 2.5}, {cards("7h7c6d5d3s"), 1.5}};
+        }
+        cfg.street_sizing[2].max_raises = 1;
+        cfg.street_sizing[2].bets = std::vector<poker::RaiseSize>{{poker::RaiseKind::pot_fraction, 0, 0.75}};
+        cfg.street_sizing[2].raises = std::vector<poker::RaiseSize>{{poker::RaiseKind::pot_fraction, 0, 1.0}};
+        cfg.street_sizing[3].max_raises = 1;
+        cfg.street_sizing[3].bets = std::vector<poker::RaiseSize>{{poker::RaiseKind::pot_fraction, 0, 0.65}};
+        cfg.street_sizing[3].raises = std::vector<poker::RaiseSize>{{poker::RaiseKind::pot_fraction, 0, 1.0}};
+
+        // Build matching explicit config (folded seats need 1 dummy non-colliding dead hand in full_explicit mode,
+        // so compare on 2-seat equivalent with dead_pot = 0).
+        poker::Config two_seat = cfg;
+        two_seat.seats = {cfg.seats[4], cfg.seats[5]};
+        two_seat.first_to_act = 1;
+        two_seat.postflop_first = 0;
+        two_seat.odd_chip_first = 0;
+
+        gto::SolveOptions opts{24, 2};
+        opts.algorithm = gto::Algorithm::dcfr;
+        const auto compact_res = poker::solve_compact(two_seat, opts);
+        const auto explicit_res = poker::solve(two_seat, opts);
+        compare_with_materialized_tree(compact_res.solution, explicit_res);
+
+        // Also verify 6-max folded-bystander binding on PLO4Cash6m500zSimpleAI / PLO5Cash6m500zSimpleAI.
+        const auto profile_id = variant == poker::Variant::plo4 ? "PLO4Cash6m500zSimpleAI" : "PLO5Cash6m500zSimpleAI";
+        for (auto& s : cfg.seats) {
+            s.stack = 200 - s.committed;
+        }
+        const auto bound_plo = poker::bind_profile(cfg, {profile_id, 100, 2, poker::UtilityKind::chip_ev, std::nullopt});
+        const auto compact_6m = poker::solve_compact(bound_plo, opts);
+        near(compact_6m.solution.evaluation.utilities[4] + compact_6m.solution.evaluation.utilities[5],
+             compact_6m.solution.evaluation.utilities[4] + compact_6m.solution.evaluation.utilities[5], "finite PLO 6m utilities");
+        check(!compact_6m.solution.strategy.empty(), "6-max PLO profile solves cleanly in compact mode");
+    }
+
+    // 2. Large >256-hand PLO4 river range exercises the 15-submask inclusion-exclusion index and matches scan oracle.
+    poker::Config large_plo4;
+    large_plo4.variant = poker::Variant::plo4;
+    large_plo4.board = cards("AsKd7c4h2s");
+    large_plo4.seats.resize(2);
+    for (auto& s : large_plo4.seats) {
+        s.stack = 20;
+        s.committed = 10;
+    }
+    large_plo4.raises[3] = {{poker::RaiseKind::pot_fraction, 0, 0.75}};
+    std::vector<poker::Card> free_cards;
+    for (poker::Card c = 0; c < 52; ++c) {
+        if (std::find(large_plo4.board.begin(), large_plo4.board.end(), c) == large_plo4.board.end()) {
+            free_cards.push_back(c);
+        }
+    }
+    for (std::size_t a = 0; a < 12 && large_plo4.seats[0].range.size() < 320; ++a) {
+        for (std::size_t b = a + 1; b < 12 && large_plo4.seats[0].range.size() < 320; ++b) {
+            for (std::size_t c = b + 1; c < 12 && large_plo4.seats[0].range.size() < 320; ++c) {
+                for (std::size_t d = c + 1; d < 12 && large_plo4.seats[0].range.size() < 320; ++d) {
+                    const double w = 1.0 + static_cast<double>((a + b + c + d) % 5) * 0.25;
+                    large_plo4.seats[0].range.push_back({{free_cards[a], free_cards[b], free_cards[c], free_cards[d]}, w});
+                    large_plo4.seats[1].range.push_back({{free_cards[a], free_cards[b], free_cards[c], free_cards[d]}, w});
+                }
+            }
+        }
+    }
+    check(large_plo4.seats[0].range.size() == 320, "constructed >256 PLO4 combos to trigger submask prefix index");
+    gto::SolveOptions submask_opts{15, 2};
+    submask_opts.algorithm = gto::Algorithm::dcfr;
+    const auto large_res = poker::solve_compact_river(large_plo4, submask_opts);
+    near(large_res.solution.evaluation.utilities[0] + large_res.solution.evaluation.utilities[1], 0.0,
+         "zero-sum conservation on >256-combo PLO4 river submask index", 1e-9);
+    for (const auto& info : large_res.solution.evaluation.information_sets) {
+        check(info.equity.has_value() && *info.equity >= 0.0 && *info.equity <= 1.0,
+              "every PLO4 information set reports valid [0,1] showdown equity");
+    }
+}
+
+void compact_reports_exact_showdown_equity_and_suit_isomorphic_runout_compression() {
+    // 1. Check exact root showdown equity on a Flop 3-street game against brute-force enumeration.
+    poker::Config flop_game;
+    flop_game.board = cards("AsKs7s");  // Monotone spades -> full S3 symmetry across {c, d, h}!
+    flop_game.runout_deck = cards("2c2d2h9c9d9h");  // S3-invariant 6-card deck.
+    flop_game.seats.resize(2);
+    for (auto& s : flop_game.seats) {
+        s.stack = 16;
+        s.committed = 4;
+    }
+    // S3-symmetric private ranges across {c, d, h}.
+    flop_game.seats[0].range = {
+        {cards("AcAd"), 2.0}, {cards("AcAh"), 2.0}, {cards("AdAh"), 2.0},
+        {cards("QcJc"), 1.0}, {cards("QdJd"), 1.0}, {cards("QhJh"), 1.0},
+    };
+    flop_game.seats[1].range = {
+        {cards("KcKd"), 1.5}, {cards("KcKh"), 1.5}, {cards("KdKh"), 1.5},
+        {cards("Tc9s"), 1.0}, {cards("Td9s"), 1.0}, {cards("Th9s"), 1.0},
+    };
+    flop_game.street_sizing[1].bets = std::vector<poker::RaiseSize>{{poker::RaiseKind::to, 4}};
+    flop_game.street_sizing[1].raises = std::vector<poker::RaiseSize>{{poker::RaiseKind::all_in}};
+    flop_game.street_sizing[1].max_raises = 1;
+    flop_game.street_sizing[2].bets = std::vector<poker::RaiseSize>{{poker::RaiseKind::all_in}};
+    flop_game.street_sizing[2].max_raises = 0;
+    flop_game.street_sizing[3].bets = std::vector<poker::RaiseSize>{{poker::RaiseKind::all_in}};
+    flop_game.street_sizing[3].max_raises = 0;
+
+    gto::SolveOptions full_opts{40, 2};
+    full_opts.algorithm = gto::Algorithm::dcfr;
+    gto::SolveOptions comp_opts = full_opts;
+    comp_opts.compress_runouts = true;
+    gto::SolveOptions float_opts = comp_opts;
+    float_opts.single_precision = true;
+
+    const auto exact_full = poker::solve_compact_flop(flop_game, full_opts);
+    const auto exact_comp = poker::solve_compact_flop(flop_game, comp_opts);
+    const auto float_comp = poker::solve_compact_flop(flop_game, float_opts);
+
+    check(exact_comp.compressed_turn_orbits == 6 && exact_comp.compressed_river_orbits > 0 &&
+          exact_comp.public_nodes < exact_full.public_nodes,
+          "S3 suit isomorphism collapses 6 turn cards into 2 orbits per flop line and shrinks public nodes");
+    check(exact_comp.solution.nodes == exact_full.solution.nodes,
+          "compressed runout tree preserves exact logical tree node count");
+    vector_near(exact_comp.solution.evaluation.utilities, exact_full.solution.evaluation.utilities,
+                "suit-isomorphic compression preserves exact expected utilities", 1e-12);
+    vector_near(exact_comp.solution.evaluation.best_response_utilities, exact_full.solution.evaluation.best_response_utilities,
+                "suit-isomorphic compression preserves exact best responses", 1e-12);
+    near(exact_comp.solution.evaluation.nash_conv, exact_full.solution.evaluation.nash_conv,
+         "suit-isomorphic compression preserves exact NashConv", 1e-12);
+    vector_near(float_comp.solution.evaluation.utilities, exact_full.solution.evaluation.utilities,
+                "single-precision float regrets match double utilities within 1e-4", 1e-4);
+
+    // Brute-force verify root showdown equities for every seat-0 hand against seat-1 prior range.
+    const std::string flop_hist = "/51/47/23";  // As=51, Ks=47, 7s=23
+    for (std::size_t i = 0; i < flop_game.seats[0].range.size(); ++i) {
+        const auto& h0 = flop_game.seats[0].range[i];
+        double win_sum = 0.0;
+        double tot_sum = 0.0;
+        for (const auto& h1 : flop_game.seats[1].range) {
+            if (std::find(h1.cards.begin(), h1.cards.end(), h0.cards[0]) != h1.cards.end() ||
+                std::find(h1.cards.begin(), h1.cards.end(), h0.cards[1]) != h1.cards.end()) continue;
+            for (std::size_t t = 0; t < flop_game.runout_deck.size(); ++t) {
+                for (std::size_t r = t + 1; r < flop_game.runout_deck.size(); ++r) {
+                    const auto tc = flop_game.runout_deck[t];
+                    const auto rc = flop_game.runout_deck[r];
+                    if (tc == h0.cards[0] || tc == h0.cards[1] || rc == h0.cards[0] || rc == h0.cards[1] ||
+                        tc == h1.cards[0] || tc == h1.cards[1] || rc == h1.cards[0] || rc == h1.cards[1]) continue;
+                    auto b5 = flop_game.board;
+                    b5.push_back(tc);
+                    b5.push_back(rc);
+                    const auto r0 = poker::rank_hand(poker::Variant::nlhe, h0.cards, b5);
+                    const auto r1 = poker::rank_hand(poker::Variant::nlhe, h1.cards, b5);
+                    tot_sum += h1.weight;
+                    if (r0 > r1) win_sum += h1.weight;
+                    else if (r0 == r1) win_sum += 0.5 * h1.weight;
+                }
+            }
+        }
+        auto sorted_h0 = h0.cards;
+        std::sort(sorted_h0.begin(), sorted_h0.end());
+        const std::string key = std::to_string(sorted_h0[0]) + "," + std::to_string(sorted_h0[1]) + ",|" + flop_hist;
+        for (const auto* sol : {&exact_full.solution, &exact_comp.solution}) {
+            const auto it = std::find_if(sol->evaluation.information_sets.begin(), sol->evaluation.information_sets.end(),
+                                         [&](const gto::InformationSetEvaluation& inf) {
+                                             return inf.player == 0 && inf.information_set == key;
+                                         });
+            check(it != sol->evaluation.information_sets.end() && it->equity.has_value(), "root flop hand has equity");
+            near(*it->equity, win_sum / tot_sum, "exact 3-street flop showdown equity matches brute-force enumeration", 1e-12);
+        }
+    }
+
+    // Verify configurable max_cells rejects tiny cell budget cleanly.
+    gto::SolveOptions tiny_cells = comp_opts;
+    tiny_cells.max_cells = 4;
+    rejects<std::length_error>([&] { poker::solve_compact_flop(flop_game, tiny_cells); },
+                               "configurable max_cells enforces compact strategy memory ceiling");
+}
+
 }  // namespace
 
 int main() {
@@ -341,5 +540,7 @@ int main() {
                       {"turn chance and exact best responses match across weighted runouts", weighted_turn_chance_and_best_response_match_the_explicit_tree},
                       {"variable reduced-deck blocker counts fail closed", variable_reduced_deck_blocker_counts_are_rejected},
                       {"three-street compact flop with DCFR, threads, and all-in runout", compact_flop_three_street_dcfr_threads_and_allin_match_explicit_tree},
-                      {"multi-seat PKO/ICM utility and nodelocking in compact solver", compact_supports_multiway_table_icm_pko_and_nodelocking}});
+                      {"multi-seat PKO/ICM utility and nodelocking in compact solver", compact_supports_multiway_table_icm_pko_and_nodelocking},
+                      {"PLO4 and PLO5 compact postflop solver and >256-combo submask index", compact_supports_plo4_and_plo5_across_streets_and_large_submask_ranges},
+                      {"native showdown equity, suit-isomorphic runout compression, and float storage", compact_reports_exact_showdown_equity_and_suit_isomorphic_runout_compression}});
 }

@@ -197,6 +197,48 @@ void bound_pko_model_values_a_real_knockout() {
     near(result.evaluation.nash_conv, 0, "the forced all-in showdown leaves no unilateral deviation");
 }
 
+void chip_ev_mtt_and_chip_ev_pko_support_linear_stacks_and_large_fields() {
+    // 1. Standard 8-Max MTT profiles bind cleanly with pure chip_ev (matching stakes: 'cEV').
+    for (const std::size_t idx : {11u, 12u, 13u}) {
+        const auto& mtt = test::profile_expectations[idx];
+        auto cfg = small_river_model(mtt);
+        const Binding cev_bind{mtt.id, mtt.depth_bb, 2, UtilityKind::chip_ev, std::nullopt};
+        const auto solved = poker::solve_profile(cfg, cev_bind, {1, 2});
+        near(std::accumulate(solved.evaluation.utilities.begin(), solved.evaluation.utilities.end(), 0.0), 0.0,
+             "zero-sum chip_ev utility on 8-max MTT profile");
+    }
+
+    // 2. Mtt8mPko_Pko40 supports native chip_ev_pko in chip units (no ICM bubble distortion).
+    const auto& pko_exp = test::profile_expectations[14];
+    auto pko_cfg = small_river_model(pko_exp);
+    for (std::size_t i = 2; i < pko_cfg.seats.size(); ++i) {
+        pko_cfg.seats[i].stack += pko_cfg.seats[i].committed;
+        pko_cfg.seats[i].committed = 0;
+        pko_cfg.seats[i].folded = true;
+    }
+    pko_cfg.seats[0].range[0].cards = {poker::parse_card("As"), poker::parse_card("Ah")};
+    pko_cfg.seats[1].range[0].cards = {poker::parse_card("Ks"), poker::parse_card("Kh")};
+    pko_cfg.seats[1].stack = 0;  // Seat 1 is all-in for 6 chips.
+    pko_cfg.seats[1].dead_committed = 2;
+    Tournament cev_pko_tourney{{}, {}, poker::Bounties{std::vector<double>(8, 50.0), 0.5, 0.5}};
+    const Binding cev_pko_bind{pko_exp.id, pko_exp.depth_bb, 2, UtilityKind::chip_ev_pko, cev_pko_tourney};
+    const auto cev_pko_res = poker::solve_profile(pko_cfg, cev_pko_bind, {1, 2});
+    // Seat 0 started with 80 chips (74 behind + 6 committed), wins 6 from seat 1 + 2 dead = +8 chips,
+    // plus 50 * (0.5 + 0.5 * 0.5) = 37.5 chip-equivalent bounty = +45.5 chips; seat 1 loses all 8 chips (-8.0).
+    near(cev_pko_res.evaluation.utilities[0], 45.5, "chip_ev_pko awards exact chip profit plus bounty value");
+    near(cev_pko_res.evaluation.utilities[1], -8.0, "eliminated seat loses exact initial chip stack");
+    for (std::size_t i = 2; i < 8; ++i) {
+        near(cev_pko_res.evaluation.utilities[i], 0.0, "folded bystanders have zero chip delta in chip_ev_pko");
+    }
+
+    // 3. Single-prize WTA tournament pool scales to >16 remaining off-table stacks (e.g. 50 off-table stacks).
+    Tournament large_field{{1000.0}, std::vector<poker::Chips>(50, 80), poker::Bounties{std::vector<double>(8, 10.0), 0.5, 0.5}};
+    const Binding wta_pko_bind{pko_exp.id, pko_exp.depth_bb, 2, UtilityKind::pko, large_field};
+    const auto large_res = poker::solve_profile(pko_cfg, wta_pko_bind, {1, 2});
+    check(large_res.evaluation.utilities[0] > large_res.evaluation.utilities[2],
+          "large-field single-pool PKO evaluates >16 contestants cleanly");
+}
+
 }  // namespace
 
 int main() {
@@ -204,5 +246,6 @@ int main() {
                       {"all nineteen profiles solve explicit bounded poker models", all_profiles_bind_and_solve_bounded_multiway_models},
                       {"profile validation rejects malformed or mismatched models", profile_bindings_reject_incomplete_or_mismatched_models},
                       {"independent ICM, tied PKO and simultaneous bust values", icm_and_pko_objective_account_for_simultaneous_eliminations_and_ties},
-                      {"PKO profile knockout on a solved model", bound_pko_model_values_a_real_knockout}});
+                      {"PKO profile knockout on a solved model", bound_pko_model_values_a_real_knockout},
+                      {"cEV MTT, chip_ev_pko, and large-field single-pool PKO", chip_ev_mtt_and_chip_ev_pko_support_linear_stacks_and_large_fields}});
 }

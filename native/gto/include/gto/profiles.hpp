@@ -6,7 +6,7 @@ namespace gto::poker {
 
 enum class ModeFormat { cash, tournament, spin, heads_up_sng };
 enum class TableRule { regular, ante, straddle_ante, pko };
-enum class UtilityKind { chip_ev, icm, pko };
+enum class UtilityKind { chip_ev, icm, pko, chip_ev_pko };
 
 struct Profile {
     std::string_view id;
@@ -48,6 +48,10 @@ const Profile& profile(std::string_view id);
 // For PKO, winners of the busted player's highest contested eligible pot split
 // the bounty according to the explicit cash and progressive valuation inputs.
 TerminalUtility tournament_utility(Tournament tournament);
+
+// Linear chip-EV plus progressive knockout bounty utility in chip units.
+TerminalUtility chip_ev_pko_utility(Bounties bounties);
+void attach_chip_ev_pko_utility(Config& config, Bounties bounties);
 
 // Attach a built-in rank-only tournament utility (ICM or PKO) to a Config.
 void attach_tournament_utility(Config& config, Tournament tournament);

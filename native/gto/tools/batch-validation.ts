@@ -3,11 +3,29 @@ import { createHash } from 'node:crypto'
 export type JsonObject = Record<string, unknown>
 export type Resource = { path: string; sha256: string; reference?: string }
 export type ExactBackend = 'solve' | 'compact'
+export type SolverBackend = ExactBackend | 'sample'
+export type SampleJobConfig = {
+  seed: number
+  abstraction?: 'none' | 'canonical' | 'bucketed'
+  buckets?: number
+  evalIterations: number
+  uniformPrivate?: boolean
+  cfrPlus?: boolean
+  initialStreetOnly?: boolean
+}
+export type CompactJobConfig = {
+  singlePrecision?: boolean
+  compressRunouts?: boolean
+  maxCells?: number
+  initialStreetOnly?: boolean
+}
 export type Spot = { spotKey: string; profile: string; depth: number; actorPos?: string;
   livePositions?: string[]; seatPositions?: string[]; startingStacksBb?: number[]; publicPotBb?: number }
 export type Job = Spot & {
   actorSeat: number
-  backend?: ExactBackend
+  backend?: SolverBackend
+  sample?: SampleJobConfig
+  compact?: CompactJobConfig
   model: Resource
   source: Resource & { reference: string }
   threshold: { nashConv: number; units: 'chips' | 'prize_units' }
@@ -143,13 +161,71 @@ export function parseJob(input: unknown): Job {
   if (nashConv < 0 || (threshold.units !== 'chips' && threshold.units !== 'prize_units')) {
     throw new Error('Threshold must have a nonnegative NashConv and explicit utility units')
   }
-  let backend: ExactBackend | undefined
+  let backend: SolverBackend | undefined
   if (data.backend !== undefined) {
-    if (data.backend !== 'solve' && data.backend !== 'compact') throw new Error('Unsupported job solver backend')
+    if (data.backend !== 'solve' && data.backend !== 'compact' && data.backend !== 'sample') {
+      throw new Error('Unsupported job solver backend')
+    }
     backend = data.backend
   }
+  let sample: SampleJobConfig | undefined
+  if (data.sample !== undefined) {
+    const s = object(data.sample, 'sample configuration')
+    const seed = integer(s.seed, 'sample seed', 0)
+    const evalIterations = integer(s.evalIterations, 'sample evalIterations', 1)
+    let abstraction: SampleJobConfig['abstraction']
+    if (s.abstraction !== undefined) {
+      if (s.abstraction !== 'none' && s.abstraction !== 'canonical' && s.abstraction !== 'bucketed') {
+        throw new Error('Invalid sample abstraction')
+      }
+      abstraction = s.abstraction
+    }
+    const buckets = s.buckets === undefined ? undefined : integer(s.buckets, 'sample buckets', 2)
+    if (buckets !== undefined && buckets > 4096) throw new Error('Invalid sample buckets')
+    if (s.uniformPrivate !== undefined && typeof s.uniformPrivate !== 'boolean') {
+      throw new Error('Invalid sample uniformPrivate')
+    }
+    if (s.cfrPlus !== undefined && typeof s.cfrPlus !== 'boolean') {
+      throw new Error('Invalid sample cfrPlus')
+    }
+    if (s.initialStreetOnly !== undefined && typeof s.initialStreetOnly !== 'boolean') {
+      throw new Error('Invalid sample initialStreetOnly')
+    }
+    sample = {
+      seed,
+      ...(abstraction !== undefined && { abstraction }),
+      ...(buckets !== undefined && { buckets }),
+      evalIterations,
+      ...(s.uniformPrivate !== undefined && { uniformPrivate: s.uniformPrivate }),
+      ...(s.cfrPlus !== undefined && { cfrPlus: s.cfrPlus }),
+      ...(s.initialStreetOnly !== undefined && { initialStreetOnly: s.initialStreetOnly }),
+    }
+  }
+  let compact: CompactJobConfig | undefined
+  if (data.compact !== undefined) {
+    const c = object(data.compact, 'compact configuration')
+    if (c.singlePrecision !== undefined && typeof c.singlePrecision !== 'boolean') {
+      throw new Error('Invalid compact singlePrecision')
+    }
+    if (c.compressRunouts !== undefined && typeof c.compressRunouts !== 'boolean') {
+      throw new Error('Invalid compact compressRunouts')
+    }
+    if (c.initialStreetOnly !== undefined && typeof c.initialStreetOnly !== 'boolean') {
+      throw new Error('Invalid compact initialStreetOnly')
+    }
+    const maxCells = c.maxCells === undefined ? undefined : integer(c.maxCells, 'compact maxCells', 1)
+    compact = {
+      ...(c.singlePrecision !== undefined && { singlePrecision: c.singlePrecision }),
+      ...(c.compressRunouts !== undefined && { compressRunouts: c.compressRunouts }),
+      ...(maxCells !== undefined && { maxCells }),
+      ...(c.initialStreetOnly !== undefined && { initialStreetOnly: c.initialStreetOnly }),
+    }
+  }
+  if (backend === 'sample' && !sample) {
+    throw new Error('Sample backend job requires explicit sample seed and evalIterations')
+  }
   return { ...parseSpot(data), actorSeat: integer(data.actorSeat, 'actor seat'), ...(backend && { backend }),
-    model: resource(data.model, 'model'), source: resource(data.source, 'source', true),
+    ...(sample && { sample }), ...(compact && { compact }), model: resource(data.model, 'model'), source: resource(data.source, 'source', true),
     threshold: { nashConv, units: threshold.units } }
 }
 
@@ -217,8 +293,10 @@ export function inspectModel(model: string, job: Job, profile: Profile) {
   if (shift() !== profile.variant) throw new Error('Model variant does not match the native profile')
   expect('utility')
   const utility = shift()
-  if (utility !== 'chip_ev' && utility !== 'icm' && utility !== 'pko') throw new Error('Invalid model utility')
-  if ((utility === 'chip_ev' ? 'chips' : 'prize_units') !== job.threshold.units) {
+  if (utility !== 'chip_ev' && utility !== 'icm' && utility !== 'pko' && utility !== 'chip_ev_pko') {
+    throw new Error('Invalid model utility')
+  }
+  if (((utility === 'chip_ev' || utility === 'chip_ev_pko') ? 'chips' : 'prize_units') !== job.threshold.units) {
     throw new Error('Threshold units differ from the model utility')
   }
   expect('limits')
@@ -298,8 +376,93 @@ export function inspectModel(model: string, job: Job, profile: Profile) {
 }
 
 export function validateOutput(input: unknown, job: Job, profile: Profile, model: ReturnType<typeof inspectModel>,
-  replayActions?: readonly string[], expectedBackend?: ExactBackend) {
+  replayActions?: readonly string[], expectedBackend?: SolverBackend) {
   const data = object(input, 'solver output')
+  if (expectedBackend === 'sample') {
+    if (data.schema !== 'river-gto-sampled/v1') {
+      throw new Error('Expected sampled solver certification output')
+    }
+    if (data.locked_information_sets !== undefined && integer(data.locked_information_sets, 'locked sets') > 0) {
+      throw new Error('Certified batch receipts cannot accept nodelocked profiles')
+    }
+    const sampleCfg = job.sample
+    if (!sampleCfg) throw new Error('Sampled job missing sample configuration')
+    if (data.profile !== job.profile || data.variant !== profile.variant || data.depth_bb !== job.depth ||
+      data.utility_units !== job.threshold.units || data.chips_per_bb !== model.chipsPerBb ||
+      data.utility !== model.utility || data.iterations !== model.iterations ||
+      data.seed !== String(sampleCfg.seed)) {
+      throw new Error('Sampled solver output identity differs from the model and spot')
+    }
+    const expectedAbs = sampleCfg.abstraction ?? 'none'
+    if (data.abstraction !== expectedAbs) throw new Error('Sampled abstraction differs from job configuration')
+    const evalIterations = integer(data.eval_iterations, 'sampled eval_iterations', 1)
+    if (evalIterations !== sampleCfg.evalIterations) throw new Error('Sampled eval_iterations differs from job configuration')
+    const nashConv = real(data.sampled_nash_conv, 'sampled NashConv')
+    if (nashConv < 0) throw new Error('Negative sampled NashConv')
+    const expected = list(data.expected_utilities, 'expected utility').map((x) => real(x, 'expected utility'))
+    const responses = list(data.sampled_best_response_utilities, 'sampled best response utility')
+      .map((x) => real(x, 'sampled best response utility'))
+    if (expected.length !== profile.seats || responses.length !== profile.seats) {
+      throw new Error('Incorrect sampled utility vector size')
+    }
+    let total = 0
+    let roundingAllowance = 1e-9
+    for (const [i, value] of expected.entries()) {
+      const response = responses[i]!
+      const tolerance = 8 * Number.EPSILON * Math.max(1, Math.abs(value), Math.abs(response))
+      if (response < value - tolerance) throw new Error('Sampled best response utility is below policy utility')
+      total += Math.max(response - value, 0)
+      roundingAllowance += tolerance
+    }
+    if (!Number.isFinite(total) || Math.abs(total - nashConv) > roundingAllowance) {
+      throw new Error('Sampled NashConv is inconsistent with reported utilities')
+    }
+    const seen = new Set<string>()
+    const roots: JsonObject[] = []
+    for (const value of list(data.strategy, 'strategy')) {
+      const row = object(value, 'strategy row')
+      const player = integer(row.player, 'strategy player')
+      const info = text(row.information_set, 'strategy information set')
+      const rowIdentity = `${player}|${info}`
+      if (player >= profile.seats || seen.has(rowIdentity)) throw new Error('Out-of-range or duplicate strategy row')
+      seen.add(rowIdentity)
+      const actions = list(row.actions, 'strategy actions').map((x) => text(x, 'strategy action'))
+      const probabilities = list(row.probabilities, 'strategy probabilities').map((x) => real(x, 'strategy probability'))
+      if (actions.length === 0 || actions.length !== probabilities.length || new Set(actions).size !== actions.length ||
+        actions.some((action) => !/^(?:(?:fold|check|call)|raise:[1-9][0-9]*)$/.test(action)) ||
+        probabilities.some((p) => p < 0 || p > 1) || Math.abs(probabilities.reduce((a, b) => a + b, 0) - 1) > 1e-9) {
+        throw new Error('Invalid strategy actions or probabilities')
+      }
+      const reach = real(row.reach, 'sampled profile reach')
+      const counterfactual = real(row.counterfactual_reach, 'sampled counterfactual reach')
+      const evs = list(row.action_evs, 'sampled action EVs')
+      if (reach < 0 || reach > 1 || counterfactual < 0 || counterfactual > 1 || reach > counterfactual + 1e-9 ||
+        evs.length !== actions.length || evs.some((v) => counterfactual === 0 ? v !== null :
+          typeof v !== 'number' || !Number.isFinite(v))) {
+        throw new Error('Invalid sampled per-action EV or reach')
+      }
+      if (row.equity !== undefined && row.equity !== null) {
+        const eq = real(row.equity, 'sampled equity')
+        if (eq < -1e-9 || eq > 1 + 1e-9) throw new Error('Invalid sampled equity')
+      }
+      const bar = info.indexOf('|')
+      if (bar > 0) {
+        const history = info.slice(bar + 1)
+        const isRootHistory = model.boardCount === 0
+          ? history === ''
+          : (history === model.publicHistory || (expectedAbs === 'canonical' && history.split('/').length === model.boardCount + 1))
+        if (player === job.actorSeat && isRootHistory) {
+          if (replayActions && (actions.length !== replayActions.length || actions.some((action, a) => action !== replayActions[a]))) {
+            throw new Error('Solved root action sizing differs from the native public replay')
+          }
+          roots.push(row)
+        }
+      }
+    }
+    if (roots.length === 0) throw new Error('Sampled solver output does not contain root actor strategy rows')
+    return { nashConv, certificationKind: 'sampled_mccfr' as const, evalIterations, rootRows: roots.length, strategyRows: seen.size }
+  }
+
   const expectedCompactSchema = compactSchemas[model.boardCount]
   const isCompactOutput = typeof data.schema === 'string' && Object.values(compactSchemas).includes(data.schema)
   if (data.schema !== undefined && data.schema !== 'river-gto-exact/v1' && !isCompactOutput) {
@@ -312,7 +475,7 @@ export function validateOutput(input: unknown, job: Job, profile: Profile, model
     throw new Error('Unexpected compact output for standard solve job')
   }
   if (isCompactOutput) {
-    if (profile.variant !== 'nlhe' || !expectedCompactSchema || data.schema !== expectedCompactSchema) {
+    if (!['nlhe', 'plo4', 'plo5'].includes(profile.variant) || !expectedCompactSchema || data.schema !== expectedCompactSchema) {
       throw new Error('Compact solver schema does not match the variant and board street')
     }
     integer(data.public_nodes, 'compact public nodes', 2)
@@ -373,6 +536,10 @@ export function validateOutput(input: unknown, job: Job, profile: Profile, model
       if (reach < 0 || reach > 1 || counterfactual < 0 || counterfactual > 1 || reach > counterfactual + 1e-9 ||
         evs.length !== actions.length || evs.some((value) => reach === 0 ? value !== null :
           typeof value !== 'number' || !Number.isFinite(value))) throw new Error('Invalid native per-action EV or reach')
+    }
+    if (row.equity !== undefined && row.equity !== null) {
+      const eq = real(row.equity, 'information set equity')
+      if (eq < -1e-9 || eq > 1 + 1e-9) throw new Error('Invalid native information set equity')
     }
     const [hand, history, extra] = info.split('|')
     if (player === job.actorSeat && history === model.publicHistory && extra === undefined) {

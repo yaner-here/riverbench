@@ -23,12 +23,23 @@ beforeAll(() => {
   if (compiled.exitCode !== 0) throw new Error(compiled.stderr.toString())
 }, 30_000)
 
+function safeRm(dir: string) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true })
+      return
+    } catch {
+      Bun.sleepSync(40)
+    }
+  }
+}
+
 afterEach(() => {
-  for (const root of fixtureRoots.splice(0)) rmSync(root, { recursive: true, force: true })
+  for (const root of fixtureRoots.splice(0)) safeRm(root)
 })
 
 afterAll(() => {
-  if (scratch) rmSync(scratch, { recursive: true, force: true })
+  if (scratch) safeRm(scratch)
 })
 
 function reference(root: string, path: string, bytes: string) {

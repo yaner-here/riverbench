@@ -263,7 +263,25 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
       const lookupKey = isCanonical
         ? canonicalInformationSetKey(codes, initBoardCodes, boardCodes, targetHistory)
         : bucketedInformationSetKey(variant, codes, initBoardCodes, boardCodes, targetHistory, buckets)
-      const match = byInfo.get(lookupKey)
+      let match = byInfo.get(lookupKey)
+      if (!match && isBucketed) {
+        const bar = lookupKey.indexOf('|')
+        const head = bar > 2 ? lookupKey.slice(2, bar) : ''
+        const histPart = bar > 2 ? lookupKey.slice(bar + 1) : ''
+        if (/^\d+$/.test(head)) {
+          const bIdx = Number(head)
+          for (let delta = 1; delta < buckets; delta++) {
+            if (bIdx - delta >= 0) {
+              match = byInfo.get(`B:${bIdx - delta}|${histPart}`)
+              if (match) break
+            }
+            if (bIdx + delta < buckets) {
+              match = byInfo.get(`B:${bIdx + delta}|${histPart}`)
+              if (match) break
+            }
+          }
+        }
+      }
       if (!match) continue
       const actions = match.actions as string[]
       const probs = match.probabilities as number[]

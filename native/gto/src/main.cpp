@@ -23,7 +23,7 @@ public:
         if (!file_) throw std::runtime_error("cannot open model file");
         file_.seekg(0, std::ios::end);
         const auto size = file_.tellg();
-        if (size < 0 || size > 32 * 1024 * 1024) throw std::length_error("model file exceeds 32 MiB");
+        if (size < 0 || size > 512LL * 1024 * 1024) throw std::length_error("model file exceeds 512 MiB");
         file_.seekg(0);
     }
 
@@ -107,7 +107,12 @@ UtilityKind utility_kind(std::string_view name) {
     if (name == "chip_ev") return UtilityKind::chip_ev;
     if (name == "icm") return UtilityKind::icm;
     if (name == "pko") return UtilityKind::pko;
+    if (name == "chip_ev_pko") return UtilityKind::chip_ev_pko;
     throw std::invalid_argument("unknown terminal utility");
+}
+
+bool uses_chip_units(std::string_view utility) {
+    return utility == "chip_ev" || utility == "chip_ev_pko";
 }
 
 gto::Algorithm parse_algorithm(std::string_view name) {
@@ -217,13 +222,15 @@ void load_locks_v2(Input& input, Config& config) {
 
 Tournament load_tournament(Input& input, std::size_t seats, UtilityKind kind) {
     Tournament result;
-    input.expect("prizes");
-    const auto prizes = input.count("prize", 16);
-    for (std::size_t i = 0; i < prizes; ++i) result.prizes.push_back(input.real("prize"));
-    input.expect("outside");
-    const auto outside = input.count("outside stack", 16);
-    for (std::size_t i = 0; i < outside; ++i) result.off_table_stacks.push_back(input.integer<Chips>("outside stack"));
-    if (kind == UtilityKind::pko) {
+    if (kind != UtilityKind::chip_ev_pko) {
+        input.expect("prizes");
+        const auto prizes = input.count("prize", 16);
+        for (std::size_t i = 0; i < prizes; ++i) result.prizes.push_back(input.real("prize"));
+        input.expect("outside");
+        const auto outside = input.count("outside stack", 10000);
+        for (std::size_t i = 0; i < outside; ++i) result.off_table_stacks.push_back(input.integer<Chips>("outside stack"));
+    }
+    if (kind == UtilityKind::pko || kind == UtilityKind::chip_ev_pko) {
         input.expect("bounties");
         Bounties bounty;
         bounty.cash_fraction = input.real("bounty cash fraction");
@@ -234,7 +241,7 @@ Tournament load_tournament(Input& input, std::size_t seats, UtilityKind kind) {
     return result;
 }
 
-Model load_model(const char* file, std::size_t maximum_range_limit = 1'000'000) {
+Model load_model(const char* file, std::size_t maximum_range_limit = 3'000'000) {
     Input input(file);
     Model model{};
     auto& config = model.config;
@@ -303,8 +310,14 @@ Model load_model(const char* file, std::size_t maximum_range_limit = 1'000'000) 
         if (model.depth != 0 || model.chips_per_bb != config.minimum_bet || (tournament && config.rake)) {
             throw std::invalid_argument("custom mode requires depth 0, matching minimum bet and BB unit, and compatible utility");
         }
-        if (tournament) attach_tournament_utility(config, std::move(*tournament));
-        else config.rank_only_utility = true;
+        if (kind == UtilityKind::chip_ev_pko) {
+            if (!tournament || !tournament->bounties) throw std::invalid_argument("custom chip_ev_pko requires bounties");
+            attach_chip_ev_pko_utility(config, std::move(*tournament->bounties));
+        } else if (tournament) {
+            attach_tournament_utility(config, std::move(*tournament));
+        } else {
+            config.rank_only_utility = true;
+        }
     } else {
         config = bind_profile(config, {model.profile_id, model.depth, model.chips_per_bb, kind, std::move(tournament)});
     }
@@ -335,6 +348,29 @@ void emit_row(const gto::StrategyRow& row, const gto::InformationSetEvaluation* 
             if (ev) std::cout << *ev;
             else std::cout << "null";
         });
+        if (report->equity) {
+            std::cout << ",\"equity\":" << *report->equity;
+        }
+    }
+    std::cout << '}';
+}
+
+void emit_sampled_row(const gto::StrategyRow& row, const SampledRowEvaluation* report = nullptr) {
+    std::cout << "{\"player\":" << row.player
+              << ",\"information_set\":" << std::quoted(row.information_set) << ",\"actions\":";
+    array(row.actions, [](const std::string& action) { std::cout << std::quoted(action); });
+    std::cout << ",\"probabilities\":";
+    array(row.probabilities, [](double probability) { std::cout << probability; });
+    if (report) {
+        std::cout << ",\"reach\":" << report->reach << ",\"counterfactual_reach\":" << report->counterfactual_reach
+                  << ",\"action_evs\":";
+        array(report->action_evs, [](const std::optional<double>& ev) {
+            if (ev) std::cout << *ev;
+            else std::cout << "null";
+        });
+        std::cout << ",\"equity\":";
+        if (report->equity) std::cout << *report->equity;
+        else std::cout << "null";
     }
     std::cout << '}';
 }
@@ -348,6 +384,10 @@ void emit(const Model& model, const gto::SolveResult& result, const CompactRiver
         std::cout << "\"schema\":" << std::quoted(schema) << ",\"public_nodes\":" << compact->public_nodes
                   << ",\"compatible_deals\":" << compact->compatible_deals << ",\"supported_hands\":";
         array(compact->supported_hands, [](std::size_t hands) { std::cout << hands; });
+        if (model.options.compress_runouts) {
+            std::cout << ",\"compressed_turn_orbits\":" << compact->compressed_turn_orbits
+                      << ",\"compressed_river_orbits\":" << compact->compressed_river_orbits;
+        }
         std::cout << ',';
     }
     const auto number = [](double value) { std::cout << value; };
@@ -356,7 +396,7 @@ void emit(const Model& model, const gto::SolveResult& result, const CompactRiver
               << ",\"depth_bb\":" << model.depth
               << ",\"chips_per_bb\":" << model.chips_per_bb
               << ",\"utility\":" << std::quoted(model.utility)
-              << ",\"utility_units\":" << (model.utility == "chip_ev" ? "\"chips\"" : "\"prize_units\"")
+              << ",\"utility_units\":" << (uses_chip_units(model.utility) ? "\"chips\"" : "\"prize_units\"")
               << ",\"algorithm\":" << std::quoted(std::string(algorithm_name(model.options.algorithm)))
               << ",\"iterations\":" << model.options.iterations
               << ",\"threads_requested\":" << model.options.threads
@@ -396,22 +436,47 @@ void emit_sample(const Model& model, std::string_view seed_text, const SampleOpt
     if (options.threads == 0) options.threads = model.options.threads;
     if (model.options.algorithm != gto::Algorithm::vanilla) options.cfr_plus = true;
     const auto result = solve_sampled(model.config, options);
+    const auto number = [](double value) { std::cout << value; };
     std::cout << std::setprecision(std::numeric_limits<double>::max_digits10)
               << "{\"schema\":\"river-gto-sampled/v1\",\"profile\":" << std::quoted(model.profile_id)
               << ",\"variant\":" << std::quoted(std::string(variant_name(model.config.variant)))
               << ",\"depth_bb\":" << model.depth
+              << ",\"chips_per_bb\":" << model.chips_per_bb
               << ",\"utility\":" << std::quoted(model.utility)
-              << ",\"utility_units\":" << (model.utility == "chip_ev" ? "\"chips\"" : "\"prize_units\"")
+              << ",\"utility_units\":" << (uses_chip_units(model.utility) ? "\"chips\"" : "\"prize_units\"")
               << ",\"seed\":" << std::quoted(std::to_string(seed))
               << ",\"iterations\":" << options.iterations
+              << ",\"threads_requested\":" << options.threads
               << ",\"threads_used\":" << result.threads_used
               << ",\"abstraction\":" << std::quoted(std::string(abstraction_name(result.abstraction)))
               << ",\"buckets\":" << result.buckets
               << ",\"traversals\":" << result.traversals << ",\"visits\":" << result.visits
-              << ",\"work\":" << result.work << ",\"rejected_deals\":" << result.rejected_deals
-              << ",\"private_prior\":\"" << (options.uniform_private_ranges ? "uniform_without_replacement" : "explicit_weighted_ranges") << '"'
+              << ",\"work\":" << result.work << ",\"rejected_deals\":" << result.rejected_deals;
+    if (result.locked_information_sets > 0) {
+        std::cout << ",\"locked_information_sets\":" << result.locked_information_sets;
+    }
+    if (result.eval_iterations > 0) {
+        std::cout << ",\"eval_iterations\":" << result.eval_iterations
+                  << ",\"sampled_nash_conv\":" << result.sampled_nash_conv
+                  << ",\"expected_utilities\":";
+        array(result.expected_utilities, number);
+        std::cout << ",\"sampled_best_response_utilities\":";
+        array(result.sampled_best_response_utilities, number);
+    }
+    std::cout << ",\"private_prior\":\"" << (options.uniform_private_ranges ? "uniform_without_replacement" : "explicit_weighted_ranges") << '"'
               << ",\"unseen_strategy\":\"uniform\",\"strategy\":";
-    array(result.strategy, [](const gto::StrategyRow& row) { emit_row(row); });
+    std::cout << '[';
+    bool first_emit = true;
+    for (std::size_t idx = 0; idx < result.strategy.size(); ++idx) {
+        const auto& row = result.strategy[idx];
+        if (options.initial_street_only && row.information_set.find("/board") != std::string::npos) continue;
+        if (!first_emit) std::cout << ',';
+        first_emit = false;
+        const SampledRowEvaluation* rep = (result.eval_iterations > 0 && idx < result.information_sets.size())
+            ? &result.information_sets[idx] : nullptr;
+        emit_sampled_row(row, rep);
+    }
+    std::cout << ']';
     std::cout << "}\n";
 }
 
@@ -423,7 +488,11 @@ std::string card_text(Card card) {
 
 void emit_replay(const Model& model, const char* trace_file) {
     Input trace(trace_file);
-    trace.expect("river-gto-trace-v1");
+    const auto header = trace.word();
+    const bool v2 = (header == "river-gto-trace-v2");
+    if (!v2 && header != "river-gto-trace-v1") {
+        throw std::invalid_argument("expected river-gto-trace-v1 or river-gto-trace-v2 header");
+    }
     trace.expect("seats");
     const auto count = trace.count("trace seat", 10);
     if (count != model.config.seats.size()) throw std::invalid_argument("trace seat count differs from model");
@@ -442,31 +511,66 @@ void emit_replay(const Model& model, const char* trace_file) {
     trace.expect("forced");
     ForcedBets forced{seat_named(trace.word()), seat_named(trace.word()), seat_named(trace.word()),
         trace.integer<Chips>("small blind"), trace.integer<Chips>("big blind")};
-    trace.expect("actions");
-    const auto action_count = trace.count("trace action", 1024);
-    std::vector<PublicAction> actions;
-    for (std::size_t step = 0; step < action_count; ++step) {
-        trace.expect("act");
-        actions.push_back({seat_named(trace.word()), trace.word()});
-    }
-    const auto stop = trace.word();
     const auto result = [&] {
-        if (stop == "flop") {
-            const auto flop = trace.cards(trace.count("flop card", 3));
-            trace.end();
-            return replay_to_flop(model.config, forced, actions, flop);
+        if (!v2) {
+            trace.expect("actions");
+            const auto action_count = trace.count("trace action", 1024);
+            std::vector<PublicAction> actions;
+            for (std::size_t step = 0; step < action_count; ++step) {
+                trace.expect("act");
+                actions.push_back({seat_named(trace.word()), trace.word()});
+            }
+            const auto stop = trace.word();
+            if (stop == "flop") {
+                const auto flop = trace.cards(trace.count("flop card", 3));
+                trace.end();
+                return replay_to_flop(model.config, forced, actions, flop);
+            }
+            if (stop == "preflop") {
+                const auto expected_actor = seat_named(trace.word());
+                trace.end();
+                return replay_to_preflop_decision(model.config, forced, actions, expected_actor);
+            }
+            throw std::invalid_argument("trace needs a flop or a preflop actor target");
         }
-        if (stop == "preflop") {
-            const auto expected_actor = seat_named(trace.word());
-            trace.end();
-            return replay_to_preflop_decision(model.config, forced, actions, expected_actor);
+        trace.expect("steps");
+        const auto step_count = trace.count("trace step", 1024);
+        std::vector<ReplayStep> steps;
+        steps.reserve(step_count);
+        for (std::size_t i = 0; i < step_count; ++i) {
+            const auto kind = trace.word();
+            if (kind == "act") {
+                steps.push_back({ReplayStep::Kind::action, {seat_named(trace.word()), trace.word()}, {}});
+            } else if (kind == "flop") {
+                steps.push_back({ReplayStep::Kind::deal_flop, {}, trace.cards(3)});
+            } else if (kind == "turn") {
+                steps.push_back({ReplayStep::Kind::deal_turn, {}, trace.cards(1)});
+            } else if (kind == "river") {
+                steps.push_back({ReplayStep::Kind::deal_river, {}, trace.cards(1)});
+            } else {
+                throw std::invalid_argument("unknown v2 replay step " + kind);
+            }
         }
-        throw std::invalid_argument("trace needs a flop or a preflop actor target");
+        trace.expect("stop");
+        const auto stage = trace.word();
+        ReplayStop stop{};
+        if (stage == "preflop") stop.street = 0;
+        else if (stage == "flop") stop.street = 1;
+        else if (stage == "turn") stop.street = 2;
+        else if (stage == "river") stop.street = 3;
+        else throw std::invalid_argument("unknown v2 replay target street " + stage);
+        const auto actor_tok = trace.word();
+        if (actor_tok != "*") stop.expected_actor = seat_named(actor_tok);
+        trace.end();
+        return replay_trace(model.config, forced, steps, stop);
     }();
-    std::cout << "{\"schema\":\"river-gto-replay/v1\",\"profile\":" << std::quoted(model.profile_id)
+    std::cout << "{\"schema\":" << (v2 ? "\"river-gto-replay/v2\"" : "\"river-gto-replay/v1\"")
+              << ",\"profile\":" << std::quoted(model.profile_id)
               << ",\"variant\":" << std::quoted(std::string(variant_name(model.config.variant)))
               << ",\"depth_bb\":" << model.depth
               << ",\"chips_per_bb\":" << model.chips_per_bb
+              << ",\"street\":" << result.street
+              << ",\"initial_street_raises\":" << result.initial_street_raises
               << ",\"actor_seat\":" << result.first_to_act
               << ",\"actor_pos\":" << std::quoted(names[result.first_to_act])
               << ",\"postflop_first\":" << model.config.postflop_first
@@ -498,12 +602,24 @@ void emit_replay(const Model& model, const char* trace_file) {
     std::cout << "}\n";
 }
 
-void apply_solve_flags(int argc, char* argv[], int start, Model& model) {
+void apply_solve_flags(int argc, char* argv[], int start, Model& model, bool allow_compact_flags = false) {
     for (int i = start; i < argc; ++i) {
         const std::string_view flag(argv[i]);
         if (flag == "--cfr+" || flag == "--cfr-plus") model.options.algorithm = gto::Algorithm::cfr_plus;
         else if (flag == "--dcfr") model.options.algorithm = gto::Algorithm::dcfr;
         else if (flag == "--vanilla") model.options.algorithm = gto::Algorithm::vanilla;
+        else if (allow_compact_flags && flag == "--float") model.options.single_precision = true;
+        else if (allow_compact_flags && flag == "--compress-runouts") model.options.compress_runouts = true;
+        else if (allow_compact_flags && flag == "--initial-street-only") model.options.initial_street_only = true;
+        else if (allow_compact_flags && flag == "--max-cells" && i + 1 < argc) {
+            const std::string_view txt(argv[++i]);
+            std::size_t cells = 0;
+            const auto p = std::from_chars(txt.data(), txt.data() + txt.size(), cells);
+            if (p.ec != std::errc{} || p.ptr != txt.data() + txt.size() || cells == 0) {
+                throw std::invalid_argument("invalid --max-cells count");
+            }
+            model.options.max_cells = cells;
+        }
         else throw std::invalid_argument("unknown solve flag: " + std::string(flag));
     }
 }
@@ -522,13 +638,13 @@ int main(int argc, char* argv[]) {
         }
         if (argc >= 3 && std::string_view(argv[1]) == "solve") {
             auto model = load_model(argv[2]);
-            apply_solve_flags(argc, argv, 3, model);
+            apply_solve_flags(argc, argv, 3, model, false);
             emit(model, solve(model.config, model.options));
             return 0;
         }
         if (argc >= 3 && std::string_view(argv[1]) == "compact") {
             auto model = load_model(argv[2], std::numeric_limits<std::size_t>::max());
-            apply_solve_flags(argc, argv, 3, model);
+            apply_solve_flags(argc, argv, 3, model, true);
             const auto result = solve_compact(model.config, model.options);
             emit(model, result.solution, &result);
             return 0;
@@ -550,6 +666,8 @@ int main(int argc, char* argv[]) {
                     sample_opts.abstraction = Abstraction::canonical;
                 } else if (arg == "--cfr+" || arg == "--cfr-plus") {
                     sample_opts.cfr_plus = true;
+                } else if (arg == "--initial-street-only") {
+                    sample_opts.initial_street_only = true;
                 } else if (arg == "--buckets" && i + 1 < argc) {
                     sample_opts.abstraction = Abstraction::bucketed;
                     const std::string_view btxt(argv[++i]);
@@ -567,6 +685,14 @@ int main(int argc, char* argv[]) {
                         throw std::invalid_argument("invalid --threads count");
                     }
                     sample_opts.threads = t;
+                } else if (arg == "--eval" && i + 1 < argc) {
+                    const std::string_view etxt(argv[++i]);
+                    std::size_t eval_n = 0;
+                    const auto p = std::from_chars(etxt.data(), etxt.data() + etxt.size(), eval_n);
+                    if (p.ec != std::errc{} || p.ptr != etxt.data() + etxt.size() || eval_n == 0) {
+                        throw std::invalid_argument("invalid --eval count");
+                    }
+                    sample_opts.eval_iterations = eval_n;
                 } else {
                     throw std::invalid_argument("unknown sample flag: " + std::string(arg));
                 }
@@ -575,10 +701,10 @@ int main(int argc, char* argv[]) {
             return 0;
         }
         if (argc == 2 && std::string_view(argv[1]) == "--help") {
-            std::cout << "Usage: river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N] [--threads N] [--cfr+] | river-gto compact MODEL [--cfr+|--dcfr]\n";
+            std::cout << "Usage: river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N] [--threads N] [--cfr+] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]\n";
             return 0;
         }
-        throw std::invalid_argument("usage: river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N] [--threads N] [--cfr+] | river-gto compact MODEL [--cfr+|--dcfr]");
+        throw std::invalid_argument("usage: river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N] [--threads N] [--cfr+] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]");
     } catch (const std::exception& error) {
         std::cerr << "river-gto: " << error.what() << '\n';
         return 2;

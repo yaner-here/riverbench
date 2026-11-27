@@ -3,11 +3,12 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { atomicJSON, hashFile } from './batch.ts'
 import { hashValue, inspectModel, list, object, parseCatalog, parseJob, parseProfiles, resource, sha256, sourceProvenance, text,
-  validateOutput, validateSource, type ExactBackend, type Job, type Spot } from './batch-validation.ts'
+  validateOutput, validateSource, type Job, type SolverBackend, type Spot } from './batch-validation.ts'
 import { checkReplay, isFlopRoot, isPreflopSpot } from './replay-validation.ts'
 
 const metadataLimit = 128 * 1024 * 1024
-const nativeOutputLimit = 256 * 1024 * 1024
+const nativeOutputLimit = 512 * 1024 * 1024
+const modelLimit = 512 * 1024 * 1024
 
 async function bounded(path: string, limit: number) {
   const info = await stat(path)
@@ -107,13 +108,17 @@ async function verifyReceipt(archive: Archive, file: string, catalog: Map<string
   if (manifest.catalog.sha256 !== catalogSha256 || manifest.catalog.reference !== identity.catalogReference ||
     (manifest.solverSha256 !== undefined && manifest.solverSha256 !== solver)) throw new Error('Originating manifest catalog or solver mismatch')
   const job = manifest.jobs.get(spotKey)
-  let expectedBackend: ExactBackend = 'solve'
+  let expectedBackend: SolverBackend = 'solve'
   if (identity.backend !== undefined) {
-    if (identity.backend !== 'solve' && identity.backend !== 'compact') throw new Error('Invalid receipt backend')
+    if (identity.backend !== 'solve' && identity.backend !== 'compact' && identity.backend !== 'sample') {
+      throw new Error('Invalid receipt backend')
+    }
     expectedBackend = identity.backend
   }
   if (!job || job.profile !== identity.profile || job.depth !== identity.depth || job.actorSeat !== identity.actorSeat ||
     job.actorPos !== identity.actorPos || (job.backend !== undefined && job.backend !== expectedBackend) ||
+    JSON.stringify(job.sample) !== JSON.stringify(identity.sample) ||
+    JSON.stringify(job.compact) !== JSON.stringify(identity.compact) ||
     job.model.sha256 !== identity.modelSha256 || job.source.sha256 !== identity.sourceSha256 ||
     job.source.reference !== identity.sourceReference || JSON.stringify(job.threshold) !== JSON.stringify(identity.threshold)) {
     throw new Error('Receipt identity does not match the archived originating job')
@@ -121,7 +126,7 @@ async function verifyReceipt(archive: Archive, file: string, catalog: Map<string
   const profile = profiles.get(job.profile)
   if (!profile || !profile.depths.has(job.depth) || job.actorSeat >= profile.seats) throw new Error('Profile or seat is not supported by archived native listing')
   const stdoutSha = hashValue(receipt.stdoutSha256, 'native output SHA-256')
-  const [modelText, sourceText, stdout] = await Promise.all([archive.checkedText(job.model.sha256, 32 * 1024 * 1024),
+  const [modelText, sourceText, stdout] = await Promise.all([archive.checkedText(job.model.sha256, modelLimit),
     archive.checkedText(job.source.sha256), archive.checkedText(stdoutSha, nativeOutputLimit)])
   if (receipt.stderrSha256 !== undefined) await archive.verifyBlob(hashValue(receipt.stderrSha256, 'native diagnostic SHA-256'))
   const source = validateSource(JSON.parse(sourceText), job)
@@ -133,7 +138,7 @@ async function verifyReceipt(archive: Archive, file: string, catalog: Map<string
   if (source.replay) {
     replayOutputSha256 = hashValue(receipt.replayOutputSha256, 'native replay output SHA-256')
     const [start, trace, replay] = await Promise.all([
-      archive.checkedText(source.replay.startModel.sha256, 32 * 1024 * 1024), archive.checkedText(source.replay.trace.sha256),
+      archive.checkedText(source.replay.startModel.sha256, modelLimit), archive.checkedText(source.replay.trace.sha256),
       archive.checkedText(replayOutputSha256),
     ])
     replayActions = checkReplay(start, trace, modelText, JSON.parse(replay), job, spot, profile).actions

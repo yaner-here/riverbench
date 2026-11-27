@@ -6,15 +6,15 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import {
   hashValue, inspectModel, integer, list, object, parseCatalog, parseJob, parseProfiles, resource,
-  sha256, sourceProvenance, validateOutput, validateSource, type ExactBackend, type Job, type JsonObject, type Profile, type Resource, type Spot,
+  sha256, sourceProvenance, validateOutput, validateSource, type Job, type JsonObject, type Profile, type Resource, type SolverBackend, type Spot,
 } from './batch-validation.ts'
 import { checkReplay, isFlopRoot, isPreflopSpot } from './replay-validation.ts'
 
 const protocol = 'river-gto-batch/v1'
 const resultSchema = 'river-gto-result/v1'
-const maxModelBytes = 32 * 1024 * 1024
+const maxModelBytes = 512 * 1024 * 1024
 const maxMetadataBytes = 128 * 1024 * 1024
-const maxStdoutBytes = 256 * 1024 * 1024
+const maxStdoutBytes = 512 * 1024 * 1024
 const maxStderrBytes = 64 * 1024
 
 function describe(error: unknown) {
@@ -164,7 +164,7 @@ type Context = {
   catalogReference: string
   catalog: Map<string, Spot>
   profiles: Map<string, Profile>
-  defaultBackend?: ExactBackend
+  defaultBackend?: SolverBackend
   requireReplay: boolean
   requirePreflopReplay: boolean
   timeoutMs?: number
@@ -173,8 +173,8 @@ type Context = {
 async function runJob(job: Job, ctx: Context): Promise<JobReport> {
   const { spotKey } = job
   const directoryKey = sha256(spotKey)
-  const selectedBackend: ExactBackend = job.backend ?? ctx.defaultBackend ?? 'solve'
-  const recordBackend = job.backend !== undefined || ctx.defaultBackend === 'compact'
+  const selectedBackend: SolverBackend = job.backend ?? ctx.defaultBackend ?? 'solve'
+  const recordBackend = job.backend !== undefined || ctx.defaultBackend === 'compact' || ctx.defaultBackend === 'sample'
   const identity = {
     schema: resultSchema,
     spotKey,
@@ -183,6 +183,8 @@ async function runJob(job: Job, ctx: Context): Promise<JobReport> {
     actorSeat: job.actorSeat,
     ...(job.actorPos !== undefined && { actorPos: job.actorPos }),
     ...(recordBackend && { backend: selectedBackend }),
+    ...(job.sample !== undefined && { sample: job.sample }),
+    ...(job.compact !== undefined && { compact: job.compact }),
     threshold: job.threshold,
     modelSha256: job.model.sha256,
     sourceSha256: job.source.sha256,
@@ -284,7 +286,29 @@ async function runJob(job: Job, ctx: Context): Promise<JobReport> {
         replayOutputSha256 = await hashFile(played.stdout)
         await ctx.evidence.stage(replayWorkspace, { path: played.stdout, sha256: replayOutputSha256 })
       }
-      const executed = await execute(ctx.solver, [selectedBackend, modelPath], workspace, ctx.timeoutMs)
+      const solverArgs = selectedBackend === 'sample'
+        ? (() => {
+            if (!job.sample) throw new JobFailure('invalid', 'Sample backend requires sample configuration on job')
+            const args = ['sample', modelPath, String(job.sample.seed)]
+            if (job.sample.uniformPrivate) args.push('--uniform-private')
+            if (job.sample.cfrPlus) args.push('--cfr+')
+            if (job.sample.initialStreetOnly) args.push('--initial-street-only')
+            if (job.sample.abstraction === 'canonical') args.push('--canonical')
+            else if (job.sample.abstraction === 'bucketed') args.push('--buckets', String(job.sample.buckets ?? 64))
+            args.push('--eval', String(job.sample.evalIterations))
+            return args
+          })()
+        : selectedBackend === 'compact'
+          ? (() => {
+              const args = ['compact', modelPath]
+              if (job.compact?.singlePrecision) args.push('--float')
+              if (job.compact?.compressRunouts) args.push('--compress-runouts')
+              if (job.compact?.initialStreetOnly) args.push('--initial-street-only')
+              if (job.compact?.maxCells !== undefined) args.push('--max-cells', String(job.compact.maxCells))
+              return args
+            })()
+          : [selectedBackend, modelPath]
+      const executed = await execute(ctx.solver, solverArgs, workspace, ctx.timeoutMs)
       if (await exists(executed.stderr) && (await stat(executed.stderr)).size <= maxStderrBytes) {
         stderrEvidence = await hashFile(executed.stderr)
         await ctx.evidence.stage(workspace, { path: executed.stderr, sha256: stderrEvidence })
@@ -345,9 +369,11 @@ async function main() {
     return
   }
   if (!values.manifest || !values.solver || !values.output) throw new Error('Specify --manifest, --solver and --output')
-  let defaultBackend: ExactBackend | undefined
+  let defaultBackend: SolverBackend | undefined
   if (values.backend !== undefined) {
-    if (values.backend !== 'solve' && values.backend !== 'compact') throw new Error('--backend must be solve or compact')
+    if (values.backend !== 'solve' && values.backend !== 'compact' && values.backend !== 'sample') {
+      throw new Error('--backend must be solve, compact or sample')
+    }
     defaultBackend = values.backend
   }
   const concurrency = decimalOption(values.jobs, 'jobs', 64)

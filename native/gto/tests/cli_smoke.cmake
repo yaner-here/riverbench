@@ -30,6 +30,27 @@ if(NOT result MATCHES "\"profile\":\"CashHuGeneral_HuNL100R100\"" OR
   message(FATAL_ERROR "The example does not include the expected result fields: ${result}")
 endif()
 
+execute_process(COMMAND "${RIVER_GTO}" compact "${EXAMPLE}" --dcfr --float
+  RESULT_VARIABLE status OUTPUT_VARIABLE compact_result ERROR_VARIABLE diagnostic)
+if(NOT status STREQUAL "0")
+  message(FATAL_ERROR "Compact example solve failed (${status}): ${diagnostic}")
+endif()
+if(NOT compact_result MATCHES "\"schema\":\"river-gto-compact-river/v1\"" OR
+   NOT compact_result MATCHES "\"equity\":[0-9]")
+  message(FATAL_ERROR "Compact example output missing schema or equity: ${compact_result}")
+endif()
+
+execute_process(COMMAND "${RIVER_GTO}" sample "${EXAMPLE}" 42 --cfr+ --eval 64
+  RESULT_VARIABLE status OUTPUT_VARIABLE sample_result ERROR_VARIABLE diagnostic)
+if(NOT status STREQUAL "0")
+  message(FATAL_ERROR "Sampled eval example failed (${status}): ${diagnostic}")
+endif()
+if(NOT sample_result MATCHES "\"schema\":\"river-gto-sampled/v1\"" OR
+   NOT sample_result MATCHES "\"sampled_nash_conv\":[0-9]" OR
+   NOT sample_result MATCHES "\"equity\":")
+  message(FATAL_ERROR "Sampled eval output missing sampled_nash_conv or equity: ${sample_result}")
+endif()
+
 set(invalid_model "${CMAKE_CURRENT_BINARY_DIR}/invalid-model.gto")
 file(WRITE "${invalid_model}" "river-gto-v1\nmode\n")
 execute_process(COMMAND "${RIVER_GTO}" solve "${invalid_model}"

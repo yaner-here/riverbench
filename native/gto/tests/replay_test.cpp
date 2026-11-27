@@ -171,6 +171,61 @@ void invalid_snapshots_and_actions_fail_closed() {
                                    "duplicate community cards are invalid");
 }
 
+void multi_street_replay_tracks_flop_turn_river_actions_and_street_raise_counts() {
+    using Step = poker::ReplayStep;
+    auto config = three_seat_model();
+    config.raises[1] = {{RaiseKind::to, 4}, {RaiseKind::to, 10}};
+    config.raises[2] = {{RaiseKind::to, 8}, {RaiseKind::to, 20}};
+    config.raises[3] = {{RaiseKind::to, 15}, {RaiseKind::to, 35}};
+
+    const auto flop = sample_flop();  // As(51), Kd(45), 7c(20) -> sorted 20,45,51
+    const auto turn = poker::parse_card("4h");   // 10
+    const auto river = poker::parse_card("2s");  // 3
+
+    // Replay to an open Turn decision after preflop R2.5-F-C and flop X-B4-C.
+    const std::vector<Step> to_turn = {
+        {Step::Kind::action, {0, "raise:5"}, {}},
+        {Step::Kind::action, {1, "fold"}, {}},
+        {Step::Kind::action, {2, "call"}, {}},
+        {Step::Kind::deal_flop, {}, flop},
+        {Step::Kind::action, {2, "check"}, {}},
+        {Step::Kind::action, {0, "raise:4"}, {}},
+        {Step::Kind::action, {2, "call"}, {}},
+        {Step::Kind::deal_turn, {}, {turn}},
+    };
+    const auto turn_snap = poker::replay_trace(config, three_max, to_turn, {2, 2});
+    check(turn_snap.street == 2 && turn_snap.initial_street_raises == 0, "turn root has street=2 and 0 street raises");
+    check(turn_snap.pot == 19 && turn_snap.first_to_act == 2, "pot is 1 (folded SB) + 9*2 = 19, BB acts first");
+    check(turn_snap.board == std::vector<poker::Card>{flop[0], flop[1], flop[2], turn}, "preserves exact 4-card board order");
+
+    // Continue through turn bet+call to River, then OOP bets 15 and IP raises to 35 -> OOP faces river raise (initial_street_raises=1).
+    auto to_river_facing_raise = to_turn;
+    to_river_facing_raise.push_back({Step::Kind::action, {2, "raise:8"}, {}});
+    to_river_facing_raise.push_back({Step::Kind::action, {0, "call"}, {}});
+    to_river_facing_raise.push_back({Step::Kind::deal_river, {}, {river}});
+    to_river_facing_raise.push_back({Step::Kind::action, {2, "raise:15"}, {}});
+    to_river_facing_raise.push_back({Step::Kind::action, {0, "raise:35"}, {}});
+
+    const auto river_snap = poker::replay_trace(config, three_max, to_river_facing_raise, {3, 2});
+    check(river_snap.street == 3 && river_snap.initial_street_raises == 1,
+          "river snapshot after bet+raise records initial_street_raises = 1");
+    check(river_snap.pot == 85 && river_snap.current_bet == 35 && river_snap.last_full_raise == 20,
+          "river pot is 35 (turn pot) + 15 + 35 = 85 with full raise 20");
+    check(river_snap.seats[2].street_committed == 15 && river_snap.seats[0].street_committed == 35,
+          "tracks live street commitments on river");
+
+    // Reject duplicate turn card colliding with flop, or dealing river while turn action is still open.
+    auto dup_turn = to_turn;
+    dup_turn.back().cards = {flop[0]};
+    rejects<std::invalid_argument>([&] { poker::replay_trace(config, three_max, dup_turn, {2, 2}); },
+                                   "cannot deal a turn card already on the flop");
+    auto premature_river = to_turn;
+    premature_river.push_back({Step::Kind::action, {2, "raise:8"}, {}});
+    premature_river.push_back({Step::Kind::deal_river, {}, {river}});
+    rejects<std::invalid_argument>([&] { poker::replay_trace(config, three_max, premature_river, {3, 2}); },
+                                   "cannot deal river before turn bet is called");
+}
+
 }  // namespace
 
 int main() {
@@ -179,5 +234,6 @@ int main() {
                       {"literal legacy five-bet path and explicit valid alternative", literal_legacy_five_bet_line_cannot_replay_as_heads_up},
                       {"preflop retained prefixes are exact live decisions", preflop_preserved_prefixes_report_exact_next_decisions},
                       {"impossible preflop decisions fail closed", preflop_replay_rejects_impossible_decision_endpoints},
-                      {"invalid public snapshots and paths", invalid_snapshots_and_actions_fail_closed}});
+                      {"invalid public snapshots and paths", invalid_snapshots_and_actions_fail_closed},
+                      {"multi-street flop, turn, and river public replay", multi_street_replay_tracks_flop_turn_river_actions_and_street_raise_counts}});
 }

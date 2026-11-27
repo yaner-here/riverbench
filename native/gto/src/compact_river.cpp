@@ -14,6 +14,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 
 namespace gto::poker {
@@ -31,26 +32,38 @@ constexpr double probability_tolerance = 1e-9;
 
 struct RangeIndex {
     const std::vector<RiverHand>& cards;
+    bool is_nlhe = true;
     std::vector<std::size_t> by_rank;
+    std::vector<std::uint64_t> sorted_masks;
+    std::vector<std::uint32_t> sorted_ranks;
     std::array<std::vector<std::size_t>, 52> by_card;
     std::map<std::array<Card, 2>, std::size_t> by_hand;
     const std::vector<std::uint32_t>* runout_ranks;
 
     explicit RangeIndex(const std::vector<RiverHand>& hands, const std::vector<std::uint32_t>* ranks = nullptr,
                         Card blocked_a = 52, Card blocked_b = 52)
-        : cards(hands), runout_ranks(ranks) {
+        : cards(hands), is_nlhe(hands.empty() || hands[0].card_count == 2), runout_ranks(ranks) {
+        const std::uint64_t blocked_mask =
+            (blocked_a < 52 ? (std::uint64_t{1} << blocked_a) : 0ULL) |
+            (blocked_b < 52 ? (std::uint64_t{1} << blocked_b) : 0ULL);
         for (std::size_t h = 0; h < cards.size(); ++h) {
-            const auto c0 = cards[h].cards[0];
-            const auto c1 = cards[h].cards[1];
-            if (c0 != blocked_a && c1 != blocked_a && c0 != blocked_b && c1 != blocked_b) {
+            if ((cards[h].mask & blocked_mask) == 0) {
                 by_rank.push_back(h);
             }
         }
         std::stable_sort(by_rank.begin(), by_rank.end(), [&](std::size_t a, std::size_t b) { return rank(a) < rank(b); });
+        sorted_masks.reserve(by_rank.size());
+        sorted_ranks.reserve(by_rank.size());
         for (const auto i : by_rank) {
             const auto& hand = cards[i];
-            for (const auto card : hand.cards) by_card[card].push_back(i);
-            by_hand.emplace(hand.cards, i);
+            sorted_masks.push_back(hand.mask);
+            sorted_ranks.push_back(rank(i));
+            if (is_nlhe) {
+                const std::array<Card, 2> pair{hand.cards[0], hand.cards[1]};
+                by_card[pair[0]].push_back(i);
+                by_card[pair[1]].push_back(i);
+                by_hand.emplace(pair, i);
+            }
         }
     }
 
@@ -59,27 +72,47 @@ struct RangeIndex {
     }
 
     std::size_t compatible_count(const RiverHand& hand) const {
-        return by_rank.size() - (by_card[hand.cards[0]].size() + by_card[hand.cards[1]].size() - by_hand.count(hand.cards));
+        if (is_nlhe && hand.card_count == 2) {
+            const std::array<Card, 2> pair{hand.cards[0], hand.cards[1]};
+            return by_rank.size() - (by_card[pair[0]].size() + by_card[pair[1]].size() - by_hand.count(pair));
+        }
+        std::size_t cnt = 0;
+        const auto mask = hand.mask;
+        for (const auto m : sorted_masks) {
+            if ((m & mask) == 0) ++cnt;
+        }
+        return cnt;
     }
 
     static bool disjoint(const RiverHand& a, const RiverHand& b) {
-        return a.cards[0] != b.cards[0] && a.cards[0] != b.cards[1] &&
-               a.cards[1] != b.cards[0] && a.cards[1] != b.cards[1];
+        return (a.mask & b.mask) == 0;
     }
 };
 
 class OpponentMass {
 public:
-    OpponentMass(const RangeIndex& index, const Values& weights) : index_(index), weights_(weights), all_(prefix(index.by_rank)) {
-        for (std::size_t card = 0; card < cards_.size(); ++card) cards_[card] = prefix(index.by_card[card]);
+    OpponentMass(const RangeIndex& index, const Values& weights) : index_(index), weights_(weights) {
+        if (index_.is_nlhe) {
+            all_ = prefix(index.by_rank);
+            for (std::size_t card = 0; card < cards_.size(); ++card) cards_[card] = prefix(index.by_card[card]);
+        } else {
+            sorted_weights_.reserve(index.by_rank.size());
+            for (const auto h : index.by_rank) sorted_weights_.push_back(weights[h]);
+        }
     }
 
     template<class Work>
     Masses outcomes(const RiverHand& hand, std::uint32_t rank, Work&& charge_scan) const {
+        if (!index_.is_nlhe) {
+            charge_scan(index_.by_rank.size() / 8 + 1);
+            return exact_scan_outcomes(hand, rank);
+        }
+
+        const std::array<Card, 2> pair{hand.cards[0], hand.cards[1]};
         const auto total = split(index_.by_rank, all_, rank);
-        const auto left = split(index_.by_card[hand.cards[0]], cards_[hand.cards[0]], rank);
-        const auto right = split(index_.by_card[hand.cards[1]], cards_[hand.cards[1]], rank);
-        const auto same = index_.by_hand.find(hand.cards);
+        const auto left = split(index_.by_card[pair[0]], cards_[pair[0]], rank);
+        const auto right = split(index_.by_card[pair[1]], cards_[pair[1]], rank);
+        const auto same = index_.by_hand.find(pair);
         Masses result{};
         const auto epsilon = 16 * std::numeric_limits<long double>::epsilon();
         bool cancellation = false;
@@ -103,6 +136,27 @@ public:
     }
 
 private:
+    Masses exact_scan_outcomes(const RiverHand& hand, std::uint32_t rank) const {
+        const auto& sr = index_.sorted_ranks;
+        const auto& sm = index_.sorted_masks;
+        const auto lo_it = std::lower_bound(sr.begin(), sr.end(), rank);
+        const auto hi_it = std::upper_bound(lo_it, sr.end(), rank);
+        const auto lo = static_cast<std::size_t>(lo_it - sr.begin());
+        const auto hi = static_cast<std::size_t>(hi_it - sr.begin());
+        const auto n = sr.size();
+        Masses out{};
+        for (std::size_t k = 0; k < lo; ++k) {
+            if ((hand.mask & sm[k]) == 0) out[0] += sorted_weights_[k];
+        }
+        for (std::size_t k = lo; k < hi; ++k) {
+            if ((hand.mask & sm[k]) == 0) out[1] += sorted_weights_[k];
+        }
+        for (std::size_t k = hi; k < n; ++k) {
+            if ((hand.mask & sm[k]) == 0) out[2] += sorted_weights_[k];
+        }
+        return out;
+    }
+
     Values prefix(const std::vector<std::size_t>& order) const {
         Values sum(order.size() + 1, 0);
         for (std::size_t i = 0; i < order.size(); ++i) sum[i + 1] = sum[i] + weights_[order[i]];
@@ -123,6 +177,7 @@ private:
     const Values& weights_;
     Values all_;
     std::array<Values, 52> cards_;
+    Values sorted_weights_;
 };
 
 struct BoardRunout {
@@ -232,16 +287,69 @@ private:
 
 struct Policy {
     std::size_t actions = 0;
+    bool single_precision = false;
     std::vector<double> regrets;
     std::vector<double> average;
     std::vector<double> current;
+    std::vector<float> regrets_f;
+    std::vector<float> average_f;
+    std::vector<float> current_f;
     std::vector<bool> locked_hands;
     std::vector<double> locked_probs;
 
+    void allocate(std::size_t action_count, std::size_t cells, bool use_float) {
+        actions = action_count;
+        single_precision = use_float;
+        if (single_precision) {
+            regrets_f.assign(cells, 0.0f);
+            average_f.assign(cells, 0.0f);
+            current_f.assign(cells, 0.0f);
+        } else {
+            regrets.assign(cells, 0.0);
+            average.assign(cells, 0.0);
+            current.assign(cells, 0.0);
+        }
+    }
+
+    std::size_t cell_count() const {
+        return single_precision ? current_f.size() : current.size();
+    }
+
+    double prob(std::size_t offset) const {
+        return single_precision ? static_cast<double>(current_f[offset]) : current[offset];
+    }
+
+    void accumulate(std::size_t offset, double regret_delta, double avg_delta) {
+        if (single_precision) {
+            regrets_f[offset] += static_cast<float>(regret_delta);
+            average_f[offset] += static_cast<float>(avg_delta);
+        } else {
+            regrets[offset] += regret_delta;
+            average[offset] += avg_delta;
+        }
+    }
+
     void refresh(bool use_average) {
         if (actions == 0) return;
+        const auto hands = cell_count() / actions;
+        if (single_precision) {
+            const auto& source = use_average ? average_f : regrets_f;
+            for (std::size_t h = 0; h < hands; ++h) {
+                const auto begin = h * actions;
+                if (!locked_hands.empty() && locked_hands[h]) {
+                    for (std::size_t a = 0; a < actions; ++a) current_f[begin + a] = static_cast<float>(locked_probs[begin + a]);
+                    continue;
+                }
+                double total = 0;
+                for (std::size_t a = 0; a < actions; ++a) total += std::max(0.0, static_cast<double>(source[begin + a]));
+                for (std::size_t a = 0; a < actions; ++a) {
+                    current_f[begin + a] = static_cast<float>(
+                        total > 0 ? std::max(0.0, static_cast<double>(source[begin + a])) / total : 1.0 / actions);
+                }
+            }
+            return;
+        }
         const auto& source = use_average ? average : regrets;
-        const auto hands = current.size() / actions;
         for (std::size_t h = 0; h < hands; ++h) {
             const auto begin = h * actions;
             if (!locked_hands.empty() && locked_hands[h]) {
@@ -258,7 +366,29 @@ struct Policy {
 
     void post_iteration(Algorithm algorithm, std::size_t t) {
         if (actions == 0 || algorithm == Algorithm::vanilla) return;
-        const auto hands = regrets.size() / actions;
+        const auto hands = cell_count() / actions;
+        if (single_precision) {
+            if (algorithm == Algorithm::cfr_plus) {
+                for (std::size_t h = 0; h < hands; ++h) {
+                    if (!locked_hands.empty() && locked_hands[h]) continue;
+                    const auto begin = h * actions;
+                    for (std::size_t a = 0; a < actions; ++a) regrets_f[begin + a] = std::max(0.0f, regrets_f[begin + a]);
+                }
+                return;
+            }
+            const float t_alpha = static_cast<float>(std::pow(static_cast<double>(t), 1.5));
+            const float pos_discount = t_alpha / (t_alpha + 1.0f);
+            constexpr float neg_discount = 0.5f;
+            for (std::size_t h = 0; h < hands; ++h) {
+                if (!locked_hands.empty() && locked_hands[h]) continue;
+                const auto begin = h * actions;
+                for (std::size_t a = 0; a < actions; ++a) {
+                    auto& r = regrets_f[begin + a];
+                    r *= (r >= 0.0f ? pos_discount : neg_discount);
+                }
+            }
+            return;
+        }
         if (algorithm == Algorithm::cfr_plus) {
             for (std::size_t h = 0; h < hands; ++h) {
                 if (!locked_hands.empty() && locked_hands[h]) continue;
@@ -306,7 +436,7 @@ public:
             if (runouts_.at(key).deals > 0) active_pair_keys_.push_back(key);
         }
         std::size_t policy_cells = 0;
-        constexpr std::size_t max_policy_cells = 64'000'000;
+        const std::size_t max_policy_cells = std::max<std::size_t>(1, options_.max_cells);
         for (std::size_t id = 0; id < tree_.nodes.size(); ++id) {
             const auto& node = tree_.nodes[id];
             if (node.terminal || node.chance != CompactChanceKind::none || node_deals(node) == 0) continue;
@@ -317,8 +447,8 @@ public:
             if (cells > max_policy_cells - policy_cells) throw std::length_error("compact river strategy memory limit exceeded");
             policy_cells += cells;
             charge(cells);
-            policies_[id] = {actions, std::vector<double>(cells), std::vector<double>(cells), std::vector<double>(cells), {}, {}};
-            reports_[id].resize(hands);
+            policies_[id].allocate(actions, cells, options_.single_precision);
+            if (should_report(node)) reports_[id].resize(hands);
         }
         bind_locks();
     }
@@ -347,10 +477,16 @@ public:
         result.public_nodes = tree_.nodes.size();
         result.supported_hands = supported_counts_;
         result.compatible_deals = deals_;
+        result.compressed_turn_orbits = tree_.compressed_turn_orbits;
+        result.compressed_river_orbits = tree_.compressed_river_orbits;
         auto& out = result.solution;
         out.nodes = 1;
         for (const auto& node : tree_.nodes) {
-            const auto count = explicit_node_Contribution(node);
+            const auto base_count = explicit_node_Contribution(node);
+            if (base_count > 0 && node.multiplicity > std::numeric_limits<std::size_t>::max() / base_count) {
+                throw std::length_error("compact logical tree size is not representable");
+            }
+            const auto count = base_count * node.multiplicity;
             if (count > std::numeric_limits<std::size_t>::max() - out.nodes) {
                 throw std::length_error("compact logical tree size is not representable");
             }
@@ -394,14 +530,14 @@ public:
         evaluation.constrained_nash_conv = locked_info_sets_ > 0 ? static_cast<double>(constrained_residual) : evaluation.nash_conv;
         for (std::size_t id = 0; id < tree_.nodes.size(); ++id) {
             const auto& node = tree_.nodes[id];
-            if (node.terminal || node.chance != CompactChanceKind::none || node_deals(node) == 0) continue;
+            if (node.terminal || node.chance != CompactChanceKind::none || node_deals(node) == 0 || !should_report(node)) continue;
             const auto seat = tree_.active_seats[node.player];
             for (std::size_t h = 0; h < initial_[node.player].size(); ++h) {
                 if (!has_support(node, node.player, h)) continue;
                 auto& report = reports_[id][h];
                 StrategyRow row{seat, report.information_set, {}, node.actions};
                 for (std::size_t a = 0; a < node.actions.size(); ++a) {
-                    row.probabilities.push_back(policies_[id].current[h * node.actions.size() + a]);
+                    row.probabilities.push_back(policies_[id].prob(h * node.actions.size() + a));
                 }
                 out.strategy.push_back(std::move(row));
                 evaluation.information_sets.push_back(std::move(report));
@@ -430,6 +566,11 @@ private:
         }
         if (work > options_.max_work - work_) throw std::length_error("compact river solver exhausted its work limit");
         work_ += work;
+    }
+
+    bool should_report(const detail::RiverNode& node) const {
+        if (!options_.initial_street_only) return true;
+        return node.turn_card >= 52 && node.runout == fixed_board_key;
     }
 
     std::size_t node_deals(const detail::RiverNode& node) const {
@@ -496,7 +637,7 @@ private:
             }
             std::vector<double> normalized(lock.probabilities.size());
             for (std::size_t a = 0; a < lock.probabilities.size(); ++a) normalized[a] = lock.probabilities[a] / sum;
-            const auto norm_hand = normalize_lock_hand(Variant::nlhe, lock.hand);
+            const auto norm_hand = normalize_lock_hand(tree_.variant, lock.hand);
             bool matched = false;
             for (std::size_t id = 0; id < tree_.nodes.size(); ++id) {
                 const auto& node = tree_.nodes[id];
@@ -529,7 +670,7 @@ private:
 
     void refresh(bool use_average) {
         for (auto& policy : policies_) {
-            charge(policy.current.size());
+            charge(policy.cell_count());
             policy.refresh(use_average);
         }
     }
@@ -541,7 +682,7 @@ private:
     Values transition(const Values& reach, const Policy& policy, std::size_t action, std::size_t* local_work) {
         charge(reach.size(), local_work);
         Values result(reach.size());
-        for (std::size_t i = 0; i < reach.size(); ++i) result[i] = reach[i] * policy.current[i * policy.actions + action];
+        for (std::size_t i = 0; i < reach.size(); ++i) result[i] = reach[i] * policy.prob(i * policy.actions + action);
         return result;
     }
 
@@ -667,26 +808,30 @@ private:
         }
         if (node.chance == CompactChanceKind::turn_reveal) {
             const auto prob = 1.0L / tree_.legal_turns_per_deal;
-            for (const auto child_id : node.children) {
+            for (std::size_t b = 0; b < node.children.size(); ++b) {
+                const auto child_id = node.children[b];
                 const auto turn = tree_.nodes[child_id].turn_card;
                 const auto& tr = turn_runouts_.at(turn);
                 if (!tr.deals) continue;
+                const long double mult = node.child_orbits.empty() ? 1.0L : static_cast<long double>(node.child_orbits[b].size());
                 Values nr0(r0.size()), nr1(r1.size());
                 for (std::size_t h = 0; h < r0.size(); ++h) if (tr.supported[0][h]) nr0[h] = r0[h];
-                for (std::size_t h = 0; h < r1.size(); ++h) if (tr.supported[1][h]) nr1[h] = r1[h] * prob;
+                for (std::size_t h = 0; h < r1.size(); ++h) if (tr.supported[1][h]) nr1[h] = r1[h] * (prob * mult);
                 accumulate_bystanders(child_id, nr0, nr1, totals);
             }
             return;
         }
         if (node.chance == CompactChanceKind::river_reveal) {
             const auto prob = 1.0L / tree_.legal_rivers_per_deal;
-            for (const auto child_id : node.children) {
+            for (std::size_t b = 0; b < node.children.size(); ++b) {
+                const auto child_id = node.children[b];
                 const auto rk = tree_.nodes[child_id].runout;
                 const auto& rr = runouts_.at(rk);
                 if (!rr.deals) continue;
+                const long double mult = node.child_orbits.empty() ? 1.0L : static_cast<long double>(node.child_orbits[b].size());
                 Values nr0(r0.size()), nr1(r1.size());
                 for (std::size_t h = 0; h < r0.size(); ++h) if (rr.supported[0][h]) nr0[h] = r0[h];
-                for (std::size_t h = 0; h < r1.size(); ++h) if (rr.supported[1][h]) nr1[h] = r1[h] * prob;
+                for (std::size_t h = 0; h < r1.size(); ++h) if (rr.supported[1][h]) nr1[h] = r1[h] * (prob * mult);
                 accumulate_bystanders(child_id, nr0, nr1, totals);
             }
             return;
@@ -705,6 +850,60 @@ private:
         const auto& indexes = board_ranges(node);
         const OpponentMass distribution(indexes[1 - player], opponent);
         const auto seat = tree_.active_seats[player];
+        const bool is_river_node = (tree_.board_size == 5 || node.runout != fixed_board_key);
+        const bool is_turn_node = !is_river_node && (tree_.board_size == 4 || node.turn_card < 52);
+
+        Values eq_win(own.size(), 0.0L);
+        Values eq_tot(own.size(), 0.0L);
+        if (is_turn_node) {
+            for (const auto card : tree_.available_runout_cards) {
+                if (tree_.board_size == 3 && card == node.turn_card) continue;
+                const auto rk = tree_.board_size == 4
+                    ? static_cast<RunoutKey>(card)
+                    : pair_runout_key(node.turn_card, card);
+                const auto& rr = runouts_.at(rk);
+                if (!rr.deals) continue;
+                Values opp_r(opponent.size(), 0.0L);
+                bool any_opp = false;
+                for (std::size_t h = 0; h < opponent.size(); ++h) {
+                    if (rr.supported[1 - player][h] && opponent[h] > 0) {
+                        opp_r[h] = opponent[h];
+                        any_opp = true;
+                    }
+                }
+                if (!any_opp) continue;
+                const OpponentMass dist_r(rr.ranges[1 - player], opp_r);
+                for (std::size_t h = 0; h < own.size(); ++h) {
+                    if (!rr.supported[player][h]) continue;
+                    const auto m = dist_r.outcomes(rr.ranges[player].cards[h], rr.ranges[player].rank(h),
+                                                   [&](std::size_t w) { charge(w, local_work); });
+                    eq_win[h] += m[0] + 0.5L * m[1];
+                    eq_tot[h] += m[0] + m[1] + m[2];
+                }
+            }
+        } else if (!is_river_node) {
+            for (const auto key : active_pair_keys_) {
+                const auto& rr = runouts_.at(key);
+                Values opp_r(opponent.size(), 0.0L);
+                bool any_opp = false;
+                for (std::size_t h = 0; h < opponent.size(); ++h) {
+                    if (rr.supported[1 - player][h] && opponent[h] > 0) {
+                        opp_r[h] = opponent[h];
+                        any_opp = true;
+                    }
+                }
+                if (!any_opp) continue;
+                const OpponentMass dist_r(rr.ranges[1 - player], opp_r);
+                for (std::size_t h = 0; h < own.size(); ++h) {
+                    if (!rr.supported[player][h]) continue;
+                    const auto m = dist_r.outcomes(rr.ranges[player].cards[h], rr.ranges[player].rank(h),
+                                                   [&](std::size_t w) { charge(w, local_work); });
+                    eq_win[h] += m[0] + 0.5L * m[1];
+                    eq_tot[h] += m[0] + m[1] + m[2];
+                }
+            }
+        }
+
         for (std::size_t h = 0; h < own.size(); ++h) {
             if (!has_support(node, player, h)) continue;
             const auto& hand = indexes[player].cards[h];
@@ -717,9 +916,30 @@ private:
             entry.counterfactual_reach = static_cast<double>(std::min(1.0L, counterfactual));
             entry.reach = static_cast<double>(std::min(1.0L, own[h] * counterfactual));
             entry.action_evs.resize(children.size());
+            if (is_river_node) {
+                if (compatible > 0) {
+                    entry.equity = static_cast<double>(std::clamp((mass[0] + 0.5L * mass[1]) / compatible, 0.0L, 1.0L));
+                }
+            } else if (eq_tot[h] > 0) {
+                entry.equity = static_cast<double>(std::clamp(eq_win[h] / eq_tot[h], 0.0L, 1.0L));
+            }
             if (entry.reach == 0) continue;
             for (std::size_t a = 0; a < children.size(); ++a) {
                 entry.action_evs[a] = static_cast<double>(children[a][h] / compatible);
+            }
+        }
+    }
+
+    void accumulate_orbit_values(const detail::RiverNode& node, std::size_t branch_idx, std::size_t player,
+                                 const Values& child_vals, Values& dest) const {
+        if (node.child_orbits.empty() || node.child_orbits[branch_idx].empty()) {
+            for (std::size_t h = 0; h < dest.size(); ++h) dest[h] += child_vals[h];
+            return;
+        }
+        for (const auto& member : node.child_orbits[branch_idx]) {
+            const auto& inv = tree_.symmetries[member.symmetry_index].inv_hand_map[player];
+            for (std::size_t h = 0; h < dest.size(); ++h) {
+                dest[h] += child_vals[inv[h]];
             }
         }
     }
@@ -753,12 +973,13 @@ private:
             Values values(own.size());
             for (std::size_t b = 0; b < branch_count; ++b) {
                 if (branch_values[b].empty()) continue;
-                for (std::size_t h = 0; h < own.size(); ++h) values[h] += branch_values[b][h];
+                accumulate_orbit_values(node, b, player, branch_values[b], values);
             }
             return values;
         }
         Values values(own.size());
-        for (const auto child_id : node.children) {
+        for (std::size_t b = 0; b < branch_count; ++b) {
+            const auto child_id = node.children[b];
             const auto& child_node = tree_.nodes[child_id];
             const auto& runout = is_turn ? turn_runouts_.at(child_node.turn_card) : runouts_.at(child_node.runout);
             if (!runout.deals) continue;
@@ -772,7 +993,7 @@ private:
                 if (runout.supported[1 - player][h]) next_opponent[h] = opponent[h] * probability;
             }
             const auto child = visit(child_id, player, next_opponent, next_own, pass, false, local_work);
-            for (std::size_t h = 0; h < own.size(); ++h) values[h] += child[h];
+            accumulate_orbit_values(node, b, player, child, values);
         }
         return values;
     }
@@ -823,15 +1044,16 @@ private:
                 for (const auto& child : children) values[h] = std::max(values[h], child[h]);
                 continue;
             }
-            for (std::size_t a = 0; a < policy.actions; ++a) values[h] += policy.current[offset + a] * children[a][h];
+            for (std::size_t a = 0; a < policy.actions; ++a) values[h] += policy.prob(offset + a) * children[a][h];
             if (pass == Pass::train && !is_locked) {
                 for (std::size_t a = 0; a < policy.actions; ++a) {
-                    policy.regrets[offset + a] += static_cast<double>(children[a][h] - values[h]);
-                    policy.average[offset + a] += avg_weight * static_cast<double>(own[h]) * policy.current[offset + a];
+                    const double reg_delta = static_cast<double>(children[a][h] - values[h]);
+                    const double avg_delta = avg_weight * static_cast<double>(own[h]) * policy.prob(offset + a);
+                    policy.accumulate(offset + a, reg_delta, avg_delta);
                 }
             }
         }
-        if (pass == Pass::expected) report(id, player, opponent, own, children, local_work);
+        if (pass == Pass::expected && should_report(node)) report(id, player, opponent, own, children, local_work);
         return values;
     }
 

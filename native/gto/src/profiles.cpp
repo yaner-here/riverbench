@@ -20,16 +20,7 @@ double money(long double amount) {
     return static_cast<double>(amount);
 }
 
-void validate_tournament(const Tournament& tournament) {
-    if (tournament.prizes.empty()) throw std::invalid_argument("tournament requires explicit place prizes");
-    for (const auto prize : tournament.prizes) {
-        if (!std::isfinite(prize) || prize < 0) throw std::invalid_argument("invalid tournament prize");
-    }
-    for (const auto stack : tournament.off_table_stacks) {
-        if (stack <= 0) throw std::invalid_argument("off-table ICM stacks must be positive");
-    }
-    if (!tournament.bounties) return;
-    const auto& bounty = *tournament.bounties;
+void validate_bounties(const Bounties& bounty) {
     if (!std::isfinite(bounty.cash_fraction) || bounty.cash_fraction < 0 || bounty.cash_fraction > 1 ||
         !std::isfinite(bounty.progressive_factor) || bounty.progressive_factor < 0) {
         throw std::invalid_argument("invalid bounty split or progressive value");
@@ -39,14 +30,22 @@ void validate_tournament(const Tournament& tournament) {
     }
 }
 
+void validate_tournament(const Tournament& tournament) {
+    if (tournament.prizes.empty()) throw std::invalid_argument("tournament requires explicit place prizes");
+    for (const auto prize : tournament.prizes) {
+        if (!std::isfinite(prize) || prize < 0) throw std::invalid_argument("invalid tournament prize");
+    }
+    for (const auto stack : tournament.off_table_stacks) {
+        if (stack <= 0) throw std::invalid_argument("off-table ICM stacks must be positive");
+    }
+    if (tournament.bounties) validate_bounties(*tournament.bounties);
+}
+
 std::vector<double> prizes_for(const Tournament& tournament, const Terminal& terminal,
                                std::vector<std::size_t>& busted) {
     const auto table = terminal.final_stacks.size();
     if (table < 2 || terminal.initial_stacks.size() != table) {
         throw std::invalid_argument("invalid terminal stack arrays for tournament utility");
-    }
-    if (table > 16 || tournament.off_table_stacks.size() > 16 - table) {
-        throw std::length_error("tournament ICM supports up to 16 remaining contestants");
     }
     const auto field = table + tournament.off_table_stacks.size();
     if (tournament.prizes.size() > field) throw std::invalid_argument("more prizes than remaining contestants");
@@ -66,7 +65,20 @@ std::vector<double> prizes_for(const Tournament& tournament, const Terminal& ter
     surviving.insert(surviving.end(), tournament.off_table_stacks.begin(), tournament.off_table_stacks.end());
     if (surviving.empty()) throw std::invalid_argument("tournament terminal eliminates every contestant");
     const auto paid = std::min(surviving.size(), tournament.prizes.size());
-    const auto equities = icm_equities(surviving, {tournament.prizes.begin(), tournament.prizes.begin() + paid});
+    std::vector<double> equities;
+    if (paid == 1) {
+        long double total_chips = 0;
+        for (const auto s : surviving) total_chips += static_cast<long double>(s);
+        equities.resize(surviving.size(), 0.0);
+        for (std::size_t i = 0; i < surviving.size(); ++i) {
+            equities[i] = money(static_cast<long double>(tournament.prizes[0]) * surviving[i] / total_chips);
+        }
+    } else {
+        if (table > 16 || tournament.off_table_stacks.size() > 16 - table) {
+            throw std::length_error("tournament ICM supports up to 16 remaining contestants");
+        }
+        equities = icm_equities(surviving, {tournament.prizes.begin(), tournament.prizes.begin() + paid});
+    }
     std::vector<double> result(table);
     for (std::size_t i = 0; i < live_seats.size(); ++i) result[live_seats[i]] = equities[i];
     std::stable_sort(busted.begin(), busted.end(), [&](std::size_t a, std::size_t b) {
@@ -105,7 +117,11 @@ void award_bounties(const Bounties& bounties, const Terminal& terminal,
             if (winner >= result.size() || terminal.final_stacks[winner] <= 0) {
                 throw std::invalid_argument("knockout pot winner must be a surviving player");
             }
-            result[winner] = money(result[winner] + share);
+            const auto updated = static_cast<long double>(result[winner]) + share;
+            if (!std::isfinite(updated) || std::abs(updated) > std::numeric_limits<double>::max()) {
+                throw std::overflow_error("terminal bounty utility exceeds the representable range");
+            }
+            result[winner] = static_cast<double>(updated);
         }
     }
 }
@@ -157,6 +173,32 @@ TerminalUtility tournament_utility(Tournament tournament) {
     };
 }
 
+TerminalUtility chip_ev_pko_utility(Bounties bounties) {
+    validate_bounties(bounties);
+    return [model = std::move(bounties)](const Terminal& terminal) {
+        const auto table = terminal.final_stacks.size();
+        if (table < 2 || terminal.initial_stacks.size() != table) {
+            throw std::invalid_argument("invalid terminal stack arrays for chip-EV PKO utility");
+        }
+        std::vector<double> result(table);
+        std::vector<std::size_t> busted;
+        for (std::size_t p = 0; p < table; ++p) {
+            if (terminal.initial_stacks[p] <= 0 || terminal.final_stacks[p] < 0) {
+                throw std::invalid_argument("invalid initial or final tournament stack");
+            }
+            result[p] = static_cast<double>(terminal.final_stacks[p] - terminal.initial_stacks[p]);
+            if (terminal.final_stacks[p] == 0) busted.push_back(p);
+        }
+        award_bounties(model, terminal, busted, result);
+        return result;
+    };
+}
+
+void attach_chip_ev_pko_utility(Config& config, Bounties bounties) {
+    config.utility = chip_ev_pko_utility(std::move(bounties));
+    config.rank_only_utility = true;
+}
+
 void attach_tournament_utility(Config& config, Tournament tournament) {
     config.utility = tournament_utility(std::move(tournament));
     config.rank_only_utility = true;
@@ -194,7 +236,8 @@ Config bind_profile(const Config& config, const Binding& binding) {
     } else if (config.rake) {
         throw std::invalid_argument("cash rake is incompatible with a tournament profile");
     }
-    if ((selected.table_rule == TableRule::pko) != (binding.utility == UtilityKind::pko)) {
+    const bool is_bounty_utility = (binding.utility == UtilityKind::pko || binding.utility == UtilityKind::chip_ev_pko);
+    if ((selected.table_rule == TableRule::pko) != is_bounty_utility) {
         throw std::invalid_argument("PKO profile requires the explicit bounty utility model");
     }
     Config bound = config;
@@ -205,6 +248,15 @@ Config bind_profile(const Config& config, const Binding& binding) {
         if (binding.tournament) throw std::invalid_argument("chip-EV must not have a tournament payout model");
         bound.rank_only_utility = true;
         break;
+    case UtilityKind::chip_ev_pko: {
+        const auto& model = binding.tournament;
+        if (!model || !model->prizes.empty() || !model->off_table_stacks.empty() ||
+            !model->bounties.has_value() || model->bounties->values.size() != selected.seats) {
+            throw std::invalid_argument("chip-EV PKO requires seat bounties and no ICM prize or off-table stack inputs");
+        }
+        attach_chip_ev_pko_utility(bound, *model->bounties);
+        break;
+    }
     case UtilityKind::icm:
     case UtilityKind::pko: {
         const auto& model = binding.tournament;
@@ -212,7 +264,9 @@ Config bind_profile(const Config& config, const Binding& binding) {
             (model->bounties && model->bounties->values.size() != selected.seats)) {
             throw std::invalid_argument("tournament utility needs compatible explicit prizes and bounty settings");
         }
-        if (model->off_table_stacks.size() > 16 - selected.seats) throw std::length_error("too many off-table ICM stacks");
+        if (model->prizes.size() > 1 && model->off_table_stacks.size() > 16 - selected.seats) {
+            throw std::length_error("too many off-table ICM stacks");
+        }
         if (model->prizes.size() > selected.seats + model->off_table_stacks.size()) {
             throw std::invalid_argument("more prizes than contestants in the tournament model");
         }

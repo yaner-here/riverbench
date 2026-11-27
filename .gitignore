@@ -2,5 +2,10 @@ node_modules/
 *.sqlite*
 .env
 tmp/
+build/
+data/
+.vscode/
+exports/gto-results/
+exports/bga-*
 .coverage/
 .DS_Store

@@ -35,6 +35,19 @@ struct ReplayResult {
     Chips pot;
     std::vector<std::string> available_actions;
     std::string action_history;
+    std::size_t street = 0;
+    std::size_t initial_street_raises = 0;
+};
+
+struct ReplayStep {
+    enum class Kind { action, deal_flop, deal_turn, deal_river } kind = Kind::action;
+    PublicAction action{};
+    std::vector<Card> cards{};
+};
+
+struct ReplayStop {
+    std::size_t street = 0;  // 0=preflop, 1=flop, 2=turn, 3=river.
+    std::optional<std::size_t> expected_actor{};
 };
 
 // Replay a full preflop action sequence from posted forced bets to an exact
@@ -47,5 +60,10 @@ ReplayResult replay_to_flop(const Config& config, const ForcedBets& forced,
 // and require that the supplied seat is the actual next actor.
 ReplayResult replay_to_preflop_decision(const Config& config, const ForcedBets& forced,
                                         const std::vector<PublicAction>& actions, std::size_t expected_actor);
+
+// Replay an arbitrary multi-street sequence of actions and community card deals
+// from forced posts to an open decision on preflop, flop, turn, or river.
+ReplayResult replay_trace(const Config& config, const ForcedBets& forced,
+                          const std::vector<ReplayStep>& steps, const ReplayStop& stop);
 
 }  // namespace gto::poker

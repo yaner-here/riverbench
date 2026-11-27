@@ -25,6 +25,15 @@ struct SampleOptions {
     Abstraction abstraction = Abstraction::none;
     std::size_t buckets = 64;  // Used when abstraction == Abstraction::bucketed.
     bool cfr_plus = false;
+    bool initial_street_only = false;  // Emit initial-street rows only and bypass forced 1-action postflop infosets.
+    std::size_t eval_iterations = 0;  // Optional frozen-profile Monte Carlo EV, equity & best-response evaluation.
+};
+
+struct SampledRowEvaluation {
+    double reach = 0;
+    double counterfactual_reach = 0;
+    std::vector<std::optional<double>> action_evs;
+    std::optional<double> equity{};
 };
 
 struct SampledResult {
@@ -36,6 +45,12 @@ struct SampledResult {
     std::size_t threads_used = 1;
     Abstraction abstraction = Abstraction::none;
     std::size_t buckets = 0;
+    std::size_t locked_information_sets = 0;
+    std::size_t eval_iterations = 0;
+    std::vector<double> expected_utilities{};
+    std::vector<double> sampled_best_response_utilities{};
+    double sampled_nash_conv = 0;
+    std::vector<SampledRowEvaluation> information_sets{};
 };
 
 // Map a private hand and public board/action history to the exact information-set
