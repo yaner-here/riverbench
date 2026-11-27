@@ -1209,6 +1209,7 @@ export function computePreflopFallbackSpot(params: {
   preflopActions: string
   historySpot: number
   playersCount?: number
+  solve?: boolean
 }): SpotSolutionModel {
   const depthVal = Math.max(5, Number(params.depth) || 100)
   const playersCount = params.playersCount ?? inferPlayersCountFromGametype(params.gametype)
@@ -1354,8 +1355,8 @@ export function computePreflopFallbackSpot(params: {
   const resolvedPotType =
     pf.closed && pf.activePositions.length >= 3 ? `${pf.activePositions.length}人底池 · ${basePotType}` : basePotType
 
-  // Closed preflop round (fold end or ready for flop): return honest closed state with zero fabricated actions/metrics
-  if (pf.closed || rawActions.length === 0) {
+  // Display an empty strategy for closed rounds and while the initial decision is loading.
+  if (pf.closed || rawActions.length === 0 || params.solve === false) {
     const emptyMatrix: Record<string, MatrixCell> = {}
     for (const hc of grid) {
       emptyMatrix[hc] = {

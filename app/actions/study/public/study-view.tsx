@@ -11,6 +11,7 @@ import type { Handle } from 'remix/component'
 
 import { cards, cardText, grid } from '../../../data/public/poker.js'
 import { isCfrAbortError, runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
+import { preloadGtoWasm } from '../../../data/public/wasm-solver.ts'
 import { routes } from '../../../routes.ts'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
@@ -819,8 +820,9 @@ export const StudyPage = clientEntry(
           return
         }
 
-        loadingSpot = false
         if (boardCards.length === 0) {
+          await preloadGtoWasm()
+          if (seq !== requestSeq || handle.signal.aborted) return
           spot = computePreflopFallbackSpot({
             gametype,
             depth,
@@ -829,11 +831,13 @@ export const StudyPage = clientEntry(
             playersCount: activePlayers,
           })
           cacheSpot(cacheKey, spot)
+          loadingSpot = false
           statusMessage = `翻前推演 · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
           void handle.update()
           return
         }
 
+        loadingSpot = false
         if (opts?.forceCfrIfMissing !== false) {
           if (handProg.preflop.readyForFlop) {
             const activeList = handProg.currentActivePositions
@@ -904,7 +908,7 @@ export const StudyPage = clientEntry(
           }
         }
       } catch (err) {
-        if (seq !== requestSeq) return
+        if (seq !== requestSeq || handle.signal.aborted) return
         loadingSpot = false
         statusMessage = `加载决策点失败：${err instanceof Error ? err.message : String(err)}`
         void handle.update()
@@ -1061,6 +1065,7 @@ export const StudyPage = clientEntry(
           preflopActions,
           historySpot,
           playersCount: initPlayersCount,
+          solve: false,
         })
       } else {
         const initProg = simulateHandProgression({
@@ -1986,7 +1991,9 @@ export const StudyPage = clientEntry(
                   ? `Web Worker CFR+ · Exploitability ${spot.exploitabilityBb100 ?? 0} bb/100`
                   : spot.exactPrecomputed
                     ? `river-gto 原生求解库 · ${spot.gametype}`
-                    : '本街行动已闭合'}
+                    : currentStreetStatus.closed
+                      ? '本街行动已闭合'
+                      : null}
               </span>
             </div>
 

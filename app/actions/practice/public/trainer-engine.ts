@@ -954,9 +954,7 @@ export async function resolveTrainerSpotSolution(params: {
     facingBetBb: facingAmt,
   }
   const solved =
-    typeof window !== 'undefined' && typeof Worker !== 'undefined'
-      ? await runBrowserCfrSolve(solveReq)
-      : solveCustomSpotInBrowser(solveReq)
+    typeof window !== 'undefined' ? await runBrowserCfrSolve(solveReq) : solveCustomSpotInBrowser(solveReq)
 
   const payload: SpotSolutionPayload = {
     spotKey: solved.spotKey,
