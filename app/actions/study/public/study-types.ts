@@ -1,6 +1,7 @@
 import { grid } from '../../../data/public/poker.js'
 import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
 import type { BrowserSolveResult } from '../../../data/public/solver-client.ts'
+import type { GtoSpotPayload } from '../../../data/storage/interfaces.ts'
 import { routes } from '../../../routes.ts'
 import { DEFAULT_SOLVED_NLH_SPOT } from './default-solved-spot.ts'
 
@@ -104,6 +105,7 @@ export interface SpotSolutionModel {
   potBb: number
   stackBb: number
   exactPrecomputed: boolean
+  gtoLibrarySource?: NonNullable<GtoSpotPayload['solverSource']> | 'unspecified'
   solvedInBrowser: boolean
   solverBackend?: BrowserSolveResult['solverBackend']
   exploitabilityBb100?: number
@@ -1184,7 +1186,9 @@ export function createClosedSpotState(
     ...base,
     ...overrides,
     exactPrecomputed: false,
+    gtoLibrarySource: undefined,
     solvedInBrowser: false,
+    solverBackend: undefined,
     exploitabilityBb100: undefined,
     elapsedMs: undefined,
     iterations: undefined,
@@ -1451,6 +1455,7 @@ export function computePreflopFallbackSpot(params: {
     stackBb: actorRemainingBeforeBb || depthVal,
     exactPrecomputed: false,
     solvedInBrowser: true,
+    solverBackend: cfrRes.solverBackend,
     exploitabilityBb100: cfrRes.exploitabilityBb100,
     elapsedMs: cfrRes.elapsedMs,
     iterations: cfrRes.iterations,
@@ -2003,6 +2008,10 @@ export function normalizeSpotSolution(raw: any): SpotSolutionModel {
     potBb: Number(raw.potBb ?? 5.5),
     stackBb: Number(raw.stackBb ?? 30),
     exactPrecomputed: Boolean(raw.exactPrecomputed),
+    gtoLibrarySource:
+      raw.solverSource === 'native_cfr' || raw.solverSource === 'baseline_fallback'
+        ? raw.solverSource
+        : 'unspecified',
     solvedInBrowser: Boolean(raw.solvedInBrowser),
     actions: Array.isArray(raw.actions) ? raw.actions : [],
     heroRangeCount: Number(raw.heroRangeCount ?? 0),

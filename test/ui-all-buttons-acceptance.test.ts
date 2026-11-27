@@ -499,7 +499,7 @@ async function seedAndStartTestServer() {
         potType: DEFAULT_OFFLINE_SPOT.potType,
         potBb: DEFAULT_OFFLINE_SPOT.potBb,
         stackBb: DEFAULT_OFFLINE_SPOT.stackBb,
-        payload: DEFAULT_OFFLINE_SPOT,
+        payload: { ...DEFAULT_OFFLINE_SPOT, solverSource: 'baseline_fallback' },
       },
       {
         spotKey: 'Cash6mGeneral_6mNL50R50|100|F-F-F-R2.5-F-C|0|AsKd7c|||',
@@ -529,6 +529,7 @@ async function seedAndStartTestServer() {
           potBb: 5.5,
           stackBb: 97,
           exactPrecomputed: true,
+          solverSource: 'native_cfr',
           actions: nl50Solved.actions,
           heroRangeCount: 120,
           villainRangeCount: 100,
@@ -919,11 +920,15 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const spot = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C'
     const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
     for (const [query, expected] of [
-      ['board=AsKd7c', /^预计算 GTO 库 · BB vs BTN/],
-      ['board=AsKd7c&flop_actions=X', /^Web Worker CFR 已完成/],
+      ['', /^策略来源：离线 GTO 数据库 · 基线近似$/],
+      ['board=AsKd7c', /^策略来源：离线 GTO 数据库 · 原生 CFR$/],
+      ['board=AsKd7c&flop_actions=X', /^策略来源：浏览器实时求解 · 单街 CFR\+/],
+      ['board=&preflop_actions=R2.5-F-F-F-F&history_spot=5', /^策略来源：浏览器实时求解 · 翻前 CFR\+/],
       ['board=AsKd7c&flop_actions=X-X', /^翻牌圈双方过牌结束/],
     ] as const) {
-      await browser.navigate(`${ctx.baseUrl}/study/study?${spot}&${query}`)
+      const params = new URLSearchParams(spot)
+      for (const [key, value] of new URLSearchParams(query)) params.set(key, value)
+      await browser.navigate(`${ctx.baseUrl}/study/study${query ? `?${params}` : ''}`)
       const deadline = Date.now() + 5_000
       let displayed = await browser.eval<string>(status)
       while (!expected.test(displayed) && Date.now() < deadline) {
@@ -931,6 +936,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         displayed = await browser.eval<string>(status)
       }
       expect(displayed).toMatch(expected)
+      expect(displayed).not.toMatch(/ vs |底池 [\d.]+ bb/)
     }
   }, 30_000)
 

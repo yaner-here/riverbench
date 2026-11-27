@@ -75,6 +75,25 @@ import {
   type StudyTab,
 } from './study-types.ts'
 
+function formatStrategySource(spot: SpotSolutionModel): string {
+  switch (spot.gtoLibrarySource) {
+    case 'native_cfr':
+      return '策略来源：离线 GTO 数据库 · 原生 CFR'
+    case 'baseline_fallback':
+      return '策略来源：离线 GTO 数据库 · 基线近似'
+    case 'unspecified':
+      return '策略来源：离线 GTO 数据库'
+  }
+  if (spot.solvedInBrowser) {
+    const solver = spot.solverBackend === 'wasm_compact_dcfr'
+      ? spot.street === 'turn' ? '转河 DCFR' : '河牌 DCFR'
+      : spot.street === 'preflop' ? '翻前 CFR+' : '单街 CFR+'
+    const details = `${spot.iterations} 次迭代 · ${spot.elapsedMs}ms · Exploitability ${spot.exploitabilityBb100} bb/100`
+    return `策略来源：浏览器实时求解 · ${solver} · ${details}`
+  }
+  return spot.exactPrecomputed ? '策略来源：内置预计算示例' : '当前节点暂无策略'
+}
+
 export const StudyPage = clientEntry(
   import.meta.url,
   function StudyPage(handle: Handle<{ active?: boolean; subpage?: string }>) {
@@ -166,6 +185,7 @@ export const StudyPage = clientEntry(
     // Saved spots & export state
     let savedSpots: SavedSpotItem[] = []
     let saveSpotName = ''
+    let saveSpotStatus = ''
     let exportText = ''
 
     // PLO solved spot state
@@ -402,10 +422,7 @@ export const StudyPage = clientEntry(
           cacheSpot(meta.cacheKeyToSave, spot)
         }
         solveProgress = 100
-        const precisionLabel = res.solverBackend === 'wasm_compact_dcfr'
-          ? res.street === 'turn' ? '转河 DCFR' : '河牌 DCFR'
-          : '单街 CFR'
-        statusMessage = `Web Worker CFR 已完成 (${precisionLabel} · ${res.iterations} 次迭代 · ${res.elapsedMs}ms · Exploitability ${res.exploitabilityBb100} bb/100)`
+        statusMessage = ''
       } catch (err) {
         if (seq !== requestSeq || ctrl.signal.aborted || isCfrAbortError(err)) return
         statusMessage = `CFR 求解出错：${err instanceof Error ? err.message : String(err)}`
@@ -566,15 +583,7 @@ export const StudyPage = clientEntry(
       if (cached) {
         spot = cached
         loadingSpot = false
-        const oppLabel =
-          boardCards.length > 0 && handProg.currentActivePositions.length >= 3
-            ? handProg.currentActivePositions.filter((p) => p !== spot.actorPos).join('/')
-            : spot.villainPos
-        statusMessage = cached.exactPrecomputed
-          ? `预计算 GTO 库 · ${spot.actorPos} vs ${oppLabel} · 底池 ${spot.potBb} bb`
-          : boardCards.length === 0
-            ? `翻前推演 · ${spot.actorPos} vs ${oppLabel} · 底池 ${spot.potBb} bb`
-            : `Web Worker CFR · ${spot.actorPos} vs ${oppLabel} · 底池 ${spot.potBb} bb`
+        statusMessage = ''
         void handle.update()
         return
       }
@@ -621,14 +630,14 @@ export const StudyPage = clientEntry(
             actor: spot.actorPos === 'BTN' || spot.actorPos === 'CO' || spot.actorPos === 'IP' ? 'IP' : 'OOP',
             facingBetBb: derivedFacing,
           }
-          statusMessage = `预计算 GTO 库 · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
+          statusMessage = ''
           loadingSpot = false
           void handle.update()
           return
         }
 
         if (boardCards.length === 0) {
-          statusMessage = '正在加载翻前推演…'
+          statusMessage = '离线 GTO 库未命中，正在浏览器运行翻前 CFR+…'
           void handle.update()
           await preloadGtoWasm()
           if (seq !== requestSeq || handle.signal.aborted) return
@@ -641,7 +650,7 @@ export const StudyPage = clientEntry(
           })
           cacheSpot(cacheKey, spot)
           loadingSpot = false
-          statusMessage = `翻前推演 · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
+          statusMessage = ''
           void handle.update()
           return
         }
@@ -1596,7 +1605,7 @@ export const StudyPage = clientEntry(
           const created = (await res.json()) as SavedSpotItem
           savedSpots = [created, ...savedSpots]
           saveSpotName = ''
-          statusMessage = `已保存场景：${created.name}`
+          saveSpotStatus = `已保存场景：${created.name}`
           void handle.update()
         }
       } catch {}
@@ -2098,6 +2107,7 @@ export const StudyPage = clientEntry(
                 type="button"
                 class="rw-btn rw-btn-sm rw-btn-outline"
                 mix={on('click', () => {
+                  saveSpotStatus = ''
                   savedOpen = true
                   savedDialog?.showModal()
                   void handle.update()
@@ -2110,15 +2120,6 @@ export const StudyPage = clientEntry(
                 复制/导出范围
               </button>
 
-              <span class="text-[11px] text-primary-main font-medium">
-                {spot.solvedInBrowser
-                  ? `Web Worker CFR+ · Exploitability ${spot.exploitabilityBb100 ?? 0} bb/100`
-                  : spot.exactPrecomputed
-                    ? `river-gto 原生求解库 · ${spot.gametype}`
-                    : currentStreetStatus.closed
-                      ? '本街行动已闭合'
-                      : null}
-              </span>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
@@ -2500,7 +2501,7 @@ export const StudyPage = clientEntry(
               data-tst="study-solve-status"
               class="text-text-secondary"
             >
-              {statusMessage || (spot.solvedInBrowser ? 'Web Worker CFR 已完成' : 'GTO 策略视图已就绪')}
+              {statusMessage || formatStrategySource(spot)}
             </span>
             <div
               mix={ref((el) => {
@@ -3989,6 +3990,7 @@ export const StudyPage = clientEntry(
                   保存当前场景
                 </button>
               </div>
+              {saveSpotStatus ? <p role="status" class="text-[12px] text-primary-main">{saveSpotStatus}</p> : null}
               <div class="flex flex-col gap-1.5 max-h-[260px] overflow-y-auto">
                 {savedSpots.length === 0 ? (
                   <p class="text-[12px] text-text-secondary py-4 text-center">暂无已保存的场景。</p>
