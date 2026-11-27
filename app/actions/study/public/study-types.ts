@@ -383,16 +383,28 @@ export function getActionColor(kind: SpotAction['kind'], aggIndex = 0): string {
   return raiseVars[Math.min(aggIndex, raiseVars.length - 1)]!
 }
 
+function raiseSize(action: SpotAction): number {
+  if (action.sizeBb != null && Number.isFinite(action.sizeBb)) return action.sizeBb
+  // Older packed actions may only encode their size in the action code.
+  const encoded = /^R(\d+(?:\.\d+)?)$/.exec(action.code)
+  return encoded ? Number(encoded[1]) : NaN
+}
+
 export function actionColorMap(actions: readonly SpotAction[]): Record<string, string> {
+  const raiseSizes = [...new Set(actions.filter((action) => action.kind === 'raise').map(raiseSize).filter(Number.isFinite))]
+    .sort((a, b) => a - b)
+  const raiseColors = new Map(raiseSizes.map((size, index) => {
+    const tint = raiseSizes.length > 1 ? 32 * (1 - index / (raiseSizes.length - 1)) : 0
+    return [size, tint > 0 ? `color-mix(in srgb, var(--clr-R1), white ${tint.toFixed(2)}%)` : 'var(--clr-R1)']
+  }))
+
   const map: Record<string, string> = {}
   let aggIdx = 0
-  for (const a of actions) {
-    if (a.kind === 'bet' || a.kind === 'raise') {
-      map[a.code] = getActionColor(a.kind, aggIdx)
-      aggIdx++
-    } else {
-      map[a.code] = getActionColor(a.kind, aggIdx)
-    }
+  for (const action of actions) {
+    map[action.code] = action.kind === 'raise'
+      ? raiseColors.get(raiseSize(action)) ?? getActionColor(action.kind)
+      : getActionColor(action.kind, aggIdx)
+    if (action.kind === 'bet' || action.kind === 'raise') aggIdx++
   }
   return map
 }

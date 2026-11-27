@@ -982,6 +982,39 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.setViewport(1440, 900)
   }, 20_000)
 
+  test('Study renders larger raises in a darker shade', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping Study raise color check.')
+      return
+    }
+    await browser.navigate(`${ctx.baseUrl}/study/study?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c&flop_actions=B33`)
+    const selector = '[data-tst="matrix-action-frequency-RAI"]'
+    const raises = `[...document.querySelectorAll('[data-tst^="matrix-action-frequency-R"]')].filter(el => !el.matches('${selector}'))`
+    const deadline = Date.now() + 5_000
+    while (Date.now() < deadline && await browser.eval(`${raises}.length`) < 2) await sleep(40)
+    const shades = await browser.eval<Array<{ size: number; lightness: number; matchesDot: boolean }>>(`(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext('2d');
+      const lightness = (color) => {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+        const [red, green, blue] = context.getImageData(0, 0, 1, 1).data;
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+      };
+      return ${raises}.map(el => {
+        const size = Number(el.dataset.tst.slice('matrix-action-frequency-R'.length));
+        const textShade = lightness(getComputedStyle(el).color);
+        const dotShade = lightness(getComputedStyle(el.parentElement.firstElementChild).backgroundColor);
+        return { size, lightness: textShade, matchesDot: textShade === dotShade };
+      }).sort((a, b) => a.size - b.size);
+    })()`)
+    expect(shades.length).toBeGreaterThanOrEqual(2)
+    expect(shades.every((shade) => shade.matchesDot)).toBe(true)
+    expect(shades[0]!.lightness).toBeGreaterThan(shades.at(-1)!.lightness + 20)
+  }, 20_000)
+
   test('Study groups matrix display controls above hand filters', async () => {
     const browser = cdp
     if (!browser) {

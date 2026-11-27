@@ -2218,7 +2218,7 @@ export const StudyPage = clientEntry(
                         data-rail-btn="true"
                         class="rw-rail-action-pill"
                         data-picked={opt.picked ? 'true' : 'false'}
-                        style={{ background: getActionColorByKind(opt.kind) }}
+                        style={{ background: (step.active ? colorByCode[opt.code] : undefined) ?? getActionColorByKind(opt.kind) }}
                         mix={on('click', () => {
                           const nextPf = analyzePreflopActions(
                             opt.picked ? step.preflopActions : opt.nextActions,

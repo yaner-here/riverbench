@@ -10,6 +10,7 @@ import { createAppRouter, router } from '../app/router.ts'
 import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
 import {
   DEFAULT_OFFLINE_SPOT,
+  actionColorMap,
   buildActionRailNodes,
   buildMatrixGradient,
   buildPracticeTrainerHref,
@@ -140,6 +141,24 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
         (m) => m.id,
       ),
     ).toEqual(['Cash9mAnte_9mNL100R100'])
+  })
+
+  test('Raise colors deepen with amount and share shades for equal sizes', () => {
+    const actions = [
+      { code: 'R9', sizeBb: 9 },
+      { code: 'R2.6', sizeBb: null },
+      { code: 'R2', sizeBb: 2 },
+      { code: 'other-2.6', sizeBb: 2.6 },
+    ].map((action) => ({ ...action, label: action.code, kind: 'raise' as const, totalFreq: 0.25, combosCount: 1 }))
+    const colors = actionColorMap(actions)
+    expect(colors.R2).toBe('color-mix(in srgb, var(--clr-R1), white 32.00%)')
+    expect(colors['R2.6']).toBe('color-mix(in srgb, var(--clr-R1), white 16.00%)')
+    expect(colors['other-2.6']).toBe(colors['R2.6'])
+    expect(colors.R9).toBe('var(--clr-R1)')
+    const gradient = buildMatrixGradient({ R2: 0.25, 'R2.6': 0.25, R9: 0.5 }, actions)
+    expect(gradient).toContain(colors.R2!)
+    expect(gradient).toContain(colors['R2.6']!)
+    expect(gradient).toContain(colors.R9!)
   })
 
   test('buildActionRailNodes, buildMatrixGradient & normalizeBrowserSolve support Web Worker CFR + Nodelocking', () => {
