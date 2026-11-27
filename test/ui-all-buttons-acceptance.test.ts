@@ -1064,36 +1064,42 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.navigate(`${ctx.baseUrl}/study/study`)
     const readFilters = () => browser.eval<Record<string, { disabled: boolean; pressed: boolean; opacity: number }>>(`(() => {
       const buttons = document.querySelectorAll('[data-tst="study-section-filters"] .rw-filter-pill');
-      return Object.fromEntries([...buttons].map((button) => [button.textContent.trim(), {
-        disabled: button.disabled,
-        pressed: button.getAttribute('aria-pressed') === 'true',
-        opacity: Number(getComputedStyle(button).opacity),
-      }]));
+      return Object.fromEntries([...buttons].map((button) => {
+        const group = button.parentElement.previousElementSibling.textContent.trim();
+        return [group + '/' + button.textContent.trim(), {
+          disabled: button.disabled,
+          pressed: button.getAttribute('aria-pressed') === 'true',
+          opacity: Number(getComputedStyle(button).opacity),
+        }];
+      }));
     })()`)
+    const made = '成牌类别筛选/'
+    const draw = '听牌类别筛选/'
+    const suit = '花色阻断筛选/'
     const flop = await readFilters()
-    expect(flop['起手牌'].disabled).toBe(true)
-    expect(flop['起手牌'].opacity).toBeLessThanOrEqual(0.3)
-    expect(flop['三条'].disabled).toBe(false)
-    expect(flop['三条'].opacity).toBe(1)
-    expect(flop['同花听牌'].disabled).toBe(false)
+    expect(flop[made + '起手牌'].disabled).toBe(true)
+    expect(flop[made + '起手牌'].opacity).toBeLessThanOrEqual(0.3)
+    expect(flop[made + '三条'].disabled).toBe(false)
+    expect(flop[made + '三条'].opacity).toBe(1)
+    expect(flop[draw + '同花'].disabled).toBe(false)
     const clickFilter = (label: string) => browser.eval(`[...document.querySelectorAll('[data-tst="study-section-filters"] button')].find((button) => button.textContent.trim() === ${JSON.stringify(label)}).click()`)
     await clickFilter('起手牌')
-    expect((await readFilters())['起手牌'].pressed).toBe(false)
+    expect((await readFilters())[made + '起手牌'].pressed).toBe(false)
     await clickFilter('三条')
-    expect((await readFilters())['三条'].pressed).toBe(true)
+    expect((await readFilters())[made + '三条'].pressed).toBe(true)
 
     await browser.clickSelector('.rw-action-rail .rw-rail-street:first-child [data-picked="true"]')
     const deadline = Date.now() + 5_000
     let preflop = await readFilters()
-    while (preflop['起手牌'].disabled && Date.now() < deadline) {
+    while (preflop[made + '起手牌'].disabled && Date.now() < deadline) {
       await sleep(40)
       preflop = await readFilters()
     }
     expect(Object.keys(preflop)).toEqual(Object.keys(flop))
-    expect(preflop['起手牌'].disabled).toBe(false)
-    expect(preflop['三条']).toMatchObject({ disabled: true, pressed: false })
-    expect(preflop['同花听牌'].disabled).toBe(true)
-    expect(preflop['♠ 黑桃'].disabled).toBe(false)
+    expect(preflop[made + '起手牌'].disabled).toBe(false)
+    expect(preflop[made + '三条']).toMatchObject({ disabled: true, pressed: false })
+    expect(preflop[draw + '同花'].disabled).toBe(true)
+    expect(preflop[suit + '♠ 黑桃'].disabled).toBe(false)
   }, 20_000)
 
   test('Study edits and applies nodelock frequencies beside the Hold’em matrix', async () => {

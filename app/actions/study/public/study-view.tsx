@@ -84,6 +84,7 @@ const MADE_FILTER_CATEGORIES = [
 ]
 const DRAW_FILTER_CATEGORIES = ['翻前', 'high_card', 'connected', '同花潜力', '两张高牌', '卡顺+高牌', '双头顺听牌', '同花听牌']
 const FILTER_CATEGORY_LABELS = new Map([
+  ['同花听牌', '同花'],
   ['suited', '同花起手牌'],
   ['offsuit', '非同花起手牌'],
   ['high_card', '翻前高张'],
