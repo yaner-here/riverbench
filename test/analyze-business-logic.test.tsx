@@ -997,4 +997,122 @@ Board [Ac 5d 2s 8c 3h]`
       expect(drawerHtml).toContain('replay-run-cfr-btn')
     })
   })
+
+  test('Browser CFR never peeks at Villain showdown cards, rejects off-tree actions honestly, and GTO reports derive solved library benchmarks', async () => {
+    const showdownHand: HandHistoryRow = {
+      id: 'h-no-peek',
+      userId: 'u1',
+      batchId: 'b1',
+      site: 'PokerStars',
+      format: 'Cash',
+      playersCount: 6,
+      stakes: '0.5/1',
+      rake: '0',
+      heroNickname: 'Hero',
+      heroPos: 'BTN',
+      villainPos: 'UTG',
+      relPos: 'IP',
+      holeCards: 'AsKs',
+      handClass: 'AKs',
+      board: 'Ah9d4c2s7h',
+      streetReached: 'river',
+      potType: 'SRP',
+      heroPreflopAction: 'called_rfi',
+      aggression: 'Caller',
+      effStackBb: 100,
+      potBb: 30,
+      winLossBb: 15,
+      allInEvBb: 15,
+      wonWithSdBb: 15,
+      wonWithoutSdBb: 0,
+      evLossBb: 0,
+      evLossPct: 0,
+      gtoResult: 'unsolved',
+      gtoScore: 0,
+      freqDiffPct: 0,
+      status: 'unsolved',
+      actionsJson: '[]',
+      replayJson: JSON.stringify({
+        hole: ['As', 'Ks'],
+        board: ['Ah', '9d', '4c', '2s', '7h'],
+        heroPos: 'BTN',
+        villainPos: 'UTG',
+        potBb: 30,
+        steps: [
+          { street: 'preflop', player: 'SB', type: 'small-blind', amount: 0.5 },
+          { street: 'preflop', player: 'BB', type: 'big-blind', amount: 1.0 },
+          { street: 'preflop', player: 'Villain', type: 'raise', amount: 2.5, to: 2.5 },
+          { street: 'preflop', player: 'Hero', type: 'call', amount: 2.5 },
+          { street: 'flop', player: 'Villain', type: 'bet', amount: 3.0 },
+          { street: 'flop', player: 'Hero', type: 'call', amount: 3.0 },
+          { street: 'turn', player: 'Villain', type: 'bet', amount: 8.0 },
+          { street: 'turn', player: 'Hero', type: 'call', amount: 8.0 },
+          { street: 'river', player: 'Villain', type: 'bet', amount: 12.0 },
+          { street: 'river', player: 'Hero', type: 'call', amount: 12.0 },
+          { street: 'showdown', player: 'Villain', type: 'show', shownCards: ['7c', '2d'] },
+        ],
+      }),
+      rawText: '',
+      tag: '',
+      tagColor: '',
+      note: '',
+      playedAt: Date.now(),
+      createdAt: Date.now(),
+    }
+
+    const spot = buildHandBrowserCfrSpot(showdownHand, 40)
+    expect(spot).not.toBeNull()
+    // Villain's revealed 7c2d must NEVER be injected into UTG's range
+    expect(spot!.request.oopRange).not.toContain('7c2d')
+    expect(spot!.request.oopRange).not.toContain('72o')
+    // Start-of-river pot is 0.5+1.0+2.5+2.5+3+3+8+8 = 28.5bb (before Villain's 12bb river bet)
+    expect(spot!.request.pot).toBe(28.5)
+    expect(spot!.request.facingBetBb).toBe(12)
+    expect(spot!.request.displayPotBb).toBe(40.5)
+    // Prior committed by Hero/Villain before river = 2.5 + 3.0 + 8.0 = 13.5bb -> remaining stack = 86.5bb
+    expect(spot!.request.stack).toBe(86.5)
+
+    // Off-tree action (open fold when facingBetBb === 0) must return null instead of fake 100% bestEntry
+    const offTreeHand: HandHistoryRow = {
+      ...showdownHand,
+      id: 'h-off-tree',
+      replayJson: JSON.stringify({
+        hole: ['As', 'Ks'],
+        board: ['Ah', '9d', '4c', '2s', '7h'],
+        heroPos: 'BTN',
+        villainPos: 'UTG',
+        potBb: 10,
+        steps: [
+          { street: 'preflop', player: 'Villain', type: 'raise', amount: 2.5, to: 2.5 },
+          { street: 'preflop', player: 'Hero', type: 'call', amount: 2.5 },
+          { street: 'river', player: 'Villain', type: 'check' },
+          { street: 'river', player: 'Hero', type: 'fold' },
+        ],
+      }),
+    }
+    const offTreeGrade = await gradeHandWithBrowserCfr(offTreeHand, { iterations: 30 })
+    expect(offTreeGrade).toBeNull()
+
+    // Real gto-library.sqlite computes solver-derived cohort GTO benchmarks
+    const dir = mkdtempSync(join(tmpdir(), 'rw-real-gto-rep-'))
+    const realStorage = createDrizzleStorageContext({
+      workbenchDbPath: join(dir, 'wb.sqlite'),
+      gtoDbPath: 'data/gto-library.sqlite',
+      readonlyGto: true,
+      seedDefaults: true,
+    })
+    try {
+      const metrics = realStorage.analysis.getGtoReports('user-demo-player', { format: 'Cash', players: 6 })
+      const rfi = metrics.find((m) => m.statKey === 'RFI')!
+      const flopCbet = metrics.find((m) => m.statKey === 'FLOP_CBET')!
+      expect(rfi.benchmarkLabel).toContain('预计算 GTO 库实算')
+      expect(rfi.gtoPct).not.toBeNull()
+      expect(flopCbet.gtoPct).not.toBeNull()
+    } finally {
+      realStorage.close()
+      try {
+        rmSync(dir, { recursive: true, force: true })
+      } catch {}
+    }
+  })
 })

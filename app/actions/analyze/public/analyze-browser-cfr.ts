@@ -26,6 +26,111 @@ export interface BrowserCfrGradeResult {
   grading: HandGradingInfo
 }
 
+function derivePostflopPositionRange(
+  pos: string,
+  potType: HandHistoryRow['potType'],
+  playersCount: number,
+  isAggressor: boolean,
+): string {
+  const is4BetPlus = potType === '4-Bet' || potType === '5-Bet'
+  const is3BetOrSqueeze = potType === '3-Bet' || potType === 'Squeeze'
+  const p = pos.toUpperCase()
+
+  if (is4BetPlus) {
+    if (p === 'BTN' || p === 'CO' || p === 'SB' || p === 'BB') {
+      return 'AA KK QQ JJ TT AKs AQs A5s A4s KQs AKo AQo'
+    }
+    return 'AA KK QQ JJ AKs AQs A5s KQs AKo'
+  }
+
+  if (is3BetOrSqueeze) {
+    if (isAggressor) {
+      if (p === 'BB' || p === 'SB') {
+        return 'AA KK QQ JJ TT 99 AKs AQs AJs ATs A5s A4s KQs KJs QJs JTs T9s AKo AQo'
+      }
+      return 'AA KK QQ JJ TT 99 AKs AQs AJs A5s KQs KJs QJs AKo AQo'
+    }
+    if (p === 'UTG' || p === 'UTG+1' || p === 'MP' || p === 'LJ') {
+      return 'AA KK QQ JJ TT 99 AKs AQs AJs KQs QJs AKo AQo'
+    }
+    return 'AA KK QQ JJ TT 99 88 77 AKs AQs AJs ATs A5s KQs KJs QJs JTs T9s 98s AKo AQo'
+  }
+
+  if (playersCount === 2) {
+    if (p === 'BTN' || p === 'SB') {
+      return 'AA KK QQ JJ TT 99 88 77 66 55 44 33 22 AKs AQs AJs ATs A9s A8s A7s A6s A5s A4s A3s A2s KQs KJs KTs K9s K8s QJs QTs Q9s JTs J9s T9s T8s 98s 87s 76s 65s 54s AKo AQo AJo ATo A9o A8o KQo KJo KTo QJo QTo JTo'
+    }
+    return 'JJ TT 99 88 77 66 55 44 33 22 AQs AJs ATs A9s A8s A7s A6s A5s A4s A3s A2s KQs KJs KTs K9s K8s QJs QTs Q9s JTs J9s T9s T8s 98s 87s 76s 65s 54s AQo AJo ATo A9o KQo KJo KTo QJo QTo JTo'
+  }
+
+  if (p === 'UTG' || p === 'UTG+1' || p === 'MP' || p === 'LJ') {
+    return 'AA KK QQ JJ TT 99 88 77 66 AKs AQs AJs ATs A5s A4s KQs KJs KTs QJs QTs JTs T9s 98s AKo AQo AJo KQo'
+  }
+  if (p === 'HJ') {
+    return 'AA KK QQ JJ TT 99 88 77 66 55 AKs AQs AJs ATs A9s A5s A4s KQs KJs KTs QJs QTs JTs T9s 98s 87s AKo AQo AJo KQo'
+  }
+  if (p === 'CO') {
+    return 'AA KK QQ JJ TT 99 88 77 66 55 44 33 AKs AQs AJs ATs A9s A8s A5s A4s A3s KQs KJs KTs K9s QJs QTs Q9s JTs J9s T9s 98s 87s 76s AKo AQo AJo ATo KQo KJo QJo'
+  }
+  if (p === 'BTN') {
+    return 'AA KK QQ JJ TT 99 88 77 66 55 44 33 22 AKs AQs AJs ATs A9s A8s A7s A6s A5s A4s A3s A2s KQs KJs KTs K9s K8s QJs QTs Q9s JTs J9s T9s T8s 98s 87s 76s 65s 54s AKo AQo AJo ATo A9o KQo KJo KTo QJo QTo JTo'
+  }
+  if (p === 'SB') {
+    return 'AA KK QQ JJ TT 99 88 77 66 55 44 AKs AQs AJs ATs A9s A8s A5s A4s KQs KJs KTs QJs QTs JTs T9s 98s 87s 76s AKo AQo AJo KQo KJo QJo'
+  }
+  // BB defense vs single raise / limp
+  return 'JJ TT 99 88 77 66 55 44 33 22 AQs AJs ATs A9s A8s A7s A6s A5s A4s A3s A2s KQs KJs KTs K9s K8s QJs QTs Q9s JTs J9s T9s T8s 98s 87s 76s 65s 54s AQo AJo ATo A9o KQo KJo KTo QJo QTo JTo'
+}
+
+function computePriorCommittedBb(
+  steps: ReturnType<typeof parseHandReplay>['steps'],
+  firstTargetStreetIdx: number,
+  bb: number,
+): Map<string, number> {
+  const totalByPlayer = new Map<string, number>()
+  const streetByPlayer = new Map<string, number>()
+  let currentStreet = ''
+
+  for (let i = 0; i < firstTargetStreetIdx; i++) {
+    const s = steps[i]!
+    if (s.street !== currentStreet) {
+      for (const [player, amt] of streetByPlayer) {
+        totalByPlayer.set(player, (totalByPlayer.get(player) ?? 0) + amt)
+      }
+      streetByPlayer.clear()
+      currentStreet = s.street
+    }
+    if (s.type === 'ante') {
+      const amt = Math.max(0, Number(s.amount ?? 0)) / bb
+      totalByPlayer.set(s.player, (totalByPlayer.get(s.player) ?? 0) + amt)
+    } else if (s.type === 'dead-blind') {
+      const amt = Math.max(0, Number(s.amount ?? 0)) / bb
+      const livePart = Math.min(amt, 1)
+      const deadPart = Math.max(0, amt - livePart)
+      totalByPlayer.set(s.player, (totalByPlayer.get(s.player) ?? 0) + deadPart)
+      streetByPlayer.set(s.player, (streetByPlayer.get(s.player) ?? 0) + livePart)
+    } else if (s.type === 'small-blind' || s.type === 'big-blind' || s.type === 'post') {
+      const amt = Math.max(0, Number(s.amount ?? 0)) / bb
+      streetByPlayer.set(s.player, (streetByPlayer.get(s.player) ?? 0) + amt)
+    } else if (s.type === 'call' || s.type === 'bet' || s.type === 'raise') {
+      if (s.to != null && Number.isFinite(Number(s.to))) {
+        const toBb = Math.max(0, Number(s.to)) / bb
+        streetByPlayer.set(s.player, Math.max(streetByPlayer.get(s.player) ?? 0, toBb))
+      } else {
+        const amt = Math.max(0, Number(s.amount ?? 0)) / bb
+        streetByPlayer.set(s.player, (streetByPlayer.get(s.player) ?? 0) + amt)
+      }
+    } else if (s.type === 'refund') {
+      const refBb = Math.max(0, Number(s.amount ?? 0)) / bb
+      streetByPlayer.set(s.player, Math.max(0, (streetByPlayer.get(s.player) ?? 0) - refBb))
+    }
+  }
+  for (const [player, amt] of streetByPlayer) {
+    totalByPlayer.set(player, (totalByPlayer.get(player) ?? 0) + amt)
+  }
+  return totalByPlayer
+}
+
 /**
  * Extracts Hero's latest postflop decision point from a recorded hand and builds
  * a self-contained Browser Web Worker CFR request (zero server CPU usage).
@@ -59,6 +164,7 @@ export function buildHandBrowserCfrSpot(
   }
   if (!targetStreet || heroStepIdx < 0) return null
 
+  const firstTargetStreetIdx = replay.steps.findIndex((s) => s.street === targetStreet)
   const heroStep = replay.steps[heroStepIdx]!
   const boardCount = targetStreet === 'river' ? 5 : targetStreet === 'turn' ? 4 : 3
   const boardStr = replay.board.slice(0, boardCount).join('')
@@ -79,56 +185,72 @@ export function buildHandBrowserCfrSpot(
     }
   }
 
+  // Pot at the start of targetStreet (before any facing bet on targetStreet)
+  const preStreetStep = firstTargetStreetIdx > 0 ? replay.steps[firstTargetStreetIdx - 1] : null
+  const potStartOfStreetBb =
+    preStreetStep && preStreetStep.potEstimateBb > 0
+      ? Math.max(1.5, Number(preStreetStep.potEstimateBb.toFixed(1)))
+      : Math.max(1.5, Number((potAtDecision - facingBetBb).toFixed(1)))
+
   const heroBetRaw = heroStep.type === 'raise' ? (heroStep.to ?? heroStep.amount) : heroStep.amount
   const heroBetBb =
     (heroStep.type === 'bet' || heroStep.type === 'raise') && heroBetRaw != null
       ? Number((Number(heroBetRaw) / bb).toFixed(1))
       : null
 
+  const priorCommitted = computePriorCommittedBb(
+    replay.steps,
+    firstTargetStreetIdx >= 0 ? firstTargetStreetIdx : heroStepIdx,
+    bb,
+  )
+  const heroPriorBb = priorCommitted.get(hand.heroNickname) ?? 0
+  const maxPriorBb = Math.max(heroPriorBb, ...priorCommitted.values())
+  const committedBeforeStreet = maxPriorBb > 0 ? maxPriorBb : potStartOfStreetBb * 0.5
+
   const remainingStack = Math.max(
     facingBetBb + 1,
     heroBetBb ? heroBetBb : 1,
-    Number(Math.max(4, hand.effStackBb - potAtDecision * 0.45).toFixed(1)),
+    Number(Math.max(1, hand.effStackBb - committedBeforeStreet).toFixed(1)),
   )
 
   const actor: 'OOP' | 'IP' = hand.relPos === 'OOP' ? 'OOP' : 'IP'
   const heroCombo = replay.hole.join('')
-  const villainShown = replay.steps.find(
-    (s) => s.type === 'show' && s.shownCards?.length === 2 && s.player !== hand.heroNickname,
-  )?.shownCards
-  const villainCombo = villainShown ? villainShown.join('') : ''
+  const heroIsAggressor = hand.aggression === 'Raiser'
+  const oopPos = actor === 'OOP' ? hand.heroPos || 'BB' : hand.villainPos || 'BB'
+  const ipPos = actor === 'IP' ? hand.heroPos || 'BTN' : hand.villainPos || 'BTN'
+  const baseOop = derivePostflopPositionRange(
+    oopPos,
+    hand.potType,
+    hand.playersCount,
+    actor === 'OOP' ? heroIsAggressor : !heroIsAggressor,
+  )
+  const baseIp = derivePostflopPositionRange(
+    ipPos,
+    hand.potType,
+    hand.playersCount,
+    actor === 'IP' ? heroIsAggressor : !heroIsAggressor,
+  )
 
-  const is3BetPlus =
-    hand.potType === '3-Bet' ||
-    hand.potType === '4-Bet' ||
-    hand.potType === '5-Bet' ||
-    hand.potType === 'Squeeze'
-  const baseOop = is3BetPlus
-    ? 'AA KK QQ JJ TT AKs AQs AJs KQs AKo AQo'
-    : 'AA KK QQ JJ TT 99 77 44 AKs AQs AJs KQs QJs JTs T9s AQo KQo'
-  const baseIp = is3BetPlus
-    ? 'AA KK QQ JJ TT 99 AKs AQs AJs A5s KQs AKo AQo'
-    : 'AA KK QQ JJ TT 99 88 66 AKs AQs AJs A5s KQs KJs QJs JTs 98s AKo AQo KQo'
-
-  const oopRange =
-    actor === 'OOP'
-      ? `${baseOop} ${heroCombo}`
-      : villainCombo
-        ? `${baseOop} ${villainCombo}`
-        : baseOop
-  const ipRange =
-    actor === 'IP'
-      ? `${baseIp} ${heroCombo}`
-      : villainCombo
-        ? `${baseIp} ${villainCombo}`
-        : baseIp
+  // Never inject Villain's revealed showdown cards into Villain's GTO range
+  const oopRange = actor === 'OOP' ? `${baseOop} ${heroCombo}` : baseOop
+  const ipRange = actor === 'IP' ? `${baseIp} ${heroCombo}` : baseIp
 
   const betSizes =
-    heroBetBb && potAtDecision > 0
-      ? [...new Set([33, 75, Math.max(15, Math.min(200, Math.round((heroBetBb / potAtDecision) * 100)))])].sort(
+    facingBetBb === 0 && heroBetBb && potStartOfStreetBb > 0
+      ? [...new Set([33, 75, Math.max(15, Math.min(200, Math.round((heroBetBb / potStartOfStreetBb) * 100)))])].sort(
           (a, b) => a - b,
         )
       : [33, 75, 125]
+
+  const raiseSizes =
+    facingBetBb > 0 && heroBetBb && potStartOfStreetBb + facingBetBb * 2 > 0
+      ? [
+          ...new Set([
+            60,
+            Math.max(25, Math.min(250, Math.round((heroBetBb / (potStartOfStreetBb + facingBetBb * 2)) * 100))),
+          ]),
+        ].sort((a, b) => a - b)
+      : undefined
 
   return {
     street: targetStreet,
@@ -136,11 +258,13 @@ export function buildHandBrowserCfrSpot(
     heroBetBb,
     request: {
       board: boardStr,
-      pot: potAtDecision,
+      pot: potStartOfStreetBb,
+      displayPotBb: potAtDecision,
       stack: remainingStack,
       oopRange,
       ipRange,
       betSizes,
+      raiseSizes,
       sizeUnit: 'pot_pct',
       iterations,
       actor,
@@ -207,10 +331,36 @@ export async function gradeHandWithBrowserCfr(
     }
     return false
   })
-  const matched =
-    matchCandidates.length > 0
-      ? matchCandidates.reduce((best, cur) => (cur[1] > best[1] ? cur : best), matchCandidates[0]!)
-      : bestEntry
+  // Never award a synthetic 100% score when Hero's action is absent from the solved tree
+  if (matchCandidates.length === 0) return null
+
+  const actionSizeByCode = new Map<string, number>()
+  for (const act of result.actions) {
+    if (act.sizeBb != null && Number.isFinite(act.sizeBb)) {
+      actionSizeByCode.set(act.code, act.sizeBb)
+    }
+  }
+
+  let matched = matchCandidates[0]!
+  if ((spot.heroAction === 'bet' || spot.heroAction === 'raise') && spot.heroBetBb != null) {
+    const targetBb = spot.heroBetBb
+    matched = matchCandidates.reduce((best, cur) => {
+      const bestSz = actionSizeByCode.get(best[0])
+      const curSz = actionSizeByCode.get(cur[0])
+      if (bestSz != null && curSz != null) {
+        const bestDist = Math.abs(bestSz - targetBb)
+        const curDist = Math.abs(curSz - targetBb)
+        if (Math.abs(curDist - bestDist) > 0.05) {
+          return curDist < bestDist ? cur : best
+        }
+      } else if (curSz != null && bestSz == null) {
+        return cur
+      }
+      return cur[1] > best[1] ? cur : best
+    }, matchCandidates[0]!)
+  } else {
+    matched = matchCandidates.reduce((best, cur) => (cur[1] > best[1] ? cur : best), matchCandidates[0]!)
+  }
 
   const chosenKey = matched[0]
   const chosenP = probs[chosenKey] ?? 0

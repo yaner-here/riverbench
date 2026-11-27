@@ -546,9 +546,11 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
                             const sourceTag =
                               grading?.source === 'browser-cfr'
                                 ? { text: 'CFR', cls: 'border-primary-main/40 bg-primary-main/15 text-primary-main', tip: grading.provenance }
-                                : grading?.source === 'heuristic-library'
-                                  ? { text: '近似库', cls: 'border-white/15 bg-paper-elevation4 text-text-secondary', tip: grading.provenance }
-                                  : null
+                                : grading?.source === 'native-cfr'
+                                  ? { text: 'GTO库', cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300', tip: grading.provenance }
+                                  : grading?.source === 'heuristic-library'
+                                    ? { text: '近似库', cls: 'border-white/15 bg-paper-elevation4 text-text-secondary', tip: grading.provenance }
+                                    : null
                             return (
                               <td key={col.key} class={`${cellPad} whitespace-nowrap`}>
                                 <span class="inline-flex items-center gap-1.5">

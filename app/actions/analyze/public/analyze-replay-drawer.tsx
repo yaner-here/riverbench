@@ -346,10 +346,12 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
                         class={`rounded-xs border px-1.5 py-0.5 font-semibold ${
                           grading?.source === 'browser-cfr'
                             ? 'border-primary-main/40 bg-primary-main/15 text-primary-main'
-                            : 'border-white/15 bg-paper-elevation4 text-text-secondary'
+                            : grading?.source === 'native-cfr'
+                              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                              : 'border-white/15 bg-paper-elevation4 text-text-secondary'
                         }`}
                       >
-                        {grading?.label ?? (hand.status === 'solved' ? '启发式参考库（近似）' : '未解算')}
+                        {grading?.label ?? (hand.status === 'solved' ? '预计算 GTO 库' : '未解算')}
                       </span>
                       <span class="text-text-secondary">
                         {grading?.provenance ?? '未记录评分来源；可点击右侧按钮在浏览器 Web Worker 中运行真实 CFR 求解。'}

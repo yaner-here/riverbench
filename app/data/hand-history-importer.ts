@@ -3,7 +3,7 @@ import { cardText, cards, equity, handClass } from './public/poker.js'
 import type { HandHistoryRecord, IGtoLibraryRepository } from './storage/interfaces.ts'
 
 export interface HandGradingProvenance {
-  source: 'browser-cfr' | 'heuristic-library' | 'unsolved'
+  source: 'browser-cfr' | 'native-cfr' | 'heuristic-library' | 'unsolved'
   street: 'preflop' | 'flop' | 'turn' | 'river' | null
   label: string
   provenance: string
@@ -381,6 +381,7 @@ function scoreFromSpotCell(
   hc: string,
   heroAct: string,
   street: 'preflop' | 'flop',
+  heroActSizeBb?: number | null,
 ): {
   gtoScore: number
   evLossBb: number
@@ -409,20 +410,45 @@ function scoreFromSpotCell(
     if (heroAct === 'call') return k === 'C'
     if (heroAct === 'check') return k === 'X' || k === 'C'
     if (heroAct === 'bet' || heroAct === 'raise') {
-      return k.startsWith('B') || k.startsWith('R') || k === 'AI'
+      return k.startsWith('B') || k.startsWith('R') || k === 'AI' || k === 'RAI'
     }
     return false
   })
+  if (matchingEntries.length === 0) return null
+
+  const sizeMap = new Map<string, number>()
+  for (const act of spot.actions ?? []) {
+    if (act.sizeBb != null && Number.isFinite(act.sizeBb)) {
+      sizeMap.set(act.code, act.sizeBb)
+    }
+  }
   const matchEntry =
-    matchingEntries.length > 0
-      ? matchingEntries.reduce((best, cur) => (cur[1] > best[1] ? cur : best), matchingEntries[0]!)
-      : undefined
-  if (!matchEntry) return null
+    (heroAct === 'bet' || heroAct === 'raise') && heroActSizeBb != null && heroActSizeBb > 0
+      ? matchingEntries.reduce((best, cur) => {
+          const bestSz = sizeMap.get(best[0])
+          const curSz = sizeMap.get(cur[0])
+          if (bestSz != null && curSz != null) {
+            const bestDist = Math.abs(bestSz - heroActSizeBb)
+            const curDist = Math.abs(curSz - heroActSizeBb)
+            if (Math.abs(curDist - bestDist) > 0.1) return curDist < bestDist ? cur : best
+          } else if (curSz != null && bestSz == null) {
+            return cur
+          }
+          return cur[1] > best[1] ? cur : best
+        }, matchingEntries[0]!)
+      : matchingEntries.reduce((best, cur) => (cur[1] > best[1] ? cur : best), matchingEntries[0]!)
 
   const matchKey = matchEntry[0]
   const chosenP = probs[matchKey] ?? 0
   const chosenEv = Number.isFinite(evs[matchKey]) ? evs[matchKey]! : bestEv
-  const evLossBb = Math.max(0, Number((bestEv - chosenEv).toFixed(2)))
+  const rawEvLoss = Math.max(0, bestEv - chosenEv)
+  const evSpread = Math.max(...evValues) - Math.min(...evValues)
+  const evLossBb =
+    street === 'preflop' && evSpread > Math.max(4, spot.potBb * 2.5)
+      ? chosenP >= maxP - 0.04
+        ? 0
+        : Number(Math.min(rawEvLoss, Math.max(0, maxP - chosenP) * Math.max(1.5, spot.potBb)).toFixed(2))
+      : Number(rawEvLoss.toFixed(2))
   const freqDiffPct = Number((Math.max(0, maxP - chosenP) * 100).toFixed(1))
 
   let gtoResult: HandHistoryRecord['gtoResult'] = 'correct'
@@ -434,6 +460,7 @@ function scoreFromSpotCell(
 
   const gtoScore = Number(Math.max(0, Math.min(100, 100 - freqDiffPct * 0.65 - evLossBb * 18)).toFixed(1))
   const evLossPct = Number(Math.min(100, (evLossBb / Math.max(1, spot.potBb)) * 100).toFixed(1))
+  const isNativeCfr = spot.solverSource === 'native_cfr' || (spot.exactPrecomputed && spot.solverSource !== 'baseline_fallback')
   return {
     gtoScore,
     evLossBb,
@@ -442,11 +469,15 @@ function scoreFromSpotCell(
     freqDiffPct,
     status: 'solved',
     grading: {
-      source: 'heuristic-library',
+      source: isNativeCfr ? 'native-cfr' : 'heuristic-library',
       street,
-      label: '启发式参考库（近似）',
+      label: isNativeCfr ? '预计算 GTO 库' : '启发式参考库（近似）',
       spotKey: spot.spotKey,
-      provenance: '基于本地预计算启发式近似策略表评估（非实时 CFR 均衡求解）。',
+      heroAction: matchKey,
+      heroFreqPct: Number((chosenP * 100).toFixed(1)),
+      provenance: isNativeCfr
+        ? '基于本地原生 river-gto CFR+ 预计算均衡策略库评估。'
+        : '基于本地预计算基线策略表评估（非实时 CFR 均衡求解）。',
     },
   }
 }
@@ -465,6 +496,8 @@ function gradeAgainstGto(
   heroPreflopDecisionAct: string,
   heroFaced3Bet: boolean,
   heroFaced4Bet: boolean,
+  heroFlopSizeBb: number | null,
+  heroPreSizeBb: number | null,
 ): {
   gtoScore: number
   evLossBb: number
@@ -530,7 +563,7 @@ function gradeAgainstGto(
           historySpot: heroPos === 'BTN' || heroPos === 'CO' ? 1 : 0,
         })
         if (spot) {
-          const scored = scoreFromSpotCell(spot, hc, heroFlopAct, 'flop')
+          const scored = scoreFromSpotCell(spot, hc, heroFlopAct, 'flop', heroFlopSizeBb)
           if (scored) return scored
         }
       }
@@ -562,7 +595,7 @@ function gradeAgainstGto(
             historySpot,
           })
           if (spot) {
-            const scored = scoreFromSpotCell(spot, hc, heroPreflopDecisionAct, 'preflop')
+            const scored = scoreFromSpotCell(spot, hc, heroPreflopDecisionAct, 'preflop', heroPreSizeBb)
             if (scored) return scored
           }
         }
@@ -952,10 +985,32 @@ export function importMultiFormatHands(
     const holeStr = hole.join('')
     const boardStr = board.join('')
     const flopVolActs = heroActs.filter((a: any) => a.street === 'flop' && VOLUNTARY_TYPES.has(a.type))
-    const heroFlopAct =
-      flopVolActs.find((a: any) => a.type !== 'fold' && a.type !== 'check')?.type ??
-      flopVolActs[0]?.type ??
-      ''
+    const primaryFlopObj =
+      flopVolActs.find((a: any) => a.type !== 'fold' && a.type !== 'check') ?? flopVolActs[0]
+    const heroFlopAct = primaryFlopObj?.type ?? ''
+    const heroFlopRaw = primaryFlopObj
+      ? primaryFlopObj.type === 'raise'
+        ? (primaryFlopObj.to ?? primaryFlopObj.amount)
+        : primaryFlopObj.amount
+      : null
+    const heroFlopSizeBb =
+      heroFlopRaw != null && Number.isFinite(Number(heroFlopRaw)) && bb > 0
+        ? Number((Number(heroFlopRaw) / bb).toFixed(1))
+        : null
+
+    const heroPreActs = heroActs.filter((a: any) => a.street === 'preflop' && VOLUNTARY_TYPES.has(a.type))
+    const targetPreObj =
+      heroFaced4Bet || heroFaced3Bet ? heroPreActs[heroPreActs.length - 1] : heroPreActs[0]
+    const heroPreRaw = targetPreObj
+      ? targetPreObj.type === 'raise'
+        ? (targetPreObj.to ?? targetPreObj.amount)
+        : targetPreObj.amount
+      : null
+    const heroPreSizeBb =
+      heroPreRaw != null && Number.isFinite(Number(heroPreRaw)) && bb > 0
+        ? Number((Number(heroPreRaw) / bb).toFixed(1))
+        : null
+
     const heroPreflopDecisionAct = heroFaced4Bet || heroFaced3Bet ? heroLastPreDecision : heroFirstPre
     const grade = gradeAgainstGto(
       gto,
@@ -971,6 +1026,8 @@ export function importMultiFormatHands(
       heroPreflopDecisionAct,
       heroFaced3Bet,
       heroFaced4Bet,
+      heroFlopSizeBb,
+      heroPreSizeBb,
     )
 
     const allInEvBb = computeAllInEvBb({

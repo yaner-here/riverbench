@@ -140,7 +140,7 @@ export interface GtoReportMetric {
 }
 
 export interface HandGradingInfo {
-  source: 'browser-cfr' | 'heuristic-library' | 'unsolved'
+  source: 'browser-cfr' | 'native-cfr' | 'heuristic-library' | 'unsolved'
   street: 'preflop' | 'flop' | 'turn' | 'river' | null
   label: string
   provenance: string

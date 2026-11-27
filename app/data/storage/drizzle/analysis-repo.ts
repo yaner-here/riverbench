@@ -3,11 +3,13 @@ import { and, asc, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm'
 import type {
   AnalysisBatchRecord,
   GtoReportMetricRow,
+  GtoSpotPayload,
   HandHistoryFilter,
   HandHistoryRecord,
   HandResultsSummary,
   HandStatsBreakdownRow,
   HandStatsSummary,
+  IGtoLibraryRepository,
   IHandAnalysisRepository,
   SavedFilterRecord,
 } from '../interfaces.ts'
@@ -654,8 +656,225 @@ function evaluateHandReportMetrics(r: HandHistoryRecord): Record<string, StatOut
   return res
 }
 
+function deriveSolvedCohortBenchmarks(
+  gto: IGtoLibraryRepository | undefined,
+  cohort: BenchmarkCohort,
+): { table: Record<string, CohortBenchmarkSpec>; solvedFromLibrary: boolean } {
+  const base = COHORT_OVERRIDES[cohort]
+  if (!gto || !gto.hasData()) return { table: base, solvedFromLibrary: false }
+
+  const cloneSpec = (s: CohortBenchmarkSpec): CohortBenchmarkSpec => ({
+    gtoPct: s.gtoPct,
+    byPosGto: { ...s.byPosGto },
+  })
+  const out: Record<string, CohortBenchmarkSpec> = {}
+  for (const [k, v] of Object.entries(base)) out[k] = cloneSpec(v)
+
+  const sumActionPct = (spot: GtoSpotPayload, pred: (kind: string) => boolean): number => {
+    const freq = spot.actions.filter((a) => pred(a.kind)).reduce((s, a) => s + a.totalFreq, 0)
+    return Number(Math.max(0, Math.min(100, freq * 100)).toFixed(1))
+  }
+  const isAggressive = (kind: string) => kind === 'raise' || kind === 'bet' || kind === 'allin'
+
+  const cfg: {
+    gametype: string
+    depth: string
+    srpLine: string
+    positions: string[]
+    firstIn: Array<{ pos: string; pf: string }>
+    vsOpen: Array<{ pos: string; pf: string }>
+    vs3Bet: Array<{ pos: string; pf: string }>
+  } =
+    cohort === 'hu_2max'
+      ? {
+          gametype: 'CashHuGeneral_HuNL100R100',
+          depth: '100',
+          srpLine: 'R2.5-C',
+          positions: ['BTN', 'BB'],
+          firstIn: [{ pos: 'BTN', pf: '' }],
+          vsOpen: [{ pos: 'BB', pf: 'R2.5' }],
+          vs3Bet: [{ pos: 'BTN', pf: 'R2.5-R10.5' }],
+        }
+      : cohort === 'spins_3max'
+        ? {
+            gametype: 'Spins3mGeneral_NoLimp',
+            depth: '20',
+            srpLine: 'R2-F-C',
+            positions: ['BTN', 'SB', 'BB'],
+            firstIn: [{ pos: 'BTN', pf: '' }],
+            vsOpen: [
+              { pos: 'SB', pf: 'R2' },
+              { pos: 'BB', pf: 'R2-F' },
+            ],
+            vs3Bet: [{ pos: 'BTN', pf: 'R2-F-R3' }],
+          }
+        : cohort === 'mtt_8max'
+          ? {
+              gametype: 'Mtt8mClassic_Ante40',
+              depth: '40',
+              srpLine: 'F-F-F-F-F-R2.1-F-C',
+              positions: ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'],
+              firstIn: [
+                { pos: 'UTG', pf: '' },
+                { pos: 'UTG+1', pf: 'F' },
+                { pos: 'LJ', pf: 'F-F' },
+                { pos: 'HJ', pf: 'F-F-F' },
+                { pos: 'CO', pf: 'F-F-F-F' },
+                { pos: 'BTN', pf: 'F-F-F-F-F' },
+              ],
+              vsOpen: [
+                { pos: 'SB', pf: 'F-F-F-F-F-R2.1' },
+                { pos: 'BB', pf: 'F-F-F-F-F-R2.1-F' },
+              ],
+              vs3Bet: [{ pos: 'BTN', pf: 'F-F-F-F-F-R2.1-F-R8.5' }],
+            }
+          : {
+              gametype: 'Cash6mGeneral_6mNL50R50',
+              depth: '100',
+              srpLine: 'F-F-F-R2.5-F-C',
+              positions: ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'],
+              firstIn: [
+                { pos: 'UTG', pf: '' },
+                { pos: 'HJ', pf: 'F' },
+                { pos: 'CO', pf: 'F-F' },
+                { pos: 'BTN', pf: 'F-F-F' },
+              ],
+              vsOpen: [
+                { pos: 'SB', pf: 'F-F-F-R2.5' },
+                { pos: 'BB', pf: 'F-F-F-R2.5-F' },
+              ],
+              vs3Bet: [{ pos: 'BTN', pf: 'F-F-F-R2.5-F-R10.5' }],
+            }
+
+  let matchedSpots = 0
+  const getPreflop = (pf: string) =>
+    gto.getSpotSolution({
+      gametype: cfg.gametype,
+      depth: cfg.depth,
+      preflopActions: pf,
+      historySpot: pf ? pf.split('-').length : 0,
+    })
+
+  const rfiVals: number[] = []
+  const limpVals: number[] = []
+  for (const item of cfg.firstIn) {
+    const spot = getPreflop(item.pf)
+    if (!spot) continue
+    matchedSpots++
+    const rfi = sumActionPct(spot, isAggressive)
+    const limp = sumActionPct(spot, (k) => k === 'call')
+    const vpip = Number(Math.min(100, rfi + limp).toFixed(1))
+    out.RFI!.byPosGto[item.pos] = rfi
+    out.LIMP!.byPosGto[item.pos] = limp
+    out.VPIP!.byPosGto[item.pos] = vpip
+    out.PFR!.byPosGto[item.pos] = rfi
+    rfiVals.push(rfi)
+    limpVals.push(limp)
+  }
+
+  const threeBetVals: number[] = []
+  for (const item of cfg.vsOpen) {
+    const spot = getPreflop(item.pf)
+    if (!spot) continue
+    matchedSpots++
+    const threeBet = sumActionPct(spot, isAggressive)
+    const coldCall = sumActionPct(spot, (k) => k === 'call')
+    const defendVpip = Number(Math.min(100, threeBet + coldCall).toFixed(1))
+    out.THREE_BET!.byPosGto[item.pos] = threeBet
+    threeBetVals.push(threeBet)
+    if (!cfg.firstIn.some((f) => f.pos === item.pos)) {
+      out.VPIP!.byPosGto[item.pos] = defendVpip
+      out.PFR!.byPosGto[item.pos] = threeBet
+    }
+  }
+
+  const fourBetVals: number[] = []
+  for (const item of cfg.vs3Bet) {
+    const spot = getPreflop(item.pf)
+    if (!spot) continue
+    matchedSpots++
+    const fourBet = sumActionPct(spot, isAggressive)
+    out.FOUR_BET!.byPosGto[item.pos] = fourBet
+    fourBetVals.push(fourBet)
+  }
+
+  if (matchedSpots === 0) {
+    return { table: base, solvedFromLibrary: false }
+  }
+
+  if (rfiVals.length > 0) {
+    out.RFI!.gtoPct = Number((rfiVals.reduce((s, v) => s + v, 0) / rfiVals.length).toFixed(1))
+  }
+  if (limpVals.length > 0) {
+    out.LIMP!.gtoPct = Number((limpVals.reduce((s, v) => s + v, 0) / limpVals.length).toFixed(1))
+  }
+  if (threeBetVals.length > 0) {
+    out.THREE_BET!.gtoPct = Number((threeBetVals.reduce((s, v) => s + v, 0) / threeBetVals.length).toFixed(1))
+  }
+  if (fourBetVals.length > 0) {
+    out.FOUR_BET!.gtoPct = Number((fourBetVals.reduce((s, v) => s + v, 0) / fourBetVals.length).toFixed(1))
+  }
+
+  const posVpips = cfg.positions.map((p) => out.VPIP!.byPosGto[p]).filter((v): v is number => v != null)
+  const posPfrs = cfg.positions.map((p) => out.PFR!.byPosGto[p]).filter((v): v is number => v != null)
+  if (posVpips.length > 0) {
+    out.VPIP!.gtoPct = Number((posVpips.reduce((s, v) => s + v, 0) / posVpips.length).toFixed(1))
+  }
+  if (posPfrs.length > 0) {
+    out.PFR!.gtoPct = Number((posPfrs.reduce((s, v) => s + v, 0) / posPfrs.length).toFixed(1))
+  }
+  for (const p of cfg.positions) {
+    const vp = out.VPIP!.byPosGto[p] ?? 0
+    const pf = out.PFR!.byPosGto[p] ?? 0
+    out.VPIP_TO_PFR!.byPosGto[p] = vp > 0 ? Number(Math.min(100, (pf / vp) * 100).toFixed(1)) : 0
+  }
+  out.VPIP_TO_PFR!.gtoPct =
+    out.VPIP!.gtoPct > 0 ? Number(Math.min(100, (out.PFR!.gtoPct / out.VPIP!.gtoPct) * 100).toFixed(1)) : 0
+
+  // Derive solved Flop C-Bet benchmark from actual solved boards in gto_flop_reports / gto_nodes
+  const boards = gto.listBoardUsage(cfg.gametype, cfg.depth, cfg.srpLine)
+  if (boards.length > 0) {
+    const ipCbetVals: number[] = []
+    for (const b of boards) {
+      const ipSpot = gto.getSpotSolution({
+        gametype: cfg.gametype,
+        depth: cfg.depth,
+        preflopActions: cfg.srpLine,
+        flopActions: 'X',
+        board: b.flop,
+        historySpot: 1,
+      })
+      if (ipSpot) {
+        ipCbetVals.push(sumActionPct(ipSpot, isAggressive))
+      }
+    }
+    const oopLeadAvg = Number(((boards.reduce((s, b) => s + b.cbetFreq, 0) / boards.length) * 100).toFixed(1))
+    if (ipCbetVals.length > 0) {
+      const ipCbetAvg = Number((ipCbetVals.reduce((s, v) => s + v, 0) / ipCbetVals.length).toFixed(1))
+      out.FLOP_CBET!.gtoPct = ipCbetAvg
+      out.FLOP_CBET!.byPosGto.BTN = ipCbetAvg
+      if ('CO' in out.FLOP_CBET!.byPosGto) out.FLOP_CBET!.byPosGto.CO = ipCbetAvg
+    } else if (oopLeadAvg > 0) {
+      out.FLOP_CBET!.gtoPct = oopLeadAvg
+    }
+    if ('BB' in out.FLOP_CBET!.byPosGto && oopLeadAvg > 0) {
+      out.FLOP_CBET!.byPosGto.BB = oopLeadAvg
+    }
+  }
+
+  return { table: out, solvedFromLibrary: true }
+}
+
 export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
-  constructor(private readonly db: WorkbenchDb) {}
+  private readonly solvedCohortCache = new Map<
+    BenchmarkCohort,
+    { table: Record<string, CohortBenchmarkSpec>; solvedFromLibrary: boolean }
+  >()
+
+  constructor(
+    private readonly db: WorkbenchDb,
+    private readonly gtoRepo?: IGtoLibraryRepository,
+  ) {}
 
   createBatch(
     userId: string,
@@ -1138,8 +1357,20 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     }
     const rows = this.queryMatchingHands(userId, Object.keys(filter).length > 0 ? filter : undefined)
     const evaluated = rows.map((r) => ({ row: r, flags: evaluateHandReportMetrics(r) }))
-    const { cohort, label: benchmarkLabel } = resolveBenchmarkCohort(rows, opts)
-    const cohortTable = cohort ? COHORT_OVERRIDES[cohort] : null
+    const { cohort, label: rawBenchmarkLabel } = resolveBenchmarkCohort(rows, opts)
+    let cohortTable: Record<string, CohortBenchmarkSpec> | null = null
+    let benchmarkLabel = rawBenchmarkLabel
+    if (cohort) {
+      let cached = this.solvedCohortCache.get(cohort)
+      if (!cached) {
+        cached = deriveSolvedCohortBenchmarks(this.gtoRepo, cohort)
+        this.solvedCohortCache.set(cohort, cached)
+      }
+      cohortTable = cached.table
+      benchmarkLabel = cached.solvedFromLibrary
+        ? `${rawBenchmarkLabel}（预计算 GTO 库实算）`
+        : `${rawBenchmarkLabel}（理论参考基准）`
+    }
     const positions =
       cohort === 'hu_2max'
         ? ['BTN', 'BB']

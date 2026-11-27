@@ -156,7 +156,7 @@ export function createDrizzleStorageContext(options: CreateDrizzleStorageOptions
   const gto = new DrizzleGtoLibraryRepository(gtoHandle.db, () => gtoHandle.sqlite.close())
   const userRepo = new DrizzleUserRepository(wb.db)
   const settings = new DrizzleUserSettingsRepository(wb.db)
-  const analysis = new DrizzleHandAnalysisRepository(wb.db)
+  const analysis = new DrizzleHandAnalysisRepository(wb.db, gto)
   const practice = new DrizzlePracticeRepository(wb.db)
 
   return {

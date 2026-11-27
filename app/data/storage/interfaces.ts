@@ -197,6 +197,7 @@ export interface GtoSpotPayload {
   potBb: number
   stackBb: number
   exactPrecomputed: boolean
+  solverSource?: 'native_cfr' | 'baseline_fallback'
   actions: GtoSpotAction[]
   heroRangeCount: number
   villainRangeCount: number
