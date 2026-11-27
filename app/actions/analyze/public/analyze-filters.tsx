@@ -498,36 +498,6 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
               </div>
             </div>
 
-            <div class="flex flex-col gap-1.5">
-              <span class="text-[12px] text-text-secondary">底池类型 (RFI / Limp / SRP / Iso / 3-Bet / 4-Bet / 5-Bet / Squeeze)</span>
-              <div class="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    ['RFI', 'RFI'],
-                    ['Limp', 'Limp'],
-                    ['SRP', 'SRP'],
-                    ['Iso', 'Iso'],
-                    ['3-Bet', '3-Bet'],
-                    ['4-Bet', '4-Bet'],
-                    ['5-Bet', '5-Bet'],
-                    ['Squeeze', 'Squeeze'],
-                  ] as const
-                ).map(([val, label]) => (
-                  <button
-                    key={val}
-                    type="button"
-                    class={chipBtn(filters.potTypes.includes(val))}
-                    aria-pressed={filters.potTypes.includes(val)}
-                    mix={on('click', () =>
-                      onChangeFilters((prev) => ({ ...prev, potTypes: toggleItem(prev.potTypes, val) })),
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
             <div class="grid gap-4 md:grid-cols-2">
               <div class="flex flex-col gap-1.5">
                 <span class="text-[12px] text-text-secondary">Hero 位置</span>
@@ -639,7 +609,6 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                       ['inaccuracy', '存疑超低频行动'],
                       ['mistake', '错误行动'],
                       ['blunder', '巨大错误'],
-                      ['unsolved', '未解算'],
                     ] as const
                   ).map(([val, label]) => (
                     <button
@@ -727,18 +696,6 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                 </div>
               ))}
             </div>
-
-            <label class="flex cursor-pointer items-center justify-between rounded-sm border border-white/10 bg-paper-elevation2 px-3 py-2 text-[12px]">
-              <span>仅完全解算的牌局 (Only Completely Solved)</span>
-              <input
-                type="checkbox"
-                checked={filters.onlySolved}
-                mix={on('change', (e) => {
-                  const checked = e.currentTarget.checked
-                  onChangeFilters((prev) => ({ ...prev, onlySolved: checked }))
-                })}
-              />
-            </label>
 
             {footerBar(() =>
               onChangeFilters((prev) => ({

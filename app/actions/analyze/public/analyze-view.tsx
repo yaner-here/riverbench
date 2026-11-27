@@ -1042,49 +1042,15 @@ export const AnalyzePage = clientEntry(
                     </button>
                   ))}
                 </div>
-
-                <a
-                  href={routes.analyze.section.href({ section: 'reports' })}
-                  class="rw-btn rw-btn-md rw-btn-secondary"
-                  mix={on('click', (e) => {
-                    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return
-                    e.preventDefault()
-                    if (sec === 'reports') {
-                      document
-                        .getElementById('analyze-section-gto-reports')
-                        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                    } else {
-                      navigateToSection('reports', routes.analyze.section.href({ section: 'reports' }))
-                    }
-                  })}
-                >
-                  <span class="inline-flex h-4 w-4">
-                    <WorkbenchIcon name="gtoReports" />
-                  </span>
-                  <span>{sec === 'reports' ? '跳转 GTO 报告' : '分析报告'}</span>
-                </a>
               </div>
 
-              <div class="flex items-center gap-2">
-                {statusBanner ? (
+              {statusBanner ? (
+                <div class="flex items-center gap-2">
                   <span role="status" class="text-[12px] text-primary-main">
                     {statusBanner}
                   </span>
-                ) : null}
-                <button
-                  type="button"
-                  class="rw-btn rw-btn-md rw-btn-primary"
-                  data-tst="analyze-upload-trigger"
-                  mix={on('click', () => {
-                    window.dispatchEvent(new CustomEvent('rwb:open-upload'))
-                  })}
-                >
-                  <span class="inline-flex h-4 w-4">
-                    <WorkbenchIcon name="upload" />
-                  </span>
-                  <span>上传手牌历史</span>
-                </button>
-              </div>
+                </div>
+              ) : null}
             </div>
 
             {/* 6 Filter Popovers + Saved Filters (shown on Hands & Unified Reports) */}

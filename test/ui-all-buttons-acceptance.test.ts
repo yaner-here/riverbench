@@ -1133,10 +1133,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           `Boolean(document.querySelector('[data-tst="floating_gmf_selector"]')?.hasAttribute('open'))`,
         ),
       ).toBe(true)
-      await cdp.clickSelector('[data-tst="tab_ai_sols"]')
-      await cdp.clickSelector('[data-tst="tab_library"]')
       await cdp.eval(`document.querySelector('[data-tst="floating_gmf_selector"]')?.close()`)
-      await sweepVisibleButtons(cdp, { skipTsts: ['gmf_selector_opener', 'tab_custom', 'hsboard_btn_prefill_ai'] })
+      await sweepVisibleButtons(cdp, { skipTsts: ['gmf_selector_opener', 'tab_custom'] })
 
       // 3b. Individual standalone SVG files + no shared image sprite
       for (const svgPath of [
