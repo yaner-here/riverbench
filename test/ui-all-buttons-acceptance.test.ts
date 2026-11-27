@@ -1264,6 +1264,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       })()`)
       expect(foldedBorder).toBe('rgba(0, 0, 0, 0)')
 
+      const actionLabelsFit = await cdp.eval<boolean>(`(() => {
+        const pills = [...document.querySelectorAll('.rw-rail-action-pill')];
+        return pills.length > 0 && pills.every((pill) =>
+          getComputedStyle(pill).whiteSpace === 'nowrap' && pill.scrollWidth <= pill.clientWidth);
+      })()`)
+      expect(actionLabelsFit).toBe(true)
+
       const raisePoint = await cdp.eval<{ x: number; y: number } | null>(`(() => {
         const btns = Array.from(document.querySelectorAll('.rw-rail-node[data-active="true"] button[data-rail-btn="true"]'));
         const b = btns.find((el) => /Raise|加注/i.test(el.textContent || ''));
