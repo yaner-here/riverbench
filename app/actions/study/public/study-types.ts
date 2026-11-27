@@ -455,12 +455,9 @@ export function orderPostflopPositions(positions: readonly string[]): string[] {
   })
 }
 
-export function formatPostflopSeatLabel(seatPos: string, activeList: readonly string[]): string {
-  if (!seatPos || seatPos === 'OOP' || seatPos === 'IP') return seatPos || 'OOP'
-  if (activeList.length >= 2) {
-    if (seatPos === activeList[0]) return `${seatPos} OOP`
-    if (seatPos === activeList[activeList.length - 1]) return `${seatPos} IP`
-  }
+export function formatPostflopSeatLabel(seatPos: string): string {
+  if (seatPos === 'OOP') return '玩家 1'
+  if (seatPos === 'IP') return '玩家 2'
   return seatPos
 }
 
@@ -555,8 +552,7 @@ export function simulatePostflopStreet(
     const committedBefore = committed[pos] ?? 0
     const stackBeforeBb = Math.max(0, Number((seatCap - committedBefore).toFixed(1)))
     const toCallBeforeBb = Math.max(0, Number((Math.min(seatCap, highestBet) - committedBefore).toFixed(2)))
-    const activeBefore = seats.filter((s) => !folded.has(s))
-    const roleLabel = formatPostflopSeatLabel(pos, activeBefore)
+    const roleLabel = formatPostflopSeatLabel(pos)
 
     if (upper === 'F') {
       folded.add(pos)
@@ -2260,18 +2256,18 @@ export function buildActionRailNodes(
     const resolveActiveStepLabel = (): { label: string; seat: string } => {
       const activeList = reSim.activePositions
       if (pf.readyForFlop && reSim.actorPos) {
-        return { label: formatPostflopSeatLabel(reSim.actorPos, activeList), seat: reSim.actorPos }
+        return { label: formatPostflopSeatLabel(reSim.actorPos), seat: reSim.actorPos }
       }
       if (spot.actorPos === 'OOP') {
         const s = activeList[0] ?? 'OOP'
-        return { label: formatPostflopSeatLabel(s, activeList), seat: s }
+        return { label: formatPostflopSeatLabel(s), seat: s }
       }
       if (spot.actorPos === 'IP') {
         const s = activeList[activeList.length - 1] ?? 'IP'
-        return { label: formatPostflopSeatLabel(s, activeList), seat: s }
+        return { label: formatPostflopSeatLabel(s), seat: s }
       }
       const fallbackSeat = reSim.actorPos || spot.actorPos || activeList[0] || 'OOP'
-      return { label: formatPostflopSeatLabel(fallbackSeat, activeList), seat: fallbackSeat }
+      return { label: formatPostflopSeatLabel(fallbackSeat), seat: fallbackSeat }
     }
 
     if (acts.length === 0) {

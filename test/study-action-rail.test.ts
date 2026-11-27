@@ -502,7 +502,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(customOopSeats.filter((s) => s.isHero).map((s) => s.pos)).toEqual(['SB'])
     expect(customOopSeats.filter((s) => s.isVillain).map((s) => s.pos)).toEqual(['CO'])
 
-    // Custom AI spots resolve real seat positions when >=2 active, or fall back to 'OOP'/'IP' without duplicating 'OOP OOP'/'IP IP'
+    // Custom spots display actual seats when available and numbered players otherwise.
     const customResolvedRail = buildActionRailNodes({
       ...spotCo,
       street: 'flop',
@@ -512,7 +512,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
       actorPos: 'OOP',
       villainPos: 'IP',
     })
-    expect(customResolvedRail.flopSteps.map((s) => s.pos)).toEqual(['SB OOP', 'BTN IP', 'SB OOP'])
+    expect(customResolvedRail.flopSteps.map((s) => s.pos)).toEqual(['SB', 'BTN', 'SB'])
 
     const customFallbackRail = buildActionRailNodes({
       ...spotCo,
@@ -523,7 +523,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
       actorPos: 'OOP',
       villainPos: 'IP',
     })
-    expect(customFallbackRail.flopSteps.map((s) => s.pos)).toEqual(['OOP', 'IP', 'OOP'])
+    expect(customFallbackRail.flopSteps.map((s) => s.pos)).toEqual(['玩家 1', '玩家 2', '玩家 1'])
 
     // SSR /solutions renders StudyPokerTable with all 6-max seats + turn beacon + directional turn rail SVG
     const res = await router.fetch(new Request('http://127.0.0.1/solutions?strategy_view=strategy'))
@@ -548,7 +548,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     }
   })
 
-  test('H15/H16/M17: Preflop links stay preflop, Turn/River rails emit cumulative historySpot, and SB vs BB OOP/IP order is accurate', async () => {
+  test('H15/H16/M17: Preflop links stay preflop, Turn/River rails emit cumulative historySpot, and SB acts before BB', async () => {
     const pfRoot = parseStudySearchParams('?gametype=Cash6mGeneral_6mNL50R50&depth=100&history_spot=0&strategy_view=strategy')
     expect(pfRoot.board).toBe('')
     const pfLimp = parseStudySearchParams(
@@ -575,7 +575,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(riverRail.riverSteps[0]?.historySpot).toBe(6)
     expect(riverRail.riverSteps[0]?.options[0]?.nextHistorySpot).toBe(7)
 
-    // SB vs BB when BB is actorPos must still put SB as OOP and BB as IP
+    // SB acts before BB even when BB is the current actor.
     const sbVsBbRail = buildActionRailNodes(
       makeSpot({
         gametype: 'Cash6mGeneral_6mNL50R50',
@@ -588,8 +588,8 @@ describe('Study Action Rail & Street Closure Progression', () => {
         villainPos: 'SB',
       }),
     )
-    expect(sbVsBbRail.flopSteps[0]?.pos).toBe('SB OOP')
-    expect(sbVsBbRail.flopSteps[1]?.pos).toBe('BB IP')
+    expect(sbVsBbRail.flopSteps[0]?.pos).toBe('SB')
+    expect(sbVsBbRail.flopSteps[1]?.pos).toBe('BB')
   })
 
   test('H17/H18/H20/M16/M17: study-view.tsx guards reportsSeq, Nodelocking facingBetBb, empty combo filter state, and PLO background CFR', async () => {
@@ -653,7 +653,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(progAfterBbCall.actorPos).toBe('CO')
     expect(progAfterBbCall.currentPotBb).toBe(6.6)
 
-    // Build action rail after B33-C -> shows SB OOP (99bb), BB (99bb), and active CO (99bb)
+    // Build the action rail after B33-C for SB, BB, and active CO.
     const railOpen4Way = buildActionRailNodes(
       makeSpot({
         gametype: 'Cash4mGeneral_4mNL50R50',
@@ -670,7 +670,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
       4,
     )
     expect(railOpen4Way.flopPotBb).toBe(4)
-    expect(railOpen4Way.flopSteps.map((s) => s.pos)).toEqual(['SB OOP', 'BB', 'CO'])
+    expect(railOpen4Way.flopSteps.map((s) => s.pos)).toEqual(['SB', 'BB', 'CO'])
     expect(railOpen4Way.flopSteps.map((s) => s.stackBb)).toEqual([99, 99, 99])
     expect(railOpen4Way.flopSteps[2]?.active).toBe(true)
 
