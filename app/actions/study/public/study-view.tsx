@@ -3409,17 +3409,6 @@ export const StudyPage = clientEntry(
             <aside class="rw-study-inspector flex flex-col gap-2.5 min-w-0">
               {/* Top Inspector: Live Poker Table */}
               <div class="rw-surface p-3 flex flex-col gap-2.5" data-tst="study-poker-table-panel">
-                <div class="flex items-center justify-between gap-2">
-                  <span class="text-[12px] font-semibold text-text-primary">牌桌</span>
-                  <span class="text-[12px] text-text-secondary">
-                    {spot.actorPos} vs{' '}
-                    {handProg.street !== 'preflop' && handProg.currentActivePositions.length >= 3
-                      ? handProg.currentActivePositions.filter((p) => p !== spot.actorPos).join('/')
-                      : spot.villainPos}{' '}
-                    · {spot.potType}
-                  </span>
-                </div>
-
                 <StudyPokerTable
                   potBb={spot.potBb}
                   boardCards={boardCardsList}
