@@ -1,5 +1,5 @@
 /**
- * Remix 3 client entry for River Workbench Study Solution Browser, Custom AI CFR,
+ * Remix 3 client entry for RiverBench Study Solution Browser, Custom AI CFR,
  * Aggregated Flop Reports, and PLO.
  *
  * Uses read-only precomputed /game-modes/, /solutions/spot-solution/,

@@ -1,5 +1,5 @@
 /**
- * River Workbench Global & Page-Scoped Hotkeys Engine.
+ * RiverBench Global & Page-Scoped Hotkeys Engine.
  * Categories: Global, Study, Range Builder, Hand Replayer, Practice.
  * Dispatches `rwb:hotkey` events, syncs Focus Mode (`b`/`f`), and persists to `/accounts/settings/`.
  */

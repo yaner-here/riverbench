@@ -1,5 +1,5 @@
 /**
- * Remix 3 client entry for River Workbench Practice workspace (/practice/:section).
+ * Remix 3 client entry for RiverBench Practice workspace (/practice/:section).
  * Orchestrates Practice Hub, GTO Trainer (with integrated Drills sidebar), Range Builder, Sessions, Stats, and Practiced Hands.
  */
 import { clientEntry } from 'remix/component'

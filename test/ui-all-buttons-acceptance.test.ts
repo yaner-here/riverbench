@@ -1016,7 +1016,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
       // Header popovers, drawers, modals, and focus mode on /
       await cdp.navigate(`${ctx.baseUrl}/`)
-      await cdp.clickSelector('[aria-label="River Workbench menu"]')
+      await cdp.clickSelector('[aria-label="RiverBench menu"]')
       expect(
         await cdp.eval<boolean>(`(() => {
           const m = document.querySelector('.rw-logo-group .rw-popover-menu');

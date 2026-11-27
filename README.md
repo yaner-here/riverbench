@@ -1,6 +1,6 @@
-# River Workbench (Remix 3 + Bun)
+# RiverBench (Remix 3 + Bun)
 
-**River Workbench** is a standalone Texas Hold'em & Omaha GTO study, training, and hand-history analysis workbench built directly on **Remix 3.3.0 + TypeScript + Bun + Drizzle SQLite**, with zero external bundler, strict `'self'` CSP compliance, a precomputed GTO SQLite library, and a real-time non-blocking browser Web Worker CFR solver.
+**RiverBench** is a standalone Texas Hold'em & Omaha GTO study, training, and hand-history analysis workbench built directly on **Remix 3.3.0 + TypeScript + Bun + Drizzle SQLite**, with zero external bundler, strict `'self'` CSP compliance, a precomputed GTO SQLite library, and a real-time non-blocking browser Web Worker CFR solver.
 
 ---
 
@@ -41,7 +41,7 @@ bun test
   - `/api/*` & Workbench REST APIs (`app/actions/api/controller.ts`, `app/actions/workbench-api/controller.ts`)
 - **Shared Shell & Native CSS Layers (`app/ui/public/`)**:
   - `app/ui/public/navigation.tsx` — `56px` sticky top navigation bar, collapsible `Hold'em / PLO4 / PLO5 / PLO` variant switcher, mega-menu dropdowns, Focus mode (`f`), Help `?` & Account menus, Upload Hand History drawer, and Plan/Code modal.
-  - `app/ui/public/icons.tsx` — River Workbench wordmark & tools brand marks (`RiverWordmarkSvg`, `RiverToolsLogoSvg`), standalone `@tabler/icons` SVGs (`WorkbenchIcon`), suit badges (`CardMini`), and 5-level GTO grading badges (`GradeBadgeIcon`).
+  - `app/ui/public/icons.tsx` — RiverBench wordmark & tools brand marks (`RiverWordmarkSvg`, `RiverToolsLogoSvg`), standalone `@tabler/icons` SVGs (`WorkbenchIcon`), suit badges (`CardMini`), and 5-level GTO grading badges (`GradeBadgeIcon`).
   - `app/ui/public/styles/` — Native CSS `@layer theme, base, components, rmx, utilities` tokens (`tokens.css`), shell layout (`shell.css`), and page stylesheets (`pages.css`).
 - **Local Static Assets (`public/`)**:
   - Fonts (`public/fonts/`): `inter-latin.woff2`, `poppins-{500,600,700}-latin.woff2`, `caveat-600-latin.woff2`.

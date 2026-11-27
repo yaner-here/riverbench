@@ -1,5 +1,5 @@
 /**
- * River Workbench Appearance & Theme Engine.
+ * RiverBench Appearance & Theme Engine.
  * Manages 11 presets, 19 customizable color slots, 2/4-color deck, card themes,
  * text shadows, matrix number visibility, preferred seats (2..10), bet/EV units,
  * and actions grouping with live CSS variable mutation + remote persistence.

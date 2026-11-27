@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(river_workbench_gto LANGUAGES CXX)
+project(riverbench_gto LANGUAGES CXX)
 
 find_package(Threads REQUIRED)
 

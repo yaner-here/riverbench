@@ -1,4 +1,4 @@
-/** Remix 3 client entries for River Workbench global navbar, mega-menus, variant switcher, drawers, and Auth Gate. */
+/** Remix 3 client entries for RiverBench global navbar, mega-menus, variant switcher, drawers, and Auth Gate. */
 import { attrs, clientEntry, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
@@ -647,14 +647,14 @@ export const WorkbenchNavigation = clientEntry(
                 <a
                   class="rw-logo-link"
                   href={routeHref('dashboard')}
-                  aria-label="River Workbench 首页"
+                  aria-label="RiverBench 首页"
                 >
                   <RiverWordmarkSvg />
                 </a>
                 <button
                   type="button"
                   class="rw-logo-chevron"
-                  aria-label="River Workbench menu"
+                  aria-label="RiverBench menu"
                   aria-haspopup="menu"
                   aria-expanded={popover === 'logo'}
                   mix={[
@@ -1385,11 +1385,11 @@ export const LoginGateClient = clientEntry(
           data-redirect-to={redirectTo}
         >
           <div class="mb-7 flex flex-col items-center gap-3.5 text-center">
-            <a href="/" aria-label="River Workbench" class="inline-flex items-center justify-center">
+            <a href="/" aria-label="RiverBench" class="inline-flex items-center justify-center">
               <RiverWordmarkSvg class="h-11 w-auto shrink-0" />
             </a>
             <span class="rounded-full border border-primary-main/30 bg-primary-main/10 px-4 py-1 text-[14px] font-semibold text-primary-main">
-              River Workbench · 多用户隔离 SQLite 工作台
+              RiverBench · 多用户隔离 SQLite 工作台
             </span>
           </div>
 
@@ -1445,7 +1445,7 @@ export const LoginGateClient = clientEntry(
 
             <div class="mb-4 flex flex-col gap-1 text-center">
               <h1 class="font-heading text-[22px] font-semibold text-text-primary">
-                {isRegister ? '注册 River Workbench' : '登录 River Workbench'}
+                {isRegister ? '注册 RiverBench' : '登录 RiverBench'}
               </h1>
               <p class="text-[12px] text-text-secondary">
                 {isRegister

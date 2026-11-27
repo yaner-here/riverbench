@@ -1,4 +1,4 @@
-# River Workbench native poker solver
+# RiverBench native poker solver
 
 Build with CMake 3.16 or later and a C++17 compiler. The library and CLI use the C++ standard library and native threads.
 

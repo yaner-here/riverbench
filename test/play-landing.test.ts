@@ -7,7 +7,7 @@ test('Play renders the local poker practice landing', async () => {
   const response = await visit('/play')
   expect(response.status).toBe(200)
   const html = await response.text()
-  expect(html).toContain('<title>Play - River Workbench</title>')
+  expect(html).toContain('<title>Play - RiverBench</title>')
   expect(html).toMatch(/href="\/play"[^>]*aria-current="page"/)
   expect(html).toContain('id="play"')
   expect(html).toContain('本地扑克练习')

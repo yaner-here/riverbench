@@ -1,6 +1,6 @@
 /**
  * SSR-safe native dialog, top-layer exit animation, IME composition, and
- * assistive status announcement helpers for River Workbench.
+ * assistive status announcement helpers for RiverBench.
  */
 
 let supportsDisplayTransition: boolean | undefined

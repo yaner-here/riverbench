@@ -1,5 +1,5 @@
 /**
- * River Workbench Internationalization (i18n) Engine.
+ * RiverBench Internationalization (i18n) Engine.
  * Supports 18 languages with full zh-CN & en dictionaries,
  * localized navigation/settings bundles, `/accounts/settings/` persistence,
  * and `rwb:lang-change` event broadcasting.
@@ -130,7 +130,7 @@ const zhDict = {
   'upload.gameSettings': '游戏设置',
   'upload.change': '更改',
   'upload.submit': '解析并导入手牌',
-  'upgrade.title': 'River Workbench 版本方案对比',
+  'upgrade.title': 'RiverBench 版本方案对比',
   'upgrade.redeemCode': '兑换优惠码 / 礼品码',
   'upgrade.redeemBtn': '立即兑换',
   // Dashboard
@@ -163,7 +163,7 @@ const zhDict = {
   'user.lang.experimental': '实验性',
   'user.lang.backHome': '返回首页',
   // Auth
-  'auth.loginTitle': '登录 River Workbench',
+  'auth.loginTitle': '登录 RiverBench',
   'auth.registerTitle': '注册',
   'auth.email': '邮箱',
   'auth.password': '密码',
@@ -243,7 +243,7 @@ const enDict: Record<TranslationKey, string> = {
   'upload.gameSettings': 'Game settings',
   'upload.change': 'Change',
   'upload.submit': 'Parse & Upload Hands',
-  'upgrade.title': 'River Workbench Tiers',
+  'upgrade.title': 'RiverBench Tiers',
   'upgrade.redeemCode': 'Redeem Promo / Gift Code',
   'upgrade.redeemBtn': 'Redeem Code',
   'dash.title': 'Dashboard',
@@ -273,7 +273,7 @@ const enDict: Record<TranslationKey, string> = {
   'user.lang.title': 'Language',
   'user.lang.experimental': 'Experimental',
   'user.lang.backHome': 'Back to Dashboard',
-  'auth.loginTitle': 'Sign in to River Workbench',
+  'auth.loginTitle': 'Sign in to RiverBench',
   'auth.registerTitle': 'Create Isolated Account',
   'auth.email': 'Email',
   'auth.password': 'Password',

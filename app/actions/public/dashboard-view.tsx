@@ -1,5 +1,5 @@
 /**
- * Remix 3 client entry for the River Workbench Dashboard (/) view.
+ * Remix 3 client entry for the RiverBench Dashboard (/) view.
  * Hydrates live Practice & Analyze telemetry, persists customizable 20-tile
  * shortcut visibility + drag/button ordering via PUT /account/settings/.
  */
@@ -31,7 +31,7 @@ export const ALL_SHORTCUT_TILES: ReadonlyArray<ShortcutTile> = [
   { id: 'PracticeRangeBuilder', title: '范围构建', subTitle: '练习 169 格起手牌范围', icon: 'range', page: 'practice', sub: 'range' },
   { id: 'AnalyzeHandsV4', title: '手牌复盘', subTitle: '学习分析完的手牌', icon: 'hands', page: 'analyze', sub: 'hands' },
   { id: 'StudyReports', title: '聚合报告', subTitle: '研究已解算翻牌面聚合频率', icon: 'reports', page: 'study', sub: 'reports' },
-  { id: 'external_HelpCenter', title: '使用指南', subTitle: 'River Workbench 实战教程', icon: 'help', page: 'study', sub: 'guide' },
+  { id: 'external_HelpCenter', title: '使用指南', subTitle: 'RiverBench 实战教程', icon: 'help', page: 'study', sub: 'guide' },
   { id: 'external_Deals', title: '工具箱', subTitle: 'Equity & ICM 计算工具', icon: 'deals', page: 'tools', badge: '新的' },
   // 5 Extra Optional Tiles (dashboard-settings-available:*)
   { id: 'PracticeHands', title: '对局记录', subTitle: '按位置与失误级别复盘单局与 Turn', icon: 'hands', page: 'practice', sub: 'hands' },

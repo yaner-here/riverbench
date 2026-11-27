@@ -1,5 +1,5 @@
 /**
- * Remix 3 client entry for River Workbench User Settings & Account workspace (/user/:section, /subscription, /code).
+ * Remix 3 client entry for RiverBench User Settings & Account workspace (/user/:section, /subscription, /code).
  */
 import { clientEntry, on } from 'remix/component'
 import type { Handle } from 'remix/component'
@@ -484,13 +484,13 @@ export const UserPage = clientEntry(
                 <div class="rw-surface p-4">
                   <strong class="text-[14px] text-text-primary">Install Mobile App</strong>
                   <p class="mt-1 text-[12px] text-text-secondary">
-                    How to install River Workbench as a progressive web app on iOS & Android.
+                    How to install RiverBench as a progressive web app on iOS & Android.
                   </p>
                 </div>
                 <div class="rw-surface p-4">
                   <strong class="text-[14px] text-text-primary">Install Desktop App</strong>
                   <p class="mt-1 text-[12px] text-text-secondary">
-                    How to install River Workbench as a standalone app on Windows & macOS.
+                    How to install RiverBench as a standalone app on Windows & macOS.
                   </p>
                 </div>
               </div>

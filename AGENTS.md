@@ -1,4 +1,4 @@
-# River Workbench Agent Guide
+# RiverBench Agent Guide
 
 This application follows the Remix 3 starter layout (`remix new`) unified on the **Bun** runtime with zero build steps.
 
