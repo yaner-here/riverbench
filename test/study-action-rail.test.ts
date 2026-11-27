@@ -8,6 +8,7 @@ import {
   buildActionRailNodes,
   buildTableSeatsState,
   computePreflopFallbackSpot,
+  ensureClosedNonFoldStreet,
   getCurrentStreetStatus,
   getTableSeatsForPlayers,
   getUnusedDeckCards,
@@ -15,8 +16,11 @@ import {
   parseStudySearchParams,
   pickRandomFlopBoard,
   pickRandomNextBoardCard,
+  simulateHandProgression,
+  simulatePostflopStreet,
   type SpotSolutionModel,
 } from '../app/actions/study/public/study-types.ts'
+import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 
 function makeSpot(overrides: Partial<SpotSolutionModel>): SpotSolutionModel {
   return {
@@ -596,5 +600,222 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(src).toContain('deriveFacingBetFromSpot')
     expect(src).toContain('没有符合筛选条件的组合')
     expect(src).toContain("sub !== 'plo'")
+  })
+
+  test('Multi-way postflop rotation (4Max C-C-C-X screenshot bug): rotates SB -> BB -> CO -> BTN, deducts stacks (99bb), updates pot, and eliminates folded seats across streets', () => {
+    // 1. Exact reported 4Max limped pot: CO Call -> BTN Call -> SB Call -> BB Check on Ac7d5h
+    const flopRootProg = simulateHandProgression({
+      gametype: 'Cash4mGeneral_4mNL50R50',
+      depth: 100,
+      preflopActions: 'C-C-C-X',
+      flopActions: '',
+      board: 'Ac7d5h',
+    })
+    expect(flopRootProg.flopStartSeats).toEqual(['SB', 'BB', 'CO', 'BTN'])
+    expect(flopRootProg.currentPotBb).toBe(4)
+    expect(flopRootProg.actorPos).toBe('SB')
+    expect(flopRootProg.actorStackBeforeBb).toBe(99)
+    expect(flopRootProg.remainingBySeat).toEqual({ CO: 99, BTN: 99, SB: 99, BB: 99 })
+
+    // 2. SB bets 33% (1.3bb) -> BB is next to act (NOT BTN, and street is NOT closed after 1 call!)
+    const afterSbBet = simulateHandProgression({
+      gametype: 'Cash4mGeneral_4mNL50R50',
+      depth: 100,
+      preflopActions: 'C-C-C-X',
+      flopActions: 'B33',
+      board: 'Ac7d5h',
+    })
+    expect(afterSbBet.flop.closed).toBe(false)
+    expect(afterSbBet.actorPos).toBe('BB')
+    expect(afterSbBet.villainPos).toBe('SB')
+    expect(afterSbBet.currentPotBb).toBe(5.3)
+    expect(afterSbBet.facingBetBb).toBe(1.3)
+    expect(afterSbBet.remainingBySeat.SB).toBe(97.7)
+    expect(afterSbBet.remainingBySeat.BB).toBe(99)
+
+    // 3. B33-C (SB bet, BB call) MUST stay OPEN in 4-way pot for CO and BTN to act!
+    const statusAfterBbCall = getCurrentStreetStatus({
+      gametype: 'Cash4mGeneral_4mNL50R50',
+      depth: 100,
+      preflopActions: 'C-C-C-X',
+      board: 'Ac7d5h',
+      flopActions: 'B33-C',
+    })
+    expect(statusAfterBbCall.closed).toBe(false)
+    expect(statusAfterBbCall.needsNextStreetCard).toBe(false)
+
+    const progAfterBbCall = simulateHandProgression({
+      gametype: 'Cash4mGeneral_4mNL50R50',
+      depth: 100,
+      preflopActions: 'C-C-C-X',
+      flopActions: 'B33-C',
+      board: 'Ac7d5h',
+    })
+    expect(progAfterBbCall.actorPos).toBe('CO')
+    expect(progAfterBbCall.currentPotBb).toBe(6.6)
+
+    // Build action rail after B33-C -> shows SB OOP (99bb), BB (99bb), and active CO (99bb)
+    const railOpen4Way = buildActionRailNodes(
+      makeSpot({
+        gametype: 'Cash4mGeneral_4mNL50R50',
+        depth: '100',
+        street: 'flop',
+        board: 'Ac7d5h',
+        preflopActions: 'C-C-C-X',
+        flopActions: 'B33-C',
+        actorPos: 'CO',
+        villainPos: 'SB',
+        potBb: 6.6,
+        stackBb: 99,
+      }),
+      4,
+    )
+    expect(railOpen4Way.flopPotBb).toBe(4)
+    expect(railOpen4Way.flopSteps.map((s) => s.pos)).toEqual(['SB OOP', 'BB', 'CO'])
+    expect(railOpen4Way.flopSteps.map((s) => s.stackBb)).toEqual([99, 99, 99])
+    expect(railOpen4Way.flopSteps[2]?.active).toBe(true)
+
+    // Table seats highlight CO as Hero, SB as Villain (aggressor), and keep all 4 seats non-folded
+    const seatsOpen4Way = buildTableSeatsState({
+      spot: makeSpot({
+        gametype: 'Cash4mGeneral_4mNL50R50',
+        depth: '100',
+        street: 'flop',
+        board: 'Ac7d5h',
+        preflopActions: 'C-C-C-X',
+        flopActions: 'B33-C',
+        actorPos: 'CO',
+        villainPos: 'SB',
+        potBb: 6.6,
+        stackBb: 99,
+      }),
+      playersCount: 4,
+    })
+    expect(seatsOpen4Way.find((s) => s.pos === 'CO')).toMatchObject({ isHero: true, isFolded: false, remainingBb: 99 })
+    expect(seatsOpen4Way.find((s) => s.pos === 'SB')).toMatchObject({
+      isVillain: true,
+      isFolded: false,
+      remainingBb: 97.7,
+      committedBb: 1.3,
+    })
+    expect(seatsOpen4Way.find((s) => s.pos === 'BB')).toMatchObject({
+      isFolded: false,
+      remainingBb: 97.7,
+      committedBb: 1.3,
+    })
+    expect(seatsOpen4Way.find((s) => s.pos === 'BTN')).toMatchObject({ isFolded: false, remainingBb: 99 })
+
+    // 4. CO folds, BTN calls (B33-C-F-C) -> closes Flop into a 3-way Turn (SB, BB, BTN) with 7.9bb pot and 97.7bb stacks
+    const turnProg = simulateHandProgression({
+      gametype: 'Cash4mGeneral_4mNL50R50',
+      depth: 100,
+      preflopActions: 'C-C-C-X',
+      flopActions: 'B33-C-F-C',
+      turnActions: '',
+      board: 'Ac7d5hJc',
+    })
+    expect(turnProg.flop.closed).toBe(true)
+    expect(turnProg.flop.reason).toBe('call')
+    expect(turnProg.currentActivePositions).toEqual(['SB', 'BB', 'BTN'])
+    expect(turnProg.allFoldedPositions.has('CO')).toBe(true)
+    expect(turnProg.currentPotBb).toBe(7.9)
+    expect(turnProg.actorPos).toBe('SB')
+    expect(turnProg.actorStackBeforeBb).toBe(97.7)
+
+    // On 3-way Turn, X-X stays OPEN (BTN still has to act); X-X-X closes Turn!
+    expect(
+      getCurrentStreetStatus({
+        gametype: 'Cash4mGeneral_4mNL50R50',
+        depth: 100,
+        preflopActions: 'C-C-C-X',
+        board: 'Ac7d5hJc',
+        flopActions: 'B33-C-F-C',
+        turnActions: 'X-X',
+      }).closed,
+    ).toBe(false)
+    expect(
+      getCurrentStreetStatus({
+        gametype: 'Cash4mGeneral_4mNL50R50',
+        depth: 100,
+        preflopActions: 'C-C-C-X',
+        board: 'Ac7d5hJc',
+        flopActions: 'B33-C-F-C',
+        turnActions: 'X-X-X',
+      }),
+    ).toMatchObject({
+      street: 'turn',
+      closed: true,
+      reason: 'check_check',
+      needsNextStreetCard: true,
+      nextStreet: 'river',
+    })
+
+    // 5. Check-raise wraparound in 4-way pot: SB X -> BB X -> CO B50 (2bb) -> BTN C -> SB R6 -> BB F -> CO C -> BTN F
+    const wrapSim = simulatePostflopStreet('X-X-B50-C-R6-F-C-F', ['SB', 'BB', 'CO', 'BTN'], 4, {
+      SB: 99,
+      BB: 99,
+      CO: 99,
+      BTN: 99,
+    })
+    expect(wrapSim.closed).toBe(true)
+    expect(wrapSim.reason).toBe('call')
+    expect(wrapSim.activePositions).toEqual(['SB', 'CO'])
+    expect(wrapSim.potBb).toBe(18) // 4 + 6(SB) + 6(CO) + 2(BTN folded after calling 2)
+
+    // 6. Everyone folding to a bet (B33-F-F-F) closes hand immediately as 'fold'
+    const allFoldStatus = getCurrentStreetStatus({
+      gametype: 'Cash4mGeneral_4mNL50R50',
+      depth: 100,
+      preflopActions: 'C-C-C-X',
+      board: 'Ac7d5h',
+      flopActions: 'B33-F-F-F',
+    })
+    expect(allFoldStatus).toMatchObject({
+      street: 'flop',
+      closed: true,
+      reason: 'fold',
+      needsNextStreetCard: false,
+      isHandComplete: true,
+    })
+
+    // 7. URL parser preserves multi-way postflop sequences without truncating at 2 actions
+    const parsedMulti = parseStudySearchParams(
+      '?strategy_view=strategy&gametype=Cash4mGeneral_4mNL50R50&depth=100&board=Ac7d5h&preflop_actions=C-C-C-X&flop_actions=X-X-X&history_spot=3',
+      'strategy',
+    )
+    expect(parsedMulti.flopActions).toBe('X-X-X')
+    expect(parsedMulti.historySpot).toBe(3)
+    expect(ensureClosedNonFoldStreet('X-X', ['SB', 'BB', 'CO', 'BTN'])).toBe('X-X-X-X')
+
+    // 8. Browser CFR scales multi-way equity & betting frequencies vs multiple opponents
+    const huCfr = solveCustomSpotInBrowser({
+      board: 'Ac7d5h',
+      pot: 4,
+      stack: 99,
+      oopRange: 'AA,77,55,AKs,A7s,87s,65s,KQo,QJo',
+      ipRange: 'AA,77,55,AKs,A7s,87s,65s,KQo,QJo',
+      actor: 'OOP',
+      numOpponents: 1,
+      iterations: 80,
+    })
+    const mwCfr = solveCustomSpotInBrowser({
+      board: 'Ac7d5h',
+      pot: 4,
+      stack: 99,
+      oopRange: 'AA,77,55,AKs,A7s,87s,65s,KQo,QJo',
+      ipRange: 'AA,77,55,AKs,A7s,87s,65s,KQo,QJo',
+      actor: 'OOP',
+      actorPos: 'SB',
+      villainPos: 'BTN',
+      numOpponents: 3,
+      displayPotBb: 4,
+      displayStackBb: 99,
+      iterations: 80,
+    })
+    expect(mwCfr.actorPos).toBe('SB')
+    expect(mwCfr.avgEq).toBeLessThan(huCfr.avgEq)
+    expect(mwCfr.actions.find((a) => a.code === 'X')!.totalFreq).toBeGreaterThan(
+      huCfr.actions.find((a) => a.code === 'X')!.totalFreq,
+    )
   })
 })

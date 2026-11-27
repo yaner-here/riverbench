@@ -282,6 +282,7 @@ export interface HandHistoryRecord {
   id: string
   userId: string
   batchId: string
+  externalHandId?: string
   site: string
   format: string
   playersCount: number
@@ -295,9 +296,9 @@ export interface HandHistoryRecord {
   handClass: string
   board: string
   streetReached: 'preflop' | 'flop' | 'turn' | 'river'
-  potType: 'RFI' | 'SRP' | 'Limp' | 'Iso' | 'Squeeze' | '3-Bet' | '4-Bet' | '5-Bet'
+  potType: 'RFI' | 'SRP' | 'Limp' | 'Iso' | 'Squeeze' | '3-Bet' | '4-Bet' | '5-Bet' | 'Walk'
   heroPreflopAction: string
-  aggression: 'Raiser' | 'Caller' | 'Blind'
+  aggression: 'Raiser' | 'Caller' | 'Blind' | 'None'
   effStackBb: number
   potBb: number
   winLossBb: number
@@ -333,13 +334,18 @@ export interface HandHistoryFilter {
   aggression?: string[]
   effStackMin?: number
   effStackMax?: number
+  effStackBuckets?: number[]
   gtoResults?: string[]
   statuses?: string[]
   onlySolved?: boolean
   evLossMin?: number
   evLossMax?: number
+  evLossPctMin?: number
+  evLossPctMax?: number
   gtoScoreMin?: number
   gtoScoreMax?: number
+  freqDiffMin?: number
+  freqDiffMax?: number
   winLossMin?: number
   winLossMax?: number
   potMin?: number
@@ -390,8 +396,10 @@ export interface HandResultsSummary {
   allInEvBb: number
   wonWithSdBb: number
   wonWithoutSdBb: number
+  avgEvLossBb?: number
   series: Array<{ index: number; handId: string; cumWonBb: number; cumEvBb: number; cumSdBb: number; cumNoSdBb: number }>
   matrix: Record<string, { hand: string; count: number; winLossBb: number; evBb: number }>
+  byPosition?: Array<{ pos: string; hands: number; net: number; ev: number; gto: number }>
   recentHands: HandHistoryRecord[]
 }
 
@@ -400,10 +408,11 @@ export interface GtoReportMetricRow {
   label: string
   street: 'preflop' | 'flop' | 'turn' | 'river'
   heroPct: number
-  gtoPct: number
-  diffPct: number
+  gtoPct: number | null
+  diffPct: number | null
+  benchmarkLabel?: string
   sampleCount: number
-  byPosition: Array<{ pos: string; heroPct: number; gtoPct: number; diffPct: number; sampleCount: number }>
+  byPosition: Array<{ pos: string; heroPct: number; gtoPct: number | null; diffPct: number | null; sampleCount: number }>
   definition: string
   proTip: string
   articleTitle: string
@@ -550,13 +559,37 @@ export interface IHandAnalysisRepository {
   createBatch(userId: string, input: Omit<AnalysisBatchRecord, 'id' | 'userId' | 'createdAt'>): AnalysisBatchRecord
   listBatches(userId: string, opts?: { limit?: number; offset?: number }): AnalysisBatchRecord[]
   deleteBatch(userId: string, batchId: string): boolean
+  findExistingExternalHandKeys(userId: string, keys: Array<{ site: string; externalHandId: string }>): Set<string>
   insertHands(userId: string, batchId: string, hands: Array<Omit<HandHistoryRecord, 'id' | 'userId' | 'batchId' | 'createdAt'>>): HandHistoryRecord[]
-  listHands(userId: string, filter?: HandHistoryFilter): { rows: HandHistoryRecord[]; total: number }
+  listHands(userId: string, filter?: HandHistoryFilter): { rows: HandHistoryRecord[]; total: number; summary: { avgEvLossBb: number; netWonBb: number } }
   getHand(userId: string, handId: string): HandHistoryRecord | null
   updateHandNoteTag(userId: string, handId: string, patch: { note?: string; tag?: string; tagColor?: string }): HandHistoryRecord | null
+  updateHandGrade(
+    userId: string,
+    handId: string,
+    patch: {
+      gtoScore: number
+      evLossBb: number
+      evLossPct: number
+      freqDiffPct: number
+      gtoResult: HandHistoryRecord['gtoResult']
+      status: HandHistoryRecord['status']
+      grading?: Record<string, unknown>
+    },
+  ): HandHistoryRecord | null
   getHandsResults(userId: string, filter?: HandHistoryFilter): HandResultsSummary
   getHandsStats(userId: string, filter?: HandHistoryFilter): HandStatsSummary
-  getGtoReports(userId: string, opts?: { variant?: string; format?: string; players?: number; street?: string; diff?: string }): GtoReportMetricRow[]
+  getGtoReports(
+    userId: string,
+    opts?: {
+      variant?: string
+      format?: string
+      players?: number
+      street?: string
+      diff?: string
+      filter?: HandHistoryFilter
+    },
+  ): GtoReportMetricRow[]
   getQuotaUsage(userId: string): { usedHands: number; limitHands: number; totalHands: number; totalMoves: number; correctMoves: number; mistakeMoves: number }
   listSavedFilters(userId: string, scope: 'analyze' | 'practice'): SavedFilterRecord[]
   createSavedFilter(userId: string, scope: 'analyze' | 'practice', name: string, filterJson: string): SavedFilterRecord

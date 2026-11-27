@@ -10,8 +10,9 @@ function normalizeSizes(list,stack,label){
   }
   return [...new Set(list)].sort((a,b)=>a-b);
 }
-export function buildRiverTree(raw){
+export function buildRiverTree(raw, { potLimit = false, minBet = 1 } = {}){
   if(!raw||typeof raw!=='object'||Array.isArray(raw))throw Error('需要河牌下注树参数。');
+  if(potLimit&&!upperBound(minBet))throw Error('限池下注的最小开注须为正。');
   const {pot,stack,betSizes,raiseSizes=[],maxRaises=0}=raw;
   if(!upperBound(pot)||!upperBound(stack))throw Error('底池和有效筹码须为正，且不得超过 '+MAX_BB+' BB。');
   if(!Number.isInteger(maxRaises)||maxRaises<0||maxRaises>3)throw Error('每街加注次数上限须为 0–3 的整数。');
@@ -41,7 +42,10 @@ export function buildRiverTree(raw){
     }
     if(own===outstanding){
       action('check','过牌',0,k=>checked?node(k,null,[...invested],'showdown',null):grow(k,them,[...invested],true,0,0,true));
-      for(const target of bets)put('bet',target,target,0,true);
+      for(const target of bets){
+        if(potLimit&&(target>pot+8*Number.EPSILON*pot||(target<minBet&&target!==stack)))continue;
+        put('bet',target,target,0,true);
+      }
       return n;
     }
     action('fold','弃牌',0,k=>node(k,null,[...invested],'fold',them));
@@ -49,8 +53,11 @@ export function buildRiverTree(raw){
     action('call','跟注',outstanding-own,k=>node(k,null,called,'showdown',null));
 
     if(canRaise&&usedRaises<maxRaises&&outstanding<stack){
+      // After matching the bet, the pot is pot + 2 * outstanding. A pot-sized
+      // raise adds that amount to the bettor's current total commitment.
+      const maxTarget=potLimit?pot+3*outstanding:stack;
       for(const target of raises){
-        if(target<=outstanding)continue;
+        if(target<=outstanding||target>maxTarget+8*Number.EPSILON*maxTarget)continue;
         const increase=target-outstanding;
         // BB inputs include decimals; allow noise around boundaries such as
         // 0.3+0.3 vs. an explicit 0.6 target (tolerance is relative, not chip-sized).

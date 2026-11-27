@@ -1,0 +1,345 @@
+#include "gto/compact_river.hpp"
+#include "gto/profiles.hpp"
+#include "test_support.hpp"
+
+#include <algorithm>
+#include <map>
+
+namespace {
+
+namespace poker = gto::poker;
+using test::check;
+using test::near;
+using test::rejects;
+using test::vector_near;
+
+std::vector<poker::Card> cards(std::string_view names) {
+    std::vector<poker::Card> result;
+    for (std::size_t offset = 0; offset < names.size(); offset += 2) {
+        result.push_back(poker::parse_card(names.substr(offset, 2)));
+    }
+    return result;
+}
+
+poker::Config a_side_faces_a_river_bet() {
+    poker::Config game;
+    game.board = cards("AsKsQsJsTs");
+    game.current_bet = 3;
+    game.last_full_raise = 3;
+    game.dead_pot = 3;
+    game.odd_chip_first = 1;
+    game.rake = poker::CashRake{.1, 2, false};
+    game.seats.resize(2);
+    game.seats[0].stack = 10;
+    game.seats[0].committed = 6;
+    game.seats[1].committed = 9;
+    game.seats[1].street_committed = 3;
+    game.seats[0].range = {{cards("AcAd"), 2}, {cards("KcKd"), 1}, {cards("AcQc"), 7}};
+    game.seats[1].range = {{cards("AcAh"), 3}, {cards("QcQd"), 5}};
+    return game;
+}
+
+using Key = std::pair<std::size_t, std::string>;
+
+void compare_with_materialized_tree(const gto::SolveResult& actual, const gto::SolveResult& expected) {
+    std::map<Key, const gto::StrategyRow*> expected_rows;
+    for (const auto& row : expected.strategy) expected_rows.emplace(Key{row.player, row.information_set}, &row);
+    check(actual.strategy.size() == expected_rows.size(), "materialized and compact strategies cover identical sets");
+    for (const auto& row : actual.strategy) {
+        const auto ref = expected_rows.find({row.player, row.information_set});
+        check(ref != expected_rows.end(), "private hand and public history match the materialized tree");
+        check(row.actions == ref->second->actions, "ordered actions match the materialized tree");
+        vector_near(row.probabilities, ref->second->probabilities, "per-hand CFR policy [" + row.information_set + "]", 1e-8);
+        expected_rows.erase(ref);
+    }
+    vector_near(actual.evaluation.utilities, expected.evaluation.utilities, "expected utilities", 1e-8);
+    vector_near(actual.evaluation.best_response_utilities, expected.evaluation.best_response_utilities,
+                "exact unilateral best responses", 1e-8);
+    near(actual.evaluation.nash_conv, expected.evaluation.nash_conv, "matching exact NashConv", 1e-8);
+
+    std::map<Key, const gto::InformationSetEvaluation*> values;
+    for (const auto& row : expected.evaluation.information_sets) values.emplace(Key{row.player, row.information_set}, &row);
+    check(actual.evaluation.information_sets.size() == values.size(), "exact reach and EV rows cover the same tree");
+    for (const auto& row : actual.evaluation.information_sets) {
+        const auto ref = values.find({row.player, row.information_set});
+        check(ref != values.end(), "information-set evaluation identity agrees");
+        near(row.reach, ref->second->reach, "own and opponent joint reach", 1e-9);
+        near(row.counterfactual_reach, ref->second->counterfactual_reach, "counterfactual reach", 1e-9);
+        check(row.action_evs.size() == ref->second->action_evs.size(), "conditional EV per action");
+        for (std::size_t action = 0; action < row.action_evs.size(); ++action) {
+            const auto reported = row.action_evs[action];
+            const auto oracle = ref->second->action_evs[action];
+            check(reported.has_value() == oracle.has_value(), "unreached action EV availability agrees");
+            if (reported) near(*reported, *oracle, "on-policy conditional action EV", 1e-8);
+        }
+        values.erase(ref);
+    }
+}
+
+void unequal_commitments_ties_dead_chips_and_rake_are_exact() {
+    const auto game = a_side_faces_a_river_bet();
+    const auto compact = poker::solve_compact_river(game, {1});
+    const auto explicit_tree = poker::solve(game, {1});
+    compare_with_materialized_tree(compact.solution, explicit_tree);
+    check(compact.supported_hands == std::array<std::size_t, 2>{2, 2} && compact.compatible_deals == 3,
+          "the overlapping aces deal and the entirely incompatible hand are excluded");
+    // If seat zero folds, the uncalled 3 chips return first. Seat one receives
+    // 14 of the remaining 15 chips after rake, yielding net [-6, 8]. Calling
+    // produces 21 chips less 2 rake. Both play the royal board and the odd chip
+    // goes to seat one, yielding [0, 1]. One CFR iteration evaluates uniform.
+    vector_near(compact.solution.evaluation.utilities, {-3, 4.5}, "uniform raked rank-tie payoff");
+    vector_near(compact.solution.evaluation.best_response_utilities, {0, 4.5}, "caller improves and all-in seat cannot");
+    near(compact.solution.evaluation.nash_conv, 3, "single profitable deviation");
+}
+
+void weighted_private_hands_match_a_hand_counted_showdown() {
+    auto game = a_side_faces_a_river_bet();
+    game.board = cards("2c3d7h8s9c");
+    game.seats[0].range = {{cards("AsAh"), 2}, {cards("KcKd"), 1}, {cards("AsQc"), 7}};
+    game.seats[1].range = {{cards("AsAd"), 3}, {cards("QcQd"), 5}};
+    const auto compact = poker::solve_compact_river(game, {1});
+    const auto explicit_tree = poker::solve(game, {1});
+    compare_with_materialized_tree(compact.solution, explicit_tree);
+    check(compact.supported_hands == std::array<std::size_t, 2>{2, 2} && compact.compatible_deals == 3,
+          "exact product support excludes all incompatible deals");
+    // Legal weighted mass 18 consists of wins at weights 10+5 and a loss at
+    // weight 3 for seat zero. The winning call nets 10 chips versus -9 for a
+    // losing call. Both live hand types prefer calling to the -6 fold.
+    vector_near(compact.solution.evaluation.utilities, {5.0 / 12, 13.0 / 12}, "manually weighted river payoff");
+    vector_near(compact.solution.evaluation.best_response_utilities, {41.0 / 6, 13.0 / 12}, "hand-specific best response");
+    near(compact.solution.evaluation.nash_conv, 77.0 / 12, "manually counted weighted deviation gap");
+
+    game.current_bet = 0;
+    game.last_full_raise = 1;
+    game.seats[1].stack = 10;
+    game.seats[1].committed = 6;
+    game.seats[1].street_committed = 0;
+    game.raises[3] = {{poker::RaiseKind::to, 4}, {poker::RaiseKind::to, 8}};
+    const auto compact_betting = poker::solve_compact_river(game, {137});
+    const auto explicit_betting = poker::solve(game, {137});
+    compare_with_materialized_tree(compact_betting.solution, explicit_betting);
+    check(compact_betting.solution.strategy.size() > 4, "multiple live betting histories share the same private ranges");
+}
+
+void full_river_legal_ranges_keep_public_work_bounded() {
+    auto game = a_side_faces_a_river_bet();
+    const auto blocked = game.board;
+    std::vector<poker::Hand> full_range;
+    for (poker::Card first = 0; first < 52; ++first) {
+        for (poker::Card second = first + 1; second < 52; ++second) {
+            if (std::find(blocked.begin(), blocked.end(), first) == blocked.end()
+                && std::find(blocked.begin(), blocked.end(), second) == blocked.end()) {
+                full_range.push_back({{first, second}, 1});
+            }
+        }
+    }
+    check(full_range.size() == 1081, "a five-card board leaves choose(47,2) private hands");
+    for (auto& seat : game.seats) seat.range = full_range;
+    gto::SolveOptions limits{1, 1};
+    limits.max_nodes = 16;
+    limits.max_work = 100'000'000;
+    rejects<std::length_error>([&] { poker::solve(game, limits); },
+                               "materializing private deals cannot fit this public-node budget");
+    const auto compact = poker::solve_compact_river(game, limits);
+    check(compact.public_nodes <= 16 && compact.solution.strategy.size() == 1081, "one decision for each valid private hand");
+    check(compact.supported_hands == std::array<std::size_t, 2>{1081, 1081}, "every full-range hand is supported");
+    check(compact.compatible_deals == 1'070'190, "every hand has choose(45,2)=990 opposing cards");
+    vector_near(compact.solution.evaluation.utilities, {-3, 4.5}, "exact rake and odd chip on the complete river range");
+    vector_near(compact.solution.evaluation.best_response_utilities, {0, 4.5}, "full-range exact payoff under BR");
+    near(compact.solution.evaluation.nash_conv, 3, "compatibility expansion does not change physical outcome");
+}
+
+poker::Config weighted_turn_game() {
+    poker::Config game;
+    game.board = cards("2c3d7h8s");
+    game.seats.resize(2);
+    for (auto& seat : game.seats) {
+        seat.stack = 6;
+        seat.committed = 4;
+    }
+    game.seats[0].range = {{cards("AsAh"), 2}, {cards("KcKd"), 1}};
+    game.seats[1].range = {{cards("AsKh"), 3}, {cards("QcQd"), 5}};
+    game.raises[3] = {{poker::RaiseKind::to, 3}};
+    return game;
+}
+
+void verify_river_opening_mass(const gto::SolveResult& result, const std::vector<poker::Card>& rivers,
+                               std::size_t legal_rivers_per_deal) {
+    const auto as_ah = cards("AsAh");
+    const auto kc_kd = cards("KcKd");
+    const auto as_kh = cards("AsKh");
+    const auto qc_qd = cards("QcQd");
+    // AsAh/AsKh collides. The other three ordered private deals have weights
+    // 10, 3, and 5, so each unblocked river receives pair weight / (18 * k).
+    const auto holds = [](const std::vector<poker::Card>& hand, poker::Card card) {
+        return std::find(hand.begin(), hand.end(), card) != hand.end();
+    };
+    std::map<std::string, double> measured;
+    const std::string river_marker = "/0=check/1=check/board,";
+    for (const auto& row : result.evaluation.information_sets) {
+        const auto marker = row.information_set.find(river_marker);
+        if (row.player != 0 || marker == std::string::npos) continue;
+        const auto river = row.information_set.substr(marker + river_marker.size());
+        if (river.find('/') != std::string::npos) continue;
+        near(row.reach, row.counterfactual_reach, "forced turn checks give full reach into the river opening");
+        measured[river] += row.reach;
+    }
+    check(measured.size() == rivers.size(), "every physically reachable river has opening information sets");
+    double total = 0;
+    for (const auto river : rivers) {
+        const auto mass = (!holds(as_ah, river) && !holds(qc_qd, river) ? 10 : 0)
+            + (!holds(kc_kd, river) && !holds(as_kh, river) ? 3 : 0)
+            + (!holds(kc_kd, river) && !holds(qc_qd, river) ? 5 : 0);
+        const auto actual = measured.at(std::to_string(river));
+        near(actual, static_cast<double>(mass) / (18 * legal_rivers_per_deal), "unconditional river chance mass");
+        total += actual;
+    }
+    near(total, 1, "reachable river openings exhaust the compatible draw distribution");
+}
+
+void weighted_turn_chance_and_best_response_match_the_explicit_tree() {
+    auto game = weighted_turn_game();
+    game.runout_deck = cards("AsKcQcQh");
+    const auto uniform = poker::solve_compact_turn(game, {1});
+    // Ordered (deal, river) mass is 36. Seat zero wins 21 and loses 15.
+    // Uniform river play pays (1/2 + 29/8 * showdown_sign) to seat zero.
+    vector_near(uniform.solution.evaluation.utilities, {53.0 / 48, -53.0 / 48}, "hand-counted uniform turn EV");
+    // Seat zero earns 5.5 on known wins (18), -1.5 on known losses (10),
+    // and 1.125 with KcKd on Qh (8). Seat one knows each showdown result and
+    // earns 6.25 on wins (15), -2.75 on losses (21) under best response.
+    vector_near(uniform.solution.evaluation.best_response_utilities, {31.0 / 12, 1}, "hand-counted river best responses");
+    near(uniform.solution.evaluation.nash_conv, 43.0 / 12, "hand-counted turn NashConv");
+
+    const auto reduced = poker::solve_compact_turn(game, {37});
+    check(reduced.supported_hands == std::array<std::size_t, 2>{2, 2} && reduced.compatible_deals == 3,
+          "reduced-deck compact turn retains the three compatible pairs");
+    compare_with_materialized_tree(reduced.solution, poker::solve(game, {37}));
+    verify_river_opening_mass(reduced.solution, game.runout_deck, 2);
+
+    game.runout_deck.clear();
+    std::vector<poker::Card> rivers;
+    for (poker::Card card = 0; card < 52; ++card) {
+        if (std::find(game.board.begin(), game.board.end(), card) == game.board.end()) rivers.push_back(card);
+    }
+    const auto full_deck = poker::solve_compact_turn(game, {37});
+    compare_with_materialized_tree(full_deck.solution, poker::solve(game, {37}));
+    verify_river_opening_mass(full_deck.solution, rivers, 44);
+
+    game.runout_deck = cards("AsKcQc2s");
+    game.raises[2] = {{poker::RaiseKind::to, 2}, {poker::RaiseKind::all_in}};
+    const auto turn_betting = poker::solve_compact_turn(game, {37});
+    compare_with_materialized_tree(turn_betting.solution, poker::solve(game, {37}));
+    check(turn_betting.solution.strategy.size() > reduced.solution.strategy.size(),
+          "turn bets add distinct betting histories before river chance");
+}
+
+void variable_reduced_deck_blocker_counts_are_rejected() {
+    auto game = weighted_turn_game();
+    game.runout_deck = cards("AsKcQc2sAh");
+    const auto exact = poker::solve(game, {1});
+    check(!exact.strategy.empty(), "variable-denominator fixture is a valid explicit card game");
+    rejects<std::invalid_argument>([&] { poker::solve_compact_turn(game, {1}); },
+                                   "compact turn rejects variable private blocker counts in the reduced draw deck");
+}
+
+void compact_flop_three_street_dcfr_threads_and_allin_match_explicit_tree() {
+    poker::Config game;
+    game.board = cards("2c3d7h");
+    game.runout_deck = cards("8s9cTdJcQh");  // 5 unblocked runout cards -> 10 unordered pairs, 20 ordered runouts.
+    game.seats.resize(2);
+    for (auto& s : game.seats) {
+        s.stack = 12;
+        s.committed = 4;
+    }
+    game.seats[0].range = {{cards("AsAh"), 2}, {cards("KcKd"), 1}};
+    game.seats[1].range = {{cards("AsKh"), 3}, {cards("QcQd"), 5}};
+    game.raises[1] = {{poker::RaiseKind::to, 5}, {poker::RaiseKind::all_in}};
+    game.raises[2] = {{poker::RaiseKind::to, 5}};
+    game.raises[3] = {{poker::RaiseKind::all_in}};
+
+    for (const auto alg : {gto::Algorithm::vanilla, gto::Algorithm::cfr_plus, gto::Algorithm::dcfr}) {
+        gto::SolveOptions serial_opts{18, 1};
+        serial_opts.algorithm = alg;
+        gto::SolveOptions mt_opts{18, 4};
+        mt_opts.algorithm = alg;
+
+        const auto compact_serial = poker::solve_compact_flop(game, serial_opts);
+        const auto compact_mt = poker::solve_compact(game, mt_opts);
+        const auto explicit_ref = poker::solve(game, serial_opts);
+
+        check(compact_mt.solution.threads_used == 4, "compact flop uses requested worker threads");
+        check(compact_serial.solution.nodes == explicit_ref.nodes,
+              "compact flop logical node count matches explicit tree including flop all-in runout");
+        compare_with_materialized_tree(compact_serial.solution, explicit_ref);
+        compare_with_materialized_tree(compact_mt.solution, explicit_ref);
+    }
+}
+
+void compact_supports_multiway_table_icm_pko_and_nodelocking() {
+    poker::Config config;
+    config.variant = poker::Variant::nlhe;
+    config.board = cards("AsKd7c4h");
+    config.runout_deck = cards("2s3c5d8h9sTc");  // Unblocked 6-card deck for fast exact oracle check.
+    config.minimum_bet = 2;
+    config.last_full_raise = 2;
+    config.first_to_act = 7;   // BB acts first postflop.
+    config.postflop_first = 7; // SB(6) folded, BB(7) acts before BTN(5).
+    config.odd_chip_first = 6;
+    config.seats.resize(8);
+
+    // Seats 0..4 and 6 folded preflop; Seat 5 (BTN) and Seat 7 (BB) contest the turn/river pot.
+    const std::array<std::string_view, 6> dead_hands{"2c2d", "3h3s", "4c4d", "5c5h", "6c6d", "9c9d"};
+    std::size_t dead_idx = 0;
+    for (std::size_t p = 0; p < 8; ++p) {
+        if (p == 5 || p == 7) continue;
+        config.seats[p].folded = true;
+        config.seats[p].stack = (p == 6 ? 79 : 80);
+        config.seats[p].committed = (p == 6 ? 1 : 0);
+        config.seats[p].range = {{cards(dead_hands[dead_idx++]), 1}};
+    }
+    config.seats[5].stack = 12;
+    config.seats[5].committed = 8;
+    config.seats[5].range = {{cards("AhQh"), 2}, {cards("JcJd"), 1}};
+    config.seats[7].stack = 10;
+    config.seats[7].committed = 8;
+    config.seats[7].dead_committed = 2;
+    config.seats[7].range = {{cards("AcQc"), 1}, {cards("QsQd"), 3}};
+    config.raises[2] = {{poker::RaiseKind::all_in}};
+    config.raises[3] = {{poker::RaiseKind::all_in}};
+
+    poker::Tournament pko_tourney{
+        {40.0, 25.0, 18.0, 12.0, 5.0},
+        {60, 40},
+        poker::Bounties{std::vector<double>(8, 10.0), 0.5, 0.5},
+    };
+    const auto bound = poker::bind_profile(
+        config, {"Mtt8mPko_Pko40", 40, 2, poker::UtilityKind::pko, pko_tourney});
+
+    gto::SolveOptions opts{25, 3};
+    opts.algorithm = gto::Algorithm::dcfr;
+    const auto compact_pko = poker::solve_compact(bound, opts);
+    const auto explicit_pko = poker::solve(bound, opts);
+    compare_with_materialized_tree(compact_pko.solution, explicit_pko);
+
+    // Verify nodelocking on the same bound 8-max PKO turn tree (As=51, Kd=45, 7c=20, 4h=10).
+    auto locked_cfg = bound;
+    locked_cfg.locks = {{7, "/51/45/20/10", "QsQd", {0.25, 0.75}}};
+    const auto compact_locked = poker::solve_compact(locked_cfg, opts);
+    const auto explicit_locked = poker::solve(locked_cfg, opts);
+    compare_with_materialized_tree(compact_locked.solution, explicit_locked);
+    check(compact_locked.solution.evaluation.locked_information_sets == 1, "one PKO turn hand locked");
+    near(compact_locked.solution.evaluation.constrained_nash_conv,
+         explicit_locked.evaluation.constrained_nash_conv, "constrained NashConv matches explicit solver", 1e-8);
+}
+
+}  // namespace
+
+int main() {
+    return test::run({{"rank ties, uncalled chips, rake, and dead pot", unequal_commitments_ties_dead_chips_and_rake_are_exact},
+                      {"weighted overlapping ranges and deeper river betting", weighted_private_hands_match_a_hand_counted_showdown},
+                      {"exact full river range under a small public-edge budget", full_river_legal_ranges_keep_public_work_bounded},
+                      {"turn chance and exact best responses match across weighted runouts", weighted_turn_chance_and_best_response_match_the_explicit_tree},
+                      {"variable reduced-deck blocker counts fail closed", variable_reduced_deck_blocker_counts_are_rejected},
+                      {"three-street compact flop with DCFR, threads, and all-in runout", compact_flop_three_street_dcfr_threads_and_allin_match_explicit_tree},
+                      {"multi-seat PKO/ICM utility and nodelocking in compact solver", compact_supports_multiway_table_icm_pko_and_nodelocking}});
+}

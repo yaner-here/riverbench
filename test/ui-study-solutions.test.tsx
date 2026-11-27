@@ -122,7 +122,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       filterGameModes(DEFAULT_GAME_MODES, { ...defaultGmfFilters(), format: 'Mtt' }, '', starred, false).map(
         (m) => m.id,
       ),
-    ).toEqual(['Mtt8mClassic_Ante40', 'Mtt8mPko_Pko40'])
+    ).toEqual(['Mtt8mClassic_Ante40', 'Mtt8mClassic_Regular25', 'Mtt8mAnte_60bb', 'Mtt8mPko_Pko40'])
 
     expect(
       filterGameModes(

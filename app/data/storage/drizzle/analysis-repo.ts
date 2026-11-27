@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, inArray, lte, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, inArray, lte, or, sql } from 'drizzle-orm'
 
 import type {
   AnalysisBatchRecord,
@@ -12,7 +12,17 @@ import type {
   SavedFilterRecord,
 } from '../interfaces.ts'
 import type { WorkbenchDb } from './connection.ts'
-import { analysisBatches, handHistories, savedFilters, users } from './schema.ts'
+import { analysisBatches, handHistories, quotaUsageLogs, savedFilters, users } from './schema.ts'
+
+const NON_VPIP_PREFLOP_ACTIONS = new Set(['fold_unopened', 'fold_to_rfi', 'checked_bb', 'walk'])
+const VOLUNTARY_TYPES = new Set(['fold', 'check', 'call', 'bet', 'raise'])
+const BASE_6MAX_POSITIONS = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
+const ALL_CANONICAL_POSITIONS = ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
+
+function currentMonthKey(ts = Date.now()): string {
+  const d = new Date(ts)
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`
+}
 
 function mapBatch(r: typeof analysisBatches.$inferSelect): AnalysisBatchRecord {
   return {
@@ -35,6 +45,7 @@ function mapHand(r: typeof handHistories.$inferSelect): HandHistoryRecord {
     id: r.id,
     userId: r.userId,
     batchId: r.batchId,
+    externalHandId: r.externalHandId,
     site: r.site,
     format: r.format,
     playersCount: r.playersCount,
@@ -74,6 +85,52 @@ function mapHand(r: typeof handHistories.$inferSelect): HandHistoryRecord {
   }
 }
 
+interface ParsedReplayStep {
+  street: string
+  player: string
+  type: string
+  amount?: number | null
+  to?: number | null
+  allIn?: boolean
+}
+
+function parseReplaySteps(r: HandHistoryRecord): ParsedReplayStep[] {
+  if (!r.replayJson || r.replayJson === '{}') return []
+  try {
+    const parsed = JSON.parse(r.replayJson) as { steps?: ParsedReplayStep[] }
+    return Array.isArray(parsed.steps) ? parsed.steps : []
+  } catch {
+    return []
+  }
+}
+
+function extractHeroStreetMoves(r: HandHistoryRecord): Record<'preflop' | 'flop' | 'turn' | 'river', number> {
+  const counts = { preflop: 0, flop: 0, turn: 0, river: 0 }
+  const steps = parseReplaySteps(r)
+  if (steps.length > 0) {
+    for (const s of steps) {
+      if (
+        s.player === r.heroNickname &&
+        VOLUNTARY_TYPES.has(s.type) &&
+        (s.street === 'preflop' || s.street === 'flop' || s.street === 'turn' || s.street === 'river')
+      ) {
+        counts[s.street]++
+      }
+    }
+    return counts
+  }
+  // Fallback for synthetic records with empty replayJson
+  if (r.streetReached in counts) {
+    counts[r.streetReached] = 1
+  }
+  return counts
+}
+
+function countHeroMoves(r: HandHistoryRecord): number {
+  const m = extractHeroStreetMoves(r)
+  return m.preflop + m.flop + m.turn + m.river
+}
+
 function buildHandConditions(userId: string, f?: HandHistoryFilter) {
   const conds = [eq(handHistories.userId, userId)]
   if (!f) return conds
@@ -92,13 +149,26 @@ function buildHandConditions(userId: string, f?: HandHistoryFilter) {
   if (f.aggression?.length) conds.push(inArray(handHistories.aggression, f.aggression))
   if (f.effStackMin != null) conds.push(gte(handHistories.effStackBb, f.effStackMin))
   if (f.effStackMax != null) conds.push(lte(handHistories.effStackBb, f.effStackMax))
+  if (f.effStackBuckets?.length) {
+    const bucketConds = f.effStackBuckets.map((b) =>
+      b >= 25
+        ? gte(handHistories.effStackBb, 25)
+        : and(gte(handHistories.effStackBb, b), sql`${handHistories.effStackBb} < ${b + 1}`),
+    )
+    const combined = or(...bucketConds)
+    if (combined) conds.push(combined)
+  }
   if (f.gtoResults?.length) conds.push(inArray(handHistories.gtoResult, f.gtoResults))
   if (f.statuses?.length) conds.push(inArray(handHistories.status, f.statuses))
   if (f.onlySolved) conds.push(eq(handHistories.status, 'solved'))
   if (f.evLossMin != null) conds.push(gte(handHistories.evLossBb, f.evLossMin))
   if (f.evLossMax != null) conds.push(lte(handHistories.evLossBb, f.evLossMax))
+  if (f.evLossPctMin != null) conds.push(gte(handHistories.evLossPct, f.evLossPctMin))
+  if (f.evLossPctMax != null) conds.push(lte(handHistories.evLossPct, f.evLossPctMax))
   if (f.gtoScoreMin != null) conds.push(gte(handHistories.gtoScore, f.gtoScoreMin))
   if (f.gtoScoreMax != null) conds.push(lte(handHistories.gtoScore, f.gtoScoreMax))
+  if (f.freqDiffMin != null) conds.push(gte(handHistories.freqDiffPct, f.freqDiffMin))
+  if (f.freqDiffMax != null) conds.push(lte(handHistories.freqDiffPct, f.freqDiffMax))
   if (f.winLossMin != null) conds.push(gte(handHistories.winLossBb, f.winLossMin))
   if (f.winLossMax != null) conds.push(lte(handHistories.winLossBb, f.winLossMax))
   if (f.potMin != null) conds.push(gte(handHistories.potBb, f.potMin))
@@ -108,17 +178,22 @@ function buildHandConditions(userId: string, f?: HandHistoryFilter) {
   if (f.formats?.length) conds.push(inArray(handHistories.format, f.formats))
   if (f.playersCounts?.length) conds.push(inArray(handHistories.playersCount, f.playersCounts))
   if (f.tagColors?.length) conds.push(inArray(handHistories.tagColor, f.tagColors))
-  if (f.nickname) conds.push(eq(handHistories.heroNickname, f.nickname))
   if (f.vpipOnly) {
     conds.push(
-      sql`${handHistories.heroPreflopAction} != 'fold_unopened' AND ${handHistories.potType} != 'Walk'`,
+      sql`${handHistories.heroPreflopAction} NOT IN ('fold_unopened', 'fold_to_rfi', 'checked_bb', 'walk') AND ${handHistories.potType} != 'Walk'`,
     )
   }
   return conds
 }
 
-function summarizeGroup(key: string, label: string, rows: HandHistoryRecord[]): HandStatsBreakdownRow {
-  const n = rows.length || 1
+function summarizeGroup(
+  key: string,
+  label: string,
+  rows: HandHistoryRecord[],
+  moveCountOverride?: number,
+): HandStatsBreakdownRow {
+  const solved = rows.filter((r) => r.status === 'solved')
+  const denom = solved.length
   let best = 0
   let correct = 0
   let inaccuracy = 0
@@ -126,7 +201,7 @@ function summarizeGroup(key: string, label: string, rows: HandHistoryRecord[]): 
   let blunder = 0
   let evLossSum = 0
   let scoreSum = 0
-  for (const r of rows) {
+  for (const r of solved) {
     if (r.gtoResult === 'best') best++
     else if (r.gtoResult === 'correct') correct++
     else if (r.gtoResult === 'inaccuracy') inaccuracy++
@@ -138,25 +213,171 @@ function summarizeGroup(key: string, label: string, rows: HandHistoryRecord[]): 
   return {
     key,
     label,
-    totalMoves: rows.length,
-    bestPct: (best / n) * 100,
-    correctPct: (correct / n) * 100,
-    inaccuracyPct: (inaccuracy / n) * 100,
-    mistakePct: (mistake / n) * 100,
-    blunderPct: (blunder / n) * 100,
-    avgEvLossBb: evLossSum / n,
-    gtoScorePct: scoreSum / n,
+    totalMoves: moveCountOverride ?? rows.length,
+    bestPct: denom > 0 ? (best / denom) * 100 : 0,
+    correctPct: denom > 0 ? (correct / denom) * 100 : 0,
+    inaccuracyPct: denom > 0 ? (inaccuracy / denom) * 100 : 0,
+    mistakePct: denom > 0 ? (mistake / denom) * 100 : 0,
+    blunderPct: denom > 0 ? (blunder / denom) * 100 : 0,
+    avgEvLossBb: denom > 0 ? evLossSum / denom : 0,
+    gtoScorePct: denom > 0 ? scoreSum / denom : 0,
   }
 }
 
-const GTO_BENCHMARKS = [
+function resolvePositionKeys(rows: HandHistoryRecord[]): string[] {
+  const present = new Set(rows.map((r) => r.heroPos).filter(Boolean))
+  const out: string[] = []
+  for (const p of ALL_CANONICAL_POSITIONS) {
+    if ((BASE_6MAX_POSITIONS as readonly string[]).includes(p) || present.has(p)) {
+      out.push(p)
+    }
+  }
+  for (const p of present) {
+    if (!out.includes(p)) out.push(p)
+  }
+  return out
+}
+
+type BenchmarkCohort = 'cash_6max' | 'mtt_8max' | 'hu_2max' | 'spins_3max'
+
+interface CohortBenchmarkSpec {
+  gtoPct: number
+  byPosGto: Record<string, number>
+}
+
+const BENCHMARK_COHORT_LABELS: Record<BenchmarkCohort, string> = {
+  cash_6max: '6-Max Cash GTO 参考基准',
+  mtt_8max: '8-Max MTT (含前注) GTO 参考基准',
+  hu_2max: '2-Max Heads-Up (单挑) GTO 参考基准',
+  spins_3max: '3-Max Spin & Go GTO 参考基准',
+}
+
+const COHORT_OVERRIDES: Record<BenchmarkCohort, Record<string, CohortBenchmarkSpec>> = {
+  cash_6max: {
+    VPIP: { gtoPct: 34.0, byPosGto: { UTG: 19.3, HJ: 22.8, CO: 27.6, BTN: 43.2, SB: 38.4, BB: 52.6 } },
+    PFR: { gtoPct: 24.5, byPosGto: { UTG: 19.1, HJ: 22.4, CO: 26.8, BTN: 41.5, SB: 32.1, BB: 11.4 } },
+    VPIP_TO_PFR: { gtoPct: 72.0, byPosGto: { UTG: 98.9, HJ: 98.2, CO: 97.1, BTN: 96.0, SB: 83.6, BB: 21.7 } },
+    RFI: { gtoPct: 29.8, byPosGto: { UTG: 18.2, HJ: 21.5, CO: 28.4, BTN: 46.5, SB: 41.2, BB: 0 } },
+    LIMP: { gtoPct: 6.2, byPosGto: { UTG: 0, HJ: 0, CO: 0, BTN: 0, SB: 14.5, BB: 0 } },
+    SQUEEZE: { gtoPct: 9.4, byPosGto: { UTG: 0, HJ: 5.2, CO: 8.1, BTN: 10.6, SB: 12.8, BB: 14.2 } },
+    THREE_BET: { gtoPct: 9.8, byPosGto: { UTG: 4.2, HJ: 5.8, CO: 8.4, BTN: 11.2, SB: 11.6, BB: 12.1 } },
+    FOUR_BET: { gtoPct: 14.6, byPosGto: { UTG: 18.2, HJ: 16.5, CO: 15.1, BTN: 14.2, SB: 13.0, BB: 11.5 } },
+    FIVE_BET: { gtoPct: 24.0, byPosGto: { UTG: 28.0, HJ: 26.5, CO: 24.5, BTN: 23.0, SB: 22.0, BB: 20.0 } },
+    FLOP_CBET: { gtoPct: 54.8, byPosGto: { UTG: 58.0, HJ: 56.2, CO: 54.5, BTN: 57.1, SB: 49.0, BB: 41.2 } },
+    TURN_CBET: { gtoPct: 48.2, byPosGto: { UTG: 49.0, HJ: 48.5, CO: 47.9, BTN: 50.1, SB: 46.2, BB: 42.8 } },
+    RIVER_CBET: { gtoPct: 39.4, byPosGto: { UTG: 40.5, HJ: 39.8, CO: 39.0, BTN: 41.4, SB: 38.2, BB: 36.1 } },
+  },
+  mtt_8max: {
+    VPIP: { gtoPct: 36.5, byPosGto: { UTG: 16.5, 'UTG+1': 18.5, MP: 20.8, LJ: 24.0, HJ: 28.5, CO: 35.0, BTN: 51.0, SB: 48.0, BB: 64.5 } },
+    PFR: { gtoPct: 24.0, byPosGto: { UTG: 16.2, 'UTG+1': 18.2, MP: 20.4, LJ: 23.5, HJ: 27.6, CO: 33.4, BTN: 47.2, SB: 31.5, BB: 12.8 } },
+    VPIP_TO_PFR: { gtoPct: 65.8, byPosGto: { UTG: 98.2, 'UTG+1': 98.4, MP: 98.1, LJ: 97.9, HJ: 96.8, CO: 95.4, BTN: 92.5, SB: 65.6, BB: 19.8 } },
+    RFI: { gtoPct: 31.5, byPosGto: { UTG: 16.2, 'UTG+1': 18.4, MP: 21.0, LJ: 24.5, HJ: 29.2, CO: 36.8, BTN: 53.5, SB: 38.0, BB: 0 } },
+    LIMP: { gtoPct: 9.5, byPosGto: { UTG: 0, 'UTG+1': 0, MP: 0, LJ: 0, HJ: 0.5, CO: 1.0, BTN: 3.5, SB: 28.0, BB: 0 } },
+    SQUEEZE: { gtoPct: 10.8, byPosGto: { UTG: 0, 'UTG+1': 0, MP: 4.5, LJ: 6.2, HJ: 7.8, CO: 9.6, BTN: 12.2, SB: 14.5, BB: 16.0 } },
+    THREE_BET: { gtoPct: 10.6, byPosGto: { UTG: 4.0, 'UTG+1': 4.8, MP: 5.8, LJ: 7.2, HJ: 8.5, CO: 10.2, BTN: 12.8, SB: 13.5, BB: 14.2 } },
+    FOUR_BET: { gtoPct: 16.2, byPosGto: { UTG: 19.5, 'UTG+1': 18.8, MP: 18.0, LJ: 17.2, HJ: 16.8, CO: 15.8, BTN: 15.0, SB: 14.0, BB: 12.5 } },
+    FIVE_BET: { gtoPct: 26.5, byPosGto: { UTG: 30.0, 'UTG+1': 29.0, MP: 28.0, LJ: 27.0, HJ: 26.5, CO: 25.5, BTN: 24.5, SB: 23.0, BB: 21.0 } },
+    FLOP_CBET: { gtoPct: 58.2, byPosGto: { UTG: 61.0, 'UTG+1': 60.2, MP: 59.5, LJ: 59.0, HJ: 58.5, CO: 57.5, BTN: 60.0, SB: 52.0, BB: 44.0 } },
+    TURN_CBET: { gtoPct: 49.5, byPosGto: { UTG: 50.5, 'UTG+1': 50.0, MP: 49.8, LJ: 49.5, HJ: 49.2, CO: 48.8, BTN: 51.0, SB: 47.0, BB: 43.5 } },
+    RIVER_CBET: { gtoPct: 40.8, byPosGto: { UTG: 42.0, 'UTG+1': 41.5, MP: 41.2, LJ: 41.0, HJ: 40.8, CO: 40.2, BTN: 42.5, SB: 39.0, BB: 37.0 } },
+  },
+  hu_2max: {
+    VPIP: { gtoPct: 72.5, byPosGto: { BTN: 82.0, BB: 63.0 } },
+    PFR: { gtoPct: 42.0, byPosGto: { BTN: 64.0, BB: 20.0 } },
+    VPIP_TO_PFR: { gtoPct: 57.9, byPosGto: { BTN: 78.0, BB: 31.7 } },
+    RFI: { gtoPct: 64.0, byPosGto: { BTN: 64.0, BB: 0 } },
+    LIMP: { gtoPct: 18.0, byPosGto: { BTN: 18.0, BB: 0 } },
+    SQUEEZE: { gtoPct: 0, byPosGto: { BTN: 0, BB: 0 } },
+    THREE_BET: { gtoPct: 18.5, byPosGto: { BTN: 0, BB: 18.5 } },
+    FOUR_BET: { gtoPct: 22.0, byPosGto: { BTN: 22.0, BB: 0 } },
+    FIVE_BET: { gtoPct: 30.0, byPosGto: { BTN: 0, BB: 30.0 } },
+    FLOP_CBET: { gtoPct: 62.0, byPosGto: { BTN: 66.0, BB: 54.0 } },
+    TURN_CBET: { gtoPct: 52.0, byPosGto: { BTN: 54.0, BB: 48.0 } },
+    RIVER_CBET: { gtoPct: 43.0, byPosGto: { BTN: 45.0, BB: 40.0 } },
+  },
+  spins_3max: {
+    VPIP: { gtoPct: 54.0, byPosGto: { BTN: 47.0, SB: 62.0, BB: 53.0 } },
+    PFR: { gtoPct: 32.5, byPosGto: { BTN: 45.0, SB: 35.0, BB: 17.5 } },
+    VPIP_TO_PFR: { gtoPct: 60.2, byPosGto: { BTN: 95.7, SB: 56.5, BB: 33.0 } },
+    RFI: { gtoPct: 44.0, byPosGto: { BTN: 45.0, SB: 43.0, BB: 0 } },
+    LIMP: { gtoPct: 19.0, byPosGto: { BTN: 2.0, SB: 36.0, BB: 0 } },
+    SQUEEZE: { gtoPct: 12.0, byPosGto: { BTN: 0, SB: 11.0, BB: 13.0 } },
+    THREE_BET: { gtoPct: 15.0, byPosGto: { BTN: 0, SB: 14.5, BB: 15.5 } },
+    FOUR_BET: { gtoPct: 20.0, byPosGto: { BTN: 21.0, SB: 19.0, BB: 18.0 } },
+    FIVE_BET: { gtoPct: 28.0, byPosGto: { BTN: 29.0, SB: 27.0, BB: 26.0 } },
+    FLOP_CBET: { gtoPct: 59.0, byPosGto: { BTN: 62.0, SB: 57.0, BB: 51.0 } },
+    TURN_CBET: { gtoPct: 50.0, byPosGto: { BTN: 52.0, SB: 49.0, BB: 46.0 } },
+    RIVER_CBET: { gtoPct: 41.0, byPosGto: { BTN: 43.0, SB: 40.0, BB: 38.0 } },
+  },
+}
+
+function resolveBenchmarkCohort(
+  rows: HandHistoryRecord[],
+  opts?: { format?: string; players?: number; filter?: HandHistoryFilter },
+): { cohort: BenchmarkCohort | null; label: string } {
+  const f = opts?.filter
+  const explicitFormat = opts?.format || (f?.formats?.length === 1 ? f.formats[0] : undefined)
+  const explicitPlayers =
+    opts?.players ?? (f?.playersCounts?.length === 1 ? f.playersCounts[0] : undefined)
+
+  if (explicitPlayers === 2 || explicitFormat === 'Hu SnG' || f?.formatGroup === 'RIVERBENCH') {
+    const all2Max = rows.length === 0 || rows.every((r) => r.playersCount === 2)
+    if (all2Max) return { cohort: 'hu_2max', label: BENCHMARK_COHORT_LABELS.hu_2max }
+  }
+  if (explicitFormat === 'Spin & Go' || explicitPlayers === 3) {
+    return { cohort: 'spins_3max', label: BENCHMARK_COHORT_LABELS.spins_3max }
+  }
+  if (explicitFormat === 'MTT') {
+    return { cohort: 'mtt_8max', label: BENCHMARK_COHORT_LABELS.mtt_8max }
+  }
+  if (explicitFormat === 'Cash' && (!explicitPlayers || explicitPlayers === 6)) {
+    const allCash6 = rows.length === 0 || rows.every((r) => r.playersCount === 6)
+    if (allCash6) return { cohort: 'cash_6max', label: BENCHMARK_COHORT_LABELS.cash_6max }
+  }
+  if (explicitPlayers === 6) {
+    return { cohort: 'cash_6max', label: BENCHMARK_COHORT_LABELS.cash_6max }
+  }
+
+  // Infer from actual matched hands when no single filter was forced
+  if (rows.length === 0) {
+    if (f?.formatGroup === 'CASH') return { cohort: 'cash_6max', label: BENCHMARK_COHORT_LABELS.cash_6max }
+    if (f?.formatGroup === 'TOURNAMENT') return { cohort: 'mtt_8max', label: BENCHMARK_COHORT_LABELS.mtt_8max }
+    return { cohort: null, label: '混合/未限定赛制（请选择单一赛制查看 GTO 基准）' }
+  }
+
+  const formats = new Set(rows.map((r) => r.format))
+  const counts = new Set(rows.map((r) => r.playersCount))
+  if (counts.size === 1 && counts.has(2)) {
+    return { cohort: 'hu_2max', label: BENCHMARK_COHORT_LABELS.hu_2max }
+  }
+  if (formats.size === 1 && formats.has('Spin & Go')) {
+    return { cohort: 'spins_3max', label: BENCHMARK_COHORT_LABELS.spins_3max }
+  }
+  if (formats.size === 1 && formats.has('MTT')) {
+    return { cohort: 'mtt_8max', label: BENCHMARK_COHORT_LABELS.mtt_8max }
+  }
+  if (formats.size === 1 && formats.has('Cash') && counts.size === 1 && counts.has(6)) {
+    return { cohort: 'cash_6max', label: BENCHMARK_COHORT_LABELS.cash_6max }
+  }
+  return { cohort: null, label: '混合赛制/多人数样本（无单一 GTO 基准，请筛选特定赛制与人数）' }
+}
+
+function parseGradingStreet(r: HandHistoryRecord): 'preflop' | 'flop' | 'turn' | 'river' | null {
+  if (!r.replayJson || r.replayJson === '{}') return null
+  try {
+    const parsed = JSON.parse(r.replayJson) as { grading?: { street?: string | null } }
+    const st = parsed.grading?.street
+    if (st === 'preflop' || st === 'flop' || st === 'turn' || st === 'river') return st
+  } catch {}
+  return null
+}
+
+const GTO_STAT_DEFS = [
   {
     statKey: 'VPIP',
     label: 'VPIP',
     street: 'preflop' as const,
-    gtoPct: 70.1,
-    byPosGto: { UTG: 19.3, HJ: 22.8, CO: 27.6, BTN: 43.2, SB: 38.4, BB: 52.6 },
-    definition: '在线扑克中 "Voluntarily Put In Pot（自愿投入彩池）"的缩写，是衡量玩家在翻牌前自愿将钱投入彩池的频率的统计数据。',
+    definition: '在线扑克中 "Voluntarily Put In Pot（自愿投入彩池）"的缩写，是衡量玩家在翻牌前自愿将钱投入彩池的频率的统计数据（不含大盲免费过牌与 Walk）。',
     proTip: '如果VPIP过高，尝试找出你在翻牌前应该弃掉的牌；如果VPIP过低，则留意你应该继续游戏的牌。学习并练习每个位置的翻牌前范围。',
     articleTitle: 'Preflop Range Morphology',
     articleUrl: '/analyze/guide',
@@ -165,8 +386,6 @@ const GTO_BENCHMARKS = [
     statKey: 'PFR',
     label: 'PFR',
     street: 'preflop' as const,
-    gtoPct: 24.5,
-    byPosGto: { UTG: 19.1, HJ: 22.4, CO: 26.8, BTN: 41.5, SB: 32.1, BB: 11.4 },
     definition: 'Pre-Flop Raise（翻牌前加注）衡量玩家在翻牌前主动加注（含 Open、ISO、3-Bet、4-Bet）进入底池的频率。',
     proTip: '缩小 VPIP 与 PFR 之间的差距通常意味着减少了翻前被动平跟，只在 BTN 或多路有利赔率时合理使用平跟或溜入策略。',
     articleTitle: 'Mastering Preflop Ranges',
@@ -176,8 +395,6 @@ const GTO_BENCHMARKS = [
     statKey: 'VPIP_TO_PFR',
     label: 'VPIP/PFR',
     street: 'preflop' as const,
-    gtoPct: 68.4,
-    byPosGto: { UTG: 98.9, HJ: 98.2, CO: 97.1, BTN: 96.0, SB: 83.6, BB: 21.7 },
     definition: 'PFR 占 VPIP 的比例，用于识别你在入池时是倾向于主动加注还是被动跟注。',
     proTip: '前位与中间位应当保持接近 95%+ 的主动比；大盲由于已投入 1BB 拥有出色赔率，较低的 VPIP/PFR 是正常的。',
     articleTitle: 'Why Limping Works Sometimes',
@@ -187,9 +404,7 @@ const GTO_BENCHMARKS = [
     statKey: 'RFI',
     label: 'RFI',
     street: 'preflop' as const,
-    gtoPct: 29.8,
-    byPosGto: { UTG: 18.2, HJ: 21.5, CO: 28.4, BTN: 46.5, SB: 41.2, BB: 0 },
-    definition: 'Raise First In（首先开池加注）指无人入池时 Hero 选择主动 Open 的频率。',
+    definition: 'Raise First In（首先开池加注）指面对无人入池机会时 Hero 选择主动 Open 的频率。',
     proTip: '对照不同筹码深度与抽水结构的开池矩阵，BTN 与 CO 应保持高频偷盲压迫盲注位。',
     articleTitle: 'First-In Opening Charts Explained',
     articleUrl: '/study/guide',
@@ -198,9 +413,7 @@ const GTO_BENCHMARKS = [
     statKey: 'LIMP',
     label: 'LIMP',
     street: 'preflop' as const,
-    gtoPct: 6.2,
-    byPosGto: { UTG: 0, HJ: 0, CO: 0, BTN: 0, SB: 14.5, BB: 0 },
-    definition: '翻牌前仅补齐 1 个大盲（平跟大盲）而未加注的频率，主要出现于浅筹码 SB 或单挑。',
+    definition: '面对无人加注时仅补齐 1 个大盲（平跟大盲）而未加注的频率，主要出现于浅筹码 SB 或单挑。',
     proTip: '6-Max Cash 在 BTN 之前通常不含 Limp；只有在 SB 对抗 BB 尤其是 20-40bb 时才系统性地构建 Limp 范围。',
     articleTitle: 'SB Limp Strategy',
     articleUrl: '/study/guide',
@@ -209,9 +422,7 @@ const GTO_BENCHMARKS = [
     statKey: 'SQUEEZE',
     label: '挤压',
     street: 'preflop' as const,
-    gtoPct: 9.4,
-    byPosGto: { UTG: 0, HJ: 5.2, CO: 8.1, BTN: 10.6, SB: 12.8, BB: 14.2 },
-    definition: '在前方已有开池者与至少一名平跟者时进行翻牌前再加注（Squeeze）的频率。',
+    definition: '在前方已有开池者与至少一名平跟者时进行翻牌前再加注（Squeeze）的条件频率。',
     proTip: '利用好阻塞牌（如 Axs / Kxs / Broadway）惩罚前方较宽的跟注范围，尺寸应随前方跟注人数适当放大。',
     articleTitle: 'Art of Squeezing Preflop',
     articleUrl: '/study/guide',
@@ -220,9 +431,7 @@ const GTO_BENCHMARKS = [
     statKey: 'THREE_BET',
     label: '3-BET',
     street: 'preflop' as const,
-    gtoPct: 9.8,
-    byPosGto: { UTG: 4.2, HJ: 5.8, CO: 8.4, BTN: 11.2, SB: 11.6, BB: 12.1 },
-    definition: '面对前方单个开池加注者选择 3-Bet 再加注的频率。',
+    definition: '面对前方单个开池加注者选择 3-Bet 再加注的条件频率。',
     proTip: '区分线性 3-Bet（SB 对抗位置）与极化 3-Bet（BB 对抗 CO/BTN）的构成差异。',
     articleTitle: '3-Betting Linear vs Polar',
     articleUrl: '/study/guide',
@@ -231,9 +440,7 @@ const GTO_BENCHMARKS = [
     statKey: 'FOUR_BET',
     label: '4-BET',
     street: 'preflop' as const,
-    gtoPct: 14.6,
-    byPosGto: { UTG: 18.2, HJ: 16.5, CO: 15.1, BTN: 14.2, SB: 13.0, BB: 11.5 },
-    definition: '遭遇对手 3-Bet 后选择 4-Bet 反击的频率。',
+    definition: '遭遇对手 3-Bet 后选择 4-Bet 反击的条件频率。',
     proTip: '关注高牌阻塞手牌（如 A5s, AQo, KQs）在不同 4-Bet 尺寸下作为诈唬组合的混合频率。',
     articleTitle: '4-Bet Strategy in Cash Games',
     articleUrl: '/study/guide',
@@ -242,9 +449,7 @@ const GTO_BENCHMARKS = [
     statKey: 'FIVE_BET',
     label: '5-BET',
     street: 'preflop' as const,
-    gtoPct: 24.0,
-    byPosGto: { UTG: 28.0, HJ: 26.5, CO: 24.5, BTN: 23.0, SB: 22.0, BB: 20.0 },
-    definition: '面对对手 4-Bet 时推入 5-Bet 全下的频率。',
+    definition: '面对对手 4-Bet 时推入 5-Bet 再加注/全下的条件频率。',
     proTip: '在 100bb 筹码深度下，QQ+/AK 构成核心价值区间，并搭配少量 A5s/A4s 平衡全下范围。',
     articleTitle: '5-Bet Shoving Ranges',
     articleUrl: '/study/guide',
@@ -253,9 +458,7 @@ const GTO_BENCHMARKS = [
     statKey: 'FLOP_CBET',
     label: 'Flop C-Bet',
     street: 'flop' as const,
-    gtoPct: 54.8,
-    byPosGto: { UTG: 58.0, HJ: 56.2, CO: 54.5, BTN: 57.1, SB: 49.0, BB: 41.2 },
-    definition: '翻前进攻方在翻牌圈持续下注（Continuation Bet）的总频率。',
+    definition: '翻前最后加注方在翻牌圈面对无人下注机会时实际持续下注（Continuation Bet）的条件频率。',
     proTip: '根据牌面高张分布与公共牌连接性调整下注尺寸：干牌面多用 33% 底池高频下注，湿牌面更倾向极化大注。',
     articleTitle: 'Flop C-Betting Theory',
     articleUrl: '/study/guide',
@@ -264,9 +467,7 @@ const GTO_BENCHMARKS = [
     statKey: 'TURN_CBET',
     label: 'Turn Barrel',
     street: 'turn' as const,
-    gtoPct: 48.2,
-    byPosGto: { UTG: 49.0, HJ: 48.5, CO: 47.9, BTN: 50.1, SB: 46.2, BB: 42.8 },
-    definition: '翻牌持续下注后在转牌继续开火（Double Barrel）的频率。',
+    definition: '翻牌持续下注后在转牌面对无人下注机会时继续开火（Double Barrel）的条件频率。',
     proTip: '转牌发出高张（Overs）或完成花顺听牌改变双方坚果优势时，过牌保护与极化超池需要重新分配。',
     articleTitle: 'Turn C-Betting & Overbets',
     articleUrl: '/study/guide',
@@ -275,14 +476,183 @@ const GTO_BENCHMARKS = [
     statKey: 'RIVER_CBET',
     label: 'River Aggression',
     street: 'river' as const,
-    gtoPct: 39.4,
-    byPosGto: { UTG: 40.5, HJ: 39.8, CO: 39.0, BTN: 41.4, SB: 38.2, BB: 36.1 },
-    definition: '河牌圈在有利或不利位置通过下注或加注施加压力的总体频率。',
+    definition: '进入河牌圈并获得行动机会时，通过下注或加注施加压力的总体频率。',
     proTip: '河牌诈唬应优先选择带有关键阻断牌（Blocking Value Calling Range）且自身无摊牌价值的组合。',
     articleTitle: 'River Bluff Selection',
     articleUrl: '/study/guide',
   },
-]
+] as const
+
+interface StatOutcome {
+  opp: boolean
+  hit: boolean
+}
+
+function evaluateHandReportMetrics(r: HandHistoryRecord): Record<string, StatOutcome> {
+  const res: Record<string, StatOutcome> = {
+    VPIP: { opp: false, hit: false },
+    PFR: { opp: false, hit: false },
+    RFI: { opp: false, hit: false },
+    LIMP: { opp: false, hit: false },
+    SQUEEZE: { opp: false, hit: false },
+    THREE_BET: { opp: false, hit: false },
+    FOUR_BET: { opp: false, hit: false },
+    FIVE_BET: { opp: false, hit: false },
+    FLOP_CBET: { opp: false, hit: false },
+    TURN_CBET: { opp: false, hit: false },
+    RIVER_CBET: { opp: false, hit: false },
+  }
+
+  const steps = parseReplaySteps(r)
+  if (steps.length > 0) {
+    const hero = r.heroNickname
+    const preVol = steps.filter((s) => s.street === 'preflop' && VOLUNTARY_TYPES.has(s.type))
+    const isWalk =
+      r.potType === 'Walk' ||
+      (preVol.every((s) => s.type === 'fold') && !preVol.some((s) => s.player === hero))
+
+    let raiseCount = 0
+    let callsBeforeFirstRaise = 0
+    let callsAfterFirstRaise = 0
+    let lastPreflopRaiser = ''
+    let heroSawPreflopVol = false
+    let heroVpip = false
+    let heroPfr = false
+
+    for (const s of preVol) {
+      const isRaise = s.type === 'raise' || s.type === 'bet'
+      const isCall = s.type === 'call'
+      if (s.player === hero) {
+        if (!heroSawPreflopVol) {
+          heroSawPreflopVol = true
+          // RFI opportunity: unopened pot (0 raises, 0 limpers) and not BB checking
+          if (raiseCount === 0 && callsBeforeFirstRaise === 0 && r.heroPos !== 'BB') {
+            res.RFI.opp = true
+            if (isRaise) res.RFI.hit = true
+          }
+          // Limp opportunity: 0 raises and not BB checking
+          if (raiseCount === 0 && s.type !== 'check') {
+            res.LIMP.opp = true
+            if (isCall) res.LIMP.hit = true
+          }
+          // 3-Bet vs Squeeze opportunity facing 1 raise
+          if (raiseCount === 1) {
+            if (callsAfterFirstRaise > 0) {
+              res.SQUEEZE.opp = true
+              if (isRaise) res.SQUEEZE.hit = true
+            } else {
+              res.THREE_BET.opp = true
+              if (isRaise) res.THREE_BET.hit = true
+            }
+          }
+        }
+        // Facing a 3-bet (raiseCount === 2) when hero is acting
+        if (raiseCount === 2 && lastPreflopRaiser !== hero) {
+          res.FOUR_BET.opp = true
+          if (isRaise) res.FOUR_BET.hit = true
+        }
+        // Facing a 4-bet (raiseCount === 3) when hero is acting
+        if (raiseCount === 3 && lastPreflopRaiser !== hero) {
+          res.FIVE_BET.opp = true
+          if (isRaise) res.FIVE_BET.hit = true
+        }
+        if (isRaise) {
+          heroPfr = true
+          heroVpip = true
+        } else if (isCall) {
+          heroVpip = true
+        }
+      }
+
+      if (isRaise) {
+        raiseCount++
+        lastPreflopRaiser = s.player
+        if (raiseCount > 1) callsAfterFirstRaise = 0
+      } else if (isCall) {
+        if (raiseCount === 0) callsBeforeFirstRaise++
+        else if (raiseCount === 1) callsAfterFirstRaise++
+      }
+    }
+
+    if (!isWalk) {
+      res.VPIP = { opp: true, hit: heroVpip }
+      res.PFR = { opp: true, hit: heroPfr }
+    }
+
+    // Flop C-Bet: hero was last preflop raiser and faced no prior bet on flop before acting
+    const flopVol = steps.filter((s) => s.street === 'flop' && VOLUNTARY_TYPES.has(s.type))
+    let heroFlopCbet = false
+    if (lastPreflopRaiser === hero && flopVol.length > 0) {
+      let betSeen = false
+      for (const s of flopVol) {
+        if (s.player === hero) {
+          if (!betSeen) {
+            res.FLOP_CBET.opp = true
+            if (s.type === 'bet') {
+              res.FLOP_CBET.hit = true
+              heroFlopCbet = true
+            }
+          }
+          break
+        }
+        if (s.type === 'bet' || s.type === 'raise') betSeen = true
+      }
+    }
+
+    // Turn Barrel: hero c-bet flop and faced no prior bet on turn before acting
+    const turnVol = steps.filter((s) => s.street === 'turn' && VOLUNTARY_TYPES.has(s.type))
+    if (heroFlopCbet && turnVol.length > 0) {
+      let betSeen = false
+      for (const s of turnVol) {
+        if (s.player === hero) {
+          if (!betSeen) {
+            res.TURN_CBET.opp = true
+            if (s.type === 'bet') res.TURN_CBET.hit = true
+          }
+          break
+        }
+        if (s.type === 'bet' || s.type === 'raise') betSeen = true
+      }
+    }
+
+    // River Aggression: hero reached river and had at least one voluntary river decision
+    const riverHeroVol = steps.filter((s) => s.street === 'river' && s.player === hero && VOLUNTARY_TYPES.has(s.type))
+    if (riverHeroVol.length > 0) {
+      res.RIVER_CBET.opp = true
+      if (riverHeroVol.some((s) => s.type === 'bet' || s.type === 'raise')) {
+        res.RIVER_CBET.hit = true
+      }
+    }
+
+    return res
+  }
+
+  // Fallback for synthetic records with empty replayJson (keeps PFR <= VPIP strictly)
+  const isWalk = r.potType === 'Walk' || r.heroPreflopAction === 'walk'
+  const isVpip = !isWalk && !NON_VPIP_PREFLOP_ACTIONS.has(r.heroPreflopAction)
+  const isPfr =
+    isVpip &&
+    (r.aggression === 'Raiser' ||
+      ['made_rfi', 'iso', 'squeeze', '3bet', 'raised_vs_rfi'].includes(r.heroPreflopAction))
+
+  if (!isWalk) {
+    res.VPIP = { opp: true, hit: isVpip }
+    res.PFR = { opp: true, hit: isPfr }
+  }
+  if (r.heroPos !== 'BB' && (r.heroPreflopAction === 'made_rfi' || r.heroPreflopAction === 'fold_unopened')) {
+    res.RFI = { opp: true, hit: r.heroPreflopAction === 'made_rfi' }
+  }
+  if (r.heroPreflopAction === 'limp' || r.potType === 'Limp') {
+    res.LIMP = { opp: true, hit: r.heroPreflopAction === 'limp' }
+  }
+  if (r.heroPreflopAction === '3bet' || r.heroPreflopAction === 'raised_vs_rfi' || r.heroPreflopAction === 'called_rfi' || r.heroPreflopAction === 'fold_to_rfi') {
+    res.THREE_BET = { opp: true, hit: r.heroPreflopAction === '3bet' || r.heroPreflopAction === 'raised_vs_rfi' }
+  }
+  if (r.heroPreflopAction === 'squeeze') {
+    res.SQUEEZE = { opp: true, hit: true }
+  }
+  return res
+}
 
 export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
   constructor(private readonly db: WorkbenchDb) {}
@@ -333,6 +703,27 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return deleted.length > 0
   }
 
+  findExistingExternalHandKeys(
+    userId: string,
+    keys: Array<{ site: string; externalHandId: string }>,
+  ): Set<string> {
+    const ids = [...new Set(keys.map((k) => k.externalHandId).filter(Boolean))]
+    const existing = new Set<string>()
+    if (ids.length === 0) return existing
+    for (let i = 0; i < ids.length; i += 200) {
+      const chunk = ids.slice(i, i + 200)
+      const rows = this.db
+        .select({ site: handHistories.site, externalHandId: handHistories.externalHandId })
+        .from(handHistories)
+        .where(and(eq(handHistories.userId, userId), inArray(handHistories.externalHandId, chunk)))
+        .all()
+      for (const r of rows) {
+        if (r.externalHandId) existing.add(`${r.site}::${r.externalHandId}`)
+      }
+    }
+    return existing
+  }
+
   insertHands(
     userId: string,
     batchId: string,
@@ -343,6 +734,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       id: crypto.randomUUID(),
       userId,
       batchId,
+      externalHandId: h.externalHandId ?? '',
       site: h.site,
       format: h.format,
       playersCount: h.playersCount,
@@ -386,12 +778,25 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       for (let i = 0; i < rowsToInsert.length; i += 20) {
         this.db.insert(handHistories).values(rowsToInsert.slice(i, i + 20)).run()
       }
+      // Persist monthly quota ledger entry (independent of batch deletion)
+      this.db
+        .insert(quotaUsageLogs)
+        .values({
+          id: crypto.randomUUID(),
+          userId,
+          monthKey: currentMonthKey(now),
+          handsCount: rowsToInsert.length,
+          batchId,
+          createdAt: now,
+        })
+        .run()
     }
 
     return rowsToInsert.map((r) => ({
       id: r.id,
       userId: r.userId,
       batchId: r.batchId,
+      externalHandId: r.externalHandId ?? '',
       site: r.site,
       format: r.format,
       playersCount: r.playersCount,
@@ -459,6 +864,11 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       .all()
       .map(mapHand)
 
+    if (filter?.nickname?.trim()) {
+      const nick = filter.nickname.trim().toLowerCase()
+      rows = rows.filter((r) => r.heroNickname.toLowerCase().includes(nick))
+    }
+
     if (filter?.search?.trim()) {
       const q = filter.search.trim().toLowerCase()
       rows = rows.filter(
@@ -467,18 +877,31 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
           r.handClass.toLowerCase().includes(q) ||
           r.board.toLowerCase().includes(q) ||
           r.tag.toLowerCase().includes(q) ||
-          r.note.toLowerCase().includes(q),
+          r.note.toLowerCase().includes(q) ||
+          (r.externalHandId ?? '').toLowerCase().includes(q),
       )
     }
     return rows
   }
 
-  listHands(userId: string, filter?: HandHistoryFilter): { rows: HandHistoryRecord[]; total: number } {
+  listHands(
+    userId: string,
+    filter?: HandHistoryFilter,
+  ): { rows: HandHistoryRecord[]; total: number; summary: { avgEvLossBb: number; netWonBb: number } } {
     const matched = this.queryMatchingHands(userId, filter)
     const total = matched.length
+    const solved = matched.filter((r) => r.status === 'solved')
+    const avgEvLossBb = solved.length
+      ? Number((solved.reduce((s, r) => s + r.evLossBb, 0) / solved.length).toFixed(2))
+      : 0
+    const netWonBb = Number(matched.reduce((s, r) => s + r.winLossBb, 0).toFixed(2))
     const offset = filter?.offset ?? 0
     const limit = filter?.limit ?? 100
-    return { rows: matched.slice(offset, offset + limit), total }
+    return {
+      rows: matched.slice(offset, offset + limit),
+      total,
+      summary: { avgEvLossBb, netWonBb },
+    }
   }
 
   getHand(userId: string, handId: string): HandHistoryRecord | null {
@@ -510,6 +933,63 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return this.getHand(userId, handId)
   }
 
+  updateHandGrade(
+    userId: string,
+    handId: string,
+    patch: {
+      gtoScore: number
+      evLossBb: number
+      evLossPct: number
+      freqDiffPct: number
+      gtoResult: HandHistoryRecord['gtoResult']
+      status: HandHistoryRecord['status']
+      grading?: Record<string, unknown>
+    },
+  ): HandHistoryRecord | null {
+    const current = this.getHand(userId, handId)
+    if (!current) return null
+    let nextReplayJson = current.replayJson
+    if (patch.grading) {
+      try {
+        const parsed = current.replayJson && current.replayJson !== '{}' ? JSON.parse(current.replayJson) : {}
+        nextReplayJson = JSON.stringify({ ...parsed, grading: patch.grading })
+      } catch {
+        nextReplayJson = JSON.stringify({ grading: patch.grading })
+      }
+    }
+    this.db
+      .update(handHistories)
+      .set({
+        gtoScore: patch.gtoScore,
+        evLossBb: patch.evLossBb,
+        evLossPct: patch.evLossPct,
+        freqDiffPct: patch.freqDiffPct,
+        gtoResult: patch.gtoResult,
+        status: patch.status,
+        replayJson: nextReplayJson,
+      })
+      .where(and(eq(handHistories.id, handId), eq(handHistories.userId, userId)))
+      .run()
+
+    // Recompute parent batch gradedCount & avgGtoScore
+    const batchHands = this.db
+      .select()
+      .from(handHistories)
+      .where(and(eq(handHistories.userId, userId), eq(handHistories.batchId, current.batchId)))
+      .all()
+    const solved = batchHands.filter((h) => h.status === 'solved')
+    const avgGtoScore = solved.length
+      ? Number((solved.reduce((s, h) => s + h.gtoScore, 0) / solved.length).toFixed(1))
+      : 0
+    this.db
+      .update(analysisBatches)
+      .set({ gradedCount: solved.length, avgGtoScore })
+      .where(and(eq(analysisBatches.id, current.batchId), eq(analysisBatches.userId, userId)))
+      .run()
+
+    return this.getHand(userId, handId)
+  }
+
   getHandsResults(userId: string, filter?: HandHistoryFilter): HandResultsSummary {
     const rows = this.queryMatchingHands(userId, { ...filter, sortBy: 'playedAt', sortDir: 'asc' })
     let netWonBb = 0
@@ -532,150 +1012,196 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
         cumSdBb: Number(wonWithSdBb.toFixed(2)),
         cumNoSdBb: Number(wonWithoutSdBb.toFixed(2)),
       })
-      const existing = matrix[r.handClass] ?? { hand: r.handClass, count: 0, winLossBb: 0, evBb: 0 }
-      existing.count += 1
-      existing.winLossBb = Number((existing.winLossBb + r.winLossBb).toFixed(2))
-      existing.evBb = Number((existing.evBb + r.allInEvBb).toFixed(2))
-      matrix[r.handClass] = existing
+      if (r.handClass) {
+        const existing = matrix[r.handClass] ?? { hand: r.handClass, count: 0, winLossBb: 0, evBb: 0 }
+        existing.count += 1
+        existing.winLossBb = Number((existing.winLossBb + r.winLossBb).toFixed(2))
+        existing.evBb = Number((existing.evBb + r.allInEvBb).toFixed(2))
+        matrix[r.handClass] = existing
+      }
     })
 
-    const posKeys = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
+    const posKeys = resolvePositionKeys(rows)
     const byPosition = posKeys.map((pos) => {
       const subset = rows.filter((r) => r.heroPos === pos)
+      const solvedSubset = subset.filter((r) => r.status === 'solved')
       const net = Number(subset.reduce((s, r) => s + r.winLossBb, 0).toFixed(2))
       const ev = Number(subset.reduce((s, r) => s + r.allInEvBb, 0).toFixed(2))
-      const gto = subset.length ? Number((subset.reduce((s, r) => s + r.gtoScore, 0) / subset.length).toFixed(1)) : 0
+      const gto = solvedSubset.length
+        ? Number((solvedSubset.reduce((s, r) => s + r.gtoScore, 0) / solvedSubset.length).toFixed(1))
+        : 0
       return { pos, hands: subset.length, net, ev, gto }
     })
 
-    const summary: HandResultsSummary & {
-      byPosition: Array<{ pos: string; hands: number; net: number; ev: number; gto: number }>
-    } = {
+    const solvedRows = rows.filter((r) => r.status === 'solved')
+    const avgEvLossBb = solvedRows.length
+      ? Number((solvedRows.reduce((s, r) => s + r.evLossBb, 0) / solvedRows.length).toFixed(2))
+      : 0
+
+    return {
       handsCount: rows.length,
       netWonBb: Number(netWonBb.toFixed(2)),
       allInEvBb: Number(allInEvBb.toFixed(2)),
       wonWithSdBb: Number(wonWithSdBb.toFixed(2)),
       wonWithoutSdBb: Number(wonWithoutSdBb.toFixed(2)),
+      avgEvLossBb,
       series,
       matrix,
       recentHands: rows.toReversed().slice(0, 100),
       byPosition,
     }
-    return summary
   }
 
   getHandsStats(userId: string, filter?: HandHistoryFilter): HandStatsSummary {
     const rows = this.queryMatchingHands(userId, filter)
     const count = rows.length
     const solved = rows.filter((r) => r.status === 'solved')
-    const scoreCount = solved.length || count || 1
+    const solvedCount = solved.length
 
-    const totalEvLoss = rows.reduce((s, r) => s + r.evLossBb, 0)
-    const totalEvLossPct = rows.reduce((s, r) => s + r.evLossPct, 0)
-    const totalScore = (solved.length ? solved : rows).reduce((s, r) => s + r.gtoScore, 0)
-    const totalFreqDiff = rows.reduce((s, r) => s + r.freqDiffPct, 0)
-    const mistakes = rows.filter((r) => r.gtoResult === 'mistake' || r.gtoResult === 'blunder')
+    let totalMoves = 0
+    const streetBuckets: Record<'preflop' | 'flop' | 'turn' | 'river', { rows: HandHistoryRecord[]; moves: number }> = {
+      preflop: { rows: [], moves: 0 },
+      flop: { rows: [], moves: 0 },
+      turn: { rows: [], moves: 0 },
+      river: { rows: [], moves: 0 },
+    }
+    for (const r of rows) {
+      const perStreet = extractHeroStreetMoves(r)
+      const gradedStreet = parseGradingStreet(r)
+      for (const st of ['preflop', 'flop', 'turn', 'river'] as const) {
+        if (perStreet[st] > 0) {
+          streetBuckets[st].moves += perStreet[st]
+          totalMoves += perStreet[st]
+          // Attribute hand GTO grade only to the street that was actually graded (or all acted streets when unknown)
+          if (!gradedStreet || gradedStreet === st) {
+            streetBuckets[st].rows.push(r)
+          }
+        }
+      }
+    }
+
+    const totalEvLoss = solved.reduce((s, r) => s + r.evLossBb, 0)
+    const totalEvLossPct = solved.reduce((s, r) => s + r.evLossPct, 0)
+    const totalScore = solved.reduce((s, r) => s + r.gtoScore, 0)
+    const totalFreqDiff = solved.reduce((s, r) => s + r.freqDiffPct, 0)
+    const mistakes = solved.filter((r) => r.gtoResult === 'mistake' || r.gtoResult === 'blunder')
 
     const groupBy = (keys: string[], getter: (r: HandHistoryRecord) => string): HandStatsBreakdownRow[] =>
       keys.map((k) => summarizeGroup(k, k, rows.filter((r) => getter(r) === k)))
 
+    const posKeys = resolvePositionKeys(rows)
+    const potKeys = ['RFI', 'SRP', '3-Bet', '4-Bet', '5-Bet', 'Limp', 'Iso', 'Squeeze']
+    if (rows.some((r) => r.potType === 'Walk')) potKeys.push('Walk')
+    const aggKeys = ['Raiser', 'Caller', 'Blind']
+    if (rows.some((r) => r.aggression === 'None')) aggKeys.push('None')
+
     return {
       handsCount: count,
-      movesCount: count * 2,
-      gtoScorePct: Number((totalScore / scoreCount).toFixed(1)),
-      avgEvLossPer100HandsBb: count ? Number(((totalEvLoss / count) * 100).toFixed(2)) : 0,
-      avgEvLossPotPct: count ? Number((totalEvLossPct / count).toFixed(2)) : 0,
+      movesCount: totalMoves,
+      gtoScorePct: solvedCount ? Number((totalScore / solvedCount).toFixed(1)) : 0,
+      avgEvLossPer100HandsBb: solvedCount ? Number(((totalEvLoss / solvedCount) * 100).toFixed(2)) : 0,
+      avgEvLossPotPct: solvedCount ? Number((totalEvLossPct / solvedCount).toFixed(2)) : 0,
       evLossPer100MistakesBb: mistakes.length
         ? Number(((mistakes.reduce((s, r) => s + r.evLossBb, 0) / mistakes.length) * 100).toFixed(2))
         : 0,
-      freqDiffPct: count ? Number((totalFreqDiff / count).toFixed(2)) : 0,
-      byStreet: groupBy(['preflop', 'flop', 'turn', 'river'], (r) => r.streetReached),
-      byPreflopAction: groupBy(['RFI', 'SRP', '3-Bet', '4-Bet', 'Limp', 'Iso', 'Squeeze'], (r) => r.potType),
-      byPosition: groupBy(['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'], (r) => r.heroPos),
-      byAggression: groupBy(['Raiser', 'Caller', 'Blind'], (r) => r.aggression),
+      freqDiffPct: solvedCount ? Number((totalFreqDiff / solvedCount).toFixed(2)) : 0,
+      byStreet: (['preflop', 'flop', 'turn', 'river'] as const).map((st) =>
+        summarizeGroup(st, st, streetBuckets[st].rows, streetBuckets[st].moves),
+      ),
+      byPreflopAction: groupBy(potKeys, (r) => r.potType),
+      byPosition: groupBy(posKeys, (r) => r.heroPos),
+      byAggression: groupBy(aggKeys, (r) => r.aggression),
     }
   }
 
   getGtoReports(
     userId: string,
-    opts?: { variant?: string; format?: string; players?: number; street?: string; diff?: string },
+    opts?: {
+      variant?: string
+      format?: string
+      players?: number
+      street?: string
+      diff?: string
+      filter?: HandHistoryFilter
+    },
   ): GtoReportMetricRow[] {
-    const filter: HandHistoryFilter = {}
-    if (opts?.format) filter.formats = [opts.format]
+    const filter: HandHistoryFilter = { ...(opts?.filter ?? {}) }
+    if (opts?.format) {
+      filter.formats = [opts.format]
+      // Explicit format dropdown overrides broad formatGroup if conflicting
+      if (filter.formatGroup === 'CASH' || filter.formatGroup === 'TOURNAMENT') {
+        delete filter.formatGroup
+      }
+    }
     if (opts?.players != null && Number.isFinite(opts.players) && opts.players > 0) {
       filter.playersCounts = [opts.players]
     }
     const rows = this.queryMatchingHands(userId, Object.keys(filter).length > 0 ? filter : undefined)
-    const total = rows.length
-    const positions = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
+    const evaluated = rows.map((r) => ({ row: r, flags: evaluateHandReportMetrics(r) }))
+    const { cohort, label: benchmarkLabel } = resolveBenchmarkCohort(rows, opts)
+    const cohortTable = cohort ? COHORT_OVERRIDES[cohort] : null
+    const positions =
+      cohort === 'hu_2max'
+        ? ['BTN', 'BB']
+        : cohort === 'spins_3max'
+          ? ['BTN', 'SB', 'BB']
+          : resolvePositionKeys(rows)
 
-    const matchStat = (statKey: string, r: HandHistoryRecord): boolean => {
-      switch (statKey) {
-        case 'VPIP':
-          return r.heroPreflopAction !== 'fold_unopened' && (r.potType as string) !== 'Walk'
-        case 'PFR':
-          return ['Raiser', '3-Bet', '4-Bet', '5-Bet'].includes(r.aggression) || ['RFI', '3-Bet', '4-Bet', '5-Bet', 'Squeeze', 'Iso'].includes(r.potType)
-        case 'RFI':
-          return r.heroPreflopAction === 'made_rfi' || r.potType === 'RFI'
-        case 'LIMP':
-          return r.potType === 'Limp'
-        case 'SQUEEZE':
-          return r.potType === 'Squeeze'
-        case 'THREE_BET':
-          return r.potType === '3-Bet' || r.heroPreflopAction === '3bet'
-        case 'FOUR_BET':
-          return r.potType === '4-Bet'
-        case 'FIVE_BET':
-          return r.potType === '5-Bet'
-        case 'FLOP_CBET':
-          return r.streetReached !== 'preflop' && r.aggression === 'Raiser'
-        case 'TURN_CBET':
-          return (r.streetReached === 'turn' || r.streetReached === 'river') && r.aggression === 'Raiser'
-        case 'RIVER_CBET':
-          return r.streetReached === 'river' && r.aggression === 'Raiser'
-        default:
-          return false
-      }
-    }
-
-    let metrics = GTO_BENCHMARKS.map((m) => {
-      let heroPct = 0
-      if (m.statKey === 'VPIP_TO_PFR') {
-        const vpipN = rows.filter((r) => matchStat('VPIP', r)).length
-        const pfrN = rows.filter((r) => matchStat('PFR', r)).length
-        heroPct = vpipN > 0 ? Number(((pfrN / vpipN) * 100).toFixed(1)) : 0
-      } else {
-        const hits = rows.filter((r) => matchStat(m.statKey, r)).length
-        heroPct = total > 0 ? Number(((hits / total) * 100).toFixed(1)) : 0
-      }
-      const byPosition = positions.map((pos) => {
-        const posRows = rows.filter((r) => r.heroPos === pos)
-        const posGto = m.byPosGto[pos]
-        let posHero = 0
+    let metrics: GtoReportMetricRow[] = GTO_STAT_DEFS.map((m) => {
+      const spec = cohortTable?.[m.statKey] ?? null
+      const computeAggregate = (subset: typeof evaluated): { heroPct: number; sampleCount: number } => {
         if (m.statKey === 'VPIP_TO_PFR') {
-          const posVpip = posRows.filter((r) => matchStat('VPIP', r)).length
-          const posPfr = posRows.filter((r) => matchStat('PFR', r)).length
-          posHero = posVpip > 0 ? Number(((posPfr / posVpip) * 100).toFixed(1)) : 0
-        } else {
-          const posHits = posRows.filter((r) => matchStat(m.statKey, r)).length
-          posHero = posRows.length > 0 ? Number(((posHits / posRows.length) * 100).toFixed(1)) : 0
+          let vpipHits = 0
+          let pfrHits = 0
+          for (const item of subset) {
+            if (item.flags.VPIP?.hit) vpipHits++
+            if (item.flags.PFR?.hit) pfrHits++
+          }
+          const clampedPfr = Math.min(pfrHits, vpipHits)
+          return {
+            heroPct: vpipHits > 0 ? Number(((clampedPfr / vpipHits) * 100).toFixed(1)) : 0,
+            sampleCount: vpipHits,
+          }
+        }
+        let opp = 0
+        let hit = 0
+        for (const item of subset) {
+          const outcome = item.flags[m.statKey]
+          if (outcome?.opp) {
+            opp++
+            if (outcome.hit) hit++
+          }
         }
         return {
+          heroPct: opp > 0 ? Number(((hit / opp) * 100).toFixed(1)) : 0,
+          sampleCount: opp,
+        }
+      }
+
+      const overall = computeAggregate(evaluated)
+      const byPosition = positions.map((pos) => {
+        const posSubset = evaluated.filter((item) => item.row.heroPos === pos)
+        const posGto = spec && pos in spec.byPosGto ? spec.byPosGto[pos]! : null
+        const agg = computeAggregate(posSubset)
+        return {
           pos,
-          heroPct: posHero,
+          heroPct: agg.heroPct,
           gtoPct: posGto,
-          diffPct: Number((posHero - posGto).toFixed(1)),
-          sampleCount: posRows.length,
+          diffPct: agg.sampleCount > 0 && posGto !== null ? Number((agg.heroPct - posGto).toFixed(1)) : null,
+          sampleCount: agg.sampleCount,
         }
       })
+
+      const gtoPct = spec ? spec.gtoPct : null
       return {
         statKey: m.statKey,
         label: m.label,
         street: m.street,
-        heroPct,
-        gtoPct: m.gtoPct,
-        diffPct: Number((heroPct - m.gtoPct).toFixed(1)),
-        sampleCount: total,
+        heroPct: overall.heroPct,
+        gtoPct,
+        diffPct: overall.sampleCount > 0 && gtoPct !== null ? Number((overall.heroPct - gtoPct).toFixed(1)) : null,
+        benchmarkLabel,
+        sampleCount: overall.sampleCount,
         byPosition,
         definition: m.definition,
         proTip: m.proTip,
@@ -687,23 +1213,35 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     if (opts?.street && opts.street !== 'all') {
       metrics = metrics.filter((m) => m.street === opts.street)
     }
-    if (opts?.diff === 'higher') metrics = metrics.filter((m) => m.diffPct > 0)
-    else if (opts?.diff === 'lower') metrics = metrics.filter((m) => m.diffPct < 0)
+    if (opts?.diff === 'higher') metrics = metrics.filter((m) => m.sampleCount > 0 && m.diffPct !== null && m.diffPct > 0)
+    else if (opts?.diff === 'lower') metrics = metrics.filter((m) => m.sampleCount > 0 && m.diffPct !== null && m.diffPct < 0)
     return metrics
   }
 
   getQuotaUsage(userId: string) {
     const userRow = this.db.select().from(users).where(eq(users.id, userId)).get()
-    const rows = this.db.select().from(handHistories).where(eq(handHistories.userId, userId)).all()
+    const rows = this.db
+      .select()
+      .from(handHistories)
+      .where(eq(handHistories.userId, userId))
+      .all()
+      .map(mapHand)
+    const month = currentMonthKey()
+    const monthLog = this.db
+      .select({ total: sql<number>`coalesce(sum(${quotaUsageLogs.handsCount}), 0)` })
+      .from(quotaUsageLogs)
+      .where(and(eq(quotaUsageLogs.userId, userId), eq(quotaUsageLogs.monthKey, month)))
+      .get()
+    const usedHands = Number(monthLog?.total ?? 0)
     const totalHands = rows.length
-    const solved = rows.filter((r) => r.status === 'solved').length
+    const totalMoves = rows.reduce((s, r) => s + countHeroMoves(r), 0)
     const correct = rows.filter((r) => r.gtoResult === 'best' || r.gtoResult === 'correct').length
     const mistakes = rows.filter((r) => r.gtoResult === 'mistake' || r.gtoResult === 'blunder').length
     return {
-      usedHands: solved,
+      usedHands,
       limitHands: userRow?.monthlyHandLimit ?? 100000,
       totalHands,
-      totalMoves: totalHands * 2,
+      totalMoves,
       correctMoves: correct,
       mistakeMoves: mistakes,
     }

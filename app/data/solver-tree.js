@@ -1,19 +1,26 @@
 import {cards,parseRange,score,cardText,handClass} from './public/poker.js';
 import {buildRiverTree} from './river-tree.js';
+import {parseOmahaRange,scoreOmahaRiver} from './omaha-river.js';
 
 export const version='river-tree-cfr-1';
+const omahaVersion='omaha-river-tree-cfr-1';
 const REACH=1e-15;
 const LIMIT=80e6;
 const mismatch=(u,v)=>u.a===v.a||u.a===v.b||u.b===v.a||u.b===v.b;
 
 export function normalizeTree(input){
+  return normalizeRiver(input,2);
+}
+
+function normalizeRiver(input,holeCount){
   if(!input||typeof input!=='object'||Array.isArray(input))throw Error('需要河牌求解参数。');
   const board=cards(input.board);
   if(board.length!==5)throw Error('需输入五张河牌公共牌。');
   const {oop,ip}=input;
   if([oop,ip].some(x=>typeof x!=='string'||x.length>16000))throw Error('双方范围格式不合法。');
   const pot=Number(input.pot),stack=Number(input.stack),iterations=Number(input.iterations??1200),maxRaises=Number(input.maxRaises??1);
-  if(!Number.isInteger(iterations)||iterations<20||iterations>10000)throw Error('迭代数须为 20–10000 的整数。');
+  const iterationLimit=holeCount===2?10_000:100_000;
+  if(!Number.isInteger(iterations)||iterations<20||iterations>iterationLimit)throw Error('迭代数须为 20–'+iterationLimit+' 的整数。');
   const convert=(raw)=>{if(!Array.isArray(raw)||raw.length>5||raw.some(v=>typeof v!=='number'||!Number.isFinite(v)||v<=0))throw Error('下注／加注尺寸各支持 0–5 个正数。');return [...new Set(raw)].sort((a,b)=>a-b);};
   const betSizes=convert(input.betSizes??[Math.min(stack,pot*.75)]),raiseSizes=convert(input.raiseSizes??[]);
   const rawLocks=input.locks??[];
@@ -21,26 +28,39 @@ export function normalizeTree(input){
   const locks=rawLocks.map(x=>{
     if(typeof x?.node!=='string'||!/^r(?:\.\d+)*$/.test(x.node)||!Array.isArray(x.frequencies)||x.frequencies.some(y=>typeof y!=='number'||!Number.isFinite(y)||y<0||y>1)||Math.abs(x.frequencies.reduce((a,b)=>a+b,0)-1)>1e-7)throw Error('锁定需指定节点和动作概率，各概率之和必须为 1。');
     let combo=x.combo??'*';
-    if(combo!=='*'){const hs=cards(combo);if(hs.length!==2)throw Error('锁定组合须是两张具体底牌，例如 AsKd，或 *。');combo=hs.sort((a,b)=>a-b).map(cardText).join('');}
+    if(combo!=='*'){const hs=cards(combo);if(hs.length!==holeCount)throw Error('锁定组合须指定 '+holeCount+' 张具体底牌，或 *。');combo=hs.sort((a,b)=>a-b).map(cardText).join('');}
     return {node:x.node,combo,frequencies:[...x.frequencies]};
   });
-  return {board:board.map(cardText).join(' '),pot,stack,betSizes,raiseSizes,maxRaises,oop:oop.trim(),ip:ip.trim(),iterations,locks};
+  const cfg={board:board.map(cardText).join(' '),pot,stack,betSizes,raiseSizes,maxRaises,oop:oop.trim(),ip:ip.trim(),iterations,locks};
+  return holeCount===2?cfg:{...cfg,minBet:input.minBet??1};
 }
 
-export function solveTree(raw){
-  const cfg=normalizeTree(raw), {pot,stack,iterations,locks}=cfg;
-  const tree=buildRiverTree(cfg), board=cards(cfg.board);
-  const ranges=[parseRange(cfg.oop,board),parseRange(cfg.ip,board)];
+export function solveTree(raw, {workLimit=LIMIT}={}){
+  return solveRiver(raw,2,workLimit);
+}
+
+export function solveOmahaRiver(raw, variant, {workLimit=LIMIT}={}){
+  if(variant!=='plo4'&&variant!=='plo5')throw Error('奥马哈河牌求解要求指定 plo4 或 plo5。');
+  return solveRiver(raw,variant==='plo4'?4:5,workLimit);
+}
+
+function solveRiver(raw,holeCount,workLimit){
+  if(!Number.isSafeInteger(workLimit)||workLimit<=0)throw Error('求解工作量上限必须为正整数。');
+  const cfg=normalizeRiver(raw,holeCount), {pot,stack,iterations,locks}=cfg;
+  const omaha=holeCount!==2;
+  const tree=buildRiverTree(cfg,{potLimit:omaha,minBet:cfg.minBet}), board=cards(cfg.board);
+  const ranges=[cfg.oop,cfg.ip].map(range=>omaha?parseOmahaRange(range,board,holeCount):parseRange(range,board));
   if(ranges.some(r=>!r.length))throw Error('双方至少需要一个未被公共牌阻断的组合。');
   const L=tree.nodes.length, actionCount=tree.nodes.reduce((s,n)=>s+n.actions.length,0), work=ranges[0].length*ranges[1].length*Math.max(1,actionCount)*iterations;
-  if(work>LIMIT)throw Error('求解工作量超过 8000 万个组合×动作×迭代。请缩短范围、减少尺寸、加注层数或迭代次数。');
+  if(work>workLimit)throw Error('求解工作量超过 '+(workLimit/1e4)+' 万个组合×动作×迭代。请缩短范围、减少尺寸、加注层数或迭代次数。');
 
-  const combo=h=>cardText(h.a)+cardText(h.b);
+  const combo=omaha?h=>h.combo:h=>cardText(h.a)+cardText(h.b);
+  const overlaps=omaha?(u,v)=>u.holes.some(card=>v.holes.includes(card)):mismatch;
   for(const range of ranges){const max=range.reduce((s,h)=>Math.max(s,h.w),0);for(const h of range)h.w/=max;}
-  const [A,B]=ranges, marks=ranges.map(range=>range.map(h=>score([...board,h.a,h.b])));
+  const [A,B]=ranges, marks=ranges.map(range=>range.map(h=>omaha?scoreOmahaRiver(h.holes,board):score([...board,h.a,h.b])));
   const ds=[],aa=[],bb=[],ww=[];
   let W=0;
-  for(let i=0;i<A.length;i++)for(let j=0;j<B.length;j++)if(!mismatch(A[i],B[j])){
+  for(let i=0;i<A.length;i++)for(let j=0;j<B.length;j++)if(!overlaps(A[i],B[j])){
     const w=A[i].w*B[j].w;if(!w)continue;
     aa.push(i);bb.push(j);ds.push(Math.sign(marks[0][i]-marks[1][j]));ww.push(w);W+=w;
   }
@@ -187,10 +207,12 @@ export function solveTree(raw){
       const start=i*n.nk;
       const frequencies=Array.from(n.p.subarray(start,start+n.nk));
       for(let k=0;k<n.nk;k++)totals[k]+=w*frequencies[k];
-      return [{combo:combo(h),hand:handClass(h.a,h.b),reach:w,frequencies,ev:Array.from(n.ev.subarray(start,start+n.nk),z=>z/cf),equity:eq[actor][i]/eqw[actor][i],locked:!!n.frozen[i]}];
+      return [{combo:combo(h),hand:omaha?combo(h):handClass(h.a,h.b),reach:w,frequencies,ev:Array.from(n.ev.subarray(start,start+n.nk),z=>z/cf),equity:eq[actor][i]/eqw[actor][i],locked:!!n.frozen[i]}];
     });
     const title=(actor===0?'OOP':'IP')+' · '+(invested[1-actor]>invested[actor]?'面对 '+(invested[1-actor]-invested[actor]).toFixed(2).replace(/\.?0+$/,'')+' BB':'首次行动');
     return {id,actor,invested,title,reach,actions:n.actions.map((a,k)=>({...a,frequency:reach?totals[k]/reach:null})),hands};
   });
-  return {version,street:'river',provenance:'本地河牌 CFR · 配置的多尺寸下注树',cfg,iterations,matchups:M,work,root:tree.root,nashConv,constrainedNashConv,oopValue,nodes:out};
+  const provenance=omaha?'本地奥马哈河牌 CFR · 配置的限池下注树':'本地河牌 CFR · 配置的多尺寸下注树';
+  const game=omaha?{variant:holeCount===4?'plo4':'plo5'}:{};
+  return {version:omaha?omahaVersion:version,street:'river',provenance,...game,cfg,iterations,matchups:M,work,root:tree.root,nashConv,constrainedNashConv,oopValue,nodes:out};
 }

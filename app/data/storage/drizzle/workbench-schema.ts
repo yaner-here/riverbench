@@ -89,6 +89,7 @@ export const handHistories = sqliteTable(
     batchId: text('batch_id')
       .notNull()
       .references(() => analysisBatches.id, { onDelete: 'cascade' }),
+    externalHandId: text('external_hand_id').notNull().default(''),
     site: text('site').notNull(),
     format: text('format').notNull(),
     playersCount: integer('players_count').notNull(),
@@ -130,7 +131,23 @@ export const handHistories = sqliteTable(
     index('idx_hands_user_played').on(t.userId, t.playedAt),
     index('idx_hands_user_batch').on(t.userId, t.batchId),
     index('idx_hands_user_format').on(t.userId, t.format, t.potType),
+    index('idx_hands_user_ext_id').on(t.userId, t.site, t.externalHandId),
   ],
+)
+
+export const quotaUsageLogs = sqliteTable(
+  'quota_usage_logs',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    monthKey: text('month_key').notNull(),
+    handsCount: integer('hands_count').notNull(),
+    batchId: text('batch_id'),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [index('idx_quota_usage_user_month').on(t.userId, t.monthKey)],
 )
 
 export const savedFilters = sqliteTable(

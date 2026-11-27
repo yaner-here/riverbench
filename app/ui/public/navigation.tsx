@@ -504,10 +504,10 @@ export const WorkbenchNavigation = clientEntry(
     async function uploadHandFiles(files: FileList | File[]) {
       const list = Array.from(files).filter((f) => {
         const lower = f.name.toLowerCase()
-        return lower.endsWith('.txt') || lower.endsWith('.xml') || lower.endsWith('.hh') || !lower.includes('.')
+        return lower.endsWith('.txt') || lower.endsWith('.hh') || !lower.includes('.')
       })
       if (list.length === 0) {
-        uploadError = '请选择有效的 .txt 或 .xml 手牌历史文件。'
+        uploadError = '请选择有效的 .txt 或 .hh 文本手牌历史文件。'
         uploadFeedback = ''
         void handle.update()
         return
@@ -719,6 +719,10 @@ export const WorkbenchNavigation = clientEntry(
         upgradeDialog?.showModal()
       }
 
+      const onQuotaRefresh = () => {
+        void refreshQuota()
+      }
+
       document.addEventListener('pointerdown', onPointerDown, { signal: handle.signal })
       document.addEventListener('keydown', onKeyDown, { signal: handle.signal })
       window.addEventListener(FOCUS_MODE_EVENT, onFocusModeSync, { signal: handle.signal })
@@ -726,6 +730,7 @@ export const WorkbenchNavigation = clientEntry(
       window.addEventListener('rwb:game-settings-change', onGameSettingsChange, { signal: handle.signal })
       window.addEventListener('rwb:open-upload', onOpenUpload, { signal: handle.signal })
       window.addEventListener('rwb:open-upgrade', onOpenUpgrade, { signal: handle.signal })
+      window.addEventListener('rwb:hh-quota-refresh', onQuotaRefresh, { signal: handle.signal })
       handle.signal.addEventListener('abort', stopPending, { once: true })
 
       // 2. Hydrate user profile, active tier, quota, appearance, hotkeys, locale, variant & game settings
@@ -1380,7 +1385,7 @@ export const WorkbenchNavigation = clientEntry(
                 id="nav-upload-file-input"
                 name="uploadFiles"
                 type="file"
-                accept=".txt,.xml,.hh"
+                accept=".txt,.hh"
                 multiple
                 class="visually-hidden"
                 data-tst="upload-file-input"
@@ -1501,7 +1506,6 @@ export const WorkbenchNavigation = clientEntry(
                     <option value="GGPoker">GGPoker</option>
                     <option value="WPT">WPT Global</option>
                     <option value="RiverBench">RiverBench</option>
-                    <option value="Winamax">Winamax</option>
                   </select>
                 </div>
 

@@ -46,19 +46,21 @@ import {
   buildTableSeatsState,
   computePreflopFallbackSpot,
   defaultGmfFilters,
+  derivePostflopRangesFromPreflop,
+  ensureClosedNonFoldStreet,
   filterGameModes,
   formatBoardCompact,
   getCurrentStreetStatus,
   getDefaultPreflopLineForMode,
   inferPlayersCountFromGametype,
   normalizeBrowserSolve,
-  normalizeClosedStreetActions,
   normalizeRangeTextForCfr,
   normalizeSpotSolution,
   parseBoardCards,
   parseStudySearchParams,
   pickRandomFlopBoard,
   pickRandomNextBoardCard,
+  simulateHandProgression,
   type CustomSolveDraft,
   type FlopReportItem,
   type GameModeItem,
@@ -529,7 +531,16 @@ export const StudyPage = clientEntry(
 
     const runCfrForSpot = async (
       overrides?: Partial<CustomSolveDraft>,
-      meta?: { reason?: string },
+      meta?: {
+        reason?: string
+        actorPos?: string
+        villainPos?: string
+        numOpponents?: number
+        displayPotBb?: number
+        displayStackBb?: number
+        potType?: string
+        cacheKeyToSave?: string
+      },
     ) => {
       cancelActiveCfr()
       const seq = ++requestSeq
@@ -549,6 +560,11 @@ export const StudyPage = clientEntry(
           pot: req.pot,
           stack: req.stack,
           actor: req.actor,
+          actorPos: meta?.actorPos,
+          villainPos: meta?.villainPos,
+          numOpponents: meta?.numOpponents,
+          displayPotBb: meta?.displayPotBb,
+          displayStackBb: meta?.displayStackBb,
           facingBetBb: req.facingBetBb,
           oopRange: normalizeRangeTextForCfr(req.oopRange),
           ipRange: normalizeRangeTextForCfr(req.ipRange),
@@ -574,8 +590,12 @@ export const StudyPage = clientEntry(
           turnActions,
           riverActions,
           historySpot,
-          potType: req.locks.length > 0 ? 'Nodelocked CFR' : 'Custom Web Worker CFR',
+          playersCount: getActivePlayersCount(),
+          potType: meta?.potType ?? (req.locks.length > 0 ? 'Nodelocked CFR' : 'Custom Web Worker CFR'),
         })
+        if (meta?.cacheKeyToSave) {
+          cacheSpot(meta.cacheKeyToSave, spot)
+        }
         solveProgress = 100
         statusMessage = `Web Worker CFR 已完成 (${res.iterations} 次迭代 · ${res.elapsedMs}ms · Exploitability ${res.exploitabilityBb100} bb/100)`
       } catch (err) {
@@ -591,23 +611,6 @@ export const StudyPage = clientEntry(
       }
     }
 
-    const deriveOpenStreetCfrContext = (actionsStr: string, potVal: number, stackVal: number) => {
-      const analysis = analyzeStreetActions(actionsStr)
-      const tokens = analysis.tokens
-      const actor: 'OOP' | 'IP' = tokens.length % 2 === 0 ? 'OOP' : 'IP'
-      const lastTok = (tokens[tokens.length - 1] ?? '').toUpperCase()
-      let facingBetBb = 0
-      if (lastTok.startsWith('B')) {
-        const pct = Number(lastTok.slice(1)) || 33
-        facingBetBb = Math.min(stackVal, Number(((potVal * pct) / 100).toFixed(1)))
-      } else if (lastTok.startsWith('R') && lastTok !== 'RAI') {
-        facingBetBb = Math.min(stackVal, Number(lastTok.slice(1)) || Number((potVal * 0.75).toFixed(1)))
-      } else if (lastTok === 'RAI' || lastTok === 'AI') {
-        facingBetBb = stackVal
-      }
-      return { actor, facingBetBb }
-    }
-
     const deriveFacingBetFromSpot = (s: SpotSolutionModel): number => {
       const callAct = s.actions.find((a) => a.kind === 'call')
       if (!callAct) return 0
@@ -615,9 +618,18 @@ export const StudyPage = clientEntry(
       const potVal = s.potBb || 14.5
       const stackVal = s.stackBb || Number(depth) || 30
       if (s.street === 'flop' || s.street === 'turn' || s.street === 'river') {
-        const streetActs = s.street === 'flop' ? s.flopActions : s.street === 'turn' ? s.turnActions : s.riverActions
-        const ctx = deriveOpenStreetCfrContext(streetActs, potVal, stackVal)
-        if (ctx.facingBetBb > 0) return ctx.facingBetBb
+        const prog = simulateHandProgression({
+          gametype: s.gametype,
+          depth: s.depth,
+          preflopActions: s.preflopActions,
+          flopActions: s.flopActions,
+          turnActions: s.turnActions,
+          riverActions: s.riverActions,
+          board: s.board,
+          fallbackPotBb: potVal,
+          fallbackStackBb: stackVal,
+        })
+        if (prog.facingBetBb > 0) return prog.facingBetBb
       }
       return Math.min(stackVal, Number((potVal * 0.33).toFixed(1)) || 2)
     }
@@ -628,17 +640,42 @@ export const StudyPage = clientEntry(
     const loadSpotSolution = async (opts?: { forceCfrIfMissing?: boolean }) => {
       if (typeof window === 'undefined') return
       const activePlayers = getActivePlayersCount()
+      const depthNum = Number(depth) || 100
       const boardCards = parseBoardCards(board)
       if (boardCards.length === 0) {
-        preflopActions = analyzePreflopActions(preflopActions, activePlayers, Number(depth) || 100).normalized
+        preflopActions = analyzePreflopActions(preflopActions, activePlayers, depthNum, gametype).normalized
         flopActions = ''
         turnActions = ''
         riverActions = ''
       } else {
-        flopActions = normalizeClosedStreetActions(flopActions)
-        turnActions = normalizeClosedStreetActions(turnActions)
-        riverActions = normalizeClosedStreetActions(riverActions)
+        const normProg = simulateHandProgression({
+          gametype,
+          depth: depthNum,
+          playersCount: activePlayers,
+          preflopActions,
+          flopActions,
+          turnActions,
+          riverActions,
+          board,
+        })
+        flopActions = normProg.flop.normalized
+        turnActions = boardCards.length >= 4 && normProg.flop.reason !== 'fold' ? normProg.turn.normalized : ''
+        riverActions =
+          boardCards.length >= 5 && normProg.flop.reason !== 'fold' && normProg.turn.reason !== 'fold'
+            ? normProg.river.normalized
+            : ''
       }
+
+      const handProg = simulateHandProgression({
+        gametype,
+        depth: depthNum,
+        playersCount: activePlayers,
+        preflopActions,
+        flopActions,
+        turnActions,
+        riverActions,
+        board,
+      })
 
       const streetStatus = getCurrentStreetStatus({
         board,
@@ -648,6 +685,7 @@ export const StudyPage = clientEntry(
         riverActions,
         playersCount: activePlayers,
         depth,
+        gametype,
       })
 
       if (streetStatus.closed) {
@@ -672,7 +710,9 @@ export const StudyPage = clientEntry(
             ...spot,
             gametype,
             depth,
-            stackBb: Number(depth) || spot.stackBb || 100,
+            potBb: handProg.preflop.readyForFlop ? handProg.currentPotBb : spot.potBb,
+            stackBb: handProg.preflop.readyForFlop ? handProg.currentEffectiveStackBb : (depthNum || spot.stackBb || 100),
+            potType: handProg.preflop.readyForFlop ? handProg.potType : spot.potType,
             street: streetStatus.street,
             board,
             preflopActions,
@@ -687,12 +727,16 @@ export const StudyPage = clientEntry(
           } else if (streetStatus.nextStreet === 'turn') {
             statusMessage =
               streetStatus.reason === 'check_check'
-                ? '翻牌圈双方过牌结束 (X-X)，请发出转牌继续分析。'
+                ? handProg.flop.seats.length > 2
+                  ? `翻牌圈全员过牌结束 (${streetStatus.actionsStr})，请发出转牌继续分析。`
+                  : '翻牌圈双方过牌结束 (X-X)，请发出转牌继续分析。'
                 : `翻牌圈跟注结束 (${streetStatus.actionsStr})，请发出转牌继续分析。`
           } else if (streetStatus.nextStreet === 'river') {
             statusMessage =
               streetStatus.reason === 'check_check'
-                ? '转牌圈双方过牌结束 (X-X)，请发出河牌继续分析。'
+                ? handProg.turn.seats.length > 2
+                  ? `转牌圈全员过牌结束 (${streetStatus.actionsStr})，请发出河牌继续分析。`
+                  : '转牌圈双方过牌结束 (X-X)，请发出河牌继续分析。'
                 : `转牌圈跟注结束 (${streetStatus.actionsStr})，请发出河牌继续分析。`
           } else {
             statusMessage = `河牌圈行动已结束 (${streetStatus.actionsStr}) · 进入摊牌结算。`
@@ -712,11 +756,15 @@ export const StudyPage = clientEntry(
       if (cached) {
         spot = cached
         loadingSpot = false
+        const oppLabel =
+          boardCards.length > 0 && handProg.currentActivePositions.length >= 3
+            ? handProg.currentActivePositions.filter((p) => p !== spot.actorPos).join('/')
+            : spot.villainPos
         statusMessage = cached.exactPrecomputed
-          ? `预计算 GTO 库 · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
+          ? `预计算 GTO 库 · ${spot.actorPos} vs ${oppLabel} · 底池 ${spot.potBb} bb`
           : boardCards.length === 0
-            ? `翻前推演 · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
-            : `Web Worker CFR · ${spot.actorPos} vs ${spot.villainPos} · 底池 ${spot.potBb} bb`
+            ? `翻前推演 · ${spot.actorPos} vs ${oppLabel} · 底池 ${spot.potBb} bb`
+            : `Web Worker CFR · ${spot.actorPos} vs ${oppLabel} · 底池 ${spot.potBb} bb`
         flushStatusDom()
         void handle.update()
         return
@@ -749,9 +797,7 @@ export const StudyPage = clientEntry(
           spot: any
         }
 
-        const precomputedUsable =
-          Boolean(data.found && data.spot && customDraft.locks.length === 0) &&
-          (boardCards.length > 0 || activePlayers === 6)
+        const precomputedUsable = Boolean(data.found && data.spot && customDraft.locks.length === 0)
 
         if (precomputedUsable) {
           spot = normalizeSpotSolution(data.spot)
@@ -787,28 +833,73 @@ export const StudyPage = clientEntry(
         }
 
         if (opts?.forceCfrIfMissing !== false) {
-          const potVal = spot.potBb || 14.5
-          const stackVal = spot.stackBb || Number(depth) || 30
-          const cfrCtx =
-            streetStatus.street === 'flop' || streetStatus.street === 'turn' || streetStatus.street === 'river'
-              ? deriveOpenStreetCfrContext(streetStatus.actionsStr, potVal, stackVal)
-              : { actor: customDraft.actor, facingBetBb: customDraft.facingBetBb }
+          if (handProg.preflop.readyForFlop) {
+            const activeList = handProg.currentActivePositions
+            const actorSeat = handProg.actorPos ?? activeList[0] ?? 'OOP'
+            const villainSeat = handProg.villainPos
+            const isIp = activeList.length >= 2 && actorSeat === activeList[activeList.length - 1]
+            const cfrActor: 'OOP' | 'IP' = isIp ? 'IP' : 'OOP'
+            const livePotBb = handProg.currentPotBb
+            const facingBetBb = handProg.facingBetBb
+            const cfrPot = Math.max(1, Number((livePotBb - facingBetBb).toFixed(2)))
+            const streetStartStack = handProg.actorStreetStartStackBb
+            const displayStackBb = handProg.actorStackBeforeBb
+            const numOpponents = Math.max(1, activeList.length - 1)
+            const derivedRanges =
+              activeTab === 'custom'
+                ? { oopRange: customDraft.oopRange, ipRange: customDraft.ipRange }
+                : derivePostflopRangesFromPreflop(handProg.preflop, actorSeat, villainSeat)
 
-          await runCfrForSpot(
-            {
-              board,
-              pot: potVal,
-              stack: stackVal,
-              actor: cfrCtx.actor,
-              facingBetBb: cfrCtx.facingBetBb,
-            },
-            {
-              reason:
-                customDraft.locks.length > 0
-                  ? `已应用 ${customDraft.locks.length} 个 Nodelock 节点锁 · Web Worker CFR 重算中…`
-                  : '该分支超出预计算库覆盖范围，已自动切换浏览器 Web Worker CFR 求解…',
-            },
-          )
+            await runCfrForSpot(
+              {
+                board,
+                pot: cfrPot,
+                stack: streetStartStack,
+                actor: cfrActor,
+                facingBetBb,
+                oopRange: derivedRanges.oopRange,
+                ipRange: derivedRanges.ipRange,
+              },
+              {
+                actorPos: actorSeat,
+                villainPos: villainSeat,
+                numOpponents,
+                displayPotBb: livePotBb,
+                displayStackBb,
+                potType: customDraft.locks.length > 0 ? 'Nodelocked CFR' : handProg.potType,
+                cacheKeyToSave: customDraft.locks.length === 0 && activeTab !== 'custom' ? cacheKey : undefined,
+                reason:
+                  customDraft.locks.length > 0
+                    ? `已应用 ${customDraft.locks.length} 个 Nodelock 节点锁 · Web Worker CFR 重算中…`
+                    : numOpponents > 1
+                      ? `${activeList.length}人底池 (${actorSeat} 行动) · 浏览器 Web Worker CFR 求解中…`
+                      : '该分支超出预计算库覆盖范围，已自动切换浏览器 Web Worker CFR 求解…',
+              },
+            )
+          } else {
+            const potVal = spot.potBb || 14.5
+            const stackVal = spot.stackBb || depthNum || 30
+            await runCfrForSpot(
+              {
+                board,
+                pot: Math.max(1, Number((potVal - handProg.facingBetBb).toFixed(2))),
+                stack: stackVal,
+                actor:
+                  handProg.actorPos === handProg.currentActivePositions[handProg.currentActivePositions.length - 1]
+                    ? 'IP'
+                    : 'OOP',
+                facingBetBb: handProg.facingBetBb,
+              },
+              {
+                displayPotBb: handProg.currentPotBb || potVal,
+                displayStackBb: handProg.actorStackBeforeBb || stackVal,
+                reason:
+                  customDraft.locks.length > 0
+                    ? `已应用 ${customDraft.locks.length} 个 Nodelock 节点锁 · Web Worker CFR 重算中…`
+                    : '该分支超出预计算库覆盖范围，已自动切换浏览器 Web Worker CFR 求解…',
+              },
+            )
+          }
         }
       } catch (err) {
         if (seq !== requestSeq) return
@@ -922,6 +1013,7 @@ export const StudyPage = clientEntry(
         riverActions,
         playersCount: initPlayersCount,
         depth,
+        gametype,
       })
       if (parseBoardCards(board).length === 0) {
         spot = computePreflopFallbackSpot({
@@ -932,11 +1024,27 @@ export const StudyPage = clientEntry(
           playersCount: initPlayersCount,
         })
       } else {
+        const initProg = simulateHandProgression({
+          gametype,
+          depth,
+          playersCount: initPlayersCount,
+          preflopActions,
+          flopActions,
+          turnActions,
+          riverActions,
+          board,
+        })
         spot = {
           ...spot,
           gametype,
           depth,
-          stackBb: Number(depth) || spot.stackBb || 100,
+          actorPos: initProg.actorPos ?? spot.actorPos,
+          villainPos: initProg.villainPos || spot.villainPos,
+          potType: initProg.preflop.readyForFlop ? initProg.potType : spot.potType,
+          potBb: initProg.preflop.readyForFlop ? initProg.currentPotBb : spot.potBb,
+          stackBb: initProg.preflop.readyForFlop
+            ? initProg.currentEffectiveStackBb
+            : (Number(depth) || spot.stackBb || 100),
           street: initStreetStatus.street,
           board,
           preflopActions,
@@ -1098,21 +1206,25 @@ export const StudyPage = clientEntry(
       const nextBoard = formatBoardCompact(boardDraft)
       const nextCards = parseBoardCards(nextBoard)
       const nextFlop = formatBoardCompact(nextCards.slice(0, 3).map((c) => c.code))
-      const ensureClosedNonFold = (rawActs: string, defaultLine: string) => {
-        const an = analyzeStreetActions(rawActs)
-        if (an.closed && an.reason !== 'fold') return an.normalized
-        if (an.reason === 'fold' || an.tokens.length === 0) return defaultLine
-        const last = an.tokens[an.tokens.length - 1]!.toUpperCase()
-        return last === 'X' ? `${an.normalized}-X` : `${an.normalized}-C`
-      }
+      const activePlayers = getActivePlayersCount()
+      const depthNum = Number(depth) || 100
 
       board = nextBoard
       if (nextCards.length >= 3) {
-        const pfCheck = analyzePreflopActions(preflopActions, getActivePlayersCount(), Number(depth) || 100)
+        const pfCheck = analyzePreflopActions(preflopActions, activePlayers, depthNum, gametype)
         if (!pfCheck.readyForFlop) {
           preflopActions = getDefaultPreflopLineForMode(gametype)
         }
       }
+      const baseProg = simulateHandProgression({
+        gametype,
+        depth: depthNum,
+        playersCount: activePlayers,
+        preflopActions,
+        board: nextCards.length >= 3 ? nextBoard : '',
+      })
+      const flopSeats = baseProg.flopStartSeats
+
       if (nextCards.length === 0) {
         preflopActions = ''
         flopActions = ''
@@ -1124,51 +1236,103 @@ export const StudyPage = clientEntry(
           flopActions = ''
           historySpot = 0
         } else {
-          flopActions = normalizeClosedStreetActions(flopActions)
-          historySpot = flopActions ? analyzeStreetActions(flopActions).tokens.length : 0
+          const flAn = analyzeStreetActions(flopActions, flopSeats)
+          flopActions = flAn.normalized
+          historySpot = flopActions ? flAn.tokens.length : 0
         }
         turnActions = ''
         riverActions = ''
       } else if (nextCards.length === 4) {
         if (prevFlop !== nextFlop) {
-          flopActions = 'X-B33-C'
+          flopActions = ensureClosedNonFoldStreet('', flopSeats, 'B33')
           turnActions = ''
         } else {
-          flopActions = ensureClosedNonFold(flopActions, 'X-B33-C')
+          flopActions = ensureClosedNonFoldStreet(flopActions, flopSeats, 'B33')
+          const afterFlopProg = simulateHandProgression({
+            gametype,
+            depth: depthNum,
+            playersCount: activePlayers,
+            preflopActions,
+            flopActions,
+            board: nextBoard,
+          })
           if (prevCards.length !== 4 || prevBoard !== nextBoard) {
             turnActions = ''
           } else {
-            turnActions = normalizeClosedStreetActions(turnActions)
+            turnActions = analyzeStreetActions(turnActions, afterFlopProg.flop.activePositions).normalized
           }
         }
         riverActions = ''
-        historySpot =
-          analyzeStreetActions(flopActions).tokens.length +
-          (turnActions ? analyzeStreetActions(turnActions).tokens.length : 0)
+        const turnProg = simulateHandProgression({
+          gametype,
+          depth: depthNum,
+          playersCount: activePlayers,
+          preflopActions,
+          flopActions,
+          turnActions,
+          board: nextBoard,
+        })
+        historySpot = turnProg.flop.tokens.length + (turnActions ? turnProg.turn.tokens.length : 0)
       } else if (nextCards.length === 5) {
         if (prevFlop !== nextFlop) {
-          flopActions = 'X-B33-C'
-          turnActions = 'X-B75-C'
+          flopActions = ensureClosedNonFoldStreet('', flopSeats, 'B33')
+          const afterFlopProg = simulateHandProgression({
+            gametype,
+            depth: depthNum,
+            playersCount: activePlayers,
+            preflopActions,
+            flopActions,
+            board: nextBoard,
+          })
+          turnActions = ensureClosedNonFoldStreet('', afterFlopProg.flop.activePositions, 'B75')
           riverActions = ''
         } else {
-          flopActions = ensureClosedNonFold(flopActions, 'X-B33-C')
+          flopActions = ensureClosedNonFoldStreet(flopActions, flopSeats, 'B33')
+          const afterFlopProg = simulateHandProgression({
+            gametype,
+            depth: depthNum,
+            playersCount: activePlayers,
+            preflopActions,
+            flopActions,
+            board: nextBoard,
+          })
+          const turnSeats = afterFlopProg.flop.activePositions
           const prevTurnCard = prevCards[3]?.code ?? ''
           const nextTurnCard = nextCards[3]?.code ?? ''
           if (prevTurnCard !== nextTurnCard) {
-            turnActions = 'X-B75-C'
+            turnActions = ensureClosedNonFoldStreet('', turnSeats, 'B75')
           } else {
-            turnActions = ensureClosedNonFold(turnActions, 'X-B75-C')
+            turnActions = ensureClosedNonFoldStreet(turnActions, turnSeats, 'B75')
           }
+          const afterTurnProg = simulateHandProgression({
+            gametype,
+            depth: depthNum,
+            playersCount: activePlayers,
+            preflopActions,
+            flopActions,
+            turnActions,
+            board: nextBoard,
+          })
           if (prevCards.length !== 5 || prevBoard !== nextBoard) {
             riverActions = ''
           } else {
-            riverActions = normalizeClosedStreetActions(riverActions)
+            riverActions = analyzeStreetActions(riverActions, afterTurnProg.turn.activePositions).normalized
           }
         }
+        const riverProg = simulateHandProgression({
+          gametype,
+          depth: depthNum,
+          playersCount: activePlayers,
+          preflopActions,
+          flopActions,
+          turnActions,
+          riverActions,
+          board: nextBoard,
+        })
         historySpot =
-          analyzeStreetActions(flopActions).tokens.length +
-          analyzeStreetActions(turnActions).tokens.length +
-          (riverActions ? analyzeStreetActions(riverActions).tokens.length : 0)
+          riverProg.flop.tokens.length +
+          riverProg.turn.tokens.length +
+          (riverActions ? riverProg.river.tokens.length : 0)
       }
       customDraft = { ...customDraft, board: nextBoard || 'Ts7h3s', actor: 'OOP', facingBetBb: 0, locks: [] }
       closeTopLayerDialog(boardDialog)
@@ -1183,16 +1347,26 @@ export const StudyPage = clientEntry(
     const dealRandomFlop = (explicitFlop?: string) => {
       const nextBoard = explicitFlop && parseBoardCards(explicitFlop).length === 3 ? explicitFlop : pickRandomFlopBoard()
       const activePlayers = getActivePlayersCount()
-      const pf = analyzePreflopActions(preflopActions, activePlayers, Number(depth) || 100)
-      preflopActions = pf.normalized || getDefaultPreflopLineForMode(gametype)
+      const depthNum = Number(depth) || 100
+      const pf = analyzePreflopActions(preflopActions, activePlayers, depthNum, gametype)
+      preflopActions = pf.readyForFlop ? pf.normalized : (pf.normalized || getDefaultPreflopLineForMode(gametype))
       board = nextBoard
       flopActions = ''
       turnActions = ''
       riverActions = ''
       historySpot = 0
+      const prog = simulateHandProgression({
+        gametype,
+        depth: depthNum,
+        playersCount: activePlayers,
+        preflopActions,
+        board: nextBoard,
+      })
       customDraft = {
         ...customDraft,
         board: nextBoard,
+        pot: prog.currentPotBb || customDraft.pot,
+        stack: prog.currentEffectiveStackBb || customDraft.stack,
         actor: 'OOP',
         facingBetBb: 0,
         locks: [],
@@ -1201,7 +1375,11 @@ export const StudyPage = clientEntry(
         ...spot,
         gametype,
         depth,
-        stackBb: Number(depth) || spot.stackBb || 100,
+        actorPos: prog.actorPos ?? spot.actorPos,
+        villainPos: prog.villainPos || spot.villainPos,
+        potType: prog.potType,
+        potBb: prog.currentPotBb,
+        stackBb: prog.currentEffectiveStackBb,
         street: 'flop',
         board: nextBoard,
         preflopActions,
@@ -1232,25 +1410,56 @@ export const StudyPage = clientEntry(
           : pickRandomNextBoardCard(currentBoardStr)
       if (!nextCard) return
 
+      const activePlayers = getActivePlayersCount()
+      const depthNum = Number(depth) || 100
       const nextCards = [...currentCards, nextCard]
       const nextBoard = formatBoardCompact(nextCards)
+      const beforeProg = simulateHandProgression({
+        gametype,
+        depth: depthNum,
+        playersCount: activePlayers,
+        preflopActions,
+        flopActions,
+        turnActions,
+        board: currentBoardStr,
+      })
       if (currentCards.length === 3) {
-        flopActions = normalizeClosedStreetActions(flopActions) || 'X-X'
+        flopActions = ensureClosedNonFoldStreet(flopActions, beforeProg.flopStartSeats)
         turnActions = ''
         riverActions = ''
-        historySpot = analyzeStreetActions(flopActions).tokens.length
+        historySpot = analyzeStreetActions(flopActions, beforeProg.flopStartSeats).tokens.length
       } else {
-        flopActions = normalizeClosedStreetActions(flopActions) || 'X-B33-C'
-        turnActions = normalizeClosedStreetActions(turnActions) || 'X-X'
+        flopActions = ensureClosedNonFoldStreet(flopActions, beforeProg.flopStartSeats, 'B33')
+        const midProg = simulateHandProgression({
+          gametype,
+          depth: depthNum,
+          playersCount: activePlayers,
+          preflopActions,
+          flopActions,
+          board: nextBoard,
+        })
+        turnActions = ensureClosedNonFoldStreet(turnActions, midProg.flop.activePositions)
         riverActions = ''
         historySpot =
-          analyzeStreetActions(flopActions).tokens.length +
-          analyzeStreetActions(turnActions).tokens.length
+          midProg.flop.tokens.length +
+          analyzeStreetActions(turnActions, midProg.flop.activePositions).tokens.length
       }
       board = nextBoard
+      const nextProg = simulateHandProgression({
+        gametype,
+        depth: depthNum,
+        playersCount: activePlayers,
+        preflopActions,
+        flopActions,
+        turnActions,
+        riverActions,
+        board: nextBoard,
+      })
       customDraft = {
         ...customDraft,
         board: nextBoard,
+        pot: nextProg.currentPotBb || customDraft.pot,
+        stack: nextProg.currentEffectiveStackBb || customDraft.stack,
         actor: 'OOP',
         facingBetBb: 0,
         locks: [],
@@ -1259,7 +1468,11 @@ export const StudyPage = clientEntry(
         ...spot,
         gametype,
         depth,
-        stackBb: Number(depth) || spot.stackBb || 100,
+        actorPos: nextProg.actorPos ?? spot.actorPos,
+        villainPos: nextProg.villainPos || spot.villainPos,
+        potType: nextProg.potType,
+        potBb: nextProg.currentPotBb,
+        stackBb: nextProg.currentEffectiveStackBb,
         street: nextCards.length === 4 ? 'turn' : 'river',
         board: nextBoard,
         preflopActions,
@@ -1287,6 +1500,17 @@ export const StudyPage = clientEntry(
         riverActions,
         playersCount: activePlayers,
         depth,
+        gametype,
+      })
+      const progBeforeRewind = simulateHandProgression({
+        gametype,
+        depth,
+        playersCount: activePlayers,
+        preflopActions,
+        flopActions,
+        turnActions,
+        riverActions,
+        board: currentBoardStr,
       })
       const popped = status.analysis.tokens.slice(0, -1).join('-')
       const poppedCount = Math.max(0, status.analysis.tokens.length - 1)
@@ -1311,13 +1535,10 @@ export const StudyPage = clientEntry(
         if (parsedCards.length > 4) {
           board = formatBoardCompact(parsedCards.slice(0, 4))
         }
-        nextHist = analyzeStreetActions(flopActions).tokens.length + poppedCount
+        nextHist = progBeforeRewind.flop.tokens.length + poppedCount
       } else if (status.street === 'river') {
         riverActions = popped
-        nextHist =
-          analyzeStreetActions(flopActions).tokens.length +
-          analyzeStreetActions(turnActions).tokens.length +
-          poppedCount
+        nextHist = progBeforeRewind.flop.tokens.length + progBeforeRewind.turn.tokens.length + poppedCount
       }
       historySpot = nextHist
       customDraft = { ...customDraft, locks: [] }
@@ -1498,14 +1719,22 @@ export const StudyPage = clientEntry(
       const effectiveFlopActions = initializedBrowser ? flopActions : spot.flopActions
       const effectiveTurnActions = initializedBrowser ? turnActions : spot.turnActions
       const effectiveRiverActions = initializedBrowser ? riverActions : spot.riverActions
-      const preflopAnalysis = analyzePreflopActions(
-        effectivePreflopActions,
-        activePlayersCount,
-        Number(depth) || 100,
-      )
-      const flopAnalysis = analyzeStreetActions(effectiveFlopActions)
-      const turnAnalysis = analyzeStreetActions(effectiveTurnActions)
-      const riverAnalysis = analyzeStreetActions(effectiveRiverActions)
+      const handProg = simulateHandProgression({
+        gametype,
+        depth: Number(depth) || 100,
+        playersCount: activePlayersCount,
+        preflopActions: effectivePreflopActions,
+        flopActions: effectiveFlopActions,
+        turnActions: effectiveTurnActions,
+        riverActions: effectiveRiverActions,
+        board: activeBoardStr,
+        fallbackPotBb: spot.potBb,
+        fallbackStackBb: spot.stackBb,
+      })
+      const preflopAnalysis = handProg.preflop
+      const flopAnalysis = handProg.flop
+      const turnAnalysis = handProg.turn
+      const riverAnalysis = handProg.river
       const currentStreetStatus = getCurrentStreetStatus({
         board: activeBoardStr,
         preflopActions: effectivePreflopActions,
@@ -1514,6 +1743,7 @@ export const StudyPage = clientEntry(
         riverActions: effectiveRiverActions,
         playersCount: activePlayersCount,
         depth,
+        gametype,
       })
       const quickNextCards =
         currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet !== 'flop'
@@ -1527,7 +1757,7 @@ export const StudyPage = clientEntry(
         cachedRailSpot = spot
         cachedRailPlayers = activePlayersCount
       }
-      const { preflopSteps, flopSteps, turnSteps, riverSteps } = cachedRailNodes
+      const { preflopSteps, flopSteps, turnSteps, riverSteps, flopPotBb, turnPotBb, riverPotBb } = cachedRailNodes
       if (
         cachedSeatsSpot !== spot ||
         cachedSeatsPlayers !== activePlayersCount ||
@@ -1771,6 +2001,7 @@ export const StudyPage = clientEntry(
                             opt.picked ? step.preflopActions : opt.nextActions,
                             activePlayersCount,
                             Number(depth) || 100,
+                            gametype,
                           )
                           preflopActions = nextPf.normalized
                           flopActions = ''
@@ -1812,7 +2043,7 @@ export const StudyPage = clientEntry(
                 style={{ borderColor: spot.street === 'flop' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
               >
                 <div class="flex flex-col gap-1 pr-1">
-                  <span class="text-[11px] font-semibold text-primary-main">翻牌 · {spot.potBb}bb</span>
+                  <span class="text-[11px] font-semibold text-primary-main">翻牌 · {flopPotBb}bb</span>
                   <div class="flex gap-1">
                     {boardCardsList.slice(0, 3).map((c) => (
                       <CardMini key={c.code} rank={c.rank} suit={c.suit} />
@@ -1834,7 +2065,10 @@ export const StudyPage = clientEntry(
                         data-picked={opt.picked ? 'true' : 'false'}
                         style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
                         mix={on('click', () => {
-                          const nextAnalysis = analyzeStreetActions(opt.picked ? step.flopActions : opt.nextActions)
+                          const nextAnalysis = analyzeStreetActions(
+                            opt.picked ? step.flopActions : opt.nextActions,
+                            handProg.flop.seats,
+                          )
                           flopActions = nextAnalysis.normalized
                           turnActions = ''
                           riverActions = ''
@@ -1876,7 +2110,7 @@ export const StudyPage = clientEntry(
                 style={{ borderColor: spot.street === 'turn' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
               >
                 <div class="flex flex-col gap-1 pr-1">
-                  <span class="text-[11px] font-semibold text-primary-main">转牌</span>
+                  <span class="text-[11px] font-semibold text-primary-main">转牌 · {turnPotBb}bb</span>
                   {boardCardsList[3] ? <CardMini rank={boardCardsList[3].rank} suit={boardCardsList[3].suit} /> : null}
                 </div>
                 {turnSteps.map((step) => (
@@ -1894,13 +2128,16 @@ export const StudyPage = clientEntry(
                         data-picked={opt.picked ? 'true' : 'false'}
                         style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
                         mix={on('click', () => {
-                          const nextAnalysis = analyzeStreetActions(opt.picked ? step.turnActions : opt.nextActions)
+                          const nextAnalysis = analyzeStreetActions(
+                            opt.picked ? step.turnActions : opt.nextActions,
+                            handProg.turn.seats,
+                          )
                           turnActions = nextAnalysis.normalized
                           riverActions = ''
                           if (boardCardsList.length > 4) {
                             board = formatBoardCompact(boardCardsList.slice(0, 4).map((c) => c.code))
                           }
-                          const baseOffset = analyzeStreetActions(flopActions).tokens.length
+                          const baseOffset = handProg.flop.tokens.length
                           const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
                           historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
                           customDraft = { ...customDraft, locks: [] }
@@ -1936,7 +2173,7 @@ export const StudyPage = clientEntry(
                 style={{ borderColor: spot.street === 'river' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
               >
                 <div class="flex flex-col gap-1 pr-1">
-                  <span class="text-[11px] font-semibold text-primary-main">河牌</span>
+                  <span class="text-[11px] font-semibold text-primary-main">河牌 · {riverPotBb}bb</span>
                   {boardCardsList[4] ? <CardMini rank={boardCardsList[4].rank} suit={boardCardsList[4].suit} /> : null}
                 </div>
                 {riverSteps.map((step) => (
@@ -1954,11 +2191,12 @@ export const StudyPage = clientEntry(
                         data-picked={opt.picked ? 'true' : 'false'}
                         style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
                         mix={on('click', () => {
-                          const nextAnalysis = analyzeStreetActions(opt.picked ? step.riverActions : opt.nextActions)
+                          const nextAnalysis = analyzeStreetActions(
+                            opt.picked ? step.riverActions : opt.nextActions,
+                            handProg.river.seats,
+                          )
                           riverActions = nextAnalysis.normalized
-                          const baseOffset =
-                            analyzeStreetActions(flopActions).tokens.length +
-                            analyzeStreetActions(turnActions).tokens.length
+                          const baseOffset = handProg.flop.tokens.length + handProg.turn.tokens.length
                           const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
                           historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
                           customDraft = { ...customDraft, locks: [] }
@@ -2385,12 +2623,20 @@ export const StudyPage = clientEntry(
                               turnActions = ''
                               riverActions = ''
                             } else if (nextCards.length === 4) {
-                              flopActions = normalizeClosedStreetActions(flopActions) || 'X-B33-C'
+                              flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
                               turnActions = ''
                               riverActions = ''
                             } else {
-                              flopActions = normalizeClosedStreetActions(flopActions) || 'X-B33-C'
-                              turnActions = normalizeClosedStreetActions(turnActions) || 'X-B75-C'
+                              flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
+                              const midProg = simulateHandProgression({
+                                gametype,
+                                depth: Number(depth) || 100,
+                                playersCount: activePlayersCount,
+                                preflopActions,
+                                flopActions,
+                                board: nextBoard,
+                              })
+                              turnActions = ensureClosedNonFoldStreet(turnActions, midProg.flop.activePositions, 'B75')
                               riverActions = ''
                             }
                             historySpot = 0
@@ -3038,7 +3284,11 @@ export const StudyPage = clientEntry(
                 <div class="flex items-center justify-between gap-2">
                   <span class="text-[12px] font-semibold text-text-primary">牌桌</span>
                   <span class="text-[12px] text-text-secondary">
-                    {spot.actorPos} vs {spot.villainPos} · {spot.potType}
+                    {spot.actorPos} vs{' '}
+                    {handProg.street !== 'preflop' && handProg.currentActivePositions.length >= 3
+                      ? handProg.currentActivePositions.filter((p) => p !== spot.actorPos).join('/')
+                      : spot.villainPos}{' '}
+                    · {spot.potType}
                   </span>
                 </div>
 
@@ -4054,9 +4304,18 @@ export const StudyPage = clientEntry(
                             depth = String(cfg.depth ?? sp.depth)
                             board = cfg.board ?? ''
                             preflopActions = cfg.preflopActions ?? ''
-                            flopActions = normalizeClosedStreetActions(cfg.flopActions ?? '')
-                            turnActions = normalizeClosedStreetActions(cfg.turnActions ?? '')
-                            riverActions = normalizeClosedStreetActions(cfg.riverActions ?? '')
+                            const loadedProg = simulateHandProgression({
+                              gametype,
+                              depth,
+                              preflopActions,
+                              flopActions: cfg.flopActions ?? '',
+                              turnActions: cfg.turnActions ?? '',
+                              riverActions: cfg.riverActions ?? '',
+                              board,
+                            })
+                            flopActions = loadedProg.flop.normalized
+                            turnActions = loadedProg.turn.normalized
+                            riverActions = loadedProg.river.normalized
                             historySpot = Number(cfg.historySpot ?? 0)
                             customDraft = { ...customDraft, locks: [] }
                             closeTopLayerDialog(savedDialog)

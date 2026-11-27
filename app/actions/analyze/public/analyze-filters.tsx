@@ -14,6 +14,7 @@ import {
 
 export interface AnalyzeFilterBarProps {
   filters: AnalyzeFilterState
+  appliedFilters?: AnalyzeFilterState
   openPopover: FilterPopoverId | null
   totalMatched: number
   savedFilters: SavedFilterRow[]
@@ -49,6 +50,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
   return () => {
     const {
       filters,
+      appliedFilters,
       openPopover,
       totalMatched,
       savedFilters,
@@ -65,9 +67,12 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
       onDeleteSavedFilter,
     } = handle.props
 
-    const counts = countActiveFilterBadges(filters)
+    const effectiveForBadges = appliedFilters ?? filters
+    const hasUnappliedDraft =
+      appliedFilters !== undefined && JSON.stringify(filters) !== JSON.stringify(appliedFilters)
+    const counts = countActiveFilterBadges(effectiveForBadges)
     const totalActive =
-      Object.values(counts).reduce((a, b) => a + b, 0) + (filters.batchId ? 1 : 0)
+      Object.values(counts).reduce((a, b) => a + b, 0) + (effectiveForBadges.batchId ? 1 : 0)
 
     const pillCls = (active: boolean, hasCount: boolean) =>
       `rw-filter-pill inline-flex items-center gap-1.5 rounded-sm border px-3 text-[12px] font-medium transition-colors ${
@@ -87,7 +92,9 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
 
     const footerBar = (onResetSection: () => void) => (
       <div class="flex items-center justify-between gap-3 border-t border-white/10 pt-3 text-[12px]">
-        <span class="text-text-secondary tabular-nums">已筛选出{totalMatched}个牌局</span>
+        <span class="text-text-secondary tabular-nums">
+          已筛选出{totalMatched}个牌局{hasUnappliedDraft ? '（有未应用修改）' : ''}
+        </span>
         <div class="flex items-center gap-2">
           <button
             type="button"
@@ -144,7 +151,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
               )
             })}
 
-            {filters.batchId ? (
+            {effectiveForBadges.batchId ? (
               <span class="inline-flex items-center gap-1.5 rounded-sm border border-primary-main/40 bg-primary-main/10 px-2.5 py-1 text-[11px] text-primary-main">
                 <span>批次过滤中</span>
                 <button
@@ -356,6 +363,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                 {(
                   [
                     ['RFI', 'RFI'],
+                    ['SRP', 'SRP'],
                     ['Limp', '溜入'],
                     ['Iso', 'ISO'],
                     ['Squeeze', '挤压'],
@@ -491,11 +499,11 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
             </div>
 
             <div class="flex flex-col gap-1.5">
-              <span class="text-[12px] text-text-secondary">底池类型 (Preflop / Limp / SRP / Iso / 3-Bet / 4-Bet / 5-Bet / Squeeze)</span>
+              <span class="text-[12px] text-text-secondary">底池类型 (RFI / Limp / SRP / Iso / 3-Bet / 4-Bet / 5-Bet / Squeeze)</span>
               <div class="flex flex-wrap gap-1.5">
                 {(
                   [
-                    ['RFI', 'Preflop'],
+                    ['RFI', 'RFI'],
                     ['Limp', 'Limp'],
                     ['SRP', 'SRP'],
                     ['Iso', 'Iso'],
@@ -601,7 +609,6 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
                 villainPositions: [],
                 effStackBuckets: [],
                 aggression: [],
-                potTypes: [],
               })),
             )}
           </div>

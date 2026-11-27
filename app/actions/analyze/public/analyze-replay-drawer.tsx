@@ -11,6 +11,7 @@ import {
   getTagColorInfo,
   gradeLabel,
   parseCardPairs,
+  parseHandGrading,
   parseHandReplay,
   toGradeBadgeKind,
   type HandHistoryRow,
@@ -19,8 +20,12 @@ import {
 export interface HandReplayDrawerProps {
   hand: HandHistoryRow | null
   savingNote: boolean
+  solvingCfr?: boolean
+  cfrProgressPct?: number
+  onRunBrowserCfr?: (hand: HandHistoryRow) => void
+  onCancelBrowserCfr?: () => void
   onClose: () => void
-  onSaveNoteTag: (handId: string, patch: { note?: string; tag?: string; tagColor?: string }) => Promise<void>
+  onSaveNoteTag: (handId: string, patch: { note?: string; tag?: string; tagColor?: string }) => Promise<boolean | void>
 }
 
 const STREET_LABELS: Record<string, string> = {
@@ -82,7 +87,16 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
   })
 
   return () => {
-    const { hand, savingNote, onClose, onSaveNoteTag } = handle.props
+    const {
+      hand,
+      savingNote,
+      solvingCfr = false,
+      cfrProgressPct = 0,
+      onRunBrowserCfr,
+      onCancelBrowserCfr,
+      onClose,
+      onSaveNoteTag,
+    } = handle.props
     if (hand && hand.id !== lastHandId) {
       lastHandId = hand.id
       stepIndex = 0
@@ -186,16 +200,27 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
                 </div>
               </div>
 
-              {/* Villain Top Seat */}
+              {/* Villain / Opponents Top Seat */}
               <div class="rw-felt-seat top-2 left-1/2 -translate-x-1/2">
-                <div class="font-semibold">Villain ({replay.villainPos})</div>
                 {shownCards.size > 0 ? (
-                  <div class="mt-1 flex justify-center gap-1">
-                    {[...shownCards.values()][0]!.map(([rk, st], i) => (
-                      <CardMini key={i} rank={rk} suit={st} />
+                  <div class="flex flex-wrap items-center justify-center gap-2">
+                    {[...shownCards.entries()].map(([playerName, pairs]) => (
+                      <div key={playerName} class="flex flex-col items-center gap-1">
+                        <div class="text-[11px] font-semibold">
+                          {playerName}
+                          {shownCards.size === 1 && replay.villainPos ? ` (${replay.villainPos})` : ''}
+                        </div>
+                        <div class="flex justify-center gap-1">
+                          {pairs.map(([rk, st], i) => (
+                            <CardMini key={i} rank={rk} suit={st} />
+                          ))}
+                        </div>
+                      </div>
                     ))}
                   </div>
-                ) : null}
+                ) : (
+                  <div class="font-semibold">Villain ({replay.villainPos})</div>
+                )}
               </div>
 
               {/* Hero Bottom Seat */}
@@ -309,38 +334,85 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
             </div>
 
             {/* EV & GTO Score Details */}
-            <div class="grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4 tabular-nums">
-              <div class="rw-kpi-box">
-                <div class="rw-kpi-label">GTO 评分</div>
-                <div class="mt-1 flex items-center gap-1.5 font-semibold text-primary-main">
-                  <GradeBadgeIcon grade={toGradeBadgeKind(hand.gtoResult)} />
-                  <span>{hand.gtoScore.toFixed(1)}%</span>
+            {(() => {
+              const grading = parseHandGrading(hand.replayJson)
+              const canBrowserCfr = Boolean(onRunBrowserCfr && hand.board.length >= 6)
+              return (
+                <div class="flex flex-col gap-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-white/10 bg-paper-elevation2 px-3 py-2 text-[11px]">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span
+                        data-tst="replay-grading-source"
+                        class={`rounded-xs border px-1.5 py-0.5 font-semibold ${
+                          grading?.source === 'browser-cfr'
+                            ? 'border-primary-main/40 bg-primary-main/15 text-primary-main'
+                            : 'border-white/15 bg-paper-elevation4 text-text-secondary'
+                        }`}
+                      >
+                        {grading?.label ?? (hand.status === 'solved' ? '启发式参考库（近似）' : '未解算')}
+                      </span>
+                      <span class="text-text-secondary">
+                        {grading?.provenance ?? '未记录评分来源；可点击右侧按钮在浏览器 Web Worker 中运行真实 CFR 求解。'}
+                      </span>
+                    </div>
+                    {canBrowserCfr ? (
+                      solvingCfr ? (
+                        <button
+                          type="button"
+                          class="rw-btn rw-btn-sm rw-btn-outline"
+                          data-tst="replay-cancel-cfr-btn"
+                          mix={on('click', () => onCancelBrowserCfr?.())}
+                        >
+                          浏览器 CFR 计算中 {cfrProgressPct}% · 取消
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          class="rw-btn rw-btn-sm rw-btn-primary"
+                          data-tst="replay-run-cfr-btn"
+                          mix={on('click', () => onRunBrowserCfr?.(hand))}
+                        >
+                          {grading?.source === 'browser-cfr' ? '重新运行浏览器 CFR' : '浏览器 CFR 实算本手'}
+                        </button>
+                      )
+                    ) : null}
+                  </div>
+
+                  <div class="grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4 tabular-nums">
+                    <div class="rw-kpi-box">
+                      <div class="rw-kpi-label">GTO 评分</div>
+                      <div class="mt-1 flex items-center gap-1.5 font-semibold text-primary-main">
+                        <GradeBadgeIcon grade={toGradeBadgeKind(hand.gtoResult)} />
+                        <span>{hand.gtoScore.toFixed(1)}%</span>
+                      </div>
+                      <div class="text-[10px] text-text-secondary">{gradeLabel(hand.gtoResult)}</div>
+                    </div>
+                    <div class="rw-kpi-box">
+                      <div class="rw-kpi-label">EV 损失</div>
+                      <div class="mt-1 text-[15px] font-semibold text-error-main">{hand.evLossBb.toFixed(2)} bb</div>
+                      <div class="text-[10px] text-text-secondary">占底池 {hand.evLossPct.toFixed(1)}%</div>
+                    </div>
+                    <div class="rw-kpi-box">
+                      <div class="rw-kpi-label">实际盈亏</div>
+                      <div
+                        class="mt-1 text-[15px] font-semibold"
+                        style={{
+                          color: hand.winLossBb < 0 ? 'var(--app-clr-mistake)' : 'var(--app-clr-best_move)',
+                        }}
+                      >
+                        {hand.winLossBb > 0 ? `+${hand.winLossBb.toFixed(2)}` : hand.winLossBb.toFixed(2)} bb
+                      </div>
+                      <div class="text-[10px] text-text-secondary">All-in EV {hand.allInEvBb.toFixed(2)} bb</div>
+                    </div>
+                    <div class="rw-kpi-box">
+                      <div class="rw-kpi-label">频率差异</div>
+                      <div class="mt-1 text-[15px] font-semibold">{hand.freqDiffPct.toFixed(1)}%</div>
+                      <div class="text-[10px] text-text-secondary">底池 {hand.potBb.toFixed(1)} bb</div>
+                    </div>
+                  </div>
                 </div>
-                <div class="text-[10px] text-text-secondary">{gradeLabel(hand.gtoResult)}</div>
-              </div>
-              <div class="rw-kpi-box">
-                <div class="rw-kpi-label">EV 损失</div>
-                <div class="mt-1 text-[15px] font-semibold text-error-main">{hand.evLossBb.toFixed(2)} bb</div>
-                <div class="text-[10px] text-text-secondary">占底池 {hand.evLossPct.toFixed(1)}%</div>
-              </div>
-              <div class="rw-kpi-box">
-                <div class="rw-kpi-label">实际盈亏</div>
-                <div
-                  class="mt-1 text-[15px] font-semibold"
-                  style={{
-                    color: hand.winLossBb < 0 ? 'var(--app-clr-mistake)' : 'var(--app-clr-best_move)',
-                  }}
-                >
-                  {hand.winLossBb > 0 ? `+${hand.winLossBb.toFixed(2)}` : hand.winLossBb.toFixed(2)} bb
-                </div>
-                <div class="text-[10px] text-text-secondary">All-in EV {hand.allInEvBb.toFixed(2)} bb</div>
-              </div>
-              <div class="rw-kpi-box">
-                <div class="rw-kpi-label">频率差异</div>
-                <div class="mt-1 text-[15px] font-semibold">{hand.freqDiffPct.toFixed(1)}%</div>
-                <div class="text-[10px] text-text-secondary">底池 {hand.potBb.toFixed(1)} bb</div>
-              </div>
-            </div>
+              )
+            })()}
 
             {/* Full Recorded Action Timeline */}
             <div class="flex shrink-0 flex-col gap-1.5 rounded-lg border border-white/10 bg-paper-elevation1 p-3">

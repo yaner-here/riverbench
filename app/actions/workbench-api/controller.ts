@@ -73,8 +73,12 @@ const HAND_FILTER_NUMBER_FIELDS = [
   'effStackMax',
   'evLossMin',
   'evLossMax',
+  'evLossPctMin',
+  'evLossPctMax',
   'gtoScoreMin',
   'gtoScoreMax',
+  'freqDiffMin',
+  'freqDiffMax',
   'winLossMin',
   'winLossMax',
   'potMin',
@@ -98,6 +102,12 @@ function parseHandHistoryFilter(raw: Record<string, any>): HandHistoryFilter {
       throw new Error('筛选字段 playersCounts 必须为数字数组。')
     }
     out.playersCounts = raw.playersCounts
+  }
+  if (raw.effStackBuckets !== undefined) {
+    if (!Array.isArray(raw.effStackBuckets) || !raw.effStackBuckets.every((x: unknown) => typeof x === 'number' && Number.isFinite(x) && x >= 1)) {
+      throw new Error('筛选字段 effStackBuckets 必须为正整数数组。')
+    }
+    out.effStackBuckets = raw.effStackBuckets
   }
   for (const key of HAND_FILTER_NUMBER_FIELDS) {
     if (raw[key] !== undefined && raw[key] !== null) {
@@ -127,7 +137,7 @@ function parseHandHistoryFilter(raw: Record<string, any>): HandHistoryFilter {
     if (typeof raw.limit !== 'number' || !Number.isFinite(raw.limit)) {
       throw new Error('limit 必须为数字。')
     }
-    out.limit = parseClampedInt(raw.limit, 100, 1, 500)
+    out.limit = parseClampedInt(raw.limit, 100, 1, 5000)
   }
   if (raw.offset !== undefined) {
     if (typeof raw.offset !== 'number' || !Number.isFinite(raw.offset)) {
@@ -892,6 +902,9 @@ export default createController(routes.workbenchApi, {
           const rawField = fd.get('text')
           sourceOverride = fd.get('source') ? String(fd.get('source')) : undefined
           if (files.length > 0) {
+            if (files.some((f) => f.name.toLowerCase().endsWith('.xml'))) {
+              return json({ error: '暂不支持 .xml 格式牌谱文件，请导出为 .txt 文本牌谱后上传。' }, 400)
+            }
             filename = files.map((f) => f.name).join(', ').slice(0, 120)
             const parts = await Promise.all(files.map((f) => f.text()))
             text = parts.join('\n\n')
@@ -909,25 +922,73 @@ export default createController(routes.workbenchApi, {
         if (!text.trim()) {
           return json({ error: '请提供或拖入有效的手牌历史文本。' }, 400)
         }
+        if (/^\s*<\?xml\b|^\s*<session\b/i.test(text)) {
+          return json({ error: '暂不支持 XML 格式牌谱，请使用 PokerStars / GGPoker / WPT / RiverBench 文本格式。' }, 400)
+        }
 
         const imported = importMultiFormatHands(text, storage.gto, { sourceOverride })
         if (imported.hands.length === 0) {
           return json({ error: '未能解析出可回放手牌。', warnings: imported.warnings }, 400)
         }
 
+        // Cross-batch deduplication by (site, externalHandId) per user
+        const existingKeys = storage.analysis.findExistingExternalHandKeys(
+          actor.user.id,
+          imported.hands
+            .filter((h) => Boolean(h.externalHandId))
+            .map((h) => ({ site: h.site, externalHandId: h.externalHandId! })),
+        )
+        const batchSeen = new Set<string>()
+        const uniqueHands = imported.hands.filter((h) => {
+          if (!h.externalHandId) return true
+          const key = `${h.site}::${h.externalHandId}`
+          if (existingKeys.has(key) || batchSeen.has(key)) return false
+          batchSeen.add(key)
+          return true
+        })
+        const duplicateCount = imported.hands.length - uniqueHands.length
+        const warnings = [...imported.warnings]
+        if (duplicateCount > 0) {
+          warnings.push(`已跳过 ${duplicateCount} 手已导入的重复手牌。`)
+        }
+        if (uniqueHands.length === 0) {
+          return json({ error: `所选 ${duplicateCount} 手牌均已导入分析库，无需重复上传。`, warnings, duplicateCount }, 409)
+        }
+
+        // Monthly quota enforcement before persisting
+        const quota = storage.analysis.getQuotaUsage(actor.user.id)
+        if (quota.usedHands + uniqueHands.length > quota.limitHands) {
+          const remaining = Math.max(0, quota.limitHands - quota.usedHands)
+          return json(
+            {
+              error: `本月分析配额不足：剩余 ${remaining} 手，本次需导入 ${uniqueHands.length} 手（月度上限 ${quota.limitHands} 手）。`,
+              quota,
+            },
+            403,
+          )
+        }
+
+        const solvedUnique = uniqueHands.filter((h) => h.status === 'solved')
+        const gradedCount = solvedUnique.length
+        const avgGtoScore = gradedCount
+          ? Number((solvedUnique.reduce((s, h) => s + h.gtoScore, 0) / gradedCount).toFixed(1))
+          : 0
+        const netWonBb = Number(uniqueHands.reduce((s, h) => s + h.winLossBb, 0).toFixed(2))
+        const allInEvBb = Number(uniqueHands.reduce((s, h) => s + h.allInEvBb, 0).toFixed(2))
+
         const batch = storage.analysis.createBatch(actor.user.id, {
           source: imported.summary.source,
           filename,
-          handCount: imported.summary.handCount,
-          gradedCount: imported.summary.gradedCount,
-          avgGtoScore: imported.summary.avgGtoScore,
-          netWonBb: imported.summary.netWonBb,
-          allInEvBb: imported.summary.allInEvBb,
+          handCount: uniqueHands.length,
+          gradedCount,
+          avgGtoScore,
+          netWonBb,
+          allInEvBb,
           status: 'completed',
         })
 
-        const hands = storage.analysis.insertHands(actor.user.id, batch.id, imported.hands)
-        return json({ batch, hands, warnings: imported.warnings }, 201)
+        const hands = storage.analysis.insertHands(actor.user.id, batch.id, uniqueHands)
+        return json({ batch, hands, warnings, duplicateCount }, 201)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '导入手牌失败。' }, 400)
       }
@@ -974,6 +1035,15 @@ export default createController(routes.workbenchApi, {
       }
     },
 
+    hhHandGet(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const storage = context.get(StorageKey)
+      const id = (context.params as { id: string }).id
+      const hand = storage.analysis.getHand(actor.user.id, id)
+      return hand ? json(hand) : json({ error: '未找到手牌。' }, 404)
+    },
+
     async hhHandsNote(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
@@ -996,6 +1066,46 @@ export default createController(routes.workbenchApi, {
         return updated ? json(updated) : json({ error: '未找到手牌。' }, 404)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '更新手牌笔记失败。' }, 400)
+      }
+    },
+
+    async hhHandsGrade(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const storage = context.get(StorageKey)
+        const b = await readJsonBody(context.request)
+        if (typeof b.id !== 'string' || !b.id.trim()) {
+          return json({ error: '缺少有效的手牌 id。' }, 400)
+        }
+        for (const numKey of ['gtoScore', 'evLossBb', 'evLossPct', 'freqDiffPct'] as const) {
+          if (typeof b[numKey] !== 'number' || !Number.isFinite(b[numKey])) {
+            return json({ error: `${numKey} 必须为有效数字。` }, 400)
+          }
+        }
+        const validResults = new Set(['best', 'correct', 'inaccuracy', 'mistake', 'blunder', 'unsolved'])
+        const validStatuses = new Set(['solved', 'unsupported_depth', 'unsolved', 'no_gto'])
+        if (typeof b.gtoResult !== 'string' || !validResults.has(b.gtoResult)) {
+          return json({ error: '无效的 gtoResult。' }, 400)
+        }
+        if (typeof b.status !== 'string' || !validStatuses.has(b.status)) {
+          return json({ error: '无效的 status。' }, 400)
+        }
+        if (b.grading !== undefined && (!b.grading || typeof b.grading !== 'object' || Array.isArray(b.grading))) {
+          return json({ error: 'grading 必须为对象。' }, 400)
+        }
+        const updated = storage.analysis.updateHandGrade(actor.user.id, b.id, {
+          gtoScore: Math.max(0, Math.min(100, Number(b.gtoScore.toFixed(1)))),
+          evLossBb: Math.max(0, Number(b.evLossBb.toFixed(2))),
+          evLossPct: Math.max(0, Math.min(100, Number(b.evLossPct.toFixed(1)))),
+          freqDiffPct: Math.max(0, Math.min(100, Number(b.freqDiffPct.toFixed(1)))),
+          gtoResult: b.gtoResult as any,
+          status: b.status as any,
+          grading: b.grading as Record<string, unknown> | undefined,
+        })
+        return updated ? json(updated) : json({ error: '未找到手牌。' }, 404)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '保存浏览器 CFR 评分失败。' }, 400)
       }
     },
 
@@ -1039,6 +1149,13 @@ export default createController(routes.workbenchApi, {
         if (body.players !== undefined && (typeof body.players !== 'number' || !Number.isFinite(body.players))) {
           return json({ error: 'players 必须为有效数字。' }, 400)
         }
+        let filter: HandHistoryFilter | undefined
+        if (body.filter !== undefined) {
+          if (!body.filter || typeof body.filter !== 'object' || Array.isArray(body.filter)) {
+            return json({ error: 'filter 必须为对象。' }, 400)
+          }
+          filter = parseHandHistoryFilter(body.filter as Record<string, any>)
+        }
         return json({
           metrics: storage.analysis.getGtoReports(actor.user.id, {
             variant: body.variant,
@@ -1046,6 +1163,7 @@ export default createController(routes.workbenchApi, {
             players: body.players,
             street: body.street,
             diff: body.diff,
+            filter,
           }),
         })
       } catch (err) {

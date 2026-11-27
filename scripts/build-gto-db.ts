@@ -349,11 +349,14 @@ export interface PreflopNodeSpec {
   openThreshold: number
   facingBet?: boolean
   facingAllin?: boolean
+  canCheck?: boolean
   canLimp?: boolean
+  canColdCall?: boolean
+  canAllin?: boolean
   limpFreqScale?: number
   raiseLabel?: string
   raiseCode?: string
-  raiseSizeBb?: number
+  raiseSizeBb?: number | null
   callWidth?: number
   threeBetPolar?: boolean
   historyTrail?: GtoSpotPayload['historyTrail']
@@ -373,6 +376,7 @@ export function buildPreflopSpotPayload(
   const isStraddle = gametype.includes('Straddle')
   const isHu = gametype.includes('Hu')
   const isSpins = gametype.includes('Spins')
+  const isPlo = gametype.startsWith('PLO')
 
   let adjOpenThr = spec.openThreshold
   if (isAnte) adjOpenThr -= 0.025
@@ -382,6 +386,13 @@ export function buildPreflopSpotPayload(
   if (isSpins && !spec.facingBet) adjOpenThr -= 0.03
   adjOpenThr = Math.max(0.18, Math.min(0.84, adjOpenThr))
 
+  const allowAllin = spec.canAllin ?? !isPlo
+  const allowColdCall = spec.canColdCall ?? true
+  const hasRaise = spec.raiseSizeBb !== null && (spec.raiseSizeBb === undefined || spec.raiseSizeBb < stackBb - 1e-6)
+  const passiveOpen: GtoSpotAction = spec.canCheck
+    ? { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 }
+    : { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 }
+
   const actions: GtoSpotAction[] = spec.facingAllin
     ? [
         { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
@@ -390,43 +401,46 @@ export function buildPreflopSpotPayload(
     : spec.facingBet
       ? [
           { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
-          { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 },
-          {
-            code: spec.raiseCode ?? 'R7.5',
-            label: spec.raiseLabel ?? 'Raise 7.5',
-            sizeBb: spec.raiseSizeBb ?? 7.5,
-            kind: 'raise',
-            totalFreq: 0,
-            combosCount: 0,
-          },
-          { code: 'RAI', label: `Allin ${stackBb}`, sizeBb: stackBb, kind: 'allin', totalFreq: 0, combosCount: 0 },
+          ...(allowColdCall
+            ? [{ code: 'C', label: 'Call', sizeBb: null, kind: 'call' as const, totalFreq: 0, combosCount: 0 }]
+            : []),
+          ...(hasRaise
+            ? [
+                {
+                  code: spec.raiseCode ?? 'R7.5',
+                  label: spec.raiseLabel ?? 'Raise 7.5',
+                  sizeBb: spec.raiseSizeBb ?? 7.5,
+                  kind: 'raise' as const,
+                  totalFreq: 0,
+                  combosCount: 0,
+                },
+              ]
+            : []),
+          ...(allowAllin
+            ? [{ code: 'RAI', label: `Allin ${stackBb}`, sizeBb: stackBb, kind: 'allin' as const, totalFreq: 0, combosCount: 0 }]
+            : []),
         ]
-      : spec.canLimp
-        ? [
-            { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
-            { code: 'C', label: 'Limp 1', sizeBb: 1, kind: 'call', totalFreq: 0, combosCount: 0 },
-            {
-              code: spec.raiseCode ?? 'R3',
-              label: spec.raiseLabel ?? 'Raise 3',
-              sizeBb: spec.raiseSizeBb ?? 3,
-              kind: 'raise',
-              totalFreq: 0,
-              combosCount: 0,
-            },
-            { code: 'RAI', label: `Allin ${stackBb}`, sizeBb: stackBb, kind: 'allin', totalFreq: 0, combosCount: 0 },
-          ]
-        : [
-            { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
-            {
-              code: spec.raiseCode ?? 'R2.5',
-              label: spec.raiseLabel ?? 'Raise 2.5',
-              sizeBb: spec.raiseSizeBb ?? 2.5,
-              kind: 'raise',
-              totalFreq: 0,
-              combosCount: 0,
-            },
-            { code: 'RAI', label: `Allin ${stackBb}`, sizeBb: stackBb, kind: 'allin', totalFreq: 0, combosCount: 0 },
-          ]
+      : [
+          passiveOpen,
+          ...(spec.canLimp && !spec.canCheck
+            ? [{ code: 'C', label: 'Limp 1', sizeBb: 1, kind: 'call' as const, totalFreq: 0, combosCount: 0 }]
+            : []),
+          ...(hasRaise
+            ? [
+                {
+                  code: spec.raiseCode ?? (spec.canLimp ? 'R3' : 'R2.5'),
+                  label: spec.raiseLabel ?? (spec.canLimp ? 'Raise 3' : 'Raise 2.5'),
+                  sizeBb: spec.raiseSizeBb ?? (spec.canLimp ? 3 : 2.5),
+                  kind: 'raise' as const,
+                  totalFreq: 0,
+                  combosCount: 0,
+                },
+              ]
+            : []),
+          ...(allowAllin
+            ? [{ code: 'RAI', label: `Allin ${stackBb}`, sizeBb: stackBb, kind: 'allin' as const, totalFreq: 0, combosCount: 0 }]
+            : []),
+        ]
 
   const actionCodes = actions.map((a) => a.code)
   const matrix: Record<string, GtoHandClassCell> = {}
@@ -463,32 +477,34 @@ export function buildPreflopSpotPayload(
       actionEvs.F = 0
       actionEvs.C = r2((str - thr) * (spec.potBb * 0.72) + (cls.isPocket ? 0.4 : 0))
     } else if (!spec.facingBet) {
-      const openCode = spec.raiseCode ?? 'R2.5'
+      const passiveCode = spec.canCheck ? 'X' : 'F'
+      const openCode = spec.raiseCode ?? (spec.canLimp ? 'R3' : 'R2.5')
       const openP = fastSigmoid((str + jitter - adjOpenThr) * 26)
-      const allinP =
-        stackBb <= 22 && str > 0.64 && str < 0.78
+      const rawAllinP =
+        allowAllin && stackBb <= 22 && str > 0.64 && str < 0.78
           ? Math.min(0.38, openP * 0.45)
-          : str > 0.94 && stackBb <= 20
+          : allowAllin && str > 0.94 && stackBb <= 20
             ? 0.28
             : 0
-      let rP = Math.max(0, Math.min(1, openP - allinP))
+      const allinP = hasRaise ? rawAllinP : allowAllin ? openP : 0
+      let rP = hasRaise ? Math.max(0, Math.min(1, openP - allinP)) : 0
       let limpP = 0
-      if (spec.canLimp) {
+      if (spec.canLimp && !spec.canCheck) {
         const limpBand = fastSigmoid((str + jitter - (adjOpenThr - 0.11)) * 22)
         limpP = Math.max(0, (limpBand - openP) * (spec.limpFreqScale ?? 0.65) + (str < 0.72 && str > 0.48 ? openP * 0.22 : 0))
         rP = Math.max(0, rP - limpP * 0.35)
       }
-      const fP = Math.max(0, 1 - rP - allinP - limpP)
-      rawProbs.F = fP
-      if (spec.canLimp) rawProbs.C = limpP
-      rawProbs[openCode] = rP
-      rawProbs.RAI = allinP
+      const pPassive = Math.max(0, 1 - rP - allinP - limpP)
+      rawProbs[passiveCode] = pPassive
+      if (spec.canLimp && !spec.canCheck) rawProbs.C = limpP
+      if (hasRaise) rawProbs[openCode] = rP
+      if (allowAllin) rawProbs.RAI = allinP
 
       const baseEv = (str - adjOpenThr) * (spec.potBb + (isStraddle ? 6.0 : 4.2)) + (cls.isSuited ? 0.14 : 0)
-      actionEvs.F = 0
-      if (spec.canLimp) actionEvs.C = r2(baseEv * 0.72 + (cls.isSuited ? 0.08 : -0.05))
-      actionEvs[openCode] = r2(baseEv)
-      actionEvs.RAI = r2(baseEv - (stackBb > 30 ? (stackBb - 30) * 0.06 : 0))
+      actionEvs[passiveCode] = spec.canCheck ? r2(Math.max(-0.2, (str - 0.42) * spec.potBb * 0.55)) : 0
+      if (spec.canLimp && !spec.canCheck) actionEvs.C = r2(baseEv * 0.72 + (cls.isSuited ? 0.08 : -0.05))
+      if (hasRaise) actionEvs[openCode] = r2(baseEv)
+      if (allowAllin) actionEvs.RAI = r2(baseEv - (stackBb > 30 ? (stackBb - 30) * 0.06 : 0))
     } else {
       const rCode = spec.raiseCode ?? 'R7.5'
       const thr = adjOpenThr
@@ -500,22 +516,28 @@ export function buildPreflopSpotPayload(
       const rawRaise = isPolarBluff
         ? fastSigmoid((str - (thr - 0.07)) * 18) * 0.62
         : fastSigmoid((str + jitter - (thr + callW * 0.68)) * 22)
-      const allinP = stackBb <= 35 && str > 0.85 ? Math.min(0.6, rawRaise * 0.62) : stackBb <= 25 && str > 0.76 ? Math.min(0.35, rawRaise * 0.4) : 0
-      const rP = Math.max(0, rawRaise - allinP)
+      const rawAllinP =
+        allowAllin && stackBb <= 35 && str > 0.85
+          ? Math.min(0.6, rawRaise * 0.62)
+          : allowAllin && stackBb <= 25 && str > 0.76
+            ? Math.min(0.35, rawRaise * 0.4)
+            : 0
+      const allinP = hasRaise ? rawAllinP : allowAllin ? rawRaise : 0
+      const rP = hasRaise ? Math.max(0, rawRaise - allinP) : 0
       const continueP = Math.min(1, Math.max(rP + allinP, fastSigmoid((str + jitter - (thr - callW * 0.45)) * 20)))
-      const cP = Math.max(0, continueP - rP - allinP)
+      const cP = allowColdCall ? Math.max(0, continueP - rP - allinP) : 0
       const fP = Math.max(0, 1 - cP - rP - allinP)
 
       rawProbs.F = fP
-      rawProbs.C = cP
-      rawProbs[rCode] = rP
-      rawProbs.RAI = allinP
+      if (allowColdCall) rawProbs.C = cP
+      if (hasRaise) rawProbs[rCode] = rP
+      if (allowAllin) rawProbs.RAI = allinP
 
       const potFactor = spec.potBb * 0.55
       actionEvs.F = 0
-      actionEvs.C = r2((str - thr) * potFactor + (cls.isSuited ? 0.18 : -0.04))
-      actionEvs[rCode] = r2((str - (thr + 0.04)) * (potFactor * 1.45) + (isPolarBluff ? 0.25 : 0))
-      actionEvs.RAI = r2((str - 0.72) * (stackBb * 0.45))
+      if (allowColdCall) actionEvs.C = r2((str - thr) * potFactor + (cls.isSuited ? 0.18 : -0.04))
+      if (hasRaise) actionEvs[rCode] = r2((str - (thr + 0.04)) * (potFactor * 1.45) + (isPolarBluff ? 0.25 : 0))
+      if (allowAllin) actionEvs.RAI = r2((str - 0.72) * (stackBb * 0.45))
     }
 
     const probs = normalizeProbs(rawProbs, actionCodes)
@@ -1026,8 +1048,13 @@ export function buildPostflopSpotPayload(p: PostflopNodeParams): {
   const pot = r1(p.potBb)
   const stack = Math.max(0.5, r1(p.stackBb - pot / 2))
   const betFacing = r1(p.betFacingBb ?? 2)
-  const raiseTarget = r1(Math.min(stack, Math.max(betFacing * 2.2, betFacing * 3)))
+  const isPlo = p.gametype.startsWith('PLO')
+  const maxPloRaise = r1(pot + 2 * betFacing)
+  const raiseCap = isPlo ? Math.min(stack, maxPloRaise) : stack
+  const raiseTarget = r1(Math.min(raiseCap, Math.max(betFacing * 2.2, betFacing * 3)))
   const isOop = p.isOop ?? (p.actorPos === 'BB' || p.actorPos === 'SB')
+  const largeBetFrac = isPlo ? 1.0 : 1.25
+  const largeBetCode = isPlo ? 'B100' : 'B125'
 
   const actions: GtoSpotAction[] = p.isFacingBet
     ? [
@@ -1046,7 +1073,7 @@ export function buildPostflopSpotPayload(p: PostflopNodeParams): {
         { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 },
         { code: 'B33', label: `Bet ${r1(Math.min(stack, pot * 0.33)).toFixed(1)}`, sizeBb: r1(Math.min(stack, pot * 0.33)), kind: 'bet', totalFreq: 0, combosCount: 0 },
         { code: 'B75', label: `Bet ${r1(Math.min(stack, pot * 0.75)).toFixed(1)}`, sizeBb: r1(Math.min(stack, pot * 0.75)), kind: 'bet', totalFreq: 0, combosCount: 0 },
-        { code: 'B125', label: `Bet ${r1(Math.min(stack, pot * 1.25)).toFixed(1)}`, sizeBb: r1(Math.min(stack, pot * 1.25)), kind: 'bet', totalFreq: 0, combosCount: 0 },
+        { code: largeBetCode, label: `Bet ${r1(Math.min(stack, pot * largeBetFrac)).toFixed(1)}`, sizeBb: r1(Math.min(stack, pot * largeBetFrac)), kind: 'bet', totalFreq: 0, combosCount: 0 },
       ]
 
   const actionCodes = actions.map((a) => a.code)
@@ -1448,88 +1475,371 @@ export const GAME_MODES_CATALOG: Array<Omit<typeof gtoGameModes.$inferInsert, 'n
   { id: 'PLO5Cash6m500zSimpleAI', variant: 'plo5', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'SingleSize', stakes: 'NL500', openSize: 'GTO', cashDrop: 'none', name: 'PLO5 • 6Max • 500z SimpleAI', isDefault: 0 },
 ]
 
-function buildPreflopSpecsForMode(mode: (typeof GAME_MODES_CATALOG)[number], compactPreview: boolean): PreflopNodeSpec[] {
-  const openR = mode.openSize === '2.1x' ? 'R2.1' : mode.openSize === '2.25x' ? 'R2.25' : mode.openSize === '2x' ? 'R2' : 'R2.5'
-  const openSz = Number(openR.slice(1)) || 2.5
-  const potBase = mode.gameType === 'straddle_ante' ? 4.0 : mode.gameType === 'ante' || mode.format === 'Mtt' ? 2.5 : 1.5
+const CLOCKWISE_SEATS_BY_PLAYERS: Record<number, readonly string[]> = {
+  2: ['BTN', 'BB'],
+  3: ['BTN', 'SB', 'BB'],
+  4: ['CO', 'BTN', 'SB', 'BB'],
+  6: ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'],
+  8: ['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'],
+  9: ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'],
+}
 
+const AUDITED_PREFLOP_RAISE_SIZES_BB = [
+  2, 2.1, 2.25, 2.5, 3, 3.5, 4, 6.5, 7, 7.5, 9, 9.5, 10, 10.5, 11, 14, 19, 21, 22, 24, 36,
+] as const
+
+const AUDITED_PREFLOP_RAISE_SET = new Set<number>(AUDITED_PREFLOP_RAISE_SIZES_BB)
+
+const BASE_6M_PREFLOP_LINES = [
+  '',
+  'F',
+  'F-F',
+  'F-F-F',
+  'F-F-F-F',
+  'R2.5',
+  'R2.5-F',
+  'R2.5-F-F',
+  'R2.5-F-F-F-F',
+  'R2.5-F-F-F-F-R9',
+  'F-R2.5',
+  'F-R2.5-F',
+  'F-R2.5-F-F-F',
+  'F-F-R2.5',
+  'F-F-R2.5-F',
+  'F-F-R2.5-F-F',
+  'F-F-R2.5-F-F-R7',
+  'F-F-R2.5-R7.5-F',
+  'F-F-R2.5-R7.5-F-F',
+  'F-F-R2.5-R7.5-F-F-R19',
+  'F-F-R2.5-R7.5-F-F-R19-RAI',
+  'F-F-R2.5-C-F',
+  'F-F-F-R2.5',
+  'F-F-F-R2.5-F',
+  'F-F-F-R2.5-R10-F',
+  'F-F-F-R2.5-F-R11',
+  'F-F-F-R2.5-F-R11-R24',
+  'F-F-F-R2.5-F-R11-R24-RAI',
+  'F-F-F-F-R3',
+  'F-F-F-F-C',
+  'F-F-F-F-C-R3.5',
+] as const
+
+function candidatePreflopLinesForMode(mode: (typeof GAME_MODES_CATALOG)[number]): string[] {
+  const id = mode.id
+  if (mode.players === 2) return ['', 'C', 'R2']
+  if (mode.players === 3) return ['', 'R2', 'R2-F']
   if (mode.players === 4) {
-    const specs4m: PreflopNodeSpec[] = [
-      { preflopActions: '', historySpot: 0, actorPos: 'CO', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.49 },
-      { preflopActions: 'F', historySpot: 1, actorPos: 'BTN', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.36 },
-      { preflopActions: 'F-F', historySpot: 2, actorPos: 'SB', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.38, canLimp: true, limpFreqScale: 0.55, raiseCode: 'R3', raiseLabel: 'Raise 3', raiseSizeBb: 3 },
-      { preflopActions: 'R2.5', historySpot: 1, actorPos: 'BTN', villainPos: 'CO', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.55, facingBet: true, callWidth: 0.14, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
-      { preflopActions: 'R2.5-F', historySpot: 2, actorPos: 'SB', villainPos: 'CO', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.57, facingBet: true, callWidth: 0.08, threeBetPolar: true, raiseCode: 'R9.5', raiseLabel: 'Raise 9.5', raiseSizeBb: 9.5 },
-      { preflopActions: 'R2.5-F-F', historySpot: 3, actorPos: 'BB', villainPos: 'CO', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.46, facingBet: true, callWidth: 0.22, threeBetPolar: true, raiseCode: 'R10.5', raiseLabel: 'Raise 10.5', raiseSizeBb: 10.5 },
-      { preflopActions: 'F-R2.5', historySpot: 2, actorPos: 'SB', villainPos: 'BTN', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.52, facingBet: true, callWidth: 0.09, threeBetPolar: true, raiseCode: 'R10', raiseLabel: 'Raise 10', raiseSizeBb: 10 },
-      { preflopActions: 'F-R2.5-F', historySpot: 3, actorPos: 'BB', villainPos: 'BTN', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.43, facingBet: true, callWidth: 0.25, threeBetPolar: true, raiseCode: 'R11', raiseLabel: 'Raise 11', raiseSizeBb: 11 },
-      { preflopActions: 'F-F-R3', historySpot: 3, actorPos: 'BB', villainPos: 'SB', potType: 'SRP', potBb: r1(potBase + 3), openThreshold: 0.41, facingBet: true, callWidth: 0.26, threeBetPolar: true, raiseCode: 'R9', raiseLabel: 'Raise 9', raiseSizeBb: 9 },
-      { preflopActions: 'R2.5-R7.5-F-F', historySpot: 4, actorPos: 'CO', villainPos: 'BTN', potType: '4-Bet', potBb: 11.5, openThreshold: 0.61, facingBet: true, callWidth: 0.12, raiseCode: 'R19', raiseLabel: 'Raise 19', raiseSizeBb: 19 },
-      { preflopActions: 'F-R2.5-F-R11', historySpot: 4, actorPos: 'BTN', villainPos: 'BB', potType: '4-Bet', potBb: 14.5, openThreshold: 0.57, facingBet: true, callWidth: 0.18, raiseCode: 'R24', raiseLabel: 'Raise 24', raiseSizeBb: 24 },
-      { preflopActions: 'F-F-C', historySpot: 3, actorPos: 'BB', villainPos: 'SB', potType: 'Limp', potBb: 2.0, openThreshold: 0.50, facingBet: false, raiseCode: 'R3.5', raiseLabel: 'Iso 3.5', raiseSizeBb: 3.5 },
+    return [
+      '',
+      'F',
+      'F-F',
+      'R2.5',
+      'R2.5-F',
+      'R2.5-F-F',
+      'F-R2.5',
+      'F-R2.5-F',
+      'F-F-R3',
+      'R2.5-R7.5-F-F',
+      'F-R2.5-F-R11',
+      'F-F-C',
     ]
-    return compactPreview ? specs4m.slice(0, 8) : specs4m
   }
-
-  const coreSpecs: PreflopNodeSpec[] = [
-    { preflopActions: '', historySpot: 0, actorPos: 'UTG', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.61 },
-    { preflopActions: 'F', historySpot: 1, actorPos: 'HJ', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.56 },
-    { preflopActions: 'F-F', historySpot: 2, actorPos: 'CO', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.49 },
-    { preflopActions: 'F-F-F', historySpot: 3, actorPos: 'BTN', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.36 },
-    { preflopActions: 'F-F-F-F', historySpot: 4, actorPos: 'SB', villainPos: 'BB', potType: 'RFI', potBb: potBase, openThreshold: 0.38, canLimp: true, limpFreqScale: 0.55, raiseCode: 'R3', raiseLabel: 'Raise 3', raiseSizeBb: 3 },
-
-    { preflopActions: 'R2.5', historySpot: 1, actorPos: 'HJ', villainPos: 'UTG', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.63, facingBet: true, callWidth: 0.12, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
-    { preflopActions: 'R2.5-F-F-F-F', historySpot: 5, actorPos: 'BB', villainPos: 'UTG', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.51, facingBet: true, callWidth: 0.21, threeBetPolar: true, raiseCode: 'R9', raiseLabel: 'Raise 9', raiseSizeBb: 9 },
-    { preflopActions: 'F-R2.5-F-F-F', historySpot: 5, actorPos: 'BB', villainPos: 'HJ', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.49, facingBet: true, callWidth: 0.22, threeBetPolar: true, raiseCode: 'R10', raiseLabel: 'Raise 10', raiseSizeBb: 10 },
-    { preflopActions: 'F-F-R2.5', historySpot: 3, actorPos: 'BTN', villainPos: 'CO', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.55, facingBet: true, callWidth: 0.14, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
-    { preflopActions: 'F-F-R2.5-F', historySpot: 4, actorPos: 'SB', villainPos: 'CO', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.57, facingBet: true, callWidth: 0.08, threeBetPolar: true, raiseCode: 'R9.5', raiseLabel: 'Raise 9.5', raiseSizeBb: 9.5 },
-    { preflopActions: 'F-F-R2.5-F-F', historySpot: 5, actorPos: 'BB', villainPos: 'CO', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.46, facingBet: true, callWidth: 0.22, threeBetPolar: true, raiseCode: 'R10.5', raiseLabel: 'Raise 10.5', raiseSizeBb: 10.5 },
-    { preflopActions: 'F-F-F-R2.5', historySpot: 4, actorPos: 'SB', villainPos: 'BTN', potType: '3-Bet', potBb: r1(potBase + 2.5), openThreshold: 0.52, facingBet: true, callWidth: 0.09, threeBetPolar: true, raiseCode: 'R10', raiseLabel: 'Raise 10', raiseSizeBb: 10 },
-    { preflopActions: 'F-F-F-R2.5-F', historySpot: 5, actorPos: 'BB', villainPos: 'BTN', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.43, facingBet: true, callWidth: 0.25, threeBetPolar: true, raiseCode: 'R11', raiseLabel: 'Raise 11', raiseSizeBb: 11 },
-    { preflopActions: 'F-F-F-F-R3', historySpot: 5, actorPos: 'BB', villainPos: 'SB', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.41, facingBet: true, callWidth: 0.26, threeBetPolar: true, raiseCode: 'R9', raiseLabel: 'Raise 9', raiseSizeBb: 9 },
-
-    { preflopActions: 'F-F-R2.5-R7.5-F-F', historySpot: 6, actorPos: 'CO', villainPos: 'BTN', potType: '4-Bet', potBb: 11.5, openThreshold: 0.61, facingBet: true, callWidth: 0.12, raiseCode: 'R19', raiseLabel: 'Raise 19', raiseSizeBb: 19 },
-    { preflopActions: 'F-F-R2.5-F-F-R7', historySpot: 6, actorPos: 'CO', villainPos: 'BB', potType: '3-Bet', potBb: 10.5, openThreshold: 0.59, facingBet: true, callWidth: 0.16, raiseCode: 'R14', raiseLabel: 'Raise 14', raiseSizeBb: 14 },
-    { preflopActions: 'F-F-F-R2.5-F-R11', historySpot: 6, actorPos: 'BTN', villainPos: 'BB', potType: '4-Bet', potBb: 14.5, openThreshold: 0.57, facingBet: true, callWidth: 0.18, raiseCode: 'R24', raiseLabel: 'Raise 24', raiseSizeBb: 24 },
-    { preflopActions: 'F-F-F-R2.5-R10-F', historySpot: 6, actorPos: 'BTN', villainPos: 'SB', potType: '4-Bet', potBb: 14.0, openThreshold: 0.58, facingBet: true, callWidth: 0.17, raiseCode: 'R22', raiseLabel: 'Raise 22', raiseSizeBb: 22 },
-
-    { preflopActions: 'F-F-R2.5-R7.5-F-F-R19', historySpot: 7, actorPos: 'BTN', villainPos: 'CO', potType: '5-Bet', potBb: 30.5, openThreshold: 0.71, facingBet: true, callWidth: 0.11, raiseCode: 'R36', raiseLabel: 'Raise 36', raiseSizeBb: 36 },
-    { preflopActions: 'F-F-R2.5-R7.5-F-F-R19-RAI', historySpot: 8, actorPos: 'CO', villainPos: 'BTN', potType: '5-Bet', potBb: 119, openThreshold: 0.80, facingBet: true, facingAllin: true },
-    { preflopActions: 'F-F-F-R2.5-F-R11-R24', historySpot: 7, actorPos: 'BB', villainPos: 'BTN', potType: '5-Bet', potBb: 37.5, openThreshold: 0.70, facingBet: true, callWidth: 0.10, raiseCode: 'R48', raiseLabel: 'Raise 48', raiseSizeBb: 48 },
-
-    { preflopActions: 'F-F-R2.5-C-F', historySpot: 5, actorPos: 'BB', villainPos: 'CO', potType: 'Squeeze', potBb: 6.5, openThreshold: 0.45, facingBet: true, callWidth: 0.24, threeBetPolar: true, raiseCode: 'R11', raiseLabel: 'Squeeze 11', raiseSizeBb: 11 },
-    { preflopActions: 'F-F-R2.5-R7.5-F', historySpot: 5, actorPos: 'BB', villainPos: 'BTN', potType: '4-Bet', potBb: 11.5, openThreshold: 0.68, facingBet: true, callWidth: 0.08, threeBetPolar: true, raiseCode: 'R21', raiseLabel: 'Cold 4-Bet 21', raiseSizeBb: 21 },
-    { preflopActions: 'F-F-F-F-C', historySpot: 5, actorPos: 'BB', villainPos: 'SB', potType: 'Limp', potBb: 2, openThreshold: 0.50, facingBet: false, raiseCode: 'R3.5', raiseLabel: 'Iso 3.5', raiseSizeBb: 3.5 },
-    { preflopActions: 'F-F-F-F-C-R3.5', historySpot: 6, actorPos: 'SB', villainPos: 'BB', potType: 'Iso', potBb: 5.5, openThreshold: 0.48, facingBet: true, callWidth: 0.28, raiseCode: 'R10', raiseLabel: 'Limp-3Bet 10', raiseSizeBb: 10 },
-  ]
-
-  if (compactPreview) return coreSpecs.slice(0, 12)
-
-  const extraSpecs: PreflopNodeSpec[] = [
-    { preflopActions: 'R2.5-F', historySpot: 2, actorPos: 'CO', villainPos: 'UTG', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.60, facingBet: true, callWidth: 0.13, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
-    { preflopActions: 'R2.5-F-F', historySpot: 3, actorPos: 'BTN', villainPos: 'UTG', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.56, facingBet: true, callWidth: 0.15, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
-    { preflopActions: 'F-R2.5', historySpot: 2, actorPos: 'CO', villainPos: 'HJ', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.58, facingBet: true, callWidth: 0.13, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
-    { preflopActions: 'F-R2.5-F', historySpot: 3, actorPos: 'BTN', villainPos: 'HJ', potType: 'SRP', potBb: r1(potBase + 2.5), openThreshold: 0.55, facingBet: true, callWidth: 0.15, threeBetPolar: true, raiseCode: 'R7.5', raiseLabel: 'Raise 7.5', raiseSizeBb: 7.5 },
-    { preflopActions: 'R2.5-F-F-F-F-R9', historySpot: 6, actorPos: 'UTG', villainPos: 'BB', potType: '4-Bet', potBb: 12.5, openThreshold: 0.65, facingBet: true, callWidth: 0.12, raiseCode: 'R21', raiseLabel: 'Raise 21', raiseSizeBb: 21 },
-    { preflopActions: 'F-F-F-R2.5-F-R11-R24-RAI', historySpot: 8, actorPos: 'BTN', villainPos: 'BB', potType: '5-Bet', potBb: 125, openThreshold: 0.80, facingBet: true, facingAllin: true },
-  ]
-
-  if (openR !== 'R2.5') {
-    extraSpecs.push(
-      { preflopActions: `F-F-F-${openR}-F`, historySpot: 5, actorPos: 'BB', villainPos: 'BTN', potType: 'SRP', potBb: r1(potBase + openSz), openThreshold: 0.41, facingBet: true, callWidth: 0.27, threeBetPolar: true, raiseCode: 'R9.5', raiseLabel: 'Raise 9.5', raiseSizeBb: 9.5 },
-      { preflopActions: `F-F-${openR}-F-F`, historySpot: 5, actorPos: 'BB', villainPos: 'CO', potType: 'SRP', potBb: r1(potBase + openSz), openThreshold: 0.44, facingBet: true, callWidth: 0.24, threeBetPolar: true, raiseCode: 'R9', raiseLabel: 'Raise 9', raiseSizeBb: 9 },
+  if (mode.gameType === 'straddle_ante') {
+    return ['', 'F', 'F-F', 'F-F-R4', 'F-F-R4-F', 'F-F-R4-F-C']
+  }
+  if (mode.players === 8) {
+    const omittedShifted = new Set(['F-F-F-R2.5-F-R11-R24', 'F-F-F-F-C-R3.5'])
+    const shifted = BASE_6M_PREFLOP_LINES.filter((l) => !omittedShifted.has(l)).map((l) =>
+      l === '' ? '' : `F-F-${l}`,
     )
+    return [
+      ...shifted,
+      'F-F-F-R2.5-F-R11-R24',
+      'F-F-F-F-C-R3.5',
+      'F-F-F-F-F-R2.1-F',
+      'F-F-F-F-R2.1-F-F',
+    ]
   }
-
-  if (mode.players <= 3) {
-    extraSpecs.push(
-      { preflopActions: 'R2', historySpot: 1, actorPos: mode.players === 2 ? 'BB' : 'SB', villainPos: 'BTN', potType: 'SRP', potBb: 3.5, openThreshold: 0.39, facingBet: true, callWidth: 0.26, threeBetPolar: true, raiseCode: 'R6.5', raiseLabel: 'Raise 6.5', raiseSizeBb: 6.5 },
-      { preflopActions: 'R2-F', historySpot: 2, actorPos: 'BB', villainPos: 'BTN', potType: 'SRP', potBb: 3.5, openThreshold: 0.37, facingBet: true, callWidth: 0.28, threeBetPolar: true, raiseCode: 'R7', raiseLabel: 'Raise 7', raiseSizeBb: 7 },
-      { preflopActions: 'C', historySpot: 1, actorPos: 'BB', villainPos: 'SB', potType: 'Limp', potBb: 2.0, openThreshold: 0.44, canLimp: false, raiseCode: 'R3', raiseLabel: 'Iso 3', raiseSizeBb: 3 },
+  if (mode.players === 9 || id.includes('9m')) {
+    const omittedShifted = new Set(['F-F-F-R2.5-R10-F', 'F-F-F-R2.5-F-R11'])
+    const shifted = BASE_6M_PREFLOP_LINES.filter((l) => !omittedShifted.has(l)).map((l) =>
+      l === '' ? '' : `F-F-F-${l}`,
     )
+    return [
+      ...shifted,
+      'F-F-F-R2.5-R10-F',
+      'F-F-F-R2.5-F-R11',
+      'F-F-F-F-F-F-R2.25-F',
+      'F-F-F-F-F-R2.25-F-F',
+    ]
+  }
+  return [...BASE_6M_PREFLOP_LINES]
+}
+
+const POS_BASE_OPEN_THRESHOLD: Record<string, number> = {
+  UTG: 0.64,
+  'UTG+1': 0.61,
+  MP: 0.59,
+  LJ: 0.57,
+  HJ: 0.55,
+  CO: 0.49,
+  BTN: 0.36,
+  SB: 0.38,
+  BB: 0.46,
+}
+
+export function simulateLegalPreflopSpec(
+  mode: (typeof GAME_MODES_CATALOG)[number],
+  depthBb: number,
+  line: string,
+): PreflopNodeSpec | null {
+  const seats = CLOCKWISE_SEATS_BY_PLAYERS[mode.players]
+  if (!seats) return null
+  const n = seats.length
+  const isStraddle = mode.gameType === 'straddle_ante'
+  const anteTotalBb = isStraddle ? 0.5 : mode.gameType === 'ante' || mode.gameType === 'pko' ? 1.0 : 0.0
+  const allowLimp = !mode.id.includes('NoLimp')
+  const allowColdCall = mode.treeStyle !== 'Simple'
+  const potLimit = mode.variant === 'plo4' || mode.variant === 'plo5'
+
+  const sbIdx = n === 2 ? 0 : n - 2
+  const bbIdx = n === 2 ? 1 : n - 1
+  const liveCap = seats.map((_, i) => (i === bbIdx ? depthBb - anteTotalBb : depthBb))
+  const street = new Array<number>(n).fill(0)
+  const folded = new Array<boolean>(n).fill(false)
+  const acted = new Array<number | null>(n).fill(null)
+
+  street[sbIdx] = Math.min(liveCap[sbIdx]!, 0.5)
+  street[bbIdx] = Math.min(liveCap[bbIdx]!, 1.0)
+  let currentBet = 1.0
+  let fullRaise = 1.0
+  let first = 0
+  if (isStraddle) {
+    street[0] = Math.min(liveCap[0]!, 2.0)
+    currentBet = 2.0
+    fullRaise = 1.0
+    first = 1
   }
 
-  return [...coreSpecs, ...extraSpecs]
+  const nextPosition = (start: number): { player: number; solvent: number; price: number } | null => {
+    const live = seats.map((_, i) => i).filter((i) => !folded[i])
+    if (live.length <= 1) return null
+    const solvent = live.filter((i) => liveCap[i]! - street[i]! > 1e-6).length
+    const fundedPrice = Math.max(...live.map((i) => street[i]!))
+    const price = solvent < 2 ? fundedPrice : currentBet
+    for (let off = 0; off < n; off++) {
+      const p = (start + off) % n
+      if (folded[p] || liveCap[p]! - street[p]! <= 1e-6) continue
+      if (street[p]! < price - 1e-6 || (solvent >= 2 && acted[p] === null)) {
+        return { player: p, solvent, price }
+      }
+    }
+    return null
+  }
+
+  const tokens = line ? line.split('-') : []
+  let lastAggressorIdx: number = isStraddle ? 0 : bbIdx
+  let raisesCount = 0
+  let limpsCount = 0
+
+  for (const tok of tokens) {
+    const pos = nextPosition(first)
+    if (!pos) return null
+    const { player: actor, solvent, price } = pos
+    const cap = liveCap[actor]!
+    const owed = Math.max(0, price - street[actor]!)
+    const call = Math.min(owed, cap - street[actor]!)
+    const openingPreflop = currentBet <= 1.0 + 1e-6
+    const cold = !openingPreflop && acted[actor] === null && street[actor]! < 1.0 - 1e-6
+
+    if (tok === 'F') {
+      if (owed <= 1e-6) return null
+      folded[actor] = true
+    } else if (tok === 'X') {
+      if (owed > 1e-6) return null
+      acted[actor] = currentBet
+    } else if (tok === 'C') {
+      if (owed <= 1e-6) return null
+      if (!(solvent === 1 || ((!cold || allowColdCall) && (!openingPreflop || allowLimp)))) return null
+      street[actor] = street[actor]! + call
+      acted[actor] = currentBet
+      if (openingPreflop) limpsCount++
+    } else if (tok === 'RAI' || tok.startsWith('R')) {
+      if (solvent < 2 || Math.abs(call - (cap - street[actor]!)) <= 1e-6) return null
+      if (acted[actor] !== null && currentBet - acted[actor]! < fullRaise - 1e-6) return null
+      const potAfterCall = anteTotalBb + call + street.reduce((a, b) => a + b, 0)
+      const allIn = cap
+      const maxTarget = potLimit ? Math.min(allIn, currentBet + potAfterCall) : allIn
+      const minTarget = currentBet + fullRaise
+      let target: number
+      if (tok === 'RAI') {
+        if (Math.abs(maxTarget - allIn) > 1e-6) return null
+        target = allIn
+      } else {
+        target = Number(tok.slice(1))
+        if (!Number.isFinite(target) || !AUDITED_PREFLOP_RAISE_SET.has(target)) return null
+        if (Math.abs(target - allIn) <= 1e-6) return null
+        if (target <= currentBet + 1e-6 || target > maxTarget + 1e-6 || target < minTarget - 1e-6) return null
+      }
+      const inc = target - currentBet
+      if (inc >= fullRaise - 1e-6) fullRaise = inc
+      currentBet = target
+      street[actor] = target
+      acted[actor] = currentBet
+      lastAggressorIdx = actor
+      raisesCount++
+    } else {
+      return null
+    }
+    first = (actor + 1) % n
+  }
+
+  const root = nextPosition(first)
+  if (!root) return null
+  const actor = root.player
+  const actorPos = seats[actor]!
+  const cap = liveCap[actor]!
+  const owed = Math.max(0, root.price - street[actor]!)
+  const call = Math.min(owed, cap - street[actor]!)
+  const potBb = Number((anteTotalBb + street.reduce((a, b) => a + b, 0)).toFixed(2))
+  const canCheck = owed <= 1e-6
+  const openingPreflop = currentBet <= 1.0 + 1e-6
+  const cold = !openingPreflop && acted[actor] === null && street[actor]! < 1.0 - 1e-6
+  const canLimp = !canCheck && openingPreflop && allowLimp
+  const canColdCall = !canCheck && !openingPreflop && (root.solvent === 1 || !cold || allowColdCall)
+  const facingBet = !canCheck && !openingPreflop
+  const facingAllin =
+    !canCheck &&
+    (root.solvent < 2 ||
+      Math.abs(call - (cap - street[actor]!)) <= 1e-6 ||
+      (acted[actor] !== null && currentBet - acted[actor]! < fullRaise - 1e-6))
+
+  const potAfterCall = anteTotalBb + call + street.reduce((a, b) => a + b, 0)
+  const maxTarget = potLimit ? Math.min(cap, currentBet + potAfterCall) : cap
+  const minTarget = currentBet + fullRaise
+  const canRaiseAtAll = !facingAllin && root.solvent >= 2 && call < cap - street[actor]! - 1e-6
+  const canAllin = canRaiseAtAll && Math.abs(maxTarget - cap) <= 1e-6
+
+  const defaultOpenSz =
+    mode.openSize === '2.1x' ? 2.1 : mode.openSize === '2.25x' ? 2.25 : mode.openSize === '2x' ? 2.0 : 2.5
+  let desiredRaise = defaultOpenSz
+  let raisePrefix = 'Raise'
+  if (canCheck) {
+    desiredRaise = potLimit ? 3.0 : n === 2 ? 3.0 : 3.5
+    raisePrefix = 'Iso'
+  } else if (openingPreflop) {
+    desiredRaise = actorPos === 'SB' && n > 2 ? 3.0 : limpsCount > 0 ? (potLimit ? 3.0 : 3.5) : defaultOpenSz
+    if (limpsCount > 0) raisePrefix = 'Iso'
+  } else if (isStraddle && raisesCount === 0) {
+    desiredRaise = 4.0
+  } else if (raisesCount === 1) {
+    const callers = street.filter((s, idx) => !folded[idx] && idx !== lastAggressorIdx && s >= currentBet - 1e-6).length
+    if (callers > 0) {
+      desiredRaise = 11.0
+      raisePrefix = 'Squeeze'
+    } else if (actorPos === 'SB') {
+      desiredRaise = currentBet <= 2.1 ? 7.0 : 10.0
+    } else if (actorPos === 'BB') {
+      desiredRaise = currentBet <= 2.1 ? 7.0 : currentBet >= 3.0 ? 9.0 : 10.5
+    } else {
+      desiredRaise = currentBet <= 2.1 ? 6.5 : 7.5
+    }
+  } else if (raisesCount === 2) {
+    desiredRaise = currentBet <= 7.5 ? 19.0 : 22.0
+  } else {
+    desiredRaise = 36.0
+  }
+
+  let pickedRaise: number | null = null
+  if (canRaiseAtAll) {
+    const legalChoices = AUDITED_PREFLOP_RAISE_SIZES_BB.filter(
+      (sz) => sz > currentBet + 1e-6 && sz >= minTarget - 1e-6 && sz <= maxTarget + 1e-6 && sz < cap - 1e-6,
+    )
+    if (legalChoices.length > 0) {
+      pickedRaise = legalChoices.reduce((best, cur) =>
+        Math.abs(cur - desiredRaise) < Math.abs(best - desiredRaise) ? cur : best,
+      )
+    }
+  }
+
+  const liveIndices = seats.map((_, i) => i).filter((i) => !folded[i])
+  const villainPos =
+    lastAggressorIdx !== actor && !folded[lastAggressorIdx]
+      ? seats[lastAggressorIdx]!
+      : actor !== bbIdx && !folded[bbIdx]
+        ? seats[bbIdx]!
+        : seats[liveIndices.find((i) => i !== actor) ?? sbIdx]!
+
+  const potType =
+    raisesCount === 0
+      ? limpsCount > 0
+        ? 'Limp'
+        : 'RFI'
+      : raisesCount === 1
+        ? street.filter((s, idx) => !folded[idx] && idx !== lastAggressorIdx && s >= currentBet - 1e-6).length > 0
+          ? 'Squeeze'
+          : actorPos === 'BB'
+            ? 'SRP'
+            : '3-Bet'
+        : raisesCount === 2
+          ? '4-Bet'
+          : '5-Bet'
+
+  const baseThr = POS_BASE_OPEN_THRESHOLD[actorPos] ?? 0.5
+  const openThreshold = facingAllin
+    ? 0.8
+    : raisesCount >= 3
+      ? 0.71
+      : raisesCount === 2
+        ? 0.61
+        : raisesCount === 1
+          ? Math.min(0.65, baseThr + 0.06)
+          : baseThr
+
+  return {
+    preflopActions: line,
+    historySpot: tokens.length,
+    actorPos,
+    villainPos,
+    potType,
+    potBb,
+    openThreshold,
+    facingBet,
+    facingAllin,
+    canCheck,
+    canLimp,
+    canColdCall,
+    canAllin,
+    limpFreqScale: actorPos === 'SB' ? 0.55 : 0.65,
+    raiseCode: pickedRaise !== null ? `R${pickedRaise}` : undefined,
+    raiseLabel: pickedRaise !== null ? `${raisePrefix} ${pickedRaise}` : undefined,
+    raiseSizeBb: pickedRaise,
+    callWidth: actorPos === 'BB' ? 0.24 : actorPos === 'SB' ? 0.09 : 0.14,
+    threeBetPolar: raisesCount === 1,
+  }
+}
+
+export function buildPreflopSpecsForMode(
+  mode: (typeof GAME_MODES_CATALOG)[number],
+  depthBb: number,
+  compactPreview: boolean,
+): PreflopNodeSpec[] {
+  const candidates = new Set<string>(candidatePreflopLinesForMode(mode))
+  for (const prog of POSTFLOP_PROGRAMS) {
+    if (prog.gametype !== mode.id || prog.depth !== depthBb) continue
+    const toks = prog.preflop.split('-').filter(Boolean)
+    for (let len = 0; len < toks.length; len++) {
+      candidates.add(toks.slice(0, len).join('-'))
+    }
+  }
+
+  const specs: PreflopNodeSpec[] = []
+  for (const line of candidates) {
+    const spec = simulateLegalPreflopSpec(mode, depthBb, line)
+    if (spec) specs.push(spec)
+  }
+  specs.sort((a, b) => a.historySpot - b.historySpot || a.preflopActions.localeCompare(b.preflopActions))
+  return compactPreview ? specs.slice(0, Math.min(12, specs.length)) : specs
 }
 
 const FLAGSHIP_TURN_OVERRIDES: Record<string, string[]> = {
@@ -1632,8 +1942,8 @@ interface PostflopProgram {
   riverEnabled?: boolean
 }
 
-const POSTFLOP_PROGRAMS: PostflopProgram[] = [
-  { gametype: 'Cash6mGeneral_6mNL25R25', depth: 30, preflop: 'F-F-R2.5-F-F-R7-C', actorOop: 'CO', actorIp: 'BB', potType: '3bet', potBb: 14.5, oopCut: 0.58, ipCut: 0.54, flopCount: 85, turnEnabled: true, riverEnabled: true },
+export const POSTFLOP_PROGRAMS: PostflopProgram[] = [
+  { gametype: 'Cash6mGeneral_6mNL25R25', depth: 30, preflop: 'F-F-R2.5-F-F-R7-C', actorOop: 'BB', actorIp: 'CO', potType: '3bet', potBb: 14.5, oopCut: 0.54, ipCut: 0.58, flopCount: 85, turnEnabled: true, riverEnabled: true },
   { gametype: 'Cash6mGeneral_6mNL25R25', depth: 30, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.45, ipCut: 0.38, flopCount: 85, turnEnabled: true },
   { gametype: 'Cash6mGeneral_6mNL25R25', depth: 50, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.37, flopCount: 85 },
 
@@ -1641,11 +1951,11 @@ const POSTFLOP_PROGRAMS: PostflopProgram[] = [
   { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-F-F-C', actorOop: 'BB', actorIp: 'CO', potType: 'SRP', potBb: 5.5, oopCut: 0.48, ipCut: 0.49, flopCount: 85 },
   { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-R7.5-F-F-C', actorOop: 'CO', actorIp: 'BTN', potType: '3bet', potBb: 16.5, oopCut: 0.59, ipCut: 0.57, flopCount: 85, turnEnabled: true, riverEnabled: true },
   { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-F-R2.5-F-R11-C', actorOop: 'BB', actorIp: 'BTN', potType: '3bet', potBb: 22.5, oopCut: 0.57, ipCut: 0.53, flopCount: 85 },
-  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-R7.5-R19-F-F-C', actorOop: 'CO', actorIp: 'BTN', potType: '4bet', potBb: 39.5, oopCut: 0.67, ipCut: 0.65, flopCount: 85 },
-  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-R7.5-R19-R36-C', actorOop: 'CO', actorIp: 'BTN', potType: '5bet', potBb: 73.5, oopCut: 0.74, ipCut: 0.73, flopCount: 49 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-R7.5-F-F-R19-C', actorOop: 'CO', actorIp: 'BTN', potType: '4bet', potBb: 39.5, oopCut: 0.67, ipCut: 0.65, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-R7.5-F-F-R19-R36-C', actorOop: 'CO', actorIp: 'BTN', potType: '5bet', potBb: 73.5, oopCut: 0.74, ipCut: 0.73, flopCount: 85 },
   { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-F-F-C-X', actorOop: 'SB', actorIp: 'BB', potType: 'limp', potBb: 2.0, oopCut: 0.42, ipCut: 0.36, flopCount: 85 },
   { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-F-F-C-R3.5-C', actorOop: 'SB', actorIp: 'BB', potType: 'iso', potBb: 7.0, oopCut: 0.52, ipCut: 0.50, flopCount: 85 },
-  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-C-F-R11-C-F', actorOop: 'BB', actorIp: 'CO', potType: '3bet', potBb: 24.5, oopCut: 0.58, ipCut: 0.56, flopCount: 85 },
+  { gametype: 'Cash6mGeneral_6mNL50R50', depth: 100, preflop: 'F-F-R2.5-C-F-R11-C-F', actorOop: 'BB', actorIp: 'CO', potType: '3bet', potBb: 25.0, oopCut: 0.58, ipCut: 0.56, flopCount: 85 },
   { gametype: 'Cash6mGeneral_6mNL50R50', depth: 50, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
   { gametype: 'Cash6mGeneral_6mNL50R50', depth: 200, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.43, ipCut: 0.35, flopCount: 85 },
 
@@ -1658,20 +1968,20 @@ const POSTFLOP_PROGRAMS: PostflopProgram[] = [
   { gametype: 'Cash4mGeneral_4mNL50R50', depth: 100, preflop: 'F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85, turnEnabled: true, riverEnabled: true },
   { gametype: 'Cash4mGeneral_4mNL50R50', depth: 100, preflop: 'R2.5-F-F-C', actorOop: 'BB', actorIp: 'CO', potType: 'SRP', potBb: 5.5, oopCut: 0.48, ipCut: 0.49, flopCount: 85, turnEnabled: true },
   { gametype: 'Cash4mGeneral_4mNL50R50', depth: 100, preflop: 'R2.5-R7.5-F-F-C', actorOop: 'CO', actorIp: 'BTN', potType: '3bet', potBb: 16.5, oopCut: 0.59, ipCut: 0.57, flopCount: 85 },
-  { gametype: 'Cash4mGeneral_4mNL50R50', depth: 50, preflop: 'F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 49 },
+  { gametype: 'Cash4mGeneral_4mNL50R50', depth: 50, preflop: 'F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
   { gametype: 'Cash4mGeneral_4mNL100R100', depth: 100, preflop: 'F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85, turnEnabled: true },
   { gametype: 'CashHuGeneral_HuNL100R100', depth: 100, preflop: 'R2.5-C', actorOop: 'BB', actorIp: 'SB', potType: 'SRP', potBb: 5.0, oopCut: 0.34, ipCut: 0.25, flopCount: 85 },
-  { gametype: 'Cash9mAnte_9mNL100R100', depth: 100, preflop: 'F-F-F-R2.25-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 6.0, oopCut: 0.42, ipCut: 0.36, flopCount: 85 },
-  { gametype: 'Cash6mStraddleAnte_6mNL100', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 8.5, oopCut: 0.40, ipCut: 0.35, flopCount: 85 },
-  { gametype: 'Cash6mStraddleAnte_6mNL100', depth: 200, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 8.5, oopCut: 0.40, ipCut: 0.35, flopCount: 49 },
+  { gametype: 'Cash9mAnte_9mNL100R100', depth: 100, preflop: 'F-F-F-F-F-F-R2.25-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 6.0, oopCut: 0.42, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'Cash6mStraddleAnte_6mNL100', depth: 100, preflop: 'F-F-R4-F-C-F', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 11.0, oopCut: 0.40, ipCut: 0.35, flopCount: 85 },
+  { gametype: 'Cash6mStraddleAnte_6mNL100', depth: 200, preflop: 'F-F-R4-F-C-F', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 11.0, oopCut: 0.40, ipCut: 0.35, flopCount: 85 },
 
-  { gametype: 'Mtt8mClassic_Ante40', depth: 40, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.40, ipCut: 0.34, flopCount: 85, turnEnabled: true, riverEnabled: true },
-  { gametype: 'Mtt8mClassic_Ante40', depth: 40, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 6.5, oopCut: 0.41, ipCut: 0.35, flopCount: 85 },
-  { gametype: 'Mtt8mClassic_Ante40', depth: 25, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.41, ipCut: 0.35, flopCount: 85 },
-  { gametype: 'Mtt8mClassic_Regular25', depth: 25, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 4.7, oopCut: 0.43, ipCut: 0.36, flopCount: 85 },
-  { gametype: 'Mtt8mAnte_60bb', depth: 60, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.40, ipCut: 0.34, flopCount: 85 },
-  { gametype: 'Mtt8mPko_Pko40', depth: 40, preflop: 'F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.37, ipCut: 0.32, flopCount: 85 },
-  { gametype: 'Mtt8mPko_Pko40', depth: 40, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 6.5, oopCut: 0.38, ipCut: 0.33, flopCount: 49 },
+  { gametype: 'Mtt8mClassic_Ante40', depth: 40, preflop: 'F-F-F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.40, ipCut: 0.34, flopCount: 85, turnEnabled: true, riverEnabled: true },
+  { gametype: 'Mtt8mClassic_Ante40', depth: 40, preflop: 'F-F-F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 6.5, oopCut: 0.41, ipCut: 0.35, flopCount: 85 },
+  { gametype: 'Mtt8mClassic_Ante40', depth: 25, preflop: 'F-F-F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.41, ipCut: 0.35, flopCount: 85 },
+  { gametype: 'Mtt8mClassic_Regular25', depth: 25, preflop: 'F-F-F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 4.7, oopCut: 0.43, ipCut: 0.36, flopCount: 85 },
+  { gametype: 'Mtt8mAnte_60bb', depth: 60, preflop: 'F-F-F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.40, ipCut: 0.34, flopCount: 85 },
+  { gametype: 'Mtt8mPko_Pko40', depth: 40, preflop: 'F-F-F-F-F-R2.1-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.7, oopCut: 0.37, ipCut: 0.32, flopCount: 85 },
+  { gametype: 'Mtt8mPko_Pko40', depth: 40, preflop: 'F-F-F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 6.5, oopCut: 0.38, ipCut: 0.33, flopCount: 85 },
   { gametype: 'Spins3mGeneral_NoLimp', depth: 20, preflop: 'R2-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 4.5, oopCut: 0.38, ipCut: 0.32, flopCount: 85 },
   { gametype: 'HuSngGeneral_Hu20', depth: 20, preflop: 'R2-C', actorOop: 'BB', actorIp: 'SB', potType: 'SRP', potBb: 4.0, oopCut: 0.34, ipCut: 0.28, flopCount: 85 },
   { gametype: 'PLO4Cash6m500zSimpleAI', depth: 100, preflop: 'F-F-F-R2.5-F-C', actorOop: 'BB', actorIp: 'BTN', potType: 'SRP', potBb: 5.5, oopCut: 0.44, ipCut: 0.36, flopCount: 85 },
@@ -1720,11 +2030,13 @@ function runProgramTask(
   const zstdLevel = 3
 
   if (task.kind === 'flop') {
+    const isPlo = prog.gametype.startsWith('PLO')
     const remFlopEff = Math.max(1, prog.depth - prog.potBb / 2)
     const bet33 = r1(Math.min(remFlopEff, prog.potBb * 0.33))
     const bet75 = r1(Math.min(remFlopEff, prog.potBb * 0.75))
-    const bet125 = r1(Math.min(remFlopEff, prog.potBb * 1.25))
-    const xr33 = r1(Math.min(remFlopEff, Math.max(bet33 * 2.2, bet33 * 3)))
+    const betLarge = r1(Math.min(remFlopEff, prog.potBb * (isPlo ? 1.0 : 1.25)))
+    const largeFlopLine = isPlo ? 'X-B100' : 'X-B125'
+    const xr33 = r1(Math.min(remFlopEff, isPlo ? prog.potBb + 3 * bet33 : remFlopEff, Math.max(bet33 * 2.2, bet33 * 3)))
     const xrCallDiff = r1(Math.max(0.5, xr33 - bet33))
 
     for (let idx = task.flopStart; idx < task.flopEnd; idx++) {
@@ -1824,18 +2136,18 @@ function runProgramTask(
               gametype: prog.gametype,
               stackBb: prog.depth,
               preflopActions: prog.preflop,
-              flopActions: 'X-B125',
+              flopActions: largeFlopLine,
               board: flop,
               street: 'flop',
               historySpot: 2,
               actorPos: prog.actorOop,
               villainPos: prog.actorIp,
               potType: prog.potType,
-              potBb: r1(prog.potBb + bet125),
+              potBb: r1(prog.potBb + betLarge),
               oopRangeCutoff: prog.oopCut,
               ipRangeCutoff: prog.ipCut,
               isFacingBet: true,
-              betFacingBb: bet125,
+              betFacingBb: betLarge,
               isOop: true,
             }).payload,
             zstdLevel,
@@ -2321,7 +2633,7 @@ export async function buildLibrary(options: { outPath?: string; compactPreview?:
     }
   }
 
-  // 1. Preflop Matrix Nodes across all 17 Game Modes & Depths
+  // 1. Preflop Matrix Nodes across all 19 Game Modes & 65 Depths
   const modeDepths: Array<{ id: string; depths: number[] }> = compactPreview
     ? [
         { id: 'Cash6mGeneral_6mNL25R25', depths: [30] },
@@ -2370,8 +2682,8 @@ export async function buildLibrary(options: { outPath?: string; compactPreview?:
   const preflopZstdLevel = 3
   for (const { id, depths } of modeDepths) {
     const mode = modeById.get(id)!
-    const specs = buildPreflopSpecsForMode(mode, compactPreview)
     for (const depth of depths) {
+      const specs = buildPreflopSpecsForMode(mode, depth, compactPreview)
       for (const s of specs) acceptRawNode(encodeNodeRow(buildPreflopSpotPayload(id, depth, s), preflopZstdLevel))
     }
   }

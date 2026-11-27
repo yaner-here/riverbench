@@ -3,6 +3,7 @@ import type { Handle } from 'remix/component'
 
 import { routes } from '../../../routes.ts'
 import { WorkbenchIcon, type IconName } from '../../../ui/public/icons.tsx'
+import { gradeHandWithBrowserCfr, isCfrAbortError } from './analyze-browser-cfr.ts'
 import { AnalyzeFilterBar } from './analyze-filters.tsx'
 import {
   HandsTableView,
@@ -15,12 +16,10 @@ import { HandReplayDrawer } from './analyze-replay-drawer.tsx'
 import {
   DEFAULT_COLUMNS,
   DEMO_BATCHES,
-  applyClientRangeRefinements,
   buildApiFilterPayload,
-  computeResultsFromHands,
-  computeStatsFromHands,
+  buildHandsCsv,
   createDefaultFilterState,
-  hasClientRefinements,
+  parseHandGrading,
   type AnalysisBatchRow,
   type AnalyzeFilterState,
   type AnalyzeSection,
@@ -106,6 +105,7 @@ export const AnalyzePage = clientEntry(
     let lastPropSubpage: string | undefined
 
     let filters: AnalyzeFilterState = createDefaultFilterState()
+    let draftFilters: AnalyzeFilterState = createDefaultFilterState()
     let openPopover: FilterPopoverId | null = null
     let savedMenuOpen = false
     let savedFilters: SavedFilterRow[] = []
@@ -131,6 +131,10 @@ export const AnalyzePage = clientEntry(
 
     let resultsData: HandResultsData | null = null
     let loadingResults = false
+    let resultsDrillClass = ''
+    let resultsDrillHands: HandHistoryRow[] | null = null
+    let loadingResultsDrill = false
+    let resultsDrillSeq = 0
 
     let statsData: HandStatsData | null = null
     let loadingStats = false
@@ -154,6 +158,10 @@ export const AnalyzePage = clientEntry(
     let replayHand: HandHistoryRow | null = null
     let savingNote = false
     let statusBanner = ''
+    let solvingHandId: string | null = null
+    let cfrProgressPct = 0
+    let cfrBatchStatus = ''
+    let cfrAbortController: AbortController | null = null
 
     const currentSection = (): AnalyzeSection => {
       if (sectionOverride) return sectionOverride
@@ -227,66 +235,73 @@ export const AnalyzePage = clientEntry(
       } catch {}
     }
 
+    const cloneFilterState = (src: AnalyzeFilterState): AnalyzeFilterState => ({
+      ...src,
+      streets: [...src.streets],
+      potTypes: [...src.potTypes],
+      heroPreflopActions: [...src.heroPreflopActions],
+      heroPositions: [...src.heroPositions],
+      villainPositions: [...src.villainPositions],
+      aggression: [...src.aggression],
+      effStackBuckets: [...src.effStackBuckets],
+      gtoResults: [...src.gtoResults],
+      statuses: [...src.statuses],
+      handClasses: [...src.handClasses],
+      sites: [...src.sites],
+      playersCounts: [...src.playersCounts],
+      formats: [...src.formats],
+      tagColors: [...src.tagColors],
+    })
+
+    const syncBatchIdInUrl = (batchId: string) => {
+      if (typeof window === 'undefined') return
+      const url = new URL(window.location.href)
+      if (batchId) url.searchParams.set('batchId', batchId)
+      else url.searchParams.delete('batchId')
+      const next = `${url.pathname}${url.search}${url.hash}`
+      if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+        window.history.replaceState(null, '', next)
+      }
+    }
+
     const loadHands = async () => {
       const seq = ++handsSeq
       loadingHands = true
       void handle.update()
       try {
-        const clientRefined = hasClientRefinements(filters)
         const body = buildApiFilterPayload(filters, {
           sortBy,
           sortDir,
-          limit: clientRefined ? 1000 : PAGE_SIZE,
-          offset: clientRefined ? 0 : (page - 1) * PAGE_SIZE,
+          limit: PAGE_SIZE,
+          offset: (page - 1) * PAGE_SIZE,
         })
-        const res = await fetchJson<{ rows: HandHistoryRow[]; total: number }>(routes.workbenchApi.hhHandsQuery.href(), {
+        const res = await fetchJson<{
+          rows: HandHistoryRow[]
+          total: number
+          summary?: { avgEvLossBb: number; netWonBb: number }
+        }>(routes.workbenchApi.hhHandsQuery.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         })
         if (seq !== handsSeq || handle.signal.aborted) return
-        if (clientRefined) {
-          const refined = applyClientRangeRefinements(res.rows ?? [], filters)
-          const totalPages = Math.max(1, Math.ceil(refined.length / PAGE_SIZE))
-          if (page > totalPages) page = totalPages
-          const start = (page - 1) * PAGE_SIZE
-          handsRows = refined.slice(start, start + PAGE_SIZE)
-          handsTotal = refined.length
-          handsSummaryTotals = refined.length
+        handsRows = res.rows ?? []
+        handsTotal = res.total ?? handsRows.length
+        const totalPages = Math.max(1, Math.ceil(handsTotal / PAGE_SIZE))
+        if (page > totalPages) {
+          page = totalPages
+          void loadHands()
+          return
+        }
+        if (res.summary) {
+          handsSummaryTotals = res.summary
+        } else {
+          handsSummaryTotals = handsRows.length
             ? {
-                avgEvLossBb: refined.reduce((s, r) => s + r.evLossBb, 0) / refined.length,
-                netWonBb: refined.reduce((s, r) => s + r.winLossBb, 0),
+                avgEvLossBb: handsRows.reduce((s, r) => s + r.evLossBb, 0) / handsRows.length,
+                netWonBb: handsRows.reduce((s, r) => s + r.winLossBb, 0),
               }
             : { avgEvLossBb: 0, netWonBb: 0 }
-        } else {
-          handsRows = res.rows ?? []
-          handsTotal = res.total ?? handsRows.length
-          if (handsRows.length >= handsTotal) {
-            handsSummaryTotals = handsRows.length
-              ? {
-                  avgEvLossBb: handsRows.reduce((s, r) => s + r.evLossBb, 0) / handsRows.length,
-                  netWonBb: handsRows.reduce((s, r) => s + r.winLossBb, 0),
-                }
-              : { avgEvLossBb: 0, netWonBb: 0 }
-          } else {
-            // Fetch summary across all matched hands when paginated beyond 1 page
-            handsSummaryTotals = null
-            void fetchJson<HandResultsData>(routes.workbenchApi.hhHandsResults.href(), {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(buildApiFilterPayload(filters)),
-            })
-              .then((sumRes) => {
-                if (seq !== handsSeq || handle.signal.aborted) return
-                const n = sumRes.handsCount || 1
-                const evAvg = sumRes.recentHands?.length
-                  ? sumRes.recentHands.reduce((s, r) => s + r.evLossBb, 0) / sumRes.recentHands.length
-                  : 0
-                handsSummaryTotals = { avgEvLossBb: evAvg, netWonBb: sumRes.netWonBb }
-                void handle.update()
-              })
-              .catch(() => {})
-          }
         }
       } catch {
         if (seq !== handsSeq || handle.signal.aborted) return
@@ -301,30 +316,56 @@ export const AnalyzePage = clientEntry(
       }
     }
 
+    const handleExportAllFilteredCsv = async () => {
+      if (typeof URL === 'undefined' || typeof document === 'undefined') return
+      try {
+        const body = buildApiFilterPayload(filters, {
+          sortBy,
+          sortDir,
+          limit: 5000,
+          offset: 0,
+        })
+        const res = await fetchJson<{ rows: HandHistoryRow[] }>(routes.workbenchApi.hhHandsQuery.href(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        const rowsToExport = res.rows?.length ? res.rows : handsRows
+        if (!rowsToExport.length) return
+        const csv = buildHandsCsv(rowsToExport)
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = 'analyze-hands.csv'
+        document.body.append(link)
+        try {
+          link.click()
+        } finally {
+          link.remove()
+          setTimeout(() => URL.revokeObjectURL(url), 1000)
+        }
+      } catch {
+        statusBanner = '导出 CSV 失败，请稍后重试。'
+        void handle.update()
+      }
+    }
+
     const loadResults = async () => {
       const seq = ++resultsSeq
       loadingResults = true
+      resultsDrillClass = ''
+      resultsDrillHands = null
       void handle.update()
       try {
-        if (hasClientRefinements(filters)) {
-          const body = buildApiFilterPayload(filters, { sortBy: 'playedAt', sortDir: 'asc', limit: 1000, offset: 0 })
-          const res = await fetchJson<{ rows: HandHistoryRow[]; total: number }>(routes.workbenchApi.hhHandsQuery.href(), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          })
-          if (seq !== resultsSeq || handle.signal.aborted) return
-          resultsData = computeResultsFromHands(applyClientRangeRefinements(res.rows ?? [], filters))
-        } else {
-          const body = buildApiFilterPayload(filters)
-          const res = await fetchJson<HandResultsData>(routes.workbenchApi.hhHandsResults.href(), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          })
-          if (seq !== resultsSeq || handle.signal.aborted) return
-          resultsData = res
-        }
+        const body = buildApiFilterPayload(filters)
+        const res = await fetchJson<HandResultsData>(routes.workbenchApi.hhHandsResults.href(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        if (seq !== resultsSeq || handle.signal.aborted) return
+        resultsData = res
       } catch {
         if (seq !== resultsSeq || handle.signal.aborted) return
         resultsData = null
@@ -336,30 +377,72 @@ export const AnalyzePage = clientEntry(
       }
     }
 
+    const loadResultsDrillHands = async (handClass: string) => {
+      resultsDrillClass = handClass
+      const seq = ++resultsDrillSeq
+      if (!handClass) {
+        resultsDrillHands = null
+        loadingResultsDrill = false
+        void handle.update()
+        return
+      }
+      loadingResultsDrill = true
+      void handle.update()
+      try {
+        const scoped = cloneFilterState(filters)
+        scoped.handClasses = [handClass]
+        const res = await fetchJson<{ rows: HandHistoryRow[] }>(routes.workbenchApi.hhHandsQuery.href(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildApiFilterPayload(scoped, { sortBy: 'playedAt', sortDir: 'desc', limit: 500, offset: 0 })),
+        })
+        if (seq !== resultsDrillSeq || handle.signal.aborted) return
+        resultsDrillHands = res.rows ?? []
+      } catch {
+        if (seq !== resultsDrillSeq || handle.signal.aborted) return
+        resultsDrillHands = []
+      } finally {
+        if (seq === resultsDrillSeq && !handle.signal.aborted) {
+          loadingResultsDrill = false
+          void handle.update()
+        }
+      }
+    }
+
+    const openReplayById = async (handId: string) => {
+      const existing =
+        handsRows.find((h) => h.id === handId) ??
+        resultsData?.recentHands.find((h) => h.id === handId) ??
+        resultsDrillHands?.find((h) => h.id === handId)
+      if (existing) {
+        replayHand = existing
+        void handle.update()
+        return
+      }
+      try {
+        const hand = await fetchJson<HandHistoryRow>(routes.workbenchApi.hhHandGet.href({ id: handId }))
+        if (handle.signal.aborted) return
+        replayHand = hand
+        void handle.update()
+      } catch {
+        statusBanner = '加载该手牌详情失败。'
+        void handle.update()
+      }
+    }
+
     const loadStats = async () => {
       const seq = ++statsSeq
       loadingStats = true
       void handle.update()
       try {
-        if (hasClientRefinements(filters)) {
-          const body = buildApiFilterPayload(filters, { sortBy: 'playedAt', sortDir: 'desc', limit: 1000, offset: 0 })
-          const res = await fetchJson<{ rows: HandHistoryRow[]; total: number }>(routes.workbenchApi.hhHandsQuery.href(), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          })
-          if (seq !== statsSeq || handle.signal.aborted) return
-          statsData = computeStatsFromHands(applyClientRangeRefinements(res.rows ?? [], filters))
-        } else {
-          const body = buildApiFilterPayload(filters)
-          const res = await fetchJson<HandStatsData>(routes.workbenchApi.hhHandStatistics.href(), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(body),
-          })
-          if (seq !== statsSeq || handle.signal.aborted) return
-          statsData = res
-        }
+        const body = buildApiFilterPayload(filters)
+        const res = await fetchJson<HandStatsData>(routes.workbenchApi.hhHandStatistics.href(), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        })
+        if (seq !== statsSeq || handle.signal.aborted) return
+        statsData = res
       } catch {
         if (seq !== statsSeq || handle.signal.aborted) return
         statsData = null
@@ -399,17 +482,15 @@ export const AnalyzePage = clientEntry(
       loadingReports = true
       void handle.update()
       try {
-        const effectiveFormat =
-          reportFormat ||
-          (filters.formatGroup === 'CASH' ? 'Cash' : filters.formatGroup === 'TOURNAMENT' ? 'MTT' : '')
         const res = await fetchJson<{ metrics: GtoReportMetric[] }>(routes.workbenchApi.hhReports.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             variant: 'nlholdem',
-            format: effectiveFormat || undefined,
+            format: reportFormat || undefined,
             street: reportStreet,
             diff: reportDiff,
+            filter: buildApiFilterPayload(filters),
           }),
         })
         if (seq !== reportsSeq || handle.signal.aborted) return
@@ -470,24 +551,46 @@ export const AnalyzePage = clientEntry(
       uploadError = ''
       uploadMessage = ''
       void handle.update()
+      let totalAdded = 0
+      let skippedDuplicates = 0
       try {
-        let totalAdded = 0
         for (const demo of DEMO_BATCHES) {
-          const res = await fetchJson<{ hands: HandHistoryRow[] }>(routes.workbenchApi.hhUpload.href(), {
+          const res = await fetch(routes.workbenchApi.hhUpload.href(), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ text: demo.text, filename: demo.filename, source: demo.source }),
           })
-          totalAdded += res.hands?.length ?? 0
+          const data = (await res.json().catch(() => ({}))) as {
+            hands?: HandHistoryRow[]
+            duplicateCount?: number
+            error?: string
+          }
+          if (res.status === 409) {
+            skippedDuplicates += data.duplicateCount ?? 0
+            continue
+          }
+          if (!res.ok) {
+            throw new Error(data.error || `HTTP ${res.status}`)
+          }
+          totalAdded += data.hands?.length ?? 0
+          skippedDuplicates += data.duplicateCount ?? 0
         }
-        uploadMessage = `成功导入 ${totalAdded} 手多平台示例手牌（PokerStars / GGPoker / RiverBench）并完成 GTO 评分。`
-        statusBanner = uploadMessage
-        skipNextUploadEvent = true
-        window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: { count: totalAdded } }))
-        await refreshCurrentAndShared()
+        if (totalAdded > 0) {
+          uploadMessage = `成功导入 ${totalAdded} 手多平台示例手牌（PokerStars / GGPoker / RiverBench）${skippedDuplicates > 0 ? `，已跳过 ${skippedDuplicates} 手重复` : ''}。`
+          statusBanner = uploadMessage
+        } else if (skippedDuplicates > 0) {
+          uploadMessage = `示例手牌已全部在分析库中（已跳过 ${skippedDuplicates} 手重复）。`
+          statusBanner = uploadMessage
+        }
       } catch (err) {
         uploadError = err instanceof Error ? err.message : '示例手牌导入失败。'
       } finally {
+        if (totalAdded > 0) {
+          skipNextUploadEvent = true
+          window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: { count: totalAdded } }))
+          window.dispatchEvent(new CustomEvent('rwb:hh-quota-refresh'))
+          await refreshCurrentAndShared()
+        }
         importingDemo = false
         uploading = false
         void handle.update()
@@ -495,6 +598,7 @@ export const AnalyzePage = clientEntry(
     }
 
     const handleUploadFiles = async (files: FileList | File[], source?: string) => {
+      if (uploading) return
       uploading = true
       uploadError = ''
       uploadMessage = ''
@@ -503,13 +607,17 @@ export const AnalyzePage = clientEntry(
         const fd = new FormData()
         for (const f of Array.from(files)) fd.append('files', f)
         if (source) fd.set('source', source)
-        const res = await fetchJson<{ batch: AnalysisBatchRow; hands: HandHistoryRow[]; warnings?: string[] }>(
-          routes.workbenchApi.hhUpload.href(),
-          { method: 'POST', body: fd },
-        )
-        uploadMessage = `已上传 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}）。`
+        const res = await fetchJson<{
+          batch: AnalysisBatchRow
+          hands: HandHistoryRow[]
+          warnings?: string[]
+          duplicateCount?: number
+        }>(routes.workbenchApi.hhUpload.href(), { method: 'POST', body: fd })
+        const dupNote = res.duplicateCount ? `，跳过 ${res.duplicateCount} 手重复` : ''
+        uploadMessage = `已上传 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}${dupNote}）。`
         skipNextUploadEvent = true
         window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: { batchId: res.batch.id } }))
+        window.dispatchEvent(new CustomEvent('rwb:hh-quota-refresh'))
         await refreshCurrentAndShared()
       } catch (err) {
         uploadError = err instanceof Error ? err.message : '上传文件失败。'
@@ -520,19 +628,26 @@ export const AnalyzePage = clientEntry(
     }
 
     const handleUploadText = async (text: string, filename: string, source?: string): Promise<boolean> => {
+      if (uploading) return false
       uploading = true
       uploadError = ''
       uploadMessage = ''
       void handle.update()
       try {
-        const res = await fetchJson<{ batch: AnalysisBatchRow; hands: HandHistoryRow[] }>(routes.workbenchApi.hhUpload.href(), {
+        const res = await fetchJson<{
+          batch: AnalysisBatchRow
+          hands: HandHistoryRow[]
+          duplicateCount?: number
+        }>(routes.workbenchApi.hhUpload.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text, filename, ...(source ? { source } : {}) }),
         })
-        uploadMessage = `已导入 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}）。`
+        const dupNote = res.duplicateCount ? `，跳过 ${res.duplicateCount} 手重复` : ''
+        uploadMessage = `已导入 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}${dupNote}）。`
         skipNextUploadEvent = true
         window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: { batchId: res.batch.id } }))
+        window.dispatchEvent(new CustomEvent('rwb:hh-quota-refresh'))
         await refreshCurrentAndShared()
         return true
       } catch (err) {
@@ -550,8 +665,16 @@ export const AnalyzePage = clientEntry(
         await fetchJson<{ ok: boolean }>(`${routes.workbenchApi.hhBatchesDelete.href()}?id=${encodeURIComponent(batchId)}`, {
           method: 'DELETE',
         })
-        if (filters.batchId === batchId) filters = { ...filters, batchId: '' }
+        if (filters.batchId === batchId) {
+          filters = { ...filters, batchId: '' }
+          draftFilters = { ...draftFilters, batchId: '' }
+          syncBatchIdInUrl('')
+        }
+        if (replayHand?.batchId === batchId) {
+          replayHand = null
+        }
         uploadMessage = '已删除分析批次及关联手牌。'
+        window.dispatchEvent(new CustomEvent('rwb:hh-quota-refresh'))
         await refreshCurrentAndShared()
       } catch (err) {
         uploadError = err instanceof Error ? err.message : '删除批次失败。'
@@ -559,10 +682,144 @@ export const AnalyzePage = clientEntry(
       }
     }
 
+    const cancelBrowserCfr = () => {
+      cfrAbortController?.abort()
+      cfrAbortController = null
+      solvingHandId = null
+      cfrProgressPct = 0
+      cfrBatchStatus = ''
+      void handle.update()
+    }
+
+    const applyUpdatedHand = (updated: HandHistoryRow) => {
+      handsRows = handsRows.map((h) => (h.id === updated.id ? updated : h))
+      if (resultsData) {
+        resultsData = {
+          ...resultsData,
+          recentHands: resultsData.recentHands.map((h) => (h.id === updated.id ? updated : h)),
+        }
+      }
+      if (resultsDrillHands) {
+        resultsDrillHands = resultsDrillHands.map((h) => (h.id === updated.id ? updated : h))
+      }
+      if (replayHand?.id === updated.id) replayHand = updated
+    }
+
+    const handleRunBrowserCfrForHand = async (hand: HandHistoryRow) => {
+      cfrAbortController?.abort()
+      const ac = new AbortController()
+      cfrAbortController = ac
+      solvingHandId = hand.id
+      cfrProgressPct = 1
+      statusBanner = ''
+      void handle.update()
+      try {
+        const graded = await gradeHandWithBrowserCfr(hand, {
+          iterations: 240,
+          signal: ac.signal,
+          onProgress: (pct) => {
+            if (solvingHandId === hand.id && !ac.signal.aborted) {
+              cfrProgressPct = Math.max(1, Math.min(99, Math.round(pct)))
+              void handle.update()
+            }
+          },
+        })
+        if (ac.signal.aborted || handle.signal.aborted) return
+        if (!graded) {
+          statusBanner = '该手牌未进入翻后决策节点，无法运行浏览器翻后 CFR。'
+          return
+        }
+        const saved = await fetchJson<HandHistoryRow>(routes.workbenchApi.hhHandsGrade.href(), {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: hand.id, ...graded }),
+        })
+        if (ac.signal.aborted || handle.signal.aborted) return
+        applyUpdatedHand(saved)
+        statusBanner = `浏览器 CFR 实算完成：${saved.gtoScore.toFixed(1)}%（EV 损失 ${saved.evLossBb.toFixed(2)} bb）。`
+      } catch (err) {
+        if (!isCfrAbortError(err)) {
+          statusBanner = err instanceof Error ? err.message : '浏览器 CFR 计算失败。'
+        }
+      } finally {
+        if (cfrAbortController === ac) {
+          cfrAbortController = null
+          solvingHandId = null
+          cfrProgressPct = 0
+          void handle.update()
+        }
+      }
+    }
+
+    const handleBatchBrowserCfr = async () => {
+      if (solvingHandId || cfrBatchStatus) {
+        cancelBrowserCfr()
+        return
+      }
+      const targets = handsRows.filter((h) => {
+        if (!h.board || h.board.length < 6) return false
+        const g = parseHandGrading(h.replayJson)
+        return g?.source !== 'browser-cfr'
+      })
+      if (targets.length === 0) {
+        statusBanner = '当前页没有待浏览器 CFR 精算的翻后手牌。'
+        void handle.update()
+        return
+      }
+      const ac = new AbortController()
+      cfrAbortController = ac
+      let done = 0
+      try {
+        for (const h of targets) {
+          if (ac.signal.aborted || handle.signal.aborted) break
+          solvingHandId = h.id
+          cfrProgressPct = 1
+          cfrBatchStatus = `浏览器 CFR (${done + 1}/${targets.length})`
+          void handle.update()
+          const graded = await gradeHandWithBrowserCfr(h, {
+            iterations: 200,
+            signal: ac.signal,
+            onProgress: (pct) => {
+              if (!ac.signal.aborted) {
+                cfrProgressPct = Math.round(pct)
+                cfrBatchStatus = `浏览器 CFR (${done + 1}/${targets.length} · ${cfrProgressPct}%)`
+                void handle.update()
+              }
+            },
+          })
+          if (ac.signal.aborted || handle.signal.aborted) break
+          if (graded) {
+            const saved = await fetchJson<HandHistoryRow>(routes.workbenchApi.hhHandsGrade.href(), {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ id: h.id, ...graded }),
+            })
+            applyUpdatedHand(saved)
+            done++
+          }
+        }
+        if (!ac.signal.aborted && done > 0) {
+          statusBanner = `已完成 ${done} 手牌的浏览器 Web Worker CFR 实算并保存。`
+        }
+      } catch (err) {
+        if (!isCfrAbortError(err)) {
+          statusBanner = err instanceof Error ? err.message : '浏览器 CFR 批量计算中断。'
+        }
+      } finally {
+        if (cfrAbortController === ac) {
+          cfrAbortController = null
+          solvingHandId = null
+          cfrProgressPct = 0
+          cfrBatchStatus = ''
+          void handle.update()
+        }
+      }
+    }
+
     const handleSaveNoteTag = async (
       handId: string,
       patch: { note?: string; tag?: string; tagColor?: string },
-    ) => {
+    ): Promise<boolean> => {
       savingNote = true
       void handle.update()
       try {
@@ -578,9 +835,17 @@ export const AnalyzePage = clientEntry(
             recentHands: resultsData.recentHands.map((h) => (h.id === handId ? updated : h)),
           }
         }
+        if (resultsDrillHands) {
+          resultsDrillHands = resultsDrillHands.map((h) => (h.id === handId ? updated : h))
+        }
         if (replayHand?.id === handId) replayHand = updated
+        if (filters.tagColors.length > 0 || filters.search.trim() !== '') {
+          void applyFiltersEverywhere()
+        }
+        return true
       } catch (err) {
         statusBanner = err instanceof Error ? err.message : '保存笔记失败。'
+        return false
       } finally {
         savingNote = false
         void handle.update()
@@ -614,6 +879,8 @@ export const AnalyzePage = clientEntry(
       try {
         const parsed = JSON.parse(item.filterJson) as Partial<AnalyzeFilterState>
         filters = { ...createDefaultFilterState(), ...parsed }
+        draftFilters = cloneFilterState(filters)
+        syncBatchIdInUrl(filters.batchId)
         savedMenuOpen = false
         statusBanner = `已应用筛选「${item.name}」。`
         void applyFiltersEverywhere()
@@ -644,7 +911,10 @@ export const AnalyzePage = clientEntry(
 
       const sp = new URLSearchParams(loc.search)
       const qBatch = sp.get('batchId')
-      if (qBatch) filters = { ...filters, batchId: qBatch }
+      if (qBatch) {
+        filters = { ...filters, batchId: qBatch }
+        draftFilters = cloneFilterState(filters)
+      }
 
       void loadColumns()
       void loadSavedFilters()
@@ -670,6 +940,7 @@ export const AnalyzePage = clientEntry(
         const nextBatch = nextSp.get('batchId') ?? ''
         if (nextBatch !== filters.batchId) {
           filters = { ...filters, batchId: nextBatch }
+          draftFilters = cloneFilterState(filters)
         }
         void handle.update()
         void refreshCurrentAndShared()
@@ -680,6 +951,7 @@ export const AnalyzePage = clientEntry(
           e.target instanceof Element && Boolean(e.target.closest('[data-analyze-popover-zone="true"]'))
         if (!insidePopoverZone) {
           openPopover = null
+          draftFilters = cloneFilterState(filters)
           savedMenuOpen = false
           void handle.update()
         }
@@ -687,6 +959,7 @@ export const AnalyzePage = clientEntry(
       const onKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Escape' && (openPopover !== null || savedMenuOpen)) {
           openPopover = null
+          draftFilters = cloneFilterState(filters)
           savedMenuOpen = false
           void handle.update()
         }
@@ -696,6 +969,7 @@ export const AnalyzePage = clientEntry(
       window.addEventListener('popstate', onPopState, { signal: handle.signal })
       document.addEventListener('pointerdown', onPointerDown, { signal: handle.signal })
       document.addEventListener('keydown', onKeyDown, { signal: handle.signal })
+      handle.signal.addEventListener('abort', () => cfrAbortController?.abort(), { once: true })
     })
 
     return () => {
@@ -759,6 +1033,8 @@ export const AnalyzePage = clientEntry(
                       aria-pressed={filters.formatGroup === id}
                       mix={on('click', () => {
                         filters = { ...filters, formatGroup: id }
+                        draftFilters = { ...draftFilters, formatGroup: id }
+                        reportFormat = ''
                         void applyFiltersEverywhere()
                       })}
                     >
@@ -814,7 +1090,8 @@ export const AnalyzePage = clientEntry(
             {/* 6 Filter Popovers + Saved Filters (shown on Hands & Unified Reports) */}
             {sec !== 'uploads' ? (
               <AnalyzeFilterBar
-                filters={filters}
+                filters={openPopover ? draftFilters : filters}
+                appliedFilters={filters}
                 openPopover={openPopover}
                 totalMatched={
                   sec === 'reports'
@@ -826,30 +1103,45 @@ export const AnalyzePage = clientEntry(
                 savingFilter={savingFilter}
                 onTogglePopover={(id) => {
                   savedMenuOpen = false
-                  openPopover = openPopover === id ? null : id
+                  if (openPopover === id) {
+                    openPopover = null
+                    draftFilters = cloneFilterState(filters)
+                  } else {
+                    if (openPopover === null) draftFilters = cloneFilterState(filters)
+                    openPopover = id
+                  }
                   void handle.update()
                 }}
                 onClosePopovers={() => {
                   openPopover = null
+                  draftFilters = cloneFilterState(filters)
                   void handle.update()
                 }}
                 onChangeFilters={(updater, applyNow = false) => {
-                  filters = updater(filters)
+                  draftFilters = updater(draftFilters)
                   if (applyNow) {
+                    filters = cloneFilterState(draftFilters)
+                    syncBatchIdInUrl(filters.batchId)
                     void applyFiltersEverywhere()
                   } else {
                     void handle.update()
                   }
                 }}
                 onApplyFilters={() => {
+                  filters = cloneFilterState(draftFilters)
+                  syncBatchIdInUrl(filters.batchId)
                   void applyFiltersEverywhere()
                 }}
                 onResetFilters={() => {
-                  filters = createDefaultFilterState()
+                  const keptFormatGroup = filters.formatGroup
+                  filters = { ...createDefaultFilterState(), formatGroup: keptFormatGroup }
+                  draftFilters = cloneFilterState(filters)
+                  syncBatchIdInUrl('')
                   void applyFiltersEverywhere()
                 }}
                 onToggleSavedMenu={() => {
                   openPopover = null
+                  draftFilters = cloneFilterState(filters)
                   savedMenuOpen = !savedMenuOpen
                   void handle.update()
                 }}
@@ -947,6 +1239,13 @@ export const AnalyzePage = clientEntry(
                   void handle.update()
                 }}
                 onSaveNoteTag={handleSaveNoteTag}
+                onExportCsv={() => {
+                  void handleExportAllFilteredCsv()
+                }}
+                cfrBatchStatus={cfrBatchStatus}
+                onBatchBrowserCfr={() => {
+                  void handleBatchBrowserCfr()
+                }}
                 onImportDemo={() => {
                   void handleImportDemo()
                 }}
@@ -1015,9 +1314,18 @@ export const AnalyzePage = clientEntry(
                     loading={loadingResults}
                     importingDemo={importingDemo}
                     embedded
+                    selectedHandClass={resultsDrillClass}
+                    drillHands={resultsDrillHands}
+                    drillLoading={loadingResultsDrill}
+                    onSelectHandClass={(hc) => {
+                      void loadResultsDrillHands(hc)
+                    }}
                     onOpenReplay={(hand) => {
                       replayHand = hand
                       void handle.update()
+                    }}
+                    onOpenReplayById={(handId) => {
+                      void openReplayById(handId)
                     }}
                     onImportDemo={() => {
                       void handleImportDemo()
@@ -1094,6 +1402,7 @@ export const AnalyzePage = clientEntry(
                 onDeleteBatch={handleDeleteBatch}
                 onViewBatchHands={(batchId) => {
                   filters = { ...filters, batchId }
+                  draftFilters = cloneFilterState(filters)
                   page = 1
                   navigateToSection('hands', `${routes.analyze.v4Hands.href({ tab: 'table' })}?batchId=${encodeURIComponent(batchId)}`)
                 }}
@@ -1108,6 +1417,12 @@ export const AnalyzePage = clientEntry(
           <HandReplayDrawer
             hand={replayHand}
             savingNote={savingNote}
+            solvingCfr={Boolean(replayHand && solvingHandId === replayHand.id)}
+            cfrProgressPct={cfrProgressPct}
+            onRunBrowserCfr={(hand) => {
+              void handleRunBrowserCfrForHand(hand)
+            }}
+            onCancelBrowserCfr={cancelBrowserCfr}
             onClose={() => {
               replayHand = null
               void handle.update()

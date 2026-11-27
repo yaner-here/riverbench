@@ -8,6 +8,13 @@
       "when": 1795676859280,
       "tag": "0000_productive_wraith",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795700000000,
+      "tag": "0001_analyze_integrity",
+      "breakpoints": true
     }
   ]
 }

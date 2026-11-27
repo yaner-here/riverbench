@@ -399,7 +399,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
     )
     expect(uploadsHtml).toContain('session.txt')
     expect(uploadsHtml).toContain('已分析')
-    expect(uploadsHtml).toContain('accept=".txt,.xml"')
+    expect(uploadsHtml).toContain('accept=".txt,.hh"')
     expect(uploadsHtml).toContain('4 / 100,000 手牌')
 
     const metrics: GtoReportMetric[] = [

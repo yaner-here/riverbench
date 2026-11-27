@@ -1,0 +1,1000 @@
+/** @jsxImportSource remix/component */
+import { describe, expect, test } from 'bun:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { RemixNode } from 'remix/component'
+import { renderToStream } from 'remix/component/server'
+
+import { buildHandBrowserCfrSpot, gradeHandWithBrowserCfr } from '../app/actions/analyze/public/analyze-browser-cfr.ts'
+import { HandsTableView, ReportsView, ResultsView } from '../app/actions/analyze/public/analyze-panels.tsx'
+import { HandReplayDrawer } from '../app/actions/analyze/public/analyze-replay-drawer.tsx'
+import {
+  DEFAULT_COLUMNS,
+  DEMO_BATCHES,
+  buildApiFilterPayload,
+  buildPracticeDeepLink,
+  buildStudyDeepLink,
+  createDefaultFilterState,
+  parseActionsByStreet,
+  parseHandGrading,
+  parseHandReplay,
+  type GtoReportMetric,
+  type HandHistoryRow,
+  type HandResultsData,
+} from '../app/actions/analyze/public/analyze-types.ts'
+import { analyzerSample } from '../app/data/analyzer.js'
+import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
+import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
+import { DrizzleGtoLibraryRepository } from '../app/data/storage/drizzle/gto-library-repo.ts'
+import { gtoGameModes } from '../app/data/storage/drizzle/gto-schema.ts'
+import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
+import type { IGtoLibraryRepository } from '../app/data/storage/interfaces.ts'
+import { createAppRouter } from '../app/router.ts'
+
+const resolveClientEntry = async (_id: string, component: { name: string }) => ({
+  href: '/test/analyze.js',
+  exportName: component.name,
+  importMap: { imports: {} },
+  preloads: [],
+})
+
+async function renderHtml(node: RemixNode) {
+  return await new Response(renderToStream(node, { resolveClientEntry })).text()
+}
+
+const emptyGto: IGtoLibraryRepository = {
+  listGameModes: () => [],
+  getSpotSolution: () => null,
+  listBoardUsage: () => [],
+  listAggregatedReports: () => ({ rows: [], total: 0 }),
+  hasData: () => false,
+  close: () => {},
+}
+
+function withIsolatedApp(
+  run: (ctx: {
+    app: ReturnType<typeof createAppRouter>
+    storage: ReturnType<typeof createDrizzleStorageContext>
+  }) => Promise<void>,
+) {
+  const dir = mkdtempSync(join(tmpdir(), 'rw-analyze-biz-'))
+  const gtoPath = join(dir, 'gto.sqlite')
+  const wbPath = join(dir, 'wb.sqlite')
+
+  const gtoSeed = openGtoLibrarySqlite(gtoPath, { readonly: false })
+  try {
+    gtoSeed.db
+      .insert(gtoGameModes)
+      .values({
+        id: 'Cash6mGeneral_6mNL50R50',
+        variant: 'nlholdem',
+        format: 'Cash',
+        gameType: 'regular',
+        players: 6,
+        stackBb: 100,
+        treeStyle: 'General',
+        stakes: 'NL50',
+        openSize: '2.5x',
+        cashDrop: 'none',
+        name: 'Cash • 6Max • NL50',
+        isDefault: 1,
+        nodeCount: 0,
+        spotCount: 0,
+      })
+      .run()
+  } finally {
+    gtoSeed.sqlite.close()
+  }
+
+  const storage = createDrizzleStorageContext({
+    workbenchDbPath: wbPath,
+    gtoDbPath: gtoPath,
+    readonlyGto: true,
+    seedDefaults: true,
+  })
+  const app = createAppRouter({ storage })
+  return run({ app, storage }).finally(() => {
+    storage.close()
+    Bun.gc(true)
+    try {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    } catch {}
+  })
+}
+
+describe('Analyze Phase 1: Importer parsing, poker math, positions, All-in EV & grading', () => {
+  test('ignores SUMMARY seat lines (no phantom seats) and excludes sitting-out seats', () => {
+    // analyzerSample has "*** SUMMARY *** Seat 1: Hero (button) (small blind) showed [As Kd] and won ($12)"
+    const res = importMultiFormatHands(analyzerSample.text, emptyGto)
+    expect(res.hands).toHaveLength(1)
+    const hand = res.hands[0]!
+    expect(hand.playersCount).toBe(2)
+    expect(hand.heroPos).toBe('BTN')
+    expect(hand.villainPos).toBe('BB')
+    expect(hand.relPos).toBe('IP')
+    // Non-all-in hand: allInEvBb must equal winLossBb exactly
+    expect(hand.allInEvBb).toBe(hand.winLossBb)
+    // Raise $2 to $3 on $0.50/$1.00 must store raise-to 3 (R3), not increment 2 (R2)
+    expect(parseActionsByStreet(hand.actionsJson).preflop).toContain('R3')
+
+    const sittingOutHand = `PokerStars Hand #88001: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 12:00:00 ET
+Table 'Six' 6-max Seat #1 is the button
+Seat 1: Hero ($200 in chips)
+Seat 2: Villain ($25 in chips)
+Seat 3: AwayPlayer ($100 in chips) is sitting out
+Hero: posts small blind $0.50
+Villain: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [As Ks]
+Hero: raises $1.50 to $2.50
+Villain: folds
+Uncalled bet ($1.50) returned to Hero
+Hero collected $2.00 from pot
+*** SUMMARY ***
+Total pot $2.00 | Rake $0
+Seat 1: Hero (button) (small blind) collected ($2.00)
+Seat 2: Villain (big blind) folded before Flop`
+
+    const sitRes = importMultiFormatHands(sittingOutHand, emptyGto)
+    expect(sitRes.hands).toHaveLength(1)
+    expect(sitRes.hands[0]!.playersCount).toBe(2)
+    expect(sitRes.hands[0]!.heroPos).toBe('BTN')
+    // Effective stack = min(Hero 200bb, Villain 25bb) = 25bb
+    expect(sitRes.hands[0]!.effStackBb).toBe(25)
+    // Pure uncalled RFI steal preflop is RFI, not SRP
+    expect(sitRes.hands[0]!.potType).toBe('RFI')
+  })
+
+  test('parses real playedAt timestamps in ascending chronological order', () => {
+    const text = `PokerStars Hand #99001: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/19 14:10:00 ET
+Table 'T' 2-max Seat #1 is the button
+Seat 1: Hero ($100 in chips)
+Seat 2: Villain ($100 in chips)
+Hero: posts small blind $0.50
+Villain: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [As Ks]
+Hero: raises $1.50 to $2.50
+Villain: folds
+Uncalled bet ($1.50) returned to Hero
+Hero collected $2.00 from pot
+*** SUMMARY ***
+Total pot $2.00 | Rake $0
+
+PokerStars Hand #99002: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/19 14:32:00 ET
+Table 'T' 2-max Seat #1 is the button
+Seat 1: Hero ($100 in chips)
+Seat 2: Villain ($100 in chips)
+Hero: posts small blind $0.50
+Villain: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Qh Qd]
+Hero: raises $1.50 to $2.50
+Villain: folds
+Uncalled bet ($1.50) returned to Hero
+Hero collected $2.00 from pot
+*** SUMMARY ***
+Total pot $2.00 | Rake $0`
+
+    const res = importMultiFormatHands(text, emptyGto)
+    expect(res.hands).toHaveLength(2)
+    expect(res.hands[0]!.playedAt).toBe(Date.UTC(2026, 10, 19, 19, 10, 0))
+    expect(res.hands[1]!.playedAt).toBe(Date.UTC(2026, 10, 19, 19, 32, 0))
+    expect(res.hands[1]!.playedAt).toBeGreaterThan(res.hands[0]!.playedAt)
+  })
+
+  test('computes real equity-adjusted All-in EV on pre-river all-in showdown', () => {
+    // AA vs KK preflop all-in for 100bb each; K hits on river so Hero loses -100bb actual,
+    // but AA has ~82% equity preflop -> All-in EV should be ~ +64bb!
+    const allInHand = `PokerStars Hand #77001: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 10:00:00 UTC
+Table 'HU' 2-max Seat #1 is the button
+Seat 1: Hero ($100 in chips)
+Seat 2: Villain ($100 in chips)
+Hero: posts small blind $0.50
+Villain: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [As Ah]
+Hero: raises $99.50 to $100.00 and is all-in
+Villain: calls $99.00 and is all-in
+*** FLOP *** [2c 7d 9s]
+*** TURN *** [2c 7d 9s] [4h]
+*** RIVER *** [2c 7d 9s 4h] [Kd]
+*** SHOW DOWN ***
+Hero: shows [As Ah] (a pair of Aces)
+Villain: shows [Kc Ks] (three of a kind, Kings)
+Villain collected $200.00 from pot
+*** SUMMARY ***
+Total pot $200.00 | Rake $0
+Board [2c 7d 9s 4h Kd]`
+
+    const res = importMultiFormatHands(allInHand, emptyGto)
+    expect(res.hands).toHaveLength(1)
+    const hand = res.hands[0]!
+    expect(hand.winLossBb).toBe(-100)
+    expect(hand.allInEvBb).toBeGreaterThan(55)
+    expect(hand.allInEvBb).toBeLessThan(72)
+  })
+
+  test('classifies Walk, Iso, Squeeze, 5-Bet, fold_to_rfi, limp, and true preflop aggression accurately', () => {
+    const multiScenario = `PokerStars Hand #61001: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 10:01:00 UTC
+Table 'Six' 6-max Seat #6 is the button
+Seat 1: SB ($100 in chips)
+Seat 2: Hero ($100 in chips)
+Seat 3: UTG ($100 in chips)
+Seat 4: HJ ($100 in chips)
+Seat 5: CO ($100 in chips)
+Seat 6: BTN ($100 in chips)
+SB: posts small blind $0.50
+Hero: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [9c 4d]
+UTG: folds
+HJ: folds
+CO: folds
+BTN: folds
+SB: folds
+Uncalled bet ($0.50) returned to Hero
+Hero collected $1.00 from pot
+*** SUMMARY ***
+Total pot $1.00 | Rake $0
+
+PokerStars Hand #61002: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 10:02:00 UTC
+Table 'Six' 6-max Seat #6 is the button
+Seat 1: SB ($100 in chips)
+Seat 2: BB ($100 in chips)
+Seat 3: UTG ($100 in chips)
+Seat 4: HJ ($100 in chips)
+Seat 5: Hero ($100 in chips)
+Seat 6: BTN ($100 in chips)
+SB: posts small blind $0.50
+BB: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Ac Kh]
+UTG: raises $1.50 to $2.50
+HJ: calls $2.50
+Hero: raises $9.50 to $12.00
+BTN: folds
+SB: folds
+BB: folds
+UTG: folds
+HJ: folds
+Uncalled bet ($9.50) returned to Hero
+Hero collected $6.50 from pot
+*** SUMMARY ***
+Total pot $6.50 | Rake $0
+
+PokerStars Hand #61003: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 10:03:00 UTC
+Table 'Six' 6-max Seat #6 is the button
+Seat 1: SB ($100 in chips)
+Seat 2: BB ($100 in chips)
+Seat 3: UTG ($100 in chips)
+Seat 4: Hero ($100 in chips)
+Seat 5: CO ($100 in chips)
+Seat 6: BTN ($100 in chips)
+SB: posts small blind $0.50
+BB: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [7c 2d]
+UTG: raises $1.50 to $2.50
+Hero: folds
+CO: folds
+BTN: folds
+SB: folds
+BB: folds
+Uncalled bet ($1.50) returned to UTG
+UTG collected $2.50 from pot
+*** SUMMARY ***
+Total pot $2.50 | Rake $0
+
+PokerStars Hand #61004: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 10:04:00 UTC
+Table 'Six' 6-max Seat #6 is the button
+Seat 1: SB ($100 in chips)
+Seat 2: BB ($100 in chips)
+Seat 3: UTG ($100 in chips)
+Seat 4: Hero ($100 in chips)
+Seat 5: CO ($100 in chips)
+Seat 6: BTN ($100 in chips)
+SB: posts small blind $0.50
+BB: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Jc Js]
+UTG: calls $1.00
+Hero: raises $3.00 to $4.00
+CO: folds
+BTN: folds
+SB: folds
+BB: folds
+UTG: calls $3.00
+*** FLOP *** [Ts 6h 2d]
+UTG: checks
+Hero: bets $4.00
+UTG: folds
+Uncalled bet ($4.00) returned to Hero
+Hero collected $9.50 from pot
+*** SUMMARY ***
+Total pot $9.50 | Rake $0
+Board [Ts 6h 2d]`
+
+    const res = importMultiFormatHands(multiScenario, emptyGto)
+    expect(res.hands).toHaveLength(4)
+    // Hand 1: BB Walk
+    expect(res.hands[0]!.potType).toBe('Walk')
+    expect(res.hands[0]!.heroPreflopAction).toBe('walk')
+    expect(res.hands[0]!.aggression).toBe('Blind')
+    // Hand 2: Squeeze
+    expect(res.hands[1]!.potType).toBe('Squeeze')
+    expect(res.hands[1]!.heroPreflopAction).toBe('squeeze')
+    expect(res.hands[1]!.aggression).toBe('Raiser')
+    // Hand 3: Fold facing UTG RFI (NOT fold_unopened, NOT Caller!)
+    expect(res.hands[2]!.heroPreflopAction).toBe('fold_to_rfi')
+    expect(res.hands[2]!.aggression).toBe('None')
+    // Hand 4: Iso over UTG limper
+    expect(res.hands[3]!.potType).toBe('Iso')
+    expect(res.hands[3]!.heroPreflopAction).toBe('iso')
+    expect(res.hands[3]!.aggression).toBe('Raiser')
+  })
+
+  test('normalizes mixed multi-site uploads independently and grades honestly', () => {
+    const mixedText = `Poker Hand #TM1001: Tournament #55, Hold'em No Limit (100/200) - 2026/11/20 11:00:00
+Table 'T' 2-max Seat #1 is the button
+Seat 1: Hero (2000 in chips)
+Seat 2: Villain (2000 in chips)
+Hero: posts small blind 100
+Villain: posts big blind 200
+*** HOLE CARDS ***
+Dealt to Hero [As Ks]
+Hero: raises 300 to 500
+Villain: folds
+Uncalled bet (300) returned to Hero
+Hero collected 400 from pot
+*** SUMMARY ***
+Total pot 400 | Rake 0
+
+Poker Hand #RC1001: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 11:05:00
+Table 'Rush' 2-max Seat #1 is the button
+Seat 1: Hero ($100 in chips)
+Seat 2: Villain ($100 in chips)
+Hero: posts small blind $0.50
+Villain: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Ah Qh]
+Hero: raises $1.50 to $2.50
+Villain: folds
+Uncalled bet ($1.50) returned to Hero
+Hero collected $2.00 from pot
+*** SUMMARY ***
+Total pot $2.00 | Rake $0
+
+WPT Global Hand #W5501: Tournament #88, Hold'em No Limit (50/100) - 2026/11/20 11:10:00
+Table 'WPT' 2-max Seat #1 is the button
+Seat 1: Hero (5000 in chips)
+Seat 2: Villain (5000 in chips)
+Hero: posts small blind 50
+Villain: posts big blind 100
+*** HOLE CARDS ***
+Dealt to Hero [Kd Qd]
+Hero: raises 150 to 250
+Villain: folds
+Uncalled bet (150) returned to Hero
+Hero collected 200 from pot
+*** SUMMARY ***
+Total pot 200 | Rake 0`
+
+    const res = importMultiFormatHands(mixedText, emptyGto)
+    // TM1001 and RC1001 must NOT collide as duplicates, and WPT Global in same batch must parse!
+    expect(res.hands).toHaveLength(3)
+    expect(res.hands[0]!.site).toBe('GGPoker')
+    expect(res.hands[0]!.format).toBe('MTT')
+    // 2000/200 = 10bb < 15bb -> unsupported_depth
+    expect(res.hands[0]!.status).toBe('unsupported_depth')
+    expect(res.hands[1]!.site).toBe('GGPoker')
+    expect(res.hands[1]!.format).toBe('Cash')
+    expect(res.hands[1]!.externalHandId).toBe('RC1001')
+    expect(res.hands[2]!.site).toBe('WPT')
+    expect(res.hands[2]!.format).toBe('MTT')
+  })
+
+  test('grades all DEMO_BATCHES hands as solved against real local precomputed GTO library (Flop + Preflop)', () => {
+    const { db, sqlite } = openGtoLibrarySqlite('data/gto-library.sqlite', { readonly: true })
+    const gto = new DrizzleGtoLibraryRepository(db, () => sqlite.close())
+    try {
+      let totalHands = 0
+      for (const batch of DEMO_BATCHES) {
+        const res = importMultiFormatHands(batch.text, gto, { sourceOverride: batch.source })
+        expect(res.hands.length).toBeGreaterThan(0)
+        for (const h of res.hands) {
+          totalHands++
+          expect(h.status).toBe('solved')
+          expect(h.gtoResult).not.toBe('unsolved')
+          expect(h.gtoScore).toBeGreaterThan(0)
+        }
+      }
+      expect(totalHands).toBe(8)
+    } finally {
+      gto.close()
+    }
+  })
+})
+
+describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GTO Reports', () => {
+  test('enforces XML rejection, cross-batch dedup, monthly quota limit, and non-refund on batch delete', async () => {
+    await withIsolatedApp(async ({ app, storage }) => {
+      // 1. Reject XML payload
+      const xmlRes = await app.fetch(
+        new Request('http://127.0.0.1/hand-history/upload/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: '<?xml version="1.0"?><session></session>', filename: 'test.xml' }),
+        }),
+      )
+      expect(xmlRes.status).toBe(400)
+
+      // 2. Upload 1 hand -> succeeds
+      const up1 = await app.fetch(
+        new Request('http://127.0.0.1/hand-history/upload/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: analyzerSample.text, filename: 's1.txt' }),
+        }),
+      )
+      expect(up1.status).toBe(201)
+      const up1Json = await up1.json()
+      expect(up1Json.hands).toHaveLength(1)
+
+      // 3. Re-upload exact same hand -> 409 duplicate rejected
+      const dupRes = await app.fetch(
+        new Request('http://127.0.0.1/hand-history/upload/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: analyzerSample.text, filename: 's1-copy.txt' }),
+        }),
+      )
+      expect(dupRes.status).toBe(409)
+      const dupJson = await dupRes.json()
+      expect(dupJson.duplicateCount).toBe(1)
+
+      // 4. Delete batch -> hands are gone, but monthly quota usedHands stays 1!
+      const delRes = await app.fetch(
+        new Request(`http://127.0.0.1/hand-history/analysis-batches/?id=${encodeURIComponent(up1Json.batch.id)}`, {
+          method: 'DELETE',
+        }),
+      )
+      expect(delRes.status).toBe(200)
+      const quotaAfterDel = await (await app.fetch(new Request('http://127.0.0.1/hand-history/quota/'))).json()
+      expect(quotaAfterDel.totalHands).toBe(0)
+      expect(quotaAfterDel.usedHands).toBe(1)
+
+      // 5. Set user monthly limit to 1 -> next upload must be rejected with 403
+      const meJson = await (await app.fetch(new Request('http://127.0.0.1/auth/me/'))).json()
+      storage.users.updateUser(meJson.user.id, { monthlyHandLimit: 1 })
+      const overQuota = await app.fetch(
+        new Request('http://127.0.0.1/hand-history/upload/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: analyzerSample.text, filename: 'over.txt' }),
+        }),
+      )
+      expect(overQuota.status).toBe(403)
+    })
+  })
+
+  test('handles >520 hands with native server evLossPct/freqDiff/effStackBuckets filters, full summary, 8-max positions & single-hand GET', async () => {
+    await withIsolatedApp(async ({ app, storage }) => {
+      const meJson = await (await app.fetch(new Request('http://127.0.0.1/auth/me/'))).json()
+      const demoUserId = meJson.user.id as string
+      const batch = storage.analysis.createBatch(demoUserId, {
+        source: 'PokerStars',
+        filename: 'big-520.txt',
+        handCount: 520,
+        gradedCount: 520,
+        avgGtoScore: 85,
+        netWonBb: 520,
+        allInEvBb: 520,
+        status: 'completed',
+      })
+      const rows = Array.from({ length: 520 }, (_, i) => ({
+        externalHandId: `BIG-${i + 1}`,
+        site: 'PokerStars',
+        format: 'Cash',
+        playersCount: 8,
+        stakes: '0.5/1',
+        rake: '0',
+        heroNickname: 'Hero',
+        heroPos: i < 10 ? 'MP' : i < 20 ? 'LJ' : 'BTN',
+        villainPos: 'BB',
+        relPos: 'IP' as const,
+        holeCards: 'AsKs',
+        handClass: i === 0 ? 'AA' : 'AKs',
+        board: 'Ah7d2c9s4h',
+        streetReached: 'river' as const,
+        potType: (i === 5 ? '5-Bet' : 'SRP') as '5-Bet' | 'SRP',
+        heroPreflopAction: 'made_rfi',
+        aggression: 'Raiser' as const,
+        effStackBb: i === 519 ? 10.5 : 100,
+        potBb: 20,
+        winLossBb: 1,
+        allInEvBb: 1,
+        wonWithSdBb: 1,
+        wonWithoutSdBb: 0,
+        evLossBb: i < 260 ? 2.0 : 0.0,
+        evLossPct: i === 519 ? 45.0 : 2.0,
+        gtoResult: 'best' as const,
+        gtoScore: 90,
+        freqDiffPct: i === 519 ? 35.0 : 5.0,
+        status: 'solved' as const,
+        actionsJson: '[]',
+        replayJson: JSON.stringify({
+          hole: ['As', 'Ks'],
+          board: ['Ah', '7d', '2c', '9s', '4h'],
+          heroPos: i < 10 ? 'MP' : i < 20 ? 'LJ' : 'BTN',
+          villainPos: 'BB',
+          potBb: 20,
+          steps: [
+            { street: 'preflop', player: 'Hero', type: 'raise', amount: 1.5, to: 2.5 },
+            { street: 'flop', player: 'Hero', type: 'bet', amount: 2 },
+            { street: 'turn', player: 'Hero', type: 'bet', amount: 5 },
+            { street: 'river', player: 'Hero', type: 'check' },
+          ],
+        }),
+        rawText: `raw-${i}`,
+        tag: '',
+        tagColor: '',
+        note: '',
+        playedAt: 1700000000000 + i * 1000,
+      }))
+      const inserted = storage.analysis.insertHands(demoUserId, batch.id, rows)
+
+      // 1. Server-side evLossPctMin + freqDiffMin + effStackBuckets finds hand #520 (beyond old 500 clamp!)
+      const f = createDefaultFilterState()
+      f.evLossPctMin = '40'
+      f.freqDiffMin = '30'
+      f.effStackBuckets = [10]
+      const filteredRes = await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/hands/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(buildApiFilterPayload(f, { limit: 50, offset: 0 })),
+          }),
+        )
+      ).json()
+      expect(filteredRes.total).toBe(1)
+      expect(filteredRes.rows[0].externalHandId).toBe('BIG-520')
+
+      // 2. Full-set summary on paginated page 1 computes exact avgEvLossBb = 1.00 across all 520 hands (not 0.00 from recent 100!)
+      const page1 = await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/hands/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ limit: 50, offset: 0 }),
+          }),
+        )
+      ).json()
+      expect(page1.total).toBe(520)
+      expect(page1.summary.avgEvLossBb).toBe(1)
+      expect(page1.summary.netWonBb).toBe(520)
+
+      // 3. Results includes full byPosition with MP & LJ (not truncated to 100 recentHands)
+      const resultsRes = (await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/hands/results/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }),
+        )
+      ).json()) as HandResultsData
+      expect(resultsRes.byPosition?.find((p) => p.pos === 'MP')?.hands).toBe(10)
+      expect(resultsRes.byPosition?.find((p) => p.pos === 'LJ')?.hands).toBe(10)
+      expect(resultsRes.byPosition?.find((p) => p.pos === 'BTN')?.hands).toBe(500)
+      // Render ResultsView with server byPosition -> must display MP and 500 BTN hands
+      const resultsHtml = await renderHtml(
+        <ResultsView data={resultsRes} loading={false} importingDemo={false} onOpenReplay={() => {}} onImportDemo={() => {}} />,
+      )
+      expect(resultsHtml).toContain('results-breakdown-row-MP')
+      expect(resultsHtml).toContain('results-breakdown-row-LJ')
+
+      // 4. Single-hand GET fetches oldest hand (#1) outside recentHands(100) for replay
+      const singleRes = await app.fetch(new Request(`http://127.0.0.1/hand-history/hands/${inserted[0]!.id}/`))
+      expect(singleRes.status).toBe(200)
+      const singleHand = await singleRes.json()
+      expect(singleHand.handClass).toBe('AA')
+
+      // 5. Stats: real movesCount = 520 * 4 = 2080 (NOT 520 * 2), byStreet includes preflop/flop/turn/river, byPreflopAction includes 5-Bet, byPosition includes MP/LJ
+      const statsRes = await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/hand-statistics/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({}),
+          }),
+        )
+      ).json()
+      expect(statsRes.movesCount).toBe(2080)
+      expect(statsRes.byStreet.find((s: any) => s.key === 'preflop').totalMoves).toBe(520)
+      expect(statsRes.byStreet.find((s: any) => s.key === 'flop').totalMoves).toBe(520)
+      expect(statsRes.byPreflopAction.find((s: any) => s.key === '5-Bet').totalMoves).toBe(1)
+      expect(statsRes.byPosition.find((s: any) => s.key === 'MP').totalMoves).toBe(10)
+    })
+  })
+
+  test('GTO Reports compute true opportunity-based frequencies, honor filters, fix VPIP benchmark, and do not count check-fold as C-Bet', async () => {
+    await withIsolatedApp(async ({ app }) => {
+      // Hand 1: Hero opens CO, BTN 3-bets, Hero folds (Hero faced 3-bet -> 4-Bet opp=1 hit=0; PFR=1, VPIP=1)
+      // Hand 2: Villain opens UTG, Hero in BB checks? No, Villain limps SB, Hero in BB checks (checked_bb -> VPIP=0, PFR=0)
+      // Hand 3: Hero opens BTN, BB calls, Flop BB checks, Hero CHECK-FOLDS on turn? Better: Hero checks flop (FLOP_CBET opp=1, hit=0!)
+      // Hand 4: Hero opens BTN, BB calls, Flop BB checks, Hero BETS flop (FLOP_CBET opp=1, hit=1!), Turn BB checks, Hero CHECKS turn (TURN_CBET opp=1, hit=0!)
+      const reportHands = `PokerStars Hand #51001: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 12:00:00 UTC
+Table 'R' 6-max Seat #6 is the button
+Seat 1: SB ($100 in chips)
+Seat 2: BB ($100 in chips)
+Seat 3: UTG ($100 in chips)
+Seat 4: HJ ($100 in chips)
+Seat 5: Hero ($100 in chips)
+Seat 6: BTN ($100 in chips)
+SB: posts small blind $0.50
+BB: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Ad Td]
+UTG: folds
+HJ: folds
+Hero: raises $1.50 to $2.50
+BTN: raises $5.50 to $8.00
+SB: folds
+BB: folds
+Hero: folds
+Uncalled bet ($5.50) returned to BTN
+BTN collected $6.50 from pot
+*** SUMMARY ***
+Total pot $6.50 | Rake $0
+
+PokerStars Hand #51002: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 12:05:00 UTC
+Table 'R' 2-max Seat #1 is the button
+Seat 1: Villain ($100 in chips)
+Seat 2: Hero ($100 in chips)
+Villain: posts small blind $0.50
+Hero: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [6c 3d]
+Villain: calls $0.50
+Hero: checks
+*** FLOP *** [As 8h 2d]
+Hero: checks
+Villain: checks
+*** SUMMARY ***
+Total pot $2.00 | Rake $0
+Board [As 8h 2d]
+
+PokerStars Hand #51003: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 12:10:00 UTC
+Table 'R' 2-max Seat #1 is the button
+Seat 1: Hero ($100 in chips)
+Seat 2: Villain ($100 in chips)
+Hero: posts small blind $0.50
+Villain: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [Kc Jc]
+Hero: raises $1.50 to $2.50
+Villain: calls $1.50
+*** FLOP *** [9s 7d 2c]
+Villain: checks
+Hero: checks
+*** TURN *** [9s 7d 2c] [4h]
+Villain: bets $3.00
+Hero: folds
+Uncalled bet ($3.00) returned to Villain
+Villain collected $5.00 from pot
+*** SUMMARY ***
+Total pot $5.00 | Rake $0
+Board [9s 7d 2c 4h]
+
+PokerStars Hand #51004: Hold'em No Limit ($0.50/$1.00 USD) - 2026/11/20 12:15:00 UTC
+Table 'R' 2-max Seat #1 is the button
+Seat 1: Hero ($100 in chips)
+Seat 2: Villain ($100 in chips)
+Hero: posts small blind $0.50
+Villain: posts big blind $1.00
+*** HOLE CARDS ***
+Dealt to Hero [As Qh]
+Hero: raises $1.50 to $2.50
+Villain: calls $1.50
+*** FLOP *** [Ac 5d 2s]
+Villain: checks
+Hero: bets $2.00
+Villain: calls $2.00
+*** TURN *** [Ac 5d 2s] [8c]
+Villain: checks
+Hero: checks
+*** RIVER *** [Ac 5d 2s 8c] [3h]
+Villain: checks
+Hero: bets $5.00
+Villain: folds
+Uncalled bet ($5.00) returned to Hero
+Hero collected $9.00 from pot
+*** SUMMARY ***
+Total pot $9.00 | Rake $0
+Board [Ac 5d 2s 8c 3h]`
+
+      const up = await app.fetch(
+        new Request('http://127.0.0.1/hand-history/upload/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: reportHands, filename: 'reports.txt' }),
+        }),
+      )
+      expect(up.status).toBe(201)
+
+      const repRes = (await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/reports/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ street: 'all', diff: 'all', filter: {} }),
+          }),
+        )
+      ).json()) as { metrics: GtoReportMetric[] }
+
+      const byKey = new Map(repRes.metrics.map((m) => [m.statKey, m]))
+      // Mixed 6-max + 2-max hands under unfiltered {} must NOT falsely compare against 6-Max Cash!
+      expect(byKey.get('VPIP')!.gtoPct).toBeNull()
+      expect(byKey.get('VPIP')!.diffPct).toBeNull()
+      expect(byKey.get('VPIP')!.heroPct).toBe(75.0)
+      expect(byKey.get('VPIP')!.sampleCount).toBe(4)
+
+      // When filtered to 6-max (Hand 1), Cash 6-max benchmark applies (VPIP = 34.0%, NOT 70.1%)
+      const cash6Rep = (await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/reports/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ street: 'all', diff: 'all', filter: { playersCounts: [6] } }),
+          }),
+        )
+      ).json()) as { metrics: GtoReportMetric[] }
+      expect(cash6Rep.metrics.find((m) => m.statKey === 'VPIP')!.gtoPct).toBe(34.0)
+
+      // When filtered to 2-max HU (Hands 2-4), HU 2-Max benchmark applies (VPIP = 72.5%, BTN & BB only!)
+      const huRep = (await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/reports/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ street: 'all', diff: 'all', filter: { playersCounts: [2] } }),
+          }),
+        )
+      ).json()) as { metrics: GtoReportMetric[] }
+      const huVpip = huRep.metrics.find((m) => m.statKey === 'VPIP')!
+      expect(huVpip.gtoPct).toBe(72.5)
+      expect(huVpip.byPosition.map((p) => p.pos)).toEqual(['BTN', 'BB'])
+
+      // PFR = 3/4 = 75%, VPIP/PFR = 100% (never > 100%)
+      expect(byKey.get('PFR')!.heroPct).toBe(75.0)
+      expect(byKey.get('VPIP_TO_PFR')!.heroPct).toBe(100.0)
+
+      // Hand 1 was a 3-Bet pot by BTN (NOT Hero!) -> Hero THREE_BET opportunities = 0, FOUR_BET opp = 1 hit = 0
+      expect(byKey.get('THREE_BET')!.sampleCount).toBe(0)
+      expect(byKey.get('FOUR_BET')!.sampleCount).toBe(1)
+      expect(byKey.get('FOUR_BET')!.heroPct).toBe(0)
+
+      // FLOP_CBET: Hand 3 (opp=1, Hero checked -> hit=0) + Hand 4 (opp=1, Hero bet -> hit=1) => 1/2 = 50%!
+      expect(byKey.get('FLOP_CBET')!.sampleCount).toBe(2)
+      expect(byKey.get('FLOP_CBET')!.heroPct).toBe(50.0)
+
+      // TURN_CBET: Hand 4 only (opp=1 after flop c-bet, Hero checked -> hit=0) => 0%!
+      expect(byKey.get('TURN_CBET')!.sampleCount).toBe(1)
+      expect(byKey.get('TURN_CBET')!.heroPct).toBe(0)
+
+      // RIVER_CBET: Hand 4 (opp=1, Hero bet -> hit=1) => 100%
+      expect(byKey.get('RIVER_CBET')!.sampleCount).toBe(1)
+      expect(byKey.get('RIVER_CBET')!.heroPct).toBe(100.0)
+
+      // Filter propagation: filtering to heroPositions=['CO'] scopes GTO Reports to Hand 1 only!
+      const coRep = (await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/reports/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ street: 'all', diff: 'all', filter: { heroPositions: ['CO'] } }),
+          }),
+        )
+      ).json()) as { metrics: GtoReportMetric[] }
+      expect(coRep.metrics.find((m) => m.statKey === 'VPIP')!.sampleCount).toBe(1)
+      expect(coRep.metrics.find((m) => m.statKey === 'FLOP_CBET')!.sampleCount).toBe(0)
+
+      // VPIP-only filter on /hand-history/hands/ must exclude Hand 2 (checked_bb) -> 3 hands
+      const vpipHands = await (
+        await app.fetch(
+          new Request('http://127.0.0.1/hand-history/hands/', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ vpipOnly: true }),
+          }),
+        )
+      ).json()
+      expect(vpipHands.total).toBe(3)
+
+      // ReportsView renders "—" for 0-sample metrics and renders clickable article link
+      const reportsHtml = await renderHtml(
+        <ReportsView
+          metrics={coRep.metrics}
+          loading={false}
+          streetFilter="all"
+          diffFilter="all"
+          valuesMode="relative"
+          formatFilter=""
+          selectedStatKey="FLOP_CBET"
+          onChangeFilter={() => {}}
+        />,
+      )
+      expect(reportsHtml).toContain('—')
+      expect(reportsHtml).toContain('href="/study/guide"')
+    })
+  })
+
+  test('dead-blind replay pot tracking and Practice deep link preserve gametype & 4-Bet/5-Bet', () => {
+    const deadBlindRaiseHand: HandHistoryRow = {
+      id: 'h-db',
+      userId: 'u1',
+      batchId: 'b1',
+      site: 'PokerStars',
+      format: 'MTT',
+      playersCount: 6,
+      stakes: '0.5/1',
+      rake: '0',
+      heroNickname: 'Hero',
+      heroPos: 'HJ',
+      villainPos: 'CO',
+      relPos: 'OOP',
+      holeCards: 'AsKd',
+      handClass: 'AKo',
+      board: '',
+      streetReached: 'preflop',
+      potType: '4-Bet',
+      heroPreflopAction: 'made_rfi',
+      aggression: 'Raiser',
+      effStackBb: 40,
+      potBb: 6.5,
+      winLossBb: 1,
+      allInEvBb: 1,
+      wonWithSdBb: 0,
+      wonWithoutSdBb: 1,
+      evLossBb: 0,
+      evLossPct: 0,
+      gtoResult: 'unsolved',
+      gtoScore: 0,
+      freqDiffPct: 0,
+      status: 'unsolved',
+      actionsJson: '[]',
+      replayJson: JSON.stringify({
+        hole: ['As', 'Kd'],
+        board: [],
+        heroPos: 'HJ',
+        villainPos: 'CO',
+        potBb: 6.5,
+        steps: [
+          { street: 'preflop', player: 'SB', type: 'small-blind', amount: 0.5 },
+          { street: 'preflop', player: 'BB', type: 'big-blind', amount: 1.0 },
+          { street: 'preflop', player: 'Hero', type: 'dead-blind', amount: 1.5 },
+          { street: 'preflop', player: 'Hero', type: 'raise', amount: 2.0, to: 3.0 },
+        ],
+      }),
+      rawText: '',
+      tag: '',
+      tagColor: '',
+      note: '',
+      playedAt: Date.now(),
+      createdAt: Date.now(),
+    }
+    const replay = parseHandReplay(deadBlindRaiseHand)
+    // 0.5 (SB) + 1.0 (BB) + 1.5 (Hero dead+live) + 2.0 (raise delta to 3.0) = 5.0 BB (not 6.0!)
+    expect(replay.steps.at(-1)!.potEstimateBb).toBe(5)
+
+    const practiceUrl = buildPracticeDeepLink(deadBlindRaiseHand)
+    expect(practiceUrl).toContain('gametype=Mtt8mClassic_Ante40')
+    expect(practiceUrl).toContain('preflop_actions=R3')
+    expect(practiceUrl).toContain('heroPos=HJ')
+  })
+
+  test('rebuilds Study/Practice deep links from real recorded preflop & postflop actions', () => {
+    const fourBetDraft = importMultiFormatHands(DEMO_BATCHES[0]!.text, emptyGto).hands[3]!
+    const row: HandHistoryRow = {
+      id: 'h-4bet',
+      userId: 'u1',
+      batchId: 'b1',
+      createdAt: Date.now(),
+      ...fourBetDraft,
+    }
+    const studyUrl = buildStudyDeepLink(row)
+    // Hand #9101004: UTG raises to 2.5, HJ F, CO F, BTN 3-bets to 8, SB F, BB F, UTG 4-bets to 22, BTN C
+    expect(studyUrl).toContain('preflop_actions=R2.5-F-F-R8-F-F-R22-C')
+    expect(studyUrl).toContain('flop_actions=B14-F')
+    expect(studyUrl).toContain('board=Qs9c4d')
+  })
+
+  test('runs Browser CFR purely client-side, persists via PATCH /hand-history/hands/grade/, and renders honest CFR vs heuristic provenance badges', async () => {
+    await withIsolatedApp(async ({ app }) => {
+      // 1. Upload Hand #9101001 (goes to river)
+      const up = await app.fetch(
+        new Request('http://127.0.0.1/hand-history/upload/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: DEMO_BATCHES[0]!.text, filename: 'ps.txt', source: 'PokerStars' }),
+        }),
+      )
+      expect(up.status).toBe(201)
+      const upJson = (await up.json()) as { hands: HandHistoryRow[] }
+      const riverHand = upJson.hands[0]!
+      // Server upload never runs CFR (only heuristic library or unsolved)
+      expect(parseHandGrading(riverHand.replayJson)?.source).not.toBe('browser-cfr')
+
+      // 2. Build Browser CFR spot & solve in browser-cfr engine (no /api/solve* call)
+      const spot = buildHandBrowserCfrSpot(riverHand, 80)
+      expect(spot).not.toBeNull()
+      expect(spot!.street).toBe('river')
+      expect(spot!.request.board).toBe('Ah7d2c9s4h')
+
+      const cfrResult = await gradeHandWithBrowserCfr(riverHand, { iterations: 80 })
+      expect(cfrResult).not.toBeNull()
+      expect(cfrResult!.status).toBe('solved')
+      expect(cfrResult!.grading.source).toBe('browser-cfr')
+      expect(cfrResult!.grading.label).toBe('浏览器 CFR 实算')
+      expect(Number.isFinite(cfrResult!.grading.exploitabilityBb100)).toBe(true)
+
+      // 3. Persist Browser CFR grade via PATCH /hand-history/hands/grade/
+      const patchRes = await app.fetch(
+        new Request('http://127.0.0.1/hand-history/hands/grade/', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: riverHand.id, ...cfrResult }),
+        }),
+      )
+      expect(patchRes.status).toBe(200)
+      const savedHand = (await patchRes.json()) as HandHistoryRow
+      expect(parseHandGrading(savedHand.replayJson)?.source).toBe('browser-cfr')
+
+      // 4. UI transparently renders CFR badge in HandsTableView & Browser CFR button/provenance in HandReplayDrawer
+      const tableHtml = await renderHtml(
+        <HandsTableView
+          rows={[savedHand]}
+          total={1}
+          loading={false}
+          importingDemo={false}
+          columns={DEFAULT_COLUMNS}
+          visibleColumnKeys={DEFAULT_COLUMNS.filter((c) => c.defaultVisible).map((c) => c.key)}
+          sortBy="playedAt"
+          sortDir="desc"
+          density="normal"
+          page={1}
+          pageSize={50}
+          savingNote={false}
+          onSort={() => {}}
+          onToggleDensity={() => {}}
+          onToggleColumn={() => {}}
+          onReorderColumn={() => {}}
+          onMoveColumnStep={() => {}}
+          onResetColumns={() => {}}
+          onPageChange={() => {}}
+          onOpenReplay={() => {}}
+          onSaveNoteTag={async () => true}
+          onBatchBrowserCfr={() => {}}
+          onImportDemo={() => {}}
+        />,
+      )
+      expect(tableHtml).toContain('hands-browser-cfr-btn')
+      expect(tableHtml).toContain('>CFR<')
+
+      const drawerHtml = await renderHtml(
+        <HandReplayDrawer
+          hand={savedHand}
+          savingNote={false}
+          onRunBrowserCfr={() => {}}
+          onClose={() => {}}
+          onSaveNoteTag={async () => true}
+        />,
+      )
+      expect(drawerHtml).toContain('浏览器 CFR 实算')
+      expect(drawerHtml).toContain('replay-run-cfr-btn')
+    })
+  })
+})

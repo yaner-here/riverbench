@@ -34,7 +34,7 @@ test('blank Analyze and empty result cohorts have different reachable states',()
 test('Analyze Hands workspace exposes River Workbench format tabs, table headers, and replay drawer',async()=>{
   const {router}=await import('../app/router.ts');
   const html=await (await router.fetch(new Request('http://127.0.0.1/analyze/hands'))).text();
-  for(const text of ['Cash','MTT','RiverBench','聚合报告','上传手牌历史','总 EV 损失','GTO','EV损失']){
+  for(const text of ['Cash','MTT','RiverBench','分析报告','上传手牌历史','平均 EV 损失','GTO','EV损失']){
     expect(html).toContain(text);
   }
   expect(html).toContain('aria-label="手牌实录回放"');

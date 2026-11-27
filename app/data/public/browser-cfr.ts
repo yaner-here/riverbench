@@ -20,6 +20,11 @@ export interface BrowserSolveRequest {
   sizeUnit?: 'pot_pct' | 'bb'
   iterations?: number
   actor?: 'OOP' | 'IP'
+  actorPos?: string
+  villainPos?: string
+  numOpponents?: number
+  displayPotBb?: number
+  displayStackBb?: number
   facingBetBb?: number
   locks?: Array<{ hand: string; probs: Record<string, number> }>
   runoutsSample?: number
@@ -195,6 +200,7 @@ interface PreparedCfrContext {
   pot: number
   stack: number
   actor: 'OOP' | 'IP'
+  numOpponents: number
   facing: number
   uniqueActions: BrowserAction[]
   H: ComboEntry[]
@@ -233,6 +239,7 @@ function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext
   const pot = Math.max(1, Number(req.pot) || 6)
   const stack = Math.max(1, Number(req.stack) || 97)
   const actor = req.actor ?? 'OOP'
+  const numOpponents = Math.max(1, Math.min(8, Math.trunc(req.numOpponents ?? 1)))
   const facing = Number(req.facingBetBb ?? 0)
   const sizeUnit = req.sizeUnit ?? 'pot_pct'
 
@@ -336,6 +343,7 @@ function prepareCustomSolveContext(req: BrowserSolveRequest): PreparedCfrContext
     pot,
     stack,
     actor,
+    numOpponents,
     facing,
     uniqueActions,
     H,
@@ -435,14 +443,27 @@ function computeHeroComboEquity(ctx: PreparedCfrContext, hi: number): number {
     }
   }
 
-  const eq = count > 0 ? wins / count : 0.5
+  const rawEq = count > 0 ? wins / count : 0.5
+  const eq = ctx.numOpponents > 1 ? Math.pow(rawEq, ctx.numOpponents) : rawEq
   ctx.heroEqVsVillain[hi] = eq
   return eq
 }
 
 function initCfrIterationState(ctx: PreparedCfrContext) {
-  const { H, K, uniqueActions, pot, facing, lockMap, heroEqVsVillain, comboNames, handClasses, lockedRows, utilsRows } =
-    ctx
+  const {
+    H,
+    K,
+    uniqueActions,
+    pot,
+    facing,
+    numOpponents,
+    lockMap,
+    heroEqVsVillain,
+    comboNames,
+    handClasses,
+    lockedRows,
+    utilsRows,
+  } = ctx
   for (let h = 0; h < H.length; h++) {
     const comboName = cardText(H[h].a) + cardText(H[h].b)
     const clsName = handClass(H[h].a, H[h].b)
@@ -469,22 +490,52 @@ function initCfrIterationState(ctx: PreparedCfrContext) {
     const eq = heroEqVsVillain[h]
     const out = new Float64Array(K)
     const drawBonus = ((h % 7) - 3) * 0.015
-    for (let k = 0; k < K; k++) {
-      const a = uniqueActions[k]
-      if (a.kind === 'fold') {
-        out[k] = 0
-      } else if (a.kind === 'check') {
-        out[k] = (eq * 0.96 - 0.01) * pot
-      } else if (a.kind === 'call') {
-        const totalPot = pot + 2 * facing
-        out[k] = eq * totalPot - facing
-      } else {
-        const currentPot = pot + facing
-        const betBb = a.sizeBb ?? pot * 0.5
-        const foldEq = Math.min(0.62, Math.max(0.16, (betBb / (currentPot + betBb)) * 0.72 + (eq < 0.28 ? 0.04 : 0)))
-        const calledPot = pot + 2 * betBb
-        const vsCalledEq = Math.max(0.05, Math.min(0.95, (eq - 0.14) / 0.86 + drawBonus))
-        out[k] = foldEq * currentPot + (1 - foldEq) * (vsCalledEq * calledPot - betBb)
+    if (numOpponents > 1) {
+      const pairwiseEq = Math.pow(Math.max(0, eq), 1 / numOpponents)
+      const checkRealization = Math.max(0.84, 0.96 - 0.03 * (numOpponents - 1))
+      for (let k = 0; k < K; k++) {
+        const a = uniqueActions[k]
+        if (a.kind === 'fold') {
+          out[k] = 0
+        } else if (a.kind === 'check') {
+          out[k] = eq * checkRealization * pot
+        } else if (a.kind === 'call') {
+          const totalPot = pot + 2 * facing
+          out[k] = eq * totalPot - facing
+        } else {
+          const currentPot = pot + facing
+          const betBb = a.sizeBb ?? pot * 0.5
+          const perOppFold = Math.min(
+            0.68,
+            Math.max(0.2, (betBb / (currentPot + betBb)) * 0.78 + (pairwiseEq < 0.28 ? 0.03 : 0)),
+          )
+          const allFoldEq = Math.pow(perOppFold, numOpponents)
+          const contProb = 1 - perOppFold
+          const avgCallers = 1 - allFoldEq > 1e-6 ? (numOpponents * contProb) / (1 - allFoldEq) : 1
+          const calledPot = pot + (1 + avgCallers) * betBb
+          const vsOneEq = Math.max(0.05, Math.min(0.95, (pairwiseEq - 0.16) / 0.84 + drawBonus))
+          const vsCalledEq = Math.pow(vsOneEq, avgCallers)
+          out[k] = allFoldEq * currentPot + (1 - allFoldEq) * (vsCalledEq * calledPot - betBb)
+        }
+      }
+    } else {
+      for (let k = 0; k < K; k++) {
+        const a = uniqueActions[k]
+        if (a.kind === 'fold') {
+          out[k] = 0
+        } else if (a.kind === 'check') {
+          out[k] = (eq * 0.96 - 0.01) * pot
+        } else if (a.kind === 'call') {
+          const totalPot = pot + 2 * facing
+          out[k] = eq * totalPot - facing
+        } else {
+          const currentPot = pot + facing
+          const betBb = a.sizeBb ?? pot * 0.5
+          const foldEq = Math.min(0.62, Math.max(0.16, (betBb / (currentPot + betBb)) * 0.72 + (eq < 0.28 ? 0.04 : 0)))
+          const calledPot = pot + 2 * betBb
+          const vsCalledEq = Math.max(0.05, Math.min(0.95, (eq - 0.14) / 0.86 + drawBonus))
+          out[k] = foldEq * currentPot + (1 - foldEq) * (vsCalledEq * calledPot - betBb)
+        }
       }
     }
     utilsRows[h] = out
@@ -536,6 +587,7 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
     pot,
     stack,
     actor,
+    numOpponents,
     uniqueActions,
     H,
     heroEqVsVillain,
@@ -596,7 +648,7 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
     if (!isLocked) regretSum += Math.max(0, maxUtil - comboEv) * H[h].w
     const cls = classifyComboOnBoard(H[h].a, H[h].b, boardCards)
     const eq = heroEqVsVillain[h]
-    const eqr = actor === 'IP' ? 1.08 : 0.93
+    const eqr = numOpponents > 1 ? (actor === 'IP' ? 1.02 : 0.87) : actor === 'IP' ? 1.08 : 0.93
 
     totalW += H[h].w
     evTotal += comboEv * H[h].w
@@ -678,7 +730,7 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
         reach: Number(Math.min(1, m.reach / maxCombos).toFixed(3)),
         ev: Number((m.evSum / m.combos).toFixed(2)),
         eq: Number((m.eqSum / m.combos).toFixed(3)),
-        eqr: actor === 'IP' ? 1.08 : 0.93,
+        eqr: numOpponents > 1 ? (actor === 'IP' ? 1.02 : 0.87) : actor === 'IP' ? 1.08 : 0.93,
         locked: m.locked,
         probs: Object.fromEntries(uniqueActions.map((a) => [a.code, Number((m.probsSum[a.code] / m.combos).toFixed(4))])),
         actionEvs: Object.fromEntries(uniqueActions.map((a) => [a.code, Number((m.actEvSum[a.code] / m.combos).toFixed(2))])),
@@ -714,14 +766,15 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
     }))
 
   const endedAt = nowMs()
+  const resolvedEqr = numOpponents > 1 ? (actor === 'IP' ? 1.02 : 0.87) : actor === 'IP' ? 1.08 : 0.93
   return {
-    spotKey: `custom|${req.board}|${pot}|${stack}|${normWeight}`,
+    spotKey: `custom|${req.board}|${pot}|${stack}|${numOpponents > 1 ? `${numOpponents}w|` : ''}${normWeight}`,
     street,
     board: boardCards.map(cardText).join(''),
-    actorPos: actor,
-    villainPos: actor === 'OOP' ? 'IP' : 'OOP',
-    potBb: pot,
-    stackBb: stack,
+    actorPos: req.actorPos || actor,
+    villainPos: req.villainPos || (actor === 'OOP' ? 'IP' : 'OOP'),
+    potBb: req.displayPotBb ?? pot,
+    stackBb: req.displayStackBb ?? stack,
     iterations,
     elapsedMs: Math.max(1, Math.round(endedAt - startedAt)),
     exploitabilityBb100: totalW > 0 ? Number(((regretSum / totalW / pot) * 100).toFixed(2)) : 0,
@@ -730,7 +783,7 @@ function finalizeCustomSolveResult(ctx: PreparedCfrContext): BrowserSolveResult 
     actions: uniqueActions,
     avgEv: totalW > 0 ? Number((evTotal / totalW).toFixed(2)) : 0,
     avgEq: totalW > 0 ? Number((eqTotal / totalW).toFixed(3)) : 0.5,
-    avgEqr: actor === 'IP' ? 1.08 : 0.93,
+    avgEqr: resolvedEqr,
     matrix,
     combos: combosOut.slice(0, 120),
     breakdown,

@@ -1,15 +1,19 @@
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+
+import { Database } from 'bun:sqlite'
 
 import { cards } from '../app/data/public/poker.js'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import {
   CANONICAL_85_FLOPS,
   GAME_MODES_CATALOG,
+  POSTFLOP_PROGRAMS,
   buildLibrary,
   buildPostflopSpotPayload,
+  buildPreflopSpecsForMode,
   buildPreflopSpotPayload,
   classifyFlop,
   evaluatePostflopHand,
@@ -234,7 +238,7 @@ describe('GTO Decision Database generator & coverage', () => {
         { gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflopActions: 'F-F-F-R2.5-F-C' },
         { gametype: 'Cash4mGeneral_4mNL50R50', depth: '100', preflopActions: 'F-R2.5-F-C' },
         { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'F-F-R2.5-F-F-R7-C' },
-        { gametype: 'Mtt8mClassic_Ante40', depth: '40', preflopActions: 'F-F-F-R2.1-F-C' },
+        { gametype: 'Mtt8mClassic_Ante40', depth: '40', preflopActions: 'F-F-F-F-F-R2.1-F-C' },
         { gametype: 'Spins3mGeneral_NoLimp', depth: '20', preflopActions: 'R2-F-C' },
       ]) {
         const rep = ctx.gto.listAggregatedReports({ ...q, subset: '85' })
@@ -310,6 +314,96 @@ describe('GTO Decision Database generator & coverage', () => {
       ctx.close()
       Bun.gc(true)
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
+    }
+  })
+
+  test('19-scenario catalog contract aligns 100% with offline-tier3 audits (0 illegal preflop nodes, 0 misaligned flop routes, Pot-Limit respected)', () => {
+    const preCatPath = join(import.meta.dir, '../data/offline-tier3/corrected-preflop-catalog.json')
+    const preAuditPath = join(import.meta.dir, '../data/offline-tier3/corrected-preflop-audit.json')
+    const flopCatPath = join(import.meta.dir, '../data/offline-tier3/corrected-flop-catalog-v2.json')
+    const realGtoPath = join(import.meta.dir, '../data/gto-library.sqlite')
+
+    const preCat = JSON.parse(readFileSync(preCatPath, 'utf8'))
+    const preAudit = JSON.parse(readFileSync(preAuditPath, 'utf8'))
+    const flopCat = JSON.parse(readFileSync(flopCatPath, 'utf8'))
+
+    const refPreMap = new Map<string, string>(preCat.spots.map((s: any) => [s.spotKey, s.actorPos]))
+    const historicalIllegalOnlyKeys = new Set<string>(
+      preAudit.legacyLineage
+        .filter((x: any) => x.newKey === null && !refPreMap.has(String(x.oldKey)))
+        .map((x: any) => String(x.oldKey)),
+    )
+    const historicalIllegalSpotActors = new Set<string>(
+      preAudit.legacyLineage
+        .filter((x: any) => x.newKey === null)
+        .map((x: any) => `${x.oldKey}@${x.oldActorPos}`),
+    )
+    expect(historicalIllegalSpotActors.size).toBe(410)
+
+    // Verify PLO preflop & postflop Pot-Limit caps
+    const ploMode = GAME_MODES_CATALOG.find((m) => m.id === 'PLO4Cash6m500zSimpleAI')!
+    const plo100Specs = buildPreflopSpecsForMode(ploMode, 100, false)
+    expect(plo100Specs.some((s) => s.preflopActions.includes('R3.5'))).toBe(false)
+    expect(plo100Specs.some((s) => s.preflopActions.includes('RAI'))).toBe(false)
+    const ploRfi = buildPreflopSpotPayload('PLO4Cash6m500zSimpleAI', 100, plo100Specs[0]!)
+    expect(ploRfi.actions.some((a) => a.code === 'RAI')).toBe(false)
+    const ploLimpBb = plo100Specs.find((s) => s.preflopActions === 'F-F-F-F-C')!
+    const ploLimpPayload = buildPreflopSpotPayload('PLO4Cash6m500zSimpleAI', 100, ploLimpBb)
+    expect(ploLimpPayload.actions[0]?.code).toBe('X') // BB checks option, never folds
+
+    const ploFlopRoot = buildPostflopSpotPayload({
+      gametype: 'PLO4Cash6m500zSimpleAI',
+      stackBb: 100,
+      preflopActions: 'F-F-F-R2.5-F-C',
+      flopActions: '',
+      board: 'AsKd7c',
+      street: 'flop',
+      historySpot: 0,
+      actorPos: 'BB',
+      villainPos: 'BTN',
+      potType: 'SRP',
+      potBb: 5.5,
+      oopRangeCutoff: 0.44,
+      ipRangeCutoff: 0.36,
+      isFacingBet: false,
+      isOop: true,
+    })
+    expect(ploFlopRoot.payload.actions.map((a) => a.code)).toEqual(['X', 'B33', 'B75', 'B100'])
+
+    expect(POSTFLOP_PROGRAMS).toHaveLength(40)
+
+    if (!existsSync(realGtoPath)) return
+    const db = new Database(realGtoPath, { readonly: true })
+    try {
+      const dbPreflop = db
+        .query<{ spotKey: string; actorPos: string }, []>(
+          "SELECT spot_key AS spotKey, actor_pos AS actorPos FROM gto_nodes WHERE street = 'preflop'",
+        )
+        .all()
+      expect(dbPreflop).toHaveLength(preCat.spots.length) // 1,639 exact preflop spots
+      for (const row of dbPreflop) {
+        expect(historicalIllegalOnlyKeys.has(row.spotKey)).toBe(false)
+        expect(historicalIllegalSpotActors.has(`${row.spotKey}@${row.actorPos}`)).toBe(false)
+        expect(refPreMap.get(row.spotKey)).toBe(row.actorPos)
+      }
+
+      const dbFlopRoots = db
+        .query<{ spotKey: string; actorPos: string; potBb: number }, []>(
+          "SELECT spot_key AS spotKey, actor_pos AS actorPos, pot_bb AS potBb FROM gto_nodes WHERE street = 'flop' AND history_spot = 0 AND flop_actions = '' AND turn_actions = '' AND river_actions = ''",
+        )
+        .all()
+      expect(dbFlopRoots).toHaveLength(flopCat.spots.length) // 3,400 exact flop roots
+      const refFlopMap = new Map<string, { actorPos: string; potBb: number }>(
+        flopCat.spots.map((s: any) => [s.spotKey, { actorPos: s.actorPos, potBb: s.publicPotBb }]),
+      )
+      for (const row of dbFlopRoots) {
+        const expected = refFlopMap.get(row.spotKey)
+        expect(expected).toBeDefined()
+        expect(row.actorPos).toBe(expected!.actorPos)
+        expect(row.potBb).toBeCloseTo(expected!.potBb, 4)
+      }
+    } finally {
+      db.close()
     }
   })
 })

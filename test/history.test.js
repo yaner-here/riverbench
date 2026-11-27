@@ -182,10 +182,12 @@ Board [2c 7d 9h]
   expect(c3Res.hands[0].heroPos).toBe('HJ');
   expect(c3Res.hands[0].villainPos).toBe('CO');
   expect(c3Res.hands[0].relPos).toBe('OOP');
-  // invested = 1.50 (dead-blind) + 3.00 (preflop raise) + 10.00 (flop raise) - 4.00 (refund) = 10.50; collected = 14.00 -> +3.50 BB
-  expect(c3Res.hands[0].winLossBb).toBe(3.5);
+  // invested = 1.50 (dead-blind: 0.50 dead + 1.00 live BB) + 2.00 (raise to 3.00 delta) + 10.00 (flop raise) - 4.00 (refund) = 9.50; collected = 14.00 -> +4.50 BB
+  expect(c3Res.hands[0].winLossBb).toBe(4.5);
   expect(c3Res.hands[0].heroPreflopAction).toBe('made_rfi');
-  expect(c3Res.hands[0].gtoScore).toBeGreaterThan(0);
+  // Empty probs/actionEvs spot must honestly report unsolved rather than NaN or fabricated score
+  expect(Number.isFinite(c3Res.hands[0].gtoScore)).toBe(true);
+  expect(c3Res.hands[0].status).toBe('unsolved');
 
   // H11 + H12 + M7: GGPoker Player N action lines + skipped duplicate alignment + HU BTN=IP + fold before showdown + checked BB + missing hole cards
   const ggText = `Poker Hand #TM7001: Tournament #10, Hold'em No Limit (100/200) - 2026/11/22 10:00:00
