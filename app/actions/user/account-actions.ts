@@ -1,5 +1,5 @@
 import { toPublicUser } from '../../data/storage/drizzle/user-repo.ts'
-import { DEFAULT_DASHBOARD_TILES } from '../../data/storage/index.ts'
+import { DEFAULT_DASHBOARD_TILES } from '../../data/public/settings-defaults.ts'
 import {
   logoutCookie,
   requireActorUser,

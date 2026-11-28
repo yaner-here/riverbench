@@ -5,8 +5,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RemixNode } from 'remix/component'
 import { renderToStream } from 'remix/component/server'
-import { ALL_SHORTCUT_TILES, DEFAULT_SELECTED_TILE_IDS, DashboardView } from '../app/actions/public/dashboard-view.tsx'
+import { ALL_SHORTCUT_TILES, DashboardView } from '../app/actions/public/dashboard-view.tsx'
 import { UserPage } from '../app/actions/user/public/user-view.tsx'
+import { DEFAULT_DASHBOARD_TILES } from '../app/data/public/settings-defaults.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
@@ -66,7 +67,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
 
   test('Dashboard renders 8 unique default tiles + 5 extra tiles without duplicate destinations or fake telemetry', async () => {
     expect(ALL_SHORTCUT_TILES.length).toBe(13)
-    expect(DEFAULT_SELECTED_TILE_IDS.length).toBe(8)
+    expect(DEFAULT_DASHBOARD_TILES.length).toBe(8)
     // Every shortcut tile must point to a strictly unique route href
     const tileHrefs = ALL_SHORTCUT_TILES.map((tile) => `${tile.page}:${tile.sub ?? ''}`)
     expect(new Set(tileHrefs).size).toBe(ALL_SHORTCUT_TILES.length)
@@ -86,10 +87,10 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     expect(html).not.toContain('Jungleman')
     expect(html).not.toContain('4d 5h left')
 
-    for (const id of DEFAULT_SELECTED_TILE_IDS) {
+    for (const id of DEFAULT_DASHBOARD_TILES) {
       expect(html).toContain(`data-tst="dashboard-settings-selected:${id}"`)
     }
-    const extraIds = ALL_SHORTCUT_TILES.map((t) => t.id).filter((id) => !DEFAULT_SELECTED_TILE_IDS.includes(id))
+    const extraIds = ALL_SHORTCUT_TILES.map((t) => t.id).filter((id) => !DEFAULT_DASHBOARD_TILES.includes(id))
     expect(extraIds.length).toBe(5)
     for (const id of extraIds) {
       expect(html).toContain(`data-tst="dashboard-settings-available:${id}"`)

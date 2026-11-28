@@ -1,30 +1,19 @@
 import { and, desc, eq } from 'drizzle-orm'
 
-import { createDefaultAppearancePrefs, createDefaultHotkeysPrefs } from '../../public/settings-defaults.ts'
+import { createDefaultAppearancePrefs, createDefaultHotkeysPrefs, DEFAULT_DASHBOARD_TILES } from '../../public/settings-defaults.ts'
 
 import type { PokerVariant } from '../../public/gto-library-types.ts'
 import type { IUserSettingsRepository, LocaleCode, SavedSpotRecord, UserSettingsRecord } from '../interfaces.ts'
 import type { WorkbenchDb } from './connection.ts'
 import { savedSpots, userSettings } from './schema.ts'
 
-export const DEFAULT_GAME_SETTINGS = {
+const DEFAULT_GAME_SETTINGS = {
   cash: { type: 'General', rake: 'NL50' },
   spins: { type: 'General', withLimp: 'No' },
   mtt: { mode: 'Auto' },
 }
 
-export const DEFAULT_DASHBOARD_TILES = [
-  'StudySolutions_lib',
-  'PracticeTrainer',
-  'AnalyzeFilesV4',
-  'StudyCustomSolutions',
-  'PracticeRangeBuilder',
-  'AnalyzeHandsV4',
-  'StudyReports',
-  'external_HelpCenter',
-]
-
-export const DEFAULT_TRAINER_PREFS = {
+const DEFAULT_TRAINER_PREFS = {
   tables: 1,
   mode: 'stop_end_of_hand',
   grouping: 'swv_grouping_none',
