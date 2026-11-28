@@ -9,7 +9,7 @@
 import { attrs, clientEntry, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { cards, cardText, grid } from '../../../data/public/poker.js'
+import { cards, cardText, grid, handClass, parseRange } from '../../../data/public/poker.js'
 import { isCfrAbortError, runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
 import type { GtoSpotPayload } from '../../../data/storage/interfaces.ts'
 import { routes } from '../../../routes.ts'
@@ -103,15 +103,26 @@ const DEFAULT_HOLDEM_SOLVE_RANGES = {
   oopRange: 'QQ+,AKs,AKo,AQs,AJs,KQs,QJs,JTs,T9s,98s,77,33',
   ipRange: 'JJ+,AKs,AKo,AQs,AQo,KQs,QJs,JTs,T9s,98s,87s,66',
 }
+const UNMODELED_COMBO_WEIGHT = 0.001
+const RANGE_COVERAGE_PREFIX = `*:${UNMODELED_COMBO_WEIGHT},`
 
-function supportsExactStudySolve(board: string, numOpponents = 1) {
-  if (numOpponents !== 1) return false
+function supportsExactStudySolve(board: string, numOpponents: number, requireFullMatrix: boolean) {
+  if (numOpponents !== 1 || requireFullMatrix) return false
   try {
     const cardCount = cards(board).length
     return cardCount === 4 || cardCount === 5
   } catch {
     return false
   }
+}
+
+function hasCompletePostflopMatrix(spot: GtoSpotPayload, board: string) {
+  const legalHands = new Set(parseRange('*', cards(board)).map(({ a, b }) => handClass(a, b)))
+  return grid.every((hand) => {
+    const cell = spot.matrix[hand]
+    if (!legalHands.has(hand)) return !(cell && cell.combos > 0)
+    return cell && cell.combos > 0 && spot.actions.some((action) => (cell.probs[action.code] ?? 0) > 0)
+  })
 }
 
 // The fixed options cover the live solver and packed GTO library classifications.
@@ -141,11 +152,18 @@ function formatStrategySource(spot: SpotSolutionModel): string {
       return '策略来源：离线 GTO 数据库'
   }
   if (spot.solvedInBrowser) {
+    const request = spot.browserSolveRequest
+    const numOpponents = request?.numOpponents ?? 1
+    const actorRange = request?.actor === 'IP' ? request.ipRange : request?.oopRange
+    const coverage = actorRange?.startsWith(RANGE_COVERAGE_PREFIX)
+      ? ` · 其余合法组合 ${UNMODELED_COMBO_WEIGHT * 100}%`
+      : ''
     const solver = spot.solverBackend === 'wasm_compact_dcfr'
       ? spot.street === 'turn' ? '转河 DCFR' : '河牌 DCFR'
-      : spot.street === 'preflop' ? '翻前 CFR+（双人摊牌近似）' : '单街 CFR+'
+      : spot.street === 'preflop' ? '翻前 CFR+（双人摊牌近似）'
+        : numOpponents > 1 ? `单街 CFR+（${numOpponents + 1} 人近似）` : '单街 CFR+'
     const details = `${spot.iterations} 次迭代 · ${spot.elapsedMs}ms · Exploitability ${spot.exploitabilityBb100} bb/100`
-    return `策略来源：浏览器实时求解 · ${solver} · ${details}`
+    return `策略来源：浏览器实时求解 · ${solver}${coverage} · ${details}`
   }
   return spot.exactPrecomputed ? '策略来源：内置预计算示例' : '当前节点暂无策略'
 }
@@ -466,6 +484,7 @@ export const StudyPage = clientEntry(
         potType?: string
         cacheKeyToSave?: string
         customActions?: BrowserSolveRequest['customActions']
+        estimateRanges?: boolean
       },
       previousRequest?: BrowserSolveRequest,
     ) => {
@@ -487,23 +506,41 @@ export const StudyPage = clientEntry(
         playersCount: getActivePlayersCount(),
         potType: meta?.potType ?? (req.locks.length > 0 ? 'Nodelocked CFR' : 'Custom Web Worker CFR'),
       }
+      const progression = previousRequest ? undefined : simulateHandProgression({ ...spotMeta, board: req.board })
+      const actorSeat = progression?.actorPos
+      const villainSeat = progression?.villainPos
+      const matchesNodeActor = progression?.preflop.readyForFlop && progression.street !== 'preflop' &&
+        actorSeat && villainSeat && req.actor === holdemActorRole(actorSeat, villainSeat)
+      const numOpponents = meta?.numOpponents ?? (progression?.preflop.readyForFlop && progression.street !== 'preflop'
+        ? Math.max(1, progression.currentActivePositions.length - 1)
+        : undefined)
+      const requireFullMatrix = !useCustomRanges && Boolean(progression?.isMultiwayPreflop)
+      const precisionMode = activeTab === 'custom' && supportsExactStudySolve(req.board, numOpponents ?? 1, requireFullMatrix)
+        ? req.precisionMode
+        : undefined
       let ranges: Pick<CustomSolveDraft, 'oopRange' | 'ipRange'> = req
-      if (activeTab === 'custom' && !useCustomRanges) {
-        const progression = simulateHandProgression({ ...spotMeta, board: req.board })
+      const estimateRanges = activeTab === 'custom' ? !useCustomRanges : meta?.estimateRanges
+      if (progression && estimateRanges) {
         ranges = derivePostflopRangesFromPreflop(
           progression.preflop,
-          meta?.actorPos ?? progression.actorPos ?? progression.currentActivePositions[0] ?? 'OOP',
+          meta?.actorPos ?? actorSeat ?? progression.currentActivePositions[0] ?? 'OOP',
           meta?.villainPos ?? progression.villainPos,
         )
+        if (progression.street !== 'preflop' && precisionMode !== 'exact' &&
+          (activeTab === 'custom' || progression.isMultiwayPreflop)) {
+          const actorRange = req.actor === 'IP' ? 'ipRange' : 'oopRange'
+          // Later entries replace the wildcard weight for hands in the estimated range.
+          ranges[actorRange] = RANGE_COVERAGE_PREFIX + ranges[actorRange]
+        }
       }
       const request: BrowserSolveRequest = previousRequest ?? {
         board: req.board,
         pot: req.pot,
         stack: req.stack,
         actor: req.actor,
-        actorPos: meta?.actorPos,
-        villainPos: meta?.villainPos,
-        numOpponents: meta?.numOpponents,
+        actorPos: meta?.actorPos ?? (matchesNodeActor ? actorSeat : undefined),
+        villainPos: meta?.villainPos ?? (matchesNodeActor ? villainSeat : undefined),
+        numOpponents,
         displayPotBb: meta?.displayPotBb,
         displayStackBb: meta?.displayStackBb,
         facingBetBb: req.facingBetBb,
@@ -511,9 +548,7 @@ export const StudyPage = clientEntry(
         ipRange: normalizeRangeTextForCfr(ranges.ipRange),
         betSizes: req.betSizes,
         iterations: req.iterations,
-        precisionMode: activeTab === 'custom' && supportsExactStudySolve(req.board, meta?.numOpponents)
-          ? req.precisionMode
-          : undefined,
+        precisionMode,
         locks: req.locks,
         customActions: meta?.customActions,
       }
@@ -552,7 +587,7 @@ export const StudyPage = clientEntry(
     const isMultiwayPreflop = () => !board &&
       analyzePreflopActions(preflopActions, getActivePlayersCount(), Number(depth), gametype).activePositions.length >= 3
 
-    const loadSpotSolution = async (opts?: { forceCfrIfMissing?: boolean }) => {
+    const loadSpotSolution = async () => {
       if (typeof window === 'undefined') return
       const activePlayers = getActivePlayersCount()
       const depthNum = Number(depth) || 100
@@ -593,6 +628,7 @@ export const StudyPage = clientEntry(
       })
 
       const multiwayPreflop = boardCards.length === 0 && handProg.preflop.activePositions.length >= 3
+      const multiwayPostflop = boardCards.length >= 3 && handProg.isMultiwayPreflop
       const streetStatus = getCurrentStreetStatus({
         board,
         preflopActions,
@@ -666,11 +702,61 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const cacheKey = `${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}`
-      const useExactCustom =
-        activeTab === 'custom' &&
-        customDraft.precisionMode === 'exact' &&
-        supportsExactStudySolve(board, handProg.currentActivePositions.length - 1)
-      const cached = useExactCustom ? undefined : spotCache.get(cacheKey)
+      const solvePostflopNode = () => {
+        const isCustom = activeTab === 'custom'
+        const locked = customDraft.locks.length > 0
+        const reason = locked
+          ? `已应用 ${customDraft.locks.length} 个 Nodelock 节点锁 · Web Worker CFR 重算中…`
+          : isCustom
+            ? 'Custom AI Web Worker 计算中…'
+            : '该分支超出预计算库覆盖范围，已自动切换浏览器 Web Worker CFR 求解…'
+        if (!handProg.preflop.readyForFlop) {
+          if (isCustom) return runCfrForSpot({ board }, { reason })
+          const pot = spot.potBb || 14.5
+          const stack = spot.stackBb || depthNum || 30
+          return runCfrForSpot({
+            board,
+            pot: Math.max(1, Number((pot - handProg.facingBetBb).toFixed(2))),
+            stack,
+            actor: handProg.actorPos === handProg.currentActivePositions.at(-1) ? 'IP' : 'OOP',
+            facingBetBb: handProg.facingBetBb,
+          }, {
+            displayPotBb: handProg.currentPotBb || pot,
+            displayStackBb: handProg.actorStackBeforeBb || stack,
+            reason,
+          })
+        }
+
+        const actorPos = handProg.actorPos ?? handProg.currentActivePositions[0] ?? 'OOP'
+        const villainPos = handProg.villainPos
+        const numOpponents = Math.max(1, handProg.currentActivePositions.length - 1)
+        const node = {
+          board,
+          pot: Math.max(0.5, Number((handProg.currentPotBb - handProg.facingBetBb).toFixed(2))),
+          stack: handProg.actorStreetStartStackBb,
+          actor: holdemActorRole(actorPos, villainPos),
+          facingBetBb: handProg.facingBetBb,
+        }
+        if (isCustom) customDraft = { ...customDraft, ...node }
+        return runCfrForSpot(node, {
+          actorPos,
+          villainPos,
+          numOpponents,
+          estimateRanges: true,
+          displayPotBb: handProg.currentPotBb,
+          displayStackBb: handProg.actorStackBeforeBb,
+          potType: locked ? 'Nodelocked CFR' : handProg.potType,
+          cacheKeyToSave: !locked && !isCustom ? cacheKey : undefined,
+          reason,
+        })
+      }
+
+      if (activeTab === 'custom' && boardCards.length > 0) {
+        await solvePostflopNode()
+        return
+      }
+
+      const cached = spotCache.get(cacheKey)
       if (cached) {
         spot = cached
         loadingSpot = false
@@ -712,7 +798,8 @@ export const StudyPage = clientEntry(
         if (seq !== requestSeq || handle.signal.aborted) return
 
         const librarySpot = data.found ? data.spot : null
-        const precomputedUsable = librarySpot && !useExactCustom && customDraft.locks.length === 0 &&
+        const precomputedUsable = librarySpot && customDraft.locks.length === 0 &&
+          (!multiwayPostflop || (librarySpot.actorPos === handProg.actorPos && hasCompletePostflopMatrix(librarySpot, board))) &&
           (multiwayPreflop || librarySpot.solverSource === 'sampled_mccfr'
             ? matchesSampledPreflopSpot(librarySpot, query, handProg.preflop)
             : true)
@@ -754,77 +841,13 @@ export const StudyPage = clientEntry(
           return
         }
 
-        loadingSpot = false
-        if (opts?.forceCfrIfMissing !== false) {
-          if (handProg.preflop.readyForFlop) {
-            const activeList = handProg.currentActivePositions
-            const actorSeat = handProg.actorPos ?? activeList[0] ?? 'OOP'
-            const villainSeat = handProg.villainPos
-            const isIp = activeList.length >= 2 && actorSeat === activeList[activeList.length - 1]
-            const cfrActor: 'OOP' | 'IP' = isIp ? 'IP' : 'OOP'
-            const livePotBb = handProg.currentPotBb
-            const facingBetBb = handProg.facingBetBb
-            const cfrPot = Math.max(1, Number((livePotBb - facingBetBb).toFixed(2)))
-            const streetStartStack = handProg.actorStreetStartStackBb
-            const displayStackBb = handProg.actorStackBeforeBb
-            const numOpponents = Math.max(1, activeList.length - 1)
-            const derivedRanges =
-              activeTab === 'custom'
-                ? undefined
-                : derivePostflopRangesFromPreflop(handProg.preflop, actorSeat, villainSeat)
-
-            await runCfrForSpot(
-              {
-                board,
-                pot: cfrPot,
-                stack: streetStartStack,
-                actor: cfrActor,
-                facingBetBb,
-                ...derivedRanges,
-              },
-              {
-                actorPos: actorSeat,
-                villainPos: villainSeat,
-                numOpponents,
-                displayPotBb: livePotBb,
-                displayStackBb,
-                potType: customDraft.locks.length > 0 ? 'Nodelocked CFR' : handProg.potType,
-                cacheKeyToSave: customDraft.locks.length === 0 && activeTab !== 'custom' ? cacheKey : undefined,
-                reason:
-                  customDraft.locks.length > 0
-                    ? `已应用 ${customDraft.locks.length} 个 Nodelock 节点锁 · Web Worker CFR 重算中…`
-                    : numOpponents > 1
-                      ? `${activeList.length}人底池 (${actorSeat} 行动) · 浏览器 Web Worker CFR 求解中…`
-                      : '该分支超出预计算库覆盖范围，已自动切换浏览器 Web Worker CFR 求解…',
-              },
-            )
-          } else {
-            const potVal = spot.potBb || 14.5
-            const stackVal = spot.stackBb || depthNum || 30
-            await runCfrForSpot(
-              {
-                board,
-                pot: Math.max(1, Number((potVal - handProg.facingBetBb).toFixed(2))),
-                stack: stackVal,
-                actor:
-                  handProg.actorPos === handProg.currentActivePositions[handProg.currentActivePositions.length - 1]
-                    ? 'IP'
-                    : 'OOP',
-                facingBetBb: handProg.facingBetBb,
-              },
-              {
-                displayPotBb: handProg.currentPotBb || potVal,
-                displayStackBb: handProg.actorStackBeforeBb || stackVal,
-                reason:
-                  customDraft.locks.length > 0
-                    ? `已应用 ${customDraft.locks.length} 个 Nodelock 节点锁 · Web Worker CFR 重算中…`
-                    : '该分支超出预计算库覆盖范围，已自动切换浏览器 Web Worker CFR 求解…',
-              },
-            )
-          }
-        }
+        await solvePostflopNode()
       } catch (err) {
         if (seq !== requestSeq || handle.signal.aborted) return
+        if (multiwayPostflop) {
+          await solvePostflopNode()
+          return
+        }
         loadingSpot = false
         statusMessage = `加载决策点失败：${err instanceof Error ? err.message : String(err)}`
         void handle.update()
@@ -1094,11 +1117,7 @@ export const StudyPage = clientEntry(
         if (activeDataTab === 'reports' && lastReportsKey !== currentReportsKey()) {
           void loadAggregatedReports()
         }
-        if (activeTab === 'custom' && !initStreetStatus.closed && !isMultiwayPreflop()) {
-          void runCfrForSpot(undefined, { reason: 'Custom AI Web Worker 初始化计算中…' })
-        } else {
-          void loadSpotSolution()
-        }
+        void loadSpotSolution()
       } else {
         void loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId)
       }
@@ -1392,11 +1411,7 @@ export const StudyPage = clientEntry(
       customDraft = { ...customDraft, board: nextBoard || 'Ts7h3s', actor: 'OOP', facingBetBb: 0, locks: [] }
       closeTopLayerDialog(boardDialog)
       syncBrowserUrl(activeTab)
-      if (activeTab === 'custom' && nextCards.length >= 3) {
-        void runCfrForSpot({ board: customDraft.board, actor: 'OOP', facingBetBb: 0, locks: [] })
-      } else {
-        void loadSpotSolution()
-      }
+      void loadSpotSolution()
     }
 
     const dealRandomFlop = (explicitFlop?: string) => {
@@ -1444,11 +1459,7 @@ export const StudyPage = clientEntry(
         historySpot: 0,
       }
       syncBrowserUrl(activeTab)
-      if (activeTab === 'custom') {
-        void runCfrForSpot({ board: nextBoard, actor: 'OOP', facingBetBb: 0, locks: [] })
-      } else {
-        void loadSpotSolution()
-      }
+      void loadSpotSolution()
     }
 
     const dealNextStreetCard = (explicitCard?: string) => {
@@ -1537,11 +1548,7 @@ export const StudyPage = clientEntry(
         historySpot,
       }
       syncBrowserUrl(activeTab)
-      if (activeTab === 'custom') {
-        void runCfrForSpot({ board: nextBoard, actor: 'OOP', facingBetBb: 0, locks: [] })
-      } else {
-        void loadSpotSolution()
-      }
+      void loadSpotSolution()
     }
 
     const rewindLastStreetAction = () => {
@@ -2031,9 +2038,6 @@ export const StudyPage = clientEntry(
       const visibleReportRows = dataTab === 'reports' && reportNeedle
         ? reportsRows.filter((row) => row.flop.toLowerCase().includes(reportNeedle))
         : reportsRows
-      const exactPrecisionAvailable = supportsExactStudySolve(customDraft.board)
-      const exactPrecisionSelected = exactPrecisionAvailable && customDraft.precisionMode === 'exact'
-
       if (view === 'plo') {
         const activePloMode = variant === 'plo5' ? 'plo5' : 'plo4'
         return (
@@ -2086,6 +2090,10 @@ export const StudyPage = clientEntry(
         fallbackStackBb: spot.stackBb,
       })
       const preflopAnalysis = handProg.preflop
+      const numOpponents = preflopAnalysis.readyForFlop ? Math.max(1, handProg.currentActivePositions.length - 1) : 1
+      const requireFullMatrix = !useCustomRanges && handProg.isMultiwayPreflop
+      const exactPrecisionAvailable = supportsExactStudySolve(customDraft.board, numOpponents, requireFullMatrix)
+      const exactPrecisionSelected = exactPrecisionAvailable && customDraft.precisionMode === 'exact'
       const multiwayPreflop = boardCardsList.length === 0 && preflopAnalysis.activePositions.length >= 3
       const sampleEvidence = multiwayPreflop ? spot.sampleEvidence : undefined
       const actionPreview = Boolean(spot.preflopActionPreview)
@@ -2829,6 +2837,7 @@ export const StudyPage = clientEntry(
                         }
                         const cell = spot.matrix[hand]
                         const reach = cell?.reach ?? 0
+                        const reachPct = reach * 100
                         const hasStrategy = (cell?.combos ?? 0) > 0
                         const probs = cell?.probs ?? {}
                         const matches = cellMatchesFilters(hand)
@@ -2842,7 +2851,7 @@ export const StudyPage = clientEntry(
                               : cachedGradients[hand] ?? buildMatrixGradient(probs, spot.actions)
 
                         const subMetric = !hasStrategy ? '—' : isRangeView || spot.actions.length === 0
-                          ? `${(reach * 100).toFixed(0)}%`
+                          ? reachPct > 0 && reachPct < 0.01 ? '<0.01%' : `${Number(reachPct.toFixed(reachPct < 1 ? 2 : 0))}%`
                           : matrixDisplay === 'ev'
                             ? `${cell ? cell.ev.toFixed(2) : '—'}`
                             : matrixDisplay === 'eq'
@@ -3139,7 +3148,11 @@ export const StudyPage = clientEntry(
                           <span id="study-custom-precision-help" class="text-text-secondary">
                             {exactPrecisionAvailable
                               ? '精确模式支持双人转牌与河牌。宽范围使用代表组合，转牌会为这些组合求解所有合法河牌及后续下注。'
-                              : '精确跨街适用于双人转牌和河牌。请在公共牌输入框填入 4 张或 5 张牌。'}
+                              : numOpponents > 1
+                                ? '多人底池使用单街 CFR 近似。'
+                                : requireFullMatrix
+                                  ? '多人底池的自动范围使用单街近似以覆盖所有合法手牌。手动设置范围后可选择双人转牌或河牌精确模式。'
+                                  : '精确跨街适用于双人转牌和河牌。请在公共牌输入框填入 4 张或 5 张牌。'}
                           </span>
                         </label>
 
@@ -3185,7 +3198,9 @@ export const StudyPage = clientEntry(
                             </label>
                           </div>
                         ) : (
-                          <span class="text-text-secondary">按翻前行动估算双方范围</span>
+                          <span class="text-text-secondary">
+                            按翻前行动估算双方范围。{!exactPrecisionSelected && `极速模式下，行动方的其余合法组合以 ${UNMODELED_COMBO_WEIGHT * 100}% 权重参与求解。`}
+                          </span>
                         )}
 
                         {customDraft.locks.length > 0 ? (

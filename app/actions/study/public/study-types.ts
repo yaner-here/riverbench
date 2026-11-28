@@ -1173,10 +1173,13 @@ export function derivePostflopRangesFromPreflop(
       }
       const raiseIndex = pf.steps.findIndex((step) => step.kind === 'raise' || step.kind === 'allin')
       const calls = pf.steps.filter((step) => step.pos === pos && step.kind === 'call')
-      const limpCalled = raiseIndex >= 0 && calls.some((step) => step.index < raiseIndex) &&
-        calls.some((step) => step.index > raiseIndex)
-      // Preserve a small weight for premium hands that took the limp-call line in this heuristic range.
-      const premiums = limpCalled ? 'AA:0.1,KK:0.1,QQ:0.1,AKs:0.1,AKo:0.1,' : ''
+      const calledRaise = raiseIndex >= 0 && calls.some((step) => step.index > raiseIndex)
+      const limpCalled = calledRaise && calls.some((step) => step.index < raiseIndex)
+      // Heuristic weights for premium hands retained in limp-calls and blind flats.
+      const premiumWeight = limpCalled ? 0.1 : calledRaise && (pos === 'SB' || pos === 'BB') ? 0.05 : 0
+      const premiums = premiumWeight > 0
+        ? ['AA', 'KK', 'QQ', 'AKs', 'AKo'].map((hand) => `${hand}:${premiumWeight},`).join('')
+        : ''
       const callerRange = pos === 'BB'
         ? 'JJ,TT,99,88,77,66,55,44,33,22,AQs,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,K8s,QJs,QTs,Q9s,JTs,J9s,T9s,T8s,98s,87s,76s,65s,54s,AQo,AJo,ATo,KQo,KJo,QJo,JTo'
         : 'JJ,TT,99,88,77,66,55,44,33,22,AQs,AJs,ATs,A9s,A5s,A4s,KQs,KJs,KTs,QJs,QTs,JTs,T9s,98s,87s,76s,65s,AQo,AJo,KQo'

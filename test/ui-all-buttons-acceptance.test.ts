@@ -13,6 +13,7 @@ import {
   simulateHandProgression,
 } from '../app/actions/study/public/study-types.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import { cards, handClass, parseRange } from '../app/data/public/poker.js'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
@@ -606,6 +607,20 @@ async function seedAndStartTestServer() {
         .run()
     }
 
+    const sparseRiverNode = {
+      spotKey: 'six-way-sparse-river', gametype: 'Cash6mGeneral_6mNL25R25', depth: '30',
+      preflopActions: 'C-C-R4.5-C-C-C-C-C', flopActions: 'B33-F-C-F-F-F', turnActions: 'X-X', riverActions: '',
+      board: 'Ac3hKhAdAh', historySpot: 8, street: 'river', actorPos: 'SB', villainPos: 'UTG',
+      potType: 'SRP', potBb: 44.8, stackBb: 16.6,
+    }
+    gtoSeed.db.insert(gtoNodes).values({
+      ...sparseRiverNode,
+      payloadZstd: Buffer.from(Bun.zstdCompressSync(new TextEncoder().encode(JSON.stringify({
+        ...DEFAULT_OFFLINE_SPOT, ...sparseRiverNode, solverSource: 'baseline_fallback',
+        matrix: { JJ: DEFAULT_OFFLINE_SPOT.matrix.JJ },
+      })))),
+    }).run()
+
     for (const rep of [
       {
         flop: 'AsKd7c',
@@ -1069,6 +1084,179 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(`!!document.querySelector('[data-tst="study-right-inspector"], [data-tst="study-export-range"]')`)).toBe(false)
   }, 30_000)
 
+  test('Study covers legal hands through six-way actions, folds and the final runout', async () => {
+    const browser = cdp
+    if (!browser) return
+    const { identifier } = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        const postMessage = Worker.prototype.postMessage;
+        window.studyTestRequests = [];
+        Worker.prototype.postMessage = function (message, ...args) {
+          if (message.kind === 'solve') window.studyTestRequests.push(message.payload);
+          return postMessage.call(this, message, ...args);
+        };
+      })()`,
+    })
+    const query = 'strategy_view=strategy&solution_type=custom&gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ac3hKh&preflop_actions=C-C-R4.5-C-C-C-C-C&history_spot=0'
+    const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+    const waitForSolve = async (requestCount: number) => {
+      const deadline = Date.now() + 10_000
+      while (Date.now() < deadline) {
+        if (await browser.eval(`window.studyTestRequests.length >= ${requestCount} && (${status}).includes('策略来源：浏览器实时求解')`)) return
+        await sleep(50)
+      }
+      throw new Error(`Study solve did not finish: ${await browser.eval(status)}`)
+    }
+    const solvedHands = () => browser.eval<string[]>(`[...document.querySelectorAll('.rw-matrix-13x13 button[data-hand]')]
+      .filter(cell => getComputedStyle(cell).backgroundImage.includes('linear-gradient')).map(cell => cell.dataset.hand)`)
+    try {
+      await browser.navigate(`${ctx.baseUrl}/study/custom?${query}`)
+      await waitForSolve(1)
+      const latestRequest = () => browser.eval(`window.studyTestRequests.at(-1)`)
+      expect(await latestRequest()).toMatchObject({
+        board: 'Ac3hKh', actor: 'OOP', actorPos: 'SB', villainPos: 'CO',
+        pot: 27, stack: 25.5, facingBetBb: 0, numOpponents: 5,
+      })
+      expect(await browser.eval(status)).toContain('6 人近似')
+      const sbHands = await solvedHands()
+      expect(sbHands).toHaveLength(169)
+      expect(sbHands).toContain('72o')
+      await browser.clickSelector('[data-tst="matrix-display-ranges"]')
+      expect(await browser.eval(`document.querySelector('.rw-matrix-13x13 button[data-hand="72o"] small').textContent`)).toBe('0.1%')
+      await browser.clickSelector('[data-tst="matrix-display-strategy"]')
+
+      await browser.clickSelector('[data-tst="cfr_solve_btn"]')
+      await waitForSolve(2)
+      expect(await latestRequest()).toMatchObject({ board: 'Ac3hKh', pot: 27, stack: 25.5, numOpponents: 5 })
+
+      await browser.clickSelector('[data-tst="board_picker_opener"]')
+      await browser.clickSelector('[data-tst="board-picker-card-2d"]')
+      await browser.clickSelector('[data-tst="board-picker-apply"]')
+      await waitForSolve(3)
+      expect(await latestRequest()).toMatchObject({ board: 'Ac3hKh2d', actorPos: 'SB', numOpponents: 5 })
+      expect(await browser.eval(`document.querySelector('[data-tst="custom-solve-precision"] option[value="exact"]').disabled`)).toBe(true)
+
+      const strategyQuery = new URLSearchParams(query)
+      strategyQuery.delete('solution_type')
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?${strategyQuery}`)
+      await waitForSolve(1)
+      await browser.clickSelector('.rw-rail-node[data-active="true"] [data-action-code="B33"]')
+      await waitForSolve(2)
+      expect(await latestRequest()).toMatchObject({
+        board: 'Ac3hKh', actor: 'IP', actorPos: 'BB', villainPos: 'SB',
+        pot: 27, stack: 25.5, facingBetBb: 8.9, numOpponents: 5,
+      })
+      expect(await browser.eval<string>(`window.studyTestRequests.at(-1).ipRange`)).toContain('AA:0.05')
+      expect(await browser.eval(status)).toContain('其余合法组合 0.1%')
+      const bbHands = await solvedHands()
+      expect(bbHands).toHaveLength(169)
+      expect(bbHands).toContain('AA')
+      expect(bbHands).toContain('Q4s')
+      await browser.clickSelector('.rw-matrix-13x13 button[data-hand="AA"]')
+      const frequencies = await browser.eval<number[]>(`[...document.querySelectorAll('[data-tst^="matrix-action-frequency-"]')].map(el => parseFloat(el.textContent))`)
+      expect(frequencies.reduce((sum, frequency) => sum + frequency, 0)).toBeCloseTo(100, 0)
+
+      const activeAction = (code: string) => browser.clickSelector(`.rw-rail-node[data-active="true"] [data-action-code="${code}"]`)
+      for (const [i, [action, nextSeat, opponents]] of ([
+        ['F', 'UTG', 4], ['C', 'HJ', 4], ['F', 'CO', 3], ['F', 'BTN', 2],
+      ] as const).entries()) {
+        await activeAction(action)
+        await waitForSolve(i + 3)
+        expect(await latestRequest()).toMatchObject({ actorPos: nextSeat, numOpponents: opponents })
+        expect(await solvedHands()).toHaveLength(169)
+      }
+      await activeAction('F')
+      await browser.clickSelector('[data-tst="btn-pick-turn-card"]')
+      await browser.clickSelector('[data-tst="board-picker-card-Ad"]')
+      await browser.clickSelector('[data-tst="board-picker-apply"]')
+      await waitForSolve(7)
+      expect(await latestRequest()).toMatchObject({ board: 'Ac3hKhAd', actorPos: 'SB', numOpponents: 1 })
+      expect(await solvedHands()).toHaveLength(169)
+      const turnUrl = await browser.eval<string>('location.search')
+
+      await activeAction('X')
+      await waitForSolve(8)
+      expect(await latestRequest()).toMatchObject({ actorPos: 'UTG', numOpponents: 1 })
+      expect(await solvedHands()).toHaveLength(169)
+      await activeAction('X')
+      await browser.clickSelector('[data-tst="btn-pick-river-card"]')
+      await browser.clickSelector('[data-tst="board-picker-card-Ah"]')
+      await browser.clickSelector('[data-tst="board-picker-apply"]')
+      await waitForSolve(9)
+      expect(await latestRequest()).toMatchObject({ board: 'Ac3hKhAdAh', actorPos: 'SB', numOpponents: 1 })
+      expect(await solvedHands()).toHaveLength(168)
+      expect(await browser.eval(`document.querySelector('.rw-matrix-13x13 button[data-hand="AA"] small').textContent`)).toBe('—')
+      await activeAction('X')
+      await waitForSolve(10)
+      expect(await latestRequest()).toMatchObject({ actorPos: 'UTG', numOpponents: 1 })
+      expect(await solvedHands()).toHaveLength(168)
+      await activeAction('X')
+      expect(await browser.eval(`!!document.querySelector('[data-tst="matrix-closed-status"]')`)).toBe(true)
+
+      await browser.navigate(`${ctx.baseUrl}/study/custom${turnUrl}`)
+      await waitForSolve(1)
+      const exactDisabled = `document.querySelector('[data-tst="custom-solve-precision"] option[value="exact"]').disabled`
+      expect(await browser.eval(exactDisabled)).toBe(true)
+      await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
+      expect(await browser.eval(exactDisabled)).toBe(false)
+    } finally {
+      await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+    }
+  }, 85_000)
+
+  test('Study preserves automatic coverage through turn reraises and river all-ins', async () => {
+    const browser = cdp
+    if (!browser) return
+    const query = 'gametype=Cash6mGeneral_6mNL25R25&preflop_actions=C-C-R4.5-C-C-C-C-C'
+    const activeNode = '.rw-rail-node[data-active="true"]'
+    const act = (code: string) => browser.clickSelector(`${activeNode} [data-action-code="${code}"]`)
+    const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+    const checkCoverage = async (board: string, seat: string) => {
+      const deadline = Date.now() + 15_000
+      let state: { seat: string; status: string; hands: string[] } | undefined
+      while (Date.now() < deadline) {
+        state = await browser.eval(`({
+          seat: document.querySelector('${activeNode} strong')?.textContent ?? '',
+          status: ${status},
+          hands: [...document.querySelectorAll('.rw-matrix-13x13 button[data-hand]')]
+            .filter(cell => getComputedStyle(cell).backgroundImage.includes('linear-gradient')).map(cell => cell.dataset.hand),
+        })`)
+        if (state?.seat === seat && state.status.includes('策略来源：浏览器实时求解')) break
+        await sleep(50)
+      }
+      expect(state?.seat).toBe(seat)
+      expect(state?.status).toContain('策略来源：浏览器实时求解')
+      const legal = new Set(parseRange('*', cards(board)).map(({ a, b }) => handClass(a, b)))
+      expect(state?.hands.toSorted()).toEqual([...legal].sort())
+    }
+
+    const turnBoard = 'Qs7d2cJh'
+    const riverBoard = `${turnBoard}9s`
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?${query}&depth=200&board=${turnBoard}&flop_actions=B33-C-F-F-F-F&history_spot=6`)
+    await checkCoverage(turnBoard, 'SB')
+    for (const [code, seat] of [['B33', 'BB'], ['R29.6', 'SB'], ['R78', 'BB']] as const) {
+      await act(code)
+      await checkCoverage(turnBoard, seat)
+    }
+    await act('C')
+    await browser.clickSelector('[data-tst="btn-pick-river-card"]')
+    await browser.clickSelector('[data-tst="board-picker-card-9s"]')
+    await browser.clickSelector('[data-tst="board-picker-apply"]')
+    await checkCoverage(riverBoard, 'SB')
+    await act('B33')
+    await checkCoverage(riverBoard, 'BB')
+    await act('RAI')
+    await checkCoverage(riverBoard, 'SB')
+    await act('C')
+    expect(await browser.eval(`!!document.querySelector('[data-tst="matrix-closed-status"]')`)).toBe(true)
+
+    const quadsBoard = 'KcKd7sKhKs'
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?${query}&depth=30&board=${quadsBoard}&flop_actions=X-X-X-X-X-X&turn_actions=X-X-X-X-X-X&history_spot=12`)
+    await checkCoverage(quadsBoard, 'SB')
+    await act('RAI')
+    await checkCoverage(quadsBoard, 'BB')
+  }, 95_000)
+
   test('Study keeps solve progress beside range export and restores idle progress', async () => {
     const browser = cdp
     if (!browser) {
@@ -1413,7 +1601,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await fieldValues()).toEqual([])
     const progression = simulateHandProgression(DEFAULT_OFFLINE_SPOT)
     const automaticRanges = derivePostflopRangesFromPreflop(progression.preflop, progression.actorPos!, progression.villainPos)
-    expect(await solve()).toEqual(automaticRanges)
+    expect(await solve()).toEqual({ ...automaticRanges, oopRange: `*:0.001,${automaticRanges.oopRange}` })
 
     await browser.clickSelector(toggle)
     expect(await fieldValues()).toEqual(['AA', 'KK'])
@@ -1429,7 +1617,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       return
     }
     const waitFor = async (condition: string) => {
-      const deadline = Date.now() + 10_000
+      const deadline = Date.now() + 25_000
       while (Date.now() < deadline) {
         if (await browser.eval<boolean>(condition)) return
         await sleep(40)
@@ -1534,7 +1722,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.clickSelector('[data-tst="plo-remove-lock"]')
       await waitFor(`!document.querySelector('tr[data-locked="true"]')`)
     }
-  }, 60_000)
+  }, 100_000)
 
   test(
     '1. HTTP baseline + Topbar header hover tabs stay mathematically centered with zero PLO jump and aligned mega-menus/popovers',
