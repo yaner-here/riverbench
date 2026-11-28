@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { runSolver } from './native-process.ts'
+
 import { convertNativeSolveToSpotPayload, type NativeActionMapping } from './convert-native-output.ts'
 import { generatePreflopCoverage } from './solve-preflop-coverage.ts'
 import {
@@ -71,21 +73,6 @@ function marginalPrizePerBbForSpec(spec: ProfileSpec, depthBb: number): number {
   const totalPool = spec.tournament.prizes.reduce((a, b) => a + b, 0)
   const totalBb = spec.seats.length * depthBb + spec.tournament.offTableStacksBb.reduce((a, b) => a + b, 0)
   return totalBb > 0 ? totalPool / totalBb : 1
-}
-
-async function runSolver(bin: string, args: string[], label: string): Promise<{ stdout: string; elapsedMs: number }> {
-  const t0 = performance.now()
-  const proc = Bun.spawn([bin, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ])
-  const elapsedMs = Math.round(performance.now() - t0)
-  if (exitCode !== 0) {
-    throw new Error(`${label} failed (exit ${exitCode}): ${stderr.trim()}`)
-  }
-  return { stdout, elapsedMs }
 }
 
 function raiseTier(bb: number): number {
