@@ -10,6 +10,7 @@ import {
   type PostflopStreetSimulation,
 } from '../../../data/public/hand-progression.ts'
 import { normalizeSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
+import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from '../../../data/public/solver-client.ts'
 import { routes } from '../../../routes.ts'
 
@@ -24,24 +25,6 @@ export interface StudyTabs {
 }
 
 export type GameVariant = 'nlholdem' | 'plo4' | 'plo5'
-
-export interface GameModeItem {
-  id: string
-  variant: GameVariant | 'plo'
-  format: 'Cash' | 'Mtt' | 'Spins' | 'HuSng'
-  gameType: string
-  players: number
-  stackBb: number
-  treeStyle: 'SingleSize' | 'Simple' | 'General' | 'Research' | 'Basic'
-  stakes: string
-  openSize: string
-  cashDrop: string
-  name: string
-  isDefault: boolean
-  nodeCount: number
-  spotCount: number
-  preflopDepths?: number[]
-}
 
 export interface SavedSpotItem {
   id: string
@@ -948,12 +931,12 @@ export function buildActionRailNodes(
 }
 
 export function filterGameModes(
-  modes: readonly GameModeItem[],
+  modes: readonly GtoGameMode[],
   filters: GmfFilters,
   search: string,
   starredIds: ReadonlySet<string>,
   onlyStarred: boolean,
-): GameModeItem[] {
+): GtoGameMode[] {
   const q = search.trim().toLowerCase()
   return modes.filter((m) => {
     if (onlyStarred && !starredIds.has(m.id)) return false

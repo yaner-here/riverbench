@@ -71,6 +71,77 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
       onSelectRiverAction,
     } = handle.props
 
+    const railBorderColor = (street: SpotSolutionModel['street']) =>
+      spot.street === street ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)'
+
+    const renderStep = (
+      step: RailStep,
+      street: SpotSolutionModel['street'],
+      select: (opt: RailStepOption, step: RailStep) => void,
+    ) => {
+      const preflop = street === 'preflop'
+      const actions = step.options.map((opt) => (
+        <button
+          key={opt.code}
+          type="button"
+          data-rail-btn="true"
+          data-action-code={opt.code}
+          class="rw-rail-action-pill"
+          data-picked={opt.picked ? 'true' : 'false'}
+          style={{ background: (!preflop || step.active ? colorByCode[opt.code] : undefined) ?? getActionColorByKind(opt.kind) }}
+          mix={on('click', () => select(opt, step))}
+        >
+          <span>{opt.label}</span>
+          {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
+        </button>
+      ))
+      return (
+        <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <strong class="text-text-primary">{step.pos}</strong>
+            {street === 'flop'
+              ? <span class="tabular-nums text-[var(--clr-player_oop)]">{step.stackBb}bb</span>
+              : <span class="text-text-secondary tabular-nums">{step.stackBb}{preflop ? '' : 'bb'}</span>}
+          </div>
+          {preflop ? <div class="flex flex-col gap-1">{actions}</div> : actions}
+        </div>
+      )
+    }
+
+    const foldNotice = (street: SpotSolutionModel['street']) => (
+      <span
+        data-tst={`${street}-closed-pill`}
+        class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
+        style={{
+          background: 'rgba(167,167,177,0.16)',
+          color: 'var(--palette-text-secondary)',
+          border: '1px solid rgba(255,255,255,0.1)',
+        }}
+      >
+        弃牌结束
+      </span>
+    )
+
+    const turnCard = boardCardsList[3]
+    const riverCard = boardCardsList[4]
+    const postflopStreets = [
+      {
+        street: 'flop', label: '翻牌', steps: flopSteps, pot: flopPotBb, select: onSelectFlopAction,
+        cards: boardCardsList.slice(0, 3).map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} />),
+        folded: flopAnalysis.reason === 'fold',
+      },
+      {
+        street: 'turn', label: '转牌', steps: turnSteps, pot: turnPotBb, select: onSelectTurnAction,
+        cards: turnCard ? <CardMini rank={turnCard.rank} suit={turnCard.suit} /> : null,
+        folded: turnAnalysis.reason === 'fold',
+      },
+      {
+        street: 'river', label: '河牌', steps: riverSteps, pot: riverPotBb, select: onSelectRiverAction,
+        cards: riverCard ? <CardMini rank={riverCard.rank} suit={riverCard.suit} /> : null,
+        folded: riverAnalysis.closed && riverAnalysis.reason === 'fold',
+      },
+    ] as const
+
     return (
       <div
         class="rw-action-rail"
@@ -82,202 +153,27 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
           on('keydown', (e) => handleRailKeydown(e)),
         ]}
       >
-        {/* Preflop Rail */}
         <div
           class="rw-rail-street"
-          style={{ borderColor: spot.street === 'preflop' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
+          style={{ borderColor: railBorderColor('preflop') }}
         >
           <div class="text-[11px] font-semibold text-text-secondary px-1">翻前</div>
-          {preflopSteps.map((step) => (
-            <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
-              <div class="flex items-center justify-between gap-2 text-[11px]">
-                <strong class="text-text-primary">{step.pos}</strong>
-                <span class="text-text-secondary tabular-nums">{step.stackBb}</span>
-              </div>
-              <div class="flex flex-col gap-1">
-                {step.options.map((opt) => (
-                  <button
-                    key={opt.code}
-                    type="button"
-                    data-rail-btn="true"
-                    data-action-code={opt.code}
-                    class="rw-rail-action-pill"
-                    data-picked={opt.picked ? 'true' : 'false'}
-                    style={{ background: (step.active ? colorByCode[opt.code] : undefined) ?? getActionColorByKind(opt.kind) }}
-                    mix={on('click', () => onSelectPreflopAction(opt, step))}
-                  >
-                    <span>{opt.label}</span>
-                    {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-          {boardCardsList.length === 0 && preflopAnalysis.closed && preflopAnalysis.closeReason === 'fold' ? (
-            <span
-              data-tst="preflop-closed-pill"
-              class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
-              style={{
-                background: 'rgba(167,167,177,0.16)',
-                color: 'var(--palette-text-secondary)',
-                border: '1px solid rgba(255,255,255,0.1)',
-              }}
-            >
-              弃牌结束
-            </span>
-          ) : null}
+          {preflopSteps.map((step) => renderStep(step, 'preflop', onSelectPreflopAction))}
+          {boardCardsList.length === 0 && preflopAnalysis.closed && preflopAnalysis.closeReason === 'fold'
+            ? foldNotice('preflop')
+            : null}
         </div>
 
-        {/* Flop Rail */}
-        {flopSteps.length > 0 ? (
-          <div
-            class="rw-rail-street"
-            style={{ borderColor: spot.street === 'flop' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
-          >
+        {postflopStreets.map(({ street, label, steps, pot, cards, folded, select }) => steps.length > 0 ? (
+          <div key={street} class="rw-rail-street" style={{ borderColor: railBorderColor(street) }}>
             <div class="flex flex-col gap-1 pr-1">
-              <span class="text-[11px] font-semibold text-primary-main">翻牌 · {flopPotBb}bb</span>
-              <div class="flex gap-1">
-                {boardCardsList.slice(0, 3).map((c) => (
-                  <CardMini key={c.code} rank={c.rank} suit={c.suit} />
-                ))}
-              </div>
+              <span class="text-[11px] font-semibold text-primary-main">{label} · {pot}bb</span>
+              {street === 'flop' ? <div class="flex gap-1">{cards}</div> : cards}
             </div>
-            {flopSteps.map((step) => (
-              <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
-                <div class="flex items-center justify-between gap-2 text-[11px]">
-                  <strong class="text-text-primary">{step.pos}</strong>
-                  <span class="tabular-nums text-[var(--clr-player_oop)]">{step.stackBb}bb</span>
-                </div>
-                {step.options.map((opt) => (
-                  <button
-                    key={opt.code}
-                    type="button"
-                    data-rail-btn="true"
-                    data-action-code={opt.code}
-                    class="rw-rail-action-pill"
-                    data-picked={opt.picked ? 'true' : 'false'}
-                    style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
-                    mix={on('click', () => onSelectFlopAction(opt, step))}
-                  >
-                    <span>{opt.label}</span>
-                    {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
-                  </button>
-                ))}
-              </div>
-            ))}
-            {flopAnalysis.reason === 'fold' ? (
-              <span
-                data-tst="flop-closed-pill"
-                class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
-                style={{
-                  background: 'rgba(167,167,177,0.16)',
-                  color: 'var(--palette-text-secondary)',
-                  border: '1px solid rgba(255,255,255,0.1)',
-                }}
-              >
-                弃牌结束
-              </span>
-            ) : null}
+            {steps.map((step) => renderStep(step, street, select))}
+            {folded ? foldNotice(street) : null}
           </div>
-        ) : null}
-
-        {/* Turn Rail */}
-        {turnSteps.length > 0 ? (
-          <div
-            class="rw-rail-street"
-            style={{ borderColor: spot.street === 'turn' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
-          >
-            <div class="flex flex-col gap-1 pr-1">
-              <span class="text-[11px] font-semibold text-primary-main">转牌 · {turnPotBb}bb</span>
-              {boardCardsList[3] ? <CardMini rank={boardCardsList[3].rank} suit={boardCardsList[3].suit} /> : null}
-            </div>
-            {turnSteps.map((step) => (
-              <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
-                <div class="flex items-center justify-between gap-2 text-[11px]">
-                  <strong class="text-text-primary">{step.pos}</strong>
-                  <span class="text-text-secondary tabular-nums">{step.stackBb}bb</span>
-                </div>
-                {step.options.map((opt) => (
-                  <button
-                    key={opt.code}
-                    type="button"
-                    data-rail-btn="true"
-                    data-action-code={opt.code}
-                    class="rw-rail-action-pill"
-                    data-picked={opt.picked ? 'true' : 'false'}
-                    style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
-                    mix={on('click', () => onSelectTurnAction(opt, step))}
-                  >
-                    <span>{opt.label}</span>
-                    {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
-                  </button>
-                ))}
-              </div>
-            ))}
-            {turnAnalysis.reason === 'fold' ? (
-              <span
-                data-tst="turn-closed-pill"
-                class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
-                style={{
-                  background: 'rgba(167,167,177,0.16)',
-                  color: 'var(--palette-text-secondary)',
-                  border: '1px solid rgba(255,255,255,0.1)',
-                }}
-              >
-                弃牌结束
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-
-        {/* River Rail */}
-        {riverSteps.length > 0 ? (
-          <div
-            class="rw-rail-street"
-            style={{ borderColor: spot.street === 'river' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
-          >
-            <div class="flex flex-col gap-1 pr-1">
-              <span class="text-[11px] font-semibold text-primary-main">河牌 · {riverPotBb}bb</span>
-              {boardCardsList[4] ? <CardMini rank={boardCardsList[4].rank} suit={boardCardsList[4].suit} /> : null}
-            </div>
-            {riverSteps.map((step) => (
-              <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
-                <div class="flex items-center justify-between gap-2 text-[11px]">
-                  <strong class="text-text-primary">{step.pos}</strong>
-                  <span class="text-text-secondary tabular-nums">{step.stackBb}bb</span>
-                </div>
-                {step.options.map((opt) => (
-                  <button
-                    key={opt.code}
-                    type="button"
-                    data-rail-btn="true"
-                    data-action-code={opt.code}
-                    class="rw-rail-action-pill"
-                    data-picked={opt.picked ? 'true' : 'false'}
-                    style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
-                    mix={on('click', () => onSelectRiverAction(opt, step))}
-                  >
-                    <span>{opt.label}</span>
-                    {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
-                  </button>
-                ))}
-              </div>
-            ))}
-            {riverAnalysis.closed && riverAnalysis.reason === 'fold' ? (
-              <span
-                data-tst="river-closed-pill"
-                class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
-                style={{
-                  background: 'rgba(167,167,177,0.16)',
-                  color: 'var(--palette-text-secondary)',
-                  border: '1px solid rgba(255,255,255,0.1)',
-                }}
-              >
-                弃牌结束
-              </span>
-            ) : null}
-          </div>
-        ) : null}
+        ) : null)}
 
         {/* Deal Next Street Card / Street Completion Runout Bar */}
         {currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'flop' ? (
