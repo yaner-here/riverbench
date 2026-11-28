@@ -7,7 +7,7 @@ import { createRouter, type Middleware, type RouterContext } from 'remix/router'
 
 import analyzeController from './actions/analyze/controller.tsx'
 import { createDecisionProfileController } from './actions/decision-profile-api/controller.ts'
-import apiController from './actions/api/controller.ts'
+import { createSolverController } from './actions/api/controller.ts'
 import rootController from './actions/controller.tsx'
 import { createWorkbenchApiController } from './actions/workbench-api/controller.ts'
 import practiceController from './actions/practice/controller.tsx'
@@ -15,16 +15,17 @@ import solutionsController from './actions/solutions/controller.tsx'
 import studyController from './actions/study/controller.tsx'
 import userController from './actions/user/controller.tsx'
 import { assets, rootDir } from './assets.ts'
-import type { SolveCache } from './data/solve-cache.ts'
+import { createLazySolveCache, type SolveCache } from './data/solve-cache.ts'
 import { createDrizzleStorageContext, type IStorageContext } from './data/storage/index.ts'
 import { securityHeaders } from './middleware/security-headers.ts'
-import { createLazySolveCache, solveCache } from './middleware/solve-cache.ts'
 import { authSessionProvider, storageProvider } from './middleware/storage.ts'
 import { routes } from './routes.ts'
 import type { DecisionProfileService } from './services/decision-profile.ts'
 import { createDecisionProfileService } from './services/implementations/decision-profile.ts'
 import { createSolutionsService } from './services/implementations/solutions.ts'
+import { createSolverService } from './services/implementations/solver.ts'
 import type { SolutionsService } from './services/solutions.ts'
+import type { SolverService } from './services/solver.ts'
 
 const denyCrossOrigin = () =>
   Response.json({ error: '拒绝跨站请求。' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
@@ -46,6 +47,7 @@ export interface AppRouterOptions {
   services?: {
     decisionProfile?: DecisionProfileService
     solutions?: SolutionsService
+    solver?: SolverService
   }
 }
 
@@ -99,7 +101,6 @@ export function createAppRouter(options: AppRouterOptions = {}) {
           formAction: ["'self'"],
         }),
       }),
-      solveCache(store),
       storageProvider(appStorage),
       authSessionProvider(appStorage),
       render({ assets }),
@@ -116,7 +117,8 @@ export function createAppRouter(options: AppRouterOptions = {}) {
   instance.map(routes.workbenchApi, createWorkbenchApiController(solutions))
   const decisionProfile = options.services?.decisionProfile ?? createDecisionProfileService(appStorage)
   instance.map(routes.decisionProfileApi, createDecisionProfileController(decisionProfile))
-  instance.map(routes.api, apiController)
+  const solver = options.services?.solver ?? createSolverService(store)
+  instance.map(routes.api, createSolverController(solver))
 
   return instance
 }
