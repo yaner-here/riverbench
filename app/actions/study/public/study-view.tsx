@@ -26,7 +26,6 @@ import { classicRangeExport, copyClassicRange } from './range-export.ts'
 import {
   DEFAULT_GAME_MODES,
   PLO_SOLVED_SPOT_PRESETS,
-  type PloSolvedSpotPreset,
 } from './study-gmf.ts'
 import { PloStudyView } from './study-subpages.tsx'
 import { PokerTable } from '../../../ui/public/poker-table.tsx'
@@ -98,6 +97,7 @@ import { formatLivePreflopProgress, livePreflopSpot, PREFLOP_ALGORITHM_LABELS } 
 import { StudySolverSettingsDialog } from './study-solver-settings-dialog.tsx'
 import { projectStudyPostflopRanges } from './study-postflop-ranges.ts'
 import { formatFullTreeSource, solveStudyFullTree } from './study-full-tree.ts'
+import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
   compactStudyLabel, fullTreeAlgorithm, parseStudySolverSettings, postflopBrowserMethod, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
   STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
@@ -1053,120 +1053,23 @@ export const StudyPage = clientEntry(
       const { signal } = controller
       ploPreflopSampling = false
       ploSolving = false
-      const isCustom = presetId === 'custom-river'
-      const preset: Omit<PloSolvedSpotPreset, 'id' | 'label'> = isCustom
-        ? {
-            street: 'river',
-            board: ploCustomBoard,
-            preflopActions: 'F-F-F-R2.5-F-C',
-            flopActions: 'X-X',
-            turnActions: 'X-X',
-            riverActions: '',
-            historySpot: 0,
-          }
-        : PLO_SOLVED_SPOT_PRESETS.find((p) => p.id === presetId) ?? PLO_SOLVED_SPOT_PRESETS[0]!
-      const ploGametype = mode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
-      const meta = { ...preset, gametype: ploGametype, depth: '100' }
-      const { cache: cachePolicy } = solverSettings[preset.street]
-      const fullTree = fullTreeAlgorithm(solverSettings[preset.street].algorithm)
-      const preflopAlgorithm = solverSettings.preflop.algorithm
-      const algorithm = preflopAlgorithm === 'mccfr' && cachePolicy !== 'only' ? 'mccfr' : 'sample'
       if (locks === undefined) ploLocks = []
       ploSpot = undefined
       ploLoading = true
-      ploStatus = isCustom || locks ? '正在浏览器中求解河牌…' : '正在加载预计算节点…'
+      ploStatus = presetId === 'custom-river' || locks ? '正在浏览器中求解河牌…' : '正在加载预计算节点…'
       void handle.update()
       try {
-        if (preset.street === 'preflop' && preflopAlgorithm === 'fast' && cachePolicy !== 'only') {
-          ploStatus = '快速翻前 CFR+ 适用于 NLHE 现金局 · 请在求解设置中选择采样算法'
-          return
-        }
-        if ((!isCustom || fullTree) && (locks === undefined || fullTree) &&
-          (cachePolicy !== 'bypass' || (preset.street === 'preflop' && !fullTree))) {
-          const q = spotSolutionSearchParams(meta)
-          if (fullTree) q.set('cache_policy', 'only')
-          else if (cachePolicy !== 'prefer') q.set('cache_policy', cachePolicy)
-          if (preset.street === 'preflop') {
-            q.set('live_preflop', '1')
-            if (!fullTree && algorithm === 'mccfr') q.set('preflop_algorithm', algorithm)
-          }
-          const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q.toString()}`, { signal })
-          if (!res.ok) throw new Error(`HTTP ${res.status}`)
-          const data = (await res.json()) as { found: boolean; spot: GtoSpotPayload | null; livePreflop?: LivePreflopPlan }
+        const result = await solveStudyPloSpot({ mode, presetId, customBoard: ploCustomBoard, locks, readSettings: () => solverSettings }, signal, (status, phase) => {
           if (signal.aborted) return
-          if (data.found && data.spot && (preset.street !== 'preflop' || data.spot.solverSource === 'sampled_mccfr')) {
-            ploSpot = normalizeSpotSolution(data.spot)
-            ploStatus = ''
-            return
-          }
-          if (preset.street === 'preflop' && data.livePreflop) {
-            ploPreflopSampling = true
-            ploStatus = `${algorithm === 'sample' && cachePolicy === 'prefer' ? '离线 GTO 未命中 · ' : ''}正在采样翻前策略 · ${PREFLOP_ALGORITHM_LABELS[algorithm]}`
-            void handle.update()
-            const outcome = await runLivePreflopSolve(data.livePreflop, () => {}, signal, (progress) => {
-              if (signal.aborted) return
-              ploStatus = formatLivePreflopProgress(progress, algorithm)
-              void handle.update()
-            })
-            if (signal.aborted) return
-            if (outcome.kind !== 'ready') throw new Error('当前浏览器无法启动 WASM 实时采样')
-            const preview = computePreflopFallbackSpot({ ...meta, solve: false })
-            ploSpot = livePreflopSpot(preview, outcome.result)
-            ploStatus = ''
-            return
-          }
-        }
-        if (fullTree && cachePolicy !== 'only') {
-          ploSolving = true
-          ploStatus = `正在实时求解 · ${FULL_TREE_LABELS[fullTree]}`
+          ploStatus = status
+          ploPreflopSampling = phase === 'sampling'
+          ploSolving = phase === 'solving'
           void handle.update()
-          const preview = createClosedSpotState(DEFAULT_OFFLINE_SPOT, { ...meta, heroRangeCount: 0, villainRangeCount: 0 })
-          const result = await solveStudyFullTree(preview, fullTree, solverSettings.fullTreeDeck, signal)
-          if (signal.aborted) return
-          ploSpot = result
-          ploStatus = ''
-          return
-        }
-        if (cachePolicy === 'only' || preset.street === 'preflop') {
-          ploStatus = cachePolicy === 'only' ? '离线缓存未命中 · 当前设置为仅查离线缓存' : '当前翻前节点无法生成采样模型。'
-          return
-        }
-        const progression = simulateHandProgression(meta)
-        const positions = progression.currentActivePositions
-        const method = postflopBrowserMethod(solverSettings[preset.street].algorithm, preset.street === 'river')
-        const numOpponents = Math.max(1, positions.length - 1)
-        if (method.precisionMode === 'exact' && numOpponents !== 1) {
-          ploStatus = '所选 Compact 算法适用于双人底池 · 可在求解设置中改用单街 CFR+'
-          return
-        }
-        const range = 'AAxx KKxx Broadway Rundown SuitedAx'
-        const facingBetBb = progression.facingBetBb
-        const request: BrowserSolveRequest = {
-          variant: mode,
-          ...method,
-          numOpponents,
-          board: preset.board,
-          pot: Math.max(1, progression.currentPotBb - facingBetBb),
-          stack: progression.actorStreetStartStackBb,
-          actor: progression.actorPos === positions.at(-1) ? 'IP' : 'OOP',
-          actorPos: progression.actorPos ?? undefined,
-          villainPos: progression.villainPos,
-          facingBetBb,
-          displayPotBb: progression.currentPotBb,
-          displayStackBb: progression.actorStackBeforeBb,
-          oopRange: range,
-          ipRange: range,
-          betSizes: [50, 100],
-          locks,
-        }
-        ploStatus = `正在实时求解 · ${method.compactAlgorithm ? POSTFLOP_ALGORITHM_LABELS[method.compactAlgorithm] : '单街 CFR+'}`
-        ploSolving = true
-        void handle.update()
-        const result = await runBrowserCfrSolve(request, undefined, { signal })
-        if (signal.aborted) return
-        ploSpot = { ...normalizeBrowserSolve(result, meta), browserSolveRequest: request }
-        ploLocks = locks ?? []
-        ploStatus = ''
+        })
+        if (signal.aborted || !result) return
+        ploSpot = result.spot
+        ploStatus = result.status
+        if (result.locks !== undefined) ploLocks = result.locks
       } catch (err) {
         if (signal.aborted || isCfrAbortError(err)) return
         ploStatus = `加载或求解失败：${err instanceof Error ? err.message : String(err)}`
