@@ -159,8 +159,7 @@ test('exact browser locks follow legal native targets regardless of requested si
   expect(legal.matrix.KK.probs.B20).toBe(1)
 })
 
-test('enforces facing raise sizing/min-raise/allin dedup (H10), flop combo parity (H9) and hand classification', () => {
-  // H10: uses raiseSizes, enforces min-raise (facing * 2), clamps to stack, deduplicates RAI
+test('respects minimum raises and offers a single capped all-in', () => {
   const facing = solveCustomSpotInBrowser({
     board: 'As Kd 7c',
     pot: 6,
@@ -189,8 +188,9 @@ test('enforces facing raise sizing/min-raise/allin dedup (H10), flop combo parit
   })
   expect(shortAllin.actions.filter((a) => a.kind === 'allin')).toHaveLength(1)
   expect(shortAllin.actions.map((a) => a.code)).toEqual(['F', 'C', 'RAI'])
+})
 
-  // H9: odd-indexed suited villain combos are not skipped in flop Monte Carlo equity
+test('fast flop equity samples the suited opponent combination', () => {
   const mcFlop = solveCustomSpotInBrowser({
     board: '2h 7h 9d',
     pot: 10,
@@ -204,41 +204,17 @@ test('enforces facing raise sizing/min-raise/allin dedup (H10), flop combo parit
   // AhKh has flush draw + 2 overcards vs QQ -> QQ equity is clearly below 0.65 (not defaulted 0.5)
   expect(mcFlop.combos[0]!.eq).toBeGreaterThan(0.51)
   expect(mcFlop.combos[0]!.eq).toBeLessThan(0.65)
+})
 
-  // M9: straight (including wheel), double-trips full house, and strict 2-overcard draw detection
-  const straightCheck = solveCustomSpotInBrowser({
-    board: '3c 4h 5s',
-    pot: 10,
-    stack: 90,
-    oopRange: 'As2d',
-    ipRange: '77',
-    iterations: 40,
-    actor: 'OOP',
-  })
-  expect(straightCheck.combos.find((c) => c.combo === 'As2d')?.handCategory).toBe('顺子')
-
-  const overcardCheck = solveCustomSpotInBrowser({
-    board: 'Qs 8d 3c',
-    pot: 10,
-    stack: 90,
-    oopRange: 'Ac4d,AcKd',
-    ipRange: '77',
-    iterations: 40,
-    actor: 'OOP',
-  })
-  expect(overcardCheck.combos.find((c) => c.combo === 'Ac4d')?.drawCategory).toBe('无听牌')
-  expect(overcardCheck.combos.find((c) => c.combo === 'AcKd')?.drawCategory).toBe('两张高牌')
-
-  const doubleTrips = solveCustomSpotInBrowser({
-    board: '3h 9s 9d 9c 2h',
-    pot: 10,
-    stack: 90,
-    oopRange: '3s3d',
-    ipRange: 'AA',
-    iterations: 40,
-    actor: 'OOP',
-  })
-  expect(doubleTrips.combos[0]?.handCategory).toBe('葫芦/四条')
+test.each([
+  { board: '3c 4h 5s', oopRange: 'As2d', ipRange: '77', expected: [{ combo: 'As2d', handCategory: '顺子' }] },
+  { board: 'Qs 8d 3c', oopRange: 'Ac4d,AcKd', ipRange: '77', expected: [
+    { combo: 'Ac4d', drawCategory: '无听牌' }, { combo: 'AcKd', drawCategory: '两张高牌' },
+  ] },
+  { board: '3h 9s 9d 9c 2h', oopRange: '3s3d', ipRange: 'AA', expected: [{ combo: '3s3d', handCategory: '葫芦/四条' }] },
+])('classifies hands and draws on $board', ({ board, oopRange, ipRange, expected }) => {
+  const result = solveCustomSpotInBrowser({ board, pot: 10, stack: 90, oopRange, ipRange, iterations: 40, actor: 'OOP' })
+  expect(result.combos).toEqual(expect.arrayContaining(expected.map((combo) => expect.objectContaining(combo))))
 })
 
 test('solveCustomSpotAsync matches sync math, yields to event loop, and aborts cleanly via AbortController', async () => {
