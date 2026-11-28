@@ -963,6 +963,42 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await session.setViewport(1440, 900)
   }
 
+  test('Study and Practice share board selection with duplicate-card protection', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping shared board picker check.')
+      return
+    }
+
+    await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/study/study?board=AsKd7c`)
+    await browser.clickSelector('[data-tst="board_picker_opener"]')
+    await browser.clickSelector('[data-tst="board-picker-slot-0"]')
+    expect(await browser.eval(`document.querySelectorAll('[data-tst="board-picker-deck-grid"] button').length`)).toBe(52)
+    expect(await browser.eval(`document.querySelector('[data-tst="board-picker-card-As"]').getAttribute('aria-pressed')`)).toBe('true')
+    expect(await browser.eval(`document.querySelector('[data-tst="board-picker-card-Kd"]').disabled`)).toBe(true)
+    await browser.clickSelector('[data-tst="board-picker-card-Ah"]')
+    expect(await browser.eval(`new URLSearchParams(location.search).get('board')`)).toBe('AsKd7c')
+    await browser.clickSelector('[data-tst="board-picker-apply"]')
+    expect(await browser.eval(`new URLSearchParams(location.search).get('board')`)).toBe('AhKd7c')
+
+    await browser.navigate(`${ctx.baseUrl}/practice/trainer`)
+    await browser.clickSelector('[data-tst="btn_trainer_settings"]')
+    await browser.clickSelector('[data-tst="tab_board"]')
+    await browser.clickSelector('[data-tst="trainer-board-picker-slot-0"]')
+    expect(await browser.eval(`document.querySelectorAll('[data-tst="trainer-board-picker-deck-grid"] button').length`)).toBe(52)
+    await browser.clickSelector('[data-tst="trainer-board-picker-card-As"]')
+    expect(await browser.eval(`document.querySelector('[data-tst="trainer-board-picker-slot-0"]').textContent`)).toBe('As')
+    expect(await browser.eval(`document.querySelector('[data-tst="trainer-board-picker-deck-grid"]')`)).toBeNull()
+    await browser.clickSelector('[data-tst="trainer-board-picker-slot-1"]')
+    expect(await browser.eval(`document.querySelector('[data-tst="trainer-board-picker-card-As"]').disabled`)).toBe(true)
+    await browser.clickSelector('[data-tst="trainer-board-picker-slot-0"]')
+    expect(await browser.eval(`document.querySelector('[data-tst="trainer-board-picker-card-As"]').disabled`)).toBe(false)
+    expect(await browser.eval(`document.querySelector('[data-tst="trainer-board-picker-card-As"]').getAttribute('aria-pressed')`)).toBe('true')
+    await browser.clickSelector('[data-tst="trainer-board-picker-card-Kd"]')
+    expect(await browser.eval(`document.querySelector('[data-tst="trainer-board-picker-slot-0"]').textContent`)).toBe('Kd')
+  }, 30_000)
+
   test('Study replaces the GTO lookup status after loading a decision', async () => {
     const browser = cdp
     if (!browser) {
