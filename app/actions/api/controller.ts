@@ -4,7 +4,7 @@ import { createController } from 'remix/router'
 import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
 import type { SolverService } from '../../services/solver.ts'
-import { json } from '../workbench-api/request.ts'
+import { json } from '../http.ts'
 
 const jsonObjectSchema = s.record(s.string(), s.any())
 

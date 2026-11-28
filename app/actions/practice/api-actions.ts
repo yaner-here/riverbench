@@ -1,7 +1,7 @@
 import { requireActorUser } from '../../middleware/auth.ts'
 import type { AppContext } from '../../router.ts'
 import type { PracticeService } from '../../services/practice.ts'
-import { json, readJsonBody, parseClampedInt } from '../workbench-api/request.ts'
+import { json, readJsonBody, parseClampedInt } from '../http.ts'
 
 const VALID_PRACTICE_GRADES = new Set(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'])
 

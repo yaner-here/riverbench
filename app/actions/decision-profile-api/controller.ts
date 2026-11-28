@@ -5,7 +5,7 @@ import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
 import type { HandHistoryFilter } from '../../data/public/hand-history-types.ts'
 import type { DecisionProfileService, DecisionProfileTrainingResult } from '../../services/decision-profile.ts'
-import { json } from '../workbench-api/request.ts'
+import { json } from '../http.ts'
 
 const FORMATS = ['all', 'CASH', 'TOURNAMENT', 'RIVERBENCH']
 const trainErrorStatus: Record<Exclude<DecisionProfileTrainingResult['status'], 'trained'>, number> = {

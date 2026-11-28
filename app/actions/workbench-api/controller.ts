@@ -9,7 +9,7 @@ import { createAnalysisActions } from '../analyze/api-actions.ts'
 import { createPracticeActions } from '../practice/api-actions.ts'
 import { createSolutionActions } from '../solutions/api-actions.ts'
 import { createAccountActions } from '../user/account-actions.ts'
-import { json } from './request.ts'
+import { json } from '../http.ts'
 
 export function createWorkbenchApiController(services: {
   account: AccountService

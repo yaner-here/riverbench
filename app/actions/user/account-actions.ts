@@ -6,7 +6,7 @@ import {
 } from '../../middleware/auth.ts'
 import type { AppContext } from '../../router.ts'
 import type { AccountService } from '../../services/account.ts'
-import { json, readJsonBody } from '../workbench-api/request.ts'
+import { json, readJsonBody } from '../http.ts'
 
 async function readJsonOrForm(request: Request): Promise<{ isForm: boolean; data: Record<string, any> }> {
   const ct = request.headers.get('content-type') ?? ''
