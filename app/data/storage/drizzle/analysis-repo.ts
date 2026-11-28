@@ -4,7 +4,9 @@ import type {
   AnalysisBatchRecord,
   GtoReportMetricRow,
   GtoSpotPayload,
+  HandHistoryDraft,
   HandHistoryFilter,
+  HandHistoryImport,
   HandHistoryRecord,
   HandResultsSummary,
   HandStatsBreakdownRow,
@@ -852,7 +854,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return deleted.length > 0
   }
 
-  findExistingExternalHandKeys(
+  private findExistingExternalHandKeys(
     userId: string,
     keys: Array<{ site: string; externalHandId: string }>,
   ): Set<string> {
@@ -873,12 +875,50 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return existing
   }
 
+  importHands(userId: string, source: string, filename: string, hands: HandHistoryDraft[]): HandHistoryImport {
+    return this.db.transaction(() => {
+      const seen = this.findExistingExternalHandKeys(
+        userId,
+        hands.filter((hand) => Boolean(hand.externalHandId))
+          .map((hand) => ({ site: hand.site, externalHandId: hand.externalHandId! })),
+      )
+      const uniqueHands = hands.filter((hand) => {
+        if (!hand.externalHandId) return true
+        const key = `${hand.site}::${hand.externalHandId}`
+        if (seen.has(key)) return false
+        seen.add(key)
+        return true
+      })
+      const duplicateCount = hands.length - uniqueHands.length
+      if (!uniqueHands.length) return { status: 'duplicate', duplicateCount }
+
+      const now = Date.now()
+      const quota = this.getQuotaUsage(userId, now)
+      if (quota.usedHands + uniqueHands.length > quota.limitHands) {
+        return { status: 'over_quota', quota, handCount: uniqueHands.length }
+      }
+
+      const solvedHands = uniqueHands.filter((hand) => hand.status === 'solved')
+      const gradedCount = solvedHands.length
+      const avgGtoScore = gradedCount
+        ? Number((solvedHands.reduce((sum, hand) => sum + hand.gtoScore, 0) / gradedCount).toFixed(1))
+        : 0
+      const netWonBb = Number(uniqueHands.reduce((sum, hand) => sum + hand.winLossBb, 0).toFixed(2))
+      const allInEvBb = Number(uniqueHands.reduce((sum, hand) => sum + (hand.allInEvBb ?? hand.winLossBb), 0).toFixed(2))
+      const batch = this.createBatch(userId, {
+        source, filename, handCount: uniqueHands.length, gradedCount, avgGtoScore, netWonBb, allInEvBb,
+        status: 'completed',
+      })
+      return { status: 'imported', batch, hands: this.insertHands(userId, batch.id, uniqueHands, now), duplicateCount }
+    }, { behavior: 'immediate' })
+  }
+
   insertHands(
     userId: string,
     batchId: string,
-    hands: Array<Omit<HandHistoryRecord, 'id' | 'userId' | 'batchId' | 'createdAt'>>,
+    hands: HandHistoryDraft[],
+    now = Date.now(),
   ): HandHistoryRecord[] {
-    const now = Date.now()
     const rowsToInsert: Array<typeof handHistories.$inferInsert> = hands.map((h) => ({
       id: crypto.randomUUID(),
       userId,
@@ -1430,7 +1470,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return metrics
   }
 
-  getQuotaUsage(userId: string) {
+  getQuotaUsage(userId: string, now = Date.now()) {
     const userRow = this.db.select().from(users).where(eq(users.id, userId)).get()
     const rows = this.db
       .select()
@@ -1438,7 +1478,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       .where(eq(handHistories.userId, userId))
       .all()
       .map(mapHand)
-    const month = currentMonthKey()
+    const month = currentMonthKey(now)
     const monthLog = this.db
       .select({ total: sql<number>`coalesce(sum(${quotaUsageLogs.handsCount}), 0)` })
       .from(quotaUsageLogs)

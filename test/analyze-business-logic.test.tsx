@@ -1,4 +1,5 @@
 /** @jsxImportSource remix/component */
+import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -58,6 +59,7 @@ function withIsolatedApp(
   run: (ctx: {
     app: ReturnType<typeof createAppRouter>
     storage: ReturnType<typeof createDrizzleStorageContext>
+    wbPath: string
   }) => Promise<void>,
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'rw-analyze-biz-'))
@@ -96,7 +98,7 @@ function withIsolatedApp(
     seedDefaults: true,
   })
   const app = createAppRouter({ storage })
-  return run({ app, storage }).finally(() => {
+  return run({ app, storage, wbPath }).finally(() => {
     storage.close()
     Bun.gc(true)
     try {
@@ -420,6 +422,34 @@ Total pot 200 | Rake 0`
 })
 
 describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GTO Reports', () => {
+  test('rolls back a failed quota write and allows a clean upload retry', async () => {
+    await withIsolatedApp(async ({ app, storage, wbPath }) => {
+      const sqlite = new Database(wbPath)
+      try {
+        sqlite.exec(`CREATE TRIGGER fail_quota_write BEFORE INSERT ON quota_usage_logs
+          BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END`)
+        const userId = storage.users.findByEmail('player@example.com')!.id
+        const upload = () => app.fetch(new Request('http://127.0.0.1/hand-history/upload/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: SAMPLE_POKERSTARS_HAND }),
+        }))
+        const failed = await upload()
+        expect(failed.status).toBe(400)
+        expect(await failed.json()).toMatchObject({ error: expect.stringContaining('simulated write failure') })
+        expect(storage.analysis.listBatches(userId)).toEqual([])
+        expect(storage.analysis.getQuotaUsage(userId)).toMatchObject({ totalHands: 0, usedHands: 0 })
+
+        sqlite.exec('DROP TRIGGER fail_quota_write')
+        expect((await upload()).status).toBe(201)
+        expect(storage.analysis.listBatches(userId)).toHaveLength(1)
+        expect(storage.analysis.getQuotaUsage(userId)).toMatchObject({ totalHands: 1, usedHands: 1 })
+      } finally {
+        sqlite.close()
+      }
+    })
+  })
+
   test('enforces XML rejection, cross-batch dedup, monthly quota limit, and non-refund on batch delete', async () => {
     await withIsolatedApp(async ({ app, storage }) => {
       // 1. Reject XML payload

@@ -955,63 +955,28 @@ export default createController(routes.workbenchApi, {
           return json({ error: '未能解析出可回放手牌。', warnings: imported.warnings }, 400)
         }
 
-        // Cross-batch deduplication by (site, externalHandId) per user
-        const existingKeys = storage.analysis.findExistingExternalHandKeys(
-          actor.user.id,
-          imported.hands
-            .filter((h) => Boolean(h.externalHandId))
-            .map((h) => ({ site: h.site, externalHandId: h.externalHandId! })),
-        )
-        const batchSeen = new Set<string>()
-        const uniqueHands = imported.hands.filter((h) => {
-          if (!h.externalHandId) return true
-          const key = `${h.site}::${h.externalHandId}`
-          if (existingKeys.has(key) || batchSeen.has(key)) return false
-          batchSeen.add(key)
-          return true
-        })
-        const duplicateCount = imported.hands.length - uniqueHands.length
-        const warnings = [...imported.warnings]
-        if (duplicateCount > 0) {
-          warnings.push(`已跳过 ${duplicateCount} 手已导入的重复手牌。`)
-        }
-        if (uniqueHands.length === 0) {
-          return json({ error: `所选 ${duplicateCount} 手牌均已导入分析库，无需重复上传。`, warnings, duplicateCount }, 409)
-        }
-
-        // Monthly quota enforcement before persisting
-        const quota = storage.analysis.getQuotaUsage(actor.user.id)
-        if (quota.usedHands + uniqueHands.length > quota.limitHands) {
+        const result = storage.analysis.importHands(actor.user.id, imported.summary.source, filename, imported.hands)
+        if (result.status === 'over_quota') {
+          const { quota, handCount } = result
           const remaining = Math.max(0, quota.limitHands - quota.usedHands)
           return json(
             {
-              error: `本月分析配额不足：剩余 ${remaining} 手，本次需导入 ${uniqueHands.length} 手（月度上限 ${quota.limitHands} 手）。`,
+              error: `本月分析配额不足：剩余 ${remaining} 手，本次需导入 ${handCount} 手（月度上限 ${quota.limitHands} 手）。`,
               quota,
             },
             403,
           )
         }
 
-        const solvedUnique = uniqueHands.filter((h) => h.status === 'solved')
-        const gradedCount = solvedUnique.length
-        const avgGtoScore = gradedCount
-          ? Number((solvedUnique.reduce((s, h) => s + h.gtoScore, 0) / gradedCount).toFixed(1))
-          : 0
-        const netWonBb = Number(uniqueHands.reduce((s, h) => s + h.winLossBb, 0).toFixed(2))
-        const allInEvBb = Number(uniqueHands.reduce((s, h) => s + (h.allInEvBb ?? h.winLossBb), 0).toFixed(2))
-
-        const batch = storage.analysis.createBatch(actor.user.id, {
-          source: imported.summary.source,
-          filename,
-          handCount: uniqueHands.length,
-          gradedCount,
-          avgGtoScore,
-          netWonBb,
-          allInEvBb,
-          status: 'completed',
-        })
-
-        const hands = storage.analysis.insertHands(actor.user.id, batch.id, uniqueHands)
+        const { duplicateCount } = result
+        const warnings = [...imported.warnings]
+        if (duplicateCount > 0) {
+          warnings.push(`已跳过 ${duplicateCount} 手已导入的重复手牌。`)
+        }
+        if (result.status === 'duplicate') {
+          return json({ error: `所选 ${duplicateCount} 手牌均已导入分析库，无需重复上传。`, warnings, duplicateCount }, 409)
+        }
+        const { batch, hands } = result
         return json({ batch, hands, warnings, duplicateCount }, 201)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '导入手牌失败。' }, 400)

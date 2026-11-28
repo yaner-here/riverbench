@@ -1,7 +1,7 @@
 import { resolveAllInEvSpot } from './hand-all-in-ev.ts'
 import { parseHistory } from './public/history.js'
 import { cardText, cards, equity, handClass } from './public/poker.js'
-import type { HandHistoryRecord, IGtoLibraryRepository } from './storage/interfaces.ts'
+import type { HandHistoryDraft, HandHistoryRecord, IGtoLibraryRepository } from './storage/interfaces.ts'
 
 export interface HandGradingProvenance {
   source: 'browser-cfr' | 'native-cfr' | 'heuristic-library' | 'unsolved'
@@ -17,8 +17,6 @@ export interface HandGradingProvenance {
   bestAction?: string
   bestFreqPct?: number
 }
-
-export type ImporterHandDraft = Omit<HandHistoryRecord, 'id' | 'userId' | 'batchId' | 'createdAt'>
 
 const RAW_BLOCK_HEADER = /^(?:PokerStars|Poker Hand|GGPoker\s+Poker Hand|WPT Global|Game Hand|RiverBench)\b/i
 
@@ -662,7 +660,7 @@ export function importMultiFormatHands(
   gto: IGtoLibraryRepository,
   opts?: { sourceOverride?: string },
 ): {
-  hands: ImporterHandDraft[]
+  hands: HandHistoryDraft[]
   warnings: string[]
   summary: {
     source: string
@@ -694,7 +692,7 @@ export function importMultiFormatHands(
   const VOLUNTARY_TYPES = new Set(['fold', 'check', 'call', 'bet', 'raise'])
   const importBaseTs = Date.now()
 
-  const drafts: ImporterHandDraft[] = parsed.hands.map((h: any, idx: number) => {
+  const drafts: HandHistoryDraft[] = parsed.hands.map((h: any, idx: number) => {
     const bb = h.stakes?.bigBlind || 1
     const hole = (h.hole ?? []) as string[]
     const board = (h.board ?? []) as string[]
