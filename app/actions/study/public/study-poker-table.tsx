@@ -127,7 +127,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
 
     return (
       <div
-        class="rw-felt-box"
+        class="rw-felt-box rw-study-poker-table"
         data-tst="study-poker-table"
         data-players={seats.length}
         data-active-seat={activeSeat?.pos ?? ''}
@@ -191,11 +191,11 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
             <span class="rw-pot-chip" aria-hidden="true" />
             <span>POT {potBb} BB</span>
           </div>
-          <div class="flex items-center gap-1.5 min-h-[26px]">
+          <div class="rw-felt-board flex items-center gap-1.5 min-h-[26px]">
             {boardCards.length > 0 ? (
               boardCards.map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} />)
             ) : (
-              <span class="text-[11px] font-medium tracking-wide text-text-secondary/85">翻前决策</span>
+              <span class="font-medium tracking-wide text-text-secondary/85">翻前决策</span>
             )}
           </div>
         </div>
@@ -252,16 +252,16 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
               ) : null}
               <div class="relative z-[1] flex items-center gap-1">
                 {isTurn ? <span class="rw-turn-dot" aria-hidden="true" /> : null}
-                <strong class="text-[11px] font-bold text-text-primary">{seat.pos}</strong>
+                <strong class="font-bold text-text-primary">{seat.pos}</strong>
                 {isTurn ? (
-                  <span class="rounded bg-primary-main/20 px-1 py-px text-[9px] font-bold text-primary-main">
+                  <span class="rw-felt-seat-role rounded bg-primary-main/20 px-1 py-px font-bold text-primary-main">
                     Hero
                   </span>
                 ) : seat.isVillain ? (
-                  <span class="text-[9px] font-semibold text-[var(--clr-yellow)]">Villain</span>
+                  <span class="rw-felt-seat-role font-semibold text-[var(--clr-yellow)]">Villain</span>
                 ) : null}
               </div>
-              <div class="relative z-[1] flex items-center gap-1 text-[10px] tabular-nums text-text-secondary">
+              <div class="rw-felt-seat-stack relative z-[1] flex items-center gap-1 tabular-nums text-text-secondary">
                 <span>{seat.isFolded ? 'Fold' : `${seat.remainingBb}bb`}</span>
                 {!seat.isFolded && seat.committedBb > 0 ? (
                   <span class="text-primary-main font-semibold">· {seat.committedBb}</span>

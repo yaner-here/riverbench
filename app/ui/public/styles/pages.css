@@ -476,6 +476,30 @@ button.rw-matrix-cell:hover,
   isolation: isolate;
 }
 
+.rw-study-poker-table {
+  container-type: inline-size;
+  --study-table-font-size: clamp(0.75rem, 0.625rem + 0.8cqi, 0.875rem);
+}
+
+.rw-study-poker-table :is(.rw-felt-seat, .rw-felt-pot-pill, .rw-felt-board) {
+  font-size: var(--study-table-font-size);
+}
+
+.rw-study-poker-table :is(.rw-felt-seat-role, .rw-dealer-puck) {
+  font-size: 0.8em;
+}
+
+.rw-study-poker-table .rw-felt-seat-stack {
+  font-size: 0.9em;
+}
+
+.rw-study-poker-table .rw-felt-board .rw-card-mini {
+  font-size: 1.125em;
+  height: auto;
+  min-height: 1.5rem;
+  padding-block: 0.25em;
+}
+
 .rw-felt-ring {
   position: absolute;
   inset: 54px 76px;
