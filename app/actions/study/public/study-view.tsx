@@ -1,4 +1,5 @@
-import type { RailStep, RailStepOption, SpotAction } from './study-types.ts'
+import type { RailStep, RailStepOption } from './study-types.ts'
+import type { SpotAction } from '../../../data/public/spot-solution.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from './default-solved-spot.ts'
 /**
  * Remix 3 client entry for RiverBench Study Solution Browser, Custom AI CFR,
@@ -31,37 +32,36 @@ import { PloStudyView } from './study-subpages.tsx'
 import { PokerTable } from '../../../ui/public/poker-table.tsx'
 import {
   SUITS,
-  actionColorMap,
   analyzePreflopActions,
   analyzeStreetActions,
+  derivePostflopRangesFromPreflop,
+  ensureClosedNonFoldStreet,
+  formatBoardCompact,
+  getCurrentStreetStatus,
+  holdemActorRole,
+  inferPlayersCountFromGametype,
+  parseBoardCards,
+  pickRandomFlopBoard,
+  pickRandomNextBoardCard,
+  simulateHandProgression,
+  streetStatusFromProgression,
+} from '../../../data/public/hand-progression.ts'
+import {
+  actionColorMap,
   buildActionRailNodes,
   buildMatrixGradient,
   buildPracticeTrainerHref,
   buildStudyQueryString,
   buildTableSeatsState,
-  computePreflopFallbackSpot,
   createClosedSpotState,
   defaultGmfFilters,
-  derivePostflopRangesFromPreflop,
-  ensureClosedNonFoldStreet,
   filterGameModes,
-  formatBoardCompact,
   getBrowserNodelockRequest,
-  getCurrentStreetStatus,
   getDefaultPreflopLineForMode,
-  holdemActorRole,
-  inferPlayersCountFromGametype,
-  matchesSampledPreflopSpot,
   normalizeBrowserSolve,
   normalizeRangeTextForCfr,
   normalizeSpotSolution,
-  parseBoardCards,
   parseStudySearchParams,
-  pickRandomFlopBoard,
-  pickRandomNextBoardCard,
-  simulateHandProgression,
-  streetStatusFromProgression,
-  type ComboItem,
   type CustomSolveDraft,
   type FlopReportItem,
   type GameModeItem,
@@ -69,13 +69,14 @@ import {
   type GmfFilters,
   type NodelockEntry,
   type SavedSpotItem,
-  type SpotSolutionModel,
   type StudyDataTab,
   type StudyMatrixView,
   type StudyTab,
   type StudyTabs,
   type StudyUrlParams,
 } from './study-types.ts'
+import { computePreflopFallbackSpot, matchesSampledPreflopSpot } from '../../../data/public/preflop-spot.ts'
+import type { ComboItem, SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import {
   StudyBoardPicker,
   StudyNodelockDialog,

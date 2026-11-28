@@ -2,7 +2,7 @@
 import type { Handle, Dispatched } from 'remix/component'
 
 import { closeTopLayerDialog, isImeComposing } from '../../../ui/public/dialog-utils.ts'
-import { simulateHandProgression } from '../../study/public/study-types.ts'
+import { simulateHandProgression } from '../../../data/public/hand-progression.ts'
 
 import {
   apiCreateSession,

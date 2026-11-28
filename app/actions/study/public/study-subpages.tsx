@@ -6,13 +6,9 @@ import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { compactStudyLabel } from './study-solver-settings.ts'
 import { formatFullTreeSource } from './study-full-tree.ts'
 import { PLO_SOLVED_SPOT_PRESETS, describeOmahaBucketCategory } from './study-gmf.ts'
-import {
-  actionColorMap,
-  buildMatrixGradient,
-  buildPracticeTrainerHref,
-  parseBoardCards,
-  type SpotSolutionModel,
-} from './study-types.ts'
+import { actionColorMap, buildMatrixGradient, buildPracticeTrainerHref } from './study-types.ts'
+import { parseBoardCards } from '../../../data/public/hand-progression.ts'
+import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 export function PloStudyView(
   handle: Handle<{

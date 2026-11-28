@@ -5,24 +5,21 @@ import { routes } from '../app/routes.ts'
 import {
   analyzePreflopActions,
   analyzeStreetActions,
-  buildActionRailNodes,
-  buildTableSeatsState,
-  computePreflopFallbackSpot,
   derivePostflopRangesFromPreflop,
   ensureClosedNonFoldStreet,
-  getBrowserNodelockRequest,
   getCurrentStreetStatus,
   holdemActorRole,
   getTableSeatsForPlayers,
   getUnusedDeckCards,
   normalizeClosedStreetActions,
-  parseStudySearchParams,
   pickRandomFlopBoard,
   pickRandomNextBoardCard,
   simulateHandProgression,
   simulatePostflopStreet,
-  type SpotSolutionModel,
-} from '../app/actions/study/public/study-types.ts'
+} from '../app/data/public/hand-progression.ts'
+import { buildActionRailNodes, buildTableSeatsState, getBrowserNodelockRequest, parseStudySearchParams } from '../app/actions/study/public/study-types.ts'
+import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
+import type { SpotSolutionModel } from '../app/data/public/spot-solution.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 

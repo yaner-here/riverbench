@@ -1,7 +1,7 @@
 import { deck, parseRange } from '../../data/public/poker.js'
 import type { FullTreeAlgorithm, FullTreeDeck, FullTreePlan } from '../../data/public/full-tree.ts'
 import type { GtoSpotQuery } from '../../data/storage/interfaces.ts'
-import { derivePreflopRangeForSeat, parseBoardCards, simulateHandProgression } from '../study/public/study-types.ts'
+import { derivePreflopRangeForSeat, parseBoardCards, simulateHandProgression } from '../../data/public/hand-progression.ts'
 import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec } from '../../../scripts/gto/profile-specs.ts'
 
 const CHIPS_PER_BB = 100

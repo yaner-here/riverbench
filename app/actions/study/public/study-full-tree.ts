@@ -1,19 +1,10 @@
 import { classifyOmahaBucket } from '../../../data/public/browser-cfr.ts'
-import { FULL_TREE_LABELS, type FullTreeAlgorithm, type FullTreeDeck, type FullTreePlan } from '../../../data/public/full-tree.ts'
+import { FULL_TREE_LABELS, type FullTreeAlgorithm, type FullTreeDeck, type FullTreeEvidence, type FullTreePlan } from '../../../data/public/full-tree.ts'
 import { cardText, handClass } from '../../../data/public/poker.js'
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
 import { nativeCardToJs } from '../../../data/public/wasm-solver.ts'
 import { routes } from '../../../routes.ts'
-import type { ComboItem, MatrixCell, SpotAction, SpotSolutionModel } from './study-types.ts'
-
-export interface FullTreeEvidence {
-  algorithm: FullTreeAlgorithm
-  nodes: number
-  nashConv: number
-  evUnit: 'BB' | '奖金池百分点'
-  deck: string[]
-  combinationsBySeat: Record<string, number>
-}
+import type { ComboItem, MatrixCell, SpotAction, SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 export function formatFullTreeSource(evidence: FullTreeEvidence, elapsedMs: number): string {
   return `实时求解 · ${FULL_TREE_LABELS[evidence.algorithm]} · ${elapsedMs} ms · ${evidence.nodes.toLocaleString('zh-CN')} 节点 · 模型 NashConv ${evidence.nashConv.toPrecision(3)} ${evidence.evUnit}`

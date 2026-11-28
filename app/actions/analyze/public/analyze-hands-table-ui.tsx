@@ -12,10 +12,10 @@ import {
   parseCardPairs,
   parseHandGrading,
   toGradeBadgeKind,
-  type HandColumnDef,
   type HandHistoryRow,
   type SortKey,
 } from './analyze-types.ts'
+import type { HandColumnDef } from './hand-columns.ts'
 
 type HandsTableContentProps = {
   activeCols: HandColumnDef[]

@@ -1,7 +1,8 @@
 import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
-import { type CustomSolveDraft, type GameModeItem, type SavedSpotItem, type SpotSolutionModel } from './study-types.ts'
+import type { CustomSolveDraft, GameModeItem, SavedSpotItem } from './study-types.ts'
+import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 type StudySpotBarProps = {
   activeModeObj: GameModeItem

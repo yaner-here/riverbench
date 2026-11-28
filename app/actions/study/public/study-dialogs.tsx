@@ -3,7 +3,8 @@ import type { Handle, Dispatched } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { BoardCardPicker } from '../../../ui/public/board-card-picker.tsx'
 import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
-import type { SavedSpotItem, SpotSolutionModel, SpotAction } from './study-types.ts'
+import type { SavedSpotItem } from './study-types.ts'
+import type { SpotSolutionModel, SpotAction } from '../../../data/public/spot-solution.ts'
 import { StudyLockSliders } from './study-strategy-matrix.tsx'
 
 type StudyBoardPickerProps = {
