@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test'
 import { DEFAULT_TRAINER_SETTINGS } from '../app/actions/practice/public/practice-types.ts'
-import { pickSpotBlueprint, replayTrainerPostflopAction, replayTrainerPreflopAction, resolveTrainerSpotSolution } from '../app/actions/practice/public/trainer-engine.ts'
+import { fetchMatchingFlopReports, pickSpotBlueprint, replayTrainerPostflopAction, replayTrainerPreflopAction, resolveTrainerSpotSolution } from '../app/actions/practice/public/trainer-engine.ts'
 
 test('trainer adds only chips not already committed on blinds, reraises and calls', () => {
   const table = { street: 'preflop', gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' } as const
@@ -87,6 +87,29 @@ test('cached sampled policies keep their precomputed source', async () => {
     expect((await resolveTrainerSpotSolution(request)).sourceMode).toBe('precomputed')
     expect((await resolveTrainerSpotSolution(request)).sourceMode).toBe('precomputed')
     expect(fetchSpy).toHaveBeenCalledTimes(1)
+  } finally {
+    fetchSpy.mockRestore()
+  }
+})
+
+test('trainer solution and report caches evict the oldest results after 64 entries', async () => {
+  const hit = Object.assign(async () => Response.json({ found: true, spot: {}, rows: [], total: 0 }), { preconnect: fetch.preconnect })
+  const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(hit)
+  try {
+    const settings = { ...DEFAULT_TRAINER_SETTINGS, gametype: 'Cash6mGeneral_CacheTest' }
+    const blueprint = pickSpotBlueprint(settings, [], () => 0)
+    const load = async (index: number) => {
+      const spot = { ...blueprint, depth: String(index + 1000) }
+      await resolveTrainerSpotSolution({ ...spot, board: 'AsKd7c', stackBb: 100 })
+      await fetchMatchingFlopReports(spot, settings)
+    }
+    for (let index = 0; index <= 64; index++) await load(index)
+    expect(fetchSpy).toHaveBeenCalledTimes(130)
+    fetchSpy.mockClear()
+    await load(64)
+    expect(fetchSpy).not.toHaveBeenCalled()
+    await load(0)
+    expect(fetchSpy).toHaveBeenCalledTimes(2)
   } finally {
     fetchSpy.mockRestore()
   }

@@ -46,6 +46,11 @@ export interface SpotBlueprint {
 const spotCache = new Map<string, SpotSolutionPayload>()
 const reportCache = new Map<string, FlopReportRow[]>()
 
+function cacheTrainerResult<T>(cache: Map<string, T>, key: string, value: T) {
+  cache.set(key, value)
+  if (cache.size > 64) cache.delete(cache.keys().next().value!)
+}
+
 interface ScenarioTemplate {
   potType: PotTypeKey
   preflopActions: string
@@ -895,7 +900,7 @@ export async function fetchMatchingFlopReports(
       highCard: settings.highCard,
       limit: 85,
     })
-    reportCache.set(key, res.rows)
+    cacheTrainerResult(reportCache, key, res.rows)
     return res.rows
   } catch {
     return []
@@ -966,7 +971,7 @@ export async function resolveTrainerSpotSolution(params: {
     if (!hasConditionalGtoStats(res.spot)) {
       throw new Error('该节点可在学习页查看策略频率，EV 评分暂不可用。')
     }
-    spotCache.set(cacheKey, res.spot)
+    cacheTrainerResult(spotCache, cacheKey, res.spot)
     return { spot: res.spot, sourceMode: 'precomputed' }
   }
 
@@ -1060,7 +1065,7 @@ export async function resolveTrainerSpotSolution(params: {
     breakdown: solved.breakdown,
     blockers: solved.blockers,
   }
-  spotCache.set(cacheKey, payload)
+  cacheTrainerResult(spotCache, cacheKey, payload)
   return { spot: payload, sourceMode: 'browser-cfr' }
 }
 
