@@ -86,6 +86,37 @@ test('rejects concurrent decision profile training before listing hands', async 
   }
 })
 
+test('maps a decision profile service result to the existing HTTP response', async () => {
+  const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
+  try {
+    const userId = storage.users.findByEmail('player@example.com')!.id
+    const app = createAppRouter({
+      storage,
+      services: {
+        decisionProfile: {
+          listIdentities() { return [] },
+          async train(actorId, query, signal) {
+            expect(actorId).toBe(userId)
+            expect(query).toEqual({ scope: { formatGroup: 'CASH', batchId: 'batch' }, site: 'PokerStars', nickname: 'Hero' })
+            expect(signal.aborted).toBe(false)
+            return { status: 'deadline', error: '训练超过 90 秒。' }
+          },
+        },
+      },
+    })
+    const response = await app.fetch(new Request('http://127.0.0.1' + routes.decisionProfileApi.train.href(), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formatGroup: 'CASH', batchId: 'batch', site: 'PokerStars', nickname: 'Hero' }),
+    }))
+    expect(response.status).toBe(504)
+    expect(response.headers.get('Cache-Control')).toBe('no-store')
+    expect(await response.json()).toEqual({ error: '训练超过 90 秒。' })
+  } finally {
+    storage.close()
+  }
+})
+
 test('uses only the board and betting state visible at each decision', () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:' })
   try {

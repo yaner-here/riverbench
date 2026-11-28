@@ -6,7 +6,7 @@ import { staticFiles } from 'remix/middleware/static'
 import { createRouter, type Middleware, type RouterContext } from 'remix/router'
 
 import analyzeController from './actions/analyze/controller.tsx'
-import decisionProfileController from './actions/decision-profile-api/controller.ts'
+import { createDecisionProfileController } from './actions/decision-profile-api/controller.ts'
 import apiController from './actions/api/controller.ts'
 import rootController from './actions/controller.tsx'
 import workbenchApiController from './actions/workbench-api/controller.ts'
@@ -21,6 +21,8 @@ import { securityHeaders } from './middleware/security-headers.ts'
 import { createLazySolveCache, solveCache } from './middleware/solve-cache.ts'
 import { authSessionProvider, storageProvider } from './middleware/storage.ts'
 import { routes } from './routes.ts'
+import type { DecisionProfileService } from './services/decision-profile.ts'
+import { createDecisionProfileService } from './services/implementations/decision-profile.ts'
 
 const denyCrossOrigin = () =>
   Response.json({ error: '拒绝跨站请求。' }, { status: 403, headers: { 'Cache-Control': 'no-store' } })
@@ -39,6 +41,7 @@ function strictSameOrigin(): Middleware {
 export interface AppRouterOptions {
   solveCache?: SolveCache
   storage?: IStorageContext
+  services?: { decisionProfile?: DecisionProfileService }
 }
 
 export const defaultSolveCache = createLazySolveCache()
@@ -105,7 +108,8 @@ export function createAppRouter(options: AppRouterOptions = {}) {
   instance.map(routes.analyze, analyzeController)
   instance.map(routes.user, userController)
   instance.map(routes.workbenchApi, workbenchApiController)
-  instance.map(routes.decisionProfileApi, decisionProfileController)
+  const decisionProfile = options.services?.decisionProfile ?? createDecisionProfileService(appStorage)
+  instance.map(routes.decisionProfileApi, createDecisionProfileController(decisionProfile))
   instance.map(routes.api, apiController)
 
   return instance
