@@ -1,7 +1,7 @@
 import { grid } from '../../../data/public/poker.js'
 import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from '../../../data/public/solver-client.ts'
-import type { GtoSpotPayload } from '../../../data/storage/interfaces.ts'
+import type { GtoSampleEvidence, GtoSpotPayload, GtoSpotQuery } from '../../../data/storage/interfaces.ts'
 import { routes } from '../../../routes.ts'
 import { DEFAULT_SOLVED_NLH_SPOT } from './default-solved-spot.ts'
 
@@ -106,6 +106,8 @@ export interface SpotSolutionModel {
   stackBb: number
   exactPrecomputed: boolean
   gtoLibrarySource?: NonNullable<GtoSpotPayload['solverSource']> | 'unspecified'
+  sampleEvidence?: GtoSampleEvidence
+  preflopActionPreview?: boolean
   solvedInBrowser: boolean
   solverBackend?: BrowserSolveResult['solverBackend']
   exploitabilityBb100?: number
@@ -1198,6 +1200,8 @@ export function createClosedSpotState(
     ...overrides,
     exactPrecomputed: false,
     gtoLibrarySource: undefined,
+    sampleEvidence: undefined,
+    preflopActionPreview: undefined,
     solvedInBrowser: false,
     solverBackend: undefined,
     exploitabilityBb100: undefined,
@@ -1213,6 +1217,10 @@ export function createClosedSpotState(
     breakdown: [],
     blockers: [],
   }
+}
+
+function preflopSpotKey(gametype: string, depth: string, actions: string, historySpot: number) {
+  return `${gametype}|${depth}|${actions}|${historySpot}|`
 }
 
 interface PreflopFallbackParams {
@@ -1233,9 +1241,10 @@ export function computePreflopFallbackSpot(
   params: PreflopFallbackParams,
   solve?: (request: BrowserSolveRequest) => Promise<BrowserSolveResult>,
 ): SpotSolutionModel | Promise<SpotSolutionModel> {
-  const depthVal = Math.max(5, Number(params.depth) || 100)
+  const depthVal = Math.max(1, Number(params.depth) || 100)
   const playersCount = params.playersCount ?? inferPlayersCountFromGametype(params.gametype)
   const pf = analyzePreflopActions(params.preflopActions, playersCount, depthVal, params.gametype)
+  const spotKey = preflopSpotKey(params.gametype, params.depth, pf.normalized, params.historySpot)
   const actorPos = pf.actorPos ?? pf.winnerPos ?? pf.lastAggressorPos ?? pf.seats[0]!
   const villainPos = pf.villainPos
   const committedActor = pf.committed[actorPos] ?? 0
@@ -1375,10 +1384,10 @@ export function computePreflopFallbackSpot(
           ? '3bet'
           : '4bet+'
   const resolvedPotType =
-    pf.closed && pf.activePositions.length >= 3 ? `${pf.activePositions.length}人底池 · ${basePotType}` : basePotType
+    pf.activePositions.length >= 3 ? `${pf.activePositions.length}人底池 · ${basePotType}` : basePotType
 
-  // Display an empty strategy for closed rounds and while the initial decision is loading.
-  if (pf.closed || rawActions.length === 0 || params.solve === false) {
+  // Positions with all their chips committed still contest the pot.
+  if (pf.closed || rawActions.length === 0 || params.solve === false || pf.activePositions.length !== 2) {
     const emptyMatrix: Record<string, MatrixCell> = {}
     for (const hc of grid) {
       emptyMatrix[hc] = {
@@ -1393,10 +1402,11 @@ export function computePreflopFallbackSpot(
       }
     }
     return {
-      spotKey: `${params.gametype}|${params.depth}|${pf.normalized}|${params.historySpot}||||`,
+      spotKey,
       gametype: params.gametype,
       depth: params.depth,
       street: 'preflop',
+      preflopActionPreview: !pf.closed,
       board: '',
       preflopActions: pf.normalized,
       flopActions: '',
@@ -1463,7 +1473,7 @@ export function computePreflopFallbackSpot(
   }
 
   const toSpot = (cfrRes: BrowserSolveResult): SpotSolutionModel => ({
-    spotKey: `${params.gametype}|${params.depth}|${pf.normalized}|${params.historySpot}||||`,
+    spotKey,
     gametype: params.gametype,
     depth: params.depth,
     street: 'preflop',
@@ -2013,11 +2023,60 @@ export function buildPracticeTrainerHref(params: {
   return `${routes.practice.section.href({ section: 'trainer' })}?${q.toString()}`
 }
 
+function normalizeSampleEvidence(raw: GtoSampleEvidence | undefined): GtoSampleEvidence | undefined {
+  if (!raw || typeof raw.modelSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(raw.modelSha256)) return
+  if (typeof raw.continuation !== 'string' || !raw.continuation.trim()) return
+  if (typeof raw.rangeSource !== 'string' || !raw.rangeSource.trim()) return
+  if (!Array.isArray(raw.livePositions) || raw.livePositions.length < 3) return
+  if (!raw.livePositions.every((position) => typeof position === 'string' && position.length > 0)) return
+  if (new Set(raw.livePositions).size !== raw.livePositions.length) return
+  if (!Array.isArray(raw.seeds) || !raw.seeds.length || !raw.seeds.every(Number.isSafeInteger)) return
+  if (!Number.isSafeInteger(raw.trainingIterations) || raw.trainingIterations <= 0) return
+  if (!Number.isSafeInteger(raw.evaluationIterations) || raw.evaluationIterations <= 0) return
+  if (!Number.isFinite(raw.sampledNashConvBb100) || raw.sampledNashConvBb100 < 0) return
+  return raw
+}
+
+export function matchesSampledPreflopSpot(
+  spot: GtoSpotPayload,
+  query: GtoSpotQuery,
+  replay: PreflopActionAnalysis,
+): boolean {
+  if (
+    spot.solverSource !== 'sampled_mccfr' ||
+    spot.spotKey !== preflopSpotKey(query.gametype, query.depth, query.preflopActions, query.historySpot ?? 0) ||
+    (query.board ?? '') !== '' ||
+    (query.flopActions ?? '') !== '' ||
+    (query.turnActions ?? '') !== '' ||
+    (query.riverActions ?? '') !== '' ||
+    replay.closed ||
+    replay.activePositions.length < 3 ||
+    spot.street !== 'preflop' ||
+    spot.board !== '' ||
+    spot.flopActions !== '' ||
+    spot.turnActions !== '' ||
+    spot.riverActions !== '' ||
+    spot.gametype !== query.gametype ||
+    spot.depth !== query.depth ||
+    spot.historySpot !== (query.historySpot ?? 0) ||
+    spot.preflopActions !== query.preflopActions ||
+    spot.preflopActions !== replay.normalized ||
+    spot.actorPos !== replay.actorPos ||
+    !Array.isArray(spot.actions) || !spot.actions.length ||
+    !(spot.heroRangeCount > 0) || !Object.keys(spot.matrix ?? {}).length
+  ) return false
+
+  const evidence = normalizeSampleEvidence(spot.sampleEvidence)
+  return !!evidence && evidence.livePositions.length === replay.activePositions.length &&
+    replay.activePositions.every((position) => evidence.livePositions.includes(position))
+}
+
 export function normalizeSpotSolution(raw: any): SpotSolutionModel {
   const gametype = String(raw.gametype ?? 'Cash6mGeneral_6mNL25R25')
   const depth = String(raw.depth ?? '30')
   const preflopActions = String(raw.preflopActions ?? '')
   const board = String(raw.board ?? '')
+  const sampleEvidence = raw.solverSource === 'sampled_mccfr' ? normalizeSampleEvidence(raw.sampleEvidence) : undefined
   const prog = simulateHandProgression({
     gametype,
     depth,
@@ -2044,10 +2103,9 @@ export function normalizeSpotSolution(raw: any): SpotSolutionModel {
     potBb: Number(raw.potBb ?? 5.5),
     stackBb: Number(raw.stackBb ?? 30),
     exactPrecomputed: Boolean(raw.exactPrecomputed),
-    gtoLibrarySource:
-      raw.solverSource === 'native_cfr' || raw.solverSource === 'baseline_fallback'
-        ? raw.solverSource
-        : 'unspecified',
+    gtoLibrarySource: sampleEvidence ? 'sampled_mccfr' :
+      raw.solverSource === 'native_cfr' || raw.solverSource === 'baseline_fallback' ? raw.solverSource : 'unspecified',
+    sampleEvidence,
     solvedInBrowser: Boolean(raw.solvedInBrowser),
     actions: Array.isArray(raw.actions) ? raw.actions : [],
     heroRangeCount: Number(raw.heroRangeCount ?? 0),

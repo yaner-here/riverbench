@@ -6,7 +6,7 @@ export type ExactBackend = 'solve' | 'compact'
 export type SolverBackend = ExactBackend | 'sample'
 export type SampleJobConfig = {
   seed: number
-  abstraction?: 'none' | 'canonical' | 'bucketed'
+  abstraction?: 'none' | 'canonical' | 'bucketed' | 'canonical_preflop'
   buckets?: number
   evalIterations: number
   uniformPrivate?: boolean
@@ -175,7 +175,8 @@ export function parseJob(input: unknown): Job {
     const evalIterations = integer(s.evalIterations, 'sample evalIterations', 1)
     let abstraction: SampleJobConfig['abstraction']
     if (s.abstraction !== undefined) {
-      if (s.abstraction !== 'none' && s.abstraction !== 'canonical' && s.abstraction !== 'bucketed') {
+      if (s.abstraction !== 'none' && s.abstraction !== 'canonical' &&
+        s.abstraction !== 'bucketed' && s.abstraction !== 'canonical_preflop') {
         throw new Error('Invalid sample abstraction')
       }
       abstraction = s.abstraction
@@ -326,6 +327,9 @@ export function inspectModel(model: string, job: Job, profile: Profile) {
   const boardCount = parseDecimal(shift(), 'model board count')
   const decoded = parseSpotKey(job.spotKey)
   if (boardCount !== decoded.cards.length) throw new Error('Model board differs from exact spot board')
+  if (job.sample?.abstraction === 'canonical_preflop' && (profile.variant !== 'nlhe' || boardCount !== 0)) {
+    throw new Error('Canonical preflop abstraction requires a preflop NLHE model')
+  }
   const board = decoded.cards.map(() => shift())
   if (board.join('') !== decoded.board) throw new Error('Model board differs from exact spot board')
   expect('deck')
@@ -395,6 +399,9 @@ export function validateOutput(input: unknown, job: Job, profile: Profile, model
     }
     const expectedAbs = sampleCfg.abstraction ?? 'none'
     if (data.abstraction !== expectedAbs) throw new Error('Sampled abstraction differs from job configuration')
+    if ((expectedAbs === 'bucketed' || expectedAbs === 'canonical_preflop') && data.buckets !== (sampleCfg.buckets ?? 64)) {
+      throw new Error('Sampled bucket count differs from job configuration')
+    }
     const evalIterations = integer(data.eval_iterations, 'sampled eval_iterations', 1)
     if (evalIterations !== sampleCfg.evalIterations) throw new Error('Sampled eval_iterations differs from job configuration')
     const nashConv = real(data.sampled_nash_conv, 'sampled NashConv')
@@ -446,6 +453,16 @@ export function validateOutput(input: unknown, job: Job, profile: Profile, model
         if (eq < -1e-9 || eq > 1 + 1e-9) throw new Error('Invalid sampled equity')
       }
       const bar = info.indexOf('|')
+      if (expectedAbs === 'canonical_preflop') {
+        const postflop = info.indexOf('/board:', bar + 1) !== -1
+        const key = /^C:(0|[1-9][0-9]*),(0|[1-9][0-9]*),(?:;B:([0-9]+(?:,[0-9]+)*))?\|/.exec(info)
+        const low = Number(key?.[1])
+        const high = Number(key?.[2])
+        if (!key || low >= high || high > 49 || low % 4 !== 0 || high % 4 > 1 ||
+          postflop !== (key[3] !== undefined) || (sampleCfg.initialStreetOnly && postflop)) {
+          throw new Error('Invalid canonical preflop information set')
+        }
+      }
       if (bar > 0) {
         const history = info.slice(bar + 1)
         const isRootHistory = model.boardCount === 0

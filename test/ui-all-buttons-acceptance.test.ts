@@ -6,7 +6,7 @@ import { join } from 'node:path'
 
 import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-types.ts'
 import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
-import { DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/study-types.ts'
+import { DEFAULT_OFFLINE_SPOT, computePreflopFallbackSpot } from '../app/actions/study/public/study-types.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
@@ -550,6 +550,32 @@ async function seedAndStartTestServer() {
       },
     ]
 
+    for (const [solverSource, preflopActions, historySpot] of [
+      ['sampled_mccfr', 'R2.5-F-F-C-C', 5],
+      ['baseline_fallback', 'R2.5-F-F-C', 4],
+    ] as const) {
+      const preview = computePreflopFallbackSpot({
+        gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflopActions, historySpot, solve: false,
+      })
+      const { preflopActionPreview: _, ...spot } = preview
+      const payload = {
+        ...spot,
+        solverSource,
+        sampleEvidence: solverSource === 'sampled_mccfr' ? {
+          modelSha256: 'a'.repeat(64), continuation: 'sampled-showdown', rangeSource: 'test-priors',
+          livePositions: ['UTG', 'BTN', 'SB', 'BB'], seeds: [42, 43],
+          trainingIterations: 600000, evaluationIterations: 400000, sampledNashConvBb100: 3.125,
+        } : undefined,
+        actions: spot.actions.map((action) => ({ ...action, totalFreq: action.code === 'C' ? 0.25 : 0.75 / (spot.actions.length - 1) })),
+        heroRangeCount: 6,
+        matrix: { AA: { ...spot.matrix.AA, combos: 6, reach: 1, ev: 0.5, eq: 0.65, probs: { C: 0.25, F: 0.75 } } },
+      }
+      gtoSeed.db.insert(gtoNodes).values({
+        ...spot,
+        payloadZstd: Buffer.from(Bun.zstdCompressSync(new TextEncoder().encode(JSON.stringify(payload)))),
+      }).run()
+    }
+
     for (const s of spotsToSeed) {
       gtoSeed.db
         .insert(gtoNodes)
@@ -946,6 +972,64 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 30_000)
 
+  test('Study opens multiway preflop previews and switches to strategy only for the matching sampled node', async () => {
+    const browser = cdp
+    if (!browser) return
+    const query = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&board='
+    const status = '[data-tst="study-solve-status"]'
+    const waitFor = async (selector: string) => {
+      const expression = `!!document.querySelector(${JSON.stringify(selector)})`
+      const deadline = Date.now() + 5000
+      while (!(await browser.eval(expression)) && Date.now() < deadline) await sleep(40)
+      expect(await browser.eval(expression)).toBe(true)
+    }
+    for (const line of [
+      'preflop_actions=F-F-F-RAI&history_spot=4',
+      'preflop_actions=R2.5-F-F-C&history_spot=4',
+      'preflop_actions=R2.5-F-F-C-C&history_spot=4',
+    ]) {
+      const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query + '&' + line)).json()
+      expect(api.fallbackToClientSolver).toBe(false)
+      if (!line.startsWith('preflop_actions=R2.5-F-F-C&')) expect(api.found).toBe(false)
+      await browser.navigate(ctx.baseUrl + '/study/strategy?' + query + '&' + line)
+      await waitFor('[data-tst="study-action-preview"]')
+      const deadline = Date.now() + 5000
+      let text = await browser.eval<string>("document.querySelector('" + status + "')?.textContent ?? ''")
+      while (!text.includes('暂无离线采样策略') && Date.now() < deadline) {
+        await sleep(40)
+        text = await browser.eval<string>("document.querySelector('" + status + "')?.textContent ?? ''")
+      }
+      expect(text).toContain('暂无离线采样策略')
+      expect(await browser.eval(
+        `(() => ({
+          actions: [...document.querySelectorAll('.rw-rail-node[data-active="true"] button')].map((button) => button.textContent),
+          matrix: !!document.querySelector('.rw-matrix-13x13'),
+          train: !!document.querySelector('[data-tst="shrtbtn_practice_spot"]'),
+          exportRange: [...document.querySelectorAll('.rw-spot-bar button')].some((button) => button.textContent.includes('复制/导出范围')),
+          lock: !!document.querySelector('[data-tst="study-inline-nodelock"]'),
+          workerProgress: !!document.querySelector('[data-tst="study-solve-progress-value"]'),
+        }))()`,
+      )).toMatchObject({ actions: expect.arrayContaining(['Fold', 'Call']), matrix: false, train: false, exportRange: false, lock: false, workerProgress: false })
+      await browser.clickSelector('[data-tst="tab_custom"]')
+      expect(await browser.eval(`!!document.querySelector('[data-tst="cfr_solve_btn"]')`)).toBe(false)
+    }
+
+    const sampledLine = 'preflop_actions=R2.5-F-F-C-C&history_spot=5'
+    const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query + '&' + sampledLine)).json()
+    expect(api).toMatchObject({ found: true, precomputed: true, fallbackToClientSolver: false, spot: {
+      solverSource: 'sampled_mccfr', exactPrecomputed: false, sampleEvidence: { livePositions: ['UTG', 'BTN', 'SB', 'BB'] },
+    } })
+    await browser.navigate(ctx.baseUrl + '/study/strategy?' + query + '&' + sampledLine)
+    await waitFor('[data-tst="study-sampled-evidence"]')
+    expect(await browser.eval(`document.querySelector('[data-tst="study-solve-status"]').textContent`)).toContain('多人翻前采样 MCCFR')
+    expect(await browser.eval(`document.querySelector('[data-tst="matrix-action-frequency-C"]').textContent`)).toBe('25.0%')
+    await browser.clickSelector('[data-hand="AA"]')
+    expect(await browser.eval(`!!document.querySelector('[data-tst="study-apply-nodelock"]')`)).toBe(false)
+    await browser.clickSelector('.rw-rail-node[data-active="true"] [data-action-code="C"]')
+    await waitFor('[data-tst="matrix-closed-status"]')
+    expect(await browser.eval(`document.querySelector('[data-tst="matrix-closed-status"]').textContent`)).toContain('等待发出翻牌')
+  }, 40_000)
+
   test('Study keeps visible solve progress beside the tabs and restores idle progress', async () => {
     const browser = cdp
     if (!browser) {
@@ -1143,10 +1227,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await clickFilter('三条')
     expect((await readFilters())[made + '三条'].pressed).toBe(true)
 
-    await browser.clickSelector('.rw-action-rail .rw-rail-street:first-child [data-picked="true"]')
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&board=&preflop_actions=R2.5-F-F-F-F&history_spot=5`)
     const deadline = Date.now() + 5_000
     let preflop = await readFilters()
-    while (preflop[made + '起手牌'].disabled && Date.now() < deadline) {
+    while ((!preflop[made + '起手牌'] || preflop[made + '起手牌'].disabled) && Date.now() < deadline) {
       await sleep(40)
       preflop = await readFilters()
     }

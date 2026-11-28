@@ -131,6 +131,7 @@ std::string_view algorithm_name(gto::Algorithm algorithm) {
 std::string_view abstraction_name(Abstraction abstraction) {
     if (abstraction == Abstraction::canonical) return "canonical";
     if (abstraction == Abstraction::bucketed) return "bucketed";
+    if (abstraction == Abstraction::canonical_preflop) return "canonical_preflop";
     return "none";
 }
 
@@ -660,6 +661,10 @@ int main(int argc, char* argv[]) {
             sample_opts.threads = 0;  // Inherit model.options.threads unless overridden.
             for (int i = 4; i < argc; ++i) {
                 const std::string_view arg(argv[i]);
+                if ((arg == "--postflop-buckets" && sample_opts.abstraction != Abstraction::none) ||
+                    ((arg == "--canonical" || arg == "--buckets") && sample_opts.abstraction == Abstraction::canonical_preflop)) {
+                    throw std::invalid_argument("--postflop-buckets cannot be combined with another abstraction flag");
+                }
                 if (arg == "--uniform-private") {
                     sample_opts.uniform_private_ranges = true;
                 } else if (arg == "--canonical") {
@@ -668,13 +673,13 @@ int main(int argc, char* argv[]) {
                     sample_opts.cfr_plus = true;
                 } else if (arg == "--initial-street-only") {
                     sample_opts.initial_street_only = true;
-                } else if (arg == "--buckets" && i + 1 < argc) {
-                    sample_opts.abstraction = Abstraction::bucketed;
+                } else if ((arg == "--buckets" || arg == "--postflop-buckets") && i + 1 < argc) {
+                    sample_opts.abstraction = arg == "--buckets" ? Abstraction::bucketed : Abstraction::canonical_preflop;
                     const std::string_view btxt(argv[++i]);
                     std::size_t b = 0;
                     const auto p = std::from_chars(btxt.data(), btxt.data() + btxt.size(), b);
                     if (p.ec != std::errc{} || p.ptr != btxt.data() + btxt.size()) {
-                        throw std::invalid_argument("invalid --buckets count");
+                        throw std::invalid_argument("invalid " + std::string(arg) + " count");
                     }
                     sample_opts.buckets = b;
                 } else if (arg == "--threads" && i + 1 < argc) {
@@ -701,10 +706,10 @@ int main(int argc, char* argv[]) {
             return 0;
         }
         if (argc == 2 && std::string_view(argv[1]) == "--help") {
-            std::cout << "Usage: river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N] [--threads N] [--cfr+] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]\n";
+            std::cout << "Usage: river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--cfr+] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]\n";
             return 0;
         }
-        throw std::invalid_argument("usage: river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N] [--threads N] [--cfr+] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]");
+        throw std::invalid_argument("usage: river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--cfr+] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]");
     } catch (const std::exception& error) {
         std::cerr << "river-gto: " << error.what() << '\n';
         return 2;

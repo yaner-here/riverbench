@@ -111,3 +111,19 @@ bun scripts/gto/emit-corrected-catalogs.ts \
 ```
 
 The emitter joins the audited corrected flop families to their original exact board keys and verifies that each ancestor is a strict action-prefix consumer of an audited family. It emits two new `-v2.json` catalogs with named seat order and, for flop roots, exact live players and public pots. `--verified-uniform-depth` records the modeled starting-stack equality established for these source audits. Omit it for inputs without that evidence. Originals and their source hashes are retained. The emitted `strategyStatus` remains `uncovered` until independently validated strategy receipts exist.
+
+## Four-way preflop pilot
+
+Run the native NL50 pilot for the 100 bb BB decision after UTG raises to 2.5 bb, HJ and CO fold, and BTN and SB call. Build the [native executable](../../native/gto/README.md) first. Each invocation writes to a new output directory.
+
+```sh
+bun scripts/gto/multiway-preflop.ts --solver /work/river-gto --output /work/bb-pilot --iterations 25000 --evaluations 65000 --max-work 3000000000
+```
+
+The launcher replays the exact named action sequence and uses the NL50 profile rake of 5% capped at 2.5 bb, with no flop no drop. The four live seats make separate decisions. Folded seats still receive private cards for removal effects. The pilot allows 14 bb or all-in at the root, permits one half-pot bet on the flop, and checks through later streets. It preserves all 169 NLHE starting hand classes and buckets later streets. The last seed uses twice the base training budget. `--checkdown` produces a control with every postflop street checked through.
+
+`report.json` records the model digest and independent audit per seed, root class coverage, per-seat sampled deviation gains, aggregate frequencies, and T9s measurements. Each seed has its own batch archive. Its receipt validates the native public replay and archives the raw output for research. The release check across seeds requires full root metrics, at least 100 evaluation deals for each class, sampled NashConv at most 50 bb/100, overall frequencies within 2 percentage points, and T9s call and raise EVs and action frequencies within 0.10 bb and 10 percentage points, respectively. The native sampled deviation metric depends on the evaluation deal count and continuation abstraction.
+
+An optional `--ranges FILE` supplies a JSON object with a `reference` describing the conditional priors and a `ranges` object keyed by `UTG`, `HJ`, `CO`, `BTN`, `SB`, and `BB`. Supply suit-symmetric weights such as `AKs:0.5` and use `*` for BB. Include the action-conditioned ranges for both folded seats. Without a file, the launcher uses local templates and uniform priors for HJ and CO to exercise the model. Those trials and the checkdown control are research only.
+
+With `--stage`, a passing run writes `staging.sqlite` in the output directory. A failed gate exits 1 and preserves `report.json`. Strategy rows in that database carry the sampled source marker and their model and range metadata. The launcher leaves the default library alone. Inspect the model and archived inputs before using a staged result.

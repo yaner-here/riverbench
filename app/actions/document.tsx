@@ -12,7 +12,7 @@ import { LoginPage } from './login-page.tsx'
 import { WorkbenchPlay } from './play-page.tsx'
 import { PracticePage } from './practice/page.tsx'
 import { StudyPage } from './study/page.tsx'
-import type { StudyTabs } from './study/public/study-types.ts'
+import type { StudyTabs, StudyUrlParams } from './study/public/study-types.ts'
 import { ToolsPage, type ToolsState } from './tools/page.tsx'
 import { UserPage } from './user/page.tsx'
 
@@ -28,6 +28,7 @@ export interface DocumentProps {
   nonce?: string
   toolsState?: ToolsState
   studyTabs?: StudyTabs
+  studyInitialPreflop?: StudyUrlParams
   currentUser?: PublicUser | null
 }
 
@@ -122,7 +123,7 @@ export function Document(handle: Handle<DocumentProps>) {
             ) : page === 'play' ? (
               <WorkbenchPlay />
             ) : page === 'study' ? (
-              <StudyPage active subpage={subpage} initialTabs={handle.props.studyTabs} />
+              <StudyPage active subpage={subpage} initialTabs={handle.props.studyTabs} initialPreflop={handle.props.studyInitialPreflop} />
             ) : page === 'practice' ? (
               <PracticePage active subpage={subpage} />
             ) : page === 'analyze' ? (

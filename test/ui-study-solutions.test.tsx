@@ -70,6 +70,19 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     }
   })
 
+  test('direct multiway preflop requests SSR the action preview before hydration', async () => {
+    const res = await router.fetch(new Request(
+      'http://127.0.0.1/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=R2.5-F-F-C-C&history_spot=5',
+    ))
+    expect(res.status).toBe(200)
+    const html = await res.text()
+    expect(html).toContain('data-tst="study-action-preview"')
+    expect(html).toContain('data-tst="study-poker-table"')
+    expect(html).toContain('data-action-code="C"')
+    expect(html).not.toContain('data-tst="shrtbtn_practice_spot"')
+    expect(html).not.toContain('data-tst="matrix-action-frequency-')
+  })
+
   test('Study client modules make zero /api/solve* calls and contain no paywall locks', async () => {
     for (const rel of [
       '../app/actions/study/public/study-view.tsx',

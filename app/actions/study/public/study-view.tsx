@@ -11,6 +11,7 @@ import type { Handle } from 'remix/component'
 
 import { cards, cardText, grid } from '../../../data/public/poker.js'
 import { isCfrAbortError, runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
+import type { GtoSpotPayload } from '../../../data/storage/interfaces.ts'
 import { routes } from '../../../routes.ts'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
@@ -55,6 +56,7 @@ import {
   getCurrentStreetStatus,
   getDefaultPreflopLineForMode,
   inferPlayersCountFromGametype,
+  matchesSampledPreflopSpot,
   normalizeBrowserSolve,
   normalizeRangeTextForCfr,
   normalizeSpotSolution,
@@ -75,6 +77,7 @@ import {
   type StudyDataTab,
   type StudyTab,
   type StudyTabs,
+  type StudyUrlParams,
 } from './study-types.ts'
 
 const STUDY_DATA_TABS = [
@@ -120,6 +123,8 @@ const FILTER_CATEGORY_LABELS = new Map([
 
 function formatStrategySource(spot: SpotSolutionModel): string {
   switch (spot.gtoLibrarySource) {
+    case 'sampled_mccfr':
+      return '策略来源：离线 GTO 数据库 · 多人翻前采样 MCCFR（近似）'
     case 'native_cfr':
       return '策略来源：离线 GTO 数据库 · 原生 CFR'
     case 'baseline_fallback':
@@ -139,7 +144,12 @@ function formatStrategySource(spot: SpotSolutionModel): string {
 
 export const StudyPage = clientEntry(
   import.meta.url,
-  function StudyPage(handle: Handle<{ active?: boolean; subpage?: string; initialTabs?: StudyTabs }>) {
+  function StudyPage(handle: Handle<{
+    active?: boolean
+    subpage?: string
+    initialTabs?: StudyTabs
+    initialPreflop?: StudyUrlParams
+  }>) {
     // Dialog refs
     let gmfDialog: HTMLDialogElement | undefined
     let boardDialog: HTMLDialogElement | undefined
@@ -152,16 +162,19 @@ export const StudyPage = clientEntry(
     let activeTab: StudyTab = 'strategy'
     let activeDataTab: StudyDataTab = 'overview'
     let variant: GameVariant = 'nlholdem'
-    let gametype = DEFAULT_OFFLINE_SPOT.gametype
-    let depth = DEFAULT_OFFLINE_SPOT.depth
-    let board = DEFAULT_OFFLINE_SPOT.board
-    let preflopActions = DEFAULT_OFFLINE_SPOT.preflopActions
+    const initialPreflop = handle.props.initialPreflop
+    let gametype = initialPreflop?.gametype ?? DEFAULT_OFFLINE_SPOT.gametype
+    let depth = initialPreflop?.depth ?? DEFAULT_OFFLINE_SPOT.depth
+    let board = initialPreflop?.board ?? DEFAULT_OFFLINE_SPOT.board
+    let preflopActions = initialPreflop?.preflopActions ?? DEFAULT_OFFLINE_SPOT.preflopActions
     let flopActions = ''
     let turnActions = ''
     let riverActions = ''
-    let historySpot = 0
+    let historySpot = initialPreflop?.historySpot ?? 0
 
-    let spot: SpotSolutionModel = DEFAULT_OFFLINE_SPOT
+    let spot: SpotSolutionModel = initialPreflop
+      ? computePreflopFallbackSpot({ ...initialPreflop, solve: false })
+      : DEFAULT_OFFLINE_SPOT
     let chosenHand: string | null = null
     let matrixMetric: 'strategy' | 'ev' | 'eq' | 'eqr' = 'strategy'
     let matrixSearch = ''
@@ -169,7 +182,7 @@ export const StudyPage = clientEntry(
     let loadingSpot = false
     let solvingCfr = false
     let solveProgress = 0
-    let statusMessage = ''
+    let statusMessage = spot.preflopActionPreview ? '正在查询预计算 GTO 决策库…' : ''
 
     // Right inspector state
     let showOnlyChosenCombos = true
@@ -445,6 +458,7 @@ export const StudyPage = clientEntry(
         customActions?: BrowserSolveRequest['customActions']
       },
     ) => {
+      if (isMultiwayPreflop()) return Promise.resolve()
       const req: CustomSolveDraft = {
         ...customDraft,
         ...overrides,
@@ -518,6 +532,9 @@ export const StudyPage = clientEntry(
     const getActivePlayersCount = () =>
       gameModes.find((m) => m.id === gametype)?.players ?? inferPlayersCountFromGametype(gametype)
 
+    const isMultiwayPreflop = () => !board &&
+      analyzePreflopActions(preflopActions, getActivePlayersCount(), Number(depth), gametype).activePositions.length >= 3
+
     const loadSpotSolution = async (opts?: { forceCfrIfMissing?: boolean }) => {
       if (typeof window === 'undefined') return
       const activePlayers = getActivePlayersCount()
@@ -558,6 +575,7 @@ export const StudyPage = clientEntry(
         board,
       })
 
+      const multiwayPreflop = boardCards.length === 0 && handProg.preflop.activePositions.length >= 3
       const streetStatus = getCurrentStreetStatus({
         board,
         preflopActions,
@@ -651,6 +669,7 @@ export const StudyPage = clientEntry(
       void handle.update()
 
       try {
+        const query = { gametype, depth, preflopActions, flopActions, turnActions, riverActions, board, historySpot }
         const q = new URLSearchParams({
           gametype,
           depth,
@@ -670,14 +689,18 @@ export const StudyPage = clientEntry(
           found: boolean
           precomputed: boolean
           fallbackToClientSolver: boolean
-          spot: any
+          spot: GtoSpotPayload | null
         }
         if (seq !== requestSeq || handle.signal.aborted) return
 
-        const precomputedUsable = !useExactCustom && data.found && data.spot && customDraft.locks.length === 0
+        const librarySpot = data.found ? data.spot : null
+        const precomputedUsable = librarySpot && !useExactCustom && customDraft.locks.length === 0 &&
+          (multiwayPreflop || librarySpot.solverSource === 'sampled_mccfr'
+            ? matchesSampledPreflopSpot(librarySpot, query, handProg.preflop)
+            : true)
 
         if (precomputedUsable) {
-          spot = normalizeSpotSolution(data.spot)
+          spot = normalizeSpotSolution(librarySpot)
           cacheSpot(cacheKey, spot)
           const derivedFacing = deriveFacingBetFromSpot(spot)
           customDraft = {
@@ -695,6 +718,12 @@ export const StudyPage = clientEntry(
         }
 
         if (boardCards.length === 0) {
+          if (multiwayPreflop) {
+            loadingSpot = false
+            statusMessage = '当前多人翻前节点暂无离线采样策略 · 仅预览行动'
+            void handle.update()
+            return
+          }
           await solveStudySpot(
             (onProgress, signal) => computePreflopFallbackSpot(
               preflopParams,
@@ -1046,7 +1075,7 @@ export const StudyPage = clientEntry(
         if (activeDataTab === 'reports' && lastReportsKey !== currentReportsKey()) {
           void loadAggregatedReports()
         }
-        if (activeTab === 'custom' && !initStreetStatus.closed) {
+        if (activeTab === 'custom' && !initStreetStatus.closed && !isMultiwayPreflop()) {
           void runCfrForSpot(undefined, { reason: 'Custom AI Web Worker 初始化计算中…' })
         } else {
           void loadSpotSolution()
@@ -1122,7 +1151,7 @@ export const StudyPage = clientEntry(
     const selectTab = (tab: StudyTab) => {
       activeTab = tab
       syncBrowserUrl(tab)
-      if (tab === 'custom') {
+      if (tab === 'custom' && !isMultiwayPreflop()) {
         void runCfrForSpot(undefined, { reason: 'Custom AI Web Worker 求解中…' })
       }
       void handle.update()
@@ -1599,6 +1628,7 @@ export const StudyPage = clientEntry(
 
     const applyNodelock = async (hand: string, percentages: Record<string, number>) => {
       const isPlo = currentSection() === 'plo'
+      if (!isPlo && (spot.preflopActionPreview || spot.sampleEvidence)) return
       const actions = (isPlo ? ploSpot : spot)?.actions
       if (!actions?.length) return
       const sum = actions.reduce((total, action) => total + Math.max(0, percentages[action.code] ?? 0), 0)
@@ -1637,6 +1667,7 @@ export const StudyPage = clientEntry(
     }
 
     const openRangeExport = () => {
+      if (spot.preflopActionPreview || (isMultiwayPreflop() && !spot.sampleEvidence)) return
       const handsPayload = spot.combos.map((c) => ({
         combo: c.combo,
         reach: (spot.matrix[c.hand]?.reach ?? c.weight) || 0,
@@ -2032,6 +2063,11 @@ export const StudyPage = clientEntry(
         fallbackStackBb: spot.stackBb,
       })
       const preflopAnalysis = handProg.preflop
+      const multiwayPreflop = boardCardsList.length === 0 && preflopAnalysis.activePositions.length >= 3
+      const sampleEvidence = multiwayPreflop ? spot.sampleEvidence : undefined
+      const actionPreview = Boolean(spot.preflopActionPreview)
+      const showStrategyDetails = !actionPreview && (!multiwayPreflop || Boolean(sampleEvidence))
+      const displayedMatrixMetric = sampleEvidence && matrixMetric === 'eqr' ? 'strategy' : matrixMetric
       const flopAnalysis = handProg.flop
       const turnAnalysis = handProg.turn
       const riverAnalysis = handProg.river
@@ -2246,17 +2282,21 @@ export const StudyPage = clientEntry(
                     ★ 收藏场景 ({savedSpots.length})
                   </button>
 
-                  <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', openRangeExport)}>
-                    复制/导出范围
-                  </button>
+                  {showStrategyDetails ? (
+                    <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', openRangeExport)}>
+                      复制/导出范围
+                    </button>
+                  ) : null}
 
                 </div>
 
-                <div class="flex flex-wrap items-center gap-2">
-                  <a href={practiceHref} data-tst="shrtbtn_practice_spot" class="rw-btn rw-btn-md rw-btn-primary">
-                    练习这个场景
-                  </a>
-                </div>
+                {showStrategyDetails && !multiwayPreflop ? (
+                  <div class="flex flex-wrap items-center gap-2">
+                    <a href={practiceHref} data-tst="shrtbtn_practice_spot" class="rw-btn rw-btn-md rw-btn-primary">
+                      练习这个场景
+                    </a>
+                  </div>
+                ) : null}
               </div>
 
               {/* Horizontal Street & Action Decision Rail */}
@@ -2667,7 +2707,7 @@ export const StudyPage = clientEntry(
                     <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
                       {statusMessage || formatStrategySource(spot)}
                     </span>
-                    <div class="flex shrink-0 items-center gap-2">
+                    {!multiwayPreflop ? <div class="flex shrink-0 items-center gap-2">
                       <div
                         role="progressbar"
                         aria-label="浏览器求解进度"
@@ -2694,12 +2734,25 @@ export const StudyPage = clientEntry(
                           停止
                         </button>
                       ) : null}
-                    </div>
+                    </div> : null}
                   </div>
                 </div>
+                {sampleEvidence ? (
+                  <details class="border-b border-white/10 px-3 py-2 text-[11px] text-text-secondary" data-tst="study-sampled-evidence">
+                    <summary class="cursor-pointer text-text-primary">采样依据 · {sampleEvidence.livePositions.join(' / ')}</summary>
+                    <dl class="grid gap-1 pt-2">
+                      <div><dt class="inline font-semibold">后续模型 </dt><dd class="inline">{sampleEvidence.continuation}</dd></div>
+                      <div><dt class="inline font-semibold">范围来源 </dt><dd class="inline">{sampleEvidence.rangeSource}</dd></div>
+                      <div><dt class="inline font-semibold">种子 </dt><dd class="inline">{sampleEvidence.seeds.join(', ')}</dd></div>
+                      <div><dt class="inline font-semibold">训练 / 评估迭代 </dt><dd class="inline">{sampleEvidence.trainingIterations} / {sampleEvidence.evaluationIterations}</dd></div>
+                      <div><dt class="inline font-semibold">采样 NashConv </dt><dd class="inline">{sampleEvidence.sampledNashConvBb100} bb/100</dd></div>
+                      <div class="break-all"><dt class="inline font-semibold">模型 SHA-256 </dt><dd class="inline">{sampleEvidence.modelSha256}</dd></div>
+                    </dl>
+                  </details>
+                ) : null}
 
                 {/* CUSTOM AI BUILDER PANEL (collapsible top or side inside Custom AI tab) */}
-                {view === 'custom' ? (
+                {view === 'custom' && !multiwayPreflop ? (
                   <div class="border-b border-white/10 bg-paper-elevation2 p-3 flex flex-col gap-3">
                     <div class="flex flex-wrap items-center justify-between gap-2">
                       <div class="flex items-center gap-2">
@@ -2948,6 +3001,8 @@ export const StudyPage = clientEntry(
                                     : '本手已在河牌圈弃牌结束'
                               : '河牌圈行动已结束 · 摊牌结算'}
                         </span>
+                      ) : actionPreview ? (
+                        <p class="text-[12px] text-text-secondary" data-tst="study-action-preview">在上方行动轨选择动作，继续查看该分支。</p>
                       ) : (
                         spot.actions.map((a) => {
                           const clr = colorByCode[a.code] ?? 'var(--clr-R1)'
@@ -2982,7 +3037,7 @@ export const StudyPage = clientEntry(
                     </div>
                   </div>
 
-                  <div class="rw-study-matrix-body">
+                  {showStrategyDetails ? <div class="rw-study-matrix-body">
                     {/* 13x13 GTO Grid */}
                     <div
                       class="rw-matrix-13x13 rw-matrix-13x13--square"
@@ -3014,11 +3069,11 @@ export const StudyPage = clientEntry(
 
                         const subMetric = isRangeView || spot.actions.length === 0
                           ? `${(reach * 100).toFixed(0)}%`
-                          : matrixMetric === 'ev'
+                          : displayedMatrixMetric === 'ev'
                             ? `${cell ? cell.ev.toFixed(2) : '—'}`
-                            : matrixMetric === 'eq'
+                            : displayedMatrixMetric === 'eq'
                               ? `${cell ? (cell.eq * 100).toFixed(0) + '%' : '—'}`
-                              : matrixMetric === 'eqr'
+                              : displayedMatrixMetric === 'eqr'
                                 ? `${cell ? (cell.eqr * 100).toFixed(0) + '%' : '—'}`
                                 : cell
                                   ? cell.ev >= 0
@@ -3055,12 +3110,12 @@ export const StudyPage = clientEntry(
                               ['eq', 'EQ'],
                               ['eqr', 'EQR'],
                             ] as const
-                          ).map(([m, lbl]) => (
+                          ).filter(([metric]) => !sampleEvidence || metric !== 'eqr').map(([m, lbl]) => (
                             <button
                               key={m}
                               type="button"
                               class="rw-filter-pill h-6 px-2 text-[11px]"
-                              aria-pressed={matrixMetric === m}
+                              aria-pressed={displayedMatrixMetric === m}
                               mix={on('click', () => {
                                 matrixMetric = m
                                 void handle.update()
@@ -3076,7 +3131,9 @@ export const StudyPage = clientEntry(
                           <span>节点锁定</span>
                           {selectedHand === null ? null : <span class="text-primary-main">{selectedHand}{isCellLocked ? ' · 已锁定' : ''}</span>}
                         </div>
-                        {selectedHand === null ? (
+                        {sampleEvidence ? (
+                          <p class="text-text-secondary">多人翻前采样策略暂不支持节点锁定</p>
+                        ) : selectedHand === null ? (
                           <p class="text-text-secondary">在矩阵中选择一手牌</p>
                         ) : spot.actions.length === 0 ? (
                           <p class="text-text-secondary">当前节点没有可锁定的动作</p>
@@ -3224,7 +3281,7 @@ export const StudyPage = clientEntry(
                         </div>
                       </div>
                     </div>
-                  </div>
+                  </div> : null}
                 </div>
               </div>
             </div>
@@ -3242,7 +3299,7 @@ export const StudyPage = clientEntry(
               </div>
 
               {/* Bottom Inspector */}
-              <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
+              {showStrategyDetails ? <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
                 <div class="rw-toggle-group" role="tablist" aria-label="牌桌数据" mix={on('keydown', (event) => handleDataTabKeydown(event))}>
                   {STUDY_DATA_TABS.map(([id, label]) => (
                     <button
@@ -3533,7 +3590,9 @@ export const StudyPage = clientEntry(
                             <div class="flex items-center gap-1.5 min-w-0">
                               <span class="font-semibold text-text-primary shrink-0">手牌</span>
                               <span class="text-text-secondary truncate">
-                                {showExactCombos ? `${selectedHand} 精确组合` : `共 ${filteredCombos.length} 个组合`}
+                                {sampleEvidence && !spot.combos.length
+                                  ? '采样策略按手牌类别显示'
+                                  : showExactCombos ? `${selectedHand} 精确组合` : `共 ${filteredCombos.length} 个组合`}
                               </span>
                             </div>
                           </div>
@@ -3565,7 +3624,7 @@ export const StudyPage = clientEntry(
                       <div class="rw-inspector-col">
                         <div class="flex flex-col gap-2 text-[12px] tabular-nums" data-tst="study-section-summary">
                           <div class="text-[11px] font-semibold text-text-primary">总结</div>
-                          <div class="grid grid-cols-3 gap-1.5">
+                          <div class={sampleEvidence ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-3 gap-1.5'}>
                             <div class="rw-surface-2 p-2 text-center">
                               <div class="text-[10px] text-text-secondary">平均 EV</div>
                               <strong class="text-[13px] text-primary-main">{spot.avgEv.toFixed(2)} bb</strong>
@@ -3574,10 +3633,12 @@ export const StudyPage = clientEntry(
                               <div class="text-[10px] text-text-secondary">平均 Equity</div>
                               <strong class="text-[13px] text-text-primary">{(spot.avgEq * 100).toFixed(1)}%</strong>
                             </div>
-                            <div class="rw-surface-2 p-2 text-center">
-                              <div class="text-[10px] text-text-secondary">平均 EQR</div>
-                              <strong class="text-[13px] text-text-primary">{(spot.avgEqr * 100).toFixed(0)}%</strong>
-                            </div>
+                            {sampleEvidence ? null : (
+                              <div class="rw-surface-2 p-2 text-center">
+                                <div class="text-[10px] text-text-secondary">平均 EQR</div>
+                                <strong class="text-[13px] text-text-primary">{(spot.avgEqr * 100).toFixed(0)}%</strong>
+                              </div>
+                            )}
                           </div>
                           <div class="rw-surface-2 p-2.5 flex flex-col gap-1 text-[11px]">
                             <div class="flex justify-between gap-2">
@@ -3585,8 +3646,17 @@ export const StudyPage = clientEntry(
                               <strong>{spot.heroRangeCount}</strong>
                             </div>
                             <div class="flex justify-between gap-2">
-                              <span class="text-text-secondary">Villain 组合 ({spot.villainPos})</span>
-                              <strong>{spot.villainRangeCount}</strong>
+                              {sampleEvidence ? (
+                                <>
+                                  <span class="text-text-secondary">底池内玩家</span>
+                                  <strong>{sampleEvidence.livePositions.join(' / ')}</strong>
+                                </>
+                              ) : (
+                                <>
+                                  <span class="text-text-secondary">Villain 组合 ({spot.villainPos})</span>
+                                  <strong>{spot.villainRangeCount}</strong>
+                                </>
+                              )}
                             </div>
                             {selectedHand !== null ? (
                               <div class="flex justify-between gap-2">
@@ -3632,7 +3702,7 @@ export const StudyPage = clientEntry(
                     </div>
                   )}
                 </div>
-              </div>
+              </div> : null}
             </aside>
           </div>
 
@@ -4210,7 +4280,7 @@ export const StudyPage = clientEntry(
             <div class="w-[min(520px,94vw)] p-5 flex flex-col gap-3">
               <div class="flex items-center justify-between">
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">
-                  导出精确范围 ({exportCount} Combos)
+                  {spot.sampleEvidence && !spot.combos.length ? `导出起手牌范围 (${exportCount} 类)` : `导出精确范围 (${exportCount} Combos)`}
                 </h2>
                 <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(exportDialog))}>
                   <WorkbenchIcon name="close" />

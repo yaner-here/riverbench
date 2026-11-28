@@ -295,6 +295,7 @@ async function runJob(job: Job, ctx: Context): Promise<JobReport> {
             if (job.sample.initialStreetOnly) args.push('--initial-street-only')
             if (job.sample.abstraction === 'canonical') args.push('--canonical')
             else if (job.sample.abstraction === 'bucketed') args.push('--buckets', String(job.sample.buckets ?? 64))
+            else if (job.sample.abstraction === 'canonical_preflop') args.push('--postflop-buckets', String(job.sample.buckets ?? 64))
             args.push('--eval', String(job.sample.evalIterations))
             return args
           })()

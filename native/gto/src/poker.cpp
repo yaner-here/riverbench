@@ -1218,8 +1218,13 @@ public:
             (!options_.uniform_private_ranges && options_.max_deal_attempts == 0)) {
             throw std::invalid_argument("sampled trainer iteration, thread, information-set and deal limits must be positive");
         }
-        if (options_.abstraction == Abstraction::bucketed && (options_.buckets < 2 || options_.buckets > 4096)) {
+        if ((options_.abstraction == Abstraction::bucketed || options_.abstraction == Abstraction::canonical_preflop) &&
+            (options_.buckets < 2 || options_.buckets > 4096)) {
             throw std::invalid_argument("bucketed sampled abstraction requires 2 to 4096 buckets");
+        }
+        if (options_.abstraction == Abstraction::canonical_preflop &&
+            (game_.config_.variant != Variant::nlhe || !game_.initial_.board.empty() || !game_.config_.locks.empty())) {
+            throw std::invalid_argument("canonical preflop abstraction requires a preflop NLHE model without node locks");
         }
         prepare_dealing();
         prepare_locks();
@@ -1386,9 +1391,11 @@ private:
                 normalize(row.average, row.profile);
             }
         }
+        const bool uses_buckets = options_.abstraction == Abstraction::bucketed ||
+                                  options_.abstraction == Abstraction::canonical_preflop;
         SampledResult result{
             {}, traversals_, visits_, work_, rejected_deals_, threads_used,
-            options_.abstraction, options_.abstraction == Abstraction::bucketed ? options_.buckets : 0,
+            options_.abstraction, uses_buckets ? options_.buckets : 0,
             locked_sets, options_.eval_iterations};
         if (options_.eval_iterations > 0) {
             evaluate_sampled(threads_used, result);

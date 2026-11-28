@@ -13,6 +13,7 @@ import {
 } from '../../middleware/storage.ts'
 import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
+import { analyzePreflopActions, inferPlayersCountFromGametype, matchesSampledPreflopSpot } from '../study/public/study-types.ts'
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return Response.json(body, {
@@ -797,22 +798,20 @@ export default createController(routes.workbenchApi, {
       const board = q.get('board') ?? ''
       const historySpot = parseClampedInt(q.get('history_spot'), 0, 0)
 
-      const spot = storage.gto.getSpotSolution({
-        gametype,
-        depth,
-        preflopActions,
-        flopActions,
-        turnActions,
-        riverActions,
-        board,
-        historySpot,
-      })
+      const query = { gametype, depth, preflopActions, flopActions, turnActions, riverActions, board, historySpot }
+      const preflop = !board && !flopActions && !turnActions && !riverActions && !/^PLO/i.test(gametype)
+        ? analyzePreflopActions(preflopActions, inferPlayersCountFromGametype(gametype), Number(depth), gametype)
+        : undefined
+      let spot = storage.gto.getSpotSolution(query)
+      if (spot?.solverSource === 'sampled_mccfr' && (!preflop || !matchesSampledPreflopSpot(spot, query, preflop))) {
+        spot = null
+      }
 
       return json({
         found: !!spot,
         precomputed: !!spot,
-        fallbackToClientSolver: !spot,
-        query: { gametype, depth, preflopActions, flopActions, turnActions, riverActions, board, historySpot },
+        fallbackToClientSolver: !spot && (!preflop || (!preflop.closed && preflop.activePositions.length === 2)),
+        query,
         spot,
       })
     },

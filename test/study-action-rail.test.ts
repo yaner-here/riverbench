@@ -30,32 +30,35 @@ function makeSpot(overrides: Partial<SpotSolutionModel>): SpotSolutionModel {
 }
 
 describe('Study Action Rail & Street Closure Progression', () => {
-  test('preflop fallback shows every eligible hand class after two limps', () => {
-    const spot = computePreflopFallbackSpot({
-      gametype: 'Cash6mGeneral_6mNL25R25',
-      depth: '30',
-      preflopActions: 'C-C',
-      historySpot: 2,
-      playersCount: 6,
-    })
+  test('multiway preflop previews the replay without calling the heads-up solver', async () => {
+    for (const [preflopActions, historySpot, actorPos] of [['C-C', 2, 'CO'], ['F-F-F-RAI', 4, 'SB']] as const) {
+      const spot = await computePreflopFallbackSpot({
+        gametype: 'Cash6mGeneral_6mNL25R25',
+        depth: '30',
+        preflopActions,
+        historySpot,
+        playersCount: 6,
+      }, async () => { throw new Error('Multiway decision must never call the HU solver') })
 
-    expect(spot.actorPos).toBe('CO')
-    expect(spot.heroRangeCount).toBe(1326)
-    expect(Object.values(spot.matrix).filter((cell) => cell.combos > 0)).toHaveLength(169)
-    expect(spot.matrix.AJs?.combos).toBe(4)
-    expect(Object.values(spot.matrix.AJs!.probs).reduce((sum, probability) => sum + probability, 0)).toBeCloseTo(1, 3)
-    expect(new Set(spot.combos.map((combo) => combo.hand)).size).toBe(169)
+      expect(spot).toMatchObject({ actorPos, preflopActionPreview: true, solvedInBrowser: false, heroRangeCount: 0 })
+      expect(spot.iterations).toBeUndefined()
+      expect(spot.combos).toEqual([])
+      expect(Object.values(spot.matrix).some((cell) => cell.combos > 0)).toBe(false)
+      const activeNode = buildActionRailNodes(spot, 6).preflopSteps.find((step) => step.active)
+      expect(activeNode?.options.map((option) => option.code)).toContain('F')
+      expect(activeNode?.options.every((option) => option.freq === undefined)).toBe(true)
+    }
   })
 
   test('preflop fallback keeps premium hands when a limper first faces a raise', () => {
     const spot = computePreflopFallbackSpot({
       gametype: 'Cash6mGeneral_6mNL25R25',
       depth: '30',
-      preflopActions: 'C-C-C-C-C-R5.5-F-C',
-      historySpot: 8,
+      preflopActions: 'F-F-F-F-C-R5.5',
+      historySpot: 6,
     })
 
-    expect(spot.actorPos).toBe('CO')
+    expect(spot.actorPos).toBe('SB')
     expect(spot.villainPos).toBe('BB')
     expect(spot.heroRangeCount).toBe(1326)
     for (const [hand, combos] of [['AA', 6], ['KK', 6], ['QQ', 6], ['AKs', 4]] as const) {
@@ -69,7 +72,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     const spot = computePreflopFallbackSpot({
       gametype: 'Cash6mGeneral_6mNL25R25',
       depth: '30',
-      preflopActions: 'C-C-C-R5.5-C',
+      preflopActions: 'F-F-F-R5.5-F',
       historySpot: 5,
     })
 

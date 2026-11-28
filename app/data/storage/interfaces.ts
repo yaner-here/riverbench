@@ -180,6 +180,17 @@ export interface GtoBlockerImpact {
   evShiftBb: number
 }
 
+export interface GtoSampleEvidence {
+  modelSha256: string
+  continuation: string
+  rangeSource: string
+  livePositions: string[]
+  seeds: number[]
+  trainingIterations: number
+  evaluationIterations: number
+  sampledNashConvBb100: number
+}
+
 export interface GtoSpotPayload {
   spotKey: string
   gametype: string
@@ -197,7 +208,8 @@ export interface GtoSpotPayload {
   potBb: number
   stackBb: number
   exactPrecomputed: boolean
-  solverSource?: 'native_cfr' | 'baseline_fallback'
+  solverSource?: 'native_cfr' | 'baseline_fallback' | 'sampled_mccfr'
+  sampleEvidence?: GtoSampleEvidence
   actions: GtoSpotAction[]
   heroRangeCount: number
   villainRangeCount: number

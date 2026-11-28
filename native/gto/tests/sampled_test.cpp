@@ -357,11 +357,45 @@ void canonical_suit_isomorphism_collapses_169_preflop_classes_and_preserves_reca
     std::set<std::string> nlhe_classes;
     for (poker::Card a = 0; a < 52; ++a) {
         for (poker::Card b = a + 1; b < 52; ++b) {
-            nlhe_classes.insert(poker::sampled_information_set_key(
-                poker::Variant::nlhe, {a, b}, {}, {}, "", poker::Abstraction::canonical));
+            const auto exact = poker::sampled_information_set_key(
+                poker::Variant::nlhe, {a, b}, {}, {}, "", poker::Abstraction::canonical);
+            const auto hybrid = poker::sampled_information_set_key(
+                poker::Variant::nlhe, {b, a}, {}, {}, "", poker::Abstraction::canonical_preflop, 2);
+            check(exact == hybrid, "postflop bucketing preserves each canonical preflop key");
+            nlhe_classes.insert(hybrid);
         }
     }
     check(nlhe_classes.size() == 169, "1,326 NLHE preflop hands collapse to exactly 169 canonical classes");
+
+    const auto hybrid_key = [](std::string_view hand, std::string_view board, std::string_view history) {
+        return poker::sampled_information_set_key(poker::Variant::nlhe, cards(hand), {}, cards(board), history,
+                                                   poker::Abstraction::canonical_preflop, 8);
+    };
+    const auto root = hybrid_key("AsKd", "", "");
+    const auto flop = hybrid_key("AsKd", "2c3d7h", "/0=call/1=check/board,0,5,22");
+    const auto turn = hybrid_key("AsKd", "2c3d7h8s", "/0=call/1=check/board,0,5,22/1=check/0=check/board,27");
+    const auto river = hybrid_key("AsKd", "2c3d7h8s9c",
+        "/0=call/1=check/board,0,5,22/1=check/0=check/board,27/1=check/0=check/board,28");
+    const auto check_recall = [](const std::string& before, const std::string& after, char delimiter) {
+        const auto bar = before.find('|');
+        const auto next_bar = after.find('|');
+        const auto previous_private = before.substr(0, bar) + delimiter;
+        const auto previous_public = before.substr(bar + 1);
+        check(after.compare(0, previous_private.size(), previous_private) == 0,
+              "later streets preserve every previous private observation");
+        check(after.compare(next_bar + 1, previous_public.size(), previous_public) == 0,
+              "later streets preserve the whole previous public history");
+    };
+    check_recall(root, flop, ';');
+    check_recall(flop, turn, ',');
+    check_recall(turn, river, ',');
+    check(flop.find("|/0=call/1=check/board:F") != std::string::npos &&
+          turn.find("/1=check/0=check/board:T") != std::string::npos &&
+          river.find("/1=check/0=check/board:R") != std::string::npos,
+          "postflop keys retain actions between textured runout events");
+    check(river == hybrid_key("AcKh", "2d3h7s8c9d",
+        "/0=call/1=check/board,1,6,23/1=check/0=check/board,24/1=check/0=check/board,29"),
+        "suit-equivalent hand and board produce the same postflop key");
 
     // Suit-symmetric preflop -> river game checked with multi-threaded canonical MCCFR.
     poker::Config sym;

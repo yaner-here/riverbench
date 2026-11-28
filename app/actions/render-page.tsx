@@ -4,7 +4,7 @@ import { getCfrWorkerHref, getGtoWasmHref, getMainScriptEntry, getStylesheetHref
 import { AuthKey } from '../middleware/storage.ts'
 import type { AppContext } from '../router.ts'
 import { Document, type WorkbenchPage } from './document.tsx'
-import { parseStudyTabs } from './study/public/study-types.ts'
+import { parseBoardCards, parseStudySearchParams } from './study/public/study-types.ts'
 import type { ToolsState } from './tools/page.tsx'
 
 type RenderableContext = Pick<AppContext, 'render' | 'url'> &
@@ -30,6 +30,8 @@ export async function renderPage(
     getCfrWorkerHref(),
     getGtoWasmHref(),
   ])
+  const study = page === 'study' && subpage !== 'guide' ? parseStudySearchParams(context.url.search, subpage) : undefined
+  const initialPreflop = study?.variant === 'nlholdem' && !parseBoardCards(study.board).length ? study : undefined
   return context.render(
     <Document
       page={page}
@@ -40,7 +42,8 @@ export async function renderPage(
       nonce={getCspNonce(context)}
       scriptEntry={scriptEntry}
       toolsState={options?.toolsState}
-      studyTabs={page === 'study' && subpage !== 'guide' ? parseStudyTabs(context.url.searchParams, subpage) : undefined}
+      studyTabs={study && { tab: study.tab, dataTab: study.dataTab }}
+      studyInitialPreflop={initialPreflop}
       currentUser={auth?.user ?? null}
     />,
     {

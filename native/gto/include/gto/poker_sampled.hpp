@@ -4,7 +4,7 @@
 
 namespace gto::poker {
 
-enum class Abstraction { none, canonical, bucketed };
+enum class Abstraction { none, canonical, bucketed, canonical_preflop };
 
 struct SampledDeal {
     std::size_t traverser;
@@ -23,7 +23,7 @@ struct SampleOptions {
     std::function<void(const SampledDeal&)> deal_observer{};  // Optional, invoked once per accepted traversal draw.
     std::size_t threads = 1;
     Abstraction abstraction = Abstraction::none;
-    std::size_t buckets = 64;  // Used when abstraction == Abstraction::bucketed.
+    std::size_t buckets = 64;  // Strength buckets for bucketed and canonical_preflop.
     bool cfr_plus = false;
     bool initial_street_only = false;  // Emit initial-street rows only and bypass forced 1-action postflop infosets.
     std::size_t eval_iterations = 0;  // Optional frozen-profile Monte Carlo EV, equity & best-response evaluation.

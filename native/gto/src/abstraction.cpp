@@ -499,13 +499,33 @@ std::string sampled_information_set_key(Variant variant,
         key += remap_public_history(raw_history, initial_board.size(), perm);
         return key;
     }
-    if (abstraction == Abstraction::bucketed) {
+    const bool canonical_preflop = abstraction == Abstraction::canonical_preflop;
+    if (abstraction == Abstraction::bucketed || canonical_preflop) {
         if (buckets < 2 || buckets > 4096) {
             throw std::invalid_argument("bucketed abstraction requires between 2 and 4096 buckets");
         }
-        const std::size_t init_street = initial_board.empty() ? 0 : initial_board.size() - 2;
+        std::size_t init_street = initial_board.empty() ? 0 : initial_board.size() - 2;
         const std::size_t cur_street = full_board.empty() ? 0 : full_board.size() - 2;
-        std::string key = "B:";
+        std::string key;
+        if (canonical_preflop) {
+            if (variant != Variant::nlhe || !initial_board.empty()) {
+                throw std::invalid_argument("canonical preflop abstraction requires a preflop NLHE model");
+            }
+            // Match the lexicographic suit minimum of the canonical NLHE preflop key.
+            const auto [low, high] = std::minmax(private_hand[0], private_hand[1]);
+            const auto low_code = low - card_suit(low);
+            const auto high_code = high - card_suit(high) + (card_suit(low) != card_suit(high));
+            key = "C:" + std::to_string(low_code) + ',' + std::to_string(high_code) + ',';
+            if (full_board.empty()) {
+                key += '|';
+                key += raw_history;
+                return key;
+            }
+            // Each later decision retains every earlier abstract observation.
+            key += ';';
+            init_street = 1;
+        }
+        key += "B:";
         for (std::size_t s = init_street; s <= cur_street; ++s) {
             double v = 0.0;
             if (s == 0) {
