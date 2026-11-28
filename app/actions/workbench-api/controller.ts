@@ -1,6 +1,6 @@
 import { createController } from 'remix/router'
 
-import { importMultiFormatHands } from '../../data/hand-history-importer.ts'
+import { prepareHandHistoryImport } from '../../data/hand-history-importer.ts'
 import type { GtoSpotQuery, HandHistoryFilter } from '../../data/storage/interfaces.ts'
 import { toPublicUser } from '../../data/storage/drizzle/user-repo.ts'
 import { DEFAULT_DASHBOARD_TILES } from '../../data/storage/index.ts'
@@ -12,7 +12,7 @@ import {
   AuthKey,
 } from '../../middleware/storage.ts'
 import type { AppContext } from '../../router.ts'
-import { routes } from '../../routes.ts'
+import { HAND_EXPORT_CHUNK_SIZE, routes } from '../../routes.ts'
 import { analyzePreflopActions, inferPlayersCountFromGametype, matchesSampledPreflopSpot } from '../study/public/study-types.ts'
 import { prepareLivePreflop } from './live-preflop.ts'
 import { prepareFullTreePlan } from './full-tree-plan.ts'
@@ -319,7 +319,7 @@ export default createController(routes.workbenchApi, {
       return json({
         user: actor.user,
         settings: storage.settings.getSettings(actor.user.id),
-        quota: storage.analysis.getQuotaUsage(actor.user.id),
+        quota: storage.analysis.getQuotaSummary(actor.user.id),
       })
     },
 
@@ -935,12 +935,15 @@ export default createController(routes.workbenchApi, {
           return json({ error: '暂不支持 XML 格式牌谱，请使用 PokerStars / GGPoker / WPT / RiverBench 文本格式。' }, 400)
         }
 
-        const imported = importMultiFormatHands(text, storage.gto, { sourceOverride })
-        if (imported.hands.length === 0) {
-          return json({ error: '未能解析出可回放手牌。', warnings: imported.warnings }, 400)
+        const { candidates, warnings, source } = prepareHandHistoryImport(text, storage.gto, { sourceOverride })
+        if (candidates.length === 0) {
+          return json({ error: '未能解析出可回放手牌。', warnings }, 400)
         }
 
-        const result = storage.analysis.importHands(actor.user.id, imported.summary.source, filename, imported.hands)
+        const plan = storage.analysis.planHandImport(actor.user.id, candidates)
+        const result = plan.status === 'ready'
+          ? storage.analysis.importHands(actor.user.id, source, filename, plan.hands.map((hand) => hand.build()))
+          : plan
         if (result.status === 'over_quota') {
           const { quota, handCount } = result
           const remaining = Math.max(0, quota.limitHands - quota.usedHands)
@@ -953,8 +956,7 @@ export default createController(routes.workbenchApi, {
           )
         }
 
-        const { duplicateCount } = result
-        const warnings = [...imported.warnings]
+        const duplicateCount = result.duplicateCount + (plan.status === 'ready' ? plan.duplicateCount : 0)
         if (duplicateCount > 0) {
           warnings.push(`已跳过 ${duplicateCount} 手已导入的重复手牌。`)
         }
@@ -1006,6 +1008,25 @@ export default createController(routes.workbenchApi, {
         return json(storage.analysis.listHands(actor.user.id, filter))
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '查询手牌参数无效。' }, 400)
+      }
+    },
+
+    async hhHandsExport(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const body = await readJsonBody(context.request)
+        const { analysis } = context.get(StorageKey)
+        if (body.ids === undefined) {
+          return json({ ids: analysis.listHandExportIds(actor.user.id, parseHandHistoryFilter(body)) })
+        }
+        if (!Array.isArray(body.ids) || body.ids.length === 0 || body.ids.length > HAND_EXPORT_CHUNK_SIZE ||
+            body.ids.some((id: unknown) => typeof id !== 'string' || !id || id.length > 128)) {
+          return json({ error: '导出批次的手牌 ID 无效。' }, 400)
+        }
+        return json({ rows: analysis.listHandsById(actor.user.id, body.ids) })
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '导出手牌失败。' }, 400)
       }
     },
 

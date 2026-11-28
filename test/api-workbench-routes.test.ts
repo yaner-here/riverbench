@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -153,6 +153,28 @@ function extractCookies(res: Response): string {
 }
 
 describe('RiverBench APIs & multi-user auth isolation', () => {
+  test('auth/me returns quota totals without reading replay actions', async () => {
+    await withTestApp(async (app, storage) => {
+      const upload = await app.fetch(new Request('http://127.0.0.1/hand-history/upload/', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: SAMPLE_POKERSTARS_HAND }),
+      }))
+      expect(upload.status).toBe(201)
+      const usage = spyOn(storage.analysis, 'getQuotaUsage')
+      try {
+        const me = await app.fetch(new Request('http://127.0.0.1/auth/me/'))
+        expect(me.status).toBe(200)
+        expect((await me.json()).quota).toMatchObject({ usedHands: 1, totalHands: 1 })
+        expect(usage).not.toHaveBeenCalled()
+        const detail = await app.fetch(new Request('http://127.0.0.1/hand-history/quota/'))
+        expect(await detail.json()).toMatchObject({ usedHands: 1, totalHands: 1, totalMoves: 4 })
+        expect(usage).toHaveBeenCalledTimes(1)
+      } finally {
+        usage.mockRestore()
+      }
+    })
+  })
+
   test('supports canonical page routes and read-only /solutions/* lookup', async () => {
     await withTestApp(async (app) => {
       for (const routePath of [

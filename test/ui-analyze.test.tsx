@@ -52,17 +52,16 @@ async function renderHtml(node: RemixNode) {
 }
 
 test('CSV export consumes every filtered page and writes one header', async () => {
-  const offsets: number[] = []
-  const chunks = await buildFilteredHandsCsv(async (offset) => {
-    offsets.push(offset)
-    const rows = offset === 0 ? Array.from({ length: 5000 }, () => makeSampleHand()) : [makeSampleHand({ id: 'last' })]
-    return { rows, total: 5001 }
+  const ids = Array.from({ length: 501 }, (_, index) => `hand-${index}`)
+  const sizes: number[] = []
+  const chunks = await buildFilteredHandsCsv(ids, async (pageIds) => {
+    sizes.push(pageIds.length)
+    return pageIds.toReversed().map((id) => makeSampleHand({ id }))
   })
-  expect(offsets).toEqual([0, 5000])
-  expect(chunks.join('').trimEnd().split('\r\n')).toHaveLength(5002)
-  expect(chunks[1]).toStartWith('"last",')
-  expect(await buildFilteredHandsCsv(async () => ({ rows: [], total: 0 }))).toEqual([])
-  await expect(buildFilteredHandsCsv(async () => ({ rows: [], total: 1 }))).rejects.toThrow('手牌列表已变化')
+  expect(sizes).toEqual([500, 1])
+  expect(chunks.join('').trimEnd().split('\r\n').slice(1).map((row) => row.split(',')[0])).toEqual(ids.map((id) => `"${id}"`))
+  expect(await buildFilteredHandsCsv([], async () => [])).toEqual([])
+  await expect(buildFilteredHandsCsv(['deleted'], async () => [])).rejects.toThrow('手牌列表已变化')
 })
 
 test('stale replay responses cannot overwrite a newer selection or reopen a closed drawer', async () => {
@@ -344,8 +343,8 @@ describe('Analyze Workspace SSR & UI parity', () => {
     expect(handsHtml).toContain('hands-table-summary-row')
     expect(handsHtml).toContain('hands-table-row-study-button')
     expect(handsHtml).toContain('hands-table-row-practice-button')
-    expect(handsHtml).toContain(buildStudyDeepLink(sample).replaceAll('&', '&amp;'))
-    expect(handsHtml).toContain(buildPracticeDeepLink(sample).replaceAll('&', '&amp;'))
+    expect(handsHtml).toContain(buildStudyDeepLink(sample)!.replaceAll('&', '&amp;'))
+    expect(handsHtml).toContain(buildPracticeDeepLink(sample)!.replaceAll('&', '&amp;'))
     expect(handsHtml).toContain('Value Barrel')
     expect(handsHtml).toContain('导出 CSV')
 

@@ -412,6 +412,7 @@ export interface TrainerTableState {
   facingBetBb?: number
   heroStackBb: number
   villainStackBb: number
+  streetCommitted: Record<string, number>
   preflopActions: string
   flopActions: string
   turnActions: string

@@ -394,6 +394,16 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
     expect(studyUrl).toContain('strategy_view=strategy')
   })
 
+  test('board dealing preserves sparse pins in their exact flop, turn and river slots', () => {
+    const settings = { ...DEFAULT_TRAINER_SETTINGS, street: 'river' as const }
+    const board = dealPracticeBoard({ ...settings, specificBoard: ['', 'Kd', '', 'As', '7c'] }, [], () => 0.5)
+    expect(board).toEqual([expect.any(String), 'Kd', expect.any(String), 'As', '7c'])
+    expect(new Set(board).size).toBe(5)
+    const turn = dealPracticeBoard({ ...settings, street: 'turn', specificBoard: ['', '', '', 'As', ''] }, [], () => 0.5)
+    expect(turn[3]).toBe('As')
+    expect(turn.slice(0, 3)).not.toContain('As')
+  })
+
   test('Board dealing respects texture filters & hero hand dealing respects manual/frequency filters', () => {
     const monotoneSettings = {
       ...DEFAULT_TRAINER_SETTINGS,

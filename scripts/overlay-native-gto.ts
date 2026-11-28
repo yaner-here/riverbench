@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -6,11 +7,13 @@ import { normalizeSampleEvidence } from '../app/data/public/gto-sample-evidence.
 import type { GtoSampleEvidence, GtoSpotPayload } from '../app/data/storage/interfaces.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { GAME_MODES_CATALOG } from './baseline-gto-generator.ts'
+import { publishGtoLibrary } from './gto/publish-library.ts'
 
 const encoder = new TextEncoder()
 const r3 = (x: number) => Math.round(x * 1000) / 1000
 const r1 = (x: number) => Math.round(x * 10) / 10
 const sha256Hex = (buf: string | Uint8Array) => createHash('sha256').update(buf).digest('hex')
+const defaultDbPath = path.resolve(import.meta.dirname, '../data/gto-library.sqlite')
 
 export interface ManifestScenario {
   profileId: string
@@ -328,7 +331,6 @@ export function overlayNativeGtoResults(options: {
   coverageReportPath?: string | null
 } = {}): OverlayCoverageSummary {
   const startedAt = Date.now()
-  const defaultDbPath = path.resolve(import.meta.dirname, '../data/gto-library.sqlite')
   const dbPath = options.dbPath ?? defaultDbPath
   if (!fs.existsSync(dbPath)) {
     throw new Error(`Target GTO SQLite library does not exist at ${dbPath}; build baseline first.`)
@@ -709,13 +711,7 @@ export function overlayNativeGtoResults(options: {
       sqlite.exec('ANALYZE;')
     }
     sqlite.exec('PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;')
-    selectExistingByKey.finalize()
-    selectExistingByTuple.finalize()
-    upsertNodeStmt.finalize()
-    updateReportStmt.finalize()
-    insertReportStmt.finalize()
-    upsertModeStmt.finalize()
-    sqlite.close()
+    sqlite.close(true)
     Bun.gc(true)
 
     const fileBytes = fs.statSync(dbPath).size
@@ -753,10 +749,32 @@ export function overlayNativeGtoResults(options: {
     return summary
   } catch (err) {
     try {
-      sqlite.close()
+      sqlite.close(true)
     } catch {}
     throw err
   }
+}
+
+export async function publishNativeGtoOverlay(options: Parameters<typeof overlayNativeGtoResults>[0] = {}) {
+  const dbPath = path.resolve(options.dbPath ?? defaultDbPath)
+  if (!fs.existsSync(dbPath)) {
+    throw new Error(`Target GTO SQLite library does not exist at ${dbPath}; build baseline first.`)
+  }
+  const summary = await publishGtoLibrary(dbPath, async (stagedPath) => {
+    const source = new Database(dbPath, { readonly: true })
+    try {
+      source.query('VACUUM INTO ?').run(stagedPath)
+    } finally {
+      source.close(true)
+    }
+    return overlayNativeGtoResults({ ...options, dbPath: stagedPath, coverageReportPath: null })
+  })
+  const published = { ...summary, dbPath }
+  const reportPath = options.coverageReportPath === undefined && dbPath === defaultDbPath
+    ? path.resolve(import.meta.dirname, '../data/gto-overlay-coverage.json')
+    : options.coverageReportPath
+  if (reportPath) fs.writeFileSync(reportPath, `${JSON.stringify(published, null, 2)}\n`, 'utf8')
+  return published
 }
 
 if (import.meta.main) {
@@ -769,7 +787,7 @@ if (import.meta.main) {
       dirArgs.push(path.resolve(args[++i]!))
     }
   }
-  const summary = overlayNativeGtoResults({
+  const summary = await publishNativeGtoOverlay({
     dbPath,
     resultsDirs: dirArgs.length > 0 ? dirArgs : undefined,
   })

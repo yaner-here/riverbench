@@ -12,8 +12,11 @@ export function prepareFullTreePlan(query: GtoSpotQuery, algorithm: FullTreeAlgo
   const depthBb = Number(query.depth)
   if (!profile.depthsBb.includes(depthBb)) throw new Error('该筹码深度不在当前牌桌的原生求解配置中。')
 
-  const board = parseBoardCards(query.board ?? '').map((card) => card.code)
-  if (![0, 3, 4, 5].includes(board.length) || new Set(board).size !== board.length) throw new Error('公共牌无效。')
+  const rawBoard = (query.board ?? '').replace(/\s+/g, '')
+  const board = parseBoardCards(rawBoard).map((card) => card.code)
+  if (![0, 3, 4, 5].includes(board.length) || rawBoard.length !== board.length * 2) {
+    throw new Error('公共牌无效。')
+  }
   const position = simulateHandProgression({ ...query, depth: depthBb, board: board.join(''), playersCount: profile.seats.length })
   const street = board.length === 0 ? 0 : board.length - 2
   const actor = position.actorPos === null ? -1 : profile.seats.indexOf(position.actorPos)

@@ -1,6 +1,6 @@
 /** @jsxImportSource remix/component */
 import { Database } from 'bun:sqlite'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,6 +15,7 @@ import {
   DEFAULT_COLUMNS,
   DEMO_BATCHES,
   buildApiFilterPayload,
+  buildFilteredHandsCsv,
   buildPracticeDeepLink,
   buildStudyDeepLink,
   createDefaultFilterState,
@@ -33,6 +34,7 @@ import { gtoGameModes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import type { GtoSpotPayload, IGtoLibraryRepository } from '../app/data/storage/interfaces.ts'
 import { createAppRouter } from '../app/router.ts'
+import { routes } from '../app/routes.ts'
 
 const resolveClientEntry = async (_id: string, component: { name: string }) => ({
   href: '/test/analyze.js',
@@ -485,6 +487,32 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
     })
   })
 
+  test('exports the same hand IDs in snapshot order after a score changes between requests', async () => {
+    await withIsolatedApp(async ({ app, storage }) => {
+      const actor = storage.users.findByEmail('player@example.com')!
+      const draft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
+      const handDrafts = [91, 80, 70, 60].map((gtoScore, index) => ({
+        ...draft, externalHandId: String(index), status: 'solved' as const, gtoScore,
+      }))
+      const imported = storage.analysis.importHands(actor.id, 'PokerStars', 'csv.txt', handDrafts)
+      if (imported.status !== 'imported') throw new Error('CSV fixture import failed')
+      const exportHands = async (body: object) => {
+        const response = await app.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.hhHandsExport.href(), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        }))
+        expect(response.status).toBe(200)
+        return response.json()
+      }
+      const { ids } = await exportHands({ sortBy: 'gtoScore', sortDir: 'desc' })
+      expect(ids).toEqual(imported.hands.map(({ id }) => id))
+      storage.analysis.updateHandGrade(actor.id, ids[3], {
+        gtoScore: 100, evLossBb: 0, evLossPct: 0, freqDiffPct: 0, gtoResult: 'best', status: 'solved',
+      })
+      const csv = await buildFilteredHandsCsv(ids, async (pageIds) => (await exportHands({ ids: pageIds })).rows)
+      expect(csv.join('').trimEnd().split('\r\n').slice(1).map((row) => row.split(',')[0])).toEqual(ids.map((id: string) => `"${id}"`))
+    })
+  })
+
   test('rolls back a failed quota write and allows a clean upload retry', async () => {
     await withIsolatedApp(async ({ app, storage, wbPath }) => {
       const sqlite = new Database(wbPath)
@@ -509,6 +537,27 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
         expect(storage.analysis.getQuotaUsage(userId)).toMatchObject({ totalHands: 1, usedHands: 1 })
       } finally {
         sqlite.close()
+      }
+    })
+  })
+
+  test('skips scoring duplicate and over-quota uploads but scores an admitted hand', async () => {
+    await withIsolatedApp(async ({ app, storage }) => {
+      const actor = storage.users.findByEmail('player@example.com')!
+      storage.users.updateUser(actor.id, { monthlyHandLimit: 1 })
+      const upload = (text: string) => app.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.hhUpload.href(), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+      }))
+      const lookup = spyOn(storage.gto, 'getSpotSolution')
+      try {
+        expect((await upload(SAMPLE_POKERSTARS_HAND)).status).toBe(201)
+        expect(lookup).toHaveBeenCalled()
+        lookup.mockClear()
+        expect((await upload(SAMPLE_POKERSTARS_HAND)).status).toBe(409)
+        expect((await upload(SAMPLE_POKERSTARS_HAND.replace('#876543210', '#876543211'))).status).toBe(403)
+        expect(lookup).not.toHaveBeenCalled()
+      } finally {
+        lookup.mockRestore()
       }
     })
   })
@@ -1051,8 +1100,21 @@ Board [Ac 5d 2s 8c 3h]`
     const studyUrl = buildStudyDeepLink(row)
     // Hand #9101004: UTG raises to 2.5, HJ F, CO F, BTN 3-bets to 8, SB F, BB F, UTG 4-bets to 22, BTN C
     expect(studyUrl).toContain('preflop_actions=R2.5-F-F-R8-F-F-R22-C')
-    expect(studyUrl).toContain('flop_actions=B14-F')
+    expect(studyUrl).toContain('flop_actions=B30.7692-F')
     expect(studyUrl).toContain('board=Qs9c4d')
+
+    const riverDraft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
+    expect(buildStudyDeepLink({ ...row, ...riverDraft })).toContain('river_actions=B50-C')
+  })
+
+  test('links Omaha records only to matching Study presets', () => {
+    for (const [kind, holeCards] of [[4, 'AsKd5c6c'], [5, 'AsKd5c6c7c']] as const) {
+      const draft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
+      const hand: HandHistoryRow = { ...draft, id: 'plo', userId: 'u1', batchId: 'b1', createdAt: 0, holeCards, playersCount: 6 }
+      expect(buildStudyDeepLink(hand)).toContain(`gametype=PLO${kind}Cash6m500zSimpleAI`)
+      expect(buildStudyDeepLink({ ...hand, playersCount: 2 })).toBeNull()
+      expect(buildPracticeDeepLink(hand)).toBeNull()
+    }
   })
 
   test('grades the recorded PLO4 and PLO5 river combo with browser DCFR', async () => {

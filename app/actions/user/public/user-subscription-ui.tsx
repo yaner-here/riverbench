@@ -10,7 +10,6 @@ type UserPlanSummaryProps = {
     usedHands: number
     limitHands: number
     totalHands: number
-    totalMoves: number
     correctMoves: number
     mistakeMoves: number
   }

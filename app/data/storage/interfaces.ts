@@ -593,6 +593,11 @@ export type HandHistoryImport =
   | { status: 'duplicate'; duplicateCount: number }
   | { status: 'over_quota'; quota: ReturnType<IHandAnalysisRepository['getQuotaUsage']>; handCount: number }
 
+export type HandImportKey = Pick<HandHistoryDraft, 'site' | 'externalHandId'>
+export type HandImportPlan<T extends HandImportKey> =
+  | { status: 'ready'; hands: T[]; duplicateCount: number }
+  | Exclude<HandHistoryImport, { status: 'imported' }>
+
 export interface IHandAnalysisRepository {
   listProfileIdentities(userId: string, scope: HandHistoryFilter): Array<{ site: string; nickname: string; count: number }>
   listProfileHands(userId: string, scope: HandHistoryFilter, site: string, nickname: string, limit: number): {
@@ -601,9 +606,12 @@ export interface IHandAnalysisRepository {
   createBatch(userId: string, input: Omit<AnalysisBatchRecord, 'id' | 'userId' | 'createdAt'>): AnalysisBatchRecord
   listBatches(userId: string, opts?: { limit?: number; offset?: number }): AnalysisBatchRecord[]
   deleteBatch(userId: string, batchId: string): boolean
+  planHandImport<T extends HandImportKey>(userId: string, hands: T[]): HandImportPlan<T>
   importHands(userId: string, source: string, filename: string, hands: HandHistoryDraft[]): HandHistoryImport
   insertHands(userId: string, batchId: string, hands: HandHistoryDraft[]): HandHistoryRecord[]
   listHands(userId: string, filter?: HandHistoryFilter): { rows: HandHistoryRecord[]; total: number; summary: { avgEvLossBb: number; netWonBb: number } }
+  listHandExportIds(userId: string, filter: HandHistoryFilter): string[]
+  listHandsById(userId: string, ids: string[]): HandHistoryRecord[]
   getHand(userId: string, handId: string): HandHistoryRecord | null
   updateHandNoteTag(userId: string, handId: string, patch: { note?: string; tag?: string; tagColor?: string }): HandHistoryRecord | null
   updateHandGrade(
@@ -632,7 +640,8 @@ export interface IHandAnalysisRepository {
       filter?: HandHistoryFilter
     },
   ): GtoReportMetricRow[]
-  getQuotaUsage(userId: string): { usedHands: number; limitHands: number; totalHands: number; totalMoves: number; correctMoves: number; mistakeMoves: number }
+  getQuotaSummary(userId: string): { usedHands: number; limitHands: number; totalHands: number; correctMoves: number; mistakeMoves: number }
+  getQuotaUsage(userId: string): ReturnType<IHandAnalysisRepository['getQuotaSummary']> & { totalMoves: number }
   listSavedFilters(userId: string, scope: 'analyze' | 'practice'): SavedFilterRecord[]
   createSavedFilter(userId: string, scope: 'analyze' | 'practice', name: string, filterJson: string): SavedFilterRecord
   deleteSavedFilter(userId: string, id: string): boolean

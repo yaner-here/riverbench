@@ -8,6 +8,8 @@ import type {
   HandHistoryFilter,
   HandHistoryImport,
   HandHistoryRecord,
+  HandImportKey,
+  HandImportPlan,
   HandResultsSummary,
   HandStatsBreakdownRow,
   HandStatsSummary,
@@ -896,9 +898,9 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
 
   private findExistingExternalHandKeys(
     userId: string,
-    keys: Array<{ site: string; externalHandId: string }>,
+    keys: HandImportKey[],
   ): Set<string> {
-    const ids = [...new Set(keys.map((k) => k.externalHandId).filter(Boolean))]
+    const ids = [...new Set(keys.flatMap(({ externalHandId }) => externalHandId ? [externalHandId] : []))]
     const existing = new Set<string>()
     if (ids.length === 0) return existing
     for (let i = 0; i < ids.length; i += 200) {
@@ -915,28 +917,31 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return existing
   }
 
+  planHandImport<T extends HandImportKey>(userId: string, hands: T[], now = Date.now()): HandImportPlan<T> {
+    const seen = this.findExistingExternalHandKeys(userId, hands)
+    const uniqueHands = hands.filter((hand) => {
+      if (!hand.externalHandId) return true
+      const key = `${hand.site}::${hand.externalHandId}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    const duplicateCount = hands.length - uniqueHands.length
+    if (!uniqueHands.length) return { status: 'duplicate', duplicateCount }
+
+    const quota = this.getMonthlyQuota(userId, now)
+    if (quota.usedHands + uniqueHands.length > quota.limitHands) {
+      return { status: 'over_quota', quota: this.getQuotaUsage(userId, now), handCount: uniqueHands.length }
+    }
+    return { status: 'ready', hands: uniqueHands, duplicateCount }
+  }
+
   importHands(userId: string, source: string, filename: string, hands: HandHistoryDraft[]): HandHistoryImport {
     return this.db.transaction(() => {
-      const seen = this.findExistingExternalHandKeys(
-        userId,
-        hands.filter((hand) => Boolean(hand.externalHandId))
-          .map((hand) => ({ site: hand.site, externalHandId: hand.externalHandId! })),
-      )
-      const uniqueHands = hands.filter((hand) => {
-        if (!hand.externalHandId) return true
-        const key = `${hand.site}::${hand.externalHandId}`
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-      const duplicateCount = hands.length - uniqueHands.length
-      if (!uniqueHands.length) return { status: 'duplicate', duplicateCount }
-
       const now = Date.now()
-      const quota = this.getMonthlyQuota(userId, now)
-      if (quota.usedHands + uniqueHands.length > quota.limitHands) {
-        return { status: 'over_quota', quota: this.getQuotaUsage(userId, now), handCount: uniqueHands.length }
-      }
+      const plan = this.planHandImport(userId, hands, now)
+      if (plan.status !== 'ready') return plan
+      const { hands: uniqueHands, duplicateCount } = plan
 
       const solvedHands = uniqueHands.filter((hand) => hand.status === 'solved')
       const gradedCount = solvedHands.length
@@ -1153,6 +1158,23 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     })
   }
 
+  listHandExportIds(userId: string, filter: HandHistoryFilter): string[] {
+    const h = handHistories
+    const where = and(...buildHandConditions(userId, filter))
+    const order = handOrder(filter)
+    const matchesText = handTextFilter(filter)
+    if (matchesText) {
+      return this.db.select({ id: h.id, ...handTextColumns }).from(h)
+        .where(where).orderBy(...order).all().filter(matchesText).map(({ id }) => id)
+    }
+    return this.db.select({ id: h.id }).from(h).where(where).orderBy(...order).all().map(({ id }) => id)
+  }
+
+  listHandsById(userId: string, ids: string[]): HandHistoryRecord[] {
+    return this.db.select().from(handHistories)
+      .where(and(eq(handHistories.userId, userId), inArray(handHistories.id, ids))).all().map(mapHand)
+  }
+
   getHand(userId: string, handId: string): HandHistoryRecord | null {
     const row = this.db
       .select()
@@ -1195,48 +1217,37 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       grading?: Record<string, unknown>
     },
   ): HandHistoryRecord | null {
-    const current = this.getHand(userId, handId)
-    if (!current) return null
-    let nextReplayJson = current.replayJson
-    if (patch.grading) {
-      try {
-        const parsed = current.replayJson && current.replayJson !== '{}' ? JSON.parse(current.replayJson) : {}
-        nextReplayJson = JSON.stringify({ ...parsed, grading: patch.grading })
-      } catch {
-        nextReplayJson = JSON.stringify({ grading: patch.grading })
+    return this.db.transaction((tx) => {
+      const h = handHistories
+      const handScope = and(eq(h.id, handId), eq(h.userId, userId))
+      const current = tx.select({ replayJson: h.replayJson, batchId: h.batchId }).from(h).where(handScope).get()
+      if (!current) return null
+      let nextReplayJson = current.replayJson
+      if (patch.grading) {
+        try {
+          const parsed = JSON.parse(current.replayJson)
+          nextReplayJson = JSON.stringify({ ...parsed, grading: patch.grading })
+        } catch {
+          nextReplayJson = JSON.stringify({ grading: patch.grading })
+        }
       }
-    }
-    this.db
-      .update(handHistories)
-      .set({
-        gtoScore: patch.gtoScore,
-        evLossBb: patch.evLossBb,
-        evLossPct: patch.evLossPct,
-        freqDiffPct: patch.freqDiffPct,
-        gtoResult: patch.gtoResult,
-        status: patch.status,
-        replayJson: nextReplayJson,
-      })
-      .where(and(eq(handHistories.id, handId), eq(handHistories.userId, userId)))
-      .run()
+      const updated = tx.update(h).set({
+        gtoScore: patch.gtoScore, evLossBb: patch.evLossBb, evLossPct: patch.evLossPct,
+        freqDiffPct: patch.freqDiffPct, gtoResult: patch.gtoResult, status: patch.status, replayJson: nextReplayJson,
+      }).where(handScope).returning().get()
+      if (!updated) return null
 
-    // Recompute parent batch gradedCount & avgGtoScore
-    const batchHands = this.db
-      .select()
-      .from(handHistories)
-      .where(and(eq(handHistories.userId, userId), eq(handHistories.batchId, current.batchId)))
-      .all()
-    const solved = batchHands.filter((h) => h.status === 'solved')
-    const avgGtoScore = solved.length
-      ? Number((solved.reduce((s, h) => s + h.gtoScore, 0) / solved.length).toFixed(1))
-      : 0
-    this.db
-      .update(analysisBatches)
-      .set({ gradedCount: solved.length, avgGtoScore })
-      .where(and(eq(analysisBatches.id, current.batchId), eq(analysisBatches.userId, userId)))
-      .run()
+      const totals = tx.select({
+        gradedCount: sql<number>`count(*)`,
+        avgGtoScore: sql<number>`coalesce(avg(${h.gtoScore}), 0)`,
+      }).from(h).where(and(eq(h.userId, userId), eq(h.batchId, current.batchId), eq(h.status, 'solved'))).get()!
+      tx.update(analysisBatches)
+        .set({ gradedCount: totals.gradedCount, avgGtoScore: Number(totals.avgGtoScore.toFixed(1)) })
+        .where(and(eq(analysisBatches.id, current.batchId), eq(analysisBatches.userId, userId)))
+        .run()
 
-    return this.getHand(userId, handId)
+      return mapHand(updated)
+    }, { behavior: 'immediate' })
   }
 
   getHandsResults(userId: string, filter?: HandHistoryFilter): HandResultsSummary {
@@ -1508,21 +1519,27 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return { usedHands: monthLog?.total ?? 0, limitHands: user?.limit ?? 100000 }
   }
 
+  getQuotaSummary(userId: string, now = Date.now()) {
+    const h = handHistories
+    const counts = this.db.select({
+      totalHands: sql<number>`count(*)`,
+      correctMoves: sql<number>`count(case when ${h.gtoResult} in ('best', 'correct') then 1 end)`,
+      mistakeMoves: sql<number>`count(case when ${h.gtoResult} in ('mistake', 'blunder') then 1 end)`,
+    }).from(h).where(eq(h.userId, userId)).get()!
+    return { ...this.getMonthlyQuota(userId, now), ...counts }
+  }
+
   getQuotaUsage(userId: string, now = Date.now()) {
     const h = handHistories
     const rows = this.db.select({
-      heroNickname: h.heroNickname, replayJson: h.replayJson, streetReached: h.streetReached, gtoResult: h.gtoResult,
+      heroNickname: h.heroNickname, replayJson: h.replayJson, streetReached: h.streetReached,
     }).from(h).where(eq(h.userId, userId)).all()
     let totalMoves = 0
-    let correctMoves = 0
-    let mistakeMoves = 0
     for (const row of rows) {
       const moves = extractHeroStreetMoves(row)
       totalMoves += moves.preflop + moves.flop + moves.turn + moves.river
-      if (row.gtoResult === 'best' || row.gtoResult === 'correct') correctMoves++
-      if (row.gtoResult === 'mistake' || row.gtoResult === 'blunder') mistakeMoves++
     }
-    return { ...this.getMonthlyQuota(userId, now), totalHands: rows.length, totalMoves, correctMoves, mistakeMoves }
+    return { ...this.getQuotaSummary(userId, now), totalMoves }
   }
 
   listSavedFilters(userId: string, scope: 'analyze' | 'practice'): SavedFilterRecord[] {

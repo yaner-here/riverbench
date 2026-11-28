@@ -100,7 +100,6 @@ export const UserPage = clientEntry(
       usedHands: 0,
       limitHands: 10,
       totalHands: 0,
-      totalMoves: 0,
       correctMoves: 0,
       mistakeMoves: 0,
     }

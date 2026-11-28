@@ -653,22 +653,11 @@ function computeAllInEvBb(params: {
   }
 }
 
-export function importMultiFormatHands(
+export function prepareHandHistoryImport(
   rawText: string,
   gto: IGtoLibraryRepository,
   opts?: { sourceOverride?: string },
-): {
-  hands: HandHistoryDraft[]
-  warnings: string[]
-  summary: {
-    source: string
-    handCount: number
-    gradedCount: number
-    avgGtoScore: number
-    netWonBb: number
-    allInEvBb: number | null
-  }
-} {
+) {
   const { normalizedText, blocksByStart, primarySite } = normalizeBlocksPreservingLines(rawText)
   const explicitSource =
     opts?.sourceOverride && opts.sourceOverride !== 'auto' ? opts.sourceOverride : undefined
@@ -693,14 +682,13 @@ export function importMultiFormatHands(
   const VOLUNTARY_TYPES = new Set(['fold', 'check', 'call', 'bet', 'raise'])
   const importBaseTs = Date.now()
 
-  const drafts: HandHistoryDraft[] = parsed.hands.map((h: any, idx: number) => {
+  const buildDraft = (h: any, idx: number, handSite: string): HandHistoryDraft => {
     const bb = h.stakes?.bigBlind || 1
     const hole = (h.hole ?? []) as string[]
     const board = (h.board ?? []) as string[]
     const heroName = h.hero || 'Hero'
     const blockMeta = admittedBlocks[idx]
     const rawBlock = blockMeta?.rawText ?? rawText.slice(0, 4000)
-    const handSite = explicitSource ?? blockMeta?.site ?? primarySite
     const handFormat = blockMeta?.format ?? detectFormatFromBlock(rawBlock, handSite)
 
     // --- Preflop action & potType analysis ---
@@ -1063,8 +1051,24 @@ export function importMultiFormatHands(
       note: '',
       playedAt,
     }
-  })
+  }
 
+  const candidates = parsed.hands.map((hand, index) => {
+    const site = explicitSource ?? admittedBlocks[index]?.site ?? primarySite
+    return { site, externalHandId: String(hand.id ?? ''), build: () => buildDraft(hand, index, site) }
+  })
+  const sites = new Set(candidates.map(({ site }) => site))
+  const source = explicitSource ?? (sites.size === 1 ? candidates[0]!.site : primarySite)
+  return { candidates, warnings: parsed.warnings, source }
+}
+
+export function importMultiFormatHands(
+  rawText: string,
+  gto: IGtoLibraryRepository,
+  opts?: { sourceOverride?: string },
+) {
+  const { candidates, warnings, source } = prepareHandHistoryImport(rawText, gto, opts)
+  const drafts = candidates.map((candidate) => candidate.build())
   const solvedDrafts = drafts.filter((d) => d.status === 'solved')
   const gradedCount = solvedDrafts.length
   const avgGtoScore = gradedCount
@@ -1074,14 +1078,11 @@ export function importMultiFormatHands(
   const allInEvBb = drafts.some((draft) => draft.allInEvBb === null)
     ? null
     : Number(drafts.reduce((sum, draft) => sum + (draft.allInEvBb ?? 0), 0).toFixed(2))
-  const distinctSites = new Set(drafts.map((d) => d.site))
-  const summarySource = explicitSource ?? (distinctSites.size === 1 ? [...distinctSites][0]! : primarySite)
-
   return {
     hands: drafts,
-    warnings: parsed.warnings,
+    warnings,
     summary: {
-      source: summarySource,
+      source,
       handCount: drafts.length,
       gradedCount,
       avgGtoScore,

@@ -7,6 +7,31 @@ import { join } from 'node:path'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
+import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
+import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
+
+test('grading rolls the hand back if the batch summary fails', () => {
+  withTempStorage((ctx, dir) => {
+    const user = ctx.users.createUser({ email: 'grade-rollback@test.local', displayName: 'Test', passwordHash: 'unused' })
+    const { hands } = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, ctx.gto)
+    const imported = ctx.analysis.importHands(user.id, 'PokerStars', 'rollback.txt', hands)
+    if (imported.status !== 'imported') throw new Error('Fixture import failed')
+    const hand = imported.hands[0]!
+    const sqlite = new Database(join(dir, 'wb.sqlite'))
+    try {
+      sqlite.exec("CREATE TRIGGER fail_grade_rollup BEFORE UPDATE ON analysis_batches BEGIN SELECT RAISE(ABORT, 'test rollback'); END;")
+      const patch = { gtoScore: 80, evLossBb: 1, evLossPct: 4, freqDiffPct: 5, gtoResult: 'correct', status: 'solved' } as const
+      expect(() => ctx.analysis.updateHandGrade(user.id, hand.id, patch)).toThrow('test rollback')
+      expect(ctx.analysis.getHand(user.id, hand.id)).toEqual(hand)
+      expect(ctx.analysis.listBatches(user.id)).toEqual([imported.batch])
+      sqlite.exec('DROP TRIGGER fail_grade_rollup')
+      expect(ctx.analysis.updateHandGrade(user.id, hand.id, patch)).toMatchObject(patch)
+      expect(ctx.analysis.listBatches(user.id)[0]).toMatchObject({ gradedCount: 1, avgGtoScore: 80 })
+    } finally {
+      sqlite.close()
+    }
+  })
+})
 
 function withTempStorage(fn: (ctx: ReturnType<typeof createDrizzleStorageContext>, dir: string) => void) {
   const dir = mkdtempSync(join(tmpdir(), 'rw-drizzle-storage-'))

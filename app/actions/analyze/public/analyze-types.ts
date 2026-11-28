@@ -1,4 +1,5 @@
 import type { HandGradingSource } from '../../../data/storage/interfaces.ts'
+import { HAND_EXPORT_CHUNK_SIZE } from '../../../routes.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 
 export type AnalyzeSection = 'hands' | 'reports' | 'uploads'
@@ -680,25 +681,24 @@ function encodeRecordedStreetActions(
   const bbMatch = hand.stakes.match(/\/([\d.]+)/)
   const bb = bbMatch && Number(bbMatch[1]) > 0 ? Number(bbMatch[1]) : 1
   const replay = parseHandReplay(hand)
-  const vol = replay.steps.filter(
-    (s) => s.street === street && ['fold', 'check', 'call', 'bet', 'raise'].includes(s.type),
-  )
-  if (vol.length > 0) {
-    return vol
-      .map((s) => {
-        if (s.type === 'fold') return 'F'
-        if (s.type === 'check') return 'X'
-        if (s.type === 'call') return 'C'
-        if (s.allIn) return 'RAI'
-        const raw = s.type === 'raise' ? (s.to ?? s.amount) : s.amount
-        const prefix = s.type === 'bet' ? 'B' : 'R'
-        if (raw != null && Number.isFinite(Number(raw)) && Number(raw) > 0) {
-          return `${prefix}${formatBbCode(Number(raw) / bb)}`
-        }
-        return prefix
-      })
-      .join('-')
-  }
+  const actions = replay.steps.flatMap((s, index) => {
+    if (s.street !== street || !['fold', 'check', 'call', 'bet', 'raise'].includes(s.type)) return []
+    if (s.type === 'fold') return 'F'
+    if (s.type === 'check') return 'X'
+    if (s.type === 'call') return 'C'
+    if (s.allIn) return 'RAI'
+    const raw = s.type === 'raise' ? (s.to ?? s.amount) : s.amount
+    if (raw != null && Number.isFinite(Number(raw)) && Number(raw) > 0) {
+      const amountBb = Number(raw) / bb
+      const potBeforeBb = replay.steps[index - 1]?.potEstimateBb ?? 0
+      if (s.type === 'bet' && street !== 'preflop' && potBeforeBb > 0) {
+        return `B${Number(((100 * amountBb) / potBeforeBb).toFixed(4))}`
+      }
+      return `R${formatBbCode(amountBb)}`
+    }
+    return s.type === 'bet' ? 'B' : 'R'
+  })
+  if (actions.length) return actions.join('-')
   try {
     const groups = JSON.parse(hand.actionsJson) as ParsedStreetActionGroup[]
     const grp = Array.isArray(groups) ? groups.find((g) => g.street === street) : undefined
@@ -709,7 +709,8 @@ function encodeRecordedStreetActions(
           if (a.type === 'check') return 'X'
           if (a.type === 'call') return 'C'
           const prefix = a.type === 'bet' ? 'B' : 'R'
-          return a.amountBb != null ? `${prefix}${formatBbCode(a.amountBb)}` : prefix
+          // Legacy action groups have no pre-action pot. R encodes an absolute BB target.
+          return a.amountBb != null ? `R${formatBbCode(a.amountBb)}` : prefix
         })
         .join('-')
     }
@@ -717,7 +718,11 @@ function encodeRecordedStreetActions(
   return ''
 }
 
-function resolveHandGametype(hand: HandHistoryRow): string {
+function resolveHandGametype(hand: HandHistoryRow): string | null {
+  const holeCount = parseCardPairs(hand.holeCards).length
+  if (holeCount === 4 || holeCount === 5) {
+    return hand.format === 'Cash' && hand.playersCount === 6 ? `PLO${holeCount}Cash6m500zSimpleAI` : null
+  }
   if (hand.format === 'MTT') return 'Mtt8mClassic_Ante40'
   if (hand.format === 'Spin & Go') return 'Spins3mGeneral_NoLimp'
   if (hand.format === 'Hu SnG' || hand.playersCount === 2) {
@@ -737,8 +742,9 @@ function fallbackPreflopActions(hand: HandHistoryRow): string {
         : 'F-F-F-R2.5-F-C'
 }
 
-export function buildStudyDeepLink(hand: HandHistoryRow): string {
+export function buildStudyDeepLink(hand: HandHistoryRow): string | null {
   const gametype = resolveHandGametype(hand)
+  if (!gametype) return null
   const preflopActions = encodeRecordedStreetActions(hand, 'preflop') || fallbackPreflopActions(hand)
   const flopActions = encodeRecordedStreetActions(hand, 'flop')
   const turnActions = encodeRecordedStreetActions(hand, 'turn')
@@ -754,8 +760,9 @@ export function buildStudyDeepLink(hand: HandHistoryRow): string {
   return `/solutions?${params.toString()}`
 }
 
-export function buildPracticeDeepLink(hand: HandHistoryRow): string {
+export function buildPracticeDeepLink(hand: HandHistoryRow): string | null {
   const gametype = resolveHandGametype(hand)
+  if (!gametype || /^PLO[45]/i.test(gametype)) return null
   const preflopActions = encodeRecordedStreetActions(hand, 'preflop') || fallbackPreflopActions(hand)
   const params = new URLSearchParams()
   params.set('gametype', gametype)
@@ -833,19 +840,19 @@ export function buildHandsCsv(rows: HandHistoryRow[], includeHeader = true): str
 }
 
 export async function buildFilteredHandsCsv(
-  loadPage: (offset: number) => Promise<{ rows: HandHistoryRow[]; total: number }>,
+  ids: string[],
+  loadRows: (ids: string[]) => Promise<HandHistoryRow[]>,
 ): Promise<string[]> {
-  const first = await loadPage(0)
-  if (first.total === 0) return []
   const chunks: string[] = []
-  let page = first
-  for (let offset = 0; offset < first.total;) {
-    if (!page.rows.length || page.total !== first.total || offset + page.rows.length > first.total) {
-      throw new Error('导出期间手牌列表已变化，请重试。')
-    }
-    chunks.push(buildHandsCsv(page.rows, offset === 0))
-    offset += page.rows.length
-    if (offset < first.total) page = await loadPage(offset)
+  for (let offset = 0; offset < ids.length; offset += HAND_EXPORT_CHUNK_SIZE) {
+    const pageIds = ids.slice(offset, offset + HAND_EXPORT_CHUNK_SIZE)
+    const byId = new Map((await loadRows(pageIds)).map((row) => [row.id, row]))
+    const rows = pageIds.map((id) => {
+      const row = byId.get(id)
+      if (!row) throw new Error('导出期间手牌列表已变化，请重试。')
+      return row
+    })
+    chunks.push(buildHandsCsv(rows, offset === 0))
   }
   return chunks
 }
