@@ -2261,10 +2261,48 @@ export const StudyPage = clientEntry(
                     ★ 收藏场景 ({savedSpots.length})
                   </button>
 
-                  <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', openRangeExport)}>
+                  <button type="button" data-tst="study-export-range" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', openRangeExport)}>
                     复制/导出范围
                   </button>
+                </div>
 
+                {customDraft.locks.length > 0 ? (
+                  <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
+                    已锁定 {customDraft.locks.length} 组
+                  </span>
+                ) : null}
+                <div class="rw-study-solve-status" data-tst="study-solve-header">
+                  <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
+                    {statusMessage || formatStrategySource(spot)}
+                  </span>
+                  <div class="flex shrink-0 items-center gap-2">
+                    <div
+                      role="progressbar"
+                      aria-label="浏览器求解进度"
+                      aria-valuenow={displayedProgress}
+                      class="rw-study-solve-progress"
+                      style={{ '--study-solve-progress': `${displayedProgress}%` }}
+                      mix={ref((el) => { cfrProgressBarEl = el })}
+                    />
+                    <span
+                      class="w-8 text-right font-semibold text-primary-main tabular-nums"
+                      aria-hidden="true"
+                      data-tst="study-solve-progress-value"
+                      mix={ref((el) => { cfrProgressPctEl = el })}
+                    >
+                      {`${displayedProgress}%`}
+                    </span>
+                    {solvingCfr ? (
+                      <button
+                        type="button"
+                        data-tst="study-stop-solve"
+                        class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
+                        mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
+                      >
+                        停止
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2">
@@ -2645,47 +2683,6 @@ export const StudyPage = clientEntry(
 
             <div class="flex flex-col gap-2.5 min-w-0" data-tst="study-controls">
               <div class="rw-surface flex flex-col min-w-0">
-                <div class="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
-                  {customDraft.locks.length > 0 ? (
-                    <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
-                      已锁定 {customDraft.locks.length} 组
-                    </span>
-                  ) : null}
-                  <div class="rw-study-solve-status" data-tst="study-solve-header">
-                    <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
-                      {statusMessage || formatStrategySource(spot)}
-                    </span>
-                    <div class="flex shrink-0 items-center gap-2">
-                      <div
-                        role="progressbar"
-                        aria-label="浏览器求解进度"
-                        aria-valuenow={displayedProgress}
-                        class="rw-study-solve-progress"
-                        style={{ '--study-solve-progress': `${displayedProgress}%` }}
-                        mix={ref((el) => { cfrProgressBarEl = el })}
-                      />
-                      <span
-                        class="w-8 text-right font-semibold text-primary-main tabular-nums"
-                        aria-hidden="true"
-                        data-tst="study-solve-progress-value"
-                        mix={ref((el) => { cfrProgressPctEl = el })}
-                      >
-                        {`${displayedProgress}%`}
-                      </span>
-                      {solvingCfr ? (
-                        <button
-                          type="button"
-                          data-tst="study-stop-solve"
-                          class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
-                          mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
-                        >
-                          停止
-                        </button>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-
                 {/* Strategy and range matrix */}
                 <div class="rw-matrix-wrap rw-study-matrix">
                   <div class="flex flex-wrap items-center justify-between gap-2">

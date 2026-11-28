@@ -946,7 +946,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 30_000)
 
-  test('Study keeps visible solve progress in the header and restores idle progress', async () => {
+  test('Study keeps solve progress beside range export and restores idle progress', async () => {
     const browser = cdp
     if (!browser) {
       console.warn('No headless Chrome/Edge executable found. Skipping Study progress check.')
@@ -960,13 +960,16 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const stop = `${statusRow}.querySelector('[data-tst="study-stop-solve"]')`
     expect(await browser.eval(`(() => {
       const status = ${statusRow};
-      const header = status.parentElement;
+      const toolbar = status.closest('.rw-spot-bar');
+      if (!toolbar) return false;
+      const rangeExport = toolbar.querySelector('[data-tst="study-export-range"]').getBoundingClientRect();
+      const practice = toolbar.querySelector('[data-tst="shrtbtn_practice_spot"]').getBoundingClientRect();
       const text = status.querySelector('[role="status"]').getBoundingClientRect();
       const progress = status.querySelector('[role="progressbar"]').getBoundingClientRect();
       const right = status.querySelector('[data-tst="study-solve-progress-value"]').getBoundingClientRect().right;
-      const contentRight = header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight);
-      return !header.querySelector('.rw-toggle-group') && progress.left >= text.right && progress.height > 0
-        && Math.abs(contentRight - right) <= 1;
+      return rangeExport.right <= text.left && progress.left >= text.right && progress.height > 0
+        && right <= practice.left && progress.top < rangeExport.bottom && progress.bottom > rangeExport.top
+        && !document.querySelector('[data-tst="study-controls"] [role="status"]');
     })()`)).toBe(true)
     expect(await browser.eval(value)).toBe(100)
     expect(await browser.eval(label)).toBe('100%')
@@ -985,7 +988,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
 
     await browser.setViewport(390, 844)
-    await assertNoOverflow(browser, 'Study tab status @390x844')
+    await assertNoOverflow(browser, 'Study spot toolbar @390x844')
     expect(await browser.eval(label)).toBe('100%')
     await browser.setViewport(1440, 900)
   }, 20_000)
