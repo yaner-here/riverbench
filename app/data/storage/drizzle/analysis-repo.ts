@@ -11,6 +11,7 @@ import type {
   HandStatsSummary,
   IGtoLibraryRepository,
   PokerVariant,
+  ProfileHand,
   IHandAnalysisRepository,
   SavedFilterRecord,
 } from '../interfaces.ts'
@@ -983,6 +984,37 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       playedAt: r.playedAt,
       createdAt: r.createdAt,
     }))
+  }
+
+  listProfileIdentities(userId: string, scope: HandHistoryFilter) {
+    const { site, heroNickname, replayJson } = handHistories
+    const count = sql<number>`count(*)`
+    return this.db.select({ site, nickname: heroNickname, count })
+      .from(handHistories)
+      .where(and(...buildHandConditions(userId, scope), sql`${heroNickname} <> '' AND ${replayJson} <> '{}'`))
+      .groupBy(site, heroNickname)
+      .orderBy(desc(count), asc(site), asc(heroNickname))
+      .all()
+  }
+
+  listProfileHands(userId: string, scope: HandHistoryFilter, site: string, nickname: string, limit: number) {
+    const h = handHistories
+    const where = and(...buildHandConditions(userId, scope), eq(h.site, site), eq(h.heroNickname, nickname))
+    const matched = this.db.select({ count: sql<number>`count(*)` }).from(h).where(where).get()?.count ?? 0
+    const rows: ProfileHand[] = this.db.select({
+      id: h.id,
+      playedAt: h.playedAt,
+      site: h.site,
+      format: h.format,
+      heroNickname: h.heroNickname,
+      heroPos: h.heroPos,
+      playersCount: h.playersCount,
+      stakes: h.stakes,
+      holeCards: h.holeCards,
+      board: h.board,
+      replayJson: h.replayJson,
+    }).from(h).where(where).orderBy(desc(h.playedAt), desc(h.id)).limit(limit).all()
+    return { rows, matched }
   }
 
   private queryMatchingHands(userId: string, filter?: HandHistoryFilter): HandHistoryRecord[] {

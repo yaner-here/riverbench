@@ -4,6 +4,7 @@ import type { Handle } from 'remix/component'
 import { routes } from '../../../routes.ts'
 import { WorkbenchIcon, type IconName } from '../../../ui/public/icons.tsx'
 import { gradeHandWithBrowserCfr, isCfrAbortError } from './analyze-browser-cfr.ts'
+import { AnalyzeDecisionProfile } from './analyze-decision-profile.tsx'
 import { AnalyzeFilterBar } from './analyze-filters.tsx'
 import { HandsTableView } from './analyze-hands-view.tsx'
 import type { ReportsViewProps } from './analyze-reports-view.tsx'
@@ -126,6 +127,7 @@ export const AnalyzePage = clientEntry(
     let uploadsSeq = 0
     let reportsSeq = 0
     let skipNextUploadEvent = false
+    let profileRevision = 0
 
     let resultsData: HandResultsData | null = null
     let resultsError = ''
@@ -950,6 +952,8 @@ export const AnalyzePage = clientEntry(
       void refreshCurrentAndShared()
 
       const onUploaded = () => {
+        profileRevision++
+        void handle.update()
         if (skipNextUploadEvent) {
           skipNextUploadEvent = false
           return
@@ -1133,6 +1137,15 @@ export const AnalyzePage = clientEntry(
                 onDeleteSavedFilter={(id) => {
                   void handleDeleteSavedFilter(id)
                 }}
+              />
+            ) : null}
+
+            {sec === 'hands' ? (
+              <AnalyzeDecisionProfile
+                key={JSON.stringify([filters.formatGroup, filters.batchId, profileRevision])}
+                formatGroup={filters.formatGroup}
+                batchId={filters.batchId}
+                onReplay={openReplayById}
               />
             ) : null}
 

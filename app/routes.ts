@@ -89,6 +89,10 @@ export const routes = route({
     hhReports: post('/hand-history/reports(/)'),
     hhQuota: get('/hand-history/quota(/)'),
   }),
+  decisionProfileApi: route('/', {
+    identities: get('/hand-history/decision-profile/identities(/)'),
+    train: post('/hand-history/decision-profile(/)'),
+  }),
   api: route('/api', {
     health: get('/health'),
     solveTree: post('/solve-tree'),
