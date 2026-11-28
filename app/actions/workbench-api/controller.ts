@@ -54,6 +54,14 @@ function parseClampedInt(raw: unknown, fallback: number, min: number, max?: numb
 
 const VALID_PRACTICE_GRADES = new Set(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'])
 
+function practiceWriteId(value: unknown): string | undefined {
+  if (value === undefined) return
+  if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+    throw new Error('练习记录 ID 必须为 UUID v4。')
+  }
+  return value.toLowerCase()
+}
+
 const HAND_FILTER_STRING_ARRAYS = [
   'streets',
   'potTypes',
@@ -460,7 +468,7 @@ export default createController(routes.workbenchApi, {
           freqDiffAvg: Number(b.freqDiffAvg ?? 0),
           starred: Boolean(b.starred),
           gradingCounts: b.gradingCounts ?? { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
-        })
+        }, practiceWriteId(b.id))
         return json(created, 201)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '创建 Session 失败。' }, 400)
@@ -542,6 +550,7 @@ export default createController(routes.workbenchApi, {
         }
         const created = storage.practice.recordPracticeHand(actor.user.id, {
           sessionId: b.sessionId.trim(),
+          handId: practiceWriteId(b.handId),
           format: String(b.format || 'Cash'),
           potType: String(b.potType || 'SRP'),
           heroPos: String(b.heroPos || 'BTN'),
@@ -555,7 +564,7 @@ export default createController(routes.workbenchApi, {
           actionsJson: typeof b.actionsJson === 'string' ? b.actionsJson : JSON.stringify(b.actions ?? []),
           spotUrl: String(b.spotUrl || '/solutions?strategy_view=strategy'),
           starred: Boolean(b.starred),
-        })
+        }, practiceWriteId(b.id))
         return json(created, 201)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '保存练习手牌失败。' }, 400)

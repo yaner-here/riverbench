@@ -103,6 +103,7 @@ export async function apiListSessions(opts?: {
 }
 
 export async function apiCreateSession(input: {
+  id?: string
   drillId?: string | null
   name: string
   format: string
@@ -162,7 +163,9 @@ export async function apiListPracticeHands(opts?: {
 }
 
 export async function apiRecordPracticeHand(input: {
+  id?: string
   sessionId: string
+  handId?: string
   format: string
   potType: string
   heroPos: string

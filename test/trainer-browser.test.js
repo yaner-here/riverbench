@@ -1,0 +1,332 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test'
+import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { basename, dirname, join } from 'node:path'
+
+const chromePath = process.env.RWB_TEST_CHROME
+const table = (index) => '[data-tst="trainer-table-' + index + '"]'
+const action = '[data-tst="trainer-action-X"]'
+
+async function waitFor(read, description) {
+  const deadline = Date.now() + 8_000
+  while (Date.now() < deadline) {
+    const value = await read()
+    if (value) return value
+    await Bun.sleep(30)
+  }
+  throw new Error('Timed out waiting for ' + description)
+}
+
+// Install before hydration so requests from a deep link are captured too.
+function setupBrowser() {
+  const fetchReal = window.fetch.bind(window)
+  window.trainerRequests = []
+  window.trainerReady = false
+  window.trainerWrites = []
+  window.trainerWriteMode = 'normal'
+  window.fetch = async (input, options) => {
+    const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href)
+    if (url.pathname.includes('/practice-hands/totals')) window.trainerReady = true
+    if (/\/practice-hands\/?$/.test(url.pathname) && options?.method === 'POST') {
+      window.trainerWrites.push(JSON.parse(options.body))
+      if (window.trainerWriteMode === 'fail') return Response.json({ error: 'test write unavailable' }, { status: 503 })
+      if (window.trainerWriteMode === 'lose-ack') {
+        await fetchReal(input, options)
+        return Response.json({ error: 'test response unavailable' }, { status: 503 })
+      }
+    }
+    if (!url.pathname.includes('/solutions/spot-solution')) return fetchReal(input, options)
+    const query = Object.fromEntries(url.searchParams)
+    window.trainerRequests.push(query)
+    if (new URLSearchParams(location.search).has('test_cfr')) return Response.json({ found: false })
+    const board = query.board ?? ''
+    const actions = [
+      { code: 'X', kind: 'check', label: 'Check', totalFreq: 1, combosCount: 1 },
+      { code: 'B33', kind: 'bet', label: 'Bet 3', sizeBb: 3, totalFreq: 0, combosCount: 1 },
+    ]
+    const combo = {
+      combo: 'AhAd', hand: 'AA', probs: { X: 1, B33: 0 }, actionEvs: { X: 1, B33: 0 },
+      ev: 1, eq: 0.5, eqr: 1, weight: 1,
+    }
+    return Response.json({ found: true, spot: {
+      spotKey: url.search, depth: query.depth, board, potBb: 10, stackBb: 40, exactPrecomputed: true,
+      street: ({ 0: 'preflop', 6: 'flop', 8: 'turn', 10: 'river' })[board.length],
+      actions, matrix: {}, combos: board.includes('Ah') || board.includes('Ad') ? [] : [combo],
+      avgEv: 1, avgEq: 0.5, avgEqr: 1, heroRangeCount: 1, villainRangeCount: 1, breakdown: {}, blockers: [],
+    } })
+  }
+}
+
+describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', () => {
+  let chromium, profile, server, socket, send, origin
+  let sequence = 0
+  const calls = new Map()
+  const browserErrors = []
+
+  beforeAll(async () => {
+    const temp = await realpath(tmpdir())
+    profile = await mkdtemp(join(temp, 'rwb-trainer-test-'))
+    chromium = Bun.spawn([
+      chromePath, '--headless', '--disable-gpu', '--disable-background-networking',
+      '--disable-component-update', '--disable-default-apps', '--no-first-run',
+      '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
+    ], { stdout: 'ignore', stderr: 'ignore' })
+    const address = await waitFor(
+      () => readFile(join(profile, 'DevToolsActivePort'), 'utf8').catch(() => ''),
+      'Chromium debugger',
+    )
+    const port = address.trim().split(/\s+/)[0]
+    const targets = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json()
+    socket = new WebSocket(targets.find((target) => target.type === 'page').webSocketDebuggerUrl)
+    await new Promise((resolve, reject) => {
+      socket.onopen = resolve
+      socket.onerror = reject
+    })
+    socket.onmessage = ({ data }) => {
+      const { id, result, error, method, params } = JSON.parse(data)
+      if (method === 'Runtime.exceptionThrown') {
+        browserErrors.push(params.exceptionDetails.exception?.description ?? params.exceptionDetails.text)
+      }
+      const call = calls.get(id)
+      if (!call) return
+      calls.delete(id)
+      if (error) call.reject(new Error(error.message))
+      else call.resolve(result)
+    }
+    send = (method, params = {}) => new Promise((resolve, reject) => {
+      const id = ++sequence
+      calls.set(id, { resolve, reject })
+      socket.send(JSON.stringify({ id, method, params }))
+    })
+    await send('Page.enable')
+    await send('Runtime.enable')
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + setupBrowser + ')()' })
+
+    server = Bun.spawn([process.execPath, 'server.ts', '--port', '0'], {
+      cwd: join(import.meta.dir, '..'), stdout: 'pipe', stderr: 'inherit',
+      env: { ...process.env, RW_WORKBENCH_DB: ':memory:', NODE_ENV: 'test' },
+    })
+    for await (const chunk of server.stdout) {
+      origin = new TextDecoder().decode(chunk).match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]
+      if (origin) break
+    }
+    if (!origin) throw new Error('Trainer test server did not start')
+  }, 15_000)
+
+  afterAll(async () => {
+    if (socket?.readyState === WebSocket.OPEN) {
+      await Promise.race([send('Browser.close'), Bun.sleep(1000)]).catch(() => {})
+      socket.close()
+    }
+    server?.kill()
+    if (chromium && await Promise.race([chromium.exited, Bun.sleep(2500).then(() => null)]) === null) {
+      chromium.kill()
+      await chromium.exited
+    }
+    if (profile && dirname(profile) === await realpath(tmpdir()) && basename(profile).startsWith('rwb-trainer-test-')) {
+      try {
+        await rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 })
+      } catch (error) {
+        if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error.code)) throw error
+        console.warn('Chromium still holds the temporary test profile:', profile)
+      }
+    }
+  }, 10_000)
+
+  async function evaluate(expression) {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', {
+      expression, returnByValue: true, awaitPromise: true,
+    })
+    if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text)
+    return result.value
+  }
+
+  async function evaluateUntil(expression, description) {
+    return waitFor(() => evaluate(expression).catch(() => false), description)
+  }
+
+  async function open(query = {}) {
+    const marker = String(++sequence)
+    const search = new URLSearchParams({ ...query, test: marker })
+    const url = origin + '/practice/trainer?' + search
+    await send('Page.navigate', { url })
+    try {
+      await evaluateUntil('new URLSearchParams(location.search).get("test") === ' + JSON.stringify(marker) + ' && window.trainerReady', 'trainer hydration')
+    } catch (error) {
+      const page = await evaluate('({ url: location.href, ready: window.trainerReady, text: document.body.innerText.slice(0, 160), failed: performance.getEntriesByType("resource").filter(e => e.responseStatus >= 400).map(e => e.name).slice(0, 4) })')
+      throw new Error(JSON.stringify({ ...page, browserErrors }), { cause: error })
+    }
+  }
+
+  const exists = (selector) => 'document.querySelector(' + JSON.stringify(selector) + ') !== null'
+  const click = (selector) => evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()')
+  const ready = (index = 0) => evaluateUntil(exists(table(index) + ' ' + action), 'actions on table ' + index)
+  const button = (selector, label) => evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find((e) => e.textContent.trim() === ${JSON.stringify(label)}).click()`)
+
+  async function applyModes(...modes) {
+    await click('[data-tst="btn_trainer_settings"]')
+    await evaluateUntil(exists('dialog[open] [data-tst="tab_modes"]'), 'settings dialog')
+    await click('[data-tst="tab_modes"]')
+    for (const mode of modes) await button('dialog[open] button', mode)
+    await button('dialog[open] button', '应用并开始训练')
+  }
+
+  test('a turn practice link and repeating it retain the study node', async () => {
+    const spot = {
+      board: 'AsKd7c4h', depth: '40', preflop_actions: 'F-F-R2.5-R7.5-F-F-C',
+      flop_actions: 'X-B33-C', turn_actions: 'X', history_spot: '4',
+    }
+    await open({ fh_start_spot: 'custom_spot', fh_trainer_mode: 'single_spot', heroPos: 'BTN', hand_tmp: 'AhAd', ...spot })
+    await ready()
+    expect(await evaluate('window.trainerRequests[0]')).toMatchObject(spot)
+    await click(table(0) + ' ' + action)
+    await evaluateUntil(exists('[data-tst="btn-repeat-hand-0"]'), 'repeat button')
+    await click('[data-tst="btn-repeat-hand-0"]')
+    await ready()
+    expect(await evaluate('window.trainerRequests.filter((request) => request.board !== "AsKd7c4h")')).toEqual([])
+    const href = await evaluate('document.querySelector("[data-tst=btn-study-this-spot]").href')
+    expect(Object.fromEntries(new URL(href).searchParams)).toMatchObject(spot)
+  }, 15_000)
+
+  test('SB facing a BTN open sees fold, call and raise on a preflop library miss', async () => {
+    await open({
+      test_cfr: '1', fh_start_spot: 'preflop', preflop_actions: 'F-F-F-R2.5',
+      history_spot: '4', heroPos: 'SB', villainPos: 'BTN',
+    })
+    await evaluateUntil(exists('[data-tst="trainer-action-C"]'), 'preflop call action')
+    const actions = await evaluate('Array.from(document.querySelectorAll("[data-tst^=trainer-action-]"), e => e.querySelector("span").textContent)')
+    expect(actions).toContain('Fold')
+    expect(actions).toContain('Call')
+    expect(actions.some((label) => label.startsWith('Raise'))).toBe(true)
+    expect(actions).not.toContain('Check')
+  }, 20_000)
+
+  test('stopping reports a failed write and retries the same result exactly once', async () => {
+    await open({ board: 'AsKd7c', fh_trainer_mode: 'single_spot', hand_tmp: 'AhAd' })
+    await ready()
+    await evaluate('window.trainerWriteMode = "fail"')
+    await click(table(0) + ' ' + action)
+    await evaluateUntil('document.body.innerText.includes("手牌保存失败")', 'initial failed write')
+    await click('[data-tst=btn-stop-session]')
+    await click('[data-tst=btn-confirm-stop-session]')
+    const rejected = () => evaluateUntil(
+      'document.body.innerText.includes("无法保存本次训练") || document.body.innerText.includes("已保存本次训练")',
+      'save result',
+    )
+    const dialog = 'dialog[aria-label="结束本次训练"][open]'
+    const saved = () => evaluate('document.body.innerText.includes("已保存本次训练")')
+    const count = () => evaluate(`(async () => {
+      const id = window.trainerWrites[0].sessionId
+      const response = await fetch('/poker/practice/practice-hands/?sessionId=' + id)
+      return (await response.json()).total
+    })()`)
+    await rejected()
+    expect(await saved()).toBe(false)
+    expect(await evaluate(exists(dialog))).toBe(true)
+    expect(await count()).toBe(0)
+
+    await evaluate('window.trainerWriteMode = "lose-ack"')
+    await click('[data-tst=btn-confirm-stop-session]')
+    await evaluateUntil('document.body.innerText.includes("test response unavailable")', 'response failure')
+    expect(await saved()).toBe(false)
+    expect(await count()).toBe(1)
+
+    await evaluate('window.trainerWriteMode = "normal"')
+    await click('[data-tst=btn-confirm-stop-session]')
+    await evaluateUntil('document.body.innerText.includes("已保存本次训练")', 'successful retry')
+    expect(await evaluate(exists(dialog))).toBe(false)
+    expect(await count()).toBe(1)
+  }, 25_000)
+
+  test('the session counts one hand across streets and applies its limit to hands', async () => {
+    await open()
+    await applyModes('极速', '20')
+    const getStats = () => evaluate(`(async () => {
+      const response = await fetch('/poker/practice/sessions/')
+      return (await response.json()).results.find((row) => row.id === window.trainerWrites[0]?.sessionId)
+    })()`)
+    const goalDialog = 'dialog[aria-label="结束本次训练"][open]'
+    for (let hand = 1; hand <= 20; hand++) {
+      for (let street = 1; street <= 3; street++) {
+        await ready()
+        await click(table(0) + ' ' + action)
+        await evaluateUntil('window.trainerWrites.length === ' + ((hand - 1) * 3 + street), 'persisted street')
+        if (hand === 1 && street === 2) {
+          const stats = await waitFor(async () => {
+            const row = await getStats()
+            return row?.movesCount === 2 && row
+          }, 'session metrics after two decisions')
+          expect(stats).toMatchObject({ handsCount: 1, movesCount: 2 })
+        }
+        if (hand === 20 && street < 3) {
+          expect(await evaluate(exists(goalDialog))).toBe(false)
+        }
+      }
+      if (hand < 20) {
+        await evaluateUntil('document.querySelector(' + JSON.stringify(table(0)) + ').innerText.includes("摊牌")', 'completed hand')
+        await click('[data-tst="btn-next-hand-0"]')
+      }
+    }
+    await evaluateUntil(exists(goalDialog), '20-hand goal')
+    const stats = await waitFor(async () => {
+      const row = await getStats()
+      return row?.movesCount === 60 && row
+    }, 'final session metrics')
+    expect(stats).toMatchObject({ handsCount: 20, movesCount: 60 })
+  }, 60_000)
+
+  test('frequency answers stay on their table and action shortcuts do not submit them', async () => {
+    await open()
+    await applyModes('2', '频率', '场景')
+    const slider = (index) => table(index) + ' input[type="range"]'
+    await evaluateUntil(exists(slider(0)) + ' && ' + exists(slider(1)), 'sliders on both tables')
+    const values = () => evaluate(`[${JSON.stringify(slider(0))}, ${JSON.stringify(slider(1))}].map(sel => document.querySelector(sel).value)`)
+    expect(await values()).toEqual(['100', '100'])
+    await evaluate(`(() => {
+      const field = document.querySelector(${JSON.stringify(slider(0))})
+      field.value = '45'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+    await evaluateUntil('document.querySelector(' + JSON.stringify(table(0)) + ').innerText.includes("45%")', 'table 1 slider input')
+    expect(await values()).toEqual(['45', '100'])
+    await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }))')
+    await Bun.sleep(150)
+    expect(await evaluate('window.trainerWrites.length')).toBe(0)
+    expect(await values()).toEqual(['45', '100'])
+
+    await button(table(1) + ' button', '提交频率')
+    await evaluateUntil('window.trainerWrites.length === 1', 'table 2 frequency submission')
+    expect(await evaluate('window.trainerWrites[0].actions.at(-1).label')).toContain('频率输入 (Check 100%)')
+    await button(table(0) + ' button', '提交频率')
+    await evaluateUntil('window.trainerWrites.length === 2', 'table 1 frequency submission')
+    expect(await evaluate('window.trainerWrites[1].actions.at(-1).label')).toContain('频率输入 (Check 45%)')
+  }, 20_000)
+
+  test('a two-table practice link deals both tables at the linked node', async () => {
+    await open({
+      fh_start_spot: 'custom_spot', fh_trainer_tables: '2', fh_trainer_mode: 'single_spot',
+      depth: '40', board: 'AsKd7c4h', hand_tmp: 'AhAd', history_spot: '1', flop_actions: 'X',
+    })
+    await ready()
+    await ready(1)
+    const contents = await evaluate(`[0, 1].map(index => document.querySelector('[data-tst="trainer-table-' + index + '"]').innerText)`)
+    for (const content of contents) expect(content).toContain('TURN')
+    expect(await evaluate('window.trainerRequests.every((query) => query.board === "AsKd7c4h" && query.depth === "40" && query.history_spot === "1")')).toBe(true)
+  }, 20_000)
+
+  test('submitting on table two leaves table one counting down to its own answer', async () => {
+    await open()
+    await applyModes('2', '7s', '场景')
+    await ready()
+    await ready(1)
+    const hasClock = 'document.querySelector(".rw-trainer-stage").innerText.includes("⏱")'
+    expect(await evaluate(hasClock)).toBe(true)
+    await click(table(1) + ' ' + action)
+    await evaluateUntil('window.trainerWrites.length === 1', 'table 2 answer')
+    await click(table(0))
+    expect(await evaluate(hasClock)).toBe(true)
+    await evaluateUntil('window.trainerWrites.length === 2', 'table 1 timed answer')
+    await evaluateUntil(exists('[data-tst="btn-next-hand-0"]'), 'table 1 result')
+    expect(await evaluate(hasClock)).toBe(false)
+  }, 25_000)
+})

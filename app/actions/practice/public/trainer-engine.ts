@@ -2,6 +2,11 @@ import { cards, deck, handClass, parseRange, ranks, score } from '../../../data/
 import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
 import { runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
+import {
+  analyzePreflopActions,
+  computePreflopFallbackSpot,
+  inferPlayersCountFromGametype,
+} from '../../study/public/study-types.ts'
 import { apiGetSpotSolution, apiListAggregatedReports } from './practice-api.ts'
 import {
   GRADE_META,
@@ -401,8 +406,9 @@ export function pickSpotBlueprint(
   const format = mode?.format ?? 'Cash'
   const depth = settings.depth || String(mode?.stackBb ?? 100)
 
-  if (settings.startSpot === 'custom') {
-    const customDepth = String(settings.customStackBb || Number(depth) || 100)
+  const linkedNode = settings.customHistorySpot !== null
+  if (settings.startSpot === 'custom' || (settings.startSpot === 'preflop' && linkedNode)) {
+    const customDepth = settings.startSpot === 'custom' ? String(settings.customStackBb || Number(depth) || 100) : depth
     const hero: SeatPos =
       settings.heroPos !== 'random' ? settings.heroPos : settings.customActorSide === 'IP' ? 'BTN' : 'BB'
     const villain: SeatPos =
@@ -416,14 +422,14 @@ export function pickSpotBlueprint(
       depth: customDepth,
       format,
       potType: normalizePotKey(settings.preflopAction),
-      preflopActions: settings.customPreflopActions || 'F-F-F-R2.5-F-C',
+      preflopActions: linkedNode ? settings.customPreflopActions : settings.customPreflopActions || 'F-F-F-R2.5-F-C',
       flopActions: settings.customFlopActions,
       turnActions: settings.customTurnActions,
       riverActions: settings.customRiverActions,
-      historySpot: 0,
+      historySpot: settings.customHistorySpot ?? 0,
       actorPos: hero,
       villainPos: villain,
-      heroRelPos: settings.customActorSide,
+      heroRelPos: linkedNode && settings.heroPos !== 'random' ? inferRelPos(hero, villain) : settings.customActorSide,
       potBb: settings.customPotBb || 14.5,
       isFacingBet: false,
       facingBetBb: 0,
@@ -892,6 +898,9 @@ export async function resolveTrainerSpotSolution(params: {
     params.historySpot ?? 0,
     params.potBb,
     params.stackBb,
+    params.actorPos,
+    params.villainPos,
+    params.potType,
     params.heroRelPos,
     params.isFacingBet ? 1 : 0,
     params.facingBetBb ?? 0,
@@ -924,8 +933,22 @@ export async function resolveTrainerSpotSolution(params: {
 
   // 2. Fallback to Browser CFR Web Worker (ZERO server-side dynamic solver calls)
   const isPreflop = boardNorm.length < 6
-  const defaultHero = deriveTrainerDefaultRange(params.actorPos, params.potType, isPreflop)
-  const defaultVillain = deriveTrainerDefaultRange(params.villainPos, params.potType, isPreflop)
+  const preflop = isPreflop ? computePreflopFallbackSpot({
+    gametype: params.gametype,
+    depth: params.depth,
+    preflopActions: params.preflopActions,
+    historySpot: params.historySpot ?? 0,
+    solve: false,
+  }) : undefined
+  if (preflop && preflop.actions.length === 0) throw new Error('此翻前节点已结束，请选择仍有行动的节点。')
+
+  const actorPos = preflop?.actorPos ?? params.actorPos
+  const villainPos = preflop?.villainPos ?? params.villainPos
+  const actorSide = preflop && actorPos !== params.actorPos
+    ? inferRelPos(actorPos as SeatPos, villainPos as SeatPos)
+    : params.heroRelPos
+  const defaultHero = deriveTrainerDefaultRange(actorPos, params.potType, isPreflop)
+  const defaultVillain = deriveTrainerDefaultRange(villainPos, params.potType, isPreflop)
   const safeRange = (raw: string | undefined, fallback: string) => {
     const val = (raw || fallback).trim()
     try {
@@ -935,23 +958,31 @@ export async function resolveTrainerSpotSolution(params: {
       return fallback
     }
   }
-  const oopRaw = params.heroRelPos === 'OOP' ? safeRange(params.heroRange, defaultHero) : safeRange(params.villainRange, defaultVillain)
-  const ipRaw = params.heroRelPos === 'IP' ? safeRange(params.heroRange, defaultHero) : safeRange(params.villainRange, defaultVillain)
-  const facingAmt = params.isFacingBet ? Math.max(0, Number(params.facingBetBb ?? 0)) : 0
-  const cfrPot = Math.max(0.5, Number((params.potBb - facingAmt).toFixed(2)))
+  const oopRaw = actorSide === 'OOP' ? safeRange(params.heroRange, defaultHero) : safeRange(params.villainRange, defaultVillain)
+  const ipRaw = actorSide === 'IP' ? safeRange(params.heroRange, defaultHero) : safeRange(params.villainRange, defaultVillain)
+  let facingAmt = params.isFacingBet ? Math.max(0, Number(params.facingBetBb ?? 0)) : 0
+  if (preflop) {
+    const replay = analyzePreflopActions(params.preflopActions, inferPlayersCountFromGametype(params.gametype), Number(params.depth), params.gametype)
+    facingAmt = Math.max(0, replay.highestBet - (replay.committed[actorPos] ?? 0))
+  }
+  const displayPot = preflop?.potBb ?? params.potBb
+  const cfrPot = Math.max(0.5, Number((displayPot - facingAmt).toFixed(2)))
   const solveReq = {
     board: boardNorm,
     pot: cfrPot,
-    displayPotBb: params.potBb,
-    stack: params.stackBb,
+    displayPotBb: displayPot,
+    stack: preflop ? (Number(params.depth) || params.stackBb) : params.stackBb,
+    displayStackBb: preflop?.stackBb,
     oopRange: oopRaw,
     ipRange: ipRaw,
     betSizes: params.difficulty === 'simple' ? [50] : [33, 75, 125],
     iterations: 180,
-    actor: params.heroRelPos,
-    actorPos: params.actorPos,
-    villainPos: params.villainPos,
+    actor: actorSide,
+    actorPos,
+    villainPos,
     facingBetBb: facingAmt,
+    customActions: preflop?.actions,
+    sizeUnit: preflop ? 'bb' as const : undefined,
   }
   const solved =
     typeof window !== 'undefined' ? await runBrowserCfrSolve(solveReq) : solveCustomSpotInBrowser(solveReq)
@@ -967,8 +998,8 @@ export async function resolveTrainerSpotSolution(params: {
     turnActions: params.turnActions ?? '',
     riverActions: params.riverActions ?? '',
     historySpot: params.historySpot ?? 0,
-    actorPos: params.actorPos,
-    villainPos: params.villainPos,
+    actorPos,
+    villainPos,
     potType: params.potType,
     potBb: solved.potBb,
     stackBb: solved.stackBb,
@@ -1246,6 +1277,7 @@ export function createIdleTable(index: number, settings: TrainerSettings): Train
   return {
     tableIndex: index,
     handNo: 0,
+    handId: '',
     phase: 'idle',
     gametype: settings.gametype,
     format: 'Cash',
@@ -1268,6 +1300,7 @@ export function createIdleTable(index: number, settings: TrainerSettings): Train
     riverActions: '',
     historySpot: 0,
     spot: null,
+    freqInputs: {},
     rngRoll: 50,
     trail: [],
     lastDecision: null,

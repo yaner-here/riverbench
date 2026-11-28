@@ -7,6 +7,7 @@ type TrainerStopDialogProps = {
   sessionAvgScore: string
   sessionEvLoss: string
   savingSession: boolean
+  saveError: string
   stopAndSaveSession: () => Promise<void>
   setStopDialogRef: (el: HTMLDialogElement) => void
 }
@@ -18,6 +19,7 @@ export function TrainerStopDialog(handle: Handle<TrainerStopDialogProps>) {
       sessionAvgScore,
       sessionEvLoss,
       savingSession,
+      saveError,
       stopAndSaveSession,
       setStopDialogRef,
     } = handle.props
@@ -50,6 +52,7 @@ export function TrainerStopDialog(handle: Handle<TrainerStopDialogProps>) {
               <strong class="text-error-main">{sessionEvLoss} bb</strong>
             </div>
           </div>
+          {saveError ? <p role="alert" class="text-[12px] text-error-main">{saveError}</p> : null}
           <div class="flex justify-end gap-2">
             <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
               继续训练
