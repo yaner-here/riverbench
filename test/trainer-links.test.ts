@@ -19,11 +19,14 @@ test('a study link uses its requested stack depth and action node', () => {
 })
 
 test('a linked preflop action and an empty preflop root remain exact', () => {
-  const settingsFor = (query: string) => ({ ...DEFAULT_TRAINER_SETTINGS, ...parseTrainerUrlParams(query).patch })
-  expect(pickSpotBlueprint(settingsFor('?fh_start_spot=preflop&depth=40&preflop_actions=F-F&hero_pos=CO&history_spot=2'), [])).toMatchObject({
+  const { patch, autoStart } = parseTrainerUrlParams('?fh_start_spot=preflop&depth=40&preflop_actions=F-F&hero_pos=CO&history_spot=2')
+  expect(autoStart).toBe(true)
+  expect(patch).toMatchObject({ startSpot: 'preflop', heroPos: 'CO' })
+  expect(pickSpotBlueprint({ ...DEFAULT_TRAINER_SETTINGS, ...patch }, [])).toMatchObject({
     depth: '40', preflopActions: 'F-F', historySpot: 2, actorPos: 'CO',
   })
-  expect(pickSpotBlueprint(settingsFor('?fh_start_spot=custom_spot&depth=40&history_spot=0'), [])).toMatchObject({
+  const root = parseTrainerUrlParams('?fh_start_spot=custom_spot&depth=40&history_spot=0').patch
+  expect(pickSpotBlueprint({ ...DEFAULT_TRAINER_SETTINGS, ...root }, [])).toMatchObject({
     depth: '40', preflopActions: '', historySpot: 0,
   })
 })
@@ -51,11 +54,4 @@ test('URL deep-link parsing & Solutions link building preserve spot parameters',
   expect(studyUrl).toContain('board=AsKd7c')
   expect(studyUrl).toContain('flop_actions=X-B33')
   expect(studyUrl).toContain('strategy_view=strategy')
-})
-
-test('preflop deep links automatically start in the requested seat', () => {
-  const pfInit = parseTrainerUrlParams('?fh_start_spot=preflop&preflop_actions=F-F&hero_pos=CO')
-  expect(pfInit.patch.startSpot).toBe('preflop')
-  expect(pfInit.patch.heroPos).toBe('CO')
-  expect(pfInit.autoStart).toBe(true)
 })
