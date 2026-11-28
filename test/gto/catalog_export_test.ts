@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-const exporter = join(import.meta.dir, '..', 'tools', 'export-catalog.ts')
+const exporter = join(import.meta.dir, '../../scripts/gto', 'export-catalog.ts')
 const profile = 'CashHuGeneral_HuNL100R100'
 const preflop = 'R2.5-C'
 const flop = '5s5dKc' // This exact order is intentionally preserved by the reference corpus.

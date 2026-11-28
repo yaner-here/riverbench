@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
-import type { Job, Profile, Spot } from '../tools/batch-validation.ts'
-import { checkReplay } from '../tools/replay-validation.ts'
+import type { Job, Profile, Spot } from '../../scripts/gto/batch-validation.ts'
+import { checkReplay } from '../../scripts/gto/replay-validation.ts'
 
 const profile = 'CashHuGeneral_HuNL100R100'
 const reference = { path: 'fixture', sha256: '0'.repeat(64), reference: 'test fixture' }

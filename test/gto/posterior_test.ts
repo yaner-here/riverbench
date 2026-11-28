@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { projectPreflopRanges } from '../tools/posterior.ts'
+import { projectPreflopRanges } from '../../scripts/gto/posterior.ts'
 
 const board = ['As', 'Kd', '7c']
 const afterOpen = '/0=raise:5'

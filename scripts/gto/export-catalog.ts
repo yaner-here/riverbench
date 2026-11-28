@@ -31,7 +31,7 @@ async function main() {
     db: { type: 'string' }, output: { type: 'string' }, scope: { type: 'string', default: 'all' }, help: { type: 'boolean' },
   } })
   if (values.help) {
-    console.log('Usage: bun native/gto/tools/export-catalog.ts --db FILE --output FILE [--scope all|preflop|flop-roots|turn|river]')
+    console.log('Usage: bun scripts/gto/export-catalog.ts --db FILE --output FILE [--scope all|preflop|flop-roots|turn|river]')
     return
   }
   if (!values.db || !values.output || !Object.hasOwn(scopes, values.scope)) throw new Error('Specify --db FILE, --output FILE and a known --scope')

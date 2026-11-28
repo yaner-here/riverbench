@@ -3,13 +3,13 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { convertNativeSolveToSpotPayload, type NativeActionMapping } from './pack-library.ts'
+import { convertNativeSolveToSpotPayload, type NativeActionMapping } from './convert-native-output.ts'
 import {
   generateRepresentativeHands,
   projectMultiStreetRanges,
   type MultiStreetStep,
 } from './posterior.ts'
-import { CANONICAL_85_FLOPS } from '../../../scripts/baseline-gto-generator.ts'
+import { CANONICAL_85_FLOPS } from '../baseline-gto-generator.ts'
 import {
   PROFILE_SPECS_LIST,
   createInitialForcedSeats,
@@ -1265,7 +1265,7 @@ async function main() {
     },
   })
   if (!values.solver || !values.output) {
-    throw new Error('Usage: bun tools/solve-19-scenarios.ts --solver PATH --output DIR [--jobs 4] [--threads 6] [--profile ID] [--flop BOARD | --flops BOARD1,BOARD2,...]')
+    throw new Error('Usage: bun scripts/gto/solve-19-scenarios.ts --solver PATH --output DIR [--jobs 4] [--threads 6] [--profile ID] [--flop BOARD | --flops BOARD1,BOARD2,...]')
   }
   const flopSelection = values.flops ?? values.flop
   if (values.flop && values.flops) throw new Error('Use only one of --flop and --flops')

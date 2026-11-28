@@ -7,7 +7,7 @@
      - `solve`：完整扩展式博弈树同步多线程精确 CFR / CFR+ / DCFR（支持多人底池、边池、抽水、ICM、PKO）。
      - `compact`：双人翻后（Flop / Turn / River）公共树精确求解器（支持 NLHE / PLO4 / PLO5、`--float` 半精度内存优化、`--compress-runouts` 花色同构无损压缩）。
      - `sample`：确定性多线程外部采样 MCCFR（支持 $S_4$ 花色同构归并 `--canonical` 与多街手牌/牌面分桶 `--buckets`）。
-   - 配套 `native/gto/tools/` 离线批处理、公共状态回放校验（`replay`）、跨街贝叶斯后验投影（`posterior.ts`）及打包工具（`pack-library.ts`、`solve-19-scenarios.ts`），产出 `exports/gto-results/` 并由 `scripts/build-gto-db.ts` 校验 SHA-256 后写入只读 `data/gto-library.sqlite`。
+   - 配套 `scripts/gto/` 离线批处理、公共状态回放校验（`replay`）、跨街贝叶斯后验投影（`posterior.ts`）及结果生成和转换工具（`solve-19-scenarios.ts`、`convert-native-output.ts`），产出 `exports/gto-results/` 并由 `scripts/build-gto-db.ts` 校验 SHA-256 后写入只读 `data/gto-library.sqlite`。
 
 2. **浏览器 Web Worker（`app/data/public/browser-cfr.ts`）**
    - `cfr-worker.ts` 加载 `native/gto` 编译的 `river-gto.wasm`，分片执行 CFR+ 或 compact DCFR，支持进度、中止、根节点锁和阻断牌统计。

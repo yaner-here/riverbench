@@ -175,7 +175,7 @@ async function main() {
     'require-complete': { type: 'boolean' }, 'require-replay': { type: 'boolean' },
     'require-preflop-replay': { type: 'boolean' }, help: { type: 'boolean' } } })
   if (values.help) {
-    console.log('Usage: bun native/gto/tools/audit.ts --catalog FILE --evidence BATCH_DIR [--evidence BATCH_DIR] --output FILE [--pins FILE] [--solver-sha256 DIGEST] [--require-complete] [--require-replay] [--require-preflop-replay]')
+    console.log('Usage: bun scripts/gto/audit.ts --catalog FILE --evidence BATCH_DIR [--evidence BATCH_DIR] --output FILE [--pins FILE] [--solver-sha256 DIGEST] [--require-complete] [--require-replay] [--require-preflop-replay]')
     return
   }
   if (!values.catalog || !values.evidence?.length || !values.output) throw new Error('Specify --catalog, --evidence and --output')

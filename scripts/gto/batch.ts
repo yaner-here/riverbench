@@ -365,7 +365,7 @@ async function main() {
     'require-preflop-replay': { type: 'boolean' }, help: { type: 'boolean' },
   } })
   if (values.help) {
-    console.log('Usage: bun native/gto/tools/batch.ts --manifest FILE --solver FILE --output DIR [--jobs N] [--backend solve|compact] [--timeout-ms N] [--require-complete] [--require-replay] [--require-preflop-replay]')
+    console.log('Usage: bun scripts/gto/batch.ts --manifest FILE --solver FILE --output DIR [--jobs N] [--backend solve|compact] [--timeout-ms N] [--require-complete] [--require-replay] [--require-preflop-replay]')
     return
   }
   if (!values.manifest || !values.solver || !values.output) throw new Error('Specify --manifest, --solver and --output')

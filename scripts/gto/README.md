@@ -3,10 +3,22 @@
 Run the versioned batch runner with Bun and a built `river-gto` executable.
 
 ```sh
-bun native/gto/tools/batch.ts --manifest /work/batch.json --solver /work/bin/river-gto --output /work/results --jobs 2
+bun scripts/gto/batch.ts --manifest /work/batch.json --solver /work/bin/river-gto --output /work/results --jobs 2
 ```
 
-Each job invokes the native solver with its explicit `.gto` model (`river-gto-v1` or `river-gto-v2`). Set `"backend": "compact"` on a job (or pass `--backend compact` on the CLI) to execute `river-gto compact` for exact postflop 2-active-seat NLHE/PLO4/PLO5 Flop/Turn/River spots; set `"backend": "sample"` with `"sample": {"seed": 1, "abstraction": "canonical", "evalIterations": 4000}` for sampled MCCFR preflop/multiway certification (`sampled_mccfr`); omitted or `"solve"` executes `river-gto solve`. See `tools/profile-specs.ts` for explicit 19-profile specifications (NL25–NL500 & PLO4/PLO5 rake schedules, Big Blind Ante & UTG live straddle amounts, cEV/ICM/PKO/chip_ev_pko tournament models, `compact_trunk` continuation trees, and v1/v2 replay trace generation), `tools/posterior.ts` (`river-gto-posterior/v1` and multi-street `v2`) for Bayesian range projection across Preflop, Flop, Turn, and River (including `--canonical` suit expansion), and `tools/pack-library.ts` for packing solved outputs into `gto-library.sqlite` schema. Choose `--jobs` for process-level concurrency and set native thread counts in each model. `--timeout-ms` optionally limits each native process, including the profile probe. An interrupted job without an accepted receipt can be rerun by repeating the command. `--require-complete` also fails the run when the supplied catalog has uncovered spots.
+Each job invokes the native solver with its explicit `.gto` model (`river-gto-v1` or `river-gto-v2`). Set `"backend": "compact"` on a job (or pass `--backend compact` on the CLI) to execute `river-gto compact` for exact postflop 2-active-seat NLHE/PLO4/PLO5 Flop/Turn/River spots; set `"backend": "sample"` with `"sample": {"seed": 1, "abstraction": "canonical", "evalIterations": 4000}` for sampled MCCFR preflop/multiway certification (`sampled_mccfr`); omitted or `"solve"` executes `river-gto solve`. See `profile-specs.ts` for explicit 19-profile specifications (NL25–NL500 & PLO4/PLO5 rake schedules, Big Blind Ante & UTG live straddle amounts, cEV/ICM/PKO/chip_ev_pko tournament models, `compact_trunk` continuation trees, and v1/v2 replay trace generation), `posterior.ts` (`river-gto-posterior/v1` and multi-street `v2`) for Bayesian range projection across Preflop, Flop, Turn, and River (including `--canonical` suit expansion), and `convert-native-output.ts` for translating native output into spot payloads. Choose `--jobs` for process-level concurrency and set native thread counts in each model. `--timeout-ms` optionally limits each native process, including the profile probe. An interrupted job without an accepted receipt can be rerun by repeating the command. `--require-complete` also fails the run when the supplied catalog has uncovered spots.
+
+## Generate the GTO library
+
+Run these commands from the repository root with a compiled `river-gto` executable. The scenario runner generates preflop and postflop spots for the 19 profiles. The preflop catalog runner targets the full depth inventory in a corrected preflop catalog.
+
+```sh
+bun scripts/gto/solve-19-scenarios.ts --solver /work/bin/river-gto --output exports/gto-results
+bun scripts/gto/solve-preflop-catalog.ts --bin /work/bin/river-gto --catalog /work/corrected-preflop-catalog.json --out exports/gto-results-preflop-65depths
+bun run db:build-gto
+```
+
+Both runners write manifests and JSONL spot payloads. The database build generates the baseline library and imports native results through the SHA-256-checked overlay described in [GTO database](../../docs/GTO-DATABASE.md).
 
 ## Inputs
 
@@ -36,7 +48,7 @@ The keys above are syntactic examples. Use a checked target inventory for a real
 Use the read-only exporter to obtain the existing Workbench lookup catalog. It checks keys against the SQLite lookup columns and reads no stored solver payloads. Supported scopes are `all`, `preflop`, `flop-roots`, `turn`, and `river`. For separate target inventories that include keys beyond the old database, provide the corresponding reference catalog directly.
 
 ```sh
-bun native/gto/tools/export-catalog.ts --db data/gto-library.sqlite --output /work/catalog.json --scope all
+bun scripts/gto/export-catalog.ts --db data/gto-library.sqlite --output /work/catalog.json --scope all
 ```
 
 Each source envelope is `river-gto-source/v1` and repeats the exact `spotKey`, `profile`, `depth`, `actorSeat`, and `actorPos` if used. It also contains `modelSha256`, `reference`, and `kind` set to `self_generated` or `authorized_external`. External provenance requires at least one attachment. `attachments` is an array of `{path, sha256, reference}` entries relative to the envelope directory. Demo sources are rejected. Include the source material and method for ranges, actions, cards, betting state, and utility in the envelope and its attachments as appropriate for the source. The envelope ties the exact action history to the supplied initial state. The runner independently confirms the exact board, profile, depth, actor seat and root actor strategy. It records action-path correspondence as a source assertion because the `.gto` state format begins at a snapshot of the hand.
@@ -55,7 +67,7 @@ Receipts and summaries are written via same-directory temporary files, synced an
 ## Project private ranges from an accepted preflop solve
 
 ```sh
-bun native/gto/tools/posterior.ts --request /work/posterior-request.json --evidence /work/results --output /work/projected.json
+bun scripts/gto/posterior.ts --request /work/posterior-request.json --evidence /work/results --output /work/projected.json
 ```
 
 The request has schema `river-gto-posterior/v1`, `priorReceipt` as `{path, sha256}`, the exact `targetSpotKey`, and `actions` in observed order. Each action has `seat`, native `action` such as `raise:5`, and `legacyAction` such as `R2.5`. The receipt path is relative to the request. The target is a flop root of the same profile and depth. The archived preflop strategy must contain the precise action trace and a decision at the resulting flop. The native raise target must agree with the legacy action in big blinds.
@@ -65,7 +77,7 @@ For each private combination, projection multiplies its starting weight by the a
 ## Audit accumulated coverage
 
 ```sh
-bun native/gto/tools/audit.ts --catalog /work/catalog.json --evidence /work/results --output /work/audit.json --require-complete
+bun scripts/gto/audit.ts --catalog /work/catalog.json --evidence /work/results --output /work/audit.json --require-complete
 ```
 
 You can repeat `--evidence` to combine archives. The audit verifies the exact catalog digest, the accepted receipt identity, the archived originating manifest, source and attachments, model, sealed solver binary, native profile listing, native output, and acceptance metrics. It revalidates archived data without executing archived binaries. `--solver-sha256` optionally limits coverage to an independently pinned binary. SHA-256 receipts give integrity and traceability within the archive. They rely on the originator to authenticate the declared source and custody of the build.
@@ -92,7 +104,7 @@ A verified receipt stores the native report checksum in `replayOutputSha256` and
 ## Reproduce revised target inventories
 
 ```sh
-bun native/gto/tools/emit-corrected-catalogs.ts \
+bun scripts/gto/emit-corrected-catalogs.ts \
   --flop-audit data/offline-tier3/corrected-flop-catalog-audit.json \
   --ancestor-audit data/offline-tier3/flop-ancestor-preflop-audit.json \
   --output-dir data/offline-tier3 --verified-uniform-depth

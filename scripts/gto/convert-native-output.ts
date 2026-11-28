@@ -1,11 +1,9 @@
-import { Database } from 'bun:sqlite'
 import { parseSpotKey } from './batch-validation.ts'
 import {
   bucketedInformationSetKey,
   canonicalInformationSetKey,
   generateRepresentativeHands,
 } from './posterior.ts'
-import { PROFILE_SPECS, getProfileSpec } from './profile-specs.ts'
 
 const RANKS_ASC = '23456789TJQKA'
 const SUITS_ASC = 'cdhs'
@@ -653,121 +651,5 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
     breakdown,
     blockers,
     historyTrail: [],
-  }
-}
-
-export function packSpotPayloadsToSqlite(
-  dbPath: string,
-  payloads: ReadonlyArray<ReturnType<typeof convertNativeSolveToSpotPayload>>,
-) {
-  const sqlite = new Database(dbPath)
-  const encoder = new TextEncoder()
-  try {
-    sqlite.exec(`
-      CREATE TABLE IF NOT EXISTS gto_game_modes (
-        id TEXT PRIMARY KEY,
-        variant TEXT NOT NULL,
-        format TEXT NOT NULL,
-        game_type TEXT NOT NULL,
-        players INTEGER NOT NULL,
-        stack_bb REAL NOT NULL,
-        tree_style TEXT NOT NULL,
-        stakes TEXT NOT NULL,
-        open_size TEXT NOT NULL,
-        cash_drop TEXT NOT NULL,
-        name TEXT NOT NULL,
-        is_default INTEGER NOT NULL DEFAULT 0,
-        node_count INTEGER NOT NULL DEFAULT 0,
-        spot_count INTEGER NOT NULL DEFAULT 0
-      );
-      CREATE TABLE IF NOT EXISTS gto_nodes (
-        spot_key TEXT PRIMARY KEY,
-        gametype TEXT NOT NULL,
-        depth TEXT NOT NULL,
-        preflop_actions TEXT NOT NULL,
-        flop_actions TEXT NOT NULL,
-        turn_actions TEXT NOT NULL,
-        river_actions TEXT NOT NULL,
-        board TEXT NOT NULL,
-        history_spot INTEGER NOT NULL,
-        street TEXT NOT NULL,
-        actor_pos TEXT NOT NULL,
-        villain_pos TEXT NOT NULL,
-        pot_type TEXT NOT NULL,
-        pot_bb REAL NOT NULL,
-        stack_bb REAL NOT NULL,
-        payload_zstd BLOB NOT NULL
-      );
-    `)
-
-    const insertNode = sqlite.prepare(`
-      INSERT OR REPLACE INTO gto_nodes (
-        spot_key, gametype, depth, preflop_actions, flop_actions, turn_actions, river_actions,
-        board, history_spot, street, actor_pos, villain_pos, pot_type, pot_bb, stack_bb, payload_zstd
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `)
-
-    const modeCounts = new Map<string, number>()
-    const tx = sqlite.transaction(() => {
-      for (const p of payloads) {
-        const zstd = Bun.zstdCompressSync(encoder.encode(JSON.stringify(p)), { level: 3 })
-        insertNode.run(
-          p.spotKey,
-          p.gametype,
-          p.depth,
-          p.preflopActions,
-          p.flopActions,
-          p.turnActions,
-          p.riverActions,
-          p.board,
-          p.historySpot,
-          p.street,
-          p.actorPos,
-          p.villainPos,
-          p.potType,
-          p.potBb,
-          p.stackBb,
-          zstd,
-        )
-        modeCounts.set(p.gametype, (modeCounts.get(p.gametype) ?? 0) + 1)
-      }
-      const upsertMode = sqlite.prepare(`
-        INSERT OR REPLACE INTO gto_game_modes (
-          id, variant, format, game_type, players, stack_bb, tree_style, stakes, open_size, cash_drop, name, is_default, node_count, spot_count
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `)
-      for (const [modeId, cnt] of modeCounts.entries()) {
-        if (!PROFILE_SPECS.has(modeId)) continue
-        const spec = getProfileSpec(modeId)
-        const variantLabel = spec.variant === 'nlhe' ? 'nlholdem' : spec.variant
-        const formatLabel =
-          spec.format === 'cash'
-            ? 'Cash'
-            : spec.format === 'tournament'
-              ? 'Mtt'
-              : spec.format === 'spin'
-                ? 'Spins'
-                : 'HuSng'
-        upsertMode.run(
-          spec.id,
-          variantLabel,
-          formatLabel,
-          spec.tableRule,
-          spec.seats.length,
-          spec.defaultDepthBb,
-          spec.treeStyle,
-          spec.stakesLabel,
-          `${spec.openSizeBb}x`,
-          'none',
-          spec.id,
-          0,
-          cnt,
-          cnt,
-        )
-      }
-    })
-    tx()
-  } finally {
-    sqlite.close()
   }
 }

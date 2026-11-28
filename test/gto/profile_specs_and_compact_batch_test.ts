@@ -4,10 +4,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { dirname, join, relative, resolve } from 'node:path'
 
-import { parseProfiles } from '../tools/batch-validation.ts'
-import { legalPostflopLegacyLabel } from '../tools/legacy-actions.ts'
-import { convertNativeSolveToSpotPayload, packSpotPayloadsToSqlite } from '../tools/pack-library.ts'
-import { projectMultiStreetRanges } from '../tools/posterior.ts'
+import { openGtoLibrarySqlite } from '../../app/data/storage/drizzle/connection.ts'
+import { DrizzleGtoLibraryRepository } from '../../app/data/storage/drizzle/gto-library-repo.ts'
+import { parseProfiles } from '../../scripts/gto/batch-validation.ts'
+import { legalPostflopLegacyLabel } from '../../scripts/gto/legacy-actions.ts'
+import { convertNativeSolveToSpotPayload } from '../../scripts/gto/convert-native-output.ts'
+import { projectMultiStreetRanges } from '../../scripts/gto/posterior.ts'
 import {
   PROFILE_SPECS_LIST,
   buildPublicBettingTree,
@@ -15,19 +17,21 @@ import {
   emitProfileGtoModel,
   emitProfileReplayTrace,
   getProfileSpec,
-} from '../tools/profile-specs.ts'
+} from '../../scripts/gto/profile-specs.ts'
+import { overlayNativeGtoResults, type ResultsManifest } from '../../scripts/overlay-native-gto.ts'
 
 const sha256 = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex')
-const nativeDir = resolve(import.meta.dir, '..')
-const batchTool = join(nativeDir, 'tools', 'batch.ts')
-const auditTool = join(nativeDir, 'tools', 'audit.ts')
-const posteriorTool = join(nativeDir, 'tools', 'posterior.ts')
+const repoRoot = resolve(import.meta.dir, '../..')
+const nativeDir = join(repoRoot, 'native/gto')
+const toolsDir = join(repoRoot, 'scripts/gto')
+const batchTool = join(toolsDir, 'batch.ts')
+const auditTool = join(toolsDir, 'audit.ts')
+const posteriorTool = join(toolsDir, 'posterior.ts')
 
 function ensureNativeSolver(): string {
   if (process.env.RIVER_GTO_BIN && existsSync(process.env.RIVER_GTO_BIN)) {
     return process.env.RIVER_GTO_BIN
   }
-  const repoRoot = resolve(nativeDir, '../..')
   const buildDir = join(repoRoot, 'tmp', 'build-gto')
   const exe = join(buildDir, process.platform === 'win32' ? 'river-gto.exe' : 'river-gto')
   if (!existsSync(join(buildDir, 'CMakeCache.txt'))) {
@@ -855,7 +859,7 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
     expect(riverProj.street).toBe('river')
     expect(riverProj.board).toEqual(['2c', '3d', '7h', '4s', '8s'])
 
-    // 4. Pack PLO4 compact river and NLHE canonical preflop + compact turn into SQLite via pack-library.ts
+    // 4. Import native spot payloads through the production SQLite overlay.
     const ploResultReport = batchSummary.results.find((r: { spotKey: string }) => r.spotKey === ploSpotKey)!
     const ploReceiptObj = JSON.parse(readFileSync(ploResultReport.receipt, 'utf8'))
     const ploRawJson = JSON.parse(
@@ -914,8 +918,57 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
     })
     expect(Object.keys(packedPlo.matrix).length).toBeGreaterThan(0)
 
-    const sqliteOut = join(root, 'packed.sqlite')
-    packSpotPayloadsToSqlite(sqliteOut, [packedPre, packedTurn, packedPlo])
-    expect(existsSync(sqliteOut)).toBe(true)
+    const groups = [
+      {
+        spots: [packedPre, packedTurn],
+        byStreet: { preflop: 1, flop: 0, turn: 1, river: 0 },
+      },
+      {
+        spots: [packedPlo],
+        byStreet: { preflop: 0, flop: 0, turn: 0, river: 1 },
+      },
+    ]
+    const scenarios = groups.map(({ spots, byStreet }) => {
+      const profileId = spots[0]!.gametype
+      const ref = writeRef(`${profileId}/spots.jsonl`, `${spots.map((spot) => JSON.stringify(spot)).join('\n')}\n`)
+      return {
+        profileId,
+        counts: { totalSpots: spots.length, byStreet, flopReports: 0 },
+        spotsJsonlPath: ref.path,
+        spotsJsonlSha256: ref.sha256,
+      }
+    })
+    const manifest: ResultsManifest = {
+      schema: 'river-gto-19-scenarios-manifest/v1',
+      solverBinarySha256: sha256(readFileSync(solver)),
+      totalSpots: 3,
+      scenarios,
+    }
+    writeRef('manifest.json', `${JSON.stringify(manifest)}\n`)
+
+    const sqliteOut = join(root, 'library.sqlite')
+    openGtoLibrarySqlite(sqliteOut, { readonly: false }).sqlite.close()
+    const coverage = overlayNativeGtoResults({
+      dbPath: sqliteOut,
+      resultsDirs: [root],
+      vacuum: false,
+      coverageReportPath: null,
+    })
+    expect(coverage.insertedNewNodes).toBe(3)
+    expect(coverage.byStreetNative).toEqual({ preflop: 1, flop: 0, turn: 1, river: 1 })
+
+    const { db, sqlite } = openGtoLibrarySqlite(sqliteOut, { readonly: true })
+    try {
+      const repo = new DrizzleGtoLibraryRepository(db)
+      for (const spot of [packedPre, packedTurn, packedPlo]) {
+        expect(repo.getSpotSolution(spot)).toMatchObject({
+          spotKey: spot.spotKey,
+          actorPos: spot.actorPos,
+          solverSource: 'native_cfr',
+        })
+      }
+    } finally {
+      sqlite.close()
+    }
   }, 45_000)
 })

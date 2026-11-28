@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { convertNativeSolveToSpotPayload, type NativeActionMapping } from './pack-library.ts'
+import { convertNativeSolveToSpotPayload, type NativeActionMapping } from './convert-native-output.ts'
 import {
   PROFILE_SPECS_LIST,
   buildPublicBettingTree,
@@ -856,7 +856,7 @@ async function main() {
   }
 
   if (!values.bin || !values.out) {
-    throw new Error('Usage: bun solve-preflop-catalog.ts --bin <river-gto> --catalog <corrected-preflop-catalog.json> --out <dir>')
+    throw new Error('Usage: bun scripts/gto/solve-preflop-catalog.ts --bin <river-gto> --catalog <corrected-preflop-catalog.json> --out <dir>')
   }
 
   const bin = resolve(values.bin)

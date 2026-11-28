@@ -6,8 +6,8 @@ import { dirname, join, relative } from 'node:path'
 
 const profile = 'CashHuGeneral_HuNL100R100'
 const boards = ['AsKd7c', 'AdQh5s', 'AcTc4d', '8s8h3c', '4s4d2h', 'Ts9d5c', 'Ac7h5c', 'Jc3s3d', '5s5dKc', 'Jd8s5d', 'Tc4s3s', 'AsTd4h']
-const native = join(import.meta.dir, '..')
-const batch = join(native, 'tools', 'batch.ts')
+const toolsDir = join(import.meta.dir, '../../scripts/gto')
+const batch = join(toolsDir, 'batch.ts')
 const fake = join(import.meta.dir, 'fixtures', 'fake-gto.ts')
 const sha256 = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex')
 
@@ -302,7 +302,7 @@ describe('native offline batch publication', () => {
     const report = join(fixture.root, 'audit.json')
     const audit = (extra: string[] = []) => {
       const run = Bun.spawnSync([
-        process.execPath, join(native, 'tools', 'audit.ts'), '--catalog', join(fixture.root, fixture.manifest.catalog.path),
+        process.execPath, join(toolsDir, 'audit.ts'), '--catalog', join(fixture.root, fixture.manifest.catalog.path),
         '--output', report, '--evidence', fixture.output, '--require-complete', ...extra,
       ])
       if (run.exitCode === 2) throw new Error(run.stderr.toString())

@@ -951,7 +951,7 @@ async function main() {
   const { values } = parseArgs({ options: { request: { type: 'string' }, evidence: { type: 'string' },
     output: { type: 'string' }, help: { type: 'boolean' } } })
   if (values.help) {
-    console.log('Usage: bun native/gto/tools/posterior.ts --request FILE --evidence BATCH_OUTPUT_DIR --output FILE')
+    console.log('Usage: bun scripts/gto/posterior.ts --request FILE --evidence BATCH_OUTPUT_DIR --output FILE')
     return
   }
   if (!values.request || !values.evidence || !values.output) throw new Error('Specify --request, --evidence and --output')

@@ -109,7 +109,7 @@ async function main() {
   const { values } = parseArgs({ options: { 'flop-audit': { type: 'string' }, 'ancestor-audit': { type: 'string' },
     'output-dir': { type: 'string' }, 'verified-uniform-depth': { type: 'boolean' }, help: { type: 'boolean' } } })
   if (values.help) {
-    console.log('Usage: bun native/gto/tools/emit-corrected-catalogs.ts --flop-audit FILE --ancestor-audit FILE --output-dir DIR [--verified-uniform-depth]')
+    console.log('Usage: bun scripts/gto/emit-corrected-catalogs.ts --flop-audit FILE --ancestor-audit FILE --output-dir DIR [--verified-uniform-depth]')
     return
   }
   if (!values['flop-audit'] || !values['ancestor-audit'] || !values['output-dir']) throw new Error('Provide both audit inputs and the output directory')
