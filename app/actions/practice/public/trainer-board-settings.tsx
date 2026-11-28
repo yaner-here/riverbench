@@ -1,6 +1,6 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { ranks } from '../../../data/public/poker.js'
+import { BoardCardPicker } from '../../../ui/public/board-card-picker.tsx'
 import {
   BOARD_CONN_OPTIONS,
   BOARD_PAIR_OPTIONS,
@@ -14,7 +14,6 @@ type TrainerBoardSettingsProps = {
   settings: TrainerSettings
   onUpdate: (patch: Partial<TrainerSettings>) => void
   activeBoardSlot: number | null
-  usedCards: Set<string>
   onClearBoard: () => void
   onSelectCardSlot: (idx: number) => void
   onClearCardSlot: () => void
@@ -27,7 +26,6 @@ export function TrainerBoardSettings(handle: Handle<TrainerBoardSettingsProps>) 
       settings,
       onUpdate,
       activeBoardSlot,
-      usedCards,
       onClearBoard,
       onSelectCardSlot,
       onClearCardSlot,
@@ -71,30 +69,14 @@ export function TrainerBoardSettings(handle: Handle<TrainerBoardSettingsProps>) 
               清空
             </button>
           </div>
-          <div class="flex items-center gap-2 flex-wrap">
-            {settings.specificBoard.map((cardVal, idx) => (
-              <button
-                key={idx}
-                type="button"
-                aria-label={`公共牌槽位 ${idx + 1}`}
-                class="w-12 h-16 rounded-md border flex flex-col items-center justify-center font-bold text-[14px]"
-                style={{
-                  borderColor: activeBoardSlot === idx ? 'var(--palette-primary-main)' : 'rgba(255,255,255,0.16)',
-                  background: cardVal ? 'var(--palette-paper-elevation4)' : 'var(--palette-paper-elevation3)',
-                }}
-                mix={on('click', () => onSelectCardSlot(idx))}
-              >
-                {cardVal ? (
-                  <span>{cardVal}</span>
-                ) : (
-                  <span class="text-[11px] text-text-secondary">{idx < 3 ? `F${idx + 1}` : idx === 3 ? 'T' : 'R'}</span>
-                )}
-              </button>
-            ))}
-          </div>
-
-          {activeBoardSlot !== null ? (
-            <div class="rounded-lg border border-white/15 bg-paper-elevation3 p-2.5 flex flex-col gap-1.5">
+          <BoardCardPicker
+            cards={settings.specificBoard}
+            activeSlot={activeBoardSlot}
+            layout="compact"
+            testIdPrefix="trainer-board-picker"
+            onSelectSlot={onSelectCardSlot}
+            onPickCard={onPickCard}
+            deckHeader={activeBoardSlot === null ? undefined : (
               <div class="flex items-center justify-between text-[11px] text-text-secondary">
                 <span>选择第 {activeBoardSlot + 1} 张牌</span>
                 <button
@@ -105,38 +87,8 @@ export function TrainerBoardSettings(handle: Handle<TrainerBoardSettingsProps>) 
                   清除此槽位
                 </button>
               </div>
-              <div class="grid grid-cols-13 gap-1">
-                {['s', 'h', 'd', 'c'].map((suit) =>
-                  [...ranks].map((rank) => {
-                    const code = `${rank}${suit}`
-                    const taken = usedCards.has(code) && settings.specificBoard[activeBoardSlot!] !== code
-                    return (
-                      <button
-                        key={code}
-                        type="button"
-                        disabled={taken}
-                        class="rounded px-1 py-1 text-[10px] font-bold border border-white/10 hover:border-primary-main"
-                        style={{
-                          background:
-                            suit === 's'
-                              ? '#454547'
-                              : suit === 'h'
-                                ? '#8c1810'
-                                : suit === 'd'
-                                  ? '#1e32a8'
-                                  : '#0f8624',
-                          opacity: taken ? 0.25 : 1,
-                        }}
-                        mix={on('click', () => onPickCard(code))}
-                      >
-                        {code}
-                      </button>
-                    )
-                  }),
-                )}
-              </div>
-            </div>
-          ) : null}
+            )}
+          />
         </div>
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">

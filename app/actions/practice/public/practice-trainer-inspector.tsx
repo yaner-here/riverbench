@@ -1,7 +1,7 @@
 import type { SpotSolutionPayload } from './practice-types.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
-import { grid } from '../../../data/public/poker.js'
+import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
 import { GradeBadgeIcon } from '../../../ui/public/icons.tsx'
 import {
   GRADE_META,
@@ -137,8 +137,10 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
                 {settings.showHeroStrategy && activeSpot ? (
                   <div class="flex flex-col gap-1">
                     <div class="text-[11px] text-text-secondary">节点 13×13 GTO 策略矩阵</div>
-                    <div class="grid grid-cols-13 gap-[1px]" aria-label="检查器策略矩阵">
-                      {grid.map((hc) => {
+                    <HandMatrix
+                      layout="compact"
+                      aria-label="检查器策略矩阵"
+                      renderCell={(hc) => {
                         const cell = activeSpot.matrix[hc]
                         const fBet = activeSpot.actions
                           .filter((a) => a.kind === 'bet' || a.kind === 'raise' || a.kind === 'allin')
@@ -163,8 +165,8 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
                             {isHeroCls ? hc : ''}
                           </div>
                         )
-                      })}
-                    </div>
+                      }}
+                    />
                   </div>
                 ) : null}
 

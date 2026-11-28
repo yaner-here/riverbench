@@ -1,8 +1,9 @@
 import { attrs, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
+import { BoardCardPicker } from '../../../ui/public/board-card-picker.tsx'
 import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
-import { RANKS_DESC, SUITS, type SavedSpotItem, type SpotSolutionModel, type SpotAction } from './study-types.ts'
+import type { SavedSpotItem, SpotSolutionModel, SpotAction } from './study-types.ts'
 import { StudyLockSliders } from './study-strategy-matrix.tsx'
 
 type StudyBoardPickerProps = {
@@ -61,82 +62,14 @@ export function StudyBoardPicker(handle: Handle<StudyBoardPickerProps>) {
                 <WorkbenchIcon name="close" />
               </button>
             </div>
-            <div class="grid grid-cols-5 gap-2">
-              {['翻牌 1', '翻牌 2', '翻牌 3', '转牌', '河牌'].map((lbl, idx) => {
-                const code = boardDraft[idx]
-                const isActiveSlot = boardSlot === idx
-                return (
-                  <button
-                    key={lbl}
-                    type="button"
-                    data-tst={`board-picker-slot-${idx}`}
-                    aria-pressed={isActiveSlot}
-                    class="rounded-lg border p-2 flex flex-col items-center gap-1 bg-paper-elevation3 transition-colors"
-                    style={{
-                      borderColor: isActiveSlot ? 'var(--palette-primary-main)' : 'rgba(255,255,255,0.1)',
-                      background: isActiveSlot ? 'rgba(130,222,209,0.12)' : undefined,
-                      boxShadow: isActiveSlot ? '0 0 0 1px rgba(130,222,209,0.35)' : undefined,
-                    }}
-                    disabled={idx > boardDraft.length}
-                    mix={on('click', () => onSelectBoardSlot(idx))}
-                  >
-                    <span class="text-[10px]" style={{ color: isActiveSlot ? 'var(--palette-primary-main)' : 'var(--palette-text-secondary)' }}>
-                      第 {idx + 1} 张 · {lbl}
-                    </span>
-                    {code ? (
-                      <CardMini rank={code[0]!} suit={code[1]! as 's' | 'h' | 'd' | 'c'} />
-                    ) : (
-                      <span class="text-[14px]" style={{ color: isActiveSlot ? 'var(--palette-primary-main)' : 'var(--palette-text-secondary)' }}>+</span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-
-            <div class="overflow-x-auto">
-              <div class="flex flex-col gap-1.5 min-w-[540px]" data-tst="board-picker-deck-grid">
-                {SUITS.map((suit) => {
-                  const suitBg =
-                    suit === 's'
-                      ? 'var(--clr-spades)'
-                      : suit === 'h'
-                        ? 'var(--clr-hearts)'
-                        : suit === 'd'
-                          ? 'var(--clr-diamonds)'
-                          : 'var(--clr-clubs)'
-                  const suitSym = suit === 's' ? '♠' : suit === 'h' ? '♥' : suit === 'd' ? '♦' : '♣'
-                  return (
-                    <div key={suit} class="grid gap-1" style={{ gridTemplateColumns: 'repeat(13, minmax(0, 1fr))' }}>
-                      {RANKS_DESC.map((rank) => {
-                        const code = `${rank}${suit}`
-                        const usedElsewhere = boardDraft.some((c, i) => c === code && i !== boardSlot)
-                        const isSelectedInSlot = boardDraft[boardSlot] === code
-                        return (
-                          <button
-                            key={code}
-                            type="button"
-                            data-tst={`board-picker-card-${code}`}
-                            disabled={usedElsewhere}
-                            aria-label={`${rank}${suitSym}`}
-                            aria-pressed={isSelectedInSlot}
-                            class="h-9 rounded border font-bold text-[12px] text-white transition hover:brightness-110 disabled:opacity-25 disabled:cursor-not-allowed"
-                            style={{
-                              background: suitBg,
-                              borderColor: isSelectedInSlot ? 'var(--palette-primary-main)' : 'rgba(255,255,255,0.14)',
-                              boxShadow: isSelectedInSlot ? '0 0 0 1px var(--palette-primary-main)' : undefined,
-                            }}
-                            mix={on('click', () => onPickBoardCard(code))}
-                          >
-                            {rank}
-                            {suitSym}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
+            <BoardCardPicker
+              cards={boardDraft}
+              activeSlot={boardSlot}
+              lastAvailableSlot={boardDraft.length}
+              testIdPrefix="board-picker"
+              onSelectSlot={onSelectBoardSlot}
+              onPickCard={onPickBoardCard}
+            />
 
             <div class="flex items-center justify-between pt-2">
               <div class="flex gap-2">

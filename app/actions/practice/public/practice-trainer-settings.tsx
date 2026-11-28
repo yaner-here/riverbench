@@ -37,7 +37,6 @@ export function TrainerSettingsModal(handle: Handle<{
 
   return () => {
     const { settings, gameModes, activeTab } = handle.props
-    const usedCards = new Set(settings.specificBoard.filter(Boolean))
 
     const onGameModeChange = (e: Dispatched<Event, HTMLSelectElement>) => {
       const id = e.currentTarget.value
@@ -149,7 +148,6 @@ export function TrainerSettingsModal(handle: Handle<{
                   settings={settings}
                   onUpdate={handle.props.onUpdate}
                   activeBoardSlot={activeBoardSlot}
-                  usedCards={usedCards}
                   onClearBoard={onClearBoard}
                   onSelectCardSlot={onSelectCardSlot}
                   onClearCardSlot={onClearCardSlot}
