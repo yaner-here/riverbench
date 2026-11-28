@@ -15,6 +15,7 @@ import {
   DEFAULT_COLUMNS,
   DEMO_BATCHES,
   buildApiFilterPayload,
+  buildFilteredHandsCsv,
   buildPracticeDeepLink,
   buildStudyDeepLink,
   createDefaultFilterState,
@@ -33,6 +34,7 @@ import { gtoGameModes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import type { GtoSpotPayload, IGtoLibraryRepository } from '../app/data/storage/interfaces.ts'
 import { createAppRouter } from '../app/router.ts'
+import { routes } from '../app/routes.ts'
 
 const resolveClientEntry = async (_id: string, component: { name: string }) => ({
   href: '/test/analyze.js',
@@ -482,6 +484,32 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
         .toEqual([['PokerStars', '876543210', 'AsKd'], ['GGPoker', '876543210', 'KhQd']])
       expect(imported.warnings).toContain('跳过 1 个重复牌谱编号。')
       expect((await upload(ggPoker)).status).toBe(409)
+    })
+  })
+
+  test('exports the same hand IDs in snapshot order after a score changes between requests', async () => {
+    await withIsolatedApp(async ({ app, storage }) => {
+      const actor = storage.users.findByEmail('player@example.com')!
+      const draft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
+      const handDrafts = [91, 80, 70, 60].map((gtoScore, index) => ({
+        ...draft, externalHandId: String(index), status: 'solved' as const, gtoScore,
+      }))
+      const imported = storage.analysis.importHands(actor.id, 'PokerStars', 'csv.txt', handDrafts)
+      if (imported.status !== 'imported') throw new Error('CSV fixture import failed')
+      const exportHands = async (body: object) => {
+        const response = await app.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.hhHandsExport.href(), {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        }))
+        expect(response.status).toBe(200)
+        return response.json()
+      }
+      const { ids } = await exportHands({ sortBy: 'gtoScore', sortDir: 'desc' })
+      expect(ids).toEqual(imported.hands.map(({ id }) => id))
+      storage.analysis.updateHandGrade(actor.id, ids[3], {
+        gtoScore: 100, evLossBb: 0, evLossPct: 0, freqDiffPct: 0, gtoResult: 'best', status: 'solved',
+      })
+      const csv = await buildFilteredHandsCsv(ids, async (pageIds) => (await exportHands({ ids: pageIds })).rows)
+      expect(csv.join('').trimEnd().split('\r\n').slice(1).map((row) => row.split(',')[0])).toEqual(ids.map((id: string) => `"${id}"`))
     })
   })
 

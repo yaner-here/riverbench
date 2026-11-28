@@ -12,7 +12,7 @@ import {
   AuthKey,
 } from '../../middleware/storage.ts'
 import type { AppContext } from '../../router.ts'
-import { routes } from '../../routes.ts'
+import { HAND_EXPORT_CHUNK_SIZE, routes } from '../../routes.ts'
 import { analyzePreflopActions, inferPlayersCountFromGametype, matchesSampledPreflopSpot } from '../study/public/study-types.ts'
 import { prepareLivePreflop } from './live-preflop.ts'
 import { prepareFullTreePlan } from './full-tree-plan.ts'
@@ -1006,6 +1006,25 @@ export default createController(routes.workbenchApi, {
         return json(storage.analysis.listHands(actor.user.id, filter))
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '查询手牌参数无效。' }, 400)
+      }
+    },
+
+    async hhHandsExport(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const body = await readJsonBody(context.request)
+        const { analysis } = context.get(StorageKey)
+        if (body.ids === undefined) {
+          return json({ ids: analysis.listHandExportIds(actor.user.id, parseHandHistoryFilter(body)) })
+        }
+        if (!Array.isArray(body.ids) || body.ids.length === 0 || body.ids.length > HAND_EXPORT_CHUNK_SIZE ||
+            body.ids.some((id: unknown) => typeof id !== 'string' || !id || id.length > 128)) {
+          return json({ error: '导出批次的手牌 ID 无效。' }, 400)
+        }
+        return json({ rows: analysis.listHandsById(actor.user.id, body.ids) })
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '导出手牌失败。' }, 400)
       }
     },
 

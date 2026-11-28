@@ -1,5 +1,7 @@
 import { del, get, patch, post, put, route } from 'remix/routes'
 
+export const HAND_EXPORT_CHUNK_SIZE = 500
+
 export const routes = route({
   assets: get('/assets/*path'),
   home: get('/'),
@@ -81,6 +83,7 @@ export const routes = route({
     hhBatchesDelete: del('/hand-history/analysis-batches(/)'),
     hhReportsColumns: get('/hand-history/reports/columns(/)'),
     hhHandsQuery: post('/hand-history/hands(/)'),
+    hhHandsExport: post('/hand-history/hands/export(/)'),
     hhHandGet: get('/hand-history/hands/:id(/)'),
     hhHandsNote: patch('/hand-history/hands/note(/)'),
     hhHandsGrade: patch('/hand-history/hands/grade(/)'),

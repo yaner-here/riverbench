@@ -1,4 +1,5 @@
 import type { HandGradingSource } from '../../../data/storage/interfaces.ts'
+import { HAND_EXPORT_CHUNK_SIZE } from '../../../routes.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 
 export type AnalyzeSection = 'hands' | 'reports' | 'uploads'
@@ -839,19 +840,19 @@ export function buildHandsCsv(rows: HandHistoryRow[], includeHeader = true): str
 }
 
 export async function buildFilteredHandsCsv(
-  loadPage: (offset: number) => Promise<{ rows: HandHistoryRow[]; total: number }>,
+  ids: string[],
+  loadRows: (ids: string[]) => Promise<HandHistoryRow[]>,
 ): Promise<string[]> {
-  const first = await loadPage(0)
-  if (first.total === 0) return []
   const chunks: string[] = []
-  let page = first
-  for (let offset = 0; offset < first.total;) {
-    if (!page.rows.length || page.total !== first.total || offset + page.rows.length > first.total) {
-      throw new Error('导出期间手牌列表已变化，请重试。')
-    }
-    chunks.push(buildHandsCsv(page.rows, offset === 0))
-    offset += page.rows.length
-    if (offset < first.total) page = await loadPage(offset)
+  for (let offset = 0; offset < ids.length; offset += HAND_EXPORT_CHUNK_SIZE) {
+    const pageIds = ids.slice(offset, offset + HAND_EXPORT_CHUNK_SIZE)
+    const byId = new Map((await loadRows(pageIds)).map((row) => [row.id, row]))
+    const rows = pageIds.map((id) => {
+      const row = byId.get(id)
+      if (!row) throw new Error('导出期间手牌列表已变化，请重试。')
+      return row
+    })
+    chunks.push(buildHandsCsv(rows, offset === 0))
   }
   return chunks
 }

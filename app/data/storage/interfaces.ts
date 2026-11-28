@@ -604,6 +604,8 @@ export interface IHandAnalysisRepository {
   importHands(userId: string, source: string, filename: string, hands: HandHistoryDraft[]): HandHistoryImport
   insertHands(userId: string, batchId: string, hands: HandHistoryDraft[]): HandHistoryRecord[]
   listHands(userId: string, filter?: HandHistoryFilter): { rows: HandHistoryRecord[]; total: number; summary: { avgEvLossBb: number; netWonBb: number } }
+  listHandExportIds(userId: string, filter: HandHistoryFilter): string[]
+  listHandsById(userId: string, ids: string[]): HandHistoryRecord[]
   getHand(userId: string, handId: string): HandHistoryRecord | null
   updateHandNoteTag(userId: string, handId: string, patch: { note?: string; tag?: string; tagColor?: string }): HandHistoryRecord | null
   updateHandGrade(

@@ -328,15 +328,16 @@ export const AnalyzePage = clientEntry(
         const body = buildApiFilterPayload(filters, {
           sortBy,
           sortDir,
-          limit: PAGE_SIZE * 10,
         })
-        const csv = await buildFilteredHandsCsv((offset) =>
-          fetchJson<{ rows: HandHistoryRow[]; total: number }>(routes.workbenchApi.hhHandsQuery.href(), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ ...body, offset }),
-          }),
-        )
+        const exportUrl = routes.workbenchApi.hhHandsExport.href()
+        const post = <T,>(payload: object) => fetchJson<T>(exportUrl, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: handle.signal,
+        })
+        const { ids } = await post<{ ids: string[] }>(body)
+        const csv = await buildFilteredHandsCsv(ids, async (pageIds) => {
+          const { rows } = await post<{ rows: HandHistoryRow[] }>({ ids: pageIds })
+          return rows
+        })
         if (!csv.length || handle.signal.aborted) return
         const blob = new Blob(csv, { type: 'text/csv;charset=utf-8' })
         const url = URL.createObjectURL(blob)
@@ -351,6 +352,7 @@ export const AnalyzePage = clientEntry(
           setTimeout(() => URL.revokeObjectURL(url), 1000)
         }
       } catch {
+        if (handle.signal.aborted) return
         statusBanner = '导出 CSV 失败，请稍后重试。'
         void handle.update()
       }

@@ -1153,6 +1153,23 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     })
   }
 
+  listHandExportIds(userId: string, filter: HandHistoryFilter): string[] {
+    const h = handHistories
+    const where = and(...buildHandConditions(userId, filter))
+    const order = handOrder(filter)
+    const matchesText = handTextFilter(filter)
+    if (matchesText) {
+      return this.db.select({ id: h.id, ...handTextColumns }).from(h)
+        .where(where).orderBy(...order).all().filter(matchesText).map(({ id }) => id)
+    }
+    return this.db.select({ id: h.id }).from(h).where(where).orderBy(...order).all().map(({ id }) => id)
+  }
+
+  listHandsById(userId: string, ids: string[]): HandHistoryRecord[] {
+    return this.db.select().from(handHistories)
+      .where(and(eq(handHistories.userId, userId), inArray(handHistories.id, ids))).all().map(mapHand)
+  }
+
   getHand(userId: string, handId: string): HandHistoryRecord | null {
     const row = this.db
       .select()
