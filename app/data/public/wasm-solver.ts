@@ -257,48 +257,28 @@ export async function preloadGtoWasm(customUrl?: string): Promise<GtoWasmExports
   if (loadingPromise) return loadingPromise
 
   loadingPromise = (async () => {
-    try {
-      // Fast synchronous path in Bun/Node test environments without HTTP server
-      const proc = (globalThis as Record<string, any>).process
-      if (proc?.versions?.bun || proc?.versions?.node) {
-        return getGtoWasmSync()
-      }
-
-      const url = resolveGtoWasmUrl()
-      let memRef: WebAssembly.Memory | null = null
-      const imports = buildWasmImports(() => memRef)
-
-      if (typeof WebAssembly.instantiateStreaming === 'function') {
-        try {
-          const res = await fetch(url)
-          if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`)
-          const ct = res.headers.get('content-type') ?? ''
-          if (ct.includes('wasm')) {
-            const { instance } = await WebAssembly.instantiateStreaming(res, imports)
-            memRef = (instance.exports as unknown as GtoWasmExports).memory
-            return finalizeInstance(instance)
-          }
-          const buf = await res.arrayBuffer()
-          const { instance } = await WebAssembly.instantiate(buf, imports)
-          memRef = (instance.exports as unknown as GtoWasmExports).memory
-          return finalizeInstance(instance)
-        } catch (err) {
-          loadingPromise = null
-          throw err
-        }
-      }
-
-      const res = await fetch(url)
-      if (!res.ok) throw new Error(`HTTP ${res.status} fetching ${url}`)
-      const buf = await res.arrayBuffer()
-      const { instance } = await WebAssembly.instantiate(buf, imports)
-      memRef = (instance.exports as unknown as GtoWasmExports).memory
-      return finalizeInstance(instance)
-    } catch (err) {
-      loadingPromise = null
-      throw err
+    // Bun and Node can load directly from disk.
+    const proc = (globalThis as Record<string, any>).process
+    if (proc?.versions?.bun || proc?.versions?.node) {
+      return getGtoWasmSync()
     }
-  })()
+
+    const url = resolveGtoWasmUrl()
+    const response = await fetch(url)
+    if (!response.ok) throw new Error(`HTTP ${response.status} fetching ${url}`)
+    let memRef: WebAssembly.Memory | null = null
+    const imports = buildWasmImports(() => memRef)
+    const useStreaming = typeof WebAssembly.instantiateStreaming === 'function' &&
+      response.headers.get('content-type')?.includes('wasm')
+    const { instance } = useStreaming
+      ? await WebAssembly.instantiateStreaming(response, imports)
+      : await WebAssembly.instantiate(await response.arrayBuffer(), imports)
+    memRef = (instance.exports as unknown as GtoWasmExports).memory
+    return finalizeInstance(instance)
+  })().catch((error) => {
+    loadingPromise = null
+    throw error
+  })
 
   return loadingPromise
 }
