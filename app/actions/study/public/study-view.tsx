@@ -2173,12 +2173,6 @@ export const StudyPage = clientEntry(
         ? waitingStrategy.spot
         : undefined
       const matrixSpot = previousStrategy ?? spot
-      const quickNextCards =
-        currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet !== 'flop'
-          ? ['Ah', 'Kd', 'Qc', 'Js', '8h', '5d', '2c', '9s']
-              .filter((c) => !boardCardsList.some((bc) => bc.code === c))
-              .slice(0, 6)
-          : []
       const colorByCode = actionColorMap(spot.actions)
       if (cachedRailSpot !== spot || cachedRailPlayers !== activePlayersCount || !cachedRailNodes) {
         cachedRailNodes = buildActionRailNodes(spot, activePlayersCount)
