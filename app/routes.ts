@@ -1,6 +1,21 @@
 import { del, get, patch, post, put, route } from 'remix/routes'
+import type { GtoSpotQuery } from './data/public/gto-library-types.ts'
 
 export const HAND_EXPORT_CHUNK_SIZE = 500
+
+export function spotSolutionSearchParams(query: GtoSpotQuery): URLSearchParams {
+  const params = new URLSearchParams({
+    gametype: query.gametype,
+    depth: query.depth,
+    preflop_actions: query.preflopActions,
+  })
+  if (query.flopActions !== undefined) params.set('flop_actions', query.flopActions)
+  if (query.turnActions !== undefined) params.set('turn_actions', query.turnActions)
+  if (query.riverActions !== undefined) params.set('river_actions', query.riverActions)
+  if (query.board !== undefined) params.set('board', query.board)
+  params.set('history_spot', String(query.historySpot ?? 0))
+  return params
+}
 
 export const routes = route({
   assets: get('/assets/*path'),

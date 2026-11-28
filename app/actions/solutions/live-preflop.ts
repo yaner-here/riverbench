@@ -3,7 +3,7 @@ import type { LivePreflopAlgorithm, LivePreflopPlan, LiveRangeSource } from '../
 import type { GtoSpotPayload, GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { analyzePreflopActions, derivePreflopRangeForSeat, type PreflopActionAnalysis } from '../../data/public/hand-progression.ts'
 import { computePreflopFallbackSpot, matchesSampledPreflopSpot } from '../../data/public/preflop-spot.ts'
-import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec, type SizeSpec } from '../../data/gto/profile-specs.ts'
+import { createInitialForcedSeats, emitProfileGtoModel, PROFILE_SPECS, type SizeSpec } from '../../data/gto/profile-specs.ts'
 import type { PreflopSizeOverride } from '../../data/gto/preflop-sizes.ts'
 
 const CHECKDOWN = { maxRaises: 0, bets: [], raises: [] }
@@ -30,12 +30,8 @@ export function prepareLivePreflop(
     preflop.normalized !== query.preflopActions ||
     !preflop.tokens.every((token) => /^(?:F|C|X|RAI|AI|R\d+(?:\.\d{1,2})?)$/.test(token))) return
 
-  let profile: ReturnType<typeof getProfileSpec>
-  try {
-    profile = getProfileSpec(gametype)
-  } catch {
-    return
-  }
+  const profile = PROFILE_SPECS.get(gametype)
+  if (!profile) return
   const depthBb = Number(depth)
   if (!profile.depthsBb.includes(depthBb) || profile.seats.join(',') !== preflop.seats.join(',')) return
 

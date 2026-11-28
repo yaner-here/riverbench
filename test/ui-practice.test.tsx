@@ -1,5 +1,5 @@
 /** @jsxImportSource remix/component */
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +12,7 @@ import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
+import { apiListPracticeTags } from '../app/actions/practice/public/practice-api.ts'
 import {
   buildSolutionsUrl,
   DEFAULT_TRAINER_SETTINGS,
@@ -54,6 +55,15 @@ const resolveClientEntry = async (_id: string, component: { name: string }) => (
   exportName: component.name,
   importMap: { imports: {} },
   preloads: [],
+})
+
+test('Practice API rejects a success response that cannot be parsed as JSON', async () => {
+  const fetchMock = spyOn(globalThis, 'fetch').mockResolvedValue(new Response('<html>'))
+  try {
+    await expect(apiListPracticeTags()).rejects.toThrow()
+  } finally {
+    fetchMock.mockRestore()
+  }
 })
 
 async function renderHtml(node: RemixNode): Promise<string> {

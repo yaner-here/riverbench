@@ -54,7 +54,6 @@ const emptyGto: IGtoLibraryRepository = {
   listBoardUsage: () => [],
   listAggregatedReports: () => ({ rows: [], total: 0 }),
   hasData: () => false,
-  close: () => {},
 }
 
 function withIsolatedApp(
@@ -511,6 +510,26 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
       })
       const csv = await buildFilteredHandsCsv(ids, async (pageIds) => (await exportHands({ ids: pageIds })).rows)
       expect(csv.join('').trimEnd().split('\r\n').slice(1).map((row) => row.split(',')[0])).toEqual(ids.map((id: string) => `"${id}"`))
+    })
+  })
+
+  test('grading rejects a damaged replay without overwriting it', async () => {
+    await withIsolatedApp(async ({ storage }) => {
+      const { id: userId } = storage.users.findByEmail('player@example.com')!
+      const draft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
+      const replayJson = '{broken'
+      const imported = storage.analysis.importHands(userId, 'PokerStars', 'damaged.txt', [{
+        ...draft, allInEvBb: 0, replayJson,
+      }])
+      if (imported.status !== 'imported') throw new Error('Damaged replay fixture import failed')
+      const hand = imported.hands[0]!
+
+      expect(() => storage.analysis.updateHandGrade(userId, hand.id, {
+        gtoScore: 100, evLossBb: 0, evLossPct: 0, freqDiffPct: 0, gtoResult: 'best', status: 'solved', grading: {},
+      })).toThrow(SyntaxError)
+      expect(storage.analysis.getHand(userId, hand.id)).toMatchObject({
+        replayJson, gtoScore: hand.gtoScore, status: hand.status,
+      })
     })
   })
 

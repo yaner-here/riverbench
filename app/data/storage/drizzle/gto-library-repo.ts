@@ -16,10 +16,7 @@ import { gtoFlopReports, gtoGameModes, gtoNodes } from './schema.ts'
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
 export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
-  constructor(
-    private readonly db: GtoDb,
-    private readonly onClose?: () => void,
-  ) {}
+  constructor(private readonly db: GtoDb) {}
 
   listGameModes(filter?: GtoGameModeFilter): GtoGameMode[] {
     const conds = []
@@ -71,7 +68,7 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
     const board = query.board ?? ''
     const historySpot = query.historySpot ?? 0
 
-    let row = this.db
+    const findAtHistorySpot = (index: number) => this.db
       .select()
       .from(gtoNodes)
       .where(
@@ -83,29 +80,15 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
           eq(gtoNodes.turnActions, turnActions),
           eq(gtoNodes.riverActions, riverActions),
           eq(gtoNodes.board, board),
-          eq(gtoNodes.historySpot, historySpot),
+          eq(gtoNodes.historySpot, index),
         ),
       )
       .get()
 
-    // Fallback match on same preflop line, depth & flop root only when on Flop (no turn/river branch)
-    if (!row && board && turnActions === '' && riverActions === '') {
-      row = this.db
-        .select()
-        .from(gtoNodes)
-        .where(
-          and(
-            eq(gtoNodes.gametype, query.gametype),
-            eq(gtoNodes.depth, query.depth),
-            eq(gtoNodes.preflopActions, query.preflopActions),
-            eq(gtoNodes.flopActions, flopActions),
-            eq(gtoNodes.turnActions, ''),
-            eq(gtoNodes.riverActions, ''),
-            eq(gtoNodes.board, board),
-            eq(gtoNodes.historySpot, 0),
-          ),
-        )
-        .get()
+    let row = findAtHistorySpot(historySpot)
+    // Older flop rows can store the branch under index 0.
+    if (!row && historySpot !== 0 && board && turnActions === '' && riverActions === '') {
+      row = findAtHistorySpot(0)
     }
 
     if (!row) return null
@@ -216,7 +199,4 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
     return (countRow?.count ?? 0) > 0
   }
 
-  close(): void {
-    this.onClose?.()
-  }
 }

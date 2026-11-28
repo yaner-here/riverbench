@@ -14,7 +14,8 @@ import {
   GMF_PREFLOP_STYLES,
   GMF_STAKES,
 } from './study-gmf.ts'
-import { type GameModeItem, type GmfFilters } from './study-types.ts'
+import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
+import type { GmfFilters } from './study-types.ts'
 
 export type GameModeOption = 'historyReset' | 'preview' | 'newWindow' | 'pinned'
 
@@ -27,12 +28,12 @@ type StudyGameModeDialogProps = {
   gmfShowPreview: boolean
   gmfOpenWindow: boolean
   gmfFilters: GmfFilters
-  matchingModes: GameModeItem[]
+  matchingModes: GtoGameMode[]
   gmfOnlyStarred: boolean
   gmfSearch: string
   gmfViewMode: 'grid' | 'table'
   gametype: string
-  selectGameMode: (mode: GameModeItem) => void
+  selectGameMode: (mode: GtoGameMode) => void
   gmfSortBy: 'name' | 'stackBb' | 'nodeCount'
   gmfSortDir: 'asc' | 'desc'
   gmfStarredIds: Set<string>
@@ -44,7 +45,7 @@ type StudyGameModeDialogProps = {
   onSearchChange: (value: string) => void
   onViewModeChange: (mode: 'grid' | 'table') => void
   onSortByStack: () => void
-  onToggleModeStar: (m: GameModeItem, e: Dispatched<PointerEvent, HTMLButtonElement>) => void
+  onToggleModeStar: (m: GtoGameMode, e: Dispatched<PointerEvent, HTMLButtonElement>) => void
 }
 
 export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
