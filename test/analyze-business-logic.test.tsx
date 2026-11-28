@@ -1,7 +1,7 @@
 /** @jsxImportSource remix/component */
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RemixNode } from 'remix/component'
@@ -29,10 +29,9 @@ import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { MULTIWAY_ALL_IN_HAND } from './fixtures/analyze-reports-histories.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
-import { DrizzleGtoLibraryRepository } from '../app/data/storage/drizzle/gto-library-repo.ts'
 import { gtoGameModes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
-import type { IGtoLibraryRepository } from '../app/data/storage/interfaces.ts'
+import type { GtoSpotPayload, IGtoLibraryRepository } from '../app/data/storage/interfaces.ts'
 import { createAppRouter } from '../app/router.ts'
 
 const resolveClientEntry = async (_id: string, component: { name: string }) => ({
@@ -399,25 +398,42 @@ Total pot 200 | Rake 0`
     expect(res.hands[2]!.format).toBe('MTT')
   })
 
-  test.skipIf(!existsSync('data/gto-library.sqlite'))('grades all DEMO_BATCHES hands as solved against real local precomputed GTO library (Flop + Preflop)', () => {
-    const { db, sqlite } = openGtoLibrarySqlite('data/gto-library.sqlite', { readonly: true })
-    const gto = new DrizzleGtoLibraryRepository(db, () => sqlite.close())
-    try {
-      let totalHands = 0
-      for (const batch of DEMO_BATCHES) {
-        const res = importMultiFormatHands(batch.text, gto, { sourceOverride: batch.source })
-        expect(res.hands.length).toBeGreaterThan(0)
-        for (const h of res.hands) {
-          totalHands++
-          expect(h.status).toBe('solved')
-          expect(h.gtoResult).not.toBe('unsolved')
-          expect(h.gtoScore).toBeGreaterThan(0)
-        }
-      }
-      expect(totalHands).toBe(8)
-    } finally {
-      gto.close()
+  test('grades covered demo hands and leaves hands without strategy data unsolved', () => {
+    const spot: GtoSpotPayload = {
+      spotKey: 'fixture-btn-open', gametype: 'Cash6mGeneral_6mNL50R50', depth: '100',
+      street: 'preflop', board: '', preflopActions: 'F-F-F', flopActions: '', turnActions: '', riverActions: '',
+      historySpot: 3, actorPos: 'BTN', villainPos: 'BB', potType: 'SRP', potBb: 1.5, stackBb: 100,
+      exactPrecomputed: true, solverSource: 'native_cfr',
+      actions: [
+        { code: 'F', label: 'Fold', kind: 'fold', totalFreq: 0, combosCount: 0 },
+        { code: 'R2.5', label: 'Raise', kind: 'raise', sizeBb: 2.5, totalFreq: 1, combosCount: 4 },
+      ],
+      heroRangeCount: 4, villainRangeCount: 0, avgEv: 1, avgEq: 0, avgEqr: 0,
+      matrix: {
+        AKs: { hand: 'AKs', combos: 4, reach: 1, ev: 1, eq: 0, eqr: 0,
+          probs: { F: 0, 'R2.5': 1 }, actionEvs: { F: 0, 'R2.5': 1 } },
+      },
+      combos: [], breakdown: [], blockers: [], historyTrail: [],
     }
+    const gradeDemo = (gto: IGtoLibraryRepository) => DEMO_BATCHES.flatMap((batch) =>
+      importMultiFormatHands(batch.text, gto, { sourceOverride: batch.source }).hands,
+    )
+    const gto: IGtoLibraryRepository = {
+      ...emptyGto,
+      getSpotSolution: (query) =>
+        query.gametype === spot.gametype && query.depth === spot.depth &&
+        query.preflopActions === spot.preflopActions && !query.board ? spot : null,
+    }
+    const hands = gradeDemo(gto)
+    expect(hands).toHaveLength(8)
+    expect(hands.filter((hand) => hand.status === 'solved')).toEqual([
+      expect.objectContaining({ externalHandId: '9101001', gtoResult: 'best', gtoScore: 100 }),
+    ])
+    const uncovered = { ...spot.matrix.AKs!, combos: 0, reach: 0, probs: { F: 0, 'R2.5': 0 } }
+    spot.matrix.AKs = uncovered
+    expect(gradeDemo(gto).find((hand) => hand.externalHandId === '9101001')).toMatchObject({
+      status: 'unsolved', gtoResult: 'unsolved',
+    })
   })
 })
 
