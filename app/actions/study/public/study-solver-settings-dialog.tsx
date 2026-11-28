@@ -21,6 +21,23 @@ function solverOptionCards(name: string, legend: string, options: Record<string,
   )
 }
 
+function solverAlgorithms(street: typeof STUDY_STREETS[number], selected: string) {
+  const preflop = street === 'preflop'
+  const name = `${street}-algorithm`
+  const automatic = preflop ? 'sample' : 'auto'
+  const options = preflop ? STUDY_PREFLOP_ALGORITHM_LABELS : POSTFLOP_ALGORITHM_LABELS
+  const advanced = Object.fromEntries(Object.entries(options).filter(([id]) => id !== automatic && id !== 'fast'))
+  return (
+    <div class="grid gap-1">
+      {solverOptionCards(name, '算法', { [automatic]: '自动', fast: '快速近似' }, selected)}
+      <details open={Object.hasOwn(advanced, selected)} class="text-text-secondary">
+        <summary class="cursor-pointer">高级算法</summary>
+        {solverOptionCards(name, '高级算法', advanced, selected)}
+      </details>
+    </div>
+  )
+}
+
 export function StudySolverSettingsDialog(handle: Handle<{
   settings: StudySolverSettings
   setDialogRef: (dialog: HTMLDialogElement) => void
@@ -51,15 +68,15 @@ export function StudySolverSettingsDialog(handle: Handle<{
           {STUDY_STREETS.map((street) => (
             <fieldset key={street} class="grid min-w-0 grid-cols-1 gap-2 border-0 p-0 text-[12px] sm:grid-cols-2">
               <legend class="mb-1 font-semibold text-text-primary">{STUDY_STREET_LABELS[street]}</legend>
-              {solverOptionCards(`${street}-algorithm`, '算法',
-                street === 'preflop' ? STUDY_PREFLOP_ALGORITHM_LABELS : POSTFLOP_ALGORITHM_LABELS, settings[street].algorithm)}
+              {solverAlgorithms(street, settings[street].algorithm)}
               {solverOptionCards(`${street}-cache`, '缓存', STUDY_CACHE_LABELS, settings[street].cache)}
             </fieldset>
           ))}
-          <div class="grid gap-1 text-[12px] text-text-secondary">
+          <details class="text-[12px] text-text-secondary">
+            <summary class="cursor-pointer">全树发牌设置</summary>
             {solverOptionCards('full-tree-deck', '全树发牌', { bounded: '翻前 / 翻牌限 5 张', complete: '完整牌堆' }, settings.fullTreeDeck)}
-            <p>算法用于实时求解。全树使用代表底牌和简化下注尺寸，后续街过牌至摊牌。转牌和河牌使用完整牌堆。</p>
-          </div>
+            <p>全树使用代表底牌和简化下注尺寸，后续街过牌至摊牌。转牌和河牌使用完整牌堆。</p>
+          </details>
           <div class="flex justify-end gap-2">
             <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', (event) => {
               closeTopLayerDialog(event.currentTarget.closest('dialog') ?? undefined)

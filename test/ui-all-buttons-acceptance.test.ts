@@ -73,7 +73,12 @@ async function sleep(ms: number): Promise<void> {
 async function configureStudySolver(browser: CdpSession, entries: Record<string, string>) {
   await browser.clickSelector('[data-tst="study-solver-settings-open"]')
   for (const [name, value] of Object.entries(entries)) {
-    await browser.clickSelector(`[data-tst="study-${name}-${value}"]`)
+    const option = `[data-tst="study-${name}-${value}"]`
+    const closedDetails = await browser.eval<boolean>(`!!document.querySelector(${JSON.stringify(option)})?.closest('details:not([open])')`)
+    if (closedDetails) {
+      await browser.eval(`document.querySelector(${JSON.stringify(option)})?.closest('details:not([open])')?.querySelector('summary')?.click()`)
+    }
+    await browser.clickSelector(option)
   }
   await browser.clickSelector('[data-tst="study-solver-settings-apply"]')
 }
@@ -1443,6 +1448,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         const controls = document.querySelector('${dialog}');
         return [controls.querySelectorAll('select').length, controls.querySelectorAll('input[type=radio]:checked').length];
       })()`)).toEqual([0, 9])
+      expect(await browser.eval(`Array.from(document.querySelectorAll('${dialog} [name="preflop-algorithm"]'))
+        .filter(input => !input.closest('details:not([open])')).map(input => input.value)`)).toEqual(['sample', 'fast'])
       await browser.clickSelector('[data-tst="study-flop-cache-only"]')
       expect(await browser.eval(`document.querySelector('${dialog} [name="flop-cache"]:checked').value`)).toBe('only')
       await browser.clickSelector(`${dialog} button[type="button"]`)
@@ -1466,6 +1473,34 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
   }, 45_000)
+
+  test('Study shows conditioned range coverage and distinguishes AA from the range on the reported turn', async () => {
+    const browser = cdp
+    if (!browser) return
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    await browser.navigate(`${ctx.baseUrl}/study/strategy`)
+    await browser.eval(`localStorage.setItem(${JSON.stringify(settingsKey)}, JSON.stringify({turn:{algorithm:'auto',cache:'bypass'}}))`)
+    try {
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ts7h3sJd&preflop_actions=F-F-F-R2.5-F-C&flop_actions=B33-C&turn_actions=B33&history_spot=3`)
+      const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+      const deadline = Date.now() + 25_000
+      let result = await browser.eval<string>(status)
+      while (!result.includes('NashConv') && Date.now() < deadline) {
+        await sleep(50)
+        result = await browser.eval<string>(status)
+      }
+      expect(result).toContain('单街 CFR+')
+      expect(result).toContain('按行动估算范围 3/3')
+      expect(result).toContain('组合覆盖 BTN 112/232、BB 68/246')
+      expect(result).toContain('预算结束')
+      const scope = `document.querySelector('[data-tst="matrix-frequency-scope"]')?.textContent`
+      expect(await browser.eval(scope)).toBe('整体范围')
+      await browser.clickSelector('.rw-matrix-cell[data-hand="AA"]')
+      expect(await browser.eval(scope)).toBe('AA')
+    } finally {
+      await browser.eval(`localStorage.removeItem(${JSON.stringify(settingsKey)})`)
+    }
+  }, 40_000)
 
   test('Study runs all three native full-tree algorithms and shows the budget error', async () => {
     const browser = cdp

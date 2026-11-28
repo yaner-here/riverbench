@@ -1,5 +1,6 @@
-import type { BrowserSolveRequest, BrowserSolveResult, CompactBrowserAlgorithm } from '../../../data/public/browser-cfr.ts'
+import { compactRangeCaps, type BrowserSolveRequest, type BrowserSolveResult, type CompactBrowserAlgorithm } from '../../../data/public/browser-cfr.ts'
 import { FULL_TREE_LABELS, type FullTreeAlgorithm, type FullTreeDeck } from '../../../data/public/full-tree.ts'
+import { cards, parseRange } from '../../../data/public/poker.js'
 import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 
 export const STUDY_STREETS = ['preflop', 'flop', 'turn', 'river'] as const
@@ -55,6 +56,23 @@ export function postflopBrowserMethod(algorithm: PostflopAlgorithm, defaultCompa
     return { precisionMode: 'exact', compactAlgorithm: algorithm }
   }
   return { precisionMode: 'fast' }
+}
+
+export function postflopRangesFitCompact(street: Exclude<StudyStreet, 'preflop'>,
+  request: Pick<BrowserSolveRequest, 'board' | 'oopRange' | 'ipRange' | 'actor' | 'betSizes' | 'facingBetBb' | 'canRaise'>): boolean {
+  const { board, oopRange, ipRange, actor, betSizes, facingBetBb, canRaise } = request
+  if (!oopRange || !ipRange) return false
+  try {
+    const blocked = cards(board)
+    const oop = parseRange(oopRange, blocked).length
+    const ip = parseRange(ipRange, blocked).length
+    const [hero, villain] = actor === 'IP' ? [ip, oop] : [oop, ip]
+    const openings = facingBetBb && facingBetBb > 0 ? (canRaise === false ? 0 : 2) : Math.min(betSizes?.length || 3, 4)
+    const [heroCap, villainCap] = compactRangeCaps(street, hero, villain, openings)
+    return hero > 0 && villain > 0 && hero <= heroCap && villain <= villainCap
+  } catch {
+    return false
+  }
 }
 
 export function fullTreeAlgorithm(algorithm: string): FullTreeAlgorithm | undefined {

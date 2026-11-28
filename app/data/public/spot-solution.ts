@@ -78,6 +78,7 @@ export interface SpotSolutionModel {
   stackBb: number
   exactPrecomputed: boolean
   gtoLibrarySource?: NonNullable<GtoSpotPayload['solverSource']> | 'unspecified'
+  libraryReachSource?: GtoSpotPayload['reachSource']
   sampleEvidence?: GtoSampleEvidence
   livePreflopEvidence?: LivePreflopEvidence
   fullTreeEvidence?: FullTreeEvidence
@@ -85,6 +86,8 @@ export interface SpotSolutionModel {
   solvedInBrowser: boolean
   solverBackend?: BrowserSolveResult['solverBackend'] | 'wasm_sampled_mccfr' | 'wasm_full_tree'
   browserSolveRequest?: BrowserSolveRequest
+  rangeCoverage?: BrowserSolveResult['rangeCoverage']
+  rangeConditioning?: { applied: number; total: number }
   exploitabilityBb100?: number
   elapsedMs?: number
   iterations?: number

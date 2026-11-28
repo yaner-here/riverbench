@@ -25,6 +25,18 @@ export interface BrowserAction {
 
 export type CompactBrowserAlgorithm = CompactSolveOutput['algorithm']
 
+export function compactRangeCaps(street: 'preflop' | 'flop' | 'turn' | 'river', heroCount: number, villainCount: number,
+  openingSizes: number, heroCap = 112, villainCap = 68): [number, number] {
+  if (street === 'flop') return [4, 4]
+  if (street !== 'turn') return [heroCap, villainCap]
+  const pairBudget = Math.max(1, Math.floor(192 / Math.max(1, openingSizes)))
+  const balancedCap = Math.floor(Math.sqrt(pairBudget))
+  return [
+    Math.min(heroCap, Math.floor(pairBudget / Math.max(1, Math.min(villainCount, balancedCap)))),
+    Math.min(villainCap, Math.floor(pairBudget / Math.max(1, Math.min(heroCount, balancedCap)))),
+  ]
+}
+
 const compactBackends = {
   vanilla: 'wasm_compact_cfr',
   cfr_plus: 'wasm_compact_cfr_plus',
@@ -57,6 +69,14 @@ export interface BrowserSolveRequest {
   customActions?: BrowserAction[]
   locks?: Array<{ hand: string; probs: Record<string, number> }>
   runoutsSample?: number
+  includeActionLikelihoods?: boolean
+}
+
+export interface BrowserRangeCoverage {
+  heroInput: number
+  heroSolved: number
+  villainInput: number
+  villainSolved: number
 }
 
 export interface BrowserMatrixCell {
@@ -84,6 +104,8 @@ export interface BrowserSolveResult {
   iterations: number
   elapsedMs: number
   exploitabilityBb100: number
+  rangeCoverage?: BrowserRangeCoverage
+  actionLikelihoods?: Record<string, Record<string, number>>
   exactPrecomputed: false
   solvedInBrowser: true
   actions: BrowserAction[]
@@ -706,6 +728,8 @@ interface PreparedWasmContext {
   V: ComboEntry[]
   heroFullCount: number
   villainFullCount: number
+  heroInputCount: number
+  villainInputCount: number
   remainingDeck: number[]
   drawsNeeded: number
   iterations: number
@@ -865,22 +889,16 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
 
   const exactFlop = useCompactExact && street === 'flop'
   const exactTurn = useCompactExact && street === 'turn'
-  // The turn tree expands every legal river for each retained private pair.
   const openingSizes = uniqueActions.filter((action) => (action.sizeBb ?? 0) > 0).length
-  const turnPairBudget = Math.max(1, Math.floor(192 / Math.max(1, openingSizes)))
-  const balancedTurnCap = Math.floor(Math.sqrt(turnPairBudget))
   let heroCap = holeCount === 2 ? 112 : 56
   if (holeCount === 2 && !useCompactExact) {
     // Keep a representative for each eligible NLHE class in the fast strategy matrix.
     heroCap = Math.max(heroCap, new Set(heroRange.map((combo) => combo.cls)).size)
   }
   const villainCap = holeCount === 2 ? 68 : 44
-  const maxHeroCap = exactFlop ? 4 : exactTurn
-    ? Math.min(heroCap, Math.floor(turnPairBudget / Math.max(1, Math.min(oppRange.length, balancedTurnCap))))
-    : heroCap
-  const maxVilCap = exactFlop ? 4 : exactTurn
-    ? Math.min(villainCap, Math.floor(turnPairBudget / Math.max(1, Math.min(heroRange.length, balancedTurnCap))))
-    : villainCap
+  const [maxHeroCap, maxVilCap] = useCompactExact
+    ? compactRangeCaps(street, heroRange.length, oppRange.length, openingSizes, heroCap, villainCap)
+    : [heroCap, villainCap]
 
   const lockMap = new Map<string, Record<string, number>>()
   for (const lock of req.locks ?? []) {
@@ -1007,6 +1025,8 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     V,
     heroFullCount,
     villainFullCount,
+    heroInputCount: heroRange.length,
+    villainInputCount: oppRange.length,
     remainingDeck,
     drawsNeeded,
     iterations,
@@ -1146,8 +1166,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
     const r = seatRanges[s]!
     lines.push(`seat ${seatStacks[s]} ${seatCommitted[s]} ${seatStreet[s]} 0 0 ${seatLastActed[s]} ${r.length}`)
     for (const item of r) {
-      const w = Number((item.w * item.scale).toFixed(6))
-      lines.push(`hand ${w > 0 ? w : 0.0001} ${item.holes.map(cardText).join(' ')}`)
+      lines.push(`hand ${item.w * item.scale} ${item.holes.map(cardText).join(' ')}`)
     }
   }
 
@@ -1502,6 +1521,7 @@ function assembleBrowserSolveResult(
 
   const displayPot = req.displayPotBb ?? pot + facing
   const pairedHero = new Set(ctx.aa)
+  const actionLikelihoods: BrowserSolveResult['actionLikelihoods'] = req.includeActionLikelihoods ? {} : undefined
 
   for (let h = 0; h < H.length; h++) {
     if (!pairedHero.has(h)) continue
@@ -1513,6 +1533,7 @@ function assembleBrowserSolveResult(
     const cf = rootCfReach[h]!
     const probs: Record<string, number> = {}
     const actionEvs: Record<string, number> = {}
+    const rawProbs: Record<string, number> | undefined = actionLikelihoods ? {} : undefined
 
     let comboEv = 0
     let passiveProb = 0
@@ -1520,12 +1541,14 @@ function assembleBrowserSolveResult(
       const a = uniqueActions[k]!
       const p = rootProbs[base + k]!
       const aEv = cf > 1e-12 ? rootActionEvSum[base + k]! / cf : 0
+      if (rawProbs) rawProbs[a.code] = p
       probs[a.code] = Number(p.toFixed(4))
       actionEvs[a.code] = Number(aEv.toFixed(2))
       comboEv += p * aEv
       actionTotals[a.code] += p * hw
       if (a.kind === 'fold' || a.kind === 'check') passiveProb += p
     }
+    if (actionLikelihoods && rawProbs) actionLikelihoods[comboStr] = rawProbs
 
     const isLocked = lockedMask[h] === 1
     const cls = variant !== 'nlhe' && boardCards.length === 5
@@ -1779,6 +1802,13 @@ function assembleBrowserSolveResult(
     iterations,
     elapsedMs: Math.max(1, Math.round(endedAt - startedAt)),
     exploitabilityBb100,
+    rangeCoverage: {
+      heroInput: ctx.heroInputCount,
+      heroSolved: pairedHero.size,
+      villainInput: ctx.villainInputCount,
+      villainSolved: new Set(ctx.bb).size,
+    },
+    ...(actionLikelihoods ? { actionLikelihoods } : {}),
     exactPrecomputed: false,
     solvedInBrowser: true,
     actions: uniqueActions,
