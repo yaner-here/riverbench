@@ -325,9 +325,8 @@ export const UserPage = clientEntry(
       // Hydrate user + quota + settings + subscription plan from API (reusing shared /auth/me/ request)
       void (async () => {
         try {
-          const [me, quotaRes, planRes] = await Promise.all([
+          const [me, planRes] = await Promise.all([
             fetchAuthMeOnce(),
-            fetch(routes.workbenchApi.hhQuota.href(), { signal: handle.signal }).catch(() => null),
             fetch(routes.workbenchApi.subscriptionPlan.href(), { signal: handle.signal }).catch(() => null),
           ])
           if (handle.signal.aborted) return
@@ -367,15 +366,16 @@ export const UserPage = clientEntry(
               }
             }
           }
-          if (quotaRes?.ok) {
-            quota = (await quotaRes.json()) as typeof quota
+          if (!me?.quota) {
+            const quotaRes = await fetch(routes.workbenchApi.hhQuota.href(), { signal: handle.signal }).catch(() => null)
+            if (quotaRes?.ok) quota = (await quotaRes.json()) as typeof quota
           }
           if (planRes?.ok) {
             const p = (await planRes.json()) as { features?: string[]; plan?: string }
             if (Array.isArray(p.features)) subscriptionFeatures = p.features
             if (p.plan) userTier = p.plan
           }
-          void handle.update()
+          if (!handle.signal.aborted) void handle.update()
         } catch {
           // ignore
         }
