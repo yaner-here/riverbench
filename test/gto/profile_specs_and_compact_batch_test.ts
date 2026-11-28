@@ -888,7 +888,9 @@ describe('19-profile specs, structured tree generator, and compact batch certifi
       initialBoard: [],
       nativeOutput: preRawJson,
     })
-    expect(packedPre.heroRangeCount).toBe(10) // 6 AA combos + 4 KQs combos expanded from 2 canonical classes
+    expect(preRawJson.abstraction).toBe('canonical')
+    expect(preRawJson.effective_abstraction).toBe('none')
+    expect(packedPre.heroRangeCount).toBe(6) // Only the two AA and four KQs combos supplied by this model.
     expect(Object.keys(packedPre.matrix)).toHaveLength(169)
 
     const packedTurn = convertNativeSolveToSpotPayload({

@@ -439,7 +439,7 @@ void canonical_suit_isomorphism_collapses_169_preflop_classes_and_preserves_reca
 
     // Suit-symmetric preflop -> river game checked with multi-threaded canonical MCCFR.
     poker::Config sym;
-    sym.runout_deck = cards("2c2d2h7c7d");
+    sym.runout_deck = cards("2c2d2h2s7c7d7h7s");
     sym.seats.resize(2);
     sym.seats[0].stack = 4;
     sym.seats[0].committed = 1;

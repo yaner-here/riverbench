@@ -102,6 +102,7 @@ export interface GtoGameMode {
   isDefault: boolean
   nodeCount: number
   spotCount: number
+  preflopDepths?: number[]
 }
 
 export interface GtoGameModeFilter {
@@ -189,7 +190,9 @@ export interface GtoSampleEvidence {
   seeds: number[]
   trainingIterations: number
   evaluationIterations: number
-  sampledNashConvBb100: number
+  sampledNashConvBb100?: number
+  sampledNashConv?: number
+  utilityUnits?: 'chips' | 'prize_units'
 }
 
 export interface GtoSpotPayload {

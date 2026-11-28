@@ -21,6 +21,7 @@ type StudySpotBarProps = {
   cancelActiveCfr: (nextStatus?: string) => void
   practiceHref: string
   onOpenGameModeDialog: () => void
+  onSelectPreflopDepth: (depth: string) => void
   onOpenSavedSpots: () => void
   setProgressBarRef: (el: HTMLDivElement) => void
   setProgressLabelRef: (el: HTMLSpanElement) => void
@@ -46,6 +47,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
       cancelActiveCfr,
       practiceHref,
       onOpenGameModeDialog,
+      onSelectPreflopDepth,
       onOpenSavedSpots,
       setProgressBarRef,
       setProgressLabelRef,
@@ -89,6 +91,21 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             </span>
             <span class="text-[11px] text-text-secondary">改变 ▾</span>
           </button>
+
+          {activeModeObj.preflopDepths?.length ? (
+            <select
+              aria-label="翻前筹码深度"
+              data-tst="study-preflop-depth"
+              class="rw-surface-2 rounded px-2 py-1 text-xs text-text-primary"
+              value={boardCardsList.length || !activeModeObj.preflopDepths.includes(Number(depth)) ? '' : depth}
+              mix={on('change', (event) => onSelectPreflopDepth(event.currentTarget.value))}
+            >
+              <option value="" disabled>翻前深度</option>
+              {activeModeObj.preflopDepths.map((choice) => (
+                <option key={choice} value={String(choice)}>{choice} bb</option>
+              ))}
+            </select>
+          ) : null}
 
           {/* Board Card Picker Trigger */}
           <button

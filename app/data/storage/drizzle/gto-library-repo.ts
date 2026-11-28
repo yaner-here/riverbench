@@ -34,6 +34,17 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
       ? this.db.select().from(gtoGameModes).where(and(...conds)).all()
       : this.db.select().from(gtoGameModes).all()
 
+    const depthsByMode = new Map<string, number[]>()
+    const rootDepths = this.db.selectDistinct({ gametype: gtoNodes.gametype, depth: gtoNodes.depth })
+      .from(gtoNodes)
+      .where(and(eq(gtoNodes.street, 'preflop'), eq(gtoNodes.preflopActions, ''), eq(gtoNodes.historySpot, 0)))
+      .all()
+    for (const { gametype, depth } of rootDepths) {
+      const available = depthsByMode.get(gametype) ?? []
+      available.push(Number(depth))
+      depthsByMode.set(gametype, available)
+    }
+
     return rows.map((r) => ({
       id: r.id,
       variant: r.variant as GtoGameMode['variant'],
@@ -49,6 +60,7 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
       isDefault: r.isDefault === 1,
       nodeCount: r.nodeCount,
       spotCount: r.spotCount,
+      preflopDepths: (depthsByMode.get(r.id) ?? []).sort((a, b) => a - b),
     }))
   }
 

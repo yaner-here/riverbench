@@ -1,4 +1,5 @@
 import { grid } from '../../../data/public/poker.js'
+import { normalizeSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
 import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from '../../../data/public/solver-client.ts'
 import type { GtoSampleEvidence, GtoSpotPayload, GtoSpotQuery } from '../../../data/storage/interfaces.ts'
@@ -32,6 +33,7 @@ export interface GameModeItem {
   isDefault: boolean
   nodeCount: number
   spotCount: number
+  preflopDepths?: number[]
 }
 
 export interface SpotAction {
@@ -1892,7 +1894,9 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
   const { tab } = tabs
   const openCreateDialog = (q.get('dialogs') ?? '').includes('create-custom-solution')
 
-  const variantParam = q.get('variant')
+  const gametypeParam = q.get('gametype')
+  const ploCards = gametypeParam?.match(/^PLO([45])/i)?.[1]
+  const variantParam = q.get('variant') ?? (ploCards ? 'plo' + ploCards : undefined)
   const variant: GameVariant =
     variantParam === 'plo5'
       ? 'plo5'
@@ -1901,7 +1905,7 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
         : 'nlholdem'
 
   const gametype =
-    q.get('gametype') ||
+    gametypeParam ||
     (variant === 'plo4'
       ? 'PLO4Cash6m500zSimpleAI'
       : variant === 'plo5'
@@ -2052,20 +2056,6 @@ export function buildPracticeTrainerHref(params: {
   return `${routes.practice.section.href({ section: 'trainer' })}?${q.toString()}`
 }
 
-function normalizeSampleEvidence(raw: GtoSampleEvidence | undefined): GtoSampleEvidence | undefined {
-  if (!raw || typeof raw.modelSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(raw.modelSha256)) return
-  if (typeof raw.continuation !== 'string' || !raw.continuation.trim()) return
-  if (typeof raw.rangeSource !== 'string' || !raw.rangeSource.trim()) return
-  if (!Array.isArray(raw.livePositions) || raw.livePositions.length < 3) return
-  if (!raw.livePositions.every((position) => typeof position === 'string' && position.length > 0)) return
-  if (new Set(raw.livePositions).size !== raw.livePositions.length) return
-  if (!Array.isArray(raw.seeds) || !raw.seeds.length || !raw.seeds.every(Number.isSafeInteger)) return
-  if (!Number.isSafeInteger(raw.trainingIterations) || raw.trainingIterations <= 0) return
-  if (!Number.isSafeInteger(raw.evaluationIterations) || raw.evaluationIterations <= 0) return
-  if (!Number.isFinite(raw.sampledNashConvBb100) || raw.sampledNashConvBb100 < 0) return
-  return raw
-}
-
 export function matchesSampledPreflopSpot(
   spot: GtoSpotPayload,
   query: GtoSpotQuery,
@@ -2079,7 +2069,6 @@ export function matchesSampledPreflopSpot(
     (query.turnActions ?? '') !== '' ||
     (query.riverActions ?? '') !== '' ||
     replay.closed ||
-    replay.activePositions.length < 3 ||
     spot.street !== 'preflop' ||
     spot.board !== '' ||
     spot.flopActions !== '' ||

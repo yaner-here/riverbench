@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 
-import type { GtoSpotPayload } from '../app/data/storage/interfaces.ts'
+import { normalizeSampleEvidence } from '../app/data/public/gto-sample-evidence.ts'
+import type { GtoSampleEvidence, GtoSpotPayload } from '../app/data/storage/interfaces.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { GAME_MODES_CATALOG } from './baseline-gto-generator.ts'
 
@@ -33,6 +34,7 @@ export interface ResultsManifest {
   groupsSolved?: number
   totalSpots: number
   totalFlopReports?: number
+  samplingEvidenceSha256?: string
   scenarios: ManifestScenario[]
 }
 
@@ -130,7 +132,12 @@ export function normalizeSolvedScenarioSpots(spots: GtoSpotPayload[]): GtoSpotPa
   for (let i = 0; i < spots.length; i++) {
     const raw = spots[i]!
     // The converter already calculated the range weights and effective combo counts.
-    if (raw.reachSource) {
+    if (raw.solverSource === 'sampled_mccfr') {
+      if (raw.street !== 'preflop' || !normalizeSampleEvidence(raw.sampleEvidence)) {
+        throw new Error(`Invalid sampled preflop evidence for ${raw.spotKey}`)
+      }
+      normalizedByIndex[i] = { ...structuredClone(raw), exactPrecomputed: false }
+    } else if (raw.reachSource) {
       normalizedByIndex[i] = { ...structuredClone(raw), exactPrecomputed: true, solverSource: 'native_cfr' }
     }
     if (raw.street === 'preflop') {
@@ -387,7 +394,7 @@ export function overlayNativeGtoResults(options: {
   const inspectExistingSource = (payloadZstd: Uint8Array): 'native_cfr' | 'baseline_fallback' => {
     try {
       const text = decoder.decode(Bun.zstdDecompressSync(payloadZstd))
-      if (text.includes('"solverSource":"native_cfr"')) return 'native_cfr'
+      if (text.includes('"solverSource":"native_cfr"') || text.includes('"solverSource":"sampled_mccfr"')) return 'native_cfr'
     } catch {}
     return 'baseline_fallback'
   }
@@ -413,6 +420,15 @@ export function overlayNativeGtoResults(options: {
       }
       if (manifest.solverBinarySha256) latestSolverSha256 = manifest.solverBinarySha256
 
+      let samplingEvidence: Map<string, GtoSampleEvidence> | undefined
+      if (manifest.samplingEvidenceSha256 !== undefined) {
+        const evidenceText = fs.readFileSync(path.join(dir, 'sampling-evidence.json'), 'utf8')
+        if (verifyChecksums && sha256Hex(evidenceText) !== manifest.samplingEvidenceSha256) {
+          throw new Error(`SHA-256 mismatch for sampling-evidence.json in ${dir}`)
+        }
+        const evidence = JSON.parse(evidenceText) as Record<string, GtoSampleEvidence>
+        samplingEvidence = new Map(Object.entries(evidence))
+      }
       let batchSpots = 0
       let batchReports = 0
 
@@ -435,6 +451,15 @@ export function overlayNativeGtoResults(options: {
             .filter(Boolean)
             .map((line) => JSON.parse(line) as GtoSpotPayload)
 
+          if (samplingEvidence) {
+            for (const spot of rawSpots) {
+              const evidence = samplingEvidence.get(spot.spotKey)
+              if (!evidence) throw new Error(`Missing or duplicated sampling evidence for ${spot.spotKey}`)
+              spot.solverSource = 'sampled_mccfr'
+              spot.sampleEvidence = evidence
+              samplingEvidence.delete(spot.spotKey)
+            }
+          }
           const normalizedSpots = normalizeSolvedScenarioSpots(rawSpots)
           for (const p of normalizedSpots) {
             const existing =
@@ -544,6 +569,7 @@ export function overlayNativeGtoResults(options: {
             }
           }
         }
+        if (samplingEvidence?.size) throw new Error(`Unused sampling evidence in ${dir}`)
       })
 
       applyBatchTx()
@@ -749,7 +775,7 @@ if (import.meta.main) {
   })
   console.log(
     `[overlay-native-gto] Overlaid ${summary.batchesApplied.length} batch(es) onto ${summary.dbPath}: ` +
-      `${summary.nativeCfrNodes}/${summary.totalNodes} native CFR nodes (${summary.nativeCoveragePct}%), ` +
+      `${summary.nativeCfrNodes}/${summary.totalNodes} native CFR/MCCFR nodes (${summary.nativeCoveragePct}%), ` +
       `replaced=${summary.replacedBaselineNodes}, inserted=${summary.insertedNewNodes}, ` +
       `flopReports=${summary.flopReportRows} (updated=${summary.updatedFlopReports}) in ${summary.elapsedMs}ms`,
   )

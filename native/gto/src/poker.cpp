@@ -18,6 +18,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 
 namespace gto::poker {
@@ -1245,7 +1246,8 @@ private:
 class SampledTrainer {
 public:
     SampledTrainer(Builder& game, const SampleOptions& options)
-        : game_(game), options_(options), random_(options.seed), recall_(game.config_.seats.size(), {absent, absent}) {
+        : game_(game), options_(options), abstraction_(options.abstraction), random_(options.seed),
+          recall_(game.config_.seats.size(), {absent, absent}) {
         if (options_.iterations == 0 || options_.threads == 0 || options_.max_information_sets == 0 ||
             (!options_.uniform_private_ranges && options_.max_deal_attempts == 0)) {
             throw std::invalid_argument("sampled trainer iteration, thread, information-set and deal limits must be positive");
@@ -1259,6 +1261,12 @@ public:
             throw std::invalid_argument("canonical preflop abstraction requires a preflop NLHE model without node locks");
         }
         prepare_dealing();
+        // Locks identify concrete hands and public histories. A lock can break
+        // an otherwise valid symmetry or split a strength bucket.
+        if (!game_.config_.locks.empty() ||
+            (abstraction_ == Abstraction::canonical && !can_canonicalize_suits())) {
+            abstraction_ = Abstraction::none;
+        }
         prepare_locks();
         for (std::size_t player = 0; player < game_.initial_.seats.size(); ++player) {
             const auto& seat = game_.initial_.seats[player];
@@ -1303,14 +1311,6 @@ public:
 
 private:
     using OwnHistory = std::pair<std::size_t, std::size_t>;
-    struct PreparedLock {
-        std::size_t player = 0;
-        std::string norm_hand;
-        std::string public_history;
-        std::string canonical_key;
-        std::vector<double> probabilities;
-    };
-
     struct Row {
         std::size_t player;
         std::string key;
@@ -1343,12 +1343,47 @@ private:
         std::vector<OwnHistory> recall;
         std::vector<std::uint8_t> recall_is_pending;
         std::map<std::pair<std::size_t, std::string>, std::size_t> pending_ids;
-        std::vector<PendingNewRow> pending_rows;
+        std::deque<PendingNewRow> pending_rows;  // Recursive traversal can register child rows.
         std::map<std::size_t, std::vector<double>> existing_regret_deltas;
         std::size_t visits = 0;
         std::size_t work = 0;
         std::size_t rejected = 0;
     };
+
+    bool can_canonicalize_suits() const {
+        if (game_.config_.utility && !game_.config_.rank_only_utility) return false;
+
+        // The global canonical key can merge observations only through permutations
+        // that preserve the initial board (with its turn and river order intact).
+        const auto& board = game_.initial_.board;
+        const auto flop = board.empty() ? 0 : mask_for(std::vector<Card>(board.begin(), board.begin() + 3));
+        const auto runout = mask_for(game_.deck_) & ~game_.board_mask_;
+        const std::array<unsigned, 4> identity{0, 1, 2, 3};
+        auto perm = identity;
+        std::vector<std::array<unsigned, 4>> symmetries;
+        while (std::next_permutation(perm.begin(), perm.end())) {
+            if (remap_mask_suit(flop, perm) != flop) continue;
+            if (board.size() >= 4 && remap_card_suit(board[3], perm) != board[3]) continue;
+            if (board.size() == 5 && remap_card_suit(board[4], perm) != board[4]) continue;
+            if (board.size() < 5 && remap_mask_suit(runout, perm) != runout) return false;
+            symmetries.push_back(perm);
+        }
+        if (options_.uniform_private_ranges || symmetries.empty()) return true;
+        for (const auto& range : game_.ranges_) {
+            std::unordered_map<std::uint64_t, long double> weights;
+            weights.reserve(range.size());
+            for (const auto& hand : range) weights.emplace(hand.mask, hand.log_weight);
+            for (const auto& symmetry : symmetries) {
+                for (const auto& hand : range) {
+                    std::uint64_t mapped = 0;
+                    for (const auto card : hand.cards) mapped |= std::uint64_t{1} << remap_card_suit(card, symmetry);
+                    const auto partner = weights.find(mapped);
+                    if (partner == weights.end() || partner->second != hand.log_weight) return false;
+                }
+            }
+        }
+        return true;
+    }
 
     void prepare_locks() {
         for (const auto& lock : game_.config_.locks) {
@@ -1361,54 +1396,33 @@ private:
                 sum += p;
             }
             if (std::abs(sum - 1.0) > 1e-9) throw std::invalid_argument("sampled node lock probabilities must sum to one");
-            PreparedLock prep;
-            prep.player = lock.player;
-            prep.norm_hand = normalize_lock_hand(game_.config_.variant, lock.hand);
-            prep.public_history = lock.public_history;
-            prep.probabilities.resize(lock.probabilities.size());
-            for (std::size_t i = 0; i < lock.probabilities.size(); ++i) prep.probabilities[i] = lock.probabilities[i] / sum;
-            if (prep.norm_hand != "*" && options_.abstraction == Abstraction::canonical) {
-                std::vector<Card> hand_cards;
-                std::size_t start = 0;
-                while (start < prep.norm_hand.size()) {
-                    const auto comma = prep.norm_hand.find(',', start);
-                    if (comma == std::string::npos) break;
-                    hand_cards.push_back(static_cast<Card>(std::stoul(prep.norm_hand.substr(start, comma - start))));
-                    start = comma + 1;
-                }
-                if (prep.public_history.find("/board,") == std::string::npos) {
-                    prep.canonical_key = sampled_information_set_key(
-                        game_.config_.variant, hand_cards, game_.initial_.board, game_.initial_.board,
-                        prep.public_history, Abstraction::canonical, options_.buckets);
+            NodeLock prep{lock.player, lock.public_history,
+                          normalize_lock_hand(game_.config_.variant, lock.hand), lock.probabilities};
+            for (auto& p : prep.probabilities) p /= sum;
+            for (const auto& existing : prepared_locks_) {
+                if (prep.player != existing.player || prep.public_history != existing.public_history) continue;
+                if (prep.hand != "*" && existing.hand != "*" && prep.hand != existing.hand) continue;
+                if (prep.probabilities != existing.probabilities) {
+                    throw std::invalid_argument("conflicting sampled node locks on the same information set");
                 }
             }
             prepared_locks_.push_back(std::move(prep));
         }
     }
 
-    std::optional<std::vector<double>> match_lock(std::size_t player, const WeightedHand& hand,
-                                                  const State& state, const std::string& key,
-                                                  std::size_t action_count) const {
-        if (prepared_locks_.empty()) return std::nullopt;
-        std::optional<std::vector<double>> matched;
-        for (const auto& lk : prepared_locks_) {
-            if (lk.player != player) continue;
-            bool hit = false;
-            if (lk.norm_hand == "*") {
-                hit = (state.history == lk.public_history);
-            } else if (!lk.canonical_key.empty()) {
-                hit = (key == lk.canonical_key);
-            } else {
-                hit = (hand.identity == lk.norm_hand && state.history == lk.public_history);
-            }
-            if (!hit) continue;
-            if (lk.probabilities.size() != action_count) {
+    const std::vector<double>* match_lock(std::size_t player, const WeightedHand& hand,
+                                          const State& state, std::size_t action_count) const {
+        const std::vector<double>* matched = nullptr;
+        for (const auto& lock : prepared_locks_) {
+            if (lock.player != player || lock.public_history != state.history) continue;
+            if (lock.hand != "*" && lock.hand != hand.identity) continue;
+            if (lock.probabilities.size() != action_count) {
                 throw std::invalid_argument("sampled node lock action count does not match node actions");
             }
-            if (matched && *matched != lk.probabilities) {
+            if (matched && *matched != lock.probabilities) {
                 throw std::invalid_argument("conflicting sampled node locks on the same information set");
             }
-            matched = lk.probabilities;
+            matched = &lock.probabilities;
         }
         return matched;
     }
@@ -1429,9 +1443,11 @@ private:
             {}, traversals_, visits_, work_, rejected_deals_, threads_used,
             options_.abstraction, uses_buckets ? options_.buckets : 0,
             locked_sets, options_.eval_iterations};
+        result.effective_abstraction = abstraction_;
         if (options_.eval_iterations > 0) {
             evaluate_sampled(threads_used, result);
         }
+        result.node_locks = std::move(prepared_locks_);
         result.strategy.reserve(rows_.size());
         for (auto& row : rows_) {
             result.strategy.push_back({row.player, std::move(row.key), std::move(row.profile), std::move(row.actions)});
@@ -1440,9 +1456,22 @@ private:
     }
 
     void evaluate_sampled(std::size_t lanes, SampledResult& out) {
-        const std::size_t n_eval = options_.eval_iterations;
-        const std::size_t total_seats = game_.config_.seats.size();
-        const std::size_t row_count = rows_.size();
+        const auto n_eval = options_.eval_iterations;
+        const auto total_seats = game_.config_.seats.size();
+        using Key = std::pair<std::size_t, std::string>;
+
+        struct EvalRow {
+            std::optional<Key> parent;
+            std::size_t parent_action = 0;
+            std::size_t own_depth = 0;
+            std::size_t hits = 0;
+            double reach = 0;
+            double equity = 0;
+            double value = 0;
+            std::vector<double> action_values;
+            const std::vector<double>* lock = nullptr;
+        };
+        using EvalRows = std::map<Key, EvalRow>;
 
         struct EvalLane {
             std::vector<WeightedHand> uni_hands;
@@ -1450,11 +1479,8 @@ private:
             std::map<std::uint64_t, std::vector<std::uint32_t>> rank_cache;
             std::vector<double> table_sum;
             std::vector<double> root_sum;
-            std::vector<std::size_t> cf_hits;
-            std::vector<double> reach_sum;
-            std::vector<double> node_val_sum;
-            std::vector<double> equity_sum;
-            std::vector<std::vector<double>> action_val_sum;
+            EvalRows decisions;
+            std::size_t work = 0;
         };
 
         std::vector<EvalLane> lane_data(lanes);
@@ -1463,55 +1489,58 @@ private:
             ld.cur_hands.resize(total_seats, nullptr);
             ld.table_sum.assign(total_seats, 0.0);
             ld.root_sum.assign(total_seats, 0.0);
-            ld.cf_hits.assign(row_count, 0);
-            ld.reach_sum.assign(row_count, 0.0);
-            ld.node_val_sum.assign(row_count, 0.0);
-            ld.equity_sum.assign(row_count, 0.0);
-            ld.action_val_sum.resize(row_count);
-            for (std::size_t r = 0; r < row_count; ++r) {
-                ld.action_val_sum[r].assign(rows_[r].actions.size(), 0.0);
-            }
         }
 
+        const auto find_policy = [&](const Key& key, const WeightedHand& hand, const State& state,
+                                     std::size_t action_count) -> const std::vector<double>* {
+            const auto found = ids_.find(key);
+            return found != ids_.end() ? &rows_[found->second].profile
+                                       : match_lock(key.first, hand, state, action_count);
+        };
+        std::vector<std::size_t> bystanders;
+        for (std::size_t s = 0; s < total_seats; ++s) {
+            if (std::find(active_players_.begin(), active_players_.end(), s) == active_players_.end()) {
+                bystanders.push_back(s);
+            }
+        }
         const auto run_rollout = [&](EvalLane& ld, std::mt19937_64& rng, const std::vector<Card>& runout) {
             State state = game_.initial_;
-            std::size_t first = game_.config_.first_to_act;
+            auto first = game_.config_.first_to_act;
             for (;;) {
                 const auto next = game_.position(state, first);
                 if (next.kind == RoundPosition::fold_terminal || next.kind == RoundPosition::showdown) {
                     const auto u = game_.terminal_utilities(state, next.kind == RoundPosition::showdown, nullptr,
                                                             &ld.cur_hands, false, &ld.rank_cache);
-                    for (std::size_t s = 0; s < total_seats; ++s) ld.table_sum[s] += u[s];
+                    for (const auto s : bystanders) ld.table_sum[s] += u[s];
                     return;
                 }
                 if (next.kind == RoundPosition::next_street) {
-                    game_.advance_round(state);
+                    const auto count = state.street == 0 ? 3u : 1u;
                     const auto offset = state.board.size() - game_.initial_.board.size();
-                    const auto count = state.street == 1 ? 3u : 1u;
-                    const std::vector<Card> cards(runout.begin() + offset, runout.begin() + offset + count);
-                    game_.add_board(state, cards);
+                    game_.advance_round(state);
+                    game_.add_board(state, std::vector<Card>(runout.begin() + offset, runout.begin() + offset + count));
                     first = game_.config_.postflop_first;
                     continue;
                 }
                 const auto opts = game_.moves(state, next.player, next.solvent, next.price);
-                const auto key = make_key(state, *ld.cur_hands[next.player]);
-                const auto existing = ids_.find({next.player, key});
-                std::size_t chosen = 0;
-                if (existing != ids_.end()) {
-                    chosen = sample_action(rng, rows_[existing->second].profile);
-                } else {
-                    chosen = uniform_index(rng, opts.size());
-                }
+                if (opts.empty()) throw std::invalid_argument("sampled betting abstraction leaves an actor without a legal move");
+                const auto& hand = *ld.cur_hands[next.player];
+                const auto* policy = find_policy({next.player, make_key(state, hand)}, hand, state, opts.size());
+                const auto chosen = policy ? sample_action(rng, *policy) : uniform_index(rng, opts.size());
                 game_.apply(state, next.player, opts[chosen]);
                 first = next.player + 1;
             }
         };
 
-        std::function<double(EvalLane&, std::mt19937_64&, const State&, std::size_t, std::size_t,
-                             const std::vector<Card>&, const std::vector<std::uint32_t>&, double)>
-            eval_visit = [&](EvalLane& ld, std::mt19937_64& rng, const State& state, std::size_t first,
-                             std::size_t traverser, const std::vector<Card>& runout,
-                             const std::vector<std::uint32_t>& full_ranks, double own_reach) -> double {
+        struct Predecessor {
+            const Key* key = nullptr;
+            std::size_t action = 0;
+            std::size_t depth = 0;
+        };
+        const auto eval_visit = [&](const auto& visit, EvalLane& ld, std::mt19937_64& rng, const State& state,
+                                    std::size_t first, std::size_t traverser, const std::vector<Card>& runout,
+                                    const std::vector<std::uint32_t>& full_ranks, double own_reach,
+                                    Predecessor parent) -> double {
             const auto next = game_.position(state, first);
             if (next.kind == RoundPosition::fold_terminal || next.kind == RoundPosition::showdown) {
                 return game_.terminal_utilities(state, next.kind == RoundPosition::showdown, nullptr,
@@ -1522,174 +1551,180 @@ private:
                 game_.advance_round(after);
                 const auto offset = state.board.size() - game_.initial_.board.size();
                 const auto count = state.street == 0 ? 3u : 1u;
-                const std::vector<Card> cards(runout.begin() + offset, runout.begin() + offset + count);
-                game_.add_board(after, cards);
-                return eval_visit(ld, rng, after, game_.config_.postflop_first, traverser, runout, full_ranks, own_reach);
+                game_.add_board(after, std::vector<Card>(runout.begin() + offset, runout.begin() + offset + count));
+                return visit(visit, ld, rng, after, game_.config_.postflop_first,
+                             traverser, runout, full_ranks, own_reach, parent);
             }
+
             const auto opts = game_.moves(state, next.player, next.solvent, next.price);
-            const auto key = make_key(state, *ld.cur_hands[next.player]);
-            const auto existing = ids_.find({next.player, key});
+            if (opts.empty()) throw std::invalid_argument("sampled betting abstraction leaves an actor without a legal move");
+            const auto follow = [&](std::size_t action, double reach, Predecessor previous) {
+                auto after = state;
+                game_.apply(after, next.player, opts[action]);
+                return visit(visit, ld, rng, after, next.player + 1, traverser, runout, full_ranks, reach, previous);
+            };
+
+            const auto& hand = *ld.cur_hands[next.player];
+            Key key{next.player, make_key(state, hand)};
+            const auto known = ids_.find(key);
+            const auto* trained = known == ids_.end() ? nullptr : &rows_[known->second];
+            const auto* lock = trained ? (trained->locked ? &trained->profile : nullptr)
+                                       : match_lock(next.player, hand, state, opts.size());
+            const auto* policy = trained ? &trained->profile : lock;
             if (next.player != traverser) {
-                const std::size_t chosen = (existing != ids_.end())
-                    ? sample_action(rng, rows_[existing->second].profile)
-                    : uniform_index(rng, opts.size());
-                auto after = state;
-                game_.apply(after, next.player, opts[chosen]);
-                return eval_visit(ld, rng, after, next.player + 1, traverser, runout, full_ranks, own_reach);
+                const auto chosen = policy ? sample_action(rng, *policy) : uniform_index(rng, opts.size());
+                return follow(chosen, own_reach, parent);
             }
-            if (existing == ids_.end()) {
-                const double inv = 1.0 / static_cast<double>(opts.size());
-                double sum = 0.0;
-                for (std::size_t a = 0; a < opts.size(); ++a) {
-                    auto after = state;
-                    game_.apply(after, next.player, opts[a]);
-                    sum += inv * eval_visit(ld, rng, after, next.player + 1, traverser, runout, full_ranks, own_reach * inv);
-                }
-                return sum;
-            }
-            const std::size_t id = existing->second;
-            const auto& row = rows_[id];
-            ++ld.cf_hits[id];
-            ld.reach_sum[id] += own_reach;
+            if (!trained && !lock && opts.size() == 1) return follow(0, own_reach, parent);
 
-            std::uint32_t best_rank = 0;
-            std::size_t winners = 0;
-            for (std::size_t s = 0; s < total_seats; ++s) {
-                if (state.seats[s].folded) continue;
-                if (full_ranks[s] > best_rank) {
-                    best_rank = full_ranks[s];
-                    winners = 1;
-                } else if (full_ranks[s] == best_rank) {
-                    ++winners;
+            // An untrained decision still uses its fallback policy on-policy and
+            // participates in the best response, including below untrained parents.
+            auto [entry, inserted] = ld.decisions.try_emplace(std::move(key));
+            auto& row = entry->second;
+            if (inserted) {
+                if (ld.decisions.size() > options_.max_information_sets) {
+                    throw std::length_error("sampled evaluation information-set limit exhausted");
                 }
-            }
-            if (winners > 0 && full_ranks[traverser] == best_rank) {
-                ld.equity_sum[id] += 1.0 / static_cast<double>(winners);
+                if (parent.key) row.parent = *parent.key;
+                row.parent_action = parent.action;
+                row.own_depth = parent.depth;
+                row.action_values.resize(opts.size());
+                row.lock = lock;
+            } else if (row.action_values.size() != opts.size() || row.own_depth != parent.depth ||
+                       row.parent_action != parent.action || row.parent.has_value() != (parent.key != nullptr) ||
+                       (parent.key && *row.parent != *parent.key)) {
+                throw std::logic_error("sampled evaluation information set has inconsistent recall or actions");
             }
 
-            double node_val = 0.0;
+            ++row.hits;
+            row.reach += own_reach;
+            if (trained) {
+                std::uint32_t best_rank = 0;
+                std::size_t winners = 0;
+                for (std::size_t s = 0; s < total_seats; ++s) {
+                    if (state.seats[s].folded) continue;
+                    if (full_ranks[s] > best_rank) {
+                        best_rank = full_ranks[s];
+                        winners = 1;
+                    } else if (full_ranks[s] == best_rank) {
+                        ++winners;
+                    }
+                }
+                if (winners && full_ranks[traverser] == best_rank) {
+                    row.equity += 1.0 / static_cast<double>(winners);
+                }
+            }
+
+            const double uniform = 1.0 / static_cast<double>(opts.size());
+            double value = 0;
             for (std::size_t a = 0; a < opts.size(); ++a) {
-                auto after = state;
-                game_.apply(after, next.player, opts[a]);
-                const double va = eval_visit(ld, rng, after, next.player + 1, traverser, runout,
-                                             full_ranks, own_reach * row.profile[a]);
-                ld.action_val_sum[id][a] += va;
-                node_val += row.profile[a] * va;
+                const double prob = policy ? (*policy)[a] : uniform;
+                const double action_value = follow(a, own_reach * prob, {&entry->first, a, parent.depth + 1});
+                row.action_values[a] += action_value;
+                value += prob * action_value;
             }
-            ld.node_val_sum[id] += node_val;
-            return node_val;
+            row.value += value;
+            return value;
         };
 
         SampleWorkerPool pool(lanes);
         pool.run(n_eval, [&](std::size_t lane, std::size_t sample_idx) {
             auto& ld = lane_data[lane];
             std::size_t dummy_rej = 0;
-            {
+            if (!bystanders.empty()) {
                 std::mt19937_64 table_rng(splitmix64(options_.seed ^ 0xE7A15EEDCAFEBABEULL ^ (sample_idx * 37ULL)));
-                const auto runout = deal(table_rng, ld.uni_hands, ld.cur_hands, ld.rank_cache, dummy_rej, nullptr);
+                const auto runout = deal(table_rng, ld.uni_hands, ld.cur_hands, ld.rank_cache, dummy_rej, &ld.work);
                 run_rollout(ld, table_rng, runout);
             }
             for (std::size_t p_idx = 0; p_idx < active_players_.size(); ++p_idx) {
-                const auto p = active_players_[p_idx];
-                std::mt19937_64 p_rng(splitmix64(options_.seed ^ 0xA5A5F0F012345678ULL ^
-                                                 ((sample_idx * (active_players_.size() + 1) + p_idx + 1) * 0x9E3779B97F4A7C15ULL)));
-                const auto runout = deal(p_rng, ld.uni_hands, ld.cur_hands, ld.rank_cache, dummy_rej, nullptr);
-                std::vector<Card> full_board = game_.initial_.board;
+                const auto player = active_players_[p_idx];
+                std::mt19937_64 rng(splitmix64(options_.seed ^ 0xA5A5F0F012345678ULL ^
+                                              ((sample_idx * (active_players_.size() + 1) + p_idx + 1) * 0x9E3779B97F4A7C15ULL)));
+                const auto runout = deal(rng, ld.uni_hands, ld.cur_hands, ld.rank_cache, dummy_rej, &ld.work);
+                auto full_board = game_.initial_.board;
                 full_board.insert(full_board.end(), runout.begin(), runout.end());
-                std::vector<std::uint32_t> full_ranks(total_seats, 0);
+                std::vector<std::uint32_t> full_ranks(total_seats);
                 for (std::size_t s = 0; s < total_seats; ++s) {
                     if (!game_.initial_.seats[s].folded && ld.cur_hands[s] && !ld.cur_hands[s]->cards.empty()) {
                         full_ranks[s] = rank_hand(game_.config_.variant, ld.cur_hands[s]->cards, full_board);
                     }
                 }
-                ld.root_sum[p] += eval_visit(ld, p_rng, game_.initial_, game_.config_.first_to_act, p, runout, full_ranks, 1.0);
+                ld.root_sum[player] += eval_visit(eval_visit, ld, rng, game_.initial_, game_.config_.first_to_act,
+                                                  player, runout, full_ranks, 1.0, {});
             }
         });
 
-        std::vector<double> table_sum(total_seats, 0.0);
-        std::vector<double> root_sum(total_seats, 0.0);
-        std::vector<std::size_t> cf_hits(row_count, 0);
-        std::vector<double> reach_sum(row_count, 0.0);
-        std::vector<double> node_val_sum(row_count, 0.0);
-        std::vector<double> equity_sum(row_count, 0.0);
-        std::vector<std::vector<double>> action_val_sum(row_count);
-        for (std::size_t r = 0; r < row_count; ++r) action_val_sum[r].assign(rows_[r].actions.size(), 0.0);
-
-        for (const auto& ld : lane_data) {
-            for (std::size_t s = 0; s < total_seats; ++s) {
-                table_sum[s] += ld.table_sum[s];
-                root_sum[s] += ld.root_sum[s];
-            }
-            for (std::size_t r = 0; r < row_count; ++r) {
-                cf_hits[r] += ld.cf_hits[r];
-                reach_sum[r] += ld.reach_sum[r];
-                node_val_sum[r] += ld.node_val_sum[r];
-                equity_sum[r] += ld.equity_sum[r];
-                for (std::size_t a = 0; a < action_val_sum[r].size(); ++a) {
-                    action_val_sum[r][a] += ld.action_val_sum[r][a];
+        EvalRows decisions;
+        std::vector<double> policy_sums(total_seats);
+        for (auto& ld : lane_data) {
+            charge(ld.work);
+            for (std::size_t s = 0; s < total_seats; ++s) policy_sums[s] += ld.table_sum[s] + ld.root_sum[s];
+            while (!ld.decisions.empty()) {
+                auto node = ld.decisions.extract(ld.decisions.begin());
+                auto merged = decisions.insert(std::move(node));
+                if (decisions.size() > options_.max_information_sets) {
+                    throw std::length_error("sampled evaluation information-set limit exhausted");
+                }
+                if (merged.inserted) continue;
+                const auto& src = merged.node.mapped();
+                auto& dest = merged.position->second;
+                if (dest.parent != src.parent || dest.parent_action != src.parent_action ||
+                    dest.own_depth != src.own_depth || dest.action_values.size() != src.action_values.size()) {
+                    throw std::logic_error("sampled evaluation information set has inconsistent recall or actions");
+                }
+                dest.hits += src.hits;
+                dest.reach += src.reach;
+                dest.equity += src.equity;
+                dest.value += src.value;
+                for (std::size_t a = 0; a < dest.action_values.size(); ++a) {
+                    dest.action_values[a] += src.action_values[a];
                 }
             }
         }
 
-        // Exact telescopic tree DP over the perfect-recall infoset forest.
-        std::vector<std::vector<double>> child_on_policy_sum(row_count);
-        std::vector<std::vector<double>> child_br_sum(row_count);
-        for (std::size_t r = 0; r < row_count; ++r) {
-            child_on_policy_sum[r].assign(rows_[r].actions.size(), 0.0);
-            child_br_sum[r].assign(rows_[r].actions.size(), 0.0);
-        }
-        std::vector<double> root_on_policy_sum(total_seats, 0.0);
-        std::vector<double> root_br_sum(total_seats, 0.0);
-
-        for (std::size_t r = row_count; r-- > 0;) {
-            const auto& row = rows_[r];
-            const auto k = row.actions.size();
-            double br_node = -std::numeric_limits<double>::infinity();
-            if (row.locked) br_node = 0.0;
-            for (std::size_t a = 0; a < k; ++a) {
-                const double terminal_after = action_val_sum[r][a] - child_on_policy_sum[r][a];
-                const double q_br = terminal_after + child_br_sum[r][a];
-                if (row.locked) br_node += row.locked_probs[a] * q_br;
-                else br_node = std::max(br_node, q_br);
-            }
-            if (row.predecessor.first == absent) {
-                root_on_policy_sum[row.player] += node_val_sum[r];
-                root_br_sum[row.player] += br_node;
-            } else {
-                child_on_policy_sum[row.predecessor.first][row.predecessor.second] += node_val_sum[r];
-                child_br_sum[row.predecessor.first][row.predecessor.second] += br_node;
+        const auto denom = static_cast<double>(n_eval);
+        out.information_sets.resize(rows_.size());
+        for (std::size_t id = 0; id < rows_.size(); ++id) {
+            const auto& trained = rows_[id];
+            auto& info = out.information_sets[id];
+            info.action_evs.resize(trained.actions.size());
+            const auto found = decisions.find({trained.player, trained.key});
+            if (found == decisions.end()) continue;
+            const auto& row = found->second;
+            const auto hits = static_cast<double>(row.hits);
+            info.counterfactual_reach = std::min(1.0, hits / denom);
+            info.reach = std::min(info.counterfactual_reach, row.reach / denom);
+            info.equity = std::clamp(row.equity / hits, 0.0, 1.0);
+            for (std::size_t a = 0; a < row.action_values.size(); ++a) {
+                info.action_evs[a] = row.action_values[a] / hits;
             }
         }
 
-        const double denom = static_cast<double>(n_eval);
-        out.expected_utilities.resize(total_seats, 0.0);
-        out.sampled_best_response_utilities.resize(total_seats, 0.0);
+        // Replace each child's on-policy contribution with its best-response
+        // value. A decision has one predecessor under perfect recall.
+        std::vector<EvalRows::iterator> deepest_first;
+        deepest_first.reserve(decisions.size());
+        for (auto it = decisions.begin(); it != decisions.end(); ++it) deepest_first.push_back(it);
+        std::stable_sort(deepest_first.begin(), deepest_first.end(), [](const auto& a, const auto& b) {
+            return a->second.own_depth > b->second.own_depth;
+        });
+        std::vector<double> gains(total_seats);
+        for (const auto& it : deepest_first) {
+            const auto& row = it->second;
+            const auto best = row.lock
+                ? std::inner_product(row.action_values.begin(), row.action_values.end(), row.lock->begin(), 0.0)
+                : *std::max_element(row.action_values.begin(), row.action_values.end());
+            const auto gain = best - row.value;
+            if (row.parent) decisions.at(*row.parent).action_values[row.parent_action] += gain;
+            else gains[it->first.first] += gain;
+        }
+        out.expected_utilities.resize(total_seats);
+        out.sampled_best_response_utilities.resize(total_seats);
         for (std::size_t s = 0; s < total_seats; ++s) {
-            const bool is_active = std::find(active_players_.begin(), active_players_.end(), s) != active_players_.end();
-            if (!is_active) {
-                out.expected_utilities[s] = table_sum[s] / denom;
-                out.sampled_best_response_utilities[s] = out.expected_utilities[s];
-            } else {
-                out.expected_utilities[s] = root_sum[s] / denom;
-                const double unvisited_or_no_action = root_sum[s] - root_on_policy_sum[s];
-                out.sampled_best_response_utilities[s] = (unvisited_or_no_action + root_br_sum[s]) / denom;
-            }
-            out.sampled_nash_conv += std::max(0.0, out.sampled_best_response_utilities[s] - out.expected_utilities[s]);
-        }
-
-        out.information_sets.resize(row_count);
-        for (std::size_t r = 0; r < row_count; ++r) {
-            auto& info = out.information_sets[r];
-            info.counterfactual_reach = std::min(1.0, static_cast<double>(cf_hits[r]) / denom);
-            info.reach = std::min(info.counterfactual_reach, std::min(1.0, reach_sum[r] / denom));
-            info.action_evs.resize(rows_[r].actions.size());
-            if (cf_hits[r] > 0) {
-                const double hits_d = static_cast<double>(cf_hits[r]);
-                info.equity = std::clamp(equity_sum[r] / hits_d, 0.0, 1.0);
-                for (std::size_t a = 0; a < rows_[r].actions.size(); ++a) {
-                    info.action_evs[a] = action_val_sum[r][a] / hits_d;
-                }
-            }
+            const auto gain = std::max(0.0, gains[s] / denom);
+            out.expected_utilities[s] = policy_sums[s] / denom;
+            out.sampled_best_response_utilities[s] = out.expected_utilities[s] + gain;
+            out.sampled_nash_conv += gain;
         }
     }
 
@@ -1761,7 +1796,7 @@ private:
                             throw std::length_error("sampled information-set limit exhausted");
                         }
                         const auto previous_reach = pred.first == absent
-                            ? static_cast<double>(done_iters)
+                            ? average_weight_through(done_iters)
                             : rows_[pred.first].average[pred.second];
                         const auto count = pr.actions.size();
                         std::vector<double> init_avg(count, previous_reach / count);
@@ -1823,6 +1858,11 @@ private:
         }
         if (amount > options_.max_work - work_) throw std::length_error("sampled trainer exhausted its work limit");
         work_ += amount;
+    }
+
+    double average_weight_through(std::size_t iterations) const {
+        const auto t = static_cast<double>(iterations);
+        return options_.cfr_plus ? t * (t + 1.0) * 0.5 : t;
     }
 
     static void normalize(const std::vector<double>& weights, std::vector<double>& out) {
@@ -1956,11 +1996,11 @@ private:
     }
 
     std::string make_key(const State& state, const WeightedHand& hand) const {
-        if (options_.abstraction == Abstraction::none) {
+        if (abstraction_ == Abstraction::none) {
             return hand.identity + '|' + state.history;
         }
         return sampled_information_set_key(game_.config_.variant, hand.cards, game_.initial_.board,
-                                           state.board, state.history, options_.abstraction, options_.buckets);
+                                           state.board, state.history, abstraction_, options_.buckets);
     }
 
     std::size_t information_set_serial(const State& state, std::size_t player, const std::vector<Move>& moves) {
@@ -1977,9 +2017,10 @@ private:
         }
         if (rows_.size() >= options_.max_information_sets) throw std::length_error("sampled information-set limit exhausted");
         const auto [parent, previous_action] = recall_[player];
-        const auto previous_reach = parent == absent ? static_cast<double>(iteration_) : rows_[parent].average[previous_action];
+        const auto previous_reach = parent == absent
+            ? average_weight_through(iteration_) : rows_[parent].average[previous_action];
         const auto count = moves.size();
-        const auto locked = match_lock(player, *game_.current_hands_[player], state, key, count);
+        const auto locked = match_lock(player, *game_.current_hands_[player], state, count);
         std::vector<double> init_avg(count, previous_reach / count);
         std::vector<double> init_prof(count, 1.0 / count);
         if (locked) {
@@ -1987,7 +2028,7 @@ private:
             for (std::size_t a = 0; a < count; ++a) init_avg[a] = previous_reach * (*locked)[a];
         }
         Row row{player, key, recall_[player], {}, std::vector<double>(count),
-                std::move(init_avg), std::move(init_prof), 0.0, locked.has_value(), locked.value_or(std::vector<double>{})};
+                std::move(init_avg), std::move(init_prof), 0.0, locked != nullptr, locked ? *locked : std::vector<double>{}};
         for (const auto& move : moves) row.actions.push_back(move.label);
         const auto id = rows_.size();
         rows_.push_back(std::move(row));
@@ -2117,7 +2158,7 @@ private:
                 nr.actions.reserve(options.size());
                 for (const auto& m : options) nr.actions.push_back(m.label);
                 nr.regret_delta.assign(options.size(), 0.0);
-                if (const auto locked = match_lock(next.player, *ctx.current_hands[next.player], state, key, options.size())) {
+                if (const auto locked = match_lock(next.player, *ctx.current_hands[next.player], state, options.size())) {
                     nr.locked = true;
                     nr.locked_probs = *locked;
                 }
@@ -2166,8 +2207,9 @@ private:
 
     Builder& game_;
     const SampleOptions& options_;
+    Abstraction abstraction_;
     std::mt19937_64 random_;
-    std::vector<PreparedLock> prepared_locks_;
+    std::vector<NodeLock> prepared_locks_;
     std::deque<Row> rows_;
     std::map<std::pair<std::size_t, std::string>, std::size_t> ids_;
     std::vector<std::vector<long double>> cumulative_;

@@ -51,10 +51,12 @@ struct SampledResult {
     std::vector<double> sampled_best_response_utilities{};
     double sampled_nash_conv = 0;
     std::vector<SampledRowEvaluation> information_sets{};
+    Abstraction effective_abstraction = Abstraction::none;  // May fall back to concrete rows.
+    std::vector<NodeLock> node_locks{};  // Normalized model policy for locked rows, including untrained rows.
 };
 
-// Map a private hand and public board/action history to the exact information-set
-// key used by solve_sampled under the chosen abstraction.
+// Map a hand and public history to an information-set key under the specified
+// abstraction. Use the solve result's effective_abstraction for lookups.
 std::string sampled_information_set_key(Variant variant,
                                         const std::vector<Card>& private_hand,
                                         const std::vector<Card>& initial_board,

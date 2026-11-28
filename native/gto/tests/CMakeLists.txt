@@ -18,6 +18,10 @@ add_executable(gto_sampled_tests sampled_test.cpp)
 target_link_libraries(gto_sampled_tests PRIVATE gto)
 add_test(NAME gto_sampled_tests COMMAND gto_sampled_tests)
 
+add_executable(gto_sampled_regression_tests sampled_regression_test.cpp)
+target_link_libraries(gto_sampled_regression_tests PRIVATE gto)
+add_test(NAME gto_sampled_regression_tests COMMAND gto_sampled_regression_tests)
+
 add_executable(gto_compact_river_tests compact_river_test.cpp)
 target_link_libraries(gto_compact_river_tests PRIVATE gto)
 add_test(NAME gto_compact_river_tests COMMAND gto_compact_river_tests)

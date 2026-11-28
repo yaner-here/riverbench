@@ -799,10 +799,11 @@ export default createController(routes.workbenchApi, {
       const historySpot = parseClampedInt(q.get('history_spot'), 0, 0)
 
       const query = { gametype, depth, preflopActions, flopActions, turnActions, riverActions, board, historySpot }
-      const preflop = !board && !flopActions && !turnActions && !riverActions && !/^PLO/i.test(gametype)
+      let spot = storage.gto.getSpotSolution(query)
+      const preflop = !board && !flopActions && !turnActions && !riverActions &&
+        (!/^PLO/i.test(gametype) || spot?.solverSource === 'sampled_mccfr')
         ? analyzePreflopActions(preflopActions, inferPlayersCountFromGametype(gametype), Number(depth), gametype)
         : undefined
-      let spot = storage.gto.getSpotSolution(query)
       if (spot?.solverSource === 'sampled_mccfr' && (!preflop || !matchesSampledPreflopSpot(spot, query, preflop))) {
         spot = null
       }

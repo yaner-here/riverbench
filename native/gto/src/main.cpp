@@ -474,6 +474,7 @@ void emit_sample(const Model& model, std::string_view seed_text, const SampleOpt
               << ",\"threads_requested\":" << options.threads
               << ",\"threads_used\":" << result.threads_used
               << ",\"abstraction\":" << std::quoted(std::string(abstraction_name(result.abstraction)))
+              << ",\"effective_abstraction\":" << std::quoted(std::string(abstraction_name(result.effective_abstraction)))
               << ",\"buckets\":" << result.buckets
               << ",\"traversals\":" << result.traversals << ",\"visits\":" << result.visits
               << ",\"work\":" << result.work << ",\"rejected_deals\":" << result.rejected_deals;
@@ -488,8 +489,19 @@ void emit_sample(const Model& model, std::string_view seed_text, const SampleOpt
         std::cout << ",\"sampled_best_response_utilities\":";
         array(result.sampled_best_response_utilities, number);
     }
+    if (!result.node_locks.empty()) {
+        std::cout << ",\"node_locks\":";
+        array(result.node_locks, [&](const NodeLock& lock) {
+            std::cout << "{\"player\":" << lock.player << ",\"public_history\":" << std::quoted(lock.public_history)
+                      << ",\"hand\":" << std::quoted(lock.hand) << ",\"probabilities\":";
+            array(lock.probabilities, number);
+            std::cout << '}';
+        });
+    }
     std::cout << ",\"private_prior\":\"" << (options.uniform_private_ranges ? "uniform_without_replacement" : "explicit_weighted_ranges") << '"'
-              << ",\"unseen_strategy\":\"uniform\",\"strategy\":";
+              << ",\"unseen_strategy\":"
+              << (result.node_locks.empty() ? "\"uniform\"" : "\"node_locks_then_uniform\"")
+              << ",\"strategy\":";
     std::cout << '[';
     bool first_emit = true;
     for (std::size_t idx = 0; idx < result.strategy.size(); ++idx) {

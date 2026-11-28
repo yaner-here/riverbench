@@ -145,7 +145,9 @@ const DRAW_FILTER_CATEGORIES = ['翻前', 'high_card', 'connected', '同花潜�
 function formatStrategySource(spot: SpotSolutionModel): string {
   switch (spot.gtoLibrarySource) {
     case 'sampled_mccfr':
-      return '策略来源：离线 GTO 数据库 · 多人翻前采样 MCCFR（近似）'
+      return spot.sampleEvidence?.livePositions.length === 2
+        ? '策略来源：离线 GTO 数据库 · 双人翻前采样 MCCFR（近似）'
+        : '策略来源：离线 GTO 数据库 · 多人翻前采样 MCCFR（近似）'
     case 'native_cfr':
       return '策略来源：离线 GTO 数据库 · 原生 CFR'
     case 'baseline_fallback':
@@ -1260,6 +1262,20 @@ export const StudyPage = clientEntry(
       void loadSpotSolution()
     }
 
+    const selectPreflopDepth = (value: string) => {
+      if (!gameModes.find((mode) => mode.id === gametype)?.preflopDepths?.includes(Number(value))) return
+      depth = value
+      board = ''
+      preflopActions = ''
+      flopActions = ''
+      turnActions = ''
+      riverActions = ''
+      historySpot = 0
+      customDraft = { ...customDraft, locks: [], stack: Number(value) }
+      syncBrowserUrl(activeTab)
+      void loadSpotSolution()
+    }
+
     const openBoardPicker = (slotOverride?: number) => {
       const currentBoardStr = currentSection() === 'plo'
         ? (ploSpot?.street === 'river' ? ploSpot.board : ploCustomBoard)
@@ -1930,7 +1946,7 @@ export const StudyPage = clientEntry(
       const exactPrecisionAvailable = supportsExactStudySolve(customDraft.board, numOpponents, requireFullMatrix)
       const exactPrecisionSelected = exactPrecisionAvailable && customDraft.precisionMode === 'exact'
       const multiwayPreflop = boardCardsList.length === 0 && preflopAnalysis.activePositions.length >= 3
-      const sampleEvidence = multiwayPreflop ? spot.sampleEvidence : undefined
+      const sampleEvidence = boardCardsList.length === 0 ? spot.sampleEvidence : undefined
       const actionPreview = Boolean(spot.preflopActionPreview)
       const showStrategyDetails = !actionPreview && (!multiwayPreflop || Boolean(sampleEvidence)) &&
         (boardCardsList.length > 0 || !preflopAnalysis.closed)
@@ -2408,6 +2424,7 @@ export const StudyPage = clientEntry(
                 cancelActiveCfr={cancelActiveCfr}
                 practiceHref={practiceHref}
                 onOpenGameModeDialog={onOpenGameModeDialog}
+                onSelectPreflopDepth={selectPreflopDepth}
                 onOpenSavedSpots={onOpenSavedSpots}
                 setProgressBarRef={(el) => { cfrProgressBarEl = el }}
                 setProgressLabelRef={(el) => { cfrProgressPctEl = el }}
@@ -2456,7 +2473,9 @@ export const StudyPage = clientEntry(
                       <div><dt class="inline font-semibold">范围来源 </dt><dd class="inline">{sampleEvidence.rangeSource}</dd></div>
                       <div><dt class="inline font-semibold">种子 </dt><dd class="inline">{sampleEvidence.seeds.join(', ')}</dd></div>
                       <div><dt class="inline font-semibold">训练 / 评估迭代 </dt><dd class="inline">{sampleEvidence.trainingIterations} / {sampleEvidence.evaluationIterations}</dd></div>
-                      <div><dt class="inline font-semibold">采样 NashConv </dt><dd class="inline">{sampleEvidence.sampledNashConvBb100} bb/100</dd></div>
+                      <div><dt class="inline font-semibold">采样 NashConv </dt><dd class="inline">{sampleEvidence.sampledNashConv !== undefined
+                        ? `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 }).format(sampleEvidence.sampledNashConv)} ${sampleEvidence.utilityUnits === 'chips' ? '筹码' : '奖金单位'}`
+                        : `${sampleEvidence.sampledNashConvBb100} bb/100`}</dd></div>
                       <div class="break-all"><dt class="inline font-semibold">模型 SHA-256 </dt><dd class="inline">{sampleEvidence.modelSha256}</dd></div>
                     </dl>
                   </details>
