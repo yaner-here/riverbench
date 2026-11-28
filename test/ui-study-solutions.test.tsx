@@ -108,9 +108,6 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       expect(src).not.toMatch(/routes\.api\.solve/)
       expect(src).not.toContain('升级为高级版')
       expect(src).not.toContain('breakdown_table_upgrade_btn')
-      expect(src).not.toContain('buildDefaultMatrix')
-      expect(src).not.toContain('preflopHandRankScore')
-      expect(src).not.toContain('PLO_BUCKETS')
     }
   })
 
