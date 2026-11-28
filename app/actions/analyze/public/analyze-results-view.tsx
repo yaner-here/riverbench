@@ -79,15 +79,27 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
       activePointIdx = null
       tablePage = 1
     }
-    const allValues = [0]
-    for (const p of series) {
-      if (showNet) allValues.push(p.cumWonBb)
-      if (showEv) allValues.push(p.cumEvBb)
-      if (showSd) allValues.push(p.cumSdBb)
-      if (showNoSd) allValues.push(p.cumNoSdBb)
+    const hasAllInEv = summary.allInEvBb !== null
+    let minV = -1
+    let maxV = 1
+    for (const point of series) {
+      if (showNet) {
+        minV = Math.min(minV, point.cumWonBb)
+        maxV = Math.max(maxV, point.cumWonBb)
+      }
+      if (showEv && hasAllInEv && point.cumEvBb !== null) {
+        minV = Math.min(minV, point.cumEvBb)
+        maxV = Math.max(maxV, point.cumEvBb)
+      }
+      if (showSd) {
+        minV = Math.min(minV, point.cumSdBb)
+        maxV = Math.max(maxV, point.cumSdBb)
+      }
+      if (showNoSd) {
+        minV = Math.min(minV, point.cumNoSdBb)
+        maxV = Math.max(maxV, point.cumNoSdBb)
+      }
     }
-    const minV = Math.min(...allValues, -1)
-    const maxV = Math.max(...allValues, 1)
     const span = Math.max(1, maxV - minV)
     const W = 720
     const H = 220
@@ -101,7 +113,10 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
     const zeroY = toY(0)
 
     const pointsFor = (key: 'cumWonBb' | 'cumEvBb' | 'cumSdBb' | 'cumNoSdBb') =>
-      series.map((p, i) => `${toX(i).toFixed(1)},${toY(p[key]).toFixed(1)}`).join(' ')
+      series.flatMap((point, index) => {
+        const value = point[key]
+        return value === null ? [] : [`${toX(index).toFixed(1)},${toY(value).toFixed(1)}`]
+      }).join(' ')
 
     const selectedPoint =
       activePointIdx != null && series[activePointIdx] ? series[activePointIdx]! : series.at(-1) ?? null
@@ -113,9 +128,11 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
         : ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'].map((pos) => {
             const subset = summary.recentHands.filter((h) => h.heroPos === pos)
             const net = subset.reduce((s, h) => s + h.winLossBb, 0)
-            const ev = subset.reduce((s, h) => s + h.allInEvBb, 0)
+            const ev = subset.some((hand) => hand.allInEvBb === null)
+              ? null
+              : subset.reduce((sum, hand) => sum + (hand.allInEvBb ?? 0), 0)
             const solvedSub = subset.filter((h) => h.status === 'solved')
-            const gto = solvedSub.length ? solvedSub.reduce((s, h) => s + h.gtoScore, 0) / solvedSub.length : 0
+            const gto = solvedSub.length ? solvedSub.reduce((s, h) => s + h.gtoScore, 0) / solvedSub.length : null
             return { pos, hands: subset.length, net, ev, gto }
           })
 
@@ -130,7 +147,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
       clampedTablePage * resultsPageSize,
     )
 
-    const fmtBb = (v: number) => (v > 0 ? `+${v.toFixed(2)}` : v.toFixed(2))
+    const fmtBb = (v: number | null) => v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)}`
 
     const onShareFeedbackClick = async () => {
       const txt = `Analyze Results (${summary.handsCount} hands): Win/Loss ${fmtBb(summary.netWonBb)} bb | All-in EV ${fmtBb(summary.allInEvBb)} bb | With SD ${fmtBb(summary.wonWithSdBb)} bb | W/O SD ${fmtBb(summary.wonWithoutSdBb)} bb`
@@ -197,7 +214,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
         <div class="grid gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(280px,1fr)]">
           <WinningsChart
             showNet={showNet}
-            showEv={showEv}
+            showEv={showEv && hasAllInEv}
             showSd={showSd}
             showNoSd={showNoSd}
             W={W}

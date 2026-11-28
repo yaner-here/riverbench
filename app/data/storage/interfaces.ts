@@ -320,7 +320,7 @@ export interface HandHistoryRecord {
   effStackBb: number
   potBb: number
   winLossBb: number
-  allInEvBb: number
+  allInEvBb: number | null
   wonWithSdBb: number
   wonWithoutSdBb: number
   evLossBb: number
@@ -385,23 +385,23 @@ export interface HandStatsBreakdownRow {
   key: string
   label: string
   totalMoves: number
-  bestPct: number
-  correctPct: number
-  inaccuracyPct: number
-  mistakePct: number
-  blunderPct: number
-  avgEvLossBb: number
-  gtoScorePct: number
+  bestPct: number | null
+  correctPct: number | null
+  inaccuracyPct: number | null
+  mistakePct: number | null
+  blunderPct: number | null
+  avgEvLossBb: number | null
+  gtoScorePct: number | null
 }
 
 export interface HandStatsSummary {
   handsCount: number
   movesCount: number
-  gtoScorePct: number
-  avgEvLossPer100HandsBb: number
-  avgEvLossPotPct: number
-  evLossPer100MistakesBb: number
-  freqDiffPct: number
+  gtoScorePct: number | null
+  avgEvLossPer100HandsBb: number | null
+  avgEvLossPotPct: number | null
+  evLossPer100MistakesBb: number | null
+  freqDiffPct: number | null
   byStreet: HandStatsBreakdownRow[]
   byPreflopAction: HandStatsBreakdownRow[]
   byPosition: HandStatsBreakdownRow[]
@@ -411,13 +411,13 @@ export interface HandStatsSummary {
 export interface HandResultsSummary {
   handsCount: number
   netWonBb: number
-  allInEvBb: number
+  allInEvBb: number | null
   wonWithSdBb: number
   wonWithoutSdBb: number
   avgEvLossBb?: number
-  series: Array<{ index: number; handId: string; cumWonBb: number; cumEvBb: number; cumSdBb: number; cumNoSdBb: number }>
-  matrix: Record<string, { hand: string; count: number; winLossBb: number; evBb: number }>
-  byPosition?: Array<{ pos: string; hands: number; net: number; ev: number; gto: number }>
+  series: Array<{ index: number; handId: string; cumWonBb: number; cumEvBb: number | null; cumSdBb: number; cumNoSdBb: number }>
+  matrix: Record<string, { hand: string; count: number; winLossBb: number; evBb: number | null }>
+  byPosition?: Array<{ pos: string; hands: number; net: number; ev: number | null; gto: number | null }>
   recentHands: HandHistoryRecord[]
 }
 
@@ -430,7 +430,7 @@ export interface GtoReportMetricRow {
   diffPct: number | null
   benchmarkLabel?: string
   sampleCount: number
-  byPosition: Array<{ pos: string; heroPct: number; gtoPct: number | null; diffPct: number | null; sampleCount: number }>
+  byPosition: Array<{ pos: string; heroPct: number; gtoPct: number | null; diffPct: number | null; sampleCount: number; benchmarkSource?: 'library' | 'reference' | null }>
   definition: string
   proTip: string
   articleTitle: string

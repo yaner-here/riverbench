@@ -982,7 +982,7 @@ export default createController(routes.workbenchApi, {
           ? Number((solvedUnique.reduce((s, h) => s + h.gtoScore, 0) / gradedCount).toFixed(1))
           : 0
         const netWonBb = Number(uniqueHands.reduce((s, h) => s + h.winLossBb, 0).toFixed(2))
-        const allInEvBb = Number(uniqueHands.reduce((s, h) => s + h.allInEvBb, 0).toFixed(2))
+        const allInEvBb = Number(uniqueHands.reduce((s, h) => s + (h.allInEvBb ?? h.winLossBb), 0).toFixed(2))
 
         const batch = storage.analysis.createBatch(actor.user.id, {
           source: imported.summary.source,

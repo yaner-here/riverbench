@@ -19,7 +19,7 @@ type WinningsChartProps = {
   toX: (i: number) => number
   toY: (v: number) => number
   selectedPoint: HandResultsData['series'][number] | null
-  fmtBb: (v: number) => string
+  fmtBb: (v: number | null) => string
   summary: HandResultsData
   onOpenReplay: (hand: HandHistoryRow) => void
   onOpenReplayById?: (handId: string) => void
@@ -54,6 +54,10 @@ export function WinningsChart(handle: Handle<WinningsChartProps>) {
       onSelectChartPoint,
     } = handle.props
 
+    const stride = Math.max(1, Math.ceil(series.length / W))
+    const markers = series.filter((point, index) => index % stride === 0 ||
+      point.index === selectedPoint?.index || index === series.length - 1)
+
     return (
       <div
         data-tst="winnings-chart"
@@ -74,6 +78,7 @@ export function WinningsChart(handle: Handle<WinningsChartProps>) {
                 key={label}
                 type="button"
                 aria-pressed={active}
+                disabled={key === 'ev' && summary.allInEvBb === null}
                 class={`inline-flex items-center gap-1.5 rounded-sm border px-2 py-1 transition-opacity ${
                   active ? 'border-white/20 bg-paper-elevation3 opacity-100' : 'border-white/5 opacity-45'
                 }`}
@@ -86,6 +91,21 @@ export function WinningsChart(handle: Handle<WinningsChartProps>) {
           </div>
         </div>
 
+        {summary.allInEvBb === null ? (
+          <p class="text-[12px] text-text-secondary">部分全下牌局缺少可计算的胜率，当前样本无完整 All-in EV。</p>
+        ) : null}
+        {stride > 1 ? (
+          <label class="flex items-center gap-2 text-[12px] text-text-secondary">
+            选择手牌
+            <input
+              type="range"
+              min={1}
+              max={series.length}
+              value={selectedPoint?.index ?? series.length}
+              mix={on('input', (event) => onSelectChartPoint(event.currentTarget.valueAsNumber - 1))}
+            />
+          </label>
+        ) : null}
         <svg
           viewBox={`0 0 ${W} ${H}`}
           class="h-[220px] w-full rounded-md bg-paper-elevation2"
@@ -125,15 +145,15 @@ export function WinningsChart(handle: Handle<WinningsChartProps>) {
                 <polyline fill="none" stroke="#5ab966" stroke-width="2.5" points={pointsFor('cumWonBb')} />
               ) : null}
 
-              {series.map((p, idx) => (
+              {markers.map((p) => (
                 <circle
                   key={p.handId}
-                  cx={toX(idx)}
+                  cx={toX(p.index - 1)}
                   cy={toY(p.cumWonBb)}
                   r={selectedPoint?.index === p.index ? '5' : '3.5'}
                   fill={selectedPoint?.index === p.index ? '#82ded1' : '#5ab966'}
                   class="cursor-pointer"
-                  mix={on('click', () => onSelectChartPoint(idx))}
+                  mix={on('click', () => onSelectChartPoint(p.index - 1))}
                 />
               ))}
             </>

@@ -15,7 +15,7 @@ export interface AnalyzeFilterBarProps {
   filters: AnalyzeFilterState
   appliedFilters?: AnalyzeFilterState
   openPopover: FilterPopoverId | null
-  totalMatched: number
+  totalMatched: number | null
   savedFilters: SavedFilterRow[]
   savedMenuOpen: boolean
   savingFilter: boolean
@@ -83,7 +83,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
     const footerBar = (onResetSection: () => void) => (
       <div class="flex items-center justify-between gap-3 border-t border-white/10 pt-3 text-[12px]">
         <span class="text-text-secondary tabular-nums">
-          已筛选出{totalMatched}个牌局{hasUnappliedDraft ? '（有未应用修改）' : ''}
+          {totalMatched === null ? '样本数暂不可用' : `已筛选出${totalMatched}个牌局`}{hasUnappliedDraft ? '（有未应用修改）' : ''}
         </span>
         <div class="flex items-center gap-2">
           <button

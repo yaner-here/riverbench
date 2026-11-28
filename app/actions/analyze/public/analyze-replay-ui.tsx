@@ -304,7 +304,7 @@ export function ReplayGrading(handle: Handle<ReplayGradingProps>) {
             >
               {hand.winLossBb > 0 ? `+${hand.winLossBb.toFixed(2)}` : hand.winLossBb.toFixed(2)} bb
             </div>
-            <div class="text-[10px] text-text-secondary">All-in EV {hand.allInEvBb.toFixed(2)} bb</div>
+            <div class="text-[10px] text-text-secondary">All-in EV {hand.allInEvBb === null ? '—' : `${hand.allInEvBb.toFixed(2)} bb`}</div>
           </div>
           <div class="rw-kpi-box">
             <div class="rw-kpi-label">频率差异</div>
