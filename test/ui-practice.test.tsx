@@ -20,11 +20,11 @@ import {
   type PracticeHandItem,
   type SpotSolutionPayload,
 } from '../app/actions/practice/public/practice-types.ts'
+import { parseCards } from '../app/ui/public/icons.tsx'
 import { parseHandTurns } from '../app/actions/practice/public/practice-hand-detail.tsx'
 import {
   filterSessionHands,
   matchesSessionHandSearch,
-  splitSessionCards,
 } from '../app/actions/practice/public/practice-session-detail.tsx'
 import {
   extractPracticeSessionId,
@@ -343,7 +343,7 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
       },
     ]
 
-    expect(splitSessionCards('AsKs')).toEqual([
+    expect(parseCards('AsKs')).toEqual([
       { rank: 'A', suit: 's' },
       { rank: 'K', suit: 's' },
     ])

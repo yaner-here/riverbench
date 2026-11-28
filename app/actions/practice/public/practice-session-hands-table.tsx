@@ -1,13 +1,12 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { CardMini, GradeBadgeIcon, type GradeKind, type CardSuit } from '../../../ui/public/icons.tsx'
-import { parseHandTurns } from './practice-hand-detail.tsx'
+import { GradeBadgeIcon, type GradeKind } from '../../../ui/public/icons.tsx'
+import { PracticeHandStrategyCells } from './practice-hand-strategy-cells.tsx'
 import { GRADE_META, type PracticeHandItem } from './practice-types.ts'
 
 type PracticeSessionHandsTableProps = {
   filteredHands: PracticeHandItem[]
   hands: PracticeHandItem[]
-  splitSessionCards: (raw: string) => Array<{ rank: string; suit: CardSuit; }>
   GRADE_TEXT_CLASSES: Record<GradeKind, string>
   openHandModal: (hand: PracticeHandItem, turnIdx?: number) => void
   toggleHandStar: (item: PracticeHandItem) => Promise<void>
@@ -18,7 +17,6 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
     const {
       filteredHands,
       hands,
-      splitSessionCards,
       GRADE_TEXT_CLASSES,
       openHandModal,
       toggleHandStar,
@@ -62,9 +60,6 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
               </tr>
             ) : (
               filteredHands.map((h, idx) => {
-                const hole = splitSessionCards(h.holeCards)
-                const board = splitSessionCards(h.board)
-                const turns = parseHandTurns(h)
                 const gMeta = GRADE_META[h.grade] ?? GRADE_META.correct
                 const gradeCls = GRADE_TEXT_CLASSES[h.grade] ?? 'text-text-primary'
                 return (
@@ -96,56 +91,12 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
                     </td>
                     <td>{h.potType}</td>
                     <td class="font-semibold">{h.heroPos}</td>
-                    <td>
-                      <span class="inline-flex gap-1">
-                        {hole.map((c, i) => (
-                          <CardMini key={i} rank={c.rank} suit={c.suit} />
-                        ))}
-                      </span>
-                    </td>
-                    <td>
-                      {board.length > 0 ? (
-                        <span class="inline-flex gap-1">
-                          {board.map((c, i) => (
-                            <CardMini key={i} rank={c.rank} suit={c.suit} />
-                          ))}
-                        </span>
-                      ) : (
-                        <span class="text-text-secondary">翻前</span>
-                      )}
-                    </td>
-                    <td>
-                      {turns.length > 0 ? (
-                        <div class="flex items-center gap-1 flex-wrap max-w-[200px]">
-                          {turns.slice(0, 3).map((t) => (
-                            <button
-                              key={t.index}
-                              type="button"
-                              data-tst={`session_hand_turn_pill_${idx}_${t.index}`}
-                              class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-[10px] text-text-secondary hover:text-primary-main border border-white/10"
-                              mix={on('click', (e) => {
-                                e.stopPropagation()
-                                openHandModal(h, t.index)
-                              })}
-                            >
-                              T{t.index + 1} {t.code || t.label}
-                            </button>
-                          ))}
-                          {turns.length > 3 ? (
-                            <span class="text-[10px] text-text-secondary">+{turns.length - 3}</span>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <span class="text-text-secondary">—</span>
-                      )}
-                    </td>
-                    <td class="font-semibold text-primary-main">{h.gtoScore.toFixed(1)}%</td>
-                    <td>
-                      <span class={h.evLossBb > 0.1 ? 'text-error-main' : 'text-text-primary'}>
-                        {h.evLossBb.toFixed(2)} bb
-                      </span>
-                      <span class="text-text-secondary ml-1">({h.evLossPotPct.toFixed(1)}%)</span>
-                    </td>
+                    <PracticeHandStrategyCells
+                      hand={h}
+                      rowIndex={idx}
+                      source="session"
+                      onOpenTurn={(turnIndex) => openHandModal(h, turnIndex)}
+                    />
                     <td>{h.freqDiffPct.toFixed(1)}%</td>
                     <td>
                       <div class="flex items-center gap-1.5">
