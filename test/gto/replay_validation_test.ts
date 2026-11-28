@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import { inspectModel, type Job, type Profile, type Spot } from '../../scripts/gto/batch-validation.ts'
-import { emitProfileGtoModel, emitProfileReplayTrace, type EmitModelOptions } from '../../scripts/gto/profile-specs.ts'
+import { emitProfileGtoModel, emitProfileReplayTrace, type EmitModelOptions } from '../../app/data/gto/profile-specs.ts'
 import { checkReplay } from '../../scripts/gto/replay-validation.ts'
 
 const profile = 'CashHuGeneral_HuNL100R100'

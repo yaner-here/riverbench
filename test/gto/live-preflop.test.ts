@@ -7,7 +7,7 @@ import { computePreflopFallbackSpot } from '../../app/data/public/preflop-spot.t
 import { assessLivePreflop, sampleLivePreflop } from '../../app/data/public/live-preflop.ts'
 import { Arena, getGtoWasmSync, readLastWasmError, readWasmOutputString } from '../../app/data/public/wasm-solver.ts'
 import { cashPreflop, liveFourWay, livePreflopAncestors, liveThreeWay } from '../fixtures/live-preflop.ts'
-import { PROFILE_SPECS_LIST } from '../../scripts/gto/profile-specs.ts'
+import { PROFILE_SPECS_LIST } from '../../app/data/gto/profile-specs.ts'
 
 test('replays and solves three- and four-player cash decisions in WASM using per-seat offline likelihoods', () => {
   const ancestors = livePreflopAncestors()

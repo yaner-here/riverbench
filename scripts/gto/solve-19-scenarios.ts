@@ -19,7 +19,7 @@ import {
   type ReplayTraceStepSpec,
   type SizeSpec,
   type StreetTreeSpec,
-} from './profile-specs.ts'
+} from '../../app/data/gto/profile-specs.ts'
 
 const RANKS_ASC = '23456789TJQKA'
 const SUITS_ASC = 'cdhs'

@@ -14,7 +14,7 @@ import {
   type PublicSeatState,
   type SizeSpec,
   type StreetTreeSpec,
-} from './profile-specs.ts'
+} from '../../app/data/gto/profile-specs.ts'
 
 const r2 = (x: number) => Math.round(x * 100) / 100
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex')
