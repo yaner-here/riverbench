@@ -1,3 +1,4 @@
+import type { ComboItem, GtoBlockerImpact, GtoBreakdownBucket, MatrixCell, SpotAction } from './gto-library-types.ts'
 import { cardText, cards, grid, handClass, parseRange } from './poker.js'
 import {
   Arena,
@@ -13,15 +14,6 @@ import {
   type CompactSolveOutput,
   type GtoWasmExports,
 } from './wasm-solver.ts'
-
-export interface BrowserAction {
-  code: string
-  label: string
-  sizeBb?: number | null
-  kind: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin'
-  totalFreq: number
-  combosCount: number
-}
 
 export type CompactBrowserAlgorithm = CompactSolveOutput['algorithm']
 
@@ -66,7 +58,7 @@ export interface BrowserSolveRequest {
   displayStackBb?: number
   facingBetBb?: number
   canRaise?: boolean
-  customActions?: BrowserAction[]
+  customActions?: SpotAction[]
   locks?: Array<{ hand: string; probs: Record<string, number> }>
   runoutsSample?: number
   includeActionLikelihoods?: boolean
@@ -77,18 +69,6 @@ export interface BrowserRangeCoverage {
   heroSolved: number
   villainInput: number
   villainSolved: number
-}
-
-export interface BrowserMatrixCell {
-  hand: string
-  combos: number
-  reach: number
-  ev: number
-  eq: number
-  eqr: number
-  locked?: boolean
-  probs: Record<string, number>
-  actionEvs: Record<string, number>
 }
 
 export interface BrowserSolveResult {
@@ -108,46 +88,17 @@ export interface BrowserSolveResult {
   actionLikelihoods?: Record<string, Record<string, number>>
   exactPrecomputed: false
   solvedInBrowser: true
-  actions: BrowserAction[]
+  actions: SpotAction[]
   heroRangeCount: number
   villainRangeCount: number
   avgEv: number
   avgEq: number
   avgEqr: number
-  matrix: Record<string, BrowserMatrixCell>
-  ploBuckets?: Record<string, BrowserMatrixCell>
-  combos: Array<{
-    combo: string
-    hand: string
-    weight: number
-    ev: number
-    eq: number
-    eqr: number
-    blockerEvDelta: number
-    blockerFoldDelta: number
-    probs: Record<string, number>
-    actionEvs: Record<string, number>
-    handCategory: string
-    drawCategory: string
-    locked?: boolean
-  }>
-  breakdown: Array<{
-    category: string
-    group: 'made' | 'draw'
-    combos: number
-    pct: number
-    ev: number
-    eq: number
-    probs: Record<string, number>
-  }>
-  blockers: Array<{
-    card: string
-    rank: string
-    suit: string
-    heroFoldDeltaPct: number
-    villainContinueDeltaPct: number
-    evShiftBb: number
-  }>
+  matrix: Record<string, MatrixCell>
+  ploBuckets?: Record<string, MatrixCell>
+  combos: ComboItem[]
+  breakdown: GtoBreakdownBucket[]
+  blockers: GtoBlockerImpact[]
 }
 
 function deterministicHash(seedStr: string): number {
@@ -495,7 +446,7 @@ function buildBrowserStreetTopology(params: {
   actor: 'OOP' | 'IP'
   numOpponents: number
   potLimit: boolean
-  uniqueActions: BrowserAction[]
+  uniqueActions: SpotAction[]
 }): TreeTopologyNode[] {
   const { pot, stack, facing, actor, numOpponents, potLimit, uniqueActions } = params
   const rawNodes: Array<{
@@ -723,7 +674,7 @@ interface PreparedWasmContext {
   actor: 'OOP' | 'IP'
   numOpponents: number
   facing: number
-  uniqueActions: BrowserAction[]
+  uniqueActions: SpotAction[]
   H: ComboEntry[]
   V: ComboEntry[]
   heroFullCount: number
@@ -779,7 +730,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     (boardCards.length === 4 || boardCards.length === 5 || (boardCards.length === 3 && req.compactAlgorithm !== undefined))
   const exactMinTarget = facing > 0 ? facing + Math.max(1, facing) : 1
 
-  const actions: BrowserAction[] =
+  const actions: SpotAction[] =
     facing > 0
       ? [
           { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
@@ -793,7 +744,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
                   code: isAllin ? 'RAI' : `R${bb}`,
                   label: isAllin ? `Allin ${bb}` : `Raise ${bb}`,
                   sizeBb: bb,
-                  kind: (isAllin ? 'allin' : 'raise') as BrowserAction['kind'],
+                  kind: (isAllin ? 'allin' : 'raise') as SpotAction['kind'],
                   totalFreq: 0,
                   combosCount: 0,
                 }
@@ -810,7 +761,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
               code: isAllin ? 'RAI' : `B${Math.round(s)}`,
               label: isAllin ? `Allin ${bb}` : `Bet ${bb}`,
               sizeBb: bb,
-              kind: (isAllin ? 'allin' : 'bet') as BrowserAction['kind'],
+              kind: (isAllin ? 'allin' : 'bet') as SpotAction['kind'],
               totalFreq: 0,
               combosCount: 0,
             }
@@ -818,7 +769,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
         ]
 
   const sourceActions = !callOrFoldOnly && req.customActions?.length ? req.customActions.map((a) => ({ ...a })) : actions
-  const uniqueActions: BrowserAction[] = []
+  const uniqueActions: SpotAction[] = []
   const seenCodes = new Set<string>()
   const seenSizes = new Set<number>()
   let hasAllin = false
@@ -842,7 +793,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
 
   if (useCompactExact) {
     // Match the native order: passive edges first, then increasing chip targets.
-    const nativeOrder = (action: BrowserAction) =>
+    const nativeOrder = (action: SpotAction) =>
       action.kind === 'check' || action.kind === 'fold' ? -2 : action.kind === 'call' ? -1 : action.sizeBb ?? stack
     uniqueActions.sort((a, b) => nativeOrder(a) - nativeOrder(b))
   }
@@ -1197,7 +1148,7 @@ function assembleFromCompactOutput(
   // Align actions with CompactSolver's actual legal root edges so action codes & probs match 1:1
   const templateRow = rootRows[0]
   if (templateRow && templateRow.actions.length > 0 && templateRow.actions.length !== ctx.uniqueActions.length) {
-    const mappedActions: BrowserAction[] = templateRow.actions.map((actStr) => {
+    const mappedActions: SpotAction[] = templateRow.actions.map((actStr) => {
       if (actStr === 'fold') return { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 }
       if (actStr === 'call') return { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 }
       if (actStr === 'check') return { code: 'X', label: 'Check', sizeBb: null, kind: 'check', totalFreq: 0, combosCount: 0 }
@@ -1690,7 +1641,7 @@ function assembleBrowserSolveResult(
     }
   }
 
-  let ploBuckets: Record<string, BrowserMatrixCell> | undefined
+  let ploBuckets: Record<string, MatrixCell> | undefined
   if (variant !== 'nlhe') {
     ploBuckets = {}
     for (const [bucket, m] of matrixAcc.entries()) {

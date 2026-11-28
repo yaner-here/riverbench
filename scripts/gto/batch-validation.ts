@@ -386,6 +386,23 @@ export function inspectModel(model: string, job: Job, profile: Profile) {
   return { version, chipsPerBb, utility, iterations, threads, algorithm, boardCount, lockCount, publicHistory, preflopSizes }
 }
 
+function parseStrategyRow(value: unknown, seats: number, seen: Set<string>) {
+  const row = object(value, 'strategy row')
+  const player = integer(row.player, 'strategy player')
+  const info = text(row.information_set, 'strategy information set')
+  const rowIdentity = `${player}|${info}`
+  if (player >= seats || seen.has(rowIdentity)) throw new Error('Out-of-range or duplicate strategy row')
+  seen.add(rowIdentity)
+  const actions = list(row.actions, 'strategy actions').map((x) => text(x, 'strategy action'))
+  const probabilities = list(row.probabilities, 'strategy probabilities').map((x) => real(x, 'strategy probability'))
+  if (actions.length === 0 || actions.length !== probabilities.length || new Set(actions).size !== actions.length ||
+    actions.some((action) => !/^(?:(?:fold|check|call)|raise:[1-9][0-9]*)$/.test(action)) ||
+    probabilities.some((p) => p < 0 || p > 1) || Math.abs(probabilities.reduce((a, b) => a + b, 0) - 1) > 1e-9) {
+    throw new Error('Invalid strategy actions or probabilities')
+  }
+  return { row, player, info, actions }
+}
+
 export function validateOutput(input: unknown, job: Job, profile: Profile, model: ReturnType<typeof inspectModel>,
   replayActions?: readonly string[], expectedBackend?: SolverBackend) {
   const data = object(input, 'solver output')
@@ -436,19 +453,7 @@ export function validateOutput(input: unknown, job: Job, profile: Profile, model
     const seen = new Set<string>()
     const roots: JsonObject[] = []
     for (const value of list(data.strategy, 'strategy')) {
-      const row = object(value, 'strategy row')
-      const player = integer(row.player, 'strategy player')
-      const info = text(row.information_set, 'strategy information set')
-      const rowIdentity = `${player}|${info}`
-      if (player >= profile.seats || seen.has(rowIdentity)) throw new Error('Out-of-range or duplicate strategy row')
-      seen.add(rowIdentity)
-      const actions = list(row.actions, 'strategy actions').map((x) => text(x, 'strategy action'))
-      const probabilities = list(row.probabilities, 'strategy probabilities').map((x) => real(x, 'strategy probability'))
-      if (actions.length === 0 || actions.length !== probabilities.length || new Set(actions).size !== actions.length ||
-        actions.some((action) => !/^(?:(?:fold|check|call)|raise:[1-9][0-9]*)$/.test(action)) ||
-        probabilities.some((p) => p < 0 || p > 1) || Math.abs(probabilities.reduce((a, b) => a + b, 0) - 1) > 1e-9) {
-        throw new Error('Invalid strategy actions or probabilities')
-      }
+      const { row, player, info, actions } = parseStrategyRow(value, profile.seats, seen)
       const reach = real(row.reach, 'sampled profile reach')
       const counterfactual = real(row.counterfactual_reach, 'sampled counterfactual reach')
       const evs = list(row.action_evs, 'sampled action EVs')
@@ -542,19 +547,7 @@ export function validateOutput(input: unknown, job: Job, profile: Profile, model
   const hole = profile.variant === 'plo5' ? 5 : profile.variant === 'plo4' ? 4 : 2
   const boardCodes = new Set(model.publicHistory.split('/').slice(1).map(Number))
   for (const value of list(data.strategy, 'strategy')) {
-    const row = object(value, 'strategy row')
-    const player = integer(row.player, 'strategy player')
-    const info = text(row.information_set, 'strategy information set')
-    const rowIdentity = `${player}|${info}`
-    if (player >= profile.seats || seen.has(rowIdentity)) throw new Error('Out-of-range or duplicate strategy row')
-    seen.add(rowIdentity)
-    const actions = list(row.actions, 'strategy actions').map((x) => text(x, 'strategy action'))
-    const probabilities = list(row.probabilities, 'strategy probabilities').map((x) => real(x, 'strategy probability'))
-    if (actions.length === 0 || actions.length !== probabilities.length || new Set(actions).size !== actions.length ||
-      actions.some((action) => !/^(?:(?:fold|check|call)|raise:[1-9][0-9]*)$/.test(action)) ||
-      probabilities.some((p) => p < 0 || p > 1) || Math.abs(probabilities.reduce((a, b) => a + b, 0) - 1) > 1e-9) {
-      throw new Error('Invalid strategy actions or probabilities')
-    }
+    const { row, player, info, actions } = parseStrategyRow(value, profile.seats, seen)
     if (row.reach !== undefined || row.counterfactual_reach !== undefined || row.action_evs !== undefined) {
       const reach = real(row.reach, 'information set profile reach')
       const counterfactual = real(row.counterfactual_reach, 'information set counterfactual reach')

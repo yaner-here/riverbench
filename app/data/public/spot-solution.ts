@@ -1,64 +1,10 @@
-import type { GtoSampleEvidence, GtoSpotPayload } from './gto-library-types.ts'
+import type {
+  ComboItem, GtoBlockerImpact, GtoBreakdownBucket, GtoSampleEvidence, GtoSpotPayload, MatrixCell, SpotAction,
+} from './gto-library-types.ts'
 import type { FullTreeEvidence } from './full-tree.ts'
 import type { LivePreflopEvidence } from './live-preflop.ts'
 import { grid } from './poker.js'
 import type { BrowserSolveRequest, BrowserSolveResult } from './solver-client.ts'
-
-export interface SpotAction {
-  code: string
-  label: string
-  sizeBb?: number | null
-  kind: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin'
-  totalFreq: number
-  combosCount: number
-}
-
-export interface MatrixCell {
-  hand: string
-  combos: number
-  reach: number
-  ev: number
-  eq: number
-  eqr: number
-  locked?: boolean
-  probs: Record<string, number>
-  actionEvs: Record<string, number>
-}
-
-export interface ComboItem {
-  combo: string
-  hand: string
-  weight: number
-  ev: number
-  eq: number
-  eqr: number
-  blockerEvDelta: number
-  blockerFoldDelta: number
-  probs: Record<string, number>
-  actionEvs: Record<string, number>
-  handCategory: string
-  drawCategory: string
-  locked?: boolean
-}
-
-export interface BreakdownItem {
-  category: string
-  group: 'made' | 'draw'
-  combos: number
-  pct: number
-  ev: number
-  eq: number
-  probs: Record<string, number>
-}
-
-export interface BlockerItem {
-  card: string
-  rank: string
-  suit: string
-  heroFoldDeltaPct: number
-  villainContinueDeltaPct: number
-  evShiftBb: number
-}
 
 export interface SpotSolutionModel {
   spotKey: string
@@ -100,8 +46,8 @@ export interface SpotSolutionModel {
   matrix: Record<string, MatrixCell>
   ploBuckets?: Record<string, MatrixCell>
   combos: ComboItem[]
-  breakdown: BreakdownItem[]
-  blockers: BlockerItem[]
+  breakdown: GtoBreakdownBucket[]
+  blockers: GtoBlockerImpact[]
 }
 
 export function createEmptyHoldemMatrix(): Record<string, MatrixCell> {

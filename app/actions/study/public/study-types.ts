@@ -1,4 +1,4 @@
-import { createEmptyHoldemMatrix, type SpotAction, type SpotSolutionModel } from '../../../data/public/spot-solution.ts'
+import { createEmptyHoldemMatrix, type SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import {
   analyzePreflopActions,
   formatPostflopSeatLabel,
@@ -10,7 +10,7 @@ import {
   type PostflopStreetSimulation,
 } from '../../../data/public/hand-progression.ts'
 import { normalizeSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
-import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
+import type { GtoGameMode, SpotAction } from '../../../data/public/gto-library-types.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from '../../../data/public/solver-client.ts'
 import { routes } from '../../../routes.ts'
 

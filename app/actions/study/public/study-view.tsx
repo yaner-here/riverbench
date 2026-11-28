@@ -1,5 +1,4 @@
 import type { RailStep, RailStepOption } from './study-types.ts'
-import type { SpotAction } from '../../../data/public/spot-solution.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from './default-solved-spot.ts'
 /**
  * Remix 3 client entry for RiverBench Study Solution Browser, Custom AI CFR,
@@ -16,7 +15,7 @@ import { cards, cardText, grid, handClass, parseRange } from '../../../data/publ
 import { isCfrAbortError, runBrowserCfrSolve, runLivePreflopSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
 import { FULL_TREE_LABELS } from '../../../data/public/full-tree.ts'
 import type { LivePreflopPlan, LiveRangeSource } from '../../../data/public/live-preflop.ts'
-import type { GtoFlopReportRow, GtoGameMode, GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
+import type { GtoFlopReportRow, GtoGameMode, GtoSpotPayload, ComboItem, SpotAction } from '../../../data/public/gto-library-types.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
 
@@ -73,7 +72,7 @@ import {
   type StudyUrlParams,
 } from './study-types.ts'
 import { computePreflopFallbackSpot, matchesSampledPreflopSpot } from '../../../data/public/preflop-spot.ts'
-import type { ComboItem, SpotSolutionModel } from '../../../data/public/spot-solution.ts'
+import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import {
   StudyBoardPicker,
   StudyNodelockDialog,
@@ -782,22 +781,21 @@ export const StudyPage = clientEntry(
       const cacheKey = cachePolicy === 'prefer'
         ? `${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${solverSettings[street].algorithm}|${fullTree ? solverSettings.fullTreeDeck : ''}`
         : undefined
+      const createCurrentNodePreview = () => createClosedSpotState(spot, {
+        gametype, depth, board, street, preflopActions, flopActions, turnActions, riverActions, historySpot,
+        actorPos: handProg.actorPos ?? spot.actorPos, villainPos: handProg.villainPos,
+        potBb: handProg.currentPotBb, stackBb: handProg.actorStackBeforeBb, heroRangeCount: 0, villainRangeCount: 0,
+      })
       const showUnavailable = (message: string) => {
         if (street !== 'preflop') {
-          spot = createClosedSpotState(spot, { gametype, depth, board, street, preflopActions, flopActions, turnActions,
-            riverActions, historySpot, actorPos: handProg.actorPos ?? spot.actorPos, villainPos: handProg.villainPos,
-            potBb: handProg.currentPotBb, stackBb: handProg.actorStackBeforeBb, heroRangeCount: 0, villainRangeCount: 0 })
+          spot = createCurrentNodePreview()
         }
         loadingSpot = false
         statusMessage = message
         void handle.update()
       }
       const solveFullTreeNode = (algorithm: NonNullable<typeof fullTree>) => {
-        const preview = createClosedSpotState(spot, {
-          gametype, depth, board, street, preflopActions, flopActions, turnActions, riverActions, historySpot,
-          actorPos: handProg.actorPos ?? spot.actorPos, villainPos: handProg.villainPos,
-          potBb: handProg.currentPotBb, stackBb: handProg.actorStackBeforeBb, heroRangeCount: 0, villainRangeCount: 0,
-        })
+        const preview = createCurrentNodePreview()
         spot = preview
         const deck = solverSettings.fullTreeDeck
         return solveStudySpot((_, signal) => solveStudyFullTree(preview, algorithm, deck, signal),

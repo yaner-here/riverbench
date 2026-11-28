@@ -1,4 +1,4 @@
-import type { GtoSpotPayload, GtoSpotQuery } from './gto-library-types.ts'
+import type { GtoSpotPayload, GtoSpotQuery, SpotAction } from './gto-library-types.ts'
 import { solveCustomSpotInBrowser } from './browser-cfr.ts'
 import { normalizeSampleEvidence } from './gto-sample-evidence.ts'
 import {
@@ -9,7 +9,7 @@ import {
   type PreflopActionAnalysis,
 } from './hand-progression.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from './solver-client.ts'
-import { createEmptyHoldemMatrix, type SpotAction, type SpotSolutionModel } from './spot-solution.ts'
+import { createEmptyHoldemMatrix, type SpotSolutionModel } from './spot-solution.ts'
 
 function preflopSpotKey(gametype: string, depth: string, actions: string, historySpot: number) {
   return `${gametype}|${depth}|${actions}|${historySpot}|`

@@ -1,7 +1,8 @@
 import { expect, test } from 'bun:test'
 import { projectStudyPostflopRanges } from '../app/actions/study/public/study-postflop-ranges.ts'
 import { parseStudySolverSettings, postflopBrowserMethod, postflopRangesFitCompact } from '../app/actions/study/public/study-solver-settings.ts'
-import { solveCustomSpotInBrowser, type BrowserAction, type BrowserSolveRequest, type BrowserSolveResult } from '../app/data/public/browser-cfr.ts'
+import { solveCustomSpotInBrowser, type BrowserSolveRequest, type BrowserSolveResult } from '../app/data/public/browser-cfr.ts'
+import type { SpotAction } from '../app/data/public/gto-library-types.ts'
 import { derivePostflopRangesFromPreflop, simulateHandProgression } from '../app/data/public/hand-progression.ts'
 import { cards, cardText, parseRange } from '../app/data/public/poker.js'
 
@@ -10,7 +11,7 @@ const progression = simulateHandProgression({ gametype: 'Cash6mGeneral_6mNL25R25
   preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'B33-C', turnActions: 'B33' })
 const request: BrowserSolveRequest = { board, pot: 9.1, stack: 25.7, actor: 'IP', facingBetBb: 3,
   oopRange: 'AsAh:0.2,AdAc:0.8,KsKh,QsQh', ipRange: '9s9h,8s8h,JdJs' }
-const action = (code: string, kind: BrowserAction['kind'], sizeBb?: number): BrowserAction =>
+const action = (code: string, kind: SpotAction['kind'], sizeBb?: number): SpotAction =>
   ({ code, kind, sizeBb, label: code, totalFreq: 0, combosCount: 0 })
 const weights = (range: string) => Object.fromEntries(parseRange(range, cards(board))
   .map(({ a, b, w }) => [cardText(a) + cardText(b), w]))
