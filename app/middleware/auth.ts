@@ -1,8 +1,8 @@
 import { createCookie } from 'remix/cookie'
 import { createContextKey, type Middleware } from 'remix/router'
 
-import type { IStorageContext, PublicUser } from '../data/storage/interfaces.ts'
-import { toPublicUser } from '../data/storage/drizzle/user-repo.ts'
+import type { PublicUser } from '../data/storage/interfaces.ts'
+import type { AccountService } from '../services/account.ts'
 
 export interface AuthState {
   user: PublicUser | null
@@ -10,7 +10,6 @@ export interface AuthState {
   loggedOut: boolean
 }
 
-export const StorageKey = createContextKey<IStorageContext>()
 export const AuthKey = createContextKey<AuthState>()
 
 export const SESSION_COOKIE_NAME = 'rw_session'
@@ -36,17 +35,7 @@ export const logoutCookie = createCookie(LOGOUT_COOKIE_NAME, {
   secrets: [SESSION_SECRET],
 })
 
-export function storageProvider(store: IStorageContext): Middleware<{
-  key: typeof StorageKey
-  value: IStorageContext
-}> {
-  return (context, next) => {
-    context.set(StorageKey, store)
-    return next()
-  }
-}
-
-export function authSessionProvider(store: IStorageContext): Middleware<{
+export function authSessionProvider(account: Pick<AccountService, 'findSession' | 'demoUser'>): Middleware<{
   key: typeof AuthKey
   value: AuthState
 }> {
@@ -62,10 +51,10 @@ export function authSessionProvider(store: IStorageContext): Middleware<{
     let invalidSessionCookie = false
 
     if (typeof rawSessionId === 'string' && rawSessionId.length > 0) {
-      const found = store.users.findSession(rawSessionId)
+      const found = account.findSession(rawSessionId)
       if (found) {
         user = found.user
-        sessionId = found.session.id
+        sessionId = found.sessionId
       } else {
         invalidSessionCookie = true
       }
@@ -76,8 +65,7 @@ export function authSessionProvider(store: IStorageContext): Middleware<{
     const loggedOut = rawLoggedOut === '1' || invalidSessionCookie
 
     if (!user && !loggedOut) {
-      const demo = store.users.findByEmail('player@example.com')
-      if (demo) user = toPublicUser(demo)
+      user = account.demoUser()
     }
 
     context.set(AuthKey, { user, sessionId, loggedOut })

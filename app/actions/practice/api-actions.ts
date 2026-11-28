@@ -1,4 +1,4 @@
-import { requireActorUser } from '../../middleware/storage.ts'
+import { requireActorUser } from '../../middleware/auth.ts'
 import type { AppContext } from '../../router.ts'
 import type { PracticeService } from '../../services/practice.ts'
 import { json, readJsonBody, parseClampedInt } from '../workbench-api/request.ts'

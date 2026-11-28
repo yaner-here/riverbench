@@ -1,7 +1,7 @@
 import { getCspNonce } from 'remix/middleware/csp'
 
 import { getCfrWorkerHref, getGtoWasmHref, getMainScriptEntry, getStylesheetHref } from '../assets.ts'
-import { AuthKey } from '../middleware/storage.ts'
+import { AuthKey } from '../middleware/auth.ts'
 import type { AppContext } from '../router.ts'
 import { Document, type WorkbenchPage } from './document.tsx'
 import { parseBoardCards } from '../data/public/hand-progression.ts'

@@ -1,6 +1,7 @@
 import { eq, lt } from 'drizzle-orm'
 
 import type { CreateUserInput, IUserRepository, PublicUser, SessionRecord, UserRecord } from '../interfaces.ts'
+import { toPublicUser } from '../public-user.ts'
 import type { WorkbenchDb } from './connection.ts'
 import { sessions, users } from './schema.ts'
 
@@ -15,18 +16,6 @@ function mapUser(row: typeof users.$inferSelect): UserRecord {
     monthlyHandLimit: row.monthlyHandLimit,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
-  }
-}
-
-export function toPublicUser(user: UserRecord): PublicUser {
-  return {
-    id: user.id,
-    email: user.email,
-    displayName: user.displayName,
-    role: user.role,
-    subscriptionTier: user.subscriptionTier,
-    monthlyHandLimit: user.monthlyHandLimit,
-    createdAt: user.createdAt,
   }
 }
 

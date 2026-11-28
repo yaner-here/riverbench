@@ -1,6 +1,6 @@
 import { createController } from 'remix/router'
 
-import { requireActorUser } from '../../middleware/storage.ts'
+import { requireActorUser } from '../../middleware/auth.ts'
 import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
 import type { HandHistoryFilter } from '../../data/public/hand-history-types.ts'

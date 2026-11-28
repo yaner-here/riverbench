@@ -18,10 +18,12 @@ import { assets, rootDir } from './assets.ts'
 import { createLazySolveCache, type SolveCache } from './data/solve-cache.ts'
 import { createDrizzleStorageContext, type IStorageContext } from './data/storage/index.ts'
 import { securityHeaders } from './middleware/security-headers.ts'
-import { authSessionProvider, storageProvider } from './middleware/storage.ts'
+import { authSessionProvider } from './middleware/auth.ts'
 import { routes } from './routes.ts'
+import type { AccountService } from './services/account.ts'
 import type { AnalysisService } from './services/analysis.ts'
 import type { DecisionProfileService } from './services/decision-profile.ts'
+import { createAccountService } from './services/implementations/account.ts'
 import { createAnalysisService } from './services/implementations/analysis.ts'
 import { createDecisionProfileService } from './services/implementations/decision-profile.ts'
 import { createPracticeService } from './services/implementations/practice.ts'
@@ -49,6 +51,7 @@ export interface AppRouterOptions {
   solveCache?: SolveCache
   storage?: IStorageContext
   services?: {
+    account?: AccountService
     analysis?: AnalysisService
     decisionProfile?: DecisionProfileService
     practice?: PracticeService
@@ -83,6 +86,7 @@ export const defaultStorage: IStorageContext = new Proxy({} as IStorageContext, 
 export function createAppRouter(options: AppRouterOptions = {}) {
   const store = options.solveCache ?? defaultSolveCache
   const appStorage = options.storage ?? defaultStorage
+  const account = options.services?.account ?? createAccountService(appStorage)
   const instance = createRouter({
     middleware: [
       securityHeaders(),
@@ -107,8 +111,7 @@ export function createAppRouter(options: AppRouterOptions = {}) {
           formAction: ["'self'"],
         }),
       }),
-      storageProvider(appStorage),
-      authSessionProvider(appStorage),
+      authSessionProvider(account),
       render({ assets }),
     ],
   })
@@ -122,7 +125,7 @@ export function createAppRouter(options: AppRouterOptions = {}) {
   const solutions = options.services?.solutions ?? createSolutionsService(appStorage)
   const analysis = options.services?.analysis ?? createAnalysisService(appStorage)
   const practice = options.services?.practice ?? createPracticeService(appStorage)
-  instance.map(routes.workbenchApi, createWorkbenchApiController({ analysis, practice, solutions }))
+  instance.map(routes.workbenchApi, createWorkbenchApiController({ account, analysis, practice, solutions }))
   const decisionProfile = options.services?.decisionProfile ?? createDecisionProfileService(appStorage)
   instance.map(routes.decisionProfileApi, createDecisionProfileController(decisionProfile))
   const solver = options.services?.solver ?? createSolverService(store)
