@@ -20,6 +20,7 @@ import {
   DEMO_BATCHES,
   TAG_COLORS,
   buildApiFilterPayload,
+  buildFilteredHandsCsv,
   buildHandsCsv,
   buildPracticeDeepLink,
   buildStudyDeepLink,
@@ -48,6 +49,20 @@ const resolveClientEntry = async (_id: string, component: { name: string }) => (
 async function renderHtml(node: RemixNode) {
   return await new Response(renderToStream(node, { resolveClientEntry })).text()
 }
+
+test('CSV export consumes every filtered page and writes one header', async () => {
+  const offsets: number[] = []
+  const chunks = await buildFilteredHandsCsv(async (offset) => {
+    offsets.push(offset)
+    const rows = offset === 0 ? Array.from({ length: 5000 }, () => makeSampleHand()) : [makeSampleHand({ id: 'last' })]
+    return { rows, total: 5001 }
+  })
+  expect(offsets).toEqual([0, 5000])
+  expect(chunks.join('').trimEnd().split('\r\n')).toHaveLength(5002)
+  expect(chunks[1]).toStartWith('"last",')
+  expect(await buildFilteredHandsCsv(async () => ({ rows: [], total: 0 }))).toEqual([])
+  await expect(buildFilteredHandsCsv(async () => ({ rows: [], total: 1 }))).rejects.toThrow('手牌列表已变化')
+})
 
 function makeSampleHand(overrides: Partial<HandHistoryRow> = {}): HandHistoryRow {
   return {

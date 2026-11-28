@@ -14,7 +14,7 @@ import {
   DEFAULT_COLUMNS,
   DEMO_BATCHES,
   buildApiFilterPayload,
-  buildHandsCsv,
+  buildFilteredHandsCsv,
   createDefaultFilterState,
   parseHandGrading,
   type AnalysisBatchRow,
@@ -327,18 +327,17 @@ export const AnalyzePage = clientEntry(
         const body = buildApiFilterPayload(filters, {
           sortBy,
           sortDir,
-          limit: 5000,
-          offset: 0,
+          limit: PAGE_SIZE * 10,
         })
-        const res = await fetchJson<{ rows: HandHistoryRow[] }>(routes.workbenchApi.hhHandsQuery.href(), {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        })
-        const rowsToExport = res.rows?.length ? res.rows : handsRows
-        if (!rowsToExport.length) return
-        const csv = buildHandsCsv(rowsToExport)
-        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
+        const csv = await buildFilteredHandsCsv((offset) =>
+          fetchJson<{ rows: HandHistoryRow[]; total: number }>(routes.workbenchApi.hhHandsQuery.href(), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...body, offset }),
+          }),
+        )
+        if (!csv.length || handle.signal.aborted) return
+        const blob = new Blob(csv, { type: 'text/csv;charset=utf-8' })
         const url = URL.createObjectURL(blob)
         const link = document.createElement('a')
         link.href = url
