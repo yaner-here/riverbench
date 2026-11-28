@@ -1246,6 +1246,23 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(api.livePreflop).toBeUndefined()
     await browser.navigate(ctx.baseUrl + '/study/strategy?' + query + '&' + sampledLine)
     await waitFor('[data-tst="study-sampled-evidence"]')
+    try {
+      // Zooming out increases the effective viewport in CSS pixels.
+      for (const [width, height] of [[1440, 900], [1920, 1600], [768, 900]]) {
+        await browser.setViewport(width, height)
+        const { gap, rowGap } = await browser.eval<{ gap: number; rowGap: number }>(`(() => {
+          const railPanel = document.querySelector('[data-tst="study-action-panel"]')
+          const controls = document.querySelector('[data-tst="study-controls"]')
+          return {
+            gap: Math.round(controls.getBoundingClientRect().top - railPanel.getBoundingClientRect().bottom),
+            rowGap: parseFloat(getComputedStyle(railPanel.parentElement).rowGap),
+          }
+        })()`)
+        expect({ width, height, gap }).toEqual({ width, height, gap: rowGap })
+      }
+    } finally {
+      await browser.setViewport(1440, 900)
+    }
     expect(await browser.eval(`document.querySelector('[data-tst="study-solve-status"]').textContent`)).toContain('多人翻前采样 MCCFR')
     expect(await browser.eval(`document.querySelector('[data-tst="matrix-action-frequency-C"]').textContent`)).toBe('25.0%')
     expect(await browser.eval(`getComputedStyle(document.querySelector('.rw-matrix-13x13 button[data-hand="AA"]')).backgroundImage`)).toContain('linear-gradient')

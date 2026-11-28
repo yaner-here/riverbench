@@ -398,6 +398,18 @@ export const COLOR_SLOT_GROUPS: ReadonlyArray<{
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i
 
+// Browsers may have saved these short-lived palettes during appearance hydration.
+const RETIRED_ACTION_PALETTES = [
+  {
+    fold: '#696969', check: '#397949', call: '#187970', raise: '#a85853',
+    small: '#a0524d', medium: '#964944', large: '#833734', overbet: '#702624',
+  },
+  {
+    fold: '#ababab', check: '#69c27e', call: '#4dc0b5', raise: '#ffa39b',
+    small: '#f69b94', medium: '#ec928b', large: '#de857e', overbet: '#d07973',
+  },
+] as const
+
 export function createDefaultAppearancePrefs(): AppearancePrefs {
   return {
     version: 1,
@@ -462,6 +474,18 @@ export function normalizeAppearancePrefs(raw: unknown): AppearancePrefs {
       const val = rawColors[key]
       if (typeof val === 'string' && HEX_COLOR_RE.test(val)) {
         colors[key] = val.toLowerCase()
+      }
+    }
+  }
+
+  const retiredPalette = RETIRED_ACTION_PALETTES.find((palette) =>
+    colors.fold === palette.fold && colors.check === palette.check && colors.overbet === palette.overbet,
+  )
+  if (retiredPalette) {
+    const presetColors = APPEARANCE_PRESETS.find((preset) => preset.id === validPreset)?.colors
+    for (const key of Object.keys(retiredPalette) as Array<keyof typeof retiredPalette>) {
+      if (colors[key] === retiredPalette[key] && (key !== 'call' || validPreset === 'default')) {
+        colors[key] = presetColors?.[key] ?? base.colors[key]
       }
     }
   }

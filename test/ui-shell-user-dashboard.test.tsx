@@ -22,6 +22,7 @@ import {
   formatEvValue,
   getPreferredSeat,
   hydrateAppearanceFromServer,
+  normalizeAppearancePrefs,
 } from '../app/ui/public/appearance-engine.ts'
 import {
   HOTKEY_TRIGGER_EVENT,
@@ -154,6 +155,32 @@ function installDomGlobals() {
 }
 
 describe('Appearance, Hotkeys & i18n Engines', () => {
+  test('saved temporary action palettes return to the original preset colors', () => {
+    const defaults = createDefaultAppearancePrefs()
+    const bright = {
+      fold: '#ababab', check: '#69c27e', call: '#4dc0b5', raise: '#ffa39b',
+      small: '#f69b94', medium: '#ec928b', large: '#de857e', overbet: '#d07973',
+    }
+    const restored = normalizeAppearancePrefs({
+      ...defaults,
+      colors: { ...defaults.colors, ...bright, range: '#123456' },
+    })
+    expect(restored.colors).toEqual({ ...defaults.colors, range: '#123456' })
+
+    const aqua = applyPresetToPrefs(defaults, 'aqua')
+    const savedAqua = normalizeAppearancePrefs({
+      ...aqua,
+      colors: {
+        ...aqua.colors, fold: '#696969', check: '#397949', raise: '#a85853',
+        small: '#a0524d', medium: '#964944', large: '#833734', overbet: '#702624',
+      },
+    })
+    expect(savedAqua.colors).toEqual(aqua.colors)
+    expect(normalizeAppearancePrefs({
+      ...defaults, preset: 'custom', colors: { ...defaults.colors, fold: '#ababab' },
+    }).colors.fold).toBe('#ababab')
+  })
+
   test('Appearance Engine defines all 11 presets, 19 color slots, 2/4 deck toggle, shadows, seats & units', () => {
     expect(APPEARANCE_PRESETS.map((p) => p.name)).toEqual([
       'Custom',
