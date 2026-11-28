@@ -7,11 +7,11 @@ import { join } from 'node:path'
 import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-types.ts'
 import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
 import {
-  DEFAULT_OFFLINE_SPOT,
   computePreflopFallbackSpot,
   derivePostflopRangesFromPreflop,
   simulateHandProgression,
 } from '../app/actions/study/public/study-types.ts'
+import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import { cards, handClass, parseRange } from '../app/data/public/poker.js'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'

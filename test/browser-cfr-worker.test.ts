@@ -315,6 +315,39 @@ describe('Browser real-time CFR Web Worker solver', () => {
     }
   })
 
+  test('a synchronous Worker send failure cleans up before falling back', async () => {
+    const { runBrowserCfrSolve, runRangeBuilderGrade } = await import('../app/data/public/solver-client.ts')
+    const environment = globalThis as Record<string, unknown>
+    const previous = environment.Worker
+    const messages: string[] = []
+    let reset = () => {}
+    class ThrowingWorker {
+      onerror: (() => void) | null = null
+      constructor() {
+        reset = () => this.onerror?.()
+      }
+      postMessage({ kind }: { kind: string }) {
+        messages.push(kind)
+        throw new Error('send failed')
+      }
+    }
+    environment.Worker = ThrowingWorker
+    const controller = new AbortController()
+    try {
+      const result = await runBrowserCfrSolve({
+        board: 'Tc2s2d8h', pot: 9.1, stack: 95, oopRange: 'AA,KK', ipRange: 'AA,QQ',
+        betSizes: [33], iterations: 10, actor: 'IP',
+      }, undefined, { signal: controller.signal })
+      expect(result.solvedInBrowser).toBe(true)
+      await runRangeBuilderGrade({ AA: { C: 1 } }, { AA: { probs: { C: 1 } } })
+      controller.abort()
+      expect(messages).toEqual(['solve', 'grade-range'])
+    } finally {
+      reset()
+      environment.Worker = previous
+    }
+  })
+
   test('solveCustomSpotAsync matches sync math, yields to event loop, and aborts cleanly via AbortController', async () => {
     const req = {
       board: 'Ts 7h 3s',

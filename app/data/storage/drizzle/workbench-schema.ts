@@ -202,11 +202,17 @@ export const practiceSessions = sqliteTable(
     evLossTotal: real('ev_loss_total').notNull().default(0),
     evLossAvg: real('ev_loss_avg').notNull().default(0),
     freqDiffAvg: real('freq_diff_avg').notNull().default(0),
+    scoreSum: real('raw_score_sum'),
+    evLossSum: real('raw_ev_loss_sum'),
+    freqDiffSum: real('raw_freq_diff_sum'),
     starred: integer('starred').notNull().default(0),
     gradingCountsJson: text('grading_counts_json').notNull(),
     createdAt: integer('created_at').notNull(),
   },
-  (t) => [index('idx_practice_sessions_user').on(t.userId, t.createdAt)],
+  (t) => [
+    index('idx_practice_sessions_user').on(t.userId, t.createdAt),
+    index('idx_practice_sessions_user_drill').on(t.userId, t.drillId),
+  ],
 )
 
 export const practiceHands = sqliteTable(
@@ -235,7 +241,10 @@ export const practiceHands = sqliteTable(
     starred: integer('starred').notNull().default(0),
     createdAt: integer('created_at').notNull(),
   },
-  (t) => [index('idx_practice_hands_user').on(t.userId, t.potType, t.createdAt)],
+  (t) => [
+    index('idx_practice_hands_user').on(t.userId, t.potType, t.createdAt),
+    index('idx_practice_hands_user_session_hand').on(t.userId, t.sessionId, t.handId),
+  ],
 )
 
 export const rangeBuilderAttempts = sqliteTable(

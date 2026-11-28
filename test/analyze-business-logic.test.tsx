@@ -187,6 +187,23 @@ Total pot $2.00 | Rake $0`
     expect(res.hands[1]!.playedAt).toBeGreaterThan(res.hands[0]!.playedAt)
   })
 
+  test('imports seasonal US zones while honoring explicit standard time and numeric offsets', () => {
+    for (const [date, expected] of [
+      ['2025/07/08 19:01:00 ET', '2025-07-08T23:01:00.000Z'],
+      ['2025/07/08 19:01:00 CT', '2025-07-09T00:01:00.000Z'],
+      ['2025/07/08 19:01:00 MT', '2025-07-09T01:01:00.000Z'],
+      ['2025/07/08 19:01:00 PT', '2025-07-09T02:01:00.000Z'],
+      ['2025/07/08 19:01:00 EST', '2025-07-09T00:01:00.000Z'],
+      ['2025/07/08 19:01:00 -0400', '2025-07-08T23:01:00.000Z'],
+      ['2025/11/02 01:30:00 ET', '2025-11-02T05:30:00.000Z'],
+      ['2025/03/09 02:30:00 ET', '2025-03-09T07:30:00.000Z'],
+    ] as const) {
+      const text = SAMPLE_POKERSTARS_HAND.replace('2025/02/08 19:01:00 ET', date)
+      const [hand] = importMultiFormatHands(text, emptyGto).hands
+      expect(new Date(hand!.playedAt).toISOString()).toBe(expected)
+    }
+  })
+
   test('computes real equity-adjusted All-in EV on pre-river all-in showdown', () => {
     // AA vs KK preflop all-in for 100bb each; K hits on river so Hero loses -100bb actual,
     // but AA has ~82% equity preflop -> All-in EV should be ~ +64bb!
@@ -429,6 +446,16 @@ Total pot 200 | Rake 0`
     expect(hands.filter((hand) => hand.status === 'solved')).toEqual([
       expect.objectContaining({ externalHandId: '9101001', gtoResult: 'best', gtoScore: 100 }),
     ])
+    spot.solverSource = 'sampled_mccfr'
+    spot.exactPrecomputed = false
+    const sampledHand = () => gradeDemo(gto).find((hand) => hand.externalHandId === '9101001')!
+    expect(parseHandGrading(sampledHand().replayJson)).toMatchObject({ source: 'sampled-mccfr' })
+    spot.sampleEvidence = {
+      modelSha256: '0'.repeat(64), continuation: 'fixture', rangeSource: 'fixture', livePositions: ['BTN', 'BB'],
+      seeds: [1], trainingIterations: 1, evaluationIterations: 1, conditionalStatsAvailable: false,
+    }
+    expect(sampledHand()).toMatchObject({ status: 'unsolved', gtoResult: 'unsolved' })
+    spot.sampleEvidence.conditionalStatsAvailable = true
     const uncovered = { ...spot.matrix.AKs!, combos: 0, reach: 0, probs: { F: 0, 'R2.5': 0 } }
     spot.matrix.AKs = uncovered
     expect(gradeDemo(gto).find((hand) => hand.externalHandId === '9101001')).toMatchObject({

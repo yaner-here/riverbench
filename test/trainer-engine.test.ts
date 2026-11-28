@@ -1,6 +1,17 @@
 import { expect, spyOn, test } from 'bun:test'
 import { DEFAULT_TRAINER_SETTINGS } from '../app/actions/practice/public/practice-types.ts'
-import { pickSpotBlueprint, resolveTrainerSpotSolution } from '../app/actions/practice/public/trainer-engine.ts'
+import { pickSpotBlueprint, replayTrainerPreflopAction, resolveTrainerSpotSolution } from '../app/actions/practice/public/trainer-engine.ts'
+
+test('trainer adds only chips not already committed on blinds, reraises and calls', () => {
+  const table = { street: 'preflop', gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' } as const
+  const line = 'F-F-F-R2.5-F'
+  const raise = replayTrainerPreflopAction({ ...table, preflopActions: line }, 'BB', 'R7.5')
+  expect(raise).toMatchObject({ addedBb: 6.5, closed: false, highestBet: 7.5, committed: { BB: 7.5, BTN: 2.5 } })
+  const reraise = replayTrainerPreflopAction({ ...table, preflopActions: line + '-R7.5' }, 'BTN', 'R20')
+  expect(reraise).toMatchObject({ addedBb: 17.5, committed: { BB: 7.5, BTN: 20 } })
+  expect(replayTrainerPreflopAction({ ...table, preflopActions: line + '-R7.5-R20' }, 'BB', 'C'))
+    .toMatchObject({ addedBb: 12.5, closed: true, committed: { BB: 20, BTN: 20 } })
+})
 
 test('a preflop library miss offers actions legal for the replayed betting state', async () => {
   const miss = Object.assign(async () => Response.json({ found: false }), { preconnect: fetch.preconnect })

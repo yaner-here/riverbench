@@ -1,5 +1,6 @@
 /** @jsxImportSource remix/component */
 import { describe, expect, test } from 'bun:test'
+import { createReplaySelection } from '../app/actions/analyze/public/analyze-replay-selection.ts'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -20,6 +21,7 @@ import {
   DEMO_BATCHES,
   TAG_COLORS,
   buildApiFilterPayload,
+  buildFilteredHandsCsv,
   buildHandsCsv,
   buildPracticeDeepLink,
   buildStudyDeepLink,
@@ -48,6 +50,50 @@ const resolveClientEntry = async (_id: string, component: { name: string }) => (
 async function renderHtml(node: RemixNode) {
   return await new Response(renderToStream(node, { resolveClientEntry })).text()
 }
+
+test('CSV export consumes every filtered page and writes one header', async () => {
+  const offsets: number[] = []
+  const chunks = await buildFilteredHandsCsv(async (offset) => {
+    offsets.push(offset)
+    const rows = offset === 0 ? Array.from({ length: 5000 }, () => makeSampleHand()) : [makeSampleHand({ id: 'last' })]
+    return { rows, total: 5001 }
+  })
+  expect(offsets).toEqual([0, 5000])
+  expect(chunks.join('').trimEnd().split('\r\n')).toHaveLength(5002)
+  expect(chunks[1]).toStartWith('"last",')
+  expect(await buildFilteredHandsCsv(async () => ({ rows: [], total: 0 }))).toEqual([])
+  await expect(buildFilteredHandsCsv(async () => ({ rows: [], total: 1 }))).rejects.toThrow('手牌列表已变化')
+})
+
+test('stale replay responses cannot overwrite a newer selection or reopen a closed drawer', async () => {
+  const requests = new Map<string, ReturnType<typeof Promise.withResolvers<HandHistoryRow>>>()
+  const displayed: Array<string | null> = []
+  let errors = 0
+  const replay = createReplaySelection({
+    signal: new AbortController().signal,
+    fetchHand: (id) => {
+      const pending = Promise.withResolvers<HandHistoryRow>()
+      requests.set(id, pending)
+      return pending.promise
+    },
+    showHand: (hand) => displayed.push(hand?.id ?? null),
+    showError: () => { errors++ },
+  })
+  const first = replay.load('first')
+  const second = replay.load('second')
+  requests.get('second')!.resolve(makeSampleHand({ id: 'second' }))
+  await second
+  requests.get('first')!.resolve(makeSampleHand({ id: 'first' }))
+  await first
+  const failing = replay.load('failing')
+  const closing = replay.load('closing')
+  replay.select(null)
+  requests.get('failing')!.reject(new Error('superseded'))
+  requests.get('closing')!.resolve(makeSampleHand({ id: 'closing' }))
+  await Promise.all([failing, closing])
+  expect(displayed).toEqual(['second', null])
+  expect(errors).toBe(0)
+})
 
 function makeSampleHand(overrides: Partial<HandHistoryRow> = {}): HandHistoryRow {
   return {

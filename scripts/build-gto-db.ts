@@ -16,7 +16,9 @@ import {
   evaluatePostflopHand,
   selectCanonicalRiverCards,
   selectCanonicalTurnCards,
+  writeBaselineLibrary,
 } from './baseline-gto-generator.ts'
+import { publishGtoLibrary } from './gto/publish-library.ts'
 import {
   discoverNativeResultDirs,
   normalizeSolvedScenarioSpots,
@@ -44,20 +46,26 @@ export {
   selectCanonicalTurnCards,
 }
 
-export async function buildLibrary(options: {
+type LibraryOptions = {
   outPath?: string
   resultsDir?: string
   resultsDirs?: string[]
   skipNativeOverlay?: boolean
   verifyChecksums?: boolean
-} = {}) {
-  const startedAt = Date.now()
+}
+
+export async function buildLibrary(options: LibraryOptions = {}) {
   const outPath = options.outPath ?? path.resolve(import.meta.dirname, '../data/gto-library.sqlite')
+  const summary = await publishGtoLibrary(outPath, (stagedPath) => buildStagedLibrary(stagedPath, options))
+  return { ...summary, outPath }
+}
+
+async function buildStagedLibrary(outPath: string, options: LibraryOptions) {
+  const startedAt = Date.now()
   const skipNativeOverlay = Boolean(options.skipNativeOverlay)
 
   // 1. Generate the full 64,679-node + 3,400-flop-report baseline fallback foundation
-  const baseline = await buildBaselineLibrary({
-    outPath,
+  const baseline = await writeBaselineLibrary(outPath, {
     skipVacuum: !skipNativeOverlay,
   })
 

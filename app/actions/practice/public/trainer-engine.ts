@@ -1,5 +1,6 @@
 import { cards, deck, handClass, parseRange, ranks, score } from '../../../data/public/poker.js'
 import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
+import { hasConditionalGtoStats } from '../../../data/public/gto-sample-evidence.ts'
 import { runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 import {
@@ -381,6 +382,27 @@ const POSITION_ORDER: Record<SeatPos, number> = {
   HJ: 3,
   CO: 4,
   BTN: 5,
+}
+
+export function replayTrainerPreflopAction(
+  table: Pick<TrainerTableState, 'street' | 'gametype' | 'depth' | 'preflopActions'>,
+  actor: string,
+  actionCode: string,
+) {
+  if (table.street !== 'preflop') return
+  const players = inferPlayersCountFromGametype(table.gametype)
+  const depth = Number(table.depth)
+  const before = analyzePreflopActions(table.preflopActions, players, depth, table.gametype)
+  if (before.actorPos !== actor) return
+  const line = [before.normalized, actionCode].filter(Boolean).join('-')
+  const after = analyzePreflopActions(line, players, depth, table.gametype)
+  if (after.tokens.length !== before.tokens.length + 1) return
+  return {
+    addedBb: Number((after.committed[actor]! - before.committed[actor]!).toFixed(2)),
+    closed: after.closed,
+    highestBet: after.highestBet,
+    committed: after.committed,
+  }
 }
 
 export function inferRelPos(actor: SeatPos, villain: SeatPos): 'IP' | 'OOP' {
@@ -923,7 +945,7 @@ export async function resolveTrainerSpotSolution(params: {
     historySpot: params.historySpot ?? 0,
   }).catch(() => null)
   if (res?.found && res.spot) {
-    if (res.spot.sampleEvidence?.conditionalStatsAvailable === false) {
+    if (!hasConditionalGtoStats(res.spot)) {
       throw new Error('该节点可在学习页查看策略频率，EV 评分暂不可用。')
     }
     spotCache.set(cacheKey, res.spot)

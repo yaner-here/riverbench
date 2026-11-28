@@ -46,6 +46,46 @@ test('keeps repeated actions in order and reconciles the counts at each path bra
   expect(checkCall.next).toMatchObject({ hands: 2, ended: 1, branches: [{ street: 'turn', hands: 1 }] })
 })
 
+test('rejects concurrent decision profile training before listing hands', async () => {
+  const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
+  const originalWorker = globalThis.Worker
+  const started = Promise.withResolvers<PausedWorker>()
+  let reads = 0
+  class PausedWorker {
+    onmessage?: (event: { data: { profile: object } }) => void
+    postMessage() { started.resolve(this) }
+    terminate() {}
+  }
+
+  try {
+    globalThis.Worker = PausedWorker as unknown as typeof Worker
+    storage.analysis.listProfileHands = () => {
+      reads++
+      return { rows: [], matched: 1 }
+    }
+    const app = createAppRouter({ storage })
+    const train = () => app.fetch(new Request('http://127.0.0.1' + routes.decisionProfileApi.train.href(), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ formatGroup: 'CASH', site: 'PokerStars', nickname: 'Hero' }),
+    }))
+    const first = train()
+    const worker = await Promise.race([
+      started.promise,
+      first.then((response) => { throw new Error(`First training returned ${response.status} before starting`) }),
+    ])
+    try {
+      expect((await train()).status).toBe(429)
+      expect(reads).toBe(1)
+    } finally {
+      worker.onmessage?.({ data: { profile: { hands: 1 } } })
+      expect((await first).status).toBe(200)
+    }
+  } finally {
+    globalThis.Worker = originalWorker
+    storage.close()
+  }
+})
+
 test('uses only the board and betting state visible at each decision', () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:' })
   try {

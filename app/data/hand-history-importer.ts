@@ -1,10 +1,11 @@
 import { resolveAllInEvSpot } from './hand-all-in-ev.ts'
 import { parseHistory } from './public/history.js'
 import { cardText, cards, equity, handClass } from './public/poker.js'
-import type { HandHistoryDraft, HandHistoryRecord, IGtoLibraryRepository } from './storage/interfaces.ts'
+import { hasConditionalGtoStats } from './public/gto-sample-evidence.ts'
+import type { HandGradingSource, HandHistoryDraft, HandHistoryRecord, IGtoLibraryRepository } from './storage/interfaces.ts'
 
 export interface HandGradingProvenance {
-  source: 'browser-cfr' | 'native-cfr' | 'heuristic-library' | 'unsolved'
+  source: HandGradingSource
   street: 'preflop' | 'flop' | 'turn' | 'river' | null
   label: string
   provenance: string
@@ -113,16 +114,12 @@ const ZONE_OFFSETS_MINUTES: Record<string, number> = {
   GMT: 0,
   Z: 0,
   WET: 0,
-  ET: -300,
   EST: -300,
   EDT: -240,
-  CT: -360,
   CST: -360,
   CDT: -300,
-  MT: -420,
   MST: -420,
   MDT: -360,
-  PT: -480,
   PST: -480,
   PDT: -420,
   CET: 60,
@@ -135,6 +132,36 @@ const ZONE_OFFSETS_MINUTES: Record<string, number> = {
   HKT: 480,
   JST: 540,
   KST: 540,
+}
+
+const REGIONAL_ZONES = new Map([
+  ['ET', 'America/New_York'],
+  ['CT', 'America/Chicago'],
+  ['MT', 'America/Denver'],
+  ['PT', 'America/Los_Angeles'],
+])
+const regionFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function fixedOffsetMinutes(zone: string) {
+  const match = zone.match(/^([+-])(\d{2}):?(\d{2})$/)
+  return match ? (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3])) : 0
+}
+
+function regionalWallTimeToUtc(wallMs: number, timeZone: string) {
+  const formatter = regionFormatters.get(timeZone) ??
+    new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
+  regionFormatters.set(timeZone, formatter)
+  const offsetMs = (instant: number) => {
+    const zone = formatter.formatToParts(instant).find((part) => part.type === 'timeZoneName')?.value ?? ''
+    return fixedOffsetMinutes(zone.replace(/^GMT/, '')) * 60_000
+  }
+  const assumedOffset = offsetMs(wallMs)
+  const first = wallMs - assumedOffset
+  const actualOffset = offsetMs(first)
+  if (actualOffset === assumedOffset) return first
+  const corrected = wallMs - actualOffset
+  // Prefer the first occurrence of a repeated hour. A missing spring hour moves forward.
+  return corrected + offsetMs(corrected) === wallMs ? corrected : first
 }
 
 function parseRecordedTimestamp(
@@ -158,21 +185,12 @@ function parseRecordedTimestamp(
       second = Number(tm[3])
     }
   }
-  let offsetMinutes = 0
+  const wallMs = Date.UTC(year, month, day, hour, minute, second)
+  if (!Number.isFinite(wallMs)) return fallbackMs
   const zone = recordedAt.zone?.trim().toUpperCase() ?? ''
-  if (zone) {
-    if (zone in ZONE_OFFSETS_MINUTES) {
-      offsetMinutes = ZONE_OFFSETS_MINUTES[zone]!
-    } else {
-      const zm = zone.match(/^([+-])(\d{2}):?(\d{2})$/)
-      if (zm) {
-        const sign = zm[1] === '-' ? -1 : 1
-        offsetMinutes = sign * (Number(zm[2]) * 60 + Number(zm[3]))
-      }
-    }
-  }
-  const utcMs = Date.UTC(year, month, day, hour, minute, second) - offsetMinutes * 60_000
-  return Number.isFinite(utcMs) ? utcMs : fallbackMs
+  const region = REGIONAL_ZONES.get(zone)
+  if (region) return regionalWallTimeToUtc(wallMs, region)
+  return wallMs - (ZONE_OFFSETS_MINUTES[zone] ?? fixedOffsetMinutes(zone)) * 60_000
 }
 
 function deriveHandClass(hole: string[]): string {
@@ -352,6 +370,12 @@ function mapHeroPreflopNodeCandidates(params: {
   return out
 }
 
+const offlineGradingSources = {
+  native_cfr: { source: 'native-cfr', label: '预计算 GTO 库', provenance: '基于本地原生 river-gto CFR+ 预计算均衡策略库评估。' },
+  sampled_mccfr: { source: 'sampled-mccfr', label: '预计算采样策略库（近似）', provenance: '基于本地采样 MCCFR 策略及条件 EV 估计评分。' },
+  baseline_fallback: { source: 'heuristic-library', label: '启发式参考库（近似）', provenance: '基于本地预计算基线策略表评估（非实时 CFR 均衡求解）。' },
+} as const
+
 function scoreFromSpotCell(
   spot: NonNullable<ReturnType<IGtoLibraryRepository['getSpotSolution']>>,
   hc: string,
@@ -367,6 +391,7 @@ function scoreFromSpotCell(
   status: HandHistoryRecord['status']
   grading: HandGradingProvenance
 } | null {
+  if (!hasConditionalGtoStats(spot)) return null
   const cell = spot.matrix[hc]
   if (!cell) return null
   const probs = cell.probs ?? {}
@@ -436,7 +461,7 @@ function scoreFromSpotCell(
 
   const gtoScore = Number(Math.max(0, Math.min(100, 100 - freqDiffPct * 0.65 - evLossBb * 18)).toFixed(1))
   const evLossPct = Number(Math.min(100, (evLossBb / Math.max(1, spot.potBb)) * 100).toFixed(1))
-  const isNativeCfr = spot.solverSource === 'native_cfr' || (spot.exactPrecomputed && spot.solverSource !== 'baseline_fallback')
+  const source = spot.solverSource ?? (spot.exactPrecomputed ? 'native_cfr' : 'baseline_fallback')
   return {
     gtoScore,
     evLossBb,
@@ -445,15 +470,11 @@ function scoreFromSpotCell(
     freqDiffPct,
     status: 'solved',
     grading: {
-      source: isNativeCfr ? 'native-cfr' : 'heuristic-library',
+      ...offlineGradingSources[source],
       street,
-      label: isNativeCfr ? '预计算 GTO 库' : '启发式参考库（近似）',
       spotKey: spot.spotKey,
       heroAction: matchKey,
       heroFreqPct: Number((chosenP * 100).toFixed(1)),
-      provenance: isNativeCfr
-        ? '基于本地原生 river-gto CFR+ 预计算均衡策略库评估。'
-        : '基于本地预计算基线策略表评估（非实时 CFR 均衡求解）。',
     },
   }
 }

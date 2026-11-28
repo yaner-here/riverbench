@@ -1,3 +1,4 @@
+import type { HandGradingSource } from '../../../data/storage/interfaces.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 
 export type AnalyzeSection = 'hands' | 'reports' | 'uploads'
@@ -140,7 +141,7 @@ export interface GtoReportMetric {
 }
 
 export interface HandGradingInfo {
-  source: 'browser-cfr' | 'native-cfr' | 'heuristic-library' | 'unsolved'
+  source: HandGradingSource
   street: 'preflop' | 'flop' | 'turn' | 'river' | null
   label: string
   provenance: string
@@ -766,7 +767,7 @@ export function buildPracticeDeepLink(hand: HandHistoryRow): string {
   return `/practice/trainer?${params.toString()}`
 }
 
-export function buildHandsCsv(rows: HandHistoryRow[]): string {
+export function buildHandsCsv(rows: HandHistoryRow[], includeHeader = true): string {
   const esc = (v: unknown) => {
     const raw = String(v ?? '')
     const isSignedNumber = /^[+-]?\d+(?:\.\d+)?$/.test(raw.trim())
@@ -797,7 +798,7 @@ export function buildHandsCsv(rows: HandHistoryRow[]): string {
     'tag',
     'note',
   ]
-  const lines = [headers.join(',')]
+  const lines = includeHeader ? [headers.join(',')] : []
   for (const r of rows) {
     lines.push(
       [
@@ -829,6 +830,24 @@ export function buildHandsCsv(rows: HandHistoryRow[]): string {
     )
   }
   return lines.join('\r\n') + '\r\n'
+}
+
+export async function buildFilteredHandsCsv(
+  loadPage: (offset: number) => Promise<{ rows: HandHistoryRow[]; total: number }>,
+): Promise<string[]> {
+  const first = await loadPage(0)
+  if (first.total === 0) return []
+  const chunks: string[] = []
+  let page = first
+  for (let offset = 0; offset < first.total;) {
+    if (!page.rows.length || page.total !== first.total || offset + page.rows.length > first.total) {
+      throw new Error('导出期间手牌列表已变化，请重试。')
+    }
+    chunks.push(buildHandsCsv(page.rows, offset === 0))
+    offset += page.rows.length
+    if (offset < first.total) page = await loadPage(offset)
+  }
+  return chunks
 }
 
 export const DEMO_BATCHES: ReadonlyArray<{ filename: string; source: string; text: string }> = [

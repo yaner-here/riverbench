@@ -17,5 +17,6 @@
     "jsxImportSource": "remix/component",
     "noEmit": true
   },
+  "include": ["app", "scripts", "test", "server.ts", "drizzle.config.ts", "drizzle.gto.config.ts"],
   "exclude": ["node_modules", "dist", "tmp", "build", "native/**/build"]
 }

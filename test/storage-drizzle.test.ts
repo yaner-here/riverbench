@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -456,6 +457,43 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
       })
       expect(ctx.practice.listDrills(userA.id, { type: 'public' }).find((d) => d.id === publicDrillId)?.handsPlayed).toBe(1)
       expect(ctx.practice.listDrills(userB.id, { type: 'public' }).find((d) => d.id === publicDrillId)?.handsPlayed).toBe(0)
+    })
+  })
+
+  test('increments practice totals exactly across retries, multi-street hands and legacy sessions', () => {
+    withTempStorage((ctx, dir) => {
+      const user = ctx.users.createUser({ email: 'totals@example.invalid', displayName: 'Totals', passwordHash: 'fixture' })
+      const drill = ctx.practice.createDrill(user.id, {
+        name: 'Drill', format: 'Cash', tags: [], starred: false, sortOrder: 0, configJson: '{}',
+      })
+      const session = ctx.practice.createSessionRecord(user.id, {
+        drillId: drill.id, name: 'Session', format: 'Cash',
+        handsCount: 4, movesCount: 5, mistakesCount: 2,
+        gtoScoreAvg: 50, evLossTotal: 10, evLossAvg: 2, freqDiffAvg: 20, starred: false,
+        gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 2, blunder: 0 },
+      })
+      const input = {
+        sessionId: session.id, handId: 'same-hand', format: 'Cash', potType: 'SRP', heroPos: 'BB',
+        holeCards: 'AsKd', board: '7c4h2s', grade: 'best', gtoScore: 100, evLossBb: 0.004, evLossPotPct: 0,
+        freqDiffPct: 0.04, actionsJson: '[]', spotUrl: '/solutions', starred: false,
+      } as const
+      ctx.practice.recordPracticeHand(user.id, input, 'move-1')
+      ctx.practice.recordPracticeHand(user.id, input, 'move-1')
+      ctx.practice.recordPracticeHand(user.id, input, 'move-2')
+      const sqlite = new Database(join(dir, 'wb.sqlite'))
+      try {
+        sqlite.query('UPDATE practice_sessions SET raw_score_sum = NULL, raw_ev_loss_sum = NULL, raw_freq_diff_sum = NULL WHERE id = ?')
+          .run(session.id)
+      } finally {
+        sqlite.close()
+      }
+      ctx.practice.recordPracticeHand(user.id, { ...input, handId: undefined, grade: 'mistake', gtoScore: 40 }, 'move-3')
+      ctx.practice.recordPracticeHand(user.id, input, 'move-4')
+      expect(ctx.practice.listSessions(user.id)[0]).toMatchObject({
+        handsCount: 2, movesCount: 4, mistakesCount: 1, gtoScoreAvg: 85, evLossTotal: 0.02,
+        gradingCounts: { best: 3, mistake: 1 },
+      })
+      expect(ctx.practice.listDrills(user.id, { type: 'my' })[0]).toMatchObject({ handsPlayed: 2, avgGtoScore: 85 })
     })
   })
 

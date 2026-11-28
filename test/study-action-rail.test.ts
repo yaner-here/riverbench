@@ -2,7 +2,6 @@ import { describe, expect, test } from 'bun:test'
 
 import { router } from '../app/router.ts'
 import {
-  DEFAULT_OFFLINE_SPOT,
   analyzePreflopActions,
   analyzeStreetActions,
   buildActionRailNodes,
@@ -23,6 +22,7 @@ import {
   simulatePostflopStreet,
   type SpotSolutionModel,
 } from '../app/actions/study/public/study-types.ts'
+import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 
 function makeSpot(overrides: Partial<SpotSolutionModel>): SpotSolutionModel {
