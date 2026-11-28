@@ -781,22 +781,21 @@ export const StudyPage = clientEntry(
       const cacheKey = cachePolicy === 'prefer'
         ? `${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${solverSettings[street].algorithm}|${fullTree ? solverSettings.fullTreeDeck : ''}`
         : undefined
+      const createCurrentNodePreview = () => createClosedSpotState(spot, {
+        gametype, depth, board, street, preflopActions, flopActions, turnActions, riverActions, historySpot,
+        actorPos: handProg.actorPos ?? spot.actorPos, villainPos: handProg.villainPos,
+        potBb: handProg.currentPotBb, stackBb: handProg.actorStackBeforeBb, heroRangeCount: 0, villainRangeCount: 0,
+      })
       const showUnavailable = (message: string) => {
         if (street !== 'preflop') {
-          spot = createClosedSpotState(spot, { gametype, depth, board, street, preflopActions, flopActions, turnActions,
-            riverActions, historySpot, actorPos: handProg.actorPos ?? spot.actorPos, villainPos: handProg.villainPos,
-            potBb: handProg.currentPotBb, stackBb: handProg.actorStackBeforeBb, heroRangeCount: 0, villainRangeCount: 0 })
+          spot = createCurrentNodePreview()
         }
         loadingSpot = false
         statusMessage = message
         void handle.update()
       }
       const solveFullTreeNode = (algorithm: NonNullable<typeof fullTree>) => {
-        const preview = createClosedSpotState(spot, {
-          gametype, depth, board, street, preflopActions, flopActions, turnActions, riverActions, historySpot,
-          actorPos: handProg.actorPos ?? spot.actorPos, villainPos: handProg.villainPos,
-          potBb: handProg.currentPotBb, stackBb: handProg.actorStackBeforeBb, heroRangeCount: 0, villainRangeCount: 0,
-        })
+        const preview = createCurrentNodePreview()
         spot = preview
         const deck = solverSettings.fullTreeDeck
         return solveStudySpot((_, signal) => solveStudyFullTree(preview, algorithm, deck, signal),
