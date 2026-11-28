@@ -1,7 +1,7 @@
 /**
  * Remix 3 client entry for the RiverBench Dashboard (/) view.
  * Hydrates live Practice & Analyze telemetry, persists customizable
- * shortcut visibility + drag/button ordering via PUT /account/settings/.
+ * shortcut visibility + drag/button ordering via PATCH /accounts/settings/.
  */
 import { clientEntry, on } from 'remix/component'
 import type { Handle } from 'remix/component'
@@ -426,8 +426,8 @@ export const DashboardView = clientEntry(
         // ignore
       }
       try {
-        const res = await fetch(routes.workbenchApi.accountSettingsPut.href(), {
-          method: 'PUT',
+        const res = await fetch(routes.workbenchApi.accountsSettingsPatch.href(), {
+          method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ dashboardTiles: selectedIds }),
         })
@@ -528,7 +528,6 @@ export const DashboardView = clientEntry(
             <DashboardResources />
           </div>
 
-          {/* Full Customize Dashboard Modal (9 Selected + 5 Available Tiles + Drag/Button Reorder + PUT /account/settings/) */}
           <DashboardShortcutDialog
             tr={tr}
             draftSelectedTiles={draftSelectedTiles}

@@ -463,16 +463,30 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
       const setCookie = regRes.headers.get('set-cookie')?.split(';')[0] ?? ''
       expect(setCookie).toContain('rw_session=')
 
-      // Save reordered dashboard tiles via PUT /account/settings/
-      const customOrder = ['PracticeTrainer', 'StudySolutions_lib', 'UserAppearance']
+      const legacyOrder = JSON.stringify(['UserAppearance'])
       const putRes = await app.fetch(
         new Request('http://127.0.0.1/account/settings/', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', Cookie: setCookie },
-          body: JSON.stringify({ dashboardTiles: customOrder }),
+          body: JSON.stringify({ dashboardTilesJson: legacyOrder }),
         }),
       )
       expect(putRes.status).toBe(200)
+      expect(await putRes.json()).toMatchObject({ dashboardTilesJson: legacyOrder })
+
+      const customOrder = ['PracticeTrainer', 'StudySolutions_lib', 'UserAppearance']
+      const patchRes = await app.fetch(
+        new Request('http://127.0.0.1/accounts/settings/', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json', Cookie: setCookie },
+          body: JSON.stringify({ dashboardTiles: customOrder }),
+        }),
+      )
+      expect(patchRes.status).toBe(200)
+      const legacyRead = await app.fetch(new Request('http://127.0.0.1/account/settings/', {
+        headers: { Cookie: setCookie },
+      }))
+      expect(await legacyRead.json()).toMatchObject({ dashboardTilesJson: JSON.stringify(customOrder) })
 
       const shortcutsRes = await app.fetch(
         new Request('http://127.0.0.1/poker/shortcuts/available-shortcuts/', {

@@ -185,6 +185,39 @@ const AVAILABLE_HAND_COLUMNS = [
   { key: 'tag', label: '标签', sortable: false, defaultVisible: true },
 ]
 
+function readAccountSettings(context: AppContext) {
+  const actor = requireActorUser(context)
+  if (!actor.ok) return actor.response
+  return json(context.get(StorageKey).settings.getSettings(actor.user.id))
+}
+
+async function saveAccountSettings(context: AppContext, allowLegacyJsonFields = false) {
+  const actor = requireActorUser(context)
+  if (!actor.ok) return actor.response
+  try {
+    const body = await readJsonBody(context.request)
+    if (
+      body.trainerPrefs !== undefined &&
+      (!body.trainerPrefs || typeof body.trainerPrefs !== 'object' || Array.isArray(body.trainerPrefs))
+    ) {
+      return json({ error: 'trainerPrefs 必须为对象。' }, 400)
+    }
+    const fields = ['appearance', 'hotkeys', 'gameSettings', 'dashboardTiles', 'trainerPrefs']
+    const encoded = Object.fromEntries(fields.map((field) => {
+      const column = `${field}Json`
+      const value = allowLegacyJsonFields && body[column] !== undefined ? body[column] : JSON.stringify(body[field])
+      return [column, value]
+    }))
+    return json(context.get(StorageKey).settings.upsertSettings(actor.user.id, {
+      locale: body.locale,
+      variant: body.variant,
+      ...encoded,
+    }))
+  } catch (err) {
+    return json({ error: err instanceof Error ? err.message : allowLegacyJsonFields ? '保存设置失败。' : '更新设置失败。' }, 400)
+  }
+}
+
 export default createController(routes.workbenchApi, {
   actions: {
     async authLogin(context: AppContext) {
@@ -304,44 +337,10 @@ export default createController(routes.workbenchApi, {
       })
     },
 
-    accountSettingsGet(context: AppContext) {
-      const actor = requireActorUser(context)
-      if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      return json(storage.settings.getSettings(actor.user.id))
-    },
-
-    async accountSettingsPut(context: AppContext) {
-      const actor = requireActorUser(context)
-      if (!actor.ok) return actor.response
-      try {
-        const storage = context.get(StorageKey)
-        const body = await readJsonBody(context.request)
-        if (
-          body.trainerPrefs !== undefined &&
-          (!body.trainerPrefs || typeof body.trainerPrefs !== 'object' || Array.isArray(body.trainerPrefs))
-        ) {
-          return json({ error: 'trainerPrefs 必须为对象。' }, 400)
-        }
-        const updated = storage.settings.upsertSettings(actor.user.id, {
-          ...(body.locale !== undefined ? { locale: body.locale } : {}),
-          ...(body.variant !== undefined ? { variant: body.variant } : {}),
-          ...(body.appearance !== undefined ? { appearanceJson: JSON.stringify(body.appearance) } : {}),
-          ...(body.appearanceJson !== undefined ? { appearanceJson: body.appearanceJson } : {}),
-          ...(body.hotkeys !== undefined ? { hotkeysJson: JSON.stringify(body.hotkeys) } : {}),
-          ...(body.hotkeysJson !== undefined ? { hotkeysJson: body.hotkeysJson } : {}),
-          ...(body.gameSettings !== undefined ? { gameSettingsJson: JSON.stringify(body.gameSettings) } : {}),
-          ...(body.gameSettingsJson !== undefined ? { gameSettingsJson: body.gameSettingsJson } : {}),
-          ...(body.dashboardTiles !== undefined ? { dashboardTilesJson: JSON.stringify(body.dashboardTiles) } : {}),
-          ...(body.dashboardTilesJson !== undefined ? { dashboardTilesJson: body.dashboardTilesJson } : {}),
-          ...(body.trainerPrefs !== undefined ? { trainerPrefsJson: JSON.stringify(body.trainerPrefs) } : {}),
-          ...(body.trainerPrefsJson !== undefined ? { trainerPrefsJson: body.trainerPrefsJson } : {}),
-        })
-        return json(updated)
-      } catch (err) {
-        return json({ error: err instanceof Error ? err.message : '保存设置失败。' }, 400)
-      }
-    },
+    accountSettingsGet: readAccountSettings,
+    accountSettingsPut: (context) => saveAccountSettings(context, true),
+    accountsSettingsGet: readAccountSettings,
+    accountsSettingsPatch: (context) => saveAccountSettings(context),
 
     practiceDrillsList(context: AppContext) {
       const actor = requireActorUser(context)
@@ -744,40 +743,6 @@ export default createController(routes.workbenchApi, {
         return json({ ok: true, code, user: updated ? toPublicUser(updated) : actor.user })
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '兑换码请求格式无效。' }, 400)
-      }
-    },
-
-    accountsSettingsGet(context: AppContext) {
-      const actor = requireActorUser(context)
-      if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      return json(storage.settings.getSettings(actor.user.id))
-    },
-
-    async accountsSettingsPatch(context: AppContext) {
-      const actor = requireActorUser(context)
-      if (!actor.ok) return actor.response
-      try {
-        const storage = context.get(StorageKey)
-        const body = await readJsonBody(context.request)
-        if (
-          body.trainerPrefs !== undefined &&
-          (!body.trainerPrefs || typeof body.trainerPrefs !== 'object' || Array.isArray(body.trainerPrefs))
-        ) {
-          return json({ error: 'trainerPrefs 必须为对象。' }, 400)
-        }
-        const updated = storage.settings.upsertSettings(actor.user.id, {
-          ...(body.locale !== undefined ? { locale: body.locale } : {}),
-          ...(body.variant !== undefined ? { variant: body.variant } : {}),
-          ...(body.appearance !== undefined ? { appearanceJson: JSON.stringify(body.appearance) } : {}),
-          ...(body.hotkeys !== undefined ? { hotkeysJson: JSON.stringify(body.hotkeys) } : {}),
-          ...(body.gameSettings !== undefined ? { gameSettingsJson: JSON.stringify(body.gameSettings) } : {}),
-          ...(body.dashboardTiles !== undefined ? { dashboardTilesJson: JSON.stringify(body.dashboardTiles) } : {}),
-          ...(body.trainerPrefs !== undefined ? { trainerPrefsJson: JSON.stringify(body.trainerPrefs) } : {}),
-        })
-        return json(updated)
-      } catch (err) {
-        return json({ error: err instanceof Error ? err.message : '更新设置失败。' }, 400)
       }
     },
 
