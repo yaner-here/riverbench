@@ -1,6 +1,6 @@
 import { resolveAllInEvSpot } from './hand-all-in-ev.ts'
 import { parseHistory } from './public/history.js'
-import { cardText, cards, equity, handClass } from './public/poker.js'
+import { cards, equity, handClass } from './public/poker.js'
 import { hasConditionalGtoStats } from './public/gto-sample-evidence.ts'
 import type { HandGradingProvenance, HandHistoryRecord } from './public/hand-history-types.ts'
 import type { HandHistoryDraft, IGtoLibraryRepository } from './storage/interfaces.ts'

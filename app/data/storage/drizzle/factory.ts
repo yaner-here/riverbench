@@ -168,14 +168,13 @@ export function createDrizzleStorageContext(options: CreateDrizzleStorageOptions
     close() {
       try {
         gto.close()
-      } catch {}
-      try {
-        gtoHandle.sqlite.close()
-      } catch {}
-      try {
-        wb.sqlite.exec('PRAGMA wal_checkpoint(TRUNCATE);')
-        wb.sqlite.close()
-      } catch {}
+      } finally {
+        try {
+          wb.sqlite.exec('PRAGMA wal_checkpoint(TRUNCATE);')
+        } finally {
+          wb.sqlite.close()
+        }
+      }
     },
   }
 }

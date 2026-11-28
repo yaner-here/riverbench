@@ -287,17 +287,6 @@ export const MTT_8M_FT_ICM_MODEL: TournamentModelSpec = {
   offTableStacksBb: [],
   bounties: null,
 }
-export const MTT_8M_ICM_MODEL = MTT_8M_FT_ICM_MODEL
-
-export const MTT_8M_FT_PKO_MODEL: TournamentModelSpec = {
-  prizes: [25.0, 18.0, 13.0, 9.5, 7.0, 5.2, 4.0, 3.3],
-  offTableStacksBb: [],
-  bounties: {
-    cashFraction: 0.5,
-    progressiveFactor: 0.5,
-    startingBounties: [10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0, 10.0],
-  },
-}
 
 // Linear cEV + PKO model normalized to a 100-unit prize pool (single-prize pool proportional
 // to chips, zero ICM bubble distortion, with starting head bounties in matching pool units).
@@ -310,7 +299,6 @@ export const MTT_8M_CEV_PKO_MODEL: TournamentModelSpec = {
     startingBounties: [8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0, 8.0],
   },
 }
-export const MTT_8M_PKO_MODEL = MTT_8M_CEV_PKO_MODEL
 
 export const WTA_TOURNAMENT_MODEL: TournamentModelSpec = {
   prizes: [100.0],

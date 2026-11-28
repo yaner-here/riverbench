@@ -2,7 +2,7 @@ import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
 
-import { cards, cardText } from '../app/data/public/poker.js'
+import { cards } from '../app/data/public/poker.js'
 import type {
   GtoBlockerImpact,
   GtoBreakdownBucket,

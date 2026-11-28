@@ -7,19 +7,13 @@ import { Document, type WorkbenchPage } from './document.tsx'
 import { parseBoardCards } from '../data/public/hand-progression.ts'
 import { parseStudySearchParams } from './study/public/study-types.ts'
 
-type RenderableContext = Pick<AppContext, 'render' | 'url'> &
-  Parameters<typeof getCspNonce>[0] & { get?: (key: any) => any }
-
 export async function renderPage(
-  context: RenderableContext,
+  context: AppContext,
   page: WorkbenchPage,
   subpage?: string,
 ) {
-  let auth: { user: any; loggedOut: boolean } | undefined
-  try {
-    auth = typeof context.get === 'function' ? context.get(AuthKey) : undefined
-  } catch {}
-  if (auth?.loggedOut && page !== 'login') {
+  const auth = context.get(AuthKey)
+  if (auth.loggedOut && page !== 'login') {
     return new Response(null, { status: 302, headers: { Location: '/login' } })
   }
 
@@ -42,7 +36,7 @@ export async function renderPage(
       scriptEntry={scriptEntry}
       studyTabs={study && { tab: study.tab, dataTab: study.dataTab, matrixView: study.matrixView }}
       studyInitialPreflop={initialPreflop}
-      currentUser={auth?.user ?? null}
+      currentUser={auth.user}
     />,
     {
       headers: { 'Cache-Control': 'private, no-cache' },
