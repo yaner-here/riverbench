@@ -113,16 +113,12 @@ const ZONE_OFFSETS_MINUTES: Record<string, number> = {
   GMT: 0,
   Z: 0,
   WET: 0,
-  ET: -300,
   EST: -300,
   EDT: -240,
-  CT: -360,
   CST: -360,
   CDT: -300,
-  MT: -420,
   MST: -420,
   MDT: -360,
-  PT: -480,
   PST: -480,
   PDT: -420,
   CET: 60,
@@ -135,6 +131,36 @@ const ZONE_OFFSETS_MINUTES: Record<string, number> = {
   HKT: 480,
   JST: 540,
   KST: 540,
+}
+
+const REGIONAL_ZONES = new Map([
+  ['ET', 'America/New_York'],
+  ['CT', 'America/Chicago'],
+  ['MT', 'America/Denver'],
+  ['PT', 'America/Los_Angeles'],
+])
+const regionFormatters = new Map<string, Intl.DateTimeFormat>()
+
+function fixedOffsetMinutes(zone: string) {
+  const match = zone.match(/^([+-])(\d{2}):?(\d{2})$/)
+  return match ? (match[1] === '-' ? -1 : 1) * (Number(match[2]) * 60 + Number(match[3])) : 0
+}
+
+function regionalWallTimeToUtc(wallMs: number, timeZone: string) {
+  const formatter = regionFormatters.get(timeZone) ??
+    new Intl.DateTimeFormat('en-US', { timeZone, timeZoneName: 'longOffset' })
+  regionFormatters.set(timeZone, formatter)
+  const offsetMs = (instant: number) => {
+    const zone = formatter.formatToParts(instant).find((part) => part.type === 'timeZoneName')?.value ?? ''
+    return fixedOffsetMinutes(zone.replace(/^GMT/, '')) * 60_000
+  }
+  const assumedOffset = offsetMs(wallMs)
+  const first = wallMs - assumedOffset
+  const actualOffset = offsetMs(first)
+  if (actualOffset === assumedOffset) return first
+  const corrected = wallMs - actualOffset
+  // Prefer the first occurrence of a repeated hour. A missing spring hour moves forward.
+  return corrected + offsetMs(corrected) === wallMs ? corrected : first
 }
 
 function parseRecordedTimestamp(
@@ -158,21 +184,12 @@ function parseRecordedTimestamp(
       second = Number(tm[3])
     }
   }
-  let offsetMinutes = 0
+  const wallMs = Date.UTC(year, month, day, hour, minute, second)
+  if (!Number.isFinite(wallMs)) return fallbackMs
   const zone = recordedAt.zone?.trim().toUpperCase() ?? ''
-  if (zone) {
-    if (zone in ZONE_OFFSETS_MINUTES) {
-      offsetMinutes = ZONE_OFFSETS_MINUTES[zone]!
-    } else {
-      const zm = zone.match(/^([+-])(\d{2}):?(\d{2})$/)
-      if (zm) {
-        const sign = zm[1] === '-' ? -1 : 1
-        offsetMinutes = sign * (Number(zm[2]) * 60 + Number(zm[3]))
-      }
-    }
-  }
-  const utcMs = Date.UTC(year, month, day, hour, minute, second) - offsetMinutes * 60_000
-  return Number.isFinite(utcMs) ? utcMs : fallbackMs
+  const region = REGIONAL_ZONES.get(zone)
+  if (region) return regionalWallTimeToUtc(wallMs, region)
+  return wallMs - (ZONE_OFFSETS_MINUTES[zone] ?? fixedOffsetMinutes(zone)) * 60_000
 }
 
 function deriveHandClass(hole: string[]): string {
