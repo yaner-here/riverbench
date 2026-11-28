@@ -3,6 +3,7 @@
 #include "test_support.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <map>
 
 namespace {
@@ -90,6 +91,58 @@ void unequal_commitments_ties_dead_chips_and_rake_are_exact() {
     vector_near(compact.solution.evaluation.utilities, {-3, 4.5}, "uniform raked rank-tie payoff");
     vector_near(compact.solution.evaluation.best_response_utilities, {0, 4.5}, "caller improves and all-in seat cannot");
     near(compact.solution.evaluation.nash_conv, 3, "single profitable deviation");
+}
+
+void tied_counterfactual_actions_remain_uniform() {
+    poker::Config game;
+    game.board = cards("Kh5s2dAd");
+    game.seats.resize(2);
+    for (auto& seat : game.seats) {
+        seat.stack = 8;
+        seat.committed = 10;
+    }
+    game.seats[0].range = {{cards("4c6d"), 2}};
+    game.seats[1].range = {{cards("TsQd"), 2}, {cards("9sKd"), 3},
+                          {cards("Ah9c"), 4}, {cards("2s6s"), 5}};
+    game.raises[3] = {{poker::RaiseKind::all_in}};
+    gto::SolveOptions options;
+    options.iterations = 5;
+    options.algorithm = gto::Algorithm::dcfr;
+    const std::string target = "8,17,|/46/15/1/49/0=check/1=check/board,19/0=check/1=raise:8";
+    for (bool reversed : {false, true}) {
+        if (reversed) std::reverse(game.seats[1].range.begin(), game.seats[1].range.end());
+        const auto explicit_result = poker::solve(game, options);
+        const auto compact_result = poker::solve_compact_turn(game, options);
+        for (const auto* solution : {&explicit_result, &compact_result.solution}) {
+            const auto row = std::find_if(solution->strategy.begin(), solution->strategy.end(),
+                [&](const gto::StrategyRow& row) { return row.player == 0 && row.information_set == target; });
+            check(row != solution->strategy.end(), "weighted river response must be present");
+            check(row->actions == std::vector<std::string>{"fold", "call"}, "river response action order");
+            vector_near(row->probabilities, {.5, .5}, "equivalent actions retain uniform regret matching");
+            const auto& report = solution->evaluation.information_sets[row - solution->strategy.begin()];
+            near(*report.action_evs[0], -10, "fold EV");
+            near(*report.action_evs[1], -10, "call EV after blockers");
+        }
+        near(explicit_result.evaluation.nash_conv, compact_result.solution.evaluation.nash_conv,
+             "matching whole-game NashConv after the indifferent decision");
+    }
+
+    // The 6s blocks the fourth combo. A one-ULP change to a remaining losing
+    // weight changes the exact sign, even if the rounded joint prior cannot.
+    std::reverse(game.seats[1].range.begin(), game.seats[1].range.end());
+    game.board.push_back(poker::parse_card("6s"));
+    game.seats[1].stack = 0;
+    game.seats[1].committed = 18;
+    game.seats[1].street_committed = 8;
+    game.current_bet = game.last_full_raise = 8;
+    options.iterations = 2;
+    for (const auto toward : {0.0, std::numeric_limits<double>::infinity()}) {
+        game.seats[1].range[2].weight = std::nextafter(4.0, toward);
+        const auto result = poker::solve(game, options);
+        check(result.strategy.size() == 1, "river snapshot has one decision");
+        near(result.strategy[0].probabilities[1], toward == 0 ? .9 : .1,
+             "the original binary range weight resolves the sign of a one-ULP perturbation", 1e-14);
+    }
 }
 
 void weighted_private_hands_match_a_hand_counted_showdown() {
@@ -256,6 +309,8 @@ void compact_flop_three_street_dcfr_threads_and_allin_match_explicit_tree() {
     game.raises[1] = {{poker::RaiseKind::to, 5}, {poker::RaiseKind::all_in}};
     game.raises[2] = {{poker::RaiseKind::to, 5}};
     game.raises[3] = {{poker::RaiseKind::all_in}};
+    const auto materialized = poker::build_game(game);
+    compare_with_materialized_tree(poker::solve_compact_flop(game, {1}).solution, poker::solve(game, {1}));
 
     for (const auto alg : {gto::Algorithm::vanilla, gto::Algorithm::cfr_plus, gto::Algorithm::dcfr}) {
         gto::SolveOptions serial_opts{18, 1};
@@ -265,13 +320,18 @@ void compact_flop_three_street_dcfr_threads_and_allin_match_explicit_tree() {
 
         const auto compact_serial = poker::solve_compact_flop(game, serial_opts);
         const auto compact_mt = poker::solve_compact(game, mt_opts);
-        const auto explicit_ref = poker::solve(game, serial_opts);
 
         check(compact_mt.solution.threads_used == 4, "compact flop uses requested worker threads");
-        check(compact_serial.solution.nodes == explicit_ref.nodes,
+        check(compact_serial.solution.nodes == materialized.nodes.size(),
               "compact flop logical node count matches explicit tree including flop all-in runout");
-        compare_with_materialized_tree(compact_serial.solution, explicit_ref);
-        compare_with_materialized_tree(compact_mt.solution, explicit_ref);
+        // Independently trained finite profiles can choose different actions
+        // around an indifferent decision. Score each of the actual policies.
+        for (const auto* result : {&compact_serial.solution, &compact_mt.solution}) {
+            gto::SolveResult explicit_ref;
+            explicit_ref.strategy = result->strategy;
+            explicit_ref.evaluation = gto::evaluate(materialized, explicit_ref.strategy);
+            compare_with_materialized_tree(*result, explicit_ref);
+        }
     }
 }
 
@@ -535,6 +595,7 @@ void compact_reports_exact_showdown_equity_and_suit_isomorphic_runout_compressio
 
 int main() {
     return test::run({{"rank ties, uncalled chips, rake, and dead pot", unequal_commitments_ties_dead_chips_and_rake_are_exact},
+                      {"numerical ties retain uniform regret matching", tied_counterfactual_actions_remain_uniform},
                       {"weighted overlapping ranges and deeper river betting", weighted_private_hands_match_a_hand_counted_showdown},
                       {"exact full river range under a small public-edge budget", full_river_legal_ranges_keep_public_work_bounded},
                       {"turn chance and exact best responses match across weighted runouts", weighted_turn_chance_and_best_response_match_the_explicit_tree},

@@ -2,6 +2,7 @@
 #include <gto/replay.hpp>
 
 #include "compact_river_model.hpp"
+#include "exact_regret.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -145,6 +146,7 @@ struct WeightedHand {
     std::uint64_t mask;
     long double log_weight;
     std::string identity;
+    double weight;
 };
 
 struct Move {
@@ -164,9 +166,9 @@ public:
         validate(mode);
     }
 
-    Game build() {
+    Game build(std::vector<double>* root_weight_factors = nullptr) {
         game_.root = append({NodeKind::chance, 0, {}, {}, {}}, 0);
-        enumerate_ranges(0, board_mask_, 0);
+        enumerate_ranges(0, board_mask_, 0, root_weight_factors);
         if (deal_weights_.empty()) throw std::invalid_argument("ranges have no compatible joint deal");
         const auto largest = *std::max_element(deal_weights_.begin(), deal_weights_.end());
         long double total = 0;
@@ -761,7 +763,7 @@ private:
             std::string identity;
             for (const auto card : cards) identity += std::to_string(card) + ',';
             ranges_[player].push_back({std::move(cards), mask,
-                std::log(static_cast<long double>(hand.weight)), std::move(identity)});
+                std::log(static_cast<long double>(hand.weight)), std::move(identity), hand.weight});
         }
         std::sort(seen.begin(), seen.end());
         if (std::adjacent_find(seen.begin(), seen.end()) != seen.end()) {
@@ -777,7 +779,8 @@ private:
         return game_.nodes.size() - 1;
     }
 
-    void enumerate_ranges(std::size_t player, std::uint64_t used, long double weight) {
+    void enumerate_ranges(std::size_t player, std::uint64_t used, long double weight,
+                          std::vector<double>* root_weight_factors) {
         if (player == ranges_.size()) {
             if (deal_weights_.size() >= config_.max_range_combinations) {
                 throw std::length_error("compatible private deals exceed the range combination limit");
@@ -786,6 +789,9 @@ private:
             const auto child = play(initial_, config_.first_to_act, used, 1);
             game_.nodes[game_.root].edges.push_back({child, 0, {}});
             deal_weights_.push_back(weight);
+            if (root_weight_factors) {
+                for (const auto* hand : current_hands_) root_weight_factors->push_back(hand->weight);
+            }
             return;
         }
         for (const auto& hand : ranges_[player]) {
@@ -796,7 +802,7 @@ private:
             ++range_attempts_;
             if (used & hand.mask) continue;
             current_hands_[player] = &hand;
-            enumerate_ranges(player + 1, used | hand.mask, weight + hand.log_weight);
+            enumerate_ranges(player + 1, used | hand.mask, weight + hand.log_weight, root_weight_factors);
         }
     }
 
@@ -2401,13 +2407,14 @@ SolveResult solve(const Config& config, const SolveOptions& options) {
     if (!config.seats.empty()) {
         limits.max_nodes = std::min(limits.max_nodes, limits.max_work / config.seats.size() / limits.iterations);
     }
-    auto game = build_game(config, limits);
+    std::vector<double> root_weight_factors;
+    auto game = Builder(config, limits, RangeMode::full_explicit).build(&root_weight_factors);
     auto solve_opts = options;
     if (!config.locks.empty()) {
         auto poker_locks = expand_poker_locks(config, game);
         solve_opts.locks.insert(solve_opts.locks.end(), poker_locks.begin(), poker_locks.end());
     }
-    return gto::solve(game, solve_opts);
+    return gto::detail::solve_with_deal_weights(game, solve_opts, root_weight_factors);
 }
 
 }  // namespace gto::poker
