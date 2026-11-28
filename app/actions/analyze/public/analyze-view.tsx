@@ -273,31 +273,22 @@ export const AnalyzePage = clientEntry(
         const res = await fetchJson<{
           rows: HandHistoryRecord[]
           total: number
-          summary?: { avgEvLossBb: number; netWonBb: number }
+          summary: { avgEvLossBb: number; netWonBb: number }
         }>(routes.workbenchApi.hhHandsQuery.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
         })
         if (seq !== handsSeq || handle.signal.aborted) return
-        handsRows = res.rows ?? []
-        handsTotal = res.total ?? handsRows.length
+        handsRows = res.rows
+        handsTotal = res.total
         const totalPages = Math.max(1, Math.ceil(handsTotal / PAGE_SIZE))
         if (page > totalPages) {
           page = totalPages
           void loadHands()
           return
         }
-        if (res.summary) {
-          handsSummaryTotals = res.summary
-        } else {
-          handsSummaryTotals = handsRows.length
-            ? {
-                avgEvLossBb: handsRows.reduce((s, r) => s + r.evLossBb, 0) / handsRows.length,
-                netWonBb: handsRows.reduce((s, r) => s + r.winLossBb, 0),
-              }
-            : { avgEvLossBb: 0, netWonBb: 0 }
-        }
+        handsSummaryTotals = res.summary
       } catch {
         if (seq !== handsSeq || handle.signal.aborted) return
         handsRows = []
@@ -397,7 +388,7 @@ export const AnalyzePage = clientEntry(
           body: JSON.stringify(buildApiFilterPayload(scoped, { sortBy: 'playedAt', sortDir: 'desc', limit: 500, offset: 0 })),
         })
         if (seq !== resultsDrillSeq || handle.signal.aborted) return
-        resultsDrillHands = res.rows ?? []
+        resultsDrillHands = res.rows
       } catch {
         if (seq !== resultsDrillSeq || handle.signal.aborted) return
         resultsDrillHands = []
