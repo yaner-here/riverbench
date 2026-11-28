@@ -16,6 +16,7 @@ type StudyMatrixActionSummaryProps = {
   currentStreetStatus: CurrentStreetStatus
   actionPreview: boolean
   spot: SpotSolutionModel
+  previousStrategy?: SpotSolutionModel
   colorByCode: Record<string, string>
   highlightedAction: SpotAction | undefined
   selectedHand: string | null
@@ -30,6 +31,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
       currentStreetStatus,
       actionPreview,
       spot,
+      previousStrategy,
       colorByCode,
       highlightedAction,
       selectedHand,
@@ -91,6 +93,27 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
             )
           })
         )}
+        {previousStrategy ? (
+          <StudyPreviousStrategyLegend spot={previousStrategy} />
+        ) : null}
+      </div>
+    )
+  }
+}
+
+function StudyPreviousStrategyLegend(handle: Handle<{ spot: SpotSolutionModel }>) {
+  return () => {
+    const { spot } = handle.props
+    const colors = actionColorMap(spot.actions)
+    return (
+      <div class="flex flex-wrap items-center gap-1.5" data-tst="study-previous-strategy">
+        <span class="text-[12px] text-text-secondary">上一决策点 · {spot.actorPos} 行动（只读）</span>
+        {spot.actions.map((action) => (
+          <span key={action.code} class="flex items-center gap-1 whitespace-nowrap text-[11px] text-text-secondary">
+            <span class="h-2.5 w-2.5 rounded-xs" aria-hidden="true" style={{ background: colors[action.code] }} />
+            {action.label}
+          </span>
+        ))}
       </div>
     )
   }
@@ -98,8 +121,9 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
 
 type StudyStrategyMatrixProps = {
   showStrategyDetails: boolean
+  readOnly?: boolean
   spot: SpotSolutionModel
-  cellMatchesFilters: (hand: string) => boolean
+  cellMatchesFilters?: (hand: string) => boolean
   customDraft: CustomSolveDraft
   isRangeView: boolean
   highlightedAction?: SpotAction
@@ -114,6 +138,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
   return () => {
     const {
       showStrategyDetails,
+      readOnly,
       spot,
       cellMatchesFilters,
       customDraft,
@@ -129,8 +154,8 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
     return (
       <HandMatrix
         layout="square"
-        aria-label={showStrategyDetails ? '169 手牌策略矩阵' : '169 手牌矩阵（暂无策略）'}
-        mix={showStrategyDetails ? on('click', onMatrixClick) : undefined}
+        aria-label={readOnly ? '上一决策点策略矩阵' : showStrategyDetails ? '169 手牌策略矩阵' : '169 手牌矩阵（暂无策略）'}
+        mix={showStrategyDetails && !readOnly ? on('click', onMatrixClick) : undefined}
         renderCell={(hand) => {
           if (!showStrategyDetails) {
             return <div key={hand} data-hand={hand} class="rw-matrix-cell"><span>{hand}</span></div>
@@ -140,8 +165,8 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
           const reachPct = reach * 100
           const hasStrategy = (cell?.combos ?? 0) > 0
           const probs = cell?.probs ?? {}
-          const matches = cellMatchesFilters(hand)
-          const locked = Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
+          const matches = cellMatchesFilters?.(hand) ?? true
+          const locked = !readOnly && Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
           const bg = !hasStrategy
             ? 'var(--palette-paper-elevation3)'
             : isRangeView || spot.actions.length === 0
@@ -168,6 +193,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
             <button
               key={hand}
               type="button"
+              disabled={readOnly}
               data-hand={hand}
               class="rw-matrix-cell"
               aria-pressed={chosenHand === hand}

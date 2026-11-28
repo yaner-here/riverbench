@@ -206,6 +206,7 @@ export const StudyPage = clientEntry(
     let spot: SpotSolutionModel = initialPreflop
       ? computePreflopFallbackSpot({ ...initialPreflop, solve: false })
       : DEFAULT_OFFLINE_SPOT
+    let waitingStrategy: { key: string; spot: SpotSolutionModel } | undefined
     let chosenHand: string | null = null
     let matrixMetric: 'strategy' | 'ev' | 'eq' | 'eqr' = 'strategy'
     let matrixSearch = ''
@@ -595,6 +596,20 @@ export const StudyPage = clientEntry(
     const isMultiwayPreflop = () => !board &&
       analyzePreflopActions(preflopActions, getActivePlayersCount(), Number(depth), gametype).activePositions.length >= 3
 
+    const waitingNodeKey = () => JSON.stringify([gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot])
+
+    const isPreviousDecision = (candidate: SpotSolutionModel, street: SpotSolutionModel['street']) => {
+      if (!candidate.actions.length || candidate.preflopActionPreview || candidate.street !== street ||
+        candidate.gametype !== gametype || candidate.depth !== depth || candidate.board.toLowerCase() !== board.toLowerCase()) {
+        return false
+      }
+      const lines = { preflopActions, flopActions, turnActions, riverActions }
+      const streetActions = `${street}Actions` as const
+      const previousLine = lines[streetActions].split('-').slice(0, -1).join('-')
+      return candidate[streetActions] === previousLine &&
+        Object.entries(lines).every(([key, line]) => key === streetActions || candidate[key as keyof typeof lines] === line)
+    }
+
     const loadSpotSolution = async () => {
       if (typeof window === 'undefined') return
       const activePlayers = getActivePlayersCount()
@@ -649,6 +664,14 @@ export const StudyPage = clientEntry(
         depth,
         gametype,
       })
+
+      if (streetStatus.needsNextStreetCard) {
+        const key = waitingNodeKey()
+        if (isPreviousDecision(spot, streetStatus.street)) waitingStrategy = { key, spot }
+        else if (waitingStrategy?.key !== key) waitingStrategy = undefined
+      } else {
+        waitingStrategy = undefined
+      }
 
       if (streetStatus.closed) {
         ++requestSeq
@@ -1965,6 +1988,10 @@ export const StudyPage = clientEntry(
         gametype,
       })
       const showDecisionDetails = showStrategyDetails && !currentStreetStatus.closed
+      const previousStrategy = currentStreetStatus.needsNextStreetCard && waitingStrategy?.key === waitingNodeKey()
+        ? waitingStrategy.spot
+        : undefined
+      const matrixSpot = previousStrategy ?? spot
       const quickNextCards =
         currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet !== 'flop'
           ? ['Ah', 'Kd', 'Qc', 'Js', '8h', '5d', '2c', '9s']
@@ -1993,19 +2020,19 @@ export const StudyPage = clientEntry(
         cachedSeatsClosed = currentStreetStatus.closed
       }
       const tableSeats = cachedSeats
-      if (cachedGradSpot !== spot) {
+      if (cachedGradSpot !== matrixSpot) {
         const nextGrads: Record<string, string> = {}
-        const noActions = spot.actions.length === 0
+        const noActions = matrixSpot.actions.length === 0
         for (const h of grid) {
-          const c = spot.matrix[h]
+          const c = matrixSpot.matrix[h]
           if (c && c.reach > 0.005) {
             nextGrads[h] = noActions
               ? `linear-gradient(90deg, var(--clr-hero) ${(c.reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(c.reach * 100).toFixed(1)}%)`
-              : buildMatrixGradient(c.probs, spot.actions)
+              : buildMatrixGradient(c.probs, matrixSpot.actions)
           }
         }
         cachedGradients = nextGrads
-        cachedGradSpot = spot
+        cachedGradSpot = matrixSpot
       }
       const selectedHand = chosenHand
       const chosenCell = selectedHand === null ? undefined : spot.matrix[selectedHand]
@@ -2014,7 +2041,7 @@ export const StudyPage = clientEntry(
       if (inlineLockDraft && (inlineLockDraft.spot !== spot || inlineLockDraft.hand !== selectedHand)) inlineLockDraft = undefined
       const lockPercentages = selectedHand === null ? {} : inlineLockDraft?.probs ?? getLockPercentages(spot, selectedHand, customDraft.locks)
       const lockTotal = Object.values(lockPercentages).reduce((sum, value) => sum + value, 0)
-      const lockBusy = loadingSpot || solvingCfr
+      const lockBusy = loadingSpot || solvingCfr || currentStreetStatus.closed
       const handInRange = (chosenCell?.combos ?? 0) > 0
       const showExactCombos = selectedHand !== null && showOnlyChosenCombos
 
@@ -2483,29 +2510,29 @@ export const StudyPage = clientEntry(
 
                 {/* Strategy and range matrix */}
                 <div class="rw-matrix-wrap rw-study-matrix">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <StudyMatrixActionSummary
-                      currentStreetStatus={currentStreetStatus}
-                      actionPreview={actionPreview}
-                      spot={spot}
-                      colorByCode={colorByCode}
-                      highlightedAction={highlightedAction}
-                      selectedHand={selectedHand}
-                      handInRange={handInRange}
-                      chosenCell={chosenCell}
-                      onToggleActionHighlight={onToggleActionHighlight}
-                    />
-                  </div>
+                  <StudyMatrixActionSummary
+                    currentStreetStatus={currentStreetStatus}
+                    actionPreview={actionPreview}
+                    spot={spot}
+                    previousStrategy={previousStrategy}
+                    colorByCode={colorByCode}
+                    highlightedAction={highlightedAction}
+                    selectedHand={selectedHand}
+                    handInRange={handInRange}
+                    chosenCell={chosenCell}
+                    onToggleActionHighlight={onToggleActionHighlight}
+                  />
 
                   <div class="rw-study-matrix-body">
                     {/* 13x13 GTO Grid */}
                     <StudyStrategyMatrix
-                      showStrategyDetails={showStrategyDetails}
-                      spot={spot}
-                      cellMatchesFilters={cellMatchesFilters}
+                      showStrategyDetails={showStrategyDetails || Boolean(previousStrategy)}
+                      readOnly={Boolean(previousStrategy)}
+                      spot={matrixSpot}
+                      cellMatchesFilters={previousStrategy ? undefined : cellMatchesFilters}
                       customDraft={customDraft}
                       isRangeView={isRangeView}
-                      highlightedAction={highlightedAction}
+                      highlightedAction={previousStrategy ? undefined : highlightedAction}
                       colorByCode={colorByCode}
                       cachedGradients={cachedGradients}
                       matrixDisplay={matrixDisplay}
