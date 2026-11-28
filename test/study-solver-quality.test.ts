@@ -5,6 +5,10 @@ import { solveCustomSpotInBrowser, type BrowserSolveRequest, type BrowserSolveRe
 import type { SpotAction } from '../app/data/public/gto-library-types.ts'
 import { derivePostflopRangesFromPreflop, simulateHandProgression } from '../app/data/public/hand-progression.ts'
 import { cards, cardText, parseRange } from '../app/data/public/poker.js'
+import { analyzePreflopActions, holdemActorRole, simulatePostflopStreet } from '../app/data/public/hand-progression.ts'
+import { buildActionRailNodes, getBrowserNodelockRequest } from '../app/actions/study/public/study-types.ts'
+import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
+import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 
 const board = 'Ts7h3sJd'
 const progression = simulateHandProgression({ gametype: 'Cash6mGeneral_6mNL25R25', depth: 30, board,
@@ -70,4 +74,119 @@ test('automatic heads-up uses Compact DCFR and quick or unsupported automatic sp
   expect(postflopRangesFitCompact('turn', request)).toBe(true)
   const wide = { ...request, ...derivePostflopRangesFromPreflop(progression.preflop, 'BTN', 'BB') }
   expect(postflopRangesFitCompact('turn', wide)).toBe(false)
+})
+
+test('river all-ins only allow a raise when the actor and another live player can add chips beyond the call', () => {
+  for (const { actions, stacks, actorPos, canRaise } of [
+    { actions: 'B50-RAI', stacks: { SB: 30, BB: 30 }, actorPos: 'SB', canRaise: false },
+    { actions: 'RAI', stacks: { SB: 20, BB: 80, UTG: 70 }, actorPos: 'BB', canRaise: true },
+    { actions: 'RAI-R40', stacks: { SB: 20, BB: 80, UTG: 70 }, actorPos: 'UTG', canRaise: true },
+    { actions: 'RAI-F', stacks: { SB: 20, BB: 80, UTG: 70 }, actorPos: 'UTG', canRaise: false },
+    { actions: 'RAI', stacks: { SB: 20, BB: 15, UTG: 70 }, actorPos: 'BB', canRaise: false },
+  ]) {
+    const river = simulatePostflopStreet(actions, Object.keys(stacks), 20, stacks)
+    expect(river.actorPos).toBe(actorPos)
+    const result = solveCustomSpotInBrowser({
+      board: 'Qs7d2cJh9s', pot: river.potBb - river.facingBetBb,
+      stack: river.remainingBySeat[actorPos]! + river.committed[actorPos]!, facingBetBb: river.facingBetBb,
+      numOpponents: river.activePositions.length - 1, canRaise: river.canRaise,
+      oopRange: 'AA,KK', ipRange: 'JJ,TT', iterations: 40,
+    })
+    const actionCodes = result.actions.map((action) => action.code)
+    expect(actionCodes.slice(0, 2)).toEqual(['F', 'C'])
+    expect(actionCodes.length > 2).toBe(canRaise)
+    expect(river.canRaise).toBe(canRaise)
+  }
+})
+
+test('multiway preflop previews the replay without calling the heads-up solver', async () => {
+  for (const [preflopActions, historySpot, actorPos] of [['C-C', 2, 'CO'], ['F-F-F-RAI', 4, 'SB']] as const) {
+    const spot = await computePreflopFallbackSpot({
+      gametype: 'Cash6mGeneral_6mNL25R25',
+      depth: '30',
+      preflopActions,
+      historySpot,
+      playersCount: 6,
+    }, async () => { throw new Error('Multiway decision must never call the HU solver') })
+
+    expect(spot).toMatchObject({ actorPos, preflopActionPreview: true, solvedInBrowser: false, heroRangeCount: 0 })
+    expect(spot.iterations).toBeUndefined()
+    expect(spot.combos).toEqual([])
+    expect(Object.values(spot.matrix).some((cell) => cell.combos > 0)).toBe(false)
+    const activeNode = buildActionRailNodes(spot, 6).preflopSteps.find((step) => step.active)
+    expect(activeNode?.options.map((option) => option.code)).toContain('F')
+    expect(activeNode?.options.every((option) => option.freq === undefined)).toBe(true)
+  }
+})
+
+test('preflop fallback keeps premium hands when a limper first faces a raise', () => {
+  const spot = computePreflopFallbackSpot({
+    gametype: 'Cash6mGeneral_6mNL25R25',
+    depth: '30',
+    preflopActions: 'F-F-F-F-C-R5.5',
+    historySpot: 6,
+  })
+
+  expect(spot.actorPos).toBe('SB')
+  expect(spot.villainPos).toBe('BB')
+  expect(spot.heroRangeCount).toBe(1326)
+  for (const [hand, combos] of [['AA', 6], ['KK', 6], ['QQ', 6], ['AKs', 4]] as const) {
+    const cell = spot.matrix[hand]!
+    expect(cell.combos).toBe(combos)
+    expect(Object.values(cell.probs).reduce((sum, probability) => sum + probability, 0)).toBeCloseTo(1, 3)
+  }
+})
+
+test('flop fallback assigns a strategy to the legal AA combo after CO limp-calls BTN', () => {
+  const gametype = 'Cash6mGeneral_6mNL25R25'
+  const board = '9cAsAc'
+  const progression = simulateHandProgression({ gametype, depth: 30, preflopActions: 'F-F-C-R3.5-F-F-C', board })
+  expect(progression).toMatchObject({ actorPos: 'CO', villainPos: 'BTN', currentPotBb: 8.5 })
+  const ranges = derivePostflopRangesFromPreflop(progression.preflop, 'CO', 'BTN')
+  expect(ranges.oopRange.split(',')).toContain('AA:0.1')
+
+  const coldCall = analyzePreflopActions('F-F-R3.5-C-F-F', 6, 30, gametype)
+  const coldCallRanges = derivePostflopRangesFromPreflop(coldCall, 'CO', 'BTN')
+  expect(coldCallRanges.ipRange).not.toMatch(/(?:^|,)AA(?=:|,|$)/)
+
+  const result = solveCustomSpotInBrowser({
+    board, pot: progression.currentPotBb, stack: progression.actorStreetStartStackBb,
+    actor: 'OOP', ...ranges, iterations: 48,
+  })
+  expect(result.combos.filter((combo) => combo.hand === 'AA')).toMatchObject([{ combo: 'AhAd', weight: 0.1 }])
+  expect(result.matrix.AA!.reach).toBeGreaterThan(0.005)
+  expect(Object.values(result.matrix.AA!.probs).reduce((sum, probability) => sum + probability, 0)).toBeCloseTo(1, 3)
+})
+
+test('nodelocking a browser strategy reuses the original ranges and acting side', () => {
+  const locks = [{ hand: 'AA', probs: { X: 1 } }]
+  const browserSolveRequest = {
+    board: '9cAsAc', pot: 8.5, stack: 26.5,
+    actor: holdemActorRole('CO', 'BTN'), actorPos: 'CO', villainPos: 'BTN',
+    oopRange: 'AhAd:0.0001,QQ', ipRange: 'KK', iterations: 48,
+  }
+  expect(browserSolveRequest.actor).toBe('OOP')
+  expect(holdemActorRole('CO', 'HJ')).toBe('IP')
+  expect(holdemActorRole('IP', 'OOP')).toBe('IP')
+  expect(getBrowserNodelockRequest({ ...DEFAULT_OFFLINE_SPOT, browserSolveRequest }, locks)).toEqual({ ...browserSolveRequest, locks })
+  expect(getBrowserNodelockRequest(DEFAULT_OFFLINE_SPOT, locks)).toBeUndefined()
+  expect(browserSolveRequest).not.toHaveProperty('locks')
+})
+
+test('preflop fallback samples enough runouts for the reported BB QJs decision', () => {
+  const spot = computePreflopFallbackSpot({
+    gametype: 'Cash6mGeneral_6mNL25R25',
+    depth: '30',
+    preflopActions: 'F-F-F-R5.5-F',
+    historySpot: 5,
+  })
+
+  expect(spot.actorPos).toBe('BB')
+  expect(spot.villainPos).toBe('BTN')
+  expect(spot.iterations).toBe(240)
+  const qjs = spot.matrix.QJs!
+  // An independent deal simulation against the same sampled BTN range gives about 43% equity.
+  expect(qjs.eq).toBeCloseTo(0.43, 1)
+  expect(qjs.actionEvs.C!).toBeGreaterThan(qjs.actionEvs.RAI!)
+  expect(qjs.probs.C!).toBeGreaterThan(qjs.probs.RAI!)
 })

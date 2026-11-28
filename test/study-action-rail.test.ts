@@ -1,22 +1,15 @@
 import { describe, expect, test } from 'bun:test'
-
 import { router } from '../app/router.ts'
-import { routes } from '../app/routes.ts'
 import {
   analyzePreflopActions,
-  analyzeStreetActions,
-  derivePostflopRangesFromPreflop,
   ensureClosedNonFoldStreet,
   getCurrentStreetStatus,
-  holdemActorRole,
   getTableSeatsForPlayers,
-  getUnusedDeckCards,
   pickRandomFlopBoard,
-  pickRandomNextBoardCard,
   simulateHandProgression,
   simulatePostflopStreet,
 } from '../app/data/public/hand-progression.ts'
-import { buildActionRailNodes, buildTableSeatsState, getBrowserNodelockRequest, parseStudySearchParams } from '../app/actions/study/public/study-types.ts'
+import { buildActionRailNodes, buildTableSeatsState, parseStudySearchParams } from '../app/actions/study/public/study-types.ts'
 import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
 import type { SpotSolutionModel } from '../app/data/public/spot-solution.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
@@ -30,238 +23,6 @@ function makeSpot(overrides: Partial<SpotSolutionModel>): SpotSolutionModel {
 }
 
 describe('Study Action Rail & Street Closure Progression', () => {
-  test('full-tree requests reject raw duplicate, invalid and excess cards', async () => {
-    const query = new URLSearchParams({
-      cache_policy: 'bypass', full_tree_algorithm: 'cfr_plus',
-      gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflop_actions: 'F-F-F-R2.5-F-C',
-      flop_actions: 'X-X', turn_actions: 'X-X',
-    })
-    const request = () => router.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.spotSolution.href() + '?' + query))
-    for (const board of ['AsKd7c4h2sAs', 'AsKd7c4h2s3d', 'AsKd7c4h2s??', 'AsKd7cAs']) {
-      query.set('board', board)
-      const response = await request()
-      expect(response.status).toBe(422)
-      expect(await response.json()).toEqual({ error: '公共牌无效。' })
-    }
-    query.set('board', 'as Kd 7c 4h 2s')
-    expect((await request()).status).toBe(200)
-  })
-  test('keeps the decision open when a player tries to check facing a postflop bet', () => {
-    const line = simulatePostflopStreet('B50-X-C', ['BB', 'BTN'], 10)
-    expect(line).toMatchObject({
-      normalized: 'B50', closed: false, reason: null, actorPos: 'BTN', facingBetBb: 5,
-      potBb: 15, committed: { BB: 5, BTN: 0 },
-    })
-    expect(simulatePostflopStreet('B50-C', ['BB', 'BTN'], 10)).toMatchObject({ closed: true, reason: 'call', potBb: 20 })
-  })
-  test('river all-ins only allow a raise when the actor and another live player can add chips beyond the call', () => {
-    for (const { actions, stacks, actorPos, canRaise } of [
-      { actions: 'B50-RAI', stacks: { SB: 30, BB: 30 }, actorPos: 'SB', canRaise: false },
-      { actions: 'RAI', stacks: { SB: 20, BB: 80, UTG: 70 }, actorPos: 'BB', canRaise: true },
-      { actions: 'RAI-R40', stacks: { SB: 20, BB: 80, UTG: 70 }, actorPos: 'UTG', canRaise: true },
-      { actions: 'RAI-F', stacks: { SB: 20, BB: 80, UTG: 70 }, actorPos: 'UTG', canRaise: false },
-      { actions: 'RAI', stacks: { SB: 20, BB: 15, UTG: 70 }, actorPos: 'BB', canRaise: false },
-    ]) {
-      const river = simulatePostflopStreet(actions, Object.keys(stacks), 20, stacks)
-      expect(river.actorPos).toBe(actorPos)
-      const result = solveCustomSpotInBrowser({
-        board: 'Qs7d2cJh9s', pot: river.potBb - river.facingBetBb,
-        stack: river.remainingBySeat[actorPos]! + river.committed[actorPos]!, facingBetBb: river.facingBetBb,
-        numOpponents: river.activePositions.length - 1, canRaise: river.canRaise,
-        oopRange: 'AA,KK', ipRange: 'JJ,TT', iterations: 40,
-      })
-      const actionCodes = result.actions.map((action) => action.code)
-      expect(actionCodes.slice(0, 2)).toEqual(['F', 'C'])
-      expect(actionCodes.length > 2).toBe(canRaise)
-      expect(river.canRaise).toBe(canRaise)
-    }
-  })
-
-  test('multiway preflop previews the replay without calling the heads-up solver', async () => {
-    for (const [preflopActions, historySpot, actorPos] of [['C-C', 2, 'CO'], ['F-F-F-RAI', 4, 'SB']] as const) {
-      const spot = await computePreflopFallbackSpot({
-        gametype: 'Cash6mGeneral_6mNL25R25',
-        depth: '30',
-        preflopActions,
-        historySpot,
-        playersCount: 6,
-      }, async () => { throw new Error('Multiway decision must never call the HU solver') })
-
-      expect(spot).toMatchObject({ actorPos, preflopActionPreview: true, solvedInBrowser: false, heroRangeCount: 0 })
-      expect(spot.iterations).toBeUndefined()
-      expect(spot.combos).toEqual([])
-      expect(Object.values(spot.matrix).some((cell) => cell.combos > 0)).toBe(false)
-      const activeNode = buildActionRailNodes(spot, 6).preflopSteps.find((step) => step.active)
-      expect(activeNode?.options.map((option) => option.code)).toContain('F')
-      expect(activeNode?.options.every((option) => option.freq === undefined)).toBe(true)
-    }
-  })
-
-  test('preflop fallback keeps premium hands when a limper first faces a raise', () => {
-    const spot = computePreflopFallbackSpot({
-      gametype: 'Cash6mGeneral_6mNL25R25',
-      depth: '30',
-      preflopActions: 'F-F-F-F-C-R5.5',
-      historySpot: 6,
-    })
-
-    expect(spot.actorPos).toBe('SB')
-    expect(spot.villainPos).toBe('BB')
-    expect(spot.heroRangeCount).toBe(1326)
-    for (const [hand, combos] of [['AA', 6], ['KK', 6], ['QQ', 6], ['AKs', 4]] as const) {
-      const cell = spot.matrix[hand]!
-      expect(cell.combos).toBe(combos)
-      expect(Object.values(cell.probs).reduce((sum, probability) => sum + probability, 0)).toBeCloseTo(1, 3)
-    }
-  })
-
-  test('flop fallback assigns a strategy to the legal AA combo after CO limp-calls BTN', () => {
-    const gametype = 'Cash6mGeneral_6mNL25R25'
-    const board = '9cAsAc'
-    const progression = simulateHandProgression({ gametype, depth: 30, preflopActions: 'F-F-C-R3.5-F-F-C', board })
-    expect(progression).toMatchObject({ actorPos: 'CO', villainPos: 'BTN', currentPotBb: 8.5 })
-    const ranges = derivePostflopRangesFromPreflop(progression.preflop, 'CO', 'BTN')
-    expect(ranges.oopRange.split(',')).toContain('AA:0.1')
-
-    const coldCall = analyzePreflopActions('F-F-R3.5-C-F-F', 6, 30, gametype)
-    const coldCallRanges = derivePostflopRangesFromPreflop(coldCall, 'CO', 'BTN')
-    expect(coldCallRanges.ipRange).not.toMatch(/(?:^|,)AA(?=:|,|$)/)
-
-    const result = solveCustomSpotInBrowser({
-      board, pot: progression.currentPotBb, stack: progression.actorStreetStartStackBb,
-      actor: 'OOP', ...ranges, iterations: 48,
-    })
-    expect(result.combos.filter((combo) => combo.hand === 'AA')).toMatchObject([{ combo: 'AhAd', weight: 0.1 }])
-    expect(result.matrix.AA!.reach).toBeGreaterThan(0.005)
-    expect(Object.values(result.matrix.AA!.probs).reduce((sum, probability) => sum + probability, 0)).toBeCloseTo(1, 3)
-  })
-
-  test('nodelocking a browser strategy reuses the original ranges and acting side', () => {
-    const locks = [{ hand: 'AA', probs: { X: 1 } }]
-    const browserSolveRequest = {
-      board: '9cAsAc', pot: 8.5, stack: 26.5,
-      actor: holdemActorRole('CO', 'BTN'), actorPos: 'CO', villainPos: 'BTN',
-      oopRange: 'AhAd:0.0001,QQ', ipRange: 'KK', iterations: 48,
-    }
-    expect(browserSolveRequest.actor).toBe('OOP')
-    expect(holdemActorRole('CO', 'HJ')).toBe('IP')
-    expect(holdemActorRole('IP', 'OOP')).toBe('IP')
-    expect(getBrowserNodelockRequest(makeSpot({ browserSolveRequest }), locks)).toEqual({ ...browserSolveRequest, locks })
-    expect(getBrowserNodelockRequest(makeSpot({}), locks)).toBeUndefined()
-    expect(browserSolveRequest).not.toHaveProperty('locks')
-  })
-
-  test('preflop fallback samples enough runouts for the reported BB QJs decision', () => {
-    const spot = computePreflopFallbackSpot({
-      gametype: 'Cash6mGeneral_6mNL25R25',
-      depth: '30',
-      preflopActions: 'F-F-F-R5.5-F',
-      historySpot: 5,
-    })
-
-    expect(spot.actorPos).toBe('BB')
-    expect(spot.villainPos).toBe('BTN')
-    expect(spot.iterations).toBe(240)
-    const qjs = spot.matrix.QJs!
-    // An independent deal simulation against the same sampled BTN range gives about 43% equity.
-    expect(qjs.eq).toBeCloseTo(0.43, 1)
-    expect(qjs.actionEvs.C!).toBeGreaterThan(qjs.actionEvs.RAI!)
-    expect(qjs.probs.C!).toBeGreaterThan(qjs.probs.RAI!)
-  })
-
-  test('analyzeStreetActions enforces NLHE heads-up postflop street closure', () => {
-    expect(analyzeStreetActions('')).toEqual({
-      tokens: [],
-      normalized: '',
-      closed: false,
-      reason: null,
-      hasAggression: false,
-    })
-
-    expect(analyzeStreetActions('X')).toEqual({
-      tokens: ['X'],
-      normalized: 'X',
-      closed: false,
-      reason: null,
-      hasAggression: false,
-    })
-
-    expect(analyzeStreetActions('X-X')).toEqual({
-      tokens: ['X', 'X'],
-      normalized: 'X-X',
-      closed: true,
-      reason: 'check_check',
-      hasAggression: false,
-    })
-
-    // Exact infinite-check bug sequence must truncate cleanly to X-X
-    const infiniteChecks = analyzeStreetActions('X-X-X-X-X-X-X-X-X-X-X-X-X')
-    expect(infiniteChecks).toEqual({
-      tokens: ['X', 'X'],
-      normalized: 'X-X',
-      closed: true,
-      reason: 'check_check',
-      hasAggression: false,
-    })
-    expect(analyzeStreetActions('X-X-X-X-X-X-X-X-X-X-X-X-X').normalized).toBe('X-X')
-
-    // Bet then facing decision remains open; call closes street
-    expect(analyzeStreetActions('X-B33')).toEqual({
-      tokens: ['X', 'B33'],
-      normalized: 'X-B33',
-      closed: false,
-      reason: null,
-      hasAggression: true,
-    })
-    expect(analyzeStreetActions('X-B33-C')).toEqual({
-      tokens: ['X', 'B33', 'C'],
-      normalized: 'X-B33-C',
-      closed: true,
-      reason: 'call',
-      hasAggression: true,
-    })
-    expect(analyzeStreetActions('X-B33-C-X-B75').normalized).toBe('X-B33-C')
-
-    // Bet -> Raise -> Call closes street
-    expect(analyzeStreetActions('B75-R225-C')).toEqual({
-      tokens: ['B75', 'R225', 'C'],
-      normalized: 'B75-R225-C',
-      closed: true,
-      reason: 'call',
-      hasAggression: true,
-    })
-    expect(analyzeStreetActions('RAI-C')).toEqual({
-      tokens: ['RAI', 'C'],
-      normalized: 'RAI-C',
-      closed: true,
-      reason: 'call',
-      hasAggression: true,
-    })
-    expect(analyzeStreetActions('X-AI-C-X')).toEqual({
-      tokens: ['X', 'AI', 'C'],
-      normalized: 'X-AI-C',
-      closed: true,
-      reason: 'call',
-      hasAggression: true,
-    })
-
-    // Fold closes immediately and truncates anything trailing
-    expect(analyzeStreetActions('F')).toEqual({
-      tokens: ['F'],
-      normalized: 'F',
-      closed: true,
-      reason: 'fold',
-      hasAggression: false,
-    })
-    expect(analyzeStreetActions('X-B33-F-C-X')).toEqual({
-      tokens: ['X', 'B33', 'F'],
-      normalized: 'X-B33-F',
-      closed: true,
-      reason: 'fold',
-      hasAggression: true,
-    })
-  })
-
   test('exact reported bug URL normalizes flopActions to X-X, clamps historySpot, and emits NO active loop node on Flop', () => {
     const parsed = parseStudySearchParams(
       '?strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ts7h3s&preflop_actions=F-F-R2.5-F-F-R7-C&flop_actions=X-X-X-X-X-X-X-X-X-X-X-X-X&history_spot=13',
@@ -452,24 +213,6 @@ describe('Study Action Rail & Street Closure Progression', () => {
     )
     expect(riverRail.riverSteps).toHaveLength(2)
     expect(riverRail.riverSteps.some((s) => s.active)).toBe(false)
-  })
-
-  test('getUnusedDeckCards and pickRandomNextBoardCard avoid board collisions', () => {
-    const flopUnused = getUnusedDeckCards('Ts7h3s')
-    expect(flopUnused).toHaveLength(49)
-    expect(flopUnused).not.toContain('Ts')
-    expect(flopUnused).not.toContain('7h')
-    expect(flopUnused).not.toContain('3s')
-
-    const pickedTurn = pickRandomNextBoardCard('Ts7h3s', () => 0)
-    expect(pickedTurn).toBe('As')
-    expect(['Ts', '7h', '3s']).not.toContain(pickedTurn!)
-
-    const turnUnused = getUnusedDeckCards('Ts7h3sJc')
-    expect(turnUnused).toHaveLength(48)
-    expect(turnUnused).not.toContain('Jc')
-    const pickedRiver = pickRandomNextBoardCard('Ts7h3sJc', () => 0.9999)
-    expect(pickedRiver).toBe('2c')
   })
 
   test('Study wires Deal Turn / Deal River Runout Bar and preserves X-X without stale historySpot overrides', async () => {

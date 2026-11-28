@@ -1,6 +1,20 @@
 import { expect, spyOn, test } from 'bun:test'
-import { DEFAULT_TRAINER_SETTINGS } from '../app/actions/practice/public/practice-types.ts'
-import { fetchMatchingFlopReports, pickSpotBlueprint, replayTrainerPostflopAction, replayTrainerPreflopAction, resolveTrainerSpotSolution } from '../app/actions/practice/public/trainer-engine.ts'
+import { DEFAULT_TRAINER_SETTINGS, type SpotSolutionPayload } from '../app/actions/practice/public/practice-types.ts'
+import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import {
+  classifyFlopBoard,
+  dealHeroHand,
+  dealPracticeBoard,
+  evaluateShowdownWinner,
+  fetchMatchingFlopReports,
+  gradeFrequencyInput,
+  gradeTrainerDecision,
+  pickSpotBlueprint,
+  replayTrainerPostflopAction,
+  replayTrainerPreflopAction,
+  resolveRngTargetAction,
+  resolveTrainerSpotSolution,
+} from '../app/actions/practice/public/trainer-engine.ts'
 
 test('trainer adds only chips not already committed on blinds, reraises and calls', () => {
   const table = { street: 'preflop', gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' } as const
@@ -113,4 +127,216 @@ test('trainer solution and report caches evict the oldest results after 64 entri
   } finally {
     fetchSpy.mockRestore()
   }
+})
+
+test('board dealing preserves sparse pins in their exact flop, turn and river slots', () => {
+  const settings = { ...DEFAULT_TRAINER_SETTINGS, street: 'river' as const }
+  const board = dealPracticeBoard({ ...settings, specificBoard: ['', 'Kd', '', 'As', '7c'] }, [], () => 0.5)
+  expect(board).toEqual([expect.any(String), 'Kd', expect.any(String), 'As', '7c'])
+  expect(new Set(board).size).toBe(5)
+  const turn = dealPracticeBoard({ ...settings, street: 'turn', specificBoard: ['', '', '', 'As', ''] }, [], () => 0.5)
+  expect(turn[3]).toBe('As')
+  expect(turn.slice(0, 3)).not.toContain('As')
+})
+
+test('Board dealing respects texture filters & hero hand dealing respects manual/frequency filters', () => {
+  const monotoneSettings = {
+    ...DEFAULT_TRAINER_SETTINGS,
+    street: 'flop' as const,
+    suitClass: 'monotone' as const,
+  }
+  const monoBoard = dealPracticeBoard(monotoneSettings, [])
+  expect(monoBoard).toHaveLength(3)
+  expect(classifyFlopBoard(monoBoard).suitClass).toBe('monotone')
+
+  const pairedSettings = {
+    ...DEFAULT_TRAINER_SETTINGS,
+    street: 'turn' as const,
+    pairClass: 'paired' as const,
+  }
+  const pairedBoard = dealPracticeBoard(pairedSettings, [])
+  expect(pairedBoard).toHaveLength(4)
+  expect(classifyFlopBoard(pairedBoard.slice(0, 3)).pairClass).toBe('paired')
+
+  const solved = solveCustomSpotInBrowser({
+    board: 'AsKd7c',
+    pot: 5.5,
+    stack: 97,
+    oopRange: 'AA,KK,QQ,AKs,AQs',
+    ipRange: 'AA,KK,QQ,JJ,AKs',
+    betSizes: [33, 75],
+    iterations: 60,
+    actor: 'OOP',
+  })
+  const spot: SpotSolutionPayload = {
+    spotKey: 'test',
+    gametype: 'Cash6mGeneral_6mNL50R50',
+    depth: '100',
+    street: 'flop',
+    board: 'AsKd7c',
+    preflopActions: '',
+    flopActions: '',
+    turnActions: '',
+    riverActions: '',
+    historySpot: 0,
+    actorPos: 'BB',
+    villainPos: 'BTN',
+    potType: 'SRP',
+    potBb: 5.5,
+    stackBb: 97,
+    exactPrecomputed: false,
+    actions: solved.actions,
+    heroRangeCount: 50,
+    villainRangeCount: 50,
+    avgEv: solved.avgEv,
+    avgEq: solved.avgEq,
+    avgEqr: solved.avgEqr,
+    matrix: solved.matrix,
+    combos: solved.combos,
+    breakdown: solved.breakdown,
+    blockers: solved.blockers,
+  }
+
+  const manualHero = dealHeroHand(
+    { ...DEFAULT_TRAINER_SETTINGS, handsMode: 'manual', manualHands: ['QQ'] },
+    spot,
+    ['As', 'Kd', '7c'],
+  )
+  expect(manualHero[0][0]).toBe('Q')
+  expect(manualHero[1][0]).toBe('Q')
+  expect(new Set([...manualHero, 'As', 'Kd', '7c']).size).toBe(5)
+})
+
+test('RNG dice (0-100) maps cumulative GTO frequencies so best move depends on dice bucket', () => {
+  const actions: SpotSolutionPayload['actions'] = [
+    { code: 'X', label: 'Check', kind: 'check', totalFreq: 0.3, combosCount: 10 },
+    { code: 'B33', label: 'Bet 1.8', sizeBb: 1.8, kind: 'bet', totalFreq: 0.5, combosCount: 20 },
+    { code: 'B75', label: 'Bet 4.1', sizeBb: 4.1, kind: 'bet', totalFreq: 0.2, combosCount: 8 },
+  ]
+  const probs = { X: 0.3, B33: 0.5, B75: 0.2 }
+  const actionEvs = { X: 2.1, B33: 2.2, B75: 2.05 }
+
+  expect(resolveRngTargetAction(actions, probs, 10, 'large')?.code).toBe('X')
+  expect(resolveRngTargetAction(actions, probs, 45, 'large')?.code).toBe('B33')
+  expect(resolveRngTargetAction(actions, probs, 90, 'large')?.code).toBe('B75')
+
+  const spot: SpotSolutionPayload = {
+    spotKey: 'rng-test',
+    gametype: 'Cash6mGeneral_6mNL50R50',
+    depth: '100',
+    street: 'flop',
+    board: 'Ts7h3s',
+    preflopActions: '',
+    flopActions: '',
+    turnActions: '',
+    riverActions: '',
+    historySpot: 0,
+    actorPos: 'BB',
+    villainPos: 'BTN',
+    potType: 'SRP',
+    potBb: 5.5,
+    stackBb: 97,
+    exactPrecomputed: true,
+    actions,
+    heroRangeCount: 38,
+    villainRangeCount: 38,
+    avgEv: 2.1,
+    avgEq: 0.52,
+    avgEqr: 1.0,
+    matrix: {
+      AKs: { hand: 'AKs', combos: 4, reach: 1, ev: 2.2, eq: 0.56, eqr: 1.05, probs, actionEvs },
+    },
+    combos: [
+      {
+        combo: 'AsKs',
+        hand: 'AKs',
+        weight: 1,
+        ev: 2.2,
+        eq: 0.56,
+        eqr: 1.05,
+        probs,
+        actionEvs,
+        handCategory: '高牌',
+        drawCategory: '同花听牌',
+      },
+    ],
+    breakdown: [],
+    blockers: [],
+  }
+
+  // With dice = 10 -> X is best; B75 is non-best
+  const g1 = gradeTrainerDecision({
+    spot,
+    heroHole: ['As', 'Ks'],
+    chosenCode: 'X',
+    rngMode: 'large',
+    rngRoll: 10,
+  })
+  expect(g1.grade).toBe('best')
+  expect(g1.rngTargetCode).toBe('X')
+
+  const g2 = gradeTrainerDecision({
+    spot,
+    heroHole: ['As', 'Ks'],
+    chosenCode: 'B75',
+    rngMode: 'large',
+    rngRoll: 10,
+  })
+  expect(g2.grade).not.toBe('best')
+
+  // With dice = 90 -> B75 becomes the mandated best move!
+  const g3 = gradeTrainerDecision({
+    spot,
+    heroHole: ['As', 'Ks'],
+    chosenCode: 'B75',
+    rngMode: 'large',
+    rngRoll: 90,
+  })
+  expect(g3.grade).toBe('best')
+  expect(g3.rngTargetCode).toBe('B75')
+
+  // Frequency input mode grading computes exact EV loss from actionEvs (0 EV loss when mixing equal-EV actions)
+  const freqGrade = gradeFrequencyInput({
+    spot,
+    heroHole: ['As', 'Ks'],
+    userFreqs: { X: 30, B33: 50, B75: 20 },
+  })
+  expect(freqGrade.grade).toBe('best')
+  expect(freqGrade.gtoScore).toBe(100)
+
+  const equalEvSpot: SpotSolutionPayload = {
+    ...spot,
+    matrix: {
+      AKs: {
+        ...spot.matrix.AKs!,
+        actionEvs: { X: 2.2, B33: 2.2, B75: 2.2 },
+      },
+    },
+    combos: [
+      {
+        ...spot.combos[0]!,
+        actionEvs: { X: 2.2, B33: 2.2, B75: 2.2 },
+      },
+    ],
+  }
+  const equalEvFreqGrade = gradeFrequencyInput({
+    spot: equalEvSpot,
+    heroHole: ['As', 'Ks'],
+    userFreqs: { X: 100, B33: 0, B75: 0 },
+  })
+  expect(equalEvFreqGrade.evLossBb).toBe(0)
+})
+
+test('showdown identifies the winner on a flop or turn', () => {
+  expect(evaluateShowdownWinner(['Ts', '7h', '3s'], ['As', 'Ad'], ['Ks', 'Kd'])).toBe('hero')
+  expect(evaluateShowdownWinner(['Ts', '7h', '3s', '2c'], ['Ks', 'Kd'], ['As', 'Ad'])).toBe('villain')
+})
+
+test('flop dealing honors all three rank filters', () => {
+  const pinnedBoard = dealPracticeBoard(
+    { ...DEFAULT_TRAINER_SETTINGS, street: 'flop', highCard: 'A', midCard: 'T', lowCard: '4' },
+    [],
+  )
+  expect(pinnedBoard).toHaveLength(3)
+  expect(classifyFlopBoard(pinnedBoard)).toMatchObject({ highCard: 'A', midCard: 'T', lowCard: '4' })
 })
