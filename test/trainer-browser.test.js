@@ -274,5 +274,32 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }, 'final session metrics')
     expect(stats).toMatchObject({ handsCount: 20, movesCount: 60 })
   }, 60_000)
+
+  test('frequency answers stay on their table and action shortcuts do not submit them', async () => {
+    await open()
+    await applyModes('2', '频率', '场景')
+    const slider = (index) => table(index) + ' input[type="range"]'
+    await evaluateUntil(exists(slider(0)) + ' && ' + exists(slider(1)), 'sliders on both tables')
+    const values = () => evaluate(`[${JSON.stringify(slider(0))}, ${JSON.stringify(slider(1))}].map(sel => document.querySelector(sel).value)`)
+    expect(await values()).toEqual(['100', '100'])
+    await evaluate(`(() => {
+      const field = document.querySelector(${JSON.stringify(slider(0))})
+      field.value = '45'
+      field.dispatchEvent(new Event('input', { bubbles: true }))
+    })()`)
+    await evaluateUntil('document.querySelector(' + JSON.stringify(table(0)) + ').innerText.includes("45%")', 'table 1 slider input')
+    expect(await values()).toEqual(['45', '100'])
+    await evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }))')
+    await Bun.sleep(150)
+    expect(await evaluate('window.trainerWrites.length')).toBe(0)
+    expect(await values()).toEqual(['45', '100'])
+
+    await button(table(1) + ' button', '提交频率')
+    await evaluateUntil('window.trainerWrites.length === 1', 'table 2 frequency submission')
+    expect(await evaluate('window.trainerWrites[0].actions.at(-1).label')).toContain('频率输入 (Check 100%)')
+    await button(table(0) + ' button', '提交频率')
+    await evaluateUntil('window.trainerWrites.length === 2', 'table 1 frequency submission')
+    expect(await evaluate('window.trainerWrites[1].actions.at(-1).label')).toContain('频率输入 (Check 45%)')
+  }, 20_000)
 })
 

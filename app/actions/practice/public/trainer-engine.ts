@@ -1300,6 +1300,7 @@ export function createIdleTable(index: number, settings: TrainerSettings): Train
     riverActions: '',
     historySpot: 0,
     spot: null,
+    freqInputs: {},
     rngRoll: 50,
     trail: [],
     lastDecision: null,

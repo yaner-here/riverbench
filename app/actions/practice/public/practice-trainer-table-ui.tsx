@@ -1,5 +1,5 @@
 import { on } from 'remix/component'
-import type { Handle, Dispatched } from 'remix/component'
+import type { Handle } from 'remix/component'
 import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icons.tsx'
 import {
   GRADE_META,
@@ -128,14 +128,13 @@ type TrainerTablesProps = {
   trainerLive: boolean
   settings: TrainerSettings
   startTrainingSession: () => Promise<void>
-  freqInputs: Record<string, number>
   submitFrequencyAction: (tIdx: number) => Promise<void>
   actionToneColor: (kind: SpotActionItem['kind'], idx: number) => string
   submitTableAction: (tIdx: number, actionCode: string) => Promise<void>
   dealNewHandForTable: (tIdx: number) => Promise<void>
   repeatCurrentHand: (tIdx: number) => Promise<void>
   onActiveTableIdxClick: (tIdx: number) => void
-  onFreqInputsInput: (act: SpotActionItem, e: Dispatched<Event, HTMLInputElement>) => void
+  onFreqInputsInput: (tIdx: number, code: string, value: number) => void
 }
 
 export function TrainerTables(handle: Handle<TrainerTablesProps>) {
@@ -147,7 +146,6 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
       trainerLive,
       settings,
       startTrainingSession,
-      freqInputs,
       submitFrequencyAction,
       actionToneColor,
       submitTableAction,
@@ -304,15 +302,15 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                         <label key={act.code} class="rw-surface-2 p-2 flex flex-col gap-1 text-[11px]">
                           <div class="flex justify-between">
                             <span class="font-semibold">{act.label}</span>
-                            <span class="text-primary-main tabular-nums">{freqInputs[act.code] ?? 0}%</span>
+                            <span class="text-primary-main tabular-nums">{tbl.freqInputs[act.code] ?? 0}%</span>
                           </div>
                           <input
                             type="range"
                             min="0"
                             max="100"
                             step="5"
-                            value={String(freqInputs[act.code] ?? 0)}
-                            mix={on('input', (e) => onFreqInputsInput(act, e))}
+                            value={String(tbl.freqInputs[act.code] ?? 0)}
+                            mix={on('input', (e) => onFreqInputsInput(tIdx, act.code, Number(e.currentTarget.value)))}
                           />
                         </label>
                       ))}

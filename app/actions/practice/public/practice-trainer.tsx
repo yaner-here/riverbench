@@ -107,7 +107,6 @@ export function PracticeTrainerView(handle: Handle<{
   let streakCount = 0
   let bestStreak = 0
   let totalHandsDealt = 0
-  let freqInputs: Record<string, number> = {}
   let timeRemainingSec: number | null = null
   const actionTimers = new Map<number, ReturnType<typeof setTimeout>>()
   const autoNextTimers = new Map<number, ReturnType<typeof setTimeout>>()
@@ -231,10 +230,17 @@ export function PracticeTrainerView(handle: Handle<{
         clearInterval(timeBankInterval)
         const activeTbl = tables[activeTableIdx]
         if (activeTbl && activeTbl.phase === 'awaiting_action' && activeTbl.spot?.actions[0]) {
-          void submitTableAction(activeTableIdx, activeTbl.spot.actions[0].code)
+          if (settings.inputMode === 'frequency') void submitFrequencyAction(activeTableIdx)
+          else void submitTableAction(activeTableIdx, activeTbl.spot.actions[0].code)
         }
       }
     }, 1000)
+  }
+
+  const beginTableDecision = (table: TrainerTableState) => {
+    const actions = table.spot?.actions ?? []
+    table.freqInputs = Object.fromEntries(actions.map((action, i) => [action.code, i === 0 ? 100 : 0]))
+    if (table.tableIndex === activeTableIdx && actions.length > 0) startTimeBankForActive()
   }
 
   const syncTablesCount = () => {
@@ -357,10 +363,7 @@ export function PracticeTrainerView(handle: Handle<{
         error: '',
       })
 
-      if (tIdx === activeTableIdx && resolved.spot.actions.length > 0) {
-        freqInputs = Object.fromEntries(resolved.spot.actions.map((a, i) => [a.code, i === 0 ? 100 : 0]))
-        startTimeBankForActive()
-      }
+      beginTableDecision(tbl)
     } catch (err) {
       if (tableDealSeq.get(tIdx) !== dealSeq) return
       tbl.phase = 'idle'
@@ -620,10 +623,7 @@ export function PracticeTrainerView(handle: Handle<{
             tbl.spot = heroResp.spot
             tbl.sourceMode = heroResp.sourceMode
             tbl.phase = 'awaiting_action'
-            if (tbl.tableIndex === activeTableIdx && heroResp.spot.actions.length > 0) {
-              freqInputs = Object.fromEntries(heroResp.spot.actions.map((a, i) => [a.code, i === 0 ? 100 : 0]))
-              startTimeBankForActive()
-            }
+            beginTableDecision(tbl)
             return
           }
           streetClosed = true
@@ -773,13 +773,11 @@ export function PracticeTrainerView(handle: Handle<{
     tbl.spot = resolved.spot
     tbl.sourceMode = resolved.sourceMode
     tbl.phase = 'awaiting_action'
-    if (tbl.tableIndex === activeTableIdx && resolved.spot.actions.length > 0) {
-      freqInputs = Object.fromEntries(resolved.spot.actions.map((a, i) => [a.code, i === 0 ? 100 : 0]))
-      startTimeBankForActive()
-    }
+    beginTableDecision(tbl)
   }
 
   const submitTableAction = async (tIdx: number, actionCode: string) => {
+    if (settings.inputMode !== 'actions') return
     const tbl = tables[tIdx]
     if (savingSession || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
     if (handLimitReached() && !playedHandIds.has(tbl.handId)) return
@@ -847,6 +845,7 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const submitFrequencyAction = async (tIdx: number) => {
+    if (settings.inputMode !== 'frequency') return
     const tbl = tables[tIdx]
     if (savingSession || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
     if (handLimitReached() && !playedHandIds.has(tbl.handId)) return
@@ -858,7 +857,7 @@ export function PracticeTrainerView(handle: Handle<{
     const res = gradeFrequencyInput({
       spot: tbl.spot,
       heroHole: tbl.heroHole,
-      userFreqs: freqInputs,
+      userFreqs: tbl.freqInputs,
     })
     tbl.lastDecision = res
     tbl.trail.push({
@@ -1017,7 +1016,7 @@ export function PracticeTrainerView(handle: Handle<{
       } else if (e.key === 'r' || e.key === 'R') {
         e.preventDefault()
         void repeatCurrentHand(activeTableIdx)
-      } else if (['1', '2', '3', '4'].includes(e.key) && tbl.phase === 'awaiting_action' && tbl.spot) {
+      } else if (settings.inputMode === 'actions' && ['1', '2', '3', '4'].includes(e.key) && tbl.phase === 'awaiting_action' && tbl.spot) {
         const idx = Number(e.key) - 1
         const act = tbl.spot.actions[idx]
         if (act) {
@@ -1128,8 +1127,10 @@ export function PracticeTrainerView(handle: Handle<{
         void handle.update()
       }
     }
-    const onFreqInputsInput = (act: SpotActionItem, e: Dispatched<Event, HTMLInputElement>) => {
-      freqInputs = { ...freqInputs, [act.code]: Number(e.currentTarget.value) }
+    const onFreqInputsInput = (tIdx: number, code: string, value: number) => {
+      const table = tables[tIdx]
+      if (table?.phase !== 'awaiting_action') return
+      table.freqInputs[code] = value
       void handle.update()
     }
     const onSelectTab = (id: 'range' | 'strategy' | 'stats' | 'history') => {
@@ -1208,7 +1209,6 @@ export function PracticeTrainerView(handle: Handle<{
             trainerLive={trainerLive}
             settings={settings}
             startTrainingSession={startTrainingSession}
-            freqInputs={freqInputs}
             submitFrequencyAction={submitFrequencyAction}
             actionToneColor={actionToneColor}
             submitTableAction={submitTableAction}

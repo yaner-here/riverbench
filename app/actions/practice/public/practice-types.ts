@@ -416,6 +416,7 @@ export interface TrainerTableState {
   riverActions: string
   historySpot: number
   spot: SpotSolutionPayload | null
+  freqInputs: Record<string, number>
   rngRoll: number
   trail: TrainerActionTrailStep[]
   lastDecision: TrainerDecisionResult | null
