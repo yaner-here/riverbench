@@ -171,6 +171,66 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await button('dialog[open] button', '应用并开始训练')
   }
 
+  test('sparring plays a three-way re-raise and can deal a six-seat table on mobile', async () => {
+    await open()
+    await click('[data-tst="trainer-open-sparring"]')
+    const deal = '[data-tst="sparring-deal"]'
+    await evaluateUntil(`location.search === '?mode=sparring' && document.querySelector('${deal}')?.disabled === false`, 'sparring hydration')
+    expect(await evaluate('document.querySelector("#sparring-seats").value')).toBe('3')
+    await evaluate(`document.querySelector('#sparring-style').value = 'aggressive'; Math.random = () => 0.99999`)
+    await click(deal)
+    expect(await evaluate('document.querySelector(\'[data-tst="sparring-poker-table"]\').dataset.players')).toBe('3')
+    expect(await evaluate(exists('[data-tst="sparring-revealed-cards"]'))).toBe(false)
+    const wager = '[data-tst="sparring-wager-submit"]'
+    await evaluate(`document.querySelector('#sparring-wager').value = '1'`)
+    await click(wager)
+    expect(await evaluate(exists('[data-tst="sparring-history"] [data-seat="0"][data-action="raise"]'))).toBe(false)
+    await evaluate(`document.querySelector('#sparring-wager').value = '3'`)
+    await click(wager)
+    await evaluateUntil(`document.querySelector('${deal}').disabled &&
+      document.querySelector('[data-tst="sparring-history"] [data-action="raise"]:not([data-seat="0"])') &&
+      document.querySelector('[data-tst="sparring-call"]')`, 'hero response to simulated re-raise')
+    expect(await evaluate(`Array.from(document.querySelectorAll('[data-tst="sparring-history"] [data-action="raise"]'), e => e.dataset.street)`)).toEqual(['preflop', 'preflop', 'preflop'])
+    await evaluate('Math.random = () => 0')
+    await click('[data-tst="sparring-fold"]')
+    await evaluateUntil(exists('[data-tst="sparring-result"]'), 'hand settlement')
+    expect(await evaluate('document.querySelector(\'[data-tst="sparring-totals"]\').textContent')).toContain('完成 1 手')
+    expect(await evaluate('window.trainerWrites.length')).toBe(0)
+
+    await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true })
+    try {
+      await evaluate(`document.querySelector('#sparring-seats').value = '6'; document.querySelector('#sparring-depth').value = 'mixed'`)
+      await click(deal)
+      const layout = await evaluate(`(() => {
+        const table = document.querySelector('[data-tst="sparring-poker-table"]')
+        return { seats: table.querySelectorAll('[data-seat-pos]').length,
+          position: table.querySelector('[data-hero="true"]').dataset.seatPos,
+          width: document.documentElement.clientWidth, content: document.documentElement.scrollWidth }
+      })()`)
+      expect(layout.seats).toBe(6)
+      expect(layout.position).toBe('CO')
+      expect(layout.content).toBeLessThanOrEqual(layout.width)
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride')
+    }
+    await click('[data-tst="sparring-back"]')
+    await evaluateUntil(`location.search === "" && document.querySelector('[data-tst="trainer-open-sparring"]')`, 'return to scored trainer')
+  }, 30_000)
+
+  test('heads-up sparring reveals cards only after a called shove runs out', async () => {
+    await send('Page.navigate', { url: origin + '/practice/trainer?mode=sparring' })
+    const deal = '[data-tst="sparring-deal"]'
+    await evaluateUntil(`location.search === '?mode=sparring' && document.querySelector('${deal}')?.disabled === false`, 'sparring start')
+    await evaluate(`document.querySelector('#sparring-seats').value = '2'; document.querySelector('#sparring-depth').value = '40'; Math.random = () => 0.99999`)
+    await click(deal)
+    expect(await evaluate(exists('[data-tst="sparring-revealed-cards"]'))).toBe(false)
+    await click('[data-tst="sparring-all-in"]')
+    await evaluateUntil(exists('[data-tst="sparring-revealed-cards"]'), 'showdown and bot cards')
+    expect(await evaluate('document.querySelectorAll(".rw-felt-board .rw-card-mini").length')).toBe(5)
+    expect(await evaluate('document.querySelector(\'[data-tst="sparring-result"]\').textContent')).toContain('80 BB')
+    expect(await evaluate(exists('[data-tst="sparring-call"]'))).toBe(false)
+  }, 15_000)
+
   test('a turn practice link and repeating it retain the study node', async () => {
     const spot = {
       board: 'AsKd7c4h', depth: '40', preflop_actions: 'F-F-R2.5-R7.5-F-F-C',

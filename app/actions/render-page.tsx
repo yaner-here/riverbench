@@ -41,6 +41,7 @@ export async function renderPage(
       scriptEntry={scriptEntry}
       studyTabs={study && { tab: study.tab, dataTab: study.dataTab, matrixView: study.matrixView }}
       studyInitialPreflop={initialPreflop}
+      practiceInitialQuery={page === 'practice' && subpage === 'trainer' ? context.url.search : undefined}
       currentUser={auth?.user ?? null}
     />,
     {

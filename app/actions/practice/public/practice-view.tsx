@@ -12,6 +12,7 @@ import { PracticeSessionDetailView } from './practice-session-detail.tsx'
 import { PracticeSessionsView } from './practice-sessions.tsx'
 import { PracticeStatsView } from './practice-stats.tsx'
 import { PracticeTrainerView } from './practice-trainer.tsx'
+import { PracticeSparringView } from './practice-sparring.tsx'
 import type { PracticeSub } from './practice-types.ts'
 
 export type PracticeViewSub = PracticeSub | 'session-detail'
@@ -50,9 +51,9 @@ export function normalizePracticeSub(subpage?: string): PracticeViewSub {
 
 export const PracticePage = clientEntry(
   import.meta.url,
-  function PracticePage(handle: Handle<{ active?: boolean; subpage?: string }>) {
+  function PracticePage(handle: Handle<{ active?: boolean; subpage?: string; initialQuery?: string }>) {
     let clientSub: PracticeViewSub | null = null
-    let clientQuery = ''
+    let clientQuery = handle.props.initialQuery?.replace(/^\?/, '') ?? ''
     let clientSessionId: string | null = null
     let lastPropSub: string | undefined = handle.props.subpage
 
@@ -124,7 +125,9 @@ export const PracticePage = clientEntry(
         case 'play':
           return <PracticeHubView onNavigate={navigate} />
         case 'trainer':
-          return <PracticeTrainerView initialQuery={clientQuery} onNavigate={navigate} />
+          return new URLSearchParams(clientQuery).get('mode') === 'sparring'
+            ? <PracticeSparringView onBack={() => navigate('trainer')} />
+            : <PracticeTrainerView initialQuery={clientQuery} onNavigate={navigate} />
         case 'range-builder':
           return <PracticeRangeBuilderView onNavigate={navigate} />
         case 'sessions':

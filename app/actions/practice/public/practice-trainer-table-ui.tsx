@@ -1,5 +1,6 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
+import { routes } from '../../../routes.ts'
 import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icons.tsx'
 import { PokerTable } from '../../../ui/public/poker-table.tsx'
 import {
@@ -17,6 +18,7 @@ type TrainerStageHeaderProps = {
   timeRemainingSec: number | null
   onOpenSettings: () => void
   trainerLive: boolean
+  onOpenSparring: (() => void) | undefined
   onOpenStopDialog: () => void
   currentStudyHref: string
   onSettingsClick: () => void
@@ -31,6 +33,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
       timeRemainingSec,
       onOpenSettings,
       trainerLive,
+      onOpenSparring,
       onOpenStopDialog,
       currentStudyHref,
       onSettingsClick,
@@ -56,6 +59,20 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
+          {!trainerLive ? (
+            <a
+              href={routes.practice.section.href({ section: 'trainer' }) + '?mode=sparring'}
+              data-tst="trainer-open-sparring"
+              class="rw-btn rw-btn-sm rw-btn-primary"
+              mix={on('click', (event) => {
+                if (!onOpenSparring || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+                event.preventDefault()
+                onOpenSparring()
+              })}
+            >
+              实战对练
+            </a>
+          ) : null}
           {/* Yellow RNG Dice Toggle & Roll */}
           {settings.showRngIcon ? (
             <button

@@ -1206,6 +1206,7 @@ export function PracticeTrainerView(handle: Handle<{
             timeRemainingSec={timeRemainingForActive()}
             onOpenSettings={() => settingsDialog?.showModal()}
             trainerLive={trainerLive}
+            onOpenSparring={handle.props.onNavigate ? () => handle.props.onNavigate?.('trainer', 'mode=sparring') : undefined}
             onOpenStopDialog={() => stopDialog?.showModal()}
             currentStudyHref={currentStudyHref}
             onSettingsClick={onSettingsClick}
