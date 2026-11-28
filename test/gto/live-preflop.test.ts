@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { prepareLivePreflop } from '../../app/actions/solutions/live-preflop.ts'
+import { prepareLivePreflop } from '../../app/services/implementations/live-preflop.ts'
 import { livePreflopSpot } from '../../app/actions/study/public/study-live-preflop.ts'
 import { PLO_SOLVED_SPOT_PRESETS } from '../../app/actions/study/public/study-gmf.ts'
 import { analyzePreflopActions } from '../../app/data/public/hand-progression.ts'
