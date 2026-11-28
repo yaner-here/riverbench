@@ -11,7 +11,6 @@ import {
 } from '../../../data/public/hand-progression.ts'
 import { normalizeSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from '../../../data/public/solver-client.ts'
-import type { GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
 import { routes } from '../../../routes.ts'
 
 export type StudyMatrixView = 'strategy' | 'ranges'
