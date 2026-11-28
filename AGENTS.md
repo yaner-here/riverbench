@@ -30,9 +30,10 @@ Refer to `./.agents/skills/remix/SKILL.md` for the Remix mental model and how to
 - `server.ts` adapts `Bun.serve` on loopback (`127.0.0.1`) to `router.fetch(request)` and handles graceful `SIGINT`/`SIGTERM` shutdown (`server.stop()`, `assets.close()`, `defaultSolveCache.close()`).
 - `remix.json` shares asset-server access boundaries (`allowFiles: ["app/routes.ts", "app/**/public/**"]`) and strict `doctor` settings with the Remix CLI.
 - `app/routes.ts` defines the single URL & HTTP method contract imported by controllers, UI links/forms, browser modules, and tests.
-- `app/router.ts` configures middleware (`securityHeaders`, `staticFiles`, `cop`, `csp`, `solveCache`, `render`) and maps controllers, exporting `createAppRouter()` for isolated stateful tests.
-- `app/actions/controller.tsx` handles top-level routes (`assets`, `home`, `play`); `app/actions/<route-key>/controller.tsx` (or `.ts`) handles nested route maps (`study`, `practice`, `analyze`, `tools`, `api`) alongside route-owned pages and colocated `public/` browser modules.
-- `app/data/` owns CFR solvers, hand-history parsing, equity/ICM math, and SQLite Zstd/JSON caching (`solve-cache.ts`). Browser-safe domain helpers live in `app/data/public/` (`poker.js`, `history.js`).
+- `app/router.ts` wires service implementations into controllers and configures the middleware. Tests can substitute a service through `createAppRouter({ services })`.
+- `app/actions/` owns route controllers, request validation, HTTP responses, and route-owned pages with colocated `public/` browser modules. Controllers receive service interfaces through their factories.
+- `app/services/` holds interfaces by business area. `app/services/implementations/` holds the workflows that use repositories, domain helpers, and Workers.
+- `app/data/` owns repository interfaces and Drizzle implementations, CFR and equity/ICM math, hand-history parsing, and the solve cache. Browser-safe domain helpers live in `app/data/public/`.
 - `app/ui/` holds shared components (`guide.tsx`) and shared browser-reachable UI & native `@layer` stylesheets (`app/ui/public/`).
 - Root `public/` contains static files served unchanged from the app root (`favicon.svg`).
 

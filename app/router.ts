@@ -6,19 +6,19 @@ import { staticFiles } from 'remix/middleware/static'
 import { createRouter, type Middleware, type RouterContext } from 'remix/router'
 
 import analyzeController from './actions/analyze/controller.tsx'
-import { createDecisionProfileController } from './actions/decision-profile-api/controller.ts'
 import { createSolverController } from './actions/api/controller.ts'
 import rootController from './actions/controller.tsx'
-import { createWorkbenchApiController } from './actions/workbench-api/controller.ts'
+import { createDecisionProfileController } from './actions/decision-profile-api/controller.ts'
 import practiceController from './actions/practice/controller.tsx'
 import solutionsController from './actions/solutions/controller.tsx'
 import studyController from './actions/study/controller.tsx'
 import userController from './actions/user/controller.tsx'
+import { createWorkbenchApiController } from './actions/workbench-api/controller.ts'
 import { assets, rootDir } from './assets.ts'
 import { createLazySolveCache, type SolveCache } from './data/solve-cache.ts'
 import { createDrizzleStorageContext, type IStorageContext } from './data/storage/index.ts'
-import { securityHeaders } from './middleware/security-headers.ts'
 import { authSessionProvider } from './middleware/auth.ts'
+import { securityHeaders } from './middleware/security-headers.ts'
 import { routes } from './routes.ts'
 import type { AccountService } from './services/account.ts'
 import type { AnalysisService } from './services/analysis.ts'
@@ -84,9 +84,16 @@ export const defaultStorage: IStorageContext = new Proxy({} as IStorageContext, 
 })
 
 export function createAppRouter(options: AppRouterOptions = {}) {
-  const store = options.solveCache ?? defaultSolveCache
   const appStorage = options.storage ?? defaultStorage
-  const account = options.services?.account ?? createAccountService(appStorage)
+  const overrides = options.services
+  const services = {
+    account: overrides?.account ?? createAccountService(appStorage),
+    analysis: overrides?.analysis ?? createAnalysisService(appStorage),
+    decisionProfile: overrides?.decisionProfile ?? createDecisionProfileService(appStorage),
+    practice: overrides?.practice ?? createPracticeService(appStorage),
+    solutions: overrides?.solutions ?? createSolutionsService(appStorage),
+    solver: overrides?.solver ?? createSolverService(options.solveCache ?? defaultSolveCache),
+  }
   const instance = createRouter({
     middleware: [
       securityHeaders(),
@@ -111,7 +118,7 @@ export function createAppRouter(options: AppRouterOptions = {}) {
           formAction: ["'self'"],
         }),
       }),
-      authSessionProvider(account),
+      authSessionProvider(services.account),
       render({ assets }),
     ],
   })
@@ -122,14 +129,9 @@ export function createAppRouter(options: AppRouterOptions = {}) {
   instance.map(routes.practice, practiceController)
   instance.map(routes.analyze, analyzeController)
   instance.map(routes.user, userController)
-  const solutions = options.services?.solutions ?? createSolutionsService(appStorage)
-  const analysis = options.services?.analysis ?? createAnalysisService(appStorage)
-  const practice = options.services?.practice ?? createPracticeService(appStorage)
-  instance.map(routes.workbenchApi, createWorkbenchApiController({ account, analysis, practice, solutions }))
-  const decisionProfile = options.services?.decisionProfile ?? createDecisionProfileService(appStorage)
-  instance.map(routes.decisionProfileApi, createDecisionProfileController(decisionProfile))
-  const solver = options.services?.solver ?? createSolverService(store)
-  instance.map(routes.api, createSolverController(solver))
+  instance.map(routes.workbenchApi, createWorkbenchApiController(services))
+  instance.map(routes.decisionProfileApi, createDecisionProfileController(services.decisionProfile))
+  instance.map(routes.api, createSolverController(services.solver))
 
   return instance
 }
