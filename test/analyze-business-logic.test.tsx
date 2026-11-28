@@ -1,6 +1,6 @@
 /** @jsxImportSource remix/component */
 import { Database } from 'bun:sqlite'
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -537,6 +537,27 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
         expect(storage.analysis.getQuotaUsage(userId)).toMatchObject({ totalHands: 1, usedHands: 1 })
       } finally {
         sqlite.close()
+      }
+    })
+  })
+
+  test('skips scoring duplicate and over-quota uploads but scores an admitted hand', async () => {
+    await withIsolatedApp(async ({ app, storage }) => {
+      const actor = storage.users.findByEmail('player@example.com')!
+      storage.users.updateUser(actor.id, { monthlyHandLimit: 1 })
+      const upload = (text: string) => app.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.hhUpload.href(), {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }),
+      }))
+      const lookup = spyOn(storage.gto, 'getSpotSolution')
+      try {
+        expect((await upload(SAMPLE_POKERSTARS_HAND)).status).toBe(201)
+        expect(lookup).toHaveBeenCalled()
+        lookup.mockClear()
+        expect((await upload(SAMPLE_POKERSTARS_HAND)).status).toBe(409)
+        expect((await upload(SAMPLE_POKERSTARS_HAND.replace('#876543210', '#876543211'))).status).toBe(403)
+        expect(lookup).not.toHaveBeenCalled()
+      } finally {
+        lookup.mockRestore()
       }
     })
   })

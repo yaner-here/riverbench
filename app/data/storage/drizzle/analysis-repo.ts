@@ -8,6 +8,8 @@ import type {
   HandHistoryFilter,
   HandHistoryImport,
   HandHistoryRecord,
+  HandImportKey,
+  HandImportPlan,
   HandResultsSummary,
   HandStatsBreakdownRow,
   HandStatsSummary,
@@ -896,9 +898,9 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
 
   private findExistingExternalHandKeys(
     userId: string,
-    keys: Array<{ site: string; externalHandId: string }>,
+    keys: HandImportKey[],
   ): Set<string> {
-    const ids = [...new Set(keys.map((k) => k.externalHandId).filter(Boolean))]
+    const ids = [...new Set(keys.flatMap(({ externalHandId }) => externalHandId ? [externalHandId] : []))]
     const existing = new Set<string>()
     if (ids.length === 0) return existing
     for (let i = 0; i < ids.length; i += 200) {
@@ -915,28 +917,31 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return existing
   }
 
+  planHandImport<T extends HandImportKey>(userId: string, hands: T[], now = Date.now()): HandImportPlan<T> {
+    const seen = this.findExistingExternalHandKeys(userId, hands)
+    const uniqueHands = hands.filter((hand) => {
+      if (!hand.externalHandId) return true
+      const key = `${hand.site}::${hand.externalHandId}`
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    const duplicateCount = hands.length - uniqueHands.length
+    if (!uniqueHands.length) return { status: 'duplicate', duplicateCount }
+
+    const quota = this.getMonthlyQuota(userId, now)
+    if (quota.usedHands + uniqueHands.length > quota.limitHands) {
+      return { status: 'over_quota', quota: this.getQuotaUsage(userId, now), handCount: uniqueHands.length }
+    }
+    return { status: 'ready', hands: uniqueHands, duplicateCount }
+  }
+
   importHands(userId: string, source: string, filename: string, hands: HandHistoryDraft[]): HandHistoryImport {
     return this.db.transaction(() => {
-      const seen = this.findExistingExternalHandKeys(
-        userId,
-        hands.filter((hand) => Boolean(hand.externalHandId))
-          .map((hand) => ({ site: hand.site, externalHandId: hand.externalHandId! })),
-      )
-      const uniqueHands = hands.filter((hand) => {
-        if (!hand.externalHandId) return true
-        const key = `${hand.site}::${hand.externalHandId}`
-        if (seen.has(key)) return false
-        seen.add(key)
-        return true
-      })
-      const duplicateCount = hands.length - uniqueHands.length
-      if (!uniqueHands.length) return { status: 'duplicate', duplicateCount }
-
       const now = Date.now()
-      const quota = this.getMonthlyQuota(userId, now)
-      if (quota.usedHands + uniqueHands.length > quota.limitHands) {
-        return { status: 'over_quota', quota: this.getQuotaUsage(userId, now), handCount: uniqueHands.length }
-      }
+      const plan = this.planHandImport(userId, hands, now)
+      if (plan.status !== 'ready') return plan
+      const { hands: uniqueHands, duplicateCount } = plan
 
       const solvedHands = uniqueHands.filter((hand) => hand.status === 'solved')
       const gradedCount = solvedHands.length

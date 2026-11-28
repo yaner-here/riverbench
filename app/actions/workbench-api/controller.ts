@@ -1,6 +1,6 @@
 import { createController } from 'remix/router'
 
-import { importMultiFormatHands } from '../../data/hand-history-importer.ts'
+import { prepareHandHistoryImport } from '../../data/hand-history-importer.ts'
 import type { GtoSpotQuery, HandHistoryFilter } from '../../data/storage/interfaces.ts'
 import { toPublicUser } from '../../data/storage/drizzle/user-repo.ts'
 import { DEFAULT_DASHBOARD_TILES } from '../../data/storage/index.ts'
@@ -935,12 +935,15 @@ export default createController(routes.workbenchApi, {
           return json({ error: '暂不支持 XML 格式牌谱，请使用 PokerStars / GGPoker / WPT / RiverBench 文本格式。' }, 400)
         }
 
-        const imported = importMultiFormatHands(text, storage.gto, { sourceOverride })
-        if (imported.hands.length === 0) {
-          return json({ error: '未能解析出可回放手牌。', warnings: imported.warnings }, 400)
+        const { candidates, warnings, source } = prepareHandHistoryImport(text, storage.gto, { sourceOverride })
+        if (candidates.length === 0) {
+          return json({ error: '未能解析出可回放手牌。', warnings }, 400)
         }
 
-        const result = storage.analysis.importHands(actor.user.id, imported.summary.source, filename, imported.hands)
+        const plan = storage.analysis.planHandImport(actor.user.id, candidates)
+        const result = plan.status === 'ready'
+          ? storage.analysis.importHands(actor.user.id, source, filename, plan.hands.map((hand) => hand.build()))
+          : plan
         if (result.status === 'over_quota') {
           const { quota, handCount } = result
           const remaining = Math.max(0, quota.limitHands - quota.usedHands)
@@ -953,8 +956,7 @@ export default createController(routes.workbenchApi, {
           )
         }
 
-        const { duplicateCount } = result
-        const warnings = [...imported.warnings]
+        const duplicateCount = result.duplicateCount + (plan.status === 'ready' ? plan.duplicateCount : 0)
         if (duplicateCount > 0) {
           warnings.push(`已跳过 ${duplicateCount} 手已导入的重复手牌。`)
         }
