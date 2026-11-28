@@ -8,9 +8,8 @@ import {
   inferPlayersCountFromGametype,
   type PreflopActionAnalysis,
 } from './hand-progression.ts'
-import { grid } from './poker.js'
 import type { BrowserSolveRequest, BrowserSolveResult } from './solver-client.ts'
-import type { MatrixCell, SpotAction, SpotSolutionModel } from './spot-solution.ts'
+import { createEmptyHoldemMatrix, type SpotAction, type SpotSolutionModel } from './spot-solution.ts'
 
 function preflopSpotKey(gametype: string, depth: string, actions: string, historySpot: number) {
   return `${gametype}|${depth}|${actions}|${historySpot}|`
@@ -185,19 +184,6 @@ export function computePreflopFallbackSpot(
   // Positions with all their chips committed still contest the pot.
   if (pf.closed || rawActions.length === 0 || params.solve === false ||
     (!params.multiwayApproximation && pf.activePositions.length !== 2)) {
-    const emptyMatrix: Record<string, MatrixCell> = {}
-    for (const hc of grid) {
-      emptyMatrix[hc] = {
-        hand: hc,
-        combos: 0,
-        reach: 0,
-        ev: 0,
-        eq: 0,
-        eqr: 0,
-        probs: {},
-        actionEvs: {},
-      }
-    }
     return {
       spotKey,
       gametype: params.gametype,
@@ -223,7 +209,7 @@ export function computePreflopFallbackSpot(
       avgEv: 0,
       avgEq: 0.5,
       avgEqr: 0,
-      matrix: emptyMatrix,
+      matrix: createEmptyHoldemMatrix(),
       combos: [],
       breakdown: [],
       blockers: [],
