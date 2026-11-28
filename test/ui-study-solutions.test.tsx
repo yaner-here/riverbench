@@ -227,6 +227,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       expect(spotRes.found).toBe(true)
       expect(spotRes.precomputed).toBe(true)
       expect(spotRes.fallbackToClientSolver).toBe(false)
+      expect(spotRes.spot.solverSource).toBe('native_cfr')
       const norm = normalizeSpotSolution(spotRes.spot)
       expect(Object.keys(norm.matrix)).toHaveLength(169)
 
@@ -241,7 +242,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       expect(missRes.found).toBe(false)
       expect(missRes.fallbackToClientSolver).toBe(true)
 
-      // Aggregated reports returns solved core flops and supports texture filters
+      // Aggregated reports returns full 85-flop hybrid pool (native CFR + baseline fallback) and supports texture filters
       const repAll = await (
         await app.fetch(
           new Request(
@@ -249,7 +250,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
           ),
         )
       ).json()
-      expect(repAll.total).toBe(6)
+      expect(repAll.total).toBe(85)
 
       const repSub25 = await (
         await app.fetch(

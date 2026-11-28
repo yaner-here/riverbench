@@ -9,6 +9,7 @@ import {
   projectMultiStreetRanges,
   type MultiStreetStep,
 } from './posterior.ts'
+import { CANONICAL_85_FLOPS } from '../../../scripts/baseline-gto-generator.ts'
 import {
   PROFILE_SPECS_LIST,
   createInitialForcedSeats,
@@ -240,6 +241,7 @@ async function solveSingleScenario(
   outRoot: string,
   workRoot: string,
   threadsPerJob: number,
+  flopSelection?: string,
 ) {
   const profileOutDir = join(outRoot, spec.id)
   const summaryPath = join(profileOutDir, 'profile-summary.json')
@@ -556,8 +558,24 @@ async function solveSingleScenario(
   const riverIterations = 300
 
   // ==================== 2. CORE FLOP SUBSET + TURN + RIVER ====================
-  for (let fIdx = 0; fIdx < CORE_FLOPS.length; fIdx++) {
-    const flopCfg = CORE_FLOPS[fIdx]!
+  const selectedFlops: ReadonlyArray<(typeof CORE_FLOPS)[number]> = flopSelection
+    ? (() => {
+        const requested = flopSelection.split(',').map((board) => board.trim()).filter(Boolean)
+        if (requested.length === 0) throw new Error('--flop selection cannot be empty')
+        const selected = requested.map((board) => {
+          const normalized = board.match(/.{2}/g)?.join('')
+          const subsetIndex = normalized ? CANONICAL_85_FLOPS.indexOf(normalized) : -1
+          if (subsetIndex < 0) throw new Error(`Flop ${board} is not in the canonical 85-board inventory`)
+          return { flop: [normalized!.slice(0, 2), normalized!.slice(2, 4), normalized!.slice(4, 6)] as [string, string, string], subsetIndex }
+        })
+        if (new Set(selected.map((board) => board.flop.join(''))).size !== selected.length) {
+          throw new Error('--flop selection contains duplicate boards')
+        }
+        return selected
+      })()
+    : CORE_FLOPS
+  for (let fIdx = 0; fIdx < selectedFlops.length; fIdx++) {
+    const flopCfg = selectedFlops[fIdx]!
     const flopCards = flopCfg.flop
     const flopStr = flopCards.join('')
     const flopCodes = flopCards.map(cardToNativeCode)
@@ -1242,11 +1260,16 @@ async function main() {
       jobs: { type: 'string', default: '4' },
       threads: { type: 'string', default: '6' },
       profile: { type: 'string' },
+      flop: { type: 'string' },
+      flops: { type: 'string' },
     },
   })
   if (!values.solver || !values.output) {
-    throw new Error('Usage: bun tools/solve-19-scenarios.ts --solver PATH --output DIR [--jobs 4] [--threads 6] [--profile ID]')
+    throw new Error('Usage: bun tools/solve-19-scenarios.ts --solver PATH --output DIR [--jobs 4] [--threads 6] [--profile ID] [--flop BOARD | --flops BOARD1,BOARD2,...]')
   }
+  const flopSelection = values.flops ?? values.flop
+  if (values.flop && values.flops) throw new Error('Use only one of --flop and --flops')
+  if (flopSelection && !values.profile) throw new Error('Flop selection requires --profile so boards are solved for one exact scenario')
 
   const solverBin = resolve(values.solver)
   const outRoot = resolve(values.output)
@@ -1271,7 +1294,7 @@ async function main() {
       while (nextIdx < selectedSpecs.length) {
         const idx = nextIdx++
         const spec = selectedSpecs[idx]!
-        summaries[idx] = await solveSingleScenario(spec, solverBin, solverSha256, outRoot, workRoot, threadsPerJob)
+        summaries[idx] = await solveSingleScenario(spec, solverBin, solverSha256, outRoot, workRoot, threadsPerJob, flopSelection)
       }
     }),
   )

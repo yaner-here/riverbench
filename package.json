@@ -15,6 +15,7 @@
     "css:watch": "bunx @tailwindcss/cli -i app/ui/styles/tailwind.input.css -o app/ui/public/styles/tailwind.css --watch",
     "db:generate": "bunx drizzle-kit generate --config=drizzle.config.ts; bunx drizzle-kit generate --config=drizzle.gto.config.ts",
     "db:build-gto": "bun scripts/build-gto-db.ts",
+    "db:overlay-gto": "bun scripts/overlay-native-gto.ts",
     "wasm:build": "bun scripts/build-wasm.ts",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
