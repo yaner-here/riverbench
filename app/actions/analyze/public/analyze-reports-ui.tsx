@@ -41,6 +41,7 @@ export function GtoReportFilters(handle: Handle<GtoReportFiltersProps>) {
                   type="button"
                   class="rw-toggle-btn h-7 px-2.5 text-[12px]"
                   aria-pressed={streetFilter === st}
+                  data-tst={`report-street-${st}`}
                   mix={on('click', () => onChangeFilter({ street: st }))}
                 >
                   {label}
@@ -128,7 +129,7 @@ export function GtoReportFilters(handle: Handle<GtoReportFiltersProps>) {
 type GtoReportMetricListProps = {
   loading: boolean
   metrics: GtoReportMetric[]
-  activeMetric: GtoReportMetric
+  activeMetric: GtoReportMetric | null
   diffColor: (diff: number | null) => 'var(--palette-text-secondary)' | 'var(--app-clr-mistake)' | 'var(--app-clr-best_move)'
   onChangeFilter: (next: {
     street?: 'all' | 'preflop' | 'flop' | 'turn' | 'river'
@@ -160,7 +161,7 @@ export function GtoReportMetricList(handle: Handle<GtoReportMetricListProps>) {
           </div>
         ) : null}
         {metrics.length === 0 ? (
-          <div class="p-3 text-[12px] text-text-secondary">当前筛选下没有匹配的指标。</div>
+          loading ? null : <div class="p-3 text-[12px] text-text-secondary">当前筛选下没有匹配的指标。</div>
         ) : (
           metrics.map((m) => {
             const isActive = activeMetric?.statKey === m.statKey
@@ -338,7 +339,10 @@ export function GtoReportMetricDetail(handle: Handle<GtoReportMetricDetailProps>
                   >
                     {b.sampleCount > 0 ? `${b.heroPct.toFixed(1)}%` : '—'}
                   </td>
-                  <td>{b.gtoPct !== null ? `${b.gtoPct.toFixed(1)}%` : '—'}</td>
+                  <td title={b.benchmarkSource === 'library' ? '预计算 GTO 库实算'
+                    : b.benchmarkSource === 'reference' ? '理论参考基准' : undefined}>
+                    {b.gtoPct !== null ? `${b.gtoPct.toFixed(1)}%` : '—'}
+                  </td>
                   <td
                     class="font-semibold"
                     style={{ color: b.sampleCount > 0 ? diffColor(b.diffPct) : 'var(--palette-text-secondary)' }}

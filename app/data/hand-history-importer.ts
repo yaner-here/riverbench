@@ -1,3 +1,4 @@
+import { resolveAllInEvSpot } from './hand-all-in-ev.ts'
 import { parseHistory } from './public/history.js'
 import { cardText, cards, equity, handClass } from './public/poker.js'
 import type { HandHistoryRecord, IGtoLibraryRepository } from './storage/interfaces.ts'
@@ -626,63 +627,33 @@ function computeAllInEvBb(params: {
   heroName: string
   hole: string[]
   board: string[]
-  wentToSd: boolean
   bb: number
   invested: number
   winLossBb: number
   totalPotChips: number
   rakeChips: number
-}): number {
-  const { actions, heroName, hole, board, wentToSd, bb, invested, winLossBb, totalPotChips, rakeChips } = params
-  if (!wentToSd || hole.length !== 2) return winLossBb
-
-  const foldedPlayers = new Set<string>()
-  const bettingStreets = new Set(['preflop', 'flop', 'turn', 'river'])
-  const betCommitTypes = new Set(['call', 'bet', 'raise', 'small-blind', 'big-blind'])
-  let hasPreRiverAllIn = false
-  let lastBettingStreet = 'preflop'
-
-  for (const a of actions) {
-    if (a.type === 'fold') foldedPlayers.add(a.player)
-    if (bettingStreets.has(a.street) && betCommitTypes.has(a.type)) {
-      lastBettingStreet = a.street
-      if (a.allIn && a.street !== 'river') {
-        hasPreRiverAllIn = true
-      }
-    }
-  }
-
-  // Only adjust EV when an all-in locked action before the river card was dealt
-  if (!hasPreRiverAllIn || lastBettingStreet === 'river') return winLossBb
-
-  const shownOpponents = new Map<string, string[]>()
-  for (const a of actions) {
-    if (a.type === 'show' && Array.isArray(a.shownCards) && a.shownCards.length === 2 && a.player !== heroName && !foldedPlayers.has(a.player)) {
-      if (!shownOpponents.has(a.player)) shownOpponents.set(a.player, a.shownCards)
-    }
-  }
-
-  // Exact/MC heads-up all-in equity requires exactly 1 revealed opponent
-  if (shownOpponents.size !== 1) return winLossBb
-  const villainHole = [...shownOpponents.values()][0]!
-  const boardAtAllIn =
-    lastBettingStreet === 'preflop' ? [] : lastBettingStreet === 'flop' ? board.slice(0, 3) : board.slice(0, 4)
+  rawText: string
+}): number | null {
+  const { actions, heroName, hole, board, bb, invested, winLossBb, totalPotChips, rakeChips } = params
+  const spot = resolveAllInEvSpot(actions, heroName, hole, board, params.rawText)
+  if (spot === undefined) return winLossBb
+  if (spot === null) return null
 
   try {
     const res = equity({
       hero: hole.join(' '),
-      villain: villainHole.join(' '),
-      board: boardAtAllIn.join(' '),
+      villain: spot.villain.join(' '),
+      board: spot.board.join(' '),
       samples: 4000,
       seed: 42,
     })
     const collectedTotal = actions
       .filter((a) => a.type === 'collect')
-      .reduce((s, a) => s + Math.max(0, Number(a.amount ?? 0)), 0)
+      .reduce((sum, a) => sum + Math.max(0, Number(a.amount ?? 0)), 0)
     const distributablePot = collectedTotal > 0 ? collectedTotal : Math.max(0, totalPotChips - rakeChips)
-    return Number(((res.equity * distributablePot - invested) / bb).toFixed(2))
+    return distributablePot > 0 ? Number(((res.equity * distributablePot - invested) / bb).toFixed(2)) : null
   } catch {
-    return winLossBb
+    return null
   }
 }
 
@@ -699,7 +670,7 @@ export function importMultiFormatHands(
     gradedCount: number
     avgGtoScore: number
     netWonBb: number
-    allInEvBb: number
+    allInEvBb: number | null
   }
 } {
   const { normalizedText, blocks, primarySite } = normalizeBlocksPreservingLines(rawText)
@@ -1037,12 +1008,12 @@ export function importMultiFormatHands(
       heroName,
       hole,
       board,
-      wentToSd,
       bb,
       invested,
       winLossBb,
-      totalPotChips,
+      totalPotChips: totalPotMatch ? totalPotChips : 0,
       rakeChips,
+      rawText: rawBlock,
     })
 
     const playedAt = parseRecordedTimestamp(h.recordedAt, importBaseTs + idx * 1000)
@@ -1092,7 +1063,10 @@ export function importMultiFormatHands(
             }),
         })),
       ),
-      replayJson: JSON.stringify({ hole, board, heroPos, villainPos, potBb, steps: h.actions, grading: grade.grading }),
+      replayJson: JSON.stringify({
+        hole, board, heroPos, villainPos, potBb, steps: h.actions, grading: grade.grading,
+        allInEvUnavailable: allInEvBb === null,
+      }),
       rawText: rawBlock,
       tag: '',
       tagColor: '',
@@ -1107,7 +1081,9 @@ export function importMultiFormatHands(
     ? Number((solvedDrafts.reduce((s, d) => s + d.gtoScore, 0) / gradedCount).toFixed(1))
     : 0
   const netWonBb = Number(drafts.reduce((s, d) => s + d.winLossBb, 0).toFixed(2))
-  const allInEvBb = Number(drafts.reduce((s, d) => s + d.allInEvBb, 0).toFixed(2))
+  const allInEvBb = drafts.some((draft) => draft.allInEvBb === null)
+    ? null
+    : Number(drafts.reduce((sum, draft) => sum + (draft.allInEvBb ?? 0), 0).toFixed(2))
   const distinctSites = new Set(drafts.map((d) => d.site))
   const summarySource = explicitSource ?? (distinctSites.size === 1 ? [...distinctSites][0]! : primarySite)
 

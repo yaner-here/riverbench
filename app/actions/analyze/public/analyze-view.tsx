@@ -128,6 +128,7 @@ export const AnalyzePage = clientEntry(
     let skipNextUploadEvent = false
 
     let resultsData: HandResultsData | null = null
+    let resultsError = ''
     let loadingResults = false
     let resultsDrillClass = ''
     let resultsDrillHands: HandHistoryRow[] | null = null
@@ -135,6 +136,7 @@ export const AnalyzePage = clientEntry(
     let resultsDrillSeq = 0
 
     let statsData: HandStatsData | null = null
+    let statsError = ''
     let loadingStats = false
 
     let batches: AnalysisBatchRow[] = []
@@ -146,11 +148,12 @@ export const AnalyzePage = clientEntry(
     let uploadError = ''
 
     let reportMetrics: GtoReportMetric[] = []
+    let reportsError = ''
+    let demoImportError = ''
     let loadingReports = false
     let reportStreet: 'all' | 'preflop' | 'flop' | 'turn' | 'river' = 'all'
     let reportDiff: 'all' | 'higher' | 'lower' = 'all'
     let reportValues: 'relative' | 'diff' | 'gto' = 'relative'
-    let reportFormat = ''
     let reportStatKey = 'VPIP'
 
     let replayHand: HandHistoryRow | null = null
@@ -208,9 +211,11 @@ export const AnalyzePage = clientEntry(
 
     const fetchJson = async <T,>(url: string, init?: RequestInit): Promise<T> => {
       const res = await fetch(url, init)
-      const data = (await res.json().catch(() => ({}))) as T & { error?: string }
-      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
-      return data
+      if (!res.ok) {
+        const data = (await res.json().catch(() => null)) as { error?: string } | null
+        throw new Error(data?.error || `HTTP ${res.status}`)
+      }
+      return await res.json() as T
     }
 
     const loadColumns = async () => {
@@ -258,7 +263,7 @@ export const AnalyzePage = clientEntry(
       else url.searchParams.delete('batchId')
       const next = `${url.pathname}${url.search}${url.hash}`
       if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
-        window.history.replaceState(null, '', next)
+        window.history.replaceState(window.history.state, '', next)
       }
     }
 
@@ -352,6 +357,10 @@ export const AnalyzePage = clientEntry(
     const loadResults = async () => {
       const seq = ++resultsSeq
       loadingResults = true
+      resultsData = null
+      resultsError = ''
+      resultsDrillSeq++
+      loadingResultsDrill = false
       resultsDrillClass = ''
       resultsDrillHands = null
       void handle.update()
@@ -364,9 +373,9 @@ export const AnalyzePage = clientEntry(
         })
         if (seq !== resultsSeq || handle.signal.aborted) return
         resultsData = res
-      } catch {
+      } catch (error) {
         if (seq !== resultsSeq || handle.signal.aborted) return
-        resultsData = null
+        resultsError = error instanceof Error ? error.message : '请求失败'
       } finally {
         if (seq === resultsSeq && !handle.signal.aborted) {
           loadingResults = false
@@ -431,6 +440,8 @@ export const AnalyzePage = clientEntry(
     const loadStats = async () => {
       const seq = ++statsSeq
       loadingStats = true
+      statsData = null
+      statsError = ''
       void handle.update()
       try {
         const body = buildApiFilterPayload(filters)
@@ -441,9 +452,9 @@ export const AnalyzePage = clientEntry(
         })
         if (seq !== statsSeq || handle.signal.aborted) return
         statsData = res
-      } catch {
+      } catch (error) {
         if (seq !== statsSeq || handle.signal.aborted) return
-        statsData = null
+        statsError = error instanceof Error ? error.message : '请求失败'
       } finally {
         if (seq === statsSeq && !handle.signal.aborted) {
           loadingStats = false
@@ -475,17 +486,26 @@ export const AnalyzePage = clientEntry(
       }
     }
 
+    const syncReportPath = (statKey?: string) => {
+      const url = new URL(window.location.href)
+      const params = { group: 'general', street: reportStreet }
+      url.pathname = statKey
+        ? routes.analyze.reportsStat.href({ ...params, stat: statKey })
+        : routes.analyze.reportsStreet.href(params)
+      if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url)
+    }
+
     const loadReports = async () => {
       const seq = ++reportsSeq
       loadingReports = true
+      reportMetrics = []
+      reportsError = ''
       void handle.update()
       try {
         const res = await fetchJson<{ metrics: GtoReportMetric[] }>(routes.workbenchApi.hhReports.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
-            variant: 'nlholdem',
-            format: reportFormat || undefined,
             street: reportStreet,
             diff: reportDiff,
             filter: buildApiFilterPayload(filters),
@@ -493,12 +513,12 @@ export const AnalyzePage = clientEntry(
         })
         if (seq !== reportsSeq || handle.signal.aborted) return
         reportMetrics = res.metrics ?? []
-        if (reportMetrics.length > 0 && !reportMetrics.some((m) => m.statKey === reportStatKey)) {
-          reportStatKey = reportMetrics[0]!.statKey
-        }
-      } catch {
+        const activeStat = reportMetrics.find((metric) => metric.statKey === reportStatKey) ?? reportMetrics[0]
+        if (activeStat) reportStatKey = activeStat.statKey
+        if (parseReportParamsFromPath(window.location.pathname).street) syncReportPath(activeStat?.statKey)
+      } catch (error) {
         if (seq !== reportsSeq || handle.signal.aborted) return
-        reportMetrics = []
+        reportsError = error instanceof Error ? error.message : '请求失败'
       } finally {
         if (seq === reportsSeq && !handle.signal.aborted) {
           loadingReports = false
@@ -533,18 +553,26 @@ export const AnalyzePage = clientEntry(
       sectionOverride = sec
       openPopover = null
       savedMenuOpen = false
-      if (typeof window !== 'undefined' && window.location.pathname !== href) {
-        window.history.pushState(null, '', href)
+      if (typeof window !== 'undefined') {
+        const url = new URL(href, window.location.href)
+        if (sec !== 'uploads' && filters.batchId) url.searchParams.set('batchId', filters.batchId)
+        if (url.href !== window.location.href) window.history.pushState(null, '', url)
       }
       void handle.update()
       if (sec === 'hands') void loadHands()
-      else if (sec === 'reports') void loadUnifiedReports()
+      else if (sec === 'reports') {
+        const reportPath = parseReportParamsFromPath(new URL(href, window.location.href).pathname)
+        reportStreet = reportPath.street ?? 'all'
+        reportStatKey = reportPath.statKey ?? 'VPIP'
+        void loadUnifiedReports()
+      }
       else if (sec === 'uploads') void loadUploadsAndQuota()
     }
 
     const handleImportDemo = async () => {
       if (importingDemo || uploading) return
       importingDemo = true
+      demoImportError = ''
       uploading = true
       uploadError = ''
       uploadMessage = ''
@@ -581,7 +609,10 @@ export const AnalyzePage = clientEntry(
           statusBanner = uploadMessage
         }
       } catch (err) {
-        uploadError = err instanceof Error ? err.message : '示例手牌导入失败。'
+        uploadError = err instanceof Error ? err.message : '请求失败'
+        demoImportError = totalAdded > 0
+          ? `已导入 ${totalAdded} 手示例手牌，其余批次导入失败。${uploadError}`
+          : `示例手牌导入失败。${uploadError}`
       } finally {
         if (totalAdded > 0) {
           skipNextUploadEvent = true
@@ -932,8 +963,8 @@ export const AnalyzePage = clientEntry(
           sectionOverride = parsed
         }
         const rep = parseReportParamsFromPath(window.location.pathname)
-        if (rep.street) reportStreet = rep.street
-        if (rep.statKey) reportStatKey = rep.statKey
+        reportStreet = rep.street ?? 'all'
+        reportStatKey = rep.statKey ?? 'VPIP'
         const nextSp = new URLSearchParams(window.location.search)
         const nextBatch = nextSp.get('batchId') ?? ''
         if (nextBatch !== filters.batchId) {
@@ -980,7 +1011,6 @@ export const AnalyzePage = clientEntry(
       const onFiltersClick = (id: FormatGroup) => {
         filters = { ...filters, formatGroup: id }
         draftFilters = { ...draftFilters, formatGroup: id }
-        reportFormat = ''
         void applyFiltersEverywhere()
       }
 
@@ -988,18 +1018,9 @@ export const AnalyzePage = clientEntry(
         if (next.street !== undefined) reportStreet = next.street
         if (next.diff !== undefined) reportDiff = next.diff
         if (next.values !== undefined) reportValues = next.values
-        if (next.format !== undefined) reportFormat = next.format
         if (next.statKey !== undefined) reportStatKey = next.statKey
-        if ((next.street !== undefined || next.statKey !== undefined) && typeof window !== 'undefined') {
-          const nextStreet = reportStreet === 'all' ? 'all' : reportStreet
-          const nextHref = routes.analyze.reportsStat.href({
-            group: 'general',
-            street: nextStreet,
-            stat: reportStatKey,
-          })
-          window.history.replaceState(null, '', nextHref)
-        }
-        if (next.street !== undefined || next.diff !== undefined || next.format !== undefined) {
+        if (next.street !== undefined || next.statKey !== undefined) syncReportPath(next.statKey)
+        if (next.street !== undefined || next.diff !== undefined) {
           void loadReports()
         } else {
           void handle.update()
@@ -1055,7 +1076,7 @@ export const AnalyzePage = clientEntry(
                 openPopover={openPopover}
                 totalMatched={
                   sec === 'reports'
-                    ? (resultsData?.handsCount ?? statsData?.handsCount ?? handsTotal)
+                    ? (resultsData?.handsCount ?? statsData?.handsCount ?? null)
                     : handsTotal
                 }
                 savedFilters={savedFilters}
@@ -1213,7 +1234,15 @@ export const AnalyzePage = clientEntry(
             ) : sec === 'reports' ? (
               <AnalyzeReportsWorkspace
                 importingDemo={importingDemo}
+                demoImportError={demoImportError}
+                hasActiveFilters={Object.keys(buildApiFilterPayload(filters)).length > 0}
                 onImportDemo={handleImportDemo}
+                resultsError={resultsError}
+                statsError={statsError}
+                reportsError={reportsError}
+                onRetryResults={loadResults}
+                onRetryStats={loadStats}
+                onRetryReports={loadReports}
                 results={{
                   data: resultsData,
                   loading: loadingResults,
@@ -1234,7 +1263,7 @@ export const AnalyzePage = clientEntry(
                   streetFilter: reportStreet,
                   diffFilter: reportDiff,
                   valuesMode: reportValues,
-                  formatFilter: reportFormat,
+                  formatFilter: '',
                   selectedStatKey: reportStatKey,
                   onChangeFilter: applyReportFilters,
                 }}

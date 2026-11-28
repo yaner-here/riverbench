@@ -45,7 +45,7 @@ export function ResultsToolbar(handle: Handle<ResultsToolbarProps>) {
 
 type ResultsSummaryProps = {
   summary: HandResultsData
-  fmtBb: (v: number) => string
+  fmtBb: (v: number | null) => string
 }
 
 export function ResultsSummary(handle: Handle<ResultsSummaryProps>) {
@@ -86,8 +86,8 @@ export function ResultsSummary(handle: Handle<ResultsSummaryProps>) {
 }
 
 type ResultsPositionBreakdownProps = {
-  posStats: { pos: string; hands: number; net: number; ev: number; gto: number; }[]
-  fmtBb: (v: number) => string
+  posStats: { pos: string; hands: number; net: number; ev: number | null; gto: number | null; }[]
+  fmtBb: (v: number | null) => string
 }
 
 export function ResultsPositionBreakdown(handle: Handle<ResultsPositionBreakdownProps>) {
@@ -124,7 +124,7 @@ export function ResultsPositionBreakdown(handle: Handle<ResultsPositionBreakdown
                     {fmtBb(row.net)}
                   </td>
                   <td>{fmtBb(row.ev)}</td>
-                  <td class="text-primary-main">{row.hands ? `${row.gto.toFixed(1)}%` : '—'}</td>
+                  <td class="text-primary-main">{row.gto === null ? '—' : `${row.gto.toFixed(1)}%`}</td>
                 </tr>
               ))}
             </tbody>
@@ -140,7 +140,7 @@ type ResultsHeatmapProps = {
   setSelectedHandClass: (nextHc: string) => void
   heatmapMode: 'all' | 'wins' | 'losses'
   summary: HandResultsData
-  fmtBb: (v: number) => string
+  fmtBb: (v: number | null) => string
   onHeatmapModeClick: (mode: 'all' | 'wins' | 'losses') => void
 }
 
@@ -240,7 +240,7 @@ type ResultsHandsTableProps = {
   clampedTablePage: number
   drillLoading: boolean | undefined
   pagedTableHands: HandHistoryRow[]
-  fmtBb: (v: number) => string
+  fmtBb: (v: number | null) => string
   onOpenReplay: (hand: HandHistoryRow) => void
   onPreviousPage: () => void
   onNextPage: () => void

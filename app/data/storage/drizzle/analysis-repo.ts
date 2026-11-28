@@ -10,9 +10,12 @@ import type {
   HandStatsBreakdownRow,
   HandStatsSummary,
   IGtoLibraryRepository,
+  PokerVariant,
   IHandAnalysisRepository,
   SavedFilterRecord,
 } from '../interfaces.ts'
+import { markAllInEvUnavailable, readStoredAllInEv } from '../../hand-all-in-ev.ts'
+import { cards } from '../../public/poker.js'
 import type { WorkbenchDb } from './connection.ts'
 import { analysisBatches, handHistories, quotaUsageLogs, savedFilters, users } from './schema.ts'
 
@@ -20,6 +23,14 @@ const NON_VPIP_PREFLOP_ACTIONS = new Set(['fold_unopened', 'fold_to_rfi', 'check
 const VOLUNTARY_TYPES = new Set(['fold', 'check', 'call', 'bet', 'raise'])
 const BASE_6MAX_POSITIONS = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
 const ALL_CANONICAL_POSITIONS = ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
+
+function addKnownEv(sum: number | null, value: number | null) {
+  return sum === null || value === null ? null : sum + value
+}
+
+function roundKnownEv(value: number | null) {
+  return value === null ? null : Number(value.toFixed(2))
+}
 
 function currentMonthKey(ts = Date.now()): string {
   const d = new Date(ts)
@@ -67,7 +78,7 @@ function mapHand(r: typeof handHistories.$inferSelect): HandHistoryRecord {
     effStackBb: r.effStackBb,
     potBb: r.potBb,
     winLossBb: r.winLossBb,
-    allInEvBb: r.allInEvBb,
+    allInEvBb: readStoredAllInEv(r.allInEvBb, r.replayJson, r.heroNickname, r.rawText),
     wonWithSdBb: r.wonWithSdBb,
     wonWithoutSdBb: r.wonWithoutSdBb,
     evLossBb: r.evLossBb,
@@ -216,13 +227,13 @@ function summarizeGroup(
     key,
     label,
     totalMoves: moveCountOverride ?? rows.length,
-    bestPct: denom > 0 ? (best / denom) * 100 : 0,
-    correctPct: denom > 0 ? (correct / denom) * 100 : 0,
-    inaccuracyPct: denom > 0 ? (inaccuracy / denom) * 100 : 0,
-    mistakePct: denom > 0 ? (mistake / denom) * 100 : 0,
-    blunderPct: denom > 0 ? (blunder / denom) * 100 : 0,
-    avgEvLossBb: denom > 0 ? evLossSum / denom : 0,
-    gtoScorePct: denom > 0 ? scoreSum / denom : 0,
+    bestPct: denom > 0 ? (best / denom) * 100 : null,
+    correctPct: denom > 0 ? (correct / denom) * 100 : null,
+    inaccuracyPct: denom > 0 ? (inaccuracy / denom) * 100 : null,
+    mistakePct: denom > 0 ? (mistake / denom) * 100 : null,
+    blunderPct: denom > 0 ? (blunder / denom) * 100 : null,
+    avgEvLossBb: denom > 0 ? evLossSum / denom : null,
+    gtoScorePct: denom > 0 ? scoreSum / denom : null,
   }
 }
 
@@ -245,6 +256,8 @@ type BenchmarkCohort = 'cash_6max' | 'mtt_8max' | 'hu_2max' | 'spins_3max'
 interface CohortBenchmarkSpec {
   gtoPct: number
   byPosGto: Record<string, number>
+  libraryPositions?: ReadonlySet<string>
+  libraryOverall?: boolean
 }
 
 const BENCHMARK_COHORT_LABELS: Record<BenchmarkCohort, string> = {
@@ -313,55 +326,42 @@ const COHORT_OVERRIDES: Record<BenchmarkCohort, Record<string, CohortBenchmarkSp
   },
 }
 
+function getHandVariant(hand: HandHistoryRecord): PokerVariant | null {
+  try {
+    const holeCount = cards(hand.holeCards).length
+    if (holeCount === 4) return 'plo4'
+    if (holeCount === 5) return 'plo5'
+    return holeCount === 2 ? 'nlholdem' : null
+  } catch {
+    return null
+  }
+}
+
+function benchmarkCohortFor(format: string, players: number): BenchmarkCohort | null {
+  if (format === 'Cash' && players === 6) return 'cash_6max'
+  if ((format === 'Cash' || format === 'Hu SnG') && players === 2) return 'hu_2max'
+  if (format === 'MTT' && players === 8) return 'mtt_8max'
+  if (format === 'Spin & Go' && players === 3) return 'spins_3max'
+  return null
+}
+
 function resolveBenchmarkCohort(
-  rows: HandHistoryRecord[],
-  opts?: { format?: string; players?: number; filter?: HandHistoryFilter },
-): { cohort: BenchmarkCohort | null; label: string } {
-  const f = opts?.filter
-  const explicitFormat = opts?.format || (f?.formats?.length === 1 ? f.formats[0] : undefined)
-  const explicitPlayers =
-    opts?.players ?? (f?.playersCounts?.length === 1 ? f.playersCounts[0] : undefined)
-
-  if (explicitPlayers === 2 || explicitFormat === 'Hu SnG' || f?.formatGroup === 'RIVERBENCH') {
-    const all2Max = rows.length === 0 || rows.every((r) => r.playersCount === 2)
-    if (all2Max) return { cohort: 'hu_2max', label: BENCHMARK_COHORT_LABELS.hu_2max }
+  rows: { row: HandHistoryRecord; variant: PokerVariant | null }[],
+  filter: HandHistoryFilter,
+  variant?: string,
+): BenchmarkCohort | null {
+  const first = rows[0]
+  if (first) {
+    const { format, playersCount } = first.row
+    return rows.every((item) =>
+      item.variant === 'nlholdem' && item.row.format === format && item.row.playersCount === playersCount,
+    ) ? benchmarkCohortFor(format, playersCount) : null
   }
-  if (explicitFormat === 'Spin & Go' || explicitPlayers === 3) {
-    return { cohort: 'spins_3max', label: BENCHMARK_COHORT_LABELS.spins_3max }
-  }
-  if (explicitFormat === 'MTT') {
-    return { cohort: 'mtt_8max', label: BENCHMARK_COHORT_LABELS.mtt_8max }
-  }
-  if (explicitFormat === 'Cash' && (!explicitPlayers || explicitPlayers === 6)) {
-    const allCash6 = rows.length === 0 || rows.every((r) => r.playersCount === 6)
-    if (allCash6) return { cohort: 'cash_6max', label: BENCHMARK_COHORT_LABELS.cash_6max }
-  }
-  if (explicitPlayers === 6) {
-    return { cohort: 'cash_6max', label: BENCHMARK_COHORT_LABELS.cash_6max }
-  }
-
-  // Infer from actual matched hands when no single filter was forced
-  if (rows.length === 0) {
-    if (f?.formatGroup === 'CASH') return { cohort: 'cash_6max', label: BENCHMARK_COHORT_LABELS.cash_6max }
-    if (f?.formatGroup === 'TOURNAMENT') return { cohort: 'mtt_8max', label: BENCHMARK_COHORT_LABELS.mtt_8max }
-    return { cohort: null, label: '混合/未限定赛制（请选择单一赛制查看 GTO 基准）' }
-  }
-
-  const formats = new Set(rows.map((r) => r.format))
-  const counts = new Set(rows.map((r) => r.playersCount))
-  if (counts.size === 1 && counts.has(2)) {
-    return { cohort: 'hu_2max', label: BENCHMARK_COHORT_LABELS.hu_2max }
-  }
-  if (formats.size === 1 && formats.has('Spin & Go')) {
-    return { cohort: 'spins_3max', label: BENCHMARK_COHORT_LABELS.spins_3max }
-  }
-  if (formats.size === 1 && formats.has('MTT')) {
-    return { cohort: 'mtt_8max', label: BENCHMARK_COHORT_LABELS.mtt_8max }
-  }
-  if (formats.size === 1 && formats.has('Cash') && counts.size === 1 && counts.has(6)) {
-    return { cohort: 'cash_6max', label: BENCHMARK_COHORT_LABELS.cash_6max }
-  }
-  return { cohort: null, label: '混合赛制/多人数样本（无单一 GTO 基准，请筛选特定赛制与人数）' }
+  // With no matching hands, only an explicitly identified cohort has a reference.
+  if (variant && variant !== 'nlholdem') return null
+  const format = filter.formats?.length === 1 ? filter.formats[0] : undefined
+  const players = filter.playersCounts?.length === 1 ? filter.playersCounts[0] : undefined
+  return format && players !== undefined ? benchmarkCohortFor(format, players) : null
 }
 
 function parseGradingStreet(r: HandHistoryRecord): 'preflop' | 'flop' | 'turn' | 'river' | null {
@@ -532,21 +532,17 @@ function evaluateHandReportMetrics(r: HandHistoryRecord): Record<string, StatOut
             res.RFI.opp = true
             if (isRaise) res.RFI.hit = true
           }
-          // Limp opportunity: 0 raises and not BB checking
-          if (raiseCount === 0 && s.type !== 'check') {
+          // The BB already matches the blind and has nothing to limp.
+          if (raiseCount === 0 && r.heroPos !== 'BB' && s.type !== 'check') {
             res.LIMP.opp = true
             if (isCall) res.LIMP.hit = true
           }
-          // 3-Bet vs Squeeze opportunity facing 1 raise
-          if (raiseCount === 1) {
-            if (callsAfterFirstRaise > 0) {
-              res.SQUEEZE.opp = true
-              if (isRaise) res.SQUEEZE.hit = true
-            } else {
-              res.THREE_BET.opp = true
-              if (isRaise) res.THREE_BET.hit = true
-            }
-          }
+        }
+        // A limper can face the first raise when action returns to them.
+        if (raiseCount === 1 && lastPreflopRaiser !== hero) {
+          const metric = callsAfterFirstRaise > 0 ? res.SQUEEZE : res.THREE_BET
+          metric.opp = true
+          if (isRaise) metric.hit = true
         }
         // Facing a 3-bet (raiseCount === 2) when hero is acting
         if (raiseCount === 2 && lastPreflopRaiser !== hero) {
@@ -644,7 +640,7 @@ function evaluateHandReportMetrics(r: HandHistoryRecord): Record<string, StatOut
   if (r.heroPos !== 'BB' && (r.heroPreflopAction === 'made_rfi' || r.heroPreflopAction === 'fold_unopened')) {
     res.RFI = { opp: true, hit: r.heroPreflopAction === 'made_rfi' }
   }
-  if (r.heroPreflopAction === 'limp' || r.potType === 'Limp') {
+  if (r.heroPos !== 'BB' && (r.heroPreflopAction === 'limp' || r.potType === 'Limp')) {
     res.LIMP = { opp: true, hit: r.heroPreflopAction === 'limp' }
   }
   if (r.heroPreflopAction === '3bet' || r.heroPreflopAction === 'raised_vs_rfi' || r.heroPreflopAction === 'called_rfi' || r.heroPreflopAction === 'fold_to_rfi') {
@@ -659,16 +655,23 @@ function evaluateHandReportMetrics(r: HandHistoryRecord): Record<string, StatOut
 function deriveSolvedCohortBenchmarks(
   gto: IGtoLibraryRepository | undefined,
   cohort: BenchmarkCohort,
-): { table: Record<string, CohortBenchmarkSpec>; solvedFromLibrary: boolean } {
+): Record<string, CohortBenchmarkSpec> {
   const base = COHORT_OVERRIDES[cohort]
-  if (!gto || !gto.hasData()) return { table: base, solvedFromLibrary: false }
+  if (!gto || !gto.hasData()) return base
 
-  const cloneSpec = (s: CohortBenchmarkSpec): CohortBenchmarkSpec => ({
-    gtoPct: s.gtoPct,
-    byPosGto: { ...s.byPosGto },
-  })
-  const out: Record<string, CohortBenchmarkSpec> = {}
-  for (const [k, v] of Object.entries(base)) out[k] = cloneSpec(v)
+  const out: Record<string, CohortBenchmarkSpec> = Object.fromEntries(
+    Object.entries(base).map(([stat, spec]) => [stat, { gtoPct: spec.gtoPct, byPosGto: { ...spec.byPosGto } }]),
+  )
+  const setLibraryPositions = (stat: string, values: Map<string, number>, coversReference = false) => {
+    if (values.size === 0) return
+    const spec = out[stat]!
+    for (const [pos, value] of values) spec.byPosGto[pos] = value
+    spec.libraryPositions = new Set(values.keys())
+    if (coversReference) {
+      spec.gtoPct = Number(([...values.values()].reduce((sum, value) => sum + value, 0) / values.size).toFixed(1))
+      spec.libraryOverall = true
+    }
+  }
 
   const sumActionPct = (spot: GtoSpotPayload, pred: (kind: string) => boolean): number => {
     const freq = spot.actions.filter((a) => pred(a.kind)).reduce((s, a) => s + a.totalFreq, 0)
@@ -680,7 +683,6 @@ function deriveSolvedCohortBenchmarks(
     gametype: string
     depth: string
     srpLine: string
-    positions: string[]
     firstIn: Array<{ pos: string; pf: string }>
     vsOpen: Array<{ pos: string; pf: string }>
     vs3Bet: Array<{ pos: string; pf: string }>
@@ -690,7 +692,6 @@ function deriveSolvedCohortBenchmarks(
           gametype: 'CashHuGeneral_HuNL100R100',
           depth: '100',
           srpLine: 'R2.5-C',
-          positions: ['BTN', 'BB'],
           firstIn: [{ pos: 'BTN', pf: '' }],
           vsOpen: [{ pos: 'BB', pf: 'R2.5' }],
           vs3Bet: [{ pos: 'BTN', pf: 'R2.5-R10.5' }],
@@ -700,7 +701,6 @@ function deriveSolvedCohortBenchmarks(
             gametype: 'Spins3mGeneral_NoLimp',
             depth: '20',
             srpLine: 'R2-F-C',
-            positions: ['BTN', 'SB', 'BB'],
             firstIn: [{ pos: 'BTN', pf: '' }],
             vsOpen: [
               { pos: 'SB', pf: 'R2' },
@@ -713,10 +713,9 @@ function deriveSolvedCohortBenchmarks(
               gametype: 'Mtt8mClassic_Ante40',
               depth: '40',
               srpLine: 'F-F-F-F-F-R2.1-F-C',
-              positions: ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'],
               firstIn: [
                 { pos: 'UTG', pf: '' },
-                { pos: 'UTG+1', pf: 'F' },
+                { pos: 'MP', pf: 'F' },
                 { pos: 'LJ', pf: 'F-F' },
                 { pos: 'HJ', pf: 'F-F-F' },
                 { pos: 'CO', pf: 'F-F-F-F' },
@@ -732,7 +731,6 @@ function deriveSolvedCohortBenchmarks(
               gametype: 'Cash6mGeneral_6mNL50R50',
               depth: '100',
               srpLine: 'F-F-F-R2.5-F-C',
-              positions: ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'],
               firstIn: [
                 { pos: 'UTG', pf: '' },
                 { pos: 'HJ', pf: 'F' },
@@ -746,7 +744,6 @@ function deriveSolvedCohortBenchmarks(
               vs3Bet: [{ pos: 'BTN', pf: 'F-F-F-R2.5-F-R10.5' }],
             }
 
-  let matchedSpots = 0
   const getPreflop = (pf: string) =>
     gto.getSpotSolution({
       gametype: cfg.gametype,
@@ -755,121 +752,53 @@ function deriveSolvedCohortBenchmarks(
       historySpot: pf ? pf.split('-').length : 0,
     })
 
-  const rfiVals: number[] = []
-  const limpVals: number[] = []
+  const rfi = new Map<string, number>()
+  const limp = new Map<string, number>()
   for (const item of cfg.firstIn) {
     const spot = getPreflop(item.pf)
-    if (!spot) continue
-    matchedSpots++
-    const rfi = sumActionPct(spot, isAggressive)
-    const limp = sumActionPct(spot, (k) => k === 'call')
-    const vpip = Number(Math.min(100, rfi + limp).toFixed(1))
-    out.RFI!.byPosGto[item.pos] = rfi
-    out.LIMP!.byPosGto[item.pos] = limp
-    out.VPIP!.byPosGto[item.pos] = vpip
-    out.PFR!.byPosGto[item.pos] = rfi
-    rfiVals.push(rfi)
-    limpVals.push(limp)
+    if (!spot?.actions.length) continue
+    rfi.set(item.pos, sumActionPct(spot, isAggressive))
+    limp.set(item.pos, sumActionPct(spot, (kind) => kind === 'call'))
   }
+  const firstInPositions = Object.keys(base.RFI!.byPosGto).filter((pos) => pos !== 'BB')
+  setLibraryPositions('RFI', rfi, firstInPositions.every((pos) => rfi.has(pos)))
+  // First-in limp spots can provide position references, but not the cohort-wide
+  // frequency of limping behind other limpers.
+  setLibraryPositions('LIMP', limp)
 
-  const threeBetVals: number[] = []
-  for (const item of cfg.vsOpen) {
-    const spot = getPreflop(item.pf)
-    if (!spot) continue
-    matchedSpots++
-    const threeBet = sumActionPct(spot, isAggressive)
-    const coldCall = sumActionPct(spot, (k) => k === 'call')
-    const defendVpip = Number(Math.min(100, threeBet + coldCall).toFixed(1))
-    out.THREE_BET!.byPosGto[item.pos] = threeBet
-    threeBetVals.push(threeBet)
-    if (!cfg.firstIn.some((f) => f.pos === item.pos)) {
-      out.VPIP!.byPosGto[item.pos] = defendVpip
-      out.PFR!.byPosGto[item.pos] = threeBet
+  for (const [stat, scenarios] of [['THREE_BET', cfg.vsOpen], ['FOUR_BET', cfg.vs3Bet]] as const) {
+    const values = new Map<string, number>()
+    for (const { pos, pf } of scenarios) {
+      const spot = getPreflop(pf)
+      if (spot?.actions.length) values.set(pos, sumActionPct(spot, isAggressive))
     }
+    setLibraryPositions(stat, values)
   }
 
-  const fourBetVals: number[] = []
-  for (const item of cfg.vs3Bet) {
-    const spot = getPreflop(item.pf)
-    if (!spot) continue
-    matchedSpots++
-    const fourBet = sumActionPct(spot, isAggressive)
-    out.FOUR_BET!.byPosGto[item.pos] = fourBet
-    fourBetVals.push(fourBet)
-  }
-
-  if (matchedSpots === 0) {
-    return { table: base, solvedFromLibrary: false }
-  }
-
-  if (rfiVals.length > 0) {
-    out.RFI!.gtoPct = Number((rfiVals.reduce((s, v) => s + v, 0) / rfiVals.length).toFixed(1))
-  }
-  if (limpVals.length > 0) {
-    out.LIMP!.gtoPct = Number((limpVals.reduce((s, v) => s + v, 0) / limpVals.length).toFixed(1))
-  }
-  if (threeBetVals.length > 0) {
-    out.THREE_BET!.gtoPct = Number((threeBetVals.reduce((s, v) => s + v, 0) / threeBetVals.length).toFixed(1))
-  }
-  if (fourBetVals.length > 0) {
-    out.FOUR_BET!.gtoPct = Number((fourBetVals.reduce((s, v) => s + v, 0) / fourBetVals.length).toFixed(1))
-  }
-
-  const posVpips = cfg.positions.map((p) => out.VPIP!.byPosGto[p]).filter((v): v is number => v != null)
-  const posPfrs = cfg.positions.map((p) => out.PFR!.byPosGto[p]).filter((v): v is number => v != null)
-  if (posVpips.length > 0) {
-    out.VPIP!.gtoPct = Number((posVpips.reduce((s, v) => s + v, 0) / posVpips.length).toFixed(1))
-  }
-  if (posPfrs.length > 0) {
-    out.PFR!.gtoPct = Number((posPfrs.reduce((s, v) => s + v, 0) / posPfrs.length).toFixed(1))
-  }
-  for (const p of cfg.positions) {
-    const vp = out.VPIP!.byPosGto[p] ?? 0
-    const pf = out.PFR!.byPosGto[p] ?? 0
-    out.VPIP_TO_PFR!.byPosGto[p] = vp > 0 ? Number(Math.min(100, (pf / vp) * 100).toFixed(1)) : 0
-  }
-  out.VPIP_TO_PFR!.gtoPct =
-    out.VPIP!.gtoPct > 0 ? Number(Math.min(100, (out.PFR!.gtoPct / out.VPIP!.gtoPct) * 100).toFixed(1)) : 0
-
-  // Derive solved Flop C-Bet benchmark from actual solved boards in gto_flop_reports / gto_nodes
+  // Each configured line is a BTN open and BB call. The first flop action
+  // belongs to the caller, so only the solution after BB checks is a BTN c-bet.
   const boards = gto.listBoardUsage(cfg.gametype, cfg.depth, cfg.srpLine)
-  if (boards.length > 0) {
-    const ipCbetVals: number[] = []
-    for (const b of boards) {
-      const ipSpot = gto.getSpotSolution({
-        gametype: cfg.gametype,
-        depth: cfg.depth,
-        preflopActions: cfg.srpLine,
-        flopActions: 'X',
-        board: b.flop,
-        historySpot: 1,
-      })
-      if (ipSpot) {
-        ipCbetVals.push(sumActionPct(ipSpot, isAggressive))
-      }
-    }
-    const oopLeadAvg = Number(((boards.reduce((s, b) => s + b.cbetFreq, 0) / boards.length) * 100).toFixed(1))
-    if (ipCbetVals.length > 0) {
-      const ipCbetAvg = Number((ipCbetVals.reduce((s, v) => s + v, 0) / ipCbetVals.length).toFixed(1))
-      out.FLOP_CBET!.gtoPct = ipCbetAvg
-      out.FLOP_CBET!.byPosGto.BTN = ipCbetAvg
-      if ('CO' in out.FLOP_CBET!.byPosGto) out.FLOP_CBET!.byPosGto.CO = ipCbetAvg
-    } else if (oopLeadAvg > 0) {
-      out.FLOP_CBET!.gtoPct = oopLeadAvg
-    }
-    if ('BB' in out.FLOP_CBET!.byPosGto && oopLeadAvg > 0) {
-      out.FLOP_CBET!.byPosGto.BB = oopLeadAvg
-    }
+  const cbetValues: number[] = []
+  for (const { flop } of boards) {
+    const spot = gto.getSpotSolution({
+      gametype: cfg.gametype,
+      depth: cfg.depth,
+      preflopActions: cfg.srpLine,
+      flopActions: 'X',
+      board: flop,
+      historySpot: 1,
+    })
+    if (spot?.actions.length) cbetValues.push(sumActionPct(spot, isAggressive))
   }
-
-  return { table: out, solvedFromLibrary: true }
+  if (cbetValues.length) {
+    const total = cbetValues.reduce((sum, value) => sum + value, 0)
+    setLibraryPositions('FLOP_CBET', new Map([['BTN', Number((total / cbetValues.length).toFixed(1))]]))
+  }
+  return out
 }
 
 export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
-  private readonly solvedCohortCache = new Map<
-    BenchmarkCohort,
-    { table: Record<string, CohortBenchmarkSpec>; solvedFromLibrary: boolean }
-  >()
+  private readonly solvedCohortCache = new Map<BenchmarkCohort, Record<string, CohortBenchmarkSpec>>()
 
   constructor(
     private readonly db: WorkbenchDb,
@@ -973,7 +902,8 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       effStackBb: h.effStackBb,
       potBb: h.potBb,
       winLossBb: h.winLossBb,
-      allInEvBb: h.allInEvBb,
+      // The legacy SQLite column is required. Replay metadata preserves the unavailable value.
+      allInEvBb: h.allInEvBb ?? h.winLossBb,
       wonWithSdBb: h.wonWithSdBb,
       wonWithoutSdBb: h.wonWithoutSdBb,
       evLossBb: h.evLossBb,
@@ -983,7 +913,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       freqDiffPct: h.freqDiffPct,
       status: h.status,
       actionsJson: h.actionsJson,
-      replayJson: h.replayJson,
+      replayJson: h.allInEvBb === null ? markAllInEvUnavailable(h.replayJson) : h.replayJson,
       rawText: h.rawText,
       tag: h.tag,
       tagColor: h.tagColor,
@@ -1011,7 +941,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
         .run()
     }
 
-    return rowsToInsert.map((r) => ({
+    return rowsToInsert.map((r, index) => ({
       id: r.id,
       userId: r.userId,
       batchId: r.batchId,
@@ -1035,7 +965,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       effStackBb: r.effStackBb,
       potBb: r.potBb,
       winLossBb: r.winLossBb,
-      allInEvBb: r.allInEvBb,
+      allInEvBb: hands[index]!.allInEvBb,
       wonWithSdBb: r.wonWithSdBb,
       wonWithoutSdBb: r.wonWithoutSdBb,
       evLossBb: r.evLossBb,
@@ -1212,7 +1142,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
   getHandsResults(userId: string, filter?: HandHistoryFilter): HandResultsSummary {
     const rows = this.queryMatchingHands(userId, { ...filter, sortBy: 'playedAt', sortDir: 'asc' })
     let netWonBb = 0
-    let allInEvBb = 0
+    let allInEvBb: number | null = 0
     let wonWithSdBb = 0
     let wonWithoutSdBb = 0
     const series: HandResultsSummary['series'] = []
@@ -1220,14 +1150,14 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
 
     rows.forEach((r, i) => {
       netWonBb += r.winLossBb
-      allInEvBb += r.allInEvBb
+      allInEvBb = addKnownEv(allInEvBb, r.allInEvBb)
       wonWithSdBb += r.wonWithSdBb
       wonWithoutSdBb += r.wonWithoutSdBb
       series.push({
         index: i + 1,
         handId: r.id,
         cumWonBb: Number(netWonBb.toFixed(2)),
-        cumEvBb: Number(allInEvBb.toFixed(2)),
+        cumEvBb: roundKnownEv(allInEvBb),
         cumSdBb: Number(wonWithSdBb.toFixed(2)),
         cumNoSdBb: Number(wonWithoutSdBb.toFixed(2)),
       })
@@ -1235,7 +1165,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
         const existing = matrix[r.handClass] ?? { hand: r.handClass, count: 0, winLossBb: 0, evBb: 0 }
         existing.count += 1
         existing.winLossBb = Number((existing.winLossBb + r.winLossBb).toFixed(2))
-        existing.evBb = Number((existing.evBb + r.allInEvBb).toFixed(2))
+        existing.evBb = roundKnownEv(addKnownEv(existing.evBb, r.allInEvBb))
         matrix[r.handClass] = existing
       }
     })
@@ -1245,10 +1175,10 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       const subset = rows.filter((r) => r.heroPos === pos)
       const solvedSubset = subset.filter((r) => r.status === 'solved')
       const net = Number(subset.reduce((s, r) => s + r.winLossBb, 0).toFixed(2))
-      const ev = Number(subset.reduce((s, r) => s + r.allInEvBb, 0).toFixed(2))
+      const ev = roundKnownEv(subset.reduce<number | null>((sum, r) => addKnownEv(sum, r.allInEvBb), 0))
       const gto = solvedSubset.length
         ? Number((solvedSubset.reduce((s, r) => s + r.gtoScore, 0) / solvedSubset.length).toFixed(1))
-        : 0
+        : null
       return { pos, hands: subset.length, net, ev, gto }
     })
 
@@ -1260,7 +1190,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return {
       handsCount: rows.length,
       netWonBb: Number(netWonBb.toFixed(2)),
-      allInEvBb: Number(allInEvBb.toFixed(2)),
+      allInEvBb: roundKnownEv(allInEvBb),
       wonWithSdBb: Number(wonWithSdBb.toFixed(2)),
       wonWithoutSdBb: Number(wonWithoutSdBb.toFixed(2)),
       avgEvLossBb,
@@ -1317,13 +1247,13 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return {
       handsCount: count,
       movesCount: totalMoves,
-      gtoScorePct: solvedCount ? Number((totalScore / solvedCount).toFixed(1)) : 0,
-      avgEvLossPer100HandsBb: solvedCount ? Number(((totalEvLoss / solvedCount) * 100).toFixed(2)) : 0,
-      avgEvLossPotPct: solvedCount ? Number((totalEvLossPct / solvedCount).toFixed(2)) : 0,
+      gtoScorePct: solvedCount ? Number((totalScore / solvedCount).toFixed(1)) : null,
+      avgEvLossPer100HandsBb: solvedCount ? Number(((totalEvLoss / solvedCount) * 100).toFixed(2)) : null,
+      avgEvLossPotPct: solvedCount ? Number((totalEvLossPct / solvedCount).toFixed(2)) : null,
       evLossPer100MistakesBb: mistakes.length
         ? Number(((mistakes.reduce((s, r) => s + r.evLossBb, 0) / mistakes.length) * 100).toFixed(2))
-        : 0,
-      freqDiffPct: solvedCount ? Number((totalFreqDiff / solvedCount).toFixed(2)) : 0,
+        : null,
+      freqDiffPct: solvedCount ? Number((totalFreqDiff / solvedCount).toFixed(2)) : null,
       byStreet: (['preflop', 'flop', 'turn', 'river'] as const).map((st) =>
         summarizeGroup(st, st, streetBuckets[st].rows, streetBuckets[st].moves),
       ),
@@ -1355,29 +1285,32 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     if (opts?.players != null && Number.isFinite(opts.players) && opts.players > 0) {
       filter.playersCounts = [opts.players]
     }
-    const rows = this.queryMatchingHands(userId, Object.keys(filter).length > 0 ? filter : undefined)
-    const evaluated = rows.map((r) => ({ row: r, flags: evaluateHandReportMetrics(r) }))
-    const { cohort, label: rawBenchmarkLabel } = resolveBenchmarkCohort(rows, opts)
+    const matching = this.queryMatchingHands(userId, filter)
+      .map((row) => ({ row, variant: getHandVariant(row) }))
+      .filter(({ variant }) => !opts?.variant || variant === opts.variant ||
+        (opts.variant === 'plo' && (variant === 'plo4' || variant === 'plo5')))
+    const evaluated = matching.map(({ row }) => ({ row, flags: evaluateHandReportMetrics(row) }))
+    const cohort = resolveBenchmarkCohort(matching, filter, opts?.variant)
+    const rawBenchmarkLabel = cohort
+      ? BENCHMARK_COHORT_LABELS[cohort]
+      : '当前玩法、赛制或人数没有可比的 GTO 基准'
     let cohortTable: Record<string, CohortBenchmarkSpec> | null = null
-    let benchmarkLabel = rawBenchmarkLabel
     if (cohort) {
       let cached = this.solvedCohortCache.get(cohort)
       if (!cached) {
         cached = deriveSolvedCohortBenchmarks(this.gtoRepo, cohort)
         this.solvedCohortCache.set(cohort, cached)
       }
-      cohortTable = cached.table
-      benchmarkLabel = cached.solvedFromLibrary
-        ? `${rawBenchmarkLabel}（预计算 GTO 库实算）`
-        : `${rawBenchmarkLabel}（理论参考基准）`
+      cohortTable = cached
     }
     const positions =
       cohort === 'hu_2max'
         ? ['BTN', 'BB']
         : cohort === 'spins_3max'
           ? ['BTN', 'SB', 'BB']
-          : resolvePositionKeys(rows)
+          : resolvePositionKeys(matching.map(({ row }) => row))
 
+    const byHeroPosition = Map.groupBy(evaluated, ({ row }) => row.heroPos)
     let metrics: GtoReportMetricRow[] = GTO_STAT_DEFS.map((m) => {
       const spec = cohortTable?.[m.statKey] ?? null
       const computeAggregate = (subset: typeof evaluated): { heroPct: number; sampleCount: number } => {
@@ -1411,19 +1344,35 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
 
       const overall = computeAggregate(evaluated)
       const byPosition = positions.map((pos) => {
-        const posSubset = evaluated.filter((item) => item.row.heroPos === pos)
+        const posSubset = byHeroPosition.get(pos) ?? []
         const posGto = spec && pos in spec.byPosGto ? spec.byPosGto[pos]! : null
         const agg = computeAggregate(posSubset)
         return {
           pos,
           heroPct: agg.heroPct,
           gtoPct: posGto,
+          benchmarkSource: posGto === null ? null : spec?.libraryPositions?.has(pos) ? 'library' as const : 'reference' as const,
           diffPct: agg.sampleCount > 0 && posGto !== null ? Number((agg.heroPct - posGto).toFixed(1)) : null,
           sampleCount: agg.sampleCount,
         }
       })
 
-      const gtoPct = spec ? spec.gtoPct : null
+      const comparable = byPosition.filter((position) => position.sampleCount > 0 && position.gtoPct !== null)
+      const covered = comparable.reduce((sum, position) => sum + position.sampleCount, 0)
+      const gtoPct = overall.sampleCount === 0
+        ? spec?.gtoPct ?? null
+        : covered === overall.sampleCount
+          ? Number((comparable.reduce((sum, position) => sum + position.gtoPct! * position.sampleCount, 0) / covered).toFixed(1))
+          : null
+      const libraryCount = comparable.filter((position) => position.benchmarkSource === 'library').length
+      const sourceLabel = overall.sampleCount === 0
+        ? (spec?.libraryOverall ? '预计算 GTO 库实算' : '理论参考基准')
+        : libraryCount === 0 ? '理论参考基准'
+          : libraryCount === comparable.length ? '预计算 GTO 库实算'
+            : '预计算 GTO 库与理论参考混合'
+      const benchmarkLabel = gtoPct !== null
+        ? `${rawBenchmarkLabel}（${sourceLabel}）`
+        : cohort ? `${rawBenchmarkLabel}（当前机会缺少可比基准）` : rawBenchmarkLabel
       return {
         statKey: m.statKey,
         label: m.label,
