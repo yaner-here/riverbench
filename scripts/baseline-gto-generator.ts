@@ -13,6 +13,7 @@ import type {
 } from '../app/data/storage/interfaces.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoGameModes } from '../app/data/storage/drizzle/schema.ts'
+import { publishGtoLibrary } from './gto/publish-library.ts'
 
 export const RANKS_DESC = ['A', 'K', 'Q', 'J', 'T', '9', '8', '7', '6', '5', '4', '3', '2'] as const
 export const SUITS = ['s', 'h', 'd', 'c'] as const
@@ -2563,13 +2564,30 @@ async function runTasksWithWorkers(
   })
 }
 
-export async function buildBaselineLibrary(options: { outPath?: string; compactPreview?: boolean; skipVacuum?: boolean } = {}) {
-  const compactPreview = Boolean(options.compactPreview)
-  const outPath = options.outPath ?? path.resolve(import.meta.dirname, '../data/gto-library.sqlite')
-  if (fs.existsSync(outPath)) fs.unlinkSync(outPath)
+type BaselineOptions = { outPath?: string; compactPreview?: boolean; skipVacuum?: boolean }
 
+export async function buildBaselineLibrary(options: BaselineOptions = {}) {
+  const outPath = options.outPath ?? path.resolve(import.meta.dirname, '../data/gto-library.sqlite')
+  const summary = await publishGtoLibrary(outPath, (stagedPath) => writeBaselineLibrary(stagedPath, options))
+  return { ...summary, outPath }
+}
+
+export async function writeBaselineLibrary(outPath: string, options: BaselineOptions) {
+  if (fs.existsSync(outPath)) throw new Error(`Baseline destination already exists: ${outPath}`)
+  const handles = openGtoLibrarySqlite(outPath, { readonly: false })
+  try {
+    return await populateBaselineLibrary(outPath, options, handles)
+  } finally {
+    handles.sqlite.close()
+    Bun.gc(true)
+  }
+}
+
+async function populateBaselineLibrary(
+  outPath: string, options: BaselineOptions, { sqlite, db }: ReturnType<typeof openGtoLibrarySqlite>,
+) {
+  const compactPreview = Boolean(options.compactPreview)
   const startedAt = Date.now()
-  const { sqlite, db } = openGtoLibrarySqlite(outPath, { readonly: false })
   sqlite.exec('PRAGMA journal_mode = OFF; PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -131072;')
 
   const insertNodeStmt = sqlite.prepare(
@@ -2747,8 +2765,6 @@ export async function buildBaselineLibrary(options: { outPath?: string; compactP
   sqlite.exec('PRAGMA journal_mode = DELETE; PRAGMA synchronous = FULL;')
   insertNodeStmt.finalize()
   insertReportStmt.finalize()
-  sqlite.close()
-  Bun.gc(true)
 
   const stat = fs.statSync(outPath)
   const sizeMb = Number((stat.size / (1024 * 1024)).toFixed(2))
