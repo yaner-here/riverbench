@@ -301,5 +301,32 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await evaluateUntil('window.trainerWrites.length === 2', 'table 1 frequency submission')
     expect(await evaluate('window.trainerWrites[1].actions.at(-1).label')).toContain('频率输入 (Check 45%)')
   }, 20_000)
-})
 
+  test('a two-table practice link deals both tables at the linked node', async () => {
+    await open({
+      fh_start_spot: 'custom_spot', fh_trainer_tables: '2', fh_trainer_mode: 'single_spot',
+      depth: '40', board: 'AsKd7c4h', hand_tmp: 'AhAd', history_spot: '1', flop_actions: 'X',
+    })
+    await ready()
+    await ready(1)
+    const contents = await evaluate(`[0, 1].map(index => document.querySelector('[data-tst="trainer-table-' + index + '"]').innerText)`)
+    for (const content of contents) expect(content).toContain('TURN')
+    expect(await evaluate('window.trainerRequests.every((query) => query.board === "AsKd7c4h" && query.depth === "40" && query.history_spot === "1")')).toBe(true)
+  }, 20_000)
+
+  test('submitting on table two leaves table one counting down to its own answer', async () => {
+    await open()
+    await applyModes('2', '7s', '场景')
+    await ready()
+    await ready(1)
+    const hasClock = 'document.querySelector(".rw-trainer-stage").innerText.includes("⏱")'
+    expect(await evaluate(hasClock)).toBe(true)
+    await click(table(1) + ' ' + action)
+    await evaluateUntil('window.trainerWrites.length === 1', 'table 2 answer')
+    await click(table(0))
+    expect(await evaluate(hasClock)).toBe(true)
+    await evaluateUntil('window.trainerWrites.length === 2', 'table 1 timed answer')
+    await evaluateUntil(exists('[data-tst="btn-next-hand-0"]'), 'table 1 result')
+    expect(await evaluate(hasClock)).toBe(false)
+  }, 25_000)
+})
