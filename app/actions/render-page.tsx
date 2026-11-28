@@ -42,7 +42,7 @@ export async function renderPage(
       nonce={getCspNonce(context)}
       scriptEntry={scriptEntry}
       toolsState={options?.toolsState}
-      studyTabs={study && { tab: study.tab, dataTab: study.dataTab }}
+      studyTabs={study && { tab: study.tab, dataTab: study.dataTab, matrixView: study.matrixView }}
       studyInitialPreflop={initialPreflop}
       currentUser={auth?.user ?? null}
     />,

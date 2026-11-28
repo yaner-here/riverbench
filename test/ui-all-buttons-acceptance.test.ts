@@ -1010,8 +1010,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           workerProgress: !!document.querySelector('[data-tst="study-solve-progress-value"]'),
         }))()`,
       )).toMatchObject({ actions: expect.arrayContaining(['Fold', 'Call']), matrix: false, train: false, exportRange: false, lock: false, workerProgress: false })
-      await browser.clickSelector('[data-tst="tab_custom"]')
-      expect(await browser.eval(`!!document.querySelector('[data-tst="cfr_solve_btn"]')`)).toBe(false)
+      expect(await browser.eval(`!!document.querySelector('[data-tst="study-custom-settings"]')`)).toBe(false)
     }
 
     const sampledLine = 'preflop_actions=R2.5-F-F-C-C&history_spot=5'
@@ -1055,7 +1054,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
 
     const starting = await browser.eval<number>(`(() => {
-      document.querySelector('[data-tst="tab_custom"]').click();
+      document.querySelector('[data-tst="cfr_solve_btn"]').click();
       return ${value};
     })()`)
     expect(starting).toBeGreaterThanOrEqual(0)
@@ -1131,6 +1130,28 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await assertNoOverflow(browser, 'Study full hand list @390x844')
     expect(await inspectList()).toEqual({ count: DEFAULT_OFFLINE_SPOT.combos.length, fillsPanel: true, scrolls: true })
     await browser.setViewport(1440, 900)
+
+    const hand = '.rw-matrix-cell[data-hand="83s"]'
+    const scope = '[data-tst="study-section-hands"] [data-tst="study-hand-list-scope"]'
+    const allCategories = '[data-tst="study-all-made-categories"]'
+    const pickTrips = () => browser.eval(`[...document.querySelector('${allCategories}').parentElement.querySelectorAll('button')]
+      .find(button => button.textContent.trim() === '三条').click()`)
+    const listContent = () => browser.eval<string>(`document.querySelector('${selector}').textContent`)
+    await browser.clickSelector(hand)
+    expect(await browser.eval(`document.querySelector('${scope}').textContent.trim()`)).toBe('查看范围组合')
+    await pickTrips()
+    await browser.clickSelector(allCategories)
+    expect(await listContent()).toContain('没有符合筛选条件的组合')
+    expect(await browser.eval(`document.querySelector('${hand}').getAttribute('aria-pressed')`)).toBe('true')
+
+    await pickTrips()
+    await browser.clickSelector(scope)
+    expect(await browser.eval(`document.querySelector('${scope}').textContent.trim()`)).toBe('仅看 83s')
+    expect((await inspectList()).count).toBe(DEFAULT_OFFLINE_SPOT.combos.filter((combo) => combo.handCategory === '三条').length)
+    await browser.clickSelector(allCategories)
+    expect((await inspectList()).count).toBe(DEFAULT_OFFLINE_SPOT.combos.length)
+    await browser.clickSelector(scope)
+    expect(await listContent()).toContain('没有符合筛选条件的组合')
   }, 20_000)
 
   test('Study groups matrix display controls above hand filters', async () => {
@@ -1157,12 +1178,22 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const search = 'input[aria-label="搜索矩阵手牌"]'
     const searchPlacement = `(() => {
       const input = document.querySelector('[data-tst="study-section-filters"] > ${search}');
-      if (!input || input.previousElementSibling.firstElementChild.textContent !== '手牌筛选') return false;
+      if (!input || input.previousElementSibling.textContent.trim() !== '手牌筛选') return false;
       const bounds = input.getBoundingClientRect();
       return bounds.top >= input.previousElementSibling.getBoundingClientRect().bottom
         && bounds.bottom <= input.nextElementSibling.getBoundingClientRect().top;
     })()`
     expect(await browser.eval(searchPlacement)).toBe(true)
+    const customPlacement = `(() => {
+      const controls = document.querySelector('.rw-study-matrix-controls');
+      const filters = controls.querySelector('[data-tst="study-section-filters"]');
+      const custom = controls.querySelector('[data-tst="study-custom-settings"]');
+      return custom?.parentElement === controls && filters.nextElementSibling === custom
+        && custom.firstElementChild.textContent === '自定义设置'
+        && custom.getBoundingClientRect().top >= filters.getBoundingClientRect().bottom;
+    })()`
+    expect(await browser.eval(customPlacement)).toBe(true)
+    expect(await browser.eval(`document.querySelector('[data-tst="tab_custom"]')`)).toBeNull()
 
     const setSearch = (query: string) => browser.eval(`(() => {
       const input = document.querySelector('${search}');
@@ -1190,6 +1221,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.setViewport(390, 844)
     expect(await browser.eval(placement)).toBe('below')
     expect(await browser.eval(searchPlacement)).toBe(true)
+    expect(await browser.eval(customPlacement)).toBe(true)
     await assertNoOverflow(browser, 'Study display controls @390x844')
     await browser.setViewport(1440, 900)
   }, 20_000)
@@ -1293,8 +1325,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         if (await browser.eval<boolean>(condition)) return
         await sleep(40)
       }
-      const status = await browser.eval<string>(`document.querySelector('#study [role="status"]')?.textContent ?? ''`)
-      throw new Error(`Timed out waiting for ${condition}. Study status: ${status}`)
+      const state = await browser.eval(`({
+        status: document.querySelector('[data-tst="study-solve-status"]')?.textContent,
+        progress: document.querySelector('[data-tst="study-solve-progress-value"]')?.textContent,
+        board: document.querySelector('[data-tst="study-custom-settings"] input')?.value,
+        precisionHelp: document.getElementById('study-custom-precision-help')?.textContent,
+      })`)
+      throw new Error(`Timed out waiting for ${condition}. Study state: ${JSON.stringify(state)}`)
     }
     await browser.setViewport(1440, 900)
     const precisionSelect = `document.querySelector('[data-tst="custom-solve-precision"]')`
@@ -1307,26 +1344,46 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
     await waitFor(`${solveStatus}.includes('单街 CFR')`)
 
-    await browser.navigate(`${ctx.baseUrl}/study/custom?board=AsKd7c4h`)
+    await browser.navigate(`${ctx.baseUrl}/study/study`)
     expect(await browser.eval(`${precisionSelect}.value`)).toBe('fast')
+    await waitFor(`performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`)
+    const boardField = '[data-tst="study-custom-board"]'
+    await browser.clickSelector(boardField)
+    const enteredBoard = await browser.eval(`(() => {
+      const input = document.querySelector('${boardField}');
+      input.value = 'AsKd7c4h';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      return input.value;
+    })()`)
+    expect(enteredBoard).toBe('AsKd7c4h')
     await waitFor(`!${exactOption}.disabled`)
     await browser.eval(`(() => {
-      const select = document.querySelector('[data-tst="custom-solve-precision"]');
-      select.value = 'exact';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
+      const labels = [...document.querySelectorAll('[data-tst="study-custom-settings"] label')];
       for (const [label, value] of [
+        ['底池 (bb)', '14.5'],
+        ['有效筹码 (bb)', '12'],
+        ['面对下注 (bb)', '0'],
         ['OOP Range', 'AhKh,7s7d,QsJs,AcQc'],
         ['IP Range', 'AdKc,4s4d,QhJh,TT'],
         ['% Pot', '50'],
       ]) {
-        const input = [...document.querySelectorAll('label')].find((el) => el.textContent.includes(label)).querySelector('input');
+        const input = labels.find((el) => el.textContent.includes(label)).querySelector('input');
         input.value = value;
         input.dispatchEvent(new Event('input', { bubbles: true }));
       }
     })()`)
+    await browser.eval(`(() => {
+      const select = ${precisionSelect};
+      select.value = 'exact';
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    })()`)
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
     const exactTurnComplete = `${solveStatus}.includes('转河 DCFR')`
     await waitFor(exactTurnComplete)
+    await browser.clickSelector('[data-tst="tab_range"]')
+    expect(await browser.eval(`new URLSearchParams(location.search).get('strategy_view')`)).toBe('ranges')
+    expect(await browser.eval(`new URLSearchParams(location.search).get('solution_type')`)).toBe('custom')
+    await browser.clickSelector('[data-tst="tab_strategy"]')
     await browser.clickSelector('.rw-matrix-cell[data-hand="77"]')
     expect(await browser.eval(`document.querySelector('[data-tst="study-inline-nodelock"] input[type="range"]').matches(':enabled')`)).toBe(true)
     await browser.clickSelector('[data-tst="study-apply-nodelock"]')
@@ -1340,6 +1397,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await waitFor(`${exactOption}.disabled && ${precisionSelect}.value === 'fast'`)
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
     await waitFor(`${solveStatus}.includes('单街 CFR')`)
+
+    await browser.clickSelector('[data-tst="study-return-to-library"]')
+    expect(await browser.eval(`new URLSearchParams(location.search).get('solution_type')`)).toBeNull()
 
     for (const variant of ['plo4', 'plo5']) {
       await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=${variant}`)
@@ -1628,7 +1688,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await cdp.clickSelector(`${inspector} [data-tst="tab_reports"]`)
       expect(await cdp.eval(dataTabLayout)).toEqual({ title: '翻牌聚合', spaced: true, hasIntro: false })
       expect(await cdp.eval(`Boolean(document.querySelector('${controls} [data-tst="tab_range"][aria-selected="true"]'))`)).toBe(true)
-      await cdp.clickSelector(`${controls} [data-tst="tab_custom"]`)
+      await cdp.clickSelector(`${controls} [data-tst="cfr_solve_btn"]`)
       expect(await cdp.eval(`({
         railAndMatrix: Boolean(document.querySelector('[data-tst="study-action-panel"] .rw-action-rail') && document.querySelector('${controls} .rw-matrix-13x13')),
         report: Boolean(document.querySelector('${inspector} ${reportPanel}')),
@@ -1648,10 +1708,12 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await cdp.eval(dataTabLayout)).toMatchObject({ title: '总览', spaced: true })
       expect(await cdp.eval(`Boolean(document.querySelector('[data-tst="study-report-filters"]'))`)).toBe(false)
       expect(await cdp.eval(`({
-        custom: Boolean(document.querySelector('${controls} [data-tst="tab_custom"][aria-selected="true"]')),
+        custom: new URLSearchParams(location.search).get('solution_type') === 'custom',
+        rangeSelected: Boolean(document.querySelector('${controls} [data-tst="tab_range"][aria-selected="true"]')),
         filters: Boolean(document.querySelector('${controls} [data-tst="study-section-filters"]')),
         data: document.querySelectorAll('${inspector} [data-tst="study-section-hands"], ${inspector} [data-tst="study-section-summary"], ${inspector} [data-tst="study-section-blockers"]').length,
-      })`)).toEqual({ custom: true, filters: true, data: 3 })
+      })`)).toEqual({ custom: true, rangeSelected: true, filters: true, data: 3 })
+      await cdp.clickSelector(`${controls} [data-tst="study-return-to-library"]`)
       await cdp.clickSelector(`${controls} [data-tst="tab_strategy"]`)
       await cdp.clickSelector('[data-tst="gmf_selector_opener"]')
       expect(
@@ -1660,7 +1722,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         ),
       ).toBe(true)
       await cdp.eval(`document.querySelector('[data-tst="floating_gmf_selector"]')?.close()`)
-      await sweepVisibleButtons(cdp, { skipTsts: ['gmf_selector_opener', 'tab_custom'] })
+      await sweepVisibleButtons(cdp, { skipTsts: ['gmf_selector_opener', 'cfr_solve_btn', 'study-return-to-library'] })
 
       // The legacy report route keeps filters and results in the same panel.
       await cdp.setViewport(1440, 900)
@@ -1873,7 +1935,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       // 4. Study Reports & PLO
       for (const route of ['/study/reports', '/solutions/plo']) {
         await verifyRouteBothViewports(cdp, route)
-        await sweepVisibleButtons(cdp, { skipTsts: ['tab_custom', 'hsboard_btn_prefill_ai'] })
+        await sweepVisibleButtons(cdp, { skipTsts: ['cfr_solve_btn', 'hsboard_btn_prefill_ai'] })
       }
 
       // 5. Practice Hub (/practice/play)
