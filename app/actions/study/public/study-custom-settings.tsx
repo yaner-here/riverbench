@@ -1,6 +1,7 @@
 import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { type CustomSolveDraft, type StudyMatrixView } from './study-types.ts'
+import { type CustomSolveDraft } from './study-types.ts'
+import { type StudyMatrixView } from './study-url.ts'
 
 type StudyCustomSettingsProps = {
   onDraftChange: (patch: Partial<CustomSolveDraft>) => void

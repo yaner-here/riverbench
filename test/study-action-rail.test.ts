@@ -9,7 +9,8 @@ import {
   simulateHandProgression,
   simulatePostflopStreet,
 } from '../app/data/public/hand-progression.ts'
-import { buildActionRailNodes, buildTableSeatsState, parseStudySearchParams } from '../app/actions/study/public/study-types.ts'
+import { buildActionRailNodes, buildTableSeatsState } from '../app/actions/study/public/study-types.ts'
+import { parseStudySearchParams } from '../app/actions/study/public/study-url.ts'
 import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
 import type { SpotSolutionModel } from '../app/data/public/spot-solution.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'

@@ -12,7 +12,7 @@ import { LoginPage } from './login-page.tsx'
 import { WorkbenchPlay } from './play-page.tsx'
 import { PracticePage } from './practice/page.tsx'
 import { StudyPage } from './study/page.tsx'
-import type { StudyTabs, StudyUrlParams } from './study/public/study-types.ts'
+import type { StudyTabs, StudyUrlParams } from './study/public/study-url.ts'
 import { UserPage } from './user/page.tsx'
 
 export type { WorkbenchPage }

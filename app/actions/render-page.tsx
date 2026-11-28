@@ -5,7 +5,7 @@ import { AuthKey } from '../middleware/auth.ts'
 import type { AppContext } from '../router.ts'
 import { Document, type WorkbenchPage } from './document.tsx'
 import { parseBoardCards } from '../data/public/hand-progression.ts'
-import { parseStudySearchParams } from './study/public/study-types.ts'
+import { parseStudySearchParams } from './study/public/study-url.ts'
 
 export async function renderPage(
   context: AppContext,
