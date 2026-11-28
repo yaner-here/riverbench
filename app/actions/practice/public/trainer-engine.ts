@@ -595,64 +595,64 @@ export function dealPracticeBoard(
   const targetLen = settings.street === 'river' ? 5 : settings.street === 'turn' ? 4 : 3
 
   // Respect any user-specified specific board slots first
-  const fixed: string[] = []
+  const board = Array<string>(targetLen).fill('')
   const used = new Set<string>()
   for (let i = 0; i < targetLen; i++) {
     const slot = settings.specificBoard[i]?.trim()
     if (slot && deck.includes(slot) && !used.has(slot)) {
-      fixed.push(slot)
+      board[i] = slot
       used.add(slot)
     }
   }
 
   // If flop isn't fully pinned and report rows match filters, sample a canonical report flop
-  if (fixed.length === 0 && reportRows.length > 0) {
+  let openFlopSlots = [0, 1, 2].filter((index) => !board[index])
+  if (openFlopSlots.length === 3 && reportRows.length > 0) {
     const matching = reportRows.filter((row) => {
       const b3 = [row.flop.slice(0, 2), row.flop.slice(2, 4), row.flop.slice(4, 6)]
-      return boardMatchesFilters(b3, settings)
+      return b3.every((card) => !used.has(card)) && boardMatchesFilters(b3, settings)
     })
     if (matching.length > 0) {
       const picked = matching[Math.min(matching.length - 1, Math.floor(rand() * matching.length))]
       if (picked) {
-        for (const card of [picked.flop.slice(0, 2), picked.flop.slice(2, 4), picked.flop.slice(4, 6)]) {
-          if (!used.has(card)) {
-            fixed.push(card)
-            used.add(card)
-          }
+        for (const index of openFlopSlots) {
+          board[index] = picked.flop.slice(index * 2, index * 2 + 2)
+          used.add(board[index]!)
         }
+        openFlopSlots = []
       }
     }
   }
 
   // Otherwise try sampling random 3-card flop matching texture filters (bounded attempts)
-  if (fixed.length < 3) {
+  if (openFlopSlots.length > 0) {
     const hasRankPin = settings.highCard !== 'all' || settings.midCard !== 'all' || settings.lowCard !== 'all'
     const rankTargets = [settings.highCard, settings.midCard, settings.lowCard]
     const maxAttempts = hasRankPin ? 600 : 250
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      const temp = [...fixed]
+      const temp = board.slice(0, 3)
+      const open = [...openFlopSlots]
       const tempSet = new Set(used)
-      if (hasRankPin && temp.length === 0) {
+      if (hasRankPin && openFlopSlots.length === 3) {
         for (const reqR of rankTargets) {
-          if (reqR !== 'all' && temp.length < 3) {
+          if (reqR !== 'all') {
             const matchingDeck = deck.filter((c) => c[0] === reqR && !tempSet.has(c))
             if (matchingDeck.length > 0) {
               const c = matchingDeck[Math.floor(rand() * matchingDeck.length)]!
-              temp.push(c)
+              temp[open.shift()!] = c
               tempSet.add(c)
             }
           }
         }
       }
       const avail = deck.filter((c) => !tempSet.has(c))
-      while (temp.length < 3 && avail.length > 0) {
+      for (const slot of open) {
         const idx = Math.floor(rand() * avail.length)
         const c = avail.splice(idx, 1)[0]!
-        temp.push(c)
-        tempSet.add(c)
+        temp[slot] = c
       }
       if (boardMatchesFilters(temp, settings) || attempt === maxAttempts - 1) {
-        fixed.splice(0, fixed.length, ...temp)
+        board.splice(0, 3, ...temp)
         for (const c of temp) used.add(c)
         break
       }
@@ -661,14 +661,13 @@ export function dealPracticeBoard(
 
   // Fill turn / river if street requires 4 or 5 cards
   const avail = deck.filter((c) => !used.has(c))
-  while (fixed.length < targetLen && avail.length > 0) {
+  for (let i = 3; i < targetLen; i++) {
+    if (board[i]) continue
     const idx = Math.floor(rand() * avail.length)
-    const c = avail.splice(idx, 1)[0]
-    fixed.push(c)
-    used.add(c)
+    board[i] = avail.splice(idx, 1)[0]!
   }
 
-  return fixed.slice(0, targetLen)
+  return board
 }
 
 function matchesHandType(hc: string, type: TrainerSettings['handType']): boolean {
