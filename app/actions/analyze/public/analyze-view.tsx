@@ -10,6 +10,7 @@ import { HandsTableView } from './analyze-hands-view.tsx'
 import type { ReportsViewProps } from './analyze-reports-view.tsx'
 import { UploadsView } from './analyze-uploads-view.tsx'
 import { HandReplayDrawer } from './analyze-replay-drawer.tsx'
+import { createReplaySelection } from './analyze-replay-selection.ts'
 import {
   DEFAULT_COLUMNS,
   DEMO_BATCHES,
@@ -417,25 +418,29 @@ export const AnalyzePage = clientEntry(
       }
     }
 
+    const replaySelection = createReplaySelection({
+      signal: handle.signal,
+      fetchHand: (id) => fetchJson<HandHistoryRow>(routes.workbenchApi.hhHandGet.href({ id })),
+      showHand: (hand) => {
+        replayHand = hand
+        void handle.update()
+      },
+      showError: () => {
+        statusBanner = '加载该手牌详情失败。'
+        void handle.update()
+      },
+    })
+
     const openReplayById = async (handId: string) => {
       const existing =
         handsRows.find((h) => h.id === handId) ??
         resultsData?.recentHands.find((h) => h.id === handId) ??
         resultsDrillHands?.find((h) => h.id === handId)
       if (existing) {
-        replayHand = existing
-        void handle.update()
+        replaySelection.select(existing)
         return
       }
-      try {
-        const hand = await fetchJson<HandHistoryRow>(routes.workbenchApi.hhHandGet.href({ id: handId }))
-        if (handle.signal.aborted) return
-        replayHand = hand
-        void handle.update()
-      } catch {
-        statusBanner = '加载该手牌详情失败。'
-        void handle.update()
-      }
+      await replaySelection.load(handId)
     }
 
     const loadStats = async () => {
@@ -699,9 +704,7 @@ export const AnalyzePage = clientEntry(
           draftFilters = { ...draftFilters, batchId: '' }
           syncBatchIdInUrl('')
         }
-        if (replayHand?.batchId === batchId) {
-          replayHand = null
-        }
+        replaySelection.select(replayHand?.batchId === batchId ? null : replayHand)
         uploadMessage = '已删除分析批次及关联手牌。'
         window.dispatchEvent(new CustomEvent('rwb:hh-quota-refresh'))
         await refreshCurrentAndShared()
@@ -1226,10 +1229,7 @@ export const AnalyzePage = clientEntry(
                   page = nextPage
                   void loadHands()
                 }}
-                onOpenReplay={(hand) => {
-                  replayHand = hand
-                  void handle.update()
-                }}
+                onOpenReplay={replaySelection.select}
                 onSaveNoteTag={handleSaveNoteTag}
                 onExportCsv={() => {
                   void handleExportAllFilteredCsv()
@@ -1261,10 +1261,7 @@ export const AnalyzePage = clientEntry(
                   drillHands: resultsDrillHands,
                   drillLoading: loadingResultsDrill,
                   onSelectHandClass: loadResultsDrillHands,
-                  onOpenReplay: (hand) => {
-                    replayHand = hand
-                    void handle.update()
-                  },
+                  onOpenReplay: replaySelection.select,
                   onOpenReplayById: openReplayById,
                 }}
                 stats={{ data: statsData, loading: loadingStats }}
@@ -1313,10 +1310,7 @@ export const AnalyzePage = clientEntry(
               void handleRunBrowserCfrForHand(hand)
             }}
             onCancelBrowserCfr={cancelBrowserCfr}
-            onClose={() => {
-              replayHand = null
-              void handle.update()
-            }}
+            onClose={() => replaySelection.select(null)}
             onSaveNoteTag={handleSaveNoteTag}
           />
         </section>
