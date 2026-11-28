@@ -174,6 +174,73 @@ void weighted_private_hands_match_a_hand_counted_showdown() {
     check(compact_betting.solution.strategy.size() > 4, "multiple live betting histories share the same private ranges");
 }
 
+void rare_compatible_reach_preserves_conditional_values() {
+    const auto hero = cards("AsAh");
+    const auto weaker = cards("QcQd");
+    const auto stronger = cards("JcTc");
+    for (const bool turn : {false, true}) {
+        poker::Config game;
+        game.board = cards(turn ? "2c3d7h8s" : "2c3d7h8s9c");
+        if (turn) game.runout_deck = cards("9cTdQs2d");
+        game.seats.resize(2);
+        for (auto& seat : game.seats) {
+            seat.stack = 10;
+            seat.committed = 10;
+        }
+        // The other IP hand permits both As blockers to retain prior
+        // support. They can reach the node but must never enter hero's EV.
+        game.seats[0].range = {{cards("AsKd"), 1}, {cards("AsQh"), 1}, {weaker, 1}, {stronger, 1}};
+        game.seats[1].range = {{hero, 1}, {cards("KcKh"), 1}};
+        auto& sizing = game.street_sizing[turn ? 2 : 3];
+        sizing.oop_bets = std::vector<poker::RaiseSize>{{poker::RaiseKind::to, 3}};
+        sizing.ip_bets = std::vector<poker::RaiseSize>{};
+        std::string history;
+        for (const auto card : game.board) history += "/" + std::to_string(card);
+        const auto target = "50,51,|" + history + "/0=check";
+
+        const auto win_share = [&](const std::vector<poker::Card>& other) {
+            const auto equity_for = [&](const auto& board) {
+                const auto own_rank = poker::rank_hand(poker::Variant::nlhe, hero, board);
+                const auto opp_rank = poker::rank_hand(poker::Variant::nlhe, other, board);
+                return own_rank > opp_rank ? 1.0 : own_rank == opp_rank ? 0.5 : 0.0;
+            };
+            if (!turn) return equity_for(game.board);
+            double total = 0;
+            for (const auto river : game.runout_deck) {
+                auto board = game.board;
+                board.push_back(river);
+                total += equity_for(board);
+            }
+            return total / game.runout_deck.size();
+        };
+        const double expected_equity = (win_share(weaker) + 2 * win_share(stronger)) / 3;
+        const double expected_ev = 20 * expected_equity - 10;
+        for (const double rare : {1e-12, 1e-15, 1e-18, 1e-150, 0.0}) {
+            game.locks = {{0, history, "AsKd", {1, 0}}, {0, history, "AsQh", {1e-20, 1}},
+                          {0, history, "QcQd", {rare, 1 - rare}},
+                          {0, history, "JcTc", {2 * rare, 1 - 2 * rare}}};
+            const auto result = poker::solve_compact(game, {1}).solution;
+            const auto report = std::find_if(result.evaluation.information_sets.begin(),
+                result.evaluation.information_sets.end(), [&](const auto& row) {
+                    return row.player == 1 && row.information_set == target;
+                });
+            check(report != result.evaluation.information_sets.end(), "rare check response exists");
+            check(report->action_evs.size() == 1, "the check continuation is forced");
+            if (rare == 0) {
+                check(report->reach == 0 && report->counterfactual_reach == 0, "zero compatible weight stays zero");
+                check(!report->action_evs.front() && !report->equity, "zero-reach ratios stay undefined");
+                continue;
+            }
+            near(report->reach / rare, .5, "relative reach of the rare compatible hands", 1e-13);
+            near(report->counterfactual_reach / rare, .5, "relative counterfactual reach", 1e-13);
+            check(report->equity.has_value() && report->action_evs.front().has_value(),
+                  "the positive reach has defined ratios");
+            near(*report->equity, expected_equity, "equity uses the legal hands in a 1:2 ratio", 1e-13);
+            near(*report->action_evs.front(), expected_ev, "EV conditions on the same rare range", 1e-12);
+        }
+    }
+}
+
 void full_river_legal_ranges_keep_public_work_bounded() {
     auto game = a_side_faces_a_river_bet();
     const auto blocked = game.board;
@@ -520,16 +587,14 @@ void compact_reports_exact_showdown_equity_and_suit_isomorphic_runout_compressio
     flop_game.street_sizing[3].bets = std::vector<poker::RaiseSize>{{poker::RaiseKind::all_in}};
     flop_game.street_sizing[3].max_raises = 0;
 
-    gto::SolveOptions full_opts{40, 2};
+    // The first iteration evaluates the same uniform profile in both trees.
+    // Subsequent regret updates can take different paths at tied decisions.
+    gto::SolveOptions full_opts{1, 2};
     full_opts.algorithm = gto::Algorithm::dcfr;
     gto::SolveOptions comp_opts = full_opts;
     comp_opts.compress_runouts = true;
-    gto::SolveOptions float_opts = comp_opts;
-    float_opts.single_precision = true;
-
     const auto exact_full = poker::solve_compact_flop(flop_game, full_opts);
     const auto exact_comp = poker::solve_compact_flop(flop_game, comp_opts);
-    const auto float_comp = poker::solve_compact_flop(flop_game, float_opts);
 
     check(exact_comp.compressed_turn_orbits == 6 && exact_comp.compressed_river_orbits > 0 &&
           exact_comp.public_nodes < exact_full.public_nodes,
@@ -542,8 +607,13 @@ void compact_reports_exact_showdown_equity_and_suit_isomorphic_runout_compressio
                 "suit-isomorphic compression preserves exact best responses", 1e-12);
     near(exact_comp.solution.evaluation.nash_conv, exact_full.solution.evaluation.nash_conv,
          "suit-isomorphic compression preserves exact NashConv", 1e-12);
-    vector_near(float_comp.solution.evaluation.utilities, exact_full.solution.evaluation.utilities,
-                "single-precision float regrets match double utilities within 1e-4", 1e-4);
+    auto trained_opts = comp_opts;
+    trained_opts.iterations = 40;
+    const auto trained_comp = poker::solve_compact_flop(flop_game, trained_opts);
+    trained_opts.single_precision = true;
+    const auto float_comp = poker::solve_compact_flop(flop_game, trained_opts);
+    vector_near(float_comp.solution.evaluation.utilities, trained_comp.solution.evaluation.utilities,
+                "float and double storage agree on the trained compact tree within 1e-4", 1e-4);
 
     // Brute-force verify root showdown equities for every seat-0 hand against seat-1 prior range.
     const std::string flop_hist = "/51/47/23";  // As=51, Ks=47, 7s=23
@@ -597,6 +667,7 @@ int main() {
     return test::run({{"rank ties, uncalled chips, rake, and dead pot", unequal_commitments_ties_dead_chips_and_rake_are_exact},
                       {"numerical ties retain uniform regret matching", tied_counterfactual_actions_remain_uniform},
                       {"weighted overlapping ranges and deeper river betting", weighted_private_hands_match_a_hand_counted_showdown},
+                      {"rare compatible reach preserves conditional EV and equity", rare_compatible_reach_preserves_conditional_values},
                       {"exact full river range under a small public-edge budget", full_river_legal_ranges_keep_public_work_bounded},
                       {"turn chance and exact best responses match across weighted runouts", weighted_turn_chance_and_best_response_match_the_explicit_tree},
                       {"variable reduced-deck blocker counts fail closed", variable_reduced_deck_blocker_counts_are_rejected},

@@ -12,6 +12,7 @@
 #include <map>
 #include <mutex>
 #include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <thread>
 #include <unordered_map>
@@ -89,6 +90,58 @@ struct RangeIndex {
     }
 };
 
+// Keep each accumulated mass as a rounded value plus its residual. An
+// upward-rounded bound covers any part that could not fit in those two terms.
+// Subtracting prefixes or blocker masses can then recover small legal weights
+// even if the rounded leading terms cancel completely.
+class MassSum {
+public:
+    void add(long double term) {
+        if (term == 0) return;
+        const auto [leading, carry] = two_sum(leading_, term);
+        const auto [trailing, remainder] = two_sum(trailing_, carry);
+        const auto [sum, residual] = two_sum(leading, trailing);
+        leading_ = sum;
+        trailing_ = residual;
+        add_bound(std::abs(remainder));
+    }
+
+    void subtract(const MassSum& other) {
+        add(-other.leading_);
+        add(-other.trailing_);
+        add_bound(other.bound_);
+    }
+
+    std::optional<long double> rounded_nonnegative() const {
+        if (bound_ == 0 && leading_ >= 0) return leading_;
+        const auto lo = leading_ + std::nextafter(trailing_ - bound_, -infinity);
+        const auto hi = leading_ + std::nextafter(trailing_ + bound_, infinity);
+        if (lo == hi && lo >= 0) return lo;
+        return std::nullopt;
+    }
+
+    long double estimate() const { return leading_; }
+
+private:
+    static constexpr auto infinity = std::numeric_limits<long double>::infinity();
+
+    // TwoSum returns the rounded sum and the exact rounding residual.
+    static std::pair<long double, long double> two_sum(long double a, long double b) {
+        const auto sum = a + b;
+        const auto b_part = sum - a;
+        return {sum, (a - (sum - b_part)) + (b - b_part)};
+    }
+
+    void add_bound(long double error) {
+        if (error == 0) return;
+        bound_ = bound_ == 0 ? error : std::nextafter(bound_ + error, infinity);
+    }
+
+    long double leading_ = 0;
+    long double trailing_ = 0;
+    long double bound_ = 0;
+};
+
 class OpponentMass {
 public:
     OpponentMass(const RangeIndex& index, const Values& weights) : index_(index), weights_(weights) {
@@ -109,33 +162,40 @@ public:
         }
 
         const std::array<Card, 2> pair{hand.cards[0], hand.cards[1]};
-        const auto total = split(index_.by_rank, all_, rank);
+        auto total = split(index_.by_rank, all_, rank);
         const auto left = split(index_.by_card[pair[0]], cards_[pair[0]], rank);
         const auto right = split(index_.by_card[pair[1]], cards_[pair[1]], rank);
         const auto same = index_.by_hand.find(pair);
         Masses result{};
-        const auto epsilon = 16 * std::numeric_limits<long double>::epsilon();
-        bool cancellation = false;
         for (std::size_t group = 0; group < result.size(); ++group) {
-            result[group] = total[group] - left[group] - right[group];
-            if (group == 1 && same != index_.by_hand.end()) result[group] += weights_[same->second];
-            const auto scale = total[group] + left[group] + right[group];
-            if (scale > 0 && result[group] <= epsilon * scale) cancellation = true;
-        }
-        if (cancellation) {
-            charge_scan(index_.by_rank.size());
-            result = {};
-            for (const auto h : index_.by_rank) {
-                if (!RangeIndex::disjoint(hand, index_.cards[h])) continue;
-                const auto value = index_.rank(h);
-                const auto group = value < rank ? 0 : value == rank ? 1 : 2;
-                result[group] += weights_[h];
+            auto& mass = total[group];
+            mass.subtract(left[group]);
+            mass.subtract(right[group]);
+            if (group == 1 && same != index_.by_hand.end()) mass.add(weights_[same->second]);
+            const auto rounded = mass.rounded_nonnegative();
+            if (!rounded) {
+                charge_scan(index_.by_rank.size());
+                return scan_compatible(hand, rank);
             }
+            result[group] = *rounded;
         }
         return result;
     }
 
 private:
+    using Prefix = std::vector<MassSum>;
+
+    Masses scan_compatible(const RiverHand& hand, std::uint32_t rank) const {
+        std::array<MassSum, 3> sums;
+        for (const auto h : index_.by_rank) {
+            if (!RangeIndex::disjoint(hand, index_.cards[h])) continue;
+            const auto value = index_.rank(h);
+            const auto group = value < rank ? 0 : value == rank ? 1 : 2;
+            sums[group].add(weights_[h]);
+        }
+        return {sums[0].estimate(), sums[1].estimate(), sums[2].estimate()};
+    }
+
     Masses exact_scan_outcomes(const RiverHand& hand, std::uint32_t rank) const {
         const auto& sr = index_.sorted_ranks;
         const auto& sm = index_.sorted_masks;
@@ -157,26 +217,35 @@ private:
         return out;
     }
 
-    Values prefix(const std::vector<std::size_t>& order) const {
-        Values sum(order.size() + 1, 0);
-        for (std::size_t i = 0; i < order.size(); ++i) sum[i + 1] = sum[i] + weights_[order[i]];
+    Prefix prefix(const std::vector<std::size_t>& order) const {
+        Prefix sum(order.size() + 1);
+        for (std::size_t i = 0; i < order.size(); ++i) {
+            sum[i + 1] = sum[i];
+            sum[i + 1].add(weights_[order[i]]);
+        }
         return sum;
     }
 
-    Masses split(const std::vector<std::size_t>& order, const Values& prefix, std::uint32_t rank) const {
+    std::array<MassSum, 3> split(const std::vector<std::size_t>& order, const Prefix& prefix, std::uint32_t rank) const {
         const auto begin = std::lower_bound(order.begin(), order.end(), rank,
             [&](std::size_t h, std::uint32_t value) { return index_.rank(h) < value; });
         const auto end = std::upper_bound(begin, order.end(), rank,
             [&](std::uint32_t value, std::size_t h) { return value < index_.rank(h); });
-        const auto lower = prefix[static_cast<std::size_t>(begin - order.begin())];
-        const auto upper = prefix[static_cast<std::size_t>(end - order.begin())];
-        return {lower, upper - lower, prefix.back() - upper};
+        const auto lo = static_cast<std::size_t>(begin - order.begin());
+        const auto hi = static_cast<std::size_t>(end - order.begin());
+        const auto interval = [&](std::size_t from, std::size_t to) {
+            if (from == to) return MassSum{};
+            auto mass = prefix[to];
+            mass.subtract(prefix[from]);
+            return mass;
+        };
+        return {prefix[lo], interval(lo, hi), interval(hi, order.size())};
     }
 
     const RangeIndex& index_;
     const Values& weights_;
-    Values all_;
-    std::array<Values, 52> cards_;
+    Prefix all_;
+    std::array<Prefix, 52> cards_;
     Values sorted_weights_;
 };
 
