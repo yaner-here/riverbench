@@ -1,6 +1,5 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { routes } from '../../../routes.ts'
 import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icons.tsx'
 import { PokerTable } from '../../../ui/public/poker-table.tsx'
 import {
@@ -10,6 +9,9 @@ import {
   type TrainerSettings,
   type TrainerTableState,
 } from './practice-types.ts'
+import { BIG_BLIND, sparringPot, type SparringAction, type SparringHand } from './sparring-hand.ts'
+import { OPPONENT_STYLES, type OpponentStyle } from './sparring-opponent.ts'
+import { SIMULATION_STREETS, simulationSeats, TrainerSimulationActions } from './trainer-simulation-ui.tsx'
 
 type TrainerStageHeaderProps = {
   activeTbl: TrainerTableState
@@ -18,7 +20,8 @@ type TrainerStageHeaderProps = {
   timeRemainingSec: number | null
   onOpenSettings: () => void
   trainerLive: boolean
-  onOpenSparring: (() => void) | undefined
+  simulationStyle: OpponentStyle | null
+  onOpenTableSettings: () => void
   onOpenStopDialog: () => void
   currentStudyHref: string
   onSettingsClick: () => void
@@ -33,24 +36,35 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
       timeRemainingSec,
       onOpenSettings,
       trainerLive,
-      onOpenSparring,
+      simulationStyle,
+      onOpenTableSettings,
       onOpenStopDialog,
       currentStudyHref,
       onSettingsClick,
     } = handle.props
+    const simulated = activeTbl.simulation
+    const seatCount = simulated?.seats.length ?? (trainerLive ? 2 : settings.seatCount)
 
     return (
       <div class="flex items-center justify-between flex-wrap gap-2">
         <div class="flex items-center gap-2 flex-wrap">
-          <span class="rw-badge-new">
-            {activeTbl.format} · {activeTbl.depth}bb
-          </span>
-          <strong class="text-[13px] font-semibold">
-            {activeTbl.heroPos} ({activeTbl.heroRelPos}) vs {activeTbl.villainPos} · {activeTbl.potType}
-          </strong>
-          <span class="rounded px-2 py-0.5 text-[10px] border border-white/10 bg-paper-elevation3 text-text-secondary">
-            {activeTbl.sourceMode === 'precomputed' ? '预计算 GTO 库' : '浏览器 WebWorker CFR'}
-          </span>
+          {simulationStyle ? (
+            <>
+              <span class="rw-badge-new">无限注德州</span>
+              <strong class="text-[13px] font-semibold">模拟对手 · {OPPONENT_STYLES[simulationStyle].label}</strong>
+              {simulated ? <span class="text-[12px] text-text-secondary">你在 {simulated.seats[0].pos} · {simulated.seats[0].start / BIG_BLIND} BB</span> : null}
+            </>
+          ) : (
+            <>
+              <span class="rw-badge-new">{activeTbl.format} · {activeTbl.depth}bb</span>
+              <strong class="text-[13px] font-semibold">
+                {activeTbl.heroPos} ({activeTbl.heroRelPos}) vs {activeTbl.villainPos} · {activeTbl.potType}
+              </strong>
+              <span class="rounded px-2 py-0.5 text-[10px] border border-white/10 bg-paper-elevation3 text-text-secondary">
+                {activeTbl.sourceMode === 'precomputed' ? '预计算 GTO 库' : '浏览器 WebWorker CFR'}
+              </span>
+            </>
+          )}
           {settings.sessionHandsLimit > 0 ? (
             <span class="text-[11px] text-primary-main tabular-nums">
               进度 {sessionTotal} / {settings.sessionHandsLimit} 手
@@ -59,22 +73,12 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
         </div>
 
         <div class="flex items-center gap-2 flex-wrap">
-          {!trainerLive ? (
-            <a
-              href={routes.practice.section.href({ section: 'trainer' }) + '?mode=sparring'}
-              data-tst="trainer-open-sparring"
-              class="rw-btn rw-btn-sm rw-btn-primary"
-              mix={on('click', (event) => {
-                if (!onOpenSparring || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-                event.preventDefault()
-                onOpenSparring()
-              })}
-            >
-              实战对练
-            </a>
-          ) : null}
+          <button type="button" data-tst="trainer-table-settings" class="rw-btn rw-btn-sm rw-btn-outline"
+            mix={on('click', onOpenTableSettings)}>
+            每桌 {seatCount} 人
+          </button>
           {/* Yellow RNG Dice Toggle & Roll */}
-          {settings.showRngIcon ? (
+          {!simulationStyle && settings.showRngIcon ? (
             <button
               type="button"
               data-tst="trainer-rng-dice"
@@ -125,14 +129,14 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
             </button>
           ) : null}
 
-          <a
+          {!simulationStyle ? <a
             href={currentStudyHref}
             data-tst="btn-study-this-spot"
             title="快捷键 Shift+S"
             class="rw-btn rw-btn-sm rw-btn-outline"
           >
             学习这个场景 (Shift+S)
-          </a>
+          </a> : null}
         </div>
       </div>
     )
@@ -151,6 +155,7 @@ type TrainerTablesProps = {
   submitFrequencyAction: (tIdx: number) => Promise<void>
   actionToneColor: (kind: SpotActionItem['kind'], idx: number) => string
   submitTableAction: (tIdx: number, actionCode: string) => Promise<void>
+  submitSimulationAction: (index: number, hand: SparringHand, turn: number, action: SparringAction) => void
   dealNewHandForTable: (tIdx: number) => Promise<void>
   repeatCurrentHand: (tIdx: number) => Promise<void>
   onActiveTableIdxClick: (tIdx: number) => void
@@ -169,6 +174,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
       submitFrequencyAction,
       actionToneColor,
       submitTableAction,
+      submitSimulationAction,
       dealNewHandForTable,
       repeatCurrentHand,
       onActiveTableIdxClick,
@@ -179,6 +185,11 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
       <div class={`grid ${gridColsClass} gap-3 flex-1`} data-tst="trainer-tables-grid">
         {tables.map((tbl, tIdx) => {
           const isFocused = tIdx === activeTableIdx
+          const hand = tbl.simulation
+          const actor = hand?.actor
+          const potBb = hand
+            ? (hand.result?.pots.reduce((total, pot) => total + pot.amount, 0) ?? sparringPot(hand)) / BIG_BLIND
+            : tbl.potBb
           const decision = tbl.lastDecision
           const actions = tbl.spot?.actions ?? []
           return (
@@ -195,9 +206,9 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
               {tables.length > 1 ? (
                 <div class="flex items-center justify-between text-[11px] text-text-secondary">
                   <strong class={isFocused ? 'text-primary-main' : 'text-text-primary'}>
-                    牌桌 #{tIdx + 1} · {tbl.heroPos} vs {tbl.villainPos}
+                    牌桌 #{tIdx + 1} · {hand ? `${hand.seats.length} 人桌` : `${tbl.heroPos} vs ${tbl.villainPos}`}
                   </strong>
-                  <span>{tbl.street} · POT {tbl.potBb} BB</span>
+                  <span>{hand ? SIMULATION_STREETS[hand.street] : tbl.street} · POT {potBb} BB</span>
                 </div>
               ) : null}
 
@@ -205,13 +216,15 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                 testId={`trainer-poker-table-${tIdx}`}
                 label={`训练牌桌 ${tIdx + 1}`}
                 height={tables.length > 1 ? 230 : 310}
-                potBb={tbl.potBb}
-                potSuffix={tbl.street.toUpperCase()}
-                activeSeatPos={trainerLive && isFocused && tbl.phase === 'awaiting_action' ? tbl.heroPos : undefined}
-                boardCards={(trainerLive ? tbl.boardCards : PREVIEW_BOARD).map((code) => ({ code, ...parseCardCode(code) }))}
-                boardCardStyle="tall"
-                emptyBoard="翻前行动节点"
-                seats={[
+                potBb={potBb}
+                potSuffix={hand ? SIMULATION_STREETS[hand.street] : tbl.street.toUpperCase()}
+                activeSeatPos={hand
+                  ? actor != null && isFocused ? hand.seats[actor].pos : undefined
+                  : trainerLive && isFocused && tbl.phase === 'awaiting_action' ? tbl.heroPos : undefined}
+                boardCards={(hand?.board ?? (trainerLive ? tbl.boardCards : PREVIEW_BOARD)).map((code) => ({ code, ...parseCardCode(code) }))}
+                boardCardStyle={hand ? 'mini' : 'tall'}
+                emptyBoard={hand ? '翻前' : '翻前行动节点'}
+                seats={hand ? simulationSeats(hand) : [
                   {
                     pos: tbl.heroPos,
                     remainingBb: tbl.heroStackBb,
@@ -247,7 +260,9 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
               />
 
               {/* Table Action Strip / Idle Setup Strip */}
-              {!trainerLive ? (
+              {hand ? (
+                <TrainerSimulationActions hand={hand} tableIndex={tIdx} onAction={submitSimulationAction} onNext={dealNewHandForTable} />
+              ) : !trainerLive ? (
                 <div class="rw-surface-2 p-3 flex items-center justify-between flex-wrap gap-2 mt-2">
                   <div class="flex items-center gap-2 flex-wrap text-[12px] text-text-secondary">
                     <span class="rounded bg-paper-elevation4 border border-white/10 px-2 py-1 text-text-primary font-medium">

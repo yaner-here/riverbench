@@ -27,7 +27,6 @@ export interface DocumentProps {
   nonce?: string
   studyTabs?: StudyTabs
   studyInitialPreflop?: StudyUrlParams
-  practiceInitialQuery?: string
   currentUser?: PublicUser | null
 }
 
@@ -122,7 +121,7 @@ export function Document(handle: Handle<DocumentProps>) {
             ) : page === 'study' ? (
               <StudyPage active subpage={subpage} initialTabs={handle.props.studyTabs} initialPreflop={handle.props.studyInitialPreflop} />
             ) : page === 'practice' ? (
-              <PracticePage active subpage={subpage} initialQuery={handle.props.practiceInitialQuery} />
+              <PracticePage active subpage={subpage} />
             ) : page === 'analyze' ? (
               <AnalyzePage active subpage={subpage} />
             ) : (

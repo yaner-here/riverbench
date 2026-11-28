@@ -171,65 +171,112 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await button('dialog[open] button', '应用并开始训练')
   }
 
-  test('sparring plays a three-way re-raise and can deal a six-seat table on mobile', async () => {
+  const trainerPokerTable = '[data-tst="trainer-poker-table-0"]'
+  const tableSettings = '[data-tst="trainer-table-settings"]'
+  const simulationHistory = '[data-tst="trainer-simulation-history"]'
+  const simulationResult = '[data-tst="trainer-simulation-result"]'
+  const setField = (selector, value, event = 'change') => evaluate(`(() => {
+    const field = document.querySelector(${JSON.stringify(selector)})
+    field.value = ${JSON.stringify(value)}
+    field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }))
+  })()`)
+
+  test('the original trainer plays a three-way re-raise and can deal six seats on mobile', async () => {
     await open()
-    await click('[data-tst="trainer-open-sparring"]')
-    const deal = '[data-tst="sparring-deal"]'
-    await evaluateUntil(`location.search === '?mode=sparring' && document.querySelector('${deal}')?.disabled === false`, 'sparring hydration')
-    expect(await evaluate('document.querySelector("#sparring-seats").value')).toBe('3')
-    await evaluate(`document.querySelector('#sparring-style').value = 'aggressive'; Math.random = () => 0.99999`)
-    await click(deal)
-    expect(await evaluate('document.querySelector(\'[data-tst="sparring-poker-table"]\').dataset.players')).toBe('3')
-    expect(await evaluate(exists('[data-tst="sparring-revealed-cards"]'))).toBe(false)
-    const wager = '[data-tst="sparring-wager-submit"]'
-    await evaluate(`document.querySelector('#sparring-wager').value = '1'`)
+    const originalUrl = await evaluate('location.href')
+    await click(tableSettings)
+    await evaluateUntil(exists('dialog[open] #trainer-setup-seats-3'), 'same-page table settings')
+    await click('#trainer-setup-seats-3')
+    await setField('#trainer-setup-opponents', 'aggressive')
+    await evaluate('Math.random = () => 0.99999')
+    await button('dialog[open] button', '应用并开始训练')
+    await evaluateUntil(exists(simulationHistory), 'simulated hand in the trainer')
+    expect(await evaluate(`document.querySelector('${trainerPokerTable}').dataset.players`)).toBe('3')
+    expect(await evaluate(exists('[data-tst="simulation-revealed-cards"]'))).toBe(false)
+    expect(await evaluate(exists('[data-tst="trainer-drills-sidebar"]'))).toBe(true)
+    const wager = '[data-tst="trainer-wager-submit"]'
+    await setField('#trainer-wager-0', '1')
     await click(wager)
-    expect(await evaluate(exists('[data-tst="sparring-history"] [data-seat="0"][data-action="raise"]'))).toBe(false)
-    await evaluate(`document.querySelector('#sparring-wager').value = '3'`)
+    expect(await evaluate(exists(simulationHistory + ' [data-seat="0"][data-action="raise"]'))).toBe(false)
+    await setField('#trainer-wager-0', '3')
     await click(wager)
-    await evaluateUntil(`document.querySelector('${deal}').disabled &&
-      document.querySelector('[data-tst="sparring-history"] [data-action="raise"]:not([data-seat="0"])') &&
-      document.querySelector('[data-tst="sparring-call"]')`, 'hero response to simulated re-raise')
-    expect(await evaluate(`Array.from(document.querySelectorAll('[data-tst="sparring-history"] [data-action="raise"]'), e => e.dataset.street)`)).toEqual(['preflop', 'preflop', 'preflop'])
+    await evaluateUntil(`document.querySelector('${simulationHistory} [data-action="raise"]:not([data-seat="0"])') &&
+      document.querySelector('[data-tst="trainer-action-C"]')`, 'hero response to simulated re-raise')
+    expect(await evaluate(`Array.from(document.querySelectorAll('${simulationHistory} [data-action="raise"]'), e => e.dataset.street)`)).toEqual(['preflop', 'preflop', 'preflop'])
     await evaluate('Math.random = () => 0')
-    await click('[data-tst="sparring-fold"]')
-    await evaluateUntil(exists('[data-tst="sparring-result"]'), 'hand settlement')
-    expect(await evaluate('document.querySelector(\'[data-tst="sparring-totals"]\').textContent')).toContain('完成 1 手')
+    await click('[data-tst="trainer-action-F"]')
+    await evaluateUntil(exists(simulationResult), 'hand settlement')
+    expect(await evaluate('document.querySelector(\'[data-tst="trainer-simulation-totals"]\').textContent')).toContain('完成 1 手')
     expect(await evaluate('window.trainerWrites.length')).toBe(0)
+    await click('[data-tst="btn-next-hand-0"]')
+    expect(await evaluate(`document.querySelector('${trainerPokerTable} [data-hero="true"]').dataset.seatPos`)).toBe('BB')
 
     await send('Emulation.setDeviceMetricsOverride', { width: 375, height: 812, deviceScaleFactor: 1, mobile: true })
     try {
-      await evaluate(`document.querySelector('#sparring-seats').value = '6'; document.querySelector('#sparring-depth').value = 'mixed'`)
-      await click(deal)
+      await click(tableSettings)
+      await evaluateUntil(exists('dialog[open] #trainer-setup-seats-6'), 'six-seat trainer settings')
+      await click('#trainer-setup-seats-6')
+      await setField('#trainer-setup-stacks', 'mixed')
+      await button('dialog[open] button', '应用并开始训练')
       const layout = await evaluate(`(() => {
-        const table = document.querySelector('[data-tst="sparring-poker-table"]')
+        const table = document.querySelector('${trainerPokerTable}')
         return { seats: table.querySelectorAll('[data-seat-pos]').length,
-          position: table.querySelector('[data-hero="true"]').dataset.seatPos,
           width: document.documentElement.clientWidth, content: document.documentElement.scrollWidth }
       })()`)
       expect(layout.seats).toBe(6)
-      expect(layout.position).toBe('CO')
       expect(layout.content).toBeLessThanOrEqual(layout.width)
     } finally {
       await send('Emulation.clearDeviceMetricsOverride')
     }
-    await click('[data-tst="sparring-back"]')
-    await evaluateUntil(`location.search === "" && document.querySelector('[data-tst="trainer-open-sparring"]')`, 'return to scored trainer')
+    expect(await evaluate('location.href')).toBe(originalUrl)
   }, 30_000)
 
-  test('heads-up sparring reveals cards only after a called shove runs out', async () => {
-    await send('Page.navigate', { url: origin + '/practice/trainer?mode=sparring' })
-    const deal = '[data-tst="sparring-deal"]'
-    await evaluateUntil(`location.search === '?mode=sparring' && document.querySelector('${deal}')?.disabled === false`, 'sparring start')
-    await evaluate(`document.querySelector('#sparring-seats').value = '2'; document.querySelector('#sparring-depth').value = '40'; Math.random = () => 0.99999`)
-    await click(deal)
-    expect(await evaluate(exists('[data-tst="sparring-revealed-cards"]'))).toBe(false)
-    await click('[data-tst="sparring-all-in"]')
-    await evaluateUntil(exists('[data-tst="sparring-revealed-cards"]'), 'showdown and bot cards')
+  test('a preset saves, restores and edits seats and depth on the trainer page', async () => {
+    await open()
+    const name = 'Mixed trainer preset'
+    const findPreset = `Array.from(document.querySelectorAll('[data-tst="drill-card"]')).find(card => card.textContent.includes(${JSON.stringify(name)}))`
+    await click('[data-tst="drills_table_new_drill"]')
+    await evaluateUntil(exists('dialog[open] #drill-setup-seats-3'), 'preset editor')
+    await setField('dialog[open] input[placeholder*="BB vs BTN"]', name, 'input')
+    await click('#drill-setup-seats-3')
+    await setField('#drill-setup-opponents', 'tight')
+    await setField('#drill-setup-stacks', 'mixed')
+    await setField('#drill-setup-depth', '55')
+    await button('dialog[open] button', '保存预设')
+    await evaluateUntil(findPreset, 'saved preset')
+
+    await open()
+    await evaluateUntil(findPreset, 'preset after reload')
+    expect(await evaluate(`(${findPreset}).querySelector('[data-tst="drill-table-setup"]').textContent.trim()`)).toBe('3 人桌 · 55 BB · 混合筹码')
+    await evaluate(`(${findPreset}).querySelector('[data-tst="btn_start_drill"]').click()`)
+    await evaluateUntil(exists(simulationHistory), 'loading the saved preset')
+    expect(await evaluate(`Array.from(document.querySelectorAll('${trainerPokerTable} .rw-felt-seat-stack > span:first-child'), e => e.textContent.trim())`))
+      .toEqual(['55bb', '9.4bb', '21bb'])
+
+    await evaluate(`(${findPreset}).querySelector('[data-tst="btn_edit_drill"]').click()`)
+    await evaluateUntil(exists('dialog[open] #drill-setup-depth'), 'saved preset editor')
+    expect(await evaluate('document.querySelector("#drill-setup-seats-3").checked')).toBe(true)
+    expect(await evaluate('document.querySelector("#drill-setup-depth").value')).toBe('55')
+    expect(await evaluate('document.querySelector("#drill-setup-opponents").value')).toBe('tight')
+    expect(await evaluate('document.querySelector("#drill-setup-stacks").value')).toBe('mixed')
+    await click('#drill-setup-seats-2')
+    await setField('#drill-setup-stacks', 'uniform')
+    await setField('#drill-setup-depth', '40')
+    await button('dialog[open] button', '保存预设')
+    await evaluateUntil(`!document.querySelector('dialog[open]') && document.querySelector('[data-tst="trainer-drills-sidebar"]').textContent.includes('已更新预设') && (${findPreset})`, 'updated preset')
+    await evaluateUntil(`(${findPreset}).querySelector('[data-tst="drill-table-setup"]').textContent.includes('2 人桌 · 40 BB')`, 'updated preset summary')
+
+    await evaluate('Math.random = () => 0.99999')
+    await evaluate(`(${findPreset}).querySelector('[data-tst="btn_start_drill"]').click()`)
+    await evaluateUntil(`document.querySelector('${trainerPokerTable}').dataset.players === '2'`, 'heads-up preset')
+    expect(await evaluate(exists('[data-tst="simulation-revealed-cards"]'))).toBe(false)
+    await click('[data-tst="trainer-action-all-in"]')
+    await evaluateUntil(exists('[data-tst="simulation-revealed-cards"]'), 'showdown and bot cards')
     expect(await evaluate('document.querySelectorAll(".rw-felt-board .rw-card-mini").length')).toBe(5)
-    expect(await evaluate('document.querySelector(\'[data-tst="sparring-result"]\').textContent')).toContain('80 BB')
-    expect(await evaluate(exists('[data-tst="sparring-call"]'))).toBe(false)
-  }, 15_000)
+    expect(await evaluate(`document.querySelector('${simulationResult}').textContent`)).toContain('80 BB')
+    expect(await evaluate(exists('[data-tst="trainer-action-C"]'))).toBe(false)
+    expect(await evaluate('location.pathname')).toBe('/practice/trainer')
+  }, 30_000)
 
   test('a turn practice link and repeating it retain the study node', async () => {
     const spot = {

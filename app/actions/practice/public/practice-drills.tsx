@@ -10,13 +10,21 @@ import {
   apiListPracticeTags,
   apiUpdateDrill,
 } from './practice-api.ts'
-import type { DrillFormat, GtoGameModeItem, PracticeDrillItem, PracticeSub, SeatPos } from './practice-types.ts'
+import {
+  DEFAULT_TRAINER_TABLE_SETUP,
+  parseTrainerDrillConfig,
+  readTrainerTableSetup,
+  trainerSimulationStyle,
+  type DrillFormat, type GtoGameModeItem, type PracticeDrillItem, type PracticeSub, type SeatPos, type TrainerSettings,
+  type TrainerTableSetup,
+} from './practice-types.ts'
 import { DrillFilters, DrillList } from './practice-drill-list.tsx'
 import { DrillEditorDialog, DrillImportDialog } from './practice-drill-dialogs.tsx'
 
 export function PracticeDrillsSidebar(handle: Handle<{
   activeDrillId?: string | null
   gameModes?: GtoGameModeItem[]
+  trainerSettings?: TrainerSettings
   onNavigate?: (sub: PracticeSub, query?: string) => void
   onStartDrill?: (drill: PracticeDrillItem) => void
   onDrillUpdated?: (drill: PracticeDrillItem) => void
@@ -46,6 +54,8 @@ export function PracticeDrillsSidebar(handle: Handle<{
   let formTagsStr = ''
   let formGametype = 'Cash6mGeneral_6mNL50R50'
   let formDepth = '100'
+  let formTableSetup = DEFAULT_TRAINER_TABLE_SETUP
+  let formConfig: Record<string, unknown> = {}
   let formStartSpot: 'preflop' | 'flop' | 'custom' = 'flop'
   let formPotType = 'SRP'
   let formHeroPos: 'random' | SeatPos = 'BTN'
@@ -134,9 +144,14 @@ export function PracticeDrillsSidebar(handle: Handle<{
     editingId = null
     formName = ''
     formFormat = 'Cash'
-    formTagsStr = 'Postflop, SRP'
     formGametype = modes[0]?.id ?? 'Cash6mGeneral_6mNL50R50'
-    formDepth = '100'
+    formConfig = {}
+    const current = handle.props.trainerSettings
+    formTableSetup = current
+      ? { seatCount: current.seatCount, opponentStyle: current.opponentStyle, stackDistribution: current.stackDistribution }
+      : DEFAULT_TRAINER_TABLE_SETUP
+    formDepth = current?.depth ?? '100'
+    formTagsStr = trainerSimulationStyle(formTableSetup) ? '' : 'Postflop, SRP'
     formStartSpot = 'flop'
     formPotType = 'SRP'
     formHeroPos = 'BTN'
@@ -150,10 +165,9 @@ export function PracticeDrillsSidebar(handle: Handle<{
     formName = d.isPublic ? `${d.name} (Copy)` : d.name
     formFormat = d.format
     formTagsStr = d.tags.join(', ')
-    let cfg: Record<string, unknown> = {}
-    try {
-      cfg = JSON.parse(d.configJson || '{}') as Record<string, unknown>
-    } catch {}
+    const cfg = parseTrainerDrillConfig(d.configJson)
+    formConfig = cfg
+    formTableSetup = readTrainerTableSetup(cfg)
     formGametype = String(cfg.gametype ?? 'Cash6mGeneral_6mNL50R50')
     formDepth = String(cfg.depth ?? '100')
     formStartSpot = (cfg.startSpot as 'preflop' | 'flop' | 'custom') ?? 'flop'
@@ -170,6 +184,8 @@ export function PracticeDrillsSidebar(handle: Handle<{
       .map((s) => s.trim())
       .filter(Boolean)
     const config = {
+      ...formConfig,
+      ...formTableSetup,
       gametype: formGametype,
       depth: formDepth,
       startSpot: formStartSpot,
@@ -177,12 +193,13 @@ export function PracticeDrillsSidebar(handle: Handle<{
       heroPos: formHeroPos,
       villainPos: formVillainPos,
     }
+    const format = trainerSimulationStyle(formTableSetup) ? 'Cash' : formFormat
     const cleanName = formName.trim() || '未命名练习预设'
     try {
       if (editingId) {
         const updated = await apiUpdateDrill(editingId, {
           name: cleanName,
-          format: formFormat,
+          format,
           tags,
           starred: formStarred,
           config,
@@ -192,7 +209,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
       } else {
         await apiCreateDrill({
           name: cleanName,
-          format: formFormat,
+          format,
           tags,
           starred: formStarred,
           config,
@@ -391,8 +408,8 @@ export function PracticeDrillsSidebar(handle: Handle<{
       formGametype = e.currentTarget.value
       void handle.update()
     }
-    const onFormDepthChange = (e: Dispatched<Event, HTMLSelectElement>) => {
-      formDepth = e.currentTarget.value
+    const onFormDepthChange = (depth: string) => {
+      formDepth = depth
       void handle.update()
     }
     const onFormStartSpotChange = (e: Dispatched<Event, HTMLSelectElement>) => {
@@ -558,6 +575,12 @@ export function PracticeDrillsSidebar(handle: Handle<{
           formGametype={formGametype}
           gameModes={gameModes}
           formDepth={formDepth}
+          formTableSetup={formTableSetup}
+          onFormTableSetupChange={(patch) => {
+            formTableSetup = { ...formTableSetup, ...patch }
+            if (!editingId && formTagsStr === 'Postflop, SRP' && trainerSimulationStyle(formTableSetup)) formTagsStr = ''
+            void handle.update()
+          }}
           formStartSpot={formStartSpot}
           formPotType={formPotType}
           formHeroPos={formHeroPos}

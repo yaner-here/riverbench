@@ -1,5 +1,7 @@
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 import type { GtoSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
+import { SPARRING_SEAT_COUNTS, type SparringHand } from './sparring-hand.ts'
+import type { OpponentStyle } from './sparring-opponent.ts'
 
 export type PracticeSub = 'play' | 'trainer' | 'range-builder' | 'sessions' | 'stats' | 'hands'
 
@@ -220,7 +222,49 @@ export interface RangeBuilderAttemptItem {
   createdAt: number
 }
 
-export interface TrainerSettings {
+export interface TrainerTableSetup {
+  seatCount: (typeof SPARRING_SEAT_COUNTS)[number]
+  opponentStyle: 'gto' | OpponentStyle
+  stackDistribution: 'uniform' | 'mixed'
+}
+
+export const DEFAULT_TRAINER_TABLE_SETUP: TrainerTableSetup = {
+  seatCount: 2,
+  opponentStyle: 'gto',
+  stackDistribution: 'uniform',
+}
+
+export function readTrainerTableSetup(config: Record<string, unknown>): TrainerTableSetup {
+  const savedSeats = typeof config.seatCount === 'string' ? Number(config.seatCount) : config.seatCount
+  const seatCount = SPARRING_SEAT_COUNTS.find((count) => count === savedSeats) ?? 2
+  const style = config.opponentStyle
+  const opponentStyle = style === 'balanced' || style === 'tight' || style === 'aggressive'
+    ? style : seatCount > 2 ? 'balanced' : 'gto'
+  return {
+    seatCount,
+    opponentStyle,
+    stackDistribution: config.stackDistribution === 'mixed' ? 'mixed' : 'uniform',
+  }
+}
+
+export function trainerStartingDepthBb(value: unknown): number {
+  const depth = typeof value === 'number' || typeof value === 'string' ? Number(value) : NaN
+  return Number.isFinite(depth) && depth >= 1 && depth <= 1000 ? depth : 100
+}
+
+export function parseTrainerDrillConfig(raw: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+  } catch {}
+  return {}
+}
+
+export function trainerSimulationStyle(setup: TrainerTableSetup): OpponentStyle | null {
+  return setup.opponentStyle === 'gto' ? (setup.seatCount > 2 ? 'balanced' : null) : setup.opponentStyle
+}
+
+export interface TrainerSettings extends TrainerTableSetup {
   // Tab 1: 游戏
   gametype: string
   depth: string
@@ -289,6 +333,7 @@ export interface TrainerSettings {
 }
 
 export const DEFAULT_TRAINER_SETTINGS: TrainerSettings = {
+  ...DEFAULT_TRAINER_TABLE_SETUP,
   gametype: 'Cash6mGeneral_6mNL50R50',
   depth: '100',
   startSpot: 'flop',
@@ -392,6 +437,7 @@ export interface TrainerDecisionResult {
 }
 
 export interface TrainerTableState {
+  simulation?: SparringHand
   tableIndex: number
   handNo: number
   handId: string
