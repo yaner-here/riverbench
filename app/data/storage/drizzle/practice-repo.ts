@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, or, sql } from 'drizzle-orm'
+import { and, asc, desc, eq, ne, or, sql } from 'drizzle-orm'
 
 import type {
   IPracticeRepository,
@@ -319,70 +319,68 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     return this.updateSession(userId, id, { starred }) !== null
   }
 
-  private syncSessionAndDrillMetrics(userId: string, sessionId: string) {
-    const sessionRow = this.db
-      .select()
-      .from(practiceSessions)
-      .where(and(eq(practiceSessions.id, sessionId), eq(practiceSessions.userId, userId)))
-      .get()
-    if (!sessionRow) return
-
-    const sessionHands = this.db
-      .select()
-      .from(practiceHands)
-      .where(and(eq(practiceHands.userId, userId), eq(practiceHands.sessionId, sessionId)))
-      .all()
-
-    const counts = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
-    let scoreSum = 0
-    let evLossTotal = 0
-    let freqDiffSum = 0
-    for (const h of sessionHands) {
-      const g = h.grade as PracticeHandRecord['grade']
-      if (g in counts) counts[g] += 1
-      scoreSum += h.gtoScore
-      evLossTotal += h.evLossBb
-      freqDiffSum += h.freqDiffPct
+  private addSessionDecision(sessionRow: typeof practiceSessions.$inferSelect, added: typeof practiceHands.$inferSelect) {
+    const { userId, id: sessionId, drillId } = sessionRow
+    const h = practiceHands
+    const sessionHands = and(eq(h.userId, userId), eq(h.sessionId, sessionId))
+    const tracked = sessionRow.scoreSum !== null
+    // Rebuild legacy totals once without deriving sums from rounded averages.
+    const decisions = tracked ? [added] : this.db.select({
+      id: h.id, sessionId: h.sessionId, handId: h.handId,
+      grade: h.grade, gtoScore: h.gtoScore, evLossBb: h.evLossBb, freqDiffPct: h.freqDiffPct,
+    }).from(h).where(sessionHands).all()
+    const counts = tracked
+      ? JSON.parse(sessionRow.gradingCountsJson) as PracticeSessionRecord['gradingCounts']
+      : { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
+    let scoreSum = sessionRow.scoreSum ?? 0
+    let evLossSum = sessionRow.evLossSum ?? 0
+    let freqDiffSum = sessionRow.freqDiffSum ?? 0
+    for (const decision of decisions) {
+      const grade = decision.grade as PracticeHandRecord['grade']
+      if (Object.hasOwn(counts, grade)) counts[grade]++
+      scoreSum += decision.gtoScore
+      evLossSum += decision.evLossBb
+      freqDiffSum += decision.freqDiffPct
     }
-    const n = sessionHands.length
+    const priorMove = tracked && added.handId && this.db.select({ id: h.id }).from(h)
+      .where(and(sessionHands, eq(h.handId, added.handId), ne(h.id, added.id))).get()
+    const handsCount = tracked
+      ? sessionRow.handsCount + (priorMove ? 0 : 1)
+      : new Set(decisions.map(handKey)).size
+    const n = (tracked ? sessionRow.movesCount : 0) + decisions.length
     const mistakesCount = counts.mistake + counts.blunder
-    const gtoScoreAvg = n ? Number((scoreSum / n).toFixed(1)) : 0
-    const evLossTotalRounded = Number(evLossTotal.toFixed(2))
-    const evLossAvg = n ? Number((evLossTotal / n).toFixed(2)) : 0
-    const freqDiffAvg = n ? Number((freqDiffSum / n).toFixed(1)) : 0
 
     this.db
       .update(practiceSessions)
       .set({
-        handsCount: new Set(sessionHands.map(handKey)).size,
+        handsCount,
         movesCount: n,
         mistakesCount,
-        gtoScoreAvg,
-        evLossTotal: evLossTotalRounded,
-        evLossAvg,
-        freqDiffAvg,
+        gtoScoreAvg: Number((scoreSum / n).toFixed(1)),
+        evLossTotal: Number(evLossSum.toFixed(2)),
+        evLossAvg: Number((evLossSum / n).toFixed(2)),
+        freqDiffAvg: Number((freqDiffSum / n).toFixed(1)),
+        scoreSum, evLossSum, freqDiffSum,
         gradingCountsJson: JSON.stringify(counts),
       })
       .where(and(eq(practiceSessions.id, sessionId), eq(practiceSessions.userId, userId)))
       .run()
 
-    if (sessionRow.drillId) {
-      const drillSessions = this.db
-        .select()
-        .from(practiceSessions)
-        .where(and(eq(practiceSessions.userId, userId), eq(practiceSessions.drillId, sessionRow.drillId)))
-        .all()
-      const totalHands = drillSessions.reduce((s, x) => s + x.handsCount, 0)
-      const totalMoves = drillSessions.reduce((s, x) => s + x.movesCount, 0)
-      const weightedScore = drillSessions.reduce((s, x) => s + x.gtoScoreAvg * x.movesCount, 0)
+    if (drillId) {
+      const s = practiceSessions
+      const totals = this.db.select({
+        hands: sql<number>`sum(${s.handsCount})`,
+        moves: sql<number>`sum(${s.movesCount})`,
+        score: sql<number>`sum(${s.gtoScoreAvg} * ${s.movesCount})`,
+      }).from(s).where(and(eq(s.userId, userId), eq(s.drillId, drillId))).get()!
       this.db
         .update(practiceDrills)
         .set({
-          handsPlayed: totalHands,
-          avgGtoScore: totalMoves ? Number((weightedScore / totalMoves).toFixed(1)) : 0,
+          handsPlayed: totals.hands,
+          avgGtoScore: totals.moves ? Number((totals.score / totals.moves).toFixed(1)) : 0,
           updatedAt: Date.now(),
         })
-        .where(and(eq(practiceDrills.id, sessionRow.drillId), eq(practiceDrills.userId, userId)))
+        .where(and(eq(practiceDrills.id, drillId), eq(practiceDrills.userId, userId)))
         .run()
     }
   }
@@ -428,7 +426,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     const createdAt = Date.now()
     return this.db.transaction(() => {
       const sess = this.db
-        .select({ id: practiceSessions.id })
+        .select()
         .from(practiceSessions)
         .where(and(eq(practiceSessions.id, sid), eq(practiceSessions.userId, userId)))
         .get()
@@ -461,7 +459,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
         .returning()
         .get()
       if (created) {
-        this.syncSessionAndDrillMetrics(userId, sid)
+        this.addSessionDecision(sess, created)
         return mapPracticeHand(created)
       }
       const saved = this.db.select().from(practiceHands).where(and(
