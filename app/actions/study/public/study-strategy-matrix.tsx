@@ -1,4 +1,3 @@
-import type { GtoSampleEvidence } from '../../../data/storage/interfaces.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
@@ -213,14 +212,14 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
 }
 
 type StudyMatrixDisplayOptionsProps = {
-  sampleEvidence: GtoSampleEvidence | undefined
+  sampled: boolean
   matrixDisplay: 'strategy' | 'ranges' | 'ev' | 'eq' | 'eqr'
   selectMatrixDisplay: (display: ('strategy' | 'ev' | 'eq' | 'eqr') | 'ranges') => void
 }
 
 export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptionsProps>) {
   return () => {
-    const { sampleEvidence, matrixDisplay, selectMatrixDisplay } = handle.props
+    const { sampled, matrixDisplay, selectMatrixDisplay } = handle.props
 
     return (
       <div class="flex flex-col gap-2 text-[12px]" role="group" aria-label="显示内容" data-tst="study-matrix-display">
@@ -234,7 +233,7 @@ export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptio
               ['eq', 'EQ'],
               ['eqr', 'EQR'],
             ] as const
-          ).filter(([metric]) => !sampleEvidence || metric !== 'eqr').map(([m, lbl]) => (
+          ).filter(([metric]) => !sampled || metric !== 'eqr').map(([m, lbl]) => (
             <button
               key={m}
               type="button"
@@ -255,7 +254,7 @@ export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptio
 type StudyInlineNodelockProps = {
   selectedHand: string | null
   isCellLocked: boolean
-  sampleEvidence: GtoSampleEvidence | undefined
+  sampled: boolean
   spot: SpotSolutionModel
   handInRange: boolean
   lockBusy: boolean
@@ -274,7 +273,7 @@ export function StudyInlineNodelock(handle: Handle<StudyInlineNodelockProps>) {
     const {
       selectedHand,
       isCellLocked,
-      sampleEvidence,
+      sampled,
       spot,
       handInRange,
       lockBusy,
@@ -294,7 +293,7 @@ export function StudyInlineNodelock(handle: Handle<StudyInlineNodelockProps>) {
           <span>节点锁定</span>
           {selectedHand === null ? null : <span class="text-primary-main">{selectedHand}{isCellLocked ? ' · 已锁定' : ''}</span>}
         </div>
-        {sampleEvidence ? (
+        {sampled ? (
           <p class="text-text-secondary">多人翻前采样策略暂不支持节点锁定</p>
         ) : selectedHand === null ? (
           <p class="text-text-secondary">在矩阵中选择一手牌</p>

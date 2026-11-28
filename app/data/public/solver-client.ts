@@ -6,6 +6,8 @@ import {
   type BrowserSolveResult,
 } from './browser-cfr.ts'
 import { preloadGtoWasm, resolveGtoWasmUrl } from './wasm-solver.ts'
+import { LIVE_PREFLOP_TIMEOUT_MS, type LivePreflopOutcome, type LivePreflopPlan } from './live-preflop.ts'
+import type { CfrWorkerRequest } from './cfr-worker.ts'
 
 export { isCfrAbortError }
 export type { BrowserSolveRequest, BrowserSolveResult }
@@ -153,4 +155,50 @@ export async function runRangeBuilderGrade(
   } catch {
     return gradeRangeBuilderGrid(userProbs, gtoMatrix, difficulty)
   }
+}
+
+export async function runLivePreflopSolve(
+  plan: LivePreflopPlan,
+  onProgress: (percent: number) => void,
+  signal: AbortSignal,
+): Promise<LivePreflopOutcome> {
+  if (signal.aborted) throw createAbortError()
+  if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') return { kind: 'unavailable' }
+  let worker: Worker
+  try {
+    // Each solve owns its Worker so cancellation interrupts a synchronous WASM call.
+    worker = new Worker(resolveWorkerHref(), { type: 'module' })
+  } catch {
+    return { kind: 'unavailable' }
+  }
+  return new Promise((resolve, reject) => {
+    const close = () => {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', abort)
+      worker.terminate()
+    }
+    const abort = () => {
+      close()
+      reject(createAbortError())
+    }
+    const finish = (outcome: LivePreflopOutcome) => {
+      close()
+      resolve(outcome)
+    }
+    const timer = setTimeout(() => finish({ kind: 'budget' }), LIVE_PREFLOP_TIMEOUT_MS)
+    signal.addEventListener('abort', abort, { once: true })
+    worker.onmessage = ({ data }) => {
+      if (data.id !== 'live-preflop') return
+      if (data.type === 'progress') onProgress(data.progress)
+      else if (data.type === 'done') finish(data.ok ? data.result : { kind: 'unavailable' })
+    }
+    worker.onerror = () => finish({ kind: 'unavailable' })
+    worker.onmessageerror = () => finish({ kind: 'unavailable' })
+    try {
+      const request: CfrWorkerRequest = { id: 'live-preflop', kind: 'sample-preflop', plan, wasmHref: resolveGtoWasmUrl() }
+      worker.postMessage(request)
+    } catch {
+      finish({ kind: 'unavailable' })
+    }
+  })
 }

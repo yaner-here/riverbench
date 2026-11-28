@@ -13,6 +13,8 @@ export interface GtoWasmExports {
   gto_output_data: () => number
   gto_output_size: () => number
   gto_rank_hand: (variant: number, handPtr: number, handLen: number, boardPtr: number) => number
+  gto_sample_preflop: (modelPtr: number, modelLen: number, tracePtr: number, traceLen: number,
+    seed: number, iterations: number, evaluations: number) => number
   gto_compact_create: (modelPtr: number, modelLen: number, flags: number) => number
   gto_compact_step: (sessionId: number, batchIterations: number) => number
   gto_compact_finalize: (sessionId: number) => number

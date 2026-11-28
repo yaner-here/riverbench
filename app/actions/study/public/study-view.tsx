@@ -11,7 +11,8 @@ import { clientEntry, on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
 import { cards, cardText, grid, handClass, parseRange } from '../../../data/public/poker.js'
-import { isCfrAbortError, runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
+import { isCfrAbortError, runBrowserCfrSolve, runLivePreflopSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
+import type { LivePreflopPlan, LiveRangeSource } from '../../../data/public/live-preflop.ts'
 import type { GtoSpotPayload } from '../../../data/storage/interfaces.ts'
 import { routes } from '../../../routes.ts'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
@@ -91,6 +92,15 @@ import { StudyCustomSettings } from './study-custom-settings.tsx'
 import { StudyBreakdown, StudyHandInspector } from './study-inspector-panels.tsx'
 import { StudyFlopReports } from './study-flop-reports.tsx'
 import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dialog.tsx'
+import { livePreflopSpot } from './study-live-preflop.ts'
+
+const LIVE_RANGE_SOURCE: Record<LiveRangeSource, string> = {
+  uniform: '均匀范围',
+  offline: '离线策略后验',
+  template: '范围模板',
+  mixed: '离线策略后验与范围模板',
+  partial: '部分行动已由离线策略更新',
+}
 
 const STUDY_DATA_TABS = [
   ['overview', '总览'],
@@ -143,6 +153,7 @@ const MADE_FILTER_CATEGORIES = [
 const DRAW_FILTER_CATEGORIES = ['翻前', 'high_card', 'connected', '同花潜力', '两张高牌', '卡顺+高牌', '双头顺听牌', '同花听牌']
 
 function formatStrategySource(spot: SpotSolutionModel): string {
+  if (spot.livePreflopEvidence) return '实时采样近似 · 浏览器 WASM'
   switch (spot.gtoLibrarySource) {
     case 'sampled_mccfr':
       return spot.sampleEvidence?.livePositions.length === 2
@@ -375,6 +386,8 @@ export const StudyPage = clientEntry(
 
     let railLoadSeq = 0
     const scheduleAsyncRailLoad = () => {
+      cancelActiveCfr()
+      ++requestSeq
       const seq = ++railLoadSeq
       queueMicrotask(() => {
         if (handle.signal.aborted || seq !== railLoadSeq) return
@@ -444,6 +457,7 @@ export const StudyPage = clientEntry(
       solve: (onProgress: (pct: number) => void, signal: AbortSignal) => SpotSolutionModel | Promise<SpotSolutionModel>,
       reason: string,
       cacheKeyToSave?: string,
+      describeFailure?: (err: unknown) => string,
     ) => {
       cancelActiveCfr()
       const seq = ++requestSeq
@@ -466,7 +480,7 @@ export const StudyPage = clientEntry(
         statusMessage = ''
       } catch (err) {
         if (seq !== requestSeq || ctrl.signal.aborted || isCfrAbortError(err)) return
-        statusMessage = `CFR 求解出错：${err instanceof Error ? err.message : String(err)}`
+        statusMessage = describeFailure?.(err) ?? `CFR 求解出错：${err instanceof Error ? err.message : String(err)}`
       } finally {
         if (seq === requestSeq) {
           if (cfrAbortController === ctrl) cfrAbortController = null
@@ -817,6 +831,9 @@ export const StudyPage = clientEntry(
           board,
           history_spot: String(historySpot),
         })
+        if (multiwayPreflop && handProg.preflop.activePositions.length <= 4 && customDraft.locks.length === 0) {
+          q.set('live_preflop', '1')
+        }
         const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q.toString()}`, {
           signal: handle.signal,
         })
@@ -827,6 +844,7 @@ export const StudyPage = clientEntry(
           precomputed: boolean
           fallbackToClientSolver: boolean
           spot: GtoSpotPayload | null
+          livePreflop?: LivePreflopPlan
         }
         if (seq !== requestSeq || handle.signal.aborted) return
 
@@ -859,6 +877,20 @@ export const StudyPage = clientEntry(
 
         if (boardCards.length === 0) {
           if (multiwayPreflop) {
+            const plan = data.livePreflop
+            const preview = spot
+            if (plan && customDraft.locks.length === 0) {
+              await solveStudySpot(async (onProgress, signal) => {
+                const outcome = await runLivePreflopSolve(plan, onProgress, signal)
+                if (outcome.kind === 'ready') return livePreflopSpot(preview, outcome.result)
+                const message = outcome.kind === 'insufficient'
+                  ? '实时采样未达到质量门槛'
+                  : outcome.kind === 'budget' ? '实时采样在求解预算内未完成' : '当前节点无法运行 WASM 多人求解'
+                throw new Error(`${message} · 仅预览行动`)
+              }, '离线 GTO 库未命中，正在浏览器运行多人翻前 WASM 求解…', cacheKey,
+              (err) => err instanceof Error ? err.message : '实时采样失败 · 仅预览行动')
+              return
+            }
             loadingSpot = false
             statusMessage = '当前多人翻前节点暂无离线采样策略 · 仅预览行动'
             void handle.update()
@@ -1704,7 +1736,7 @@ export const StudyPage = clientEntry(
 
     const applyNodelock = async (hand: string, percentages: Record<string, number>) => {
       const isPlo = currentSection() === 'plo'
-      if (!isPlo && (spot.preflopActionPreview || spot.sampleEvidence)) return
+      if (!isPlo && (spot.preflopActionPreview || spot.sampleEvidence || spot.livePreflopEvidence)) return
       const actions = (isPlo ? ploSpot : spot)?.actions
       if (!actions?.length) return
       const sum = actions.reduce((total, action) => total + Math.max(0, percentages[action.code] ?? 0), 0)
@@ -1743,7 +1775,7 @@ export const StudyPage = clientEntry(
     }
 
     const openRangeExport = () => {
-      if (spot.preflopActionPreview || (isMultiwayPreflop() && !spot.sampleEvidence)) return
+      if (spot.preflopActionPreview || (isMultiwayPreflop() && !spot.sampleEvidence && !spot.livePreflopEvidence)) return
       const spacedBoard = parseBoardCards(spot.board)
         .map((c) => c.code)
         .join(' ')
@@ -1970,10 +2002,12 @@ export const StudyPage = clientEntry(
       const exactPrecisionSelected = exactPrecisionAvailable && customDraft.precisionMode === 'exact'
       const multiwayPreflop = boardCardsList.length === 0 && preflopAnalysis.activePositions.length >= 3
       const sampleEvidence = boardCardsList.length === 0 ? spot.sampleEvidence : undefined
+      const livePreflopEvidence = boardCardsList.length === 0 ? spot.livePreflopEvidence : undefined
+      const sampledPositions = sampleEvidence?.livePositions ?? livePreflopEvidence?.livePositions
       const actionPreview = Boolean(spot.preflopActionPreview)
-      const showStrategyDetails = !actionPreview && (!multiwayPreflop || Boolean(sampleEvidence)) &&
+      const showStrategyDetails = !actionPreview && (!multiwayPreflop || Boolean(sampledPositions)) &&
         (boardCardsList.length > 0 || !preflopAnalysis.closed)
-      const matrixDisplay = isRangeView ? 'ranges' : sampleEvidence && matrixMetric === 'eqr' ? 'strategy' : matrixMetric
+      const matrixDisplay = isRangeView ? 'ranges' : sampledPositions && matrixMetric === 'eqr' ? 'strategy' : matrixMetric
       const flopAnalysis = handProg.flop
       const turnAnalysis = handProg.turn
       const riverAnalysis = handProg.river
@@ -2492,6 +2526,22 @@ export const StudyPage = clientEntry(
 
             <div class="flex flex-col gap-2.5 min-w-0" data-tst="study-controls">
               <div class="rw-surface flex flex-col min-w-0">
+                {livePreflopEvidence ? (
+                  <details class="border-b border-white/10 px-3 py-2 text-[11px] text-text-secondary" data-tst="study-live-preflop-evidence">
+                    <summary class="cursor-pointer text-text-primary">实时采样依据 · {livePreflopEvidence.livePositions.join(' / ')}</summary>
+                    <dl class="grid gap-1 pt-2">
+                      <div><dt class="inline font-semibold">后续模型 </dt><dd class="inline">{livePreflopEvidence.terminalDecision
+                        ? '对手均已全下，跟注后直接发牌摊牌' : '翻牌半池下注或过牌，转牌与河牌过牌'}</dd></div>
+                      <div><dt class="inline font-semibold">各座范围 </dt><dd class="inline">{Object.entries(livePreflopEvidence.rangeSources)
+                        .map(([pos, source]) => `${pos} ${LIVE_RANGE_SOURCE[source]}`).join(' · ')}</dd></div>
+                      <div><dt class="inline font-semibold">每个种子的训练 / 评估 </dt><dd class="inline">
+                        {livePreflopEvidence.trainingIterations} / {livePreflopEvidence.evaluationIterations}
+                        {' · 种子 '}{livePreflopEvidence.seeds.join('、')}
+                      </dd></div>
+                      <div><dt class="inline font-semibold">稳定手牌覆盖 </dt><dd class="inline">{(livePreflopEvidence.stableMass * 100).toFixed(1)}%</dd></div>
+                    </dl>
+                  </details>
+                ) : null}
                 {sampleEvidence ? (
                   <details class="border-b border-white/10 px-3 py-2 text-[11px] text-text-secondary" data-tst="study-sampled-evidence">
                     <summary class="cursor-pointer text-text-primary">采样依据 · {sampleEvidence.livePositions.join(' / ')}</summary>
@@ -2541,14 +2591,14 @@ export const StudyPage = clientEntry(
                     />
                     {showStrategyDetails ? <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-5">
                       <StudyMatrixDisplayOptions
-                        sampleEvidence={sampleEvidence}
+                        sampled={Boolean(sampledPositions)}
                         matrixDisplay={matrixDisplay}
                         selectMatrixDisplay={selectMatrixDisplay}
                       />
                       <StudyInlineNodelock
                         selectedHand={selectedHand}
                         isCellLocked={isCellLocked}
-                        sampleEvidence={sampleEvidence}
+                        sampled={Boolean(sampledPositions)}
                         spot={spot}
                         handInRange={handInRange}
                         lockBusy={lockBusy}
@@ -2682,7 +2732,7 @@ export const StudyPage = clientEntry(
                     />
                   ) : (
                     <StudyHandInspector
-                      sampleEvidence={sampleEvidence}
+                      sampledPositions={sampledPositions}
                       spot={spot}
                       showExactCombos={showExactCombos}
                       selectedHand={selectedHand}

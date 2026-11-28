@@ -1,6 +1,8 @@
 #include <gto/c_api.h>
 #include <gto/compact_river.hpp>
+#include <gto/poker_sampled.hpp>
 #include <gto/profiles.hpp>
+#include <gto/replay.hpp>
 
 #include <algorithm>
 #include <array>
@@ -10,6 +12,7 @@
 #include <iomanip>
 #include <limits>
 #include <memory>
+#include <set>
 #include <sstream>
 #include <stdexcept>
 #include <string>
@@ -55,6 +58,15 @@ public:
 
     void expect(std::string_view key) {
         if (word() != key) throw std::invalid_argument("expected model field " + std::string(key));
+    }
+
+    bool consume(std::string_view key) {
+        stream_ >> std::ws;
+        if (stream_.eof()) return false;
+        const auto pos = stream_.tellg();
+        if (word() == key) return true;
+        stream_.seekg(pos);
+        return false;
     }
 
     template <class T>
@@ -277,6 +289,19 @@ ParsedModel parse_model_text(std::string_view src) {
             if (prob_count == 0) throw std::invalid_argument("lock requires at least one probability");
             for (std::size_t a = 0; a < prob_count; ++a) lock.probabilities.push_back(input.real("lock probability"));
             config.locks.push_back(std::move(lock));
+        }
+    }
+
+    if (model.version >= 2 && input.consume("preflop_sizes")) {
+        const auto count = input.count("preflop size override", 4096);
+        for (std::size_t i = 0; i < count; ++i) {
+            input.expect("preflop_size");
+            auto history = input.word();
+            if (history == "-") history.clear();
+            const auto size_count = input.count("preflop size", 256);
+            auto [entry, inserted] = config.preflop_sizes.try_emplace(std::move(history));
+            if (!inserted) throw std::invalid_argument("duplicate preflop size history");
+            for (std::size_t s = 0; s < size_count; ++s) entry->second.push_back(load_size(input));
         }
     }
 
@@ -943,6 +968,148 @@ std::uint32_t gto_rank_hand(
     } catch (const std::exception& ex) {
         set_error(ex);
         return 0;
+    }
+}
+
+int gto_sample_preflop(const char* model_text, std::uint32_t model_len,
+                      const char* trace_text, std::uint32_t trace_len,
+                      std::uint32_t seed, std::uint32_t iterations, std::uint32_t evaluations) {
+    try {
+        g_output_buffer.clear();
+        if (model_len > 512'000 || trace_len > 2048 || iterations == 0 || iterations > 4096 ||
+            evaluations == 0 || evaluations > 4096) {
+            throw std::length_error("live preflop solve budget exceeded");
+        }
+        auto model = parse_model_text(std::string_view(model_text, model_len));
+        auto& config = model.config;
+        if (config.variant != Variant::nlhe || !config.board.empty() || !config.runout_deck.empty() ||
+            !config.locks.empty() || model.utility != "chip_ev") {
+            throw std::invalid_argument("live preflop requires an unlocked NLHE chip-EV model");
+        }
+
+        MemoryInput trace(std::string_view(trace_text, trace_len));
+        const ForcedBets forced{trace.count("button", 9), trace.count("small blind", 9), trace.count("big blind", 9),
+                                trace.integer<Chips>("small blind amount"), trace.integer<Chips>("big blind amount")};
+        const auto actor = trace.count("expected actor", 9);
+        const auto count = trace.count("preflop actions", 32);
+        std::vector<PublicAction> actions;
+        for (std::size_t i = 0; i < count; ++i) {
+            actions.push_back({trace.count("acting seat", 9), trace.word()});
+        }
+        trace.end();
+        const auto replay = replay_to_preflop_decision(config, forced, actions, actor);
+        const auto live_count = std::count_if(replay.seats.begin(), replay.seats.end(),
+                                              [](const ReplaySeat& seat) { return !seat.folded; });
+        if (live_count < 3 || live_count > 4) {
+            throw std::invalid_argument("live preflop requires three or four players in the pot");
+        }
+        const bool terminal_decision = std::count_if(replay.seats.begin(), replay.seats.end(),
+            [](const ReplaySeat& seat) { return !seat.folded && seat.stack > 0; }) == 1;
+        for (std::size_t i = 0; i < replay.seats.size(); ++i) {
+            const auto& state = replay.seats[i];
+            auto& seat = config.seats[i];
+            seat.stack = state.stack;
+            seat.committed = state.committed;
+            seat.street_committed = state.street_committed;
+            seat.dead_committed = state.dead_committed;
+            seat.folded = state.folded;
+            seat.last_acted_bet = state.last_acted_bet;
+        }
+        config.first_to_act = actor;
+        config.current_bet = replay.current_bet;
+        config.last_full_raise = replay.last_full_raise;
+        config.initial_street_raises = replay.initial_street_raises;
+        auto overrides = std::move(config.preflop_sizes);
+        config.preflop_sizes.clear();
+        const auto& prefix = replay.action_history;
+        for (auto& [history, sizes] : overrides) {
+            if (history == prefix || (history.size() > prefix.size() && history[prefix.size()] == '/' &&
+                                      history.compare(0, prefix.size(), prefix) == 0)) {
+                config.preflop_sizes.emplace(history.substr(prefix.size()), std::move(sizes));
+            }
+        }
+
+        SampleOptions options;
+        options.iterations = iterations;
+        options.seed = seed;
+        options.eval_iterations = evaluations;
+        options.max_work = 65'000'000;
+        options.max_information_sets = 40'000;
+        options.max_depth = 96;
+        options.cfr_plus = true;
+        options.initial_street_only = true;
+        options.abstraction = Abstraction::canonical_preflop;
+        options.buckets = 16;
+        options.evaluate_root_actor_only = true;
+        if (terminal_decision) {
+            std::set<std::string> hand_classes;
+            for (const auto& hand : config.seats[actor].range) {
+                hand_classes.insert(sampled_information_set_key(config.variant, hand.cards, {}, {}, "",
+                                                               options.abstraction, options.buckets));
+            }
+            options.iterations = std::clamp<std::size_t>(hand_classes.size() * 25, iterations, 4096);
+            options.eval_iterations = std::clamp<std::size_t>(hand_classes.size() * 180, evaluations, 30'000);
+        }
+        const auto result = solve_sampled(config, options);
+
+        const auto& acting_seat = config.seats[actor];
+        std::ostringstream out;
+        out << std::setprecision(std::numeric_limits<double>::max_digits10)
+            << "{\"pot\":" << replay.pot << ",\"stack\":" << acting_seat.stack
+            << ",\"allInTo\":" << (acting_seat.stack + acting_seat.street_committed)
+            << ",\"terminalDecision\":" << (terminal_decision ? "true" : "false")
+            << ",\"iterations\":" << options.iterations << ",\"evaluations\":" << options.eval_iterations
+            << ",\"call\":" << std::min(acting_seat.stack, replay.current_bet - acting_seat.street_committed)
+            << ",\"chipsPerBb\":" << model.chips_per_bb << ",\"liveSeats\":[";
+        bool comma = false;
+        for (std::size_t i = 0; i < replay.seats.size(); ++i) {
+            if (replay.seats[i].folded) continue;
+            if (comma) out << ',';
+            out << i;
+            comma = true;
+        }
+        out << "],\"actions\":[";
+        for (std::size_t a = 0; a < replay.available_actions.size(); ++a) {
+            if (a > 0) out << ',';
+            out << std::quoted(replay.available_actions[a]);
+        }
+        out << "],\"rows\":[";
+        comma = false;
+        for (std::size_t i = 0; i < result.strategy.size(); ++i) {
+            const auto& row = result.strategy[i];
+            if (row.player != actor || row.information_set.back() != '|') continue;
+            if (row.actions != replay.available_actions) throw std::logic_error("sampled root actions differ from replay");
+            const auto& report = result.information_sets[i];
+            if (!report.equity || report.reach <= 0 ||
+                std::any_of(report.action_evs.begin(), report.action_evs.end(), [](const auto& ev) { return !ev; })) continue;
+            if (comma) out << ',';
+            comma = true;
+            out << "{\"key\":" << std::quoted(row.information_set) << ",\"mass\":" << report.reach
+                << ",\"equity\":" << *report.equity << ",\"probs\":[";
+            // With every opponent committed, the sampled action values directly
+            // determine the best response. Training only discovers the hand rows.
+            const auto best = std::distance(report.action_evs.begin(),
+                                            std::max_element(report.action_evs.begin(), report.action_evs.end()));
+            for (std::size_t a = 0; a < row.probabilities.size(); ++a) {
+                if (a > 0) out << ',';
+                out << (terminal_decision ? (a == static_cast<std::size_t>(best) ? 1.0 : 0.0) : row.probabilities[a]);
+            }
+            out << "],\"evs\":[";
+            for (std::size_t a = 0; a < report.action_evs.size(); ++a) {
+                if (a > 0) out << ',';
+                out << (*report.action_evs[a] + acting_seat.committed) / model.chips_per_bb;
+            }
+            out << "]}";
+        }
+        out << "]}";
+        g_output_buffer = out.str();
+        return 0;
+    } catch (const std::length_error& ex) {
+        set_error(ex);
+        return 2;
+    } catch (const std::exception& ex) {
+        set_error(ex);
+        return 1;
     }
 }
 

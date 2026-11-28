@@ -20,6 +20,7 @@ import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
 import type { HandResultsSummary } from '../app/data/storage/interfaces.ts'
 import { CASH_HAND, MULTIWAY_ALL_IN_HAND, SECOND_CASH_HAND } from './fixtures/analyze-reports-histories.ts'
+import { livePreflopAncestors } from './fixtures/live-preflop.ts'
 
 interface RectBox {
   left: number
@@ -580,6 +581,13 @@ async function seedAndStartTestServer() {
       }
       gtoSeed.db.insert(gtoNodes).values({
         ...spot,
+        payloadZstd: Buffer.from(Bun.zstdCompressSync(new TextEncoder().encode(JSON.stringify(payload)))),
+      }).run()
+    }
+
+    for (const payload of livePreflopAncestors()) {
+      gtoSeed.db.insert(gtoNodes).values({
+        ...payload,
         payloadZstd: Buffer.from(Bun.zstdCompressSync(new TextEncoder().encode(JSON.stringify(payload)))),
       }).run()
     }
@@ -1187,7 +1195,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 30_000)
 
-  test('Study opens multiway preflop previews and switches to strategy only for the matching sampled node', async () => {
+  test('Study previews unsupported multiway nodes and gives priority to the matching offline sample', async () => {
     const browser = cdp
     if (!browser) return
     const query = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&board='
@@ -1198,14 +1206,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       while (!(await browser.eval(expression)) && Date.now() < deadline) await sleep(40)
       expect(await browser.eval(expression)).toBe(true)
     }
-    for (const line of [
-      'preflop_actions=F-F-F-RAI&history_spot=4',
-      'preflop_actions=R2.5-F-F-C&history_spot=4',
-      'preflop_actions=R2.5-F-F-C-C&history_spot=4',
-    ]) {
-      const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query + '&' + line)).json()
-      expect(api.fallbackToClientSolver).toBe(false)
-      if (!line.startsWith('preflop_actions=R2.5-F-F-C&')) expect(api.found).toBe(false)
+    {
+      const line = 'preflop_actions=F-RAI&history_spot=2'
+      const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query + '&' + line + '&live_preflop=1')).json()
+      expect(api).toMatchObject({ found: false, fallbackToClientSolver: false })
+      expect(api.livePreflop).toBeUndefined()
       await browser.navigate(ctx.baseUrl + '/study/strategy?' + query + '&' + line)
       await waitFor('[data-tst="study-action-preview"]')
       const deadline = Date.now() + 5000
@@ -1234,10 +1239,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
 
     const sampledLine = 'preflop_actions=R2.5-F-F-C-C&history_spot=5'
-    const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query + '&' + sampledLine)).json()
+    const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query + '&' + sampledLine + '&live_preflop=1')).json()
     expect(api).toMatchObject({ found: true, precomputed: true, fallbackToClientSolver: false, spot: {
       solverSource: 'sampled_mccfr', exactPrecomputed: false, sampleEvidence: { livePositions: ['UTG', 'BTN', 'SB', 'BB'] },
     } })
+    expect(api.livePreflop).toBeUndefined()
     await browser.navigate(ctx.baseUrl + '/study/strategy?' + query + '&' + sampledLine)
     await waitFor('[data-tst="study-sampled-evidence"]')
     expect(await browser.eval(`document.querySelector('[data-tst="study-solve-status"]').textContent`)).toContain('多人翻前采样 MCCFR')
@@ -1248,6 +1254,52 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.clickSelector('.rw-rail-node[data-active="true"] [data-action-code="C"]')
     await waitFor('[data-tst="matrix-closed-status"]')
     expect(await browser.eval(`document.querySelector('[data-tst="matrix-closed-status"]').textContent`)).toContain('等待发出翻牌')
+  }, 40_000)
+
+  test('Study automatically starts a WASM Worker on a multiway miss, terminates it on a branch change, and renders a qualified live matrix', async () => {
+    const browser = cdp
+    if (!browser) return
+    const query = 'gametype=Cash4mGeneral_4mNL50R50&depth=50&preflop_actions=R2.5-RAI-C&history_spot=3'
+    const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query + '&live_preflop=1')).json()
+    expect(api).toMatchObject({ found: true, fallbackToClientSolver: true,
+      livePreflop: { livePositions: ['CO', 'BTN', 'SB', 'BB'] } })
+
+    const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const postWorkerMessage = Worker.prototype.postMessage;
+      const terminateWorker = Worker.prototype.terminate;
+      const sampleWorkers = new WeakMap();
+      window.sampleTrace = { started: 0, terminated: [], finished: [] };
+      Worker.prototype.postMessage = function(message, ...options) {
+        if (message.kind === 'sample-preflop') {
+          const sequence = ++window.sampleTrace.started;
+          sampleWorkers.set(this, sequence);
+          this.addEventListener('message', ({data}) => {
+            if (data.type === 'done') window.sampleTrace.finished.push(sequence);
+            if (sequence === 1 && data.type === 'progress' && data.progress === 15)
+              document.querySelector('.rw-rail-node[data-active="true"] [data-action-code="C"]')?.click();
+          });
+        }
+        return postWorkerMessage.call(this, message, ...options);
+      };
+      Worker.prototype.terminate = function() {
+        if (sampleWorkers.has(this)) window.sampleTrace.terminated.push(sampleWorkers.get(this));
+        return terminateWorker.call(this);
+      };
+    ` })
+    try {
+      await browser.navigate(ctx.baseUrl + '/study/strategy?' + query)
+      const deadline = Date.now() + 20_000
+      while (Date.now() < deadline && !(await browser.eval('!!document.querySelector("[data-tst=study-live-preflop-evidence]")'))) {
+        await sleep(50)
+      }
+      expect(await browser.eval('window.sampleTrace')).toEqual({ started: 2, terminated: [1, 2], finished: [2] })
+      expect(await browser.eval('location.search')).toContain('preflop_actions=R2.5-RAI-C-C')
+      expect(await browser.eval('document.querySelector("[data-tst=study-solve-status]").textContent')).toContain('实时采样近似')
+      expect(await browser.eval('document.querySelector("[data-tst=matrix-action-frequency-C]").textContent')).toBe('100.0%')
+      expect(await browser.eval('!!document.querySelector("[data-tst=study-action-preview]")')).toBe(false)
+    } finally {
+      await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
+    }
   }, 40_000)
 
   test('Study colors AA on a two-ace flop after CO limp-calls BTN', async () => {

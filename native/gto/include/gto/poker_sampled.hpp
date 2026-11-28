@@ -27,6 +27,8 @@ struct SampleOptions {
     bool cfr_plus = false;
     bool initial_street_only = false;  // Emit initial-street rows only and bypass forced 1-action postflop infosets.
     std::size_t eval_iterations = 0;  // Optional frozen-profile Monte Carlo EV, equity & best-response evaluation.
+    // Keep per-row EV and equity for the root actor. Omit table utilities and NashConv.
+    bool evaluate_root_actor_only = false;
 };
 
 struct SampledRowEvaluation {

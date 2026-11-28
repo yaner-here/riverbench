@@ -45,6 +45,7 @@ if(EMSCRIPTEN)
     -Wl,--export=gto_output_data
     -Wl,--export=gto_output_size
     -Wl,--export=gto_rank_hand
+    -Wl,--export=gto_sample_preflop
     -Wl,--export=gto_compact_create
     -Wl,--export=gto_compact_step
     -Wl,--export=gto_compact_finalize

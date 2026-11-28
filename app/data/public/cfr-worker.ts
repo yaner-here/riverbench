@@ -6,9 +6,11 @@ import {
   type BrowserSolveRequest,
 } from './browser-cfr.ts'
 import { preloadGtoWasm } from './wasm-solver.ts'
+import { sampleLivePreflop, type LivePreflopPlan } from './live-preflop.ts'
 
 export type CfrWorkerRequest =
   | { id: string; kind: 'solve'; payload: BrowserSolveRequest; wasmHref?: string }
+  | { id: string; kind: 'sample-preflop'; plan: LivePreflopPlan; wasmHref: string }
   | { id: string; kind: 'cancel' }
   | {
       id: string
@@ -25,6 +27,13 @@ const activeSolves = new Map<string, AbortController>()
 self.onmessage = async (event: MessageEvent<CfrWorkerRequest>) => {
   const msg = event.data
   try {
+    if (msg.kind === 'sample-preflop') {
+      const wasm = await preloadGtoWasm(msg.wasmHref)
+      const result = sampleLivePreflop(msg.plan, wasm, (progress) =>
+        self.postMessage({ id: msg.id, type: 'progress', progress }))
+      self.postMessage({ id: msg.id, type: 'done', ok: true, result })
+      return
+    }
     if (msg.kind === 'cancel') {
       const ctrl = activeSolves.get(msg.id)
       if (ctrl) {

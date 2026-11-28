@@ -146,7 +146,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
           <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
             {statusMessage || formatStrategySource(spot)}
           </span>
-          {!multiwayPreflop ? <div class="flex shrink-0 items-center gap-2">
+          {!multiwayPreflop || solvingCfr ? <div class="flex shrink-0 items-center gap-2">
             <div
               role="progressbar"
               aria-label="浏览器求解进度"

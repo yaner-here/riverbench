@@ -1,4 +1,3 @@
-import type { GtoSampleEvidence } from '../../../data/storage/interfaces.ts'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
@@ -59,7 +58,7 @@ export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
 }
 
 type StudyHandInspectorProps = {
-  sampleEvidence?: GtoSampleEvidence
+  sampledPositions?: readonly string[]
   spot: SpotSolutionModel
   showExactCombos: boolean
   selectedHand: string | null
@@ -72,7 +71,7 @@ type StudyHandInspectorProps = {
 export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
   return () => {
     const {
-      sampleEvidence,
+      sampledPositions,
       spot,
       showExactCombos,
       selectedHand,
@@ -90,7 +89,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="font-semibold text-text-primary shrink-0">手牌</span>
                 <span class="text-text-secondary truncate">
-                  {sampleEvidence && !spot.combos.length
+                  {sampledPositions && !spot.combos.length
                     ? '采样策略按手牌类别显示'
                     : showExactCombos ? `${selectedHand} 精确组合` : `共 ${filteredCombos.length} 个组合`}
                 </span>
@@ -134,7 +133,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
         <div class="rw-inspector-col">
           <div class="flex flex-col gap-2 text-[12px] tabular-nums" data-tst="study-section-summary">
             <div class="text-[11px] font-semibold text-text-primary">总结</div>
-            <div class={sampleEvidence ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-3 gap-1.5'}>
+            <div class={sampledPositions ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-3 gap-1.5'}>
               <div class="rw-surface-2 p-2 text-center">
                 <div class="text-[10px] text-text-secondary">平均 EV</div>
                 <strong class="text-[13px] text-primary-main">{spot.avgEv.toFixed(2)} bb</strong>
@@ -143,7 +142,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
                 <div class="text-[10px] text-text-secondary">平均 Equity</div>
                 <strong class="text-[13px] text-text-primary">{(spot.avgEq * 100).toFixed(1)}%</strong>
               </div>
-              {sampleEvidence ? null : (
+              {sampledPositions ? null : (
                 <div class="rw-surface-2 p-2 text-center">
                   <div class="text-[10px] text-text-secondary">平均 EQR</div>
                   <strong class="text-[13px] text-text-primary">{(spot.avgEqr * 100).toFixed(0)}%</strong>
@@ -156,10 +155,10 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
                 <strong>{spot.heroRangeCount}</strong>
               </div>
               <div class="flex justify-between gap-2">
-                {sampleEvidence ? (
+                {sampledPositions ? (
                   <>
                     <span class="text-text-secondary">底池内玩家</span>
-                    <strong>{sampleEvidence.livePositions.join(' / ')}</strong>
+                    <strong>{sampledPositions.join(' / ')}</strong>
                   </>
                 ) : (
                   <>

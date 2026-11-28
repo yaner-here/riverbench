@@ -9,6 +9,11 @@ void* gto_alloc(std::uint32_t bytes);
 void gto_free(void* ptr);
 
 const char* gto_last_error();
+
+// Single-threaded MCCFR for a replayed three- or four-player NLHE preflop node.
+// Returns a status code and writes root strategy and evaluation to gto_output_data().
+int gto_sample_preflop(const char* model_text, uint32_t model_len, const char* trace_text,
+                       uint32_t trace_len, uint32_t seed, uint32_t iterations, uint32_t evaluations);
 const char* gto_output_data();
 std::uint32_t gto_output_size();
 

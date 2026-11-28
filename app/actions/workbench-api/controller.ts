@@ -14,6 +14,7 @@ import {
 import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
 import { analyzePreflopActions, inferPlayersCountFromGametype, matchesSampledPreflopSpot } from '../study/public/study-types.ts'
+import { prepareLivePreflop } from './live-preflop.ts'
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return Response.json(body, {
@@ -816,11 +817,15 @@ export default createController(routes.workbenchApi, {
       if (spot?.solverSource === 'sampled_mccfr' && (!preflop || !matchesSampledPreflopSpot(spot, query, preflop))) {
         spot = null
       }
+      const livePreflop = q.get('live_preflop') === '1' && preflop && spot?.solverSource !== 'sampled_mccfr'
+        ? prepareLivePreflop(query, preflop, (ancestor) => storage.gto.getSpotSolution(ancestor))
+        : undefined
 
       return json({
         found: !!spot,
         precomputed: !!spot,
-        fallbackToClientSolver: !spot && (!preflop || (!preflop.closed && preflop.activePositions.length === 2)),
+        fallbackToClientSolver: Boolean(livePreflop) || (!spot && (!preflop || (!preflop.closed && preflop.activePositions.length === 2))),
+        livePreflop,
         query,
         spot,
       })

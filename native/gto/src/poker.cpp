@@ -1631,13 +1631,14 @@ private:
         pool.run(n_eval, [&](std::size_t lane, std::size_t sample_idx) {
             auto& ld = lane_data[lane];
             std::size_t dummy_rej = 0;
-            if (!bystanders.empty()) {
+            if (!options_.evaluate_root_actor_only && !bystanders.empty()) {
                 std::mt19937_64 table_rng(splitmix64(options_.seed ^ 0xE7A15EEDCAFEBABEULL ^ (sample_idx * 37ULL)));
                 const auto runout = deal(table_rng, ld.uni_hands, ld.cur_hands, ld.rank_cache, dummy_rej, &ld.work);
                 run_rollout(ld, table_rng, runout);
             }
             for (std::size_t p_idx = 0; p_idx < active_players_.size(); ++p_idx) {
                 const auto player = active_players_[p_idx];
+                if (options_.evaluate_root_actor_only && player != game_.config_.first_to_act) continue;
                 std::mt19937_64 rng(splitmix64(options_.seed ^ 0xA5A5F0F012345678ULL ^
                                               ((sample_idx * (active_players_.size() + 1) + p_idx + 1) * 0x9E3779B97F4A7C15ULL)));
                 const auto runout = deal(rng, ld.uni_hands, ld.cur_hands, ld.rank_cache, dummy_rej, &ld.work);
@@ -1699,6 +1700,8 @@ private:
                 info.action_evs[a] = row.action_values[a] / hits;
             }
         }
+
+        if (options_.evaluate_root_actor_only) return;
 
         // Replace each child's on-policy contribution with its best-response
         // value. A decision has one predecessor under perfect recall.
