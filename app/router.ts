@@ -20,7 +20,9 @@ import { createDrizzleStorageContext, type IStorageContext } from './data/storag
 import { securityHeaders } from './middleware/security-headers.ts'
 import { authSessionProvider, storageProvider } from './middleware/storage.ts'
 import { routes } from './routes.ts'
+import type { AnalysisService } from './services/analysis.ts'
 import type { DecisionProfileService } from './services/decision-profile.ts'
+import { createAnalysisService } from './services/implementations/analysis.ts'
 import { createDecisionProfileService } from './services/implementations/decision-profile.ts'
 import { createSolutionsService } from './services/implementations/solutions.ts'
 import { createSolverService } from './services/implementations/solver.ts'
@@ -45,6 +47,7 @@ export interface AppRouterOptions {
   solveCache?: SolveCache
   storage?: IStorageContext
   services?: {
+    analysis?: AnalysisService
     decisionProfile?: DecisionProfileService
     solutions?: SolutionsService
     solver?: SolverService
@@ -114,7 +117,8 @@ export function createAppRouter(options: AppRouterOptions = {}) {
   instance.map(routes.analyze, analyzeController)
   instance.map(routes.user, userController)
   const solutions = options.services?.solutions ?? createSolutionsService(appStorage)
-  instance.map(routes.workbenchApi, createWorkbenchApiController(solutions))
+  const analysis = options.services?.analysis ?? createAnalysisService(appStorage)
+  instance.map(routes.workbenchApi, createWorkbenchApiController({ analysis, solutions }))
   const decisionProfile = options.services?.decisionProfile ?? createDecisionProfileService(appStorage)
   instance.map(routes.decisionProfileApi, createDecisionProfileController(decisionProfile))
   const solver = options.services?.solver ?? createSolverService(store)
