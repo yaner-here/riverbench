@@ -2,9 +2,11 @@ import { on, type Handle } from 'remix/component'
 
 import { routes } from '../../../routes.ts'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
+import { ActionLineExplorer } from './analyze-action-line-explorer.tsx'
 import type { FormatGroup } from './analyze-types.ts'
 import {
-  PROFILE_ACTIONS, PROFILE_SIZES, PROFILE_STREETS, type DecisionProfile, type ProfileFrequency, type ProfileIdentity, type ProfileTell,
+  PROFILE_ACTIONS, PROFILE_ACTION_LABELS as ACTION_LABELS, PROFILE_SIZES, PROFILE_STREETS,
+  PROFILE_STREET_LABELS as STREETS, type DecisionProfile, type ProfileFrequency, type ProfileIdentity, type ProfileTell,
 } from './decision-profile-types.ts'
 
 interface Props {
@@ -13,8 +15,6 @@ interface Props {
   onReplay: (id: string) => Promise<void>
 }
 
-const STREETS = { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' }
-const ACTION_LABELS = { fold: '弃牌', check: '过牌', call: '跟注', bet: '下注', raise: '加注' }
 const ACTIONS = PROFILE_ACTIONS.map((action) => ACTION_LABELS[action])
 const COLORS = ['#8992a5', '#4f91d9', '#46bdb1', '#e8aa57', '#ba81d8']
 const SIZE_COLORS = ['#8b9cb5', '#6b9ad9', '#e8aa57', '#dc826c', '#ba81d8']
@@ -205,6 +205,8 @@ function renderProfileReport(report: DecisionProfile, onReplay: Props['onReplay'
           <p class="decision-profile-message">训练需要至少 30 手有效手牌、60 次决策，以及训练集内至少两种行动。</p>
         )}
       </section>
+
+      {report.actionLines?.branches.length ? <ActionLineExplorer root={report.actionLines} onReplay={onReplay} /> : null}
 
       {distributions.length ? (
         <>

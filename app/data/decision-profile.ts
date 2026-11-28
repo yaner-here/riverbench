@@ -7,6 +7,7 @@ import {
 import {
   extractDecisionSamples, PRIVATE_FEATURES, PUBLIC_FEATURES, type DecisionSample,
 } from './decision-profile-samples.ts'
+import { buildActionLines } from './decision-profile-lines.ts'
 import type { ProfileHand } from './storage/interfaces.ts'
 
 const HIDDEN_UNITS = 16
@@ -181,6 +182,7 @@ export async function buildDecisionProfile(rows: ProfileHand[], matched: number)
   const samples = hands.flat()
   const profile: DecisionProfile = {
     scanned: rows.length, matched, hands: hands.length, decisions: samples.length,
+    actionLines: buildActionLines(hands),
     distributions: actionDistribution(samples), tells: findTells(samples), fit: null,
   }
   if (hands.length < 30 || samples.length < 60) return profile

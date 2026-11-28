@@ -1,6 +1,7 @@
 import { expect, test } from 'bun:test'
 
 import type { DecisionProfile } from '../app/actions/analyze/public/decision-profile-types.ts'
+import { buildActionLines } from '../app/data/decision-profile-lines.ts'
 import { extractDecisionSamples } from '../app/data/decision-profile-samples.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
@@ -18,6 +19,32 @@ function profileHistory(index: number): string {
     .replace('Villain: checks\nHero: checks', strong ? 'Villain: checks\nHero: bets $2\nVillain: calls $2' : 'Villain: checks\nHero: checks')
     .replaceAll('$12', strong ? '$16' : '$12')
 }
+
+test('keeps repeated actions in order and reconciles the counts at each path branch', () => {
+  const hands = [
+    [{ handId: 'fold', street: 'preflop', action: 0 }],
+    [{ handId: 'end', street: 'preflop', action: 4 }],
+    ...[[0], [1], [1, 0], [1, 2], [1, 4], [3], [3, 2]].map((actions, index) => [
+      { handId: 'flop-' + index, street: 'preflop' as const, action: 4 },
+      ...actions.map((action) => ({ handId: 'flop-' + index, street: 'flop' as const, action })),
+    ]),
+    [
+      { handId: 'continue', street: 'preflop', action: 4 },
+      { handId: 'continue', street: 'flop', action: 1 },
+      { handId: 'continue', street: 'flop', action: 2 },
+      { handId: 'continue', street: 'turn', action: 1 },
+    ],
+  ] satisfies Parameters<typeof buildActionLines>[0]
+  const root = buildActionLines(hands)
+  expect(root.hands).toBe(10)
+  const [raise] = root.branches
+  expect(raise).toMatchObject({ actions: ['raise'], hands: 9, exampleId: 'continue' })
+  expect(raise.next).toMatchObject({ hands: 9, ended: 1, otherHands: 1 })
+  expect(raise.next.branches).toHaveLength(6)
+  const [checkCall] = raise.next.branches
+  expect(checkCall).toMatchObject({ actions: ['check', 'call'], hands: 2, exampleId: 'continue' })
+  expect(checkCall.next).toMatchObject({ hands: 2, ended: 1, branches: [{ street: 'turn', hands: 1 }] })
+})
 
 test('uses only the board and betting state visible at each decision', () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:' })
@@ -67,6 +94,13 @@ test('fits a chronological decision model through actual hand imports and finds 
     const report: DecisionProfile = await result.json()
     expect(report.hands).toBe(48)
     expect(report.decisions).toBe(192)
+    expect(report.actionLines).toMatchObject({ hands: 48, ended: 0, otherHands: 0 })
+    const [opening] = report.actionLines.branches
+    expect(opening).toMatchObject({ street: 'preflop', actions: ['raise'], hands: 48, exampleId: hands[47].id })
+    expect(opening.next.branches.map(({ street, actions, hands }) => ({ street, actions, hands }))).toEqual([
+      { street: 'flop', actions: ['bet'], hands: 24 },
+      { street: 'flop', actions: ['check'], hands: 24 },
+    ])
     const fit = report.fit!
     expect(fit.trainingHands).toBe(38)
     expect(fit.validationHands).toBe(10)
@@ -90,7 +124,7 @@ test('fits a chronological decision model through actual hand imports and finds 
     const { batch: small } = await low.json()
     const smallResult = await train({ ...scope, batchId: small.id })
     expect(smallResult.status).toBe(200)
-    expect(await smallResult.json()).toMatchObject({ fit: null, hands: 1, decisions: 4 })
+    expect(await smallResult.json()).toMatchObject({ fit: null, hands: 1, decisions: 4, actionLines: { hands: 1 } })
   } finally {
     storage.close()
   }

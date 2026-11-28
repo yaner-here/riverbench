@@ -5,6 +5,24 @@ export const PROFILE_SIZES = ['< ⅓ 池', '⅓–¾ 池', '¾ 池–1 池', '�
 export type ProfileAction = typeof PROFILE_ACTIONS[number]
 export type ProfileStreet = typeof PROFILE_STREETS[number]
 
+export const PROFILE_ACTION_LABELS = { fold: '弃牌', check: '过牌', call: '跟注', bet: '下注', raise: '加注' } as const
+export const PROFILE_STREET_LABELS = { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' } as const
+
+export interface ProfileActionLineGroup {
+  hands: number
+  ended: number
+  otherHands: number
+  branches: ProfileActionLine[]
+}
+
+export interface ProfileActionLine {
+  street: ProfileStreet
+  actions: ProfileAction[]
+  hands: number
+  exampleId: string
+  next: ProfileActionLineGroup
+}
+
 export interface ProfileIdentity {
   site: string
   nickname: string
@@ -65,6 +83,7 @@ export interface DecisionProfile {
   matched: number
   hands: number
   decisions: number
+  actionLines: ProfileActionLineGroup
   distributions: ProfileDistribution[]
   tells: ProfileTell[]
   fit: {
