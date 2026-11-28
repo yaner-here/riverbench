@@ -505,6 +505,19 @@ function classifyPostflopActionKind(code: string): SpotAction['kind'] {
   return 'raise'
 }
 
+export function postflopCommitmentTarget(
+  code: string, seatCap: number, highestBet: number, potBb: number, sizeBb?: number | null,
+): number {
+  const upper = code.toUpperCase()
+  if (upper === 'C') return Math.min(seatCap, highestBet)
+  if (upper === 'RAI' || upper === 'AI') return Math.min(seatCap, sizeBb ?? seatCap)
+  const parsed = Number(code.slice(1))
+  const target = sizeBb ?? (upper.startsWith('B')
+    ? Math.max(0.5, Number(((potBb * (parsed || 33)) / 100).toFixed(1)))
+    : parsed > 0 ? parsed : Number((highestBet > 0 ? highestBet * 2.5 : potBb * 0.75).toFixed(1)))
+  return Math.min(seatCap, Math.max(highestBet, target))
+}
+
 export function simulatePostflopStreet(
   actionsStr: string,
   initialSeats?: readonly string[],
@@ -595,26 +608,14 @@ export function simulatePostflopStreet(
     } else if (upper === 'X') {
       lastActionBySeat[pos] = 'Check'
     } else if (upper === 'C') {
-      const target = Math.min(seatCap, highestBet)
+      const target = postflopCommitmentTarget(tok, seatCap, highestBet, potBb)
       const added = Math.max(0, target - committedBefore)
       committed[pos] = Number((committedBefore + added).toFixed(2))
       potBb = Number((potBb + added).toFixed(2))
       lastActionBySeat[pos] = 'Call'
     } else {
       hasAggression = true
-      let target = highestBet
-      if (upper === 'RAI' || upper === 'AI') {
-        target = seatCap
-      } else if (upper.startsWith('B')) {
-        const pct = Number(tok.slice(1)) || 33
-        const rawBet = Number(((potBb * pct) / 100).toFixed(1))
-        target = Math.min(seatCap, Math.max(highestBet, Math.max(0.5, rawBet)))
-      } else {
-        const parsed = Number(tok.slice(1))
-        const fallbackRaise =
-          highestBet > 0 ? Number((highestBet * 2.5).toFixed(1)) : Number((potBb * 0.75).toFixed(1))
-        target = Math.min(seatCap, Math.max(highestBet, parsed > 0 ? parsed : fallbackRaise))
-      }
+      const target = postflopCommitmentTarget(tok, seatCap, highestBet, potBb)
       const added = Math.max(0, target - committedBefore)
       committed[pos] = Number((committedBefore + added).toFixed(2))
       potBb = Number((potBb + added).toFixed(2))

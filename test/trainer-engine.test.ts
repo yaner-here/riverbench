@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from 'bun:test'
 import { DEFAULT_TRAINER_SETTINGS } from '../app/actions/practice/public/practice-types.ts'
-import { pickSpotBlueprint, replayTrainerPreflopAction, resolveTrainerSpotSolution } from '../app/actions/practice/public/trainer-engine.ts'
+import { pickSpotBlueprint, replayTrainerPostflopAction, replayTrainerPreflopAction, resolveTrainerSpotSolution } from '../app/actions/practice/public/trainer-engine.ts'
 
 test('trainer adds only chips not already committed on blinds, reraises and calls', () => {
   const table = { street: 'preflop', gametype: 'Cash6mGeneral_6mNL50R50', depth: '100' } as const
@@ -11,6 +11,16 @@ test('trainer adds only chips not already committed on blinds, reraises and call
   expect(reraise).toMatchObject({ addedBb: 17.5, committed: { BB: 7.5, BTN: 20 } })
   expect(replayTrainerPreflopAction({ ...table, preflopActions: line + '-R7.5-R20' }, 'BB', 'C'))
     .toMatchObject({ addedBb: 12.5, closed: true, committed: { BB: 20, BTN: 20 } })
+})
+
+test('trainer postflop reraises and calls add only chips still owed', () => {
+  const raise = replayTrainerPostflopAction({ potBb: 30, streetCommitted: { BB: 5, BTN: 15 } }, 'BB', 95,
+    { code: 'R35', kind: 'raise', sizeBb: 35 })
+  expect(raise).toEqual({ addedBb: 30, highestBet: 35, committed: { BB: 35, BTN: 15 }, code: 'R35' })
+  expect(replayTrainerPostflopAction({ potBb: 60, streetCommitted: raise.committed }, 'BTN', 85,
+    { code: 'C', kind: 'call', sizeBb: null })).toMatchObject({ addedBb: 20, committed: { BB: 35, BTN: 35 } })
+  expect(replayTrainerPostflopAction({ potBb: 60, streetCommitted: raise.committed }, 'BTN', 12,
+    { code: 'C', kind: 'call', sizeBb: null }).addedBb).toBe(12)
 })
 
 test('a preflop library miss offers actions legal for the replayed betting state', async () => {

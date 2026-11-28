@@ -7,6 +7,7 @@ import {
   analyzePreflopActions,
   computePreflopFallbackSpot,
   inferPlayersCountFromGametype,
+  postflopCommitmentTarget,
 } from '../../study/public/study-types.ts'
 import { apiGetSpotSolution, apiListAggregatedReports } from './practice-api.ts'
 import {
@@ -403,6 +404,21 @@ export function replayTrainerPreflopAction(
     highestBet: after.highestBet,
     committed: after.committed,
   }
+}
+
+export function replayTrainerPostflopAction(
+  table: Pick<TrainerTableState, 'potBb' | 'streetCommitted'>,
+  actor: string,
+  stackBb: number,
+  action: Pick<SpotActionItem, 'code' | 'kind' | 'sizeBb'>,
+) {
+  const paid = table.streetCommitted[actor] ?? 0
+  const highest = Math.max(0, ...Object.values(table.streetCommitted))
+  const target = action.kind === 'check' || action.kind === 'fold' ? paid
+    : postflopCommitmentTarget(action.code, paid + stackBb, highest, table.potBb, action.sizeBb)
+  const addedBb = Math.max(0, Number((target - paid).toFixed(2)))
+  const code = action.kind === 'raise' ? `R${target}` : action.code
+  return { addedBb, highestBet: Math.max(highest, target), committed: { ...table.streetCommitted, [actor]: target }, code }
 }
 
 export function inferRelPos(actor: SeatPos, villain: SeatPos): 'IP' | 'OOP' {
@@ -904,6 +920,7 @@ export async function resolveTrainerSpotSolution(params: {
   potType: string
   isFacingBet?: boolean
   facingBetBb?: number
+  committedBb?: number
   heroRange?: string
   villainRange?: string
   difficulty?: 'standard' | 'simple'
@@ -926,6 +943,7 @@ export async function resolveTrainerSpotSolution(params: {
     params.heroRelPos,
     params.isFacingBet ? 1 : 0,
     params.facingBetBb ?? 0,
+    params.committedBb ?? 0,
     params.heroRange ?? '',
     params.villainRange ?? '',
     params.difficulty ?? 'standard',
@@ -1007,6 +1025,7 @@ export async function resolveTrainerSpotSolution(params: {
   }
   const solved =
     typeof window !== 'undefined' ? await runBrowserCfrSolve(solveReq) : solveCustomSpotInBrowser(solveReq)
+  const committedBb = params.committedBb ?? 0
 
   const payload: SpotSolutionPayload = {
     spotKey: solved.spotKey,
@@ -1026,7 +1045,11 @@ export async function resolveTrainerSpotSolution(params: {
     stackBb: solved.stackBb,
     exactPrecomputed: false,
     solvedInBrowser: true,
-    actions: solved.actions,
+    actions: !preflop && committedBb > 0 ? solved.actions.map((action) => {
+      if (action.kind !== 'raise' && action.kind !== 'allin') return action
+      const sizeBb = Number(((action.sizeBb ?? 0) + committedBb).toFixed(2))
+      return { ...action, sizeBb, label: `${action.kind === 'raise' ? 'Raise' : 'Allin'} ${sizeBb}` }
+    }) : solved.actions,
     heroRangeCount: solved.heroRangeCount || Object.values(solved.matrix).reduce((s, c) => s + c.combos, 0),
     villainRangeCount: solved.villainRangeCount,
     avgEv: solved.avgEv,
@@ -1315,6 +1338,7 @@ export function createIdleTable(index: number, settings: TrainerSettings): Train
     potBb: 5.5,
     heroStackBb: Number(settings.depth) || 100,
     villainStackBb: Number(settings.depth) || 100,
+    streetCommitted: {},
     preflopActions: '',
     flopActions: '',
     turnActions: '',
