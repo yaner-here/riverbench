@@ -60,6 +60,46 @@ Game matching_pennies() {
                    terminal({1, -1}), terminal({-1, 1}), terminal({-1, 1}), terminal({1, -1})}};
 }
 
+void regret_matching_keeps_tiny_advantages() {
+    for (const auto algorithm : {gto::Algorithm::vanilla, gto::Algorithm::cfr_plus, gto::Algorithm::dcfr}) {
+        gto::SolveOptions options;
+        options.iterations = 2;
+        options.algorithm = algorithm;
+        const auto preferred = algorithm == gto::Algorithm::vanilla ? .75 :
+            algorithm == gto::Algorithm::cfr_plus ? 5.0 / 6 : .9;
+        for (const auto scale : {1e-100, 1.0, 1e100}) {
+            const auto better = std::nextafter(scale, std::numeric_limits<double>::infinity());
+            const Game one_ulp{2, 0, {decision(0, "choice", 1, 2),
+                                     terminal({scale, -scale}), terminal({better, -better})}};
+            const auto result = gto::solve(one_ulp, options);
+            vector_near(result.strategy[0].probabilities, {1 - preferred, preferred},
+                        "a one-ULP advantage survives at different payoff scales", 1e-14);
+
+            const auto slight_loss = std::ldexp(scale, -40) - scale;
+            const Game weighted{2, 0, {chance(1, .25, 2, .75), decision(0, "choice", 3, 4),
+                                      decision(0, "choice", 5, 6), terminal({0, 0}),
+                                      terminal({3 * scale, -3 * scale}), terminal({0, 0}),
+                                      terminal({slight_loss, -slight_loss})}};
+            const auto weighted_result = gto::solve(weighted, options);
+            vector_near(weighted_result.strategy[0].probabilities, {1 - preferred, preferred},
+                        "a real small net advantage survives cancellation across hidden histories", 1e-14);
+        }
+        for (const auto scale : {0x1p-330, 1.0, 0x1p330}) {
+            for (const bool benefits_second : {false, true}) {
+                const auto toward = benefits_second ? 0.0 : -std::numeric_limits<double>::infinity();
+                const auto loss = std::nextafter(-scale, toward);
+                const Game weighted{2, 0, {chance(1, .25, 2, .75), decision(0, "choice", 3, 4),
+                                          decision(0, "choice", 5, 6), terminal({0, 0}),
+                                          terminal({3 * scale, -3 * scale}), terminal({0, 0}),
+                                          terminal({loss, -loss})}};
+                const auto result = gto::solve(weighted, options);
+                near(result.strategy[0].probabilities[benefits_second ? 1 : 0], preferred,
+                     "one ULP in a weighted history determines the true sign after cancellation", 1e-14);
+            }
+        }
+    }
+}
+
 void matching_pennies_has_simultaneous_moves() {
     const auto game = matching_pennies();
     const std::vector<StrategyRow> skewed = {{0, "p0", {.75, .25}, {"zero", "one"}},
@@ -366,6 +406,7 @@ void resource_limits_are_checked() {
 
 int main() {
     return test::run({{"matching pennies imperfect information", matching_pennies_has_simultaneous_moves},
+                      {"retain real tiny regret signals", regret_matching_keeps_tiny_advantages},
                       {"weighted best response and off-path reach", best_response_uses_opponent_reach},
                       {"multiway general-sum best response", best_response_respects_private_information_in_multiway_game},
                       {"best response across repeated own decisions", nested_own_information_sets_choose_a_consistent_plan},

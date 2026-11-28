@@ -1,5 +1,8 @@
 #include <gto/solver.hpp>
 
+#include "exact_regret.hpp"
+#include "regret_bounds.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>
@@ -18,6 +21,8 @@ namespace {
 
 constexpr auto missing = std::numeric_limits<std::size_t>::max();
 constexpr double probability_tolerance = 1e-9;
+using detail::RegretBounds;
+using detail::RegretSum;
 
 struct InfoSet {
     std::size_t player;
@@ -266,18 +271,20 @@ std::size_t lanes_for(const Tree& tree, const SolveOptions& options) {
     return std::min({options.threads, tree.game.players, scratch_lanes});
 }
 
-Profile zero_profile(const Tree& tree) {
-    Profile rows;
+template<class Value = double>
+std::vector<std::vector<Value>> zero_profile(const Tree& tree) {
+    std::vector<std::vector<Value>> rows;
     rows.reserve(tree.groups.size());
-    for (const auto& group : tree.groups) rows.emplace_back(group.actions, 0);
+    for (const auto& group : tree.groups) rows.emplace_back(group.actions);
     return rows;
 }
 
-void normalize(const std::vector<double>& weights, std::vector<double>& out) {
-    double total = 0;
-    for (const auto weight : weights) total += std::max(weight, 0.0);
+template<class Value>
+void normalize(const std::vector<Value>& weights, std::vector<double>& out) {
+    Value total = 0;
+    for (const auto weight : weights) total += std::max(weight, Value{0});
     for (std::size_t a = 0; a < weights.size(); ++a) {
-        out[a] = total > 0 ? std::max(weights[a], 0.0) / total
+        out[a] = total > 0 ? static_cast<double>(std::max(weights[a], Value{0}) / total)
                            : 1.0 / static_cast<double>(weights.size());
     }
 }
@@ -307,60 +314,146 @@ LockedTable parse_locks(const Tree& tree, const std::vector<InformationSetLock>&
     return table;
 }
 
+using Regrets = std::vector<std::vector<long double>>;
+
+struct TrainingChance {
+    const std::vector<double>& root_weight_factors;
+    std::vector<detail::ParentEdge> parents;
+    std::vector<std::vector<RegretBounds>> rows;
+
+    TrainingChance(const Game& game, const std::vector<double>& factors)
+        : root_weight_factors(factors), parents(game.nodes.size()), rows(game.nodes.size()) {
+        for (std::size_t id = 0; id < game.nodes.size(); ++id) {
+            const auto& node = game.nodes[id];
+            for (std::size_t a = 0; a < node.edges.size(); ++a) parents[node.edges[a].child] = {id, a};
+            if (node.kind != NodeKind::chance) continue;
+            auto& row = rows[id];
+            row.reserve(node.edges.size());
+            if (id == game.root && !factors.empty()) {
+                // Keep the product's significand near one even for very large or
+                // small input weights. Its common binary scale cancels on normalization.
+                std::vector<int> exponents(node.edges.size());
+                int largest = std::numeric_limits<int>::min();
+                for (std::size_t a = 0; a < node.edges.size(); ++a) {
+                    RegretBounds product(1);
+                    for (std::size_t seat = 0; seat < game.players; ++seat) {
+                        int exponent = 0;
+                        const double part = std::frexp(factors[a * game.players + seat], &exponent);
+                        product = product * RegretBounds(part);
+                        exponents[a] += exponent;
+                    }
+                    row.push_back(product);
+                    largest = std::max(largest, exponents[a]);
+                }
+                for (std::size_t a = 0; a < row.size(); ++a) {
+                    row[a] = detail::scale_binary(row[a], exponents[a] - largest);
+                }
+            } else if (std::all_of(node.edges.begin(), node.edges.end(),
+                       [&](const Edge& edge) { return edge.probability == node.edges.front().probability; })) {
+                row.assign(node.edges.size(), RegretBounds(1) / RegretBounds(static_cast<double>(node.edges.size())));
+                continue;
+            } else {
+                for (const auto& edge : node.edges) row.emplace_back(edge.probability);
+            }
+            detail::normalize_bounds(row);
+        }
+    }
+};
+
 struct CfrPass {
     const Tree& tree;
+    const TrainingChance& chance;
     const Profile& profile;
+    const std::vector<std::vector<RegretBounds>>& policy;
     const LockedTable& locks;
-    Profile& regrets;
+    Regrets& regrets;
+    std::vector<std::vector<RegretSum>>& differences;
     Profile& average;
-    std::vector<double>& values;
+    std::vector<RegretBounds>& values;
     std::size_t player;
     Algorithm algorithm;
     std::size_t iteration_one_based;
 
-    double visit(std::size_t id, double own, double other) {
+    RegretBounds visit(std::size_t id, double own, RegretBounds other) {
         const auto& node = tree.game.nodes[id];
-        if (node.kind == NodeKind::terminal) return tree.utility(node, player);
-        double value = 0;
+        if (node.kind == NodeKind::terminal) {
+            return RegretBounds(node.utilities[player]) / RegretBounds(tree.utility_scales[player]);
+        }
+        RegretSum value;
         if (node.kind == NodeKind::chance) {
-            for (const auto& edge : node.edges) {
-                const auto p = tree.chance(id, edge);
-                value += p * visit(edge.child, own, other * p);
+            for (std::size_t a = 0; a < node.edges.size(); ++a) {
+                const auto p = chance.rows[id][a];
+                value.add(p * visit(node.edges[a].child, own, other * p));
             }
-            return value;
+            return value.result();
         }
         const auto group = tree.groups_by_node[id];
-        const auto& sigma = profile[group];
+        const auto& sigma = policy[group];
         if (node.player != player) {
             for (std::size_t a = 0; a < sigma.size(); ++a) {
-                value += sigma[a] * visit(node.edges[a].child, own, other * sigma[a]);
+                value.add(sigma[a] * visit(node.edges[a].child, own, other * sigma[a]));
             }
-            return value;
+            return value.result();
         }
         for (std::size_t a = 0; a < sigma.size(); ++a) {
             const auto child = node.edges[a].child;
-            values[child] = visit(child, own * sigma[a], other);
-            value += sigma[a] * values[child];
+            values[child] = visit(child, own * sigma[a].value, other);
+            value.add(sigma[a] * values[child]);
         }
-        if (locks[group].has_value()) return value;
+        if (locks[group].has_value()) return value.result();
+        const auto baseline = values[node.edges.front().child];
+        for (std::size_t a = 1; a < sigma.size(); ++a) {
+            differences[group][a].add(other * (values[node.edges[a].child] - baseline));
+        }
         const bool first_member = tree.groups[group].members.front() == id;
         const double avg_weight = algorithm == Algorithm::vanilla ? 1.0
             : algorithm == Algorithm::cfr_plus ? static_cast<double>(iteration_one_based)
             : static_cast<double>(iteration_one_based) * static_cast<double>(iteration_one_based);
-        for (std::size_t a = 0; a < sigma.size(); ++a) {
-            regrets[group][a] += other * (values[node.edges[a].child] - value);
-            if (first_member) average[group][a] += avg_weight * own * sigma[a];
+        if (first_member) {
+            for (std::size_t a = 0; a < sigma.size(); ++a) {
+                average[group][a] += avg_weight * own * sigma[a].value;
+            }
         }
-        return value;
+        return value.result();
+    }
+
+    void accumulate_regrets() {
+        std::optional<detail::ExactRegret> exact;
+        for (const auto group : tree.player_groups[player]) {
+            if (locks[group] || tree.groups[group].actions == 1) continue;
+            const auto& sigma = policy[group];
+            auto& sums = differences[group];
+            RegretSum mixed;
+            for (std::size_t a = 1; a < sums.size(); ++a) mixed.add(sigma[a] * sums[a].result());
+            const auto mean = mixed.result();
+            // The active action of a pure policy has exactly zero regret.
+            const auto pure = std::find_if(sigma.begin(), sigma.end(), [](const auto& p) { return p.point(1); });
+            bool ambiguous = false;
+            const auto increment = [&](std::size_t a) {
+                return sigma.begin() + a == pure ? RegretBounds{} : sums[a].result() - mean;
+            };
+            for (std::size_t a = 0; a < sums.size(); ++a) {
+                if (increment(a).ambiguous()) { ambiguous = true; break; }
+            }
+            if (ambiguous) {
+                if (!exact) exact.emplace(tree.game, profile, tree.groups_by_node, chance.parents,
+                                          chance.root_weight_factors, player, tree.utility_scales[player]);
+                const auto resolved = exact->increments(tree.groups[group].members);
+                for (std::size_t a = 0; a < sums.size(); ++a) regrets[group][a] += resolved[a];
+            } else {
+                for (std::size_t a = 0; a < sums.size(); ++a) regrets[group][a] += increment(a).value;
+            }
+            std::fill(sums.begin(), sums.end(), RegretSum{});
+        }
     }
 };
 
-void post_iteration_regrets(Profile& regrets, const LockedTable& locks, Algorithm algorithm, std::size_t t) {
+void post_iteration_regrets(Regrets& regrets, const LockedTable& locks, Algorithm algorithm, std::size_t t) {
     if (algorithm == Algorithm::vanilla) return;
     if (algorithm == Algorithm::cfr_plus) {
         for (std::size_t g = 0; g < regrets.size(); ++g) {
             if (locks[g]) continue;
-            for (auto& r : regrets[g]) r = std::max(0.0, r);
+            for (auto& r : regrets[g]) r = std::max(0.0L, r);
         }
         return;
     }
@@ -594,31 +687,41 @@ Profile parse_profile(const Tree& tree, const std::vector<StrategyRow>& rows) {
 
 }  // namespace
 
-SolveResult solve(const Game& game, const SolveOptions& options) {
+SolveResult detail::solve_with_deal_weights(const Game& game, const SolveOptions& options,
+                                           const std::vector<double>& root_weight_factors) {
     const Tree tree(game, options, true);
     std::size_t locked_count = 0;
     const auto locks = parse_locks(tree, options.locks, locked_count);
     const auto lanes = lanes_for(tree, options);
     auto profile = zero_profile(tree);
-    auto regret = zero_profile(tree);
+    auto regret = zero_profile<long double>(tree);
     auto average = zero_profile(tree);
     std::vector<std::size_t> active_players;
     for (std::size_t player = 0; player < game.players; ++player) {
         if (!tree.player_groups[player].empty()) active_players.push_back(player);
     }
     if (!active_players.empty()) {
-        const auto training_lanes = std::min(lanes, active_players.size());
+        const TrainingChance training_chance(game, root_weight_factors);
+        auto policy = zero_profile<RegretBounds>(tree);
+        auto differences = zero_profile<RegretSum>(tree);
+        const auto bounded_lanes = std::max<std::size_t>(1, 64'000'000 / sizeof(RegretBounds) / game.nodes.size());
+        const auto training_lanes = std::min({lanes, active_players.size(), bounded_lanes});
         PlayerWorkers training_workers(training_lanes, active_players.size());
-        std::vector<std::vector<double>> scratch(training_lanes, std::vector<double>(game.nodes.size()));
+        std::vector<std::vector<RegretBounds>> scratch(training_lanes, std::vector<RegretBounds>(game.nodes.size()));
         for (std::size_t iteration = 0; iteration < options.iterations; ++iteration) {
             for (std::size_t group = 0; group < profile.size(); ++group) {
                 if (locks[group]) profile[group] = *locks[group];
                 else normalize(regret[group], profile[group]);
+                for (std::size_t a = 0; a < profile[group].size(); ++a) {
+                    policy[group][a] = RegretBounds(profile[group][a]);
+                }
+                detail::normalize_bounds(policy[group]);
             }
             training_workers.run([&](std::size_t lane, std::size_t index) {
-                CfrPass pass{tree, profile, locks, regret, average, scratch[lane],
+                CfrPass pass{tree, training_chance, profile, policy, locks, regret, differences, average, scratch[lane],
                              active_players[index], options.algorithm, iteration + 1};
-                pass.visit(game.root, 1, 1);
+                pass.visit(game.root, 1, RegretBounds(1));
+                pass.accumulate_regrets();
             });
             post_iteration_regrets(regret, locks, options.algorithm, iteration + 1);
         }
@@ -642,6 +745,10 @@ SolveResult solve(const Game& game, const SolveOptions& options) {
         result.strategy.push_back({source.player, source.information_set, std::move(profile[group]), std::move(labels)});
     }
     return result;
+}
+
+SolveResult solve(const Game& game, const SolveOptions& options) {
+    return detail::solve_with_deal_weights(game, options, {});
 }
 
 Evaluation evaluate(const Game& game, const std::vector<StrategyRow>& strategy, const SolveOptions& options) {

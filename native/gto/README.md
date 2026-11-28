@@ -1,6 +1,6 @@
 # RiverBench native poker solver
 
-Build with CMake 3.16 or later and a C++17 compiler. The library and CLI use the C++ standard library and native threads.
+Build with CMake 3.16 or later and a C++17 compiler. The library and CLI use the C++ standard library and native threads at runtime. The build includes the [bundled exact arithmetic headers](third_party/README.md) for ambiguous regret updates.
 
 ```sh
 cmake -S native/gto -B build/gto -DCMAKE_BUILD_TYPE=Release
@@ -90,7 +90,7 @@ Tournament utilities use prize units. The built-in ICM model supports up to 16 r
 
 Synchronous full-tree CFR freezes the strategy for each iteration. Each player with a decision has an independent work partition with a fixed tree and action order. Workers update disjoint regret and average-strategy rows. The final evaluation includes every seat. A player with no decisions has the same expected and best-response utility. Parallel lane count is bounded by the requested threads, seats participating in the phase, and a scratch-memory budget. The CLI reports the highest lane count used across training and evaluation. On a fixed binary and model, changing only the thread count preserves the traversal order and strategy results.
 
-The reported profile averages each player's behavior with its own reach weights. Best response selects a single action per information set, using chance and opponent reach to evaluate the action across all member histories. NashConv is the sum of unilateral gains in the configured units. Finite-iteration CFR yields a candidate profile. Multiplayer or general-sum games can retain a positive NashConv even with more iterations.
+The reported profile averages each player's behavior with its own reach weights. Training accumulates payoff differences between actions with compensated summation and tracks rounding bounds. A regret increment with an unresolved sign is recomputed from original weights, chance edges, policies, and terminal utilities using exact rationals. Best response selects a single action per information set, using chance and opponent reach to evaluate the action across all member histories. NashConv is the sum of unilateral gains in the configured units. Finite-iteration CFR yields a candidate profile. Multiplayer or general-sum games can retain a positive NashConv even with more iterations.
 
 The engine materializes its entire abstract game tree. Node, depth, range-enumeration, and player-node work limits stop oversized solves with an error. Explicit generic trees have up to 64 players, and both builders enforce a hard recursion depth ceiling of 1,024 tree edges. A preflop model with completely unrestricted ranges and runouts can exceed the limits. Use explicit bounded models for local solves. Information-set keys in poker output contain sorted private card codes followed by the public history. A card code is `4 × rank_index + suit_index` using the rank and suit order above.
 
