@@ -222,7 +222,6 @@ export function normalizeSolvedScenarioSpots(spots: GtoSpotPayload[]): GtoSpotPa
 export async function buildLibrary(options: {
   outPath?: string
   resultsDir?: string
-  compactPreview?: boolean
   verifyChecksums?: boolean
 } = {}) {
   const startedAt = Date.now()
