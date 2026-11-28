@@ -10,7 +10,7 @@ import {
   parseHandReplay,
   type HandHistoryRow,
 } from './analyze-types.ts'
-import { ReplayTable, ReplayControls, ReplayGrading, ReplayActionLog, ReplayNotes } from './analyze-replay-ui.tsx'
+import { ReplayTable, ReplayControls, createReplayOddsCalculator, ReplayGrading, ReplayActionLog, ReplayNotes } from './analyze-replay-ui.tsx'
 
 export interface HandReplayDrawerProps {
   hand: HandHistoryRow | null
@@ -30,6 +30,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
   let noteDraft = ''
   let tagDraft = ''
   let tagColorDraft = ''
+  let calculateOdds = createReplayOddsCalculator()
 
   handle.queueTask(() => {
     if (handle.signal.aborted) return
@@ -74,6 +75,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
       noteDraft = hand.note
       tagDraft = hand.tag
       tagColorDraft = hand.tagColor
+      calculateOdds = createReplayOddsCalculator()
     } else if (!hand && lastHandId !== null) {
       lastHandId = null
     }
@@ -205,6 +207,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
               steps={steps}
               streetFirstIndex={streetFirstIndex}
               currentStep={currentStep}
+              odds={calculateOdds(hand, replay, clampedStep)}
               onFirstStep={onFirstStep}
               onPreviousStep={onPreviousStep}
               onNextStep={onNextStep}

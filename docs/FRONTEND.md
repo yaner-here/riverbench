@@ -11,7 +11,7 @@
 | `app/routes.ts` | 前后端共享的路由与方法契约，提供类型安全的 `routes.*.href()` |
 | `app/router.ts` | 中间件管线（`securityHeaders`、`staticFiles`、`cop`、`csp`、`solveCache`、`render`）及控制器映射 |
 | `app/assets.ts` | 基于 `createAssetServer` 的按需 TS/TSX/CSS 编译、模块预加载（`modulepreload`）与生产环境内容指纹 |
-| `app/actions/` | 根控制器 `controller.tsx`、文档壳 `document.tsx` 及按子路由拆分的 `study/`、`practice/`、`analyze/`、`tools/`、`api/` |
+| `app/actions/` | 根控制器 `controller.tsx`、文档壳 `document.tsx` 及按子路由拆分的 `study/`、`practice/`、`analyze/`、`api/` |
 | `app/**/public/` | 显式浏览器可达源码边界（含 `entry.ts`、工作区协调器、各业务面板控制器及原生 `@layer` 样式） |
 | `app/data/` | 独立于 UI 的牌型规则、CFR 求解器、牌谱解析与 `bun:sqlite` 缓存（浏览器复用的纯函数置于 `app/data/public/`） |
 | `public/` | 仅存放原样返回的静态文件（如 `favicon.svg`） |

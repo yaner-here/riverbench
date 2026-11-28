@@ -69,7 +69,6 @@ const zhDict = {
   'nav.help': '帮助菜单',
   'nav.accountMenu': '账户菜单',
   'nav.newBadge': '新的',
-  'nav.toolsLink': '权益与 ICM 计算器（本地工具）',
   // Mega-menus
   'mega.study.solutions': '策略矩阵',
   'mega.study.solutionsSub': 'Study any spot you want',
@@ -185,7 +184,6 @@ const enDict: Record<TranslationKey, string> = {
   'nav.help': 'Help menu',
   'nav.accountMenu': 'Account menu',
   'nav.newBadge': 'NEW',
-  'nav.toolsLink': 'Equity & ICM Calculator (Local)',
   'mega.study.solutions': 'Strategy Matrix',
   'mega.study.solutionsSub': 'Study any spot you want',
   'mega.study.reports': 'Aggregated Reports',

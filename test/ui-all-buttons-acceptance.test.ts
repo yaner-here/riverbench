@@ -21,6 +21,7 @@ import { createAppRouter } from '../app/router.ts'
 import type { HandResultsSummary } from '../app/data/storage/interfaces.ts'
 import { CASH_HAND, MULTIWAY_ALL_IN_HAND, SECOND_CASH_HAND } from './fixtures/analyze-reports-histories.ts'
 import { livePreflopAncestors } from './fixtures/live-preflop.ts'
+import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 
 interface RectBox {
   left: number
@@ -890,7 +891,7 @@ async function sweepVisibleButtons(
         const aria = b.getAttribute('aria-label') || '';
         if (skipTsts.has(tst)) continue;
         if (skipTexts.has(txt)) continue;
-        if (b.type === 'submit' && !openDialog && !b.closest('#tools')) continue;
+        if (b.type === 'submit' && !openDialog) continue;
         if (openDialog && (aria === '关闭' || txt === '关闭' || txt === '✕' || txt === '取消')) continue;
         const st = getComputedStyle(b);
         if (st.display === 'none' || st.visibility === 'hidden' || st.pointerEvents === 'none') continue;
@@ -1095,6 +1096,49 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
     await session.setViewport(1440, 900)
   }
+
+  test('Hand replay updates pot odds and equity as the recorded action advances', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping replay odds check.')
+      return
+    }
+
+    const upload = await fetch(`${ctx.baseUrl}/hand-history/upload/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: SAMPLE_POKERSTARS_HAND, filename: 'replay-odds.txt' }),
+    })
+    expect(upload.status).toBe(201)
+    const { hands } = (await upload.json()) as { hands: Array<{ id: string }> }
+    await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/analyze/hands`)
+    await browser.clickSelector(`[data-tst="hands-table-row-replay-button-${hands[0]!.id}"]`)
+
+    const oddsText = () => browser.eval<string>(`document.querySelector('[data-tst="replay-odds"]').textContent`)
+    const preflop = await oddsText()
+    expect(preflop).toContain('1 名对手按随机底牌')
+
+    await browser.clickSelector('[aria-label="街道快捷跳转"] button:nth-child(4)')
+    await browser.clickSelector('[data-tst="replay-next-step"]')
+    expect(await oddsText()).toContain('25.0%')
+    expect(await oddsText()).toContain('跟注 3 BB · 底池 9 BB')
+    expect(await oddsText()).toContain('1 名对手按随机底牌')
+
+    await browser.clickSelector('[data-tst="replay-next-step"]')
+    expect(await oddsText()).toContain('100.0%')
+    expect(await oddsText()).toContain('精确枚举')
+
+    await browser.setViewport(390, 844)
+    await browser.clickSelector('[aria-label="街道快捷跳转"] button:first-child')
+    expect(await oddsText()).toBe(preflop)
+    expect(await browser.eval<string[]>(`(() => {
+      const drawer = document.querySelector('dialog.rw-drawer[open] > div')
+      return [drawer, ...drawer.querySelectorAll('div, dl')].filter((el) => el.scrollWidth > el.clientWidth + 1)
+        .map((el) => el.className + ' ' + el.scrollWidth + '/' + el.clientWidth)
+    })()`)).toEqual([])
+    await browser.pressEscape()
+  }, 30_000)
 
   test('Study and Practice share board selection with duplicate-card protection', async () => {
     const browser = cdp
@@ -2027,7 +2071,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         '/user/appearance',
         '/user/hotkeys',
         '/user/lang',
-        '/tools',
         '/login',
       ]
 
@@ -2107,17 +2150,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
       // Header popovers, drawers, modals, and focus mode on /
       await cdp.navigate(`${ctx.baseUrl}/`)
-      await cdp.clickSelector('[aria-label="RiverBench menu"]')
-      expect(
-        await cdp.eval<boolean>(`(() => {
-          const m = document.querySelector('.rw-logo-group .rw-popover-menu');
-          if (!m || m.hidden) return false;
-          const r = m.getBoundingClientRect();
-          return r.width > 100 && r.left >= 0 && r.right <= window.innerWidth;
-        })()`),
-      ).toBe(true)
-      await cdp.pressEscape()
-
       await cdp.clickSelector('[data-tst="help-menu-opener"]')
       expect(
         await cdp.eval<boolean>(`(() => {
@@ -2664,7 +2696,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
   )
 
   test(
-    '3. Analyze, User Settings, Tools, and Login pages render with zero overflow (1440 & 768) and all buttons work interactively',
+    '3. Analyze, User Settings, and Login pages render with zero overflow (1440 & 768) and all buttons work interactively',
     async () => {
       if (!cdp) {
         console.warn('No headless Chrome/Edge executable found; skipping CDP phase 3.')
@@ -2760,14 +2792,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await cdp.clickSelector('[data-tst="language-card-zh"]')
       expect(await cdp.eval<string>(`document.documentElement.lang`)).toBe('zh-CN')
 
-      // 12. Tools (/tools)
-      await verifyRouteBothViewports(cdp, '/tools')
-      await cdp.clickSelector('#equity button[type="submit"]')
-      expect(await cdp.eval<string>(`document.querySelector('#equityResult')?.textContent ?? ''`)).toContain('权益')
-      await cdp.clickSelector('#icm button[type="submit"]')
-      expect(await cdp.eval<string>(`document.querySelector('#icmResult')?.textContent ?? ''`)).toContain('玩家 1')
-
-      // 13. Login (/login)
+      // 12. Login (/login)
       await verifyRouteBothViewports(cdp, '/login')
       await cdp.clickSelector('[data-tst="auth-tab-register"]')
       expect(await cdp.eval<boolean>(`Boolean(document.querySelector('[data-tst="register-form"]'))`)).toBe(true)

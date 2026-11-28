@@ -379,12 +379,6 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
               })()}
             </strong>
           </div>
-          <a
-            href="/tools"
-            class="text-[11px] text-primary-main hover:underline"
-          >
-            前往 Equity &amp; ICM 计算器 →
-          </a>
         </div>
       </aside>
     )

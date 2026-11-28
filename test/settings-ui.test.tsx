@@ -18,7 +18,6 @@ test('Account popover menu exposes all 6 /user settings routes plus Logout', asy
   }
   expect(html).not.toContain('href="/user/insider"')
   expect(html).toContain('data-tst="btn-logout"')
-  expect(html).toContain('href="/tools"')
 })
 
 test('User Settings SSR routes (/user/:section) render left rail and section views cleanly', async () => {

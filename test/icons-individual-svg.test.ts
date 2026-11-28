@@ -98,10 +98,8 @@ describe('Individual @tabler/icons SVGs & original SVG art assets', () => {
       .map((file) => readFileSync(join(ROOT_DIR, 'app/actions/public', file), 'utf8'))
       .join('\n')
     const dashboardArtRefs = [...dashboardSrc.matchAll(/\/svg\/art\/[a-z0-9-]+\.svg/g)].map((m) => m[0])
-    expect(dashboardArtRefs.length).toBeGreaterThanOrEqual(15)
-
     const allRefs = Array.from(new Set(dashboardArtRefs))
-    expect(allRefs.length).toBeGreaterThanOrEqual(15)
+    expect(allRefs.length).toBeGreaterThanOrEqual(14)
 
     for (const urlPath of allRefs) {
       expect(urlPath.startsWith('/svg/art/')).toBe(true)

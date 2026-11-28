@@ -8,10 +8,10 @@ type NavigationQuickMenusProps = {
   tr: (key: TranslationKey) => string
   focusMode: boolean
   handleToggleFocusMode: () => void
-  popover: 'account' | 'logo' | 'help' | null
-  togglePopover: (next: 'logo' | 'help' | 'account') => void
-  onMenuTriggerKeyDown: (event: KeyboardEvent, which: 'logo' | 'help' | 'account') => void
-  stepMenu: (event: KeyboardEvent, which: 'logo' | 'help' | 'account') => void
+  popover: 'account' | 'help' | null
+  togglePopover: (next: 'help' | 'account') => void
+  onMenuTriggerKeyDown: (event: KeyboardEvent, which: 'help' | 'account') => void
+  stepMenu: (event: KeyboardEvent, which: 'help' | 'account') => void
   routeHref: (page: WorkbenchPage, sub?: string) => string
   currentUser: AuthMeSummary
   tierLabel: string

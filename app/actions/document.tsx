@@ -13,7 +13,6 @@ import { WorkbenchPlay } from './play-page.tsx'
 import { PracticePage } from './practice/page.tsx'
 import { StudyPage } from './study/page.tsx'
 import type { StudyTabs, StudyUrlParams } from './study/public/study-types.ts'
-import { ToolsPage, type ToolsState } from './tools/page.tsx'
 import { UserPage } from './user/page.tsx'
 
 export type { WorkbenchPage }
@@ -26,7 +25,6 @@ export interface DocumentProps {
   gtoWasmHref?: string
   scriptEntry?: ScriptEntry
   nonce?: string
-  toolsState?: ToolsState
   studyTabs?: StudyTabs
   studyInitialPreflop?: StudyUrlParams
   currentUser?: PublicUser | null
@@ -39,7 +37,6 @@ const titles: Record<WorkbenchPage, string> = {
   practice: 'Practice',
   analyze: 'Analyze',
   user: 'Settings',
-  tools: 'Tools',
   login: 'Sign In',
 }
 
@@ -74,7 +71,6 @@ export function Document(handle: Handle<DocumentProps>) {
       gtoWasmHref = '/assets/app/data/public/river-gto.wasm',
       nonce,
       scriptEntry,
-      toolsState,
       currentUser = null,
     } = handle.props
     const guide = subpage === 'guide' && isGuideGroup(page) ? page : null
@@ -128,10 +124,8 @@ export function Document(handle: Handle<DocumentProps>) {
               <PracticePage active subpage={subpage} />
             ) : page === 'analyze' ? (
               <AnalyzePage active subpage={subpage} />
-            ) : page === 'user' ? (
-              <UserPage section={subpage} />
             ) : (
-              <ToolsPage active state={toolsState} />
+              <UserPage section={subpage} />
             )}
           </main>
         </body>

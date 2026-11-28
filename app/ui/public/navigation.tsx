@@ -30,7 +30,6 @@ import {
 import { WorkbenchIcon, RiverWordmarkSvg, type IconName } from './icons.tsx'
 import { navigationLinkIndex } from './navigation-keys.ts'
 import {
-  NavigationLogoMenu,
   NavigationVariantMenu,
   NavigationLinks,
   NavigationMegaMenu,
@@ -39,7 +38,8 @@ import { NavigationQuickMenus } from './navigation-quick-menus.tsx'
 import { NavigationUpgradeDialog } from './navigation-upgrade-dialog.tsx'
 import { AuthModeTabs, AuthForm } from './navigation-auth-form.tsx'
 
-export type WorkbenchPage = 'dashboard' | 'play' | 'study' | 'practice' | 'analyze' | 'user' | 'tools' | 'login'
+export type WorkbenchPage = 'dashboard' | 'play' | 'study' | 'practice' | 'analyze' | 'user' | 'login'
+type HeaderPopover = 'help' | 'account'
 export type PokerVariant = 'nlholdem' | 'plo4' | 'plo5' | 'plo'
 
 export interface MegaTile {
@@ -199,8 +199,6 @@ export function routeHref(page: WorkbenchPage, sub?: string): string {
       return routes.login.href()
     case 'play':
       return routes.play.href()
-    case 'tools':
-      return routes.tools.index.href()
     case 'study':
       return sub ? routes.study.section.href({ section: sub }) : routes.study.index.href()
     case 'practice':
@@ -290,17 +288,15 @@ export const WorkbenchNavigation = clientEntry(
     let variant: PokerVariant = 'nlholdem'
     let ploExpanded = false
     let activeMega: MegaGroup | null = null
-    let popover: 'logo' | 'help' | 'account' | null = null
+    let popover: HeaderPopover | null = null
     let focusMode = false
     let locale: LocaleCode = 'zh'
     let closeTimer: ReturnType<typeof setTimeout> | undefined
     let header: HTMLElement | undefined
     let navEl: HTMLElement | undefined
     let panelEl: HTMLElement | undefined
-    let logoBtnEl: HTMLButtonElement | undefined
     let helpBtnEl: HTMLButtonElement | undefined
     let accountBtnEl: HTMLButtonElement | undefined
-    let logoMenuEl: HTMLDivElement | undefined
     let helpMenuEl: HTMLDivElement | undefined
     let accountMenuEl: HTMLDivElement | undefined
     let toastEl: HTMLDivElement | undefined
@@ -352,18 +348,18 @@ export const WorkbenchNavigation = clientEntry(
       }
     }
 
-    function togglePopover(next: 'logo' | 'help' | 'account') {
+    function togglePopover(next: HeaderPopover) {
       activeMega = null
       popover = popover === next ? null : next
       void handle.update()
     }
 
-    function getMenuEl(which: 'logo' | 'help' | 'account'): HTMLDivElement | undefined {
-      return which === 'logo' ? logoMenuEl : which === 'help' ? helpMenuEl : accountMenuEl
+    function getMenuEl(which: HeaderPopover): HTMLDivElement | undefined {
+      return which === 'help' ? helpMenuEl : accountMenuEl
     }
 
-    function getTriggerEl(which: 'logo' | 'help' | 'account'): HTMLButtonElement | undefined {
-      return which === 'logo' ? logoBtnEl : which === 'help' ? helpBtnEl : accountBtnEl
+    function getTriggerEl(which: HeaderPopover): HTMLButtonElement | undefined {
+      return which === 'help' ? helpBtnEl : accountBtnEl
     }
 
     function getMenuItems(menuEl: HTMLElement | undefined): HTMLElement[] {
@@ -373,13 +369,13 @@ export const WorkbenchNavigation = clientEntry(
       )
     }
 
-    function focusMenuEdge(which: 'logo' | 'help' | 'account', edge: 'first' | 'last') {
+    function focusMenuEdge(which: HeaderPopover, edge: 'first' | 'last') {
       const items = getMenuItems(getMenuEl(which))
       if (items.length === 0) return
       ;(edge === 'first' ? items[0] : items[items.length - 1])?.focus()
     }
 
-    function onMenuTriggerKeyDown(event: KeyboardEvent, which: 'logo' | 'help' | 'account') {
+    function onMenuTriggerKeyDown(event: KeyboardEvent, which: HeaderPopover) {
       if (isImeComposing(event)) return
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
@@ -390,7 +386,7 @@ export const WorkbenchNavigation = clientEntry(
       void handle.update().then(() => focusMenuEdge(which, edge))
     }
 
-    function stepMenu(event: KeyboardEvent, which: 'logo' | 'help' | 'account') {
+    function stepMenu(event: KeyboardEvent, which: HeaderPopover) {
       if (isImeComposing(event)) return
       if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
       if (event.key === 'Escape') {
@@ -673,24 +669,11 @@ export const WorkbenchNavigation = clientEntry(
           })}
         >
           <div class="rw-topbar-inner">
-            {/* Left: Logo & Tools Quick Menu */}
-            <NavigationLogoMenu
-              routeHref={routeHref}
-              popover={popover}
-              togglePopover={togglePopover}
-              onMenuTriggerKeyDown={onMenuTriggerKeyDown}
-              stepMenu={stepMenu}
-              tr={tr}
-              setLogoBtnElRef={(el) => {
-                logoBtnEl = el
-              }}
-              setLogoMenuElRef={(el) => {
-                logoMenuEl = el
-              }}
-              onPopoverClick={() => {
-                popover = null
-              }}
-            />
+            <div class="rw-nav-left">
+              <a class="rw-logo-link" href={routeHref('dashboard')} aria-label="RiverBench 首页">
+                <RiverWordmarkSvg />
+              </a>
+            </div>
 
             {/* Center: Game Variant Switcher + 4 Primary Destinations */}
             <div class="rw-nav-center">

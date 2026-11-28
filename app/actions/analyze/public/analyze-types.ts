@@ -509,6 +509,7 @@ export interface ReplayStepItem {
   allIn?: boolean
   shownCards?: string[]
   potEstimateBb: number
+  callOdds?: { potBb: number; callBb: number } | null
   boardVisibleCount: number
 }
 
@@ -520,6 +521,8 @@ export interface ParsedReplay {
   potBb: number
   steps: ReplayStepItem[]
 }
+
+export const REPLAY_BOARD_SIZES: ReadonlyMap<string, number> = new Map([['flop', 3], ['turn', 4], ['river', 5]])
 
 export function parseHandReplay(hand: HandHistoryRow): ParsedReplay {
   const fallbackHole = parseCardPairs(hand.holeCards).map(([r, s]) => r + s)
@@ -548,11 +551,21 @@ export function parseHandReplay(hand: HandHistoryRow): ParsedReplay {
     const bb = bbMatch && Number(bbMatch[1]) > 0 ? Number(bbMatch[1]) : 1
     let runningPot = 0
     let currentStreet = ''
+    let streetBet = 0
     const streetContrib = new Map<string, number>()
     const steps: ReplayStepItem[] = rawSteps.map((s) => {
       if (s.street !== currentStreet) {
         currentStreet = s.street
+        streetBet = 0
         streetContrib.clear()
+      }
+      const paid = streetContrib.get(s.player) ?? 0
+      const callBb = streetBet - paid
+      const isHeroDecision = s.player === hand.heroNickname && ['call', 'fold', 'raise'].includes(s.type)
+      let callOdds: ReplayStepItem['callOdds']
+      if (isHeroDecision && Number.isFinite(runningPot) && callBb > 1e-8) {
+        const shortCall = s.type === 'call' && s.allIn && Number(s.amount) / bb < callBb - 1e-8
+        callOdds = shortCall ? null : { potBb: runningPot, callBb }
       }
       if (s.type === 'ante') {
         runningPot += Math.max(0, Number(s.amount ?? 0)) / bb
@@ -581,20 +594,30 @@ export function parseHandReplay(hand: HandHistoryRow): ParsedReplay {
         runningPot = Math.max(0, runningPot - refBb)
         streetContrib.set(s.player, Math.max(0, (streetContrib.get(s.player) ?? 0) - refBb))
       }
-      const boardVisibleCount =
-        s.street === 'flop'
-          ? Math.min(3, board.length)
-          : s.street === 'turn'
-            ? Math.min(4, board.length)
-            : s.street === 'river' || s.street === 'showdown' || s.street === 'summary'
-              ? board.length
-              : 0
+      streetBet = s.type === 'refund'
+        ? Math.max(0, ...streetContrib.values())
+        : Math.max(streetBet, streetContrib.get(s.player) ?? 0)
+      const streetBoardSize = REPLAY_BOARD_SIZES.get(s.street)
+      const boardVisibleCount = s.street === 'showdown' || s.street === 'summary'
+        ? board.length
+        : Math.min(streetBoardSize ?? 0, board.length)
       return {
         ...s,
         potEstimateBb: Number(runningPot.toFixed(2)),
+        callOdds,
         boardVisibleCount,
       }
     })
+
+    // All-in runouts record the board even when no one acts on a later street.
+    for (const [street, boardVisibleCount] of REPLAY_BOARD_SIZES) {
+      if (board.length < boardVisibleCount || steps.some((step) => step.street === street)) continue
+      const next = steps.findIndex((step) => step.boardVisibleCount >= boardVisibleCount)
+      const index = next < 0 ? steps.length : next
+      const potEstimateBb = steps[index - 1]?.potEstimateBb ?? 0
+      steps.splice(index, 0, { street, type: 'deal', player: '', potEstimateBb, boardVisibleCount })
+    }
+
     return {
       hole,
       board,

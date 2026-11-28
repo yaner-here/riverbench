@@ -12,7 +12,6 @@ import workbenchApiController from './actions/workbench-api/controller.ts'
 import practiceController from './actions/practice/controller.tsx'
 import solutionsController from './actions/solutions/controller.tsx'
 import studyController from './actions/study/controller.tsx'
-import toolsController from './actions/tools/controller.tsx'
 import userController from './actions/user/controller.tsx'
 import { assets, rootDir } from './assets.ts'
 import type { SolveCache } from './data/solve-cache.ts'
@@ -104,7 +103,6 @@ export function createAppRouter(options: AppRouterOptions = {}) {
   instance.map(routes.practice, practiceController)
   instance.map(routes.analyze, analyzeController)
   instance.map(routes.user, userController)
-  instance.map(routes.tools, toolsController)
   instance.map(routes.workbenchApi, workbenchApiController)
   instance.map(routes.api, apiController)
 

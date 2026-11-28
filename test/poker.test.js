@@ -1,5 +1,5 @@
 import {test,expect} from 'bun:test';
-import {cards,score,grid,parseRange,equity,icm} from '../app/data/public/poker.js';
+import {cards,score,grid,parseRange,equity,showdownEquity,icm} from '../app/data/public/poker.js';
 test('169 classes and 1326 combos; remove blockers, override and remove weights',()=>{
   expect(new Set(grid).size).toBe(169);
   expect(parseRange('*').length).toBe(1326);
@@ -43,6 +43,13 @@ test('shuffle produces repeatable sampled result before flop',()=>{
   expect(equity(input)).toEqual(equity(input));
   expect(equity(input).exact).toBe(false);
   expect(equity(input).total).toBe(200);
+});
+test('multiway showdown divides a shared board exactly and samples unknown cards without collisions',()=>{
+  const input={hero:'2s 3s',opponents:['4s 5s','6d 7d'],board:'As Ks Qs Js Ts'};
+  expect(showdownEquity(input)).toEqual({wins:0,ties:1,losses:0,total:1,exact:true,equity:1/3});
+  const sampled=showdownEquity({...input,opponents:['4s 5s',null],samples:200});
+  expect(sampled).toMatchObject({wins:0,ties:200,losses:0,total:200,exact:false});
+  expect(sampled.equity).toBeCloseTo(1/3,10);
 });
 test('ICM award conservation, ties and safe scaling',()=>{
   const out=icm({stacks:[20,10],payouts:[100,0]});

@@ -1,6 +1,6 @@
 /**
  * Remix 3 client entry for the RiverBench Dashboard (/) view.
- * Hydrates live Practice & Analyze telemetry, persists customizable 20-tile
+ * Hydrates live Practice & Analyze telemetry, persists customizable
  * shortcut visibility + drag/button ordering via PUT /account/settings/.
  */
 import { clientEntry, on } from 'remix/component'
@@ -30,7 +30,7 @@ export interface ShortcutTile {
 }
 
 export const ALL_SHORTCUT_TILES: ReadonlyArray<ShortcutTile> = [
-  // 9 Default Selected Tiles (strictly 1-to-1 unique route targets)
+  // Default selected tiles
   { id: 'StudySolutions_lib', title: '策略矩阵', subTitle: '研究任意牌面的对抗', icon: 'study', page: 'study', sub: 'study' },
   { id: 'PracticeTrainer', title: '练习模式', subTitle: '对抗GTO对手与管理预设', icon: 'trainer', page: 'practice', sub: 'trainer' },
   { id: 'AnalyzeFilesV4', title: '上传牌谱', subTitle: '导入并分析你的牌谱', icon: 'uploads', page: 'analyze', sub: 'uploads' },
@@ -39,7 +39,6 @@ export const ALL_SHORTCUT_TILES: ReadonlyArray<ShortcutTile> = [
   { id: 'AnalyzeHandsV4', title: '手牌复盘', subTitle: '学习分析完的手牌', icon: 'hands', page: 'analyze', sub: 'hands' },
   { id: 'StudyReports', title: '聚合报告', subTitle: '研究已解算翻牌面聚合频率', icon: 'reports', page: 'study', sub: 'reports' },
   { id: 'external_HelpCenter', title: '使用指南', subTitle: 'RiverBench 实战教程', icon: 'help', page: 'study', sub: 'guide' },
-  { id: 'external_Deals', title: '工具箱', subTitle: 'Equity & ICM 计算工具', icon: 'deals', page: 'tools', badge: '新的' },
   // 5 Extra Optional Tiles (dashboard-settings-available:*)
   { id: 'PracticeHands', title: '对局记录', subTitle: '按位置与失误级别复盘单局与 Turn', icon: 'hands', page: 'practice', sub: 'hands' },
   { id: 'PracticeSessions', title: '对局集', subTitle: '回顾每次训练对局集与 EV 损失', icon: 'sessions', page: 'practice', sub: 'sessions' },
@@ -57,7 +56,6 @@ export const DEFAULT_SELECTED_TILE_IDS: ReadonlyArray<string> = [
   'AnalyzeHandsV4',
   'StudyReports',
   'external_HelpCenter',
-  'external_Deals',
 ]
 
 const TILE_BY_ID = new Map(ALL_SHORTCUT_TILES.map((t) => [t.id, t]))
@@ -160,14 +158,6 @@ const FEED_ARTICLES: FeedArticle[] = [
     date: '牌谱复盘',
     img: '/svg/icon-study.svg',
     href: routeHref('analyze', 'hands'),
-  },
-  {
-    title: '范围构建器与 Equity / Malmuth-Harville ICM 工具箱',
-    excerpt: '通过手牌网格默写训练记忆各位置翻前与翻后范围，并随时使用独立工具计算底池赔率、范围权益与锦标赛 ICM 泡沫压力。',
-    kind: '指南',
-    date: '数学工具',
-    img: '/svg/icon-study.svg',
-    href: routeHref('tools'),
   },
 ]
 

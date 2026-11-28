@@ -1,8 +1,10 @@
 import type { HandGradingInfo, ParsedReplay, ReplayStepItem } from './analyze-types.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
+import { showdownEquity } from '../../../data/public/poker.js'
 import { CardMini, GradeBadgeIcon } from '../../../ui/public/icons.tsx'
 import {
+  REPLAY_BOARD_SIZES,
   TAG_COLORS,
   buildPracticeDeepLink,
   buildStudyDeepLink,
@@ -22,6 +24,7 @@ const STREET_LABELS: Record<string, string> = {
 }
 
 const ACTION_LABELS: Record<string, string> = {
+  deal: '发公共牌',
   'small-blind': '小盲 SB',
   'big-blind': '大盲 BB',
   ante: '前注 Ante',
@@ -104,16 +107,66 @@ export function ReplayTable(handle: Handle<ReplayTableProps>) {
   }
 }
 
+type ReplayEquity = { equity: number; exact: boolean; unknownOpponents: number }
+
 type ReplayControlsProps = {
   clampedStep: number
   steps: ReplayStepItem[]
   streetFirstIndex: Map<string, number>
   currentStep: ReplayStepItem
+  odds: ReplayEquity | null
   onFirstStep: () => void
   onPreviousStep: () => void
   onNextStep: () => void
   onLastStep: () => void
   onSelectStep: (idx: number) => void
+}
+
+export function createReplayOddsCalculator() {
+  const cache = new Map<string, ReplayEquity | null>()
+  return (hand: HandHistoryRow, replay: ParsedReplay, stepIndex: number): ReplayEquity | null => {
+    const step = replay.steps[stepIndex]
+    if (!step || replay.hole.length !== 2 || !hand.heroNickname) return null
+
+    const folded = new Set<string>()
+    const revealed = new Map<string, string>()
+    // On Hero's fold step, show the equity they had when facing the decision.
+    for (const action of replay.steps.slice(0, stepIndex + 1)) {
+      if (action.type === 'fold' && (action !== step || action.player !== hand.heroNickname)) folded.add(action.player)
+      if (action.type === 'show' && action.shownCards?.length === 2) {
+        revealed.set(action.player, action.shownCards.join(' '))
+      }
+    }
+    if (folded.has(hand.heroNickname)) return null
+
+    const known = [...revealed]
+      .filter(([player]) => player !== hand.heroNickname && !folded.has(player))
+      .map(([, cards]) => cards)
+    const opponentCount = hand.playersCount - 1 - folded.size
+    if (opponentCount < 1 || opponentCount > 9 || known.length > opponentCount) return null
+
+    const unknownOpponents = opponentCount - known.length
+    const board = replay.board.slice(0, step.boardVisibleCount).join(' ')
+    const expectedBoardSize = REPLAY_BOARD_SIZES.get(step.street)
+    if (expectedBoardSize !== undefined && step.boardVisibleCount !== expectedBoardSize) return null
+
+    const hero = replay.hole.join(' ')
+    const key = JSON.stringify([hero, board, known, unknownOpponents])
+    if (!cache.has(key)) {
+      try {
+        const { equity, exact } = showdownEquity({
+          hero,
+          opponents: [...known, ...Array<null>(unknownOpponents).fill(null)],
+          board,
+          samples: 3000,
+        })
+        cache.set(key, { equity, exact, unknownOpponents })
+      } catch {
+        cache.set(key, null)
+      }
+    }
+    return cache.get(key) ?? null
+  }
 }
 
 export function ReplayControls(handle: Handle<ReplayControlsProps>) {
@@ -123,6 +176,7 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
       steps,
       streetFirstIndex,
       currentStep,
+      odds,
       onFirstStep,
       onPreviousStep,
       onNextStep,
@@ -133,7 +187,7 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
     return (
       <div class="flex flex-col gap-2 rounded-lg border border-white/10 bg-paper-elevation3 p-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-1.5" role="group" aria-label="回放步进控制">
+          <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="回放步进控制">
             <button
               type="button"
               class="rw-btn rw-btn-sm rw-btn-outline"
@@ -193,14 +247,19 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
         {currentStep ? (
           <div
             role="status"
+            aria-atomic="true"
             class="rounded-sm border border-primary-main/30 bg-paper-elevation2 px-3 py-2 text-[12px]"
           >
             <span class="font-semibold text-primary-main">
               {STREET_LABELS[currentStep.street] ?? currentStep.street}
             </span>
             <span class="mx-1.5 text-text-secondary">·</span>
-            <span class="font-semibold">{currentStep.player}</span>
-            <span class="mx-1.5 text-text-secondary">→</span>
+            {currentStep.player ? (
+              <>
+                <span class="font-semibold">{currentStep.player}</span>
+                <span class="mx-1.5 text-text-secondary">→</span>
+              </>
+            ) : null}
             <span>{ACTION_LABELS[currentStep.type] ?? currentStep.type}</span>
             {currentStep.to != null ? (
               <span class="ml-1 text-text-secondary tabular-nums">to {currentStep.to}</span>
@@ -208,6 +267,40 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
               <span class="ml-1 text-text-secondary tabular-nums">{currentStep.amount}</span>
             ) : null}
             {currentStep.allIn ? <span class="ml-1.5 text-warning-main font-semibold">(All-In)</span> : null}
+            <dl class="mt-2 grid grid-cols-2 gap-2 border-t border-white/10 pt-2" data-tst="replay-odds">
+              <div>
+                <dt class="text-text-secondary">底池赔率 · 跟注所需权益</dt>
+                {currentStep.callOdds ? (
+                  <dd>
+                    <strong class="tabular-nums">{(
+                      currentStep.callOdds.callBb / (currentStep.callOdds.potBb + currentStep.callOdds.callBb) * 100
+                    ).toFixed(1)}%</strong>
+                    <span class="block text-[11px] text-text-secondary">
+                      跟注 {Number(currentStep.callOdds.callBb.toFixed(2))} BB · 底池 {Number(currentStep.callOdds.potBb.toFixed(2))} BB
+                      <br />按总池计算，未扣抽水或拆分边池
+                    </span>
+                  </dd>
+                ) : (
+                  <dd class="text-text-secondary">
+                    {currentStep.callOdds === null ? '短码全下，需按可争夺底池计算' : '仅在 Hero 面对下注时显示'}
+                  </dd>
+                )}
+              </div>
+              <div>
+                <dt class="text-text-secondary">Hero 摊牌权益</dt>
+                {odds ? (
+                  <dd>
+                    <strong class="tabular-nums">{(odds.equity * 100).toFixed(1)}%</strong>
+                    <span class="block text-[11px] text-text-secondary">
+                      {odds.exact ? '精确枚举' : '抽样估算'}
+                      {odds.unknownOpponents ? ` · ${odds.unknownOpponents} 名对手按随机底牌` : ' · 按已亮底牌'}
+                    </span>
+                  </dd>
+                ) : (
+                  <dd class="text-text-secondary">当前步骤无可用的德州权益</dd>
+                )}
+              </div>
+            </dl>
           </div>
         ) : null}
       </div>
@@ -344,7 +437,8 @@ export function ReplayActionLog(handle: Handle<ReplayActionLogProps>) {
             >
               <span class="truncate">
                 <span class="mr-1.5 text-[10px] opacity-70 tabular-nums">#{idx + 1}</span>
-                <span class="font-medium">{s.player}</span> · {ACTION_LABELS[s.type] ?? s.type}
+                {s.player ? <span class="font-medium">{s.player} · </span> : null}
+                {ACTION_LABELS[s.type] ?? s.type}
                 {s.to != null ? ` → ${s.to}` : s.amount != null ? ` ${s.amount}` : ''}
               </span>
               <span class="ml-2 shrink-0 text-[10px] opacity-75">{s.street}</span>
@@ -428,7 +522,7 @@ export function ReplayNotes(handle: Handle<ReplayNotesProps>) {
           class="rounded-sm border border-white/15 bg-paper-elevation2 p-2 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
           mix={on('input', onNoteDraftInput)}
         />
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
           <button
             type="button"
             class="rw-btn rw-btn-sm rw-btn-primary"
@@ -443,7 +537,7 @@ export function ReplayNotes(handle: Handle<ReplayNotesProps>) {
           >
             {savingNote ? '保存中…' : '保存标签与笔记'}
           </button>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
             <a href={buildStudyDeepLink(hand)} class="rw-btn rw-btn-sm rw-btn-secondary">
               在 Study 中学习
             </a>

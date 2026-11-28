@@ -9,6 +9,7 @@ import { renderToStream } from 'remix/component/server'
 import { buildHandBrowserCfrSpot, gradeHandWithBrowserCfr } from '../app/actions/analyze/public/analyze-browser-cfr.ts'
 import { HandsTableView, ReportsView, ResultsView } from '../app/actions/analyze/public/analyze-panels.tsx'
 import { HandReplayDrawer } from '../app/actions/analyze/public/analyze-replay-drawer.tsx'
+import { createReplayOddsCalculator } from '../app/actions/analyze/public/analyze-replay-ui.tsx'
 import {
   DEFAULT_COLUMNS,
   DEMO_BATCHES,
@@ -24,6 +25,7 @@ import {
   type HandResultsData,
 } from '../app/actions/analyze/public/analyze-types.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
+import { MULTIWAY_ALL_IN_HAND } from './fixtures/analyze-reports-histories.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { DrizzleGtoLibraryRepository } from '../app/data/storage/drizzle/gto-library-repo.ts'
@@ -889,11 +891,48 @@ Board [Ac 5d 2s 8c 3h]`
     const replay = parseHandReplay(deadBlindRaiseHand)
     // 0.5 (SB) + 1.0 (BB) + 1.5 (Hero dead+live) + 2.0 (raise delta to 3.0) = 5.0 BB (not 6.0!)
     expect(replay.steps.at(-1)!.potEstimateBb).toBe(5)
+    expect(replay.steps.at(-1)!.callOdds).toBeUndefined()
 
     const practiceUrl = buildPracticeDeepLink(deadBlindRaiseHand)
     expect(practiceUrl).toContain('gametype=Mtt8mClassic_Ante40')
     expect(practiceUrl).toContain('preflop_actions=R3')
     expect(practiceUrl).toContain('heroPos=HJ')
+  })
+
+  test('replay computes pre-action pot odds and uses only the cards visible at the selected step', () => {
+    const draft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
+    const hand: HandHistoryRow = { ...draft, id: 'odds', userId: 'u1', batchId: 'b1', createdAt: 0 }
+    const replay = parseHandReplay(hand)
+    const calculateOdds = createReplayOddsCalculator()
+    const preflopRaise = replay.steps.find((step) => step.type === 'raise')!
+    expect(preflopRaise.callOdds).toEqual({ potBb: 1.5, callBb: 0.5 })
+    const riverCallIndex = replay.steps.findIndex((step) => step.street === 'river' && step.type === 'call')
+    expect(replay.steps[riverCallIndex]!.callOdds).toEqual({ potBb: 9, callBb: 3 })
+    expect(calculateOdds(hand, replay, riverCallIndex)).toMatchObject({ exact: false, unknownOpponents: 1 })
+    expect(calculateOdds(hand, replay, riverCallIndex + 1)).toEqual({ equity: 1, exact: true, unknownOpponents: 0 })
+    expect(calculateOdds(hand, replay, 0)).toMatchObject({ exact: false, unknownOpponents: 1 })
+
+    const raw = JSON.parse(hand.replayJson)
+    raw.steps[riverCallIndex] = { ...raw.steps[riverCallIndex], allIn: true, amount: 2 }
+    const shortCall = parseHandReplay({ ...hand, replayJson: JSON.stringify(raw) })
+    expect(shortCall.steps[riverCallIndex]!.callOdds).toBeNull()
+  })
+
+  test('replay exposes each all-in runout street and drops folded opponents from equity', () => {
+    const draft = importMultiFormatHands(MULTIWAY_ALL_IN_HAND, emptyGto).hands[0]!
+    const hand: HandHistoryRow = { ...draft, id: 'runout', userId: 'u1', batchId: 'b1', createdAt: 0 }
+    const replay = parseHandReplay(hand)
+    const calculateOdds = createReplayOddsCalculator()
+    const turn = replay.steps.findIndex((step) => step.street === 'turn')
+    const river = replay.steps.findIndex((step) => step.street === 'river')
+
+    expect(replay.steps.slice(turn, river + 1).map((step) => [step.type, step.boardVisibleCount])).toEqual([
+      ['deal', 4],
+      ['deal', 5],
+    ])
+    expect(calculateOdds(hand, replay, 0)).toMatchObject({ unknownOpponents: 2 })
+    expect(calculateOdds(hand, replay, turn)).toMatchObject({ exact: false, unknownOpponents: 1 })
+    expect(calculateOdds(hand, replay, river + 1)).toEqual({ equity: 1, exact: true, unknownOpponents: 0 })
   })
 
   test('rebuilds Study/Practice deep links from real recorded preflop & postflop actions', () => {

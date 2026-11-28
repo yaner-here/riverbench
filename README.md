@@ -37,7 +37,6 @@ bun test
   - `/practice`, `/practice/:section` (`play`, `trainer`, `range`, `range-builder`, `sessions`, `stats`, `drills`, `hands`, `guide`) — **Practice Workspace** (`app/actions/practice/public/practice-view.tsx`)
   - `/analyze`, `/analyze/:section` (`hands`, `results`, `stats`, `reports`, `uploads`, `guide`) — **Analyze Workspace** (`app/actions/analyze/public/analyze-view.tsx`)
   - `/user`, `/user/:section` (`account`, `subscription`, `game-settings`, `appearance`, `hotkeys`, `lang`) — **Settings & Account** (`app/actions/user/public/user-view.tsx`)
-  - `/tools`, `/tools/equity`, `/tools/icm` — Progressive-enhanced **Equity & ICM Calculators** (`app/actions/tools/page.tsx`)
   - `/api/*` & Workbench REST APIs (`app/actions/api/controller.ts`, `app/actions/workbench-api/controller.ts`)
 - **Shared Shell & Native CSS Layers (`app/ui/public/`)**:
   - `app/ui/public/navigation.tsx` — `56px` sticky top navigation bar, collapsible `Hold'em / PLO4 / PLO5 / PLO` variant switcher, mega-menu dropdowns, Focus mode (`f`), Help `?` & Account menus, Upload Hand History drawer, and Plan/Code modal.

@@ -681,7 +681,8 @@ export default createController(routes.workbenchApi, {
       const settings = storage.settings.getSettings(actor.user.id)
       let activeIds = DEFAULT_DASHBOARD_TILES
       try {
-        activeIds = JSON.parse(settings.dashboardTilesJson) as string[]
+        const savedIds: unknown = JSON.parse(settings.dashboardTilesJson)
+        if (Array.isArray(savedIds)) activeIds = savedIds.filter((id) => typeof id === 'string' && id !== 'external_Deals')
       } catch {}
       return json({
         selected: activeIds,
@@ -689,7 +690,7 @@ export default createController(routes.workbenchApi, {
           'StudySolutions_lib', 'PracticeTrainer', 'AnalyzeFilesV4',
           'StudyCustomSolutions', 'PracticeRangeBuilder', 'AnalyzeHandsV4',
           'StudyCustomReports', 'PracticeDrills', 'external_HelpCenter',
-          'Coaching', 'external_Deals',
+          'Coaching',
           'StudySolLibSolutions', 'StudyReports', 'StudyPlansDashboard',
           'PracticeHands', 'PracticeSessions', 'PracticeStats',
           'AnalyzeHandsV4Results', 'GtoReports', 'UserAppearance',

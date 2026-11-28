@@ -68,13 +68,38 @@ export function score(cs){
   return encode(0,rs);
 }
 export function equity({hero,villain,board='',samples=15000,seed=42}){
-  const a=cards(hero), b=cards(villain), d=cards(board);
-  if(a.length!==2||b.length!==2||d.length>5||new Set([...a,...b,...d]).size!==4+d.length)throw Error('双方各需两张底牌，公共牌最多五张，不能重复。');
-  const pool=deck.map((_,i)=>i).filter(i=>![...a,...b,...d].includes(i));
+  return showdownEquity({hero,opponents:[villain ?? ''],board,samples,seed});
+}
+/** @param {{hero: string, opponents: (string | null)[], board?: string, samples?: number, seed?: number}} input */
+export function showdownEquity({hero,opponents,board='',samples=15000,seed=42}){
+  const a=cards(hero), hands=opponents.map(hand=>hand===null?null:cards(hand)), d=cards(board);
+  const known=[...a,...hands.flatMap(hand=>hand??[]),...d];
+  if(a.length!==2||!hands.length||hands.length>9||hands.some(hand=>hand!==null&&hand.length!==2)||
+    d.length>5||new Set(known).size!==known.length)throw Error('每位玩家各需两张底牌，公共牌最多五张，不能重复。');
+  const blocked=new Set(known);
+  const pool=deck.map((_,i)=>i).filter(card=>!blocked.has(card));
   const n=5-d.length;
-  let wins=0,ties=0,total=0;
-  function count(extra){const run=d.concat(extra), delta=score(a.concat(run))-score(b.concat(run)); wins+=delta>0;ties+=delta===0;++total;}
-  if(n<=2){
+  const draws=n+2*hands.filter(hand=>hand===null).length;
+  const exact=draws===n&&n<=2;
+  let wins=0,ties=0,total=0,share=0;
+  function count(extra){
+    const run=d.concat(extra);
+    const heroScore=score(a.concat(run));
+    let tiedPlayers=1, nextCard=n;
+    total++;
+    for(const hand of hands){
+      // Unknown hands draw disjoint cards after the sampled board.
+      const opponent=hand??pool.slice(nextCard,nextCard+2);
+      if(hand===null)nextCard+=2;
+      const opponentScore=score(opponent.concat(run));
+      if(opponentScore>heroScore)return;
+      if(opponentScore===heroScore)tiedPlayers++;
+    }
+    if(tiedPlayers===1)wins++;
+    else ties++;
+    share+=1/tiedPlayers;
+  }
+  if(exact){
     if(!n)count([]);
     if(n===1)for(const x of pool)count([x]);
     if(n===2)for(let i=0;i<pool.length;i++)for(let j=i+1;j<pool.length;j++)count([pool[i],pool[j]]);
@@ -82,14 +107,14 @@ export function equity({hero,villain,board='',samples=15000,seed=42}){
     const N=Math.max(100,Math.min(50000,Math.trunc(Number(samples))||15000));
     let x=Number(seed)|0;if(!x)x=42;
     for(let i=0;i<N;i++){
-      for(let j=0;j<n;j++){
+      for(let j=0;j<draws;j++){
         x^=x<<13;x^=x>>>17;x^=x<<5;
         const k=j+((x>>>0)%(pool.length-j));[pool[j],pool[k]]=[pool[k],pool[j]];
       }
       count(pool.slice(0,n));
     }
   }
-  return {wins,ties,losses:total-wins-ties,total,exact:n<=2,equity:(wins+ties/2)/total};
+  return {wins,ties,losses:total-wins-ties,total,exact,equity:share/total};
 }
 export function icm({stacks,payouts}){
   if(!Array.isArray(stacks)||!Array.isArray(payouts)||stacks.length<2||stacks.length>12||payouts.length>stacks.length||!payouts.length||stacks.some(x=>!Number.isFinite(x)||x<=0)||payouts.some(x=>!Number.isFinite(x)||x<0)||payouts.some((x,i)=>i>0&&x>payouts[i-1]))throw Error('输入 2–12 个正筹码量，以及不多于人数的非递增奖金。');

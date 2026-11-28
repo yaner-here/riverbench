@@ -361,15 +361,16 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     expect(megaMenus.analyze.rows.map((r) => r.tst)).toContain('analyze-menu-link-AnalyzeHandsV4')
   })
 
-  test('Dashboard renders 9 unique default tiles + 5 extra tiles without duplicate destinations or fake telemetry', async () => {
-    expect(ALL_SHORTCUT_TILES.length).toBe(14)
-    expect(DEFAULT_SELECTED_TILE_IDS.length).toBe(9)
+  test('Dashboard renders 8 unique default tiles + 5 extra tiles without duplicate destinations or fake telemetry', async () => {
+    expect(ALL_SHORTCUT_TILES.length).toBe(13)
+    expect(DEFAULT_SELECTED_TILE_IDS.length).toBe(8)
     // Every shortcut tile must point to a strictly unique route href
     const tileHrefs = ALL_SHORTCUT_TILES.map((tile) => `${tile.page}:${tile.sub ?? ''}`)
     expect(new Set(tileHrefs).size).toBe(ALL_SHORTCUT_TILES.length)
 
     const html = await renderHtml(<DashboardView />)
     expect(html).toContain('id="dashboard"')
+    expect(html).not.toContain('href="/tools"')
     expect(html).toContain('使用指南')
     expect(html).toContain('站内练习数据')
     expect(html).toContain('站外分析数据')
@@ -594,7 +595,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     expect(shellCss).toContain("[data-deck-theme='blank']")
 
     // M13 SSR check: WorkbenchNavigation does not render hardcoded player@example.com fallback
-    const navHtml = await renderHtml(<WorkbenchNavigation page="tools" />)
+    const navHtml = await renderHtml(<WorkbenchNavigation page="dashboard" />)
     expect(navHtml).not.toContain('player@example.com')
   })
 })

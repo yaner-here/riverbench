@@ -351,7 +351,6 @@ test(
         ['/practice/sessions', 'practice', 'sessions'],
         ['/analyze/uploads', 'analyze', 'uploads'],
         ['/user/appearance', 'user', 'appearance'],
-        ['/tools', 'tools', ''],
       ]) {
         const r = await fetch(app.url + routePath)
         const html = await r.text()

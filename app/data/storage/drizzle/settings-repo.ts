@@ -100,7 +100,6 @@ export const DEFAULT_DASHBOARD_TILES = [
   'AnalyzeHandsV4',
   'StudyReports',
   'external_HelpCenter',
-  'external_Deals',
 ]
 
 export const DEFAULT_TRAINER_PREFS = {

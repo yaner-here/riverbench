@@ -5,7 +5,7 @@ import { router } from '../router.ts'
 import { routes } from '../routes.ts'
 import { Document, type WorkbenchPage } from './document.tsx'
 
-const pages: WorkbenchPage[] = ['dashboard', 'play', 'study', 'practice', 'analyze', 'user', 'tools']
+const pages: WorkbenchPage[] = ['dashboard', 'play', 'study', 'practice', 'analyze', 'user']
 const scripts = {
   href: '/assets/app/actions/public/entry.ts',
   preloads: ['/assets/npm/remix/component.js'],
@@ -132,7 +132,6 @@ test('every RiverBench workspace sub-route returns HTTP 200', async () => {
     '/user/appearance',
     '/user/hotkeys',
     '/user/lang',
-    '/tools',
   ]
   for (const r of subroutes) {
     const res = await router.fetch(new Request(`http://127.0.0.1${r}`))
@@ -140,47 +139,9 @@ test('every RiverBench workspace sub-route returns HTTP 200', async () => {
   }
 })
 
-test('Tools forms progressively enhance: native POST computes Equity and ICM without JavaScript', async () => {
-  const origin = 'http://127.0.0.1'
-  const equityForm = new FormData()
-  equityForm.set('hero', '2s 3s')
-  equityForm.set('villain', '4s 5s')
-  equityForm.set('board', 'Ks Kh Kd Kc As')
-  const equityRes = await router.fetch(
-    new Request(new URL(routes.tools.equity.href(), origin), {
-      method: 'POST',
-      body: equityForm,
-    }),
-  )
-  expect(equityRes.status).toBe(200)
-  const equityHtml = await equityRes.text()
-  expect(equityHtml).toContain('权益 50.0%')
-  expect(equityHtml).toContain('精确枚举')
-
-  const icmForm = new FormData()
-  icmForm.set('stacks', '50, 50')
-  icmForm.set('payouts', '100, 0')
-  const icmRes = await router.fetch(
-    new Request(new URL(routes.tools.icm.href(), origin), {
-      method: 'POST',
-      body: icmForm,
-    }),
-  )
-  expect(icmRes.status).toBe(200)
-  const icmHtml = await icmRes.text()
-  expect(icmHtml).toContain('<td>玩家 1</td><td>50.00</td>')
-  expect(icmHtml).toContain('<td>玩家 2</td><td>50.00</td>')
-
-  const badForm = new FormData()
-  badForm.set('hero', 'As As')
-  badForm.set('villain', 'Kh Kd')
-  badForm.set('board', '2c 3c 4c')
-  const badRes = await router.fetch(
-    new Request(new URL(routes.tools.equity.href(), origin), {
-      method: 'POST',
-      body: badForm,
-    }),
-  )
-  expect(badRes.status).toBe(400)
-  expect(await badRes.text()).toMatch(/class="note\b/)
+test('retired Tools page and form routes return 404', async () => {
+  for (const [path, method] of [['/tools', 'GET'], ['/tools/equity', 'POST'], ['/tools/icm', 'POST']]) {
+    const response = await router.fetch(new Request(`http://127.0.0.1${path}`, { method }))
+    expect(response.status).toBe(404)
+  }
 })

@@ -43,12 +43,6 @@
   min-width: 0;
 }
 
-.rw-logo-group {
-  display: inline-flex;
-  align-items: center;
-  position: relative;
-}
-
 .rw-logo-link {
   display: inline-flex;
   align-items: center;
@@ -61,22 +55,6 @@
 
 .rw-logo-link:hover {
   background: var(--palette-action-hover);
-}
-
-.rw-logo-chevron {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 32px;
-  border-radius: 4px;
-  color: var(--palette-action-active);
-  transition: color 150ms ease, background-color 150ms ease;
-}
-
-.rw-logo-group:hover .rw-logo-chevron,
-.rw-logo-chevron[aria-expanded='true'] {
-  color: var(--palette-primary-main);
 }
 
 .rw-nav-center {

@@ -23,7 +23,7 @@ test('Remix SSR owns the RiverBench top nav, variant switcher, and fallback href
   expect(html).toContain('href="/study/study"')
   expect(html).toContain('href="/practice/play"')
   expect(html).toContain('href="/analyze/hands"')
-  expect(html).toContain('href="/tools"')
+  expect(html).not.toContain('href="/tools"')
   expect(html).toMatch(/href="\/practice\/play"[^>]*aria-current="page"/)
   expect(html).not.toMatch(/href="\/analyze\/hands"[^>]*aria-current="page"/)
   expect(html).toContain('data-tst="variant-switcher-nlholdem"')
