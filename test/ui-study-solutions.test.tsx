@@ -11,7 +11,6 @@ import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter, router } from '../app/router.ts'
 import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
 import {
-  DEFAULT_OFFLINE_SPOT,
   actionColorMap,
   buildActionRailNodes,
   buildMatrixGradient,
@@ -23,6 +22,7 @@ import {
   normalizeSpotSolution,
   parseStudySearchParams,
 } from '../app/actions/study/public/study-types.ts'
+import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 
 describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
   test('SSR renders /solutions, /solutions/plo and /play cleanly while removed sections return 404', async () => {

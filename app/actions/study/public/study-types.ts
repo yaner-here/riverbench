@@ -6,7 +6,6 @@ import type { LivePreflopEvidence } from '../../../data/public/live-preflop.ts'
 import type { GtoSampleEvidence, GtoSpotPayload, GtoSpotQuery } from '../../../data/storage/interfaces.ts'
 import type { FullTreeEvidence } from './study-full-tree.ts'
 import { routes } from '../../../routes.ts'
-import { DEFAULT_SOLVED_NLH_SPOT } from './default-solved-spot.ts'
 
 export type StudyMatrixView = 'strategy' | 'ranges'
 export type StudyTab = StudyMatrixView | 'custom' | 'plo'
@@ -1623,6 +1622,43 @@ export function buildTableSeatsState(params: {
   })
 }
 
+export function streetStatusFromProgression(boardCount: number, hand: HandProgressionState): CurrentStreetStatus {
+  const street = hand.street
+  if (street === 'preflop') {
+    const pf = hand.preflop
+    const analysis: StreetActionAnalysis = {
+      tokens: pf.tokens,
+      normalized: pf.normalized,
+      closed: pf.closed,
+      reason: pf.closeReason,
+      hasAggression: pf.raisesCount > 0,
+    }
+    return {
+      street, boardCount, analysis,
+      actionsStr: pf.normalized, closed: pf.closed, reason: pf.closeReason,
+      needsNextStreetCard: pf.readyForFlop,
+      nextStreet: pf.readyForFlop ? 'flop' : null,
+      isHandComplete: pf.closed && pf.closeReason === 'fold',
+    }
+  }
+  const sim = hand[street]
+  const analysis: StreetActionAnalysis = {
+    tokens: sim.tokens,
+    normalized: sim.normalized,
+    closed: sim.closed,
+    reason: sim.reason,
+    hasAggression: sim.hasAggression,
+  }
+  const endsStreet = sim.closed && (sim.reason === 'check_check' || sim.reason === 'call')
+  const nextStreet = !endsStreet ? null : street === 'flop' ? 'turn' : street === 'turn' ? 'river' : null
+  return {
+    street, boardCount, analysis, nextStreet,
+    actionsStr: sim.normalized, closed: sim.closed, reason: sim.reason,
+    needsNextStreetCard: nextStreet !== null,
+    isHandComplete: sim.closed && (street === 'river' || sim.reason === 'fold'),
+  }
+}
+
 export function getCurrentStreetStatus(params: {
   board: string
   preflopActions?: string
@@ -1633,148 +1669,8 @@ export function getCurrentStreetStatus(params: {
   depth?: string | number
   gametype?: string
 }): CurrentStreetStatus {
-  const boardCount = parseBoardCards(params.board).length
-  const playersCount =
-    params.playersCount ?? (params.gametype ? inferPlayersCountFromGametype(params.gametype) : 6)
-  const depthVal = Number(params.depth) || 100
-  const pf = analyzePreflopActions(params.preflopActions ?? '', playersCount, depthVal, params.gametype)
-
-  if (boardCount < 3) {
-    const pfAsStreet: StreetActionAnalysis = {
-      tokens: pf.tokens,
-      normalized: pf.normalized,
-      closed: pf.closed,
-      reason: pf.closeReason,
-      hasAggression: pf.raisesCount > 0,
-    }
-    return {
-      street: 'preflop',
-      boardCount,
-      actionsStr: pf.normalized,
-      analysis: pfAsStreet,
-      closed: pf.closed,
-      reason: pf.closeReason,
-      needsNextStreetCard: pf.readyForFlop,
-      nextStreet: pf.readyForFlop ? 'flop' : null,
-      isHandComplete: pf.closed && pf.closeReason === 'fold',
-    }
-  }
-
-  const flopSeats =
-    pf.readyForFlop && pf.activePositions.length >= 2 ? orderPostflopPositions(pf.activePositions) : ['OOP', 'IP']
-  const flopStacks = pf.readyForFlop ? pf.remainingBySeat : undefined
-  const flopSim = simulatePostflopStreet(params.flopActions ?? '', flopSeats, pf.potBb, flopStacks)
-  const flopAnalysis: StreetActionAnalysis = {
-    tokens: flopSim.tokens,
-    normalized: flopSim.normalized,
-    closed: flopSim.closed,
-    reason: flopSim.reason,
-    hasAggression: flopSim.hasAggression,
-  }
-
-  if (boardCount === 3) {
-    const closed = flopAnalysis.closed
-    const reason = flopAnalysis.reason
-    const needsNextStreetCard = closed && (reason === 'check_check' || reason === 'call')
-    return {
-      street: 'flop',
-      boardCount,
-      actionsStr: flopAnalysis.normalized,
-      analysis: flopAnalysis,
-      closed,
-      reason,
-      needsNextStreetCard,
-      nextStreet: needsNextStreetCard ? 'turn' : null,
-      isHandComplete: closed && reason === 'fold',
-    }
-  }
-
-  if (flopAnalysis.reason === 'fold') {
-    return {
-      street: 'flop',
-      boardCount,
-      actionsStr: flopAnalysis.normalized,
-      analysis: flopAnalysis,
-      closed: true,
-      reason: 'fold',
-      needsNextStreetCard: false,
-      nextStreet: null,
-      isHandComplete: true,
-    }
-  }
-
-  const turnSim = simulatePostflopStreet(
-    params.turnActions ?? '',
-    flopSim.activePositions,
-    flopSim.potBb,
-    pf.readyForFlop ? flopSim.remainingBySeat : undefined,
-  )
-  const turnAnalysis: StreetActionAnalysis = {
-    tokens: turnSim.tokens,
-    normalized: turnSim.normalized,
-    closed: turnSim.closed,
-    reason: turnSim.reason,
-    hasAggression: turnSim.hasAggression,
-  }
-
-  if (boardCount === 4) {
-    const closed = turnAnalysis.closed
-    const reason = turnAnalysis.reason
-    const needsNextStreetCard = closed && (reason === 'check_check' || reason === 'call')
-    return {
-      street: 'turn',
-      boardCount,
-      actionsStr: turnAnalysis.normalized,
-      analysis: turnAnalysis,
-      closed,
-      reason,
-      needsNextStreetCard,
-      nextStreet: needsNextStreetCard ? 'river' : null,
-      isHandComplete: closed && reason === 'fold',
-    }
-  }
-
-  if (turnAnalysis.reason === 'fold') {
-    return {
-      street: 'turn',
-      boardCount,
-      actionsStr: turnAnalysis.normalized,
-      analysis: turnAnalysis,
-      closed: true,
-      reason: 'fold',
-      needsNextStreetCard: false,
-      nextStreet: null,
-      isHandComplete: true,
-    }
-  }
-
-  const riverSim = simulatePostflopStreet(
-    params.riverActions ?? '',
-    turnSim.activePositions,
-    turnSim.potBb,
-    pf.readyForFlop ? turnSim.remainingBySeat : undefined,
-  )
-  const riverAnalysis: StreetActionAnalysis = {
-    tokens: riverSim.tokens,
-    normalized: riverSim.normalized,
-    closed: riverSim.closed,
-    reason: riverSim.reason,
-    hasAggression: riverSim.hasAggression,
-  }
-
-  const closed = riverAnalysis.closed
-  const reason = riverAnalysis.reason
-  return {
-    street: 'river',
-    boardCount,
-    actionsStr: riverAnalysis.normalized,
-    analysis: riverAnalysis,
-    closed,
-    reason,
-    needsNextStreetCard: false,
-    nextStreet: null,
-    isHandComplete: closed,
-  }
+  const hand = simulateHandProgression({ ...params, gametype: params.gametype ?? '', depth: params.depth ?? 100 })
+  return streetStatusFromProgression(parseBoardCards(params.board).length, hand)
 }
 
 export function getDefaultPreflopLineForMode(gametype: string): string {
@@ -2468,5 +2364,3 @@ export function filterGameModes(
     return true
   })
 }
-
-export const DEFAULT_OFFLINE_SPOT: SpotSolutionModel = DEFAULT_SOLVED_NLH_SPOT

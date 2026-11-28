@@ -1,4 +1,5 @@
 import type { RailStep, RailStepOption, SpotAction } from './study-types.ts'
+import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from './default-solved-spot.ts'
 /**
  * Remix 3 client entry for RiverBench Study Solution Browser, Custom AI CFR,
  * Aggregated Flop Reports, and PLO.
@@ -29,7 +30,6 @@ import {
 import { PloStudyView } from './study-subpages.tsx'
 import { PokerTable } from '../../../ui/public/poker-table.tsx'
 import {
-  DEFAULT_OFFLINE_SPOT,
   SUITS,
   actionColorMap,
   analyzePreflopActions,
@@ -60,6 +60,7 @@ import {
   pickRandomFlopBoard,
   pickRandomNextBoardCard,
   simulateHandProgression,
+  streetStatusFromProgression,
   type ComboItem,
   type CustomSolveDraft,
   type FlopReportItem,
@@ -662,30 +663,6 @@ export const StudyPage = clientEntry(
       const { cache: cachePolicy } = solverSettings[street]
       const fullTree = fullTreeAlgorithm(solverSettings[street].algorithm)
       const preflopAlgorithm = solverSettings.preflop.algorithm
-      if (boardCards.length === 0) {
-        preflopActions = analyzePreflopActions(preflopActions, activePlayers, depthNum, gametype).normalized
-        flopActions = ''
-        turnActions = ''
-        riverActions = ''
-      } else {
-        const normProg = simulateHandProgression({
-          gametype,
-          depth: depthNum,
-          playersCount: activePlayers,
-          preflopActions,
-          flopActions,
-          turnActions,
-          riverActions,
-          board,
-        })
-        flopActions = normProg.flop.normalized
-        turnActions = boardCards.length >= 4 && normProg.flop.reason !== 'fold' ? normProg.turn.normalized : ''
-        riverActions =
-          boardCards.length >= 5 && normProg.flop.reason !== 'fold' && normProg.turn.reason !== 'fold'
-            ? normProg.river.normalized
-            : ''
-      }
-
       const handProg = simulateHandProgression({
         gametype,
         depth: depthNum,
@@ -697,19 +674,23 @@ export const StudyPage = clientEntry(
         board,
       })
 
+      if (boardCards.length === 0) {
+        preflopActions = handProg.preflop.normalized
+        flopActions = ''
+        turnActions = ''
+        riverActions = ''
+      } else {
+        flopActions = handProg.flop.normalized
+        turnActions = boardCards.length >= 4 && handProg.flop.reason !== 'fold' ? handProg.turn.normalized : ''
+        riverActions = boardCards.length >= 5 && handProg.flop.reason !== 'fold' && handProg.turn.reason !== 'fold'
+          ? handProg.river.normalized
+          : ''
+      }
+
       const multiwayPostflop = boardCards.length >= 3 && handProg.isMultiwayPreflop
       const callOrFoldOnly = handProg.preflop.readyForFlop && handProg.street !== 'preflop' &&
         handProg.facingBetBb > 0 && !handProg[handProg.street].canRaise
-      const streetStatus = getCurrentStreetStatus({
-        board,
-        preflopActions,
-        flopActions,
-        turnActions,
-        riverActions,
-        playersCount: activePlayers,
-        depth,
-        gametype,
-      })
+      const streetStatus = streetStatusFromProgression(boardCards.length, handProg)
 
       if (streetStatus.needsNextStreetCard) {
         const key = waitingNodeKey()
