@@ -296,7 +296,7 @@ export interface AnalysisBatchRecord {
   gradedCount: number
   avgGtoScore: number
   netWonBb: number
-  allInEvBb: number
+  allInEvBb: number | null
   status: 'processing' | 'completed' | 'failed'
   createdAt: number
 }

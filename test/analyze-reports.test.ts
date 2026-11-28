@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import type {
-  GtoReportMetricRow, GtoSpotPayload, HandHistoryRecord, HandResultsSummary, HandStatsSummary,
+  AnalysisBatchRecord, GtoReportMetricRow, GtoSpotPayload, HandHistoryRecord, HandResultsSummary, HandStatsSummary,
 } from '../app/data/storage/interfaces.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
@@ -90,9 +90,12 @@ test('counts a limp-reraise opportunity and excludes BB from limp opportunities'
 })
 
 test('does not expose a fabricated heads-up EV for a multiway preflop all-in, including legacy rows', async () => {
-  const hand = await upload(MULTIWAY_ALL_IN_HAND)
+  const { batch, hands: [hand] } = await request<{ batch: AnalysisBatchRecord; hands: [HandHistoryRecord] }>(
+    routes.workbenchApi.hhUpload.href(), { text: MULTIWAY_ALL_IN_HAND, filename: 'multiway.txt' },
+  )
   expect(hand.winLossBb).toBe(20)
   expect(hand.allInEvBb).toBeNull()
+  expect(batch).toMatchObject({ netWonBb: 20, allInEvBb: null })
 
   const report = (batchId: string) => request<HandResultsSummary>(routes.workbenchApi.hhHandsResults.href(), { batchId })
   const current = await report(hand.batchId)
@@ -112,6 +115,14 @@ test('does not expose a fabricated heads-up EV for a multiway preflop all-in, in
   const legacy = await report(legacyBatch.id)
   expect(legacy.recentHands[0]!.allInEvBb).toBeNull()
   expect(legacy.allInEvBb).toBeNull()
+
+  const known = await upload(CASH_HAND)
+  const { results } = await request<{ results: AnalysisBatchRecord[] }>(
+    routes.workbenchApi.hhBatchesList.href(), undefined, 'GET',
+  )
+  expect(results.find((row) => row.id === batch.id)?.allInEvBb).toBeNull()
+  expect(results.find((row) => row.id === legacyBatch.id)?.allInEvBb).toBeNull()
+  expect(results.find((row) => row.id === known.batchId)?.allInEvBb).toBe(known.allInEvBb)
 
   const sidePot = await upload(MULTIWAY_ALL_IN_HAND
     .replace('#876543225', '#876543226')

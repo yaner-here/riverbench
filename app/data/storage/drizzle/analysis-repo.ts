@@ -834,7 +834,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
   }
 
   listBatches(userId: string, opts?: { limit?: number; offset?: number }): AnalysisBatchRecord[] {
-    return this.db
+    const batches = this.db
       .select()
       .from(analysisBatches)
       .where(eq(analysisBatches.userId, userId))
@@ -843,6 +843,21 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       .offset(opts?.offset ?? 0)
       .all()
       .map(mapBatch)
+    const numericIds = batches.filter((batch) => batch.allInEvBb !== null).map((batch) => batch.id)
+    if (!numericIds.length) return batches
+
+    // Older replays can lack the availability flag used by the SQL migration.
+    const h = handHistories
+    const legacyHands = this.db
+      .select({ batchId: h.batchId, allInEvBb: h.allInEvBb, replayJson: h.replayJson, hero: h.heroNickname, raw: h.rawText })
+      .from(h)
+      .where(and(eq(h.userId, userId), inArray(h.batchId, numericIds),
+        sql`${h.replayJson} like '%"allIn"%' and ${h.replayJson} not like '%"allInEvUnavailable"%'`))
+      .all()
+    const unknownIds = new Set(legacyHands
+      .filter((hand) => readStoredAllInEv(hand.allInEvBb, hand.replayJson, hand.hero, hand.raw) === null)
+      .map((hand) => hand.batchId))
+    return batches.map((batch) => unknownIds.has(batch.id) ? { ...batch, allInEvBb: null } : batch)
   }
 
   deleteBatch(userId: string, batchId: string): boolean {
@@ -904,7 +919,9 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
         ? Number((solvedHands.reduce((sum, hand) => sum + hand.gtoScore, 0) / gradedCount).toFixed(1))
         : 0
       const netWonBb = Number(uniqueHands.reduce((sum, hand) => sum + hand.winLossBb, 0).toFixed(2))
-      const allInEvBb = Number(uniqueHands.reduce((sum, hand) => sum + (hand.allInEvBb ?? hand.winLossBb), 0).toFixed(2))
+      const allInEvBb = roundKnownEv(uniqueHands.reduce<number | null>(
+        (sum, hand) => addKnownEv(sum, hand.allInEvBb), 0,
+      ))
       const batch = this.createBatch(userId, {
         source, filename, handCount: uniqueHands.length, gradedCount, avgGtoScore, netWonBb, allInEvBb,
         status: 'completed',
