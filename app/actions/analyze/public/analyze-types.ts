@@ -680,25 +680,24 @@ function encodeRecordedStreetActions(
   const bbMatch = hand.stakes.match(/\/([\d.]+)/)
   const bb = bbMatch && Number(bbMatch[1]) > 0 ? Number(bbMatch[1]) : 1
   const replay = parseHandReplay(hand)
-  const vol = replay.steps.filter(
-    (s) => s.street === street && ['fold', 'check', 'call', 'bet', 'raise'].includes(s.type),
-  )
-  if (vol.length > 0) {
-    return vol
-      .map((s) => {
-        if (s.type === 'fold') return 'F'
-        if (s.type === 'check') return 'X'
-        if (s.type === 'call') return 'C'
-        if (s.allIn) return 'RAI'
-        const raw = s.type === 'raise' ? (s.to ?? s.amount) : s.amount
-        const prefix = s.type === 'bet' ? 'B' : 'R'
-        if (raw != null && Number.isFinite(Number(raw)) && Number(raw) > 0) {
-          return `${prefix}${formatBbCode(Number(raw) / bb)}`
-        }
-        return prefix
-      })
-      .join('-')
-  }
+  const actions = replay.steps.flatMap((s, index) => {
+    if (s.street !== street || !['fold', 'check', 'call', 'bet', 'raise'].includes(s.type)) return []
+    if (s.type === 'fold') return 'F'
+    if (s.type === 'check') return 'X'
+    if (s.type === 'call') return 'C'
+    if (s.allIn) return 'RAI'
+    const raw = s.type === 'raise' ? (s.to ?? s.amount) : s.amount
+    if (raw != null && Number.isFinite(Number(raw)) && Number(raw) > 0) {
+      const amountBb = Number(raw) / bb
+      const potBeforeBb = replay.steps[index - 1]?.potEstimateBb ?? 0
+      if (s.type === 'bet' && street !== 'preflop' && potBeforeBb > 0) {
+        return `B${Number(((100 * amountBb) / potBeforeBb).toFixed(4))}`
+      }
+      return `R${formatBbCode(amountBb)}`
+    }
+    return s.type === 'bet' ? 'B' : 'R'
+  })
+  if (actions.length) return actions.join('-')
   try {
     const groups = JSON.parse(hand.actionsJson) as ParsedStreetActionGroup[]
     const grp = Array.isArray(groups) ? groups.find((g) => g.street === street) : undefined
@@ -709,7 +708,8 @@ function encodeRecordedStreetActions(
           if (a.type === 'check') return 'X'
           if (a.type === 'call') return 'C'
           const prefix = a.type === 'bet' ? 'B' : 'R'
-          return a.amountBb != null ? `${prefix}${formatBbCode(a.amountBb)}` : prefix
+          // Legacy action groups have no pre-action pot. R encodes an absolute BB target.
+          return a.amountBb != null ? `R${formatBbCode(a.amountBb)}` : prefix
         })
         .join('-')
     }

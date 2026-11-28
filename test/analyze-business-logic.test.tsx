@@ -1051,8 +1051,11 @@ Board [Ac 5d 2s 8c 3h]`
     const studyUrl = buildStudyDeepLink(row)
     // Hand #9101004: UTG raises to 2.5, HJ F, CO F, BTN 3-bets to 8, SB F, BB F, UTG 4-bets to 22, BTN C
     expect(studyUrl).toContain('preflop_actions=R2.5-F-F-R8-F-F-R22-C')
-    expect(studyUrl).toContain('flop_actions=B14-F')
+    expect(studyUrl).toContain('flop_actions=B30.7692-F')
     expect(studyUrl).toContain('board=Qs9c4d')
+
+    const riverDraft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
+    expect(buildStudyDeepLink({ ...row, ...riverDraft })).toContain('river_actions=B50-C')
   })
 
   test('grades the recorded PLO4 and PLO5 river combo with browser DCFR', async () => {
