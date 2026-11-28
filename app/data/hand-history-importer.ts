@@ -21,12 +21,9 @@ export interface HandGradingProvenance {
 const RAW_BLOCK_HEADER = /^(?:PokerStars|Poker Hand|GGPoker\s+Poker Hand|WPT Global|Game Hand|RiverBench)\b/i
 
 interface BlockMeta {
-  startLine: number
-  endLine: number
   site: string
   format: string
   rawText: string
-  normalizedText: string
 }
 
 function detectFormatFromBlock(blockText: string, site: string): string {
@@ -67,12 +64,13 @@ function normalizeHeaderLine(line: string): { normalized: string; site: string }
  */
 function normalizeBlocksPreservingLines(rawText: string): {
   normalizedText: string
-  blocks: BlockMeta[]
+  blocksByStart: Map<number, BlockMeta>
   primarySite: string
 } {
+  const blocksByStart = new Map<number, BlockMeta>()
   const clean = rawText.replace(/^\uFEFF/, '')
   if (!clean.trim()) {
-    return { normalizedText: '', blocks: [], primarySite: 'PokerStars' }
+    return { normalizedText: '', blocksByStart, primarySite: 'PokerStars' }
   }
   const lines = clean.split(/\r\n?|\n/)
   const starts: number[] = []
@@ -88,46 +86,25 @@ function normalizeBlocksPreservingLines(rawText: string): {
         : /^RiverBench/im.test(clean)
           ? 'RiverBench'
           : 'PokerStars'
-    return {
-      normalizedText: clean,
-      blocks: [
-        {
-          startLine: 1,
-          endLine: lines.length,
-          site: detectedSite,
-          format: detectFormatFromBlock(clean, detectedSite),
-          rawText: clean.trim(),
-          normalizedText: clean.trim(),
-        },
-      ],
-      primarySite: detectedSite,
-    }
+    return { normalizedText: clean, blocksByStart, primarySite: detectedSite }
   }
 
   const outLines = [...lines]
-  const blocks: BlockMeta[] = []
+  let primarySite = 'PokerStars'
   for (let idx = 0; idx < starts.length; idx++) {
     const s = starts[idx]!
     const e = idx + 1 < starts.length ? starts[idx + 1]! - 1 : lines.length - 1
     const rawBlock = lines.slice(s, e + 1).join('\n').trim()
     const { normalized, site } = normalizeHeaderLine(lines[s]!)
     outLines[s] = normalized
-    const format = detectFormatFromBlock(rawBlock, site)
-    const normalizedBlock = outLines.slice(s, e + 1).join('\n').trim()
-    blocks.push({
-      startLine: s + 1,
-      endLine: e + 1,
-      site,
-      format,
-      rawText: rawBlock,
-      normalizedText: normalizedBlock,
-    })
+    if (idx === 0) primarySite = site
+    blocksByStart.set(s + 1, { site, format: detectFormatFromBlock(rawBlock, site), rawText: rawBlock })
   }
 
   return {
     normalizedText: outLines.join('\n'),
-    blocks,
-    primarySite: blocks[0]?.site ?? 'PokerStars',
+    blocksByStart,
+    primarySite,
   }
 }
 
@@ -671,13 +648,12 @@ export function importMultiFormatHands(
     allInEvBb: number | null
   }
 } {
-  const { normalizedText, blocks, primarySite } = normalizeBlocksPreservingLines(rawText)
+  const { normalizedText, blocksByStart, primarySite } = normalizeBlocksPreservingLines(rawText)
   const explicitSource =
     opts?.sourceOverride && opts.sourceOverride !== 'auto' ? opts.sourceOverride : undefined
-  const blocksByStart = new Map(blocks.map((block) => [block.startLine, block]))
-  const admittedStartLines: number[] = []
+  const admittedBlocks: Array<BlockMeta | undefined> = []
   const parsed = parseHistory(normalizedText, (_id: string, startLine: number) => {
-    admittedStartLines.push(startLine)
+    admittedBlocks.push(blocksByStart.get(startLine))
   }, (id, startLine) => {
     const site = explicitSource ?? blocksByStart.get(startLine)?.site ?? primarySite
     return `${site}::${id}`
@@ -701,16 +677,7 @@ export function importMultiFormatHands(
     const hole = (h.hole ?? []) as string[]
     const board = (h.board ?? []) as string[]
     const heroName = h.hero || 'Hero'
-    const startLine = admittedStartLines[idx]
-    const matchedByLine =
-      startLine !== undefined
-        ? blocks.find((b) => startLine >= b.startLine && startLine <= b.endLine)
-        : undefined
-    const idEscaped = String(h.id ?? '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    const matchedById = idEscaped
-      ? blocks.find((b) => new RegExp(`#${idEscaped}(?:[:\\s]|$)`, 'i').test(b.rawText.split('\n', 1)[0] ?? ''))
-      : undefined
-    const blockMeta = matchedByLine ?? matchedById ?? blocks[idx]
+    const blockMeta = admittedBlocks[idx]
     const rawBlock = blockMeta?.rawText ?? rawText.slice(0, 4000)
     const handSite = explicitSource ?? blockMeta?.site ?? primarySite
     const handFormat = blockMeta?.format ?? detectFormatFromBlock(rawBlock, handSite)
