@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
-import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import { gradeRangeBuilderGrid, solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import { grid } from '../app/data/public/poker.js'
 import { runRangeBuilderGrade } from '../app/data/public/solver-client.ts'
 import {
   createRangeHistory,
@@ -54,4 +55,11 @@ test('painting a third action keeps a normalized range cell', () => {
   cellState = paintRangeCell(cellState, 'AKs', 'R7.5', 'Raise', 50)
   const sum = Object.values(cellState.AKs ?? {}).reduce((a, b) => a + b, 0)
   expect(sum).toBeCloseTo(1, 3)
+})
+
+test('the grading denominator excludes untouched cells from the 169-hand grid', () => {
+  const active = new Set(grid.slice(0, 20))
+  const solution = Object.fromEntries(grid.map((hand) => [hand, { probs: { F: 0, R12: Number(active.has(hand)) } }]))
+  const allWrong = Object.fromEntries([...active].map((hand) => [hand, { F: 1 }]))
+  expect(gradeRangeBuilderGrid(allWrong, solution, 'medium')).toMatchObject({ gradedCells: 20, accuracyPct: 0 })
 })
