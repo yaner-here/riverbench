@@ -16,3 +16,20 @@ test('both card sizes in the workbench use the shared suit palette', async () =>
     }
   }
 })
+
+test('workbench styles preserve theme layering and blank card rules', async () => {
+  const workbenchCss = await readStyle('workbench')
+  expect(workbenchCss).not.toContain('layer(theme)')
+  expect(workbenchCss.indexOf('./tailwind.css')).toBeLessThan(workbenchCss.indexOf('./tokens.css'))
+
+  const tokensCss = await readStyle('tokens')
+  expect(tokensCss).toContain(":root[data-theme='light']")
+  expect(tokensCss).toContain('--palette-paper-elevation5:')
+  expect(tokensCss).toContain('--palette-paper-elevation9:')
+  expect(tokensCss).toContain('@layer base')
+  expect(tokensCss).toContain('button:disabled')
+
+  const shellCss = await readStyle('shell')
+  expect(shellCss).toContain("[data-card-theme='blank']")
+  expect(shellCss).toContain("[data-deck-theme='blank']")
+})
