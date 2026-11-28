@@ -1,5 +1,3 @@
-import { eq } from 'drizzle-orm'
-
 import type { IStorageContext } from '../interfaces.ts'
 import { DrizzleHandAnalysisRepository } from './analysis-repo.ts'
 import { openGtoLibrarySqlite, openWorkbenchSqlite, type WorkbenchDb } from './connection.ts'
@@ -96,8 +94,7 @@ const PUBLIC_WORKBENCH_DRILLS = [
 
 function seedDefaultEntities(db: WorkbenchDb) {
   const now = Date.now()
-  const existingUsers = db.select().from(users).all()
-  if (existingUsers.length === 0) {
+  if (!db.select({ id: users.id }).from(users).limit(1).get()) {
     const demoPass = Bun.password.hashSync('player123')
     const demoId = 'user-demo-player'
     db.insert(users)
@@ -121,30 +118,24 @@ function seedDefaultEntities(db: WorkbenchDb) {
     settingsRepo.upsertSettings(demoId, defaultUserSettings(demoId))
   }
 
-  for (let i = 0; i < PUBLIC_WORKBENCH_DRILLS.length; i++) {
-    const d = PUBLIC_WORKBENCH_DRILLS[i]
-    const row = db.select().from(practiceDrills).where(eq(practiceDrills.id, d.id)).get()
-    if (!row) {
-      db.insert(practiceDrills)
-        .values({
-          id: d.id,
-          userId: null,
-          isPublic: 1,
-          name: d.name,
-          format: d.format,
-          tagsJson: JSON.stringify(d.tags),
-          starred: 0,
-          sortOrder: i,
-          configJson: JSON.stringify(d.config),
-          handsPlayed: 0,
-          avgGtoScore: 0,
-          createdAt: now,
-          updatedAt: now,
-        })
-        .onConflictDoNothing()
-        .run()
-    }
-  }
+  db.insert(practiceDrills)
+    .values(PUBLIC_WORKBENCH_DRILLS.map((drill, sortOrder) => ({
+      id: drill.id,
+      userId: null,
+      isPublic: 1,
+      name: drill.name,
+      format: drill.format,
+      tagsJson: JSON.stringify(drill.tags),
+      starred: 0,
+      sortOrder,
+      configJson: JSON.stringify(drill.config),
+      handsPlayed: 0,
+      avgGtoScore: 0,
+      createdAt: now,
+      updatedAt: now,
+    })))
+    .onConflictDoNothing()
+    .run()
 }
 
 export function createDrizzleStorageContext(options: CreateDrizzleStorageOptions): IStorageContext {
