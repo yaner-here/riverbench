@@ -28,6 +28,7 @@ function setupBrowser() {
     if (!url.pathname.includes('/solutions/spot-solution')) return fetchReal(input, options)
     const query = Object.fromEntries(url.searchParams)
     window.trainerRequests.push(query)
+    if (new URLSearchParams(location.search).has('test_cfr')) return Response.json({ found: false })
     const board = query.board ?? ''
     const actions = [
       { code: 'X', kind: 'check', label: 'Check', totalFreq: 1, combosCount: 1 },
@@ -140,7 +141,6 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
 
   const exists = (selector) => 'document.querySelector(' + JSON.stringify(selector) + ') !== null'
   const click = (selector) => evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()')
-  const key = (keyName) => evaluate('window.dispatchEvent(new KeyboardEvent("keydown", { key: ' + JSON.stringify(keyName) + ', bubbles: true }))')
   const ready = (index = 0) => evaluateUntil(exists(table(index) + ' ' + action), 'actions on table ' + index)
 
   test('a turn practice link and repeating it retain the study node', async () => {
@@ -159,5 +159,18 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     const href = await evaluate('document.querySelector("[data-tst=btn-study-this-spot]").href')
     expect(Object.fromEntries(new URL(href).searchParams)).toMatchObject(spot)
   }, 15_000)
+
+  test('SB facing a BTN open sees fold, call and raise on a preflop library miss', async () => {
+    await open({
+      test_cfr: '1', fh_start_spot: 'preflop', preflop_actions: 'F-F-F-R2.5',
+      history_spot: '4', heroPos: 'SB', villainPos: 'BTN',
+    })
+    await evaluateUntil(exists('[data-tst="trainer-action-C"]'), 'preflop call action')
+    const actions = await evaluate('Array.from(document.querySelectorAll("[data-tst^=trainer-action-]"), e => e.querySelector("span").textContent)')
+    expect(actions).toContain('Fold')
+    expect(actions).toContain('Call')
+    expect(actions.some((label) => label.startsWith('Raise'))).toBe(true)
+    expect(actions).not.toContain('Check')
+  }, 20_000)
 })
 
