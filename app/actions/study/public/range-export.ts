@@ -1,8 +1,7 @@
-type ComboWeight = { combo: string; reach: number };
+type ComboWeight = { combo: string; weight: number };
 type Poker = { cards: (text: string) => number[]; cardText: (card: number) => string };
 
-/** The Study node already carries reach mass (including compatibility and previous
- * actions). Export it as-is, without renormalizing or treating it as strategy. */
+/** Preserve the stored weight of each concrete combination when exporting a range. */
 export function classicRangeExport(
   hands: readonly ComboWeight[], board: string, {cards, cardText}: Poker,
 ): { text: string; count: number } {
@@ -10,7 +9,7 @@ export function classicRangeExport(
   let blocked: Set<number>;
   try { blocked = new Set(cards(board)); } catch { return empty; }
   const rows=new Map<number,string>(), seen=new Set<number>();
-  for(const {combo,reach} of hands){
+  for(const {combo,weight:reach} of hands){
     if(!Number.isFinite(reach)||reach<=0||reach>1)continue;
     let hole: number[];
     try { hole=cards(combo); } catch { continue; }

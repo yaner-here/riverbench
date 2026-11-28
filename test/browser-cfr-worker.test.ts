@@ -122,6 +122,51 @@ describe('Browser real-time CFR Web Worker solver', () => {
     expect(fullReach.matrix.AQo.reach).toBe(1)
   })
 
+  test('rejects empty or mutually blocked ranges and keeps the one legal AA suit combination', () => {
+    const request = { board: '8s7h6d2c3s', pot: 6, stack: 12, betSizes: [50], iterations: 4 }
+    expect(() => solveCustomSpotInBrowser({ ...request, oopRange: '8s7h', ipRange: 'KK' })).toThrow('OOP 范围')
+    expect(() => solveCustomSpotInBrowser({ ...request, oopRange: 'QQ', ipRange: 'KK:0' })).toThrow('IP 范围')
+    for (const precisionMode of ['fast', 'exact'] as const) {
+      expect(() => solveCustomSpotInBrowser({ ...request, oopRange: 'AsAh', ipRange: 'AsKd', precisionMode }))
+        .toThrow('双方范围没有可同时发出的底牌')
+      const result = solveCustomSpotInBrowser({ ...request, oopRange: 'AsAh,AdAc', ipRange: 'AsKd', precisionMode })
+      expect(result.combos.map((combo) => combo.combo)).toEqual(['AdAc'])
+      expect(result.matrix.AA.combos).toBe(1)
+    }
+    const wide = solveCustomSpotInBrowser({ ...request, oopRange: '*', ipRange: 'AsAh' })
+    expect(wide.combos.filter((combo) => combo.hand === 'AA').map((combo) => combo.combo)).toEqual(['AdAc'])
+    expect(Object.values(wide.matrix).filter((cell) => cell.combos > 0)).toHaveLength(169)
+  })
+
+  test('retains all eligible fast flop classes and preserves small positive range weights', () => {
+    const request = { board: 'Ts7h3s', pot: 6, stack: 12, betSizes: [50], iterations: 4 }
+    const wide = solveCustomSpotInBrowser({ ...request, oopRange: '*', ipRange: 'KK,QQ,AKs' })
+    expect(Object.values(wide.matrix).filter((cell) => cell.combos > 0)).toHaveLength(169)
+
+    const tiny = solveCustomSpotInBrowser({ ...request, oopRange: 'AsAh:0.0001,KK', ipRange: 'QQ' })
+    expect(tiny.matrix.AA.combos).toBeCloseTo(0.0001, 10)
+    expect(tiny.matrix.AA.reach).toBeGreaterThan(0)
+    expect(tiny.combos.find((combo) => combo.combo === 'AsAh')?.weight).toBe(0.0001)
+    expect(Object.values(tiny.matrix.AA.probs).reduce((total, probability) => total + probability, 0)).toBeCloseTo(1, 3)
+  })
+
+  test('exact browser locks follow legal native targets regardless of requested size order', () => {
+    const request = {
+      board: '8s7h6d2c3s', pot: 6, stack: 20, oopRange: 'KhKc', ipRange: 'AdAc',
+      precisionMode: 'exact' as const, iterations: 40,
+    }
+    for (const betSizes of [[100, 40], [40, 100]]) {
+      const result = solveCustomSpotInBrowser({ ...request, betSizes, locks: [{ hand: 'KK', probs: { B100: 1 } }] })
+      expect(result.matrix.KK.probs).toMatchObject({ B40: 0, B100: 1 })
+      expect(result.matrix.KK.ev).toBeCloseTo(-6, 2)
+    }
+    const legal = solveCustomSpotInBrowser({
+      ...request, betSizes: [10, 20, 30], locks: [{ hand: 'KK', probs: { B20: 1 } }],
+    })
+    expect(legal.actions.map((action) => action.code)).toEqual(['X', 'B20', 'B30'])
+    expect(legal.matrix.KK.probs.B20).toBe(1)
+  })
+
   test('enforces facing raise sizing/min-raise/allin dedup (H10), flop combo parity (H9), hand classification (M9), and Range Builder denominator (M10)', () => {
     // H10: uses raiseSizes, enforces min-raise (facing * 2), clamps to stack, deduplicates RAI
     const facing = solveCustomSpotInBrowser({

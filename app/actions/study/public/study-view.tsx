@@ -53,8 +53,10 @@ import {
   ensureClosedNonFoldStreet,
   filterGameModes,
   formatBoardCompact,
+  getBrowserNodelockRequest,
   getCurrentStreetStatus,
   getDefaultPreflopLineForMode,
+  holdemActorRole,
   inferPlayersCountFromGametype,
   matchesSampledPreflopSpot,
   normalizeBrowserSolve,
@@ -465,6 +467,7 @@ export const StudyPage = clientEntry(
         cacheKeyToSave?: string
         customActions?: BrowserSolveRequest['customActions']
       },
+      previousRequest?: BrowserSolveRequest,
     ) => {
       if (isMultiwayPreflop()) return Promise.resolve()
       const req: CustomSolveDraft = {
@@ -493,34 +496,30 @@ export const StudyPage = clientEntry(
           meta?.villainPos ?? progression.villainPos,
         )
       }
+      const request: BrowserSolveRequest = previousRequest ?? {
+        board: req.board,
+        pot: req.pot,
+        stack: req.stack,
+        actor: req.actor,
+        actorPos: meta?.actorPos,
+        villainPos: meta?.villainPos,
+        numOpponents: meta?.numOpponents,
+        displayPotBb: meta?.displayPotBb,
+        displayStackBb: meta?.displayStackBb,
+        facingBetBb: req.facingBetBb,
+        oopRange: normalizeRangeTextForCfr(ranges.oopRange),
+        ipRange: normalizeRangeTextForCfr(ranges.ipRange),
+        betSizes: req.betSizes,
+        iterations: req.iterations,
+        precisionMode: activeTab === 'custom' && supportsExactStudySolve(req.board, meta?.numOpponents)
+          ? req.precisionMode
+          : undefined,
+        locks: req.locks,
+        customActions: meta?.customActions,
+      }
       return solveStudySpot(async (onProgress, signal) => {
-        const res = await runBrowserCfrSolve(
-          {
-            board: req.board,
-            pot: req.pot,
-            stack: req.stack,
-            actor: req.actor,
-            actorPos: meta?.actorPos,
-            villainPos: meta?.villainPos,
-            numOpponents: meta?.numOpponents,
-            displayPotBb: meta?.displayPotBb,
-            displayStackBb: meta?.displayStackBb,
-            facingBetBb: req.facingBetBb,
-            oopRange: normalizeRangeTextForCfr(ranges.oopRange),
-            ipRange: normalizeRangeTextForCfr(ranges.ipRange),
-            betSizes: req.betSizes,
-            iterations: req.iterations,
-            precisionMode:
-              activeTab === 'custom' && supportsExactStudySolve(req.board, meta?.numOpponents)
-                ? req.precisionMode
-                : undefined,
-            locks: req.locks,
-            customActions: meta?.customActions,
-          },
-          onProgress,
-          { signal },
-        )
-        return normalizeBrowserSolve(res, spotMeta)
+        const res = await runBrowserCfrSolve(request, onProgress, { signal })
+        return { ...normalizeBrowserSolve(res, spotMeta), browserSolveRequest: request }
       }, meta?.reason ?? '正在浏览器 Web Worker 中异步运行实时 CFR 求解…', meta?.cacheKeyToSave)
     }
 
@@ -727,7 +726,7 @@ export const StudyPage = clientEntry(
               board: spot.board || customDraft.board,
               pot: spot.potBb || 14.5,
               stack: spot.stackBb || 30,
-              actor: spot.actorPos === 'BTN' || spot.actorPos === 'CO' || spot.actorPos === 'IP' ? 'IP' : 'OOP',
+              actor: holdemActorRole(spot.actorPos, spot.villainPos),
               facingBetBb: deriveFacingBetFromSpot(spot),
             }
           }
@@ -1618,11 +1617,13 @@ export const StudyPage = clientEntry(
     }
 
     const runHoldemLockSolve = (locks: NodelockEntry[], reason: string) => {
-      const meta = { reason, customActions: spot.actions }
+      const meta = { reason, customActions: spot.actions, actorPos: spot.actorPos, villainPos: spot.villainPos, potType: spot.potType }
+      const previousRequest = getBrowserNodelockRequest(spot, locks)
+      if (previousRequest) return runCfrForSpot(undefined, meta, previousRequest)
       if (activeTab === 'custom') return runCfrForSpot({ locks, board: spot.board }, meta)
 
       const facingBetBb = deriveFacingBetFromSpot(spot)
-      const actor = spot.actorPos === 'BTN' || spot.actorPos === 'CO' || spot.actorPos === 'IP' ? 'IP' : 'OOP'
+      const actor = holdemActorRole(spot.actorPos, spot.villainPos)
       const combos = spot.combos.filter((combo) => combo.weight > 0)
       const handsWithCombos = new Set(combos.map((combo) => combo.hand))
       // Some packed nodes only include combo details for a subset of their matrix.
@@ -1642,10 +1643,7 @@ export const StudyPage = clientEntry(
         ...(range ? { [actor === 'OOP' ? 'oopRange' : 'ipRange']: range } : {}),
       }, {
         ...meta,
-        actorPos: spot.actorPos,
-        villainPos: spot.villainPos,
         displayPotBb: spot.potBb,
-        potType: spot.potType,
       })
     }
 
@@ -1691,19 +1689,16 @@ export const StudyPage = clientEntry(
 
     const openRangeExport = () => {
       if (spot.preflopActionPreview || (isMultiwayPreflop() && !spot.sampleEvidence)) return
-      const handsPayload = spot.combos.map((c) => ({
-        combo: c.combo,
-        reach: (spot.matrix[c.hand]?.reach ?? c.weight) || 0,
-      }))
       const spacedBoard = parseBoardCards(spot.board)
         .map((c) => c.code)
         .join(' ')
-      const out = classicRangeExport(handsPayload, spacedBoard, {
+      const out = classicRangeExport(spot.combos, spacedBoard, {
         cards: (t: string) => cards(t).filter((x): x is number => typeof x === 'number'),
         cardText: (c: number) => String(cardText(c) ?? ''),
       })
-      exportText = out.text || Object.values(spot.matrix).filter((m) => m.reach > 0.1).map((m) => `${m.hand}:${m.reach.toFixed(2)}`).join(', ')
-      exportCount = out.count || Object.values(spot.matrix).filter((m) => m.reach > 0.1).length
+      const classWeights = Object.values(spot.matrix).filter((cell) => cell.reach > 0)
+      exportText = out.text || classWeights.map((cell) => `${cell.hand}:${Number(cell.reach.toPrecision(12))}`).join(', ')
+      exportCount = out.count || classWeights.length
       copyToast = ''
       exportOpen = true
       exportDialog?.showModal()
@@ -2094,7 +2089,8 @@ export const StudyPage = clientEntry(
       const multiwayPreflop = boardCardsList.length === 0 && preflopAnalysis.activePositions.length >= 3
       const sampleEvidence = multiwayPreflop ? spot.sampleEvidence : undefined
       const actionPreview = Boolean(spot.preflopActionPreview)
-      const showStrategyDetails = !actionPreview && (!multiwayPreflop || Boolean(sampleEvidence))
+      const showStrategyDetails = !actionPreview && (!multiwayPreflop || Boolean(sampleEvidence)) &&
+        (boardCardsList.length > 0 || !preflopAnalysis.closed)
       const matrixDisplay = isRangeView ? 'ranges' : sampleEvidence && matrixMetric === 'eqr' ? 'strategy' : matrixMetric
       const flopAnalysis = handProg.flop
       const turnAnalysis = handProg.turn
@@ -2109,6 +2105,7 @@ export const StudyPage = clientEntry(
         depth,
         gametype,
       })
+      const showDecisionDetails = showStrategyDetails && !currentStreetStatus.closed
       const quickNextCards =
         currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet !== 'flop'
           ? ['Ah', 'Kd', 'Qc', 'Js', '8h', '5d', '2c', '9s']
@@ -2310,7 +2307,7 @@ export const StudyPage = clientEntry(
                     ★ 收藏场景 ({savedSpots.length})
                   </button>
 
-                  {showStrategyDetails ? (
+                  {showDecisionDetails ? (
                     <button type="button" data-tst="study-export-range" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', openRangeExport)}>
                       复制/导出范围
                     </button>
@@ -2356,7 +2353,7 @@ export const StudyPage = clientEntry(
                   </div> : null}
                 </div>
 
-                {showStrategyDetails && !multiwayPreflop ? (
+                {showDecisionDetails && !multiwayPreflop ? (
                   <div class="flex flex-wrap items-center gap-2">
                     <a href={practiceHref} data-tst="shrtbtn_practice_spot" class="rw-btn rw-btn-md rw-btn-primary">
                       练习这个场景
@@ -2781,7 +2778,7 @@ export const StudyPage = clientEntry(
                         spot.actions.map((a) => {
                           const clr = colorByCode[a.code] ?? 'var(--clr-R1)'
                           const activeHighlight = highlightedAction === a
-                          const frequency = selectedHand === null ? a.totalFreq : chosenCell?.probs[a.code] ?? 0
+                          const frequency = selectedHand === null ? a.totalFreq : handInRange ? chosenCell?.probs[a.code] ?? 0 : undefined
                           return (
                             <button
                               key={a.code}
@@ -2799,7 +2796,7 @@ export const StudyPage = clientEntry(
                             >
                               <span class="h-2.5 w-2.5 rounded-xs" style={{ background: clr }} />
                               <span class="text-text-primary">{a.label}</span>
-                              {spot.heroRangeCount > 0 ? (
+                              {spot.heroRangeCount > 0 && frequency !== undefined ? (
                                 <span data-tst={`matrix-action-frequency-${a.code}`} style={{ color: clr }}>
                                   {(frequency * 100).toFixed(1)}%
                                 </span>
@@ -2811,36 +2808,40 @@ export const StudyPage = clientEntry(
                     </div>
                   </div>
 
-                  {showStrategyDetails ? <div class="rw-study-matrix-body">
+                  <div class="rw-study-matrix-body">
                     {/* 13x13 GTO Grid */}
                     <div
                       class="rw-matrix-13x13 rw-matrix-13x13--square"
                       role="group"
-                      aria-label="169 手牌策略矩阵"
-                      mix={on('click', (e) => {
+                      aria-label={showStrategyDetails ? '169 手牌策略矩阵' : '169 手牌矩阵（暂无策略）'}
+                      mix={showStrategyDetails ? on('click', (e) => {
                         const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-hand]')
                         const hand = btn?.dataset.hand
                         if (!hand) return
                         chosenHand = hand === chosenHand ? null : hand
                         inlineLockDraft = undefined
                         void handle.update()
-                      })}
+                      }) : undefined}
                     >
                       {grid.map((hand) => {
+                        if (!showStrategyDetails) {
+                          return <div key={hand} data-hand={hand} class="rw-matrix-cell"><span>{hand}</span></div>
+                        }
                         const cell = spot.matrix[hand]
                         const reach = cell?.reach ?? 0
+                        const hasStrategy = (cell?.combos ?? 0) > 0
                         const probs = cell?.probs ?? {}
                         const matches = cellMatchesFilters(hand)
                         const locked = Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
-                        const bg = isRangeView || spot.actions.length === 0
-                          ? `linear-gradient(90deg, var(--clr-hero) ${(reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(reach * 100).toFixed(1)}%)`
-                          : reach <= 0.005
-                            ? 'var(--palette-paper-elevation3)'
+                        const bg = !hasStrategy
+                          ? 'var(--palette-paper-elevation3)'
+                          : isRangeView || spot.actions.length === 0
+                            ? `linear-gradient(90deg, var(--clr-hero) ${(reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(reach * 100).toFixed(1)}%)`
                             : highlightedAction
                               ? `linear-gradient(90deg, ${colorByCode[highlightedAction.code] ?? 'var(--clr-R1)'} ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%)`
                               : cachedGradients[hand] ?? buildMatrixGradient(probs, spot.actions)
 
-                        const subMetric = isRangeView || spot.actions.length === 0
+                        const subMetric = !hasStrategy ? '—' : isRangeView || spot.actions.length === 0
                           ? `${(reach * 100).toFixed(0)}%`
                           : matrixDisplay === 'ev'
                             ? `${cell ? cell.ev.toFixed(2) : '—'}`
@@ -2863,7 +2864,7 @@ export const StudyPage = clientEntry(
                             aria-pressed={chosenHand === hand}
                             style={{
                               background: bg,
-                              opacity: matches ? (reach <= 0.005 && !isRangeView ? 0.4 : 1) : 0.22,
+                              opacity: matches ? (hasStrategy ? 1 : 0.4) : 0.22,
                             }}
                           >
                             <span>{locked ? `${hand} 🔒` : hand}</span>
@@ -2872,7 +2873,7 @@ export const StudyPage = clientEntry(
                         )
                       })}
                     </div>
-                    <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-5">
+                    {showStrategyDetails ? <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-5">
                       <div class="flex flex-col gap-2 text-[12px]" role="group" aria-label="显示内容" data-tst="study-matrix-display">
                         <span class="text-[13px] font-semibold text-text-primary">显示内容</span>
                         <div class="flex flex-wrap gap-1">
@@ -2909,16 +2910,16 @@ export const StudyPage = clientEntry(
                           <p class="text-text-secondary">在矩阵中选择一手牌</p>
                         ) : spot.actions.length === 0 ? (
                           <p class="text-text-secondary">当前节点没有可锁定的动作</p>
+                        ) : !handInRange ? (
+                          <p class="text-text-secondary">此手牌暂无已求解策略</p>
                         ) : (
-                          <fieldset class="flex min-w-0 flex-col gap-2 border-0 p-0" disabled={lockBusy || !handInRange} aria-label={`${selectedHand} 动作频率`}>
+                          <fieldset class="flex min-w-0 flex-col gap-2 border-0 p-0" disabled={lockBusy} aria-label={`${selectedHand} 动作频率`}>
                             {renderLockSliders(spot.actions, lockPercentages, (code, value) => {
                               inlineLockDraft = { spot, hand: selectedHand, probs: { ...(inlineLockDraft?.probs ?? lockPercentages), [code]: value } }
                             })}
-                            {handInRange ? (
-                              inlineLockDraft && lockTotal !== 100 ? (
-                                <p class="text-text-secondary">合计 {lockTotal}% · 应用时按比例归一化</p>
-                              ) : null
-                            ) : <p class="text-text-secondary">此手牌不在当前范围</p>}
+                            {inlineLockDraft && lockTotal !== 100 ? (
+                              <p class="text-text-secondary">合计 {lockTotal}% · 应用时按比例归一化</p>
+                            ) : null}
                             <div class="flex flex-wrap gap-1.5">
                               <button type="button" class="rw-btn rw-btn-sm rw-btn-primary" data-tst="study-apply-nodelock" disabled={lockTotal === 0} mix={on('click', () => void applyNodelock(selectedHand, lockPercentages))}>
                                 锁定并重算
@@ -3288,8 +3289,8 @@ export const StudyPage = clientEntry(
                           ) : null}
                         </div>
                       </div> : null}
-                    </div>
-                  </div> : null}
+                    </div> : null}
+                  </div>
                 </div>
               </div>
             </div>
@@ -3307,7 +3308,7 @@ export const StudyPage = clientEntry(
               </div>
 
               {/* Bottom Inspector */}
-              {showStrategyDetails ? <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
+              {showDecisionDetails ? <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
                 <div class="rw-toggle-group" role="tablist" aria-label="牌桌数据" mix={on('keydown', (event) => handleDataTabKeydown(event))}>
                   {STUDY_DATA_TABS.map(([id, label]) => (
                     <button
@@ -3683,7 +3684,9 @@ export const StudyPage = clientEntry(
                               <div class="flex justify-between gap-2">
                                 <span class="text-text-secondary">当前 ({selectedHand})</span>
                                 <span class="text-primary-main">
-                                  EV {chosenCell?.ev.toFixed(2) ?? '0.00'} · EQ {((chosenCell?.eq ?? 0.5) * 100).toFixed(1)}%
+                                  {handInRange && chosenCell
+                                    ? `EV ${chosenCell.ev.toFixed(2)} · EQ ${(chosenCell.eq * 100).toFixed(1)}%`
+                                    : '暂无已求解策略'}
                                 </span>
                               </div>
                             ) : null}
@@ -4301,7 +4304,7 @@ export const StudyPage = clientEntry(
             <div class="w-[min(520px,94vw)] p-5 flex flex-col gap-3">
               <div class="flex items-center justify-between">
                 <h2 class="font-heading text-[17px] font-bold text-text-primary">
-                  {spot.sampleEvidence && !spot.combos.length ? `导出起手牌范围 (${exportCount} 类)` : `导出精确范围 (${exportCount} Combos)`}
+                  {spot.combos.length ? `导出已列出的组合 (${exportCount} Combos)` : `导出起手牌范围 (${exportCount} 类)`}
                 </h2>
                 <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => closeTopLayerDialog(exportDialog))}>
                   <WorkbenchIcon name="close" />

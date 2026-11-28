@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import { cards, cardText } from '../app/data/public/poker.js'
+import { classicRangeExport } from '../app/actions/study/public/range-export.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter, router } from '../app/router.ts'
 import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
@@ -70,6 +72,13 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     }
   })
 
+  test('range export preserves different suit weights within the same hand class', () => {
+    const result = classicRangeExport([
+      { combo: 'AsAh', weight: 0.9 }, { combo: 'AdAc', weight: 0.0001 }, { combo: '8s7h', weight: 1 },
+    ], '8s7h6d2c3s', { cards: (text) => cards(text).filter((card): card is number => typeof card === 'number'), cardText })
+    expect(result).toEqual({ text: 'AsAh:0.9, AdAc:0.0001', count: 2 })
+  })
+
   test('direct multiway preflop requests SSR the action preview before hydration', async () => {
     const res = await router.fetch(new Request(
       'http://127.0.0.1/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=R2.5-F-F-C-C&history_spot=5',
@@ -77,6 +86,8 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     expect(res.status).toBe(200)
     const html = await res.text()
     expect(html).toContain('data-tst="study-action-preview"')
+    expect(html).toContain('aria-label="169 手牌矩阵（暂无策略）"')
+    expect(html.match(/data-hand="[2-9TJQKA]{2}[so]?"/g)).toHaveLength(169)
     expect(html).toContain('data-tst="study-poker-table"')
     expect(html).toContain('data-action-code="C"')
     expect(html).not.toContain('data-tst="shrtbtn_practice_spot"')

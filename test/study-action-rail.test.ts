@@ -8,8 +8,11 @@ import {
   buildActionRailNodes,
   buildTableSeatsState,
   computePreflopFallbackSpot,
+  derivePostflopRangesFromPreflop,
   ensureClosedNonFoldStreet,
+  getBrowserNodelockRequest,
   getCurrentStreetStatus,
+  holdemActorRole,
   getTableSeatsForPlayers,
   getUnusedDeckCards,
   normalizeClosedStreetActions,
@@ -66,6 +69,42 @@ describe('Study Action Rail & Street Closure Progression', () => {
       expect(cell.combos).toBe(combos)
       expect(Object.values(cell.probs).reduce((sum, probability) => sum + probability, 0)).toBeCloseTo(1, 3)
     }
+  })
+
+  test('flop fallback assigns a strategy to the legal AA combo after CO limp-calls BTN', () => {
+    const gametype = 'Cash6mGeneral_6mNL25R25'
+    const board = '9cAsAc'
+    const progression = simulateHandProgression({ gametype, depth: 30, preflopActions: 'F-F-C-R3.5-F-F-C', board })
+    expect(progression).toMatchObject({ actorPos: 'CO', villainPos: 'BTN', currentPotBb: 8.5 })
+    const ranges = derivePostflopRangesFromPreflop(progression.preflop, 'CO', 'BTN')
+    expect(ranges.oopRange.split(',')).toContain('AA:0.1')
+
+    const coldCall = analyzePreflopActions('F-F-R3.5-C-F-F', 6, 30, gametype)
+    const coldCallRanges = derivePostflopRangesFromPreflop(coldCall, 'CO', 'BTN')
+    expect(coldCallRanges.ipRange).not.toMatch(/(?:^|,)AA(?=:|,|$)/)
+
+    const result = solveCustomSpotInBrowser({
+      board, pot: progression.currentPotBb, stack: progression.actorStreetStartStackBb,
+      actor: 'OOP', ...ranges, iterations: 48,
+    })
+    expect(result.combos.filter((combo) => combo.hand === 'AA')).toMatchObject([{ combo: 'AhAd', weight: 0.1 }])
+    expect(result.matrix.AA!.reach).toBeGreaterThan(0.005)
+    expect(Object.values(result.matrix.AA!.probs).reduce((sum, probability) => sum + probability, 0)).toBeCloseTo(1, 3)
+  })
+
+  test('nodelocking a browser strategy reuses the original ranges and acting side', () => {
+    const locks = [{ hand: 'AA', probs: { X: 1 } }]
+    const browserSolveRequest = {
+      board: '9cAsAc', pot: 8.5, stack: 26.5,
+      actor: holdemActorRole('CO', 'BTN'), actorPos: 'CO', villainPos: 'BTN',
+      oopRange: 'AhAd:0.0001,QQ', ipRange: 'KK', iterations: 48,
+    }
+    expect(browserSolveRequest.actor).toBe('OOP')
+    expect(holdemActorRole('CO', 'HJ')).toBe('IP')
+    expect(holdemActorRole('IP', 'OOP')).toBe('IP')
+    expect(getBrowserNodelockRequest(makeSpot({ browserSolveRequest }), locks)).toEqual({ ...browserSolveRequest, locks })
+    expect(getBrowserNodelockRequest(makeSpot({}), locks)).toBeUndefined()
+    expect(browserSolveRequest).not.toHaveProperty('locks')
   })
 
   test('preflop fallback samples enough runouts for the reported BB QJs decision', () => {

@@ -112,6 +112,7 @@ export interface SpotSolutionModel {
   preflopActionPreview?: boolean
   solvedInBrowser: boolean
   solverBackend?: BrowserSolveResult['solverBackend']
+  browserSolveRequest?: BrowserSolveRequest
   exploitabilityBb100?: number
   elapsedMs?: number
   iterations?: number
@@ -470,6 +471,17 @@ export function orderPostflopPositions(positions: readonly string[]): string[] {
     const ib = POSTFLOP_SEAT_ORDER.indexOf(b as (typeof POSTFLOP_SEAT_ORDER)[number])
     return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib)
   })
+}
+
+export function holdemActorRole(actorPos: string, villainPos: string): 'OOP' | 'IP' {
+  if (actorPos === 'OOP' || actorPos === 'IP') return actorPos
+  if (villainPos === 'OOP') return 'IP'
+  if (villainPos === 'IP') return 'OOP'
+  return orderPostflopPositions([actorPos, villainPos])[1] === actorPos ? 'IP' : 'OOP'
+}
+
+export function getBrowserNodelockRequest(spot: SpotSolutionModel, locks: NodelockEntry[]): BrowserSolveRequest | undefined {
+  return spot.browserSolveRequest && { ...spot.browserSolveRequest, locks }
 }
 
 export function formatPostflopSeatLabel(seatPos: string): string {
@@ -1159,11 +1171,16 @@ export function derivePostflopRangesFromPreflop(
         }
         return 'AA,KK,QQ,JJ,TT,99,88,77,66,55,44,33,22,AKs,AQs,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,QJs,QTs,Q9s,JTs,J9s,T9s,98s,87s,76s,65s,54s,AKo,AQo,AJo,ATo,KQo,KJo,QJo'
       }
-      if (pos === 'BB') {
-        return 'JJ,TT,99,88,77,66,55,44,33,22,AQs,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,K8s,QJs,QTs,Q9s,JTs,J9s,T9s,T8s,98s,87s,76s,65s,54s,AQo,AJo,ATo,KQo,KJo,QJo,JTo'
-      }
-      // Cold caller (CO/BTN/SB)
-      return 'JJ,TT,99,88,77,66,55,44,33,22,AQs,AJs,ATs,A9s,A5s,A4s,KQs,KJs,KTs,QJs,QTs,JTs,T9s,98s,87s,76s,65s,AQo,AJo,KQo'
+      const raiseIndex = pf.steps.findIndex((step) => step.kind === 'raise' || step.kind === 'allin')
+      const calls = pf.steps.filter((step) => step.pos === pos && step.kind === 'call')
+      const limpCalled = raiseIndex >= 0 && calls.some((step) => step.index < raiseIndex) &&
+        calls.some((step) => step.index > raiseIndex)
+      // Preserve a small weight for premium hands that took the limp-call line in this heuristic range.
+      const premiums = limpCalled ? 'AA:0.1,KK:0.1,QQ:0.1,AKs:0.1,AKo:0.1,' : ''
+      const callerRange = pos === 'BB'
+        ? 'JJ,TT,99,88,77,66,55,44,33,22,AQs,AJs,ATs,A9s,A8s,A7s,A6s,A5s,A4s,A3s,A2s,KQs,KJs,KTs,K9s,K8s,QJs,QTs,Q9s,JTs,J9s,T9s,T8s,98s,87s,76s,65s,54s,AQo,AJo,ATo,KQo,KJo,QJo,JTo'
+        : 'JJ,TT,99,88,77,66,55,44,33,22,AQs,AJs,ATs,A9s,A5s,A4s,KQs,KJs,KTs,QJs,QTs,JTs,T9s,98s,87s,76s,65s,AQo,AJo,KQo'
+      return premiums + callerRange
     }
     if (pf.raisesCount === 2) {
       return 'AA,KK,QQ,JJ,TT,99,88,77,AKs,AQs,AJs,ATs,A5s,A4s,KQs,KJs,QJs,JTs,T9s,98s,AKo,AQo'
@@ -1206,6 +1223,7 @@ export function createClosedSpotState(
     preflopActionPreview: undefined,
     solvedInBrowser: false,
     solverBackend: undefined,
+    browserSolveRequest: undefined,
     exploitabilityBb100: undefined,
     elapsedMs: undefined,
     iterations: undefined,
@@ -1441,8 +1459,7 @@ export function computePreflopFallbackSpot(
   const heroActedInRaisedPot =
     firstRaiseIndex >= 0 && pf.steps.some((step) => step.pos === actorPos && step.index >= firstRaiseIndex)
   const derived = derivePostflopRangesFromPreflop(pf, actorPos, villainPos)
-  const orderedSeats = orderPostflopPositions([actorPos, villainPos])
-  const cfrActor: 'OOP' | 'IP' = orderedSeats[orderedSeats.length - 1] === actorPos ? 'IP' : 'OOP'
+  const cfrActor = holdemActorRole(actorPos, villainPos)
   const heroRangeStr = heroActedInRaisedPot
     ? cfrActor === 'OOP'
       ? derived.oopRange
@@ -1493,6 +1510,7 @@ export function computePreflopFallbackSpot(
     exactPrecomputed: false,
     solvedInBrowser: true,
     solverBackend: cfrRes.solverBackend,
+    browserSolveRequest: request,
     exploitabilityBb100: cfrRes.exploitabilityBb100,
     elapsedMs: cfrRes.elapsedMs,
     iterations: cfrRes.iterations,

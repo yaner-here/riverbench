@@ -738,6 +738,9 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   const minRaiseBb = facing * 2
   const maxBetTarget = potLimit ? Math.min(stack, pot) : stack
   const maxRaiseTarget = potLimit ? Math.min(stack, pot + 3 * facing) : stack
+  const useCompactExact = req.precisionMode === 'exact' &&
+    (boardCards.length === 4 || boardCards.length === 5) && numOpponents <= 1
+  const exactMinTarget = facing > 0 ? facing + Math.max(1, facing) : 1
 
   const actions: BrowserAction[] =
     facing > 0
@@ -788,6 +791,8 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
         ? Number(Math.min(facing > 0 ? maxRaiseTarget : maxBetTarget, a.sizeBb).toFixed(1))
         : null
     const isAllinAction = a.kind === 'allin' || (clampedSize != null && clampedSize >= stack)
+    const isAggressive = a.kind === 'bet' || a.kind === 'raise' || a.kind === 'allin'
+    if (useCompactExact && isAggressive && clampedSize != null && clampedSize < exactMinTarget && !isAllinAction) continue
     if (isAllinAction && hasAllin) continue
     if (clampedSize != null && !isAllinAction && seenSizes.has(clampedSize)) continue
     if (!seenCodes.has(a.code)) {
@@ -798,14 +803,21 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     }
   }
 
+  if (useCompactExact) {
+    // Match the native order: passive edges first, then increasing chip targets.
+    const nativeOrder = (action: BrowserAction) =>
+      action.kind === 'check' || action.kind === 'fold' ? -2 : action.kind === 'call' ? -1 : action.sizeBb ?? stack
+    uniqueActions.sort((a, b) => nativeOrder(a) - nativeOrder(b))
+  }
+
   let heroRange: ComboEntry[]
   let oppRange: ComboEntry[]
   if (holeCount === 2) {
-    let h2 = parseRange(req.oopRange || 'QQ+,AKs,AKo,AQs,KQs,JTs,T9s,98s,77,44', boardCards)
-    let v2 = parseRange(req.ipRange || 'JJ+,AQs+,AQo,KQs,QJs,JTs,T9s,87s,66', boardCards)
-    if (!h2.length) h2 = parseRange('AA,KK,QQ,AKs,AQs', boardCards)
-    if (!v2.length) v2 = parseRange('KK,QQ,JJ,AKs,AQo', boardCards)
-    if (actor === 'IP') [h2, v2] = [v2, h2]
+    const oopCombos = parseRange(req.oopRange || 'QQ+,AKs,AKo,AQs,KQs,JTs,T9s,98s,77,44', boardCards)
+    const ipCombos = parseRange(req.ipRange || 'JJ+,AQs+,AQo,KQs,QJs,JTs,T9s,87s,66', boardCards)
+    if (!oopCombos.length) throw new Error('OOP 范围剔除公共牌后没有可用组合。')
+    if (!ipCombos.length) throw new Error('IP 范围剔除公共牌后没有可用组合。')
+    const [h2, v2] = actor === 'IP' ? [ipCombos, oopCombos] : [oopCombos, ipCombos]
     heroRange = h2.map((c) => ({
       holes: [c.a, c.b],
       w: c.w,
@@ -828,21 +840,24 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     oppRange = vPlo
   }
 
+  if (holeCount === 2) {
+    // Do this before picking class representatives so a colliding suit cannot hide a legal class.
+    const compatibleHero = heroRange.filter((hero) => oppRange.some((opp) => !combosOverlap(hero.holes, opp.holes)))
+    oppRange = oppRange.filter((opp) => compatibleHero.some((hero) => !combosOverlap(hero.holes, opp.holes)))
+    heroRange = compatibleHero
+  }
+
   const heroFullCount = Math.round(heroRange.reduce((s, c) => s + c.w, 0))
   const villainFullCount = Math.round(oppRange.reduce((s, c) => s + c.w, 0))
 
-  const useCompactExact =
-    req.precisionMode === 'exact' &&
-    (boardCards.length === 4 || boardCards.length === 5) &&
-    numOpponents <= 1
   const exactTurn = useCompactExact && boardCards.length === 4
   // The turn tree expands every legal river for each retained private pair.
   const openingSizes = uniqueActions.filter((action) => (action.sizeBb ?? 0) > 0).length
   const turnPairBudget = Math.max(1, Math.floor(192 / Math.max(1, openingSizes)))
   const balancedTurnCap = Math.floor(Math.sqrt(turnPairBudget))
   let heroCap = holeCount === 2 ? 112 : 56
-  if (variant === 'nlhe' && boardCards.length === 0) {
-    // Give each eligible preflop hand class a representative in the strategy matrix.
+  if (holeCount === 2 && !useCompactExact) {
+    // Keep a representative for each eligible NLHE class in the fast strategy matrix.
     heroCap = Math.max(heroCap, new Set(heroRange.map((combo) => combo.cls)).size)
   }
   const villainCap = holeCount === 2 ? 68 : 44
@@ -880,20 +895,8 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
       wTotal += w
     }
   }
-  if (useCompactExact && aaList.length === 0) {
-    throw new Error('双方范围没有可同时发出的底牌。请调整范围。')
-  }
   if (aaList.length === 0) {
-    for (let i = 0; i < H.length; i++) {
-      for (let j = 0; j < V.length; j++) {
-        const w = H[i]!.w * V[j]!.w
-        if (w <= 0) continue
-        aaList.push(i)
-        bbList.push(j)
-        wwList.push(w)
-        wTotal += w
-      }
-    }
+    throw new Error('双方范围没有可同时发出的底牌。请调整范围。')
   }
 
   const M = aaList.length
@@ -1077,9 +1080,8 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
           `street_tree ${st} max_raises 2 ${formatOptSizes('bets', [fChips])} oop_bets 0 ip_bets 0 ${formatOptSizes('raises', aggTargetsChips)} oop_raises 0 ip_raises 0`,
         )
       } else {
-        const probeHalf = Math.min(stackChips, Math.max(S, Math.round(halfPotChips * 1.3)))
         streetLines.push(
-          `street_tree ${st} max_raises 1 ${formatOptSizes('bets', aggTargetsChips.length ? aggTargetsChips : [probeHalf])} oop_bets 0 ip_bets 0 ${formatOptSizes('raises', null)} oop_raises 0 ip_raises 0`,
+          `street_tree ${st} max_raises 1 ${formatOptSizes('bets', aggTargetsChips)} oop_bets 0 ip_bets 0 ${formatOptSizes('raises', null)} oop_raises 0 ip_raises 0`,
         )
       }
     } else {
@@ -1479,8 +1481,10 @@ function assembleBrowserSolveResult(
   let heroPassiveTotal = 0
 
   const displayPot = req.displayPotBb ?? pot + facing
+  const pairedHero = new Set(ctx.aa)
 
   for (let h = 0; h < H.length; h++) {
+    if (!pairedHero.has(h)) continue
     const entry = H[h]!
     const hc = entry.cls
     const comboStr = entry.combo
@@ -1573,7 +1577,7 @@ function assembleBrowserSolveResult(
     combosOut.push({
       combo: comboStr,
       hand: hc,
-      weight: Number(entry.w.toFixed(3)),
+      weight: entry.w,
       ev: Number(comboEv.toFixed(2)),
       eq: Number(eq.toFixed(3)),
       eqr,
@@ -1627,8 +1631,8 @@ function assembleBrowserSolveResult(
       const cellEqShare = displayPot * cellEq
       matrix[hc] = {
         hand: hc,
-        combos: Number(m.combos.toFixed(2)),
-        reach: Number(Math.min(1, m.reach / maxCombos).toFixed(3)),
+        combos: m.combos,
+        reach: Math.min(1, m.reach / maxCombos),
         ev: cellEv,
         eq: cellEq,
         eqr: cellEqShare > 0.05 ? Number(Math.max(0, cellEv / cellEqShare).toFixed(2)) : 0,

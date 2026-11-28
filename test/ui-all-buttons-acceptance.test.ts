@@ -1008,13 +1008,18 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval(
         `(() => ({
           actions: [...document.querySelectorAll('.rw-rail-node[data-active="true"] button')].map((button) => button.textContent),
-          matrix: !!document.querySelector('.rw-matrix-13x13'),
+          hands: document.querySelectorAll('.rw-matrix-13x13 [data-hand]').length,
+          neutralMatrix: [...document.querySelectorAll('.rw-matrix-13x13 [data-hand]')].every(
+            (cell) => getComputedStyle(cell).backgroundImage === 'none' && !cell.matches('button') && !cell.querySelector('small'),
+          ),
+          frequencies: !!document.querySelector('[data-tst^="matrix-action-frequency-"]'),
           train: !!document.querySelector('[data-tst="shrtbtn_practice_spot"]'),
           exportRange: [...document.querySelectorAll('.rw-spot-bar button')].some((button) => button.textContent.includes('复制/导出范围')),
           lock: !!document.querySelector('[data-tst="study-inline-nodelock"]'),
           workerProgress: !!document.querySelector('[data-tst="study-solve-progress-value"]'),
         }))()`,
-      )).toMatchObject({ actions: expect.arrayContaining(['Fold', 'Call']), matrix: false, train: false, exportRange: false, lock: false, workerProgress: false })
+      )).toMatchObject({ actions: expect.arrayContaining(['Fold', 'Call']), hands: 169, neutralMatrix: true, frequencies: false,
+        train: false, exportRange: false, lock: false, workerProgress: false })
       expect(await browser.eval(`!!document.querySelector('[data-tst="study-custom-settings"]')`)).toBe(false)
     }
 
@@ -1027,12 +1032,42 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await waitFor('[data-tst="study-sampled-evidence"]')
     expect(await browser.eval(`document.querySelector('[data-tst="study-solve-status"]').textContent`)).toContain('多人翻前采样 MCCFR')
     expect(await browser.eval(`document.querySelector('[data-tst="matrix-action-frequency-C"]').textContent`)).toBe('25.0%')
+    expect(await browser.eval(`getComputedStyle(document.querySelector('.rw-matrix-13x13 button[data-hand="AA"]')).backgroundImage`)).toContain('linear-gradient')
     await browser.clickSelector('[data-hand="AA"]')
     expect(await browser.eval(`!!document.querySelector('[data-tst="study-apply-nodelock"]')`)).toBe(false)
     await browser.clickSelector('.rw-rail-node[data-active="true"] [data-action-code="C"]')
     await waitFor('[data-tst="matrix-closed-status"]')
     expect(await browser.eval(`document.querySelector('[data-tst="matrix-closed-status"]').textContent`)).toContain('等待发出翻牌')
   }, 40_000)
+
+  test('Study colors AA on a two-ace flop after CO limp-calls BTN', async () => {
+    const browser = cdp
+    if (!browser) return
+    const query = 'gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-C-R3.5-F-F-C&board=9cAsAc&history_spot=7'
+    const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query)).json()
+    expect(api.found).toBe(false)
+    await browser.navigate(ctx.baseUrl + '/study/strategy?' + query)
+    const deadline = Date.now() + 15_000
+    let source = ''
+    do {
+      source = await browser.eval<string>(`document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`)
+      if (source.includes('策略来源：浏览器实时求解')) break
+      await sleep(50)
+    } while (Date.now() < deadline)
+    expect(source).toContain('策略来源：浏览器实时求解')
+    expect(await browser.eval(`getComputedStyle(document.querySelector('.rw-matrix-13x13 button[data-hand="AA"]')).backgroundImage`)).toContain('linear-gradient')
+    await browser.clickSelector('.rw-matrix-13x13 button[data-hand="AA"]')
+    const frequencies = await browser.eval<number[]>(`[...document.querySelectorAll('[data-tst^="matrix-action-frequency-"]')].map((el) => parseFloat(el.textContent))`)
+    expect(frequencies.reduce((sum, frequency) => sum + frequency, 0)).toBeCloseTo(100, 0)
+    await browser.clickSelector('.rw-matrix-13x13 button[data-hand="72o"]')
+    expect(await browser.eval(`document.querySelector('[data-tst="study-inline-nodelock"]').textContent`)).toContain('暂无已求解策略')
+    expect(await browser.eval(`document.querySelectorAll('[data-tst^="matrix-action-frequency-"]').length`)).toBe(0)
+
+    await browser.navigate(ctx.baseUrl + '/study/strategy?' + query + '&flop_actions=X-X')
+    while (!(await browser.eval(`!!document.querySelector('[data-tst="matrix-closed-status"]')`)) && Date.now() < deadline) await sleep(50)
+    expect(await browser.eval(`!!document.querySelector('[data-tst="matrix-closed-status"]')`)).toBe(true)
+    expect(await browser.eval(`!!document.querySelector('[data-tst="study-right-inspector"], [data-tst="study-export-range"]')`)).toBe(false)
+  }, 30_000)
 
   test('Study keeps solve progress beside range export and restores idle progress', async () => {
     const browser = cdp
