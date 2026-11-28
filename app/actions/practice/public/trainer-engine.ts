@@ -1277,6 +1277,7 @@ export function createIdleTable(index: number, settings: TrainerSettings): Train
   return {
     tableIndex: index,
     handNo: 0,
+    handId: '',
     phase: 'idle',
     gametype: settings.gametype,
     format: 'Cash',

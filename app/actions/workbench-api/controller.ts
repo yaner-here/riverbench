@@ -550,6 +550,7 @@ export default createController(routes.workbenchApi, {
         }
         const created = storage.practice.recordPracticeHand(actor.user.id, {
           sessionId: b.sessionId.trim(),
+          handId: practiceWriteId(b.handId),
           format: String(b.format || 'Cash'),
           potType: String(b.potType || 'SRP'),
           heroPos: String(b.heroPos || 'BTN'),

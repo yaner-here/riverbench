@@ -219,6 +219,7 @@ export const practiceHands = sqliteTable(
     sessionId: text('session_id')
       .notNull()
       .references(() => practiceSessions.id, { onDelete: 'cascade' }),
+    handId: text('hand_id'),
     format: text('format').notNull(),
     potType: text('pot_type').notNull(),
     heroPos: text('hero_pos').notNull(),

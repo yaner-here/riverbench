@@ -161,6 +161,15 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   const exists = (selector) => 'document.querySelector(' + JSON.stringify(selector) + ') !== null'
   const click = (selector) => evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()')
   const ready = (index = 0) => evaluateUntil(exists(table(index) + ' ' + action), 'actions on table ' + index)
+  const button = (selector, label) => evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find((e) => e.textContent.trim() === ${JSON.stringify(label)}).click()`)
+
+  async function applyModes(...modes) {
+    await click('[data-tst="btn_trainer_settings"]')
+    await evaluateUntil(exists('dialog[open] [data-tst="tab_modes"]'), 'settings dialog')
+    await click('[data-tst="tab_modes"]')
+    for (const mode of modes) await button('dialog[open] button', mode)
+    await button('dialog[open] button', '应用并开始训练')
+  }
 
   test('a turn practice link and repeating it retain the study node', async () => {
     const spot = {
@@ -228,5 +237,42 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(await evaluate(exists(dialog))).toBe(false)
     expect(await count()).toBe(1)
   }, 25_000)
+
+  test('the session counts one hand across streets and applies its limit to hands', async () => {
+    await open()
+    await applyModes('极速', '20')
+    const getStats = () => evaluate(`(async () => {
+      const response = await fetch('/poker/practice/sessions/')
+      return (await response.json()).results.find((row) => row.id === window.trainerWrites[0]?.sessionId)
+    })()`)
+    const goalDialog = 'dialog[aria-label="结束本次训练"][open]'
+    for (let hand = 1; hand <= 20; hand++) {
+      for (let street = 1; street <= 3; street++) {
+        await ready()
+        await click(table(0) + ' ' + action)
+        await evaluateUntil('window.trainerWrites.length === ' + ((hand - 1) * 3 + street), 'persisted street')
+        if (hand === 1 && street === 2) {
+          const stats = await waitFor(async () => {
+            const row = await getStats()
+            return row?.movesCount === 2 && row
+          }, 'session metrics after two decisions')
+          expect(stats).toMatchObject({ handsCount: 1, movesCount: 2 })
+        }
+        if (hand === 20 && street < 3) {
+          expect(await evaluate(exists(goalDialog))).toBe(false)
+        }
+      }
+      if (hand < 20) {
+        await evaluateUntil('document.querySelector(' + JSON.stringify(table(0)) + ').innerText.includes("摊牌")', 'completed hand')
+        await click('[data-tst="btn-next-hand-0"]')
+      }
+    }
+    await evaluateUntil(exists(goalDialog), '20-hand goal')
+    const stats = await waitFor(async () => {
+      const row = await getStats()
+      return row?.movesCount === 60 && row
+    }, 'final session metrics')
+    expect(stats).toMatchObject({ handsCount: 20, movesCount: 60 })
+  }, 60_000)
 })
 

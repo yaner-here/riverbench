@@ -271,7 +271,7 @@ export function TrainerInspector(handle: Handle<TrainerInspectorProps>) {
               </div>
 
               <div class="flex items-center justify-between gap-2 mt-1">
-                <span class="text-text-secondary font-medium">本次对局集历史 ({sessionHands.length})</span>
+                <span class="text-text-secondary font-medium">本次决策记录（{sessionHands.length}）</span>
                 {activeSessionId ? (
                   <a
                     href={`/practice/hands?sessionId=${encodeURIComponent(activeSessionId)}`}

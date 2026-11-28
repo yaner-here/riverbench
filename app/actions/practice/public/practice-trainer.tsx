@@ -97,6 +97,7 @@ export function PracticeTrainerView(handle: Handle<{
   let rightTab: 'strategy' | 'range' | 'history' | 'stats' = 'strategy'
 
   let sessionHands: SessionTelemetryHand[] = []
+  const playedHandIds = new Set<string>()
   let activeSessionId: string | null = null
   let activeSessionWriteId: string | null = null
   let activeSessionPromise: Promise<string> | null = null
@@ -247,12 +248,20 @@ export function PracticeTrainerView(handle: Handle<{
     if (activeTableIdx >= target) activeTableIdx = 0
   }
 
+  const handLimitReached = () => settings.sessionHandsLimit > 0 && playedHandIds.size >= settings.sessionHandsLimit
+
+  const showHandLimitIfDone = () => {
+    if (!handLimitReached() || tables.some((table) => playedHandIds.has(table.handId) && table.phase !== 'hand_complete')) return
+    statusBanner = `已达成目标 ${settings.sessionHandsLimit} 手训练！请停止并保存 Session。`
+    if (!stopDialog?.open) stopDialog?.showModal()
+  }
+
   const dealNewHandForTable = async (
     tIdx: number,
     fixed: Partial<TrainerDeal> = {},
   ) => {
     const tbl = tables[tIdx]
-    if (!tbl) return
+    if (!tbl || handLimitReached()) return
     clearTableTimers(tIdx)
     const dealSeq = (tableDealSeq.get(tIdx) ?? 0) + 1
     tableDealSeq.set(tIdx, dealSeq)
@@ -316,6 +325,7 @@ export function PracticeTrainerView(handle: Handle<{
       tableStarts.set(tIdx, { blueprint: bp, board: boardCards, hero: heroHole, villain: villainHole })
       Object.assign(tbl, {
         handNo: totalHandsDealt,
+        handId: crypto.randomUUID(),
         phase: 'awaiting_action',
         gametype: bp.gametype,
         format: bp.format,
@@ -360,6 +370,10 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const startTrainingSession = async () => {
+    if (trainerLive && handLimitReached()) {
+      showHandLimitIfDone()
+      return
+    }
     stopTimers()
     if (!trainerLive) {
       sessionEpoch++
@@ -367,6 +381,7 @@ export function PracticeTrainerView(handle: Handle<{
       activeSessionWriteId = null
       activeSessionPromise = null
       sessionHands = []
+      playedHandIds.clear()
       streakCount = 0
     }
     trainerLive = true
@@ -409,6 +424,7 @@ export function PracticeTrainerView(handle: Handle<{
       timestamp: Date.now(),
     }
     sessionHands = [item, ...sessionHands]
+    playedHandIds.add(tbl.handId)
 
     if (res.grade === 'best' || res.grade === 'correct') {
       streakCount++
@@ -419,6 +435,7 @@ export function PracticeTrainerView(handle: Handle<{
 
     const decision: PendingDecision = { input: {
       id: item.id,
+      handId: tbl.handId,
       format: tbl.format || 'Cash',
       potType: item.potType,
       heroPos: item.heroPos,
@@ -765,6 +782,7 @@ export function PracticeTrainerView(handle: Handle<{
   const submitTableAction = async (tIdx: number, actionCode: string) => {
     const tbl = tables[tIdx]
     if (savingSession || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
+    if (handLimitReached() && !playedHandIds.has(tbl.handId)) return
     clearInterval(timeBankInterval)
     timeBankInterval = undefined
     timeRemainingSec = null
@@ -797,15 +815,6 @@ export function PracticeTrainerView(handle: Handle<{
     recordDecisionPersistence(tbl, res)
     void handle.update()
 
-    // Respect session hand target limit
-    if (settings.sessionHandsLimit > 0 && sessionHands.length >= settings.sessionHandsLimit) {
-      tbl.phase = 'hand_complete'
-      tbl.settlementNote = `已达成目标 ${settings.sessionHandsLimit} 手训练！请停止并保存 Session。`
-      stopDialog?.showModal()
-      void handle.update()
-      return
-    }
-
     const delayMs = settings.gameSpeed === 'instant' ? 60 : settings.gameSpeed === 'fast' ? 280 : 650
     const aTimer = setTimeout(async () => {
       actionTimers.delete(tIdx)
@@ -818,9 +827,10 @@ export function PracticeTrainerView(handle: Handle<{
         tbl.error = err instanceof Error ? err.message : '推进回合失败'
       }
       if (tableDealSeq.get(tIdx) !== dealSeq) return
+      showHandLimitIfDone()
       void handle.update()
 
-      if (tbl.phase === 'hand_complete' && settings.autoNextHand !== 'off') {
+      if (tbl.phase === 'hand_complete' && !handLimitReached() && settings.autoNextHand !== 'off') {
         const autoMs = settings.autoNextHand === 'instant' ? 250 : 3000
         const prevAuto = autoNextTimers.get(tIdx)
         if (prevAuto !== undefined) clearTimeout(prevAuto)
@@ -839,6 +849,7 @@ export function PracticeTrainerView(handle: Handle<{
   const submitFrequencyAction = async (tIdx: number) => {
     const tbl = tables[tIdx]
     if (savingSession || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
+    if (handLimitReached() && !playedHandIds.has(tbl.handId)) return
     clearInterval(timeBankInterval)
     timeBankInterval = undefined
     timeRemainingSec = null
@@ -863,14 +874,9 @@ export function PracticeTrainerView(handle: Handle<{
     tbl.phase = 'hand_complete'
     tbl.settlementNote = `频率输入评分：${res.gtoScore}%（频率差异 ${res.freqDiffPct}%）`
     recordDecisionPersistence(tbl, res)
+    showHandLimitIfDone()
     void handle.update()
-    if (settings.sessionHandsLimit > 0 && sessionHands.length >= settings.sessionHandsLimit) {
-      tbl.settlementNote = `已达成目标 ${settings.sessionHandsLimit} 手训练！请停止并保存 Session。`
-      stopDialog?.showModal()
-      void handle.update()
-      return
-    }
-    if (settings.autoNextHand !== 'off') {
+    if (!handLimitReached() && settings.autoNextHand !== 'off') {
       const autoMs = settings.autoNextHand === 'instant' ? 250 : 3000
       const nTimer = setTimeout(() => {
         autoNextTimers.delete(tIdx)
@@ -900,7 +906,7 @@ export function PracticeTrainerView(handle: Handle<{
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('rwb:practice-updated', { detail: { sessionId: activeSessionId } }))
         }
-        statusBanner = `已保存本次训练 Session（${n} 手，平均 GTO 分数 ${avgScore}%）`
+        statusBanner = `已保存本次训练 Session（${playedHandIds.size} 手，平均 GTO 分数 ${avgScore}%）`
       }
       stopTimers()
       trainerLive = false
@@ -909,6 +915,7 @@ export function PracticeTrainerView(handle: Handle<{
       activeSessionWriteId = null
       activeSessionPromise = null
       sessionHands = []
+      playedHandIds.clear()
       streakCount = 0
       tables = tables.map((_, i) => createIdleTable(i, settings))
       closeTopLayerDialog(stopDialog)
@@ -934,6 +941,7 @@ export function PracticeTrainerView(handle: Handle<{
       activeSessionWriteId = null
       activeSessionPromise = null
       sessionHands = []
+      playedHandIds.clear()
       streakCount = 0
     }
     activeDrill = drill
@@ -1083,8 +1091,8 @@ export function PracticeTrainerView(handle: Handle<{
         ? resolveRngTargetAction(activeSpot.actions, activeHoleStrat.probs, activeTbl.rngRoll, settings.rngMode)
         : null
 
-    const sessionTotal = sessionHands.length
-    const sessionAvgScore = sessionTotal ? (sessionHands.reduce((s, x) => s + x.gtoScore, 0) / sessionTotal).toFixed(1) : '—'
+    const sessionTotal = playedHandIds.size
+    const sessionAvgScore = sessionHands.length ? (sessionHands.reduce((s, x) => s + x.gtoScore, 0) / sessionHands.length).toFixed(1) : '—'
     const sessionEvLoss = sessionHands.reduce((s, x) => s + x.evLossBb, 0).toFixed(2)
     const sessionGrades = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
     for (const h of sessionHands) sessionGrades[h.grade]++
@@ -1177,7 +1185,7 @@ export function PracticeTrainerView(handle: Handle<{
           <TrainerStageHeader
             activeTbl={activeTbl}
             settings={settings}
-            sessionHands={sessionHands}
+            sessionTotal={sessionTotal}
             timeRemainingSec={timeRemainingSec}
             onOpenSettings={() => settingsDialog?.showModal()}
             trainerLive={trainerLive}

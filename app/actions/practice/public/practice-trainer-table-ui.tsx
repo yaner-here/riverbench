@@ -4,7 +4,6 @@ import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icon
 import {
   GRADE_META,
   PREFLOP_ACTION_OPTIONS,
-  type SessionTelemetryHand,
   type SpotActionItem,
   type TrainerSettings,
   type TrainerTableState,
@@ -13,7 +12,7 @@ import {
 type TrainerStageHeaderProps = {
   activeTbl: TrainerTableState
   settings: TrainerSettings
-  sessionHands: SessionTelemetryHand[]
+  sessionTotal: number
   timeRemainingSec: number | null
   onOpenSettings: () => void
   trainerLive: boolean
@@ -27,7 +26,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
     const {
       activeTbl,
       settings,
-      sessionHands,
+      sessionTotal,
       timeRemainingSec,
       onOpenSettings,
       trainerLive,
@@ -50,7 +49,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
           </span>
           {settings.sessionHandsLimit > 0 ? (
             <span class="text-[11px] text-primary-main tabular-nums">
-              进度 {sessionHands.length} / {settings.sessionHandsLimit} 手
+              进度 {sessionTotal} / {settings.sessionHandsLimit} 手
             </span>
           ) : null}
         </div>

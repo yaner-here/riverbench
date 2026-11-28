@@ -55,6 +55,7 @@ function mapPracticeHand(r: typeof practiceHands.$inferSelect): PracticeHandReco
     id: r.id,
     userId: r.userId,
     sessionId: r.sessionId,
+    handId: r.handId ?? undefined,
     format: r.format,
     potType: r.potType,
     heroPos: r.heroPos,
@@ -70,6 +71,10 @@ function mapPracticeHand(r: typeof practiceHands.$inferSelect): PracticeHandReco
     starred: r.starred === 1,
     createdAt: r.createdAt,
   }
+}
+
+function handKey(record: Pick<PracticeHandRecord, 'id' | 'sessionId'> & { handId?: string | null }): string {
+  return record.handId ? `${record.sessionId}:${record.handId}` : record.id
 }
 
 function matchesHoleCardsQuery(holeCards: string, rawQuery: string): boolean {
@@ -126,18 +131,20 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
       .select({
         drillId: practiceSessions.drillId,
         handsCount: practiceSessions.handsCount,
+        movesCount: practiceSessions.movesCount,
         gtoScoreAvg: practiceSessions.gtoScoreAvg,
       })
       .from(practiceSessions)
       .where(eq(practiceSessions.userId, userId))
       .all()
     if (userSessions.length > 0) {
-      const agg = new Map<string, { hands: number; weightedScore: number }>()
+      const agg = new Map<string, { hands: number; moves: number; weightedScore: number }>()
       for (const s of userSessions) {
         if (!s.drillId || s.handsCount <= 0) continue
-        const cur = agg.get(s.drillId) ?? { hands: 0, weightedScore: 0 }
+        const cur = agg.get(s.drillId) ?? { hands: 0, moves: 0, weightedScore: 0 }
         cur.hands += s.handsCount
-        cur.weightedScore += s.gtoScoreAvg * s.handsCount
+        cur.moves += s.movesCount
+        cur.weightedScore += s.gtoScoreAvg * s.movesCount
         agg.set(s.drillId, cur)
       }
       rows = rows.map((d) => {
@@ -146,7 +153,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
         return {
           ...d,
           handsPlayed: stats.hands,
-          avgGtoScore: Number((stats.weightedScore / stats.hands).toFixed(1)),
+          avgGtoScore: stats.moves ? Number((stats.weightedScore / stats.moves).toFixed(1)) : 0,
         }
       })
     }
@@ -347,7 +354,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     this.db
       .update(practiceSessions)
       .set({
-        handsCount: n,
+        handsCount: new Set(sessionHands.map(handKey)).size,
         movesCount: n,
         mistakesCount,
         gtoScoreAvg,
@@ -366,12 +373,13 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
         .where(and(eq(practiceSessions.userId, userId), eq(practiceSessions.drillId, sessionRow.drillId)))
         .all()
       const totalHands = drillSessions.reduce((s, x) => s + x.handsCount, 0)
-      const weightedScore = drillSessions.reduce((s, x) => s + x.gtoScoreAvg * x.handsCount, 0)
+      const totalMoves = drillSessions.reduce((s, x) => s + x.movesCount, 0)
+      const weightedScore = drillSessions.reduce((s, x) => s + x.gtoScoreAvg * x.movesCount, 0)
       this.db
         .update(practiceDrills)
         .set({
           handsPlayed: totalHands,
-          avgGtoScore: totalHands ? Number((weightedScore / totalHands).toFixed(1)) : 0,
+          avgGtoScore: totalMoves ? Number((weightedScore / totalMoves).toFixed(1)) : 0,
           updatedAt: Date.now(),
         })
         .where(and(eq(practiceDrills.id, sessionRow.drillId), eq(practiceDrills.userId, userId)))
@@ -433,6 +441,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
           id,
           userId,
           sessionId: sid,
+          handId: input.handId,
           format: input.format,
           potType: input.potType,
           heroPos: input.heroPos,
@@ -490,12 +499,18 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     let scoreSum = 0
     let evLossTotal = 0
     let freqDiffSum = 0
+    const handScores = new Map<string, { score: number; moves: number }>()
 
     for (const h of hands) {
       if (Object.hasOwn(counts, h.grade)) counts[h.grade] += 1
       scoreSum += h.gtoScore
       evLossTotal += h.evLossBb
       freqDiffSum += h.freqDiffPct
+      const key = handKey(h)
+      const summary = handScores.get(key) ?? { score: 0, moves: 0 }
+      summary.score += h.gtoScore
+      summary.moves++
+      handScores.set(key, summary)
     }
 
     const mistakesCount = counts.mistake + counts.blunder
@@ -510,7 +525,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     ]
 
     return {
-      handsCount: hands.length,
+      handsCount: handScores.size,
       movesCount: hands.length,
       mistakesCount,
       gtoScoreAvg: hands.length ? Number((scoreSum / n).toFixed(1)) : 0,
@@ -524,14 +539,17 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
         return {
           potType: key,
           label,
-          handsCount: sub.length,
+          handsCount: new Set(sub.map(handKey)).size,
           gtoScoreAvg: sub.length
             ? Number((sub.reduce((s, x) => s + x.gtoScore, 0) / sub.length).toFixed(1))
             : 0,
           evLossTotal: Number(sub.reduce((s, x) => s + x.evLossBb, 0).toFixed(2)),
         }
       }),
-      scoreProgression: hands.slice(-100).map((h, i) => ({ handIndex: i + 1, gtoScore: h.gtoScore })),
+      scoreProgression: Array.from(handScores.values()).slice(-100).map(({ score, moves }, i) => ({
+        handIndex: i + 1,
+        gtoScore: Number((score / moves).toFixed(1)),
+      })),
     }
   }
 

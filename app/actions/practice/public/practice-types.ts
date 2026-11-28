@@ -392,6 +392,7 @@ export interface TrainerDecisionResult {
 export interface TrainerTableState {
   tableIndex: number
   handNo: number
+  handId: string
   phase: 'idle' | 'loading' | 'awaiting_action' | 'after_action' | 'hand_complete'
   gametype: string
   format: string
