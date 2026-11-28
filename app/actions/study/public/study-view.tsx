@@ -16,7 +16,7 @@ import { cards, cardText, grid, handClass, parseRange } from '../../../data/publ
 import { isCfrAbortError, runBrowserCfrSolve, runLivePreflopSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
 import { FULL_TREE_LABELS } from '../../../data/public/full-tree.ts'
 import type { LivePreflopPlan, LiveRangeSource } from '../../../data/public/live-preflop.ts'
-import type { GtoFlopReportRow, GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
+import type { GtoFlopReportRow, GtoGameMode, GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
 
@@ -63,7 +63,6 @@ import {
   normalizeSpotSolution,
   parseStudySearchParams,
   type CustomSolveDraft,
-  type GameModeItem,
   type GameVariant,
   type GmfFilters,
   type NodelockEntry,
@@ -240,7 +239,7 @@ export const StudyPage = clientEntry(
     let filterSuit: 'all' | 's' | 'h' | 'd' | 'c' = 'all'
 
     // GMF modal state
-    let gameModes: GameModeItem[] = DEFAULT_GAME_MODES
+    let gameModes: GtoGameMode[] = DEFAULT_GAME_MODES
     let gmfFilters: GmfFilters = defaultGmfFilters()
     let gmfSearch = ''
     let gmfStarredIds = new Set<string>(['Cash6mGeneral_6mNL25R25', 'Cash6mGeneral_6mNL50R50'])
@@ -1172,7 +1171,7 @@ export const StudyPage = clientEntry(
           fetch(routes.workbenchApi.savedSpotsList.href(), { signal: handle.signal }),
         ])
         if (gmRes.ok) {
-          const gmJson = (await gmRes.json()) as { results?: GameModeItem[] }
+          const gmJson = (await gmRes.json()) as { results?: GtoGameMode[] }
           if (Array.isArray(gmJson.results) && gmJson.results.length > 0) {
             gameModes = gmJson.results
           }
@@ -1397,7 +1396,7 @@ export const StudyPage = clientEntry(
       document.getElementById(`study-tab-${tab}`)?.focus()
     }
 
-    const selectGameMode = (mode: GameModeItem) => {
+    const selectGameMode = (mode: GtoGameMode) => {
       gametype = mode.id
       depth = String(mode.stackBb)
       preflopActions = board ? getDefaultPreflopLineForMode(mode.id) : ''
@@ -2520,7 +2519,7 @@ export const StudyPage = clientEntry(
         gmfSortDir = gmfSortDir === 'desc' ? 'asc' : 'desc'
         void handle.update()
       }
-      const onToggleModeStar = (m: GameModeItem, e: Dispatched<PointerEvent, HTMLButtonElement>) => {
+      const onToggleModeStar = (m: GtoGameMode, e: Dispatched<PointerEvent, HTMLButtonElement>) => {
         e.stopPropagation()
         const next = new Set(gmfStarredIds)
         if (next.has(m.id)) next.delete(m.id)

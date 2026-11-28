@@ -1,6 +1,6 @@
-import type { GameModeItem } from './study-types.ts'
+import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
 
-export const DEFAULT_GAME_MODES: GameModeItem[] = [
+export const DEFAULT_GAME_MODES: GtoGameMode[] = [
   { id: 'Cash6mGeneral_6mNL25R25', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 30, treeStyle: 'General', stakes: 'NL25', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL25 • 允许冷跟 2.5x', isDefault: true, nodeCount: 49, spotCount: 13 },
   { id: 'Cash6mGeneral_6mNL50R50', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL50', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL50 • 允许冷跟 2.5x', isDefault: true, nodeCount: 49, spotCount: 13 },
   { id: 'Cash6mGeneral_6mNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL100 • 允许冷跟 2.5x', isDefault: false, nodeCount: 49, spotCount: 13 },

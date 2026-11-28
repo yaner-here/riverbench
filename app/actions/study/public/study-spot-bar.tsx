@@ -1,11 +1,12 @@
 import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
-import type { CustomSolveDraft, GameModeItem, SavedSpotItem } from './study-types.ts'
+import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
+import type { CustomSolveDraft, SavedSpotItem } from './study-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 type StudySpotBarProps = {
-  activeModeObj: GameModeItem
+  activeModeObj: GtoGameMode
   depth: string
   openBoardPicker: (slotOverride?: number) => void
   boardCardsList: { rank: string; suit: 's' | 'h' | 'd' | 'c'; code: string; }[]
