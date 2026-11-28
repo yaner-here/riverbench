@@ -588,7 +588,7 @@ export function simulatePostflopStreet(
 
   for (let i = 0; i < rawTokens.length; i++) {
     if (pending.length === 0) break
-    const seatIdx = pending.shift()!
+    const seatIdx = pending[0]!
     const pos = seats[seatIdx]!
     const seatCap = startStack(pos)
     const raw = rawTokens[i]!
@@ -600,6 +600,8 @@ export function simulatePostflopStreet(
     const committedBefore = committed[pos] ?? 0
     const stackBeforeBb = Math.max(0, Number((seatCap - committedBefore).toFixed(1)))
     const toCallBeforeBb = Math.max(0, Number((Math.min(seatCap, highestBet) - committedBefore).toFixed(2)))
+    if (upper === 'X' && toCallBeforeBb > 0) break
+    pending.shift()
     const roleLabel = formatPostflopSeatLabel(pos)
 
     if (upper === 'F') {

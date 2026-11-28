@@ -33,6 +33,14 @@ function makeSpot(overrides: Partial<SpotSolutionModel>): SpotSolutionModel {
 }
 
 describe('Study Action Rail & Street Closure Progression', () => {
+  test('keeps the decision open when a player tries to check facing a postflop bet', () => {
+    const line = simulatePostflopStreet('B50-X-C', ['BB', 'BTN'], 10)
+    expect(line).toMatchObject({
+      normalized: 'B50', closed: false, reason: null, actorPos: 'BTN', facingBetBb: 5,
+      potBb: 15, committed: { BB: 5, BTN: 0 },
+    })
+    expect(simulatePostflopStreet('B50-C', ['BB', 'BTN'], 10)).toMatchObject({ closed: true, reason: 'call', potBb: 20 })
+  })
   test('river all-ins only allow a raise when the actor and another live player can add chips beyond the call', () => {
     for (const { actions, stacks, actorPos, canRaise } of [
       { actions: 'B50-RAI', stacks: { SB: 30, BB: 30 }, actorPos: 'SB', canRaise: false },
