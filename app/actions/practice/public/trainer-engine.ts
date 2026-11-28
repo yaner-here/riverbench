@@ -3,12 +3,8 @@ import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
 import { hasConditionalGtoStats } from '../../../data/public/gto-sample-evidence.ts'
 import { runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
-import {
-  analyzePreflopActions,
-  computePreflopFallbackSpot,
-  inferPlayersCountFromGametype,
-  postflopCommitmentTarget,
-} from '../../study/public/study-types.ts'
+import { analyzePreflopActions, inferPlayersCountFromGametype, postflopCommitmentTarget } from '../../../data/public/hand-progression.ts'
+import { computePreflopFallbackSpot } from '../../../data/public/preflop-spot.ts'
 import { apiGetSpotSolution, apiListAggregatedReports } from './practice-api.ts'
 import {
   GRADE_META,

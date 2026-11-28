@@ -1,7 +1,9 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
-import { actionColorMap, buildMatrixGradient, type CustomSolveDraft, type SpotSolutionModel, type CurrentStreetStatus, type MatrixCell, type SpotAction } from './study-types.ts'
+import { actionColorMap, buildMatrixGradient, type CustomSolveDraft } from './study-types.ts'
+import type { SpotSolutionModel, MatrixCell, SpotAction } from '../../../data/public/spot-solution.ts'
+import type { CurrentStreetStatus } from '../../../data/public/hand-progression.ts'
 
 const FILTER_CATEGORY_LABELS = new Map([
   ['同花听牌', '同花'],

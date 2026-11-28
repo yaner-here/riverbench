@@ -1,5 +1,5 @@
 import type { LivePreflopAlgorithm, LivePreflopProgress, LivePreflopResult } from '../../../data/public/live-preflop.ts'
-import type { MatrixCell, SpotAction, SpotSolutionModel } from './study-types.ts'
+import type { MatrixCell, SpotAction, SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 export type StudyPreflopAlgorithm = LivePreflopAlgorithm | 'fast'
 

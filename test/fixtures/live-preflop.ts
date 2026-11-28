@@ -1,4 +1,4 @@
-import { computePreflopFallbackSpot } from '../../app/actions/study/public/study-types.ts'
+import { computePreflopFallbackSpot } from '../../app/data/public/preflop-spot.ts'
 import type { GtoSpotPayload } from '../../app/data/storage/interfaces.ts'
 
 export const cashPreflop = { gametype: 'Cash4mGeneral_4mNL50R50', depth: '50' }

@@ -1,7 +1,8 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
-import { RANKS_DESC, parseBoardCards, type FlopReportItem } from './study-types.ts'
+import { RANKS_DESC, parseBoardCards } from '../../../data/public/hand-progression.ts'
+import type { FlopReportItem } from './study-types.ts'
 
 type StudyFlopReportsProps = {
   reportSearch: string

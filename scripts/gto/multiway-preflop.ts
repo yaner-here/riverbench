@@ -1,7 +1,7 @@
 import { mkdir, readFile } from 'node:fs/promises'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import { derivePostflopRangesFromPreflop, analyzePreflopActions } from '../../app/actions/study/public/study-types.ts'
+import { derivePostflopRangesFromPreflop, analyzePreflopActions } from '../../app/data/public/hand-progression.ts'
 import { deck, parseRange } from '../../app/data/public/poker.js'
 import { openGtoLibrarySqlite, type GtoDb } from '../../app/data/storage/drizzle/connection.ts'
 import { gtoNodes } from '../../app/data/storage/drizzle/gto-schema.ts'

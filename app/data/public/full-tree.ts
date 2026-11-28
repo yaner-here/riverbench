@@ -6,6 +6,15 @@ export const FULL_TREE_LABELS = {
   vanilla: '全树 Vanilla CFR', cfr_plus: '全树 CFR+', dcfr: '全树 DCFR',
 } as const satisfies Record<FullTreeAlgorithm, string>
 
+export interface FullTreeEvidence {
+  algorithm: FullTreeAlgorithm
+  nodes: number
+  nashConv: number
+  evUnit: 'BB' | '奖金池百分点'
+  deck: string[]
+  combinationsBySeat: Record<string, number>
+}
+
 export interface FullTreePlan {
   algorithm: FullTreeAlgorithm
   variant: 'nlhe' | 'plo4' | 'plo5'

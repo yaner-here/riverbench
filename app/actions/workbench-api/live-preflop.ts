@@ -1,13 +1,8 @@
 import { deck, grid, handClass, parseRange } from '../../data/public/poker.js'
 import type { LivePreflopAlgorithm, LivePreflopPlan, LiveRangeSource } from '../../data/public/live-preflop.ts'
 import type { GtoSpotPayload, GtoSpotQuery } from '../../data/storage/interfaces.ts'
-import {
-  analyzePreflopActions,
-  computePreflopFallbackSpot,
-  derivePreflopRangeForSeat,
-  matchesSampledPreflopSpot,
-  type PreflopActionAnalysis,
-} from '../study/public/study-types.ts'
+import { analyzePreflopActions, derivePreflopRangeForSeat, type PreflopActionAnalysis } from '../../data/public/hand-progression.ts'
+import { computePreflopFallbackSpot, matchesSampledPreflopSpot } from '../../data/public/preflop-spot.ts'
 import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec, type SizeSpec } from '../../../scripts/gto/profile-specs.ts'
 import type { PreflopSizeOverride } from '../../../scripts/gto/preflop-sizes.ts'
 

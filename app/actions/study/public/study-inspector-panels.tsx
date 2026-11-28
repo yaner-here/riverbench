@@ -1,7 +1,8 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
-import { buildMatrixGradient, type ComboItem, type SpotSolutionModel, type MatrixCell } from './study-types.ts'
+import { buildMatrixGradient } from './study-types.ts'
+import type { ComboItem, SpotSolutionModel, MatrixCell } from '../../../data/public/spot-solution.ts'
 
 type StudyBreakdownProps = {
   spot: SpotSolutionModel

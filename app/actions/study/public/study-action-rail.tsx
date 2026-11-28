@@ -1,7 +1,9 @@
 import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
-import { type SpotSolutionModel, type CurrentStreetStatus, type PostflopStreetSimulation, type PreflopActionAnalysis, type RailStep, type RailStepOption } from './study-types.ts'
+import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
+import type { CurrentStreetStatus, PostflopStreetSimulation, PreflopActionAnalysis } from '../../../data/public/hand-progression.ts'
+import type { RailStep, RailStepOption } from './study-types.ts'
 
 function getActionColorByKind(kind: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin'): string {
   if (kind === 'fold') return 'var(--clr-F)'

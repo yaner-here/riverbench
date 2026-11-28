@@ -4,7 +4,8 @@ import { getCfrWorkerHref, getGtoWasmHref, getMainScriptEntry, getStylesheetHref
 import { AuthKey } from '../middleware/storage.ts'
 import type { AppContext } from '../router.ts'
 import { Document, type WorkbenchPage } from './document.tsx'
-import { parseBoardCards, parseStudySearchParams } from './study/public/study-types.ts'
+import { parseBoardCards } from '../data/public/hand-progression.ts'
+import { parseStudySearchParams } from './study/public/study-types.ts'
 
 type RenderableContext = Pick<AppContext, 'render' | 'url'> &
   Parameters<typeof getCspNonce>[0] & { get?: (key: any) => any }
