@@ -1,0 +1,1248 @@
+{
+  "schema": "river-gto-preflop-65depths-manifest/v1",
+  "solverBinarySha256": "fa080226fe97a5ef3a9bdc7dd5d115f4ba58ebff1643ea68dc9f4da1bf45465a",
+  "groupsSolved": 65,
+  "groupsRequested": 65,
+  "catalogSha256": "66caa225e301c3252b6587a7e28d0a760038475c743d438a4443b30c9798084b",
+  "failedGroups": [],
+  "totalSpots": 1747,
+  "totalFlopReports": 0,
+  "scenarios": [
+    {
+      "groupId": "Cash6mGeneral_6mNL25R25__d20",
+      "profileId": "Cash6mGeneral_6mNL25R25",
+      "depthBb": 20,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL25R25__d20/spots.jsonl",
+      "spotsJsonlSha256": "5fc722307dc90590078f72ff44189a387091c7102803586c7c0b99af409bc6cf",
+      "elapsedMs": 90498
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL25R25__d30",
+      "profileId": "Cash6mGeneral_6mNL25R25",
+      "depthBb": 30,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL25R25__d30/spots.jsonl",
+      "spotsJsonlSha256": "98220191fd07890f8c646d52955a55853d339161e689beb50040fccb245f1149",
+      "elapsedMs": 102619
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL25R25__d50",
+      "profileId": "Cash6mGeneral_6mNL25R25",
+      "depthBb": 50,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL25R25__d50/spots.jsonl",
+      "spotsJsonlSha256": "aa0302137be4242000840a2c4b80bf0e889cae6eb33272caa58c49e3ff9e9cd4",
+      "elapsedMs": 106371
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL25R25__d100",
+      "profileId": "Cash6mGeneral_6mNL25R25",
+      "depthBb": 100,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL25R25__d100/spots.jsonl",
+      "spotsJsonlSha256": "cbd2a8ce7da1bf3d969d75248372bcc0eb40d9219747b8c897b687189bdcce9b",
+      "elapsedMs": 104351
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL50R50__d20",
+      "profileId": "Cash6mGeneral_6mNL50R50",
+      "depthBb": 20,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL50R50__d20/spots.jsonl",
+      "spotsJsonlSha256": "5cebf958019ecffb6f06138060385947eda0e84c8d283500e61596bc6540b0bb",
+      "elapsedMs": 91155
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL50R50__d30",
+      "profileId": "Cash6mGeneral_6mNL50R50",
+      "depthBb": 30,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL50R50__d30/spots.jsonl",
+      "spotsJsonlSha256": "af20740477436979b8b73f287119ba368d5867ba1da304a07bcffe1a99e2c07c",
+      "elapsedMs": 95076
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL50R50__d50",
+      "profileId": "Cash6mGeneral_6mNL50R50",
+      "depthBb": 50,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL50R50__d50/spots.jsonl",
+      "spotsJsonlSha256": "c5b37698346e286df8fbf6efa87f310e95808e5bec254f7c83e30269891f82be",
+      "elapsedMs": 101034
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL50R50__d100",
+      "profileId": "Cash6mGeneral_6mNL50R50",
+      "depthBb": 100,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL50R50__d100/spots.jsonl",
+      "spotsJsonlSha256": "e662b790eba138302243f0283781a5c766976de30b954ffc9e77ccb5aaf3490e",
+      "elapsedMs": 97303
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL50R50__d150",
+      "profileId": "Cash6mGeneral_6mNL50R50",
+      "depthBb": 150,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL50R50__d150/spots.jsonl",
+      "spotsJsonlSha256": "dc4d48e488791976d3d880cfb11af107e54b0c424e66ca6df0a08d3af51c9c10",
+      "elapsedMs": 99241
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL50R50__d200",
+      "profileId": "Cash6mGeneral_6mNL50R50",
+      "depthBb": 200,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL50R50__d200/spots.jsonl",
+      "spotsJsonlSha256": "bdd4a4b1a12c79ff7a109446ab222feacc2d19eb2cf2113ea5b62c48e0a322e4",
+      "elapsedMs": 100119
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL100R100__d30",
+      "profileId": "Cash6mGeneral_6mNL100R100",
+      "depthBb": 30,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL100R100__d30/spots.jsonl",
+      "spotsJsonlSha256": "e9b9cbc24ee40a793db2a57c38d3e5d922e0c786079766f82d1c03c6c2ec31e3",
+      "elapsedMs": 101576
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL100R100__d50",
+      "profileId": "Cash6mGeneral_6mNL100R100",
+      "depthBb": 50,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL100R100__d50/spots.jsonl",
+      "spotsJsonlSha256": "de52dce38df3287ee4dacbfa97de45d41185d0c41f2851b64a801254b77a2ee7",
+      "elapsedMs": 104908
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL100R100__d100",
+      "profileId": "Cash6mGeneral_6mNL100R100",
+      "depthBb": 100,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL100R100__d100/spots.jsonl",
+      "spotsJsonlSha256": "cc1649566226f1571e350029d43c45b64c4c2165dab3e206eaba2a329941e0e8",
+      "elapsedMs": 103007
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL100R100__d150",
+      "profileId": "Cash6mGeneral_6mNL100R100",
+      "depthBb": 150,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL100R100__d150/spots.jsonl",
+      "spotsJsonlSha256": "4d87810813297b844b2bc8a63867b82bef90620c552551c784b152b29910b08f",
+      "elapsedMs": 103087
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL100R100__d200",
+      "profileId": "Cash6mGeneral_6mNL100R100",
+      "depthBb": 200,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL100R100__d200/spots.jsonl",
+      "spotsJsonlSha256": "0d90bf4ea2dd37b4780d8bff8268f6b1204cd28ecb9b3c8623808ff2cbfc4506",
+      "elapsedMs": 96207
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL500R500__d50",
+      "profileId": "Cash6mGeneral_6mNL500R500",
+      "depthBb": 50,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL500R500__d50/spots.jsonl",
+      "spotsJsonlSha256": "be9b4f349656ea7419ea818c16e59b6f3e23298bf3fc7339186b42760ee46ae1",
+      "elapsedMs": 99713
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL500R500__d100",
+      "profileId": "Cash6mGeneral_6mNL500R500",
+      "depthBb": 100,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL500R500__d100/spots.jsonl",
+      "spotsJsonlSha256": "469f91f950cea4afe1a6dca5e4db7940ea65518e4185c4f24117137666500324",
+      "elapsedMs": 104987
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL500R500__d150",
+      "profileId": "Cash6mGeneral_6mNL500R500",
+      "depthBb": 150,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL500R500__d150/spots.jsonl",
+      "spotsJsonlSha256": "81c2a4a9a8261f8dea70d176db16316065bc9e35c2f0a8799f072871cfb45597",
+      "elapsedMs": 98363
+    },
+    {
+      "groupId": "Cash6mGeneral_6mNL500R500__d200",
+      "profileId": "Cash6mGeneral_6mNL500R500",
+      "depthBb": 200,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mGeneral_6mNL500R500__d200/spots.jsonl",
+      "spotsJsonlSha256": "f5b6ff57f7a8c4823622cf21c2d589126225ff333475a5783388cd0bd10325aa",
+      "elapsedMs": 100713
+    },
+    {
+      "groupId": "Cash6mSimple_6mNL50R50__d50",
+      "profileId": "Cash6mSimple_6mNL50R50",
+      "depthBb": 50,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 21,
+        "byStreet": {
+          "preflop": 21,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mSimple_6mNL50R50__d50/spots.jsonl",
+      "spotsJsonlSha256": "db4de44d05ebcfddaff422f1e90e18843a5394c3fd1da87b024d8d433360c7cf",
+      "elapsedMs": 50660
+    },
+    {
+      "groupId": "Cash6mSimple_6mNL50R50__d100",
+      "profileId": "Cash6mSimple_6mNL50R50",
+      "depthBb": 100,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 21,
+        "byStreet": {
+          "preflop": 21,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mSimple_6mNL50R50__d100/spots.jsonl",
+      "spotsJsonlSha256": "013cdf1e2c53ddaea1810e43acc042cf3131bc7f907bae023721c4909309a548",
+      "elapsedMs": 49628
+    },
+    {
+      "groupId": "Cash6mSimple_6mNL50R50__d200",
+      "profileId": "Cash6mSimple_6mNL50R50",
+      "depthBb": 200,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 21,
+        "byStreet": {
+          "preflop": 21,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mSimple_6mNL50R50__d200/spots.jsonl",
+      "spotsJsonlSha256": "1f2ace97ec5f231d4f05e3e4605e8341bbc8c5f980cde57e805c63d6b63490e7",
+      "elapsedMs": 45611
+    },
+    {
+      "groupId": "Cash6mResearch_6mNL500R500__d100",
+      "profileId": "Cash6mResearch_6mNL500R500",
+      "depthBb": 100,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mResearch_6mNL500R500__d100/spots.jsonl",
+      "spotsJsonlSha256": "c179b19677baeabe9d1ef0d11370498d2402ae25fa5e710d825170fafb23e6ae",
+      "elapsedMs": 99965
+    },
+    {
+      "groupId": "Cash6mResearch_6mNL500R500__d150",
+      "profileId": "Cash6mResearch_6mNL500R500",
+      "depthBb": 150,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mResearch_6mNL500R500__d150/spots.jsonl",
+      "spotsJsonlSha256": "314c3b16f7b61cd583bd061f2703ff1f06cd9404c435e7ee452d56b21e3c3a16",
+      "elapsedMs": 103313
+    },
+    {
+      "groupId": "Cash6mResearch_6mNL500R500__d200",
+      "profileId": "Cash6mResearch_6mNL500R500",
+      "depthBb": 200,
+      "clustersSolved": 2,
+      "counts": {
+        "totalSpots": 25,
+        "byStreet": {
+          "preflop": 25,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mResearch_6mNL500R500__d200/spots.jsonl",
+      "spotsJsonlSha256": "6648ab5e89293786ce4fba1c0804cafb5658d0a817c7d553406646e458914bfc",
+      "elapsedMs": 92375
+    },
+    {
+      "groupId": "Cash4mGeneral_4mNL50R50__d50",
+      "profileId": "Cash4mGeneral_4mNL50R50",
+      "depthBb": 50,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 12,
+        "byStreet": {
+          "preflop": 12,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash4mGeneral_4mNL50R50__d50/spots.jsonl",
+      "spotsJsonlSha256": "5d21a8d80d916af72456f968bd44d56a7f6a13c89b5b448e5d655a6e6de001ad",
+      "elapsedMs": 30099
+    },
+    {
+      "groupId": "Cash4mGeneral_4mNL50R50__d100",
+      "profileId": "Cash4mGeneral_4mNL50R50",
+      "depthBb": 100,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 12,
+        "byStreet": {
+          "preflop": 12,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash4mGeneral_4mNL50R50__d100/spots.jsonl",
+      "spotsJsonlSha256": "b7fa044bf7275d155abce8cd3b434a0a8b54c8b8ff11519a3c1e9b7e29be9bf7",
+      "elapsedMs": 28780
+    },
+    {
+      "groupId": "Cash4mGeneral_4mNL50R50__d200",
+      "profileId": "Cash4mGeneral_4mNL50R50",
+      "depthBb": 200,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 12,
+        "byStreet": {
+          "preflop": 12,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash4mGeneral_4mNL50R50__d200/spots.jsonl",
+      "spotsJsonlSha256": "2b2923ca0cf179007e87004fe2555720b2cae9e7ffb31e6b9879afa6149184b3",
+      "elapsedMs": 36584
+    },
+    {
+      "groupId": "Cash4mGeneral_4mNL100R100__d50",
+      "profileId": "Cash4mGeneral_4mNL100R100",
+      "depthBb": 50,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 12,
+        "byStreet": {
+          "preflop": 12,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash4mGeneral_4mNL100R100__d50/spots.jsonl",
+      "spotsJsonlSha256": "b94a6dcc9824af20f80f2cdd42cdec28758a49993be4a14752b02d3c39bfce12",
+      "elapsedMs": 30837
+    },
+    {
+      "groupId": "Cash4mGeneral_4mNL100R100__d100",
+      "profileId": "Cash4mGeneral_4mNL100R100",
+      "depthBb": 100,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 12,
+        "byStreet": {
+          "preflop": 12,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash4mGeneral_4mNL100R100__d100/spots.jsonl",
+      "spotsJsonlSha256": "f13a519077bcf05feac081ed7f74db46856c00a5518003afc149283556bdb3b4",
+      "elapsedMs": 24482
+    },
+    {
+      "groupId": "CashHuGeneral_HuNL100R100__d50",
+      "profileId": "CashHuGeneral_HuNL100R100",
+      "depthBb": 50,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 3,
+        "byStreet": {
+          "preflop": 3,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "CashHuGeneral_HuNL100R100__d50/spots.jsonl",
+      "spotsJsonlSha256": "40293cfd2142cf9d82bb3fd9192243c3684dc101d4c7971b6bf31dfe83f56fa2",
+      "elapsedMs": 2395
+    },
+    {
+      "groupId": "CashHuGeneral_HuNL100R100__d100",
+      "profileId": "CashHuGeneral_HuNL100R100",
+      "depthBb": 100,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 3,
+        "byStreet": {
+          "preflop": 3,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "CashHuGeneral_HuNL100R100__d100/spots.jsonl",
+      "spotsJsonlSha256": "251361e88c1d8ef2995435dc2095ee4c45b6f6af901036349681a4f7eb5e8e54",
+      "elapsedMs": 3352
+    },
+    {
+      "groupId": "CashHuGeneral_HuNL100R100__d200",
+      "profileId": "CashHuGeneral_HuNL100R100",
+      "depthBb": 200,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 3,
+        "byStreet": {
+          "preflop": 3,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "CashHuGeneral_HuNL100R100__d200/spots.jsonl",
+      "spotsJsonlSha256": "dead7ed678556c9670409323aa440b17691f944db8bf24d35e75e5ef38b934b3",
+      "elapsedMs": 3184
+    },
+    {
+      "groupId": "Cash9mAnte_9mNL100R100__d50",
+      "profileId": "Cash9mAnte_9mNL100R100",
+      "depthBb": 50,
+      "clustersSolved": 20,
+      "counts": {
+        "totalSpots": 52,
+        "byStreet": {
+          "preflop": 52,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash9mAnte_9mNL100R100__d50/spots.jsonl",
+      "spotsJsonlSha256": "ff4b198a6836e98e249df6c589437df12814fb2e5fe08266e7222f0bb8bbafde",
+      "elapsedMs": 608674
+    },
+    {
+      "groupId": "Cash9mAnte_9mNL100R100__d100",
+      "profileId": "Cash9mAnte_9mNL100R100",
+      "depthBb": 100,
+      "clustersSolved": 20,
+      "counts": {
+        "totalSpots": 52,
+        "byStreet": {
+          "preflop": 52,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash9mAnte_9mNL100R100__d100/spots.jsonl",
+      "spotsJsonlSha256": "e70e0c592b29b3d164da58b31ccc1900fececc2f8e6db7cc824ba4022d25c8a1",
+      "elapsedMs": 603961
+    },
+    {
+      "groupId": "Cash9mAnte_9mNL100R100__d150",
+      "profileId": "Cash9mAnte_9mNL100R100",
+      "depthBb": 150,
+      "clustersSolved": 20,
+      "counts": {
+        "totalSpots": 52,
+        "byStreet": {
+          "preflop": 52,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash9mAnte_9mNL100R100__d150/spots.jsonl",
+      "spotsJsonlSha256": "f7b3e39aaee77508bfa2e72b93829ea62a9adfe7cc7a95de094a365192444b83",
+      "elapsedMs": 610955
+    },
+    {
+      "groupId": "Cash6mStraddleAnte_6mNL100__d100",
+      "profileId": "Cash6mStraddleAnte_6mNL100",
+      "depthBb": 100,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 24,
+        "byStreet": {
+          "preflop": 24,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mStraddleAnte_6mNL100__d100/spots.jsonl",
+      "spotsJsonlSha256": "7b07916f717d00a4be8719c462cf2fe6566f28933bff036e702512534802f97d",
+      "elapsedMs": 42182
+    },
+    {
+      "groupId": "Cash6mStraddleAnte_6mNL100__d200",
+      "profileId": "Cash6mStraddleAnte_6mNL100",
+      "depthBb": 200,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 24,
+        "byStreet": {
+          "preflop": 24,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Cash6mStraddleAnte_6mNL100__d200/spots.jsonl",
+      "spotsJsonlSha256": "fff9e9dbdb70edb882284e409a63a11eabd673337e0d060a7f72a89a2606bdc6",
+      "elapsedMs": 44028
+    },
+    {
+      "groupId": "Mtt8mClassic_Ante40__d15",
+      "profileId": "Mtt8mClassic_Ante40",
+      "depthBb": 15,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mClassic_Ante40__d15/spots.jsonl",
+      "spotsJsonlSha256": "cdb71a11c8680fbb312d494e142e2381e3c328666255e6f8009feb509c9cae6a",
+      "elapsedMs": 304201
+    },
+    {
+      "groupId": "Mtt8mClassic_Ante40__d25",
+      "profileId": "Mtt8mClassic_Ante40",
+      "depthBb": 25,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mClassic_Ante40__d25/spots.jsonl",
+      "spotsJsonlSha256": "f6e00410b0710c1cdee96ad806b4b7dfd737062c53d64d70152467b8b1f2c8a1",
+      "elapsedMs": 340452
+    },
+    {
+      "groupId": "Mtt8mClassic_Ante40__d40",
+      "profileId": "Mtt8mClassic_Ante40",
+      "depthBb": 40,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mClassic_Ante40__d40/spots.jsonl",
+      "spotsJsonlSha256": "8215148bd21d5e046c0e05814f196b00c3f0d22ef102e5b2adab2b30a9b7a0dc",
+      "elapsedMs": 343819
+    },
+    {
+      "groupId": "Mtt8mClassic_Ante40__d60",
+      "profileId": "Mtt8mClassic_Ante40",
+      "depthBb": 60,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mClassic_Ante40__d60/spots.jsonl",
+      "spotsJsonlSha256": "ee1eee5037a35f893f69861657c5e4d84c4b9df7c1d4cf564ada754b94f1b8f0",
+      "elapsedMs": 351312
+    },
+    {
+      "groupId": "Mtt8mClassic_Ante40__d72",
+      "profileId": "Mtt8mClassic_Ante40",
+      "depthBb": 72,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mClassic_Ante40__d72/spots.jsonl",
+      "spotsJsonlSha256": "b405c9cd3d8ee8a11f03828f87e01560a0d27d0f7f0a0453e94f6542141584c3",
+      "elapsedMs": 357700
+    },
+    {
+      "groupId": "Mtt8mClassic_Regular25__d15",
+      "profileId": "Mtt8mClassic_Regular25",
+      "depthBb": 15,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mClassic_Regular25__d15/spots.jsonl",
+      "spotsJsonlSha256": "55b368d64cf92beb95ae2f052ea2d451f360de5add5db87cceccfd78e5827f35",
+      "elapsedMs": 295181
+    },
+    {
+      "groupId": "Mtt8mClassic_Regular25__d25",
+      "profileId": "Mtt8mClassic_Regular25",
+      "depthBb": 25,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mClassic_Regular25__d25/spots.jsonl",
+      "spotsJsonlSha256": "b86ba3f9489c4e6c6739b0f874ceab2586ee9764d639a525c918138672760a52",
+      "elapsedMs": 314153
+    },
+    {
+      "groupId": "Mtt8mClassic_Regular25__d40",
+      "profileId": "Mtt8mClassic_Regular25",
+      "depthBb": 40,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mClassic_Regular25__d40/spots.jsonl",
+      "spotsJsonlSha256": "969b7721cff1e4764896af1dd11f3ca0ea00e559c5fc78721fc8da7c06ae333d",
+      "elapsedMs": 335604
+    },
+    {
+      "groupId": "Mtt8mAnte_60bb__d25",
+      "profileId": "Mtt8mAnte_60bb",
+      "depthBb": 25,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mAnte_60bb__d25/spots.jsonl",
+      "spotsJsonlSha256": "04371d1f2a4d8d76635c4a94fb277cf64754642f8c34db1ae4d7b56aea3629b3",
+      "elapsedMs": 316703
+    },
+    {
+      "groupId": "Mtt8mAnte_60bb__d40",
+      "profileId": "Mtt8mAnte_60bb",
+      "depthBb": 40,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mAnte_60bb__d40/spots.jsonl",
+      "spotsJsonlSha256": "d1487d17d21da938caf229b9fdd76491cdba35415f65dbc45708124cae7b37f7",
+      "elapsedMs": 336432
+    },
+    {
+      "groupId": "Mtt8mAnte_60bb__d60",
+      "profileId": "Mtt8mAnte_60bb",
+      "depthBb": 60,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mAnte_60bb__d60/spots.jsonl",
+      "spotsJsonlSha256": "59b0a223f55f1d987756f696f27419f19c3c7aa306e19dedf4f124555888ea3b",
+      "elapsedMs": 351154
+    },
+    {
+      "groupId": "Mtt8mAnte_60bb__d72",
+      "profileId": "Mtt8mAnte_60bb",
+      "depthBb": 72,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mAnte_60bb__d72/spots.jsonl",
+      "spotsJsonlSha256": "1a41cc51cebfc8e608e0631a9c5aae712b84c037289457e03c55a8702d6818ab",
+      "elapsedMs": 329119
+    },
+    {
+      "groupId": "Mtt8mPko_Pko40__d15",
+      "profileId": "Mtt8mPko_Pko40",
+      "depthBb": 15,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mPko_Pko40__d15/spots.jsonl",
+      "spotsJsonlSha256": "eafb34a757cd3234a0f25b70830202341a894d90c1cc645bbd30af01fc1b8c55",
+      "elapsedMs": 244855
+    },
+    {
+      "groupId": "Mtt8mPko_Pko40__d25",
+      "profileId": "Mtt8mPko_Pko40",
+      "depthBb": 25,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mPko_Pko40__d25/spots.jsonl",
+      "spotsJsonlSha256": "c82c446e92b14e6264bb73c0d4eeb607f0dafd96fe7b6959731c36f43afc4f77",
+      "elapsedMs": 291146
+    },
+    {
+      "groupId": "Mtt8mPko_Pko40__d40",
+      "profileId": "Mtt8mPko_Pko40",
+      "depthBb": 40,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mPko_Pko40__d40/spots.jsonl",
+      "spotsJsonlSha256": "bb9b40a8febbca8f82832352ee8ae032d1218ae74390c3dd991da7f7481a697d",
+      "elapsedMs": 303948
+    },
+    {
+      "groupId": "Mtt8mPko_Pko40__d60",
+      "profileId": "Mtt8mPko_Pko40",
+      "depthBb": 60,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mPko_Pko40__d60/spots.jsonl",
+      "spotsJsonlSha256": "a028b38c6fa21c5345f40cd1a82ea6a9e0bf627ea2f76dae19a5ae13a27c1874",
+      "elapsedMs": 311202
+    },
+    {
+      "groupId": "Mtt8mPko_Pko40__d72",
+      "profileId": "Mtt8mPko_Pko40",
+      "depthBb": 72,
+      "clustersSolved": 14,
+      "counts": {
+        "totalSpots": 42,
+        "byStreet": {
+          "preflop": 42,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Mtt8mPko_Pko40__d72/spots.jsonl",
+      "spotsJsonlSha256": "1111d61167ba1a380da6bd814fe68c11fca14ecfdd7b66f9767c23e2a31609e0",
+      "elapsedMs": 319187
+    },
+    {
+      "groupId": "Spins3mGeneral_NoLimp__d15",
+      "profileId": "Spins3mGeneral_NoLimp",
+      "depthBb": 15,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 6,
+        "byStreet": {
+          "preflop": 6,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Spins3mGeneral_NoLimp__d15/spots.jsonl",
+      "spotsJsonlSha256": "5a305f0a9d7914fd9df1104e5651b2d4f3f3b49408ebea46cb34955e96f11af0",
+      "elapsedMs": 3848
+    },
+    {
+      "groupId": "Spins3mGeneral_NoLimp__d20",
+      "profileId": "Spins3mGeneral_NoLimp",
+      "depthBb": 20,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 6,
+        "byStreet": {
+          "preflop": 6,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Spins3mGeneral_NoLimp__d20/spots.jsonl",
+      "spotsJsonlSha256": "5263c3b67983cd69c788e0e36798d6325647763399323ec905b8f07bb9d9fc22",
+      "elapsedMs": 5037
+    },
+    {
+      "groupId": "Spins3mGeneral_NoLimp__d25",
+      "profileId": "Spins3mGeneral_NoLimp",
+      "depthBb": 25,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 6,
+        "byStreet": {
+          "preflop": 6,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "Spins3mGeneral_NoLimp__d25/spots.jsonl",
+      "spotsJsonlSha256": "b0ee0321fc39b1fd0c32043c599fe99c84c5e3d4c4e22882cb7b3857cba2a28c",
+      "elapsedMs": 5836
+    },
+    {
+      "groupId": "HuSngGeneral_Hu20__d15",
+      "profileId": "HuSngGeneral_Hu20",
+      "depthBb": 15,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 3,
+        "byStreet": {
+          "preflop": 3,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "HuSngGeneral_Hu20__d15/spots.jsonl",
+      "spotsJsonlSha256": "57458d55ffdafe0ba1c9d66007ac32a0ed9d909a8255d95e94be74a5b0c0b71d",
+      "elapsedMs": 2916
+    },
+    {
+      "groupId": "HuSngGeneral_Hu20__d20",
+      "profileId": "HuSngGeneral_Hu20",
+      "depthBb": 20,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 3,
+        "byStreet": {
+          "preflop": 3,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "HuSngGeneral_Hu20__d20/spots.jsonl",
+      "spotsJsonlSha256": "c7af0b5e7157200414e96892d2f8e5a0acd1ea65f30b563ef3845b78e4b79fc5",
+      "elapsedMs": 4660
+    },
+    {
+      "groupId": "HuSngGeneral_Hu20__d25",
+      "profileId": "HuSngGeneral_Hu20",
+      "depthBb": 25,
+      "clustersSolved": 1,
+      "counts": {
+        "totalSpots": 3,
+        "byStreet": {
+          "preflop": 3,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "HuSngGeneral_Hu20__d25/spots.jsonl",
+      "spotsJsonlSha256": "6e2bed7ac6b56b7ba8d0ebdb3aa07b698eb914e21f8c1847078c2e1d1656d370",
+      "elapsedMs": 3994
+    },
+    {
+      "groupId": "PLO4Cash6m500zSimpleAI__d50",
+      "profileId": "PLO4Cash6m500zSimpleAI",
+      "depthBb": 50,
+      "clustersSolved": 7,
+      "counts": {
+        "totalSpots": 30,
+        "byStreet": {
+          "preflop": 30,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "PLO4Cash6m500zSimpleAI__d50/spots.jsonl",
+      "spotsJsonlSha256": "4f2f55e24c907e0a6b3ed4daf6e90e56e5e970d7ae550ce9862da74993c95766",
+      "elapsedMs": 273734
+    },
+    {
+      "groupId": "PLO4Cash6m500zSimpleAI__d100",
+      "profileId": "PLO4Cash6m500zSimpleAI",
+      "depthBb": 100,
+      "clustersSolved": 7,
+      "counts": {
+        "totalSpots": 30,
+        "byStreet": {
+          "preflop": 30,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "PLO4Cash6m500zSimpleAI__d100/spots.jsonl",
+      "spotsJsonlSha256": "e77408498166185c67e494a00a7496058cf24d50897d7aeb14de1765d2657eb5",
+      "elapsedMs": 171855
+    },
+    {
+      "groupId": "PLO5Cash6m500zSimpleAI__d50",
+      "profileId": "PLO5Cash6m500zSimpleAI",
+      "depthBb": 50,
+      "clustersSolved": 7,
+      "counts": {
+        "totalSpots": 30,
+        "byStreet": {
+          "preflop": 30,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "PLO5Cash6m500zSimpleAI__d50/spots.jsonl",
+      "spotsJsonlSha256": "7f0b067c88e00b14dfe4009798b956da1a5d9b14718a4065ebeba15f51de647f",
+      "elapsedMs": 155424
+    },
+    {
+      "groupId": "PLO5Cash6m500zSimpleAI__d100",
+      "profileId": "PLO5Cash6m500zSimpleAI",
+      "depthBb": 100,
+      "clustersSolved": 7,
+      "counts": {
+        "totalSpots": 30,
+        "byStreet": {
+          "preflop": 30,
+          "flop": 0,
+          "turn": 0,
+          "river": 0
+        },
+        "flopReports": 0
+      },
+      "spotsJsonlPath": "PLO5Cash6m500zSimpleAI__d100/spots.jsonl",
+      "spotsJsonlSha256": "7bbfb465b15cd3571f910321b970dc74be610418eedffcd820b9d38919ad80aa",
+      "elapsedMs": 167918
+    }
+  ],
+  "samplingEvidenceSha256": "3a212a5bf405f3b6cd033b26d4cfc3895ffef8ad8a7137434062411eaee38314"
+}

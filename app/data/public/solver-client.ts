@@ -6,7 +6,8 @@ import {
   type BrowserSolveResult,
 } from './browser-cfr.ts'
 import { preloadGtoWasm, resolveGtoWasmUrl } from './wasm-solver.ts'
-import { LIVE_PREFLOP_TIMEOUT_MS, type LivePreflopOutcome, type LivePreflopPlan } from './live-preflop.ts'
+import type { LivePreflopOutcome, LivePreflopPlan, LivePreflopProgress } from './live-preflop.ts'
+import type { FullTreePlan, FullTreeResult } from './full-tree.ts'
 import type { CfrWorkerRequest } from './cfr-worker.ts'
 
 export { isCfrAbortError }
@@ -161,6 +162,7 @@ export async function runLivePreflopSolve(
   plan: LivePreflopPlan,
   onProgress: (percent: number) => void,
   signal: AbortSignal,
+  onSamplingProgress: (progress: LivePreflopProgress) => void,
 ): Promise<LivePreflopOutcome> {
   if (signal.aborted) throw createAbortError()
   if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') return { kind: 'unavailable' }
@@ -173,7 +175,6 @@ export async function runLivePreflopSolve(
   }
   return new Promise((resolve, reject) => {
     const close = () => {
-      clearTimeout(timer)
       signal.removeEventListener('abort', abort)
       worker.terminate()
     }
@@ -185,12 +186,20 @@ export async function runLivePreflopSolve(
       close()
       resolve(outcome)
     }
-    const timer = setTimeout(() => finish({ kind: 'budget' }), LIVE_PREFLOP_TIMEOUT_MS)
     signal.addEventListener('abort', abort, { once: true })
     worker.onmessage = ({ data }) => {
       if (data.id !== 'live-preflop') return
-      if (data.type === 'progress') onProgress(data.progress)
-      else if (data.type === 'done') finish(data.ok ? data.result : { kind: 'unavailable' })
+      if (data.type === 'progress') {
+        onProgress(data.progress)
+      } else if (data.type === 'sampling-progress') {
+        onSamplingProgress(data.progress)
+      } else if (data.type === 'done') {
+        if (data.ok) finish(data.result)
+        else {
+          close()
+          reject(new Error(data.error))
+        }
+      }
     }
     worker.onerror = () => finish({ kind: 'unavailable' })
     worker.onmessageerror = () => finish({ kind: 'unavailable' })
@@ -199,6 +208,42 @@ export async function runLivePreflopSolve(
       worker.postMessage(request)
     } catch {
       finish({ kind: 'unavailable' })
+    }
+  })
+}
+
+export async function runFullTreeSolve(plan: FullTreePlan, signal: AbortSignal): Promise<FullTreeResult> {
+  if (signal.aborted) throw createAbortError()
+  if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') throw new Error('浏览器无法启动全树求解器。')
+  const worker = new Worker(resolveWorkerHref(), { type: 'module' })
+  return new Promise((resolve, reject) => {
+    const close = () => {
+      signal.removeEventListener('abort', abort)
+      worker.terminate()
+    }
+    const abort = () => {
+      close()
+      reject(createAbortError())
+    }
+    const fail = (message: string) => {
+      close()
+      reject(new Error(message))
+    }
+    signal.addEventListener('abort', abort, { once: true })
+    worker.onmessage = ({ data }) => {
+      if (data.type !== 'done') return
+      if (data.ok) {
+        close()
+        resolve(data.result as FullTreeResult)
+      } else fail(data.error)
+    }
+    worker.onerror = () => fail('全树求解 Worker 执行失败。')
+    worker.onmessageerror = () => fail('无法读取全树求解结果。')
+    try {
+      const request: CfrWorkerRequest = { id: 'full-tree', kind: 'full-tree', plan, wasmHref: resolveGtoWasmUrl() }
+      worker.postMessage(request)
+    } catch (error) {
+      fail(error instanceof Error ? error.message : String(error))
     }
   })
 }

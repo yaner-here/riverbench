@@ -7,10 +7,12 @@ import {
 } from './browser-cfr.ts'
 import { preloadGtoWasm } from './wasm-solver.ts'
 import { sampleLivePreflop, type LivePreflopPlan } from './live-preflop.ts'
+import { solveFullTree, type FullTreePlan } from './full-tree.ts'
 
 export type CfrWorkerRequest =
   | { id: string; kind: 'solve'; payload: BrowserSolveRequest; wasmHref?: string }
   | { id: string; kind: 'sample-preflop'; plan: LivePreflopPlan; wasmHref: string }
+  | { id: string; kind: 'full-tree'; plan: FullTreePlan; wasmHref: string }
   | { id: string; kind: 'cancel' }
   | {
       id: string
@@ -27,10 +29,16 @@ const activeSolves = new Map<string, AbortController>()
 self.onmessage = async (event: MessageEvent<CfrWorkerRequest>) => {
   const msg = event.data
   try {
+    if (msg.kind === 'full-tree') {
+      const wasm = await preloadGtoWasm(msg.wasmHref)
+      self.postMessage({ id: msg.id, type: 'done', ok: true, result: solveFullTree(msg.plan, wasm) })
+      return
+    }
     if (msg.kind === 'sample-preflop') {
       const wasm = await preloadGtoWasm(msg.wasmHref)
-      const result = sampleLivePreflop(msg.plan, wasm, (progress) =>
-        self.postMessage({ id: msg.id, type: 'progress', progress }))
+      const result = sampleLivePreflop(msg.plan, wasm,
+        (progress) => self.postMessage({ id: msg.id, type: 'progress', progress }),
+        (progress) => self.postMessage({ id: msg.id, type: 'sampling-progress', progress }))
       self.postMessage({ id: msg.id, type: 'done', ok: true, result })
       return
     }

@@ -10,15 +10,16 @@ Each job invokes the native solver with its explicit `.gto` model (`river-gto-v1
 
 ## Generate the GTO library
 
-Run these commands from the repository root with a compiled `river-gto` executable. The scenario runner generates preflop and postflop spots for the 19 profiles. The preflop catalog runner targets the full depth inventory in a corrected preflop catalog.
+Run from the repository root with a compiled `river-gto` executable that supports held-out best-response evaluation. By default the preflop catalog runner replays the versioned opening and response paths in `preflop-base-paths.json` under the current profile rules. It expands the same catalog with multiway calls, squeezes, 4-bet responses, all-in responses and the action prefixes used to reach them. The initial plan covers all 65 profile/depth groups and writes the current rules, catalog, per-group models and coverage CSV. Pass `--dry-run` to generate the plan alone, or `--profile` and `--depth` for a targeted run.
 
 ```sh
-bun scripts/gto/solve-19-scenarios.ts --solver /work/bin/river-gto --output exports/gto-results
-bun scripts/gto/solve-preflop-catalog.ts --bin /work/bin/river-gto --catalog /work/corrected-preflop-catalog.json --out exports/gto-results-preflop-65depths
-bun run db:build-gto
+bun scripts/gto/solve-preflop-catalog.ts --bin /work/bin/river-gto --out exports/gto-results-preflop-65depths
+bun run db:overlay-gto --dir exports/gto-results-preflop-65depths
 ```
 
-Both runners write manifests and JSONL spot payloads. The database build generates the baseline library and imports native results through the SHA-256-checked overlay described in [GTO database](../../docs/GTO-DATABASE.md).
+The runner publishes the manifest and evidence sidecar after every planned decision passes replay, strategy and held-out metric validation. Rerunning the same command can reuse verified raw solves in `.work`. Unvisited decisions are solved from their replayed public state with uniform private ranges. When a trained decision has no evaluation reach, its frequencies use prior weights and its evidence marks conditional EV and equity as unavailable. The SHA-256-checked overlay described in [GTO database](../../docs/GTO-DATABASE.md) imports the preflop result into an existing library.
+
+For a supplied historical inventory, pass `--catalog /work/corrected-preflop-catalog.json` to use the explicit-catalog workflow. For mixed-street generation, use `solve-19-scenarios.ts --solver /work/bin/river-gto --output exports/gto-results`. The `db:build-gto` command builds the baseline library and imports discovered native results.
 
 Strategy frequencies use on-policy reach when the solver reports it. Expansion distributes each canonical or bucket row's reach across its represented combos without changing the row's total. The payload records `reachSource` for reported or inferred reach and `effectiveRangeCombos` for the relative combo mass. The overlay preserves these fields and the fractional action combo counts.
 

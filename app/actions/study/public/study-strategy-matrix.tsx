@@ -165,7 +165,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
           const hasStrategy = (cell?.combos ?? 0) > 0
           const probs = cell?.probs ?? {}
           const matches = cellMatchesFilters?.(hand) ?? true
-          const locked = !readOnly && Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
+          const locked = !readOnly && !spot.fullTreeEvidence && Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
           const bg = !hasStrategy
             ? 'var(--palette-paper-elevation3)'
             : isRangeView || spot.actions.length === 0
@@ -177,7 +177,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
           const subMetric = !hasStrategy ? '—' : isRangeView || spot.actions.length === 0
             ? reachPct > 0 && reachPct < 0.01 ? '<0.01%' : `${Number(reachPct.toFixed(reachPct < 1 ? 2 : 0))}%`
             : spot.sampleEvidence?.conditionalStatsAvailable === false ? '—' : matrixDisplay === 'ev'
-              ? `${cell ? cell.ev.toFixed(2) : '—'}`
+              ? `${cell?.combos ? cell.ev.toFixed(2) : '—'}`
               : matrixDisplay === 'eq'
                 ? `${cell ? (cell.eq * 100).toFixed(0) + '%' : '—'}`
                 : matrixDisplay === 'eqr'
@@ -214,13 +214,14 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
 type StudyMatrixDisplayOptionsProps = {
   sampled: boolean
   showStats: boolean
+  showEquity?: boolean
   matrixDisplay: 'strategy' | 'ranges' | 'ev' | 'eq' | 'eqr'
   selectMatrixDisplay: (display: ('strategy' | 'ev' | 'eq' | 'eqr') | 'ranges') => void
 }
 
 export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptionsProps>) {
   return () => {
-    const { sampled, showStats, matrixDisplay, selectMatrixDisplay } = handle.props
+    const { sampled, showStats, showEquity = true, matrixDisplay, selectMatrixDisplay } = handle.props
 
     return (
       <div class="flex flex-col gap-2 text-[12px]" role="group" aria-label="显示内容" data-tst="study-matrix-display">
@@ -236,6 +237,7 @@ export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptio
             ] as const
           ).filter(([metric]) => {
             if (metric === 'strategy' || metric === 'ranges') return true
+            if (!showEquity && (metric === 'eq' || metric === 'eqr')) return false
             return showStats && (!sampled || metric !== 'eqr')
           }).map(([m, lbl]) => (
             <button

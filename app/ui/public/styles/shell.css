@@ -727,6 +727,48 @@ dialog.rw-dialog[open]:where(:not([data-closing])) {
   }
 }
 
+.rw-solver-setting-card {
+  position: relative;
+  display: inline-flex;
+  max-inline-size: 100%;
+  cursor: pointer;
+}
+
+.rw-solver-setting-card input {
+  position: absolute;
+  inset-inline-start: 0.55rem;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  accent-color: var(--palette-primary-main);
+  margin: 0;
+}
+
+.rw-solver-setting-card span {
+  display: flex;
+  align-items: center;
+  min-block-size: 2.125rem;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.55rem 0.25rem 1.8rem;
+  background: var(--palette-paper-elevation4);
+  color: var(--palette-text-secondary);
+}
+
+.rw-solver-setting-card:hover span,
+.rw-solver-setting-card input:checked + span {
+  border-color: var(--palette-primary-main);
+  color: var(--palette-text-primary);
+}
+
+.rw-solver-setting-card input:checked + span {
+  background: color-mix(in srgb, var(--palette-primary-main) 14%, var(--palette-paper-elevation4));
+}
+
+.rw-solver-setting-card input:focus-visible + span {
+  outline: 2px solid var(--palette-primary-main);
+  outline-offset: 2px;
+}
+
 dialog.rw-dialog::backdrop {
   background-color: rgba(0, 0, 0, 0);
   backdrop-filter: blur(0px);

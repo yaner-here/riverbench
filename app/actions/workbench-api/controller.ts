@@ -1,7 +1,7 @@
 import { createController } from 'remix/router'
 
 import { importMultiFormatHands } from '../../data/hand-history-importer.ts'
-import type { HandHistoryFilter } from '../../data/storage/interfaces.ts'
+import type { GtoSpotQuery, HandHistoryFilter } from '../../data/storage/interfaces.ts'
 import { toPublicUser } from '../../data/storage/drizzle/user-repo.ts'
 import { DEFAULT_DASHBOARD_TILES } from '../../data/storage/index.ts'
 import {
@@ -15,6 +15,7 @@ import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
 import { analyzePreflopActions, inferPlayersCountFromGametype, matchesSampledPreflopSpot } from '../study/public/study-types.ts'
 import { prepareLivePreflop } from './live-preflop.ts'
+import { prepareFullTreePlan } from './full-tree-plan.ts'
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {
   return Response.json(body, {
@@ -775,22 +776,41 @@ export default createController(routes.workbenchApi, {
       const historySpot = parseClampedInt(q.get('history_spot'), 0, 0)
 
       const query = { gametype, depth, preflopActions, flopActions, turnActions, riverActions, board, historySpot }
-      let spot = storage.gto.getSpotSolution(query)
+      const cachePolicy = q.get('cache_policy')
+      const fullTreeAlgorithm = q.get('full_tree_algorithm')
+      if (fullTreeAlgorithm !== null && cachePolicy === 'bypass') {
+        if (fullTreeAlgorithm !== 'vanilla' && fullTreeAlgorithm !== 'cfr_plus' && fullTreeAlgorithm !== 'dcfr') {
+          return json({ error: '无效的全树算法。' }, 400)
+        }
+        try {
+          const deckMode = q.get('full_tree_deck') === 'complete' ? 'complete' : 'bounded'
+          return json({ plan: prepareFullTreePlan(query, fullTreeAlgorithm, deckMode) })
+        } catch (error) {
+          return json({ error: error instanceof Error ? error.message : '无法构造全树模型。' }, 422)
+        }
+      }
+      const lookup = cachePolicy === 'bypass' ? () => null : (key: GtoSpotQuery) => storage.gto.getSpotSolution(key)
+      let spot = lookup(query)
+      const wantsLivePreflop = q.get('live_preflop') === '1'
       const preflop = !board && !flopActions && !turnActions && !riverActions &&
-        (!/^PLO/i.test(gametype) || spot?.solverSource === 'sampled_mccfr')
+        (wantsLivePreflop || !/^PLO/i.test(gametype) || spot?.solverSource === 'sampled_mccfr')
         ? analyzePreflopActions(preflopActions, inferPlayersCountFromGametype(gametype), Number(depth), gametype)
         : undefined
       if (spot?.solverSource === 'sampled_mccfr' && (!preflop || !matchesSampledPreflopSpot(spot, query, preflop))) {
         spot = null
       }
-      const livePreflop = q.get('live_preflop') === '1' && preflop && spot?.solverSource !== 'sampled_mccfr'
-        ? prepareLivePreflop(query, preflop, (ancestor) => storage.gto.getSpotSolution(ancestor))
+      const sampledPreflopOnly = wantsLivePreflop && Boolean(preflop)
+      const algorithm = q.get('preflop_algorithm') === 'mccfr' ? 'mccfr' : 'sample'
+      if (sampledPreflopOnly && (algorithm !== 'sample' || spot?.solverSource !== 'sampled_mccfr')) spot = null
+      const livePreflop = cachePolicy !== 'only' && sampledPreflopOnly && preflop && !spot
+        ? prepareLivePreflop(query, preflop, lookup, algorithm)
         : undefined
 
       return json({
         found: !!spot,
         precomputed: !!spot,
-        fallbackToClientSolver: Boolean(livePreflop) || (!spot && (!preflop || (!preflop.closed && preflop.activePositions.length === 2))),
+        fallbackToClientSolver: cachePolicy !== 'only' && (sampledPreflopOnly ? Boolean(livePreflop)
+          : !spot && (!preflop || (!preflop.closed && preflop.activePositions.length === 2))),
         livePreflop,
         query,
         spot,

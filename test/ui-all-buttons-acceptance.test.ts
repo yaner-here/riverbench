@@ -73,6 +73,14 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+async function configureStudySolver(browser: CdpSession, entries: Record<string, string>) {
+  await browser.clickSelector('[data-tst="study-solver-settings-open"]')
+  for (const [name, value] of Object.entries(entries)) {
+    await browser.clickSelector(`[data-tst="study-${name}-${value}"]`)
+  }
+  await browser.clickSelector('[data-tst="study-solver-settings-apply"]')
+}
+
 class CdpSession {
   private ws: WebSocket
   private nextId = 1
@@ -563,6 +571,7 @@ async function seedAndStartTestServer() {
     for (const [solverSource, preflopActions, historySpot] of [
       ['sampled_mccfr', 'R2.5-F-F-C-C', 5],
       ['baseline_fallback', 'R2.5-F-F-C', 4],
+      ['baseline_fallback', 'R2.5-F-F-F-F', 5],
     ] as const) {
       const preview = computePreflopFallbackSpot({
         gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflopActions, historySpot, solve: false,
@@ -1223,7 +1232,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       ['', /^策略来源：离线 GTO 数据库 · 基线近似$/],
       ['board=AsKd7c', /^策略来源：离线 GTO 数据库 · 原生 CFR$/],
       ['board=AsKd7c&flop_actions=X', /^策略来源：浏览器实时求解 · 单街 CFR\+/],
-      ['board=&preflop_actions=R2.5-F-F-F-F&history_spot=5', /^策略来源：浏览器实时求解 · 翻前 CFR\+（双人摊牌近似） · 240 次迭代 · /],
+      ['board=&preflop_actions=R2.5-F-F-F-F&history_spot=5', /sample（MCCFR \+ CFR\+）/],
       ['board=AsKd7c&flop_actions=X-X', /^翻牌圈双方过牌结束/],
     ] as const) {
       const params = new URLSearchParams(spot)
@@ -1240,7 +1249,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 30_000)
 
-  test('Study previews unsupported multiway nodes and gives priority to the matching offline sample', async () => {
+  test('Study starts live sampling with five players and gives priority to a matching offline sample', async () => {
     const browser = cdp
     if (!browser) return
     const query = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&board='
@@ -1252,19 +1261,27 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval(expression)).toBe(true)
     }
     {
+      const line = 'preflop_actions=R2.5-F-F-F-F&history_spot=5'
+      const response = await fetch(`${ctx.baseUrl}/solutions/spot-solution/?${query}&${line}`)
+      expect(await response.json()).toMatchObject({ found: true, spot: { solverSource: 'baseline_fallback' } })
+      const sampled = await fetch(`${ctx.baseUrl}/solutions/spot-solution/?${query}&${line}&live_preflop=1`)
+      expect(await sampled.json()).toMatchObject({ found: false, fallbackToClientSolver: true, spot: null,
+        livePreflop: { livePositions: ['UTG', 'BB'] } })
+      await browser.navigate(`${ctx.baseUrl}/study/study?${query}&${line}`)
+      await waitFor('[data-tst="study-stop-solve"]')
+      expect(await browser.eval<string>(`document.querySelector(${JSON.stringify(status)})?.textContent ?? ''`))
+        .toContain('sample（MCCFR + CFR+）')
+      await browser.clickSelector('[data-tst="study-stop-solve"]')
+    }
+    {
       const line = 'preflop_actions=F-RAI&history_spot=2'
       const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query + '&' + line + '&live_preflop=1')).json()
-      expect(api).toMatchObject({ found: false, fallbackToClientSolver: false })
-      expect(api.livePreflop).toBeUndefined()
+      expect(api).toMatchObject({ found: false, fallbackToClientSolver: true,
+        livePreflop: { livePositions: ['HJ', 'CO', 'BTN', 'SB', 'BB'] } })
       await browser.navigate(ctx.baseUrl + '/study/strategy?' + query + '&' + line)
       await waitFor('[data-tst="study-action-preview"]')
-      const deadline = Date.now() + 5000
-      let text = await browser.eval<string>("document.querySelector('" + status + "')?.textContent ?? ''")
-      while (!text.includes('暂无离线采样策略') && Date.now() < deadline) {
-        await sleep(40)
-        text = await browser.eval<string>("document.querySelector('" + status + "')?.textContent ?? ''")
-      }
-      expect(text).toContain('暂无离线采样策略')
+      await waitFor('[data-tst="study-stop-solve"]')
+      expect(await browser.eval<string>("document.querySelector('" + status + "')?.textContent ?? ''")).toContain('sample（MCCFR + CFR+）')
       expect(await browser.eval(
         `(() => ({
           actions: [...document.querySelectorAll('.rw-rail-node[data-active="true"] button')].map((button) => button.textContent),
@@ -1281,6 +1298,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       )).toMatchObject({ actions: expect.arrayContaining(['Fold', 'Call']), hands: 169, neutralMatrix: true, frequencies: false,
         train: false, exportRange: false, lock: false, workerProgress: false })
       expect(await browser.eval(`!!document.querySelector('[data-tst="study-custom-settings"]')`)).toBe(false)
+      await browser.clickSelector('[data-tst="study-stop-solve"]')
+      expect(await browser.eval<string>("document.querySelector('" + status + "')?.textContent ?? ''")).toBe('已停止实时采样')
     }
 
     const sampledLine = 'preflop_actions=R2.5-F-F-C-C&history_spot=5'
@@ -1309,7 +1328,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     } finally {
       await browser.setViewport(1440, 900)
     }
-    expect(await browser.eval(`document.querySelector('[data-tst="study-solve-status"]').textContent`)).toContain('多人翻前采样 MCCFR')
+    expect(await browser.eval(`document.querySelector('[data-tst="study-solve-status"]').textContent`)).toContain('多人翻前 · sample（MCCFR + CFR+）')
     expect(await browser.eval(`document.querySelector('[data-tst="matrix-action-frequency-C"]').textContent`)).toBe('25.0%')
     expect(await browser.eval(`document.querySelector('[data-tst="study-sampled-evidence"]').textContent`)).toContain('未获得条件 EV 和权益')
     expect(await browser.eval(`document.querySelector('[data-tst="study-sampled-evidence"]').textContent`)).toContain('留出样本 NashConv')
@@ -1328,7 +1347,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     if (!browser) return
     const query = 'gametype=Cash4mGeneral_4mNL50R50&depth=50&preflop_actions=R2.5-RAI-C&history_spot=3'
     const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query + '&live_preflop=1')).json()
-    expect(api).toMatchObject({ found: true, fallbackToClientSolver: true,
+    expect(api).toMatchObject({ found: false, fallbackToClientSolver: true, spot: null,
       livePreflop: { livePositions: ['CO', 'BTN', 'SB', 'BB'] } })
 
     const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `
@@ -1361,13 +1380,192 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }
       expect(await browser.eval('window.sampleTrace')).toEqual({ started: 2, terminated: [1, 2], finished: [2] })
       expect(await browser.eval('location.search')).toContain('preflop_actions=R2.5-RAI-C-C')
-      expect(await browser.eval('document.querySelector("[data-tst=study-solve-status]").textContent')).toContain('实时采样近似')
+      expect(await browser.eval('document.querySelector("[data-tst=study-solve-status]").textContent')).toContain('实时采样近似 · sample（MCCFR + CFR+）')
       expect(await browser.eval('document.querySelector("[data-tst=matrix-action-frequency-C]").textContent')).toBe('100.0%')
       expect(await browser.eval('!!document.querySelector("[data-tst=study-action-preview]")')).toBe(false)
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
     }
   }, 40_000)
+
+  test('Study switches algorithms on a multiway preflop decision', async () => {
+    const browser = cdp
+    if (!browser) return
+    const query = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=R2.5-F-F-C-C&history_spot=5'
+    const url = `${ctx.baseUrl}/solutions/spot-solution/?${query}&live_preflop=1&preflop_algorithm=mccfr`
+    expect(await (await fetch(url)).json()).toMatchObject({ found: false, spot: null, livePreflop: { algorithm: 'mccfr' } })
+    await browser.navigate(`${ctx.baseUrl}/study/study?${query}`)
+    const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+    const waitForStatus = async (fragment: string) => {
+      const deadline = Date.now() + 12000
+      let label = await browser.eval<string>(status)
+      while (!label.includes(fragment) && Date.now() < deadline) {
+        await sleep(40)
+        label = await browser.eval<string>(status)
+      }
+      expect(label).toContain(fragment)
+    }
+    await waitForStatus('离线 GTO 数据库')
+    try {
+      await configureStudySolver(browser, { 'preflop-algorithm': 'mccfr' })
+      await waitForStatus('MCCFR（Vanilla） · 种子')
+      await configureStudySolver(browser, { 'preflop-algorithm': 'fast' })
+      await waitForStatus('次迭代')
+      expect(await browser.eval<string>(status)).toContain('快速 CFR+（摊牌近似）')
+      expect(await browser.eval('!!document.querySelector("[data-tst^=matrix-action-frequency-]")')).toBe(true)
+      await configureStudySolver(browser, { 'preflop-algorithm': 'sample', 'preflop-cache': 'bypass' })
+      await waitForStatus('sample（MCCFR + CFR+） · 种子')
+      await configureStudySolver(browser, { 'preflop-cache': 'only' })
+      await waitForStatus('离线 GTO 数据库')
+    } finally {
+      await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
+    }
+  }, 35_000)
+
+  test('Study applies per-street solver and cache settings from one dialog', async () => {
+    const browser = cdp
+    if (!browser) return
+    const base = `${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C`
+    const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+    const waitForStatus = async (fragment: string) => {
+      const deadline = Date.now() + 15000
+      let label = await browser.eval<string>(status)
+      while (!label.includes(fragment) && Date.now() < deadline) {
+        await sleep(40)
+        label = await browser.eval<string>(status)
+      }
+      expect(label).toContain(fragment)
+    }
+    const spotRequests = `performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname === '/solutions/spot-solution/').length`
+    try {
+      await browser.navigate(`${base}&board=AsKd7c`)
+      await waitForStatus('离线 GTO 数据库')
+      const dialog = '[data-tst="study-solver-settings-dialog"][open]'
+      await browser.clickSelector('[data-tst="study-solver-settings-open"]')
+      expect(await browser.eval(`(() => {
+        const controls = document.querySelector('${dialog}');
+        return [controls.querySelectorAll('select').length, controls.querySelectorAll('input[type=radio]:checked').length];
+      })()`)).toEqual([0, 9])
+      await browser.clickSelector('[data-tst="study-flop-cache-only"]')
+      expect(await browser.eval(`document.querySelector('${dialog} [name="flop-cache"]:checked').value`)).toBe('only')
+      await browser.clickSelector(`${dialog} button[type="button"]`)
+      await browser.clickSelector('[data-tst="study-solver-settings-open"]')
+      expect(await browser.eval(`document.querySelector('${dialog} [name="flop-cache"]:checked').value`)).toBe('prefer')
+      await browser.clickSelector(`${dialog} button[type="button"]`)
+      const count = await browser.eval<number>(spotRequests)
+      await configureStudySolver(browser, {
+        'flop-cache': 'bypass', 'flop-algorithm': 'fast', 'turn-cache': 'only',
+        'river-cache': 'bypass', 'river-algorithm': 'vanilla',
+      })
+      await waitForStatus('策略来源：浏览器实时求解 · 单街 CFR+')
+      expect(await browser.eval(spotRequests)).toBe(count)
+      await browser.navigate(`${base}&board=AsKd7c4h&flop_actions=X-X`)
+      await waitForStatus('离线缓存未命中')
+      expect(await browser.eval(`!!document.querySelector('[data-tst="study-stop-solve"], [data-tst^="matrix-action-frequency-"]')`)).toBe(false)
+      await browser.navigate(`${base}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
+      await waitForStatus('策略来源：浏览器实时求解 · Compact CFR')
+      expect(await browser.eval(spotRequests)).toBe(0)
+    } finally {
+      await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
+    }
+  }, 45_000)
+
+  test('Study runs all three native full-tree algorithms and shows the budget error', async () => {
+    const browser = cdp
+    if (!browser) return
+    const base = `${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30`
+    const preflop = `${base}&preflop_actions=F-F-C&history_spot=3`
+    const postflop = `${base}&preflop_actions=F-F-F-R2.5-F-C`
+    const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+    const evidence = '[data-tst="study-full-tree-evidence"]'
+    const waitForStatus = async (fragment: string) => {
+      const deadline = Date.now() + 12_000
+      let label = await browser.eval<string>(status)
+      while (!label.includes(fragment) && Date.now() < deadline) {
+        await sleep(40)
+        label = await browser.eval<string>(status)
+      }
+      expect(label).toContain(fragment)
+    }
+    const assertAlgorithm = async (algorithm: string) => {
+      await waitForStatus('模型 NashConv')
+      expect(await browser.eval(`document.querySelector('${evidence}')?.dataset.algorithm`)).toBe(algorithm)
+      expect(await browser.eval(`!!document.querySelector('[data-tst^="matrix-action-frequency-"]')`)).toBe(true)
+    }
+    const fullRequests = `performance.getEntriesByType('resource').filter(entry => new URL(entry.name).searchParams.has('full_tree_algorithm')).length`
+    try {
+      await browser.navigate(preflop)
+      await configureStudySolver(browser, {
+        'preflop-algorithm': 'full-vanilla', 'preflop-cache': 'bypass',
+        'flop-algorithm': 'full-cfr-plus', 'flop-cache': 'prefer',
+        'turn-algorithm': 'full-dcfr', 'turn-cache': 'only',
+        'river-algorithm': 'full-vanilla', 'river-cache': 'bypass',
+      })
+      await assertAlgorithm('vanilla')
+      await configureStudySolver(browser, { 'full-tree-deck': 'complete' })
+      await waitForStatus('全树求解超出预算')
+      expect(await browser.eval(`!!document.querySelector('${evidence}')`)).toBe(false)
+      await configureStudySolver(browser, { 'full-tree-deck': 'bounded' })
+      await assertAlgorithm('vanilla')
+      await browser.navigate(`${postflop}&board=AsKd7c`)
+      await assertAlgorithm('cfr_plus')
+      await browser.navigate(`${postflop}&board=AsKd7c4h&flop_actions=X-X`)
+      await waitForStatus('离线缓存未命中')
+      expect(await browser.eval(fullRequests)).toBe(0)
+      await configureStudySolver(browser, { 'turn-cache': 'bypass' })
+      await assertAlgorithm('dcfr')
+      await browser.navigate(`${postflop}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
+      await assertAlgorithm('vanilla')
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
+      await waitForStatus('离线 GTO 数据库')
+      expect(await browser.eval(fullRequests)).toBe(0)
+    } finally {
+      await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
+    }
+  }, 60_000)
+
+  test('Study starts and stops live sampling on PLO4 and PLO5 preflop misses', async () => {
+    const browser = cdp
+    if (!browser) return
+    const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const post = Worker.prototype.postMessage;
+      const terminate = Worker.prototype.terminate;
+      window.sampleTrace = { variant: null, stopped: false };
+      let liveWorker;
+      Worker.prototype.postMessage = function(request, ...args) {
+        if (request.kind === 'sample-preflop' && request.plan.livePositions.join(',') === 'BTN,SB,BB') {
+          liveWorker = this;
+          window.sampleTrace.variant = request.plan.variant;
+          window.sampleTrace.stopped = false;
+        }
+        return post.call(this, request, ...args);
+      };
+      Worker.prototype.terminate = function() {
+        if (this === liveWorker) window.sampleTrace.stopped = true;
+        return terminate.call(this);
+      };
+    ` })
+    try {
+      for (const variant of ['plo4', 'plo5']) {
+        const query = `gametype=${variant.toUpperCase()}Cash6m500zSimpleAI&depth=100&preflop_actions=F-F-F&history_spot=3&live_preflop=1`
+        expect(await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query)).json())
+          .toMatchObject({ found: false, livePreflop: { variant, livePositions: ['BTN', 'SB', 'BB'] } })
+        await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=${variant}`)
+        await browser.clickSelector('[data-tst="plo-preset-pre-btn"]')
+        const deadline = Date.now() + 5000
+        while (!(await browser.eval('!!document.querySelector("[data-tst=plo-stop-solve]")')) && Date.now() < deadline) {
+          await sleep(40)
+        }
+        expect(await browser.eval('window.sampleTrace')).toEqual({ variant, stopped: false })
+        expect(await browser.eval('!!document.querySelector("[data-tst=plo-study-result]")')).toBe(false)
+        await browser.clickSelector('[data-tst="plo-stop-solve"]')
+        expect(await browser.eval('window.sampleTrace')).toEqual({ variant, stopped: true })
+        expect(await browser.eval('document.querySelector("#study [role=status]").textContent')).toBe('已停止实时采样')
+      }
+    } finally {
+      await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
+    }
+  }, 30_000)
 
   test('Study colors AA on a two-ace flop after CO limp-calls BTN', async () => {
     const browser = cdp
@@ -1448,7 +1646,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.clickSelector('[data-tst="board-picker-apply"]')
       await waitForSolve(3)
       expect(await latestRequest()).toMatchObject({ board: 'Ac3hKh2d', actorPos: 'SB', numOpponents: 5 })
-      expect(await browser.eval(`document.querySelector('[data-tst="custom-solve-precision"] option[value="exact"]').disabled`)).toBe(true)
 
       const strategyQuery = new URLSearchParams(query)
       strategyQuery.delete('solution_type')
@@ -1515,10 +1712,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
       await browser.navigate(`${ctx.baseUrl}/study/custom${turnUrl}`)
       await waitForSolve(1)
-      const exactDisabled = `document.querySelector('[data-tst="custom-solve-precision"] option[value="exact"]').disabled`
-      expect(await browser.eval(exactDisabled)).toBe(true)
       await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
-      expect(await browser.eval(exactDisabled)).toBe(false)
+      expect(await browser.eval(`!!document.querySelector('[data-tst="study-custom-range-fields"]')`)).toBe(true)
     } finally {
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
     }
@@ -1947,23 +2142,16 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         status: document.querySelector('[data-tst="study-solve-status"]')?.textContent,
         progress: document.querySelector('[data-tst="study-solve-progress-value"]')?.textContent,
         board: document.querySelector('[data-tst="study-custom-settings"] input')?.value,
-        precisionHelp: document.getElementById('study-custom-precision-help')?.textContent,
       })`)
       throw new Error(`Timed out waiting for ${condition}. Study state: ${JSON.stringify(state)}`)
     }
     await browser.setViewport(1440, 900)
-    const precisionSelect = `document.querySelector('[data-tst="custom-solve-precision"]')`
-    const exactOption = `${precisionSelect}.querySelector('option[value="exact"]')`
     const solveStatus = `document.querySelector('[data-tst="study-solve-status"]')?.textContent`
     await browser.navigate(`${ctx.baseUrl}/study/custom`)
-    expect(await browser.eval(`${precisionSelect}.value`)).toBe('fast')
-    expect(await browser.eval(`${exactOption}.disabled`)).toBe(true)
-    expect(await browser.eval(`document.getElementById('study-custom-precision-help')?.textContent`)).toContain('4 张或 5 张牌')
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
     await waitFor(`${solveStatus}.includes('单街 CFR')`)
 
     await browser.navigate(`${ctx.baseUrl}/study/study`)
-    expect(await browser.eval(`${precisionSelect}.value`)).toBe('fast')
     await waitFor(`performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`)
     const boardField = '[data-tst="study-custom-board"]'
     await browser.clickSelector(boardField)
@@ -1974,7 +2162,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       return input.value;
     })()`)
     expect(enteredBoard).toBe('AsKd7c4h')
-    await waitFor(`!${exactOption}.disabled`)
+    await configureStudySolver(browser, { 'turn-algorithm': 'dcfr' })
     await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
     await browser.eval(`(() => {
       const labels = [...document.querySelectorAll('[data-tst="study-custom-settings"] label')];
@@ -1991,13 +2179,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         input.dispatchEvent(new Event('input', { bubbles: true }));
       }
     })()`)
-    await browser.eval(`(() => {
-      const select = ${precisionSelect};
-      select.value = 'exact';
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-    })()`)
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
-    const exactTurnComplete = `${solveStatus}.includes('转河 DCFR')`
+    const exactTurnComplete = `${solveStatus}.includes('策略来源：浏览器实时求解 · Compact DCFR')`
     await waitFor(exactTurnComplete)
     await browser.clickSelector('[data-tst="matrix-display-ranges"]')
     expect(await browser.eval(`new URLSearchParams(location.search).get('strategy_view')`)).toBe('ranges')
@@ -2013,12 +2196,12 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       input.value = 'AsKd7c';
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`)
-    await waitFor(`${exactOption}.disabled && ${precisionSelect}.value === 'fast'`)
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
     await waitFor(`${solveStatus}.includes('单街 CFR')`)
 
     await browser.clickSelector('[data-tst="study-return-to-library"]')
     expect(await browser.eval(`new URLSearchParams(location.search).get('solution_type')`)).toBeNull()
+    await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
 
     for (const variant of ['plo4', 'plo5']) {
       await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=${variant}`)

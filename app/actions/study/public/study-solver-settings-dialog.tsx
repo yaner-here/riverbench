@@ -1,0 +1,73 @@
+import { on, ref, type Handle } from 'remix/component'
+import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
+import {
+  parseStudySolverSettings, STUDY_PREFLOP_ALGORITHM_LABELS, POSTFLOP_ALGORITHM_LABELS, STUDY_CACHE_LABELS, STUDY_STREET_LABELS, STUDY_STREETS,
+  type StudySolverSettings,
+} from './study-solver-settings.ts'
+
+function solverOptionCards(name: string, legend: string, options: Record<string, string>, selected: string) {
+  return (
+    <fieldset class="min-w-0 border-0 p-0 text-text-secondary">
+      <legend class="mb-1">{legend}</legend>
+      <div class="flex flex-wrap gap-1.5">
+        {Object.entries(options).map(([id, label]) => (
+          <label key={id} class="rw-solver-setting-card" data-tst={`study-${name}-${id}`}>
+            <input type="radio" name={name} value={id} defaultChecked={selected === id} />
+            <span>{label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+export function StudySolverSettingsDialog(handle: Handle<{
+  settings: StudySolverSettings
+  setDialogRef: (dialog: HTMLDialogElement) => void
+  onApply: (settings: StudySolverSettings) => void
+}>) {
+  return () => {
+    const { settings, setDialogRef, onApply } = handle.props
+    return (
+      <dialog
+        id="study-solver-settings-dialog"
+        data-tst="study-solver-settings-dialog"
+        aria-labelledby="study-solver-settings-title"
+        class="rw-dialog"
+        mix={[ref(setDialogRef), on('click', (event) => {
+          handleDialogBackdropClick(event, () => closeTopLayerDialog(event.currentTarget))
+        })]}
+      >
+        <form class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={on('submit', (event) => {
+          event.preventDefault()
+          const data = new FormData(event.currentTarget)
+          const raw = Object.fromEntries(STUDY_STREETS.map((street) => [street, {
+            algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
+          }]))
+          closeTopLayerDialog(event.currentTarget.closest('dialog') ?? undefined)
+          onApply(parseStudySolverSettings({ ...raw, fullTreeDeck: data.get('full-tree-deck') }))
+        })}>
+          <h2 id="study-solver-settings-title" class="font-heading text-[17px] font-bold text-text-primary">求解设置</h2>
+          {STUDY_STREETS.map((street) => (
+            <fieldset key={street} class="grid min-w-0 grid-cols-1 gap-2 border-0 p-0 text-[12px] sm:grid-cols-2">
+              <legend class="mb-1 font-semibold text-text-primary">{STUDY_STREET_LABELS[street]}</legend>
+              {solverOptionCards(`${street}-algorithm`, '算法',
+                street === 'preflop' ? STUDY_PREFLOP_ALGORITHM_LABELS : POSTFLOP_ALGORITHM_LABELS, settings[street].algorithm)}
+              {solverOptionCards(`${street}-cache`, '缓存', STUDY_CACHE_LABELS, settings[street].cache)}
+            </fieldset>
+          ))}
+          <div class="grid gap-1 text-[12px] text-text-secondary">
+            {solverOptionCards('full-tree-deck', '全树发牌', { bounded: '翻前 / 翻牌限 5 张', complete: '完整牌堆' }, settings.fullTreeDeck)}
+            <p>算法用于实时求解。全树使用代表底牌和简化下注尺寸，后续街过牌至摊牌。转牌和河牌使用完整牌堆。</p>
+          </div>
+          <div class="flex justify-end gap-2">
+            <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', (event) => {
+              closeTopLayerDialog(event.currentTarget.closest('dialog') ?? undefined)
+            })}>取消</button>
+            <button type="submit" class="rw-btn rw-btn-md rw-btn-primary" data-tst="study-solver-settings-apply">应用</button>
+          </div>
+        </form>
+      </dialog>
+    )
+  }
+}

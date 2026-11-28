@@ -6,10 +6,7 @@ type StudyCustomSettingsProps = {
   onDraftChange: (patch: Partial<CustomSolveDraft>) => void
   customDraft: CustomSolveDraft
   betSizesText: string
-  exactPrecisionSelected: boolean
-  exactPrecisionAvailable: boolean
-  numOpponents: number
-  requireFullMatrix: boolean
+  usesCompact: boolean
   unmodeledComboWeight: number
   useCustomRanges: boolean
   removeNodelock: (hand: string) => Promise<void>
@@ -29,10 +26,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
       onDraftChange,
       customDraft,
       betSizesText,
-      exactPrecisionSelected,
-      exactPrecisionAvailable,
-      numOpponents,
-      requireFullMatrix,
+      usesCompact,
       unmodeledComboWeight,
       useCustomRanges,
       removeNodelock,
@@ -111,30 +105,6 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
           </label>
         </div>
 
-        <label class="flex flex-col gap-1 text-[12px]">
-          <span class="text-text-secondary">求解精度</span>
-          <select
-            data-tst="custom-solve-precision"
-            aria-describedby="study-custom-precision-help"
-            class="h-8 w-full min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
-            mix={on('change', (e) => onDraftChange({ precisionMode: e.currentTarget.value === 'exact' ? 'exact' : 'fast' }))}
-          >
-            <option value="fast" selected={!exactPrecisionSelected}>极速单街 (Fast)</option>
-            <option value="exact" disabled={!exactPrecisionAvailable} selected={exactPrecisionSelected}>
-              精确跨街 (Turn + River DCFR)
-            </option>
-          </select>
-          <span id="study-custom-precision-help" class="text-text-secondary">
-            {exactPrecisionAvailable
-              ? '精确模式支持双人转牌与河牌。宽范围使用代表组合，转牌会为这些组合求解所有合法河牌及后续下注。'
-              : numOpponents > 1
-                ? '多人底池使用单街 CFR 近似。'
-                : requireFullMatrix
-                  ? '多人底池的自动范围使用单街近似以覆盖所有合法手牌。手动设置范围后可选择双人转牌或河牌精确模式。'
-                  : '精确跨街适用于双人转牌和河牌。请在公共牌输入框填入 4 张或 5 张牌。'}
-          </span>
-        </label>
-
         <button
           type="button"
           role="switch"
@@ -169,7 +139,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
           </div>
         ) : (
           <span class="text-text-secondary">
-            按翻前行动估算双方范围。{!exactPrecisionSelected && `极速模式下，行动方的其余合法组合以 ${unmodeledComboWeight * 100}% 权重参与求解。`}
+            按翻前行动估算双方范围。{!usesCompact && `单街模式下，行动方的其余合法组合以 ${unmodeledComboWeight * 100}% 权重参与求解。`}
           </span>
         )}
 

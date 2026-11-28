@@ -118,6 +118,7 @@ struct ParsedModel {
     unsigned depth = 0;
     Chips chips_per_bb = 1;
     std::string utility;
+    double prize_pool = 0;
     Config config;
     gto::SolveOptions options;
 };
@@ -311,7 +312,10 @@ ParsedModel parse_model_text(std::string_view src) {
         if (kind != UtilityKind::chip_ev_pko) {
             input.expect("prizes");
             const auto prizes = input.count("prize", 16);
-            for (std::size_t i = 0; i < prizes; ++i) t.prizes.push_back(input.real("prize"));
+            for (std::size_t i = 0; i < prizes; ++i) {
+                t.prizes.push_back(input.real("prize"));
+                model.prize_pool += t.prizes.back();
+            }
             input.expect("outside");
             const auto outside = input.count("outside stack", 10000);
             for (std::size_t i = 0; i < outside; ++i) t.off_table_stacks.push_back(input.integer<Chips>("outside stack"));
@@ -346,6 +350,32 @@ ParsedModel parse_model_text(std::string_view src) {
     return model;
 }
 
+void write_strategy_row(std::ostream& os, const gto::StrategyRow& row, const gto::InformationSetEvaluation& rep) {
+    os << "{\"player\":" << row.player
+       << ",\"information_set\":" << std::quoted(row.information_set)
+       << ",\"actions\":[";
+    for (std::size_t a = 0; a < row.actions.size(); ++a) {
+        if (a > 0) os << ',';
+        os << std::quoted(row.actions[a]);
+    }
+    os << "],\"probabilities\":[";
+    for (std::size_t a = 0; a < row.probabilities.size(); ++a) {
+        if (a > 0) os << ',';
+        os << row.probabilities[a];
+    }
+    os << "],\"reach\":" << rep.reach
+       << ",\"counterfactual_reach\":" << rep.counterfactual_reach
+       << ",\"action_evs\":[";
+    for (std::size_t a = 0; a < rep.action_evs.size(); ++a) {
+        if (a > 0) os << ',';
+        if (rep.action_evs[a]) os << *rep.action_evs[a];
+        else os << "null";
+    }
+    os << ']';
+    if (rep.equity) os << ",\"equity\":" << *rep.equity;
+    os << '}';
+}
+
 std::string serialize_compact_result(const ParsedModel& model, const CompactRiverResult& compact) {
     std::ostringstream os;
     os << std::setprecision(std::numeric_limits<double>::max_digits10);
@@ -377,35 +407,41 @@ std::string serialize_compact_result(const ParsedModel& model, const CompactRive
     os << "],\"strategy\":[";
     for (std::size_t idx = 0; idx < result.strategy.size(); ++idx) {
         if (idx > 0) os << ',';
-        const auto& row = result.strategy[idx];
-        const auto& rep = result.evaluation.information_sets[idx];
-        os << "{\"player\":" << row.player
-           << ",\"information_set\":" << std::quoted(row.information_set)
-           << ",\"actions\":[";
-        for (std::size_t a = 0; a < row.actions.size(); ++a) {
-            if (a > 0) os << ',';
-            os << std::quoted(row.actions[a]);
-        }
-        os << "],\"probabilities\":[";
-        for (std::size_t a = 0; a < row.probabilities.size(); ++a) {
-            if (a > 0) os << ',';
-            os << row.probabilities[a];
-        }
-        os << "],\"reach\":" << rep.reach
-           << ",\"counterfactual_reach\":" << rep.counterfactual_reach
-           << ",\"action_evs\":[";
-        for (std::size_t a = 0; a < rep.action_evs.size(); ++a) {
-            if (a > 0) os << ',';
-            if (rep.action_evs[a]) os << *rep.action_evs[a];
-            else os << "null";
-        }
-        os << ']';
-        if (rep.equity) os << ",\"equity\":" << *rep.equity;
-        os << '}';
+        write_strategy_row(os, result.strategy[idx], result.evaluation.information_sets[idx]);
     }
     os << "]}";
     return os.str();
 }
+
+void apply_replay_snapshot(Config& config, const ReplayResult& replay) {
+    config.board = replay.board;
+    config.first_to_act = replay.first_to_act;
+    config.current_bet = replay.current_bet;
+    config.last_full_raise = replay.last_full_raise;
+    config.initial_street_raises = replay.initial_street_raises;
+    for (std::size_t i = 0; i < replay.seats.size(); ++i) {
+        const auto& state = replay.seats[i];
+        auto& seat = config.seats[i];
+        seat.stack = state.stack;
+        seat.committed = state.committed;
+        seat.street_committed = state.street_committed;
+        seat.dead_committed = state.dead_committed;
+        seat.folded = state.folded;
+        seat.last_acted_bet = state.last_acted_bet;
+    }
+}
+
+struct LivePreflopSession {
+    ReplayResult replay;
+    Chips chips_per_bb;
+    double prize_pool;
+    bool terminal_decision;
+    bool cfr_plus;
+    std::uint64_t iterations;
+    SampledSession trainer;
+};
+
+std::unordered_map<std::uint32_t, std::unique_ptr<LivePreflopSession>> g_live_preflop_sessions;
 
 struct CompactSessionEntry {
     ParsedModel model;
@@ -971,54 +1007,29 @@ std::uint32_t gto_rank_hand(
     }
 }
 
-int gto_sample_preflop(const char* model_text, std::uint32_t model_len,
-                      const char* trace_text, std::uint32_t trace_len,
-                      std::uint32_t seed, std::uint32_t iterations, std::uint32_t evaluations) {
+std::uint32_t gto_sample_preflop_create(const char* model_text, std::uint32_t model_len,
+                                       const char* trace_text, std::uint32_t trace_len, std::uint32_t seed) {
     try {
-        g_output_buffer.clear();
-        if (model_len > 512'000 || trace_len > 2048 || iterations == 0 || iterations > 4096 ||
-            evaluations == 0 || evaluations > 4096) {
-            throw std::length_error("live preflop solve budget exceeded");
-        }
         auto model = parse_model_text(std::string_view(model_text, model_len));
         auto& config = model.config;
-        if (config.variant != Variant::nlhe || !config.board.empty() || !config.runout_deck.empty() ||
-            !config.locks.empty() || model.utility != "chip_ev") {
-            throw std::invalid_argument("live preflop requires an unlocked NLHE chip-EV model");
+        if (!config.board.empty() || !config.runout_deck.empty() || !config.locks.empty()) {
+            throw std::invalid_argument("live preflop requires an unlocked preflop model");
         }
 
         MemoryInput trace(std::string_view(trace_text, trace_len));
         const ForcedBets forced{trace.count("button", 9), trace.count("small blind", 9), trace.count("big blind", 9),
                                 trace.integer<Chips>("small blind amount"), trace.integer<Chips>("big blind amount")};
         const auto actor = trace.count("expected actor", 9);
-        const auto count = trace.count("preflop actions", 32);
+        const auto count = trace.integer<std::size_t>("preflop actions");
         std::vector<PublicAction> actions;
         for (std::size_t i = 0; i < count; ++i) {
             actions.push_back({trace.count("acting seat", 9), trace.word()});
         }
         trace.end();
-        const auto replay = replay_to_preflop_decision(config, forced, actions, actor);
-        const auto live_count = std::count_if(replay.seats.begin(), replay.seats.end(),
-                                              [](const ReplaySeat& seat) { return !seat.folded; });
-        if (live_count < 3 || live_count > 4) {
-            throw std::invalid_argument("live preflop requires three or four players in the pot");
-        }
+        auto replay = replay_to_preflop_decision(config, forced, actions, actor);
         const bool terminal_decision = std::count_if(replay.seats.begin(), replay.seats.end(),
             [](const ReplaySeat& seat) { return !seat.folded && seat.stack > 0; }) == 1;
-        for (std::size_t i = 0; i < replay.seats.size(); ++i) {
-            const auto& state = replay.seats[i];
-            auto& seat = config.seats[i];
-            seat.stack = state.stack;
-            seat.committed = state.committed;
-            seat.street_committed = state.street_committed;
-            seat.dead_committed = state.dead_committed;
-            seat.folded = state.folded;
-            seat.last_acted_bet = state.last_acted_bet;
-        }
-        config.first_to_act = actor;
-        config.current_bet = replay.current_bet;
-        config.last_full_raise = replay.last_full_raise;
-        config.initial_street_raises = replay.initial_street_raises;
+        apply_replay_snapshot(config, replay);
         auto overrides = std::move(config.preflop_sizes);
         config.preflop_sizes.clear();
         const auto& prefix = replay.action_history;
@@ -1030,37 +1041,58 @@ int gto_sample_preflop(const char* model_text, std::uint32_t model_len,
         }
 
         SampleOptions options;
-        options.iterations = iterations;
         options.seed = seed;
-        options.eval_iterations = evaluations;
-        options.max_work = 65'000'000;
-        options.max_information_sets = 40'000;
-        options.max_depth = 96;
-        options.cfr_plus = true;
+        options.unbounded_search = true;
+        options.cfr_plus = model.options.algorithm != gto::Algorithm::vanilla;
         options.initial_street_only = true;
-        options.abstraction = Abstraction::canonical_preflop;
+        options.abstraction = config.variant == Variant::nlhe ? Abstraction::canonical_preflop : Abstraction::bucketed;
         options.buckets = 16;
         options.evaluate_root_actor_only = true;
-        if (terminal_decision) {
-            std::set<std::string> hand_classes;
-            for (const auto& hand : config.seats[actor].range) {
-                hand_classes.insert(sampled_information_set_key(config.variant, hand.cards, {}, {}, "",
-                                                               options.abstraction, options.buckets));
-            }
-            options.iterations = std::clamp<std::size_t>(hand_classes.size() * 25, iterations, 4096);
-            options.eval_iterations = std::clamp<std::size_t>(hand_classes.size() * 180, evaluations, 30'000);
-        }
-        const auto result = solve_sampled(config, options);
+        options.uniform_private_ranges = std::all_of(config.seats.begin(), config.seats.end(),
+                                                     [](const auto& seat) { return seat.range.empty(); });
+        const auto id = g_next_session_id++;
+        g_live_preflop_sessions.emplace(id, std::unique_ptr<LivePreflopSession>(new LivePreflopSession{
+            std::move(replay), model.chips_per_bb, model.prize_pool, terminal_decision, options.cfr_plus, 0,
+            SampledSession(std::move(config), options),
+        }));
+        return id;
+    } catch (const std::exception& ex) {
+        set_error(ex);
+        return 0;
+    }
+}
 
-        const auto& acting_seat = config.seats[actor];
+int gto_sample_preflop_step(std::uint32_t id, std::uint32_t iterations) {
+    try {
+        auto& session = *g_live_preflop_sessions.at(id);
+        session.trainer.step(iterations);
+        session.iterations += iterations;
+        return 0;
+    } catch (const std::exception& ex) {
+        set_error(ex);
+        return 1;
+    }
+}
+
+int gto_sample_preflop_report(std::uint32_t id, std::uint32_t low, std::uint32_t high) {
+    try {
+        const auto evaluations = (std::uint64_t{high} << 32) | low;
+        g_output_buffer.clear();
+        auto& session = *g_live_preflop_sessions.at(id);
+        if (!session.iterations || !evaluations) throw std::invalid_argument("live preflop report needs training and evaluation deals");
+        const auto& replay = session.replay;
+        const auto actor = replay.first_to_act;
+        const auto& acting_seat = replay.seats[actor];
+        const auto result = session.trainer.report_root(evaluations);
         std::ostringstream out;
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
             << "{\"pot\":" << replay.pot << ",\"stack\":" << acting_seat.stack
             << ",\"allInTo\":" << (acting_seat.stack + acting_seat.street_committed)
-            << ",\"terminalDecision\":" << (terminal_decision ? "true" : "false")
-            << ",\"iterations\":" << options.iterations << ",\"evaluations\":" << options.eval_iterations
+            << ",\"terminalDecision\":" << (session.terminal_decision ? "true" : "false")
+            << ",\"algorithm\":" << (session.cfr_plus ? "\"sample\"" : "\"mccfr\"")
+            << ",\"iterations\":" << session.iterations << ",\"evaluations\":" << evaluations
             << ",\"call\":" << std::min(acting_seat.stack, replay.current_bet - acting_seat.street_committed)
-            << ",\"chipsPerBb\":" << model.chips_per_bb << ",\"liveSeats\":[";
+            << ",\"chipsPerBb\":" << session.chips_per_bb << ",\"liveSeats\":[";
         bool comma = false;
         for (std::size_t i = 0; i < replay.seats.size(); ++i) {
             if (replay.seats[i].folded) continue;
@@ -1092,19 +1124,128 @@ int gto_sample_preflop(const char* model_text, std::uint32_t model_len,
                                             std::max_element(report.action_evs.begin(), report.action_evs.end()));
             for (std::size_t a = 0; a < row.probabilities.size(); ++a) {
                 if (a > 0) out << ',';
-                out << (terminal_decision ? (a == static_cast<std::size_t>(best) ? 1.0 : 0.0) : row.probabilities[a]);
+                out << (session.terminal_decision ? (a == static_cast<std::size_t>(best) ? 1.0 : 0.0) : row.probabilities[a]);
             }
             out << "],\"evs\":[";
             for (std::size_t a = 0; a < report.action_evs.size(); ++a) {
                 if (a > 0) out << ',';
-                out << (*report.action_evs[a] + acting_seat.committed) / model.chips_per_bb;
+                if (session.prize_pool > 0) {
+                    // Prize-pool percentage points relative to the first legal action.
+                    out << (*report.action_evs[a] - *report.action_evs.front()) * 100.0 / session.prize_pool;
+                } else {
+                    out << (*report.action_evs[a] + acting_seat.committed) / session.chips_per_bb;
+                }
             }
             out << "]}";
         }
         out << "]}";
         g_output_buffer = out.str();
         return 0;
+    } catch (const std::exception& ex) {
+        set_error(ex);
+        return 1;
+    }
+}
+
+void gto_sample_preflop_destroy(std::uint32_t id) {
+    g_live_preflop_sessions.erase(id);
+}
+
+int gto_sample_preflop(const char* model_text, std::uint32_t model_len,
+                       const char* trace_text, std::uint32_t trace_len,
+                       std::uint32_t seed, std::uint32_t iterations, std::uint32_t evaluations) {
+    const auto id = gto_sample_preflop_create(model_text, model_len, trace_text, trace_len, seed);
+    if (!id) return 1;
+    auto status = gto_sample_preflop_step(id, iterations);
+    if (status == 0) status = gto_sample_preflop_report(id, evaluations, 0);
+    gto_sample_preflop_destroy(id);
+    return status;
+}
+
+int gto_solve_full_tree(const char* model_text, uint32_t model_len, const char* trace_text, uint32_t trace_len) {
+    try {
+        g_output_buffer.clear();
+        auto model = parse_model_text(std::string_view(model_text, model_len));
+        auto& config = model.config;
+        auto replay_config = config;
+        // Recorded wager sizes belong to replay only. They must still pass the native betting rules.
+        replay_config.street_sizing = {};
+        replay_config.raises = {};
+        replay_config.max_raises = {};
+        replay_config.preflop_sizes.clear();
+        MemoryInput trace(std::string_view(trace_text, trace_len));
+        const ForcedBets forced{trace.count("button", 9), trace.count("small blind", 9), trace.count("big blind", 9),
+                                trace.integer<Chips>("small blind amount"), trace.integer<Chips>("big blind amount")};
+        const auto street = trace.count("target street", 3);
+        const auto actor = trace.count("expected actor", 9);
+        const auto count = trace.count("replay steps", 128);
+        std::vector<ReplayStep> steps;
+        std::size_t current_street = 0;
+        for (std::size_t i = 0; i < count; ++i) {
+            const auto kind = trace.word();
+            if (kind == "act") {
+                auto step = PublicAction{trace.count("acting seat", 9), trace.word()};
+                if (step.action.compare(0, 6, "raise:") == 0) {
+                    Chips amount = 0;
+                    const auto end = step.action.data() + step.action.size();
+                    const auto parsed = std::from_chars(step.action.data() + 6, end, amount);
+                    if (parsed.ec != std::errc{} || parsed.ptr != end || amount <= 0) {
+                        throw std::invalid_argument("invalid recorded raise amount");
+                    }
+                    replay_config.raises[current_street].push_back({RaiseKind::to, amount});
+                }
+                steps.push_back({ReplayStep::Kind::action, std::move(step), {}});
+            } else {
+                if (kind == "flop") current_street = 1;
+                else if (kind == "turn") current_street = 2;
+                else if (kind == "river") current_street = 3;
+                else throw std::invalid_argument("invalid full-tree replay step");
+                const auto deal = current_street == 1 ? ReplayStep::Kind::deal_flop
+                    : current_street == 2 ? ReplayStep::Kind::deal_turn : ReplayStep::Kind::deal_river;
+                steps.push_back({deal, {}, trace.cards(current_street == 1 ? 3 : 1)});
+            }
+        }
+        config.runout_deck = trace.cards(trace.count("future runout cards", 52));
+        trace.end();
+        const auto replay = replay_trace(replay_config, forced, steps, {street, actor});
+        apply_replay_snapshot(config, replay);
+        model.options.threads = 1;
+        // Bound trees and training work even if a caller supplies a larger model limit.
+        model.options.max_nodes = std::min<std::size_t>(model.options.max_nodes, 175'000);
+        model.options.max_work = std::min<std::size_t>(model.options.max_work, 90'000'000);
+        model.options.max_depth = std::min<std::size_t>(model.options.max_depth, 128);
+        config.max_range_combinations = std::min<std::size_t>(config.max_range_combinations, 25'000);
+        const auto result = gto::poker::solve(config, model.options);
+
+        std::string root;
+        for (const auto card : config.board) root += '/' + std::to_string(card);
+        const auto& seat = replay.seats[actor];
+        std::ostringstream out;
+        out << std::setprecision(std::numeric_limits<double>::max_digits10)
+            << "{\"algorithm\":" << std::quoted(std::string(algorithm_name(model.options.algorithm)))
+            << ",\"iterations\":" << model.options.iterations << ",\"nodes\":" << result.nodes
+            << ",\"nashConv\":" << result.evaluation.nash_conv
+            << ",\"chipsPerBb\":" << model.chips_per_bb << ",\"prizePool\":" << model.prize_pool
+            << ",\"pot\":" << replay.pot << ",\"stack\":" << seat.stack
+            << ",\"allInTo\":" << seat.stack + seat.street_committed
+            << ",\"call\":" << std::min(seat.stack, replay.current_bet - seat.street_committed) << ",\"rows\":[";
+        bool sep = false;
+        for (std::size_t i = 0; i < result.strategy.size(); ++i) {
+            const auto& row = result.strategy[i];
+            if (row.player != actor) continue;
+            const auto delim = row.information_set.find('|');
+            if (delim == std::string::npos || row.information_set.compare(delim + 1, std::string::npos, root) != 0) continue;
+            if (sep) out << ',';
+            sep = true;
+            write_strategy_row(out, row, result.evaluation.information_sets[i]);
+        }
+        out << "]}";
+        g_output_buffer = out.str();
+        return 0;
     } catch (const std::length_error& ex) {
+        set_error(ex);
+        return 2;
+    } catch (const std::bad_alloc& ex) {
         set_error(ex);
         return 2;
     } catch (const std::exception& ex) {

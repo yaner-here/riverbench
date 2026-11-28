@@ -4,6 +4,7 @@ import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from '../../../data/public/solver-client.ts'
 import type { LivePreflopEvidence } from '../../../data/public/live-preflop.ts'
 import type { GtoSampleEvidence, GtoSpotPayload, GtoSpotQuery } from '../../../data/storage/interfaces.ts'
+import type { FullTreeEvidence } from './study-full-tree.ts'
 import { routes } from '../../../routes.ts'
 import { DEFAULT_SOLVED_NLH_SPOT } from './default-solved-spot.ts'
 
@@ -113,9 +114,10 @@ export interface SpotSolutionModel {
   gtoLibrarySource?: NonNullable<GtoSpotPayload['solverSource']> | 'unspecified'
   sampleEvidence?: GtoSampleEvidence
   livePreflopEvidence?: LivePreflopEvidence
+  fullTreeEvidence?: FullTreeEvidence
   preflopActionPreview?: boolean
   solvedInBrowser: boolean
-  solverBackend?: BrowserSolveResult['solverBackend']
+  solverBackend?: BrowserSolveResult['solverBackend'] | 'wasm_sampled_mccfr' | 'wasm_full_tree'
   browserSolveRequest?: BrowserSolveRequest
   exploitabilityBb100?: number
   elapsedMs?: number
@@ -182,7 +184,6 @@ export interface CustomSolveDraft {
   ipRange: string
   betSizes: number[]
   iterations: number
-  precisionMode?: 'fast' | 'exact'
   locks: NodelockEntry[]
 }
 
@@ -1233,6 +1234,7 @@ export function createClosedSpotState(
     gtoLibrarySource: undefined,
     sampleEvidence: undefined,
     livePreflopEvidence: undefined,
+    fullTreeEvidence: undefined,
     preflopActionPreview: undefined,
     solvedInBrowser: false,
     solverBackend: undefined,
@@ -1263,6 +1265,7 @@ interface PreflopFallbackParams {
   historySpot: number
   playersCount?: number
   solve?: boolean
+  multiwayApproximation?: boolean
 }
 
 export function computePreflopFallbackSpot(params: PreflopFallbackParams): SpotSolutionModel
@@ -1420,7 +1423,8 @@ export function computePreflopFallbackSpot(
     pf.activePositions.length >= 3 ? `${pf.activePositions.length}人底池 · ${basePotType}` : basePotType
 
   // Positions with all their chips committed still contest the pot.
-  if (pf.closed || rawActions.length === 0 || params.solve === false || pf.activePositions.length !== 2) {
+  if (pf.closed || rawActions.length === 0 || params.solve === false ||
+    (!params.multiwayApproximation && pf.activePositions.length !== 2)) {
     const emptyMatrix: Record<string, MatrixCell> = {}
     for (const hc of grid) {
       emptyMatrix[hc] = {
@@ -1466,7 +1470,7 @@ export function computePreflopFallbackSpot(
     }
   }
 
-  // Open preflop node outside the precomputed DB: solve via genuine 2-player extensive-form CFR+
+  // The fast solver uses a two-player tree, with independent-opponent scaling for multiway pots.
   const firstRaiseIndex = pf.steps.findIndex((step) => step.kind === 'raise' || step.kind === 'allin')
   // A limp before the first raise leaves premium hands eligible at the next decision.
   const heroActedInRaisedPot =
@@ -1494,6 +1498,7 @@ export function computePreflopFallbackSpot(
     actor: cfrActor,
     actorPos,
     villainPos,
+    numOpponents: pf.activePositions.length - 1,
     facingBetBb: isBbOption ? 0 : toCall,
     displayPotBb: pf.potBb,
     displayStackBb: actorRemainingBeforeBb || depthVal,

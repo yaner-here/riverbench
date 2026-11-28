@@ -1,6 +1,7 @@
 #pragma once
 
 #include <gto/poker.hpp>
+#include <memory>
 
 namespace gto::poker {
 
@@ -29,6 +30,7 @@ struct SampleOptions {
     std::size_t eval_iterations = 0;  // Deals per active seat in each of the response fitting and scoring batches.
     // Keep per-row EV and equity for the root actor. Omit table utilities and NashConv.
     bool evaluate_root_actor_only = false;
+    bool unbounded_search = false;
 };
 
 struct SampledRowEvaluation {
@@ -70,5 +72,16 @@ std::string sampled_information_set_key(Variant variant,
 // External-sampling MCCFR supporting 2–10 seats, NLHE/PLO4/PLO5, chip EV, rake,
 // ICM, PKO, multi-threading, canonical suit isomorphism, and hand bucketing.
 SampledResult solve_sampled(const Config& config, const SampleOptions& options = {});
+
+class SampledSession {
+public:
+    SampledSession(Config config, SampleOptions options);
+    ~SampledSession();
+    void step(std::size_t iterations);
+    SampledResult report_root(std::uint64_t evaluations);
+private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
 
 }  // namespace gto::poker

@@ -1,0 +1,57 @@
+import { Arena, readLastWasmError, readWasmOutputString, type CompactSolveRow, type GtoWasmExports } from './wasm-solver.ts'
+
+export type FullTreeAlgorithm = 'vanilla' | 'cfr_plus' | 'dcfr'
+export type FullTreeDeck = 'bounded' | 'complete'
+export const FULL_TREE_LABELS = {
+  vanilla: '全树 Vanilla CFR', cfr_plus: '全树 CFR+', dcfr: '全树 DCFR',
+} as const satisfies Record<FullTreeAlgorithm, string>
+
+export interface FullTreePlan {
+  algorithm: FullTreeAlgorithm
+  variant: 'nlhe' | 'plo4' | 'plo5'
+  actorPos: string
+  villainPos: string
+  potType: string
+  deck: string[]
+  combinationsBySeat: Record<string, number>
+  model: string
+  trace: string
+}
+
+export interface FullTreeResult {
+  algorithm: FullTreeAlgorithm
+  iterations: number
+  nodes: number
+  nashConv: number
+  chipsPerBb: number
+  prizePool: number
+  pot: number
+  stack: number
+  allInTo: number
+  call: number
+  rows: CompactSolveRow[]
+  elapsedMs: number
+}
+
+export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports): FullTreeResult {
+  if (typeof wasm.gto_solve_full_tree !== 'function') throw new Error('全树求解器未加载，请刷新页面。')
+  const start = performance.now()
+  const arena = new Arena(wasm)
+  try {
+    const model = arena.allocString(plan.model)
+    const trace = arena.allocString(plan.trace)
+    const status = wasm.gto_solve_full_tree(model.ptr, model.len, trace.ptr, trace.len)
+    if (status !== 0) {
+      const reason = readLastWasmError(wasm)
+      if (status !== 2) throw new Error(reason)
+      const limit = reason === 'poker tree exceeds the node, work or depth budget' ? '达到节点、训练工作量或深度上限'
+        : reason === 'std::bad_alloc' ? '内存不足' : reason
+      throw new Error(`全树求解超出预算（${limit}）。可改用受限发牌模型或其他算法。`)
+    }
+    const result = JSON.parse(readWasmOutputString(wasm)) as Omit<FullTreeResult, 'elapsedMs'>
+    if (result.algorithm !== plan.algorithm || !result.rows.length) throw new Error('全树求解没有返回当前算法的根节点策略。')
+    return { ...result, elapsedMs: Math.round(performance.now() - start) }
+  } finally {
+    arena.freeAll()
+  }
+}

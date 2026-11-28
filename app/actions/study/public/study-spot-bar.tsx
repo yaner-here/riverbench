@@ -15,13 +15,15 @@ type StudySpotBarProps = {
   statusMessage: string
   formatStrategySource: (spot: SpotSolutionModel) => string
   spot: SpotSolutionModel
+  onOpenSolverSettings?: () => void
   multiwayPreflop: boolean
   displayedProgress: number
   solvingCfr: boolean
+  livePreflopSampling: boolean
+  fullTreeSolving: boolean
   cancelActiveCfr: (nextStatus?: string) => void
   practiceHref: string
   onOpenGameModeDialog: () => void
-  onSelectPreflopDepth: (depth: string) => void
   onOpenSavedSpots: () => void
   setProgressBarRef: (el: HTMLDivElement) => void
   setProgressLabelRef: (el: HTMLSpanElement) => void
@@ -41,13 +43,15 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
       statusMessage,
       formatStrategySource,
       spot,
+      onOpenSolverSettings,
       multiwayPreflop,
       displayedProgress,
       solvingCfr,
+      livePreflopSampling,
+      fullTreeSolving,
       cancelActiveCfr,
       practiceHref,
       onOpenGameModeDialog,
-      onSelectPreflopDepth,
       onOpenSavedSpots,
       setProgressBarRef,
       setProgressLabelRef,
@@ -92,21 +96,6 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             <span class="text-[11px] text-text-secondary">改变 ▾</span>
           </button>
 
-          {activeModeObj.preflopDepths?.length ? (
-            <select
-              aria-label="翻前筹码深度"
-              data-tst="study-preflop-depth"
-              class="rw-surface-2 rounded px-2 py-1 text-xs text-text-primary"
-              value={boardCardsList.length || !activeModeObj.preflopDepths.includes(Number(depth)) ? '' : depth}
-              mix={on('change', (event) => onSelectPreflopDepth(event.currentTarget.value))}
-            >
-              <option value="" disabled>翻前深度</option>
-              {activeModeObj.preflopDepths.map((choice) => (
-                <option key={choice} value={String(choice)}>{choice} bb</option>
-              ))}
-            </select>
-          ) : null}
-
           {/* Board Card Picker Trigger */}
           <button
             type="button"
@@ -120,6 +109,12 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             ) : (
               <span class="text-[11px] text-text-secondary px-1">翻前 · 选择公共牌 +</span>
             )}
+          </button>
+
+          <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-solver-settings-open"
+            aria-haspopup="dialog" aria-controls="study-solver-settings-dialog" disabled={!onOpenSolverSettings}
+            mix={on('click', () => onOpenSolverSettings?.())}>
+            求解设置
           </button>
 
           <button
@@ -137,7 +132,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
           ) : null}
         </div>
 
-        {customDraft.locks.length > 0 ? (
+        {customDraft.locks.length > 0 && !spot.fullTreeEvidence && !fullTreeSolving ? (
           <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
             已锁定 {customDraft.locks.length} 组
           </span>
@@ -147,6 +142,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             {statusMessage || formatStrategySource(spot)}
           </span>
           {!multiwayPreflop || solvingCfr ? <div class="flex shrink-0 items-center gap-2">
+            {!livePreflopSampling && !fullTreeSolving ? <>
             <div
               role="progressbar"
               aria-label="浏览器求解进度"
@@ -163,12 +159,13 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             >
               {`${displayedProgress}%`}
             </span>
+            </> : null}
             {solvingCfr ? (
               <button
                 type="button"
                 data-tst="study-stop-solve"
                 class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
-                mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
+                mix={on('click', () => cancelActiveCfr(fullTreeSolving ? '已停止全树求解' : livePreflopSampling ? '已停止实时采样' : '已取消浏览器 CFR 求解'))}
               >
                 停止
               </button>

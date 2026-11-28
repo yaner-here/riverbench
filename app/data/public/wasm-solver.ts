@@ -15,6 +15,11 @@ export interface GtoWasmExports {
   gto_rank_hand: (variant: number, handPtr: number, handLen: number, boardPtr: number) => number
   gto_sample_preflop: (modelPtr: number, modelLen: number, tracePtr: number, traceLen: number,
     seed: number, iterations: number, evaluations: number) => number
+  gto_sample_preflop_create: (modelPtr: number, modelLen: number, tracePtr: number, traceLen: number, seed: number) => number
+  gto_sample_preflop_step: (id: number, iterations: number) => number
+  gto_sample_preflop_report: (id: number, evaluationsLow: number, evaluationsHigh: number) => number
+  gto_sample_preflop_destroy: (id: number) => void
+  gto_solve_full_tree: (modelPtr: number, modelLen: number, tracePtr: number, traceLen: number) => number
   gto_compact_create: (modelPtr: number, modelLen: number, flags: number) => number
   gto_compact_step: (sessionId: number, batchIterations: number) => number
   gto_compact_finalize: (sessionId: number) => number

@@ -19,6 +19,7 @@ The command writes a JSON strategy with actions, expected utilities, unilateral 
 
 See [Offline strategy batches](../../scripts/gto/README.md) for manifest validation, resumable solving, range projection and coverage auditing.
 
+
 The library exports three headers. Use `gto/solver.hpp` for a perfect-recall extensive-form game with arbitrary finite terminal payoffs, `gto/poker.hpp` for generating a poker game, and `gto/profiles.hpp` for binding a supplied poker model to a Workbench profile. Link the CMake target `gto`.
 
 ## Model file
@@ -49,17 +50,19 @@ raises 3 <count> [sizes...]
 
 # river-gto-v2 structured street sizing & nodelocks:
 street_tree <0..3> max_raises <cap_or_-1>
-bets <0|1 count [sizes...]>
-oop_bets <0|1 count [sizes...]>
-ip_bets <0|1 count [sizes...]>
-raises <0|1 count [sizes...]>
-oop_raises <0|1 count [sizes...]>
-ip_raises <0|1 count [sizes...]>
+bets <0 | 1 count [sizes...]>
+oop_bets <0 | 1 count [sizes...]>
+ip_bets <0 | 1 count [sizes...]>
+raises <0 | 1 count [sizes...]>
+oop_raises <0 | 1 count [sizes...]>
+ip_raises <0 | 1 count [sizes...]>
 locks <lock_count>
 lock <seat> <hand_or_*> <public_history_or_-> <action_count> <probabilities...>
 [preflop_sizes <override_count>]
 [preflop_size <public_history_or_-> <size_count> [sizes...]]
 ```
+
+In v2, the `algorithm` row and the final `initial_street_raises` field on `state` are required. A v1 model omits them. For a v2 street sizing field, `0` selects the fallback and ends the row. Use `1 0` for an explicitly empty sizing list.
 
 Repeat `seat` and its `hand` rows for each seat. Boolean fields use `0` or `1`. Each hand supplies two, four, or five private cards depending on the variant. Use rank characters `23456789TJQKA` and suits `cdhs`, for example `As`. Board size 0, 3, 4, or 5 sets the start street. A zero deck count uses the full deck. The private ranges are independent before conditioning on distinct cards and the known board. The runout is sampled without replacement from permitted cards after blockers, with each unordered flop triple enumerated once.
 

@@ -1279,7 +1279,13 @@ public:
         const std::size_t lanes = std::min<std::size_t>(options_.threads, 32);
         if (lanes > 1) return run_parallel(lanes);
 
-        for (iteration_ = 0; iteration_ < options_.iterations; ++iteration_) {
+        step(options_.iterations);
+        return finish(1);
+    }
+
+    void step(std::size_t iterations) {
+        const auto end = iteration_ + iterations;
+        for (; iteration_ < end; ++iteration_) {
             for (auto& row : rows_) {
                 charge();
                 if (row.locked) row.profile = row.locked_probs;
@@ -1306,7 +1312,16 @@ public:
                 for (std::size_t a = 0; a < row.profile.size(); ++a) row.average[a] += avg_w * row.reach * row.profile[a];
             }
         }
-        return finish(1);
+    }
+
+    SampledResult report_root(std::uint64_t evaluations) {
+        for (auto& row : rows_) {
+            if (row.locked) row.profile = row.locked_probs;
+            else normalize(row.average, row.profile);
+        }
+        SampledResult result{};
+        evaluate_sampled(1, evaluations, result, true);
+        return result;
     }
 
 private:
@@ -1445,7 +1460,7 @@ private:
             locked_sets, options_.eval_iterations};
         result.effective_abstraction = abstraction_;
         if (options_.eval_iterations > 0) {
-            evaluate_sampled(threads_used, result);
+            evaluate_sampled(threads_used, options_.eval_iterations, result);
         }
         result.node_locks = std::move(prepared_locks_);
         result.strategy.reserve(rows_.size());
@@ -1455,8 +1470,7 @@ private:
         return result;
     }
 
-    void evaluate_sampled(std::size_t lanes, SampledResult& out) {
-        const auto n_eval = options_.eval_iterations;
+    void evaluate_sampled(std::size_t lanes, std::uint64_t n_eval, SampledResult& out, bool root_report = false) {
         const auto total_seats = game_.config_.seats.size();
         using Key = std::pair<std::size_t, std::string>;
 
@@ -1464,7 +1478,7 @@ private:
             std::optional<Key> parent;
             std::size_t parent_action = 0;
             std::size_t own_depth = 0;
-            std::size_t hits = 0;
+            std::uint64_t hits = 0;
             double reach = 0;
             double equity = 0;
             double value = 0;
@@ -1564,7 +1578,7 @@ private:
             const auto* lock = trained ? (trained->locked ? &trained->profile : nullptr)
                                        : match_lock(next.player, hand, state, opts.size());
             const auto* policy = trained ? &trained->profile : lock;
-            if (next.player != traverser) {
+            if (next.player != traverser || (root_report && !state.history.empty())) {
                 const auto chosen = policy ? sample_action(rng, *policy) : uniform_index(rng, opts.size());
                 return follow(chosen, own_reach, parent);
             }
@@ -1575,7 +1589,7 @@ private:
             auto [entry, inserted] = ld.decisions.try_emplace(std::move(key));
             auto& row = entry->second;
             if (inserted) {
-                if (ld.decisions.size() > options_.max_information_sets) {
+                if (!options_.unbounded_search && ld.decisions.size() > options_.max_information_sets) {
                     throw std::length_error("sampled evaluation information-set limit exhausted");
                 }
                 if (parent.key) row.parent = *parent.key;
@@ -1622,7 +1636,8 @@ private:
         };
 
         SampleWorkerPool pool(lanes);
-        const auto collect_batch = [&](std::size_t sample_offset, std::vector<double>* policy_sums) {
+        const bool root_only = root_report || options_.evaluate_root_actor_only;
+        const auto collect_batch = [&](std::uint64_t sample_offset, std::vector<double>* policy_sums) {
             std::vector<EvalLane> lane_data(lanes);
             for (auto& ld : lane_data) {
                 ld.uni_hands.resize(total_seats);
@@ -1630,18 +1645,18 @@ private:
                 ld.table_sum.assign(total_seats, 0.0);
                 ld.root_sum.assign(total_seats, 0.0);
             }
-            pool.run(n_eval, [&](std::size_t lane, std::size_t sample) {
+            const auto evaluate_deal = [&](std::size_t lane, std::uint64_t sample) {
                 const auto sample_idx = sample_offset + sample;
                 auto& ld = lane_data[lane];
                 std::size_t dummy_rej = 0;
-                if (!options_.evaluate_root_actor_only && policy_sums && !bystanders.empty()) {
+                if (!root_only && policy_sums && !bystanders.empty()) {
                     std::mt19937_64 table_rng(splitmix64(options_.seed ^ 0xE7A15EEDCAFEBABEULL ^ (sample_idx * 37ULL)));
                     const auto runout = deal(table_rng, ld.uni_hands, ld.cur_hands, ld.rank_cache, dummy_rej, &ld.work);
                     run_rollout(ld, table_rng, runout);
                 }
                 for (std::size_t p_idx = 0; p_idx < active_players_.size(); ++p_idx) {
                     const auto player = active_players_[p_idx];
-                    if (options_.evaluate_root_actor_only && player != game_.config_.first_to_act) continue;
+                    if (root_only && player != game_.config_.first_to_act) continue;
                     std::mt19937_64 rng(splitmix64(options_.seed ^ 0xA5A5F0F012345678ULL ^
                                                   ((sample_idx * (active_players_.size() + 1) + p_idx + 1) * 0x9E3779B97F4A7C15ULL)));
                     const auto runout = deal(rng, ld.uni_hands, ld.cur_hands, ld.rank_cache, dummy_rej, &ld.work);
@@ -1659,7 +1674,12 @@ private:
                     ld.root_sum[player] += eval_visit(eval_visit, ld, rng, game_.initial_, game_.config_.first_to_act,
                                                       player, runout, full_ranks, 1.0, {});
                 }
-            });
+            };
+            if (root_report) {
+                for (std::uint64_t sample = 0; sample < n_eval; ++sample) evaluate_deal(0, sample);
+            } else {
+                pool.run(static_cast<std::size_t>(n_eval), evaluate_deal);
+            }
 
             EvalRows decisions;
             for (auto& ld : lane_data) {
@@ -1670,7 +1690,7 @@ private:
                 while (!ld.decisions.empty()) {
                     auto node = ld.decisions.extract(ld.decisions.begin());
                     auto merged = decisions.insert(std::move(node));
-                    if (decisions.size() > options_.max_information_sets) {
+                    if (!options_.unbounded_search && decisions.size() > options_.max_information_sets) {
                         throw std::length_error("sampled evaluation information-set limit exhausted");
                     }
                     if (merged.inserted) continue;
@@ -1710,7 +1730,7 @@ private:
         // Sample indices [M, 2M) select the response. Indices [0, M) score
         // that fixed response against the same deals used for the policy EV.
         std::map<Key, std::size_t> response;
-        if (!options_.evaluate_root_actor_only) {
+        if (!root_only) {
             auto fit = collect_batch(n_eval, nullptr);
             for (const auto& it : deepest_first(fit)) {
                 const auto& row = it->second;
@@ -1729,10 +1749,15 @@ private:
         std::vector<double> policy_sums(total_seats);
         auto decisions = collect_batch(0, &policy_sums);
         const auto denom = static_cast<double>(n_eval);
-        out.information_sets.resize(rows_.size());
+        if (!root_report) out.information_sets.resize(rows_.size());
         for (std::size_t id = 0; id < rows_.size(); ++id) {
             const auto& trained = rows_[id];
-            auto& info = out.information_sets[id];
+            if (root_report && (trained.player != game_.config_.first_to_act || trained.key.back() != '|')) continue;
+            if (root_report) {
+                out.strategy.push_back({trained.player, trained.key, trained.profile, trained.actions});
+                out.information_sets.emplace_back();
+            }
+            auto& info = root_report ? out.information_sets.back() : out.information_sets[id];
             info.action_evs.resize(trained.actions.size());
             const auto found = decisions.find({trained.player, trained.key});
             if (found == decisions.end()) continue;
@@ -1746,7 +1771,7 @@ private:
             }
         }
 
-        if (options_.evaluate_root_actor_only) return;
+        if (root_only) return;
 
         // Replace each child's on-policy contribution with its response value.
         // At rows absent from the fit, follow the frozen policy or its fallback.
@@ -1890,6 +1915,7 @@ private:
     }
 
     void charge(std::size_t amount = 1, std::size_t* local_work = nullptr) {
+        if (options_.unbounded_search) return;
         if (local_work) {
             if (amount > options_.max_work - work_ || *local_work > options_.max_work - work_ - amount) {
                 throw std::length_error("sampled trainer exhausted its work limit");
@@ -1901,7 +1927,7 @@ private:
         work_ += amount;
     }
 
-    double average_weight_through(std::size_t iterations) const {
+    double average_weight_through(std::uint64_t iterations) const {
         const auto t = static_cast<double>(iterations);
         return options_.cfr_plus ? t * (t + 1.0) * 0.5 : t;
     }
@@ -1947,6 +1973,20 @@ private:
     void prepare_dealing() {
         if (!options_.uniform_private_ranges) {
             for (const auto& range : game_.ranges_) prepare_range(range);
+            if (options_.unbounded_search) {
+                std::vector<const std::vector<WeightedHand>*> ranges;
+                for (const auto& range : game_.ranges_) ranges.push_back(&range);
+                std::sort(ranges.begin(), ranges.end(), [](const auto* a, const auto* b) { return a->size() < b->size(); });
+                const auto compatible = [&](const auto& search, std::size_t seat, std::uint64_t used) -> bool {
+                    if (seat == ranges.size()) return true;
+                    return std::any_of(ranges[seat]->begin(), ranges[seat]->end(), [&](const auto& hand) {
+                        return !(hand.mask & used) && search(search, seat + 1, used | hand.mask);
+                    });
+                };
+                if (!compatible(compatible, 0, game_.board_mask_)) {
+                    throw std::invalid_argument("sampled table has no compatible private deal");
+                }
+            }
             return;
         }
         for (const auto& seat : game_.config_.seats) {
@@ -2014,7 +2054,7 @@ private:
                            std::map<std::uint64_t, std::vector<std::uint32_t>>& rank_cache,
                            std::size_t& rejected_counter, std::size_t* local_work) {
         if (options_.uniform_private_ranges) return deal_uniform(rng, uni_hands, cur_hands, rank_cache, local_work);
-        for (std::size_t attempt = 0; attempt < options_.max_deal_attempts; ++attempt) {
+        for (std::size_t attempt = 0; options_.unbounded_search || attempt < options_.max_deal_attempts; ++attempt) {
             charge(1, local_work);
             std::uint64_t used = game_.board_mask_;
             bool collision = false;
@@ -2056,7 +2096,9 @@ private:
             }
             return registered->second;
         }
-        if (rows_.size() >= options_.max_information_sets) throw std::length_error("sampled information-set limit exhausted");
+        if (!options_.unbounded_search && rows_.size() >= options_.max_information_sets) {
+            throw std::length_error("sampled information-set limit exhausted");
+        }
         const auto [parent, previous_action] = recall_[player];
         const auto previous_reach = parent == absent
             ? average_weight_through(iteration_) : rows_[parent].average[previous_action];
@@ -2094,7 +2136,9 @@ private:
                         const std::vector<Card>& runout, std::size_t depth) {
         charge();
         ++visits_;
-        if (depth > std::min<std::size_t>(options_.max_depth, 1024)) throw std::length_error("sampled tree depth limit exceeded");
+        if (!options_.unbounded_search && depth > std::min<std::size_t>(options_.max_depth, 1024)) {
+            throw std::length_error("sampled tree depth limit exceeded");
+        }
         const auto next = game_.position(state, first);
         if (next.kind == RoundPosition::fold_terminal || next.kind == RoundPosition::showdown) {
             return game_.terminal_utilities(state, next.kind == RoundPosition::showdown)[traverser];
@@ -2259,7 +2303,7 @@ private:
     std::size_t hole_count_ = 0;
     std::vector<OwnHistory> recall_;
     std::vector<std::size_t> active_players_;
-    std::size_t iteration_ = 0;
+    std::uint64_t iteration_ = 0;
     std::size_t traversals_ = 0;
     std::size_t visits_ = 0;
     std::size_t work_ = 0;
@@ -2329,6 +2373,25 @@ SampledResult solve_sampled(const Config& config, const SampleOptions& options) 
                     options.uniform_private_ranges ? RangeMode::public_only : RangeMode::full_explicit);
     return SampledTrainer(builder, options).run();
 }
+
+struct SampledSession::Impl {
+    Config config;
+    SampleOptions options;
+    SolveOptions builder_options;
+    Builder builder;
+    SampledTrainer trainer;
+
+    Impl(Config config_in, SampleOptions options_in)
+        : config(std::move(config_in)), options(std::move(options_in)),
+          builder(config, builder_options, options.uniform_private_ranges ? RangeMode::public_only : RangeMode::full_explicit),
+          trainer(builder, options) {}
+};
+
+SampledSession::SampledSession(Config config, SampleOptions options)
+    : impl_(std::make_unique<Impl>(std::move(config), std::move(options))) {}
+SampledSession::~SampledSession() = default;
+void SampledSession::step(std::size_t iterations) { impl_->trainer.step(iterations); }
+SampledResult SampledSession::report_root(std::uint64_t evaluations) { return impl_->trainer.report_root(evaluations); }
 
 SolveResult solve(const Config& config, const SolveOptions& options) {
     if (options.iterations == 0 || options.threads == 0) {

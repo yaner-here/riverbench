@@ -1,5 +1,5 @@
 import { deck, grid, handClass, parseRange } from '../../data/public/poker.js'
-import type { LivePreflopPlan, LiveRangeSource } from '../../data/public/live-preflop.ts'
+import type { LivePreflopAlgorithm, LivePreflopPlan, LiveRangeSource } from '../../data/public/live-preflop.ts'
 import type { GtoSpotPayload, GtoSpotQuery } from '../../data/storage/interfaces.ts'
 import {
   analyzePreflopActions,
@@ -27,12 +27,12 @@ export function prepareLivePreflop(
   query: GtoSpotQuery,
   preflop: PreflopActionAnalysis,
   lookup: (query: GtoSpotQuery) => GtoSpotPayload | null,
+  algorithm: LivePreflopAlgorithm = 'sample',
 ): LivePreflopPlan | undefined {
   const { gametype, depth } = query
-  if (!gametype.startsWith('Cash') || query.board || query.flopActions || query.turnActions || query.riverActions ||
+  if (query.board || query.flopActions || query.turnActions || query.riverActions ||
     preflop.closed || !preflop.actorPos ||
-    preflop.activePositions.length < 3 || preflop.activePositions.length > 4 ||
-    preflop.normalized !== query.preflopActions || preflop.steps.length > 32 ||
+    preflop.normalized !== query.preflopActions ||
     !preflop.tokens.every((token) => /^(?:F|C|X|RAI|AI|R\d+(?:\.\d{1,2})?)$/.test(token))) return
 
   let profile: ReturnType<typeof getProfileSpec>
@@ -42,8 +42,7 @@ export function prepareLivePreflop(
     return
   }
   const depthBb = Number(depth)
-  if (profile.format !== 'cash' || profile.variant !== 'nlhe' || profile.defaultUtility !== 'chip_ev' ||
-    !profile.depthsBb.includes(depthBb) || profile.seats.join(',') !== preflop.seats.join(',')) return
+  if (!profile.depthsBb.includes(depthBb) || profile.seats.join(',') !== preflop.seats.join(',')) return
 
   const chipsPerBb = 100
   const forced = createInitialForcedSeats(profile, depthBb, chipsPerBb)
@@ -57,14 +56,18 @@ export function prepareLivePreflop(
   for (const step of preflop.steps) {
     const seat = preflop.seats.indexOf(step.pos)
     const aggressive = step.kind === 'raise' || step.kind === 'allin'
-    const target = step.committedAfter
-    const action = aggressive ? `raise:${Math.round(target * chipsPerBb)}` : step.kind
+    const state = forced.seats[seat]!
+    let action: string = step.kind
     if (aggressive) {
-      if (step.kind === 'raise' && Math.abs(Number(step.code.slice(1)) - target) > 1e-6) return
+      const target = step.kind === 'allin' ? (state.stack + state.streetCommitted) / chipsPerBb : Number(step.code.slice(1))
+      const targetChips = Math.round(target * chipsPerBb)
+      if (!(targetChips > 0 && targetChips <= state.stack + state.streetCommitted)) return
       sizes.push({ publicHistory: history, sizes: [{ kind: 'bb', bb: target }] })
+      action = `raise:${targetChips}`
     }
     replay.push({ seat, action })
     history += `/${seat}=${action}`
+    if (profile.variant !== 'nlhe') continue
 
     const ancestorQuery = { ...query, preflopActions: step.prefix, historySpot: step.index }
     const ancestor = lookup(ancestorQuery)
@@ -92,8 +95,14 @@ export function prepareLivePreflop(
   }
 
   const rangeSources: Record<string, LiveRangeSource> = {}
+  const hasTemplate = [...missing].some((seat) => !preflop.folded.has(preflop.seats[seat]!))
+  const useUniformRanges = profile.variant !== 'nlhe' || (!projected.size && !hasTemplate)
   const seats = forced.seats.map((state, seat) => {
     const pos = preflop.seats[seat]!
+    if (useUniformRanges) {
+      rangeSources[pos] = 'uniform'
+      return { ...state, hands: [] }
+    }
     const seatWeights = weights[seat]!
     if (missing.has(seat) && !preflop.folded.has(pos)) {
       const template = new Map(parseRange(derivePreflopRangeForSeat(preflop, pos))
@@ -112,16 +121,18 @@ export function prepareLivePreflop(
     return { ...state, hands }
   })
 
-  const preview = computePreflopFallbackSpot({ gametype, depth, preflopActions: query.preflopActions,
-    historySpot: query.historySpot ?? 0, playersCount: preflop.seats.length, solve: false })
-  const rootSizes: SizeSpec[] = preview.actions.flatMap((action): SizeSpec[] => {
-    if (action.kind === 'allin') return [{ kind: 'allin' }]
-    return action.kind === 'raise' && action.sizeBb ? [{ kind: 'bb', bb: action.sizeBb }] : []
-  })
-  sizes.push({ publicHistory: history, sizes: rootSizes })
+  if (profile.variant === 'nlhe') {
+    const preview = computePreflopFallbackSpot({ gametype, depth, preflopActions: query.preflopActions,
+      historySpot: query.historySpot ?? 0, playersCount: preflop.seats.length, solve: false })
+    const rootSizes = preview.actions.flatMap((action): SizeSpec[] => {
+      if (action.kind === 'allin') return [{ kind: 'allin' }]
+      return action.kind === 'raise' && action.sizeBb ? [{ kind: 'bb', bb: action.sizeBb }] : []
+    })
+    sizes.push({ publicHistory: history, sizes: rootSizes })
+  }
 
   const model = emitProfileGtoModel({
-    profileId: gametype, depthBb, chipsPerBb, threads: 1,
+    profileId: gametype, depthBb, chipsPerBb, threads: 1, algorithm: algorithm === 'sample' ? 'cfr_plus' : 'vanilla',
     seats, preflopSizes: sizes,
     // Keep actual preflop sizing/legality, then limit the continuation tree.
     streetOverrides: { 0: { ...profile.streets[0], maxRaises: Math.max(profile.streets[0].maxRaises ?? 3, preflop.raisesCount + 1) },
@@ -136,7 +147,11 @@ export function prepareLivePreflop(
   ].join(' ')
   const actorWeights = weights[profile.seats.indexOf(preflop.actorPos)]!
   return {
-    model, trace, rangeSources, seatPositions: [...profile.seats], livePositions: preflop.activePositions,
-    eligibleHands: [...actorWeights].filter(([, weight]) => weight > 0).map(([hand]) => hand),
+    algorithm, model, trace, rangeSources, seatPositions: [...profile.seats], livePositions: preflop.activePositions,
+    variant: profile.variant,
+    evUnit: profile.defaultUtility === 'icm' || profile.defaultUtility === 'pko' ? 'prize' : 'bb',
+    eligibleHands: profile.variant === 'nlhe'
+      ? [...actorWeights].filter(([, weight]) => weight > 0).map(([hand]) => hand)
+      : Array.from({ length: 16 }, (_, i) => `B:${i}`),
   }
 }

@@ -23,6 +23,16 @@ export interface BrowserAction {
   combosCount: number
 }
 
+export type CompactBrowserAlgorithm = CompactSolveOutput['algorithm']
+
+const compactBackends = {
+  vanilla: 'wasm_compact_cfr',
+  cfr_plus: 'wasm_compact_cfr_plus',
+  dcfr: 'wasm_compact_dcfr',
+} as const satisfies Record<CompactBrowserAlgorithm, string>
+
+type BrowserSolverBackend = 'wasm_fast_cfr' | (typeof compactBackends)[CompactBrowserAlgorithm]
+
 export interface BrowserSolveRequest {
   board: string
   pot: number
@@ -31,6 +41,7 @@ export interface BrowserSolveRequest {
   ipRange: string
   variant?: 'nlhe' | 'plo4' | 'plo5'
   precisionMode?: 'fast' | 'exact'
+  compactAlgorithm?: CompactBrowserAlgorithm
   betSizes?: number[] // in % of pot (e.g. [33, 75, 125]) or BB when sizeUnit='bb'
   raiseSizes?: number[] // in % of pot or BB
   sizeUnit?: 'pot_pct' | 'bb'
@@ -63,7 +74,7 @@ export interface BrowserMatrixCell {
 export interface BrowserSolveResult {
   spotKey: string
   variant?: 'nlhe' | 'plo4' | 'plo5'
-  solverBackend?: 'wasm_fast_cfr' | 'wasm_compact_dcfr'
+  solverBackend?: BrowserSolverBackend
   street: 'preflop' | 'flop' | 'turn' | 'river'
   board: string
   actorPos: string
@@ -740,8 +751,8 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   const maxBetTarget = potLimit ? Math.min(stack, pot) : stack
   const maxRaiseTarget = potLimit ? Math.min(stack, pot + 3 * facing) : stack
   const callOrFoldOnly = facing > 0 && req.canRaise === false
-  const useCompactExact = req.precisionMode === 'exact' &&
-    (boardCards.length === 4 || boardCards.length === 5) && numOpponents <= 1
+  const useCompactExact = req.precisionMode === 'exact' && numOpponents === 1 &&
+    (boardCards.length === 4 || boardCards.length === 5 || (boardCards.length === 3 && req.compactAlgorithm !== undefined))
   const exactMinTarget = facing > 0 ? facing + Math.max(1, facing) : 1
 
   const actions: BrowserAction[] =
@@ -852,7 +863,8 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   const heroFullCount = Math.round(heroRange.reduce((s, c) => s + c.w, 0))
   const villainFullCount = Math.round(oppRange.reduce((s, c) => s + c.w, 0))
 
-  const exactTurn = useCompactExact && boardCards.length === 4
+  const exactFlop = useCompactExact && street === 'flop'
+  const exactTurn = useCompactExact && street === 'turn'
   // The turn tree expands every legal river for each retained private pair.
   const openingSizes = uniqueActions.filter((action) => (action.sizeBb ?? 0) > 0).length
   const turnPairBudget = Math.max(1, Math.floor(192 / Math.max(1, openingSizes)))
@@ -863,10 +875,10 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     heroCap = Math.max(heroCap, new Set(heroRange.map((combo) => combo.cls)).size)
   }
   const villainCap = holeCount === 2 ? 68 : 44
-  const maxHeroCap = exactTurn
+  const maxHeroCap = exactFlop ? 4 : exactTurn
     ? Math.min(heroCap, Math.floor(turnPairBudget / Math.max(1, Math.min(oppRange.length, balancedTurnCap))))
     : heroCap
-  const maxVilCap = exactTurn
+  const maxVilCap = exactFlop ? 4 : exactTurn
     ? Math.min(villainCap, Math.floor(turnPairBudget / Math.max(1, Math.min(heroRange.length, balancedTurnCap))))
     : villainCap
 
@@ -938,7 +950,8 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   }
 
   const turnIterationLimit = Math.min(160, Math.max(40, Math.floor(12_000 / Math.max(1, M * openingSizes))))
-  const iterations = Math.min(Math.max(40, req.iterations ?? 240), exactTurn ? turnIterationLimit : 1200)
+  const iterations = exactFlop ? Math.min(24, Math.max(1, req.iterations ?? 24))
+    : Math.min(Math.max(40, req.iterations ?? 240), exactTurn ? turnIterationLimit : 1200)
   const K = uniqueActions.length
   const lockedMask = new Uint8Array(H.length)
   const lockedProbsFlat = new Float64Array(H.length * K)
@@ -1059,7 +1072,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
   const nativeIdToVilIdx = new Map<string, number>()
   for (let j = 0; j < ctx.V.length; j++) nativeIdToVilIdx.set(nativeIdentity(ctx.V[j]!.holes), j)
 
-  const streetIdx = ctx.boardCards.length === 4 ? 2 : 3
+  const streetIdx = ctx.boardCards.length - 2
   const aggTargetsChips = ctx.uniqueActions
     .filter((a) => a.kind === 'bet' || a.kind === 'raise' || a.kind === 'allin')
     .map((a) => Math.min(stackChips, Math.max(fChips + 1, Math.round((a.sizeBb ?? ctx.stack) * S))))
@@ -1086,6 +1099,11 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
           `street_tree ${st} max_raises 1 ${formatOptSizes('bets', aggTargetsChips)} oop_bets 0 ip_bets 0 ${formatOptSizes('raises', null)} oop_raises 0 ip_raises 0`,
         )
       }
+    } else if (streetIdx === 1) {
+      // Keep a three-street browser solve bounded while enumerating all legal runouts.
+      streetLines.push(st === 2
+        ? `street_tree ${st} max_raises 0 bets 1 0 oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`
+        : `street_tree ${st} max_raises 0 bets 1 1 pot 0.66 oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`)
     } else {
       // River continuation street inside a 2-street Turn+River solve: 66% pot bet + all-in raise
       streetLines.push(
@@ -1115,7 +1133,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
     `variant ${ctx.variant}`,
     'utility chip_ev',
     `limits ${iters} 1 250000 800000000 512 200000`,
-    'algorithm dcfr',
+    `algorithm ${ctx.req.compactAlgorithm ?? 'dcfr'}`,
     `state ${heroSeat} 0 0 ${S} ${fChips} ${Math.max(S, fChips)} 0 1 1 ${fChips > 0 ? 1 : 0}`,
     'straddle -1 0',
     'rake 0',
@@ -1268,7 +1286,7 @@ function assembleFromCompactOutput(
     heroBlockedVilFoldSum,
     vilFoldProbByJ,
     Float64Array.from([heroProfileEvBb, effectiveNashBb, avgVilFold]),
-    'wasm_compact_dcfr',
+    compactBackends[out.algorithm],
   )
 }
 
@@ -1430,7 +1448,7 @@ function assembleBrowserSolveResult(
   heroBlockedVilFoldSum: Float64Array,
   vilFoldProbByJ: Float64Array,
   scalars: Float64Array,
-  solverBackend: 'wasm_fast_cfr' | 'wasm_compact_dcfr',
+  solverBackend: BrowserSolverBackend,
 ): BrowserSolveResult {
   const {
     req,
@@ -1746,7 +1764,7 @@ function assembleBrowserSolveResult(
   const normWeight = iterations * (iterations + 1) * 0.5
   const endedAt = nowMs()
   const variantTag = variant !== 'nlhe' ? `${variant}|` : ''
-  const modeTag = solverBackend === 'wasm_compact_dcfr' ? 'exact|' : ''
+  const modeTag = ctx.useCompactExact ? `${solverBackend === 'wasm_compact_dcfr' ? 'exact' : solverBackend}|` : ''
 
   return {
     spotKey: `custom|${variantTag}${modeTag}${req.board}|${pot}|${stack}|${numOpponents > 1 ? `${numOpponents}w|` : ''}${normWeight}`,
@@ -1859,7 +1877,7 @@ export async function solveCustomSpotAsync(
       let done = 0
       while (done < total) {
         throwIfAborted(signal)
-        done = sess.step(ctx.boardCards.length === 4 ? 2 : 15)
+        done = sess.step(ctx.street === 'flop' ? 1 : ctx.street === 'turn' ? 2 : 15)
         emitProgress(10 + (done / total) * 88)
         if (done < total && (nowMs() - sliceStart >= 8 || done % 30 === 0)) {
           await yieldToEventLoop()

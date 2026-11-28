@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
 import { convertNativeSolveToSpotPayload, type NativeActionMapping } from './convert-native-output.ts'
+import { generatePreflopCoverage } from './solve-preflop-coverage.ts'
 import {
   PROFILE_SPECS_LIST,
   buildPublicBettingTree,
@@ -810,12 +811,27 @@ async function main() {
       jobs: { type: 'string', default: '6' },
       threads: { type: 'string', default: '4' },
       profile: { type: 'string' },
+      depth: { type: 'string' },
       'dry-run': { type: 'boolean', default: false },
     },
   })
 
+  const depth = values.depth === undefined ? undefined : Number(values.depth)
+  if (depth !== undefined && (!Number.isFinite(depth) || depth <= 0)) throw new Error('--depth must be positive')
+
   if (!values.catalog) {
-    throw new Error('Missing --catalog <corrected-preflop-catalog.json>')
+    if (!values.bin || !values.out) {
+      throw new Error('Usage: bun scripts/gto/solve-preflop-catalog.ts --bin <river-gto> --out <dir> [--dry-run]')
+    }
+    const out = resolve(values.out)
+    const jobs = Number(values.jobs)
+    const threads = Number(values.threads)
+    if (![jobs, threads].every(n => Number.isSafeInteger(n) && n > 0)) throw new Error('--jobs and --threads must be positive integers')
+    await generatePreflopCoverage({
+      bin: resolve(values.bin), out, work: resolve(values.work ?? join(out, '.work')), jobs, threads,
+      profile: values.profile, depth, dryRun: values['dry-run'] ?? false,
+    })
+    return
   }
 
   const catalogPath = resolve(values.catalog)
@@ -825,6 +841,7 @@ async function main() {
   const groups = new Map<string, { spec: ProfileSpec; depthBb: number; entries: CatalogSpotEntry[] }>()
   for (const sp of catalog.spots) {
     if (values.profile && sp.profile !== values.profile) continue
+    if (depth !== undefined && sp.depth !== depth) continue
     const spec = specMap.get(sp.profile)
     if (!spec) throw new Error(`Unknown profile ${sp.profile}`)
     const key = `${sp.profile}|${sp.depth}`
@@ -850,7 +867,7 @@ async function main() {
       if (maxNodes > maxPreNodes) maxPreNodes = maxNodes
     }
     console.log(
-      `[DRY-RUN OK] Verified all ${catalog.spots.length} spots across ${taskList.length} groups (${totalClusters} total clusters, maxPreflopNodes=${maxPreNodes})`,
+      `[DRY-RUN OK] Verified ${taskList.reduce((sum, task) => sum + task.entries.length, 0)} spots across ${taskList.length} groups (${totalClusters} total clusters, maxPreflopNodes=${maxPreNodes})`,
     )
     return
   }

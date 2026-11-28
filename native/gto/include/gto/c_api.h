@@ -12,10 +12,19 @@ const char* gto_last_error();
 
 // Single-threaded MCCFR for a replayed three- or four-player NLHE preflop node.
 // Returns a status code and writes root strategy and evaluation to gto_output_data().
+uint32_t gto_sample_preflop_create(const char* model_text, uint32_t model_len,
+                                   const char* trace_text, uint32_t trace_len, uint32_t seed);
+int gto_sample_preflop_step(uint32_t id, uint32_t iterations);
+int gto_sample_preflop_report(uint32_t id, uint32_t evaluations_low, uint32_t evaluations_high);
+void gto_sample_preflop_destroy(uint32_t id);
 int gto_sample_preflop(const char* model_text, uint32_t model_len, const char* trace_text,
                        uint32_t trace_len, uint32_t seed, uint32_t iterations, uint32_t evaluations);
 const char* gto_output_data();
 std::uint32_t gto_output_size();
+
+// Exact solve of an explicit poker model. A replay trace snapshots the live decision.
+// Returns 2 when the explicit tree exceeds the configured resource budget.
+int gto_solve_full_tree(const char* model_text, uint32_t model_len, const char* trace_text, uint32_t trace_len);
 
 std::uint32_t gto_rank_hand(
     std::uint32_t variant,

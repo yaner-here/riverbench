@@ -1,5 +1,20 @@
-import type { LivePreflopResult } from '../../../data/public/live-preflop.ts'
+import type { LivePreflopAlgorithm, LivePreflopProgress, LivePreflopResult } from '../../../data/public/live-preflop.ts'
 import type { MatrixCell, SpotAction, SpotSolutionModel } from './study-types.ts'
+
+export type StudyPreflopAlgorithm = LivePreflopAlgorithm | 'fast'
+
+export const PREFLOP_ALGORITHM_LABELS: Record<StudyPreflopAlgorithm, string> = {
+  sample: 'sample（MCCFR + CFR+）',
+  mccfr: 'MCCFR（Vanilla）',
+  fast: '快速 CFR+（摊牌近似）',
+}
+
+export function formatLivePreflopProgress(progress: LivePreflopProgress, algorithm: LivePreflopAlgorithm): string {
+  const phase = progress.phase === 'train'
+    ? `训练 ${progress.completed.toLocaleString('zh-CN')} / ${progress.target.toLocaleString('zh-CN')} 轮`
+    : `评估 ${progress.deals.toLocaleString('zh-CN')} 次发牌`
+  return `实时采样中 · ${PREFLOP_ALGORITHM_LABELS[algorithm]} · 种子 ${progress.seed}/2 · ${phase}`
+}
 
 export function livePreflopSpot(preview: SpotSolutionModel, result: LivePreflopResult): SpotSolutionModel {
   const actions = result.actions.map((action): SpotAction => {
@@ -12,6 +27,8 @@ export function livePreflopSpot(preview: SpotSolutionModel, result: LivePreflopR
     return { ...base, code: `R${sizeBb}`, label: `Raise ${sizeBb}`, kind: 'raise', sizeBb }
   })
   const matrix = { ...preview.matrix }
+  const plo = result.variant !== 'nlhe'
+  const ploBuckets: Record<string, MatrixCell> = {}
   const physicalCombos = (hand: string) => hand.length === 2 ? 6 : hand.endsWith('s') ? 4 : 12
   const maxMassPerCombo = Math.max(...result.rows.map((row) => row.mass / physicalCombos(row.hand)))
   const publishedMass = result.rows.reduce((total, row) => total + row.mass, 0)
@@ -19,8 +36,9 @@ export function livePreflopSpot(preview: SpotSolutionModel, result: LivePreflopR
   let avgEq = 0
   let comboCount = 0
   for (const row of result.rows) {
-    const combos = physicalCombos(row.hand)
-    const reach = row.mass / combos / maxMassPerCombo
+    const combos = plo ? Math.round(row.mass * result.evidence.evaluationIterations * result.evidence.seeds.length)
+      : physicalCombos(row.hand)
+    const reach = plo ? 1 : row.mass / combos / maxMassPerCombo
     const mass = row.mass / publishedMass
     const cell: MatrixCell = { hand: row.hand, combos, reach, ev: 0, eq: row.equity, eqr: 0, probs: {}, actionEvs: {} }
     for (const [i, action] of actions.entries()) {
@@ -32,13 +50,15 @@ export function livePreflopSpot(preview: SpotSolutionModel, result: LivePreflopR
       cell.actionEvs[action.code] = ev
       cell.ev += p * ev
     }
-    matrix[row.hand] = cell
+    if (plo) ploBuckets[row.hand] = cell
+    else matrix[row.hand] = cell
     comboCount += combos
     avgEq += mass * cell.eq
     avgEv += mass * cell.ev
   }
   return {
     ...preview, potBb: result.potBb, stackBb: result.stackBb, actions, matrix, avgEq, avgEv,
-    heroRangeCount: comboCount, solvedInBrowser: true, preflopActionPreview: false, livePreflopEvidence: result.evidence,
+    heroRangeCount: comboCount, solvedInBrowser: true, solverBackend: 'wasm_sampled_mccfr', preflopActionPreview: false,
+    livePreflopEvidence: result.evidence, ...(plo ? { ploBuckets } : {}),
   }
 }

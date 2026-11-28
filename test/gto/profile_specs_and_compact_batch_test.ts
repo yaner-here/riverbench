@@ -27,6 +27,7 @@ const toolsDir = join(repoRoot, 'scripts/gto')
 const batchTool = join(toolsDir, 'batch.ts')
 const auditTool = join(toolsDir, 'audit.ts')
 const posteriorTool = join(toolsDir, 'posterior.ts')
+const preflopCatalogTool = join(toolsDir, 'solve-preflop-catalog.ts')
 
 function ensureNativeSolver(): string {
   if (process.env.RIVER_GTO_BIN && existsSync(process.env.RIVER_GTO_BIN)) {
@@ -42,6 +43,64 @@ function ensureNativeSolver(): string {
   if (bld.exitCode !== 0) throw new Error(bld.stderr.toString())
   return exe
 }
+
+test('the default preflop entry point generates base decisions and the four expanded lines together', () => {
+  const out = mkdtempSync(join(tmpdir(), 'rw-preflop-catalog-'))
+  tempRoots.push(out)
+  const profile = 'Cash6mGeneral_6mNL25R25'
+  const result = Bun.spawnSync([process.execPath, preflopCatalogTool, '--bin', ensureNativeSolver(),
+    '--out', out, '--profile', profile, '--depth', '20', '--dry-run'])
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString())
+  const catalog = JSON.parse(readFileSync(join(out, 'preflop-catalog.json'), 'utf8')) as {
+    spots: { spotKey: string; features: string[]; base: boolean; tokens: string[] }[]
+  }
+  const group = catalog.spots
+  const keys = new Set(group.map(spot => spot.spotKey))
+  expect(keys.size).toBe(289)
+  expect(group.filter(spot => spot.base)).toHaveLength(48)
+  for (const [line, feature] of [
+    ['F-F-R2.5-C-C', 'multiway_call'],
+    ['F-F-F-R2.5-C-R10-F', 'squeeze'],
+    ['F-F-F-F-R2.5-R7.5-R19', 'four_bet'],
+    ['F-F-F-F-R2.5-R7.5-RAI', 'all_in_response'],
+  ]) {
+    expect(group.find(spot => spot.spotKey === `${profile}|20|${line}|${line.split('-').length}|`)?.features).toContain(feature)
+  }
+  for (const spot of group) {
+    for (let length = 0; length < spot.tokens.length; length++) {
+      expect(keys.has(`${profile}|20|${spot.tokens.slice(0, length).join('-')}|${length}|`)).toBe(true)
+    }
+  }
+  expect(existsSync(join(out, '.work', profile + '__d20', 'solver.gto'))).toBe(true)
+  expect(existsSync(join(out, 'manifest.json'))).toBe(false)
+}, 120_000)
+
+test('the generated sampled catalog imports into a clean strategy library with its evidence', () => {
+  const root = mkdtempSync(join(tmpdir(), 'rw-preflop-solve-'))
+  tempRoots.push(root)
+  const out = join(root, 'out')
+  const bin = ensureNativeSolver()
+  const profile = 'CashHuGeneral_HuNL100R100'
+  const result = Bun.spawnSync([process.execPath, preflopCatalogTool, '--bin', bin, '--out', out, '--profile', profile, '--depth', '50'])
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString())
+  const manifest = JSON.parse(readFileSync(join(out, 'manifest.json'), 'utf8')) as ResultsManifest
+  expect(manifest.totalSpots).toBe(9)
+  expect(manifest.totalFlopReports).toBe(0)
+  const dbPath = join(root, 'gto.sqlite')
+  openGtoLibrarySqlite(dbPath, { readonly: false }).sqlite.close()
+  const overlay = overlayNativeGtoResults({ dbPath, resultsDirs: [out], verifyChecksums: true, vacuum: false })
+  expect(overlay.totalNodes).toBe(9)
+  const library = openGtoLibrarySqlite(dbPath, { readonly: true })
+  try {
+    const repo = new DrizzleGtoLibraryRepository(library.db)
+    const lookup = repo.getSpotSolution({ gametype: profile, depth: '50', preflopActions: '', historySpot: 0 })
+    expect(lookup?.solverSource).toBe('sampled_mccfr')
+    expect(lookup?.sampleEvidence?.sampledBrEvaluation).toBe('holdout')
+    expect(lookup?.actions.reduce((sum, action) => sum + action.totalFreq, 0)).toBeCloseTo(1, 7)
+  } finally {
+    library.sqlite.close()
+  }
+}, 120_000)
 
 const tempRoots: string[] = []
 afterEach(() => {

@@ -38,7 +38,6 @@ if(EMSCRIPTEN)
     -sSTANDALONE_WASM=1
     -sALLOW_MEMORY_GROWTH=1
     -sINITIAL_MEMORY=16777216
-    -sMAXIMUM_MEMORY=1073741824
     -Wl,--export=gto_alloc
     -Wl,--export=gto_free
     -Wl,--export=gto_last_error
@@ -46,6 +45,11 @@ if(EMSCRIPTEN)
     -Wl,--export=gto_output_size
     -Wl,--export=gto_rank_hand
     -Wl,--export=gto_sample_preflop
+    -Wl,--export=gto_sample_preflop_create
+    -Wl,--export=gto_sample_preflop_step
+    -Wl,--export=gto_sample_preflop_report
+    -Wl,--export=gto_sample_preflop_destroy
+    -Wl,--export=gto_solve_full_tree
     -Wl,--export=gto_compact_create
     -Wl,--export=gto_compact_step
     -Wl,--export=gto_compact_finalize

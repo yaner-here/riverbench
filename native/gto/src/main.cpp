@@ -742,11 +742,12 @@ int main(int argc, char* argv[]) {
             emit_sample(model, argv[3], sample_opts);
             return 0;
         }
+        const char* usage = "river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--cfr+] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]";
         if (argc == 2 && std::string_view(argv[1]) == "--help") {
-            std::cout << "Usage: river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--cfr+] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]\n";
+            std::cout << "Usage: " << usage << '\n';
             return 0;
         }
-        throw std::invalid_argument("usage: river-gto --profiles | river-gto solve MODEL [--cfr+|--dcfr] | river-gto replay MODEL TRACE | river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--cfr+] [--eval N] | river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]");
+        throw std::invalid_argument(std::string("usage: ") + usage);
     } catch (const std::exception& error) {
         std::cerr << "river-gto: " << error.what() << '\n';
         return 2;

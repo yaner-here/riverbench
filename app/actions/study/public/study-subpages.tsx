@@ -2,7 +2,9 @@ import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { CardMini } from '../../../ui/public/icons.tsx'
-import { DEFAULT_SOLVED_PLO4_SPOT, DEFAULT_SOLVED_PLO5_SPOT } from './default-solved-spot.ts'
+import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
+import { compactStudyLabel } from './study-solver-settings.ts'
+import { formatFullTreeSource } from './study-full-tree.ts'
 import { PLO_SOLVED_SPOT_PRESETS, describeOmahaBucketCategory } from './study-gmf.ts'
 import {
   actionColorMap,
@@ -16,10 +18,12 @@ export function PloStudyView(
   handle: Handle<{
     ploMode: 'plo4' | 'plo5'
     spot?: SpotSolutionModel
+    onOpenSolverSettings?: () => void
     loading?: boolean
     status?: string
     selectedPresetId?: string
     onSelectPreset?: (presetId: string) => void
+    onStop?: () => void
     onChooseRiverBoard?: () => void
     onEditLock?: (hand: string) => void
     onRemoveLock?: (hand: string) => void
@@ -28,13 +32,15 @@ export function PloStudyView(
   return () => {
     const {
       ploMode, loading = false, status, selectedPresetId = 'pre-utg', spot,
-      onSelectPreset, onChooseRiverBoard, onEditLock, onRemoveLock,
+      onOpenSolverSettings, onSelectPreset, onStop, onChooseRiverBoard, onEditLock, onRemoveLock,
     } = handle.props
     const activePloModeId = ploMode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
-    const fallbackSpot = ploMode === 'plo5' ? DEFAULT_SOLVED_PLO5_SPOT : DEFAULT_SOLVED_PLO4_SPOT
-    const activeSpot = spot?.gametype === activePloModeId ? spot : selectedPresetId === 'pre-utg' ? fallbackSpot : undefined
-    const canLock = activeSpot?.solvedInBrowser && activeSpot.street === 'river'
+    const activeSpot = spot?.gametype === activePloModeId ? spot : undefined
+    const liveEvidence = activeSpot?.livePreflopEvidence
+    const fullTree = activeSpot?.fullTreeEvidence
+    const canLock = activeSpot?.solvedInBrowser && activeSpot.street === 'river' && !fullTree
     const showStats = activeSpot?.sampleEvidence?.conditionalStatsAvailable !== false
+    const showEquity = showStats && !fullTree
     const actions = activeSpot?.actions ?? []
     const colorByCode = actionColorMap(actions)
     const boardCards = parseBoardCards(activeSpot?.board ?? '')
@@ -57,7 +63,7 @@ export function PloStudyView(
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
-            {activeSpot ? <a
+            {activeSpot && !liveEvidence ? <a
               href={buildPracticeTrainerHref({
                 gametype: activePloModeId,
                 depth: activeSpot.depth,
@@ -80,7 +86,7 @@ export function PloStudyView(
 
         {/* Solved PLO Spot Switcher */}
         <div class="flex flex-wrap items-center gap-1.5 border-b border-white/10 bg-paper-elevation1 px-3.5 py-2 text-[11px]">
-          <span class="text-text-secondary font-medium mr-1">已求解节点：</span>
+          <span class="text-text-secondary font-medium mr-1">决策节点</span>
           {PLO_SOLVED_SPOT_PRESETS.map((preset) => (
             <button
               key={preset.id}
@@ -102,7 +108,11 @@ export function PloStudyView(
           >
             自定义河牌
           </button>
+          <button type="button" class="rw-filter-pill" data-tst="study-solver-settings-open" aria-haspopup="dialog"
+            aria-controls="study-solver-settings-dialog" disabled={!onOpenSolverSettings}
+            mix={on('click', () => onOpenSolverSettings?.())}>求解设置</button>
           <span role="status" class="ml-auto text-primary-main">{status}</span>
+          {onStop ? <button type="button" class="rw-filter-pill" data-tst="plo-stop-solve" mix={on('click', onStop)}>停止</button> : null}
         </div>
 
         {activeSpot ? <div class="rw-study-workspace" data-tst="plo-study-result" data-solver-backend={activeSpot.solverBackend}>
@@ -113,9 +123,17 @@ export function PloStudyView(
                   {ploMode.toUpperCase()} 手牌类别矩阵 · {activeSpot.street.toUpperCase()} ({activeSpot.actorPos} vs {activeSpot.villainPos})
                 </h1>
                 <p class="text-[12px] text-text-secondary">
-                  {activeSpot.solvedInBrowser ? '浏览器实时 DCFR · Pot-Limit Omaha' : '预计算 Pot-Limit Omaha'}
-                  {' · '}{activeSpot.heroRangeCount} 组代表起手组合
+                  {fullTree ? formatFullTreeSource(fullTree, activeSpot.elapsedMs ?? 0)
+                    : liveEvidence ? `实时采样近似 · ${PREFLOP_ALGORITHM_LABELS[liveEvidence.algorithm]} · 均匀范围`
+                    : activeSpot.sampleEvidence ? `离线 GTO 数据库 · ${PREFLOP_ALGORITHM_LABELS.sample}`
+                    : activeSpot.solvedInBrowser ? `浏览器实时求解 · ${compactStudyLabel(activeSpot.solverBackend) ?? '单街 CFR+'}`
+                      : activeSpot.gtoLibrarySource === 'native_cfr' ? '离线 GTO 数据库 · 原生 CFR'
+                        : activeSpot.gtoLibrarySource === 'baseline_fallback' ? '离线 GTO 数据库 · 基线近似' : '离线 GTO 数据库'}
+                  {' · '}{activeSpot.heroRangeCount}{liveEvidence ? ' 次已展示评估样本' : ' 组代表起手组合'}
                 </p>
+                {fullTree ? <p class="text-[12px] text-text-secondary">
+                  代表底牌 · {activeSpot.iterations} 轮 · {fullTree.deck.length ? `后续牌 ${fullTree.deck.join(' ')}` : '完整牌堆'} · 简化下注树
+                </p> : null}
               </div>
               <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">
                 Pot {activeSpot.potBb}bb · Stack {activeSpot.stackBb}bb
@@ -126,29 +144,30 @@ export function PloStudyView(
               <table class="rw-data-table">
                 <thead>
                   <tr>
-                    <th>手牌结构桶 (Bucket)</th>
+                    <th>{liveEvidence ? '强度桶' : '手牌结构桶 (Bucket)'}</th>
                     <th>分类</th>
-                    <th>组合数</th>
+                    <th>{liveEvidence ? '评估样本' : '组合数'}</th>
                     <th>频率分布</th>
                     {actions.map((a) => (
                       <th key={a.code}>{a.label}</th>
                     ))}
-                    {showStats ? <><th>EQ</th><th>EV (bb)</th></> : null}
+                    {showEquity ? <th>EQ</th> : null}
+                    {showStats ? <th>EV ({fullTree?.evUnit ?? 'bb'})</th> : null}
                     {canLock ? <th>节点锁</th> : null}
                   </tr>
                 </thead>
                 <tbody>
                   {bucketEntries.length === 0 ? (
                     <tr>
-                      <td colSpan={(showStats ? 6 : 4) + actions.length + (canLock ? 1 : 0)} class="py-6 text-center text-text-secondary">
+                      <td colSpan={4 + actions.length + Number(showStats) + Number(showEquity) + Number(Boolean(canLock))} class="py-6 text-center text-text-secondary">
                         当前节点暂无分桶数据
                       </td>
                     </tr>
                   ) : (
                     bucketEntries.map(([bucket, cell]) => (
                       <tr key={bucket} data-locked={cell.locked ? 'true' : undefined}>
-                        <td class="font-semibold text-text-primary">{bucket}</td>
-                        <td class="text-text-secondary">{describeOmahaBucketCategory(bucket)}</td>
+                        <td class="font-semibold text-text-primary">{liveEvidence ? Number(bucket.slice(2)) + 1 : bucket}</td>
+                        <td class="text-text-secondary">{liveEvidence ? '翻前强度桶' : describeOmahaBucketCategory(bucket)}</td>
                         <td class="tabular-nums">{cell.combos}</td>
                         <td class="min-w-[140px]">
                           <div
@@ -164,12 +183,12 @@ export function PloStudyView(
                             </td>
                           )
                         })}
-                        {showStats ? <>
-                          <td class="tabular-nums">{(cell.eq * 100).toFixed(1)}%</td>
+                        {showEquity ? <td class="tabular-nums">{(cell.eq * 100).toFixed(1)}%</td> : null}
+                        {showStats ?
                           <td class="text-primary-main font-semibold tabular-nums">
                             {cell.ev >= 0 ? `+${cell.ev.toFixed(2)}` : cell.ev.toFixed(2)}
                           </td>
-                        </> : null}
+                        : null}
                         {canLock ? (
                           <td>
                             <div class="flex items-center gap-1.5">
