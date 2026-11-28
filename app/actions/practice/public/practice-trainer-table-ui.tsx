@@ -1,6 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icons.tsx'
+import { PokerTable } from '../../../ui/public/poker-table.tsx'
 import {
   GRADE_META,
   PREFLOP_ACTION_OPTIONS,
@@ -123,6 +124,8 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
   }
 }
 
+const PREVIEW_BOARD = ['Ts', '7h', '3s']
+
 type TrainerTablesProps = {
   gridColsClass: 'grid-cols-1' | 'grid-cols-1 xl:grid-cols-2'
   tables: TrainerTableState[]
@@ -185,90 +188,50 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                 </div>
               ) : null}
 
-              {/* Poker Felt Oval */}
-              <div
-                class="relative rounded-xl border border-white/10 flex items-center justify-center px-4 py-7"
-                style={{
-                  minHeight: tables.length > 1 ? '230px' : '310px',
-                  background: 'radial-gradient(ellipse at 50% 48%, #15342b 0%, #0d1614 68%, #09090c 100%)',
-                }}
-              >
-                <div
-                  class="relative flex flex-col items-center justify-center gap-3 rounded-full border-[10px] border-[#26262a] px-6 py-5"
-                  style={{
-                    width: 'min(520px, 92%)',
-                    minHeight: tables.length > 1 ? '175px' : '225px',
-                    background: 'radial-gradient(circle, #17372d, #0e1b17)',
-                    boxShadow: 'inset 0 0 36px rgba(0,0,0,0.75)',
-                  }}
-                >
-                  {/* Villain Seat Top */}
-                  <div
-                    class="absolute -top-6 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[11px] shadow-md"
-                    style={{
-                      background: 'var(--palette-paper-elevation3)',
-                      borderColor: 'var(--clr-opponent)',
-                    }}
-                  >
-                    <span class="font-bold text-[#ff8f00]">{tbl.villainPos}</span>
-                    <span class="text-text-secondary tabular-nums">{tbl.villainStackBb}bb</span>
-                    {trainerLive ? (
-                      tbl.villainRevealed ? (
-                        <span class="inline-flex gap-0.5">
-                          <CardMini {...parseCardCode(tbl.villainHole[0])} />
-                          <CardMini {...parseCardCode(tbl.villainHole[1])} />
-                        </span>
-                      ) : (
-                        <span class="inline-flex gap-0.5">
-                          <span class="px-1.5 py-0.5 rounded bg-[#222] border border-white/15 text-[10px] text-text-secondary">?</span>
-                          <span class="px-1.5 py-0.5 rounded bg-[#222] border border-white/15 text-[10px] text-text-secondary">?</span>
-                        </span>
-                      )
-                    ) : null}
-                  </div>
-
-                  {/* Center Pot & Board Cards */}
-                  <div class="text-[12px] font-semibold text-text-secondary tabular-nums">
-                    POT {tbl.potBb} BB · {tbl.street.toUpperCase()}
-                  </div>
-
-                  <div class="flex items-center justify-center gap-1.5 min-h-[50px]">
-                    {trainerLive ? (
-                      tbl.boardCards.length > 0 ? (
-                        tbl.boardCards.map((c, idx) => <CardMini key={idx} {...parseCardCode(c)} tall />)
-                      ) : (
-                        <span class="text-[12px] text-text-secondary border border-dashed border-white/15 rounded px-3 py-1.5">
-                          翻前行动节点
-                        </span>
-                      )
-                    ) : (
-                      <>
-                        <CardMini rank="T" suit="s" tall />
-                        <CardMini rank="7" suit="h" tall />
-                        <CardMini rank="3" suit="s" tall />
-                      </>
-                    )}
-                  </div>
-
-                  {/* Hero Seat Bottom */}
-                  <div
-                    class="absolute -bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-2 rounded-lg border px-3 py-1 text-[11px] shadow-md"
-                    style={{
-                      background: 'var(--clr-primary-3)',
-                      borderColor: tbl.phase === 'awaiting_action' ? 'var(--palette-primary-main)' : 'var(--clr-hero)',
-                    }}
-                  >
-                    <span class="font-bold text-primary-main">{tbl.heroPos} (Hero)</span>
-                    <span class="text-text-secondary tabular-nums">{tbl.heroStackBb}bb</span>
-                    {trainerLive ? (
-                      <span class="inline-flex gap-1" data-tst={`hero-cards-${tIdx}`}>
+              <PokerTable
+                testId={`trainer-poker-table-${tIdx}`}
+                label={`训练牌桌 ${tIdx + 1}`}
+                height={tables.length > 1 ? 230 : 310}
+                potBb={tbl.potBb}
+                potSuffix={tbl.street.toUpperCase()}
+                activeSeatPos={trainerLive && isFocused && tbl.phase === 'awaiting_action' ? tbl.heroPos : undefined}
+                boardCards={(trainerLive ? tbl.boardCards : PREVIEW_BOARD).map((code) => ({ code, ...parseCardCode(code) }))}
+                boardCardStyle="tall"
+                emptyBoard="翻前行动节点"
+                seats={[
+                  {
+                    pos: tbl.heroPos,
+                    remainingBb: tbl.heroStackBb,
+                    isHero: true,
+                    details: trainerLive ? (
+                      <span class="relative z-[1] mt-1 inline-flex gap-1" data-tst={`hero-cards-${tIdx}`}>
                         <CardMini {...parseCardCode(tbl.heroHole[0])} />
                         <CardMini {...parseCardCode(tbl.heroHole[1])} />
                       </span>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
+                    ) : null,
+                  },
+                  {
+                    pos: tbl.villainPos,
+                    remainingBb: tbl.villainStackBb,
+                    isVillain: true,
+                    details: trainerLive ? (
+                      <span class="relative z-[1] mt-1 inline-flex gap-0.5">
+                        {tbl.villainRevealed ? (
+                          <>
+                            <CardMini {...parseCardCode(tbl.villainHole[0])} />
+                            <CardMini {...parseCardCode(tbl.villainHole[1])} />
+                          </>
+                        ) : (
+                          <>
+                            <span class="px-1.5 py-0.5 rounded bg-[#222] border border-white/15 text-[10px] text-text-secondary">?</span>
+                            <span class="px-1.5 py-0.5 rounded bg-[#222] border border-white/15 text-[10px] text-text-secondary">?</span>
+                          </>
+                        )}
+                      </span>
+                    ) : null,
+                  },
+                ]}
+              />
 
               {/* Table Action Strip / Idle Setup Strip */}
               {!trainerLive ? (

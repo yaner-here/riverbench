@@ -24,7 +24,7 @@ import {
   PLO_SOLVED_SPOT_PRESETS,
 } from './study-gmf.ts'
 import { PloStudyView } from './study-subpages.tsx'
-import { StudyPokerTable } from './study-poker-table.tsx'
+import { PokerTable } from '../../../ui/public/poker-table.tsx'
 import {
   DEFAULT_OFFLINE_SPOT,
   SUITS,
@@ -2590,7 +2590,9 @@ export const StudyPage = clientEntry(
             <aside class="rw-study-inspector flex flex-col gap-2.5 min-w-0">
               {/* Top Inspector: Live Poker Table */}
               <div class="rw-surface p-3 flex flex-col gap-2.5" data-tst="study-poker-table-panel">
-                <StudyPokerTable
+                <PokerTable
+                  testId="study-poker-table"
+                  activeSeatPos={tableSeats.find((seat) => seat.isHero)?.pos}
                   potBb={spot.potBb}
                   boardCards={boardCardsList}
                   seats={tableSeats}

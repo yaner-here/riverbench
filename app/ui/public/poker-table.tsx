@@ -1,14 +1,105 @@
 import { ref } from 'remix/component'
-import type { Handle } from 'remix/component'
+import type { Handle, RemixNode } from 'remix/component'
 
-import { CardMini } from '../../../ui/public/icons.tsx'
-import { getTableSeatLayoutCoords, type TableSeatInfo } from './study-types.ts'
+import { CardMini, type CardSuit } from './icons.tsx'
 
-export interface StudyPokerTableProps {
+export interface PokerTableCard {
+  code: string
+  rank: string
+  suit: CardSuit
+}
+
+export interface PokerTableSeat {
+  pos: string
+  remainingBb: number
+  committedBb?: number
+  isHero?: boolean
+  isVillain?: boolean
+  isFolded?: boolean
+  isDealer?: boolean
+  coords?: { x: number; y: number }
+  details?: RemixNode
+}
+
+export interface PokerTableProps {
   potBb: number
-  boardCards: ReadonlyArray<{ code: string; rank: string; suit: 's' | 'h' | 'd' | 'c' }>
-  seats: readonly TableSeatInfo[]
-  transitionKey: string
+  boardCards: readonly PokerTableCard[]
+  seats: readonly PokerTableSeat[]
+  activeSeatPos?: string
+  transitionKey?: string
+  height?: number
+  boardCardStyle?: 'mini' | 'tall'
+  emptyBoard?: RemixNode
+  potSuffix?: string
+  label?: string
+  testId?: string
+}
+
+export function getTableSeatLayoutCoords(playersCount: number): Array<{ x: number; y: number }> {
+  if (playersCount === 2) {
+    return [
+      { x: 50, y: 84 },
+      { x: 50, y: 16 },
+    ]
+  }
+  if (playersCount === 3) {
+    return [
+      { x: 50, y: 84 },
+      { x: 18, y: 24 },
+      { x: 82, y: 24 },
+    ]
+  }
+  if (playersCount === 4) {
+    return [
+      { x: 24, y: 18 },
+      { x: 76, y: 18 },
+      { x: 76, y: 82 },
+      { x: 24, y: 82 },
+    ]
+  }
+  if (playersCount === 5) {
+    return [
+      { x: 50, y: 14 },
+      { x: 86, y: 38 },
+      { x: 72, y: 83 },
+      { x: 28, y: 83 },
+      { x: 14, y: 38 },
+    ]
+  }
+  if (playersCount === 8) {
+    return [
+      { x: 34, y: 14 },
+      { x: 66, y: 14 },
+      { x: 89, y: 34 },
+      { x: 89, y: 66 },
+      { x: 66, y: 86 },
+      { x: 34, y: 86 },
+      { x: 11, y: 66 },
+      { x: 11, y: 34 },
+    ]
+  }
+  if (playersCount === 9) {
+    return [
+      { x: 26, y: 14 },
+      { x: 50, y: 11 },
+      { x: 74, y: 14 },
+      { x: 89, y: 37 },
+      { x: 88, y: 68 },
+      { x: 66, y: 87 },
+      { x: 34, y: 87 },
+      { x: 12, y: 68 },
+      { x: 11, y: 37 },
+    ]
+  }
+  // 6-max default clockwise around oval
+  return [
+    { x: 30, y: 21 },
+    { x: 70, y: 21 },
+    { x: 84, y: 50 },
+    { x: 70, y: 79 },
+    { x: 30, y: 79 },
+    { x: 16, y: 50 },
+  ]
 }
 
 /**
@@ -55,7 +146,7 @@ function getSeatAngleDeg(xPct: number, yPct: number, boxW: number, boxH: number)
   return Math.round(((Math.atan2(dx, -dy) * 180) / Math.PI + 360) % 360)
 }
 
-export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
+export function PokerTable(handle: Handle<PokerTableProps>) {
   let prevTurnKey = ''
   let prevSeatPos = ''
   let turnArrivalTick = 0
@@ -79,12 +170,16 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
   )
 
   return () => {
-    const { potBb, boardCards, seats, transitionKey } = handle.props
-    const seatCoords = getTableSeatLayoutCoords(seats.length)
-    const activeIdx = seats.findIndex((s) => s.isHero)
-    const activeSeat = activeIdx >= 0 ? seats[activeIdx] : undefined
-    const activeCoords = activeIdx >= 0 ? seatCoords[activeIdx] : undefined
-    const nominalBoxH = seats.length >= 8 ? 316 : 292
+    const {
+      potBb, boardCards, seats, activeSeatPos, transitionKey, height,
+      boardCardStyle = 'mini', emptyBoard = '翻前决策', potSuffix, label = '牌桌', testId,
+    } = handle.props
+    const defaultSeatCoords = getTableSeatLayoutCoords(seats.length)
+    const seatCoords = seats.map((seat, index) => seat.coords ?? defaultSeatCoords[index] ?? { x: 50, y: 50 })
+    const activeIdx = seats.findIndex((seat) => seat.pos === activeSeatPos)
+    const activeSeat = seats[activeIdx]
+    const activeCoords = seatCoords[activeIdx]
+    const nominalBoxH = height ?? (seats.length >= 8 ? 316 : 292)
 
     const currentTurnKey = `${activeSeat?.pos ?? ''}|${transitionKey}`
     const seatChanged = Boolean(prevTurnKey && activeSeat && prevSeatPos !== activeSeat.pos)
@@ -127,8 +222,10 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
 
     return (
       <div
-        class="rw-felt-box rw-study-poker-table"
-        data-tst="study-poker-table"
+        class="rw-felt-box rw-poker-table"
+        role="group"
+        aria-label={label}
+        data-tst={testId}
         data-players={seats.length}
         data-active-seat={activeSeat?.pos ?? ''}
         data-turn-tick={turnArrivalTick}
@@ -140,8 +237,9 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
           const syncSize = () => {
             const bw = Math.round(el.clientWidth)
             const bh = Math.round(el.clientHeight)
-            const padX = seats.length >= 8 ? 84 : 76
-            const padY = seats.length >= 8 ? 58 : 54
+            const dense = handle.props.seats.length >= 8
+            const padX = dense ? 84 : 76
+            const padY = dense ? 58 : 54
             const rw = Math.max(120, bw - padX * 2 + 10)
             const rh = Math.max(80, bh - padY * 2 + 10)
             if (bw > 80 && (bw !== boxW || bh !== boxH || rw !== ringW || rh !== ringH)) {
@@ -189,13 +287,13 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
 
           <div class="rw-felt-pot-pill tabular-nums">
             <span class="rw-pot-chip" aria-hidden="true" />
-            <span>POT {potBb} BB</span>
+            <span>POT {potBb} BB{potSuffix ? ` · ${potSuffix}` : null}</span>
           </div>
           <div class="rw-felt-board flex items-center gap-1.5 min-h-[26px]">
             {boardCards.length > 0 ? (
-              boardCards.map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} />)
+              boardCards.map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} tall={boardCardStyle === 'tall'} />)
             ) : (
-              <span class="font-medium tracking-wide text-text-secondary/85">翻前决策</span>
+              <span class="font-medium tracking-wide text-text-secondary/85">{emptyBoard}</span>
             )}
           </div>
         </div>
@@ -215,7 +313,8 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
 
         {seats.map((seat, idx) => {
           const coords = seatCoords[idx] ?? { x: 50, y: 50 }
-          const isTurn = seat.isHero
+          const isTurn = seat.pos === activeSeatPos
+          const committedBb = seat.committedBb ?? 0
           return (
             <div
               key={seat.pos}
@@ -253,7 +352,7 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
               <div class="relative z-[1] flex items-center gap-1">
                 {isTurn ? <span class="rw-turn-dot" aria-hidden="true" /> : null}
                 <strong class="font-bold text-text-primary">{seat.pos}</strong>
-                {isTurn ? (
+                {seat.isHero ? (
                   <span class="rw-felt-seat-role rounded bg-primary-main/20 px-1 py-px font-bold text-primary-main">
                     Hero
                   </span>
@@ -263,10 +362,11 @@ export function StudyPokerTable(handle: Handle<StudyPokerTableProps>) {
               </div>
               <div class="rw-felt-seat-stack relative z-[1] flex items-center gap-1 tabular-nums text-text-secondary">
                 <span>{seat.isFolded ? 'Fold' : `${seat.remainingBb}bb`}</span>
-                {!seat.isFolded && seat.committedBb > 0 ? (
-                  <span class="text-primary-main font-semibold">· {seat.committedBb}</span>
+                {!seat.isFolded && committedBb > 0 ? (
+                  <span class="text-primary-main font-semibold">· {committedBb}</span>
                 ) : null}
               </div>
+              {seat.details}
             </div>
           )
         })}

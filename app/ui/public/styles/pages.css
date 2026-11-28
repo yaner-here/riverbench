@@ -476,25 +476,28 @@ button.rw-matrix-cell:hover,
   isolation: isolate;
 }
 
-.rw-study-poker-table {
+.rw-poker-table {
   container-type: inline-size;
-  --study-table-font-size: clamp(0.75rem, 0.625rem + 0.8cqi, 0.875rem);
+  --poker-table-font-size: clamp(0.75rem, 0.625rem + 0.8cqi, 0.875rem);
 }
 
-.rw-study-poker-table :is(.rw-felt-seat, .rw-felt-pot-pill, .rw-felt-board) {
-  font-size: var(--study-table-font-size);
+.rw-poker-table :is(.rw-felt-seat, .rw-felt-pot-pill, .rw-felt-board) {
+  font-size: var(--poker-table-font-size);
 }
 
-.rw-study-poker-table :is(.rw-felt-seat-role, .rw-dealer-puck) {
+.rw-poker-table :is(.rw-felt-seat-role, .rw-dealer-puck) {
   font-size: 0.8em;
 }
 
-.rw-study-poker-table .rw-felt-seat-stack {
+.rw-poker-table .rw-felt-seat-stack {
   font-size: 0.9em;
 }
 
-.rw-study-poker-table .rw-felt-board .rw-card-mini {
+.rw-poker-table .rw-felt-board :is(.rw-card-mini, .rw-card-tall) {
   font-size: 1.125em;
+}
+
+.rw-poker-table .rw-felt-board .rw-card-mini {
   height: auto;
   min-height: 1.5rem;
   padding-block: 0.25em;
@@ -618,6 +621,10 @@ button.rw-matrix-cell:hover,
   animation: rw-rail-spin-cw 12s linear infinite;
 }
 
+.rw-poker-table[data-active-seat=''] .rw-rail-flow-ring {
+  animation-play-state: paused;
+}
+
 .rw-turn-beacon {
   position: absolute;
   left: 0;
@@ -694,7 +701,10 @@ button.rw-matrix-cell:hover,
   box-shadow: 0 0 12px rgba(255, 193, 7, 0.18), 0 4px 12px rgba(0, 0, 0, 0.5);
 }
 
-.rw-felt-seat[data-hero='true'],
+.rw-felt-seat[data-hero='true'] {
+  border-color: var(--palette-primary-main);
+}
+
 .rw-felt-seat[data-turn-active='true'] {
   border-color: var(--palette-primary-main);
   box-shadow:
@@ -707,12 +717,10 @@ button.rw-matrix-cell:hover,
   border-color: transparent;
 }
 
-.rw-felt-seat[data-hero='true']::before,
 .rw-felt-seat[data-turn-active='true']::before {
   opacity: 1;
 }
 
-.rw-felt-seat[data-hero='true']::after,
 .rw-felt-seat[data-turn-active='true']::after {
   opacity: 1;
   transform: scale(1);

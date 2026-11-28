@@ -659,8 +659,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     const pagesCss = await Bun.file(new URL('../app/ui/public/styles/pages.css', import.meta.url)).text()
     expect(pagesCss).not.toContain('.rw-felt-ring::before')
 
-    const { getTableRailPerimeterU } = await import('../app/actions/study/public/study-poker-table.tsx')
-    const { getTableSeatLayoutCoords } = await import('../app/actions/study/public/study-types.ts')
+    const { getTableRailPerimeterU, getTableSeatLayoutCoords } = await import('../app/ui/public/poker-table.tsx')
     const sixCoords = getTableSeatLayoutCoords(6)
     const us = sixCoords.map((c) => getTableRailPerimeterU(c.x, c.y))
     for (let i = 1; i < us.length; i++) {
