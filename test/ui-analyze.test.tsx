@@ -8,14 +8,12 @@ import type { RemixNode } from 'remix/component'
 import { renderToStream } from 'remix/component/server'
 
 import { AnalyzeFilterBar } from '../app/actions/analyze/public/analyze-filters.tsx'
-import {
-  HandsTableView,
-  ReportsView,
-  ResultsView,
-  StatsView,
-  UploadsView,
-} from '../app/actions/analyze/public/analyze-panels.tsx'
+import { HandsTableView } from '../app/actions/analyze/public/analyze-hands-view.tsx'
 import { HandReplayDrawer } from '../app/actions/analyze/public/analyze-replay-drawer.tsx'
+import { ReportsView } from '../app/actions/analyze/public/analyze-reports-view.tsx'
+import { ResultsView } from '../app/actions/analyze/public/analyze-results-view.tsx'
+import { StatsView } from '../app/actions/analyze/public/analyze-stats-view.tsx'
+import { UploadsView } from '../app/actions/analyze/public/analyze-uploads-view.tsx'
 import {
   DEFAULT_COLUMNS,
   DEMO_BATCHES,
