@@ -4,7 +4,8 @@ import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/publ
 import { BoardCardPicker } from '../../../ui/public/board-card-picker.tsx'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import type { SavedSpotItem } from './study-types.ts'
-import type { SpotSolutionModel, SpotAction } from '../../../data/public/spot-solution.ts'
+import type { SpotAction } from '../../../data/public/gto-library-types.ts'
+import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { StudyLockSliders } from './study-strategy-matrix.tsx'
 
 type StudyBoardPickerProps = {

@@ -4,7 +4,8 @@ import { cardText, handClass } from '../../../data/public/poker.js'
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
 import { nativeCardToJs } from '../../../data/public/wasm-solver.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
-import type { ComboItem, MatrixCell, SpotAction, SpotSolutionModel } from '../../../data/public/spot-solution.ts'
+import type { ComboItem, MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
+import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 export function formatFullTreeSource(evidence: FullTreeEvidence, elapsedMs: number): string {
   return `实时求解 · ${FULL_TREE_LABELS[evidence.algorithm]} · ${elapsedMs} ms · ${evidence.nodes.toLocaleString('zh-CN')} 节点 · 模型 NashConv ${evidence.nashConv.toPrecision(3)} ${evidence.evUnit}`

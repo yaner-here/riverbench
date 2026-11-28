@@ -1,4 +1,4 @@
-import type { SpotAction } from './spot-solution.ts'
+import type { SpotAction } from './gto-library-types.ts'
 
 export type StreetCloseReason = 'check_check' | 'call' | 'fold' | null
 

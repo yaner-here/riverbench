@@ -43,13 +43,16 @@ export interface GtoSpotQuery {
   historySpot?: number
 }
 
-export interface GtoSpotAction {
+export interface SpotAction {
   code: string
   label: string
   sizeBb?: number | null
   kind: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin'
   totalFreq: number
   combosCount: number
+}
+
+export interface GtoSpotAction extends SpotAction {
   nextAction?: string
   actorAfter?: string
 }
@@ -65,11 +68,14 @@ export interface GtoHandClassCell {
   actionEvs: Record<string, number>
 }
 
-export interface GtoComboDetail {
+export interface MatrixCell extends GtoHandClassCell {
+  locked?: boolean
+}
+
+interface ComboStats {
   combo: string
   hand: string
   weight: number
-  weightSource?: 'reported' | 'allocated' | 'inferred' | 'unavailable'
   ev: number
   eq: number
   eqr: number
@@ -79,6 +85,14 @@ export interface GtoComboDetail {
   actionEvs: Record<string, number>
   handCategory: string
   drawCategory: string
+}
+
+export interface GtoComboDetail extends ComboStats {
+  weightSource?: 'reported' | 'allocated' | 'inferred' | 'unavailable'
+}
+
+export interface ComboItem extends ComboStats {
+  locked?: boolean
 }
 
 export interface GtoBreakdownBucket {

@@ -2,7 +2,8 @@ import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
 import { actionColorMap, buildMatrixGradient, type CustomSolveDraft } from './study-types.ts'
-import type { SpotSolutionModel, MatrixCell, SpotAction } from '../../../data/public/spot-solution.ts'
+import type { MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
+import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import type { CurrentStreetStatus } from '../../../data/public/hand-progression.ts'
 
 const FILTER_CATEGORY_LABELS = new Map([
