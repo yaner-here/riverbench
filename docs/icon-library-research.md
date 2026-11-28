@@ -2,7 +2,7 @@
 
 ## Executive Summary
 
-We evaluated three MIT-licensed open-source SVG icon libraries for RiverBench (`@tabler/icons`, `lucide-static`, and `heroicons`) and recommend **`@tabler/icons` (`v3.53.0`, installed in `package.json`)** as our single unified icon library, paired with standalone individual `.svg` files under `public/svg/` and CSS `mask-image` rendering (`currentColor`).
+We evaluated three MIT-licensed open-source SVG icon libraries for RiverBench (`@tabler/icons`, `lucide-static`, and `heroicons`) and selected **Tabler Icons 3.53.0**. RiverBench serves the checked-in SVG files under `public/svg/` directly and colors them with CSS `mask-image` and `currentColor`. The upstream license is in `public/svg/LICENSE-tabler.txt`.
 
 This architecture replaces the monolithic `<defs><symbol>` sprite (`public/svg/icons.svg`) and legacy raster assets with clean, self-contained, MIT-licensed or original vector SVG files that render visibly both inside the dark workbench UI and when opened directly in a standalone browser tab.
 
