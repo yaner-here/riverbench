@@ -96,9 +96,10 @@ import { StudyFlopReports } from './study-flop-reports.tsx'
 import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dialog.tsx'
 import { formatLivePreflopProgress, livePreflopSpot, PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { StudySolverSettingsDialog } from './study-solver-settings-dialog.tsx'
+import { projectStudyPostflopRanges } from './study-postflop-ranges.ts'
 import { formatFullTreeSource, solveStudyFullTree } from './study-full-tree.ts'
 import {
-  compactStudyLabel, fullTreeAlgorithm, parseStudySolverSettings, postflopBrowserMethod, POSTFLOP_ALGORITHM_LABELS,
+  compactStudyLabel, fullTreeAlgorithm, parseStudySolverSettings, postflopBrowserMethod, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
   STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
 
@@ -164,7 +165,7 @@ function formatStrategySource(spot: SpotSolutionModel): string {
       return `策略来源：离线 GTO 数据库 · ${players}翻前 · ${PREFLOP_ALGORITHM_LABELS.sample}${range}`
     }
     case 'native_cfr':
-      return '策略来源：离线 GTO 数据库 · 原生 CFR'
+      return `策略来源：离线 GTO 数据库 · 原生 CFR${spot.street !== 'preflop' && spot.libraryReachSource !== 'reported' ? ' · 范围未核实' : ''}`
     case 'baseline_fallback':
       return '策略来源：离线 GTO 数据库 · 基线近似'
     case 'unspecified':
@@ -179,10 +180,15 @@ function formatStrategySource(spot: SpotSolutionModel): string {
       : ''
     const solver = compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' ? PREFLOP_ALGORITHM_LABELS.fast
       : numOpponents > 1 ? `单街 CFR+（${numOpponents + 1} 人近似）` : '单街 CFR+')
-    const details = `${spot.iterations} 次迭代 · ${spot.elapsedMs}ms · Exploitability ${spot.exploitabilityBb100} bb/100`
-    return `策略来源：浏览器实时求解 · ${solver}${coverage} · ${details}`
+    const counts = spot.rangeCoverage
+    const limited = counts && (counts.heroSolved < counts.heroInput || counts.villainSolved < counts.villainInput)
+    const sample = counts ? ` · ${limited ? '代表组合近似 · ' : ''}组合覆盖 ${spot.actorPos} ${counts.heroSolved}/${counts.heroInput}、${spot.villainPos} ${counts.villainSolved}/${counts.villainInput}` : ''
+    const posterior = spot.rangeConditioning
+    const range = posterior ? ` · 按行动估算范围 ${posterior.applied}/${posterior.total}` : ''
+    const details = `${spot.iterations} 次迭代（预算结束） · ${spot.elapsedMs}ms · NashConv ${spot.exploitabilityBb100} bb/100`
+    return `策略来源：浏览器实时求解 · ${solver}${coverage}${sample}${range} · ${details}`
   }
-  return spot.exactPrecomputed ? '策略来源：内置预计算示例' : '当前节点暂无策略'
+  return spot.exactPrecomputed ? '策略来源：内置预计算示例 · 范围未核实' : '当前节点暂无策略'
 }
 
 export const StudyPage = clientEntry(
@@ -551,9 +557,22 @@ export const StudyPage = clientEntry(
       const numOpponents = meta?.numOpponents ?? (progression?.preflop.readyForFlop && progression.street !== 'preflop'
         ? Math.max(1, progression.currentActivePositions.length - 1)
         : undefined)
+      const estimateRanges = activeTab === 'custom' ? !useCustomRanges : meta?.estimateRanges
+      let ranges: Pick<CustomSolveDraft, 'oopRange' | 'ipRange'> = previousRequest ?? req
+      if (progression && estimateRanges) {
+        ranges = derivePostflopRangesFromPreflop(
+          progression.preflop,
+          meta?.actorPos ?? actorSeat ?? progression.currentActivePositions[0] ?? 'OOP',
+          meta?.villainPos ?? progression.villainPos,
+        )
+      }
+      const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
+      const autoCompact = previousRequest ? previousRequest.precisionMode === 'exact'
+        : headsUp && !progression?.isMultiwayPreflop && street !== 'preflop' &&
+          postflopRangesFitCompact(street, { ...req, ...ranges, canRaise: postflop?.canRaise })
       const method: ReturnType<typeof postflopBrowserMethod> = street === 'preflop' ? { precisionMode: 'fast' }
-        : postflopBrowserMethod(solverSettings[street].algorithm)
-      const tooManyOpponents = method.precisionMode === 'exact' && (previousRequest?.numOpponents ?? numOpponents ?? 1) !== 1
+        : postflopBrowserMethod(solverSettings[street].algorithm, autoCompact)
+      const tooManyOpponents = method.precisionMode === 'exact' && !headsUp
       const cacheOnly = solverSettings[street].cache === 'only'
       if (tooManyOpponents || cacheOnly) {
         ++requestSeq
@@ -565,20 +584,11 @@ export const StudyPage = clientEntry(
         void handle.update()
         return Promise.resolve()
       }
-      let ranges: Pick<CustomSolveDraft, 'oopRange' | 'ipRange'> = req
-      const estimateRanges = activeTab === 'custom' ? !useCustomRanges : meta?.estimateRanges
-      if (progression && estimateRanges) {
-        ranges = derivePostflopRangesFromPreflop(
-          progression.preflop,
-          meta?.actorPos ?? actorSeat ?? progression.currentActivePositions[0] ?? 'OOP',
-          meta?.villainPos ?? progression.villainPos,
-        )
-        if (progression.street !== 'preflop' && method.precisionMode !== 'exact' &&
-          (activeTab === 'custom' || progression.isMultiwayPreflop)) {
-          const actorRange = req.actor === 'IP' ? 'ipRange' : 'oopRange'
-          // Later entries replace the wildcard weight for hands in the estimated range.
-          ranges[actorRange] = RANGE_COVERAGE_PREFIX + ranges[actorRange]
-        }
+      if (progression && estimateRanges && progression.street !== 'preflop' && method.precisionMode !== 'exact' &&
+        (activeTab === 'custom' || progression.isMultiwayPreflop)) {
+        const actorRange = req.actor === 'IP' ? 'ipRange' : 'oopRange'
+        // Later entries replace the wildcard weight for hands in the estimated range.
+        ranges[actorRange] = RANGE_COVERAGE_PREFIX + ranges[actorRange]
       }
       const request: BrowserSolveRequest = { ...(previousRequest ?? {
         board: req.board,
@@ -604,8 +614,16 @@ export const StudyPage = clientEntry(
       const methodLabel = method.compactAlgorithm ? POSTFLOP_ALGORITHM_LABELS[method.compactAlgorithm]
         : street === 'preflop' ? PREFLOP_ALGORITHM_LABELS.fast : '单街 CFR+'
       return solveStudySpot(async (onProgress, signal) => {
-        const res = await runBrowserCfrSolve(request, onProgress, { signal })
-        return { ...normalizeBrowserSolve(res, spotMeta), browserSolveRequest: request }
+        const projection = progression && estimateRanges && street !== 'preflop' && headsUp && !progression.isMultiwayPreflop
+          ? await projectStudyPostflopRanges(progression, request,
+            (prefix) => runBrowserCfrSolve(prefix, undefined, { signal }), signal)
+          : undefined
+        const conditioned = projection ? { ...request, ...projection.ranges } : request
+        const res = await runBrowserCfrSolve(conditioned, onProgress, { signal })
+        return {
+          ...normalizeBrowserSolve(res, spotMeta), browserSolveRequest: conditioned,
+          rangeConditioning: projection?.evidence ?? (previousRequest ? spot.rangeConditioning : undefined),
+        }
       }, `${meta?.reason ?? '正在实时求解'} · ${methodLabel}`,
       meta?.cacheKeyToSave)
     }
@@ -2120,7 +2138,9 @@ export const StudyPage = clientEntry(
       })
       const preflopAnalysis = handProg.preflop
       const customStreet = boardStreet(parseBoardCards(customDraft.board).length)
-      const usesCompact = customStreet !== 'preflop' && postflopBrowserMethod(solverSettings[customStreet].algorithm).precisionMode === 'exact'
+      const usesCompact = customStreet !== 'preflop' && postflopBrowserMethod(solverSettings[customStreet].algorithm,
+        !handProg.isMultiwayPreflop && handProg.currentActivePositions.length <= 2 && useCustomRanges &&
+          postflopRangesFitCompact(customStreet, customDraft)).precisionMode === 'exact'
       const multiwayPreflop = boardCardsList.length === 0 && preflopAnalysis.activePositions.length >= 3
       const sampleEvidence = boardCardsList.length === 0 ? spot.sampleEvidence : undefined
       const livePreflopEvidence = boardCardsList.length === 0 ? spot.livePreflopEvidence : undefined

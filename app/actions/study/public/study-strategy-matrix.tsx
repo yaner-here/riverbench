@@ -43,6 +43,9 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
 
     return (
       <div class="flex flex-wrap items-center gap-1.5" data-tst="matrix-action-summary">
+        {!currentStreetStatus.closed && !actionPreview && spot.actions.length > 0 ? (
+          <span class="text-[11px] text-text-secondary" data-tst="matrix-frequency-scope">{selectedHand ?? '整体范围'}</span>
+        ) : null}
         {currentStreetStatus.closed ? (
           <span
             data-tst="matrix-closed-status"
