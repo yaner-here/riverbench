@@ -27,3 +27,35 @@ test('a preflop library miss offers actions legal for the replayed betting state
     fetchSpy.mockRestore()
   }
 }, 15_000)
+
+test('a precomputed policy that lacks conditional EV cannot enter EV scoring', async () => {
+  const hit = Object.assign(async () => Response.json({
+    found: true, spot: { sampleEvidence: { conditionalStatsAvailable: false } },
+  }), { preconnect: fetch.preconnect })
+  const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(hit)
+  try {
+    const settings = { ...DEFAULT_TRAINER_SETTINGS, startSpot: 'preflop', preflopAction: '3bet', heroPos: 'SB' } as const
+    const blueprint = pickSpotBlueprint(settings, [], () => 0)
+    await expect(resolveTrainerSpotSolution({ ...blueprint, stackBb: 65, difficulty: 'simple' }))
+      .rejects.toThrow('EV 评分暂不可用')
+  } finally {
+    fetchSpy.mockRestore()
+  }
+})
+
+test('cached sampled policies keep their precomputed source', async () => {
+  const hit = Object.assign(async () => Response.json({
+    found: true, spot: { exactPrecomputed: false, sampleEvidence: { conditionalStatsAvailable: true } },
+  }), { preconnect: fetch.preconnect })
+  const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(hit)
+  try {
+    const settings = { ...DEFAULT_TRAINER_SETTINGS, startSpot: 'preflop', preflopAction: '3bet', heroPos: 'SB' } as const
+    const blueprint = pickSpotBlueprint(settings, [], () => 0)
+    const request = { ...blueprint, stackBb: 66, difficulty: 'simple' as const }
+    expect((await resolveTrainerSpotSolution(request)).sourceMode).toBe('precomputed')
+    expect((await resolveTrainerSpotSolution(request)).sourceMode).toBe('precomputed')
+    expect(fetchSpy).toHaveBeenCalledTimes(1)
+  } finally {
+    fetchSpy.mockRestore()
+  }
+})

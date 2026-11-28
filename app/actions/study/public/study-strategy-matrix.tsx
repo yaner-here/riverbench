@@ -176,7 +176,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
 
           const subMetric = !hasStrategy ? '—' : isRangeView || spot.actions.length === 0
             ? reachPct > 0 && reachPct < 0.01 ? '<0.01%' : `${Number(reachPct.toFixed(reachPct < 1 ? 2 : 0))}%`
-            : matrixDisplay === 'ev'
+            : spot.sampleEvidence?.conditionalStatsAvailable === false ? '—' : matrixDisplay === 'ev'
               ? `${cell ? cell.ev.toFixed(2) : '—'}`
               : matrixDisplay === 'eq'
                 ? `${cell ? (cell.eq * 100).toFixed(0) + '%' : '—'}`
@@ -213,13 +213,14 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
 
 type StudyMatrixDisplayOptionsProps = {
   sampled: boolean
+  showStats: boolean
   matrixDisplay: 'strategy' | 'ranges' | 'ev' | 'eq' | 'eqr'
   selectMatrixDisplay: (display: ('strategy' | 'ev' | 'eq' | 'eqr') | 'ranges') => void
 }
 
 export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptionsProps>) {
   return () => {
-    const { sampled, matrixDisplay, selectMatrixDisplay } = handle.props
+    const { sampled, showStats, matrixDisplay, selectMatrixDisplay } = handle.props
 
     return (
       <div class="flex flex-col gap-2 text-[12px]" role="group" aria-label="显示内容" data-tst="study-matrix-display">
@@ -233,7 +234,10 @@ export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptio
               ['eq', 'EQ'],
               ['eqr', 'EQR'],
             ] as const
-          ).filter(([metric]) => !sampled || metric !== 'eqr').map(([m, lbl]) => (
+          ).filter(([metric]) => {
+            if (metric === 'strategy' || metric === 'ranges') return true
+            return showStats && (!sampled || metric !== 'eqr')
+          }).map(([m, lbl]) => (
             <button
               key={m}
               type="button"

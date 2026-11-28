@@ -483,6 +483,7 @@ void emit_sample(const Model& model, std::string_view seed_text, const SampleOpt
     }
     if (result.eval_iterations > 0) {
         std::cout << ",\"eval_iterations\":" << result.eval_iterations
+                  << ",\"sampled_br_evaluation\":\"holdout\""
                   << ",\"sampled_nash_conv\":" << result.sampled_nash_conv
                   << ",\"expected_utilities\":";
         array(result.expected_utilities, number);

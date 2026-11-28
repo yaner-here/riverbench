@@ -623,8 +623,8 @@ void sampled_post_training_evaluation_nodelocking_and_plo4_canonical_classes() {
           "eval_iterations produces one evaluation record per sampled strategy row");
     // Evaluation pass uses per-sample deterministic seeds independent of thread lane count!
     // (Strategy from serial vs parallel training can differ slightly due to batch size, so check both against exact oracle.)
-    check(eval_s.sampled_nash_conv < 0.08 && eval_p.sampled_nash_conv < 0.08,
-          "sampled telescopic best response confirms convergence in serial and parallel MCCFR");
+    check(std::abs(eval_s.sampled_nash_conv) < 0.08 && std::abs(eval_p.sampled_nash_conv) < 0.08,
+          "held-out response gain stays near zero in serial and parallel MCCFR");
     near(eval_s.expected_utilities[0], 1.0, "sampled expected utility matches exact oracle (+1.0)", 0.12);
     near(eval_p.expected_utilities[0], 1.0, "parallel sampled expected utility matches exact oracle (+1.0)", 0.12);
     for (const auto& info : eval_s.information_sets) {

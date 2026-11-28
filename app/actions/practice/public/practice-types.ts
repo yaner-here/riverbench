@@ -1,4 +1,5 @@
 import type { GradeKind } from '../../../ui/public/icons.tsx'
+import type { GtoSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
 
 export type PracticeSub = 'play' | 'trainer' | 'range-builder' | 'sessions' | 'stats' | 'hands'
 
@@ -96,6 +97,7 @@ export interface SpotSolutionPayload {
   potBb: number
   stackBb: number
   exactPrecomputed: boolean
+  sampleEvidence?: GtoSampleEvidence
   solvedInBrowser?: boolean
   actions: SpotActionItem[]
   heroRangeCount: number

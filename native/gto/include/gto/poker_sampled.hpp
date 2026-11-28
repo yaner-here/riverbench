@@ -26,7 +26,7 @@ struct SampleOptions {
     std::size_t buckets = 64;  // Strength buckets for bucketed and canonical_preflop.
     bool cfr_plus = false;
     bool initial_street_only = false;  // Emit initial-street rows only and bypass forced 1-action postflop infosets.
-    std::size_t eval_iterations = 0;  // Optional frozen-profile Monte Carlo EV, equity & best-response evaluation.
+    std::size_t eval_iterations = 0;  // Deals per active seat in each of the response fitting and scoring batches.
     // Keep per-row EV and equity for the root actor. Omit table utilities and NashConv.
     bool evaluate_root_actor_only = false;
 };
@@ -51,7 +51,7 @@ struct SampledResult {
     std::size_t eval_iterations = 0;
     std::vector<double> expected_utilities{};
     std::vector<double> sampled_best_response_utilities{};
-    double sampled_nash_conv = 0;
+    double sampled_nash_conv = 0;  // Signed held-out estimate of the summed fitted response gains.
     std::vector<SampledRowEvaluation> information_sets{};
     Abstraction effective_abstraction = Abstraction::none;  // May fall back to concrete rows.
     std::vector<NodeLock> node_locks{};  // Normalized model policy for locked rows, including untrained rows.
