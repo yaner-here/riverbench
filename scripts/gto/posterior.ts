@@ -62,6 +62,34 @@ export type MultiStreetProjectInput = {
 
 type WorkingHand = { cards: string[]; codes: number[]; key: string; mask: bigint; logWeight: number }
 
+function preparePriorRange(
+  priorHands: readonly Hand[], blockers: ReadonlySet<number>, duplicateMessage: string, deck?: ReadonlySet<number>,
+): WorkingHand[] {
+  const seen = new Set<string>()
+  const hands: WorkingHand[] = []
+  let deckBlockers: number | undefined
+  for (const hand of priorHands) {
+    const sorted = [...hand.cards].sort((a, b) => code(a) - code(b))
+    const codes = sorted.map(code)
+    if (![2, 4, 5].includes(codes.length) || new Set(codes).size !== codes.length ||
+      !Number.isFinite(hand.weight) || hand.weight <= 0) throw new Error('Invalid prior private range')
+    const key = `${codes.join(',')},`
+    if (seen.has(key)) throw new Error(duplicateMessage)
+    seen.add(key)
+    if (codes.some((value) => blockers.has(value))) continue
+    if (deck && deck.size > 0) {
+      const count = codes.filter((value) => deck.has(value)).length
+      if (deckBlockers !== undefined && count !== deckBlockers) {
+        throw new Error('Observed flop likelihood is not factorizable with the restricted private-card blockers')
+      }
+      deckBlockers = count
+    }
+    const mask = codes.reduce((used, value) => used | (1n << BigInt(value)), 0n)
+    hands.push({ cards: sorted, codes, key, mask, logWeight: Math.log(hand.weight) })
+  }
+  return hands
+}
+
 function code(card: string) {
   if (!/^[2-9TJQKA][cdhs]$/.test(card)) throw new Error(`Invalid card ${card}`)
   return ranks.indexOf(card[0]!) * 4 + suits.indexOf(card[1]!)
@@ -564,31 +592,7 @@ export function projectPreflopRanges(input: ProjectInput) {
     byHistory.get(history)!.add(player)
   }
   const folded = input.startingRanges.map((seat) => seat.folded)
-  const working = input.startingRanges.map((seat) => {
-    const seen = new Set<string>()
-    const hands: WorkingHand[] = []
-    let deckBlockers: number | undefined
-    for (const hand of seat.hands) {
-      const sorted = [...hand.cards].sort((a, b) => code(a) - code(b))
-      const codes = sorted.map(code)
-      if (![2, 4, 5].includes(codes.length) || new Set(codes).size !== codes.length ||
-        !Number.isFinite(hand.weight) || hand.weight <= 0) throw new Error('Invalid prior private range')
-      const key = `${codes.join(',')},`
-      if (seen.has(key)) throw new Error('Duplicate prior private hand')
-      seen.add(key)
-      if (codes.some((value) => blockers.has(value))) continue
-      if (deck.size > 0) {
-        const count = codes.filter((value) => deck.has(value)).length
-        if (deckBlockers !== undefined && count !== deckBlockers) {
-          throw new Error('Observed flop likelihood is not factorizable with the restricted private-card blockers')
-        }
-        deckBlockers = count
-      }
-      const mask = codes.reduce((used, value) => used | (1n << BigInt(value)), 0n)
-      hands.push({ cards: sorted, codes, key, mask, logWeight: Math.log(hand.weight) })
-    }
-    return hands
-  })
+  const working = input.startingRanges.map((seat) => preparePriorRange(seat.hands, blockers, 'Duplicate prior private hand', deck))
   const blockedHands = working.map((range, seat) => input.startingRanges[seat]!.hands.length - range.length)
   const beforeActions = working.map((range) => range.length)
   let history = ''
@@ -709,24 +713,8 @@ export function projectMultiStreetRanges(input: MultiStreetProjectInput) {
   const folded = input.startingRanges.map((seat) => seat.folded)
   const simStacks = input.startingRanges.map((seat) => seat.stack)
   const simStreet = input.startingRanges.map((seat) => seat.streetCommitted)
-  const working = input.startingRanges.map((seat, seatIdx) => {
-    if (seat.folded && seat.hands.length === 0) return [] as WorkingHand[]
-    const seen = new Set<string>()
-    const hands: WorkingHand[] = []
-    for (const hand of seat.hands) {
-      const sorted = [...hand.cards].sort((a, b) => code(a) - code(b))
-      const codes = sorted.map(code)
-      if (![2, 4, 5].includes(codes.length) || new Set(codes).size !== codes.length ||
-        !Number.isFinite(hand.weight) || hand.weight <= 0) throw new Error('Invalid prior private range')
-      const key = `${codes.join(',')},`
-      if (seen.has(key)) throw new Error(`Duplicate prior private hand at seat ${seatIdx}`)
-      seen.add(key)
-      if (codes.some((value) => blockers.has(value))) continue
-      const mask = codes.reduce((used, value) => used | (1n << BigInt(value)), 0n)
-      hands.push({ cards: sorted, codes, key, mask, logWeight: Math.log(hand.weight) })
-    }
-    return hands
-  })
+  const working = input.startingRanges.map((seat, seatIdx) =>
+    preparePriorRange(seat.hands, blockers, 'Duplicate prior private hand at seat ' + seatIdx))
 
   const blockedHands = working.map((range, seat) => input.startingRanges[seat]!.hands.length - range.length)
   const beforeActions = working.map((range) => range.length)
