@@ -48,7 +48,9 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
           'data-tst="study-poker-table"',
         ],
       ],
-      ['/solutions?strategy_view=reports', ['报告：翻牌聚合分析', '全部翻牌', '子集 25', '彩虹面']],
+      ['/solutions?strategy_view=reports', ['翻牌聚合', '全部翻牌', '子集 25', '彩虹面', 'rw-matrix-13x13']],
+      ['/study/breakdown', ['成牌/听牌', 'id="study-data-breakdown"', 'rw-breakdown-kind', 'rw-matrix-13x13']],
+      ['/study/custom?data_tab=reports', ['id="study-data-reports"', 'data-tst="study-report-filters"', '运行浏览器 CFR 解算']],
       ['/solutions/plo', ['PLO4', 'PLO5', 'PLO4Cash6m500zSimpleAI', 'AAxx (Double Suited)']],
       ['/play', ['本地扑克练习', '进入 GTO 训练器', '打开手牌复盘']],
     ]
@@ -89,7 +91,8 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     const parsed = parseStudySearchParams(
       '?strategy_view=reports&gametype=Cash6mGeneral_6mNL50R50&depth=100&board=AsKd7c&preflop_actions=F-F-F-R2.5-F-C&flop_actions=X&history_spot=1',
     )
-    expect(parsed.tab).toBe('reports')
+    expect(parsed.tab).toBe('strategy')
+    expect(parsed.dataTab).toBe('reports')
     expect(parsed.gametype).toBe('Cash6mGeneral_6mNL50R50')
     expect(parsed.depth).toBe('100')
     expect(parsed.board).toBe('AsKd7c')
@@ -101,6 +104,9 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     )
     expect(aiParsed.tab).toBe('custom')
     expect(aiParsed.openCreateDialog).toBe(true)
+    const combined = parseStudySearchParams('?strategy_view=ranges&data_tab=reports', 'ranges')
+    expect(combined.tab).toBe('ranges')
+    expect(combined.dataTab).toBe('reports')
 
     const trainerUrl = buildPracticeTrainerHref({
       gametype: 'Cash6mGeneral_6mNL25R25',

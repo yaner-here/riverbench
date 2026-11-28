@@ -4,9 +4,10 @@ import { getCfrWorkerHref, getGtoWasmHref, getMainScriptEntry, getStylesheetHref
 import { AuthKey } from '../middleware/storage.ts'
 import type { AppContext } from '../router.ts'
 import { Document, type WorkbenchPage } from './document.tsx'
+import { parseStudyTabs } from './study/public/study-types.ts'
 import type { ToolsState } from './tools/page.tsx'
 
-type RenderableContext = Pick<AppContext, 'render'> &
+type RenderableContext = Pick<AppContext, 'render' | 'url'> &
   Parameters<typeof getCspNonce>[0] & { get?: (key: any) => any }
 
 export async function renderPage(
@@ -39,6 +40,7 @@ export async function renderPage(
       nonce={getCspNonce(context)}
       scriptEntry={scriptEntry}
       toolsState={options?.toolsState}
+      studyTabs={page === 'study' && subpage !== 'guide' ? parseStudyTabs(context.url.searchParams, subpage) : undefined}
       currentUser={auth?.user ?? null}
     />,
     {

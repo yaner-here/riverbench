@@ -72,8 +72,26 @@ import {
   type NodelockEntry,
   type SavedSpotItem,
   type SpotSolutionModel,
+  type StudyDataTab,
   type StudyTab,
+  type StudyTabs,
 } from './study-types.ts'
+
+const STUDY_DATA_TABS = [
+  ['overview', '总览'],
+  ['breakdown', '成牌/听牌'],
+  ['reports', '翻牌聚合'],
+] as const
+
+const REPORT_COLUMNS = [
+  ['flop', '翻牌面'],
+  ['checkFreq', '过牌 %'],
+  ['betFreq', '下注总频 %'],
+  ['oopEq', 'OOP EQ'],
+  ['ipEq', 'IP EQ'],
+  ['oopEv', 'OOP EV'],
+  ['ipEv', 'IP EV'],
+] as const
 
 function supportsExactStudySolve(board: string, numOpponents = 1) {
   if (numOpponents !== 1) return false
@@ -121,7 +139,7 @@ function formatStrategySource(spot: SpotSolutionModel): string {
 
 export const StudyPage = clientEntry(
   import.meta.url,
-  function StudyPage(handle: Handle<{ active?: boolean; subpage?: string }>) {
+  function StudyPage(handle: Handle<{ active?: boolean; subpage?: string; initialTabs?: StudyTabs }>) {
     // Dialog refs
     let gmfDialog: HTMLDialogElement | undefined
     let boardDialog: HTMLDialogElement | undefined
@@ -132,6 +150,7 @@ export const StudyPage = clientEntry(
 
     // Primary Study Solution state
     let activeTab: StudyTab = 'strategy'
+    let activeDataTab: StudyDataTab = 'overview'
     let variant: GameVariant = 'nlholdem'
     let gametype = DEFAULT_OFFLINE_SPOT.gametype
     let depth = DEFAULT_OFFLINE_SPOT.depth
@@ -178,14 +197,13 @@ export const StudyPage = clientEntry(
 
     // Aggregated Flop Reports state
     let reportsRows: FlopReportItem[] = []
-    let reportsTotal = 0
     let reportsLoading = false
     let reportSuitClass: 'all' | 'rainbow' | 'flush_draw' | 'monotone' = 'all'
     let reportPairClass: 'all' | 'unpaired' | 'paired' | 'trips' = 'all'
     let reportConnClass: 'all' | 'disconnected' | 'oesd' | 'connected' = 'all'
     let reportSubset: 'all' | '25' | '49' | '85' = '85'
     let reportHighCard = 'all'
-    let reportSortBy: 'flop' | 'oopEq' | 'ipEq' | 'oopEv' | 'ipEv' | 'betFreq' | 'checkFreq' = 'betFreq'
+    let reportSortBy: (typeof REPORT_COLUMNS)[number][0] = 'betFreq'
     let reportSortDir: 'asc' | 'desc' = 'desc'
     let reportSearch = ''
 
@@ -355,6 +373,7 @@ export const StudyPage = clientEntry(
       if (tabToWrite === 'plo') return
       const qs = buildStudyQueryString({
         tab: tabToWrite,
+        dataTab: activeDataTab,
         gametype,
         depth,
         board,
@@ -368,8 +387,11 @@ export const StudyPage = clientEntry(
       const nextUrl =
         basePath === '/solutions'
           ? `/solutions?${qs}`
-          : `${routeHref('study', tabToWrite === 'strategy' ? 'strategy' : tabToWrite)}?${qs}`
+          : `${routeHref('study', tabToWrite)}?${qs}`
       window.history.replaceState(null, '', nextUrl)
+      if (activeDataTab === 'reports' && lastReportsKey !== currentReportsKey()) {
+        void loadAggregatedReports()
+      }
     }
 
     const solveStudySpot = async (
@@ -762,10 +784,12 @@ export const StudyPage = clientEntry(
       }
     }
 
+    const currentReportsKey = () => `${gametype}|${depth}|${preflopActions}`
+
     const loadAggregatedReports = async () => {
       if (typeof window === 'undefined') return
       const seq = ++reportsSeq
-      lastReportsKey = `${gametype}|${depth}|${preflopActions}`
+      lastReportsKey = currentReportsKey()
       reportsLoading = true
       void handle.update()
       try {
@@ -806,11 +830,9 @@ export const StudyPage = clientEntry(
           if (seq !== reportsSeq || handle.signal.aborted) return
         }
         reportsRows = data.rows ?? []
-        reportsTotal = data.total ?? reportsRows.length
       } catch {
         if (seq !== reportsSeq || handle.signal.aborted) return
         reportsRows = []
-        reportsTotal = 0
       } finally {
         if (seq === reportsSeq && !handle.signal.aborted) {
           reportsLoading = false
@@ -939,6 +961,7 @@ export const StudyPage = clientEntry(
 
       const parsed = parseStudySearchParams(window.location.search, handle.props.subpage)
       activeTab = parsed.tab
+      activeDataTab = parsed.dataTab
       variant = parsed.variant
       gametype = parsed.gametype
       depth = parsed.depth
@@ -1020,11 +1043,11 @@ export const StudyPage = clientEntry(
       const sub = handle.props.subpage ?? ''
       if (sub !== 'plo') {
         void loadGameModesAndSaved()
+        if (activeDataTab === 'reports' && lastReportsKey !== currentReportsKey()) {
+          void loadAggregatedReports()
+        }
         if (activeTab === 'custom' && !initStreetStatus.closed) {
           void runCfrForSpot(undefined, { reason: 'Custom AI Web Worker 初始化计算中…' })
-        } else if (activeTab === 'reports') {
-          void loadAggregatedReports()
-          void loadSpotSolution()
         } else {
           void loadSpotSolution()
         }
@@ -1093,27 +1116,50 @@ export const StudyPage = clientEntry(
         if (initializedBrowser && variant === 'nlholdem') return activeTab
         return 'plo'
       }
-      if (initializedBrowser && (variant === 'plo4' || variant === 'plo5') && activeTab === 'plo') return 'plo'
-      if (
-        !initializedBrowser &&
-        (sub === 'reports' || sub === 'ranges' || sub === 'breakdown' || sub === 'custom' || sub === 'strategy')
-      ) {
-        return sub
-      }
-      return activeTab
+      return initializedBrowser ? activeTab : (handle.props.initialTabs?.tab ?? 'strategy')
     }
 
     const selectTab = (tab: StudyTab) => {
       activeTab = tab
       syncBrowserUrl(tab)
-      const reportsKey = `${gametype}|${depth}|${preflopActions}`
-      if (tab === 'reports' && (reportsRows.length === 0 || lastReportsKey !== reportsKey)) {
-        void loadAggregatedReports()
-      }
       if (tab === 'custom') {
         void runCfrForSpot(undefined, { reason: 'Custom AI Web Worker 求解中…' })
       }
       void handle.update()
+    }
+
+    const selectDataTab = (tab: StudyDataTab) => {
+      if (tab === activeDataTab) return
+      activeDataTab = tab
+      syncBrowserUrl(activeTab)
+      void handle.update()
+    }
+
+    const handleDataTabKeydown = (event: KeyboardEvent) => {
+      const tabs = STUDY_DATA_TABS
+      const index = tabs.findIndex(([tab]) => tab === activeDataTab)
+      const last = tabs.length - 1
+      let next: number
+      switch (event.key) {
+        case 'ArrowLeft':
+          next = index === 0 ? last : index - 1
+          break
+        case 'ArrowRight':
+          next = index === last ? 0 : index + 1
+          break
+        case 'Home':
+          next = 0
+          break
+        case 'End':
+          next = last
+          break
+        default:
+          return
+      }
+      event.preventDefault()
+      const [tab] = tabs[next]!
+      selectDataTab(tab)
+      document.getElementById(`study-tab-${tab}`)?.focus()
     }
 
     const selectGameMode = (mode: GameModeItem) => {
@@ -1133,7 +1179,6 @@ export const StudyPage = clientEntry(
       if (!gmfPinned) closeTopLayerDialog(gmfDialog)
       syncBrowserUrl(activeTab)
       void loadSpotSolution()
-      if (activeTab === 'reports') void loadAggregatedReports()
     }
 
     const openBoardPicker = (slotOverride?: number) => {
@@ -1624,6 +1669,7 @@ export const StudyPage = clientEntry(
             depth,
             urlQuery: buildStudyQueryString({
               tab: activeTab,
+              dataTab: activeDataTab,
               gametype,
               depth,
               board,
@@ -1930,6 +1976,13 @@ export const StudyPage = clientEntry(
 
     return () => {
       const view = currentSection()
+      const dataTab = initializedBrowser ? activeDataTab : (handle.props.initialTabs?.dataTab ?? 'overview')
+      const reportNeedle = reportSearch.trim().toLowerCase()
+      const visibleReportRows = dataTab === 'reports' && reportNeedle
+        ? reportsRows.filter((row) => row.flop.toLowerCase().includes(reportNeedle))
+        : reportsRows
+      const exactPrecisionAvailable = view === 'custom' && supportsExactStudySolve(customDraft.board)
+      const exactPrecisionSelected = exactPrecisionAvailable && customDraft.precisionMode === 'exact'
 
       if (view === 'plo') {
         const activePloMode = variant === 'plo5' ? 'plo5' : 'plo4'
@@ -2120,1021 +2173,757 @@ export const StudyPage = clientEntry(
           aria-label="策略研究"
           style={appearanceVars}
         >
-          {/* Top Spot Header Bar */}
-          <div class="rw-spot-bar">
-            <div class="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                data-tst="gmf_selector_opener"
-                class="rw-surface-2 flex items-center gap-2 px-2.5 py-1 text-[12px] hover:border-primary-main/40"
-                mix={on('click', () => {
-                  gmfOpen = true
-                  gmfDialog?.showModal()
-                  void handle.update()
-                })}
-              >
-                <span
-                  class="rw-badge-new"
-                  style={{
-                    borderColor:
-                      activeModeObj.format === 'Cash'
-                        ? 'var(--clr-cash)'
-                        : activeModeObj.format === 'Mtt'
-                          ? 'var(--clr-mtt)'
-                          : activeModeObj.format === 'Spins'
-                            ? 'var(--clr-spins)'
-                            : 'var(--clr-husng)',
-                    color:
-                      activeModeObj.format === 'Cash'
-                        ? 'var(--clr-cash)'
-                        : activeModeObj.format === 'Mtt'
-                          ? 'var(--clr-mtt)'
-                          : activeModeObj.format === 'Spins'
-                            ? 'var(--clr-spins)'
-                            : 'var(--clr-husng)',
-                  }}
-                >
-                  {activeModeObj.format}
-                </span>
-                <strong class="text-text-primary">{activeModeObj.name}</strong>
-                <span class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-[11px] font-semibold text-primary-main tabular-nums">
-                  {depth}bb
-                </span>
-                <span class="text-[11px] text-text-secondary">改变 ▾</span>
-              </button>
-
-              {/* Board Card Picker Trigger */}
-              <button
-                type="button"
-                data-tst="board_picker_opener"
-                aria-label="选择公共牌"
-                class="flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2 py-1 hover:border-primary-main/40"
-                mix={on('click', () => openBoardPicker())}
-              >
-                {boardCardsList.length > 0 ? (
-                  boardCardsList.map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} />)
-                ) : (
-                  <span class="text-[11px] text-text-secondary px-1">翻前 · 选择公共牌 +</span>
-                )}
-              </button>
-
-              <button
-                type="button"
-                class="rw-btn rw-btn-sm rw-btn-outline"
-                mix={on('click', () => {
-                  saveSpotStatus = ''
-                  savedOpen = true
-                  savedDialog?.showModal()
-                  void handle.update()
-                })}
-              >
-                ★ 收藏场景 ({savedSpots.length})
-              </button>
-
-              <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', openRangeExport)}>
-                复制/导出范围
-              </button>
-
-            </div>
-
-            <div class="flex flex-wrap items-center gap-2">
-              <a href={practiceHref} data-tst="shrtbtn_practice_spot" class="rw-btn rw-btn-md rw-btn-primary">
-                练习这个场景
-              </a>
-            </div>
-          </div>
-
-          {/* Horizontal Street & Action Decision Rail */}
-          <div
-            class="rw-action-rail"
-            role="toolbar"
-            aria-label="行动线历史"
-            aria-orientation="horizontal"
-            mix={[
-              ref((el) => {
-                railEl = el
-              }),
-              on('keydown', (e) => handleRailKeydown(e)),
-            ]}
-          >
-            {/* Preflop Rail */}
-            <div
-              class="rw-rail-street"
-              style={{ borderColor: spot.street === 'preflop' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
-            >
-              <div class="text-[11px] font-semibold text-text-secondary px-1">翻前</div>
-              {preflopSteps.map((step) => (
-                <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
-                  <div class="flex items-center justify-between gap-2 text-[11px]">
-                    <strong class="text-text-primary">{step.pos}</strong>
-                    <span class="text-text-secondary tabular-nums">{step.stackBb}</span>
-                  </div>
-                  <div class="flex flex-col gap-1">
-                    {step.options.map((opt) => (
-                      <button
-                        key={opt.code}
-                        type="button"
-                        data-rail-btn="true"
-                        class="rw-rail-action-pill"
-                        data-picked={opt.picked ? 'true' : 'false'}
-                        style={{ background: (step.active ? colorByCode[opt.code] : undefined) ?? getActionColorByKind(opt.kind) }}
-                        mix={on('click', () => {
-                          const nextPf = analyzePreflopActions(
-                            opt.picked ? step.preflopActions : opt.nextActions,
-                            activePlayersCount,
-                            Number(depth) || 100,
-                            gametype,
-                          )
-                          preflopActions = nextPf.normalized
-                          flopActions = ''
-                          turnActions = ''
-                          riverActions = ''
-                          board = ''
-                          const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
-                          historySpot = Math.min(rawNextHistory, nextPf.tokens.length)
-                          customDraft = { ...customDraft, locks: [] }
-                          scheduleAsyncRailLoad()
-                        })}
-                      >
-                        <span>{opt.label}</span>
-                        {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-              {boardCardsList.length === 0 && preflopAnalysis.closed && preflopAnalysis.closeReason === 'fold' ? (
-                <span
-                  data-tst="preflop-closed-pill"
-                  class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
-                  style={{
-                    background: 'rgba(167,167,177,0.16)',
-                    color: 'var(--palette-text-secondary)',
-                    border: '1px solid rgba(255,255,255,0.1)',
-                  }}
-                >
-                  弃牌结束
-                </span>
-              ) : null}
-            </div>
-
-            {/* Flop Rail */}
-            {flopSteps.length > 0 ? (
-              <div
-                class="rw-rail-street"
-                style={{ borderColor: spot.street === 'flop' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
-              >
-                <div class="flex flex-col gap-1 pr-1">
-                  <span class="text-[11px] font-semibold text-primary-main">翻牌 · {flopPotBb}bb</span>
-                  <div class="flex gap-1">
-                    {boardCardsList.slice(0, 3).map((c) => (
-                      <CardMini key={c.code} rank={c.rank} suit={c.suit} />
-                    ))}
-                  </div>
-                </div>
-                {flopSteps.map((step) => (
-                  <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
-                    <div class="flex items-center justify-between gap-2 text-[11px]">
-                      <strong class="text-text-primary">{step.pos}</strong>
-                      <span class="tabular-nums text-[var(--clr-player_oop)]">{step.stackBb}bb</span>
-                    </div>
-                    {step.options.map((opt) => (
-                      <button
-                        key={opt.code}
-                        type="button"
-                        data-rail-btn="true"
-                        class="rw-rail-action-pill"
-                        data-picked={opt.picked ? 'true' : 'false'}
-                        style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
-                        mix={on('click', () => {
-                          const nextAnalysis = analyzeStreetActions(
-                            opt.picked ? step.flopActions : opt.nextActions,
-                            handProg.flop.seats,
-                          )
-                          flopActions = nextAnalysis.normalized
-                          turnActions = ''
-                          riverActions = ''
-                          if (boardCardsList.length > 3) {
-                            board = formatBoardCompact(boardCardsList.slice(0, 3).map((c) => c.code))
-                          }
-                          const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
-                          historySpot = Math.min(rawNextHistory, nextAnalysis.tokens.length)
-                          customDraft = { ...customDraft, locks: [] }
-                          scheduleAsyncRailLoad()
-                        })}
-                      >
-                        <span>{opt.label}</span>
-                        {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
-                      </button>
-                    ))}
-                  </div>
-                ))}
-                {flopAnalysis.reason === 'fold' ? (
-                  <span
-                    data-tst="flop-closed-pill"
-                    class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
-                    style={{
-                      background: 'rgba(167,167,177,0.16)',
-                      color: 'var(--palette-text-secondary)',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                    }}
+          <div class="rw-study-workspace items-start">
+            <div class="rw-study-action-panel rw-surface flex flex-col min-w-0" data-tst="study-action-panel">
+              {/* Top Spot Header Bar */}
+              <div class="rw-spot-bar">
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    data-tst="gmf_selector_opener"
+                    class="rw-surface-2 flex items-center gap-2 px-2.5 py-1 text-[12px] hover:border-primary-main/40"
+                    mix={on('click', () => {
+                      gmfOpen = true
+                      gmfDialog?.showModal()
+                      void handle.update()
+                    })}
                   >
-                    弃牌结束
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-
-            {/* Turn Rail */}
-            {turnSteps.length > 0 ? (
-              <div
-                class="rw-rail-street"
-                style={{ borderColor: spot.street === 'turn' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
-              >
-                <div class="flex flex-col gap-1 pr-1">
-                  <span class="text-[11px] font-semibold text-primary-main">转牌 · {turnPotBb}bb</span>
-                  {boardCardsList[3] ? <CardMini rank={boardCardsList[3].rank} suit={boardCardsList[3].suit} /> : null}
-                </div>
-                {turnSteps.map((step) => (
-                  <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
-                    <div class="flex items-center justify-between gap-2 text-[11px]">
-                      <strong class="text-text-primary">{step.pos}</strong>
-                      <span class="text-text-secondary tabular-nums">{step.stackBb}bb</span>
-                    </div>
-                    {step.options.map((opt) => (
-                      <button
-                        key={opt.code}
-                        type="button"
-                        data-rail-btn="true"
-                        class="rw-rail-action-pill"
-                        data-picked={opt.picked ? 'true' : 'false'}
-                        style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
-                        mix={on('click', () => {
-                          const nextAnalysis = analyzeStreetActions(
-                            opt.picked ? step.turnActions : opt.nextActions,
-                            handProg.turn.seats,
-                          )
-                          turnActions = nextAnalysis.normalized
-                          riverActions = ''
-                          if (boardCardsList.length > 4) {
-                            board = formatBoardCompact(boardCardsList.slice(0, 4).map((c) => c.code))
-                          }
-                          const baseOffset = handProg.flop.tokens.length
-                          const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
-                          historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
-                          customDraft = { ...customDraft, locks: [] }
-                          scheduleAsyncRailLoad()
-                        })}
-                      >
-                        <span>{opt.label}</span>
-                        {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
-                      </button>
-                    ))}
-                  </div>
-                ))}
-                {turnAnalysis.reason === 'fold' ? (
-                  <span
-                    data-tst="turn-closed-pill"
-                    class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
-                    style={{
-                      background: 'rgba(167,167,177,0.16)',
-                      color: 'var(--palette-text-secondary)',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                    }}
-                  >
-                    弃牌结束
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-
-            {/* River Rail */}
-            {riverSteps.length > 0 ? (
-              <div
-                class="rw-rail-street"
-                style={{ borderColor: spot.street === 'river' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
-              >
-                <div class="flex flex-col gap-1 pr-1">
-                  <span class="text-[11px] font-semibold text-primary-main">河牌 · {riverPotBb}bb</span>
-                  {boardCardsList[4] ? <CardMini rank={boardCardsList[4].rank} suit={boardCardsList[4].suit} /> : null}
-                </div>
-                {riverSteps.map((step) => (
-                  <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
-                    <div class="flex items-center justify-between gap-2 text-[11px]">
-                      <strong class="text-text-primary">{step.pos}</strong>
-                      <span class="text-text-secondary tabular-nums">{step.stackBb}bb</span>
-                    </div>
-                    {step.options.map((opt) => (
-                      <button
-                        key={opt.code}
-                        type="button"
-                        data-rail-btn="true"
-                        class="rw-rail-action-pill"
-                        data-picked={opt.picked ? 'true' : 'false'}
-                        style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
-                        mix={on('click', () => {
-                          const nextAnalysis = analyzeStreetActions(
-                            opt.picked ? step.riverActions : opt.nextActions,
-                            handProg.river.seats,
-                          )
-                          riverActions = nextAnalysis.normalized
-                          const baseOffset = handProg.flop.tokens.length + handProg.turn.tokens.length
-                          const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
-                          historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
-                          customDraft = { ...customDraft, locks: [] }
-                          scheduleAsyncRailLoad()
-                        })}
-                      >
-                        <span>{opt.label}</span>
-                        {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
-                      </button>
-                    ))}
-                  </div>
-                ))}
-                {riverAnalysis.closed && riverAnalysis.reason === 'fold' ? (
-                  <span
-                    data-tst="river-closed-pill"
-                    class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
-                    style={{
-                      background: 'rgba(167,167,177,0.16)',
-                      color: 'var(--palette-text-secondary)',
-                      border: '1px solid rgba(255,255,255,0.1)',
-                    }}
-                  >
-                    弃牌结束
-                  </span>
-                ) : null}
-              </div>
-            ) : null}
-
-            {/* Deal Next Street Card / Street Completion Runout Bar */}
-            {currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'flop' ? (
-              <div
-                data-tst="deal-flop-runout-bar"
-                class="rw-rail-street rw-rail-runout shrink-0"
-                style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
-              >
-                <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">发出翻牌 (Deal Flop)</span>
-                <button
-                  type="button"
-                  data-rail-btn="true"
-                  data-tst="btn-pick-flop-cards"
-                  class="rw-btn rw-btn-sm rw-btn-primary w-full justify-center"
-                  mix={on('click', () => openBoardPicker(0))}
-                >
-                  指定翻牌…
-                </button>
-                <button
-                  type="button"
-                  data-rail-btn="true"
-                  data-tst="btn-deal-random-flop"
-                  class="rw-btn rw-btn-sm rw-btn-outline w-full justify-center"
-                  mix={on('click', () => dealRandomFlop())}
-                >
-                  🎲 随机发出翻牌
-                </button>
-              </div>
-            ) : currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'turn' ? (
-              <div
-                data-tst="deal-turn-runout-bar"
-                class="rw-rail-street rw-rail-runout shrink-0"
-                style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
-              >
-                <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">发出转牌 (Deal Turn)</span>
-                <button
-                  type="button"
-                  data-rail-btn="true"
-                  data-tst="btn-pick-turn-card"
-                  class="rw-btn rw-btn-sm rw-btn-primary w-full justify-center"
-                  mix={on('click', () => openBoardPicker(3))}
-                >
-                  指定转牌…
-                </button>
-                <button
-                  type="button"
-                  data-rail-btn="true"
-                  data-tst="btn-deal-random-turn"
-                  class="rw-btn rw-btn-sm rw-btn-outline w-full justify-center"
-                  mix={on('click', () => dealNextStreetCard())}
-                >
-                  🎲 随机发出转牌
-                </button>
-              </div>
-            ) : currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'river' ? (
-              <div
-                data-tst="deal-river-runout-bar"
-                class="rw-rail-street rw-rail-runout shrink-0"
-                style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
-              >
-                <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">发出河牌 (Deal River)</span>
-                <button
-                  type="button"
-                  data-rail-btn="true"
-                  data-tst="btn-pick-river-card"
-                  class="rw-btn rw-btn-sm rw-btn-primary w-full justify-center"
-                  mix={on('click', () => openBoardPicker(4))}
-                >
-                  指定河牌…
-                </button>
-                <button
-                  type="button"
-                  data-rail-btn="true"
-                  data-tst="btn-deal-random-river"
-                  class="rw-btn rw-btn-sm rw-btn-outline w-full justify-center"
-                  mix={on('click', () => dealNextStreetCard())}
-                >
-                  🎲 随机发出河牌
-                </button>
-              </div>
-            ) : currentStreetStatus.isHandComplete ? (
-              <div
-                data-tst="hand-complete-rail-bar"
-                class="rw-rail-street shrink-0"
-                style={{ borderColor: 'rgba(255,255,255,0.16)' }}
-              >
-                <span class="text-[11px] font-semibold text-text-secondary whitespace-nowrap">
-                  {currentStreetStatus.reason === 'fold' ? '弃牌结束 · 本手完结' : '摊牌结算 · 本手完结'}
-                </span>
-                <button
-                  type="button"
-                  data-rail-btn="true"
-                  class="rw-btn rw-btn-sm rw-btn-outline"
-                  mix={on('click', () => rewindLastStreetAction())}
-                >
-                  ↩ 回退
-                </button>
-              </div>
-            ) : null}
-          </div>
-
-
-          {/* Main Center Stage + Right Inspector */}
-          <div class="rw-study-workspace">
-            {/* Left / Center Primary Pane */}
-            <div class="rw-surface flex flex-col min-w-0">
-              {/* Main Tablist Header */}
-              <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
-                <div class="rw-toggle-group" role="tablist" aria-label="Study Views">
-                  {(
-                    [
-                      ['strategy', '策略', 'tab_strategy'],
-                      ['ranges', '范围', 'tab_range'],
-                      ['breakdown', '明细', 'tab_breakdown'],
-                      ['reports', '报告', 'tab_reports'],
-                      ['custom', '自定义', 'tab_custom'],
-                    ] as const
-                  ).map(([id, label, tst]) => {
-                    const isActive = view === id || ((view as string) === 'study' && id === 'strategy')
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        role="tab"
-                        data-tst={tst}
-                        class="rw-toggle-btn"
-                        aria-selected={isActive}
-                        data-active={isActive ? 'true' : 'false'}
-                        mix={on('click', () => selectTab(id))}
-                      >
-                        {label}
-                      </button>
-                    )
-                  })}
-                </div>
-
-                {customDraft.locks.length > 0 ? (
-                  <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
-                    已锁定 {customDraft.locks.length} 组
-                  </span>
-                ) : null}
-                <div class="rw-study-tab-status" data-tst="study-tab-status">
-                  <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
-                    {statusMessage || formatStrategySource(spot)}
-                  </span>
-                  <div class="flex shrink-0 items-center gap-2">
-                    <div
-                      role="progressbar"
-                      aria-label="浏览器求解进度"
-                      aria-valuenow={displayedProgress}
-                      class="rw-study-solve-progress"
-                      style={{ '--study-solve-progress': `${displayedProgress}%` }}
-                      mix={ref((el) => { cfrProgressBarEl = el })}
-                    />
                     <span
-                      class="w-8 text-right font-semibold text-primary-main tabular-nums"
-                      aria-hidden="true"
-                      data-tst="study-solve-progress-value"
-                      mix={ref((el) => { cfrProgressPctEl = el })}
+                      class="rw-badge-new"
+                      style={{
+                        borderColor:
+                          activeModeObj.format === 'Cash'
+                            ? 'var(--clr-cash)'
+                            : activeModeObj.format === 'Mtt'
+                              ? 'var(--clr-mtt)'
+                              : activeModeObj.format === 'Spins'
+                                ? 'var(--clr-spins)'
+                                : 'var(--clr-husng)',
+                        color:
+                          activeModeObj.format === 'Cash'
+                            ? 'var(--clr-cash)'
+                            : activeModeObj.format === 'Mtt'
+                              ? 'var(--clr-mtt)'
+                              : activeModeObj.format === 'Spins'
+                                ? 'var(--clr-spins)'
+                                : 'var(--clr-husng)',
+                      }}
                     >
-                      {`${displayedProgress}%`}
+                      {activeModeObj.format}
                     </span>
-                    {solvingCfr ? (
-                      <button
-                        type="button"
-                        data-tst="study-stop-solve"
-                        class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
-                        mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
-                      >
-                        停止
-                      </button>
-                    ) : null}
-                  </div>
+                    <strong class="text-text-primary">{activeModeObj.name}</strong>
+                    <span class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-[11px] font-semibold text-primary-main tabular-nums">
+                      {depth}bb
+                    </span>
+                    <span class="text-[11px] text-text-secondary">改变 ▾</span>
+                  </button>
+
+                  {/* Board Card Picker Trigger */}
+                  <button
+                    type="button"
+                    data-tst="board_picker_opener"
+                    aria-label="选择公共牌"
+                    class="flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2 py-1 hover:border-primary-main/40"
+                    mix={on('click', () => openBoardPicker())}
+                  >
+                    {boardCardsList.length > 0 ? (
+                      boardCardsList.map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} />)
+                    ) : (
+                      <span class="text-[11px] text-text-secondary px-1">翻前 · 选择公共牌 +</span>
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    class="rw-btn rw-btn-sm rw-btn-outline"
+                    mix={on('click', () => {
+                      saveSpotStatus = ''
+                      savedOpen = true
+                      savedDialog?.showModal()
+                      void handle.update()
+                    })}
+                  >
+                    ★ 收藏场景 ({savedSpots.length})
+                  </button>
+
+                  <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', openRangeExport)}>
+                    复制/导出范围
+                  </button>
+
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2">
+                  <a href={practiceHref} data-tst="shrtbtn_practice_spot" class="rw-btn rw-btn-md rw-btn-primary">
+                    练习这个场景
+                  </a>
                 </div>
               </div>
 
-              {/* CUSTOM AI BUILDER PANEL (collapsible top or side inside Custom AI tab) */}
-              {view === 'custom' ? (
-                <div class="border-b border-white/10 bg-paper-elevation2 p-3 flex flex-col gap-3">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div class="flex items-center gap-2">
-                      <span class="rw-badge-new">WEB WORKER CFR</span>
-                      <h2 class="font-heading text-[15px] font-bold text-text-primary">自定义场景 &amp; 节点锁 (Nodelocking)</h2>
-                    </div>
-                    <div class="flex items-center gap-2">
-                      <button
-                        type="button"
-                        data-tst="cfr_solve_btn"
-                        class="rw-btn rw-btn-md rw-btn-primary"
-                        mix={on('click', () => {
-                          const parsedSizes = betSizesText
-                            .split(/[,\s]+/)
-                            .map(Number)
-                            .filter((n) => Number.isFinite(n) && n > 0 && n <= 400)
-                          customDraft = {
-                            ...customDraft,
-                            betSizes: parsedSizes.length ? parsedSizes : [33, 75, 125],
-                          }
-                          const nextBoard = customDraft.board.replace(/\s+/g, '')
-                          const nextCards = parseBoardCards(nextBoard)
-                          board = nextBoard
-                          if (nextCards.length !== boardCardsList.length || nextBoard !== activeBoardStr) {
-                            customDraft = { ...customDraft, locks: [] }
-                            if (nextCards.length <= 3) {
+              {/* Horizontal Street & Action Decision Rail */}
+              <div
+                class="rw-action-rail"
+                role="toolbar"
+                aria-label="行动线历史"
+                aria-orientation="horizontal"
+                mix={[
+                  ref((el) => {
+                    railEl = el
+                  }),
+                  on('keydown', (e) => handleRailKeydown(e)),
+                ]}
+              >
+                {/* Preflop Rail */}
+                <div
+                  class="rw-rail-street"
+                  style={{ borderColor: spot.street === 'preflop' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
+                >
+                  <div class="text-[11px] font-semibold text-text-secondary px-1">翻前</div>
+                  {preflopSteps.map((step) => (
+                    <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
+                      <div class="flex items-center justify-between gap-2 text-[11px]">
+                        <strong class="text-text-primary">{step.pos}</strong>
+                        <span class="text-text-secondary tabular-nums">{step.stackBb}</span>
+                      </div>
+                      <div class="flex flex-col gap-1">
+                        {step.options.map((opt) => (
+                          <button
+                            key={opt.code}
+                            type="button"
+                            data-rail-btn="true"
+                            data-action-code={opt.code}
+                            class="rw-rail-action-pill"
+                            data-picked={opt.picked ? 'true' : 'false'}
+                            style={{ background: (step.active ? colorByCode[opt.code] : undefined) ?? getActionColorByKind(opt.kind) }}
+                            mix={on('click', () => {
+                              const nextPf = analyzePreflopActions(
+                                opt.picked ? step.preflopActions : opt.nextActions,
+                                activePlayersCount,
+                                Number(depth) || 100,
+                                gametype,
+                              )
+                              preflopActions = nextPf.normalized
                               flopActions = ''
                               turnActions = ''
                               riverActions = ''
-                            } else if (nextCards.length === 4) {
-                              flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
+                              board = ''
+                              const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
+                              historySpot = Math.min(rawNextHistory, nextPf.tokens.length)
+                              customDraft = { ...customDraft, locks: [] }
+                              scheduleAsyncRailLoad()
+                            })}
+                          >
+                            <span>{opt.label}</span>
+                            {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                  {boardCardsList.length === 0 && preflopAnalysis.closed && preflopAnalysis.closeReason === 'fold' ? (
+                    <span
+                      data-tst="preflop-closed-pill"
+                      class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
+                      style={{
+                        background: 'rgba(167,167,177,0.16)',
+                        color: 'var(--palette-text-secondary)',
+                        border: '1px solid rgba(255,255,255,0.1)',
+                      }}
+                    >
+                      弃牌结束
+                    </span>
+                  ) : null}
+                </div>
+
+                {/* Flop Rail */}
+                {flopSteps.length > 0 ? (
+                  <div
+                    class="rw-rail-street"
+                    style={{ borderColor: spot.street === 'flop' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
+                  >
+                    <div class="flex flex-col gap-1 pr-1">
+                      <span class="text-[11px] font-semibold text-primary-main">翻牌 · {flopPotBb}bb</span>
+                      <div class="flex gap-1">
+                        {boardCardsList.slice(0, 3).map((c) => (
+                          <CardMini key={c.code} rank={c.rank} suit={c.suit} />
+                        ))}
+                      </div>
+                    </div>
+                    {flopSteps.map((step) => (
+                      <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
+                        <div class="flex items-center justify-between gap-2 text-[11px]">
+                          <strong class="text-text-primary">{step.pos}</strong>
+                          <span class="tabular-nums text-[var(--clr-player_oop)]">{step.stackBb}bb</span>
+                        </div>
+                        {step.options.map((opt) => (
+                          <button
+                            key={opt.code}
+                            type="button"
+                            data-rail-btn="true"
+                            data-action-code={opt.code}
+                            class="rw-rail-action-pill"
+                            data-picked={opt.picked ? 'true' : 'false'}
+                            style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
+                            mix={on('click', () => {
+                              const nextAnalysis = analyzeStreetActions(
+                                opt.picked ? step.flopActions : opt.nextActions,
+                                handProg.flop.seats,
+                              )
+                              flopActions = nextAnalysis.normalized
                               turnActions = ''
                               riverActions = ''
-                            } else {
-                              flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
-                              const midProg = simulateHandProgression({
-                                gametype,
-                                depth: Number(depth) || 100,
-                                playersCount: activePlayersCount,
-                                preflopActions,
-                                flopActions,
-                                board: nextBoard,
-                              })
-                              turnActions = ensureClosedNonFoldStreet(turnActions, midProg.flop.activePositions, 'B75')
-                              riverActions = ''
-                            }
-                            historySpot = 0
-                          } else if (currentStreetStatus.closed) {
-                            if (currentStreetStatus.street === 'flop') flopActions = ''
-                            else if (currentStreetStatus.street === 'turn') turnActions = ''
-                            else if (currentStreetStatus.street === 'river') riverActions = ''
-                            historySpot = 0
-                          }
-                          syncBrowserUrl(activeTab)
-                          void runCfrForSpot()
-                        })}
+                              if (boardCardsList.length > 3) {
+                                board = formatBoardCompact(boardCardsList.slice(0, 3).map((c) => c.code))
+                              }
+                              const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
+                              historySpot = Math.min(rawNextHistory, nextAnalysis.tokens.length)
+                              customDraft = { ...customDraft, locks: [] }
+                              scheduleAsyncRailLoad()
+                            })}
+                          >
+                            <span>{opt.label}</span>
+                            {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                    {flopAnalysis.reason === 'fold' ? (
+                      <span
+                        data-tst="flop-closed-pill"
+                        class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
+                        style={{
+                          background: 'rgba(167,167,177,0.16)',
+                          color: 'var(--palette-text-secondary)',
+                          border: '1px solid rgba(255,255,255,0.1)',
+                        }}
                       >
-                        <span
-                          mix={ref((el) => {
-                            cfrSolveBtnLabelEl = el
-                          })}
-                        >
-                          {solvingCfr ? `求解中 ${solveProgress}% · 重新解算` : '运行浏览器 CFR 解算'}
-                        </span>
-                      </button>
+                        弃牌结束
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {/* Turn Rail */}
+                {turnSteps.length > 0 ? (
+                  <div
+                    class="rw-rail-street"
+                    style={{ borderColor: spot.street === 'turn' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
+                  >
+                    <div class="flex flex-col gap-1 pr-1">
+                      <span class="text-[11px] font-semibold text-primary-main">转牌 · {turnPotBb}bb</span>
+                      {boardCardsList[3] ? <CardMini rank={boardCardsList[3].rank} suit={boardCardsList[3].suit} /> : null}
                     </div>
-                  </div>
-
-                  <div class="grid grid-cols-2 md:grid-cols-6 gap-2 text-[12px]">
-                    <label class="flex flex-col gap-1">
-                      <span class="text-text-secondary">公共牌 (Board)</span>
-                      <input
-                        type="text"
-                        value={customDraft.board}
-                        class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                        mix={on('input', (e) => {
-                          customDraft = { ...customDraft, board: e.currentTarget.value }
-                          void handle.update()
-                        })}
-                      />
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="text-text-secondary">底池 (bb)</span>
-                      <input
-                        type="number"
-                        step="0.5"
-                        value={String(customDraft.pot)}
-                        class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                        mix={on('input', (e) => {
-                          customDraft = { ...customDraft, pot: Math.max(1, Number(e.currentTarget.value) || 14.5) }
-                          void handle.update()
-                        })}
-                      />
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="text-text-secondary">有效筹码 (bb)</span>
-                      <input
-                        type="number"
-                        step="1"
-                        value={String(customDraft.stack)}
-                        class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                        mix={on('input', (e) => {
-                          customDraft = { ...customDraft, stack: Math.max(2, Number(e.currentTarget.value) || 23) }
-                          void handle.update()
-                        })}
-                      />
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="text-text-secondary">行动方 (Actor)</span>
-                      <select
-                        class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
-                        mix={on('change', (e) => {
-                          customDraft = { ...customDraft, actor: e.currentTarget.value === 'IP' ? 'IP' : 'OOP' }
-                          void handle.update()
-                        })}
+                    {turnSteps.map((step) => (
+                      <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
+                        <div class="flex items-center justify-between gap-2 text-[11px]">
+                          <strong class="text-text-primary">{step.pos}</strong>
+                          <span class="text-text-secondary tabular-nums">{step.stackBb}bb</span>
+                        </div>
+                        {step.options.map((opt) => (
+                          <button
+                            key={opt.code}
+                            type="button"
+                            data-rail-btn="true"
+                            data-action-code={opt.code}
+                            class="rw-rail-action-pill"
+                            data-picked={opt.picked ? 'true' : 'false'}
+                            style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
+                            mix={on('click', () => {
+                              const nextAnalysis = analyzeStreetActions(
+                                opt.picked ? step.turnActions : opt.nextActions,
+                                handProg.turn.seats,
+                              )
+                              turnActions = nextAnalysis.normalized
+                              riverActions = ''
+                              if (boardCardsList.length > 4) {
+                                board = formatBoardCompact(boardCardsList.slice(0, 4).map((c) => c.code))
+                              }
+                              const baseOffset = handProg.flop.tokens.length
+                              const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
+                              historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
+                              customDraft = { ...customDraft, locks: [] }
+                              scheduleAsyncRailLoad()
+                            })}
+                          >
+                            <span>{opt.label}</span>
+                            {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                    {turnAnalysis.reason === 'fold' ? (
+                      <span
+                        data-tst="turn-closed-pill"
+                        class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
+                        style={{
+                          background: 'rgba(167,167,177,0.16)',
+                          color: 'var(--palette-text-secondary)',
+                          border: '1px solid rgba(255,255,255,0.1)',
+                        }}
                       >
-                        <option value="OOP" selected={customDraft.actor === 'OOP'}>OOP 先手</option>
-                        <option value="IP" selected={customDraft.actor === 'IP'}>IP 后手</option>
-                      </select>
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="text-text-secondary">下注尺度 (% Pot)</span>
-                      <input
-                        type="text"
-                        value={betSizesText}
-                        class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                        mix={on('input', (e) => {
-                          betSizesText = e.currentTarget.value
-                          void handle.update()
-                        })}
-                      />
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="text-text-secondary">面对下注 (bb)</span>
-                      <input
-                        type="number"
-                        step="0.5"
-                        value={String(customDraft.facingBetBb)}
-                        class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                        mix={on('input', (e) => {
-                          customDraft = { ...customDraft, facingBetBb: Math.max(0, Number(e.currentTarget.value) || 0) }
-                          void handle.update()
-                        })}
-                      />
-                    </label>
+                        弃牌结束
+                      </span>
+                    ) : null}
                   </div>
+                ) : null}
 
-                  <label class="flex flex-col gap-1 text-[12px]">
-                    <span class="text-text-secondary">求解精度</span>
-                    <select
-                      data-tst="custom-solve-precision"
-                      class="h-8 w-fit max-w-full rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
-                      mix={on('change', (e) => {
-                        customDraft = { ...customDraft, precisionMode: e.currentTarget.value === 'exact' ? 'exact' : 'fast' }
-                        void handle.update()
-                      })}
+                {/* River Rail */}
+                {riverSteps.length > 0 ? (
+                  <div
+                    class="rw-rail-street"
+                    style={{ borderColor: spot.street === 'river' ? 'rgba(130,222,209,0.58)' : 'rgba(130,222,209,0.35)' }}
+                  >
+                    <div class="flex flex-col gap-1 pr-1">
+                      <span class="text-[11px] font-semibold text-primary-main">河牌 · {riverPotBb}bb</span>
+                      {boardCardsList[4] ? <CardMini rank={boardCardsList[4].rank} suit={boardCardsList[4].suit} /> : null}
+                    </div>
+                    {riverSteps.map((step) => (
+                      <div key={step.id} class="rw-rail-node" data-active={step.active ? 'true' : 'false'}>
+                        <div class="flex items-center justify-between gap-2 text-[11px]">
+                          <strong class="text-text-primary">{step.pos}</strong>
+                          <span class="text-text-secondary tabular-nums">{step.stackBb}bb</span>
+                        </div>
+                        {step.options.map((opt) => (
+                          <button
+                            key={opt.code}
+                            type="button"
+                            data-rail-btn="true"
+                            data-action-code={opt.code}
+                            class="rw-rail-action-pill"
+                            data-picked={opt.picked ? 'true' : 'false'}
+                            style={{ background: colorByCode[opt.code] ?? getActionColorByKind(opt.kind) }}
+                            mix={on('click', () => {
+                              const nextAnalysis = analyzeStreetActions(
+                                opt.picked ? step.riverActions : opt.nextActions,
+                                handProg.river.seats,
+                              )
+                              riverActions = nextAnalysis.normalized
+                              const baseOffset = handProg.flop.tokens.length + handProg.turn.tokens.length
+                              const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
+                              historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
+                              customDraft = { ...customDraft, locks: [] }
+                              scheduleAsyncRailLoad()
+                            })}
+                          >
+                            <span>{opt.label}</span>
+                            {opt.freq !== undefined ? <span>{(opt.freq * 100).toFixed(0)}%</span> : null}
+                          </button>
+                        ))}
+                      </div>
+                    ))}
+                    {riverAnalysis.closed && riverAnalysis.reason === 'fold' ? (
+                      <span
+                        data-tst="river-closed-pill"
+                        class="rounded px-2 py-1 text-[11px] font-semibold shrink-0"
+                        style={{
+                          background: 'rgba(167,167,177,0.16)',
+                          color: 'var(--palette-text-secondary)',
+                          border: '1px solid rgba(255,255,255,0.1)',
+                        }}
+                      >
+                        弃牌结束
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                {/* Deal Next Street Card / Street Completion Runout Bar */}
+                {currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'flop' ? (
+                  <div
+                    data-tst="deal-flop-runout-bar"
+                    class="rw-rail-street rw-rail-runout shrink-0"
+                    style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
+                  >
+                    <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">发出翻牌 (Deal Flop)</span>
+                    <button
+                      type="button"
+                      data-rail-btn="true"
+                      data-tst="btn-pick-flop-cards"
+                      class="rw-btn rw-btn-sm rw-btn-primary w-full justify-center"
+                      mix={on('click', () => openBoardPicker(0))}
                     >
-                      <option value="fast" selected={customDraft.precisionMode !== 'exact'}>极速单街 (Fast)</option>
-                      <option value="exact" selected={customDraft.precisionMode === 'exact'}>精确跨街 (Turn + River DCFR)</option>
-                    </select>
-                    <span class="text-text-secondary">精确模式支持双人转牌与河牌。宽范围使用代表组合，转牌会为这些组合求解所有合法河牌及后续下注。</span>
-                  </label>
+                      指定翻牌…
+                    </button>
+                    <button
+                      type="button"
+                      data-rail-btn="true"
+                      data-tst="btn-deal-random-flop"
+                      class="rw-btn rw-btn-sm rw-btn-outline w-full justify-center"
+                      mix={on('click', () => dealRandomFlop())}
+                    >
+                      🎲 随机发出翻牌
+                    </button>
+                  </div>
+                ) : currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'turn' ? (
+                  <div
+                    data-tst="deal-turn-runout-bar"
+                    class="rw-rail-street rw-rail-runout shrink-0"
+                    style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
+                  >
+                    <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">发出转牌 (Deal Turn)</span>
+                    <button
+                      type="button"
+                      data-rail-btn="true"
+                      data-tst="btn-pick-turn-card"
+                      class="rw-btn rw-btn-sm rw-btn-primary w-full justify-center"
+                      mix={on('click', () => openBoardPicker(3))}
+                    >
+                      指定转牌…
+                    </button>
+                    <button
+                      type="button"
+                      data-rail-btn="true"
+                      data-tst="btn-deal-random-turn"
+                      class="rw-btn rw-btn-sm rw-btn-outline w-full justify-center"
+                      mix={on('click', () => dealNextStreetCard())}
+                    >
+                      🎲 随机发出转牌
+                    </button>
+                  </div>
+                ) : currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'river' ? (
+                  <div
+                    data-tst="deal-river-runout-bar"
+                    class="rw-rail-street rw-rail-runout shrink-0"
+                    style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
+                  >
+                    <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">发出河牌 (Deal River)</span>
+                    <button
+                      type="button"
+                      data-rail-btn="true"
+                      data-tst="btn-pick-river-card"
+                      class="rw-btn rw-btn-sm rw-btn-primary w-full justify-center"
+                      mix={on('click', () => openBoardPicker(4))}
+                    >
+                      指定河牌…
+                    </button>
+                    <button
+                      type="button"
+                      data-rail-btn="true"
+                      data-tst="btn-deal-random-river"
+                      class="rw-btn rw-btn-sm rw-btn-outline w-full justify-center"
+                      mix={on('click', () => dealNextStreetCard())}
+                    >
+                      🎲 随机发出河牌
+                    </button>
+                  </div>
+                ) : currentStreetStatus.isHandComplete ? (
+                  <div
+                    data-tst="hand-complete-rail-bar"
+                    class="rw-rail-street shrink-0"
+                    style={{ borderColor: 'rgba(255,255,255,0.16)' }}
+                  >
+                    <span class="text-[11px] font-semibold text-text-secondary whitespace-nowrap">
+                      {currentStreetStatus.reason === 'fold' ? '弃牌结束 · 本手完结' : '摊牌结算 · 本手完结'}
+                    </span>
+                    <button
+                      type="button"
+                      data-rail-btn="true"
+                      class="rw-btn rw-btn-sm rw-btn-outline"
+                      mix={on('click', () => rewindLastStreetAction())}
+                    >
+                      ↩ 回退
+                    </button>
+                  </div>
+                ) : null}
+              </div>
 
-                  <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[12px]">
-                    <label class="flex flex-col gap-1">
-                      <span class="text-text-secondary">OOP Range</span>
-                      <input
-                        type="text"
-                        value={customDraft.oopRange}
-                        class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                        mix={on('input', (e) => {
-                          customDraft = { ...customDraft, oopRange: e.currentTarget.value }
-                          void handle.update()
-                        })}
-                      />
-                    </label>
-                    <label class="flex flex-col gap-1">
-                      <span class="text-text-secondary">IP Range</span>
-                      <input
-                        type="text"
-                        value={customDraft.ipRange}
-                        class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                        mix={on('input', (e) => {
-                          customDraft = { ...customDraft, ipRange: e.currentTarget.value }
-                          void handle.update()
-                        })}
-                      />
-                    </label>
+            </div>
+
+            <div class="flex flex-col gap-2.5 min-w-0" data-tst="study-controls">
+              <div class="rw-surface flex flex-col min-w-0">
+                {/* Main Tablist Header */}
+                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
+                  <div class="rw-toggle-group" role="tablist" aria-label="Study Views">
+                    {(
+                      [
+                        ['strategy', '策略', 'tab_strategy'],
+                        ['ranges', '范围', 'tab_range'],
+                        ['custom', '自定义', 'tab_custom'],
+                      ] as const
+                    ).map(([id, label, tst]) => {
+                      const isActive = view === id
+                      return (
+                        <button
+                          key={id}
+                          type="button"
+                          role="tab"
+                          data-tst={tst}
+                          class="rw-toggle-btn"
+                          aria-selected={isActive}
+                          data-active={isActive ? 'true' : 'false'}
+                          mix={on('click', () => selectTab(id))}
+                        >
+                          {label}
+                        </button>
+                      )
+                    })}
                   </div>
 
                   {customDraft.locks.length > 0 ? (
-                    <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                      <span class="text-text-secondary">当前已锁定节点</span>
-                      {customDraft.locks.map((l) => (
-                        <span
-                          key={l.hand}
-                          class="inline-flex items-center gap-1.5 rounded border border-[var(--clr-yellow)] px-2 py-0.5 bg-paper-elevation3"
+                    <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
+                      已锁定 {customDraft.locks.length} 组
+                    </span>
+                  ) : null}
+                  <div class="rw-study-tab-status" data-tst="study-tab-status">
+                    <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
+                      {statusMessage || formatStrategySource(spot)}
+                    </span>
+                    <div class="flex shrink-0 items-center gap-2">
+                      <div
+                        role="progressbar"
+                        aria-label="浏览器求解进度"
+                        aria-valuenow={displayedProgress}
+                        class="rw-study-solve-progress"
+                        style={{ '--study-solve-progress': `${displayedProgress}%` }}
+                        mix={ref((el) => { cfrProgressBarEl = el })}
+                      />
+                      <span
+                        class="w-8 text-right font-semibold text-primary-main tabular-nums"
+                        aria-hidden="true"
+                        data-tst="study-solve-progress-value"
+                        mix={ref((el) => { cfrProgressPctEl = el })}
+                      >
+                        {`${displayedProgress}%`}
+                      </span>
+                      {solvingCfr ? (
+                        <button
+                          type="button"
+                          data-tst="study-stop-solve"
+                          class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
+                          mix={on('click', () => cancelActiveCfr('已取消浏览器 CFR 求解'))}
                         >
-                          <strong>🔒 {l.hand}</strong>
-                          <button
-                            type="button"
-                            class="text-text-secondary hover:text-text-primary"
-                            aria-label={`解锁 ${l.hand}`}
-                            mix={on('click', () => {
-                              void removeNodelock(l.hand)
+                          停止
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+                </div>
+
+                {/* CUSTOM AI BUILDER PANEL (collapsible top or side inside Custom AI tab) */}
+                {view === 'custom' ? (
+                  <div class="border-b border-white/10 bg-paper-elevation2 p-3 flex flex-col gap-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="flex items-center gap-2">
+                        <span class="rw-badge-new">WEB WORKER CFR</span>
+                        <h2 class="font-heading text-[15px] font-bold text-text-primary">自定义场景 &amp; 节点锁 (Nodelocking)</h2>
+                      </div>
+                      <div class="flex items-center gap-2">
+                        <button
+                          type="button"
+                          data-tst="cfr_solve_btn"
+                          class="rw-btn rw-btn-md rw-btn-primary"
+                          mix={on('click', () => {
+                            const parsedSizes = betSizesText
+                              .split(/[,\s]+/)
+                              .map(Number)
+                              .filter((n) => Number.isFinite(n) && n > 0 && n <= 400)
+                            customDraft = {
+                              ...customDraft,
+                              betSizes: parsedSizes.length ? parsedSizes : [33, 75, 125],
+                            }
+                            const nextBoard = customDraft.board.replace(/\s+/g, '')
+                            const nextCards = parseBoardCards(nextBoard)
+                            board = nextBoard
+                            if (nextCards.length !== boardCardsList.length || nextBoard !== activeBoardStr) {
+                              customDraft = { ...customDraft, locks: [] }
+                              if (nextCards.length <= 3) {
+                                flopActions = ''
+                                turnActions = ''
+                                riverActions = ''
+                              } else if (nextCards.length === 4) {
+                                flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
+                                turnActions = ''
+                                riverActions = ''
+                              } else {
+                                flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
+                                const midProg = simulateHandProgression({
+                                  gametype,
+                                  depth: Number(depth) || 100,
+                                  playersCount: activePlayersCount,
+                                  preflopActions,
+                                  flopActions,
+                                  board: nextBoard,
+                                })
+                                turnActions = ensureClosedNonFoldStreet(turnActions, midProg.flop.activePositions, 'B75')
+                                riverActions = ''
+                              }
+                              historySpot = 0
+                            } else if (currentStreetStatus.closed) {
+                              if (currentStreetStatus.street === 'flop') flopActions = ''
+                              else if (currentStreetStatus.street === 'turn') turnActions = ''
+                              else if (currentStreetStatus.street === 'river') riverActions = ''
+                              historySpot = 0
+                            }
+                            syncBrowserUrl(activeTab)
+                            void runCfrForSpot()
+                          })}
+                        >
+                          <span
+                            mix={ref((el) => {
+                              cfrSolveBtnLabelEl = el
                             })}
                           >
-                            ×
-                          </button>
-                        </span>
-                      ))}
+                            {solvingCfr ? `求解中 ${solveProgress}% · 重新解算` : '运行浏览器 CFR 解算'}
+                          </span>
+                        </button>
+                      </div>
                     </div>
-                  ) : null}
-                </div>
-              ) : null}
 
-              {/* BREAKDOWN TAB */}
-              {view === 'breakdown' ? (
-                <div class="p-4 flex flex-col gap-3">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 class="text-[16px] font-semibold text-text-primary">成牌与听牌分布 · Breakdown</h2>
-                      <p class="text-[12px] text-text-secondary">
-                        已解锁完整分类明细 · {spot.actorPos} 范围共 {spot.heroRangeCount} 组合
-                      </p>
+                    <div class="grid grid-cols-2 md:grid-cols-6 gap-2 text-[12px]">
+                      <label class="flex flex-col gap-1">
+                        <span class="text-text-secondary">公共牌 (Board)</span>
+                        <input
+                          type="text"
+                          value={customDraft.board}
+                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                          mix={on('input', (e) => {
+                            customDraft = { ...customDraft, board: e.currentTarget.value }
+                            void handle.update()
+                          })}
+                        />
+                      </label>
+                      <label class="flex flex-col gap-1">
+                        <span class="text-text-secondary">底池 (bb)</span>
+                        <input
+                          type="number"
+                          step="0.5"
+                          value={String(customDraft.pot)}
+                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                          mix={on('input', (e) => {
+                            customDraft = { ...customDraft, pot: Math.max(1, Number(e.currentTarget.value) || 14.5) }
+                            void handle.update()
+                          })}
+                        />
+                      </label>
+                      <label class="flex flex-col gap-1">
+                        <span class="text-text-secondary">有效筹码 (bb)</span>
+                        <input
+                          type="number"
+                          step="1"
+                          value={String(customDraft.stack)}
+                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                          mix={on('input', (e) => {
+                            customDraft = { ...customDraft, stack: Math.max(2, Number(e.currentTarget.value) || 23) }
+                            void handle.update()
+                          })}
+                        />
+                      </label>
+                      <label class="flex flex-col gap-1">
+                        <span class="text-text-secondary">行动方 (Actor)</span>
+                        <select
+                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
+                          mix={on('change', (e) => {
+                            customDraft = { ...customDraft, actor: e.currentTarget.value === 'IP' ? 'IP' : 'OOP' }
+                            void handle.update()
+                          })}
+                        >
+                          <option value="OOP" selected={customDraft.actor === 'OOP'}>OOP 先手</option>
+                          <option value="IP" selected={customDraft.actor === 'IP'}>IP 后手</option>
+                        </select>
+                      </label>
+                      <label class="flex flex-col gap-1">
+                        <span class="text-text-secondary">下注尺度 (% Pot)</span>
+                        <input
+                          type="text"
+                          value={betSizesText}
+                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                          mix={on('input', (e) => {
+                            betSizesText = e.currentTarget.value
+                            void handle.update()
+                          })}
+                        />
+                      </label>
+                      <label class="flex flex-col gap-1">
+                        <span class="text-text-secondary">面对下注 (bb)</span>
+                        <input
+                          type="number"
+                          step="0.5"
+                          value={String(customDraft.facingBetBb)}
+                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                          mix={on('input', (e) => {
+                            customDraft = { ...customDraft, facingBetBb: Math.max(0, Number(e.currentTarget.value) || 0) }
+                            void handle.update()
+                          })}
+                        />
+                      </label>
                     </div>
-                  </div>
-                  <div class="rw-data-table-wrap">
-                    <table class="rw-data-table">
-                      <thead>
-                        <tr>
-                          <th>牌力类别</th>
-                          <th>类型</th>
-                          <th>组合数</th>
-                          <th>占比</th>
-                          <th>策略条</th>
-                          {spot.actions.map((a) => (
-                            <th key={a.code} style={{ color: colorByCode[a.code] }}>{a.label}</th>
-                          ))}
-                          <th>EQ</th>
-                          <th>EV</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {spot.breakdown.map((row) => (
-                          <tr key={`${row.group}-${row.category}`}>
-                            <td class="font-semibold text-text-primary">{row.category}</td>
-                            <td class="rw-breakdown-kind" data-kind={row.group}>{row.group === 'made' ? '成牌' : '听牌'}</td>
-                            <td>{row.combos}</td>
-                            <td>{row.pct}%</td>
-                            <td class="min-w-[130px]">
-                              <div class="h-2.5 w-full rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
-                            </td>
-                            {spot.actions.map((a) => (
-                              <td key={a.code} style={{ color: colorByCode[a.code] }}>
-                                {((row.probs[a.code] ?? 0) * 100).toFixed(1)}%
-                              </td>
+
+                    <label class="flex flex-col gap-1 text-[12px]">
+                      <span class="text-text-secondary">求解精度</span>
+                      <select
+                        data-tst="custom-solve-precision"
+                        aria-describedby="study-custom-precision-help"
+                        class="h-8 w-fit max-w-full rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
+                        mix={on('change', (e) => {
+                          customDraft = { ...customDraft, precisionMode: e.currentTarget.value === 'exact' ? 'exact' : 'fast' }
+                          void handle.update()
+                        })}
+                      >
+                        <option value="fast" selected={!exactPrecisionSelected}>极速单街 (Fast)</option>
+                        <option value="exact" disabled={!exactPrecisionAvailable} selected={exactPrecisionSelected}>
+                          精确跨街 (Turn + River DCFR)
+                        </option>
+                      </select>
+                      <span id="study-custom-precision-help" class="text-text-secondary">
+                        {exactPrecisionAvailable
+                          ? '精确模式支持双人转牌与河牌。宽范围使用代表组合，转牌会为这些组合求解所有合法河牌及后续下注。'
+                          : '精确跨街适用于双人转牌和河牌。请在公共牌输入框填入 4 张或 5 张牌。'}
+                      </span>
+                    </label>
+
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[12px]">
+                      <label class="flex flex-col gap-1">
+                        <span class="text-text-secondary">OOP Range</span>
+                        <input
+                          type="text"
+                          value={customDraft.oopRange}
+                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                          mix={on('input', (e) => {
+                            customDraft = { ...customDraft, oopRange: e.currentTarget.value }
+                            void handle.update()
+                          })}
+                        />
+                      </label>
+                      <label class="flex flex-col gap-1">
+                        <span class="text-text-secondary">IP Range</span>
+                        <input
+                          type="text"
+                          value={customDraft.ipRange}
+                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                          mix={on('input', (e) => {
+                            customDraft = { ...customDraft, ipRange: e.currentTarget.value }
+                            void handle.update()
+                          })}
+                        />
+                      </label>
+                    </div>
+
+                    {customDraft.locks.length > 0 ? (
+                      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                        <span class="text-text-secondary">当前已锁定节点</span>
+                        {customDraft.locks.map((l) => (
+                          <span
+                            key={l.hand}
+                            class="inline-flex items-center gap-1.5 rounded border border-[var(--clr-yellow)] px-2 py-0.5 bg-paper-elevation3"
+                          >
+                            <strong>🔒 {l.hand}</strong>
+                            <button
+                              type="button"
+                              class="text-text-secondary hover:text-text-primary"
+                              aria-label={`解锁 ${l.hand}`}
+                              mix={on('click', () => {
+                                void removeNodelock(l.hand)
+                              })}
+                            >
+                              ×
+                            </button>
+                          </span>
                         ))}
-                              <td>{(row.eq * 100).toFixed(1)}%</td>
-                              <td class="text-primary-main font-semibold">{row.ev.toFixed(2)}</td>
-                            </tr>
-                          ))}
-                      </tbody>
-                    </table>
+                      </div>
+                    ) : null}
                   </div>
-                </div>
-              ) : view === 'reports' ? (
-                /* AGGREGATED FLOP REPORTS TAB */
-                <div class="p-4 flex flex-col gap-3">
-                  <div class="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <h2 class="text-[16px] font-semibold text-text-primary">
-                        报告：翻牌聚合分析 ({reportsTotal} Flops)
-                      </h2>
-                      <p class="text-[12px] text-text-secondary">
-                        点击任意翻牌面即可载入该精确翻牌场景进行深入研究
-                      </p>
-                    </div>
-                    <input
-                      type="search"
-                      value={reportSearch}
-                      placeholder="按牌面筛选 (如 AsKd / 7h)…"
-                      aria-label="筛选翻牌面"
-                      class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-[12px] text-text-primary outline-none focus:border-primary-main"
-                      mix={on('input', (e) => {
-                        reportSearch = e.currentTarget.value
-                        void handle.update()
-                      })}
-                    />
-                  </div>
+                ) : null}
 
-                  {/* Interactive Flop Texture Filter Chips */}
-                  <div class="flex flex-wrap items-center gap-1.5">
-                    {(
-                      [
-                        ['all', '全部翻牌'],
-                        ['25', '子集 25'],
-                        ['49', '子集 49'],
-                        ['85', '子集 85'],
-                      ] as const
-                    ).map(([sub, lbl]) => (
-                      <button
-                        key={sub}
-                        type="button"
-                        class="rw-filter-pill"
-                        style={reportSubset === sub ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                        mix={on('click', () => {
-                          reportSubset = sub
-                          void loadAggregatedReports()
-                        })}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                    {(
-                      [
-                        ['unpaired', '高牌'],
-                        ['paired', '配对'],
-                      ] as const
-                    ).map(([pc, lbl]) => (
-                      <button
-                        key={pc}
-                        type="button"
-                        class="rw-filter-pill"
-                        style={reportPairClass === pc ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                        mix={on('click', () => {
-                          reportPairClass = reportPairClass === pc ? 'all' : pc
-                          void loadAggregatedReports()
-                        })}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                    {(
-                      [
-                        ['rainbow', '彩虹面'],
-                        ['flush_draw', '同花听牌'],
-                        ['monotone', '单色面'],
-                      ] as const
-                    ).map(([sc, lbl]) => (
-                      <button
-                        key={sc}
-                        type="button"
-                        class="rw-filter-pill"
-                        style={reportSuitClass === sc ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                        mix={on('click', () => {
-                          reportSuitClass = reportSuitClass === sc ? 'all' : sc
-                          void loadAggregatedReports()
-                        })}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                    {(
-                      [
-                        ['connected', '连接面'],
-                        ['oesd', 'OESD'],
-                      ] as const
-                    ).map(([cc, lbl]) => (
-                      <button
-                        key={cc}
-                        type="button"
-                        class="rw-filter-pill"
-                        style={reportConnClass === cc ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
-                        mix={on('click', () => {
-                          reportConnClass = reportConnClass === cc ? 'all' : cc
-                          void loadAggregatedReports()
-                        })}
-                      >
-                        {lbl}
-                      </button>
-                    ))}
-                    <select
-                      aria-label="高牌筛选"
-                      class="h-[30px] rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-[12px] text-text-primary"
-                      mix={on('change', (e) => {
-                        reportHighCard = e.currentTarget.value
-                        void loadAggregatedReports()
-                      })}
-                    >
-                      <option value="all" selected={reportHighCard === 'all'}>全部高牌</option>
-                      {RANKS_DESC.map((r) => (
-                        <option key={r} value={r} selected={reportHighCard === r}>{r} 高牌面</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  {/* Reports Table */}
-                  <div class="rw-data-table-wrap max-h-[540px] overflow-y-auto">
-                    <table class="rw-data-table">
-                      <thead>
-                        <tr>
-                          {(
-                            [
-                              ['flop', '翻牌面'],
-                              ['checkFreq', '过牌 %'],
-                              ['betFreq', '下注总频 %'],
-                              ['oopEq', 'OOP EQ'],
-                              ['ipEq', 'IP EQ'],
-                              ['oopEv', 'OOP EV'],
-                              ['ipEv', 'IP EV'],
-                            ] as const
-                          ).map(([colKey, lbl]) => (
-                            <th key={colKey}>
-                              <button
-                                type="button"
-                                class="flex items-center gap-1 hover:text-primary-main"
-                                mix={on('click', () => {
-                                  if (reportSortBy === colKey) reportSortDir = reportSortDir === 'desc' ? 'asc' : 'desc'
-                                  else {
-                                    reportSortBy = colKey
-                                    reportSortDir = 'desc'
-                                  }
-                                  void loadAggregatedReports()
-                                })}
-                              >
-                                <span>{lbl}</span>
-                                {reportSortBy === colKey ? <span>{reportSortDir === 'desc' ? '↓' : '↑'}</span> : null}
-                              </button>
-                            </th>
-                          ))}
-                          <th>动作分布条</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {reportsLoading ? (
-                          <tr>
-                            <td colspan={8} class="text-center text-text-secondary py-6">
-                              正在加载聚合翻牌报告…
-                            </td>
-                          </tr>
-                        ) : (
-                          reportsRows
-                            .filter((r) => !reportSearch.trim() || r.flop.toLowerCase().includes(reportSearch.trim().toLowerCase()))
-                            .map((row) => {
-                              const cs = parseBoardCards(row.flop)
-                              const chk = row.actionFreqs.X ?? row.actionFreqs.check ?? 0
-                              const b33 = row.actionFreqs.B33 ?? 0
-                              const b75 = row.actionFreqs.B75 ?? 0
-                              const b125 = row.actionFreqs.B125 ?? 0
-                              const betTot = Math.max(0, 1 - chk)
-                              return (
-                                <tr
-                                  key={row.id}
-                                  class="cursor-pointer"
-                                  mix={on('click', () => {
-                                    gametype = row.gametype
-                                    depth = row.depth
-                                    preflopActions = row.preflopActions
-                                    board = row.flop
-                                    flopActions = 'X'
-                                    turnActions = ''
-                                    riverActions = ''
-                                    historySpot = 1
-                                    customDraft = { ...customDraft, locks: [] }
-                                    activeTab = 'strategy'
-                                    syncBrowserUrl('strategy')
-                                    void loadSpotSolution()
-                                  })}
-                                >
-                                  <td>
-                                    <span class="inline-flex items-center gap-1">
-                                      {cs.map((c) => (
-                                        <CardMini key={c.code} rank={c.rank} suit={c.suit} />
-                                      ))}
-                                    </span>
-                                  </td>
-                                  <td class="text-[var(--clr-X)]">{(chk * 100).toFixed(1)}%</td>
-                                  <td class="text-[var(--clr-R1)]">{(betTot * 100).toFixed(1)}%</td>
-                                  <td>{row.oopEq.toFixed(1)}%</td>
-                                  <td>{row.ipEq.toFixed(1)}%</td>
-                                  <td class="text-primary-main">{row.oopEv.toFixed(2)}</td>
-                                  <td>{row.ipEv.toFixed(2)}</td>
-                                  <td class="min-w-[140px]">
-                                    <div class="flex h-2.5 w-full overflow-hidden rounded-sm">
-                                      <span style={{ width: `${b125 * 100}%`, background: 'var(--clr-R3)' }} />
-                                      <span style={{ width: `${b75 * 100}%`, background: 'var(--clr-R2)' }} />
-                                      <span style={{ width: `${b33 * 100}%`, background: 'var(--clr-R1)' }} />
-                                      <span style={{ width: `${chk * 100}%`, background: 'var(--clr-X)' }} />
-                                    </div>
-                                  </td>
-                                </tr>
-                              )
-                            })
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              ) : (
-                /* STRATEGY / RANGES / CUSTOM AI 13x13 GTO MATRIX */
+                {/* Strategy and range matrix */}
                 <div class="rw-matrix-wrap rw-study-matrix">
                   <div class="flex flex-wrap items-center justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-1.5" data-tst="matrix-action-summary">
@@ -3181,9 +2970,11 @@ export const StudyPage = clientEntry(
                             >
                               <span class="h-2.5 w-2.5 rounded-xs" style={{ background: clr }} />
                               <span class="text-text-primary">{a.label}</span>
-                              <span data-tst={`matrix-action-frequency-${a.code}`} style={{ color: clr }}>
-                                {(frequency * 100).toFixed(1)}%
-                              </span>
+                              {spot.heroRangeCount > 0 ? (
+                                <span data-tst={`matrix-action-frequency-${a.code}`} style={{ color: clr }}>
+                                  {(frequency * 100).toFixed(1)}%
+                                </span>
+                              ) : null}
                             </button>
                           )
                         })
@@ -3336,7 +3127,23 @@ export const StudyPage = clientEntry(
                         )}
                       </div>
                       <div class="rw-study-hand-filters flex flex-col gap-2 text-[12px]" data-tst="study-section-filters">
-                        <div class="text-[13px] font-semibold text-text-primary">手牌筛选</div>
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                          <span class="text-[13px] font-semibold text-text-primary">手牌筛选</span>
+                          {selectedHand !== null ? (
+                            <div class="flex items-center gap-2 shrink-0">
+                              <button
+                                type="button"
+                                class="text-primary-main hover:underline"
+                                mix={on('click', () => {
+                                  showOnlyChosenCombos = !showOnlyChosenCombos
+                                  void handle.update()
+                                })}
+                              >
+                                {showOnlyChosenCombos ? '显示全部' : `仅看 ${selectedHand}`}
+                              </button>
+                            </div>
+                          ) : null}
+                        </div>
                         <div>
                           <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
                           <div class="flex flex-wrap gap-1">
@@ -3420,7 +3227,7 @@ export const StudyPage = clientEntry(
                     </div>
                   </div>
                 </div>
-              )}
+              </div>
             </div>
 
             {/* Right Inspector Panel */}
@@ -3437,128 +3244,394 @@ export const StudyPage = clientEntry(
 
               {/* Bottom Inspector */}
               <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
-                <div class="rw-inspector-grid">
-                  {/* Left Column: Hands */}
-                  <div class="rw-inspector-col">
-                    {/* Section 1: Hands (Exact Combos) */}
-                    <div class="flex flex-1 min-h-0 flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
-                      <div class="flex items-center justify-between gap-2 text-[11px]">
-                        <div class="flex items-center gap-1.5 min-w-0">
-                          <span class="font-semibold text-text-primary shrink-0">手牌</span>
-                          <span class="text-text-secondary truncate">
-                            {showExactCombos ? `${selectedHand} 精确组合` : `共 ${filteredCombos.length} 个组合`}
-                          </span>
-                        </div>
-                        {selectedHand !== null ? (
-                          <div class="flex items-center gap-2 shrink-0">
-                            <button
-                              type="button"
-                              class="text-primary-main hover:underline"
-                              mix={on('click', () => {
-                                showOnlyChosenCombos = !showOnlyChosenCombos
-                                void handle.update()
-                              })}
-                            >
-                              {showOnlyChosenCombos ? '显示全部' : `仅看 ${selectedHand}`}
-                            </button>
-                          </div>
-                        ) : null}
-                      </div>
-
-                      <div class="rw-study-hand-list flex flex-col gap-1.5" role="region" aria-label="手牌组合" tabIndex={0} data-tst="study-hand-list">
-                        {filteredCombos.length === 0 ? (
-                          <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
-                            没有符合筛选条件的组合
-                          </div>
-                        ) : filteredCombos.map((row) => (
-                          <div
-                            key={row.combo}
-                            class="rw-surface-2 px-2 py-1.5 grid grid-cols-[auto_minmax(32px,1fr)_auto_auto] gap-1.5 items-center text-[11px]"
-                          >
-                            <div class="flex items-center gap-0.5 shrink-0">
-                              <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
-                              <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
-                            </div>
-                            <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
-                            <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span>
-                            <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                  </div>
-
-                  {/* Right Column: Summary + Blockers */}
-                  <div class="rw-inspector-col">
-                    {/* Section 2: Summary */}
-                    <div class="flex flex-col gap-2 text-[12px] tabular-nums" data-tst="study-section-summary">
-                      <div class="text-[11px] font-semibold text-text-primary">总结</div>
-                      <div class="grid grid-cols-3 gap-1.5">
-                        <div class="rw-surface-2 p-2 text-center">
-                          <div class="text-[10px] text-text-secondary">平均 EV</div>
-                          <strong class="text-[13px] text-primary-main">{spot.avgEv.toFixed(2)} bb</strong>
-                        </div>
-                        <div class="rw-surface-2 p-2 text-center">
-                          <div class="text-[10px] text-text-secondary">平均 Equity</div>
-                          <strong class="text-[13px] text-text-primary">{(spot.avgEq * 100).toFixed(1)}%</strong>
-                        </div>
-                        <div class="rw-surface-2 p-2 text-center">
-                          <div class="text-[10px] text-text-secondary">平均 EQR</div>
-                          <strong class="text-[13px] text-text-primary">{(spot.avgEqr * 100).toFixed(0)}%</strong>
-                        </div>
-                      </div>
-                      <div class="rw-surface-2 p-2.5 flex flex-col gap-1 text-[11px]">
-                        <div class="flex justify-between gap-2">
-                          <span class="text-text-secondary">Hero 组合 ({spot.actorPos})</span>
-                          <strong>{spot.heroRangeCount}</strong>
-                        </div>
-                        <div class="flex justify-between gap-2">
-                          <span class="text-text-secondary">Villain 组合 ({spot.villainPos})</span>
-                          <strong>{spot.villainRangeCount}</strong>
-                        </div>
-                        {selectedHand !== null ? (
-                          <div class="flex justify-between gap-2">
-                            <span class="text-text-secondary">当前 ({selectedHand})</span>
-                            <span class="text-primary-main">
-                              EV {chosenCell?.ev.toFixed(2) ?? '0.00'} · EQ {((chosenCell?.eq ?? 0.5) * 100).toFixed(1)}%
-                            </span>
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-
-                    {/* Section 4: Blockers */}
-                    <div class="flex flex-col gap-1.5 text-[12px] tabular-nums pt-3 border-t border-white/10" data-tst="study-section-blockers">
-                      <div class="text-[11px] font-semibold text-text-primary">阻断牌 · Blockers</div>
+                <div class="rw-toggle-group" role="tablist" aria-label="牌桌数据" mix={on('keydown', (event) => handleDataTabKeydown(event))}>
+                  {STUDY_DATA_TABS.map(([id, label]) => (
+                    <button
+                      key={id}
+                      id={`study-tab-${id}`}
+                      type="button"
+                      role="tab"
+                      data-tst={`tab_${id}`}
+                      class="rw-toggle-btn"
+                      aria-controls={`study-data-${id}`}
+                      aria-selected={dataTab === id}
+                      data-active={dataTab === id ? 'true' : 'false'}
+                      tabIndex={dataTab === id ? 0 : -1}
+                      mix={on('click', () => selectDataTab(id))}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                <div
+                  id={`study-data-${dataTab}`}
+                  class="rw-study-data-panel"
+                  role="tabpanel"
+                  aria-labelledby={`study-tab-${dataTab}`}
+                  tabIndex={0}
+                >
+                  {dataTab === 'breakdown' ? (
+                    <div class="flex flex-col gap-2">
                       <div class="rw-data-table-wrap">
                         <table class="rw-data-table">
                           <thead>
                             <tr>
-                              <th>单牌</th>
-                              <th>弃牌 Δ</th>
-                              <th>继续 Δ</th>
-                              <th>EV 偏移</th>
+                              <th>牌力类别</th>
+                              <th>类型</th>
+                              <th>组合数</th>
+                              <th>占比</th>
+                              <th>策略条</th>
+                              {spot.actions.map((a) => (
+                                <th key={a.code} style={{ color: colorByCode[a.code] }}>{a.label}</th>
+                              ))}
+                              <th>EQ</th>
+                              <th>EV</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {spot.blockers.map((b) => (
-                              <tr key={b.card}>
-                                <td>
-                                  <CardMini rank={b.rank} suit={b.suit as 's' | 'h' | 'd' | 'c'} />
+                            {spot.breakdown.map((row) => (
+                              <tr key={`${row.group}-${row.category}`}>
+                                <td class="font-semibold text-text-primary">{row.category}</td>
+                                <td class="rw-breakdown-kind" data-kind={row.group}>{row.group === 'made' ? '成牌' : '听牌'}</td>
+                                <td>{row.combos}</td>
+                                <td>{row.pct}%</td>
+                                <td class="min-w-[130px]">
+                                  <div class="h-2.5 w-full rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
                                 </td>
-                                <td>{b.heroFoldDeltaPct > 0 ? `+${b.heroFoldDeltaPct}%` : `${b.heroFoldDeltaPct}%`}</td>
-                                <td>{b.villainContinueDeltaPct > 0 ? `+${b.villainContinueDeltaPct}%` : `${b.villainContinueDeltaPct}%`}</td>
-                                <td class="text-primary-main font-semibold">
-                                  {b.evShiftBb >= 0 ? `+${b.evShiftBb.toFixed(2)}` : b.evShiftBb.toFixed(2)} bb
-                                </td>
-                              </tr>
+                                {spot.actions.map((a) => (
+                                  <td key={a.code} style={{ color: colorByCode[a.code] }}>
+                                    {((row.probs[a.code] ?? 0) * 100).toFixed(1)}%
+                                  </td>
                             ))}
+                                  <td>{(row.eq * 100).toFixed(1)}%</td>
+                                  <td class="text-primary-main font-semibold">{row.ev.toFixed(2)}</td>
+                                </tr>
+                              ))}
                           </tbody>
                         </table>
                       </div>
                     </div>
-                  </div>
+                  ) : dataTab === 'reports' ? (
+                    <div class="flex flex-col gap-2">
+                      <div class="flex flex-col gap-2" data-tst="study-report-filters">
+                        <div class="flex flex-wrap items-center gap-2">
+                          <input
+                            type="search"
+                            value={reportSearch}
+                            placeholder="按牌面筛选 (如 AsKd / 7h)…"
+                            aria-label="筛选翻牌面"
+                            class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-[12px] text-text-primary outline-none focus:border-primary-main"
+                            mix={on('input', (e) => {
+                              reportSearch = e.currentTarget.value
+                              void handle.update()
+                            })}
+                          />
+                          <label class="flex items-center gap-1.5 text-[12px] text-text-secondary">
+                            排序
+                            <select
+                              class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
+                              mix={on('change', (e) => {
+                                reportSortBy = e.currentTarget.value as typeof reportSortBy
+                                void loadAggregatedReports()
+                              })}
+                            >
+                              {REPORT_COLUMNS.map(([key, label]) => (
+                                <option key={key} value={key} selected={reportSortBy === key}>{label}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <button
+                            type="button"
+                            class="rw-filter-pill"
+                            aria-label={reportSortDir === 'asc' ? '升序，切换为降序' : '降序，切换为升序'}
+                            mix={on('click', () => {
+                              reportSortDir = reportSortDir === 'asc' ? 'desc' : 'asc'
+                              void loadAggregatedReports()
+                            })}
+                          >
+                            {reportSortDir === 'asc' ? '↑ 升序' : '↓ 降序'}
+                          </button>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                          {(
+                            [
+                              ['all', '全部翻牌'],
+                              ['25', '子集 25'],
+                              ['49', '子集 49'],
+                              ['85', '子集 85'],
+                            ] as const
+                          ).map(([sub, lbl]) => (
+                            <button
+                              key={sub}
+                              type="button"
+                              class="rw-filter-pill"
+                              style={reportSubset === sub ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                              mix={on('click', () => {
+                                reportSubset = sub
+                                void loadAggregatedReports()
+                              })}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                          {(
+                            [
+                              ['unpaired', '高牌'],
+                              ['paired', '配对'],
+                            ] as const
+                          ).map(([pc, lbl]) => (
+                            <button
+                              key={pc}
+                              type="button"
+                              class="rw-filter-pill"
+                              style={reportPairClass === pc ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                              mix={on('click', () => {
+                                reportPairClass = reportPairClass === pc ? 'all' : pc
+                                void loadAggregatedReports()
+                              })}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                          {(
+                            [
+                              ['rainbow', '彩虹面'],
+                              ['flush_draw', '同花听牌'],
+                              ['monotone', '单色面'],
+                            ] as const
+                          ).map(([sc, lbl]) => (
+                            <button
+                              key={sc}
+                              type="button"
+                              class="rw-filter-pill"
+                              style={reportSuitClass === sc ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                              mix={on('click', () => {
+                                reportSuitClass = reportSuitClass === sc ? 'all' : sc
+                                void loadAggregatedReports()
+                              })}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                          {(
+                            [
+                              ['connected', '连接面'],
+                              ['oesd', 'OESD'],
+                            ] as const
+                          ).map(([cc, lbl]) => (
+                            <button
+                              key={cc}
+                              type="button"
+                              class="rw-filter-pill"
+                              style={reportConnClass === cc ? 'border-color:var(--palette-primary-main);color:var(--palette-primary-main)' : undefined}
+                              mix={on('click', () => {
+                                reportConnClass = reportConnClass === cc ? 'all' : cc
+                                void loadAggregatedReports()
+                              })}
+                            >
+                              {lbl}
+                            </button>
+                          ))}
+                          <select
+                            aria-label="高牌筛选"
+                            class="h-[30px] rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-[12px] text-text-primary"
+                            mix={on('change', (e) => {
+                              reportHighCard = e.currentTarget.value
+                              void loadAggregatedReports()
+                            })}
+                          >
+                            <option value="all" selected={reportHighCard === 'all'}>全部高牌</option>
+                            {RANKS_DESC.map((r) => (
+                              <option key={r} value={r} selected={reportHighCard === r}>{r} 高牌面</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                      <div class="rw-data-table-wrap max-h-[540px] overflow-y-auto">
+                        <table class="rw-data-table">
+                          <thead>
+                            <tr>
+                              {REPORT_COLUMNS.map(([key, label]) => (
+                                <th key={key} scope="col" aria-sort={reportSortBy === key ? (reportSortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
+                                  {label}
+                                </th>
+                              ))}
+                              <th>动作分布条</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {reportsLoading ? (
+                              <tr>
+                                <td colspan={8} class="text-center text-text-secondary py-6">
+                                  正在加载聚合翻牌报告…
+                                </td>
+                              </tr>
+                            ) : visibleReportRows.length === 0 ? (
+                              <tr>
+                                <td colspan={8} class="text-center text-text-secondary py-6">没有符合筛选条件的翻牌报告</td>
+                              </tr>
+                            ) : (
+                              visibleReportRows.map((row) => {
+                                const cs = parseBoardCards(row.flop)
+                                const chk = row.actionFreqs.X ?? row.actionFreqs.check ?? 0
+                                const b33 = row.actionFreqs.B33 ?? 0
+                                const b75 = row.actionFreqs.B75 ?? 0
+                                const b125 = row.actionFreqs.B125 ?? 0
+                                const betTot = Math.max(0, 1 - chk)
+                                return (
+                                  <tr
+                                    key={row.id}
+                                    class="cursor-pointer"
+                                    mix={on('click', () => {
+                                      gametype = row.gametype
+                                      depth = row.depth
+                                      preflopActions = row.preflopActions
+                                      board = row.flop
+                                      flopActions = 'X'
+                                      turnActions = ''
+                                      riverActions = ''
+                                      historySpot = 1
+                                      customDraft = { ...customDraft, locks: [] }
+                                      activeTab = 'strategy'
+                                      syncBrowserUrl('strategy')
+                                      void loadSpotSolution()
+                                    })}
+                                  >
+                                    <td>
+                                      <button type="button" class="inline-flex items-center gap-1" aria-label={`打开翻牌 ${row.flop}`}>
+                                        {cs.map((c) => (
+                                          <CardMini key={c.code} rank={c.rank} suit={c.suit} />
+                                        ))}
+                                      </button>
+                                    </td>
+                                    <td class="text-[var(--clr-X)]">{(chk * 100).toFixed(1)}%</td>
+                                    <td class="text-[var(--clr-R1)]">{(betTot * 100).toFixed(1)}%</td>
+                                    <td>{row.oopEq.toFixed(1)}%</td>
+                                    <td>{row.ipEq.toFixed(1)}%</td>
+                                    <td class="text-primary-main">{row.oopEv.toFixed(2)}</td>
+                                    <td>{row.ipEv.toFixed(2)}</td>
+                                    <td class="min-w-[140px]">
+                                      <div class="flex h-2.5 w-full overflow-hidden rounded-sm">
+                                        <span style={{ width: `${b125 * 100}%`, background: 'var(--clr-R3)' }} />
+                                        <span style={{ width: `${b75 * 100}%`, background: 'var(--clr-R2)' }} />
+                                        <span style={{ width: `${b33 * 100}%`, background: 'var(--clr-R1)' }} />
+                                        <span style={{ width: `${chk * 100}%`, background: 'var(--clr-X)' }} />
+                                      </div>
+                                    </td>
+                                  </tr>
+                                )
+                              })
+                            )}
+                          </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  ) : (
+                    <div class="rw-inspector-grid">
+                      <div class="rw-inspector-col">
+                        <div class="flex flex-1 min-h-0 flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
+                          <div class="flex items-center justify-between gap-2 text-[11px]">
+                            <div class="flex items-center gap-1.5 min-w-0">
+                              <span class="font-semibold text-text-primary shrink-0">手牌</span>
+                              <span class="text-text-secondary truncate">
+                                {showExactCombos ? `${selectedHand} 精确组合` : `共 ${filteredCombos.length} 个组合`}
+                              </span>
+                            </div>
+                          </div>
+
+                          <div class="rw-study-hand-list flex flex-col gap-1.5" role="region" aria-label="手牌组合" tabIndex={0} data-tst="study-hand-list">
+                            {filteredCombos.length === 0 ? (
+                              <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
+                                没有符合筛选条件的组合
+                              </div>
+                            ) : filteredCombos.map((row) => (
+                              <div
+                                key={row.combo}
+                                class="rw-surface-2 px-2 py-1.5 grid grid-cols-[auto_minmax(32px,1fr)_auto_auto] gap-1.5 items-center text-[11px]"
+                              >
+                                <div class="flex items-center gap-0.5 shrink-0">
+                                  <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
+                                  <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
+                                </div>
+                                <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
+                                <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span>
+                                <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+
+                      </div>
+
+                      <div class="rw-inspector-col">
+                        <div class="flex flex-col gap-2 text-[12px] tabular-nums" data-tst="study-section-summary">
+                          <div class="text-[11px] font-semibold text-text-primary">总结</div>
+                          <div class="grid grid-cols-3 gap-1.5">
+                            <div class="rw-surface-2 p-2 text-center">
+                              <div class="text-[10px] text-text-secondary">平均 EV</div>
+                              <strong class="text-[13px] text-primary-main">{spot.avgEv.toFixed(2)} bb</strong>
+                            </div>
+                            <div class="rw-surface-2 p-2 text-center">
+                              <div class="text-[10px] text-text-secondary">平均 Equity</div>
+                              <strong class="text-[13px] text-text-primary">{(spot.avgEq * 100).toFixed(1)}%</strong>
+                            </div>
+                            <div class="rw-surface-2 p-2 text-center">
+                              <div class="text-[10px] text-text-secondary">平均 EQR</div>
+                              <strong class="text-[13px] text-text-primary">{(spot.avgEqr * 100).toFixed(0)}%</strong>
+                            </div>
+                          </div>
+                          <div class="rw-surface-2 p-2.5 flex flex-col gap-1 text-[11px]">
+                            <div class="flex justify-between gap-2">
+                              <span class="text-text-secondary">Hero 组合 ({spot.actorPos})</span>
+                              <strong>{spot.heroRangeCount}</strong>
+                            </div>
+                            <div class="flex justify-between gap-2">
+                              <span class="text-text-secondary">Villain 组合 ({spot.villainPos})</span>
+                              <strong>{spot.villainRangeCount}</strong>
+                            </div>
+                            {selectedHand !== null ? (
+                              <div class="flex justify-between gap-2">
+                                <span class="text-text-secondary">当前 ({selectedHand})</span>
+                                <span class="text-primary-main">
+                                  EV {chosenCell?.ev.toFixed(2) ?? '0.00'} · EQ {((chosenCell?.eq ?? 0.5) * 100).toFixed(1)}%
+                                </span>
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+
+                        <div class="flex flex-col gap-1.5 text-[12px] tabular-nums pt-3 border-t border-white/10" data-tst="study-section-blockers">
+                          <div class="text-[11px] font-semibold text-text-primary">阻断牌 · Blockers</div>
+                          <div class="rw-data-table-wrap">
+                            <table class="rw-data-table">
+                              <thead>
+                                <tr>
+                                  <th>单牌</th>
+                                  <th>弃牌 Δ</th>
+                                  <th>继续 Δ</th>
+                                  <th>EV 偏移</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {spot.blockers.map((b) => (
+                                  <tr key={b.card}>
+                                    <td>
+                                      <CardMini rank={b.rank} suit={b.suit as 's' | 'h' | 'd' | 'c'} />
+                                    </td>
+                                    <td>{b.heroFoldDeltaPct > 0 ? `+${b.heroFoldDeltaPct}%` : `${b.heroFoldDeltaPct}%`}</td>
+                                    <td>{b.villainContinueDeltaPct > 0 ? `+${b.villainContinueDeltaPct}%` : `${b.villainContinueDeltaPct}%`}</td>
+                                    <td class="text-primary-main font-semibold">
+                                      {b.evShiftBb >= 0 ? `+${b.evShiftBb.toFixed(2)}` : b.evShiftBb.toFixed(2)} bb
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
                 </div>
               </div>
             </aside>

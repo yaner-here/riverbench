@@ -499,7 +499,13 @@ async function seedAndStartTestServer() {
         potType: DEFAULT_OFFLINE_SPOT.potType,
         potBb: DEFAULT_OFFLINE_SPOT.potBb,
         stackBb: DEFAULT_OFFLINE_SPOT.stackBb,
-        payload: { ...DEFAULT_OFFLINE_SPOT, solverSource: 'baseline_fallback' },
+        payload: {
+          ...DEFAULT_OFFLINE_SPOT,
+          solverSource: 'baseline_fallback',
+          breakdown: DEFAULT_OFFLINE_SPOT.breakdown.map((row, index) =>
+            index === 0 ? { ...row, category: '同花听牌', group: 'draw' as const } : row,
+          ),
+        },
       },
       {
         spotKey: 'Cash6mGeneral_6mNL50R50|100|F-F-F-R2.5-F-C|0|AsKd7c|||',
@@ -1186,8 +1192,19 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       throw new Error(`Timed out waiting for ${condition}. Study status: ${status}`)
     }
     await browser.setViewport(1440, 900)
+    const precisionSelect = `document.querySelector('[data-tst="custom-solve-precision"]')`
+    const exactOption = `${precisionSelect}.querySelector('option[value="exact"]')`
+    const solveStatus = `document.querySelector('[data-tst="study-solve-status"]')?.textContent`
+    await browser.navigate(`${ctx.baseUrl}/study/custom`)
+    expect(await browser.eval(`${precisionSelect}.value`)).toBe('fast')
+    expect(await browser.eval(`${exactOption}.disabled`)).toBe(true)
+    expect(await browser.eval(`document.getElementById('study-custom-precision-help')?.textContent`)).toContain('4 张或 5 张牌')
+    await browser.clickSelector('[data-tst="cfr_solve_btn"]')
+    await waitFor(`${solveStatus}.includes('单街 CFR')`)
+
     await browser.navigate(`${ctx.baseUrl}/study/custom?board=AsKd7c4h`)
-    expect(await browser.eval(`document.querySelector('[data-tst="custom-solve-precision"]').value`)).toBe('fast')
+    expect(await browser.eval(`${precisionSelect}.value`)).toBe('fast')
+    await waitFor(`!${exactOption}.disabled`)
     await browser.eval(`(() => {
       const select = document.querySelector('[data-tst="custom-solve-precision"]');
       select.value = 'exact';
@@ -1203,12 +1220,21 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }
     })()`)
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
-    const exactTurnComplete = `document.querySelector('[data-tst="study-solve-status"]')?.textContent.includes('转河 DCFR')`
+    const exactTurnComplete = `${solveStatus}.includes('转河 DCFR')`
     await waitFor(exactTurnComplete)
     await browser.clickSelector('.rw-matrix-cell[data-hand="77"]')
     expect(await browser.eval(`document.querySelector('[data-tst="study-inline-nodelock"] input[type="range"]').matches(':enabled')`)).toBe(true)
     await browser.clickSelector('[data-tst="study-apply-nodelock"]')
     await waitFor(`(${exactTurnComplete}) && Boolean(document.querySelector('[data-tst="study-remove-nodelock"]'))`)
+
+    await browser.eval(`(() => {
+      const input = [...document.querySelectorAll('label')].find((label) => label.textContent.includes('公共牌 (Board)')).querySelector('input');
+      input.value = 'AsKd7c';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`)
+    await waitFor(`${exactOption}.disabled && ${precisionSelect}.value === 'fast'`)
+    await browser.clickSelector('[data-tst="cfr_solve_btn"]')
+    await waitFor(`${solveStatus}.includes('单街 CFR')`)
 
     for (const variant of ['plo4', 'plo5']) {
       await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=${variant}`)
@@ -1429,30 +1455,99 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
       // 3. Study Solutions (/study/study)
       await verifyRouteBothViewports(cdp, '/study/study')
-      for (const tst of ['tab_range', 'tab_breakdown', 'tab_reports', 'tab_custom', 'tab_strategy']) {
-        await cdp.clickSelector(`[data-tst="${tst}"]`)
-        expect(
-          await cdp.eval<string>(`document.querySelector('[data-tst="${tst}"]')?.getAttribute('aria-selected') ?? ''`),
-        ).toBe('true')
-      }
-      // The table and four inspector sections are visible together without tabs.
-      const unifiedInspector = await cdp.eval<{
-        hasTableTabs: boolean
-        hasBottomTabs: boolean
-        hasOverview: boolean
-        sections: number
-      }>(`({
-        hasTableTabs: Boolean(document.querySelector('[data-tst="tab_poker_table"], [data-tst="tab_poker_table_tile"]')),
-        hasBottomTabs: Boolean(document.querySelector('[data-tst="study-right-inspector"] [data-tst^="tab_"]')),
-        hasOverview: Boolean(document.querySelector('[data-tst="study-section-overview"]')),
-        sections: [
-          'study-section-hands',
-          'study-section-filters',
-          'study-section-summary',
-          'study-section-blockers',
-        ].filter((t) => Boolean(document.querySelector('[data-tst="' + t + '"]'))).length,
-      })`)
-      expect(unifiedInspector).toEqual({ hasTableTabs: false, hasBottomTabs: false, hasOverview: false, sections: 4 })
+      const controls = '[data-tst="study-controls"]'
+      const inspector = '[data-tst="study-right-inspector"]'
+      const reportPanel = '#study-data-reports'
+      const reportFilters = `${reportPanel} [data-tst="study-report-filters"]`
+      const dataTabLayout = `(() => {
+        const tabs = document.querySelector('${inspector} [role="tablist"]');
+        const panel = document.querySelector('${inspector} [role="tabpanel"]');
+        return {
+          title: tabs.querySelector('[aria-selected="true"]').textContent.trim(),
+          spaced: panel.getBoundingClientRect().top - tabs.getBoundingClientRect().bottom >= 12,
+          hasIntro: Boolean(panel.querySelector(':scope > div > h2, :scope > div > p')),
+        };
+      })()`
+      const actionRailSpansWorkspace = `(() => {
+        const panel = document.querySelector('[data-tst="study-action-panel"]');
+        const grid = panel.parentElement;
+        const rail = panel.querySelector('.rw-action-rail');
+        const left = grid.querySelector('${controls}');
+        const right = grid.querySelector('[data-tst="study-poker-table-panel"]');
+        const { paddingLeft, paddingRight } = getComputedStyle(grid);
+        const available = grid.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+        const panelBox = panel.getBoundingClientRect();
+        return Math.abs(panelBox.width - available) <= 1
+          && Math.abs(rail.getBoundingClientRect().width - panel.clientWidth) <= 1
+          && panelBox.bottom <= Math.min(left.getBoundingClientRect().top, right.getBoundingClientRect().top);
+      })()`
+      const handFilters = `${controls} [data-tst="study-section-filters"]`
+      const filterPlacement = `(() => {
+        const matrix = document.querySelector('${controls} .rw-matrix-13x13').getBoundingClientRect();
+        const filters = document.querySelector('${handFilters}').parentElement.getBoundingClientRect();
+        if (filters.left >= matrix.right && Math.abs(matrix.top - filters.top) <= 1) return 'right';
+        if (filters.top >= matrix.bottom) return 'below';
+        return 'overlap';
+      })()`
+      await cdp.setViewport(1440, 900)
+      expect(await cdp.eval<boolean>(actionRailSpansWorkspace)).toBe(true)
+      expect(await cdp.eval<string>(filterPlacement)).toBe('right')
+      const dimmedHands = `Array.from(document.querySelectorAll('${controls} .rw-matrix-cell'))
+        .filter((cell) => Number(cell.style.opacity) === 0.22).length`
+      const unfiltered = await cdp.eval<number>(dimmedHands)
+      const suitButtons = `${handFilters} > div:last-child button`
+      await cdp.clickSelector(`${suitButtons}:nth-of-type(2)`)
+      expect(await cdp.eval<number>(dimmedHands)).toBeGreaterThan(unfiltered)
+      await cdp.clickSelector(`${suitButtons}:first-of-type`)
+      expect(await cdp.eval<number>(dimmedHands)).toBe(unfiltered)
+      await cdp.eval(`document.querySelector('[data-tst="study-poker-table"]').dataset.testIdentity = 'original'`)
+      await cdp.clickSelector(`${controls} [data-tst="tab_range"]`)
+      await cdp.clickSelector(`${inspector} [data-tst="tab_breakdown"]`)
+      expect(await cdp.eval(dataTabLayout)).toEqual({ title: '成牌/听牌', spaced: true, hasIntro: false })
+      const breakdownKinds = await cdp.eval<{ filter: boolean; made: string | null; draw: string | null }>(`(() => {
+        const typeColor = (kind) => {
+          const cell = document.querySelector('#study-data-breakdown .rw-breakdown-kind[data-kind="' + kind + '"]');
+          return cell ? getComputedStyle(cell).color : null;
+        };
+        return {
+          filter: Boolean(document.querySelector('[data-tst="study-breakdown-filters"]')),
+          made: typeColor('made'),
+          draw: typeColor('draw'),
+        };
+      })()`)
+      expect(breakdownKinds.filter).toBe(false)
+      expect(breakdownKinds.made).toBeTruthy()
+      expect(breakdownKinds.draw).toBeTruthy()
+      expect(breakdownKinds.made).not.toBe(breakdownKinds.draw)
+
+      await cdp.clickSelector(`${inspector} [data-tst="tab_reports"]`)
+      expect(await cdp.eval(dataTabLayout)).toEqual({ title: '翻牌聚合', spaced: true, hasIntro: false })
+      expect(await cdp.eval(`Boolean(document.querySelector('${controls} [data-tst="tab_range"][aria-selected="true"]'))`)).toBe(true)
+      await cdp.clickSelector(`${controls} [data-tst="tab_custom"]`)
+      expect(await cdp.eval(`({
+        railAndMatrix: Boolean(document.querySelector('[data-tst="study-action-panel"] .rw-action-rail') && document.querySelector('${controls} .rw-matrix-13x13')),
+        report: Boolean(document.querySelector('${inspector} ${reportPanel}')),
+        searchInReport: Boolean(document.querySelector('${reportFilters} input[aria-label="筛选翻牌面"]')),
+        filtersOnLeft: Boolean(document.querySelector('${controls} [data-tst="study-report-filters"]')),
+        tableIdentity: document.querySelector('[data-tst="study-poker-table"]')?.dataset.testIdentity,
+        dataTab: new URLSearchParams(location.search).get('data_tab'),
+      })`)).toEqual({ railAndMatrix: true, report: true, searchInReport: true, filtersOnLeft: false, tableIdentity: 'original', dataTab: 'reports' })
+      await assertNoOverflow(cdp, 'Study Custom + Reports @1440x900')
+      await cdp.setViewport(390, 844)
+      await assertNoOverflow(cdp, 'Study Custom + Reports @390x844')
+      expect(await cdp.eval<boolean>(actionRailSpansWorkspace)).toBe(true)
+      expect(await cdp.eval<string>(filterPlacement)).toBe('below')
+      await cdp.setViewport(768, 900)
+
+      await cdp.clickSelector(`${inspector} [data-tst="tab_overview"]`)
+      expect(await cdp.eval(dataTabLayout)).toMatchObject({ title: '总览', spaced: true })
+      expect(await cdp.eval(`Boolean(document.querySelector('[data-tst="study-report-filters"]'))`)).toBe(false)
+      expect(await cdp.eval(`({
+        custom: Boolean(document.querySelector('${controls} [data-tst="tab_custom"][aria-selected="true"]')),
+        filters: Boolean(document.querySelector('${controls} [data-tst="study-section-filters"]')),
+        data: document.querySelectorAll('${inspector} [data-tst="study-section-hands"], ${inspector} [data-tst="study-section-summary"], ${inspector} [data-tst="study-section-blockers"]').length,
+      })`)).toEqual({ custom: true, filters: true, data: 3 })
+      await cdp.clickSelector(`${controls} [data-tst="tab_strategy"]`)
       await cdp.clickSelector('[data-tst="gmf_selector_opener"]')
       expect(
         await cdp.eval<boolean>(
@@ -1461,6 +1556,34 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       ).toBe(true)
       await cdp.eval(`document.querySelector('[data-tst="floating_gmf_selector"]')?.close()`)
       await sweepVisibleButtons(cdp, { skipTsts: ['gmf_selector_opener', 'tab_custom'] })
+
+      // The legacy report route keeps filters and results in the same panel.
+      await cdp.setViewport(1440, 900)
+      await cdp.navigate(`${ctx.baseUrl}/study/reports?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
+      const reportInput = `${reportFilters} input[aria-label="筛选翻牌面"]`
+      const boardLinks = `${reportPanel} button[aria-label^="打开翻牌 "]`
+      const reportsDeadline = Date.now() + 3000
+      while (Date.now() < reportsDeadline && !await cdp.eval(`Boolean(document.querySelector('${boardLinks}'))`)) {
+        await sleep(30)
+      }
+      const reportLabels = await cdp.eval<string[]>(`Array.from(performance.getEntriesByType('resource')).filter(entry => entry.name.includes('aggregated-reports')).map(entry => entry.name)`)
+      expect({
+        rows: await cdp.eval(`document.querySelectorAll('${boardLinks}').length`),
+        requestedReports: reportLabels.length > 0,
+      }).toEqual({ rows: 3, requestedReports: true })
+      await cdp.eval(`(() => {
+        const search = document.querySelector('${reportInput}');
+        search.value = 'QhJd9s';
+        search.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`)
+      await cdp.clickSelector(`${reportFilters} button[aria-label="降序，切换为升序"]`)
+      await cdp.waitForIdle(400)
+      expect(await cdp.eval(`Array.from(document.querySelectorAll('${boardLinks}'), button => button.getAttribute('aria-label'))`))
+        .toEqual(['打开翻牌 QhJd9s'])
+      expect(await cdp.eval(`Boolean(document.querySelector('${reportPanel} th[aria-sort="ascending"]'))`)).toBe(true)
+      await cdp.clickSelector(boardLinks)
+      expect(await cdp.eval(`const q = new URLSearchParams(location.search); [q.get('board'), q.get('data_tab')]`))
+        .toEqual(['QhJd9s', 'reports'])
 
       // 3b. Individual standalone SVG files + no shared image sprite
       for (const svgPath of [
@@ -1498,16 +1621,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         'table-seat-SB',
         'table-seat-BB',
       ])
-      const foldPoint = await cdp.eval<{ x: number; y: number } | null>(`(() => {
-        const btns = Array.from(document.querySelectorAll('.rw-rail-node[data-active="true"] button[data-rail-btn="true"]'));
-        const b = btns.find((el) => (el.textContent || '').includes('Fold') || (el.textContent || '').includes('弃牌'));
-        if (!b) return null;
-        b.scrollIntoView({ block: 'center', inline: 'nearest' });
-        const r = b.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      })()`)
-      expect(foldPoint).not.toBeNull()
-      await cdp.clickPoint(foldPoint!.x, foldPoint!.y)
+      const activeFold = '.rw-rail-node[data-active="true"] button[data-action-code="F"]'
+      await cdp.clickSelector(activeFold)
       await sleep(140)
       const afterUtgFold = await cdp.eval<{ activePos: string; search: string }>(
         `({ search: window.location.search, activePos: document.querySelector('.rw-rail-node[data-active="true"] strong')?.textContent?.trim() ?? '' })`,
@@ -1531,16 +1646,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       })()`)
       expect(actionLabelsFit).toBe(true)
 
-      const raisePoint = await cdp.eval<{ x: number; y: number } | null>(`(() => {
-        const btns = Array.from(document.querySelectorAll('.rw-rail-node[data-active="true"] button[data-rail-btn="true"]'));
-        const b = btns.find((el) => /Raise|加注/i.test(el.textContent || ''));
-        if (!b) return null;
-        b.scrollIntoView({ block: 'center', inline: 'nearest' });
-        const r = b.getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      })()`)
-      expect(raisePoint).not.toBeNull()
-      await cdp.clickPoint(raisePoint!.x, raisePoint!.y)
+      await cdp.clickSelector('.rw-rail-node[data-active="true"] button[data-action-code^="R"]')
       await sleep(140)
       const afterHjRaise = await cdp.eval<{ search: string; activePos: string; tableActive: string; turnTick: number }>(
         `({

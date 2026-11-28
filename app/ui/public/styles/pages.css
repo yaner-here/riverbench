@@ -159,6 +159,10 @@
   min-height: calc(100vh - 56px);
 }
 
+.rw-study-action-panel {
+  grid-column: 1 / -1;
+}
+
 .rw-spot-bar {
   display: flex;
   flex-wrap: wrap;
@@ -176,7 +180,7 @@
   gap: 6px;
   padding: 8px 14px;
   height: 160px;
-  max-width: 100%;
+  width: 100%;
   background: var(--palette-background-default);
   border-bottom: 1px solid rgba(255, 255, 255, 0.06);
   overflow-x: auto;
@@ -277,6 +281,22 @@
 
 .rw-inspector-box {
   container-type: inline-size;
+}
+
+.rw-study-data-panel {
+  margin-block-start: 12px;
+}
+
+.rw-study-data-panel .rw-data-table th,
+.rw-study-data-panel .rw-data-table td {
+  padding: 6px 7px;
+}
+
+.rw-study-data-panel .rw-data-table thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--palette-paper-elevation1);
 }
 
 .rw-study-inspector {
