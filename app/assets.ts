@@ -6,21 +6,16 @@ const nodeEnv = process.env.NODE_ENV ?? 'development'
 const isDevelopment = nodeEnv === 'development'
 const isProduction = nodeEnv === 'production'
 
-const CFR_WORKER_FILE = path.join(rootDir, 'app', 'data', 'public', 'cfr-worker.ts')
+const CFR_WORKER_ENTRY = 'app/data/public/cfr-worker.ts'
 
-async function buildSelfContainedCfrWorker(): Promise<string | null> {
-  if (typeof Bun === 'undefined' || typeof Bun.build !== 'function') return null
-  try {
-    const out = await Bun.build({
-      entrypoints: [CFR_WORKER_FILE],
-      target: 'browser',
-      format: 'esm',
-    })
-    const artifact = out.outputs[0]
-    return artifact ? await artifact.text() : null
-  } catch {
-    return null
-  }
+async function buildSelfContainedCfrWorker(): Promise<string> {
+  const { outputs: [worker] } = await Bun.build({
+    entrypoints: [path.join(rootDir, CFR_WORKER_ENTRY)],
+    target: 'browser',
+    format: 'esm',
+  })
+  if (!worker) throw new Error('CFR Worker build emitted no JavaScript.')
+  return worker.text()
 }
 
 const bundledCfrWorkerSource = isProduction ? await buildSelfContainedCfrWorker() : null
@@ -58,7 +53,6 @@ export const assets = createAssetServer({
 })
 
 const SCRIPT_ENTRY = 'app/actions/public/entry.ts'
-const CFR_WORKER_ENTRY = 'app/data/public/cfr-worker.ts'
 const GTO_WASM_ENTRY = 'app/data/public/river-gto.wasm'
 const STYLESHEET = 'app/ui/public/styles/workbench.css'
 
