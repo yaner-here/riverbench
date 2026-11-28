@@ -25,7 +25,6 @@ function reply(body: unknown, status: number): Response {
 }
 
 async function trainDecisionProfile(rows: ProfileHand[], matched: number, signal: AbortSignal): Promise<Response> {
-  if (training) return reply({ error: '已有训练正在运行，请稍后重试。' }, 429)
   training = true
   let worker: Worker | undefined
   const deadline = AbortSignal.timeout(90_000)
@@ -89,6 +88,7 @@ export default createController(routes.decisionProfileApi, {
       } catch (error) {
         return reply({ error: error instanceof Error ? error.message : '画像参数无效。' }, 400)
       }
+      if (training) return reply({ error: '已有训练正在运行，请稍后重试。' }, 429)
       const { rows, matched } = context.get(StorageKey).analysis.listProfileHands(actor.user.id, scope, site, nickname, 5000)
       if (!matched) return reply({ error: '当前范围找不到该身份的手牌。' }, 404)
       return await trainDecisionProfile(rows, matched, context.request.signal)
