@@ -1,15 +1,14 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import {
-  formatBetValue,
-  formatEvValue,
-  type ActionsGroupingMode,
-  type AppearancePrefs,
-  type BetDisplayUnit,
-  type EvDisplayUnit,
-  type MttEvDisplayUnit,
-  type RangeChartStyle,
-} from '../../../ui/public/appearance-engine.ts'
+import type {
+  ActionsGroupingMode,
+  AppearancePrefs,
+  BetDisplayUnit,
+  EvDisplayUnit,
+  MttEvDisplayUnit,
+  RangeChartStyle,
+} from '../../../data/public/settings-defaults.ts'
+import { formatBetValue, formatEvValue } from '../../../ui/public/appearance-engine.ts'
 
 type AppearanceEvIcmProps = {
   appearance: AppearancePrefs

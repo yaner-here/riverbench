@@ -4,22 +4,25 @@
 import { clientEntry, on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
+import {
+  createDefaultAppearancePrefs,
+  createDefaultHotkeysPrefs,
+  type AppearancePrefs,
+  type AppearancePresetId,
+  type ColorSlotKey,
+  type HotkeysPrefs,
+} from '../../../data/public/settings-defaults.ts'
 import { routes } from '../../../routes.ts'
 import {
   APPEARANCE_CHANGE_EVENT,
   APPEARANCE_PRESETS,
   applyAppearancePrefs,
   applyPresetToPrefs,
-  createDefaultAppearancePrefs,
   hydrateAppearanceFromServer,
   loadAppearancePrefs,
-  type AppearancePrefs,
-  type AppearancePresetId,
-  type ColorSlotKey,
 } from '../../../ui/public/appearance-engine.ts'
 import {
   HOTKEYS_CHANGE_EVENT,
-  createDefaultHotkeysPrefs,
   formatKeyCombo,
   hydrateHotkeysFromServer,
   loadHotkeysPrefs,
@@ -28,7 +31,6 @@ import {
   setHotkeyCapturePaused,
   updateHotkeyBinding,
   type HotkeyCategory,
-  type HotkeysPrefs,
 } from '../../../ui/public/hotkeys-engine.ts'
 import {
   LANG_CHANGE_EVENT,
