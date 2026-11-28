@@ -42,6 +42,7 @@ export interface BrowserSolveRequest {
   displayPotBb?: number
   displayStackBb?: number
   facingBetBb?: number
+  canRaise?: boolean
   customActions?: BrowserAction[]
   locks?: Array<{ hand: string; probs: Record<string, number> }>
   runoutsSample?: number
@@ -738,6 +739,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   const minRaiseBb = facing * 2
   const maxBetTarget = potLimit ? Math.min(stack, pot) : stack
   const maxRaiseTarget = potLimit ? Math.min(stack, pot + 3 * facing) : stack
+  const callOrFoldOnly = facing > 0 && req.canRaise === false
   const useCompactExact = req.precisionMode === 'exact' &&
     (boardCards.length === 4 || boardCards.length === 5) && numOpponents <= 1
   const exactMinTarget = facing > 0 ? facing + Math.max(1, facing) : 1
@@ -747,7 +749,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
       ? [
           { code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 },
           { code: 'C', label: 'Call', sizeBb: null, kind: 'call', totalFreq: 0, combosCount: 0 },
-          ...(maxRaiseTarget > facing + 0.05
+          ...(!callOrFoldOnly && maxRaiseTarget > facing + 0.05
             ? rawRaiseSizes.map((s) => {
                 const rawBb = sizeUnit === 'bb' ? s : Number(((pot + facing * 2) * (s / 100)).toFixed(1))
                 const bb = Number(Math.min(maxRaiseTarget, Math.max(minRaiseBb, rawBb)).toFixed(1))
@@ -780,7 +782,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
           }),
         ]
 
-  const sourceActions = req.customActions?.length ? req.customActions.map((a) => ({ ...a })) : actions
+  const sourceActions = !callOrFoldOnly && req.customActions?.length ? req.customActions.map((a) => ({ ...a })) : actions
   const uniqueActions: BrowserAction[] = []
   const seenCodes = new Set<string>()
   const seenSizes = new Set<number>()

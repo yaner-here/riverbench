@@ -1247,6 +1247,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await checkCoverage(riverBoard, 'BB')
     await act('RAI')
     await checkCoverage(riverBoard, 'SB')
+    expect(await browser.eval(`Array.from(document.querySelectorAll('${activeNode} [data-action-code]'), button => button.dataset.actionCode)`)).toEqual(['F', 'C'])
     await act('C')
     expect(await browser.eval(`!!document.querySelector('[data-tst="matrix-closed-status"]')`)).toBe(true)
 

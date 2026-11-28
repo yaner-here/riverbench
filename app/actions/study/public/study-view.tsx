@@ -507,9 +507,10 @@ export const StudyPage = clientEntry(
         potType: meta?.potType ?? (req.locks.length > 0 ? 'Nodelocked CFR' : 'Custom Web Worker CFR'),
       }
       const progression = previousRequest ? undefined : simulateHandProgression({ ...spotMeta, board: req.board })
+      const postflop = progression && progression.street !== 'preflop' ? progression[progression.street] : undefined
       const actorSeat = progression?.actorPos
       const villainSeat = progression?.villainPos
-      const matchesNodeActor = progression?.preflop.readyForFlop && progression.street !== 'preflop' &&
+      const matchesNodeActor = progression?.preflop.readyForFlop && postflop &&
         actorSeat && villainSeat && req.actor === holdemActorRole(actorSeat, villainSeat)
       const numOpponents = meta?.numOpponents ?? (progression?.preflop.readyForFlop && progression.street !== 'preflop'
         ? Math.max(1, progression.currentActivePositions.length - 1)
@@ -544,6 +545,9 @@ export const StudyPage = clientEntry(
         displayPotBb: meta?.displayPotBb,
         displayStackBb: meta?.displayStackBb,
         facingBetBb: req.facingBetBb,
+        canRaise: matchesNodeActor && req.facingBetBb > 0 && req.facingBetBb === postflop.facingBetBb
+          ? postflop.canRaise
+          : undefined,
         oopRange: normalizeRangeTextForCfr(ranges.oopRange),
         ipRange: normalizeRangeTextForCfr(ranges.ipRange),
         betSizes: req.betSizes,
@@ -629,6 +633,8 @@ export const StudyPage = clientEntry(
 
       const multiwayPreflop = boardCards.length === 0 && handProg.preflop.activePositions.length >= 3
       const multiwayPostflop = boardCards.length >= 3 && handProg.isMultiwayPreflop
+      const callOrFoldOnly = handProg.preflop.readyForFlop && handProg.street !== 'preflop' &&
+        handProg.facingBetBb > 0 && !handProg[handProg.street].canRaise
       const streetStatus = getCurrentStreetStatus({
         board,
         preflopActions,
@@ -799,6 +805,7 @@ export const StudyPage = clientEntry(
 
         const librarySpot = data.found ? data.spot : null
         const precomputedUsable = librarySpot && customDraft.locks.length === 0 &&
+          (!callOrFoldOnly || librarySpot.actions.every((action) => action.kind === 'fold' || action.kind === 'call')) &&
           (!multiwayPostflop || (librarySpot.actorPos === handProg.actorPos && hasCompletePostflopMatrix(librarySpot, board))) &&
           (multiwayPreflop || librarySpot.solverSource === 'sampled_mccfr'
             ? matchesSampledPreflopSpot(librarySpot, query, handProg.preflop)

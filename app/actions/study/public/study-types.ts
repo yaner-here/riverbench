@@ -324,6 +324,7 @@ export interface PostflopStreetSimulation {
   closed: boolean
   reason: StreetCloseReason
   facingBetBb: number
+  canRaise: boolean
 }
 
 export interface HandProgressionState {
@@ -548,6 +549,7 @@ export function simulatePostflopStreet(
       closed: true,
       reason: 'fold',
       facingBetBb: 0,
+      canRaise: false,
     }
   }
 
@@ -667,6 +669,8 @@ export function simulatePostflopStreet(
   const actorCap = actorPos ? startStack(actorPos) : 0
   const facingBetBb =
     actorPos && !closed ? Math.max(0, Number((Math.min(actorCap, highestBet) - actorCommitted).toFixed(1))) : 0
+  const canRaise = facingBetBb > 0 && actorCap > highestBet + 1e-6 &&
+    activePositions.some((pos) => pos !== actorPos && startStack(pos) > highestBet + 1e-6)
   const remainingBySeat = Object.fromEntries(
     seats.map((p) => [p, Math.max(0, Number((startStack(p) - (committed[p] ?? 0)).toFixed(2)))]),
   )
@@ -690,6 +694,7 @@ export function simulatePostflopStreet(
     closed,
     reason,
     facingBetBb,
+    canRaise,
   }
 }
 

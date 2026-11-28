@@ -33,6 +33,29 @@ function makeSpot(overrides: Partial<SpotSolutionModel>): SpotSolutionModel {
 }
 
 describe('Study Action Rail & Street Closure Progression', () => {
+  test('river all-ins only allow a raise when the actor and another live player can add chips beyond the call', () => {
+    for (const { actions, stacks, actorPos, canRaise } of [
+      { actions: 'B50-RAI', stacks: { SB: 30, BB: 30 }, actorPos: 'SB', canRaise: false },
+      { actions: 'RAI', stacks: { SB: 20, BB: 80, UTG: 70 }, actorPos: 'BB', canRaise: true },
+      { actions: 'RAI-R40', stacks: { SB: 20, BB: 80, UTG: 70 }, actorPos: 'UTG', canRaise: true },
+      { actions: 'RAI-F', stacks: { SB: 20, BB: 80, UTG: 70 }, actorPos: 'UTG', canRaise: false },
+      { actions: 'RAI', stacks: { SB: 20, BB: 15, UTG: 70 }, actorPos: 'BB', canRaise: false },
+    ]) {
+      const river = simulatePostflopStreet(actions, Object.keys(stacks), 20, stacks)
+      expect(river.actorPos).toBe(actorPos)
+      const result = solveCustomSpotInBrowser({
+        board: 'Qs7d2cJh9s', pot: river.potBb - river.facingBetBb,
+        stack: river.remainingBySeat[actorPos]! + river.committed[actorPos]!, facingBetBb: river.facingBetBb,
+        numOpponents: river.activePositions.length - 1, canRaise: river.canRaise,
+        oopRange: 'AA,KK', ipRange: 'JJ,TT', iterations: 40,
+      })
+      const actionCodes = result.actions.map((action) => action.code)
+      expect(actionCodes.slice(0, 2)).toEqual(['F', 'C'])
+      expect(actionCodes.length > 2).toBe(canRaise)
+      expect(river.canRaise).toBe(canRaise)
+    }
+  })
+
   test('multiway preflop previews the replay without calling the heads-up solver', async () => {
     for (const [preflopActions, historySpot, actorPos] of [['C-C', 2, 'CO'], ['F-F-F-RAI', 4, 'SB']] as const) {
       const spot = await computePreflopFallbackSpot({
