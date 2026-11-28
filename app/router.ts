@@ -24,8 +24,10 @@ import type { AnalysisService } from './services/analysis.ts'
 import type { DecisionProfileService } from './services/decision-profile.ts'
 import { createAnalysisService } from './services/implementations/analysis.ts'
 import { createDecisionProfileService } from './services/implementations/decision-profile.ts'
+import { createPracticeService } from './services/implementations/practice.ts'
 import { createSolutionsService } from './services/implementations/solutions.ts'
 import { createSolverService } from './services/implementations/solver.ts'
+import type { PracticeService } from './services/practice.ts'
 import type { SolutionsService } from './services/solutions.ts'
 import type { SolverService } from './services/solver.ts'
 
@@ -49,6 +51,7 @@ export interface AppRouterOptions {
   services?: {
     analysis?: AnalysisService
     decisionProfile?: DecisionProfileService
+    practice?: PracticeService
     solutions?: SolutionsService
     solver?: SolverService
   }
@@ -118,7 +121,8 @@ export function createAppRouter(options: AppRouterOptions = {}) {
   instance.map(routes.user, userController)
   const solutions = options.services?.solutions ?? createSolutionsService(appStorage)
   const analysis = options.services?.analysis ?? createAnalysisService(appStorage)
-  instance.map(routes.workbenchApi, createWorkbenchApiController({ analysis, solutions }))
+  const practice = options.services?.practice ?? createPracticeService(appStorage)
+  instance.map(routes.workbenchApi, createWorkbenchApiController({ analysis, practice, solutions }))
   const decisionProfile = options.services?.decisionProfile ?? createDecisionProfileService(appStorage)
   instance.map(routes.decisionProfileApi, createDecisionProfileController(decisionProfile))
   const solver = options.services?.solver ?? createSolverService(store)
