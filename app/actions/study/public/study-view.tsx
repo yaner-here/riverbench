@@ -2430,7 +2430,7 @@ export const StudyPage = clientEntry(
           aria-label="策略研究"
           style={appearanceVars}
         >
-          <div class="rw-study-workspace items-start">
+          <div class="rw-study-workspace rw-study-workspace--with-rail">
             <div class="rw-study-action-panel rw-surface flex flex-col min-w-0" data-tst="study-action-panel">
               {/* Top Spot Header Bar */}
               <StudySpotBar
