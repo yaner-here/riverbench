@@ -585,80 +585,56 @@ export function overlayNativeGtoResults(options: {
     let nativeCfrNodes = 0
     let baselineFallbackNodes = 0
 
+    type CoverageNodeRow = {
+      spot_key: string
+      gametype: string
+      depth: string
+      preflop_actions: string
+      board: string
+      street: keyof typeof byStreetNative
+    }
+    const recordCoverage = (row: CoverageNodeRow, isNative: boolean) => {
+      totalNodes++
+      modeNodeCounts.set(row.gametype, (modeNodeCounts.get(row.gametype) ?? 0) + 1)
+      const rootKey = row.board
+        ? `${row.depth}|${row.preflop_actions}|${row.board.slice(0, 6)}`
+        : `${row.depth}|${row.preflop_actions}`
+      modeSpotRoots.get(row.gametype)?.add(rootKey)
+
+      const scEntry =
+        byScenario[row.gametype] ??
+        (byScenario[row.gametype] = { totalNodes: 0, nativeNodes: 0, baselineNodes: 0, nativeCoveragePct: 0 })
+      scEntry.totalNodes++
+      if (isNative) {
+        nativeCfrNodes++
+        scEntry.nativeNodes++
+        byStreetNative[row.street]++
+      } else {
+        baselineFallbackNodes++
+        scEntry.baselineNodes++
+      }
+    }
+
     if (options.assumeUnmatchedAreBaseline) {
       const lightRows = sqlite
         .prepare<
-          {
-            spot_key: string
-            gametype: string
-            depth: string
-            preflop_actions: string
-            board: string
-            street: 'preflop' | 'flop' | 'turn' | 'river'
-          },
+          CoverageNodeRow,
           []
         >('SELECT spot_key, gametype, depth, preflop_actions, board, street FROM gto_nodes')
         .all()
 
-      for (const row of lightRows) {
-        totalNodes++
-        modeNodeCounts.set(row.gametype, (modeNodeCounts.get(row.gametype) ?? 0) + 1)
-        const rootKey = row.board
-          ? `${row.depth}|${row.preflop_actions}|${row.board.slice(0, 6)}`
-          : `${row.depth}|${row.preflop_actions}`
-        modeSpotRoots.get(row.gametype)?.add(rootKey)
-
-        const isNative = overlaidNativeKeys.has(row.spot_key)
-        const scEntry =
-          byScenario[row.gametype] ??
-          (byScenario[row.gametype] = { totalNodes: 0, nativeNodes: 0, baselineNodes: 0, nativeCoveragePct: 0 })
-        scEntry.totalNodes++
-        if (isNative) {
-          nativeCfrNodes++
-          scEntry.nativeNodes++
-          byStreetNative[row.street]++
-        } else {
-          baselineFallbackNodes++
-          scEntry.baselineNodes++
-        }
-      }
+      for (const row of lightRows) recordCoverage(row, overlaidNativeKeys.has(row.spot_key))
     } else {
       const allNodeRows = sqlite
         .prepare<
-          {
-            spot_key: string
-            gametype: string
-            depth: string
-            preflop_actions: string
-            board: string
-            street: 'preflop' | 'flop' | 'turn' | 'river'
-            payload_zstd: Uint8Array
-          },
+          CoverageNodeRow & { payload_zstd: Uint8Array },
           []
         >('SELECT spot_key, gametype, depth, preflop_actions, board, street, payload_zstd FROM gto_nodes')
         .all()
 
       for (const row of allNodeRows) {
-        totalNodes++
-        modeNodeCounts.set(row.gametype, (modeNodeCounts.get(row.gametype) ?? 0) + 1)
-        const rootKey = row.board
-          ? `${row.depth}|${row.preflop_actions}|${row.board.slice(0, 6)}`
-          : `${row.depth}|${row.preflop_actions}`
-        modeSpotRoots.get(row.gametype)?.add(rootKey)
-
-        const src = overlaidNativeKeys.has(row.spot_key) ? 'native_cfr' : inspectExistingSource(row.payload_zstd)
-        const scEntry =
-          byScenario[row.gametype] ??
-          (byScenario[row.gametype] = { totalNodes: 0, nativeNodes: 0, baselineNodes: 0, nativeCoveragePct: 0 })
-        scEntry.totalNodes++
-        if (src === 'native_cfr') {
-          nativeCfrNodes++
-          scEntry.nativeNodes++
-          byStreetNative[row.street]++
-        } else {
-          baselineFallbackNodes++
-          scEntry.baselineNodes++
-        }
+        const isNative = overlaidNativeKeys.has(row.spot_key) || inspectExistingSource(row.payload_zstd) === 'native_cfr'
+        recordCoverage(row, isNative)
       }
     }
 
