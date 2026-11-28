@@ -117,7 +117,7 @@ The emitter joins the audited corrected flop families to their original exact bo
 Run the native NL50 pilot for the 100 bb BB decision after UTG raises to 2.5 bb, HJ and CO fold, and BTN and SB call. Build the [native executable](../../native/gto/README.md) first. Each invocation writes to a new output directory.
 
 ```sh
-bun scripts/gto/multiway-preflop.ts --solver /work/river-gto --output /work/bb-pilot --iterations 25000 --evaluations 65000 --max-work 3000000000
+bun scripts/gto/multiway-preflop.ts --solver /work/river-gto --output /work/bb-pilot --iterations 12000 --evaluations 65000 --threads 4 --max-work 3000000000
 ```
 
 The launcher replays the exact named action sequence and uses the NL50 profile rake of 5% capped at 2.5 bb, with no flop no drop. The four live seats make separate decisions. Folded seats still receive private cards for removal effects. The pilot allows 14 bb or all-in at the root, permits one half-pot bet on the flop, and checks through later streets. It preserves all 169 NLHE starting hand classes and buckets later streets. The last seed uses twice the base training budget. `--checkdown` produces a control with every postflop street checked through.

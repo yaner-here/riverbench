@@ -1029,7 +1029,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(`document.querySelector('[data-tst="matrix-closed-status"]').textContent`)).toContain('等待发出翻牌')
   }, 40_000)
 
-  test('Study keeps visible solve progress beside the tabs and restores idle progress', async () => {
+  test('Study keeps visible solve progress in the header and restores idle progress', async () => {
     const browser = cdp
     if (!browser) {
       console.warn('No headless Chrome/Edge executable found. Skipping Study progress check.')
@@ -1037,17 +1037,19 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
     await browser.setViewport(1440, 900)
     await browser.navigate(`${ctx.baseUrl}/study/study`)
-    const statusRow = `document.querySelector('[data-tst="study-tab-status"]')`
+    const statusRow = `document.querySelector('[data-tst="study-solve-header"]')`
     const value = `Number(${statusRow}.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'))`
     const label = `${statusRow}.querySelector('[data-tst="study-solve-progress-value"]').textContent`
     const stop = `${statusRow}.querySelector('[data-tst="study-stop-solve"]')`
     expect(await browser.eval(`(() => {
       const status = ${statusRow};
-      const tabs = status.parentElement.querySelector('[role="tablist"]').getBoundingClientRect();
+      const header = status.parentElement;
       const text = status.querySelector('[role="status"]').getBoundingClientRect();
       const progress = status.querySelector('[role="progressbar"]').getBoundingClientRect();
-      return text.left >= tabs.right && progress.left >= text.right && progress.height > 0
-        && Math.max(tabs.top, progress.top) < Math.min(tabs.bottom, progress.bottom);
+      const right = status.querySelector('[data-tst="study-solve-progress-value"]').getBoundingClientRect().right;
+      const contentRight = header.getBoundingClientRect().right - parseFloat(getComputedStyle(header).paddingRight);
+      return !header.querySelector('.rw-toggle-group') && progress.left >= text.right && progress.height > 0
+        && Math.abs(contentRight - right) <= 1;
     })()`)).toBe(true)
     expect(await browser.eval(value)).toBe(100)
     expect(await browser.eval(label)).toBe('100%')
@@ -1174,7 +1176,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.navigate(`${ctx.baseUrl}/study/study`)
     expect(await browser.eval(placement)).toBe('right')
     expect(await browser.eval(`document.querySelector('${display}').getAttribute('aria-label')`)).toBe('显示内容')
-    expect(await browser.eval(`[...document.querySelectorAll('${display} button')].map(button => button.textContent.trim())`)).toEqual(['策略', 'EV', 'EQ', 'EQR'])
+    expect(await browser.eval(`[...document.querySelectorAll('${display} button')].map(button => button.textContent.trim())`)).toEqual(['策略', '范围', 'EV', 'EQ', 'EQR'])
     const search = 'input[aria-label="搜索矩阵手牌"]'
     const searchPlacement = `(() => {
       const input = document.querySelector('[data-tst="study-section-filters"] > ${search}');
@@ -1193,7 +1195,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         && custom.getBoundingClientRect().top >= filters.getBoundingClientRect().bottom;
     })()`
     expect(await browser.eval(customPlacement)).toBe(true)
-    expect(await browser.eval(`document.querySelector('[data-tst="tab_custom"]')`)).toBeNull()
+    expect(await browser.eval(`document.querySelector('[aria-label="Study Views"]')`)).toBeNull()
 
     const setSearch = (query: string) => browser.eval(`(() => {
       const input = document.querySelector('${search}');
@@ -1209,14 +1211,23 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
     const cell = DEFAULT_OFFLINE_SPOT.matrix['33']!
     const value = `document.querySelector('.rw-matrix-cell[data-hand="33"] small').textContent`
-    const activeLabel = `document.querySelector('${display} button[aria-pressed="true"]').textContent`
-    expect(await browser.eval(activeLabel)).toBe('策略')
+    const activeLabels = `[...document.querySelectorAll('${display} button[aria-pressed="true"]')].map(button => button.textContent)`
+    const strategy_view = `new URLSearchParams(location.search).get('strategy_view')`
+    expect(await browser.eval(activeLabels)).toEqual(['策略'])
     expect(await browser.eval(value)).toBe(`+${cell.ev.toFixed(1)}`)
-    for (const [index, expected] of [cell.ev.toFixed(2), `${(cell.eq * 100).toFixed(0)}%`, `${(cell.eqr * 100).toFixed(0)}%`].entries()) {
-      await browser.clickSelector(`${display} button:nth-of-type(${index + 2})`)
+    const displays = [
+      ['ranges', '范围', `${(cell.reach * 100).toFixed(0)}%`],
+      ['ev', 'EV', cell.ev.toFixed(2)],
+      ['eq', 'EQ', `${(cell.eq * 100).toFixed(0)}%`],
+      ['eqr', 'EQR', `${(cell.eqr * 100).toFixed(0)}%`],
+    ]
+    for (const [id, label, expected] of displays) {
+      await browser.clickSelector(`${display} [data-tst="matrix-display-${id}"]`)
+      expect(await browser.eval(activeLabels)).toEqual([label])
       expect(await browser.eval(value)).toBe(expected)
+      expect(await browser.eval(strategy_view)).toBe(id === 'ranges' ? 'ranges' : 'strategy')
     }
-    await browser.clickSelector(`${display} button:first-of-type`)
+    await browser.clickSelector(`${display} [data-tst="matrix-display-strategy"]`)
     expect(await browser.eval(value)).toBe(`+${cell.ev.toFixed(1)}`)
     await browser.setViewport(390, 844)
     expect(await browser.eval(placement)).toBe('below')
@@ -1224,6 +1235,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(customPlacement)).toBe(true)
     await assertNoOverflow(browser, 'Study display controls @390x844')
     await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/study/ranges`)
+    expect(await browser.eval(activeLabels)).toEqual(['范围'])
+    expect(await browser.eval(value)).toBe(`${(cell.reach * 100).toFixed(0)}%`)
   }, 20_000)
 
   test('Study keeps unavailable hand filters visible and disabled across streets', async () => {
@@ -1380,10 +1394,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
     const exactTurnComplete = `${solveStatus}.includes('转河 DCFR')`
     await waitFor(exactTurnComplete)
-    await browser.clickSelector('[data-tst="tab_range"]')
+    await browser.clickSelector('[data-tst="matrix-display-ranges"]')
     expect(await browser.eval(`new URLSearchParams(location.search).get('strategy_view')`)).toBe('ranges')
     expect(await browser.eval(`new URLSearchParams(location.search).get('solution_type')`)).toBe('custom')
-    await browser.clickSelector('[data-tst="tab_strategy"]')
+    await browser.clickSelector('[data-tst="matrix-display-strategy"]')
     await browser.clickSelector('.rw-matrix-cell[data-hand="77"]')
     expect(await browser.eval(`document.querySelector('[data-tst="study-inline-nodelock"] input[type="range"]').matches(':enabled')`)).toBe(true)
     await browser.clickSelector('[data-tst="study-apply-nodelock"]')
@@ -1666,7 +1680,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await cdp.clickSelector(`${suitButtons}:first-of-type`)
       expect(await cdp.eval<number>(dimmedHands)).toBe(unfiltered)
       await cdp.eval(`document.querySelector('[data-tst="study-poker-table"]').dataset.testIdentity = 'original'`)
-      await cdp.clickSelector(`${controls} [data-tst="tab_range"]`)
+      await cdp.clickSelector(`${controls} [data-tst="matrix-display-ranges"]`)
       await cdp.clickSelector(`${inspector} [data-tst="tab_breakdown"]`)
       expect(await cdp.eval(dataTabLayout)).toEqual({ title: '成牌/听牌', spaced: true, hasIntro: false })
       const breakdownKinds = await cdp.eval<{ filter: boolean; made: string | null; draw: string | null }>(`(() => {
@@ -1687,7 +1701,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
       await cdp.clickSelector(`${inspector} [data-tst="tab_reports"]`)
       expect(await cdp.eval(dataTabLayout)).toEqual({ title: '翻牌聚合', spaced: true, hasIntro: false })
-      expect(await cdp.eval(`Boolean(document.querySelector('${controls} [data-tst="tab_range"][aria-selected="true"]'))`)).toBe(true)
+      expect(await cdp.eval(`Boolean(document.querySelector('${controls} [data-tst="matrix-display-ranges"][aria-pressed="true"]'))`)).toBe(true)
       await cdp.clickSelector(`${controls} [data-tst="cfr_solve_btn"]`)
       expect(await cdp.eval(`({
         railAndMatrix: Boolean(document.querySelector('[data-tst="study-action-panel"] .rw-action-rail') && document.querySelector('${controls} .rw-matrix-13x13')),
@@ -1709,12 +1723,12 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await cdp.eval(`Boolean(document.querySelector('[data-tst="study-report-filters"]'))`)).toBe(false)
       expect(await cdp.eval(`({
         custom: new URLSearchParams(location.search).get('solution_type') === 'custom',
-        rangeSelected: Boolean(document.querySelector('${controls} [data-tst="tab_range"][aria-selected="true"]')),
+        rangeSelected: Boolean(document.querySelector('${controls} [data-tst="matrix-display-ranges"][aria-pressed="true"]')),
         filters: Boolean(document.querySelector('${controls} [data-tst="study-section-filters"]')),
         data: document.querySelectorAll('${inspector} [data-tst="study-section-hands"], ${inspector} [data-tst="study-section-summary"], ${inspector} [data-tst="study-section-blockers"]').length,
       })`)).toEqual({ custom: true, rangeSelected: true, filters: true, data: 3 })
       await cdp.clickSelector(`${controls} [data-tst="study-return-to-library"]`)
-      await cdp.clickSelector(`${controls} [data-tst="tab_strategy"]`)
+      await cdp.clickSelector(`${controls} [data-tst="matrix-display-strategy"]`)
       await cdp.clickSelector('[data-tst="gmf_selector_opener"]')
       expect(
         await cdp.eval<boolean>(
