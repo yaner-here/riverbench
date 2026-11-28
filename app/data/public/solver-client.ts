@@ -47,12 +47,15 @@ function resolveWorkerHref(): string {
   return base
 }
 
+function takePending(id: string) {
+  const entry = pending.get(id)
+  pending.delete(id)
+  entry?.cleanup?.()
+  return entry
+}
+
 function failAllPending(reason: string) {
-  for (const [id, entry] of pending.entries()) {
-    pending.delete(id)
-    entry.cleanup?.()
-    entry.reject(new Error(reason))
-  }
+  for (const id of pending.keys()) takePending(id)?.reject(new Error(reason))
 }
 
 function getWorker(): Worker | null {
@@ -65,14 +68,12 @@ function getWorker(): Worker | null {
         | { id: string; type: 'progress'; progress: number }
         | { id: string; type: 'done'; ok: true; result: unknown }
         | { id: string; type: 'done'; ok: false; aborted?: boolean; error: string }
-      const entry = pending.get(msg.id)
-      if (!entry) return
       if (msg.type === 'progress') {
-        entry.onProgress?.(msg.progress)
+        pending.get(msg.id)?.onProgress?.(msg.progress)
         return
       }
-      pending.delete(msg.id)
-      entry.cleanup?.()
+      const entry = takePending(msg.id)
+      if (!entry) return
       if (msg.ok) entry.resolve(msg.result)
       else if (msg.aborted) entry.reject(createAbortError())
       else entry.reject(new Error(msg.error))
@@ -110,15 +111,14 @@ export async function runBrowserCfrSolve(
   try {
     return await new Promise<BrowserSolveResult>((resolve, reject) => {
       const onAbort = () => {
-        const entry = pending.get(id)
+        const entry = takePending(id)
         if (!entry) return
-        pending.delete(id)
         try {
           worker.postMessage({ id, kind: 'cancel' })
         } catch {
           // ignore worker disconnect during abort
         }
-        reject(createAbortError())
+        entry.reject(createAbortError())
       }
       const cleanup = () => {
         signal?.removeEventListener('abort', onAbort)
@@ -130,6 +130,7 @@ export async function runBrowserCfrSolve(
       worker.postMessage({ id, kind: 'solve', payload: req, wasmHref })
     })
   } catch (err) {
+    takePending(id)
     if (isCfrAbortError(err) || signal?.aborted) {
       throw isCfrAbortError(err) ? err : createAbortError()
     }
@@ -154,6 +155,7 @@ export async function runRangeBuilderGrade(
       worker.postMessage({ id, kind: 'grade-range', payload: { userProbs, gtoMatrix, difficulty } })
     })
   } catch {
+    takePending(id)
     return gradeRangeBuilderGrid(userProbs, gtoMatrix, difficulty)
   }
 }
