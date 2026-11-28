@@ -9,6 +9,8 @@ export interface ProfileActionLineGroup {
   hands: number
   ended: number
   otherHands: number
+  endedExampleIds: string[]
+  otherExampleIds: string[]
   branches: ProfileActionLine[]
 }
 
@@ -16,7 +18,7 @@ export interface ProfileActionLine {
   street: ProfileStreet
   actions: ProfileAction[]
   hands: number
-  exampleId: string
+  exampleIds: string[]
   next: ProfileActionLineGroup
 }
 

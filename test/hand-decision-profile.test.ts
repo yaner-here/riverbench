@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 
+import { buildActionSankey, sharesActionPath } from '../app/actions/analyze/public/decision-profile-sankey.ts'
 import type { DecisionProfile } from '../app/data/public/decision-profile-types.ts'
 import { buildActionLines } from '../app/data/decision-profile-lines.ts'
 import { extractDecisionSamples } from '../app/data/decision-profile-samples.ts'
@@ -38,12 +39,23 @@ test('keeps repeated actions in order and reconciles the counts at each path bra
   const root = buildActionLines(hands)
   expect(root.hands).toBe(10)
   const [raise] = root.branches
-  expect(raise).toMatchObject({ actions: ['raise'], hands: 9, exampleId: 'continue' })
-  expect(raise.next).toMatchObject({ hands: 9, ended: 1, otherHands: 1 })
+  expect(raise).toMatchObject({ actions: ['raise'], hands: 9, exampleIds: ['continue', 'flop-6', 'flop-5'] })
+  expect(raise.next).toMatchObject({ hands: 9, ended: 1, otherHands: 1, endedExampleIds: ['end'], otherExampleIds: ['flop-6'] })
   expect(raise.next.branches).toHaveLength(6)
   const [checkCall] = raise.next.branches
-  expect(checkCall).toMatchObject({ actions: ['check', 'call'], hands: 2, exampleId: 'continue' })
+  expect(checkCall).toMatchObject({ actions: ['check', 'call'], hands: 2, exampleIds: ['continue', 'flop-3'] })
   expect(checkCall.next).toMatchObject({ hands: 2, ended: 1, branches: [{ street: 'turn', hands: 1 }] })
+
+  const sankey = buildActionSankey(root)
+  const opening = sankey.links.find(({ source, target }) => source.kind === 'root' && target.branch === raise)!
+  const continuation = sankey.links.find(({ target }) => target.branch === checkCall)!
+  const ending = sankey.links.find(({ source, target }) => source === opening.target && target.kind === 'ended')!
+  expect(opening.target.thickness / continuation.target.thickness).toBeCloseTo(9 / 2)
+  expect(ending.target.exampleIds).toEqual(['end'])
+  expect(sharesActionPath(continuation.target.id, opening.target.id)).toBe(true)
+  expect(sharesActionPath(continuation.target.id, ending.target.id)).toBe(false)
+  expect(sankey.links.filter(({ source }) => source === opening.target)
+    .reduce((sum, { target }) => sum + target.thickness, 0)).toBeCloseTo(opening.target.thickness)
 })
 
 test('rejects concurrent decision profile training before listing hands', async () => {
@@ -167,7 +179,7 @@ test('fits a chronological decision model through actual hand imports and finds 
     expect(report.decisions).toBe(192)
     expect(report.actionLines).toMatchObject({ hands: 48, ended: 0, otherHands: 0 })
     const [opening] = report.actionLines.branches
-    expect(opening).toMatchObject({ street: 'preflop', actions: ['raise'], hands: 48, exampleId: hands[47].id })
+    expect(opening).toMatchObject({ street: 'preflop', actions: ['raise'], hands: 48, exampleIds: hands.slice(45, 48).reverse().map((hand: { id: string }) => hand.id) })
     expect(opening.next.branches.map(({ street, actions, hands }) => ({ street, actions, hands }))).toEqual([
       { street: 'flop', actions: ['bet'], hands: 24 },
       { street: 'flop', actions: ['check'], hands: 24 },
