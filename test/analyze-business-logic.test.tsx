@@ -513,6 +513,26 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
     })
   })
 
+  test('grading rejects a damaged replay without overwriting it', async () => {
+    await withIsolatedApp(async ({ storage }) => {
+      const { id: userId } = storage.users.findByEmail('player@example.com')!
+      const draft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
+      const replayJson = '{broken'
+      const imported = storage.analysis.importHands(userId, 'PokerStars', 'damaged.txt', [{
+        ...draft, allInEvBb: 0, replayJson,
+      }])
+      if (imported.status !== 'imported') throw new Error('Damaged replay fixture import failed')
+      const hand = imported.hands[0]!
+
+      expect(() => storage.analysis.updateHandGrade(userId, hand.id, {
+        gtoScore: 100, evLossBb: 0, evLossPct: 0, freqDiffPct: 0, gtoResult: 'best', status: 'solved', grading: {},
+      })).toThrow(SyntaxError)
+      expect(storage.analysis.getHand(userId, hand.id)).toMatchObject({
+        replayJson, gtoScore: hand.gtoScore, status: hand.status,
+      })
+    })
+  })
+
   test('rolls back a failed quota write and allows a clean upload retry', async () => {
     await withIsolatedApp(async ({ app, storage, wbPath }) => {
       const sqlite = new Database(wbPath)

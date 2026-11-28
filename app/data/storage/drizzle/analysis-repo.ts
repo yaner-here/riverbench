@@ -1223,15 +1223,9 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       const handScope = and(eq(h.id, handId), eq(h.userId, userId))
       const current = tx.select({ replayJson: h.replayJson, batchId: h.batchId }).from(h).where(handScope).get()
       if (!current) return null
-      let nextReplayJson = current.replayJson
-      if (patch.grading) {
-        try {
-          const parsed = JSON.parse(current.replayJson)
-          nextReplayJson = JSON.stringify({ ...parsed, grading: patch.grading })
-        } catch {
-          nextReplayJson = JSON.stringify({ grading: patch.grading })
-        }
-      }
+      const nextReplayJson = patch.grading
+        ? JSON.stringify({ ...JSON.parse(current.replayJson), grading: patch.grading })
+        : current.replayJson
       const updated = tx.update(h).set({
         gtoScore: patch.gtoScore, evLossBb: patch.evLossBb, evLossPct: patch.evLossPct,
         freqDiffPct: patch.freqDiffPct, gtoResult: patch.gtoResult, status: patch.status, replayJson: nextReplayJson,
