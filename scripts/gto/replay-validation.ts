@@ -266,14 +266,6 @@ export function isFlopRoot(spot: Pick<Spot, 'spotKey'>) {
   return key.cards.length === 3 && key.historySpot === 0 && !key.flopActions && !key.turnActions && !key.riverActions
 }
 
-export function isTurnSpot(spot: Pick<Spot, 'spotKey'>) {
-  return parseSpotKey(spot.spotKey).cards.length === 4
-}
-
-export function isRiverSpot(spot: Pick<Spot, 'spotKey'>) {
-  return parseSpotKey(spot.spotKey).cards.length === 5
-}
-
 const equivalent = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 const cardCode = (card: string) => 4 * ranks.indexOf(card[0]!) + suits.indexOf(card[1]!)
 
