@@ -579,6 +579,25 @@
 }
 
 /* Action-line Sankey */
+.action-sankey-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--profile-muted);
+}
+
+.action-sankey-filter select {
+  min-block-size: 2.2rem;
+  max-inline-size: 100%;
+  padding-inline: 0.4rem;
+  font-size: 1rem;
+  border: 1px solid var(--profile-border);
+  border-radius: 0.4rem;
+  background: var(--profile-surface);
+  color: var(--palette-text-primary);
+}
+
 .action-sankey,
 .action-sankey-description {
   min-inline-size: 0;
@@ -625,6 +644,8 @@
 .action-sankey-frame [data-color='check'] { --sankey-flow: #73a5e0; }
 .action-sankey-frame [data-color='call'] { --sankey-flow: #55c2b0; }
 .action-sankey-frame [data-color='bet'] { --sankey-flow: #e5af65; }
+.action-sankey-frame [data-color='bluff'] { --sankey-flow: #df809e; }
+.action-sankey-frame [data-color='straddle'] { --sankey-flow: #77b9a2; }
 .action-sankey-frame [data-color='raise'] { --sankey-flow: #aa8be2; }
 
 .action-sankey-hit {

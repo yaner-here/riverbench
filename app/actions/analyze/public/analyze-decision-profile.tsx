@@ -206,7 +206,7 @@ function renderProfileReport(report: DecisionProfile, onReplay: Props['onReplay'
         )}
       </section>
 
-      {report.actionLines?.branches.length ? <ActionLineExplorer root={report.actionLines} onReplay={onReplay} /> : null}
+      {report.actionLines?.branches.length ? <ActionLineExplorer root={report.actionLines} filters={report.actionLineFilters} onReplay={onReplay} /> : null}
 
       {distributions.length ? (
         <>

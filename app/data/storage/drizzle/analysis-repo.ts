@@ -448,6 +448,7 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       holeCards: h.holeCards,
       board: h.board,
       replayJson: h.replayJson,
+      rawText: sql<string>`CASE WHEN instr(lower(${h.rawText}), 'straddle') > 0 THEN ${h.rawText} ELSE '' END`,
     }).from(h).where(where).orderBy(desc(h.playedAt), desc(h.id)).limit(limit).all()
     return { rows, matched }
   }

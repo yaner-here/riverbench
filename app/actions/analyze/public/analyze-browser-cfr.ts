@@ -107,7 +107,7 @@ function computePriorCommittedBb(
       const deadPart = Math.max(0, amt - livePart)
       totalByPlayer.set(s.player, (totalByPlayer.get(s.player) ?? 0) + deadPart)
       streetByPlayer.set(s.player, (streetByPlayer.get(s.player) ?? 0) + livePart)
-    } else if (s.type === 'small-blind' || s.type === 'big-blind' || s.type === 'post') {
+    } else if (s.type === 'small-blind' || s.type === 'big-blind' || s.type === 'post' || s.type === 'straddle') {
       const amt = Math.max(0, Number(s.amount ?? 0)) / bb
       streetByPlayer.set(s.player, (streetByPlayer.get(s.player) ?? 0) + amt)
     } else if (s.type === 'call' || s.type === 'bet' || s.type === 'raise') {

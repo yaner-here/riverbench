@@ -36,6 +36,7 @@ export interface StoredReplayStep {
   amount?: number | null
   to?: number | null
   allIn?: boolean
+  shownCards?: string[]
 }
 
 export interface HandHistoryRecord {

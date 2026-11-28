@@ -1,18 +1,19 @@
 import { on, ref, type Handle } from 'remix/component'
 
-import type { ProfileActionLine, ProfileActionLineGroup } from '../../../data/public/decision-profile-types.ts'
+import { PROFILE_LINE_FILTERS, type DecisionProfile, type ProfileActionLine, type ProfileActionLineGroup, type ProfileLineFilter } from '../../../data/public/decision-profile-types.ts'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
-import { PROFILE_ACTION_LABELS, PROFILE_STREET_LABELS } from './decision-profile-labels.ts'
+import { actionLineColor, actionLineLabel, PROFILE_LINE_FILTER_LABELS, PROFILE_STREET_LABELS } from './decision-profile-labels.ts'
 import { buildActionSankey, sharesActionPath, type SankeyNode } from './decision-profile-sankey.ts'
 
 interface Props {
   root: ProfileActionLineGroup
+  filters?: DecisionProfile['actionLineFilters']
   onReplay: (id: string) => Promise<void>
 }
 
 const number = new Intl.NumberFormat('zh-CN')
 const percent = (rate: number) => rate > 0 && rate < 0.0005 ? '<0.1%' : (rate * 100).toFixed(1) + '%'
-const actionsLabel = (branch: ProfileActionLine) => branch.actions.map((action) => PROFILE_ACTION_LABELS[action]).join(' → ')
+const actionsLabel = (branch: ProfileActionLine) => branch.actions.map(actionLineLabel).join(' → ')
 const branchLabel = (branch: ProfileActionLine) => PROFILE_STREET_LABELS[branch.street] + ' ' + actionsLabel(branch)
 
 function nodeLabel(node: SankeyNode) {
@@ -23,7 +24,8 @@ function nodeLabel(node: SankeyNode) {
 }
 
 function nodeColor(node: SankeyNode) {
-  return node.branch?.actions.at(-1) ?? node.kind
+  const action = node.branch?.actions.at(-1)
+  return action ? actionLineColor(action) : node.kind
 }
 
 function pathLabel(prefix: ProfileActionLine[], node: SankeyNode) {
@@ -35,6 +37,7 @@ function pathLabel(prefix: ProfileActionLine[], node: SankeyNode) {
 export function ActionLineExplorer(handle: Handle<Props>) {
   let selectedId: string | null = null
   let scope: ProfileActionLine[] = []
+  let selectedFilter: ProfileLineFilter | '' = ''
   let viewport: HTMLDivElement | undefined
   let previousGroup: ProfileActionLineGroup | undefined
   let layout: ReturnType<typeof buildActionSankey> | undefined
@@ -44,18 +47,23 @@ export function ActionLineExplorer(handle: Handle<Props>) {
     void handle.update()
   }
 
-  async function changeScope(next: ProfileActionLine[]) {
+  async function changeScope(next: ProfileActionLine[], moveFocus = true) {
     scope = next
     selectedId = null
     const signal = await handle.update()
     if (signal.aborted) return
     viewport?.scrollTo({ left: 0 })
-    viewport?.focus({ preventScroll: true })
+    if (moveFocus) viewport?.focus({ preventScroll: true })
   }
 
   return () => {
-    const { root, onReplay } = handle.props
-    const group = scope.at(-1)?.next ?? root
+    const { root, filters, onReplay } = handle.props
+    const filteredRoot = selectedFilter ? filters?.[selectedFilter] ?? root : root
+    const group = scope.at(-1)?.next ?? filteredRoot
+    const availableFilters = PROFILE_LINE_FILTERS.flatMap((filter) => {
+      const view = filters?.[filter]
+      return view ? [{ filter, hands: view.hands }] : []
+    })
     if (!layout || group !== previousGroup) {
       layout = buildActionSankey(group)
       previousGroup = group
@@ -78,6 +86,21 @@ export function ActionLineExplorer(handle: Handle<Props>) {
             <p>连线越宽，经过的手牌越多。选一条连线或节点，高亮它的前序与后续路径。</p>
           </div>
           <div class="decision-profile-inline">
+            {availableFilters.length ? (
+              <label class="action-sankey-filter" for="profile-action-filter">
+                行动筛选
+                <select id="profile-action-filter" value={selectedFilter} mix={on('change', (event) => {
+                  const value = event.currentTarget.value
+                  selectedFilter = availableFilters.find(({ filter }) => filter === value)?.filter ?? ''
+                  void changeScope([], false)
+                })}>
+                  <option value="">全部行动</option>
+                  {availableFilters.map(({ filter, hands }) => (
+                    <option key={filter} value={filter}>{PROFILE_LINE_FILTER_LABELS[filter]} · {number.format(hands)} 手</option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
             {scope.length ? <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', () => changeScope([]))}>返回全图</button> : null}
             <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" disabled={!selected} mix={on('click', () => select(null))}>清除高亮</button>
           </div>
@@ -157,7 +180,7 @@ export function ActionLineExplorer(handle: Handle<Props>) {
               }))}
             </div>
           </div>
-          <figcaption><span class="action-sankey-scroll-note">可横向滑动查看后续行动。 </span>选中的连线若有多个后续分支，会一起高亮。可聚焦主分支，查看总图中汇总的后续。</figcaption>
+          <figcaption><span class="action-sankey-scroll-note">可横向滑动查看后续行动。 </span>选中的连线若有多个后续分支，会一起高亮。可聚焦主分支，查看总图中汇总的后续。{filters?.bluff ? ' 疑似 Bluff 按河牌高牌且投入至少 ⅓ 池的下注或加注标记。' : null}</figcaption>
         </figure>
       </section>
     )

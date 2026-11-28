@@ -5,6 +5,16 @@ export const PROFILE_SIZES = ['< ⅓ 池', '⅓–¾ 池', '¾ 池–1 池', '�
 export type ProfileAction = typeof PROFILE_ACTIONS[number]
 export type ProfileStreet = typeof PROFILE_STREETS[number]
 
+export type ProfileLineMove = ProfileAction
+  | 'open-raise' | 'iso-raise' | '3-bet' | '4-bet' | '5-bet-plus' | 'squeeze'
+  | 'limp' | 'overlimp' | 'call-open' | 'call-reraise'
+  | 'straddle' | 'straddled-pot' | 'donk' | 'c-bet' | 'check-raise' | 'bet-after-check'
+
+export type ProfileLineAction = ProfileLineMove | `${ProfileLineMove}:bluff`
+
+export const PROFILE_LINE_FILTERS = ['3-bet', '4-bet-plus', 'limp', 'straddle', 'donk', 'c-bet', 'check-raise', 'bluff'] as const
+export type ProfileLineFilter = typeof PROFILE_LINE_FILTERS[number]
+
 export interface ProfileActionLineGroup {
   hands: number
   ended: number
@@ -16,7 +26,7 @@ export interface ProfileActionLineGroup {
 
 export interface ProfileActionLine {
   street: ProfileStreet
-  actions: ProfileAction[]
+  actions: ProfileLineAction[]
   hands: number
   exampleIds: string[]
   next: ProfileActionLineGroup
@@ -83,6 +93,7 @@ export interface DecisionProfile {
   hands: number
   decisions: number
   actionLines: ProfileActionLineGroup
+  actionLineFilters: Partial<Record<ProfileLineFilter, ProfileActionLineGroup>>
   distributions: ProfileDistribution[]
   tells: ProfileTell[]
   fit: {

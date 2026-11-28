@@ -8,7 +8,7 @@ type ReplayAction = {
 
 const bettingStreets = ['preflop', 'flop', 'turn', 'river']
 const commitments = new Set(['call', 'bet', 'raise'])
-const participantActions = new Set([...commitments, 'check', 'fold', 'ante', 'small-blind', 'big-blind', 'dead-blind'])
+const participantActions = new Set([...commitments, 'check', 'fold', 'ante', 'small-blind', 'big-blind', 'dead-blind', 'straddle'])
 
 /** Undefined means the observed result needs no adjustment. Null means equity is unavailable. */
 export function resolveAllInEvSpot(

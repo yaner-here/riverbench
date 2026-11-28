@@ -1,4 +1,5 @@
 import type { HandGradingProvenance, HandHistoryRecord } from '../../../data/public/hand-history-types.ts'
+import { restoreStraddles } from '../../../data/public/straddles.ts'
 import { HAND_EXPORT_CHUNK_SIZE } from '../../../routes.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 
@@ -370,7 +371,7 @@ export function parseHandReplay(hand: HandHistoryRecord): ParsedReplay {
     }
     const hole = Array.isArray(raw.hole) && raw.hole.length ? raw.hole : fallbackHole
     const board = Array.isArray(raw.board) && raw.board.length ? raw.board : fallbackBoard
-    const rawSteps = Array.isArray(raw.steps) ? raw.steps : []
+    const rawSteps = restoreStraddles(Array.isArray(raw.steps) ? raw.steps : [], hand.rawText)
     const bbMatch = hand.stakes.match(/\/([\d.]+)/)
     const bb = bbMatch && Number(bbMatch[1]) > 0 ? Number(bbMatch[1]) : 1
     let runningPot = 0
@@ -397,7 +398,7 @@ export function parseHandReplay(hand: HandHistoryRecord): ParsedReplay {
         const amt = Math.max(0, Number(s.amount ?? 0)) / bb
         runningPot += amt
         streetContrib.set(s.player, (streetContrib.get(s.player) ?? 0) + Math.min(amt, 1))
-      } else if (s.type === 'small-blind' || s.type === 'big-blind' || s.type === 'post') {
+      } else if (s.type === 'small-blind' || s.type === 'big-blind' || s.type === 'post' || s.type === 'straddle') {
         const amt = Math.max(0, Number(s.amount ?? 0)) / bb
         streetContrib.set(s.player, (streetContrib.get(s.player) ?? 0) + amt)
         runningPot += amt
