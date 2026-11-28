@@ -838,19 +838,26 @@ export function PracticeTrainerView(handle: Handle<{
     beginTableDecision(tbl)
   }
 
-  const submitTableAction = async (tIdx: number, actionCode: string) => {
-    if (settings.inputMode !== 'actions') return
+  const beginActionSubmission = (tIdx: number, mode: TrainerSettings['inputMode']) => {
+    if (settings.inputMode !== mode) return
     const tbl = tables[tIdx]
     if (savingSession || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
     if (handLimitReached() && !playedHandIds.has(tbl.handId)) return
     clearTableTimers(tIdx)
     const dealSeq = tableDealSeq.get(tIdx) ?? 0
+    return { tbl, spot: tbl.spot, dealSeq }
+  }
 
-    const chosenAct = tbl.spot.actions.find((a) => a.code === actionCode) ?? tbl.spot.actions[0]
+  const submitTableAction = async (tIdx: number, actionCode: string) => {
+    const submission = beginActionSubmission(tIdx, 'actions')
+    if (!submission) return
+    const { tbl, spot, dealSeq } = submission
+
+    const chosenAct = spot.actions.find((a) => a.code === actionCode) ?? spot.actions[0]
     if (!chosenAct) return
 
     const res = gradeTrainerDecision({
-      spot: tbl.spot,
+      spot,
       heroHole: tbl.heroHole,
       chosenCode: chosenAct.code,
       rngMode: settings.rngMode,
@@ -905,14 +912,11 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const submitFrequencyAction = async (tIdx: number) => {
-    if (settings.inputMode !== 'frequency') return
-    const tbl = tables[tIdx]
-    if (savingSession || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
-    if (handLimitReached() && !playedHandIds.has(tbl.handId)) return
-    clearTableTimers(tIdx)
-    const dealSeq = tableDealSeq.get(tIdx) ?? 0
+    const submission = beginActionSubmission(tIdx, 'frequency')
+    if (!submission) return
+    const { tbl, spot, dealSeq } = submission
     const res = gradeFrequencyInput({
-      spot: tbl.spot,
+      spot,
       heroHole: tbl.heroHole,
       userFreqs: tbl.freqInputs,
     })

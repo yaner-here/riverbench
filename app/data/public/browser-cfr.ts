@@ -1776,6 +1776,16 @@ function assembleBrowserSolveResult(
   }
 }
 
+function createCompactSolveSession(ctx: PreparedWasmContext, wasm: GtoWasmExports) {
+  const built = buildCompactModelFromContext(ctx)
+  const flags =
+    COMPACT_FLAG_SINGLE_PRECISION |
+    COMPACT_FLAG_COMPRESS_RUNOUTS |
+    COMPACT_FLAG_INITIAL_STREET_ONLY
+  const sess = createCompactWasmSession(built.modelText, flags, wasm)
+  return { built, sess }
+}
+
 /**
  * Synchronous extensive-form CFR+/DCFR solver powered by `native/gto` WebAssembly SIMD.
  */
@@ -1786,12 +1796,7 @@ export function solveCustomSpotInBrowser(
   const wasm = getGtoWasmSync()
   const ctx = prepareWasmSolveContext(req)
   if (ctx.useCompactExact) {
-    const built = buildCompactModelFromContext(ctx)
-    const flags =
-      COMPACT_FLAG_SINGLE_PRECISION |
-      COMPACT_FLAG_COMPRESS_RUNOUTS |
-      COMPACT_FLAG_INITIAL_STREET_ONLY
-    const sess = createCompactWasmSession(built.modelText, flags, wasm)
+    const { built, sess } = createCompactSolveSession(ctx, wasm)
     try {
       const total = ctx.iterations
       let done = 0
@@ -1842,12 +1847,7 @@ export async function solveCustomSpotAsync(
   }
 
   if (ctx.useCompactExact) {
-    const built = buildCompactModelFromContext(ctx)
-    const flags =
-      COMPACT_FLAG_SINGLE_PRECISION |
-      COMPACT_FLAG_COMPRESS_RUNOUTS |
-      COMPACT_FLAG_INITIAL_STREET_ONLY
-    const sess = createCompactWasmSession(built.modelText, flags, wasm)
+    const { built, sess } = createCompactSolveSession(ctx, wasm)
     try {
       const total = ctx.iterations
       emitProgress(10)

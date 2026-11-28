@@ -1,3 +1,4 @@
+import type { GtoSpotQuery } from '../../../data/public/gto-library-types.ts'
 import { analyzePreflopActions, inferPlayersCountFromGametype, parseBoardCards, simulateHandProgression } from '../../../data/public/hand-progression.ts'
 import { routes } from '../../../routes.ts'
 
@@ -163,6 +164,16 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
   }
 }
 
+function setStudySpotFields(q: URLSearchParams, params: GtoSpotQuery) {
+  q.set('gametype', params.gametype)
+  q.set('depth', params.depth)
+  if (params.board) q.set('board', params.board)
+  if (params.preflopActions) q.set('preflop_actions', params.preflopActions)
+  if (params.flopActions) q.set('flop_actions', params.flopActions)
+  if (params.turnActions) q.set('turn_actions', params.turnActions)
+  if (params.riverActions) q.set('river_actions', params.riverActions)
+}
+
 export function buildStudyQueryString(params: {
   tab: StudyTab
   customMatrixView?: StudyMatrixView
@@ -184,13 +195,7 @@ export function buildStudyQueryString(params: {
     q.set('strategy_view', params.tab)
   }
   if (params.dataTab && params.dataTab !== 'overview') q.set('data_tab', params.dataTab)
-  q.set('gametype', params.gametype)
-  q.set('depth', params.depth)
-  if (params.board) q.set('board', params.board)
-  if (params.preflopActions) q.set('preflop_actions', params.preflopActions)
-  if (params.flopActions) q.set('flop_actions', params.flopActions)
-  if (params.turnActions) q.set('turn_actions', params.turnActions)
-  if (params.riverActions) q.set('river_actions', params.riverActions)
+  setStudySpotFields(q, params)
   q.set('history_spot', String(params.historySpot))
   return q.toString()
 }
@@ -213,13 +218,7 @@ export function buildPracticeTrainerHref(params: {
   if (params.actorPos && params.villainPos) {
     q.set('fh_groups', `${params.actorPos}_vs_${params.villainPos}`)
   }
-  q.set('gametype', params.gametype)
-  q.set('depth', params.depth)
-  if (params.board) q.set('board', params.board)
-  if (params.preflopActions) q.set('preflop_actions', params.preflopActions)
-  if (params.flopActions) q.set('flop_actions', params.flopActions)
-  if (params.turnActions) q.set('turn_actions', params.turnActions)
-  if (params.riverActions) q.set('river_actions', params.riverActions)
+  setStudySpotFields(q, params)
   q.set('history_spot', String(params.historySpot ?? 0))
   return `${routes.practice.section.href({ section: 'trainer' })}?${q.toString()}`
 }

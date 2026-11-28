@@ -2219,6 +2219,11 @@ export const StudyPage = clientEntry(
         customDraft = { ...customDraft, locks: [] }
         scheduleAsyncRailLoad()
       }
+      const selectPostflopHistory = (history: number, available: number) => {
+        historySpot = Math.min(history, available)
+        customDraft = { ...customDraft, locks: [] }
+        scheduleAsyncRailLoad()
+      }
       const onSelectFlopAction = (opt: RailStepOption, step: RailStep) => {
         const nextAnalysis = analyzeStreetActions(
           opt.picked ? step.flopActions : opt.nextActions,
@@ -2230,10 +2235,7 @@ export const StudyPage = clientEntry(
         if (boardCardsList.length > 3) {
           board = formatBoardCompact(boardCardsList.slice(0, 3).map((c) => c.code))
         }
-        const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
-        historySpot = Math.min(rawNextHistory, nextAnalysis.tokens.length)
-        customDraft = { ...customDraft, locks: [] }
-        scheduleAsyncRailLoad()
+        selectPostflopHistory(opt.picked ? step.historySpot : opt.nextHistorySpot, nextAnalysis.tokens.length)
       }
       const onSelectTurnAction = (opt: RailStepOption, step: RailStep) => {
         const nextAnalysis = analyzeStreetActions(
@@ -2246,10 +2248,7 @@ export const StudyPage = clientEntry(
           board = formatBoardCompact(boardCardsList.slice(0, 4).map((c) => c.code))
         }
         const baseOffset = handProg.flop.tokens.length
-        const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
-        historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
-        customDraft = { ...customDraft, locks: [] }
-        scheduleAsyncRailLoad()
+        selectPostflopHistory(opt.picked ? step.historySpot : opt.nextHistorySpot, baseOffset + nextAnalysis.tokens.length)
       }
       const onSelectRiverAction = (opt: RailStepOption, step: RailStep) => {
         const nextAnalysis = analyzeStreetActions(
@@ -2258,10 +2257,7 @@ export const StudyPage = clientEntry(
         )
         riverActions = nextAnalysis.normalized
         const baseOffset = handProg.flop.tokens.length + handProg.turn.tokens.length
-        const rawNextHistory = opt.picked ? step.historySpot : opt.nextHistorySpot
-        historySpot = Math.min(rawNextHistory, baseOffset + nextAnalysis.tokens.length)
-        customDraft = { ...customDraft, locks: [] }
-        scheduleAsyncRailLoad()
+        selectPostflopHistory(opt.picked ? step.historySpot : opt.nextHistorySpot, baseOffset + nextAnalysis.tokens.length)
       }
       const onToggleActionHighlight = (activeHighlight: boolean, a: SpotAction) => {
         highlightActionCode = activeHighlight ? null : a.code

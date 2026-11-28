@@ -783,6 +783,19 @@ export function createInitialForcedSeats(spec: ProfileSpec, depthBb: number, chi
   }
 }
 
+function resolveStreetSpec(
+  spec: ProfileSpec,
+  opts: Pick<BuildTreeOptions, 'streetOverrides' | 'continuationMode'>,
+  startStreet: number,
+  street: 0 | 1 | 2 | 3,
+): StreetTreeSpec {
+  if (opts.streetOverrides?.[street]) return opts.streetOverrides[street]!
+  if (opts.continuationMode === 'compact_trunk' && startStreet >= 1 && street > startStreet) {
+    return spec.potLimit ? TRUNK_CONTINUATION_PLO : TRUNK_CONTINUATION_NLHE
+  }
+  return spec.streets[street]
+}
+
 export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[] {
   const spec = getProfileSpec(opts.profileId)
   const depthBb = opts.depthBb ?? spec.defaultDepthBb
@@ -837,16 +850,8 @@ export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[]
     }
   }
 
-  const effectiveStreetSpec = (street: 0 | 1 | 2 | 3): StreetTreeSpec => {
-    if (opts.streetOverrides?.[street]) return opts.streetOverrides[street]!
-    if (opts.continuationMode === 'compact_trunk' && startStreet >= 1 && street > startStreet) {
-      return spec.potLimit ? TRUNK_CONTINUATION_PLO : TRUNK_CONTINUATION_NLHE
-    }
-    return spec.streets[street]
-  }
-
   const selectSizes = (street: 0 | 1 | 2 | 3, inPos: boolean, facingNoBet: boolean): readonly SizeSpec[] => {
-    const st = effectiveStreetSpec(street)
+    const st = resolveStreetSpec(spec, opts, startStreet, street)
     if (facingNoBet) {
       if (inPos && st.ipBets !== undefined && st.ipBets !== null) return st.ipBets
       if (!inPos && st.oopBets !== undefined && st.oopBets !== null) return st.oopBets
@@ -911,7 +916,7 @@ export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[]
       })
     }
 
-    const stSpec = effectiveStreetSpec(street)
+    const stSpec = resolveStreetSpec(spec, opts, startStreet, street)
     const capOk = price === 0 || stSpec.maxRaises === null || usedRaises < stSpec.maxRaises
     const canReopen = seat.lastActedBet === null || price - seat.lastActedBet >= fullRaise
     if (pos.solvent >= 2 && call < seat.stack && canReopen && capOk) {
@@ -1144,17 +1149,9 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
   }
 
   const startStreet = board.length === 0 ? 0 : ((board.length - 2) as 1 | 2 | 3)
-  const resolveStreetTree = (street: 0 | 1 | 2 | 3): StreetTreeSpec => {
-    if (opts.streetOverrides?.[street]) return opts.streetOverrides[street]!
-    if (opts.continuationMode === 'compact_trunk' && startStreet >= 1 && street > startStreet) {
-      return spec.potLimit ? TRUNK_CONTINUATION_PLO : TRUNK_CONTINUATION_NLHE
-    }
-    return spec.streets[street]
-  }
-
   if (version === 1) {
     for (const street of [0, 1, 2, 3] as const) {
-      const st = resolveStreetTree(street)
+      const st = resolveStreetSpec(spec, opts, startStreet, street)
       const merged = [
         ...(st.bets ?? []),
         ...(st.oopBets ?? []),
@@ -1175,7 +1172,7 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
     }
   } else {
     for (const street of [0, 1, 2, 3] as const) {
-      const st = resolveStreetTree(street)
+      const st = resolveStreetSpec(spec, opts, startStreet, street)
       lines.push(`street_tree ${street} max_raises ${st.maxRaises ?? -1}`)
       lines.push(`bets ${serializeSizeList(st.bets, chipsPerBb)}`)
       lines.push(`oop_bets ${serializeSizeList(st.oopBets, chipsPerBb)}`)
