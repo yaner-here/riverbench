@@ -17,7 +17,7 @@ import { isCfrAbortError, runBrowserCfrSolve, runLivePreflopSolve, type BrowserS
 import { FULL_TREE_LABELS } from '../../../data/public/full-tree.ts'
 import type { LivePreflopPlan, LiveRangeSource } from '../../../data/public/live-preflop.ts'
 import type { GtoFlopReportRow, GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
-import { routes } from '../../../routes.ts'
+import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
 
 import { routeHref } from '../../../ui/public/navigation.tsx'
@@ -878,16 +878,7 @@ export const StudyPage = clientEntry(
 
       try {
         const query = { gametype, depth, preflopActions, flopActions, turnActions, riverActions, board, historySpot }
-        const q = new URLSearchParams({
-          gametype,
-          depth,
-          preflop_actions: preflopActions,
-          flop_actions: flopActions,
-          turn_actions: turnActions,
-          river_actions: riverActions,
-          board,
-          history_spot: String(historySpot),
-        })
+        const q = spotSolutionSearchParams(query)
         if (fullTree) q.set('cache_policy', 'only')
         else if (cachePolicy !== 'prefer') q.set('cache_policy', cachePolicy)
         if (boardCards.length === 0 && (fullTree || customDraft.locks.length === 0)) {
@@ -1075,16 +1066,7 @@ export const StudyPage = clientEntry(
         }
         if ((!isCustom || fullTree) && (locks === undefined || fullTree) &&
           (cachePolicy !== 'bypass' || (preset.street === 'preflop' && !fullTree))) {
-          const q = new URLSearchParams({
-            gametype: ploGametype,
-            depth: meta.depth,
-            preflop_actions: preset.preflopActions,
-            flop_actions: preset.flopActions,
-            turn_actions: preset.turnActions,
-            river_actions: preset.riverActions,
-            board: preset.board,
-            history_spot: String(preset.historySpot),
-          })
+          const q = spotSolutionSearchParams(meta)
           if (fullTree) q.set('cache_policy', 'only')
           else if (cachePolicy !== 'prefer') q.set('cache_policy', cachePolicy)
           if (preset.street === 'preflop') {

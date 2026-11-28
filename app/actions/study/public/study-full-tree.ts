@@ -3,7 +3,7 @@ import { FULL_TREE_LABELS, type FullTreeAlgorithm, type FullTreeDeck, type FullT
 import { cardText, handClass } from '../../../data/public/poker.js'
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
 import { nativeCardToJs } from '../../../data/public/wasm-solver.ts'
-import { routes } from '../../../routes.ts'
+import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import type { ComboItem, MatrixCell, SpotAction, SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 export function formatFullTreeSource(evidence: FullTreeEvidence, elapsedMs: number): string {
@@ -11,12 +11,10 @@ export function formatFullTreeSource(evidence: FullTreeEvidence, elapsedMs: numb
 }
 
 export async function solveStudyFullTree(preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, deck: FullTreeDeck, signal: AbortSignal): Promise<SpotSolutionModel> {
-  const params = new URLSearchParams({
-    gametype: preview.gametype, depth: preview.depth, board: preview.board,
-    preflop_actions: preview.preflopActions, flop_actions: preview.flopActions,
-    turn_actions: preview.turnActions, river_actions: preview.riverActions, history_spot: String(preview.historySpot),
-    cache_policy: 'bypass', full_tree_algorithm: algorithm, full_tree_deck: deck,
-  })
+  const params = spotSolutionSearchParams(preview)
+  params.set('cache_policy', 'bypass')
+  params.set('full_tree_algorithm', algorithm)
+  params.set('full_tree_deck', deck)
   const response = await fetch(`${routes.workbenchApi.spotSolution.href()}?${params}`, { signal })
   const payload = await response.json() as { plan?: FullTreePlan; error?: string }
   if (!response.ok || !payload.plan) throw new Error(payload.error ?? `无法准备全树模型（HTTP ${response.status}）`)

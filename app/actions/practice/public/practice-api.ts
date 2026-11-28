@@ -1,4 +1,4 @@
-import { routes } from '../../../routes.ts'
+import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import type {
   GtoGameModeItem,
   PracticeDrillItem,
@@ -7,7 +7,7 @@ import type {
   PracticeStatsOverview,
   SpotSolutionPayload,
 } from './practice-types.ts'
-import type { GtoFlopReportRow } from '../../../data/public/gto-library-types.ts'
+import type { GtoFlopReportRow, GtoSpotQuery } from '../../../data/public/gto-library-types.ts'
 import type { RangeBuilderAttemptRecord } from '../../../data/public/practice-records.ts'
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -219,25 +219,19 @@ export async function apiListGameModes(opts?: { variant?: string; format?: strin
   return fetchJson(routes.workbenchApi.gameModes.href() + (qs ? `?${qs}` : ''))
 }
 
-export async function apiGetSpotSolution(query: {
-  gametype: string
-  depth: string
-  preflopActions: string
-  flopActions?: string
-  turnActions?: string
-  riverActions?: string
-  board?: string
-  historySpot?: number
-}): Promise<{ found: boolean; precomputed: boolean; fallbackToClientSolver: boolean; spot: SpotSolutionPayload | null }> {
-  const sp = new URLSearchParams()
-  sp.set('gametype', query.gametype)
-  sp.set('depth', query.depth)
-  sp.set('preflop_actions', query.preflopActions)
-  if (query.flopActions) sp.set('flop_actions', query.flopActions)
-  if (query.turnActions) sp.set('turn_actions', query.turnActions)
-  if (query.riverActions) sp.set('river_actions', query.riverActions)
-  if (query.board) sp.set('board', query.board.replace(/\s+/g, ''))
-  sp.set('history_spot', String(query.historySpot ?? 0))
+export async function apiGetSpotSolution(query: GtoSpotQuery): Promise<{
+  found: boolean
+  precomputed: boolean
+  fallbackToClientSolver: boolean
+  spot: SpotSolutionPayload | null
+}> {
+  const sp = spotSolutionSearchParams({
+    ...query,
+    flopActions: query.flopActions || undefined,
+    turnActions: query.turnActions || undefined,
+    riverActions: query.riverActions || undefined,
+    board: query.board ? query.board.replace(/\s+/g, '') : undefined,
+  })
   return fetchJson(routes.workbenchApi.spotSolution.href() + `?${sp.toString()}`)
 }
 
