@@ -393,13 +393,6 @@ export function analyzeStreetActions(
   }
 }
 
-export function normalizeClosedStreetActions(
-  actionsStr: string,
-  playersOrSeats?: number | readonly string[],
-): string {
-  return analyzeStreetActions(actionsStr, playersOrSeats).normalized
-}
-
 export function ensureClosedNonFoldStreet(
   rawActs: string,
   streetSeats: readonly string[],
