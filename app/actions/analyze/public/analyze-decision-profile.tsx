@@ -5,9 +5,9 @@ import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { ActionLineExplorer } from './analyze-action-line-explorer.tsx'
 import type { FormatGroup } from './analyze-types.ts'
 import {
-  PROFILE_ACTIONS, PROFILE_ACTION_LABELS as ACTION_LABELS, PROFILE_SIZES, PROFILE_STREETS,
-  PROFILE_STREET_LABELS as STREETS, type DecisionProfile, type ProfileFrequency, type ProfileIdentity, type ProfileTell,
-} from './decision-profile-types.ts'
+  PROFILE_ACTIONS, PROFILE_SIZES, PROFILE_STREETS, type DecisionProfile, type ProfileFrequency, type ProfileIdentity, type ProfileTell,
+} from '../../../data/public/decision-profile-types.ts'
+import { PROFILE_ACTION_LABELS as ACTION_LABELS, PROFILE_STREET_LABELS as STREETS } from './decision-profile-labels.ts'
 
 interface Props {
   formatGroup: FormatGroup

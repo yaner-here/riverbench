@@ -2,17 +2,7 @@ import { createController } from 'remix/router'
 
 import { routes } from '../../routes.ts'
 import { notFound, renderPage } from '../render-page.tsx'
-
-export const studySections = new Set([
-  'study',
-  'strategy',
-  'ranges',
-  'breakdown',
-  'reports',
-  'custom',
-  'plo',
-  'guide',
-])
+import { isStudySection } from './sections.ts'
 
 export default createController(routes.study, {
   actions: {
@@ -20,7 +10,7 @@ export default createController(routes.study, {
       return renderPage(context, 'study', 'strategy')
     },
     section(context) {
-      if (!studySections.has(context.params.section)) return notFound()
+      if (!isStudySection(context.params.section)) return notFound()
       return renderPage(context, 'study', context.params.section)
     },
   },

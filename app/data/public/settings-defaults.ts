@@ -1,3 +1,14 @@
+export const DEFAULT_DASHBOARD_TILES: readonly string[] = [
+  'StudySolutions_lib',
+  'PracticeTrainer',
+  'AnalyzeFilesV4',
+  'StudyCustomSolutions',
+  'PracticeRangeBuilder',
+  'AnalyzeHandsV4',
+  'StudyReports',
+  'external_HelpCenter',
+]
+
 export type AppearancePresetId =
   | 'custom'
   | 'default'

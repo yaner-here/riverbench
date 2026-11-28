@@ -1,17 +1,9 @@
 import {
   PROFILE_ACTIONS, PROFILE_STREETS, type ProfileStreet,
-} from '../actions/analyze/public/decision-profile-types.ts'
+} from './public/decision-profile-types.ts'
+import type { StoredReplayStep } from './public/hand-history-types.ts'
 import { cards, score } from './public/poker.js'
 import type { ProfileHand } from './storage/interfaces.ts'
-
-interface Step {
-  street: string
-  type: string
-  player: string
-  amount?: number | null
-  to?: number | null
-  allIn?: boolean
-}
 
 const POSITIONS = ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB']
 const FORMATS = ['Cash', 'MTT', 'Spin & Go', 'Hu SnG']
@@ -87,7 +79,7 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
   if (!hand.heroNickname || !Number.isFinite(bb) || bb <= 0) return []
 
   try {
-    const replay = JSON.parse(hand.replayJson) as { hole?: string[]; board?: string[]; steps?: Step[] } | null
+    const replay = JSON.parse(hand.replayJson) as { hole?: string[]; board?: string[]; steps?: StoredReplayStep[] } | null
     if (!Array.isArray(replay?.steps)) return []
     const hole = cards(replay.hole?.length ? replay.hole.join(' ') : hand.holeCards)
     const board = cards(replay.board?.length ? replay.board.join(' ') : hand.board)

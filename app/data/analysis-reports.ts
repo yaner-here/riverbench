@@ -1,6 +1,9 @@
 import { addKnownEv, roundKnownEv } from './hand-all-in-ev.ts'
 import type { GtoSpotPayload, PokerVariant } from './public/gto-library-types.ts'
-import type { GtoReportMetricRow, GtoReportOptions, HandHistoryFilter, HandHistoryRecord, HandResultsSummary, HandStatsBreakdownRow, HandStatsSummary } from './public/hand-history-types.ts'
+import type {
+  GtoReportMetricRow, GtoReportOptions, HandHistoryFilter, HandHistoryRecord,
+  HandResultsSummary, HandStatsBreakdownRow, HandStatsSummary, StoredReplayStep,
+} from './public/hand-history-types.ts'
 import { cards } from './public/poker.js'
 import type { IGtoLibraryRepository } from './storage/interfaces.ts'
 
@@ -9,19 +12,10 @@ const VOLUNTARY_TYPES = new Set(['fold', 'check', 'call', 'bet', 'raise'])
 const BASE_6MAX_POSITIONS = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
 const ALL_CANONICAL_POSITIONS = ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
 
-interface ParsedReplayStep {
-  street: string
-  player: string
-  type: string
-  amount?: number | null
-  to?: number | null
-  allIn?: boolean
-}
-
-function parseReplaySteps(r: Pick<HandHistoryRecord, 'replayJson'>): ParsedReplayStep[] {
+function parseReplaySteps(r: Pick<HandHistoryRecord, 'replayJson'>): StoredReplayStep[] {
   if (!r.replayJson || r.replayJson === '{}') return []
   try {
-    const parsed = JSON.parse(r.replayJson) as { steps?: ParsedReplayStep[] }
+    const parsed = JSON.parse(r.replayJson) as { steps?: StoredReplayStep[] }
     return Array.isArray(parsed.steps) ? parsed.steps : []
   } catch {
     return []

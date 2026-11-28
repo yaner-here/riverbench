@@ -29,6 +29,15 @@ export interface HandGradingProvenance {
   bestFreqPct?: number
 }
 
+export interface StoredReplayStep {
+  street: string
+  player: string
+  type: string
+  amount?: number | null
+  to?: number | null
+  allIn?: boolean
+}
+
 export interface HandHistoryRecord {
   id: string
   userId: string

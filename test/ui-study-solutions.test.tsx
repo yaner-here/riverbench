@@ -14,14 +14,13 @@ import {
   actionColorMap,
   buildActionRailNodes,
   buildMatrixGradient,
-  buildPracticeTrainerHref,
   defaultGmfFilters,
   filterGameModes,
   normalizeBrowserSolve,
   normalizeRangeTextForCfr,
   normalizeSpotSolution,
-  parseStudySearchParams,
 } from '../app/actions/study/public/study-types.ts'
+import { buildPracticeTrainerHref, parseStudySearchParams } from '../app/actions/study/public/study-url.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 
 describe('Study Solution Browser, GMF, Reports & PLO UI', () => {

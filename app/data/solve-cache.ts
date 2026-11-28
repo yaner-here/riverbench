@@ -215,3 +215,24 @@ export function createSolveCache(
     },
   })
 }
+
+export function createLazySolveCache(dbPath?: string): SolveCache {
+  let inner: SolveCache | undefined
+  function ensure() {
+    if (!inner) {
+      const explicitDb = dbPath ?? process.env.GTO_DB
+      // Requirement A2: Do NOT cache dynamic solves to disk unless GTO_DB is explicitly provided for legacy tests.
+      inner = explicitDb
+        ? createSolveCache(explicitDb)
+        : createSolveCache(':memory:', { maxBytes: 0 })
+    }
+    return inner
+  }
+  const wrapper = <C, R>(id: string, cfg: C, run: (cfg: C) => R) => ensure()(id, cfg, run)
+  return Object.assign(wrapper, {
+    close() {
+      inner?.close()
+      inner = undefined
+    },
+  })
+}

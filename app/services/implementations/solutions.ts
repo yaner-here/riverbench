@@ -1,0 +1,46 @@
+import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
+import { analyzePreflopActions, inferPlayersCountFromGametype } from '../../data/public/hand-progression.ts'
+import { matchesSampledPreflopSpot } from '../../data/public/preflop-spot.ts'
+import type { IStorageContext } from '../../data/storage/interfaces.ts'
+import type { SolutionsService } from '../solutions.ts'
+import { prepareFullTreePlan } from './full-tree-plan.ts'
+import { prepareLivePreflop } from './live-preflop.ts'
+
+export function createSolutionsService(storage: Pick<IStorageContext, 'gto' | 'settings'>): SolutionsService {
+  return {
+    listGameModes: (filter) => storage.gto.listGameModes(filter),
+    listBoardUsage: (...args) => storage.gto.listBoardUsage(...args),
+    listAggregatedReports: (query) => storage.gto.listAggregatedReports(query),
+    listSavedSpots: (userId) => storage.settings.listSavedSpots(userId),
+    createSavedSpot: (userId, input) => storage.settings.createSavedSpot(userId, input),
+    deleteSavedSpot: (userId, id) => storage.settings.deleteSavedSpot(userId, id),
+    planFullTree: prepareFullTreePlan,
+    resolveSpot(query, { cachePolicy, wantsLivePreflop, algorithm }) {
+      const { gametype, depth, preflopActions, flopActions, turnActions, riverActions, board } = query
+      const lookup = cachePolicy === 'bypass' ? () => null : (key: GtoSpotQuery) => storage.gto.getSpotSolution(key)
+      let spot = lookup(query)
+      const preflop = !board && !flopActions && !turnActions && !riverActions &&
+        (wantsLivePreflop || !/^PLO/i.test(gametype) || spot?.solverSource === 'sampled_mccfr')
+        ? analyzePreflopActions(preflopActions, inferPlayersCountFromGametype(gametype), Number(depth), gametype)
+        : undefined
+      if (spot?.solverSource === 'sampled_mccfr' && (!preflop || !matchesSampledPreflopSpot(spot, query, preflop))) {
+        spot = null
+      }
+      const sampledPreflopOnly = wantsLivePreflop && Boolean(preflop)
+      if (sampledPreflopOnly && (algorithm !== 'sample' || spot?.solverSource !== 'sampled_mccfr')) spot = null
+      const livePreflop = cachePolicy !== 'only' && sampledPreflopOnly && preflop && !spot
+        ? prepareLivePreflop(query, preflop, lookup, algorithm)
+        : undefined
+
+      return {
+        found: !!spot,
+        precomputed: !!spot,
+        fallbackToClientSolver: cachePolicy !== 'only' && (sampledPreflopOnly ? Boolean(livePreflop)
+          : !spot && (!preflop || (!preflop.closed && preflop.activePositions.length === 2))),
+        livePreflop,
+        query,
+        spot,
+      }
+    },
+  }
+}

@@ -6,6 +6,7 @@
 import { clientEntry, on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
+import { DEFAULT_DASHBOARD_TILES } from '../../data/public/settings-defaults.ts'
 import { routes } from '../../routes.ts'
 import { closeTopLayerDialog } from '../../ui/public/dialog-utils.ts'
 import { LANG_CHANGE_EVENT, getLocale, t, type LocaleCode, type TranslationKey } from '../../ui/public/i18n.ts'
@@ -45,17 +46,6 @@ export const ALL_SHORTCUT_TILES: ReadonlyArray<ShortcutTile> = [
   { id: 'PracticeStats', title: '练习统计', subTitle: '追踪长期 GTO 分数与底池分布', icon: 'stats', page: 'practice', sub: 'stats' },
   { id: 'GtoReports', title: '分析报告', subTitle: '结果曲线、统计数据与 GTO 偏差', icon: 'gtoReports', page: 'analyze', sub: 'reports' },
   { id: 'UserAppearance', title: '外观主题', subTitle: '自定义矩阵配色与扑克牌面', icon: 'appearance', page: 'user', sub: 'appearance' },
-]
-
-export const DEFAULT_SELECTED_TILE_IDS: ReadonlyArray<string> = [
-  'StudySolutions_lib',
-  'PracticeTrainer',
-  'AnalyzeFilesV4',
-  'StudyCustomSolutions',
-  'PracticeRangeBuilder',
-  'AnalyzeHandsV4',
-  'StudyReports',
-  'external_HelpCenter',
 ]
 
 const TILE_BY_ID = new Map(ALL_SHORTCUT_TILES.map((t) => [t.id, t]))
@@ -181,7 +171,7 @@ export interface AnalyzeTelemetry {
 }
 
 function normalizeSelectedTileIds(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [...DEFAULT_SELECTED_TILE_IDS]
+  if (!Array.isArray(raw)) return [...DEFAULT_DASHBOARD_TILES]
   const seen = new Set<string>()
   const out: string[] = []
   for (const item of raw) {
@@ -190,7 +180,7 @@ function normalizeSelectedTileIds(raw: unknown): string[] {
       out.push(item)
     }
   }
-  return out.length > 0 ? out : [...DEFAULT_SELECTED_TILE_IDS]
+  return out.length > 0 ? out : [...DEFAULT_DASHBOARD_TILES]
 }
 
 export const DashboardView = clientEntry(
@@ -200,8 +190,8 @@ export const DashboardView = clientEntry(
     let feedPage = 1
     let locale: LocaleCode = 'zh'
 
-    let selectedIds: string[] = [...DEFAULT_SELECTED_TILE_IDS]
-    let draftSelectedIds: string[] = [...DEFAULT_SELECTED_TILE_IDS]
+    let selectedIds: string[] = [...DEFAULT_DASHBOARD_TILES]
+    let draftSelectedIds: string[] = [...DEFAULT_DASHBOARD_TILES]
     let draggingId: string | null = null
     let savingTiles = false
 
@@ -483,8 +473,8 @@ export const DashboardView = clientEntry(
         void handle.update()
       }
       const onDraftSelectedIdsClick = () => {
-        draftSelectedIds = [...DEFAULT_SELECTED_TILE_IDS]
-        note = `已恢复到默认 ${DEFAULT_SELECTED_TILE_IDS.length} 个快捷方式，点击确认后生效。`
+        draftSelectedIds = [...DEFAULT_DASHBOARD_TILES]
+        note = `已恢复到默认 ${DEFAULT_DASHBOARD_TILES.length} 个快捷方式，点击确认后生效。`
         void handle.update()
       }
 
