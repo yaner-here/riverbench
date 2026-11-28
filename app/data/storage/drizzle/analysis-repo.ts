@@ -1195,48 +1195,37 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
       grading?: Record<string, unknown>
     },
   ): HandHistoryRecord | null {
-    const current = this.getHand(userId, handId)
-    if (!current) return null
-    let nextReplayJson = current.replayJson
-    if (patch.grading) {
-      try {
-        const parsed = current.replayJson && current.replayJson !== '{}' ? JSON.parse(current.replayJson) : {}
-        nextReplayJson = JSON.stringify({ ...parsed, grading: patch.grading })
-      } catch {
-        nextReplayJson = JSON.stringify({ grading: patch.grading })
+    return this.db.transaction((tx) => {
+      const h = handHistories
+      const handScope = and(eq(h.id, handId), eq(h.userId, userId))
+      const current = tx.select({ replayJson: h.replayJson, batchId: h.batchId }).from(h).where(handScope).get()
+      if (!current) return null
+      let nextReplayJson = current.replayJson
+      if (patch.grading) {
+        try {
+          const parsed = JSON.parse(current.replayJson)
+          nextReplayJson = JSON.stringify({ ...parsed, grading: patch.grading })
+        } catch {
+          nextReplayJson = JSON.stringify({ grading: patch.grading })
+        }
       }
-    }
-    this.db
-      .update(handHistories)
-      .set({
-        gtoScore: patch.gtoScore,
-        evLossBb: patch.evLossBb,
-        evLossPct: patch.evLossPct,
-        freqDiffPct: patch.freqDiffPct,
-        gtoResult: patch.gtoResult,
-        status: patch.status,
-        replayJson: nextReplayJson,
-      })
-      .where(and(eq(handHistories.id, handId), eq(handHistories.userId, userId)))
-      .run()
+      const updated = tx.update(h).set({
+        gtoScore: patch.gtoScore, evLossBb: patch.evLossBb, evLossPct: patch.evLossPct,
+        freqDiffPct: patch.freqDiffPct, gtoResult: patch.gtoResult, status: patch.status, replayJson: nextReplayJson,
+      }).where(handScope).returning().get()
+      if (!updated) return null
 
-    // Recompute parent batch gradedCount & avgGtoScore
-    const batchHands = this.db
-      .select()
-      .from(handHistories)
-      .where(and(eq(handHistories.userId, userId), eq(handHistories.batchId, current.batchId)))
-      .all()
-    const solved = batchHands.filter((h) => h.status === 'solved')
-    const avgGtoScore = solved.length
-      ? Number((solved.reduce((s, h) => s + h.gtoScore, 0) / solved.length).toFixed(1))
-      : 0
-    this.db
-      .update(analysisBatches)
-      .set({ gradedCount: solved.length, avgGtoScore })
-      .where(and(eq(analysisBatches.id, current.batchId), eq(analysisBatches.userId, userId)))
-      .run()
+      const totals = tx.select({
+        gradedCount: sql<number>`count(*)`,
+        avgGtoScore: sql<number>`coalesce(avg(${h.gtoScore}), 0)`,
+      }).from(h).where(and(eq(h.userId, userId), eq(h.batchId, current.batchId), eq(h.status, 'solved'))).get()!
+      tx.update(analysisBatches)
+        .set({ gradedCount: totals.gradedCount, avgGtoScore: Number(totals.avgGtoScore.toFixed(1)) })
+        .where(and(eq(analysisBatches.id, current.batchId), eq(analysisBatches.userId, userId)))
+        .run()
 
-    return this.getHand(userId, handId)
+      return mapHand(updated)
+    }, { behavior: 'immediate' })
   }
 
   getHandsResults(userId: string, filter?: HandHistoryFilter): HandResultsSummary {
