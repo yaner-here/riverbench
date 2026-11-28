@@ -722,6 +722,13 @@ export interface BuildTreeOptions {
   maxNodes?: number
 }
 
+export function marginalPrizePerBbForSpec(spec: ProfileSpec, depthBb: number): number {
+  if (spec.defaultUtility === 'chip_ev' || spec.defaultUtility === 'chip_ev_pko' || !spec.tournament) return 1
+  const totalPool = spec.tournament.prizes.reduce((a, b) => a + b, 0)
+  const totalBb = spec.seats.length * depthBb + spec.tournament.offTableStacksBb.reduce((a, b) => a + b, 0)
+  return totalBb > 0 ? totalPool / totalBb : 1
+}
+
 function resolveSizeChips(size: SizeSpec, chipsPerBb: number): { kind: 'to'; to: number } | { kind: 'pot'; fraction: number } | { kind: 'allin' } {
   if (size.kind === 'allin') return { kind: 'allin' }
   if (size.kind === 'pot') return { kind: 'pot', fraction: size.fraction }

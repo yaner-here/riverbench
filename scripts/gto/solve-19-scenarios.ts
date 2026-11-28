@@ -21,6 +21,7 @@ import {
   type ReplayTraceStepSpec,
   type SizeSpec,
   type StreetTreeSpec,
+  marginalPrizePerBbForSpec,
 } from '../../app/data/gto/profile-specs.ts'
 
 const RANKS_ASC = '23456789TJQKA'
@@ -142,13 +143,6 @@ function buildFlopTrunkOverrides(spec: ProfileSpec): Record<1 | 2 | 3, StreetTre
     2: { maxRaises: 0, oopBets: [], ipBets: ipTurnSizes, raises: [] },
     3: { maxRaises: 0, bets: [], raises: [] },
   }
-}
-
-function marginalPrizePerBbForSpec(spec: ProfileSpec, depthBb: number): number {
-  if (spec.defaultUtility === 'chip_ev' || spec.defaultUtility === 'chip_ev_pko' || !spec.tournament) return 1
-  const totalPool = spec.tournament.prizes.reduce((a, b) => a + b, 0)
-  const totalBb = spec.seats.length * depthBb + spec.tournament.offTableStacksBb.reduce((a, b) => a + b, 0)
-  return totalBb > 0 ? totalPool / totalBb : 1
 }
 
 function formatLegacyRaiseToken(targetChips: number, stackCapChips: number, chipsPerBb: number): string {

@@ -16,6 +16,7 @@ import {
   type PublicSeatState,
   type SizeSpec,
   type StreetTreeSpec,
+  marginalPrizePerBbForSpec,
 } from '../../app/data/gto/profile-specs.ts'
 
 const r2 = (x: number) => Math.round(x * 100) / 100
@@ -67,13 +68,6 @@ interface PreparedSpot {
 const AUDITED_PREFLOP_RAISES_BB = [
   2, 2.1, 2.25, 2.5, 3, 3.5, 4, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5, 11, 13, 14, 19, 21, 22, 24, 36,
 ] as const
-
-function marginalPrizePerBbForSpec(spec: ProfileSpec, depthBb: number): number {
-  if (spec.defaultUtility === 'chip_ev' || spec.defaultUtility === 'chip_ev_pko' || !spec.tournament) return 1
-  const totalPool = spec.tournament.prizes.reduce((a, b) => a + b, 0)
-  const totalBb = spec.seats.length * depthBb + spec.tournament.offTableStacksBb.reduce((a, b) => a + b, 0)
-  return totalBb > 0 ? totalPool / totalBb : 1
-}
 
 function raiseTier(bb: number): number {
   if (bb <= 4.0) return 0
