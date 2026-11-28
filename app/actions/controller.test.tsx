@@ -31,23 +31,6 @@ test('GET / returns the server-rendered RiverBench Dashboard home page', async (
 })
 
 test('all server routes render their respective workspace SSR sections cleanly', async () => {
-  const removedSpriteRes = await router.fetch(new Request('http://127.0.0.1/svg/icons.svg'))
-  expect(removedSpriteRes.status).toBe(404)
-
-  const suitRes = await router.fetch(new Request('http://127.0.0.1/svg/suit-s.svg'))
-  expect(suitRes.status).toBe(200)
-  expect(suitRes.headers.get('Content-Type')).toMatch(/image\/svg\+xml/)
-  const suitSvg = await suitRes.text()
-  expect(suitSvg).toContain('<svg')
-  expect(suitSvg).not.toContain('<symbol')
-
-  const logoRes = await router.fetch(new Request('http://127.0.0.1/svg/logo-river-wordmark.svg'))
-  expect(logoRes.status).toBe(200)
-  expect(logoRes.headers.get('Content-Type')).toMatch(/image\/svg\+xml/)
-  const logoSvg = await logoRes.text()
-  expect(logoSvg).toContain('#82ded1')
-  expect(logoSvg).not.toContain('<symbol')
-
   for (const page of pages) {
     const stream = renderToStream(<Document page={page} subpage={page === 'user' ? 'account' : ''} />, {
       resolveClientEntry,

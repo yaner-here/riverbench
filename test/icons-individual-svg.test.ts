@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test'
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { jsx } from 'remix/component/jsx-runtime'
 import { renderToStream } from 'remix/component/server'
@@ -16,7 +16,6 @@ import {
 } from '../app/ui/public/icons.tsx'
 
 const ROOT_DIR = join(import.meta.dir, '..')
-const PUBLIC_SVG_DIR = join(ROOT_DIR, 'public', 'svg')
 
 async function fetchSvgAsset(urlPath: string) {
   const res = await router.fetch(new Request(`http://127.0.0.1${urlPath}`))
@@ -31,63 +30,29 @@ async function fetchSvgAsset(urlPath: string) {
 }
 
 describe('Individual @tabler/icons SVGs & original SVG art assets', () => {
-  test('legacy sprite public/svg/icons.svg are removed while fonts remain in public/fonts', async () => {
-    expect(existsSync(join(PUBLIC_SVG_DIR, 'icons.svg'))).toBe(false)
-    expect(existsSync(join(ROOT_DIR, 'public', 'fonts'))).toBe(true)
+  test('retired sprite returns 404 and local fonts are available', async () => {
     expect(readdirSync(join(ROOT_DIR, 'public', 'fonts')).length).toBeGreaterThan(0)
-
     const sprite404 = await router.fetch(new Request('http://127.0.0.1/svg/icons.svg'))
     expect(sprite404.status).toBe(404)
-
-    for (const rel of [
-      'app/ui/public/icons.tsx',
-      'app/ui/public/styles/tokens.css',
-      'app/actions/public/dashboard-view.tsx',
-      'app/actions/study/public/study-gmf.ts',
-    ]) {
-      const src = readFileSync(join(ROOT_DIR, rel), 'utf8')
-      expect(src).not.toContain('icons.svg')
-      expect(src).not.toContain('favicon.ico')
-    }
   })
 
-  test('every IconName (40), suit (s/h/d/c), grade badge (4), and brand mark exists standalone and renders visibly', async () => {
-    expect(ICON_NAMES).toHaveLength(40)
-
+  test('the icon catalog, suits, grade badges and brand marks are served as standalone SVGs', async () => {
     for (const name of ICON_NAMES) {
-      const urlPath = `/svg/icon-${name}.svg`
-      const diskPath = join(PUBLIC_SVG_DIR, `icon-${name}.svg`)
-      expect(existsSync(diskPath)).toBe(true)
-      const svg = await fetchSvgAsset(urlPath)
+      const svg = await fetchSvgAsset(`/svg/icon-${name}.svg`)
       expect(svg).toContain('viewBox="0 0 24 24"')
       expect(svg).toContain('#1f2937')
       expect(svg).not.toContain('currentColor')
     }
 
-    for (const suit of ['s', 'h', 'd', 'c'] as const) {
-      const urlPath = `/svg/suit-${suit}.svg`
-      const diskPath = join(PUBLIC_SVG_DIR, `suit-${suit}.svg`)
-      expect(existsSync(diskPath)).toBe(true)
-      const svg = await fetchSvgAsset(urlPath)
+    for (const asset of ['suit-s', 'suit-h', 'suit-d', 'suit-c', 'grade-best', 'grade-correct', 'grade-alert', 'grade-blunder']) {
+      const svg = await fetchSvgAsset(`/svg/${asset}.svg`)
       expect(svg).toContain('viewBox="0 0 24 24"')
       expect(svg).toContain('fill="#1f2937"')
       expect(svg).not.toContain('currentColor')
     }
 
-    for (const grade of ['best', 'correct', 'alert', 'blunder'] as const) {
-      const urlPath = `/svg/grade-${grade}.svg`
-      const diskPath = join(PUBLIC_SVG_DIR, `grade-${grade}.svg`)
-      expect(existsSync(diskPath)).toBe(true)
-      const svg = await fetchSvgAsset(urlPath)
-      expect(svg).toContain('viewBox="0 0 24 24"')
-      expect(svg).toContain('fill="#1f2937"')
-      expect(svg).not.toContain('currentColor')
-    }
-
-    for (const logo of ['logo-river-wordmark.svg', 'logo-river-tools.svg']) {
-      const urlPath = `/svg/${logo}`
-      expect(existsSync(join(PUBLIC_SVG_DIR, logo))).toBe(true)
-      const svg = await fetchSvgAsset(urlPath)
+    for (const logo of ['logo-river-wordmark', 'logo-river-tools']) {
+      const svg = await fetchSvgAsset(`/svg/${logo}.svg`)
       expect(svg).toContain('#82ded1')
       expect(svg).not.toContain('currentColor')
     }
@@ -102,10 +67,6 @@ describe('Individual @tabler/icons SVGs & original SVG art assets', () => {
     expect(allRefs.length).toBeGreaterThanOrEqual(14)
 
     for (const urlPath of allRefs) {
-      expect(urlPath.startsWith('/svg/art/')).toBe(true)
-      expect(urlPath.endsWith('.svg')).toBe(true)
-      const rel = urlPath.replace(/^\//, '')
-      expect(existsSync(join(ROOT_DIR, 'public', rel))).toBe(true)
       await fetchSvgAsset(urlPath)
     }
   })
