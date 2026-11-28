@@ -1,3 +1,4 @@
+import type { HandGradingSource } from '../../../data/storage/interfaces.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 
 export type AnalyzeSection = 'hands' | 'reports' | 'uploads'
@@ -140,7 +141,7 @@ export interface GtoReportMetric {
 }
 
 export interface HandGradingInfo {
-  source: 'browser-cfr' | 'native-cfr' | 'heuristic-library' | 'unsolved'
+  source: HandGradingSource
   street: 'preflop' | 'flop' | 'turn' | 'river' | null
   label: string
   provenance: string

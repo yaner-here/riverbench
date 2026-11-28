@@ -1,5 +1,6 @@
 import { cards, deck, handClass, parseRange, ranks, score } from '../../../data/public/poker.js'
 import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
+import { hasConditionalGtoStats } from '../../../data/public/gto-sample-evidence.ts'
 import { runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 import {
@@ -944,7 +945,7 @@ export async function resolveTrainerSpotSolution(params: {
     historySpot: params.historySpot ?? 0,
   }).catch(() => null)
   if (res?.found && res.spot) {
-    if (res.spot.sampleEvidence?.conditionalStatsAvailable === false) {
+    if (!hasConditionalGtoStats(res.spot)) {
       throw new Error('该节点可在学习页查看策略频率，EV 评分暂不可用。')
     }
     spotCache.set(cacheKey, res.spot)

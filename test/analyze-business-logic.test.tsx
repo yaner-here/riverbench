@@ -446,6 +446,16 @@ Total pot 200 | Rake 0`
     expect(hands.filter((hand) => hand.status === 'solved')).toEqual([
       expect.objectContaining({ externalHandId: '9101001', gtoResult: 'best', gtoScore: 100 }),
     ])
+    spot.solverSource = 'sampled_mccfr'
+    spot.exactPrecomputed = false
+    const sampledHand = () => gradeDemo(gto).find((hand) => hand.externalHandId === '9101001')!
+    expect(parseHandGrading(sampledHand().replayJson)).toMatchObject({ source: 'sampled-mccfr' })
+    spot.sampleEvidence = {
+      modelSha256: '0'.repeat(64), continuation: 'fixture', rangeSource: 'fixture', livePositions: ['BTN', 'BB'],
+      seeds: [1], trainingIterations: 1, evaluationIterations: 1, conditionalStatsAvailable: false,
+    }
+    expect(sampledHand()).toMatchObject({ status: 'unsolved', gtoResult: 'unsolved' })
+    spot.sampleEvidence.conditionalStatsAvailable = true
     const uncovered = { ...spot.matrix.AKs!, combos: 0, reach: 0, probs: { F: 0, 'R2.5': 0 } }
     spot.matrix.AKs = uncovered
     expect(gradeDemo(gto).find((hand) => hand.externalHandId === '9101001')).toMatchObject({

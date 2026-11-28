@@ -301,6 +301,8 @@ export interface AnalysisBatchRecord {
   createdAt: number
 }
 
+export type HandGradingSource = 'browser-cfr' | 'native-cfr' | 'sampled-mccfr' | 'heuristic-library' | 'unsolved'
+
 export interface HandHistoryRecord {
   id: string
   userId: string

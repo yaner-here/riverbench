@@ -1,6 +1,10 @@
 import type { GtoSampleEvidence } from '../storage/interfaces.ts'
 export type { GtoSampleEvidence } from '../storage/interfaces.ts'
 
+export function hasConditionalGtoStats(spot: { sampleEvidence?: GtoSampleEvidence }): boolean {
+  return spot.sampleEvidence?.conditionalStatsAvailable !== false
+}
+
 export function normalizeSampleEvidence(raw: GtoSampleEvidence | undefined): GtoSampleEvidence | undefined {
   if (!raw || typeof raw.modelSha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(raw.modelSha256)) return
   if (typeof raw.continuation !== 'string' || !raw.continuation.trim()) return
