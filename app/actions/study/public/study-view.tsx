@@ -2980,18 +2980,6 @@ export const StudyPage = clientEntry(
                         })
                       )}
                     </div>
-
-                    <input
-                      type="search"
-                      value={matrixSearch}
-                      placeholder="搜索手牌 (AK)…"
-                      aria-label="搜索矩阵手牌"
-                      class="h-6 w-28 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-[11px] text-text-primary outline-none focus:border-primary-main"
-                      mix={on('input', (e) => {
-                        matrixSearch = e.currentTarget.value
-                        void handle.update()
-                      })}
-                    />
                   </div>
 
                   <div class="rw-study-matrix-body">
@@ -3144,6 +3132,17 @@ export const StudyPage = clientEntry(
                             </div>
                           ) : null}
                         </div>
+                        <input
+                          type="search"
+                          value={matrixSearch}
+                          placeholder="搜索手牌 (AK)…"
+                          aria-label="搜索矩阵手牌"
+                          class="h-6 w-28 max-w-full rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-[11px] text-text-primary outline-none focus:border-primary-main"
+                          mix={on('input', (e) => {
+                            matrixSearch = e.currentTarget.value
+                            void handle.update()
+                          })}
+                        />
                         <div>
                           <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
                           <div class="flex flex-wrap gap-1">

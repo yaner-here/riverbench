@@ -1070,7 +1070,27 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(placement)).toBe('right')
     expect(await browser.eval(`document.querySelector('${display}').getAttribute('aria-label')`)).toBe('显示内容')
     expect(await browser.eval(`[...document.querySelectorAll('${display} button')].map(button => button.textContent.trim())`)).toEqual(['策略', 'EV', 'EQ', 'EQR'])
-    expect(await browser.eval(`document.querySelector('input[aria-label="搜索矩阵手牌"]').closest('.rw-study-matrix-body') === null`)).toBe(true)
+    const search = 'input[aria-label="搜索矩阵手牌"]'
+    const searchPlacement = `(() => {
+      const input = document.querySelector('[data-tst="study-section-filters"] > ${search}');
+      if (!input || input.previousElementSibling.firstElementChild.textContent !== '手牌筛选') return false;
+      const bounds = input.getBoundingClientRect();
+      return bounds.top >= input.previousElementSibling.getBoundingClientRect().bottom
+        && bounds.bottom <= input.nextElementSibling.getBoundingClientRect().top;
+    })()`
+    expect(await browser.eval(searchPlacement)).toBe(true)
+
+    const setSearch = (query: string) => browser.eval(`(() => {
+      const input = document.querySelector('${search}');
+      input.value = ${JSON.stringify(query)};
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`)
+    const opacity = `document.querySelector('.rw-matrix-cell[data-hand="33"]').style.opacity`
+    const initialOpacity = await browser.eval(opacity)
+    await setSearch('AK')
+    expect(await browser.eval(opacity)).toBe('0.22')
+    await setSearch('')
+    expect(await browser.eval(opacity)).toBe(initialOpacity)
 
     const cell = DEFAULT_OFFLINE_SPOT.matrix['33']!
     const value = `document.querySelector('.rw-matrix-cell[data-hand="33"] small').textContent`
@@ -1085,6 +1105,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(value)).toBe(`+${cell.ev.toFixed(1)}`)
     await browser.setViewport(390, 844)
     expect(await browser.eval(placement)).toBe('below')
+    expect(await browser.eval(searchPlacement)).toBe(true)
     await assertNoOverflow(browser, 'Study display controls @390x844')
     await browser.setViewport(1440, 900)
   }, 20_000)
