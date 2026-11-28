@@ -12,6 +12,7 @@ type StudyBreakdownProps = {
 export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
   return () => {
     const { spot, colorByCode } = handle.props
+    const showStats = spot.sampleEvidence?.conditionalStatsAvailable !== false
 
     return (
       <div class="flex flex-col gap-2">
@@ -27,8 +28,7 @@ export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
                 {spot.actions.map((a) => (
                   <th key={a.code} style={{ color: colorByCode[a.code] }}>{a.label}</th>
                 ))}
-                <th>EQ</th>
-                <th>EV</th>
+                {showStats ? <><th>EQ</th><th>EV</th></> : null}
               </tr>
             </thead>
             <tbody>
@@ -46,8 +46,10 @@ export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
                       {((row.probs[a.code] ?? 0) * 100).toFixed(1)}%
                     </td>
               ))}
-                    <td>{(row.eq * 100).toFixed(1)}%</td>
-                    <td class="text-primary-main font-semibold">{row.ev.toFixed(2)}</td>
+                    {showStats ? <>
+                      <td>{(row.eq * 100).toFixed(1)}%</td>
+                      <td class="text-primary-main font-semibold">{row.ev.toFixed(2)}</td>
+                    </> : null}
                   </tr>
                 ))}
             </tbody>
@@ -81,6 +83,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
       chosenCell,
       onShowOnlyChosenCombosClick,
     } = handle.props
+    const showStats = sampleEvidence?.conditionalStatsAvailable !== false
 
     return (
       <div class="rw-inspector-grid">
@@ -122,8 +125,10 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
                     <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
                   </div>
                   <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
-                  <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span>
-                  <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span>
+                  {showStats ? <>
+                    <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span>
+                    <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span>
+                  </> : null}
                 </div>
               ))}
             </div>
@@ -134,7 +139,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
         <div class="rw-inspector-col">
           <div class="flex flex-col gap-2 text-[12px] tabular-nums" data-tst="study-section-summary">
             <div class="text-[11px] font-semibold text-text-primary">总结</div>
-            <div class={sampleEvidence ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-3 gap-1.5'}>
+            {showStats ? <div class={sampleEvidence ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-3 gap-1.5'}>
               <div class="rw-surface-2 p-2 text-center">
                 <div class="text-[10px] text-text-secondary">平均 EV</div>
                 <strong class="text-[13px] text-primary-main">{spot.avgEv.toFixed(2)} bb</strong>
@@ -149,7 +154,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
                   <strong class="text-[13px] text-text-primary">{(spot.avgEqr * 100).toFixed(0)}%</strong>
                 </div>
               )}
-            </div>
+            </div> : null}
             <div class="rw-surface-2 p-2.5 flex flex-col gap-1 text-[11px]">
               <div class="flex justify-between gap-2">
                 <span class="text-text-secondary">Hero 组合 ({spot.actorPos})</span>
@@ -168,7 +173,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
                   </>
                 )}
               </div>
-              {selectedHand !== null ? (
+              {showStats && selectedHand !== null ? (
                 <div class="flex justify-between gap-2">
                   <span class="text-text-secondary">当前 ({selectedHand})</span>
                   <span class="text-primary-main">
@@ -181,7 +186,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
             </div>
           </div>
 
-          <div class="flex flex-col gap-1.5 text-[12px] tabular-nums pt-3 border-t border-white/10" data-tst="study-section-blockers">
+          {showStats ? <div class="flex flex-col gap-1.5 text-[12px] tabular-nums pt-3 border-t border-white/10" data-tst="study-section-blockers">
             <div class="text-[11px] font-semibold text-text-primary">阻断牌 · Blockers</div>
             <div class="rw-data-table-wrap">
               <table class="rw-data-table">
@@ -209,7 +214,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
                 </tbody>
               </table>
             </div>
-          </div>
+          </div> : null}
         </div>
       </div>
     )

@@ -1973,7 +1973,8 @@ export const StudyPage = clientEntry(
       const actionPreview = Boolean(spot.preflopActionPreview)
       const showStrategyDetails = !actionPreview && (!multiwayPreflop || Boolean(sampleEvidence)) &&
         (boardCardsList.length > 0 || !preflopAnalysis.closed)
-      const matrixDisplay = isRangeView ? 'ranges' : sampleEvidence && matrixMetric === 'eqr' ? 'strategy' : matrixMetric
+      const matrixDisplay = isRangeView ? 'ranges' : sampleEvidence &&
+        (matrixMetric === 'eqr' || sampleEvidence.conditionalStatsAvailable === false) ? 'strategy' : matrixMetric
       const flopAnalysis = handProg.flop
       const turnAnalysis = handProg.turn
       const riverAnalysis = handProg.river
@@ -2498,11 +2499,16 @@ export const StudyPage = clientEntry(
                     <dl class="grid gap-1 pt-2">
                       <div><dt class="inline font-semibold">后续模型 </dt><dd class="inline">{sampleEvidence.continuation}</dd></div>
                       <div><dt class="inline font-semibold">范围来源 </dt><dd class="inline">{sampleEvidence.rangeSource}</dd></div>
+                      {sampleEvidence.conditionalStatsAvailable === false ? <div>该节点未获得条件 EV 和权益的评估样本。</div> : null}
                       <div><dt class="inline font-semibold">种子 </dt><dd class="inline">{sampleEvidence.seeds.join(', ')}</dd></div>
                       <div><dt class="inline font-semibold">训练 / 评估迭代 </dt><dd class="inline">{sampleEvidence.trainingIterations} / {sampleEvidence.evaluationIterations}</dd></div>
-                      <div><dt class="inline font-semibold">采样 NashConv </dt><dd class="inline">{sampleEvidence.sampledNashConv !== undefined
+                      <div><dt class="inline font-semibold">{sampleEvidence.sampledBrEvaluation === 'holdout' ? '模型留出样本 NashConv' : '采样 NashConv'} </dt><dd class="inline">{sampleEvidence.sampledNashConv !== undefined
                         ? `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 }).format(sampleEvidence.sampledNashConv)} ${sampleEvidence.utilityUnits === 'chips' ? '筹码' : '奖金单位'}`
                         : `${sampleEvidence.sampledNashConvBb100} bb/100`}</dd></div>
+                      {sampleEvidence.sampledBrEvaluation === 'holdout' &&
+                        (sampleEvidence.sampledNashConv ?? sampleEvidence.sampledNashConvBb100 ?? 0) < 0 ? (
+                        <div>负值表示拟合响应在留出样本上的收益低于当前模型策略。</div>
+                      ) : null}
                       <div class="break-all"><dt class="inline font-semibold">模型 SHA-256 </dt><dd class="inline">{sampleEvidence.modelSha256}</dd></div>
                     </dl>
                   </details>

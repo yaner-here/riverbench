@@ -190,6 +190,8 @@ export interface GtoSampleEvidence {
   seeds: number[]
   trainingIterations: number
   evaluationIterations: number
+  conditionalStatsAvailable?: boolean
+  sampledBrEvaluation?: 'holdout'
   sampledNashConvBb100?: number
   sampledNashConv?: number
   utilityUnits?: 'chips' | 'prize_units'

@@ -194,6 +194,35 @@ void evaluation_applies_model_locks_even_before_training_visits_them() {
          "the best response cannot deviate from an untrained lock", .30);
 }
 
+void best_response_is_scored_on_independent_deals() {
+    poker::Config model;
+    model.board = cards("4c5d8h9sJc");
+    model.current_bet = model.last_full_raise = 10;
+    model.seats = {{10, 0, 0, 0, false, {}, {{cards("3c3d"), 1}}},
+                   {0, 10, 10, 0, false, {}, {{cards("2c2d"), 1}, {cards("AcAd"), 1}}}};
+    const auto game = poker::build_game(model);
+
+    bool positive = false, negative = false;
+    double total = 0;
+    for (std::uint64_t seed = 1; seed <= 8; ++seed) {
+        poker::SampleOptions options{1, seed};
+        options.eval_iterations = 1800;
+        const auto sampled = poker::solve_sampled(model, options);
+        const auto exact = gto::evaluate(game, sampled.strategy);
+        // Calling pays +10 or -10 with equal probability. Folding pays zero.
+        near(exact.utilities[0], 0, "the frozen policy has zero exact EV");
+        near(exact.nash_conv, 0, "neither response improves the indifferent exact policy");
+        near(sampled.sampled_nash_conv,
+             sampled.sampled_best_response_utilities[0] - sampled.expected_utilities[0],
+             "the reported estimate preserves the signed response gain");
+        positive |= sampled.sampled_nash_conv > 0;
+        negative |= sampled.sampled_nash_conv < 0;
+        total += sampled.sampled_nash_conv;
+    }
+    check(positive && negative, "independent scoring can estimate gains on either side of the exact zero");
+    near(total / 8, 0, "held-out estimates stay centered near the exact value", .06);
+}
+
 }  // namespace
 
 int main() {
@@ -204,5 +233,6 @@ int main() {
         {"sampled best response includes uniform fallback decisions", evaluation_optimizes_untrained_uniform_fallback_nodes},
         {"untrained later-street improvements propagate through best response", evaluation_propagates_untrained_later_street_improvements},
         {"untrained model locks remain part of the reported policy", evaluation_applies_model_locks_even_before_training_visits_them},
+        {"sampled best response is scored on independent deals", best_response_is_scored_on_independent_deals},
     });
 }

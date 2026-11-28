@@ -34,12 +34,13 @@ export function PloStudyView(
     const fallbackSpot = ploMode === 'plo5' ? DEFAULT_SOLVED_PLO5_SPOT : DEFAULT_SOLVED_PLO4_SPOT
     const activeSpot = spot?.gametype === activePloModeId ? spot : selectedPresetId === 'pre-utg' ? fallbackSpot : undefined
     const canLock = activeSpot?.solvedInBrowser && activeSpot.street === 'river'
+    const showStats = activeSpot?.sampleEvidence?.conditionalStatsAvailable !== false
     const actions = activeSpot?.actions ?? []
     const colorByCode = actionColorMap(actions)
     const boardCards = parseBoardCards(activeSpot?.board ?? '')
     const bucketEntries = Object.entries(activeSpot?.ploBuckets ?? {})
       .filter(([, cell]) => cell.combos > 0)
-      .sort((a, b) => b[1].ev - a[1].ev || b[1].combos - a[1].combos)
+      .sort((a, b) => (showStats ? b[1].ev - a[1].ev : 0) || b[1].combos - a[1].combos)
 
     return (
       <section id="study" data-view="study" class="rw-study-shell" aria-label="PLO 解算浏览器">
@@ -132,15 +133,14 @@ export function PloStudyView(
                     {actions.map((a) => (
                       <th key={a.code}>{a.label}</th>
                     ))}
-                    <th>EQ</th>
-                    <th>EV (bb)</th>
+                    {showStats ? <><th>EQ</th><th>EV (bb)</th></> : null}
                     {canLock ? <th>节点锁</th> : null}
                   </tr>
                 </thead>
                 <tbody>
                   {bucketEntries.length === 0 ? (
                     <tr>
-                      <td colSpan={6 + actions.length + (canLock ? 1 : 0)} class="py-6 text-center text-text-secondary">
+                      <td colSpan={(showStats ? 6 : 4) + actions.length + (canLock ? 1 : 0)} class="py-6 text-center text-text-secondary">
                         当前节点暂无分桶数据
                       </td>
                     </tr>
@@ -164,10 +164,12 @@ export function PloStudyView(
                             </td>
                           )
                         })}
-                        <td class="tabular-nums">{(cell.eq * 100).toFixed(1)}%</td>
-                        <td class="text-primary-main font-semibold tabular-nums">
-                          {cell.ev >= 0 ? `+${cell.ev.toFixed(2)}` : cell.ev.toFixed(2)}
+                        {showStats ? <>
+                          <td class="tabular-nums">{(cell.eq * 100).toFixed(1)}%</td>
+                          <td class="text-primary-main font-semibold tabular-nums">
+                            {cell.ev >= 0 ? `+${cell.ev.toFixed(2)}` : cell.ev.toFixed(2)}
                           </td>
+                        </> : null}
                         {canLock ? (
                           <td>
                             <div class="flex items-center gap-1.5">

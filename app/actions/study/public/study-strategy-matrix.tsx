@@ -177,7 +177,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
 
           const subMetric = !hasStrategy ? '—' : isRangeView || spot.actions.length === 0
             ? reachPct > 0 && reachPct < 0.01 ? '<0.01%' : `${Number(reachPct.toFixed(reachPct < 1 ? 2 : 0))}%`
-            : matrixDisplay === 'ev'
+            : spot.sampleEvidence?.conditionalStatsAvailable === false ? '—' : matrixDisplay === 'ev'
               ? `${cell ? cell.ev.toFixed(2) : '—'}`
               : matrixDisplay === 'eq'
                 ? `${cell ? (cell.eq * 100).toFixed(0) + '%' : '—'}`
@@ -234,7 +234,10 @@ export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptio
               ['eq', 'EQ'],
               ['eqr', 'EQR'],
             ] as const
-          ).filter(([metric]) => !sampleEvidence || metric !== 'eqr').map(([m, lbl]) => (
+          ).filter(([metric]) => {
+            if (metric === 'strategy' || metric === 'ranges') return true
+            return sampleEvidence?.conditionalStatsAvailable !== false && (!sampleEvidence || metric !== 'eqr')
+          }).map(([m, lbl]) => (
             <button
               key={m}
               type="button"

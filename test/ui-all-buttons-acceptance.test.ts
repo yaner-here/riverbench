@@ -572,7 +572,8 @@ async function seedAndStartTestServer() {
         sampleEvidence: solverSource === 'sampled_mccfr' ? {
           modelSha256: 'a'.repeat(64), continuation: 'sampled-showdown', rangeSource: 'test-priors',
           livePositions: ['UTG', 'BTN', 'SB', 'BB'], seeds: [42, 43],
-          trainingIterations: 600000, evaluationIterations: 400000, sampledNashConvBb100: 3.125,
+          trainingIterations: 600000, evaluationIterations: 400000, sampledNashConvBb100: -0.125,
+          conditionalStatsAvailable: false, sampledBrEvaluation: 'holdout' as const,
         } : undefined,
         actions: spot.actions.map((action) => ({ ...action, totalFreq: action.code === 'C' ? 0.25 : 0.75 / (spot.actions.length - 1) })),
         heroRangeCount: 6,
@@ -1236,7 +1237,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const sampledLine = 'preflop_actions=R2.5-F-F-C-C&history_spot=5'
     const api = await (await fetch(ctx.baseUrl + '/solutions/spot-solution/?' + query + '&' + sampledLine)).json()
     expect(api).toMatchObject({ found: true, precomputed: true, fallbackToClientSolver: false, spot: {
-      solverSource: 'sampled_mccfr', exactPrecomputed: false, sampleEvidence: { livePositions: ['UTG', 'BTN', 'SB', 'BB'] },
+      solverSource: 'sampled_mccfr', exactPrecomputed: false,
+      sampleEvidence: { livePositions: ['UTG', 'BTN', 'SB', 'BB'], conditionalStatsAvailable: false },
     } })
     await browser.navigate(ctx.baseUrl + '/study/strategy?' + query + '&' + sampledLine)
     await waitFor('[data-tst="study-sampled-evidence"]')
@@ -1259,6 +1261,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
     expect(await browser.eval(`document.querySelector('[data-tst="study-solve-status"]').textContent`)).toContain('多人翻前采样 MCCFR')
     expect(await browser.eval(`document.querySelector('[data-tst="matrix-action-frequency-C"]').textContent`)).toBe('25.0%')
+    expect(await browser.eval(`document.querySelector('[data-tst="study-sampled-evidence"]').textContent`)).toContain('未获得条件 EV 和权益')
+    expect(await browser.eval(`document.querySelector('[data-tst="study-sampled-evidence"]').textContent`)).toContain('留出样本 NashConv')
+    expect(await browser.eval(`document.querySelector('[data-tst="study-sampled-evidence"]').textContent`)).toContain('负值表示拟合响应')
+    expect(await browser.eval(`!!document.querySelector('[data-tst="matrix-display-ev"], [data-tst="matrix-display-eq"]')`)).toBe(false)
     expect(await browser.eval(`getComputedStyle(document.querySelector('.rw-matrix-13x13 button[data-hand="AA"]')).backgroundImage`)).toContain('linear-gradient')
     await browser.clickSelector('[data-hand="AA"]')
     expect(await browser.eval(`!!document.querySelector('[data-tst="study-apply-nodelock"]')`)).toBe(false)

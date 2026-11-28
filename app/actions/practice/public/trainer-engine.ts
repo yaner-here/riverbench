@@ -909,26 +909,25 @@ export async function resolveTrainerSpotSolution(params: {
     params.difficulty ?? 'standard',
   ].join('|')
   const cached = spotCache.get(cacheKey)
-  if (cached) return { spot: cached, sourceMode: cached.exactPrecomputed ? 'precomputed' : 'browser-cfr' }
+  if (cached) return { spot: cached, sourceMode: cached.solvedInBrowser ? 'browser-cfr' : 'precomputed' }
 
   // 1. Try precomputed GTO DB via GET /solutions/spot-solution/
-  try {
-    const res = await apiGetSpotSolution({
-      gametype: params.gametype,
-      depth: params.depth,
-      preflopActions: params.preflopActions,
-      flopActions: params.flopActions,
-      turnActions: params.turnActions,
-      riverActions: params.riverActions,
-      board: boardNorm,
-      historySpot: params.historySpot ?? 0,
-    })
-    if (res.found && res.spot) {
-      spotCache.set(cacheKey, res.spot)
-      return { spot: res.spot, sourceMode: 'precomputed' }
+  const res = await apiGetSpotSolution({
+    gametype: params.gametype,
+    depth: params.depth,
+    preflopActions: params.preflopActions,
+    flopActions: params.flopActions,
+    turnActions: params.turnActions,
+    riverActions: params.riverActions,
+    board: boardNorm,
+    historySpot: params.historySpot ?? 0,
+  }).catch(() => null)
+  if (res?.found && res.spot) {
+    if (res.spot.sampleEvidence?.conditionalStatsAvailable === false) {
+      throw new Error('该节点可在学习页查看策略频率，EV 评分暂不可用。')
     }
-  } catch {
-    // Fallback cleanly to Browser CFR solver
+    spotCache.set(cacheKey, res.spot)
+    return { spot: res.spot, sourceMode: 'precomputed' }
   }
 
   // 2. Fallback to Browser CFR Web Worker (ZERO server-side dynamic solver calls)

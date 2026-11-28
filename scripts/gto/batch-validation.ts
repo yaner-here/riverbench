@@ -412,7 +412,9 @@ export function validateOutput(input: unknown, job: Job, profile: Profile, model
     const evalIterations = integer(data.eval_iterations, 'sampled eval_iterations', 1)
     if (evalIterations !== sampleCfg.evalIterations) throw new Error('Sampled eval_iterations differs from job configuration')
     const nashConv = real(data.sampled_nash_conv, 'sampled NashConv')
-    if (nashConv < 0) throw new Error('Negative sampled NashConv')
+    const holdout = data.sampled_br_evaluation === 'holdout'
+    if (data.sampled_br_evaluation !== undefined && !holdout) throw new Error('Unknown sampled best response evaluation')
+    if (nashConv < 0) throw new Error('Negative sampled NashConv cannot certify a strategy')
     const expected = list(data.expected_utilities, 'expected utility').map((x) => real(x, 'expected utility'))
     const responses = list(data.sampled_best_response_utilities, 'sampled best response utility')
       .map((x) => real(x, 'sampled best response utility'))
@@ -424,8 +426,8 @@ export function validateOutput(input: unknown, job: Job, profile: Profile, model
     for (const [i, value] of expected.entries()) {
       const response = responses[i]!
       const tolerance = 8 * Number.EPSILON * Math.max(1, Math.abs(value), Math.abs(response))
-      if (response < value - tolerance) throw new Error('Sampled best response utility is below policy utility')
-      total += Math.max(response - value, 0)
+      if (!holdout && response < value - tolerance) throw new Error('Sampled best response utility is below policy utility')
+      total += holdout ? response - value : Math.max(response - value, 0)
       roundingAllowance += tolerance
     }
     if (!Number.isFinite(total) || Math.abs(total - nashConv) > roundingAllowance) {

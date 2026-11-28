@@ -176,7 +176,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
           </div> : null}
         </div>
 
-        {showDecisionDetails && !multiwayPreflop ? (
+        {showDecisionDetails && !multiwayPreflop && spot.sampleEvidence?.conditionalStatsAvailable !== false ? (
           <div class="flex flex-wrap items-center gap-2">
             <a href={practiceHref} data-tst="shrtbtn_practice_spot" class="rw-btn rw-btn-md rw-btn-primary">
               练习这个场景

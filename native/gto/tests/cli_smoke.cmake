@@ -46,7 +46,8 @@ if(NOT status STREQUAL "0")
   message(FATAL_ERROR "Sampled eval example failed (${status}): ${diagnostic}")
 endif()
 if(NOT sample_result MATCHES "\"schema\":\"river-gto-sampled/v1\"" OR
-   NOT sample_result MATCHES "\"sampled_nash_conv\":[0-9]" OR
+   NOT sample_result MATCHES "\"sampled_br_evaluation\":\"holdout\"" OR
+   NOT sample_result MATCHES "\"sampled_nash_conv\":-?[0-9]" OR
    NOT sample_result MATCHES "\"equity\":")
   message(FATAL_ERROR "Sampled eval output missing sampled_nash_conv or equity: ${sample_result}")
 endif()
