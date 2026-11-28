@@ -6,6 +6,7 @@
 @import "./tokens.css";
 @import "./shell.css" layer(components);
 @import "./pages.css" layer(components);
+@import "./decision-profile.css" layer(components);
 
 @layer utilities {
   .min-h-screen { min-height: 100vh; }
