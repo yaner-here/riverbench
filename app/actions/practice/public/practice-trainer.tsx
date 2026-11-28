@@ -25,6 +25,7 @@ import {
   type SpotActionItem,
   type TrainerSettings,
   type TrainerTableState,
+  type TrainerUrlInit,
 } from './practice-types.ts'
 import {
   createIdleTable,
@@ -43,6 +44,7 @@ import {
   resolveTrainerSpotSolution,
   rollRngDice,
   sampleSpotActionForHand,
+  type SpotBlueprint,
 } from './trainer-engine.ts'
 import { TrainerStageHeader, TrainerTables } from './practice-trainer-table-ui.tsx'
 import { TrainerInspector } from './practice-trainer-inspector.tsx'
@@ -54,6 +56,22 @@ function actionToneColor(kind: SpotActionItem['kind'], idx: number): string {
   if (idx <= 1) return 'var(--clr-R1)'
   if (idx === 2) return 'var(--clr-R2)'
   return 'var(--clr-R3)'
+}
+
+interface TrainerDeal {
+  blueprint: SpotBlueprint
+  board: string[]
+  hero: [string, string]
+  villain: [string, string]
+}
+
+function dealFromLink(link: TrainerUrlInit): Partial<TrainerDeal> {
+  const board = link.boardStr.match(/../g) ?? []
+  const [first, second] = link.heroCardsStr.match(/../g) ?? []
+  return {
+    board: board.length || link.patch.customHistorySpot !== undefined ? board : undefined,
+    hero: first && second ? [first, second] : undefined,
+  }
 }
 
 export function PracticeTrainerView(handle: Handle<{
@@ -87,7 +105,7 @@ export function PracticeTrainerView(handle: Handle<{
   const actionTimers = new Map<number, ReturnType<typeof setTimeout>>()
   const autoNextTimers = new Map<number, ReturnType<typeof setTimeout>>()
   const tableDealSeq = new Map<number, number>()
-  const tableBlueprints = new Map<number, ReturnType<typeof pickSpotBlueprint>>()
+  const tableStarts = new Map<number, TrainerDeal>()
   let timeBankInterval: ReturnType<typeof setInterval> | undefined
   let statusBanner = ''
   let savingSession = false
@@ -201,9 +219,7 @@ export function PracticeTrainerView(handle: Handle<{
 
   const dealNewHandForTable = async (
     tIdx: number,
-    fixedBoard?: string[],
-    fixedHero?: [string, string],
-    blueprintOverride?: ReturnType<typeof pickSpotBlueprint>,
+    fixed: Partial<TrainerDeal> = {},
   ) => {
     const tbl = tables[tIdx]
     if (!tbl) return
@@ -218,18 +234,14 @@ export function PracticeTrainerView(handle: Handle<{
     void handle.update()
 
     try {
-      const bp = blueprintOverride ? { ...blueprintOverride, initialTrail: blueprintOverride.initialTrail.map((x) => ({ ...x })) } : pickSpotBlueprint(settings, gameModes)
-      tableBlueprints.set(tIdx, { ...bp, initialTrail: bp.initialTrail.map((x) => ({ ...x })) })
-      const reports = bp.flopActions !== undefined && settings.startSpot !== 'preflop' ? await fetchMatchingFlopReports(bp, settings) : []
+      const bp = fixed.blueprint ?? pickSpotBlueprint(settings, gameModes)
+      const reports = !fixed.board && settings.startSpot !== 'preflop' ? await fetchMatchingFlopReports(bp, settings) : []
       if (handle.signal.aborted || tableDealSeq.get(tIdx) !== dealSeq) return
-      const boardCards = fixedBoard ?? dealPracticeBoard(settings, reports)
+      const boardCards = fixed.board ?? dealPracticeBoard(settings, reports)
       const boardStr = boardCards.join('')
       const street: TrainerTableState['street'] =
         boardCards.length >= 5 ? 'river' : boardCards.length === 4 ? 'turn' : boardCards.length === 3 ? 'flop' : 'preflop'
-      const stackBb =
-        settings.startSpot === 'custom'
-          ? (settings.customStackBb || Number(bp.depth) || 100)
-          : (Number(bp.depth) || settings.customStackBb || 100)
+      const stackBb = Number(bp.depth) || settings.customStackBb || 100
 
       const heroRangeHint =
         settings.handsMode === 'manual' && settings.manualHands.length > 0
@@ -258,11 +270,11 @@ export function PracticeTrainerView(handle: Handle<{
       })
       if (handle.signal.aborted || tableDealSeq.get(tIdx) !== dealSeq) return
 
-      const heroHole = fixedHero ?? dealHeroHand(settings, resolved.spot, boardCards)
+      const heroHole = fixed.hero ?? dealHeroHand(settings, resolved.spot, boardCards)
       const vilRangeForDeal =
         settings.customVillainRange ||
         deriveTrainerDefaultRange(bp.villainPos, bp.potType, street === 'preflop')
-      const villainHole = dealVillainHand(boardCards, heroHole, vilRangeForDeal)
+      const villainHole = fixed.villain ?? dealVillainHand(boardCards, heroHole, vilRangeForDeal)
       const dice = rollRngDice()
 
       const callAction = resolved.spot.actions.find((a) => a.kind === 'call')
@@ -271,6 +283,7 @@ export function PracticeTrainerView(handle: Handle<{
         : 0
 
       totalHandsDealt++
+      tableStarts.set(tIdx, { blueprint: bp, board: boardCards, hero: heroHole, villain: villainHole })
       Object.assign(tbl, {
         handNo: totalHandsDealt,
         phase: 'awaiting_action',
@@ -297,7 +310,7 @@ export function PracticeTrainerView(handle: Handle<{
         historySpot: bp.historySpot,
         spot: resolved.spot,
         rngRoll: dice,
-        trail: bp.initialTrail,
+        trail: bp.initialTrail.map((step) => ({ ...step })),
         lastDecision: null,
         settlementNote: '',
         sourceMode: resolved.sourceMode,
@@ -332,14 +345,8 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const repeatCurrentHand = async (tIdx: number) => {
-    const tbl = tables[tIdx]
-    if (!tbl) return
-    const savedBp = tableBlueprints.get(tIdx)
-    const initialBoard =
-      savedBp && savedBp.initialTrail.every((t) => t.street !== 'turn' && t.street !== 'river')
-        ? tbl.boardCards.slice(0, savedBp.preflopActions && !savedBp.flopActions && tbl.boardCards.length === 0 ? 0 : 3)
-        : tbl.boardCards
-    await dealNewHandForTable(tIdx, [...initialBoard], [...tbl.heroHole] as [string, string], savedBp)
+    const start = tableStarts.get(tIdx)
+    if (start && tables[tIdx]?.phase !== 'loading') await dealNewHandForTable(tIdx, start)
   }
 
   const recordDecisionPersistence = (tbl: TrainerTableState, res: NonNullable<TrainerTableState['lastDecision']>) => {
@@ -1042,16 +1049,9 @@ export function PracticeTrainerView(handle: Handle<{
       if (found) await applyDrill(found, true)
       else await startTrainingSession()
     } else if (urlInit.autoStart) {
-      const fixedBoard = urlInit.boardStr
-        ? Array.from({ length: Math.floor(urlInit.boardStr.length / 2) }, (_, i) => urlInit.boardStr.slice(i * 2, i * 2 + 2))
-        : undefined
-      const fixedHero =
-        urlInit.heroCardsStr.length >= 4
-          ? ([urlInit.heroCardsStr.slice(0, 2), urlInit.heroCardsStr.slice(2, 4)] as [string, string])
-          : undefined
       trainerLive = true
       syncTablesCount()
-      await dealNewHandForTable(0, fixedBoard, fixedHero)
+      await dealNewHandForTable(0, dealFromLink(urlInit))
     }
 
     if (urlInit.openSettingsModal) {
@@ -1075,16 +1075,9 @@ export function PracticeTrainerView(handle: Handle<{
           if (found) await applyDrill(found, true)
           else await startTrainingSession()
         } else if (nextInit.autoStart) {
-          const fixedBoard = nextInit.boardStr
-            ? Array.from({ length: Math.floor(nextInit.boardStr.length / 2) }, (_, i) => nextInit.boardStr.slice(i * 2, i * 2 + 2))
-            : undefined
-          const fixedHero =
-            nextInit.heroCardsStr.length >= 4
-              ? ([nextInit.heroCardsStr.slice(0, 2), nextInit.heroCardsStr.slice(2, 4)] as [string, string])
-              : undefined
           trainerLive = true
           syncTablesCount()
-          await dealNewHandForTable(0, fixedBoard, fixedHero)
+          await dealNewHandForTable(0, dealFromLink(nextInit))
         } else {
           void handle.update()
         }

@@ -401,8 +401,9 @@ export function pickSpotBlueprint(
   const format = mode?.format ?? 'Cash'
   const depth = settings.depth || String(mode?.stackBb ?? 100)
 
-  if (settings.startSpot === 'custom') {
-    const customDepth = String(settings.customStackBb || Number(depth) || 100)
+  const linkedNode = settings.customHistorySpot !== null
+  if (settings.startSpot === 'custom' || (settings.startSpot === 'preflop' && linkedNode)) {
+    const customDepth = settings.startSpot === 'custom' ? String(settings.customStackBb || Number(depth) || 100) : depth
     const hero: SeatPos =
       settings.heroPos !== 'random' ? settings.heroPos : settings.customActorSide === 'IP' ? 'BTN' : 'BB'
     const villain: SeatPos =
@@ -416,14 +417,14 @@ export function pickSpotBlueprint(
       depth: customDepth,
       format,
       potType: normalizePotKey(settings.preflopAction),
-      preflopActions: settings.customPreflopActions || 'F-F-F-R2.5-F-C',
+      preflopActions: linkedNode ? settings.customPreflopActions : settings.customPreflopActions || 'F-F-F-R2.5-F-C',
       flopActions: settings.customFlopActions,
       turnActions: settings.customTurnActions,
       riverActions: settings.customRiverActions,
-      historySpot: 0,
+      historySpot: settings.customHistorySpot ?? 0,
       actorPos: hero,
       villainPos: villain,
-      heroRelPos: settings.customActorSide,
+      heroRelPos: linkedNode && settings.heroPos !== 'random' ? inferRelPos(hero, villain) : settings.customActorSide,
       potBb: settings.customPotBb || 14.5,
       isFacingBet: false,
       facingBetBb: 0,

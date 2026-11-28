@@ -9,7 +9,6 @@ import {
   type TrainerSettings,
   type TrainerTableState,
 } from './practice-types.ts'
-import { pickSpotBlueprint } from './trainer-engine.ts'
 
 type TrainerStageHeaderProps = {
   activeTbl: TrainerTableState
@@ -134,7 +133,7 @@ type TrainerTablesProps = {
   submitFrequencyAction: (tIdx: number) => Promise<void>
   actionToneColor: (kind: SpotActionItem['kind'], idx: number) => string
   submitTableAction: (tIdx: number, actionCode: string) => Promise<void>
-  dealNewHandForTable: (tIdx: number, fixedBoard?: string[], fixedHero?: [string, string], blueprintOverride?: ReturnType<typeof pickSpotBlueprint>) => Promise<void>
+  dealNewHandForTable: (tIdx: number) => Promise<void>
   repeatCurrentHand: (tIdx: number) => Promise<void>
   onActiveTableIdxClick: (tIdx: number) => void
   onFreqInputsInput: (act: SpotActionItem, e: Dispatched<Event, HTMLInputElement>) => void

@@ -237,6 +237,7 @@ export interface TrainerSettings {
   customFlopActions: string
   customTurnActions: string
   customRiverActions: string
+  customHistorySpot: number | null
 
   // Tab 2: 牌面
   street: 'flop' | 'turn' | 'river'
@@ -303,6 +304,7 @@ export const DEFAULT_TRAINER_SETTINGS: TrainerSettings = {
   customFlopActions: '',
   customTurnActions: '',
   customRiverActions: '',
+  customHistorySpot: null,
 
   street: 'flop',
   specificBoard: ['', '', '', '', ''],
@@ -580,7 +582,20 @@ export function parseTrainerUrlParams(search: string): TrainerUrlInit {
     patch.street = boardRaw.length >= 10 ? 'river' : boardRaw.length >= 8 ? 'turn' : 'flop'
     if (!patch.startSpot) patch.startSpot = 'flop'
   } else if ((q.has('preflop_actions') || startSpot === 'preflop') && !boardRaw) {
-    patch.startSpot = 'preflop'
+    if (patch.startSpot !== 'custom') patch.startSpot = 'preflop'
+  }
+
+  const hasActionLine = ['preflop_actions', 'flop_actions', 'turn_actions', 'river_actions'].some((key) => q.has(key))
+  if (boardRaw && (hasActionLine || q.has('history_spot'))) patch.startSpot = 'custom'
+  if (hasActionLine || q.has('history_spot')) {
+    const actionLine = boardRaw ? [flopActions, turnActions, riverActions].join('-') : preflopActions
+    const history = Number(q.get('history_spot') ?? -1)
+    patch.customHistorySpot = Number.isSafeInteger(history) && history >= 0
+      ? history
+      : actionLine.split('-').filter(Boolean).length
+  }
+  if (patch.startSpot === 'custom' && depth && Number(depth) > 0 && Number.isFinite(Number(depth))) {
+    patch.customStackBb = Number(depth)
   }
 
   const tables = Number(q.get('fh_trainer_tables'))
@@ -592,7 +607,8 @@ export function parseTrainerUrlParams(search: string): TrainerUrlInit {
   else if (mode === 'single_spot') patch.gameMode = 'spot'
 
   const groups = q.get('fh_groups')
-  if (groups && q.get('fh_groups_selection') === 'manual') {
+  const positions = groups?.match(/^([A-Z]+)_vs_([A-Z]+)$/)
+  if (groups && !positions && q.get('fh_groups_selection') === 'manual') {
     patch.handsMode = 'manual'
     patch.manualHands = groups
       .split(',')
@@ -612,9 +628,13 @@ export function parseTrainerUrlParams(search: string): TrainerUrlInit {
     else if (preflopActions.includes('C')) patch.preflopAction = 'limp'
   }
 
-  const heroPos = q.get('heroPos') ?? q.get('hero_pos') ?? q.get('fh_hero_tmp')
+  const heroPos = q.get('heroPos') ?? q.get('hero_pos') ?? q.get('fh_hero_tmp') ?? positions?.[1]
   if (heroPos && (SEAT_POSITIONS as readonly string[]).includes(heroPos)) {
     patch.heroPos = heroPos as SeatPos
+  }
+  const villainPos = q.get('villainPos') ?? q.get('villain_pos') ?? positions?.[2]
+  if (villainPos && (SEAT_POSITIONS as readonly string[]).includes(villainPos)) {
+    patch.villainPos = villainPos as SeatPos
   }
 
   const dialogs = q.get('dialogs') ?? ''
