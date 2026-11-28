@@ -16,10 +16,7 @@ import { gtoFlopReports, gtoGameModes, gtoNodes } from './schema.ts'
 const decoder = new TextDecoder('utf-8', { fatal: true })
 
 export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
-  constructor(
-    private readonly db: GtoDb,
-    private readonly onClose?: () => void,
-  ) {}
+  constructor(private readonly db: GtoDb) {}
 
   listGameModes(filter?: GtoGameModeFilter): GtoGameMode[] {
     const conds = []
@@ -216,7 +213,4 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
     return (countRow?.count ?? 0) > 0
   }
 
-  close(): void {
-    this.onClose?.()
-  }
 }

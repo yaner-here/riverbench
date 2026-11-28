@@ -117,7 +117,6 @@ export interface IGtoLibraryRepository {
   listBoardUsage(gametype: string, depth: string, preflopActions?: string): GtoBoardUsageItem[]
   listAggregatedReports(query: GtoFlopReportQuery): { rows: GtoFlopReportRow[]; total: number }
   hasData(): boolean
-  close(): void
 }
 
 export interface IUserRepository {

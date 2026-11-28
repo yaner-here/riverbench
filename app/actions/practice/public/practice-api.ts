@@ -19,11 +19,11 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   })
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string }
   if (!res.ok) {
+    const data = (await res.json().catch(() => null)) as { error?: string } | null
     throw new Error(data?.error || `请求失败 (${res.status})`)
   }
-  return data
+  return res.json() as Promise<T>
 }
 
 export async function apiGetPracticeTotals(format = 'any'): Promise<PracticeStatsOverview> {
