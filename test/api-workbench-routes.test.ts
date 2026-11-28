@@ -2,12 +2,13 @@ import { describe, expect, spyOn, test } from 'bun:test'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter, defaultStorage } from '../app/router.ts'
+import { router } from '../app/router.ts'
+import { routes } from '../app/routes.ts'
 
 function withTestApp(
   run: (
@@ -499,4 +500,21 @@ describe('RiverBench APIs & multi-user auth isolation', () => {
       expect(((await negSpotRes.json()) as { query: { historySpot: number } }).query.historySpot).toBe(0)
     })
   })
+})
+
+test('full-tree requests reject raw duplicate, invalid and excess cards', async () => {
+  const query = new URLSearchParams({
+    cache_policy: 'bypass', full_tree_algorithm: 'cfr_plus',
+    gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflop_actions: 'F-F-F-R2.5-F-C',
+    flop_actions: 'X-X', turn_actions: 'X-X',
+  })
+  const request = () => router.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.spotSolution.href() + '?' + query))
+  for (const board of ['AsKd7c4h2sAs', 'AsKd7c4h2s3d', 'AsKd7c4h2s??', 'AsKd7cAs']) {
+    query.set('board', board)
+    const response = await request()
+    expect(response.status).toBe(422)
+    expect(await response.json()).toEqual({ error: '公共牌无效。' })
+  }
+  query.set('board', 'as Kd 7c 4h 2s')
+  expect((await request()).status).toBe(200)
 })
