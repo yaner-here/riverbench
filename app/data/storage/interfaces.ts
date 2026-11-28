@@ -640,7 +640,8 @@ export interface IHandAnalysisRepository {
       filter?: HandHistoryFilter
     },
   ): GtoReportMetricRow[]
-  getQuotaUsage(userId: string): { usedHands: number; limitHands: number; totalHands: number; totalMoves: number; correctMoves: number; mistakeMoves: number }
+  getQuotaSummary(userId: string): { usedHands: number; limitHands: number; totalHands: number; correctMoves: number; mistakeMoves: number }
+  getQuotaUsage(userId: string): ReturnType<IHandAnalysisRepository['getQuotaSummary']> & { totalMoves: number }
   listSavedFilters(userId: string, scope: 'analyze' | 'practice'): SavedFilterRecord[]
   createSavedFilter(userId: string, scope: 'analyze' | 'practice', name: string, filterJson: string): SavedFilterRecord
   deleteSavedFilter(userId: string, id: string): boolean

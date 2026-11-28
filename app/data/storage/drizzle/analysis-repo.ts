@@ -1519,21 +1519,27 @@ export class DrizzleHandAnalysisRepository implements IHandAnalysisRepository {
     return { usedHands: monthLog?.total ?? 0, limitHands: user?.limit ?? 100000 }
   }
 
+  getQuotaSummary(userId: string, now = Date.now()) {
+    const h = handHistories
+    const counts = this.db.select({
+      totalHands: sql<number>`count(*)`,
+      correctMoves: sql<number>`count(case when ${h.gtoResult} in ('best', 'correct') then 1 end)`,
+      mistakeMoves: sql<number>`count(case when ${h.gtoResult} in ('mistake', 'blunder') then 1 end)`,
+    }).from(h).where(eq(h.userId, userId)).get()!
+    return { ...this.getMonthlyQuota(userId, now), ...counts }
+  }
+
   getQuotaUsage(userId: string, now = Date.now()) {
     const h = handHistories
     const rows = this.db.select({
-      heroNickname: h.heroNickname, replayJson: h.replayJson, streetReached: h.streetReached, gtoResult: h.gtoResult,
+      heroNickname: h.heroNickname, replayJson: h.replayJson, streetReached: h.streetReached,
     }).from(h).where(eq(h.userId, userId)).all()
     let totalMoves = 0
-    let correctMoves = 0
-    let mistakeMoves = 0
     for (const row of rows) {
       const moves = extractHeroStreetMoves(row)
       totalMoves += moves.preflop + moves.flop + moves.turn + moves.river
-      if (row.gtoResult === 'best' || row.gtoResult === 'correct') correctMoves++
-      if (row.gtoResult === 'mistake' || row.gtoResult === 'blunder') mistakeMoves++
     }
-    return { ...this.getMonthlyQuota(userId, now), totalHands: rows.length, totalMoves, correctMoves, mistakeMoves }
+    return { ...this.getQuotaSummary(userId, now), totalMoves }
   }
 
   listSavedFilters(userId: string, scope: 'analyze' | 'practice'): SavedFilterRecord[] {

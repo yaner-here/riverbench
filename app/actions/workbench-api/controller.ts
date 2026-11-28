@@ -319,7 +319,7 @@ export default createController(routes.workbenchApi, {
       return json({
         user: actor.user,
         settings: storage.settings.getSettings(actor.user.id),
-        quota: storage.analysis.getQuotaUsage(actor.user.id),
+        quota: storage.analysis.getQuotaSummary(actor.user.id),
       })
     },
 
