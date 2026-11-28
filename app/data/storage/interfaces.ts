@@ -16,6 +16,7 @@ import type {
   HandStatsSummary,
   HandResultsSummary,
   GtoReportMetricRow,
+  GtoReportOptions,
   SavedFilterRecord,
 } from '../public/hand-history-types.ts'
 import type {
@@ -186,17 +187,7 @@ export interface IHandAnalysisRepository {
   ): HandHistoryRecord | null
   getHandsResults(userId: string, filter?: HandHistoryFilter): HandResultsSummary
   getHandsStats(userId: string, filter?: HandHistoryFilter): HandStatsSummary
-  getGtoReports(
-    userId: string,
-    opts?: {
-      variant?: string
-      format?: string
-      players?: number
-      street?: string
-      diff?: string
-      filter?: HandHistoryFilter
-    },
-  ): GtoReportMetricRow[]
+  getGtoReports(userId: string, opts?: GtoReportOptions): GtoReportMetricRow[]
   getQuotaSummary(userId: string): { usedHands: number; limitHands: number; totalHands: number; correctMoves: number; mistakeMoves: number }
   getQuotaUsage(userId: string): ReturnType<IHandAnalysisRepository['getQuotaSummary']> & { totalMoves: number }
   listSavedFilters(userId: string, scope: 'analyze' | 'practice'): SavedFilterRecord[]

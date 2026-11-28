@@ -154,6 +154,15 @@ export interface HandResultsSummary {
   recentHands: HandHistoryRecord[]
 }
 
+export interface GtoReportOptions {
+  variant?: string
+  format?: string
+  players?: number
+  street?: string
+  diff?: string
+  filter?: HandHistoryFilter
+}
+
 export interface GtoReportMetricRow {
   statKey: string
   label: string
