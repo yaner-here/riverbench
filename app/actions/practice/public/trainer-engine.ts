@@ -383,6 +383,27 @@ const POSITION_ORDER: Record<SeatPos, number> = {
   BTN: 5,
 }
 
+export function replayTrainerPreflopAction(
+  table: Pick<TrainerTableState, 'street' | 'gametype' | 'depth' | 'preflopActions'>,
+  actor: string,
+  actionCode: string,
+) {
+  if (table.street !== 'preflop') return
+  const players = inferPlayersCountFromGametype(table.gametype)
+  const depth = Number(table.depth)
+  const before = analyzePreflopActions(table.preflopActions, players, depth, table.gametype)
+  if (before.actorPos !== actor) return
+  const line = [before.normalized, actionCode].filter(Boolean).join('-')
+  const after = analyzePreflopActions(line, players, depth, table.gametype)
+  if (after.tokens.length !== before.tokens.length + 1) return
+  return {
+    addedBb: Number((after.committed[actor]! - before.committed[actor]!).toFixed(2)),
+    closed: after.closed,
+    highestBet: after.highestBet,
+    committed: after.committed,
+  }
+}
+
 export function inferRelPos(actor: SeatPos, villain: SeatPos): 'IP' | 'OOP' {
   return POSITION_ORDER[actor] > POSITION_ORDER[villain] ? 'IP' : 'OOP'
 }

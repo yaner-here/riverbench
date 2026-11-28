@@ -40,6 +40,7 @@ import {
   gradeTrainerDecision,
   lookupHandStrategy,
   pickSpotBlueprint,
+  replayTrainerPreflopAction,
   resolveRngTargetAction,
   resolveTrainerSpotSolution,
   rollRngDice,
@@ -502,11 +503,12 @@ export function PracticeTrainerView(handle: Handle<{
     const isCall = chosenAction.kind === 'call'
     const isAgg = chosenAction.kind === 'bet' || chosenAction.kind === 'raise' || chosenAction.kind === 'allin'
     const prevFacing = tbl.facingBetBb || 0
-    const heroPutIn = isCall
+    const heroPreflop = replayTrainerPreflopAction(tbl, tbl.heroPos, chosenAction.code)
+    const heroPutIn = heroPreflop?.addedBb ?? (isCall
       ? Number(chosenAction.sizeBb ?? prevFacing)
       : isAgg
         ? Math.min(tbl.heroStackBb, Number(chosenAction.sizeBb ?? 0))
-        : 0
+        : 0)
     if (heroPutIn > 0) {
       tbl.potBb = Number((tbl.potBb + heroPutIn).toFixed(1))
       tbl.heroStackBb = Math.max(0, Number((tbl.heroStackBb - heroPutIn).toFixed(1)))
@@ -539,11 +541,13 @@ export function PracticeTrainerView(handle: Handle<{
     applyStreetAddition(chosenAction.code)
 
     // Street closes immediately if Hero called a bet, OR if Hero checked back IP (closing X-X)
-    let streetClosed = isCall || (chosenAction.kind === 'check' && tbl.heroRelPos === 'IP')
+    let streetClosed = heroPreflop?.closed ?? (isCall || (chosenAction.kind === 'check' && tbl.heroRelPos === 'IP'))
 
     // Otherwise Villain genuinely acts on the current street using GTO solver frequencies!
     if (!streetClosed && tbl.villainStackBb > 0.05) {
-      const vilFacingBb = isAgg ? Math.max(0, Number((heroPutIn - prevFacing).toFixed(1))) : 0
+      const vilFacingBb = heroPreflop
+        ? Math.max(0, heroPreflop.highestBet - (heroPreflop.committed[tbl.villainPos] ?? 0))
+        : isAgg ? Math.max(0, Number((heroPutIn - prevFacing).toFixed(1))) : 0
       const vilRelPos: 'IP' | 'OOP' = tbl.heroRelPos === 'OOP' ? 'IP' : 'OOP'
       const vilResolved = await resolveTrainerSpotSolution({
         gametype: tbl.gametype,
@@ -570,6 +574,7 @@ export function PracticeTrainerView(handle: Handle<{
 
       const vAct = sampleSpotActionForHand(vilResolved.spot, tbl.villainHole)
       if (vAct) {
+        const villainPreflop = replayTrainerPreflopAction(tbl, tbl.villainPos, vAct.code)
         if (vAct.kind === 'fold') {
           tbl.trail.push({
             street: tbl.street,
@@ -586,7 +591,7 @@ export function PracticeTrainerView(handle: Handle<{
         }
 
         if (vAct.kind === 'check' || vAct.kind === 'call') {
-          const vCallAmt = vAct.kind === 'call' ? Math.min(tbl.villainStackBb, vilFacingBb) : 0
+          const vCallAmt = villainPreflop?.addedBb ?? (vAct.kind === 'call' ? Math.min(tbl.villainStackBb, vilFacingBb) : 0)
           if (vCallAmt > 0) {
             tbl.potBb = Number((tbl.potBb + vCallAmt).toFixed(1))
             tbl.villainStackBb = Math.max(0, Number((tbl.villainStackBb - vCallAmt).toFixed(1)))
@@ -604,8 +609,11 @@ export function PracticeTrainerView(handle: Handle<{
         } else {
           // Villain bets (stabbing after Hero OOP check) or raises Hero's bet -> Hero gets to respond on the SAME street!
           const vRawTarget = Math.min(tbl.villainStackBb + prevFacing, Math.max(vilFacingBb * 2, Number(vAct.sizeBb ?? tbl.potBb * 0.5)))
-          const vPutIn = Math.min(tbl.villainStackBb, Math.max(0.5, Number((vRawTarget - prevFacing).toFixed(1))))
-          const heroToCall = Math.max(0, Number((vPutIn - vilFacingBb).toFixed(1)))
+          const vPutIn = villainPreflop?.addedBb ??
+            Math.min(tbl.villainStackBb, Math.max(0.5, Number((vRawTarget - prevFacing).toFixed(1))))
+          const heroToCall = villainPreflop
+            ? Math.max(0, villainPreflop.highestBet - (villainPreflop.committed[tbl.heroPos] ?? 0))
+            : Math.max(0, Number((vPutIn - vilFacingBb).toFixed(1)))
           tbl.potBb = Number((tbl.potBb + vPutIn).toFixed(1))
           tbl.villainStackBb = Math.max(0, Number((tbl.villainStackBb - vPutIn).toFixed(1)))
           tbl.trail.push({
