@@ -1,6 +1,7 @@
 /** @jsxImportSource remix/component */
+import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { RemixNode } from 'remix/component'
@@ -28,10 +29,9 @@ import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { MULTIWAY_ALL_IN_HAND } from './fixtures/analyze-reports-histories.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
-import { DrizzleGtoLibraryRepository } from '../app/data/storage/drizzle/gto-library-repo.ts'
 import { gtoGameModes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
-import type { IGtoLibraryRepository } from '../app/data/storage/interfaces.ts'
+import type { GtoSpotPayload, IGtoLibraryRepository } from '../app/data/storage/interfaces.ts'
 import { createAppRouter } from '../app/router.ts'
 
 const resolveClientEntry = async (_id: string, component: { name: string }) => ({
@@ -58,6 +58,7 @@ function withIsolatedApp(
   run: (ctx: {
     app: ReturnType<typeof createAppRouter>
     storage: ReturnType<typeof createDrizzleStorageContext>
+    wbPath: string
   }) => Promise<void>,
 ) {
   const dir = mkdtempSync(join(tmpdir(), 'rw-analyze-biz-'))
@@ -96,7 +97,7 @@ function withIsolatedApp(
     seedDefaults: true,
   })
   const app = createAppRouter({ storage })
-  return run({ app, storage }).finally(() => {
+  return run({ app, storage, wbPath }).finally(() => {
     storage.close()
     Bun.gc(true)
     try {
@@ -397,29 +398,94 @@ Total pot 200 | Rake 0`
     expect(res.hands[2]!.format).toBe('MTT')
   })
 
-  test.skipIf(!existsSync('data/gto-library.sqlite'))('grades all DEMO_BATCHES hands as solved against real local precomputed GTO library (Flop + Preflop)', () => {
-    const { db, sqlite } = openGtoLibrarySqlite('data/gto-library.sqlite', { readonly: true })
-    const gto = new DrizzleGtoLibraryRepository(db, () => sqlite.close())
-    try {
-      let totalHands = 0
-      for (const batch of DEMO_BATCHES) {
-        const res = importMultiFormatHands(batch.text, gto, { sourceOverride: batch.source })
-        expect(res.hands.length).toBeGreaterThan(0)
-        for (const h of res.hands) {
-          totalHands++
-          expect(h.status).toBe('solved')
-          expect(h.gtoResult).not.toBe('unsolved')
-          expect(h.gtoScore).toBeGreaterThan(0)
-        }
-      }
-      expect(totalHands).toBe(8)
-    } finally {
-      gto.close()
+  test('grades covered demo hands and leaves hands without strategy data unsolved', () => {
+    const spot: GtoSpotPayload = {
+      spotKey: 'fixture-btn-open', gametype: 'Cash6mGeneral_6mNL50R50', depth: '100',
+      street: 'preflop', board: '', preflopActions: 'F-F-F', flopActions: '', turnActions: '', riverActions: '',
+      historySpot: 3, actorPos: 'BTN', villainPos: 'BB', potType: 'SRP', potBb: 1.5, stackBb: 100,
+      exactPrecomputed: true, solverSource: 'native_cfr',
+      actions: [
+        { code: 'F', label: 'Fold', kind: 'fold', totalFreq: 0, combosCount: 0 },
+        { code: 'R2.5', label: 'Raise', kind: 'raise', sizeBb: 2.5, totalFreq: 1, combosCount: 4 },
+      ],
+      heroRangeCount: 4, villainRangeCount: 0, avgEv: 1, avgEq: 0, avgEqr: 0,
+      matrix: {
+        AKs: { hand: 'AKs', combos: 4, reach: 1, ev: 1, eq: 0, eqr: 0,
+          probs: { F: 0, 'R2.5': 1 }, actionEvs: { F: 0, 'R2.5': 1 } },
+      },
+      combos: [], breakdown: [], blockers: [], historyTrail: [],
     }
+    const gradeDemo = (gto: IGtoLibraryRepository) => DEMO_BATCHES.flatMap((batch) =>
+      importMultiFormatHands(batch.text, gto, { sourceOverride: batch.source }).hands,
+    )
+    const gto: IGtoLibraryRepository = {
+      ...emptyGto,
+      getSpotSolution: (query) =>
+        query.gametype === spot.gametype && query.depth === spot.depth &&
+        query.preflopActions === spot.preflopActions && !query.board ? spot : null,
+    }
+    const hands = gradeDemo(gto)
+    expect(hands).toHaveLength(8)
+    expect(hands.filter((hand) => hand.status === 'solved')).toEqual([
+      expect.objectContaining({ externalHandId: '9101001', gtoResult: 'best', gtoScore: 100 }),
+    ])
+    const uncovered = { ...spot.matrix.AKs!, combos: 0, reach: 0, probs: { F: 0, 'R2.5': 0 } }
+    spot.matrix.AKs = uncovered
+    expect(gradeDemo(gto).find((hand) => hand.externalHandId === '9101001')).toMatchObject({
+      status: 'unsolved', gtoResult: 'unsolved',
+    })
   })
 })
 
 describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GTO Reports', () => {
+  test('imports matching hand numbers from separate sites and deduplicates within each site', async () => {
+    await withIsolatedApp(async ({ app }) => {
+      const pokerStars = SAMPLE_POKERSTARS_HAND
+      const ggPoker = pokerStars.replace('PokerStars Hand', 'GGPoker Poker Hand').replaceAll('As Kd', 'Kh Qd')
+      const upload = (text: string) => app.fetch(new Request('http://127.0.0.1/hand-history/upload/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      }))
+
+      const response = await upload([pokerStars, ggPoker, pokerStars].join('\n\n'))
+      expect(response.status).toBe(201)
+      const imported = await response.json()
+      expect(imported.hands.map((hand: HandHistoryRow) => [hand.site, hand.externalHandId, hand.holeCards]))
+        .toEqual([['PokerStars', '876543210', 'AsKd'], ['GGPoker', '876543210', 'KhQd']])
+      expect(imported.warnings).toContain('跳过 1 个重复牌谱编号。')
+      expect((await upload(ggPoker)).status).toBe(409)
+    })
+  })
+
+  test('rolls back a failed quota write and allows a clean upload retry', async () => {
+    await withIsolatedApp(async ({ app, storage, wbPath }) => {
+      const sqlite = new Database(wbPath)
+      try {
+        sqlite.exec(`CREATE TRIGGER fail_quota_write BEFORE INSERT ON quota_usage_logs
+          BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END`)
+        const userId = storage.users.findByEmail('player@example.com')!.id
+        const upload = () => app.fetch(new Request('http://127.0.0.1/hand-history/upload/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: SAMPLE_POKERSTARS_HAND }),
+        }))
+        const failed = await upload()
+        expect(failed.status).toBe(400)
+        expect(await failed.json()).toMatchObject({ error: expect.stringContaining('simulated write failure') })
+        expect(storage.analysis.listBatches(userId)).toEqual([])
+        expect(storage.analysis.getQuotaUsage(userId)).toMatchObject({ totalHands: 0, usedHands: 0 })
+
+        sqlite.exec('DROP TRIGGER fail_quota_write')
+        expect((await upload()).status).toBe(201)
+        expect(storage.analysis.listBatches(userId)).toHaveLength(1)
+        expect(storage.analysis.getQuotaUsage(userId)).toMatchObject({ totalHands: 1, usedHands: 1 })
+      } finally {
+        sqlite.close()
+      }
+    })
+  })
+
   test('enforces XML rejection, cross-batch dedup, monthly quota limit, and non-refund on batch delete', async () => {
     await withIsolatedApp(async ({ app, storage }) => {
       // 1. Reject XML payload
@@ -542,7 +608,7 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
         rawText: `raw-${i}`,
         tag: '',
         tagColor: '',
-        note: '',
+        note: i === 0 || i === 519 ? 'Étiquette 牌谱' : '',
         playedAt: 1700000000000 + i * 1000,
       }))
       const inserted = storage.analysis.insertHands(demoUserId, batch.id, rows)
@@ -575,8 +641,19 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
         )
       ).json()
       expect(page1.total).toBe(520)
+      expect(page1.rows).toHaveLength(50)
+      expect(page1.rows[0].externalHandId).toBe('BIG-520')
       expect(page1.summary.avgEvLossBb).toBe(1)
       expect(page1.summary.netWonBb).toBe(520)
+
+      const searchPage = storage.analysis.listHands(demoUserId, { search: 'éTIQUETTE', limit: 1, offset: 1 })
+      expect(searchPage).toMatchObject({
+        total: 2, rows: [{ externalHandId: 'BIG-1' }], summary: { avgEvLossBb: 1, netWonBb: 2 },
+      })
+      expect(storage.analysis.listHands(demoUserId, { search: 'éTIQUETTE', offset: 2 }).rows).toEqual([])
+      expect(storage.analysis.getQuotaUsage(demoUserId)).toMatchObject({
+        usedHands: 520, totalHands: 520, totalMoves: 2080, correctMoves: 520, mistakeMoves: 0,
+      })
 
       // 3. Results includes full byPosition with MP & LJ (not truncated to 100 recentHands)
       const resultsRes = (await (

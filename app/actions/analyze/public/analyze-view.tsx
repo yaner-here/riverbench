@@ -470,13 +470,12 @@ export const AnalyzePage = clientEntry(
       loadingUploads = true
       void handle.update()
       try {
-        const [batchRes, quotaRes] = await Promise.all([
-          fetchJson<{ results: AnalysisBatchRow[]; quota: QuotaSummary }>(routes.workbenchApi.hhBatchesList.href()),
-          fetchJson<QuotaSummary>(routes.workbenchApi.hhQuota.href()),
-        ])
+        const batchRes = await fetchJson<{ results: AnalysisBatchRow[]; quota: QuotaSummary }>(
+          routes.workbenchApi.hhBatchesList.href(),
+        )
         if (seq !== uploadsSeq || handle.signal.aborted) return
         batches = batchRes.results ?? []
-        quota = quotaRes ?? batchRes.quota ?? null
+        quota = batchRes.quota ?? null
       } catch {
         if (seq !== uploadsSeq || handle.signal.aborted) return
         batches = []

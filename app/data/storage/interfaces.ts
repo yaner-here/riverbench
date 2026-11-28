@@ -296,7 +296,7 @@ export interface AnalysisBatchRecord {
   gradedCount: number
   avgGtoScore: number
   netWonBb: number
-  allInEvBb: number
+  allInEvBb: number | null
   status: 'processing' | 'completed' | 'failed'
   createdAt: number
 }
@@ -584,6 +584,13 @@ export type ProfileHand = Pick<HandHistoryRecord,
   'stakes' | 'holeCards' | 'board' | 'replayJson'
 >
 
+export type HandHistoryDraft = Omit<HandHistoryRecord, 'id' | 'userId' | 'batchId' | 'createdAt'>
+
+export type HandHistoryImport =
+  | { status: 'imported'; batch: AnalysisBatchRecord; hands: HandHistoryRecord[]; duplicateCount: number }
+  | { status: 'duplicate'; duplicateCount: number }
+  | { status: 'over_quota'; quota: ReturnType<IHandAnalysisRepository['getQuotaUsage']>; handCount: number }
+
 export interface IHandAnalysisRepository {
   listProfileIdentities(userId: string, scope: HandHistoryFilter): Array<{ site: string; nickname: string; count: number }>
   listProfileHands(userId: string, scope: HandHistoryFilter, site: string, nickname: string, limit: number): {
@@ -592,8 +599,8 @@ export interface IHandAnalysisRepository {
   createBatch(userId: string, input: Omit<AnalysisBatchRecord, 'id' | 'userId' | 'createdAt'>): AnalysisBatchRecord
   listBatches(userId: string, opts?: { limit?: number; offset?: number }): AnalysisBatchRecord[]
   deleteBatch(userId: string, batchId: string): boolean
-  findExistingExternalHandKeys(userId: string, keys: Array<{ site: string; externalHandId: string }>): Set<string>
-  insertHands(userId: string, batchId: string, hands: Array<Omit<HandHistoryRecord, 'id' | 'userId' | 'batchId' | 'createdAt'>>): HandHistoryRecord[]
+  importHands(userId: string, source: string, filename: string, hands: HandHistoryDraft[]): HandHistoryImport
+  insertHands(userId: string, batchId: string, hands: HandHistoryDraft[]): HandHistoryRecord[]
   listHands(userId: string, filter?: HandHistoryFilter): { rows: HandHistoryRecord[]; total: number; summary: { avgEvLossBb: number; netWonBb: number } }
   getHand(userId: string, handId: string): HandHistoryRecord | null
   updateHandNoteTag(userId: string, handId: string, patch: { note?: string; tag?: string; tagColor?: string }): HandHistoryRecord | null

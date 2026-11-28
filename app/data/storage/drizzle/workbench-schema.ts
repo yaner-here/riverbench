@@ -72,7 +72,7 @@ export const analysisBatches = sqliteTable(
     gradedCount: integer('graded_count').notNull().default(0),
     avgGtoScore: real('avg_gto_score').notNull().default(0),
     netWonBb: real('net_won_bb').notNull().default(0),
-    allInEvBb: real('all_in_ev_bb').notNull().default(0),
+    allInEvBb: real('all_in_ev_bb').default(0),
     status: text('status').notNull().default('completed'),
     createdAt: integer('created_at').notNull(),
   },

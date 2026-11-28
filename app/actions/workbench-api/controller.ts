@@ -185,6 +185,39 @@ const AVAILABLE_HAND_COLUMNS = [
   { key: 'tag', label: '标签', sortable: false, defaultVisible: true },
 ]
 
+function readAccountSettings(context: AppContext) {
+  const actor = requireActorUser(context)
+  if (!actor.ok) return actor.response
+  return json(context.get(StorageKey).settings.getSettings(actor.user.id))
+}
+
+async function saveAccountSettings(context: AppContext, allowLegacyJsonFields = false) {
+  const actor = requireActorUser(context)
+  if (!actor.ok) return actor.response
+  try {
+    const body = await readJsonBody(context.request)
+    if (
+      body.trainerPrefs !== undefined &&
+      (!body.trainerPrefs || typeof body.trainerPrefs !== 'object' || Array.isArray(body.trainerPrefs))
+    ) {
+      return json({ error: 'trainerPrefs 必须为对象。' }, 400)
+    }
+    const fields = ['appearance', 'hotkeys', 'gameSettings', 'dashboardTiles', 'trainerPrefs']
+    const encoded = Object.fromEntries(fields.map((field) => {
+      const column = `${field}Json`
+      const value = allowLegacyJsonFields && body[column] !== undefined ? body[column] : JSON.stringify(body[field])
+      return [column, value]
+    }))
+    return json(context.get(StorageKey).settings.upsertSettings(actor.user.id, {
+      locale: body.locale,
+      variant: body.variant,
+      ...encoded,
+    }))
+  } catch (err) {
+    return json({ error: err instanceof Error ? err.message : allowLegacyJsonFields ? '保存设置失败。' : '更新设置失败。' }, 400)
+  }
+}
+
 export default createController(routes.workbenchApi, {
   actions: {
     async authLogin(context: AppContext) {
@@ -304,44 +337,10 @@ export default createController(routes.workbenchApi, {
       })
     },
 
-    accountSettingsGet(context: AppContext) {
-      const actor = requireActorUser(context)
-      if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      return json(storage.settings.getSettings(actor.user.id))
-    },
-
-    async accountSettingsPut(context: AppContext) {
-      const actor = requireActorUser(context)
-      if (!actor.ok) return actor.response
-      try {
-        const storage = context.get(StorageKey)
-        const body = await readJsonBody(context.request)
-        if (
-          body.trainerPrefs !== undefined &&
-          (!body.trainerPrefs || typeof body.trainerPrefs !== 'object' || Array.isArray(body.trainerPrefs))
-        ) {
-          return json({ error: 'trainerPrefs 必须为对象。' }, 400)
-        }
-        const updated = storage.settings.upsertSettings(actor.user.id, {
-          ...(body.locale !== undefined ? { locale: body.locale } : {}),
-          ...(body.variant !== undefined ? { variant: body.variant } : {}),
-          ...(body.appearance !== undefined ? { appearanceJson: JSON.stringify(body.appearance) } : {}),
-          ...(body.appearanceJson !== undefined ? { appearanceJson: body.appearanceJson } : {}),
-          ...(body.hotkeys !== undefined ? { hotkeysJson: JSON.stringify(body.hotkeys) } : {}),
-          ...(body.hotkeysJson !== undefined ? { hotkeysJson: body.hotkeysJson } : {}),
-          ...(body.gameSettings !== undefined ? { gameSettingsJson: JSON.stringify(body.gameSettings) } : {}),
-          ...(body.gameSettingsJson !== undefined ? { gameSettingsJson: body.gameSettingsJson } : {}),
-          ...(body.dashboardTiles !== undefined ? { dashboardTilesJson: JSON.stringify(body.dashboardTiles) } : {}),
-          ...(body.dashboardTilesJson !== undefined ? { dashboardTilesJson: body.dashboardTilesJson } : {}),
-          ...(body.trainerPrefs !== undefined ? { trainerPrefsJson: JSON.stringify(body.trainerPrefs) } : {}),
-          ...(body.trainerPrefsJson !== undefined ? { trainerPrefsJson: body.trainerPrefsJson } : {}),
-        })
-        return json(updated)
-      } catch (err) {
-        return json({ error: err instanceof Error ? err.message : '保存设置失败。' }, 400)
-      }
-    },
+    accountSettingsGet: readAccountSettings,
+    accountSettingsPut: (context) => saveAccountSettings(context, true),
+    accountsSettingsGet: readAccountSettings,
+    accountsSettingsPatch: (context) => saveAccountSettings(context),
 
     practiceDrillsList(context: AppContext) {
       const actor = requireActorUser(context)
@@ -747,40 +746,6 @@ export default createController(routes.workbenchApi, {
       }
     },
 
-    accountsSettingsGet(context: AppContext) {
-      const actor = requireActorUser(context)
-      if (!actor.ok) return actor.response
-      const storage = context.get(StorageKey)
-      return json(storage.settings.getSettings(actor.user.id))
-    },
-
-    async accountsSettingsPatch(context: AppContext) {
-      const actor = requireActorUser(context)
-      if (!actor.ok) return actor.response
-      try {
-        const storage = context.get(StorageKey)
-        const body = await readJsonBody(context.request)
-        if (
-          body.trainerPrefs !== undefined &&
-          (!body.trainerPrefs || typeof body.trainerPrefs !== 'object' || Array.isArray(body.trainerPrefs))
-        ) {
-          return json({ error: 'trainerPrefs 必须为对象。' }, 400)
-        }
-        const updated = storage.settings.upsertSettings(actor.user.id, {
-          ...(body.locale !== undefined ? { locale: body.locale } : {}),
-          ...(body.variant !== undefined ? { variant: body.variant } : {}),
-          ...(body.appearance !== undefined ? { appearanceJson: JSON.stringify(body.appearance) } : {}),
-          ...(body.hotkeys !== undefined ? { hotkeysJson: JSON.stringify(body.hotkeys) } : {}),
-          ...(body.gameSettings !== undefined ? { gameSettingsJson: JSON.stringify(body.gameSettings) } : {}),
-          ...(body.dashboardTiles !== undefined ? { dashboardTilesJson: JSON.stringify(body.dashboardTiles) } : {}),
-          ...(body.trainerPrefs !== undefined ? { trainerPrefsJson: JSON.stringify(body.trainerPrefs) } : {}),
-        })
-        return json(updated)
-      } catch (err) {
-        return json({ error: err instanceof Error ? err.message : '更新设置失败。' }, 400)
-      }
-    },
-
     gameModes(context: AppContext) {
       const storage = context.get(StorageKey)
       const q = context.url.searchParams
@@ -955,63 +920,28 @@ export default createController(routes.workbenchApi, {
           return json({ error: '未能解析出可回放手牌。', warnings: imported.warnings }, 400)
         }
 
-        // Cross-batch deduplication by (site, externalHandId) per user
-        const existingKeys = storage.analysis.findExistingExternalHandKeys(
-          actor.user.id,
-          imported.hands
-            .filter((h) => Boolean(h.externalHandId))
-            .map((h) => ({ site: h.site, externalHandId: h.externalHandId! })),
-        )
-        const batchSeen = new Set<string>()
-        const uniqueHands = imported.hands.filter((h) => {
-          if (!h.externalHandId) return true
-          const key = `${h.site}::${h.externalHandId}`
-          if (existingKeys.has(key) || batchSeen.has(key)) return false
-          batchSeen.add(key)
-          return true
-        })
-        const duplicateCount = imported.hands.length - uniqueHands.length
-        const warnings = [...imported.warnings]
-        if (duplicateCount > 0) {
-          warnings.push(`已跳过 ${duplicateCount} 手已导入的重复手牌。`)
-        }
-        if (uniqueHands.length === 0) {
-          return json({ error: `所选 ${duplicateCount} 手牌均已导入分析库，无需重复上传。`, warnings, duplicateCount }, 409)
-        }
-
-        // Monthly quota enforcement before persisting
-        const quota = storage.analysis.getQuotaUsage(actor.user.id)
-        if (quota.usedHands + uniqueHands.length > quota.limitHands) {
+        const result = storage.analysis.importHands(actor.user.id, imported.summary.source, filename, imported.hands)
+        if (result.status === 'over_quota') {
+          const { quota, handCount } = result
           const remaining = Math.max(0, quota.limitHands - quota.usedHands)
           return json(
             {
-              error: `本月分析配额不足：剩余 ${remaining} 手，本次需导入 ${uniqueHands.length} 手（月度上限 ${quota.limitHands} 手）。`,
+              error: `本月分析配额不足：剩余 ${remaining} 手，本次需导入 ${handCount} 手（月度上限 ${quota.limitHands} 手）。`,
               quota,
             },
             403,
           )
         }
 
-        const solvedUnique = uniqueHands.filter((h) => h.status === 'solved')
-        const gradedCount = solvedUnique.length
-        const avgGtoScore = gradedCount
-          ? Number((solvedUnique.reduce((s, h) => s + h.gtoScore, 0) / gradedCount).toFixed(1))
-          : 0
-        const netWonBb = Number(uniqueHands.reduce((s, h) => s + h.winLossBb, 0).toFixed(2))
-        const allInEvBb = Number(uniqueHands.reduce((s, h) => s + (h.allInEvBb ?? h.winLossBb), 0).toFixed(2))
-
-        const batch = storage.analysis.createBatch(actor.user.id, {
-          source: imported.summary.source,
-          filename,
-          handCount: uniqueHands.length,
-          gradedCount,
-          avgGtoScore,
-          netWonBb,
-          allInEvBb,
-          status: 'completed',
-        })
-
-        const hands = storage.analysis.insertHands(actor.user.id, batch.id, uniqueHands)
+        const { duplicateCount } = result
+        const warnings = [...imported.warnings]
+        if (duplicateCount > 0) {
+          warnings.push(`已跳过 ${duplicateCount} 手已导入的重复手牌。`)
+        }
+        if (result.status === 'duplicate') {
+          return json({ error: `所选 ${duplicateCount} 手牌均已导入分析库，无需重复上传。`, warnings, duplicateCount }, 409)
+        }
+        const { batch, hands } = result
         return json({ batch, hands, warnings, duplicateCount }, 201)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '导入手牌失败。' }, 400)

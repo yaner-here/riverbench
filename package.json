@@ -28,7 +28,6 @@
     "solver:bench": "bun scripts/solver-bench.ts"
   },
   "dependencies": {
-    "@tabler/icons": "^3.53.0",
     "@tensorflow/tfjs": "4.22.0",
     "drizzle-orm": "^0.45.4",
     "remix": "3.3.0"

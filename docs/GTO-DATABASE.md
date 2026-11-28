@@ -11,3 +11,5 @@ This project separates **read-only precomputed GTO lookup** from **real-time int
 
 3. **Exact Reference Adapters (`app/data/reference/`)**
    - Bun uses the same `river-gto.wasm` binary for the river and turn APIs, PLO4/PLO5 offline river jobs (`scripts/solve-offline-river.ts`), and local benchmarks (`bun run solver:bench`). The adapters preserve public node IDs, input limits, and response formats. The offline tool archives the binary and adapter sources with their SHA-256 hashes.
+
+Run `bun scripts/check-demo-gto-coverage.ts [path-to-gto-library.sqlite]` to report how many Analyze demo hands the selected library can grade. The check opens the library read-only. Without a path it uses `RW_GTO_DB` or the default local library.
