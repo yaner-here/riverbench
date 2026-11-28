@@ -1,10 +1,10 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { type HandStatsBreakdownRow, type HandStatsData } from './analyze-types.ts'
 import { StatsSummary, StatsBreakdown } from './analyze-stats-ui.tsx'
+import type { HandStatsBreakdownRow, HandStatsSummary } from '../../../data/public/hand-history-types.ts'
 
 export interface StatsViewProps {
-  data: HandStatsData | null
+  data: HandStatsSummary | null
   loading: boolean
   importingDemo: boolean
   embedded?: boolean
@@ -18,7 +18,7 @@ export function StatsView(handle: Handle<StatsViewProps>) {
 
   return () => {
     const { data, loading, importingDemo, embedded, onImportDemo } = handle.props
-    const stats: HandStatsData = data ?? {
+    const stats: HandStatsSummary = data ?? {
       handsCount: 0,
       movesCount: 0,
       gtoScorePct: null,

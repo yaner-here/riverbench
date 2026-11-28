@@ -3,11 +3,11 @@ import { on, type Handle } from 'remix/component'
 import { ReportsView, type ReportsViewProps } from './analyze-reports-view.tsx'
 import { ResultsView, type ResultsViewProps } from './analyze-results-view.tsx'
 import { StatsView, type StatsViewProps } from './analyze-stats-view.tsx'
-import { type HandResultsData, type HandStatsData } from './analyze-types.ts'
+import type { HandResultsSummary, HandStatsSummary } from '../../../data/public/hand-history-types.ts'
 
 type AnalyzeReportOverviewProps = {
-  resultsData: HandResultsData | null
-  statsData: HandStatsData | null
+  resultsData: HandResultsSummary | null
+  statsData: HandStatsSummary | null
 }
 
 function AnalyzeReportOverview(handle: Handle<AnalyzeReportOverviewProps>) {

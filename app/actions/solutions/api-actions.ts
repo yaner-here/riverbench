@@ -1,4 +1,4 @@
-import type { GtoSpotQuery } from '../../data/storage/interfaces.ts'
+import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { requireActorUser, StorageKey } from '../../middleware/storage.ts'
 import type { AppContext } from '../../router.ts'
 import { analyzePreflopActions, inferPlayersCountFromGametype } from '../../data/public/hand-progression.ts'

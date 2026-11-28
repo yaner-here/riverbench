@@ -23,7 +23,6 @@ import {
   type PracticeStatsOverview,
   type PracticeSub,
   type SessionTelemetryHand,
-  type SpotActionItem,
   type TrainerSettings,
   type TrainerTableState,
   type TrainerUrlInit,
@@ -52,8 +51,9 @@ import {
 import { TrainerStageHeader, TrainerTables } from './practice-trainer-table-ui.tsx'
 import { TrainerInspector } from './practice-trainer-inspector.tsx'
 import { TrainerStopDialog } from './practice-trainer-stop-dialog.tsx'
+import type { GtoSpotAction } from '../../../data/public/gto-library-types.ts'
 
-function actionToneColor(kind: SpotActionItem['kind'], idx: number): string {
+function actionToneColor(kind: GtoSpotAction['kind'], idx: number): string {
   if (kind === 'fold') return 'var(--clr-F)'
   if (kind === 'check' || kind === 'call') return 'var(--clr-X)'
   if (idx <= 1) return 'var(--clr-R1)'
@@ -501,7 +501,7 @@ export function PracticeTrainerView(handle: Handle<{
     })
   }
 
-  const advanceStreetOrComplete = async (tbl: TrainerTableState, chosenAction: SpotActionItem, dealSeq: number) => {
+  const advanceStreetOrComplete = async (tbl: TrainerTableState, chosenAction: GtoSpotAction, dealSeq: number) => {
     if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
 
     // End immediately if folded or single-spot mode

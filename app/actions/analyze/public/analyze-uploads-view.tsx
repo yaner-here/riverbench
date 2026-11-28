@@ -1,11 +1,12 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
-import { type AnalysisBatchRow, type QuotaSummary } from './analyze-types.ts'
+import { type QuotaSummary } from './analyze-types.ts'
 import { UploadsDropzone, UploadBatchFilters, UploadBatchList, UploadPasteDialog } from './analyze-upload-ui.tsx'
+import type { AnalysisBatchRecord } from '../../../data/public/hand-history-types.ts'
 
 export interface UploadsViewProps {
-  batches: AnalysisBatchRow[]
+  batches: AnalysisBatchRecord[]
   quota: QuotaSummary | null
   loading: boolean
   uploading: boolean

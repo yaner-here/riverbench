@@ -1,5 +1,5 @@
 import { computePreflopFallbackSpot } from '../../app/data/public/preflop-spot.ts'
-import type { GtoSpotPayload } from '../../app/data/storage/interfaces.ts'
+import type { GtoSpotPayload } from '../../app/data/public/gto-library-types.ts'
 
 export const cashPreflop = { gametype: 'Cash4mGeneral_4mNL50R50', depth: '50' }
 export const liveFourWay = { ...cashPreflop, preflopActions: 'R2.5-RAI-C-C', historySpot: 4 }

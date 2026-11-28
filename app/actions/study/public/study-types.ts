@@ -12,7 +12,7 @@ import {
 import { grid } from '../../../data/public/poker.js'
 import { normalizeSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from '../../../data/public/solver-client.ts'
-import type { GtoSpotPayload } from '../../../data/storage/interfaces.ts'
+import type { GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
 import { routes } from '../../../routes.ts'
 
 export type StudyMatrixView = 'strategy' | 'ranges'
@@ -43,29 +43,6 @@ export interface GameModeItem {
   nodeCount: number
   spotCount: number
   preflopDepths?: number[]
-}
-
-export interface FlopReportItem {
-  id: number
-  gametype: string
-  depth: string
-  preflopActions: string
-  flop: string
-  suitClass: 'rainbow' | 'flush_draw' | 'monotone'
-  pairClass: 'unpaired' | 'paired' | 'trips'
-  connClass: 'disconnected' | 'oesd' | 'connected'
-  highCard: string
-  midCard: string
-  lowCard: string
-  subset25: boolean
-  subset49: boolean
-  subset85: boolean
-  oopEq: number
-  ipEq: number
-  oopEv: number
-  ipEv: number
-  potBb: number
-  actionFreqs: Record<string, number>
 }
 
 export interface SavedSpotItem {

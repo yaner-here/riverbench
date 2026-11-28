@@ -1,6 +1,5 @@
 import { on, type Handle } from 'remix/component'
-
-import type { HandHistoryRow, HandResultsData } from './analyze-types.ts'
+import type { HandHistoryRecord, HandResultsSummary } from '../../../data/public/hand-history-types.ts'
 
 type WinningsChartProps = {
   showNet: boolean
@@ -14,14 +13,14 @@ type WinningsChartProps = {
   padY: 20
   maxV: number
   minV: number
-  series: HandResultsData['series']
+  series: HandResultsSummary['series']
   pointsFor: (key: 'cumWonBb' | 'cumEvBb' | 'cumSdBb' | 'cumNoSdBb') => string
   toX: (i: number) => number
   toY: (v: number) => number
-  selectedPoint: HandResultsData['series'][number] | null
+  selectedPoint: HandResultsSummary['series'][number] | null
   fmtBb: (v: number | null) => string
-  summary: HandResultsData
-  onOpenReplay: (hand: HandHistoryRow) => void
+  summary: HandResultsSummary
+  onOpenReplay: (hand: HandHistoryRecord) => void
   onOpenReplayById?: (handId: string) => void
   onToggleSeries: (key: 'net' | 'ev' | 'sd' | 'noSd') => void
   onSelectChartPoint: (idx: number) => void

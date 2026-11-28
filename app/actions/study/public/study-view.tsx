@@ -16,7 +16,7 @@ import { cards, cardText, grid, handClass, parseRange } from '../../../data/publ
 import { isCfrAbortError, runBrowserCfrSolve, runLivePreflopSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
 import { FULL_TREE_LABELS } from '../../../data/public/full-tree.ts'
 import type { LivePreflopPlan, LiveRangeSource } from '../../../data/public/live-preflop.ts'
-import type { GtoSpotPayload } from '../../../data/storage/interfaces.ts'
+import type { GtoFlopReportRow, GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
 import { routes } from '../../../routes.ts'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
 
@@ -63,7 +63,6 @@ import {
   normalizeSpotSolution,
   parseStudySearchParams,
   type CustomSolveDraft,
-  type FlopReportItem,
   type GameModeItem,
   type GameVariant,
   type GmfFilters,
@@ -259,7 +258,7 @@ export const StudyPage = clientEntry(
     let boardSlot = 0
 
     // Aggregated Flop Reports state
-    let reportsRows: FlopReportItem[] = []
+    let reportsRows: GtoFlopReportRow[] = []
     let reportsLoading = false
     let reportSuitClass: 'all' | 'rainbow' | 'flush_draw' | 'monotone' = 'all'
     let reportPairClass: 'all' | 'unpaired' | 'paired' | 'trips' = 'all'
@@ -1012,7 +1011,7 @@ export const StudyPage = clientEntry(
         })
         if (seq !== reportsSeq || handle.signal.aborted) return
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        let data = (await res.json()) as { rows: FlopReportItem[]; total: number }
+        let data = (await res.json()) as { rows: GtoFlopReportRow[]; total: number }
         if (seq !== reportsSeq || handle.signal.aborted) return
         // Retry within the SAME gametype at its nominal solved depth if preflop line/depth missed — never swap to another gametype
         const modeDefaultDepth = String(gameModes.find((m) => m.id === gametype)?.stackBb ?? depth)
@@ -1024,7 +1023,7 @@ export const StudyPage = clientEntry(
           })
           if (seq !== reportsSeq || handle.signal.aborted) return
           if (!res.ok) throw new Error(`HTTP ${res.status}`)
-          data = (await res.json()) as { rows: FlopReportItem[]; total: number }
+          data = (await res.json()) as { rows: GtoFlopReportRow[]; total: number }
           if (seq !== reportsSeq || handle.signal.aborted) return
         }
         reportsRows = data.rows ?? []
@@ -2495,7 +2494,7 @@ export const StudyPage = clientEntry(
         reportHighCard = e.currentTarget.value
         void loadAggregatedReports()
       }
-      const onOpenReportSpot = (row: FlopReportItem) => {
+      const onOpenReportSpot = (row: GtoFlopReportRow) => {
         gametype = row.gametype
         depth = row.depth
         preflopActions = row.preflopActions

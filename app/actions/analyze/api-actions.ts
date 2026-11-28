@@ -1,5 +1,5 @@
 import { prepareHandHistoryImport } from '../../data/hand-history-importer.ts'
-import type { HandHistoryFilter } from '../../data/storage/interfaces.ts'
+import type { HandHistoryFilter } from '../../data/public/hand-history-types.ts'
 import { requireActorUser, StorageKey } from '../../middleware/storage.ts'
 import type { AppContext } from '../../router.ts'
 import { HAND_EXPORT_CHUNK_SIZE } from '../../routes.ts'

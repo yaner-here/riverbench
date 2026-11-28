@@ -1,8 +1,8 @@
 import { on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
-import type { HandHistoryRow } from './analyze-types.ts'
 import type { HandColumnDef } from './hand-columns.ts'
+import type { HandHistoryRecord } from '../../../data/public/hand-history-types.ts'
 
 type HandsTableToolbarProps = {
   total: number
@@ -19,9 +19,9 @@ type HandsTableToolbarProps = {
   onToggleDensity: () => void
   onBatchBrowserCfr?: () => void
   cfrBatchStatus?: string
-  rows: HandHistoryRow[]
+  rows: HandHistoryRecord[]
   onExportCsv?: () => void
-  triggerCsvExport: (rows: HandHistoryRow[]) => void
+  triggerCsvExport: (rows: HandHistoryRecord[]) => void
   page: number
   onPageChange: (nextPage: number) => void
   totalPages: number

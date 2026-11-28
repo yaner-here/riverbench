@@ -7,10 +7,10 @@ import {
   GRADE_META,
   type PracticeStatsOverview,
   type SessionTelemetryHand,
-  type SpotActionItem,
   type TrainerSettings,
   type TrainerTableState,
 } from './practice-types.ts'
+import type { GtoSpotAction } from '../../../data/public/gto-library-types.ts'
 
 type TrainerInspectorProps = {
   settings: TrainerSettings
@@ -21,8 +21,8 @@ type TrainerInspectorProps = {
   activeTbl: TrainerTableState
   activeHoleStrat: { handCls: string; probs: Record<string, number>; actionEvs: Record<string, number>; } | null
   activeSpot: SpotSolutionPayload | null
-  rngTarget: SpotActionItem | null
-  actionToneColor: (kind: SpotActionItem['kind'], idx: number) => string
+  rngTarget: GtoSpotAction | null
+  actionToneColor: (kind: GtoSpotAction['kind'], idx: number) => string
   sessionHands: SessionTelemetryHand[]
   activeSessionId: string | null
   sessionAvgScore: string

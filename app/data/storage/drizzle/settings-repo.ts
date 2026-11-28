@@ -2,13 +2,8 @@ import { and, desc, eq } from 'drizzle-orm'
 
 import { createDefaultAppearancePrefs, createDefaultHotkeysPrefs } from '../../public/settings-defaults.ts'
 
-import type {
-  IUserSettingsRepository,
-  LocaleCode,
-  PokerVariant,
-  SavedSpotRecord,
-  UserSettingsRecord,
-} from '../interfaces.ts'
+import type { PokerVariant } from '../../public/gto-library-types.ts'
+import type { IUserSettingsRepository, LocaleCode, SavedSpotRecord, UserSettingsRecord } from '../interfaces.ts'
 import type { WorkbenchDb } from './connection.ts'
 import { savedSpots, userSettings } from './schema.ts'
 

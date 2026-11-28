@@ -1,9 +1,9 @@
 import type { Handle } from 'remix/component'
-import { type GtoReportMetric } from './analyze-types.ts'
 import { GtoReportFilters, GtoReportMetricList, GtoReportMetricDetail } from './analyze-reports-ui.tsx'
+import type { GtoReportMetricRow } from '../../../data/public/hand-history-types.ts'
 
 export interface ReportsViewProps {
-  metrics: GtoReportMetric[]
+  metrics: GtoReportMetricRow[]
   loading: boolean
   embedded?: boolean
   streetFilter: 'all' | 'preflop' | 'flop' | 'turn' | 'river'

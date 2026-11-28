@@ -12,10 +12,10 @@ import {
   parseCardPairs,
   parseHandGrading,
   toGradeBadgeKind,
-  type HandHistoryRow,
   type SortKey,
 } from './analyze-types.ts'
 import type { HandColumnDef } from './hand-columns.ts'
+import type { HandHistoryRecord } from '../../../data/public/hand-history-types.ts'
 
 type HandsTableContentProps = {
   activeCols: HandColumnDef[]
@@ -24,20 +24,20 @@ type HandsTableContentProps = {
   onSort: (key: SortKey) => void
   sortDir: 'asc' | 'desc'
   loading: boolean
-  rows: HandHistoryRow[]
+  rows: HandHistoryRecord[]
   importingDemo: boolean
   onImportDemo: () => void
   editingHandId: string | null
-  onOpenReplay: (hand: HandHistoryRow) => void
+  onOpenReplay: (hand: HandHistoryRecord) => void
   editTagColor: string
   editTag: string
   editNote: string
   savingNote: boolean
-  onToggleNoteEditor: (isEditing: boolean, r: HandHistoryRow) => void
+  onToggleNoteEditor: (isEditing: boolean, r: HandHistoryRecord) => void
   onEditTagColorClick: (tc: { id: string; label: string; hex: string; }) => void
   onEditTagInput: (e: Dispatched<Event, HTMLInputElement>) => void
   onEditNoteInput: (e: Dispatched<Event, HTMLInputElement>) => void
-  onSaveNote: (r: HandHistoryRow) => Promise<void>
+  onSaveNote: (r: HandHistoryRecord) => Promise<void>
   onCancelNote: () => void
 }
 

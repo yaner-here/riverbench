@@ -1,4 +1,4 @@
-import type { GtoSampleEvidence, GtoSpotPayload } from '../storage/interfaces.ts'
+import type { GtoSampleEvidence, GtoSpotPayload } from './gto-library-types.ts'
 import type { FullTreeEvidence } from './full-tree.ts'
 import type { LivePreflopEvidence } from './live-preflop.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from './solver-client.ts'

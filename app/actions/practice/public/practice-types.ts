@@ -1,5 +1,11 @@
 import type { GradeKind } from '../../../ui/public/icons.tsx'
-import type { GtoSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
+import type {
+  GtoBlockerImpact,
+  GtoBreakdownBucket,
+  GtoHandClassCell,
+  GtoSampleEvidence,
+  GtoSpotAction,
+} from '../../../data/public/gto-library-types.ts'
 
 export type PracticeSub = 'play' | 'trainer' | 'range-builder' | 'sessions' | 'stats' | 'hands'
 
@@ -24,28 +30,6 @@ export interface GtoGameModeItem {
   spotCount: number
 }
 
-export interface SpotActionItem {
-  code: string
-  label: string
-  sizeBb?: number | null
-  kind: 'fold' | 'check' | 'call' | 'bet' | 'raise' | 'allin'
-  totalFreq: number
-  combosCount: number
-  nextAction?: string
-  actorAfter?: string
-}
-
-export interface SpotHandCell {
-  hand: string
-  combos: number
-  reach: number
-  ev: number
-  eq: number
-  eqr: number
-  probs: Record<string, number>
-  actionEvs: Record<string, number>
-}
-
 export interface SpotComboDetail {
   combo: string
   hand: string
@@ -59,25 +43,6 @@ export interface SpotComboDetail {
   actionEvs: Record<string, number>
   handCategory: string
   drawCategory: string
-}
-
-export interface SpotBreakdownBucket {
-  category: string
-  group: 'made' | 'draw'
-  combos: number
-  pct: number
-  ev: number
-  eq: number
-  probs: Record<string, number>
-}
-
-export interface SpotBlockerImpact {
-  card: string
-  rank: string
-  suit: string
-  heroFoldDeltaPct: number
-  villainContinueDeltaPct: number
-  evShiftBb: number
 }
 
 export interface SpotSolutionPayload {
@@ -99,39 +64,16 @@ export interface SpotSolutionPayload {
   exactPrecomputed: boolean
   sampleEvidence?: GtoSampleEvidence
   solvedInBrowser?: boolean
-  actions: SpotActionItem[]
+  actions: GtoSpotAction[]
   heroRangeCount: number
   villainRangeCount: number
   avgEv: number
   avgEq: number
   avgEqr: number
-  matrix: Record<string, SpotHandCell>
+  matrix: Record<string, GtoHandClassCell>
   combos: SpotComboDetail[]
-  breakdown: SpotBreakdownBucket[]
-  blockers: SpotBlockerImpact[]
-}
-
-export interface FlopReportRow {
-  id: number
-  gametype: string
-  depth: string
-  preflopActions: string
-  flop: string
-  suitClass: 'rainbow' | 'flush_draw' | 'monotone'
-  pairClass: 'unpaired' | 'paired' | 'trips'
-  connClass: 'disconnected' | 'oesd' | 'connected'
-  highCard: string
-  midCard: string
-  lowCard: string
-  subset25: boolean
-  subset49: boolean
-  subset85: boolean
-  oopEq: number
-  ipEq: number
-  oopEv: number
-  ipEv: number
-  potBb: number
-  actionFreqs: Record<string, number>
+  breakdown: GtoBreakdownBucket[]
+  blockers: GtoBlockerImpact[]
 }
 
 export interface PracticeDrillItem {
@@ -206,18 +148,6 @@ export interface PracticeStatsOverview {
     evLossTotal: number
   }>
   scoreProgression: Array<{ handIndex: number; gtoScore: number }>
-}
-
-export interface RangeBuilderAttemptItem {
-  id: string
-  userId: string
-  gametype: string
-  depth: string
-  spotKey: string
-  difficulty: 'easy' | 'medium' | 'hard'
-  accuracyPct: number
-  userGridJson: string
-  createdAt: number
 }
 
 export interface TrainerSettings {
@@ -382,7 +312,7 @@ export interface TrainerDecisionResult {
   actionBreakdown: Array<{
     code: string
     label: string
-    kind: SpotActionItem['kind']
+    kind: GtoSpotAction['kind']
     freq: number
     ev: number
     isChosen: boolean

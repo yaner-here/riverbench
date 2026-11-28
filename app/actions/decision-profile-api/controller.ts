@@ -4,7 +4,8 @@ import { requireActorUser, StorageKey } from '../../middleware/storage.ts'
 import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
 import type { DecisionProfile } from '../analyze/public/decision-profile-types.ts'
-import type { HandHistoryFilter, ProfileHand } from '../../data/storage/interfaces.ts'
+import type { HandHistoryFilter } from '../../data/public/hand-history-types.ts'
+import type { ProfileHand } from '../../data/storage/interfaces.ts'
 
 const FORMATS = ['all', 'CASH', 'TOURNAMENT', 'RIVERBENCH']
 let training = false

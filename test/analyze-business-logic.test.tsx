@@ -23,9 +23,6 @@ import {
   parseActionsByStreet,
   parseHandGrading,
   parseHandReplay,
-  type GtoReportMetric,
-  type HandHistoryRow,
-  type HandResultsData,
 } from '../app/actions/analyze/public/analyze-types.ts'
 import { DEFAULT_COLUMNS } from '../app/actions/analyze/public/hand-columns.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
@@ -34,7 +31,9 @@ import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoGameModes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
-import type { GtoSpotPayload, IGtoLibraryRepository } from '../app/data/storage/interfaces.ts'
+import type { GtoReportMetricRow, HandHistoryRecord, HandResultsSummary } from '../app/data/public/hand-history-types.ts'
+import type { GtoSpotPayload } from '../app/data/public/gto-library-types.ts'
+import type { IGtoLibraryRepository } from '../app/data/storage/interfaces.ts'
 import { createAppRouter } from '../app/router.ts'
 import { routes } from '../app/routes.ts'
 
@@ -482,7 +481,7 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
       const response = await upload([pokerStars, ggPoker, pokerStars].join('\n\n'))
       expect(response.status).toBe(201)
       const imported = await response.json()
-      expect(imported.hands.map((hand: HandHistoryRow) => [hand.site, hand.externalHandId, hand.holeCards]))
+      expect(imported.hands.map((hand: HandHistoryRecord) => [hand.site, hand.externalHandId, hand.holeCards]))
         .toEqual([['PokerStars', '876543210', 'AsKd'], ['GGPoker', '876543210', 'KhQd']])
       expect(imported.warnings).toContain('跳过 1 个重复牌谱编号。')
       expect((await upload(ggPoker)).status).toBe(409)
@@ -742,7 +741,7 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
             body: JSON.stringify({}),
           }),
         )
-      ).json()) as HandResultsData
+      ).json()) as HandResultsSummary
       expect(resultsRes.byPosition?.find((p) => p.pos === 'MP')?.hands).toBe(10)
       expect(resultsRes.byPosition?.find((p) => p.pos === 'LJ')?.hands).toBe(10)
       expect(resultsRes.byPosition?.find((p) => p.pos === 'BTN')?.hands).toBe(500)
@@ -890,7 +889,7 @@ Board [Ac 5d 2s 8c 3h]`
             body: JSON.stringify({ street: 'all', diff: 'all', filter: {} }),
           }),
         )
-      ).json()) as { metrics: GtoReportMetric[] }
+      ).json()) as { metrics: GtoReportMetricRow[] }
 
       const byKey = new Map(repRes.metrics.map((m) => [m.statKey, m]))
       // Mixed 6-max + 2-max hands under unfiltered {} must NOT falsely compare against 6-Max Cash!
@@ -908,7 +907,7 @@ Board [Ac 5d 2s 8c 3h]`
             body: JSON.stringify({ street: 'all', diff: 'all', filter: { playersCounts: [6] } }),
           }),
         )
-      ).json()) as { metrics: GtoReportMetric[] }
+      ).json()) as { metrics: GtoReportMetricRow[] }
       expect(cash6Rep.metrics.find((m) => m.statKey === 'VPIP')!.gtoPct).toBe(27.6)
 
       // When filtered to 2-max HU (Hands 2-4), HU 2-Max benchmark applies (VPIP = 72.5%, BTN & BB only!)
@@ -920,7 +919,7 @@ Board [Ac 5d 2s 8c 3h]`
             body: JSON.stringify({ street: 'all', diff: 'all', filter: { playersCounts: [2] } }),
           }),
         )
-      ).json()) as { metrics: GtoReportMetric[] }
+      ).json()) as { metrics: GtoReportMetricRow[] }
       const huVpip = huRep.metrics.find((m) => m.statKey === 'VPIP')!
       expect(huVpip.gtoPct).toBe(Number((huVpip.byPosition.reduce((sum, row) => sum + row.sampleCount * row.gtoPct!, 0) / huVpip.sampleCount).toFixed(1)))
       expect(huVpip.byPosition.map((p) => p.pos)).toEqual(['BTN', 'BB'])
@@ -955,7 +954,7 @@ Board [Ac 5d 2s 8c 3h]`
             body: JSON.stringify({ street: 'all', diff: 'all', filter: { heroPositions: ['CO'] } }),
           }),
         )
-      ).json()) as { metrics: GtoReportMetric[] }
+      ).json()) as { metrics: GtoReportMetricRow[] }
       expect(coRep.metrics.find((m) => m.statKey === 'VPIP')!.sampleCount).toBe(1)
       expect(coRep.metrics.find((m) => m.statKey === 'FLOP_CBET')!.sampleCount).toBe(0)
 
@@ -990,7 +989,7 @@ Board [Ac 5d 2s 8c 3h]`
   })
 
   test('dead-blind replay pot tracking and Practice deep link preserve gametype & 4-Bet/5-Bet', () => {
-    const deadBlindRaiseHand: HandHistoryRow = {
+    const deadBlindRaiseHand: HandHistoryRecord = {
       id: 'h-db',
       userId: 'u1',
       batchId: 'b1',
@@ -1056,7 +1055,7 @@ Board [Ac 5d 2s 8c 3h]`
 
   test('replay computes pre-action pot odds and uses only the cards visible at the selected step', () => {
     const draft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
-    const hand: HandHistoryRow = { ...draft, id: 'odds', userId: 'u1', batchId: 'b1', createdAt: 0 }
+    const hand: HandHistoryRecord = { ...draft, id: 'odds', userId: 'u1', batchId: 'b1', createdAt: 0 }
     const replay = parseHandReplay(hand)
     const calculateOdds = createReplayOddsCalculator()
     const preflopRaise = replay.steps.find((step) => step.type === 'raise')!
@@ -1075,7 +1074,7 @@ Board [Ac 5d 2s 8c 3h]`
 
   test('replay exposes each all-in runout street and drops folded opponents from equity', () => {
     const draft = importMultiFormatHands(MULTIWAY_ALL_IN_HAND, emptyGto).hands[0]!
-    const hand: HandHistoryRow = { ...draft, id: 'runout', userId: 'u1', batchId: 'b1', createdAt: 0 }
+    const hand: HandHistoryRecord = { ...draft, id: 'runout', userId: 'u1', batchId: 'b1', createdAt: 0 }
     const replay = parseHandReplay(hand)
     const calculateOdds = createReplayOddsCalculator()
     const turn = replay.steps.findIndex((step) => step.street === 'turn')
@@ -1092,7 +1091,7 @@ Board [Ac 5d 2s 8c 3h]`
 
   test('rebuilds Study/Practice deep links from real recorded preflop & postflop actions', () => {
     const fourBetDraft = importMultiFormatHands(DEMO_BATCHES[0]!.text, emptyGto).hands[3]!
-    const row: HandHistoryRow = {
+    const row: HandHistoryRecord = {
       id: 'h-4bet',
       userId: 'u1',
       batchId: 'b1',
@@ -1112,7 +1111,7 @@ Board [Ac 5d 2s 8c 3h]`
   test('links Omaha records only to matching Study presets', () => {
     for (const [kind, holeCards] of [[4, 'AsKd5c6c'], [5, 'AsKd5c6c7c']] as const) {
       const draft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
-      const hand: HandHistoryRow = { ...draft, id: 'plo', userId: 'u1', batchId: 'b1', createdAt: 0, holeCards, playersCount: 6 }
+      const hand: HandHistoryRecord = { ...draft, id: 'plo', userId: 'u1', batchId: 'b1', createdAt: 0, holeCards, playersCount: 6 }
       expect(buildStudyDeepLink(hand)).toContain(`gametype=PLO${kind}Cash6m500zSimpleAI`)
       expect(buildStudyDeepLink({ ...hand, playersCount: 2 })).toBeNull()
       expect(buildPracticeDeepLink(hand)).toBeNull()
@@ -1141,7 +1140,7 @@ Board [Ac 5d 2s 8c 3h]`
           body: JSON.stringify({ text, filename: `plo${holeCount}.txt`, source: 'PokerStars' }),
         }))
         expect(up.status).toBe(201)
-        const { hands } = (await up.json()) as { hands: HandHistoryRow[] }
+        const { hands } = (await up.json()) as { hands: HandHistoryRecord[] }
         const [hand] = hands
         const replay = parseHandReplay(hand!)
         expect(replay.hole).toEqual(hero.split(' '))
@@ -1168,7 +1167,7 @@ Board [Ac 5d 2s 8c 3h]`
         }),
       )
       expect(up.status).toBe(201)
-      const upJson = (await up.json()) as { hands: HandHistoryRow[] }
+      const upJson = (await up.json()) as { hands: HandHistoryRecord[] }
       const riverHand = upJson.hands[0]!
       // Server upload never runs CFR (only heuristic library or unsolved)
       expect(parseHandGrading(riverHand.replayJson)?.source).not.toBe('browser-cfr')
@@ -1195,7 +1194,7 @@ Board [Ac 5d 2s 8c 3h]`
         }),
       )
       expect(patchRes.status).toBe(200)
-      const savedHand = (await patchRes.json()) as HandHistoryRow
+      const savedHand = (await patchRes.json()) as HandHistoryRecord
       expect(parseHandGrading(savedHand.replayJson)?.source).toBe('browser-cfr')
 
       // 4. UI transparently renders CFR badge in HandsTableView & Browser CFR button/provenance in HandReplayDrawer
@@ -1244,7 +1243,7 @@ Board [Ac 5d 2s 8c 3h]`
   })
 
   test('Browser CFR never peeks at Villain showdown cards and rejects off-tree actions honestly', async () => {
-    const showdownHand: HandHistoryRow = {
+    const showdownHand: HandHistoryRecord = {
       id: 'h-no-peek',
       userId: 'u1',
       batchId: 'b1',
@@ -1318,7 +1317,7 @@ Board [Ac 5d 2s 8c 3h]`
     expect(spot!.request.stack).toBe(86.5)
 
     // Off-tree action (open fold when facingBetBb === 0) must return null instead of fake 100% bestEntry
-    const offTreeHand: HandHistoryRow = {
+    const offTreeHand: HandHistoryRecord = {
       ...showdownHand,
       id: 'h-off-tree',
       replayJson: JSON.stringify({

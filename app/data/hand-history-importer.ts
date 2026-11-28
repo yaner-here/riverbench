@@ -2,22 +2,8 @@ import { resolveAllInEvSpot } from './hand-all-in-ev.ts'
 import { parseHistory } from './public/history.js'
 import { cardText, cards, equity, handClass } from './public/poker.js'
 import { hasConditionalGtoStats } from './public/gto-sample-evidence.ts'
-import type { HandGradingSource, HandHistoryDraft, HandHistoryRecord, IGtoLibraryRepository } from './storage/interfaces.ts'
-
-export interface HandGradingProvenance {
-  source: HandGradingSource
-  street: 'preflop' | 'flop' | 'turn' | 'river' | null
-  label: string
-  provenance: string
-  spotKey?: string
-  exploitabilityBb100?: number
-  iterations?: number
-  elapsedMs?: number
-  heroAction?: string
-  heroFreqPct?: number
-  bestAction?: string
-  bestFreqPct?: number
-}
+import type { HandGradingProvenance, HandHistoryRecord } from './public/hand-history-types.ts'
+import type { HandHistoryDraft, IGtoLibraryRepository } from './storage/interfaces.ts'
 
 const RAW_BLOCK_HEADER = /^(?:PokerStars|Poker Hand|GGPoker\s+Poker Hand|WPT Global|Game Hand|RiverBench)\b/i
 

@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test'
 import type {
-  AnalysisBatchRecord, GtoReportMetricRow, GtoSpotPayload, HandHistoryRecord, HandResultsSummary, HandStatsSummary,
-} from '../app/data/storage/interfaces.ts'
+  AnalysisBatchRecord,
+  GtoReportMetricRow,
+  HandHistoryRecord,
+  HandResultsSummary,
+  HandStatsSummary,
+} from '../app/data/public/hand-history-types.ts'
+import type { GtoSpotPayload } from '../app/data/public/gto-library-types.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
 import { routes } from '../app/routes.ts'

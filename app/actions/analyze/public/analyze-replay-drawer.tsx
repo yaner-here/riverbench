@@ -3,21 +3,16 @@ import type { Handle, Dispatched } from 'remix/component'
 
 import { closeTopLayerDialog, handleDialogBackdropClick, isImeComposing } from '../../../ui/public/dialog-utils.ts'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
-import {
-  formatHandDate,
-  parseCardPairs,
-  parseHandGrading,
-  parseHandReplay,
-  type HandHistoryRow,
-} from './analyze-types.ts'
+import { formatHandDate, parseCardPairs, parseHandGrading, parseHandReplay } from './analyze-types.ts'
 import { ReplayTable, ReplayControls, createReplayOddsCalculator, ReplayGrading, ReplayActionLog, ReplayNotes } from './analyze-replay-ui.tsx'
+import type { HandHistoryRecord } from '../../../data/public/hand-history-types.ts'
 
 export interface HandReplayDrawerProps {
-  hand: HandHistoryRow | null
+  hand: HandHistoryRecord | null
   savingNote: boolean
   solvingCfr?: boolean
   cfrProgressPct?: number
-  onRunBrowserCfr?: (hand: HandHistoryRow) => void
+  onRunBrowserCfr?: (hand: HandHistoryRecord) => void
   onCancelBrowserCfr?: () => void
   onClose: () => void
   onSaveNoteTag: (handId: string, patch: { note?: string; tag?: string; tagColor?: string }) => Promise<boolean | void>

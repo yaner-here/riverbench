@@ -17,22 +17,24 @@ import {
   buildFilteredHandsCsv,
   createDefaultFilterState,
   parseHandGrading,
-  type AnalysisBatchRow,
   type AnalyzeFilterState,
   type AnalyzeSection,
   type FilterPopoverId,
   type FormatGroup,
-  type GtoReportMetric,
-  type HandHistoryRow,
-  type HandResultsData,
-  type HandStatsData,
   type QuotaSummary,
-  type SavedFilterRow,
   type SortKey,
 } from './analyze-types.ts'
 import { AnalyzeFormatSwitcher } from './analyze-format-switcher.tsx'
 import { AnalyzeReportsWorkspace } from './analyze-reports-workspace.tsx'
 import { DEFAULT_COLUMNS, type HandColumnDef } from './hand-columns.ts'
+import type {
+  AnalysisBatchRecord,
+  GtoReportMetricRow,
+  HandHistoryRecord,
+  HandResultsSummary,
+  HandStatsSummary,
+  SavedFilterRecord,
+} from '../../../data/public/hand-history-types.ts'
 
 const COLUMNS_STORAGE_KEY = 'rw-analyze-v4-columns'
 const DENSITY_STORAGE_KEY = 'rw-analyze-v4-density'
@@ -107,7 +109,7 @@ export const AnalyzePage = clientEntry(
     let draftFilters: AnalyzeFilterState = createDefaultFilterState()
     let openPopover: FilterPopoverId | null = null
     let savedMenuOpen = false
-    let savedFilters: SavedFilterRow[] = []
+    let savedFilters: SavedFilterRecord[] = []
     let savingFilter = false
 
     let columns: HandColumnDef[] = [...DEFAULT_COLUMNS]
@@ -117,7 +119,7 @@ export const AnalyzePage = clientEntry(
     let sortDir: 'asc' | 'desc' = 'desc'
     let page = 1
 
-    let handsRows: HandHistoryRow[] = []
+    let handsRows: HandHistoryRecord[] = []
     let handsTotal = 0
     let handsSummaryTotals: { avgEvLossBb: number; netWonBb: number } | null = null
     let loadingHands = false
@@ -129,19 +131,19 @@ export const AnalyzePage = clientEntry(
     let skipNextUploadEvent = false
     let profileRevision = 0
 
-    let resultsData: HandResultsData | null = null
+    let resultsData: HandResultsSummary | null = null
     let resultsError = ''
     let loadingResults = false
     let resultsDrillClass = ''
-    let resultsDrillHands: HandHistoryRow[] | null = null
+    let resultsDrillHands: HandHistoryRecord[] | null = null
     let loadingResultsDrill = false
     let resultsDrillSeq = 0
 
-    let statsData: HandStatsData | null = null
+    let statsData: HandStatsSummary | null = null
     let statsError = ''
     let loadingStats = false
 
-    let batches: AnalysisBatchRow[] = []
+    let batches: AnalysisBatchRecord[] = []
     let quota: QuotaSummary | null = null
     let loadingUploads = false
     let uploading = false
@@ -149,7 +151,7 @@ export const AnalyzePage = clientEntry(
     let uploadMessage = ''
     let uploadError = ''
 
-    let reportMetrics: GtoReportMetric[] = []
+    let reportMetrics: GtoReportMetricRow[] = []
     let reportsError = ''
     let demoImportError = ''
     let loadingReports = false
@@ -158,7 +160,7 @@ export const AnalyzePage = clientEntry(
     let reportValues: 'relative' | 'diff' | 'gto' = 'relative'
     let reportStatKey = 'VPIP'
 
-    let replayHand: HandHistoryRow | null = null
+    let replayHand: HandHistoryRecord | null = null
     let savingNote = false
     let statusBanner = ''
     let solvingHandId: string | null = null
@@ -220,7 +222,7 @@ export const AnalyzePage = clientEntry(
 
     const loadSavedFilters = async () => {
       try {
-        const res = await fetchJson<{ results: SavedFilterRow[] }>(
+        const res = await fetchJson<{ results: SavedFilterRecord[] }>(
           `${routes.workbenchApi.savedFiltersList.href()}?scope=analyze`,
         )
         savedFilters = res.results ?? []
@@ -269,7 +271,7 @@ export const AnalyzePage = clientEntry(
           offset: (page - 1) * PAGE_SIZE,
         })
         const res = await fetchJson<{
-          rows: HandHistoryRow[]
+          rows: HandHistoryRecord[]
           total: number
           summary?: { avgEvLossBb: number; netWonBb: number }
         }>(routes.workbenchApi.hhHandsQuery.href(), {
@@ -322,7 +324,7 @@ export const AnalyzePage = clientEntry(
         })
         const { ids } = await post<{ ids: string[] }>(body)
         const csv = await buildFilteredHandsCsv(ids, async (pageIds) => {
-          const { rows } = await post<{ rows: HandHistoryRow[] }>({ ids: pageIds })
+          const { rows } = await post<{ rows: HandHistoryRecord[] }>({ ids: pageIds })
           return rows
         })
         if (!csv.length || handle.signal.aborted) return
@@ -357,7 +359,7 @@ export const AnalyzePage = clientEntry(
       void handle.update()
       try {
         const body = buildApiFilterPayload(filters)
-        const res = await fetchJson<HandResultsData>(routes.workbenchApi.hhHandsResults.href(), {
+        const res = await fetchJson<HandResultsSummary>(routes.workbenchApi.hhHandsResults.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
@@ -389,7 +391,7 @@ export const AnalyzePage = clientEntry(
       try {
         const scoped = cloneFilterState(filters)
         scoped.handClasses = [handClass]
-        const res = await fetchJson<{ rows: HandHistoryRow[] }>(routes.workbenchApi.hhHandsQuery.href(), {
+        const res = await fetchJson<{ rows: HandHistoryRecord[] }>(routes.workbenchApi.hhHandsQuery.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(buildApiFilterPayload(scoped, { sortBy: 'playedAt', sortDir: 'desc', limit: 500, offset: 0 })),
@@ -409,7 +411,7 @@ export const AnalyzePage = clientEntry(
 
     const replaySelection = createReplaySelection({
       signal: handle.signal,
-      fetchHand: (id) => fetchJson<HandHistoryRow>(routes.workbenchApi.hhHandGet.href({ id })),
+      fetchHand: (id) => fetchJson<HandHistoryRecord>(routes.workbenchApi.hhHandGet.href({ id })),
       showHand: (hand) => {
         replayHand = hand
         void handle.update()
@@ -440,7 +442,7 @@ export const AnalyzePage = clientEntry(
       void handle.update()
       try {
         const body = buildApiFilterPayload(filters)
-        const res = await fetchJson<HandStatsData>(routes.workbenchApi.hhHandStatistics.href(), {
+        const res = await fetchJson<HandStatsSummary>(routes.workbenchApi.hhHandStatistics.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(body),
@@ -463,7 +465,7 @@ export const AnalyzePage = clientEntry(
       loadingUploads = true
       void handle.update()
       try {
-        const batchRes = await fetchJson<{ results: AnalysisBatchRow[]; quota: QuotaSummary }>(
+        const batchRes = await fetchJson<{ results: AnalysisBatchRecord[]; quota: QuotaSummary }>(
           routes.workbenchApi.hhBatchesList.href(),
         )
         if (seq !== uploadsSeq || handle.signal.aborted) return
@@ -496,7 +498,7 @@ export const AnalyzePage = clientEntry(
       reportsError = ''
       void handle.update()
       try {
-        const res = await fetchJson<{ metrics: GtoReportMetric[] }>(routes.workbenchApi.hhReports.href(), {
+        const res = await fetchJson<{ metrics: GtoReportMetricRow[] }>(routes.workbenchApi.hhReports.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -581,7 +583,7 @@ export const AnalyzePage = clientEntry(
             body: JSON.stringify({ text: demo.text, filename: demo.filename, source: demo.source }),
           })
           const data = (await res.json().catch(() => ({}))) as {
-            hands?: HandHistoryRow[]
+            hands?: HandHistoryRecord[]
             duplicateCount?: number
             error?: string
           }
@@ -631,8 +633,8 @@ export const AnalyzePage = clientEntry(
         for (const f of Array.from(files)) fd.append('files', f)
         if (source) fd.set('source', source)
         const res = await fetchJson<{
-          batch: AnalysisBatchRow
-          hands: HandHistoryRow[]
+          batch: AnalysisBatchRecord
+          hands: HandHistoryRecord[]
           warnings?: string[]
           duplicateCount?: number
         }>(routes.workbenchApi.hhUpload.href(), { method: 'POST', body: fd })
@@ -658,8 +660,8 @@ export const AnalyzePage = clientEntry(
       void handle.update()
       try {
         const res = await fetchJson<{
-          batch: AnalysisBatchRow
-          hands: HandHistoryRow[]
+          batch: AnalysisBatchRecord
+          hands: HandHistoryRecord[]
           duplicateCount?: number
         }>(routes.workbenchApi.hhUpload.href(), {
           method: 'POST',
@@ -712,7 +714,7 @@ export const AnalyzePage = clientEntry(
       void handle.update()
     }
 
-    const applyUpdatedHand = (updated: HandHistoryRow) => {
+    const applyUpdatedHand = (updated: HandHistoryRecord) => {
       handsRows = handsRows.map((h) => (h.id === updated.id ? updated : h))
       if (resultsData) {
         resultsData = {
@@ -726,7 +728,7 @@ export const AnalyzePage = clientEntry(
       if (replayHand?.id === updated.id) replayHand = updated
     }
 
-    const handleRunBrowserCfrForHand = async (hand: HandHistoryRow) => {
+    const handleRunBrowserCfrForHand = async (hand: HandHistoryRecord) => {
       cfrAbortController?.abort()
       const ac = new AbortController()
       cfrAbortController = ac
@@ -750,7 +752,7 @@ export const AnalyzePage = clientEntry(
           statusBanner = '该手牌未进入翻后决策节点，无法运行浏览器翻后 CFR。'
           return
         }
-        const saved = await fetchJson<HandHistoryRow>(routes.workbenchApi.hhHandsGrade.href(), {
+        const saved = await fetchJson<HandHistoryRecord>(routes.workbenchApi.hhHandsGrade.href(), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: hand.id, ...graded }),
@@ -810,7 +812,7 @@ export const AnalyzePage = clientEntry(
           })
           if (ac.signal.aborted || handle.signal.aborted) break
           if (graded) {
-            const saved = await fetchJson<HandHistoryRow>(routes.workbenchApi.hhHandsGrade.href(), {
+            const saved = await fetchJson<HandHistoryRecord>(routes.workbenchApi.hhHandsGrade.href(), {
               method: 'PATCH',
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify({ id: h.id, ...graded }),
@@ -844,7 +846,7 @@ export const AnalyzePage = clientEntry(
       savingNote = true
       void handle.update()
       try {
-        const updated = await fetchJson<HandHistoryRow>(routes.workbenchApi.hhHandsNote.href(), {
+        const updated = await fetchJson<HandHistoryRecord>(routes.workbenchApi.hhHandsNote.href(), {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ id: handId, ...patch }),
@@ -877,7 +879,7 @@ export const AnalyzePage = clientEntry(
       savingFilter = true
       void handle.update()
       try {
-        const created = await fetchJson<SavedFilterRow>(routes.workbenchApi.savedFiltersCreate.href(), {
+        const created = await fetchJson<SavedFilterRecord>(routes.workbenchApi.savedFiltersCreate.href(), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -896,7 +898,7 @@ export const AnalyzePage = clientEntry(
       }
     }
 
-    const handleLoadSavedFilter = (item: SavedFilterRow) => {
+    const handleLoadSavedFilter = (item: SavedFilterRecord) => {
       try {
         const parsed = JSON.parse(item.filterJson) as Partial<AnalyzeFilterState>
         filters = { ...createDefaultFilterState(), ...parsed }

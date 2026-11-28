@@ -1,7 +1,8 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
-import { type AnalyzeFilterState, type FilterPopoverId, type SavedFilterRow } from './analyze-types.ts'
+import { type AnalyzeFilterState, type FilterPopoverId } from './analyze-types.ts'
+import type { SavedFilterRecord } from '../../../data/public/hand-history-types.ts'
 
 const POPOVER_BUTTONS: ReadonlyArray<{ id: FilterPopoverId; label: string; tst: string }> = [
   { id: 'streets', label: '街道行动', tst: 'hands-filter-streets-and-actions' },
@@ -103,10 +104,10 @@ export function AnalyzeFilterToolbar(handle: Handle<AnalyzeFilterToolbarProps>) 
 type SavedFilterMenuProps = {
   savedMenuOpen: boolean
   onToggleSavedMenu: () => void
-  savedFilters: SavedFilterRow[]
+  savedFilters: SavedFilterRecord[]
   newFilterName: string
   savingFilter: boolean
-  onLoadSavedFilter: (item: SavedFilterRow) => void
+  onLoadSavedFilter: (item: SavedFilterRecord) => void
   onDeleteSavedFilter: (id: string) => void
   onNewFilterNameInput: (e: Dispatched<Event, HTMLInputElement>) => void
   onNewFilterNameClick: () => void
