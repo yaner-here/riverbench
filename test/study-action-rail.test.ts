@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 
 import { router } from '../app/router.ts'
+import { routes } from '../app/routes.ts'
 import {
   analyzePreflopActions,
   analyzeStreetActions,
@@ -33,6 +34,22 @@ function makeSpot(overrides: Partial<SpotSolutionModel>): SpotSolutionModel {
 }
 
 describe('Study Action Rail & Street Closure Progression', () => {
+  test('full-tree requests reject raw duplicate, invalid and excess cards', async () => {
+    const query = new URLSearchParams({
+      cache_policy: 'bypass', full_tree_algorithm: 'cfr_plus',
+      gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflop_actions: 'F-F-F-R2.5-F-C',
+      flop_actions: 'X-X', turn_actions: 'X-X',
+    })
+    const request = () => router.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.spotSolution.href() + '?' + query))
+    for (const board of ['AsKd7c4h2sAs', 'AsKd7c4h2s3d', 'AsKd7c4h2s??', 'AsKd7cAs']) {
+      query.set('board', board)
+      const response = await request()
+      expect(response.status).toBe(422)
+      expect(await response.json()).toEqual({ error: '公共牌无效。' })
+    }
+    query.set('board', 'as Kd 7c 4h 2s')
+    expect((await request()).status).toBe(200)
+  })
   test('keeps the decision open when a player tries to check facing a postflop bet', () => {
     const line = simulatePostflopStreet('B50-X-C', ['BB', 'BTN'], 10)
     expect(line).toMatchObject({
