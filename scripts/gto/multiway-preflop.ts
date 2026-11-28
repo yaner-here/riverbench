@@ -91,6 +91,7 @@ async function main() {
     solver: { type: 'string' }, output: { type: 'string' }, ranges: { type: 'string' }, stage: { type: 'boolean' },
     seeds: { type: 'string', default: '41,97,173' }, iterations: { type: 'string', default: '2000' },
     evaluations: { type: 'string', default: '2000' }, buckets: { type: 'string', default: '16' },
+    threads: { type: 'string', default: '4' },
     'max-work': { type: 'string', default: '500000000' }, 'timeout-ms': { type: 'string', default: '900000' },
     checkdown: { type: 'boolean' },
   } })
@@ -102,6 +103,7 @@ async function main() {
   const buckets = positive(values.buckets, 'Postflop buckets', 4096)
   if (buckets < 2) throw new Error('Postflop buckets must be at least 2')
   const maxWork = positive(values['max-work'], 'Work limit', Number.MAX_SAFE_INTEGER)
+  const threads = positive(values.threads, 'Threads', 16)
   const timeout = positive(values['timeout-ms'], 'Timeout', 86_400_000)
   const seeds = values.seeds.split(',').map((seed) => positive(seed, 'Seed', Number.MAX_SAFE_INTEGER))
   if (new Set(seeds).size !== seeds.length) throw new Error('Seeds must be distinct')
@@ -113,7 +115,7 @@ async function main() {
   await mkdir(output)
   const options: EmitModelOptions = {
     profileId: spot.profile, depthBb: spot.depth, chipsPerBb: pilot.chipsPerBb, iterations,
-    threads: 1, maxWork, algorithm: 'cfr_plus',
+    threads, maxWork, algorithm: 'cfr_plus',
     streetOverrides: { 0: preflop, 1: values.checkdown ? checkStreet : halfPotFlop, 2: checkStreet, 3: checkStreet },
   }
   const continuation = values.checkdown ? 'preflop-14bb-or-jam/checkdown' : `preflop-14bb-or-jam/half-pot-flop/check-turn-river/${buckets}-postflop-buckets`
