@@ -1,7 +1,8 @@
 import { on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
-import { type HandColumnDef, type HandHistoryRow } from './analyze-types.ts'
+import type { HandHistoryRow } from './analyze-types.ts'
+import type { HandColumnDef } from './hand-columns.ts'
 
 type HandsTableToolbarProps = {
   total: number

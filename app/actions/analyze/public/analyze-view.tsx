@@ -12,7 +12,6 @@ import { UploadsView } from './analyze-uploads-view.tsx'
 import { HandReplayDrawer } from './analyze-replay-drawer.tsx'
 import { createReplaySelection } from './analyze-replay-selection.ts'
 import {
-  DEFAULT_COLUMNS,
   DEMO_BATCHES,
   buildApiFilterPayload,
   buildFilteredHandsCsv,
@@ -24,7 +23,6 @@ import {
   type FilterPopoverId,
   type FormatGroup,
   type GtoReportMetric,
-  type HandColumnDef,
   type HandHistoryRow,
   type HandResultsData,
   type HandStatsData,
@@ -34,6 +32,7 @@ import {
 } from './analyze-types.ts'
 import { AnalyzeFormatSwitcher } from './analyze-format-switcher.tsx'
 import { AnalyzeReportsWorkspace } from './analyze-reports-workspace.tsx'
+import { DEFAULT_COLUMNS, type HandColumnDef } from './hand-columns.ts'
 
 const COLUMNS_STORAGE_KEY = 'rw-analyze-v4-columns'
 const DENSITY_STORAGE_KEY = 'rw-analyze-v4-density'
@@ -181,15 +180,13 @@ export const AnalyzePage = clientEntry(
       } catch {}
     }
 
-    const restoreColumnsFromStorage = (serverCols: HandColumnDef[]) => {
-      columns = [...serverCols]
-      visibleColumnKeys = serverCols.filter((c) => c.defaultVisible).map((c) => c.key)
+    const restoreColumnsFromStorage = () => {
       try {
         const raw = window.localStorage.getItem(COLUMNS_STORAGE_KEY)
         if (raw) {
           const parsed = JSON.parse(raw) as { order?: string[]; visible?: string[] }
           if (Array.isArray(parsed.order)) {
-            const byKey = new Map(serverCols.map((c) => [c.key, c]))
+            const byKey = new Map(DEFAULT_COLUMNS.map((c) => [c.key, c]))
             const ordered: HandColumnDef[] = []
             for (const k of parsed.order) {
               const found = byKey.get(k)
@@ -202,7 +199,7 @@ export const AnalyzePage = clientEntry(
             columns = ordered
           }
           if (Array.isArray(parsed.visible)) {
-            const valid = new Set(serverCols.map((c) => c.key))
+            const valid = new Set(DEFAULT_COLUMNS.map((c) => c.key))
             const nextVis = parsed.visible.filter((k) => valid.has(k))
             if (nextVis.length > 0) visibleColumnKeys = nextVis
           }
@@ -219,16 +216,6 @@ export const AnalyzePage = clientEntry(
         throw new Error(data?.error || `HTTP ${res.status}`)
       }
       return await res.json() as T
-    }
-
-    const loadColumns = async () => {
-      try {
-        const res = await fetchJson<{ columns: HandColumnDef[] }>(routes.workbenchApi.hhReportsColumns.href())
-        if (Array.isArray(res.columns) && res.columns.length > 0) {
-          restoreColumnsFromStorage(res.columns)
-          void handle.update()
-        }
-      } catch {}
     }
 
     const loadSavedFilters = async () => {
@@ -950,7 +937,8 @@ export const AnalyzePage = clientEntry(
         draftFilters = cloneFilterState(filters)
       }
 
-      void loadColumns()
+      restoreColumnsFromStorage()
+      void handle.update()
       void loadSavedFilters()
       void refreshCurrentAndShared()
 

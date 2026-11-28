@@ -1,5 +1,6 @@
 import type { Handle, Dispatched } from 'remix/component'
-import { DEFAULT_COLUMNS, buildHandsCsv, type HandColumnDef, type HandHistoryRow, type SortKey } from './analyze-types.ts'
+import { buildHandsCsv, type HandHistoryRow, type SortKey } from './analyze-types.ts'
+import { DEFAULT_COLUMNS, type HandColumnDef } from './hand-columns.ts'
 import { HandsTableContent } from './analyze-hands-table-ui.tsx'
 import { HandsTableToolbar } from './analyze-hands-toolbar.tsx'
 

@@ -14,7 +14,6 @@ import { createReplayOddsCalculator } from '../app/actions/analyze/public/analyz
 import { ReportsView } from '../app/actions/analyze/public/analyze-reports-view.tsx'
 import { ResultsView } from '../app/actions/analyze/public/analyze-results-view.tsx'
 import {
-  DEFAULT_COLUMNS,
   DEMO_BATCHES,
   buildApiFilterPayload,
   buildFilteredHandsCsv,
@@ -28,6 +27,7 @@ import {
   type HandHistoryRow,
   type HandResultsData,
 } from '../app/actions/analyze/public/analyze-types.ts'
+import { DEFAULT_COLUMNS } from '../app/actions/analyze/public/hand-columns.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { MULTIWAY_ALL_IN_HAND } from './fixtures/analyze-reports-histories.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
