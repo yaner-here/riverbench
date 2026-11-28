@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { gradeRangeBuilderGrid, solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import { gradeRangeBuilderGrid } from '../app/data/public/browser-cfr.ts'
 import { grid } from '../app/data/public/poker.js'
 import { runRangeBuilderGrade } from '../app/data/public/solver-client.ts'
 import {
@@ -11,7 +11,7 @@ import {
   undoRangeHistory,
 } from '../app/actions/practice/public/range-builder-engine.ts'
 
-test('Range Builder drag-paint undo/redo stack & GTO grading work end-to-end', async () => {
+test('undo and redo restore the painted range grid', () => {
   let h = createRangeHistory({})
   const s1 = paintRangeCell(h.present, 'AA', 'R2.5', 'Raise', 100)
   h = pushRangeSnapshot(h, s1)
@@ -25,25 +25,20 @@ test('Range Builder drag-paint undo/redo stack & GTO grading work end-to-end', a
   expect(Object.keys(h.present)).toEqual([])
   h = redoRangeHistory(h)
   expect(Object.keys(h.present)).toEqual(['AA'])
+})
 
-  const solved = solveCustomSpotInBrowser({
-    board: '',
-    pot: 1.5,
-    stack: 100,
-    oopRange: 'AA,KK,QQ,AKs',
-    ipRange: 'AA,KK,QQ',
-    iterations: 60,
-    actor: 'OOP',
-    facingBetBb: 1,
-  })
-  const mapped = mapUserGridToSpotActions({ AA: { [solved.actions[2]?.code ?? 'C']: 1 } }, solved.actions)
+test('without a Worker, range grading scores one correct and one wrong cell at 50 percent', async () => {
+  const actions = [{ code: 'F', kind: 'fold' }, { code: 'R3', kind: 'raise' }]
+  const mapped = mapUserGridToSpotActions({ AA: { Raise: 1 } }, actions)
+  const raise = { probs: { F: 0, R3: 1 } }
   const origWorker = globalThis.Worker
   ;(globalThis as any).Worker = undefined
   try {
-    const grade = await runRangeBuilderGrade(mapped, solved.matrix, 'medium')
-    expect(grade.gradedCells).toBe(169)
-    expect(grade.accuracyPct).toBeGreaterThanOrEqual(0)
-    expect(grade.accuracyPct).toBeLessThanOrEqual(100)
+    expect(await runRangeBuilderGrade(mapped, { AA: raise, KK: raise }, 'medium')).toEqual({
+      accuracyPct: 50,
+      gradedCells: 2,
+      mistakes: [{ hand: 'KK', delta: 100 }],
+    })
   } finally {
     globalThis.Worker = origWorker
   }
