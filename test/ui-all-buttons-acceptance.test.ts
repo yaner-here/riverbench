@@ -1047,6 +1047,28 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await assertNoOverflow(browser, 'Study full hand list @390x844')
     expect(await inspectList()).toEqual({ count: DEFAULT_OFFLINE_SPOT.combos.length, fillsPanel: true, scrolls: true })
     await browser.setViewport(1440, 900)
+
+    const hand = '.rw-matrix-cell[data-hand="83s"]'
+    const scope = '[data-tst="study-section-hands"] [data-tst="study-hand-list-scope"]'
+    const allCategories = '[data-tst="study-all-made-categories"]'
+    const pickTrips = () => browser.eval(`[...document.querySelector('${allCategories}').parentElement.querySelectorAll('button')]
+      .find(button => button.textContent.trim() === '三条').click()`)
+    const listContent = () => browser.eval<string>(`document.querySelector('${selector}').textContent`)
+    await browser.clickSelector(hand)
+    expect(await browser.eval(`document.querySelector('${scope}').textContent.trim()`)).toBe('查看范围组合')
+    await pickTrips()
+    await browser.clickSelector(allCategories)
+    expect(await listContent()).toContain('没有符合筛选条件的组合')
+    expect(await browser.eval(`document.querySelector('${hand}').getAttribute('aria-pressed')`)).toBe('true')
+
+    await pickTrips()
+    await browser.clickSelector(scope)
+    expect(await browser.eval(`document.querySelector('${scope}').textContent.trim()`)).toBe('仅看 83s')
+    expect((await inspectList()).count).toBe(DEFAULT_OFFLINE_SPOT.combos.filter((combo) => combo.handCategory === '三条').length)
+    await browser.clickSelector(allCategories)
+    expect((await inspectList()).count).toBe(DEFAULT_OFFLINE_SPOT.combos.length)
+    await browser.clickSelector(scope)
+    expect(await listContent()).toContain('没有符合筛选条件的组合')
   }, 20_000)
 
   test('Study groups matrix display controls above hand filters', async () => {
@@ -1073,7 +1095,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const search = 'input[aria-label="搜索矩阵手牌"]'
     const searchPlacement = `(() => {
       const input = document.querySelector('[data-tst="study-section-filters"] > ${search}');
-      if (!input || input.previousElementSibling.firstElementChild.textContent !== '手牌筛选') return false;
+      if (!input || input.previousElementSibling.textContent.trim() !== '手牌筛选') return false;
       const bounds = input.getBoundingClientRect();
       return bounds.top >= input.previousElementSibling.getBoundingClientRect().bottom
         && bounds.bottom <= input.nextElementSibling.getBoundingClientRect().top;

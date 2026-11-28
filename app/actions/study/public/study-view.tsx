@@ -2897,23 +2897,7 @@ export const StudyPage = clientEntry(
                         )}
                       </div>
                       <div class="rw-study-hand-filters flex flex-col gap-2 text-[12px]" data-tst="study-section-filters">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                          <span class="text-[13px] font-semibold text-text-primary">手牌筛选</span>
-                          {selectedHand !== null ? (
-                            <div class="flex items-center gap-2 shrink-0">
-                              <button
-                                type="button"
-                                class="text-primary-main hover:underline"
-                                mix={on('click', () => {
-                                  showOnlyChosenCombos = !showOnlyChosenCombos
-                                  void handle.update()
-                                })}
-                              >
-                                {showOnlyChosenCombos ? '显示全部' : `仅看 ${selectedHand}`}
-                              </button>
-                            </div>
-                          ) : null}
-                        </div>
+                        <span class="text-[13px] font-semibold text-text-primary">手牌筛选</span>
                         <input
                           type="search"
                           value={matrixSearch}
@@ -2931,13 +2915,14 @@ export const StudyPage = clientEntry(
                             <button
                               type="button"
                               class="rw-filter-pill h-6 px-2 text-[11px]"
+                              data-tst="study-all-made-categories"
                               aria-pressed={filterMadeCat === 'all'}
                               mix={on('click', () => {
                                 filterMadeCat = 'all'
                                 void handle.update()
                               })}
                             >
-                              全部
+                              不限类别
                             </button>
                             {cachedUniqueMadeCats.map((cat) => (
                               <button
@@ -3544,13 +3529,26 @@ export const StudyPage = clientEntry(
                     <div class="rw-inspector-grid">
                       <div class="rw-inspector-col">
                         <div class="flex flex-1 min-h-0 flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
-                          <div class="flex items-center justify-between gap-2 text-[11px]">
+                          <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
                             <div class="flex items-center gap-1.5 min-w-0">
                               <span class="font-semibold text-text-primary shrink-0">手牌</span>
                               <span class="text-text-secondary truncate">
                                 {showExactCombos ? `${selectedHand} 精确组合` : `共 ${filteredCombos.length} 个组合`}
                               </span>
                             </div>
+                            {selectedHand !== null ? (
+                              <button
+                                type="button"
+                                data-tst="study-hand-list-scope"
+                                class="shrink-0 text-primary-main hover:underline"
+                                mix={on('click', () => {
+                                  showOnlyChosenCombos = !showOnlyChosenCombos
+                                  void handle.update()
+                                })}
+                              >
+                                {showExactCombos ? '查看范围组合' : `仅看 ${selectedHand}`}
+                              </button>
+                            ) : null}
                           </div>
 
                           <div class="rw-study-hand-list flex flex-col gap-1.5" role="region" aria-label="手牌组合" tabIndex={0} data-tst="study-hand-list">
