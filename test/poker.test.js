@@ -7,11 +7,13 @@ test('169 classes and 1326 combos; remove blockers, override and remove weights'
   expect(parseRange('AQs+').length).toBe(8);
   expect(parseRange('KTs+').length).toBe(12);
   expect(parseRange('AQo+').length).toBe(24);
-  expect(parseRange('J9o+:0.5')).toHaveLength(24);
-  expect(parseRange('J9o+:0.5').every(x=>x.w===0.5)).toBe(true);
+  const weightedOffsuit=parseRange('J9o+:0.5');
+  expect(weightedOffsuit).toHaveLength(24);
+  expect(weightedOffsuit.every(x=>x.w===0.5)).toBe(true);
   expect(parseRange('AKs AKo',cards('As')).length).toBe(12);
-  expect(parseRange('QQ QQ:0.5 QsQc:0').every(x=>x.w===0.5)).toBe(true);
-  expect(parseRange('QQ QQ:0.5 QsQc:0').length).toBe(5);
+  const overriddenPairs=parseRange('QQ QQ:0.5 QsQc:0');
+  expect(overriddenPairs).toHaveLength(5);
+  expect(overriddenPairs.every(x=>x.w===0.5)).toBe(true);
   expect(()=>parseRange('foo')).toThrow();
   expect(()=>parseRange('QAs+')).toThrow();
   expect(()=>parseRange('AAs+')).toThrow();
@@ -40,9 +42,9 @@ test('equity enumerates every legal runout and reversed equity adds to one',()=>
 });
 test('shuffle produces repeatable sampled result before flop',()=>{
   const input={hero:'As Kc',villain:'Qh Qd',samples:200,seed:467};
-  expect(equity(input)).toEqual(equity(input));
-  expect(equity(input).exact).toBe(false);
-  expect(equity(input).total).toBe(200);
+  const result=equity(input);
+  expect(result).toMatchObject({exact:false,total:200});
+  expect(equity(input)).toEqual(result);
 });
 test('multiway showdown divides a shared board exactly and samples unknown cards without collisions',()=>{
   const input={hero:'2s 3s',opponents:['4s 5s','6d 7d'],board:'As Ks Qs Js Ts'};
