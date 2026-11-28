@@ -1,0 +1,217 @@
+import type { GtoSampleEvidence } from '../../../data/storage/interfaces.ts'
+import { on } from 'remix/component'
+import type { Handle } from 'remix/component'
+import { CardMini } from '../../../ui/public/icons.tsx'
+import { buildMatrixGradient, type ComboItem, type SpotSolutionModel, type MatrixCell } from './study-types.ts'
+
+type StudyBreakdownProps = {
+  spot: SpotSolutionModel
+  colorByCode: Record<string, string>
+}
+
+export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
+  return () => {
+    const { spot, colorByCode } = handle.props
+
+    return (
+      <div class="flex flex-col gap-2">
+        <div class="rw-data-table-wrap">
+          <table class="rw-data-table">
+            <thead>
+              <tr>
+                <th>牌力类别</th>
+                <th>类型</th>
+                <th>组合数</th>
+                <th>占比</th>
+                <th>策略条</th>
+                {spot.actions.map((a) => (
+                  <th key={a.code} style={{ color: colorByCode[a.code] }}>{a.label}</th>
+                ))}
+                <th>EQ</th>
+                <th>EV</th>
+              </tr>
+            </thead>
+            <tbody>
+              {spot.breakdown.map((row) => (
+                <tr key={`${row.group}-${row.category}`}>
+                  <td class="font-semibold text-text-primary">{row.category}</td>
+                  <td class="rw-breakdown-kind" data-kind={row.group}>{row.group === 'made' ? '成牌' : '听牌'}</td>
+                  <td>{row.combos}</td>
+                  <td>{row.pct}%</td>
+                  <td class="min-w-[130px]">
+                    <div class="h-2.5 w-full rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
+                  </td>
+                  {spot.actions.map((a) => (
+                    <td key={a.code} style={{ color: colorByCode[a.code] }}>
+                      {((row.probs[a.code] ?? 0) * 100).toFixed(1)}%
+                    </td>
+              ))}
+                    <td>{(row.eq * 100).toFixed(1)}%</td>
+                    <td class="text-primary-main font-semibold">{row.ev.toFixed(2)}</td>
+                  </tr>
+                ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    )
+  }
+}
+
+type StudyHandInspectorProps = {
+  sampleEvidence?: GtoSampleEvidence
+  spot: SpotSolutionModel
+  showExactCombos: boolean
+  selectedHand: string | null
+  filteredCombos: ComboItem[]
+  handInRange: boolean
+  chosenCell?: MatrixCell
+  onShowOnlyChosenCombosClick: () => void
+}
+
+export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
+  return () => {
+    const {
+      sampleEvidence,
+      spot,
+      showExactCombos,
+      selectedHand,
+      filteredCombos,
+      handInRange,
+      chosenCell,
+      onShowOnlyChosenCombosClick,
+    } = handle.props
+
+    return (
+      <div class="rw-inspector-grid">
+        <div class="rw-inspector-col">
+          <div class="flex flex-1 min-h-0 flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
+            <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="font-semibold text-text-primary shrink-0">手牌</span>
+                <span class="text-text-secondary truncate">
+                  {sampleEvidence && !spot.combos.length
+                    ? '采样策略按手牌类别显示'
+                    : showExactCombos ? `${selectedHand} 精确组合` : `共 ${filteredCombos.length} 个组合`}
+                </span>
+              </div>
+              {selectedHand !== null ? (
+                <button
+                  type="button"
+                  data-tst="study-hand-list-scope"
+                  class="shrink-0 text-primary-main hover:underline"
+                  mix={on('click', onShowOnlyChosenCombosClick)}
+                >
+                  {showExactCombos ? '查看范围组合' : `仅看 ${selectedHand}`}
+                </button>
+              ) : null}
+            </div>
+
+            <div class="rw-study-hand-list flex flex-col gap-1.5" role="region" aria-label="手牌组合" tabIndex={0} data-tst="study-hand-list">
+              {filteredCombos.length === 0 ? (
+                <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
+                  没有符合筛选条件的组合
+                </div>
+              ) : filteredCombos.map((row) => (
+                <div
+                  key={row.combo}
+                  class="rw-surface-2 px-2 py-1.5 grid grid-cols-[auto_minmax(32px,1fr)_auto_auto] gap-1.5 items-center text-[11px]"
+                >
+                  <div class="flex items-center gap-0.5 shrink-0">
+                    <CardMini rank={row.combo[0]!} suit={row.combo[1]! as 's' | 'h' | 'd' | 'c'} />
+                    <CardMini rank={row.combo[2]!} suit={row.combo[3]! as 's' | 'h' | 'd' | 'c'} />
+                  </div>
+                  <div class="h-2 rounded-sm overflow-hidden" style={{ background: buildMatrixGradient(row.probs, spot.actions) }} />
+                  <span class="text-text-secondary whitespace-nowrap">EQ {(row.eq * 100).toFixed(0)}%</span>
+                  <span class="text-primary-main text-right font-semibold whitespace-nowrap">EV {row.ev.toFixed(2)}</span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+        </div>
+
+        <div class="rw-inspector-col">
+          <div class="flex flex-col gap-2 text-[12px] tabular-nums" data-tst="study-section-summary">
+            <div class="text-[11px] font-semibold text-text-primary">总结</div>
+            <div class={sampleEvidence ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-3 gap-1.5'}>
+              <div class="rw-surface-2 p-2 text-center">
+                <div class="text-[10px] text-text-secondary">平均 EV</div>
+                <strong class="text-[13px] text-primary-main">{spot.avgEv.toFixed(2)} bb</strong>
+              </div>
+              <div class="rw-surface-2 p-2 text-center">
+                <div class="text-[10px] text-text-secondary">平均 Equity</div>
+                <strong class="text-[13px] text-text-primary">{(spot.avgEq * 100).toFixed(1)}%</strong>
+              </div>
+              {sampleEvidence ? null : (
+                <div class="rw-surface-2 p-2 text-center">
+                  <div class="text-[10px] text-text-secondary">平均 EQR</div>
+                  <strong class="text-[13px] text-text-primary">{(spot.avgEqr * 100).toFixed(0)}%</strong>
+                </div>
+              )}
+            </div>
+            <div class="rw-surface-2 p-2.5 flex flex-col gap-1 text-[11px]">
+              <div class="flex justify-between gap-2">
+                <span class="text-text-secondary">Hero 组合 ({spot.actorPos})</span>
+                <strong>{spot.heroRangeCount}</strong>
+              </div>
+              <div class="flex justify-between gap-2">
+                {sampleEvidence ? (
+                  <>
+                    <span class="text-text-secondary">底池内玩家</span>
+                    <strong>{sampleEvidence.livePositions.join(' / ')}</strong>
+                  </>
+                ) : (
+                  <>
+                    <span class="text-text-secondary">Villain 组合 ({spot.villainPos})</span>
+                    <strong>{spot.villainRangeCount}</strong>
+                  </>
+                )}
+              </div>
+              {selectedHand !== null ? (
+                <div class="flex justify-between gap-2">
+                  <span class="text-text-secondary">当前 ({selectedHand})</span>
+                  <span class="text-primary-main">
+                    {handInRange && chosenCell
+                      ? `EV ${chosenCell.ev.toFixed(2)} · EQ ${(chosenCell.eq * 100).toFixed(1)}%`
+                      : '暂无已求解策略'}
+                  </span>
+                </div>
+              ) : null}
+            </div>
+          </div>
+
+          <div class="flex flex-col gap-1.5 text-[12px] tabular-nums pt-3 border-t border-white/10" data-tst="study-section-blockers">
+            <div class="text-[11px] font-semibold text-text-primary">阻断牌 · Blockers</div>
+            <div class="rw-data-table-wrap">
+              <table class="rw-data-table">
+                <thead>
+                  <tr>
+                    <th>单牌</th>
+                    <th>弃牌 Δ</th>
+                    <th>继续 Δ</th>
+                    <th>EV 偏移</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {spot.blockers.map((b) => (
+                    <tr key={b.card}>
+                      <td>
+                        <CardMini rank={b.rank} suit={b.suit as 's' | 'h' | 'd' | 'c'} />
+                      </td>
+                      <td>{b.heroFoldDeltaPct > 0 ? `+${b.heroFoldDeltaPct}%` : `${b.heroFoldDeltaPct}%`}</td>
+                      <td>{b.villainContinueDeltaPct > 0 ? `+${b.villainContinueDeltaPct}%` : `${b.villainContinueDeltaPct}%`}</td>
+                      <td class="text-primary-main font-semibold">
+                        {b.evShiftBb >= 0 ? `+${b.evShiftBb.toFixed(2)}` : b.evShiftBb.toFixed(2)} bb
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    )
+  }
+}

@@ -1,0 +1,442 @@
+import { on } from 'remix/component'
+import type { Handle, Dispatched } from 'remix/component'
+import { CardMini, GradeBadgeIcon } from '../../../ui/public/icons.tsx'
+import {
+  TAG_COLORS,
+  buildPracticeDeepLink,
+  buildStudyDeepLink,
+  formatHandDate,
+  getTagColorInfo,
+  gradeLabel,
+  parseActionsByStreet,
+  parseCardPairs,
+  parseHandGrading,
+  toGradeBadgeKind,
+  type HandColumnDef,
+  type HandHistoryRow,
+  type SortKey,
+} from './analyze-types.ts'
+
+type HandsTableContentProps = {
+  activeCols: HandColumnDef[]
+  sortBy: SortKey
+  cellPad: 'px-2.5 py-1.5 text-[11px]' | 'px-3 py-2.5 text-[12px]'
+  onSort: (key: SortKey) => void
+  sortDir: 'asc' | 'desc'
+  loading: boolean
+  rows: HandHistoryRow[]
+  importingDemo: boolean
+  onImportDemo: () => void
+  editingHandId: string | null
+  onOpenReplay: (hand: HandHistoryRow) => void
+  editTagColor: string
+  editTag: string
+  editNote: string
+  savingNote: boolean
+  onToggleNoteEditor: (isEditing: boolean, r: HandHistoryRow) => void
+  onEditTagColorClick: (tc: { id: string; label: string; hex: string; }) => void
+  onEditTagInput: (e: Dispatched<Event, HTMLInputElement>) => void
+  onEditNoteInput: (e: Dispatched<Event, HTMLInputElement>) => void
+  onSaveNote: (r: HandHistoryRow) => Promise<void>
+  onCancelNote: () => void
+}
+
+export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
+  return () => {
+    const {
+      activeCols,
+      sortBy,
+      cellPad,
+      onSort,
+      sortDir,
+      loading,
+      rows,
+      importingDemo,
+      onImportDemo,
+      editingHandId,
+      onOpenReplay,
+      editTagColor,
+      editTag,
+      editNote,
+      savingNote,
+      onToggleNoteEditor,
+      onEditTagColorClick,
+      onEditTagInput,
+      onEditNoteInput,
+      onSaveNote,
+      onCancelNote,
+    } = handle.props
+
+    return (
+      <div class="rw-data-table-wrap rounded-lg border border-white/10 bg-paper-elevation1 overflow-x-auto">
+        <table class="rw-data-table w-full border-collapse">
+          <thead>
+            <tr class="border-b border-white/10 text-left text-[12px] text-text-secondary">
+              {activeCols.map((col) => {
+                const headerLabel = col.key === 'gtoScore' ? 'GTO 分数%' : col.label
+                const isSorted = sortBy === col.key
+                return (
+                  <th key={col.key} class={`${cellPad} font-semibold whitespace-nowrap`}>
+                    {col.sortable ? (
+                      <button
+                        type="button"
+                        class={`inline-flex items-center gap-1 hover:text-text-primary ${
+                          isSorted ? 'text-primary-main' : ''
+                        }`}
+                        mix={on('click', () => onSort(col.key as SortKey))}
+                      >
+                        <span>{headerLabel}</span>
+                        <span class="text-[10px]">
+                          {isSorted ? (sortDir === 'asc' ? '↑' : '↓') : '↕'}
+                        </span>
+                      </button>
+                    ) : (
+                      <span>{headerLabel}</span>
+                    )}
+                  </th>
+                )
+              })}
+              <th class={`${cellPad} font-semibold whitespace-nowrap`}>动作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {loading && rows.length === 0 ? (
+              <tr>
+                <td colSpan={activeCols.length + 1} class="px-4 py-10 text-center text-[13px] text-text-secondary">
+                  正在从本地 SQLite 加载手牌分析记录…
+                </td>
+              </tr>
+            ) : rows.length === 0 ? (
+              <tr>
+                <td colSpan={activeCols.length + 1} class="px-6 py-12 text-center">
+                  <div class="mx-auto flex max-w-lg flex-col items-center gap-3">
+                    <div class="text-[15px] font-semibold text-text-primary">当前筛选下暂无手牌记录</div>
+                    <p class="text-[12px] text-text-secondary leading-relaxed">
+                      你可以上传 PokerStars / GGPoker / WPT / RiverBench 手牌历史文件，或一键导入多赛制示例手牌立即体验 GTO 分析、回放与报告。
+                    </p>
+                    <div class="mt-1 flex flex-wrap items-center justify-center gap-2.5">
+                      <button
+                        type="button"
+                        class="rw-btn rw-btn-md rw-btn-primary"
+                        data-tst="hands-import-demo-btn"
+                        disabled={importingDemo}
+                        mix={on('click', () => onImportDemo())}
+                      >
+                        {importingDemo
+                          ? '正在导入示例手牌…'
+                          : '一键导入示例手牌 (PokerStars / GGPoker / RiverBench Demo Batch)'}
+                      </button>
+                      <a
+                        href="/analyze/uploads"
+                        class="rw-btn rw-btn-md rw-btn-outline"
+                      >
+                        前往上传牌谱
+                      </a>
+                    </div>
+                  </div>
+                </td>
+              </tr>
+            ) : (
+              rows.flatMap((r) => {
+                const holePairs = parseCardPairs(r.holeCards)
+                const boardPairs = parseCardPairs(r.board)
+                const streetMap = parseActionsByStreet(r.actionsJson)
+                const tagColorObj = getTagColorInfo(r.tagColor)
+                const isEditing = editingHandId === r.id
+
+                const mainRow = (
+                  <tr
+                    key={r.id}
+                    data-tst={`hands-table-row-${r.id}`}
+                    class="border-b border-white/5 hover:bg-paper-elevation3 transition-colors"
+                  >
+                    {activeCols.map((col) => {
+                      switch (col.key) {
+                        case 'playedAt':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap tabular-nums`}>
+                              {formatHandDate(r.playedAt)}
+                            </td>
+                          )
+                        case 'format':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap`}>
+                              <span class="rounded-sm bg-paper-elevation4 px-1.5 py-0.5 text-[11px]">{r.format}</span>
+                            </td>
+                          )
+                        case 'site':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap text-text-secondary`}>
+                              {r.site}
+                            </td>
+                          )
+                        case 'heroPos':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap font-semibold`}>
+                              {r.heroPos}
+                            </td>
+                          )
+                        case 'holeCards':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap`}>
+                              <span class="inline-flex gap-1">
+                                {holePairs.map(([rk, st], k) => (
+                                  <CardMini key={k} rank={rk} suit={st} />
+                                ))}
+                              </span>
+                            </td>
+                          )
+                        case 'board':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap`}>
+                              {boardPairs.length ? (
+                                <span class="inline-flex gap-1">
+                                  {boardPairs.map(([rk, st], k) => (
+                                    <CardMini key={k} rank={rk} suit={st} />
+                                  ))}
+                                </span>
+                              ) : (
+                                <span class="text-text-secondary">—</span>
+                              )}
+                            </td>
+                          )
+                        case 'potType':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap`}>
+                              {r.potType}
+                            </td>
+                          )
+                        case 'preflop':
+                        case 'flop':
+                        case 'turn':
+                        case 'river':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap text-text-secondary`}>
+                              {streetMap[col.key]}
+                            </td>
+                          )
+                        case 'potBb':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap tabular-nums`}>
+                              {r.potBb.toFixed(1)}
+                            </td>
+                          )
+                        case 'winLossBb':
+                          return (
+                            <td
+                              key={col.key}
+                              class={`${cellPad} whitespace-nowrap font-semibold tabular-nums`}
+                              style={{
+                                color: r.winLossBb < 0 ? 'var(--app-clr-mistake)' : 'var(--app-clr-best_move)',
+                              }}
+                            >
+                              {r.winLossBb > 0 ? `+${r.winLossBb.toFixed(2)}` : r.winLossBb.toFixed(2)}
+                            </td>
+                          )
+                        case 'evLossBb':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap tabular-nums`}>
+                              {r.evLossBb.toFixed(2)}
+                            </td>
+                          )
+                        case 'evLossPct':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap tabular-nums text-text-secondary`}>
+                              {r.evLossPct.toFixed(1)}%
+                            </td>
+                          )
+                        case 'gtoResult': {
+                          const grading = parseHandGrading(r.replayJson)
+                          const sourceTag =
+                            grading?.source === 'browser-cfr'
+                              ? { text: 'CFR', cls: 'border-primary-main/40 bg-primary-main/15 text-primary-main', tip: grading.provenance }
+                              : grading?.source === 'native-cfr'
+                                ? { text: 'GTO库', cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300', tip: grading.provenance }
+                                : grading?.source === 'heuristic-library'
+                                  ? { text: '近似库', cls: 'border-white/15 bg-paper-elevation4 text-text-secondary', tip: grading.provenance }
+                                  : null
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap`}>
+                              <span class="inline-flex items-center gap-1.5">
+                                <GradeBadgeIcon grade={toGradeBadgeKind(r.gtoResult)} />
+                                <span class="text-[11px]">{gradeLabel(r.gtoResult)}</span>
+                                {sourceTag ? (
+                                  <span
+                                    title={sourceTag.tip}
+                                    class={`rounded-xs border px-1 py-0.5 text-[9px] font-medium ${sourceTag.cls}`}
+                                  >
+                                    {sourceTag.text}
+                                  </span>
+                                ) : null}
+                              </span>
+                            </td>
+                          )
+                        }
+                        case 'gtoScore':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap font-semibold tabular-nums text-primary-main`}>
+                              {r.gtoScore.toFixed(0)}%
+                            </td>
+                          )
+                        case 'freqDiffPct':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap tabular-nums text-text-secondary`}>
+                              {r.freqDiffPct.toFixed(1)}%
+                            </td>
+                          )
+                        case 'stakes':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap text-text-secondary tabular-nums`}>
+                              {r.stakes}
+                            </td>
+                          )
+                        case 'rake':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap text-text-secondary tabular-nums`}>
+                              {r.rake}
+                            </td>
+                          )
+                        case 'heroNickname':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap text-text-secondary`}>
+                              {r.heroNickname}
+                            </td>
+                          )
+                        case 'effStackBb':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap tabular-nums`}>
+                              {r.effStackBb.toFixed(1)}
+                            </td>
+                          )
+                        case 'playersCount':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap tabular-nums`}>
+                              {r.playersCount}
+                            </td>
+                          )
+                        case 'tag':
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap`}>
+                              <button
+                                type="button"
+                                data-tst={`hands-row-note-btn-${r.id}`}
+                                aria-expanded={isEditing}
+                                class="inline-flex max-w-[140px] items-center gap-1.5 rounded-sm border border-white/10 bg-paper-elevation3 px-2 py-0.5 text-[11px] hover:border-primary-main"
+                                mix={on('click', () => onToggleNoteEditor(isEditing, r))}
+                              >
+                                <span
+                                  class="inline-block h-2.5 w-2.5 shrink-0 rounded-full border border-white/20"
+                                  style={{ backgroundColor: tagColorObj?.hex ?? 'transparent' }}
+                                />
+                                <span class="truncate text-text-secondary">
+                                  {r.tag || r.note || '标签 / 笔记'}
+                                </span>
+                              </button>
+                            </td>
+                          )
+                        default:
+                          return (
+                            <td key={col.key} class={`${cellPad} whitespace-nowrap text-text-secondary`}>
+                              —
+                            </td>
+                          )
+                      }
+                    })}
+
+                    <td class={`${cellPad} whitespace-nowrap`}>
+                      <div class="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          class="rw-btn rw-btn-sm rw-btn-outline"
+                          data-tst={`hands-table-row-replay-button-${r.id}`}
+                          mix={on('click', () => onOpenReplay(r))}
+                        >
+                          回放
+                        </button>
+                        <a
+                          href={buildStudyDeepLink(r)}
+                          data-tst="hands-table-row-study-button"
+                          aria-label="打开学习链接"
+                          class="rw-btn rw-btn-sm rw-btn-secondary"
+                        >
+                          Study
+                        </a>
+                        <a
+                          href={buildPracticeDeepLink(r)}
+                          data-tst="hands-table-row-practice-button"
+                          aria-label="打开练习链接"
+                          class="rw-btn rw-btn-sm rw-btn-secondary"
+                        >
+                          Practice
+                        </a>
+                      </div>
+                    </td>
+                  </tr>
+                )
+
+                if (!isEditing) return [mainRow]
+
+                return [
+                  mainRow,
+                  <tr key={`${r.id}-editor`} class="border-b border-white/10 bg-paper-elevation3">
+                    <td colSpan={activeCols.length + 1} class="px-4 py-3">
+                      <div class="flex flex-wrap items-center gap-3">
+                        <div class="flex items-center gap-1.5" role="group" aria-label="选择标签颜色">
+                          {TAG_COLORS.map((tc) => (
+                            <button
+                              key={tc.id}
+                              type="button"
+                              title={tc.label}
+                              aria-label={`选择 ${tc.label}`}
+                              aria-pressed={editTagColor === tc.id}
+                              class={`h-5 w-5 rounded-full border-2 ${
+                                editTagColor === tc.id ? 'border-white scale-110' : 'border-transparent opacity-80'
+                              }`}
+                              style={{ backgroundColor: tc.hex }}
+                              mix={on('click', () => onEditTagColorClick(tc))}
+                            />
+                          ))}
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="标签名称…"
+                          aria-label="编辑标签名称"
+                          value={editTag}
+                          class="h-8 w-44 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
+                          mix={on('input', onEditTagInput)}
+                        />
+                        <input
+                          type="text"
+                          placeholder="添加手牌复盘笔记…"
+                          aria-label="编辑手牌笔记"
+                          value={editNote}
+                          class="h-8 min-w-[220px] flex-1 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
+                          mix={on('input', onEditNoteInput)}
+                        />
+                        <button
+                          type="button"
+                          class="rw-btn rw-btn-sm rw-btn-primary"
+                          disabled={savingNote}
+                          mix={on('click', () => onSaveNote(r))}
+                        >
+                          {savingNote ? '保存中…' : '保存'}
+                        </button>
+                        <button
+                          type="button"
+                          class="rw-btn rw-btn-sm rw-btn-outline"
+                          mix={on('click', onCancelNote)}
+                        >
+                          取消
+                        </button>
+                      </div>
+                    </td>
+                  </tr>,
+                ]
+              })
+            )}
+          </tbody>
+        </table>
+      </div>
+    )
+  }
+}
