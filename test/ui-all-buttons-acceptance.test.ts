@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
-import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-types.ts'
+import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-demo-hands.ts'
 import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
 import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
 import { derivePostflopRangesFromPreflop, simulateHandProgression } from '../app/data/public/hand-progression.ts'

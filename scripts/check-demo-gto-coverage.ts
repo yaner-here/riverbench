@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
-import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-types.ts'
+import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-demo-hands.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { DrizzleGtoLibraryRepository } from '../app/data/storage/drizzle/gto-library-repo.ts'

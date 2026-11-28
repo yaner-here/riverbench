@@ -15,7 +15,6 @@ import { ResultsView } from '../app/actions/analyze/public/analyze-results-view.
 import { StatsView } from '../app/actions/analyze/public/analyze-stats-view.tsx'
 import { UploadsView } from '../app/actions/analyze/public/analyze-uploads-view.tsx'
 import {
-  DEMO_BATCHES,
   TAG_COLORS,
   buildApiFilterPayload,
   buildFilteredHandsCsv,
@@ -27,6 +26,7 @@ import {
   parseCardPairs,
   parseHandReplay,
 } from '../app/actions/analyze/public/analyze-types.ts'
+import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-demo-hands.ts'
 import { DEFAULT_COLUMNS } from '../app/actions/analyze/public/hand-columns.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoGameModes } from '../app/data/storage/drizzle/gto-schema.ts'

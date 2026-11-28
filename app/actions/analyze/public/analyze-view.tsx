@@ -5,6 +5,7 @@ import { routes } from '../../../routes.ts'
 import { WorkbenchIcon, type IconName } from '../../../ui/public/icons.tsx'
 import { gradeHandWithBrowserCfr, isCfrAbortError } from './analyze-browser-cfr.ts'
 import { AnalyzeDecisionProfile } from './analyze-decision-profile.tsx'
+import { DEMO_BATCHES } from './analyze-demo-hands.ts'
 import { AnalyzeFilterBar } from './analyze-filters.tsx'
 import { HandsTableView } from './analyze-hands-view.tsx'
 import type { ReportsViewProps } from './analyze-reports-view.tsx'
@@ -12,7 +13,6 @@ import { UploadsView } from './analyze-uploads-view.tsx'
 import { HandReplayDrawer } from './analyze-replay-drawer.tsx'
 import { createReplaySelection } from './analyze-replay-selection.ts'
 import {
-  DEMO_BATCHES,
   buildApiFilterPayload,
   buildFilteredHandsCsv,
   createDefaultFilterState,
