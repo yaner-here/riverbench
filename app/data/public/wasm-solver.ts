@@ -153,10 +153,6 @@ let cachedExports: GtoWasmExports | null = null
 let loadingPromise: Promise<GtoWasmExports> | null = null
 let configuredWasmUrl: string | null = null
 
-export function setGtoWasmUrl(url: string) {
-  if (url) configuredWasmUrl = url
-}
-
 export function resolveGtoWasmUrl(): string {
   if (configuredWasmUrl) return configuredWasmUrl
   const g = globalThis as Record<string, any>
