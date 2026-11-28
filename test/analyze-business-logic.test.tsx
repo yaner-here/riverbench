@@ -608,7 +608,7 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
         rawText: `raw-${i}`,
         tag: '',
         tagColor: '',
-        note: '',
+        note: i === 0 || i === 519 ? 'Étiquette 牌谱' : '',
         playedAt: 1700000000000 + i * 1000,
       }))
       const inserted = storage.analysis.insertHands(demoUserId, batch.id, rows)
@@ -641,8 +641,19 @@ describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GT
         )
       ).json()
       expect(page1.total).toBe(520)
+      expect(page1.rows).toHaveLength(50)
+      expect(page1.rows[0].externalHandId).toBe('BIG-520')
       expect(page1.summary.avgEvLossBb).toBe(1)
       expect(page1.summary.netWonBb).toBe(520)
+
+      const searchPage = storage.analysis.listHands(demoUserId, { search: 'éTIQUETTE', limit: 1, offset: 1 })
+      expect(searchPage).toMatchObject({
+        total: 2, rows: [{ externalHandId: 'BIG-1' }], summary: { avgEvLossBb: 1, netWonBb: 2 },
+      })
+      expect(storage.analysis.listHands(demoUserId, { search: 'éTIQUETTE', offset: 2 }).rows).toEqual([])
+      expect(storage.analysis.getQuotaUsage(demoUserId)).toMatchObject({
+        usedHands: 520, totalHands: 520, totalMoves: 2080, correctMoves: 520, mistakeMoves: 0,
+      })
 
       // 3. Results includes full byPosition with MP & LJ (not truncated to 100 recentHands)
       const resultsRes = (await (
