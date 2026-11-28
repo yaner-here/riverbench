@@ -47,6 +47,42 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(new Set(spot.combos.map((combo) => combo.hand)).size).toBe(169)
   })
 
+  test('preflop fallback keeps premium hands when a limper first faces a raise', () => {
+    const spot = computePreflopFallbackSpot({
+      gametype: 'Cash6mGeneral_6mNL25R25',
+      depth: '30',
+      preflopActions: 'C-C-C-C-C-R5.5-F-C',
+      historySpot: 8,
+    })
+
+    expect(spot.actorPos).toBe('CO')
+    expect(spot.villainPos).toBe('BB')
+    expect(spot.heroRangeCount).toBe(1326)
+    for (const [hand, combos] of [['AA', 6], ['KK', 6], ['QQ', 6], ['AKs', 4]] as const) {
+      const cell = spot.matrix[hand]!
+      expect(cell.combos).toBe(combos)
+      expect(Object.values(cell.probs).reduce((sum, probability) => sum + probability, 0)).toBeCloseTo(1, 3)
+    }
+  })
+
+  test('preflop fallback samples enough runouts for the reported BB QJs decision', () => {
+    const spot = computePreflopFallbackSpot({
+      gametype: 'Cash6mGeneral_6mNL25R25',
+      depth: '30',
+      preflopActions: 'C-C-C-R5.5-C',
+      historySpot: 5,
+    })
+
+    expect(spot.actorPos).toBe('BB')
+    expect(spot.villainPos).toBe('BTN')
+    expect(spot.iterations).toBe(240)
+    const qjs = spot.matrix.QJs!
+    // An independent deal simulation against the same sampled BTN range gives about 43% equity.
+    expect(qjs.eq).toBeCloseTo(0.43, 1)
+    expect(qjs.actionEvs.C!).toBeGreaterThan(qjs.actionEvs.RAI!)
+    expect(qjs.probs.C!).toBeGreaterThan(qjs.probs.RAI!)
+  })
+
   test('analyzeStreetActions & normalizeClosedStreetActions enforce NLHE heads-up postflop street closure', () => {
     expect(analyzeStreetActions('')).toEqual({
       tokens: [],

@@ -1,6 +1,6 @@
 import { grid } from '../../../data/public/poker.js'
 import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
-import type { BrowserSolveResult } from '../../../data/public/solver-client.ts'
+import type { BrowserSolveRequest, BrowserSolveResult } from '../../../data/public/solver-client.ts'
 import type { GtoSpotPayload } from '../../../data/storage/interfaces.ts'
 import { routes } from '../../../routes.ts'
 import { DEFAULT_SOLVED_NLH_SPOT } from './default-solved-spot.ts'
@@ -1216,14 +1216,24 @@ export function createClosedSpotState(
   }
 }
 
-export function computePreflopFallbackSpot(params: {
+interface PreflopFallbackParams {
   gametype: string
   depth: string
   preflopActions: string
   historySpot: number
   playersCount?: number
   solve?: boolean
-}): SpotSolutionModel {
+}
+
+export function computePreflopFallbackSpot(params: PreflopFallbackParams): SpotSolutionModel
+export function computePreflopFallbackSpot(
+  params: PreflopFallbackParams,
+  solve: (request: BrowserSolveRequest) => Promise<BrowserSolveResult>,
+): SpotSolutionModel | Promise<SpotSolutionModel>
+export function computePreflopFallbackSpot(
+  params: PreflopFallbackParams,
+  solve?: (request: BrowserSolveRequest) => Promise<BrowserSolveResult>,
+): SpotSolutionModel | Promise<SpotSolutionModel> {
   const depthVal = Math.max(5, Number(params.depth) || 100)
   const playersCount = params.playersCount ?? inferPlayersCountFromGametype(params.gametype)
   const pf = analyzePreflopActions(params.preflopActions, playersCount, depthVal, params.gametype)
@@ -1401,7 +1411,7 @@ export function computePreflopFallbackSpot(params: {
       stackBb: actorRemainingBeforeBb || depthVal,
       exactPrecomputed: false,
       solvedInBrowser: false,
-      actions: [],
+      actions: rawActions,
       heroRangeCount: 0,
       villainRangeCount: 0,
       avgEv: 0,
@@ -1415,11 +1425,14 @@ export function computePreflopFallbackSpot(params: {
   }
 
   // Open preflop node outside the precomputed DB: solve via genuine 2-player extensive-form CFR+
-  const heroActedEarlier = pf.steps.some((s) => s.pos === actorPos)
+  const firstRaiseIndex = pf.steps.findIndex((step) => step.kind === 'raise' || step.kind === 'allin')
+  // A limp before the first raise leaves premium hands eligible at the next decision.
+  const heroActedInRaisedPot =
+    firstRaiseIndex >= 0 && pf.steps.some((step) => step.pos === actorPos && step.index >= firstRaiseIndex)
   const derived = derivePostflopRangesFromPreflop(pf, actorPos, villainPos)
   const orderedSeats = orderPostflopPositions([actorPos, villainPos])
   const cfrActor: 'OOP' | 'IP' = orderedSeats[orderedSeats.length - 1] === actorPos ? 'IP' : 'OOP'
-  const heroRangeStr = heroActedEarlier
+  const heroRangeStr = heroActedInRaisedPot
     ? cfrActor === 'OOP'
       ? derived.oopRange
       : derived.ipRange
@@ -1431,7 +1444,7 @@ export function computePreflopFallbackSpot(params: {
         ? derived.ipRange
         : derived.oopRange
 
-  const cfrRes = solveCustomSpotInBrowser({
+  const request: BrowserSolveRequest = {
     board: '',
     pot: Math.max(0.5, Number((pf.potBb - toCall).toFixed(2))),
     stack: depthVal,
@@ -1445,11 +1458,12 @@ export function computePreflopFallbackSpot(params: {
     displayStackBb: actorRemainingBeforeBb || depthVal,
     customActions: rawActions,
     sizeUnit: 'bb',
-    iterations: 48,
-    runoutsSample: 16,
-  })
+    iterations: 240,
+    // Preflop estimates all five board cards, so use the fast solver's full runout budget.
+    runoutsSample: 64,
+  }
 
-  return {
+  const toSpot = (cfrRes: BrowserSolveResult): SpotSolutionModel => ({
     spotKey: `${params.gametype}|${params.depth}|${pf.normalized}|${params.historySpot}||||`,
     gametype: params.gametype,
     depth: params.depth,
@@ -1481,7 +1495,9 @@ export function computePreflopFallbackSpot(params: {
     combos: cfrRes.combos,
     breakdown: cfrRes.breakdown,
     blockers: cfrRes.blockers,
-  }
+  })
+
+  return solve ? solve(request).then(toSpot) : toSpot(solveCustomSpotInBrowser(request))
 }
 
 export function buildTableSeatsState(params: {
@@ -2171,7 +2187,7 @@ export function buildActionRailNodes(
         code: a.code,
         label: a.label,
         kind: a.kind,
-        freq: a.totalFreq,
+        freq: spot.heroRangeCount > 0 ? a.totalFreq : undefined,
         picked: false,
         nextActions: a.code,
         nextHistorySpot: 1,
@@ -2223,7 +2239,7 @@ export function buildActionRailNodes(
           code: a.code,
           label: a.label,
           kind: a.kind,
-          freq: a.totalFreq,
+          freq: spot.heroRangeCount > 0 ? a.totalFreq : undefined,
           picked: false,
           nextActions: `${pf.normalized}-${a.code}`,
           nextHistorySpot: tokens.length + 1,

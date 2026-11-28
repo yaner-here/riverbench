@@ -11,7 +11,6 @@ import type { Handle } from 'remix/component'
 
 import { cards, cardText, grid } from '../../../data/public/poker.js'
 import { isCfrAbortError, runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
-import { preloadGtoWasm } from '../../../data/public/wasm-solver.ts'
 import { routes } from '../../../routes.ts'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, WorkbenchIcon } from '../../../ui/public/icons.tsx'
@@ -76,6 +75,16 @@ import {
   type StudyTab,
 } from './study-types.ts'
 
+function supportsExactStudySolve(board: string, numOpponents = 1) {
+  if (numOpponents !== 1) return false
+  try {
+    const cardCount = cards(board).length
+    return cardCount === 4 || cardCount === 5
+  } catch {
+    return false
+  }
+}
+
 // The fixed options cover the live solver and packed GTO library classifications.
 const MADE_FILTER_CATEGORIES = [
   '起手牌', '口袋对子', 'suited', 'offsuit', '同花 Ax', '同花连张/高牌', '非同花高张', '弱非同花杂牌',
@@ -103,7 +112,7 @@ function formatStrategySource(spot: SpotSolutionModel): string {
   if (spot.solvedInBrowser) {
     const solver = spot.solverBackend === 'wasm_compact_dcfr'
       ? spot.street === 'turn' ? '转河 DCFR' : '河牌 DCFR'
-      : spot.street === 'preflop' ? '翻前 CFR+' : '单街 CFR+'
+      : spot.street === 'preflop' ? '翻前 CFR+（双人摊牌近似）' : '单街 CFR+'
     const details = `${spot.iterations} 次迭代 · ${spot.elapsedMs}ms · Exploitability ${spot.exploitabilityBb100} bb/100`
     return `策略来源：浏览器实时求解 · ${solver} · ${details}`
   }
@@ -363,7 +372,44 @@ export const StudyPage = clientEntry(
       window.history.replaceState(null, '', nextUrl)
     }
 
-    const runCfrForSpot = async (
+    const solveStudySpot = async (
+      solve: (onProgress: (pct: number) => void, signal: AbortSignal) => SpotSolutionModel | Promise<SpotSolutionModel>,
+      reason: string,
+      cacheKeyToSave?: string,
+    ) => {
+      cancelActiveCfr()
+      const seq = ++requestSeq
+      const ctrl = new AbortController()
+      cfrAbortController = ctrl
+      loadingSpot = false
+      solvingCfr = true
+      solveProgress = 8
+      statusMessage = reason
+      flushCfrProgressDom()
+      void handle.update()
+      try {
+        const result = await solve((pct) => {
+          if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
+          scheduleCfrProgressDom(pct)
+        }, ctrl.signal)
+        if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
+        spot = result
+        if (cacheKeyToSave) cacheSpot(cacheKeyToSave, spot)
+        statusMessage = ''
+      } catch (err) {
+        if (seq !== requestSeq || ctrl.signal.aborted || isCfrAbortError(err)) return
+        statusMessage = `CFR 求解出错：${err instanceof Error ? err.message : String(err)}`
+      } finally {
+        if (seq === requestSeq) {
+          if (cfrAbortController === ctrl) cfrAbortController = null
+          solvingCfr = false
+          flushCfrProgressDom()
+          void handle.update()
+        }
+      }
+    }
+
+    const runCfrForSpot = (
       overrides?: Partial<CustomSolveDraft>,
       meta?: {
         reason?: string
@@ -377,76 +423,51 @@ export const StudyPage = clientEntry(
         customActions?: BrowserSolveRequest['customActions']
       },
     ) => {
-      cancelActiveCfr()
-      const seq = ++requestSeq
-      const ctrl = new AbortController()
-      cfrAbortController = ctrl
-      loadingSpot = false
-      solvingCfr = true
-      solveProgress = 8
       const req: CustomSolveDraft = {
         ...customDraft,
         ...overrides,
         board: overrides?.board ?? (board || customDraft.board),
       }
-      statusMessage = meta?.reason ?? '正在浏览器 Web Worker 中异步运行实时 CFR 求解…'
-      const solvePromise = runBrowserCfrSolve(
-        {
-          board: req.board,
-          pot: req.pot,
-          stack: req.stack,
-          actor: req.actor,
-          actorPos: meta?.actorPos,
-          villainPos: meta?.villainPos,
-          numOpponents: meta?.numOpponents,
-          displayPotBb: meta?.displayPotBb,
-          displayStackBb: meta?.displayStackBb,
-          facingBetBb: req.facingBetBb,
-          oopRange: normalizeRangeTextForCfr(req.oopRange),
-          ipRange: normalizeRangeTextForCfr(req.ipRange),
-          betSizes: req.betSizes,
-          iterations: req.iterations,
-          precisionMode: activeTab === 'custom' ? req.precisionMode : undefined,
-          locks: req.locks,
-          customActions: meta?.customActions,
-        },
-        (pct) => {
-          if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
-          scheduleCfrProgressDom(pct)
-        },
-        { signal: ctrl.signal },
-      )
-      flushCfrProgressDom()
-      void handle.update()
-      try {
-        const res = await solvePromise
-        if (seq !== requestSeq || ctrl.signal.aborted || handle.signal.aborted) return
-        spot = normalizeBrowserSolve(res, {
-          gametype,
-          depth,
-          preflopActions,
-          flopActions,
-          turnActions,
-          riverActions,
-          historySpot,
-          playersCount: getActivePlayersCount(),
-          potType: meta?.potType ?? (req.locks.length > 0 ? 'Nodelocked CFR' : 'Custom Web Worker CFR'),
-        })
-        if (meta?.cacheKeyToSave) {
-          cacheSpot(meta.cacheKeyToSave, spot)
-        }
-        statusMessage = ''
-      } catch (err) {
-        if (seq !== requestSeq || ctrl.signal.aborted || isCfrAbortError(err)) return
-        statusMessage = `CFR 求解出错：${err instanceof Error ? err.message : String(err)}`
-      } finally {
-        if (seq === requestSeq) {
-          if (cfrAbortController === ctrl) cfrAbortController = null
-          solvingCfr = false
-          flushCfrProgressDom()
-          void handle.update()
-        }
+      const spotMeta = {
+        gametype,
+        depth,
+        preflopActions,
+        flopActions,
+        turnActions,
+        riverActions,
+        historySpot,
+        playersCount: getActivePlayersCount(),
+        potType: meta?.potType ?? (req.locks.length > 0 ? 'Nodelocked CFR' : 'Custom Web Worker CFR'),
       }
+      return solveStudySpot(async (onProgress, signal) => {
+        const res = await runBrowserCfrSolve(
+          {
+            board: req.board,
+            pot: req.pot,
+            stack: req.stack,
+            actor: req.actor,
+            actorPos: meta?.actorPos,
+            villainPos: meta?.villainPos,
+            numOpponents: meta?.numOpponents,
+            displayPotBb: meta?.displayPotBb,
+            displayStackBb: meta?.displayStackBb,
+            facingBetBb: req.facingBetBb,
+            oopRange: normalizeRangeTextForCfr(req.oopRange),
+            ipRange: normalizeRangeTextForCfr(req.ipRange),
+            betSizes: req.betSizes,
+            iterations: req.iterations,
+            precisionMode:
+              activeTab === 'custom' && supportsExactStudySolve(req.board, meta?.numOpponents)
+                ? req.precisionMode
+                : undefined,
+            locks: req.locks,
+            customActions: meta?.customActions,
+          },
+          onProgress,
+          { signal },
+        )
+        return normalizeBrowserSolve(res, spotMeta)
+      }, meta?.reason ?? '正在浏览器 Web Worker 中异步运行实时 CFR 求解…', meta?.cacheKeyToSave)
     }
 
     const deriveFacingBetFromSpot = (s: SpotSolutionModel): number => {
@@ -588,8 +609,10 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const cacheKey = `${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}`
-      const useExactCustom = activeTab === 'custom' && customDraft.precisionMode === 'exact' &&
-        boardCards.length >= 4 && handProg.currentActivePositions.length === 2
+      const useExactCustom =
+        activeTab === 'custom' &&
+        customDraft.precisionMode === 'exact' &&
+        supportsExactStudySolve(board, handProg.currentActivePositions.length - 1)
       const cached = useExactCustom ? undefined : spotCache.get(cacheKey)
       if (cached) {
         spot = cached
@@ -599,6 +622,8 @@ export const StudyPage = clientEntry(
         return
       }
 
+      const preflopParams = { gametype, depth, preflopActions, historySpot, playersCount: activePlayers }
+      if (boardCards.length === 0) spot = computePreflopFallbackSpot({ ...preflopParams, solve: false })
       loadingSpot = true
       statusMessage = '正在查询预计算 GTO 决策库…'
       void handle.update()
@@ -648,21 +673,14 @@ export const StudyPage = clientEntry(
         }
 
         if (boardCards.length === 0) {
-          statusMessage = '离线 GTO 库未命中，正在浏览器运行翻前 CFR+…'
-          void handle.update()
-          await preloadGtoWasm()
-          if (seq !== requestSeq || handle.signal.aborted) return
-          spot = computePreflopFallbackSpot({
-            gametype,
-            depth,
-            preflopActions,
-            historySpot,
-            playersCount: activePlayers,
-          })
-          cacheSpot(cacheKey, spot)
-          loadingSpot = false
-          statusMessage = ''
-          void handle.update()
+          await solveStudySpot(
+            (onProgress, signal) => computePreflopFallbackSpot(
+              preflopParams,
+              (request) => runBrowserCfrSolve(request, onProgress, { signal }),
+            ),
+            '离线 GTO 库未命中，正在浏览器运行翻前 CFR+…',
+            cacheKey,
+          )
           return
         }
 

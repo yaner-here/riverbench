@@ -923,7 +923,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       ['', /^策略来源：离线 GTO 数据库 · 基线近似$/],
       ['board=AsKd7c', /^策略来源：离线 GTO 数据库 · 原生 CFR$/],
       ['board=AsKd7c&flop_actions=X', /^策略来源：浏览器实时求解 · 单街 CFR\+/],
-      ['board=&preflop_actions=R2.5-F-F-F-F&history_spot=5', /^策略来源：浏览器实时求解 · 翻前 CFR\+/],
+      ['board=&preflop_actions=R2.5-F-F-F-F&history_spot=5', /^策略来源：浏览器实时求解 · 翻前 CFR\+（双人摊牌近似） · 240 次迭代 · /],
       ['board=AsKd7c&flop_actions=X-X', /^翻牌圈双方过牌结束/],
     ] as const) {
       const params = new URLSearchParams(spot)
