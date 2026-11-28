@@ -3,14 +3,21 @@
  * Hydrates live Practice & Analyze telemetry, persists customizable 20-tile
  * shortcut visibility + drag/button ordering via PUT /account/settings/.
  */
-import { attrs, clientEntry, on, ref } from 'remix/component'
+import { clientEntry, on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { routes } from '../../routes.ts'
-import { closeTopLayerDialog, handleDialogBackdropClick } from '../../ui/public/dialog-utils.ts'
+import { closeTopLayerDialog } from '../../ui/public/dialog-utils.ts'
 import { LANG_CHANGE_EVENT, getLocale, t, type LocaleCode, type TranslationKey } from '../../ui/public/i18n.ts'
-import { WorkbenchIcon, GradeBadgeIcon, WipOverlay, type IconName } from '../../ui/public/icons.tsx'
+import { type IconName } from '../../ui/public/icons.tsx'
 import { routeHref, type WorkbenchPage } from '../../ui/public/navigation.tsx'
+import {
+  DashboardShortcuts,
+  DashboardProgress,
+  DashboardUpdates,
+  DashboardResources,
+} from './dashboard-panels.tsx'
+import { DashboardShortcutDialog } from './dashboard-shortcut-dialog.tsx'
 
 export interface ShortcutTile {
   id: string
@@ -56,7 +63,7 @@ export const DEFAULT_SELECTED_TILE_IDS: ReadonlyArray<string> = [
 const TILE_BY_ID = new Map(ALL_SHORTCUT_TILES.map((t) => [t.id, t]))
 const DASHBOARD_TILES_STORAGE_KEY = 'rwb:dashboard-tiles'
 
-interface FeedArticle {
+export interface FeedArticle {
   title: string
   excerpt: string
   kind: '指南' | '公告' | '文章'
@@ -164,7 +171,7 @@ const FEED_ARTICLES: FeedArticle[] = [
   },
 ]
 
-interface PracticeTelemetry {
+export interface PracticeTelemetry {
   hydrated: boolean
   handsCount: number
   movesCount: number
@@ -173,7 +180,7 @@ interface PracticeTelemetry {
   gradingCounts: { best: number; correct: number; inaccuracy: number; mistake: number; blunder: number }
 }
 
-interface AnalyzeTelemetry {
+export interface AnalyzeTelemetry {
   hydrated: boolean
   handsCount: number
   gtoScorePct: number
@@ -476,6 +483,21 @@ export const DashboardView = clientEntry(
         analyzeStats.gradeBars.mistake +
         analyzeStats.gradeBars.blunder
 
+      const onFeedFilterClick = (tab: '所有' | '指南' | '公告' | '文章') => {
+        feedFilter = tab
+        feedPage = 1
+        void handle.update()
+      }
+      const onFeedPageClick = (p: number) => {
+        feedPage = p
+        void handle.update()
+      }
+      const onDraftSelectedIdsClick = () => {
+        draftSelectedIds = [...DEFAULT_SELECTED_TILE_IDS]
+        note = `已恢复到默认 ${DEFAULT_SELECTED_TILE_IDS.length} 个快捷方式，点击确认后生效。`
+        void handle.update()
+      }
+
       return (
         <section
           id="dashboard"
@@ -489,392 +511,57 @@ export const DashboardView = clientEntry(
             {/* Left/Center Main Content */}
             <div class="rw-dash-main">
               {/* Shortcuts Section */}
-              <div class="rw-surface flex flex-col gap-3 p-4">
-                <div class="flex items-center justify-between">
-                  <h1 class="font-heading text-[18px] font-semibold text-text-primary">{tr('dash.title')}</h1>
-                  <button
-                    type="button"
-                    class="rw-icon-btn"
-                    data-tst="edit-dashboard-btn"
-                    aria-label="编辑仪表盘链接"
-                    title="自定义仪表盘"
-                    mix={on('click', openEditModal)}
-                  >
-                    <WorkbenchIcon name="edit" class="h-5 w-5" />
-                  </button>
-                </div>
-                <div class="rw-shortcuts-grid">
-                  {selectedTiles.map((tile) => (
-                    <a
-                      key={tile.id}
-                      data-tst={tile.id}
-                      class="rw-shortcut-card"
-                      href={routeHref(tile.page, tile.sub)}
-                    >
-                      <div class="rw-shortcut-icon">
-                        <WorkbenchIcon name={tile.icon} class="h-5 w-5" />
-                      </div>
-                      <div class="min-w-0 flex-1">
-                        <div class="flex items-center gap-1.5">
-                          <span class="truncate text-[14px] font-semibold text-text-primary">{tile.title}</span>
-                          {tile.badge ? <span class="rw-badge-new">{tile.badge}</span> : null}
-                        </div>
-                        <div class="truncate text-[12px] text-text-secondary">{tile.subTitle}</div>
-                      </div>
-                    </a>
-                  ))}
-                </div>
-              </div>
+              <DashboardShortcuts tr={tr} openEditModal={openEditModal} selectedTiles={selectedTiles} />
 
               {/* Practice & Analyze Overview Telemetry Cards */}
-              <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                <a href={routeHref('practice', 'stats')} class="rw-surface rw-stat-card transition hover:border-white/20">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                      <span class="text-[15px] font-semibold text-text-primary">{tr('dash.practiceStats')}</span>
-                      {practiceStats.hydrated ? (
-                        <span class="rounded-full bg-primary-main/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary-main">
-                          LIVE
-                        </span>
-                      ) : null}
-                    </div>
-                    <span class="text-[12px] text-text-secondary">{tr('dash.viewAll')}</span>
-                  </div>
-                  <div class="rw-kpi-row tabular-nums">
-                    <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">{tr('dash.hands')}</div>
-                      <div class="rw-kpi-value" data-tst="dash-practice-hands">
-                        {practiceStats.handsCount}
-                      </div>
-                    </div>
-                    <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">{tr('dash.actions')}</div>
-                      <div class="rw-kpi-value">{practiceStats.movesCount}</div>
-                    </div>
-                    <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">{tr('dash.mistakes')}</div>
-                      <div class="rw-kpi-value">{practiceStats.mistakesCount}</div>
-                    </div>
-                    <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">{tr('dash.gtoScore')}</div>
-                      <div class="rw-kpi-value text-primary-main">{practiceStats.gtoScoreAvg}%</div>
-                    </div>
-                  </div>
-                  <div class="rw-grade-bar" aria-label="动作评分分布">
-                    {pTotalMoves > 0 ? (
-                      <>
-                        <span style={{ width: pPct(practiceStats.gradingCounts.best), background: 'var(--app-clr-best_move)' }} />
-                        <span style={{ width: pPct(practiceStats.gradingCounts.correct), background: 'var(--app-clr-correct_move)' }} />
-                        <span style={{ width: pPct(practiceStats.gradingCounts.inaccuracy), background: 'var(--app-clr-inaccuracy)' }} />
-                        <span style={{ width: pPct(practiceStats.gradingCounts.mistake), background: 'var(--app-clr-mistake)' }} />
-                        <span style={{ width: pPct(practiceStats.gradingCounts.blunder), background: 'var(--app-clr-blunder)' }} />
-                      </>
-                    ) : (
-                      <span class="w-full bg-white/[0.06]" />
-                    )}
-                  </div>
-                  <div class="flex flex-wrap justify-between gap-2 text-[11px] text-text-secondary tabular-nums">
-                    <span class="inline-flex items-center gap-1">
-                      <GradeBadgeIcon grade="best" /> 最佳 {practiceStats.gradingCounts.best}
-                    </span>
-                    <span>正确 {practiceStats.gradingCounts.correct}</span>
-                    <span>存疑 {practiceStats.gradingCounts.inaccuracy}</span>
-                    <span>错误 {practiceStats.gradingCounts.mistake}</span>
-                    <span class="text-[var(--app-clr-blunder)]">巨大错误 {practiceStats.gradingCounts.blunder}</span>
-                  </div>
-                </a>
-
-                <a href={routeHref('analyze', 'reports')} class="rw-surface rw-stat-card transition hover:border-white/20">
-                  <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-2">
-                      <span class="text-[15px] font-semibold text-text-primary">{tr('dash.analyzeStats')}</span>
-                      {analyzeStats.hydrated ? (
-                        <span class="rounded-full bg-primary-main/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary-main">
-                          LIVE
-                        </span>
-                      ) : null}
-                    </div>
-                    <span class="text-[12px] text-text-secondary">{tr('dash.viewAll')}</span>
-                  </div>
-                  <div class="rw-kpi-row rw-kpi-row-3 tabular-nums">
-                    <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">{tr('dash.hands')}</div>
-                      <div class="rw-kpi-value" data-tst="dash-analyze-hands">
-                        {analyzeStats.handsCount}
-                      </div>
-                    </div>
-                    <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">{tr('dash.gtoScore')}</div>
-                      <div class="rw-kpi-value text-primary-main">{analyzeStats.gtoScorePct}%</div>
-                    </div>
-                    <div class="rw-kpi-box">
-                      <div class="rw-kpi-label">{tr('dash.evLoss')}</div>
-                      <div class="rw-kpi-value text-[var(--app-clr-mistake)]">
-                        {analyzeStats.evLossBb} bb
-                      </div>
-                    </div>
-                  </div>
-                  <div class="rw-grade-bar" aria-label="牌谱评分分布">
-                    {aTotalBars > 0 ? (
-                      <>
-                        <span style={{ width: `${analyzeStats.gradeBars.best}%`, background: 'var(--app-clr-best_move)' }} />
-                        <span style={{ width: `${analyzeStats.gradeBars.correct}%`, background: 'var(--app-clr-correct_move)' }} />
-                        <span style={{ width: `${analyzeStats.gradeBars.inaccuracy}%`, background: 'var(--app-clr-inaccuracy)' }} />
-                        <span style={{ width: `${analyzeStats.gradeBars.mistake}%`, background: 'var(--app-clr-mistake)' }} />
-                        <span style={{ width: `${analyzeStats.gradeBars.blunder}%`, background: 'var(--app-clr-blunder)' }} />
-                      </>
-                    ) : (
-                      <span class="w-full bg-white/[0.06]" />
-                    )}
-                  </div>
-                  <div class="flex justify-between text-[11px] text-text-secondary tabular-nums">
-                    <span>EV损失/100手 {analyzeStats.avgEvLossPer100HandsBb} bb</span>
-                    <span>频率差异 {analyzeStats.freqDiffPct}%</span>
-                  </div>
-                </a>
-              </div>
+              <DashboardProgress
+                tr={tr}
+                practiceStats={practiceStats}
+                pTotalMoves={pTotalMoves}
+                pPct={pPct}
+                analyzeStats={analyzeStats}
+                aTotalBars={aTotalBars}
+              />
 
               {/* Local Documentation & Feature Feed */}
-              <div class="rw-surface flex flex-col gap-3.5 p-4">
-                <div class="flex flex-wrap items-center justify-between gap-2.5">
-                  <div class="flex gap-1">
-                    {(['所有', '指南', '公告', '文章'] as const).map((tab) => (
-                      <button
-                        key={tab}
-                        type="button"
-                        class="rw-toggle-btn"
-                        aria-pressed={feedFilter === tab}
-                        mix={on('click', () => {
-                          feedFilter = tab
-                          feedPage = 1
-                          void handle.update()
-                        })}
-                      >
-                        {tab}
-                      </button>
-                    ))}
-                  </div>
-                  <div class="flex items-center gap-1 text-[12px]">
-                    {Array.from({ length: totalPages }, (_, i) => i + 1).map((p) => (
-                      <button
-                        key={p}
-                        type="button"
-                        class="rw-toggle-btn h-[26px] min-w-[26px] px-2"
-                        aria-pressed={page === p}
-                        mix={on('click', () => {
-                          feedPage = p
-                          void handle.update()
-                        })}
-                      >
-                        {p}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div class="flex flex-col gap-2.5">
-                  {slice.map((item) => (
-                    <a
-                      key={item.title}
-                      href={item.href}
-                      class="rw-feed-card"
-                    >
-                      <img src={item.img} alt={item.title} class="rw-feed-thumb" />
-                      <div class="flex min-w-0 flex-col justify-between gap-1.5">
-                        <div>
-                          <div class="text-[14px] leading-snug font-semibold text-text-primary">{item.title}</div>
-                          <p class="mt-1 text-[12px] leading-relaxed text-text-secondary">{item.excerpt}</p>
-                        </div>
-                        <div class="flex items-center gap-2.5 text-[11px] text-text-secondary">
-                          <span class="rounded-xs bg-paper-elevation5 px-2 py-0.5 text-text-primary">{item.kind}</span>
-                          <span>{item.date}</span>
-                        </div>
-                      </div>
-                    </a>
-                  ))}
-                </div>
-              </div>
+              <DashboardUpdates
+                feedFilter={feedFilter}
+                totalPages={totalPages}
+                page={page}
+                slice={slice}
+                onFeedFilterClick={onFeedFilterClick}
+                onFeedPageClick={onFeedPageClick}
+              />
             </div>
 
             {/* Right Sidebar Cards */}
-            <aside class="rw-dash-aside flex min-w-0 flex-col gap-4" aria-label="推荐活动与学习资源">
-
-              <div class="rw-surface flex flex-col gap-2 p-4">
-                <div class="text-[11px] font-semibold text-info-main">词汇表 · Glossary</div>
-                <div class="text-[14px] font-semibold text-text-primary">OVERBET</div>
-                <p class="text-[12px] text-text-secondary">
-                  Any bet made postflop that is larger than the size of the pot.
-                </p>
-              </div>
-            </aside>
+            <DashboardResources />
           </div>
 
           {/* Full Customize Dashboard Modal (9 Selected + 5 Available Tiles + Drag/Button Reorder + PUT /account/settings/) */}
-          <dialog
-            class="rw-dialog"
-            data-tst="dashboard-settings-dialog"
-            aria-label={tr('dash.editModalTitle')}
-            mix={[
-              attrs({ closedby: 'any' } as Record<string, string>),
-              ref((el) => {
-                editDialog = el
-              }),
-              on('close', () => {
-                draggingId = null
-              }),
-              on('click', (e) => {
-                handleDialogBackdropClick(e, () => closeTopLayerDialog(editDialog))
-              }),
-            ]}
-          >
-            <div class="flex w-[min(660px,94vw)] flex-col gap-4 p-5">
-              <div class="flex items-start justify-between gap-4">
-                <div>
-                  <h2 class="font-heading text-[18px] font-semibold text-text-primary">{tr('dash.editModalTitle')}</h2>
-                  <p class="mt-0.5 text-[12px] text-text-secondary">
-                    拖拽或使用上下按钮调整首页磁贴顺序，也可从下方可选库增删直达功能，确认后同步到当前账户。
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  class="rw-icon-btn"
-                  aria-label="关闭"
-                  mix={on('click', () => closeTopLayerDialog(editDialog))}
-                >
-                  <WorkbenchIcon name="close" class="h-5 w-5" />
-                </button>
-              </div>
-
-              {/* Selected Tiles (Draggable & Reorderable) */}
-              <div class="flex flex-col gap-2">
-                <div class="flex items-center justify-between text-[12px] font-semibold text-text-secondary">
-                  <span>已开启快捷入口（共 {draftSelectedTiles.length} 项）</span>
-                  <span>拖拽排序或点击 ↑ / ↓</span>
-                </div>
-                <div class="grid max-h-[220px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                  {draftSelectedTiles.map((tile, idx) => (
-                    <div
-                      key={tile.id}
-                      data-tst={`dashboard-settings-selected:${tile.id}`}
-                      draggable
-                      class="rw-surface-2 flex items-center justify-between gap-2 px-2.5 py-2 transition hover:border-primary-main/40"
-                      mix={[
-                        on('dragstart', () => {
-                          draggingId = tile.id
-                        }),
-                        on('dragover', (e) => {
-                          e.preventDefault()
-                        }),
-                        on('drop', (e) => {
-                          e.preventDefault()
-                          reorderDraftDrop(tile.id)
-                        }),
-                      ]}
-                    >
-                      <div class="flex min-w-0 items-center gap-2">
-                        <span class="cursor-grab text-[12px] text-text-secondary" aria-hidden="true">
-                          ⋮⋮
-                        </span>
-                        <span class="truncate text-[13px] font-medium text-text-primary">{tile.title}</span>
-                      </div>
-                      <div class="flex shrink-0 items-center gap-1">
-                        <button
-                          type="button"
-                          class="rounded-xs bg-white/5 px-1.5 py-0.5 text-[11px] text-text-secondary hover:bg-white/15 hover:text-text-primary"
-                          aria-label={`上移 ${tile.title}`}
-                          disabled={idx === 0}
-                          mix={on('click', () => moveDraftTile(tile.id, -1))}
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          class="rounded-xs bg-white/5 px-1.5 py-0.5 text-[11px] text-text-secondary hover:bg-white/15 hover:text-text-primary"
-                          aria-label={`下移 ${tile.title}`}
-                          disabled={idx === draftSelectedTiles.length - 1}
-                          mix={on('click', () => moveDraftTile(tile.id, 1))}
-                        >
-                          ↓
-                        </button>
-                        <button
-                          type="button"
-                          class="rounded-xs bg-error-main/15 px-1.5 py-0.5 text-[11px] text-error-light hover:bg-error-main/25"
-                          aria-label={`移除 ${tile.title}`}
-                          mix={on('click', () => removeDraftTile(tile.id))}
-                        >
-                          ×
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Available Tiles Pool (9 Extra Tiles) */}
-              <div class="flex flex-col gap-2">
-                <div class="text-[12px] font-semibold text-text-secondary">
-                  可添加的快捷方式 ({availableTiles.length})
-                </div>
-                {availableTiles.length > 0 ? (
-                  <div class="grid max-h-[160px] grid-cols-1 gap-2 overflow-y-auto pr-1 sm:grid-cols-2">
-                    {availableTiles.map((tile) => (
-                      <button
-                        key={tile.id}
-                        type="button"
-                        data-tst={`dashboard-settings-available:${tile.id}`}
-                        class="rw-surface-2 flex items-center justify-between gap-2 px-2.5 py-2 text-left transition hover:border-primary-main/50 hover:bg-paper-elevation4"
-                        mix={on('click', () => addDraftTile(tile.id))}
-                      >
-                        <div class="min-w-0">
-                          <div class="truncate text-[13px] font-medium text-text-primary">{tile.title}</div>
-                          <div class="truncate text-[11px] text-text-secondary">{tile.subTitle}</div>
-                        </div>
-                        <span class="shrink-0 rounded-xs bg-primary-main/15 px-2 py-0.5 text-[11px] font-semibold text-primary-main">
-                          + 添加
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                ) : (
-                  <p class="rounded-sm bg-paper-elevation3 px-3 py-2 text-[12px] text-text-secondary">
-                    全部 {ALL_SHORTCUT_TILES.length} 个快捷方式均已添加到首页。
-                  </p>
-                )}
-              </div>
-
-              {note ? (
-                <p role="status" class="text-[12px] text-primary-main">
-                  {note}
-                </p>
-              ) : null}
-
-              <div class="flex items-center justify-between pt-1">
-                <button
-                  type="button"
-                  class="rw-btn rw-btn-md rw-btn-outline"
-                  data-tst="dashboard-reset-default"
-                  mix={on('click', () => {
-                    draftSelectedIds = [...DEFAULT_SELECTED_TILE_IDS]
-                    note = `已恢复到默认 ${DEFAULT_SELECTED_TILE_IDS.length} 个快捷方式，点击确认后生效。`
-                    void handle.update()
-                  })}
-                >
-                  {tr('dash.resetDefault')}
-                </button>
-                <button
-                  type="button"
-                  class="rw-btn rw-btn-md rw-btn-primary"
-                  data-tst="dashboard-settings-confirm"
-                  disabled={savingTiles}
-                  mix={on('click', () => {
-                    void confirmShortcuts()
-                  })}
-                >
-                  {savingTiles ? '保存中…' : tr('dash.confirm')}
-                </button>
-              </div>
-            </div>
-          </dialog>
+          <DashboardShortcutDialog
+            tr={tr}
+            draftSelectedTiles={draftSelectedTiles}
+            reorderDraftDrop={reorderDraftDrop}
+            moveDraftTile={moveDraftTile}
+            removeDraftTile={removeDraftTile}
+            availableTiles={availableTiles}
+            addDraftTile={addDraftTile}
+            ALL_SHORTCUT_TILES={ALL_SHORTCUT_TILES}
+            note={note}
+            savingTiles={savingTiles}
+            confirmShortcuts={confirmShortcuts}
+            setEditDialogRef={(el) => {
+              editDialog = el
+            }}
+            onDraggingIdClose={() => {
+              draggingId = null
+            }}
+            onDraggingIdDragstart={(tile) => {
+              draggingId = tile.id
+            }}
+            onDraftSelectedIdsClick={onDraftSelectedIdsClick}
+          />
         </section>
       )
     }

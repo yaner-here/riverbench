@@ -380,7 +380,12 @@ test(
       const client = await fetch(app.url + '/assets/app/ui/public/navigation.tsx')
       expect(client.status).toBe(200)
       expect(client.headers.get('Content-Type')).toContain('javascript')
-      expect((await client.text()).includes('variant-switcher-nlholdem')).toBe(true)
+      const menusModule = './navigation-menus.tsx'
+      expect(await client.text()).toContain(menusModule)
+      const menus = await fetch(new URL(menusModule, client.url))
+      expect(menus.status).toBe(200)
+      expect(menus.headers.get('Content-Type')).toContain('javascript')
+      expect(await menus.text()).toContain('variant-switcher-nlholdem')
       for (const denied of [
         '/assets/app/actions/api/controller.ts',
         '/assets/app/actions/controller.tsx',

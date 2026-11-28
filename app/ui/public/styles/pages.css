@@ -519,10 +519,11 @@ button.rw-matrix-cell:hover,
 }
 
 .rw-table-rail-shell {
+  --rail-thickness: 3.5px;
   position: absolute;
   inset: -6px;
   border-radius: 999px;
-  padding: 3.5px;
+  padding: var(--rail-thickness);
   pointer-events: none;
   overflow: hidden;
   z-index: 2;
@@ -532,6 +533,7 @@ button.rw-matrix-cell:hover,
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   contain: strict;
+  container-type: size;
   will-change: transform, opacity;
   transform: translateZ(0);
   transition: opacity 280ms ease;
@@ -541,10 +543,10 @@ button.rw-matrix-cell:hover,
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 900px;
-  height: 900px;
-  margin-left: -450px;
-  margin-top: -450px;
+  /* Cover the rail's longest outer dimension with 1px to spare on each side. */
+  width: calc(100cqmax + 2 * var(--rail-thickness) + 2px);
+  aspect-ratio: 1;
+  translate: -50% -50%;
   border-radius: 50%;
   overflow: hidden;
   background: conic-gradient(

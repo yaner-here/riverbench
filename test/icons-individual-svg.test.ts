@@ -93,8 +93,10 @@ describe('Individual @tabler/icons SVGs & original SVG art assets', () => {
     }
   })
 
-  test('every art SVG referenced in dashboard-view.tsx exists and serves 200 image/svg+xml', async () => {
-    const dashboardSrc = readFileSync(join(ROOT_DIR, 'app/actions/public/dashboard-view.tsx'), 'utf8')
+  test('every art SVG referenced by the dashboard exists and serves 200 image/svg+xml', async () => {
+    const dashboardSrc = ['dashboard-view.tsx', 'dashboard-panels.tsx']
+      .map((file) => readFileSync(join(ROOT_DIR, 'app/actions/public', file), 'utf8'))
+      .join('\n')
     const dashboardArtRefs = [...dashboardSrc.matchAll(/\/svg\/art\/[a-z0-9-]+\.svg/g)].map((m) => m[0])
     expect(dashboardArtRefs.length).toBeGreaterThanOrEqual(15)
 

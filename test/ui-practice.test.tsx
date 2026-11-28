@@ -938,9 +938,10 @@ describe('Practice Suite UI, SSR, Engines & API Integration', () => {
     for (const f of [
       'practice-types.ts',
       'practice-sessions.tsx',
-      'practice-hands.tsx',
+      'practice-hands-ui.tsx',
       'practice-stats.tsx',
-      'practice-drills.tsx',
+      'practice-drill-list.tsx',
+      'practice-drill-dialogs.tsx',
     ]) {
       const s = readFileSync(join(import.meta.dir, '..', 'app', 'actions', 'practice', 'public', f), 'utf8')
       expect(s).not.toContain('HuSnG')

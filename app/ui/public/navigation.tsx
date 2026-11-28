@@ -1,6 +1,6 @@
 /** Remix 3 client entries for RiverBench global navbar, mega-menus, variant switcher, drawers, and Auth Gate. */
 import { attrs, clientEntry, on, ref } from 'remix/component'
-import type { Handle } from 'remix/component'
+import type { Handle, Dispatched } from 'remix/component'
 
 import { routes } from '../../routes.ts'
 import {
@@ -10,8 +10,6 @@ import {
 } from './appearance-engine.ts'
 import {
   announceStatus,
-  closeTopLayerDialog,
-  handleDialogBackdropClick,
   isImeComposing,
 } from './dialog-utils.ts'
 import {
@@ -29,8 +27,17 @@ import {
   type LocaleCode,
   type TranslationKey,
 } from './i18n.ts'
-import { WorkbenchIcon, RiverWordmarkSvg, RiverToolsLogoSvg, WipOverlay, type IconName } from './icons.tsx'
+import { WorkbenchIcon, RiverWordmarkSvg, type IconName } from './icons.tsx'
 import { navigationLinkIndex } from './navigation-keys.ts'
+import {
+  NavigationLogoMenu,
+  NavigationVariantMenu,
+  NavigationLinks,
+  NavigationMegaMenu,
+} from './navigation-menus.tsx'
+import { NavigationQuickMenus } from './navigation-quick-menus.tsx'
+import { NavigationUpgradeDialog } from './navigation-upgrade-dialog.tsx'
+import { AuthModeTabs, AuthForm } from './navigation-auth-form.tsx'
 
 export type WorkbenchPage = 'dashboard' | 'play' | 'study' | 'practice' | 'analyze' | 'user' | 'tools' | 'login'
 export type PokerVariant = 'nlholdem' | 'plo4' | 'plo5' | 'plo'
@@ -181,7 +188,7 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
   },
 }
 
-type MegaGroup = keyof typeof megaMenus
+export type MegaGroup = keyof typeof megaMenus
 const megaGroups = Object.keys(megaMenus) as MegaGroup[]
 
 export function routeHref(page: WorkbenchPage, sub?: string): string {
@@ -205,7 +212,7 @@ export function routeHref(page: WorkbenchPage, sub?: string): string {
   }
 }
 
-interface AuthMeSummary {
+export interface AuthMeSummary {
   email: string
   displayName: string
   tier: string
@@ -633,6 +640,31 @@ export const WorkbenchNavigation = clientEntry(
       const tr = (key: TranslationKey) => t(key, locale)
       const tierLabel = tierDisplayLabel(currentUser.tier)
 
+      const onPloExpandedPointerleave = () => {
+        if (variant === 'nlholdem') {
+          ploExpanded = false
+          void handle.update()
+        }
+      }
+      const onPloExpandedPointerenter = () => {
+        ploExpanded = true
+        void handle.update()
+      }
+      const onPloExpandedClick = () => {
+        if (variant === 'nlholdem') {
+          ploExpanded = !ploExpanded
+          void handle.update()
+        }
+      }
+      const onPopoverClick = () => {
+        popover = null
+        showToast('新手引导：顶部可切换 Hold’em / PLO 变体，点击“研究/练习/分析”进入对应工作台。')
+      }
+      const onPromoCodeInput = (e: Dispatched<Event, HTMLInputElement>) => {
+        promoCode = e.currentTarget.value
+        void handle.update()
+      }
+
       return (
         <header
           class="rw-topbar"
@@ -642,191 +674,50 @@ export const WorkbenchNavigation = clientEntry(
         >
           <div class="rw-topbar-inner">
             {/* Left: Logo & Tools Quick Menu */}
-            <div class="rw-nav-left">
-              <div class="rw-logo-group">
-                <a
-                  class="rw-logo-link"
-                  href={routeHref('dashboard')}
-                  aria-label="RiverBench 首页"
-                >
-                  <RiverWordmarkSvg />
-                </a>
-                <button
-                  type="button"
-                  class="rw-logo-chevron"
-                  aria-label="RiverBench menu"
-                  aria-haspopup="menu"
-                  aria-expanded={popover === 'logo'}
-                  mix={[
-                    ref((el) => {
-                      logoBtnEl = el
-                    }),
-                    on('click', () => togglePopover('logo')),
-                    on('keydown', (e) => onMenuTriggerKeyDown(e, 'logo')),
-                  ]}
-                >
-                  <WorkbenchIcon name="chevronDown" class="h-4 w-4" />
-                </button>
-                <div
-                  class={
-                    'rw-popover-menu min-w-[220px] ' +
-                    (popover === 'logo' ? 'flex flex-col gap-0.5' : '')
-                  }
-                  data-align="start"
-                  role="menu"
-                  hidden={popover !== 'logo'}
-                  mix={[
-                    ref((el) => {
-                      logoMenuEl = el
-                    }),
-                    on('keydown', (e) => stepMenu(e, 'logo')),
-                  ]}
-                >
-                  <a
-                    role="menuitem"
-                    class="rw-menu-item flex-col items-start gap-1 py-2"
-                    href={routeHref('tools')}
-                    mix={on('click', () => {
-                      popover = null
-                    })}
-                  >
-                    <RiverToolsLogoSvg />
-                    <span class="inline-flex items-center gap-1.5 text-[12px] text-text-secondary">
-                      <WorkbenchIcon name="deals" class="h-3.5 w-3.5 text-primary-main" />
-                      <span>{tr('nav.toolsLink')}</span>
-                    </span>
-                  </a>
-                </div>
-              </div>
-            </div>
+            <NavigationLogoMenu
+              routeHref={routeHref}
+              popover={popover}
+              togglePopover={togglePopover}
+              onMenuTriggerKeyDown={onMenuTriggerKeyDown}
+              stepMenu={stepMenu}
+              tr={tr}
+              setLogoBtnElRef={(el) => {
+                logoBtnEl = el
+              }}
+              setLogoMenuElRef={(el) => {
+                logoMenuEl = el
+              }}
+              onPopoverClick={() => {
+                popover = null
+              }}
+            />
 
             {/* Center: Game Variant Switcher + 4 Primary Destinations */}
             <div class="rw-nav-center">
-              <div class="rw-variant-host">
-                <div
-                  class="rw-variant-switcher inline-flex h-6 items-center gap-0.5 rounded-sm bg-white/[0.06] p-0.5"
-                  role="group"
-                  aria-label="Game variant"
-                  mix={on('pointerleave', () => {
-                    if (variant === 'nlholdem') {
-                      ploExpanded = false
-                      void handle.update()
-                    }
-                  })}
-                >
-                  <button
-                    type="button"
-                    class="rw-variant-btn inline-flex h-5 items-center justify-center rounded-xs px-2 text-[12px] font-semibold whitespace-nowrap transition"
-                    data-tst="variant-switcher-nlholdem"
-                    aria-pressed={variant === 'nlholdem'}
-                    mix={on('click', () => selectVariant('nlholdem'))}
-                  >
-                    Hold'em
-                  </button>
-                  <div class="rw-variant-plo-group inline-flex items-center gap-0.5 overflow-hidden" data-collapsed={ploExpanded ? 'false' : 'true'}>
-                    <button
-                      type="button"
-                      class="rw-variant-btn inline-flex h-5 items-center justify-center rounded-xs px-2 text-[12px] font-semibold whitespace-nowrap transition"
-                      data-tst="variant-switcher-plo4"
-                      aria-pressed={variant === 'plo4'}
-                      mix={on('click', () => selectVariant('plo4'))}
-                    >
-                      PLO4
-                    </button>
-                    <button
-                      type="button"
-                      class="rw-variant-btn inline-flex h-5 items-center justify-center gap-1 rounded-xs px-2 text-[12px] font-semibold whitespace-nowrap transition"
-                      data-tst="variant-switcher-plo5"
-                      aria-pressed={variant === 'plo5'}
-                      mix={on('click', () => selectVariant('plo5'))}
-                    >
-                      <span>PLO5</span>
-                      <span class="rw-badge-new">{tr('nav.newBadge')}</span>
-                    </button>
-                  </div>
-                  <button
-                    type="button"
-                    class="rw-variant-btn inline-flex h-5 items-center justify-center rounded-xs px-2 text-[12px] font-semibold whitespace-nowrap transition"
-                    data-tst="variant-switcher-plo"
-                    aria-expanded={ploExpanded}
-                    aria-pressed={!ploExpanded && variant !== 'nlholdem'}
-                    mix={[
-                      on('pointerenter', () => {
-                        ploExpanded = true
-                        void handle.update()
-                      }),
-                      on('click', () => {
-                        if (variant === 'nlholdem') {
-                          ploExpanded = !ploExpanded
-                          void handle.update()
-                        }
-                      }),
-                    ]}
-                  >
-                    PLO
-                  </button>
-                </div>
-              </div>
+              <NavigationVariantMenu
+                variant={variant}
+                selectVariant={selectVariant}
+                ploExpanded={ploExpanded}
+                tr={tr}
+                onPloExpandedPointerleave={onPloExpandedPointerleave}
+                onPloExpandedPointerenter={onPloExpandedPointerenter}
+                onPloExpandedClick={onPloExpandedClick}
+              />
 
-              <nav
-                class="rw-nav-links"
-                aria-label="主导航"
-                mix={[
-                  ref((el) => {
-                    navEl = el
-                  }),
-                  on('pointerleave', delayCloseMega),
-                ]}
-              >
-                <a
-                  class="rw-nav-link opacity-65"
-                  data-tst="play_menu_link_main"
-                  href={routeHref('play')}
-                  title="正在开发中，敬请期待"
-                  aria-current={page === 'play' ? 'page' : undefined}
-                  mix={on('pointerenter', closeMega)}
-                >
-                  {tr('nav.play')}
-                </a>
-
-                {megaGroups.map((group) => {
-                  const cfg = megaMenus[group]
-                  return (
-                    <div class="rw-nav-group" key={group}>
-                      <a
-                        class="rw-nav-link"
-                        data-tst={`${group}-menu-opener`}
-                        href={routeHref(group, cfg.defaultSub)}
-                        aria-current={page === group ? 'page' : undefined}
-                        aria-expanded={activeMega === group}
-                        mix={[
-                          on('pointerenter', () => openMega(group)),
-                          on('keydown', (e) => {
-                            if (e.key === 'ArrowDown') {
-                              e.preventDefault()
-                              openMega(group)
-                            }
-                          }),
-                        ]}
-                      >
-                        {tr(cfg.labelKey)}
-                      </a>
-                      <button
-                        type="button"
-                        class="rw-nav-disclosure"
-                        aria-label={`${cfg.name} menu`}
-                        aria-expanded={activeMega === group}
-                        mix={on('click', () => {
-                          if (activeMega === group) closeMega()
-                          else openMega(group)
-                        })}
-                      >
-                        <WorkbenchIcon name="chevronDown" class="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  )
-                })}
-              </nav>
+              <NavigationLinks
+                delayCloseMega={delayCloseMega}
+                routeHref={routeHref}
+                page={page}
+                closeMega={closeMega}
+                tr={tr}
+                megaGroups={megaGroups}
+                megaMenus={megaMenus}
+                activeMega={activeMega}
+                openMega={openMega}
+                setNavElRef={(el) => {
+                  navEl = el
+                }}
+              />
             </div>
 
             {/* Right: Upgrade, Upload, Focus Mode, Help, Account */}
@@ -853,210 +744,34 @@ export const WorkbenchNavigation = clientEntry(
                 </a>
               </div>
 
-              <div class="rw-nav-icon-pair">
-                <button
-                  type="button"
-                  class="rw-icon-btn"
-                  data-tst="appbar-focus-mode"
-                  aria-label="切换专注模式 (F)"
-                  title={`${tr('nav.focusMode')} (f)`}
-                  aria-pressed={focusMode}
-                  mix={on('click', handleToggleFocusMode)}
-                >
-                  <WorkbenchIcon name={focusMode ? 'compress' : 'expand'} class="h-5 w-5" />
-                </button>
-
-                <div class="rw-menu-wrap">
-                  <button
-                    type="button"
-                    class="rw-icon-btn"
-                    data-tst="help-menu-opener"
-                    aria-label="帮助菜单"
-                    aria-haspopup="menu"
-                    aria-expanded={popover === 'help'}
-                    mix={[
-                      ref((el) => {
-                        helpBtnEl = el
-                      }),
-                      on('click', () => togglePopover('help')),
-                      on('keydown', (e) => onMenuTriggerKeyDown(e, 'help')),
-                    ]}
-                  >
-                    <WorkbenchIcon name="help" class="h-5 w-5" />
-                  </button>
-                  <div
-                    class={
-                      'rw-popover-menu min-w-[208px] ' +
-                      (popover === 'help' ? 'flex flex-col gap-0.5' : '')
-                    }
-                    role="menu"
-                    hidden={popover !== 'help'}
-                    mix={[
-                      ref((el) => {
-                        helpMenuEl = el
-                      }),
-                      on('keydown', (e) => stepMenu(e, 'help')),
-                    ]}
-                  >
-                    <button
-                      type="button"
-                      class="rw-menu-item"
-                      role="menuitem"
-                      mix={on('click', () => {
-                        popover = null
-                        showToast('新手引导：顶部可切换 Hold’em / PLO 变体，点击“研究/练习/分析”进入对应工作台。')
-                      })}
-                    >
-                      <WorkbenchIcon name="study" class="h-4 w-4" />
-                      <span>{tr('help.tour')}</span>
-                    </button>
-                    <a role="menuitem" class="rw-menu-item" href={routeHref('study', 'guide')}>
-                      <WorkbenchIcon name="help" class="h-4 w-4" />
-                      <span>{tr('help.studyGuide')}</span>
-                    </a>
-                    <a role="menuitem" class="rw-menu-item" href={routeHref('practice', 'guide')}>
-                      <WorkbenchIcon name="trainer" class="h-4 w-4" />
-                      <span>{tr('help.practiceGuide')}</span>
-                    </a>
-                    <a role="menuitem" class="rw-menu-item" href={routeHref('analyze', 'guide')}>
-                      <WorkbenchIcon name="hands" class="h-4 w-4" />
-                      <span>{tr('help.analyzeGuide')}</span>
-                    </a>
-                    <a role="menuitem" class="rw-menu-item" href={routeHref('user', 'hotkeys')}>
-                      <WorkbenchIcon name="hotkeys" class="h-4 w-4" />
-                      <span>{tr('help.hotkeys')}</span>
-                    </a>
-                  </div>
-                </div>
-
-                <div class="rw-menu-wrap">
-                  <button
-                    type="button"
-                    class="rw-icon-btn"
-                    data-tst="btn-account"
-                    aria-label="账户菜单"
-                    aria-haspopup="menu"
-                    aria-expanded={popover === 'account'}
-                    mix={[
-                      ref((el) => {
-                        accountBtnEl = el
-                      }),
-                      on('click', () => togglePopover('account')),
-                      on('keydown', (e) => onMenuTriggerKeyDown(e, 'account')),
-                    ]}
-                  >
-                    <WorkbenchIcon name="account" class="h-5 w-5" />
-                  </button>
-                  <div
-                    class={
-                      'rw-popover-menu min-w-[236px] p-1.5 ' +
-                      (popover === 'account' ? 'flex flex-col gap-0.5' : '')
-                    }
-                    role="menu"
-                    hidden={popover !== 'account'}
-                    mix={[
-                      ref((el) => {
-                        accountMenuEl = el
-                      }),
-                      on('keydown', (e) => stepMenu(e, 'account')),
-                    ]}
-                  >
-                    {/* Active User Header inside Account Menu */}
-                    <div class="mb-1 flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-paper-elevation2 px-2.5 py-2">
-                      <div class="min-w-0">
-                        <div class="truncate text-[12px] font-semibold text-text-primary" data-tst="account-menu-email">
-                          {currentUser.email || '未登录访客'}
-                        </div>
-                        <div class="truncate text-[11px] text-text-secondary">
-                          {currentUser.displayName || (currentUser.email ? '' : '请登录以同步数据')}
-                        </div>
-                      </div>
-                      <span
-                        class="shrink-0 rounded-full border border-primary-main/50 bg-primary-main/15 px-2 py-0.5 text-[10px] font-bold tracking-wide text-primary-main uppercase"
-                        data-tst="account-menu-tier"
-                      >
-                        {tierLabel}
-                      </span>
-                    </div>
-
-                    <a
-                      role="menuitem"
-                      data-tst="menu_item_UserAccount"
-                      class="rw-menu-item"
-                      data-active={page === 'user' && (sub === 'account' || sub === '')}
-                      href={routeHref('user', 'account')}
-                    >
-                      <WorkbenchIcon name="account" class="h-4 w-4" />
-                      <span>{tr('account.account')}</span>
-                    </a>
-                    <a
-                      role="menuitem"
-                      data-tst="menu_item_UserSubscription"
-                      class="rw-menu-item"
-                      data-active={page === 'user' && (sub === 'subscription' || sub === 'tier-overview' || sub === 'code')}
-                      href={routeHref('user', 'subscription')}
-                    >
-                      <WorkbenchIcon name="subscription" class="h-4 w-4" />
-                      <span>{tr('account.subscription')}</span>
-                    </a>
-                    <a
-                      role="menuitem"
-                      data-tst="menu_item_UserSettings"
-                      class="rw-menu-item"
-                      data-active={page === 'user' && sub === 'game-settings'}
-                      href={routeHref('user', 'game-settings')}
-                    >
-                      <WorkbenchIcon name="settings" class="h-4 w-4" />
-                      <span>{tr('account.analyzer')}</span>
-                    </a>
-                    <a
-                      role="menuitem"
-                      data-tst="menu_item_UserAppearance"
-                      class="rw-menu-item"
-                      data-active={page === 'user' && sub === 'appearance'}
-                      href={routeHref('user', 'appearance')}
-                    >
-                      <WorkbenchIcon name="appearance" class="h-4 w-4" />
-                      <span>{tr('account.appearance')}</span>
-                    </a>
-                    <a
-                      role="menuitem"
-                      data-tst="menu_item_UserHotkeys"
-                      class="rw-menu-item"
-                      data-active={page === 'user' && sub === 'hotkeys'}
-                      href={routeHref('user', 'hotkeys')}
-                    >
-                      <WorkbenchIcon name="hotkeys" class="h-4 w-4" />
-                      <span>{tr('account.hotkeys')}</span>
-                    </a>
-                    <a
-                      role="menuitem"
-                      class="rw-menu-item"
-                      data-active={page === 'user' && sub === 'lang'}
-                      href={routeHref('user', 'lang')}
-                    >
-                      <WorkbenchIcon name="lang" class="h-4 w-4" />
-                      <span>{tr('account.lang')}</span>
-                      <span class="ml-auto inline-flex h-3.5 w-3.5">
-                        <WorkbenchIcon name="chevronRight" class="h-3.5 w-3.5" />
-                      </span>
-                    </a>
-                    <div class="my-1 h-px bg-white/10" />
-                    <button
-                      type="button"
-                      class="rw-menu-item text-error-light hover:bg-error-main/15"
-                      role="menuitem"
-                      data-tst="btn-logout"
-                      mix={on('click', () => {
-                        void handleLogout()
-                      })}
-                    >
-                      <WorkbenchIcon name="logout" class="h-4 w-4" />
-                      <span>{tr('account.logout')}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <NavigationQuickMenus
+                tr={tr}
+                focusMode={focusMode}
+                handleToggleFocusMode={handleToggleFocusMode}
+                popover={popover}
+                togglePopover={togglePopover}
+                onMenuTriggerKeyDown={onMenuTriggerKeyDown}
+                stepMenu={stepMenu}
+                routeHref={routeHref}
+                currentUser={currentUser}
+                tierLabel={tierLabel}
+                page={page}
+                sub={sub}
+                handleLogout={handleLogout}
+                setHelpBtnElRef={(el) => {
+                  helpBtnEl = el
+                }}
+                setHelpMenuElRef={(el) => {
+                  helpMenuEl = el
+                }}
+                onPopoverClick={onPopoverClick}
+                setAccountBtnElRef={(el) => {
+                  accountBtnEl = el
+                }}
+                setAccountMenuElRef={(el) => {
+                  accountMenuEl = el
+                }}
+              />
             </div>
           </div>
 
@@ -1091,190 +806,35 @@ export const WorkbenchNavigation = clientEntry(
           </div>
 
           {/* Floating Mega Menu Overlay (716px exact) */}
-          <div
-            class="rw-megamenu-host"
-            hidden={activeMega === null}
-            mix={[
-              ref((el) => {
-                panelEl = el
-              }),
-              on('pointerenter', stopPending),
-              on('pointerleave', delayCloseMega),
-              on('keydown', (e) => stepPanel(e)),
-            ]}
-          >
-            {activeMega && (
-              <div
-                class="rw-megamenu-panel"
-                data-pane={activeMega}
-              >
-                <div class="rw-megamenu-grid">
-                  {megaMenus[activeMega].rows.map((item) => (
-                    <a
-                      key={item.tst}
-                      data-tst={item.tst}
-                      class="rw-megamenu-tile flex h-[84px] items-center gap-3 overflow-hidden rounded-sm bg-paper-elevation4 px-2 transition hover:bg-paper-elevation5"
-                      href={routeHref(item.page, item.sub)}
-                    >
-                      <div class="rw-nav-card-stack relative h-12 w-14 shrink-0" aria-hidden="true">
-                        <div class="rw-nav-card-back" data-nav-icon-card="back" />
-                        <div class="rw-nav-card-front" data-nav-icon-card="front">
-                          <WorkbenchIcon name={item.icon} />
-                        </div>
-                      </div>
-                      <span class="rw-megamenu-meta flex min-w-0 flex-col gap-1">
-                        <span class="rw-megamenu-title flex items-center gap-2 font-heading text-[16px] font-semibold text-text-primary">
-                          <span>{tr(item.titleKey)}</span>
-                          {item.isNew ? <span class="rw-badge-new">{tr('nav.newBadge')}</span> : null}
-                        </span>
-                        <span class="rw-megamenu-sub text-[13px] font-medium text-text-secondary">
-                          {tr(item.subKey)}
-                        </span>
-                      </span>
-                    </a>
-                  ))}
-                </div>
-                <div class="rw-megamenu-footer flex items-center justify-end gap-1.5 px-3 pb-1 text-[13px] font-medium text-text-secondary">
-                  <span>{tr('mega.footerPrompt')}</span>
-                  <a href={megaMenus[activeMega].guideHref} class="inline-flex items-center gap-1 text-text-primary hover:underline">
-                    <span class="inline-flex h-4 w-4">
-                      <WorkbenchIcon name="help" class="h-4 w-4" />
-                    </span>
-                    <span>{megaMenus[activeMega].guideTitle}</span>
-                  </a>
-                </div>
-              </div>
-            )}
-          </div>
+          <NavigationMegaMenu
+            activeMega={activeMega}
+            stopPending={stopPending}
+            delayCloseMega={delayCloseMega}
+            stepPanel={stepPanel}
+            megaMenus={megaMenus}
+            routeHref={routeHref}
+            tr={tr}
+            setPanelElRef={(el) => {
+              panelEl = el
+            }}
+          />
 
           {/* Upgrade / Subscription Plan & Promo Code Modal */}
-          <dialog
-            class="rw-dialog"
-            data-tst="upgrade-modal"
-            aria-label={tr('upgrade.title')}
-            mix={[
-              attrs({ closedby: 'any' } as Record<string, string>),
-              ref((el) => {
-                upgradeDialog = el
-              }),
-              on('click', (e) => {
-                handleDialogBackdropClick(e, () => closeTopLayerDialog(upgradeDialog))
-              }),
-            ]}
-          >
-            <div class="rw-wip-host flex w-[min(720px,92vw)] flex-col gap-4 p-6">
-              <WipOverlay />
-              <div class="rw-wip-above flex items-start justify-between gap-4">
-                <div>
-                  <h2 class="font-heading text-[20px] font-semibold text-text-primary">{tr('upgrade.title')}</h2>
-                  <p class="mt-1 text-[13px] text-text-secondary">
-                    当前账号：{currentUser.email || '未登录访客'} · 方案等级：
-                    <strong class="text-primary-main"> {tierLabel}</strong>（月度分析上限 {currentUser.monthlyHandLimit.toLocaleString()} 手）
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  class="rw-icon-btn"
-                  aria-label="关闭"
-                  mix={on('click', () => closeTopLayerDialog(upgradeDialog))}
-                >
-                  <WorkbenchIcon name="close" class="h-5 w-5" />
-                </button>
-              </div>
-
-              <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                {[
-                  {
-                    id: 'free',
-                    tier: 'Free',
-                    desc: '100 翻前 Spot/天 · 1 翻后解法/天 · 10 练习手/天',
-                    badge: '基础体验',
-                  },
-                  {
-                    id: 'starter',
-                    tier: 'Starter',
-                    desc: '全部翻前 Spot · 每日更多翻后查看与练习次数 · 150 手牌分析',
-                    badge: '热门',
-                  },
-                  {
-                    id: 'elite',
-                    tier: 'Elite',
-                    desc: '无限解算图书馆 · 自定义 AI 解算 · 节点锁 · 聚合报告 · 全额手牌分析',
-                    badge: '完整权限',
-                  },
-                ].map((plan) => {
-                  const active = currentUser.tier.toLowerCase() === plan.id
-                  return (
-                    <div
-                      key={plan.tier}
-                      class={
-                        'rw-surface-2 flex flex-col gap-2.5 p-4 ' +
-                        (active ? 'border-primary-main/70 bg-primary-main/5' : '')
-                      }
-                    >
-                      <div class="flex items-center justify-between gap-2">
-                        <strong class="text-[16px] text-text-primary">{plan.tier}</strong>
-                        <span class="rw-badge-new">{active ? '当前方案' : plan.badge}</span>
-                      </div>
-                      <p class="text-[12px] leading-relaxed text-text-secondary">{plan.desc}</p>
-                    </div>
-                  )
-                })}
-              </div>
-
-              {/* Promo / Gift Code Redemption */}
-              <form
-                class="flex flex-col gap-2 rounded-md border border-white/10 bg-paper-elevation3 p-3.5"
-                mix={on('submit', (e) => {
-                  void submitPromoCode(e)
-                })}
-              >
-                <label for="upgrade-promo-code" class="text-[13px] font-semibold text-text-primary">
-                  {tr('upgrade.redeemCode')}
-                </label>
-                <div class="flex gap-2">
-                  <input
-                    id="upgrade-promo-code"
-                    name="promoCode"
-                    type="text"
-                    autocomplete="off"
-                    value={promoCode}
-                    placeholder="输入兑换码（如 RIVER2026）"
-                    data-tst="promo-code-input"
-                    class="h-9 flex-1 rounded-sm border border-white/15 bg-paper-elevation1 px-3 text-[13px] text-text-primary uppercase focus:border-primary-main focus-visible:outline-2 focus-visible:outline-primary-main"
-                    mix={on('input', (e) => {
-                      promoCode = e.currentTarget.value
-                      void handle.update()
-                    })}
-                  />
-                  <button
-                    type="submit"
-                    class="rw-btn rw-btn-md rw-btn-primary"
-                    data-tst="promo-code-submit"
-                    disabled={promoBusy}
-                  >
-                    {promoBusy ? '兑换中…' : tr('upgrade.redeemBtn')}
-                  </button>
-                </div>
-                {promoFeedback ? (
-                  <p role="status" class="text-[12px] text-primary-main">
-                    {promoFeedback}
-                  </p>
-                ) : null}
-                {promoError ? (
-                  <p role="alert" class="text-[12px] text-error-light">
-                    {promoError}
-                  </p>
-                ) : null}
-              </form>
-
-              <div class="rw-wip-above flex items-center justify-end pt-1">
-                <a href={routeHref('user', 'subscription')} class="text-[13px] text-primary-main hover:underline">
-                  前往订阅与完整权限对比 →
-                </a>
-              </div>
-            </div>
-          </dialog>
+          <NavigationUpgradeDialog
+            tr={tr}
+            currentUser={currentUser}
+            tierLabel={tierLabel}
+            submitPromoCode={submitPromoCode}
+            promoCode={promoCode}
+            promoBusy={promoBusy}
+            promoFeedback={promoFeedback}
+            promoError={promoError}
+            routeHref={routeHref}
+            setUpgradeDialogRef={(el) => {
+              upgradeDialog = el
+            }}
+            onPromoCodeInput={onPromoCodeInput}
+          />
         </header>
       )
     }
@@ -1377,6 +937,23 @@ export const LoginGateClient = clientEntry(
       const isRegister = activeTab === 'register'
       const actionUrl = isRegister ? routes.workbenchApi.authRegister.href() : routes.workbenchApi.authLogin.href()
 
+      const onDisplayNameInput = (e: Dispatched<Event, HTMLInputElement>) => {
+        displayName = e.currentTarget.value
+        void handle.update()
+      }
+      const onEmailInput = (e: Dispatched<Event, HTMLInputElement>) => {
+        email = e.currentTarget.value
+        void handle.update()
+      }
+      const onPasswordInput = (e: Dispatched<Event, HTMLInputElement>) => {
+        password = e.currentTarget.value
+        void handle.update()
+      }
+      const onShowPasswordClick = () => {
+        showPassword = !showPassword
+        void handle.update()
+      }
+
       return (
         <section
           id="login"
@@ -1395,53 +972,17 @@ export const LoginGateClient = clientEntry(
 
           <div class="rounded-lg border border-white/10 bg-paper-elevation1 p-6 shadow-elevation-9">
             {/* Segmented Mode Switcher */}
-            <div
-              class="mb-5 grid grid-cols-2 gap-1 rounded-md bg-white/[0.06] p-1"
-              role="tablist"
-              aria-label="认证模式"
-              mix={on('keydown', (e) => onAuthTabKeyDown(e))}
-            >
-              <button
-                id="auth-tab-login"
-                type="button"
-                role="tab"
-                tabIndex={!isRegister ? 0 : -1}
-                aria-selected={!isRegister}
-                data-tst="auth-tab-login"
-                class={
-                  'h-8 rounded-sm text-[13px] font-semibold transition ' +
-                  (!isRegister ? 'bg-white/15 text-text-primary' : 'text-text-secondary hover:text-text-primary')
-                }
-                mix={[
-                  ref((el) => {
-                    loginTabEl = el
-                  }),
-                  on('click', () => switchAuthTab('login')),
-                ]}
-              >
-                登录
-              </button>
-              <button
-                id="auth-tab-register"
-                type="button"
-                role="tab"
-                tabIndex={isRegister ? 0 : -1}
-                aria-selected={isRegister}
-                data-tst="auth-tab-register"
-                class={
-                  'h-8 rounded-sm text-[13px] font-semibold transition ' +
-                  (isRegister ? 'bg-white/15 text-text-primary' : 'text-text-secondary hover:text-text-primary')
-                }
-                mix={[
-                  ref((el) => {
-                    registerTabEl = el
-                  }),
-                  on('click', () => switchAuthTab('register')),
-                ]}
-              >
-                注册
-              </button>
-            </div>
+            <AuthModeTabs
+              onAuthTabKeyDown={onAuthTabKeyDown}
+              isRegister={isRegister}
+              switchAuthTab={switchAuthTab}
+              setLoginTabElRef={(el) => {
+                loginTabEl = el
+              }}
+              setRegisterTabElRef={(el) => {
+                registerTabEl = el
+              }}
+            />
 
             <div class="mb-4 flex flex-col gap-1 text-center">
               <h1 class="font-heading text-[22px] font-semibold text-text-primary">
@@ -1454,158 +995,23 @@ export const LoginGateClient = clientEntry(
               </p>
             </div>
 
-            <div
-              id="rw-auth-root"
-              role="tabpanel"
-              aria-labelledby={isRegister ? 'auth-tab-register' : 'auth-tab-login'}
-              class="flex flex-col gap-4"
-            >
-              <form
-                action={actionUrl}
-                method="post"
-                class="flex flex-col gap-3"
-                data-tst={isRegister ? 'register-form' : 'login-form'}
-                mix={on('submit', (e) => {
-                  e.preventDefault()
-                  const fd = new FormData(e.currentTarget)
-                  const formEmail = String(fd.get('email') ?? email).trim()
-                  const formPassword = String(fd.get('password') ?? password)
-                  const formDisplay = String(fd.get('displayName') ?? displayName).trim()
-                  void performAuth(
-                    actionUrl,
-                    isRegister
-                      ? { email: formEmail, password: formPassword, displayName: formDisplay || undefined }
-                      : { email: formEmail, password: formPassword },
-                    redirectTo,
-                  )
-                })}
-              >
-                {isRegister ? (
-                  <label class="flex flex-col gap-1 text-[12px] text-text-secondary" for="auth-display-name">
-                    <span>昵称 (Display Name)</span>
-                    <input
-                      id="auth-display-name"
-                      type="text"
-                      name="displayName"
-                      autocomplete="nickname"
-                      value={displayName}
-                      placeholder="SharkPlayer"
-                      class="h-9 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
-                      mix={[
-                        attrs({ enterkeyhint: 'next' } as Record<string, string>),
-                        on('input', (e) => {
-                          displayName = e.currentTarget.value
-                          void handle.update()
-                        }),
-                      ]}
-                    />
-                  </label>
-                ) : null}
-
-                <label class="flex flex-col gap-1 text-[12px] text-text-secondary" for="auth-email">
-                  <span>邮箱</span>
-                  <input
-                    id="auth-email"
-                    type="email"
-                    name="email"
-                    autocomplete={isRegister ? 'email' : 'username'}
-                    required
-                    value={email}
-                    placeholder="player@example.com"
-                    class="h-9 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
-                    mix={[
-                      attrs({ spellcheck: 'false', enterkeyhint: 'next' } as Record<string, string>),
-                      on('input', (e) => {
-                        email = e.currentTarget.value
-                        void handle.update()
-                      }),
-                    ]}
-                  />
-                </label>
-
-                <div class="flex flex-col gap-1 text-[12px] text-text-secondary">
-                  <label for="auth-password">密码</label>
-                  <div class="relative flex items-center">
-                    <input
-                      id="auth-password"
-                      name="password"
-                      autocomplete={isRegister ? 'new-password' : 'current-password'}
-                      required
-                      minLength={isRegister ? 6 : undefined}
-                      value={password}
-                      placeholder={isRegister ? '至少 6 位字符' : '••••••'}
-                      class="h-9 w-full rounded-sm border border-white/15 bg-paper-elevation3 pr-14 pl-3 text-[13px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
-                      mix={[
-                        attrs({ type: showPassword ? 'text' : 'password', enterkeyhint: 'done' } as Record<string, string>),
-                        on('input', (e) => {
-                          password = e.currentTarget.value
-                          void handle.update()
-                        }),
-                      ]}
-                    />
-                    <button
-                      type="button"
-                      data-tst="btn-toggle-password"
-                      aria-pressed={showPassword}
-                      aria-label={showPassword ? '隐藏密码' : '显示密码'}
-                      class="absolute right-1.5 rounded-xs px-2 py-1 text-[11px] font-medium text-text-secondary hover:text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main"
-                      mix={on('click', () => {
-                        showPassword = !showPassword
-                        void handle.update()
-                      })}
-                    >
-                      {showPassword ? '隐藏' : '显示'}
-                    </button>
-                  </div>
-                </div>
-
-                {errorMsg ? (
-                  <p role="alert" class="rounded-sm border border-error-main/40 bg-error-main/10 px-3 py-2 text-[12px] text-error-light">
-                    {errorMsg}
-                  </p>
-                ) : null}
-                {statusMsg ? (
-                  <p role="status" class="rounded-sm border border-primary-main/30 bg-primary-main/10 px-3 py-2 text-[12px] text-primary-main">
-                    {statusMsg}
-                  </p>
-                ) : null}
-
-                <button
-                  type="submit"
-                  disabled={busy}
-                  class="mt-1 rw-btn rw-btn-md rw-btn-primary"
-                  data-tst="btn-login-submit"
-                >
-                  {busy ? '处理中…' : isRegister ? '注册' : '登录'}
-                </button>
-              </form>
-
-              {/* 1-Click Seeded Demo Account */}
-              <div class="border-t border-white/10 pt-4">
-                <div class="mb-2.5 flex items-center justify-between text-[11px] text-text-secondary">
-                  <span>快速体验预设账户（1-Click Test Sign-In）</span>
-                  <span class="text-primary-main">Elite 已解锁</span>
-                </div>
-                <div class="flex flex-col gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    data-tst="btn-demo-login"
-                    class="flex w-full items-center justify-between gap-2 rounded-sm border border-white/10 bg-paper-elevation2 px-3.5 py-2.5 text-left transition hover:border-primary-main/50 hover:bg-paper-elevation3"
-                    mix={on('click', () => {
-                      void performAuth(
-                        routes.workbenchApi.authLogin.href(),
-                        { email: 'player@example.com', password: 'player123' },
-                        redirectTo,
-                      )
-                    })}
-                  >
-                    <span class="text-[13px] font-semibold text-text-primary">Demo 玩家登录</span>
-                    <span class="text-[12px] text-text-secondary">player@example.com</span>
-                  </button>
-                </div>
-              </div>
-            </div>
+            <AuthForm
+              isRegister={isRegister}
+              actionUrl={actionUrl}
+              email={email}
+              password={password}
+              displayName={displayName}
+              performAuth={performAuth}
+              redirectTo={redirectTo}
+              showPassword={showPassword}
+              errorMsg={errorMsg}
+              statusMsg={statusMsg}
+              busy={busy}
+              onDisplayNameInput={onDisplayNameInput}
+              onEmailInput={onEmailInput}
+              onPasswordInput={onPasswordInput}
+              onShowPasswordClick={onShowPasswordClick}
+            />
           </div>
         </section>
       )
