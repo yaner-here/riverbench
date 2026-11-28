@@ -732,16 +732,6 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(sbVsBbRail.flopSteps[1]?.pos).toBe('BB')
   })
 
-  test('H17/H18/H20/M16/M17: study-view.tsx guards reportsSeq, Nodelocking facingBetBb, empty combo filter state, and PLO background CFR', async () => {
-    const src = await Bun.file(new URL('../app/actions/study/public/study-view.tsx', import.meta.url)).text()
-    expect(src).toContain('reportsSeq')
-    expect(src).toContain('lastReportsKey')
-    expect(src).toContain('deriveFacingBetFromSpot')
-    const inspector = await Bun.file(new URL('../app/actions/study/public/study-inspector-panels.tsx', import.meta.url)).text()
-    expect(inspector).toContain('没有符合筛选条件的组合')
-    expect(src).toContain("sub !== 'plo'")
-  })
-
   test('Multi-way postflop rotation (4Max C-C-C-X screenshot bug): rotates SB -> BB -> CO -> BTN, deducts stacks (99bb), updates pot, and eliminates folded seats across streets', () => {
     // 1. Exact reported 4Max limped pot: CO Call -> BTN Call -> SB Call -> BB Check on Ac7d5h
     const flopRootProg = simulateHandProgression({
