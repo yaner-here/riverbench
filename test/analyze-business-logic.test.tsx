@@ -1058,6 +1058,16 @@ Board [Ac 5d 2s 8c 3h]`
     expect(buildStudyDeepLink({ ...row, ...riverDraft })).toContain('river_actions=B50-C')
   })
 
+  test('links Omaha records only to matching Study presets', () => {
+    for (const [kind, holeCards] of [[4, 'AsKd5c6c'], [5, 'AsKd5c6c7c']] as const) {
+      const draft = importMultiFormatHands(SAMPLE_POKERSTARS_HAND, emptyGto).hands[0]!
+      const hand: HandHistoryRow = { ...draft, id: 'plo', userId: 'u1', batchId: 'b1', createdAt: 0, holeCards, playersCount: 6 }
+      expect(buildStudyDeepLink(hand)).toContain(`gametype=PLO${kind}Cash6m500zSimpleAI`)
+      expect(buildStudyDeepLink({ ...hand, playersCount: 2 })).toBeNull()
+      expect(buildPracticeDeepLink(hand)).toBeNull()
+    }
+  })
+
   test('grades the recorded PLO4 and PLO5 river combo with browser DCFR', async () => {
     await withIsolatedApp(async ({ app }) => {
       for (const holeCount of [4, 5]) {

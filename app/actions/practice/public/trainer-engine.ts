@@ -925,6 +925,7 @@ export async function resolveTrainerSpotSolution(params: {
   villainRange?: string
   difficulty?: 'standard' | 'simple'
 }): Promise<{ spot: SpotSolutionPayload; sourceMode: 'precomputed' | 'browser-cfr' }> {
+  if (/^PLO[45]/i.test(params.gametype)) throw new Error('训练器目前支持两张底牌的德州扑克。')
   const boardNorm = (params.board ?? '').replace(/\s+/g, '')
   const cacheKey = [
     params.gametype,

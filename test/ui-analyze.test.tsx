@@ -344,8 +344,8 @@ describe('Analyze Workspace SSR & UI parity', () => {
     expect(handsHtml).toContain('hands-table-summary-row')
     expect(handsHtml).toContain('hands-table-row-study-button')
     expect(handsHtml).toContain('hands-table-row-practice-button')
-    expect(handsHtml).toContain(buildStudyDeepLink(sample).replaceAll('&', '&amp;'))
-    expect(handsHtml).toContain(buildPracticeDeepLink(sample).replaceAll('&', '&amp;'))
+    expect(handsHtml).toContain(buildStudyDeepLink(sample)!.replaceAll('&', '&amp;'))
+    expect(handsHtml).toContain(buildPracticeDeepLink(sample)!.replaceAll('&', '&amp;'))
     expect(handsHtml).toContain('Value Barrel')
     expect(handsHtml).toContain('导出 CSV')
 

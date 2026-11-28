@@ -717,7 +717,11 @@ function encodeRecordedStreetActions(
   return ''
 }
 
-function resolveHandGametype(hand: HandHistoryRow): string {
+function resolveHandGametype(hand: HandHistoryRow): string | null {
+  const holeCount = parseCardPairs(hand.holeCards).length
+  if (holeCount === 4 || holeCount === 5) {
+    return hand.format === 'Cash' && hand.playersCount === 6 ? `PLO${holeCount}Cash6m500zSimpleAI` : null
+  }
   if (hand.format === 'MTT') return 'Mtt8mClassic_Ante40'
   if (hand.format === 'Spin & Go') return 'Spins3mGeneral_NoLimp'
   if (hand.format === 'Hu SnG' || hand.playersCount === 2) {
@@ -737,8 +741,9 @@ function fallbackPreflopActions(hand: HandHistoryRow): string {
         : 'F-F-F-R2.5-F-C'
 }
 
-export function buildStudyDeepLink(hand: HandHistoryRow): string {
+export function buildStudyDeepLink(hand: HandHistoryRow): string | null {
   const gametype = resolveHandGametype(hand)
+  if (!gametype) return null
   const preflopActions = encodeRecordedStreetActions(hand, 'preflop') || fallbackPreflopActions(hand)
   const flopActions = encodeRecordedStreetActions(hand, 'flop')
   const turnActions = encodeRecordedStreetActions(hand, 'turn')
@@ -754,8 +759,9 @@ export function buildStudyDeepLink(hand: HandHistoryRow): string {
   return `/solutions?${params.toString()}`
 }
 
-export function buildPracticeDeepLink(hand: HandHistoryRow): string {
+export function buildPracticeDeepLink(hand: HandHistoryRow): string | null {
   const gametype = resolveHandGametype(hand)
+  if (!gametype || /^PLO[45]/i.test(gametype)) return null
   const preflopActions = encodeRecordedStreetActions(hand, 'preflop') || fallbackPreflopActions(hand)
   const params = new URLSearchParams()
   params.set('gametype', gametype)

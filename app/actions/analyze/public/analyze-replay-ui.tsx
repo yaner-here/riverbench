@@ -475,6 +475,8 @@ export function ReplayNotes(handle: Handle<ReplayNotesProps>) {
       onTagDraftInput,
       onNoteDraftInput,
     } = handle.props
+    const studyHref = buildStudyDeepLink(hand)
+    const practiceHref = buildPracticeDeepLink(hand)
 
     return (
       <div class="flex flex-col gap-2.5 rounded-lg border border-white/10 bg-paper-elevation3 p-3">
@@ -538,12 +540,12 @@ export function ReplayNotes(handle: Handle<ReplayNotesProps>) {
             {savingNote ? '保存中…' : '保存标签与笔记'}
           </button>
           <div class="flex flex-wrap items-center gap-2">
-            <a href={buildStudyDeepLink(hand)} class="rw-btn rw-btn-sm rw-btn-secondary">
+            {studyHref ? <a href={studyHref} class="rw-btn rw-btn-sm rw-btn-secondary">
               在 Study 中学习
-            </a>
-            <a href={buildPracticeDeepLink(hand)} class="rw-btn rw-btn-sm rw-btn-outline">
+            </a> : null}
+            {practiceHref ? <a href={practiceHref} class="rw-btn rw-btn-sm rw-btn-outline">
               在 Practice 中练习
-            </a>
+            </a> : null}
           </div>
         </div>
       </div>

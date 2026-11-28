@@ -143,6 +143,8 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                 const streetMap = parseActionsByStreet(r.actionsJson)
                 const tagColorObj = getTagColorInfo(r.tagColor)
                 const isEditing = editingHandId === r.id
+                const studyHref = buildStudyDeepLink(r)
+                const practiceHref = buildPracticeDeepLink(r)
 
                 const mainRow = (
                   <tr
@@ -353,22 +355,22 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                         >
                           回放
                         </button>
-                        <a
-                          href={buildStudyDeepLink(r)}
+                        {studyHref ? <a
+                          href={studyHref}
                           data-tst="hands-table-row-study-button"
                           aria-label="打开学习链接"
                           class="rw-btn rw-btn-sm rw-btn-secondary"
                         >
                           Study
-                        </a>
-                        <a
-                          href={buildPracticeDeepLink(r)}
+                        </a> : null}
+                        {practiceHref ? <a
+                          href={practiceHref}
                           data-tst="hands-table-row-practice-button"
                           aria-label="打开练习链接"
                           class="rw-btn rw-btn-sm rw-btn-secondary"
                         >
                           Practice
-                        </a>
+                        </a> : null}
                       </div>
                     </td>
                   </tr>

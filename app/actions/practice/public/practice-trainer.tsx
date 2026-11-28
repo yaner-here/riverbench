@@ -1095,7 +1095,7 @@ export function PracticeTrainerView(handle: Handle<{
 
     try {
       const [modesRes] = await Promise.all([
-        apiListGameModes().catch(() => ({ results: [] })),
+        apiListGameModes({ variant: 'nlholdem' }).catch(() => ({ results: [] })),
         refreshOverallTotals(),
       ])
       if (handle.signal.aborted) return

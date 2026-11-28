@@ -64,6 +64,17 @@ test('a precomputed policy that lacks conditional EV cannot enter EV scoring', a
   }
 })
 
+test('trainer rejects an Omaha deep link before fetching a two-card strategy', async () => {
+  const blueprint = pickSpotBlueprint({ ...DEFAULT_TRAINER_SETTINGS, gametype: 'PLO5Cash6m500zSimpleAI' }, [], () => 0)
+  const fetchSpy = spyOn(globalThis, 'fetch')
+  try {
+    await expect(resolveTrainerSpotSolution({ ...blueprint, board: 'AsKdQc', stackBb: 100 })).rejects.toThrow('德州扑克')
+    expect(fetchSpy).not.toHaveBeenCalled()
+  } finally {
+    fetchSpy.mockRestore()
+  }
+})
+
 test('cached sampled policies keep their precomputed source', async () => {
   const hit = Object.assign(async () => Response.json({
     found: true, spot: { exactPrecomputed: false, sampleEvidence: { conditionalStatsAvailable: true } },
