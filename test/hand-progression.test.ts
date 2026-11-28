@@ -10,96 +10,26 @@ test('keeps the decision open when a player tries to check facing a postflop bet
   expect(simulatePostflopStreet('B50-C', ['BB', 'BTN'], 10)).toMatchObject({ closed: true, reason: 'call', potBb: 20 })
 })
 
-test('analyzeStreetActions enforces NLHE heads-up postflop street closure', () => {
-  expect(analyzeStreetActions('')).toEqual({
-    tokens: [],
-    normalized: '',
-    closed: false,
-    reason: null,
-    hasAggression: false,
-  })
-
-  expect(analyzeStreetActions('X')).toEqual({
-    tokens: ['X'],
-    normalized: 'X',
-    closed: false,
-    reason: null,
-    hasAggression: false,
-  })
-
-  expect(analyzeStreetActions('X-X')).toEqual({
-    tokens: ['X', 'X'],
-    normalized: 'X-X',
-    closed: true,
-    reason: 'check_check',
-    hasAggression: false,
-  })
-
-  // Exact infinite-check bug sequence must truncate cleanly to X-X
-  const infiniteChecks = analyzeStreetActions('X-X-X-X-X-X-X-X-X-X-X-X-X')
-  expect(infiniteChecks).toEqual({
-    tokens: ['X', 'X'],
-    normalized: 'X-X',
-    closed: true,
-    reason: 'check_check',
-    hasAggression: false,
-  })
-  expect(analyzeStreetActions('X-X-X-X-X-X-X-X-X-X-X-X-X').normalized).toBe('X-X')
-
-  // Bet then facing decision remains open; call closes street
-  expect(analyzeStreetActions('X-B33')).toEqual({
-    tokens: ['X', 'B33'],
-    normalized: 'X-B33',
-    closed: false,
-    reason: null,
-    hasAggression: true,
-  })
-  expect(analyzeStreetActions('X-B33-C')).toEqual({
-    tokens: ['X', 'B33', 'C'],
-    normalized: 'X-B33-C',
-    closed: true,
-    reason: 'call',
-    hasAggression: true,
-  })
-  expect(analyzeStreetActions('X-B33-C-X-B75').normalized).toBe('X-B33-C')
-
-  // Bet -> Raise -> Call closes street
-  expect(analyzeStreetActions('B75-R225-C')).toEqual({
-    tokens: ['B75', 'R225', 'C'],
-    normalized: 'B75-R225-C',
-    closed: true,
-    reason: 'call',
-    hasAggression: true,
-  })
-  expect(analyzeStreetActions('RAI-C')).toEqual({
-    tokens: ['RAI', 'C'],
-    normalized: 'RAI-C',
-    closed: true,
-    reason: 'call',
-    hasAggression: true,
-  })
-  expect(analyzeStreetActions('X-AI-C-X')).toEqual({
-    tokens: ['X', 'AI', 'C'],
-    normalized: 'X-AI-C',
-    closed: true,
-    reason: 'call',
-    hasAggression: true,
-  })
-
-  // Fold closes immediately and truncates anything trailing
-  expect(analyzeStreetActions('F')).toEqual({
-    tokens: ['F'],
-    normalized: 'F',
-    closed: true,
-    reason: 'fold',
-    hasAggression: false,
-  })
-  expect(analyzeStreetActions('X-B33-F-C-X')).toEqual({
-    tokens: ['X', 'B33', 'F'],
-    normalized: 'X-B33-F',
-    closed: true,
-    reason: 'fold',
-    hasAggression: true,
+test.each([
+  ['empty street', '', '', false, null],
+  ['one check', 'X', 'X', false, null],
+  ['two checks', 'X-X', 'X-X', false, 'check_check'],
+  ['repeated checks after closure', 'X-X-X-X-X-X-X-X-X-X-X-X-X', 'X-X', false, 'check_check'],
+  ['unanswered bet', 'X-B33', 'X-B33', true, null],
+  ['bet and call', 'X-B33-C', 'X-B33-C', true, 'call'],
+  ['actions after a call', 'X-B33-C-X-B75', 'X-B33-C', true, 'call'],
+  ['raise and call', 'B75-R225-C', 'B75-R225-C', true, 'call'],
+  ['all-in raise and call', 'RAI-C', 'RAI-C', true, 'call'],
+  ['actions after an all-in call', 'X-AI-C-X', 'X-AI-C', true, 'call'],
+  ['immediate fold', 'F', 'F', false, 'fold'],
+  ['actions after a fold', 'X-B33-F-C-X', 'X-B33-F', true, 'fold'],
+] as const)('postflop closure handles %s', (_scenario, input, normalized, hasAggression, reason) => {
+  expect(analyzeStreetActions(input)).toEqual({
+    tokens: normalized ? normalized.split('-') : [],
+    normalized,
+    closed: reason !== null,
+    reason,
+    hasAggression,
   })
 })
 
