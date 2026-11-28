@@ -1,7 +1,7 @@
 import type { GtoSampleEvidence } from '../../../data/storage/interfaces.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
-import { grid } from '../../../data/public/poker.js'
+import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
 import { actionColorMap, buildMatrixGradient, type CustomSolveDraft, type SpotSolutionModel, type CurrentStreetStatus, type MatrixCell, type SpotAction } from './study-types.ts'
 
 const FILTER_CATEGORY_LABELS = new Map([
@@ -127,13 +127,11 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
     } = handle.props
 
     return (
-      <div
-        class="rw-matrix-13x13 rw-matrix-13x13--square"
-        role="group"
+      <HandMatrix
+        layout="square"
         aria-label={showStrategyDetails ? '169 手牌策略矩阵' : '169 手牌矩阵（暂无策略）'}
         mix={showStrategyDetails ? on('click', onMatrixClick) : undefined}
-      >
-        {grid.map((hand) => {
+        renderCell={(hand) => {
           if (!showStrategyDetails) {
             return <div key={hand} data-hand={hand} class="rw-matrix-cell"><span>{hand}</span></div>
           }
@@ -182,8 +180,8 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
               <small class="tabular-nums">{subMetric}</small>
             </button>
           )
-        })}
-      </div>
+        }}
+      />
     )
   }
 }

@@ -999,6 +999,41 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(`document.querySelector('[data-tst="trainer-board-picker-slot-0"]').textContent`)).toBe('Kd')
   }, 30_000)
 
+  test('Practice inspector keeps its compact strategy matrix read-only', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping shared matrix inspector check.')
+      return
+    }
+
+    await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/practice/trainer`)
+    await browser.clickSelector('[data-tst="btn-start-training"]')
+
+    const actions = '[data-tst^="trainer-action-"]'
+    const actionDeadline = Date.now() + 10_000
+    while (!await browser.eval(`Boolean(document.querySelector('${actions}'))`) && Date.now() < actionDeadline) {
+      await sleep(50)
+    }
+    await browser.clickSelector(actions)
+
+    const matrix = '[aria-label="检查器策略矩阵"]'
+    const displayDeadline = Date.now() + 5_000
+    while (!await browser.eval(`Boolean(document.querySelector('${matrix}'))`) && Date.now() < displayDeadline) {
+      await sleep(50)
+    }
+    const displayed = await browser.eval(`(() => {
+      const cells = [...document.querySelectorAll('${matrix} > *')]
+      return {
+        count: cells.length,
+        labels: [0, 1, 13, 168].map((index) => cells[index]?.title.split(':')[0]),
+        highlighted: cells.filter((cell) => cell.textContent.trim()).length,
+        buttons: document.querySelectorAll('${matrix} button').length,
+      }
+    })()`)
+    expect(displayed).toEqual({ count: 169, labels: ['AA', 'AKs', 'AKo', '22'], highlighted: 1, buttons: 0 })
+  }, 30_000)
+
   test('Study replaces the GTO lookup status after loading a decision', async () => {
     const browser = cdp
     if (!browser) {
