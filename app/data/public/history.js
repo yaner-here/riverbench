@@ -106,14 +106,15 @@ function newHand(header, lineNo) {
  * The optional admission callback gives the scorer the 1-based line of the
  * exact accepted source block without exposing source offsets on the replay.
  */
-export function parseHistory(text, onAdmit) {
+/** @param {(id: string, startLine: number) => string} [identifyHand] */
+export function parseHistory(text, onAdmit, identifyHand) {
   if (typeof text !== 'string') throw new TypeError('请提供文本牌谱。');
   if (text.length > LIMIT) throw new RangeError('单次最多导入 1000 万字符。');
   const input = text.replace(/^\uFEFF/, '');
   const lines = input.split(/\r\n?|\n/);
   if (lines.length > MAX_LINES) throw new RangeError('单次最多导入 40 万行。');
-  const hands = [], warnings = [], seen = new Set(), candidateIds = new Set();
-  let hand = null, street, unfinished = false, skippedHeader = 0, noReplay = 0, duplicate = 0;
+  const hands = [], warnings = [], seen = new Set(), candidates = new Set();
+  let hand = null, handKey, street, unfinished = false, skippedHeader = 0, noReplay = 0, duplicate = 0;
   const close = () => {
     if (!hand) return;
     if (unfinished) warn(hand, hand.start, '未找到 SUMMARY 段，记录可能被截断。');
@@ -133,7 +134,7 @@ export function parseHistory(text, onAdmit) {
     delete hand.holeCount;
     // A header, stacks or a summary label alone cannot replace a replayable batch.
     if (hand.actions.length || hand.hole.length || hand.board.length) {
-      hands.push(hand); seen.add(hand.id);
+      hands.push(hand); seen.add(handKey);
       onAdmit?.(hand.id,start);
     } else noReplay++;
     hand = null;
@@ -146,9 +147,10 @@ export function parseHistory(text, onAdmit) {
     if (h || ANY_POKERSTARS.test(line)) {
       close();
       if (!h) { skippedHeader++; continue; }
-      if (seen.has(h[1])) { duplicate++; continue; }
-      if (!candidateIds.has(h[1]) && candidateIds.size >= MAX_HANDS) throw new RangeError('单次最多导入 5000 手牌。');
-      candidateIds.add(h[1]);
+      handKey = identifyHand?.(h[1], ln) ?? h[1];
+      if (seen.has(handKey)) { duplicate++; continue; }
+      if (!candidates.has(handKey) && candidates.size >= MAX_HANDS) throw new RangeError('单次最多导入 5000 手牌。');
+      candidates.add(handKey);
       hand = newHand(h, ln);
       hand.start = ln;
       street = 'preflop'; unfinished = true;

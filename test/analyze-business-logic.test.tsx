@@ -422,6 +422,26 @@ Total pot 200 | Rake 0`
 })
 
 describe('Analyze Phases 2-4: Dedup, Monthly Quota, Full-Set Filters, Stats & GTO Reports', () => {
+  test('imports matching hand numbers from separate sites and deduplicates within each site', async () => {
+    await withIsolatedApp(async ({ app }) => {
+      const pokerStars = SAMPLE_POKERSTARS_HAND
+      const ggPoker = pokerStars.replace('PokerStars Hand', 'GGPoker Poker Hand').replaceAll('As Kd', 'Kh Qd')
+      const upload = (text: string) => app.fetch(new Request('http://127.0.0.1/hand-history/upload/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      }))
+
+      const response = await upload([pokerStars, ggPoker, pokerStars].join('\n\n'))
+      expect(response.status).toBe(201)
+      const imported = await response.json()
+      expect(imported.hands.map((hand: HandHistoryRow) => [hand.site, hand.externalHandId, hand.holeCards]))
+        .toEqual([['PokerStars', '876543210', 'AsKd'], ['GGPoker', '876543210', 'KhQd']])
+      expect(imported.warnings).toContain('跳过 1 个重复牌谱编号。')
+      expect((await upload(ggPoker)).status).toBe(409)
+    })
+  })
+
   test('rolls back a failed quota write and allows a clean upload retry', async () => {
     await withIsolatedApp(async ({ app, storage, wbPath }) => {
       const sqlite = new Database(wbPath)

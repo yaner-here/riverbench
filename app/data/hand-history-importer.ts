@@ -674,9 +674,13 @@ export function importMultiFormatHands(
   const { normalizedText, blocks, primarySite } = normalizeBlocksPreservingLines(rawText)
   const explicitSource =
     opts?.sourceOverride && opts.sourceOverride !== 'auto' ? opts.sourceOverride : undefined
+  const blocksByStart = new Map(blocks.map((block) => [block.startLine, block]))
   const admittedStartLines: number[] = []
   const parsed = parseHistory(normalizedText, (_id: string, startLine: number) => {
     admittedStartLines.push(startLine)
+  }, (id, startLine) => {
+    const site = explicitSource ?? blocksByStart.get(startLine)?.site ?? primarySite
+    return `${site}::${id}`
   })
 
   const POS_TABLES: Record<number, string[]> = {
