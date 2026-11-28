@@ -9,7 +9,7 @@ const path = process.argv[2] ?? process.env.RW_GTO_DB ?? join(import.meta.dir, '
 if (!existsSync(path)) throw new Error(`GTO library not found: ${path}`)
 
 const { db, sqlite } = openGtoLibrarySqlite(path, { readonly: true })
-const library = new DrizzleGtoLibraryRepository(db, () => sqlite.close())
+const library = new DrizzleGtoLibraryRepository(db)
 try {
   const hands = DEMO_BATCHES.flatMap(({ text, source }) =>
     importMultiFormatHands(text, library, { sourceOverride: source }).hands,
@@ -22,5 +22,5 @@ try {
     uncovered: uncovered.map(({ site, externalHandId, handClass, status }) => ({ site, externalHandId, handClass, status })),
   }, null, 2))
 } finally {
-  library.close()
+  sqlite.close()
 }

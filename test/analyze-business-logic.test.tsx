@@ -54,7 +54,6 @@ const emptyGto: IGtoLibraryRepository = {
   listBoardUsage: () => [],
   listAggregatedReports: () => ({ rows: [], total: 0 }),
   hasData: () => false,
-  close: () => {},
 }
 
 function withIsolatedApp(

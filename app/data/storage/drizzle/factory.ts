@@ -153,7 +153,7 @@ export function createDrizzleStorageContext(options: CreateDrizzleStorageOptions
     seedDefaultEntities(wb.db)
   }
   const gtoHandle = openGtoLibrarySqlite(options.gtoDbPath, { readonly: options.readonlyGto ?? true })
-  const gto = new DrizzleGtoLibraryRepository(gtoHandle.db, () => gtoHandle.sqlite.close())
+  const gto = new DrizzleGtoLibraryRepository(gtoHandle.db)
   const userRepo = new DrizzleUserRepository(wb.db)
   const settings = new DrizzleUserSettingsRepository(wb.db)
   const analysis = new DrizzleHandAnalysisRepository(wb.db, gto)
@@ -167,7 +167,7 @@ export function createDrizzleStorageContext(options: CreateDrizzleStorageOptions
     practice,
     close() {
       try {
-        gto.close()
+        gtoHandle.sqlite.close()
       } finally {
         try {
           wb.sqlite.exec('PRAGMA wal_checkpoint(TRUNCATE);')
