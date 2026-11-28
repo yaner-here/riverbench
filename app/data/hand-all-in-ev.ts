@@ -76,3 +76,11 @@ export function readStoredAllInEv(value: number, replayJson: string, hero: strin
     return null
   }
 }
+
+export function addKnownEv(sum: number | null, value: number | null) {
+  return sum === null || value === null ? null : sum + value
+}
+
+export function roundKnownEv(value: number | null) {
+  return value === null ? null : Number(value.toFixed(2))
+}

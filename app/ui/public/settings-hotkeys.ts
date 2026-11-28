@@ -1,75 +1,59 @@
-/** A preference for the optional shortcuts, never for matrix or native button navigation. */
-export const replayArrowKeysKey='rw-v1-analyze-replay-arrow-keys';
-export const replayArrowKeysTarget='[data-analyze-replay-arrow-keys]';
-export const replayArrowKeysChange='workbench:analyze-replay-arrow-keys';
+export const replayArrowKeysKey = 'rw-v1-analyze-replay-arrow-keys'
+export const replayArrowKeysChange = 'workbench:analyze-replay-arrow-keys'
+export const studyActionRailKeysKey = 'rw-v1-study-action-rail-keys'
+export const studyActionRailKeysChange = 'workbench:study-action-rail-keys'
 
-type ReadStore=Pick<Storage,'getItem'>;
-type WriteStore=Pick<Storage,'setItem'>;
+function arrowKeysPreference(key: string, target: string, change: string) {
+  let inPagePreference: boolean | undefined
 
-export function loadReplayArrowKeys(storage:ReadStore):boolean{
-  return storage.getItem(replayArrowKeysKey)!=='off';
-}
+  function load(storage: Pick<Storage, 'getItem'>): boolean {
+    return storage.getItem(key) !== 'off'
+  }
 
-export function saveReplayArrowKeys(storage:WriteStore,enabled:boolean){
-  storage.setItem(replayArrowKeysKey,enabled?'on':'off');
-}
+  function save(storage: Pick<Storage, 'setItem'>, enabled: boolean) {
+    storage.setItem(key, enabled ? 'on' : 'off')
+  }
 
-let inPagePreference:boolean|undefined;
-
-export function currentReplayArrowKeys():boolean{
-  if(inPagePreference!==undefined)return inPagePreference;
-  try{return typeof window==='undefined'||loadReplayArrowKeys(window.localStorage);}
-  catch{return true;}
-}
-
-/** Notify only mounted surfaces. Detached replays do not retain global listeners. */
-export function applyReplayArrowKeys(enabled:boolean,{persist=true}={}):boolean{
-  inPagePreference=enabled;
-  let saved=false;
-  if(persist)try{
-    saveReplayArrowKeys(window.localStorage,enabled);
-    saved=true;
-  }catch{}
-  if(typeof document!=='undefined'){
-    for(const replay of Array.from(document.querySelectorAll(replayArrowKeysTarget))){
-      replay.dispatchEvent(new CustomEvent(replayArrowKeysChange,{detail:enabled}));
+  function current(): boolean {
+    if (inPagePreference !== undefined) return inPagePreference
+    try {
+      return typeof window === 'undefined' || load(window.localStorage)
+    } catch {
+      return true
     }
   }
-  return saved;
-}
 
-/** Classic Study's action-line preference is independent of the strategy matrix and Analyze. */
-export const studyActionRailKeysKey='rw-v1-study-action-rail-keys';
-export const studyActionRailKeysTarget='#actionRail';
-export const studyActionRailKeysChange='workbench:study-action-rail-keys';
-
-export function loadStudyActionRailKeys(storage:ReadStore):boolean{
-  return storage.getItem(studyActionRailKeysKey)!=='off';
-}
-
-export function saveStudyActionRailKeys(storage:WriteStore,enabled:boolean){
-  storage.setItem(studyActionRailKeysKey,enabled?'on':'off');
-}
-
-let inPageStudyPreference:boolean|undefined;
-
-export function currentStudyActionRailKeys():boolean{
-  if(inPageStudyPreference!==undefined)return inPageStudyPreference;
-  try{return typeof window==='undefined'||loadStudyActionRailKeys(window.localStorage);}
-  catch{return true;}
-}
-
-export function applyStudyActionRailKeys(enabled:boolean,{persist=true}={}):boolean{
-  inPageStudyPreference=enabled;
-  let saved=false;
-  if(persist)try{
-    saveStudyActionRailKeys(window.localStorage,enabled);
-    saved=true;
-  }catch{}
-  if(typeof document!=='undefined'){
-    for(const rail of Array.from(document.querySelectorAll(studyActionRailKeysTarget))){
-      rail.dispatchEvent(new CustomEvent(studyActionRailKeysChange,{detail:enabled}));
+  function apply(enabled: boolean, { persist = true } = {}): boolean {
+    inPagePreference = enabled
+    let saved = false
+    if (persist) {
+      try {
+        save(window.localStorage, enabled)
+        saved = true
+      } catch {}
     }
+    if (typeof document !== 'undefined') {
+      // Dispatch to mounted controls so detached surfaces need no global listener.
+      for (const control of Array.from(document.querySelectorAll(target))) {
+        control.dispatchEvent(new CustomEvent(change, { detail: enabled }))
+      }
+    }
+    return saved
   }
-  return saved;
+
+  return { load, save, current, apply }
 }
+
+export const {
+  load: loadReplayArrowKeys,
+  save: saveReplayArrowKeys,
+  current: currentReplayArrowKeys,
+  apply: applyReplayArrowKeys,
+} = arrowKeysPreference(replayArrowKeysKey, '[data-analyze-replay-arrow-keys]', replayArrowKeysChange)
+
+export const {
+  load: loadStudyActionRailKeys,
+  save: saveStudyActionRailKeys,
+  current: currentStudyActionRailKeys,
+  apply: applyStudyActionRailKeys,
+} = arrowKeysPreference(studyActionRailKeysKey, '#actionRail', studyActionRailKeysChange)
