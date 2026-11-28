@@ -230,24 +230,6 @@ export const AnalyzePage = clientEntry(
       } catch {}
     }
 
-    const cloneFilterState = (src: AnalyzeFilterState): AnalyzeFilterState => ({
-      ...src,
-      streets: [...src.streets],
-      potTypes: [...src.potTypes],
-      heroPreflopActions: [...src.heroPreflopActions],
-      heroPositions: [...src.heroPositions],
-      villainPositions: [...src.villainPositions],
-      aggression: [...src.aggression],
-      effStackBuckets: [...src.effStackBuckets],
-      gtoResults: [...src.gtoResults],
-      statuses: [...src.statuses],
-      handClasses: [...src.handClasses],
-      sites: [...src.sites],
-      playersCounts: [...src.playersCounts],
-      formats: [...src.formats],
-      tagColors: [...src.tagColors],
-    })
-
     const syncBatchIdInUrl = (batchId: string) => {
       if (typeof window === 'undefined') return
       const url = new URL(window.location.href)
@@ -380,7 +362,7 @@ export const AnalyzePage = clientEntry(
       loadingResultsDrill = true
       void handle.update()
       try {
-        const scoped = cloneFilterState(filters)
+        const scoped = structuredClone(filters)
         scoped.handClasses = [handClass]
         const res = await fetchJson<{ rows: HandHistoryRecord[] }>(routes.workbenchApi.hhHandsQuery.href(), {
           method: 'POST',
@@ -893,7 +875,7 @@ export const AnalyzePage = clientEntry(
       try {
         const parsed = JSON.parse(item.filterJson) as Partial<AnalyzeFilterState>
         filters = { ...createDefaultFilterState(), ...parsed }
-        draftFilters = cloneFilterState(filters)
+        draftFilters = structuredClone(filters)
         syncBatchIdInUrl(filters.batchId)
         savedMenuOpen = false
         statusBanner = `已应用筛选「${item.name}」。`
@@ -927,7 +909,7 @@ export const AnalyzePage = clientEntry(
       const qBatch = sp.get('batchId')
       if (qBatch) {
         filters = { ...filters, batchId: qBatch }
-        draftFilters = cloneFilterState(filters)
+        draftFilters = structuredClone(filters)
       }
 
       restoreColumnsFromStorage()
@@ -957,7 +939,7 @@ export const AnalyzePage = clientEntry(
         const nextBatch = nextSp.get('batchId') ?? ''
         if (nextBatch !== filters.batchId) {
           filters = { ...filters, batchId: nextBatch }
-          draftFilters = cloneFilterState(filters)
+          draftFilters = structuredClone(filters)
         }
         void handle.update()
         void refreshCurrentAndShared()
@@ -968,7 +950,7 @@ export const AnalyzePage = clientEntry(
           e.target instanceof Element && Boolean(e.target.closest('[data-analyze-popover-zone="true"]'))
         if (!insidePopoverZone) {
           openPopover = null
-          draftFilters = cloneFilterState(filters)
+          draftFilters = structuredClone(filters)
           savedMenuOpen = false
           void handle.update()
         }
@@ -976,7 +958,7 @@ export const AnalyzePage = clientEntry(
       const onKeyDown = (e: KeyboardEvent) => {
         if (e.key === 'Escape' && (openPopover !== null || savedMenuOpen)) {
           openPopover = null
-          draftFilters = cloneFilterState(filters)
+          draftFilters = structuredClone(filters)
           savedMenuOpen = false
           void handle.update()
         }
@@ -1074,22 +1056,22 @@ export const AnalyzePage = clientEntry(
                   savedMenuOpen = false
                   if (openPopover === id) {
                     openPopover = null
-                    draftFilters = cloneFilterState(filters)
+                    draftFilters = structuredClone(filters)
                   } else {
-                    if (openPopover === null) draftFilters = cloneFilterState(filters)
+                    if (openPopover === null) draftFilters = structuredClone(filters)
                     openPopover = id
                   }
                   void handle.update()
                 }}
                 onClosePopovers={() => {
                   openPopover = null
-                  draftFilters = cloneFilterState(filters)
+                  draftFilters = structuredClone(filters)
                   void handle.update()
                 }}
                 onChangeFilters={(updater, applyNow = false) => {
                   draftFilters = updater(draftFilters)
                   if (applyNow) {
-                    filters = cloneFilterState(draftFilters)
+                    filters = structuredClone(draftFilters)
                     syncBatchIdInUrl(filters.batchId)
                     void applyFiltersEverywhere()
                   } else {
@@ -1097,20 +1079,20 @@ export const AnalyzePage = clientEntry(
                   }
                 }}
                 onApplyFilters={() => {
-                  filters = cloneFilterState(draftFilters)
+                  filters = structuredClone(draftFilters)
                   syncBatchIdInUrl(filters.batchId)
                   void applyFiltersEverywhere()
                 }}
                 onResetFilters={() => {
                   const keptFormatGroup = filters.formatGroup
                   filters = { ...createDefaultFilterState(), formatGroup: keptFormatGroup }
-                  draftFilters = cloneFilterState(filters)
+                  draftFilters = structuredClone(filters)
                   syncBatchIdInUrl('')
                   void applyFiltersEverywhere()
                 }}
                 onToggleSavedMenu={() => {
                   openPopover = null
-                  draftFilters = cloneFilterState(filters)
+                  draftFilters = structuredClone(filters)
                   savedMenuOpen = !savedMenuOpen
                   void handle.update()
                 }}
@@ -1272,7 +1254,7 @@ export const AnalyzePage = clientEntry(
                 onDeleteBatch={handleDeleteBatch}
                 onViewBatchHands={(batchId) => {
                   filters = { ...filters, batchId }
-                  draftFilters = cloneFilterState(filters)
+                  draftFilters = structuredClone(filters)
                   page = 1
                   navigateToSection('hands', `${routes.analyze.v4Hands.href({ tab: 'table' })}?batchId=${encodeURIComponent(batchId)}`)
                 }}
