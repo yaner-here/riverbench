@@ -97,6 +97,11 @@ const REPORT_COLUMNS = [
   ['ipEv', 'IP EV'],
 ] as const
 
+const DEFAULT_HOLDEM_SOLVE_RANGES = {
+  oopRange: 'QQ+,AKs,AKo,AQs,AJs,KQs,QJs,JTs,T9s,98s,77,33',
+  ipRange: 'JJ+,AKs,AKo,AQs,AQo,KQs,QJs,JTs,T9s,98s,87s,66',
+}
+
 function supportsExactStudySolve(board: string, numOpponents = 1) {
   if (numOpponents !== 1) return false
   try {
@@ -229,13 +234,13 @@ export const StudyPage = clientEntry(
       stack: 23,
       actor: 'OOP',
       facingBetBb: 0,
-      oopRange: 'QQ+,AKs,AKo,AQs,AJs,KQs,QJs,JTs,T9s,98s,77,33',
-      ipRange: 'JJ+,AKs,AKo,AQs,AQo,KQs,QJs,JTs,T9s,98s,87s,66',
+      ...DEFAULT_HOLDEM_SOLVE_RANGES,
       betSizes: [33, 75, 125],
       iterations: 240,
       precisionMode: 'fast',
       locks: [],
     }
+    let useCustomRanges = false
     let betSizesText = '33, 75, 125'
     let inlineLockDraft: { spot: SpotSolutionModel; hand: string; probs: Record<string, number> } | undefined
     let lockEditHand = 'AKs'
@@ -464,6 +469,7 @@ export const StudyPage = clientEntry(
       if (isMultiwayPreflop()) return Promise.resolve()
       const req: CustomSolveDraft = {
         ...customDraft,
+        ...(activeTab === 'custom' ? {} : DEFAULT_HOLDEM_SOLVE_RANGES),
         ...overrides,
         board: overrides?.board ?? (board || customDraft.board),
       }
@@ -478,6 +484,15 @@ export const StudyPage = clientEntry(
         playersCount: getActivePlayersCount(),
         potType: meta?.potType ?? (req.locks.length > 0 ? 'Nodelocked CFR' : 'Custom Web Worker CFR'),
       }
+      let ranges: Pick<CustomSolveDraft, 'oopRange' | 'ipRange'> = req
+      if (activeTab === 'custom' && !useCustomRanges) {
+        const progression = simulateHandProgression({ ...spotMeta, board: req.board })
+        ranges = derivePostflopRangesFromPreflop(
+          progression.preflop,
+          meta?.actorPos ?? progression.actorPos ?? progression.currentActivePositions[0] ?? 'OOP',
+          meta?.villainPos ?? progression.villainPos,
+        )
+      }
       return solveStudySpot(async (onProgress, signal) => {
         const res = await runBrowserCfrSolve(
           {
@@ -491,8 +506,8 @@ export const StudyPage = clientEntry(
             displayPotBb: meta?.displayPotBb,
             displayStackBb: meta?.displayStackBb,
             facingBetBb: req.facingBetBb,
-            oopRange: normalizeRangeTextForCfr(req.oopRange),
-            ipRange: normalizeRangeTextForCfr(req.ipRange),
+            oopRange: normalizeRangeTextForCfr(ranges.oopRange),
+            ipRange: normalizeRangeTextForCfr(ranges.ipRange),
             betSizes: req.betSizes,
             iterations: req.iterations,
             precisionMode:
@@ -756,7 +771,7 @@ export const StudyPage = clientEntry(
             const numOpponents = Math.max(1, activeList.length - 1)
             const derivedRanges =
               activeTab === 'custom'
-                ? { oopRange: customDraft.oopRange, ipRange: customDraft.ipRange }
+                ? undefined
                 : derivePostflopRangesFromPreflop(handProg.preflop, actorSeat, villainSeat)
 
             await runCfrForSpot(
@@ -766,8 +781,7 @@ export const StudyPage = clientEntry(
                 stack: streetStartStack,
                 actor: cfrActor,
                 facingBetBb,
-                oopRange: derivedRanges.oopRange,
-                ipRange: derivedRanges.ipRange,
+                ...derivedRanges,
               },
               {
                 actorPos: actorSeat,
@@ -1625,7 +1639,7 @@ export const StudyPage = clientEntry(
         stack: spot.stackBb || Number(depth) || customDraft.stack,
         facingBetBb,
         actor,
-        ...(actor === 'OOP' ? { oopRange: range || customDraft.oopRange } : { ipRange: range || customDraft.ipRange }),
+        ...(range ? { [actor === 'OOP' ? 'oopRange' : 'ipRange']: range } : {}),
       }, {
         ...meta,
         actorPos: spot.actorPos,
@@ -3128,32 +3142,50 @@ export const StudyPage = clientEntry(
                           </span>
                         </label>
 
-                        <div class="grid grid-cols-1 gap-2">
-                          <label class="flex flex-col gap-1">
-                            <span class="text-text-secondary">OOP Range</span>
-                            <input
-                              type="text"
-                              value={customDraft.oopRange}
-                              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                              mix={on('input', (e) => {
-                                customDraft = { ...customDraft, oopRange: e.currentTarget.value }
-                                void handle.update()
-                              })}
-                            />
-                          </label>
-                          <label class="flex flex-col gap-1">
-                            <span class="text-text-secondary">IP Range</span>
-                            <input
-                              type="text"
-                              value={customDraft.ipRange}
-                              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                              mix={on('input', (e) => {
-                                customDraft = { ...customDraft, ipRange: e.currentTarget.value }
-                                void handle.update()
-                              })}
-                            />
-                          </label>
-                        </div>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={useCustomRanges}
+                          data-tst="study-custom-ranges-toggle"
+                          class="flex items-center gap-2 self-start text-text-primary"
+                          mix={on('click', () => {
+                            useCustomRanges = !useCustomRanges
+                            void handle.update()
+                          })}
+                        >
+                          <span class="rw-study-range-switch" aria-hidden="true" />
+                          自定义范围
+                        </button>
+                        {useCustomRanges ? (
+                          <div class="grid grid-cols-1 gap-2" data-tst="study-custom-range-fields">
+                            <label class="flex flex-col gap-1">
+                              <span class="text-text-secondary">OOP Range</span>
+                              <input
+                                type="text"
+                                value={customDraft.oopRange}
+                                class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                                mix={on('input', (e) => {
+                                  customDraft = { ...customDraft, oopRange: e.currentTarget.value }
+                                  void handle.update()
+                                })}
+                              />
+                            </label>
+                            <label class="flex flex-col gap-1">
+                              <span class="text-text-secondary">IP Range</span>
+                              <input
+                                type="text"
+                                value={customDraft.ipRange}
+                                class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                                mix={on('input', (e) => {
+                                  customDraft = { ...customDraft, ipRange: e.currentTarget.value }
+                                  void handle.update()
+                                })}
+                              />
+                            </label>
+                          </div>
+                        ) : (
+                          <span class="text-text-secondary">按翻前行动估算双方范围</span>
+                        )}
 
                         {customDraft.locks.length > 0 ? (
                           <div class="flex flex-wrap items-center gap-1.5 text-[11px]">

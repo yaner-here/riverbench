@@ -6,7 +6,12 @@ import { join } from 'node:path'
 
 import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-types.ts'
 import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
-import { DEFAULT_OFFLINE_SPOT, computePreflopFallbackSpot } from '../app/actions/study/public/study-types.ts'
+import {
+  DEFAULT_OFFLINE_SPOT,
+  computePreflopFallbackSpot,
+  derivePostflopRangesFromPreflop,
+  simulateHandProgression,
+} from '../app/actions/study/public/study-types.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
@@ -1330,6 +1335,58 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await rangeValues()).toEqual(initialValues)
   }, 20_000)
 
+  test('Study sends manual ranges to the solver only while the range switch is on', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping Study range mode check.')
+      return
+    }
+    await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/study/study`)
+    const toggle = '[data-tst="study-custom-ranges-toggle"]'
+    const fields = '[data-tst="study-custom-range-fields"] input'
+    const fieldValues = () => browser.eval<string[]>(`[...document.querySelectorAll('${fields}')].map(input => input.value)`)
+    const switchState = () => browser.eval(`document.querySelector('${toggle}').getAttribute('aria-checked')`)
+    expect(await switchState()).toBe('false')
+    expect(await fieldValues()).toEqual([])
+
+    await browser.eval(`(() => {
+      const postMessage = Worker.prototype.postMessage;
+      window.studyTestRangeRequests = [];
+      Worker.prototype.postMessage = function (message, ...args) {
+        if (message.kind === 'solve') {
+          const { oopRange, ipRange } = message.payload;
+          window.studyTestRangeRequests.push({ oopRange, ipRange });
+        }
+        return postMessage.call(this, message, ...args);
+      };
+    })()`)
+    const solve = async () => {
+      await browser.clickSelector('[data-tst="cfr_solve_btn"]')
+      return browser.eval('window.studyTestRangeRequests.at(-1)')
+    }
+    await browser.clickSelector(toggle)
+    expect(await switchState()).toBe('true')
+    await browser.eval(`[...document.querySelectorAll('${fields}')].forEach((input, index) => {
+      input.value = ['AA', 'KK'][index];
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    })`)
+    expect(await solve()).toEqual({ oopRange: 'AA', ipRange: 'KK' })
+
+    await browser.clickSelector(toggle)
+    expect(await switchState()).toBe('false')
+    expect(await fieldValues()).toEqual([])
+    const progression = simulateHandProgression(DEFAULT_OFFLINE_SPOT)
+    const automaticRanges = derivePostflopRangesFromPreflop(progression.preflop, progression.actorPos!, progression.villainPos)
+    expect(await solve()).toEqual(automaticRanges)
+
+    await browser.clickSelector(toggle)
+    expect(await fieldValues()).toEqual(['AA', 'KK'])
+    await browser.setViewport(390, 844)
+    await assertNoOverflow(browser, 'Study custom ranges @390x844')
+    await browser.setViewport(1440, 900)
+  }, 20_000)
+
   test('Study runs exact Hold’em turns and custom Omaha rivers in the browser', async () => {
     const browser = cdp
     if (!browser) {
@@ -1374,6 +1431,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     })()`)
     expect(enteredBoard).toBe('AsKd7c4h')
     await waitFor(`!${exactOption}.disabled`)
+    await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
     await browser.eval(`(() => {
       const labels = [...document.querySelectorAll('[data-tst="study-custom-settings"] label')];
       for (const [label, value] of [
