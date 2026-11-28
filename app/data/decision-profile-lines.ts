@@ -1,9 +1,10 @@
 import {
-  PROFILE_ACTIONS, PROFILE_STREETS, type ProfileAction, type ProfileActionLineGroup, type ProfileStreet,
+  PROFILE_ACTIONS, PROFILE_LINE_FILTERS, PROFILE_STREETS,
+  type ProfileLineAction, type ProfileLineFilter, type ProfileActionLineGroup, type ProfileStreet,
 } from './public/decision-profile-types.ts'
 import type { DecisionSample } from './decision-profile-samples.ts'
 
-type LineDecision = Pick<DecisionSample, 'handId' | 'street' | 'action'>
+type LineDecision = Pick<DecisionSample, 'handId' | 'street' | 'action'> & Partial<Pick<DecisionSample, 'lineActions'>>
 type Example = { id: string; order: number }
 
 interface LineGroup {
@@ -14,7 +15,7 @@ interface LineGroup {
 
 interface LineBranch extends LineGroup {
   street: ProfileStreet
-  actions: ProfileAction[]
+  actions: ProfileLineAction[]
   examples: Example[]
 }
 
@@ -62,7 +63,7 @@ export function buildActionLines(hands: ReadonlyArray<readonly LineDecision[]>):
     for (const street of PROFILE_STREETS) {
       const streetDecisions = byStreet[street]
       if (!streetDecisions) continue
-      const actions = streetDecisions.map(({ action }) => PROFILE_ACTIONS[action])
+      const actions = streetDecisions.flatMap(({ action, lineActions }) => lineActions ?? [PROFILE_ACTIONS[action]])
       const key = street + ':' + actions.join(',')
       let branch = group.branches.get(key)
       if (!branch) {
@@ -77,4 +78,25 @@ export function buildActionLines(hands: ReadonlyArray<readonly LineDecision[]>):
     rememberExample(group.endedExamples, example)
   }
   return summarize(root)
+}
+
+function matchesLineFilter(action: ProfileLineAction, filter: ProfileLineFilter): boolean {
+  if (filter === 'bluff') return action.endsWith(':bluff')
+  const move = action.replace(/:bluff$/, '')
+  if (filter === '3-bet') return move === '3-bet' || move === 'squeeze'
+  if (filter === '4-bet-plus') return move === '4-bet' || move === '5-bet-plus'
+  if (filter === 'limp') return move === 'limp' || move === 'overlimp'
+  if (filter === 'straddle') return move === 'straddle' || move === 'straddled-pot'
+  return move === filter
+}
+
+export function buildActionLineFilters(hands: ReadonlyArray<readonly LineDecision[]>): Partial<Record<ProfileLineFilter, ProfileActionLineGroup>> {
+  const result: Partial<Record<ProfileLineFilter, ProfileActionLineGroup>> = {}
+  for (const filter of PROFILE_LINE_FILTERS) {
+    const matching = hands.filter((hand) => hand.some((decision) =>
+      decision.lineActions?.some((action) => matchesLineFilter(action, filter)),
+    ))
+    if (matching.length) result[filter] = buildActionLines(matching)
+  }
+  return result
 }

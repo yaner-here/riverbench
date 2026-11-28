@@ -27,6 +27,7 @@ const ACTION_LABELS: Record<string, string> = {
   deal: '发公共牌',
   'small-blind': '小盲 SB',
   'big-blind': '大盲 BB',
+  straddle: 'Straddle',
   ante: '前注 Ante',
   fold: '弃牌 Fold',
   check: '过牌 Check',

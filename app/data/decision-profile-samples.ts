@@ -1,13 +1,14 @@
 import {
-  PROFILE_ACTIONS, PROFILE_STREETS, type ProfileStreet,
+  PROFILE_ACTIONS, PROFILE_STREETS, type ProfileAction, type ProfileLineAction, type ProfileLineMove, type ProfileStreet,
 } from './public/decision-profile-types.ts'
 import type { StoredReplayStep } from './public/hand-history-types.ts'
 import { cards, score } from './public/poker.js'
+import { restoreStraddles } from './public/straddles.ts'
 import type { ProfileHand } from './storage/interfaces.ts'
 
 const POSITIONS = ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB']
 const FORMATS = ['Cash', 'MTT', 'Spin & Go', 'Hu SnG']
-const CHIP_ACTIONS = ['small-blind', 'big-blind', 'post', 'dead-blind', 'ante', 'call', 'bet', 'raise']
+const CHIP_ACTIONS = ['small-blind', 'big-blind', 'post', 'dead-blind', 'ante', 'straddle', 'call', 'bet', 'raise']
 const EPSILON = 1e-6
 const CATEGORY_DIVISOR = 15 ** 5
 
@@ -30,6 +31,7 @@ export interface DecisionSample {
   handId: string
   street: ProfileStreet
   action: number
+  lineActions: ProfileLineAction[]
   allowed: number[]
   publicFeatures: number[]
   privateFeatures: number[]
@@ -74,6 +76,37 @@ function sizeBucket(paid: number, pot: number, allIn?: boolean): number | null {
   return ratio < 1 ? 2 : 3
 }
 
+function classifyLineMove(
+  move: ProfileAction,
+  street: number,
+  aggressions: number,
+  calls: number,
+  callsSinceAggression: number,
+  heroChecked: boolean,
+  checkedTo: boolean,
+  priorInitiative: 'hero' | 'opponent' | null,
+): ProfileLineMove {
+  if (street === 0) {
+    if (move === 'call') {
+      if (aggressions === 0) return calls ? 'overlimp' : 'limp'
+      return aggressions === 1 ? 'call-open' : 'call-reraise'
+    }
+    if (move === 'raise' || move === 'bet') {
+      if (aggressions === 0) return calls ? 'iso-raise' : 'open-raise'
+      if (aggressions === 1) return callsSinceAggression ? 'squeeze' : '3-bet'
+      return aggressions === 2 ? '4-bet' : '5-bet-plus'
+    }
+  } else {
+    if (move === 'raise' && heroChecked) return 'check-raise'
+    if (move === 'bet' && aggressions === 0) {
+      if (priorInitiative === 'hero') return 'c-bet'
+      if (priorInitiative === 'opponent') return 'donk'
+      if (checkedTo) return 'bet-after-check'
+    }
+  }
+  return move
+}
+
 export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
   const bb = Number(hand.stakes.split('/')[1])
   if (!hand.heroNickname || !Number.isFinite(bb) || bb <= 0) return []
@@ -97,6 +130,12 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
     let lastRaise = 1
     let aggressions = 0
     let calls = 0
+    let callsSinceAggression = 0
+    let lastAggressor: string | null = null
+    let previousAggressor: string | null = null
+    let sawStraddle = false
+    let heroStraddled = false
+    const actedOnStreet = new Set<string>()
     let checks = 0
     let heroActions = 0
     let heroActedAt = -Infinity
@@ -106,17 +145,22 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
     const allIn = new Set<string>()
     const samples: DecisionSample[] = []
 
-    for (const step of replay.steps) {
+    for (const step of restoreStraddles(replay.steps, hand.rawText)) {
       if (!step || typeof step.player !== 'string') return []
       const street = PROFILE_STREETS.indexOf(step.street as ProfileStreet)
       if (street < 0) continue
       if (street < currentStreet) return []
       if (street !== currentStreet) {
+        const nextStreetInOrder = street === currentStreet + 1
         currentStreet = street
         streetBet = 0
         lastRaise = 1
         aggressions = 0
         calls = 0
+        callsSinceAggression = 0
+        previousAggressor = nextStreetInOrder ? lastAggressor : null
+        lastAggressor = null
+        actedOnStreet.clear()
         checks = 0
         heroActions = 0
         heroActedAt = -Infinity
@@ -128,6 +172,11 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
       const target = step.to == null ? committed + amount : Number(step.to) / bb
       if (!Number.isFinite(amount) || amount < 0 || !Number.isFinite(target)) return []
       const added = Math.max(0, target - committed)
+      if (street === 0 && step.type === 'straddle') {
+        sawStraddle = true
+        heroStraddled ||= step.player === hand.heroNickname
+        lastRaise = Math.max(lastRaise, target)
+      }
       const action = PROFILE_ACTIONS.indexOf(step.type as typeof PROFILE_ACTIONS[number])
       if (action >= 0 && step.player === hand.heroNickname && !folded.has(step.player) && !allIn.has(step.player)) {
         const visible = street === 0 ? [] : board.slice(0, street + 2)
@@ -151,10 +200,22 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
           const strong = category > boardCategory && (category >= 2 || (category === 1 && primary >= boardHigh))
           const callRatio = pot > EPSILON ? Math.max(0, streetBet - committed) / pot : 0
           const line = lastHero.slice(0, street + 1).map((key) => key < 0 ? '—' : ['F', 'X', 'C', 'B', 'R'][key]).join(' / ')
+          const opponentCanBeLedInto = previousAggressor && !actedOnStreet.has(previousAggressor) &&
+            !folded.has(previousAggressor) && !allIn.has(previousAggressor)
+          const priorInitiative = previousAggressor === hand.heroNickname ? 'hero' : opponentCanBeLedInto ? 'opponent' : null
+          const move = classifyLineMove(
+            PROFILE_ACTIONS[action], street, aggressions, calls, callsSinceAggression,
+            lastHero[street] === 1, checks > 0, priorInitiative,
+          )
+          const bluffProxy = street === 3 && action >= 3 && category === 0 && pot > EPSILON && added / pot >= 1 / 3
+          const lineActions: ProfileLineAction[] = [bluffProxy ? `${move}:bluff` : move]
+          if (street === 0 && samples.length === 0 && sawStraddle) {
+            lineActions.unshift(heroStraddled ? 'straddle' : 'straddled-pot')
+          }
           samples.push({
             handId: hand.id,
             street: PROFILE_STREETS[street],
-            action, allowed, facing, strong,
+            action, lineActions, allowed, facing, strong,
             size: action >= 3 ? sizeBucket(added, pot, step.allIn) : null,
             format: hand.format,
             tableSize: hand.playersCount,
@@ -185,8 +246,16 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
       if (step.type === 'fold') folded.add(step.player)
       if (step.allIn) allIn.add(step.player)
       if (action === 1) checks++
-      if (action === 2) calls++
-      if (action >= 3) aggressions++
+      if (action >= 0) actedOnStreet.add(step.player)
+      if (action === 2) {
+        calls++
+        callsSinceAggression++
+      }
+      if (action >= 3) {
+        aggressions++
+        callsSinceAggression = 0
+        lastAggressor = step.player
+      }
 
       if (step.type === 'refund') {
         pot = Math.max(0, pot - amount)

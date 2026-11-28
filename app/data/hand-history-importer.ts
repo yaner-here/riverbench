@@ -481,6 +481,7 @@ function gradeAgainstGto(
   heroFaced4Bet: boolean,
   heroFlopSizeBb: number | null,
   heroPreSizeBb: number | null,
+  hasStraddle: boolean,
 ): {
   gtoScore: number
   evLossBb: number
@@ -490,6 +491,15 @@ function gradeAgainstGto(
   status: HandHistoryRecord['status']
   grading: HandGradingProvenance
 } {
+  if (hasStraddle) {
+    return {
+      gtoScore: 0, evLossBb: 0, evLossPct: 0, freqDiffPct: 0, gtoResult: 'unsolved', status: 'no_gto',
+      grading: {
+        source: 'unsolved', street: null, label: 'Straddle 暂未解算',
+        provenance: '当前导入评分未匹配此 Straddle 结构的解。',
+      },
+    }
+  }
   if (effStackBb < 15 || effStackBb > 200) {
     return {
       gtoScore: 0,
@@ -774,7 +784,7 @@ export function prepareHandHistoryImport(
         curStreet = a.street
         paid = 0
       }
-      if (a.type === 'small-blind' || a.type === 'big-blind' || a.type === 'call' || a.type === 'bet') {
+      if (a.type === 'small-blind' || a.type === 'big-blind' || a.type === 'straddle' || a.type === 'call' || a.type === 'bet') {
         const amt = Number(a.amount ?? 0)
         invested += amt
         paid += amt
@@ -965,6 +975,7 @@ export function prepareHandHistoryImport(
       heroFaced4Bet,
       heroFlopSizeBb,
       heroPreSizeBb,
+      h.actions.some((action: { type: string }) => action.type === 'straddle'),
     )
 
     const allInEvBb = computeAllInEvBb({

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test'
 
 import { buildActionSankey, sharesActionPath } from '../app/actions/analyze/public/decision-profile-sankey.ts'
 import type { DecisionProfile } from '../app/data/public/decision-profile-types.ts'
-import { buildActionLines } from '../app/data/decision-profile-lines.ts'
+import { buildActionLineFilters, buildActionLines } from '../app/data/decision-profile-lines.ts'
 import { extractDecisionSamples } from '../app/data/decision-profile-samples.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
@@ -20,6 +20,80 @@ function profileHistory(index: number): string {
     .replace('Villain: checks\nHero: checks', strong ? 'Villain: checks\nHero: bets $2\nVillain: calls $2' : 'Villain: checks\nHero: checks')
     .replaceAll('$12', strong ? '$16' : '$12')
 }
+
+function detailedProfileHistories(): string[] {
+  const create = (id: number, preflop: string, postflop = '', heroHasButton = false, straddle = '') => [
+    `PokerStars Hand #${900310000 + id}: Hold'em No Limit ($0.50/$1.00 USD) - 2026/01/02 12:00:${String(id).padStart(2, '0')} ET`,
+    "Table 'Action details' 3-max Seat #1 is the button",
+    `Seat 1: ${heroHasButton ? 'Hero' : 'Villain'} ($100 in chips)`,
+    'Seat 2: SB ($100 in chips)',
+    `Seat 3: ${heroHasButton ? 'Villain' : 'Hero'} ($100 in chips)`,
+    'SB: posts small blind $0.50',
+    (heroHasButton ? 'Villain' : 'Hero') + ': posts big blind $1',
+    straddle,
+    '*** HOLE CARDS ***',
+    'Dealt to Hero [5s 3d]',
+    preflop,
+    postflop,
+    '*** SUMMARY ***',
+    'Total pot $10.50 | Rake $0',
+  ].filter(Boolean).join('\n')
+  const preflopCall = 'Villain: raises $2 to $3\nSB: folds\nHero: calls $2'
+  const donkRiver = (amount: number) => [
+    '*** FLOP *** [Kh 9c 2s]', 'Hero: bets $2', 'Villain: calls $2',
+    '*** TURN *** [Kh 9c 2s] [Jd]', 'Hero: checks', 'Villain: checks',
+    '*** RIVER *** [Kh 9c 2s Jd] [7h]', 'Hero: bets $' + amount, 'Villain: folds',
+  ].join('\n')
+  return [
+    create(0, 'Villain: raises $2 to $3\nSB: folds\nHero: raises $6 to $9\nVillain: folds'),
+    create(1, 'Hero: calls $1\nSB: folds\nVillain: checks', '', true),
+    create(2, 'SB: folds\nVillain: calls $1\nHero: checks', '', true, 'Hero: posts a straddle $2'),
+    create(3, preflopCall, donkRiver(6)),
+    create(4, 'Hero: calls $1\nSB: folds\nVillain: raises $2 to $3\nHero: calls $2',
+      '*** FLOP *** [Kh 9c 2s]\nVillain: checks\nHero: bets $2\nVillain: folds', true),
+    create(5, preflopCall, donkRiver(1)),
+    create(6, 'Villain: raises $2 to $3\nSB: calls $2.50\nHero: raises $6 to $9\nVillain: folds\nSB: folds'),
+    create(7, 'Villain: raises $2 to $3\nSB: raises $6 to $9\nHero: raises $14 to $23\nVillain: folds\nSB: folds'),
+    create(8, 'SB: calls $1.50\nHero: calls $1\nVillain: checks', '', false, 'Villain: straddles $2'),
+  ]
+}
+
+test('classifies voluntary bet levels, limp, explicit straddle, donk and the river bluff proxy', () => {
+  const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:' })
+  try {
+    const parsed = importMultiFormatHands(detailedProfileHistories().join('\n\n'), storage.gto)
+    expect(parsed.hands).toHaveLength(9)
+    const hands = parsed.hands.map((hand, index) => ({ ...hand, id: String(index) }))
+    const samples = hands.map(extractDecisionSamples)
+    expect(samples.map((items) => items.flatMap(({ lineActions }) => lineActions))).toEqual([
+      ['3-bet'],
+      ['limp'],
+      ['straddle', 'check'],
+      ['call-open', 'donk', 'check', 'bet:bluff'],
+      ['limp', 'call-open', 'bet-after-check'],
+      ['call-open', 'donk', 'check', 'bet'],
+      ['squeeze'],
+      ['4-bet'],
+      ['straddled-pot', 'overlimp'],
+    ])
+    expect(hands[2].winLossBb).toBe(-2)
+    expect(hands[2].status).toBe('no_gto')
+
+    const oldReplay = JSON.parse(hands[2].replayJson)
+    oldReplay.steps = oldReplay.steps.filter(({ type }: { type: string }) => type !== 'straddle')
+    expect(extractDecisionSamples({ ...hands[2], replayJson: JSON.stringify(oldReplay) })).toEqual(samples[2])
+    const chartFilters = buildActionLineFilters(samples)
+    expect(chartFilters['3-bet']?.hands).toBe(2)
+    expect(chartFilters['4-bet-plus']?.hands).toBe(1)
+    expect(chartFilters.limp?.hands).toBe(3)
+    expect(chartFilters.straddle?.hands).toBe(2)
+    expect(chartFilters.donk?.hands).toBe(2)
+    expect(chartFilters.bluff?.hands).toBe(1)
+    expect(chartFilters.bluff?.branches[0].exampleIds).toEqual(['3'])
+  } finally {
+    storage.close()
+  }
+})
 
 test('keeps repeated actions in order and reconciles the counts at each path branch', () => {
   const hands = [
@@ -179,9 +253,9 @@ test('fits a chronological decision model through actual hand imports and finds 
     expect(report.decisions).toBe(192)
     expect(report.actionLines).toMatchObject({ hands: 48, ended: 0, otherHands: 0 })
     const [opening] = report.actionLines.branches
-    expect(opening).toMatchObject({ street: 'preflop', actions: ['raise'], hands: 48, exampleIds: hands.slice(45, 48).reverse().map((hand: { id: string }) => hand.id) })
+    expect(opening).toMatchObject({ street: 'preflop', actions: ['open-raise'], hands: 48, exampleIds: hands.slice(45, 48).reverse().map((hand: { id: string }) => hand.id) })
     expect(opening.next.branches.map(({ street, actions, hands }) => ({ street, actions, hands }))).toEqual([
-      { street: 'flop', actions: ['bet'], hands: 24 },
+      { street: 'flop', actions: ['c-bet'], hands: 24 },
       { street: 'flop', actions: ['check'], hands: 24 },
     ])
     const fit = report.fit!

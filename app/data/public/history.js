@@ -28,6 +28,7 @@ const actionsWithAmount = {
 const actionType = {calls:'call', bets:'bet', checks:'check', folds:'fold', raises:'raise',
   'posts small blind':'small-blind', 'posts big blind':'big-blind', 'posts the ante':'ante',
   'posts small & big blinds':'dead-blind', shows:'show', mucks:'muck', "doesn't show hand":'muck'};
+const straddlePost = new RegExp('^(.+): (?:posts (?:(?:a|the) )?straddle|straddles) ' + AMOUNT + '$', 'i');
 const takeAction = /^(.*): (posts small & big blinds|posts small blind|posts big blind|posts the ante|doesn't show hand|calls|bets|raises|checks|folds|shows|mucks)(?: (.*))?$/;
 const collect = new RegExp('^(.+) collected ' + AMOUNT + ' from (?:main |side )?pot(?:-\\d+)?$');
 const refund = new RegExp('^Uncalled bet \\(' + AMOUNT + '\\) returned to (.+)$');
@@ -56,6 +57,12 @@ function setBoard(hand, next, wanted, lineNo) {
 }
 function event(street, player, type, amount = null, to = null, allIn = false) {
   return {street, player, type, amount, to, allIn};
+}
+export function parseStraddlePost(line) {
+  const match = line.match(straddlePost);
+  if (!match) return null;
+  const chips = amount(match[2]);
+  return chips > 0 ? event('preflop', match[1], 'straddle', chips) : null;
 }
 // Only use the explicit timestamp after the last rules separator. PokerStars
 // can append a bracketed second timezone; the primary recorded value wins.
@@ -197,6 +204,11 @@ export function parseHistory(text, onAdmit, identifyHand) {
     if (returned) {
       if (Number.isFinite(amount(returned[1]))) hand.actions.push(event(street, returned[2], 'refund', amount(returned[1])));
       else warn(hand, ln, '退回金额无法识别。');
+      continue;
+    }
+    const straddle = street === 'preflop' ? parseStraddlePost(line) : null;
+    if (straddle) {
+      hand.actions.push(straddle);
       continue;
     }
     const act = line.match(takeAction);
