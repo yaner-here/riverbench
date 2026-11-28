@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { readPreflopSizes, type PreflopSizeOverride } from './preflop-sizes.ts'
 
 export type JsonObject = Record<string, unknown>
 export type Resource = { path: string; sha256: string; reference?: string }
@@ -350,6 +351,7 @@ export function inspectModel(model: string, job: Job, profile: Profile) {
     }
   }
   let lockCount = 0
+  let preflopSizes: PreflopSizeOverride<string>[] = []
   if (version === 2) {
     for (let st = 0; st < 4; st++) {
       expect('street_tree')
@@ -374,9 +376,14 @@ export function inspectModel(model: string, job: Job, profile: Profile) {
     expect('locks')
     lockCount = parseDecimal(shift(), 'model lock count')
     if (lockCount > 0) throw new Error('Certified batch models must not contain behavioral nodelocks')
+    preflopSizes = readPreflopSizes({ peek: () => lines[at], word: () => text(shift(), 'model sizing token'), expect },
+      seatCount, boardCount === 0)
+  }
+  if (lines.slice(at).some((token) => token === 'preflop_sizes' || token === 'preflop_size')) {
+    throw new Error('Unexpected preflop sizing field')
   }
   const publicHistory = decoded.cards.map((code) => `/${4 * ranks.indexOf(code[0]!) + suits.indexOf(code[1]!)}`).join('')
-  return { version, chipsPerBb, utility, iterations, threads, algorithm, boardCount, lockCount, publicHistory }
+  return { version, chipsPerBb, utility, iterations, threads, algorithm, boardCount, lockCount, publicHistory, preflopSizes }
 }
 
 export function validateOutput(input: unknown, job: Job, profile: Profile, model: ReturnType<typeof inspectModel>,

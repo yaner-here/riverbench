@@ -150,6 +150,7 @@ export interface GtoComboDetail {
   combo: string
   hand: string
   weight: number
+  weightSource?: 'reported' | 'allocated' | 'inferred' | 'unavailable'
   ev: number
   eq: number
   eqr: number
@@ -210,6 +211,9 @@ export interface GtoSpotPayload {
   exactPrecomputed: boolean
   solverSource?: 'native_cfr' | 'baseline_fallback' | 'sampled_mccfr'
   sampleEvidence?: GtoSampleEvidence
+  reachSource?: 'reported' | 'inferred'
+  /** Effective combo count from relative range reach. */
+  effectiveRangeCombos?: number
   actions: GtoSpotAction[]
   heroRangeCount: number
   villainRangeCount: number

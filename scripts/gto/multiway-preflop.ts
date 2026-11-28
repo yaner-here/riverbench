@@ -7,20 +7,35 @@ import { openGtoLibrarySqlite, type GtoDb } from '../../app/data/storage/drizzle
 import { gtoNodes } from '../../app/data/storage/drizzle/gto-schema.ts'
 import { atomicJSON, hashFile } from './batch.ts'
 import { assessPilotRuns, createPilotPayload, pilot, pilotActions, pilotSpotKey, readPilotRun } from './multiway-preflop-strategy.ts'
-import { emitProfileGtoModel, emitProfileReplayTrace, type EmitModelOptions, type StreetTreeSpec } from './profile-specs.ts'
+import { rebasePreflopSizes } from './preflop-sizes.ts'
+import { emitProfileGtoModel, emitProfileReplayTrace, getProfileSpec, type EmitModelOptions, type StreetTreeSpec } from './profile-specs.ts'
 
 const spot = { spotKey: pilotSpotKey, profile: pilot.gametype, depth: Number(pilot.depth), actorPos: pilot.actorPos }
 const checkStreet: StreetTreeSpec = { maxRaises: 0, bets: [], raises: [] }
-const preflop: StreetTreeSpec = { maxRaises: 2, raises: [{ kind: 'bb', bb: 2.5 }, { kind: 'bb', bb: 14 }, { kind: 'allin' }] }
+const preflop: StreetTreeSpec = { maxRaises: 3, raises: [{ kind: 'bb', bb: 2.5 }, { kind: 'bb', bb: 14 }, { kind: 'allin' }] }
 const halfPotFlop: StreetTreeSpec = { maxRaises: 1, bets: [{ kind: 'pot', fraction: 0.5 }], raises: [] }
-const reference = 'RiverBench NL50 four-way BB pilot, R2.5-F-F-C-C'
+const reference = 'RiverBench NL50 four-way BB research pilot, R2.5-F-F-C-C'
+const rake = getProfileSpec(spot.profile).rake
 
 type Positions = typeof pilot.seatPositions[number]
+const bbReplayActions = [
+  { seatPos: 'UTG', action: 'raise:250' }, { seatPos: 'HJ', action: 'fold' }, { seatPos: 'CO', action: 'fold' },
+  { seatPos: 'BTN', action: 'call' }, { seatPos: 'SB', action: 'call' },
+] as const
+const utgReplayActions = [...bbReplayActions, { seatPos: 'BB', action: 'raise:1400' }] as const
+const actionHistory = (actions: ReadonlyArray<{ seatPos: Positions; action: string }>) =>
+  actions.map(({ seatPos, action }) => `/${pilot.seatPositions.indexOf(seatPos)}=${action}`).join('')
+const bbHistory = actionHistory(bbReplayActions)
+const utgHistory = actionHistory(utgReplayActions)
+const preflopSizes: NonNullable<EmitModelOptions['preflopSizes']> = [
+  { publicHistory: utgHistory, sizes: [{ kind: 'bb', bb: 29.5 }, { kind: 'allin' }] },
+]
+
 type RangeSource = { reference: string; ranges: Record<Positions, string> }
 type ReplaySeat = { position: Positions; stack: number; committed: number; street_committed: number; dead_committed: number;
   folded: boolean; last_acted_bet: number | null }
 type Replay = { actor_seat: number; actor_pos: string; current_bet: number; last_full_raise: number; initial_street_raises: number;
-  pot: number; actions: string[]; seats: ReplaySeat[] }
+  pot: number; action_history: string; actions: string[]; seats: ReplaySeat[] }
 
 function templateRanges(): RangeSource {
   const replay = analyzePreflopActions(pilot.preflopActions, 6, spot.depth, pilot.gametype)
@@ -115,33 +130,52 @@ async function main() {
   await mkdir(output)
   const options: EmitModelOptions = {
     profileId: spot.profile, depthBb: spot.depth, chipsPerBb: pilot.chipsPerBb, iterations,
-    threads, maxWork, algorithm: 'cfr_plus',
+    threads, maxWork, algorithm: 'cfr_plus', rakeOverride: rake, preflopSizes,
     streetOverrides: { 0: preflop, 1: values.checkdown ? checkStreet : halfPotFlop, 2: checkStreet, 3: checkStreet },
   }
-  const continuation = values.checkdown ? 'preflop-14bb-or-jam/checkdown' : `preflop-14bb-or-jam/half-pot-flop/check-turn-river/${buckets}-postflop-buckets`
+  const preflopContinuation = 'preflop-bb-14bb-or-jam/utg-29.5bb-or-jam-after-14bb'
+  const continuation = values.checkdown ? `${preflopContinuation}/checkdown` :
+    `${preflopContinuation}/half-pot-flop/check-turn-river/${buckets}-postflop-buckets`
   const startPath = join(output, 'start.gto')
   const tracePath = join(output, 'root.trace')
+  const utgTracePath = join(output, 'utg-after-bb-14.trace')
   const catalogPath = join(output, 'catalog.json')
   const rangePath = join(output, 'ranges.json')
+  const traceFor = (actions: typeof bbReplayActions | typeof utgReplayActions, expectedActorPos: Positions) =>
+    emitProfileReplayTrace({ profileId: spot.profile, chipsPerBb: pilot.chipsPerBb, actions,
+      target: { kind: 'preflop', expectedActorPos } })
   await Promise.all([
     Bun.write(startPath, emitProfileGtoModel(options)),
-    Bun.write(tracePath, emitProfileReplayTrace({ profileId: spot.profile, chipsPerBb: pilot.chipsPerBb, actions: [
-      { seatPos: 'UTG', action: 'raise:250' }, { seatPos: 'HJ', action: 'fold' }, { seatPos: 'CO', action: 'fold' },
-      { seatPos: 'BTN', action: 'call' }, { seatPos: 'SB', action: 'call' },
-    ], target: { kind: 'preflop', expectedActorPos: pilot.actorPos } })),
+    Bun.write(tracePath, traceFor(bbReplayActions, pilot.actorPos)),
+    Bun.write(utgTracePath, traceFor(utgReplayActions, 'UTG')),
     atomicJSON(catalogPath, { schema: 'river-gto-catalog/v1', spots: [{ ...spot, livePositions: pilot.livePositions,
       seatPositions: pilot.seatPositions, startingStacksBb: pilot.seatPositions.map(() => spot.depth), publicPotBb: pilot.potBb }] }),
-    atomicJSON(rangePath, { ...rangeSource, continuation }),
+    atomicJSON(rangePath, { ...rangeSource, continuation, rake }),
   ])
-  const replayResult = await command([solver, 'replay', startPath, tracePath], timeout)
-  if (replayResult.exitCode !== 0) throw new Error(`Native replay failed: ${replayResult.stderr.trim()}`)
-  const replay = JSON.parse(replayResult.stdout) as Replay
+  const runReplay = async (path: string, position: Positions) => {
+    const result = await command([solver, 'replay', startPath, path], timeout)
+    if (result.exitCode !== 0) throw new Error(`Native ${position} replay failed: ${result.stderr.trim()}`)
+    return { report: JSON.parse(result.stdout) as Replay, raw: result.stdout }
+  }
+  const [bbReplay, utgReplay] = await Promise.all([runReplay(tracePath, pilot.actorPos), runReplay(utgTracePath, 'UTG')])
+  const replay = bbReplay.report
   const bb = replay.seats[replay.actor_seat]
   if (replay.actor_seat !== pilot.actorSeat || replay.actor_pos !== pilot.actorPos || replay.pot !== pilot.potBb * pilot.chipsPerBb ||
+    replay.initial_street_raises !== 1 || replay.action_history !== bbHistory ||
     !bb || bb.stack !== pilot.stackBb * pilot.chipsPerBb || replay.current_bet - bb.street_committed !== pilot.callBb * pilot.chipsPerBb ||
     replay.seats.filter((seat) => !seat.folded).map((seat) => seat.position).join(',') !== pilot.livePositions.join(',') ||
     replay.actions.join(',') !== pilotActions.map((action) => action.native).join(',')) throw new Error('Native replay does not match the target BB decision')
-  await Bun.write(join(output, 'replay.json'), replayResult.stdout)
+  const utg = utgReplay.report
+  if (utg.actor_seat !== pilot.seatPositions.indexOf('UTG') || utg.actor_pos !== 'UTG' || utg.action_history !== utgHistory ||
+    utg.pot !== 2150 || utg.current_bet !== 1400 || utg.last_full_raise !== 1150 || utg.initial_street_raises !== 2 ||
+    utg.actions.join(',') !== 'fold,call,raise:2950,raise:10000') {
+    throw new Error('Native replay does not match the target UTG decision after the 14 bb squeeze')
+  }
+  await Promise.all([
+    Bun.write(join(output, 'replay.json'), bbReplay.raw),
+    Bun.write(join(output, 'utg-after-bb-14.replay.json'), utgReplay.raw),
+  ])
+  const bbPreflopSizes = rebasePreflopSizes(preflopSizes, replay.action_history)
 
   const resource = async (path: string) => ({ path, sha256: await hashFile(path), reference })
   const [catalog, startModel, trace, rangeAttachment] = await Promise.all([catalogPath, startPath, tracePath, rangePath].map(resource))
@@ -153,7 +187,7 @@ async function main() {
     const directory = join(output, `seed-${seed}`)
     await mkdir(directory)
     const modelPath = join(directory, 'bb.gto')
-    await Bun.write(modelPath, emitProfileGtoModel({ ...options, iterations: trainingIterations,
+    await Bun.write(modelPath, emitProfileGtoModel({ ...options, iterations: trainingIterations, preflopSizes: bbPreflopSizes,
       firstToAct: replay.actor_seat, currentBet: replay.current_bet, lastFullRaise: replay.last_full_raise,
       initialStreetRaises: replay.initial_street_raises, seats: replay.seats.map((seat) => ({
         stack: seat.stack, committed: seat.committed, streetCommitted: seat.street_committed, deadCommitted: seat.dead_committed,
@@ -209,7 +243,7 @@ async function main() {
   if (values.checkdown) reasons.push('The checkdown control cannot be staged.')
   const passed = reasons.length === 0
   const report = { schema: 'river-gto-multiway-pilot/v1', spotKey: pilotSpotKey, continuation, rangeSource: rangeSource.reference,
-    solverSha256, results, quality: { ...quality, passed, reasons } }
+    solverSha256, rake, results, quality: { ...quality, passed, reasons } }
   await atomicJSON(join(output, 'report.json'), report)
   console.log(JSON.stringify({ output, ...report.quality }))
   if (values.stage && !passed) process.exitCode = 1

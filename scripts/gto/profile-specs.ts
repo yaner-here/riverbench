@@ -1,3 +1,5 @@
+import { maxPreflopSizeChips, maxPreflopSizeOverrides, maxPreflopSizes, validatePreflopSizeHistory, type PreflopSizeOverride } from './preflop-sizes.ts'
+
 export type VariantKind = 'nlhe' | 'plo4' | 'plo5'
 export type FormatKind = 'cash' | 'tournament' | 'spin' | 'heads_up_sng'
 export type TableRuleKind = 'regular' | 'ante' | 'straddle_ante' | 'pko'
@@ -1028,6 +1030,7 @@ export interface EmitModelOptions {
   continuationMode?: ContinuationModeKind
   streetOverrides?: Partial<Record<0 | 1 | 2 | 3, StreetTreeSpec>>
   locks?: readonly ModelLockSpec[]
+  preflopSizes?: readonly PreflopSizeOverride<SizeSpec>[]
   formatVersion?: 1 | 2
 }
 
@@ -1043,6 +1046,31 @@ function serializeSizeList(list: readonly SizeSpec[] | null | undefined, chipsPe
   return tokens.join(' ')
 }
 
+function serializePreflopSizes(rules: readonly PreflopSizeOverride<SizeSpec>[], chipsPerBb: number, seatCount: number) {
+  if (rules.length > maxPreflopSizeOverrides) throw new Error('Invalid preflop sizing override count')
+  const histories = new Set<string>()
+  const rows = rules.map(({ publicHistory, sizes }) => {
+    validatePreflopSizeHistory(publicHistory, seatCount)
+    if (histories.has(publicHistory)) throw new Error('Duplicate preflop sizing public history')
+    histories.add(publicHistory)
+    if (sizes.length > maxPreflopSizes) throw new Error('Invalid preflop override size count')
+    const tokens = sizes.map((size) => {
+      const resolved = resolveSizeChips(size, chipsPerBb)
+      if (resolved.kind === 'allin') return 'allin'
+      if (resolved.kind === 'to') {
+        if (!Number.isSafeInteger(resolved.to) || resolved.to <= 0 || resolved.to > maxPreflopSizeChips) {
+          throw new Error('Invalid preflop override raise-to amount')
+        }
+        return `to ${resolved.to}`
+      }
+      if (!Number.isFinite(resolved.fraction) || resolved.fraction <= 0) throw new Error('Invalid preflop override pot fraction')
+      return `pot ${resolved.fraction}`
+    })
+    return ['preflop_size', publicHistory || '-', sizes.length, ...tokens].join(' ')
+  })
+  return [`preflop_sizes ${rules.length}`, ...rows]
+}
+
 export function emitProfileGtoModel(opts: EmitModelOptions): string {
   const spec = getProfileSpec(opts.profileId)
   const depthBb = opts.depthBb ?? spec.defaultDepthBb
@@ -1051,6 +1079,10 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
   const board = opts.board ?? []
   const deck = opts.deck ?? []
   const version = opts.formatVersion ?? 2
+  const preflopSizes = opts.preflopSizes ?? []
+  if (preflopSizes.length > 0 && (version !== 2 || board.length !== 0)) {
+    throw new Error('Preflop sizing overrides require a v2 preflop model')
+  }
   const utility = opts.utility ?? spec.defaultUtility
   const tournament =
     utility === 'chip_ev' ? null : (opts.tournamentOverride !== undefined ? opts.tournamentOverride : spec.tournament)
@@ -1164,6 +1196,7 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
       const hist = lk.publicHistory && lk.publicHistory.trim() ? lk.publicHistory.trim() : '-'
       lines.push(`lock ${lk.player} ${hand} ${hist} ${lk.probabilities.length} ${lk.probabilities.join(' ')}`)
     }
+    if (preflopSizes.length > 0) lines.push(...serializePreflopSizes(preflopSizes, chipsPerBb, seats.length))
   }
 
   if (tournament) {

@@ -1,5 +1,6 @@
 import { integer, list, object, parseSpotKey, real, text, type Job, type Profile, type Spot } from './batch-validation.ts'
 import { legalLegacyLabel, legalPostflopLegacyLabel } from './legacy-actions.ts'
+import { readPreflopSizes, rebasePreflopSizes } from './preflop-sizes.ts'
 
 const ranks = '23456789TJQKA'
 const suits = 'cdhs'
@@ -11,6 +12,7 @@ class Tokens {
   private at = 0
 
   constructor(input: string) { this.fields = input.trim().split(/\s+/) }
+  peek() { return this.fields[this.at] }
   word() { return text(this.fields[this.at++], 'native input token') }
   expect(name: string) { if (this.word() !== name) throw new Error(`Expected native input field ${name}`) }
   integer(label: string, minimum = 0) {
@@ -133,6 +135,7 @@ function publicModel(input: string, profile: Profile) {
     const lockCount = state.count('model lock count', 4096)
     if (lockCount > 0) throw new Error('Replay certification models must not declare behavioral locks')
   }
+  const preflopSizes = version === 2 ? readPreflopSizes(state, count, board.length === 0) : []
   let tournament = null
   if (utility === 'chip_ev_pko') {
     state.expect('bounties')
@@ -156,7 +159,7 @@ function publicModel(input: string, profile: Profile) {
   }
   state.end()
   return { id, depth, variant, bb, utility, first, postflopFirst, oddChipFirst, minimumBet, currentBet,
-    lastFullRaise, deadPot, limp, cold, initialStreetRaises, straddle, rake, board, deck, seats, raises, tournament }
+    lastFullRaise, deadPot, limp, cold, initialStreetRaises, straddle, rake, board, deck, seats, raises, preflopSizes, tournament }
 }
 
 type TraceV2Step =
@@ -273,6 +276,13 @@ export function isRiverSpot(spot: Pick<Spot, 'spotKey'>) {
 
 const equivalent = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right)
 const cardCode = (card: string) => 4 * ranks.indexOf(card[0]!) + suits.indexOf(card[1]!)
+
+function checkPreflopSizes(start: ReturnType<typeof publicModel>, final: ReturnType<typeof publicModel>, actionHistory: string) {
+  const expected = final.board.length === 0 ? rebasePreflopSizes(start.preflopSizes, actionHistory) : []
+  if (!equivalent(expected, final.preflopSizes)) {
+    throw new Error('Final replay model disagrees with the rebased preflop sizing overrides')
+  }
+}
 
 export function checkReplay(startText: string, traceText: string, finalText: string, input: unknown,
   job: Job, spot: Spot, profile: Profile) {
@@ -411,6 +421,7 @@ export function checkReplay(startText: string, traceText: string, finalText: str
         throw new Error('v2 trace street actions do not exhaust exact spotKey action tokens')
       }
     }
+    checkPreflopSizes(start, final, actionHistory)
     if (result.schema !== 'river-gto-replay/v2' || result.profile !== job.profile || result.variant !== profile.variant ||
       result.depth_bb !== job.depth || result.chips_per_bb !== final.bb || result.street !== targetStreet ||
       result.initial_street_raises !== usedRaises || final.initialStreetRaises !== usedRaises ||
@@ -481,6 +492,13 @@ export function checkReplay(startText: string, traceText: string, finalText: str
   const codes = trace.board.map((card) => 4 * ranks.indexOf(card[0]!) + suits.indexOf(card[1]!)).sort((a, b) => a - b)
   const actionHistory = trace.actions.map(({ player, action }) => `/${player}=${action}`).join('') +
     (preflop ? '' : `/board,${codes.join(',')}`)
+  checkPreflopSizes(start, final, actionHistory)
+  if (preflop && start.preflopSizes.length > 0) {
+    const usedRaises = trace.actions.filter(({ action }) => action.startsWith('raise:')).length
+    if (final.initialStreetRaises !== usedRaises || result.initial_street_raises !== usedRaises) {
+      throw new Error('Final replay model disagrees with the preflop raise count')
+    }
+  }
   if (result.schema !== 'river-gto-replay/v1' || result.profile !== job.profile || result.variant !== profile.variant ||
     result.depth_bb !== job.depth || result.chips_per_bb !== final.bb || result.actor_seat !== job.actorSeat ||
     result.actor_pos !== job.actorPos || final.first !== job.actorSeat || result.postflop_first !== final.postflopFirst ||

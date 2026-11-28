@@ -4,6 +4,7 @@
 #include "compact_river_model.hpp"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <condition_variable>
 #include <deque>
@@ -91,6 +92,26 @@ void validate_raise_list(const std::vector<RaiseSize>& list) {
         default: throw std::invalid_argument("invalid raise size kind");
         }
     }
+}
+
+bool valid_preflop_history(std::string_view history, std::size_t seats) {
+    if (history.size() >= 512) return false;
+    while (!history.empty()) {
+        if (history.size() < 4 || history[0] != '/' || history[1] < '0' ||
+            history[1] >= '0' + static_cast<int>(seats) || history[2] != '=') return false;
+        history.remove_prefix(3);
+        const auto end = history.find('/');
+        const auto action = history.substr(0, end);
+        if (action != "fold" && action != "call" && action != "check") {
+            if (action.size() < 7 || action.substr(0, 6) != "raise:" || action[6] < '1' || action[6] > '9') return false;
+            Chips amount = 0;
+            const auto limit = action.data() + action.size();
+            const auto parsed = std::from_chars(action.data() + 6, limit, amount);
+            if (parsed.ec != std::errc{} || parsed.ptr != limit || amount > maximum_table_chips) return false;
+        }
+        history.remove_prefix(action.size());
+    }
+    return true;
 }
 
 struct BettingSeat {
@@ -649,6 +670,13 @@ private:
             if (st.oop_raises) validate_raise_list(*st.oop_raises);
             if (st.ip_raises) validate_raise_list(*st.ip_raises);
         }
+        if (!config_.preflop_sizes.empty() && initial_.street != 0) {
+            throw std::invalid_argument("preflop size overrides require a preflop model");
+        }
+        for (const auto& [history, sizes] : config_.preflop_sizes) {
+            if (!valid_preflop_history(history, count)) throw std::invalid_argument("invalid preflop size history");
+            validate_raise_list(sizes);
+        }
         board_mask_ = mask_for(config_.board);
         deck_ = config_.runout_deck;
         if (deck_.empty()) {
@@ -823,6 +851,10 @@ private:
     }
 
     const std::vector<RaiseSize>& select_size_candidates(const State& state, std::size_t player) const {
+        if (state.street == 0 && !config_.preflop_sizes.empty()) {
+            const auto override = config_.preflop_sizes.find(state.history);
+            if (override != config_.preflop_sizes.end()) return override->second;
+        }
         const auto& st = config_.street_sizing[state.street];
         const bool ip = is_in_position(state, player);
         if (state.price == 0) {

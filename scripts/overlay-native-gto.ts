@@ -129,6 +129,10 @@ export function normalizeSolvedScenarioSpots(spots: GtoSpotPayload[]): GtoSpotPa
 
   for (let i = 0; i < spots.length; i++) {
     const raw = spots[i]!
+    // The converter already calculated the range weights and effective combo counts.
+    if (raw.reachSource) {
+      normalizedByIndex[i] = { ...structuredClone(raw), exactPrecomputed: true, solverSource: 'native_cfr' }
+    }
     if (raw.street === 'preflop') {
       const gKey = `${raw.gametype}|${raw.depth}`
       let list = preflopIndicesByGroup.get(gKey)
@@ -145,6 +149,11 @@ export function normalizeSolvedScenarioSpots(spots: GtoSpotPayload[]): GtoSpotPa
     const processedInGroup: GtoSpotPayload[] = []
 
     for (const idx of indices) {
+      const normalized = normalizedByIndex[idx]
+      if (normalized) {
+        processedInGroup.push(normalized)
+        continue
+      }
       const spot: GtoSpotPayload = structuredClone(spots[idx]!)
       spot.exactPrecomputed = true
       spot.solverSource = 'native_cfr'

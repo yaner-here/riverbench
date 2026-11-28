@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -109,6 +110,9 @@ struct Config {
     TerminalUtility utility;                       // Empty uses chip EV after any configured rake.
     bool rank_only_utility = false;                // True when utility depends only on stacks/pots/ranks (e.g. ICM/PKO).
     std::size_t max_range_combinations = 100'000;
+    // Replace aggressive size candidates at the exact preflop public history relative to this snapshot.
+    // The empty key is the root. An empty candidate list permits only the legal passive actions.
+    std::map<std::string, std::vector<RaiseSize>, std::less<>> preflop_sizes;
 };
 
 Card parse_card(std::string_view text);

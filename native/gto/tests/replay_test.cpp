@@ -135,6 +135,46 @@ void preflop_preserved_prefixes_report_exact_next_decisions() {
                                    "the NoLimp configuration forbids the first actor completing");
 }
 
+void preflop_sizes_distinguish_both_four_way_decisions() {
+    const ForcedBets forced{3, 4, 5, 50, 100};
+    auto config = posted_blinds(6, forced);
+    for (auto& seat : config.seats) seat.stack = 10'000 - seat.committed;
+    config.raises[0] = {{RaiseKind::to, 250}, {RaiseKind::to, 1400}, {RaiseKind::all_in}};
+    config.street_sizing[0].max_raises = 3;
+    const std::string bb_history = "/0=raise:250/1=fold/2=fold/3=call/4=call";
+    const auto utg_history = bb_history + "/5=raise:1400";
+    config.preflop_sizes[utg_history] = {{RaiseKind::to, 2950}, {RaiseKind::all_in}};
+
+    std::vector<PublicAction> trace = {{0, "raise:250"}, {1, "fold"}, {2, "fold"}, {3, "call"}, {4, "call"}};
+    const auto bb = poker::replay_to_preflop_decision(config, forced, trace, 5);
+    check(bb.pot == 850 && bb.action_history == bb_history, "BB must see the exact four-way pot and prefix");
+    check(bb.available_actions == std::vector<std::string>{"fold", "call", "raise:1400", "raise:10000"},
+          "UTG's 29.5 BB size must not leak into BB's preceding decision");
+
+    trace.push_back({5, "raise:1400"});
+    const auto utg = poker::replay_to_preflop_decision(config, forced, trace, 0);
+    check(utg.pot == 2150 && utg.action_history == utg_history, "BB squeeze yields the exact UTG pot and prefix");
+    check(utg.available_actions == std::vector<std::string>{"fold", "call", "raise:2950", "raise:10000"},
+          "UTG has both 29.5 BB and all-in after the squeeze");
+
+    config.street_sizing[0].max_raises = 2;
+    const auto capped = poker::replay_to_preflop_decision(config, forced, trace, 0);
+    check(capped.available_actions == std::vector<std::string>{"fold", "call"},
+          "a size override cannot bypass the raise cap");
+    config.street_sizing[0].max_raises = 3;
+    config.preflop_sizes[utg_history] = {{RaiseKind::to, 2549}, {RaiseKind::to, 2950}};
+    const auto filtered = poker::replay_to_preflop_decision(config, forced, trace, 0);
+    check(filtered.available_actions == std::vector<std::string>{"fold", "call", "raise:2950"},
+          "an override replaces fallbacks and is still subject to the minimum raise");
+    config.preflop_sizes[utg_history].clear();
+    const auto passive = poker::replay_to_preflop_decision(config, forced, trace, 0);
+    check(passive.available_actions == std::vector<std::string>{"fold", "call"},
+          "an empty override explicitly removes aggressive actions");
+    config.preflop_sizes["/6=fold"] = {};
+    rejects<std::invalid_argument>([&] { poker::replay_to_preflop_decision(config, forced, trace, 0); },
+                                   "unknown seat in a preflop history must be rejected");
+}
+
 void preflop_replay_rejects_impossible_decision_endpoints() {
     const ForcedBets forced{0, 0, 1, 1, 2};
     auto config = posted_blinds(2, forced);
@@ -233,6 +273,7 @@ int main() {
                       {"heads-up blind and terminal fold geometry", heads_up_button_posts_the_small_blind},
                       {"literal legacy five-bet path and explicit valid alternative", literal_legacy_five_bet_line_cannot_replay_as_heads_up},
                       {"preflop retained prefixes are exact live decisions", preflop_preserved_prefixes_report_exact_next_decisions},
+                      {"preflop size overrides are local to one public history", preflop_sizes_distinguish_both_four_way_decisions},
                       {"impossible preflop decisions fail closed", preflop_replay_rejects_impossible_decision_endpoints},
                       {"invalid public snapshots and paths", invalid_snapshots_and_actions_fail_closed},
                       {"multi-street flop, turn, and river public replay", multi_street_replay_tracks_flop_turn_river_actions_and_street_raise_counts}});

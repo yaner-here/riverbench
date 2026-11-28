@@ -20,6 +20,8 @@ bun run db:build-gto
 
 Both runners write manifests and JSONL spot payloads. The database build generates the baseline library and imports native results through the SHA-256-checked overlay described in [GTO database](../../docs/GTO-DATABASE.md).
 
+Strategy frequencies use on-policy reach when the solver reports it. Expansion distributes each canonical or bucket row's reach across its represented combos without changing the row's total. The payload records `reachSource` for reported or inferred reach and `effectiveRangeCombos` for the relative combo mass. The overlay preserves these fields and the fractional action combo counts.
+
 ## Inputs
 
 A batch manifest references an exact catalog and one job per expected spot. SHA-256 digests are 64 lowercase hexadecimal digits. Paths in the manifest are relative to its directory or absolute. `solverSha256` optionally pins an expected binary digest. The runner records and executes the exact binary it stages in either case.
@@ -120,7 +122,7 @@ Run the native NL50 pilot for the 100 bb BB decision after UTG raises to 2.5 bb,
 bun scripts/gto/multiway-preflop.ts --solver /work/river-gto --output /work/bb-pilot --iterations 12000 --evaluations 65000 --threads 4 --max-work 3000000000
 ```
 
-The launcher replays the exact named action sequence and uses the NL50 profile rake of 5% capped at 2.5 bb, with no flop no drop. The four live seats make separate decisions. Folded seats still receive private cards for removal effects. The pilot allows 14 bb or all-in at the root, permits one half-pot bet on the flop, and checks through later streets. It preserves all 169 NLHE starting hand classes and buckets later streets. The last seed uses twice the base training budget. `--checkdown` produces a control with every postflop street checked through.
+The launcher replays both the exact BB decision and the UTG response to a 14 bb squeeze. It uses the NL50 profile rake of 5% capped at 2.5 bb, with no flop no drop. The four live seats make separate decisions. Folded seats still receive private cards for removal effects. The BB can raise to 14 bb or shove. A public-history override gives UTG a 29.5 bb raise or shove after the squeeze. The continuation allows one half-pot flop bet and checks through the turn and river. It preserves all 169 NLHE starting hand classes and buckets later streets. The last seed uses twice the base training budget. `--checkdown` produces a control with every postflop street checked through.
 
 `report.json` records the model digest and independent audit per seed, root class coverage, per-seat sampled deviation gains, aggregate frequencies, and T9s measurements. Each seed has its own batch archive. Its receipt validates the native public replay and archives the raw output for research. The release check across seeds requires full root metrics, at least 100 evaluation deals for each class, sampled NashConv at most 50 bb/100, overall frequencies within 2 percentage points, and T9s call and raise EVs and action frequencies within 0.10 bb and 10 percentage points, respectively. The native sampled deviation metric depends on the evaluation deal count and continuation abstraction.
 

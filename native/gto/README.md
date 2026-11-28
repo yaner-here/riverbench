@@ -57,6 +57,8 @@ oop_raises <0|1 count [sizes...]>
 ip_raises <0|1 count [sizes...]>
 locks <lock_count>
 lock <seat> <hand_or_*> <public_history_or_-> <action_count> <probabilities...>
+[preflop_sizes <override_count>]
+[preflop_size <public_history_or_-> <size_count> [sizes...]]
 ```
 
 Repeat `seat` and its `hand` rows for each seat. Boolean fields use `0` or `1`. Each hand supplies two, four, or five private cards depending on the variant. Use rank characters `23456789TJQKA` and suits `cdhs`, for example `As`. Board size 0, 3, 4, or 5 sets the start street. A zero deck count uses the full deck. The private ranges are independent before conditioning on distinct cards and the known board. The runout is sampled without replacement from permitted cards after blockers, with each unordered flop triple enumerated once.
@@ -64,6 +66,8 @@ Repeat `seat` and its `hand` rows for each seat. Boolean fields use `0` or `1`. 
 Live commitments count toward side-pot eligibility. Dead contributions such as antes are separate and go into the main pot. Chips behind exclude commitments. `current_bet` and `last_full_raise` describe the initial street. `last_acted_price` describes the price after that seat's last action, or `-1` for a seat that has yet to act. Leave this field at `-1` for a forced blind or straddle that still has its option. Subsequent streets start at `postflop_first` and skip seats unable to act. `odd_chip_first` determines the clockwise order for tied split pots. Initial ranges are also required for folded seats when their hole cards are dead.
 
 Supply raise candidates as `to <street_total>`, `pot <fraction>`, or `allin`. The pot fraction applies to the pot after the call. Pot fractions must be positive. The generator drops candidates outside the current legal range and deduplicates equal amounts. Legal passive moves check or call, with fold available when facing a bet. The No Limp profile disallows unraised preflop calls. The Simple cash profile disallows cold calls before the seat acts when facing a raise and the seat has less than a full blind invested on that street. A lone player with chips can respond to all-ins. These are explicit abstraction rules for this engine.
+
+A preflop v2 model can optionally replace the aggressive sizes at exact public decision histories with `preflop_sizes` after `locks`. A history uses native zero-based action labels such as `/0=raise:250/1=fold`. Use `-` for the model's root, including a snapshot taken after earlier actions. An empty list removes aggressive actions from that decision. Check, call, fold, minimum raise, stack and pot-limit restrictions, and the configured street raise cap still follow the regular rules. Replay and solve use the same size selection.
 
 For a cash catalog profile, supply rake explicitly, including `rake 1 0 0 0` for zero rake. With rake enabled, the solver computes `min(cap, floor(contested_pots × fraction))` once and draws it from the main pot first. `no_flop_no_drop` exempts hands that end before the flop. Uncalled chips are returned before the rake calculation. Pot-fraction targets and rake are rounded down to whole chips, allowing one floating-point ULP at an integer boundary for decimal inputs.
 

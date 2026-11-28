@@ -1,3 +1,5 @@
+import type { GtoSpotPayload } from '../../app/data/storage/interfaces.ts'
+
 import { parseSpotKey } from './batch-validation.ts'
 import {
   bucketedInformationSetKey,
@@ -223,7 +225,8 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
   const initBoardCodes = (opts.initialBoard ?? parsedKey.cards).map(cardToNativeCode)
   const targetHistory = opts.publicHistory ?? boardCodes.map((c) => `/${c}`).join('')
 
-  const rawRows = (opts.nativeOutput.strategy as Array<Record<string, unknown>>) ?? []
+  type NativeRow = Record<string, unknown>
+  type WeightSource = NonNullable<GtoSpotPayload['combos'][number]['weightSource']>
   type ConcreteRow = {
     codes: number[]
     combo: string
@@ -232,36 +235,70 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
     actions: string[]
     probs: number[]
     reach: number
-    cfReach: number
+    weightSource: WeightSource
     actionEvs: Array<number | null>
     equity: number
   }
 
-  const byInfo = new Map<string, Record<string, unknown>>()
+  const rawRows = (opts.nativeOutput.strategy as NativeRow[]) ?? []
+  const byInfo = new Map<string, NativeRow>()
   let isCanonical = false
   let isBucketed = false
+  let hasReportedReach = false
   const buckets = Number(opts.nativeOutput.buckets ?? 64)
   for (const r of rawRows) {
     if (Number(r.player) !== opts.actorSeat) continue
     const info = String(r.information_set)
     if (info.startsWith('C:')) isCanonical = true
     else if (info.startsWith('B:')) isBucketed = true
+    hasReportedReach ||= r.reach != null
     byInfo.set(info, r)
   }
 
   const concreteRows: ConcreteRow[] = []
+  // Estimate weights only for policy-only output. In an evaluated output, a row
+  // without a reach report keeps its policy but contributes no on-policy mass.
+  const addConcreteRow = (codes: number[], row: NativeRow, share?: number | null, fallbackReach = 1) => {
+    const actions = row.actions as string[]
+    let weightSource: WeightSource = 'unavailable'
+    let reach = 0
+    if (share !== null && row.reach != null) {
+      weightSource = share === undefined ? 'reported' : 'allocated'
+      reach = Number(row.reach) * (share ?? 1)
+    } else if (share !== null && !hasReportedReach) {
+      weightSource = 'inferred'
+      reach = fallbackReach
+    }
+    const groupKey = variant === 'nlhe' ? nlheHandClass(codes[0]!, codes[1]!) : omahaPrimaryHandClass(codes)
+    concreteRows.push({
+      codes,
+      combo: [...codes].sort((a, b) => b - a).map(nativeCodeToCard).join(''),
+      groupKey,
+      ...(variant !== 'nlhe' && { omahaBucket: omahaBucketLabel(codes) }),
+      actions,
+      probs: row.probabilities as number[],
+      reach,
+      weightSource,
+      actionEvs: (row.action_evs as Array<number | null> | undefined) ?? actions.map(() => 0),
+      equity: row.equity != null ? Number(row.equity) : 0.5,
+    })
+  }
+
   if (isCanonical || isBucketed) {
     const candidates = opts.candidateHands
-      ? opts.candidateHands.map((h) => ({ cards: [...h.cards], weight: h.weight ?? 1 }))
-      : generateRepresentativeHands(variant, boardCodes, opts.maxExpandedHands ?? 1200, opts.actorSeat * 31 + 7)
-    const defaultReach = 1 / Math.max(1, candidates.length)
+      ?? generateRepresentativeHands(variant, boardCodes, opts.maxExpandedHands ?? 1200, opts.actorSeat * 31 + 7)
+    const matches: Array<{ codes: number[]; row: NativeRow; prior: number; exact: boolean }> = []
+    const priorByRow = new Map<NativeRow, number>()
     for (const cand of candidates) {
+      const prior = cand.weight ?? 1
+      if (!Number.isFinite(prior) || prior < 0) throw new Error('Candidate hand weight must be finite and nonnegative')
       const codes = cand.cards.map(cardToNativeCode).sort((a, b) => a - b)
       if (codes.some((c) => boardSet.has(c))) continue
       const lookupKey = isCanonical
         ? canonicalInformationSetKey(codes, initBoardCodes, boardCodes, targetHistory)
         : bucketedInformationSetKey(variant, codes, initBoardCodes, boardCodes, targetHistory, buckets)
       let match = byInfo.get(lookupKey)
+      const exact = match !== undefined
       if (!match && isBucketed) {
         const bar = lookupKey.indexOf('|')
         const head = bar > 2 ? lookupKey.slice(2, bar) : ''
@@ -281,28 +318,15 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
         }
       }
       if (!match) continue
-      const actions = match.actions as string[]
-      const probs = match.probabilities as number[]
-      const priorW = cand.weight ?? 1
-      const reach = Number(match.reach ?? defaultReach) * priorW
-      const cfReach = Number(match.counterfactual_reach ?? reach) * priorW
-      const actionEvs = (match.action_evs as Array<number | null> | undefined) ?? actions.map(() => 0)
-      const equity = match.equity != null ? Number(match.equity) : 0.5
-      const sortedDesc = [...codes].sort((a, b) => b - a)
-      const combo = sortedDesc.map(nativeCodeToCard).join('')
-      const groupKey = variant === 'nlhe' ? nlheHandClass(codes[0]!, codes[1]!) : omahaPrimaryHandClass(codes)
-      concreteRows.push({
-        codes,
-        combo,
-        groupKey,
-        ...(variant !== 'nlhe' && { omahaBucket: omahaBucketLabel(codes) }),
-        actions,
-        probs,
-        reach,
-        cfReach,
-        actionEvs,
-        equity,
-      })
+      matches.push({ codes, row: match, prior, exact })
+      if (exact) priorByRow.set(match, (priorByRow.get(match) ?? 0) + prior)
+    }
+    for (const { codes, row, prior, exact } of matches) {
+      // A native class reports one mass. Neighboring buckets can supply a policy for
+      // an unseen hand, but only exact matches share the reported mass.
+      const classPrior = priorByRow.get(row) ?? 0
+      const share = exact ? (classPrior > 0 ? prior / classPrior : 0) : null
+      addConcreteRow(codes, row, share, prior / candidates.length)
     }
   } else {
     for (const [info, r] of byInfo.entries()) {
@@ -314,27 +338,7 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
       if (handPart.startsWith('B:') || handPart.startsWith('C:')) continue
       const codes = handPart.replace(/,$/, '').split(',').map(Number)
       if (codes.some((c) => !Number.isFinite(c) || boardSet.has(c))) continue
-      const actions = r.actions as string[]
-      const probs = r.probabilities as number[]
-      const reach = Number(r.reach ?? 1)
-      const cfReach = Number(r.counterfactual_reach ?? reach)
-      const actionEvs = (r.action_evs as Array<number | null> | undefined) ?? actions.map(() => 0)
-      const equity = r.equity != null ? Number(r.equity) : 0.5
-      const sortedDesc = [...codes].sort((a, b) => b - a)
-      const combo = sortedDesc.map(nativeCodeToCard).join('')
-      const groupKey = variant === 'nlhe' ? nlheHandClass(codes[0]!, codes[1]!) : omahaPrimaryHandClass(codes)
-      concreteRows.push({
-        codes,
-        combo,
-        groupKey,
-        ...(variant !== 'nlhe' && { omahaBucket: omahaBucketLabel(codes) }),
-        actions,
-        probs,
-        reach,
-        cfReach,
-        actionEvs,
-        equity,
-      })
+      addConcreteRow(codes, r)
     }
   }
 
@@ -383,7 +387,7 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
   const cardStats = new Map<number, { wSum: number; foldSum: number; evSum: number }>()
 
   const combos = concreteRows.map((cr) => {
-    const w = Math.max(cr.cfReach, cr.reach, 1e-6)
+    const w = cr.reach
     const evsBb = cr.actionEvs.map((v) => toBbEv(v, cr.actionEvs))
     let nodeEv = 0
     for (let a = 0; a < cr.probs.length; a++) nodeEv += cr.probs[a]! * evsBb[a]!
@@ -409,7 +413,7 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
       groupAgg.set(cr.groupKey, g)
     }
     g.wSum += w
-    g.count += 1
+    g.count += Number(w > 0)
     g.evSum += nodeEv * w
     g.eqSum += eq * w
     for (let a = 0; a < cr.probs.length; a++) {
@@ -430,7 +434,7 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
         ploBucketAgg.set(cr.omahaBucket, pb)
       }
       pb.wSum += w
-      pb.count += 1
+      pb.count += Number(w > 0)
       pb.evSum += nodeEv * w
       pb.eqSum += eq * w
       for (let a = 0; a < cr.probs.length; a++) {
@@ -468,7 +472,8 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
     return {
       combo: cr.combo,
       hand: cr.groupKey,
-      weight: r3(cr.reach),
+      weight: w,
+      weightSource: cr.weightSource,
       ev: nodeEv,
       eq,
       eqr,
@@ -509,7 +514,7 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
     .sort((a, b) => Math.abs(b.evShiftBb) - Math.abs(a.evShiftBb))
     .slice(0, 6)
 
-  const matrix: Record<string, unknown> = {}
+  const matrix: GtoSpotPayload['matrix'] = {}
   let maxGroupAvgWeight = 0
   for (const g of groupAgg.values()) {
     if (g.count > 0 && g.wSum > 0) {
@@ -544,7 +549,7 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
       }
       const cellEv = r2(g.evSum / g.wSum)
       const cellEq = r3(g.eqSum / g.wSum)
-      const relReach = r3(Math.min(1, Math.max(0.001, g.wSum / g.count / reachNormDivisor)))
+      const relReach = Math.min(1, g.wSum / g.count / reachNormDivisor)
       activeRangeCombos += g.count * relReach
       matrix[hc] = {
         hand: hc,
@@ -566,14 +571,14 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
     }
   }
   const ploReachDivisor = maxPloAvgWeight > 0 ? maxPloAvgWeight : 1
-  const ploBuckets: Record<string, unknown> | undefined =
+  const ploBuckets: GtoSpotPayload['ploBuckets'] =
     variant === 'nlhe'
       ? undefined
       : Object.fromEntries(
-          [...ploBucketAgg.entries()].map(([bucket, g]) => {
+          [...ploBucketAgg.entries()].filter(([, g]) => g.wSum > 0).map(([bucket, g]) => {
             const cellEv = r2(g.evSum / g.wSum)
             const cellEq = r3(g.eqSum / g.wSum)
-            const relReach = r3(Math.min(1, Math.max(0.001, g.wSum / g.count / ploReachDivisor)))
+            const relReach = Math.min(1, g.wSum / g.count / ploReachDivisor)
             return [
               bucket,
               {
@@ -590,27 +595,27 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
           }),
         )
 
-  const comboScale = activeRangeCombos > 0 ? activeRangeCombos : concreteRows.length
   const actions = mappings.map((m, i) => {
-    const totalFreq = totalWeight > 0 ? r4(actionTotals[i]! / totalWeight) : 0
+    const totalFreq = totalWeight > 0 ? actionTotals[i]! / totalWeight : 0
     return {
       code: m.code,
       label: m.label,
       sizeBb: m.sizeBb,
       kind: m.kind,
       totalFreq,
-      combosCount: Math.round(totalFreq * comboScale),
+      combosCount: totalFreq * activeRangeCombos,
     }
   })
 
   const breakdown = [...catAgg.entries()]
+    .filter(([, b]) => b.wSum > 0)
     .map(([category, b]) => {
-      const pct = totalWeight > 0 ? r1((b.wSum / totalWeight) * 100) : 0
+      const share = b.wSum / totalWeight
       return {
         category,
         group: b.group,
-        combos: r1((pct / 100) * comboScale),
-        pct,
+        combos: share * activeRangeCombos,
+        pct: r1(share * 100),
         ev: r2(b.evSum / b.wSum),
         eq: r3(b.eqSum / b.wSum),
         probs: Object.fromEntries(actionCodes.map((ac, i) => [ac, r4(b.probsSum[i]! / b.wSum)])),
@@ -639,6 +644,8 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
     potBb: opts.potBb,
     stackBb: opts.stackBb,
     exactPrecomputed: true,
+    reachSource: hasReportedReach ? 'reported' : 'inferred',
+    effectiveRangeCombos: activeRangeCombos,
     actions,
     heroRangeCount: concreteRows.length,
     villainRangeCount: concreteRows.length,
@@ -651,5 +658,5 @@ export function convertNativeSolveToSpotPayload(opts: ConvertNativeSolveOptions)
     breakdown,
     blockers,
     historyTrail: [],
-  }
+  } satisfies GtoSpotPayload
 }

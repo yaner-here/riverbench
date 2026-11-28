@@ -39,6 +39,14 @@ public:
         if (word() != key) throw std::invalid_argument("expected model field " + std::string(key));
     }
 
+    bool consume(std::string_view key) {
+        if ((file_ >> std::ws).eof()) return false;
+        const auto start = file_.tellg();
+        if (word() == key) return true;
+        file_.seekg(start);
+        return false;
+    }
+
     template<class T> T integer(std::string_view label) {
         static_assert(std::is_integral_v<T>);
         const auto text = word();
@@ -221,6 +229,21 @@ void load_locks_v2(Input& input, Config& config) {
     }
 }
 
+void load_preflop_sizes_v2(Input& input, Config& config) {
+    if (!input.consume("preflop_sizes")) return;
+    const auto count = input.count("preflop size override", 4096);
+    for (std::size_t i = 0; i < count; ++i) {
+        input.expect("preflop_size");
+        auto history = input.word();
+        if (history == "-") history.clear();
+        const auto size_count = input.count("preflop size", 256);
+        auto [entry, inserted] = config.preflop_sizes.try_emplace(std::move(history));
+        if (!inserted) throw std::invalid_argument("duplicate preflop size history");
+        entry->second.reserve(size_count);
+        for (std::size_t s = 0; s < size_count; ++s) entry->second.push_back(load_size(input));
+    }
+}
+
 Tournament load_tournament(Input& input, std::size_t seats, UtilityKind kind) {
     Tournament result;
     if (kind != UtilityKind::chip_ev_pko) {
@@ -303,6 +326,7 @@ Model load_model(const char* file, std::size_t maximum_range_limit = 3'000'000) 
     } else {
         load_street_trees_v2(input, config);
         load_locks_v2(input, config);
+        load_preflop_sizes_v2(input, config);
     }
     std::optional<Tournament> tournament;
     if (kind != UtilityKind::chip_ev) tournament = load_tournament(input, config.seats.size(), kind);

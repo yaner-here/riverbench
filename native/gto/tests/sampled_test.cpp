@@ -122,6 +122,46 @@ void weighted_blocker_strategy_agrees_with_the_exact_finite_oracle() {
     check(exact.nash_conv < .08, "sampled policy passes the scoped tiny-model exact oracle threshold");
 }
 
+void preflop_node_sizes_match_the_exact_solver() {
+    poker::Config model;
+    model.minimum_bet = 2;
+    model.current_bet = 2;
+    model.last_full_raise = 2;
+    model.postflop_first = 1;
+    model.runout_deck = cards("2c3d4h9sTc");
+    model.seats = {{19, 1, 1, 0, false, {}, {{cards("AsAh"), 1}, {cards("7c7d"), 1}}},
+                   {18, 2, 2, 0, false, {}, {{cards("KsKd"), 1}}}};
+    model.raises[0] = {{poker::RaiseKind::to, 5}};
+    model.preflop_sizes["/0=call"] = {};
+    model.preflop_sizes["/0=raise:5"] = {{poker::RaiseKind::to, 9}};
+
+    const auto game = poker::build_game(model);
+    const auto exact = gto::solve(game, {4'000}).evaluation;
+    check(exact.nash_conv < .08, "the finite preflop game has a converged exact-tree reference");
+    poker::SampleOptions options;
+    options.iterations = 12'000;
+    options.eval_iterations = 10'000;
+    options.seed = 41;
+    options.threads = 2;
+    options.cfr_plus = true;
+    const auto sampled = poker::solve_sampled(model, options);
+    const auto has_node = [&](std::string_view history, const std::vector<std::string>& actions) {
+        return std::any_of(sampled.strategy.begin(), sampled.strategy.end(), [&](const auto& row) {
+            const auto delimiter = row.information_set.find('|');
+            return delimiter != std::string::npos && row.information_set.substr(delimiter + 1) == history &&
+                   row.actions == actions;
+        });
+    };
+    check(has_node("/0=call", {"check"}), "the sampled tree keeps the empty override local to the limp");
+    check(has_node("/0=raise:5", {"fold", "call", "raise:9"}), "the sampled tree uses the same raise override as the exact tree");
+    std::size_t missing = 0;
+    const auto evaluated = gto::evaluate(game, complete_exact_profile(game, sampled, missing));
+    check(evaluated.nash_conv < .15, "sampled strategy passes the separate exact preflop evaluator");
+    vector_near(evaluated.utilities, exact.utilities, "sampled and exact equilibrium EVs agree in chips", .15);
+    vector_near(sampled.expected_utilities, evaluated.utilities, "sampled evaluation recovers the exact policy EVs", .15);
+    near(sampled.sampled_nash_conv, evaluated.nash_conv, "sampled evaluation recovers unilateral deviation gains", .15);
+}
+
 void unsampled_runouts_are_evaluated_with_explicit_uniform_fallback() {
     poker::Config model;
     model.board = cards("2c3d7h8s");
@@ -610,6 +650,7 @@ void sampled_post_training_evaluation_nodelocking_and_plo4_canonical_classes() {
 int main() {
     return test::run({{"weighted compatible draws independent of learned policy", one_traversal_samples_the_compatible_weighted_deal},
                       {"folded-card weighted policy checked against an exact oracle", weighted_blocker_strategy_agrees_with_the_exact_finite_oracle},
+                      {"preflop size overrides checked against an exact oracle", preflop_node_sizes_match_the_exact_solver},
                       {"exact EV covers unvisited runouts with explicit fallback", unsampled_runouts_are_evaluated_with_explicit_uniform_fallback},
                       {"same sample seed is deterministic", deterministic_runs_match_for_the_same_seed},
                       {"impossible overlapping ranges and sampled budget rejection", impossible_ranges_and_tiny_budgets_are_rejected},
