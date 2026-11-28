@@ -1,6 +1,6 @@
 import {
   PROFILE_ACTIONS, PROFILE_STREETS, type ProfileAction, type ProfileActionLineGroup, type ProfileStreet,
-} from '../actions/analyze/public/decision-profile-types.ts'
+} from './public/decision-profile-types.ts'
 import type { DecisionSample } from './decision-profile-samples.ts'
 
 type LineDecision = Pick<DecisionSample, 'handId' | 'street' | 'action'>

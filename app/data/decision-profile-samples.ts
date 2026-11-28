@@ -1,6 +1,6 @@
 import {
   PROFILE_ACTIONS, PROFILE_STREETS, type ProfileStreet,
-} from '../actions/analyze/public/decision-profile-types.ts'
+} from './public/decision-profile-types.ts'
 import { cards, score } from './public/poker.js'
 import type { ProfileHand } from './storage/interfaces.ts'
 

@@ -3,7 +3,7 @@ import { createController } from 'remix/router'
 import { requireActorUser, StorageKey } from '../../middleware/storage.ts'
 import type { AppContext } from '../../router.ts'
 import { routes } from '../../routes.ts'
-import type { DecisionProfile } from '../analyze/public/decision-profile-types.ts'
+import type { DecisionProfile } from '../../data/public/decision-profile-types.ts'
 import type { HandHistoryFilter } from '../../data/public/hand-history-types.ts'
 import type { ProfileHand } from '../../data/storage/interfaces.ts'
 

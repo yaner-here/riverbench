@@ -2,8 +2,9 @@ import { on, type Handle } from 'remix/component'
 
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import {
-  PROFILE_ACTION_LABELS, PROFILE_STREET_LABELS, type ProfileActionLine, type ProfileActionLineGroup,
-} from './decision-profile-types.ts'
+  type ProfileActionLine, type ProfileActionLineGroup,
+} from '../../../data/public/decision-profile-types.ts'
+import { PROFILE_ACTION_LABELS, PROFILE_STREET_LABELS } from './decision-profile-labels.ts'
 
 interface Props {
   root: ProfileActionLineGroup

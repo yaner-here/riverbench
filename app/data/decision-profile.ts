@@ -3,7 +3,7 @@ import * as tf from '@tensorflow/tfjs'
 import {
   PROFILE_ACTIONS, PROFILE_STREETS, PROFILE_SIZES, type DecisionProfile, type ProfileDistribution,
   type ProfileFrequency, type ProfileMetrics, type ProfileModel, type ProfileTell,
-} from '../actions/analyze/public/decision-profile-types.ts'
+} from './public/decision-profile-types.ts'
 import {
   extractDecisionSamples, PRIVATE_FEATURES, PUBLIC_FEATURES, type DecisionSample,
 } from './decision-profile-samples.ts'

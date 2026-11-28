@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 
-import type { DecisionProfile } from '../app/actions/analyze/public/decision-profile-types.ts'
+import type { DecisionProfile } from '../app/data/public/decision-profile-types.ts'
 import { buildActionLines } from '../app/data/decision-profile-lines.ts'
 import { extractDecisionSamples } from '../app/data/decision-profile-samples.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
