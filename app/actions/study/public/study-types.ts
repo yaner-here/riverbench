@@ -5,11 +5,13 @@ import type { GtoSpotPayload } from '../../../data/storage/interfaces.ts'
 import { routes } from '../../../routes.ts'
 import { DEFAULT_SOLVED_NLH_SPOT } from './default-solved-spot.ts'
 
-export type StudyTab = 'strategy' | 'ranges' | 'custom' | 'plo'
+export type StudyMatrixView = 'strategy' | 'ranges'
+export type StudyTab = StudyMatrixView | 'custom' | 'plo'
 export type StudyDataTab = 'overview' | 'breakdown' | 'reports'
 
 export interface StudyTabs {
   tab: StudyTab
+  matrixView: StudyMatrixView
   dataTab: StudyDataTab
 }
 
@@ -1836,21 +1838,22 @@ export function parseStudyTabs(q: URLSearchParams, subpage?: string): StudyTabs 
   const strategy_view = q.get('strategy_view')
   const openCreateDialog = q.get('dialogs')?.includes('create-custom-solution')
 
-  let tab: StudyTab = 'strategy'
+  const matrixView = subpage === 'ranges' || strategy_view === 'ranges' ? 'ranges' : 'strategy'
+  let tab: StudyTab = matrixView
   if (subpage === 'plo') tab = 'plo'
   else if (subpage === 'custom' || q.get('solution_type') === 'custom' || openCreateDialog) tab = 'custom'
-  else if (subpage === 'ranges' || strategy_view === 'ranges') tab = 'ranges'
 
   const dataTab = q.get('data_tab')
-  if (dataTab === 'reports' || dataTab === 'breakdown' || dataTab === 'overview') return { tab, dataTab }
-  if (subpage === 'reports' || strategy_view === 'reports') return { tab, dataTab: 'reports' }
-  if (subpage === 'breakdown' || strategy_view === 'breakdown') return { tab, dataTab: 'breakdown' }
-  return { tab, dataTab: 'overview' }
+  if (dataTab === 'reports' || dataTab === 'breakdown' || dataTab === 'overview') return { tab, matrixView, dataTab }
+  if (subpage === 'reports' || strategy_view === 'reports') return { tab, matrixView, dataTab: 'reports' }
+  if (subpage === 'breakdown' || strategy_view === 'breakdown') return { tab, matrixView, dataTab: 'breakdown' }
+  return { tab, matrixView, dataTab: 'overview' }
 }
 
 export function parseStudySearchParams(search: string, subpage?: string): StudyUrlParams {
   const q = new URLSearchParams(search)
-  const { tab, dataTab } = parseStudyTabs(q, subpage)
+  const tabs = parseStudyTabs(q, subpage)
+  const { tab } = tabs
   const openCreateDialog = (q.get('dialogs') ?? '').includes('create-custom-solution')
 
   const variantParam = q.get('variant')
@@ -1937,8 +1940,7 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
   }
 
   return {
-    tab,
-    dataTab,
+    ...tabs,
     solutionType: tab === 'custom' || q.get('solution_type') === 'custom' ? 'custom' : 'library',
     gametype,
     depth,
@@ -1955,6 +1957,7 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
 
 export function buildStudyQueryString(params: {
   tab: StudyTab
+  customMatrixView?: StudyMatrixView
   dataTab?: StudyDataTab
   gametype: string
   depth: string
@@ -1967,7 +1970,7 @@ export function buildStudyQueryString(params: {
 }): string {
   const q = new URLSearchParams()
   if (params.tab === 'custom') {
-    q.set('strategy_view', 'strategy')
+    q.set('strategy_view', params.customMatrixView ?? 'strategy')
     q.set('solution_type', 'custom')
   } else if (params.tab !== 'plo') {
     q.set('strategy_view', params.tab)

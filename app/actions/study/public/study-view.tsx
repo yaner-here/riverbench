@@ -73,6 +73,7 @@ import {
   type SavedSpotItem,
   type SpotSolutionModel,
   type StudyDataTab,
+  type StudyMatrixView,
   type StudyTab,
   type StudyTabs,
 } from './study-types.ts'
@@ -150,6 +151,7 @@ export const StudyPage = clientEntry(
 
     // Primary Study Solution state
     let activeTab: StudyTab = 'strategy'
+    let customMatrixView: StudyMatrixView = 'strategy'
     let activeDataTab: StudyDataTab = 'overview'
     let variant: GameVariant = 'nlholdem'
     let gametype = DEFAULT_OFFLINE_SPOT.gametype
@@ -373,6 +375,7 @@ export const StudyPage = clientEntry(
       if (tabToWrite === 'plo') return
       const qs = buildStudyQueryString({
         tab: tabToWrite,
+        customMatrixView,
         dataTab: activeDataTab,
         gametype,
         depth,
@@ -644,6 +647,7 @@ export const StudyPage = clientEntry(
         return
       }
 
+      const draftAtLookup = customDraft
       const preflopParams = { gametype, depth, preflopActions, historySpot, playersCount: activePlayers }
       if (boardCards.length === 0) spot = computePreflopFallbackSpot({ ...preflopParams, solve: false })
       loadingSpot = true
@@ -679,14 +683,15 @@ export const StudyPage = clientEntry(
         if (precomputedUsable) {
           spot = normalizeSpotSolution(data.spot)
           cacheSpot(cacheKey, spot)
-          const derivedFacing = deriveFacingBetFromSpot(spot)
-          customDraft = {
-            ...customDraft,
-            board: spot.board || customDraft.board,
-            pot: spot.potBb || 14.5,
-            stack: spot.stackBb || 30,
-            actor: spot.actorPos === 'BTN' || spot.actorPos === 'CO' || spot.actorPos === 'IP' ? 'IP' : 'OOP',
-            facingBetBb: derivedFacing,
+          if (customDraft === draftAtLookup) {
+            customDraft = {
+              ...customDraft,
+              board: spot.board || customDraft.board,
+              pot: spot.potBb || 14.5,
+              stack: spot.stackBb || 30,
+              actor: spot.actorPos === 'BTN' || spot.actorPos === 'CO' || spot.actorPos === 'IP' ? 'IP' : 'OOP',
+              facingBetBb: deriveFacingBetFromSpot(spot),
+            }
           }
           statusMessage = ''
           loadingSpot = false
@@ -961,6 +966,7 @@ export const StudyPage = clientEntry(
 
       const parsed = parseStudySearchParams(window.location.search, handle.props.subpage)
       activeTab = parsed.tab
+      customMatrixView = parsed.matrixView
       activeDataTab = parsed.dataTab
       variant = parsed.variant
       gametype = parsed.gametype
@@ -1119,12 +1125,10 @@ export const StudyPage = clientEntry(
       return initializedBrowser ? activeTab : (handle.props.initialTabs?.tab ?? 'strategy')
     }
 
-    const selectTab = (tab: StudyTab) => {
-      activeTab = tab
-      syncBrowserUrl(tab)
-      if (tab === 'custom') {
-        void runCfrForSpot(undefined, { reason: 'Custom AI Web Worker 求解中…' })
-      }
+    const selectMatrixView = (view: StudyMatrixView) => {
+      if (activeTab === 'custom') customMatrixView = view
+      else activeTab = view
+      syncBrowserUrl(activeTab)
       void handle.update()
     }
 
@@ -1669,6 +1673,7 @@ export const StudyPage = clientEntry(
             depth,
             urlQuery: buildStudyQueryString({
               tab: activeTab,
+              customMatrixView,
               dataTab: activeDataTab,
               gametype,
               depth,
@@ -1981,7 +1986,7 @@ export const StudyPage = clientEntry(
       const visibleReportRows = dataTab === 'reports' && reportNeedle
         ? reportsRows.filter((row) => row.flop.toLowerCase().includes(reportNeedle))
         : reportsRows
-      const exactPrecisionAvailable = view === 'custom' && supportsExactStudySolve(customDraft.board)
+      const exactPrecisionAvailable = supportsExactStudySolve(customDraft.board)
       const exactPrecisionSelected = exactPrecisionAvailable && customDraft.precisionMode === 'exact'
 
       if (view === 'plo') {
@@ -2008,6 +2013,9 @@ export const StudyPage = clientEntry(
         )
       }
 
+      const matrixView = view === 'custom'
+        ? (initializedBrowser ? customMatrixView : handle.props.initialTabs?.matrixView ?? 'strategy')
+        : view
       const displayedProgress = solvingCfr ? solveProgress : 100
 
       // ==================== MAIN STUDY SOLUTION WORKSPACE (/solutions, /study/*) ====================
@@ -2637,10 +2645,9 @@ export const StudyPage = clientEntry(
                       [
                         ['strategy', '策略', 'tab_strategy'],
                         ['ranges', '范围', 'tab_range'],
-                        ['custom', '自定义', 'tab_custom'],
                       ] as const
                     ).map(([id, label, tst]) => {
-                      const isActive = view === id
+                      const isActive = matrixView === id
                       return (
                         <button
                           key={id}
@@ -2650,7 +2657,7 @@ export const StudyPage = clientEntry(
                           class="rw-toggle-btn"
                           aria-selected={isActive}
                           data-active={isActive ? 'true' : 'false'}
-                          mix={on('click', () => selectTab(id))}
+                          mix={on('click', () => selectMatrixView(id))}
                         >
                           {label}
                         </button>
@@ -2697,231 +2704,6 @@ export const StudyPage = clientEntry(
                     </div>
                   </div>
                 </div>
-
-                {/* CUSTOM AI BUILDER PANEL (collapsible top or side inside Custom AI tab) */}
-                {view === 'custom' ? (
-                  <div class="border-b border-white/10 bg-paper-elevation2 p-3 flex flex-col gap-3">
-                    <div class="flex flex-wrap items-center justify-between gap-2">
-                      <div class="flex items-center gap-2">
-                        <span class="rw-badge-new">WEB WORKER CFR</span>
-                        <h2 class="font-heading text-[15px] font-bold text-text-primary">自定义场景 &amp; 节点锁 (Nodelocking)</h2>
-                      </div>
-                      <div class="flex items-center gap-2">
-                        <button
-                          type="button"
-                          data-tst="cfr_solve_btn"
-                          class="rw-btn rw-btn-md rw-btn-primary"
-                          mix={on('click', () => {
-                            const parsedSizes = betSizesText
-                              .split(/[,\s]+/)
-                              .map(Number)
-                              .filter((n) => Number.isFinite(n) && n > 0 && n <= 400)
-                            customDraft = {
-                              ...customDraft,
-                              betSizes: parsedSizes.length ? parsedSizes : [33, 75, 125],
-                            }
-                            const nextBoard = customDraft.board.replace(/\s+/g, '')
-                            const nextCards = parseBoardCards(nextBoard)
-                            board = nextBoard
-                            if (nextCards.length !== boardCardsList.length || nextBoard !== activeBoardStr) {
-                              customDraft = { ...customDraft, locks: [] }
-                              if (nextCards.length <= 3) {
-                                flopActions = ''
-                                turnActions = ''
-                                riverActions = ''
-                              } else if (nextCards.length === 4) {
-                                flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
-                                turnActions = ''
-                                riverActions = ''
-                              } else {
-                                flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
-                                const midProg = simulateHandProgression({
-                                  gametype,
-                                  depth: Number(depth) || 100,
-                                  playersCount: activePlayersCount,
-                                  preflopActions,
-                                  flopActions,
-                                  board: nextBoard,
-                                })
-                                turnActions = ensureClosedNonFoldStreet(turnActions, midProg.flop.activePositions, 'B75')
-                                riverActions = ''
-                              }
-                              historySpot = 0
-                            } else if (currentStreetStatus.closed) {
-                              if (currentStreetStatus.street === 'flop') flopActions = ''
-                              else if (currentStreetStatus.street === 'turn') turnActions = ''
-                              else if (currentStreetStatus.street === 'river') riverActions = ''
-                              historySpot = 0
-                            }
-                            syncBrowserUrl(activeTab)
-                            void runCfrForSpot()
-                          })}
-                        >
-                          <span
-                            mix={ref((el) => {
-                              cfrSolveBtnLabelEl = el
-                            })}
-                          >
-                            {solvingCfr ? `求解中 ${solveProgress}% · 重新解算` : '运行浏览器 CFR 解算'}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div class="grid grid-cols-2 md:grid-cols-6 gap-2 text-[12px]">
-                      <label class="flex flex-col gap-1">
-                        <span class="text-text-secondary">公共牌 (Board)</span>
-                        <input
-                          type="text"
-                          value={customDraft.board}
-                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                          mix={on('input', (e) => {
-                            customDraft = { ...customDraft, board: e.currentTarget.value }
-                            void handle.update()
-                          })}
-                        />
-                      </label>
-                      <label class="flex flex-col gap-1">
-                        <span class="text-text-secondary">底池 (bb)</span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={String(customDraft.pot)}
-                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                          mix={on('input', (e) => {
-                            customDraft = { ...customDraft, pot: Math.max(1, Number(e.currentTarget.value) || 14.5) }
-                            void handle.update()
-                          })}
-                        />
-                      </label>
-                      <label class="flex flex-col gap-1">
-                        <span class="text-text-secondary">有效筹码 (bb)</span>
-                        <input
-                          type="number"
-                          step="1"
-                          value={String(customDraft.stack)}
-                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                          mix={on('input', (e) => {
-                            customDraft = { ...customDraft, stack: Math.max(2, Number(e.currentTarget.value) || 23) }
-                            void handle.update()
-                          })}
-                        />
-                      </label>
-                      <label class="flex flex-col gap-1">
-                        <span class="text-text-secondary">行动方 (Actor)</span>
-                        <select
-                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
-                          mix={on('change', (e) => {
-                            customDraft = { ...customDraft, actor: e.currentTarget.value === 'IP' ? 'IP' : 'OOP' }
-                            void handle.update()
-                          })}
-                        >
-                          <option value="OOP" selected={customDraft.actor === 'OOP'}>OOP 先手</option>
-                          <option value="IP" selected={customDraft.actor === 'IP'}>IP 后手</option>
-                        </select>
-                      </label>
-                      <label class="flex flex-col gap-1">
-                        <span class="text-text-secondary">下注尺度 (% Pot)</span>
-                        <input
-                          type="text"
-                          value={betSizesText}
-                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                          mix={on('input', (e) => {
-                            betSizesText = e.currentTarget.value
-                            void handle.update()
-                          })}
-                        />
-                      </label>
-                      <label class="flex flex-col gap-1">
-                        <span class="text-text-secondary">面对下注 (bb)</span>
-                        <input
-                          type="number"
-                          step="0.5"
-                          value={String(customDraft.facingBetBb)}
-                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                          mix={on('input', (e) => {
-                            customDraft = { ...customDraft, facingBetBb: Math.max(0, Number(e.currentTarget.value) || 0) }
-                            void handle.update()
-                          })}
-                        />
-                      </label>
-                    </div>
-
-                    <label class="flex flex-col gap-1 text-[12px]">
-                      <span class="text-text-secondary">求解精度</span>
-                      <select
-                        data-tst="custom-solve-precision"
-                        aria-describedby="study-custom-precision-help"
-                        class="h-8 w-fit max-w-full rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
-                        mix={on('change', (e) => {
-                          customDraft = { ...customDraft, precisionMode: e.currentTarget.value === 'exact' ? 'exact' : 'fast' }
-                          void handle.update()
-                        })}
-                      >
-                        <option value="fast" selected={!exactPrecisionSelected}>极速单街 (Fast)</option>
-                        <option value="exact" disabled={!exactPrecisionAvailable} selected={exactPrecisionSelected}>
-                          精确跨街 (Turn + River DCFR)
-                        </option>
-                      </select>
-                      <span id="study-custom-precision-help" class="text-text-secondary">
-                        {exactPrecisionAvailable
-                          ? '精确模式支持双人转牌与河牌。宽范围使用代表组合，转牌会为这些组合求解所有合法河牌及后续下注。'
-                          : '精确跨街适用于双人转牌和河牌。请在公共牌输入框填入 4 张或 5 张牌。'}
-                      </span>
-                    </label>
-
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-2 text-[12px]">
-                      <label class="flex flex-col gap-1">
-                        <span class="text-text-secondary">OOP Range</span>
-                        <input
-                          type="text"
-                          value={customDraft.oopRange}
-                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                          mix={on('input', (e) => {
-                            customDraft = { ...customDraft, oopRange: e.currentTarget.value }
-                            void handle.update()
-                          })}
-                        />
-                      </label>
-                      <label class="flex flex-col gap-1">
-                        <span class="text-text-secondary">IP Range</span>
-                        <input
-                          type="text"
-                          value={customDraft.ipRange}
-                          class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                          mix={on('input', (e) => {
-                            customDraft = { ...customDraft, ipRange: e.currentTarget.value }
-                            void handle.update()
-                          })}
-                        />
-                      </label>
-                    </div>
-
-                    {customDraft.locks.length > 0 ? (
-                      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span class="text-text-secondary">当前已锁定节点</span>
-                        {customDraft.locks.map((l) => (
-                          <span
-                            key={l.hand}
-                            class="inline-flex items-center gap-1.5 rounded border border-[var(--clr-yellow)] px-2 py-0.5 bg-paper-elevation3"
-                          >
-                            <strong>🔒 {l.hand}</strong>
-                            <button
-                              type="button"
-                              class="text-text-secondary hover:text-text-primary"
-                              aria-label={`解锁 ${l.hand}`}
-                              mix={on('click', () => {
-                                void removeNodelock(l.hand)
-                              })}
-                            >
-                              ×
-                            </button>
-                          </span>
-                        ))}
-                      </div>
-                    ) : null}
-                  </div>
-                ) : null}
 
                 {/* Strategy and range matrix */}
                 <div class="rw-matrix-wrap rw-study-matrix">
@@ -3003,7 +2785,7 @@ export const StudyPage = clientEntry(
                         const probs = cell?.probs ?? {}
                         const matches = cellMatchesFilters(hand)
                         const locked = Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
-                        const isRangeView = view === 'ranges'
+                        const isRangeView = matrixView === 'ranges'
                         const bg = isRangeView || spot.actions.length === 0
                           ? `linear-gradient(90deg, var(--clr-hero) ${(reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(reach * 100).toFixed(1)}%)`
                           : reach <= 0.005
@@ -3221,6 +3003,239 @@ export const StudyPage = clientEntry(
                               </button>
                             ))}
                           </div>
+                        </div>
+                      </div>
+                      <div class="flex min-w-0 flex-col gap-2 text-[12px]" role="group" aria-label="自定义设置" data-tst="study-custom-settings">
+                        <span class="text-[13px] font-semibold text-text-primary">自定义设置</span>
+                        <div class="grid grid-cols-2 gap-2">
+                          <label class="flex flex-col gap-1">
+                            <span class="text-text-secondary">公共牌 (Board)</span>
+                            <input
+                              type="text"
+                              data-tst="study-custom-board"
+                              value={customDraft.board}
+                              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                              mix={on('input', (e) => {
+                                customDraft = { ...customDraft, board: e.currentTarget.value }
+                                void handle.update()
+                              })}
+                            />
+                          </label>
+                          <label class="flex flex-col gap-1">
+                            <span class="text-text-secondary">底池 (bb)</span>
+                            <input
+                              type="number"
+                              step="0.5"
+                              value={String(customDraft.pot)}
+                              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                              mix={on('input', (e) => {
+                                customDraft = { ...customDraft, pot: Math.max(1, Number(e.currentTarget.value) || 14.5) }
+                                void handle.update()
+                              })}
+                            />
+                          </label>
+                          <label class="flex flex-col gap-1">
+                            <span class="text-text-secondary">有效筹码 (bb)</span>
+                            <input
+                              type="number"
+                              step="1"
+                              value={String(customDraft.stack)}
+                              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                              mix={on('input', (e) => {
+                                customDraft = { ...customDraft, stack: Math.max(2, Number(e.currentTarget.value) || 23) }
+                                void handle.update()
+                              })}
+                            />
+                          </label>
+                          <label class="flex flex-col gap-1">
+                            <span class="text-text-secondary">行动方 (Actor)</span>
+                            <select
+                              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
+                              mix={on('change', (e) => {
+                                customDraft = { ...customDraft, actor: e.currentTarget.value === 'IP' ? 'IP' : 'OOP' }
+                                void handle.update()
+                              })}
+                            >
+                              <option value="OOP" selected={customDraft.actor === 'OOP'}>OOP 先手</option>
+                              <option value="IP" selected={customDraft.actor === 'IP'}>IP 后手</option>
+                            </select>
+                          </label>
+                          <label class="flex flex-col gap-1">
+                            <span class="text-text-secondary">下注尺度 (% Pot)</span>
+                            <input
+                              type="text"
+                              value={betSizesText}
+                              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                              mix={on('input', (e) => {
+                                betSizesText = e.currentTarget.value
+                                void handle.update()
+                              })}
+                            />
+                          </label>
+                          <label class="flex flex-col gap-1">
+                            <span class="text-text-secondary">面对下注 (bb)</span>
+                            <input
+                              type="number"
+                              step="0.5"
+                              value={String(customDraft.facingBetBb)}
+                              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                              mix={on('input', (e) => {
+                                customDraft = { ...customDraft, facingBetBb: Math.max(0, Number(e.currentTarget.value) || 0) }
+                                void handle.update()
+                              })}
+                            />
+                          </label>
+                        </div>
+
+                        <label class="flex flex-col gap-1 text-[12px]">
+                          <span class="text-text-secondary">求解精度</span>
+                          <select
+                            data-tst="custom-solve-precision"
+                            aria-describedby="study-custom-precision-help"
+                            class="h-8 w-full min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
+                            mix={on('change', (e) => {
+                              customDraft = { ...customDraft, precisionMode: e.currentTarget.value === 'exact' ? 'exact' : 'fast' }
+                              void handle.update()
+                            })}
+                          >
+                            <option value="fast" selected={!exactPrecisionSelected}>极速单街 (Fast)</option>
+                            <option value="exact" disabled={!exactPrecisionAvailable} selected={exactPrecisionSelected}>
+                              精确跨街 (Turn + River DCFR)
+                            </option>
+                          </select>
+                          <span id="study-custom-precision-help" class="text-text-secondary">
+                            {exactPrecisionAvailable
+                              ? '精确模式支持双人转牌与河牌。宽范围使用代表组合，转牌会为这些组合求解所有合法河牌及后续下注。'
+                              : '精确跨街适用于双人转牌和河牌。请在公共牌输入框填入 4 张或 5 张牌。'}
+                          </span>
+                        </label>
+
+                        <div class="grid grid-cols-1 gap-2">
+                          <label class="flex flex-col gap-1">
+                            <span class="text-text-secondary">OOP Range</span>
+                            <input
+                              type="text"
+                              value={customDraft.oopRange}
+                              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                              mix={on('input', (e) => {
+                                customDraft = { ...customDraft, oopRange: e.currentTarget.value }
+                                void handle.update()
+                              })}
+                            />
+                          </label>
+                          <label class="flex flex-col gap-1">
+                            <span class="text-text-secondary">IP Range</span>
+                            <input
+                              type="text"
+                              value={customDraft.ipRange}
+                              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                              mix={on('input', (e) => {
+                                customDraft = { ...customDraft, ipRange: e.currentTarget.value }
+                                void handle.update()
+                              })}
+                            />
+                          </label>
+                        </div>
+
+                        {customDraft.locks.length > 0 ? (
+                          <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                            <span class="text-text-secondary">当前已锁定节点</span>
+                            {customDraft.locks.map((l) => (
+                              <span
+                                key={l.hand}
+                                class="inline-flex items-center gap-1.5 rounded border border-[var(--clr-yellow)] px-2 py-0.5 bg-paper-elevation3"
+                              >
+                                <strong>🔒 {l.hand}</strong>
+                                <button
+                                  type="button"
+                                  class="text-text-secondary hover:text-text-primary"
+                                  aria-label={`解锁 ${l.hand}`}
+                                  mix={on('click', () => {
+                                    void removeNodelock(l.hand)
+                                  })}
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        <div class="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            data-tst="cfr_solve_btn"
+                            class="rw-btn rw-btn-sm rw-btn-primary"
+                            mix={on('click', () => {
+                              const parsedSizes = betSizesText
+                                .split(/[,\s]+/)
+                                .map(Number)
+                                .filter((n) => Number.isFinite(n) && n > 0 && n <= 400)
+                              customDraft = {
+                                ...customDraft,
+                                betSizes: parsedSizes.length ? parsedSizes : [33, 75, 125],
+                              }
+                              const nextBoard = customDraft.board.replace(/\s+/g, '')
+                              const nextCards = parseBoardCards(nextBoard)
+                              board = nextBoard
+                              if (nextCards.length !== boardCardsList.length || nextBoard !== activeBoardStr) {
+                                customDraft = { ...customDraft, locks: [] }
+                                if (nextCards.length <= 3) {
+                                  flopActions = ''
+                                  turnActions = ''
+                                  riverActions = ''
+                                } else if (nextCards.length === 4) {
+                                  flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
+                                  turnActions = ''
+                                  riverActions = ''
+                                } else {
+                                  flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
+                                  const midProg = simulateHandProgression({
+                                    gametype,
+                                    depth: Number(depth) || 100,
+                                    playersCount: activePlayersCount,
+                                    preflopActions,
+                                    flopActions,
+                                    board: nextBoard,
+                                  })
+                                  turnActions = ensureClosedNonFoldStreet(turnActions, midProg.flop.activePositions, 'B75')
+                                  riverActions = ''
+                                }
+                                historySpot = 0
+                              } else if (currentStreetStatus.closed) {
+                                if (currentStreetStatus.street === 'flop') flopActions = ''
+                                else if (currentStreetStatus.street === 'turn') turnActions = ''
+                                else if (currentStreetStatus.street === 'river') riverActions = ''
+                                historySpot = 0
+                              }
+                              customMatrixView = matrixView
+                              activeTab = 'custom'
+                              syncBrowserUrl(activeTab)
+                              void runCfrForSpot()
+                            })}
+                          >
+                            <span
+                              mix={ref((el) => {
+                                cfrSolveBtnLabelEl = el
+                              })}
+                            >
+                              {solvingCfr ? `求解中 ${solveProgress}% · 重新解算` : '运行浏览器 CFR 解算'}
+                            </span>
+                          </button>
+                          {view === 'custom' ? (
+                            <button
+                              type="button"
+                              data-tst="study-return-to-library"
+                              class="rw-btn rw-btn-sm rw-btn-outline"
+                              mix={on('click', () => {
+                                activeTab = customMatrixView
+                                customDraft = { ...customDraft, locks: [] }
+                                syncBrowserUrl(activeTab)
+                                void loadSpotSolution()
+                              })}
+                            >
+                              返回常规求解
+                            </button>
+                          ) : null}
                         </div>
                       </div>
                     </div>
