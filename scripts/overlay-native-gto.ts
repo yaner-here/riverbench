@@ -109,19 +109,6 @@ function maxCanonicalClassCombos(hc: string): number {
   return 12
 }
 
-export function makeLookupTupleKey(p: {
-  gametype: string
-  depth: string
-  preflopActions: string
-  flopActions: string
-  turnActions: string
-  riverActions: string
-  board: string
-  historySpot: number
-}): string {
-  return `${p.gametype}|${p.depth}|${p.preflopActions}|${p.flopActions}|${p.turnActions}|${p.riverActions}|${p.board}|${p.historySpot}`
-}
-
 /**
  * Normalizes joint-tree reach scalars from native `river-gto` batches into conditional
  * node range weights `[0, 1]` and combo counts across multi-branch preflop and postflop
