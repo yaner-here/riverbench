@@ -2,7 +2,7 @@ import { closeSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'nod
 import { join } from 'node:path'
 import basePaths from './preflop-base-paths.json' with { type: 'json' }
 import { sha256 } from './batch-validation.ts'
-import { emitProfileGtoModel, emitProfileReplayTrace, getProfileSpec, type EmitModelOptions, type ProfileSpec, type SizeSpec } from './profile-specs.ts'
+import { emitProfileGtoModel, emitProfileReplayTrace, getProfileSpec, type EmitModelOptions, type ProfileSpec, type SizeSpec } from '../../app/data/gto/profile-specs.ts'
 
 const representativeSizes = [2, 2.1, 2.25, 2.5, 3, 3.5, 4, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5, 11, 13, 14, 19, 21, 22, 24, 36]
 export const coverageFeatures = ['multiway_call', 'squeeze', 'four_bet', 'all_in_response'] as const

@@ -7,8 +7,8 @@ import { openGtoLibrarySqlite, type GtoDb } from '../../app/data/storage/drizzle
 import { gtoNodes } from '../../app/data/storage/drizzle/gto-schema.ts'
 import { atomicJSON, hashFile } from './batch.ts'
 import { assessPilotRuns, createPilotPayload, pilot, pilotActions, pilotSpotKey, readPilotRun } from './multiway-preflop-strategy.ts'
-import { rebasePreflopSizes } from './preflop-sizes.ts'
-import { emitProfileGtoModel, emitProfileReplayTrace, getProfileSpec, type EmitModelOptions, type StreetTreeSpec } from './profile-specs.ts'
+import { rebasePreflopSizes } from '../../app/data/gto/preflop-sizes.ts'
+import { emitProfileGtoModel, emitProfileReplayTrace, getProfileSpec, type EmitModelOptions, type StreetTreeSpec } from '../../app/data/gto/profile-specs.ts'
 
 const spot = { spotKey: pilotSpotKey, profile: pilot.gametype, depth: Number(pilot.depth), actorPos: pilot.actorPos }
 const checkStreet: StreetTreeSpec = { maxRaises: 0, bets: [], raises: [] }

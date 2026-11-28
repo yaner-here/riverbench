@@ -17,7 +17,7 @@ import {
   emitProfileGtoModel,
   emitProfileReplayTrace,
   getProfileSpec,
-} from '../../scripts/gto/profile-specs.ts'
+} from '../../app/data/gto/profile-specs.ts'
 import { overlayNativeGtoResults, type ResultsManifest } from '../../scripts/overlay-native-gto.ts'
 
 const sha256 = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex')

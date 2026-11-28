@@ -1,4 +1,4 @@
-import type { SpotAction, MatrixCell, SpotSolutionModel } from '../../../data/public/spot-solution.ts'
+import { createEmptyHoldemMatrix, type SpotAction, type SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import {
   analyzePreflopActions,
   formatPostflopSeatLabel,
@@ -9,7 +9,6 @@ import {
   simulatePostflopStreet,
   type PostflopStreetSimulation,
 } from '../../../data/public/hand-progression.ts'
-import { grid } from '../../../data/public/poker.js'
 import { normalizeSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from '../../../data/public/solver-client.ts'
 import type { GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
@@ -223,19 +222,6 @@ export function createClosedSpotState(
   base: SpotSolutionModel,
   overrides: Partial<SpotSolutionModel>,
 ): SpotSolutionModel {
-  const emptyMatrix: Record<string, MatrixCell> = {}
-  for (const hc of grid) {
-    emptyMatrix[hc] = {
-      hand: hc,
-      combos: 0,
-      reach: 0,
-      ev: 0,
-      eq: 0,
-      eqr: 0,
-      probs: {},
-      actionEvs: {},
-    }
-  }
   return {
     ...base,
     ...overrides,
@@ -255,7 +241,7 @@ export function createClosedSpotState(
     avgEv: 0,
     avgEq: 0.5,
     avgEqr: 0,
-    matrix: emptyMatrix,
+    matrix: createEmptyHoldemMatrix(),
     ploBuckets: undefined,
     combos: [],
     breakdown: [],

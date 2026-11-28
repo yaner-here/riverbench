@@ -10,7 +10,7 @@ import {
   coverageFeatures, coverageModelOptions, prepareCoverageGroup, replayDecision,
   type CoverageGroup, type CoverageSpot, type PublicReplay,
 } from './preflop-coverage.ts'
-import { emitProfileGtoModel, PROFILE_SPECS_LIST } from './profile-specs.ts'
+import { emitProfileGtoModel, PROFILE_SPECS_LIST } from '../../app/data/gto/profile-specs.ts'
 
 const seed = 20261128
 const continuation = 'Flop IP bet or check, then checkdown through river'

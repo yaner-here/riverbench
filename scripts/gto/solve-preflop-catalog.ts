@@ -3,6 +3,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { runSolver } from './native-process.ts'
+
 import { convertNativeSolveToSpotPayload, type NativeActionMapping } from './convert-native-output.ts'
 import { generatePreflopCoverage } from './solve-preflop-coverage.ts'
 import {
@@ -14,7 +16,8 @@ import {
   type PublicSeatState,
   type SizeSpec,
   type StreetTreeSpec,
-} from './profile-specs.ts'
+  marginalPrizePerBbForSpec,
+} from '../../app/data/gto/profile-specs.ts'
 
 const r2 = (x: number) => Math.round(x * 100) / 100
 const sha256 = (data: string | Uint8Array) => createHash('sha256').update(data).digest('hex')
@@ -65,28 +68,6 @@ interface PreparedSpot {
 const AUDITED_PREFLOP_RAISES_BB = [
   2, 2.1, 2.25, 2.5, 3, 3.5, 4, 6.5, 7, 7.5, 8, 8.5, 9, 9.5, 10, 10.5, 11, 13, 14, 19, 21, 22, 24, 36,
 ] as const
-
-function marginalPrizePerBbForSpec(spec: ProfileSpec, depthBb: number): number {
-  if (spec.defaultUtility === 'chip_ev' || spec.defaultUtility === 'chip_ev_pko' || !spec.tournament) return 1
-  const totalPool = spec.tournament.prizes.reduce((a, b) => a + b, 0)
-  const totalBb = spec.seats.length * depthBb + spec.tournament.offTableStacksBb.reduce((a, b) => a + b, 0)
-  return totalBb > 0 ? totalPool / totalBb : 1
-}
-
-async function runSolver(bin: string, args: string[], label: string): Promise<{ stdout: string; elapsedMs: number }> {
-  const t0 = performance.now()
-  const proc = Bun.spawn([bin, ...args], { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' })
-  const [stdout, stderr, exitCode] = await Promise.all([
-    new Response(proc.stdout).text(),
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ])
-  const elapsedMs = Math.round(performance.now() - t0)
-  if (exitCode !== 0) {
-    throw new Error(`${label} failed (exit ${exitCode}): ${stderr.trim()}`)
-  }
-  return { stdout, elapsedMs }
-}
 
 function raiseTier(bb: number): number {
   if (bb <= 4.0) return 0

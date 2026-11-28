@@ -3,8 +3,8 @@ import type { LivePreflopAlgorithm, LivePreflopPlan, LiveRangeSource } from '../
 import type { GtoSpotPayload, GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { analyzePreflopActions, derivePreflopRangeForSeat, type PreflopActionAnalysis } from '../../data/public/hand-progression.ts'
 import { computePreflopFallbackSpot, matchesSampledPreflopSpot } from '../../data/public/preflop-spot.ts'
-import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec, type SizeSpec } from '../../../scripts/gto/profile-specs.ts'
-import type { PreflopSizeOverride } from '../../../scripts/gto/preflop-sizes.ts'
+import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec, type SizeSpec } from '../../data/gto/profile-specs.ts'
+import type { PreflopSizeOverride } from '../../data/gto/preflop-sizes.ts'
 
 const CHECKDOWN = { maxRaises: 0, bets: [], raises: [] }
 const FULL_RANGE = parseRange('*').map(({ a, b }) => ({ cards: [deck[a]!, deck[b]!], hand: handClass(a, b) }))

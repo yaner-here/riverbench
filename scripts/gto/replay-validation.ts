@@ -1,6 +1,6 @@
 import { integer, list, object, parseSpotKey, real, text, type Job, type Profile, type Spot } from './batch-validation.ts'
 import { legalLegacyLabel, legalPostflopLegacyLabel } from './legacy-actions.ts'
-import { readPreflopSizes, rebasePreflopSizes } from './preflop-sizes.ts'
+import { readPreflopSizes, rebasePreflopSizes } from '../../app/data/gto/preflop-sizes.ts'
 
 const ranks = '23456789TJQKA'
 const suits = 'cdhs'

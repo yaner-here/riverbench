@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readPreflopSizes, type PreflopSizeOverride } from './preflop-sizes.ts'
+import { readPreflopSizes, type PreflopSizeOverride } from '../../app/data/gto/preflop-sizes.ts'
 
 export type JsonObject = Record<string, unknown>
 export type Resource = { path: string; sha256: string; reference?: string }

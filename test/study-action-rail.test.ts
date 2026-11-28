@@ -11,7 +11,6 @@ import {
   holdemActorRole,
   getTableSeatsForPlayers,
   getUnusedDeckCards,
-  normalizeClosedStreetActions,
   pickRandomFlopBoard,
   pickRandomNextBoardCard,
   simulateHandProgression,
@@ -170,7 +169,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(qjs.probs.C!).toBeGreaterThan(qjs.probs.RAI!)
   })
 
-  test('analyzeStreetActions & normalizeClosedStreetActions enforce NLHE heads-up postflop street closure', () => {
+  test('analyzeStreetActions enforces NLHE heads-up postflop street closure', () => {
     expect(analyzeStreetActions('')).toEqual({
       tokens: [],
       normalized: '',
@@ -204,7 +203,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
       reason: 'check_check',
       hasAggression: false,
     })
-    expect(normalizeClosedStreetActions('X-X-X-X-X-X-X-X-X-X-X-X-X')).toBe('X-X')
+    expect(analyzeStreetActions('X-X-X-X-X-X-X-X-X-X-X-X-X').normalized).toBe('X-X')
 
     // Bet then facing decision remains open; call closes street
     expect(analyzeStreetActions('X-B33')).toEqual({
@@ -221,7 +220,7 @@ describe('Study Action Rail & Street Closure Progression', () => {
       reason: 'call',
       hasAggression: true,
     })
-    expect(normalizeClosedStreetActions('X-B33-C-X-B75')).toBe('X-B33-C')
+    expect(analyzeStreetActions('X-B33-C-X-B75').normalized).toBe('X-B33-C')
 
     // Bet -> Raise -> Call closes street
     expect(analyzeStreetActions('B75-R225-C')).toEqual({

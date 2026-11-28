@@ -1077,7 +1077,3 @@ export function importMultiFormatHands(
     },
   }
 }
-
-export function deriveCardsSafe(cs: number[]) {
-  return cs.map((c) => cardText(c))
-}

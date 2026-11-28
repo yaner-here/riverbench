@@ -1,6 +1,7 @@
 import type { GtoSampleEvidence, GtoSpotPayload } from './gto-library-types.ts'
 import type { FullTreeEvidence } from './full-tree.ts'
 import type { LivePreflopEvidence } from './live-preflop.ts'
+import { grid } from './poker.js'
 import type { BrowserSolveRequest, BrowserSolveResult } from './solver-client.ts'
 
 export interface SpotAction {
@@ -98,4 +99,21 @@ export interface SpotSolutionModel {
   combos: ComboItem[]
   breakdown: BreakdownItem[]
   blockers: BlockerItem[]
+}
+
+export function createEmptyHoldemMatrix(): Record<string, MatrixCell> {
+  const emptyMatrix: Record<string, MatrixCell> = {}
+  for (const hc of grid) {
+    emptyMatrix[hc] = {
+      hand: hc,
+      combos: 0,
+      reach: 0,
+      ev: 0,
+      eq: 0,
+      eqr: 0,
+      probs: {},
+      actionEvs: {},
+    }
+  }
+  return emptyMatrix
 }
