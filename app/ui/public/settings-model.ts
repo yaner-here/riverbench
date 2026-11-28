@@ -1,29 +1,3 @@
-export const settingsSections = [
-  ['account','Account'],
-  ['subscriptions','Subscriptions'],
-  ['analyzer','Analyzer'],
-  ['appearance','Appearance'],
-  ['hotkeys','Hotkeys'],
-  ['languages','Languages'],
-] as const;
-export type SettingsSection = typeof settingsSections[number][0];
-
-export const settingsMenu = [
-  ['account','Account'],
-  ['subscriptions','Subscription'],
-  ['analyzer','Analyzer Settings'],
-  ['appearance','Appearance'],
-  ['hotkeys','Hotkeys'],
-  ['languages','Languages'],
-] as const satisfies ReadonlyArray<readonly [SettingsSection,string]>;
-
-export const colorGroups = [
-  ['动作颜色', [['call','跟注'],['check','过牌'],['fold','弃牌'],['raise','加注']]],
-  ['下注尺寸', [['small','Small'],['medium','Medium'],['large','Large'],['overbet','Overbet']]],
-  ['范围与渐变', [['range','范围'],['gradientStart','渐变起点'],['gradientEnd','渐变终点']]],
-  ['位置颜色', [['oop','OOP'],['ip','IP'],['oopPlus','OOP+1']]],
-] as const;
-
 export const defaultColors = {
   call:'#398861', check:'#469481', fold:'#3f7197', raise:'#ac5655',
   small:'#b77f55', medium:'#ab5f59', large:'#8d517b', overbet:'#644f9c',
