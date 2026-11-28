@@ -1125,10 +1125,15 @@ export const StudyPage = clientEntry(
       return initializedBrowser ? activeTab : (handle.props.initialTabs?.tab ?? 'strategy')
     }
 
-    const selectMatrixView = (view: StudyMatrixView) => {
-      if (activeTab === 'custom') customMatrixView = view
-      else activeTab = view
-      syncBrowserUrl(activeTab)
+    const selectMatrixDisplay = (display: typeof matrixMetric | 'ranges') => {
+      const view = display === 'ranges' ? 'ranges' : 'strategy'
+      if (display !== 'ranges') matrixMetric = display
+      const previousView = activeTab === 'custom' ? customMatrixView : activeTab
+      if (view !== previousView) {
+        if (activeTab === 'custom') customMatrixView = view
+        else activeTab = view
+        syncBrowserUrl(activeTab)
+      }
       void handle.update()
     }
 
@@ -2016,6 +2021,8 @@ export const StudyPage = clientEntry(
       const matrixView = view === 'custom'
         ? (initializedBrowser ? customMatrixView : handle.props.initialTabs?.matrixView ?? 'strategy')
         : view
+      const isRangeView = matrixView === 'ranges'
+      const matrixDisplay = isRangeView ? 'ranges' : matrixMetric
       const displayedProgress = solvingCfr ? solveProgress : 100
 
       // ==================== MAIN STUDY SOLUTION WORKSPACE (/solutions, /study/*) ====================
@@ -2638,39 +2645,13 @@ export const StudyPage = clientEntry(
 
             <div class="flex flex-col gap-2.5 min-w-0" data-tst="study-controls">
               <div class="rw-surface flex flex-col min-w-0">
-                {/* Main Tablist Header */}
-                <div class="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 px-3 py-2">
-                  <div class="rw-toggle-group" role="tablist" aria-label="Study Views">
-                    {(
-                      [
-                        ['strategy', '策略', 'tab_strategy'],
-                        ['ranges', '范围', 'tab_range'],
-                      ] as const
-                    ).map(([id, label, tst]) => {
-                      const isActive = matrixView === id
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          role="tab"
-                          data-tst={tst}
-                          class="rw-toggle-btn"
-                          aria-selected={isActive}
-                          data-active={isActive ? 'true' : 'false'}
-                          mix={on('click', () => selectMatrixView(id))}
-                        >
-                          {label}
-                        </button>
-                      )
-                    })}
-                  </div>
-
+                <div class="flex flex-wrap items-center gap-2 border-b border-white/10 px-3 py-2">
                   {customDraft.locks.length > 0 ? (
                     <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
                       已锁定 {customDraft.locks.length} 组
                     </span>
                   ) : null}
-                  <div class="rw-study-tab-status" data-tst="study-tab-status">
+                  <div class="rw-study-solve-status" data-tst="study-solve-header">
                     <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
                       {statusMessage || formatStrategySource(spot)}
                     </span>
@@ -2785,7 +2766,6 @@ export const StudyPage = clientEntry(
                         const probs = cell?.probs ?? {}
                         const matches = cellMatchesFilters(hand)
                         const locked = Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
-                        const isRangeView = matrixView === 'ranges'
                         const bg = isRangeView || spot.actions.length === 0
                           ? `linear-gradient(90deg, var(--clr-hero) ${(reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(reach * 100).toFixed(1)}%)`
                           : reach <= 0.005
@@ -2796,11 +2776,11 @@ export const StudyPage = clientEntry(
 
                         const subMetric = isRangeView || spot.actions.length === 0
                           ? `${(reach * 100).toFixed(0)}%`
-                          : matrixMetric === 'ev'
+                          : matrixDisplay === 'ev'
                             ? `${cell ? cell.ev.toFixed(2) : '—'}`
-                            : matrixMetric === 'eq'
+                            : matrixDisplay === 'eq'
                               ? `${cell ? (cell.eq * 100).toFixed(0) + '%' : '—'}`
-                              : matrixMetric === 'eqr'
+                              : matrixDisplay === 'eqr'
                                 ? `${cell ? (cell.eqr * 100).toFixed(0) + '%' : '—'}`
                                 : cell
                                   ? cell.ev >= 0
@@ -2833,6 +2813,7 @@ export const StudyPage = clientEntry(
                           {(
                             [
                               ['strategy', '策略'],
+                              ['ranges', '范围'],
                               ['ev', 'EV'],
                               ['eq', 'EQ'],
                               ['eqr', 'EQR'],
@@ -2842,11 +2823,9 @@ export const StudyPage = clientEntry(
                               key={m}
                               type="button"
                               class="rw-filter-pill h-6 px-2 text-[11px]"
-                              aria-pressed={matrixMetric === m}
-                              mix={on('click', () => {
-                                matrixMetric = m
-                                void handle.update()
-                              })}
+                              data-tst={`matrix-display-${m}`}
+                              aria-pressed={matrixDisplay === m}
+                              mix={on('click', () => selectMatrixDisplay(m))}
                             >
                               {lbl}
                             </button>
