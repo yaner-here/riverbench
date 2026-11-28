@@ -1,7 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
-import { parseCards, type GradeKind } from '../../../ui/public/icons.tsx'
+import type { GradeKind } from '../../../ui/public/icons.tsx'
 import {
   apiListPracticeHands,
   apiListSessions,
@@ -25,8 +25,6 @@ const GRADE_TEXT_CLASSES: Record<GradeKind, string> = {
   mistake: 'text-[var(--app-clr-mistake)]',
   blunder: 'text-[var(--app-clr-blunder)]',
 }
-
-export const splitSessionCards = parseCards
 
 export function matchesSessionHandSearch(h: PracticeHandItem, query: string): boolean {
   const q = query.trim().toLowerCase().replace(/\s+/g, '')
@@ -502,7 +500,6 @@ export function PracticeSessionDetailView(handle: Handle<{
             <PracticeSessionHandsTable
               filteredHands={filteredHands}
               hands={hands}
-              splitSessionCards={splitSessionCards}
               GRADE_TEXT_CLASSES={GRADE_TEXT_CLASSES}
               openHandModal={openHandModal}
               toggleHandStar={toggleHandStar}

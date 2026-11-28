@@ -53,7 +53,7 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       ['/solutions?strategy_view=reports', ['翻牌聚合', '全部翻牌', '子集 25', '彩虹面', 'rw-matrix-13x13']],
       ['/study/breakdown', ['成牌/听牌', 'id="study-data-breakdown"', 'rw-breakdown-kind', 'rw-matrix-13x13']],
       ['/study/custom?data_tab=reports', ['id="study-data-reports"', 'data-tst="study-report-filters"', '运行浏览器 CFR 解算']],
-      ['/solutions/plo', ['PLO4', 'PLO5', 'PLO4Cash6m500zSimpleAI', 'AAxx (Double Suited)']],
+      ['/solutions/plo', ['PLO4', 'PLO5', 'PLO4Cash6m500zSimpleAI', 'data-tst="plo-custom-board"']],
       ['/play', ['本地扑克练习', '进入 GTO 训练器', '打开手牌复盘']],
     ]
 
@@ -63,6 +63,9 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       const html = await res.text()
       for (const tok of tokens) {
         expect(html).toContain(tok)
+      }
+      if (path === '/solutions/plo') {
+        expect(html).not.toContain('data-tst="plo-study-result"')
       }
     }
 

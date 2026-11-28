@@ -1,5 +1,5 @@
 import { grid } from '../../app/data/public/poker.js'
-import type { GtoHandClassCell, GtoSampleEvidence, GtoSpotPayload } from '../../app/data/storage/interfaces.ts'
+import type { GtoHandClassCell, GtoSampleEvidence, GtoSpotPayload } from '../../app/data/public/gto-library-types.ts'
 
 export const pilot = {
   gametype: 'Cash6mGeneral_6mNL50R50',

@@ -10,12 +10,7 @@ import {
   apiListRangeBuilderAttempts,
   apiSaveRangeBuilderAttempt,
 } from './practice-api.ts'
-import type {
-  GtoGameModeItem,
-  PracticeSub,
-  RangeBuilderAttemptItem,
-  SpotSolutionPayload,
-} from './practice-types.ts'
+import type { GtoGameModeItem, PracticeSub, SpotSolutionPayload } from './practice-types.ts'
 import {
   cloneGridState,
   createRangeHistory,
@@ -31,6 +26,7 @@ import {
 import { resolveTrainerSpotSolution } from './trainer-engine.ts'
 import { RangeBuilderToolbar, RangeBuilderGrid } from './practice-range-grid.tsx'
 import { RangeBuilderBrushControls, RangeBuilderInspector } from './practice-range-inspector.tsx'
+import type { RangeBuilderAttemptRecord } from '../../../data/public/practice-records.ts'
 
 export interface RangeSpotPreset {
   id: string
@@ -174,7 +170,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
     gradedCells: number
     cellDeltas: Record<string, number>
   } | null = null
-  let attempts: RangeBuilderAttemptItem[] = []
+  let attempts: RangeBuilderAttemptRecord[] = []
   let loadingSpot = false
   let grading = false
   let statusMsg = ''

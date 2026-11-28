@@ -1,4 +1,4 @@
-import type { HandGradingSource } from '../../../data/storage/interfaces.ts'
+import type { HandGradingProvenance, HandHistoryRecord } from '../../../data/public/hand-history-types.ts'
 import { HAND_EXPORT_CHUNK_SIZE } from '../../../routes.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 
@@ -12,63 +12,6 @@ export type FilterPopoverId =
   | 'gameType'
   | 'other'
 
-export interface HandHistoryRow {
-  id: string
-  userId: string
-  batchId: string
-  externalHandId?: string
-  site: string
-  format: string
-  playersCount: number
-  stakes: string
-  rake: string
-  heroNickname: string
-  heroPos: string
-  villainPos: string
-  relPos: 'IP' | 'OOP' | ''
-  holeCards: string
-  handClass: string
-  board: string
-  streetReached: 'preflop' | 'flop' | 'turn' | 'river'
-  potType: 'RFI' | 'SRP' | 'Limp' | 'Iso' | 'Squeeze' | '3-Bet' | '4-Bet' | '5-Bet' | 'Walk'
-  heroPreflopAction: string
-  aggression: 'Raiser' | 'Caller' | 'Blind' | 'None'
-  effStackBb: number
-  potBb: number
-  winLossBb: number
-  allInEvBb: number | null
-  wonWithSdBb: number
-  wonWithoutSdBb: number
-  evLossBb: number
-  evLossPct: number
-  gtoResult: 'best' | 'correct' | 'inaccuracy' | 'mistake' | 'blunder' | 'unsolved'
-  gtoScore: number
-  freqDiffPct: number
-  status: 'solved' | 'unsupported_depth' | 'unsolved' | 'no_gto'
-  actionsJson: string
-  replayJson: string
-  rawText: string
-  tag: string
-  tagColor: string
-  note: string
-  playedAt: number
-  createdAt: number
-}
-
-export interface AnalysisBatchRow {
-  id: string
-  userId: string
-  source: string
-  filename: string
-  handCount: number
-  gradedCount: number
-  avgGtoScore: number
-  netWonBb: number
-  allInEvBb: number | null
-  status: 'processing' | 'completed' | 'failed'
-  createdAt: number
-}
-
 export interface QuotaSummary {
   usedHands: number
   limitHands: number
@@ -78,102 +21,15 @@ export interface QuotaSummary {
   mistakeMoves: number
 }
 
-export interface HandResultsData {
-  handsCount: number
-  netWonBb: number
-  allInEvBb: number | null
-  wonWithSdBb: number
-  wonWithoutSdBb: number
-  avgEvLossBb?: number
-  series: Array<{
-    index: number
-    handId: string
-    cumWonBb: number
-    cumEvBb: number | null
-    cumSdBb: number
-    cumNoSdBb: number
-  }>
-  matrix: Record<string, { hand: string; count: number; winLossBb: number; evBb: number | null }>
-  byPosition?: Array<{ pos: string; hands: number; net: number; ev: number | null; gto: number | null }>
-  recentHands: HandHistoryRow[]
-}
-
-export interface HandStatsBreakdownRow {
-  key: string
-  label: string
-  totalMoves: number
-  bestPct: number | null
-  correctPct: number | null
-  inaccuracyPct: number | null
-  mistakePct: number | null
-  blunderPct: number | null
-  avgEvLossBb: number | null
-  gtoScorePct: number | null
-}
-
-export interface HandStatsData {
-  handsCount: number
-  movesCount: number
-  gtoScorePct: number | null
-  avgEvLossPer100HandsBb: number | null
-  avgEvLossPotPct: number | null
-  evLossPer100MistakesBb: number | null
-  freqDiffPct: number | null
-  byStreet: HandStatsBreakdownRow[]
-  byPreflopAction: HandStatsBreakdownRow[]
-  byPosition: HandStatsBreakdownRow[]
-  byAggression: HandStatsBreakdownRow[]
-}
-
-export interface GtoReportMetric {
-  statKey: string
-  label: string
-  street: 'preflop' | 'flop' | 'turn' | 'river'
-  heroPct: number
-  gtoPct: number | null
-  diffPct: number | null
-  benchmarkLabel?: string
-  sampleCount: number
-  byPosition: Array<{ pos: string; heroPct: number; gtoPct: number | null; diffPct: number | null; sampleCount: number; benchmarkSource?: 'library' | 'reference' | null }>
-  definition: string
-  proTip: string
-  articleTitle: string
-  articleUrl: string
-}
-
-export interface HandGradingInfo {
-  source: HandGradingSource
-  street: 'preflop' | 'flop' | 'turn' | 'river' | null
-  label: string
-  provenance: string
-  spotKey?: string
-  exploitabilityBb100?: number
-  iterations?: number
-  elapsedMs?: number
-  heroAction?: string
-  heroFreqPct?: number
-  bestAction?: string
-  bestFreqPct?: number
-}
-
-export function parseHandGrading(replayJson: string): HandGradingInfo | null {
+export function parseHandGrading(replayJson: string): HandGradingProvenance | null {
   if (!replayJson || replayJson === '{}') return null
   try {
-    const parsed = JSON.parse(replayJson) as { grading?: HandGradingInfo }
+    const parsed = JSON.parse(replayJson) as { grading?: HandGradingProvenance }
     if (parsed.grading && typeof parsed.grading.source === 'string') {
       return parsed.grading
     }
   } catch {}
   return null
-}
-
-export interface SavedFilterRow {
-  id: string
-  userId: string
-  scope: 'analyze' | 'practice'
-  name: string
-  filterJson: string
-  createdAt: number
 }
 
 export type SortKey =
@@ -372,7 +228,7 @@ export function buildApiFilterPayload(
   return payload
 }
 
-export function applyClientRangeRefinements(rows: HandHistoryRow[], state: AnalyzeFilterState): HandHistoryRow[] {
+export function applyClientRangeRefinements(rows: HandHistoryRecord[], state: AnalyzeFilterState): HandHistoryRecord[] {
   const num = (v: string) => (v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
   const evPctMin = num(state.evLossPctMin)
   const evPctMax = num(state.evLossPctMax)
@@ -492,7 +348,7 @@ export interface ParsedReplay {
 
 export const REPLAY_BOARD_SIZES: ReadonlyMap<string, number> = new Map([['flop', 3], ['turn', 4], ['river', 5]])
 
-export function parseHandReplay(hand: HandHistoryRow): ParsedReplay {
+export function parseHandReplay(hand: HandHistoryRecord): ParsedReplay {
   const fallbackHole = parseCardPairs(hand.holeCards).map(([r, s]) => r + s)
   const fallbackBoard = parseCardPairs(hand.board).map(([r, s]) => r + s)
   try {
@@ -606,7 +462,7 @@ export function parseHandReplay(hand: HandHistoryRow): ParsedReplay {
   }
 }
 
-export function gradeLabel(grade: HandHistoryRow['gtoResult']): string {
+export function gradeLabel(grade: HandHistoryRecord['gtoResult']): string {
   switch (grade) {
     case 'best':
       return '最佳行动'
@@ -623,7 +479,7 @@ export function gradeLabel(grade: HandHistoryRow['gtoResult']): string {
   }
 }
 
-export function toGradeBadgeKind(grade: HandHistoryRow['gtoResult']): GradeKind {
+export function toGradeBadgeKind(grade: HandHistoryRecord['gtoResult']): GradeKind {
   return grade === 'unsolved' ? 'inaccuracy' : grade
 }
 
@@ -641,7 +497,7 @@ function formatBbCode(val: number): string {
 }
 
 function encodeRecordedStreetActions(
-  hand: HandHistoryRow,
+  hand: HandHistoryRecord,
   street: 'preflop' | 'flop' | 'turn' | 'river',
 ): string {
   const bbMatch = hand.stakes.match(/\/([\d.]+)/)
@@ -684,7 +540,7 @@ function encodeRecordedStreetActions(
   return ''
 }
 
-function resolveHandGametype(hand: HandHistoryRow): string | null {
+function resolveHandGametype(hand: HandHistoryRecord): string | null {
   const holeCount = parseCardPairs(hand.holeCards).length
   if (holeCount === 4 || holeCount === 5) {
     return hand.format === 'Cash' && hand.playersCount === 6 ? `PLO${holeCount}Cash6m500zSimpleAI` : null
@@ -698,7 +554,7 @@ function resolveHandGametype(hand: HandHistoryRow): string | null {
   return 'Cash6mGeneral_6mNL50R50'
 }
 
-function fallbackPreflopActions(hand: HandHistoryRow): string {
+function fallbackPreflopActions(hand: HandHistoryRecord): string {
   return hand.potType === '3-Bet' || hand.potType === 'Squeeze'
     ? 'F-F-R2.5-R7.5-F-F-C'
     : hand.potType === '4-Bet' || hand.potType === '5-Bet'
@@ -708,7 +564,7 @@ function fallbackPreflopActions(hand: HandHistoryRow): string {
         : 'F-F-F-R2.5-F-C'
 }
 
-export function buildStudyDeepLink(hand: HandHistoryRow): string | null {
+export function buildStudyDeepLink(hand: HandHistoryRecord): string | null {
   const gametype = resolveHandGametype(hand)
   if (!gametype) return null
   const preflopActions = encodeRecordedStreetActions(hand, 'preflop') || fallbackPreflopActions(hand)
@@ -726,7 +582,7 @@ export function buildStudyDeepLink(hand: HandHistoryRow): string | null {
   return `/solutions?${params.toString()}`
 }
 
-export function buildPracticeDeepLink(hand: HandHistoryRow): string | null {
+export function buildPracticeDeepLink(hand: HandHistoryRecord): string | null {
   const gametype = resolveHandGametype(hand)
   if (!gametype || /^PLO[45]/i.test(gametype)) return null
   const preflopActions = encodeRecordedStreetActions(hand, 'preflop') || fallbackPreflopActions(hand)
@@ -740,7 +596,7 @@ export function buildPracticeDeepLink(hand: HandHistoryRow): string | null {
   return `/practice/trainer?${params.toString()}`
 }
 
-export function buildHandsCsv(rows: HandHistoryRow[], includeHeader = true): string {
+export function buildHandsCsv(rows: HandHistoryRecord[], includeHeader = true): string {
   const esc = (v: unknown) => {
     const raw = String(v ?? '')
     const isSignedNumber = /^[+-]?\d+(?:\.\d+)?$/.test(raw.trim())
@@ -807,7 +663,7 @@ export function buildHandsCsv(rows: HandHistoryRow[], includeHeader = true): str
 
 export async function buildFilteredHandsCsv(
   ids: string[],
-  loadRows: (ids: string[]) => Promise<HandHistoryRow[]>,
+  loadRows: (ids: string[]) => Promise<HandHistoryRecord[]>,
 ): Promise<string[]> {
   const chunks: string[] = []
   for (let offset = 0; offset < ids.length; offset += HAND_EXPORT_CHUNK_SIZE) {

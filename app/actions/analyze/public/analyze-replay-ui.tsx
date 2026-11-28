@@ -1,4 +1,4 @@
-import type { HandGradingInfo, ParsedReplay, ReplayStepItem } from './analyze-types.ts'
+import type { ParsedReplay, ReplayStepItem } from './analyze-types.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { showdownEquity } from '../../../data/public/poker.js'
@@ -11,8 +11,8 @@ import {
   getTagColorInfo,
   gradeLabel,
   toGradeBadgeKind,
-  type HandHistoryRow,
 } from './analyze-types.ts'
+import type { HandGradingProvenance, HandHistoryRecord } from '../../../data/public/hand-history-types.ts'
 
 const STREET_LABELS: Record<string, string> = {
   preflop: '翻前 Preflop',
@@ -44,7 +44,7 @@ type ReplayTableProps = {
   replay: ParsedReplay
   visibleBoardPairs: [string, 's' | 'h' | 'd' | 'c'][]
   shownCards: Map<string, [string, 's' | 'h' | 'd' | 'c'][]>
-  hand: HandHistoryRow
+  hand: HandHistoryRecord
   heroHolePairs: [string, 's' | 'h' | 'd' | 'c'][]
 }
 
@@ -124,7 +124,7 @@ type ReplayControlsProps = {
 
 export function createReplayOddsCalculator() {
   const cache = new Map<string, ReplayEquity | null>()
-  return (hand: HandHistoryRow, replay: ParsedReplay, stepIndex: number): ReplayEquity | null => {
+  return (hand: HandHistoryRecord, replay: ParsedReplay, stepIndex: number): ReplayEquity | null => {
     const step = replay.steps[stepIndex]
     if (!step || replay.hole.length !== 2 || !hand.heroNickname) return null
 
@@ -309,13 +309,13 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
 }
 
 type ReplayGradingProps = {
-  grading: HandGradingInfo | null
-  hand: HandHistoryRow
+  grading: HandGradingProvenance | null
+  hand: HandHistoryRecord
   canBrowserCfr: boolean
   solvingCfr: boolean
   onCancelBrowserCfr: (() => void) | undefined
   cfrProgressPct: number
-  onRunBrowserCfr: ((hand: HandHistoryRow) => void) | undefined
+  onRunBrowserCfr: ((hand: HandHistoryRecord) => void) | undefined
 }
 
 export function ReplayGrading(handle: Handle<ReplayGradingProps>) {
@@ -456,7 +456,7 @@ type ReplayNotesProps = {
   noteDraft: string
   savingNote: boolean
   onSaveNoteTag: (handId: string, patch: { note?: string; tag?: string; tagColor?: string; }) => Promise<boolean | void>
-  hand: HandHistoryRow
+  hand: HandHistoryRecord
   onTagColorDraftClick: (tc: { id: string; label: string; hex: string; }) => void
   onTagDraftInput: (e: Dispatched<Event, HTMLInputElement>) => void
   onNoteDraftInput: (e: Dispatched<Event, HTMLTextAreaElement>) => void

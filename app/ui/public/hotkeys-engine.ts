@@ -6,46 +6,9 @@
 import { routes } from '../../routes.ts'
 import { isImeComposing } from './dialog-utils.ts'
 import { applyReplayArrowKeys } from './settings-hotkeys.ts'
+import { type HotkeysPrefs, createDefaultHotkeysPrefs } from '../../data/public/settings-defaults.ts'
 
 export type HotkeyCategory = 'global' | 'study' | 'rangeBuilder' | 'replayer' | 'practice'
-
-export interface HotkeysPrefs {
-  global: {
-    toggleUnits: string
-    switchEvUnits: string
-    focusMode: string
-    resetHistory: string
-    openQuickSelect: string
-    paintMode: string
-    toggleGrouping: string
-  }
-  study: {
-    studySpot: string
-    practiceSpot: string
-    expandPanel: string
-    prevNode: string
-    nextNode: string
-  }
-  rangeBuilder: {
-    undo: string
-    redo: string
-    nextBrush: string
-  }
-  replayer: {
-    arrowNav: boolean
-    prevStep: string
-    nextStep: string
-    toggleReplay: string
-  }
-  practice: {
-    fold: string
-    checkCall: string
-    betRaise: string
-    allIn: string
-    nextHand: string
-    repeatHand: string
-  }
-}
 
 export interface HotkeyCatalogItem {
   category: HotkeyCategory
@@ -60,46 +23,6 @@ export const HOTKEYS_STORAGE_KEY = 'rwb:hotkeys-prefs'
 export const HOTKEYS_CHANGE_EVENT = 'rwb:hotkeys-change'
 export const HOTKEY_TRIGGER_EVENT = 'rwb:hotkey'
 export const FOCUS_MODE_EVENT = 'rwb:focus-mode'
-
-export function createDefaultHotkeysPrefs(): HotkeysPrefs {
-  return {
-    global: {
-      toggleUnits: 'Space',
-      switchEvUnits: 'Shift+Space',
-      focusMode: 'f',
-      resetHistory: 'j',
-      openQuickSelect: 'g',
-      paintMode: 'b',
-      toggleGrouping: 's',
-    },
-    study: {
-      studySpot: 'Shift+S',
-      practiceSpot: 'm',
-      expandPanel: 'l',
-      prevNode: 'ArrowLeft',
-      nextNode: 'ArrowRight',
-    },
-    rangeBuilder: {
-      undo: 'Control+z',
-      redo: 'Control+y',
-      nextBrush: 'Tab',
-    },
-    replayer: {
-      arrowNav: true,
-      prevStep: 'ArrowLeft',
-      nextStep: 'ArrowRight',
-      toggleReplay: 'Space',
-    },
-    practice: {
-      fold: '1',
-      checkCall: '2',
-      betRaise: '3',
-      allIn: '4',
-      nextHand: 'e',
-      repeatHand: 'r',
-    },
-  }
-}
 
 export const HOTKEY_CATEGORIES: ReadonlyArray<{
   id: HotkeyCategory

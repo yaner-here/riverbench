@@ -2,13 +2,8 @@ import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icons.tsx'
 import { PokerTable } from '../../../ui/public/poker-table.tsx'
-import {
-  GRADE_META,
-  PREFLOP_ACTION_OPTIONS,
-  type SpotActionItem,
-  type TrainerSettings,
-  type TrainerTableState,
-} from './practice-types.ts'
+import { GRADE_META, PREFLOP_ACTION_OPTIONS, type TrainerSettings, type TrainerTableState } from './practice-types.ts'
+import type { GtoSpotAction } from '../../../data/public/gto-library-types.ts'
 
 type TrainerStageHeaderProps = {
   activeTbl: TrainerTableState
@@ -132,7 +127,7 @@ type TrainerTablesProps = {
   settings: TrainerSettings
   startTrainingSession: () => Promise<void>
   submitFrequencyAction: (tIdx: number) => Promise<void>
-  actionToneColor: (kind: SpotActionItem['kind'], idx: number) => string
+  actionToneColor: (kind: GtoSpotAction['kind'], idx: number) => string
   submitTableAction: (tIdx: number, actionCode: string) => Promise<void>
   dealNewHandForTable: (tIdx: number) => Promise<void>
   repeatCurrentHand: (tIdx: number) => Promise<void>

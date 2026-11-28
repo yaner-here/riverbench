@@ -10,7 +10,7 @@ import type {
   GtoHandClassCell,
   GtoSpotAction,
   GtoSpotPayload,
-} from '../app/data/storage/interfaces.ts'
+} from '../app/data/public/gto-library-types.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoGameModes } from '../app/data/storage/drizzle/schema.ts'
 import { publishGtoLibrary } from './gto/publish-library.ts'

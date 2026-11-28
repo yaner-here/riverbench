@@ -8,17 +8,16 @@ import { computePreflopFallbackSpot } from '../../../data/public/preflop-spot.ts
 import { apiGetSpotSolution, apiListAggregatedReports } from './practice-api.ts'
 import {
   GRADE_META,
-  type FlopReportRow,
   type GtoGameModeItem,
   type PotTypeKey,
   type SeatPos,
-  type SpotActionItem,
   type SpotSolutionPayload,
   type TrainerActionTrailStep,
   type TrainerDecisionResult,
   type TrainerSettings,
   type TrainerTableState,
 } from './practice-types.ts'
+import type { GtoFlopReportRow, GtoSpotAction } from '../../../data/public/gto-library-types.ts'
 
 export interface SpotBlueprint {
   gametype: string
@@ -40,7 +39,7 @@ export interface SpotBlueprint {
 }
 
 const spotCache = new Map<string, SpotSolutionPayload>()
-const reportCache = new Map<string, FlopReportRow[]>()
+const reportCache = new Map<string, GtoFlopReportRow[]>()
 
 function cacheTrainerResult<T>(cache: Map<string, T>, key: string, value: T) {
   cache.set(key, value)
@@ -411,7 +410,7 @@ export function replayTrainerPostflopAction(
   table: Pick<TrainerTableState, 'potBb' | 'streetCommitted'>,
   actor: string,
   stackBb: number,
-  action: Pick<SpotActionItem, 'code' | 'kind' | 'sizeBb'>,
+  action: Pick<GtoSpotAction, 'code' | 'kind' | 'sizeBb'>,
 ) {
   const paid = table.streetCommitted[actor] ?? 0
   const highest = Math.max(0, ...Object.values(table.streetCommitted))
@@ -589,7 +588,7 @@ export function boardMatchesFilters(board3: string[], settings: TrainerSettings)
 
 export function dealPracticeBoard(
   settings: TrainerSettings,
-  reportRows: FlopReportRow[],
+  reportRows: GtoFlopReportRow[],
   rand = Math.random,
 ): string[] {
   if (settings.startSpot === 'preflop') return []
@@ -852,7 +851,7 @@ export function sampleSpotActionForHand(
   spot: SpotSolutionPayload,
   hole: [string, string],
   rand = Math.random,
-): SpotActionItem | null {
+): GtoSpotAction | null {
   if (spot.actions.length === 0) return null
   const { probs } = lookupHandStrategy(spot, hole)
   let sum = 0
@@ -881,7 +880,7 @@ export function sampleSpotActionForHand(
 export async function fetchMatchingFlopReports(
   blueprint: SpotBlueprint,
   settings: TrainerSettings,
-): Promise<FlopReportRow[]> {
+): Promise<GtoFlopReportRow[]> {
   const key = `${blueprint.gametype}|${blueprint.depth}|${settings.suitClass}|${settings.pairClass}|${settings.connClass}|${settings.subset}|${settings.highCard}|${settings.midCard}|${settings.lowCard}`
   const cached = reportCache.get(key)
   if (cached) return cached
@@ -1099,11 +1098,11 @@ export function lookupHandStrategy(
  * by matching the dice against cumulative GTO action frequencies.
  */
 export function resolveRngTargetAction(
-  actions: SpotActionItem[],
+  actions: GtoSpotAction[],
   probs: Record<string, number>,
   rngRoll: number,
   rngMode: TrainerSettings['rngMode'],
-): SpotActionItem | null {
+): GtoSpotAction | null {
   if (rngMode === 'off' || actions.length === 0) return null
 
   // In 'low' RNG mode, minor mix frequencies (<15%) are simplified into the dominant bucket
@@ -1117,7 +1116,7 @@ export function resolveRngTargetAction(
 
   const clamped = Math.min(99.999, Math.max(0, rngRoll))
   let cum = 0
-  let lastPositive: SpotActionItem = actions[0]
+  let lastPositive: GtoSpotAction = actions[0]
   for (let i = 0; i < actions.length; i++) {
     const w = norm[i] ?? 0
     if (w > 0) lastPositive = actions[i]

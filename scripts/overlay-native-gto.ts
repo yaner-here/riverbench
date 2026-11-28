@@ -4,7 +4,7 @@ import * as fs from 'node:fs'
 import * as path from 'node:path'
 
 import { normalizeSampleEvidence } from '../app/data/public/gto-sample-evidence.ts'
-import type { GtoSampleEvidence, GtoSpotPayload } from '../app/data/storage/interfaces.ts'
+import type { GtoSampleEvidence, GtoSpotPayload } from '../app/data/public/gto-library-types.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { GAME_MODES_CATALOG } from './baseline-gto-generator.ts'
 import { publishGtoLibrary } from './gto/publish-library.ts'

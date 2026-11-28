@@ -1,6 +1,5 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { type HandHistoryRow, type HandResultsData } from './analyze-types.ts'
 import {
   ResultsToolbar,
   ResultsSummary,
@@ -9,17 +8,18 @@ import {
   ResultsHandsTable,
 } from './analyze-results-ui.tsx'
 import { WinningsChart } from './analyze-winnings-chart.tsx'
+import type { HandHistoryRecord, HandResultsSummary } from '../../../data/public/hand-history-types.ts'
 
 export interface ResultsViewProps {
-  data: HandResultsData | null
+  data: HandResultsSummary | null
   loading: boolean
   importingDemo: boolean
   embedded?: boolean
   selectedHandClass?: string
-  drillHands?: HandHistoryRow[] | null
+  drillHands?: HandHistoryRecord[] | null
   drillLoading?: boolean
   onSelectHandClass?: (hc: string) => void
-  onOpenReplay: (hand: HandHistoryRow) => void
+  onOpenReplay: (hand: HandHistoryRecord) => void
   onOpenReplayById?: (handId: string) => void
   onImportDemo: () => void
 }
@@ -50,7 +50,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
       onOpenReplayById,
       onImportDemo,
     } = handle.props
-    const summary: HandResultsData = data ?? {
+    const summary: HandResultsSummary = data ?? {
       handsCount: 0,
       netWonBb: 0,
       allInEvBb: 0,

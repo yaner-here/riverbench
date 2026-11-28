@@ -1,89 +1,11 @@
 import { and, desc, eq } from 'drizzle-orm'
 
-import type {
-  IUserSettingsRepository,
-  LocaleCode,
-  PokerVariant,
-  SavedSpotRecord,
-  UserSettingsRecord,
-} from '../interfaces.ts'
+import { createDefaultAppearancePrefs, createDefaultHotkeysPrefs } from '../../public/settings-defaults.ts'
+
+import type { PokerVariant } from '../../public/gto-library-types.ts'
+import type { IUserSettingsRepository, LocaleCode, SavedSpotRecord, UserSettingsRecord } from '../interfaces.ts'
 import type { WorkbenchDb } from './connection.ts'
 import { savedSpots, userSettings } from './schema.ts'
-
-export const DEFAULT_APPEARANCE_PREFS = {
-  version: 1,
-  theme: 'dark',
-  preset: 'default',
-  deckColors: 4,
-  cardTheme: 'colored',
-  cardBack: '#1f2937',
-  textShadow: 'drop',
-  showMatrixNumbers: true,
-  preferredSeat: { 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, 7: 0, 8: 0, 9: 0, 10: 0 },
-  displayBetAs: 'bb',
-  displayEvAs: 'bb',
-  displayMttEvAs: 'cste',
-  rangeChartStyle: 'centered',
-  actionsGrouping: 'none',
-  colors: {
-    call: '#398861',
-    check: '#469481',
-    fold: '#3f7197',
-    raise: '#ac5655',
-    small: '#b77f55',
-    medium: '#ab5f59',
-    large: '#8d517b',
-    overbet: '#644f9c',
-    range: '#98dcb0',
-    gradientStart: '#263e31',
-    gradientEnd: '#74c9a0',
-    oop: '#6d84c3',
-    ip: '#e4a36c',
-    oopPlus: '#a683cf',
-    spades: '#504f4f',
-    hearts: '#ad0e04',
-    diamonds: '#2235c5',
-    clubs: '#0ead2c',
-  },
-}
-
-export const DEFAULT_HOTKEYS_PREFS = {
-  global: {
-    toggleUnits: 'Space',
-    switchEvUnits: 'Shift+Space',
-    focusMode: 'f',
-    resetHistory: 'j',
-    openQuickSelect: 'g',
-    paintMode: 'b',
-    toggleGrouping: 's',
-  },
-  study: {
-    studySpot: 'Shift+S',
-    practiceSpot: 'm',
-    expandPanel: 'l',
-    prevNode: 'ArrowLeft',
-    nextNode: 'ArrowRight',
-  },
-  rangeBuilder: {
-    undo: 'Control+z',
-    redo: 'Control+y',
-    nextBrush: 'Tab',
-  },
-  replayer: {
-    arrowNav: true,
-    prevStep: 'ArrowLeft',
-    nextStep: 'ArrowRight',
-    toggleReplay: 'Space',
-  },
-  practice: {
-    fold: '1',
-    checkCall: '2',
-    betRaise: '3',
-    allIn: '4',
-    nextHand: 'e',
-    repeatHand: 'r',
-  },
-}
 
 export const DEFAULT_GAME_SETTINGS = {
   cash: { type: 'General', rake: 'NL50' },
@@ -130,12 +52,14 @@ export const DEFAULT_TRAINER_PREFS = {
 }
 
 export function defaultUserSettings(userId: string): UserSettingsRecord {
+  const appearance = createDefaultAppearancePrefs()
+  const { cardBack, ...colors } = appearance.colors
   return {
     userId,
     locale: 'zh',
     variant: 'nlholdem',
-    appearanceJson: JSON.stringify(DEFAULT_APPEARANCE_PREFS),
-    hotkeysJson: JSON.stringify(DEFAULT_HOTKEYS_PREFS),
+    appearanceJson: JSON.stringify({ ...appearance, cardBack, colors }),
+    hotkeysJson: JSON.stringify(createDefaultHotkeysPrefs()),
     gameSettingsJson: JSON.stringify(DEFAULT_GAME_SETTINGS),
     dashboardTilesJson: JSON.stringify(DEFAULT_DASHBOARD_TILES),
     trainerPrefsJson: JSON.stringify(DEFAULT_TRAINER_PREFS),

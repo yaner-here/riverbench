@@ -8,6 +8,7 @@ import { renderToStream } from 'remix/component/server'
 
 import { ALL_SHORTCUT_TILES, DEFAULT_SELECTED_TILE_IDS, DashboardView } from '../app/actions/public/dashboard-view.tsx'
 import { UserPage } from '../app/actions/user/public/user-view.tsx'
+import { createDefaultAppearancePrefs, createDefaultHotkeysPrefs } from '../app/data/public/settings-defaults.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
@@ -17,7 +18,6 @@ import {
   APPEARANCE_STORAGE_KEY,
   applyAppearancePrefs,
   applyPresetToPrefs,
-  createDefaultAppearancePrefs,
   formatBetValue,
   formatEvValue,
   getPreferredSeat,
@@ -27,7 +27,6 @@ import {
 import {
   HOTKEY_TRIGGER_EVENT,
   HOTKEYS_STORAGE_KEY,
-  createDefaultHotkeysPrefs,
   hydrateHotkeysFromServer,
   installGlobalHotkeys,
   matchHotkeyEvent,

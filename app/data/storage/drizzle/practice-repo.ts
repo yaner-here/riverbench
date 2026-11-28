@@ -1,14 +1,14 @@
 import { and, asc, desc, eq, ne, or, sql } from 'drizzle-orm'
 
 import type {
-  IPracticeRepository,
   PracticeDrillRecord,
   PracticeHandFilter,
   PracticeHandRecord,
   PracticeSessionRecord,
   PracticeStatsOverview,
   RangeBuilderAttemptRecord,
-} from '../interfaces.ts'
+} from '../../public/practice-records.ts'
+import type { IPracticeRepository } from '../interfaces.ts'
 import type { WorkbenchDb } from './connection.ts'
 import { practiceDrills, practiceHands, practiceSessions, rangeBuilderAttempts } from './schema.ts'
 

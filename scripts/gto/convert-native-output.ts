@@ -1,4 +1,4 @@
-import type { GtoSpotPayload } from '../../app/data/storage/interfaces.ts'
+import type { GtoSpotPayload } from '../../app/data/public/gto-library-types.ts'
 
 import { parseSpotKey } from './batch-validation.ts'
 import {

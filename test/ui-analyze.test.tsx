@@ -26,17 +26,19 @@ import {
   parseActionsByStreet,
   parseCardPairs,
   parseHandReplay,
-  type AnalysisBatchRow,
-  type GtoReportMetric,
-  type HandHistoryRow,
-  type HandResultsData,
-  type HandStatsData,
 } from '../app/actions/analyze/public/analyze-types.ts'
 import { DEFAULT_COLUMNS } from '../app/actions/analyze/public/hand-columns.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoGameModes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter, router } from '../app/router.ts'
+import type {
+  AnalysisBatchRecord,
+  GtoReportMetricRow,
+  HandHistoryRecord,
+  HandResultsSummary,
+  HandStatsSummary,
+} from '../app/data/public/hand-history-types.ts'
 
 const resolveClientEntry = async (_id: string, component: { name: string }) => ({
   href: '/test/analyze.js',
@@ -63,13 +65,13 @@ test('CSV export consumes every filtered page and writes one header', async () =
 })
 
 test('stale replay responses cannot overwrite a newer selection or reopen a closed drawer', async () => {
-  const requests = new Map<string, ReturnType<typeof Promise.withResolvers<HandHistoryRow>>>()
+  const requests = new Map<string, ReturnType<typeof Promise.withResolvers<HandHistoryRecord>>>()
   const displayed: Array<string | null> = []
   let errors = 0
   const replay = createReplaySelection({
     signal: new AbortController().signal,
     fetchHand: (id) => {
-      const pending = Promise.withResolvers<HandHistoryRow>()
+      const pending = Promise.withResolvers<HandHistoryRecord>()
       requests.set(id, pending)
       return pending.promise
     },
@@ -92,7 +94,7 @@ test('stale replay responses cannot overwrite a newer selection or reopen a clos
   expect(errors).toBe(0)
 })
 
-function makeSampleHand(overrides: Partial<HandHistoryRow> = {}): HandHistoryRow {
+function makeSampleHand(overrides: Partial<HandHistoryRecord> = {}): HandHistoryRecord {
   return {
     id: 'hand-1',
     userId: 'user-demo-player',
@@ -354,7 +356,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
     expect(replayHtml).toContain('支持 ← / → 键盘切换')
     expect(replayHtml).toContain('Good triple barrel')
 
-    const resultsData: HandResultsData = {
+    const resultsData: HandResultsSummary = {
       handsCount: 1,
       netWonBb: 23.3,
       allInEvBb: 23.29,
@@ -374,7 +376,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
     expect(resultsHtml).toContain('results-heatmap-cell-AKs')
     expect(resultsHtml).toContain('Winnings Graph')
 
-    const statsData: HandStatsData = {
+    const statsData: HandStatsSummary = {
       handsCount: 1,
       movesCount: 2,
       gtoScorePct: 94.0,
@@ -409,7 +411,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
     expect(statsHtml).toContain('statistics-tab-aggressor-defender-table')
     expect(statsHtml).toContain('94.0%')
 
-    const batches: AnalysisBatchRow[] = [
+    const batches: AnalysisBatchRecord[] = [
       {
         id: 'b-1',
         userId: 'u-1',
@@ -444,7 +446,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
     expect(uploadsHtml).toContain('accept=".txt,.hh"')
     expect(uploadsHtml).toContain('4 / 100,000 手牌')
 
-    const metrics: GtoReportMetric[] = [
+    const metrics: GtoReportMetricRow[] = [
       {
         statKey: 'VPIP',
         label: 'VPIP',

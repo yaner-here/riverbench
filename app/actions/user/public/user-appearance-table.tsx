@@ -1,6 +1,6 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { type AppearancePrefs, type TextShadowStyle } from '../../../ui/public/appearance-engine.ts'
+import type { AppearancePrefs, TextShadowStyle } from '../../../data/public/settings-defaults.ts'
 
 type AppearanceTableThemeProps = {
   appearance: AppearancePrefs

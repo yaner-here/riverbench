@@ -1,7 +1,8 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
-import { CardMini, GradeBadgeIcon, parseCards } from '../../../ui/public/icons.tsx'
-import { formatShortId, parseHandTurns } from './practice-hand-detail.tsx'
+import { GradeBadgeIcon } from '../../../ui/public/icons.tsx'
+import { formatShortId } from './practice-hand-detail.tsx'
+import { PracticeHandStrategyCells } from './practice-hand-strategy-cells.tsx'
 import { GRADE_META, SEAT_POSITIONS, type PracticeHandItem, type PracticeSessionItem } from './practice-types.ts'
 
 type PracticeHandFiltersProps = {
@@ -206,9 +207,6 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
               </tr>
             ) : (
               hands.map((h, idx) => {
-                const hole = parseCards(h.holeCards)
-                const board = parseCards(h.board)
-                const turns = parseHandTurns(h)
                 const gMeta = GRADE_META[h.grade] ?? GRADE_META.correct
                 const parentSession = sessionsById[h.sessionId]
                 const sessionHref = `/practice/sessions/${encodeURIComponent(h.sessionId)}?handId=${encodeURIComponent(h.id)}`
@@ -258,56 +256,12 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                     <td>{h.format}</td>
                     <td>{h.potType}</td>
                     <td class="font-semibold">{h.heroPos}</td>
-                    <td>
-                      <span class="inline-flex gap-1">
-                        {hole.map((c, i) => (
-                          <CardMini key={i} rank={c.rank} suit={c.suit} />
-                        ))}
-                      </span>
-                    </td>
-                    <td>
-                      {board.length ? (
-                        <span class="inline-flex gap-1">
-                          {board.map((c, i) => (
-                            <CardMini key={i} rank={c.rank} suit={c.suit} />
-                          ))}
-                        </span>
-                      ) : (
-                        <span class="text-text-secondary">翻前</span>
-                      )}
-                    </td>
-                    <td>
-                      {turns.length > 0 ? (
-                        <div class="flex items-center gap-1 flex-wrap max-w-[180px]">
-                          {turns.slice(0, 3).map((t) => (
-                            <button
-                              key={t.index}
-                              type="button"
-                              data-tst={`hand_row_turn_pill_${idx}_${t.index}`}
-                              class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-[10px] text-text-secondary hover:text-primary-main border border-white/10"
-                              mix={on('click', (e) => {
-                                e.stopPropagation()
-                                openHandModal(h, t.index)
-                              })}
-                            >
-                              T{t.index + 1} {t.code || t.label}
-                            </button>
-                          ))}
-                          {turns.length > 3 ? (
-                            <span class="text-[10px] text-text-secondary">+{turns.length - 3}</span>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <span class="text-text-secondary">—</span>
-                      )}
-                    </td>
-                    <td class="font-semibold text-primary-main">{h.gtoScore.toFixed(1)}%</td>
-                    <td>
-                      <span class={h.evLossBb > 0.1 ? 'text-error-main' : 'text-text-primary'}>
-                        {h.evLossBb.toFixed(2)} bb
-                      </span>
-                      <span class="text-text-secondary ml-1">({h.evLossPotPct.toFixed(1)}%)</span>
-                    </td>
+                    <PracticeHandStrategyCells
+                      hand={h}
+                      rowIndex={idx}
+                      source="history"
+                      onOpenTurn={(turnIndex) => openHandModal(h, turnIndex)}
+                    />
                     <td>
                       <div class="flex items-center gap-1.5">
                         <a

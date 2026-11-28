@@ -1,12 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import {
-  APPEARANCE_PRESETS,
-  COLOR_SLOT_GROUPS,
-  type AppearancePrefs,
-  type AppearancePresetId,
-  type ColorSlotKey,
-} from '../../../ui/public/appearance-engine.ts'
+import type { AppearancePrefs, AppearancePresetId, ColorSlotKey } from '../../../data/public/settings-defaults.ts'
+import { APPEARANCE_PRESETS, COLOR_SLOT_GROUPS } from '../../../ui/public/appearance-engine.ts'
 
 const PREVIEW_CELLS = [
   { hand: 'AA', freqR: 85, freqC: 15, freqX: 0, ev: '+6.42' },

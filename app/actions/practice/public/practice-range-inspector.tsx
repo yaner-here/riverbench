@@ -3,8 +3,10 @@ import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { ranks } from '../../../data/public/poker.js'
 import { CardMini } from '../../../ui/public/icons.tsx'
-import type { RangeBuilderAttemptItem, SpotSolutionPayload, SpotHandCell } from './practice-types.ts'
+import type { SpotSolutionPayload } from './practice-types.ts'
 import { type RangeBrush, type RangeBuilderHistory } from './range-builder-engine.ts'
+import type { GtoHandClassCell } from '../../../data/public/gto-library-types.ts'
+import type { RangeBuilderAttemptRecord } from '../../../data/public/practice-records.ts'
 
 const BRUSH_META: Record<RangeBrush, { label: string; color: string }> = {
   Raise: { label: '加注 Raise / Bet', color: 'var(--clr-R1)' },
@@ -98,9 +100,9 @@ type RangeBuilderInspectorProps = {
   gradeResult: { accuracyPct: number; mistakes: Array<{ hand: string; delta: number; }>; gradedCells: number; cellDeltas: Record<string, number>; } | null
   raiseWeightSum: number
   callWeightSum: number
-  attempts: RangeBuilderAttemptItem[]
+  attempts: RangeBuilderAttemptRecord[]
   activeHand: string
-  activeGtoCell?: SpotHandCell
+  activeGtoCell?: GtoHandClassCell
   history: RangeBuilderHistory
   paintCategory: (predicate: (hc: string) => boolean) => void
   sp: RangeSpotPreset

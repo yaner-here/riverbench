@@ -1,6 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
-import { HOTKEY_CATALOG, HOTKEY_CATEGORIES, type HotkeyCategory, type HotkeysPrefs, type HotkeyCatalogItem } from '../../../ui/public/hotkeys-engine.ts'
+import type { HotkeysPrefs } from '../../../data/public/settings-defaults.ts'
+import { HOTKEY_CATALOG, HOTKEY_CATEGORIES, type HotkeyCategory, type HotkeyCatalogItem } from '../../../ui/public/hotkeys-engine.ts'
 
 type HotkeyGroupsProps = {
   hotkeys: HotkeysPrefs

@@ -1,22 +1,18 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
-import {
-  countActiveFilterBadges,
-  type AnalyzeFilterState,
-  type FilterPopoverId,
-  type SavedFilterRow,
-} from './analyze-types.ts'
+import { countActiveFilterBadges, type AnalyzeFilterState, type FilterPopoverId } from './analyze-types.ts'
 import { AnalyzeFilterToolbar, SavedFilterMenu } from './analyze-filter-toolbar.tsx'
 import { StreetActionFilters, HandDetailFilters, HoleCardFilters } from './analyze-action-filters.tsx'
 import { StatisticsFilters, GameTypeFilters, OtherFilters } from './analyze-report-filters.tsx'
+import type { SavedFilterRecord } from '../../../data/public/hand-history-types.ts'
 
 export interface AnalyzeFilterBarProps {
   filters: AnalyzeFilterState
   appliedFilters?: AnalyzeFilterState
   openPopover: FilterPopoverId | null
   totalMatched: number | null
-  savedFilters: SavedFilterRow[]
+  savedFilters: SavedFilterRecord[]
   savedMenuOpen: boolean
   savingFilter: boolean
   onTogglePopover: (id: FilterPopoverId) => void
@@ -26,7 +22,7 @@ export interface AnalyzeFilterBarProps {
   onResetFilters: () => void
   onToggleSavedMenu: () => void
   onSaveFilter: (name: string) => void
-  onLoadSavedFilter: (item: SavedFilterRow) => void
+  onLoadSavedFilter: (item: SavedFilterRecord) => void
   onDeleteSavedFilter: (id: string) => void
 }
 

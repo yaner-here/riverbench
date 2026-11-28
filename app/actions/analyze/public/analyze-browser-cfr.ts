@@ -1,10 +1,7 @@
 import { cards, cardText } from '../../../data/public/poker.js'
 import { isCfrAbortError, runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
-import {
-  parseHandReplay,
-  type HandGradingInfo,
-  type HandHistoryRow,
-} from './analyze-types.ts'
+import { parseHandReplay } from './analyze-types.ts'
+import type { HandGradingProvenance, HandHistoryRecord } from '../../../data/public/hand-history-types.ts'
 
 export { isCfrAbortError }
 
@@ -22,14 +19,14 @@ export interface BrowserCfrGradeResult {
   evLossBb: number
   evLossPct: number
   freqDiffPct: number
-  gtoResult: HandHistoryRow['gtoResult']
+  gtoResult: HandHistoryRecord['gtoResult']
   status: 'solved'
-  grading: HandGradingInfo
+  grading: HandGradingProvenance
 }
 
 function derivePostflopPositionRange(
   pos: string,
-  potType: HandHistoryRow['potType'],
+  potType: HandHistoryRecord['potType'],
   playersCount: number,
   isAggressor: boolean,
 ): string {
@@ -137,7 +134,7 @@ function computePriorCommittedBb(
  * a self-contained Browser Web Worker CFR request (zero server CPU usage).
  */
 export function buildHandBrowserCfrSpot(
-  hand: HandHistoryRow,
+  hand: HandHistoryRecord,
   iterations = 240,
 ): HandBrowserCfrSpot | null {
   const replay = parseHandReplay(hand)
@@ -303,7 +300,7 @@ function canonicalHoleKey(holeCards: readonly string[]): string {
  * Hero's exact combo & decision on the recorded postflop street.
  */
 export async function gradeHandWithBrowserCfr(
-  hand: HandHistoryRow,
+  hand: HandHistoryRecord,
   opts?: {
     iterations?: number
     onProgress?: (pct: number) => void
@@ -384,7 +381,7 @@ export async function gradeHandWithBrowserCfr(
   const evLossPct = Number(Math.min(100, (evLossBb / Math.max(1, result.potBb)) * 100).toFixed(1))
   const freqDiffPct = Number((Math.max(0, maxP - chosenP) * 100).toFixed(1))
 
-  let gtoResult: HandHistoryRow['gtoResult'] = 'correct'
+  let gtoResult: HandHistoryRecord['gtoResult'] = 'correct'
   if (chosenP >= maxP - 0.04 || evLossBb <= 0.02) gtoResult = 'best'
   else if (chosenP >= 0.05 && evLossBb <= 0.15) gtoResult = 'correct'
   else if (evLossBb <= 0.35) gtoResult = 'inaccuracy'

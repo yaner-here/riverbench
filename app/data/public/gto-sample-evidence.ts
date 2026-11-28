@@ -1,5 +1,4 @@
-import type { GtoSampleEvidence } from '../storage/interfaces.ts'
-export type { GtoSampleEvidence } from '../storage/interfaces.ts'
+import type { GtoSampleEvidence } from './gto-library-types.ts'
 
 export function hasConditionalGtoStats(spot: { sampleEvidence?: GtoSampleEvidence }): boolean {
   return spot.sampleEvidence?.conditionalStatsAvailable !== false

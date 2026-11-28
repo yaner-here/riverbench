@@ -1,11 +1,12 @@
 import type { Handle, Dispatched } from 'remix/component'
-import { buildHandsCsv, type HandHistoryRow, type SortKey } from './analyze-types.ts'
+import { buildHandsCsv, type SortKey } from './analyze-types.ts'
 import { DEFAULT_COLUMNS, type HandColumnDef } from './hand-columns.ts'
 import { HandsTableContent } from './analyze-hands-table-ui.tsx'
 import { HandsTableToolbar } from './analyze-hands-toolbar.tsx'
+import type { HandHistoryRecord } from '../../../data/public/hand-history-types.ts'
 
 export interface HandsTableViewProps {
-  rows: HandHistoryRow[]
+  rows: HandHistoryRecord[]
   total: number
   loading: boolean
   importingDemo: boolean
@@ -25,7 +26,7 @@ export interface HandsTableViewProps {
   onMoveColumnStep: (key: string, delta: -1 | 1) => void
   onResetColumns: () => void
   onPageChange: (nextPage: number) => void
-  onOpenReplay: (hand: HandHistoryRow) => void
+  onOpenReplay: (hand: HandHistoryRecord) => void
   onSaveNoteTag: (handId: string, patch: { note?: string; tag?: string; tagColor?: string }) => Promise<boolean | void>
   onExportCsv?: () => void
   cfrBatchStatus?: string
@@ -57,7 +58,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
     document.addEventListener('keydown', onDocKeyDown, { signal: handle.signal })
   })
 
-  const triggerCsvExport = (rows: HandHistoryRow[]) => {
+  const triggerCsvExport = (rows: HandHistoryRecord[]) => {
     if (!rows.length || typeof URL === 'undefined' || typeof document === 'undefined') return
     const csv = buildHandsCsv(rows)
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' })
@@ -134,7 +135,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
       colMenuOpen = false
       void handle.update()
     }
-    const onToggleNoteEditor = (isEditing: boolean, r: HandHistoryRow) => {
+    const onToggleNoteEditor = (isEditing: boolean, r: HandHistoryRecord) => {
       if (isEditing) {
         editingHandId = null
       } else {
@@ -157,7 +158,7 @@ export function HandsTableView(handle: Handle<HandsTableViewProps>) {
       editNote = e.currentTarget.value
       void handle.update()
     }
-    const onSaveNote = async (r: HandHistoryRow) => {
+    const onSaveNote = async (r: HandHistoryRecord) => {
       const saved = await onSaveNoteTag(r.id, {
         note: editNote,
         tag: editTag,

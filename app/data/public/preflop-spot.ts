@@ -1,4 +1,4 @@
-import type { GtoSpotPayload, GtoSpotQuery } from '../storage/interfaces.ts'
+import type { GtoSpotPayload, GtoSpotQuery } from './gto-library-types.ts'
 import { solveCustomSpotInBrowser } from './browser-cfr.ts'
 import { normalizeSampleEvidence } from './gto-sample-evidence.ts'
 import {

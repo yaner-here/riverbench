@@ -2,7 +2,7 @@ import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
 import { RANKS_DESC, parseBoardCards } from '../../../data/public/hand-progression.ts'
-import type { FlopReportItem } from './study-types.ts'
+import type { GtoFlopReportRow } from '../../../data/public/gto-library-types.ts'
 
 type StudyFlopReportsProps = {
   reportSearch: string
@@ -15,7 +15,7 @@ type StudyFlopReportsProps = {
   reportConnClass: 'all' | 'connected' | 'oesd' | 'disconnected'
   reportHighCard: string
   reportsLoading: boolean
-  visibleReportRows: FlopReportItem[]
+  visibleReportRows: GtoFlopReportRow[]
   onReportSearchInput: (e: Dispatched<Event, HTMLInputElement>) => void
   onReportSortByChange: (e: Dispatched<Event, HTMLSelectElement>) => void
   onToggleReportSortDirection: () => void
@@ -24,7 +24,7 @@ type StudyFlopReportsProps = {
   onReportSuitClassClick: (sc: 'rainbow' | 'flush_draw' | 'monotone') => void
   onReportConnClassClick: (cc: 'connected' | 'oesd') => void
   onReportHighCardChange: (e: Dispatched<Event, HTMLSelectElement>) => void
-  onOpenReportSpot: (row: FlopReportItem) => void
+  onOpenReportSpot: (row: GtoFlopReportRow) => void
 }
 
 export function StudyFlopReports(handle: Handle<StudyFlopReportsProps>) {

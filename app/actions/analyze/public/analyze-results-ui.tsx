@@ -2,17 +2,12 @@ import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { grid } from '../../../data/public/poker.js'
 import { CardMini, GradeBadgeIcon } from '../../../ui/public/icons.tsx'
-import {
-  getTagColorInfo,
-  parseCardPairs,
-  toGradeBadgeKind,
-  type HandHistoryRow,
-  type HandResultsData,
-} from './analyze-types.ts'
+import { getTagColorInfo, parseCardPairs, toGradeBadgeKind } from './analyze-types.ts'
+import type { HandHistoryRecord, HandResultsSummary } from '../../../data/public/hand-history-types.ts'
 
 type ResultsToolbarProps = {
   embedded: boolean | undefined
-  summary: HandResultsData
+  summary: HandResultsSummary
   shareFeedback: string
   onShareFeedbackClick: () => Promise<void>
 }
@@ -44,7 +39,7 @@ export function ResultsToolbar(handle: Handle<ResultsToolbarProps>) {
 }
 
 type ResultsSummaryProps = {
-  summary: HandResultsData
+  summary: HandResultsSummary
   fmtBb: (v: number | null) => string
 }
 
@@ -139,7 +134,7 @@ type ResultsHeatmapProps = {
   selectedHandClass: string
   setSelectedHandClass: (nextHc: string) => void
   heatmapMode: 'all' | 'wins' | 'losses'
-  summary: HandResultsData
+  summary: HandResultsSummary
   fmtBb: (v: number | null) => string
   onHeatmapModeClick: (mode: 'all' | 'wins' | 'losses') => void
 }
@@ -234,14 +229,14 @@ export function ResultsHeatmap(handle: Handle<ResultsHeatmapProps>) {
 
 type ResultsHandsTableProps = {
   selectedHandClass: string
-  filteredTableHands: HandHistoryRow[]
-  summary: HandResultsData
+  filteredTableHands: HandHistoryRecord[]
+  summary: HandResultsSummary
   resultsTotalPages: number
   clampedTablePage: number
   drillLoading: boolean | undefined
-  pagedTableHands: HandHistoryRow[]
+  pagedTableHands: HandHistoryRecord[]
   fmtBb: (v: number | null) => string
-  onOpenReplay: (hand: HandHistoryRow) => void
+  onOpenReplay: (hand: HandHistoryRecord) => void
   onPreviousPage: () => void
   onNextPage: () => void
 }

@@ -1,6 +1,6 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { type GtoReportMetric } from './analyze-types.ts'
+import type { GtoReportMetricRow } from '../../../data/public/hand-history-types.ts'
 
 type GtoReportFiltersProps = {
   streetFilter: 'all' | 'flop' | 'turn' | 'river' | 'preflop'
@@ -128,8 +128,8 @@ export function GtoReportFilters(handle: Handle<GtoReportFiltersProps>) {
 
 type GtoReportMetricListProps = {
   loading: boolean
-  metrics: GtoReportMetric[]
-  activeMetric: GtoReportMetric | null
+  metrics: GtoReportMetricRow[]
+  activeMetric: GtoReportMetricRow | null
   diffColor: (diff: number | null) => 'var(--palette-text-secondary)' | 'var(--app-clr-mistake)' | 'var(--app-clr-best_move)'
   onChangeFilter: (next: {
     street?: 'all' | 'preflop' | 'flop' | 'turn' | 'river'
@@ -208,7 +208,7 @@ export function GtoReportMetricList(handle: Handle<GtoReportMetricListProps>) {
 }
 
 type GtoReportMetricDetailProps = {
-  activeMetric: GtoReportMetric
+  activeMetric: GtoReportMetricRow
   diffColor: (diff: number | null) => 'var(--palette-text-secondary)' | 'var(--app-clr-mistake)' | 'var(--app-clr-best_move)'
   fmtDiff: (diff: number | null) => string
   focusedPos: string

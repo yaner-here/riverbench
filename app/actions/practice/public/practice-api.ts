@@ -1,14 +1,14 @@
 import { routes } from '../../../routes.ts'
 import type {
-  FlopReportRow,
   GtoGameModeItem,
   PracticeDrillItem,
   PracticeHandItem,
   PracticeSessionItem,
   PracticeStatsOverview,
-  RangeBuilderAttemptItem,
   SpotSolutionPayload,
 } from './practice-types.ts'
+import type { GtoFlopReportRow } from '../../../data/public/gto-library-types.ts'
+import type { RangeBuilderAttemptRecord } from '../../../data/public/practice-records.ts'
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -193,7 +193,7 @@ export async function apiTogglePracticeHandStar(id: string, starred: boolean): P
   })
 }
 
-export async function apiListRangeBuilderAttempts(): Promise<{ attempts: RangeBuilderAttemptItem[] }> {
+export async function apiListRangeBuilderAttempts(): Promise<{ attempts: RangeBuilderAttemptRecord[] }> {
   return fetchJson(routes.workbenchApi.rangeBuilderGet.href())
 }
 
@@ -204,7 +204,7 @@ export async function apiSaveRangeBuilderAttempt(input: {
   difficulty: 'easy' | 'medium' | 'hard'
   accuracyPct: number
   userGrid: Record<string, Record<string, number>>
-}): Promise<RangeBuilderAttemptItem> {
+}): Promise<RangeBuilderAttemptRecord> {
   return fetchJson(routes.workbenchApi.rangeBuilderPost.href(), {
     method: 'POST',
     body: JSON.stringify(input),
@@ -251,7 +251,7 @@ export async function apiListAggregatedReports(query: {
   subset?: string
   highCard?: string
   limit?: number
-}): Promise<{ rows: FlopReportRow[]; total: number }> {
+}): Promise<{ rows: GtoFlopReportRow[]; total: number }> {
   const sp = new URLSearchParams()
   sp.set('gametype', query.gametype)
   sp.set('depth', query.depth)

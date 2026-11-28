@@ -2,7 +2,8 @@ import { attrs, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
-import { formatHandDate, type AnalysisBatchRow } from './analyze-types.ts'
+import { formatHandDate } from './analyze-types.ts'
+import type { AnalysisBatchRecord } from '../../../data/public/hand-history-types.ts'
 
 type UploadsDropzoneProps = {
   dragActive: boolean
@@ -134,8 +135,8 @@ export function UploadBatchFilters(handle: Handle<UploadBatchFiltersProps>) {
 
 type UploadBatchListProps = {
   loading: boolean
-  batches: AnalysisBatchRow[]
-  filteredBatches: AnalysisBatchRow[]
+  batches: AnalysisBatchRecord[]
+  filteredBatches: AnalysisBatchRecord[]
   onViewBatchHands: (batchId: string) => void
   onDeleteBatch: (batchId: string) => Promise<void>
 }

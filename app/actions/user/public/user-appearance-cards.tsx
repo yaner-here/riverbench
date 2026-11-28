@@ -1,6 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { CARD_BACK_SWATCHES, type AppearancePrefs, type CardThemeMode, type ColorSlotKey } from '../../../ui/public/appearance-engine.ts'
+import type { AppearancePrefs, CardThemeMode, ColorSlotKey } from '../../../data/public/settings-defaults.ts'
+import { CARD_BACK_SWATCHES } from '../../../ui/public/appearance-engine.ts'
 import { CardMini } from '../../../ui/public/icons.tsx'
 
 type AppearanceCardsProps = {

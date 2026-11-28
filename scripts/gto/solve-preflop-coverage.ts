@@ -1,8 +1,9 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { join } from 'node:path'
-import { normalizeSampleEvidence, type GtoSampleEvidence } from '../../app/data/public/gto-sample-evidence.ts'
-import type { GtoSpotPayload } from '../../app/data/storage/interfaces.ts'
+import type { GtoSampleEvidence } from '../../app/data/public/gto-library-types.ts'
+import { normalizeSampleEvidence } from '../../app/data/public/gto-sample-evidence.ts'
+import type { GtoSpotPayload } from '../../app/data/public/gto-library-types.ts'
 import { sha256 } from './batch-validation.ts'
 import { convertNativeSolveToSpotPayload, type NativeActionMapping } from './convert-native-output.ts'
 import {

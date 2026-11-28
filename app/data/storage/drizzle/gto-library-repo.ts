@@ -8,8 +8,8 @@ import type {
   GtoGameModeFilter,
   GtoSpotPayload,
   GtoSpotQuery,
-  IGtoLibraryRepository,
-} from '../interfaces.ts'
+} from '../../public/gto-library-types.ts'
+import type { IGtoLibraryRepository } from '../interfaces.ts'
 import type { GtoDb } from './connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from './schema.ts'
 

@@ -1,7 +1,7 @@
 import type { StatsBreakdownTab } from './analyze-stats-view.tsx'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { type HandStatsBreakdownRow, type HandStatsData } from './analyze-types.ts'
+import type { HandStatsBreakdownRow, HandStatsSummary } from '../../../data/public/hand-history-types.ts'
 
 const BREAKDOWN_LABELS: Record<string, string> = {
   preflop: '翻前 Preflop',
@@ -20,7 +20,7 @@ function formatStat(value: number | null, digits: number, unit: '%' | ' bb') {
 }
 
 type StatsSummaryProps = {
-  stats: HandStatsData
+  stats: HandStatsSummary
 }
 
 export function StatsSummary(handle: Handle<StatsSummaryProps>) {
