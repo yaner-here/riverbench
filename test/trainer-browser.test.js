@@ -22,9 +22,19 @@ function setupBrowser() {
   const fetchReal = window.fetch.bind(window)
   window.trainerRequests = []
   window.trainerReady = false
+  window.trainerWrites = []
+  window.trainerWriteMode = 'normal'
   window.fetch = async (input, options) => {
     const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href)
     if (url.pathname.includes('/practice-hands/totals')) window.trainerReady = true
+    if (/\/practice-hands\/?$/.test(url.pathname) && options?.method === 'POST') {
+      window.trainerWrites.push(JSON.parse(options.body))
+      if (window.trainerWriteMode === 'fail') return Response.json({ error: 'test write unavailable' }, { status: 503 })
+      if (window.trainerWriteMode === 'lose-ack') {
+        await fetchReal(input, options)
+        return Response.json({ error: 'test response unavailable' }, { status: 503 })
+      }
+    }
     if (!url.pathname.includes('/solutions/spot-solution')) return fetchReal(input, options)
     const query = Object.fromEntries(url.searchParams)
     window.trainerRequests.push(query)
@@ -57,7 +67,8 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     const temp = await realpath(tmpdir())
     profile = await mkdtemp(join(temp, 'rwb-trainer-test-'))
     chromium = Bun.spawn([
-      chromePath, '--headless', '--disable-background-networking', '--no-first-run',
+      chromePath, '--headless', '--disable-gpu', '--disable-background-networking',
+      '--disable-component-update', '--disable-default-apps', '--no-first-run',
       '--remote-debugging-port=0', '--user-data-dir=' + profile, 'about:blank',
     ], { stdout: 'ignore', stderr: 'ignore' })
     const address = await waitFor(
@@ -108,11 +119,19 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       socket.close()
     }
     server?.kill()
-    if (await Promise.race([chromium?.exited, Bun.sleep(1500).then(() => null)]) === null) chromium?.kill()
-    if (profile && dirname(profile) === await realpath(tmpdir()) && basename(profile).startsWith('rwb-trainer-test-')) {
-      await rm(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 })
+    if (chromium && await Promise.race([chromium.exited, Bun.sleep(2500).then(() => null)]) === null) {
+      chromium.kill()
+      await chromium.exited
     }
-  }, 6_000)
+    if (profile && dirname(profile) === await realpath(tmpdir()) && basename(profile).startsWith('rwb-trainer-test-')) {
+      try {
+        await rm(profile, { recursive: true, force: true, maxRetries: 6, retryDelay: 200 })
+      } catch (error) {
+        if (!['EBUSY', 'EPERM', 'ENOTEMPTY'].includes(error.code)) throw error
+        console.warn('Chromium still holds the temporary test profile:', profile)
+      }
+    }
+  }, 10_000)
 
   async function evaluate(expression) {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
@@ -172,5 +191,42 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(actions.some((label) => label.startsWith('Raise'))).toBe(true)
     expect(actions).not.toContain('Check')
   }, 20_000)
+
+  test('stopping reports a failed write and retries the same result exactly once', async () => {
+    await open({ board: 'AsKd7c', fh_trainer_mode: 'single_spot', hand_tmp: 'AhAd' })
+    await ready()
+    await evaluate('window.trainerWriteMode = "fail"')
+    await click(table(0) + ' ' + action)
+    await evaluateUntil('document.body.innerText.includes("手牌保存失败")', 'initial failed write')
+    await click('[data-tst=btn-stop-session]')
+    await click('[data-tst=btn-confirm-stop-session]')
+    const rejected = () => evaluateUntil(
+      'document.body.innerText.includes("无法保存本次训练") || document.body.innerText.includes("已保存本次训练")',
+      'save result',
+    )
+    const dialog = 'dialog[aria-label="结束本次训练"][open]'
+    const saved = () => evaluate('document.body.innerText.includes("已保存本次训练")')
+    const count = () => evaluate(`(async () => {
+      const id = window.trainerWrites[0].sessionId
+      const response = await fetch('/poker/practice/practice-hands/?sessionId=' + id)
+      return (await response.json()).total
+    })()`)
+    await rejected()
+    expect(await saved()).toBe(false)
+    expect(await evaluate(exists(dialog))).toBe(true)
+    expect(await count()).toBe(0)
+
+    await evaluate('window.trainerWriteMode = "lose-ack"')
+    await click('[data-tst=btn-confirm-stop-session]')
+    await evaluateUntil('document.body.innerText.includes("test response unavailable")', 'response failure')
+    expect(await saved()).toBe(false)
+    expect(await count()).toBe(1)
+
+    await evaluate('window.trainerWriteMode = "normal"')
+    await click('[data-tst=btn-confirm-stop-session]')
+    await evaluateUntil('document.body.innerText.includes("已保存本次训练")', 'successful retry')
+    expect(await evaluate(exists(dialog))).toBe(false)
+    expect(await count()).toBe(1)
+  }, 25_000)
 })
 

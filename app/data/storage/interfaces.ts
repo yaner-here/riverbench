@@ -620,11 +620,11 @@ export interface IPracticeRepository {
   updateDrill(userId: string, id: string, patch: Partial<Pick<PracticeDrillRecord, 'name' | 'format' | 'tags' | 'starred' | 'sortOrder' | 'configJson'>>): PracticeDrillRecord | null
   deleteDrill(userId: string, id: string): boolean
   listSessions(userId: string, opts?: { format?: string; starredOnly?: boolean; limit?: number }): PracticeSessionRecord[]
-  createSessionRecord(userId: string, input: Omit<PracticeSessionRecord, 'id' | 'userId' | 'createdAt'>): PracticeSessionRecord
+  createSessionRecord(userId: string, input: Omit<PracticeSessionRecord, 'id' | 'userId' | 'createdAt'>, id?: string): PracticeSessionRecord
   updateSession(userId: string, id: string, patch: { starred?: boolean; name?: string }): PracticeSessionRecord | null
   toggleSessionStar(userId: string, id: string, starred: boolean): boolean
   listPracticeHands(userId: string, filter?: PracticeHandFilter): { rows: PracticeHandRecord[]; total: number }
-  recordPracticeHand(userId: string, input: Omit<PracticeHandRecord, 'id' | 'userId' | 'createdAt'>): PracticeHandRecord
+  recordPracticeHand(userId: string, input: Omit<PracticeHandRecord, 'id' | 'userId' | 'createdAt'>, id?: string): PracticeHandRecord
   togglePracticeHandStar(userId: string, id: string, starred: boolean): boolean
   getPracticeTotals(userId: string, opts?: { format?: string }): PracticeStatsOverview
   listRangeBuilderAttempts(userId: string, opts?: { limit?: number }): RangeBuilderAttemptRecord[]

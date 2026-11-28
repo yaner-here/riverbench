@@ -248,10 +248,10 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
   createSessionRecord(
     userId: string,
     input: Omit<PracticeSessionRecord, 'id' | 'userId' | 'createdAt'>,
+    id: string = crypto.randomUUID(),
   ): PracticeSessionRecord {
-    const id = crypto.randomUUID()
     const createdAt = Date.now()
-    this.db
+    const created = this.db
       .insert(practiceSessions)
       .values({
         id,
@@ -270,8 +270,13 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
         gradingCountsJson: JSON.stringify(input.gradingCounts),
         createdAt,
       })
-      .run()
-    return { ...input, id, userId, createdAt }
+      .onConflictDoNothing({ target: practiceSessions.id })
+      .returning()
+      .get()
+    const session = created ?? this.db.select().from(practiceSessions)
+      .where(and(eq(practiceSessions.id, id), eq(practiceSessions.userId, userId))).get()
+    if (!session) throw new Error('无法创建练习场次。')
+    return mapSession(session)
   }
 
   updateSession(
@@ -406,14 +411,14 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
   recordPracticeHand(
     userId: string,
     input: Omit<PracticeHandRecord, 'id' | 'userId' | 'createdAt'>,
+    id: string = crypto.randomUUID(),
   ): PracticeHandRecord {
     const sid = typeof input.sessionId === 'string' ? input.sessionId.trim() : ''
     if (!sid) {
       throw new Error('必须提供有效的练习场次 sessionId。')
     }
-    const id = crypto.randomUUID()
     const createdAt = Date.now()
-    this.db.transaction(() => {
+    return this.db.transaction(() => {
       const sess = this.db
         .select({ id: practiceSessions.id })
         .from(practiceSessions)
@@ -422,7 +427,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
       if (!sess) {
         throw new Error('无效的练习场次 sessionId。')
       }
-      this.db
+      const created = this.db
         .insert(practiceHands)
         .values({
           id,
@@ -443,10 +448,19 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
           starred: input.starred ? 1 : 0,
           createdAt,
         })
-        .run()
-      this.syncSessionAndDrillMetrics(userId, sid)
+        .onConflictDoNothing({ target: practiceHands.id })
+        .returning()
+        .get()
+      if (created) {
+        this.syncSessionAndDrillMetrics(userId, sid)
+        return mapPracticeHand(created)
+      }
+      const saved = this.db.select().from(practiceHands).where(and(
+        eq(practiceHands.id, id), eq(practiceHands.userId, userId), eq(practiceHands.sessionId, sid),
+      )).get()
+      if (!saved) throw new Error('无法保存练习记录。')
+      return mapPracticeHand(saved)
     })
-    return { ...input, sessionId: sid, id, userId, createdAt }
   }
 
   togglePracticeHandStar(userId: string, id: string, starred: boolean): boolean {

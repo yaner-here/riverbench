@@ -65,6 +65,11 @@ interface TrainerDeal {
   villain: [string, string]
 }
 
+interface PendingDecision {
+  input: Omit<Parameters<typeof apiRecordPracticeHand>[0], 'sessionId'>
+  inFlight?: Promise<void>
+}
+
 function dealFromLink(link: TrainerUrlInit): Partial<TrainerDeal> {
   const board = link.boardStr.match(/../g) ?? []
   const [first, second] = link.heroCardsStr.match(/../g) ?? []
@@ -93,9 +98,10 @@ export function PracticeTrainerView(handle: Handle<{
 
   let sessionHands: SessionTelemetryHand[] = []
   let activeSessionId: string | null = null
-  let activeSessionPromise: Promise<string | null> | null = null
+  let activeSessionWriteId: string | null = null
+  let activeSessionPromise: Promise<string> | null = null
   let sessionEpoch = 0
-  let pendingPersistPromises: Promise<unknown>[] = []
+  const pendingDecisions = new Map<string, PendingDecision>()
   let overallTotals: PracticeStatsOverview | null = null
   let streakCount = 0
   let bestStreak = 0
@@ -109,6 +115,7 @@ export function PracticeTrainerView(handle: Handle<{
   let timeBankInterval: ReturnType<typeof setInterval> | undefined
   let statusBanner = ''
   let savingSession = false
+  let saveError = ''
   let lastQueryApplied = ''
   let initializedBrowser = false
 
@@ -122,13 +129,15 @@ export function PracticeTrainerView(handle: Handle<{
     }
   }
 
-  const ensureActiveSession = async (formatHint: string): Promise<string | null> => {
+  const ensureActiveSession = async (formatHint: string): Promise<string> => {
     if (activeSessionId) return activeSessionId
     if (activeSessionPromise) return activeSessionPromise
     const epochAtStart = sessionEpoch
+    const id = activeSessionWriteId ??= crypto.randomUUID()
     activeSessionPromise = (async () => {
       try {
         const created = await apiCreateSession({
+          id,
           drillId: activeDrill?.id ?? null,
           name: activeDrill ? activeDrill.name : `${settings.preflopAction} · ${settings.depth}bb Session`,
           format: formatHint || tables[0]?.format || 'Cash',
@@ -142,16 +151,37 @@ export function PracticeTrainerView(handle: Handle<{
           starred: false,
           gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
         })
-        if (handle.signal.aborted || epochAtStart !== sessionEpoch) return null
+        if (!created.id || epochAtStart !== sessionEpoch) throw new Error('无法创建练习场次。')
         activeSessionId = created.id
         return created.id
-      } catch {
-        return null
       } finally {
-        activeSessionPromise = null
+        if (sessionEpoch === epochAtStart) activeSessionPromise = null
       }
     })()
     return activeSessionPromise
+  }
+
+  const persistDecision = (id: string, decision: PendingDecision): Promise<void> => {
+    decision.inFlight ??= (async () => {
+      const sid = await ensureActiveSession(decision.input.format)
+      const saved = await apiRecordPracticeHand({ ...decision.input, sessionId: sid })
+      if (saved.id !== id) throw new Error('手牌写入未获确认。')
+      pendingDecisions.delete(id)
+      await refreshOverallTotals()
+      if (!handle.signal.aborted) {
+        window.dispatchEvent(new CustomEvent('rwb:practice-updated', { detail: { sessionId: sid } }))
+        void handle.update()
+      }
+    })().finally(() => {
+      decision.inFlight = undefined
+    })
+    return decision.inFlight
+  }
+
+  const savePendingDecisions = async () => {
+    const attempts = await Promise.allSettled(Array.from(pendingDecisions, ([id, decision]) => persistDecision(id, decision)))
+    const failure = attempts.find((result) => result.status === 'rejected')
+    if (failure) throw failure.reason
   }
 
   const clearTableTimers = (tIdx: number) => {
@@ -334,6 +364,7 @@ export function PracticeTrainerView(handle: Handle<{
     if (!trainerLive) {
       sessionEpoch++
       activeSessionId = null
+      activeSessionWriteId = null
       activeSessionPromise = null
       sessionHands = []
       streakCount = 0
@@ -362,7 +393,7 @@ export function PracticeTrainerView(handle: Handle<{
     })
 
     const item: SessionTelemetryHand = {
-      id: `${tbl.handNo}-${Date.now()}`,
+      id: crypto.randomUUID(),
       handNo: tbl.handNo,
       heroHole: tbl.heroHole.join(''),
       board: tbl.boardCards.join(''),
@@ -386,49 +417,28 @@ export function PracticeTrainerView(handle: Handle<{
       streakCount = 0
     }
 
-    const format = tbl.format || 'Cash'
-    const potType = tbl.potType
-    const heroPos = tbl.heroPos
-    const holeCards = tbl.heroHole.join('')
-    const board = tbl.boardCards.join('')
-    const actionsSnapshot = tbl.trail.map((step) => ({ ...step }))
-
-    // Ensure session exists and immediately persist decision to SQLite linked to activeSessionId
-    const persistTask = (async () => {
-      try {
-        const sid = await ensureActiveSession(format)
-        if (!sid) return
-        await apiRecordPracticeHand({
-          sessionId: sid,
-          format,
-          potType,
-          heroPos,
-          holeCards,
-          board,
-          grade: res.grade,
-          gtoScore: res.gtoScore,
-          evLossBb: res.evLossBb,
-          evLossPotPct: res.evLossPotPct,
-          freqDiffPct: res.freqDiffPct,
-          actions: actionsSnapshot,
-          spotUrl,
-          starred: false,
-        })
-        await refreshOverallTotals()
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(new CustomEvent('rwb:practice-updated', { detail: { sessionId: sid } }))
-        }
-        if (!handle.signal.aborted) void handle.update()
-      } catch (err) {
-        if (!handle.signal.aborted) {
-          statusBanner = err instanceof Error ? `手牌保存失败：${err.message}` : '手牌保存失败'
-          void handle.update()
-        }
+    const decision: PendingDecision = { input: {
+      id: item.id,
+      format: tbl.format || 'Cash',
+      potType: item.potType,
+      heroPos: item.heroPos,
+      holeCards: item.heroHole,
+      board: item.board,
+      grade: res.grade,
+      gtoScore: res.gtoScore,
+      evLossBb: res.evLossBb,
+      evLossPotPct: res.evLossPotPct,
+      freqDiffPct: res.freqDiffPct,
+      actions: tbl.trail.map((step) => ({ ...step })),
+      spotUrl,
+    } }
+    pendingDecisions.set(item.id, decision)
+    void persistDecision(item.id, decision).catch((err) => {
+      if (!handle.signal.aborted) {
+        statusBanner = err instanceof Error ? `手牌保存失败：${err.message}` : '手牌保存失败'
+        void handle.update()
       }
-    })().finally(() => {
-      pendingPersistPromises = pendingPersistPromises.filter((p) => p !== persistTask)
     })
-    pendingPersistPromises.push(persistTask)
   }
 
   const advanceStreetOrComplete = async (tbl: TrainerTableState, chosenAction: SpotActionItem, dealSeq: number) => {
@@ -754,7 +764,7 @@ export function PracticeTrainerView(handle: Handle<{
 
   const submitTableAction = async (tIdx: number, actionCode: string) => {
     const tbl = tables[tIdx]
-    if (!tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
+    if (savingSession || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
     clearInterval(timeBankInterval)
     timeBankInterval = undefined
     timeRemainingSec = null
@@ -828,7 +838,7 @@ export function PracticeTrainerView(handle: Handle<{
 
   const submitFrequencyAction = async (tIdx: number) => {
     const tbl = tables[tIdx]
-    if (!tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
+    if (savingSession || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
     clearInterval(timeBankInterval)
     timeBankInterval = undefined
     timeRemainingSec = null
@@ -873,64 +883,37 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const stopAndSaveSession = async () => {
-    stopTimers()
+    if (savingSession) return
     savingSession = true
+    saveError = ''
     void handle.update()
     try {
-      if (activeSessionPromise) {
-        await activeSessionPromise
-      }
-      if (pendingPersistPromises.length > 0) {
-        await Promise.allSettled([...pendingPersistPromises])
-      }
+      await savePendingDecisions()
       const n = sessionHands.length
       if (n > 0) {
+        if (!activeSessionId) throw new Error('场次写入未获确认。')
         const sessionName = activeDrill ? activeDrill.name : `${settings.preflopAction} · ${settings.depth}bb Session`
         const avgScore = (sessionHands.reduce((s, x) => s + x.gtoScore, 0) / n).toFixed(1)
-        if (activeSessionId) {
-          await apiPatchSession(activeSessionId, { name: sessionName })
-        } else {
-          const counts = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
-          let scoreSum = 0
-          let evLossSum = 0
-          let freqSum = 0
-          for (const h of sessionHands) {
-            counts[h.grade]++
-            scoreSum += h.gtoScore
-            evLossSum += h.evLossBb
-            freqSum += h.freqDiffPct
-          }
-          await apiCreateSession({
-            drillId: activeDrill?.id ?? null,
-            name: sessionName,
-            format: tables[0]?.format || 'Cash',
-            handsCount: n,
-            movesCount: n,
-            mistakesCount: counts.mistake + counts.blunder,
-            gtoScoreAvg: Number((scoreSum / n).toFixed(1)),
-            evLossTotal: Number(evLossSum.toFixed(2)),
-            evLossAvg: Number((evLossSum / n).toFixed(2)),
-            freqDiffAvg: Number((freqSum / n).toFixed(1)),
-            starred: false,
-            gradingCounts: counts,
-          })
-        }
+        const updated = await apiPatchSession(activeSessionId, { name: sessionName })
+        if (!updated.ok) throw new Error('场次写入未获确认。')
         await refreshOverallTotals()
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('rwb:practice-updated', { detail: { sessionId: activeSessionId } }))
         }
         statusBanner = `已保存本次训练 Session（${n} 手，平均 GTO 分数 ${avgScore}%）`
       }
+      stopTimers()
       trainerLive = false
       sessionEpoch++
       activeSessionId = null
+      activeSessionWriteId = null
       activeSessionPromise = null
       sessionHands = []
       streakCount = 0
       tables = tables.map((_, i) => createIdleTable(i, settings))
       closeTopLayerDialog(stopDialog)
     } catch (err) {
-      statusBanner = err instanceof Error ? err.message : '保存 Session 失败'
+      saveError = err instanceof Error ? `无法保存本次训练：${err.message}` : '无法保存本次训练。'
     } finally {
       savingSession = false
       void handle.update()
@@ -939,8 +922,16 @@ export function PracticeTrainerView(handle: Handle<{
 
   const applyDrill = async (drill: PracticeDrillItem, autoStart = true) => {
     if (activeDrill?.id !== drill.id && (activeSessionId || activeSessionPromise || sessionHands.length > 0)) {
+      try {
+        await savePendingDecisions()
+      } catch {
+        statusBanner = '当前练习仍有手牌保存失败，请重试保存后切换预设。'
+        void handle.update()
+        return
+      }
       sessionEpoch++
       activeSessionId = null
+      activeSessionWriteId = null
       activeSessionPromise = null
       sessionHands = []
       streakCount = 0
@@ -1279,6 +1270,7 @@ export function PracticeTrainerView(handle: Handle<{
           sessionAvgScore={sessionAvgScore}
           sessionEvLoss={sessionEvLoss}
           savingSession={savingSession}
+          saveError={saveError}
           stopAndSaveSession={stopAndSaveSession}
           setStopDialogRef={(el) => {
             stopDialog = el
