@@ -579,7 +579,16 @@ export interface IUserSettingsRepository {
   deleteSavedSpot(userId: string, id: string): boolean
 }
 
+export type ProfileHand = Pick<HandHistoryRecord,
+  'id' | 'playedAt' | 'site' | 'format' | 'heroNickname' | 'heroPos' | 'playersCount' |
+  'stakes' | 'holeCards' | 'board' | 'replayJson'
+>
+
 export interface IHandAnalysisRepository {
+  listProfileIdentities(userId: string, scope: HandHistoryFilter): Array<{ site: string; nickname: string; count: number }>
+  listProfileHands(userId: string, scope: HandHistoryFilter, site: string, nickname: string, limit: number): {
+    rows: ProfileHand[]; matched: number
+  }
   createBatch(userId: string, input: Omit<AnalysisBatchRecord, 'id' | 'userId' | 'createdAt'>): AnalysisBatchRecord
   listBatches(userId: string, opts?: { limit?: number; offset?: number }): AnalysisBatchRecord[]
   deleteBatch(userId: string, batchId: string): boolean

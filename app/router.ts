@@ -6,6 +6,7 @@ import { staticFiles } from 'remix/middleware/static'
 import { createRouter, type Middleware, type RouterContext } from 'remix/router'
 
 import analyzeController from './actions/analyze/controller.tsx'
+import decisionProfileController from './actions/decision-profile-api/controller.ts'
 import apiController from './actions/api/controller.ts'
 import rootController from './actions/controller.tsx'
 import workbenchApiController from './actions/workbench-api/controller.ts'
@@ -104,6 +105,7 @@ export function createAppRouter(options: AppRouterOptions = {}) {
   instance.map(routes.analyze, analyzeController)
   instance.map(routes.user, userController)
   instance.map(routes.workbenchApi, workbenchApiController)
+  instance.map(routes.decisionProfileApi, decisionProfileController)
   instance.map(routes.api, apiController)
 
   return instance

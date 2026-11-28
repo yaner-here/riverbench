@@ -1,5 +1,6 @@
 import { assets } from './app/assets.ts'
 import { defaultSolveCache, defaultStorage, router } from './app/router.ts'
+import { routes } from './app/routes.ts'
 
 const portArg = process.argv.indexOf('--port')
 const rawPort = (portArg >= 0 ? process.argv[portArg + 1] : undefined) ?? process.env.PORT ?? '3150'
@@ -8,11 +9,16 @@ if (!Number.isInteger(port) || port < 0 || port > 65535) {
   throw new Error('Invalid local port.')
 }
 
+const profileTrainPath = routes.decisionProfileApi.train.href().replace(/\/$/, '')
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port,
   maxRequestBodySize: 160 * 1024 * 1024,
-  fetch(request) {
+  fetch(request, server) {
+    if (request.method === 'POST' && new URL(request.url).pathname.replace(/\/$/, '') === profileTrainPath) {
+      // The worker has a 90-second deadline. Keep the connection open through that deadline.
+      server.timeout(request, 100)
+    }
     return router.fetch(request)
   },
   error(error) {
