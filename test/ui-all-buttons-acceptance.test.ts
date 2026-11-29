@@ -1916,6 +1916,17 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 30_000)
 
+  test('Study opens the library filters by default and allows collapsing them', async () => {
+    const browser = cdp
+    if (!browser) return
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
+    await browser.clickSelector('[data-tst="gmf_selector_opener"]')
+    const filters = '[data-tst="gmf-library-filters"]'
+    expect(await browser.eval(`document.querySelector('${filters}')?.open`)).toBe(true)
+    await browser.clickSelector(`${filters} summary`)
+    expect(await browser.eval(`document.querySelector('${filters}')?.open`)).toBe(false)
+  }, 15_000)
+
   test('Study colors AA on a two-ace flop after CO limp-calls BTN', async () => {
     const browser = cdp
     if (!browser) return

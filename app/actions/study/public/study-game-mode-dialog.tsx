@@ -179,7 +179,7 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
             </div>
           </div>
 
-          <details class="rw-surface-2 p-3">
+          <details open class="rw-surface-2 p-3" data-tst="gmf-library-filters">
             <summary class="cursor-pointer font-semibold text-text-primary">筛选解算库</summary>
             <div class="flex flex-col gap-3 pt-3">
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-[12px]">

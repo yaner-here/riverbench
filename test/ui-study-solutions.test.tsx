@@ -159,6 +159,12 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     expect(trainerUrl).toContain('preflop_actions=F-F-R2.5-F-F-R7-C')
   })
 
+  test('Study SSR opens the library filters by default', async () => {
+    const response = await router.fetch(new Request('http://127.0.0.1/study/strategy'))
+    expect(response.status).toBe(200)
+    expect(await response.text()).toMatch(/<details [^>]*\bopen\b[^>]*data-tst="gmf-library-filters"/)
+  })
+
   test('filterGameModes filters GMF catalog accurately across Format, Type, Players, Stack, Style, Search & Starred', () => {
     const starred = new Set(['Cash6mGeneral_6mNL25R25'])
     expect(
