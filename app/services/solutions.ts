@@ -22,5 +22,5 @@ export interface SolutionsService extends
   Pick<IGtoLibraryRepository, 'listGameModes' | 'listBoardUsage' | 'listAggregatedReports'>,
   Pick<IUserSettingsRepository, 'listSavedSpots' | 'createSavedSpot' | 'deleteSavedSpot'> {
   resolveSpot(query: GtoSpotQuery, options: SpotLookupOptions): SpotLookupResult
-  planFullTree(query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, nashConvTarget?: number): FullTreePlan
+  planFullTree(query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, nashConvTarget?: number | null): FullTreePlan
 }

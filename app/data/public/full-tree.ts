@@ -12,9 +12,11 @@ export const FULL_TREE_STOP_LABELS = {
 } as const
 export type FullTreeStopReason = keyof typeof FULL_TREE_STOP_LABELS
 
+export const DEFAULT_FULL_TREE_NASH_CONV_TARGET_BB = 0.05
+
 export interface FullTreeBudget {
   iterations?: number
-  nashConvTarget?: number
+  nashConvTarget?: number | null // Omitted uses the profile default, null disables the target.
 }
 
 export function parseFullTreeNashConvTarget(value: unknown): number | undefined {
@@ -44,6 +46,7 @@ export interface FullTreePlan {
   potType: string
   combinationsBySeat: Record<string, number>
   actorRangeClasses?: number
+  nashConvTarget?: number
   model: string
   trace: string
 }

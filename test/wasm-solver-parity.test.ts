@@ -78,7 +78,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
 
   test('full-tree WASM checks the same average policy at rounds 20 and 30 without changing continued training', () => {
     const wasm = getGtoWasmSync()
-    const solve = (max: number, target?: number) => solveFullTree(prepareFullTreePlan({
+    const solve = (max: number, target: number | null = null) => solveFullTree(prepareFullTreePlan({
       gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'F-F-F-R2.5-F-C', board: 'AsKd7c',
     }, 'vanilla', max, target), wasm)
     const at20 = solve(20)

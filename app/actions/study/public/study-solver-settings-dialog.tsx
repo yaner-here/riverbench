@@ -1,4 +1,5 @@
 import { on, ref, type Handle } from 'remix/component'
+import { DEFAULT_FULL_TREE_NASH_CONV_TARGET_BB } from '../../../data/public/full-tree.ts'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import {
   MAX_FAST_WASM_WORK_MULTIPLIER, MAX_WASM_SOLVE_ITERATIONS, MIN_FAST_WASM_WORK_MULTIPLIER,
@@ -25,6 +26,11 @@ function solverOptionCards(name: string, legend: string, options: Record<string,
 }
 
 const POSTFLOP_OPTION_LABELS = { ...POSTFLOP_ALGORITHM_LABELS, auto: '自动', fast: '快速近似' }
+
+function setNashConvInputDisabled(checkbox: HTMLInputElement, disabled: boolean) {
+  const target = checkbox.form?.elements.namedItem(checkbox.name.replace(/-off$/, '-target'))
+  if (target instanceof HTMLInputElement) target.disabled = disabled
+}
 
 export function StudySolverSettingsDialog(handle: Handle<{
   settings: StudySolverSettings
@@ -56,7 +62,11 @@ export function StudySolverSettingsDialog(handle: Handle<{
           handleDialogBackdropClick(event, () => closeTopLayerDialog(event.currentTarget))
         })]}
       >
-        <form noValidate aria-labelledby="study-solver-settings-title" class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={on('submit', (event) => {
+        <form noValidate aria-labelledby="study-solver-settings-title" class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={[on('reset', (event) => {
+          for (const checkbox of event.currentTarget.querySelectorAll<HTMLInputElement>('[data-nash-conv-off]')) {
+            setNashConvInputDisabled(checkbox, checkbox.defaultChecked)
+          }
+        }), on('submit', (event) => {
           event.preventDefault()
           const form = event.currentTarget
           const invalid = form.querySelector<HTMLInputElement>('input:invalid')
@@ -73,13 +83,13 @@ export function StudySolverSettingsDialog(handle: Handle<{
             algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
             wasmBudget: {
               iterations: data.get(`${street}-wasm-iterations`),
-              nashConvTarget: data.get(`${street}-wasm-nash-conv-target`),
+              nashConvTarget: data.has(`${street}-wasm-nash-conv-off`) ? null : data.get(`${street}-wasm-nash-conv-target`) ?? undefined,
               fastWorkMultiplier: data.get(`${street}-wasm-fast-work`),
             },
           }]))
           closeTopLayerDialog(form.closest('dialog') ?? undefined)
           onApply(parseStudySolverSettings(raw))
-        })}>
+        })]}>
           <h2 id="study-solver-settings-title" class="font-heading text-[17px] font-bold text-text-primary">求解设置</h2>
           <div class="rw-solver-street-tabs" role="tablist" aria-label="求解街道" mix={on('keydown', (event) => {
             const count = STUDY_STREETS.length
@@ -140,10 +150,17 @@ function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStre
         <label for={`study-${prefix}-nash-conv-target`} class="text-text-secondary">全树 NashConv 目标</label>
         <input id={`study-${prefix}-nash-conv-target`} name={`${prefix}-nash-conv-target`} type="number" inputmode="decimal"
           class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary"
-          min="0" step="any" defaultValue={budget.nashConvTarget ?? ''} aria-describedby={`study-${prefix}-nash-conv-help`} />
+          min="0" step="any" defaultValue={budget.nashConvTarget ?? ''} placeholder="使用默认值" disabled={budget.nashConvTarget === null}
+          aria-describedby={`study-${prefix}-nash-conv-help`} />
         <p id={`study-${prefix}-nash-conv-help`} class="text-text-secondary">
-          留空关闭。第 20 轮开始，每 10 轮检查。单位为结果中的 BB 或奖金池百分点。
+          留空使用默认值。BB 局面默认 {DEFAULT_FULL_TREE_NASH_CONV_TARGET_BB} BB，奖金池百分点局面默认关闭。第 20 轮开始，每 10 轮检查。
         </p>
+        <div class="flex items-center gap-1.5 text-text-secondary">
+          <input id={`study-${prefix}-nash-conv-off`} name={`${prefix}-nash-conv-off`} type="checkbox"
+            data-nash-conv-off="" defaultChecked={budget.nashConvTarget === null}
+            mix={on('change', ({ currentTarget }) => setNashConvInputDisabled(currentTarget, currentTarget.checked))} />
+          <label for={`study-${prefix}-nash-conv-off`}>关闭全树早停</label>
+        </div>
       </div>
       {street === 'flop' || street === 'turn' ? (
         <div class="grid content-start gap-1">

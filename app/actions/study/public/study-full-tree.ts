@@ -16,7 +16,7 @@ export async function solveStudyFullTree(
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
   if (iterations !== undefined) params.set('full_tree_iterations', String(iterations))
-  if (nashConvTarget !== undefined) params.set('full_tree_nash_conv_target', String(nashConvTarget))
+  if (nashConvTarget !== undefined) params.set('full_tree_nash_conv_target', nashConvTarget === null ? 'off' : String(nashConvTarget))
   const response = await fetch(`${routes.workbenchApi.spotSolution.href()}?${params}`, { signal })
   const payload = await response.json() as { plan?: FullTreePlan; error?: string }
   if (!response.ok || !payload.plan) throw new Error(payload.error ?? `无法准备全树模型（HTTP ${response.status}）`)
@@ -96,7 +96,7 @@ export async function solveStudyFullTree(
     matrix: plo ? preview.matrix : { ...preview.matrix, ...hands }, ploBuckets: plo ? hands : undefined,
     fullTreeEvidence: {
       iterationBudget: iterations,
-      nashConvTarget,
+      nashConvTarget: plan.nashConvTarget,
       stopReason: result.stopReason,
       algorithm: result.algorithm, nodes: result.nodes, nashConv: result.nashConv * evScale,
       evUnit: result.prizePool > 0 ? '奖金池百分点' : 'BB', combinationsBySeat: plan.combinationsBySeat,

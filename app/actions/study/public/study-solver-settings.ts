@@ -38,7 +38,7 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
     const row = input[street]
     const { algorithm, cache, wasmBudget } = row && typeof row === 'object' ? row as Record<string, unknown> : {}
     const budget = wasmBudget && typeof wasmBudget === 'object' ? wasmBudget as Record<string, unknown> : {}
-    const nashConvTarget = parseFullTreeNashConvTarget(budget.nashConvTarget)
+    const nashConvTarget = budget.nashConvTarget === null ? null : parseFullTreeNashConvTarget(budget.nashConvTarget)
     const selected = street !== 'preflop' && algorithm === 'vanilla' ? 'dcfr' : algorithm
     return {
       algorithm: typeof selected === 'string' && Object.hasOwn(options, selected) ? selected as T : fallback,

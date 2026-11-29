@@ -535,8 +535,9 @@ test('full-tree flop plans sample unknown cards from the full legal deck', async
   const request = () => router.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.spotSolution.href() + '?' + query))
   const response = await request()
   expect(response.status).toBe(200)
-  const result = await response.json() as { plan: { trace: string } }
-  expect(result.plan.trace.split(' ').slice(-3)).toEqual(['0', 'checkdown_samples', '32'])
+  const result = await response.json() as { plan: { trace: string; nashConvTarget?: number } }
+  expect(result.plan.trace.split(' ').slice(-5)).toEqual(['0', 'checkdown_samples', '32', 'target_nash_conv', '0.05'])
+  expect(result.plan.nashConvTarget).toBe(0.05)
   expect(result.plan).not.toHaveProperty('deck')
   query.set('full_tree_deck', 'complete')
   expect(await (await request()).json()).toEqual(result)
@@ -544,10 +545,37 @@ test('full-tree flop plans sample unknown cards from the full legal deck', async
     query.set('full_tree_nash_conv_target', target)
     expect((await request()).status).toBe(400)
   }
+  query.set('full_tree_nash_conv_target', 'off')
+  const disabled = await request()
+  expect(disabled.status).toBe(200)
+  const { plan: disabledPlan } = await disabled.json() as typeof result
+  expect(disabledPlan.nashConvTarget).toBeUndefined()
+  expect(disabledPlan.trace.split(' ').slice(-3)).toEqual(['0', 'checkdown_samples', '32'])
   for (const target of ['0.2', '0']) {
     query.set('full_tree_nash_conv_target', target)
     const withTarget = await request()
     expect(withTarget.status).toBe(200)
-    expect((await withTarget.json() as { plan: { trace: string } }).plan.trace).toBe(`${result.plan.trace} target_nash_conv ${target}`)
+    const { plan } = await withTarget.json() as typeof result
+    expect(plan.nashConvTarget).toBe(Number(target))
+    expect(plan.trace).toBe(`${disabledPlan.trace} target_nash_conv ${target}`)
   }
+})
+
+test('full-tree ICM plans accept a custom NashConv goal in prize pool points', async () => {
+  const query = new URLSearchParams({
+    cache_policy: 'bypass', full_tree_algorithm: 'vanilla', gametype: 'Spins3mGeneral_NoLimp', depth: '20',
+  })
+  const request = () => router.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.spotSolution.href() + '?' + query))
+  const response = await request()
+  expect(response.status).toBe(200)
+  const result = await response.json() as { plan: { model: string; trace: string; nashConvTarget?: number } }
+  expect(result.plan.model).toContain('utility icm\n')
+  expect(result.plan.trace).not.toContain('target_nash_conv')
+  expect(result.plan.nashConvTarget).toBeUndefined()
+  query.set('full_tree_nash_conv_target', '0.2')
+  const custom = await request()
+  expect(custom.status).toBe(200)
+  const { plan } = await custom.json() as typeof result
+  expect(plan.nashConvTarget).toBe(0.2)
+  expect(plan.trace).toBe(`${result.plan.trace} target_nash_conv 0.2`)
 })

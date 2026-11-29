@@ -47,7 +47,7 @@ export function createSolutionActions(service: SolutionsService) {
           return json({ error: `全树迭代上限须为 1–${MAX_WASM_SOLVE_ITERATIONS} 的整数。` }, 400)
         }
         const rawTarget = q.get('full_tree_nash_conv_target')
-        const nashConvTarget = parseFullTreeNashConvTarget(rawTarget)
+        const nashConvTarget = rawTarget === 'off' ? null : parseFullTreeNashConvTarget(rawTarget)
         if (rawTarget !== null && nashConvTarget === undefined) {
           return json({ error: '全树 NashConv 目标须为非负的有限数值。' }, 400)
         }

@@ -781,7 +781,7 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const cacheKey = cachePolicy === 'prefer'
-        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${fullTree ? wasmBudget.nashConvTarget ?? '' : wasmBudget.fastWorkMultiplier}`
+        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${fullTree ? String(wasmBudget.nashConvTarget) : wasmBudget.fastWorkMultiplier}`
         : undefined
       const createCurrentNodePreview = () => createClosedSpotState(spot, {
         gametype, depth, board, street, preflopActions, flopActions, turnActions, riverActions, historySpot,

@@ -1,5 +1,5 @@
 import { deck, handClass, parseRange } from '../../data/public/poker.js'
-import type { FullTreeAlgorithm, FullTreePlan } from '../../data/public/full-tree.ts'
+import { DEFAULT_FULL_TREE_NASH_CONV_TARGET_BB, type FullTreeAlgorithm, type FullTreePlan } from '../../data/public/full-tree.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { derivePreflopRangeForSeat, estimateStudyPreflopRangeForSeat, parseBoardCards, simulateHandProgression } from '../../data/public/hand-progression.ts'
 import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec } from '../../data/gto/profile-specs.ts'
@@ -70,9 +70,12 @@ function boundedPreflopHands(
 }
 
 export function prepareFullTreePlan(
-  query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, nashConvTarget?: number,
+  query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, nashConvTarget?: number | null,
 ): FullTreePlan {
   const profile = getProfileSpec(query.gametype)
+  const usesBb = profile.defaultUtility === 'chip_ev' || profile.defaultUtility === 'chip_ev_pko'
+  const defaultTarget = usesBb ? DEFAULT_FULL_TREE_NASH_CONV_TARGET_BB : undefined
+  const target = nashConvTarget === undefined ? defaultTarget : nashConvTarget ?? undefined
   const depthBb = Number(query.depth)
   if (!profile.depthsBb.includes(depthBb)) throw new Error('该筹码深度不在当前牌桌的原生求解配置中。')
 
@@ -184,11 +187,11 @@ export function prepareFullTreePlan(
     Math.round(profile.smallBlindBb * CHIPS_PER_BB), Math.round(profile.bigBlindBb * CHIPS_PER_BB),
     street, actor, steps.length, ...steps, 0,
     ...(checkdownSamples ? ['checkdown_samples', checkdownSamples] : []),
-    ...(nashConvTarget === undefined ? [] : ['target_nash_conv', nashConvTarget]),
+    ...(target === undefined ? [] : ['target_nash_conv', target]),
   ].join(' ')
   return {
     algorithm, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
     potType: position.potType, combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [pos, seats[i]!.hands.length])),
-    model, trace, actorRangeClasses,
+    model, trace, actorRangeClasses, nashConvTarget: target,
   }
 }
