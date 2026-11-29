@@ -99,7 +99,8 @@ import { estimateStudyPreflopRanges, projectStudyPostflopRanges } from './study-
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
-  fullTreeAlgorithm, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
+  fullTreeAlgorithm, MULTIWAY_POSTFLOP_CACHE_UNAVAILABLE, MULTIWAY_POSTFLOP_UNSUPPORTED, parseStudySolverSettings,
+  postflopBrowserMethod, postflopNashConvTarget, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
   STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
 
@@ -534,19 +535,20 @@ export const StudyPage = clientEntry(
       const automaticRanges = Boolean(progression && estimateRanges)
       const rangeSettings = solverSettings[street]
       const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
+      if (!headsUp && rangeSettings.algorithm === 'auto' && req.board === board && !previousRequest) {
+        return loadSpotSolution()
+      }
       const autoCompact = previousRequest ? previousRequest.precisionMode === 'exact'
         : headsUp && !automaticRanges && !progression?.isMultiwayPreflop &&
           postflopRangesFitCompact(street, { ...req, canRaise: postflop?.canRaise })
       const method = postflopBrowserMethod(rangeSettings.algorithm, autoCompact)
-      const tooManyOpponents = method.precisionMode === 'exact' && !headsUp
       const cacheOnly = rangeSettings.cache === 'only'
-      if (tooManyOpponents || cacheOnly) {
+      if (!headsUp || cacheOnly) {
         ++requestSeq
         cancelActiveCfr()
         spot = createClosedSpotState(spot, { ...spotMeta, board: req.board, street, heroRangeCount: 0, villainRangeCount: 0 })
         loadingSpot = false
-        statusMessage = cacheOnly ? '当前设置仅查离线缓存，无法实时求解该节点。'
-          : '所选 Compact 算法适用于双人底池 · 可在求解设置中改用单街 CFR+'
+        statusMessage = cacheOnly ? '当前设置仅查离线缓存，无法实时求解该节点。' : MULTIWAY_POSTFLOP_UNSUPPORTED
         void handle.update()
         return Promise.resolve()
       }
@@ -680,7 +682,6 @@ export const StudyPage = clientEntry(
       const boardCards = parseBoardCards(board)
       const street = boardStreet(boardCards.length)
       const { cache: cachePolicy, algorithm, wasmBudget } = solverSettings[street]
-      const fullTree = fullTreeAlgorithm(algorithm)
       const handProg = simulateHandProgression({
         gametype,
         depth: depthNum,
@@ -691,6 +692,9 @@ export const StudyPage = clientEntry(
         riverActions,
         board,
       })
+      const postflopPlayers = handProg.street === 'preflop' ? 0 : handProg.currentActivePositions.length
+      const multiway = postflopPlayers > 2
+      const fullTree = fullTreeAlgorithm(algorithm, postflopPlayers)
 
       if (boardCards.length === 0) {
         preflopActions = handProg.preflop.normalized
@@ -790,12 +794,19 @@ export const StudyPage = clientEntry(
         statusMessage = message
         void handle.update()
       }
+      if (multiway && (cachePolicy === 'only' || !fullTree)) {
+        showUnavailable(cachePolicy === 'only' ? MULTIWAY_POSTFLOP_CACHE_UNAVAILABLE : MULTIWAY_POSTFLOP_UNSUPPORTED)
+        return
+      }
       const solveFullTreeNode = (algorithm: NonNullable<typeof fullTree>) => {
         const preview = createCurrentNodePreview()
         spot = preview
         return solveStudySpot((onProgress, signal) => solveStudyFullTree(preview, algorithm, wasmBudget, signal, onProgress),
           `正在实时求解 · ${FULL_TREE_LABELS[algorithm]}`, cacheKey,
-          (error) => error instanceof Error ? error.message : String(error))
+          (error) => {
+            const reason = error instanceof Error ? error.message : String(error)
+            return multiway ? `${postflopPlayers} 人模型无法完成求解 · ${reason}` : reason
+          })
       }
       const solvePostflopNode = () => {
         const isCustom = activeTab === 'custom'
@@ -863,7 +874,8 @@ export const StudyPage = clientEntry(
       spot = street === 'preflop'
         ? computePreflopFallbackSpot({ ...preflopParams, solve: false })
         : createCurrentNodePreview()
-      if (fullTree && cachePolicy === 'bypass') {
+      // An offline matrix without model seat evidence cannot certify a multiplayer result.
+      if (fullTree && (multiway || cachePolicy === 'bypass')) {
         await solveFullTreeNode(fullTree)
         return
       }
@@ -1626,7 +1638,7 @@ export const StudyPage = clientEntry(
     const applyNodelock = async (hand: string, percentages: Record<string, number>) => {
       const isPlo = currentSection() === 'plo'
       const activeSpot = isPlo ? ploSpot : spot
-      if (!activeSpot || fullTreeAlgorithm(solverSettings[activeSpot.street].algorithm)) return
+      if (!activeSpot || activeSpot.fullTreeEvidence || fullTreeAlgorithm(solverSettings[activeSpot.street].algorithm)) return
       if (!isPlo && (spot.preflopActionPreview || spot.sampleEvidence || spot.livePreflopEvidence)) return
       const { actions } = activeSpot
       if (!actions.length) return
@@ -1938,7 +1950,8 @@ export const StudyPage = clientEntry(
       const sampledPositions = sampleEvidence?.livePositions ?? livePreflopEvidence?.livePositions
       const actionPreview = Boolean(spot.preflopActionPreview)
       const fullTreeEvidence = spot.fullTreeEvidence
-      const fullTreeSelected = Boolean(fullTreeAlgorithm(solverSettings[boardStreet(boardCardsList.length)].algorithm))
+      const postflopPlayers = handProg.street === 'preflop' ? 0 : handProg.currentActivePositions.length
+      const fullTreeSelected = Boolean(fullTreeAlgorithm(solverSettings[boardStreet(boardCardsList.length)].algorithm, postflopPlayers))
       const matrixDraft = fullTreeSelected && customDraft.locks.length ? { ...customDraft, locks: [] } : customDraft
       const showStrategyDetails = spot.actions.length > 0 && !actionPreview && (!multiwayPreflop || Boolean(sampledPositions) ||
         Boolean(fullTreeEvidence) || spot.solverBackend === 'wasm_fast_cfr') &&
@@ -2575,7 +2588,7 @@ export const StudyPage = clientEntry(
                         onToggleDrawCategory={onToggleDrawCategory}
                         onSelectSuit={onSelectSuit}
                       />
-                      {!multiwayPreflop && !fullTreeSelected ? <StudyCustomSettings
+                      {!multiwayPreflop && postflopPlayers <= 2 && !fullTreeSelected ? <StudyCustomSettings
                         customDraft={customDraft}
                         betSizesText={betSizesText}
                         unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}

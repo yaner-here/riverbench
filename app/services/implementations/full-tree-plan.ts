@@ -192,7 +192,8 @@ export function prepareFullTreePlan(
   ].join(' ')
   return {
     algorithm, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
-    potType: position.potType, combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [pos, seats[i]!.hands.length])),
+    potType: position.potType, activePositions: position.currentActivePositions,
+    combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [pos, seats[i]!.hands.length])),
     model, trace, actorRangeClasses, nashConvTarget: target,
   }
 }
