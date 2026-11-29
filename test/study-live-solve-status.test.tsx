@@ -25,6 +25,7 @@ test('Study highlights a missed live convergence target while the details are cl
   expect(missed).toContain('aria-expanded="false"')
   expect(missed).toContain('aria-describedby="study-full-tree-details-target-missed"')
   expect(missed).toContain('未达到模型 NashConv 目标')
+  expect(missed).toContain('NashConv 衡量当前代表底牌、下注树和发牌模型内的收敛程度。')
   expect(await render({ ...evidence, nashConv: 0.05 })).not.toContain('未达到模型 NashConv 目标')
   expect(await render({ ...evidence, nashConvTarget: undefined })).not.toContain('未达到模型 NashConv 目标')
 })

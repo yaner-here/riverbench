@@ -78,6 +78,24 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(Number.isFinite(result.nashConv)).toBe(true)
   }, 90_000)
 
+  test('full-tree WASM prices the risk of a preflop squeeze and resqueeze in a five-way pot', () => {
+    const plan = prepareFullTreePlan({
+      gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'F-C-R2.5-C-C-C', historySpot: 6,
+    }, 'dcfr')
+    const result = solveFullTree(plan, getGtoWasmSync())
+    const weakHand = result.rows.find(({ information_set, reach }) => {
+      const [a, b] = information_set.split('|')[0]!.split(',').map((id) => nativeCardToJs(Number(id)))
+      return reach > 0 && handClass(a!, b!) === '74s'
+    })!
+    expect(plan.actorPos).toBe('HJ')
+    expect(result.rows).toHaveLength(169)
+    expect(result.checkdownSamples).toBe(128)
+    expect(plan.model).toContain('street_tree 0 max_raises 3\n')
+    expect(weakHand.actions).toEqual(['fold', 'call', 'raise:1188'])
+    expect(weakHand.probabilities[2]!).toBeLessThan(0.05)
+    expect(weakHand.action_evs[2]!).toBeLessThan(weakHand.action_evs[1]!)
+  }, 30_000)
+
   for (const [preflopActions, actor] of [
     ['F-C-R2.5-C-C-F', 'HJ'],
     ['F-F-R2.5-R7.5-F-F', 'CO'],

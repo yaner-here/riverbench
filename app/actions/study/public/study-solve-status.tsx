@@ -108,6 +108,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
                 <dt>摊牌结算</dt><dd>{evidence.jointHands.toLocaleString('zh-CN')} 组兼容底牌 · {checkdownRunouts}</dd>
               </> : null}
               <dt>下注模型</dt><dd>{spot.street === 'river' ? '当前街使用简化下注尺寸。' : '当前街使用简化下注尺寸，后续街过牌至摊牌。'}</dd>
+              <dt>精度说明</dt><dd>NashConv 衡量当前代表底牌、下注树和发牌模型内的收敛程度。</dd>
             </> : <StudyBrowserSolveEvidence spot={spot} />}
           </dl>
         </div>

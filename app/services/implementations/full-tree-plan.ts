@@ -8,6 +8,8 @@ import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec } from '.
 const CHIPS_PER_BB = 100
 const CHECKDOWN = { maxRaises: 0, bets: [], raises: [] }
 const EARLY_STREET_RUNOUT_SAMPLES = 32
+const RAISED_PREFLOP_RUNOUT_SAMPLES = 128
+const MAX_LIVE_SEATS_FOR_RAISED_PREFLOP_MODEL = 5
 const MAX_VARIABLE_OPPONENTS = 5
 const RANGE_SAMPLE_ATTEMPTS = 64
 
@@ -142,11 +144,17 @@ export function prepareFullTreePlan(
   const survive = new Set(position.currentActivePositions)
   const seats = forced.seats.map((state) => ({ ...state, hands: [] as Hand[] }))
   const widePreflop = street === 0 && survive.size >= 5
+  // A reraise response adds many showdown branches. Keep the denser tree and
+  // runout sampling within the live-seat limit for the browser's WASM budget.
+  const raisedHoldemPreflop = holeCards === 2 && street === 0 && position.preflop.raisesCount > 0 &&
+    survive.size <= MAX_LIVE_SEATS_FOR_RAISED_PREFLOP_MODEL
+  const preflopRaises = raisedHoldemPreflop ? 2 : 1
   let actorRangeClasses: number | undefined
   // On the turn the shared tree enumerates every legal river, and on a
   // complete board it evaluates the one known showdown.
   const allRunouts = street === 2 ? deck.length : 1
-  const checkdownSamples = street <= 1 ? EARLY_STREET_RUNOUT_SAMPLES : holeCards === 2 ? allRunouts : 0
+  const checkdownSamples = raisedHoldemPreflop ? RAISED_PREFLOP_RUNOUT_SAMPLES
+    : street <= 1 ? EARLY_STREET_RUNOUT_SAMPLES : holeCards === 2 ? allRunouts : 0
   if (holeCards === 2) {
     const candidates = profile.seats.map((pos) => {
       const range = estimateStudyPreflopRangeForSeat(position.preflop, pos)
@@ -185,7 +193,7 @@ export function prepareFullTreePlan(
     maxWork: 0, // Zero disables the WASM work-count limit.
     // Study uses bounded sizing menus. All branches of these menus are enumerated.
     streetOverrides: {
-      0: { maxRaises: position.preflop.raisesCount + 1, raises: [
+      0: { maxRaises: position.preflop.raisesCount + preflopRaises, raises: [
         position.preflop.raisesCount === 0 ? { kind: 'bb', bb: profile.openSizeBb } : { kind: 'pot', fraction: 0.75 },
       ] },
       1: street === 1 ? { maxRaises: 1, bets: [{ kind: 'pot', fraction: 0.5 }], raises: [{ kind: 'pot', fraction: 0.75 }] } : CHECKDOWN,
