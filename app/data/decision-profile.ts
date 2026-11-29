@@ -5,9 +5,10 @@ import {
   type ProfileFrequency, type ProfileMetrics, type ProfileModel, type ProfileTell,
 } from './public/decision-profile-types.ts'
 import {
-  extractDecisionSamples, PRIVATE_FEATURES, PUBLIC_FEATURES, type DecisionSample,
+  extractProfileHand, PRIVATE_FEATURES, PUBLIC_FEATURES, type DecisionSample,
 } from './decision-profile-samples.ts'
 import { buildActionLineFilters, buildActionLines } from './decision-profile-lines.ts'
+import { buildProfileReview, wilson } from './decision-profile-review.ts'
 import type { ProfileHand } from './storage/interfaces.ts'
 
 const HIDDEN_UNITS = 16
@@ -27,15 +28,6 @@ function actionDistribution(samples: DecisionSample[]): ProfileDistribution[] {
     }
     return { street, facing, counts, sizes }
   })).filter((row) => row.counts.some(Boolean))
-}
-
-function wilson(hits: number, total: number): [number, number] {
-  const rate = hits / total
-  const z = 1.96
-  const shift = z * z / total
-  const center = (rate + shift / 2) / (1 + shift)
-  const radius = z * Math.sqrt((rate * (1 - rate) + shift / 4) / total) / (1 + shift)
-  return [Math.max(0, center - radius), Math.min(1, center + radius)]
 }
 
 function findTells(samples: DecisionSample[]): ProfileTell[] {
@@ -177,14 +169,15 @@ function trainModel(train: DecisionSample[], test: DecisionSample[], usePrivate:
 }
 
 export async function buildDecisionProfile(rows: ProfileHand[], matched: number): Promise<DecisionProfile> {
-  const hands = rows.toSorted((a, b) => a.playedAt - b.playedAt || a.id.localeCompare(b.id))
-    .map(extractDecisionSamples).filter((samples) => samples.length > 0)
+  const extracted = rows.toSorted((a, b) => a.playedAt - b.playedAt || a.id.localeCompare(b.id))
+    .map((row) => ({ row, ...extractProfileHand(row) }))
+  const hands = extracted.map(({ samples }) => samples).filter((samples) => samples.length > 0)
   const samples = hands.flat()
   const profile: DecisionProfile = {
     scanned: rows.length, matched, hands: hands.length, decisions: samples.length,
     actionLines: buildActionLines(hands),
     actionLineFilters: buildActionLineFilters(hands),
-    distributions: actionDistribution(samples), tells: findTells(samples), fit: null,
+    distributions: actionDistribution(samples), tells: findTells(samples), review: buildProfileReview(extracted), fit: null,
   }
   if (hands.length < 30 || samples.length < 60) return profile
 

@@ -80,6 +80,83 @@ export interface ProfileTell {
   other: ProfileFrequency
 }
 
+export const REVIEW_STRENGTHS = ['strong', 'showdown', 'weak'] as const
+export type ReviewStrength = typeof REVIEW_STRENGTHS[number]
+export type ReviewStreet = Exclude<ProfileStreet, 'preflop'>
+
+export interface ReviewMove {
+  street: ProfileStreet
+  player: string
+  action: ProfileAction
+  paidBb: number | null
+  raiseToBb: number | null
+  potBb: number
+  allIn?: boolean
+}
+
+export interface ReviewHand {
+  label: string
+  tournamentId: string | null
+  hero: string
+  hole: string[]
+  board: string[]
+  moves: ReviewMove[]
+  verifiedMoves: number
+  shown: Array<{ player: string; cards: string[] }>
+  finalPotBb: number | null
+  netBb: number | null
+}
+
+export interface ReviewDecision {
+  handId: string
+  moveIndex: number
+  strength: ReviewStrength
+  made: string
+  draws: string[]
+  previousStrength: ReviewStrength | null
+  previousMade: string | null
+  remainingStacks: Array<{ player: string; bb: number }>
+  effectiveBb: number | null
+  callBb: number
+}
+
+export const REVIEW_PATTERNS = ['ip-3bet-called-check', 'ip-calls-3bet-check', 'ip-turn-bet-call-check', 'ip-river-after-check-back'] as const
+export type ReviewPattern = typeof REVIEW_PATTERNS[number]
+
+export interface ReviewNode {
+  pattern: ReviewPattern | null
+  street: ReviewStreet
+  format: string
+  tableSize: number
+  position: string
+  relativePosition: 'IP' | 'OOP' | ''
+  potType: string
+  straddled: boolean
+  depth: string
+  texture: string | null
+  pressure: string
+  opponents: number
+  prefix: Array<{ street: ProfileStreet; moves: Array<{ actor: number; action: ProfileAction }> }>
+  branches: Array<{ action: ProfileAction; byStrength: number[]; sizes: number[]; improved: number; examples: ReviewDecision[] }>
+  drawCounts: number[][]
+  matchups: Array<{ player: string; hands: number; counts: number[]; netBb: number | null; settled: number }>
+  opponentCount: number
+  results: { wins: number; losses: number; even: number; unknown: number; netBb: number; minBb: number | null; maxBb: number | null }
+  focus: { action: ProfileAction; strength: ReviewStrength; hits: number; total: number; otherHits: number; otherTotal: number; interval: [number, number]; otherInterval: [number, number] } | null
+  comparison: Array<{ role: 'representative' | 'exception'; decision: ReviewDecision }>
+  continuation: {
+    total: number; bet: number; check: number; unknown: number
+    responses: Record<'bet' | 'check', { counts: number[]; allowed: number[] }>
+  } | null
+}
+
+export interface ProfileReview {
+  nodes: ReviewNode[]
+  hands: Record<string, ReviewHand>
+  omittedNodes: number
+  handsWithoutVerifiedNodes: number
+}
+
 export interface ProfilePrediction {
   handId: string
   street: ProfileStreet
@@ -96,6 +173,7 @@ export interface DecisionProfile {
   actionLineFilters: Partial<Record<ProfileLineFilter, ProfileActionLineGroup>>
   distributions: ProfileDistribution[]
   tells: ProfileTell[]
+  review: ProfileReview
   fit: {
     model: ProfileModel
     trainingHands: number

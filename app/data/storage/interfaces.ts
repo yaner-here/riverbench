@@ -142,7 +142,7 @@ export interface IUserSettingsRepository {
 export type ProfileHand = Pick<HandHistoryRecord,
   'id' | 'playedAt' | 'site' | 'format' | 'heroNickname' | 'heroPos' | 'playersCount' |
   'stakes' | 'holeCards' | 'board' | 'replayJson'
-> & { rawText?: string }
+> & Partial<Pick<HandHistoryRecord, 'rawText' | 'externalHandId' | 'winLossBb'>> & { potType?: string }
 
 export type HandHistoryDraft = Omit<HandHistoryRecord, 'id' | 'userId' | 'batchId' | 'createdAt'>
 

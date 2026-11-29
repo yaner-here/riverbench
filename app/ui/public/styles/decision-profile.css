@@ -372,37 +372,6 @@
   overflow-wrap: anywhere;
 }
 
-.decision-profile-street {
-  color: var(--profile-accent);
-  font-size: 0.72rem;
-  font-weight: 650;
-}
-
-.decision-profile-gap {
-  display: grid;
-  gap: 0.15rem;
-  padding: 0.45rem 0.65rem;
-  border-radius: 0.55rem;
-  text-align: end;
-  background: var(--palette-paper-elevation3);
-}
-
-.decision-profile-gap strong,
-.decision-profile-rate {
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.decision-profile-gap strong {
-  font-size: 1.2rem;
-  line-height: 1.1;
-}
-
-.decision-profile-gap span {
-  color: var(--profile-muted);
-  font-size: 0.68rem;
-}
-
 .decision-profile-line {
   display: flex;
   flex-wrap: wrap;
@@ -422,29 +391,6 @@
 }
 
 .decision-profile-line li > span { color: var(--profile-muted); }
-
-.decision-profile-evidence {
-  display: grid;
-  align-content: start;
-  gap: 0.4rem;
-  padding: 0.65rem;
-  border: 1px solid var(--profile-border);
-  border-radius: 0.5rem;
-  background: var(--palette-paper-elevation1);
-}
-
-.decision-profile-evidence > p {
-  font-size: 0.73rem;
-  font-variant-numeric: tabular-nums;
-}
-
-.decision-profile-evidence .decision-profile-rate-track {
-  color: var(--profile-accent);
-}
-
-.decision-profile-evidence + .decision-profile-evidence .decision-profile-rate-track {
-  color: #6b9ad9;
-}
 
 .decision-profile-replay .rw-svg-icon {
   inline-size: 0.8rem;
@@ -576,6 +522,62 @@
   .decision-profile-rate-track {
     forced-color-adjust: none;
   }
+}
+
+.profile-review-controls label:first-child { flex: 0 1 8rem; }
+.profile-review-controls label:last-child { flex: 1 1 24rem; }
+
+.profile-review-node { gap: 1.1rem; }
+.profile-review-node > header h4 { font-size: 1rem; }
+.profile-review-finding { background: var(--profile-tint); }
+
+.profile-review-block,
+.profile-review-reveal {
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.55rem;
+}
+
+.profile-review-direction {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  font-weight: 600;
+}
+
+.profile-review-direction select {
+  min-block-size: 2.3rem;
+  max-inline-size: 100%;
+  padding-inline: 0.5rem;
+  border: 1px solid var(--profile-border);
+  border-radius: 0.45rem;
+  background: var(--palette-paper-elevation1);
+  color: var(--palette-text-primary);
+  font: inherit;
+}
+
+.profile-review-example { background: var(--palette-paper-elevation1); }
+.profile-review-example .rw-btn { justify-self: start; }
+
+.profile-review-timeline {
+  display: grid;
+  gap: 0.45rem;
+  padding-inline-start: 0.65rem;
+  border-inline-start: 2px solid var(--profile-border);
+}
+
+.profile-review-timeline li { display: grid; }
+.profile-review-timeline li > span { color: var(--profile-muted); }
+.profile-review-options { padding-inline-start: 1.25rem; list-style: disc; }
+.profile-review-options li + li { margin-block-start: 0.35rem; }
+
+.profile-review-notes {
+  display: grid;
+  gap: 0.7rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+  border-block-start: 1px solid var(--profile-border);
+  padding-block-start: 0.85rem;
 }
 
 /* Action-line Sankey */

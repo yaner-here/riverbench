@@ -1,4 +1,5 @@
 import { resolveAllInEvSpot } from './hand-all-in-ev.ts'
+import { readHandSeats } from './hand-history-seats.ts'
 import { parseHistory } from './public/history.js'
 import { cards, equity, handClass } from './public/poker.js'
 import { hasConditionalGtoStats } from './public/gto-sample-evidence.ts'
@@ -825,21 +826,7 @@ export function prepareHandHistoryImport(
     const preCardsIdx = rawBlock.search(/^\*{3}\s*(?:HOLE CARDS|SUMMARY)\s*\*{3}/im)
     const seatSection = preCardsIdx >= 0 ? rawBlock.slice(0, preCardsIdx) : rawBlock
     const activeActionPlayers = new Set<string>(h.actions.map((a: any) => a.player))
-    const seatMatches = [
-      ...seatSection.matchAll(
-        /^Seat\s+(\d+):\s+(.+?)\s+\([\$€£]?([\d,.]+)(?:\s+in chips)?(?:,\s*[\$€£]?[\d,.]+\s+bounty)?\)(\s+is sitting out)?\s*$/gim,
-      ),
-    ]
-    const allSeats = seatMatches
-      .map((m) => ({
-        seatNum: Number(m[1]),
-        name: m[2]!.trim(),
-        chips: Number(m[3]!.replace(/,/g, '')),
-        sittingOut: Boolean(m[4]),
-      }))
-      .sort((a, b) => a.seatNum - b.seatNum)
-    const activeSeats = allSeats.filter((s) => !s.sittingOut || activeActionPlayers.has(s.name))
-    const seats = activeSeats.length >= 2 ? activeSeats : allSeats
+    const seats = readHandSeats(seatSection, activeActionPlayers)
 
     const playersCount = Math.max(2, seats.length || 6)
     const heroSeatIdx = seats.findIndex((s) => s.name === heroName)

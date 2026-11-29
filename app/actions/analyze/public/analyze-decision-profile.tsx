@@ -3,9 +3,10 @@ import { on, type Handle } from 'remix/component'
 import { routes } from '../../../routes.ts'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { ActionLineExplorer } from './analyze-action-line-explorer.tsx'
+import { ActionLineReview } from './analyze-action-line-review.tsx'
 import type { FormatGroup } from './analyze-types.ts'
 import {
-  PROFILE_ACTIONS, PROFILE_SIZES, PROFILE_STREETS, type DecisionProfile, type ProfileFrequency, type ProfileIdentity, type ProfileTell,
+  PROFILE_ACTIONS, PROFILE_SIZES, PROFILE_STREETS, type DecisionProfile, type ProfileIdentity,
 } from '../../../data/public/decision-profile-types.ts'
 import { PROFILE_ACTION_LABELS as ACTION_LABELS, PROFILE_STREET_LABELS as STREETS } from './decision-profile-labels.ts'
 
@@ -18,8 +19,6 @@ interface Props {
 const ACTIONS = PROFILE_ACTIONS.map((action) => ACTION_LABELS[action])
 const COLORS = ['#8992a5', '#4f91d9', '#46bdb1', '#e8aa57', '#ba81d8']
 const SIZE_COLORS = ['#8b9cb5', '#6b9ad9', '#e8aa57', '#dc826c', '#ba81d8']
-const LINE_ACTIONS: Record<string, string> = { F: '弃牌', X: '过牌', C: '跟注', B: '下注', R: '加注' }
-const TELLS = { fold: '弃牌倾向', aggression: '下注或加注倾向', large: '大尺度倾向' }
 const number = new Intl.NumberFormat('zh-CN')
 const percent = (value: number) => (value * 100).toFixed(1) + '%'
 
@@ -64,63 +63,11 @@ function renderDistributionBar({ counts, labels, colors, showCounts = true }: {
   )
 }
 
-function renderReplayButton(id: string, onReplay: Props['onReplay'], index?: number) {
+function renderReplayButton(id: string, onReplay: Props['onReplay']) {
   return (
     <button key={id} class="rw-btn rw-btn-sm rw-btn-outline decision-profile-replay" type="button" mix={on('click', () => onReplay(id))}>
-      <WorkbenchIcon name="play" /> {index === undefined ? '回放' : '回放 ' + (index + 1)}
+      <WorkbenchIcon name="play" /> 回放
     </button>
-  )
-}
-
-function renderEvidenceFrequency({ label, frequency, onReplay }: {
-  label: string; frequency: ProfileFrequency; onReplay: Props['onReplay']
-}) {
-  const rate = frequency.hits / frequency.opportunities
-  return (
-    <div class="decision-profile-evidence">
-      <div class="decision-profile-between">
-        <strong>{label}</strong>
-        <span class="decision-profile-rate">{percent(rate)}</span>
-      </div>
-      <div class="decision-profile-rate-track" aria-hidden="true">
-        <span style={{ inlineSize: percent(rate) }} />
-      </div>
-      <p>{frequency.hits}/{frequency.opportunities} 手 · 95% 区间 {percent(frequency.interval[0])}–{percent(frequency.interval[1])}</p>
-      <div class="decision-profile-inline">
-        {frequency.exampleIds.map((id, index) => renderReplayButton(id, onReplay, index))}
-      </div>
-    </div>
-  )
-}
-
-function renderTellCard(tell: ProfileTell, onReplay: Props['onReplay']) {
-  const gap = (tell.strong.hits / tell.strong.opportunities - tell.other.hits / tell.other.opportunities) * 100
-  return (
-    <article class="decision-profile-card decision-profile-tell" key={JSON.stringify(tell)}>
-      <header class="decision-profile-between">
-        <div>
-          <span class="decision-profile-street">{STREETS[tell.street]}</span>
-          <h4>{TELLS[tell.action]}</h4>
-        </div>
-        <div class="decision-profile-gap">
-          <strong>{Math.abs(gap).toFixed(1)}</strong>
-          <span>百分点差</span>
-        </div>
-      </header>
-      <p>{tell.format} · {tell.tableSize} 人桌 · {tell.position} · {tell.texture} · {tell.pressure}</p>
-      <ol class="decision-profile-line" aria-label="各街前序行动">
-        {tell.line.split(' / ').map((action, index) => (
-          <li key={PROFILE_STREETS[index]}>
-            <span>{STREETS[PROFILE_STREETS[index]]}</span>
-            <strong>{LINE_ACTIONS[action] ?? action}</strong>
-          </li>
-        ))}
-      </ol>
-      <div class="decision-profile-evidence-grid">
-        {renderEvidenceFrequency({ label: '较强成牌', frequency: tell.strong, onReplay })}
-        {renderEvidenceFrequency({ label: '其余牌型', frequency: tell.other, onReplay })}
-      </div>
-    </article>
   )
 }
 
@@ -180,7 +127,7 @@ function renderModelValidation(fit: NonNullable<DecisionProfile['fit']>, onRepla
 }
 
 function renderProfileReport(report: DecisionProfile, onReplay: Props['onReplay']) {
-  const { fit, distributions, tells } = report
+  const { fit, distributions, review } = report
   return (
     <div class="decision-profile-report">
       <dl class="decision-profile-kpis" aria-label="样本概览">
@@ -189,9 +136,11 @@ function renderProfileReport(report: DecisionProfile, onReplay: Props['onReplay'
           <dd>{number.format(report.hands)} <small>/ {number.format(report.scanned)} 手已检查</small></dd>
         </div>
         <div><dt>有效决策</dt><dd>{number.format(report.decisions)} <small>次</small></dd></div>
-        <div><dt>可疑行动线</dt><dd>{number.format(tells.length)} <small>条</small></dd></div>
+        <div><dt>可复盘节点</dt><dd>{number.format(review.nodes.length)} <small>个</small></dd></div>
       </dl>
       {report.matched > report.scanned ? <p class="decision-profile-note">共匹配 {number.format(report.matched)} 手，本次检查最近 {number.format(report.scanned)} 手。</p> : null}
+
+      <ActionLineReview review={review} onReplay={onReplay} />
 
       <section class="decision-profile-section" aria-label="模型验证">
         <header class="decision-profile-between">
@@ -209,24 +158,6 @@ function renderProfileReport(report: DecisionProfile, onReplay: Props['onReplay'
       {report.actionLines?.branches.length ? <ActionLineExplorer root={report.actionLines} filters={report.actionLineFilters} onReplay={onReplay} /> : null}
 
       {distributions.length ? (
-        <>
-          <section class="decision-profile-section" aria-label="可疑行动线">
-            <header>
-              <h3>可疑行动线</h3>
-              <p>对比同类翻后场景。较强成牌指底牌参与的顶对或更高牌型，区间用于筛查频率差异。</p>
-            </header>
-            {tells.length ? (
-              <>
-                <div class="decision-profile-grid">
-                  {tells.map((tell) => renderTellCard(tell, onReplay))}
-                </div>
-                {tells.some((tell) => tell.action === 'large') ? <p>大尺度为投入至少 ¾ 池或全下。</p> : null}
-              </>
-            ) : (
-              <p class="decision-profile-message">暂无通过筛查的行动线。每组至少 12 手，频率差至少 25 个百分点，且 95% 区间不重叠。</p>
-            )}
-          </section>
-
           <section class="decision-profile-section" aria-label="逐街行动分布">
             <header>
               <h3>逐街行动分布</h3>
@@ -259,7 +190,6 @@ function renderProfileReport(report: DecisionProfile, onReplay: Props['onReplay'
               })}
             </div>
           </section>
-        </>
       ) : null}
     </div>
   )
@@ -342,7 +272,7 @@ export function AnalyzeDecisionProfile(handle: Handle<Props>) {
             <strong>决策画像</strong>
             <span>训练个人行动模型，复盘可疑行动线</span>
           </span>
-          {report ? <span class="decision-profile-summary-count">{number.format(report.hands)} 手 · {number.format(report.tells.length)} 条线索</span> : null}
+          {report ? <span class="decision-profile-summary-count">{number.format(report.hands)} 手 · {number.format(report.review.nodes.length)} 个复盘节点</span> : null}
           <WorkbenchIcon name="chevronDown" class="decision-profile-chevron" />
         </summary>
 

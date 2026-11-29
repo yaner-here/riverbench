@@ -19,6 +19,7 @@ import type { HandResultsSummary } from '../app/data/public/hand-history-types.t
 import { CASH_HAND, MULTIWAY_ALL_IN_HAND, SECOND_CASH_HAND } from './fixtures/analyze-reports-histories.ts'
 import { livePreflopAncestors } from './fixtures/live-preflop.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
+import { DECISION_LINE_HISTORIES } from './fixtures/decision-line-review.ts'
 
 interface RectBox {
   left: number
@@ -947,6 +948,71 @@ async function sweepVisibleButtons(
   return count
 }
 
+
+test.skipIf(!findBrowserExecutable())('Action-line review counts, reveals and opens imported hands in Chromium', async () => {
+  const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
+  const app = createAppRouter({ storage })
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => app.fetch(request) })
+  let browser: Awaited<ReturnType<typeof launchBrowserAndConnect>> | undefined
+  try {
+    const upload = await fetch(new URL('/hand-history/upload/', server.url), {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: DECISION_LINE_HISTORIES, filename: 'line-review.txt' }),
+    })
+    expect(upload.status).toBe(201)
+    browser = await launchBrowserAndConnect(findBrowserExecutable()!)
+    const { cdp } = browser
+    const panel = '[data-tst=hand-decision-profile]'
+    const review = '[data-tst=action-line-review]'
+    const waitFor = async (expression: string) => {
+      const deadline = Date.now() + 12_000
+      while (Date.now() < deadline) {
+        if (await cdp.eval<boolean>(expression)) return
+        await sleep(50)
+      }
+      throw new Error(`Action-line review condition timed out: ${expression}`)
+    }
+    const select = async (selector: string, value: string) => {
+      await cdp.eval(`(() => {
+        const select = document.querySelector(${JSON.stringify(selector)});
+        select.value = ${JSON.stringify(value)};
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+      })()`)
+    }
+    await cdp.navigate(new URL('/analyze/hands', server.url).href, 20_000)
+    await waitFor(`Boolean(document.querySelector('${panel}'))`)
+    await cdp.clickSelector(`${panel} > summary`)
+    await waitFor(`document.querySelector('${panel} .rw-btn-primary')?.disabled === false`)
+    await cdp.clickSelector(`${panel} .rw-btn-primary`)
+    await waitFor(`document.querySelector('${review}')?.innerText.includes('同节点反例')`)
+    expect(await cdp.eval(`document.querySelector('${review}').innerText.includes('3/4 · 75.0%')`)).toBe(true)
+    const range = '[aria-label="行动与牌力交叉统计"]'
+    const getBetShowdown = `document.querySelector(${JSON.stringify(range)}).querySelector('table').rows[2].cells[2].innerText`
+    const getCheckShowdown = `document.querySelector(${JSON.stringify(range)}).querySelector('table').rows[1].cells[2].innerText`
+    expect(await cdp.eval(getBetShowdown)).toBe('2/3 · 66.7%')
+    expect(await cdp.eval(getCheckShowdown)).toBe('1/3 · 33.3%')
+    await select('.profile-review-direction select', 'from-action')
+    await waitFor(`${getCheckShowdown} === '1/1 · 100.0%'`)
+
+    await select('.profile-review-controls select', 'turn')
+    await waitFor(`document.querySelector('${review} .profile-review-node').innerText.includes('河牌首个动作未知')`)
+    expect(await cdp.eval(`document.querySelector('${review}').innerText.includes('Hero 行动未知 1 手')`)).toBe(true)
+    const example = `${review} .profile-review-example`
+    expect(await cdp.eval(`document.querySelector('${example}').innerText.includes('A♣')`)).toBe(false)
+    await cdp.clickSelector(`${example} details:last-child > summary`)
+    await waitFor(`document.querySelector('${example}').innerText.includes('A♣')`)
+    await cdp.clickSelector(`${example} details:last-child button`)
+    await waitFor(`Boolean(document.querySelector('dialog[open][aria-label="手牌实录回放"]'))`)
+    await cdp.eval(`document.querySelector('dialog[open]').close()`)
+    await cdp.setViewport(360, 800)
+    await assertNoOverflow(cdp, 'action-line review on mobile')
+    expect(cdp.exceptions).toEqual([])
+  } finally {
+    await browser?.closeBrowser()
+    await server.stop(true)
+    storage.close()
+  }
+}, 45_000)
 
 test.skipIf(!findBrowserExecutable())('Analyze Reports regression in Chromium', async () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })

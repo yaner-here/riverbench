@@ -3,12 +3,14 @@ import { expect, test } from 'bun:test'
 import { buildActionSankey, sharesActionPath } from '../app/actions/analyze/public/decision-profile-sankey.ts'
 import type { DecisionProfile } from '../app/data/public/decision-profile-types.ts'
 import { buildActionLineFilters, buildActionLines } from '../app/data/decision-profile-lines.ts'
-import { extractDecisionSamples } from '../app/data/decision-profile-samples.ts'
+import { buildProfileReview } from '../app/data/decision-profile-review.ts'
+import { extractDecisionSamples, extractProfileHand } from '../app/data/decision-profile-samples.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
 import { routes } from '../app/routes.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
+import { DECISION_LINE_HISTORIES } from './fixtures/decision-line-review.ts'
 
 function profileHistory(index: number): string {
   const strong = index % 2 === 0
@@ -57,6 +59,66 @@ function detailedProfileHistories(): string[] {
     create(8, 'SB: calls $1.50\nHero: calls $1\nVillain: checks', '', false, 'Villain: straddles $2'),
   ]
 }
+
+test('reviews the same turn cohort through its river branches and leaves omitted actions unknown', () => {
+  const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:' })
+  try {
+    const parsed = importMultiFormatHands(DECISION_LINE_HISTORIES, storage.gto)
+    expect(parsed.hands).toHaveLength(5)
+    const report = buildProfileReview(parsed.hands.map((hand, index) => {
+      const row = { ...hand, id: String(index) }
+      return { row, ...extractProfileHand(row) }
+    }))
+    const flop = report.nodes.find((node) => node.street === 'flop' && !node.pattern)!
+    expect(flop.comparison.map(({ role }) => role)).toEqual(['representative', 'exception'])
+    expect(flop.branches.map(({ action, byStrength }) => [action, byStrength])).toEqual([
+      ['check', [0, 1, 0]], ['bet', [0, 2, 1]],
+    ])
+    expect(report.handsWithoutVerifiedNodes).toBe(1)
+    const turn = report.nodes.find(({ pattern }) => pattern === 'ip-turn-bet-call-check')!
+    expect(turn.continuation).toEqual({
+      total: 3, bet: 1, check: 2, unknown: 0,
+      responses: {
+        bet: { counts: [0, 0, 0, 0, 1], allowed: [1, 0, 1, 0, 1] },
+        check: { counts: [0, 1, 0, 0, 0], allowed: [0, 1, 0, 1, 0] },
+      },
+    })
+    const river = report.nodes.filter(({ pattern }) => pattern === 'ip-river-after-check-back')
+    expect(river).toHaveLength(2)
+    const facedBet = river.find(({ pressure }) => pressure !== '无需跟注')!
+    expect(facedBet.branches.map(({ action, improved }) => [action, improved])).toEqual([['fold', 0], ['call', 0], ['raise', 1]])
+    const [example] = facedBet.branches[2].examples
+    expect(example).toMatchObject({ strength: 'strong', previousStrength: 'showdown', callBb: 3, effectiveBb: 92 })
+    expect(report.hands[example.handId].moves[example.moveIndex]).toMatchObject({ action: 'raise', potBb: 13, raiseToBb: 9, paidBb: 9 })
+  } finally {
+    storage.close()
+  }
+})
+
+test('keeps separate flop nodes for the 3-bettor and caller, and omits a raise against a lone all-in', () => {
+  const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:' })
+  try {
+    const opening = 'Hero: raises $2 to $3\nVillain: calls $2'
+    const caller = SAMPLE_POKERSTARS_HAND.replace(opening, 'Hero: raises $2 to $3\nVillain: raises $6 to $9\nHero: calls $6')
+    const raiser = SAMPLE_POKERSTARS_HAND.replace('#876543210', '#876543211')
+      .replace(opening, 'Hero: calls $0.50\nVillain: raises $2 to $3\nHero: raises $6 to $9\nVillain: calls $6')
+    const allIn = SAMPLE_POKERSTARS_HAND.replace('#876543210', '#876543212').replace('Seat 2: Villain ($100', 'Seat 2: Villain ($6')
+      .replace('Villain: bets $3', 'Villain: bets $3 and is all-in')
+    const parsed = importMultiFormatHands([caller, raiser, allIn].join('\n\n'), storage.gto)
+    const report = buildProfileReview(parsed.hands.map((hand, index) => {
+      const row = { ...hand, id: String(index) }
+      return { row, ...extractProfileHand(row) }
+    }))
+    for (const pattern of ['ip-3bet-called-check', 'ip-calls-3bet-check']) {
+      expect(report.nodes.find((node) => node.pattern === pattern)?.branches.map(({ action, byStrength }) => [action, byStrength]))
+        .toEqual([['check', [0, 1, 0]], ['bet', [0, 0, 0]]])
+    }
+    expect(report.nodes.find((node) => node.street === 'river' && node.branches.some(({ examples }) =>
+      examples.some(({ handId }) => handId === '2')))?.branches.map(({ action }) => action)).toEqual(['fold', 'call'])
+  } finally {
+    storage.close()
+  }
+})
 
 test('classifies voluntary bet levels, limp, explicit straddle, donk and the river bluff proxy', () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:' })
@@ -251,6 +313,9 @@ test('fits a chronological decision model through actual hand imports and finds 
     const report: DecisionProfile = await result.json()
     expect(report.hands).toBe(48)
     expect(report.decisions).toBe(192)
+    expect(report.review.nodes.find((node) => node.street === 'flop' && !node.pattern)?.focus).toMatchObject({
+      action: 'bet', strength: 'strong', hits: 24, total: 24, otherHits: 0, otherTotal: 24,
+    })
     expect(report.actionLines).toMatchObject({ hands: 48, ended: 0, otherHands: 0 })
     const [opening] = report.actionLines.branches
     expect(opening).toMatchObject({ street: 'preflop', actions: ['open-raise'], hands: 48, exampleIds: hands.slice(45, 48).reverse().map((hand: { id: string }) => hand.id) })

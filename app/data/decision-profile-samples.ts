@@ -5,6 +5,7 @@ import type { StoredReplayStep } from './public/hand-history-types.ts'
 import { cards, score } from './public/poker.js'
 import { restoreStraddles } from './public/straddles.ts'
 import type { ProfileHand } from './storage/interfaces.ts'
+import { createReviewTrace, type ReviewTrace } from './decision-profile-review-trace.ts'
 
 const POSITIONS = ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB']
 const FORMATS = ['Cash', 'MTT', 'Spin & Go', 'Hu SnG']
@@ -108,6 +109,16 @@ function classifyLineMove(
 }
 
 export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
+  return readDecisionSamples(hand)
+}
+
+export function extractProfileHand(hand: ProfileHand) {
+  let review: ReviewTrace | undefined
+  const samples = readDecisionSamples(hand, (trace) => { review = trace })
+  return { samples, review }
+}
+
+function readDecisionSamples(hand: ProfileHand, onReview?: (trace: ReviewTrace) => void): DecisionSample[] {
   const bb = Number(hand.stakes.split('/')[1])
   if (!hand.heroNickname || !Number.isFinite(bb) || bb <= 0) return []
 
@@ -144,13 +155,16 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
     const folded = new Set<string>()
     const allIn = new Set<string>()
     const samples: DecisionSample[] = []
+    const steps = restoreStraddles(replay.steps, hand.rawText)
+    const review = onReview ? createReviewTrace(hand, steps, hole, board, bb) : null
 
-    for (const step of restoreStraddles(replay.steps, hand.rawText)) {
+    for (const step of steps) {
       if (!step || typeof step.player !== 'string') return []
       const street = PROFILE_STREETS.indexOf(step.street as ProfileStreet)
       if (street < 0) continue
       if (street < currentStreet) return []
       if (street !== currentStreet) {
+        review?.nextStreet(currentStreet, street, folded, allIn, actedOnStreet, contributions, streetBet)
         const nextStreetInOrder = street === currentStreet + 1
         currentStreet = street
         streetBet = 0
@@ -177,7 +191,13 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
         heroStraddled ||= step.player === hand.heroNickname
         lastRaise = Math.max(lastRaise, target)
       }
+      if (street === 0 && (step.type === 'big-blind' || step.type === 'straddle')) review?.recordOpeningBlind(step.player)
       const action = PROFILE_ACTIONS.indexOf(step.type as typeof PROFILE_ACTIONS[number])
+      const reviewMove = review && action >= 0 && review.move({
+        street: PROFILE_STREETS[street], player: step.player, action: PROFILE_ACTIONS[action],
+        paidBb: action >= 2 ? added : null, raiseToBb: action === 4 && step.to != null ? target : null,
+        potBb: pot, allIn: step.allIn || undefined,
+      }, street, committed, target, streetBet, folded, allIn, actedOnStreet, contributions)
       if (action >= 0 && step.player === hand.heroNickname && !folded.has(step.player) && !allIn.has(step.player)) {
         const visible = street === 0 ? [] : board.slice(0, street + 2)
         const complete = street === 0 || visible.length === street + 2
@@ -212,17 +232,23 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
           if (street === 0 && samples.length === 0 && sawStraddle) {
             lineActions.unshift(heroStraddled ? 'straddle' : 'straddled-pot')
           }
+          const size = action >= 3 ? sizeBucket(added, pot, step.allIn) : null
+          const pressure = !facing ? '无需跟注' : callRatio < 0.34 ? '< ⅓ 池' : callRatio < 0.67 ? '⅓–⅔ 池' : '≥ ⅔ 池'
+          const texture = paired ? '有公对' : suits >= 3 ? '三张同花以上' : '无公对 / 至多两张同花'
+          if (reviewMove && street > 0) {
+            review.decision(street, folded, allowed, size, Math.max(0, streetBet - committed), texture)
+          }
           samples.push({
             handId: hand.id,
             street: PROFILE_STREETS[street],
             action, lineActions, allowed, facing, strong,
-            size: action >= 3 ? sizeBucket(added, pot, step.allIn) : null,
+            size,
             format: hand.format,
             tableSize: hand.playersCount,
             position: hand.heroPos,
             line,
             pressure: !facing ? '无需跟注' : callRatio < 0.34 ? '< ⅓ 池' : callRatio < 0.67 ? '⅓–⅔ 池' : '≥ ⅔ 池',
-            texture: paired ? '有公对' : suits >= 3 ? '三张同花以上' : '无公对 / 至多两张同花',
+            texture,
             opponents: remaining - 1,
             publicFeatures: [
               ...PROFILE_STREETS.map((_, index) => Number(index === street)),
@@ -258,11 +284,14 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
       }
 
       if (step.type === 'refund') {
+        review?.pay(step.player, -amount)
         pot = Math.max(0, pot - amount)
         contributions.set(step.player, Math.max(0, committed - amount))
         streetBet = Math.max(0, ...contributions.values())
       } else if (CHIP_ACTIONS.includes(step.type)) {
-        pot += step.type === 'ante' || step.type === 'dead-blind' ? amount : added
+        const paid = step.type === 'ante' || step.type === 'dead-blind' ? amount : added
+        pot += paid
+        review?.pay(step.player, paid)
         if (step.type === 'ante') continue
         const nextContribution = step.type === 'dead-blind' ? committed + Math.min(amount, 1) : Math.max(committed, target)
         contributions.set(step.player, nextContribution)
@@ -270,6 +299,7 @@ export function extractDecisionSamples(hand: ProfileHand): DecisionSample[] {
         streetBet = Math.max(streetBet, nextContribution)
       }
     }
+    if (review) onReview?.(review)
     return samples
   } catch {
     return []
