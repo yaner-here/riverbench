@@ -72,8 +72,8 @@ export function StudyBoardPicker(handle: Handle<StudyBoardPickerProps>) {
               onPickCard={onPickBoardCard}
             />
 
-            <div class="flex items-center justify-between pt-2">
-              <div class="flex gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-2">
+              <div class="flex flex-wrap gap-2">
                 <button
                   type="button"
                   class="rw-btn rw-btn-sm rw-btn-outline"

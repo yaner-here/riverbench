@@ -291,6 +291,10 @@
   align-items: start;
 }
 
+#study dialog.rw-dialog > * {
+  max-inline-size: 100%;
+}
+
 .rw-study-solve-status {
   display: flex;
   flex: 1 1 15rem;
@@ -1238,7 +1242,6 @@ button.rw-matrix-cell:hover,
 /* ==================== RESPONSIVE BREAKPOINTS ==================== */
 @media (max-width: 1080px) {
   .rw-dash-grid,
-  .rw-study-workspace,
   .rw-trainer-shell,
 
   .rw-trainer-rail {
@@ -1261,6 +1264,10 @@ button.rw-matrix-cell:hover,
 }
 
 @media (max-width: 720px) {
+  .rw-study-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .rw-settings-shell {
     grid-template-columns: minmax(0, 1fr);
   }
