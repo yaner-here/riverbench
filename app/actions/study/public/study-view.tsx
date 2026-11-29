@@ -379,7 +379,7 @@ export const StudyPage = clientEntry(
       const seq = ++railLoadSeq
       queueMicrotask(() => {
         if (handle.signal.aborted || seq !== railLoadSeq) return
-        syncBrowserUrl(activeTab)
+        syncBrowserUrl(activeTab, 'push')
         void loadSpotSolution()
       })
     }
@@ -414,7 +414,7 @@ export const StudyPage = clientEntry(
       } catch {}
     }
 
-    const syncBrowserUrl = (tabToWrite: StudyTab) => {
+    const syncBrowserUrl = (tabToWrite: StudyTab, mode: 'push' | 'replace' = 'replace') => {
       if (typeof window === 'undefined') return
       if (tabToWrite === 'plo') return
       const qs = buildStudyQueryString({
@@ -435,7 +435,10 @@ export const StudyPage = clientEntry(
         basePath === '/solutions'
           ? `/solutions?${qs}`
           : `${routeHref('study', tabToWrite)}?${qs}`
-      window.history.replaceState(null, '', nextUrl)
+      if (nextUrl !== window.location.pathname + window.location.search) {
+        if (mode === 'push') window.history.pushState(null, '', nextUrl)
+        else window.history.replaceState(null, '', nextUrl)
+      }
       if (activeDataTab === 'reports' && lastReportsKey !== currentReportsKey()) {
         void loadAggregatedReports()
       }
@@ -1143,8 +1146,35 @@ export const StudyPage = clientEntry(
         }
       }
 
+      const onPopState = () => {
+        const [, section, subpage] = window.location.pathname.split('/')
+        if (section !== 'study' && section !== 'solutions') return
+        const next = parseStudySearchParams(window.location.search, subpage)
+        if (next.tab === 'plo') return
+        ++railLoadSeq
+        ;({ gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot, variant } = next)
+        activeTab = next.tab
+        activeDataTab = next.dataTab
+        customMatrixView = next.matrixView
+        waitingStrategy = undefined
+        inlineLockDraft = undefined
+        const preview = createStudySpotPreview(next)
+        customDraft = {
+          ...customDraft,
+          board: board || 'Ts7h3s',
+          pot: board ? preview.potBb : 14.5,
+          stack: preview.stackBb,
+          actor: holdemActorRole(preview.actorPos, preview.villainPos),
+          facingBetBb: deriveFacingBetFromSpot(preview),
+          locks: [],
+        }
+        if (activeDataTab === 'reports' && lastReportsKey !== currentReportsKey()) void loadAggregatedReports()
+        void loadSpotSolution()
+      }
+
       window.addEventListener('rwb:variant', onVariant, { signal: handle.signal })
       window.addEventListener('storage', onStorage, { signal: handle.signal })
+      window.addEventListener('popstate', onPopState, { signal: handle.signal })
     })
 
     const currentSection = (): StudyTab => {
@@ -1217,7 +1247,7 @@ export const StudyPage = clientEntry(
         variant = 'nlholdem'
       }
       if (!gmfPinned) closeTopLayerDialog(gmfDialog)
-      syncBrowserUrl(activeTab)
+      syncBrowserUrl(activeTab, 'push')
       void loadSpotSolution()
     }
 
@@ -1380,7 +1410,7 @@ export const StudyPage = clientEntry(
       }
       customDraft = { ...customDraft, board: nextBoard || 'Ts7h3s', actor: 'OOP', facingBetBb: 0, locks: [] }
       closeTopLayerDialog(boardDialog)
-      syncBrowserUrl(activeTab)
+      syncBrowserUrl(activeTab, 'push')
       void loadSpotSolution()
     }
 
@@ -1428,7 +1458,7 @@ export const StudyPage = clientEntry(
         riverActions: '',
         historySpot: 0,
       }
-      syncBrowserUrl(activeTab)
+      syncBrowserUrl(activeTab, 'push')
       void loadSpotSolution()
     }
 
@@ -1517,7 +1547,7 @@ export const StudyPage = clientEntry(
         riverActions,
         historySpot,
       }
-      syncBrowserUrl(activeTab)
+      syncBrowserUrl(activeTab, 'push')
       void loadSpotSolution()
     }
 
@@ -1574,7 +1604,7 @@ export const StudyPage = clientEntry(
       }
       historySpot = nextHist
       customDraft = { ...customDraft, locks: [] }
-      syncBrowserUrl(activeTab)
+      syncBrowserUrl(activeTab, 'push')
       void loadSpotSolution()
     }
 
