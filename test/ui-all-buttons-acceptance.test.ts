@@ -1298,7 +1298,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     for (const [query, expected] of [
       ['', /^策略来源：离线 GTO 数据库 · 基线近似$/],
       ['board=AsKd7c', /^策略来源：离线 GTO 数据库 · 原生 CFR$/],
-      ['board=AsKd7c&flop_actions=X', /^策略来源：浏览器实时求解 · 单街 CFR\+/],
+      ['board=AsKd7c&flop_actions=X', /^RiverBench GTO \(WASM\) · 单街 CFR\+ · \d+\.\d{3}s$/],
       ['board=&preflop_actions=R2.5-F-F-F-F&history_spot=5', /sample（MCCFR \+ CFR\+）/],
       ['board=AsKd7c&flop_actions=X-X', /^翻牌圈双方过牌结束/],
     ] as const) {
@@ -1533,13 +1533,21 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         'flop-cache': 'bypass', 'flop-algorithm': 'fast', 'turn-cache': 'only',
         'river-cache': 'bypass', 'river-algorithm': 'cfr_plus',
       })
-      await waitForStatus('策略来源：浏览器实时求解 · 单街 CFR+')
+      await waitForStatus('RiverBench GTO (WASM) · 单街 CFR+')
+      expect(await browser.eval<string>(status)).toMatch(/^RiverBench GTO \(WASM\) · 单街 CFR\+ · \d+\.\d{3}s$/)
+      const evidence = '[data-tst="study-browser-solve-evidence"]'
+      expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(true)
+      await browser.hoverSelector('[data-tst="study-browser-solve-source"]')
+      expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(false)
+      const details = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
+      expect(details).toContain('组合覆盖')
+      expect(details).toContain('NashConv')
       expect(await browser.eval(spotRequests)).toBe(count)
       await browser.navigate(`${base}&board=AsKd7c4h&flop_actions=X-X`)
       await waitForStatus('离线缓存未命中')
       expect(await browser.eval(`!!document.querySelector('[data-tst="study-stop-solve"], [data-tst^="matrix-action-frequency-"]')`)).toBe(false)
       await browser.navigate(`${base}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
-      await waitForStatus('策略来源：浏览器实时求解 · Compact CFR+')
+      await waitForStatus('RiverBench GTO (WASM) · Compact CFR+')
       expect(await browser.eval(spotRequests)).toBe(0)
       await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
       await browser.clickSelector('[data-tst="study-solver-settings-open"]')
@@ -1781,10 +1789,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     let source = ''
     do {
       source = await browser.eval<string>(`document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`)
-      if (source.includes('策略来源：浏览器实时求解')) break
+      if (source.includes('RiverBench GTO (WASM)')) break
       await sleep(50)
     } while (Date.now() < deadline)
-    expect(source).toContain('策略来源：浏览器实时求解')
+    expect(source).toContain('RiverBench GTO (WASM)')
     expect(await browser.eval(`getComputedStyle(document.querySelector('.rw-matrix-13x13 button[data-hand="AA"]')).backgroundImage`)).toContain('linear-gradient')
     await browser.clickSelector('.rw-matrix-13x13 button[data-hand="AA"]')
     const frequencies = await browser.eval<number[]>(`[...document.querySelectorAll('[data-tst^="matrix-action-frequency-"]')].map((el) => parseFloat(el.textContent))`)
@@ -1817,7 +1825,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const waitForSolve = async (requestCount: number) => {
       const deadline = Date.now() + 10_000
       while (Date.now() < deadline) {
-        if (await browser.eval(`window.studyTestRequests.length >= ${requestCount} && (${status}).includes('策略来源：浏览器实时求解')`)) return
+        if (await browser.eval(`window.studyTestRequests.length >= ${requestCount} && (${status}).includes('RiverBench GTO (WASM)')`)) return
         await sleep(50)
       }
       throw new Error(`Study solve did not finish: ${await browser.eval(status)}`)
@@ -1939,11 +1947,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           hands: [...document.querySelectorAll('.rw-matrix-13x13 button[data-hand]')]
             .filter(cell => getComputedStyle(cell).backgroundImage.includes('linear-gradient')).map(cell => cell.dataset.hand),
         })`)
-        if (state?.seat === seat && state.status.includes('策略来源：浏览器实时求解')) break
+        if (state?.seat === seat && state.status.includes('RiverBench GTO (WASM)')) break
         await sleep(50)
       }
       expect(state?.seat).toBe(seat)
-      expect(state?.status).toContain('策略来源：浏览器实时求解')
+      expect(state?.status).toContain('RiverBench GTO (WASM)')
       const legal = new Set(parseRange('*', cards(board)).map(({ a, b }) => handClass(a, b)))
       expect(state?.hands.toSorted()).toEqual([...legal].sort())
     }
@@ -2389,7 +2397,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const solveStatus = `document.querySelector('[data-tst="study-solve-status"]')?.textContent`
     await browser.navigate(`${ctx.baseUrl}/study/custom`)
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
-    await waitFor(`${solveStatus}.includes('C++17 WASM · 单街 CFR')`)
+    await waitFor(`${solveStatus}.includes('RiverBench GTO (WASM) · 单街 CFR+')`)
 
     await browser.navigate(`${ctx.baseUrl}/study/study`)
     await waitFor(`performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`)
@@ -2420,7 +2428,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }
     })()`)
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
-    const exactTurnComplete = `${solveStatus}.includes('C++17 WASM · Compact DCFR')`
+    const exactTurnComplete = `${solveStatus}.includes('RiverBench GTO (WASM) · Compact DCFR')`
     await waitFor(exactTurnComplete)
     await browser.clickSelector('[data-tst="matrix-display-ranges"]')
     expect(await browser.eval(`new URLSearchParams(location.search).get('strategy_view')`)).toBe('ranges')

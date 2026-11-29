@@ -100,7 +100,7 @@ import { estimateStudyPreflopRanges, projectStudyPostflopRanges } from './study-
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
-  compactStudyLabel, fullTreeAlgorithm, parseStudySolverSettings, postflopBrowserMethod, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
+  fullTreeAlgorithm, parseStudySolverSettings, postflopBrowserMethod, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
   STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
 
@@ -169,23 +169,7 @@ function formatStrategySource(spot: SpotSolutionModel): string {
     case 'unspecified':
       return '策略来源：离线 GTO 数据库'
   }
-  if (spot.solvedInBrowser) {
-    const request = spot.browserSolveRequest
-    const numOpponents = request?.numOpponents ?? 1
-    const prior = spot.preflopRangeEvidence
-    const coverage = prior?.total ? ` · 翻前动作匹配 ${prior.matched}/${prior.total} · 未核实组合低权重`
-      : prior ? ' · 翻前缺少完整行动，按合法组合等权估算' : ''
-    const solver = compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' ? PREFLOP_ALGORITHM_LABELS.fast
-      : numOpponents > 1 ? `单街 CFR+（${numOpponents + 1} 人的双人模型）` : '单街 CFR+（受限发牌）')
-    const counts = spot.rangeCoverage
-    const limited = counts && (counts.heroSolved < counts.heroInput || counts.villainSolved < counts.villainInput)
-    const sample = counts ? ` · ${limited ? '代表组合近似 · ' : ''}组合覆盖 ${spot.actorPos} ${counts.heroSolved}/${counts.heroInput}、${spot.villainPos} ${counts.villainSolved}/${counts.villainInput}` : ''
-    const posterior = spot.rangeConditioning
-    const range = posterior ? ` · 按行动估算范围 ${posterior.applied}/${posterior.total}` : ''
-    const details = `${spot.iterations} 次迭代（预算结束） · ${spot.elapsedMs}ms · NashConv ${spot.exploitabilityBb100} bb/100`
-    const engine = spot.solverEngine === 'cpp17' ? ' · C++17 WASM' : ''
-    return `策略来源：浏览器实时求解${engine} · ${solver}${coverage}${sample}${range} · ${details}`
-  }
+  if (spot.solvedInBrowser) return '策略来源：浏览器实时求解'
   return spot.exactPrecomputed ? '策略来源：内置预计算示例 · 范围未核实' : '当前节点暂无策略'
 }
 
