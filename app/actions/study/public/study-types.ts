@@ -471,13 +471,13 @@ export function normalizeBrowserSolve(
   }
 }
 
-function formatCodeLabel(code: string): string {
-  if (code === 'F') return 'Fold 100%'
+function formatPlayedAction(code: string, commitmentBb: number): string {
+  if (code === 'F') return 'Fold'
   if (code === 'C') return 'Call'
   if (code === 'X') return 'Check'
-  if (code.startsWith('RAI')) return 'Allin'
+  if (code.startsWith('RAI') || code === 'AI') return 'Allin'
   if (code.startsWith('R')) return `Raise ${code.slice(1)}`
-  if (code.startsWith('B')) return `Bet ${code.slice(1)}%`
+  if (code.startsWith('B')) return `Bet ${commitmentBb} bb`
   return code
 }
 
@@ -510,6 +510,7 @@ export function buildActionRailNodes(
   const pf = prog.preflop
   const tokens = pf.tokens
   const preflopSteps: RailStep[] = []
+  const hasActionFrequencies = spot.heroRangeCount > 0 && !spot.preflopActionPreview
 
   if (tokens.length === 0 && spot.street === 'preflop') {
     const rootPos = spot.actorPos || pf.actorPos || pf.seats[0] || 'UTG'
@@ -530,7 +531,7 @@ export function buildActionRailNodes(
         code: a.code,
         label: a.label,
         kind: a.kind,
-        freq: spot.heroRangeCount > 0 ? a.totalFreq : undefined,
+        freq: hasActionFrequencies ? a.totalFreq : undefined,
         picked: false,
         nextActions: a.code,
         nextHistorySpot: 1,
@@ -554,7 +555,7 @@ export function buildActionRailNodes(
         options: [
           {
             code: s.code,
-            label: formatCodeLabel(s.code),
+            label: formatPlayedAction(s.code, s.committedAfter),
             kind: s.kind,
             picked: true,
             nextActions: tokens.slice(0, s.index + 1).join('-'),
@@ -582,7 +583,7 @@ export function buildActionRailNodes(
           code: a.code,
           label: a.label,
           kind: a.kind,
-          freq: spot.heroRangeCount > 0 ? a.totalFreq : undefined,
+          freq: hasActionFrequencies ? a.totalFreq : undefined,
           picked: false,
           nextActions: `${pf.normalized}-${a.code}`,
           nextHistorySpot: tokens.length + 1,
@@ -672,7 +673,7 @@ export function buildActionRailNodes(
           code: a.code,
           label: a.label,
           kind: a.kind,
-          freq: a.totalFreq,
+          freq: hasActionFrequencies ? a.totalFreq : undefined,
           picked: false,
           nextActions: a.code,
           nextHistorySpot: streetBaseOffset + 1,
@@ -698,7 +699,7 @@ export function buildActionRailNodes(
         options: [
           {
             code: st.code,
-            label: formatCodeLabel(st.code),
+            label: formatPlayedAction(st.code, st.committedAfterBb),
             kind: st.kind,
             picked: true,
             nextActions: st.prefix,
@@ -729,7 +730,7 @@ export function buildActionRailNodes(
           code: a.code,
           label: a.label,
           kind: a.kind,
-          freq: a.totalFreq,
+          freq: hasActionFrequencies ? a.totalFreq : undefined,
           picked: false,
           nextActions: `${reSim.normalized}-${a.code}`,
           nextHistorySpot: streetBaseOffset + acts.length + 1,

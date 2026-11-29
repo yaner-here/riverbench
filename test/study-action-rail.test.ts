@@ -135,6 +135,53 @@ describe('Study Action Rail & Street Closure Progression', () => {
     })
   })
 
+  test('rail separates recorded actions from current action frequencies', () => {
+    const root = makeSpot({
+      gametype: 'Cash6mGeneral_6mNL100R100',
+      depth: '100',
+      street: 'preflop',
+      board: '',
+      preflopActions: '',
+      historySpot: 0,
+      actorPos: 'UTG',
+      heroRangeCount: 1326,
+      actions: [
+        { code: 'F', label: 'Fold', kind: 'fold', totalFreq: 0.72, combosCount: 954.72 },
+        { code: 'R2.5', label: 'Raise 2.5', kind: 'raise', totalFreq: 0.28, combosCount: 371.28 },
+      ],
+    })
+    expect(buildActionRailNodes(root).preflopSteps[0]?.options[0]).toMatchObject({ label: 'Fold', freq: 0.72 })
+
+    const flop = makeSpot({
+      gametype: root.gametype,
+      depth: root.depth,
+      street: 'flop',
+      board: 'AsKd7c',
+      preflopActions: 'F-F-F-R2.5-F-C',
+      flopActions: 'B33',
+      historySpot: 1,
+      heroRangeCount: 0,
+      actions: [
+        { code: 'F', label: 'Fold', kind: 'fold', totalFreq: 0, combosCount: 0 },
+        { code: 'C', label: 'Call', kind: 'call', totalFreq: 1, combosCount: 0 },
+      ],
+    })
+    const preview = buildActionRailNodes(flop)
+    const pastFold = preview.preflopSteps[0]?.options[0]
+    expect(pastFold).toMatchObject({ code: 'F', label: 'Fold', picked: true })
+    expect(pastFold?.freq).toBeUndefined()
+    const pastBet = preview.flopSteps[0]?.options[0]
+    expect(pastBet).toMatchObject({ code: 'B33', label: 'Bet 1.8 bb', picked: true })
+    expect(pastBet?.freq).toBeUndefined()
+    expect(preview.flopSteps[1]?.options.map((option) => option.freq)).toEqual([undefined, undefined])
+
+    const solved = { ...flop, heroRangeCount: 1, actions: [
+      flop.actions[0]!,
+      { ...flop.actions[1]!, combosCount: 1 },
+    ] }
+    expect(buildActionRailNodes(solved).flopSteps[1]?.options.map((option) => option.freq)).toEqual([0, 1])
+  })
+
   test('Turn X-X and River X-X normalize and close identically without looping', () => {
     const turnParsed = parseStudySearchParams(
       '?strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ts7h3sJc&preflop_actions=F-F-R2.5-F-F-R7-C&flop_actions=X-X&turn_actions=X-X-X-X-X&history_spot=7',
