@@ -14,7 +14,10 @@ export function formatFullTreeSource(evidence: FullTreeEvidence, elapsedMs: numb
   return `实时求解 · C++17 WASM · ${FULL_TREE_LABELS[evidence.algorithm]}${classes} · ${elapsedMs} ms · ${evidence.nodes.toLocaleString('zh-CN')} 节点 · 模型 NashConv ${evidence.nashConv.toPrecision(3)} ${evidence.evUnit}`
 }
 
-export async function solveStudyFullTree(preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, deck: FullTreeDeck, signal: AbortSignal): Promise<SpotSolutionModel> {
+export async function solveStudyFullTree(
+  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, deck: FullTreeDeck, signal: AbortSignal,
+  onProgress?: (percent: number) => void,
+): Promise<SpotSolutionModel> {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
@@ -23,7 +26,8 @@ export async function solveStudyFullTree(preview: SpotSolutionModel, algorithm: 
   const payload = await response.json() as { plan?: FullTreePlan; error?: string }
   if (!response.ok || !payload.plan) throw new Error(payload.error ?? `无法准备全树模型（HTTP ${response.status}）`)
   const plan = payload.plan
-  const result = await runFullTreeSolve(plan, signal)
+  onProgress?.(1)
+  const result = await runFullTreeSolve(plan, signal, onProgress)
   const plo = plan.variant !== 'nlhe'
   const mass = result.rows.reduce((sum, row) => sum + row.reach, 0)
   const evScale = result.prizePool > 0 ? 100 / result.prizePool : 1 / result.chipsPerBb

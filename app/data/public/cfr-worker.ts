@@ -31,7 +31,9 @@ self.onmessage = async (event: MessageEvent<CfrWorkerRequest>) => {
   try {
     if (msg.kind === 'full-tree') {
       const wasm = await preloadGtoWasm(msg.wasmHref)
-      self.postMessage({ id: msg.id, type: 'done', ok: true, result: solveFullTree(msg.plan, wasm) })
+      const result = solveFullTree(msg.plan, wasm,
+        (progress) => self.postMessage({ id: msg.id, type: 'progress', progress }))
+      self.postMessage({ id: msg.id, type: 'done', ok: true, result })
       return
     }
     if (msg.kind === 'sample-preflop') {

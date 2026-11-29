@@ -154,6 +154,17 @@ const utf8Decoder = new TextDecoder()
 let cachedExports: GtoWasmExports | null = null
 let loadingPromise: Promise<GtoWasmExports> | null = null
 let configuredWasmUrl: string | null = null
+let fullTreeProgress: ((percent: number) => void) | undefined
+
+export function withGtoFullTreeProgress<T>(onProgress: ((percent: number) => void) | undefined, solve: () => T): T {
+  const previous = fullTreeProgress
+  fullTreeProgress = onProgress
+  try {
+    return solve()
+  } finally {
+    fullTreeProgress = previous
+  }
+}
 
 export function resolveGtoWasmUrl(): string {
   if (configuredWasmUrl) return configuredWasmUrl
@@ -179,6 +190,7 @@ function buildWasmImports(getMemory: () => WebAssembly.Memory | null): WebAssemb
   return {
     env: {
       emscripten_notify_memory_growth: () => {},
+      gto_full_tree_progress: (percent: number) => fullTreeProgress?.(percent),
     },
     wasi_snapshot_preview1: {
       proc_exit: (code: number) => {

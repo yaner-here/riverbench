@@ -210,7 +210,7 @@ export async function runLivePreflopSolve(
   })
 }
 
-export async function runFullTreeSolve(plan: FullTreePlan, signal: AbortSignal): Promise<FullTreeResult> {
+export async function runFullTreeSolve(plan: FullTreePlan, signal: AbortSignal, onProgress?: (percent: number) => void): Promise<FullTreeResult> {
   if (signal.aborted) throw createAbortError()
   if (typeof Worker === 'undefined' || typeof WebAssembly === 'undefined') throw new Error('浏览器无法启动全树求解器。')
   const worker = new Worker(resolveWorkerHref(), { type: 'module' })
@@ -229,6 +229,11 @@ export async function runFullTreeSolve(plan: FullTreePlan, signal: AbortSignal):
     }
     signal.addEventListener('abort', abort, { once: true })
     worker.onmessage = ({ data }) => {
+      if (data.id !== 'full-tree' || signal.aborted) return
+      if (data.type === 'progress') {
+        onProgress?.(data.progress)
+        return
+      }
       if (data.type !== 'done') return
       if (data.ok) {
         close()

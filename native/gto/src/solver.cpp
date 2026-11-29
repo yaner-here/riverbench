@@ -9,6 +9,8 @@ using Values = std::array<double,10>;
 using BoardRanks = std::array<int,10>;
 using RankOrders = std::vector<std::pair<Mask,std::size_t>>;
 constexpr int none=-1;
+// Allocate the bar by phase. Within each phase, advance only for completed work.
+constexpr unsigned model_ready=1, deals_ready=5, tree_ready=10, samples_ready=25, payoffs_ready=35;
 struct World { std::array<int,10> hands{}; Mask holes=0; long double log_weight=0; double prior=0; int root=none; };
 struct Path { int parent; std::variant<PlayedAction,DealCards> step; size_t depth; };
 struct Edge { int child; Mask cards=0; };
@@ -54,27 +56,49 @@ struct Engine {
     Values br_root{};
     bool final_pass=false;
     bool allow_bounded_preflop;
+    FullTreeProgress on_progress;
+    unsigned last_percent=model_ready;
+    std::array<double,11> deal_candidates{};
+    double checked_deals=0;
 
-    Engine(const Problem& problem,const SolveOptions& options,bool bounded_preflop=false):p(problem),o(options),n(p.seats.size()),locks_used(p.locks.size()),deck(p.runout_deck.empty()?(Mask{1}<<52)-1:mask(p.runout_deck)),root_board(mask(p.state.board)),allow_bounded_preflop(bounded_preflop){
+    Engine(const Problem& problem,const SolveOptions& options,bool bounded_preflop=false,FullTreeProgress progress=nullptr):p(problem),o(options),n(p.seats.size()),locks_used(p.locks.size()),deck(p.runout_deck.empty()?(Mask{1}<<52)-1:mask(p.runout_deck)),root_board(mask(p.state.board)),allow_bounded_preflop(bounded_preflop),on_progress(progress){
         for(auto& l:p.locks)lock_paths.push_back(history_key(l.history));
     }
     static void limit(size_t value,std::optional<size_t> b,const char* which){
         if(b && value>*b)fail(ErrorCode::budget_exceeded,std::string(which)+" budget exceeded");
     }
     void tick(){limit(++work,o.budget.max_work,"work");}
+    void report_progress(unsigned start,unsigned end,double completed,double total){
+        const auto percent=std::min(99u,start+unsigned((end-start)*completed/total));
+        if(percent>last_percent){
+            last_percent=percent;
+            on_progress(percent);
+        }
+    }
+    void report_checked_deals(double count){
+        checked_deals+=count;
+        report_progress(model_ready,deals_ready,checked_deals,deal_candidates[0]);
+    }
     void enumerate(size_t seat,World& w,Mask board){
         tick();
         if(seat==n){
             int remaining=0;for(Mask m=deck&~(w.holes|board);m;m&=m-1)++remaining;
-            if(remaining<int(5-p.state.board.size()))return;
-            limit(worlds.size()+1,o.budget.max_joint_hands,"joint hands");
-            worlds.push_back(w);return;
+            if(remaining>=int(5-p.state.board.size())){
+                limit(worlds.size()+1,o.budget.max_joint_hands,"joint hands");
+                worlds.push_back(w);
+            }
+            if(on_progress)report_checked_deals(1);
+            return;
         }
         auto& range=p.seats[seat].range;
         if(range.empty()){w.hands[seat]=none;enumerate(seat+1,w,board);return;}
         for(size_t k=0;k<range.size();++k){
             Mask bits=mask(range[k].cards);
-            if(bits&(w.holes|board))continue;
+            if(bits&(w.holes|board)){
+                // One blocker rules out every continuation of this partial deal.
+                if(on_progress)report_checked_deals(deal_candidates[seat+1]);
+                continue;
+            }
             auto saved=w.log_weight;
             w.hands[seat]=int(k);w.holes|=bits;w.log_weight+=std::log(static_cast<long double>(range[k].weight));
             enumerate(seat+1,w,board);
@@ -262,7 +286,10 @@ struct Engine {
         }
         std::vector<std::vector<BoardRanks>> boards;
         boards.reserve(worlds.size());
-        for(const auto& world:worlds)boards.push_back(sample_boards(world,shuffled_decks));
+        for(const auto& world:worlds){
+            boards.push_back(sample_boards(world,shuffled_decks));
+            if(on_progress)report_progress(tree_ready,samples_ready,boards.size(),worlds.size());
+        }
         // Reuse winning/tied order counts for every terminal with the same
         // surviving seats. Chip and prize settlement still use the exact pot rules.
         std::map<Mask,std::vector<RankOrders>> by_live_seats;
@@ -274,6 +301,7 @@ struct Engine {
             if(live(table)==1){
                 const auto ev=settle(p,table,Ranks(n));
                 std::copy(ev.begin(),ev.end(),values.uncontested.begin());
+                if(on_progress)report_progress(samples_ready,payoffs_ready,id+1,terminal_tables.size());
                 continue;
             }
             payoff_cells+=n*worlds.size();
@@ -300,6 +328,10 @@ struct Engine {
                     for(size_t s=0;s<n;++s)dest[s]+=outcome->second[s]*double(count);
                 }
                 for(size_t s=0;s<n;++s)dest[s]/=double(boards[w].size());
+                if(on_progress){
+                    const double settled=double(id)+double(w+1)/worlds.size();
+                    report_progress(samples_ready,payoffs_ready,settled,terminal_tables.size());
+                }
             }
         }
     }
@@ -373,11 +405,18 @@ struct Engine {
         return v;
     }
     double average_weight=1;
+    void report_pass_progress(size_t completed_worlds){
+        // Each pass visits every compatible deal. Include the final evaluation pass.
+        const double completed=double(iterations_completed)*worlds.size()+completed_worlds;
+        const double total=(double(training_iterations)+1)*worlds.size();
+        report_progress(o.checkdown_samples?payoffs_ready:tree_ready,100,completed,total);
+    }
     Values pass(){
         Values value{},reach;reach.fill(1);std::array<Last,10> last{};
         for(size_t w=0;w<worlds.size();++w){
             auto child=traverse(worlds[w].root,int(w),worlds[w].prior,reach,last);
             for(size_t s=0;s<n;++s)value[s]+=worlds[w].prior*child[s];
+            if(on_progress&&w+1<worlds.size())report_pass_progress(w+1);
         }
         return value;
     }
@@ -419,7 +458,13 @@ struct Engine {
             else if(!o.checkdown_samples||!s.folded)require(!s.range.empty(),"missing hand range");
         }
         find_fixed_checkdown();
-        World w;enumerate(0,w,mask(p.state.board));
+        if(on_progress){
+            deal_candidates[n]=1;
+            for(size_t seat=n;seat>0;--seat){
+                deal_candidates[seat-1]=deal_candidates[seat]*std::max(size_t(1),p.seats[seat-1].range.size());
+            }
+        }
+        World w;enumerate(0,w,root_board);
         if(worlds.empty())fail(ErrorCode::no_legal_deal,"no compatible hole cards and runout");
         long double largest=worlds.front().log_weight,total=0;
         for(auto& x:worlds)largest=std::max(largest,x.log_weight);
@@ -428,7 +473,13 @@ struct Engine {
         History h;
         if(o.mode==Mode::compact||!fixed_checkdown.empty()||o.checkdown_samples){
             int root=build(t,0,none,h);for(auto& x:worlds)x.root=root;
-        }else for(size_t i=0;i<worlds.size();++i)worlds[i].root=build(t,0,int(i),h);
+            if(on_progress)report_progress(deals_ready,tree_ready,1,1);
+        }else{
+            for(size_t i=0;i<worlds.size();++i){
+                worlds[i].root=build(t,0,int(i),h);
+                if(on_progress)report_progress(deals_ready,tree_ready,i+1,worlds.size());
+            }
+        }
         if(o.checkdown_samples){
             prepare_showdown_values();
             if(o.budget.max_work){
@@ -441,7 +492,7 @@ struct Engine {
     size_t step(size_t count){
         const auto target=iterations_completed+std::min(count,training_iterations-iterations_completed);
         while(iterations_completed<target){
-            double iter=double(++iterations_completed);
+            double iter=double(iterations_completed+1);
             average_weight=o.algorithm==Algorithm::cfr_plus?iter:1.;
             pass();
             for(auto& row:infos)if(!row.locked){
@@ -458,6 +509,8 @@ struct Engine {
                 }
                 for(size_t a=0;a<row.actions.size();++a)row.policy[a]=sum>0?std::max(0.,row.regret[a])/sum:1./row.actions.size();
             }
+            ++iterations_completed;
+            if(on_progress)report_pass_progress(0);
         }
         return iterations_completed;
     }
@@ -468,6 +521,7 @@ struct Engine {
             if(sum>0)for(size_t a=0;a<row.actions.size();++a)row.policy[a]=row.average[a]/sum;
         }
         final_pass=true;auto value=pass();
+        if(on_progress)report_pass_progress(worlds.size());
         // Each private information set has a unique preceding own action by
         // perfect recall. Aggregate all worlds before selecting a best action.
         std::vector<size_t> order(infos.size());std::iota(order.begin(),order.end(),0);
@@ -504,12 +558,16 @@ struct Engine {
 }
 namespace riverbench::solver {
 Result<SolveResult> solve(const Problem& p,const SolveOptions& o){
-    try{return impl::Engine(p,o).run();}catch(const Error& e){return e;}
-    catch(const std::bad_alloc&){return Error{ErrorCode::budget_exceeded,"allocation failed"};}
+    return impl::solve_with_progress(p,o,nullptr);
 }
 }
 
 namespace riverbench::solver::impl {
+Result<SolveResult> solve_with_progress(const Problem& p,const SolveOptions& o,FullTreeProgress on_progress){
+    try{return Engine(p,o,false,on_progress).run();}catch(const Error& e){return e;}
+    catch(const std::bad_alloc&){return Error{ErrorCode::budget_exceeded,"allocation failed"};}
+}
+
 struct SolveSession::State {
     Problem problem;
     SolveOptions options;

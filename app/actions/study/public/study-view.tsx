@@ -479,7 +479,7 @@ export const StudyPage = clientEntry(
       loadingSpot = false
       solvingCfr = true
       livePreflopSampling = livePreflop
-      solveProgress = 8
+      solveProgress = 0
       statusMessage = reason
       flushCfrProgressDom()
       void handle.update()
@@ -812,7 +812,7 @@ export const StudyPage = clientEntry(
         const preview = createCurrentNodePreview()
         spot = preview
         const deck = solverSettings.fullTreeDeck
-        return solveStudySpot((_, signal) => solveStudyFullTree(preview, algorithm, deck, signal),
+        return solveStudySpot((onProgress, signal) => solveStudyFullTree(preview, algorithm, deck, signal, onProgress),
           `正在实时求解 · ${FULL_TREE_LABELS[algorithm]}`, cacheKey,
           (error) => error instanceof Error ? error.message : String(error))
       }
@@ -2543,24 +2543,6 @@ export const StudyPage = clientEntry(
 
             <div class="flex flex-col gap-2.5 min-w-0" data-tst="study-controls">
               <div class="rw-surface flex flex-col min-w-0">
-                {fullTreeEvidence ? (
-                  <details class="border-b border-white/10 px-3 py-2 text-[11px] text-text-secondary" data-tst="study-full-tree-evidence"
-                    data-algorithm={fullTreeEvidence.algorithm}>
-                    <summary class="cursor-pointer text-text-primary">
-                      全树模型 · {spot.iterations} 轮 · {fullTreeEvidence.checkdownSamples
-                        ? `每组底牌 ${fullTreeEvidence.checkdownSamples} 次发牌采样`
-                        : fullTreeEvidence.deck.length ? `限 ${fullTreeEvidence.deck.length} 张后续牌` : '完整牌堆'}
-                      {fullTreeEvidence.actorClassCoverage
-                        ? ` · ${spot.actorPos} 起手牌覆盖 ${fullTreeEvidence.actorClassCoverage.solved}/${fullTreeEvidence.actorClassCoverage.input} 类`
-                        : null}
-                    </summary>
-                    <div class="pt-2">代表底牌 {Object.entries(fullTreeEvidence.combinationsBySeat).map(([pos, count]) => `${pos} ${count}`).join(' · ')}</div>
-                    {fullTreeEvidence.checkdownSamples ? <div>共 {fullTreeEvidence.jointHands.toLocaleString('zh-CN')} 组兼容底牌。每组从完整牌堆排除已知牌后采样，并按概率计算摊牌 EV。</div> : null}
-                    {fullTreeEvidence.actorClassCoverage ? <div>每个覆盖的手牌类别使用一个兼容花色组合。动作频率按模型范围汇总。</div> : null}
-                    {fullTreeEvidence.deck.length ? <div>后续牌 {fullTreeEvidence.deck.join(' ')}</div> : null}
-                    <div>当前街使用简化下注尺寸，后续街过牌至摊牌。EV 单位为 {fullTreeEvidence.evUnit}。</div>
-                  </details>
-                ) : null}
                 {livePreflopEvidence ? (
                   <details class="border-b border-white/10 px-3 py-2 text-[11px] text-text-secondary" data-tst="study-live-preflop-evidence">
                     <summary class="cursor-pointer text-text-primary">实时采样依据 · {livePreflopEvidence.livePositions.join(' / ')}</summary>

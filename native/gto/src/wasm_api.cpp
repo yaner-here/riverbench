@@ -448,6 +448,9 @@ void write_compact(const Problem& p, const SolveResult& result) {
 }
 
 extern "C" {
+__attribute__((import_module("env"), import_name("gto_full_tree_progress")))
+void gto_full_tree_progress(unsigned percent);
+
 int gto_engine_abi() { return 0x43505017; }
 void* gto_alloc(std::uint32_t bytes) { return std::malloc(bytes); }
 void gto_free(void* data) { std::free(data); }
@@ -532,7 +535,7 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         o.budget.max_depth = std::min(*o.budget.max_depth, std::size_t(128));
         o.budget.max_joint_hands = std::min(*o.budget.max_joint_hands, std::size_t(25'000));
         o.initial_street_only = true;
-        auto result = solve(p, o);
+        auto result = solve_with_progress(p, o, gto_full_tree_progress);
         if (const auto* error = std::get_if<Error>(&result)) throw *error;
         const auto& solved = std::get<SolveResult>(result);
         const auto actor = *p.state.actor;

@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
 import { scoreOmahaRiver } from './fixtures/score-omaha.js'
+import { solveFullTree } from '../app/data/public/full-tree.ts'
 import { cards, score } from '../app/data/public/poker.js'
 import {
   Arena,
@@ -16,6 +17,7 @@ import {
 } from '../app/data/public/wasm-solver.ts'
 import { solveOmahaRiver, solveTree } from '../app/data/reference/river.js'
 import { solveTurn } from '../app/data/reference/turn.js'
+import { prepareFullTreePlan } from '../app/services/implementations/full-tree-plan.ts'
 
 function expectRootParity(
   solution: {
@@ -49,6 +51,20 @@ function expectRootParity(
 }
 
 describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
+  test('full-tree WASM reports real sampling progress before training can start', () => {
+    const plan = prepareFullTreePlan({
+      gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'R2.5-C-C', historySpot: 3,
+    }, 'vanilla', 'bounded')
+    // Exhaust the budget while preparing runout samples, before a CFR pass runs.
+    const model = plan.model.replace(/^(limits \d+ \d+ \d+ )\d+/m, (_, limits: string) => `${limits}40000`)
+    const progress: number[] = []
+    expect(() => solveFullTree({ ...plan, model }, getGtoWasmSync(), (value) => progress.push(value)))
+      .toThrow('work budget exceeded')
+    expect(progress).toContain(10)
+    expect(progress.at(-1)).toBeGreaterThan(10)
+    expect(progress.at(-1)).toBeLessThan(25)
+  })
+
   test('C++17 Compact WASM advances the same bounded turn solve in batches', () => {
     const model = readFileSync(new URL('../native/gto/examples/turn-two-rivers.gto', import.meta.url), 'utf8')
     const wasm = getGtoWasmSync()

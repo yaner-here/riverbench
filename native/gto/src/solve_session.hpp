@@ -4,6 +4,9 @@
 #include <memory>
 
 namespace riverbench::solver::impl {
+using FullTreeProgress = void (*)(unsigned percent);
+Result<SolveResult> solve_with_progress(const Problem& problem, const SolveOptions& options, FullTreeProgress on_progress);
+
 class SolveSession {
 public:
     SolveSession(Problem problem, SolveOptions options);

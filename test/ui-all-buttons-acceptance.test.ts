@@ -1600,6 +1600,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const postflop = `${base}&preflop_actions=F-F-F-R2.5-F-C`
     const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
     const evidence = '[data-tst="study-full-tree-evidence"]'
+    const stop = `document.querySelector('[data-tst="study-stop-solve"]')`
     const waitForStatus = async (fragment: string) => {
       const deadline = Date.now() + 12_000
       let label = await browser.eval<string>(status)
@@ -1609,36 +1610,60 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }
       expect(label).toContain(fragment)
     }
-    const assertAlgorithm = async (algorithm: string) => {
-      await waitForStatus('C++17 WASM')
+    const assertAlgorithm = async (label: string) => {
+      await waitForStatus(`C++17 WASM · ${label}`)
       await waitForStatus('模型 NashConv')
-      expect(await browser.eval(`document.querySelector('${evidence}')?.dataset.algorithm`)).toBe(algorithm)
+      expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
+      expect(await browser.eval(`!document.querySelector('${evidence}')`)).toBe(true)
       expect(await browser.eval(`!!document.querySelector('[data-tst^="matrix-action-frequency-"]')`)).toBe(true)
     }
     const fullRequests = `performance.getEntriesByType('resource').filter(entry => new URL(entry.name).searchParams.has('full_tree_algorithm')).length`
     try {
       await browser.navigate(preflop)
+      await browser.eval(`(() => {
+        const values = window.fullTreeProgress = [];
+        const header = document.querySelector('[data-tst="study-solve-header"]');
+        const observer = new MutationObserver(() => {
+          if (!(${status}).includes('正在实时求解 · 全树 Vanilla CFR')) {
+            if (values.length) observer.disconnect();
+            return;
+          }
+          const bar = header.querySelector('[role="progressbar"]');
+          const label = header.querySelector('[data-tst="study-solve-progress-value"]');
+          const percent = bar?.getAttribute('aria-valuenow');
+          if (percent === null || percent === undefined || !${stop}
+              || label?.textContent !== percent + '%' || bar.getBoundingClientRect().height <= 0) return;
+          if (values.at(-1) !== Number(percent)) values.push(Number(percent));
+        });
+        observer.observe(header, { subtree: true, childList: true, characterData: true, attributes: true,
+          attributeFilter: ['aria-valuenow'] });
+      })()`)
       await configureStudySolver(browser, {
         'preflop-algorithm': 'full-vanilla', 'preflop-cache': 'bypass',
         'flop-algorithm': 'full-cfr-plus', 'flop-cache': 'prefer',
         'turn-algorithm': 'full-dcfr', 'turn-cache': 'only',
         'river-algorithm': 'full-vanilla', 'river-cache': 'bypass',
       })
-      await assertAlgorithm('vanilla')
+      await assertAlgorithm('全树 Vanilla CFR')
+      const values = await browser.eval<number[]>('window.fullTreeProgress')
+      expect(values[0]).toBe(0)
+      expect(values.some((value) => value > 10 && value < 25)).toBe(true)
+      expect(values.some((value) => value > 35 && value < 100)).toBe(true)
+      expect(values).toEqual([...values].sort((a, b) => a - b))
       await configureStudySolver(browser, { 'full-tree-deck': 'complete' })
       await waitForStatus('全树求解超出预算')
-      expect(await browser.eval(`!!document.querySelector('${evidence}')`)).toBe(false)
+      expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
       await configureStudySolver(browser, { 'full-tree-deck': 'bounded' })
-      await assertAlgorithm('vanilla')
+      await assertAlgorithm('全树 Vanilla CFR')
       await browser.navigate(`${postflop}&board=AsKd7c`)
-      await assertAlgorithm('cfr_plus')
+      await assertAlgorithm('全树 CFR+')
       await browser.navigate(`${postflop}&board=AsKd7c4h&flop_actions=X-X`)
       await waitForStatus('离线缓存未命中')
       expect(await browser.eval(fullRequests)).toBe(0)
       await configureStudySolver(browser, { 'turn-cache': 'bypass' })
-      await assertAlgorithm('dcfr')
+      await assertAlgorithm('全树 DCFR')
       await browser.navigate(`${postflop}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
-      await assertAlgorithm('vanilla')
+      await assertAlgorithm('全树 Vanilla CFR')
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
       await waitForStatus('离线 GTO 数据库')
       expect(await browser.eval(fullRequests)).toBe(0)
@@ -1653,21 +1678,18 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     try {
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=C-C-R2.5&history_spot=3`)
       await configureStudySolver(browser, { 'preflop-algorithm': 'full-cfr-plus', 'preflop-cache': 'bypass' })
-      const read = () => browser.eval<{ summary: string; details: string; cells: number; scope: string }>(`({
-        summary: document.querySelector('[data-tst="study-full-tree-evidence"] summary')?.textContent ?? '',
-        details: document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent ?? '',
+      const read = () => browser.eval<{ status: string; cells: number; scope: string }>(`({
+        status: document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? '',
         cells: [...document.querySelectorAll('button.rw-matrix-cell[data-hand] small')].filter(cell => cell.textContent.trim() !== '—').length,
         scope: document.querySelector('[data-tst="matrix-frequency-scope"]')?.textContent ?? '',
       })`)
       let result = await read()
       const deadline = Date.now() + 40_000
-      while (!result.summary.includes('169/169') && Date.now() < deadline) {
+      while (!result.status.includes('C++17 WASM · 全树 CFR+') && Date.now() < deadline) {
         await sleep(40)
         result = await read()
       }
-      expect(result.summary).toContain('BTN 起手牌覆盖 169/169 类')
-      expect(result.summary).toContain('每组底牌 32 次发牌采样')
-      expect(result.details).toContain('UTG 2 · HJ 2 · CO 2 · BTN 169 · SB 2 · BB 2')
+      expect(result.status).toContain('C++17 WASM · 全树 CFR+')
       expect(result.cells).toBe(169)
       expect(result.scope).toBe('模型范围')
       for (const hand of ['AA', 'AKs']) {

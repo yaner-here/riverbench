@@ -1,4 +1,4 @@
-import { Arena, readLastWasmError, readWasmOutputString, type CompactSolveRow, type GtoWasmExports } from './wasm-solver.ts'
+import { Arena, readLastWasmError, readWasmOutputString, withGtoFullTreeProgress, type CompactSolveRow, type GtoWasmExports } from './wasm-solver.ts'
 
 export type FullTreeAlgorithm = 'vanilla' | 'cfr_plus' | 'dcfr'
 export type FullTreeDeck = 'bounded' | 'complete'
@@ -49,14 +49,15 @@ export interface FullTreeResult {
   elapsedMs: number
 }
 
-export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports): FullTreeResult {
+export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgress?: (percent: number) => void): FullTreeResult {
   if (typeof wasm.gto_solve_full_tree !== 'function') throw new Error('全树求解器未加载，请刷新页面。')
   const start = performance.now()
   const arena = new Arena(wasm)
   try {
     const model = arena.allocString(plan.model)
     const trace = arena.allocString(plan.trace)
-    const status = wasm.gto_solve_full_tree(model.ptr, model.len, trace.ptr, trace.len)
+    const status = withGtoFullTreeProgress(onProgress,
+      () => wasm.gto_solve_full_tree(model.ptr, model.len, trace.ptr, trace.len))
     if (status !== 0) {
       const reason = readLastWasmError(wasm)
       if (status !== 2) throw new Error(reason)
