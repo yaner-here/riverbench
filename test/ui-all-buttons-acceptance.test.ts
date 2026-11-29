@@ -7,7 +7,6 @@ import { join } from 'node:path'
 import { DEMO_BATCHES } from '../app/actions/analyze/public/analyze-demo-hands.ts'
 import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
 import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
-import { derivePostflopRangesFromPreflop, simulateHandProgression } from '../app/data/public/hand-progression.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import { cards, handClass, parseRange } from '../app/data/public/poker.js'
@@ -1484,33 +1483,48 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 45_000)
 
-  test('Study shows conditioned range coverage and distinguishes AA from the range on the reported turn', async () => {
+  test('Study preserves low-reach Hold’em hands through the reported postflop paths', async () => {
     const browser = cdp
     if (!browser) return
     const settingsKey = 'riverbench.study-solver-settings.v1'
     await browser.navigate(`${ctx.baseUrl}/study/strategy`)
     await browser.eval(`localStorage.setItem(${JSON.stringify(settingsKey)}, JSON.stringify({turn:{algorithm:'auto',cache:'bypass'}}))`)
     try {
-      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ts7h3sJd&preflop_actions=F-F-F-R2.5-F-C&flop_actions=B33-C&turn_actions=B33&history_spot=3`)
       const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
-      const deadline = Date.now() + 25_000
-      let result = await browser.eval<string>(status)
-      while (!result.includes('NashConv') && Date.now() < deadline) {
-        await sleep(50)
-        result = await browser.eval<string>(status)
+      const base = `${ctx.baseUrl}/study/strategy?strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C`
+      for (const [path, hand, maxCombos] of [
+        ['board=Ts7h3s8h&flop_actions=B75-R8.2-C&turn_actions=X&history_spot=4', 'A9o', 12],
+        ['board=Jc8d3h&flop_actions=X&history_spot=1', 'Q3s', 3],
+        ['board=Jc5d4d&flop_actions=X&history_spot=1', '32o', 12],
+      ] as const) {
+        await browser.navigate(`${base}&${path}`)
+        const deadline = Date.now() + 30_000
+        let result = await browser.eval<string>(status)
+        while (!result.includes('NashConv') && Date.now() < deadline) {
+          await sleep(50)
+          result = await browser.eval<string>(status)
+        }
+        expect(result).toContain('单街 CFR+')
+        expect(result).toContain('翻前动作匹配')
+        expect(result).toContain('组合覆盖 BTN')
+        expect(result).toContain('预算结束')
+        expect(await browser.eval<number>(`Array.from(document.querySelectorAll('.rw-matrix-13x13 button[data-hand]'))
+          .filter(cell => getComputedStyle(cell).backgroundImage.includes('linear-gradient')).length`)).toBe(169)
+        if (hand === 'A9o') expect(result).toMatch(/按行动估算范围 [1-4]\/4/)
+        const scope = `document.querySelector('[data-tst="matrix-frequency-scope"]')?.textContent`
+        expect(await browser.eval(scope)).toBe('整体范围')
+        const cell = `.rw-matrix-cell[data-hand="${hand}"]`
+        const coverage = await browser.eval<string>(`document.querySelector('${cell}')?.title ?? ''`)
+        const counts = coverage.match(/已求解 (\d+) \/ (\d+) 组合/)
+        expect(Number(counts?.[1])).toBeGreaterThan(0)
+        expect(Number(counts?.[2])).toBeLessThanOrEqual(maxCombos)
+        await browser.clickSelector(cell)
+        expect(await browser.eval(scope)).toBe(hand)
       }
-      expect(result).toContain('单街 CFR+')
-      expect(result).toContain('按行动估算范围 3/3')
-      expect(result).toContain('组合覆盖 BTN 112/232、BB 68/246')
-      expect(result).toContain('预算结束')
-      const scope = `document.querySelector('[data-tst="matrix-frequency-scope"]')?.textContent`
-      expect(await browser.eval(scope)).toBe('整体范围')
-      await browser.clickSelector('.rw-matrix-cell[data-hand="AA"]')
-      expect(await browser.eval(scope)).toBe('AA')
     } finally {
       await browser.eval(`localStorage.removeItem(${JSON.stringify(settingsKey)})`)
     }
-  }, 40_000)
+  }, 105_000)
 
   test('Study runs all three native full-tree algorithms and shows the budget error', async () => {
     const browser = cdp
@@ -1714,7 +1728,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         board: 'Ac3hKh', actor: 'OOP', actorPos: 'SB', villainPos: 'CO',
         pot: 27, stack: 25.5, facingBetBb: 0, numOpponents: 5,
       })
-      expect(await browser.eval(status)).toContain('6 人近似')
+      expect(await browser.eval(status)).toContain('6 人的双人模型')
       const sbHands = await solvedHands()
       expect(sbHands).toHaveLength(169)
       expect(sbHands).toContain('72o')
@@ -1743,7 +1757,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         pot: 27, stack: 25.5, facingBetBb: 8.9, numOpponents: 5,
       })
       expect(await browser.eval<string>(`window.studyTestRequests.at(-1).ipRange`)).toContain('AA:0.05')
-      expect(await browser.eval(status)).toContain('其余合法组合 0.1%')
+      expect(await browser.eval(status)).toContain('未核实组合低权重')
       const bbHands = await solvedHands()
       expect(bbHands).toHaveLength(169)
       expect(bbHands).toContain('AA')
@@ -2179,15 +2193,24 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       window.studyTestRangeRequests = [];
       Worker.prototype.postMessage = function (message, ...args) {
         if (message.kind === 'solve') {
-          const { oopRange, ipRange } = message.payload;
-          window.studyTestRangeRequests.push({ oopRange, ipRange });
+          const { oopRange, ipRange, preserveHeroClasses } = message.payload;
+          window.studyTestRangeRequests.push({ oopRange, ipRange, preserveHeroClasses });
         }
         return postMessage.call(this, message, ...args);
       };
     })()`)
-    const solve = async () => {
+    const solve = async (automatic = false) => {
+      const before = await browser.eval<number>('window.studyTestRangeRequests.length')
       await browser.clickSelector('[data-tst="cfr_solve_btn"]')
-      return browser.eval('window.studyTestRangeRequests.at(-1)')
+      const deadline = Date.now() + 10_000
+      while (Date.now() < deadline) {
+        const request = await browser.eval<{ oopRange: string; ipRange: string } | undefined>(
+          `window.studyTestRangeRequests.slice(${before}).find(request => ${automatic ? 'request.preserveHeroClasses' : 'true'})`,
+        )
+        if (request) return { oopRange: request.oopRange, ipRange: request.ipRange }
+        await sleep(50)
+      }
+      throw new Error('Study did not send the requested range mode to the worker')
     }
     await browser.clickSelector(toggle)
     expect(await switchState()).toBe('true')
@@ -2200,9 +2223,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.clickSelector(toggle)
     expect(await switchState()).toBe('false')
     expect(await fieldValues()).toEqual([])
-    const progression = simulateHandProgression(DEFAULT_OFFLINE_SPOT)
-    const automaticRanges = derivePostflopRangesFromPreflop(progression.preflop, progression.actorPos!, progression.villainPos)
-    expect(await solve()).toEqual({ ...automaticRanges, oopRange: `*:0.001,${automaticRanges.oopRange}` })
+    const ranges = await solve(true)
+    for (const range of [ranges.oopRange, ranges.ipRange]) {
+      expect(parseRange(range).some(({ a, b, w }) => handClass(a, b) === '32o' && w > 0)).toBe(true)
+    }
 
     await browser.clickSelector(toggle)
     expect(await fieldValues()).toEqual(['AA', 'KK'])

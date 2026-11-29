@@ -1,7 +1,7 @@
 import { deck, handClass, parseRange } from '../../data/public/poker.js'
 import type { FullTreeAlgorithm, FullTreeDeck, FullTreePlan } from '../../data/public/full-tree.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
-import { derivePreflopRangeForSeat, parseBoardCards, simulateHandProgression } from '../../data/public/hand-progression.ts'
+import { derivePreflopRangeForSeat, estimateStudyPreflopRangeForSeat, parseBoardCards, simulateHandProgression } from '../../data/public/hand-progression.ts'
 import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec } from '../../data/gto/profile-specs.ts'
 
 const CHIPS_PER_BB = 100
@@ -125,7 +125,8 @@ export function prepareFullTreePlan(query: GtoSpotQuery, algorithm: FullTreeAlgo
   const broadPreflop = street === 0 && deckMode === 'bounded' && holeCards === 2
   const ranges = profile.seats.map((pos) => holeCards === 2
     ? parseRange(broadPreflop && !position.preflop.steps.some((step) => step.pos === pos)
-      ? '*' : derivePreflopRangeForSeat(position.preflop, pos))
+      ? '*' : street > 0 ? estimateStudyPreflopRangeForSeat(position.preflop, pos)
+        : derivePreflopRangeForSeat(position.preflop, pos))
     : [])
   const candidates = ranges.map((range) => range.map(({ a, b, w }) => ({ cards: [deck[a]!, deck[b]!], weight: w })))
   const addHand = (seat: number, allowAny: boolean) => {
@@ -146,7 +147,10 @@ export function prepareFullTreePlan(query: GtoSpotQuery, algorithm: FullTreeAlgo
   }
   const widePreflop = street === 0 && survive.size >= 5
   let future: string[]
-  let actorRangeClasses: number | undefined
+  let actorRangeClasses = street > 0 && holeCards === 2
+    ? new Set(ranges[actor]!.filter(({ a, b }) => free.has(deck[a]!) && free.has(deck[b]!))
+      .map(({ a, b }) => handClass(a, b))).size
+    : undefined
   const checkdownSamples = broadPreflop ? PREFLOP_RUNOUT_SAMPLES : 0
   if (broadPreflop) {
     const activeOpponents = profile.seats.flatMap((pos, index) => index !== actor && survive.has(pos) ? [index] : [])

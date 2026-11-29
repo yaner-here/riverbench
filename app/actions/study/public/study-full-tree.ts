@@ -1,6 +1,7 @@
 import { classifyOmahaBucket } from '../../../data/public/browser-cfr.ts'
 import { FULL_TREE_LABELS, type FullTreeAlgorithm, type FullTreeDeck, type FullTreeEvidence, type FullTreePlan } from '../../../data/public/full-tree.ts'
-import { cardText, handClass } from '../../../data/public/poker.js'
+import { cards, cardText, handClass } from '../../../data/public/poker.js'
+import { classifyPostflopCombo } from '../../../data/public/postflop-hand-category.ts'
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
 import { nativeCardToJs } from '../../../data/public/wasm-solver.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
@@ -8,7 +9,9 @@ import type { ComboItem, MatrixCell, SpotAction } from '../../../data/public/gto
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 export function formatFullTreeSource(evidence: FullTreeEvidence, elapsedMs: number): string {
-  return `实时求解 · C++17 WASM · ${FULL_TREE_LABELS[evidence.algorithm]} · ${elapsedMs} ms · ${evidence.nodes.toLocaleString('zh-CN')} 节点 · 模型 NashConv ${evidence.nashConv.toPrecision(3)} ${evidence.evUnit}`
+  const coverage = evidence.actorClassCoverage
+  const classes = coverage ? ` · 代表手型 ${coverage.solved}/${coverage.input}` : ''
+  return `实时求解 · C++17 WASM · ${FULL_TREE_LABELS[evidence.algorithm]}${classes} · ${elapsedMs} ms · ${evidence.nodes.toLocaleString('zh-CN')} 节点 · 模型 NashConv ${evidence.nashConv.toPrecision(3)} ${evidence.evUnit}`
 }
 
 export async function solveStudyFullTree(preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, deck: FullTreeDeck, signal: AbortSignal): Promise<SpotSolutionModel> {
@@ -40,14 +43,17 @@ export async function solveStudyFullTree(preview: SpotSolutionModel, algorithm: 
   })
   const groups = new Map<string, { cell: MatrixCell; mass: number }>()
   const combos: ComboItem[] = []
+  const boardCards = cards(preview.board).filter((card) => card !== undefined)
   let avgEv = 0
   for (const row of result.rows) {
     if (!(row.reach > 0)) continue
     const hole = row.information_set.split('|')[0]!.split(',').filter(Boolean).map((card) => nativeCardToJs(Number(card)))
     const hand = plo ? classifyOmahaBucket(hole) : handClass(hole[0]!, hole[1]!)
+    const categories = !plo && boardCards.length >= 3 ? classifyPostflopCombo(hole, boardCards) : undefined
     const combo: ComboItem = {
       combo: hole.map(cardText).join(''), hand, weight: row.reach / mass, ev: 0, eq: 0, eqr: 0,
-      blockerEvDelta: 0, blockerFoldDelta: 0, probs: {}, actionEvs: {}, handCategory: '', drawCategory: '',
+      blockerEvDelta: 0, blockerFoldDelta: 0, probs: {}, actionEvs: {},
+      handCategory: categories?.made ?? '', drawCategory: categories?.draw ?? '',
     }
     let group = groups.get(hand)
     if (!group) {

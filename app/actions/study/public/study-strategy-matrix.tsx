@@ -5,6 +5,7 @@ import { actionColorMap, buildMatrixGradient, type CustomSolveDraft } from './st
 import type { MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import type { CurrentStreetStatus } from '../../../data/public/hand-progression.ts'
+import { cards, handClass, parseRange } from '../../../data/public/poker.js'
 
 const FILTER_CATEGORY_LABELS = new Map([
   ['同花听牌', '同花'],
@@ -146,6 +147,8 @@ type StudyStrategyMatrixProps = {
 }
 
 export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
+  let lastBoard: string | undefined
+  let legalHands: Set<string> | undefined
   return () => {
     const {
       showStrategyDetails,
@@ -161,6 +164,10 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
       chosenHand,
       onMatrixClick,
     } = handle.props
+    if (showStrategyDetails && spot.board !== lastBoard) {
+      lastBoard = spot.board
+      legalHands = spot.board ? new Set(parseRange('*', cards(spot.board)).map(({ a, b }) => handClass(a, b))) : undefined
+    }
 
     return (
       <HandMatrix
@@ -175,6 +182,14 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
           const reach = cell?.reach ?? 0
           const reachPct = reach * 100
           const hasStrategy = (cell?.combos ?? 0) > 0
+          const coverage = spot.handCoverage?.[hand]
+          const note = coverage
+            ? `已求解 ${coverage.solved} / ${coverage.input} 组合${coverage.solved === 0 ? ' · 求解抽样未覆盖' : ''}`
+            : hasStrategy ? undefined
+              : legalHands && !legalHands.has(hand) ? '公共牌阻断全部组合'
+                : spot.fullTreeEvidence ? '全树代表样本未覆盖或到达权重为零'
+                  : spot.gtoLibrarySource ? '离线策略库未提供此手牌的决策数据'
+                    : spot.handCoverage ? '当前输入范围无可配对组合' : '暂无决策数据'
           const probs = cell?.probs ?? {}
           const matches = cellMatchesFilters?.(hand) ?? true
           const locked = !readOnly && !spot.fullTreeEvidence && Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
@@ -208,6 +223,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
               data-hand={hand}
               class="rw-matrix-cell"
               aria-pressed={chosenHand === hand}
+              title={note}
               style={{
                 background: bg,
                 opacity: matches ? (hasStrategy ? 1 : 0.4) : 0.22,
@@ -318,7 +334,9 @@ export function StudyInlineNodelock(handle: Handle<StudyInlineNodelockProps>) {
         ) : spot.actions.length === 0 ? (
           <p class="text-text-secondary">当前节点没有可锁定的动作</p>
         ) : !handInRange ? (
-          <p class="text-text-secondary">此手牌暂无已求解策略</p>
+          <p class="text-text-secondary">{spot.handCoverage?.[selectedHand]
+            ? '此手牌在输入范围内，当前求解抽样未覆盖'
+            : '此手牌暂无已求解策略'}</p>
         ) : (
           <fieldset class="flex min-w-0 flex-col gap-2 border-0 p-0" disabled={lockBusy} aria-label={`${selectedHand} 动作频率`}>
             <StudyLockSliders
