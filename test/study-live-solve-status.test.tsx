@@ -28,3 +28,17 @@ test('Study highlights a missed live convergence target while the details are cl
   expect(await render({ ...evidence, nashConv: 0.05 })).not.toContain('未达到模型 NashConv 目标')
   expect(await render({ ...evidence, nashConvTarget: undefined })).not.toContain('未达到模型 NashConv 目标')
 })
+
+test('Study compares the single-street result before rounding NashConv for display', async () => {
+  const preview = createStudySpotPreview({
+    gametype: 'Cash6mGeneral_6mNL100R100', depth: '100', board: 'AsAhAd9c7s',
+    preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-X', turnActions: 'X-X', riverActions: '', historySpot: 4,
+  })
+  const render = (nashConvBb: number) => renderToString(<StudySolveStatus spot={{
+    ...preview, solvedInBrowser: true, solverEngine: 'cpp17', solverBackend: 'wasm_fast_cfr',
+    exploitabilityBb100: 0,
+    browserConvergence: { stopReason: 'iteration_limit', nashConvTarget: 0.000001, nashConvBb },
+  }} />)
+  expect(await render(0.00001)).toContain('未达到模型 NashConv 目标')
+  expect(await render(0.0000001)).not.toContain('未达到模型 NashConv 目标')
+})

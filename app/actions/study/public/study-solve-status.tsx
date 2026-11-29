@@ -44,7 +44,8 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const stopReason = evidence?.stopReason ?? spot.browserConvergence?.stopReason
     const nashConvTarget = evidence?.nashConvTarget ?? spot.browserConvergence?.nashConvTarget
     const coverage = evidence?.actorClassCoverage
-    const missedTarget = evidence?.nashConvTarget !== undefined && evidence.nashConv > evidence.nashConvTarget
+    const nashConv = evidence?.nashConv ?? spot.browserConvergence?.nashConvBb
+    const missedTarget = nashConv !== undefined && nashConvTarget !== undefined && nashConv > nashConvTarget
 
     return (
       <div class="rw-study-solve-source" mix={[
