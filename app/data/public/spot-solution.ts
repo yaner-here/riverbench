@@ -34,7 +34,9 @@ export interface SpotSolutionModel {
   solverEngine?: BrowserSolveResult['solverEngine']
   browserSolveRequest?: BrowserSolveRequest
   rangeCoverage?: BrowserSolveResult['rangeCoverage']
+  handCoverage?: BrowserSolveResult['handCoverage']
   rangeConditioning?: { applied: number; total: number }
+  preflopRangeEvidence?: { matched: number; total: number }
   exploitabilityBb100?: number
   elapsedMs?: number
   iterations?: number

@@ -32,7 +32,7 @@ import {
   SUITS,
   analyzePreflopActions,
   analyzeStreetActions,
-  derivePostflopRangesFromPreflop,
+  UNMODELED_HOLDEM_COMBO_WEIGHT,
   ensureClosedNonFoldStreet,
   formatBoardCompact,
   getCurrentStreetStatus,
@@ -96,7 +96,7 @@ import { StudyFlopReports } from './study-flop-reports.tsx'
 import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dialog.tsx'
 import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { StudySolverSettingsDialog } from './study-solver-settings-dialog.tsx'
-import { projectStudyPostflopRanges } from './study-postflop-ranges.ts'
+import { estimateStudyPreflopRanges, projectStudyPostflopRanges } from './study-postflop-ranges.ts'
 import { formatFullTreeSource, solveStudyFullTree } from './study-full-tree.ts'
 import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
@@ -132,8 +132,6 @@ const DEFAULT_HOLDEM_SOLVE_RANGES = {
   oopRange: 'QQ+,AKs,AKo,AQs,AJs,KQs,QJs,JTs,T9s,98s,77,33',
   ipRange: 'JJ+,AKs,AKo,AQs,AQo,KQs,QJs,JTs,T9s,98s,87s,66',
 }
-const UNMODELED_COMBO_WEIGHT = 0.001
-const RANGE_COVERAGE_PREFIX = `*:${UNMODELED_COMBO_WEIGHT},`
 
 function boardStreet(cardCount: number): StudyStreet {
   return cardCount >= 5 ? 'river' : cardCount === 4 ? 'turn' : cardCount === 3 ? 'flop' : 'preflop'
@@ -154,7 +152,7 @@ const MADE_FILTER_CATEGORIES = [
   '高牌', '底对', '底对/弱对', '中/底对', '中对', '第二大对子', '顶对', '超对',
   '两对', '三条', '明三条', '暗三条', '顺子', '同花', '葫芦/四条',
 ]
-const DRAW_FILTER_CATEGORIES = ['翻前', 'high_card', 'connected', '同花潜力', '两张高牌', '卡顺+高牌', '双头顺听牌', '同花听牌']
+const DRAW_FILTER_CATEGORIES = ['翻前', 'high_card', 'connected', '同花潜力', '两张高牌', '卡顺+高牌', '卡顺听牌', '双卡顺听牌', '双头顺听牌', '同花听牌']
 
 function formatStrategySource(spot: SpotSolutionModel): string {
   if (spot.fullTreeEvidence) return formatFullTreeSource(spot.fullTreeEvidence, spot.elapsedMs ?? 0)
@@ -175,10 +173,9 @@ function formatStrategySource(spot: SpotSolutionModel): string {
   if (spot.solvedInBrowser) {
     const request = spot.browserSolveRequest
     const numOpponents = request?.numOpponents ?? 1
-    const actorRange = request?.actor === 'IP' ? request.ipRange : request?.oopRange
-    const coverage = actorRange?.startsWith(RANGE_COVERAGE_PREFIX)
-      ? ` · 其余合法组合 ${UNMODELED_COMBO_WEIGHT * 100}%`
-      : ''
+    const prior = spot.preflopRangeEvidence
+    const coverage = prior?.total ? ` · 翻前动作匹配 ${prior.matched}/${prior.total} · 未核实组合低权重`
+      : prior ? ' · 翻前缺少完整行动，按合法组合等权估算' : ''
     const solver = compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' ? PREFLOP_ALGORITHM_LABELS.fast
       : numOpponents > 1 ? `单街 CFR+（${numOpponents + 1} 人的双人模型）` : '单街 CFR+（受限发牌）')
     const counts = spot.rangeCoverage
@@ -560,21 +557,15 @@ export const StudyPage = clientEntry(
         ? Math.max(1, progression.currentActivePositions.length - 1)
         : undefined)
       const estimateRanges = activeTab === 'custom' ? !useCustomRanges : meta?.estimateRanges
-      let ranges: Pick<CustomSolveDraft, 'oopRange' | 'ipRange'> = previousRequest ?? req
-      if (progression && estimateRanges) {
-        ranges = derivePostflopRangesFromPreflop(
-          progression.preflop,
-          meta?.actorPos ?? actorSeat ?? progression.currentActivePositions[0] ?? 'OOP',
-          meta?.villainPos ?? progression.villainPos,
-        )
-      }
+      const automaticRanges = Boolean(progression && estimateRanges)
+      const rangeSettings = solverSettings[street]
       const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
       const autoCompact = previousRequest ? previousRequest.precisionMode === 'exact'
-        : headsUp && !progression?.isMultiwayPreflop &&
-          postflopRangesFitCompact(street, { ...req, ...ranges, canRaise: postflop?.canRaise })
-      const method = postflopBrowserMethod(solverSettings[street].algorithm, autoCompact)
+        : headsUp && !automaticRanges && !progression?.isMultiwayPreflop &&
+          postflopRangesFitCompact(street, { ...req, canRaise: postflop?.canRaise })
+      const method = postflopBrowserMethod(rangeSettings.algorithm, autoCompact)
       const tooManyOpponents = method.precisionMode === 'exact' && !headsUp
-      const cacheOnly = solverSettings[street].cache === 'only'
+      const cacheOnly = rangeSettings.cache === 'only'
       if (tooManyOpponents || cacheOnly) {
         ++requestSeq
         cancelActiveCfr()
@@ -584,12 +575,6 @@ export const StudyPage = clientEntry(
           : '所选 Compact 算法适用于双人底池 · 可在求解设置中改用单街 CFR+'
         void handle.update()
         return Promise.resolve()
-      }
-      if (progression && estimateRanges && progression.street !== 'preflop' && method.precisionMode !== 'exact' &&
-        (activeTab === 'custom' || progression.isMultiwayPreflop)) {
-        const actorRange = req.actor === 'IP' ? 'ipRange' : 'oopRange'
-        // Later entries replace the wildcard weight for hands in the estimated range.
-        ranges[actorRange] = RANGE_COVERAGE_PREFIX + ranges[actorRange]
       }
       const request: BrowserSolveRequest = { ...(previousRequest ?? {
         board: req.board,
@@ -605,25 +590,53 @@ export const StudyPage = clientEntry(
         canRaise: matchesNodeActor && req.facingBetBb > 0 && req.facingBetBb === postflop.facingBetBb
           ? postflop.canRaise
           : undefined,
-        oopRange: normalizeRangeTextForCfr(ranges.oopRange),
-        ipRange: normalizeRangeTextForCfr(ranges.ipRange),
+        oopRange: automaticRanges ? '*' : normalizeRangeTextForCfr(req.oopRange),
+        ipRange: automaticRanges ? '*' : normalizeRangeTextForCfr(req.ipRange),
         betSizes: req.betSizes,
         iterations: req.iterations,
         locks: req.locks,
         customActions: meta?.customActions,
+        preserveHeroClasses: automaticRanges || undefined,
       }), precisionMode: method.precisionMode, compactAlgorithm: method.compactAlgorithm }
       const methodLabel = method.compactAlgorithm ? POSTFLOP_ALGORITHM_LABELS[method.compactAlgorithm]
         : POSTFLOP_ALGORITHM_LABELS.fast
       return solveStudySpot(async (onProgress, signal) => {
-        const projection = progression && estimateRanges && headsUp && !progression.isMultiwayPreflop
-          ? await projectStudyPostflopRanges(progression, request,
+        const preflop = progression?.preflop.readyForFlop && automaticRanges ? await estimateStudyPreflopRanges(
+          progression.preflop,
+          request.actorPos ?? actorSeat ?? 'OOP',
+          request.villainPos ?? progression.villainPos,
+          { gametype: spotMeta.gametype, depth: spotMeta.depth },
+          async (query) => {
+            if (rangeSettings.cache === 'bypass') return null
+            const params = spotSolutionSearchParams(query)
+            params.set('cache_policy', 'only')
+            try {
+              const response = await fetch(`${routes.workbenchApi.spotSolution.href()}?${params}`, { signal })
+              if (!response.ok) return null
+              const data = (await response.json()) as { found: boolean; spot: GtoSpotPayload | null }
+              return data.found ? data.spot : null
+            } catch {
+              signal.throwIfAborted()
+              return null
+            }
+          },
+        ) : undefined
+        const prior = preflop ? { ...request, ...preflop.ranges } : request
+        const projection = progression?.preflop.readyForFlop && automaticRanges && headsUp && !progression.isMultiwayPreflop
+          ? await projectStudyPostflopRanges(progression, prior,
             (prefix) => runBrowserCfrSolve(prefix, undefined, { signal }), signal)
           : undefined
-        const conditioned = projection ? { ...request, ...projection.ranges } : request
+        const conditioned = projection ? { ...prior, ...projection.ranges } : prior
+        if (preflop && rangeSettings.algorithm === 'auto' && headsUp && !progression?.isMultiwayPreflop &&
+          postflopRangesFitCompact(street, conditioned)) {
+          Object.assign(conditioned, postflopBrowserMethod('auto', true))
+        }
         const res = await runBrowserCfrSolve(conditioned, onProgress, { signal })
         return {
           ...normalizeBrowserSolve(res, spotMeta), browserSolveRequest: conditioned,
           rangeConditioning: projection?.evidence ?? (previousRequest ? spot.rangeConditioning : undefined),
+          preflopRangeEvidence: preflop?.evidence ?? (previousRequest ? spot.preflopRangeEvidence
+            : automaticRanges ? { matched: 0, total: 0 } : undefined),
         }
       }, `${meta?.reason ?? '正在实时求解'} · ${methodLabel}`,
       meta?.cacheKeyToSave)
@@ -820,6 +833,7 @@ export const StudyPage = clientEntry(
           }, {
             displayPotBb: handProg.currentPotBb || pot,
             displayStackBb: handProg.actorStackBeforeBb || stack,
+            estimateRanges: true,
             reason,
           })
         }
@@ -2004,10 +2018,6 @@ export const StudyPage = clientEntry(
         fallbackStackBb: spot.stackBb,
       })
       const preflopAnalysis = handProg.preflop
-      const customStreet = boardStreet(parseBoardCards(customDraft.board).length)
-      const usesCompact = customStreet !== 'preflop' && postflopBrowserMethod(solverSettings[customStreet].algorithm,
-        !handProg.isMultiwayPreflop && handProg.currentActivePositions.length <= 2 && useCustomRanges &&
-          postflopRangesFitCompact(customStreet, customDraft)).precisionMode === 'exact'
       const multiwayPreflop = boardCardsList.length === 0 && preflopAnalysis.activePositions.length >= 3
       const sampleEvidence = boardCardsList.length === 0 ? spot.sampleEvidence : undefined
       const livePreflopEvidence = boardCardsList.length === 0 ? spot.livePreflopEvidence : undefined
@@ -2665,8 +2675,7 @@ export const StudyPage = clientEntry(
                       {!multiwayPreflop && !fullTreeSelected ? <StudyCustomSettings
                         customDraft={customDraft}
                         betSizesText={betSizesText}
-                        usesCompact={usesCompact}
-                        unmodeledComboWeight={UNMODELED_COMBO_WEIGHT}
+                        unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}
                         useCustomRanges={useCustomRanges}
                         removeNodelock={removeNodelock}
                         solvingCfr={solvingCfr}

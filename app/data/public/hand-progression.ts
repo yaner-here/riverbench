@@ -861,6 +861,13 @@ export function derivePreflopRangeForSeat(pf: PreflopActionAnalysis, pos: string
   return 'AA,KK,QQ,JJ,TT,AKs,AQs,A5s,AKo'
 }
 
+export const UNMODELED_HOLDEM_COMBO_WEIGHT = 0.001
+
+export function estimateStudyPreflopRangeForSeat(pf: PreflopActionAnalysis, pos: string): string {
+  if (!pf.steps.some((step) => step.pos === pos)) return '*'
+  return `*:${UNMODELED_HOLDEM_COMBO_WEIGHT},${derivePreflopRangeForSeat(pf, pos)}`
+}
+
 export function derivePostflopRangesFromPreflop(
   pf: PreflopActionAnalysis,
   actorPos: string,

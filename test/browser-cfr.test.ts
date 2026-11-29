@@ -1,5 +1,6 @@
 import { expect, test } from 'bun:test'
 import { gradeRangeBuilderGrid, isCfrAbortError, solveCustomSpotAsync, solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import { equity } from '../app/data/public/poker.js'
 
 test('computes valid equilibrium strategy, EV, equity, and nodelocking in browser engine', () => {
   const base = solveCustomSpotInBrowser({
@@ -190,20 +191,22 @@ test('respects minimum raises and offers a single capped all-in', () => {
   expect(shortAllin.actions.map((a) => a.code)).toEqual(['F', 'C', 'RAI'])
 })
 
-test('fast flop equity samples the suited opponent combination', () => {
-  const mcFlop = solveCustomSpotInBrowser({
-    board: '2h 7h 9d',
+test('fast flop equity enumerates runouts for a single pair of ranges', () => {
+  const board = '2h 7h 9d'
+  const hero = 'QcQs'
+  const villain = 'AhKh'
+  const result = solveCustomSpotInBrowser({
+    board,
     pot: 10,
     stack: 90,
-    oopRange: 'QcQs',
-    ipRange: 'AhKh',
+    oopRange: hero,
+    ipRange: villain,
     iterations: 40,
-    runoutsSample: 24,
     actor: 'OOP',
   })
-  // AhKh has flush draw + 2 overcards vs QQ -> QQ equity is clearly below 0.65 (not defaulted 0.5)
-  expect(mcFlop.combos[0]!.eq).toBeGreaterThan(0.51)
-  expect(mcFlop.combos[0]!.eq).toBeLessThan(0.65)
+  const expected = equity({ hero, villain, board })
+  expect(expected.exact).toBe(true)
+  expect(result.combos[0]!.eq).toBeCloseTo(expected.equity, 3)
 })
 
 test.each([

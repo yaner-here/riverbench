@@ -9,7 +9,9 @@ import {
   type PostflopStreetSimulation,
 } from '../../../data/public/hand-progression.ts'
 import { normalizeSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
-import type { GtoGameMode, SpotAction } from '../../../data/public/gto-library-types.ts'
+import type { ComboItem, GtoGameMode, SpotAction } from '../../../data/public/gto-library-types.ts'
+import { cards } from '../../../data/public/poker.js'
+import { classifyPostflopCombo } from '../../../data/public/postflop-hand-category.ts'
 import type { BrowserSolveRequest, BrowserSolveResult } from '../../../data/public/solver-client.ts'
 
 export interface SavedSpotItem {
@@ -192,6 +194,8 @@ export function createClosedSpotState(
     browserSolveRequest: undefined,
     exploitabilityBb100: undefined,
     rangeCoverage: undefined,
+    handCoverage: undefined,
+    preflopRangeEvidence: undefined,
     rangeConditioning: undefined,
     elapsedMs: undefined,
     iterations: undefined,
@@ -314,6 +318,9 @@ export function normalizeSpotSolution(raw: any): SpotSolutionModel {
   const preflopActions = String(raw.preflopActions ?? '')
   const board = String(raw.board ?? '')
   const sampleEvidence = raw.solverSource === 'sampled_mccfr' ? normalizeSampleEvidence(raw.sampleEvidence) : undefined
+  const boardCards = cards(parseBoardCards(board).map(({ code }) => code).join('')).filter((card) => card !== undefined)
+  const combos = Array.isArray(raw.combos) ? raw.combos as ComboItem[] : []
+  const holdemPostflop = boardCards.length >= 3 && !raw.ploBuckets && !/^PLO/i.test(gametype)
   const prog = simulateHandProgression({
     gametype,
     depth,
@@ -353,7 +360,18 @@ export function normalizeSpotSolution(raw: any): SpotSolutionModel {
     avgEqr: Number(raw.avgEqr ?? 1),
     matrix: raw.matrix ?? {},
     ...(raw.ploBuckets ? { ploBuckets: raw.ploBuckets } : {}),
-    combos: Array.isArray(raw.combos) ? raw.combos : [],
+    combos: holdemPostflop ? combos.map((combo) => {
+      const holeCards = parseBoardCards(combo.combo)
+      if (holeCards.length !== 2) return combo
+      const holes = cards(holeCards.map(({ code }) => code).join('')).filter((card) => card !== undefined)
+      if (holes.some((card) => boardCards.includes(card))) return combo
+      const { made, draw } = classifyPostflopCombo(holes, boardCards)
+      return {
+        ...combo,
+        handCategory: made === '顺子' ? made : combo.handCategory || made,
+        drawCategory: draw.includes('顺') ? draw : combo.drawCategory || draw,
+      }
+    }) : combos,
     breakdown: Array.isArray(raw.breakdown) ? raw.breakdown : [],
     blockers: Array.isArray(raw.blockers) ? raw.blockers : [],
   }
@@ -410,6 +428,7 @@ export function normalizeBrowserSolve(
     solverEngine: res.solverEngine,
     exploitabilityBb100: res.exploitabilityBb100,
     rangeCoverage: res.rangeCoverage,
+    handCoverage: res.handCoverage,
     elapsedMs: res.elapsedMs,
     iterations: res.iterations,
     actions: res.actions,

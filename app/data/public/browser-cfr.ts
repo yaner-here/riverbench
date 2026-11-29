@@ -1,5 +1,6 @@
 import type { ComboItem, GtoBlockerImpact, GtoBreakdownBucket, MatrixCell, SpotAction } from './gto-library-types.ts'
 import { cardText, cards, grid, handClass, parseRange } from './poker.js'
+import { classifyPostflopCombo } from './postflop-hand-category.ts'
 import {
   COMPACT_FLAG_INITIAL_STREET_ONLY,
   createCompactWasmSession,
@@ -57,6 +58,8 @@ export interface BrowserSolveRequest {
   locks?: Array<{ hand: string; probs: Record<string, number> }>
   runoutsSample?: number
   includeActionLikelihoods?: boolean
+  preserveHeroClasses?: boolean
+  sampleRangeByWeight?: boolean
 }
 
 export interface BrowserRangeCoverage {
@@ -81,6 +84,7 @@ export interface BrowserSolveResult {
   elapsedMs: number
   exploitabilityBb100: number
   rangeCoverage?: BrowserRangeCoverage
+  handCoverage?: Record<string, { input: number; solved: number }>
   actionLikelihoods?: Record<string, Record<string, number>>
   exactPrecomputed: false
   solvedInBrowser: true
@@ -160,55 +164,6 @@ function classifyOmahaRiver(holes: number[], board: number[], variant: 'plo4' | 
   // The native rank is the category followed by five base-15 tiebreaker ranks.
   const category = Math.floor(rankHandWasm(variant, holes, board) / 15 ** 5)
   return { made: omahaRiverCategories[category] ?? '高牌', draw: '无听牌' }
-}
-
-function classifyComboOnBoard(holeCards: readonly number[], boardCards: number[]): { made: string; draw: string } {
-  if (boardCards.length < 3) return { made: '起手牌', draw: '翻前' }
-  const all = [...holeCards, ...boardCards]
-  const hr = holeCards.map((c) => 14 - (c >> 2)).sort((x, y) => y - x)
-  const br = boardCards.map((c) => 14 - (c >> 2)).sort((x, y) => y - x)
-  const rc = new Map<number, number>()
-  const sc = new Map<number, number>()
-  let rankMask = 0
-  for (const c of all) {
-    const r = 14 - (c >> 2)
-    rc.set(r, (rc.get(r) ?? 0) + 1)
-    sc.set(c & 3, (sc.get(c & 3) ?? 0) + 1)
-    rankMask |= 1 << r
-  }
-  if (rankMask & (1 << 14)) rankMask |= 1 << 1
-  let hasStraight = false
-  for (let hi = 14; hi >= 5; hi--) {
-    if (((rankMask >> (hi - 4)) & 31) === 31) {
-      hasStraight = true
-      break
-    }
-  }
-  const maxS = Math.max(...sc.values())
-  const flushSuit = [...sc.entries()].find(([, cnt]) => cnt === 4)?.[0]
-  const hasFlushDraw =
-    flushSuit !== undefined && boardCards.length < 5 && holeCards.some((c) => (c & 3) === flushSuit)
-  const trips = [...rc.values()].filter((v) => v === 3).length
-  const pairs = [...rc.values()].filter((v) => v === 2).length
-  const topB = br[0]!
-  const midB = br[1] ?? topB
-  let made = '高牌'
-  if ([...rc.values()].some((v) => v === 4) || trips >= 2 || (trips > 0 && pairs > 0)) made = '葫芦/四条'
-  else if (maxS >= 5) made = '同花'
-  else if (hasStraight) made = '顺子'
-  else if (trips > 0) made = hr[0] === hr[1] ? '暗三条' : '明三条'
-  else if (pairs >= 2 && hr.some((r) => br.includes(r))) made = '两对'
-  else if (hr[0] === hr[1] && hr[0]! > topB) made = '超对'
-  else if (hr.includes(topB)) made = '顶对'
-  else if (hr.includes(midB) || (hr[0] === hr[1] && hr[0]! > midB)) made = '中对'
-  else if (hr.some((r) => br.includes(r)) || hr[0] === hr[1]) made = '底对'
-
-  const draw = hasFlushDraw
-    ? '同花听牌'
-    : boardCards.length < 5 && hr.length >= 2 && hr[0]! > topB && hr[1]! > topB
-      ? '两张高牌'
-      : '无听牌'
-  return { made, draw }
 }
 
 export function isCfrAbortError(err: unknown): boolean {
@@ -347,6 +302,7 @@ function capRangeStratified(
   range: ComboEntry[],
   maxN: number,
   locks?: ReadonlyMap<string, Record<string, number>>,
+  preferHeavier = false,
 ): ComboEntry[] {
   if (range.length <= maxN) {
     return range.map((c) => ({ ...c, scale: 1 }))
@@ -363,7 +319,8 @@ function capRangeStratified(
 
   const classes = [...byClass.values()]
   for (const group of classes) {
-    group.sort((a, b) => Number(locks?.has(b.combo) ?? false) - Number(locks?.has(a.combo) ?? false))
+    group.sort((a, b) => Number(locks?.has(b.combo) ?? false) - Number(locks?.has(a.combo) ?? false) ||
+      (preferHeavier ? b.w - a.w : 0))
   }
   if (classes.length >= maxN) {
     const isLocked = (group: ComboEntry[]) => locks?.has(group[0]!.cls) || locks?.has(group[0]!.combo)
@@ -372,8 +329,27 @@ function capRangeStratified(
     const remaining = maxN - lockedClasses.length
     if (remaining < 0) throw new Error('节点锁超过当前求解范围预算。请减少锁定手牌或缩小范围。')
     const selected = [...lockedClasses]
-    for (let i = 0; i < remaining; i++) {
-      selected.push(otherClasses[Math.floor((i * otherClasses.length) / remaining)]!)
+    if (preferHeavier && remaining > 0) {
+      const weights = otherClasses.map((group) => group.reduce((sum, entry) => sum + entry.w, 0))
+      const total = weights.reduce((sum, weight) => sum + weight, 0)
+      const chosen = new Set<number>()
+      let index = 0
+      let cumulative = weights[0]!
+      for (let i = 0; i < remaining; i++) {
+        const target = total * (i + 0.5) / remaining
+        while (cumulative < target && index + 1 < weights.length) cumulative += weights[++index]!
+        chosen.add(index)
+      }
+      const byWeight = weights.map((_, i) => i).sort((a, b) => weights[b]! - weights[a]!)
+      for (const i of byWeight) {
+        if (chosen.size >= remaining) break
+        chosen.add(i)
+      }
+      for (const i of chosen) selected.push(otherClasses[i]!)
+    } else {
+      for (let i = 0; i < remaining; i++) {
+        selected.push(otherClasses[Math.floor(i * otherClasses.length / remaining)]!)
+      }
     }
     return selected.map((group) => {
       const totalWeight = group.reduce((sum, entry) => sum + entry.w, 0)
@@ -445,6 +421,7 @@ interface PreparedWasmContext {
   heroFullCount: number
   villainFullCount: number
   heroInputCount: number
+  heroInputByClass: Record<string, number>
   villainInputCount: number
   runoutDeck: number[]
   iterations: number
@@ -605,16 +582,52 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     preflop: [24, 6], flop: [36, 8], turn: [80, 24],
     river: [holeCount === 2 ? Math.max(heroCap, new Set(heroRange.map(({ cls }) => cls)).size) : heroCap, villainCap],
   }
-  const [maxHeroCap, maxVilCap] = useCompactExact
+  const [baseHeroCap, baseVilCap] = useCompactExact
     ? compactRangeCaps(street, heroRange.length, oppRange.length, openingSizes, heroCap, villainCap)
     : singleStreetCaps[street]
+  const heroInputByClass: Record<string, number> = {}
+  for (const { cls } of heroRange) heroInputByClass[cls] = (heroInputByClass[cls] ?? 0) + 1
+  const coverClasses = req.preserveHeroClasses !== false && holeCount === 2 && !useCompactExact && street !== 'preflop'
+  const maxHeroCap = coverClasses ? Math.max(baseHeroCap, Object.keys(heroInputByClass).length) : baseHeroCap
+  // The fast flop keeps at least four opponent representatives. On later streets,
+  // divide the original pair budget across the larger acting range.
+  const maxVilCap = coverClasses ? Math.max(4, Math.ceil(baseHeroCap * baseVilCap / maxHeroCap)) : baseVilCap
 
   const lockMap = new Map<string, Record<string, number>>()
   for (const lock of req.locks ?? []) {
     lockMap.set(lock.hand.trim(), lock.probs)
   }
-  const H = capRangeStratified(heroRange, maxHeroCap, lockMap)
-  const V = capRangeStratified(oppRange, maxVilCap)
+  const weightSamples = holeCount === 2 && (coverClasses || req.preserveHeroClasses === true || req.sampleRangeByWeight === true)
+  const H = capRangeStratified(heroRange, maxHeroCap, lockMap, weightSamples)
+  const V = capRangeStratified(oppRange, maxVilCap, undefined, weightSamples)
+  let unpaired = H.filter((hero) => V.every((opp) => combosOverlap(hero.holes, opp.holes)))
+  if (coverClasses || (useCompactExact && unpaired.length === H.length)) {
+    const extraBudget = useCompactExact ? 1 : 3
+    const restoredClasses = new Set<string>()
+    for (let extra = 0; extra < extraBudget && unpaired.length; extra++) {
+      let witness: ComboEntry | undefined
+      let mostPairs = 0
+      for (const opp of oppRange) {
+        const pairs = unpaired.filter((hero) => !combosOverlap(hero.holes, opp.holes)).length
+        if (pairs > mostPairs || (pairs > 0 && pairs === mostPairs && witness && opp.w > witness.w)) {
+          witness = opp
+          mostPairs = pairs
+        }
+      }
+      if (!witness) break
+      if (useCompactExact && V.length >= maxVilCap) restoredClasses.add(V.pop()!.cls)
+      V.push({ ...witness })
+      restoredClasses.add(witness.cls)
+      unpaired = unpaired.filter((hero) => combosOverlap(hero.holes, witness!.holes))
+    }
+    for (const cls of restoredClasses) {
+      const selected = V.filter((opp) => opp.cls === cls)
+      if (!selected.length) continue
+      const sampledMass = selected.reduce((sum, opp) => sum + opp.w, 0)
+      const fullMass = oppRange.reduce((sum, opp) => sum + (opp.cls === cls ? opp.w : 0), 0)
+      for (const opp of selected) opp.scale = fullMass / sampledMass
+    }
+  }
 
   const aaList: number[] = []
   const bbList: number[] = []
@@ -649,24 +662,50 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   }
 
   let runoutDeck: number[] = []
-  if (!useCompactExact && boardCards.length < 5) {
+  const fastHoldemWithRunouts = !useCompactExact && holeCount === 2 && (street === 'flop' || street === 'turn')
+  const enumerateRunouts = fastHoldemWithRunouts && M <= 2
+  if (!useCompactExact && boardCards.length < 5 && !enumerateRunouts) {
     const remaining = Array.from({ length: 52 }, (_, i) => i).filter((c) => !boardCards.includes(c))
     const rng = makeRng(deterministicHash(`runouts|${variant}|${req.board}`))
     // Retain enough cards for a runout even after blocking both modeled hands.
+    const rankStratified = coverClasses
     const deckSize = street === 'preflop' && holeCount === 2 ? 7
-      : Math.max(2 * holeCount + 5 - boardCards.length, street === 'turn' ? 20 : 10)
-    for (let i = 0; i < deckSize; i++) {
+      : Math.max(2 * holeCount + 5 - boardCards.length, street === 'turn' ? 20 : rankStratified ? 13 : 10)
+    for (let i = 0; i < (rankStratified ? remaining.length : deckSize); i++) {
       const selected = i + Math.floor(rng() * (remaining.length - i))
       const card = remaining[i]!
       remaining[i] = remaining[selected]!
       remaining[selected] = card
     }
-    runoutDeck = remaining.slice(0, deckSize)
+    if (rankStratified) {
+      const usedRanks = new Set<number>()
+      const distinctRanks: number[] = []
+      const otherSuits: number[] = []
+      for (const card of remaining) {
+        const rank = card >> 2
+        if (usedRanks.has(rank)) otherSuits.push(card)
+        else {
+          distinctRanks.push(card)
+          usedRanks.add(rank)
+        }
+      }
+      runoutDeck = [...distinctRanks, ...otherSuits].slice(0, deckSize)
+    } else {
+      runoutDeck = remaining.slice(0, deckSize)
+    }
   }
 
   const turnIterationLimit = Math.min(160, Math.max(40, Math.floor(12_000 / Math.max(1, M * openingSizes))))
-  const iterationLimit = street === 'preflop' ? 24 : street === 'flop' ? 16
+  let iterationLimit = street === 'preflop' ? 24 : street === 'flop' ? 16
     : street === 'turn' ? (exactTurn ? turnIterationLimit : 60) : 1200
+  if (fastHoldemWithRunouts && !enumerateRunouts) {
+    // Use the deal and betting menu to budget work without dropping hand classes.
+    const deckSize = runoutDeck.length
+    const runouts = street === 'flop' ? deckSize * (deckSize - 1) / 2 : deckSize
+    const workPerIteration = M * runouts * Math.max(1, openingSizes)
+    const workBudget = street === 'flop' ? 250_000 : 1_100_000
+    iterationLimit = Math.min(iterationLimit, Math.max(2, Math.floor(workBudget / workPerIteration)))
+  }
   const iterations = Math.min(iterationLimit, Math.max(1, Math.trunc(req.iterations ?? (street === 'river' ? 240 : iterationLimit))))
   const K = uniqueActions.length
   const lockedMask = new Uint8Array(H.length)
@@ -708,6 +747,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     heroFullCount,
     villainFullCount,
     heroInputCount: heroRange.length,
+    heroInputByClass,
     villainInputCount: oppRange.length,
     runoutDeck,
     iterations,
@@ -1057,6 +1097,11 @@ function assembleBrowserSolveResult(
 
   const displayPot = req.displayPotBb ?? pot + facing
   const pairedHero = new Set(H.flatMap((_, index) => rootCfReach[index]! > 0 ? [index] : []))
+  const handCoverage: BrowserSolveResult['handCoverage'] = variant === 'nlhe' ? {} : undefined
+  if (handCoverage) {
+    for (const [hand, input] of Object.entries(ctx.heroInputByClass)) handCoverage[hand] = { input, solved: 0 }
+    for (const index of pairedHero) handCoverage[H[index]!.cls]!.solved++
+  }
   const actionLikelihoods: BrowserSolveResult['actionLikelihoods'] = req.includeActionLikelihoods ? {} : undefined
 
   for (let h = 0; h < H.length; h++) {
@@ -1089,7 +1134,7 @@ function assembleBrowserSolveResult(
     const isLocked = lockedMask[h] === 1
     const cls = variant !== 'nlhe' && boardCards.length === 5
       ? classifyOmahaRiver(entry.holes, boardCards, variant)
-      : classifyComboOnBoard(entry.holes, boardCards)
+      : classifyPostflopCombo(entry.holes, boardCards)
     const eq = heroEqVsVillain[h]!
     const eqShareBb = displayPot * eq
     const eqr = eqShareBb > 0.05 ? Number(Math.max(0, comboEv / eqShareBb).toFixed(2)) : 0
@@ -1345,6 +1390,7 @@ function assembleBrowserSolveResult(
       villainInput: ctx.villainInputCount,
       villainSolved: new Set(ctx.bb).size,
     },
+    ...(handCoverage ? { handCoverage } : {}),
     ...(actionLikelihoods ? { actionLikelihoods } : {}),
     exactPrecomputed: false,
     solvedInBrowser: true,

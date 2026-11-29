@@ -7,7 +7,6 @@ type StudyCustomSettingsProps = {
   onDraftChange: (patch: Partial<CustomSolveDraft>) => void
   customDraft: CustomSolveDraft
   betSizesText: string
-  usesCompact: boolean
   unmodeledComboWeight: number
   useCustomRanges: boolean
   removeNodelock: (hand: string) => Promise<void>
@@ -27,7 +26,6 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
       onDraftChange,
       customDraft,
       betSizesText,
-      usesCompact,
       unmodeledComboWeight,
       useCustomRanges,
       removeNodelock,
@@ -140,7 +138,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
           </div>
         ) : (
           <span class="text-text-secondary">
-            按翻前行动估算双方范围。{!usesCompact && `单街模式下，行动方的其余合法组合以 ${unmodeledComboWeight * 100}% 权重参与求解。`}
+            按翻前行动估算双方范围。未核实的合法组合以 ${unmodeledComboWeight * 100}% 的基础权重估算。
           </span>
         )}
 
