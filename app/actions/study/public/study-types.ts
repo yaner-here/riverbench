@@ -171,6 +171,17 @@ export function buildMatrixGradient(probs: Record<string, number>, actions: read
   return `linear-gradient(90deg, ${stops.join(', ')})`
 }
 
+export function studyHandCoverageNote(spot: SpotSolutionModel, hand: string, boardBlocked: boolean): string | undefined {
+  const coverage = spot.handCoverage?.[hand]
+  if (coverage) return `已求解 ${coverage.solved} / ${coverage.input} 组合${coverage.solved === 0 ? ' · 求解抽样未覆盖' : ''}`
+  if ((spot.matrix[hand]?.combos ?? 0) > 0) return undefined
+  if (boardBlocked) return '公共牌阻断全部组合'
+  if (spot.fullTreeEvidence) return '全树代表样本未覆盖或到达权重为零'
+  if (spot.gtoLibrarySource) return '离线策略库未提供此手牌的决策数据'
+  if (spot.handCoverage) return '当前输入范围无可配对组合'
+  return '暂无决策数据'
+}
+
 export function getBrowserNodelockRequest(spot: SpotSolutionModel, locks: NodelockEntry[]): BrowserSolveRequest | undefined {
   return spot.browserSolveRequest && { ...spot.browserSolveRequest, locks }
 }

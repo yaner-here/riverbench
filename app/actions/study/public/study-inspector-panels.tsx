@@ -1,8 +1,9 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
-import { buildMatrixGradient } from './study-types.ts'
+import { buildMatrixGradient, studyHandCoverageNote } from './study-types.ts'
 import type { ComboItem, MatrixCell } from '../../../data/public/gto-library-types.ts'
+import { cards, parseRange } from '../../../data/public/poker.js'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 type StudyBreakdownProps = {
@@ -87,6 +88,12 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
     const showStats = spot.sampleEvidence?.conditionalStatsAvailable !== false
     const showEquity = showStats && !spot.fullTreeEvidence
     const evUnit = spot.fullTreeEvidence?.evUnit ?? 'bb'
+    const listedComboCount = showExactCombos ? spot.combos.filter(({ hand }) => hand === selectedHand).length : spot.combos.length
+    const classComboCount = chosenCell?.combos ?? 0
+    const partialClass = showExactCombos && Number.isInteger(classComboCount) && classComboCount > listedComboCount
+    const selectedHandNote = selectedHand === null ? undefined : studyHandCoverageNote(
+      spot, selectedHand, !handInRange && Boolean(spot.board) && parseRange(selectedHand, cards(spot.board)).length === 0,
+    )
 
     return (
       <div class="rw-inspector-grid">
@@ -95,13 +102,15 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
             <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="font-semibold text-text-primary shrink-0">手牌</span>
-                <span class="text-text-secondary truncate">
-                  {sampledPositions && !spot.combos.length
+                <span class="text-text-secondary" data-tst="study-hand-list-count">
+                  {showExactCombos
+                    ? `${selectedHand} · 已列出 ${listedComboCount}${partialClass ? ` / ${classComboCount}` : ''} 个组合`
+                    : sampledPositions && !listedComboCount
                     ? '采样策略按手牌类别显示'
-                    : showExactCombos ? `${selectedHand} 精确组合` : `共 ${filteredCombos.length} 个组合`}
+                    : `显示 ${filteredCombos.length} 个组合`}
                 </span>
               </div>
-              {selectedHand !== null ? (
+              {selectedHand !== null && spot.combos.length > 0 ? (
                 <button
                   type="button"
                   data-tst="study-hand-list-scope"
@@ -116,7 +125,9 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
             <div class="rw-study-hand-list flex flex-col gap-1.5" role="region" aria-label="手牌组合" tabIndex={0} data-tst="study-hand-list">
               {filteredCombos.length === 0 ? (
                 <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
-                  没有符合筛选条件的组合
+                  {listedComboCount > 0 ? '没有符合筛选条件的组合' : showExactCombos && handInRange
+                    ? '此节点未提供具体组合明细。可在矩阵查看手牌类别策略。'
+                    : '此节点未提供具体组合明细。'}
                 </div>
               ) : filteredCombos.map((row) => (
                 <div
@@ -174,14 +185,18 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
                   </>
                 )}
               </div>
-              {showStats && selectedHand !== null ? (
+              {showStats && selectedHand !== null && handInRange && chosenCell ? (
                 <div class="flex justify-between gap-2">
                   <span class="text-text-secondary">当前 ({selectedHand})</span>
                   <span class="text-primary-main">
-                    {handInRange && chosenCell
-                      ? `EV ${chosenCell.ev.toFixed(2)}${showEquity ? ` · EQ ${(chosenCell.eq * 100).toFixed(1)}%` : ''}`
-                      : '暂无已求解策略'}
+                    EV {chosenCell.ev.toFixed(2)}{showEquity ? ` · EQ ${(chosenCell.eq * 100).toFixed(1)}%` : ''}
                   </span>
+                </div>
+              ) : null}
+              {selectedHandNote ? (
+                <div class="flex justify-between gap-2" data-tst="study-selected-hand-coverage">
+                  <span class="text-text-secondary">{selectedHand}</span>
+                  <span>{selectedHandNote}</span>
                 </div>
               ) : null}
             </div>

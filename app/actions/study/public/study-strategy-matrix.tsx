@@ -1,7 +1,7 @@
 import { on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
-import { actionColorMap, buildMatrixGradient, type CustomSolveDraft } from './study-types.ts'
+import { actionColorMap, buildMatrixGradient, studyHandCoverageNote, type CustomSolveDraft } from './study-types.ts'
 import type { MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import type { CurrentStreetStatus } from '../../../data/public/hand-progression.ts'
@@ -234,14 +234,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
           const cell = spot.matrix[hand]
           const reach = cell?.reach ?? 0
           const hasStrategy = (cell?.combos ?? 0) > 0
-          const coverage = spot.handCoverage?.[hand]
-          const note = coverage
-            ? `已求解 ${coverage.solved} / ${coverage.input} 组合${coverage.solved === 0 ? ' · 求解抽样未覆盖' : ''}`
-            : hasStrategy ? undefined
-              : legalHands && !legalHands.has(hand) ? '公共牌阻断全部组合'
-                : spot.fullTreeEvidence ? '全树代表样本未覆盖或到达权重为零'
-                  : spot.gtoLibrarySource ? '离线策略库未提供此手牌的决策数据'
-                    : spot.handCoverage ? '当前输入范围无可配对组合' : '暂无决策数据'
+          const note = studyHandCoverageNote(spot, hand, legalHands?.has(hand) === false)
           const probs = cell?.probs ?? {}
           const matches = cellMatchesFilters?.(hand) ?? true
           const bg = !hasStrategy
