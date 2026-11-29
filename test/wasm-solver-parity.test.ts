@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs'
 import { scoreOmahaRiver } from './fixtures/score-omaha.js'
 import { solveCustomSpotAsync, solveCustomSpotInBrowser, type BrowserSolveRequest } from '../app/data/public/browser-cfr.ts'
 import { solveFullTree } from '../app/data/public/full-tree.ts'
-import { cards, score } from '../app/data/public/poker.js'
+import { cards, handClass, parseRange, score } from '../app/data/public/poker.js'
 import {
   Arena,
   COMPACT_FLAG_COMPRESS_RUNOUTS,
@@ -13,6 +13,7 @@ import {
   createCompactWasmSession,
   getGtoWasmSync,
   jsCardToNative,
+  nativeCardToJs,
   rankHandWasm,
   type CompactSolveOutput,
 } from '../app/data/public/wasm-solver.ts'
@@ -76,6 +77,30 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(result.rows.length).toBeGreaterThan(0)
     expect(Number.isFinite(result.nashConv)).toBe(true)
   }, 90_000)
+
+  for (const [board, expectedClasses] of [['9c5dQd', 169], ['AsAhAd', 168]] as const) {
+    test(`full-tree WASM solves every legal acting hand class on the four-way flop ${board}`, () => {
+      const plan = prepareFullTreePlan({
+        gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0,
+        preflopActions: 'F-C-C-R2.5-C-F-C-C', board,
+      }, 'dcfr', 4)
+      const legalClasses = new Set(parseRange('*', cards(board)).map(({ a, b }) => handClass(a, b)))
+      expect(plan.actorPos).toBe('SB')
+      expect(legalClasses.size).toBe(expectedClasses)
+      expect(plan.actorRangeClasses).toBe(expectedClasses)
+
+      const result = solveFullTree(plan, getGtoWasmSync())
+      const solvedClasses = new Set(result.rows.filter(({ reach }) => reach > 0).map(({ information_set }) => {
+        const [a, b] = information_set.split('|')[0]!.split(',').map((id) => nativeCardToJs(Number(id)))
+        return handClass(a!, b!)
+      }))
+      expect(result.algorithm).toBe('dcfr')
+      expect(solvedClasses).toEqual(legalClasses)
+      expect(solvedClasses.has('AA')).toBe(board === '9c5dQd')
+      expect(result.rows.every(({ probabilities }) => probabilities.every((p) => Number.isFinite(p) && p >= 0 && p <= 1) &&
+        Math.abs(probabilities.reduce((sum, p) => sum + p, 0) - 1) < 1e-9)).toBe(true)
+    }, 30_000)
+  }
 
   test('full-tree WASM checks the same average policy at rounds 20 and 30 without changing continued training', () => {
     const wasm = getGtoWasmSync()
