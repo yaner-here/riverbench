@@ -7,6 +7,7 @@
 export interface GtoWasmExports {
   memory: WebAssembly.Memory
   _initialize?: () => void
+  gto_engine_abi: () => number
   gto_alloc: (bytes: number) => number
   gto_free: (ptr: number) => void
   gto_last_error: () => number
@@ -128,6 +129,7 @@ export interface CompactSolveRow {
 }
 
 export interface CompactSolveOutput {
+  engine: 'cpp17'
   schema: string
   public_nodes: number
   compatible_deals: number
@@ -229,6 +231,9 @@ function buildWasmImports(getMemory: () => WebAssembly.Memory | null): WebAssemb
 function finalizeInstance(instance: WebAssembly.Instance): GtoWasmExports {
   const exports = instance.exports as unknown as GtoWasmExports
   exports._initialize?.()
+  if (exports.gto_engine_abi?.() !== 0x43505017) {
+    throw new Error('C++17 GTO WASM version mismatch. Refresh the page.')
+  }
   cachedExports = exports
   return exports
 }
@@ -322,6 +327,7 @@ export class Arena {
 
   allocBytes(src: Uint8Array): number {
     const ptr = this.wasm.gto_alloc(Math.max(1, src.byteLength))
+    if (!ptr) throw new Error('GTO WASM ran out of memory')
     this.ptrs.push(ptr)
     new Uint8Array(this.wasm.memory.buffer, ptr, src.byteLength).set(src)
     return ptr
@@ -398,16 +404,14 @@ export function rankHandWasm(
   jsBoardCards: readonly number[],
   wasm = getGtoWasmSync(),
 ): number {
+  if (jsBoardCards.length !== 5) throw new Error('GTO hand ranking requires five board cards')
   const vCode = variant === 'nlhe' ? 0 : variant === 'plo4' ? 1 : 2
   const arena = new Arena(wasm)
   try {
     const handPtr = arena.allocU32(jsHandCards.map(jsCardToNative))
     const boardPtr = arena.allocU32(jsBoardCards.map(jsCardToNative))
     const rank = wasm.gto_rank_hand(vCode, handPtr, jsHandCards.length, boardPtr)
-    if (rank === 0 && readLastWasmError(wasm) !== 'Unknown GTO WASM error') {
-      // Note: rank 0 can be the lowest possible 7-high, only throw if invalid input length/dups
-      if (jsBoardCards.length !== 5) throw new Error(readLastWasmError(wasm))
-    }
+    if (rank === 0) throw new Error(readLastWasmError(wasm))
     return rank
   } finally {
     arena.freeAll()
@@ -452,7 +456,9 @@ export function createCompactWasmSession(
       const rc = wasm.gto_compact_finalize(sessionId)
       if (rc !== 0) throw new Error(readLastWasmError(wasm))
       const jsonText = readWasmOutputString(wasm)
-      return JSON.parse(jsonText) as CompactSolveOutput
+      const result = JSON.parse(jsonText) as CompactSolveOutput
+      if (result.engine !== 'cpp17') throw new Error('Invalid C++17 WASM solve result')
+      return result
     },
     destroy() {
       if (!destroyed) {

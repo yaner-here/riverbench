@@ -13,6 +13,9 @@ export interface FullTreeEvidence {
   evUnit: 'BB' | '奖金池百分点'
   deck: string[]
   combinationsBySeat: Record<string, number>
+  actorClassCoverage?: { solved: number; input: number }
+  checkdownSamples: number
+  jointHands: number
 }
 
 export interface FullTreePlan {
@@ -23,14 +26,18 @@ export interface FullTreePlan {
   potType: string
   deck: string[]
   combinationsBySeat: Record<string, number>
+  actorRangeClasses?: number
   model: string
   trace: string
 }
 
 export interface FullTreeResult {
+  engine: 'cpp17'
   algorithm: FullTreeAlgorithm
   iterations: number
   nodes: number
+  jointHands: number
+  checkdownSamples: number
   nashConv: number
   chipsPerBb: number
   prizePool: number
@@ -58,7 +65,9 @@ export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports): FullTre
       throw new Error(`全树求解超出预算（${limit}）。可改用受限发牌模型或其他算法。`)
     }
     const result = JSON.parse(readWasmOutputString(wasm)) as Omit<FullTreeResult, 'elapsedMs'>
-    if (result.algorithm !== plan.algorithm || !result.rows.length) throw new Error('全树求解没有返回当前算法的根节点策略。')
+    if (result.engine !== 'cpp17' || result.algorithm !== plan.algorithm || !result.rows.length) {
+      throw new Error('C++17 WASM 全树求解没有返回当前算法的根节点策略。')
+    }
     return { ...result, elapsedMs: Math.round(performance.now() - start) }
   } finally {
     arena.freeAll()

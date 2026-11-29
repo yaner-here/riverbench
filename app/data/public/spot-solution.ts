@@ -31,6 +31,7 @@ export interface SpotSolutionModel {
   preflopActionPreview?: boolean
   solvedInBrowser: boolean
   solverBackend?: BrowserSolveResult['solverBackend'] | 'wasm_sampled_mccfr' | 'wasm_full_tree'
+  solverEngine?: BrowserSolveResult['solverEngine']
   browserSolveRequest?: BrowserSolveRequest
   rangeCoverage?: BrowserSolveResult['rangeCoverage']
   rangeConditioning?: { applied: number; total: number }

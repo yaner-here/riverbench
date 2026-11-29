@@ -8,7 +8,7 @@ import type { ComboItem, MatrixCell, SpotAction } from '../../../data/public/gto
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 export function formatFullTreeSource(evidence: FullTreeEvidence, elapsedMs: number): string {
-  return `实时求解 · ${FULL_TREE_LABELS[evidence.algorithm]} · ${elapsedMs} ms · ${evidence.nodes.toLocaleString('zh-CN')} 节点 · 模型 NashConv ${evidence.nashConv.toPrecision(3)} ${evidence.evUnit}`
+  return `实时求解 · C++17 WASM · ${FULL_TREE_LABELS[evidence.algorithm]} · ${elapsedMs} ms · ${evidence.nodes.toLocaleString('zh-CN')} 节点 · 模型 NashConv ${evidence.nashConv.toPrecision(3)} ${evidence.evUnit}`
 }
 
 export async function solveStudyFullTree(preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, deck: FullTreeDeck, signal: AbortSignal): Promise<SpotSolutionModel> {
@@ -84,7 +84,7 @@ export async function solveStudyFullTree(preview: SpotSolutionModel, algorithm: 
     hands[hand] = cell
   }
   return {
-    ...preview, solvedInBrowser: true, solverBackend: 'wasm_full_tree', actions, combos, avgEv,
+    ...preview, solvedInBrowser: true, solverBackend: 'wasm_full_tree', solverEngine: result.engine, actions, combos, avgEv,
     iterations: result.iterations, elapsedMs: result.elapsedMs, potBb: result.pot / result.chipsPerBb,
     stackBb: result.stack / result.chipsPerBb, potType: plan.potType, actorPos: plan.actorPos, villainPos: plan.villainPos,
     heroRangeCount: combos.length, villainRangeCount: plan.combinationsBySeat[plan.villainPos] ?? 0,
@@ -92,6 +92,8 @@ export async function solveStudyFullTree(preview: SpotSolutionModel, algorithm: 
     fullTreeEvidence: {
       algorithm: result.algorithm, nodes: result.nodes, nashConv: result.nashConv * evScale,
       evUnit: result.prizePool > 0 ? '奖金池百分点' : 'BB', deck: plan.deck, combinationsBySeat: plan.combinationsBySeat,
+      actorClassCoverage: plan.actorRangeClasses === undefined ? undefined : { solved: groups.size, input: plan.actorRangeClasses },
+      checkdownSamples: result.checkdownSamples, jointHands: result.jointHands,
     },
   }
 }

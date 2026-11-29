@@ -115,6 +115,9 @@ struct SolveOptions {
     Algorithm algorithm;
     Budget budget;
     bool initial_street_only = false;
+    // When reporting the initial street, average this many legal complete
+    // runouts per private deal if every later street can only check through.
+    std::size_t checkdown_samples = 0;
 };
 
 struct DecisionKey {

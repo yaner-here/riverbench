@@ -6,6 +6,20 @@ target_include_directories(river_gto PUBLIC include)
 add_library(river_gto_input STATIC src/gto_input.cpp)
 target_include_directories(river_gto_input PUBLIC src)
 target_link_libraries(river_gto_input PUBLIC river_gto)
+if(EMSCRIPTEN)
+  add_executable(river-gto-wasm src/wasm_api.cpp)
+  target_link_libraries(river-gto-wasm PRIVATE river_gto_input)
+  set_target_properties(river-gto-wasm PROPERTIES OUTPUT_NAME river-gto SUFFIX ".wasm")
+  foreach(target river_gto river_gto_input river-gto-wasm)
+    target_compile_options(${target} PRIVATE -fwasm-exceptions -msimd128)
+  endforeach()
+  target_link_options(river-gto-wasm PRIVATE
+    --no-entry -fwasm-exceptions -msimd128
+    -sSTANDALONE_WASM=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=4194304
+    -sABORTING_MALLOC=0
+    "-sEXPORTED_FUNCTIONS=['_gto_engine_abi','_gto_alloc','_gto_free','_gto_last_error','_gto_output_data','_gto_output_size','_gto_rank_hand','_gto_compact_create','_gto_compact_step','_gto_compact_finalize','_gto_compact_destroy','_gto_solve_full_tree']")
+  return()
+endif()
 add_executable(river-gto src/cli.cpp)
 target_link_libraries(river-gto PRIVATE river_gto_input)
 enable_testing()

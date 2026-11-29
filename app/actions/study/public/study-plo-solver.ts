@@ -1,15 +1,12 @@
 import { FULL_TREE_LABELS } from '../../../data/public/full-tree.ts'
 import type { GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
 import { simulateHandProgression } from '../../../data/public/hand-progression.ts'
-import type { LivePreflopPlan } from '../../../data/public/live-preflop.ts'
-import { computePreflopFallbackSpot } from '../../../data/public/preflop-spot.ts'
-import { runBrowserCfrSolve, runLivePreflopSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
+import { runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import { DEFAULT_SOLVED_NLH_SPOT } from './default-solved-spot.ts'
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { PLO_SOLVED_SPOT_PRESETS, type PloSolvedSpotPreset } from './study-gmf.ts'
-import { formatLivePreflopProgress, livePreflopSpot, PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { fullTreeAlgorithm, postflopBrowserMethod, POSTFLOP_ALGORITHM_LABELS, type StudySolverSettings } from './study-solver-settings.ts'
 import { createClosedSpotState, normalizeBrowserSolve, normalizeSpotSolution, type NodelockEntry } from './study-types.ts'
 
@@ -49,37 +46,17 @@ export async function solveStudyPloSpot(
   const settings = readSettings()
   const { cache: cachePolicy } = settings[preset.street]
   const fullTree = fullTreeAlgorithm(settings[preset.street].algorithm)
-  const preflopAlgorithm = settings.preflop.algorithm
-  const algorithm = preflopAlgorithm === 'mccfr' && cachePolicy !== 'only' ? 'mccfr' : 'sample'
-
-  if (preset.street === 'preflop' && preflopAlgorithm === 'fast' && cachePolicy !== 'only') {
-    return { status: '快速翻前 CFR+ 适用于 NLHE 现金局 · 请在求解设置中选择采样算法' }
-  }
   if ((!isCustom || fullTree) && (locks === undefined || fullTree) &&
-    (cachePolicy !== 'bypass' || (preset.street === 'preflop' && !fullTree))) {
+    cachePolicy !== 'bypass') {
     const q = spotSolutionSearchParams(meta)
     if (fullTree) q.set('cache_policy', 'only')
     else if (cachePolicy !== 'prefer') q.set('cache_policy', cachePolicy)
-    if (preset.street === 'preflop') {
-      q.set('live_preflop', '1')
-      if (!fullTree && algorithm === 'mccfr') q.set('preflop_algorithm', algorithm)
-    }
     const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q}`, { signal })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
-    const data = (await res.json()) as { found: boolean; spot: GtoSpotPayload | null; livePreflop?: LivePreflopPlan }
+    const data = (await res.json()) as { found: boolean; spot: GtoSpotPayload | null }
     if (signal.aborted) return
     if (data.found && data.spot && (preset.street !== 'preflop' || data.spot.solverSource === 'sampled_mccfr')) {
       return { spot: normalizeSpotSolution(data.spot), status: '' }
-    }
-    if (preset.street === 'preflop' && data.livePreflop) {
-      onProgress(`${algorithm === 'sample' && cachePolicy === 'prefer' ? '离线 GTO 未命中 · ' : ''}正在采样翻前策略 · ${PREFLOP_ALGORITHM_LABELS[algorithm]}`, 'sampling')
-      const outcome = await runLivePreflopSolve(data.livePreflop, () => {}, signal, (progress) => {
-        if (!signal.aborted) onProgress(formatLivePreflopProgress(progress, algorithm), 'sampling')
-      })
-      if (signal.aborted) return
-      if (outcome.kind !== 'ready') throw new Error('当前浏览器无法启动 WASM 实时采样')
-      const preview = computePreflopFallbackSpot({ ...meta, solve: false })
-      return { spot: livePreflopSpot(preview, outcome.result), status: '' }
     }
   }
   if (fullTree && cachePolicy !== 'only') {
@@ -93,7 +70,7 @@ export async function solveStudyPloSpot(
     return {
       status: cachePolicy === 'only'
         ? '离线缓存未命中 · 当前设置为仅查离线缓存'
-        : '当前翻前节点无法生成采样模型。',
+        : '当前翻前节点暂无策略。',
     }
   }
 

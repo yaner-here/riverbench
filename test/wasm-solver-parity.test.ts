@@ -49,12 +49,28 @@ function expectRootParity(
 }
 
 describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
-  test('Compact WASM defaults v1 models to DCFR', () => {
-    const legacyModel = readFileSync(new URL('../native/gto/examples/heads-up-river.gto', import.meta.url), 'utf8')
-    const session = createCompactWasmSession(legacyModel, 0)
+  test('C++17 Compact WASM advances the same bounded turn solve in batches', () => {
+    const model = readFileSync(new URL('../native/gto/examples/turn-two-rivers.gto', import.meta.url), 'utf8')
+    const wasm = getGtoWasmSync()
+    expect(wasm.gto_engine_abi()).toBe(0x43505017)
+    const session = createCompactWasmSession(model, 0, wasm)
     try {
-      expect(session.step(1000)).toBe(1000)
-      expect(session.finalize().algorithm).toBe('dcfr')
+      expect(session.step(1)).toBe(1)
+      expect(session.step(1)).toBe(2)
+      const result = session.finalize()
+      expect(result.engine).toBe('cpp17')
+      expect(result.algorithm).toBe('dcfr')
+      expect(result.nash_conv).toBe(0)
+      expect(result.expected_utilities).toEqual([0, 0])
+      expect(result.strategy.find((row) => row.information_set === '50,51,|/0/5/22/27')).toMatchObject({
+        actions: ['check'], probabilities: [1], action_evs: [0], equity: 0.5,
+      })
+      expect(result.strategy.find((row) => row.player === 0 && row.information_set.endsWith('/board,28,'))).toMatchObject({
+        reach: 0.5, action_evs: [10], equity: 1,
+      })
+      expect(result.strategy.find((row) => row.player === 0 && row.information_set.endsWith('/board,44,'))).toMatchObject({
+        reach: 0.5, action_evs: [-10], equity: 0,
+      })
     } finally {
       session.destroy()
     }

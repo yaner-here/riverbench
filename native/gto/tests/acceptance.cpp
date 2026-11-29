@@ -370,6 +370,65 @@ void rules_and_errors() {
         p.utility=ChipEv{CashRake{.5,20,false}};
         auto y=ok(solve(p,options()));vector_near(y.evaluation.expected_utility_by_seat,{-1,0});
     });
+    check("fixed checkdown preserves full-tree root values and policy",[]{
+        auto p=model(3);
+        p.state.board.clear();
+        p.state.current_bet=2;
+        p.seats[1].street_committed=2;
+        p.seats[0].range.push_back({{"Jd","Jc"},2});
+        p.sizing[0].max_raises=1;
+        p.sizing[0].raises={ToChips{6}};
+        p.utility=ChipEv{CashRake{.05,5,true}};
+        auto o=options(Mode::full_tree,Algorithm::cfr_plus,12);
+        const auto expanded=ok(solve(p,o));
+        o.initial_street_only=true;
+        const auto shortened=ok(solve(p,o));
+        require(shortened.nodes<expanded.nodes&&shortened.joint_hands==2,"expected a shared checkdown tree");
+        vector_near(shortened.evaluation.expected_utility_by_seat,expanded.evaluation.expected_utility_by_seat);
+        vector_near(shortened.evaluation.best_response_utility_by_seat,expanded.evaluation.best_response_utility_by_seat);
+        near(shortened.evaluation.nash_conv,expanded.evaluation.nash_conv);
+        for(const auto& hand:p.seats[0].range){
+            const auto reference=row_for(expanded,0,hand.cards,0);
+            const auto actual=row_for(shortened,0,hand.cards,0);
+            near(*actual.reach,*reference.reach);
+            for(const auto& choice:reference.actions){
+                const auto& match=action(actual,choice.choice.action.kind);
+                near(match.choice.probability,choice.choice.probability);
+                near(*match.conditional_ev,*choice.conditional_ev);
+            }
+        }
+    });
+    check("sampled checkdown matches exact chance over small blocked decks and weighted ranges",[]{
+        auto p=model(3);
+        p.state.board.clear();
+        p.runout_deck.push_back("Ad");
+        p.state.current_bet=2;
+        p.seats[1].street_committed=2;
+        p.seats[0].range.push_back({{"Jd","Jc"},2});
+        p.seats[1].range.push_back({{"Ad","Ac"},3});
+        p.sizing[0].max_raises=1;
+        p.sizing[0].raises={ToChips{6}};
+        p.utility=ChipEv{CashRake{.05,5,true}};
+        auto o=options(Mode::full_tree,Algorithm::cfr_plus,12);
+        const auto exact=ok(solve(p,o));
+        o.initial_street_only=true;
+        o.checkdown_samples=6;
+        const auto integrated=ok(solve(p,o));
+        require(integrated.joint_hands==4&&integrated.iterations_completed==12,"incorrect joint deals or training");
+        vector_near(integrated.evaluation.expected_utility_by_seat,exact.evaluation.expected_utility_by_seat);
+        vector_near(integrated.evaluation.best_response_utility_by_seat,exact.evaluation.best_response_utility_by_seat);
+        near(integrated.evaluation.nash_conv,exact.evaluation.nash_conv);
+        for(const auto& hand:p.seats[0].range){
+            const auto reference=row_for(exact,0,hand.cards,0);
+            const auto actual=row_for(integrated,0,hand.cards,0);
+            near(*actual.reach,*reference.reach);
+            for(const auto& choice:reference.actions){
+                const auto& match=action(actual,choice.choice.action.kind);
+                near(match.choice.probability,choice.choice.probability);
+                near(*match.conditional_ev,*choice.conditional_ev);
+            }
+        }
+    });
     check("short call remains call; insufficient cards cannot complete PLO5",[]{
         auto p=model(2);p.state.current_bet=10;p.state.last_full_raise=10;p.seats[1].street_committed=10;
         p.seats[0].behind=3;p.sizing[3].raises={AllIn{}};expect_actions(p,{"call","fold"});

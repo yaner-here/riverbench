@@ -45,7 +45,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
     return (
       <div class="flex flex-wrap items-center gap-1.5" data-tst="matrix-action-summary">
         {!currentStreetStatus.closed && !actionPreview && spot.actions.length > 0 ? (
-          <span class="text-[11px] text-text-secondary" data-tst="matrix-frequency-scope">{selectedHand ?? '整体范围'}</span>
+          <span class="text-[11px] text-text-secondary" data-tst="matrix-frequency-scope">{selectedHand ?? (spot.fullTreeEvidence ? '模型范围' : '整体范围')}</span>
         ) : null}
         {currentStreetStatus.closed ? (
           <span
@@ -75,6 +75,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
             const clr = colorByCode[a.code] ?? 'var(--clr-R1)'
             const activeHighlight = highlightedAction === a
             const frequency = selectedHand === null ? a.totalFreq : handInRange ? chosenCell?.probs[a.code] ?? 0 : undefined
+            const ev = selectedHand && handInRange && spot.fullTreeEvidence ? chosenCell?.actionEvs[a.code] : undefined
             return (
               <button
                 key={a.code}
@@ -92,6 +93,11 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
                 {spot.heroRangeCount > 0 && frequency !== undefined ? (
                   <span data-tst={`matrix-action-frequency-${a.code}`} style={{ color: clr }}>
                     {(frequency * 100).toFixed(1)}%
+                  </span>
+                ) : null}
+                {ev !== undefined ? (
+                  <span data-tst={`matrix-action-ev-${a.code}`} class="text-text-secondary">
+                    EV {ev.toFixed(2)} {spot.fullTreeEvidence?.evUnit}
                   </span>
                 ) : null}
               </button>

@@ -1530,6 +1530,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(label).toContain(fragment)
     }
     const assertAlgorithm = async (algorithm: string) => {
+      await waitForStatus('C++17 WASM')
       await waitForStatus('模型 NashConv')
       expect(await browser.eval(`document.querySelector('${evidence}')?.dataset.algorithm`)).toBe(algorithm)
       expect(await browser.eval(`!!document.querySelector('[data-tst^="matrix-action-frequency-"]')`)).toBe(true)
@@ -1565,6 +1566,48 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
   }, 60_000)
+
+  test('Study solves all BTN hand classes after two limps and a CO raise', async () => {
+    const browser = cdp
+    if (!browser) return
+    try {
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=C-C-R2.5&history_spot=3`)
+      await configureStudySolver(browser, { 'preflop-algorithm': 'full-cfr-plus', 'preflop-cache': 'bypass' })
+      const read = () => browser.eval<{ summary: string; details: string; cells: number; scope: string }>(`({
+        summary: document.querySelector('[data-tst="study-full-tree-evidence"] summary')?.textContent ?? '',
+        details: document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent ?? '',
+        cells: [...document.querySelectorAll('button.rw-matrix-cell[data-hand] small')].filter(cell => cell.textContent.trim() !== '—').length,
+        scope: document.querySelector('[data-tst="matrix-frequency-scope"]')?.textContent ?? '',
+      })`)
+      let result = await read()
+      const deadline = Date.now() + 40_000
+      while (!result.summary.includes('169/169') && Date.now() < deadline) {
+        await sleep(40)
+        result = await read()
+      }
+      expect(result.summary).toContain('BTN 起手牌覆盖 169/169 类')
+      expect(result.summary).toContain('每组底牌 32 次发牌采样')
+      expect(result.details).toContain('UTG 2 · HJ 2 · CO 2 · BTN 169 · SB 2 · BB 2')
+      expect(result.cells).toBe(169)
+      expect(result.scope).toBe('模型范围')
+      for (const hand of ['AA', 'AKs']) {
+        await browser.clickSelector(`button.rw-matrix-cell[data-hand="${hand}"]`)
+        const actions = await browser.eval<{ hand: string; fold: number; raise: number; foldEv: number; raiseEv: number }>(`({
+          hand: document.querySelector('[data-tst="matrix-frequency-scope"]')?.textContent?.trim(),
+          fold: parseFloat(document.querySelector('[data-tst="matrix-action-frequency-F"]')?.textContent ?? ''),
+          raise: parseFloat(document.querySelector('[data-tst="matrix-action-frequency-R8.88"]')?.textContent ?? ''),
+          foldEv: parseFloat(document.querySelector('[data-tst="matrix-action-ev-F"]')?.textContent?.trim().slice(3) ?? ''),
+          raiseEv: parseFloat(document.querySelector('[data-tst="matrix-action-ev-R8.88"]')?.textContent?.trim().slice(3) ?? ''),
+        })`)
+        expect(actions.hand).toBe(hand)
+        expect(actions.fold).toBeLessThan(90)
+        expect(actions.raise).toBeGreaterThan(0)
+        expect(actions.raiseEv).toBeGreaterThan(actions.foldEv)
+      }
+    } finally {
+      await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
+    }
+  }, 65_000)
 
   test('Study starts and stops live sampling on PLO4 and PLO5 preflop misses', async () => {
     const browser = cdp
@@ -2191,7 +2234,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const solveStatus = `document.querySelector('[data-tst="study-solve-status"]')?.textContent`
     await browser.navigate(`${ctx.baseUrl}/study/custom`)
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
-    await waitFor(`${solveStatus}.includes('单街 CFR')`)
+    await waitFor(`${solveStatus}.includes('C++17 WASM · 单街 CFR')`)
 
     await browser.navigate(`${ctx.baseUrl}/study/study`)
     await waitFor(`performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`)
@@ -2222,7 +2265,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }
     })()`)
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
-    const exactTurnComplete = `${solveStatus}.includes('策略来源：浏览器实时求解 · Compact DCFR')`
+    const exactTurnComplete = `${solveStatus}.includes('C++17 WASM · Compact DCFR')`
     await waitFor(exactTurnComplete)
     await browser.clickSelector('[data-tst="matrix-display-ranges"]')
     expect(await browser.eval(`new URLSearchParams(location.search).get('strategy_view')`)).toBe('ranges')

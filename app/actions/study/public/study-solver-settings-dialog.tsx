@@ -74,7 +74,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
           ))}
           <details class="text-[12px] text-text-secondary">
             <summary class="cursor-pointer">全树发牌设置</summary>
-            {solverOptionCards('full-tree-deck', '全树发牌', { bounded: '翻前 / 翻牌限 5 张', complete: '完整牌堆' }, settings.fullTreeDeck)}
+            {solverOptionCards('full-tree-deck', '全树发牌', { bounded: 'Hold’em 翻前采样，其他早街限牌', complete: '完整牌堆' }, settings.fullTreeDeck)}
             <p>全树使用代表底牌和简化下注尺寸，后续街过牌至摊牌。转牌和河牌使用完整牌堆。</p>
           </details>
           <div class="flex justify-end gap-2">

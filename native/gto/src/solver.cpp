@@ -1,9 +1,13 @@
 #include "internal.hpp"
+#include "solve_session.hpp"
 #include <functional>
+#include <random>
 
 namespace riverbench::solver::impl {
 namespace {
 using Values = std::array<double,10>;
+using BoardRanks = std::array<int,10>;
+using RankOrders = std::vector<std::pair<Mask,std::size_t>>;
 constexpr int none=-1;
 struct World { std::array<int,10> hands{}; Mask holes=0; long double log_weight=0; double prior=0; int root=none; };
 struct Path { int parent; std::variant<PlayedAction,DealCards> step; size_t depth; };
@@ -24,6 +28,10 @@ struct Info {
     int parent_info=none,parent_action=none;
 };
 struct Last {int info=none,action=none;};
+struct ShowdownValues {
+    Values uncontested{};
+    std::vector<double> by_world;
+};
 struct Engine {
     const Problem& p;
     const SolveOptions& o;
@@ -31,6 +39,7 @@ struct Engine {
     std::vector<World> worlds;
     std::vector<Node> nodes;
     std::vector<Table> terminal_tables;
+    std::vector<ShowdownValues> showdown_values;
     std::vector<Path> paths{{none,DealCards{},0}};
     std::map<std::pair<int,std::string>,int> path_ids;
     std::vector<Info> infos;
@@ -40,11 +49,13 @@ struct Engine {
     std::map<std::tuple<int,Mask,int>,double> equity_cache;
     std::vector<bool> locks_used;
     std::vector<std::string> lock_paths;
-    Mask deck;
+    Mask deck,root_board;
+    Cards fixed_checkdown;
     Values br_root{};
     bool final_pass=false;
+    bool allow_bounded_preflop;
 
-    Engine(const Problem& problem,const SolveOptions& options):p(problem),o(options),n(p.seats.size()),locks_used(p.locks.size()),deck(p.runout_deck.empty()?(Mask{1}<<52)-1:mask(p.runout_deck)){
+    Engine(const Problem& problem,const SolveOptions& options,bool bounded_preflop=false):p(problem),o(options),n(p.seats.size()),locks_used(p.locks.size()),deck(p.runout_deck.empty()?(Mask{1}<<52)-1:mask(p.runout_deck)),root_board(mask(p.state.board)),allow_bounded_preflop(bounded_preflop){
         for(auto& l:p.locks)lock_paths.push_back(history_key(l.history));
     }
     static void limit(size_t value,std::optional<size_t> b,const char* which){
@@ -120,8 +131,17 @@ struct Engine {
     int build(const Table& t,int path,int world,History& h){
         tick();limit(h.size(),o.budget.max_depth,"depth");limit(nodes.size()+1,o.budget.max_nodes,"nodes");
         int id=int(nodes.size());nodes.emplace_back();nodes[id].path=path;nodes[id].board=mask(t.s.board);
-        if(!t.s.actor&&(live(t)==1||t.s.board.size()==5)){
-            nodes[id].table_id=int(terminal_tables.size());terminal_tables.push_back(t);return id;
+        if(!t.s.actor){
+            const bool showdown=live(t)>1;
+            if(!showdown||t.s.board.size()==5||!fixed_checkdown.empty()||o.checkdown_samples){
+                nodes[id].table_id=int(terminal_tables.size());
+                terminal_tables.push_back(t);
+                if(showdown){
+                    auto& board=terminal_tables.back().s.board;
+                    board.insert(board.end(),fixed_checkdown.begin(),fixed_checkdown.end());
+                }
+                return id;
+            }
         }
         auto branch=[&](Table& child,const auto& step,Mask bits){
             int next_path=extend(path,step);
@@ -153,6 +173,13 @@ struct Engine {
         return v.first->second;
     }
     Values payoff(int table_id,int wi){
+        if(o.checkdown_samples){
+            const auto& cached=showdown_values[table_id];
+            if(cached.by_world.empty())return cached.uncontested;
+            Values value{};
+            std::copy_n(cached.by_world.begin()+size_t(wi)*n,n,value.begin());
+            return value;
+        }
         auto it=payoff_cache.emplace(std::make_pair(table_id,wi),Values{});
         if(it.second){
             auto& t=terminal_tables[table_id];Ranks r(n);
@@ -161,6 +188,120 @@ struct Engine {
             std::copy(v.begin(),v.end(),it.first->second.begin());
         }
         return it.first->second;
+    }
+    std::vector<BoardRanks> sample_boards(const World& world,
+                                        const std::vector<std::array<int,52>>& shuffled_decks){
+        const Mask eligible=deck&~(root_board|world.holes);
+        const int missing=5-int(p.state.board.size());
+        std::size_t available=0;
+        for(Mask m=eligible;m;m&=m-1)++available;
+        std::size_t board_count=1;
+        for(int k=0;k<missing;++k)board_count=board_count*(available-k)/(k+1);
+        std::vector<BoardRanks> ranks;
+        auto record=[&](const Cards& extra){
+            tick();
+            auto board=p.state.board;
+            board.insert(board.end(),extra.begin(),extra.end());
+            BoardRanks values{};
+            for(size_t seat=0;seat<n;++seat)if(!p.seats[seat].folded)
+                values[seat]=hand_rank(int(seat),world.hands[seat],board);
+            ranks.push_back(values);
+        };
+        if(board_count<=o.checkdown_samples){
+            combinations(eligible,missing,[&](const Cards& extra,Mask){record(extra);});
+        }else{
+            // For any compatible hole-card deal, the first legal cards of a
+            // uniform deck permutation give a uniform draw without replacement.
+            for(const auto& order:shuffled_decks){
+                Cards extra;
+                for(const int card_id:order)if(eligible&(Mask{1}<<card_id)){
+                    extra.push_back(code(card_id));
+                    if(int(extra.size())==missing)break;
+                }
+                record(extra);
+            }
+        }
+        return ranks;
+    }
+    RankOrders rank_orders(const std::vector<BoardRanks>& boards,Mask live_seats) const {
+        std::array<size_t,10> seats{};
+        size_t active=0;
+        for(size_t s=0;s<n;++s)if(live_seats&(Mask{1}<<s))seats[active++]=s;
+        std::vector<Mask> keys;
+        keys.reserve(boards.size());
+        for(const auto& ranks:boards){
+            std::sort(seats.begin(),seats.begin()+active,[&](auto a,auto b){return ranks[a]<ranks[b];});
+            Mask key=0, ordinal=0;
+            for(size_t i=0;i<active;++i){
+                if(i&&ranks[seats[i]]!=ranks[seats[i-1]])++ordinal;
+                key|=ordinal<<(4*seats[i]);
+            }
+            keys.push_back(key);
+        }
+        std::sort(keys.begin(),keys.end());
+        RankOrders orders;
+        for(Mask key:keys){
+            if(orders.empty()||orders.back().first!=key)orders.emplace_back(key,1);
+            else ++orders.back().second;
+        }
+        return orders;
+    }
+    void prepare_showdown_values(){
+        std::mt19937 random(0x52495645);
+        std::vector<std::array<int,52>> shuffled_decks(o.checkdown_samples);
+        for(auto& order:shuffled_decks){
+            std::iota(order.begin(),order.end(),0);
+            // Reuse the permutations across worlds for consistent chance samples.
+            for(size_t i=0;i+1<order.size();++i){
+                const auto bound=std::uint32_t(order.size()-i);
+                const auto reject=std::uint32_t(0-bound)%bound;
+                std::uint32_t draw;
+                do { draw=random(); } while(draw<reject);
+                std::swap(order[i],order[i+draw%bound]);
+            }
+        }
+        std::vector<std::vector<BoardRanks>> boards;
+        boards.reserve(worlds.size());
+        for(const auto& world:worlds)boards.push_back(sample_boards(world,shuffled_decks));
+        // Reuse winning/tied order counts for every terminal with the same
+        // surviving seats. Chip and prize settlement still use the exact pot rules.
+        std::map<Mask,std::vector<RankOrders>> by_live_seats;
+        showdown_values.resize(terminal_tables.size());
+        size_t payoff_cells=0;
+        for(size_t id=0;id<terminal_tables.size();++id){
+            const auto& table=terminal_tables[id];
+            auto& values=showdown_values[id];
+            if(live(table)==1){
+                const auto ev=settle(p,table,Ranks(n));
+                std::copy(ev.begin(),ev.end(),values.uncontested.begin());
+                continue;
+            }
+            payoff_cells+=n*worlds.size();
+            limit(payoff_cells,25'000'000,"showdown memory");
+            Mask live_seats=0;
+            for(size_t s=0;s<n;++s)if(!table.seats[s].folded)live_seats|=Mask{1}<<s;
+            auto [entry,inserted]=by_live_seats.try_emplace(live_seats);
+            if(inserted){
+                entry->second.reserve(worlds.size());
+                for(const auto& draws:boards)entry->second.push_back(rank_orders(draws,live_seats));
+            }
+            values.by_world.resize(n*worlds.size());
+            std::unordered_map<Mask,Vec> outcomes;
+            for(size_t w=0;w<worlds.size();++w){
+                tick();
+                auto dest=values.by_world.begin()+w*n;
+                for(const auto& [order,count]:entry->second[w]){
+                    auto [outcome,new_order]=outcomes.try_emplace(order);
+                    if(new_order){
+                        Ranks ranks(n);
+                        for(size_t s=0;s<n;++s)ranks[s]=int((order>>(4*s))&15);
+                        outcome->second=settle(p,table,ranks,true);
+                    }
+                    for(size_t s=0;s<n;++s)dest[s]+=outcome->second[s]*double(count);
+                }
+                for(size_t s=0;s<n;++s)dest[s]/=double(boards[w].size());
+            }
+        }
     }
     double equity(int wi,Mask board,int seat){
         auto v=equity_cache.emplace(std::make_tuple(wi,board,seat),0.);
@@ -214,7 +355,7 @@ struct Engine {
         if(final_pass){
             auto& row=infos[info];row.cf+=cf;row.reach+=cf*own;
             row.parent_info=old.info;row.parent_action=old.action;
-            if(o.mode==Mode::compact&&cf*own>0)row.equity+=cf*own*equity(wi,node.board,s);
+            if(o.mode==Mode::compact&&cf*own>0&&(!o.initial_street_only||node.board==root_board))row.equity+=cf*own*equity(wi,node.board,s);
         }
         for(size_t a=0;a<node.edges.size();++a){
             double policy=infos[info].policy[a];
@@ -240,18 +381,44 @@ struct Engine {
         }
         return value;
     }
-    SolveResult run(){
+    size_t iterations_completed=0,training_iterations=0;
+    bool can_collapse_checkdown() const {
+        if(o.mode!=Mode::full_tree||!o.initial_street_only||!p.locks.empty()||
+           p.state.board.size()==5)return false;
+        const auto next_street=street(p.state.board.size())+1;
+        for(int st=next_street;st<=3;++st){
+            const auto& sizing=p.sizing[st];
+            if(sizing.max_raises==0)continue;
+            if(!sizing.bets.empty()||(sizing.oop_bets&&!sizing.oop_bets->empty())||
+               (sizing.ip_bets&&!sizing.ip_bets->empty()))return false;
+        }
+        return true;
+    }
+    void find_fixed_checkdown(){
+        if(!can_collapse_checkdown()||p.runout_deck.empty()||o.checkdown_samples)return;
+        Cards runout;
+        for(const auto& c:p.runout_deck)if(!(root_board&(Mask{1}<<card(c))))runout.push_back(c);
+        // Every compatible private deal leaves this entire runout available.
+        // With no future wagers there are no decisions to report past this street.
+        if(runout.size()==5-p.state.board.size())fixed_checkdown=std::move(runout);
+    }
+    void prepare(){
         validate(p);
         require(o.mode==Mode::full_tree||o.mode==Mode::compact,"unknown mode");
         require(o.algorithm==Algorithm::cfr||o.algorithm==Algorithm::cfr_plus||o.algorithm==Algorithm::dcfr,"unknown algorithm");
         auto t=table(p);
-        if(o.mode==Mode::compact&&(p.state.board.empty()||live(t)!=2||o.algorithm==Algorithm::cfr))fail(ErrorCode::unsupported_mode,"compact needs a postflop spot with exactly two unfolded seats and CFR+ or DCFR");
+        const bool bounded_preflop = allow_bounded_preflop && !p.runout_deck.empty();
+        if(o.mode==Mode::compact&&((p.state.board.empty()&&!bounded_preflop)||live(t)!=2||o.algorithm==Algorithm::cfr))fail(ErrorCode::unsupported_mode,"compact needs a postflop spot with exactly two unfolded seats and CFR+ or DCFR");
         if(!p.state.actor)fail(ErrorCode::no_pending_decision,"no pending decision");
         require(o.budget.iterations>0&&o.budget.threads>0,"iterations and threads must be positive");
+        require(o.checkdown_samples<=128&&(!o.checkdown_samples||can_collapse_checkdown()),
+                "sampled checkdown requires a full-tree initial-street solve with no future betting");
+        training_iterations=o.budget.iterations;
         for(auto& s:p.seats){
             if(o.mode==Mode::compact&&s.folded)require(s.range.size()<=1,"compact folded seat may hold only fixed dead cards");
-            else require(!s.range.empty(),"missing hand range");
+            else if(!o.checkdown_samples||!s.folded)require(!s.range.empty(),"missing hand range");
         }
+        find_fixed_checkdown();
         World w;enumerate(0,w,mask(p.state.board));
         if(worlds.empty())fail(ErrorCode::no_legal_deal,"no compatible hole cards and runout");
         long double largest=worlds.front().log_weight,total=0;
@@ -259,11 +426,22 @@ struct Engine {
         for(auto& x:worlds)total+=std::exp(x.log_weight-largest);
         for(auto& x:worlds)x.prior=double(std::exp(x.log_weight-largest)/total);
         History h;
-        if(o.mode==Mode::compact){
+        if(o.mode==Mode::compact||!fixed_checkdown.empty()||o.checkdown_samples){
             int root=build(t,0,none,h);for(auto& x:worlds)x.root=root;
         }else for(size_t i=0;i<worlds.size();++i)worlds[i].root=build(t,0,int(i),h);
-        for(size_t i=1;i<=o.budget.iterations;++i){
-            double iter=double(i);
+        if(o.checkdown_samples){
+            prepare_showdown_values();
+            if(o.budget.max_work){
+                const size_t passes=(*o.budget.max_work-work)/(nodes.size()*worlds.size());
+                if(passes<2)fail(ErrorCode::budget_exceeded,"work budget cannot fit training and evaluation");
+                training_iterations=std::min(training_iterations,passes-1);
+            }
+        }
+    }
+    size_t step(size_t count){
+        const auto target=iterations_completed+std::min(count,training_iterations-iterations_completed);
+        while(iterations_completed<target){
+            double iter=double(++iterations_completed);
             average_weight=o.algorithm==Algorithm::cfr_plus?iter:1.;
             pass();
             for(auto& row:infos)if(!row.locked){
@@ -281,6 +459,9 @@ struct Engine {
                 for(size_t a=0;a<row.actions.size();++a)row.policy[a]=sum>0?std::max(0.,row.regret[a])/sum:1./row.actions.size();
             }
         }
+        return iterations_completed;
+    }
+    SolveResult finalize(){
         for(bool b:locks_used)require(b,"lock did not match any decision");
         for(auto& row:infos)if(!row.locked){
             double sum=std::accumulate(row.average.begin(),row.average.end(),0.);
@@ -297,7 +478,7 @@ struct Engine {
             if(row.parent_info==none)br_root[row.seat]+=best;
             else infos[row.parent_info].br[row.parent_action]+=best;
         }
-        SolveResult out{};out.mode=o.mode;out.algorithm=o.algorithm;out.iterations_completed=o.budget.iterations;
+        SolveResult out{};out.mode=o.mode;out.algorithm=o.algorithm;out.iterations_completed=iterations_completed;
         out.utility_unit=(std::holds_alternative<Icm>(p.utility)||std::holds_alternative<Pko>(p.utility))?UtilityUnit::prize:UtilityUnit::chips;
         out.evaluation.expected_utility_by_seat.assign(value.begin(),value.begin()+n);
         out.evaluation.best_response_utility_by_seat.assign(br_root.begin(),br_root.begin()+n);
@@ -313,6 +494,11 @@ struct Engine {
         out.nodes=nodes.size();out.joint_hands=worlds.size();out.policy_cells=cells;out.work=work;
         return out;
     }
+    SolveResult run(){
+        prepare();
+        step(o.budget.iterations);
+        return finalize();
+    }
 };
 }
 }
@@ -320,5 +506,36 @@ namespace riverbench::solver {
 Result<SolveResult> solve(const Problem& p,const SolveOptions& o){
     try{return impl::Engine(p,o).run();}catch(const Error& e){return e;}
     catch(const std::bad_alloc&){return Error{ErrorCode::budget_exceeded,"allocation failed"};}
+}
+}
+
+namespace riverbench::solver::impl {
+struct SolveSession::State {
+    Problem problem;
+    SolveOptions options;
+    Engine engine;
+    bool finalized = false;
+
+    State(Problem input, SolveOptions settings)
+        : problem(std::move(input)), options(settings), engine(problem, options, true) {}
+};
+
+SolveSession::SolveSession(Problem problem, SolveOptions options)
+    : state_(std::make_unique<State>(std::move(problem), options)) {
+    state_->engine.prepare();
+}
+
+SolveSession::~SolveSession() = default;
+const Problem& SolveSession::problem() const { return state_->problem; }
+
+std::size_t SolveSession::step(std::size_t count) {
+    require(!state_->finalized, "solve already finalized");
+    return state_->engine.step(count);
+}
+
+SolveResult SolveSession::finalize() {
+    require(!state_->finalized, "solve already finalized");
+    state_->finalized = true;
+    return state_->engine.finalize();
 }
 }

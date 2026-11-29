@@ -1,4 +1,4 @@
-import { deck, parseRange } from '../../data/public/poker.js'
+import { deck, handClass, parseRange } from '../../data/public/poker.js'
 import type { FullTreeAlgorithm, FullTreeDeck, FullTreePlan } from '../../data/public/full-tree.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { derivePreflopRangeForSeat, parseBoardCards, simulateHandProgression } from '../../data/public/hand-progression.ts'
@@ -6,6 +6,75 @@ import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec } from '.
 
 const CHIPS_PER_BB = 100
 const CHECKDOWN = { maxRaises: 0, bets: [], raises: [] }
+const PREFLOP_RUNOUT_SAMPLES = 32
+const PREFLOP_MAX_VARIABLE_OPPONENTS = 5
+
+type Hand = { cards: string[]; weight: number }
+
+function pickHand(hands: readonly Hand[], random: () => number): Hand {
+  let draw = random() * hands.reduce((total, hand) => total + hand.weight, 0)
+  return hands.find((hand) => (draw -= hand.weight) < 0) ?? hands.at(-1)!
+}
+
+function drawCards(pool: Set<string>, count: number, random: () => number): string[] {
+  const cards = [...pool]
+  const result = Array.from({ length: count }, () => cards.splice(Math.floor(random() * cards.length), 1)[0]!)
+  for (const card of result) pool.delete(card)
+  return result
+}
+
+function boundedPreflopHands(
+  actor: number,
+  ranges: Hand[][],
+  activeOpponents: number[],
+  random: () => number,
+) {
+  const heroClasses = new Map<string, Hand[]>()
+  for (const hand of ranges[actor]!) {
+    const label = handClass(deck.indexOf(hand.cards[0]!), deck.indexOf(hand.cards[1]!))
+    const group = heroClasses.get(label)
+    if (group) group.push(hand)
+    else heroClasses.set(label, [hand])
+  }
+  let best: Hand[][] | undefined
+  // Use disjoint candidate cards across seats so combinations between their
+  // ranges stay legal. The solver then conditions on the actor's blockers.
+  for (let attempt = 0; attempt < 64; attempt++) {
+    const free = new Set(deck)
+    const hands: Hand[][] = ranges.map(() => [])
+    for (const [index, seat] of activeOpponents.entries()) {
+      const count = index < PREFLOP_MAX_VARIABLE_OPPONENTS ? 2 : 1
+      for (let i = 0; i < count; i++) {
+        const legal = ranges[seat]!.filter((hand) => hand.cards.every((card) => free.has(card)))
+        if (!legal.length) break
+        const hand = pickHand(legal, random)
+        for (const card of hand.cards) free.delete(card)
+        // The selection already samples by input weight. Each draw contributes
+        // one equal share of the resulting empirical range.
+        hands[seat]!.push({ cards: hand.cards, weight: 1 })
+      }
+      if (hands[seat]!.length !== count) break
+    }
+    if (activeOpponents.some((seat, index) => hands[seat]!.length !== (index < PREFLOP_MAX_VARIABLE_OPPONENTS ? 2 : 1))) continue
+    for (const group of heroClasses.values()) {
+      const legal = group.flatMap((hand) => {
+        const deals = activeOpponents.reduce((count, seat) => count * hands[seat]!
+          .filter((opponent) => opponent.cards.every((card) => !hand.cards.includes(card))).length, 1)
+        return deals ? [{ cards: hand.cards, weight: hand.weight * deals, deals }] : []
+      })
+      if (!legal.length) continue
+      const representative = pickHand(legal, random)
+      const deals = legal.find((hand) => hand.cards === representative.cards)!.deals
+      // Preserve the class's total joint-deal mass after selecting one suit combo.
+      const mass = legal.reduce((total, hand) => total + hand.weight, 0)
+      hands[actor]!.push({ cards: representative.cards, weight: mass / deals })
+    }
+    if (!best || hands[actor]!.length > best[actor]!.length) best = hands
+    if (hands[actor]!.length === heroClasses.size) break
+  }
+  if (!best?.[actor]?.length) throw new Error('无法构造兼容的翻前手牌范围。')
+  return { hands: best, actorRangeClasses: heroClasses.size }
+}
 
 export function prepareFullTreePlan(query: GtoSpotQuery, algorithm: FullTreeAlgorithm, deckMode: FullTreeDeck): FullTreePlan {
   const profile = getProfileSpec(query.gametype)
@@ -52,17 +121,19 @@ export function prepareFullTreePlan(query: GtoSpotQuery, algorithm: FullTreeAlgo
   const free = new Set(deck.filter((card) => !board.includes(card)))
   const holeCards = profile.variant === 'plo5' ? 5 : profile.variant === 'plo4' ? 4 : 2
   const survive = new Set(position.currentActivePositions)
-  const seats = forced.seats.map((state) => ({ ...state, hands: [] as { cards: string[]; weight: number }[] }))
-  const candidates = profile.seats.map((pos) => holeCards === 2
-    ? parseRange(derivePreflopRangeForSeat(position.preflop, pos)).map(({ a, b, w }) => ({ cards: [deck[a]!, deck[b]!], weight: w }))
+  const seats = forced.seats.map((state) => ({ ...state, hands: [] as Hand[] }))
+  const broadPreflop = street === 0 && deckMode === 'bounded' && holeCards === 2
+  const ranges = profile.seats.map((pos) => holeCards === 2
+    ? parseRange(broadPreflop && !position.preflop.steps.some((step) => step.pos === pos)
+      ? '*' : derivePreflopRangeForSeat(position.preflop, pos))
     : [])
+  const candidates = ranges.map((range) => range.map(({ a, b, w }) => ({ cards: [deck[a]!, deck[b]!], weight: w })))
   const addHand = (seat: number, allowAny: boolean) => {
     if (free.size < holeCards + (5 - board.length)) return false
     const legal = candidates[seat]!.filter(({ cards }) => cards.every((card) => free.has(card)))
-    let hand: { cards: string[]; weight: number }
+    let hand: Hand
     if (legal.length) {
-      let draw = random() * legal.reduce((total, candidate) => total + candidate.weight, 0)
-      hand = legal.find((candidate) => (draw -= candidate.weight) < 0) ?? legal.at(-1)!
+      hand = pickHand(legal, random)
     } else {
       if (!allowAny && holeCards === 2) return false
       const pool = [...free]
@@ -73,19 +144,31 @@ export function prepareFullTreePlan(query: GtoSpotQuery, algorithm: FullTreeAlgo
     for (const card of hand.cards) free.delete(card)
     return true
   }
-  const order = Array.from({ length: seats.length }, (_, i) => (actor + i) % seats.length)
-  for (const seat of order) if (!addHand(seat, true)) throw new Error('全树求解超出模型预算：无法构造兼容的代表底牌。')
   const widePreflop = street === 0 && survive.size >= 5
-  const representativeRounds = street >= 2 ? 4 : widePreflop ? 1 : 2
-  for (let round = 1; round < representativeRounds; round++) {
-    for (const seat of order) {
-      if (street === 0 && survive.size >= 4 && seat !== actor) continue
-      if (survive.has(profile.seats[seat]!)) addHand(seat, false)
+  let future: string[]
+  let actorRangeClasses: number | undefined
+  const checkdownSamples = broadPreflop ? PREFLOP_RUNOUT_SAMPLES : 0
+  if (broadPreflop) {
+    const activeOpponents = profile.seats.flatMap((pos, index) => index !== actor && survive.has(pos) ? [index] : [])
+    const aggressor = profile.seats.indexOf(position.preflop.lastAggressorPos ?? '')
+    activeOpponents.sort((a, b) => Number(b === aggressor) - Number(a === aggressor))
+    const coverage = boundedPreflopHands(actor, candidates, activeOpponents, random)
+    for (const [seat, hands] of coverage.hands.entries()) seats[seat]!.hands = hands
+    future = []
+    actorRangeClasses = coverage.actorRangeClasses
+  } else {
+    const order = Array.from({ length: seats.length }, (_, i) => (actor + i) % seats.length)
+    for (const seat of order) if (!addHand(seat, true)) throw new Error('全树求解超出模型预算：无法构造兼容的代表底牌。')
+    const representativeRounds = street >= 2 ? 4 : widePreflop ? 1 : 2
+    for (let round = 1; round < representativeRounds; round++) {
+      for (const seat of order) {
+        if (street === 0 && survive.size >= 4 && seat !== actor) continue
+        if (survive.has(profile.seats[seat]!)) addHand(seat, false)
+      }
     }
+    const restricted = deckMode === 'bounded' && street <= 1
+    future = restricted ? drawCards(free, 5, random) : []
   }
-  const runouts = [...free]
-  const restricted = deckMode === 'bounded' && street <= 1
-  const future = restricted ? Array.from({ length: 5 }, () => runouts.splice(Math.floor(random() * runouts.length), 1)[0]).filter((card): card is string => !!card) : []
 
   const model = emitProfileGtoModel({
     profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, seats, algorithm, threads: 1,
@@ -102,10 +185,12 @@ export function prepareFullTreePlan(query: GtoSpotQuery, algorithm: FullTreeAlgo
   })
   const trace = [profile.buttonIndex, profile.smallBlindIndex, profile.bigBlindIndex,
     Math.round(profile.smallBlindBb * CHIPS_PER_BB), Math.round(profile.bigBlindBb * CHIPS_PER_BB),
-    street, actor, steps.length, ...steps, future.length, ...future].join(' ')
+    street, actor, steps.length, ...steps, future.length, ...future,
+    ...(checkdownSamples ? ['checkdown_samples', checkdownSamples] : []),
+  ].join(' ')
   return {
     algorithm, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
     potType: position.potType, deck: future, combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [pos, seats[i]!.hands.length])),
-    model, trace,
+    model, trace, actorRangeClasses,
   }
 }

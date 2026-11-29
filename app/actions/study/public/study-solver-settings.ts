@@ -1,7 +1,6 @@
 import { compactRangeCaps, type BrowserSolveRequest, type BrowserSolveResult, type CompactBrowserAlgorithm } from '../../../data/public/browser-cfr.ts'
 import { FULL_TREE_LABELS, type FullTreeAlgorithm, type FullTreeDeck } from '../../../data/public/full-tree.ts'
 import { cards, parseRange } from '../../../data/public/poker.js'
-import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 
 export const STUDY_STREETS = ['preflop', 'flop', 'turn', 'river'] as const
 export type StudyStreet = typeof STUDY_STREETS[number]
@@ -16,9 +15,9 @@ const FULL_TREE_OPTIONS = {
   'full-cfr-plus': FULL_TREE_LABELS.cfr_plus,
   'full-dcfr': FULL_TREE_LABELS.dcfr,
 } as const
-export const STUDY_PREFLOP_ALGORITHM_LABELS = { ...PREFLOP_ALGORITHM_LABELS, ...FULL_TREE_OPTIONS }
+export const STUDY_PREFLOP_ALGORITHM_LABELS = FULL_TREE_OPTIONS
 export const POSTFLOP_ALGORITHM_LABELS = {
-  auto: '按牌局使用默认算法', fast: '单街 CFR+',
+  auto: '按牌局使用默认算法', fast: '单街 CFR+（受限发牌）',
   cfr_plus: 'Compact CFR+', dcfr: 'Compact DCFR',
   ...FULL_TREE_OPTIONS,
 } as const
@@ -42,7 +41,7 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
     }
   }
   return {
-    preflop: read('preflop', STUDY_PREFLOP_ALGORITHM_LABELS, 'sample'),
+    preflop: read('preflop', STUDY_PREFLOP_ALGORITHM_LABELS, 'full-cfr-plus'),
     flop: read('flop', POSTFLOP_ALGORITHM_LABELS, 'auto'),
     turn: read('turn', POSTFLOP_ALGORITHM_LABELS, 'auto'),
     river: read('river', POSTFLOP_ALGORITHM_LABELS, 'auto'),

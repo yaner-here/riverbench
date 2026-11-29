@@ -52,7 +52,7 @@ if (cfg.exitCode !== 0) {
 }
 
 console.log('[wasm:build] Compiling river-gto.wasm (-O3 -msimd128 -fwasm-exceptions)...')
-const bld = Bun.spawnSync(['cmake', '--build', buildDir, '--config', 'Release'], {
+const bld = Bun.spawnSync(['cmake', '--build', buildDir, '--config', 'Release', '--target', 'river-gto-wasm'], {
   env,
   stdout: 'inherit',
   stderr: 'inherit',

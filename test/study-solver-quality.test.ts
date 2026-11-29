@@ -65,7 +65,7 @@ test('compact reports real combination coverage and preserves sub-micro input we
 
 test('automatic heads-up uses Compact DCFR and quick or unsupported automatic spots use single-street CFR+', () => {
   const settings = parseStudySolverSettings({})
-  expect(settings.preflop.algorithm).toBe('sample')
+  expect(settings.preflop.algorithm).toBe('full-cfr-plus')
   expect(postflopBrowserMethod(settings.turn.algorithm, true)).toEqual({ precisionMode: 'exact', compactAlgorithm: 'dcfr' })
   expect(postflopBrowserMethod(settings.turn.algorithm, false)).toEqual({ precisionMode: 'fast' })
   expect(postflopBrowserMethod('fast', true)).toEqual({ precisionMode: 'fast' })
@@ -83,7 +83,7 @@ test('saved Compact Vanilla selections use DCFR and keep their per-street cache 
     turn: { algorithm: 'vanilla', cache: 'bypass' },
     river: { algorithm: 'full-vanilla' },
   })
-  expect(settings.preflop.algorithm).toBe('mccfr')
+  expect(settings.preflop.algorithm).toBe('full-cfr-plus')
   expect(settings.flop).toEqual({ algorithm: 'dcfr', cache: 'only' })
   expect(settings.turn).toEqual({ algorithm: 'dcfr', cache: 'bypass' })
   expect(postflopBrowserMethod(settings.turn.algorithm)).toEqual({ precisionMode: 'exact', compactAlgorithm: 'dcfr' })

@@ -38,5 +38,5 @@ std::vector<Action> actions(const Problem& p, const Table& t, const History& h);
 void act(const Problem& p, Table& t, Action a);
 void deal(const Problem& p, Table& t, const Cards& cards);
 int rank(Variant v, const Cards& board, const Cards& hand);
-Vec settle(const Problem& p, const Table& t, const Ranks& ranks);
+Vec settle(const Problem& p, const Table& t, const Ranks& ranks, bool dealt_to_showdown = false);
 }

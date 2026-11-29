@@ -257,7 +257,7 @@ static Vec icm_value(const Icm& cfg,const std::vector<Chips>& stacks,const std::
     }
     out.resize(stacks.size());return out;
 }
-Vec settle(const Problem& p,const Table& t,const Ranks& r){
+Vec settle(const Problem& p,const Table& t,const Ranks& r,bool dealt_to_showdown){
     size_t n=t.seats.size();std::vector<Chips> gross(n),paid(n),before(n);
     std::set<Chips> levels;Chips dead=t.s.external_dead_pot;
     for(size_t i=0;i<n;++i){
@@ -297,7 +297,7 @@ Vec settle(const Problem& p,const Table& t,const Ranks& r){
         contest+=dead;
     }
     Chips rake=0;
-    if(auto u=std::get_if<ChipEv>(&p.utility);u&&u->rake&&(!u->rake->no_flop_no_drop||!t.s.board.empty()))
+    if(auto u=std::get_if<ChipEv>(&p.utility);u&&u->rake&&(!u->rake->no_flop_no_drop||!t.s.board.empty()||dealt_to_showdown))
         rake=std::min(u->rake->cap,Chips(std::floor(static_cast<long double>(double(contest)*u->rake->fraction))));
     for(auto& pool:pools){
         Chips tax=std::min(rake,pool.size);rake-=tax;Chips awarded=pool.size-tax;

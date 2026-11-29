@@ -251,8 +251,6 @@ export function computePreflopFallbackSpot(
     customActions: rawActions,
     sizeUnit: 'bb',
     iterations: 240,
-    // Preflop estimates all five board cards, so use the fast solver's full runout budget.
-    runoutsSample: 64,
   }
 
   const toSpot = (cfrRes: BrowserSolveResult): SpotSolutionModel => ({
@@ -273,6 +271,7 @@ export function computePreflopFallbackSpot(
     stackBb: actorRemainingBeforeBb || depthVal,
     exactPrecomputed: false,
     solvedInBrowser: true,
+    solverEngine: cfrRes.solverEngine,
     solverBackend: cfrRes.solverBackend,
     browserSolveRequest: request,
     exploitabilityBb100: cfrRes.exploitabilityBb100,

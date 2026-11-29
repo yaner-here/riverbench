@@ -131,11 +131,7 @@ export async function runBrowserCfrSolve(
     })
   } catch (err) {
     takePending(id)
-    if (isCfrAbortError(err) || signal?.aborted) {
-      throw isCfrAbortError(err) ? err : createAbortError()
-    }
-    await preloadGtoWasm(wasmHref)
-    return solveCustomSpotAsync(req, onProgress, signal)
+    throw signal?.aborted ? createAbortError() : err
   }
 }
 

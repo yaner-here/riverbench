@@ -12,9 +12,9 @@ import { clientEntry, on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
 import { cards, cardText, grid, handClass, parseRange } from '../../../data/public/poker.js'
-import { isCfrAbortError, runBrowserCfrSolve, runLivePreflopSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
+import { isCfrAbortError, runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
 import { FULL_TREE_LABELS } from '../../../data/public/full-tree.ts'
-import type { LivePreflopPlan, LiveRangeSource } from '../../../data/public/live-preflop.ts'
+import type { LiveRangeSource } from '../../../data/public/live-preflop.ts'
 import type { GtoFlopReportRow, GtoGameMode, GtoSpotPayload, ComboItem, SpotAction } from '../../../data/public/gto-library-types.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
@@ -94,7 +94,7 @@ import { StudyCustomSettings } from './study-custom-settings.tsx'
 import { StudyBreakdown, StudyHandInspector } from './study-inspector-panels.tsx'
 import { StudyFlopReports } from './study-flop-reports.tsx'
 import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dialog.tsx'
-import { formatLivePreflopProgress, livePreflopSpot, PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
+import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { StudySolverSettingsDialog } from './study-solver-settings-dialog.tsx'
 import { projectStudyPostflopRanges } from './study-postflop-ranges.ts'
 import { formatFullTreeSource, solveStudyFullTree } from './study-full-tree.ts'
@@ -180,14 +180,15 @@ function formatStrategySource(spot: SpotSolutionModel): string {
       ? ` · 其余合法组合 ${UNMODELED_COMBO_WEIGHT * 100}%`
       : ''
     const solver = compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' ? PREFLOP_ALGORITHM_LABELS.fast
-      : numOpponents > 1 ? `单街 CFR+（${numOpponents + 1} 人近似）` : '单街 CFR+')
+      : numOpponents > 1 ? `单街 CFR+（${numOpponents + 1} 人的双人模型）` : '单街 CFR+（受限发牌）')
     const counts = spot.rangeCoverage
     const limited = counts && (counts.heroSolved < counts.heroInput || counts.villainSolved < counts.villainInput)
     const sample = counts ? ` · ${limited ? '代表组合近似 · ' : ''}组合覆盖 ${spot.actorPos} ${counts.heroSolved}/${counts.heroInput}、${spot.villainPos} ${counts.villainSolved}/${counts.villainInput}` : ''
     const posterior = spot.rangeConditioning
     const range = posterior ? ` · 按行动估算范围 ${posterior.applied}/${posterior.total}` : ''
     const details = `${spot.iterations} 次迭代（预算结束） · ${spot.elapsedMs}ms · NashConv ${spot.exploitabilityBb100} bb/100`
-    return `策略来源：浏览器实时求解 · ${solver}${coverage}${sample}${range} · ${details}`
+    const engine = spot.solverEngine === 'cpp17' ? ' · C++17 WASM' : ''
+    return `策略来源：浏览器实时求解${engine} · ${solver}${coverage}${sample}${range} · ${details}`
   }
   return spot.exactPrecomputed ? '策略来源：内置预计算示例 · 范围未核实' : '当前节点暂无策略'
 }
@@ -537,7 +538,7 @@ export const StudyPage = clientEntry(
         void handle.update()
         return Promise.resolve()
       }
-      if (street === 'preflop' && (!previousRequest || solverSettings.preflop.algorithm !== 'fast')) return loadSpotSolution()
+      if (street === 'preflop') return loadSpotSolution()
       const spotMeta = {
         gametype,
         depth,
@@ -569,10 +570,9 @@ export const StudyPage = clientEntry(
       }
       const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
       const autoCompact = previousRequest ? previousRequest.precisionMode === 'exact'
-        : headsUp && !progression?.isMultiwayPreflop && street !== 'preflop' &&
+        : headsUp && !progression?.isMultiwayPreflop &&
           postflopRangesFitCompact(street, { ...req, ...ranges, canRaise: postflop?.canRaise })
-      const method: ReturnType<typeof postflopBrowserMethod> = street === 'preflop' ? { precisionMode: 'fast' }
-        : postflopBrowserMethod(solverSettings[street].algorithm, autoCompact)
+      const method = postflopBrowserMethod(solverSettings[street].algorithm, autoCompact)
       const tooManyOpponents = method.precisionMode === 'exact' && !headsUp
       const cacheOnly = solverSettings[street].cache === 'only'
       if (tooManyOpponents || cacheOnly) {
@@ -613,9 +613,9 @@ export const StudyPage = clientEntry(
         customActions: meta?.customActions,
       }), precisionMode: method.precisionMode, compactAlgorithm: method.compactAlgorithm }
       const methodLabel = method.compactAlgorithm ? POSTFLOP_ALGORITHM_LABELS[method.compactAlgorithm]
-        : street === 'preflop' ? PREFLOP_ALGORITHM_LABELS.fast : '单街 CFR+'
+        : POSTFLOP_ALGORITHM_LABELS.fast
       return solveStudySpot(async (onProgress, signal) => {
-        const projection = progression && estimateRanges && street !== 'preflop' && headsUp && !progression.isMultiwayPreflop
+        const projection = progression && estimateRanges && headsUp && !progression.isMultiwayPreflop
           ? await projectStudyPostflopRanges(progression, request,
             (prefix) => runBrowserCfrSolve(prefix, undefined, { signal }), signal)
           : undefined
@@ -680,7 +680,6 @@ export const StudyPage = clientEntry(
       const street = boardStreet(boardCards.length)
       const { cache: cachePolicy } = solverSettings[street]
       const fullTree = fullTreeAlgorithm(solverSettings[street].algorithm)
-      const preflopAlgorithm = solverSettings.preflop.algorithm
       const handProg = simulateHandProgression({
         gametype,
         depth: depthNum,
@@ -781,7 +780,7 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const cacheKey = cachePolicy === 'prefer'
-        ? `${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${solverSettings[street].algorithm}|${fullTree ? solverSettings.fullTreeDeck : ''}`
+        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${solverSettings[street].algorithm}|${fullTree ? solverSettings.fullTreeDeck : ''}`
         : undefined
       const createCurrentNodePreview = () => createClosedSpotState(spot, {
         gametype, depth, board, street, preflopActions, flopActions, turnActions, riverActions, historySpot,
@@ -870,27 +869,12 @@ export const StudyPage = clientEntry(
         await solveFullTreeNode(fullTree)
         return
       }
-      if (street === 'preflop' && preflopAlgorithm === 'fast' && cachePolicy !== 'only') {
-        if (!gametype.startsWith('Cash')) {
-          showUnavailable('快速翻前 CFR+ 适用于 NLHE 现金局 · 请在求解设置中选择采样算法')
-          return
-        }
-        await solveStudySpot(
-          (onProgress, signal) => computePreflopFallbackSpot(
-            { ...preflopParams, multiwayApproximation: true },
-            (request) => runBrowserCfrSolve(request, onProgress, { signal }),
-          ),
-          `浏览器实时求解 · ${PREFLOP_ALGORITHM_LABELS.fast}`,
-          cacheKey,
-        )
-        return
-      }
       if (street !== 'preflop' && cachePolicy === 'bypass') {
         await solvePostflopNode()
         return
       }
       loadingSpot = true
-      statusMessage = cachePolicy === 'bypass' ? '正在准备实时采样模型…' : '正在查询预计算 GTO 决策库…'
+      statusMessage = cachePolicy === 'bypass' ? '正在准备 C++17 求解模型…' : '正在查询预计算 GTO 决策库…'
       void handle.update()
 
       try {
@@ -898,10 +882,6 @@ export const StudyPage = clientEntry(
         const q = spotSolutionSearchParams(query)
         if (fullTree) q.set('cache_policy', 'only')
         else if (cachePolicy !== 'prefer') q.set('cache_policy', cachePolicy)
-        if (boardCards.length === 0 && (fullTree || customDraft.locks.length === 0)) {
-          q.set('live_preflop', '1')
-          if (preflopAlgorithm === 'mccfr' && cachePolicy !== 'only') q.set('preflop_algorithm', preflopAlgorithm)
-        }
         const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q.toString()}`, {
           signal: handle.signal,
         })
@@ -912,7 +892,6 @@ export const StudyPage = clientEntry(
           precomputed: boolean
           fallbackToClientSolver: boolean
           spot: GtoSpotPayload | null
-          livePreflop?: LivePreflopPlan
         }
         if (seq !== requestSeq || handle.signal.aborted) return
 
@@ -953,23 +932,8 @@ export const StudyPage = clientEntry(
         }
 
         if (boardCards.length === 0) {
-          const plan = data.livePreflop
-          if (plan && customDraft.locks.length === 0) {
-            const preview = spot
-            await solveStudySpot(async (onProgress, signal) => {
-              const outcome = await runLivePreflopSolve(plan, onProgress, signal, (progress) => {
-                if (signal.aborted || handle.signal.aborted) return
-                statusMessage = formatLivePreflopProgress(progress, plan.algorithm)
-                void handle.update()
-              })
-              if (outcome.kind === 'ready') return livePreflopSpot(preview, outcome.result)
-              throw new Error('当前浏览器无法启动 WASM 实时采样')
-            }, `${plan.algorithm === 'sample' && cachePolicy === 'prefer' ? '离线 GTO 未命中 · ' : ''}正在采样翻前策略 · ${PREFLOP_ALGORITHM_LABELS[plan.algorithm]}`, cacheKey,
-            () => 'WASM 实时采样失败 · 可切换节点重试', true)
-            return
-          }
           loadingSpot = false
-          statusMessage = '当前翻前行动路径无法生成采样模型 · 仅预览行动'
+          statusMessage = '当前翻前行动路径暂无策略 · 仅预览行动'
           void handle.update()
           return
         }
@@ -2572,8 +2536,17 @@ export const StudyPage = clientEntry(
                 {fullTreeEvidence ? (
                   <details class="border-b border-white/10 px-3 py-2 text-[11px] text-text-secondary" data-tst="study-full-tree-evidence"
                     data-algorithm={fullTreeEvidence.algorithm}>
-                    <summary class="cursor-pointer text-text-primary">全树模型 · {spot.iterations} 轮 · {fullTreeEvidence.deck.length ? `限 ${fullTreeEvidence.deck.length} 张后续牌` : '完整牌堆'}</summary>
+                    <summary class="cursor-pointer text-text-primary">
+                      全树模型 · {spot.iterations} 轮 · {fullTreeEvidence.checkdownSamples
+                        ? `每组底牌 ${fullTreeEvidence.checkdownSamples} 次发牌采样`
+                        : fullTreeEvidence.deck.length ? `限 ${fullTreeEvidence.deck.length} 张后续牌` : '完整牌堆'}
+                      {fullTreeEvidence.actorClassCoverage
+                        ? ` · ${spot.actorPos} 起手牌覆盖 ${fullTreeEvidence.actorClassCoverage.solved}/${fullTreeEvidence.actorClassCoverage.input} 类`
+                        : null}
+                    </summary>
                     <div class="pt-2">代表底牌 {Object.entries(fullTreeEvidence.combinationsBySeat).map(([pos, count]) => `${pos} ${count}`).join(' · ')}</div>
+                    {fullTreeEvidence.checkdownSamples ? <div>共 {fullTreeEvidence.jointHands.toLocaleString('zh-CN')} 组兼容底牌。每组从完整牌堆排除已知牌后采样，并按概率计算摊牌 EV。</div> : null}
+                    {fullTreeEvidence.actorClassCoverage ? <div>每个覆盖的手牌类别使用一个兼容花色组合。动作频率按模型范围汇总。</div> : null}
                     {fullTreeEvidence.deck.length ? <div>后续牌 {fullTreeEvidence.deck.join(' ')}</div> : null}
                     <div>当前街使用简化下注尺寸，后续街过牌至摊牌。EV 单位为 {fullTreeEvidence.evUnit}。</div>
                   </details>
