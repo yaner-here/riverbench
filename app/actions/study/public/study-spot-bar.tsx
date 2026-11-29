@@ -8,6 +8,7 @@ import { StudySolveStatus } from './study-solve-status.tsx'
 
 type StudySpotBarProps = {
   activeModeObj: GtoGameMode
+  controlsReady: boolean
   depth: string
   openBoardPicker: (slotOverride?: number) => void
   boardCardsList: { rank: string; suit: 's' | 'h' | 'd' | 'c'; code: string; }[]
@@ -37,6 +38,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
   return () => {
     const {
       activeModeObj,
+      controlsReady,
       depth,
       openBoardPicker,
       boardCardsList,
@@ -68,6 +70,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
           <button
             type="button"
             data-tst="gmf_selector_opener"
+            disabled={!controlsReady}
             class="rw-surface-2 flex items-center gap-2 px-2.5 py-1 text-[12px] hover:border-primary-main/40"
             mix={on('click', onOpenGameModeDialog)}
           >
@@ -106,6 +109,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             type="button"
             data-tst="board_picker_opener"
             aria-label="选择公共牌"
+            disabled={!controlsReady}
             class="flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2 py-1 hover:border-primary-main/40"
             mix={on('click', () => openBoardPicker())}
           >
@@ -124,6 +128,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
 
           <button
             type="button"
+            disabled={!controlsReady}
             class="rw-btn rw-btn-sm rw-btn-outline"
             mix={on('click', onOpenSavedSpots)}
           >

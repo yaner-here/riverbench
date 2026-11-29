@@ -430,6 +430,8 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(html).toContain('data-tst="study-poker-table"')
     expect(html).toContain('data-tst="table-turn-beacon"')
     expect(html).toContain('data-tst="table-turn-rail"')
+    expect(html).toMatch(/<button[^>]*data-tst="gmf_selector_opener"[^>]*\bdisabled\b/)
+    expect(html).toMatch(/<button[^>]*data-tst="board_picker_opener"[^>]*\bdisabled\b/)
     for (const pos of ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB']) {
       expect(html).toContain(`data-tst="table-seat-${pos}"`)
     }

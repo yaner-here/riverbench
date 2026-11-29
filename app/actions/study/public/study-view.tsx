@@ -2434,6 +2434,7 @@ export const StudyPage = clientEntry(
               {/* Top Spot Header Bar */}
               <StudySpotBar
                 activeModeObj={activeModeObj}
+                controlsReady={initializedBrowser}
                 depth={depth}
                 openBoardPicker={openBoardPicker}
                 boardCardsList={boardCardsList}
