@@ -2,7 +2,7 @@ import { deck, handClass, parseRange } from '../../data/public/poker.js'
 import type { FullTreeAlgorithm, FullTreePlan } from '../../data/public/full-tree.ts'
 import { DEFAULT_NASH_CONV_TARGET_BB } from '../../data/public/wasm-solver.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
-import { derivePreflopRangeForSeat, estimateStudyPreflopRangeForSeat, parseBoardCards, RANKS_DESC, simulateHandProgression, SUITS } from '../../data/public/hand-progression.ts'
+import { estimateStudyPreflopRangeForSeat, parseBoardCards, RANKS_DESC, simulateHandProgression, SUITS } from '../../data/public/hand-progression.ts'
 import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec } from '../../data/gto/profile-specs.ts'
 
 const CHIPS_PER_BB = 100
@@ -41,7 +41,6 @@ function boundedHoldemHands(
   board: readonly string[],
 ) {
   const available = new Set(deck.filter((card) => !board.includes(card)))
-  const postflop = board.length > 0
   const heroClasses = new Map<string, Hand[]>()
   for (const hand of ranges[actor]!) {
     if (hand.cards.some((card) => !available.has(card))) continue
@@ -50,10 +49,9 @@ function boundedHoldemHands(
     if (group) group.push(hand)
     else heroClasses.set(label, [hand])
   }
-  let best: Hand[][] | undefined
   // Use disjoint candidate cards across seats so combinations between their
   // ranges stay legal. The solver then conditions on the actor's blockers.
-  for (let attempt = 0; attempt < RANGE_SAMPLE_ATTEMPTS + Number(postflop); attempt++) {
+  for (let attempt = 0; attempt <= RANGE_SAMPLE_ATTEMPTS; attempt++) {
     const free = new Set(available)
     const reserveHero = attempt === RANGE_SAMPLE_ATTEMPTS
     const variableOpponents = reserveHero ? 0 : MAX_VARIABLE_OPPONENTS
@@ -86,14 +84,11 @@ function boundedHoldemHands(
       const mass = legal.reduce((total, hand) => total + hand.weight, 0)
       hands[actor]!.push({ cards: representative.cards, weight: mass / deals })
     }
-    if (!best || hands[actor]!.length > best[actor]!.length) best = hands
-    if (hands[actor]!.length === heroClasses.size) break
+    if (heroClasses.size && hands[actor]!.length === heroClasses.size) {
+      return { hands, actorRangeClasses: heroClasses.size }
+    }
   }
-  if (postflop && best?.[actor]?.length !== heroClasses.size) {
-    throw new Error('无法为全部合法手牌类别构造兼容的翻后代表底牌。')
-  }
-  if (!best?.[actor]?.length) throw new Error('无法构造兼容的翻前手牌范围。')
-  return { hands: best, actorRangeClasses: heroClasses.size }
+  throw new Error('无法为全部合法手牌类别构造兼容的代表底牌。')
 }
 
 export function prepareFullTreePlan(
@@ -154,8 +149,7 @@ export function prepareFullTreePlan(
   const checkdownSamples = street <= 1 ? EARLY_STREET_RUNOUT_SAMPLES : holeCards === 2 ? allRunouts : 0
   if (holeCards === 2) {
     const candidates = profile.seats.map((pos) => {
-      const range = street > 0 ? estimateStudyPreflopRangeForSeat(position.preflop, pos)
-        : position.preflop.steps.some((step) => step.pos === pos) ? derivePreflopRangeForSeat(position.preflop, pos) : '*'
+      const range = estimateStudyPreflopRangeForSeat(position.preflop, pos)
       return parseRange(range).map(({ a, b, w }) => ({ cards: [deck[a]!, deck[b]!], weight: w }))
     })
     const activeOpponents = profile.seats.flatMap((pos, index) => index !== actor && survive.has(pos) ? [index] : [])

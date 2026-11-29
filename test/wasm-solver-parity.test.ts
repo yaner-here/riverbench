@@ -78,6 +78,28 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(Number.isFinite(result.nashConv)).toBe(true)
   }, 90_000)
 
+  for (const [preflopActions, actor] of [
+    ['F-C-R2.5-C-C-F', 'HJ'],
+    ['F-F-R2.5-R7.5-F-F', 'CO'],
+  ] as const) {
+    test(`full-tree WASM solves every legal preflop hand class for ${actor} after ${preflopActions}`, () => {
+      const plan = prepareFullTreePlan({
+        gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions, historySpot: 6,
+      }, 'dcfr', 4)
+      const legalClasses = new Set(parseRange('*').map(({ a, b }) => handClass(a, b)))
+      expect(plan.actorPos).toBe(actor)
+      expect(plan.actorRangeClasses).toBe(169)
+
+      const result = solveFullTree(plan, getGtoWasmSync())
+      const solvedClasses = new Set(result.rows.filter(({ reach }) => reach > 0).map(({ information_set }) => {
+        const [a, b] = information_set.split('|')[0]!.split(',').map((id) => nativeCardToJs(Number(id)))
+        return handClass(a!, b!)
+      }))
+      expect(result.algorithm).toBe('dcfr')
+      expect(solvedClasses).toEqual(legalClasses)
+    }, 30_000)
+  }
+
   for (const [board, expectedClasses, runouts, blockedHands] of [
     ['9c5dQd', 169, 32, []],
     ['AsAhAd', 168, 32, ['AA']],
