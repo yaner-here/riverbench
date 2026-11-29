@@ -1,4 +1,4 @@
-import type { GtoSpotQuery } from '../../../data/public/gto-library-types.ts'
+import type { GtoGameMode, GtoSpotQuery } from '../../../data/public/gto-library-types.ts'
 import { analyzePreflopActions, inferPlayersCountFromGametype, parseBoardCards, simulateHandProgression } from '../../../data/public/hand-progression.ts'
 import { routes } from '../../../routes.ts'
 
@@ -39,6 +39,56 @@ export function getDefaultPreflopLineForMode(gametype: string): string {
   if (gametype === 'HuSngGeneral_Hu20') return 'R2-C'
   if (gametype === 'CashHuGeneral_HuNL100R100') return 'R2.5-C'
   return 'F-F-F-R2.5-F-C'
+}
+
+type StudyGameModeLocation = Pick<StudyUrlParams, 'gametype' | 'depth' | 'variant' | 'board' |
+  'preflopActions' | 'flopActions' | 'turnActions' | 'riverActions' | 'historySpot'>
+
+export function getStudyGameModeDestination(current: StudyGameModeLocation, mode: GtoGameMode, resetHistory: boolean) {
+  const variant = mode.variant === 'plo4' || mode.variant === 'plo5' ? mode.variant : 'nlholdem'
+  const replayLocation: StudyGameModeLocation = { ...current, gametype: mode.id, depth: String(mode.stackBb), variant }
+  if (!resetHistory && variant === current.variant) {
+    const previous = simulateHandProgression(current)
+    const next = simulateHandProgression({ ...replayLocation, playersCount: mode.players })
+    const sameSeats = next.preflop.seats.join(',') === previous.preflop.seats.join(',')
+    const line = [current.preflopActions, current.flopActions, current.turnActions, current.riverActions]
+    const streets = ['preflop', 'flop', 'turn', 'river'] as const
+    const sameLine = streets.every((street, index) =>
+      next[street].normalized === line[index] &&
+      next[street].steps.every((step, i) => step.pos === previous[street].steps[i]?.pos))
+    // Replaying a numeric raise must place the named wager, even at a shallower stack.
+    const keepsRaiseSizes = next.preflop.steps.every((step) =>
+      step.kind !== 'raise' || step.committedAfter === Number(step.code.slice(1))) &&
+      (['flop', 'turn', 'river'] as const).every((street) => next[street].steps.every((step, i) =>
+        (step.kind !== 'raise' || step.committedAfterBb === Number(step.code.slice(1))) &&
+        (step.kind !== 'bet' || (step.stackAfterBb > 0) === ((previous[street].steps[i]?.stackAfterBb ?? 0) > 0))))
+    // The public replay permits calls from an arbitrary action line. Respect the
+    // alternate profiles whose betting trees restrict limps or cold calls.
+    const noLimp = /NoLimp/i.test(mode.id)
+    const permitsCalls = !(mode.treeStyle === 'Simple' || noLimp) || next.preflop.steps.every((step) => {
+      if (step.kind !== 'call') return true
+      const replay = analyzePreflopActions(step.prefix, mode.players, mode.stackBb, mode.id)
+      if (replay.activePositions.filter((seat) => replay.remainingBySeat[seat]! > 0).length === 1) return true
+      if (noLimp) return replay.raisesCount > 0
+      return replay.raisesCount === 0 || (replay.committed[step.pos] ?? 0) >= 1 ||
+        replay.steps.some((earlier) => earlier.pos === step.pos)
+    })
+    if (sameSeats && sameLine && keepsRaiseSizes && permitsCalls &&
+      next.street === previous.street && next.actorPos === previous.actorPos &&
+      next.preflop.closeReason === previous.preflop.closeReason && next[next.street].closed === previous[previous.street].closed) {
+      return { location: replayLocation, progression: next, history: 'retained' as const }
+    }
+  }
+  const location = {
+    ...replayLocation,
+    preflopActions: current.board ? getDefaultPreflopLineForMode(mode.id) : '',
+    flopActions: '', turnActions: '', riverActions: '', historySpot: 0,
+  }
+  return {
+    location,
+    progression: simulateHandProgression({ ...location, playersCount: mode.players }),
+    history: resetHistory ? 'reset' as const : 'incompatible' as const,
+  }
 }
 
 export function normalizeStudyCustomBoard(raw: string): string | undefined {

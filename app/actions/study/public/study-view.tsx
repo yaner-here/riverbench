@@ -65,6 +65,7 @@ import {
   buildPracticeTrainerHref,
   buildStudyQueryString,
   getDefaultPreflopLineForMode,
+  getStudyGameModeDestination,
   normalizeStudyCustomBoard,
   parseStudySearchParams,
   type GameVariant,
@@ -416,27 +417,22 @@ export const StudyPage = clientEntry(
       } catch {}
     }
 
-    const syncBrowserUrl = (tabToWrite: StudyTab, mode: 'push' | 'replace' = 'replace') => {
-      if (typeof window === 'undefined') return
-      if (tabToWrite === 'plo') return
+    const studyLocation = () => ({ variant, gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot })
+
+    const studyLocationHref = (tabToWrite: StudyTab, location = studyLocation()) => {
       const qs = buildStudyQueryString({
         tab: tabToWrite,
         customMatrixView,
         dataTab: activeDataTab,
-        gametype,
-        depth,
-        board,
-        preflopActions,
-        flopActions,
-        turnActions,
-        riverActions,
-        historySpot,
+        ...location,
       })
       const basePath = window.location.pathname.startsWith('/solutions') ? '/solutions' : '/study'
-      const nextUrl =
-        basePath === '/solutions'
-          ? `/solutions?${qs}`
-          : `${routeHref('study', tabToWrite)}?${qs}`
+      return basePath === '/solutions' ? `/solutions?${qs}` : `${routeHref('study', tabToWrite)}?${qs}`
+    }
+
+    const syncBrowserUrl = (tabToWrite: StudyTab, mode: 'push' | 'replace' = 'replace') => {
+      if (typeof window === 'undefined' || tabToWrite === 'plo') return
+      const nextUrl = studyLocationHref(tabToWrite)
       if (nextUrl !== window.location.pathname + window.location.search) {
         if (mode === 'push') window.history.pushState(null, '', nextUrl)
         else window.history.replaceState(null, '', nextUrl)
@@ -1234,20 +1230,17 @@ export const StudyPage = clientEntry(
       document.getElementById(`study-tab-${tab}`)?.focus()
     }
 
+    const previewGameMode = (mode: GtoGameMode) => getStudyGameModeDestination(studyLocation(), mode, gmfResetHistory)
+
     const selectGameMode = (mode: GtoGameMode) => {
-      gametype = mode.id
-      depth = String(mode.stackBb)
-      preflopActions = board ? getDefaultPreflopLineForMode(mode.id) : ''
-      flopActions = ''
-      turnActions = ''
-      riverActions = ''
-      historySpot = 0
-      customDraft = { ...customDraft, locks: [], stack: mode.stackBb }
-      if (mode.variant === 'plo4' || mode.variant === 'plo5') {
-        variant = mode.variant
-      } else {
-        variant = 'nlholdem'
+      const { location } = previewGameMode(mode)
+      if (gmfOpenWindow) {
+        window.open(studyLocationHref(activeTab, location), '_blank', 'noopener')
+        if (!gmfPinned) closeTopLayerDialog(gmfDialog)
+        return
       }
+      ;({ gametype, depth, variant, preflopActions, flopActions, turnActions, riverActions, historySpot } = location)
+      customDraft = { ...customDraft, locks: [], stack: mode.stackBb }
       if (!gmfPinned) closeTopLayerDialog(gmfDialog)
       syncBrowserUrl(activeTab, 'push')
       void loadSpotSolution()
@@ -2757,6 +2750,7 @@ export const StudyPage = clientEntry(
             gmfSearch={gmfSearch}
             gmfViewMode={gmfViewMode}
             gametype={gametype}
+            previewGameMode={previewGameMode}
             selectGameMode={selectGameMode}
             gmfSortBy={gmfSortBy}
             gmfSortDir={gmfSortDir}

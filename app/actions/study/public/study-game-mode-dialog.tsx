@@ -16,6 +16,8 @@ import {
 } from './study-gmf.ts'
 import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
 import type { GmfFilters } from './study-types.ts'
+import { STUDY_STREET_LABELS } from './study-solver-settings.ts'
+import type { getStudyGameModeDestination } from './study-url.ts'
 
 export type GameModeOption = 'historyReset' | 'preview' | 'newWindow' | 'pinned'
 
@@ -33,6 +35,7 @@ type StudyGameModeDialogProps = {
   gmfSearch: string
   gmfViewMode: 'grid' | 'table'
   gametype: string
+  previewGameMode: (mode: GtoGameMode) => ReturnType<typeof getStudyGameModeDestination>
   selectGameMode: (mode: GtoGameMode) => void
   gmfSortBy: 'name' | 'stackBb' | 'nodeCount'
   gmfSortDir: 'asc' | 'desc'
@@ -49,6 +52,14 @@ type StudyGameModeDialogProps = {
 }
 
 export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
+  let previewModeId: string | undefined
+
+  const showModePreview = (mode: GtoGameMode) => {
+    if (!handle.props.gmfShowPreview || previewModeId === mode.id) return
+    previewModeId = mode.id
+    void handle.update()
+  }
+
   return () => {
     const {
       onFiltersChange,
@@ -64,6 +75,7 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
       gmfSearch,
       gmfViewMode,
       gametype,
+      previewGameMode,
       selectGameMode,
       gmfSortBy,
       gmfSortDir,
@@ -78,6 +90,14 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
       onSortByStack,
       onToggleModeStar,
     } = handle.props
+    const previewMode = gmfShowPreview
+      ? matchingModes.find(({ id }) => id === previewModeId) ??
+        matchingModes.find(({ id }) => id === gametype) ?? matchingModes[0]
+      : undefined
+    const preview = previewMode ? previewGameMode(previewMode) : undefined
+    const previewActions = preview && [
+      preview.location.preflopActions, preview.location.flopActions, preview.location.turnActions, preview.location.riverActions,
+    ].filter(Boolean).join(' / ')
 
     return (
       <dialog
@@ -90,7 +110,10 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
           on('click', (e) => {
             if (!gmfPinned) handleDialogBackdropClick(e, () => closeTopLayerDialog(e.currentTarget))
           }),
-          on('close', onCloseGameModeDialog),
+          on('close', () => {
+            previewModeId = undefined
+            onCloseGameModeDialog()
+          }),
         ]}
       >
         {!initializedBrowser || gmfOpen ? (
@@ -370,15 +393,37 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
             </div>
           </details>
 
+              {previewMode && preview ? (
+                <div class="rw-surface-2 flex flex-col gap-1 p-3 text-[11px]" data-tst="gmf-mode-preview" aria-live="polite">
+                  <div class="flex flex-wrap gap-x-2">
+                    <strong class="text-text-primary">{previewMode.name}</strong>
+                    <span class="text-text-secondary">{preview.location.depth}bb · {STUDY_STREET_LABELS[preview.progression.street]}
+                      {preview.progression.actorPos ? ` · ${preview.progression.actorPos} 行动` : ''}
+                      {preview.location.board ? ` · ${preview.location.board}` : ''}
+                    </span>
+                  </div>
+                  <div class="break-all text-text-secondary">
+                    {preview.history === 'retained' ? '将保留当前行动记录' : preview.history === 'incompatible'
+                      ? '目标模式无法沿用当前行动记录，将重置' : '将重置行动记录'}
+                    {previewActions ? ` · ${previewActions}` : ''}
+                  </div>
+                </div>
+              ) : null}
+
               {gmfViewMode === 'grid' ? (
                 <div class="grid grid-cols-1 md:grid-cols-3 gap-2 max-h-[260px] overflow-y-auto">
                   {matchingModes.map((m) => (
                     <button
                       key={m.id}
                       type="button"
+                      data-mode-id={m.id}
                       class="rw-surface-2 p-3 text-left flex flex-col gap-1 hover:border-primary-main/50"
                       style={m.id === gametype ? 'border-color:var(--palette-primary-main)' : undefined}
-                      mix={on('click', () => selectGameMode(m))}
+                      mix={[
+                        on('pointerenter', () => showModePreview(m)),
+                        on('focus', () => showModePreview(m)),
+                        on('click', () => selectGameMode(m)),
+                      ]}
                     >
                       <div class="flex items-center justify-between text-[11px]">
                         <span class="rw-badge-new">{m.format}</span>
@@ -421,6 +466,7 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
                             key={m.id}
                             class="cursor-pointer"
                             style={m.id === gametype ? 'background:rgba(130,222,209,0.08)' : undefined}
+                            mix={on('pointerenter', () => showModePreview(m))}
                           >
                             <td>
                               <button
@@ -436,8 +482,12 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
                             <td>
                               <button
                                 type="button"
+                                data-mode-id={m.id}
                                 class="font-semibold text-text-primary hover:text-primary-main text-left"
-                                mix={on('click', () => selectGameMode(m))}
+                                mix={[
+                                  on('focus', () => showModePreview(m)),
+                                  on('click', () => selectGameMode(m)),
+                                ]}
                               >
                                 {m.name}
                               </button>
