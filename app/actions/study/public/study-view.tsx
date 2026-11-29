@@ -65,6 +65,7 @@ import {
   buildPracticeTrainerHref,
   buildStudyQueryString,
   getDefaultPreflopLineForMode,
+  normalizeStudyCustomBoard,
   parseStudySearchParams,
   type GameVariant,
   type StudyDataTab,
@@ -261,6 +262,7 @@ export const StudyPage = clientEntry(
     }
     let useCustomRanges = false
     let betSizesText = '33, 75, 125'
+    let rejectedCustomBoard: string | undefined
     let inlineLockDraft: { spot: SpotSolutionModel; hand: string; probs: Record<string, number> } | undefined
     let lockEditHand = 'AKs'
     let lockEditProbs: Record<string, number> = {}
@@ -2225,16 +2227,22 @@ export const StudyPage = clientEntry(
         useCustomRanges = !useCustomRanges
         void handle.update()
       }
-      const onSolve = () => {
+      const onSolve = async () => {
+        const nextBoard = normalizeStudyCustomBoard(customDraft.board)
+        if (!nextBoard) {
+          rejectedCustomBoard = customDraft.board
+          await handle.update()
+          return false
+        }
         const parsedSizes = betSizesText
           .split(/[,\s]+/)
           .map(Number)
           .filter((n) => Number.isFinite(n) && n > 0 && n <= 400)
         customDraft = {
           ...customDraft,
+          board: nextBoard,
           betSizes: parsedSizes.length ? parsedSizes : [33, 75, 125],
         }
-        const nextBoard = customDraft.board.replace(/\s+/g, '')
         const nextCards = parseBoardCards(nextBoard)
         board = nextBoard
         if (nextCards.length !== boardCardsList.length || nextBoard !== activeBoardStr) {
@@ -2271,6 +2279,7 @@ export const StudyPage = clientEntry(
         activeTab = 'custom'
         syncBrowserUrl(activeTab)
         void runCfrForSpot()
+        return true
       }
       const onReturnToStrategy = () => {
         activeTab = customMatrixView
@@ -2620,6 +2629,7 @@ export const StudyPage = clientEntry(
                       />
                       {!multiwayPreflop && !fullTreeSelected ? <StudyCustomSettings
                         customDraft={customDraft}
+                        boardError={rejectedCustomBoard === customDraft.board}
                         betSizesText={betSizesText}
                         unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}
                         useCustomRanges={useCustomRanges}
@@ -2628,6 +2638,7 @@ export const StudyPage = clientEntry(
                         solveProgress={solveProgress}
                         view={view}
                         onDraftChange={(patch) => {
+                          if (patch.board !== undefined) rejectedCustomBoard = undefined
                           customDraft = { ...customDraft, ...patch }
                           void handle.update()
                         }}

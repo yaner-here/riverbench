@@ -6,6 +6,7 @@ import { type StudyMatrixView } from './study-url.ts'
 type StudyCustomSettingsProps = {
   onDraftChange: (patch: Partial<CustomSolveDraft>) => void
   customDraft: CustomSolveDraft
+  boardError: boolean
   betSizesText: string
   unmodeledComboWeight: number
   useCustomRanges: boolean
@@ -15,16 +16,18 @@ type StudyCustomSettingsProps = {
   view: StudyMatrixView | 'custom'
   onBetSizesChange: (value: string) => void
   onUseCustomRangesClick: () => void
-  onSolve: () => void
+  onSolve: () => Promise<boolean>
   setSolveButtonLabelRef: (el: HTMLSpanElement) => void
   onReturnToStrategy: () => void
 }
 
 export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
+  let boardInput: HTMLInputElement | undefined
   return () => {
     const {
       onDraftChange,
       customDraft,
+      boardError,
       betSizesText,
       unmodeledComboWeight,
       useCustomRanges,
@@ -43,16 +46,26 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
       <div class="flex min-w-0 flex-col gap-2 text-[12px]" role="group" aria-label="自定义设置" data-tst="study-custom-settings">
         <span class="text-[13px] font-semibold text-text-primary">自定义设置</span>
         <div class="grid grid-cols-2 gap-2">
-          <label class="flex flex-col gap-1">
-            <span class="text-text-secondary">公共牌 (Board)</span>
-            <input
-              type="text"
-              data-tst="study-custom-board"
-              value={customDraft.board}
-              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-              mix={on('input', (e) => onDraftChange({ board: e.currentTarget.value }))}
-            />
-          </label>
+          <div class="flex min-w-0 flex-col gap-1">
+            <label class="flex flex-col gap-1">
+              <span class="text-text-secondary">公共牌 (Board)</span>
+              <input
+                type="text"
+                data-tst="study-custom-board"
+                value={customDraft.board}
+                aria-invalid={boardError}
+                aria-describedby={boardError ? 'study-custom-board-error' : undefined}
+                class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+                mix={[
+                  ref((el) => { boardInput = el }),
+                  on('input', (e) => onDraftChange({ board: e.currentTarget.value })),
+                ]}
+              />
+            </label>
+            {boardError ? (
+              <span id="study-custom-board-error" class="text-error-light">请输入 3–5 张不同的公共牌，例如 As Kd 7c。</span>
+            ) : null}
+          </div>
           <label class="flex flex-col gap-1">
             <span class="text-text-secondary">底池 (bb)</span>
             <input
@@ -170,7 +183,9 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
             type="button"
             data-tst="cfr_solve_btn"
             class="rw-btn rw-btn-sm rw-btn-primary"
-            mix={on('click', onSolve)}
+            mix={on('click', async () => {
+              if (!(await onSolve())) boardInput?.focus()
+            })}
           >
             <span
               mix={ref(setSolveButtonLabelRef)}

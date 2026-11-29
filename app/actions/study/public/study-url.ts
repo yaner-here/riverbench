@@ -41,6 +41,13 @@ export function getDefaultPreflopLineForMode(gametype: string): string {
   return 'F-F-F-R2.5-F-C'
 }
 
+export function normalizeStudyCustomBoard(raw: string): string | undefined {
+  const compact = raw.replace(/\s+/g, '')
+  const parsed = parseBoardCards(compact)
+  if (parsed.length < 3 || parsed.length * 2 !== compact.length) return
+  return parsed.map(({ code }) => code).join('')
+}
+
 function parseStudyTabs(q: URLSearchParams, subpage?: string): StudyTabs {
   const strategy_view = q.get('strategy_view')
   const openCreateDialog = q.get('dialogs')?.includes('create-custom-solution')
