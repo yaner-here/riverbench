@@ -6,7 +6,7 @@ import { solveCustomSpotAsync, solveCustomSpotInBrowser, type BrowserSolveReques
 import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec, nl25OpeningSizeOverrides } from '../app/data/gto/profile-specs.ts'
 import { solveFullTree } from '../app/data/public/full-tree.ts'
 import { NL25_RAKE, NL25_SB_COMPLETE_PROFILE } from '../app/data/public/nl25-game-modes.ts'
-import { cards, handClass, parseRange, score } from '../app/data/public/poker.js'
+import { cards, cardText, handClass, parseRange, score } from '../app/data/public/poker.js'
 import {
   Arena,
   COMPACT_FLAG_COMPRESS_RUNOUTS,
@@ -55,6 +55,32 @@ function expectRootParity(
 }
 
 describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
+  test('four-seat Study strategy is invariant under a global suit swap and reports the requested suits', () => {
+    const query = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0,
+      preflopActions: 'F-C-C-R2.5-C-F-C-C' }
+    const wasm = getGtoWasmSync()
+    const originalBoard = '5sKs6c'
+    const swappedBoard = '5hKh6c'
+    const solve = (board: string) => solveFullTree(prepareFullTreePlan({ ...query, board }, 'cfr_plus', 8), wasm)
+    const original = solve(originalBoard)
+    const swapped = solve(swappedBoard)
+    const policy = (result: ReturnType<typeof solve>, board: string, swap = false) => {
+      const boardCards = (cards(board) as number[]).map(jsCardToNative)
+      return Object.fromEntries(result.rows.map(({ information_set, ...row }) => {
+        const [hole, history] = information_set.split('|')
+        expect(history).toBe(`/${boardCards.join('/')}`)
+        const holeCards = hole!.split(',').filter(Boolean).map(Number)
+        expect(holeCards.some((id) => boardCards.includes(id))).toBe(false)
+        const key = holeCards.map((id) => cardText(nativeCardToJs(id)))
+          .map((card) => swap ? card.replace(/[sh]/, (suit: string) => suit === 's' ? 'h' : 's') : card)
+          .sort().join('')
+        return [key, row]
+      }))
+    }
+    expect(swapped.nashConv).toBe(original.nashConv)
+    expect(policy(swapped, swappedBoard, true)).toEqual(policy(original, originalBoard))
+  })
+
   test('full-tree WASM reports real sampling progress before training can start', () => {
     const plan = prepareFullTreePlan({
       gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'R2.5-C-C', historySpot: 3,

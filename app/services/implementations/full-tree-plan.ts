@@ -13,6 +13,7 @@ const RAISED_PREFLOP_RUNOUT_SAMPLES = 128
 const MAX_LIVE_SEATS_FOR_RAISED_PREFLOP_MODEL = 5
 const MAX_VARIABLE_OPPONENTS = 5
 const RANGE_SAMPLE_ATTEMPTS = 64
+const CANONICAL_BOARD_SUITS = ['s', 'c', 'h', 'd'] as const
 
 type Hand = { cards: string[]; weight: number }
 
@@ -105,9 +106,19 @@ export function prepareFullTreePlan(
   if (!profile.depthsBb.includes(depthBb)) throw new Error('该筹码深度不在当前牌桌的原生求解配置中。')
 
   const rawBoard = (query.board ?? '').replace(/\s+/g, '')
-  const board = parseBoardCards(rawBoard).map((card) => card.code)
-  if (![0, 3, 4, 5].includes(board.length) || rawBoard.length !== board.length * 2) {
+  const parsedBoard = parseBoardCards(rawBoard)
+  if (![0, 3, 4, 5].includes(parsedBoard.length) || rawBoard.length !== parsedBoard.length * 2) {
     throw new Error('公共牌无效。')
+  }
+  let board = parsedBoard.map((card) => card.code)
+  let canonicalSuitToOriginal: number[] | undefined
+  if (profile.variant === 'nlhe' && parsedBoard.length) {
+    // Normalize before sampling private hands and runouts so equivalent boards
+    // solve the same model. Keep the inverse mapping for the returned combos.
+    const suitsByAppearance = [...new Set([...parsedBoard.map(({ suit }) => suit), ...SUITS])]
+    board = parsedBoard.map(({ rank, suit }) => rank + CANONICAL_BOARD_SUITS[suitsByAppearance.indexOf(suit)]!)
+    const suitMap = SUITS.map((suit) => SUITS.indexOf(suitsByAppearance[CANONICAL_BOARD_SUITS.indexOf(suit)]!))
+    if (suitMap.some((suit, index) => suit !== index)) canonicalSuitToOriginal = suitMap
   }
   const position = simulateHandProgression({ ...query, depth: depthBb, board: board.join(''), playersCount: profile.seats.length })
   if (position.preflop.disallowedOpeningLimp) {
@@ -243,6 +254,6 @@ export function prepareFullTreePlan(
   return {
     algorithm, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
     potType: position.potType, combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [pos, seats[i]!.hands.length])),
-    model, trace, actorRangeClasses, nashConvTarget: target,
+    model, trace, actorRangeClasses, nashConvTarget: target, canonicalSuitToOriginal,
   }
 }
