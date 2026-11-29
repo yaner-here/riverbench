@@ -187,6 +187,40 @@
   overflow-y: hidden;
 }
 
+.rw-study-rail-progress {
+  appearance: none;
+  inline-size: 100%;
+  block-size: 4px;
+  flex: none;
+  border: 0;
+  border-radius: 0 0 9px 9px;
+  overflow: clip;
+  background: var(--palette-paper-elevation4);
+  filter: grayscale(1) brightness(0.55);
+}
+
+.rw-study-rail-progress[data-solving] {
+  filter: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .rw-study-rail-progress:not([data-solving]) {
+    transition: filter 450ms ease-out;
+  }
+}
+
+.rw-study-rail-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.rw-study-rail-progress::-webkit-progress-value {
+  background: var(--palette-primary-main);
+}
+
+.rw-study-rail-progress::-moz-progress-bar {
+  background: var(--palette-primary-main);
+}
+
 .rw-rail-street {
   display: flex;
   align-items: center;

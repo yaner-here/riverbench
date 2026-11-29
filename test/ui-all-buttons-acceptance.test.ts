@@ -1747,7 +1747,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.navigate(preflop)
       await browser.eval(`(() => {
         const values = window.fullTreeProgress = [];
+        window.railProgressMismatches = [];
         const header = document.querySelector('[data-tst="study-solve-header"]');
+        const railProgress = document.querySelector('[data-tst="study-rail-progress"]');
         const observer = new MutationObserver(() => {
           if (!(${status}).includes('正在实时求解 · 全树 Vanilla CFR')) {
             if (values.length) observer.disconnect();
@@ -1758,6 +1760,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           const percent = bar?.getAttribute('aria-valuenow');
           if (percent === null || percent === undefined || !${stop}
               || label?.textContent !== percent + '%' || bar.getBoundingClientRect().height <= 0) return;
+          if (railProgress.hidden || railProgress.value !== Number(percent)) {
+            window.railProgressMismatches.push([percent, railProgress.value]);
+          }
           if (values.at(-1) !== Number(percent)) values.push(Number(percent));
         });
         observer.observe(header, { subtree: true, childList: true, characterData: true, attributes: true,
@@ -1790,6 +1795,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(values.some((value) => value > 10 && value < 25)).toBe(true)
       expect(values.some((value) => value > 35 && value < 100)).toBe(true)
       expect(values).toEqual([...values].sort((a, b) => a - b))
+      expect(await browser.eval('window.railProgressMismatches')).toEqual([])
       await browser.navigate(`${postflop}&board=AsKd7c`)
       await assertAlgorithm('全树CFR+')
       const flopDetails = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
@@ -2133,18 +2139,29 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await checkCoverage(quadsBoard, 'BB')
   }, 95_000)
 
-  test('Study keeps solve progress beside range export and restores idle progress', async () => {
+  test('Study keeps solve progress beside range export and across the action rail', async () => {
     const browser = cdp
     if (!browser) {
       console.warn('No headless Chrome/Edge executable found. Skipping Study progress check.')
       return
     }
     await browser.setViewport(1440, 900)
-    await browser.navigate(`${ctx.baseUrl}/study/study`)
+    await browser.navigate(`${ctx.baseUrl}/study/study?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s`)
     const statusRow = `document.querySelector('[data-tst="study-solve-header"]')`
     const value = `Number(${statusRow}.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'))`
     const label = `${statusRow}.querySelector('[data-tst="study-solve-progress-value"]').textContent`
     const stop = `${statusRow}.querySelector('[data-tst="study-stop-solve"]')`
+    const railProgress = `document.querySelector('[data-tst="study-rail-progress"]')`
+    const railSpansWidth = `(() => {
+      const progress = ${railProgress}.getBoundingClientRect();
+      const rail = document.querySelector('.rw-action-rail').getBoundingClientRect();
+      return progress.top === rail.bottom && progress.left === rail.left
+        && progress.width === rail.width && progress.height > 0;
+    })()`
+    const exportReady = `Boolean(document.querySelector('[data-tst="study-export-range"]'))`
+    const lookupDeadline = Date.now() + 5_000
+    while (Date.now() < lookupDeadline && !await browser.eval(exportReady)) await sleep(40)
+    expect(await browser.eval(exportReady)).toBe(true)
     expect(await browser.eval(`(() => {
       const status = ${statusRow};
       const toolbar = status.closest('.rw-spot-bar');
@@ -2161,23 +2178,47 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(value)).toBe(100)
     expect(await browser.eval(label)).toBe('100%')
     expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
+    expect(await browser.eval(railSpansWidth)).toBe(true)
+    expect(await browser.eval(`${railProgress}.value`)).toBe(100)
+    const railFilter = `getComputedStyle(${railProgress}).filter`
+    const idleFilter = 'grayscale(1) brightness(0.55)'
+    expect(await browser.eval(railFilter)).toBe(idleFilter)
 
-    const starting = await browser.eval<number>(`(() => {
+    const [starting, railStarting] = await browser.eval<[number, number]>(`(() => {
+      window.studyRailFadeFinished = false;
+      ${railProgress}.addEventListener('transitionend', (event) => {
+        if (event.propertyName === 'filter' && ${railProgress}.value === 100) {
+          window.studyRailFadeFinished = true;
+        }
+      });
       document.querySelector('[data-tst="cfr_solve_btn"]').click();
-      return ${value};
+      return [${value}, ${railProgress}.value];
     })()`)
     expect(starting).toBeGreaterThanOrEqual(0)
     expect(starting).toBeLessThan(100)
+    expect(railStarting).toBe(starting)
     const deadline = Date.now() + 8_000
     while (Date.now() < deadline && !(await browser.eval(`${value} === 100 && !${stop}`))) await sleep(40)
     expect(await browser.eval(value)).toBe(100)
     expect(await browser.eval(label)).toBe('100%')
     expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
+    expect(await browser.eval(`${railProgress}.value`)).toBe(100)
+    if (await browser.eval(`matchMedia('(prefers-reduced-motion: no-preference)').matches`)) {
+      const fadeDeadline = Date.now() + 1_500
+      while (Date.now() < fadeDeadline && !await browser.eval('window.studyRailFadeFinished')) await sleep(40)
+      expect(await browser.eval('window.studyRailFadeFinished')).toBe(true)
+    }
+    expect(await browser.eval(railFilter)).toBe(idleFilter)
 
     await browser.setViewport(390, 844)
     await assertNoOverflow(browser, 'Study spot toolbar @390x844')
     expect(await browser.eval(label)).toBe('100%')
+    expect(await browser.eval(railSpansWidth)).toBe(true)
     await browser.setViewport(1440, 900)
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s&flop_actions=X-X`)
+    expect(await browser.eval(`Boolean(${statusRow}.querySelector('[role="progressbar"]'))`)).toBe(false)
+    expect(await browser.eval(railSpansWidth)).toBe(true)
+    expect(await browser.eval(railFilter)).toBe(idleFilter)
   }, 20_000)
 
   test('Study renders larger raises in a darker shade', async () => {

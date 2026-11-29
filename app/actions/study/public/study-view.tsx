@@ -7,7 +7,7 @@ import type { RailStep, RailStepOption } from './study-types.ts'
  * /solutions/aggregated-reports/, /solutions/saved-spots/
  * and client-side Web Worker CFR (`runBrowserCfrSolve`) for Custom AI, fallback spots, and Nodelocking.
  */
-import { clientEntry, on } from 'remix/component'
+import { clientEntry, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
 import { cards, cardText, grid, handClass, parseRange } from '../../../data/public/poker.js'
@@ -298,6 +298,7 @@ export const StudyPage = clientEntry(
     let nodelockOpen = false
     let cfrAbortController: AbortController | null = null
     let cfrProgressBarEl: HTMLElement | undefined
+    let cfrRailProgressEl: HTMLProgressElement | undefined
     let cfrProgressPctEl: HTMLElement | undefined
     let cfrSolveBtnLabelEl: HTMLElement | undefined
     let cfrProgressRaf = 0
@@ -331,6 +332,7 @@ export const StudyPage = clientEntry(
         cfrProgressBarEl.setAttribute('aria-valuenow', String(pct))
         cfrProgressBarEl.style.setProperty('--study-solve-progress', `${pct}%`)
       }
+      if (cfrRailProgressEl) cfrRailProgressEl.value = pct
       // Update the text nodes Remix owns instead of replacing them.
       if (cfrProgressPctEl?.firstChild) cfrProgressPctEl.firstChild.nodeValue = `${pct}%`
       if (cfrSolveBtnLabelEl?.firstChild) {
@@ -1959,6 +1961,7 @@ export const StudyPage = clientEntry(
         gametype,
       })
       const showDecisionDetails = showStrategyDetails && !currentStreetStatus.closed
+      const showSolveProgress = !livePreflopSampling && (solvingCfr || (showDecisionDetails && !multiwayPreflop))
       const showPostflopWorkspace = boardCardsList.length >= 3 && !currentStreetStatus.closed
       const previousStrategy = currentStreetStatus.needsNextStreetCard && waitingStrategy?.key === waitingNodeKey()
         ? waitingStrategy.spot
@@ -2410,6 +2413,7 @@ export const StudyPage = clientEntry(
                 onOpenSolverSettings={initializedBrowser ? openSolverSettings : undefined}
                 multiwayPreflop={multiwayPreflop}
                 displayedProgress={displayedProgress}
+                showSolveProgress={showSolveProgress}
                 solvingCfr={solvingCfr}
                 livePreflopSampling={livePreflopSampling}
                 fullTreeSolving={solvingCfr && fullTreeSelected}
@@ -2451,7 +2455,15 @@ export const StudyPage = clientEntry(
                 onSelectTurnAction={onSelectTurnAction}
                 onSelectRiverAction={onSelectRiverAction}
               />
-
+              <progress
+                class="rw-study-rail-progress"
+                data-tst="study-rail-progress"
+                data-solving={solvingCfr ? 'true' : undefined}
+                max={100}
+                value={displayedProgress}
+                aria-hidden="true"
+                mix={ref((el) => { cfrRailProgressEl = el })}
+              />
             </div>
 
             <div class="flex flex-col gap-2.5 min-w-0" data-tst="study-controls">

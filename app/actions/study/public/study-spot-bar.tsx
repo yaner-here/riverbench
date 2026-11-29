@@ -21,6 +21,7 @@ type StudySpotBarProps = {
   onOpenSolverSettings?: () => void
   multiwayPreflop: boolean
   displayedProgress: number
+  showSolveProgress: boolean
   solvingCfr: boolean
   livePreflopSampling: boolean
   fullTreeSolving: boolean
@@ -49,6 +50,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
       onOpenSolverSettings,
       multiwayPreflop,
       displayedProgress,
+      showSolveProgress,
       solvingCfr,
       livePreflopSampling,
       fullTreeSolving,
@@ -148,8 +150,8 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
               {statusMessage || formatStrategySource(spot)}
             </span>
           )}
-          {solvingCfr || (showDecisionDetails && !multiwayPreflop) ? <div class="flex shrink-0 items-center gap-2">
-            {!livePreflopSampling ? <>
+          {solvingCfr || showSolveProgress ? <div class="flex shrink-0 items-center gap-2">
+            {showSolveProgress ? <>
             <div
               role="progressbar"
               aria-label="浏览器求解进度"
