@@ -610,7 +610,11 @@ export const StudyPage = clientEntry(
           ? await projectStudyPostflopRanges(progression, prior,
             (prefix) => runBrowserCfrSolve(prefix, undefined, { signal }), signal)
           : undefined
-        const conditioned = projection ? { ...prior, ...projection.ranges } : prior
+        const conditioned = {
+          ...prior, ...projection?.ranges,
+          iterationBudget: rangeSettings.wasmBudget.iterations,
+          fastWorkMultiplier: rangeSettings.wasmBudget.fastWorkMultiplier,
+        }
         if (preflop && rangeSettings.algorithm === 'auto' && headsUp && !progression?.isMultiwayPreflop &&
           postflopRangesFitCompact(street, conditioned)) {
           Object.assign(conditioned, postflopBrowserMethod('auto', true))
@@ -675,8 +679,8 @@ export const StudyPage = clientEntry(
       const depthNum = Number(depth) || 100
       const boardCards = parseBoardCards(board)
       const street = boardStreet(boardCards.length)
-      const { cache: cachePolicy } = solverSettings[street]
-      const fullTree = fullTreeAlgorithm(solverSettings[street].algorithm)
+      const { cache: cachePolicy, algorithm, wasmBudget } = solverSettings[street]
+      const fullTree = fullTreeAlgorithm(algorithm)
       const handProg = simulateHandProgression({
         gametype,
         depth: depthNum,
@@ -777,7 +781,7 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const cacheKey = cachePolicy === 'prefer'
-        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${solverSettings[street].algorithm}|${fullTree ? solverSettings.fullTreeDeck : ''}`
+        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${fullTree ? solverSettings.fullTreeDeck : wasmBudget.fastWorkMultiplier}`
         : undefined
       const createCurrentNodePreview = () => createClosedSpotState(spot, {
         gametype, depth, board, street, preflopActions, flopActions, turnActions, riverActions, historySpot,
@@ -796,7 +800,8 @@ export const StudyPage = clientEntry(
         const preview = createCurrentNodePreview()
         spot = preview
         const deck = solverSettings.fullTreeDeck
-        return solveStudySpot((onProgress, signal) => solveStudyFullTree(preview, algorithm, deck, signal, onProgress),
+        return solveStudySpot((onProgress, signal) => solveStudyFullTree(preview, algorithm,
+          { deck, iterations: wasmBudget.iterations }, signal, onProgress),
           `正在实时求解 · ${FULL_TREE_LABELS[algorithm]}`, cacheKey,
           (error) => error instanceof Error ? error.message : String(error))
       }
@@ -1893,15 +1898,24 @@ export const StudyPage = clientEntry(
         setDialogRef={(dialog) => { solverSettingsDialog = dialog }}
         onApply={(settings: StudySolverSettings) => {
           const previous = solverSettings[street]
-          const deckChanged = settings.fullTreeDeck !== solverSettings.fullTreeDeck && Boolean(fullTreeAlgorithm(settings[street].algorithm))
+          const next = settings[street]
+          const fullTree = fullTreeAlgorithm(next.algorithm)
+          const deckChanged = settings.fullTreeDeck !== solverSettings.fullTreeDeck && Boolean(fullTree)
+          const budgetChanged = next.cache !== 'only' && (previous.wasmBudget.iterations !== next.wasmBudget.iterations ||
+            (!fullTree && !isPlo && previous.wasmBudget.fastWorkMultiplier !== next.wasmBudget.fastWorkMultiplier))
+          const methodChanged = deckChanged || previous.algorithm !== next.algorithm || previous.cache !== next.cache
           solverSettings = settings
           try {
             window.localStorage.setItem(STUDY_SOLVER_SETTINGS_KEY, JSON.stringify(settings))
           } catch {}
-          if (!deckChanged && previous.algorithm === settings[street].algorithm && previous.cache === settings[street].cache) {
+          if (!methodChanged && !budgetChanged) {
             void handle.update()
           } else if (isPlo) void loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId,
             ploLocks.length ? ploLocks : undefined)
+          else if (!methodChanged && !fullTree && !solvingCfr && spot.board === board && spot.browserSolveRequest &&
+            (activeTab === 'custom' || customDraft.locks.length > 0)) {
+            void runCfrForSpot(undefined, { potType: spot.potType }, spot.browserSolveRequest)
+          }
           else void loadSpotSolution()
         }} />
     }

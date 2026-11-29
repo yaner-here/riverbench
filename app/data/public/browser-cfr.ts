@@ -6,6 +6,8 @@ import {
   createCompactWasmSession,
   getGtoWasmSync,
   jsCardToNative,
+  parseFastWasmWorkMultiplier,
+  parseWasmIterationBudget,
   preloadGtoWasm,
   rankHandWasm,
   type CompactSolveOutput,
@@ -46,6 +48,8 @@ export interface BrowserSolveRequest {
   raiseSizes?: number[] // in % of pot or BB
   sizeUnit?: 'pot_pct' | 'bb'
   iterations?: number
+  iterationBudget?: number
+  fastWorkMultiplier?: number
   actor?: 'OOP' | 'IP'
   actorPos?: string
   villainPos?: string
@@ -696,17 +700,20 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   }
 
   const turnIterationLimit = Math.min(160, Math.max(40, Math.floor(12_000 / Math.max(1, M * openingSizes))))
-  let iterationLimit = street === 'preflop' ? 24 : street === 'flop' ? 16
+  const iterationBudget = parseWasmIterationBudget(req.iterationBudget)
+  const defaultIterationLimit = street === 'preflop' ? 24 : street === 'flop' ? 16
     : street === 'turn' ? (exactTurn ? turnIterationLimit : 60) : 1200
+  let iterationLimit = iterationBudget ?? defaultIterationLimit
   if (fastHoldemWithRunouts && !enumerateRunouts) {
     // Use the deal and betting menu to budget work without dropping hand classes.
     const deckSize = runoutDeck.length
     const runouts = street === 'flop' ? deckSize * (deckSize - 1) / 2 : deckSize
     const workPerIteration = M * runouts * Math.max(1, openingSizes)
-    const workBudget = street === 'flop' ? 250_000 : 1_100_000
+    const workBudget = (street === 'flop' ? 250_000 : 1_100_000) * parseFastWasmWorkMultiplier(req.fastWorkMultiplier)
     iterationLimit = Math.min(iterationLimit, Math.max(2, Math.floor(workBudget / workPerIteration)))
   }
-  const iterations = Math.min(iterationLimit, Math.max(1, Math.trunc(req.iterations ?? (street === 'river' ? 240 : iterationLimit))))
+  const requestedIterations = iterationBudget ?? req.iterations ?? (street === 'river' ? 240 : iterationLimit)
+  const iterations = Math.min(iterationLimit, Math.max(1, Math.trunc(requestedIterations)))
   const K = uniqueActions.length
   const lockedMask = new Uint8Array(H.length)
   const lockedProbsFlat = new Float64Array(H.length * K)

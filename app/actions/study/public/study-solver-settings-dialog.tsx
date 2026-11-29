@@ -1,6 +1,9 @@
 import { on, ref, type Handle } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import {
+  MAX_FAST_WASM_WORK_MULTIPLIER, MAX_WASM_SOLVE_ITERATIONS, MIN_FAST_WASM_WORK_MULTIPLIER,
+} from '../../../data/public/wasm-solver.ts'
+import {
   parseStudySolverSettings, STUDY_PREFLOP_ALGORITHM_LABELS, POSTFLOP_ALGORITHM_LABELS, STUDY_CACHE_LABELS, STUDY_STREET_LABELS, STUDY_STREETS,
   type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
@@ -68,12 +71,25 @@ export function StudySolverSettingsDialog(handle: Handle<{
           handleDialogBackdropClick(event, () => closeTopLayerDialog(event.currentTarget))
         })]}
       >
-        <form aria-labelledby="study-solver-settings-title" class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={on('submit', (event) => {
+        <form noValidate aria-labelledby="study-solver-settings-title" class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={on('submit', (event) => {
           event.preventDefault()
           const form = event.currentTarget
+          const invalid = form.querySelector<HTMLInputElement>('input:invalid')
+          if (invalid) {
+            const street = STUDY_STREETS.find((id) => invalid.closest(`#study-solver-panel-${id}`))
+            if (street !== undefined) {
+              handle.queueTask((signal) => { if (!signal.aborted) invalid.reportValidity() })
+              selectStreet(street)
+            } else invalid.reportValidity()
+            return
+          }
           const data = new FormData(form)
           const raw = Object.fromEntries(STUDY_STREETS.map((street) => [street, {
             algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
+            wasmBudget: {
+              iterations: data.get(`${street}-wasm-iterations`),
+              fastWorkMultiplier: data.get(`${street}-wasm-fast-work`),
+            },
           }]))
           closeTopLayerDialog(form.closest('dialog') ?? undefined)
           onApply(parseStudySolverSettings({ ...raw, fullTreeDeck: data.get('full-tree-deck') }))
@@ -105,6 +121,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
                 {solverAlgorithms(street, settings[street].algorithm)}
                 {solverOptionCards(`${street}-cache`, '缓存', STUDY_CACHE_LABELS, settings[street].cache)}
               </div>
+              {solverBudget(street, settings[street].wasmBudget)}
             </div>
           ))}
           <details class="text-[12px] text-text-secondary">
@@ -122,4 +139,31 @@ export function StudySolverSettingsDialog(handle: Handle<{
       </dialog>
     )
   }
+}
+
+function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStreet]['wasmBudget']) {
+  const prefix = `${street}-wasm`
+  return (
+    <fieldset class="mt-4 grid min-w-0 grid-cols-1 gap-3 border-0 p-0 text-[12px] sm:grid-cols-2">
+      <legend class="mb-1 font-semibold text-text-primary">WASM 求解预算</legend>
+      <div class="grid content-start gap-1">
+        <label for={`study-${prefix}-iterations`} class="text-text-secondary">迭代上限</label>
+        <input id={`study-${prefix}-iterations`} name={`${prefix}-iterations`} type="number" inputmode="numeric"
+          class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary"
+          min="1" max={MAX_WASM_SOLVE_ITERATIONS} step="1" defaultValue={budget.iterations ?? ''}
+          aria-describedby={`study-${prefix}-iterations-help`} />
+        <p id={`study-${prefix}-iterations-help`} class="text-text-secondary">留空使用默认预算。实际轮数也受模型工作量限制。</p>
+      </div>
+      {street === 'flop' || street === 'turn' ? (
+        <div class="grid content-start gap-1">
+          <label for={`study-${prefix}-fast-work`} class="text-text-secondary">快速单街工作量倍率</label>
+          <input id={`study-${prefix}-fast-work`} name={`${prefix}-fast-work`} type="number" inputmode="decimal"
+            class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary"
+            min={MIN_FAST_WASM_WORK_MULTIPLIER} max={MAX_FAST_WASM_WORK_MULTIPLIER} step="0.25"
+            defaultValue={budget.fastWorkMultiplier} aria-describedby={`study-${prefix}-fast-work-help`} />
+          <p id={`study-${prefix}-fast-work-help`} class="text-text-secondary">默认 1×，用于需要抽样发牌的 Hold’em 快速单街求解。</p>
+        </div>
+      ) : null}
+    </fieldset>
+  )
 }

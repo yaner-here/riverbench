@@ -76,7 +76,9 @@ function boundedPreflopHands(
   return { hands: best, actorRangeClasses: heroClasses.size }
 }
 
-export function prepareFullTreePlan(query: GtoSpotQuery, algorithm: FullTreeAlgorithm, deckMode: FullTreeDeck): FullTreePlan {
+export function prepareFullTreePlan(
+  query: GtoSpotQuery, algorithm: FullTreeAlgorithm, deckMode: FullTreeDeck, iterations?: number,
+): FullTreePlan {
   const profile = getProfileSpec(query.gametype)
   const depthBb = Number(query.depth)
   if (!profile.depthsBb.includes(depthBb)) throw new Error('该筹码深度不在当前牌桌的原生求解配置中。')
@@ -176,7 +178,7 @@ export function prepareFullTreePlan(query: GtoSpotQuery, algorithm: FullTreeAlgo
 
   const model = emitProfileGtoModel({
     profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, seats, algorithm, threads: 1,
-    iterations: widePreflop ? 64 : 120, maxNodes: 175_000, maxWork: 90_000_000, maxDepth: 128, maxJointHands: 25_000,
+    iterations: iterations ?? (widePreflop ? 64 : 120), maxNodes: 175_000, maxWork: 90_000_000, maxDepth: 128, maxJointHands: 25_000,
     // Study uses bounded sizing menus. All branches of these menus are enumerated.
     streetOverrides: {
       0: { maxRaises: position.preflop.raisesCount + 1, raises: [

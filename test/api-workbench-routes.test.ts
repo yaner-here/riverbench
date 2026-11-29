@@ -517,4 +517,12 @@ test('full-tree requests reject raw duplicate, invalid and excess cards', async 
   }
   query.set('board', 'as Kd 7c 4h 2s')
   expect((await request()).status).toBe(200)
+  for (const iterations of ['0', '1201', '1.5', 'abc']) {
+    query.set('full_tree_iterations', iterations)
+    expect((await request()).status).toBe(400)
+  }
+  query.set('full_tree_iterations', '11')
+  const response = await request()
+  expect(response.status).toBe(200)
+  expect((await response.json() as { plan: { model: string } }).plan.model).toContain('\nlimits 11 1 ')
 })

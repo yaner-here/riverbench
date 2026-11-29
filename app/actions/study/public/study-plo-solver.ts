@@ -44,8 +44,8 @@ export async function solveStudyPloSpot(
   const gametype = mode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
   const meta = { ...preset, gametype, depth: '100' }
   const settings = readSettings()
-  const { cache: cachePolicy } = settings[preset.street]
-  const fullTree = fullTreeAlgorithm(settings[preset.street].algorithm)
+  const { cache: cachePolicy, algorithm, wasmBudget } = settings[preset.street]
+  const fullTree = fullTreeAlgorithm(algorithm)
   if ((!isCustom || fullTree) && (locks === undefined || fullTree) &&
     cachePolicy !== 'bypass') {
     const q = spotSolutionSearchParams(meta)
@@ -62,7 +62,8 @@ export async function solveStudyPloSpot(
   if (fullTree && cachePolicy !== 'only') {
     onProgress(`正在实时求解 · ${FULL_TREE_LABELS[fullTree]}`, 'solving')
     const preview = createClosedSpotState(DEFAULT_SOLVED_NLH_SPOT, { ...meta, heroRangeCount: 0, villainRangeCount: 0 })
-    const result = await solveStudyFullTree(preview, fullTree, readSettings().fullTreeDeck, signal)
+    const result = await solveStudyFullTree(preview, fullTree,
+      { deck: settings.fullTreeDeck, iterations: wasmBudget.iterations }, signal)
     if (signal.aborted) return
     return { spot: result, status: '' }
   }
@@ -76,7 +77,7 @@ export async function solveStudyPloSpot(
 
   const progression = simulateHandProgression(meta)
   const positions = progression.currentActivePositions
-  const method = postflopBrowserMethod(readSettings()[preset.street].algorithm, preset.street === 'river')
+  const method = postflopBrowserMethod(algorithm, preset.street === 'river')
   const numOpponents = Math.max(1, positions.length - 1)
   if (method.precisionMode === 'exact' && numOpponents !== 1) {
     return { status: '所选 Compact 算法适用于双人底池 · 可在求解设置中改用单街 CFR+' }
@@ -86,6 +87,7 @@ export async function solveStudyPloSpot(
   const request: BrowserSolveRequest = {
     variant: mode,
     ...method,
+    iterationBudget: wasmBudget.iterations,
     numOpponents,
     board: preset.board,
     pot: Math.max(1, progression.currentPotBb - facingBetBb),

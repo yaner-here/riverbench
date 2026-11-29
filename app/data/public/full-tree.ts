@@ -8,6 +8,7 @@ export const FULL_TREE_LABELS = {
 
 export interface FullTreeEvidence {
   algorithm: FullTreeAlgorithm
+  iterationBudget?: number
   nodes: number
   nashConv: number
   evUnit: 'BB' | '奖金池百分点'

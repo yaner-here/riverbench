@@ -9,13 +9,14 @@ import type { ComboItem, MatrixCell, SpotAction } from '../../../data/public/gto
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 export async function solveStudyFullTree(
-  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, deck: FullTreeDeck, signal: AbortSignal,
+  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, options: { deck: FullTreeDeck; iterations?: number }, signal: AbortSignal,
   onProgress?: (percent: number) => void,
 ): Promise<SpotSolutionModel> {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
-  params.set('full_tree_deck', deck)
+  params.set('full_tree_deck', options.deck)
+  if (options.iterations !== undefined) params.set('full_tree_iterations', String(options.iterations))
   const response = await fetch(`${routes.workbenchApi.spotSolution.href()}?${params}`, { signal })
   const payload = await response.json() as { plan?: FullTreePlan; error?: string }
   if (!response.ok || !payload.plan) throw new Error(payload.error ?? `无法准备全树模型（HTTP ${response.status}）`)
@@ -94,6 +95,7 @@ export async function solveStudyFullTree(
     heroRangeCount: combos.length, villainRangeCount: plan.combinationsBySeat[plan.villainPos] ?? 0,
     matrix: plo ? preview.matrix : { ...preview.matrix, ...hands }, ploBuckets: plo ? hands : undefined,
     fullTreeEvidence: {
+      iterationBudget: options.iterations,
       algorithm: result.algorithm, nodes: result.nodes, nashConv: result.nashConv * evScale,
       evUnit: result.prizePool > 0 ? '奖金池百分点' : 'BB', deck: plan.deck, combinationsBySeat: plan.combinationsBySeat,
       actorClassCoverage: plan.actorRangeClasses === undefined ? undefined : { solved: groups.size, input: plan.actorRangeClasses },

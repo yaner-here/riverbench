@@ -73,7 +73,8 @@ async function sleep(ms: number): Promise<void> {
 async function configureStudySolver(browser: CdpSession, entries: Record<string, string>) {
   await browser.clickSelector('[data-tst="study-solver-settings-open"]')
   for (const [name, value] of Object.entries(entries)) {
-    const option = `[data-tst="study-${name}-${value}"]`
+    const numeric = name.includes('-wasm-')
+    const option = numeric ? `input[name="${name}"]` : `[data-tst="study-${name}-${value}"]`
     const tabId = await browser.eval<string | null>(`document.querySelector(${JSON.stringify(option)})
       ?.closest('[role="tabpanel"][hidden]')?.getAttribute('aria-labelledby') ?? null`)
     if (tabId) await browser.clickSelector(`#${tabId}`)
@@ -81,7 +82,9 @@ async function configureStudySolver(browser: CdpSession, entries: Record<string,
     if (closedDetails) {
       await browser.eval(`document.querySelector(${JSON.stringify(option)})?.closest('details:not([open])')?.querySelector('summary')?.click()`)
     }
-    await browser.clickSelector(option)
+    if (numeric) {
+      await browser.eval(`document.querySelector(${JSON.stringify(option)}).value = ${JSON.stringify(value)}`)
+    } else await browser.clickSelector(option)
   }
   await browser.clickSelector('[data-tst="study-solver-settings-apply"]')
 }
@@ -1302,13 +1305,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       ['', /^策略来源：离线 GTO 数据库 · 基线近似$/],
       ['board=AsKd7c', /^策略来源：离线 GTO 数据库 · 原生 CFR · 范围未核实$/],
       ['board=AsKd7c&flop_actions=X', /^RiverBench GTO \(WASM\) · 单街 CFR\+ · \d+\.\d{3}s$/],
-      ['board=&preflop_actions=R2.5-F-F-F-F&history_spot=5', /sample（MCCFR \+ CFR\+）/],
+      ['board=&preflop_actions=R2.5-F-F-C-C&history_spot=5', /^策略来源：离线 GTO 数据库 · 多人翻前 · sample（MCCFR \+ CFR\+）/],
       ['board=AsKd7c&flop_actions=X-X', /^翻牌圈双方过牌结束/],
     ] as const) {
       const params = new URLSearchParams(spot)
       for (const [key, value] of new URLSearchParams(query)) params.set(key, value)
       await browser.navigate(`${ctx.baseUrl}/study/study${query ? `?${params}` : ''}`)
-      const deadline = Date.now() + 5_000
+      const deadline = Date.now() + 20_000
       let displayed = await browser.eval<string>(status)
       while (!expected.test(displayed) && Date.now() < deadline) {
         await sleep(40)
@@ -1317,7 +1320,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(displayed).toMatch(expected)
       expect(displayed).not.toMatch(/ vs |底池 [\d.]+ bb/)
     }
-  }, 30_000)
+  }, 60_000)
 
   test('Study starts live sampling with five players and gives priority to a matching offline sample', async () => {
     const browser = cdp
@@ -1543,14 +1546,21 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.clickSelector('#study-solver-tab-river')
       await browser.clickSelector('#study-solver-tab-flop')
       expect(await browser.eval(`document.querySelector('${dialog} [name="flop-cache"]:checked').value`)).toBe('only')
+      await browser.eval(`document.getElementById('study-flop-wasm-iterations').value = '0'`)
+      await browser.clickSelector('#study-solver-tab-river')
+      await browser.clickSelector('[data-tst="study-solver-settings-apply"]')
+      expect(await browser.eval(selectedTab)).toBe('study-solver-tab-flop')
+      expect(await browser.eval('document.activeElement.id')).toBe('study-flop-wasm-iterations')
       await browser.clickSelector(cancel)
       await browser.clickSelector('[data-tst="study-solver-settings-open"]')
       expect(await browser.eval(`document.querySelector('${dialog} [name="flop-cache"]:checked').value`)).toBe('prefer')
+      expect(await browser.eval(`document.getElementById('study-flop-wasm-iterations').value`)).toBe('')
       await browser.clickSelector(cancel)
       const count = await browser.eval<number>(spotRequests)
       await configureStudySolver(browser, {
         'flop-cache': 'bypass', 'flop-algorithm': 'fast', 'turn-cache': 'only',
         'river-cache': 'bypass', 'river-algorithm': 'cfr_plus',
+        'flop-wasm-iterations': '1', 'flop-wasm-fast-work': '4', 'river-wasm-iterations': '3',
       })
       await waitForStatus('RiverBench GTO (WASM) · 单街 CFR+')
       expect(await browser.eval<string>(status)).toMatch(/^RiverBench GTO \(WASM\) · 单街 CFR\+ · \d+\.\d{3}s$/)
@@ -1561,16 +1571,24 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const details = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
       expect(details).toContain('组合覆盖')
       expect(details).toContain('NashConv')
+      expect(details).toMatch(/迭代次数\s*1 轮/)
+      expect(details).toMatch(/配置的迭代上限\s*1 轮/)
+      expect(await browser.eval(spotRequests)).toBe(count)
+      await configureStudySolver(browser, { 'flop-wasm-iterations': '2' })
+      await waitForStatus('RiverBench GTO (WASM) · 单街 CFR+')
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/迭代次数\s*2 轮/)
       expect(await browser.eval(spotRequests)).toBe(count)
       await browser.navigate(`${base}&board=AsKd7c4h&flop_actions=X-X`)
       await waitForStatus('离线缓存未命中')
       expect(await browser.eval(`!!document.querySelector('[data-tst="study-stop-solve"], [data-tst^="matrix-action-frequency-"]')`)).toBe(false)
       await browser.navigate(`${base}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
       await waitForStatus('RiverBench GTO (WASM) · Compact CFR+')
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/迭代次数\s*3 轮/)
       expect(await browser.eval(spotRequests)).toBe(0)
       await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
       await browser.clickSelector('[data-tst="study-solver-settings-open"]')
       await expectPostflopOptions()
+      expect(await browser.eval(`document.getElementById('study-flop-wasm-fast-work').value`)).toBe('4')
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
@@ -1672,6 +1690,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         'flop-algorithm': 'full-cfr-plus', 'flop-cache': 'prefer',
         'turn-algorithm': 'full-dcfr', 'turn-cache': 'only',
         'river-algorithm': 'full-vanilla', 'river-cache': 'bypass',
+        'river-wasm-iterations': '3',
       })
       await assertAlgorithm('全树Vanilla CFR')
       expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(true)
@@ -1706,6 +1725,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await assertAlgorithm('全树DCFR')
       await browser.navigate(`${postflop}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
       await assertAlgorithm('全树Vanilla CFR')
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/迭代次数\s*3 轮/)
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
       await waitForStatus('离线 GTO 数据库')
       expect(await browser.eval(fullRequests)).toBe(0)

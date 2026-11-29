@@ -2,6 +2,7 @@ import { requireActorUser } from '../../middleware/auth.ts'
 import type { AppContext } from '../../router.ts'
 import type { SolutionsService } from '../../services/solutions.ts'
 import { json, readJsonBody, parseClampedInt } from '../http.ts'
+import { MAX_WASM_SOLVE_ITERATIONS, parseWasmIterationBudget } from '../../data/public/wasm-solver.ts'
 
 export function createSolutionActions(service: SolutionsService) {
   return {
@@ -39,9 +40,14 @@ export function createSolutionActions(service: SolutionsService) {
         if (fullTreeAlgorithm !== 'vanilla' && fullTreeAlgorithm !== 'cfr_plus' && fullTreeAlgorithm !== 'dcfr') {
           return json({ error: '无效的全树算法。' }, 400)
         }
+        const rawIterations = q.get('full_tree_iterations')
+        const iterations = parseWasmIterationBudget(rawIterations)
+        if (rawIterations !== null && iterations === undefined) {
+          return json({ error: `全树迭代上限须为 1–${MAX_WASM_SOLVE_ITERATIONS} 的整数。` }, 400)
+        }
         try {
           const deckMode = q.get('full_tree_deck') === 'complete' ? 'complete' : 'bounded'
-          return json({ plan: service.planFullTree(query, fullTreeAlgorithm, deckMode) })
+          return json({ plan: service.planFullTree(query, fullTreeAlgorithm, deckMode, iterations) })
         } catch (error) {
           return json({ error: error instanceof Error ? error.message : '无法构造全树模型。' }, 422)
         }

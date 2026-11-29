@@ -204,11 +204,32 @@ test('saved Compact Vanilla selections use DCFR and keep their per-street cache 
     river: { algorithm: 'full-vanilla' },
   })
   expect(settings.preflop.algorithm).toBe('full-cfr-plus')
-  expect(settings.flop).toEqual({ algorithm: 'dcfr', cache: 'only' })
-  expect(settings.turn).toEqual({ algorithm: 'dcfr', cache: 'bypass' })
+  expect(settings.flop).toMatchObject({ algorithm: 'dcfr', cache: 'only', wasmBudget: { fastWorkMultiplier: 1 } })
+  expect(settings.turn).toMatchObject({ algorithm: 'dcfr', cache: 'bypass', wasmBudget: { fastWorkMultiplier: 1 } })
   expect(postflopBrowserMethod(settings.turn.algorithm)).toEqual({ precisionMode: 'exact', compactAlgorithm: 'dcfr' })
   expect(settings.river.algorithm).toBe('full-vanilla')
 })
+
+test('WASM budgets are validated per street and reach the fast solve iteration planner', () => {
+  const settings = parseStudySolverSettings({
+    preflop: { wasmBudget: { iterations: 0, fastWorkMultiplier: 4 } },
+    flop: { wasmBudget: { iterations: '5', fastWorkMultiplier: '4' } },
+    turn: { wasmBudget: { iterations: 1.5, fastWorkMultiplier: 9 } },
+    river: { wasmBudget: { iterations: 1200 } },
+  })
+  expect(settings.preflop.wasmBudget).toEqual({ iterations: undefined, fastWorkMultiplier: 1 })
+  expect(settings.flop.wasmBudget).toEqual({ iterations: 5, fastWorkMultiplier: 4 })
+  expect(settings.turn.wasmBudget).toEqual({ iterations: undefined, fastWorkMultiplier: 1 })
+  expect(settings.river.wasmBudget.iterations).toBe(1200)
+  const { iterations: iterationBudget, fastWorkMultiplier } = settings.flop.wasmBudget
+  const input: BrowserSolveRequest = {
+    board: 'Jc5d4d', pot: 5.5, stack: 27.5, actor: 'IP', betSizes: [33, 75, 125],
+    oopRange: '*:0.001,99', ipRange: '*:0.001,QQ', preserveHeroClasses: true,
+    iterations: 240, iterationBudget,
+  }
+  expect(solveCustomSpotInBrowser(input).iterations).toBe(2)
+  expect(solveCustomSpotInBrowser({ ...input, fastWorkMultiplier }).iterations).toBe(5)
+}, 30_000)
 
 test('river all-ins only allow a raise when the actor and another live player can add chips beyond the call', () => {
   for (const { actions, stacks, actorPos, canRaise } of [

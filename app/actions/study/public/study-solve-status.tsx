@@ -39,6 +39,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const elapsedMs = spot.elapsedMs ?? 0
     const algorithm = evidence ? FULL_TREE_LABELS[evidence.algorithm].replace('全树 ', '全树')
       : compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' ? PREFLOP_ALGORITHM_LABELS.fast : '单街 CFR+')
+    const iterationBudget = evidence?.iterationBudget ?? spot.browserSolveRequest?.iterationBudget
     const coverage = evidence?.actorClassCoverage
 
     return (
@@ -80,6 +81,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
           <dl>
             <dt>求解引擎</dt><dd>C++17 WASM</dd>
             {spot.iterations !== undefined ? <><dt>迭代次数</dt><dd>{spot.iterations.toLocaleString('zh-CN')} 轮</dd></> : null}
+            {iterationBudget !== undefined ? <><dt>配置的迭代上限</dt><dd>{iterationBudget.toLocaleString('zh-CN')} 轮</dd></> : null}
             <dt>求解耗时</dt><dd>{elapsedMs.toLocaleString('zh-CN')} ms</dd>
             {evidence ? <>
               <dt>模型节点</dt><dd>{evidence.nodes.toLocaleString('zh-CN')}</dd>
