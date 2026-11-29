@@ -1,3 +1,5 @@
+import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
+
 type ComboWeight = { combo: string; weight: number };
 type Poker = { cards: (text: string) => number[]; cardText: (card: number) => string };
 
@@ -21,6 +23,25 @@ export function classicRangeExport(
     rows.set(key,`${cardText(a)}${cardText(b)}:${Number(reach.toPrecision(12))}`);
   }
   return {text:[...rows.keys()].sort((a,b)=>a-b).map(key=>rows.get(key)).join(', '),count:rows.size};
+}
+
+export function studyRangeExport(
+  spot: Pick<SpotSolutionModel, 'combos' | 'matrix'>, board: string, poker: Poker, actionCode?: string,
+): { text: string; count: number; source: 'combos' | 'classes' } {
+  const weights = actionCode === undefined ? spot.combos : spot.combos.map(({ combo, weight, probs }) => ({
+    combo,
+    weight: weight * (probs[actionCode] ?? 0),
+  }))
+  const out = classicRangeExport(weights, board, poker)
+  if (out.count > 0 || (actionCode !== undefined && spot.combos.length > 0)) {
+    return { ...out, source: 'combos' }
+  }
+
+  const classes = Object.values(spot.matrix).flatMap((cell) => {
+    const weight = cell.reach * (actionCode === undefined ? 1 : cell.probs[actionCode] ?? 0)
+    return weight > 0 ? [`${cell.hand}:${Number(weight.toPrecision(12))}`] : []
+  })
+  return { text: classes.join(', '), count: classes.length, source: 'classes' }
 }
 
 /** No clipboard fallback API is assumed. The caller can select the text for manual copy. */

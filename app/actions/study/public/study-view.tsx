@@ -20,7 +20,7 @@ import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
 
 import { routeHref } from '../../../ui/public/navigation.tsx'
 import { appearanceKey, parseAppearance } from '../../../ui/public/settings-model.ts'
-import { classicRangeExport, copyClassicRange } from './range-export.ts'
+import { copyClassicRange, studyRangeExport } from './range-export.ts'
 import {
   DEFAULT_GAME_MODES,
   PLO_SOLVED_SPOT_PRESETS,
@@ -269,6 +269,7 @@ export const StudyPage = clientEntry(
     let savedSpots: SavedSpotItem[] = []
     let saveSpotName = ''
     let saveSpotStatus = ''
+    let exportTitle = ''
     let exportText = ''
 
     // PLO solved spot state
@@ -281,7 +282,6 @@ export const StudyPage = clientEntry(
     let ploPreflopSampling = false
     let ploSolving = false
     let ploAbortController: AbortController | undefined
-    let exportCount = 0
     let copyToast = ''
 
     // Dynamic appearance colors
@@ -1702,13 +1702,15 @@ export const StudyPage = clientEntry(
       const spacedBoard = parseBoardCards(spot.board)
         .map((c) => c.code)
         .join(' ')
-      const out = classicRangeExport(spot.combos, spacedBoard, {
+      const rangeView = activeTab === 'ranges' || (activeTab === 'custom' && customMatrixView === 'ranges')
+      const action = rangeView ? spot.actions.find(({ code }) => code === highlightActionCode) : undefined
+      const out = studyRangeExport(spot, spacedBoard, {
         cards: (t: string) => cards(t).filter((x): x is number => typeof x === 'number'),
         cardText: (c: number) => String(cardText(c) ?? ''),
-      })
-      const classWeights = Object.values(spot.matrix).filter((cell) => cell.reach > 0)
-      exportText = out.text || classWeights.map((cell) => `${cell.hand}:${Number(cell.reach.toPrecision(12))}`).join(', ')
-      exportCount = out.count || classWeights.length
+      }, action?.code)
+      const list = out.source === 'combos' ? `已列出的组合 (${out.count} Combos)` : `手牌范围 (${out.count} 类)`
+      exportTitle = action ? `导出 ${action.label} 加权范围 · ${list}` : `导出${list}`
+      exportText = out.text
       copyToast = ''
       exportOpen = true
       exportDialog?.showModal()
@@ -2790,8 +2792,7 @@ export const StudyPage = clientEntry(
           {/* ==================== RANGE COPY / EXPORT MODAL ==================== */}
           <StudyRangeExportDialog
             exportOpen={exportOpen}
-            spot={spot}
-            exportCount={exportCount}
+            exportTitle={exportTitle}
             exportText={exportText}
             copyToast={copyToast}
             setExportDialogRef={(el) => {

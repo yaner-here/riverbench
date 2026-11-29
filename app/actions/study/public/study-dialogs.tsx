@@ -5,7 +5,6 @@ import { BoardCardPicker } from '../../../ui/public/board-card-picker.tsx'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import type { SavedSpotItem } from './study-types.ts'
 import type { SpotAction } from '../../../data/public/gto-library-types.ts'
-import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { StudyLockSliders } from './study-strategy-matrix.tsx'
 
 type StudyBoardPickerProps = {
@@ -271,8 +270,7 @@ export function StudySavedSpotsDialog(handle: Handle<StudySavedSpotsDialogProps>
 
 type StudyRangeExportDialogProps = {
   exportOpen: boolean
-  spot: SpotSolutionModel
-  exportCount: number
+  exportTitle: string
   exportText: string
   copyToast: string
   setExportDialogRef: (el: HTMLDialogElement) => void
@@ -284,8 +282,7 @@ export function StudyRangeExportDialog(handle: Handle<StudyRangeExportDialogProp
   return () => {
     const {
       exportOpen,
-      spot,
-      exportCount,
+      exportTitle,
       exportText,
       copyToast,
       setExportDialogRef,
@@ -310,7 +307,7 @@ export function StudyRangeExportDialog(handle: Handle<StudyRangeExportDialogProp
         <div class="w-[min(520px,94vw)] p-5 flex flex-col gap-3">
           <div class="flex items-center justify-between">
             <h2 class="font-heading text-[17px] font-bold text-text-primary">
-              {spot.combos.length ? `导出已列出的组合 (${exportCount} Combos)` : `导出起手牌范围 (${exportCount} 类)`}
+              {exportTitle}
             </h2>
             <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
               <WorkbenchIcon name="close" />
@@ -324,10 +321,11 @@ export function StudyRangeExportDialog(handle: Handle<StudyRangeExportDialogProp
             class="w-full rounded-sm border border-white/10 bg-paper-elevation4 p-2.5 text-[11px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
           />
           <div class="flex items-center justify-between">
-            <span class="text-[12px] text-primary-main">{copyToast}</span>
+            <span class="text-[12px] text-primary-main">{exportText ? copyToast : '当前范围没有可导出的条目。'}</span>
             <button
               type="button"
               class="rw-btn rw-btn-md rw-btn-primary"
+              disabled={!exportText}
               mix={on('click', onCopyRange)}
             >
               复制到剪贴板
