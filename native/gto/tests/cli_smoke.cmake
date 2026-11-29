@@ -30,14 +30,28 @@ if(NOT result MATCHES "\"profile\":\"CashHuGeneral_HuNL100R100\"" OR
   message(FATAL_ERROR "The example does not include the expected result fields: ${result}")
 endif()
 
-execute_process(COMMAND "${RIVER_GTO}" compact "${EXAMPLE}" --dcfr --float
+execute_process(COMMAND "${RIVER_GTO}" compact "${EXAMPLE}" --float
   RESULT_VARIABLE status OUTPUT_VARIABLE compact_result ERROR_VARIABLE diagnostic)
 if(NOT status STREQUAL "0")
   message(FATAL_ERROR "Compact example solve failed (${status}): ${diagnostic}")
 endif()
 if(NOT compact_result MATCHES "\"schema\":\"river-gto-compact-river/v1\"" OR
+   NOT compact_result MATCHES "\"algorithm\":\"dcfr\"" OR
    NOT compact_result MATCHES "\"equity\":[0-9]")
   message(FATAL_ERROR "Compact example output missing schema or equity: ${compact_result}")
+endif()
+
+execute_process(COMMAND "${RIVER_GTO}" compact "${EXAMPLE}" --cfr+
+  RESULT_VARIABLE status OUTPUT_VARIABLE result ERROR_VARIABLE diagnostic)
+if(NOT status STREQUAL "0" OR NOT result MATCHES "\"algorithm\":\"cfr_plus\"")
+  message(FATAL_ERROR "Compact CFR+ must be selectable (${status}): ${diagnostic}")
+endif()
+
+execute_process(COMMAND "${RIVER_GTO}" compact "${EXAMPLE}" --vanilla
+  RESULT_VARIABLE status OUTPUT_VARIABLE result ERROR_VARIABLE diagnostic)
+if(NOT status STREQUAL "2" OR NOT result STREQUAL "" OR
+   NOT diagnostic MATCHES "compact solver supports only CFR\\+ and DCFR")
+  message(FATAL_ERROR "Compact Vanilla must be rejected (${status}): ${diagnostic}")
 endif()
 
 execute_process(COMMAND "${RIVER_GTO}" sample "${EXAMPLE}" 42 --cfr+ --eval 64

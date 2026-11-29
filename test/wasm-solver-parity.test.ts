@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test'
+import { readFileSync } from 'node:fs'
 
 import { scoreOmahaRiver } from './fixtures/score-omaha.js'
 import { cards, score } from '../app/data/public/poker.js'
@@ -48,6 +49,17 @@ function expectRootParity(
 }
 
 describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
+  test('Compact WASM defaults v1 models to DCFR', () => {
+    const legacyModel = readFileSync(new URL('../native/gto/examples/heads-up-river.gto', import.meta.url), 'utf8')
+    const session = createCompactWasmSession(legacyModel, 0)
+    try {
+      expect(session.step(1000)).toBe(1000)
+      expect(session.finalize().algorithm).toBe('dcfr')
+    } finally {
+      session.destroy()
+    }
+  })
+
   test('rankHandWasm matches NLHE, PLO4, and PLO5 exact hand evaluation ordering', () => {
     const c = (s: string) => cards(s) as number[]
     const board = c('As Ks Qs Js Ts')
@@ -112,6 +124,8 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
       'locks 0',
     ].join('\n')
 
+    expect(() => createCompactWasmSession(model.replace('algorithm cfr_plus', 'algorithm vanilla'), 0))
+      .toThrow('compact solver supports only CFR+ and DCFR')
     const session = createCompactWasmSession(model, 0)
     let progressed = 0
     const slices: number[] = []

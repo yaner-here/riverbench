@@ -30,7 +30,6 @@ export function compactRangeCaps(street: 'preflop' | 'flop' | 'turn' | 'river', 
 }
 
 const compactBackends = {
-  vanilla: 'wasm_compact_cfr',
   cfr_plus: 'wasm_compact_cfr_plus',
   dcfr: 'wasm_compact_dcfr',
 } as const satisfies Record<CompactBrowserAlgorithm, string>

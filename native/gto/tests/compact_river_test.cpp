@@ -77,9 +77,15 @@ void compare_with_materialized_tree(const gto::SolveResult& actual, const gto::S
     }
 }
 
+gto::SolveOptions cfr_plus_options(std::size_t iterations) {
+    gto::SolveOptions options{iterations};
+    options.algorithm = gto::Algorithm::cfr_plus;
+    return options;
+}
+
 void unequal_commitments_ties_dead_chips_and_rake_are_exact() {
     const auto game = a_side_faces_a_river_bet();
-    const auto compact = poker::solve_compact_river(game, {1});
+    const auto compact = poker::solve_compact_river(game, cfr_plus_options(1));
     const auto explicit_tree = poker::solve(game, {1});
     compare_with_materialized_tree(compact.solution, explicit_tree);
     check(compact.supported_hands == std::array<std::size_t, 2>{2, 2} && compact.compatible_deals == 3,
@@ -150,7 +156,7 @@ void weighted_private_hands_match_a_hand_counted_showdown() {
     game.board = cards("2c3d7h8s9c");
     game.seats[0].range = {{cards("AsAh"), 2}, {cards("KcKd"), 1}, {cards("AsQc"), 7}};
     game.seats[1].range = {{cards("AsAd"), 3}, {cards("QcQd"), 5}};
-    const auto compact = poker::solve_compact_river(game, {1});
+    const auto compact = poker::solve_compact_river(game, cfr_plus_options(1));
     const auto explicit_tree = poker::solve(game, {1});
     compare_with_materialized_tree(compact.solution, explicit_tree);
     check(compact.supported_hands == std::array<std::size_t, 2>{2, 2} && compact.compatible_deals == 3,
@@ -168,8 +174,9 @@ void weighted_private_hands_match_a_hand_counted_showdown() {
     game.seats[1].committed = 6;
     game.seats[1].street_committed = 0;
     game.raises[3] = {{poker::RaiseKind::to, 4}, {poker::RaiseKind::to, 8}};
-    const auto compact_betting = poker::solve_compact_river(game, {137});
-    const auto explicit_betting = poker::solve(game, {137});
+    const auto options = cfr_plus_options(137);
+    const auto compact_betting = poker::solve_compact_river(game, options);
+    const auto explicit_betting = poker::solve(game, options);
     compare_with_materialized_tree(compact_betting.solution, explicit_betting);
     check(compact_betting.solution.strategy.size() > 4, "multiple live betting histories share the same private ranges");
 }
@@ -219,7 +226,7 @@ void rare_compatible_reach_preserves_conditional_values() {
             game.locks = {{0, history, "AsKd", {1, 0}}, {0, history, "AsQh", {1e-20, 1}},
                           {0, history, "QcQd", {rare, 1 - rare}},
                           {0, history, "JcTc", {2 * rare, 1 - 2 * rare}}};
-            const auto result = poker::solve_compact(game, {1}).solution;
+            const auto result = poker::solve_compact(game, cfr_plus_options(1)).solution;
             const auto report = std::find_if(result.evaluation.information_sets.begin(),
                 result.evaluation.information_sets.end(), [&](const auto& row) {
                     return row.player == 1 && row.information_set == target;
@@ -255,7 +262,7 @@ void full_river_legal_ranges_keep_public_work_bounded() {
     }
     check(full_range.size() == 1081, "a five-card board leaves choose(47,2) private hands");
     for (auto& seat : game.seats) seat.range = full_range;
-    gto::SolveOptions limits{1, 1};
+    auto limits = cfr_plus_options(1);
     limits.max_nodes = 16;
     limits.max_work = 100'000'000;
     rejects<std::length_error>([&] { poker::solve(game, limits); },
@@ -320,7 +327,7 @@ void verify_river_opening_mass(const gto::SolveResult& result, const std::vector
 void weighted_turn_chance_and_best_response_match_the_explicit_tree() {
     auto game = weighted_turn_game();
     game.runout_deck = cards("AsKcQcQh");
-    const auto uniform = poker::solve_compact_turn(game, {1});
+    const auto uniform = poker::solve_compact_turn(game, cfr_plus_options(1));
     // Ordered (deal, river) mass is 36. Seat zero wins 21 and loses 15.
     // Uniform river play pays (1/2 + 29/8 * showdown_sign) to seat zero.
     vector_near(uniform.solution.evaluation.utilities, {53.0 / 48, -53.0 / 48}, "hand-counted uniform turn EV");
@@ -330,10 +337,11 @@ void weighted_turn_chance_and_best_response_match_the_explicit_tree() {
     vector_near(uniform.solution.evaluation.best_response_utilities, {31.0 / 12, 1}, "hand-counted river best responses");
     near(uniform.solution.evaluation.nash_conv, 43.0 / 12, "hand-counted turn NashConv");
 
-    const auto reduced = poker::solve_compact_turn(game, {37});
+    const auto options = cfr_plus_options(37);
+    const auto reduced = poker::solve_compact_turn(game, options);
     check(reduced.supported_hands == std::array<std::size_t, 2>{2, 2} && reduced.compatible_deals == 3,
           "reduced-deck compact turn retains the three compatible pairs");
-    compare_with_materialized_tree(reduced.solution, poker::solve(game, {37}));
+    compare_with_materialized_tree(reduced.solution, poker::solve(game, options));
     verify_river_opening_mass(reduced.solution, game.runout_deck, 2);
 
     game.runout_deck.clear();
@@ -341,14 +349,14 @@ void weighted_turn_chance_and_best_response_match_the_explicit_tree() {
     for (poker::Card card = 0; card < 52; ++card) {
         if (std::find(game.board.begin(), game.board.end(), card) == game.board.end()) rivers.push_back(card);
     }
-    const auto full_deck = poker::solve_compact_turn(game, {37});
-    compare_with_materialized_tree(full_deck.solution, poker::solve(game, {37}));
+    const auto full_deck = poker::solve_compact_turn(game, options);
+    compare_with_materialized_tree(full_deck.solution, poker::solve(game, options));
     verify_river_opening_mass(full_deck.solution, rivers, 44);
 
     game.runout_deck = cards("AsKcQc2s");
     game.raises[2] = {{poker::RaiseKind::to, 2}, {poker::RaiseKind::all_in}};
-    const auto turn_betting = poker::solve_compact_turn(game, {37});
-    compare_with_materialized_tree(turn_betting.solution, poker::solve(game, {37}));
+    const auto turn_betting = poker::solve_compact_turn(game, options);
+    compare_with_materialized_tree(turn_betting.solution, poker::solve(game, options));
     check(turn_betting.solution.strategy.size() > reduced.solution.strategy.size(),
           "turn bets add distinct betting histories before river chance");
 }
@@ -358,7 +366,7 @@ void variable_reduced_deck_blocker_counts_are_rejected() {
     game.runout_deck = cards("AsKcQc2sAh");
     const auto exact = poker::solve(game, {1});
     check(!exact.strategy.empty(), "variable-denominator fixture is a valid explicit card game");
-    rejects<std::invalid_argument>([&] { poker::solve_compact_turn(game, {1}); },
+    rejects<std::invalid_argument>([&] { poker::solve_compact_turn(game, cfr_plus_options(1)); },
                                    "compact turn rejects variable private blocker counts in the reduced draw deck");
 }
 
@@ -377,9 +385,9 @@ void compact_flop_three_street_dcfr_threads_and_allin_match_explicit_tree() {
     game.raises[2] = {{poker::RaiseKind::to, 5}};
     game.raises[3] = {{poker::RaiseKind::all_in}};
     const auto materialized = poker::build_game(game);
-    compare_with_materialized_tree(poker::solve_compact_flop(game, {1}).solution, poker::solve(game, {1}));
+    compare_with_materialized_tree(poker::solve_compact_flop(game, cfr_plus_options(1)).solution, poker::solve(game, {1}));
 
-    for (const auto alg : {gto::Algorithm::vanilla, gto::Algorithm::cfr_plus, gto::Algorithm::dcfr}) {
+    for (const auto alg : {gto::Algorithm::cfr_plus, gto::Algorithm::dcfr}) {
         gto::SolveOptions serial_opts{18, 1};
         serial_opts.algorithm = alg;
         gto::SolveOptions mt_opts{18, 4};

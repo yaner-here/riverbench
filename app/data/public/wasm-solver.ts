@@ -136,7 +136,7 @@ export interface CompactSolveOutput {
   compressed_river_orbits?: number
   variant: 'nlhe' | 'plo4' | 'plo5'
   chips_per_bb: number
-  algorithm: 'vanilla' | 'cfr_plus' | 'dcfr'
+  algorithm: 'cfr_plus' | 'dcfr'
   iterations: number
   nodes: number
   nash_conv: number

@@ -434,7 +434,7 @@ struct Policy {
     }
 
     void post_iteration(Algorithm algorithm, std::size_t t) {
-        if (actions == 0 || algorithm == Algorithm::vanilla) return;
+        if (actions == 0) return;
         const auto hands = cell_count() / actions;
         if (single_precision) {
             if (algorithm == Algorithm::cfr_plus) {
@@ -488,10 +488,6 @@ public:
         : tree_(game), options_(options), ranges_{RangeIndex(game.ranges[0]), RangeIndex(game.ranges[1])},
           policies_(game.nodes.size()), reports_(game.nodes.size()),
           pool_(choose_lanes(game, options)) {
-        if (options_.algorithm != Algorithm::vanilla && options_.algorithm != Algorithm::cfr_plus &&
-            options_.algorithm != Algorithm::dcfr) {
-            throw std::invalid_argument("unknown CFR algorithm");
-        }
         check_priors();
         if (tree_.board_size == 3) {
             for (const auto card : tree_.available_runout_cards) {
@@ -1114,9 +1110,8 @@ private:
             const auto next_own = is_br ? own : transition(own, policy, a, local_work);
             children.push_back(visit(node.children[a], player, opponent, next_own, pass, allow_parallel, local_work));
         }
-        const double avg_weight = options_.algorithm == Algorithm::vanilla ? 1.0
-            : options_.algorithm == Algorithm::cfr_plus ? static_cast<double>(iteration_one_based_)
-            : static_cast<double>(iteration_one_based_) * static_cast<double>(iteration_one_based_);
+        const double iteration = static_cast<double>(iteration_one_based_);
+        const double avg_weight = options_.algorithm == Algorithm::cfr_plus ? iteration : iteration * iteration;
         for (std::size_t h = 0; h < own.size(); ++h) {
             const auto offset = h * policy.actions;
             const bool is_locked = !policy.locked_hands.empty() && policy.locked_hands[h];
@@ -1164,6 +1159,15 @@ private:
     long double normalization_ = 0;
 };
 
+void validate_compact_options(const SolveOptions& options) {
+    if (options.algorithm != Algorithm::cfr_plus && options.algorithm != Algorithm::dcfr) {
+        throw std::invalid_argument("compact solver supports only CFR+ and DCFR");
+    }
+    if (options.iterations == 0 || options.threads == 0) {
+        throw std::invalid_argument("iteration and thread counts must be positive");
+    }
+}
+
 }  // namespace
 
 struct CompactSession::Impl {
@@ -1174,9 +1178,7 @@ struct CompactSession::Impl {
     Impl(const Config& config, const SolveOptions& opts)
         : options(opts),
           tree([&] {
-              if (options.iterations == 0 || options.threads == 0) {
-                  throw std::invalid_argument("iteration and thread counts must be positive");
-              }
+              validate_compact_options(options);
               const auto n = config.board.size();
               if (n < 3 || n > 5) {
                   throw std::invalid_argument("compact solver requires a 3-card flop, 4-card turn, or 5-card river board");
@@ -1210,19 +1212,19 @@ CompactRiverResult CompactSession::finalize() {
 }
 
 CompactRiverResult solve_compact_river(const Config& config, const SolveOptions& options) {
-    if (options.iterations == 0 || options.threads == 0) throw std::invalid_argument("iteration and thread counts must be positive");
+    validate_compact_options(options);
     const auto tree = detail::build_river_tree(config, options, 5);
     return CompactSolver(tree, options).solve();
 }
 
 CompactRiverResult solve_compact_turn(const Config& config, const SolveOptions& options) {
-    if (options.iterations == 0 || options.threads == 0) throw std::invalid_argument("iteration and thread counts must be positive");
+    validate_compact_options(options);
     const auto tree = detail::build_river_tree(config, options, 4);
     return CompactSolver(tree, options).solve();
 }
 
 CompactRiverResult solve_compact_flop(const Config& config, const SolveOptions& options) {
-    if (options.iterations == 0 || options.threads == 0) throw std::invalid_argument("iteration and thread counts must be positive");
+    validate_compact_options(options);
     const auto tree = detail::build_river_tree(config, options, 3);
     return CompactSolver(tree, options).solve();
 }

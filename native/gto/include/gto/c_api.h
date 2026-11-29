@@ -33,7 +33,7 @@ std::uint32_t gto_rank_hand(
     const std::uint32_t* board_cards
 );
 
-// 1. Stateful Compact Multi-Street Postflop Solver (River / Turn+River / Flop+Turn+River; NLHE / PLO4 / PLO5; Vanilla / CFR+ / DCFR)
+// 1. Stateful Compact Multi-Street Postflop Solver (River / Turn+River / Flop+Turn+River; NLHE / PLO4 / PLO5; CFR+ / DCFR)
 // flags bitmask: 1 = single_precision, 2 = compress_runouts, 4 = initial_street_only
 std::uint32_t gto_compact_create(const char* model_text, std::uint32_t model_len, std::uint32_t flags);
 std::int32_t gto_compact_step(std::uint32_t session_id, std::uint32_t batch_iterations);

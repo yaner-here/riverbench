@@ -1257,6 +1257,7 @@ int gto_solve_full_tree(const char* model_text, uint32_t model_len, const char* 
 std::uint32_t gto_compact_create(const char* model_text, std::uint32_t model_len, std::uint32_t flags) {
     try {
         auto parsed = parse_model_text(std::string_view(model_text, model_len));
+        if (parsed.version == 1) parsed.options.algorithm = default_compact_options().algorithm;
         if (flags & 1u) parsed.options.single_precision = true;
         if (flags & 2u) parsed.options.compress_runouts = true;
         if (flags & 4u) parsed.options.initial_street_only = true;

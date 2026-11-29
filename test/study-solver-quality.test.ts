@@ -76,6 +76,20 @@ test('automatic heads-up uses Compact DCFR and quick or unsupported automatic sp
   expect(postflopRangesFitCompact('turn', wide)).toBe(false)
 })
 
+test('saved Compact Vanilla selections use DCFR and keep their per-street cache setting', () => {
+  const settings = parseStudySolverSettings({
+    preflop: { algorithm: 'mccfr' },
+    flop: { algorithm: 'vanilla', cache: 'only' },
+    turn: { algorithm: 'vanilla', cache: 'bypass' },
+    river: { algorithm: 'full-vanilla' },
+  })
+  expect(settings.preflop.algorithm).toBe('mccfr')
+  expect(settings.flop).toEqual({ algorithm: 'dcfr', cache: 'only' })
+  expect(settings.turn).toEqual({ algorithm: 'dcfr', cache: 'bypass' })
+  expect(postflopBrowserMethod(settings.turn.algorithm)).toEqual({ precisionMode: 'exact', compactAlgorithm: 'dcfr' })
+  expect(settings.river.algorithm).toBe('full-vanilla')
+})
+
 test('river all-ins only allow a raise when the actor and another live player can add chips beyond the call', () => {
   for (const { actions, stacks, actorPos, canRaise } of [
     { actions: 'B50-RAI', stacks: { SB: 30, BB: 30 }, actorPos: 'SB', canRaise: false },

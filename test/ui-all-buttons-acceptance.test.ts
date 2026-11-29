@@ -1439,10 +1439,16 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(label).toContain(fragment)
     }
     const spotRequests = `performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname === '/solutions/spot-solution/').length`
+    const dialog = '[data-tst="study-solver-settings-dialog"][open]'
+    const expectPostflopOptions = async () => {
+      for (const street of ['flop', 'turn', 'river']) {
+        expect(await browser.eval(`Array.from(document.querySelectorAll('${dialog} [name="${street}-algorithm"]'))
+          .map(input => input.value)`)).toEqual(['auto', 'fast', 'cfr_plus', 'dcfr', 'full-vanilla', 'full-cfr-plus', 'full-dcfr'])
+      }
+    }
     try {
       await browser.navigate(`${base}&board=AsKd7c`)
       await waitForStatus('离线 GTO 数据库')
-      const dialog = '[data-tst="study-solver-settings-dialog"][open]'
       await browser.clickSelector('[data-tst="study-solver-settings-open"]')
       expect(await browser.eval(`(() => {
         const controls = document.querySelector('${dialog}');
@@ -1450,6 +1456,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       })()`)).toEqual([0, 9])
       expect(await browser.eval(`Array.from(document.querySelectorAll('${dialog} [name="preflop-algorithm"]'))
         .filter(input => !input.closest('details:not([open])')).map(input => input.value)`)).toEqual(['sample', 'fast'])
+      await expectPostflopOptions()
       await browser.clickSelector('[data-tst="study-flop-cache-only"]')
       expect(await browser.eval(`document.querySelector('${dialog} [name="flop-cache"]:checked').value`)).toBe('only')
       await browser.clickSelector(`${dialog} button[type="button"]`)
@@ -1459,7 +1466,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const count = await browser.eval<number>(spotRequests)
       await configureStudySolver(browser, {
         'flop-cache': 'bypass', 'flop-algorithm': 'fast', 'turn-cache': 'only',
-        'river-cache': 'bypass', 'river-algorithm': 'vanilla',
+        'river-cache': 'bypass', 'river-algorithm': 'cfr_plus',
       })
       await waitForStatus('策略来源：浏览器实时求解 · 单街 CFR+')
       expect(await browser.eval(spotRequests)).toBe(count)
@@ -1467,8 +1474,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await waitForStatus('离线缓存未命中')
       expect(await browser.eval(`!!document.querySelector('[data-tst="study-stop-solve"], [data-tst^="matrix-action-frequency-"]')`)).toBe(false)
       await browser.navigate(`${base}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
-      await waitForStatus('策略来源：浏览器实时求解 · Compact CFR')
+      await waitForStatus('策略来源：浏览器实时求解 · Compact CFR+')
       expect(await browser.eval(spotRequests)).toBe(0)
+      await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
+      await browser.clickSelector('[data-tst="study-solver-settings-open"]')
+      await expectPostflopOptions()
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }

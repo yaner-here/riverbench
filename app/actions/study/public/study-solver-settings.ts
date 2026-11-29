@@ -19,7 +19,7 @@ const FULL_TREE_OPTIONS = {
 export const STUDY_PREFLOP_ALGORITHM_LABELS = { ...PREFLOP_ALGORITHM_LABELS, ...FULL_TREE_OPTIONS }
 export const POSTFLOP_ALGORITHM_LABELS = {
   auto: '按牌局使用默认算法', fast: '单街 CFR+',
-  vanilla: 'Compact CFR', cfr_plus: 'Compact CFR+', dcfr: 'Compact DCFR',
+  cfr_plus: 'Compact CFR+', dcfr: 'Compact DCFR',
   ...FULL_TREE_OPTIONS,
 } as const
 export const STUDY_SOLVER_SETTINGS_KEY = 'riverbench.study-solver-settings.v1'
@@ -35,8 +35,9 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
   const read = <T extends string>(street: StudyStreet, options: Record<T, string>, fallback: T): StreetSettings<T> => {
     const row = input[street]
     const { algorithm, cache } = row && typeof row === 'object' ? row as Record<string, unknown> : {}
+    const selected = street !== 'preflop' && algorithm === 'vanilla' ? 'dcfr' : algorithm
     return {
-      algorithm: typeof algorithm === 'string' && Object.hasOwn(options, algorithm) ? algorithm as T : fallback,
+      algorithm: typeof selected === 'string' && Object.hasOwn(options, selected) ? selected as T : fallback,
       cache: typeof cache === 'string' && Object.hasOwn(STUDY_CACHE_LABELS, cache) ? cache as CachePolicy : 'prefer',
     }
   }
@@ -52,7 +53,7 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
 export function postflopBrowserMethod(algorithm: PostflopAlgorithm, defaultCompact = false):
   Pick<BrowserSolveRequest, 'precisionMode' | 'compactAlgorithm'> {
   if (algorithm === 'auto') return defaultCompact ? { precisionMode: 'exact', compactAlgorithm: 'dcfr' } : { precisionMode: 'fast' }
-  if (algorithm === 'vanilla' || algorithm === 'cfr_plus' || algorithm === 'dcfr') {
+  if (algorithm === 'cfr_plus' || algorithm === 'dcfr') {
     return { precisionMode: 'exact', compactAlgorithm: algorithm }
   }
   return { precisionMode: 'fast' }
@@ -81,7 +82,7 @@ export function fullTreeAlgorithm(algorithm: string): FullTreeAlgorithm | undefi
 
 export function compactStudyLabel(backend: BrowserSolveResult['solverBackend'] | 'wasm_sampled_mccfr' | 'wasm_full_tree'): string | undefined {
   const names: Partial<Record<NonNullable<BrowserSolveResult['solverBackend']>, CompactBrowserAlgorithm>> = {
-    wasm_compact_cfr: 'vanilla', wasm_compact_cfr_plus: 'cfr_plus', wasm_compact_dcfr: 'dcfr',
+    wasm_compact_cfr_plus: 'cfr_plus', wasm_compact_dcfr: 'dcfr',
   }
   const algorithm = backend && backend !== 'wasm_sampled_mccfr' && backend !== 'wasm_full_tree' && names[backend]
   return algorithm ? POSTFLOP_ALGORITHM_LABELS[algorithm] : undefined
