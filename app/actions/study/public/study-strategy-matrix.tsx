@@ -52,9 +52,6 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
         {!currentStreetStatus.closed && !actionPreview && spot.actions.length > 0 ? (
           <span class="text-[11px] text-text-secondary" data-tst="matrix-frequency-scope">{selectedHand ?? (spot.fullTreeEvidence ? '模型范围' : '整体范围')}</span>
         ) : null}
-        {!currentStreetStatus.closed && !actionPreview && selectedHand && !handInRange && spot.fullTreeEvidence ? (
-          <span class="text-[11px] text-text-secondary" data-tst="matrix-hand-unavailable">代表范围暂无此手牌策略</span>
-        ) : null}
         {currentStreetStatus.closed ? (
           <span
             data-tst="matrix-closed-status"

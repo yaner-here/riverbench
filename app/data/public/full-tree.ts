@@ -18,7 +18,6 @@ export interface FullTreeEvidence {
   nodes: number
   nashConv: number
   evUnit: 'BB' | '奖金池百分点'
-  activePositions: string[]
   combinationsBySeat: Record<string, number>
   actorClassCoverage?: { solved: number; input: number }
   checkdownSamples: number
@@ -31,7 +30,6 @@ export interface FullTreePlan {
   actorPos: string
   villainPos: string
   potType: string
-  activePositions: string[]
   combinationsBySeat: Record<string, number>
   actorRangeClasses?: number
   nashConvTarget?: number

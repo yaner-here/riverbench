@@ -1633,7 +1633,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         'flop-wasm-iterations': '1', 'flop-wasm-fast-work': '4', 'river-wasm-iterations': '3',
       })
       await waitForStatus('RiverBench GTO (WASM) · 单街 CFR+')
-      expect(await browser.eval<string>(status)).toMatch(/^RiverBench GTO \(WASM\) · 单街 CFR\+ · \d+\.\d{3}s · 未收敛$/)
+      expect(await browser.eval<string>(status)).toMatch(/^RiverBench GTO \(WASM\) · 单街 CFR\+ · \d+\.\d{3}s$/)
       const evidence = '[data-tst="study-browser-solve-evidence"]'
       expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(true)
       await browser.hoverSelector('[data-tst="study-browser-solve-source"]')
@@ -1661,7 +1661,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await configureStudySolver(browser, { 'river-wasm-iterations': '31' })
       await waitForStatus('RiverBench GTO (WASM) · Compact CFR+')
       expect(await browser.eval(`document.querySelector('[data-tst="study-browser-solve-stop-reason"]')?.textContent`)).toBe('达到 NashConv 目标')
-      expect(await browser.eval(`Boolean(document.querySelector('[data-tst="study-solve-convergence"]'))`)).toBe(false)
       expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/迭代次数\s*20 轮/)
       expect(await browser.eval(spotRequests)).toBe(0)
       await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
@@ -1716,46 +1715,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 105_000)
 
-  test('Study solves the 72o report with four real seats and qualifies the result', async () => {
-    const browser = cdp
-    if (!browser) return
-    const status = "(document.querySelector('[data-tst=study-solve-status]')?.textContent ?? '')"
-    const waitForStatus = async (fragment: string) => {
-      const deadline = Date.now() + 10_000
-      while (Date.now() < deadline && !(await browser.eval<string>(status)).includes(fragment)) await sleep(40)
-      expect(await browser.eval<string>(status)).toContain(fragment)
-    }
-    const countFullTreeRequests = "performance.getEntriesByType('resource').filter(entry => new URL(entry.name).searchParams.has('full_tree_algorithm')).length"
-    const hasFrequencies = `Boolean(document.querySelector('[data-tst^="matrix-action-frequency-"]'))`
-    try {
-      await browser.navigate(`${ctx.baseUrl}/study/strategy?strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&board=5sKs6c&preflop_actions=F-C-C-R2.5-C-F-C-C&history_spot=0`)
-      await waitForStatus('4 人模型（代表范围）')
-      expect(await browser.eval<string>(status)).toContain('全树CFR+')
-      expect(await browser.eval<string>(status)).toContain('未收敛')
-      expect(await browser.eval(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)).toContain('SB / HJ / CO / BTN')
-      expect(await browser.eval(hasFrequencies)).toBe(true)
-      await browser.clickSelector('button[data-hand="72o"]')
-      expect(await browser.eval("document.querySelector('[data-tst=matrix-hand-unavailable]')?.textContent")).toBe('代表范围暂无此手牌策略')
-      expect(await browser.eval(hasFrequencies)).toBe(false)
-
-      await configureStudySolver(browser, { 'flop-wasm-nash-conv-target': '0.5' })
-      await waitForStatus('4 人模型（代表范围）')
-      expect(await browser.eval(`document.querySelector('[data-tst="study-full-tree-stop-reason"]').textContent`)).toBe('达到 NashConv 目标')
-      expect(await browser.eval(`Boolean(document.querySelector('[data-tst="study-solve-convergence"]'))`)).toBe(false)
-      const count = await browser.eval(countFullTreeRequests)
-      await configureStudySolver(browser, { 'flop-algorithm': 'fast' })
-      await waitForStatus('当前算法仅支持双人底池')
-      expect(await browser.eval(hasFrequencies)).toBe(false)
-      expect(await browser.eval(countFullTreeRequests)).toBe(count)
-      await configureStudySolver(browser, { 'flop-algorithm': 'auto', 'flop-cache': 'only' })
-      await waitForStatus('暂无可验证的多人翻后离线策略')
-      expect(await browser.eval(hasFrequencies)).toBe(false)
-      expect(await browser.eval(countFullTreeRequests)).toBe(count)
-    } finally {
-      await browser.eval("localStorage.removeItem('riverbench.study-solver-settings.v1')")
-    }
-  }, 35_000)
-
   test('Study runs all three native full-tree algorithms with automatic runouts', async () => {
     const browser = cdp
     if (!browser) return
@@ -1779,7 +1738,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const prefix = `RiverBench GTO (WASM) · ${label} · `
       await waitForStatus(prefix)
       const summary = (await browser.eval<string>(status)).trim()
-      expect(summary.slice(prefix.length)).toMatch(/^\d+\.\d{3}s(?: · (?:未收敛|收敛未验证))?$/)
+      expect(summary.slice(prefix.length)).toMatch(/^\d+\.\d{3}s$/)
       expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
       expect(await browser.eval(`!!document.querySelector('[data-tst^="matrix-action-frequency-"]')`)).toBe(true)
     }
@@ -1866,7 +1825,6 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const disabledDetails = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
       expect(disabledDetails).toMatch(/迭代次数\s*31 轮/)
       expect(disabledDetails).not.toContain('NashConv 目标')
-      expect(await browser.eval<string>(status)).toContain('收敛未验证')
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
       await waitForStatus('离线 GTO 数据库')
       expect(await browser.eval(fullRequests)).toBe(0)

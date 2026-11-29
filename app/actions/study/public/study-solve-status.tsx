@@ -43,11 +43,6 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const iterationBudget = evidence?.iterationBudget ?? spot.browserSolveRequest?.iterationBudget
     const stopReason = evidence?.stopReason ?? spot.browserConvergence?.stopReason
     const nashConvTarget = evidence?.nashConvTarget ?? spot.browserConvergence?.nashConvTarget
-    const nashConv = evidence?.nashConv ?? spot.browserConvergence?.nashConvBb
-    const convergenceWarning = nashConvTarget === undefined || nashConv === undefined || !Number.isFinite(nashConv)
-      ? '收敛未验证' : nashConv > nashConvTarget ? '未收敛' : undefined
-    const multiwayPositions = evidence && spot.street !== 'preflop' && evidence.activePositions.length > 2
-      ? evidence.activePositions : undefined
     const coverage = evidence?.actorClassCoverage
 
     return (
@@ -81,8 +76,6 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
           ]}>
           <span role="status" data-tst="study-solve-status">
             RiverBench GTO (WASM) · {algorithm} · {(elapsedMs / 1000).toFixed(3)}s
-            {multiwayPositions ? <> · {multiwayPositions.length} 人模型（代表范围）</> : null}
-            {convergenceWarning ? <> · <strong class="text-[var(--clr-yellow)]" data-tst="study-solve-convergence">{convergenceWarning}</strong></> : null}
           </span>
         </button>
         <div id={cardId} hidden={!open} role="tooltip" class="rw-study-solve-card"
@@ -102,7 +95,6 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
             {evidence ? <>
               <dt>模型节点</dt><dd>{evidence.nodes.toLocaleString('zh-CN')}</dd>
               <dt>模型 NashConv</dt><dd>{evidence.nashConv.toPrecision(3)} {evidence.evUnit}</dd>
-              {multiwayPositions ? <><dt>模型活跃座位</dt><dd>{multiwayPositions.join(' / ')}</dd></> : null}
               {coverage ? <><dt>代表手型</dt><dd>{coverage.solved}/{coverage.input}</dd></> : null}
               <dt>各座代表底牌</dt><dd>{Object.entries(evidence.combinationsBySeat).map(([pos, count]) => `${pos} ${count}`).join(' · ')}</dd>
               {evidence.checkdownSamples ? <>

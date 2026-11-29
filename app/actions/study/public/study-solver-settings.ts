@@ -88,13 +88,9 @@ export function postflopRangesFitCompact(street: Exclude<StudyStreet, 'preflop'>
   }
 }
 
-export function fullTreeAlgorithm(algorithm: string, postflopPlayers = 0): FullTreeAlgorithm | undefined {
-  if (algorithm === 'auto' && postflopPlayers > 2) return 'cfr_plus'
+export function fullTreeAlgorithm(algorithm: string): FullTreeAlgorithm | undefined {
   return FULL_TREE_METHODS[algorithm as keyof typeof FULL_TREE_METHODS]
 }
-
-export const MULTIWAY_POSTFLOP_UNSUPPORTED = '当前算法仅支持双人底池。多人底池请选择默认算法或全树算法。'
-export const MULTIWAY_POSTFLOP_CACHE_UNAVAILABLE = '暂无可验证的多人翻后离线策略。可在求解设置中启用实时求解。'
 
 export function compactStudyLabel(backend: BrowserSolveResult['solverBackend'] | 'wasm_sampled_mccfr' | 'wasm_full_tree'): string | undefined {
   const names: Partial<Record<NonNullable<BrowserSolveResult['solverBackend']>, CompactBrowserAlgorithm>> = {
