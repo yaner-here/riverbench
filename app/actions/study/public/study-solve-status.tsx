@@ -88,9 +88,8 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
               <dt>模型 NashConv</dt><dd>{evidence.nashConv.toPrecision(3)} {evidence.evUnit}</dd>
               {coverage ? <><dt>代表手型</dt><dd>{coverage.solved}/{coverage.input}</dd></> : null}
               <dt>各座代表底牌</dt><dd>{Object.entries(evidence.combinationsBySeat).map(([pos, count]) => `${pos} ${count}`).join(' · ')}</dd>
-              <dt>发牌范围</dt><dd>{evidence.deck.length ? evidence.deck.join(' ') : '完整牌堆'}</dd>
               {evidence.checkdownSamples ? <>
-                <dt>发牌采样</dt><dd>{evidence.jointHands.toLocaleString('zh-CN')} 组兼容底牌 · 每组 {evidence.checkdownSamples} 次</dd>
+                <dt>未知公共牌采样</dt><dd>{evidence.jointHands.toLocaleString('zh-CN')} 组兼容底牌 · 每组 {evidence.checkdownSamples} 次</dd>
               </> : null}
               <dt>下注模型</dt><dd>当前街使用简化下注尺寸，后续街过牌至摊牌。</dd>
             </> : <StudyBrowserSolveEvidence spot={spot} />}

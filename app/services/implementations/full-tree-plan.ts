@@ -1,12 +1,12 @@
 import { deck, handClass, parseRange } from '../../data/public/poker.js'
-import type { FullTreeAlgorithm, FullTreeDeck, FullTreePlan } from '../../data/public/full-tree.ts'
+import type { FullTreeAlgorithm, FullTreePlan } from '../../data/public/full-tree.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { derivePreflopRangeForSeat, estimateStudyPreflopRangeForSeat, parseBoardCards, simulateHandProgression } from '../../data/public/hand-progression.ts'
 import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec } from '../../data/gto/profile-specs.ts'
 
 const CHIPS_PER_BB = 100
 const CHECKDOWN = { maxRaises: 0, bets: [], raises: [] }
-const PREFLOP_RUNOUT_SAMPLES = 32
+const EARLY_STREET_RUNOUT_SAMPLES = 32
 const PREFLOP_MAX_VARIABLE_OPPONENTS = 5
 
 type Hand = { cards: string[]; weight: number }
@@ -14,13 +14,6 @@ type Hand = { cards: string[]; weight: number }
 function pickHand(hands: readonly Hand[], random: () => number): Hand {
   let draw = random() * hands.reduce((total, hand) => total + hand.weight, 0)
   return hands.find((hand) => (draw -= hand.weight) < 0) ?? hands.at(-1)!
-}
-
-function drawCards(pool: Set<string>, count: number, random: () => number): string[] {
-  const cards = [...pool]
-  const result = Array.from({ length: count }, () => cards.splice(Math.floor(random() * cards.length), 1)[0]!)
-  for (const card of result) pool.delete(card)
-  return result
 }
 
 function boundedPreflopHands(
@@ -77,7 +70,7 @@ function boundedPreflopHands(
 }
 
 export function prepareFullTreePlan(
-  query: GtoSpotQuery, algorithm: FullTreeAlgorithm, deckMode: FullTreeDeck, iterations?: number,
+  query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number,
 ): FullTreePlan {
   const profile = getProfileSpec(query.gametype)
   const depthBb = Number(query.depth)
@@ -111,7 +104,7 @@ export function prepareFullTreePlan(
     for (const step of position[name].steps) addAction(step.pos, step.kind, step.committedAfterBb)
   }
 
-  // Stable across algorithms. Choose compatible representatives before restricting the runout deck.
+  // Keep representative private hands stable across algorithms.
   let seed = 2166136261
   for (const ch of `${query.gametype}|${query.depth}|${board.join('')}|${steps.join(' ')}`) seed = Math.imul(seed ^ ch.charCodeAt(0), 16777619)
   const random = () => {
@@ -124,7 +117,7 @@ export function prepareFullTreePlan(
   const holeCards = profile.variant === 'plo5' ? 5 : profile.variant === 'plo4' ? 4 : 2
   const survive = new Set(position.currentActivePositions)
   const seats = forced.seats.map((state) => ({ ...state, hands: [] as Hand[] }))
-  const broadPreflop = street === 0 && deckMode === 'bounded' && holeCards === 2
+  const broadPreflop = street === 0 && holeCards === 2
   const ranges = profile.seats.map((pos) => holeCards === 2
     ? parseRange(broadPreflop && !position.preflop.steps.some((step) => step.pos === pos)
       ? '*' : street > 0 ? estimateStudyPreflopRangeForSeat(position.preflop, pos)
@@ -148,19 +141,17 @@ export function prepareFullTreePlan(
     return true
   }
   const widePreflop = street === 0 && survive.size >= 5
-  let future: string[]
   let actorRangeClasses = street > 0 && holeCards === 2
     ? new Set(ranges[actor]!.filter(({ a, b }) => free.has(deck[a]!) && free.has(deck[b]!))
       .map(({ a, b }) => handClass(a, b))).size
     : undefined
-  const checkdownSamples = broadPreflop ? PREFLOP_RUNOUT_SAMPLES : 0
+  const checkdownSamples = street <= 1 ? EARLY_STREET_RUNOUT_SAMPLES : 0
   if (broadPreflop) {
     const activeOpponents = profile.seats.flatMap((pos, index) => index !== actor && survive.has(pos) ? [index] : [])
     const aggressor = profile.seats.indexOf(position.preflop.lastAggressorPos ?? '')
     activeOpponents.sort((a, b) => Number(b === aggressor) - Number(a === aggressor))
     const coverage = boundedPreflopHands(actor, candidates, activeOpponents, random)
     for (const [seat, hands] of coverage.hands.entries()) seats[seat]!.hands = hands
-    future = []
     actorRangeClasses = coverage.actorRangeClasses
   } else {
     const order = Array.from({ length: seats.length }, (_, i) => (actor + i) % seats.length)
@@ -172,13 +163,12 @@ export function prepareFullTreePlan(
         if (survive.has(profile.seats[seat]!)) addHand(seat, false)
       }
     }
-    const restricted = deckMode === 'bounded' && street <= 1
-    future = restricted ? drawCards(free, 5, random) : []
   }
 
   const model = emitProfileGtoModel({
     profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, seats, algorithm, threads: 1,
-    iterations: iterations ?? (widePreflop ? 64 : 120), maxNodes: 175_000, maxWork: 90_000_000, maxDepth: 128, maxJointHands: 25_000,
+    iterations: iterations ?? (widePreflop ? 64 : 120), maxNodes: 175_000, maxDepth: 128, maxJointHands: 25_000,
+    maxWork: 0, // The full-tree WASM entry treats zero as unlimited.
     // Study uses bounded sizing menus. All branches of these menus are enumerated.
     streetOverrides: {
       0: { maxRaises: position.preflop.raisesCount + 1, raises: [
@@ -189,14 +179,15 @@ export function prepareFullTreePlan(
       3: street === 3 ? { maxRaises: 1, bets: [{ kind: 'pot', fraction: 0.66 }], raises: [{ kind: 'pot', fraction: 0.75 }] } : CHECKDOWN,
     },
   })
+  // A zero deck count leaves every eligible card available for the unknown public cards.
   const trace = [profile.buttonIndex, profile.smallBlindIndex, profile.bigBlindIndex,
     Math.round(profile.smallBlindBb * CHIPS_PER_BB), Math.round(profile.bigBlindBb * CHIPS_PER_BB),
-    street, actor, steps.length, ...steps, future.length, ...future,
+    street, actor, steps.length, ...steps, 0,
     ...(checkdownSamples ? ['checkdown_samples', checkdownSamples] : []),
   ].join(' ')
   return {
     algorithm, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
-    potType: position.potType, deck: future, combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [pos, seats[i]!.hands.length])),
+    potType: position.potType, combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [pos, seats[i]!.hands.length])),
     model, trace, actorRangeClasses,
   }
 }

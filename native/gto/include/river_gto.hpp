@@ -151,7 +151,8 @@ struct SolveResult {
     std::size_t iterations_completed;
     Evaluation evaluation;
     std::vector<StrategyRow> strategy;
-    std::size_t nodes = 0, joint_hands = 0, policy_cells = 0, work = 0;
+    std::size_t nodes = 0, joint_hands = 0, policy_cells = 0;
+    std::uint64_t work = 0;
 };
 
 struct ForcedPosts {

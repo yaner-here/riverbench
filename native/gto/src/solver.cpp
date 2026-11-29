@@ -37,7 +37,8 @@ struct ShowdownValues {
 struct Engine {
     const Problem& p;
     const SolveOptions& o;
-    size_t n,work=0,cells=0;
+    size_t n,cells=0;
+    std::uint64_t work=0;
     std::vector<World> worlds;
     std::vector<Node> nodes;
     std::vector<Table> terminal_tables;
@@ -64,7 +65,7 @@ struct Engine {
     Engine(const Problem& problem,const SolveOptions& options,bool bounded_preflop=false,FullTreeProgress progress=nullptr):p(problem),o(options),n(p.seats.size()),locks_used(p.locks.size()),deck(p.runout_deck.empty()?(Mask{1}<<52)-1:mask(p.runout_deck)),root_board(mask(p.state.board)),allow_bounded_preflop(bounded_preflop),on_progress(progress){
         for(auto& l:p.locks)lock_paths.push_back(history_key(l.history));
     }
-    static void limit(size_t value,std::optional<size_t> b,const char* which){
+    static void limit(std::uint64_t value,std::optional<size_t> b,const char* which){
         if(b && value>*b)fail(ErrorCode::budget_exceeded,std::string(which)+" budget exceeded");
     }
     void tick(){limit(++work,o.budget.max_work,"work");}
@@ -483,7 +484,7 @@ struct Engine {
         if(o.checkdown_samples){
             prepare_showdown_values();
             if(o.budget.max_work){
-                const size_t passes=(*o.budget.max_work-work)/(nodes.size()*worlds.size());
+                const size_t passes=(*o.budget.max_work-work)/(std::uint64_t(nodes.size())*worlds.size());
                 if(passes<2)fail(ErrorCode::budget_exceeded,"work budget cannot fit training and evaluation");
                 training_iterations=std::min(training_iterations,passes-1);
             }

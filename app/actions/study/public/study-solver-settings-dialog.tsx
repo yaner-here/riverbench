@@ -24,22 +24,7 @@ function solverOptionCards(name: string, legend: string, options: Record<string,
   )
 }
 
-function solverAlgorithms(street: typeof STUDY_STREETS[number], selected: string) {
-  const preflop = street === 'preflop'
-  const name = `${street}-algorithm`
-  const automatic = preflop ? 'sample' : 'auto'
-  const options = preflop ? STUDY_PREFLOP_ALGORITHM_LABELS : POSTFLOP_ALGORITHM_LABELS
-  const advanced = Object.fromEntries(Object.entries(options).filter(([id]) => id !== automatic && id !== 'fast'))
-  return (
-    <div class="grid gap-1">
-      {solverOptionCards(name, '算法', { [automatic]: '自动', fast: '快速近似' }, selected)}
-      <details open={Object.hasOwn(advanced, selected)} class="text-text-secondary">
-        <summary class="cursor-pointer">高级算法</summary>
-        {solverOptionCards(name, '高级算法', advanced, selected)}
-      </details>
-    </div>
-  )
-}
+const POSTFLOP_OPTION_LABELS = { ...POSTFLOP_ALGORITHM_LABELS, auto: '自动', fast: '快速近似' }
 
 export function StudySolverSettingsDialog(handle: Handle<{
   settings: StudySolverSettings
@@ -92,7 +77,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
             },
           }]))
           closeTopLayerDialog(form.closest('dialog') ?? undefined)
-          onApply(parseStudySolverSettings({ ...raw, fullTreeDeck: data.get('full-tree-deck') }))
+          onApply(parseStudySolverSettings(raw))
         })}>
           <h2 id="study-solver-settings-title" class="font-heading text-[17px] font-bold text-text-primary">求解设置</h2>
           <div class="rw-solver-street-tabs" role="tablist" aria-label="求解街道" mix={on('keydown', (event) => {
@@ -118,17 +103,13 @@ export function StudySolverSettingsDialog(handle: Handle<{
             <div key={street} id={`study-solver-panel-${street}`} role="tabpanel" aria-labelledby={`study-solver-tab-${street}`}
               hidden={activeStreet !== street}>
               <div class="grid min-w-0 grid-cols-1 gap-3 text-[12px] sm:grid-cols-2">
-                {solverAlgorithms(street, settings[street].algorithm)}
+                {solverOptionCards(`${street}-algorithm`, '算法',
+                  street === 'preflop' ? STUDY_PREFLOP_ALGORITHM_LABELS : POSTFLOP_OPTION_LABELS, settings[street].algorithm)}
                 {solverOptionCards(`${street}-cache`, '缓存', STUDY_CACHE_LABELS, settings[street].cache)}
               </div>
               {solverBudget(street, settings[street].wasmBudget)}
             </div>
           ))}
-          <details class="text-[12px] text-text-secondary">
-            <summary class="cursor-pointer">全树发牌设置</summary>
-            {solverOptionCards('full-tree-deck', '全树发牌', { bounded: 'Hold’em 翻前采样，其他早街限牌', complete: '完整牌堆' }, settings.fullTreeDeck)}
-            <p>全树使用代表底牌和简化下注尺寸，后续街过牌至摊牌。转牌和河牌使用完整牌堆。</p>
-          </details>
           <div class="flex justify-end gap-2">
             <button type="button" class="rw-btn rw-btn-md rw-btn-outline" data-tst="study-solver-settings-cancel" mix={on('click', (event) => {
               closeTopLayerDialog(event.currentTarget.closest('dialog') ?? undefined)

@@ -781,7 +781,7 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const cacheKey = cachePolicy === 'prefer'
-        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${fullTree ? solverSettings.fullTreeDeck : wasmBudget.fastWorkMultiplier}`
+        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${fullTree ? '' : wasmBudget.fastWorkMultiplier}`
         : undefined
       const createCurrentNodePreview = () => createClosedSpotState(spot, {
         gametype, depth, board, street, preflopActions, flopActions, turnActions, riverActions, historySpot,
@@ -799,9 +799,7 @@ export const StudyPage = clientEntry(
       const solveFullTreeNode = (algorithm: NonNullable<typeof fullTree>) => {
         const preview = createCurrentNodePreview()
         spot = preview
-        const deck = solverSettings.fullTreeDeck
-        return solveStudySpot((onProgress, signal) => solveStudyFullTree(preview, algorithm,
-          { deck, iterations: wasmBudget.iterations }, signal, onProgress),
+        return solveStudySpot((onProgress, signal) => solveStudyFullTree(preview, algorithm, wasmBudget.iterations, signal, onProgress),
           `正在实时求解 · ${FULL_TREE_LABELS[algorithm]}`, cacheKey,
           (error) => error instanceof Error ? error.message : String(error))
       }
@@ -1900,10 +1898,9 @@ export const StudyPage = clientEntry(
           const previous = solverSettings[street]
           const next = settings[street]
           const fullTree = fullTreeAlgorithm(next.algorithm)
-          const deckChanged = settings.fullTreeDeck !== solverSettings.fullTreeDeck && Boolean(fullTree)
           const budgetChanged = next.cache !== 'only' && (previous.wasmBudget.iterations !== next.wasmBudget.iterations ||
             (!fullTree && !isPlo && previous.wasmBudget.fastWorkMultiplier !== next.wasmBudget.fastWorkMultiplier))
-          const methodChanged = deckChanged || previous.algorithm !== next.algorithm || previous.cache !== next.cache
+          const methodChanged = previous.algorithm !== next.algorithm || previous.cache !== next.cache
           solverSettings = settings
           try {
             window.localStorage.setItem(STUDY_SOLVER_SETTINGS_KEY, JSON.stringify(settings))

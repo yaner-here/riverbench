@@ -524,5 +524,20 @@ test('full-tree requests reject raw duplicate, invalid and excess cards', async 
   query.set('full_tree_iterations', '11')
   const response = await request()
   expect(response.status).toBe(200)
-  expect((await response.json() as { plan: { model: string } }).plan.model).toContain('\nlimits 11 1 ')
+  expect((await response.json() as { plan: { model: string } }).plan.model).toContain('\nlimits 11 1 175000 0 ')
+})
+
+test('full-tree flop plans sample unknown cards from the full legal deck', async () => {
+  const query = new URLSearchParams({
+    cache_policy: 'bypass', full_tree_algorithm: 'cfr_plus',
+    gametype: 'Cash6mGeneral_6mNL50R50', depth: '100', preflop_actions: 'F-F-F-R2.5-F-C', board: 'AsKd7c',
+  })
+  const request = () => router.fetch(new Request('http://127.0.0.1' + routes.workbenchApi.spotSolution.href() + '?' + query))
+  const response = await request()
+  expect(response.status).toBe(200)
+  const result = await response.json() as { plan: { trace: string } }
+  expect(result.plan.trace.split(' ').slice(-3)).toEqual(['0', 'checkdown_samples', '32'])
+  expect(result.plan).not.toHaveProperty('deck')
+  query.set('full_tree_deck', 'complete')
+  expect(await (await request()).json()).toEqual(result)
 })

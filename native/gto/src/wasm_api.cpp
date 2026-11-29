@@ -531,7 +531,8 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         const auto snapshot = apply_trace(p, trace, o);
         o.mode = Mode::full_tree;
         o.budget.max_nodes = std::min(*o.budget.max_nodes, std::size_t(175'000));
-        o.budget.max_work = std::min(*o.budget.max_work, std::size_t(90'000'000));
+        // A zero work budget disables the work-count limit for full-tree WASM solves.
+        if (o.budget.max_work == 0) o.budget.max_work.reset();
         o.budget.max_depth = std::min(*o.budget.max_depth, std::size_t(128));
         o.budget.max_joint_hands = std::min(*o.budget.max_joint_hands, std::size_t(25'000));
         o.initial_street_only = true;

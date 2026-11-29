@@ -78,10 +78,6 @@ async function configureStudySolver(browser: CdpSession, entries: Record<string,
     const tabId = await browser.eval<string | null>(`document.querySelector(${JSON.stringify(option)})
       ?.closest('[role="tabpanel"][hidden]')?.getAttribute('aria-labelledby') ?? null`)
     if (tabId) await browser.clickSelector(`#${tabId}`)
-    const closedDetails = await browser.eval<boolean>(`!!document.querySelector(${JSON.stringify(option)})?.closest('details:not([open])')`)
-    if (closedDetails) {
-      await browser.eval(`document.querySelector(${JSON.stringify(option)})?.closest('details:not([open])')?.querySelector('summary')?.click()`)
-    }
     if (numeric) {
       await browser.eval(`document.querySelector(${JSON.stringify(option)}).value = ${JSON.stringify(value)}`)
     } else await browser.clickSelector(option)
@@ -1515,8 +1511,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const selectedTab = `document.querySelector('${dialog} [role="tab"][aria-selected="true"]')?.id`
     const expectPostflopOptions = async () => {
       for (const street of ['flop', 'turn', 'river']) {
-        expect(await browser.eval(`Array.from(document.querySelectorAll('${dialog} [name="${street}-algorithm"]'))
-          .map(input => input.value)`)).toEqual(['auto', 'fast', 'cfr_plus', 'dcfr', 'full-vanilla', 'full-cfr-plus', 'full-dcfr'])
+        expect(await browser.eval(`(() => {
+          const inputs = [...document.querySelectorAll('${dialog} [name="${street}-algorithm"]')];
+          return { values: inputs.map(input => input.value), groups: new Set(inputs.map(input => input.closest('fieldset'))).size };
+        })()`)).toEqual({ values: ['auto', 'fast', 'cfr_plus', 'dcfr', 'full-vanilla', 'full-cfr-plus', 'full-dcfr'], groups: 1 })
       }
     }
     try {
@@ -1535,10 +1533,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval(`(() => {
         const controls = document.querySelector('${dialog}');
         return [controls.querySelectorAll('select').length, controls.querySelectorAll('input[type=radio]:checked').length];
-      })()`)).toEqual([0, 9])
+      })()`)).toEqual([0, 8])
+      expect(await browser.eval<string>(`document.querySelector('${dialog}').textContent`)).not.toMatch(/高级算法|全树发牌/)
       await browser.clickSelector('#study-solver-tab-preflop')
       expect(await browser.eval(`document.querySelector('${dialog} [name="preflop-algorithm"]:checked').value`)).toBe('full-cfr-plus')
-      expect(await browser.eval(`document.querySelector('#study-solver-panel-preflop details').open`)).toBe(true)
+      expect(await browser.eval(`[...document.querySelectorAll('#study-solver-panel-preflop [name="preflop-algorithm"]')]
+        .filter(input => input.closest('label').getClientRects().length).map(input => input.value)`))
+        .toEqual(['full-vanilla', 'full-cfr-plus', 'full-dcfr'])
       await browser.clickSelector('#study-solver-tab-flop')
       await expectPostflopOptions()
       await browser.clickSelector('[data-tst="study-flop-cache-only"]')
@@ -1637,7 +1638,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 105_000)
 
-  test('Study runs all three native full-tree algorithms and shows the budget error', async () => {
+  test('Study runs all three native full-tree algorithms with automatic runouts', async () => {
     const browser = cdp
     if (!browser) return
     const base = `${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30`
@@ -1711,13 +1712,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(values.some((value) => value > 10 && value < 25)).toBe(true)
       expect(values.some((value) => value > 35 && value < 100)).toBe(true)
       expect(values).toEqual([...values].sort((a, b) => a - b))
-      await configureStudySolver(browser, { 'full-tree-deck': 'complete' })
-      await waitForStatus('全树求解超出预算')
-      expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
-      await configureStudySolver(browser, { 'full-tree-deck': 'bounded' })
-      await assertAlgorithm('全树Vanilla CFR')
       await browser.navigate(`${postflop}&board=AsKd7c`)
       await assertAlgorithm('全树CFR+')
+      const flopDetails = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
+      expect(flopDetails).toMatch(/未知公共牌采样.*每组 32 次/s)
+      expect(flopDetails).not.toContain('发牌范围')
       await browser.navigate(`${postflop}&board=AsKd7c4h&flop_actions=X-X`)
       await waitForStatus('离线缓存未命中')
       expect(await browser.eval(fullRequests)).toBe(0)

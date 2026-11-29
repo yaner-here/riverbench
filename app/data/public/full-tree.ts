@@ -1,7 +1,6 @@
 import { Arena, readLastWasmError, readWasmOutputString, withGtoFullTreeProgress, type CompactSolveRow, type GtoWasmExports } from './wasm-solver.ts'
 
 export type FullTreeAlgorithm = 'vanilla' | 'cfr_plus' | 'dcfr'
-export type FullTreeDeck = 'bounded' | 'complete'
 export const FULL_TREE_LABELS = {
   vanilla: '全树 Vanilla CFR', cfr_plus: '全树 CFR+', dcfr: '全树 DCFR',
 } as const satisfies Record<FullTreeAlgorithm, string>
@@ -12,7 +11,6 @@ export interface FullTreeEvidence {
   nodes: number
   nashConv: number
   evUnit: 'BB' | '奖金池百分点'
-  deck: string[]
   combinationsBySeat: Record<string, number>
   actorClassCoverage?: { solved: number; input: number }
   checkdownSamples: number
@@ -25,7 +23,6 @@ export interface FullTreePlan {
   actorPos: string
   villainPos: string
   potType: string
-  deck: string[]
   combinationsBySeat: Record<string, number>
   actorRangeClasses?: number
   model: string
@@ -64,7 +61,7 @@ export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgre
       if (status !== 2) throw new Error(reason)
       const limit = reason === 'poker tree exceeds the node, work or depth budget' ? '达到节点、训练工作量或深度上限'
         : reason === 'std::bad_alloc' ? '内存不足' : reason
-      throw new Error(`全树求解超出预算（${limit}）。可改用受限发牌模型或其他算法。`)
+      throw new Error(`全树求解超出预算（${limit}）。可在求解设置中选择其他算法。`)
     }
     const result = JSON.parse(readWasmOutputString(wasm)) as Omit<FullTreeResult, 'elapsedMs'>
     if (result.engine !== 'cpp17' || result.algorithm !== plan.algorithm || !result.rows.length) {

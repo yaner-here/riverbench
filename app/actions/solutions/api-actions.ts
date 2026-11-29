@@ -46,8 +46,7 @@ export function createSolutionActions(service: SolutionsService) {
           return json({ error: `全树迭代上限须为 1–${MAX_WASM_SOLVE_ITERATIONS} 的整数。` }, 400)
         }
         try {
-          const deckMode = q.get('full_tree_deck') === 'complete' ? 'complete' : 'bounded'
-          return json({ plan: service.planFullTree(query, fullTreeAlgorithm, deckMode, iterations) })
+          return json({ plan: service.planFullTree(query, fullTreeAlgorithm, iterations) })
         } catch (error) {
           return json({ error: error instanceof Error ? error.message : '无法构造全树模型。' }, 422)
         }

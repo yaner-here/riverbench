@@ -1,5 +1,5 @@
 import { compactRangeCaps, type BrowserSolveRequest, type BrowserSolveResult, type CompactBrowserAlgorithm } from '../../../data/public/browser-cfr.ts'
-import { FULL_TREE_LABELS, type FullTreeAlgorithm, type FullTreeDeck } from '../../../data/public/full-tree.ts'
+import { FULL_TREE_LABELS, type FullTreeAlgorithm } from '../../../data/public/full-tree.ts'
 import { cards, parseRange } from '../../../data/public/poker.js'
 import { parseFastWasmWorkMultiplier, parseWasmIterationBudget } from '../../../data/public/wasm-solver.ts'
 
@@ -29,7 +29,6 @@ type PostflopAlgorithm = keyof typeof POSTFLOP_ALGORITHM_LABELS
 type StreetSettings<T> = { algorithm: T; cache: CachePolicy; wasmBudget: { iterations?: number; fastWorkMultiplier: number } }
 export type StudySolverSettings = {
   preflop: StreetSettings<keyof typeof STUDY_PREFLOP_ALGORITHM_LABELS>
-  fullTreeDeck: FullTreeDeck
 } &
   Record<Exclude<StudyStreet, 'preflop'>, StreetSettings<PostflopAlgorithm>>
 
@@ -54,7 +53,6 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
     flop: read('flop', POSTFLOP_ALGORITHM_LABELS, 'auto'),
     turn: read('turn', POSTFLOP_ALGORITHM_LABELS, 'auto'),
     river: read('river', POSTFLOP_ALGORITHM_LABELS, 'auto'),
-    fullTreeDeck: input.fullTreeDeck === 'complete' ? 'complete' : 'bounded',
   }
 }
 
