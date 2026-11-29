@@ -4,7 +4,6 @@ import { getCfrWorkerHref, getGtoWasmHref, getMainScriptEntry, getStylesheetHref
 import { AuthKey } from '../middleware/auth.ts'
 import type { AppContext } from '../router.ts'
 import { Document, type WorkbenchPage } from './document.tsx'
-import { parseBoardCards } from '../data/public/hand-progression.ts'
 import { parseStudySearchParams } from './study/public/study-url.ts'
 
 export async function renderPage(
@@ -24,7 +23,6 @@ export async function renderPage(
     getGtoWasmHref(),
   ])
   const study = page === 'study' && subpage !== 'guide' ? parseStudySearchParams(context.url.search, subpage) : undefined
-  const initialPreflop = study?.variant === 'nlholdem' && !parseBoardCards(study.board).length ? study : undefined
   return context.render(
     <Document
       page={page}
@@ -34,8 +32,7 @@ export async function renderPage(
       gtoWasmHref={gtoWasmHref}
       nonce={getCspNonce(context)}
       scriptEntry={scriptEntry}
-      studyTabs={study && { tab: study.tab, dataTab: study.dataTab, matrixView: study.matrixView }}
-      studyInitialPreflop={initialPreflop}
+      studyLocation={study}
       currentUser={auth.user}
     />,
     {

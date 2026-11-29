@@ -1318,6 +1318,58 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 60_000)
 
+  test('Study hides strategy during lookup and solving', async () => {
+    const browser = cdp
+    if (!browser) return
+    const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `
+      const fetchSpot = window.fetch.bind(window);
+      const pending = [];
+      window.studyPendingLookups = pending;
+      window.fetch = async (input, options) => {
+        const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href);
+        if (url.pathname === '/solutions/spot-solution/' && url.searchParams.get('board') === 'AsKd7c') {
+          await new Promise((resolve) => pending.push(resolve));
+        }
+        return fetchSpot(input, options);
+      };
+      const post = Worker.prototype.postMessage;
+      window.studyPendingSolves = [];
+      Worker.prototype.postMessage = function(request, ...args) {
+        if (request.kind === 'solve' && request.payload.board === 'AsKd7c' && !request.payload.includeActionLikelihoods) {
+          window.studyPendingSolves.push(() => post.call(this, request, ...args));
+        } else post.call(this, request, ...args);
+      };
+    ` })
+    const waitFor = async (expression: string) => {
+      const deadline = Date.now() + 12_000
+      while (!(await browser.eval(expression)) && Date.now() < deadline) await sleep(40)
+      expect(await browser.eval(expression)).toBe(true)
+    }
+    const frequencies = `Boolean(document.querySelector('[data-tst^="matrix-action-frequency-"]'))`
+    const assertNoStrategy = async () => {
+      expect(await browser.eval(frequencies)).toBe(false)
+      expect(await browser.eval(`Boolean(document.querySelector('[data-tst="study-section-summary"], [data-tst="shrtbtn_practice_spot"]'))`)).toBe(false)
+    }
+    try {
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
+      await waitFor('window.studyPendingLookups.length > 0')
+      await assertNoStrategy()
+      await browser.eval('window.studyPendingLookups.splice(0).forEach((release) => release())')
+      await waitFor(frequencies)
+
+      await browser.clickSelector('.rw-rail-node[data-active="true"] [data-action-code="X"]')
+      await waitFor('window.studyPendingLookups.length > 0')
+      await assertNoStrategy()
+      await browser.eval('window.studyPendingLookups.splice(0).forEach((release) => release())')
+      await waitFor('window.studyPendingSolves.length > 0')
+      await assertNoStrategy()
+      await browser.eval('window.studyPendingSolves.splice(0).forEach((release) => release())')
+      await waitFor(frequencies)
+    } finally {
+      await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
+    }
+  }, 35_000)
+
   test('Study starts live sampling with five players and gives priority to a matching offline sample', async () => {
     const browser = cdp
     if (!browser) return

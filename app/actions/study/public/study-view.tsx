@@ -1,5 +1,4 @@
 import type { RailStep, RailStepOption } from './study-types.ts'
-import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from './default-solved-spot.ts'
 /**
  * Remix 3 client entry for RiverBench Study Solution Browser, Custom AI CFR,
  * Aggregated Flop Reports, and PLO.
@@ -50,6 +49,7 @@ import {
   buildMatrixGradient,
   buildTableSeatsState,
   createClosedSpotState,
+  createStudySpotPreview,
   defaultGmfFilters,
   filterGameModes,
   getBrowserNodelockRequest,
@@ -70,7 +70,6 @@ import {
   type StudyDataTab,
   type StudyMatrixView,
   type StudyTab,
-  type StudyTabs,
   type StudyUrlParams,
 } from './study-url.ts'
 import { computePreflopFallbackSpot, matchesSampledPreflopSpot } from '../../../data/public/preflop-spot.ts'
@@ -178,8 +177,7 @@ export const StudyPage = clientEntry(
   function StudyPage(handle: Handle<{
     active?: boolean
     subpage?: string
-    initialTabs?: StudyTabs
-    initialPreflop?: StudyUrlParams
+    initialLocation?: StudyUrlParams
   }>) {
     // Dialog refs
     let gmfDialog: HTMLDialogElement | undefined
@@ -191,23 +189,15 @@ export const StudyPage = clientEntry(
     let railEl: HTMLElement | undefined
 
     // Primary Study Solution state
-    let activeTab: StudyTab = 'strategy'
-    let customMatrixView: StudyMatrixView = 'strategy'
-    let activeDataTab: StudyDataTab = 'overview'
-    let variant: GameVariant = 'nlholdem'
-    const initialPreflop = handle.props.initialPreflop
-    let gametype = initialPreflop?.gametype ?? DEFAULT_OFFLINE_SPOT.gametype
-    let depth = initialPreflop?.depth ?? DEFAULT_OFFLINE_SPOT.depth
-    let board = initialPreflop?.board ?? DEFAULT_OFFLINE_SPOT.board
-    let preflopActions = initialPreflop?.preflopActions ?? DEFAULT_OFFLINE_SPOT.preflopActions
-    let flopActions = ''
-    let turnActions = ''
-    let riverActions = ''
-    let historySpot = initialPreflop?.historySpot ?? 0
+    const initialLocation = handle.props.initialLocation ?? parseStudySearchParams(
+      typeof window === 'undefined' ? '' : window.location.search, handle.props.subpage,
+    )
+    let { tab: activeTab, matrixView: customMatrixView, dataTab: activeDataTab, variant,
+      gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot } = initialLocation
 
-    let spot: SpotSolutionModel = initialPreflop
-      ? computePreflopFallbackSpot({ ...initialPreflop, solve: false })
-      : DEFAULT_OFFLINE_SPOT
+    let spot: SpotSolutionModel = parseBoardCards(board).length === 0
+      ? computePreflopFallbackSpot({ ...initialLocation, solve: false })
+      : createStudySpotPreview(initialLocation)
     let waitingStrategy: { key: string; spot: SpotSolutionModel } | undefined
     let chosenHand: string | null = null
     let matrixMetric: 'strategy' | 'ev' | 'eq' | 'eqr' = 'strategy'
@@ -219,7 +209,7 @@ export const StudyPage = clientEntry(
     let solveProgress = 0
     let livePreflopSampling = false
     let solverSettings = parseStudySolverSettings(null)
-    let statusMessage = spot.preflopActionPreview ? '正在查询预计算 GTO 决策库…' : ''
+    let statusMessage = '正在载入当前节点…'
 
     // Right inspector state
     let showOnlyChosenCombos = true
@@ -259,10 +249,10 @@ export const StudyPage = clientEntry(
 
     // Custom AI & Nodelocking state
     let customDraft: CustomSolveDraft = {
-      board: 'Ts7h3s',
-      pot: 14.5,
-      stack: 23,
-      actor: 'OOP',
+      board: board || 'Ts7h3s',
+      pot: board ? spot.potBb : 14.5,
+      stack: board ? spot.stackBb : Number(depth) || 30,
+      actor: holdemActorRole(spot.actorPos, spot.villainPos),
       facingBetBb: 0,
       ...DEFAULT_HOLDEM_SOLVE_RANGES,
       betSizes: [33, 75, 125],
@@ -582,6 +572,15 @@ export const StudyPage = clientEntry(
         customActions: meta?.customActions,
         preserveHeroClasses: automaticRanges || undefined,
       }), precisionMode: method.precisionMode, compactAlgorithm: method.compactAlgorithm }
+      if (spot.gametype !== gametype || spot.depth !== depth || spot.board !== request.board ||
+        spot.preflopActions !== preflopActions || spot.flopActions !== flopActions || spot.turnActions !== turnActions ||
+        spot.riverActions !== riverActions || spot.historySpot !== historySpot) {
+        spot = {
+          ...createStudySpotPreview({ ...spotMeta, board: request.board }, progression),
+          potBb: request.displayPotBb ?? request.pot + (request.facingBetBb ?? 0),
+          stackBb: request.displayStackBb ?? request.stack,
+        }
+      }
       const methodLabel = method.compactAlgorithm ? POSTFLOP_ALGORITHM_LABELS[method.compactAlgorithm]
         : POSTFLOP_ALGORITHM_LABELS.fast
       return solveStudySpot(async (onProgress, signal) => {
@@ -784,15 +783,9 @@ export const StudyPage = clientEntry(
       const cacheKey = cachePolicy === 'prefer'
         ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${wasmBudget.nashConvTarget}|${fullTree ? '' : wasmBudget.fastWorkMultiplier}`
         : undefined
-      const createCurrentNodePreview = () => createClosedSpotState(spot, {
-        gametype, depth, board, street, preflopActions, flopActions, turnActions, riverActions, historySpot,
-        actorPos: handProg.actorPos ?? spot.actorPos, villainPos: handProg.villainPos,
-        potBb: handProg.currentPotBb, stackBb: handProg.actorStackBeforeBb, heroRangeCount: 0, villainRangeCount: 0,
-      })
+      const location = { gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }
+      const createCurrentNodePreview = () => createStudySpotPreview(location, handProg)
       const showUnavailable = (message: string) => {
-        if (street !== 'preflop') {
-          spot = createCurrentNodePreview()
-        }
         loadingSpot = false
         statusMessage = message
         void handle.update()
@@ -851,6 +844,7 @@ export const StudyPage = clientEntry(
       }
 
       if (activeTab === 'custom' && boardCards.length > 0 && !fullTree) {
+        spot = createCurrentNodePreview()
         await solvePostflopNode()
         return
       }
@@ -866,7 +860,9 @@ export const StudyPage = clientEntry(
 
       const draftAtLookup = customDraft
       const preflopParams = { gametype, depth, preflopActions, historySpot, playersCount: activePlayers }
-      if (boardCards.length === 0) spot = computePreflopFallbackSpot({ ...preflopParams, solve: false })
+      spot = street === 'preflop'
+        ? computePreflopFallbackSpot({ ...preflopParams, solve: false })
+        : createCurrentNodePreview()
       if (fullTree && cachePolicy === 'bypass') {
         await solveFullTreeNode(fullTree)
         return
@@ -880,7 +876,7 @@ export const StudyPage = clientEntry(
       void handle.update()
 
       try {
-        const query = { gametype, depth, preflopActions, flopActions, turnActions, riverActions, board, historySpot }
+        const query = location
         const q = spotSolutionSearchParams(query)
         if (fullTree) q.set('cache_policy', 'only')
         else if (cachePolicy !== 'prefer') q.set('cache_policy', cachePolicy)
@@ -1080,72 +1076,6 @@ export const StudyPage = clientEntry(
       } catch {}
       applyAppearanceFromStorage()
 
-      const parsed = parseStudySearchParams(window.location.search, handle.props.subpage)
-      activeTab = parsed.tab
-      customMatrixView = parsed.matrixView
-      activeDataTab = parsed.dataTab
-      variant = parsed.variant
-      gametype = parsed.gametype
-      depth = parsed.depth
-      board = parsed.board
-      preflopActions = parsed.preflopActions
-      flopActions = parsed.flopActions
-      turnActions = parsed.turnActions
-      riverActions = parsed.riverActions
-      historySpot = parsed.historySpot
-
-      const initPlayersCount = getActivePlayersCount()
-      const initStreetStatus = getCurrentStreetStatus({
-        board,
-        preflopActions,
-        flopActions,
-        turnActions,
-        riverActions,
-        playersCount: initPlayersCount,
-        depth,
-        gametype,
-      })
-      if (parseBoardCards(board).length === 0) {
-        spot = computePreflopFallbackSpot({
-          gametype,
-          depth,
-          preflopActions,
-          historySpot,
-          playersCount: initPlayersCount,
-          solve: false,
-        })
-      } else {
-        const initProg = simulateHandProgression({
-          gametype,
-          depth,
-          playersCount: initPlayersCount,
-          preflopActions,
-          flopActions,
-          turnActions,
-          riverActions,
-          board,
-        })
-        spot = {
-          ...spot,
-          gametype,
-          depth,
-          actorPos: initProg.actorPos ?? spot.actorPos,
-          villainPos: initProg.villainPos || spot.villainPos,
-          potType: initProg.preflop.readyForFlop ? initProg.potType : spot.potType,
-          potBb: initProg.preflop.readyForFlop ? initProg.currentPotBb : spot.potBb,
-          stackBb: initProg.preflop.readyForFlop
-            ? initProg.currentEffectiveStackBb
-            : (Number(depth) || spot.stackBb || 100),
-          street: initStreetStatus.street,
-          board,
-          preflopActions,
-          flopActions,
-          turnActions,
-          riverActions,
-          historySpot,
-        }
-      }
-
       const rawSearchQ = new URLSearchParams(window.location.search)
       if (
         (rawSearchQ.get('flop_actions') ?? '') !== flopActions ||
@@ -1154,12 +1084,6 @@ export const StudyPage = clientEntry(
         (rawSearchQ.has('history_spot') && Number(rawSearchQ.get('history_spot')) !== historySpot)
       ) {
         syncBrowserUrl(activeTab)
-      }
-
-      customDraft = {
-        ...customDraft,
-        board: board || 'Ts7h3s',
-        stack: Number(depth) || 30,
       }
 
       const sub = handle.props.subpage ?? ''
@@ -1189,20 +1113,14 @@ export const StudyPage = clientEntry(
         } else if (activeTab === 'plo' || (handle.props.subpage ?? '') === 'plo') {
           ploAbortController?.abort()
           activeTab = 'strategy'
-          gametype = 'Cash6mGeneral_6mNL25R25'
-          depth = '30'
-          board = DEFAULT_OFFLINE_SPOT.board
-          preflopActions = getDefaultPreflopLineForMode(gametype)
-          flopActions = ''
-          turnActions = ''
-          riverActions = ''
-          historySpot = 0
-          spot = DEFAULT_OFFLINE_SPOT
+          const defaultLocation = parseStudySearchParams('')
+          ;({ gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot } = defaultLocation)
+          spot = createStudySpotPreview(defaultLocation)
           customDraft = {
             ...customDraft,
-            board: DEFAULT_OFFLINE_SPOT.board,
-            pot: DEFAULT_OFFLINE_SPOT.potBb,
-            stack: DEFAULT_OFFLINE_SPOT.stackBb,
+            board: spot.board,
+            pot: spot.potBb,
+            stack: spot.stackBb,
             actor: 'OOP',
             facingBetBb: 0,
             locks: [],
@@ -1234,7 +1152,7 @@ export const StudyPage = clientEntry(
         if (initializedBrowser && variant === 'nlholdem') return activeTab
         return 'plo'
       }
-      return initializedBrowser ? activeTab : (handle.props.initialTabs?.tab ?? 'strategy')
+      return activeTab
     }
 
     const selectMatrixDisplay = (display: typeof matrixMetric | 'ranges') => {
@@ -1948,7 +1866,7 @@ export const StudyPage = clientEntry(
 
     return () => {
       const view = currentSection()
-      const dataTab = initializedBrowser ? activeDataTab : (handle.props.initialTabs?.dataTab ?? 'overview')
+      const dataTab = activeDataTab
       const reportNeedle = reportSearch.trim().toLowerCase()
       const visibleReportRows = dataTab === 'reports' && reportNeedle
         ? reportsRows.filter((row) => row.flop.toLowerCase().includes(reportNeedle))
@@ -1988,9 +1906,7 @@ export const StudyPage = clientEntry(
         )
       }
 
-      const matrixView = view === 'custom'
-        ? (initializedBrowser ? customMatrixView : handle.props.initialTabs?.matrixView ?? 'strategy')
-        : view
+      const matrixView = view === 'custom' ? customMatrixView : view
       const isRangeView = matrixView === 'ranges'
       const displayedProgress = solvingCfr ? solveProgress : 100
 
@@ -2045,6 +1961,7 @@ export const StudyPage = clientEntry(
         gametype,
       })
       const showDecisionDetails = showStrategyDetails && !currentStreetStatus.closed
+      const showPostflopWorkspace = boardCardsList.length >= 3 && !currentStreetStatus.closed
       const previousStrategy = currentStreetStatus.needsNextStreetCard && waitingStrategy?.key === waitingNodeKey()
         ? waitingStrategy.spot
         : undefined
@@ -2616,7 +2533,7 @@ export const StudyPage = clientEntry(
                       compactMatrix={compactMatrix}
                       onMatrixClick={onMatrixClick}
                     />
-                    {showStrategyDetails ? <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-5">
+                    {showStrategyDetails || showPostflopWorkspace ? <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-5">
                       <StudyMatrixDisplayOptions
                         sampled={Boolean(sampledPositions)}
                         showStats={showConditionalStats}
@@ -2703,7 +2620,7 @@ export const StudyPage = clientEntry(
               </div>
 
               {/* Bottom Inspector */}
-              {showDecisionDetails ? <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
+              {showDecisionDetails || showPostflopWorkspace ? <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
                 <div class="rw-toggle-group" role="tablist" aria-label="牌桌数据" mix={on('keydown', (event) => handleDataTabKeydown(event))}>
                   {STUDY_DATA_TABS.map(([id, label]) => (
                     <button
@@ -2730,7 +2647,7 @@ export const StudyPage = clientEntry(
                   aria-labelledby={`study-tab-${dataTab}`}
                   tabIndex={0}
                 >
-                  {dataTab === 'breakdown' ? (
+                  {dataTab === 'breakdown' && showDecisionDetails ? (
                     <StudyBreakdown spot={spot} colorByCode={colorByCode} />
                   ) : dataTab === 'reports' ? (
                     <StudyFlopReports
@@ -2755,7 +2672,7 @@ export const StudyPage = clientEntry(
                       onReportHighCardChange={onReportHighCardChange}
                       onOpenReportSpot={onOpenReportSpot}
                     />
-                  ) : (
+                  ) : showDecisionDetails ? (
                     <StudyHandInspector
                       sampledPositions={sampledPositions}
                       spot={spot}
@@ -2766,7 +2683,7 @@ export const StudyPage = clientEntry(
                       chosenCell={chosenCell}
                       onShowOnlyChosenCombosClick={onShowOnlyChosenCombosClick}
                     />
-                  )}
+                  ) : <p class="p-3 text-[12px] text-text-secondary">当前节点暂无策略数据。</p>}
                 </div>
               </div> : null}
             </aside>

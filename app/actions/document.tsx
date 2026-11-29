@@ -12,7 +12,7 @@ import { LoginPage } from './login-page.tsx'
 import { WorkbenchPlay } from './play-page.tsx'
 import { PracticePage } from './practice/page.tsx'
 import { StudyPage } from './study/page.tsx'
-import type { StudyTabs, StudyUrlParams } from './study/public/study-url.ts'
+import type { StudyUrlParams } from './study/public/study-url.ts'
 import { UserPage } from './user/page.tsx'
 
 export type { WorkbenchPage }
@@ -25,8 +25,7 @@ export interface DocumentProps {
   gtoWasmHref?: string
   scriptEntry?: ScriptEntry
   nonce?: string
-  studyTabs?: StudyTabs
-  studyInitialPreflop?: StudyUrlParams
+  studyLocation?: StudyUrlParams
   currentUser?: PublicUser | null
 }
 
@@ -119,7 +118,7 @@ export function Document(handle: Handle<DocumentProps>) {
             ) : page === 'play' ? (
               <WorkbenchPlay />
             ) : page === 'study' ? (
-              <StudyPage active subpage={subpage} initialTabs={handle.props.studyTabs} initialPreflop={handle.props.studyInitialPreflop} />
+              <StudyPage active subpage={subpage} initialLocation={handle.props.studyLocation} />
             ) : page === 'practice' ? (
               <PracticePage active subpage={subpage} />
             ) : page === 'analyze' ? (

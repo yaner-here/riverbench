@@ -6,6 +6,7 @@ import {
   parseBoardCards,
   simulateHandProgression,
   simulatePostflopStreet,
+  type HandProgressionState,
   type PostflopStreetSimulation,
 } from '../../../data/public/hand-progression.ts'
 import { normalizeSampleEvidence } from '../../../data/public/gto-sample-evidence.ts'
@@ -174,9 +175,32 @@ export function getBrowserNodelockRequest(spot: SpotSolutionModel, locks: Nodelo
   return spot.browserSolveRequest && { ...spot.browserSolveRequest, locks }
 }
 
+type StudySpotLocation = Pick<SpotSolutionModel,
+  'gametype' | 'depth' | 'board' | 'preflopActions' | 'flopActions' | 'turnActions' | 'riverActions' | 'historySpot'>
+
+export function createStudySpotPreview(
+  location: StudySpotLocation,
+  progression: HandProgressionState = simulateHandProgression(location),
+): SpotSolutionModel {
+  const { gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot } = location
+  return createClosedSpotState({
+    gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot,
+    spotKey: [gametype, depth, preflopActions, historySpot, board, flopActions, turnActions, riverActions].join('|'),
+    street: progression.street,
+    actorPos: progression.actorPos ?? '',
+    villainPos: progression.villainPos,
+    potType: progression.potType,
+    potBb: progression.currentPotBb,
+    stackBb: progression.actorPos ? progression.actorStackBeforeBb : progression.currentEffectiveStackBb,
+    heroRangeCount: 0,
+    villainRangeCount: 0,
+  })
+}
+
 export function createClosedSpotState(
-  base: SpotSolutionModel,
-  overrides: Partial<SpotSolutionModel>,
+  base: StudySpotLocation & Pick<SpotSolutionModel,
+    'spotKey' | 'street' | 'actorPos' | 'villainPos' | 'potType' | 'potBb' | 'stackBb' | 'heroRangeCount' | 'villainRangeCount'>,
+  overrides: Partial<SpotSolutionModel> = {},
 ): SpotSolutionModel {
   return {
     ...base,

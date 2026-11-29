@@ -35,22 +35,19 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
           'rw-felt-box',
           'data-tst="floating_gmf_selector"',
           'data-tst="gmf_selector_opener"',
-          'data-tst="shrtbtn_practice_spot"',
           'data-tst="matrix-display-strategy"',
           'data-tst="matrix-display-ranges"',
           'data-tst="tab_breakdown"',
           'data-tst="tab_reports"',
           'data-tst="study-custom-settings"',
           'data-tst="study-right-inspector"',
-          'data-tst="study-section-hands"',
-          'data-tst="study-section-summary"',
+          '当前节点暂无策略数据。',
           'data-tst="study-section-filters"',
-          'data-tst="study-section-blockers"',
           'data-tst="study-poker-table"',
         ],
       ],
       ['/solutions?strategy_view=reports', ['翻牌聚合', '全部翻牌', '子集 25', '彩虹面', 'rw-matrix-13x13']],
-      ['/study/breakdown', ['成牌/听牌', 'id="study-data-breakdown"', 'rw-breakdown-kind', 'rw-matrix-13x13']],
+      ['/study/breakdown', ['成牌/听牌', 'id="study-data-breakdown"', '当前节点暂无策略数据。', 'rw-matrix-13x13']],
       ['/study/custom?data_tab=reports', ['id="study-data-reports"', 'data-tst="study-report-filters"', '运行浏览器 CFR 解算']],
       ['/solutions/plo', ['PLO4', 'PLO5', 'PLO4Cash6m500zSimpleAI', 'data-tst="plo-custom-board"']],
       ['/play', ['本地扑克练习', '进入 GTO 训练器', '打开手牌复盘']],
@@ -94,6 +91,21 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     expect(html).toContain('data-action-code="C"')
     expect(html).not.toContain('data-tst="shrtbtn_practice_spot"')
     expect(html).not.toContain('data-tst="matrix-action-frequency-')
+  })
+
+  test('direct postflop requests SSR the requested board without the bundled strategy', async () => {
+    const response = await router.fetch(new Request(
+      'http://127.0.0.1/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-C-C-R2.5-C-F-C-C&board=5sKs6c',
+    ))
+    expect(response.status).toBe(200)
+    const html = await response.text()
+    expect(html).toContain('value="5sKs6c"')
+    expect(html).toContain('aria-label="169 手牌矩阵（暂无策略）"')
+    expect(html).toContain('正在载入当前节点…')
+    for (const staleValue of ['Bet 1.81', '58.7%', 'data-tst="matrix-action-frequency-', 'data-tst="study-section-summary"',
+      'data-tst="study-section-hands"', 'data-tst="shrtbtn_practice_spot"']) {
+      expect(html).not.toContain(staleValue)
+    }
   })
 
   test('Study client modules make zero /api/solve* calls and contain no paywall locks', async () => {

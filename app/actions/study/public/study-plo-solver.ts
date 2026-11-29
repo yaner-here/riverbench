@@ -4,11 +4,10 @@ import { simulateHandProgression } from '../../../data/public/hand-progression.t
 import { runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
-import { DEFAULT_SOLVED_NLH_SPOT } from './default-solved-spot.ts'
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { PLO_SOLVED_SPOT_PRESETS, type PloSolvedSpotPreset } from './study-gmf.ts'
 import { fullTreeAlgorithm, postflopBrowserMethod, postflopNashConvTarget, POSTFLOP_ALGORITHM_LABELS, type StudySolverSettings } from './study-solver-settings.ts'
-import { createClosedSpotState, normalizeBrowserSolve, normalizeSpotSolution, type NodelockEntry } from './study-types.ts'
+import { createStudySpotPreview, normalizeBrowserSolve, normalizeSpotSolution, type NodelockEntry } from './study-types.ts'
 
 type PloSpotRequest = {
   mode: 'plo4' | 'plo5'
@@ -61,7 +60,7 @@ export async function solveStudyPloSpot(
   }
   if (fullTree && cachePolicy !== 'only') {
     onProgress(`正在实时求解 · ${FULL_TREE_LABELS[fullTree]}`, 'solving')
-    const preview = createClosedSpotState(DEFAULT_SOLVED_NLH_SPOT, { ...meta, heroRangeCount: 0, villainRangeCount: 0 })
+    const preview = createStudySpotPreview(meta)
     const result = await solveStudyFullTree(preview, fullTree, wasmBudget, signal)
     if (signal.aborted) return
     return { spot: result, status: '' }

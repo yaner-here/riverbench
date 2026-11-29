@@ -148,7 +148,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
               {statusMessage || formatStrategySource(spot)}
             </span>
           )}
-          {!multiwayPreflop || solvingCfr ? <div class="flex shrink-0 items-center gap-2">
+          {solvingCfr || (showDecisionDetails && !multiwayPreflop) ? <div class="flex shrink-0 items-center gap-2">
             {!livePreflopSampling ? <>
             <div
               role="progressbar"
