@@ -1,135 +1,98 @@
-# RiverBench native poker solver
+# RiverBench · C++17 GTO Solver
 
-Build with CMake 3.16 or later and a C++17 compiler. The library and CLI use the C++ standard library and native threads at runtime. The build includes the [bundled exact arithmetic headers](third_party/README.md) for ambiguous regret updates.
+从一份有限牌局模型（座位、底牌范围、公共牌、可发牌、下注尺寸及收益规则）出发，计算各信息集上每个动作的平均概率。输出按座位给出策略 EV、单方最佳响应 EV 和 NashConv。可用附件的 three-way-river.gto 直接开始。
 
-```sh
-cmake -S native/gto -B build/gto -DCMAKE_BUILD_TYPE=Release
-cmake --build build/gto --config Release
-ctest --test-dir build/gto -C Release --output-on-failure
-```
+## 构建和运行
 
-With a single-configuration generator, run the example and list supported catalog keys as follows. On Windows the executable has an `.exe` suffix. With a multi-configuration generator it is under `build/gto/Release`.
+源码构建需要支持 C++17 的编译器，可选 CMake 或 GNU Make。发行包还附带静态链接的 Linux x86-64 可执行文件，可直接执行 `./bin/linux-x86_64/river-gto --help`。以下 CMake 命令在项目根目录执行：
 
 ```sh
-build/gto/river-gto --profiles
-build/gto/river-gto solve native/gto/examples/heads-up-river.gto
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release --parallel
+./build/river-gto solve examples/three-way-river.gto
+./build/river-gto compact examples/polarized-bet-10.gto --algorithm cfr_plus --iterations 5000
+./build/river-gto --profiles
 ```
 
-The command writes a JSON strategy with actions, expected utilities, unilateral best-response utilities, and NashConv. Each strategy row also reports its on-policy reach, counterfactual reach with the acting seat's contribution removed, and its conditional action EVs. An action EV forces the specified action once, then resumes the reported profile. It is conditional on reaching that information set under the profile, and is `null` if that reach is zero. Both reach measures include chance. The command also reports the profile identifier, depth, utility units, configured iterations, actual worker count, and generated node count. Exit code 0 means the specified model solved for the requested iterations. The caller chooses any acceptable NashConv threshold.
+在 Windows PowerShell 中，使用 Visual Studio 多配置生成器时，可执行文件通常在 `build/Release/river-gto.exe`。命令的参数相同。
 
-See [Offline strategy batches](../../scripts/gto/README.md) for manifest validation, resumable solving, range projection and coverage auditing.
+## 第一次验收
 
+1. 三人河牌示例中，三家各投 10，AA 赢 30 筹码底池。检查净 EV 为 `[20,-10,-10]`、三条策略都以概率 1 过牌、NashConv 为 0。
+2. 将同一文件交给 `compact`。三个座位均未弃牌，应收到 `unsupported_mode` 并返回非零退出码。
+3. 运行底池 20、下注 10 的双人混频题。查找根节点的 JJ、AA 以及下注后持 KK 的策略行。JJ 的下注频率应接近 1/3，AA 应几乎总下注，KK 应约以 2/3 跟注。首位净 EV 应接近 10/3。
+4. 运行 `solve examples/hidden-hand-best-response.gto`。检查第二个座位的 best_response_utility_by_seat 为 −2.5。这个值能够识别根据对手未公开的手牌选择不同动作的错误。
 
-The library exports three headers. Use `gto/solver.hpp` for a perfect-recall extensive-form game with arbitrary finite terminal payoffs, `gto/poker.hpp` for generating a poker game, and `gto/profiles.hpp` for binding a supplied poker model to a Workbench profile. Link the CMake target `gto`.
+`examples/README.md` 给出局面与手算结果的对应关系。`tests/manual-oracles.md` 保留开发前固定的题库，仓库的首个提交仅包含该文件。下载包内保留可离线查看的 Git 历史。
 
-## Model file
+## 如何读结果
 
-The `.gto` format is whitespace-delimited and fields appear in the following order. Text in angle brackets is a placeholder. Counts precede variable-length lists. Seat indices start at 0 and increase clockwise. Chips are integer units.
+- `expected_utility_by_seat[i]` 表示所有人继续使用报告策略时，座位 i 的期望收益。筹码净 EV 包含从手牌开始已投入的筹码。外部死钱及抽水会改变逐座净 EV 之和。
+- `best_response_utility_by_seat[i]` 固定其他玩家的策略，让座位 i 在其可观察的信息范围内优化行动。未公开的其他底牌、尚未发出的公共牌不能用于决定当前动作。
+- `nash_conv` 等于各座位最佳响应增益之和，和 EV 使用同一单位。应结合底池大小解读。在附带的混频题中可直接与手算真值比较。在一般多人局面，有限轮迭代的策略质量由实际报告的偏离增益衡量。
+- `history` 相对于本次求解的起点，`hand` 是该座位自己的底牌。逐行动的条件 EV 表示在此选定该行动一次，再按报告策略继续的期望收益。
 
-```text
-river-gto-v1 (or river-gto-v2)
-mode <catalog_id_or_custom> <nominal_depth_bb> <chips_per_bb>
-variant <nlhe|plo4|plo5>
-utility <chip_ev|icm|pko>
-limits <iterations> <threads> <max_nodes> <max_work> <max_depth> <max_joint_hands>
-[algorithm <vanilla|cfr_plus|dcfr>]                   # river-gto-v2
-state <first_actor> <postflop_first> <odd_chip_first> <minimum_bet> <current_bet> <last_full_raise> <external_dead_pot> <allow_limp> <allow_cold_call> [<initial_street_raises>]
-straddle <seat_or_-1> <amount_or_0>
-rake <specified> [<fraction> <cap> <no_flop_no_drop>]
-board <card_count> [cards...]
-deck <card_count> [cards...]
-seats <seat_count>
-seat <chips_behind> <live_committed_total> <live_committed_this_street> <dead_contribution> <folded> <last_acted_price_or_-1> <hand_count>
-hand <weight> <private_cards...>
-...
-# river-gto-v1 sizing rows:
-raises 0 <count> [sizes...]
-raises 1 <count> [sizes...]
-raises 2 <count> [sizes...]
-raises 3 <count> [sizes...]
+## 建模边界
 
-# river-gto-v2 structured street sizing & nodelocks:
-street_tree <0..3> max_raises <cap_or_-1>
-bets <0 | 1 count [sizes...]>
-oop_bets <0 | 1 count [sizes...]>
-ip_bets <0 | 1 count [sizes...]>
-raises <0 | 1 count [sizes...]>
-oop_raises <0 | 1 count [sizes...]>
-ip_raises <0 | 1 count [sizes...]>
-locks <lock_count>
-lock <seat> <hand_or_*> <public_history_or_-> <action_count> <probabilities...>
-[preflop_sizes <override_count>]
-[preflop_size <public_history_or_-> <size_count> [sizes...]]
-```
+下注尺寸和允许发出的牌共同定义本次求解的博弈。扩大菜单、增加范围组合和增加后续街都可能显著增加工作量。与另一份策略比对时，应使用同一套筹码状态、牌堆、尺寸、收益单位和起始座位。
 
-In v2, the `algorithm` row and the final `initial_street_raises` field on `state` are required. A v1 model omits them. For a v2 street sizing field, `0` selects the fallback and ends the row. Use `1 0` for an explicitly empty sizing list.
+## 选一个有代表性的局面
 
-Repeat `seat` and its `hand` rows for each seat. Boolean fields use `0` or `1`. Each hand supplies two, four, or five private cards depending on the variant. Use rank characters `23456789TJQKA` and suits `cdhs`, for example `As`. Board size 0, 3, 4, or 5 sets the start street. A zero deck count uses the full deck. The private ranges are independent before conditioning on distinct cards and the known board. The runout is sampled without replacement from permitted cards after blockers, with each unordered flop triple enumerated once.
+| 想验证的现象 | 输入或文档 |
+|---|---|
+| 逐条查看 2 至 8 人、翻前至河牌的 84 条行动线 | `examples/action-lines/README.md` 与同目录 `manifest.json` |
+| 在 2 至 8 人桌分别验证未知公共牌下的 AA/55 翻前跟注决策 | `examples/preflop-equity/README.md`，含 7 条完整回放和对应加权范围快照 |
+| 翻前冷 4-bet、翻牌挤压后过牌加注、三人转牌领打等七条带独立范围的长线 | `examples/range-lines/README.md` |
+| 八人桌中短码全下，转河牌两人继续争边池 | `examples/range-lines/eight-handed-short-stack-side-pot.{replay,spot}.gto` |
+| 精确检查混合策略、底牌阻挡、Omaha 用牌限制、奇数筹码 | `examples/README.md` 与 `tests/manual-oracles.md` |
+| 在自己的 C++ 程序内调用 | `include/river_gto.hpp` 中的 legal_actions、replay、solve |
 
-Live commitments count toward side-pot eligibility. Dead contributions such as antes are separate and go into the main pot. Chips behind exclude commitments. `current_bet` and `last_full_raise` describe the initial street. `last_acted_price` describes the price after that seat's last action, or `-1` for a seat that has yet to act. Leave this field at `-1` for a forced blind or straddle that still has its option. Subsequent streets start at `postflop_first` and skip seats unable to act. `odd_chip_first` determines the clockwise order for tied split pots. Initial ranges are also required for folded seats when their hole cards are dead.
+## CLI 输入
 
-Supply raise candidates as `to <street_total>`, `pot <fraction>`, or `allin`. The pot fraction applies to the pot after the call. Pot fractions must be positive. The generator drops candidates outside the current legal range and deduplicates equal amounts. Legal passive moves check or call, with fold available when facing a bet. The No Limp profile disallows unraised preflop calls. The Simple cash profile disallows cold calls before the seat acts when facing a raise and the seat has less than a full blind invested on that street. A lone player with chips can respond to all-ins. These are explicit abstraction rules for this engine.
+原生 CLI 接收以 `river-gto-v1` 起始的文本，`#` 后为行内注释；命令接受文件名或 `-` 表示标准输入。动作 `raise_to N` 中的 N 是本街总投入，包含该玩家本街先前投入。NLHE 每个组合给两张底牌，PLO4/PLO5 分别给四张或五张。
 
-A preflop v2 model can optionally replace the aggressive sizes at exact public decision histories with `preflop_sizes` after `locks`. A history uses native zero-based action labels such as `/0=raise:250/1=fold`. Use `-` for the model's root, including a snapshot taken after earlier actions. An empty list removes aggressive actions from that decision. Check, call, fold, minimum raise, stack and pot-limit restrictions, and the configured street raise cap still follow the regular rules. Replay and solve use the same size selection.
+| 指令 | 字段和含义 |
+|---|---|
+| mode | `custom odd_chip_first chips_per_bb`，或将 custom 换成预设标识 |
+| variant / utility | 牌种 `nlhe/plo4/plo5`。收益 `chip_ev/icm/pko/chip_ev_pko` |
+| limits | `iterations threads max_nodes max_work max_depth max_joint_hands [max_policy_cells]` |
+| state | `actor postflop_first current_bet last_full_raise raises_this_street minimum_bet external_dead_pot allow_limp allow_cold_call` |
+| board / deck | 张数及两字符牌码。board 允许 0/3/4/5 张；deck 给出允许后续发出的牌，可包含已出现的公共牌。空牌堆使用标准牌堆 |
+| seats / seat / hand | `seats N` 后，各座位依次给 `seat behind committed street_committed dead_committed folded last_acted_price range_count`，随后列 `hand weight CARD...`。last_acted_price 为 -1 表示本街尚未行动 |
+| raises / bets / sizes | `raises street cap` 规定本街最多几次主动下注或加注。`bets street ...` 指无人下注时的尺寸、`sizes street ...` 指面对下注时的加注尺寸。街号为 0..3，可用到价整数、底池百分比、allin |
+| 位置与历史 | `oop_bets/ip_bets/oop_raises/ip_raises street ...` 覆盖默认菜单。`preflop_override HISTORY ...` 指定翻前历史的额外尺寸约定 |
+| posts / play / deal | 回放以已记入座位投入的强制盲注开始，`posts button sb_seat bb_seat sb bb`；之后各行如 `play 2 raise_to 6`、`play 0 fold`、`deal 2c 3d 7h` |
+| lock | `lock seat history hand action=prob ...`，根历史写 `-`，全部手牌用 `*`，具体组合可写 `AsAh`。例见 hidden-hand-best-response.gto |
+| straddle / rake | `straddle seat amount`，无 straddle 写 `-1 0`。`rake enabled fraction cap no_flop_no_drop`，份额用 0..1 |
+| prizes / off_table / bounties | 各名次奖金、其他在赛选手筹码、`bounties cash_fraction progressive_value_factor by_seat...` |
 
-For a cash catalog profile, supply rake explicitly, including `rake 1 0 0 0` for zero rake. With rake enabled, the solver computes `min(cap, floor(contested_pots × fraction))` once and draws it from the main pot first. `no_flop_no_drop` exempts hands that end before the flop. Uncalled chips are returned before the rake calculation. Pot-fraction targets and rake are rounded down to whole chips, allowing one floating-point ULP at an integer boundary for decimal inputs.
+跟注、底池、输赢和下注额的原生单位都是整数筹码。底池比例加注以补齐跟注之后的底池为基数。每手牌与范围权重共同构成模型，互斥组合剔除后归一化。回放只校验公开行动，求解快照的各座范围由输入方给出。需要再次评估固定策略时，可利用 lock 指定动作概率；最佳响应在给定锁约束内计算。
 
-For `icm` or `pko`, append the following fields. `pko` additionally requires the last line, with one head bounty per seat.
+## 构建环境和奖金约定
 
-```text
-prizes <count> <first_place> <second_place> ...
-outside <count> [remaining_off_table_stacks...]
-bounties <cash_fraction> <progressive_value_factor> <seat_0_bounty> ...
-```
+Linux 下也可在项目根目录直接执行 `make -j2`。内核以确定性单线程计算，`threads` 保留为预算接口参数。ICM 报告相对手牌开始时的奖金权益变化，支持桌外筹码，桌上加桌外最多 16 人。PKO 在该变化上加上击败对手的赏金收益；线性模式则加到净筹码 EV 上。赏金计入值为 bounty × [cash_fraction + (1−cash_fraction) × progressive_value_factor]，应按模型需要选择量纲和系数。
 
-Tournament utilities use prize units. The built-in ICM model supports up to 16 remaining contestants, including off-table stacks. Simultaneous busts rank by chips at the start of the hand. Equal starting stacks split the prizes for their tied places. For PKO, each busted seat's bounty is split among the winners of the highest contested pot it was eligible to win. The utility credits the prescribed cash share and multiplies the remaining share by the supplied progression value factor. The model values new bounty increments for their recipients using that explicit factor.
+原附件只提供了部分可执行输入、接口草案及功能行为说明。包中的扩展字段、预设 ID 和序列化格式按本实现的公开约定提供。验收依据为手工真值、独立枚举和两种求解模式的交叉检查。
 
-`custom` uses depth `0`. Named profiles accept the 19 catalog identifiers and 65 nominal depth keys. The binding checks the variant, table size, blind unit and depth key. Ante and straddle profiles require declared contributions, and PKO requires explicit prizes and bounty inputs. Actual stack sizes, ranges, future board model, sizing trees, rake schedules, and tournament rules come from the caller. The catalog keys do not supply production spot models or strategies. Existing Workbench SQLite strategy data is independent of this executable.
+## 八人桌的抓诈唬门槛
 
-## Solver behavior and bounds
+`examples/side-pot-threshold/` 的三道河牌题用同一条 8 人跨街行动线，只改变下注者的价值牌与诈唬牌权重。短码必胜主池，深码面对的跟注差额为 48，跟注后可争的边池为 208。由此可手算出诈唬比例的分界点 3/13；题库分别取 1/5、3/13、3/5，检验弃牌、无差异和跟注。在无差异局面，验收只比较动作价值及总频率。
 
-Synchronous full-tree CFR freezes the strategy for each iteration. Each player with a decision has an independent work partition with a fixed tree and action order. Workers update disjoint regret and average-strategy rows. The final evaluation includes every seat. A player with no decisions has the same expected and best-response utility. Parallel lane count is bounded by the requested threads, seats participating in the phase, and a scratch-memory budget. The CLI reports the highest lane count used across training and evaluation. On a fixed binary and model, changing only the thread count preserves the traversal order and strategy results.
+## 本地 Study
 
-The reported profile averages each player's behavior with its own reach weights. Training accumulates payoff differences between actions with compensated summation and tracks rounding bounds. A regret increment with an unresolved sign is recomputed from original weights, chance edges, policies, and terminal utilities using exact rationals. Best response selects a single action per information set, using chance and opponent reach to evaluate the action across all member histories. NashConv is the sum of unilateral gains in the configured units. Finite-iteration CFR yields a candidate profile. Multiplayer or general-sum games can retain a positive NashConv even with more iterations.
+编译后从项目根目录执行 `python3 study/server.py`，用浏览器打开 `http://127.0.0.1:8765/`。使用多配置 CMake 构建的 Windows 用户可执行 `py study/server.py --cli build/Release/river-gto.exe`。网页通过本机 CLI 求解，试牌时可分别选择全树、双人 Compact、快速翻前或翻后单街。快速模式用一名代表对手并按实际对手人数近似调整范围强弱。网页全树保留当前局面的原座位，后续街过牌至摊牌。原生 CLI 可以为后续街继续配置下注和加注。
 
-The engine materializes its entire abstract game tree. Node, depth, range-enumeration, and player-node work limits stop oversized solves with an error. Explicit generic trees have up to 64 players, and both builders enforce a hard recursion depth ceiling of 1,024 tree edges. A preflop model with completely unrestricted ranges and runouts can exceed the limits. Use explicit bounded models for local solves. Information-set keys in poker output contain sorted private card codes followed by the public history. A card code is `4 × rank_index + suit_index` using the rank and suit order above.
+## 下注重开的规则参考
 
-## Verify a public action trace
+短码加注重开下注权使用完整加注与累计增量判定。翻后最低下注为 100、首个下注是短码全下 20 时，未行动者如做普通加注，最小到价为 120。测试另行区分翻前短大盲。
 
-```sh
-build/gto/river-gto replay preflop.gto path.trace
-```
+- [Poker TDA 规则，Re-Opening the Bet](https://www.pokertda.com/view-poker-tda-rules/)
+- [Montana 官方扑克规则，No-Limit Rules](https://www.dojmt.gov/wp-content/uploads/Official-Montana-Poker-Rule-Book-revised-May-2014-Finished-Draft.pdf)
 
-Supply the preflop model immediately after forced posts and before any player acts. For public replay, each seat may declare zero private hands. The model still supplies its real seat stacks, blinds, live straddle if applicable, dead contributions, deck and betting candidates. Replay handles the standard clockwise dealer and blind order, including the heads-up dealer/small-blind seat, and at most one fully posted live straddle immediately after the big blind. It rejects inconsistent forced contributions, actions after a terminal state, outstanding preflop actions and flops without a pending decision.
+## 一键复验
 
-The trace names seats in clockwise order. In the `forced` row the three names are button, small blind and big blind, followed by their nominal blind amounts.
+在项目根目录运行 `make test`；CMake 构建可运行 `ctest --test-dir build -C Release --output-on-failure`。数值结果、最坏误差、独立枚举方式和浏览器复验见 `tests/RESULTS.md`。
 
-```text
-river-gto-trace-v1
-seats 2 SB BB
-forced SB SB BB 1 2
-actions 2
-act SB raise:5
-act BB call
-flop 3 As Kd 7c
-```
+## 数学单元测试与逐手查询
 
-The output gives the exact board in supplied order, the named next actor, seat stacks and contributions, pot, legal root actions and native action history. The flop segment of the native history orders cards by native card code. The replay and solver use the same actor selection, action validation, state updates and street transitions. Replay checks public legality under the supplied model and does no strategy computation.
-
-Replace `flop …` with `preflop <expected seat name>` to stop at an open preflop decision and verify the actual named actor. The prefix may be empty for the first decision. A completed or terminal preflop round is rejected for a preflop target. Each replayed seat also reports its last acted price, with `null` for a seat that has not acted on the current street.
-
-## Compact Postflop & MCCFR Backends
-
-`river-gto compact MODEL [--cfr+|--dcfr] [--float] [--compress-runouts] [--max-cells N]` runs the exact postflop 2-active-seat public-tree solver starting on the **flop** (3-street public tree with direct 2-card unordered all-in runout settlement), **turn**, or **river**. It supports **NLHE, PLO4, and PLO5**, plus `chip_ev` (with optional rake), `chip_ev_pko` (linear chip EV + head bounties), `icm`, and `pko` terminal utilities across 2-to-10-seat tables whenever two seats remain active postflop (folded seats may omit ranges or declare one dead-card combination, and receive exact expected bystander tournament utilities). Every evaluated strategy row also reports exact conditional showdown `"equity"`. `--compress-runouts` merges exact suit-isomorphic chance runout orbits without approximation error, `--float` halves policy memory using 32-bit float regrets/averages, and `--max-cells N` configures the policy cell ceiling. Its exact schemas (`river-gto-compact-flop/v1`, `river-gto-compact-turn/v1`, `river-gto-compact-river/v1`) are accepted by `scripts/gto/batch.ts` and `scripts/gto/audit.ts` when `backend: "compact"` is configured.
-
-Compact defaults to DCFR for v1 models in the CLI and WASM and for C++ calls that omit options. For v2 models, use `algorithm cfr_plus` or `algorithm dcfr`. The CLI flags can override the model's selection.
-
-`river-gto sample MODEL SEED [--uniform-private] [--canonical|--buckets N|--postflop-buckets N] [--threads N] [--cfr+] [--eval M]` runs deterministic multi-threaded external-sampling MCCFR across `chip_ev`, `chip_ev_pko`, `icm`, and `pko` models for NLHE, PLO4, and PLO5, including behavioral nodelocking (`locks`). `--canonical` applies $S_4$ canonical suit isomorphism while preserving strict perfect recall across preflop, flop, turn, and river histories (collapsing 1,326 NLHE preflop combos into 169 canonical classes, and 270,725 PLO4 preflop combos into 16,432 canonical classes). `--buckets N` (`2..4096`) applies multi-street hand-strength and board-texture bucketing. `--postflop-buckets N` preserves the canonical 169 preflop classes and includes their identity, each postflop strength bucket, and textured public history in later decisions. This option supports NLHE models starting preflop without node locks.
-
-With `--eval M`, the frozen-profile evaluator selects unilateral responses using `M` deals per active seat and scores those responses using another `M` independent deals per active seat. The JSON reports `sampled_br_evaluation: "holdout"`, `expected_utilities`, `sampled_best_response_utilities`, `sampled_nash_conv`, and per-row `reach`, `counterfactual_reach`, `action_evs`, and `equity`. The per-row statistics and both utility vectors use the scoring batch.
-
-Sample output records the requested `abstraction` and the actual `effective_abstraction`. The `--canonical` backend falls back to concrete keys if suit permutations that preserve the starting board can change any seat's weighted range, the future runout deck, or a custom utility that has not declared rank-only behavior. Models with node locks use concrete keys so each lock applies only to its declared hand and history.
-
-An untrained information set uses any matching `node_locks` entry, then uniform probabilities if it has no lock. The JSON lists these normalized locks even when training did not visit them. Response selection includes untrained decisions present in the first batch and respects the locks. Decisions absent from the first batch follow the frozen profile, including its lock and uniform fallbacks. `sampled_nash_conv` is the signed sum of the measured gains of the fitted responses. Sampling noise and incomplete response selection can produce negative gains. Use the complete tree to verify the profile on tractable models.
-
-`river-gto replay MODEL TRACE` accepts both `river-gto-trace-v1` (preflop and flop-root targets) and `river-gto-trace-v2` (arbitrary multi-street action and community-card traces up to any open preflop, flop, turn, or river decision, reporting `street` and `initial_street_raises`).
+运行 `make native-test` 执行 49 项既有 API 检查、118 道手算局面以及六人桌的 1,081 种河牌底牌逐手对拍。在该六人桌范例中，先按完整历史调用 replay，再给当前节点填入每个座位的条件范围。执行 `build/river-all-combos --csv hands.csv` 导出每个合法底牌组合的完整动作概率、动作 EV 和到达率。[逐题运行说明](tests/MATH_CASES.md) · [完整算法与速度报告](benchmark-results/gto-solver-test-report.html) · [逐手查询示例输出](benchmark-results/six-max-1081-hands.csv)

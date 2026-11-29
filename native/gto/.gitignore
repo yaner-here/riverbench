@@ -1,0 +1,4 @@
+/build*/
+/.verify*/
+__pycache__/
+*.pyc

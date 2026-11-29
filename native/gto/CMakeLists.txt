@@ -1,90 +1,30 @@
 cmake_minimum_required(VERSION 3.16)
-project(riverbench_gto LANGUAGES CXX)
-
-if(NOT EMSCRIPTEN)
-  find_package(Threads REQUIRED)
-endif()
-
-set(exact_archive "${CMAKE_CURRENT_SOURCE_DIR}/third_party/boost-exact-1.89.0.tar.gz")
-set(exact_headers "${CMAKE_CURRENT_BINARY_DIR}/exact-headers")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${exact_archive}")
-if(NOT EXISTS "${exact_headers}/boost/multiprecision/cpp_int.hpp"
-   OR "${exact_archive}" IS_NEWER_THAN "${exact_headers}/archive.stamp")
-  file(MAKE_DIRECTORY "${exact_headers}")
-  execute_process(COMMAND "${CMAKE_COMMAND}" -E tar xzf "${exact_archive}"
-    WORKING_DIRECTORY "${exact_headers}" RESULT_VARIABLE exact_unpack_status)
-  if(NOT exact_unpack_status EQUAL 0)
-    message(FATAL_ERROR "Could not extract the bundled headers for exact regret arithmetic")
-  endif()
-  file(TOUCH "${exact_headers}/archive.stamp")
-endif()
-
-add_library(gto STATIC
-  src/solver.cpp
-  src/exact_regret.cpp
-  src/cards.cpp
-  src/abstraction.cpp
-  src/poker.cpp
-  src/profiles.cpp
-  src/compact_river.cpp
-)
-target_compile_features(gto PUBLIC cxx_std_17)
-target_include_directories(gto PUBLIC include)
-target_include_directories(gto SYSTEM PRIVATE "${exact_headers}")
-if(NOT EMSCRIPTEN)
-  target_link_libraries(gto PUBLIC Threads::Threads)
-endif()
-set_target_properties(gto PROPERTIES CXX_EXTENSIONS OFF)
-
-if(EMSCRIPTEN)
-  add_executable(river-gto-wasm src/wasm_api.cpp)
-  target_link_libraries(river-gto-wasm PRIVATE gto)
-  set_target_properties(river-gto-wasm PROPERTIES
-    CXX_EXTENSIONS OFF
-    OUTPUT_NAME "river-gto"
-    SUFFIX ".wasm"
-  )
-  target_compile_options(gto PRIVATE -O3 -msimd128 -fwasm-exceptions)
-  target_compile_options(river-gto-wasm PRIVATE -O3 -msimd128 -fwasm-exceptions)
-  target_link_options(river-gto-wasm PRIVATE
-    -O3
-    -msimd128
-    -fwasm-exceptions
-    --no-entry
-    -sSTANDALONE_WASM=1
-    -sALLOW_MEMORY_GROWTH=1
-    -sINITIAL_MEMORY=16777216
-    -Wl,--export=gto_alloc
-    -Wl,--export=gto_free
-    -Wl,--export=gto_last_error
-    -Wl,--export=gto_output_data
-    -Wl,--export=gto_output_size
-    -Wl,--export=gto_rank_hand
-    -Wl,--export=gto_sample_preflop
-    -Wl,--export=gto_sample_preflop_create
-    -Wl,--export=gto_sample_preflop_step
-    -Wl,--export=gto_sample_preflop_report
-    -Wl,--export=gto_sample_preflop_destroy
-    -Wl,--export=gto_solve_full_tree
-    -Wl,--export=gto_compact_create
-    -Wl,--export=gto_compact_step
-    -Wl,--export=gto_compact_finalize
-    -Wl,--export=gto_compact_destroy
-    -Wl,--export=gto_fast_create
-    -Wl,--export=gto_fast_step_runouts
-    -Wl,--export=gto_fast_step_cfr
-    -Wl,--export=gto_fast_finalize
-    -Wl,--export=gto_fast_destroy
-    -Wl,--export=gto_solve_river_tree
-    -Wl,--export=gto_solve_public_tree
-  )
-else()
-  add_executable(river-gto src/main.cpp)
-  target_link_libraries(river-gto PRIVATE gto)
-  set_target_properties(river-gto PROPERTIES CXX_EXTENSIONS OFF)
-
-  include(CTest)
-  if(BUILD_TESTING AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/tests/CMakeLists.txt")
-    add_subdirectory(tests)
-  endif()
+project(river_gto VERSION 1.0 LANGUAGES CXX)
+add_library(river_gto STATIC src/game.cpp src/solver.cpp)
+target_compile_features(river_gto PUBLIC cxx_std_17)
+target_include_directories(river_gto PUBLIC include)
+add_library(river_gto_input STATIC src/gto_input.cpp)
+target_include_directories(river_gto_input PUBLIC src)
+target_link_libraries(river_gto_input PUBLIC river_gto)
+add_executable(river-gto src/cli.cpp)
+target_link_libraries(river-gto PRIVATE river_gto_input)
+enable_testing()
+add_executable(river-acceptance tests/acceptance.cpp)
+target_link_libraries(river-acceptance PRIVATE river_gto)
+add_test(NAME api-acceptance COMMAND river-acceptance)
+add_executable(river-all-combos tests/all_river_combos.cpp)
+target_link_libraries(river-all-combos PRIVATE river_gto)
+add_test(NAME coverage.six-max-all-river-combos COMMAND river-all-combos)
+set_tests_properties(coverage.six-max-all-river-combos PROPERTIES LABELS "native;coverage")
+add_executable(river-math-cases tests/math_cases.cpp)
+target_link_libraries(river-math-cases PRIVATE river_gto_input)
+file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/river-math-binary-$<CONFIG>.txt"
+     CONTENT "$<TARGET_FILE:river-math-cases>\n${CMAKE_CURRENT_SOURCE_DIR}\n")
+configure_file(tests/register_math.cmake register_math.cmake COPYONLY)
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${CMAKE_CURRENT_BINARY_DIR}/register_math.cmake")
+find_package(Python3 COMPONENTS Interpreter)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME cli-reference COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/blackbox.py $<TARGET_FILE:river-gto>)
+  add_test(NAME action-lines COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/action_lines.py $<TARGET_FILE:river-gto>)
+  add_test(NAME study-http COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tests/study.py $<TARGET_FILE:river-gto>)
 endif()

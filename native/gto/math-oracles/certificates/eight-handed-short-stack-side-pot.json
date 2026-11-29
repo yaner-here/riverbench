@@ -1,0 +1,99 @@
+{
+ "players": [
+  5,
+  7
+ ],
+ "worlds": 8,
+ "ordered_deals": 8,
+ "terminals": 32,
+ "weighted_sequence_cells": 12,
+ "ev": [
+  "-1",
+  "-2",
+  "-18",
+  "-2",
+  "0",
+  "-158/3",
+  "59",
+  "50/3"
+ ],
+ "best_response": [
+  "-1",
+  "-2",
+  "-18",
+  "-2",
+  "0",
+  "-158/3",
+  "59",
+  "50/3"
+ ],
+ "gains": [
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0",
+  "0"
+ ],
+ "nashconv": "0",
+ "policy": [
+  {
+   "seat": 5,
+   "history": "",
+   "hand": "AdQd",
+   "actions": [
+    "fold",
+    "call",
+    "raise_to:112"
+   ],
+   "probability": [
+    "0",
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 5,
+   "history": "",
+   "hand": "KsQs",
+   "actions": [
+    "fold",
+    "call",
+    "raise_to:112"
+   ],
+   "probability": [
+    "0",
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 7,
+   "history": "5:raise_to:112",
+   "hand": "Kh9c",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 7,
+   "history": "5:raise_to:112",
+   "hand": "JdTd",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  }
+ ]
+}

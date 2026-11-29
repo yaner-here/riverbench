@@ -1,0 +1,1015 @@
+{
+ "players": [
+  1,
+  2
+ ],
+ "worlds": 6,
+ "ordered_deals": 36,
+ "terminals": 216,
+ "weighted_sequence_cells": 183,
+ "ev": [
+  "-1",
+  "310651967/9448526",
+  "-244512285/9448526",
+  "-6"
+ ],
+ "best_response": [
+  "-1",
+  "310651967/9448526",
+  "-244512285/9448526",
+  "-6"
+ ],
+ "gains": [
+  "0",
+  "0",
+  "0",
+  "0"
+ ],
+ "nashconv": "0",
+ "policy": [
+  {
+   "seat": 1,
+   "history": "2:call/deal:4h",
+   "hand": "AsAc",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Ah",
+   "hand": "AsAc",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "5243/28289",
+    "23046/28289"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Ah/1:check/2:raise_to:20",
+   "hand": "AsAc",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Td",
+   "hand": "AsAc",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Td/1:check/2:raise_to:20",
+   "hand": "AsAc",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Ah",
+   "hand": "AsAc",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:4h",
+   "hand": "AsAc",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "5243/28289",
+    "23046/28289"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:4h/1:check/2:raise_to:20",
+   "hand": "AsAc",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:Td",
+   "hand": "AsAc",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "5243/28289",
+    "23046/28289"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:Td/1:check/2:raise_to:20",
+   "hand": "AsAc",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Td",
+   "hand": "AsAc",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Td/1:check/2:check/deal:4h",
+   "hand": "AsAc",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Td/1:check/2:check/deal:4h/1:check/2:raise_to:20",
+   "hand": "AsAc",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "31/167",
+    "136/167"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Td/1:check/2:check/deal:Ah",
+   "hand": "AsAc",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "5243/28289",
+    "23046/28289"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Td/1:check/2:check/deal:Ah/1:check/2:raise_to:20",
+   "hand": "AsAc",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:4h",
+   "hand": "AdKd",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Ah",
+   "hand": "AdKd",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "20009/28289",
+    "8280/28289"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Ah/1:check/2:raise_to:20",
+   "hand": "AdKd",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "40/187",
+    "147/187"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Td",
+   "hand": "AdKd",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Td/1:check/2:raise_to:20",
+   "hand": "AdKd",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Ah",
+   "hand": "AdKd",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:4h",
+   "hand": "AdKd",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "20009/28289",
+    "8280/28289"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:4h/1:check/2:raise_to:20",
+   "hand": "AdKd",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "40/187",
+    "147/187"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:Td",
+   "hand": "AdKd",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "20009/28289",
+    "8280/28289"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:Td/1:check/2:raise_to:20",
+   "hand": "AdKd",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "40/187",
+    "147/187"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Td",
+   "hand": "AdKd",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Td/1:check/2:check/deal:4h",
+   "hand": "AdKd",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Td/1:check/2:check/deal:4h/1:check/2:raise_to:20",
+   "hand": "AdKd",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Td/1:check/2:check/deal:Ah",
+   "hand": "AdKd",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "20009/28289",
+    "8280/28289"
+   ]
+  },
+  {
+   "seat": 1,
+   "history": "2:call/deal:Td/1:check/2:check/deal:Ah/1:check/2:raise_to:20",
+   "hand": "AdKd",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "40/187",
+    "147/187"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "",
+   "hand": "7h6h",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check",
+   "hand": "7h6h",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Ah/1:check",
+   "hand": "7h6h",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "3740/28289",
+    "24549/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Ah/1:raise_to:20",
+   "hand": "7h6h",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "800/28289",
+    "27489/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Td/1:check",
+   "hand": "7h6h",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Td/1:raise_to:20",
+   "hand": "7h6h",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check",
+   "hand": "7h6h",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:4h/1:check",
+   "hand": "7h6h",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "3740/28289",
+    "24549/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:4h/1:raise_to:20",
+   "hand": "7h6h",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "800/28289",
+    "27489/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:Td/1:check",
+   "hand": "7h6h",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "3740/28289",
+    "24549/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:Td/1:raise_to:20",
+   "hand": "7h6h",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "800/28289",
+    "27489/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check",
+   "hand": "7h6h",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:4h/1:check",
+   "hand": "7h6h",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:4h/1:raise_to:20",
+   "hand": "7h6h",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:Ah/1:check",
+   "hand": "7h6h",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "3740/28289",
+    "24549/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:Ah/1:raise_to:20",
+   "hand": "7h6h",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "800/28289",
+    "27489/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "",
+   "hand": "QsQh",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "461/501",
+    "40/501"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check",
+   "hand": "QsQh",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Ah/1:check",
+   "hand": "QsQh",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "3740/28289",
+    "24549/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Ah/1:raise_to:20",
+   "hand": "QsQh",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Td/1:check",
+   "hand": "QsQh",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Td/1:raise_to:20",
+   "hand": "QsQh",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check",
+   "hand": "QsQh",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:4h/1:check",
+   "hand": "QsQh",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "3740/28289",
+    "24549/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:4h/1:raise_to:20",
+   "hand": "QsQh",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:Td/1:check",
+   "hand": "QsQh",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "3740/28289",
+    "24549/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:Td/1:raise_to:20",
+   "hand": "QsQh",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check",
+   "hand": "QsQh",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:4h/1:check",
+   "hand": "QsQh",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:4h/1:raise_to:20",
+   "hand": "QsQh",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "0",
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:Ah/1:check",
+   "hand": "QsQh",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "3740/28289",
+    "24549/28289"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:Ah/1:raise_to:20",
+   "hand": "QsQh",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "",
+   "hand": "KsJs",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1",
+    "0"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check",
+   "hand": "KsJs",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Ah/1:check",
+   "hand": "KsJs",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Ah/1:raise_to:20",
+   "hand": "KsJs",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Td/1:check",
+   "hand": "KsJs",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:4h/1:check/2:check/deal:Td/1:raise_to:20",
+   "hand": "KsJs",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check",
+   "hand": "KsJs",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:4h/1:check",
+   "hand": "KsJs",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:4h/1:raise_to:20",
+   "hand": "KsJs",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:Td/1:check",
+   "hand": "KsJs",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Ah/1:check/2:check/deal:Td/1:raise_to:20",
+   "hand": "KsJs",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check",
+   "hand": "KsJs",
+   "actions": [
+    "check"
+   ],
+   "probability": [
+    "1"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:4h/1:check",
+   "hand": "KsJs",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:4h/1:raise_to:20",
+   "hand": "KsJs",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:Ah/1:check",
+   "hand": "KsJs",
+   "actions": [
+    "check",
+    "raise_to:20"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  },
+  {
+   "seat": 2,
+   "history": "2:call/deal:Td/1:check/2:check/deal:Ah/1:raise_to:20",
+   "hand": "KsJs",
+   "actions": [
+    "fold",
+    "call"
+   ],
+   "probability": [
+    "1/2",
+    "1/2"
+   ]
+  }
+ ]
+}
