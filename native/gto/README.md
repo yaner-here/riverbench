@@ -56,7 +56,7 @@ cmake --build build --config Release --parallel
 | mode | `custom odd_chip_first chips_per_bb`，或将 custom 换成预设标识 |
 | variant / utility | 牌种 `nlhe/plo4/plo5`。收益 `chip_ev/icm/pko/chip_ev_pko` |
 | limits | `iterations threads max_nodes max_work max_depth max_joint_hands [max_policy_cells]` |
-| state | `actor postflop_first current_bet last_full_raise raises_this_street minimum_bet external_dead_pot allow_limp allow_cold_call` |
+| state | `actor postflop_first current_bet last_full_raise raises_this_street minimum_bet external_dead_pot allow_limp allow_cold_call`。`allow_limp` 为 0 时禁止首入跟注，为 1 时允许所有位置首入跟注，为 2 时仅允许 SB 补齐盲注 |
 | board / deck | 张数及两字符牌码。board 允许 0/3/4/5 张；deck 给出允许后续发出的牌，可包含已出现的公共牌。空牌堆使用标准牌堆 |
 | seats / seat / hand | `seats N` 后，各座位依次给 `seat behind committed street_committed dead_committed folded last_acted_price range_count`，随后列 `hand weight CARD...`。last_acted_price 为 -1 表示本街尚未行动 |
 | raises / bets / sizes | `raises street cap` 规定本街最多几次主动下注或加注。`bets street ...` 指无人下注时的尺寸、`sizes street ...` 指面对下注时的加注尺寸。街号为 0..3，可用到价整数、底池百分比、allin |

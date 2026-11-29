@@ -2,8 +2,9 @@ import { deck, handClass, parseRange } from '../../data/public/poker.js'
 import type { FullTreeAlgorithm, FullTreePlan } from '../../data/public/full-tree.ts'
 import { DEFAULT_NASH_CONV_TARGET_BB } from '../../data/public/wasm-solver.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
-import { estimateStudyPreflopRangeForSeat, parseBoardCards, RANKS_DESC, simulateHandProgression, SUITS } from '../../data/public/hand-progression.ts'
-import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec } from '../../data/gto/profile-specs.ts'
+import { DEFAULT_HOLDEM_BET_PCTS, estimateStudyPreflopRangeForSeat, parseBoardCards, postflopCommitmentTarget, RANKS_DESC, simulateHandProgression, SUITS } from '../../data/public/hand-progression.ts'
+import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec, nl25OpeningSizeOverrides, type SizeSpec } from '../../data/gto/profile-specs.ts'
+import { NL25_SB_COMPLETE_PROFILE } from '../../data/public/nl25-game-modes.ts'
 
 const CHIPS_PER_BB = 100
 const CHECKDOWN = { maxRaises: 0, bets: [], raises: [] }
@@ -109,6 +110,9 @@ export function prepareFullTreePlan(
     throw new Error('公共牌无效。')
   }
   const position = simulateHandProgression({ ...query, depth: depthBb, board: board.join(''), playersCount: profile.seats.length })
+  if (position.preflop.disallowedOpeningLimp) {
+    throw new Error(`${position.preflop.disallowedOpeningLimp} 在此牌桌不能首入跟注。可用允许首入跟注的 NL25 牌桌回放这条线路。`)
+  }
   const street = board.length === 0 ? 0 : board.length - 2
   const actor = position.actorPos === null ? -1 : profile.seats.indexOf(position.actorPos)
   if (actor < 0 || (street ? position.street === 'preflop' : position.preflop.closed)) {
@@ -142,13 +146,15 @@ export function prepareFullTreePlan(
   }
   const holeCards = profile.variant === 'plo5' ? 5 : profile.variant === 'plo4' ? 4 : 2
   const survive = new Set(position.currentActivePositions)
+  const multiwayHoldem = holeCards === 2 && survive.size > 2
   const seats = forced.seats.map((state) => ({ ...state, hands: [] as Hand[] }))
   const widePreflop = street === 0 && survive.size >= 5
   // A reraise response adds many showdown branches. Keep the denser tree and
   // runout sampling within the live-seat limit for the browser's WASM budget.
   const raisedHoldemPreflop = holeCards === 2 && street === 0 && position.preflop.raisesCount > 0 &&
     survive.size <= MAX_LIVE_SEATS_FOR_RAISED_PREFLOP_MODEL
-  const preflopRaises = raisedHoldemPreflop ? 2 : 1
+  const sbCompletePreset = profile.id === NL25_SB_COMPLETE_PROFILE
+  const preflopRaises = raisedHoldemPreflop || sbCompletePreset ? 2 : 1
   let actorRangeClasses: number | undefined
   // On the turn the shared tree enumerates every legal river, and on a
   // complete board it evaluates the one known showdown.
@@ -187,18 +193,44 @@ export function prepareFullTreePlan(
     }
   }
 
+  const currentMenu: { maxRaises: number; bets: SizeSpec[]; raises: SizeSpec[] } = {
+    maxRaises: 1,
+    bets: [{ kind: 'pot', fraction: street === 1 ? 0.5 : 0.66 }],
+    raises: [{ kind: 'pot', fraction: 0.75 }],
+  }
+  if (multiwayHoldem && position.street !== 'preflop') {
+    const current = position[position.street]
+    const bets = DEFAULT_HOLDEM_BET_PCTS.map((pct) => ({
+      kind: 'bb' as const, bb: postflopCommitmentTarget(`B${pct}`, Infinity, 0, current.startPotBb),
+    }))
+    const largestBet = bets.at(-1)!.bb
+    currentMenu.bets = bets
+    if (street === 3 || current.seats.some((pos) => survive.has(pos) && position.remainingBySeat[pos]! <= largestBet)) {
+      currentMenu.bets.push({ kind: 'allin' })
+    }
+    const raisesSoFar = current.steps.filter((step) => step.kind === 'bet' || step.kind === 'raise' || step.kind === 'allin').length
+    if (current.canRaise && raisesSoFar > 0) {
+      currentMenu.maxRaises += raisesSoFar
+      if (street === 3) currentMenu.raises.push({ kind: 'allin' })
+    }
+  }
+
   const model = emitProfileGtoModel({
     profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, seats, algorithm, threads: 1,
     iterations: iterations ?? (widePreflop ? 64 : 120), maxNodes: 175_000, maxDepth: 128, maxJointHands: 25_000,
     maxWork: 0, // Zero disables the WASM work-count limit.
+    ...(sbCompletePreset ? { preflopSizes: street === 0 && position.preflop.raisesCount === 0
+      ? nl25OpeningSizeOverrides(profile, actor) : [] } : {}),
     // Study uses bounded sizing menus. All branches of these menus are enumerated.
     streetOverrides: {
       0: { maxRaises: position.preflop.raisesCount + preflopRaises, raises: [
-        position.preflop.raisesCount === 0 ? { kind: 'bb', bb: profile.openSizeBb } : { kind: 'pot', fraction: 0.75 },
+        position.preflop.raisesCount === 0 && !sbCompletePreset
+          ? { kind: 'bb', bb: profile.openSizeBb } : { kind: 'pot', fraction: 0.75 },
+        ...(sbCompletePreset ? [{ kind: 'allin' } as const] : []),
       ] },
-      1: street === 1 ? { maxRaises: 1, bets: [{ kind: 'pot', fraction: 0.5 }], raises: [{ kind: 'pot', fraction: 0.75 }] } : CHECKDOWN,
-      2: street === 2 ? { maxRaises: 1, bets: [{ kind: 'pot', fraction: 0.66 }], raises: [{ kind: 'pot', fraction: 0.75 }] } : CHECKDOWN,
-      3: street === 3 ? { maxRaises: 1, bets: [{ kind: 'pot', fraction: 0.66 }], raises: [{ kind: 'pot', fraction: 0.75 }] } : CHECKDOWN,
+      1: street === 1 ? currentMenu : CHECKDOWN,
+      2: street === 2 ? currentMenu : CHECKDOWN,
+      3: street === 3 ? currentMenu : CHECKDOWN,
     },
   })
   // A zero deck count leaves every eligible card available for the unknown public cards.

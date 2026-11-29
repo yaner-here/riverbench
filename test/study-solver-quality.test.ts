@@ -3,6 +3,7 @@ import { estimateStudyPreflopRanges, projectStudyPostflopRanges } from '../app/a
 import { parseStudySolverSettings, postflopBrowserMethod, postflopRangesFitCompact } from '../app/actions/study/public/study-solver-settings.ts'
 import { solveCustomSpotInBrowser, type BrowserSolveRequest, type BrowserSolveResult } from '../app/data/public/browser-cfr.ts'
 import type { GtoSpotPayload, SpotAction } from '../app/data/public/gto-library-types.ts'
+import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../app/data/public/nl25-game-modes.ts'
 import { derivePostflopRangesFromPreflop, simulateHandProgression } from '../app/data/public/hand-progression.ts'
 import { cards, cardText, handClass, parseRange } from '../app/data/public/poker.js'
 import { analyzePreflopActions, holdemActorRole, simulatePostflopStreet } from '../app/data/public/hand-progression.ts'
@@ -19,6 +20,25 @@ const action = (code: string, kind: SpotAction['kind'], sizeBb?: number): SpotAc
   ({ code, kind, sizeBb, label: code, totalFreq: 0, combosCount: 0 })
 const weights = (range: string) => Object.fromEntries(parseRange(range, cards(board))
   .map(({ a, b, w }) => [cardText(a) + cardText(b), w]))
+
+test('NL25 SB-only preset matches the observed opening menus and keeps the old limp replay', () => {
+  const actionsAt = (preflopActions: string, gametype: string) => computePreflopFallbackSpot({
+    gametype, depth: '30', preflopActions, historySpot: preflopActions ? preflopActions.split('-').length : 0, solve: false,
+  }).actions.map(action => action.code)
+  expect(actionsAt('', NL25_SB_COMPLETE_PROFILE)).toEqual(['F', 'R2.5', 'RAI'])
+  expect(actionsAt('F', NL25_SB_COMPLETE_PROFILE)).toEqual(['F', 'R2.5', 'RAI'])
+  expect(actionsAt('F-F-F-F', NL25_SB_COMPLETE_PROFILE)).toEqual(['F', 'C', 'R3', 'RAI'])
+  expect(actionsAt('R2.5', NL25_SB_COMPLETE_PROFILE)).toContain('C')
+  expect(actionsAt('', NL25_LIMP_PROFILE)).toContain('C')
+
+  const line = 'F-C-C-R2.5-C-F-C-C'
+  expect(analyzePreflopActions(line, 6, 30, NL25_SB_COMPLETE_PROFILE)).toMatchObject({
+    normalized: 'F', actorPos: 'HJ', disallowedOpeningLimp: 'HJ', readyForFlop: false,
+  })
+  expect(analyzePreflopActions(line, 6, 30, NL25_LIMP_PROFILE)).toMatchObject({
+    normalized: line, readyForFlop: true,
+  })
+})
 
 test('uses a matching preflop action policy and retains board-legal hands missing from the policy', async () => {
   const gametype = 'Cash6mGeneral_6mNL25R25'

@@ -95,6 +95,7 @@ struct Problem {
     SeatId odd_chip_first = 0;
     std::optional<Straddle> live_straddle;
     bool allow_limp = true;
+    bool allow_small_blind_complete = false;
     bool allow_cold_call = true;
     std::array<StreetSizing, 4> sizing;  // Preflop, flop, turn, river.
     std::vector<PreflopSizing> preflop_overrides;

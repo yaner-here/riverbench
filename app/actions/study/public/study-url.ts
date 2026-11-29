@@ -1,5 +1,6 @@
 import type { GtoGameMode, GtoSpotQuery } from '../../../data/public/gto-library-types.ts'
 import { analyzePreflopActions, inferPlayersCountFromGametype, parseBoardCards, simulateHandProgression } from '../../../data/public/hand-progression.ts'
+import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../../data/public/nl25-game-modes.ts'
 import { routes } from '../../../routes.ts'
 
 export type StudyMatrixView = 'strategy' | 'ranges'
@@ -138,7 +139,8 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
         ? 'PLO5Cash6m500zSimpleAI'
         : 'Cash6mGeneral_6mNL25R25')
 
-  const depth = q.get('depth') || (gametype === 'Cash6mGeneral_6mNL25R25' ? '30' : '100')
+  const isNl25 = gametype === NL25_LIMP_PROFILE || gametype === NL25_SB_COMPLETE_PROFILE
+  const depth = q.get('depth') || (isNl25 ? '30' : '100')
   const hasExplicitBoard = q.has('board')
   const hasExplicitPreflop = q.has('preflop_actions')
   const hasExplicitHistory = q.has('history_spot')
@@ -154,7 +156,7 @@ export function parseStudySearchParams(search: string, subpage?: string): StudyU
       ? ''
       : tab === 'custom'
         ? 'Ts7h3s'
-        : gametype === 'Cash6mGeneral_6mNL25R25'
+        : isNl25
           ? 'Ts7h3s'
           : 'AsKd7c'
 

@@ -1,4 +1,5 @@
 import type { SpotAction } from './gto-library-types.ts'
+import { NL25_SB_COMPLETE_PROFILE } from './nl25-game-modes.ts'
 
 export type StreetCloseReason = 'check_check' | 'call' | 'fold' | null
 
@@ -54,6 +55,7 @@ export interface PreflopActionAnalysis {
   closeReason: 'fold' | 'call' | null
   winnerPos: string | null
   readyForFlop: boolean
+  disallowedOpeningLimp?: string
 }
 
 export interface PostflopStepInfo {
@@ -143,6 +145,7 @@ export function formatBoardCompact(cardsList: readonly string[]): string {
 }
 
 export const POSTFLOP_SEAT_ORDER = ['SB', 'BB', 'UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN'] as const
+export const DEFAULT_HOLDEM_BET_PCTS = [33, 75, 125] as const
 
 export function orderPostflopPositions(positions: readonly string[]): string[] {
   return [...positions].sort((a, b) => {
@@ -515,9 +518,15 @@ export function analyzePreflopActions(
   let closed = false
   let closeReason: 'fold' | 'call' | null = null
   let winnerPos: string | null = null
+  let disallowedOpeningLimp: string | undefined
 
   for (let i = 0; i < rawTokens.length; i++) {
     if (pending.length === 0) break
+    if (gt === NL25_SB_COMPLETE_PROFILE && raisesCount === 0 &&
+      rawTokens[i]!.toUpperCase() === 'C' && pending[0] !== sbIdx) {
+      disallowedOpeningLimp = seats[pending[0]!]
+      break
+    }
     const seatIdx = pending.shift()!
     const pos = seats[seatIdx]!
     const raw = rawTokens[i]!
@@ -629,6 +638,7 @@ export function analyzePreflopActions(
     closeReason,
     winnerPos,
     readyForFlop: closed && closeReason === 'call',
+    ...(disallowedOpeningLimp ? { disallowedOpeningLimp } : {}),
   }
 }
 

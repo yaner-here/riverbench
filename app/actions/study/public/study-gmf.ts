@@ -1,7 +1,9 @@
 import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
+import { NL25_LIMP_LABEL, NL25_LIMP_PROFILE, NL25_SB_COMPLETE_MODE } from '../../../data/public/nl25-game-modes.ts'
 
 export const DEFAULT_GAME_MODES: GtoGameMode[] = [
-  { id: 'Cash6mGeneral_6mNL25R25', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 30, treeStyle: 'General', stakes: 'NL25', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL25 • 允许冷跟 2.5x', isDefault: true, nodeCount: 49, spotCount: 13 },
+  { id: NL25_LIMP_PROFILE, variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 30, treeStyle: 'General', stakes: 'NL25', openSize: '2.5x', cashDrop: 'none', name: NL25_LIMP_LABEL, isDefault: true, nodeCount: 49, spotCount: 13 },
+  NL25_SB_COMPLETE_MODE,
   { id: 'Cash6mGeneral_6mNL50R50', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL50', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL50 • 允许冷跟 2.5x', isDefault: true, nodeCount: 49, spotCount: 13 },
   { id: 'Cash6mGeneral_6mNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL100 • 允许冷跟 2.5x', isDefault: false, nodeCount: 49, spotCount: 13 },
   { id: 'Cash6mGeneral_6mNL500R500', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL500', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL500 • 允许冷跟 2.5x', isDefault: false, nodeCount: 49, spotCount: 13 },

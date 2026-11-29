@@ -98,6 +98,7 @@ import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dial
 import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { StudySolverSettingsDialog } from './study-solver-settings-dialog.tsx'
 import { estimateStudyPreflopRanges, projectStudyPostflopRanges } from './study-postflop-ranges.ts'
+import { NL25_LIMP_PROFILE, NL25_RAKE, NL25_SB_COMPLETE_PROFILE } from '../../../data/public/nl25-game-modes.ts'
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
@@ -557,6 +558,7 @@ export const StudyPage = clientEntry(
         board: req.board,
         pot: req.pot,
         stack: req.stack,
+        rake: gametype === NL25_LIMP_PROFILE || gametype === NL25_SB_COMPLETE_PROFILE ? NL25_RAKE : undefined,
         actor: req.actor,
         actorPos: meta?.actorPos ?? (matchesNodeActor ? actorSeat : undefined),
         villainPos: meta?.villainPos ?? (matchesNodeActor ? villainSeat : undefined),
@@ -694,6 +696,17 @@ export const StudyPage = clientEntry(
         board,
       })
 
+      if (handProg.preflop.disallowedOpeningLimp) {
+        ++requestSeq
+        cancelActiveCfr()
+        waitingStrategy = undefined
+        loadingSpot = false
+        spot = createStudySpotPreview({ gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }, handProg)
+        statusMessage = `${handProg.preflop.disallowedOpeningLimp} 在此牌桌不能首入跟注。请切换到可首入跟注的 NL25 牌桌回放。`
+        void handle.update()
+        return
+      }
+
       if (boardCards.length === 0) {
         preflopActions = handProg.preflop.normalized
         flopActions = ''
@@ -708,6 +721,10 @@ export const StudyPage = clientEntry(
       }
 
       const multiwayPostflop = boardCards.length >= 3 && handProg.isMultiwayPreflop
+      const liveMultiwayHoldem = variant === 'nlholdem' && handProg.street !== 'preflop' &&
+        handProg.currentActivePositions.length > 2
+      const autoMultiway = algorithm === 'auto' && activeTab !== 'custom' && liveMultiwayHoldem &&
+        customDraft.locks.length === 0
       const callOrFoldOnly = handProg.preflop.readyForFlop && handProg.street !== 'preflop' &&
         handProg.facingBetBb > 0 && !handProg[handProg.street].canRaise
       const streetStatus = streetStatusFromProgression(boardCards.length, handProg)
@@ -845,6 +862,23 @@ export const StudyPage = clientEntry(
         })
       }
 
+      const solveAutoMultiway = async () => {
+        const preview = createCurrentNodePreview()
+        spot = preview
+        const solveSeq = requestSeq + 1
+        let needsFallback = false
+        await solveStudySpot(async (onProgress, signal) => {
+          try {
+            return await solveStudyFullTree(preview, 'cfr_plus', wasmBudget, signal, onProgress)
+          } catch (error) {
+            signal.throwIfAborted()
+            needsFallback = true
+            throw error
+          }
+        }, '正在实时求解 · 多人代表范围', cacheKey, () => '多人模型求解未完成，正在切换到双人近似。')
+        if (needsFallback && solveSeq === requestSeq && !handle.signal.aborted) await solvePostflopNode()
+      }
+
       if (activeTab === 'custom' && boardCards.length > 0 && !fullTree) {
         spot = createCurrentNodePreview()
         await solvePostflopNode()
@@ -870,7 +904,7 @@ export const StudyPage = clientEntry(
         return
       }
       if (street !== 'preflop' && cachePolicy === 'bypass') {
-        await solvePostflopNode()
+        await (autoMultiway ? solveAutoMultiway() : solvePostflopNode())
         return
       }
       loadingSpot = true
@@ -896,7 +930,7 @@ export const StudyPage = clientEntry(
         if (seq !== requestSeq || handle.signal.aborted) return
 
         const librarySpot = data.found ? data.spot : null
-        const precomputedUsable = librarySpot && (fullTree || customDraft.locks.length === 0) &&
+        const precomputedUsable = librarySpot && !liveMultiwayHoldem && (fullTree || customDraft.locks.length === 0) &&
           (!callOrFoldOnly || librarySpot.actions.every((action) => action.kind === 'fold' || action.kind === 'call')) &&
           (!multiwayPostflop || (librarySpot.actorPos === handProg.actorPos && hasCompletePostflopMatrix(librarySpot, board))) &&
           (boardCards.length === 0
@@ -923,7 +957,8 @@ export const StudyPage = clientEntry(
         }
 
         if (cachePolicy === 'only') {
-          showUnavailable('离线缓存未命中 · 当前设置为仅查离线缓存')
+          showUnavailable(liveMultiwayHoldem ? '当前节点没有经过席位验证的多人离线策略'
+            : '离线缓存未命中 · 当前设置为仅查离线缓存')
           return
         }
         if (fullTree) {
@@ -938,7 +973,7 @@ export const StudyPage = clientEntry(
           return
         }
 
-        await solvePostflopNode()
+        await (autoMultiway ? solveAutoMultiway() : solvePostflopNode())
       } catch (err) {
         if (seq !== requestSeq || handle.signal.aborted) return
         if (fullTree && cachePolicy !== 'only') {
@@ -946,7 +981,7 @@ export const StudyPage = clientEntry(
           return
         }
         if (street !== 'preflop' && cachePolicy !== 'only') {
-          await solvePostflopNode()
+          await (autoMultiway ? solveAutoMultiway() : solvePostflopNode())
           return
         }
         showUnavailable(`加载决策点失败：${err instanceof Error ? err.message : String(err)}`)
@@ -1652,7 +1687,7 @@ export const StudyPage = clientEntry(
     const applyNodelock = async (hand: string, percentages: Record<string, number>) => {
       const isPlo = currentSection() === 'plo'
       const activeSpot = isPlo ? ploSpot : spot
-      if (!activeSpot || fullTreeAlgorithm(solverSettings[activeSpot.street].algorithm)) return
+      if (!activeSpot || activeSpot.fullTreeEvidence || fullTreeAlgorithm(solverSettings[activeSpot.street].algorithm)) return
       if (!isPlo && (spot.preflopActionPreview || spot.sampleEvidence || spot.livePreflopEvidence)) return
       const { actions } = activeSpot
       if (!actions.length) return
@@ -2587,7 +2622,7 @@ export const StudyPage = clientEntry(
                         matrixDisplay={matrixDisplay}
                         selectMatrixDisplay={selectMatrixDisplay}
                       />
-                      {!fullTreeSelected ? <StudyInlineNodelock
+                      {!fullTreeSelected && !fullTreeEvidence ? <StudyInlineNodelock
                         selectedHand={selectedHand}
                         isCellLocked={isCellLocked}
                         sampled={Boolean(sampledPositions)}

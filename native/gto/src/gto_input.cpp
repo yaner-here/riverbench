@@ -69,7 +69,10 @@ Input read(std::istream& file){
                 in.o.budget={index_(w[1]),index_(w[2]),index_(w[3]),index_(w[4]),index_(w[5]),index_(w[6]),w.size()==8?index_(w[7]):1000000};}
             else if(key=="state"){
                 count(10);if(w[1]=="-1")p.state.actor.reset();else p.state.actor=index_(w[1]);p.postflop_first=index_(w[2]);
-                p.state.current_bet=number(w[3]);p.state.last_full_raise=number(w[4]);p.state.raises_this_street=index_(w[5]);p.minimum_bet=number(w[6]);p.state.external_dead_pot=number(w[7]);p.allow_limp=flag(w[8]);p.allow_cold_call=flag(w[9]);
+                p.state.current_bet=number(w[3]);p.state.last_full_raise=number(w[4]);p.state.raises_this_street=index_(w[5]);p.minimum_bet=number(w[6]);p.state.external_dead_pot=number(w[7]);
+                p.allow_small_blind_complete=w[8]=="2";
+                p.allow_limp=!p.allow_small_blind_complete&&flag(w[8]);
+                p.allow_cold_call=flag(w[9]);
             }else if(key=="straddle"){count(3);if(w[1]!="-1")p.live_straddle=Straddle{index_(w[1]),number(w[2])};else require(number(w[2])==0,"straddle amount without seat");}
             else if(key=="board"||key=="deck"){
                 require(w.size()>=2&&index_(w[1])==w.size()-2,"card count mismatch");
