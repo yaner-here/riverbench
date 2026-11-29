@@ -46,6 +46,9 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const coverage = evidence?.actorClassCoverage
     const nashConv = evidence?.nashConv ?? spot.browserConvergence?.nashConvBb
     const missedTarget = nashConv !== undefined && nashConvTarget !== undefined && nashConv > nashConvTarget
+    const checkdownRunouts = evidence?.checkdownSamples
+      ? spot.street === 'river' ? '使用当前公共牌' : spot.street === 'turn' ? '枚举所有合法河牌' : `每组 ${evidence.checkdownSamples} 次采样`
+      : undefined
 
     return (
       <div class="rw-study-solve-source" mix={[
@@ -101,10 +104,10 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
               <dt>模型 NashConv</dt><dd>{evidence.nashConv.toPrecision(3)} {evidence.evUnit}</dd>
               {coverage ? <><dt>代表手型</dt><dd>{coverage.solved}/{coverage.input}</dd></> : null}
               <dt>各座代表底牌</dt><dd>{Object.entries(evidence.combinationsBySeat).map(([pos, count]) => `${pos} ${count}`).join(' · ')}</dd>
-              {evidence.checkdownSamples ? <>
-                <dt>未知公共牌采样</dt><dd>{evidence.jointHands.toLocaleString('zh-CN')} 组兼容底牌 · 每组 {evidence.checkdownSamples} 次</dd>
+              {checkdownRunouts ? <>
+                <dt>摊牌结算</dt><dd>{evidence.jointHands.toLocaleString('zh-CN')} 组兼容底牌 · {checkdownRunouts}</dd>
               </> : null}
-              <dt>下注模型</dt><dd>当前街使用简化下注尺寸，后续街过牌至摊牌。</dd>
+              <dt>下注模型</dt><dd>{spot.street === 'river' ? '当前街使用简化下注尺寸。' : '当前街使用简化下注尺寸，后续街过牌至摊牌。'}</dd>
             </> : <StudyBrowserSolveEvidence spot={spot} />}
           </dl>
         </div>

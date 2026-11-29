@@ -451,8 +451,7 @@ struct Engine {
     }
     size_t iterations_completed=0,training_iterations=0;
     bool can_collapse_checkdown() const {
-        if(o.mode!=Mode::full_tree||!o.initial_street_only||!p.locks.empty()||
-           p.state.board.size()==5)return false;
+        if(o.mode!=Mode::full_tree||!o.initial_street_only||!p.locks.empty())return false;
         const auto next_street=street(p.state.board.size())+1;
         for(int st=next_street;st<=3;++st){
             const auto& sizing=p.sizing[st];
