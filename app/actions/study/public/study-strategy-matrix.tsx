@@ -20,6 +20,7 @@ type StudyMatrixActionSummaryProps = {
   actionPreview: boolean
   spot: SpotSolutionModel
   previousStrategy?: SpotSolutionModel
+  isRangeView: boolean
   colorByCode: Record<string, string>
   highlightedAction: SpotAction | undefined
   selectedHand: string | null
@@ -37,6 +38,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
       actionPreview,
       spot,
       previousStrategy,
+      isRangeView,
       colorByCode,
       highlightedAction,
       selectedHand,
@@ -111,6 +113,9 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
         )}
         {previousStrategy ? (
           <StudyPreviousStrategyLegend spot={previousStrategy} />
+        ) : null}
+        {!currentStreetStatus.closed && !actionPreview && isRangeView && highlightedAction ? (
+          <span class="text-[11px] text-text-secondary" data-tst="matrix-range-action-scope">范围按 {highlightedAction.label} 加权</span>
         ) : null}
         <button
           type="button"
@@ -211,13 +216,17 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
     const lockedHands = new Set(canLock ? customDraft.locks.map(({ hand }) => hand) : [])
     const showReach = isRangeView || spot.actions.length === 0
     const labels = grid.map((hand) => {
-      if (!showStrategyDetails) return { label: hand, metric: '' }
+      if (!showStrategyDetails) return { label: hand, metric: '', reach: undefined }
       const cell = spot.matrix[hand]
+      const actionShare = highlightedAction ? (cell?.probs[highlightedAction.code] ?? 0) : 1
+      const reach = showReach ? (cell?.reach ?? 0) * actionShare : undefined
       return {
         label: canLock && (cell?.locked || lockedHands.has(hand)) ? `${hand} 🔒` : hand,
-        metric: formatMatrixMetric(cell, showReach, spot.sampleEvidence?.conditionalStatsAvailable !== false, matrixDisplay),
+        metric: formatMatrixMetric(cell, reach, spot.sampleEvidence?.conditionalStatsAvailable !== false, matrixDisplay),
+        reach,
       }
     })
+    const highlightColor = highlightedAction ? colorByCode[highlightedAction.code] ?? 'var(--clr-R1)' : undefined
 
     return (
       <HandMatrix
@@ -225,24 +234,23 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
         aria-label={readOnly ? '上一决策点策略矩阵' : showStrategyDetails ? '169 手牌策略矩阵' : '169 手牌矩阵（暂无策略）'}
         mix={showStrategyDetails && !readOnly ? on('click', onMatrixClick) : undefined}
         renderCell={(hand, index) => {
-          const { label, metric } = labels[index]
+          const { label, metric, reach } = labels[index]
           if (!showStrategyDetails) {
             return <div key={hand} data-hand={hand} class="rw-matrix-cell">
               {colorOnly ? null : <span>{hand}</span>}
             </div>
           }
           const cell = spot.matrix[hand]
-          const reach = cell?.reach ?? 0
           const hasStrategy = (cell?.combos ?? 0) > 0
           const note = studyHandCoverageNote(spot, hand, legalHands?.has(hand) === false)
           const probs = cell?.probs ?? {}
           const matches = cellMatchesFilters?.(hand) ?? true
           const bg = !hasStrategy
             ? 'var(--palette-paper-elevation3)'
-            : showReach
-              ? `linear-gradient(90deg, var(--clr-hero) ${(reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(reach * 100).toFixed(1)}%)`
+            : reach !== undefined
+              ? `linear-gradient(90deg, ${highlightColor ?? 'var(--clr-hero)'} ${reach * 100}%, var(--palette-paper-elevation4) ${reach * 100}%)`
               : highlightedAction
-                ? `linear-gradient(90deg, ${colorByCode[highlightedAction.code] ?? 'var(--clr-R1)'} ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%)`
+                ? `linear-gradient(90deg, ${highlightColor} ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%)`
                 : cachedGradients[hand] ?? buildMatrixGradient(probs, spot.actions)
 
           return (
@@ -281,13 +289,13 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
 
 function formatMatrixMetric(
   cell: MatrixCell | undefined,
-  showReach: boolean,
+  reach: number | undefined,
   showStats: boolean,
   display: StudyStrategyMatrixProps['matrixDisplay'],
 ): string {
   if (!cell || cell.combos <= 0) return '—'
-  if (showReach) {
-    const reachPct = cell.reach * 100
+  if (reach !== undefined) {
+    const reachPct = reach * 100
     return reachPct > 0 && reachPct < 0.01 ? '<0.01%' : `${Number(reachPct.toFixed(reachPct < 1 ? 2 : 0))}%`
   }
   if (!showStats) return '—'

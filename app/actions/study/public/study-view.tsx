@@ -2513,6 +2513,7 @@ export const StudyPage = clientEntry(
                     actionPreview={actionPreview}
                     spot={spot}
                     previousStrategy={previousStrategy}
+                    isRangeView={isRangeView}
                     colorByCode={colorByCode}
                     highlightedAction={highlightedAction}
                     selectedHand={selectedHand}
