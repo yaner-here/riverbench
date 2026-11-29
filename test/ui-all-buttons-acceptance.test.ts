@@ -1600,6 +1600,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const postflop = `${base}&preflop_actions=F-F-F-R2.5-F-C`
     const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
     const evidence = '[data-tst="study-full-tree-evidence"]'
+    const fullTreeSource = '[data-tst="study-full-tree-source"]'
     const stop = `document.querySelector('[data-tst="study-stop-solve"]')`
     const waitForStatus = async (fragment: string) => {
       const deadline = Date.now() + 12_000
@@ -1611,10 +1612,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(label).toContain(fragment)
     }
     const assertAlgorithm = async (label: string) => {
-      await waitForStatus(`C++17 WASM · ${label}`)
-      await waitForStatus('模型 NashConv')
+      const prefix = `RiverBench GTO (WASM) · ${label} · `
+      await waitForStatus(prefix)
+      const summary = (await browser.eval<string>(status)).trim()
+      expect(summary.slice(prefix.length)).toMatch(/^\d+\.\d{3}s$/)
       expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
-      expect(await browser.eval(`!document.querySelector('${evidence}')`)).toBe(true)
       expect(await browser.eval(`!!document.querySelector('[data-tst^="matrix-action-frequency-"]')`)).toBe(true)
     }
     const fullRequests = `performance.getEntriesByType('resource').filter(entry => new URL(entry.name).searchParams.has('full_tree_algorithm')).length`
@@ -1644,7 +1646,20 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         'turn-algorithm': 'full-dcfr', 'turn-cache': 'only',
         'river-algorithm': 'full-vanilla', 'river-cache': 'bypass',
       })
-      await assertAlgorithm('全树 Vanilla CFR')
+      await assertAlgorithm('全树Vanilla CFR')
+      expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(true)
+      await browser.hoverSelector(fullTreeSource)
+      expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(false)
+      const details = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
+      expect(details).toContain('C++17 WASM')
+      expect(details).toMatch(/模型 NashConv\s*[\d.]+ BB/)
+      await browser.hoverSelector(evidence)
+      expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(false)
+      await browser.moveMouse(1, 1)
+      await browser.eval(`document.querySelector('${fullTreeSource}').focus()`)
+      expect(await browser.eval(`document.querySelector('${fullTreeSource}').getAttribute('aria-expanded')`)).toBe('true')
+      await browser.eval(`document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`)
+      expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(true)
       const values = await browser.eval<number[]>('window.fullTreeProgress')
       expect(values[0]).toBe(0)
       expect(values.some((value) => value > 10 && value < 25)).toBe(true)
@@ -1654,16 +1669,16 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await waitForStatus('全树求解超出预算')
       expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
       await configureStudySolver(browser, { 'full-tree-deck': 'bounded' })
-      await assertAlgorithm('全树 Vanilla CFR')
+      await assertAlgorithm('全树Vanilla CFR')
       await browser.navigate(`${postflop}&board=AsKd7c`)
-      await assertAlgorithm('全树 CFR+')
+      await assertAlgorithm('全树CFR+')
       await browser.navigate(`${postflop}&board=AsKd7c4h&flop_actions=X-X`)
       await waitForStatus('离线缓存未命中')
       expect(await browser.eval(fullRequests)).toBe(0)
       await configureStudySolver(browser, { 'turn-cache': 'bypass' })
-      await assertAlgorithm('全树 DCFR')
+      await assertAlgorithm('全树DCFR')
       await browser.navigate(`${postflop}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
-      await assertAlgorithm('全树 Vanilla CFR')
+      await assertAlgorithm('全树Vanilla CFR')
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
       await waitForStatus('离线 GTO 数据库')
       expect(await browser.eval(fullRequests)).toBe(0)
@@ -1685,11 +1700,12 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       })`)
       let result = await read()
       const deadline = Date.now() + 40_000
-      while (!result.status.includes('C++17 WASM · 全树 CFR+') && Date.now() < deadline) {
+      while (!result.status.includes('RiverBench GTO (WASM) · 全树CFR+') && Date.now() < deadline) {
         await sleep(40)
         result = await read()
       }
-      expect(result.status).toContain('C++17 WASM · 全树 CFR+')
+      expect(result.status).toContain('RiverBench GTO (WASM) · 全树CFR+')
+      expect(await browser.eval(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)).toContain('169/169')
       expect(result.cells).toBe(169)
       expect(result.scope).toBe('模型范围')
       for (const hand of ['AA', 'AKs']) {
@@ -2163,12 +2179,36 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
     await browser.clickSelector(`${display} [data-tst="matrix-display-strategy"]`)
     expect(await browser.eval(value)).toBe(`+${cell.ev.toFixed(1)}`)
+    const compact = '[data-tst="study-matrix-compact"]'
+    const handCell = '.rw-matrix-cell[data-hand="33"]'
+    const labelCount = `document.querySelectorAll('.rw-study-matrix-body [data-hand] > :is(span, small)').length`
+    const background = `document.querySelector('${handCell}').style.background`
+    const originalBackground = await browser.eval(background)
+    expect(await browser.eval(labelCount)).toBe(338)
+    await browser.clickSelector(compact)
+    expect(await browser.eval(labelCount)).toBe(0)
+    expect(await browser.eval(background)).toBe(originalBackground)
+    expect(await browser.eval(`document.querySelector('${handCell}').getAttribute('aria-label')`)).toContain('33')
+    await browser.clickSelector(handCell)
+    expect(await browser.eval(`document.querySelector('${handCell}').getAttribute('aria-pressed')`)).toBe('true')
+    await browser.clickSelector(handCell)
+    await browser.clickSelector(compact)
+    expect(await browser.eval(labelCount)).toBe(338)
+    const gridSelector = '.rw-study-matrix-body .rw-matrix-13x13'
+    await browser.eval(`document.querySelector('${gridSelector}').style.width = '310px'`)
+    await sleep(80)
+    expect(await browser.eval(labelCount)).toBe(0)
+    await browser.eval(`document.querySelector('${gridSelector}').style.width = ''`)
+    await sleep(80)
+    expect(await browser.eval(labelCount)).toBe(338)
     await browser.setViewport(390, 844)
+    expect(await browser.eval(labelCount)).toBe(0)
     expect(await browser.eval(placement)).toBe('below')
     expect(await browser.eval(searchPlacement)).toBe(true)
     expect(await browser.eval(customPlacement)).toBe(true)
     await assertNoOverflow(browser, 'Study display controls @390x844')
     await browser.setViewport(1440, 900)
+    expect(await browser.eval(labelCount)).toBe(338)
     await browser.navigate(`${ctx.baseUrl}/study/ranges`)
     expect(await browser.eval(activeLabels)).toEqual(['范围'])
     expect(await browser.eval(value)).toBe(`${(cell.reach * 100).toFixed(0)}%`)
@@ -2255,7 +2295,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const deadline = Date.now() + 8_000
     while (Date.now() < deadline && await browser.eval(frequency) !== '100.0%') await sleep(40)
     expect(await browser.eval(frequency)).toBe('100.0%')
-    expect(await browser.eval(`document.querySelector('.rw-matrix-cell[data-hand="33"]').textContent`)).toContain('🔒')
+    expect(await browser.eval(`(() => {
+      const cell = document.querySelector('.rw-matrix-cell[data-hand="33"]');
+      return cell.getAttribute('aria-label') ?? cell.textContent;
+    })()`)).toContain('🔒')
     await browser.clickSelector(`${panel} [data-tst="study-remove-nodelock"]`)
     await browser.waitForIdle()
     expect(await rangeValues()).toEqual(initialValues)
@@ -2859,7 +2902,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           document.querySelectorAll('.rw-matrix-cell[data-hand="A4s"] > span, .rw-matrix-cell[data-hand="A4s"] > small'),
           (label) => getComputedStyle(label).fontSize,
         )`)
-        expect(fontSizes).toEqual([viewportWidth === 390 ? '11px' : '14px', '9px'])
+        if (viewportWidth === 390) {
+          expect(fontSizes).toEqual([])
+        } else if (viewportWidth === 1440) {
+          expect(fontSizes).toEqual(['14px', '9px'])
+        }
       }
       await cdp.setViewport(1440, 900)
 

@@ -1,5 +1,5 @@
 import { classifyOmahaBucket } from '../../../data/public/browser-cfr.ts'
-import { FULL_TREE_LABELS, type FullTreeAlgorithm, type FullTreeDeck, type FullTreeEvidence, type FullTreePlan } from '../../../data/public/full-tree.ts'
+import type { FullTreeAlgorithm, FullTreeDeck, FullTreePlan } from '../../../data/public/full-tree.ts'
 import { cards, cardText, handClass } from '../../../data/public/poker.js'
 import { classifyPostflopCombo } from '../../../data/public/postflop-hand-category.ts'
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
@@ -7,12 +7,6 @@ import { nativeCardToJs } from '../../../data/public/wasm-solver.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import type { ComboItem, MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
-
-export function formatFullTreeSource(evidence: FullTreeEvidence, elapsedMs: number): string {
-  const coverage = evidence.actorClassCoverage
-  const classes = coverage ? ` · 代表手型 ${coverage.solved}/${coverage.input}` : ''
-  return `实时求解 · C++17 WASM · ${FULL_TREE_LABELS[evidence.algorithm]}${classes} · ${elapsedMs} ms · ${evidence.nodes.toLocaleString('zh-CN')} 节点 · 模型 NashConv ${evidence.nashConv.toPrecision(3)} ${evidence.evUnit}`
-}
 
 export async function solveStudyFullTree(
   preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, deck: FullTreeDeck, signal: AbortSignal,

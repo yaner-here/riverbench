@@ -4,7 +4,7 @@ import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
 import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { compactStudyLabel } from './study-solver-settings.ts'
-import { formatFullTreeSource } from './study-full-tree.ts'
+import { StudyFullTreeStatus } from './study-full-tree-status.tsx'
 import { PLO_SOLVED_SPOT_PRESETS, describeOmahaBucketCategory } from './study-gmf.ts'
 import { actionColorMap, buildMatrixGradient } from './study-types.ts'
 import { buildPracticeTrainerHref } from './study-url.ts'
@@ -119,18 +119,16 @@ export function PloStudyView(
                 <h1 class="font-heading text-[18px] font-bold text-text-primary">
                   {ploMode.toUpperCase()} 手牌类别矩阵 · {activeSpot.street.toUpperCase()} ({activeSpot.actorPos} vs {activeSpot.villainPos})
                 </h1>
-                <p class="text-[12px] text-text-secondary">
-                  {fullTree ? formatFullTreeSource(fullTree, activeSpot.elapsedMs ?? 0)
-                    : liveEvidence ? `实时采样近似 · ${PREFLOP_ALGORITHM_LABELS[liveEvidence.algorithm]} · 均匀范围`
+                {fullTree ? (
+                  <StudyFullTreeStatus evidence={fullTree} elapsedMs={activeSpot.elapsedMs ?? 0} iterations={activeSpot.iterations} />
+                ) : <p class="text-[12px] text-text-secondary">
+                  {liveEvidence ? `实时采样近似 · ${PREFLOP_ALGORITHM_LABELS[liveEvidence.algorithm]} · 均匀范围`
                     : activeSpot.sampleEvidence ? `离线 GTO 数据库 · ${PREFLOP_ALGORITHM_LABELS.sample}`
                     : activeSpot.solvedInBrowser ? `浏览器实时求解 · ${compactStudyLabel(activeSpot.solverBackend) ?? '单街 CFR+'}`
                       : activeSpot.gtoLibrarySource === 'native_cfr' ? '离线 GTO 数据库 · 原生 CFR'
                         : activeSpot.gtoLibrarySource === 'baseline_fallback' ? '离线 GTO 数据库 · 基线近似' : '离线 GTO 数据库'}
                   {' · '}{activeSpot.heroRangeCount}{liveEvidence ? ' 次已展示评估样本' : ' 组代表起手组合'}
-                </p>
-                {fullTree ? <p class="text-[12px] text-text-secondary">
-                  代表底牌 · {activeSpot.iterations} 轮 · {fullTree.deck.length ? `后续牌 ${fullTree.deck.join(' ')}` : '完整牌堆'} · 简化下注树
-                </p> : null}
+                </p>}
               </div>
               <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">
                 Pot {activeSpot.potBb}bb · Stack {activeSpot.stackBb}bb

@@ -4,6 +4,7 @@ import { CardMini } from '../../../ui/public/icons.tsx'
 import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
 import type { CustomSolveDraft, SavedSpotItem } from './study-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
+import { StudyFullTreeStatus } from './study-full-tree-status.tsx'
 
 type StudySpotBarProps = {
   activeModeObj: GtoGameMode
@@ -140,9 +141,13 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
           </span>
         ) : null}
         <div class="rw-study-solve-status" data-tst="study-solve-header">
-          <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
-            {statusMessage || formatStrategySource(spot)}
-          </span>
+          {!statusMessage && spot.fullTreeEvidence ? (
+            <StudyFullTreeStatus evidence={spot.fullTreeEvidence} elapsedMs={spot.elapsedMs ?? 0} iterations={spot.iterations} />
+          ) : (
+            <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
+              {statusMessage || formatStrategySource(spot)}
+            </span>
+          )}
           {!multiwayPreflop || solvingCfr ? <div class="flex shrink-0 items-center gap-2">
             {!livePreflopSampling ? <>
             <div

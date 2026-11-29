@@ -97,7 +97,7 @@ import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dial
 import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { StudySolverSettingsDialog } from './study-solver-settings-dialog.tsx'
 import { estimateStudyPreflopRanges, projectStudyPostflopRanges } from './study-postflop-ranges.ts'
-import { formatFullTreeSource, solveStudyFullTree } from './study-full-tree.ts'
+import { solveStudyFullTree } from './study-full-tree.ts'
 import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
   compactStudyLabel, fullTreeAlgorithm, parseStudySolverSettings, postflopBrowserMethod, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
@@ -155,7 +155,6 @@ const MADE_FILTER_CATEGORIES = [
 const DRAW_FILTER_CATEGORIES = ['翻前', 'high_card', 'connected', '同花潜力', '两张高牌', '卡顺+高牌', '卡顺听牌', '双卡顺听牌', '双头顺听牌', '同花听牌']
 
 function formatStrategySource(spot: SpotSolutionModel): string {
-  if (spot.fullTreeEvidence) return formatFullTreeSource(spot.fullTreeEvidence, spot.elapsedMs ?? 0)
   if (spot.livePreflopEvidence) return `实时采样近似 · ${PREFLOP_ALGORITHM_LABELS[spot.livePreflopEvidence.algorithm]}`
   switch (spot.gtoLibrarySource) {
     case 'sampled_mccfr': {
@@ -228,6 +227,7 @@ export const StudyPage = clientEntry(
     let waitingStrategy: { key: string; spot: SpotSolutionModel } | undefined
     let chosenHand: string | null = null
     let matrixMetric: 'strategy' | 'ev' | 'eq' | 'eqr' = 'strategy'
+    let compactMatrix = false
     let matrixSearch = ''
     let highlightActionCode: string | null = null
     let loadingSpot = false
@@ -2594,6 +2594,11 @@ export const StudyPage = clientEntry(
                     handInRange={handInRange}
                     chosenCell={chosenCell}
                     onToggleActionHighlight={onToggleActionHighlight}
+                    compactMatrix={compactMatrix}
+                    onToggleCompactMatrix={() => {
+                      compactMatrix = !compactMatrix
+                      void handle.update()
+                    }}
                   />
 
                   <div class="rw-study-matrix-body">
@@ -2610,6 +2615,7 @@ export const StudyPage = clientEntry(
                       cachedGradients={cachedGradients}
                       matrixDisplay={matrixDisplay}
                       chosenHand={chosenHand}
+                      compactMatrix={compactMatrix}
                       onMatrixClick={onMatrixClick}
                     />
                     {showStrategyDetails ? <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-5">

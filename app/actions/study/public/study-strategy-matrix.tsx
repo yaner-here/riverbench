@@ -1,11 +1,11 @@
-import { on } from 'remix/component'
+import { on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
 import { actionColorMap, buildMatrixGradient, type CustomSolveDraft } from './study-types.ts'
 import type { MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import type { CurrentStreetStatus } from '../../../data/public/hand-progression.ts'
-import { cards, handClass, parseRange } from '../../../data/public/poker.js'
+import { cards, grid, handClass, parseRange } from '../../../data/public/poker.js'
 
 const FILTER_CATEGORY_LABELS = new Map([
   ['同花听牌', '同花'],
@@ -26,6 +26,8 @@ type StudyMatrixActionSummaryProps = {
   handInRange: boolean
   chosenCell: MatrixCell | undefined
   onToggleActionHighlight: (activeHighlight: boolean, a: SpotAction) => void
+  compactMatrix: boolean
+  onToggleCompactMatrix: () => void
 }
 
 export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummaryProps>) {
@@ -41,6 +43,8 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
       handInRange,
       chosenCell,
       onToggleActionHighlight,
+      compactMatrix,
+      onToggleCompactMatrix,
     } = handle.props
 
     return (
@@ -108,6 +112,16 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
         {previousStrategy ? (
           <StudyPreviousStrategyLegend spot={previousStrategy} />
         ) : null}
+        <button
+          type="button"
+          class="rw-filter-pill rw-study-matrix-compact-toggle ml-auto"
+          data-tst="study-matrix-compact"
+          aria-pressed={compactMatrix}
+          title="开启后始终只显示颜色。关闭时根据格子空间自动切换。"
+          mix={on('click', onToggleCompactMatrix)}
+        >
+          简洁模式
+        </button>
       </div>
     )
   }
@@ -143,12 +157,34 @@ type StudyStrategyMatrixProps = {
   cachedGradients: Record<string, string>
   matrixDisplay: 'strategy' | 'ranges' | 'ev' | 'eq' | 'eqr'
   chosenHand: string | null
+  compactMatrix: boolean
   onMatrixClick: (e: Dispatched<PointerEvent, HTMLDivElement>) => void
 }
 
 export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
   let lastBoard: string | undefined
   let legalHands: Set<string> | undefined
+  let labelsOverflow = false
+
+  const observeLabelFit = (measurement: HTMLDivElement, signal: AbortSignal) => {
+    const matrix = measurement.parentElement!
+    // Squares in the same column share a size, up to rounding between columns.
+    const observer = new ResizeObserver(() => {
+      const needed = measurement.getBoundingClientRect()
+      const firstRow = Array.from(matrix.children).slice(0, 13)
+      const overflows = firstRow.some((cell) => {
+        const available = cell.getBoundingClientRect()
+        return needed.width > available.width || needed.height > available.height
+      })
+      if (overflows === labelsOverflow) return
+      labelsOverflow = overflows
+      void handle.update()
+    })
+    observer.observe(measurement, { box: 'border-box' })
+    observer.observe(matrix)
+    signal.addEventListener('abort', () => observer.disconnect(), { once: true })
+  }
+
   return () => {
     const {
       showStrategyDetails,
@@ -162,6 +198,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
       cachedGradients,
       matrixDisplay,
       chosenHand,
+      compactMatrix,
       onMatrixClick,
     } = handle.props
     if (showStrategyDetails && spot.board !== lastBoard) {
@@ -169,18 +206,33 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
       legalHands = spot.board ? new Set(parseRange('*', cards(spot.board)).map(({ a, b }) => handClass(a, b))) : undefined
     }
 
+    const colorOnly = compactMatrix || labelsOverflow
+    const canLock = !readOnly && !spot.fullTreeEvidence
+    const lockedHands = new Set(canLock ? customDraft.locks.map(({ hand }) => hand) : [])
+    const showReach = isRangeView || spot.actions.length === 0
+    const labels = grid.map((hand) => {
+      if (!showStrategyDetails) return { label: hand, metric: '' }
+      const cell = spot.matrix[hand]
+      return {
+        label: canLock && (cell?.locked || lockedHands.has(hand)) ? `${hand} 🔒` : hand,
+        metric: formatMatrixMetric(cell, showReach, spot.sampleEvidence?.conditionalStatsAvailable !== false, matrixDisplay),
+      }
+    })
+
     return (
       <HandMatrix
         layout="square"
         aria-label={readOnly ? '上一决策点策略矩阵' : showStrategyDetails ? '169 手牌策略矩阵' : '169 手牌矩阵（暂无策略）'}
         mix={showStrategyDetails && !readOnly ? on('click', onMatrixClick) : undefined}
-        renderCell={(hand) => {
+        renderCell={(hand, index) => {
+          const { label, metric } = labels[index]
           if (!showStrategyDetails) {
-            return <div key={hand} data-hand={hand} class="rw-matrix-cell"><span>{hand}</span></div>
+            return <div key={hand} data-hand={hand} class="rw-matrix-cell">
+              {colorOnly ? null : <span>{hand}</span>}
+            </div>
           }
           const cell = spot.matrix[hand]
           const reach = cell?.reach ?? 0
-          const reachPct = reach * 100
           const hasStrategy = (cell?.combos ?? 0) > 0
           const coverage = spot.handCoverage?.[hand]
           const note = coverage
@@ -192,28 +244,13 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
                     : spot.handCoverage ? '当前输入范围无可配对组合' : '暂无决策数据'
           const probs = cell?.probs ?? {}
           const matches = cellMatchesFilters?.(hand) ?? true
-          const locked = !readOnly && !spot.fullTreeEvidence && Boolean(cell?.locked || customDraft.locks.some((l) => l.hand === hand))
           const bg = !hasStrategy
             ? 'var(--palette-paper-elevation3)'
-            : isRangeView || spot.actions.length === 0
+            : showReach
               ? `linear-gradient(90deg, var(--clr-hero) ${(reach * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${(reach * 100).toFixed(1)}%)`
               : highlightedAction
                 ? `linear-gradient(90deg, ${colorByCode[highlightedAction.code] ?? 'var(--clr-R1)'} ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%, var(--palette-paper-elevation4) ${((probs[highlightedAction.code] ?? 0) * 100).toFixed(1)}%)`
                 : cachedGradients[hand] ?? buildMatrixGradient(probs, spot.actions)
-
-          const subMetric = !hasStrategy ? '—' : isRangeView || spot.actions.length === 0
-            ? reachPct > 0 && reachPct < 0.01 ? '<0.01%' : `${Number(reachPct.toFixed(reachPct < 1 ? 2 : 0))}%`
-            : spot.sampleEvidence?.conditionalStatsAvailable === false ? '—' : matrixDisplay === 'ev'
-              ? `${cell?.combos ? cell.ev.toFixed(2) : '—'}`
-              : matrixDisplay === 'eq'
-                ? `${cell ? (cell.eq * 100).toFixed(0) + '%' : '—'}`
-                : matrixDisplay === 'eqr'
-                  ? `${cell ? (cell.eqr * 100).toFixed(0) + '%' : '—'}`
-                  : cell
-                    ? cell.ev >= 0
-                      ? `+${cell.ev.toFixed(1)}`
-                      : cell.ev.toFixed(1)
-                    : '—'
 
           return (
             <button
@@ -223,20 +260,48 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
               data-hand={hand}
               class="rw-matrix-cell"
               aria-pressed={chosenHand === hand}
+              aria-label={colorOnly ? `${label} ${metric}` : undefined}
               title={note}
               style={{
                 background: bg,
                 opacity: matches ? (hasStrategy ? 1 : 0.4) : 0.22,
               }}
             >
-              <span>{locked ? `${hand} 🔒` : hand}</span>
-              <small class="tabular-nums">{subMetric}</small>
+              {colorOnly ? null : <>
+                <span>{label}</span>
+                <small class="tabular-nums">{metric}</small>
+              </>}
             </button>
           )
         }}
-      />
+      >
+        {compactMatrix ? null : (
+          <div class="rw-study-matrix-measure" aria-hidden="true" mix={ref(observeLabelFit)}>
+            <span>{Array.from(new Set(labels.map(({ label }) => label))).join('\n')}</span>
+            {showStrategyDetails ? <small class="tabular-nums">{Array.from(new Set(labels.map(({ metric }) => metric))).join('\n')}</small> : null}
+          </div>
+        )}
+      </HandMatrix>
     )
   }
+}
+
+function formatMatrixMetric(
+  cell: MatrixCell | undefined,
+  showReach: boolean,
+  showStats: boolean,
+  display: StudyStrategyMatrixProps['matrixDisplay'],
+): string {
+  if (!cell || cell.combos <= 0) return '—'
+  if (showReach) {
+    const reachPct = cell.reach * 100
+    return reachPct > 0 && reachPct < 0.01 ? '<0.01%' : `${Number(reachPct.toFixed(reachPct < 1 ? 2 : 0))}%`
+  }
+  if (!showStats) return '—'
+  if (display === 'ev') return cell.ev.toFixed(2)
+  if (display === 'eq') return `${(cell.eq * 100).toFixed(0)}%`
+  if (display === 'eqr') return `${(cell.eqr * 100).toFixed(0)}%`
+  return `${cell.ev >= 0 ? '+' : ''}${cell.ev.toFixed(1)}`
 }
 
 type StudyMatrixDisplayOptionsProps = {

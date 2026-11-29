@@ -1,0 +1,95 @@
+import { on, ref } from 'remix/component'
+import type { Handle } from 'remix/component'
+import { FULL_TREE_LABELS, type FullTreeEvidence } from '../../../data/public/full-tree.ts'
+
+export function StudyFullTreeStatus(handle: Handle<{
+  evidence: FullTreeEvidence
+  elapsedMs: number
+  iterations?: number
+}>) {
+  const cardId = 'study-full-tree-details'
+  let open = false
+  let hovering = false
+  let trigger: HTMLButtonElement
+  let card: HTMLDivElement
+
+  function positionCard() {
+    if (!open) return
+    // The card ends at the trigger edge by default. Keep it within the visible page.
+    const anchor = trigger.getBoundingClientRect()
+    const viewport = trigger.ownerDocument.documentElement
+    const width = card.offsetWidth
+    const left = Math.max(8, Math.min(anchor.right - width, viewport.clientWidth - width - 8))
+    card.style.setProperty('--study-solve-card-shift', `${left - (anchor.right - width)}px`)
+    card.toggleAttribute('data-above', anchor.bottom + card.offsetHeight + 8 > viewport.clientHeight && anchor.top >= card.offsetHeight + 8)
+  }
+
+  function setOpen(next: boolean) {
+    if (open === next) return
+    open = next
+    if (open) handle.queueTask((signal) => {
+      if (!signal.aborted) positionCard()
+    })
+    void handle.update()
+  }
+
+  return () => {
+    const { evidence, elapsedMs, iterations } = handle.props
+    const algorithm = FULL_TREE_LABELS[evidence.algorithm].replace('全树 ', '全树')
+    const coverage = evidence.actorClassCoverage
+
+    return (
+      <div class="rw-study-solve-source" mix={[
+        on('pointerenter', (event) => {
+          if (event.pointerType === 'touch') return
+          hovering = true
+          setOpen(true)
+        }),
+        on('pointerleave', (event) => {
+          if (event.pointerType === 'touch') return
+          hovering = false
+          if (!trigger.matches(':focus-visible')) setOpen(false)
+        }),
+        ref((node, signal) => {
+          node.ownerDocument.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') setOpen(false)
+          }, { signal })
+          node.ownerDocument.addEventListener('pointerdown', (event) => {
+            if (!node.contains(event.target as Node)) setOpen(false)
+          }, { signal })
+          node.ownerDocument.defaultView?.addEventListener('resize', positionCard, { signal })
+        }),
+      ]}>
+        <button type="button" class="rw-study-solve-source-trigger" data-tst="study-full-tree-source"
+          aria-controls={cardId} aria-expanded={open} mix={[
+            ref((node) => { trigger = node }),
+            on('focus', () => setOpen(true)),
+            on('blur', () => { if (!hovering) setOpen(false) }),
+            on('click', () => setOpen(true)),
+          ]}>
+          <span role="status" data-tst="study-solve-status">
+            RiverBench GTO (WASM) · {algorithm} · {(elapsedMs / 1000).toFixed(3)}s
+          </span>
+        </button>
+        <div id={cardId} hidden={!open} role="tooltip" class="rw-study-solve-card"
+          data-tst="study-full-tree-evidence" data-algorithm={evidence.algorithm}
+          mix={ref((node) => { card = node })}>
+          <dl>
+            <dt>求解引擎</dt><dd>C++17 WASM</dd>
+            {iterations !== undefined ? <><dt>迭代次数</dt><dd>{iterations.toLocaleString('zh-CN')} 轮</dd></> : null}
+            <dt>求解耗时</dt><dd>{elapsedMs.toLocaleString('zh-CN')} ms</dd>
+            <dt>模型节点</dt><dd>{evidence.nodes.toLocaleString('zh-CN')}</dd>
+            <dt>模型 NashConv</dt><dd>{evidence.nashConv.toPrecision(3)} {evidence.evUnit}</dd>
+            {coverage ? <><dt>代表手型</dt><dd>{coverage.solved}/{coverage.input}</dd></> : null}
+            <dt>各座代表底牌</dt><dd>{Object.entries(evidence.combinationsBySeat).map(([pos, count]) => `${pos} ${count}`).join(' · ')}</dd>
+            <dt>发牌范围</dt><dd>{evidence.deck.length ? evidence.deck.join(' ') : '完整牌堆'}</dd>
+            {evidence.checkdownSamples ? <>
+              <dt>发牌采样</dt><dd>{evidence.jointHands.toLocaleString('zh-CN')} 组兼容底牌 · 每组 {evidence.checkdownSamples} 次</dd>
+            </> : null}
+            <dt>下注模型</dt><dd>当前街使用简化下注尺寸，后续街过牌至摊牌。</dd>
+          </dl>
+        </div>
+      </div>
+    )
+  }
+}

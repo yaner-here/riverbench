@@ -6,12 +6,13 @@ type HandMatrixProps = {
   'aria-label': string
   layout: 'square' | 'compact'
   mix?: MixValue<HTMLDivElement>
-  renderCell: (hand: string) => RemixNode
+  renderCell: (hand: string, index: number) => RemixNode
+  children?: RemixNode
 }
 
 export function HandMatrix(handle: Handle<HandMatrixProps>) {
   return () => {
-    const { 'aria-label': label, layout, mix, renderCell } = handle.props
+    const { 'aria-label': label, layout, mix, renderCell, children } = handle.props
 
     return (
       <div
@@ -21,6 +22,7 @@ export function HandMatrix(handle: Handle<HandMatrixProps>) {
         mix={mix}
       >
         {grid.map(renderCell)}
+        {children}
       </div>
     )
   }
