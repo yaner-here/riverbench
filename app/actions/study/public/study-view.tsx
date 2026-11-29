@@ -1885,12 +1885,13 @@ export const StudyPage = clientEntry(
       solverSettingsDialog?.showModal()
     }
 
-    const renderSolverSettings = () => (
-      <StudySolverSettingsDialog settings={solverSettings} setDialogRef={(dialog) => { solverSettingsDialog = dialog }}
+    const renderSolverSettings = () => {
+      const isPlo = currentSection() === 'plo'
+      const street = isPlo ? PLO_SOLVED_SPOT_PRESETS.find((preset) => preset.id === ploPresetId)?.street ?? 'river'
+        : boardStreet(parseBoardCards(board).length)
+      return <StudySolverSettingsDialog settings={solverSettings} currentStreet={street}
+        setDialogRef={(dialog) => { solverSettingsDialog = dialog }}
         onApply={(settings: StudySolverSettings) => {
-          const isPlo = currentSection() === 'plo'
-          const street = isPlo ? PLO_SOLVED_SPOT_PRESETS.find((preset) => preset.id === ploPresetId)?.street ?? 'river'
-            : boardStreet(parseBoardCards(board).length)
           const previous = solverSettings[street]
           const deckChanged = settings.fullTreeDeck !== solverSettings.fullTreeDeck && Boolean(fullTreeAlgorithm(settings[street].algorithm))
           solverSettings = settings
@@ -1903,7 +1904,7 @@ export const StudyPage = clientEntry(
             ploLocks.length ? ploLocks : undefined)
           else void loadSpotSolution()
         }} />
-    )
+    }
 
     const renderNodelockDialog = (actions: SpotSolutionModel['actions']) => {
       const onCloseNodelock = () => {

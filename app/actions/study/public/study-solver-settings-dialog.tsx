@@ -2,7 +2,7 @@ import { on, ref, type Handle } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import {
   parseStudySolverSettings, STUDY_PREFLOP_ALGORITHM_LABELS, POSTFLOP_ALGORITHM_LABELS, STUDY_CACHE_LABELS, STUDY_STREET_LABELS, STUDY_STREETS,
-  type StudySolverSettings,
+  type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
 
 function solverOptionCards(name: string, legend: string, options: Record<string, string>, selected: string) {
@@ -40,11 +40,24 @@ function solverAlgorithms(street: typeof STUDY_STREETS[number], selected: string
 
 export function StudySolverSettingsDialog(handle: Handle<{
   settings: StudySolverSettings
+  currentStreet: StudyStreet
   setDialogRef: (dialog: HTMLDialogElement) => void
   onApply: (settings: StudySolverSettings) => void
 }>) {
+  let lastCurrentStreet = handle.props.currentStreet
+  let activeStreet = lastCurrentStreet
+
+  const selectStreet = (street: StudyStreet) => {
+    activeStreet = street
+    void handle.update()
+  }
+
   return () => {
-    const { settings, setDialogRef, onApply } = handle.props
+    const { settings, currentStreet, setDialogRef, onApply } = handle.props
+    if (lastCurrentStreet !== currentStreet) {
+      lastCurrentStreet = currentStreet
+      activeStreet = currentStreet
+    }
     return (
       <dialog
         id="study-solver-settings-dialog"
@@ -55,22 +68,44 @@ export function StudySolverSettingsDialog(handle: Handle<{
           handleDialogBackdropClick(event, () => closeTopLayerDialog(event.currentTarget))
         })]}
       >
-        <form class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={on('submit', (event) => {
+        <form aria-labelledby="study-solver-settings-title" class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={on('submit', (event) => {
           event.preventDefault()
-          const data = new FormData(event.currentTarget)
+          const form = event.currentTarget
+          const data = new FormData(form)
           const raw = Object.fromEntries(STUDY_STREETS.map((street) => [street, {
             algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
           }]))
-          closeTopLayerDialog(event.currentTarget.closest('dialog') ?? undefined)
+          closeTopLayerDialog(form.closest('dialog') ?? undefined)
           onApply(parseStudySolverSettings({ ...raw, fullTreeDeck: data.get('full-tree-deck') }))
         })}>
           <h2 id="study-solver-settings-title" class="font-heading text-[17px] font-bold text-text-primary">求解设置</h2>
+          <div class="rw-solver-street-tabs" role="tablist" aria-label="求解街道" mix={on('keydown', (event) => {
+            const count = STUDY_STREETS.length
+            const current = STUDY_STREETS.indexOf(activeStreet)
+            const index = event.key === 'Home' ? 0 : event.key === 'End' ? count - 1
+              : event.key === 'ArrowLeft' ? (current + count - 1) % count
+                : event.key === 'ArrowRight' ? (current + 1) % count : -1
+            if (index < 0) return
+            event.preventDefault()
+            selectStreet(STUDY_STREETS[index])
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[index]?.focus()
+          })}>
+            {STUDY_STREETS.map((street) => (
+              <button key={street} id={`study-solver-tab-${street}`} type="button" role="tab" class="rw-solver-street-tab"
+                aria-selected={activeStreet === street} tabIndex={activeStreet === street ? 0 : -1}
+                mix={on('click', () => selectStreet(street))}>
+                {STUDY_STREET_LABELS[street]}
+              </button>
+            ))}
+          </div>
           {STUDY_STREETS.map((street) => (
-            <fieldset key={street} class="grid min-w-0 grid-cols-1 gap-2 border-0 p-0 text-[12px] sm:grid-cols-2">
-              <legend class="mb-1 font-semibold text-text-primary">{STUDY_STREET_LABELS[street]}</legend>
-              {solverAlgorithms(street, settings[street].algorithm)}
-              {solverOptionCards(`${street}-cache`, '缓存', STUDY_CACHE_LABELS, settings[street].cache)}
-            </fieldset>
+            <div key={street} id={`study-solver-panel-${street}`} role="tabpanel" aria-labelledby={`study-solver-tab-${street}`}
+              hidden={activeStreet !== street}>
+              <div class="grid min-w-0 grid-cols-1 gap-3 text-[12px] sm:grid-cols-2">
+                {solverAlgorithms(street, settings[street].algorithm)}
+                {solverOptionCards(`${street}-cache`, '缓存', STUDY_CACHE_LABELS, settings[street].cache)}
+              </div>
+            </div>
           ))}
           <details class="text-[12px] text-text-secondary">
             <summary class="cursor-pointer">全树发牌设置</summary>
@@ -78,7 +113,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
             <p>全树使用代表底牌和简化下注尺寸，后续街过牌至摊牌。转牌和河牌使用完整牌堆。</p>
           </details>
           <div class="flex justify-end gap-2">
-            <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', (event) => {
+            <button type="button" class="rw-btn rw-btn-md rw-btn-outline" data-tst="study-solver-settings-cancel" mix={on('click', (event) => {
               closeTopLayerDialog(event.currentTarget.closest('dialog') ?? undefined)
             })}>取消</button>
             <button type="submit" class="rw-btn rw-btn-md rw-btn-primary" data-tst="study-solver-settings-apply">应用</button>

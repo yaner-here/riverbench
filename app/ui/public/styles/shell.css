@@ -727,6 +727,41 @@ dialog.rw-dialog[open]:where(:not([data-closing])) {
   }
 }
 
+.rw-solver-street-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(3rem, 1fr));
+  gap: 4px;
+  overflow-x: auto;
+  border-block-end: 1px solid var(--palette-paper-elevation4);
+}
+
+.rw-solver-street-tab {
+  position: relative;
+  min-block-size: 40px;
+  border-radius: 6px 6px 0 0;
+  color: var(--palette-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rw-solver-street-tab:hover,
+.rw-solver-street-tab[aria-selected='true'] {
+  background: var(--palette-paper-elevation3);
+  color: var(--palette-text-primary);
+}
+
+.rw-solver-street-tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  border-block-end: 3px solid var(--palette-primary-main);
+}
+
+.rw-solver-street-tab:focus-visible {
+  outline: 2px solid var(--palette-primary-main);
+  outline-offset: -3px;
+}
+
 .rw-solver-setting-card {
   position: relative;
   display: inline-flex;

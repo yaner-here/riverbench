@@ -74,6 +74,9 @@ async function configureStudySolver(browser: CdpSession, entries: Record<string,
   await browser.clickSelector('[data-tst="study-solver-settings-open"]')
   for (const [name, value] of Object.entries(entries)) {
     const option = `[data-tst="study-${name}-${value}"]`
+    const tabId = await browser.eval<string | null>(`document.querySelector(${JSON.stringify(option)})
+      ?.closest('[role="tabpanel"][hidden]')?.getAttribute('aria-labelledby') ?? null`)
+    if (tabId) await browser.clickSelector(`#${tabId}`)
     const closedDetails = await browser.eval<boolean>(`!!document.querySelector(${JSON.stringify(option)})?.closest('details:not([open])')`)
     if (closedDetails) {
       await browser.eval(`document.querySelector(${JSON.stringify(option)})?.closest('details:not([open])')?.querySelector('summary')?.click()`)
@@ -1297,7 +1300,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
     for (const [query, expected] of [
       ['', /^策略来源：离线 GTO 数据库 · 基线近似$/],
-      ['board=AsKd7c', /^策略来源：离线 GTO 数据库 · 原生 CFR$/],
+      ['board=AsKd7c', /^策略来源：离线 GTO 数据库 · 原生 CFR · 范围未核实$/],
       ['board=AsKd7c&flop_actions=X', /^RiverBench GTO \(WASM\) · 单街 CFR\+ · \d+\.\d{3}s$/],
       ['board=&preflop_actions=R2.5-F-F-F-F&history_spot=5', /sample（MCCFR \+ CFR\+）/],
       ['board=AsKd7c&flop_actions=X-X', /^翻牌圈双方过牌结束/],
@@ -1505,6 +1508,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
     const spotRequests = `performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname === '/solutions/spot-solution/').length`
     const dialog = '[data-tst="study-solver-settings-dialog"][open]'
+    const cancel = `${dialog} [data-tst="study-solver-settings-cancel"]`
+    const selectedTab = `document.querySelector('${dialog} [role="tab"][aria-selected="true"]')?.id`
     const expectPostflopOptions = async () => {
       for (const street of ['flop', 'turn', 'river']) {
         expect(await browser.eval(`Array.from(document.querySelectorAll('${dialog} [name="${street}-algorithm"]'))
@@ -1515,19 +1520,33 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.navigate(`${base}&board=AsKd7c`)
       await waitForStatus('离线 GTO 数据库')
       await browser.clickSelector('[data-tst="study-solver-settings-open"]')
+      expect(await browser.eval(`[...document.querySelectorAll('${dialog} [role="tab"]')].map(tab => tab.textContent.trim())`))
+        .toEqual(['翻前', '翻牌', '转牌', '河牌'])
+      expect(await browser.eval(selectedTab)).toBe('study-solver-tab-flop')
+      expect(await browser.eval(`[...document.querySelectorAll('${dialog} [role="tabpanel"]:not([hidden])')].map(panel => panel.id)`))
+        .toEqual(['study-solver-panel-flop'])
+      await browser.eval(`document.getElementById('study-solver-tab-flop').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))`)
+      expect(await browser.eval(selectedTab)).toBe('study-solver-tab-turn')
+      expect(await browser.eval('document.activeElement.id')).toBe('study-solver-tab-turn')
+      await browser.clickSelector('#study-solver-tab-flop')
       expect(await browser.eval(`(() => {
         const controls = document.querySelector('${dialog}');
         return [controls.querySelectorAll('select').length, controls.querySelectorAll('input[type=radio]:checked').length];
       })()`)).toEqual([0, 9])
-      expect(await browser.eval(`Array.from(document.querySelectorAll('${dialog} [name="preflop-algorithm"]'))
-        .filter(input => !input.closest('details:not([open])')).map(input => input.value)`)).toEqual(['sample', 'fast'])
+      await browser.clickSelector('#study-solver-tab-preflop')
+      expect(await browser.eval(`document.querySelector('${dialog} [name="preflop-algorithm"]:checked').value`)).toBe('full-cfr-plus')
+      expect(await browser.eval(`document.querySelector('#study-solver-panel-preflop details').open`)).toBe(true)
+      await browser.clickSelector('#study-solver-tab-flop')
       await expectPostflopOptions()
       await browser.clickSelector('[data-tst="study-flop-cache-only"]')
       expect(await browser.eval(`document.querySelector('${dialog} [name="flop-cache"]:checked').value`)).toBe('only')
-      await browser.clickSelector(`${dialog} button[type="button"]`)
+      await browser.clickSelector('#study-solver-tab-river')
+      await browser.clickSelector('#study-solver-tab-flop')
+      expect(await browser.eval(`document.querySelector('${dialog} [name="flop-cache"]:checked').value`)).toBe('only')
+      await browser.clickSelector(cancel)
       await browser.clickSelector('[data-tst="study-solver-settings-open"]')
       expect(await browser.eval(`document.querySelector('${dialog} [name="flop-cache"]:checked').value`)).toBe('prefer')
-      await browser.clickSelector(`${dialog} button[type="button"]`)
+      await browser.clickSelector(cancel)
       const count = await browser.eval<number>(spotRequests)
       await configureStudySolver(browser, {
         'flop-cache': 'bypass', 'flop-algorithm': 'fast', 'turn-cache': 'only',
