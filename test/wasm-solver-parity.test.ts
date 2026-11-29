@@ -71,9 +71,31 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     }, 'vanilla', 50)
     const result = solveFullTree(plan, getGtoWasmSync())
     expect(result.iterations).toBe(50)
+    expect(result.stopReason).toBe('iteration_limit')
     expect(result.rows.length).toBeGreaterThan(0)
     expect(Number.isFinite(result.nashConv)).toBe(true)
   }, 90_000)
+
+  test('full-tree WASM checks the same average policy at rounds 20 and 30 without changing continued training', () => {
+    const wasm = getGtoWasmSync()
+    const solve = (max: number, target?: number) => solveFullTree(prepareFullTreePlan({
+      gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'F-F-F-R2.5-F-C', board: 'AsKd7c',
+    }, 'vanilla', max, target), wasm)
+    const at20 = solve(20)
+    const at30 = solve(30)
+    expect(at30.nashConv).toBeLessThan(at20.nashConv)
+    const intermediateTarget = (at20.nashConv + at30.nashConv) / (2 * at20.chipsPerBb)
+    const early = solve(41, intermediateTarget)
+    expect(early).toMatchObject({ iterations: 30, stopReason: 'target_reached', nashConv: at30.nashConv })
+    expect(early.rows).toEqual(at30.rows)
+    expect(solve(41, 10)).toMatchObject({ iterations: 20, stopReason: 'target_reached', nashConv: at20.nashConv })
+    expect(solve(19, 10)).toMatchObject({ iterations: 19, stopReason: 'iteration_limit' })
+    expect(solve(20, 10)).toMatchObject({ iterations: 20, stopReason: 'iteration_limit', nashConv: at20.nashConv })
+    const strict = solve(41, 0)
+    const disabled = solve(41)
+    expect(strict).toMatchObject({ iterations: 41, stopReason: 'iteration_limit', nashConv: disabled.nashConv })
+    expect(strict.rows).toEqual(disabled.rows)
+  })
 
   test('C++17 Compact WASM advances the same bounded turn solve in batches', () => {
     const model = readFileSync(new URL('../native/gto/examples/turn-two-rivers.gto', import.meta.url), 'utf8')

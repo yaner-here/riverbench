@@ -1,5 +1,5 @@
 import { classifyOmahaBucket } from '../../../data/public/browser-cfr.ts'
-import type { FullTreeAlgorithm, FullTreePlan } from '../../../data/public/full-tree.ts'
+import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan } from '../../../data/public/full-tree.ts'
 import { cards, cardText, handClass } from '../../../data/public/poker.js'
 import { classifyPostflopCombo } from '../../../data/public/postflop-hand-category.ts'
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
@@ -9,13 +9,14 @@ import type { ComboItem, MatrixCell, SpotAction } from '../../../data/public/gto
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 export async function solveStudyFullTree(
-  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, iterations: number | undefined, signal: AbortSignal,
+  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, { iterations, nashConvTarget }: FullTreeBudget, signal: AbortSignal,
   onProgress?: (percent: number) => void,
 ): Promise<SpotSolutionModel> {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
   if (iterations !== undefined) params.set('full_tree_iterations', String(iterations))
+  if (nashConvTarget !== undefined) params.set('full_tree_nash_conv_target', String(nashConvTarget))
   const response = await fetch(`${routes.workbenchApi.spotSolution.href()}?${params}`, { signal })
   const payload = await response.json() as { plan?: FullTreePlan; error?: string }
   if (!response.ok || !payload.plan) throw new Error(payload.error ?? `无法准备全树模型（HTTP ${response.status}）`)
@@ -95,6 +96,8 @@ export async function solveStudyFullTree(
     matrix: plo ? preview.matrix : { ...preview.matrix, ...hands }, ploBuckets: plo ? hands : undefined,
     fullTreeEvidence: {
       iterationBudget: iterations,
+      nashConvTarget,
+      stopReason: result.stopReason,
       algorithm: result.algorithm, nodes: result.nodes, nashConv: result.nashConv * evScale,
       evUnit: result.prizePool > 0 ? '奖金池百分点' : 'BB', combinationsBySeat: plan.combinationsBySeat,
       actorClassCoverage: plan.actorRangeClasses === undefined ? undefined : { solved: groups.size, input: plan.actorRangeClasses },

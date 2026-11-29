@@ -118,6 +118,7 @@ struct SolveOptions {
     // When reporting the initial street, average this many legal complete
     // runouts per private deal if every later street can only check through.
     std::size_t checkdown_samples = 0;
+    std::optional<double> target_nash_conv;  // In the same utility units as Evaluation.
 };
 
 struct DecisionKey {
@@ -144,6 +145,8 @@ struct Evaluation {
     double nash_conv;
 };
 
+enum class StopReason { iteration_limit, target_reached, work_budget };
+
 struct SolveResult {
     Mode mode;
     Algorithm algorithm;
@@ -153,6 +156,7 @@ struct SolveResult {
     std::vector<StrategyRow> strategy;
     std::size_t nodes = 0, joint_hands = 0, policy_cells = 0;
     std::uint64_t work = 0;
+    StopReason stop_reason = StopReason::iteration_limit;
 };
 
 struct ForcedPosts {

@@ -1725,6 +1725,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.navigate(`${postflop}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
       await assertAlgorithm('全树Vanilla CFR')
       expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/迭代次数\s*3 轮/)
+      const stopReason = '[data-tst="study-full-tree-stop-reason"]'
+      expect(await browser.eval(`document.querySelector('${stopReason}')?.textContent`)).toBe('达到迭代上限')
+      await configureStudySolver(browser, { 'river-wasm-iterations': '31', 'river-wasm-nash-conv-target': '1' })
+      await assertAlgorithm('全树Vanilla CFR')
+      await browser.hoverSelector(fullTreeSource)
+      expect(await browser.eval(`document.querySelector('${stopReason}')?.textContent`)).toBe('达到 NashConv 目标')
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/迭代次数\s*20 轮/)
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
       await waitForStatus('离线 GTO 数据库')
       expect(await browser.eval(fullRequests)).toBe(0)

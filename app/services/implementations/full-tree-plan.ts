@@ -70,7 +70,7 @@ function boundedPreflopHands(
 }
 
 export function prepareFullTreePlan(
-  query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number,
+  query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, nashConvTarget?: number,
 ): FullTreePlan {
   const profile = getProfileSpec(query.gametype)
   const depthBb = Number(query.depth)
@@ -184,6 +184,7 @@ export function prepareFullTreePlan(
     Math.round(profile.smallBlindBb * CHIPS_PER_BB), Math.round(profile.bigBlindBb * CHIPS_PER_BB),
     street, actor, steps.length, ...steps, 0,
     ...(checkdownSamples ? ['checkdown_samples', checkdownSamples] : []),
+    ...(nashConvTarget === undefined ? [] : ['target_nash_conv', nashConvTarget]),
   ].join(' ')
   return {
     algorithm, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,

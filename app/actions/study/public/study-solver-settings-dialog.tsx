@@ -73,6 +73,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
             algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
             wasmBudget: {
               iterations: data.get(`${street}-wasm-iterations`),
+              nashConvTarget: data.get(`${street}-wasm-nash-conv-target`),
               fastWorkMultiplier: data.get(`${street}-wasm-fast-work`),
             },
           }]))
@@ -133,7 +134,16 @@ function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStre
           class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary"
           min="1" max={MAX_WASM_SOLVE_ITERATIONS} step="1" defaultValue={budget.iterations ?? ''}
           aria-describedby={`study-${prefix}-iterations-help`} />
-        <p id={`study-${prefix}-iterations-help`} class="text-text-secondary">留空使用默认预算。实际轮数也受模型工作量限制。</p>
+        <p id={`study-${prefix}-iterations-help`} class="text-text-secondary">留空使用默认迭代上限。</p>
+      </div>
+      <div class="grid content-start gap-1">
+        <label for={`study-${prefix}-nash-conv-target`} class="text-text-secondary">全树 NashConv 目标</label>
+        <input id={`study-${prefix}-nash-conv-target`} name={`${prefix}-nash-conv-target`} type="number" inputmode="decimal"
+          class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary"
+          min="0" step="any" defaultValue={budget.nashConvTarget ?? ''} aria-describedby={`study-${prefix}-nash-conv-help`} />
+        <p id={`study-${prefix}-nash-conv-help`} class="text-text-secondary">
+          留空关闭。第 20 轮开始，每 10 轮检查。单位为结果中的 BB 或奖金池百分点。
+        </p>
       </div>
       {street === 'flop' || street === 'turn' ? (
         <div class="grid content-start gap-1">

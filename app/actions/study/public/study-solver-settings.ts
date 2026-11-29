@@ -1,5 +1,5 @@
 import { compactRangeCaps, type BrowserSolveRequest, type BrowserSolveResult, type CompactBrowserAlgorithm } from '../../../data/public/browser-cfr.ts'
-import { FULL_TREE_LABELS, type FullTreeAlgorithm } from '../../../data/public/full-tree.ts'
+import { FULL_TREE_LABELS, parseFullTreeNashConvTarget, type FullTreeAlgorithm, type FullTreeBudget } from '../../../data/public/full-tree.ts'
 import { cards, parseRange } from '../../../data/public/poker.js'
 import { parseFastWasmWorkMultiplier, parseWasmIterationBudget } from '../../../data/public/wasm-solver.ts'
 
@@ -26,7 +26,7 @@ export const STUDY_SOLVER_SETTINGS_KEY = 'riverbench.study-solver-settings.v1'
 
 type CachePolicy = keyof typeof STUDY_CACHE_LABELS
 type PostflopAlgorithm = keyof typeof POSTFLOP_ALGORITHM_LABELS
-type StreetSettings<T> = { algorithm: T; cache: CachePolicy; wasmBudget: { iterations?: number; fastWorkMultiplier: number } }
+type StreetSettings<T> = { algorithm: T; cache: CachePolicy; wasmBudget: FullTreeBudget & { fastWorkMultiplier: number } }
 export type StudySolverSettings = {
   preflop: StreetSettings<keyof typeof STUDY_PREFLOP_ALGORITHM_LABELS>
 } &
@@ -38,12 +38,14 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
     const row = input[street]
     const { algorithm, cache, wasmBudget } = row && typeof row === 'object' ? row as Record<string, unknown> : {}
     const budget = wasmBudget && typeof wasmBudget === 'object' ? wasmBudget as Record<string, unknown> : {}
+    const nashConvTarget = parseFullTreeNashConvTarget(budget.nashConvTarget)
     const selected = street !== 'preflop' && algorithm === 'vanilla' ? 'dcfr' : algorithm
     return {
       algorithm: typeof selected === 'string' && Object.hasOwn(options, selected) ? selected as T : fallback,
       cache: typeof cache === 'string' && Object.hasOwn(STUDY_CACHE_LABELS, cache) ? cache as CachePolicy : 'prefer',
       wasmBudget: {
         iterations: parseWasmIterationBudget(budget.iterations),
+        ...(nashConvTarget === undefined ? {} : { nashConvTarget }),
         fastWorkMultiplier: street === 'flop' || street === 'turn' ? parseFastWasmWorkMultiplier(budget.fastWorkMultiplier) : 1,
       },
     }

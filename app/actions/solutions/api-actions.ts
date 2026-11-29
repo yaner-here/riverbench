@@ -3,6 +3,7 @@ import type { AppContext } from '../../router.ts'
 import type { SolutionsService } from '../../services/solutions.ts'
 import { json, readJsonBody, parseClampedInt } from '../http.ts'
 import { MAX_WASM_SOLVE_ITERATIONS, parseWasmIterationBudget } from '../../data/public/wasm-solver.ts'
+import { parseFullTreeNashConvTarget } from '../../data/public/full-tree.ts'
 
 export function createSolutionActions(service: SolutionsService) {
   return {
@@ -45,8 +46,13 @@ export function createSolutionActions(service: SolutionsService) {
         if (rawIterations !== null && iterations === undefined) {
           return json({ error: `全树迭代上限须为 1–${MAX_WASM_SOLVE_ITERATIONS} 的整数。` }, 400)
         }
+        const rawTarget = q.get('full_tree_nash_conv_target')
+        const nashConvTarget = parseFullTreeNashConvTarget(rawTarget)
+        if (rawTarget !== null && nashConvTarget === undefined) {
+          return json({ error: '全树 NashConv 目标须为非负的有限数值。' }, 400)
+        }
         try {
-          return json({ plan: service.planFullTree(query, fullTreeAlgorithm, iterations) })
+          return json({ plan: service.planFullTree(query, fullTreeAlgorithm, iterations, nashConvTarget) })
         } catch (error) {
           return json({ error: error instanceof Error ? error.message : '无法构造全树模型。' }, 422)
         }

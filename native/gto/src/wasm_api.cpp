@@ -303,7 +303,7 @@ Model read_model(const char* data, std::size_t length) {
     return model;
 }
 
-ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options) {
+ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options, double prize_pool) {
     const ForcedPosts forced{trace.count(9), trace.count(9), trace.count(9), trace.chips(), trace.chips()};
     const auto target_street = trace.count(3);
     const auto actor = trace.count(9);
@@ -335,6 +335,11 @@ ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options)
     }
     problem.runout_deck = trace.cards(trace.count(52));
     if (trace.consume("checkdown_samples")) options.checkdown_samples = trace.count(128);
+    if (trace.consume("target_nash_conv")) {
+        const double display_target = trace.real();
+        const double unit = prize_pool > 0 ? prize_pool / 100.0 : double(problem.chips_per_bb);
+        options.target_nash_conv = display_target * unit;
+    }
     trace.end();
     auto result = replay(start, forced, history);
     if (const auto* error = std::get_if<Error>(&result)) throw *error;
@@ -528,7 +533,7 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         auto& p = model.problem;
         Tokens trace(trace_data, trace_len);
         auto& o = model.options;
-        const auto snapshot = apply_trace(p, trace, o);
+        const auto snapshot = apply_trace(p, trace, o, model.prize_pool);
         o.mode = Mode::full_tree;
         o.budget.max_nodes = std::min(*o.budget.max_nodes, std::size_t(175'000));
         // A zero work budget disables the work-count limit for full-tree WASM solves.
@@ -542,10 +547,13 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         const auto actor = *p.state.actor;
         const auto& seat = p.seats[actor];
         const auto root = root_history(p);
+        const char* stop_reason = solved.stop_reason == StopReason::target_reached ? "target_reached"
+            : solved.stop_reason == StopReason::work_budget ? "work_budget" : "iteration_limit";
         std::ostringstream out;
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
             << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(algorithm_name(o.algorithm))
-            << ",\"iterations\":" << solved.iterations_completed << ",\"nodes\":" << solved.nodes
+            << ",\"iterations\":" << solved.iterations_completed << ",\"stopReason\":" << std::quoted(stop_reason)
+            << ",\"nodes\":" << solved.nodes
             << ",\"jointHands\":" << solved.joint_hands << ",\"checkdownSamples\":" << o.checkdown_samples
             << ",\"nashConv\":" << solved.evaluation.nash_conv << ",\"chipsPerBb\":" << p.chips_per_bb
             << ",\"prizePool\":" << model.prize_pool << ",\"pot\":" << snapshot.pot << ",\"stack\":" << seat.behind

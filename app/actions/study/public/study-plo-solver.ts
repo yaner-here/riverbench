@@ -62,7 +62,7 @@ export async function solveStudyPloSpot(
   if (fullTree && cachePolicy !== 'only') {
     onProgress(`正在实时求解 · ${FULL_TREE_LABELS[fullTree]}`, 'solving')
     const preview = createClosedSpotState(DEFAULT_SOLVED_NLH_SPOT, { ...meta, heroRangeCount: 0, villainRangeCount: 0 })
-    const result = await solveStudyFullTree(preview, fullTree, wasmBudget.iterations, signal)
+    const result = await solveStudyFullTree(preview, fullTree, wasmBudget, signal)
     if (signal.aborted) return
     return { spot: result, status: '' }
   }

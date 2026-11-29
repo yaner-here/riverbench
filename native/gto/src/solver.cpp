@@ -1,6 +1,7 @@
 #include "internal.hpp"
 #include "solve_session.hpp"
 #include <functional>
+#include <limits>
 #include <random>
 
 namespace riverbench::solver::impl {
@@ -9,6 +10,7 @@ using Values = std::array<double,10>;
 using BoardRanks = std::array<int,10>;
 using RankOrders = std::vector<std::pair<Mask,std::size_t>>;
 constexpr int none=-1;
+constexpr size_t early_stop_first_round=20, early_stop_interval=10;
 // Allocate the bar by phase. Within each phase, advance only for completed work.
 constexpr unsigned model_ready=1, deals_ready=5, tree_ready=10, samples_ready=25, payoffs_ready=35;
 struct World { std::array<int,10> hands{}; Mask holes=0; long double log_weight=0; double prior=0; int root=none; };
@@ -25,9 +27,18 @@ struct Node {
 struct Info {
     int path,seat,hand; bool locked=false;
     std::vector<Action> actions;
-    Vec regret,average,policy,delta,action_ev,br;
+    Vec regret,average,policy,delta;
+};
+struct EvaluationInfo {
+    Vec policy,action_ev,br;
     double reach=0,cf=0,equity=0;
     int parent_info=none,parent_action=none;
+};
+struct EvaluationPass {
+    bool collect_strategy;
+    std::vector<EvaluationInfo> rows;
+    Values br_root{};
+    Evaluation result{};
 };
 struct Last {int info=none,action=none;};
 struct ShowdownValues {
@@ -54,8 +65,7 @@ struct Engine {
     std::vector<std::string> lock_paths;
     Mask deck,root_board;
     Cards fixed_checkdown;
-    Values br_root{};
-    bool final_pass=false;
+    StopReason stop_reason=StopReason::iteration_limit;
     bool allow_bounded_preflop;
     FullTreeProgress on_progress;
     unsigned last_percent=model_ready;
@@ -123,7 +133,7 @@ struct Engine {
         auto inserted=info_ids.emplace(std::make_tuple(path,seat,hand),int(infos.size()));
         if(!inserted.second)return inserted.first->second;
         auto count=actions.size();cells+=count;limit(cells,o.budget.max_policy_cells,"policy cells");
-        infos.push_back({path,seat,hand,false,actions,Vec(count),Vec(count),Vec(count,1./count),Vec(count),Vec(count),Vec(count)});
+        infos.push_back({path,seat,hand,false,actions,Vec(count),Vec(count),Vec(count,1./count),Vec(count)});
         auto& info=infos.back();
         if(!p.locks.empty()){
             auto hist=history_key(history(path));
@@ -349,19 +359,31 @@ struct Engine {
         });
         return v.first->second=total/weight;
     }
+    void add_evaluation_rows(EvaluationPass& evaluation) const {
+        while(evaluation.rows.size()<infos.size()){
+            const auto& info=infos[evaluation.rows.size()];
+            auto& row=evaluation.rows.emplace_back();
+            row.policy=info.policy;
+            const double sum=std::accumulate(info.average.begin(),info.average.end(),0.);
+            if(!info.locked&&sum>0)
+                for(size_t a=0;a<row.policy.size();++a)row.policy[a]=info.average[a]/sum;
+            row.br.resize(info.actions.size());
+            if(evaluation.collect_strategy)row.action_ev.resize(info.actions.size());
+        }
+    }
     // Weight by chance and opponents' reach. The responding player's own
     // sequence is free, including actions assigned zero by its current policy.
-    Values traverse(int id,int wi,double chance,Values& reach,std::array<Last,10>& last){
+    Values traverse(int id,int wi,double chance,Values& reach,std::array<Last,10>& last,EvaluationPass* evaluation){
         tick();
         auto& node=nodes[id];
         if(node.kind==Node::terminal){
             auto v=payoff(node.table_id,wi);
-            if(final_pass){
+            if(evaluation){
                 for(size_t s=0;s<n;++s){
                     double weight=chance;
                     for(size_t j=0;j<n;++j)if(j!=s)weight*=reach[j];
                     auto l=last[s];
-                    if(l.info==none)br_root[s]+=weight*v[s];else infos[l.info].br[l.action]+=weight*v[s];
+                    if(l.info==none)evaluation->br_root[s]+=weight*v[s];else evaluation->rows[l.info].br[l.action]+=weight*v[s];
                 }
             }
             return v;
@@ -371,7 +393,7 @@ struct Engine {
             size_t count=0;
             for(auto& e:node.edges)if(!(worlds[wi].holes&e.cards))++count;
             for(auto& e:node.edges)if(!(worlds[wi].holes&e.cards)){
-                auto child=traverse(e.child,wi,chance/count,reach,last);
+                auto child=traverse(e.child,wi,chance/count,reach,last,evaluation);
                 for(size_t s=0;s<n;++s)v[s]+=child[s]/count;
             }
             return v;
@@ -385,23 +407,29 @@ struct Engine {
         auto old=last[s];double own=reach[s],cf=chance;
         for(size_t j=0;j<n;++j)if(int(j)!=s)cf*=reach[j];
         // infos may grow during lazy Compact discovery. Keep only indices over recursion.
-        if(final_pass){
-            auto& row=infos[info];row.cf+=cf;row.reach+=cf*own;
+        if(evaluation){
+            if(size_t(info)>=evaluation->rows.size())add_evaluation_rows(*evaluation);
+            auto& row=evaluation->rows[info];
             row.parent_info=old.info;row.parent_action=old.action;
-            if(o.mode==Mode::compact&&cf*own>0&&(!o.initial_street_only||node.board==root_board))row.equity+=cf*own*equity(wi,node.board,s);
+            if(evaluation->collect_strategy){
+                row.cf+=cf;row.reach+=cf*own;
+                if(o.mode==Mode::compact&&cf*own>0&&(!o.initial_street_only||node.board==root_board))row.equity+=cf*own*equity(wi,node.board,s);
+            }
         }
         for(size_t a=0;a<node.edges.size();++a){
-            double policy=infos[info].policy[a];
+            double policy=evaluation?evaluation->rows[info].policy[a]:infos[info].policy[a];
             reach[s]=own*policy;last[s]={info,int(a)};
-            auto child=traverse(node.edges[a].child,wi,chance,reach,last);
+            auto child=traverse(node.edges[a].child,wi,chance,reach,last,evaluation);
             for(size_t j=0;j<n;++j)v[j]+=policy*child[j];
-            if(final_pass)infos[info].action_ev[a]+=cf*own*child[s];
+            if(evaluation){
+                if(evaluation->collect_strategy)evaluation->rows[info].action_ev[a]+=cf*own*child[s];
+            }
             else if(!infos[info].locked){
                 infos[info].delta[a]+=cf*child[s];
                 infos[info].average[a]+=average_weight*chance*own*policy;
             }
         }
-        if(!final_pass&&!infos[info].locked)for(auto& x:infos[info].delta)x-=cf*v[s];
+        if(!evaluation&&!infos[info].locked)for(auto& x:infos[info].delta)x-=cf*v[s];
         reach[s]=own;last[s]=old;
         return v;
     }
@@ -412,12 +440,12 @@ struct Engine {
         const double total=(double(training_iterations)+1)*worlds.size();
         report_progress(o.checkdown_samples?payoffs_ready:tree_ready,100,completed,total);
     }
-    Values pass(){
+    Values pass(EvaluationPass* evaluation=nullptr){
         Values value{},reach;reach.fill(1);std::array<Last,10> last{};
         for(size_t w=0;w<worlds.size();++w){
-            auto child=traverse(worlds[w].root,int(w),worlds[w].prior,reach,last);
+            auto child=traverse(worlds[w].root,int(w),worlds[w].prior,reach,last,evaluation);
             for(size_t s=0;s<n;++s)value[s]+=worlds[w].prior*child[s];
-            if(on_progress&&w+1<worlds.size())report_pass_progress(w+1);
+            if(on_progress&&(!evaluation||evaluation->collect_strategy)&&w+1<worlds.size())report_pass_progress(w+1);
         }
         return value;
     }
@@ -451,6 +479,8 @@ struct Engine {
         if(o.mode==Mode::compact&&((p.state.board.empty()&&!bounded_preflop)||live(t)!=2||o.algorithm==Algorithm::cfr))fail(ErrorCode::unsupported_mode,"compact needs a postflop spot with exactly two unfolded seats and CFR+ or DCFR");
         if(!p.state.actor)fail(ErrorCode::no_pending_decision,"no pending decision");
         require(o.budget.iterations>0&&o.budget.threads>0,"iterations and threads must be positive");
+        if(o.target_nash_conv)require(o.mode==Mode::full_tree&&std::isfinite(*o.target_nash_conv)&&*o.target_nash_conv>=0,
+            "NashConv target must be finite and non-negative for a full-tree solve");
         require(o.checkdown_samples<=128&&(!o.checkdown_samples||can_collapse_checkdown()),
                 "sampled checkdown requires a full-tree initial-street solve with no future betting");
         training_iterations=o.budget.iterations;
@@ -487,8 +517,17 @@ struct Engine {
                 const size_t passes=(*o.budget.max_work-work)/(std::uint64_t(nodes.size())*worlds.size());
                 if(passes<2)fail(ErrorCode::budget_exceeded,"work budget cannot fit training and evaluation");
                 training_iterations=std::min(training_iterations,passes-1);
+                if(training_iterations<o.budget.iterations)stop_reason=StopReason::work_budget;
             }
         }
+    }
+    bool checkpoint_due() const {
+        if(!o.target_nash_conv||iterations_completed<early_stop_first_round||
+            (iterations_completed-early_stop_first_round)%early_stop_interval||iterations_completed>=training_iterations)return false;
+        if(!o.budget.max_work)return true;
+        // Leave enough work for the remaining training passes and final evaluation.
+        const auto visits=std::uint64_t(nodes.size())*((o.checkdown_samples||!fixed_checkdown.empty())?worlds.size():1);
+        return (*o.budget.max_work-work)/visits>=training_iterations-iterations_completed+2;
     }
     size_t step(size_t count){
         const auto target=iterations_completed+std::min(count,training_iterations-iterations_completed);
@@ -512,38 +551,55 @@ struct Engine {
             }
             ++iterations_completed;
             if(on_progress)report_pass_progress(0);
+            if(checkpoint_due()&&evaluate(false).result.nash_conv<=*o.target_nash_conv){
+                stop_reason=StopReason::target_reached;
+                training_iterations=iterations_completed;
+                break;
+            }
         }
         return iterations_completed;
     }
-    SolveResult finalize(){
-        for(bool b:locks_used)require(b,"lock did not match any decision");
-        for(auto& row:infos)if(!row.locked){
-            double sum=std::accumulate(row.average.begin(),row.average.end(),0.);
-            if(sum>0)for(size_t a=0;a<row.actions.size();++a)row.policy[a]=row.average[a]/sum;
-        }
-        final_pass=true;auto value=pass();
-        if(on_progress)report_pass_progress(worlds.size());
+    EvaluationPass evaluate(bool collect_strategy){
+        EvaluationPass evaluation{collect_strategy,{}};
+        evaluation.rows.reserve(infos.size());
+        add_evaluation_rows(evaluation);
+        const auto value=pass(&evaluation);
+        if(on_progress&&collect_strategy)report_pass_progress(worlds.size());
         // Each private information set has a unique preceding own action by
         // perfect recall. Aggregate all worlds before selecting a best action.
         std::vector<size_t> order(infos.size());std::iota(order.begin(),order.end(),0);
         std::sort(order.begin(),order.end(),[&](auto a,auto b){return paths[infos[a].path].depth>paths[infos[b].path].depth;});
         for(auto i:order){
-            auto& row=infos[i];
-            double best=row.locked?std::inner_product(row.br.begin(),row.br.end(),row.policy.begin(),0.):*std::max_element(row.br.begin(),row.br.end());
-            if(row.parent_info==none)br_root[row.seat]+=best;
-            else infos[row.parent_info].br[row.parent_action]+=best;
+            const auto& row=evaluation.rows[i];
+            double best=infos[i].locked?std::inner_product(row.br.begin(),row.br.end(),row.policy.begin(),0.):*std::max_element(row.br.begin(),row.br.end());
+            if(row.parent_info==none)evaluation.br_root[infos[i].seat]+=best;
+            else evaluation.rows[row.parent_info].br[row.parent_action]+=best;
         }
+        auto& result=evaluation.result;
+        result.expected_utility_by_seat.assign(value.begin(),value.begin()+n);
+        result.best_response_utility_by_seat.assign(evaluation.br_root.begin(),evaluation.br_root.begin()+n);
+        for(size_t s=0;s<n;++s){
+            const double gain=evaluation.br_root[s]-value[s];
+            // NaN must never turn into a passing checkpoint.
+            result.nash_conv+=std::isfinite(gain)?std::max(0.,gain):std::numeric_limits<double>::infinity();
+        }
+        return evaluation;
+    }
+    SolveResult finalize(){
+        for(bool b:locks_used)require(b,"lock did not match any decision");
+        auto evaluation=evaluate(true);
         SolveResult out{};out.mode=o.mode;out.algorithm=o.algorithm;out.iterations_completed=iterations_completed;
         out.utility_unit=(std::holds_alternative<Icm>(p.utility)||std::holds_alternative<Pko>(p.utility))?UtilityUnit::prize:UtilityUnit::chips;
-        out.evaluation.expected_utility_by_seat.assign(value.begin(),value.begin()+n);
-        out.evaluation.best_response_utility_by_seat.assign(br_root.begin(),br_root.begin()+n);
-        for(size_t s=0;s<n;++s)out.evaluation.nash_conv+=std::max(0.,br_root[s]-value[s]);
-        for(auto& row:infos){
+        out.evaluation=std::move(evaluation.result);
+        out.stop_reason=stop_reason;
+        for(size_t i=0;i<infos.size();++i){
+            const auto& row=infos[i];
+            const auto& stats=evaluation.rows[i];
             auto hist=history(row.path);
             if(o.initial_street_only&&std::any_of(hist.begin(),hist.end(),[](auto& e){return std::holds_alternative<DealCards>(e);}))continue;
-            StrategyRow z{{size_t(row.seat),std::move(hist),p.seats[row.seat].range[row.hand].cards},{},row.reach,row.cf,{}};
-            if(o.mode==Mode::compact&&row.reach>0)z.showdown_equity=row.equity/row.reach;
-            for(size_t a=0;a<row.actions.size();++a)z.actions.push_back({{row.actions[a],row.policy[a]},row.reach>0?std::optional<double>(row.action_ev[a]/row.reach):std::nullopt});
+            StrategyRow z{{size_t(row.seat),std::move(hist),p.seats[row.seat].range[row.hand].cards},{},stats.reach,stats.cf,{}};
+            if(o.mode==Mode::compact&&stats.reach>0)z.showdown_equity=stats.equity/stats.reach;
+            for(size_t a=0;a<row.actions.size();++a)z.actions.push_back({{row.actions[a],stats.policy[a]},stats.reach>0?std::optional<double>(stats.action_ev[a]/stats.reach):std::nullopt});
             out.strategy.push_back(std::move(z));
         }
         out.nodes=nodes.size();out.joint_hands=worlds.size();out.policy_cells=cells;out.work=work;
