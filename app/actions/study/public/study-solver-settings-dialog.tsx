@@ -1,8 +1,6 @@
 import { on, ref, type Handle } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
-import {
-  DEFAULT_NASH_CONV_TARGET_BB, MAX_FAST_WASM_WORK_MULTIPLIER, MAX_WASM_SOLVE_ITERATIONS, MIN_FAST_WASM_WORK_MULTIPLIER,
-} from '../../../data/public/wasm-solver.ts'
+import { DEFAULT_NASH_CONV_TARGET_BB, MAX_WASM_SOLVE_ITERATIONS } from '../../../data/public/wasm-solver.ts'
 import {
   parseStudySolverSettings, STUDY_PREFLOP_ALGORITHM_LABELS, POSTFLOP_ALGORITHM_LABELS, STUDY_CACHE_LABELS, STUDY_STREET_LABELS, STUDY_STREETS,
   type StudySolverSettings, type StudyStreet,
@@ -83,7 +81,6 @@ export function StudySolverSettingsDialog(handle: Handle<{
             wasmBudget: {
               iterations: data.get(`${street}-wasm-iterations`),
               nashConvTarget: data.has(`${street}-wasm-nash-conv-off`) ? null : data.get(`${street}-wasm-nash-conv-target`) ?? undefined,
-              fastWorkMultiplier: data.get(`${street}-wasm-fast-work`),
             },
           }]))
           closeTopLayerDialog(form.closest('dialog') ?? undefined)
@@ -161,16 +158,6 @@ function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStre
           <label for={`study-${prefix}-nash-conv-off`}>关闭早停</label>
         </div>
       </div>
-      {street === 'flop' || street === 'turn' ? (
-        <div class="grid content-start gap-1">
-          <label for={`study-${prefix}-fast-work`} class="text-text-secondary">快速单街工作量倍率</label>
-          <input id={`study-${prefix}-fast-work`} name={`${prefix}-fast-work`} type="number" inputmode="decimal"
-            class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary"
-            min={MIN_FAST_WASM_WORK_MULTIPLIER} max={MAX_FAST_WASM_WORK_MULTIPLIER} step="0.25"
-            defaultValue={budget.fastWorkMultiplier} aria-describedby={`study-${prefix}-fast-work-help`} />
-          <p id={`study-${prefix}-fast-work-help`} class="text-text-secondary">默认 1×，用于 Hold’em 快速单街求解。要触发早停，迭代上限和工作量都需允许超过 20 轮。</p>
-        </div>
-      ) : null}
     </fieldset>
   )
 }

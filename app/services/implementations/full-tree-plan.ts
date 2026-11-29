@@ -172,7 +172,7 @@ export function prepareFullTreePlan(
   const model = emitProfileGtoModel({
     profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, seats, algorithm, threads: 1,
     iterations: iterations ?? (widePreflop ? 64 : 120), maxNodes: 175_000, maxDepth: 128, maxJointHands: 25_000,
-    maxWork: 0, // The full-tree WASM entry treats zero as unlimited.
+    maxWork: 0, // Zero disables the WASM work-count limit.
     // Study uses bounded sizing menus. All branches of these menus are enumerated.
     streetOverrides: {
       0: { maxRaises: position.preflop.raisesCount + 1, raises: [

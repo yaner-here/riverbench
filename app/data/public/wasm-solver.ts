@@ -5,8 +5,6 @@
  */
 
 export const MAX_WASM_SOLVE_ITERATIONS = 1_200
-export const MIN_FAST_WASM_WORK_MULTIPLIER = 0.25
-export const MAX_FAST_WASM_WORK_MULTIPLIER = 32
 export const DEFAULT_NASH_CONV_TARGET_BB = 0.05
 export const WASM_STOP_LABELS = {
   iteration_limit: '达到迭代上限',
@@ -23,12 +21,6 @@ export function parseNashConvTarget(value: unknown): number | undefined {
 export function parseWasmIterationBudget(value: unknown): number | undefined {
   const number = typeof value === 'string' ? Number(value) : value
   if (typeof number === 'number' && Number.isInteger(number) && number >= 1 && number <= MAX_WASM_SOLVE_ITERATIONS) return number
-}
-
-export function parseFastWasmWorkMultiplier(value: unknown): number {
-  const number = typeof value === 'string' ? Number(value) : value
-  return typeof number === 'number' && number >= MIN_FAST_WASM_WORK_MULTIPLIER &&
-    number <= MAX_FAST_WASM_WORK_MULTIPLIER && Number.isInteger(number * 4) ? number : 1
 }
 
 export interface GtoWasmExports {

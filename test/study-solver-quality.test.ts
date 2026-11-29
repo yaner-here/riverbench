@@ -204,33 +204,31 @@ test('saved Compact Vanilla selections use DCFR and keep their per-street cache 
     river: { algorithm: 'full-vanilla' },
   })
   expect(settings.preflop.algorithm).toBe('full-cfr-plus')
-  expect(settings.flop).toMatchObject({ algorithm: 'dcfr', cache: 'only', wasmBudget: { fastWorkMultiplier: 1 } })
-  expect(settings.turn).toMatchObject({ algorithm: 'dcfr', cache: 'bypass', wasmBudget: { fastWorkMultiplier: 1 } })
+  expect(settings.flop).toMatchObject({ algorithm: 'dcfr', cache: 'only' })
+  expect(settings.turn).toMatchObject({ algorithm: 'dcfr', cache: 'bypass' })
   expect(postflopBrowserMethod(settings.turn.algorithm)).toEqual({ precisionMode: 'exact', compactAlgorithm: 'dcfr' })
   expect(settings.river.algorithm).toBe('full-vanilla')
 })
 
-test('WASM budgets are validated per street and reach the fast solve iteration planner', () => {
+test('a broad fast flop respects the configured iteration limit and ignores saved work multipliers', () => {
   const settings = parseStudySolverSettings({
     preflop: { wasmBudget: { iterations: 0, fastWorkMultiplier: 4 } },
     flop: { wasmBudget: { iterations: '5', fastWorkMultiplier: '4' } },
     turn: { wasmBudget: { iterations: 1.5, fastWorkMultiplier: 33 } },
     river: { wasmBudget: { iterations: 1200 } },
   })
-  expect(settings.preflop.wasmBudget).toEqual({ iterations: undefined, fastWorkMultiplier: 1 })
-  expect(settings.flop.wasmBudget).toEqual({ iterations: 5, fastWorkMultiplier: 4 })
-  expect(settings.turn.wasmBudget).toEqual({ iterations: undefined, fastWorkMultiplier: 1 })
-  expect(settings.river.wasmBudget.iterations).toBe(1200)
-  const { iterations: iterationBudget, fastWorkMultiplier } = settings.flop.wasmBudget
   const input: BrowserSolveRequest = {
     board: 'Jc5d4d', pot: 5.5, stack: 27.5, actor: 'IP', betSizes: [33, 75, 125],
     oopRange: '*:0.001,99', ipRange: '*:0.001,QQ', preserveHeroClasses: true,
-    iterations: 240, iterationBudget,
+    iterations: 240, iterationBudget: settings.flop.wasmBudget.iterations,
   }
-  expect(solveCustomSpotInBrowser({ ...input, nashConvTarget: 100 })).toMatchObject({
-    iterations: 2, convergence: { stopReason: 'work_budget', nashConvTarget: 100 },
-  })
-  expect(solveCustomSpotInBrowser({ ...input, fastWorkMultiplier }).iterations).toBe(5)
+  const { iterations, convergence } = solveCustomSpotInBrowser({ ...input, nashConvTarget: 100 })
+  expect(iterations).toBe(5)
+  expect(convergence).toMatchObject({ stopReason: 'iteration_limit', nashConvTarget: 100 })
+  expect(settings.preflop.wasmBudget).toEqual({ iterations: undefined })
+  expect(settings.flop.wasmBudget).toEqual({ iterations: 5 })
+  expect(settings.turn.wasmBudget).toEqual({ iterations: undefined })
+  expect(settings.river.wasmBudget.iterations).toBe(1200)
 }, 30_000)
 
 test('river all-ins only allow a raise when the actor and another live player can add chips beyond the call', () => {

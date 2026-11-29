@@ -6,7 +6,6 @@ import {
   createCompactWasmSession,
   getGtoWasmSync,
   jsCardToNative,
-  parseFastWasmWorkMultiplier,
   parseNashConvTarget,
   parseWasmIterationBudget,
   preloadGtoWasm,
@@ -52,7 +51,6 @@ export interface BrowserSolveRequest {
   iterations?: number
   iterationBudget?: number
   nashConvTarget?: number // BB in the modeled chip-EV game.
-  fastWorkMultiplier?: number
   actor?: 'OOP' | 'IP'
   actorPos?: string
   villainPos?: string
@@ -433,7 +431,6 @@ interface PreparedWasmContext {
   villainInputCount: number
   runoutDeck: number[]
   iterations: number
-  workLimited: boolean
   nashConvTarget?: number
   K: number
   lockedMask: Uint8Array
@@ -584,7 +581,6 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   const heroFullCount = Math.round(heroRange.reduce((s, c) => s + c.w, 0))
   const villainFullCount = Math.round(oppRange.reduce((s, c) => s + c.w, 0))
 
-  const exactTurn = useCompactExact && street === 'turn'
   const openingSizes = uniqueActions.filter((action) => (action.sizeBb ?? 0) > 0).length
   const heroCap = holeCount === 2 ? 112 : 56
   const villainCap = holeCount === 2 ? 68 : 44
@@ -705,27 +701,15 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     }
   }
 
-  const turnIterationLimit = Math.min(160, Math.max(40, Math.floor(12_000 / Math.max(1, M * openingSizes))))
   const iterationBudget = parseWasmIterationBudget(req.iterationBudget)
   const nashConvTarget = parseNashConvTarget(req.nashConvTarget)
   // Allow a checkpoint before the default flop cap when a target is enabled.
   const flopIterationLimit = nashConvTarget === undefined ? 16 : 30
   const defaultIterationLimit = street === 'preflop' ? 24 : street === 'flop' ? flopIterationLimit
-    : street === 'turn' ? (exactTurn ? turnIterationLimit : 60) : 1200
+    : street === 'turn' ? (useCompactExact ? 160 : 60) : 1200
   const iterationLimit = iterationBudget ?? defaultIterationLimit
   const requestedIterations = iterationBudget ?? req.iterations ?? (street === 'river' ? 240 : iterationLimit)
-  let iterations = Math.min(iterationLimit, Math.max(1, Math.trunc(requestedIterations)))
-  let workLimited = false
-  if (fastHoldemWithRunouts && !enumerateRunouts) {
-    // Use the deal and betting menu to budget work without dropping hand classes.
-    const deckSize = runoutDeck.length
-    const runouts = street === 'flop' ? deckSize * (deckSize - 1) / 2 : deckSize
-    const workPerIteration = M * runouts * Math.max(1, openingSizes)
-    const workBudget = (street === 'flop' ? 250_000 : 1_100_000) * parseFastWasmWorkMultiplier(req.fastWorkMultiplier)
-    const workLimit = Math.max(2, Math.floor(workBudget / workPerIteration))
-    workLimited = iterations > workLimit
-    iterations = Math.min(iterations, workLimit)
-  }
+  const iterations = Math.min(iterationLimit, Math.max(1, Math.trunc(requestedIterations)))
   const K = uniqueActions.length
   const lockedMask = new Uint8Array(H.length)
   const lockedProbsFlat = new Float64Array(H.length * K)
@@ -770,7 +754,6 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     villainInputCount: oppRange.length,
     runoutDeck,
     iterations,
-    workLimited,
     nashConvTarget,
     K,
     lockedMask,
@@ -891,7 +874,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
     `mode custom 0 ${S}`,
     `variant ${ctx.variant}`,
     'utility chip_ev',
-    `limits ${iters} 1 250000 800000000 512 200000`,
+    `limits ${iters} 1 250000 0 512 200000`,
     `algorithm ${ctx.useCompactExact ? ctx.req.compactAlgorithm ?? 'dcfr' : 'cfr_plus'}`,
     `state ${heroSeat} 0 0 ${S} ${fChips} ${Math.max(S, fChips)} 0 1 1 ${fChips > 0 ? 1 : 0}`,
     'straddle -1 0',
@@ -1406,7 +1389,7 @@ function assembleBrowserSolveResult(
     elapsedMs: Math.max(1, Math.round(endedAt - startedAt)),
     exploitabilityBb100,
     convergence: {
-      stopReason: stop_reason === 'iteration_limit' && ctx.workLimited ? 'work_budget' : stop_reason,
+      stopReason: stop_reason,
       nashConvTarget: ctx.nashConvTarget,
     },
     rangeCoverage: {

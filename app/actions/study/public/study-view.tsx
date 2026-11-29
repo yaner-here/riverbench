@@ -613,7 +613,6 @@ export const StudyPage = clientEntry(
           ...prior, ...projection?.ranges,
           iterationBudget: rangeSettings.wasmBudget.iterations,
           nashConvTarget: postflopNashConvTarget(rangeSettings.wasmBudget),
-          fastWorkMultiplier: rangeSettings.wasmBudget.fastWorkMultiplier,
         }
         if (preflop && rangeSettings.algorithm === 'auto' && headsUp && !progression?.isMultiwayPreflop &&
           postflopRangesFitCompact(street, conditioned)) {
@@ -781,7 +780,7 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const cacheKey = cachePolicy === 'prefer'
-        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${wasmBudget.nashConvTarget}|${fullTree ? '' : wasmBudget.fastWorkMultiplier}`
+        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${wasmBudget.nashConvTarget}`
         : undefined
       const location = { gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }
       const createCurrentNodePreview = () => createStudySpotPreview(location, handProg)
@@ -1818,8 +1817,7 @@ export const StudyPage = clientEntry(
           const next = settings[street]
           const fullTree = fullTreeAlgorithm(next.algorithm)
           const budgetChanged = next.cache !== 'only' && (previous.wasmBudget.iterations !== next.wasmBudget.iterations ||
-            previous.wasmBudget.nashConvTarget !== next.wasmBudget.nashConvTarget ||
-            (!fullTree && !isPlo && previous.wasmBudget.fastWorkMultiplier !== next.wasmBudget.fastWorkMultiplier))
+            previous.wasmBudget.nashConvTarget !== next.wasmBudget.nashConvTarget)
           const methodChanged = previous.algorithm !== next.algorithm || previous.cache !== next.cache
           solverSettings = settings
           try {

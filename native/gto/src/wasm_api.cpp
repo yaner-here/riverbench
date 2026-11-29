@@ -187,7 +187,8 @@ Model read_model(const char* data, std::size_t length, bool compact = false) {
     o.budget.iterations = in.count(100'000);
     in.count(1024);  // WebAssembly uses one worker thread per solve.
     o.budget.max_nodes = in.count(2'000'000);
-    o.budget.max_work = in.count(2'000'000'000);
+    // Zero leaves the work-count limit unset for browser models.
+    if (const auto max_work = in.count(2'000'000'000)) o.budget.max_work = max_work;
     o.budget.max_depth = in.count(1024);
     o.budget.max_joint_hands = in.count(3'000'000);
     o.budget.max_policy_cells = 1'000'000;
@@ -555,8 +556,6 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         const auto snapshot = apply_trace(p, trace, o, model.prize_pool);
         o.mode = Mode::full_tree;
         o.budget.max_nodes = std::min(*o.budget.max_nodes, std::size_t(175'000));
-        // A zero work budget disables the work-count limit for full-tree WASM solves.
-        if (o.budget.max_work == 0) o.budget.max_work.reset();
         o.budget.max_depth = std::min(*o.budget.max_depth, std::size_t(128));
         o.budget.max_joint_hands = std::min(*o.budget.max_joint_hands, std::size_t(25'000));
         o.initial_street_only = true;

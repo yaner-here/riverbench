@@ -1586,7 +1586,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         const controls = document.querySelector('${dialog}');
         return [controls.querySelectorAll('select').length, controls.querySelectorAll('input[type=radio]:checked').length];
       })()`)).toEqual([0, 8])
-      expect(await browser.eval<string>(`document.querySelector('${dialog}').textContent`)).not.toMatch(/高级算法|全树发牌/)
+      expect(await browser.eval<string>(`document.querySelector('${dialog}').textContent`)).not.toMatch(/高级算法|全树发牌|工作量倍率/)
       await browser.clickSelector('#study-solver-tab-preflop')
       expect(await browser.eval(`document.querySelector('${dialog} [name="preflop-algorithm"]:checked').value`)).toBe('full-cfr-plus')
       expect(await browser.eval(`[...document.querySelectorAll('#study-solver-panel-preflop [name="preflop-algorithm"]')]
@@ -1630,7 +1630,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await configureStudySolver(browser, {
         'flop-cache': 'bypass', 'flop-algorithm': 'fast', 'turn-cache': 'only',
         'river-cache': 'bypass', 'river-algorithm': 'cfr_plus',
-        'flop-wasm-iterations': '1', 'flop-wasm-fast-work': '4', 'river-wasm-iterations': '3',
+        'flop-wasm-iterations': '1', 'river-wasm-iterations': '3',
       })
       await waitForStatus('RiverBench GTO (WASM) · 单街 CFR+')
       expect(await browser.eval<string>(status)).toMatch(/^RiverBench GTO \(WASM\) · 单街 CFR\+ · \d+\.\d{3}s$/)
@@ -1645,9 +1645,9 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(details).toMatch(/配置的迭代上限\s*1 轮/)
       expect(details).toMatch(/NashConv 目标\s*0\.05 BB/)
       expect(await browser.eval(spotRequests)).toBe(count)
-      await configureStudySolver(browser, { 'flop-wasm-iterations': '2' })
+      await configureStudySolver(browser, { 'flop-wasm-iterations': '5' })
       await waitForStatus('RiverBench GTO (WASM) · 单街 CFR+')
-      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/迭代次数\s*2 轮/)
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/迭代次数\s*5 轮/)
       expect(await browser.eval(spotRequests)).toBe(count)
       await browser.navigate(`${base}&board=AsKd7c4h&flop_actions=X-X`)
       await waitForStatus('离线缓存未命中')
@@ -1666,7 +1666,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
       await browser.clickSelector('[data-tst="study-solver-settings-open"]')
       await expectPostflopOptions()
-      expect(await browser.eval(`document.getElementById('study-flop-wasm-fast-work').value`)).toBe('4')
+      expect(await browser.eval(`document.getElementById('study-flop-wasm-iterations').value`)).toBe('5')
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
