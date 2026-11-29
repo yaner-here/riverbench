@@ -2402,7 +2402,7 @@ export const StudyPage = clientEntry(
           historySpot = Number(cfg.historySpot ?? 0)
           customDraft = { ...customDraft, locks: [] }
           closeTopLayerDialog(savedDialog)
-          syncBrowserUrl(activeTab)
+          syncBrowserUrl(activeTab, 'push')
           void loadSpotSolution()
         } catch {}
       }
