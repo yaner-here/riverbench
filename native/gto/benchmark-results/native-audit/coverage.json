@@ -1,0 +1,828 @@
+[
+  {
+    "id": "hidden-hand-best-response",
+    "spot": "examples/hidden-hand-best-response.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "polarized-bet-10",
+    "spot": "examples/polarized-bet-10.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "polarized-bet-20",
+    "spot": "examples/polarized-bet-20.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "polarized-bet-5",
+    "spot": "examples/polarized-bet-5.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "royal-board-nlhe",
+    "spot": "examples/royal-board-nlhe.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "royal-board-plo4",
+    "spot": "examples/royal-board-plo4.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "royal-board-plo5",
+    "spot": "examples/royal-board-plo5.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "side-pots-4-10-16",
+    "spot": "examples/side-pots-4-10-16.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "ten-way-flop",
+    "spot": "examples/ten-way-flop.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "ten-way-preflop",
+    "spot": "examples/ten-way-preflop.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "ten-way-river",
+    "spot": "examples/ten-way-river.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "ten-way-turn",
+    "spot": "examples/ten-way-turn.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "three-way-all-in",
+    "spot": "examples/three-way-all-in.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "three-way-odd-chip",
+    "spot": "examples/three-way-odd-chip.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "three-way-river",
+    "spot": "examples/three-way-river.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "turn-two-rivers",
+    "spot": "examples/turn-two-rivers.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "weighted-blocker",
+    "spot": "examples/weighted-blocker.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "2p-flop-A",
+    "spot": "examples/action-lines/2p-flop-A.spot.gto",
+    "replay": "examples/action-lines/2p-flop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-flop-B",
+    "spot": "examples/action-lines/2p-flop-B.spot.gto",
+    "replay": "examples/action-lines/2p-flop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-flop-C",
+    "spot": "examples/action-lines/2p-flop-C.spot.gto",
+    "replay": "examples/action-lines/2p-flop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-preflop-A",
+    "spot": "examples/action-lines/2p-preflop-A.spot.gto",
+    "replay": "examples/action-lines/2p-preflop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-preflop-B",
+    "spot": "examples/action-lines/2p-preflop-B.spot.gto",
+    "replay": "examples/action-lines/2p-preflop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-preflop-C",
+    "spot": "examples/action-lines/2p-preflop-C.spot.gto",
+    "replay": "examples/action-lines/2p-preflop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-river-A",
+    "spot": "examples/action-lines/2p-river-A.spot.gto",
+    "replay": "examples/action-lines/2p-river-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-river-B",
+    "spot": "examples/action-lines/2p-river-B.spot.gto",
+    "replay": "examples/action-lines/2p-river-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-river-C",
+    "spot": "examples/action-lines/2p-river-C.spot.gto",
+    "replay": "examples/action-lines/2p-river-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-turn-A",
+    "spot": "examples/action-lines/2p-turn-A.spot.gto",
+    "replay": "examples/action-lines/2p-turn-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-turn-B",
+    "spot": "examples/action-lines/2p-turn-B.spot.gto",
+    "replay": "examples/action-lines/2p-turn-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "2p-turn-C",
+    "spot": "examples/action-lines/2p-turn-C.spot.gto",
+    "replay": "examples/action-lines/2p-turn-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-flop-A",
+    "spot": "examples/action-lines/3p-flop-A.spot.gto",
+    "replay": "examples/action-lines/3p-flop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-flop-B",
+    "spot": "examples/action-lines/3p-flop-B.spot.gto",
+    "replay": "examples/action-lines/3p-flop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-flop-C",
+    "spot": "examples/action-lines/3p-flop-C.spot.gto",
+    "replay": "examples/action-lines/3p-flop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-preflop-A",
+    "spot": "examples/action-lines/3p-preflop-A.spot.gto",
+    "replay": "examples/action-lines/3p-preflop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-preflop-B",
+    "spot": "examples/action-lines/3p-preflop-B.spot.gto",
+    "replay": "examples/action-lines/3p-preflop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-preflop-C",
+    "spot": "examples/action-lines/3p-preflop-C.spot.gto",
+    "replay": "examples/action-lines/3p-preflop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-river-A",
+    "spot": "examples/action-lines/3p-river-A.spot.gto",
+    "replay": "examples/action-lines/3p-river-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-river-B",
+    "spot": "examples/action-lines/3p-river-B.spot.gto",
+    "replay": "examples/action-lines/3p-river-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-river-C",
+    "spot": "examples/action-lines/3p-river-C.spot.gto",
+    "replay": "examples/action-lines/3p-river-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-turn-A",
+    "spot": "examples/action-lines/3p-turn-A.spot.gto",
+    "replay": "examples/action-lines/3p-turn-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-turn-B",
+    "spot": "examples/action-lines/3p-turn-B.spot.gto",
+    "replay": "examples/action-lines/3p-turn-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-turn-C",
+    "spot": "examples/action-lines/3p-turn-C.spot.gto",
+    "replay": "examples/action-lines/3p-turn-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-flop-A",
+    "spot": "examples/action-lines/4p-flop-A.spot.gto",
+    "replay": "examples/action-lines/4p-flop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-flop-B",
+    "spot": "examples/action-lines/4p-flop-B.spot.gto",
+    "replay": "examples/action-lines/4p-flop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-flop-C",
+    "spot": "examples/action-lines/4p-flop-C.spot.gto",
+    "replay": "examples/action-lines/4p-flop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-preflop-A",
+    "spot": "examples/action-lines/4p-preflop-A.spot.gto",
+    "replay": "examples/action-lines/4p-preflop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-preflop-B",
+    "spot": "examples/action-lines/4p-preflop-B.spot.gto",
+    "replay": "examples/action-lines/4p-preflop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-preflop-C",
+    "spot": "examples/action-lines/4p-preflop-C.spot.gto",
+    "replay": "examples/action-lines/4p-preflop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-river-A",
+    "spot": "examples/action-lines/4p-river-A.spot.gto",
+    "replay": "examples/action-lines/4p-river-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-river-B",
+    "spot": "examples/action-lines/4p-river-B.spot.gto",
+    "replay": "examples/action-lines/4p-river-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-river-C",
+    "spot": "examples/action-lines/4p-river-C.spot.gto",
+    "replay": "examples/action-lines/4p-river-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-turn-A",
+    "spot": "examples/action-lines/4p-turn-A.spot.gto",
+    "replay": "examples/action-lines/4p-turn-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-turn-B",
+    "spot": "examples/action-lines/4p-turn-B.spot.gto",
+    "replay": "examples/action-lines/4p-turn-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-turn-C",
+    "spot": "examples/action-lines/4p-turn-C.spot.gto",
+    "replay": "examples/action-lines/4p-turn-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-flop-A",
+    "spot": "examples/action-lines/5p-flop-A.spot.gto",
+    "replay": "examples/action-lines/5p-flop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-flop-B",
+    "spot": "examples/action-lines/5p-flop-B.spot.gto",
+    "replay": "examples/action-lines/5p-flop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-flop-C",
+    "spot": "examples/action-lines/5p-flop-C.spot.gto",
+    "replay": "examples/action-lines/5p-flop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-preflop-A",
+    "spot": "examples/action-lines/5p-preflop-A.spot.gto",
+    "replay": "examples/action-lines/5p-preflop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-preflop-B",
+    "spot": "examples/action-lines/5p-preflop-B.spot.gto",
+    "replay": "examples/action-lines/5p-preflop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-preflop-C",
+    "spot": "examples/action-lines/5p-preflop-C.spot.gto",
+    "replay": "examples/action-lines/5p-preflop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-river-A",
+    "spot": "examples/action-lines/5p-river-A.spot.gto",
+    "replay": "examples/action-lines/5p-river-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-river-B",
+    "spot": "examples/action-lines/5p-river-B.spot.gto",
+    "replay": "examples/action-lines/5p-river-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-river-C",
+    "spot": "examples/action-lines/5p-river-C.spot.gto",
+    "replay": "examples/action-lines/5p-river-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-turn-A",
+    "spot": "examples/action-lines/5p-turn-A.spot.gto",
+    "replay": "examples/action-lines/5p-turn-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-turn-B",
+    "spot": "examples/action-lines/5p-turn-B.spot.gto",
+    "replay": "examples/action-lines/5p-turn-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-turn-C",
+    "spot": "examples/action-lines/5p-turn-C.spot.gto",
+    "replay": "examples/action-lines/5p-turn-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-flop-A",
+    "spot": "examples/action-lines/6p-flop-A.spot.gto",
+    "replay": "examples/action-lines/6p-flop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-flop-B",
+    "spot": "examples/action-lines/6p-flop-B.spot.gto",
+    "replay": "examples/action-lines/6p-flop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-flop-C",
+    "spot": "examples/action-lines/6p-flop-C.spot.gto",
+    "replay": "examples/action-lines/6p-flop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-preflop-A",
+    "spot": "examples/action-lines/6p-preflop-A.spot.gto",
+    "replay": "examples/action-lines/6p-preflop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-preflop-B",
+    "spot": "examples/action-lines/6p-preflop-B.spot.gto",
+    "replay": "examples/action-lines/6p-preflop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-preflop-C",
+    "spot": "examples/action-lines/6p-preflop-C.spot.gto",
+    "replay": "examples/action-lines/6p-preflop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-river-A",
+    "spot": "examples/action-lines/6p-river-A.spot.gto",
+    "replay": "examples/action-lines/6p-river-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-river-B",
+    "spot": "examples/action-lines/6p-river-B.spot.gto",
+    "replay": "examples/action-lines/6p-river-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-river-C",
+    "spot": "examples/action-lines/6p-river-C.spot.gto",
+    "replay": "examples/action-lines/6p-river-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-turn-A",
+    "spot": "examples/action-lines/6p-turn-A.spot.gto",
+    "replay": "examples/action-lines/6p-turn-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-turn-B",
+    "spot": "examples/action-lines/6p-turn-B.spot.gto",
+    "replay": "examples/action-lines/6p-turn-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-turn-C",
+    "spot": "examples/action-lines/6p-turn-C.spot.gto",
+    "replay": "examples/action-lines/6p-turn-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-flop-A",
+    "spot": "examples/action-lines/7p-flop-A.spot.gto",
+    "replay": "examples/action-lines/7p-flop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-flop-B",
+    "spot": "examples/action-lines/7p-flop-B.spot.gto",
+    "replay": "examples/action-lines/7p-flop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-flop-C",
+    "spot": "examples/action-lines/7p-flop-C.spot.gto",
+    "replay": "examples/action-lines/7p-flop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-preflop-A",
+    "spot": "examples/action-lines/7p-preflop-A.spot.gto",
+    "replay": "examples/action-lines/7p-preflop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-preflop-B",
+    "spot": "examples/action-lines/7p-preflop-B.spot.gto",
+    "replay": "examples/action-lines/7p-preflop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-preflop-C",
+    "spot": "examples/action-lines/7p-preflop-C.spot.gto",
+    "replay": "examples/action-lines/7p-preflop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-river-A",
+    "spot": "examples/action-lines/7p-river-A.spot.gto",
+    "replay": "examples/action-lines/7p-river-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-river-B",
+    "spot": "examples/action-lines/7p-river-B.spot.gto",
+    "replay": "examples/action-lines/7p-river-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-river-C",
+    "spot": "examples/action-lines/7p-river-C.spot.gto",
+    "replay": "examples/action-lines/7p-river-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-turn-A",
+    "spot": "examples/action-lines/7p-turn-A.spot.gto",
+    "replay": "examples/action-lines/7p-turn-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-turn-B",
+    "spot": "examples/action-lines/7p-turn-B.spot.gto",
+    "replay": "examples/action-lines/7p-turn-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-turn-C",
+    "spot": "examples/action-lines/7p-turn-C.spot.gto",
+    "replay": "examples/action-lines/7p-turn-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-flop-A",
+    "spot": "examples/action-lines/8p-flop-A.spot.gto",
+    "replay": "examples/action-lines/8p-flop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-flop-B",
+    "spot": "examples/action-lines/8p-flop-B.spot.gto",
+    "replay": "examples/action-lines/8p-flop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-flop-C",
+    "spot": "examples/action-lines/8p-flop-C.spot.gto",
+    "replay": "examples/action-lines/8p-flop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-preflop-A",
+    "spot": "examples/action-lines/8p-preflop-A.spot.gto",
+    "replay": "examples/action-lines/8p-preflop-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-preflop-B",
+    "spot": "examples/action-lines/8p-preflop-B.spot.gto",
+    "replay": "examples/action-lines/8p-preflop-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-preflop-C",
+    "spot": "examples/action-lines/8p-preflop-C.spot.gto",
+    "replay": "examples/action-lines/8p-preflop-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-river-A",
+    "spot": "examples/action-lines/8p-river-A.spot.gto",
+    "replay": "examples/action-lines/8p-river-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-river-B",
+    "spot": "examples/action-lines/8p-river-B.spot.gto",
+    "replay": "examples/action-lines/8p-river-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-river-C",
+    "spot": "examples/action-lines/8p-river-C.spot.gto",
+    "replay": "examples/action-lines/8p-river-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-turn-A",
+    "spot": "examples/action-lines/8p-turn-A.spot.gto",
+    "replay": "examples/action-lines/8p-turn-A.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-turn-B",
+    "spot": "examples/action-lines/8p-turn-B.spot.gto",
+    "replay": "examples/action-lines/8p-turn-B.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-turn-C",
+    "spot": "examples/action-lines/8p-turn-C.spot.gto",
+    "replay": "examples/action-lines/8p-turn-C.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "eight-handed-short-stack-side-pot",
+    "spot": "examples/range-lines/eight-handed-short-stack-side-pot.spot.gto",
+    "replay": "examples/range-lines/eight-handed-short-stack-side-pot.replay.gto",
+    "calls": 4,
+    "replays": 1
+  },
+  {
+    "id": "five-handed-monotone-flop",
+    "spot": "examples/range-lines/five-handed-monotone-flop.spot.gto",
+    "replay": "examples/range-lines/five-handed-monotone-flop.replay.gto",
+    "calls": 4,
+    "replays": 1
+  },
+  {
+    "id": "four-handed-blind-squeeze",
+    "spot": "examples/range-lines/four-handed-blind-squeeze.spot.gto",
+    "replay": "examples/range-lines/four-handed-blind-squeeze.replay.gto",
+    "calls": 4,
+    "replays": 1
+  },
+  {
+    "id": "heads-up-delayed-bet",
+    "spot": "examples/range-lines/heads-up-delayed-bet.spot.gto",
+    "replay": "examples/range-lines/heads-up-delayed-bet.replay.gto",
+    "calls": 4,
+    "replays": 1
+  },
+  {
+    "id": "seven-handed-cold-four-bet",
+    "spot": "examples/range-lines/seven-handed-cold-four-bet.spot.gto",
+    "replay": "examples/range-lines/seven-handed-cold-four-bet.replay.gto",
+    "calls": 4,
+    "replays": 1
+  },
+  {
+    "id": "six-handed-squeeze-overcall",
+    "spot": "examples/range-lines/six-handed-squeeze-overcall.spot.gto",
+    "replay": "examples/range-lines/six-handed-squeeze-overcall.replay.gto",
+    "calls": 5,
+    "replays": 1
+  },
+  {
+    "id": "three-way-turn-lead",
+    "spot": "examples/range-lines/three-way-turn-lead.spot.gto",
+    "replay": "examples/range-lines/three-way-turn-lead.replay.gto",
+    "calls": 5,
+    "replays": 1
+  },
+  {
+    "id": "2p-weighted-3bet",
+    "spot": "examples/preflop-equity/2p-weighted-3bet.spot.gto",
+    "replay": "examples/preflop-equity/2p-weighted-3bet.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "3p-weighted-3bet",
+    "spot": "examples/preflop-equity/3p-weighted-3bet.spot.gto",
+    "replay": "examples/preflop-equity/3p-weighted-3bet.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "4p-weighted-3bet",
+    "spot": "examples/preflop-equity/4p-weighted-3bet.spot.gto",
+    "replay": "examples/preflop-equity/4p-weighted-3bet.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "5p-weighted-3bet",
+    "spot": "examples/preflop-equity/5p-weighted-3bet.spot.gto",
+    "replay": "examples/preflop-equity/5p-weighted-3bet.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "6p-weighted-3bet",
+    "spot": "examples/preflop-equity/6p-weighted-3bet.spot.gto",
+    "replay": "examples/preflop-equity/6p-weighted-3bet.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "7p-weighted-3bet",
+    "spot": "examples/preflop-equity/7p-weighted-3bet.spot.gto",
+    "replay": "examples/preflop-equity/7p-weighted-3bet.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "8p-weighted-3bet",
+    "spot": "examples/preflop-equity/8p-weighted-3bet.spot.gto",
+    "replay": "examples/preflop-equity/8p-weighted-3bet.replay.gto",
+    "calls": 1,
+    "replays": 1
+  },
+  {
+    "id": "above",
+    "spot": "examples/side-pot-threshold/above.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "below",
+    "spot": "examples/side-pot-threshold/below.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  },
+  {
+    "id": "equal",
+    "spot": "examples/side-pot-threshold/equal.gto",
+    "replay": null,
+    "calls": 1,
+    "replays": 0
+  }
+]

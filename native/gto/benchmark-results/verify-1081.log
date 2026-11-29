@@ -1,0 +1,2 @@
+PASS 1081 distinct SB hands, 2970 joint deals, 478 optimal calls and 603 optimal folds
+reach-weighted call frequency 0.417510925156; SB EV 1.60451551118; NashConv 0.000198293530356; maximum action-EV error 1.7763568394e-15; maximum probability error 1.51994163424e-05
