@@ -1,8 +1,7 @@
 import { on, ref, type Handle } from 'remix/component'
-import { DEFAULT_FULL_TREE_NASH_CONV_TARGET_BB } from '../../../data/public/full-tree.ts'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import {
-  MAX_FAST_WASM_WORK_MULTIPLIER, MAX_WASM_SOLVE_ITERATIONS, MIN_FAST_WASM_WORK_MULTIPLIER,
+  DEFAULT_NASH_CONV_TARGET_BB, MAX_FAST_WASM_WORK_MULTIPLIER, MAX_WASM_SOLVE_ITERATIONS, MIN_FAST_WASM_WORK_MULTIPLIER,
 } from '../../../data/public/wasm-solver.ts'
 import {
   parseStudySolverSettings, STUDY_PREFLOP_ALGORITHM_LABELS, POSTFLOP_ALGORITHM_LABELS, STUDY_CACHE_LABELS, STUDY_STREET_LABELS, STUDY_STREETS,
@@ -113,7 +112,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
           {STUDY_STREETS.map((street) => (
             <div key={street} id={`study-solver-panel-${street}`} role="tabpanel" aria-labelledby={`study-solver-tab-${street}`}
               hidden={activeStreet !== street}>
-              <div class="grid min-w-0 grid-cols-1 gap-3 text-[12px] sm:grid-cols-2">
+              <div class="grid min-w-0 gap-3 text-[12px]">
                 {solverOptionCards(`${street}-algorithm`, '算法',
                   street === 'preflop' ? STUDY_PREFLOP_ALGORITHM_LABELS : POSTFLOP_OPTION_LABELS, settings[street].algorithm)}
                 {solverOptionCards(`${street}-cache`, '缓存', STUDY_CACHE_LABELS, settings[street].cache)}
@@ -136,8 +135,8 @@ export function StudySolverSettingsDialog(handle: Handle<{
 function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStreet]['wasmBudget']) {
   const prefix = `${street}-wasm`
   return (
-    <fieldset class="mt-4 grid min-w-0 grid-cols-1 gap-3 border-0 p-0 text-[12px] sm:grid-cols-2">
-      <legend class="mb-1 font-semibold text-text-primary">WASM 求解预算</legend>
+    <fieldset class="rw-solver-budget grid min-w-0 gap-3 border-0 p-0 text-[12px]">
+      <legend class="mb-2 font-semibold text-text-primary">WASM 求解预算</legend>
       <div class="grid content-start gap-1">
         <label for={`study-${prefix}-iterations`} class="text-text-secondary">迭代上限</label>
         <input id={`study-${prefix}-iterations`} name={`${prefix}-iterations`} type="number" inputmode="numeric"
@@ -147,19 +146,19 @@ function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStre
         <p id={`study-${prefix}-iterations-help`} class="text-text-secondary">留空使用默认迭代上限。</p>
       </div>
       <div class="grid content-start gap-1">
-        <label for={`study-${prefix}-nash-conv-target`} class="text-text-secondary">全树 NashConv 目标</label>
+        <label for={`study-${prefix}-nash-conv-target`} class="text-text-secondary">NashConv 早停阈值</label>
         <input id={`study-${prefix}-nash-conv-target`} name={`${prefix}-nash-conv-target`} type="number" inputmode="decimal"
           class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary"
           min="0" step="any" defaultValue={budget.nashConvTarget ?? ''} placeholder="使用默认值" disabled={budget.nashConvTarget === null}
           aria-describedby={`study-${prefix}-nash-conv-help`} />
         <p id={`study-${prefix}-nash-conv-help`} class="text-text-secondary">
-          留空使用默认值。BB 局面默认 {DEFAULT_FULL_TREE_NASH_CONV_TARGET_BB} BB，奖金池百分点局面默认关闭。第 20 轮开始，每 10 轮检查。
+          留空使用默认值。BB 模型默认 {DEFAULT_NASH_CONV_TARGET_BB} BB，奖金池百分点模型默认关闭。第 20 轮开始，每 10 轮检查。
         </p>
         <div class="flex items-center gap-1.5 text-text-secondary">
           <input id={`study-${prefix}-nash-conv-off`} name={`${prefix}-nash-conv-off`} type="checkbox"
             data-nash-conv-off="" defaultChecked={budget.nashConvTarget === null}
             mix={on('change', ({ currentTarget }) => setNashConvInputDisabled(currentTarget, currentTarget.checked))} />
-          <label for={`study-${prefix}-nash-conv-off`}>关闭全树早停</label>
+          <label for={`study-${prefix}-nash-conv-off`}>关闭早停</label>
         </div>
       </div>
       {street === 'flop' || street === 'turn' ? (
@@ -169,7 +168,7 @@ function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStre
             class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary"
             min={MIN_FAST_WASM_WORK_MULTIPLIER} max={MAX_FAST_WASM_WORK_MULTIPLIER} step="0.25"
             defaultValue={budget.fastWorkMultiplier} aria-describedby={`study-${prefix}-fast-work-help`} />
-          <p id={`study-${prefix}-fast-work-help`} class="text-text-secondary">默认 1×，用于需要抽样发牌的 Hold’em 快速单街求解。</p>
+          <p id={`study-${prefix}-fast-work-help`} class="text-text-secondary">默认 1×，用于 Hold’em 快速单街求解。要触发早停，迭代上限和工作量都需允许超过 20 轮。</p>
         </div>
       ) : null}
     </fieldset>

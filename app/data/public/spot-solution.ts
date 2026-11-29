@@ -33,6 +33,7 @@ export interface SpotSolutionModel {
   solverBackend?: BrowserSolveResult['solverBackend'] | 'wasm_sampled_mccfr' | 'wasm_full_tree'
   solverEngine?: BrowserSolveResult['solverEngine']
   browserSolveRequest?: BrowserSolveRequest
+  browserConvergence?: BrowserSolveResult['convergence']
   rangeCoverage?: BrowserSolveResult['rangeCoverage']
   handCoverage?: BrowserSolveResult['handCoverage']
   rangeConditioning?: { applied: number; total: number }

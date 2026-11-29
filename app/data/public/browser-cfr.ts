@@ -7,11 +7,13 @@ import {
   getGtoWasmSync,
   jsCardToNative,
   parseFastWasmWorkMultiplier,
+  parseNashConvTarget,
   parseWasmIterationBudget,
   preloadGtoWasm,
   rankHandWasm,
   type CompactSolveOutput,
   type GtoWasmExports,
+  type WasmStopReason,
 } from './wasm-solver.ts'
 
 export type CompactBrowserAlgorithm = CompactSolveOutput['algorithm']
@@ -49,6 +51,7 @@ export interface BrowserSolveRequest {
   sizeUnit?: 'pot_pct' | 'bb'
   iterations?: number
   iterationBudget?: number
+  nashConvTarget?: number // BB in the modeled chip-EV game.
   fastWorkMultiplier?: number
   actor?: 'OOP' | 'IP'
   actorPos?: string
@@ -87,6 +90,7 @@ export interface BrowserSolveResult {
   iterations: number
   elapsedMs: number
   exploitabilityBb100: number
+  convergence?: { stopReason: WasmStopReason; nashConvTarget?: number }
   rangeCoverage?: BrowserRangeCoverage
   handCoverage?: Record<string, { input: number; solved: number }>
   actionLikelihoods?: Record<string, Record<string, number>>
@@ -429,6 +433,8 @@ interface PreparedWasmContext {
   villainInputCount: number
   runoutDeck: number[]
   iterations: number
+  workLimited: boolean
+  nashConvTarget?: number
   K: number
   lockedMask: Uint8Array
   lockedProbsFlat: Float64Array
@@ -701,19 +707,25 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
 
   const turnIterationLimit = Math.min(160, Math.max(40, Math.floor(12_000 / Math.max(1, M * openingSizes))))
   const iterationBudget = parseWasmIterationBudget(req.iterationBudget)
-  const defaultIterationLimit = street === 'preflop' ? 24 : street === 'flop' ? 16
+  const nashConvTarget = parseNashConvTarget(req.nashConvTarget)
+  // Allow a checkpoint before the default flop cap when a target is enabled.
+  const flopIterationLimit = nashConvTarget === undefined ? 16 : 30
+  const defaultIterationLimit = street === 'preflop' ? 24 : street === 'flop' ? flopIterationLimit
     : street === 'turn' ? (exactTurn ? turnIterationLimit : 60) : 1200
-  let iterationLimit = iterationBudget ?? defaultIterationLimit
+  const iterationLimit = iterationBudget ?? defaultIterationLimit
+  const requestedIterations = iterationBudget ?? req.iterations ?? (street === 'river' ? 240 : iterationLimit)
+  let iterations = Math.min(iterationLimit, Math.max(1, Math.trunc(requestedIterations)))
+  let workLimited = false
   if (fastHoldemWithRunouts && !enumerateRunouts) {
     // Use the deal and betting menu to budget work without dropping hand classes.
     const deckSize = runoutDeck.length
     const runouts = street === 'flop' ? deckSize * (deckSize - 1) / 2 : deckSize
     const workPerIteration = M * runouts * Math.max(1, openingSizes)
     const workBudget = (street === 'flop' ? 250_000 : 1_100_000) * parseFastWasmWorkMultiplier(req.fastWorkMultiplier)
-    iterationLimit = Math.min(iterationLimit, Math.max(2, Math.floor(workBudget / workPerIteration)))
+    const workLimit = Math.max(2, Math.floor(workBudget / workPerIteration))
+    workLimited = iterations > workLimit
+    iterations = Math.min(iterations, workLimit)
   }
-  const requestedIterations = iterationBudget ?? req.iterations ?? (street === 'river' ? 240 : iterationLimit)
-  const iterations = Math.min(iterationLimit, Math.max(1, Math.trunc(requestedIterations)))
   const K = uniqueActions.length
   const lockedMask = new Uint8Array(H.length)
   const lockedProbsFlat = new Float64Array(H.length * K)
@@ -758,6 +770,8 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
     villainInputCount: oppRange.length,
     runoutDeck,
     iterations,
+    workLimited,
+    nashConvTarget,
     K,
     lockedMask,
     lockedProbsFlat,
@@ -898,6 +912,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
   lines.push(...streetLines)
   lines.push(`locks ${lockLines.length}`)
   lines.push(...lockLines)
+  if (ctx.nashConvTarget !== undefined) lines.push(`target_nash_conv ${ctx.nashConvTarget}`)
 
   return {
     modelText: lines.join('\n'),
@@ -1036,7 +1051,7 @@ function assembleFromCompactOutput(
     vilFoldProbByJ,
     Float64Array.from([heroProfileEvBb, effectiveNashBb, avgVilFold]),
     ctx.useCompactExact ? compactBackends[out.algorithm] : 'wasm_fast_cfr',
-    out.engine,
+    out,
   )
 }
 
@@ -1050,7 +1065,7 @@ function assembleBrowserSolveResult(
   vilFoldProbByJ: Float64Array,
   scalars: Float64Array,
   solverBackend: BrowserSolverBackend,
-  solverEngine: 'cpp17',
+  { engine: solverEngine, iterations, stop_reason }: Pick<CompactSolveOutput, 'engine' | 'iterations' | 'stop_reason'>,
 ): BrowserSolveResult {
   const {
     req,
@@ -1068,7 +1083,6 @@ function assembleBrowserSolveResult(
     V,
     heroFullCount,
     villainFullCount,
-    iterations,
     K,
     lockedMask,
   } = ctx
@@ -1391,6 +1405,10 @@ function assembleBrowserSolveResult(
     iterations,
     elapsedMs: Math.max(1, Math.round(endedAt - startedAt)),
     exploitabilityBb100,
+    convergence: {
+      stopReason: stop_reason === 'iteration_limit' && ctx.workLimited ? 'work_budget' : stop_reason,
+      nashConvTarget: ctx.nashConvTarget,
+    },
     rangeCoverage: {
       heroInput: ctx.heroInputCount,
       heroSolved: pairedHero.size,
@@ -1432,10 +1450,11 @@ export function solveCustomSpotInBrowser(
   const ctx = prepareWasmSolveContext(req)
   const { built, sess } = createCompactSolveSession(ctx, wasm)
   try {
-    let done = 0
-    while (done < ctx.iterations) {
-      done = sess.step(25)
-      onProgress?.(Math.round((done / ctx.iterations) * 100))
+    let complete = false
+    while (!complete) {
+      const done = sess.step(25)
+      complete = sess.isDone()
+      onProgress?.(complete ? 100 : Math.round((done / ctx.iterations) * 100))
     }
     return assembleFromCompactOutput(ctx, sess.finalize(), built)
   } finally {
@@ -1471,12 +1490,12 @@ export async function solveCustomSpotAsync(
   const { built, sess } = createCompactSolveSession(ctx, wasm)
   try {
     let sliceStart = nowMs()
-    let done = 0
-    while (done < ctx.iterations) {
+    while (true) {
       throwIfAborted(signal)
-      done = sess.step(ctx.street === 'river' ? 10 : 1)
+      const done = sess.step(ctx.street === 'river' ? 10 : 1)
       emitProgress(10 + (done / ctx.iterations) * 88)
-      if (done < ctx.iterations && nowMs() - sliceStart >= 8) {
+      if (sess.isDone()) break
+      if (nowMs() - sliceStart >= 8) {
         await yieldToEventLoop()
         sliceStart = nowMs()
       }

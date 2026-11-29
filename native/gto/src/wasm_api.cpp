@@ -165,7 +165,7 @@ struct Model {
     double prize_pool = 0;
 };
 
-Model read_model(const char* data, std::size_t length) {
+Model read_model(const char* data, std::size_t length, bool compact = false) {
     Tokens in(data, length);
     const auto version = in.word();
     const bool v2 = version == "river-gto-v2";
@@ -299,6 +299,10 @@ Model read_model(const char* data, std::size_t length) {
         require(utility == "chip_ev", "invalid utility");
         p.utility = ChipEv{rake};
     }
+    if (compact && in.consume("target_nash_conv")) {
+        const double unit = model.prize_pool > 0 ? model.prize_pool / 100.0 : double(p.chips_per_bb);
+        model.options.target_nash_conv = in.real() * unit;
+    }
     in.end();
     return model;
 }
@@ -365,6 +369,11 @@ void array(std::ostream& out, const Range& values, Write write) {
 
 const char* algorithm_name(Algorithm algorithm) {
     return algorithm == Algorithm::dcfr ? "dcfr" : algorithm == Algorithm::cfr_plus ? "cfr_plus" : "vanilla";
+}
+
+const char* stop_reason_name(StopReason reason) {
+    return reason == StopReason::target_reached ? "target_reached"
+        : reason == StopReason::work_budget ? "work_budget" : "iteration_limit";
 }
 
 void write_row(std::ostream& out, const StrategyRow& row, const std::string& root) {
@@ -438,6 +447,7 @@ void write_compact(const Problem& p, const SolveResult& result) {
         << "{\"engine\":\"cpp17\",\"schema\":\"river-gto-compact-" << street_name << "/v1\""
         << ",\"variant\":" << std::quoted(variant) << ",\"algorithm\":" << std::quoted(algorithm_name(result.algorithm))
         << ",\"chips_per_bb\":" << p.chips_per_bb << ",\"iterations\":" << result.iterations_completed
+        << ",\"stop_reason\":" << std::quoted(stop_reason_name(result.stop_reason))
         << ",\"nodes\":" << result.nodes << ",\"public_nodes\":" << result.nodes
         << ",\"compatible_deals\":" << result.joint_hands << ",\"supported_hands\":";
     array(out, counts, [&](auto value) { out << value; });
@@ -496,7 +506,7 @@ std::uint32_t gto_compact_create(const char* data, std::uint32_t length, std::ui
     std::uint32_t id = 0;
     checked([&] {
         output.clear();
-        auto model = read_model(data, length);
+        auto model = read_model(data, length, true);
         model.options.initial_street_only = (flags & 4) != 0;
         auto solver = std::make_unique<SolveSession>(std::move(model.problem), model.options);
         id = next_session++;
@@ -510,6 +520,15 @@ int gto_compact_step(std::uint32_t id, std::uint32_t count) {
     int done = 0;
     const auto status = checked([&] {
         done = int(session(id).step(count));
+        return 0;
+    });
+    return status ? -1 : done;
+}
+
+int gto_compact_is_done(std::uint32_t id) {
+    int done = 0;
+    const auto status = checked([&] {
+        done = session(id).done();
         return 0;
     });
     return status ? -1 : done;
@@ -547,12 +566,10 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         const auto actor = *p.state.actor;
         const auto& seat = p.seats[actor];
         const auto root = root_history(p);
-        const char* stop_reason = solved.stop_reason == StopReason::target_reached ? "target_reached"
-            : solved.stop_reason == StopReason::work_budget ? "work_budget" : "iteration_limit";
         std::ostringstream out;
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
             << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(algorithm_name(o.algorithm))
-            << ",\"iterations\":" << solved.iterations_completed << ",\"stopReason\":" << std::quoted(stop_reason)
+            << ",\"iterations\":" << solved.iterations_completed << ",\"stopReason\":" << std::quoted(stop_reason_name(solved.stop_reason))
             << ",\"nodes\":" << solved.nodes
             << ",\"jointHands\":" << solved.joint_hands << ",\"checkdownSamples\":" << o.checkdown_samples
             << ",\"nashConv\":" << solved.evaluation.nash_conv << ",\"chipsPerBb\":" << p.chips_per_bb

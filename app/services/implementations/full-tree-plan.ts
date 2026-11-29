@@ -1,5 +1,6 @@
 import { deck, handClass, parseRange } from '../../data/public/poker.js'
-import { DEFAULT_FULL_TREE_NASH_CONV_TARGET_BB, type FullTreeAlgorithm, type FullTreePlan } from '../../data/public/full-tree.ts'
+import type { FullTreeAlgorithm, FullTreePlan } from '../../data/public/full-tree.ts'
+import { DEFAULT_NASH_CONV_TARGET_BB } from '../../data/public/wasm-solver.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { derivePreflopRangeForSeat, estimateStudyPreflopRangeForSeat, parseBoardCards, simulateHandProgression } from '../../data/public/hand-progression.ts'
 import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec } from '../../data/gto/profile-specs.ts'
@@ -74,7 +75,7 @@ export function prepareFullTreePlan(
 ): FullTreePlan {
   const profile = getProfileSpec(query.gametype)
   const usesBb = profile.defaultUtility === 'chip_ev' || profile.defaultUtility === 'chip_ev_pko'
-  const defaultTarget = usesBb ? DEFAULT_FULL_TREE_NASH_CONV_TARGET_BB : undefined
+  const defaultTarget = usesBb ? DEFAULT_NASH_CONV_TARGET_BB : undefined
   const target = nashConvTarget === undefined ? defaultTarget : nashConvTarget ?? undefined
   const depthBb = Number(query.depth)
   if (!profile.depthsBb.includes(depthBb)) throw new Error('该筹码深度不在当前牌桌的原生求解配置中。')

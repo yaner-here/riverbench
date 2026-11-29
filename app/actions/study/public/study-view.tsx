@@ -100,7 +100,7 @@ import { estimateStudyPreflopRanges, projectStudyPostflopRanges } from './study-
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
-  fullTreeAlgorithm, parseStudySolverSettings, postflopBrowserMethod, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
+  fullTreeAlgorithm, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
   STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
 
@@ -613,6 +613,7 @@ export const StudyPage = clientEntry(
         const conditioned = {
           ...prior, ...projection?.ranges,
           iterationBudget: rangeSettings.wasmBudget.iterations,
+          nashConvTarget: postflopNashConvTarget(rangeSettings.wasmBudget),
           fastWorkMultiplier: rangeSettings.wasmBudget.fastWorkMultiplier,
         }
         if (preflop && rangeSettings.algorithm === 'auto' && headsUp && !progression?.isMultiwayPreflop &&
@@ -781,7 +782,7 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const cacheKey = cachePolicy === 'prefer'
-        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${fullTree ? String(wasmBudget.nashConvTarget) : wasmBudget.fastWorkMultiplier}`
+        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${wasmBudget.nashConvTarget}|${fullTree ? '' : wasmBudget.fastWorkMultiplier}`
         : undefined
       const createCurrentNodePreview = () => createClosedSpotState(spot, {
         gametype, depth, board, street, preflopActions, flopActions, turnActions, riverActions, historySpot,
@@ -1899,7 +1900,7 @@ export const StudyPage = clientEntry(
           const next = settings[street]
           const fullTree = fullTreeAlgorithm(next.algorithm)
           const budgetChanged = next.cache !== 'only' && (previous.wasmBudget.iterations !== next.wasmBudget.iterations ||
-            (fullTree && previous.wasmBudget.nashConvTarget !== next.wasmBudget.nashConvTarget) ||
+            previous.wasmBudget.nashConvTarget !== next.wasmBudget.nashConvTarget ||
             (!fullTree && !isPlo && previous.wasmBudget.fastWorkMultiplier !== next.wasmBudget.fastWorkMultiplier))
           const methodChanged = previous.algorithm !== next.algorithm || previous.cache !== next.cache
           solverSettings = settings

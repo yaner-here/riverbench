@@ -13,6 +13,7 @@ public:
     ~SolveSession();
     const Problem& problem() const;
     std::size_t step(std::size_t count);
+    bool done() const;
     SolveResult finalize();
 
 private:

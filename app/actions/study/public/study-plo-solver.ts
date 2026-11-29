@@ -7,7 +7,7 @@ import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import { DEFAULT_SOLVED_NLH_SPOT } from './default-solved-spot.ts'
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { PLO_SOLVED_SPOT_PRESETS, type PloSolvedSpotPreset } from './study-gmf.ts'
-import { fullTreeAlgorithm, postflopBrowserMethod, POSTFLOP_ALGORITHM_LABELS, type StudySolverSettings } from './study-solver-settings.ts'
+import { fullTreeAlgorithm, postflopBrowserMethod, postflopNashConvTarget, POSTFLOP_ALGORITHM_LABELS, type StudySolverSettings } from './study-solver-settings.ts'
 import { createClosedSpotState, normalizeBrowserSolve, normalizeSpotSolution, type NodelockEntry } from './study-types.ts'
 
 type PloSpotRequest = {
@@ -87,6 +87,7 @@ export async function solveStudyPloSpot(
     variant: mode,
     ...method,
     iterationBudget: wasmBudget.iterations,
+    nashConvTarget: postflopNashConvTarget(wasmBudget),
     numOpponents,
     board: preset.board,
     pot: Math.max(1, progression.currentPotBb - facingBetBb),

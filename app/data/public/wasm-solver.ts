@@ -6,7 +6,19 @@
 
 export const MAX_WASM_SOLVE_ITERATIONS = 1_200
 export const MIN_FAST_WASM_WORK_MULTIPLIER = 0.25
-export const MAX_FAST_WASM_WORK_MULTIPLIER = 8
+export const MAX_FAST_WASM_WORK_MULTIPLIER = 32
+export const DEFAULT_NASH_CONV_TARGET_BB = 0.05
+export const WASM_STOP_LABELS = {
+  iteration_limit: '达到迭代上限',
+  target_reached: '达到 NashConv 目标',
+  work_budget: '达到工作量上限',
+} as const
+export type WasmStopReason = keyof typeof WASM_STOP_LABELS
+
+export function parseNashConvTarget(value: unknown): number | undefined {
+  const target = typeof value === 'string' && value.trim() !== '' ? Number(value) : value
+  return typeof target === 'number' && Number.isFinite(target) && target >= 0 ? target : undefined
+}
 
 export function parseWasmIterationBudget(value: unknown): number | undefined {
   const number = typeof value === 'string' ? Number(value) : value
@@ -38,6 +50,7 @@ export interface GtoWasmExports {
   gto_solve_full_tree: (modelPtr: number, modelLen: number, tracePtr: number, traceLen: number) => number
   gto_compact_create: (modelPtr: number, modelLen: number, flags: number) => number
   gto_compact_step: (sessionId: number, batchIterations: number) => number
+  gto_compact_is_done: (sessionId: number) => number
   gto_compact_finalize: (sessionId: number) => number
   gto_compact_destroy: (sessionId: number) => void
   gto_fast_create: (
@@ -155,6 +168,7 @@ export interface CompactSolveOutput {
   chips_per_bb: number
   algorithm: 'cfr_plus' | 'dcfr'
   iterations: number
+  stop_reason: WasmStopReason
   nodes: number
   nash_conv: number
   constrained_nash_conv: number
@@ -455,6 +469,7 @@ export function createCompactWasmSession(
   wasm = getGtoWasmSync(),
 ): {
   step: (batchIterations: number) => number
+  isDone: () => boolean
   finalize: () => CompactSolveOutput
   destroy: () => void
 } {
@@ -478,13 +493,21 @@ export function createCompactWasmSession(
       if (done < 0) throw new Error(readLastWasmError(wasm))
       return done
     },
+    isDone(): boolean {
+      if (destroyed) throw new Error('Compact WASM session already destroyed')
+      const done = wasm.gto_compact_is_done(sessionId)
+      if (done < 0) throw new Error(readLastWasmError(wasm))
+      return done === 1
+    },
     finalize(): CompactSolveOutput {
       if (destroyed) throw new Error('Compact WASM session already destroyed')
       const rc = wasm.gto_compact_finalize(sessionId)
       if (rc !== 0) throw new Error(readLastWasmError(wasm))
       const jsonText = readWasmOutputString(wasm)
       const result = JSON.parse(jsonText) as CompactSolveOutput
-      if (result.engine !== 'cpp17') throw new Error('Invalid C++17 WASM solve result')
+      if (result.engine !== 'cpp17' || !Object.hasOwn(WASM_STOP_LABELS, result.stop_reason)) {
+        throw new Error('Invalid C++17 WASM solve result')
+      }
       return result
     },
     destroy() {

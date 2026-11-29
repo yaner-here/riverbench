@@ -3,7 +3,7 @@ import type { AppContext } from '../../router.ts'
 import type { SolutionsService } from '../../services/solutions.ts'
 import { json, readJsonBody, parseClampedInt } from '../http.ts'
 import { MAX_WASM_SOLVE_ITERATIONS, parseWasmIterationBudget } from '../../data/public/wasm-solver.ts'
-import { parseFullTreeNashConvTarget } from '../../data/public/full-tree.ts'
+import { parseNashConvTarget } from '../../data/public/wasm-solver.ts'
 
 export function createSolutionActions(service: SolutionsService) {
   return {
@@ -47,7 +47,7 @@ export function createSolutionActions(service: SolutionsService) {
           return json({ error: `全树迭代上限须为 1–${MAX_WASM_SOLVE_ITERATIONS} 的整数。` }, 400)
         }
         const rawTarget = q.get('full_tree_nash_conv_target')
-        const nashConvTarget = rawTarget === 'off' ? null : parseFullTreeNashConvTarget(rawTarget)
+        const nashConvTarget = rawTarget === 'off' ? null : parseNashConvTarget(rawTarget)
         if (rawTarget !== null && nashConvTarget === undefined) {
           return json({ error: '全树 NashConv 目标须为非负的有限数值。' }, 400)
         }

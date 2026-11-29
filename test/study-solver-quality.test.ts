@@ -214,7 +214,7 @@ test('WASM budgets are validated per street and reach the fast solve iteration p
   const settings = parseStudySolverSettings({
     preflop: { wasmBudget: { iterations: 0, fastWorkMultiplier: 4 } },
     flop: { wasmBudget: { iterations: '5', fastWorkMultiplier: '4' } },
-    turn: { wasmBudget: { iterations: 1.5, fastWorkMultiplier: 9 } },
+    turn: { wasmBudget: { iterations: 1.5, fastWorkMultiplier: 33 } },
     river: { wasmBudget: { iterations: 1200 } },
   })
   expect(settings.preflop.wasmBudget).toEqual({ iterations: undefined, fastWorkMultiplier: 1 })
@@ -227,7 +227,9 @@ test('WASM budgets are validated per street and reach the fast solve iteration p
     oopRange: '*:0.001,99', ipRange: '*:0.001,QQ', preserveHeroClasses: true,
     iterations: 240, iterationBudget,
   }
-  expect(solveCustomSpotInBrowser(input).iterations).toBe(2)
+  expect(solveCustomSpotInBrowser({ ...input, nashConvTarget: 100 })).toMatchObject({
+    iterations: 2, convergence: { stopReason: 'work_budget', nashConvTarget: 100 },
+  })
   expect(solveCustomSpotInBrowser({ ...input, fastWorkMultiplier }).iterations).toBe(5)
 }, 30_000)
 

@@ -1,7 +1,8 @@
 import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { FULL_TREE_LABELS, FULL_TREE_STOP_LABELS } from '../../../data/public/full-tree.ts'
+import { FULL_TREE_LABELS } from '../../../data/public/full-tree.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
+import { WASM_STOP_LABELS } from '../../../data/public/wasm-solver.ts'
 import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { compactStudyLabel } from './study-solver-settings.ts'
 
@@ -40,6 +41,8 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const algorithm = evidence ? FULL_TREE_LABELS[evidence.algorithm].replace('全树 ', '全树')
       : compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' ? PREFLOP_ALGORITHM_LABELS.fast : '单街 CFR+')
     const iterationBudget = evidence?.iterationBudget ?? spot.browserSolveRequest?.iterationBudget
+    const stopReason = evidence?.stopReason ?? spot.browserConvergence?.stopReason
+    const nashConvTarget = evidence?.nashConvTarget ?? spot.browserConvergence?.nashConvTarget
     const coverage = evidence?.actorClassCoverage
 
     return (
@@ -83,13 +86,15 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
             {spot.iterations !== undefined ? <><dt>迭代次数</dt><dd>{spot.iterations.toLocaleString('zh-CN')} 轮</dd></> : null}
             {iterationBudget !== undefined ? <><dt>配置的迭代上限</dt><dd>{iterationBudget.toLocaleString('zh-CN')} 轮</dd></> : null}
             <dt>求解耗时</dt><dd>{elapsedMs.toLocaleString('zh-CN')} ms</dd>
+            {stopReason ? <>
+              <dt>停止原因</dt><dd data-tst={`study-${statusKind}-stop-reason`}>{WASM_STOP_LABELS[stopReason]}</dd>
+            </> : null}
+            {nashConvTarget !== undefined ? <>
+              <dt>NashConv 目标</dt><dd>{nashConvTarget} {evidence?.evUnit ?? 'BB'}</dd>
+            </> : null}
             {evidence ? <>
-              <dt>停止原因</dt><dd data-tst="study-full-tree-stop-reason">{FULL_TREE_STOP_LABELS[evidence.stopReason]}</dd>
               <dt>模型节点</dt><dd>{evidence.nodes.toLocaleString('zh-CN')}</dd>
               <dt>模型 NashConv</dt><dd>{evidence.nashConv.toPrecision(3)} {evidence.evUnit}</dd>
-              {evidence.nashConvTarget !== undefined ? <>
-                <dt>NashConv 目标</dt><dd>{evidence.nashConvTarget} {evidence.evUnit}</dd>
-              </> : null}
               {coverage ? <><dt>代表手型</dt><dd>{coverage.solved}/{coverage.input}</dd></> : null}
               <dt>各座代表底牌</dt><dd>{Object.entries(evidence.combinationsBySeat).map(([pos, count]) => `${pos} ${count}`).join(' · ')}</dd>
               {evidence.checkdownSamples ? <>

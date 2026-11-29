@@ -479,8 +479,8 @@ struct Engine {
         if(o.mode==Mode::compact&&((p.state.board.empty()&&!bounded_preflop)||live(t)!=2||o.algorithm==Algorithm::cfr))fail(ErrorCode::unsupported_mode,"compact needs a postflop spot with exactly two unfolded seats and CFR+ or DCFR");
         if(!p.state.actor)fail(ErrorCode::no_pending_decision,"no pending decision");
         require(o.budget.iterations>0&&o.budget.threads>0,"iterations and threads must be positive");
-        if(o.target_nash_conv)require(o.mode==Mode::full_tree&&std::isfinite(*o.target_nash_conv)&&*o.target_nash_conv>=0,
-            "NashConv target must be finite and non-negative for a full-tree solve");
+        if(o.target_nash_conv)require(std::isfinite(*o.target_nash_conv)&&*o.target_nash_conv>=0,
+            "NashConv target must be finite and non-negative");
         require(o.checkdown_samples<=128&&(!o.checkdown_samples||can_collapse_checkdown()),
                 "sampled checkdown requires a full-tree initial-street solve with no future betting");
         training_iterations=o.budget.iterations;
@@ -521,19 +521,32 @@ struct Engine {
             }
         }
     }
-    bool checkpoint_due() const {
+    std::uint64_t final_equity_work_bound() const {
+        if(o.mode!=Mode::compact)return 0;
+        const int missing=5-int(p.state.board.size());
+        int available=0;
+        for(Mask eligible=deck&~root_board;eligible;eligible&=eligible-1)++available;
+        std::uint64_t completions=1;
+        for(int i=0;i<missing;++i)completions=completions*(available-i)/(i+1);
+        // Each complete board can contribute to equity at each subset of its new cards, for both live seats.
+        const auto prefixes=o.initial_street_only?1u:1u<<missing;
+        return 2*worlds.size()*completions*prefixes;
+    }
+    bool checkpoint_due(std::uint64_t visits) const {
         if(!o.target_nash_conv||iterations_completed<early_stop_first_round||
             (iterations_completed-early_stop_first_round)%early_stop_interval||iterations_completed>=training_iterations)return false;
         if(!o.budget.max_work)return true;
-        // Leave enough work for the remaining training passes and final evaluation.
-        const auto visits=std::uint64_t(nodes.size())*((o.checkdown_samples||!fixed_checkdown.empty())?worlds.size():1);
-        return (*o.budget.max_work-work)/visits>=training_iterations-iterations_completed+2;
+        // Checkpoints visit the same nodes as training. Leave room for the remaining passes and final equities.
+        const auto remaining=*o.budget.max_work-work;
+        const auto equity=final_equity_work_bound();
+        return remaining>=equity&&(remaining-equity)/visits>=training_iterations-iterations_completed+2;
     }
     size_t step(size_t count){
         const auto target=iterations_completed+std::min(count,training_iterations-iterations_completed);
         while(iterations_completed<target){
             double iter=double(iterations_completed+1);
             average_weight=o.algorithm==Algorithm::cfr_plus?iter:1.;
+            const auto before_pass=work;
             pass();
             for(auto& row:infos)if(!row.locked){
                 double sum=0;
@@ -551,7 +564,7 @@ struct Engine {
             }
             ++iterations_completed;
             if(on_progress)report_pass_progress(0);
-            if(checkpoint_due()&&evaluate(false).result.nash_conv<=*o.target_nash_conv){
+            if(checkpoint_due(work-before_pass)&&evaluate(false).result.nash_conv<=*o.target_nash_conv){
                 stop_reason=StopReason::target_reached;
                 training_iterations=iterations_completed;
                 break;
@@ -646,6 +659,10 @@ const Problem& SolveSession::problem() const { return state_->problem; }
 std::size_t SolveSession::step(std::size_t count) {
     require(!state_->finalized, "solve already finalized");
     return state_->engine.step(count);
+}
+
+bool SolveSession::done() const {
+    return state_->engine.iterations_completed == state_->engine.training_iterations;
 }
 
 SolveResult SolveSession::finalize() {

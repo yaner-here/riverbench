@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 
 import { scoreOmahaRiver } from './fixtures/score-omaha.js'
+import { solveCustomSpotAsync, solveCustomSpotInBrowser, type BrowserSolveRequest } from '../app/data/public/browser-cfr.ts'
 import { solveFullTree } from '../app/data/public/full-tree.ts'
 import { cards, score } from '../app/data/public/poker.js'
 import {
@@ -122,6 +123,27 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     } finally {
       session.destroy()
     }
+  })
+
+  test.each([
+    { board: 'AsKd7c', precisionMode: 'fast', solverBackend: 'wasm_fast_cfr' },
+    { board: 'AsKd7c4h', precisionMode: 'exact', compactAlgorithm: 'dcfr', solverBackend: 'wasm_compact_dcfr' },
+    { board: 'AsKd7c4h2s', precisionMode: 'exact', compactAlgorithm: 'cfr_plus', solverBackend: 'wasm_compact_cfr_plus' },
+  ] as const)('flop, turn and river WASM checkpoints match the average policy at the stopping round ($board)', async (fixture) => {
+    const { solverBackend, ...options } = fixture
+    const base: BrowserSolveRequest = {
+      ...options, pot: 5, stack: 17, betSizes: [50], oopRange: 'AhKh QsJs', ipRange: 'AdKc QhJh',
+    }
+    const iterationBudget = options.precisionMode === 'fast' ? undefined : 31
+    const early = await solveCustomSpotAsync({ ...base, iterationBudget, nashConvTarget: 100 })
+    expect(early).toMatchObject({
+      solverBackend, iterations: 20, convergence: { stopReason: 'target_reached', nashConvTarget: 100 },
+    })
+    const at20 = solveCustomSpotInBrowser({ ...base, iterationBudget: 20 })
+    expect(early.exploitabilityBb100).toBe(at20.exploitabilityBb100)
+    expect(early.matrix).toEqual(at20.matrix)
+    const disabled = solveCustomSpotInBrowser({ ...base, iterationBudget: 31 })
+    expect(disabled).toMatchObject({ iterations: 31, convergence: { stopReason: 'iteration_limit' } })
   })
 
   test('rankHandWasm matches NLHE, PLO4, and PLO5 exact hand evaluation ordering', () => {

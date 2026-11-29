@@ -1,7 +1,7 @@
 import { compactRangeCaps, type BrowserSolveRequest, type BrowserSolveResult, type CompactBrowserAlgorithm } from '../../../data/public/browser-cfr.ts'
-import { FULL_TREE_LABELS, parseFullTreeNashConvTarget, type FullTreeAlgorithm, type FullTreeBudget } from '../../../data/public/full-tree.ts'
+import { FULL_TREE_LABELS, type FullTreeAlgorithm, type FullTreeBudget } from '../../../data/public/full-tree.ts'
 import { cards, parseRange } from '../../../data/public/poker.js'
-import { parseFastWasmWorkMultiplier, parseWasmIterationBudget } from '../../../data/public/wasm-solver.ts'
+import { DEFAULT_NASH_CONV_TARGET_BB, parseFastWasmWorkMultiplier, parseNashConvTarget, parseWasmIterationBudget } from '../../../data/public/wasm-solver.ts'
 
 export const STUDY_STREETS = ['preflop', 'flop', 'turn', 'river'] as const
 export type StudyStreet = typeof STUDY_STREETS[number]
@@ -38,7 +38,7 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
     const row = input[street]
     const { algorithm, cache, wasmBudget } = row && typeof row === 'object' ? row as Record<string, unknown> : {}
     const budget = wasmBudget && typeof wasmBudget === 'object' ? wasmBudget as Record<string, unknown> : {}
-    const nashConvTarget = budget.nashConvTarget === null ? null : parseFullTreeNashConvTarget(budget.nashConvTarget)
+    const nashConvTarget = budget.nashConvTarget === null ? null : parseNashConvTarget(budget.nashConvTarget)
     const selected = street !== 'preflop' && algorithm === 'vanilla' ? 'dcfr' : algorithm
     return {
       algorithm: typeof selected === 'string' && Object.hasOwn(options, selected) ? selected as T : fallback,
@@ -56,6 +56,10 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
     turn: read('turn', POSTFLOP_ALGORITHM_LABELS, 'auto'),
     river: read('river', POSTFLOP_ALGORITHM_LABELS, 'auto'),
   }
+}
+
+export function postflopNashConvTarget(budget: FullTreeBudget): number | undefined {
+  return budget.nashConvTarget === null ? undefined : budget.nashConvTarget ?? DEFAULT_NASH_CONV_TARGET_BB
 }
 
 export function postflopBrowserMethod(algorithm: PostflopAlgorithm, defaultCompact = false):

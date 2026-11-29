@@ -769,6 +769,10 @@ dialog.rw-dialog[open]:where(:not([data-closing])) {
   cursor: pointer;
 }
 
+.rw-solver-budget {
+  margin-block: 1.25rem 0.75rem;
+}
+
 .rw-solver-setting-card input {
   position: absolute;
   inset-inline-start: 0.55rem;
