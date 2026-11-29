@@ -44,6 +44,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const stopReason = evidence?.stopReason ?? spot.browserConvergence?.stopReason
     const nashConvTarget = evidence?.nashConvTarget ?? spot.browserConvergence?.nashConvTarget
     const coverage = evidence?.actorClassCoverage
+    const missedTarget = evidence?.nashConvTarget !== undefined && evidence.nashConv > evidence.nashConvTarget
 
     return (
       <div class="rw-study-solve-source" mix={[
@@ -68,7 +69,8 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
         }),
       ]}>
         <button type="button" class="rw-study-solve-source-trigger" data-tst={`study-${statusKind}-source`}
-          aria-controls={cardId} aria-expanded={open} mix={[
+          aria-label="求解详情" aria-controls={cardId} aria-expanded={open}
+          aria-describedby={missedTarget ? `${cardId}-target-missed` : undefined} mix={[
             ref((node) => { trigger = node }),
             on('focus', () => setOpen(true)),
             on('blur', () => { if (!hovering) setOpen(false) }),
@@ -77,6 +79,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
           <span role="status" data-tst="study-solve-status">
             RiverBench GTO (WASM) · {algorithm} · {(elapsedMs / 1000).toFixed(3)}s
           </span>
+          {missedTarget ? <span id={`${cardId}-target-missed`} class="block text-[10px]">未达到模型 NashConv 目标</span> : null}
         </button>
         <div id={cardId} hidden={!open} role="tooltip" class="rw-study-solve-card"
           data-tst={`study-${statusKind}-evidence`} data-algorithm={evidence?.algorithm ?? spot.solverBackend}
