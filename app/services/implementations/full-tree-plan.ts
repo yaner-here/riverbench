@@ -4,7 +4,7 @@ import { DEFAULT_NASH_CONV_TARGET_BB } from '../../data/public/wasm-solver.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, estimateStudyPreflopRangeForSeat, parseBoardCards, postflopCommitmentTarget, RANKS_DESC, simulateHandProgression, SUITS } from '../../data/public/hand-progression.ts'
 import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec, nl25OpeningSizeOverrides, type SizeSpec } from '../../data/gto/profile-specs.ts'
-import { NL25_SB_COMPLETE_PROFILE } from '../../data/public/nl25-game-modes.ts'
+import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../data/public/nl25-game-modes.ts'
 
 const CHIPS_PER_BB = 100
 const CHECKDOWN = { maxRaises: 0, bets: [], raises: [] }
@@ -147,6 +147,36 @@ export function prepareFullTreePlan(
     const cards = index === 0 ? board.slice(0, 3) : board.slice(index + 2, index + 3)
     steps.push(`${name} ${cards.join(' ')}`)
     for (const step of position[name].steps) addAction(step.pos, step.kind, step.committedAfterBb)
+  }
+
+  if (profile.id === NL25_LIMP_PROFILE && depthBb === 30 && street === 0 && !steps.length && algorithm === 'cfr_plus') {
+    const openings = [{ kind: 'bb', bb: profile.openSizeBb }] as const
+    const preflopSizes: { publicHistory: string; sizes: readonly SizeSpec[] }[] = []
+    const addOpeningSizes = (seat: number, publicHistory: string) => {
+      preflopSizes.push({ publicHistory, sizes: openings })
+      if (seat === profile.bigBlindIndex) return
+      addOpeningSizes(seat + 1, `${publicHistory}/${seat}=fold`)
+      addOpeningSizes(seat + 1, `${publicHistory}/${seat}=call`)
+    }
+    addOpeningSizes(actor, '')
+    const model = emitProfileGtoModel({
+      profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, algorithm, threads: 1,
+      seats: forced.seats.map((seat) => ({ ...seat, hands: [] })),
+      iterations: iterations ?? 64, maxNodes: 175_000, maxDepth: 128, maxWork: 0, maxJointHands: 25_000,
+      rakeOverride: { fraction: 0.05, capBb: 4, noFlopNoDrop: true }, preflopSizes,
+      streetOverrides: {
+        0: { maxRaises: 3, bets: [], raises: [{ kind: 'bb', bb: 8 }, { kind: 'allin' }] },
+        1: CHECKDOWN, 2: CHECKDOWN, 3: CHECKDOWN,
+      },
+    })
+    const trace = [profile.buttonIndex, profile.smallBlindIndex, profile.bigBlindIndex,
+      Math.round(profile.smallBlindBb * CHIPS_PER_BB), Math.round(profile.bigBlindBb * CHIPS_PER_BB),
+      street, actor, 0, 0, 'sampled_preflop'].join(' ')
+    return {
+      algorithm, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
+      potType: position.potType, combinationsBySeat: Object.fromEntries(profile.seats.map((pos) => [pos, 1326])),
+      actorRangeClasses: 169, sampledOpening: true, model, trace,
+    }
   }
 
   // Keep representative private hands stable across algorithms.

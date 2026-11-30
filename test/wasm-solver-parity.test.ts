@@ -55,6 +55,31 @@ function expectRootParity(
 }
 
 describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
+  test('the sampled NL25 opener returns exact class masses and no bounded-model NashConv', () => {
+    const plan = prepareFullTreePlan({
+      gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: '', historySpot: 0,
+    }, 'cfr_plus', 1, 0.01)
+    const result = solveFullTree(plan, getGtoWasmSync())
+    expect(result).toMatchObject({
+      algorithm: 'mccfr', pot: 150, call: 100, nashConv: null, iterations: 1,
+      sampledPreflop: { trainingDealsPerSeed: 98_304, evaluationDealsPerSeed: 24_576 },
+    })
+    const masses = new Map<string, number>()
+    for (const row of result.rows) {
+      expect(row.actions).toEqual(['fold', 'call', 'raise:250'])
+      expect(row.action_evs[0]).toBe(0)
+      expect(row.probabilities.reduce((sum, probability) => sum + probability, 0)).toBeCloseTo(1, 12)
+      const [a, b] = row.information_set.split(',').map((id) => nativeCardToJs(Number(id)))
+      masses.set(handClass(a!, b!), row.reach)
+    }
+    expect(result.rows).toHaveLength(169)
+    expect(masses.size).toBe(169)
+    for (const [hand, reach] of masses) {
+      const combinations = hand.endsWith('s') ? 4 : hand.endsWith('o') ? 12 : 6
+      expect(reach).toBeCloseTo(combinations / 1326, 12)
+    }
+  }, 20_000)
+
   test('four-seat Study strategy is invariant under a global suit swap and reports the requested suits', () => {
     const query = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0,
       preflopActions: 'F-C-C-R2.5-C-F-C-C' }
@@ -210,7 +235,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(river.checkdownSamples).toBe(0)
     expect(river.jointHands).toBe(checkdown.jointHands)
     expect(river.nodes).toBe(checkdown.nodes)
-    expect(river.nashConv).toBeCloseTo(checkdown.nashConv, 9)
+    expect(river.nashConv).toBeCloseTo(checkdown.nashConv!, 9)
     const reference = new Map(checkdown.rows.map((row) => [row.information_set, row]))
     expect(river.rows).toHaveLength(reference.size)
     for (const row of river.rows) {
@@ -230,8 +255,8 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     }, 'vanilla', max, target), wasm)
     const at20 = solve(20)
     const at30 = solve(30)
-    expect(at30.nashConv).toBeLessThan(at20.nashConv)
-    const intermediateTarget = (at20.nashConv + at30.nashConv) / (2 * at20.chipsPerBb)
+    expect(at30.nashConv).toBeLessThan(at20.nashConv!)
+    const intermediateTarget = (at20.nashConv! + at30.nashConv!) / (2 * at20.chipsPerBb)
     const early = solve(41, intermediateTarget)
     expect(early).toMatchObject({ iterations: 30, stopReason: 'target_reached', nashConv: at30.nashConv })
     expect(early.rows).toEqual(at30.rows)

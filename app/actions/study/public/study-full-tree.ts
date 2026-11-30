@@ -1,10 +1,10 @@
 import { classifyOmahaBucket } from '../../../data/public/browser-cfr.ts'
 import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan } from '../../../data/public/full-tree.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, postflopCommitmentTarget } from '../../../data/public/hand-progression.ts'
-import { cards, cardText, handClass } from '../../../data/public/poker.js'
+import { cards, cardText, handClass, parseRange } from '../../../data/public/poker.js'
 import { classifyPostflopCombo } from '../../../data/public/postflop-hand-category.ts'
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
-import { nativeCardToJs } from '../../../data/public/wasm-solver.ts'
+import { jsCardToNative, nativeCardToJs } from '../../../data/public/wasm-solver.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import type { ComboItem, MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
@@ -26,13 +26,25 @@ export async function solveStudyFullTree(
   const result = await runFullTreeSolve(plan, signal, onProgress)
   const plo = plan.variant !== 'nlhe'
   const multiwayHoldem = !plo && Object.values(plan.combinationsBySeat).filter((count) => count > 0).length > 2
-  const mass = result.rows.reduce((sum, row) => sum + row.reach, 0)
+  const sampled = result.sampledPreflop
+  const rootRows = sampled ? new Map(result.rows.map((row) => {
+    const [a, b] = row.information_set.split(',').map((id) => nativeCardToJs(Number(id)))
+    return [handClass(a!, b!), row]
+  })) : undefined
+  // Sampled opening policies share all suit-equivalent combinations in a class.
+  const rows = rootRows ? parseRange('*').map(({ a, b }) => {
+    const [first, second] = [jsCardToNative(a), jsCardToNative(b)].sort((x, y) => x - y)
+    const row = rootRows.get(handClass(a, b))
+    if (!row) throw new Error('采样翻前策略缺少手牌类别。')
+    return { ...row, information_set: `${first},${second},|`, reach: 1 / 1326 }
+  }) : result.rows
+  const mass = rows.reduce((sum, row) => sum + row.reach, 0)
   const evScale = result.prizePool > 0 ? 100 / result.prizePool : 1 / result.chipsPerBb
   const actions = result.rows[0]!.actions.map((action): SpotAction => {
     const stats = { totalFreq: 0, combosCount: 0 }
     if (action === 'fold') return { ...stats, code: 'F', label: 'Fold', kind: 'fold' }
     if (action === 'check') return { ...stats, code: 'X', label: 'Check', kind: 'check' }
-    if (action === 'call') return { ...stats, code: 'C', label: 'Call', kind: 'call', sizeBb: result.call / result.chipsPerBb }
+    if (action === 'call') return { ...stats, code: 'C', label: sampled ? 'Limp 1' : 'Call', kind: 'call', sizeBb: result.call / result.chipsPerBb }
     const chips = Number(action.slice(6))
     const sizeBb = chips / result.chipsPerBb
     if (chips === result.allInTo) return { ...stats, code: 'RAI', label: `All-in ${sizeBb}`, kind: 'allin', sizeBb }
@@ -49,7 +61,7 @@ export async function solveStudyFullTree(
   const combos: ComboItem[] = []
   const boardCards = cards(preview.board).filter((card) => card !== undefined)
   let avgEv = 0
-  for (const row of result.rows) {
+  for (const row of rows) {
     if (!(row.reach > 0)) continue
     const hole = row.information_set.split('|')[0]!.split(',').filter(Boolean).map((card) => nativeCardToJs(Number(card)))
     const hand = plo ? classifyOmahaBucket(hole) : handClass(hole[0]!, hole[1]!)
@@ -94,16 +106,17 @@ export async function solveStudyFullTree(
     hands[hand] = cell
   }
   return {
-    ...preview, solvedInBrowser: true, solverBackend: 'wasm_full_tree', solverEngine: result.engine, actions, combos, avgEv,
+    ...preview, solvedInBrowser: true, ...(sampled ? { preflopActionPreview: false } : {}), solverBackend: 'wasm_full_tree', solverEngine: result.engine, actions, combos, avgEv,
     iterations: result.iterations, elapsedMs: result.elapsedMs, potBb: result.pot / result.chipsPerBb,
     stackBb: result.stack / result.chipsPerBb, potType: plan.potType, actorPos: plan.actorPos, villainPos: plan.villainPos,
     heroRangeCount: combos.length, villainRangeCount: plan.combinationsBySeat[plan.villainPos] ?? 0,
     matrix: plo ? preview.matrix : { ...preview.matrix, ...hands }, ploBuckets: plo ? hands : undefined,
     fullTreeEvidence: {
-      iterationBudget: iterations,
+      iterationBudget: sampled ? result.iterations : iterations,
       nashConvTarget: plan.nashConvTarget,
       stopReason: result.stopReason,
-      algorithm: result.algorithm, nodes: result.nodes, nashConv: result.nashConv * evScale,
+      algorithm: result.algorithm, nodes: result.nodes, sampledPreflop: sampled,
+      nashConv: result.nashConv === null ? null : result.nashConv * evScale,
       evUnit: result.prizePool > 0 ? '奖金池百分点' : 'BB', combinationsBySeat: plan.combinationsBySeat,
       actorClassCoverage: plan.actorRangeClasses === undefined ? undefined : { solved: groups.size, input: plan.actorRangeClasses },
       checkdownSamples: result.checkdownSamples, jointHands: result.jointHands,

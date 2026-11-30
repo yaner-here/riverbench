@@ -1,6 +1,7 @@
 #include "gto_input.hpp"
 #include "internal.hpp"
 #include "solve_session.hpp"
+#include "sampled_preflop.hpp"
 
 #include <charconv>
 #include <cstdlib>
@@ -314,7 +315,7 @@ Model read_model(const char* data, std::size_t length, bool compact = false) {
     return model;
 }
 
-ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options, double prize_pool) {
+ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options, double prize_pool, bool& sampled_preflop) {
     const ForcedPosts forced{trace.count(9), trace.count(9), trace.count(9), trace.chips(), trace.chips()};
     const auto target_street = trace.count(3);
     const auto actor = trace.count(9);
@@ -351,6 +352,12 @@ ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options,
     if (trace.consume("target_nash_conv")) {
         const double unit = prize_pool > 0 ? prize_pool / 100.0 : double(problem.chips_per_bb);
         options.target_nash_conv = input::nash_target(trace.word(), unit);
+    }
+    sampled_preflop = trace.consume("sampled_preflop");
+    if (sampled_preflop) {
+        require(target_street == 0 && count == 0 && options.algorithm == Algorithm::cfr_plus &&
+            !options.checkdown_samples && !options.checkdown_exact && !options.target_nash_conv,
+            "invalid sampled preflop trace");
     }
     trace.end();
     auto result = replay(start, forced, history);
@@ -562,36 +569,55 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         auto& p = model.problem;
         Tokens trace(trace_data, trace_len);
         auto& o = model.options;
-        const auto snapshot = apply_trace(p, trace, o, model.prize_pool);
+        bool sampled_preflop = false;
+        const auto snapshot = apply_trace(p, trace, o, model.prize_pool, sampled_preflop);
         o.mode = Mode::full_tree;
         o.budget.max_nodes = std::min(*o.budget.max_nodes, std::size_t(175'000));
         o.budget.max_depth = std::min(*o.budget.max_depth, std::size_t(128));
         o.budget.max_joint_hands = std::min(*o.budget.max_joint_hands, std::size_t(25'000));
         o.initial_street_only = true;
-        auto result = solve_with_progress(p, o, gto_full_tree_progress);
-        if (const auto* error = std::get_if<Error>(&result)) throw *error;
-        const auto& solved = std::get<SolveResult>(result);
         const auto actor = *p.state.actor;
         const auto& seat = p.seats[actor];
         const auto root = root_history(p);
         std::ostringstream out;
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(algorithm_name(solved.algorithm));
-        if (solved.algorithm == Algorithm::cfr)
-            out << ",\"cfrUpdate\":" << std::quoted(input::cfr_update_name(solved.cfr_update));
-        out << ",\"iterations\":" << solved.iterations_completed << ",\"stopReason\":" << std::quoted(stop_reason_name(solved.stop_reason))
-            << ",\"nodes\":" << solved.nodes
-            << ",\"jointHands\":" << solved.joint_hands << ",\"checkdownSamples\":" << o.checkdown_samples
-            << ",\"checkdownExact\":" << (o.checkdown_exact ? "true" : "false")
+            << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(sampled_preflop ? "mccfr" : algorithm_name(o.algorithm));
+        std::vector<StrategyRow> rows;
+        UtilityUnit utility = UtilityUnit::chips;
+        if (sampled_preflop) {
+            o.budget.max_policy_cells = 12'000'000;
+            auto sampled = sample_opening_preflop(p, o.budget, gto_full_tree_progress);
+            rows = std::move(sampled.rows);
+            out << ",\"iterations\":" << o.budget.iterations << ",\"stopReason\":\"iteration_limit\""
+                << ",\"nodes\":" << sampled.nodes << ",\"jointHands\":0,\"checkdownSamples\":0,\"nashConv\":null"
+                << ",\"sampledPreflop\":{\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
+                << ",\"evaluationDealsPerSeed\":" << sampled.evaluation_deals_per_seed
+                << ",\"maxFrequencyDrift\":" << sampled.max_frequency_drift
+                << ",\"unstableClasses\":" << sampled.unstable_classes << '}';
+        } else {
+            auto result = solve_with_progress(p, o, gto_full_tree_progress);
+            if (const auto* error = std::get_if<Error>(&result)) throw *error;
+            auto& solved = std::get<SolveResult>(result);
+            utility = solved.utility_unit;
+            rows = std::move(solved.strategy);
+            if (solved.algorithm == Algorithm::cfr)
+                out << ",\"cfrUpdate\":" << std::quoted(input::cfr_update_name(solved.cfr_update));
+            out << ",\"iterations\":" << solved.iterations_completed
+                << ",\"stopReason\":" << std::quoted(stop_reason_name(solved.stop_reason))
+                << ",\"nodes\":" << solved.nodes
+                << ",\"jointHands\":" << solved.joint_hands << ",\"checkdownSamples\":" << o.checkdown_samples
+                << ",\"nashConv\":" << solved.evaluation.nash_conv;
+        }
+        out << ",\"checkdownExact\":" << (o.checkdown_exact ? "true" : "false")
             << ",\"runoutDeckSize\":" << (p.runout_deck.empty() ? 52 : p.runout_deck.size())
             << ",\"rootBoardCards\":" << p.state.board.size()
-            << ",\"utilityUnit\":" << std::quoted(solved.utility_unit == UtilityUnit::chips ? "chips" : "prize")
-            << ",\"nashConv\":" << solved.evaluation.nash_conv << ",\"chipsPerBb\":" << p.chips_per_bb
+            << ",\"utilityUnit\":" << std::quoted(utility == UtilityUnit::chips ? "chips" : "prize")
+            << ",\"chipsPerBb\":" << p.chips_per_bb
             << ",\"prizePool\":" << model.prize_pool << ",\"pot\":" << snapshot.pot << ",\"stack\":" << seat.behind
             << ",\"allInTo\":" << seat.behind + seat.street_committed
             << ",\"call\":" << std::min(seat.behind, price_to_call(p, table(p)) - seat.street_committed) << ",\"rows\":[";
         bool sep = false;
-        for (const auto& row : solved.strategy) {
+        for (const auto& row : rows) {
             if (row.decision.seat != actor || !row.decision.history.empty()) continue;
             if (sep) out << ',';
             sep = true;

@@ -10,13 +10,21 @@ export interface FullTreeBudget {
   nashConvTarget?: number | null // Omitted uses the profile default, null disables the target.
 }
 
+interface SampledOpeningEvidence {
+  trainingDealsPerSeed: number
+  evaluationDealsPerSeed: number
+  maxFrequencyDrift: number
+  unstableClasses: number
+}
+
 export interface FullTreeEvidence {
-  algorithm: FullTreeAlgorithm
+  algorithm: FullTreeAlgorithm | 'mccfr'
   iterationBudget?: number
   nashConvTarget?: number
   stopReason: WasmStopReason
   nodes: number
-  nashConv: number
+  nashConv: number | null
+  sampledPreflop?: SampledOpeningEvidence
   evUnit: 'BB' | '奖金池百分点'
   combinationsBySeat: Record<string, number>
   actorClassCoverage?: { solved: number; input: number }
@@ -32,6 +40,7 @@ export interface FullTreePlan {
   potType: string
   combinationsBySeat: Record<string, number>
   actorRangeClasses?: number
+  sampledOpening?: true
   nashConvTarget?: number
   model: string
   trace: string
@@ -40,13 +49,14 @@ export interface FullTreePlan {
 
 export interface FullTreeResult {
   engine: 'cpp17'
-  algorithm: FullTreeAlgorithm
+  algorithm: FullTreeAlgorithm | 'mccfr'
   iterations: number
   stopReason: WasmStopReason
   nodes: number
   jointHands: number
   checkdownSamples: number
-  nashConv: number
+  nashConv: number | null
+  sampledPreflop?: SampledOpeningEvidence
   chipsPerBb: number
   prizePool: number
   pot: number
@@ -74,9 +84,11 @@ export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgre
       throw new Error(`全树求解超出预算（${limit}）。可在求解设置中选择其他算法。`)
     }
     const result = JSON.parse(readWasmOutputString(wasm)) as Omit<FullTreeResult, 'elapsedMs'>
-    if (result.engine !== 'cpp17' || result.algorithm !== plan.algorithm || !result.rows.length ||
+    const algorithm = plan.sampledOpening ? 'mccfr' : plan.algorithm
+    if (result.engine !== 'cpp17' || result.algorithm !== algorithm || !result.rows.length ||
+      Boolean(result.sampledPreflop) !== Boolean(plan.sampledOpening) ||
       !Object.hasOwn(WASM_STOP_LABELS, result.stopReason)) {
-      throw new Error('C++17 WASM 全树求解没有返回当前算法的根节点策略。')
+      throw new Error('C++17 WASM 没有返回当前模型的根节点策略。')
     }
     const suitMap = plan.canonicalSuitToOriginal
     if (suitMap) {

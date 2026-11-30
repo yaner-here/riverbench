@@ -35,10 +35,11 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
   return () => {
     const { spot } = handle.props
     const evidence = spot.fullTreeEvidence
+    const sampled = evidence?.sampledPreflop
     const statusKind = evidence ? 'full-tree' : 'browser-solve'
     const cardId = `study-${statusKind}-details`
     const elapsedMs = spot.elapsedMs ?? 0
-    const algorithm = evidence ? FULL_TREE_LABELS[evidence.algorithm].replace('全树 ', '全树')
+    const algorithm = evidence?.algorithm === 'mccfr' ? '采样 MCCFR' : evidence ? FULL_TREE_LABELS[evidence.algorithm].replace('全树 ', '全树')
       : compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' ? PREFLOP_ALGORITHM_LABELS.fast : '单街 CFR+')
     const iterationBudget = evidence?.iterationBudget ?? spot.browserSolveRequest?.iterationBudget
     const stopReason = evidence?.stopReason ?? spot.browserConvergence?.stopReason
@@ -46,7 +47,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const coverage = evidence?.actorClassCoverage
     const nashConv = evidence?.nashConv ?? spot.browserConvergence?.nashConvBb
     const missedTarget = nashConv !== undefined && nashConvTarget !== undefined && nashConv > nashConvTarget
-    const approximation = evidence ? '代表范围' : (spot.browserSolveRequest?.numOpponents ?? 1) > 1 ? '双人近似' : undefined
+    const approximation = sampled ? '翻前过牌至摊牌模型' : evidence ? '代表范围' : (spot.browserSolveRequest?.numOpponents ?? 1) > 1 ? '双人近似' : undefined
     const checkdownRunouts = evidence?.checkdownSamples
       ? spot.street === 'river' ? '使用当前公共牌' : spot.street === 'turn' ? '枚举所有合法河牌' : `每组 ${evidence.checkdownSamples} 次采样`
       : undefined
@@ -92,25 +93,36 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
           mix={ref((node) => { card = node })}>
           <dl>
             <dt>求解引擎</dt><dd>C++17 WASM</dd>
-            {spot.iterations !== undefined ? <><dt>迭代次数</dt><dd>{spot.iterations.toLocaleString('zh-CN')} 轮</dd></> : null}
+            {spot.iterations !== undefined ? <><dt>{sampled ? '每次训练轮数' : '迭代次数'}</dt><dd>{spot.iterations.toLocaleString('zh-CN')} 轮</dd></> : null}
             {iterationBudget !== undefined ? <><dt>配置的迭代上限</dt><dd>{iterationBudget.toLocaleString('zh-CN')} 轮</dd></> : null}
             <dt>求解耗时</dt><dd>{elapsedMs.toLocaleString('zh-CN')} ms</dd>
             {stopReason ? <>
-              <dt>停止原因</dt><dd data-tst={`study-${statusKind}-stop-reason`}>{WASM_STOP_LABELS[stopReason]}</dd>
+              <dt>停止原因</dt><dd data-tst={`study-${statusKind}-stop-reason`}>{sampled ? '达到训练样本预算' : WASM_STOP_LABELS[stopReason]}</dd>
             </> : null}
             {nashConvTarget !== undefined ? <>
               <dt>NashConv 目标</dt><dd>{nashConvTarget} {evidence?.evUnit ?? 'BB'}</dd>
             </> : null}
             {evidence ? <>
               <dt>模型节点</dt><dd>{evidence.nodes.toLocaleString('zh-CN')}</dd>
-              <dt>模型 NashConv</dt><dd>{evidence.nashConv.toPrecision(3)} {evidence.evUnit}</dd>
-              {coverage ? <><dt>代表手型</dt><dd>{coverage.solved}/{coverage.input}</dd></> : null}
-              <dt>各座代表底牌</dt><dd>{Object.entries(evidence.combinationsBySeat).map(([pos, count]) => `${pos} ${count}`).join(' · ')}</dd>
-              {checkdownRunouts ? <>
-                <dt>摊牌结算</dt><dd>{evidence.jointHands.toLocaleString('zh-CN')} 组兼容底牌 · {checkdownRunouts}</dd>
-              </> : null}
-              <dt>下注模型</dt><dd>{spot.street === 'river' ? '当前街使用简化下注尺寸。' : '当前街使用简化下注尺寸，后续街过牌至摊牌。'}</dd>
-              <dt>精度说明</dt><dd>NashConv 衡量当前代表底牌、下注树和发牌模型内的收敛程度。</dd>
+              {evidence.nashConv !== null ? <><dt>模型 NashConv</dt><dd>{evidence.nashConv.toPrecision(3)} {evidence.evUnit}</dd></> : null}
+              {sampled ? <>
+                <dt>各座起手范围</dt><dd>全部 1,326 种组合等权发牌 · 策略按 169 类训练</dd>
+                <dt>训练样本</dt><dd>两次独立求解 · 每次 {sampled.trainingDealsPerSeed.toLocaleString('zh-CN')} 局</dd>
+                <dt>独立评估样本</dt><dd>每次 {sampled.evaluationDealsPerSeed.toLocaleString('zh-CN')} 局</dd>
+                <dt>两次整体频率差</dt><dd>最大 {(sampled.maxFrequencyDrift * 100).toFixed(2)} 个百分点</dd>
+                <dt>混频差 ≥ 20 个百分点</dt><dd>{sampled.unstableClasses}/169 类</dd>
+                <dt>下注模型</dt><dd>开池到 2.5 BB · 可反加到 8 BB 或全下 · 翻后过牌至摊牌</dd>
+                <dt>抽水</dt><dd>5% · 封顶 4 BB · 无翻牌不抽水</dd>
+                <dt>精度说明</dt><dd>两次频率差反映结果对采样的敏感程度。</dd>
+              </> : <>
+                {coverage ? <><dt>代表手型</dt><dd>{coverage.solved}/{coverage.input}</dd></> : null}
+                <dt>各座代表底牌</dt><dd>{Object.entries(evidence.combinationsBySeat).map(([pos, count]) => `${pos} ${count}`).join(' · ')}</dd>
+                {checkdownRunouts ? <>
+                  <dt>摊牌结算</dt><dd>{evidence.jointHands.toLocaleString('zh-CN')} 组兼容底牌 · {checkdownRunouts}</dd>
+                </> : null}
+                <dt>下注模型</dt><dd>{spot.street === 'river' ? '当前街使用简化下注尺寸。' : '当前街使用简化下注尺寸，后续街过牌至摊牌。'}</dd>
+                <dt>精度说明</dt><dd>NashConv 衡量当前代表底牌、下注树和发牌模型内的收敛程度。</dd>
+              </>}
             </> : <StudyBrowserSolveEvidence spot={spot} />}
           </dl>
         </div>

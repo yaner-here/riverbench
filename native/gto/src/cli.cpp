@@ -12,11 +12,19 @@
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <map>
 using namespace riverbench::solver;
 using namespace riverbench::solver::impl;
 using namespace riverbench::input;
+
+extern "C" {
+int gto_solve_full_tree(const char*, std::uint32_t, const char*, std::uint32_t);
+const char* gto_output_data();
+const char* gto_last_error();
+void gto_full_tree_progress(unsigned) {}
+}
 
 namespace {
 std::string quote(const std::string& s){
@@ -66,6 +74,20 @@ void print_public_strategy(const std::vector<StrategyRow>& rows) {
         });
         std::cout << "}";
     });
+}
+std::string study_input(const char* path) {
+    std::ifstream file(path, std::ios::binary);
+    require(bool(file), std::string("cannot open Study input: ") + path);
+    return std::string(std::istreambuf_iterator<char>(file), {});
+}
+int solve_study(const char* model_path, const char* trace_path) {
+    const auto model = study_input(model_path), trace = study_input(trace_path);
+    require(model.size() <= std::numeric_limits<std::uint32_t>::max() &&
+            trace.size() <= std::numeric_limits<std::uint32_t>::max(), "Study input is too large");
+    const int status = gto_solve_full_tree(model.data(), std::uint32_t(model.size()), trace.data(), std::uint32_t(trace.size()));
+    if (status != 0) std::cerr << gto_last_error() << '\n';
+    else std::cout << gto_output_data() << '\n';
+    return status;
 }
 struct SolveTiming {
     double wall_seconds;
@@ -150,9 +172,13 @@ int main(int argc,char** argv){
             array_(profiles,[](auto& s){std::cout<<quote(s);});std::cout<<"\n";return 0;
         }
         if(argc==2&&(std::string(argv[1])=="--help"||std::string(argv[1])=="-h")){
-            std::cout<<"river-gto {solve|compact|legal|replay} FILE|- [--algorithm cfr|cfr_plus|dcfr] [--iterations N] [--max-work N|unlimited] [--initial-street-only] [--target-nash-conv X|none] [--timing (solve/compact)]\nriver-gto --profiles\n";return 0;
+            std::cout<<"river-gto {solve|compact|legal|replay} FILE|- [--algorithm cfr|cfr_plus|dcfr] [--iterations N] [--max-work N|unlimited] [--initial-street-only] [--target-nash-conv X|none] [--timing (solve/compact)]\nriver-gto study MODEL TRACE\nriver-gto --profiles\n";return 0;
         }
         require(argc>=3,"usage: river-gto {solve|compact|replay|legal} FILE [options]");std::string cmd=argv[1];
+        if (cmd == "study") {
+            require(argc == 4, "usage: river-gto study MODEL TRACE");
+            return solve_study(argv[2], argv[3]);
+        }
         std::ifstream f;std::istream* in=&std::cin;if(std::string(argv[2])!="-"){f.open(argv[2]);require(bool(f),"cannot open input");in=&f;}
         auto parsed=read(*in);
         bool timed=false;

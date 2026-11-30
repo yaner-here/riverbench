@@ -1887,6 +1887,39 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 60_000)
 
+  test('Study solves the 30 BB UTG opener with full-range preflop sampling', async () => {
+    const browser = cdp
+    if (!browser) return
+    const query = 'strategy_view=strategy&gametype=Cash6mGeneral_6mNL25R25&depth=30&history_spot=0'
+    const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+    try {
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?${query}`)
+      await configureStudySolver(browser, {
+        'preflop-algorithm': 'full-cfr-plus', 'preflop-cache': 'bypass', 'preflop-wasm-iterations': '64',
+        'preflop-wasm-nash-conv-target': '0.01',
+      })
+      const deadline = Date.now() + 115_000
+      let text = await browser.eval<string>(status)
+      while (!text.includes('WASM) · 采样') && Date.now() < deadline) {
+        await sleep(100)
+        text = await browser.eval<string>(status)
+      }
+      expect(text).toContain('WASM) · 采样 MCCFR')
+      const details = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
+      expect(details).toContain('全部 1,326 种组合等权发牌')
+      expect(details).toContain('封顶 4 BB')
+      expect(details).not.toContain('NashConv')
+      expect(await browser.eval(`document.querySelectorAll('button.rw-matrix-cell[data-hand]').length`)).toBe(169)
+
+      const raise = () => browser.eval<number>(`parseFloat(document.querySelector('[data-tst="matrix-action-frequency-R2.5"]').textContent)`)
+      expect(await raise()).toBeLessThan(15)
+      await browser.clickSelector('button.rw-matrix-cell[data-hand="K6o"]')
+      expect(await raise()).toBeLessThan(5)
+    } finally {
+      await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
+    }
+  }, 130_000)
+
   test('Study solves all BTN hand classes after two limps and a CO raise', async () => {
     const browser = cdp
     if (!browser) return

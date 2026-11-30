@@ -52,7 +52,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
     return (
       <div class="flex flex-wrap items-center gap-1.5" data-tst="matrix-action-summary">
         {!currentStreetStatus.closed && !actionPreview && spot.actions.length > 0 ? (
-          <span class="text-[11px] text-text-secondary" data-tst="matrix-frequency-scope">{selectedHand ?? (spot.fullTreeEvidence ? '模型范围' : '整体范围')}</span>
+          <span class="text-[11px] text-text-secondary" data-tst="matrix-frequency-scope">{selectedHand ?? (spot.fullTreeEvidence && !spot.fullTreeEvidence.sampledPreflop ? '模型范围' : '整体范围')}</span>
         ) : null}
         {currentStreetStatus.closed ? (
           <span
