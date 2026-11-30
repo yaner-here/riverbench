@@ -103,7 +103,7 @@ import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../../data/publi
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
-  fullTreeAlgorithm, studyReplayAlgorithm, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
+  fullTreeAlgorithm, studyReplayAlgorithm, trackedStudyFullTree, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
   STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
 
@@ -685,7 +685,6 @@ export const StudyPage = clientEntry(
       const boardCards = parseBoardCards(board)
       const street = boardStreet(boardCards.length)
       const { cache: cachePolicy, algorithm, wasmBudget } = solverSettings[street]
-      const selectedFullTree = fullTreeAlgorithm(algorithm)
       const handProg = simulateHandProgression({
         gametype,
         depth: depthNum,
@@ -728,7 +727,7 @@ export const StudyPage = clientEntry(
       const liveMultiwayHoldem = variant === 'nlholdem' && handProg.street !== 'preflop' &&
         handProg.currentActivePositions.length > 2
       const trackedPostflop = activeTab !== 'custom' && handProg.preflop.readyForFlop && street !== 'preflop'
-      const fullTree = selectedFullTree ?? (trackedPostflop ? studyReplayAlgorithm(algorithm) : undefined)
+      const fullTree = trackedStudyFullTree(algorithm, trackedPostflop, liveMultiwayHoldem)
       const callOrFoldOnly = handProg.preflop.readyForFlop && handProg.street !== 'preflop' &&
         handProg.facingBetBb > 0 && !handProg[handProg.street].canRaise
       const streetStatus = streetStatusFromProgression(boardCards.length, handProg)
@@ -883,14 +882,19 @@ export const StudyPage = clientEntry(
 
       const draftAtLookup = customDraft
       const preflopParams = { gametype, depth, preflopActions, historySpot, playersCount: activePlayers }
+      const calibratedOpening = street === 'preflop' && gametype === NL25_LIMP_PROFILE &&
+        depthNum === 30 && handProg.preflop.steps.length === 0
       spot = street === 'preflop'
         ? computePreflopFallbackSpot({ ...preflopParams, solve: false })
         : createCurrentNodePreview()
-      if (fullTree && cachePolicy === 'bypass') {
+      // The opening libraries have no update-rule metadata. Only reuse a
+      // live result keyed to the requested rule, unless offline-only was chosen.
+      if (fullTree && (cachePolicy === 'bypass' || (cachePolicy === 'prefer' && calibratedOpening))) {
         await solveFullTreeNode(fullTree)
         return
       }
-      if (street !== 'preflop' && cachePolicy === 'bypass') {
+      if (street !== 'preflop' && (cachePolicy === 'bypass' ||
+        (cachePolicy === 'prefer' && trackedPostflop && !fullTree))) {
         await solvePostflopNode()
         return
       }
@@ -1876,10 +1880,22 @@ export const StudyPage = clientEntry(
         onApply={(settings: StudySolverSettings) => {
           const previous = solverSettings[street]
           const next = settings[street]
-          const fullTree = fullTreeAlgorithm(next.algorithm)
           const budgetChanged = next.cache !== 'only' && (previous.wasmBudget.iterations !== next.wasmBudget.iterations ||
             previous.wasmBudget.nashConvTarget !== next.wasmBudget.nashConvTarget)
           const methodChanged = previous.algorithm !== next.algorithm || previous.cache !== next.cache
+          const locked = isPlo ? ploLocks.length > 0 : customDraft.locks.length > 0 && spot.board === board
+          const sampledLock = !isPlo && locked && Boolean(spot.fullTreeEvidence?.sampledStudy)
+          const tracked = !isPlo && locked && activeTab !== 'custom' ? simulateHandProgression({
+            gametype, depth, board, preflopActions, flopActions, turnActions, riverActions,
+            playersCount: getActivePlayersCount(),
+          }) : undefined
+          const nextFullTree = trackedStudyFullTree(next.algorithm, tracked?.preflop.readyForFlop ?? false,
+            (tracked?.currentActivePositions.length ?? 0) > 2)
+          if (locked && (next.cache === 'only' || (!isPlo && Boolean(nextFullTree) !== sampledLock))) {
+            statusMessage = '请先解除当前节点锁，再切换到不同的求解模型或仅查离线缓存。'
+            void handle.update()
+            return
+          }
           solverSettings = settings
           try {
             window.localStorage.setItem(STUDY_SOLVER_SETTINGS_KEY, JSON.stringify(settings))
@@ -1888,8 +1904,10 @@ export const StudyPage = clientEntry(
             void handle.update()
           } else if (isPlo) void loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId,
             ploLocks.length ? ploLocks : undefined)
-          else if (!methodChanged && !fullTree && !solvingCfr && spot.board === board && spot.browserSolveRequest &&
-            (activeTab === 'custom' || customDraft.locks.length > 0)) {
+          else if (sampledLock) {
+            void runHoldemLockSolve(customDraft.locks, '正在按新设置重算锁定策略…')
+          } else if (!nextFullTree && spot.board === board && spot.browserSolveRequest &&
+            (locked || (!methodChanged && !solvingCfr && activeTab === 'custom'))) {
             void runCfrForSpot(undefined, { potType: spot.potType }, spot.browserSolveRequest)
           }
           else void loadSpotSolution()

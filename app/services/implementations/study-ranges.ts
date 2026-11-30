@@ -51,20 +51,41 @@ function madeStrength(hole: number[], board: number[]) {
   return best
 }
 
-function sampledOmahaHoles(board: number[], holeCount: number, seed: number) {
-  const live = deck.map((_, i) => i).filter((id) => !board.includes(id))
+const SUIT_PERMUTATIONS = [0, 1, 2, 3].flatMap((a, _, suits) =>
+  suits.filter((b) => b !== a).flatMap((b) => {
+    const [c, d] = suits.filter((suit) => suit !== a && suit !== b)
+    return [[a, b, c!, d!], [a, b, d!, c!]]
+  }))
+const FACTORIAL = [1, 1, 2, 6, 24]
+
+function sampledOmahaHoles(holeCount: number, seed: number) {
+  function next(bound: number) {
+    seed ^= seed << 13
+    seed ^= seed >>> 17
+    seed ^= seed << 5
+    return (seed >>> 0) % bound
+  }
+  const ids = deck.map((_, i) => i)
   const drawn = new Map<string, number[]>()
-  for (let i = 0; i < 1024; i++) {
-    const remaining = live.slice()
+  for (let i = 0; i < 2048; i++) {
+    const remaining = ids.slice()
     const hole: number[] = []
+    const columns = [0, 0, 0, 0]
     for (let j = 0; j < holeCount; j++) {
-      seed ^= seed << 13
-      seed ^= seed >>> 17
-      seed ^= seed << 5
-      hole.push(remaining.splice((seed >>> 0) % remaining.length, 1)[0]!)
+      const card = remaining.splice(next(remaining.length), 1)[0]!
+      hole.push(card)
+      columns[card & 3] = columns[card & 3]! | (1 << (card >> 2))
     }
-    hole.sort((a, b) => a - b)
-    drawn.set(hole.join(','), hole)
+    const equalColumns = new Map<number, number>()
+    for (const column of columns) equalColumns.set(column, (equalColumns.get(column) ?? 0) + 1)
+    const orbitSize = 24 / [...equalColumns.values()].reduce((size, count) => size * FACTORIAL[count]!, 1)
+    // A full suit orbit survives board suit relabeling. Correct for the number
+    // of ways a proposal can select that same orbit before expanding it.
+    if (next(orbitSize) !== 0) continue
+    for (const suits of SUIT_PERMUTATIONS) {
+      const mapped = hole.map((card) => (card & ~3) | suits[card & 3]!).sort((a, b) => a - b)
+      drawn.set(mapped.join(','), mapped)
+    }
   }
   return [...drawn.values()]
 }
@@ -92,10 +113,11 @@ export function studyRanges(profile: ProfileSpec, state: HandProgressionState, p
     }
   }
   const holeCount = profile.variant === 'plo5' ? 5 : profile.variant === 'plo4' ? 4 : 2
-  const holdem = holeCount === 2 ? parseRange('*', board).map(({ a, b }) => [a,b]) : undefined
+  const holdem = holeCount === 2 ? parseRange('*', []).map(({ a, b }) => [a, b]) : undefined
   const strengthCache = new Map<string, Map<number[], number>>()
   function calculate(hands: number[][], known: number[]) {
-    const values = hands.map((hand) => ({ hand, rank: madeStrength(hand, known) })).sort((a, b) => a.rank - b.rank)
+    const values = hands.filter((hand) => hand.every((card) => !known.includes(card)))
+      .map((hand) => ({ hand, rank: madeStrength(hand, known) })).sort((a, b) => a.rank - b.rank)
     const out = new Map<number[], number>()
     for (let start = 0; start < values.length;) {
       let end = start + 1
@@ -109,18 +131,18 @@ export function studyRanges(profile: ProfileSpec, state: HandProgressionState, p
   const hands = profile.seats.map((pos, seat): Hand[] => {
     const actions = observations.get(pos)!
     if (!actions.length) return []
-    const candidates = holdem ?? sampledOmahaHoles(board, holeCount, 0x9E3779B9 ^ (seat * 149 + 1))
+    const candidates = holdem ?? sampledOmahaHoles(holeCount, 0x9E3779B9 ^ (seat * 149 + 1))
+    const cache = holdem ? strengthCache : new Map<string, Map<number[], number>>()
     const estimates = actions.map(({ board: known }) => {
       if (!known.length) return undefined
-      if (!holdem) return calculate(candidates, known)
       const key = known.join(',')
-      const cached = strengthCache.get(key)
+      const cached = cache.get(key)
       if (cached) return cached
       const values = calculate(candidates, known)
-      strengthCache.set(key, values)
+      cache.set(key, values)
       return values
     })
-    return candidates.map((hole) => ({
+    return candidates.filter((hole) => hole.every((card) => !board.includes(card))).map((hole) => ({
       cards: hole.map((id) => deck[id]!),
       weight: actions.reduce((weight, action, i) =>
         weight * chanceOfAction(action, estimates[i]?.get(hole) ?? preflopStrength(hole)), 1),

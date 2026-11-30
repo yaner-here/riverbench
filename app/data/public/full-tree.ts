@@ -11,6 +11,7 @@ export interface FullTreeBudget {
 }
 
 interface SampledOpeningEvidence {
+  updateRule: FullTreeAlgorithm
   trainingDealsPerSeed: number
   evaluationDealsPerSeed: number
   maxFrequencyDrift: number
@@ -91,7 +92,9 @@ export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgre
     }
     const result = JSON.parse(readWasmOutputString(wasm)) as Omit<FullTreeResult, 'elapsedMs'>
     const algorithm = plan.sampledOpening || plan.sampledStudy ? 'mccfr' : plan.algorithm
+    const sampled = result.sampledPreflop ?? result.sampledStudy
     if (result.engine !== 'cpp17' || result.algorithm !== algorithm || !result.rows.length ||
+      (sampled && sampled.updateRule !== plan.algorithm) ||
       Boolean(result.sampledPreflop) !== Boolean(plan.sampledOpening) ||
       Boolean(result.sampledStudy) !== Boolean(plan.sampledStudy) ||
       !Object.hasOwn(WASM_STOP_LABELS, result.stopReason)) {

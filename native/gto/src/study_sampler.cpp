@@ -1,4 +1,5 @@
 #include "study_sampler.hpp"
+#include "sampled_strategy.hpp"
 #include "internal.hpp"
 
 #include <deque>
@@ -225,7 +226,8 @@ private:
 };
 
 struct Info {
-    Weights regret{}, average{};
+    Weights regret{};
+    Policy average{};
     unsigned updates = 0;
 };
 
@@ -290,9 +292,10 @@ public:
 
     void reset_policy() { infos.clear(); }
 
-    void sample_train(unsigned seat, Random& random, double weight) {
+    void sample_train(unsigned seat, Random& random, Random& averaging, double weight) {
         const auto deal = dealer.draw(random, final_street);
-        train(0, seat, deal, random, weight);
+        accumulate_average(deal, averaging, weight);
+        train(0, seat, deal, random);
     }
 
     void sample_evaluate(Random& random, std::map<int, Evaluation>& output) {
@@ -441,9 +444,9 @@ private:
             std::fill_n(result.begin(), count, 1. / count);
             return result;
         }
-        const auto& weights = average ? found->second.average : found->second.regret;
         double sum = 0;
-        for (unsigned a = 0; a < count; ++a) sum += result[a] = std::max(0.f, weights[a]);
+        for (unsigned a = 0; a < count; ++a)
+            sum += result[a] = std::max(0., average ? found->second.average[a] : found->second.regret[a]);
         for (unsigned a = 0; a < count; ++a) result[a] = sum > 0 ? result[a] / sum : 1. / count;
         return result;
     }
@@ -454,38 +457,56 @@ private:
         return unsigned(node.children.size() - 1);
     }
 
-    double train(std::size_t id, unsigned seat, const Deal& deal, Random& random, double weight) {
+    Info& information(std::size_t id, int hand) {
+        auto& info = infos[info_key(id, hand)];
+        if (infos.size() * max_actions > options.budget.max_policy_cells.value_or(8'000'000))
+            fail(ErrorCode::budget_exceeded, "sampled Study exceeds the policy memory budget");
+        return info;
+    }
+
+    void accumulate_average(const Deal& deal, Random& random, double weight) {
+        AverageStrategyPath<max_seats> path(weight);
+        for (std::size_t id = 0; nodes[id].actor != max_seats;) {
+            const auto& node = nodes[id];
+            const auto count = node.menu.size();
+            if (count == 1) {
+                id = child(id, 0);
+                continue;
+            }
+            const auto hand = dealer.policy_key(deal, node.actor, node.street, start);
+            const auto current = policy(id, hand, false);
+            const double contribution = path.weight(node.actor);
+            if (contribution > 0 && !root_lock(id, hand)) {
+                auto& average = information(id, hand).average;
+                for (unsigned a = 0; a < count; ++a) average[a] += contribution * current[a];
+            }
+            id = child(id, unsigned(path.step(node.actor, current, count, random.next())));
+        }
+    }
+
+    double train(std::size_t id, unsigned seat, const Deal& deal, Random& random) {
         if (options.budget.max_work && ++work > *options.budget.max_work)
             fail(ErrorCode::budget_exceeded, "sampled Study training exceeds the work budget");
         const auto& node = nodes[id];
         if (node.actor == max_seats) return payoff(node, deal, seat);
-        if (node.children.size() == 1) return train(child(id, 0), seat, deal, random, weight);
+        if (node.children.size() == 1) return train(child(id, 0), seat, deal, random);
         const auto hand = dealer.policy_key(deal, node.actor, node.street, start);
         if (const auto* lock = root_lock(id, hand))
-            return train(child(id, choose(node, *lock, random.next())), seat, deal, random, weight);
-        auto& info = infos[info_key(id, hand)];
-        if (infos.size() * max_actions > options.budget.max_policy_cells.value_or(8'000'000))
-            fail(ErrorCode::budget_exceeded, "sampled Study exceeds the policy memory budget");
+            return train(child(id, choose(node, *lock, random.next())), seat, deal, random);
         const auto current = policy(id, hand, false);
         const auto count = node.children.size();
-        if (seat != node.actor || id == 0)
-            for (unsigned a = 0; a < count; ++a) info.average[a] += float(weight * current[a]);
-        if (seat != node.actor) return train(child(id, choose(node, current, random.next())), seat, deal, random, weight);
+        if (seat != node.actor) return train(child(id, choose(node, current, random.next())), seat, deal, random);
 
+        auto& info = information(id, hand);
         Policy values{};
         double expected = 0;
         for (unsigned a = 0; a < count; ++a) {
-            values[a] = train(child(id, a), seat, deal, random, weight);
+            values[a] = train(child(id, a), seat, deal, random);
             expected += current[a] * values[a];
         }
         const auto visits = ++info.updates;
-        const double positive = visits / (visits + 1.);
-        for (unsigned a = 0; a < count; ++a) {
-            auto& regret = info.regret[a];
-            if (options.algorithm == Algorithm::dcfr) regret *= float(regret >= 0 ? positive : .5);
-            regret += float(values[a] - expected);
-            if (options.algorithm == Algorithm::cfr_plus) regret = std::max(0.f, regret);
-        }
+        for (unsigned a = 0; a < count; ++a)
+            info.regret[a] = updated_sampled_regret(options.algorithm, info.regret[a], values[a] - expected, visits);
         return expected;
     }
 };
@@ -509,9 +530,10 @@ SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& op
     static constexpr std::array<unsigned, 2> seeds{{41, 97}};
     for (unsigned run = 0; run < runs.size(); ++run) {
         game.reset_policy();
-        Random train(seeds[run]), holdout(seeds[run] + 1000);
+        Random train(seeds[run]), holdout(seeds[run] + 1000), averaging(seeds[run] + 2000);
         for (std::uint64_t i = 0; i < training; ++i) {
-            game.sample_train(players[i % players.size()], train, double(i + 1) / double(training));
+            const auto weight = sampled_average_weight(options.algorithm, double(i + 1) / double(training));
+            game.sample_train(players[i % players.size()], train, averaging, weight);
             if (progress && i % batch == 0) progress(unsigned(5 + run * 47 + 37 * i / training));
         }
         for (std::uint64_t i = 0; i < evaluation; ++i) {

@@ -22,7 +22,10 @@ function solverOptionCards(name: string, legend: string, options: Record<string,
   )
 }
 
-const POSTFLOP_OPTION_LABELS = { ...POSTFLOP_ALGORITHM_LABELS, auto: '自动', fast: '快速近似' }
+const POSTFLOP_OPTION_LABELS = {
+  ...POSTFLOP_ALGORITHM_LABELS,
+  auto: '自动', fast: '快速近似（双人）', cfr_plus: 'Compact CFR+（双人）', dcfr: 'Compact DCFR（双人）',
+}
 
 function setNashConvInputDisabled(checkbox: HTMLInputElement, disabled: boolean) {
   const target = checkbox.form?.elements.namedItem(checkbox.name.replace(/-off$/, '-target'))

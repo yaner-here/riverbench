@@ -1,4 +1,5 @@
 #include "sampled_preflop.hpp"
+#include "sampled_strategy.hpp"
 #include "internal.hpp"
 
 #include <random>
@@ -70,7 +71,8 @@ private:
 
 class OpeningTree {
 public:
-    OpeningTree(const Problem& problem, const Budget& budget) : problem(problem), budget(budget) {
+    OpeningTree(const Problem& problem, const SolveOptions& options)
+        : problem(problem), budget(options.budget), algorithm(options.algorithm) {
         History history;
         build(table(problem), history);
     }
@@ -79,14 +81,33 @@ public:
 
     void clear_policy() {
         std::fill(regret.begin(), regret.end(), 0.f);
-        std::fill(average.begin(), average.end(), 0.f);
+        std::fill(average.begin(), average.end(), 0.);
+        std::fill(updates.begin(), updates.end(), 0u);
     }
 
-    void train(unsigned seat, const Deal& deal, Draws& draws, float weight) {
-        traverse(0, seat, deal, draws, weight);
+    void train(unsigned seat, const Deal& deal, Draws& draws, Draws& averaging, double weight) {
+        AverageStrategyPath<seats> path(weight);
+        for (std::size_t id = 0; nodes[id].seat < seats;) {
+            auto& node = nodes[id];
+            const auto count = node.actions.size();
+            tick();
+            if (count == 1) {
+                id = node.children[0];
+                continue;
+            }
+            const auto hand = deal.hands[node.seat];
+            const auto current = policy(node, hand, false);
+            const double contribution = path.weight(node.seat);
+            if (contribution > 0) {
+                const auto offset = information(node, hand);
+                for (std::size_t a = 0; a < count; ++a) average[offset + a] += contribution * current[a];
+            }
+            id = node.children[path.step(node.seat, current, count, averaging.unit())];
+        }
+        traverse(0, seat, deal, draws);
     }
 
-    ActionValues root_policy(unsigned hand) const { return policy(nodes.front(), hand, average); }
+    ActionValues root_policy(unsigned hand) const { return policy(nodes.front(), hand, true); }
 
     ActionValues evaluate_root(const Deal& deal, Draws& draws) {
         ActionValues values{};
@@ -95,7 +116,7 @@ public:
             auto index = root.children[i];
             while (nodes[index].seat < seats) {
                 const auto& node = nodes[index];
-                index = sample(node, policy(node, deal.hands[node.seat], average), draws.unit());
+                index = sample(node, policy(node, deal.hands[node.seat], true), draws.unit());
                 tick();
             }
             values[i] = payoff(nodes[index], deal, root.seat);
@@ -106,9 +127,12 @@ public:
 private:
     const Problem& problem;
     const Budget& budget;
+    const Algorithm algorithm;
     std::uint64_t work = 0;
     std::vector<std::array<std::uint32_t, classes>> policy_indices;
-    std::vector<float> regret, average;
+    std::vector<float> regret;
+    std::vector<double> average;
+    std::vector<unsigned> updates;
     std::vector<Payoffs> payoffs;
 
     void tick() {
@@ -169,7 +193,7 @@ private:
         return payoffs[node.offset + winners - 1][seat];
     }
 
-    ActionValues policy(const Node& node, unsigned hand, const std::vector<float>& weights) const {
+    ActionValues policy(const Node& node, unsigned hand, bool averaged) const {
         ActionValues result{};
         const auto count = node.actions.size();
         const auto entry = node.offset == untrained ? 0 : policy_indices[node.offset][hand];
@@ -179,9 +203,10 @@ private:
         }
         const auto offset = entry - 1;
         double total = 0;
-        for (std::size_t i = 0; i < count; ++i) total += std::max(0.f, weights[offset + i]);
         for (std::size_t i = 0; i < count; ++i)
-            result[i] = total > 0 ? std::max(0.f, weights[offset + i]) / total : 1. / count;
+            total += result[i] = std::max(0., averaged ? average[offset + i] : regret[offset + i]);
+        for (std::size_t i = 0; i < count; ++i)
+            result[i] = total > 0 ? result[i] / total : 1. / count;
         return result;
     }
 
@@ -191,16 +216,11 @@ private:
         return node.children[node.actions.size() - 1];
     }
 
-    double traverse(std::size_t index, unsigned seat, const Deal& deal, Draws& draws, float weight) {
-        tick();
-        auto& node = nodes[index];
-        if (node.seat == seats) return payoff(node, deal, seat);
-        if (node.actions.size() == 1) return traverse(node.children[0], seat, deal, draws, weight);
+    std::size_t information(Node& node, unsigned hand) {
         if (node.offset == untrained) {
             node.offset = policy_indices.size();
             policy_indices.emplace_back();
         }
-        const auto hand = deal.hands[node.seat];
         const auto count = node.actions.size();
         auto& entry = policy_indices[node.offset][hand];
         if (!entry) {
@@ -210,23 +230,31 @@ private:
             entry = std::uint32_t(regret.size() + 1);
             regret.resize(required);
             average.resize(required);
+            if (algorithm == Algorithm::dcfr) updates.resize(required);
         }
-        const auto offset = entry - 1;
-        const auto current = policy(node, hand, regret);
-        // External sampling accumulates the policies encountered in training.
-        // Deep-node visits depend on the sampled opponent paths.
-        if (node.seat != seat || index == 0)
-            for (std::size_t i = 0; i < count; ++i) average[offset + i] += weight * float(current[i]);
+        return entry - 1;
+    }
+
+    double traverse(std::size_t index, unsigned seat, const Deal& deal, Draws& draws) {
+        tick();
+        auto& node = nodes[index];
+        if (node.seat == seats) return payoff(node, deal, seat);
+        const auto count = node.actions.size();
+        if (count == 1) return traverse(node.children[0], seat, deal, draws);
+        const auto hand = deal.hands[node.seat];
+        const auto current = policy(node, hand, false);
         if (node.seat != seat)
-            return traverse(sample(node, current, draws.unit()), seat, deal, draws, weight);
+            return traverse(sample(node, current, draws.unit()), seat, deal, draws);
+        const auto offset = information(node, hand);
         ActionValues values{};
         double value = 0;
         for (std::size_t i = 0; i < count; ++i) {
-            values[i] = traverse(node.children[i], seat, deal, draws, weight);
+            values[i] = traverse(node.children[i], seat, deal, draws);
             value += current[i] * values[i];
         }
+        const auto visits = algorithm == Algorithm::dcfr ? ++updates[offset] : 0;
         for (std::size_t i = 0; i < count; ++i)
-            regret[offset + i] += float(values[i] - value);
+            regret[offset + i] = updated_sampled_regret(algorithm, regret[offset + i], values[i] - value, visits);
         return value;
     }
 };
@@ -237,7 +265,7 @@ struct EvaluationRow {
 };
 }
 
-SampledPreflopResult sample_opening_preflop(const Problem& problem, const Budget& budget, FullTreeProgress progress) {
+SampledPreflopResult sample_opening_preflop(const Problem& problem, const SolveOptions& options, FullTreeProgress progress) {
     validate(problem);
     require(problem.variant == Variant::nlhe && problem.state.board.empty() && problem.state.actor &&
         problem.state.raises_this_street == 0 && problem.runout_deck.empty() && problem.seats.size() == seats &&
@@ -252,8 +280,9 @@ SampledPreflopResult sample_opening_preflop(const Problem& problem, const Budget
         require(sizing.bets.empty() && sizing.raises.empty() && !sizing.oop_bets && !sizing.ip_bets &&
             !sizing.oop_raises && !sizing.ip_raises, "sampled opening requires checkdown after preflop");
     }
+    const auto& budget = options.budget;
     require(budget.iterations > 0 && budget.iterations <= 1200, "invalid sampled preflop round budget");
-    OpeningTree tree(problem, budget);
+    OpeningTree tree(problem, options);
     const auto& root = tree.nodes.front();
     const auto training = budget.iterations * deals_per_round;
     const auto evaluations = training / 4;
@@ -264,9 +293,11 @@ SampledPreflopResult sample_opening_preflop(const Problem& problem, const Budget
         tree.clear_policy();
         Draws train(seeds[run]);
         Draws holdout(seeds[run] + 1000);
+        Draws averaging(seeds[run] + 2000);
         for (std::uint64_t i = 0; i < training; ++i) {
             const auto deal = train.next();
-            tree.train(unsigned(i % seats), deal, train, float(i + 1) / float(training));
+            const auto weight = sampled_average_weight(options.algorithm, double(i + 1) / double(training));
+            tree.train(unsigned(i % seats), deal, train, averaging, weight);
             if (progress && i % deals_per_round == 0)
                 progress(unsigned(5 + run * 47 + 38 * i / training));
         }

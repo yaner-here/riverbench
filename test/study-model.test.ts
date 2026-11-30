@@ -1,14 +1,45 @@
 import { expect, test } from 'bun:test'
 import { getProfileSpec, PROFILE_SPECS_LIST } from '../app/data/gto/profile-specs.ts'
-import { analyzePreflopActions, simulatePostflopStreet } from '../app/data/public/hand-progression.ts'
+import { analyzePreflopActions, simulateHandProgression, simulatePostflopStreet } from '../app/data/public/hand-progression.ts'
 import { solveFullTree } from '../app/data/public/full-tree.ts'
 import { getGtoWasmSync, jsCardToNative } from '../app/data/public/wasm-solver.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
 import { deck } from '../app/data/public/poker.js'
 import { cashStudyRake } from '../app/data/public/cash-study-rake.ts'
 import { prepareFullTreePlan } from '../app/services/implementations/full-tree-plan.ts'
+import { studyRanges } from '../app/services/implementations/study-ranges.ts'
+import { trackedStudyFullTree } from '../app/actions/study/public/study-solver-settings.ts'
 
 const nl25 = 'Cash6mGeneral_6mNL25R25'
+
+test('a later board card removes blocked Hold’em hands without changing earlier action likelihoods', () => {
+  const profile = getProfileSpec(nl25)
+  const spot = { gametype: nl25, depth: '30', preflopActions: 'F-C-C-R2.5-C-F-C-C', flopActions: 'B33-C-C-C' }
+  const ranges = (board: string[]) => {
+    const state = simulateHandProgression({ ...spot, board: board.join('') })
+    return studyRanges(profile, state, board).hands[profile.smallBlindIndex]!
+  }
+  const flop = ranges(['5s', 'Ks', '6c'])
+  const turn = ranges(['5s', 'Ks', '6c', 'Ad'])
+  expect(turn.length).toBeLessThan(flop.length)
+  expect(JSON.stringify(turn) === JSON.stringify(flop.filter(({ cards }) => !cards.includes('Ad')))).toBe(true)
+})
+
+test('the Omaha sample retains exactly the unblocked holdings when the next card is dealt', () => {
+  for (const variant of ['PLO4', 'PLO5']) {
+    const gametype = `${variant}Cash6m500zSimpleAI`
+    const profile = getProfileSpec(gametype)
+    const spot = { gametype, depth: '100', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-X' }
+    const ranges = (board: string[]) => {
+      const state = simulateHandProgression({ ...spot, board: board.join('') })
+      return studyRanges(profile, state, board).hands[profile.buttonIndex]!
+    }
+    const flop = ranges(['As', 'Kd', '7c'])
+    const turn = ranges(['As', 'Kd', '7c', '4h'])
+    expect(turn.length).toBeGreaterThan(500)
+    expect(JSON.stringify(turn) === JSON.stringify(flop.filter(({ cards }) => !cards.includes('4h')))).toBe(true)
+  }
+})
 
 test('every Study ante profile counts dead and live blinds in the seat total', () => {
   for (const profile of PROFILE_SPECS_LIST.filter((item) => item.ante.totalBb > 0)) {
@@ -39,6 +70,8 @@ test('one short all-in does not reopen raising for players who already acted', (
   const replay = simulatePostflopStreet('B100-C-RAI', ['SB', 'BB', 'BTN'], 10, stacks)
   expect(replay).toMatchObject({ actorPos: 'SB', facingBetBb: 5, canRaise: false })
   expect(simulatePostflopStreet('B100-C-RAI-R35', ['SB', 'BB', 'BTN'], 10, stacks).steps).toHaveLength(3)
+  const small = simulatePostflopStreet('B100-C-RAI', ['SB', 'BB', 'BTN'], 10, { ...stacks, BTN: 10.04 })
+  expect(small).toMatchObject({ actorPos: 'SB', facingBetBb: 0.04, canRaise: false })
 })
 
 test('switching the solver keeps the NL25 opening rules and draw distribution', () => {
@@ -47,6 +80,39 @@ test('switching the solver keeps the NL25 opening rules and draw distribution', 
   const b = prepareFullTreePlan(input, 'dcfr', 1, null)
   expect(a.trace).toBe(b.trace)
   expect(a.model.replace('algorithm cfr_plus', 'algorithm dcfr')).toBe(b.model)
+})
+
+test('all three NL25 30 BB UTG update rules affect the real WASM policy', () => {
+  const input = { gametype: nl25, depth: '30', preflopActions: '' }
+  const wasm = getGtoWasmSync()
+  const policies = (['vanilla', 'cfr_plus', 'dcfr'] as const).map((algorithm) => {
+    const output = solveFullTree(prepareFullTreePlan(input, algorithm, 1), wasm)
+    expect(output.rows).toHaveLength(169)
+    expect(output.sampledPreflop?.evaluationDealsPerSeed).toBe(24_576)
+    expect(output.sampledPreflop?.updateRule).toBe(algorithm)
+    expect(output.rows[0]?.actions).toEqual(['fold', 'call', 'raise:250'])
+    return JSON.stringify(output.rows.map((row) => row.probabilities))
+  })
+  expect(new Set(policies).size).toBe(3)
+}, 45_000)
+
+test('tracked heads-up respects explicit single-street and Compact settings', () => {
+  expect(trackedStudyFullTree('fast', true, false)).toBeUndefined()
+  expect(trackedStudyFullTree('cfr_plus', true, false)).toBeUndefined()
+  expect(trackedStudyFullTree('dcfr', true, false)).toBeUndefined()
+  expect(trackedStudyFullTree('auto', true, false)).toBe('vanilla')
+  expect(trackedStudyFullTree('full-dcfr', true, false)).toBe('dcfr')
+  expect(trackedStudyFullTree('dcfr', true, true)).toBe('dcfr')
+})
+
+test('the tracked river rejects an oversized explicit raise and accepts an explicit shove', () => {
+  const spot = { gametype: nl25, depth: '30', preflopActions: 'F-F-F-R2.5-F-C', board: '5sKs6c7d2h',
+    flopActions: 'X-X', turnActions: 'X-X' }
+  expect(() => prepareFullTreePlan({ ...spot, riverActions: 'B33-R100' }, 'vanilla', 1)).toThrow('R100')
+  const plan = prepareFullTreePlan({ ...spot, riverActions: 'B33-RAI' }, 'vanilla', 1)
+  const output = solveFullTree(plan, getGtoWasmSync())
+  expect(output.call).toBe(2570)
+  expect(output.rows[0]?.actions).toEqual(['fold', 'call'])
 })
 
 test('entering a river bet preserves the rules used to compute that bet EV', () => {

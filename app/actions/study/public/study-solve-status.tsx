@@ -106,6 +106,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
               <dt>模型节点</dt><dd>{evidence.nodes.toLocaleString('zh-CN')}</dd>
               {evidence.nashConv !== null ? <><dt>模型 NashConv</dt><dd>{evidence.nashConv.toPrecision(3)} {evidence.evUnit}</dd></> : null}
               {sampled ? <>
+                <dt>遗憾更新</dt><dd>{FULL_TREE_LABELS[sampled.updateRule].replace('全树 ', '')}</dd>
                 {evidence.sampledPreflop
                   ? <><dt>各座起手范围</dt><dd>全部 1,326 种组合等权发牌 · 策略按 169 类训练</dd></>
                   : <><dt>各座输入底牌</dt><dd>{Object.entries(evidence.combinationsBySeat).map(([pos, count]) =>

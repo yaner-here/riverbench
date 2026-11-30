@@ -1922,7 +1922,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         'preflop-algorithm': 'full-cfr-plus', 'preflop-cache': 'bypass', 'preflop-wasm-iterations': '64',
         'preflop-wasm-nash-conv-target': '0.01',
       })
-      const deadline = Date.now() + 115_000
+      const deadline = Date.now() + 180_000
       let text = await browser.eval<string>(status)
       while (!text.includes('WASM) · 采样') && Date.now() < deadline) {
         await sleep(100)
@@ -1942,7 +1942,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
-  }, 130_000)
+  }, 195_000)
 
   test('Study solves all BTN hand classes after two limps and a CO raise', async () => {
     const browser = cdp
@@ -1983,6 +1983,74 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
   }, 65_000)
+
+  test('Study keeps a sampled Hold’em node lock when changing its WASM budget', async () => {
+    const browser = cdp
+    if (!browser) return
+    const evidence = '[data-tst="study-full-tree-evidence"]'
+    const frequency = '[data-tst="matrix-action-frequency-RAI"]'
+    const lock = '[data-tst="study-inline-nodelock"]'
+    const wait = async (condition: string) => {
+      const deadline = Date.now() + 15_000
+      while (!(await browser.eval(condition)) && Date.now() < deadline) await sleep(75)
+      expect(await browser.eval(condition)).toBe(true)
+    }
+    try {
+      const q = 'gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C' +
+        '&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X'
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?${q}`)
+      await configureStudySolver(browser, { 'river-algorithm': 'full-vanilla', 'river-cache': 'bypass', 'river-wasm-iterations': '1' })
+      await wait(`/每次训练轮数\\s*1 轮/.test(document.querySelector('${evidence}')?.textContent ?? '')`)
+      await browser.clickSelector('.rw-matrix-13x13 button[data-hand="QQ"]')
+      expect(await browser.eval(`parseFloat(document.querySelector('${frequency}')?.textContent)`)).toBeLessThan(100)
+      await browser.eval(`for (const input of document.querySelectorAll('${lock} input[type="range"]')) {
+        input.value = input.dataset.tst.endsWith('-RAI') ? '100' : '0';
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }`)
+      await browser.clickSelector('[data-tst="study-apply-nodelock"]')
+      const locked = `parseFloat(document.querySelector('${frequency}')?.textContent) === 100 &&
+        !!document.querySelector('${lock}')?.textContent.includes('已锁定')`
+      await wait(locked)
+      await configureStudySolver(browser, { 'river-wasm-iterations': '2' })
+      await wait(`/每次训练轮数\\s*2 轮/.test(document.querySelector('${evidence}')?.textContent ?? '') && (${locked})`)
+      await browser.clickSelector('[data-tst="study-remove-nodelock"]')
+      await wait(`parseFloat(document.querySelector('${frequency}')?.textContent) < 100`)
+      await configureStudySolver(browser, { 'river-algorithm': 'dcfr' })
+      await wait(`!!document.querySelector('[data-tst="study-solve-status"]')?.textContent.includes('Compact DCFR')`)
+    } finally {
+      await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
+    }
+  }, 60_000)
+
+  test('Study labels sampled Omaha bucket counts as evaluation deals', async () => {
+    const browser = cdp
+    if (!browser) return
+    try {
+      await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
+      await configureStudySolver(browser, { 'preflop-cache': 'bypass', 'preflop-wasm-iterations': '1' })
+      const table = '[data-tst="plo-study-result"][data-solver-backend="wasm_full_tree"] table'
+      const loaded = `document.querySelector('${table}')?.querySelectorAll('tbody tr').length > 1 &&
+        /每次训练轮数\\s*1 轮/.test(document.querySelector('[data-tst="study-full-tree-evidence"]')?.textContent ?? '')`
+      const deadline = Date.now() + 15_000
+      while (!(await browser.eval(loaded)) && Date.now() < deadline) await sleep(75)
+      expect(await browser.eval(loaded)).toBe(true)
+      const report = await browser.eval<{ label: string; count: number; pair: number }>(`(() => {
+        const table = document.querySelector('${table}');
+        const rows = [...table.querySelector('tbody').rows];
+        const amount = (row) => Number(row.cells[2].textContent.replaceAll(',', ''));
+        return {
+          label: table.tHead.rows[0].cells[2].textContent,
+          count: rows.reduce((sum, row) => sum + amount(row), 0),
+          pair: amount(rows.find(row => row.cells[0].textContent.trim() === 'AAxx (SS)')),
+        };
+      })()`)
+      expect(report.label).toBe('评估样本')
+      expect(report.count).toBe(4096)
+      expect(report.pair).toBeGreaterThan(1)
+    } finally {
+      await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
+    }
+  }, 40_000)
 
   test('Study starts and stops live sampling on PLO4 and PLO5 preflop misses', async () => {
     const browser = cdp

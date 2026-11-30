@@ -11,5 +11,5 @@ struct SampledPreflopResult {
     unsigned last_strategy_street = 0;
 };
 
-SampledPreflopResult sample_opening_preflop(const Problem&, const Budget&, FullTreeProgress);
+SampledPreflopResult sample_opening_preflop(const Problem&, const SolveOptions&, FullTreeProgress);
 }

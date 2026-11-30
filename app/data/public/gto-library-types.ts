@@ -70,6 +70,7 @@ export interface GtoHandClassCell {
 
 export interface MatrixCell extends GtoHandClassCell {
   locked?: boolean
+  evaluationSamples?: number
 }
 
 interface ComboStats {

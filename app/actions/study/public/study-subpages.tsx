@@ -34,6 +34,7 @@ export function PloStudyView(
     const activeSpot = spot?.gametype === activePloModeId ? spot : undefined
     const liveEvidence = activeSpot?.livePreflopEvidence
     const fullTree = activeSpot?.fullTreeEvidence
+    const sampledBuckets = Boolean(fullTree?.sampledStudy)
     const canLock = activeSpot?.solvedInBrowser && activeSpot.street === 'river' && !fullTree
     const showStats = activeSpot?.sampleEvidence?.conditionalStatsAvailable !== false
     const showEquity = showStats && !fullTree
@@ -42,7 +43,8 @@ export function PloStudyView(
     const boardCards = parseBoardCards(activeSpot?.board ?? '')
     const bucketEntries = Object.entries(activeSpot?.ploBuckets ?? {})
       .filter(([, cell]) => cell.combos > 0)
-      .sort((a, b) => (showStats ? b[1].ev - a[1].ev : 0) || b[1].combos - a[1].combos)
+      .sort((a, b) => (showStats ? b[1].ev - a[1].ev : 0) ||
+        (b[1].evaluationSamples ?? b[1].combos) - (a[1].evaluationSamples ?? a[1].combos))
 
     return (
       <section id="study" data-view="study" class="rw-study-shell" aria-label="PLO 解算浏览器">
@@ -139,7 +141,7 @@ export function PloStudyView(
                   <tr>
                     <th>{liveEvidence ? '强度桶' : '手牌结构桶 (Bucket)'}</th>
                     <th>分类</th>
-                    <th>{liveEvidence ? '评估样本' : '组合数'}</th>
+                    <th>{liveEvidence || sampledBuckets ? '评估样本' : '组合数'}</th>
                     <th>频率分布</th>
                     {actions.map((a) => (
                       <th key={a.code}>{a.label}</th>
@@ -161,7 +163,7 @@ export function PloStudyView(
                       <tr key={bucket} data-locked={cell.locked ? 'true' : undefined}>
                         <td class="font-semibold text-text-primary">{liveEvidence ? Number(bucket.slice(2)) + 1 : bucket}</td>
                         <td class="text-text-secondary">{liveEvidence ? '翻前强度桶' : describeOmahaBucketCategory(bucket)}</td>
-                        <td class="tabular-nums">{cell.combos}</td>
+                        <td class="tabular-nums">{(cell.evaluationSamples ?? cell.combos).toLocaleString('zh-CN')}</td>
                         <td class="min-w-[140px]">
                           <div
                             class="h-2.5 w-full overflow-hidden rounded-sm"

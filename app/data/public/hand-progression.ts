@@ -293,11 +293,12 @@ export function simulatePostflopStreet(
     const aggressive = kind === 'bet' || kind === 'raise' || kind === 'allin'
     const minimum = Math.max(1, lastFullRaise)
     const maxTarget = potLimit ? Math.min(seatCap, highestBet + potBb + toCallBeforeBb) : seatCap
-    const target = aggressive ? postflopCommitmentTarget(tok, seatCap, highestBet, potBb) : 0
+    const target = kind === 'raise' ? Number(tok.slice(1)) :
+      aggressive ? postflopCommitmentTarget(tok, seatCap, highestBet, potBb) : 0
     const opponentCanAct = seats.some((other) => other !== pos && !folded.has(other) &&
       startStack(other) > (committed[other] ?? 0) + CHIP_EPSILON_BB)
     const valid = aggressive
-      ? /^(?:B|R)\d+(?:\.\d+)?$|^(?:RAI|AI)$/i.test(tok) && opponentCanAct &&
+      ? /^(?:B\d+(?:\.\d+)?|R\d+(?:\.\d{1,2})?|RAI|AI)$/i.test(tok) && opponentCanAct &&
         canIncreasePrice(lastActed[pos], highestBet, minimum) &&
         canRaiseTo(target, seatCap, highestBet, minimum, maxTarget)
       : upper === 'X' ? toCallBeforeBb <= CHIP_EPSILON_BB : toCallBeforeBb > CHIP_EPSILON_BB
@@ -381,7 +382,7 @@ export function simulatePostflopStreet(
   const actorCommitted = actorPos ? (committed[actorPos] ?? 0) : 0
   const actorCap = actorPos ? startStack(actorPos) : 0
   const facingBetBb =
-    actorPos && !closed ? Math.max(0, Number((Math.min(actorCap, highestBet) - actorCommitted).toFixed(1))) : 0
+    actorPos && !closed ? Math.max(0, Number((Math.min(actorCap, highestBet) - actorCommitted).toFixed(2))) : 0
   const canRaise = actorPos !== null && facingBetBb > 0 && actorCap > highestBet + CHIP_EPSILON_BB &&
     canIncreasePrice(lastActed[actorPos], highestBet, lastFullRaise) &&
     activePositions.some((pos) => pos !== actorPos && startStack(pos) > (committed[pos] ?? 0) + CHIP_EPSILON_BB)

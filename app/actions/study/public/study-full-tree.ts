@@ -104,6 +104,11 @@ export async function solveStudyFullTree(
     const { cell } = group
     group.mass += combo.weight
     cell.combos++
+    if (plo && result.sampledStudy) {
+      // Sampled Study reach is the bucket's observed deal mass over both seeds.
+      const samples = Math.round(row.reach * 2 * result.sampledStudy.evaluationDealsPerSeed)
+      cell.evaluationSamples = (cell.evaluationSamples ?? 0) + samples
+    }
     for (const [i, action] of actions.entries()) {
       const p = row.probabilities[i]!
       const ev = row.action_evs[i]

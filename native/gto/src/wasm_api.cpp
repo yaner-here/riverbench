@@ -610,13 +610,14 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         if (sampling != StudySampling::none) {
             o.budget.max_policy_cells = 12'000'000;
             auto sampled = sampling == StudySampling::opening
-                ? sample_opening_preflop(p, o.budget, gto_full_tree_progress)
+                ? sample_opening_preflop(p, o, gto_full_tree_progress)
                 : sample_study(p, o, gto_full_tree_progress);
             rows = std::move(sampled.rows);
             out << ",\"iterations\":" << o.budget.iterations << ",\"stopReason\":\"iteration_limit\""
                 << ",\"nodes\":" << sampled.nodes << ",\"jointHands\":0,\"checkdownSamples\":0,\"nashConv\":null"
                 << (sampling == StudySampling::opening ? ",\"sampledPreflop\":" : ",\"sampledStudy\":")
-                << "{\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
+                 << "{\"updateRule\":" << std::quoted(algorithm_name(o.algorithm))
+                 << ",\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
                 << ",\"evaluationDealsPerSeed\":" << sampled.evaluation_deals_per_seed
                 << ",\"maxFrequencyDrift\":" << sampled.max_frequency_drift
                 << ",\"unstableClasses\":" << sampled.unstable_classes

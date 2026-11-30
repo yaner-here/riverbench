@@ -95,6 +95,11 @@ export function studyReplayAlgorithm(algorithm: string): FullTreeAlgorithm {
   return fullTreeAlgorithm(algorithm) ?? (algorithm === 'dcfr' ? 'dcfr' : algorithm === 'fast' || algorithm === 'cfr_plus' ? 'cfr_plus' : 'vanilla')
 }
 
+export function trackedStudyFullTree(algorithm: string, trackedPostflop: boolean, multiway: boolean): FullTreeAlgorithm | undefined {
+  return fullTreeAlgorithm(algorithm) ??
+    (trackedPostflop && (algorithm === 'auto' || multiway) ? studyReplayAlgorithm(algorithm) : undefined)
+}
+
 export function compactStudyLabel(backend: BrowserSolveResult['solverBackend'] | 'wasm_sampled_mccfr' | 'wasm_full_tree'): string | undefined {
   const names: Partial<Record<NonNullable<BrowserSolveResult['solverBackend']>, CompactBrowserAlgorithm>> = {
     wasm_compact_cfr_plus: 'cfr_plus', wasm_compact_dcfr: 'dcfr',
