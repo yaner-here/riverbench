@@ -1,4 +1,5 @@
 import { maxPreflopSizeChips, maxPreflopSizeOverrides, maxPreflopSizes, validatePreflopSizeHistory, type PreflopSizeOverride } from './preflop-sizes.ts'
+import { NL25_LIMP_PROFILE, NL25_RAKE, NL25_SB_COMPLETE_PROFILE } from '../public/nl25-game-modes.ts'
 
 export type VariantKind = 'nlhe' | 'plo4' | 'plo5'
 export type FormatKind = 'cash' | 'tournament' | 'spin' | 'heads_up_sng'
@@ -73,6 +74,7 @@ export interface ProfileSpec {
   ante: AnteSpec
   straddle: StraddleSpec | null
   allowLimp: boolean
+  allowSmallBlindComplete: boolean
   allowColdCall: boolean
   openSizeBb: number
   defaultDepthBb: number
@@ -86,6 +88,17 @@ export interface ProfileSpec {
 const pot = (fraction: number): SizeSpec => ({ kind: 'pot', fraction })
 const toBb = (bb: number): SizeSpec => ({ kind: 'bb', bb })
 const allin: SizeSpec = { kind: 'allin' }
+
+export function nl25OpeningSizeOverrides(spec: ProfileSpec, actor = spec.firstPreflopIndex): PreflopSizeOverride<SizeSpec>[] {
+  if (spec.id !== NL25_SB_COMPLETE_PROFILE || actor > spec.smallBlindIndex) return []
+  let publicHistory = ''
+  return spec.seats.slice(actor, spec.smallBlindIndex + 1).map((_, offset) => {
+    const seat = actor + offset
+    const rule = { publicHistory, sizes: [toBb(seat === spec.smallBlindIndex ? 3 : spec.openSizeBb), allin] }
+    publicHistory += `/${seat}=fold`
+    return rule
+  })
+}
 
 const PREFLOP_GENERAL_NLHE: StreetTreeSpec = {
   maxRaises: 4,
@@ -274,7 +287,7 @@ const SEATS_8M = ['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
 const SEATS_9M = ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
 
 const RAKE_SCHEDULES: Record<string, RakeScheduleSpec> = {
-  NL25: { fraction: 0.05, capBb: 3.0, noFlopNoDrop: true },
+  NL25: NL25_RAKE,
   NL50: { fraction: 0.05, capBb: 2.5, noFlopNoDrop: true },
   NL100: { fraction: 0.05, capBb: 2.0, noFlopNoDrop: true },
   HU_NL100: { fraction: 0.05, capBb: 1.0, noFlopNoDrop: true },
@@ -315,6 +328,7 @@ function makeSpec(params: {
   stakesLabel: string
   seats: readonly string[]
   allowLimp?: boolean
+  allowSmallBlindComplete?: boolean
   allowColdCall?: boolean
   openSizeBb: number
   defaultDepthBb: number
@@ -360,6 +374,7 @@ function makeSpec(params: {
     ante,
     straddle,
     allowLimp: params.allowLimp ?? true,
+    allowSmallBlindComplete: params.allowSmallBlindComplete ?? false,
     allowColdCall: params.allowColdCall ?? true,
     openSizeBb: params.openSizeBb,
     defaultDepthBb: params.defaultDepthBb,
@@ -373,7 +388,7 @@ function makeSpec(params: {
 
 export const PROFILE_SPECS_LIST: readonly ProfileSpec[] = [
   makeSpec({
-    id: 'Cash6mGeneral_6mNL25R25',
+    id: NL25_LIMP_PROFILE,
     variant: 'nlhe',
     format: 'cash',
     tableRule: 'regular',
@@ -661,8 +676,26 @@ export const PROFILE_SPECS_LIST: readonly ProfileSpec[] = [
   }),
 ]
 
+const nl25SbCompleteSpec = makeSpec({
+  id: NL25_SB_COMPLETE_PROFILE,
+  variant: 'nlhe',
+  format: 'cash',
+  tableRule: 'regular',
+  treeStyle: 'General',
+  stakesLabel: 'NL25',
+  seats: SEATS_6M,
+  allowLimp: false,
+  allowSmallBlindComplete: true,
+  openSizeBb: 2.5,
+  defaultDepthBb: 30,
+  depthsBb: [30],
+  rake: NL25_RAKE,
+  defaultUtility: 'chip_ev',
+  tournament: null,
+})
+
 export const PROFILE_SPECS: ReadonlyMap<string, ProfileSpec> = new Map(
-  PROFILE_SPECS_LIST.map((s) => [s.id, s]),
+  [...PROFILE_SPECS_LIST, nl25SbCompleteSpec].map((spec) => [spec.id, spec]),
 )
 
 export function getProfileSpec(id: string): ProfileSpec {
@@ -901,13 +934,14 @@ export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[]
       street === 0 && spec.straddle ? Math.round(spec.straddle.amountBb * chipsPerBb) : minBet
     const openingPreflop = street === 0 && price <= forcedPreflopPrice
     const cold = street === 0 && !openingPreflop && seat.lastActedBet === null && seat.streetCommitted < minBet
+    const canLimp = spec.allowLimp || (spec.allowSmallBlindComplete && player === spec.smallBlindIndex)
 
     const rawMoves: Array<{ label: string; kind: 'fold' | 'check' | 'call' | 'bet' | 'raise'; targetChips: number }> = []
     if (owed > 0) rawMoves.push({ label: 'fold', kind: 'fold', targetChips: seat.streetCommitted })
     if (
       owed === 0 ||
       pos.solvent === 1 ||
-      ((!cold || spec.allowColdCall) && (!openingPreflop || spec.allowLimp))
+      ((!cold || spec.allowColdCall) && (!openingPreflop || canLimp))
     ) {
       rawMoves.push({
         label: owed === 0 ? 'check' : 'call',
@@ -917,7 +951,7 @@ export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[]
     }
 
     const stSpec = resolveStreetSpec(spec, opts, startStreet, street)
-    const capOk = price === 0 || stSpec.maxRaises === null || usedRaises < stSpec.maxRaises
+    const capOk = stSpec.maxRaises === null || usedRaises < stSpec.maxRaises
     const canReopen = seat.lastActedBet === null || price - seat.lastActedBet >= fullRaise
     if (pos.solvent >= 2 && call < seat.stack && canReopen && capOk) {
       const potAfterCall = potChips + call
@@ -925,7 +959,9 @@ export function buildPublicBettingTree(opts: BuildTreeOptions): PublicTreeNode[]
       const maximum = spec.potLimit ? Math.min(allIn, price + potAfterCall) : allIn
       const minimum = price + fullRaise
       const targets = new Set<number>()
-      for (const sz of selectSizes(street, inPos, price === 0)) {
+      const sizes = openingPreflop && usedRaises === 0 && spec.id === NL25_SB_COMPLETE_PROFILE && player !== spec.bigBlindIndex
+        ? [toBb(player === spec.smallBlindIndex ? 3 : spec.openSizeBb), allin] : selectSizes(street, inPos, price === 0)
+      for (const sz of sizes) {
         const resolved = resolveSizeChips(sz, chipsPerBb)
         let target = allIn
         if (resolved.kind === 'to') target = resolved.to
@@ -1079,7 +1115,8 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
   const board = opts.board ?? []
   const deck = opts.deck ?? []
   const version = opts.formatVersion ?? 2
-  const preflopSizes = opts.preflopSizes ?? []
+  const preflopSizes = opts.preflopSizes ?? (version === 2 && board.length === 0 && !opts.initialStreetRaises
+    ? nl25OpeningSizeOverrides(spec, opts.firstToAct) : [])
   if (preflopSizes.length > 0 && (version !== 2 || board.length !== 0)) {
     throw new Error('Preflop sizing overrides require a v2 preflop model')
   }
@@ -1119,8 +1156,9 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
     lines.push(`algorithm ${opts.algorithm ?? 'dcfr'}`)
   }
   const stateTail = version === 2 ? ` ${initRaises}` : ''
+  const openingLimp = spec.allowLimp ? 1 : spec.allowSmallBlindComplete ? 2 : 0
   lines.push(
-    `state ${firstToAct} ${spec.postflopFirstIndex} ${spec.postflopFirstIndex} ${minBet} ${currentBet} ${lastFullRaise} ${deadPot} ${spec.allowLimp ? 1 : 0} ${spec.allowColdCall ? 1 : 0}${stateTail}`,
+    `state ${firstToAct} ${spec.postflopFirstIndex} ${spec.postflopFirstIndex} ${minBet} ${currentBet} ${lastFullRaise} ${deadPot} ${openingLimp} ${spec.allowColdCall ? 1 : 0}${stateTail}`,
   )
   if (spec.straddle) {
     lines.push(`straddle ${spec.straddle.seatIndex} ${Math.round(spec.straddle.amountBb * chipsPerBb)}`)

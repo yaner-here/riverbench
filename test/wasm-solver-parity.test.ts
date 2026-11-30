@@ -3,8 +3,10 @@ import { readFileSync } from 'node:fs'
 
 import { scoreOmahaRiver } from './fixtures/score-omaha.js'
 import { solveCustomSpotAsync, solveCustomSpotInBrowser, type BrowserSolveRequest } from '../app/data/public/browser-cfr.ts'
+import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec, nl25OpeningSizeOverrides } from '../app/data/gto/profile-specs.ts'
 import { solveFullTree } from '../app/data/public/full-tree.ts'
-import { cards, handClass, parseRange, score } from '../app/data/public/poker.js'
+import { NL25_RAKE, NL25_SB_COMPLETE_PROFILE } from '../app/data/public/nl25-game-modes.ts'
+import { cards, cardText, handClass, parseRange, score } from '../app/data/public/poker.js'
 import {
   Arena,
   COMPACT_FLAG_COMPRESS_RUNOUTS,
@@ -53,6 +55,32 @@ function expectRootParity(
 }
 
 describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
+  test('four-seat Study strategy is invariant under a global suit swap and reports the requested suits', () => {
+    const query = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0,
+      preflopActions: 'F-C-C-R2.5-C-F-C-C' }
+    const wasm = getGtoWasmSync()
+    const originalBoard = '5sKs6c'
+    const swappedBoard = '5hKh6c'
+    const solve = (board: string) => solveFullTree(prepareFullTreePlan({ ...query, board }, 'cfr_plus', 8), wasm)
+    const original = solve(originalBoard)
+    const swapped = solve(swappedBoard)
+    const policy = (result: ReturnType<typeof solve>, board: string, swap = false) => {
+      const boardCards = (cards(board) as number[]).map(jsCardToNative)
+      return Object.fromEntries(result.rows.map(({ information_set, ...row }) => {
+        const [hole, history] = information_set.split('|')
+        expect(history).toBe(`/${boardCards.join('/')}`)
+        const holeCards = hole!.split(',').filter(Boolean).map(Number)
+        expect(holeCards.some((id) => boardCards.includes(id))).toBe(false)
+        const key = holeCards.map((id) => cardText(nativeCardToJs(id)))
+          .map((card) => swap ? card.replace(/[sh]/, (suit: string) => suit === 's' ? 'h' : 's') : card)
+          .sort().join('')
+        return [key, row]
+      }))
+    }
+    expect(swapped.nashConv).toBe(original.nashConv)
+    expect(policy(swapped, swappedBoard, true)).toEqual(policy(original, originalBoard))
+  }, 30_000)
+
   test('full-tree WASM reports real sampling progress before training can start', () => {
     const plan = prepareFullTreePlan({
       gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'R2.5-C-C', historySpot: 3,
@@ -66,6 +94,24 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(progress.at(-1)).toBeGreaterThan(10)
     expect(progress.at(-1)).toBeLessThan(25)
   })
+
+  test('Study increases representative range coverage in three- and four-way postflop pots', () => {
+    const query = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0, board: '5sKs6c' }
+    const wasm = getGtoWasmSync()
+    for (const [preflopActions, opponents, representatives] of [
+      ['F-F-F-R2.5-C-C', ['BB', 'BTN'], 4],
+      ['F-C-C-R2.5-C-F-C-C', ['HJ', 'CO', 'BTN'], 3],
+    ] as const) {
+      const plan = prepareFullTreePlan({ ...query, preflopActions }, 'cfr_plus', 5, null)
+      expect(plan.actorPos).toBe('SB')
+      for (const opponent of opponents) expect(plan.combinationsBySeat[opponent]).toBe(representatives)
+      const result = solveFullTree(plan, wasm)
+      expect(result.jointHands).toBeGreaterThan(169 * 2 ** opponents.length)
+      expect(result.rows).toHaveLength(169)
+      expect(result.iterations).toBe(5)
+      expect(result.stopReason).toBe('iteration_limit')
+    }
+  }, 30_000)
 
   test('full-tree WASM completes all 50 requested rounds in NL25 30bb after the first limp', () => {
     const plan = prepareFullTreePlan({
@@ -224,6 +270,53 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     } finally {
       session.destroy()
     }
+  })
+
+  test('Compact flop continuation can bet the river after a checked turn', () => {
+    const request: BrowserSolveRequest = {
+      board: '3s3h3d', pot: 10, stack: 15, actor: 'IP', betSizes: [50],
+      oopRange: 'KcKd', ipRange: 'AsAh', iterationBudget: 30,
+    }
+    const fast = solveCustomSpotInBrowser({ ...request, precisionMode: 'fast' })
+    const compact = solveCustomSpotInBrowser({ ...request, precisionMode: 'exact', compactAlgorithm: 'cfr_plus' })
+
+    expect(compact.matrix.AA!.actionEvs.X!).toBeGreaterThan(fast.matrix.AA!.actionEvs.X!)
+  })
+
+  test('Study NL25 rake reduces showdown EV in browser CFR', () => {
+    const request: BrowserSolveRequest = {
+      board: '3s3h3d2s2h', pot: 10, stack: 15, actor: 'IP', betSizes: [50],
+      oopRange: 'KcKd', ipRange: 'AsAh', iterationBudget: 10,
+    }
+    const rakeless = solveCustomSpotInBrowser(request)
+    const raked = solveCustomSpotInBrowser({ ...request, rake: NL25_RAKE })
+    expect(rakeless.matrix.AA!.actionEvs.X!).toBe(10)
+    expect(raked.matrix.AA!.actionEvs.X!).toBe(9.5)
+  })
+
+  test('WASM keeps the NL25 opening menus when replay moves the decision to another seat', () => {
+    const profile = getProfileSpec(NL25_SB_COMPLETE_PROFILE)
+    const forced = createInitialForcedSeats(profile, 30, 100)
+    const holeCards = [['As', 'Ah'], ['Kd', 'Kc'], ['Qs', 'Qh'], ['Jd', 'Jc'], ['Ts', 'Th'], ['9d', '9c']]
+    const seats = forced.seats.map((seat, index) => ({ ...seat, hands: [{ cards: holeCards[index]!, weight: 1 }] }))
+    const checkdown = { maxRaises: 0, bets: [], raises: [] }
+    const base = { gametype: profile.id, depth: '30', preflopActions: '' }
+    for (const [actor, expected] of [
+      [0, ['fold', 'raise:250', 'raise:3000']],
+      [1, ['fold', 'raise:250', 'raise:3000']],
+      [4, ['fold', 'call', 'raise:300', 'raise:3000']],
+    ] as const) {
+      const preflopActions = Array.from({ length: actor }, () => 'F').join('-')
+      const plan = prepareFullTreePlan({ ...base, preflopActions, historySpot: actor }, 'cfr_plus', 1)
+      const model = emitProfileGtoModel({
+        profileId: profile.id, seats, iterations: 1, maxWork: 0, algorithm: 'cfr_plus',
+        streetOverrides: { 0: { maxRaises: 1, raises: [] }, 1: checkdown, 2: checkdown, 3: checkdown },
+        preflopSizes: nl25OpeningSizeOverrides(profile, actor),
+      })
+      expect(solveFullTree({ ...plan, model }, getGtoWasmSync()).rows[0]!.actions).toEqual([...expected])
+    }
+    expect(() => prepareFullTreePlan({ ...base, preflopActions: 'F-C', historySpot: 2 }, 'cfr_plus'))
+      .toThrow('HJ 在此牌桌不能首入跟注')
   })
 
   test.each([

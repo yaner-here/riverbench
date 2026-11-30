@@ -1,6 +1,7 @@
 import type { GtoSpotPayload, GtoSpotQuery, SpotAction } from './gto-library-types.ts'
 import { solveCustomSpotInBrowser } from './browser-cfr.ts'
 import { normalizeSampleEvidence } from './gto-sample-evidence.ts'
+import { NL25_SB_COMPLETE_PROFILE } from './nl25-game-modes.ts'
 import {
   analyzePreflopActions,
   derivePostflopRangesFromPreflop,
@@ -92,7 +93,8 @@ export function computePreflopFallbackSpot(
       } else {
         rawActions.push({ code: 'F', label: 'Fold', sizeBb: null, kind: 'fold', totalFreq: 0, combosCount: 0 })
         const allowLimp =
-          !isNoColdCall && (hasLimpers || actorPos === 'SB' || playersCount === 2 || isPlo || /General|Ante/i.test(params.gametype))
+          params.gametype === NL25_SB_COMPLETE_PROFILE ? actorPos === 'SB'
+            : !isNoColdCall && (hasLimpers || actorPos === 'SB' || playersCount === 2 || isPlo || /General|Ante/i.test(params.gametype))
         if (allowLimp && toCall > 0) {
           rawActions.push({
             code: 'C',

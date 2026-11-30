@@ -1,5 +1,6 @@
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
 import { analyzePreflopActions, inferPlayersCountFromGametype } from '../../data/public/hand-progression.ts'
+import { NL25_LIMP_LABEL, NL25_LIMP_PROFILE, NL25_SB_COMPLETE_MODE } from '../../data/public/nl25-game-modes.ts'
 import { matchesSampledPreflopSpot } from '../../data/public/preflop-spot.ts'
 import type { IStorageContext } from '../../data/storage/interfaces.ts'
 import type { SolutionsService } from '../solutions.ts'
@@ -8,7 +9,16 @@ import { prepareLivePreflop } from './live-preflop.ts'
 
 export function createSolutionsService(storage: Pick<IStorageContext, 'gto' | 'settings'>): SolutionsService {
   return {
-    listGameModes: (filter) => storage.gto.listGameModes(filter),
+    listGameModes(filter) {
+      const modes = storage.gto.listGameModes(filter).map((mode) =>
+        mode.id === NL25_LIMP_PROFILE ? { ...mode, name: NL25_LIMP_LABEL } : mode)
+      const sbComplete = NL25_SB_COMPLETE_MODE
+      if (!modes.some((mode) => mode.id === sbComplete.id) &&
+        Object.entries(filter ?? {}).every(([key, value]) => value === undefined || sbComplete[key as keyof typeof sbComplete] === value)) {
+        modes.push(sbComplete)
+      }
+      return modes
+    },
     listBoardUsage: (...args) => storage.gto.listBoardUsage(...args),
     listAggregatedReports: (query) => storage.gto.listAggregatedReports(query),
     listSavedSpots: (userId) => storage.settings.listSavedSpots(userId),

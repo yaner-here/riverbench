@@ -1,4 +1,4 @@
-import { Arena, readLastWasmError, readWasmOutputString, WASM_STOP_LABELS, withGtoFullTreeProgress, type CompactSolveRow, type GtoWasmExports, type WasmStopReason } from './wasm-solver.ts'
+import { Arena, jsCardToNative, nativeCardToJs, readLastWasmError, readWasmOutputString, WASM_STOP_LABELS, withGtoFullTreeProgress, type CompactSolveRow, type GtoWasmExports, type WasmStopReason } from './wasm-solver.ts'
 
 export type FullTreeAlgorithm = 'vanilla' | 'cfr_plus' | 'dcfr'
 export const FULL_TREE_LABELS = {
@@ -35,6 +35,7 @@ export interface FullTreePlan {
   nashConvTarget?: number
   model: string
   trace: string
+  canonicalSuitToOriginal?: number[] // Indices in poker.js suit order.
 }
 
 export interface FullTreeResult {
@@ -76,6 +77,19 @@ export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgre
     if (result.engine !== 'cpp17' || result.algorithm !== plan.algorithm || !result.rows.length ||
       !Object.hasOwn(WASM_STOP_LABELS, result.stopReason)) {
       throw new Error('C++17 WASM 全树求解没有返回当前算法的根节点策略。')
+    }
+    const suitMap = plan.canonicalSuitToOriginal
+    if (suitMap) {
+      const restoreCard = (nativeId: string) => {
+        const card = nativeCardToJs(Number(nativeId))
+        return jsCardToNative((card & ~3) + suitMap[card % 4]!)
+      }
+      for (const row of result.rows) {
+        const [hole, board] = row.information_set.split('|')
+        const cards = hole!.split(',').filter(Boolean).map(restoreCard).sort((a, b) => a - b)
+        const originalBoard = board!.replace(/\/(\d+)/g, (_, id: string) => `/${restoreCard(id)}`)
+        row.information_set = `${cards.join(',')},|${originalBoard}`
+      }
     }
     return { ...result, elapsedMs: Math.round(performance.now() - start) }
   } finally {

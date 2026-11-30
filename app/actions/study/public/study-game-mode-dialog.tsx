@@ -15,6 +15,7 @@ import {
   GMF_STAKES,
 } from './study-gmf.ts'
 import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
+import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../../data/public/nl25-game-modes.ts'
 import type { GmfFilters } from './study-types.ts'
 import { STUDY_STREET_LABELS } from './study-solver-settings.ts'
 import type { getStudyGameModeDestination } from './study-url.ts'
@@ -493,7 +494,8 @@ export function StudyGameModeDialog(handle: Handle<StudyGameModeDialogProps>) {
                               </button>
                             </td>
                             <td class="text-primary-main font-semibold">{m.stackBb}bb</td>
-                            <td>{m.treeStyle}</td>
+                            <td>{m.id === NL25_SB_COMPLETE_PROFILE ? '仅 SB 可首入跟注'
+                              : m.id === NL25_LIMP_PROFILE ? '可首入跟注' : m.treeStyle}</td>
                             <td>{m.stakes}</td>
                             <td>{m.openSize}</td>
                             <td>{m.nodeCount}</td>

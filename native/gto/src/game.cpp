@@ -150,7 +150,9 @@ std::vector<Action> actions(const Problem& p,const Table& t,const History& h) {
         bool allowed=true;
         if(st==0){
             Chips opening=p.live_straddle?p.live_straddle->amount:p.minimum_bet;
-            if(!p.allow_limp&&t.s.raises_this_street==0&&t.s.current_bet<=opening)allowed=false;
+            const auto small_blind=t.seats.size()==2?1-p.postflop_first:p.postflop_first;
+            const bool can_limp=p.allow_limp||(p.allow_small_blind_complete&&i==small_blind);
+            if(!can_limp&&t.s.raises_this_street==0&&t.s.current_bet<=opening)allowed=false;
             if(!p.allow_cold_call&&t.s.current_bet>opening&&a.street_committed==0&&!a.last_acted_price)allowed=false;
         }
         if(allowed)out.push_back({ActionKind::call});

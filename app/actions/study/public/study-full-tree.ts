@@ -1,5 +1,6 @@
 import { classifyOmahaBucket } from '../../../data/public/browser-cfr.ts'
 import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan } from '../../../data/public/full-tree.ts'
+import { DEFAULT_HOLDEM_BET_PCTS, postflopCommitmentTarget } from '../../../data/public/hand-progression.ts'
 import { cards, cardText, handClass } from '../../../data/public/poker.js'
 import { classifyPostflopCombo } from '../../../data/public/postflop-hand-category.ts'
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
@@ -24,6 +25,7 @@ export async function solveStudyFullTree(
   onProgress?.(1)
   const result = await runFullTreeSolve(plan, signal, onProgress)
   const plo = plan.variant !== 'nlhe'
+  const multiwayHoldem = !plo && Object.values(plan.combinationsBySeat).filter((count) => count > 0).length > 2
   const mass = result.rows.reduce((sum, row) => sum + row.reach, 0)
   const evScale = result.prizePool > 0 ? 100 / result.prizePool : 1 / result.chipsPerBb
   const actions = result.rows[0]!.actions.map((action): SpotAction => {
@@ -35,7 +37,10 @@ export async function solveStudyFullTree(
     const sizeBb = chips / result.chipsPerBb
     if (chips === result.allInTo) return { ...stats, code: 'RAI', label: `All-in ${sizeBb}`, kind: 'allin', sizeBb }
     if (preview.street !== 'preflop' && result.call === 0) {
-      const pct = Number((100 * chips / result.pot).toFixed(4))
+      const potBb = result.pot / result.chipsPerBb
+      const configuredPct = multiwayHoldem ? DEFAULT_HOLDEM_BET_PCTS.find((pct) =>
+        postflopCommitmentTarget(`B${pct}`, Infinity, 0, potBb) === sizeBb) : undefined
+      const pct = configuredPct ?? Number((100 * chips / result.pot).toFixed(4))
       return { ...stats, code: `B${pct}`, label: `Bet ${sizeBb}`, kind: 'bet', sizeBb }
     }
     return { ...stats, code: `R${sizeBb}`, label: `Raise ${sizeBb}`, kind: 'raise', sizeBb }

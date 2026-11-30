@@ -1672,6 +1672,54 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 45_000)
 
+  test('Study uses a four-seat model for 72o and labels a budget fallback as a heads-up approximation', async () => {
+    const browser = cdp
+    if (!browser) return
+    const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const fetchSpot = window.fetch.bind(window);
+      window.multiwayPlanRequests = 0;
+      window.fetch = (input, options) => {
+        const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href);
+        if (url.pathname === '/solutions/spot-solution/' && url.searchParams.has('full_tree_algorithm')) {
+          window.multiwayPlanRequests++;
+          if (sessionStorage.getItem('force-study-budget-error') === 'yes') {
+            return Promise.resolve(Response.json({ error: '全树求解超出模型预算' }, { status: 422 }));
+          }
+        }
+        return fetchSpot(input, options);
+      };
+    })()` })
+    const path = ctx.baseUrl + '/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&board=5sKs6c&preflop_actions=F-C-C-R2.5-C-F-C-C&history_spot=0'
+    const key = 'riverbench.study-solver-settings.v1'
+    const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+    const waitFor = async (fragment: string) => {
+      const deadline = Date.now() + 45_000
+      while (Date.now() < deadline && !(await browser.eval<string>(status)).includes(fragment)) await sleep(40)
+      expect(await browser.eval<string>(status)).toContain(fragment)
+    }
+    try {
+      await browser.navigate(path, 20_000)
+      await waitFor('全树CFR+')
+      expect(await browser.eval<string>(status)).toContain('代表范围')
+      const evidence = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
+      for (const seat of ['HJ', 'CO', 'BTN']) expect(evidence).toContain(seat + ' 3')
+      expect(await browser.eval('window.multiwayPlanRequests')).toBe(1)
+      await browser.clickSelector('button[data-hand="72o"]')
+      expect(Number.parseFloat(await browser.eval<string>(`document.querySelector('[data-tst="matrix-action-frequency-X"]').textContent`))).toBeGreaterThan(95)
+      expect(Number.parseFloat(await browser.eval<string>(`document.querySelector('[data-tst="matrix-action-frequency-B33"]').textContent`))).toBeLessThan(1)
+
+      await browser.eval(`sessionStorage.setItem('force-study-budget-error', 'yes');
+        localStorage.setItem('${key}', JSON.stringify({flop:{algorithm:'auto',cache:'bypass',wasmBudget:{iterations:5}}}))`)
+      await browser.navigate(path + '&strategy_view=strategy', 20_000)
+      await waitFor('双人近似')
+      expect(await browser.eval('window.multiwayPlanRequests')).toBe(1)
+      expect(await browser.eval<string>(`document.querySelector('[data-tst="study-browser-solve-evidence"]').textContent`)).toMatch(/迭代次数\s*5 轮/)
+    } finally {
+      await browser.eval(`sessionStorage.removeItem('force-study-budget-error'); localStorage.removeItem('${key}')`)
+      await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
+    }
+  }, 120_000)
+
   test('Study preserves low-reach Hold’em hands through the reported postflop paths', async () => {
     const browser = cdp
     if (!browser) return
@@ -2092,8 +2140,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const activeNode = '.rw-rail-node[data-active="true"]'
     const act = (code: string) => browser.clickSelector(`${activeNode} [data-action-code="${code}"]`)
     const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
-    const checkCoverage = async (board: string, seat: string) => {
-      const deadline = Date.now() + 15_000
+    const checkCoverage = async (board: string, seat: string, timeoutMs = 15_000) => {
+      const deadline = Date.now() + timeoutMs
       let state: { seat: string; status: string; hands: string[] } | undefined
       while (Date.now() < deadline) {
         state = await browser.eval(`({
@@ -2134,10 +2182,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
     const quadsBoard = 'KcKd7sKhKs'
     await browser.navigate(`${ctx.baseUrl}/study/strategy?${query}&depth=30&board=${quadsBoard}&flop_actions=X-X-X-X-X-X&turn_actions=X-X-X-X-X-X&history_spot=12`)
-    await checkCoverage(quadsBoard, 'SB')
+    await checkCoverage(quadsBoard, 'SB', 40_000)
+    expect(await browser.eval(status)).toContain('代表范围')
     await act('RAI')
-    await checkCoverage(quadsBoard, 'BB')
-  }, 95_000)
+    await checkCoverage(quadsBoard, 'BB', 40_000)
+  }, 120_000)
 
   test('Study keeps solve progress beside range export and across the action rail', async () => {
     const browser = cdp

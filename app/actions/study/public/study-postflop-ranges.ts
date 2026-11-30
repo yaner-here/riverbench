@@ -97,7 +97,7 @@ export async function projectStudyPostflopRanges(
       const betSizes = (request.betSizes ?? [33, 75, 125]).map((size) =>
         request.sizeUnit === 'bb' ? size : Math.round(pot * size / 10) / 10)
       const observedSizes = (sizes: number[]) => [...new Set([target, ...sizes])]
-      const prefix: BrowserSolveRequest = { ...ranges, board: streetBoard, actor, actorPos: step.pos,
+      const prefix: BrowserSolveRequest = { ...ranges, board: streetBoard, actor, actorPos: step.pos, rake: request.rake,
         villainPos: actor === 'OOP' ? ip : oop,
         pot, stack: step.stackBeforeBb, facingBetBb: facing, sizeUnit: 'bb',
         betSizes: aggressive && !facing ? observedSizes(betSizes) : betSizes,

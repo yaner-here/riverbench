@@ -1,9 +1,10 @@
-import { deck, handClass, parseRange } from '../../data/public/poker.js'
+import { cards, deck, handClass, parseRange, score } from '../../data/public/poker.js'
 import type { FullTreeAlgorithm, FullTreePlan } from '../../data/public/full-tree.ts'
 import { DEFAULT_NASH_CONV_TARGET_BB } from '../../data/public/wasm-solver.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
-import { estimateStudyPreflopRangeForSeat, parseBoardCards, RANKS_DESC, simulateHandProgression, SUITS } from '../../data/public/hand-progression.ts'
-import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec } from '../../data/gto/profile-specs.ts'
+import { DEFAULT_HOLDEM_BET_PCTS, estimateStudyPreflopRangeForSeat, parseBoardCards, postflopCommitmentTarget, RANKS_DESC, simulateHandProgression, SUITS } from '../../data/public/hand-progression.ts'
+import { createInitialForcedSeats, emitProfileGtoModel, getProfileSpec, nl25OpeningSizeOverrides, type SizeSpec } from '../../data/gto/profile-specs.ts'
+import { NL25_SB_COMPLETE_PROFILE } from '../../data/public/nl25-game-modes.ts'
 
 const CHIPS_PER_BB = 100
 const CHECKDOWN = { maxRaises: 0, bets: [], raises: [] }
@@ -12,6 +13,7 @@ const RAISED_PREFLOP_RUNOUT_SAMPLES = 128
 const MAX_LIVE_SEATS_FOR_RAISED_PREFLOP_MODEL = 5
 const MAX_VARIABLE_OPPONENTS = 5
 const RANGE_SAMPLE_ATTEMPTS = 64
+const CANONICAL_BOARD_SUITS = ['s', 'c', 'h', 'd'] as const
 
 type Hand = { cards: string[]; weight: number }
 
@@ -41,6 +43,7 @@ function boundedHoldemHands(
   activeOpponents: number[],
   random: () => number,
   board: readonly string[],
+  samplesPerOpponent: number,
 ) {
   const available = new Set(deck.filter((card) => !board.includes(card)))
   const heroClasses = new Map<string, Hand[]>()
@@ -53,18 +56,20 @@ function boundedHoldemHands(
   }
   // Use disjoint candidate cards across seats so combinations between their
   // ranges stay legal. The solver then conditions on the actor's blockers.
-  for (let attempt = 0; attempt <= RANGE_SAMPLE_ATTEMPTS; attempt++) {
+  const lastAttempt = samplesPerOpponent > 2 ? 2 * RANGE_SAMPLE_ATTEMPTS : RANGE_SAMPLE_ATTEMPTS
+  for (let attempt = 0; attempt <= lastAttempt; attempt++) {
     const free = new Set(available)
-    const reserveHero = attempt === RANGE_SAMPLE_ATTEMPTS
-    const variableOpponents = reserveHero ? 0 : MAX_VARIABLE_OPPONENTS
+    const reserveHero = attempt === lastAttempt
+    const samples = attempt < RANGE_SAMPLE_ATTEMPTS ? samplesPerOpponent : 2
+    const counts = activeOpponents.map((_, index) => reserveHero || index >= MAX_VARIABLE_OPPONENTS ? 1 : samples)
     if (reserveHero) reserveHoldemClasses(free)
     const hands: Hand[][] = ranges.map(() => [])
     for (const [index, seat] of activeOpponents.entries()) {
-      const count = index < variableOpponents ? 2 : 1
+      const count = counts[index]!
       for (let i = 0; i < count; i++) {
         const legal = ranges[seat]!.filter((hand) => hand.cards.every((card) => free.has(card)))
         if (!legal.length) break
-        const hand = pickHand(legal, random)
+        const hand = pickHand(legal, count > 2 ? () => (i + random()) / count : random)
         for (const card of hand.cards) free.delete(card)
         // The selection already samples by input weight. Each draw contributes
         // one equal share of the resulting empirical range.
@@ -72,7 +77,7 @@ function boundedHoldemHands(
       }
       if (hands[seat]!.length !== count) break
     }
-    if (activeOpponents.some((seat, index) => hands[seat]!.length !== (index < variableOpponents ? 2 : 1))) continue
+    if (activeOpponents.some((seat, index) => hands[seat]!.length !== counts[index])) continue
     for (const group of heroClasses.values()) {
       const legal = group.flatMap((hand) => {
         const deals = activeOpponents.reduce((count, seat) => count * hands[seat]!
@@ -104,11 +109,24 @@ export function prepareFullTreePlan(
   if (!profile.depthsBb.includes(depthBb)) throw new Error('该筹码深度不在当前牌桌的原生求解配置中。')
 
   const rawBoard = (query.board ?? '').replace(/\s+/g, '')
-  const board = parseBoardCards(rawBoard).map((card) => card.code)
-  if (![0, 3, 4, 5].includes(board.length) || rawBoard.length !== board.length * 2) {
+  const parsedBoard = parseBoardCards(rawBoard)
+  if (![0, 3, 4, 5].includes(parsedBoard.length) || rawBoard.length !== parsedBoard.length * 2) {
     throw new Error('公共牌无效。')
   }
+  let board = parsedBoard.map((card) => card.code)
+  let canonicalSuitToOriginal: number[] | undefined
+  if (profile.variant === 'nlhe' && parsedBoard.length) {
+    // Normalize before sampling private hands and runouts so equivalent boards
+    // solve the same model. Keep the inverse mapping for the returned combos.
+    const suitsByAppearance = [...new Set([...parsedBoard.map(({ suit }) => suit), ...SUITS])]
+    board = parsedBoard.map(({ rank, suit }) => rank + CANONICAL_BOARD_SUITS[suitsByAppearance.indexOf(suit)]!)
+    const suitMap = SUITS.map((suit) => SUITS.indexOf(suitsByAppearance[CANONICAL_BOARD_SUITS.indexOf(suit)]!))
+    if (suitMap.some((suit, index) => suit !== index)) canonicalSuitToOriginal = suitMap
+  }
   const position = simulateHandProgression({ ...query, depth: depthBb, board: board.join(''), playersCount: profile.seats.length })
+  if (position.preflop.disallowedOpeningLimp) {
+    throw new Error(`${position.preflop.disallowedOpeningLimp} 在此牌桌不能首入跟注。可用允许首入跟注的 NL25 牌桌回放这条线路。`)
+  }
   const street = board.length === 0 ? 0 : board.length - 2
   const actor = position.actorPos === null ? -1 : profile.seats.indexOf(position.actorPos)
   if (actor < 0 || (street ? position.street === 'preflop' : position.preflop.closed)) {
@@ -142,13 +160,15 @@ export function prepareFullTreePlan(
   }
   const holeCards = profile.variant === 'plo5' ? 5 : profile.variant === 'plo4' ? 4 : 2
   const survive = new Set(position.currentActivePositions)
+  const multiwayHoldem = holeCards === 2 && survive.size > 2
   const seats = forced.seats.map((state) => ({ ...state, hands: [] as Hand[] }))
   const widePreflop = street === 0 && survive.size >= 5
   // A reraise response adds many showdown branches. Keep the denser tree and
   // runout sampling within the live-seat limit for the browser's WASM budget.
   const raisedHoldemPreflop = holeCards === 2 && street === 0 && position.preflop.raisesCount > 0 &&
     survive.size <= MAX_LIVE_SEATS_FOR_RAISED_PREFLOP_MODEL
-  const preflopRaises = raisedHoldemPreflop ? 2 : 1
+  const sbCompletePreset = profile.id === NL25_SB_COMPLETE_PROFILE
+  const preflopRaises = raisedHoldemPreflop || sbCompletePreset ? 2 : 1
   let actorRangeClasses: number | undefined
   // On the turn the shared tree enumerates every legal river, and on a
   // complete board it evaluates the one known showdown.
@@ -156,14 +176,23 @@ export function prepareFullTreePlan(
   const checkdownSamples = raisedHoldemPreflop ? RAISED_PREFLOP_RUNOUT_SAMPLES
     : street <= 1 ? EARLY_STREET_RUNOUT_SAMPLES : holeCards === 2 ? allRunouts : 0
   if (holeCards === 2) {
-    const candidates = profile.seats.map((pos) => {
-      const range = estimateStudyPreflopRangeForSeat(position.preflop, pos)
-      return parseRange(range).map(({ a, b, w }) => ({ cards: [deck[a]!, deck[b]!], weight: w }))
-    })
     const activeOpponents = profile.seats.flatMap((pos, index) => index !== actor && survive.has(pos) ? [index] : [])
     const aggressor = profile.seats.indexOf(position.preflop.lastAggressorPos ?? '')
     activeOpponents.sort((a, b) => Number(b === aggressor) - Number(a === aggressor))
-    const coverage = boundedHoldemHands(actor, candidates, activeOpponents, random, board)
+    // Joint-deal counts grow with the product of the per-seat sample sizes.
+    const samplesPerOpponent = !street || !multiwayHoldem ? 2
+      : activeOpponents.length === 2 ? 4 : activeOpponents.length === 3 ? 3 : 2
+    const boardIds = samplesPerOpponent > 2 ? cards(board.join('')) as number[] : []
+    const candidates = profile.seats.map((pos) => {
+      if (!survive.has(pos)) return []
+      const range = estimateStudyPreflopRangeForSeat(position.preflop, pos)
+      const hands = parseRange(range, boardIds).map(({ a, b, w }) => ({
+        cards: [deck[a]!, deck[b]!], weight: w, strength: boardIds.length ? score([...boardIds, a, b]) : 0,
+      }))
+      // Expanded ranges draw from different parts of the weighted made-hand distribution.
+      return boardIds.length ? hands.sort((a, b) => a.strength - b.strength) : hands
+    })
+    const coverage = boundedHoldemHands(actor, candidates, activeOpponents, random, board, samplesPerOpponent)
     for (const [seat, hands] of coverage.hands.entries()) seats[seat]!.hands = hands
     actorRangeClasses = coverage.actorRangeClasses
   } else {
@@ -187,18 +216,44 @@ export function prepareFullTreePlan(
     }
   }
 
+  const currentMenu: { maxRaises: number; bets: SizeSpec[]; raises: SizeSpec[] } = {
+    maxRaises: 1,
+    bets: [{ kind: 'pot', fraction: street === 1 ? 0.5 : 0.66 }],
+    raises: [{ kind: 'pot', fraction: 0.75 }],
+  }
+  if (multiwayHoldem && position.street !== 'preflop') {
+    const current = position[position.street]
+    const bets = DEFAULT_HOLDEM_BET_PCTS.map((pct) => ({
+      kind: 'bb' as const, bb: postflopCommitmentTarget(`B${pct}`, Infinity, 0, current.startPotBb),
+    }))
+    const largestBet = bets.at(-1)!.bb
+    currentMenu.bets = bets
+    if (street === 3 || current.seats.some((pos) => survive.has(pos) && position.remainingBySeat[pos]! <= largestBet)) {
+      currentMenu.bets.push({ kind: 'allin' })
+    }
+    const raisesSoFar = current.steps.filter((step) => step.kind === 'bet' || step.kind === 'raise' || step.kind === 'allin').length
+    if (current.canRaise && raisesSoFar > 0) {
+      currentMenu.maxRaises += raisesSoFar
+      if (street === 3) currentMenu.raises.push({ kind: 'allin' })
+    }
+  }
+
   const model = emitProfileGtoModel({
     profileId: profile.id, depthBb, chipsPerBb: CHIPS_PER_BB, seats, algorithm, threads: 1,
     iterations: iterations ?? (widePreflop ? 64 : 120), maxNodes: 175_000, maxDepth: 128, maxJointHands: 25_000,
     maxWork: 0, // Zero disables the WASM work-count limit.
+    ...(sbCompletePreset ? { preflopSizes: street === 0 && position.preflop.raisesCount === 0
+      ? nl25OpeningSizeOverrides(profile, actor) : [] } : {}),
     // Study uses bounded sizing menus. All branches of these menus are enumerated.
     streetOverrides: {
       0: { maxRaises: position.preflop.raisesCount + preflopRaises, raises: [
-        position.preflop.raisesCount === 0 ? { kind: 'bb', bb: profile.openSizeBb } : { kind: 'pot', fraction: 0.75 },
+        position.preflop.raisesCount === 0 && !sbCompletePreset
+          ? { kind: 'bb', bb: profile.openSizeBb } : { kind: 'pot', fraction: 0.75 },
+        ...(sbCompletePreset ? [{ kind: 'allin' } as const] : []),
       ] },
-      1: street === 1 ? { maxRaises: 1, bets: [{ kind: 'pot', fraction: 0.5 }], raises: [{ kind: 'pot', fraction: 0.75 }] } : CHECKDOWN,
-      2: street === 2 ? { maxRaises: 1, bets: [{ kind: 'pot', fraction: 0.66 }], raises: [{ kind: 'pot', fraction: 0.75 }] } : CHECKDOWN,
-      3: street === 3 ? { maxRaises: 1, bets: [{ kind: 'pot', fraction: 0.66 }], raises: [{ kind: 'pot', fraction: 0.75 }] } : CHECKDOWN,
+      1: street === 1 ? currentMenu : CHECKDOWN,
+      2: street === 2 ? currentMenu : CHECKDOWN,
+      3: street === 3 ? currentMenu : CHECKDOWN,
     },
   })
   // A zero deck count leaves every eligible card available for the unknown public cards.
@@ -211,6 +266,6 @@ export function prepareFullTreePlan(
   return {
     algorithm, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
     potType: position.potType, combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [pos, seats[i]!.hands.length])),
-    model, trace, actorRangeClasses, nashConvTarget: target,
+    model, trace, actorRangeClasses, nashConvTarget: target, canonicalSuitToOriginal,
   }
 }

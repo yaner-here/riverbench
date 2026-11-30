@@ -209,7 +209,9 @@ Model read_model(const char* data, std::size_t length, bool compact = false) {
     p.state.current_bet = in.chips();
     p.state.last_full_raise = in.chips();
     p.state.external_dead_pot = in.chips();
-    p.allow_limp = in.flag();
+    const auto opening_limp = in.count(2);
+    p.allow_limp = opening_limp == 1;
+    p.allow_small_blind_complete = opening_limp == 2;
     p.allow_cold_call = in.flag();
     if (v2) p.state.raises_this_street = in.count(256);
     in.expect("straddle");

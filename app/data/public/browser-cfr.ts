@@ -1,4 +1,5 @@
 import type { ComboItem, GtoBlockerImpact, GtoBreakdownBucket, MatrixCell, SpotAction } from './gto-library-types.ts'
+import { DEFAULT_HOLDEM_BET_PCTS } from './hand-progression.ts'
 import { cardText, cards, grid, handClass, parseRange } from './poker.js'
 import { classifyPostflopCombo } from './postflop-hand-category.ts'
 import {
@@ -40,6 +41,7 @@ export interface BrowserSolveRequest {
   board: string
   pot: number
   stack: number
+  rake?: { fraction: number; capBb: number; noFlopNoDrop: boolean }
   oopRange: string
   ipRange: string
   variant?: 'nlhe' | 'plo4' | 'plo5'
@@ -464,7 +466,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   const facing = Math.max(0, Number(req.facingBetBb ?? 0))
   const sizeUnit = req.sizeUnit ?? 'pot_pct'
 
-  const defaultBets = potLimit ? [50, 100] : [33, 75, 125]
+  const defaultBets = potLimit ? [50, 100] : DEFAULT_HOLDEM_BET_PCTS
   const rawBetSizes = (req.betSizes?.length ? req.betSizes : defaultBets).slice(0, 4)
   const rawRaiseSizes = (req.raiseSizes?.length ? req.raiseSizes : rawBetSizes).slice(0, 2)
   const minRaiseBb = facing * 2
@@ -845,11 +847,11 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
       // Keep a three-street browser solve bounded while enumerating all legal runouts.
       streetLines.push(st === 2
         ? `street_tree ${st} max_raises 0 bets 1 0 oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`
-        : `street_tree ${st} max_raises 0 bets 1 1 pot 0.66 oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`)
+        : `street_tree ${st} max_raises 1 bets 1 1 pot 0.66 oop_bets 0 ip_bets 0 raises 1 0 oop_raises 0 ip_raises 0`)
     } else {
       // River continuation street inside a 2-street Turn+River solve: 66% pot bet + all-in raise
       streetLines.push(
-        `street_tree ${st} max_raises 1 bets 1 2 pot 0.66 allin oop_bets 0 ip_bets 0 raises 1 1 allin oop_raises 0 ip_raises 0`,
+        `street_tree ${st} max_raises 2 bets 1 2 pot 0.66 allin oop_bets 0 ip_bets 0 raises 1 1 allin oop_raises 0 ip_raises 0`,
       )
     }
   }
@@ -869,6 +871,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
 
   const boardTokens = ctx.boardCards.map(cardText).join(' ')
   const iters = ctx.iterations
+  const rake = ctx.req.rake
   const lines: string[] = [
     'river-gto-v2',
     `mode custom 0 ${S}`,
@@ -878,7 +881,7 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
     `algorithm ${ctx.useCompactExact ? ctx.req.compactAlgorithm ?? 'dcfr' : 'cfr_plus'}`,
     `state ${heroSeat} 0 0 ${S} ${fChips} ${Math.max(S, fChips)} 0 1 1 ${fChips > 0 ? 1 : 0}`,
     'straddle -1 0',
-    'rake 0',
+    rake ? `rake 1 ${rake.fraction} ${Math.round(rake.capBb * S)} ${rake.noFlopNoDrop ? 1 : 0}` : 'rake 0',
     `board ${ctx.boardCards.length}${boardTokens ? ` ${boardTokens}` : ''}`,
     `deck ${ctx.runoutDeck.length} ${ctx.runoutDeck.map(cardText).join(' ')}`,
     'seats 2',

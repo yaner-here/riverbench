@@ -82,7 +82,8 @@ function publicModel(input: string, profile: Profile) {
   const currentBet = state.integer('model current bet')
   const lastFullRaise = state.integer('model last full raise', 1)
   const deadPot = state.integer('model dead pot')
-  const limp = state.flag('model allow limp')
+  const openingLimp = state.count('model opening limp policy', 2)
+  const limp = openingLimp === 2 ? 'sb_only' : openingLimp === 1
   const cold = state.flag('model allow cold call')
   const initialStreetRaises = version === 2 ? state.count('model initial street raises', 256) : 0
   state.expect('straddle')

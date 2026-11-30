@@ -46,6 +46,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const coverage = evidence?.actorClassCoverage
     const nashConv = evidence?.nashConv ?? spot.browserConvergence?.nashConvBb
     const missedTarget = nashConv !== undefined && nashConvTarget !== undefined && nashConv > nashConvTarget
+    const approximation = evidence ? '代表范围' : (spot.browserSolveRequest?.numOpponents ?? 1) > 1 ? '双人近似' : undefined
     const checkdownRunouts = evidence?.checkdownSamples
       ? spot.street === 'river' ? '使用当前公共牌' : spot.street === 'turn' ? '枚举所有合法河牌' : `每组 ${evidence.checkdownSamples} 次采样`
       : undefined
@@ -82,6 +83,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
           ]}>
           <span role="status" data-tst="study-solve-status">
             RiverBench GTO (WASM) · {algorithm} · {(elapsedMs / 1000).toFixed(3)}s
+            {approximation ? ` · ${approximation}` : null}
           </span>
           {missedTarget ? <span id={`${cardId}-target-missed`} class="block text-[10px]">未达到模型 NashConv 目标</span> : null}
         </button>
