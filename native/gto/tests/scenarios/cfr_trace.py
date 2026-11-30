@@ -169,7 +169,7 @@ def audit_dynamics(expected, native, tolerance):
 
 
 def trace(dynamics, number, checkpoints, tolerance, precision=50):
-    path = ROOT / "examples" / "original20" / "turn" / f"{number}.spot.gto"
+    path = ROOT / "examples/benchmarks/original20" / "turn" / f"{number}.spot.gto"
     game = Game(path)
     records = []
     with localcontext() as ctx:

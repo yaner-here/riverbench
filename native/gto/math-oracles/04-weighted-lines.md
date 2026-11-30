@@ -4,7 +4,7 @@
 
 ### eight-handed-short-stack-side-pot · 八人短码全下，河牌边池争夺
 
-输入 `examples/range-lines/eight-handed-short-stack-side-pot.spot.gto`。
+输入 `examples/replays/range-lines/eight-handed-short-stack-side-pot.spot.gto`。
 
 决策点：公共牌 9d 6c 5d Kc 2h，座位 5 行动。整手投入 [1, 2, 18, 2, 0, 74, 18, 122]，底池 237。
 
@@ -30,7 +30,7 @@
 
 ### five-handed-monotone-flop · 五人同花翻牌，河牌阻挡与抓诈唬
 
-输入 `examples/range-lines/five-handed-monotone-flop.spot.gto`。
+输入 `examples/replays/range-lines/five-handed-monotone-flop.spot.gto`。
 
 决策点：公共牌 Ac Tc 5c Td 2s，座位 1 行动。整手投入 [14, 30, 0, 52, 6]，底池 102。
 
@@ -58,7 +58,7 @@
 
 ### four-handed-blind-squeeze · 四人挤压底池，低对子翻牌的过牌加注
 
-输入 `examples/range-lines/four-handed-blind-squeeze.spot.gto`。
+输入 `examples/replays/range-lines/four-handed-blind-squeeze.spot.gto`。
 
 决策点：公共牌 7s 7c 2d，座位 2 行动。整手投入 [1, 70, 38, 6]，底池 115。
 
@@ -88,7 +88,7 @@
 
 ### heads-up-delayed-bet · 两人延迟下注，转牌过牌加注后的河牌
 
-输入 `examples/range-lines/heads-up-delayed-bet.spot.gto`。
+输入 `examples/replays/range-lines/heads-up-delayed-bet.spot.gto`。
 
 决策点：公共牌 Kh 8h 2c 8d 3h，座位 1 行动。整手投入 [32, 14]，底池 46。
 
@@ -116,7 +116,7 @@
 
 ### seven-handed-cold-four-bet · 七人冷四次下注底池，四连张河牌
 
-输入 `examples/range-lines/seven-handed-cold-four-bet.spot.gto`。
+输入 `examples/replays/range-lines/seven-handed-cold-four-bet.spot.gto`。
 
 决策点：公共牌 Qs Jh 9s Tc 2d，座位 6 行动。整手投入 [1, 2, 0, 6, 130, 0, 100]，底池 239。
 
@@ -144,7 +144,7 @@
 
 ### six-handed-squeeze-overcall · 六人挤压底池，三家走到转牌
 
-输入 `examples/range-lines/six-handed-squeeze-overcall.spot.gto`。
+输入 `examples/replays/range-lines/six-handed-squeeze-overcall.spot.gto`。
 
 决策点：公共牌 Ah Qd 7d Js，座位 1 行动。整手投入 [1, 38, 68, 0, 6, 68]，底池 181。
 
@@ -172,7 +172,7 @@
 
 ### three-way-turn-lead · 三人转牌领打，听牌的跟注与半诈唬
 
-输入 `examples/range-lines/three-way-turn-lead.spot.gto`。
+输入 `examples/replays/range-lines/three-way-turn-lead.spot.gto`。
 
 决策点：公共牌 Qs Jd 4s 2c，座位 1 行动。整手投入 [28, 14, 14]，底池 56。
 

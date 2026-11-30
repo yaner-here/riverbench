@@ -45,7 +45,7 @@ def compare_fixed_profile(text):
 
 
 def main():
-    six = (EXAMPLES/"preflop-equity/6p-weighted-3bet.spot.gto").read_text()
+    six = (EXAMPLES/"replays/preflop-equity/6p-weighted-3bet.spot.gto").read_text()
     compare_fixed_profile(six + "\nlock 2 - * fold=0.375 call=0.625\n")
     full = re.sub(r"^deck .*", "deck 0", six, flags=re.M)
     exact = solve(full+"checkdown_exact 1\n")

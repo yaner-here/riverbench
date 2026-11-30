@@ -72,11 +72,11 @@ def check_budget(cli, path):
 
 
 def verify(cli, number):
-    path = ROOT / "examples" / "original20" / "turn" / f"{number}.spot.gto"
+    path = ROOT / "examples/benchmarks/original20" / "turn" / f"{number}.spot.gto"
     errors = {str(number): verify_policy(cli, path)}
     if number == 12:
         check_budget(cli, path)
-        kuhn = ROOT / "examples" / "public" / "kuhn.gto"
+        kuhn = ROOT / "examples/benchmarks/public" / "kuhn.gto"
         errors["heads_up_kuhn"] = verify_policy(cli, kuhn)
         stopped = solve(cli, kuhn, "cfr", 100, "--target-nash-conv", "10")
         assert stopped["target_met"] and stopped["stop_reason"] == "target_reached" and 0 < stopped["iterations"] < 100

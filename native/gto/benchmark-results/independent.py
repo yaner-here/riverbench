@@ -12,7 +12,7 @@ sys.path.insert(0,str(ROOT/'math-oracles'))
 from sequence_oracle import Game
 
 CLI=ROOT/'bin/linux-x86_64/river-gto'
-D=ROOT/'examples/range-lines'
+D=ROOT/'examples/replays/range-lines'
 CERT=ROOT/'math-oracles/certificates'
 TOL=1e-8
 

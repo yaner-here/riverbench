@@ -15,6 +15,6 @@
 例如八人局的座位 6 累计投入 18 并已全下，仍在摊牌范围内。座位 5 与 7 各有两种可能底牌。终点每座位已投入 [1,2,18,2,0,74,18,122]，下一位座位 5 可弃牌、跟注 48 或加至本街总投入 112。逐座收益依赖混合策略，其解析真值未预设。公开状态与合法动作按逐项手算验收；求解质量可用各座位单方最佳响应的收益增量检验。
 
 ```sh
-./build/river-gto replay examples/range-lines/eight-handed-short-stack-side-pot.replay.gto
-./build/river-gto solve examples/range-lines/eight-handed-short-stack-side-pot.spot.gto
+./build/river-gto replay examples/replays/range-lines/eight-handed-short-stack-side-pot.replay.gto
+./build/river-gto solve examples/replays/range-lines/eight-handed-short-stack-side-pot.spot.gto
 ```

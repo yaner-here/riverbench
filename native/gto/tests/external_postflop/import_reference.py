@@ -56,7 +56,7 @@ def read_generated(exe, model):
 
 
 def freeze(case, source):
-    model = ROOT / "examples" / "external-postflop" / f"{case}.gto"
+    model = ROOT / "examples/benchmarks/external-postflop" / f"{case}.gto"
     if case == "asymmetric-river":
         engine, revision = "ucsandman/postflop", PUBLISHED_REV
         iterations, nc, ev, rows = read_published(source)

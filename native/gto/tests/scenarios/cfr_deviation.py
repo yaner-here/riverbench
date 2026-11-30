@@ -121,7 +121,7 @@ def compare_node(game, policy, rows, ev, seat, hand, history):
 
 
 def analyze(case, solved, node=None):
-    game = Game(ROOT / 'examples' / 'original20' / 'turn' / f'{case}.spot.gto')
+    game = Game(ROOT / 'examples/benchmarks/original20' / 'turn' / f'{case}.spot.gto')
     policy = exported_policy(game, solved['strategy'])
     rows = {(r['seat'], r['history'], frozenset(r['hand'])): r for r in solved['strategy']}
     weights = realization_weights(game, policy)

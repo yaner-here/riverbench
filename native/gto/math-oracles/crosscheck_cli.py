@@ -40,7 +40,7 @@ def main(cli):
     action_count = 0
     for path in sorted((HERE / "certificates").glob("*.json")):
         cert = json.loads(path.read_text(encoding="utf-8"))
-        source = (PROJECT / "examples/range-lines" / (path.stem + ".spot.gto")).read_text()
+        source = (PROJECT / "examples/replays/range-lines" / (path.stem + ".spot.gto")).read_text()
         rows = cert["policy"]
         result = solve_with_locks(cli, source, rows)
         assert len(result["expected_utility_by_seat"]) == len(cert["ev"])

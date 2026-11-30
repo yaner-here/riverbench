@@ -37,7 +37,7 @@ play 0 call
 play 1 call
 deal 8c""".splitlines()
 
-MODEL_DIR = Path(__file__).resolve().parents[2] / "examples" / "original20" / "turn"
+MODEL_DIR = Path(__file__).resolve().parents[2] / "examples/benchmarks/original20" / "turn"
 
 
 def encode(at_turn):

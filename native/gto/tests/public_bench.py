@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the public CLI with published equilibrium values at matched parameters.
 
-Sources and the exact NLHE embedding are documented in examples/public/README.md.
+Sources and the exact NLHE embedding are documented in examples/benchmarks/public/README.md.
 """
 import itertools
 import json
@@ -10,7 +10,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples" / "public"
+EXAMPLES = Path(__file__).resolve().parents[1] / "examples/benchmarks/public"
 PROB_TOLERANCE = 0.012  # absolute probability (1.2 percentage points)
 
 

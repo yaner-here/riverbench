@@ -41,7 +41,7 @@ def evaluate_reference(game, rows):
 
 
 def bench(cli, case):
-    model = ROOT / "examples" / "external-postflop" / f"{case}.gto"
+    model = ROOT / "examples/benchmarks/external-postflop" / f"{case}.gto"
     with gzip.open(HERE / f"{case}.json.gz", "rt", encoding="utf-8") as saved:
         reference = json.load(saved)
     assert hashlib.sha256(model.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == reference["input_sha256"]

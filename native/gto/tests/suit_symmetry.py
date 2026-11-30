@@ -9,7 +9,7 @@ import sys
 from blackbox import near
 
 ROOT = Path(__file__).resolve().parents[1]
-SPOT = ROOT / "examples/preflop-equity/6p-weighted-3bet.spot.gto"
+SPOT = ROOT / "examples/replays/preflop-equity/6p-weighted-3bet.spot.gto"
 
 
 def study(cli, spot):

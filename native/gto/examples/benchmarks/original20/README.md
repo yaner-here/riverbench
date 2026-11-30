@@ -38,7 +38,7 @@
 - **第 11 局**。双方在转牌和河牌可继续博弈。以独立零和线性规划给出同树均衡价值，枚举指定的 7 张候选河牌。Q♥8♥3♣2♦ 上 J♥T♥ 面对 16 筹码 donk，求解器跟注 63.55%、半诈唬加到 44 的频率为 36.45%。
 - **第 12 局**。三家都有两个带权私牌组合，转牌可下注 12、加到 30，河牌可下注 16。三名玩家分别有 430、430、362 个含多个合法动作的信息集。独立程序在 3 张候选河牌上重建博弈，算出返回策略的逐座收益，分别搜索每位玩家全部合法单方偏离。表中参考 EV 是独立回算的策略价值，均衡质量由独立 NashConv 验收。
 - **第 15 局**。八人开局，四人在池，两家已经全下，另两家的决策影响所有边池。独立枚举双方策略支持集，验证得到的一组均衡及所有单方偏离。表中给出该组均衡的 EV 供查看。验收求解器策略时核对逐座策略价值和最大可获偏离收益，允许多个均衡具有不同的逐座收益。
-- **第 16–20 局**。运行开源 TexasSolver，同一河牌、范围、权重、底池、有效筹码及逐节点下注菜单下求解 10,001 轮 DCFR；本项目运行 1,500 轮 CFR+。每局有 264–328 种兼容底牌分配。在统一死钱和 EV 原点后，由 TexasSolver 双方最佳响应给出均衡价值区间；表中参考 EV 取区间中点。用独立七选五牌力及最佳响应程序回算两套策略。五局新版 EV 到中点的最大距离为 0.000784 筹码。参考策略、参考区间、源版本和重算方法见 [TexasSolver 对拍说明](../../tests/external_river/README.md)。
+- **第 16–20 局**。运行开源 TexasSolver，同一河牌、范围、权重、底池、有效筹码及逐节点下注菜单下求解 10,001 轮 DCFR；本项目运行 1,500 轮 CFR+。每局有 264–328 种兼容底牌分配。在统一死钱和 EV 原点后，由 TexasSolver 双方最佳响应给出均衡价值区间；表中参考 EV 取区间中点。用独立七选五牌力及最佳响应程序回算两套策略。五局新版 EV 到中点的最大距离为 0.000784 筹码。参考策略、参考区间、源版本和重算方法见 [TexasSolver 对拍说明](../../../tests/external_river/README.md)。
 
 所有范围都以到达目标节点为条件。第 2–6、11–12 局限制候选公共牌。五局外部引擎均为两名玩家打到河牌，较早弃牌玩家的投入计入底池。八人整桌宽范围、从翻前开始四条街自由下注的策略仍待外部验证。
 
@@ -48,7 +48,7 @@
 
 **奖金模型会翻转决定。** 第 2 局相同的 A♦Q♣ 跟注相对弃牌增加 6.435390 筹码，却损失 2.217228 美元奖金权益。同一手牌在该 MTT 应弃牌。两项增量使用相同范围、发牌和边池规则，分别以筹码和奖金结算。
 
-**下注频率偏差要用行动 EV 追查。** 第 16 局河牌 6♣5♣ 摊牌权益为零，在 20 筹码底池下注 10，对手弃牌率约 35.66%，高于盈亏平衡的三分之一。新版下注 99.9994%，TexasSolver 下注 100%。第 18 局三红桃面上的 5♠3♠ 是一对五，两套引擎对该手下注半池的频率最多观察到 28.03 个百分点差异。固定 TexasSolver 的对手和后续行动，只将该手根节点换为本项目 6,000 轮策略，条件 EV 减少 0.000196 筹码。详细的三个预算、各动作 EV 及原始数值见 [第 18 局逐手诊断](../../tests/external_river/README.md)。
+**下注频率偏差要用行动 EV 追查。** 第 16 局河牌 6♣5♣ 摊牌权益为零，在 20 筹码底池下注 10，对手弃牌率约 35.66%，高于盈亏平衡的三分之一。新版下注 99.9994%，TexasSolver 下注 100%。第 18 局三红桃面上的 5♠3♠ 是一对五，两套引擎对该手下注半池的频率最多观察到 28.03 个百分点差异。固定 TexasSolver 的对手和后续行动，只将该手根节点换为本项目 6,000 轮策略，条件 EV 减少 0.000196 筹码。详细的三个预算、各动作 EV 及原始数值见 [第 18 局逐手诊断](../../../tests/external_river/README.md)。
 
 ## 复现
 
@@ -59,8 +59,8 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel 4
 (cd build && ctest -C Release -L original20 --output-on-failure -j 4)
 (cd build && ctest -C Release -R '^original[.]12[.]' -V)
-./build/river-gto replay examples/original20/river/18.replay.gto
-./build/river-gto compact examples/original20/river/18.spot.gto --iterations 6000
+./build/river-gto replay examples/benchmarks/original20/river/18.replay.gto
+./build/river-gto compact examples/benchmarks/original20/river/18.spot.gto --iterations 6000
 python tests/external_river/diagnose18.py ./build/river-gto
 ```
 

@@ -46,9 +46,9 @@ river_test(certificates.rational "accuracy;certificate;reference_math" "${Python
 # Keep the CTest inventory in sync when a manifest is regenerated.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${CMAKE_CURRENT_SOURCE_DIR}/action_lines.py" "${oracle_dir}/answers.json"
-  "${PROJECT_SOURCE_DIR}/examples/action-lines/manifest.json"
-  "${PROJECT_SOURCE_DIR}/examples/range-lines/manifest.json"
-  "${PROJECT_SOURCE_DIR}/examples/preflop-equity/manifest.json")
+  "${PROJECT_SOURCE_DIR}/examples/replays/action-lines/manifest.json"
+  "${PROJECT_SOURCE_DIR}/examples/replays/range-lines/manifest.json"
+  "${PROJECT_SOURCE_DIR}/examples/replays/preflop-equity/manifest.json")
 function(discover_cases output)
   execute_process(COMMAND "${Python3_EXECUTABLE}" ${ARGN}
                   RESULT_VARIABLE status OUTPUT_VARIABLE ids ERROR_VARIABLE error
@@ -164,7 +164,7 @@ endforeach()
 
 original_hand(21 original.21.6max.limped-turn "limped;turn" scenarios/limped 256000)
 
-python_suite(original-fixtures "interface;replay" scenarios/export "${PROJECT_SOURCE_DIR}/examples/original20" --check)
+python_suite(original-fixtures "interface;replay" scenarios/export "${PROJECT_SOURCE_DIR}/examples/benchmarks/original20" --check)
 
 # Compile the training-payoff hook only in the diagnostic executable.
 add_executable(river-cfr-dynamics cfr_dynamics.cpp "${PROJECT_SOURCE_DIR}/src/solver.cpp")

@@ -218,7 +218,12 @@ def main():
     )
     inputs = set(basic_inputs)
     rows = [basic(f) for f in basic_inputs]
-    for folder,method,pattern in [('action-lines',action,'*.spot.gto'),('range-lines',weighted,'*.spot.gto'),('preflop-equity',preflop,'*.spot.gto'),('side-pot-threshold',threshold,'*.gto')]:
+    for folder,method,pattern in [
+        ('replays/action-lines', action, '*.spot.gto'),
+        ('replays/range-lines', weighted, '*.spot.gto'),
+        ('replays/preflop-equity', preflop, '*.spot.gto'),
+        ('benchmarks/side-pot-threshold', threshold, '*.gto'),
+    ]:
         directory = EX / folder
         inputs.update(directory.rglob('*.gto'))
         rows.extend(method(f) for f in sorted(directory.rglob(pattern)))

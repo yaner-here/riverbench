@@ -120,7 +120,7 @@ def load_cases(manifest):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path, nargs="?")
-    parser.add_argument("--manifest", type=Path, default=ROOT / "examples/action-lines/manifest.json")
+    parser.add_argument("--manifest", type=Path, default=ROOT / "examples/replays/action-lines/manifest.json")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--case", help="run one case by exact ID")
     group.add_argument("--list", action="store_true", help="list case IDs for CTest discovery")

@@ -4,7 +4,7 @@
 
 ### 2p-flop-A · 固定底牌的行动线 2p-flop-A
 
-输入 `examples/action-lines/2p/2p-flop-A.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-flop-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [12, 24]，底池 36。
 
@@ -22,7 +22,7 @@
 
 ### 2p-flop-B · 固定底牌的行动线 2p-flop-B
 
-输入 `examples/action-lines/2p/2p-flop-B.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-flop-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 1 行动。整手投入 [18, 8]，底池 26。
 
@@ -40,7 +40,7 @@
 
 ### 2p-flop-C · 固定底牌的行动线 2p-flop-C
 
-输入 `examples/action-lines/2p/2p-flop-C.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-flop-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 1 行动。整手投入 [58, 34]，底池 92。
 
@@ -58,7 +58,7 @@
 
 ### 2p-preflop-A · 固定底牌的行动线 2p-preflop-A
 
-输入 `examples/action-lines/2p/2p-preflop-A.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-preflop-A.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 1 行动。整手投入 [6, 2]，底池 8。
 
@@ -76,7 +76,7 @@
 
 ### 2p-preflop-B · 固定底牌的行动线 2p-preflop-B
 
-输入 `examples/action-lines/2p/2p-preflop-B.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-preflop-B.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 0 行动。整手投入 [6, 16]，底池 22。
 
@@ -94,7 +94,7 @@
 
 ### 2p-preflop-C · 固定底牌的行动线 2p-preflop-C
 
-输入 `examples/action-lines/2p/2p-preflop-C.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-preflop-C.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 1 行动。整手投入 [32, 16]，底池 48。
 
@@ -112,7 +112,7 @@
 
 ### 2p-river-A · 固定底牌的行动线 2p-river-A
 
-输入 `examples/action-lines/2p/2p-river-A.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-river-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [18, 30]，底池 48。
 
@@ -130,7 +130,7 @@
 
 ### 2p-river-B · 固定底牌的行动线 2p-river-B
 
-输入 `examples/action-lines/2p/2p-river-B.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-river-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 1 行动。整手投入 [40, 30]，底池 70。
 
@@ -148,7 +148,7 @@
 
 ### 2p-river-C · 固定底牌的行动线 2p-river-C
 
-输入 `examples/action-lines/2p/2p-river-C.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-river-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 1 行动。整手投入 [74, 50]，底池 124。
 
@@ -166,7 +166,7 @@
 
 ### 2p-turn-A · 固定底牌的行动线 2p-turn-A
 
-输入 `examples/action-lines/2p/2p-turn-A.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-turn-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [12, 24]，底池 36。
 
@@ -184,7 +184,7 @@
 
 ### 2p-turn-B · 固定底牌的行动线 2p-turn-B
 
-输入 `examples/action-lines/2p/2p-turn-B.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-turn-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 1 行动。整手投入 [24, 14]，底池 38。
 
@@ -202,7 +202,7 @@
 
 ### 2p-turn-C · 固定底牌的行动线 2p-turn-C
 
-输入 `examples/action-lines/2p/2p-turn-C.spot.gto`。
+输入 `examples/replays/action-lines/2p/2p-turn-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 1 行动。整手投入 [74, 50]，底池 124。
 
@@ -220,7 +220,7 @@
 
 ### 3p-flop-A · 固定底牌的行动线 3p-flop-A
 
-输入 `examples/action-lines/3p/3p-flop-A.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-flop-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 1 行动。整手投入 [24, 6, 12]，底池 42。
 
@@ -238,7 +238,7 @@
 
 ### 3p-flop-B · 固定底牌的行动线 3p-flop-B
 
-输入 `examples/action-lines/3p/3p-flop-B.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-flop-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [8, 18, 18]，底池 44。
 
@@ -256,7 +256,7 @@
 
 ### 3p-flop-C · 固定底牌的行动线 3p-flop-C
 
-输入 `examples/action-lines/3p/3p-flop-C.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-flop-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [34, 58, 22]，底池 114。
 
@@ -274,7 +274,7 @@
 
 ### 3p-preflop-A · 固定底牌的行动线 3p-preflop-A
 
-输入 `examples/action-lines/3p/3p-preflop-A.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-preflop-A.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 1 行动。整手投入 [1, 2, 6]，底池 9。
 
@@ -292,7 +292,7 @@
 
 ### 3p-preflop-B · 固定底牌的行动线 3p-preflop-B
 
-输入 `examples/action-lines/3p/3p-preflop-B.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-preflop-B.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [16, 16, 6]，底池 38。
 
@@ -310,7 +310,7 @@
 
 ### 3p-preflop-C · 固定底牌的行动线 3p-preflop-C
 
-输入 `examples/action-lines/3p/3p-preflop-C.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-preflop-C.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 0 行动。整手投入 [16, 16, 32]，底池 64。
 
@@ -328,7 +328,7 @@
 
 ### 3p-river-A · 固定底牌的行动线 3p-river-A
 
-输入 `examples/action-lines/3p/3p-river-A.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-river-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 1 行动。整手投入 [30, 12, 18]，底池 60。
 
@@ -346,7 +346,7 @@
 
 ### 3p-river-B · 固定底牌的行动线 3p-river-B
 
-输入 `examples/action-lines/3p/3p-river-B.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-river-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [30, 40, 40]，底池 110。
 
@@ -364,7 +364,7 @@
 
 ### 3p-river-C · 固定底牌的行动线 3p-river-C
 
-输入 `examples/action-lines/3p/3p-river-C.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-river-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [50, 74, 38]，底池 162。
 
@@ -382,7 +382,7 @@
 
 ### 3p-turn-A · 固定底牌的行动线 3p-turn-A
 
-输入 `examples/action-lines/3p/3p-turn-A.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-turn-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 1 行动。整手投入 [24, 6, 12]，底池 42。
 
@@ -400,7 +400,7 @@
 
 ### 3p-turn-B · 固定底牌的行动线 3p-turn-B
 
-输入 `examples/action-lines/3p/3p-turn-B.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-turn-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [14, 24, 24]，底池 62。
 
@@ -418,7 +418,7 @@
 
 ### 3p-turn-C · 固定底牌的行动线 3p-turn-C
 
-输入 `examples/action-lines/3p/3p-turn-C.spot.gto`。
+输入 `examples/replays/action-lines/3p/3p-turn-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [50, 74, 38]，底池 162。
 
@@ -436,7 +436,7 @@
 
 ### 4p-flop-A · 固定底牌的行动线 4p-flop-A
 
-输入 `examples/action-lines/4p/4p-flop-A.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-flop-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 1 行动。整手投入 [24, 6, 6, 12]，底池 48。
 
@@ -454,7 +454,7 @@
 
 ### 4p-flop-B · 固定底牌的行动线 4p-flop-B
 
-输入 `examples/action-lines/4p/4p-flop-B.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-flop-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [8, 18, 18, 2]，底池 46。
 
@@ -472,7 +472,7 @@
 
 ### 4p-flop-C · 固定底牌的行动线 4p-flop-C
 
-输入 `examples/action-lines/4p/4p-flop-C.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-flop-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [34, 58, 22, 16]，底池 130。
 
@@ -490,7 +490,7 @@
 
 ### 4p-preflop-A · 固定底牌的行动线 4p-preflop-A
 
-输入 `examples/action-lines/4p/4p-preflop-A.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-preflop-A.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 1 行动。整手投入 [6, 2, 6, 0]，底池 14。
 
@@ -508,7 +508,7 @@
 
 ### 4p-preflop-B · 固定底牌的行动线 4p-preflop-B
 
-输入 `examples/action-lines/4p/4p-preflop-B.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-preflop-B.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [16, 2, 6, 16]，底池 40。
 
@@ -526,7 +526,7 @@
 
 ### 4p-preflop-C · 固定底牌的行动线 4p-preflop-C
 
-输入 `examples/action-lines/4p/4p-preflop-C.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-preflop-C.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 3 行动。整手投入 [16, 2, 32, 16]，底池 66。
 
@@ -544,7 +544,7 @@
 
 ### 4p-river-A · 固定底牌的行动线 4p-river-A
 
-输入 `examples/action-lines/4p/4p-river-A.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-river-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 1 行动。整手投入 [30, 12, 12, 18]，底池 72。
 
@@ -562,7 +562,7 @@
 
 ### 4p-river-B · 固定底牌的行动线 4p-river-B
 
-输入 `examples/action-lines/4p/4p-river-B.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-river-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [30, 40, 40, 24]，底池 134。
 
@@ -580,7 +580,7 @@
 
 ### 4p-river-C · 固定底牌的行动线 4p-river-C
 
-输入 `examples/action-lines/4p/4p-river-C.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-river-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [50, 74, 38, 32]，底池 194。
 
@@ -598,7 +598,7 @@
 
 ### 4p-turn-A · 固定底牌的行动线 4p-turn-A
 
-输入 `examples/action-lines/4p/4p-turn-A.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-turn-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 1 行动。整手投入 [24, 6, 6, 12]，底池 48。
 
@@ -616,7 +616,7 @@
 
 ### 4p-turn-B · 固定底牌的行动线 4p-turn-B
 
-输入 `examples/action-lines/4p/4p-turn-B.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-turn-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [14, 24, 24, 8]，底池 70。
 
@@ -634,7 +634,7 @@
 
 ### 4p-turn-C · 固定底牌的行动线 4p-turn-C
 
-输入 `examples/action-lines/4p/4p-turn-C.spot.gto`。
+输入 `examples/replays/action-lines/4p/4p-turn-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [50, 74, 38, 32]，底池 194。
 
@@ -652,7 +652,7 @@
 
 ### 5p-flop-A · 固定底牌的行动线 5p-flop-A
 
-输入 `examples/action-lines/5p/5p-flop-A.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-flop-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 1 行动。整手投入 [24, 6, 6, 6, 12]，底池 54。
 
@@ -670,7 +670,7 @@
 
 ### 5p-flop-B · 固定底牌的行动线 5p-flop-B
 
-输入 `examples/action-lines/5p/5p-flop-B.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-flop-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [8, 18, 18, 2, 18]，底池 64。
 
@@ -688,7 +688,7 @@
 
 ### 5p-flop-C · 固定底牌的行动线 5p-flop-C
 
-输入 `examples/action-lines/5p/5p-flop-C.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-flop-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [34, 58, 22, 16, 22]，底池 152。
 
@@ -706,7 +706,7 @@
 
 ### 5p-preflop-A · 固定底牌的行动线 5p-preflop-A
 
-输入 `examples/action-lines/5p/5p-preflop-A.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-preflop-A.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 1 行动。整手投入 [1, 2, 6, 0, 6]，底池 15。
 
@@ -724,7 +724,7 @@
 
 ### 5p-preflop-B · 固定底牌的行动线 5p-preflop-B
 
-输入 `examples/action-lines/5p/5p-preflop-B.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-preflop-B.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [1, 16, 6, 16, 16]，底池 55。
 
@@ -742,7 +742,7 @@
 
 ### 5p-preflop-C · 固定底牌的行动线 5p-preflop-C
 
-输入 `examples/action-lines/5p/5p-preflop-C.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-preflop-C.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 3 行动。整手投入 [1, 16, 32, 16, 16]，底池 81。
 
@@ -760,7 +760,7 @@
 
 ### 5p-river-A · 固定底牌的行动线 5p-river-A
 
-输入 `examples/action-lines/5p/5p-river-A.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-river-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 1 行动。整手投入 [30, 12, 12, 12, 18]，底池 84。
 
@@ -778,7 +778,7 @@
 
 ### 5p-river-B · 固定底牌的行动线 5p-river-B
 
-输入 `examples/action-lines/5p/5p-river-B.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-river-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [30, 40, 40, 24, 40]，底池 174。
 
@@ -796,7 +796,7 @@
 
 ### 5p-river-C · 固定底牌的行动线 5p-river-C
 
-输入 `examples/action-lines/5p/5p-river-C.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-river-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [50, 74, 38, 32, 38]，底池 232。
 
@@ -814,7 +814,7 @@
 
 ### 5p-turn-A · 固定底牌的行动线 5p-turn-A
 
-输入 `examples/action-lines/5p/5p-turn-A.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-turn-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 1 行动。整手投入 [24, 6, 6, 6, 12]，底池 54。
 
@@ -832,7 +832,7 @@
 
 ### 5p-turn-B · 固定底牌的行动线 5p-turn-B
 
-输入 `examples/action-lines/5p/5p-turn-B.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-turn-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [14, 24, 24, 8, 24]，底池 94。
 
@@ -850,7 +850,7 @@
 
 ### 5p-turn-C · 固定底牌的行动线 5p-turn-C
 
-输入 `examples/action-lines/5p/5p-turn-C.spot.gto`。
+输入 `examples/replays/action-lines/5p/5p-turn-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [50, 74, 38, 32, 38]，底池 232。
 
@@ -868,7 +868,7 @@
 
 ### 6p-flop-A · 固定底牌的行动线 6p-flop-A
 
-输入 `examples/action-lines/6p/6p-flop-A.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-flop-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 1 行动。整手投入 [24, 6, 6, 6, 6, 12]，底池 60。
 
@@ -886,7 +886,7 @@
 
 ### 6p-flop-B · 固定底牌的行动线 6p-flop-B
 
-输入 `examples/action-lines/6p/6p-flop-B.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-flop-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [8, 18, 18, 2, 18, 2]，底池 66。
 
@@ -904,7 +904,7 @@
 
 ### 6p-flop-C · 固定底牌的行动线 6p-flop-C
 
-输入 `examples/action-lines/6p/6p-flop-C.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-flop-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [34, 58, 22, 16, 22, 16]，底池 168。
 
@@ -922,7 +922,7 @@
 
 ### 6p-preflop-A · 固定底牌的行动线 6p-preflop-A
 
-输入 `examples/action-lines/6p/6p-preflop-A.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-preflop-A.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 1 行动。整手投入 [6, 2, 6, 0, 6, 0]，底池 20。
 
@@ -940,7 +940,7 @@
 
 ### 6p-preflop-B · 固定底牌的行动线 6p-preflop-B
 
-输入 `examples/action-lines/6p/6p-preflop-B.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-preflop-B.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [16, 2, 6, 16, 16, 0]，底池 56。
 
@@ -958,7 +958,7 @@
 
 ### 6p-preflop-C · 固定底牌的行动线 6p-preflop-C
 
-输入 `examples/action-lines/6p/6p-preflop-C.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-preflop-C.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 3 行动。整手投入 [16, 2, 32, 16, 16, 0]，底池 82。
 
@@ -976,7 +976,7 @@
 
 ### 6p-river-A · 固定底牌的行动线 6p-river-A
 
-输入 `examples/action-lines/6p/6p-river-A.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-river-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 1 行动。整手投入 [30, 12, 12, 12, 12, 18]，底池 96。
 
@@ -994,7 +994,7 @@
 
 ### 6p-river-B · 固定底牌的行动线 6p-river-B
 
-输入 `examples/action-lines/6p/6p-river-B.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-river-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [30, 40, 40, 24, 40, 24]，底池 198。
 
@@ -1012,7 +1012,7 @@
 
 ### 6p-river-C · 固定底牌的行动线 6p-river-C
 
-输入 `examples/action-lines/6p/6p-river-C.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-river-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [50, 74, 38, 32, 38, 32]，底池 264。
 
@@ -1030,7 +1030,7 @@
 
 ### 6p-turn-A · 固定底牌的行动线 6p-turn-A
 
-输入 `examples/action-lines/6p/6p-turn-A.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-turn-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 1 行动。整手投入 [24, 6, 6, 6, 6, 12]，底池 60。
 
@@ -1048,7 +1048,7 @@
 
 ### 6p-turn-B · 固定底牌的行动线 6p-turn-B
 
-输入 `examples/action-lines/6p/6p-turn-B.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-turn-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [14, 24, 24, 8, 24, 8]，底池 102。
 
@@ -1066,7 +1066,7 @@
 
 ### 6p-turn-C · 固定底牌的行动线 6p-turn-C
 
-输入 `examples/action-lines/6p/6p-turn-C.spot.gto`。
+输入 `examples/replays/action-lines/6p/6p-turn-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [50, 74, 38, 32, 38, 32]，底池 264。
 
@@ -1084,7 +1084,7 @@
 
 ### 7p-flop-A · 固定底牌的行动线 7p-flop-A
 
-输入 `examples/action-lines/7p/7p-flop-A.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-flop-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 1 行动。整手投入 [24, 6, 6, 6, 6, 6, 12]，底池 66。
 
@@ -1102,7 +1102,7 @@
 
 ### 7p-flop-B · 固定底牌的行动线 7p-flop-B
 
-输入 `examples/action-lines/7p/7p-flop-B.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-flop-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [8, 18, 18, 2, 18, 2, 18]，底池 84。
 
@@ -1120,7 +1120,7 @@
 
 ### 7p-flop-C · 固定底牌的行动线 7p-flop-C
 
-输入 `examples/action-lines/7p/7p-flop-C.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-flop-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [34, 58, 22, 16, 22, 16, 22]，底池 190。
 
@@ -1138,7 +1138,7 @@
 
 ### 7p-preflop-A · 固定底牌的行动线 7p-preflop-A
 
-输入 `examples/action-lines/7p/7p-preflop-A.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-preflop-A.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 1 行动。整手投入 [1, 2, 6, 0, 6, 0, 6]，底池 21。
 
@@ -1156,7 +1156,7 @@
 
 ### 7p-preflop-B · 固定底牌的行动线 7p-preflop-B
 
-输入 `examples/action-lines/7p/7p-preflop-B.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-preflop-B.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [1, 16, 6, 16, 16, 0, 16]，底池 71。
 
@@ -1174,7 +1174,7 @@
 
 ### 7p-preflop-C · 固定底牌的行动线 7p-preflop-C
 
-输入 `examples/action-lines/7p/7p-preflop-C.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-preflop-C.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 3 行动。整手投入 [1, 16, 32, 16, 16, 0, 16]，底池 97。
 
@@ -1192,7 +1192,7 @@
 
 ### 7p-river-A · 固定底牌的行动线 7p-river-A
 
-输入 `examples/action-lines/7p/7p-river-A.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-river-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 1 行动。整手投入 [30, 12, 12, 12, 12, 12, 18]，底池 108。
 
@@ -1210,7 +1210,7 @@
 
 ### 7p-river-B · 固定底牌的行动线 7p-river-B
 
-输入 `examples/action-lines/7p/7p-river-B.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-river-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [30, 40, 40, 24, 40, 24, 40]，底池 238。
 
@@ -1228,7 +1228,7 @@
 
 ### 7p-river-C · 固定底牌的行动线 7p-river-C
 
-输入 `examples/action-lines/7p/7p-river-C.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-river-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [50, 74, 38, 32, 38, 32, 38]，底池 302。
 
@@ -1246,7 +1246,7 @@
 
 ### 7p-turn-A · 固定底牌的行动线 7p-turn-A
 
-输入 `examples/action-lines/7p/7p-turn-A.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-turn-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 1 行动。整手投入 [24, 6, 6, 6, 6, 6, 12]，底池 66。
 
@@ -1264,7 +1264,7 @@
 
 ### 7p-turn-B · 固定底牌的行动线 7p-turn-B
 
-输入 `examples/action-lines/7p/7p-turn-B.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-turn-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [14, 24, 24, 8, 24, 8, 24]，底池 126。
 
@@ -1282,7 +1282,7 @@
 
 ### 7p-turn-C · 固定底牌的行动线 7p-turn-C
 
-输入 `examples/action-lines/7p/7p-turn-C.spot.gto`。
+输入 `examples/replays/action-lines/7p/7p-turn-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [50, 74, 38, 32, 38, 32, 38]，底池 302。
 
@@ -1300,7 +1300,7 @@
 
 ### 8p-flop-A · 固定底牌的行动线 8p-flop-A
 
-输入 `examples/action-lines/8p/8p-flop-A.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-flop-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 1 行动。整手投入 [24, 6, 6, 6, 6, 6, 6, 12]，底池 72。
 
@@ -1318,7 +1318,7 @@
 
 ### 8p-flop-B · 固定底牌的行动线 8p-flop-B
 
-输入 `examples/action-lines/8p/8p-flop-B.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-flop-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [8, 18, 18, 2, 18, 2, 18, 2]，底池 86。
 
@@ -1336,7 +1336,7 @@
 
 ### 8p-flop-C · 固定底牌的行动线 8p-flop-C
 
-输入 `examples/action-lines/8p/8p-flop-C.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-flop-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h，座位 0 行动。整手投入 [34, 58, 22, 16, 22, 16, 22, 16]，底池 206。
 
@@ -1354,7 +1354,7 @@
 
 ### 8p-preflop-A · 固定底牌的行动线 8p-preflop-A
 
-输入 `examples/action-lines/8p/8p-preflop-A.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-preflop-A.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 1 行动。整手投入 [6, 2, 6, 0, 6, 0, 6, 0]，底池 26。
 
@@ -1372,7 +1372,7 @@
 
 ### 8p-preflop-B · 固定底牌的行动线 8p-preflop-B
 
-输入 `examples/action-lines/8p/8p-preflop-B.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-preflop-B.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [16, 2, 6, 16, 16, 0, 16, 0]，底池 72。
 
@@ -1390,7 +1390,7 @@
 
 ### 8p-preflop-C · 固定底牌的行动线 8p-preflop-C
 
-输入 `examples/action-lines/8p/8p-preflop-C.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-preflop-C.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 3 行动。整手投入 [16, 2, 32, 16, 16, 0, 16, 0]，底池 98。
 
@@ -1408,7 +1408,7 @@
 
 ### 8p-river-A · 固定底牌的行动线 8p-river-A
 
-输入 `examples/action-lines/8p/8p-river-A.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-river-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 1 行动。整手投入 [30, 12, 12, 12, 12, 12, 12, 18]，底池 120。
 
@@ -1426,7 +1426,7 @@
 
 ### 8p-river-B · 固定底牌的行动线 8p-river-B
 
-输入 `examples/action-lines/8p/8p-river-B.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-river-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [30, 40, 40, 24, 40, 24, 40, 24]，底池 262。
 
@@ -1444,7 +1444,7 @@
 
 ### 8p-river-C · 固定底牌的行动线 8p-river-C
 
-输入 `examples/action-lines/8p/8p-river-C.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-river-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s 9c，座位 0 行动。整手投入 [50, 74, 38, 32, 38, 32, 38, 32]，底池 334。
 
@@ -1462,7 +1462,7 @@
 
 ### 8p-turn-A · 固定底牌的行动线 8p-turn-A
 
-输入 `examples/action-lines/8p/8p-turn-A.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-turn-A.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 1 行动。整手投入 [24, 6, 6, 6, 6, 6, 6, 12]，底池 72。
 
@@ -1480,7 +1480,7 @@
 
 ### 8p-turn-B · 固定底牌的行动线 8p-turn-B
 
-输入 `examples/action-lines/8p/8p-turn-B.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-turn-B.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [14, 24, 24, 8, 24, 8, 24, 8]，底池 134。
 
@@ -1498,7 +1498,7 @@
 
 ### 8p-turn-C · 固定底牌的行动线 8p-turn-C
 
-输入 `examples/action-lines/8p/8p-turn-C.spot.gto`。
+输入 `examples/replays/action-lines/8p/8p-turn-C.spot.gto`。
 
 决策点：公共牌 2c 3d 7h 8s，座位 0 行动。整手投入 [50, 74, 38, 32, 38, 32, 38, 32]，底池 334。
 

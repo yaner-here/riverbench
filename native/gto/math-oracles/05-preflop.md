@@ -4,7 +4,7 @@
 
 ### 2p-weighted-3bet · 加权 3-bet 2p-weighted-3bet
 
-输入 `examples/preflop-equity/2p-weighted-3bet.spot.gto`。
+输入 `examples/replays/preflop-equity/2p-weighted-3bet.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 0 行动。整手投入 [6, 16]，底池 22。
 
@@ -28,7 +28,7 @@ AA 跟注 1，55 弃牌 1；后续街过牌。其他人已投入不可收回的�
 
 ### 3p-weighted-3bet · 加权 3-bet 3p-weighted-3bet
 
-输入 `examples/preflop-equity/3p-weighted-3bet.spot.gto`。
+输入 `examples/replays/preflop-equity/3p-weighted-3bet.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [16, 16, 6]，底池 38。
 
@@ -52,7 +52,7 @@ AA 跟注 1，55 弃牌 1；后续街过牌。其他人已投入不可收回的�
 
 ### 4p-weighted-3bet · 加权 3-bet 4p-weighted-3bet
 
-输入 `examples/preflop-equity/4p-weighted-3bet.spot.gto`。
+输入 `examples/replays/preflop-equity/4p-weighted-3bet.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [16, 2, 6, 16]，底池 40。
 
@@ -76,7 +76,7 @@ AA 跟注 1，55 弃牌 1；后续街过牌。其他人已投入不可收回的�
 
 ### 5p-weighted-3bet · 加权 3-bet 5p-weighted-3bet
 
-输入 `examples/preflop-equity/5p-weighted-3bet.spot.gto`。
+输入 `examples/replays/preflop-equity/5p-weighted-3bet.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [1, 16, 6, 16, 16]，底池 55。
 
@@ -100,7 +100,7 @@ AA 跟注 1，55 弃牌 1；后续街过牌。其他人已投入不可收回的�
 
 ### 6p-weighted-3bet · 加权 3-bet 6p-weighted-3bet
 
-输入 `examples/preflop-equity/6p-weighted-3bet.spot.gto`。
+输入 `examples/replays/preflop-equity/6p-weighted-3bet.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [16, 2, 6, 16, 16, 0]，底池 56。
 
@@ -124,7 +124,7 @@ AA 跟注 1，55 弃牌 1；后续街过牌。其他人已投入不可收回的�
 
 ### 7p-weighted-3bet · 加权 3-bet 7p-weighted-3bet
 
-输入 `examples/preflop-equity/7p-weighted-3bet.spot.gto`。
+输入 `examples/replays/preflop-equity/7p-weighted-3bet.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [1, 16, 6, 16, 16, 0, 16]，底池 71。
 
@@ -148,7 +148,7 @@ AA 跟注 1，55 弃牌 1；后续街过牌。其他人已投入不可收回的�
 
 ### 8p-weighted-3bet · 加权 3-bet 8p-weighted-3bet
 
-输入 `examples/preflop-equity/8p-weighted-3bet.spot.gto`。
+输入 `examples/replays/preflop-equity/8p-weighted-3bet.spot.gto`。
 
 决策点：公共牌 尚未发牌，座位 2 行动。整手投入 [16, 2, 6, 16, 16, 0, 16, 0]，底池 72。
 

@@ -21,13 +21,13 @@
 | 转牌 | 11–15、21 | 6 | donk、边池、多人 limp 底池及跨街决策 |
 | 河牌 | 16–20 | 5 | 双人河牌诈唬、多个下注尺寸和加注全下 |
 
-现金桌为 **15 局**，ICM 锦标赛为 **6 局**（2、4、7、9、13、14）。编号与完整牌谱见 [原创牌局目录](../examples/original20/README.md)。TexasSolver 的参考策略和版本见 [河牌对拍](external_river/README.md)。
+现金桌为 **15 局**，ICM 锦标赛为 **6 局**（2、4、7、9、13、14）。编号与完整牌谱见 [原创牌局目录](../examples/benchmarks/original20/README.md)。TexasSolver 的参考策略和版本见 [河牌对拍](external_river/README.md)。
 
 ## 其他测试组
 
 | 类别 | CTest 标签或名称 | 范围 |
 |---|---|---|
-| 新增独立求解器对拍 | `external_postflop`、`reference_external` | 三个独立编号用例，覆盖整副牌发牌的翻牌和转牌，以及公开河牌策略导入。见 [输入、结果和复现方法](../examples/external-postflop/README.md) |
+| 新增独立求解器对拍 | `external_postflop`、`reference_external` | 三个独立编号用例，覆盖整副牌发牌的翻牌和转牌，以及公开河牌策略导入。见 [输入、结果和复现方法](../examples/benchmarks/external-postflop/README.md) |
 | 公开题目与文章 | `reference_published` | GTO Wizard 玩具题、GTO Mentor 河牌、Kuhn 论文和其他公开河牌用例 |
 | 规则、牌力、结算 | `rules`、`coverage` | 合法动作、花色、摊牌、主池和边池、抽水、完整底牌组合覆盖 |
 | 行动线与数据一致性 | `replay` | 从盲注回放牌谱、验证求解快照与生成输入 |

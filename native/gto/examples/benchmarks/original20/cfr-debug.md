@@ -134,18 +134,18 @@ cmake --build build --config Release --parallel 4
 下面通过同一个 CLI 直接覆盖原局预算。前两条复现当前两个正式高预算测试，只指定迭代数与 work。第三条示范取消文件的工作量上限，按 16,000 轮运行。第四条独立打开早停，可复验上文对比的 BTN 行动。要审计旧版同步终点，从 Git 标签 `v1.4.2` 构建历史 CLI。
 
 ```bash
-build/river-gto solve examples/original20/turn/12.spot.gto --algorithm cfr --iterations 400000 --max-work 4000000000 --timing > 12.policy.json
-build/river-gto solve examples/original20/turn/21.spot.gto --algorithm cfr --iterations 256000 --max-work 4000000000 --timing > 21.policy.json
-build/river-gto solve examples/original20/turn/12.spot.gto --algorithm cfr --iterations 16000 --max-work unlimited --timing
-build/river-gto solve examples/original20/turn/21.spot.gto --algorithm cfr --iterations 256000 --max-work 4000000000 --target-nash-conv 0.028 > 21.target.json
+build/river-gto solve examples/benchmarks/original20/turn/12.spot.gto --algorithm cfr --iterations 400000 --max-work 4000000000 --timing > 12.policy.json
+build/river-gto solve examples/benchmarks/original20/turn/21.spot.gto --algorithm cfr --iterations 256000 --max-work 4000000000 --timing > 21.policy.json
+build/river-gto solve examples/benchmarks/original20/turn/12.spot.gto --algorithm cfr --iterations 16000 --max-work unlimited --timing
+build/river-gto solve examples/benchmarks/original20/turn/21.spot.gto --algorithm cfr --iterations 256000 --max-work 4000000000 --target-nash-conv 0.028 > 21.target.json
 python3 tests/scenarios/cfr_deviation.py --case 21 --policy 21.target.json --node 5 8s7h 0:check/1:raise_to:6/2:fold
 ```
 
 以下诊断只对同步普通 CFR 的同轮经验分布计算遗憾。诊断器的 work 包含中途评估，复现工作量时要使用相同检查点。高精度对拍的逐项容差为 1e−8，双人对照的独立线性规划需要 NumPy 和 SciPy。
 
 ```bash
-build/river-cfr-dynamics examples/original20/turn/12.spot.gto 64 4000 8000 16000 64000 200000 400000 --max-work 4000000000
-build/river-cfr-dynamics examples/original20/turn/21.spot.gto 64 4000 8000 16000 64000 200000 256000 --max-work 4000000000
+build/river-cfr-dynamics examples/benchmarks/original20/turn/12.spot.gto 64 4000 8000 16000 64000 200000 400000 --max-work 4000000000
+build/river-cfr-dynamics examples/benchmarks/original20/turn/21.spot.gto 64 4000 8000 16000 64000 200000 256000 --max-work 4000000000
 python3 tests/scenarios/cfr_trace.py build/river-cfr-dynamics --case 12 --checkpoints 128 256 --precision 50
 ```
 

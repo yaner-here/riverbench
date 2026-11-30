@@ -43,7 +43,7 @@ def independent_decisions():
     # One opponent always calls a bet and has no bet after a check. With AA,
     # betting wins 15 net; with QQ, checking loses 5. In ICM, compute prize
     # equity from ordered first/second finish probabilities before averaging.
-    locked = model("public/wizard-polar.gto") + "\nip_bets 3\nlock 1 0:raise_to:10 * call=1\n"
+    locked = model("benchmarks/public/wizard-polar.gto") + "\nip_bets 3\nlock 1 0:raise_to:10 * call=1\n"
     def prize(stack):
         total = sum(stack)
         return 50*stack[0]/total + sum(25*x/total*stack[0]/(total-x) for x in stack[1:])
@@ -90,14 +90,14 @@ def main():
     independent_decisions()
     # The 969 compatible deals have the same river legal-action tree. Under
     # this node limit, compare to the published 75%-pot GTO Mentor chip EV.
-    mentor = solve(model("public/mentor-river.gto", nodes=300), 2000)
+    mentor = solve(model("benchmarks/public/mentor-river.gto", nodes=300), 2000)
     assert mentor["joint_hands"] == 969 and 0 <= mentor["nash_conv"] <= 0.03
     check_close("Mentor IP gross EV", mentor["expected_utility_by_seat"][1] + 10, 11.15, 0.015)
 
     # Budget equals a measured fixed-round solve including its one reporting
     # pass. The extended maximum must still allow that same quality, even if
     # there is room for only a single evaluation at the end.
-    kuhn = "public/kuhn-three.gto"
+    kuhn = "benchmarks/public/kuhn-three.gto"
     minimum = solve(model(kuhn, nodes=100), 1)["work"]
     solve(model(kuhn, nodes=100, work=minimum), 1)
     solve(model(kuhn, nodes=100, work=1), 1, error="budget_exceeded")
@@ -110,13 +110,13 @@ def main():
 
     # Six seats, private blockers and public turn/river chance. This cap
     # accommodates certification but is far below the optional iteration cap.
-    turn = solve(model("range-lines/six-handed-squeeze-overcall.spot.gto", work=170000), 10000, 2)
+    turn = solve(model("replays/range-lines/six-handed-squeeze-overcall.spot.gto", work=170000), 10000, 2)
     assert turn["stop_reason"] == "target_reached" and turn["work"] <= 170000
     check_close("six-seat turn chip conservation", sum(turn["expected_utility_by_seat"]), 0, 1e-9)
 
     # Exact checkdown: an explicit target may finish early. Without a target
     # the caller requested every iteration, so a partial result is an error.
-    exact = "preflop-equity/6p-weighted-3bet.spot.gto"
+    exact = "replays/preflop-equity/6p-weighted-3bet.spot.gto"
     option = "\ncheckdown_exact 1\n"
     fixed = solve(model(exact) + option, 12)
     capped = model(exact, work=fixed["work"]) + option

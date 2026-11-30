@@ -109,7 +109,7 @@ def fixtures(cli):
         ("equal", 3/13, [-1,-2,-18,-2,0,-74,59,38], None),
         ("above", 3/5, [-1,-2,-18,-2,0,2.8,59,-38.8], "call")
     ):
-        r = run(cli, "solve", ROOT / "examples/side-pot-threshold" / (name + ".gto"))
+        r = run(cli, "solve", ROOT / "examples/benchmarks/side-pot-threshold" / (name + ".gto"))
         vector(r["expected_utility_by_seat"], ideal, 1e-4)
         vector(r["best_response_utility_by_seat"], ideal, 1e-4)
         near(r["nash_conv"], 0, 1e-4)

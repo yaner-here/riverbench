@@ -239,7 +239,7 @@ def loadpol(path):
 
 if __name__=='__main__':
     import sys
-    for f in sorted((EX/'range-lines').glob('*.spot.gto')):
+    for f in sorted((EX/'replays/range-lines').glob('*.spot.gto')):
         g=Game(f);name=f.name.removesuffix('.spot.gto');path=D/'certificates'/(name+'.json')
         if '--verify' in sys.argv:
             pol=loadpol(path);v,br=g.eval(pol); cert=json.loads(path.read_text())
