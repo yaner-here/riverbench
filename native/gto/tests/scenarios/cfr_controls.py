@@ -11,7 +11,8 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from three_way_turn import ROOT, run
+from original_fixtures import fixture_path
+from three_way_turn import run
 from sequence_oracle import Game, minimax
 from sequence_policy import exported_policy
 
@@ -46,7 +47,7 @@ def audit(game, result, frozen=()):
 
 
 def experiment(cli, number, budgets):
-    path = ROOT / "examples/benchmarks/original20" / "turn" / f"{number}.spot.gto"
+    path = fixture_path(number, "spot")
     original = path.read_text()
     game = Game(path)
     frozen = [p for p in game.players if p not in LEARNERS]

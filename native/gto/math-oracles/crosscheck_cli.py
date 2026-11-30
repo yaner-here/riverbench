@@ -40,13 +40,14 @@ def main(cli):
     action_count = 0
     for path in sorted((HERE / "certificates").glob("*.json")):
         cert = json.loads(path.read_text(encoding="utf-8"))
-        source = (PROJECT / "examples/replays/range-lines" / (path.stem + ".spot.gto")).read_text()
+        answer = by_id[path.stem]
+        source = (PROJECT / answer["file"]).read_text(encoding="utf-8")
         rows = cert["policy"]
         result = solve_with_locks(cli, source, rows)
         assert len(result["expected_utility_by_seat"]) == len(cert["ev"])
         for seat, ev in enumerate(cert["ev"]):
             check(result["expected_utility_by_seat"][seat], ev, f"{path.stem}, seat {seat} EV")
-        exact = by_id[path.stem]["conditional_ev"]
+        exact = answer["conditional_ev"]
         root_rows = [row for row in result["strategy"] if not row["history"]]
         covered = set()
         for row in root_rows:

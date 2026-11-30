@@ -8,7 +8,7 @@ from pathlib import Path
 from blackbox import near, vector
 
 CLI = Path(sys.argv[1]).resolve()
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples"
+EXAMPLES = Path(__file__).resolve().parents[1] / "tests/examples"
 
 
 def solve(text, error=None):
@@ -45,7 +45,7 @@ def compare_fixed_profile(text):
 
 
 def main():
-    six = (EXAMPLES/"replays/preflop-equity/6p-weighted-3bet.spot.gto").read_text()
+    six = (EXAMPLES/"preflop/6p-weighted-3bet.spot.gto").read_text()
     compare_fixed_profile(six + "\nlock 2 - * fold=0.375 call=0.625\n")
     full = re.sub(r"^deck .*", "deck 0", six, flags=re.M)
     exact = solve(full+"checkdown_exact 1\n")
@@ -71,11 +71,11 @@ def main():
         near(ev["fold"], -6, 1e-10)
     assert len(exact["strategy"]) == len(gross)
     for variant in ("plo4","plo5"):
-        model = (EXAMPLES/f"basics/rules/royal-board-{variant}.gto").read_text()
+        model = (EXAMPLES/f"river/royal-board-{variant}.spot.gto").read_text()
         model = model.replace("board 5 As Ks Qs Js Ts","board 3 As Ks Qs")
         model = model.replace("deck 5 As Ks Qs Js Ts","deck 5 Js Ts 7s 7h 6c")
         compare_fixed_profile(model)
-    side = (EXAMPLES/"basics/rules/side-pots-4-10-16.gto").read_text()
+    side = (EXAMPLES/"river/side-pots-4-10-16.spot.gto").read_text()
     side = side.replace("board 5 2c 3d 7h 8s 9c","board 4 2c 3d 7h 8s")
     side = side.replace("deck 5 2c 3d 7h 8s 9c","deck 4 9c Kc Ac Qc")
     side = side.replace("rake 1 0 0 0","rake 1 0.05 4 1")

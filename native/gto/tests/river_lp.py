@@ -1,7 +1,7 @@
 """Optional independent river oracle. Run: python tests/river_lp.py build/river-gto
 
 Requires NumPy and SciPy. LPs for both seats certify the equilibrium value of
-examples/basics/strategy/river-lp-blockers.gto. Pure plans prescribe an action per private
+tests/examples/river/river-lp-blockers.spot.gto. Pure plans prescribe an action per private
 hand, including OOP's reaction to a raise. Plans cannot observe opposing cards.
 """
 import argparse
@@ -21,7 +21,7 @@ except ModuleNotFoundError as exc:
     sys.exit(77)
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "examples/basics/strategy/river-lp-blockers.gto"
+FIXTURE = ROOT / "tests/examples/river/river-lp-blockers.spot.gto"
 # On 2c 3d 7h 8s 9c the ordinal scores are pair of fours (1), JJ (2),
 # QQ (3), AA (4), set of eights (5), nine-high (6) and jack-high straight (7).
 OOP = [(("Js", "Tc"), 2, 7), (("Ad", "Ah"), 3, 4),

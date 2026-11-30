@@ -11,7 +11,9 @@ from pathlib import Path
 import json, math
 
 D=Path(__file__).resolve().parent
-EX=D.parent/'examples'
+ROOT = D.parent
+EX = ROOT / 'tests/examples'
+REPLAY_FIXTURES = ROOT / 'tests/replay-fixtures'
 def read(path):
     m=dict(seats=[],menu={})
     for line in path.read_text().splitlines():
@@ -239,7 +241,9 @@ def loadpol(path):
 
 if __name__=='__main__':
     import sys
-    for f in sorted((EX/'replays/range-lines').glob('*.spot.gto')):
+    cases = json.loads((REPLAY_FIXTURES / 'range-lines.json').read_text(encoding='utf-8'))
+    spots = [(REPLAY_FIXTURES / case['spot']).resolve() for case in cases]
+    for f in sorted(spots, key=lambda path: path.name):
         g=Game(f);name=f.name.removesuffix('.spot.gto');path=D/'certificates'/(name+'.json')
         if '--verify' in sys.argv:
             pol=loadpol(path);v,br=g.eval(pol); cert=json.loads(path.read_text())

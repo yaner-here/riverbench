@@ -1,6 +1,5 @@
 """Emit per-case mathematical answers from the inputs, analytic formulas and independently checked certificates."""
-from sequence_oracle import D,EX,F,Game,loadpol,read
-from pathlib import Path
+from sequence_oracle import D, EX, REPLAY_FIXTURES, ROOT, F, Game, loadpol, read
 from collections import Counter
 import json
 
@@ -24,14 +23,14 @@ def snapshot(f):
         last_full_raise=m['inc'],raises_this_street=m['count'])
 def row_for(f,family,title):
     return dict(id=f.name.removesuffix('.spot.gto').removesuffix('.gto'),family=family,
-        file=f.relative_to(EX.parent).as_posix(),title=title,kind="严格解",root=snapshot(f))
+        file=f.relative_to(ROOT).as_posix(),title=title,kind="严格解",root=snapshot(f))
 def purecheck(f,v,d):
     row=row_for(f,'基础','强制过牌与摊牌')
     row.update(derivation=d,strategy='在有决策的节点唯一合法动作 check，概率 1。',root_actions=['check'])
     chips_ev(row,v);return row
 
 def basic(f):
-    n=f.stem
+    n=f.name.removesuffix('.spot.gto')
     if n in ('three-way-river','three-way-all-in'):
         note='座位 2 已全下，只剩两条过牌策略行。' if n.endswith('all-in') else '三名玩家均过牌。'
         return purecheck(f,[20,-10,-10],'三家各投 10；一对 A 胜出，获 30−10=20。'+note)
@@ -68,7 +67,7 @@ def basic(f):
 def paired(f,family,title):
     row=row_for(f,family,title)
     replay=f.with_name(f.name.replace('.spot.','.replay.'))
-    row['replay']=replay.relative_to(EX.parent).as_posix()
+    row['replay']=replay.relative_to(ROOT).as_posix()
     row['path']=[x for x in replay.read_text().splitlines() if x.startswith(('play ','deal '))]
     row['legal']=legal_root(f)
     return row
@@ -81,7 +80,10 @@ def legal_root(f):
     return acts
 
 def action(f):
-    row=paired(f,'84 条行动线','固定底牌的行动线 '+f.name.split('.')[0])
+    prefix, _, line = f.name.removesuffix('.spot.gto').rpartition('-')
+    case_id = f'{prefix}-{line.upper()}'
+    row=paired(f,'84 条行动线','固定底牌的行动线 '+case_id)
+    row['id'] = case_id
     root=row['root'];p=root['actor'];payments=root['committed'];pot=root['pot'];v=[-x for x in payments];v[p]+=pot
     row['derivation']=f'牌堆限制使 {p} 号的 AA 摊牌必胜。{p} 号已投 {payments[p]}，底池为 {pot}；继续即可净得 {pot}−{payments[p]}={v[p]}，其他人无法通过再付费提高收益。'
     row['strategy']='给出一组均衡：持 AA 者跟注，所有其他玩家在面对追投时弃牌，可免费过牌时过牌。若 AA 有合法加注，也可在弱牌随后弃牌的均衡延续下加注，获得相同净值。'
@@ -97,8 +99,10 @@ def preflop(f):
     chips_ev(row,v);return row
 
 def threshold(f):
-    row=row_for(f,'八人边池门槛','八人边池抓诈唬 '+f.stem)
-    q={'below':F(1,5),'equal':F(3,13),'above':F(3,5)}[f.stem]
+    case_id = f.name.removesuffix('.spot.gto').removeprefix('side-pot-threshold-')
+    row=row_for(f,'八人边池门槛','八人边池抓诈唬 '+case_id)
+    row['id'] = case_id
+    q={'below':F(1,5),'equal':F(3,13),'above':F(3,5)}[case_id]
     fold=-74;call=208*q-122;raise_=272*q-186;best=max(fold,call,raise_)
     acts={'fold':fold,'call':call,'raise_to:112':raise_}
     row.update(derivation=f'主池 77 恒归短码 6，付 18 后净赚 59。若 5 号跟 48，边池为 208；面对诈唬的比例 q={q}，跟注 EV=208q−122={call}。若加到 112，价值牌跟、诈唬牌弃，EV=q×86−(1−q)×186={raise_}。弃牌为 −74。',strategy='、'.join(a for a,val in acts.items() if val==best)+' 为根最佳动作；7 号面对加注时 K♥9♣ 跟、J♦T♦ 弃。若出现两种并列最佳动作，可任意混合。',root_optimal=[a for a,val in acts.items() if val==best],conditional_ev={'AdQd':acts,'KsQs':acts})
@@ -211,26 +215,35 @@ def detail(row):
     if 'certificate' in row:parts+=['全树信息集策略与有理数证书见 ['+row['id']+']('+row['certificate']+')。','']
     return parts
 def main():
-    # The LP fixture has its own independent matrix-game oracle in tests/river_lp.py.
+    basic_names = (
+        'hidden-hand-best-response', 'polarized-bet-*', 'royal-board-*',
+        'side-pots-4-10-16', 'ten-way-*', 'three-way-all-in', 'three-way-odd-chip',
+        'three-way-river', 'turn-two-rivers', 'weighted-blocker',
+    )
     basic_inputs = sorted(
-        (f for f in (EX / 'basics').glob('*/*.gto') if f.name != 'river-lp-blockers.gto'),
+        (f for name in basic_names for f in EX.glob(f'*/{name}.spot.gto')),
         key=lambda f: f.name,
     )
     inputs = set(basic_inputs)
-    rows = [basic(f) for f in basic_inputs]
-    for folder,method,pattern in [
-        ('replays/action-lines', action, '*.spot.gto'),
-        ('replays/range-lines', weighted, '*.spot.gto'),
-        ('replays/preflop-equity', preflop, '*.spot.gto'),
-        ('benchmarks/side-pot-threshold', threshold, '*.gto'),
+    rows = [dict(basic(f), suite='basic') for f in basic_inputs]
+    for suite, method in [
+        ('action-lines', action),
+        ('range-lines', weighted),
+        ('preflop-equity', preflop),
     ]:
-        directory = EX / folder
-        inputs.update(directory.rglob('*.gto'))
-        rows.extend(method(f) for f in sorted(directory.rglob(pattern)))
+        manifest = REPLAY_FIXTURES / f'{suite}.json'
+        cases = json.loads(manifest.read_text(encoding='utf-8'))
+        spots = [(manifest.parent / case['spot']).resolve() for case in cases]
+        inputs.update(spots)
+        inputs.update((manifest.parent / case['replay']).resolve() for case in cases)
+        rows.extend(dict(method(f), suite=suite) for f in sorted(spots, key=lambda f: f.name))
+    thresholds = sorted((EX / 'river').glob('side-pot-threshold-*.spot.gto'))
+    inputs.update(thresholds)
+    rows.extend(dict(threshold(f), suite='side-pot-threshold') for f in thresholds)
     base=baseline()
     assert len(rows)==len({r['id'] for r in rows})==118 and len(base)==22
     src={r['file'] for r in rows}|{r['replay'] for r in rows if 'replay' in r}
-    assert src=={f.relative_to(EX.parent).as_posix() for f in inputs}
+    assert src=={f.relative_to(ROOT).as_posix() for f in inputs}
     for r in rows:
         assert r['nash_conv']==0 and r['ev']==r['best_response']
         if 'conditional_ev' in r and 'root_strategy' in r:

@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 
 from cfr_trace import Game, ROOT, SequenceCfr, exported_policy
+from original_fixtures import fixture_path
 
 ROUNDS = 4
 TOLERANCE = 1e-8
@@ -72,11 +73,11 @@ def check_budget(cli, path):
 
 
 def verify(cli, number):
-    path = ROOT / "examples/benchmarks/original20" / "turn" / f"{number}.spot.gto"
+    path = fixture_path(number, "spot")
     errors = {str(number): verify_policy(cli, path)}
     if number == 12:
         check_budget(cli, path)
-        kuhn = ROOT / "examples/benchmarks/public" / "kuhn.gto"
+        kuhn = ROOT / "tests/examples/river/kuhn.spot.gto"
         errors["heads_up_kuhn"] = verify_policy(cli, kuhn)
         stopped = solve(cli, kuhn, "cfr", 100, "--target-nash-conv", "10")
         assert stopped["target_met"] and stopped["stop_reason"] == "target_reached" and 0 < stopped["iterations"] < 100

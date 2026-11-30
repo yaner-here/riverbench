@@ -173,7 +173,7 @@ struct Tolerances {
 
 Tolerances convergence(const Json& c, SolveOptions& options) {
     const auto& id = c.at("id").text();
-    const auto& path = c.at("file").text();
+    const auto& suite = c.at("suite").text();
     const auto pot = double(c.at("root").at("pot").integer());
     // The two source iterations in the 167,834-node ten-way example only
     // demonstrate tree construction. Run the same game for 64 weighted rounds.
@@ -185,14 +185,14 @@ Tolerances convergence(const Json& c, SolveOptions& options) {
         options.budget.iterations = 20000;
         return {.05,.10,.10,.25,.02};
     }
-    if (path.find("action-lines/") != std::string::npos || c.has("certificate")) {
+    if (suite == "action-lines" || c.has("certificate")) {
         // The original matrix limits are 0.3% of the pot for seat EV and
         // 0.5% for NashConv. BR can differ by the sum of these bounds.
         double ev = std::max(.05, .003*pot), nash = std::max(.10, .005*pot);
         return {ev,ev+nash,nash,ev+nash,.02};
     }
-    if (path.find("preflop-equity/") != std::string::npos) return {.02,.05,.03,.05,.005};
-    if (path.find("side-pot-threshold/") != std::string::npos) return {1e-4,1e-4,1e-4,.01,1e-5};
+    if (suite == "preflop-equity") return {.02,.05,.03,.05,.005};
+    if (suite == "side-pot-threshold") return {1e-4,1e-4,1e-4,.01,1e-5};
     if (id == "hidden-hand-best-response") return {.01,.01,.01,exact,.005};
     return {};
 }
@@ -233,7 +233,7 @@ void check_rows(const SolveResult& result, const Json& c, Tolerances t, bool fix
     auto legal = expected_legal(c);
     const auto& id = c.at("id").text();
     bool certificate = c.has("certificate"), mixed = id.rfind("polarized-bet-",0)==0;
-    const bool action_line=c.at("file").text().find("action-lines/")!=std::string::npos;
+    const bool action_line=c.at("suite").text()=="action-lines";
     bool saw_response = false;
     double root_mass=0, root_value=0, root_opportunity_loss=0;
     for (const auto& row : result.strategy) {

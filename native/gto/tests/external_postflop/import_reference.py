@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 
-from bench import CASES, HERE, ROOT, Game, hand_key
+from bench import CASES, HERE, Game, fixture_path, hand_key
 
 RUST_REV = "9d1509fe5077d019825f833eed04b16d342dfda1"
 PUBLISHED_REV = "5fc7ee3d92b823b6c58e4f58cbee7d50d5e9e6de"
@@ -56,7 +56,7 @@ def read_generated(exe, model):
 
 
 def freeze(case, source):
-    model = ROOT / "examples/benchmarks/external-postflop" / f"{case}.gto"
+    model = fixture_path(case)
     if case == "asymmetric-river":
         engine, revision = "ucsandman/postflop", PUBLISHED_REV
         iterations, nc, ev, rows = read_published(source)

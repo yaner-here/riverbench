@@ -378,7 +378,7 @@
     {
       "id": "hidden-hand-best-response",
       "family": "基础",
-      "file": "examples/basics/strategy/hidden-hand-best-response.gto",
+      "file": "tests/examples/river/hidden-hand-best-response.spot.gto",
       "title": "锁定范围下的信息集最佳响应",
       "kind": "严格解",
       "root": {
@@ -435,12 +435,13 @@
         "5/2",
         "-5/2"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "polarized-bet-10",
       "family": "基础",
-      "file": "examples/basics/strategy/polarized-bet-10.gto",
+      "file": "tests/examples/river/polarized-bet-10.spot.gto",
       "title": "极化范围与抓诈唬",
       "kind": "严格解",
       "root": {
@@ -501,12 +502,13 @@
         "10/3",
         "-10/3"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "polarized-bet-20",
       "family": "基础",
-      "file": "examples/basics/strategy/polarized-bet-20.gto",
+      "file": "tests/examples/river/polarized-bet-20.spot.gto",
       "title": "极化范围与抓诈唬",
       "kind": "严格解",
       "root": {
@@ -567,12 +569,13 @@
         "5",
         "-5"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "polarized-bet-5",
       "family": "基础",
-      "file": "examples/basics/strategy/polarized-bet-5.gto",
+      "file": "tests/examples/river/polarized-bet-5.spot.gto",
       "title": "极化范围与抓诈唬",
       "kind": "严格解",
       "root": {
@@ -633,12 +636,13 @@
         "2",
         "-2"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "royal-board-nlhe",
       "family": "基础",
-      "file": "examples/basics/rules/royal-board-nlhe.gto",
+      "file": "tests/examples/river/royal-board-nlhe.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -688,12 +692,13 @@
         "0",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "royal-board-plo4",
       "family": "基础",
-      "file": "examples/basics/rules/royal-board-plo4.gto",
+      "file": "tests/examples/river/royal-board-plo4.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -743,12 +748,13 @@
         "10",
         "-10"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "royal-board-plo5",
       "family": "基础",
-      "file": "examples/basics/rules/royal-board-plo5.gto",
+      "file": "tests/examples/river/royal-board-plo5.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -798,12 +804,13 @@
         "10",
         "-10"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "side-pots-4-10-16",
       "family": "基础",
-      "file": "examples/basics/rules/side-pots-4-10-16.gto",
+      "file": "tests/examples/river/side-pots-4-10-16.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -860,12 +867,13 @@
         "2",
         "-10"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "ten-way-flop",
       "family": "基础",
-      "file": "examples/basics/multiway/ten-way-flop.gto",
+      "file": "tests/examples/flop/ten-way-flop.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -969,12 +977,13 @@
         "-10",
         "-10"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "ten-way-preflop",
       "family": "基础",
-      "file": "examples/basics/multiway/ten-way-preflop.gto",
+      "file": "tests/examples/preflop/ten-way-preflop.spot.gto",
       "title": "十人翻前，一个活盲注",
       "kind": "严格解",
       "root": {
@@ -1081,12 +1090,13 @@
         "-10",
         "-10"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "ten-way-river",
       "family": "基础",
-      "file": "examples/basics/multiway/ten-way-river.gto",
+      "file": "tests/examples/river/ten-way-river.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -1192,12 +1202,13 @@
         "-10",
         "-10"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "ten-way-turn",
       "family": "基础",
-      "file": "examples/basics/multiway/ten-way-turn.gto",
+      "file": "tests/examples/turn/ten-way-turn.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -1302,12 +1313,13 @@
         "-10",
         "-10"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "three-way-all-in",
       "family": "基础",
-      "file": "examples/basics/multiway/three-way-all-in.gto",
+      "file": "tests/examples/river/three-way-all-in.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -1364,12 +1376,13 @@
         "-10",
         "-10"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "three-way-odd-chip",
       "family": "基础",
-      "file": "examples/basics/rules/three-way-odd-chip.gto",
+      "file": "tests/examples/river/three-way-odd-chip.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -1426,12 +1439,13 @@
         "0",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "three-way-river",
       "family": "基础",
-      "file": "examples/basics/multiway/three-way-river.gto",
+      "file": "tests/examples/river/three-way-river.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -1488,12 +1502,13 @@
         "-10",
         "-10"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "turn-two-rivers",
       "family": "基础",
-      "file": "examples/basics/rules/turn-two-rivers.gto",
+      "file": "tests/examples/turn/turn-two-rivers.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -1542,12 +1557,13 @@
         "0",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "basic"
     },
     {
       "id": "weighted-blocker",
       "family": "基础",
-      "file": "examples/basics/rules/weighted-blocker.gto",
+      "file": "tests/examples/river/weighted-blocker.spot.gto",
       "title": "强制过牌与摊牌",
       "kind": "严格解",
       "root": {
@@ -1601,12 +1617,13 @@
       "root_private_probability": {
         "AsAh": "1/5",
         "QsQh": "4/5"
-      }
+      },
+      "suite": "basic"
     },
     {
       "id": "2p-flop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-flop-A.spot.gto",
+      "file": "tests/examples/flop/2p-flop-a.spot.gto",
       "title": "固定底牌的行动线 2p-flop-A",
       "kind": "严格解",
       "root": {
@@ -1641,7 +1658,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/2p/2p-flop-A.replay.gto",
+      "replay": "tests/examples/flop/2p-flop-a.replay.gto",
       "path": [
         "play 0 raise_to 6",
         "play 1 call",
@@ -1676,12 +1693,13 @@
         "24",
         "-24"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-flop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-flop-B.spot.gto",
+      "file": "tests/examples/flop/2p-flop-b.spot.gto",
       "title": "固定底牌的行动线 2p-flop-B",
       "kind": "严格解",
       "root": {
@@ -1716,7 +1734,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/2p/2p-flop-B.replay.gto",
+      "replay": "tests/examples/flop/2p-flop-b.replay.gto",
       "path": [
         "play 0 call",
         "play 1 check",
@@ -1747,12 +1765,13 @@
         "-18",
         "18"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-flop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-flop-C.spot.gto",
+      "file": "tests/examples/flop/2p-flop-c.spot.gto",
       "title": "固定底牌的行动线 2p-flop-C",
       "kind": "严格解",
       "root": {
@@ -1787,7 +1806,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/2p/2p-flop-C.replay.gto",
+      "replay": "tests/examples/flop/2p-flop-c.replay.gto",
       "path": [
         "play 0 raise_to 6",
         "play 1 raise_to 16",
@@ -1821,12 +1840,13 @@
         "-58",
         "58"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-preflop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-preflop-A.spot.gto",
+      "file": "tests/examples/preflop/2p-preflop-a.spot.gto",
       "title": "固定底牌的行动线 2p-preflop-A",
       "kind": "严格解",
       "root": {
@@ -1857,7 +1877,7 @@
         "last_full_raise": 4,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/action-lines/2p/2p-preflop-A.replay.gto",
+      "replay": "tests/examples/preflop/2p-preflop-a.replay.gto",
       "path": [
         "play 0 raise_to 6"
       ],
@@ -1887,12 +1907,13 @@
         "-6",
         "6"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-preflop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-preflop-B.spot.gto",
+      "file": "tests/examples/preflop/2p-preflop-b.spot.gto",
       "title": "固定底牌的行动线 2p-preflop-B",
       "kind": "严格解",
       "root": {
@@ -1923,7 +1944,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/2p/2p-preflop-B.replay.gto",
+      "replay": "tests/examples/preflop/2p-preflop-b.replay.gto",
       "path": [
         "play 0 raise_to 6",
         "play 1 raise_to 16"
@@ -1951,12 +1972,13 @@
         "16",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-preflop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-preflop-C.spot.gto",
+      "file": "tests/examples/preflop/2p-preflop-c.spot.gto",
       "title": "固定底牌的行动线 2p-preflop-C",
       "kind": "严格解",
       "root": {
@@ -1987,7 +2009,7 @@
         "last_full_raise": 16,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/2p/2p-preflop-C.replay.gto",
+      "replay": "tests/examples/preflop/2p-preflop-c.replay.gto",
       "path": [
         "play 0 raise_to 6",
         "play 1 raise_to 16",
@@ -2016,12 +2038,13 @@
         "-32",
         "32"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-river-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-river-A.spot.gto",
+      "file": "tests/examples/river/2p-river-a.spot.gto",
       "title": "固定底牌的行动线 2p-river-A",
       "kind": "严格解",
       "root": {
@@ -2058,7 +2081,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/2p/2p-river-A.replay.gto",
+      "replay": "tests/examples/river/2p-river-a.replay.gto",
       "path": [
         "play 0 raise_to 6",
         "play 1 call",
@@ -2099,12 +2122,13 @@
         "30",
         "-30"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-river-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-river-B.spot.gto",
+      "file": "tests/examples/river/2p-river-b.spot.gto",
       "title": "固定底牌的行动线 2p-river-B",
       "kind": "严格解",
       "root": {
@@ -2141,7 +2165,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/2p/2p-river-B.replay.gto",
+      "replay": "tests/examples/river/2p-river-b.replay.gto",
       "path": [
         "play 0 call",
         "play 1 check",
@@ -2180,12 +2204,13 @@
         "-40",
         "40"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-river-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-river-C.spot.gto",
+      "file": "tests/examples/river/2p-river-c.spot.gto",
       "title": "固定底牌的行动线 2p-river-C",
       "kind": "严格解",
       "root": {
@@ -2222,7 +2247,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/2p/2p-river-C.replay.gto",
+      "replay": "tests/examples/river/2p-river-c.replay.gto",
       "path": [
         "play 0 raise_to 6",
         "play 1 raise_to 16",
@@ -2263,12 +2288,13 @@
         "-74",
         "74"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-turn-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-turn-A.spot.gto",
+      "file": "tests/examples/turn/2p-turn-a.spot.gto",
       "title": "固定底牌的行动线 2p-turn-A",
       "kind": "严格解",
       "root": {
@@ -2304,7 +2330,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/2p/2p-turn-A.replay.gto",
+      "replay": "tests/examples/turn/2p-turn-a.replay.gto",
       "path": [
         "play 0 raise_to 6",
         "play 1 call",
@@ -2342,12 +2368,13 @@
         "24",
         "-24"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-turn-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-turn-B.spot.gto",
+      "file": "tests/examples/turn/2p-turn-b.spot.gto",
       "title": "固定底牌的行动线 2p-turn-B",
       "kind": "严格解",
       "root": {
@@ -2383,7 +2410,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/2p/2p-turn-B.replay.gto",
+      "replay": "tests/examples/turn/2p-turn-b.replay.gto",
       "path": [
         "play 0 call",
         "play 1 check",
@@ -2418,12 +2445,13 @@
         "-24",
         "24"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "2p-turn-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/2p/2p-turn-C.spot.gto",
+      "file": "tests/examples/turn/2p-turn-c.spot.gto",
       "title": "固定底牌的行动线 2p-turn-C",
       "kind": "严格解",
       "root": {
@@ -2459,7 +2487,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/2p/2p-turn-C.replay.gto",
+      "replay": "tests/examples/turn/2p-turn-c.replay.gto",
       "path": [
         "play 0 raise_to 6",
         "play 1 raise_to 16",
@@ -2497,12 +2525,13 @@
         "-74",
         "74"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-flop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-flop-A.spot.gto",
+      "file": "tests/examples/flop/3p-flop-a.spot.gto",
       "title": "固定底牌的行动线 3p-flop-A",
       "kind": "严格解",
       "root": {
@@ -2542,7 +2571,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/3p/3p-flop-A.replay.gto",
+      "replay": "tests/examples/flop/3p-flop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 call",
@@ -2581,12 +2610,13 @@
         "36",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-flop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-flop-B.spot.gto",
+      "file": "tests/examples/flop/3p-flop-b.spot.gto",
       "title": "固定底牌的行动线 3p-flop-B",
       "kind": "严格解",
       "root": {
@@ -2626,7 +2656,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/3p/3p-flop-B.replay.gto",
+      "replay": "tests/examples/flop/3p-flop-b.replay.gto",
       "path": [
         "play 2 call",
         "play 0 call",
@@ -2661,12 +2691,13 @@
         "-18",
         "-18"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-flop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-flop-C.spot.gto",
+      "file": "tests/examples/flop/3p-flop-c.spot.gto",
       "title": "固定底牌的行动线 3p-flop-C",
       "kind": "严格解",
       "root": {
@@ -2706,7 +2737,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/3p/3p-flop-C.replay.gto",
+      "replay": "tests/examples/flop/3p-flop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 raise_to 16",
@@ -2745,12 +2776,13 @@
         "-58",
         "-22"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-preflop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-preflop-A.spot.gto",
+      "file": "tests/examples/preflop/3p-preflop-a.spot.gto",
       "title": "固定底牌的行动线 3p-preflop-A",
       "kind": "严格解",
       "root": {
@@ -2786,7 +2818,7 @@
         "last_full_raise": 4,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/action-lines/3p/3p-preflop-A.replay.gto",
+      "replay": "tests/examples/preflop/3p-preflop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 fold"
@@ -2819,12 +2851,13 @@
         "7",
         "-6"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-preflop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-preflop-B.spot.gto",
+      "file": "tests/examples/preflop/3p-preflop-b.spot.gto",
       "title": "固定底牌的行动线 3p-preflop-B",
       "kind": "严格解",
       "root": {
@@ -2860,7 +2893,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/3p/3p-preflop-B.replay.gto",
+      "replay": "tests/examples/preflop/3p-preflop-b.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 raise_to 16",
@@ -2891,12 +2924,13 @@
         "-16",
         "32"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-preflop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-preflop-C.spot.gto",
+      "file": "tests/examples/preflop/3p-preflop-c.spot.gto",
       "title": "固定底牌的行动线 3p-preflop-C",
       "kind": "严格解",
       "root": {
@@ -2932,7 +2966,7 @@
         "last_full_raise": 16,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/3p/3p-preflop-C.replay.gto",
+      "replay": "tests/examples/preflop/3p-preflop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 raise_to 16",
@@ -2964,12 +2998,13 @@
         "-16",
         "-32"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-river-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-river-A.spot.gto",
+      "file": "tests/examples/river/3p-river-a.spot.gto",
       "title": "固定底牌的行动线 3p-river-A",
       "kind": "严格解",
       "root": {
@@ -3011,7 +3046,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/3p/3p-river-A.replay.gto",
+      "replay": "tests/examples/river/3p-river-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 call",
@@ -3058,12 +3093,13 @@
         "48",
         "-18"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-river-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-river-B.spot.gto",
+      "file": "tests/examples/river/3p-river-b.spot.gto",
       "title": "固定底牌的行动线 3p-river-B",
       "kind": "严格解",
       "root": {
@@ -3105,7 +3141,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/3p/3p-river-B.replay.gto",
+      "replay": "tests/examples/river/3p-river-b.replay.gto",
       "path": [
         "play 2 call",
         "play 0 call",
@@ -3150,12 +3186,13 @@
         "-40",
         "-40"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-river-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-river-C.spot.gto",
+      "file": "tests/examples/river/3p-river-c.spot.gto",
       "title": "固定底牌的行动线 3p-river-C",
       "kind": "严格解",
       "root": {
@@ -3197,7 +3234,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/3p/3p-river-C.replay.gto",
+      "replay": "tests/examples/river/3p-river-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 raise_to 16",
@@ -3245,12 +3282,13 @@
         "-74",
         "-38"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-turn-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-turn-A.spot.gto",
+      "file": "tests/examples/turn/3p-turn-a.spot.gto",
       "title": "固定底牌的行动线 3p-turn-A",
       "kind": "严格解",
       "root": {
@@ -3291,7 +3329,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/3p/3p-turn-A.replay.gto",
+      "replay": "tests/examples/turn/3p-turn-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 call",
@@ -3334,12 +3372,13 @@
         "36",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-turn-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-turn-B.spot.gto",
+      "file": "tests/examples/turn/3p-turn-b.spot.gto",
       "title": "固定底牌的行动线 3p-turn-B",
       "kind": "严格解",
       "root": {
@@ -3380,7 +3419,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/3p/3p-turn-B.replay.gto",
+      "replay": "tests/examples/turn/3p-turn-b.replay.gto",
       "path": [
         "play 2 call",
         "play 0 call",
@@ -3420,12 +3459,13 @@
         "-24",
         "-24"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "3p-turn-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/3p/3p-turn-C.spot.gto",
+      "file": "tests/examples/turn/3p-turn-c.spot.gto",
       "title": "固定底牌的行动线 3p-turn-C",
       "kind": "严格解",
       "root": {
@@ -3466,7 +3506,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/3p/3p-turn-C.replay.gto",
+      "replay": "tests/examples/turn/3p-turn-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 raise_to 16",
@@ -3510,12 +3550,13 @@
         "-74",
         "-38"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-flop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-flop-A.spot.gto",
+      "file": "tests/examples/flop/4p-flop-a.spot.gto",
       "title": "固定底牌的行动线 4p-flop-A",
       "kind": "严格解",
       "root": {
@@ -3560,7 +3601,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/4p/4p-flop-A.replay.gto",
+      "replay": "tests/examples/flop/4p-flop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -3603,12 +3644,13 @@
         "-6",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-flop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-flop-B.spot.gto",
+      "file": "tests/examples/flop/4p-flop-b.spot.gto",
       "title": "固定底牌的行动线 4p-flop-B",
       "kind": "严格解",
       "root": {
@@ -3653,7 +3695,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/4p/4p-flop-B.replay.gto",
+      "replay": "tests/examples/flop/4p-flop-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -3692,12 +3734,13 @@
         "-18",
         "-2"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-flop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-flop-C.spot.gto",
+      "file": "tests/examples/flop/4p-flop-c.spot.gto",
       "title": "固定底牌的行动线 4p-flop-C",
       "kind": "严格解",
       "root": {
@@ -3742,7 +3785,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/4p/4p-flop-C.replay.gto",
+      "replay": "tests/examples/flop/4p-flop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -3785,12 +3828,13 @@
         "-22",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-preflop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-preflop-A.spot.gto",
+      "file": "tests/examples/preflop/4p-preflop-a.spot.gto",
       "title": "固定底牌的行动线 4p-preflop-A",
       "kind": "严格解",
       "root": {
@@ -3831,7 +3875,7 @@
         "last_full_raise": 4,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/action-lines/4p/4p-preflop-A.replay.gto",
+      "replay": "tests/examples/preflop/4p-preflop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 fold",
@@ -3867,12 +3911,13 @@
         "-6",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-preflop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-preflop-B.spot.gto",
+      "file": "tests/examples/preflop/4p-preflop-b.spot.gto",
       "title": "固定底牌的行动线 4p-preflop-B",
       "kind": "严格解",
       "root": {
@@ -3913,7 +3958,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/4p/4p-preflop-B.replay.gto",
+      "replay": "tests/examples/preflop/4p-preflop-b.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -3947,12 +3992,13 @@
         "34",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-preflop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-preflop-C.spot.gto",
+      "file": "tests/examples/preflop/4p-preflop-c.spot.gto",
       "title": "固定底牌的行动线 4p-preflop-C",
       "kind": "严格解",
       "root": {
@@ -3993,7 +4039,7 @@
         "last_full_raise": 16,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/4p/4p-preflop-C.replay.gto",
+      "replay": "tests/examples/preflop/4p-preflop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -4028,12 +4074,13 @@
         "-32",
         "50"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-river-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-river-A.spot.gto",
+      "file": "tests/examples/river/4p-river-a.spot.gto",
       "title": "固定底牌的行动线 4p-river-A",
       "kind": "严格解",
       "root": {
@@ -4080,7 +4127,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/4p/4p-river-A.replay.gto",
+      "replay": "tests/examples/river/4p-river-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -4133,12 +4180,13 @@
         "-12",
         "-18"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-river-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-river-B.spot.gto",
+      "file": "tests/examples/river/4p-river-b.spot.gto",
       "title": "固定底牌的行动线 4p-river-B",
       "kind": "严格解",
       "root": {
@@ -4185,7 +4233,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/4p/4p-river-B.replay.gto",
+      "replay": "tests/examples/river/4p-river-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -4236,12 +4284,13 @@
         "-40",
         "-24"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-river-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-river-C.spot.gto",
+      "file": "tests/examples/river/4p-river-c.spot.gto",
       "title": "固定底牌的行动线 4p-river-C",
       "kind": "严格解",
       "root": {
@@ -4288,7 +4337,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/4p/4p-river-C.replay.gto",
+      "replay": "tests/examples/river/4p-river-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -4342,12 +4391,13 @@
         "-38",
         "-32"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-turn-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-turn-A.spot.gto",
+      "file": "tests/examples/turn/4p-turn-a.spot.gto",
       "title": "固定底牌的行动线 4p-turn-A",
       "kind": "严格解",
       "root": {
@@ -4393,7 +4443,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/4p/4p-turn-A.replay.gto",
+      "replay": "tests/examples/turn/4p-turn-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -4441,12 +4491,13 @@
         "-6",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-turn-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-turn-B.spot.gto",
+      "file": "tests/examples/turn/4p-turn-b.spot.gto",
       "title": "固定底牌的行动线 4p-turn-B",
       "kind": "严格解",
       "root": {
@@ -4492,7 +4543,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/4p/4p-turn-B.replay.gto",
+      "replay": "tests/examples/turn/4p-turn-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -4537,12 +4588,13 @@
         "-24",
         "-8"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "4p-turn-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/4p/4p-turn-C.spot.gto",
+      "file": "tests/examples/turn/4p-turn-c.spot.gto",
       "title": "固定底牌的行动线 4p-turn-C",
       "kind": "严格解",
       "root": {
@@ -4588,7 +4640,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/4p/4p-turn-C.replay.gto",
+      "replay": "tests/examples/turn/4p-turn-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -4637,12 +4689,13 @@
         "-38",
         "-32"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-flop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-flop-A.spot.gto",
+      "file": "tests/examples/flop/5p-flop-a.spot.gto",
       "title": "固定底牌的行动线 5p-flop-A",
       "kind": "严格解",
       "root": {
@@ -4692,7 +4745,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/5p/5p-flop-A.replay.gto",
+      "replay": "tests/examples/flop/5p-flop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -4739,12 +4792,13 @@
         "-6",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-flop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-flop-B.spot.gto",
+      "file": "tests/examples/flop/5p-flop-b.spot.gto",
       "title": "固定底牌的行动线 5p-flop-B",
       "kind": "严格解",
       "root": {
@@ -4794,7 +4848,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/5p/5p-flop-B.replay.gto",
+      "replay": "tests/examples/flop/5p-flop-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -4837,12 +4891,13 @@
         "-2",
         "-18"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-flop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-flop-C.spot.gto",
+      "file": "tests/examples/flop/5p-flop-c.spot.gto",
       "title": "固定底牌的行动线 5p-flop-C",
       "kind": "严格解",
       "root": {
@@ -4892,7 +4947,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/5p/5p-flop-C.replay.gto",
+      "replay": "tests/examples/flop/5p-flop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -4940,12 +4995,13 @@
         "-16",
         "-22"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-preflop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-preflop-A.spot.gto",
+      "file": "tests/examples/preflop/5p-preflop-a.spot.gto",
       "title": "固定底牌的行动线 5p-preflop-A",
       "kind": "严格解",
       "root": {
@@ -4991,7 +5047,7 @@
         "last_full_raise": 4,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/action-lines/5p/5p-preflop-A.replay.gto",
+      "replay": "tests/examples/preflop/5p-preflop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 fold",
@@ -5030,12 +5086,13 @@
         "0",
         "-6"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-preflop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-preflop-B.spot.gto",
+      "file": "tests/examples/preflop/5p-preflop-b.spot.gto",
       "title": "固定底牌的行动线 5p-preflop-B",
       "kind": "严格解",
       "root": {
@@ -5081,7 +5138,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/5p/5p-preflop-B.replay.gto",
+      "replay": "tests/examples/preflop/5p-preflop-b.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -5118,12 +5175,13 @@
         "-16",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-preflop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-preflop-C.spot.gto",
+      "file": "tests/examples/preflop/5p-preflop-c.spot.gto",
       "title": "固定底牌的行动线 5p-preflop-C",
       "kind": "严格解",
       "root": {
@@ -5169,7 +5227,7 @@
         "last_full_raise": 16,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/5p/5p-preflop-C.replay.gto",
+      "replay": "tests/examples/preflop/5p-preflop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -5207,12 +5265,13 @@
         "65",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-river-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-river-A.spot.gto",
+      "file": "tests/examples/river/5p-river-a.spot.gto",
       "title": "固定底牌的行动线 5p-river-A",
       "kind": "严格解",
       "root": {
@@ -5264,7 +5323,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/5p/5p-river-A.replay.gto",
+      "replay": "tests/examples/river/5p-river-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -5323,12 +5382,13 @@
         "-12",
         "-18"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-river-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-river-B.spot.gto",
+      "file": "tests/examples/river/5p-river-b.spot.gto",
       "title": "固定底牌的行动线 5p-river-B",
       "kind": "严格解",
       "root": {
@@ -5380,7 +5440,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/5p/5p-river-B.replay.gto",
+      "replay": "tests/examples/river/5p-river-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -5437,12 +5497,13 @@
         "-24",
         "-40"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-river-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-river-C.spot.gto",
+      "file": "tests/examples/river/5p-river-c.spot.gto",
       "title": "固定底牌的行动线 5p-river-C",
       "kind": "严格解",
       "root": {
@@ -5494,7 +5555,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/5p/5p-river-C.replay.gto",
+      "replay": "tests/examples/river/5p-river-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -5555,12 +5616,13 @@
         "-32",
         "-38"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-turn-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-turn-A.spot.gto",
+      "file": "tests/examples/turn/5p-turn-a.spot.gto",
       "title": "固定底牌的行动线 5p-turn-A",
       "kind": "严格解",
       "root": {
@@ -5611,7 +5673,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/5p/5p-turn-A.replay.gto",
+      "replay": "tests/examples/turn/5p-turn-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -5664,12 +5726,13 @@
         "-6",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-turn-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-turn-B.spot.gto",
+      "file": "tests/examples/turn/5p-turn-b.spot.gto",
       "title": "固定底牌的行动线 5p-turn-B",
       "kind": "严格解",
       "root": {
@@ -5720,7 +5783,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/5p/5p-turn-B.replay.gto",
+      "replay": "tests/examples/turn/5p-turn-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -5770,12 +5833,13 @@
         "-8",
         "-24"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "5p-turn-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/5p/5p-turn-C.spot.gto",
+      "file": "tests/examples/turn/5p-turn-c.spot.gto",
       "title": "固定底牌的行动线 5p-turn-C",
       "kind": "严格解",
       "root": {
@@ -5826,7 +5890,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/5p/5p-turn-C.replay.gto",
+      "replay": "tests/examples/turn/5p-turn-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -5881,12 +5945,13 @@
         "-32",
         "-38"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-flop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-flop-A.spot.gto",
+      "file": "tests/examples/flop/6p-flop-a.spot.gto",
       "title": "固定底牌的行动线 6p-flop-A",
       "kind": "严格解",
       "root": {
@@ -5941,7 +6006,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/6p/6p-flop-A.replay.gto",
+      "replay": "tests/examples/flop/6p-flop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -5992,12 +6057,13 @@
         "-6",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-flop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-flop-B.spot.gto",
+      "file": "tests/examples/flop/6p-flop-b.spot.gto",
       "title": "固定底牌的行动线 6p-flop-B",
       "kind": "严格解",
       "root": {
@@ -6052,7 +6118,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/6p/6p-flop-B.replay.gto",
+      "replay": "tests/examples/flop/6p-flop-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -6099,12 +6165,13 @@
         "-18",
         "-2"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-flop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-flop-C.spot.gto",
+      "file": "tests/examples/flop/6p-flop-c.spot.gto",
       "title": "固定底牌的行动线 6p-flop-C",
       "kind": "严格解",
       "root": {
@@ -6159,7 +6226,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/6p/6p-flop-C.replay.gto",
+      "replay": "tests/examples/flop/6p-flop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -6211,12 +6278,13 @@
         "-22",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-preflop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-preflop-A.spot.gto",
+      "file": "tests/examples/preflop/6p-preflop-a.spot.gto",
       "title": "固定底牌的行动线 6p-preflop-A",
       "kind": "严格解",
       "root": {
@@ -6267,7 +6335,7 @@
         "last_full_raise": 4,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/action-lines/6p/6p-preflop-A.replay.gto",
+      "replay": "tests/examples/preflop/6p-preflop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 fold",
@@ -6309,12 +6377,13 @@
         "-6",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-preflop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-preflop-B.spot.gto",
+      "file": "tests/examples/preflop/6p-preflop-b.spot.gto",
       "title": "固定底牌的行动线 6p-preflop-B",
       "kind": "严格解",
       "root": {
@@ -6365,7 +6434,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/6p/6p-preflop-B.replay.gto",
+      "replay": "tests/examples/preflop/6p-preflop-b.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -6405,12 +6474,13 @@
         "-16",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-preflop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-preflop-C.spot.gto",
+      "file": "tests/examples/preflop/6p-preflop-c.spot.gto",
       "title": "固定底牌的行动线 6p-preflop-C",
       "kind": "严格解",
       "root": {
@@ -6461,7 +6531,7 @@
         "last_full_raise": 16,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/6p/6p-preflop-C.replay.gto",
+      "replay": "tests/examples/preflop/6p-preflop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -6502,12 +6572,13 @@
         "-16",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-river-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-river-A.spot.gto",
+      "file": "tests/examples/river/6p-river-a.spot.gto",
       "title": "固定底牌的行动线 6p-river-A",
       "kind": "严格解",
       "root": {
@@ -6564,7 +6635,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/6p/6p-river-A.replay.gto",
+      "replay": "tests/examples/river/6p-river-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -6629,12 +6700,13 @@
         "-12",
         "-18"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-river-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-river-B.spot.gto",
+      "file": "tests/examples/river/6p-river-b.spot.gto",
       "title": "固定底牌的行动线 6p-river-B",
       "kind": "严格解",
       "root": {
@@ -6691,7 +6763,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/6p/6p-river-B.replay.gto",
+      "replay": "tests/examples/river/6p-river-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -6754,12 +6826,13 @@
         "-40",
         "-24"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-river-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-river-C.spot.gto",
+      "file": "tests/examples/river/6p-river-c.spot.gto",
       "title": "固定底牌的行动线 6p-river-C",
       "kind": "严格解",
       "root": {
@@ -6816,7 +6889,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/6p/6p-river-C.replay.gto",
+      "replay": "tests/examples/river/6p-river-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -6883,12 +6956,13 @@
         "-38",
         "-32"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-turn-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-turn-A.spot.gto",
+      "file": "tests/examples/turn/6p-turn-a.spot.gto",
       "title": "固定底牌的行动线 6p-turn-A",
       "kind": "严格解",
       "root": {
@@ -6944,7 +7018,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/6p/6p-turn-A.replay.gto",
+      "replay": "tests/examples/turn/6p-turn-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -7002,12 +7076,13 @@
         "-6",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-turn-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-turn-B.spot.gto",
+      "file": "tests/examples/turn/6p-turn-b.spot.gto",
       "title": "固定底牌的行动线 6p-turn-B",
       "kind": "严格解",
       "root": {
@@ -7063,7 +7138,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/6p/6p-turn-B.replay.gto",
+      "replay": "tests/examples/turn/6p-turn-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -7118,12 +7193,13 @@
         "-24",
         "-8"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "6p-turn-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/6p/6p-turn-C.spot.gto",
+      "file": "tests/examples/turn/6p-turn-c.spot.gto",
       "title": "固定底牌的行动线 6p-turn-C",
       "kind": "严格解",
       "root": {
@@ -7179,7 +7255,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/6p/6p-turn-C.replay.gto",
+      "replay": "tests/examples/turn/6p-turn-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -7239,12 +7315,13 @@
         "-38",
         "-32"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-flop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-flop-A.spot.gto",
+      "file": "tests/examples/flop/7p-flop-a.spot.gto",
       "title": "固定底牌的行动线 7p-flop-A",
       "kind": "严格解",
       "root": {
@@ -7304,7 +7381,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/7p/7p-flop-A.replay.gto",
+      "replay": "tests/examples/flop/7p-flop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -7359,12 +7436,13 @@
         "-6",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-flop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-flop-B.spot.gto",
+      "file": "tests/examples/flop/7p-flop-b.spot.gto",
       "title": "固定底牌的行动线 7p-flop-B",
       "kind": "严格解",
       "root": {
@@ -7424,7 +7502,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/7p/7p-flop-B.replay.gto",
+      "replay": "tests/examples/flop/7p-flop-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -7475,12 +7553,13 @@
         "-2",
         "-18"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-flop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-flop-C.spot.gto",
+      "file": "tests/examples/flop/7p-flop-c.spot.gto",
       "title": "固定底牌的行动线 7p-flop-C",
       "kind": "严格解",
       "root": {
@@ -7540,7 +7619,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/7p/7p-flop-C.replay.gto",
+      "replay": "tests/examples/flop/7p-flop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -7597,12 +7676,13 @@
         "-16",
         "-22"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-preflop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-preflop-A.spot.gto",
+      "file": "tests/examples/preflop/7p-preflop-a.spot.gto",
       "title": "固定底牌的行动线 7p-preflop-A",
       "kind": "严格解",
       "root": {
@@ -7658,7 +7738,7 @@
         "last_full_raise": 4,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/action-lines/7p/7p-preflop-A.replay.gto",
+      "replay": "tests/examples/preflop/7p-preflop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 fold",
@@ -7703,12 +7783,13 @@
         "0",
         "-6"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-preflop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-preflop-B.spot.gto",
+      "file": "tests/examples/preflop/7p-preflop-b.spot.gto",
       "title": "固定底牌的行动线 7p-preflop-B",
       "kind": "严格解",
       "root": {
@@ -7764,7 +7845,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/7p/7p-preflop-B.replay.gto",
+      "replay": "tests/examples/preflop/7p-preflop-b.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -7807,12 +7888,13 @@
         "0",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-preflop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-preflop-C.spot.gto",
+      "file": "tests/examples/preflop/7p-preflop-c.spot.gto",
       "title": "固定底牌的行动线 7p-preflop-C",
       "kind": "严格解",
       "root": {
@@ -7868,7 +7950,7 @@
         "last_full_raise": 16,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/7p/7p-preflop-C.replay.gto",
+      "replay": "tests/examples/preflop/7p-preflop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -7912,12 +7994,13 @@
         "0",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-river-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-river-A.spot.gto",
+      "file": "tests/examples/river/7p-river-a.spot.gto",
       "title": "固定底牌的行动线 7p-river-A",
       "kind": "严格解",
       "root": {
@@ -7979,7 +8062,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/7p/7p-river-A.replay.gto",
+      "replay": "tests/examples/river/7p-river-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -8050,12 +8133,13 @@
         "-12",
         "-18"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-river-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-river-B.spot.gto",
+      "file": "tests/examples/river/7p-river-b.spot.gto",
       "title": "固定底牌的行动线 7p-river-B",
       "kind": "严格解",
       "root": {
@@ -8117,7 +8201,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/7p/7p-river-B.replay.gto",
+      "replay": "tests/examples/river/7p-river-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -8186,12 +8270,13 @@
         "-24",
         "-40"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-river-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-river-C.spot.gto",
+      "file": "tests/examples/river/7p-river-c.spot.gto",
       "title": "固定底牌的行动线 7p-river-C",
       "kind": "严格解",
       "root": {
@@ -8253,7 +8338,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/7p/7p-river-C.replay.gto",
+      "replay": "tests/examples/river/7p-river-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -8327,12 +8412,13 @@
         "-32",
         "-38"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-turn-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-turn-A.spot.gto",
+      "file": "tests/examples/turn/7p-turn-a.spot.gto",
       "title": "固定底牌的行动线 7p-turn-A",
       "kind": "严格解",
       "root": {
@@ -8393,7 +8479,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/7p/7p-turn-A.replay.gto",
+      "replay": "tests/examples/turn/7p-turn-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -8456,12 +8542,13 @@
         "-6",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-turn-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-turn-B.spot.gto",
+      "file": "tests/examples/turn/7p-turn-b.spot.gto",
       "title": "固定底牌的行动线 7p-turn-B",
       "kind": "严格解",
       "root": {
@@ -8522,7 +8609,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/7p/7p-turn-B.replay.gto",
+      "replay": "tests/examples/turn/7p-turn-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -8582,12 +8669,13 @@
         "-8",
         "-24"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "7p-turn-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/7p/7p-turn-C.spot.gto",
+      "file": "tests/examples/turn/7p-turn-c.spot.gto",
       "title": "固定底牌的行动线 7p-turn-C",
       "kind": "严格解",
       "root": {
@@ -8648,7 +8736,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/7p/7p-turn-C.replay.gto",
+      "replay": "tests/examples/turn/7p-turn-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -8714,12 +8802,13 @@
         "-32",
         "-38"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-flop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-flop-A.spot.gto",
+      "file": "tests/examples/flop/8p-flop-a.spot.gto",
       "title": "固定底牌的行动线 8p-flop-A",
       "kind": "严格解",
       "root": {
@@ -8784,7 +8873,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/8p/8p-flop-A.replay.gto",
+      "replay": "tests/examples/flop/8p-flop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -8843,12 +8932,13 @@
         "-6",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-flop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-flop-B.spot.gto",
+      "file": "tests/examples/flop/8p-flop-b.spot.gto",
       "title": "固定底牌的行动线 8p-flop-B",
       "kind": "严格解",
       "root": {
@@ -8913,7 +9003,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/8p/8p-flop-B.replay.gto",
+      "replay": "tests/examples/flop/8p-flop-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -8968,12 +9058,13 @@
         "-18",
         "-2"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-flop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-flop-C.spot.gto",
+      "file": "tests/examples/flop/8p-flop-c.spot.gto",
       "title": "固定底牌的行动线 8p-flop-C",
       "kind": "严格解",
       "root": {
@@ -9038,7 +9129,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/8p/8p-flop-C.replay.gto",
+      "replay": "tests/examples/flop/8p-flop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -9099,12 +9190,13 @@
         "-22",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-preflop-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-preflop-A.spot.gto",
+      "file": "tests/examples/preflop/8p-preflop-a.spot.gto",
       "title": "固定底牌的行动线 8p-preflop-A",
       "kind": "严格解",
       "root": {
@@ -9165,7 +9257,7 @@
         "last_full_raise": 4,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/action-lines/8p/8p-preflop-A.replay.gto",
+      "replay": "tests/examples/preflop/8p-preflop-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 fold",
@@ -9213,12 +9305,13 @@
         "-6",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-preflop-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-preflop-B.spot.gto",
+      "file": "tests/examples/preflop/8p-preflop-b.spot.gto",
       "title": "固定底牌的行动线 8p-preflop-B",
       "kind": "严格解",
       "root": {
@@ -9279,7 +9372,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/8p/8p-preflop-B.replay.gto",
+      "replay": "tests/examples/preflop/8p-preflop-b.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -9325,12 +9418,13 @@
         "-16",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-preflop-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-preflop-C.spot.gto",
+      "file": "tests/examples/preflop/8p-preflop-c.spot.gto",
       "title": "固定底牌的行动线 8p-preflop-C",
       "kind": "严格解",
       "root": {
@@ -9391,7 +9485,7 @@
         "last_full_raise": 16,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/8p/8p-preflop-C.replay.gto",
+      "replay": "tests/examples/preflop/8p-preflop-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -9438,12 +9532,13 @@
         "-16",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-river-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-river-A.spot.gto",
+      "file": "tests/examples/river/8p-river-a.spot.gto",
       "title": "固定底牌的行动线 8p-river-A",
       "kind": "严格解",
       "root": {
@@ -9510,7 +9605,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/8p/8p-river-A.replay.gto",
+      "replay": "tests/examples/river/8p-river-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -9587,12 +9682,13 @@
         "-12",
         "-18"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-river-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-river-B.spot.gto",
+      "file": "tests/examples/river/8p-river-b.spot.gto",
       "title": "固定底牌的行动线 8p-river-B",
       "kind": "严格解",
       "root": {
@@ -9659,7 +9755,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/8p/8p-river-B.replay.gto",
+      "replay": "tests/examples/river/8p-river-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -9734,12 +9830,13 @@
         "-40",
         "-24"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-river-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-river-C.spot.gto",
+      "file": "tests/examples/river/8p-river-c.spot.gto",
       "title": "固定底牌的行动线 8p-river-C",
       "kind": "严格解",
       "root": {
@@ -9806,7 +9903,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/8p/8p-river-C.replay.gto",
+      "replay": "tests/examples/river/8p-river-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -9886,12 +9983,13 @@
         "-38",
         "-32"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-turn-A",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-turn-A.spot.gto",
+      "file": "tests/examples/turn/8p-turn-a.spot.gto",
       "title": "固定底牌的行动线 8p-turn-A",
       "kind": "严格解",
       "root": {
@@ -9957,7 +10055,7 @@
         "last_full_raise": 12,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/8p/8p-turn-A.replay.gto",
+      "replay": "tests/examples/turn/8p-turn-a.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -10025,12 +10123,13 @@
         "-6",
         "-12"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-turn-B",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-turn-B.spot.gto",
+      "file": "tests/examples/turn/8p-turn-b.spot.gto",
       "title": "固定底牌的行动线 8p-turn-B",
       "kind": "严格解",
       "root": {
@@ -10096,7 +10195,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/action-lines/8p/8p-turn-B.replay.gto",
+      "replay": "tests/examples/turn/8p-turn-b.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -10161,12 +10260,13 @@
         "-24",
         "-8"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "8p-turn-C",
       "family": "84 条行动线",
-      "file": "examples/replays/action-lines/8p/8p-turn-C.spot.gto",
+      "file": "tests/examples/turn/8p-turn-c.spot.gto",
       "title": "固定底牌的行动线 8p-turn-C",
       "kind": "严格解",
       "root": {
@@ -10232,7 +10332,7 @@
         "last_full_raise": 24,
         "raises_this_street": 3
       },
-      "replay": "examples/replays/action-lines/8p/8p-turn-C.replay.gto",
+      "replay": "tests/examples/turn/8p-turn-c.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -10303,12 +10403,13 @@
         "-38",
         "-32"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "action-lines"
     },
     {
       "id": "eight-handed-short-stack-side-pot",
       "family": "七条加权长线",
-      "file": "examples/replays/range-lines/eight-handed-short-stack-side-pot.spot.gto",
+      "file": "tests/examples/river/eight-handed-short-stack-side-pot.spot.gto",
       "title": "八人短码全下，河牌边池争夺",
       "kind": "严格解",
       "root": {
@@ -10375,7 +10476,7 @@
         "last_full_raise": 48,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/range-lines/eight-handed-short-stack-side-pot.replay.gto",
+      "replay": "tests/examples/river/eight-handed-short-stack-side-pot.replay.gto",
       "path": [
         "play 2 call",
         "play 3 call",
@@ -10460,12 +10561,13 @@
         "59",
         "50/3"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "range-lines"
     },
     {
       "id": "five-handed-monotone-flop",
       "family": "七条加权长线",
-      "file": "examples/replays/range-lines/five-handed-monotone-flop.spot.gto",
+      "file": "tests/examples/river/five-handed-monotone-flop.spot.gto",
       "title": "五人同花翻牌，河牌阻挡与抓诈唬",
       "kind": "严格解",
       "root": {
@@ -10517,7 +10619,7 @@
         "last_full_raise": 22,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/range-lines/five-handed-monotone-flop.replay.gto",
+      "replay": "tests/examples/river/five-handed-monotone-flop.replay.gto",
       "path": [
         "play 2 fold",
         "play 3 raise_to 6",
@@ -10601,12 +10703,13 @@
         "1592/33",
         "-6"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "range-lines"
     },
     {
       "id": "four-handed-blind-squeeze",
       "family": "七条加权长线",
-      "file": "examples/replays/range-lines/four-handed-blind-squeeze.spot.gto",
+      "file": "tests/examples/flop/four-handed-blind-squeeze.spot.gto",
       "title": "四人挤压底池，低对子翻牌的过牌加注",
       "kind": "严格解",
       "root": {
@@ -10651,7 +10754,7 @@
         "last_full_raise": 32,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/range-lines/four-handed-blind-squeeze.replay.gto",
+      "replay": "tests/examples/flop/four-handed-blind-squeeze.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 call",
@@ -10716,12 +10819,13 @@
         "-244512285/9448526",
         "-6"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "range-lines"
     },
     {
       "id": "heads-up-delayed-bet",
       "family": "七条加权长线",
-      "file": "examples/replays/range-lines/heads-up-delayed-bet.spot.gto",
+      "file": "tests/examples/river/heads-up-delayed-bet.spot.gto",
       "title": "两人延迟下注，转牌过牌加注后的河牌",
       "kind": "严格解",
       "root": {
@@ -10758,7 +10862,7 @@
         "last_full_raise": 18,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/range-lines/heads-up-delayed-bet.replay.gto",
+      "replay": "tests/examples/river/heads-up-delayed-bet.replay.gto",
       "path": [
         "play 0 call",
         "play 1 check",
@@ -10829,12 +10933,13 @@
         "7",
         "-7"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "range-lines"
     },
     {
       "id": "seven-handed-cold-four-bet",
       "family": "七条加权长线",
-      "file": "examples/replays/range-lines/seven-handed-cold-four-bet.spot.gto",
+      "file": "tests/examples/river/seven-handed-cold-four-bet.spot.gto",
       "title": "七人冷四次下注底池，四连张河牌",
       "kind": "严格解",
       "root": {
@@ -10896,7 +11001,7 @@
         "last_full_raise": 30,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/range-lines/seven-handed-cold-four-bet.replay.gto",
+      "replay": "tests/examples/river/seven-handed-cold-four-bet.replay.gto",
       "path": [
         "play 2 fold",
         "play 3 raise_to 6",
@@ -10982,12 +11087,13 @@
         "0",
         "7170/329"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "range-lines"
     },
     {
       "id": "six-handed-squeeze-overcall",
       "family": "七条加权长线",
-      "file": "examples/replays/range-lines/six-handed-squeeze-overcall.spot.gto",
+      "file": "tests/examples/turn/six-handed-squeeze-overcall.spot.gto",
       "title": "六人挤压底池，三家走到转牌",
       "kind": "严格解",
       "root": {
@@ -11043,7 +11149,7 @@
         "last_full_raise": 30,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/range-lines/six-handed-squeeze-overcall.replay.gto",
+      "replay": "tests/examples/turn/six-handed-squeeze-overcall.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 fold",
@@ -11116,12 +11222,13 @@
         "-6",
         "-267506353028006707/6169181734949310"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "range-lines"
     },
     {
       "id": "three-way-turn-lead",
       "family": "七条加权长线",
-      "file": "examples/replays/range-lines/three-way-turn-lead.spot.gto",
+      "file": "tests/examples/turn/three-way-turn-lead.spot.gto",
       "title": "三人转牌领打，听牌的跟注与半诈唬",
       "kind": "严格解",
       "root": {
@@ -11162,7 +11269,7 @@
         "last_full_raise": 14,
         "raises_this_street": 1
       },
-      "replay": "examples/replays/range-lines/three-way-turn-lead.replay.gto",
+      "replay": "tests/examples/turn/three-way-turn-lead.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 call",
@@ -11222,12 +11329,13 @@
         "-259/23",
         "-65698/38663"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "range-lines"
     },
     {
       "id": "2p-weighted-3bet",
       "family": "七个翻前加权 3-bet",
-      "file": "examples/replays/preflop-equity/2p-weighted-3bet.spot.gto",
+      "file": "tests/examples/preflop/2p-weighted-3bet.spot.gto",
       "title": "加权 3-bet 2p-weighted-3bet",
       "kind": "严格解",
       "root": {
@@ -11258,7 +11366,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/preflop-equity/2p-weighted-3bet.replay.gto",
+      "replay": "tests/examples/preflop/2p-weighted-3bet.replay.gto",
       "path": [
         "play 0 raise_to 6",
         "play 1 raise_to 16"
@@ -11295,12 +11403,13 @@
         "-35/9",
         "35/9"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "preflop-equity"
     },
     {
       "id": "3p-weighted-3bet",
       "family": "七个翻前加权 3-bet",
-      "file": "examples/replays/preflop-equity/3p-weighted-3bet.spot.gto",
+      "file": "tests/examples/preflop/3p-weighted-3bet.spot.gto",
       "title": "加权 3-bet 3p-weighted-3bet",
       "kind": "严格解",
       "root": {
@@ -11336,7 +11445,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/preflop-equity/3p-weighted-3bet.replay.gto",
+      "replay": "tests/examples/preflop/3p-weighted-3bet.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 0 raise_to 16",
@@ -11376,12 +11485,13 @@
         "-16",
         "-1/3"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "preflop-equity"
     },
     {
       "id": "4p-weighted-3bet",
       "family": "七个翻前加权 3-bet",
-      "file": "examples/replays/preflop-equity/4p-weighted-3bet.spot.gto",
+      "file": "tests/examples/preflop/4p-weighted-3bet.spot.gto",
       "title": "加权 3-bet 4p-weighted-3bet",
       "kind": "严格解",
       "root": {
@@ -11422,7 +11532,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/preflop-equity/4p-weighted-3bet.replay.gto",
+      "replay": "tests/examples/preflop/4p-weighted-3bet.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -11465,12 +11575,13 @@
         "1/9",
         "161/9"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "preflop-equity"
     },
     {
       "id": "5p-weighted-3bet",
       "family": "七个翻前加权 3-bet",
-      "file": "examples/replays/preflop-equity/5p-weighted-3bet.spot.gto",
+      "file": "tests/examples/preflop/5p-weighted-3bet.spot.gto",
       "title": "加权 3-bet 5p-weighted-3bet",
       "kind": "严格解",
       "root": {
@@ -11516,7 +11627,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/preflop-equity/5p-weighted-3bet.replay.gto",
+      "replay": "tests/examples/preflop/5p-weighted-3bet.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -11562,12 +11673,13 @@
         "266/9",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "preflop-equity"
     },
     {
       "id": "6p-weighted-3bet",
       "family": "七个翻前加权 3-bet",
-      "file": "examples/replays/preflop-equity/6p-weighted-3bet.spot.gto",
+      "file": "tests/examples/preflop/6p-weighted-3bet.spot.gto",
       "title": "加权 3-bet 6p-weighted-3bet",
       "kind": "严格解",
       "root": {
@@ -11618,7 +11730,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/preflop-equity/6p-weighted-3bet.replay.gto",
+      "replay": "tests/examples/preflop/6p-weighted-3bet.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -11667,12 +11779,13 @@
         "-16",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "preflop-equity"
     },
     {
       "id": "7p-weighted-3bet",
       "family": "七个翻前加权 3-bet",
-      "file": "examples/replays/preflop-equity/7p-weighted-3bet.spot.gto",
+      "file": "tests/examples/preflop/7p-weighted-3bet.spot.gto",
       "title": "加权 3-bet 7p-weighted-3bet",
       "kind": "严格解",
       "root": {
@@ -11728,7 +11841,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/preflop-equity/7p-weighted-3bet.replay.gto",
+      "replay": "tests/examples/preflop/7p-weighted-3bet.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -11780,12 +11893,13 @@
         "0",
         "-16"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "preflop-equity"
     },
     {
       "id": "8p-weighted-3bet",
       "family": "七个翻前加权 3-bet",
-      "file": "examples/replays/preflop-equity/8p-weighted-3bet.spot.gto",
+      "file": "tests/examples/preflop/8p-weighted-3bet.spot.gto",
       "title": "加权 3-bet 8p-weighted-3bet",
       "kind": "严格解",
       "root": {
@@ -11846,7 +11960,7 @@
         "last_full_raise": 10,
         "raises_this_street": 2
       },
-      "replay": "examples/replays/preflop-equity/8p-weighted-3bet.replay.gto",
+      "replay": "tests/examples/preflop/8p-weighted-3bet.replay.gto",
       "path": [
         "play 2 raise_to 6",
         "play 3 raise_to 16",
@@ -11901,12 +12015,13 @@
         "-16",
         "0"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "preflop-equity"
     },
     {
       "id": "above",
       "family": "八人边池门槛",
-      "file": "examples/benchmarks/side-pot-threshold/above.gto",
+      "file": "tests/examples/river/side-pot-threshold-above.spot.gto",
       "title": "八人边池抓诈唬 above",
       "kind": "严格解",
       "root": {
@@ -12010,12 +12125,13 @@
         "59",
         "-194/5"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "side-pot-threshold"
     },
     {
       "id": "below",
       "family": "八人边池门槛",
-      "file": "examples/benchmarks/side-pot-threshold/below.gto",
+      "file": "tests/examples/river/side-pot-threshold-below.spot.gto",
       "title": "八人边池抓诈唬 below",
       "kind": "严格解",
       "root": {
@@ -12119,12 +12235,13 @@
         "59",
         "38"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "side-pot-threshold"
     },
     {
       "id": "equal",
       "family": "八人边池门槛",
-      "file": "examples/benchmarks/side-pot-threshold/equal.gto",
+      "file": "tests/examples/river/side-pot-threshold-equal.spot.gto",
       "title": "八人边池抓诈唬 equal",
       "kind": "严格解",
       "root": {
@@ -12229,7 +12346,8 @@
         "59",
         "38"
       ],
-      "nash_conv": "0"
+      "nash_conv": "0",
+      "suite": "side-pot-threshold"
     }
   ],
   "supplementary": [

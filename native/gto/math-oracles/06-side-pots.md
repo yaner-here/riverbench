@@ -4,7 +4,7 @@
 
 ### above · 八人边池抓诈唬 above
 
-输入 `examples/benchmarks/side-pot-threshold/above.gto`。
+输入 `tests/examples/river/side-pot-threshold-above.spot.gto`。
 
 决策点：公共牌 9d 6c 5d Kc 2h，座位 5 行动。整手投入 [1, 2, 18, 2, 0, 74, 18, 122]，底池 237。
 
@@ -21,7 +21,7 @@ call 为根最佳动作；7 号面对加注时 K♥9♣ 跟、J♦T♦ 弃。若
 
 ### below · 八人边池抓诈唬 below
 
-输入 `examples/benchmarks/side-pot-threshold/below.gto`。
+输入 `tests/examples/river/side-pot-threshold-below.spot.gto`。
 
 决策点：公共牌 9d 6c 5d Kc 2h，座位 5 行动。整手投入 [1, 2, 18, 2, 0, 74, 18, 122]，底池 237。
 
@@ -38,7 +38,7 @@ fold 为根最佳动作；7 号面对加注时 K♥9♣ 跟、J♦T♦ 弃。若
 
 ### equal · 八人边池抓诈唬 equal
 
-输入 `examples/benchmarks/side-pot-threshold/equal.gto`。
+输入 `tests/examples/river/side-pot-threshold-equal.spot.gto`。
 
 决策点：公共牌 9d 6c 5d Kc 2h，座位 5 行动。整手投入 [1, 2, 18, 2, 0, 74, 18, 122]，底池 237。
 

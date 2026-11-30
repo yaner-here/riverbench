@@ -9,6 +9,7 @@ import sys
 from blackbox import near, run, vector
 
 ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "tests/replay-fixtures"
 
 
 def canonical(action):
@@ -22,7 +23,7 @@ def equal(actual, wanted, key):
         raise AssertionError(f"{key}={actual!r}, expected {wanted!r}")
 
 
-def check_path(cli, folder, case):
+def check_path(cli, folder, case, compare_compact):
     replayed = run(cli, "replay", folder / case["replay"])
     state = replayed.get("state", replayed)
     equal(replayed["pot"], case["pot"], "pot")
@@ -37,7 +38,7 @@ def check_path(cli, folder, case):
 
     result = run(cli, "solve", folder / case["spot"])
     errors = [check_solution(result, case)]
-    if folder.name == "range-lines" and case["street"] != "preflop" and case["folded"].count(False) == 2:
+    if compare_compact and case["street"] != "preflop" and case["folded"].count(False) == 2:
         compact = run(cli, "compact", folder / case["spot"])
         errors.append(check_solution(compact, case))
     return max((e for e, _ in errors if e is not None), default=None), max(n for _, n in errors)
@@ -92,11 +93,10 @@ def load_cases(manifest):
             if grid[players, street] < 3:
                 raise ValueError(f"missing paths for {players}/{street}")
 
-    cases = [(manifest.parent, c) for c in grid_cases]
+    cases = [(manifest.parent, c, False) for c in grid_cases]
     certificates = {c["id"]: c for c in read(ROOT / "math-oracles/answers.json")["cases"]}
     for name in ("range-lines", "preflop-equity"):
-        folder = manifest.parent.parent / name
-        entries = read(folder / "manifest.json")
+        entries = read(FIXTURES / f"{name}.json")
         equal(sorted(c["players"] for c in entries), list(range(2, 9)), f"{name} table sizes")
         for c in entries:
             if name == "range-lines":
@@ -112,33 +112,33 @@ def load_cases(manifest):
                     c.update(ev=[float(Fraction(x)) for x in answer["ev"]],
                              br=[float(Fraction(x)) for x in answer["best_response"]],
                              ev_tolerance=ev_tol, br_tolerance=ev_tol+nash_tol)
-            cases.append((folder, c))
-    equal(len({c["id"] for _, c in cases}), len(cases), "unique case ids")
+            cases.append((FIXTURES, c, name == "range-lines"))
+    equal(len({c["id"] for _, c, _ in cases}), len(cases), "unique case ids")
     return cases
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("cli", type=Path, nargs="?")
-    parser.add_argument("--manifest", type=Path, default=ROOT / "examples/replays/action-lines/manifest.json")
+    parser.add_argument("--manifest", type=Path, default=ROOT / "tests/replay-fixtures/action-lines.json")
     group = parser.add_mutually_exclusive_group()
     group.add_argument("--case", help="run one case by exact ID")
     group.add_argument("--list", action="store_true", help="list case IDs for CTest discovery")
     args = parser.parse_args()
     cases = load_cases(args.manifest)
     if args.list:
-        print("\n".join(c["id"] for _, c in cases))
+        print("\n".join(c["id"] for _, c, _ in cases))
         sys.exit(0)
     if not args.cli:
         parser.error("a solver executable is required")
     if args.case:
-        cases = [(f, c) for f, c in cases if c["id"] == args.case]
+        cases = [(f, c, compact) for f, c, compact in cases if c["id"] == args.case]
         if not cases:
             parser.error(f"unknown case {args.case}")
     failures = 0
-    for folder, case in cases:
+    for folder, case, compare_compact in cases:
         try:
-            error, nash = check_path(args.cli.resolve(), folder, case)
+            error, nash = check_path(args.cli.resolve(), folder, case, compare_compact)
             ev_message = f" EV error {error:.9g}," if error is not None else ""
             print(f"PASS {case['id']}{ev_message} NashConv {nash:.9g}")
         except Exception as exc:

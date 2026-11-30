@@ -12,6 +12,8 @@ from pathlib import Path
 import subprocess
 import sys
 
+from original_fixtures import fixture_path
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "math-oracles"))
 from sequence_oracle import Game
@@ -169,7 +171,7 @@ def audit_dynamics(expected, native, tolerance):
 
 
 def trace(dynamics, number, checkpoints, tolerance, precision=50):
-    path = ROOT / "examples/benchmarks/original20" / "turn" / f"{number}.spot.gto"
+    path = fixture_path(number, "spot")
     game = Game(path)
     records = []
     with localcontext() as ctx:

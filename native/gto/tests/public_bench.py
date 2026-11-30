@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the public CLI with published equilibrium values at matched parameters.
 
-Sources and the exact NLHE embedding are documented in examples/benchmarks/public/README.md.
+Sources and the exact NLHE embedding are documented in tests/PUBLIC_CASES.md.
 """
 import itertools
 import json
@@ -10,7 +10,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-EXAMPLES = Path(__file__).resolve().parents[1] / "examples/benchmarks/public"
+ROOT = Path(__file__).resolve().parents[1]
+EXAMPLES = ROOT / "tests/examples/river"
 PROB_TOLERANCE = 0.012  # absolute probability (1.2 percentage points)
 
 
@@ -32,7 +33,7 @@ def probability(result, history, rank, action):
 
 
 def check_case(cli, mode, name):
-    stdout = subprocess.check_output([str(cli), mode, str(EXAMPLES / (name + ".gto"))],
+    stdout = subprocess.check_output([str(cli), mode, str(EXAMPLES / (name + ".spot.gto"))],
                                      text=True, timeout=90)
     result = json.loads(stdout)
     if name == "kuhn":
@@ -127,7 +128,7 @@ def audit_three_player_profile(result):
 
 def check_three_player(cli):
     """AAMAS 2013, Table 3. Utilities in this equilibrium family vary with beta."""
-    path = EXAMPLES / "kuhn-three.gto"
+    path = EXAMPLES / "kuhn-three.spot.gto"
     result = json.loads(subprocess.check_output([str(cli), "solve", str(path)],
                                                 text=True, timeout=90))
     if result["joint_hands"] != 24:
@@ -149,7 +150,7 @@ def check_three_player(cli):
 
 def check_mentor_river(cli):
     """Compare published third-party solver results for a 27-combo vs 39-combo river."""
-    template = (EXAMPLES / "mentor-river.gto").read_text()
+    template = (EXAMPLES / "mentor-river.spot.gto").read_text()
     for bet, published_ev, published_bet, published_call in (
         (15, 11.15, 0.557, 0.572),
         (60, 13.65, 0.683, 0.249),
@@ -179,7 +180,7 @@ def check_mentor_river(cli):
 
 
 if __name__ == "__main__":
-    cli = Path(sys.argv[1] if len(sys.argv) > 1 else EXAMPLES.parents[1] / "build/river-gto").resolve()
+    cli = Path(sys.argv[1] if len(sys.argv) > 1 else ROOT / "build/river-gto").resolve()
     for mode in ("solve", "compact"):
         for case in ("wizard-polar", "wizard-weighted", "kuhn"):
             check_case(cli, mode, case)

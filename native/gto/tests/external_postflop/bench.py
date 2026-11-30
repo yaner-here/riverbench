@@ -18,6 +18,11 @@ from sequence_policy import exported_policy
 CASES = ("connected-flop", "two-tone-turn", "asymmetric-river")
 
 
+def fixture_path(case):
+    street = case.rsplit("-", 1)[1]
+    return ROOT / "tests/examples" / street / f"{case}.spot.gto"
+
+
 def hand_key(hand):
     return "".join(sorted((hand[:2], hand[2:])))
 
@@ -41,7 +46,7 @@ def evaluate_reference(game, rows):
 
 
 def bench(cli, case):
-    model = ROOT / "examples/benchmarks/external-postflop" / f"{case}.gto"
+    model = fixture_path(case)
     with gzip.open(HERE / f"{case}.json.gz", "rt", encoding="utf-8") as saved:
         reference = json.load(saved)
     assert hashlib.sha256(model.read_bytes().replace(b"\r\n", b"\n")).hexdigest() == reference["input_sha256"]

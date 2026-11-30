@@ -57,7 +57,7 @@ def run(cli):
     root = by_node(multi)[0, ""]
     assert {a["to"] for a in root["actions"] if a["kind"] == "raise_to"} == {330, 750}
 
-    locked = Path(__file__).resolve().parents[1] / "examples/basics/strategy/polarized-bet-10.gto"
+    locked = Path(__file__).resolve().parents[1] / "tests/examples/river/polarized-bet-10.spot.gto"
     text = locked.read_text().replace("limits 5000", "limits 4") + "\nlock 0 - * check=1\n"
     for mode in ("solve", "compact"):
         nodes = by_node(solve(cli, mode, text))

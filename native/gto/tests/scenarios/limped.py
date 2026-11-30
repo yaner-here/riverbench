@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import sys
 
+from original_fixtures import fixture_path
 from three_way_turn import run, solve_budget
 from sequence_oracle import Game
 from sequence_policy import exported_policy
@@ -37,9 +38,6 @@ play 0 call
 play 1 call
 deal 8c""".splitlines()
 
-MODEL_DIR = Path(__file__).resolve().parents[2] / "examples/benchmarks/original20" / "turn"
-
-
 def encode(at_turn):
     paid = COMMITTED if at_turn else (1, 2, 0, 0, 0, 0)
     state = "0 0 0 2 0 2 0 1 1" if at_turn else "2 0 2 2 0 2 0 1 1"
@@ -63,8 +61,8 @@ def encode(at_turn):
 def benchmark(cli, algorithm="cfr_plus", iterations=ITERATIONS, timing=False, target=None, expect_work_stop=False, max_work=MAX_WORK):
     replay = encode(False)
     spot = encode(True)
-    oracle_path = MODEL_DIR / "21.spot.gto"
-    assert (MODEL_DIR / "21.replay.gto").read_text() == replay and oracle_path.read_text() == spot
+    oracle_path = fixture_path(21, "spot")
+    assert fixture_path(21, "replay").read_text() == replay and oracle_path.read_text() == spot
     state = run(cli, "replay", replay)
     assert (state["actor"], state["pot"], state["board"]) == (0, 28, list(BOARD))
     assert state["current_bet"] == state["raises_this_street"] == 0 and state["last_full_raise"] == 2

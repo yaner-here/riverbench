@@ -1,0 +1,520 @@
+[
+  {
+    "id": "2p-equity",
+    "players": 2,
+    "street": "preflop",
+    "line": "equity",
+    "replay": "../examples/preflop/2p-weighted-3bet.replay.gto",
+    "spot": "../examples/preflop/2p-weighted-3bet.spot.gto",
+    "pot": 22,
+    "actor": 0,
+    "committed": [
+      6,
+      16
+    ],
+    "behind": [
+      194,
+      194
+    ],
+    "street_committed": [
+      6,
+      16
+    ],
+    "folded": [
+      false,
+      false
+    ],
+    "current_bet": 16,
+    "last_full_raise": 10,
+    "raises_this_street": 2,
+    "board": [],
+    "legal": [
+      "fold",
+      "call"
+    ],
+    "ev": [
+      -3.8888888888888893,
+      3.8888888888888893
+    ],
+    "nash_conv": 0,
+    "last_acted_price": [
+      6,
+      16
+    ],
+    "history": [
+      "play 0 raise_to 6",
+      "play 1 raise_to 16"
+    ],
+    "ev_tolerance": 0.02,
+    "nash_tolerance": 0.03,
+    "root_hand_call": {
+      "AsAh": 1,
+      "5h5s": 0
+    }
+  },
+  {
+    "id": "3p-equity",
+    "players": 3,
+    "street": "preflop",
+    "line": "equity",
+    "replay": "../examples/preflop/3p-weighted-3bet.replay.gto",
+    "spot": "../examples/preflop/3p-weighted-3bet.spot.gto",
+    "pot": 38,
+    "actor": 2,
+    "committed": [
+      16,
+      16,
+      6
+    ],
+    "behind": [
+      184,
+      194,
+      214
+    ],
+    "street_committed": [
+      16,
+      16,
+      6
+    ],
+    "folded": [
+      false,
+      false,
+      false
+    ],
+    "current_bet": 16,
+    "last_full_raise": 10,
+    "raises_this_street": 2,
+    "board": [],
+    "legal": [
+      "fold",
+      "call"
+    ],
+    "ev": [
+      16.333333333333336,
+      -16,
+      -0.3333333333333339
+    ],
+    "nash_conv": 0,
+    "last_acted_price": [
+      16,
+      16,
+      6
+    ],
+    "history": [
+      "play 2 raise_to 6",
+      "play 0 raise_to 16",
+      "play 1 call"
+    ],
+    "ev_tolerance": 0.02,
+    "nash_tolerance": 0.03,
+    "root_hand_call": {
+      "AsAh": 1,
+      "5h5s": 0
+    }
+  },
+  {
+    "id": "4p-equity",
+    "players": 4,
+    "street": "preflop",
+    "line": "equity",
+    "replay": "../examples/preflop/4p-weighted-3bet.replay.gto",
+    "spot": "../examples/preflop/4p-weighted-3bet.spot.gto",
+    "pot": 40,
+    "actor": 2,
+    "committed": [
+      16,
+      2,
+      6,
+      16
+    ],
+    "behind": [
+      184,
+      208,
+      214,
+      184
+    ],
+    "street_committed": [
+      16,
+      2,
+      6,
+      16
+    ],
+    "folded": [
+      false,
+      true,
+      false,
+      false
+    ],
+    "current_bet": 16,
+    "last_full_raise": 10,
+    "raises_this_street": 2,
+    "board": [],
+    "legal": [
+      "fold",
+      "call"
+    ],
+    "ev": [
+      -16,
+      -2,
+      0.11111111111111072,
+      17.88888888888889
+    ],
+    "nash_conv": 0,
+    "last_acted_price": [
+      16,
+      null,
+      6,
+      16
+    ],
+    "history": [
+      "play 2 raise_to 6",
+      "play 3 raise_to 16",
+      "play 0 call",
+      "play 1 fold"
+    ],
+    "ev_tolerance": 0.02,
+    "nash_tolerance": 0.03,
+    "root_hand_call": {
+      "AsAh": 1,
+      "5h5s": 0
+    }
+  },
+  {
+    "id": "5p-equity",
+    "players": 5,
+    "street": "preflop",
+    "line": "equity",
+    "replay": "../examples/preflop/5p-weighted-3bet.replay.gto",
+    "spot": "../examples/preflop/5p-weighted-3bet.spot.gto",
+    "pot": 55,
+    "actor": 2,
+    "committed": [
+      1,
+      16,
+      6,
+      16,
+      16
+    ],
+    "behind": [
+      199,
+      194,
+      214,
+      184,
+      194
+    ],
+    "street_committed": [
+      1,
+      16,
+      6,
+      16,
+      16
+    ],
+    "folded": [
+      true,
+      false,
+      false,
+      false,
+      false
+    ],
+    "current_bet": 16,
+    "last_full_raise": 10,
+    "raises_this_street": 2,
+    "board": [],
+    "legal": [
+      "fold",
+      "call"
+    ],
+    "ev": [
+      -1,
+      -16,
+      3.4444444444444446,
+      29.555555555555557,
+      -16
+    ],
+    "nash_conv": 0,
+    "last_acted_price": [
+      null,
+      16,
+      6,
+      16,
+      16
+    ],
+    "history": [
+      "play 2 raise_to 6",
+      "play 3 raise_to 16",
+      "play 4 call",
+      "play 0 fold",
+      "play 1 call"
+    ],
+    "ev_tolerance": 0.02,
+    "nash_tolerance": 0.03,
+    "root_hand_call": {
+      "AsAh": 1,
+      "5h5s": 0
+    }
+  },
+  {
+    "id": "6p-equity",
+    "players": 6,
+    "street": "preflop",
+    "line": "equity",
+    "replay": "../examples/preflop/6p-weighted-3bet.replay.gto",
+    "spot": "../examples/preflop/6p-weighted-3bet.spot.gto",
+    "pot": 56,
+    "actor": 2,
+    "committed": [
+      16,
+      2,
+      6,
+      16,
+      16,
+      0
+    ],
+    "behind": [
+      184,
+      208,
+      214,
+      184,
+      194,
+      220
+    ],
+    "street_committed": [
+      16,
+      2,
+      6,
+      16,
+      16,
+      0
+    ],
+    "folded": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true
+    ],
+    "current_bet": 16,
+    "last_full_raise": 10,
+    "raises_this_street": 2,
+    "board": [],
+    "legal": [
+      "fold",
+      "call"
+    ],
+    "ev": [
+      -16,
+      -2,
+      3.666666666666666,
+      30.333333333333336,
+      -16,
+      0
+    ],
+    "nash_conv": 0,
+    "last_acted_price": [
+      16,
+      null,
+      6,
+      16,
+      16,
+      null
+    ],
+    "history": [
+      "play 2 raise_to 6",
+      "play 3 raise_to 16",
+      "play 4 call",
+      "play 5 fold",
+      "play 0 call",
+      "play 1 fold"
+    ],
+    "ev_tolerance": 0.02,
+    "nash_tolerance": 0.03,
+    "root_hand_call": {
+      "AsAh": 1,
+      "5h5s": 0
+    }
+  },
+  {
+    "id": "7p-equity",
+    "players": 7,
+    "street": "preflop",
+    "line": "equity",
+    "replay": "../examples/preflop/7p-weighted-3bet.replay.gto",
+    "spot": "../examples/preflop/7p-weighted-3bet.spot.gto",
+    "pot": 71,
+    "actor": 2,
+    "committed": [
+      1,
+      16,
+      6,
+      16,
+      16,
+      0,
+      16
+    ],
+    "behind": [
+      199,
+      194,
+      214,
+      184,
+      194,
+      220,
+      184
+    ],
+    "street_committed": [
+      1,
+      16,
+      6,
+      16,
+      16,
+      0,
+      16
+    ],
+    "folded": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false
+    ],
+    "current_bet": 16,
+    "last_full_raise": 10,
+    "raises_this_street": 2,
+    "board": [],
+    "legal": [
+      "fold",
+      "call"
+    ],
+    "ev": [
+      -1,
+      -16,
+      7.0,
+      42.0,
+      -16,
+      0,
+      -16
+    ],
+    "nash_conv": 0,
+    "last_acted_price": [
+      null,
+      16,
+      6,
+      16,
+      16,
+      null,
+      16
+    ],
+    "history": [
+      "play 2 raise_to 6",
+      "play 3 raise_to 16",
+      "play 4 call",
+      "play 5 fold",
+      "play 6 call",
+      "play 0 fold",
+      "play 1 call"
+    ],
+    "ev_tolerance": 0.02,
+    "nash_tolerance": 0.03,
+    "root_hand_call": {
+      "AsAh": 1,
+      "5h5s": 0
+    }
+  },
+  {
+    "id": "8p-equity",
+    "players": 8,
+    "street": "preflop",
+    "line": "equity",
+    "replay": "../examples/preflop/8p-weighted-3bet.replay.gto",
+    "spot": "../examples/preflop/8p-weighted-3bet.spot.gto",
+    "pot": 72,
+    "actor": 2,
+    "committed": [
+      16,
+      2,
+      6,
+      16,
+      16,
+      0,
+      16,
+      0
+    ],
+    "behind": [
+      184,
+      208,
+      214,
+      184,
+      194,
+      220,
+      184,
+      210
+    ],
+    "street_committed": [
+      16,
+      2,
+      6,
+      16,
+      16,
+      0,
+      16,
+      0
+    ],
+    "folded": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true
+    ],
+    "current_bet": 16,
+    "last_full_raise": 10,
+    "raises_this_street": 2,
+    "board": [],
+    "legal": [
+      "fold",
+      "call"
+    ],
+    "ev": [
+      -16,
+      -2,
+      7.222222222222221,
+      42.77777777777778,
+      -16,
+      0,
+      -16,
+      0
+    ],
+    "nash_conv": 0,
+    "last_acted_price": [
+      16,
+      null,
+      6,
+      16,
+      16,
+      null,
+      16,
+      null
+    ],
+    "history": [
+      "play 2 raise_to 6",
+      "play 3 raise_to 16",
+      "play 4 call",
+      "play 5 fold",
+      "play 6 call",
+      "play 7 fold",
+      "play 0 call",
+      "play 1 fold"
+    ],
+    "ev_tolerance": 0.02,
+    "nash_tolerance": 0.03,
+    "root_hand_call": {
+      "AsAh": 1,
+      "5h5s": 0
+    }
+  }
+]

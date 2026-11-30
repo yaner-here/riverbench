@@ -12,7 +12,6 @@ sys.path.insert(0,str(ROOT/'math-oracles'))
 from sequence_oracle import Game
 
 CLI=ROOT/'bin/linux-x86_64/river-gto'
-D=ROOT/'examples/replays/range-lines'
 CERT=ROOT/'math-oracles/certificates'
 TOL=1e-8
 
@@ -70,7 +69,9 @@ def point(path,game,iterations):
 def main():
     cases=[]
     games={}
-    paths=sorted(D.glob('*.spot.gto'))
+    answers = json.loads((ROOT/'math-oracles/answers.json').read_text(encoding='utf-8'))
+    paths = sorted((ROOT/case['file'] for case in answers['cases'] if 'certificate' in case),
+                   key=lambda path: path.name)
     assert len(paths)==7
     audit=dict(executable='bin/linux-x86_64/river-gto',executable_sha256=hashlib.sha256(CLI.read_bytes()).hexdigest(),
                description='Fractions parsed from emitted decimal numbers. Within each information set, divide by its emitted probability sum to reverse JSON rounding. Complete unmodified game, CFR+, all rows, no locks.',reporting_tolerance=TOL,defaults=cases,retests=[])

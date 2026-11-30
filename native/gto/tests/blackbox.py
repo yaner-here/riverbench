@@ -71,37 +71,37 @@ def vector(actual, expected, tolerance=1e-8):
 
 
 def fixtures(cli):
-    folder = ROOT / "examples/basics"
+    folder = ROOT / "tests/examples"
     answers = {
-        "multiway/three-way-river": [20, -10, -10], "multiway/three-way-all-in": [20, -10, -10],
-        "rules/side-pots-4-10-16": [8, 2, -10], "rules/royal-board-nlhe": [0, 0],
-        "rules/royal-board-plo4": [10, -10], "rules/royal-board-plo5": [10, -10],
-        "rules/weighted-blocker": [10, -10], "rules/turn-two-rivers": [0, 0],
-        "rules/three-way-odd-chip": [1, 0, 0]
+        "river/three-way-river": [20, -10, -10], "river/three-way-all-in": [20, -10, -10],
+        "river/side-pots-4-10-16": [8, 2, -10], "river/royal-board-nlhe": [0, 0],
+        "river/royal-board-plo4": [10, -10], "river/royal-board-plo5": [10, -10],
+        "river/weighted-blocker": [10, -10], "turn/turn-two-rivers": [0, 0],
+        "river/three-way-odd-chip": [1, 0, 0]
     }
     for street in ("flop", "turn", "river"):
-        answers["multiway/ten-way-" + street] = [40, -10, -10, -10, -10, 40, -10, -10, -10, -10]
+        answers[f"{street}/ten-way-{street}"] = [40, -10, -10, -10, -10, 40, -10, -10, -10, -10]
     count = 0
     for name, expected in answers.items():
-        path = folder / (name + ".gto")
+        path = folder / (name + ".spot.gto")
         for mode in (("solve", "compact") if len(expected) == 2 else ("solve",)):
             result = run(cli, mode, path)
             vector(result["expected_utility_by_seat"], expected)
             vector(result["best_response_utility_by_seat"], expected)
             near(result["nash_conv"], 0)
             count += 1
-    for name in ("multiway/three-way-all-in", "multiway/three-way-river"):
-        run(cli, "compact", folder / (name + ".gto"), code="unsupported_mode")
+    for name in ("three-way-all-in", "three-way-river"):
+        run(cli, "compact", folder / "river" / (name + ".spot.gto"), code="unsupported_mode")
         count += 1
     for b in (5, 10, 20):
         for mode in ("solve", "compact"):
-            result = run(cli, mode, folder / f"strategy/polarized-bet-{b}.gto", "--iterations", "10000")
+            result = run(cli, mode, folder / f"river/polarized-bet-{b}.spot.gto", "--iterations", "10000")
             ev = 10 * b / (20 + b)
             vector(result["expected_utility_by_seat"], [ev, -ev], 0.05)
             if not 0 <= result["nash_conv"] <= .1:
                 raise AssertionError(("NashConv", result["nash_conv"]))
             count += 1
-    result = run(cli, "solve", folder / "strategy/hidden-hand-best-response.gto", "--iterations", "4")
+    result = run(cli, "solve", folder / "river/hidden-hand-best-response.spot.gto", "--iterations", "4")
     near(result["best_response_utility_by_seat"][1], -2.5)
     count += 1
     for name, q, ideal, root_action in (
@@ -109,7 +109,7 @@ def fixtures(cli):
         ("equal", 3/13, [-1,-2,-18,-2,0,-74,59,38], None),
         ("above", 3/5, [-1,-2,-18,-2,0,2.8,59,-38.8], "call")
     ):
-        r = run(cli, "solve", ROOT / "examples/benchmarks/side-pot-threshold" / (name + ".gto"))
+        r = run(cli, "solve", folder / f"river/side-pot-threshold-{name}.spot.gto")
         vector(r["expected_utility_by_seat"], ideal, 1e-4)
         vector(r["best_response_utility_by_seat"], ideal, 1e-4)
         near(r["nash_conv"], 0, 1e-4)

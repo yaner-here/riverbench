@@ -1,6 +1,6 @@
 # 数学题册的 C++ 单元测试
 
-`river-math-cases` 直接读取 `math-oracles/answers.json` 与 `examples/` 中已有的 118 份局面、98 份回放；七份策略证书也直接读取原 JSON。测试与 CLI 共用 `.gto` 输入解析器，实际决策、回放和求解通过 C++17 库接口调用。
+`river-math-cases` 直接读取 `math-oracles/answers.json` 与 `tests/examples/` 中已有的 118 份局面、98 份回放；七份策略证书也直接读取原 JSON。测试与 CLI 共用 `.gto` 输入解析器，实际决策、回放和求解通过 C++17 库接口调用。
 
 先按 [项目说明](../README.md) 构建，再进入构建目录。全部数学题及指定单题分别用下列命令运行。
 

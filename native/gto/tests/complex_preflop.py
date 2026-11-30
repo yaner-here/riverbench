@@ -14,7 +14,7 @@ import tempfile
 from blackbox import near
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = ROOT / "examples/benchmarks/complex-preflop/six-max-squeeze.gto"
+FIXTURE = ROOT / "tests/examples/preflop/six-max-squeeze.spot.gto"
 CLI = Path(sys.argv[1]).resolve()
 
 

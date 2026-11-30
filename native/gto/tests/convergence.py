@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 
 cli = Path(sys.argv[1]).resolve()
-fixture = (Path(__file__).resolve().parents[1] / "examples/benchmarks/public/wizard-polar.gto").read_text()
+fixture = (Path(__file__).resolve().parents[1] / "tests/examples/river/wizard-polar.spot.gto").read_text()
 
 
 def solve(iterations, *flags, model=""):
@@ -28,7 +28,7 @@ def main():
     assert 0 < stopped["iterations"] < 500 and stopped["target_met"]
     assert stopped["stop_reason"] == "target_reached" and stopped["nash_conv"] <= 0.5
     # Copying a reported NashConv back to the CLI must preserve the exact double.
-    kuhn = Path(__file__).resolve().parents[1] / "examples/benchmarks/public/kuhn.gto"
+    kuhn = Path(__file__).resolve().parents[1] / "tests/examples/river/kuhn.spot.gto"
     cmd = [cli, "solve", kuhn, "--algorithm", "cfr", "--iterations", "9"]
     measured = json.loads(subprocess.check_output(cmd))["nash_conv"]
     replay = json.loads(subprocess.check_output([*cmd, "--target-nash-conv", repr(measured)]))

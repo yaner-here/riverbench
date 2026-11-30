@@ -8,6 +8,7 @@ import limped
 import preflop
 import three_way_turn
 import turn
+from original_fixtures import fixture_path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external_river"))
 import bench as river
@@ -51,16 +52,13 @@ def main():
     numbers = [args.case] if args.case is not None else range(1, 22)
     for number in numbers:
         replay, spot = native_inputs(args.cli.resolve(), number)
-        street = "turn" if number == 21 else ("preflop", "flop", "turn", "river")[(number - 1) // 5]
-        folder = args.output_dir / street
-        if not args.check:
-            folder.mkdir(parents=True, exist_ok=True)
         for kind, model in (("replay", replay), ("spot", spot)):
-            path = folder / f"{number:02}.{kind}.gto"
+            path = fixture_path(number, kind, args.output_dir)
             if args.check:
                 if path.read_text(encoding="utf-8") != model:
                     raise ValueError(f"{path} differs from the benchmark input")
             else:
+                path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(model, encoding="utf-8")
 
 

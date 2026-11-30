@@ -17,7 +17,7 @@
 
 七份复杂范围证书共 928 个信息集。每份附上各信息集的位置、私牌、所有合法动作及有理概率。将证书与机会概率代入，逐个玩家单方偏离收益严格等于零。此处证明的是给出的具体策略构成均衡；它未要求所有其他均衡产生同样的频率。
 
-从包含 examples 的项目运行以下命令，Python 3.9+ 的标准库即可复验并重建题册。原输入需位于本目录的同级 examples 下。
+在 `native/gto` 下运行以下命令。Python 3.9+ 的标准库即可根据 `tests/examples/` 中的输入和 `tests/replay-fixtures/` 中的清单复验并重建题册。
 
     python3 math-oracles/sequence_oracle.py --verify
     python3 math-oracles/build_answers.py

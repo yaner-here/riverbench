@@ -1,18 +1,18 @@
 # RiverBench · C++17 GTO Solver
 
-从一份有限牌局模型（座位、底牌范围、公共牌、可发牌、下注尺寸及收益规则）出发，计算各信息集上每个动作的平均概率。输出按座位给出策略 EV、单方最佳响应 EV 和 NashConv。可从 `examples/basics/multiway/three-way-river.gto` 的三人河牌开始。
+从一份有限牌局模型（座位、底牌范围、公共牌、可发牌、下注尺寸及收益规则）出发，计算各信息集上每个动作的平均概率。输出按座位给出策略 EV、单方最佳响应 EV 和 NashConv。可从 `tests/examples/river/three-way-river.spot.gto` 的三人河牌开始。
 
-v1.3.0 收录 [20 条原创行动线的逐局结果、参考解及复现命令](examples/benchmarks/original20/README.md)。每种桌型均覆盖四条街。CLI 的 `public_strategy` 按各底牌到达当前节点的概率加权汇总动作频率，零到达概率节点输出空值。
+v1.3.0 收录 [20 条原创行动线的逐局结果、参考解及复现命令](benchmark-results/original-hands/README.md)。每种桌型均覆盖四条街。CLI 的 `public_strategy` 按各底牌到达当前节点的概率加权汇总动作频率，零到达概率节点输出空值。
 
-v1.4.0 新增六人无加注底池的四人转牌决策，21 局均以 CFR、CFR+、DCFR 测试。固定原始预算的 63 组有 51 组达到误差门槛。逐局净 EV、NashConv、逐手决策及较长预算复测见 [逐局解读与全算法测试](examples/benchmarks/original20/algorithms.md)。
+v1.4.0 新增六人无加注底池的四人转牌决策，21 局均以 CFR、CFR+、DCFR 测试。固定原始预算的 63 组有 51 组达到误差门槛。逐局净 EV、NashConv、逐手决策及较长预算复测见 [逐局解读与全算法测试](benchmark-results/original-hands/algorithms.md)。
 
-v1.4.1 提高 21 局中 CFR、DCFR 的 CTest 迭代预算，保留原精度门槛与 CFR+ 基线。本次 59/63 组达标，逐局预算、求解墙钟时间、进程 CPU 时间及并行 CTest 总历时见[实测报告](examples/benchmarks/original20/algorithms.md)。
+v1.4.1 提高 21 局中 CFR、DCFR 的 CTest 迭代预算，保留原精度门槛与 CFR+ 基线。本次 59/63 组达标，逐局预算、求解墙钟时间、进程 CPU 时间及并行 CTest 总历时见[实测报告](benchmark-results/original-hands/algorithms.md)。
 
-v1.4.2 逐轮追踪两局普通 CFR 的外部遗憾，独立重算最佳响应，并定位到可以单独获利的具体行动。参见[多人 CFR 收敛调试报告](examples/benchmarks/original20/cfr-debug.md)。
+v1.4.2 逐轮追踪两局普通 CFR 的外部遗憾，独立重算最佳响应，并定位到可以单独获利的具体行动。参见[多人 CFR 收敛调试报告](benchmark-results/original-hands/cfr-debug.md)。
 
-v1.4.4 的普通 CFR 对每个可决策座位依次更新。只指定迭代轮数即可运行交替更新。工作量上限和 NashConv 早停阈值可分别从 CLI 指定或取消。[多人 CFR 的预算、耗时与独立最佳响应对拍](examples/benchmarks/original20/cfr-debug.md)
+v1.4.4 的普通 CFR 对每个可决策座位依次更新。只指定迭代轮数即可运行交替更新。工作量上限和 NashConv 早停阈值可分别从 CLI 指定或取消。[多人 CFR 的预算、耗时与独立最佳响应对拍](benchmark-results/original-hands/cfr-debug.md)
 
-v1.4.5 给原创牌局按参考来源添加 CTest 标签，并新增三个来自独立外部引擎的翻后对拍。可按所需类别筛选，也可离线复验。见[测试分类](tests/README.md)和[外部翻后基准](examples/benchmarks/external-postflop/README.md)。
+v1.4.5 给原创牌局按参考来源添加 CTest 标签，并新增三个来自独立外部引擎的翻后对拍。可按所需类别筛选，也可离线复验。见[测试分类](tests/README.md)和[外部翻后基准](tests/external_postflop/README.md)。
 
 ## 构建和测试
 
@@ -32,14 +32,14 @@ ctest -C Release -L accuracy -j 4 --output-on-failure
 | `ctest -C Release -R '^math[.]three-way-odd-chip$' -V` | 单独核对三人平分奇数筹码 |
 | `ctest -C Release -R '^action[.]six-handed-squeeze-overcall$' -V` | 从盲注回放六人挤压加注牌谱，再求解目标节点 |
 
-**通过条件。** 每个牌局比较同一输入下有独立依据的指标。对期望值和频率使用绝对误差上限，偏差等于容差也通过。频率按百分点比较，EV 和 NashConv 使用该局面的收益单位。例如 GTO Mentor 河牌允许 EV 相差 0.015 BB、下注及跟注频率各相差 0.4 个百分点，同时要求 NashConv ≤ 0.03 BB。同值动作可以混合。若不同多人均衡可产生不同逐座收益，自由求解检查策略的单方偏离收益，固定参考策略后再逐座对拍。牌局中的座位、发牌、筹码和合法动作按规则核对。完整分组门限见 [数学单测](tests/MATH_CASES.md) 和 [公开牌局](examples/benchmarks/public/README.md)。
+**通过条件。** 每个牌局比较同一输入下有独立依据的指标。对期望值和频率使用绝对误差上限，偏差等于容差也通过。频率按百分点比较，EV 和 NashConv 使用该局面的收益单位。例如 GTO Mentor 河牌允许 EV 相差 0.015 BB、下注及跟注频率各相差 0.4 个百分点，同时要求 NashConv ≤ 0.03 BB。同值动作可以混合。若不同多人均衡可产生不同逐座收益，自由求解检查策略的单方偏离收益，固定参考策略后再逐座对拍。牌局中的座位、发牌、筹码和合法动作按规则核对。完整分组门限见 [数学单测](tests/MATH_CASES.md) 和 [公开牌局](tests/PUBLIC_CASES.md)。
 
 GNU Make 的 `make test` 也会调用 CTest。只构建求解器可在配置时加 `-DBUILD_TESTING=OFF`。浏览器交互检查可在已安装 Playwright 和 Chromium 的机器上使用 `-DRIVER_BROWSER_TEST=ON` 启用。
 
 | 目录 | 内容 |
 |---|---|
 | `include/`、`src/` | C++ 接口、求解核心、输入解析、CLI 和 WASM 入口 |
-| `examples/` | 可送入 CLI 的局面、行动回放和公开参考来源 |
+| `tests/examples/` | 按决策街归档的测试局面与行动回放，可直接传给 CLI |
 | `math-oracles/` | 数学题的机器可读答案、逐题推导、可独立复验的策略证书 |
 | `tests/` | CTest 注册、C++ 单测、CLI 回归和独立对拍程序 |
 | `study/` | 本地学习页和 HTTP 服务 |
@@ -56,7 +56,7 @@ Git 标签 `baseline` 保存原始源码，`v1.1.0` 可查阅清理前的计时�
 | GTO Mentor 河牌，20BB 底池、60BB 后手、27×39 个组合，75% 底池下注 | 2,000 轮的 IP 河牌 EV 为 11.1455 BB，下注 55.736%，对手跟注 57.163%。公开值分别为 11.15 BB、55.7%、57.2%。 |
 | 河牌底池 20 筹码，含底牌阻挡和反加注 | 独立 81×81 矩阵给出 OOP 均衡 EV 0.561798 筹码。2,048 轮时，CFR、CFR+、DCFR 的 NashConv 分别为 0.100069、0.001086、0.025215 筹码。 |
 
-公开解、两人和三人 Kuhn 扑克的参数与引用见 [公开题库](examples/benchmarks/public/README.md)。[六人转牌测试](tests/complex_turn.py) 和 [翻前独立枚举](tests/complex_preflop.py) 核对具体节点的动作收益。六人整桌从翻前开始的广范围自由下注均衡仍缺少同参外部验证。
+公开解、两人和三人 Kuhn 扑克的参数与引用见 [公开题库](tests/PUBLIC_CASES.md)。[六人转牌测试](tests/complex_turn.py) 和 [翻前独立枚举](tests/complex_preflop.py) 核对具体节点的动作收益。六人整桌从翻前开始的广范围自由下注均衡仍缺少同参外部验证。
 
 在后续各街只允许过牌的局面，输入 `initial_street_only 1` 和 `checkdown_exact 1` 可按每种兼容底牌组合穷举余下公共牌。也可以选择 `checkdown_samples 128` 使用固定样本，近乎无差异的行动对抽样误差尤其敏感。与公开解比对时，范围应为到达当前行动线后的条件范围，并对齐后续街下注菜单、抽水和 EV 口径。
 
@@ -65,8 +65,8 @@ Git 标签 `baseline` 保存原始源码，`v1.1.0` 可查阅清理前的计时�
 构建完毕后，从项目根目录执行以下命令。
 
 ```sh
-./build/river-gto solve examples/basics/multiway/three-way-river.gto
-./build/river-gto compact examples/basics/strategy/polarized-bet-10.gto --algorithm cfr_plus --iterations 5000
+./build/river-gto solve tests/examples/river/three-way-river.spot.gto
+./build/river-gto compact tests/examples/river/polarized-bet-10.spot.gto --algorithm cfr_plus --iterations 5000
 ./build/river-gto --profiles
 ```
 
@@ -81,29 +81,29 @@ Git 标签 `baseline` 保存原始源码，`v1.1.0` 可查阅清理前的计时�
 命令行参数优先于牌局文件。举例，第 12 局运行 16,000 轮交替 CFR，并取消输入文件的工作量上限：
 
 ```sh
-./build/river-gto solve examples/benchmarks/original20/turn/12.spot.gto --algorithm cfr --iterations 16000 --max-work unlimited
+./build/river-gto solve tests/examples/turn/hand-12-3p-turn-bet-and-raise.spot.gto --algorithm cfr --iterations 16000 --max-work unlimited
 ```
 
 要在 40 亿 work、最多 400,000 轮之内尝试求到 0.072 筹码，则使用：
 
 ```sh
-./build/river-gto solve examples/benchmarks/original20/turn/12.spot.gto --algorithm cfr --iterations 400000 --max-work 4000000000 --target-nash-conv 0.072 --timing
+./build/river-gto solve tests/examples/turn/hand-12-3p-turn-bet-and-raise.spot.gto --algorithm cfr --iterations 400000 --max-work 4000000000 --target-nash-conv 0.072 --timing
 ```
 
 普通 CFR 的 JSON 包含实际完成的 `iterations`、消耗的 `work`、实际顺序 `cfr_update` 及 `stop_reason`。工作量先用尽时，求解器预留最终策略评估的工作量，返回可容纳的完整轮次；若一整轮加最终评估都容不下，则返回 `budget_exceeded`。迭代次数、work 与秒分别计量。节点数、深度和内存等资源设置仍单独生效。
 
 在 Windows PowerShell 中，使用 Visual Studio 多配置生成器时，可执行文件通常在 `build/Release/river-gto.exe`。命令的参数相同。
 
-比较算法耗时可给 `solve` 或 `compact` 添加 `--timing`。输出的 `timing.wall_seconds` 是 C++ 求解调用的实际历时，`timing.cpu_seconds` 是该进程消耗的 CPU 秒数。示例命令为 `./build/river-gto solve examples/benchmarks/original20/turn/21.spot.gto --algorithm dcfr --iterations 256000 --timing`。
+比较算法耗时可给 `solve` 或 `compact` 添加 `--timing`。输出的 `timing.wall_seconds` 是 C++ 求解调用的实际历时，`timing.cpu_seconds` 是该进程消耗的 CPU 秒数。示例命令为 `./build/river-gto solve tests/examples/turn/hand-21-6p-limped-turn.spot.gto --algorithm dcfr --iterations 256000 --timing`。
 
 ## 第一次验收
 
 1. 三人河牌示例中，三家各投 10，AA 赢 30 筹码底池。检查净 EV 为 `[20,-10,-10]`、三条策略都以概率 1 过牌、NashConv 为 0。
 2. 将同一文件交给 `compact`。三个座位均未弃牌，应收到 `unsupported_mode` 并返回非零退出码。
 3. 运行底池 20、下注 10 的双人混频题。查找根节点的 JJ、AA 以及下注后持 KK 的策略行。JJ 的下注频率应接近 1/3，AA 应几乎总下注，KK 应约以 2/3 跟注。首位净 EV 应接近 10/3。
-4. 运行 `solve examples/basics/strategy/hidden-hand-best-response.gto`。检查第二个座位的 best_response_utility_by_seat 为 −2.5。这个值能够识别根据对手未公开的手牌选择不同动作的错误。
+4. 运行 `solve tests/examples/river/hidden-hand-best-response.spot.gto`。检查第二个座位的 best_response_utility_by_seat 为 −2.5。这个值能够识别根据对手未公开的手牌选择不同动作的错误。
 
-从[样例索引](examples/README.md)可找到[基础局面的手算结果](examples/basics/README.md)。[22 组基础规则和手算案例](math-oracles/01-baseline.md)列出可独立推导的结果。
+[测试样例](tests/examples/)按决策街存放在 `preflop/`、`flop/`、`turn/` 和 `river/`。文件名使用小写字母、数字和短横线。`*.spot.gto` 是可直接求解的决策快照，同名 `*.replay.gto` 记录到达该快照的行动。两份文件放在同一街。独立预期见[基础局面的手算结果](math-oracles/basic-examples.md)和[22 组基础规则和手算案例](math-oracles/01-baseline.md)。
 
 ## 如何读结果
 
@@ -120,11 +120,11 @@ Git 标签 `baseline` 保存原始源码，`v1.1.0` 可查阅清理前的计时�
 
 | 想验证的现象 | 输入或文档 |
 |---|---|
-| 逐条查看 2 至 8 人、翻前至河牌的 84 条行动线 | `examples/replays/action-lines/README.md` 与同目录 `manifest.json` |
-| 在 2 至 8 人桌分别验证未知公共牌下的 AA/55 翻前跟注决策 | `examples/replays/preflop-equity/README.md`，含 7 条完整回放和对应加权范围快照 |
-| 翻前冷 4-bet、翻牌挤压后过牌加注、三人转牌领打等七条带独立范围的长线 | `examples/replays/range-lines/README.md` |
-| 八人桌中短码全下，转河牌两人继续争边池 | `examples/replays/range-lines/eight-handed-short-stack-side-pot.{replay,spot}.gto` |
-| 精确检查混合策略、底牌阻挡、Omaha 用牌限制、奇数筹码 | `examples/README.md` 与 `math-oracles/01-baseline.md` |
+| 逐条查看 2 至 8 人、翻前至河牌的 84 条行动线 | [行动线说明](tests/replay-fixtures/action-lines.md)与[清单](tests/replay-fixtures/action-lines.json) |
+| 在 2 至 8 人桌分别验证未知公共牌下的 AA/55 翻前跟注决策 | `tests/replay-fixtures/preflop-equity.md`，含 7 条完整回放和对应加权范围快照 |
+| 翻前冷 4-bet、翻牌挤压后过牌加注、三人转牌领打等七条带独立范围的长线 | `tests/replay-fixtures/range-lines.md` |
+| 八人桌中短码全下，转河牌两人继续争边池 | [回放](tests/examples/river/eight-handed-short-stack-side-pot.replay.gto)与[快照](tests/examples/river/eight-handed-short-stack-side-pot.spot.gto) |
+| 精确检查混合策略、底牌阻挡、Omaha 用牌限制、奇数筹码 | [基础局面的手算结果](math-oracles/basic-examples.md)与[基准案例](math-oracles/01-baseline.md) |
 | 在自己的 C++ 程序内调用 | `include/river_gto.hpp` 中的 legal_actions、replay、solve |
 
 ## CLI 输入
@@ -156,7 +156,7 @@ Git 标签 `baseline` 保存原始源码，`v1.1.0` 可查阅清理前的计时�
 
 ## 八人桌的抓诈唬门槛
 
-`examples/benchmarks/side-pot-threshold/` 的三道河牌题用同一条 8 人跨街行动线，只改变下注者的价值牌与诈唬牌权重。短码必胜主池，深码面对的跟注差额为 48，跟注后可争的边池为 208。由此可手算出诈唬比例的分界点 3/13；题库分别取 1/5、3/13、3/5，检验弃牌、无差异和跟注。在无差异局面，验收只比较动作价值及总频率。
+[边池门槛](math-oracles/side-pot-threshold.md)的三道河牌题用同一条 8 人跨街行动线，只改变下注者的价值牌与诈唬牌权重。短码必胜主池，深码面对的跟注差额为 48，跟注后可争的边池为 208。由此可手算出诈唬比例的分界点 3/13；题库分别取 1/5、3/13、3/5，检验弃牌、无差异和跟注。在无差异局面，验收只比较动作价值及总频率。
 
 ## 本地 Study
 
