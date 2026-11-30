@@ -89,6 +89,8 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     expect(html.match(/data-hand="[2-9TJQKA]{2}[so]?"/g)).toHaveLength(169)
     expect(html).toContain('data-tst="study-poker-table"')
     expect(html).toContain('data-action-code="C"')
+    expect(html).toMatch(/<button\b[^>]*data-tst="study-custom-settings"[^>]*\bdisabled(?:[\s=>])/)
+    expect(html).not.toContain('data-tst="cfr_solve_btn"')
     expect(html).not.toContain('data-tst="shrtbtn_practice_spot"')
     expect(html).not.toContain('data-tst="matrix-action-frequency-')
   })

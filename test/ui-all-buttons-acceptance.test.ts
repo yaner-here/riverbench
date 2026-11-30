@@ -70,6 +70,13 @@ async function sleep(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms))
 }
 
+async function expandStudyCustomSettings(browser: CdpSession) {
+  const summary = 'details[data-tst="study-custom-settings"]:not([open]) > summary'
+  if (await browser.eval(`Boolean(document.querySelector('${summary}'))`)) {
+    await browser.clickSelector(summary)
+  }
+}
+
 async function configureStudySolver(browser: CdpSession, entries: Record<string, string>) {
   await browser.clickSelector('[data-tst="study-solver-settings-open"]')
   for (const [name, value] of Object.entries(entries)) {
@@ -1418,7 +1425,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         }))()`,
       )).toMatchObject({ actions: expect.arrayContaining(['Fold', 'Call']), hands: 169, neutralMatrix: true, frequencies: false,
         train: false, exportRange: false, lock: false, workerProgress: false })
-      expect(await browser.eval(`!!document.querySelector('[data-tst="study-custom-settings"]')`)).toBe(false)
+      expect(await browser.eval(`Boolean(document.querySelector('button[data-tst="study-custom-settings"]:disabled'))`)).toBe(true)
+      expect(await browser.eval(`document.querySelector('[data-tst="cfr_solve_btn"]')`)).toBeNull()
       await browser.clickSelector('[data-tst="study-stop-solve"]')
       expect(await browser.eval<string>("document.querySelector('" + status + "')?.textContent ?? ''")).toBe('已停止实时采样')
     }
@@ -2176,6 +2184,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval(`document.querySelector('.rw-matrix-13x13 button[data-hand="72o"] small').textContent`)).toBe('0.1%')
       await browser.clickSelector('[data-tst="matrix-display-strategy"]')
 
+      await expandStudyCustomSettings(browser)
       await browser.clickSelector('[data-tst="cfr_solve_btn"]')
       await waitForSolve(2)
       expect(await latestRequest()).toMatchObject({ board: 'Ac3hKh', pot: 27, stack: 25.5, numOpponents: 5 })
@@ -2251,6 +2260,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
       await browser.navigate(`${ctx.baseUrl}/study/custom${turnUrl}`)
       await waitForSolve(1)
+      await expandStudyCustomSettings(browser)
       await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
       expect(await browser.eval(`!!document.querySelector('[data-tst="study-custom-range-fields"]')`)).toBe(true)
     } finally {
@@ -2360,6 +2370,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(railValue)).toBe(100)
     expect(await browser.eval(`${railFill}.opacity`)).toBe('0')
 
+    await expandStudyCustomSettings(browser)
     const [starting, railStarting] = await browser.eval<[number, number]>(`(() => {
       window.studyRailFadeFinished = false;
       window.studyRailAdvanced = false;
@@ -2497,6 +2508,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const display = '[data-tst="study-matrix-display"]'
     const filters = '[data-tst="study-section-filters"]'
     const nodelock = '[data-tst="study-inline-nodelock"]'
+    const custom = '[data-tst="study-custom-settings"]'
     const placement = `(() => {
       const matrix = document.querySelector('.rw-study-matrix-body .rw-matrix-13x13').getBoundingClientRect();
       const display = document.querySelector('${display}').getBoundingClientRect();
@@ -2552,6 +2564,12 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(expanded)).toEqual([true, false])
     await browser.clickSelector(`${nodelock} > summary`)
     expect(await browser.eval(expanded)).toEqual([true, true])
+    const customOpen = `Boolean(document.querySelector('details${custom}[open]'))`
+    expect(await browser.eval(`Boolean(document.querySelector('details${custom}:not([open])'))`)).toBe(true)
+    await expandStudyCustomSettings(browser)
+    expect(await browser.eval(customOpen)).toBe(true)
+    await browser.clickSelector(`${custom} > summary`)
+    expect(await browser.eval(customOpen)).toBe(false)
     expect(await browser.eval(`document.querySelector('[aria-label="Study Views"]')`)).toBeNull()
 
     const setSearch = (query: string) => browser.eval(`(() => {
@@ -2615,6 +2633,14 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     while (Date.now() < rangesDeadline && await browser.eval(labelCount) !== 338) await sleep(40)
     expect(await browser.eval(activeLabels)).toEqual(['范围'])
     expect(await browser.eval(value)).toBe(`${(cell.reach * 100).toFixed(0)}%`)
+    try {
+      await configureStudySolver(browser, { 'flop-algorithm': 'full-cfr-plus', 'flop-cache': 'only' })
+      expect(await browser.eval(`Boolean(document.querySelector('button${custom}:disabled'))`)).toBe(true)
+      await configureStudySolver(browser, { 'flop-algorithm': 'auto', 'flop-cache': 'prefer' })
+      expect(await browser.eval(`Boolean(document.querySelector('details${custom}:not([open])'))`)).toBe(true)
+    } finally {
+      await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
+    }
   }, 20_000)
 
   test('Study keeps unavailable hand filters visible and disabled across streets', async () => {
@@ -2719,6 +2745,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
     await browser.setViewport(1440, 900)
     await browser.navigate(`${ctx.baseUrl}/study/study`)
+    await expandStudyCustomSettings(browser)
     const toggle = '[data-tst="study-custom-ranges-toggle"]'
     const fields = '[data-tst="study-custom-range-fields"] input'
     const fieldValues = () => browser.eval<string[]>(`[...document.querySelectorAll('${fields}')].map(input => input.value)`)
@@ -2795,11 +2822,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.setViewport(1440, 900)
     const solveStatus = `document.querySelector('[data-tst="study-solve-status"]')?.textContent`
     await browser.navigate(`${ctx.baseUrl}/study/custom`)
+    await expandStudyCustomSettings(browser)
     await browser.clickSelector('[data-tst="cfr_solve_btn"]')
     await waitFor(`${solveStatus}.includes('RiverBench GTO (WASM) · 单街 CFR+')`)
 
     await browser.navigate(`${ctx.baseUrl}/study/study`)
     await waitFor(`performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`)
+    await expandStudyCustomSettings(browser)
     const boardField = '[data-tst="study-custom-board"]'
     await browser.clickSelector(boardField)
     const enteredBoard = await browser.eval(`(() => {
@@ -3125,6 +3154,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await cdp.clickSelector(`${inspector} [data-tst="tab_reports"]`)
       expect(await cdp.eval(dataTabLayout)).toEqual({ title: '翻牌聚合', spaced: true, hasIntro: false })
       expect(await cdp.eval(`Boolean(document.querySelector('${controls} [data-tst="matrix-display-ranges"][aria-pressed="true"]'))`)).toBe(true)
+      await expandStudyCustomSettings(cdp)
       await cdp.clickSelector(`${controls} [data-tst="cfr_solve_btn"]`)
       expect(await cdp.eval(`({
         railAndMatrix: Boolean(document.querySelector('[data-tst="study-action-panel"] .rw-action-rail') && document.querySelector('${controls} .rw-matrix-13x13')),
