@@ -71,11 +71,11 @@ def main():
         near(ev["fold"], -6, 1e-10)
     assert len(exact["strategy"]) == len(gross)
     for variant in ("plo4","plo5"):
-        model = (EXAMPLES/f"royal-board-{variant}.gto").read_text()
+        model = (EXAMPLES/f"basics/rules/royal-board-{variant}.gto").read_text()
         model = model.replace("board 5 As Ks Qs Js Ts","board 3 As Ks Qs")
         model = model.replace("deck 5 As Ks Qs Js Ts","deck 5 Js Ts 7s 7h 6c")
         compare_fixed_profile(model)
-    side = (EXAMPLES/"side-pots-4-10-16.gto").read_text()
+    side = (EXAMPLES/"basics/rules/side-pots-4-10-16.gto").read_text()
     side = side.replace("board 5 2c 3d 7h 8s 9c","board 4 2c 3d 7h 8s")
     side = side.replace("deck 5 2c 3d 7h 8s 9c","deck 4 9c Kc Ac Qc")
     side = side.replace("rake 1 0 0 0","rake 1 0.05 4 1")

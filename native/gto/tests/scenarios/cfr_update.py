@@ -72,7 +72,7 @@ def check_budget(cli, path):
 
 
 def verify(cli, number):
-    path = ROOT / "examples" / "original20" / f"{number}.spot.gto"
+    path = ROOT / "examples" / "original20" / "turn" / f"{number}.spot.gto"
     errors = {str(number): verify_policy(cli, path)}
     if number == 12:
         check_budget(cli, path)

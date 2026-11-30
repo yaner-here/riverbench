@@ -48,13 +48,15 @@ def main():
     parser.add_argument("--case", type=int, choices=range(1, 22))
     parser.add_argument("--check", action="store_true", help="compare with the distributed inputs without writing files")
     args = parser.parse_args()
-    if not args.check:
-        args.output_dir.mkdir(parents=True, exist_ok=True)
     numbers = [args.case] if args.case is not None else range(1, 22)
     for number in numbers:
         replay, spot = native_inputs(args.cli.resolve(), number)
+        street = "turn" if number == 21 else ("preflop", "flop", "turn", "river")[(number - 1) // 5]
+        folder = args.output_dir / street
+        if not args.check:
+            folder.mkdir(parents=True, exist_ok=True)
         for kind, model in (("replay", replay), ("spot", spot)):
-            path = args.output_dir / f"{number:02}.{kind}.gto"
+            path = folder / f"{number:02}.{kind}.gto"
             if args.check:
                 if path.read_text(encoding="utf-8") != model:
                     raise ValueError(f"{path} differs from the benchmark input")

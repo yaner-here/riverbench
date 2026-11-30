@@ -71,16 +71,16 @@ def vector(actual, expected, tolerance=1e-8):
 
 
 def fixtures(cli):
-    folder = ROOT / "examples"
+    folder = ROOT / "examples/basics"
     answers = {
-        "three-way-river": [20, -10, -10], "three-way-all-in": [20, -10, -10],
-        "side-pots-4-10-16": [8, 2, -10], "royal-board-nlhe": [0, 0],
-        "royal-board-plo4": [10, -10], "royal-board-plo5": [10, -10],
-        "weighted-blocker": [10, -10], "turn-two-rivers": [0, 0],
-        "three-way-odd-chip": [1, 0, 0]
+        "multiway/three-way-river": [20, -10, -10], "multiway/three-way-all-in": [20, -10, -10],
+        "rules/side-pots-4-10-16": [8, 2, -10], "rules/royal-board-nlhe": [0, 0],
+        "rules/royal-board-plo4": [10, -10], "rules/royal-board-plo5": [10, -10],
+        "rules/weighted-blocker": [10, -10], "rules/turn-two-rivers": [0, 0],
+        "rules/three-way-odd-chip": [1, 0, 0]
     }
     for street in ("flop", "turn", "river"):
-        answers["ten-way-" + street] = [40, -10, -10, -10, -10, 40, -10, -10, -10, -10]
+        answers["multiway/ten-way-" + street] = [40, -10, -10, -10, -10, 40, -10, -10, -10, -10]
     count = 0
     for name, expected in answers.items():
         path = folder / (name + ".gto")
@@ -90,18 +90,18 @@ def fixtures(cli):
             vector(result["best_response_utility_by_seat"], expected)
             near(result["nash_conv"], 0)
             count += 1
-    for name in ("three-way-all-in", "three-way-river"):
+    for name in ("multiway/three-way-all-in", "multiway/three-way-river"):
         run(cli, "compact", folder / (name + ".gto"), code="unsupported_mode")
         count += 1
     for b in (5, 10, 20):
         for mode in ("solve", "compact"):
-            result = run(cli, mode, folder / f"polarized-bet-{b}.gto", "--iterations", "10000")
+            result = run(cli, mode, folder / f"strategy/polarized-bet-{b}.gto", "--iterations", "10000")
             ev = 10 * b / (20 + b)
             vector(result["expected_utility_by_seat"], [ev, -ev], 0.05)
             if not 0 <= result["nash_conv"] <= .1:
                 raise AssertionError(("NashConv", result["nash_conv"]))
             count += 1
-    result = run(cli, "solve", folder / "hidden-hand-best-response.gto", "--iterations", "4")
+    result = run(cli, "solve", folder / "strategy/hidden-hand-best-response.gto", "--iterations", "4")
     near(result["best_response_utility_by_seat"][1], -2.5)
     count += 1
     for name, q, ideal, root_action in (
@@ -109,7 +109,7 @@ def fixtures(cli):
         ("equal", 3/13, [-1,-2,-18,-2,0,-74,59,38], None),
         ("above", 3/5, [-1,-2,-18,-2,0,2.8,59,-38.8], "call")
     ):
-        r = run(cli, "solve", folder / "side-pot-threshold" / (name + ".gto"))
+        r = run(cli, "solve", ROOT / "examples/side-pot-threshold" / (name + ".gto"))
         vector(r["expected_utility_by_seat"], ideal, 1e-4)
         vector(r["best_response_utility_by_seat"], ideal, 1e-4)
         near(r["nash_conv"], 0, 1e-4)

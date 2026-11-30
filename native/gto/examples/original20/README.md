@@ -5,30 +5,32 @@
 
 ## 逐局结果
 
+按决策街浏览输入：[翻前](preflop/)、[翻牌](flop/)、[转牌](turn/)和[河牌](river/)。第 21 局的[回放](turn/21.replay.gto)与[局面](turn/21.spot.gto)也位于转牌目录。
+
 点击编号可读从盲注起的完整牌谱，点击“局面”可读直接求解输入。“在池”含已经全下的玩家。EV 为目标座位在该模型中的净收益，Cash 用筹码，MTT 用奖金单位。NashConv 为所有玩家各自单独改变策略能增加的收益之和，越小越接近均衡。“≈0”表示绝对值低于 1e−10。参考 EV 的来源随局面变化，见表后说明。
 
 | 牌谱 / 输入 | 桌型 / 在池 | 街 / 赛制 | 到达节点的行动 | 参考 EV | 新版 EV | NashConv 旧 → 新 | NashConv 上限 |
 |---|---:|---|---|---:|---:|---:|---:|
-| [01](01.replay.gto) / [局面](01.spot.gto) | 2 / 2 | 翻前 / Cash | SB 开池、4-bet，面对 BB 5-bet 全下 | -0.582874 | -0.582874 | 0.0006725 → ≈0 | 0.130 |
-| [02](02.replay.gto) / [局面](02.spot.gto) | 3 / 3 | 翻前 / MTT | BTN 开池，SB 3-bet，短码 BB 全下，BTN 再全下 | 1.288798 | 1.288798 | 0.0001274 → ≈0 | 0.050 |
-| [03](03.replay.gto) / [局面](03.spot.gto) | 4 / 2 | 翻前 / Cash | UTG straddle，BTN 开池，SB 跟注，BB squeeze 后面对 BTN 全下 | -14.163089 | -14.163089 | 0.0004081 → ≈0 | 0.137 |
-| [04](04.replay.gto) / [局面](04.spot.gto) | 6 / 3 | 翻前 / MTT | UTG 开池、一家冷跟，CO squeeze，短码 SB 全下，UTG 再全下 | 5.277882 | 5.277882 | 0.0002647 → ≈0 | 0.050 |
-| [05](05.replay.gto) / [局面](05.spot.gto) | 8 / 3 | 翻前 / Cash | straddle 池 limp、加注、冷跟，BTN squeeze 后面对 SB 全下、BB 短码跟注 | -5.846113 | -5.846113 | 0.0004757 → ≈0 | 0.197 |
-| [06](06.replay.gto) / [局面](06.spot.gto) | 2 / 2 | 翻牌 / Cash | 单加注底池，BB 在 7♥8♠2♣ donk，跟注分支保留转牌第二枪 | -0.461538 | -0.461538 | 0.0110723 → ≈0 | 0.024 |
-| [07](07.replay.gto) / [局面](07.spot.gto) | 3 / 3 | 翻牌 / MTT | 3-bet 三人池，SB 过牌，BB 下注，短码 BTN 跟注 | 2.024942 | 2.024942 | 0.0017347 → ≈0 | 0.030 |
-| [08](08.replay.gto) / [局面](08.spot.gto) | 4 / 2 | 翻牌 / Cash | SB 翻前 squeeze，J♣8♠5♥ 持续下注后面对全下 | -8.471482 | -8.471482 | 0.0309166 → ≈0 | 0.084 |
-| [09](09.replay.gto) / [局面](09.spot.gto) | 6 / 3 | 翻牌 / MTT | limp-reraise 三人见翻牌，短码 BB donk，UTG 隔离加注 | 1.487718 | 1.487718 | 0.0139066 → ≈0 | 0.030 |
-| [10](10.replay.gto) / [局面](10.spot.gto) | 8 / 2 | 翻牌 / Cash | straddle 池 BTN squeeze；翻牌一家过牌，中位下注，BTN 加至全下 | -6.783120 | -6.783120 | 0.0461516 → ≈0 | 0.090 |
-| [11](11.replay.gto) / [局面](11.spot.gto) | 2 / 2 | 转牌 / Cash | 3-bet 池，翻牌过牌跟注，转牌 BB donk 16，SB 可弃、跟、加到 44 | 21.014247 | 21.014252 | 0.0016086 → 0.0016086 | 0.040 |
-| [12](12.replay.gto) / [局面](12.spot.gto) | 3 / 3 | 转牌 / Cash | 翻前 limp 后加注，翻牌下注、加注、冷跟；三人打到转牌，河牌也可下注 | -4.362452 | -4.362452 | 0.0012638 → 0.0012638 | 0.072 |
-| [13](13.replay.gto) / [局面](13.spot.gto) | 4 / 3 | 转牌 / MTT | 翻牌短码全下并遇加注，转牌四连张，BB donk 全下，三人争池 | -5.951598 | -5.951598 | 0.0000037 → ≈0 | 0.040 |
-| [14](14.replay.gto) / [局面](14.spot.gto) | 6 / 2 | 转牌 / MTT | 翻前 squeeze，单色翻牌下注、加注、两家跟，转牌 BB donk 全下 | -6.743585 | -6.743585 | 0.0000033 → ≈0 | 0.040 |
-| [15](15.replay.gto) / [局面](15.spot.gto) | 8 / 4 | 转牌 / Cash | 四人留池，双对转牌过牌、下注、跟注、过牌全下，有两家待回应 | 6.271492 | 6.271485 | 0.000343 → 0.000343 | 0.040 |
-| [16](16.replay.gto) / [局面](16.spot.gto) | 2 / 2 | 河牌 / Cash | 翻牌过牌跟注、转牌双方过牌，A 高干燥河牌可用无摊牌价值的牌诈唬 | 2.854963 | 2.855044 | 0.0000439 → 0.0000439 | 0.040 |
-| [17](17.replay.gto) / [局面](17.spot.gto) | 3 / 2 | 河牌 / Cash | 翻前 3-bet，K 高对子翻牌及转牌均过牌，河牌可反加全下 | 4.410980 | 4.410630 | 0.0017396 → 0.0017396 | 0.048 |
-| [18](18.replay.gto) / [局面](18.spot.gto) | 4 / 2 | 河牌 / Cash | 翻前 limp 后弃牌留下死钱，翻牌过牌跟注，三红桃转牌均过牌 | 7.678689 | 7.679463 | 0.0014941 → 0.0014941 | 0.040 |
-| [19](19.replay.gto) / [局面](19.spot.gto) | 6 / 2 | 河牌 / Cash | straddle 加注池，翻牌转牌均过牌，四连张河牌可半池下注或反加全下 | -0.299337 | -0.300120 | 0.0013183 → 0.0013183 | 0.056 |
-| [20](20.replay.gto) / [局面](20.spot.gto) | 8 / 2 | 河牌 / Cash | 翻前两名跟入者弃牌，翻牌过牌跟注，转牌 donk 被跟，双对面进河牌 | 3.158718 | 3.159123 | 0.0018468 → 0.0018468 | 0.072 |
+| [01](preflop/01.replay.gto) / [局面](preflop/01.spot.gto) | 2 / 2 | 翻前 / Cash | SB 开池、4-bet，面对 BB 5-bet 全下 | -0.582874 | -0.582874 | 0.0006725 → ≈0 | 0.130 |
+| [02](preflop/02.replay.gto) / [局面](preflop/02.spot.gto) | 3 / 3 | 翻前 / MTT | BTN 开池，SB 3-bet，短码 BB 全下，BTN 再全下 | 1.288798 | 1.288798 | 0.0001274 → ≈0 | 0.050 |
+| [03](preflop/03.replay.gto) / [局面](preflop/03.spot.gto) | 4 / 2 | 翻前 / Cash | UTG straddle，BTN 开池，SB 跟注，BB squeeze 后面对 BTN 全下 | -14.163089 | -14.163089 | 0.0004081 → ≈0 | 0.137 |
+| [04](preflop/04.replay.gto) / [局面](preflop/04.spot.gto) | 6 / 3 | 翻前 / MTT | UTG 开池、一家冷跟，CO squeeze，短码 SB 全下，UTG 再全下 | 5.277882 | 5.277882 | 0.0002647 → ≈0 | 0.050 |
+| [05](preflop/05.replay.gto) / [局面](preflop/05.spot.gto) | 8 / 3 | 翻前 / Cash | straddle 池 limp、加注、冷跟，BTN squeeze 后面对 SB 全下、BB 短码跟注 | -5.846113 | -5.846113 | 0.0004757 → ≈0 | 0.197 |
+| [06](flop/06.replay.gto) / [局面](flop/06.spot.gto) | 2 / 2 | 翻牌 / Cash | 单加注底池，BB 在 7♥8♠2♣ donk，跟注分支保留转牌第二枪 | -0.461538 | -0.461538 | 0.0110723 → ≈0 | 0.024 |
+| [07](flop/07.replay.gto) / [局面](flop/07.spot.gto) | 3 / 3 | 翻牌 / MTT | 3-bet 三人池，SB 过牌，BB 下注，短码 BTN 跟注 | 2.024942 | 2.024942 | 0.0017347 → ≈0 | 0.030 |
+| [08](flop/08.replay.gto) / [局面](flop/08.spot.gto) | 4 / 2 | 翻牌 / Cash | SB 翻前 squeeze，J♣8♠5♥ 持续下注后面对全下 | -8.471482 | -8.471482 | 0.0309166 → ≈0 | 0.084 |
+| [09](flop/09.replay.gto) / [局面](flop/09.spot.gto) | 6 / 3 | 翻牌 / MTT | limp-reraise 三人见翻牌，短码 BB donk，UTG 隔离加注 | 1.487718 | 1.487718 | 0.0139066 → ≈0 | 0.030 |
+| [10](flop/10.replay.gto) / [局面](flop/10.spot.gto) | 8 / 2 | 翻牌 / Cash | straddle 池 BTN squeeze；翻牌一家过牌，中位下注，BTN 加至全下 | -6.783120 | -6.783120 | 0.0461516 → ≈0 | 0.090 |
+| [11](turn/11.replay.gto) / [局面](turn/11.spot.gto) | 2 / 2 | 转牌 / Cash | 3-bet 池，翻牌过牌跟注，转牌 BB donk 16，SB 可弃、跟、加到 44 | 21.014247 | 21.014252 | 0.0016086 → 0.0016086 | 0.040 |
+| [12](turn/12.replay.gto) / [局面](turn/12.spot.gto) | 3 / 3 | 转牌 / Cash | 翻前 limp 后加注，翻牌下注、加注、冷跟；三人打到转牌，河牌也可下注 | -4.362452 | -4.362452 | 0.0012638 → 0.0012638 | 0.072 |
+| [13](turn/13.replay.gto) / [局面](turn/13.spot.gto) | 4 / 3 | 转牌 / MTT | 翻牌短码全下并遇加注，转牌四连张，BB donk 全下，三人争池 | -5.951598 | -5.951598 | 0.0000037 → ≈0 | 0.040 |
+| [14](turn/14.replay.gto) / [局面](turn/14.spot.gto) | 6 / 2 | 转牌 / MTT | 翻前 squeeze，单色翻牌下注、加注、两家跟，转牌 BB donk 全下 | -6.743585 | -6.743585 | 0.0000033 → ≈0 | 0.040 |
+| [15](turn/15.replay.gto) / [局面](turn/15.spot.gto) | 8 / 4 | 转牌 / Cash | 四人留池，双对转牌过牌、下注、跟注、过牌全下，有两家待回应 | 6.271492 | 6.271485 | 0.000343 → 0.000343 | 0.040 |
+| [16](river/16.replay.gto) / [局面](river/16.spot.gto) | 2 / 2 | 河牌 / Cash | 翻牌过牌跟注、转牌双方过牌，A 高干燥河牌可用无摊牌价值的牌诈唬 | 2.854963 | 2.855044 | 0.0000439 → 0.0000439 | 0.040 |
+| [17](river/17.replay.gto) / [局面](river/17.spot.gto) | 3 / 2 | 河牌 / Cash | 翻前 3-bet，K 高对子翻牌及转牌均过牌，河牌可反加全下 | 4.410980 | 4.410630 | 0.0017396 → 0.0017396 | 0.048 |
+| [18](river/18.replay.gto) / [局面](river/18.spot.gto) | 4 / 2 | 河牌 / Cash | 翻前 limp 后弃牌留下死钱，翻牌过牌跟注，三红桃转牌均过牌 | 7.678689 | 7.679463 | 0.0014941 → 0.0014941 | 0.040 |
+| [19](river/19.replay.gto) / [局面](river/19.spot.gto) | 6 / 2 | 河牌 / Cash | straddle 加注池，翻牌转牌均过牌，四连张河牌可半池下注或反加全下 | -0.299337 | -0.300120 | 0.0013183 → 0.0013183 | 0.056 |
+| [20](river/20.replay.gto) / [局面](river/20.spot.gto) | 8 / 2 | 河牌 / Cash | 翻前两名跟入者弃牌，翻牌过牌跟注，转牌 donk 被跟，双对面进河牌 | 3.158718 | 3.159123 | 0.0018468 → 0.0018468 | 0.072 |
 
 ## 参考解及验收口径
 
@@ -57,9 +59,9 @@ cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --config Release --parallel 4
 (cd build && ctest -C Release -L original20 --output-on-failure -j 4)
 (cd build && ctest -C Release -R '^original[.]12[.]' -V)
-./build/river-gto replay examples/original20/18.replay.gto
-./build/river-gto compact examples/original20/18.spot.gto --iterations 6000
+./build/river-gto replay examples/original20/river/18.replay.gto
+./build/river-gto compact examples/original20/river/18.spot.gto --iterations 6000
 python tests/external_river/diagnose18.py ./build/river-gto
 ```
 
-全量 CTest 还会从生成器重新生成 40 份文本，并与发布文件逐一核对。额外公开网页校准的来源见 [公开局面](../public/README.md)。
+全量 CTest 还会从生成器重新生成 42 份文本，并与发布文件逐一核对。额外公开网页校准的来源见 [公开局面](../public/README.md)。

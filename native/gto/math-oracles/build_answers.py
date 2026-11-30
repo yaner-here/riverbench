@@ -24,7 +24,7 @@ def snapshot(f):
         last_full_raise=m['inc'],raises_this_street=m['count'])
 def row_for(f,family,title):
     return dict(id=f.name.removesuffix('.spot.gto').removesuffix('.gto'),family=family,
-        file=str(f.relative_to(EX.parent)),title=title,kind="严格解",root=snapshot(f))
+        file=f.relative_to(EX.parent).as_posix(),title=title,kind="严格解",root=snapshot(f))
 def purecheck(f,v,d):
     row=row_for(f,'基础','强制过牌与摊牌')
     row.update(derivation=d,strategy='在有决策的节点唯一合法动作 check，概率 1。',root_actions=['check'])
@@ -68,7 +68,7 @@ def basic(f):
 def paired(f,family,title):
     row=row_for(f,family,title)
     replay=f.with_name(f.name.replace('.spot.','.replay.'))
-    row['replay']=str(replay.relative_to(EX.parent))
+    row['replay']=replay.relative_to(EX.parent).as_posix()
     row['path']=[x for x in replay.read_text().splitlines() if x.startswith(('play ','deal '))]
     row['legal']=legal_root(f)
     return row
@@ -119,7 +119,7 @@ def weighted(f):
     assert data['ev']==list(map(str,computed_v)) and data['best_response']==list(map(str,computed_br))
     row['conditional_ev']=game.root_action_values(profile);row['root_private_probability']=dict(game.hand_mass)
     eps=F(data['nashconv']);assert eps==0 and all(F(z)==0 for z in data['gains']);ev=list(map(F,data['ev']));br=list(map(F,data['best_response']))
-    row.update(kind='严格解',certificate=str(cert.relative_to(D)),
+    row.update(kind='严格解',certificate=cert.relative_to(D).as_posix(),
         derivation=f"枚举 {data['worlds']} 个兼容联合底牌与 {data['ordered_deals']} 个联合底牌/有序发牌组合，把 {data['terminals']} 个终局对各座位的筹码净收益按机会概率聚合到 {data['weighted_sequence_cells']} 个行动序列组合。使用证书中的策略求加权期望；针对每个玩家按其自己的信息集取最佳响应。证书用有理数精确核算。",strategy='根信息集概率如下；附属证书列出每个信息集的完整策略。概率表示一组可验证的策略，可存在其他均衡策略。')
     row['root_strategy']={z['hand']:dict(zip(z['actions'],z['probability'])) for z in data['policy'] if z['history']==''}
     notes={
@@ -212,17 +212,20 @@ def detail(row):
     return parts
 def main():
     # The LP fixture has its own independent matrix-game oracle in tests/river_lp.py.
-    basic_inputs = sorted(f for f in EX.glob('*.gto') if f.name != 'river-lp-blockers.gto')
+    basic_inputs = sorted(
+        (f for f in (EX / 'basics').glob('*/*.gto') if f.name != 'river-lp-blockers.gto'),
+        key=lambda f: f.name,
+    )
     inputs = set(basic_inputs)
     rows = [basic(f) for f in basic_inputs]
-    for folder,method,glob in [('action-lines',action,'*.spot.gto'),('range-lines',weighted,'*.spot.gto'),('preflop-equity',preflop,'*.spot.gto'),('side-pot-threshold',threshold,'*.gto')]:
+    for folder,method,pattern in [('action-lines',action,'*.spot.gto'),('range-lines',weighted,'*.spot.gto'),('preflop-equity',preflop,'*.spot.gto'),('side-pot-threshold',threshold,'*.gto')]:
         directory = EX / folder
-        inputs.update(directory.glob('*.gto'))
-        rows.extend(method(f) for f in sorted(directory.glob(glob)))
+        inputs.update(directory.rglob('*.gto'))
+        rows.extend(method(f) for f in sorted(directory.rglob(pattern)))
     base=baseline()
     assert len(rows)==len({r['id'] for r in rows})==118 and len(base)==22
     src={r['file'] for r in rows}|{r['replay'] for r in rows if 'replay' in r}
-    assert src=={str(f.relative_to(EX.parent)) for f in inputs}
+    assert src=={f.relative_to(EX.parent).as_posix() for f in inputs}
     for r in rows:
         assert r['nash_conv']==0 and r['ev']==r['best_response']
         if 'conditional_ev' in r and 'root_strategy' in r:
@@ -238,12 +241,12 @@ def main():
             assert whole==r['ev'][r['root']['actor']],r['id']
     extended=[dict(id=i,title=n,derivation=d) for i,n,d in extra()]
     payload=dict(definition="Fraction 分数或整数；净 EV 自手牌开始计。BR 固定其他人并遵守节点锁；nc=sum(BR−EV)。",baseline=base,cases=rows,supplementary=extended)
-    (D/'answers.json').write_text(json.dumps(enc(payload),ensure_ascii=False,indent=2)+'\n')
+    (D/'answers.json').write_text(json.dumps(enc(payload),ensure_ascii=False,indent=2)+'\n', encoding='utf-8')
     sections=[('01-baseline','开发前的 22 组基准',base),('02-basic','17 个基础输入',rows[:17]),('03-action-lines','84 条行动线',rows[17:101]),('04-weighted-lines','7 个跨街加权范围局面',rows[101:108]),('05-preflop','7 个未知公共牌翻前局面',rows[108:115]),('06-side-pots','3 个八人边池门槛',rows[115:])]
     for file,title,items in sections:
         lines=['# '+title,'','座位从 0 编号，除 ICM 题外数字单位为筹码。EV 是整手净收益，最佳响应只利用本人的底牌和公开信息。','']
         for r in items:lines.extend(detail(r))
-        (D/(file+'.md')).write_text('\n'.join(lines)+'\n')
-    (D/'07-supplementary.md').write_text('# 其他手算 API 断言\n\n'+'\n\n'.join('### '+r['id']+' · '+r['title']+'\n\n'+r['derivation'] for r in extended)+'\n')
+        (D/(file+'.md')).write_text('\n'.join(lines)+'\n', encoding='utf-8')
+    (D/'07-supplementary.md').write_text('# 其他手算 API 断言\n\n'+'\n\n'.join('### '+r['id']+' · '+r['title']+'\n\n'+r['derivation'] for r in extended)+'\n', encoding='utf-8')
     print('Verified 22 baseline groups, 118 logical cases, 216 source files, 11 supplementary groups.')
 if __name__=='__main__':main()

@@ -1,6 +1,6 @@
 # RiverBench · C++17 GTO Solver
 
-从一份有限牌局模型（座位、底牌范围、公共牌、可发牌、下注尺寸及收益规则）出发，计算各信息集上每个动作的平均概率。输出按座位给出策略 EV、单方最佳响应 EV 和 NashConv。可从 `examples/three-way-river.gto` 的三人河牌开始。
+从一份有限牌局模型（座位、底牌范围、公共牌、可发牌、下注尺寸及收益规则）出发，计算各信息集上每个动作的平均概率。输出按座位给出策略 EV、单方最佳响应 EV 和 NashConv。可从 `examples/basics/multiway/three-way-river.gto` 的三人河牌开始。
 
 v1.3.0 收录 [20 条原创行动线的逐局结果、参考解及复现命令](examples/original20/README.md)。每种桌型均覆盖四条街。CLI 的 `public_strategy` 按各底牌到达当前节点的概率加权汇总动作频率，零到达概率节点输出空值。
 
@@ -65,8 +65,8 @@ Git 标签 `baseline` 保存原始源码，`v1.1.0` 可查阅清理前的计时�
 构建完毕后，从项目根目录执行以下命令。
 
 ```sh
-./build/river-gto solve examples/three-way-river.gto
-./build/river-gto compact examples/polarized-bet-10.gto --algorithm cfr_plus --iterations 5000
+./build/river-gto solve examples/basics/multiway/three-way-river.gto
+./build/river-gto compact examples/basics/strategy/polarized-bet-10.gto --algorithm cfr_plus --iterations 5000
 ./build/river-gto --profiles
 ```
 
@@ -81,29 +81,29 @@ Git 标签 `baseline` 保存原始源码，`v1.1.0` 可查阅清理前的计时�
 命令行参数优先于牌局文件。举例，第 12 局运行 16,000 轮交替 CFR，并取消输入文件的工作量上限：
 
 ```sh
-./build/river-gto solve examples/original20/12.spot.gto --algorithm cfr --iterations 16000 --max-work unlimited
+./build/river-gto solve examples/original20/turn/12.spot.gto --algorithm cfr --iterations 16000 --max-work unlimited
 ```
 
 要在 40 亿 work、最多 400,000 轮之内尝试求到 0.072 筹码，则使用：
 
 ```sh
-./build/river-gto solve examples/original20/12.spot.gto --algorithm cfr --iterations 400000 --max-work 4000000000 --target-nash-conv 0.072 --timing
+./build/river-gto solve examples/original20/turn/12.spot.gto --algorithm cfr --iterations 400000 --max-work 4000000000 --target-nash-conv 0.072 --timing
 ```
 
 普通 CFR 的 JSON 包含实际完成的 `iterations`、消耗的 `work`、实际顺序 `cfr_update` 及 `stop_reason`。工作量先用尽时，求解器预留最终策略评估的工作量，返回可容纳的完整轮次；若一整轮加最终评估都容不下，则返回 `budget_exceeded`。迭代次数、work 与秒分别计量。节点数、深度和内存等资源设置仍单独生效。
 
 在 Windows PowerShell 中，使用 Visual Studio 多配置生成器时，可执行文件通常在 `build/Release/river-gto.exe`。命令的参数相同。
 
-比较算法耗时可给 `solve` 或 `compact` 添加 `--timing`。输出的 `timing.wall_seconds` 是 C++ 求解调用的实际历时，`timing.cpu_seconds` 是该进程消耗的 CPU 秒数。示例命令为 `./build/river-gto solve examples/original20/21.spot.gto --algorithm dcfr --iterations 256000 --timing`。
+比较算法耗时可给 `solve` 或 `compact` 添加 `--timing`。输出的 `timing.wall_seconds` 是 C++ 求解调用的实际历时，`timing.cpu_seconds` 是该进程消耗的 CPU 秒数。示例命令为 `./build/river-gto solve examples/original20/turn/21.spot.gto --algorithm dcfr --iterations 256000 --timing`。
 
 ## 第一次验收
 
 1. 三人河牌示例中，三家各投 10，AA 赢 30 筹码底池。检查净 EV 为 `[20,-10,-10]`、三条策略都以概率 1 过牌、NashConv 为 0。
 2. 将同一文件交给 `compact`。三个座位均未弃牌，应收到 `unsupported_mode` 并返回非零退出码。
 3. 运行底池 20、下注 10 的双人混频题。查找根节点的 JJ、AA 以及下注后持 KK 的策略行。JJ 的下注频率应接近 1/3，AA 应几乎总下注，KK 应约以 2/3 跟注。首位净 EV 应接近 10/3。
-4. 运行 `solve examples/hidden-hand-best-response.gto`。检查第二个座位的 best_response_utility_by_seat 为 −2.5。这个值能够识别根据对手未公开的手牌选择不同动作的错误。
+4. 运行 `solve examples/basics/strategy/hidden-hand-best-response.gto`。检查第二个座位的 best_response_utility_by_seat 为 −2.5。这个值能够识别根据对手未公开的手牌选择不同动作的错误。
 
-`examples/README.md` 给出局面与手算结果的对应关系。[22 组基础规则和手算案例](math-oracles/01-baseline.md) 列出可独立推导的结果。
+从[样例索引](examples/README.md)可找到[基础局面的手算结果](examples/basics/README.md)。[22 组基础规则和手算案例](math-oracles/01-baseline.md)列出可独立推导的结果。
 
 ## 如何读结果
 

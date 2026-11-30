@@ -116,6 +116,8 @@ def build(n, st, family):
     holes=["As Ah" if i==actor else next(hands) for i in range(n)]
     legal=["fold","call"]+([f"raise_to:{next_size}"] if next_size else [])
     stem=f"{n}p-{STREETS[st]}-{family}"
+    folder=OUT/f"{n}p"
+    folder.mkdir(exist_ok=True)
     def model(snapshot):
         b=BOARD[:[0,3,4,5][st]] if snapshot else []
         a,bet,inc,num=(actor,price,increment,count) if snapshot else (pre[0],2,2,0)
@@ -138,8 +140,8 @@ def build(n, st, family):
         if not snapshot:
             out += [f"posts {0 if n==2 else n-1} 0 1 1 2",*history]
         filename=stem+(".spot.gto" if snapshot else ".replay.gto")
-        (OUT/filename).write_text("\n".join(out)+"\n",encoding="utf-8")
-        return filename
+        (folder/filename).write_text("\n".join(out)+"\n",encoding="utf-8")
+        return f"{folder.name}/{filename}"
     return dict(id=stem,players=n,street=STREETS[st],line=family,replay=model(False),spot=model(True),
                 pot=total, actor=actor, committed=chips, behind=[s-c for s,c in zip(stacks,chips)],
                 street_committed=paid, folded=folded, current_bet=price, last_full_raise=increment,

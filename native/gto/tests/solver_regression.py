@@ -70,7 +70,7 @@ def independent_decisions():
     # response at its initial uniform mix makes a bet look tied with a check;
     # optimal play wins 40. This catches applying the one-decision shortcut
     # to an ancestor of another free decision.
-    tree = model("river-lp-blockers.gto")
+    tree = model("basics/strategy/river-lp-blockers.gto")
     tree = tree[:tree.index("seat 90")] + """seat 90 10 0 0 0 -1 1
 hand 1 As Ah
 seat 90 10 0 0 0 -1 1

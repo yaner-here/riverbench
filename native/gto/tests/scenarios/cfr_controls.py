@@ -46,7 +46,7 @@ def audit(game, result, frozen=()):
 
 
 def experiment(cli, number, budgets):
-    path = ROOT / "examples" / "original20" / f"{number}.spot.gto"
+    path = ROOT / "examples" / "original20" / "turn" / f"{number}.spot.gto"
     original = path.read_text()
     game = Game(path)
     frozen = [p for p in game.players if p not in LEARNERS]
