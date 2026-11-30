@@ -8,44 +8,43 @@ function(river_test name labels)
   set_tests_properties(${name} PROPERTIES LABELS "${labels}" ENVIRONMENT "PYTHONOPTIMIZE=0")
 endfunction()
 
-add_executable(river-wasm-abi-test study_wasm_abi.cpp "${PROJECT_SOURCE_DIR}/src/wasm_api.cpp")
+add_executable(river-wasm-abi-test native/wasm_abi.cpp "${PROJECT_SOURCE_DIR}/src/wasm_api.cpp")
 target_link_libraries(river-wasm-abi-test PRIVATE river_gto_input)
 river_test(wasm-native-abi "native;interface" river-wasm-abi-test)
-add_executable(river-holdem-rank holdem_rank.cpp)
+add_executable(river-holdem-rank native/holdem_rank.cpp)
 target_include_directories(river-holdem-rank PRIVATE "${PROJECT_SOURCE_DIR}/src")
 target_link_libraries(river-holdem-rank PRIVATE river_gto)
 river_test(holdem-rank "native;rules" river-holdem-rank)
-add_executable(river-acceptance acceptance.cpp)
+add_executable(river-acceptance native/acceptance.cpp)
 target_link_libraries(river-acceptance PRIVATE river_gto)
 river_test(api-acceptance "native;interface;rules" river-acceptance)
-add_executable(river-all-combos all_river_combos.cpp)
+add_executable(river-all-combos native/all_river_combos.cpp)
 target_link_libraries(river-all-combos PRIVATE river_gto)
 river_test(coverage.six-max-all-river-combos "native;accuracy;coverage" river-all-combos)
-add_executable(river-math-cases math_cases.cpp)
+add_executable(river-math-cases native/math_cases.cpp)
 target_link_libraries(river-math-cases PRIVATE river_gto_input)
 function(python_suite name labels script)
   river_test(${name} "${labels}" "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/${script}.py"
              $<TARGET_FILE:river-gto> ${ARGN})
 endfunction()
 
-add_executable(river-preflop-oracle complex_preflop_oracle.cpp)
+add_executable(river-preflop-oracle native/complex_preflop_oracle.cpp)
 target_compile_features(river-preflop-oracle PRIVATE cxx_std_17)
-python_suite(complex-preflop "accuracy;preflop" complex_preflop $<TARGET_FILE:river-preflop-oracle>)
-python_suite(exact_checkdown "accuracy;preflop" exact_checkdown $<TARGET_FILE:river-preflop-oracle>)
-python_suite(public_bench "accuracy;published;reference_published" public_bench)
-python_suite(convergence "interface" convergence)
-python_suite(complex_turn "accuracy;turn" complex_turn)
-python_suite(suit_symmetry "accuracy;rules" suit_symmetry)
-python_suite(deal_rules "rules" deal_rules)
-python_suite(cli-reference "accuracy;interface" blackbox)
-python_suite(study-http "interface" study)
+python_suite(complex-preflop "accuracy;preflop" cli/complex_preflop $<TARGET_FILE:river-preflop-oracle>)
+python_suite(exact_checkdown "accuracy;preflop" cli/exact_checkdown $<TARGET_FILE:river-preflop-oracle>)
+python_suite(public_bench "accuracy;published;reference_published" cli/public_bench)
+python_suite(convergence "interface" cli/convergence)
+python_suite(complex_turn "accuracy;turn" cli/complex_turn)
+python_suite(suit_symmetry "accuracy;rules" cli/suit_symmetry)
+python_suite(deal_rules "rules" cli/deal_rules)
+python_suite(cli-reference "accuracy;interface" cli/blackbox)
 
 river_test(certificates.rational "accuracy;certificate;reference_math" "${Python3_EXECUTABLE}"
            "${oracle_dir}/sequence_oracle.py" --verify)
 
 # Keep the CTest inventory in sync when a manifest is regenerated.
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
-  "${CMAKE_CURRENT_SOURCE_DIR}/action_lines.py" "${oracle_dir}/answers.json"
+  "${CMAKE_CURRENT_SOURCE_DIR}/cli/action_lines.py" "${oracle_dir}/answers.json"
   "${CMAKE_CURRENT_SOURCE_DIR}/replay-fixtures/action-lines.json"
   "${CMAKE_CURRENT_SOURCE_DIR}/replay-fixtures/range-lines.json"
   "${CMAKE_CURRENT_SOURCE_DIR}/replay-fixtures/preflop-equity.json")
@@ -73,27 +72,21 @@ foreach(id IN LISTS math_ids)
              --root "${PROJECT_SOURCE_DIR}" --case "${id}")
 endforeach()
 
-discover_cases(case_ids "${CMAKE_CURRENT_SOURCE_DIR}/action_lines.py" --list)
+discover_cases(case_ids "${CMAKE_CURRENT_SOURCE_DIR}/cli/action_lines.py" --list)
 foreach(id IN LISTS case_ids)
-  python_suite(action.${id} "accuracy;replay" action_lines --case "${id}")
+  python_suite(action.${id} "accuracy;replay" cli/action_lines --case "${id}")
 endforeach()
 
-python_suite(river_lp "accuracy;lp;reference_math" river_lp)
+python_suite(river_lp "accuracy;lp;reference_math" cli/river_lp)
 set_tests_properties(river_lp PROPERTIES SKIP_RETURN_CODE 77)
-option(RIVER_BROWSER_TEST "Run Study browser integration (requires Playwright and Chromium)" OFF)
-if(RIVER_BROWSER_TEST)
-  python_suite(study-browser "interface;browser" study --browser)
-  set_tests_properties(study-browser study-http PROPERTIES RESOURCE_LOCK study_http)
-endif()
-
-python_suite(public-aggregation "accuracy;interface" public_aggregation)
-python_suite(solver-regressions "accuracy;rules" solver_regression)
-add_executable(river-settlement-regressions settlement_regressions.cpp)
+python_suite(public-aggregation "accuracy;interface" cli/public_aggregation)
+python_suite(solver-regressions "accuracy;rules" cli/solver_regression)
+add_executable(river-settlement-regressions native/settlement_regressions.cpp)
 target_link_libraries(river-settlement-regressions PRIVATE river_gto)
 river_test(exact-cash-rake "native;accuracy;rules" river-settlement-regressions)
 
 foreach(id RANGE 1 5)
-  python_suite(published.river.${id} "accuracy;published;reference_published" published_rivers --case ${id})
+  python_suite(published.river.${id} "accuracy;published;reference_published" cli/published_rivers --case ${id})
 endforeach()
 
 # Keep CFR+ at its baseline budget. CFR and DCFR share the same larger budget
@@ -145,7 +138,7 @@ foreach(street preflop flop turn river)
       set(iterations 128)
     elseif(street STREQUAL "river")
       set(iterations 24000)
-      set(script external_river/bench)
+      set(script external/texassolver/bench)
       set(extra --backend full_tree)
     elseif(id EQUAL 11)
       set(iterations 131072)
@@ -167,7 +160,7 @@ original_hand(21 original.21.6max.limped-turn "limped;turn" scenarios/limped 256
 python_suite(original-fixtures "interface;replay" scenarios/export "${CMAKE_CURRENT_SOURCE_DIR}/examples" --check)
 
 # Compile the training-payoff hook only in the diagnostic executable.
-add_executable(river-cfr-dynamics cfr_dynamics.cpp "${PROJECT_SOURCE_DIR}/src/solver.cpp")
+add_executable(river-cfr-dynamics native/cfr_dynamics.cpp "${PROJECT_SOURCE_DIR}/src/solver.cpp")
 target_compile_definitions(river-cfr-dynamics PRIVATE RIVER_CFR_DYNAMICS)
 target_link_libraries(river-cfr-dynamics PRIVATE river_gto_input)
 
@@ -180,5 +173,28 @@ endforeach()
 foreach(spot IN ITEMS "connected-flop" "two-tone-turn" "asymmetric-river")
   string(REGEX REPLACE "^.*-" "" street "${spot}")
   python_suite(external.postflop.${spot} "accuracy;reference_external;external_postflop;${street}"
-               external_postflop/bench --case ${spot})
+               external/postflop/bench --case ${spot})
+endforeach()
+
+foreach(spot IN ITEMS "btn-bb-single-raised" "btn-bb-3bet" "btn-bb-4bet")
+  python_suite(external.texassolver_gpu.${spot} "accuracy;replay;preflop;reference_range"
+               external/texassolver_gpu/bench --case ${spot})
+endforeach()
+
+foreach(algorithm IN ITEMS cfr cfr_plus dcfr)
+  python_suite(preflop.action_mix.${algorithm} "accuracy;preflop;reference_math;reference_preflop_policy;${algorithm}"
+               scenarios/preflop_action_mix --algorithm ${algorithm})
+  python_suite(preflop.grid169.${algorithm} "accuracy;preflop;reference_math;reference_preflop_policy;preflop_grid169;${algorithm}"
+               scenarios/preflop_169 $<TARGET_FILE:river-preflop-oracle> --algorithm ${algorithm})
+  foreach(spot IN ITEMS "straddle-defense-169" "five-bet-169")
+    python_suite(preflop.${spot}.${algorithm}
+                 "accuracy;preflop;replay;reference_math;reference_preflop_policy;preflop_grid169;complex_policy;${algorithm}"
+                 scenarios/preflop_169 $<TARGET_FILE:river-preflop-oracle> --case ${spot} --algorithm ${algorithm})
+  endforeach()
+  foreach(spot IN ITEMS "bluff-river" "donk-turn")
+    string(REGEX REPLACE "^.*-" "" street "${spot}")
+    python_suite(external.postflop.${spot}.${algorithm}
+                 "accuracy;replay;reference_external;external_postflop;complex_policy;${street};${algorithm}"
+                 external/postflop/bench --case ${spot} --algorithm ${algorithm})
+  endforeach()
 endforeach()

@@ -10,7 +10,7 @@ import three_way_turn
 import turn
 from original_fixtures import fixture_path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external_river"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "external" / "texassolver"))
 import bench as river
 
 

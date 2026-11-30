@@ -10,7 +10,7 @@ import sys
 import tempfile
 
 TESTS = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(TESTS))
+sys.path.insert(0, str(TESTS / "cli"))
 sys.path.insert(0, str(TESTS.parent / "math-oracles"))
 from blackbox import DECK, rank_hand
 from sequence_oracle import Game, minimax

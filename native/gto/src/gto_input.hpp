@@ -1,5 +1,5 @@
 #pragma once
-#include "river_gto.hpp"
+#include "../include/river_gto.hpp"
 #include <istream>
 
 namespace riverbench::input {
@@ -19,7 +19,6 @@ const char* cfr_update_name(CfrUpdate update);
 std::size_t iteration_limit(const std::string& text);
 std::optional<std::uint64_t> work_limit(const std::string& text);
 std::optional<double> nash_target(const std::string& text, double unit = 1.0);
-double real(const std::string& text);
 std::size_t index_(const std::string& text);
 History parse_history(std::string text);
 Action action(const std::string& text);

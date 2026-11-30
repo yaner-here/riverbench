@@ -1,4 +1,4 @@
-"""Independent finite-game oracle for the seven supplied range-line snapshots.
+"""Independent finite-game oracle for the supplied range-line snapshots.
 
 Enumerates compatible private cards and ordered public runouts, then builds sparse
 sequence payoffs. Does not import the poker solver, run its CLI or read its outputs.
@@ -59,13 +59,18 @@ class Game:
         self.worlds=self.chances=0
         self.leaves=0
         roots=[]
-        for joint in product(*(hands for _,hands in m['seats'])):
+        assert all(hands or seat[4] for seat,hands in m['seats'])
+        for joint in product(*(hands or [(1, ())] for _,hands in m['seats'])):
             w=math.prod(t[0] for t in joint)
             holes=tuple(t[1] for t in joint)
             used=[c for h in holes for c in h]+m['board']
             if len(set(used))!=len(used):continue
             rest=sorted(set(m['deck'])-set(used))
-            runs=list(permutations(rest,5-len(m['board'])))
+            if m['board']:
+                runs=list(permutations(rest,5-len(m['board'])))
+            else:
+                runs=[flop + later for flop in combinations(rest, 3)
+                      for later in permutations(sorted(set(rest)-set(flop)), 2)]
             if runs:roots.append((w,holes,runs))
         total=sum(z[0] for z in roots)
         self.worlds=len(roots)
@@ -108,13 +113,14 @@ class Game:
             self.leaves+=1
             return
         if actor is None:
-            # All seven bespoke cases start postflop. One card advances each later street.
             candidates=[i for i in range(self.n) if i in active and behind(i)>0]
             order=[(m['post']+i)%self.n for i in range(self.n)]
             nxt=next((i for i in order if i in candidates),None) if len(candidates)>1 else None
-            self.branch(h,run[1:],b+(run[0],),paid,(0,)*self.n,fold,(-1,)*self.n,nxt,0,m['min'],0,path+'/deal:'+run[0],seq,chance)
+            dealt=3 if not b else 1
+            self.branch(h,run[dealt:],b+run[:dealt],paid,(0,)*self.n,fold,(-1,)*self.n,nxt,0,m['min'],0,
+                        path+'/deal:'+''.join(run[:dealt]),seq,chance)
             return
-        i=actor;stage=len(b)-2
+        i=actor;stage=len(b)-2 if b else 0
         menu=m['menu'];actions=['fold','call'] if street[i]<price else ['check']
         if (count<menu.get((stage,'raises'),[0])[0] and
             (last[i]<0 or price-last[i]>=inc) and any(j!=i and behind(j)>0 for j in active)):
@@ -205,11 +211,12 @@ def get_policy(game, realizations):
             policy[p,it['history'],it['hand']]=[v/sum(vals) for v in vals]
     return policy
 
-def minimax(g):
+def minimax(g, *, bound_root=False):
     import numpy as np
     from scipy.optimize import linprog
     from scipy.sparse import coo_matrix, hstack
     p,q=g.players
+    root_bounds={}
     def flow(i):
         rows=[0];cols=[0];data=[1.]
         for k,t in enumerate(g.order[i],1):
@@ -221,13 +228,31 @@ def minimax(g):
             ([pair[axis] for pair in g.terms],[pair[1-axis] for pair in g.terms])),
             shape=(g.count[i],g.count[j])).tocsr()
         N=g.count[i];M=Fmat.shape[0]
-        answer=linprog([0]*N+[-1]+[0]*(M-1),
+        program=dict(
             A_ub=hstack([-A.transpose(),Fmat.transpose()]),b_ub=np.zeros(g.count[j]),
             A_eq=hstack([E,coo_matrix((E.shape[0],M))]),b_eq=[1]+[0]*(E.shape[0]-1),
-            bounds=[(0,None)]*N+[(None,None)]*M,method='highs')
-        if not answer.success:raise ValueError(answer.message)
-        return answer.x[:N]
-    return get_policy(g,{p:optimize(p,q,0),q:optimize(q,p,1)})
+            bounds=[(0,None)]*N+[(None,None)]*M,method='highs',
+            options={'primal_feasibility_tolerance':1e-9,'dual_feasibility_tolerance':1e-9})
+        def solve_lp(objective):
+            answer=linprog(objective,**program)
+            if not answer.success:raise ValueError(answer.message)
+            return answer.x
+        solution=solve_lp([0]*N+[-1]+[0]*(M-1))
+        if bound_root and i==g.m['actor']:
+            # Root sequences have a unit parent. Their realization weights
+            # therefore bound the conditional frequencies at near-optimal play.
+            program['bounds'][N]=(solution[N]-1e-9,None)
+            for info in g.order[i]:
+                if info['history']:continue
+                for action,index in zip(info['actions'],info['seq']):
+                    objective=np.zeros(N+M)
+                    objective[index]=1
+                    lower=solve_lp(objective)[index]
+                    upper=solve_lp(-objective)[index]
+                    root_bounds[info['hand'],action]=(float(lower),float(upper))
+        return solution[:N]
+    policy=get_policy(g,{p:optimize(p,q,0),q:optimize(q,p,1)})
+    return (policy,root_bounds) if bound_root else policy
 
 def save(g,pol,path):
     ev,br=g.eval(pol)

@@ -1,0 +1,24 @@
+river-gto-v1
+mode custom 0 2
+variant nlhe
+utility chip_ev
+state 1 0 2 2 0 2 0 0 1
+board 0
+seats 2
+seat 98 2 2 0 0 -1 0
+seat 99 1 1 0 0 -1 0
+raises 0 1
+sizes 0 5
+raises 1 1
+bets 1 5
+raises 2 1
+oop_bets 2 20
+posts 1 1 0 1 2
+play 1 raise_to 5
+play 0 call
+deal As Kh 9d
+play 0 check
+play 1 raise_to 5
+play 0 call
+deal 4c
+ip_bets 2 10

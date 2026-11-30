@@ -8,7 +8,7 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT / "tests" / "cli"))
 from blackbox import DECK, rank_hand
 
 # Actions are seat + c(call), x(check), f(fold), or a street raise-to in chips.

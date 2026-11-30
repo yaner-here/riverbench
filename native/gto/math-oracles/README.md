@@ -1,29 +1,42 @@
-# RiverBench 数学预期解
+# 独立验收数据
 
-118 个可运行局面逐题列出根局面和整手净收益，98 个带从盲注开始的回放。216 个原生输入文件全部映射到题号。开发前单列的 22 组基准与其中部分文件重叠；规则和非法输入题给出合法动作或错误码。另附伴随原有测试的 11 组数学断言。
+`answers.json` 保存 CTest 使用的预期动作、逐座收益和容差参考。`certificates/` 保存可独立验算的有理数策略。输入局面位于 `tests/examples/`。
 
-| 答案 | 内容 |
-|---|---|
-| [开发前基准](01-baseline.md) | R1–R22，包括抽水、ICM、加注权和非法局面 |
-| [基础输入](02-basic.md) | 17 题，含隐藏手牌最佳响应、三种下注的均衡混频和十人翻前 |
-| [多人四街](03-action-lines.md) | 84 题，对每个具体人数、街、行动模板给出根动作、EV 和推导 |
-| [跨街加权范围](04-weighted-lines.md) | 7 题，逐根手牌列全套动作概率及强制动作价值，各附一套全树均衡策略 |
-| [带未知公共牌的翻前决策](05-preflop.md) | 7 题，逐座 EV 以及 AA、55 跟注和弃牌的条件收益 |
-| [八人边池的跟注门槛](06-side-pots.md) | 3 题，分别核对弃、跟、加到 112 的条件收益 |
-| [补充 API 断言](07-supplementary.md) | 11 组，包括短大盲、PKO、桌外 ICM 与一般策略的最佳响应 |
-| [数学方法](METHOD.md) | 机会权重、终局结算、行为策略的序列表示、最佳响应递推与证明 |
+从项目根目录验证证书并按需重建机器可读答案。
 
-机器可读数据保存在 [answers.json](answers.json)。其中 baseline 有 22 个记录，cases 有 118 个，supplementary 有 11 个。分数保留准确分子与分母；部分短整数直接使用 JSON 数值。配对题的 replay、file 指向回放和决策快照，path 给出完整牌谱；root 中的量使用筹码整数。策略与条件动作价值遵循每一道题具体的输入菜单。
+```sh
+python3 math-oracles/sequence_oracle.py --verify
+python3 math-oracles/build_answers.py
+```
 
-七份复杂范围证书共 928 个信息集。每份附上各信息集的位置、私牌、所有合法动作及有理概率。将证书与机会概率代入，逐个玩家单方偏离收益严格等于零。此处证明的是给出的具体策略构成均衡；它未要求所有其他均衡产生同样的频率。
+## 翻前逐手动作概率
 
-在 `native/gto` 下运行以下命令。Python 3.9+ 的标准库即可根据 `tests/examples/` 中的输入和 `tests/replay-fixtures/` 中的清单复验并重建题册。
+[局面文件](../tests/examples/preflop/btn-bb-three-action-mix.spot.gto)从 6 人桌现金局的 BB 决策开始。有效筹码 100BB，BTN 开到 2.5BB，BB 可弃牌、跟注或再加到 11BB。双方使用带权的具体花色范围，发牌限定为五张测试公共牌，转牌保留双方不同的下注尺寸。BB 持 `4c4d` 时，独立序列形式线性规划得到 **弃牌 60.3537%、跟注 14.4231%、加注 25.2232%**。
 
-    python3 math-oracles/sequence_oracle.py --verify
-    python3 math-oracles/build_answers.py
+`certificates/btn-bb-three-action-mix.json.gz` 保存完整策略的有理数概率、各座 EV，以及每手牌在根节点各动作的概率上下界。生成时用 SciPy HiGHS 解两方的线性规划，再把目标固定在最优 EV 附近，逐项最小化和最大化频率。该局根节点的频率区间宽度小于 `1e-6`。CTest 用独立博弈树精确复算证书，再逐项比较 RiverBench 的概率，容差为 **1 个百分点**。
 
-第一步会重建七个加权牌局的完整机会树和收益序列表，以有理数核对策略和最佳响应。第二步重新生成全书及 JSON，同时核对 216 个输入文件均有对应答案，具备逐手概率与动作值的题目还检查根策略是否只选择最优动作，以及按底牌加权后是否等于逐座 EV。
+```sh
+(cd build && ctest -L reference_preflop_policy --output-on-failure)
+python3 tests/scenarios/preflop_action_mix.py --refresh
+```
 
-原题在最初交付时只有部分已知均衡值。七个复杂加权范围的精确均衡与十人翻前的精确收益，是本次数学题册补充的预期解。
+运行测试只需要 Python 标准库。刷新证书需要 SciPy。
 
-CTest 在每个带证书的数学用例中验证固定策略的逐座 EV、51 个根手牌条件动作 EV 和 16 次单方最佳响应。运行方法和容差见 [数学单元测试](../tests/MATH_CASES.md)。
+## 完整 13×13 翻前矩阵
+
+[`btn-bb-169.json`](certificates/btn-bb-169.json)保存 169 类手牌的弃牌、跟注和加注频率。`rank_order` 决定矩阵行列顺序，主对角线是对子，上三角是同花，下三角是非同花。
+
+[局面文件](../tests/examples/preflop/btn-bb-169.spot.gto)为 6 人桌 100BB，BTN 开到 2.5BB、SB 弃牌，轮到 BB。BB 可弃牌、跟注或加到 11BB。BB 采用全部 1,326 个具体组合，BTN 采用五个带权组合。双方翻后过牌至摊牌，公共牌从独立指定的九张牌中无放回发出。
+
+独立牌力程序枚举每组合法私牌的公共牌，计算双方对彼此策略的严格最佳响应。测试将具体组合按到达该节点的概率加权归入 169 类。例如 `AKs` 汇总其四个同花组合。CFR、CFR+ 和 DCFR 分别核对全部 1,326 个组合及 169 格，每个动作的容差均为 **1 个百分点**。
+
+| 新增牌局 | 翻前行动线 | 决策节点 | 标准答案 |
+|---|---|---|---|
+| UTG straddle 防守 | UTG straddle 2BB，BTN 开到 5BB，两盲位弃牌 | UTG 弃牌、跟注或加到 18BB | [straddle-defense-169.json](certificates/straddle-defense-169.json) |
+| BB 5-bet | BTN 开到 2.5BB，BB 3-bet 到 5.5BB，BTN 4-bet 到 12BB | BB 弃牌、跟注或 5-bet 到 24BB | [five-bet-169.json](certificates/five-bet-169.json) |
+
+两局都从发盲注开始回放，并核对目标座位、筹码、当前下注额和动作菜单。两局沿用九张公共牌候选池和翻后过牌到摊牌的模型。防守方包含全部 1,326 个组合，BTN 使用为测试指定的窄带权范围。
+
+```sh
+(cd build && ctest -L preflop_grid169 --output-on-failure)
+```

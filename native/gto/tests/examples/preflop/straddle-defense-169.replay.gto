@@ -1,0 +1,22 @@
+river-gto-v1
+mode custom 0 2
+variant nlhe
+utility chip_ev
+state 4 1 4 4 0 2 0 0 1
+board 0
+seats 6
+seat 200 0 0 0 0 -1 0
+seat 199 1 1 0 0 -1 0
+seat 198 2 2 0 0 -1 0
+seat 196 4 4 0 0 -1 0
+seat 200 0 0 0 0 -1 0
+seat 200 0 0 0 0 -1 0
+straddle 3 4
+raises 0 2
+sizes 0 10 36
+posts 0 1 2 1 2
+play 4 fold
+play 5 fold
+play 0 raise_to 10
+play 1 fold
+play 2 fold

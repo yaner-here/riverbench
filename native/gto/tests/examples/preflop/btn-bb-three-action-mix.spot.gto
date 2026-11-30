@@ -1,0 +1,34 @@
+# 6-max NLHE, 100 BB, BTN opens to 2.5 BB and SB folds.
+# BB faces fold/call/3-bet to 11 BB. Both ranges and the dealing deck are reduced.
+river-gto-v1
+mode custom 0 2
+variant nlhe
+utility chip_ev
+limits 4096 1 1000000 unlimited 128 10000
+board 0
+deck 5 6h 6s 9d 9s Kh
+state 2 2 5 3 1 2 0 0 1
+seats 6
+seat 195 5 5 0 0 5 6
+hand 1 4d 5c
+hand 1 6c 6d
+hand 5 8d Jd
+hand 1 As Jh
+hand 2 Jd Qd
+hand 2 Td Ts
+seat 199 1 1 0 1 -1 0
+seat 198 2 2 0 0 -1 6
+hand 4 4c 4d
+hand 1 6d 7c
+hand 2 8s Ts
+hand 1 Jc Jh
+hand 2 Jd Qh
+hand 2 Td Ts
+seat 200 0 0 0 1 -1 0
+seat 200 0 0 0 1 -1 0
+seat 200 0 0 0 1 -1 0
+sizes 0 22
+raises 0 2
+raises 2 1
+ip_bets 2 10
+oop_bets 2 15

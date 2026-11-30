@@ -1,5 +1,5 @@
 #pragma once
-#include "river_gto.hpp"
+#include "../include/river_gto.hpp"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -18,7 +18,6 @@ struct Table {
     PublicState s;
     std::vector<Seat> seats;
 };
-struct Settlement { Vec ev; };
 void fail(ErrorCode code, const std::string& message);
 void require(bool condition, const std::string& message);
 int card(const std::string& s);
@@ -31,7 +30,7 @@ int street(size_t count);
 int hole_count(Variant v);
 bool same(Action a, Action b);
 Table table(const Problem& p);
-void validate(const Problem& p, bool check_actor = true);
+void validate(const Problem& p);
 size_t live(const Table& t);
 Chips pot(const Table& t);
 Chips price_to_call(const Problem& p, const Table& t);

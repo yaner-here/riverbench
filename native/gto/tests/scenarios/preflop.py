@@ -13,7 +13,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "cli"))
 from blackbox import rank_hand, near, vector
 
 
@@ -173,7 +173,7 @@ def full_deck_counts(ranges, oracle):
     with tempfile.TemporaryDirectory() as tmp:
         if oracle is None:
             oracle = Path(tmp) / "rank-oracle"
-            source = Path(__file__).resolve().parents[1] / "complex_preflop_oracle.cpp"
+            source = Path(__file__).resolve().parents[1] / "native" / "complex_preflop_oracle.cpp"
             subprocess.run([*shlex.split(os.getenv("CXX","c++")),"-O2","-std=c++17",source,"-o",oracle],check=True)
         text = subprocess.check_output([oracle,"--heads-up"],input=request,text=True,timeout=120)
     counts = {}

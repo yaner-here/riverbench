@@ -185,35 +185,6 @@ def extra():
     ]
 def icm(s,x,y):
     return 10+F(50*s,300)+20*(F(x*s,300*(300-x))+F(y*s,300*(300-y)))
-def disp(v):
-    r=F(v);t=str(r)
-    return t if len(t)<44 else f'{float(r):.10g}（原分数见 JSON）'
-def showev(v):return '['+', '.join(disp(q) for q in v)+']'
-def detail(row):
-    parts=[f"### {row['id']} · {row['title']}",""]
-    if 'file' in row:parts+=['输入 `'+row['file']+'`。','']
-    root=row.get('root')
-    if root:
-        parts+=['决策点：公共牌 '+(' '.join(root['board']) or '尚未发牌')+'，座位 '+str(root['actor'])+' 行动。整手投入 '+vec(root['committed'])+'，底池 '+str(root['pot'])+'。','']
-    parts += [row['derivation'],'',row['strategy'],'']
-    if 'ev' in row:
-        parts+=['逐座净 EV 为 **'+showev(row['ev'])+'**。'+('逐座最佳响应与该向量完全相同，NashConv = 0。' if F(row['nash_conv'])==0 else '逐座最佳响应为 '+showev(row['best_response'])+'，NashConv = '+disp(row['nash_conv'])+'。'),'']
-    if 'ev' in row and any(len(str(v))>14 for v in row['ev']):
-        parts+=['逐座净 EV 十进制近似：'+str([round(float(v),6) for v in row['ev']])+'。','']
-    if 'legal' in row or 'root_actions' in row:
-        parts+=['根合法动作：'+', '.join(row.get('legal',row.get('root_actions',[])))+'。','']
-    if 'root_strategy' in row:
-        parts+=['| 根底牌 | 一组策略的动作概率 |','|---|---|']
-        for hand,probs in row['root_strategy'].items():
-            parts+=['| '+hand+' | '+'，'.join(a+' '+disp(w) for a,w in probs.items())+' |']
-        parts+=['']
-    if 'conditional_ev' in row:
-        parts+=['| 根底牌 | 强制行动一次、随后沿用此策略的净 EV |','|---|---|']
-        for hand,actions in row['conditional_ev'].items():
-            parts+=['| '+hand+' | '+'，'.join(a+' '+disp(w) for a,w in actions.items())+' |']
-        parts+=['']
-    if 'certificate' in row:parts+=['全树信息集策略与有理数证书见 ['+row['id']+']('+row['certificate']+')。','']
-    return parts
 def main():
     basic_names = (
         'hidden-hand-best-response', 'polarized-bet-*', 'royal-board-*',
@@ -260,11 +231,5 @@ def main():
     extended=[dict(id=i,title=n,derivation=d) for i,n,d in extra()]
     payload=dict(definition="Fraction 分数或整数；净 EV 自手牌开始计。BR 固定其他人并遵守节点锁；nc=sum(BR−EV)。",baseline=base,cases=rows,supplementary=extended)
     (D/'answers.json').write_text(json.dumps(enc(payload),ensure_ascii=False,indent=2)+'\n', encoding='utf-8')
-    sections=[('01-baseline','开发前的 22 组基准',base),('02-basic','17 个基础输入',rows[:17]),('03-action-lines','84 条行动线',rows[17:101]),('04-weighted-lines','7 个跨街加权范围局面',rows[101:108]),('05-preflop','7 个未知公共牌翻前局面',rows[108:115]),('06-side-pots','3 个八人边池门槛',rows[115:])]
-    for file,title,items in sections:
-        lines=['# '+title,'','座位从 0 编号，除 ICM 题外数字单位为筹码。EV 是整手净收益，最佳响应只利用本人的底牌和公开信息。','']
-        for r in items:lines.extend(detail(r))
-        (D/(file+'.md')).write_text('\n'.join(lines)+'\n', encoding='utf-8')
-    (D/'07-supplementary.md').write_text('# 其他手算 API 断言\n\n'+'\n\n'.join('### '+r['id']+' · '+r['title']+'\n\n'+r['derivation'] for r in extended)+'\n', encoding='utf-8')
     print('Verified 22 baseline groups, 118 logical cases, 216 source files, 11 supplementary groups.')
 if __name__=='__main__':main()

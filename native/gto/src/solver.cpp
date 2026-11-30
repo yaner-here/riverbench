@@ -3,7 +3,6 @@
 #ifdef RIVER_CFR_DYNAMICS
 #include "cfr_dynamics.hpp"
 #endif
-#include <functional>
 #include <limits>
 #include <random>
 

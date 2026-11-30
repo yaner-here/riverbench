@@ -1,5 +1,4 @@
 #include "internal.hpp"
-#include <functional>
 
 namespace riverbench::solver::impl {
 void fail(ErrorCode c, const std::string& m) { throw Error{c,m}; }
@@ -70,7 +69,7 @@ static void next(Table& t,size_t start) {
         if(can_act(t,i)) { t.s.actor=i; return; }
     }
 }
-void validate(const Problem& p,bool check_actor) {
+void validate(const Problem& p) {
     auto n=p.seats.size();
     require(n>=2&&n<=10,"expected 2 to 10 seats");
     require(p.variant==Variant::nlhe||p.variant==Variant::plo4||p.variant==Variant::plo5,"unknown variant");
@@ -129,7 +128,7 @@ void validate(const Problem& p,bool check_actor) {
     if(auto u=std::get_if<ChipEvPko>(&p.utility))bounty(u->bounties);
     auto t=table(p);
     require(live(t)>0,"all seats folded");
-    if(check_actor && p.state.actor)require(can_act(t,*p.state.actor),"actor has no pending action");
+    if(p.state.actor)require(can_act(t,*p.state.actor),"actor has no pending action");
 }
 Chips price_to_call(const Problem& p,const Table& t) {
     if (!t.s.board.empty() || t.s.raises_this_street || t.s.current_bet == 0) return t.s.current_bet;

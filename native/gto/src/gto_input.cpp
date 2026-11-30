@@ -33,7 +33,7 @@ std::optional<std::uint64_t> work_limit(const std::string& text) {
     return unsigned_number<std::uint64_t>(text, "max work must be unlimited or a positive 64-bit integer", true);
 }
 
-double real(const std::string& s){size_t n;double x=std::stod(s,&n);require(n==s.size()&&std::isfinite(x),"invalid number");return x;}
+static double real(const std::string& s){size_t n;double x=std::stod(s,&n);require(n==s.size()&&std::isfinite(x),"invalid number");return x;}
 std::optional<double> nash_target(const std::string& text, double unit) {
     if (text == "none") return std::nullopt;
     const char* begin = text.c_str();

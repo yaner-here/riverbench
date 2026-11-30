@@ -1,6 +1,6 @@
 #pragma once
 
-#include "river_gto.hpp"
+#include "../include/river_gto.hpp"
 #include <memory>
 
 namespace riverbench::solver::impl {
