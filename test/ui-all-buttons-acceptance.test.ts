@@ -1807,8 +1807,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           const percent = bar?.getAttribute('aria-valuenow');
           if (percent === null || percent === undefined || !${stop}
               || label?.textContent !== percent + '%' || bar.getBoundingClientRect().height <= 0) return;
-          if (railProgress.hidden || railProgress.value !== Number(percent)) {
-            window.railProgressMismatches.push([percent, railProgress.value]);
+          if (railProgress.hidden || railProgress.dataset.progress !== percent) {
+            window.railProgressMismatches.push([percent, railProgress.dataset.progress]);
           }
           if (values.at(-1) !== Number(percent)) values.push(Number(percent));
         });
@@ -2320,7 +2320,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       return
     }
     await browser.setViewport(1440, 900)
-    await browser.navigate(`${ctx.baseUrl}/study/study?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s`)
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s`)
     const statusRow = `document.querySelector('[data-tst="study-solve-header"]')`
     const value = `Number(${statusRow}.querySelector('[role="progressbar"]').getAttribute('aria-valuenow'))`
     const label = `${statusRow}.querySelector('[data-tst="study-solve-progress-value"]').textContent`
@@ -2353,20 +2353,27 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(label)).toBe('100%')
     expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
     expect(await browser.eval(railSpansWidth)).toBe(true)
-    expect(await browser.eval(`${railProgress}.value`)).toBe(100)
-    const railFilter = `getComputedStyle(${railProgress}).filter`
-    const idleFilter = 'grayscale(1) brightness(0.55)'
-    expect(await browser.eval(railFilter)).toBe(idleFilter)
+    const railValue = `Number(${railProgress}.dataset.progress)`
+    const railFill = `getComputedStyle(${railProgress}, '::before')`
+    const railBackground = `getComputedStyle(${railProgress}).backgroundColor`
+    const idleBackground = await browser.eval(railBackground)
+    expect(await browser.eval(railValue)).toBe(100)
+    expect(await browser.eval(`${railFill}.opacity`)).toBe('0')
 
     const [starting, railStarting] = await browser.eval<[number, number]>(`(() => {
       window.studyRailFadeFinished = false;
+      window.studyRailAdvanced = false;
+      ${railProgress}.addEventListener('transitionrun', (event) => {
+        if (event.propertyName === 'transform' && event.pseudoElement === '::before'
+            && ${railProgress}.hasAttribute('data-solving')) window.studyRailAdvanced = true;
+      });
       ${railProgress}.addEventListener('transitionend', (event) => {
-        if (event.propertyName === 'filter' && ${railProgress}.value === 100) {
+        if (event.propertyName === 'opacity' && event.pseudoElement === '::before' && ${railValue} === 100) {
           window.studyRailFadeFinished = true;
         }
       });
       document.querySelector('[data-tst="cfr_solve_btn"]').click();
-      return [${value}, ${railProgress}.value];
+      return [${value}, ${railValue}];
     })()`)
     expect(starting).toBeGreaterThanOrEqual(0)
     expect(starting).toBeLessThan(100)
@@ -2376,13 +2383,15 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(value)).toBe(100)
     expect(await browser.eval(label)).toBe('100%')
     expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
-    expect(await browser.eval(`${railProgress}.value`)).toBe(100)
+    expect(await browser.eval(railValue)).toBe(100)
     if (await browser.eval(`matchMedia('(prefers-reduced-motion: no-preference)').matches`)) {
       const fadeDeadline = Date.now() + 1_500
       while (Date.now() < fadeDeadline && !await browser.eval('window.studyRailFadeFinished')) await sleep(40)
+      expect(await browser.eval('window.studyRailAdvanced')).toBe(true)
       expect(await browser.eval('window.studyRailFadeFinished')).toBe(true)
     }
-    expect(await browser.eval(railFilter)).toBe(idleFilter)
+    expect(await browser.eval(`${railFill}.opacity`)).toBe('0')
+    expect(await browser.eval(railBackground)).toBe(idleBackground)
 
     await browser.setViewport(390, 844)
     await assertNoOverflow(browser, 'Study spot toolbar @390x844')
@@ -2392,7 +2401,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=Ts7h3s&flop_actions=X-X`)
     expect(await browser.eval(`Boolean(${statusRow}.querySelector('[role="progressbar"]'))`)).toBe(false)
     expect(await browser.eval(railSpansWidth)).toBe(true)
-    expect(await browser.eval(railFilter)).toBe(idleFilter)
+    expect(await browser.eval(`${railFill}.opacity`)).toBe('0')
+    expect(await browser.eval(railBackground)).toBe(idleBackground)
   }, 20_000)
 
   test('Study renders larger raises in a darker shade', async () => {
@@ -2494,8 +2504,15 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       if (display.top >= matrix.bottom) return 'below';
       return 'overlap';
     })()`
+    const labelCount = `document.querySelectorAll('.rw-study-matrix-body [data-hand] > :is(span, small)').length`
+    await browser.setViewport(390, 844)
+    await browser.navigate(`${ctx.baseUrl}/study/strategy`)
+    expect(await browser.eval(`document.querySelector('[data-tst="study-matrix-compact"]')`)).toBeNull()
+    expect(await browser.eval(labelCount)).toBe(0)
+    expect(await browser.eval(placement)).toBe('below')
     await browser.setViewport(1440, 900)
-    await browser.navigate(`${ctx.baseUrl}/study/study`)
+    await sleep(80)
+    expect(await browser.eval(labelCount)).toBe(338)
     expect(await browser.eval(placement)).toBe('right')
     expect(await browser.eval(`document.querySelector('${display}').getAttribute('aria-label')`)).toBe('显示内容')
     expect(await browser.eval(`[...document.querySelectorAll('${display} button')].map(button => button.textContent.trim())`)).toEqual(['策略', '范围', 'EV', 'EQ', 'EQR'])
@@ -2551,25 +2568,19 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
     await browser.clickSelector(`${display} [data-tst="matrix-display-strategy"]`)
     expect(await browser.eval(value)).toBe(`+${cell.ev.toFixed(1)}`)
-    const compact = '[data-tst="study-matrix-compact"]'
     const handCell = '.rw-matrix-cell[data-hand="33"]'
-    const labelCount = `document.querySelectorAll('.rw-study-matrix-body [data-hand] > :is(span, small)').length`
     const background = `document.querySelector('${handCell}').style.background`
     const originalBackground = await browser.eval(background)
     expect(await browser.eval(labelCount)).toBe(338)
-    await browser.clickSelector(compact)
+    const gridSelector = '.rw-study-matrix-body .rw-matrix-13x13'
+    await browser.eval(`document.querySelector('${gridSelector}').style.width = '310px'`)
+    await sleep(80)
     expect(await browser.eval(labelCount)).toBe(0)
     expect(await browser.eval(background)).toBe(originalBackground)
     expect(await browser.eval(`document.querySelector('${handCell}').getAttribute('aria-label')`)).toContain('33')
     await browser.clickSelector(handCell)
     expect(await browser.eval(`document.querySelector('${handCell}').getAttribute('aria-pressed')`)).toBe('true')
     await browser.clickSelector(handCell)
-    await browser.clickSelector(compact)
-    expect(await browser.eval(labelCount)).toBe(338)
-    const gridSelector = '.rw-study-matrix-body .rw-matrix-13x13'
-    await browser.eval(`document.querySelector('${gridSelector}').style.width = '310px'`)
-    await sleep(80)
-    expect(await browser.eval(labelCount)).toBe(0)
     await browser.eval(`document.querySelector('${gridSelector}').style.width = ''`)
     await sleep(80)
     expect(await browser.eval(labelCount)).toBe(338)
@@ -2582,6 +2593,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.setViewport(1440, 900)
     expect(await browser.eval(labelCount)).toBe(338)
     await browser.navigate(`${ctx.baseUrl}/study/ranges`)
+    const rangesDeadline = Date.now() + 2_000
+    while (Date.now() < rangesDeadline && await browser.eval(labelCount) !== 338) await sleep(40)
     expect(await browser.eval(activeLabels)).toEqual(['范围'])
     expect(await browser.eval(value)).toBe(`${(cell.reach * 100).toFixed(0)}%`)
   }, 20_000)

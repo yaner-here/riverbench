@@ -37,7 +37,6 @@ test('Study range matrix applies a selected action to the reach of a live hand',
         cachedGradients={{}}
         matrixDisplay="ranges"
         chosenHand={null}
-        compactMatrix={false}
         onMatrixClick={() => {}}
       />,
     )

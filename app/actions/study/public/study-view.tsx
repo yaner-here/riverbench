@@ -205,7 +205,6 @@ export const StudyPage = clientEntry(
     let waitingStrategy: { key: string; spot: SpotSolutionModel } | undefined
     let chosenHand: string | null = null
     let matrixMetric: 'strategy' | 'ev' | 'eq' | 'eqr' = 'strategy'
-    let compactMatrix = false
     let matrixSearch = ''
     let highlightActionCode: string | null = null
     let loadingSpot = false
@@ -303,7 +302,7 @@ export const StudyPage = clientEntry(
     let nodelockOpen = false
     let cfrAbortController: AbortController | null = null
     let cfrProgressBarEl: HTMLElement | undefined
-    let cfrRailProgressEl: HTMLProgressElement | undefined
+    let cfrRailProgressEl: HTMLDivElement | undefined
     let cfrProgressPctEl: HTMLElement | undefined
     let cfrSolveBtnLabelEl: HTMLElement | undefined
     let cfrProgressRaf = 0
@@ -337,7 +336,10 @@ export const StudyPage = clientEntry(
         cfrProgressBarEl.setAttribute('aria-valuenow', String(pct))
         cfrProgressBarEl.style.setProperty('--study-solve-progress', `${pct}%`)
       }
-      if (cfrRailProgressEl) cfrRailProgressEl.value = pct
+      if (cfrRailProgressEl) {
+        cfrRailProgressEl.dataset.progress = String(pct)
+        cfrRailProgressEl.style.setProperty('--study-rail-progress', String(pct / 100))
+      }
       // Update the text nodes Remix owns instead of replacing them.
       if (cfrProgressPctEl?.firstChild) cfrProgressPctEl.firstChild.nodeValue = `${pct}%`
       if (cfrSolveBtnLabelEl?.firstChild) {
@@ -2541,12 +2543,12 @@ export const StudyPage = clientEntry(
                 onSelectTurnAction={onSelectTurnAction}
                 onSelectRiverAction={onSelectRiverAction}
               />
-              <progress
+              <div
                 class="rw-study-rail-progress"
                 data-tst="study-rail-progress"
                 data-solving={solvingCfr ? 'true' : undefined}
-                max={100}
-                value={displayedProgress}
+                data-progress={displayedProgress}
+                style={{ '--study-rail-progress': displayedProgress / 100 }}
                 aria-hidden="true"
                 mix={ref((el) => { cfrRailProgressEl = el })}
               />
@@ -2606,11 +2608,6 @@ export const StudyPage = clientEntry(
                     handInRange={handInRange}
                     chosenCell={chosenCell}
                     onToggleActionHighlight={onToggleActionHighlight}
-                    compactMatrix={compactMatrix}
-                    onToggleCompactMatrix={() => {
-                      compactMatrix = !compactMatrix
-                      void handle.update()
-                    }}
                   />
 
                   <div class="rw-study-matrix-body">
@@ -2627,7 +2624,6 @@ export const StudyPage = clientEntry(
                       cachedGradients={cachedGradients}
                       matrixDisplay={matrixDisplay}
                       chosenHand={chosenHand}
-                      compactMatrix={compactMatrix}
                       onMatrixClick={onMatrixClick}
                     />
                     {showStrategyDetails || showPostflopWorkspace ? <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-5">

@@ -27,8 +27,6 @@ type StudyMatrixActionSummaryProps = {
   handInRange: boolean
   chosenCell: MatrixCell | undefined
   onToggleActionHighlight: (activeHighlight: boolean, a: SpotAction) => void
-  compactMatrix: boolean
-  onToggleCompactMatrix: () => void
 }
 
 export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummaryProps>) {
@@ -45,8 +43,6 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
       handInRange,
       chosenCell,
       onToggleActionHighlight,
-      compactMatrix,
-      onToggleCompactMatrix,
     } = handle.props
 
     return (
@@ -117,16 +113,6 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
         {!currentStreetStatus.closed && !actionPreview && isRangeView && highlightedAction ? (
           <span class="text-[11px] text-text-secondary" data-tst="matrix-range-action-scope">范围按 {highlightedAction.label} 加权</span>
         ) : null}
-        <button
-          type="button"
-          class="rw-filter-pill rw-study-matrix-compact-toggle ml-auto"
-          data-tst="study-matrix-compact"
-          aria-pressed={compactMatrix}
-          title="开启后始终只显示颜色。关闭时根据格子空间自动切换。"
-          mix={on('click', onToggleCompactMatrix)}
-        >
-          简洁模式
-        </button>
       </div>
     )
   }
@@ -162,14 +148,13 @@ type StudyStrategyMatrixProps = {
   cachedGradients: Record<string, string>
   matrixDisplay: 'strategy' | 'ranges' | 'ev' | 'eq' | 'eqr'
   chosenHand: string | null
-  compactMatrix: boolean
   onMatrixClick: (e: Dispatched<PointerEvent, HTMLDivElement>) => void
 }
 
 export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
   let lastBoard: string | undefined
   let legalHands: Set<string> | undefined
-  let labelsOverflow = false
+  let colorOnly = false
 
   const observeLabelFit = (measurement: HTMLDivElement, signal: AbortSignal) => {
     const matrix = measurement.parentElement!
@@ -181,8 +166,8 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
         const available = cell.getBoundingClientRect()
         return needed.width > available.width || needed.height > available.height
       })
-      if (overflows === labelsOverflow) return
-      labelsOverflow = overflows
+      if (overflows === colorOnly) return
+      colorOnly = overflows
       void handle.update()
     })
     observer.observe(measurement, { box: 'border-box' })
@@ -203,7 +188,6 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
       cachedGradients,
       matrixDisplay,
       chosenHand,
-      compactMatrix,
       onMatrixClick,
     } = handle.props
     if (showStrategyDetails && spot.board !== lastBoard) {
@@ -211,7 +195,6 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
       legalHands = spot.board ? new Set(parseRange('*', cards(spot.board)).map(({ a, b }) => handClass(a, b))) : undefined
     }
 
-    const colorOnly = compactMatrix || labelsOverflow
     const canLock = !readOnly && !spot.fullTreeEvidence
     const lockedHands = new Set(canLock ? customDraft.locks.map(({ hand }) => hand) : [])
     const showReach = isRangeView || spot.actions.length === 0
@@ -276,12 +259,10 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
           )
         }}
       >
-        {compactMatrix ? null : (
-          <div class="rw-study-matrix-measure" aria-hidden="true" mix={ref(observeLabelFit)}>
-            <span>{Array.from(new Set(labels.map(({ label }) => label))).join('\n')}</span>
-            {showStrategyDetails ? <small class="tabular-nums">{Array.from(new Set(labels.map(({ metric }) => metric))).join('\n')}</small> : null}
-          </div>
-        )}
+        <div class="rw-study-matrix-measure" aria-hidden="true" mix={ref(observeLabelFit)}>
+          <span>{Array.from(new Set(labels.map(({ label }) => label))).join('\n')}</span>
+          {showStrategyDetails ? <small class="tabular-nums">{Array.from(new Set(labels.map(({ metric }) => metric))).join('\n')}</small> : null}
+        </div>
       </HandMatrix>
     )
   }
