@@ -1,6 +1,18 @@
 import { on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
-import type { PracticeDrillItem } from './practice-types.ts'
+import {
+  parseTrainerDrillConfig, readTrainerTableSetup, trainerSimulationStyle, trainerStartingDepthBb, type PracticeDrillItem,
+} from './practice-types.ts'
+
+function renderSimulationSetup(configJson: string) {
+  const config = parseTrainerDrillConfig(configJson)
+  const setup = readTrainerTableSetup(config)
+  return trainerSimulationStyle(setup) ? (
+    <div class="text-[11px] text-text-secondary" data-tst="drill-table-setup">
+      {setup.seatCount} 人桌 · {trainerStartingDepthBb(config.depth)} BB{setup.stackDistribution === 'mixed' ? ' · 混合筹码' : ''}
+    </div>
+  ) : null
+}
 
 const DRILL_FORMATS: Array<{ id: string; label: string }> = [
   { id: 'any', label: '全部赛制' },
@@ -289,6 +301,8 @@ export function DrillList(handle: Handle<DrillListProps>) {
                   </span>
                 </div>
               </div>
+
+              {renderSimulationSetup(d.configJson)}
 
               {/* Row 3: Tags (compact, capped at 3 visible pills) */}
               {d.tags.length > 0 ? (

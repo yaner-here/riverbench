@@ -17,7 +17,11 @@ import { TrainerSettingsModal, type TrainerSettingsTab } from './practice-traine
 import {
   buildSolutionsUrl,
   DEFAULT_TRAINER_SETTINGS,
+  parseTrainerDrillConfig,
   parseTrainerUrlParams,
+  readTrainerTableSetup,
+  trainerSimulationStyle,
+  trainerStartingDepthBb,
   type GtoGameModeItem,
   type PracticeDrillItem,
   type PracticeStatsOverview,
@@ -52,6 +56,20 @@ import { TrainerStageHeader, TrainerTables } from './practice-trainer-table-ui.t
 import { TrainerInspector } from './practice-trainer-inspector.tsx'
 import { TrainerStopDialog } from './practice-trainer-stop-dialog.tsx'
 import type { GtoSpotAction } from '../../../data/public/gto-library-types.ts'
+import { BIG_BLIND, dealSparringHand, playSparringAction, sparringOptions, type SparringAction, type SparringHand } from './sparring-hand.ts'
+import { chooseSparringAction, type OpponentStyle } from './sparring-opponent.ts'
+import { TrainerSimulationHistory } from './trainer-simulation-ui.tsx'
+
+const MIXED_STACK_RATIOS = [1, 0.18, 0.40, 0.60, 0.25, 1]
+
+type SimulationSession = {
+  style: OpponentStyle
+  stacks: number[]
+  limit: number
+  dealt: number
+  completed: number
+  profit: number
+}
 
 function actionToneColor(kind: GtoSpotAction['kind'], idx: number): string {
   if (kind === 'fold') return 'var(--clr-F)'
@@ -95,6 +113,7 @@ export function PracticeTrainerView(handle: Handle<{
   let activeDrill: PracticeDrillItem | null = null
 
   let trainerLive = false
+  let simulationSession: SimulationSession | null = null
   let tables: TrainerTableState[] = [createIdleTable(0, settings)]
   let activeTableIdx = 0
   let rightTab: 'strategy' | 'range' | 'history' | 'stats' = 'strategy'
@@ -239,6 +258,12 @@ export function PracticeTrainerView(handle: Handle<{
         if (deadline > now) continue
         timeBankDeadlines.delete(index)
         const table = tables[index]
+        const hand = table?.simulation
+        if (hand?.actor === 0) {
+          const options = sparringOptions(hand)
+          if (options) submitSimulationAction(index, hand, hand.history.length, { kind: options.call ? 'fold' : 'check' })
+          continue
+        }
         const firstAction = table?.spot?.actions[0]
         if (table?.phase !== 'awaiting_action' || !firstAction) continue
         if (settings.inputMode === 'frequency') void submitFrequencyAction(index)
@@ -288,10 +313,79 @@ export function PracticeTrainerView(handle: Handle<{
     if (!stopDialog?.open) stopDialog?.showModal()
   }
 
+  const updateSimulationTable = (table: TrainerTableState, hand: SparringHand, session: SimulationSession) => {
+    const index = table.tableIndex
+    table.street = hand.street
+    table.phase = hand.result ? 'hand_complete' : hand.actor === 0 ? 'awaiting_action' : 'after_action'
+    if (hand.result) {
+      session.completed++
+      session.profit += hand.seats[0].stack - hand.seats[0].start
+      if (session.limit > 0 && session.completed >= session.limit) {
+        statusBanner = `已达成目标 ${session.limit} 手训练。`
+        if (!stopDialog?.open) stopDialog?.showModal()
+      } else if ((!session.limit || session.dealt < session.limit) && settings.autoNextHand !== 'off') {
+        const timer = setTimeout(() => {
+          autoNextTimers.delete(index)
+          if (simulationSession === session && tables[index]?.simulation === hand) dealSimulationTable(index)
+        }, settings.autoNextHand === 'instant' ? 250 : 3000)
+        autoNextTimers.set(index, timer)
+      }
+    } else if (hand.actor === 0) {
+      startTimeBankForTable(index)
+    } else {
+      const delay = settings.gameSpeed === 'instant' ? 60 : settings.gameSpeed === 'fast' ? 150 : 300
+      const scheduleOpponent = () => {
+        actionTimers.set(index, setTimeout(() => {
+          actionTimers.delete(index)
+          if (handle.signal.aborted || simulationSession !== session || tables[index]?.simulation !== hand) return
+          if (settingsDialog?.open || stopDialog?.open || savingSession) {
+            scheduleOpponent()
+            return
+          }
+          const actor = hand.actor
+          const action = chooseSparringAction(hand, session.style)
+          if (actor !== null && action && playSparringAction(hand, actor, action)) updateSimulationTable(table, hand, session)
+        }, delay))
+      }
+      scheduleOpponent()
+    }
+    void handle.update()
+  }
+
+  const dealSimulationTable = (index: number) => {
+    const session = simulationSession
+    const table = tables[index]
+    const previous = table?.simulation
+    if (handle.signal.aborted || !session || !table || savingSession || stopDialog?.open ||
+      (previous && !previous.result) || (session.limit > 0 && session.dealt >= session.limit)) return
+    invalidateTable(index)
+    const button = previous ? (previous.button + 1) % session.stacks.length : 0
+    const hand = dealSparringHand(session.stacks, button)
+    const next = createIdleTable(index, settings)
+    next.simulation = hand
+    tables[index] = next
+    session.dealt++
+    updateSimulationTable(next, hand, session)
+  }
+
+  const submitSimulationAction = (index: number, hand: SparringHand, turn: number, action: SparringAction) => {
+    const table = tables[index]
+    const session = simulationSession
+    if (!session || !table || table.simulation !== hand || hand.history.length !== turn ||
+      savingSession || settingsDialog?.open || stopDialog?.open) return
+    if (!playSparringAction(hand, 0, action)) return
+    clearTableTimers(index)
+    updateSimulationTable(table, hand, session)
+  }
+
   const dealNewHandForTable = async (
     tIdx: number,
     fixed: Partial<TrainerDeal> = {},
   ) => {
+    if (simulationSession) {
+      dealSimulationTable(tIdx)
+      return
+    }
     const tbl = tables[tIdx]
     if (!tbl || handLimitReached()) return
     clearTableTimers(tIdx)
@@ -413,7 +507,9 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const startTrainingSession = async (fixed?: Partial<TrainerDeal>) => {
-    if (trainerLive && handLimitReached()) {
+    const style = fixed ? null : trainerSimulationStyle(settings)
+    if (savingSession) return
+    if (!style && trainerLive && handLimitReached()) {
       showHandLimitIfDone()
       return
     }
@@ -429,6 +525,19 @@ export function PracticeTrainerView(handle: Handle<{
     }
     trainerLive = true
     syncTablesCount()
+    if (style || simulationSession) {
+      tables = tables.map((_, index) => {
+        invalidateTable(index)
+        return createIdleTable(index, settings)
+      })
+    }
+    simulationSession = null
+    if (style) {
+      const startingBb = trainerStartingDepthBb(settings.depth)
+      const stacks = Array.from({ length: settings.seatCount }, (_, index) => Math.max(BIG_BLIND,
+        Math.round(startingBb * BIG_BLIND * (settings.stackDistribution === 'mixed' ? MIXED_STACK_RATIOS[index] : 1))))
+      simulationSession = { style, stacks, limit: settings.sessionHandsLimit, dealt: 0, completed: 0, profit: 0 }
+    }
     statusBanner = ''
     await Promise.all(tables.map((_, i) => dealNewHandForTable(i, fixed)))
   }
@@ -968,8 +1077,12 @@ export function PracticeTrainerView(handle: Handle<{
         }
         statusBanner = `已保存本次训练 Session（${playedHandIds.size} 手，平均 GTO 分数 ${avgScore}%）`
       }
+      if (simulationSession) {
+        statusBanner = `已结束模拟训练（${simulationSession.completed} 手，净收益 ${simulationSession.profit / BIG_BLIND} BB）`
+      }
       stopTimers()
       trainerLive = false
+      simulationSession = null
       sessionEpoch++
       activeSessionId = null
       activeSessionWriteId = null
@@ -1008,24 +1121,23 @@ export function PracticeTrainerView(handle: Handle<{
       streakCount = 0
     }
     activeDrill = drill
-    try {
-      const cfg = JSON.parse(drill.configJson || '{}') as Record<string, unknown>
-      settings = {
-        ...settings,
-        ...(cfg.gametype ? { gametype: String(cfg.gametype) } : {}),
-        ...(cfg.depth ? { depth: String(cfg.depth) } : {}),
-        ...(cfg.startSpot ? { startSpot: cfg.startSpot as TrainerSettings['startSpot'] } : {}),
-        ...(cfg.potType ? { preflopAction: cfg.potType as TrainerSettings['preflopAction'] } : {}),
-        ...(cfg.heroPos ? { heroPos: cfg.heroPos as TrainerSettings['heroPos'] } : {}),
-        ...(cfg.villainPos ? { villainPos: cfg.villainPos as TrainerSettings['villainPos'] } : {}),
-        ...(cfg.preflopActions ? { customPreflopActions: String(cfg.preflopActions) } : {}),
-      }
-      statusBanner = `已加载预设：${drill.name}`
-    } catch {
-      statusBanner = `已加载预设：${drill.name}`
+    const cfg = parseTrainerDrillConfig(drill.configJson)
+    settings = {
+      ...settings,
+      ...readTrainerTableSetup(cfg),
+      ...(cfg.gametype ? { gametype: String(cfg.gametype) } : {}),
+      ...(cfg.depth ? { depth: String(cfg.depth) } : {}),
+      ...(cfg.startSpot ? { startSpot: cfg.startSpot as TrainerSettings['startSpot'] } : {}),
+      ...(cfg.potType ? { preflopAction: cfg.potType as TrainerSettings['preflopAction'] } : {}),
+      ...(cfg.heroPos ? { heroPos: cfg.heroPos as TrainerSettings['heroPos'] } : {}),
+      ...(cfg.villainPos ? { villainPos: cfg.villainPos as TrainerSettings['villainPos'] } : {}),
+      ...(cfg.preflopActions ? { customPreflopActions: String(cfg.preflopActions) } : {}),
     }
     if (autoStart) await startTrainingSession()
-    else void handle.update()
+    if (activeDrill?.id === drill.id) {
+      statusBanner = `已加载预设：${drill.name}`
+      void handle.update()
+    }
   }
 
   const findDrillById = async (drillId: string): Promise<PracticeDrillItem | undefined> => {
@@ -1057,7 +1169,7 @@ export function PracticeTrainerView(handle: Handle<{
       const tbl = tables[activeTableIdx]
       if (!tbl) return
 
-      if (e.shiftKey && (e.key === 'S' || e.key === 's')) {
+      if (!tbl.simulation && e.shiftKey && (e.key === 'S' || e.key === 's')) {
         e.preventDefault()
         window.location.href = buildSolutionsUrl({
           gametype: tbl.gametype,
@@ -1222,6 +1334,7 @@ export function PracticeTrainerView(handle: Handle<{
         <PracticeDrillsSidebar
           activeDrillId={activeDrill?.id ?? null}
           gameModes={gameModes}
+          trainerSettings={settings}
           onNavigate={handle.props.onNavigate}
           onStartDrill={(d) => {
             void applyDrill(d, true)
@@ -1246,10 +1359,16 @@ export function PracticeTrainerView(handle: Handle<{
           <TrainerStageHeader
             activeTbl={activeTbl}
             settings={settings}
-            sessionTotal={sessionTotal}
+            sessionTotal={simulationSession?.completed ?? sessionTotal}
             timeRemainingSec={timeRemainingForActive()}
             onOpenSettings={() => settingsDialog?.showModal()}
             trainerLive={trainerLive}
+            simulationStyle={simulationSession?.style ?? (!trainerLive ? trainerSimulationStyle(settings) : null)}
+            onOpenTableSettings={() => {
+              settingsTab = 'modes'
+              void handle.update()
+              settingsDialog?.showModal()
+            }}
             onOpenStopDialog={() => stopDialog?.showModal()}
             currentStudyHref={currentStudyHref}
             onSettingsClick={onSettingsClick}
@@ -1272,6 +1391,7 @@ export function PracticeTrainerView(handle: Handle<{
             submitFrequencyAction={submitFrequencyAction}
             actionToneColor={actionToneColor}
             submitTableAction={submitTableAction}
+            submitSimulationAction={submitSimulationAction}
             dealNewHandForTable={dealNewHandForTable}
             repeatCurrentHand={repeatCurrentHand}
             onActiveTableIdxClick={onActiveTableIdxClick}
@@ -1280,7 +1400,9 @@ export function PracticeTrainerView(handle: Handle<{
         </div>
 
         {/* RIGHT LIVE INSPECTOR */}
-        <TrainerInspector
+        {simulationSession ? (
+          <TrainerSimulationHistory hand={activeTbl.simulation} completed={simulationSession.completed} profit={simulationSession.profit} />
+        ) : <TrainerInspector
           settings={settings}
           streakCount={streakCount}
           bestStreak={bestStreak}
@@ -1301,7 +1423,7 @@ export function PracticeTrainerView(handle: Handle<{
           onOpenSessionHands={onOpenSessionHands}
           onOpenSessionDetail={onOpenSessionDetail}
           onOpenStats={onOpenStats}
-        />
+        />}
 
         {/* All Settings 5-Tab Modal */}
         <TrainerSettingsModal
@@ -1317,12 +1439,12 @@ export function PracticeTrainerView(handle: Handle<{
           }}
           onUpdate={(patch) => {
             settings = { ...settings, ...patch }
-            syncTablesCount()
+            if (!trainerLive) syncTablesCount()
             void handle.update()
           }}
           onReset={() => {
             settings = { ...DEFAULT_TRAINER_SETTINGS, specificBoard: ['', '', '', '', ''], manualHands: [] }
-            syncTablesCount()
+            if (!trainerLive) syncTablesCount()
             void handle.update()
           }}
           onApplyAndStart={() => {
@@ -1334,7 +1456,8 @@ export function PracticeTrainerView(handle: Handle<{
 
         {/* Stop Session Modal */}
         <TrainerStopDialog
-          sessionTotal={sessionTotal}
+          sessionTotal={simulationSession?.completed ?? sessionTotal}
+          simulationProfitBb={simulationSession ? simulationSession.profit / BIG_BLIND : undefined}
           sessionAvgScore={sessionAvgScore}
           sessionEvLoss={sessionEvLoss}
           savingSession={savingSession}

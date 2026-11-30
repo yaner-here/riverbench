@@ -1,6 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
-import { DISPLAY_TOGGLE_DEFS, type TrainerSettings } from './practice-types.ts'
+import { DISPLAY_TOGGLE_DEFS, trainerSimulationStyle, type TrainerSettings } from './practice-types.ts'
+import { TrainerTableSetupFields } from './trainer-table-setup.tsx'
 
 type TrainerModeSettingsProps = {
   settings: TrainerSettings
@@ -10,9 +11,26 @@ type TrainerModeSettingsProps = {
 export function TrainerModeSettings(handle: Handle<TrainerModeSettingsProps>) {
   return () => {
     const { settings, onUpdate } = handle.props
+    const simulated = Boolean(trainerSimulationStyle(settings))
 
     return (
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 text-[12px]">
+        <TrainerTableSetupFields id="trainer-setup" setup={settings} onUpdate={onUpdate} />
+        {simulated ? (
+          <div class="flex flex-col gap-1.5">
+            <label for="trainer-setup-depth" class="text-text-secondary">你的起始筹码（BB）</label>
+            <input id="trainer-setup-depth" type="number" min="1" max="1000" step="0.01" value={settings.depth}
+              class="rounded-md border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
+              mix={on('change', (e) => {
+                if (!e.currentTarget.value || !e.currentTarget.checkValidity()) {
+                  e.currentTarget.value = settings.depth
+                  return
+                }
+                onUpdate({ depth: e.currentTarget.value })
+              })} />
+            <span class="text-text-secondary">模拟牌局从翻前开始，进行整手行动训练。</span>
+          </div>
+        ) : null}
         <div class="flex flex-col gap-1.5">
           <span class="text-text-secondary font-medium">牌桌数量</span>
           <div class="rw-toggle-group w-fit">
@@ -44,7 +62,8 @@ export function TrainerModeSettings(handle: Handle<TrainerModeSettingsProps>) {
                 key={val}
                 type="button"
                 class="rw-toggle-btn"
-                aria-pressed={settings.gameMode === val}
+                disabled={simulated}
+                aria-pressed={(simulated ? 'full_hand' : settings.gameMode) === val}
                 mix={on('click', () => onUpdate({ gameMode: val }))}
               >
                 {label}
@@ -66,6 +85,7 @@ export function TrainerModeSettings(handle: Handle<TrainerModeSettingsProps>) {
                 key={val}
                 type="button"
                 class="rw-toggle-btn"
+                disabled={simulated}
                 aria-pressed={settings.difficulty === val}
                 mix={on('click', () => onUpdate({ difficulty: val }))}
               >
@@ -88,7 +108,8 @@ export function TrainerModeSettings(handle: Handle<TrainerModeSettingsProps>) {
                 key={val}
                 type="button"
                 class="rw-toggle-btn"
-                aria-pressed={settings.inputMode === val}
+                disabled={simulated}
+                aria-pressed={(simulated ? 'actions' : settings.inputMode) === val}
                 mix={on('click', () => onUpdate({ inputMode: val }))}
               >
                 {label}
@@ -111,6 +132,7 @@ export function TrainerModeSettings(handle: Handle<TrainerModeSettingsProps>) {
                 key={val}
                 type="button"
                 class="rw-toggle-btn"
+                disabled={simulated}
                 aria-pressed={settings.showResultAfter === val}
                 mix={on('click', () => onUpdate({ showResultAfter: val }))}
               >
@@ -180,6 +202,7 @@ export function TrainerModeSettings(handle: Handle<TrainerModeSettingsProps>) {
                 key={val}
                 type="button"
                 class="rw-toggle-btn"
+                disabled={simulated}
                 aria-pressed={settings.rngMode === val}
                 mix={on('click', () => onUpdate({ rngMode: val }))}
               >
@@ -195,6 +218,7 @@ export function TrainerModeSettings(handle: Handle<TrainerModeSettingsProps>) {
             <button
               type="button"
               class="rw-toggle-btn"
+              disabled={simulated}
               aria-pressed={!settings.learningMode}
               mix={on('click', () => onUpdate({ learningMode: false }))}
             >
@@ -203,6 +227,7 @@ export function TrainerModeSettings(handle: Handle<TrainerModeSettingsProps>) {
             <button
               type="button"
               class="rw-toggle-btn"
+              disabled={simulated}
               aria-pressed={settings.learningMode}
               mix={on('click', () => onUpdate({ learningMode: true }))}
             >

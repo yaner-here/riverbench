@@ -1,8 +1,9 @@
 import { attrs, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
-import type { DrillFormat, GtoGameModeItem, SeatPos } from './practice-types.ts'
-import { SEAT_POSITIONS } from './practice-types.ts'
+import type { DrillFormat, GtoGameModeItem, SeatPos, TrainerTableSetup } from './practice-types.ts'
+import { SEAT_POSITIONS, trainerSimulationStyle } from './practice-types.ts'
+import { TrainerTableSetupFields } from './trainer-table-setup.tsx'
 
 type DrillEditorDialogProps = {
   editingId: string | null
@@ -12,6 +13,8 @@ type DrillEditorDialogProps = {
   formGametype: string
   gameModes: GtoGameModeItem[]
   formDepth: string
+  formTableSetup: TrainerTableSetup
+  onFormTableSetupChange: (patch: Partial<TrainerTableSetup>) => void
   formStartSpot: 'flop' | 'preflop' | 'custom'
   formPotType: string
   formHeroPos: 'random' | SeatPos
@@ -24,7 +27,7 @@ type DrillEditorDialogProps = {
   onFormFormatChange: (e: Dispatched<Event, HTMLSelectElement>) => void
   onFormTagsStrInput: (e: Dispatched<Event, HTMLInputElement>) => void
   onFormGametypeChange: (e: Dispatched<Event, HTMLSelectElement>) => void
-  onFormDepthChange: (e: Dispatched<Event, HTMLSelectElement>) => void
+  onFormDepthChange: (depth: string) => void
   onFormStartSpotChange: (e: Dispatched<Event, HTMLSelectElement>) => void
   onFormPotTypeChange: (e: Dispatched<Event, HTMLSelectElement>) => void
   onFormHeroPosChange: (e: Dispatched<Event, HTMLSelectElement>) => void
@@ -42,6 +45,8 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
       formGametype,
       gameModes,
       formDepth,
+      formTableSetup,
+      onFormTableSetupChange,
       formStartSpot,
       formPotType,
       formHeroPos,
@@ -61,6 +66,7 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
       onFormVillainPosChange,
       onFormStarredChange,
     } = handle.props
+    const simulated = Boolean(trainerSimulationStyle(formTableSetup))
 
     return (
       <dialog
@@ -98,7 +104,8 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
             <label class="flex flex-col gap-1">
               <span class="text-text-secondary">赛制格式</span>
               <select
-                value={formFormat}
+                value={simulated ? 'Cash' : formFormat}
+                disabled={simulated}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('change', onFormFormatChange)}
               >
@@ -122,9 +129,12 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
               />
             </label>
 
+            <TrainerTableSetupFields id="drill-setup" setup={formTableSetup} onUpdate={onFormTableSetupChange} />
+
             <label class="flex flex-col gap-1">
               <span class="text-text-secondary">解算结果库</span>
               <select
+                disabled={simulated}
                 value={formGametype}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('change', onFormGametypeChange)}
@@ -135,23 +145,39 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
               </select>
             </label>
 
-            <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">筹码深度 (bb)</span>
-              <select
-                value={formDepth}
-                class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
-                mix={on('change', onFormDepthChange)}
-              >
-                {['20', '30', '40', '50', '100', '200'].map((d) => (
-                  <option key={d} value={d}>{d}bb</option>
-                ))}
-              </select>
-            </label>
+            {simulated ? (
+              <div class="flex flex-col gap-1">
+                <label for="drill-setup-depth" class="text-text-secondary">你的起始筹码（BB）</label>
+                <input id="drill-setup-depth" type="number" min="1" max="1000" step="0.01" value={formDepth}
+                  class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
+                  mix={on('change', (event) => {
+                    if (!event.currentTarget.value || !event.currentTarget.checkValidity()) {
+                      event.currentTarget.value = formDepth
+                      return
+                    }
+                    onFormDepthChange(event.currentTarget.value)
+                  })} />
+              </div>
+            ) : (
+              <label class="flex flex-col gap-1">
+                <span class="text-text-secondary">筹码深度 (bb)</span>
+                <select
+                  value={formDepth}
+                  class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
+                  mix={on('change', (event) => onFormDepthChange(event.currentTarget.value))}
+                >
+                  {[...new Set(['20', '30', '40', '50', '100', '200', formDepth])].map((d) => (
+                    <option key={d} value={d}>{d}bb</option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <label class="flex flex-col gap-1">
               <span class="text-text-secondary">起始场景</span>
               <select
-                value={formStartSpot}
+                value={simulated ? 'preflop' : formStartSpot}
+                disabled={simulated}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('change', onFormStartSpotChange)}
               >
@@ -165,6 +191,7 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
               <span class="text-text-secondary">底池类型</span>
               <select
                 value={formPotType}
+                disabled={simulated}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('change', onFormPotTypeChange)}
               >
@@ -177,7 +204,8 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
             <label class="flex flex-col gap-1">
               <span class="text-text-secondary">Hero 位置</span>
               <select
-                value={formHeroPos}
+                value={simulated ? 'random' : formHeroPos}
+                disabled={simulated}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('change', onFormHeroPosChange)}
               >
@@ -191,7 +219,8 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
             <label class="flex flex-col gap-1">
               <span class="text-text-secondary">GTO 对手位置</span>
               <select
-                value={formVillainPos}
+                value={simulated ? 'random' : formVillainPos}
+                disabled={simulated}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('change', onFormVillainPosChange)}
               >
