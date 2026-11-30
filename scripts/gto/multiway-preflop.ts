@@ -190,7 +190,7 @@ async function main() {
     await Bun.write(modelPath, emitProfileGtoModel({ ...options, iterations: trainingIterations, preflopSizes: bbPreflopSizes,
       firstToAct: replay.actor_seat, currentBet: replay.current_bet, lastFullRaise: replay.last_full_raise,
       initialStreetRaises: replay.initial_street_raises, seats: replay.seats.map((seat) => ({
-        stack: seat.stack, committed: seat.committed, streetCommitted: seat.street_committed, deadCommitted: seat.dead_committed,
+        stack: seat.stack, committed: seat.committed - seat.dead_committed, streetCommitted: seat.street_committed, deadCommitted: seat.dead_committed,
         folded: seat.folded, lastActedBet: seat.last_acted_bet, hands: hands[seat.position],
       })),
     }))

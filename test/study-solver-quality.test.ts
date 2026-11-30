@@ -261,15 +261,6 @@ test('river all-ins only allow a raise when the actor and another live player ca
   ]) {
     const river = simulatePostflopStreet(actions, Object.keys(stacks), 20, stacks)
     expect(river.actorPos).toBe(actorPos)
-    const result = solveCustomSpotInBrowser({
-      board: 'Qs7d2cJh9s', pot: river.potBb - river.facingBetBb,
-      stack: river.remainingBySeat[actorPos]! + river.committed[actorPos]!, facingBetBb: river.facingBetBb,
-      numOpponents: river.activePositions.length - 1, canRaise: river.canRaise,
-      oopRange: 'AA,KK', ipRange: 'JJ,TT', iterations: 40,
-    })
-    const actionCodes = result.actions.map((action) => action.code)
-    expect(actionCodes.slice(0, 2)).toEqual(['F', 'C'])
-    expect(actionCodes.length > 2).toBe(canRaise)
     expect(river.canRaise).toBe(canRaise)
   }
 })

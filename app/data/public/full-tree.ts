@@ -15,6 +15,7 @@ interface SampledOpeningEvidence {
   evaluationDealsPerSeed: number
   maxFrequencyDrift: number
   unstableClasses: number
+  lastStrategyStreet: number
 }
 
 export interface FullTreeEvidence {
@@ -25,8 +26,10 @@ export interface FullTreeEvidence {
   nodes: number
   nashConv: number | null
   sampledPreflop?: SampledOpeningEvidence
+  sampledStudy?: SampledOpeningEvidence
   evUnit: 'BB' | '奖金池百分点'
   combinationsBySeat: Record<string, number>
+  conditionedActions?: number
   actorClassCoverage?: { solved: number; input: number }
   checkdownSamples: number
   jointHands: number
@@ -41,6 +44,8 @@ export interface FullTreePlan {
   combinationsBySeat: Record<string, number>
   actorRangeClasses?: number
   sampledOpening?: true
+  sampledStudy?: true
+  conditionedActions?: number
   nashConvTarget?: number
   model: string
   trace: string
@@ -57,6 +62,7 @@ export interface FullTreeResult {
   checkdownSamples: number
   nashConv: number | null
   sampledPreflop?: SampledOpeningEvidence
+  sampledStudy?: SampledOpeningEvidence
   chipsPerBb: number
   prizePool: number
   pot: number
@@ -84,9 +90,10 @@ export function solveFullTree(plan: FullTreePlan, wasm: GtoWasmExports, onProgre
       throw new Error(`全树求解超出预算（${limit}）。可在求解设置中选择其他算法。`)
     }
     const result = JSON.parse(readWasmOutputString(wasm)) as Omit<FullTreeResult, 'elapsedMs'>
-    const algorithm = plan.sampledOpening ? 'mccfr' : plan.algorithm
+    const algorithm = plan.sampledOpening || plan.sampledStudy ? 'mccfr' : plan.algorithm
     if (result.engine !== 'cpp17' || result.algorithm !== algorithm || !result.rows.length ||
       Boolean(result.sampledPreflop) !== Boolean(plan.sampledOpening) ||
+      Boolean(result.sampledStudy) !== Boolean(plan.sampledStudy) ||
       !Object.hasOwn(WASM_STOP_LABELS, result.stopReason)) {
       throw new Error('C++17 WASM 没有返回当前模型的根节点策略。')
     }

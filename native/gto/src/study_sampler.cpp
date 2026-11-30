@@ -1,0 +1,553 @@
+#include "study_sampler.hpp"
+#include "internal.hpp"
+
+#include <deque>
+#include <random>
+
+namespace riverbench::solver::impl {
+namespace {
+constexpr unsigned max_seats = 10;
+constexpr unsigned max_actions = 8;
+using Policy = std::array<double, max_actions>;
+using Weights = std::array<float, max_actions>;
+using Payoffs = std::array<double, max_seats>;
+using Hole = std::array<int, 5>;
+using RankBySeat = std::array<int, max_seats>;
+
+class Random {
+public:
+    explicit Random(unsigned seed) : generator(seed) {}
+
+    double next() { return double(generator()) / 4294967296.; }
+
+    std::array<std::size_t, max_seats> holding{};
+    bool warm = false;
+
+    unsigned index(unsigned n) {
+        const std::uint32_t threshold = (std::uint32_t{0} - n) % n;
+        std::uint32_t value;
+        do { value = generator(); } while (value < threshold);
+        return value % n;
+    }
+
+private:
+    std::mt19937 generator;
+};
+
+struct Holding {
+    Hole cards{};
+    Mask used = 0;
+    Mask suits = 0;
+    double cumulative = 0;
+};
+
+struct Deal {
+    std::array<Holding, max_seats> hands{};
+    std::array<RankBySeat, 4> ranks{};
+};
+
+int omaha_class(const Hole& hand, int count) {
+    std::array<int, 13> faces{};
+    std::array<int, 4> suits{};
+    for (int i = 0; i < count; ++i) {
+        ++faces[hand[i] / 4];
+        ++suits[hand[i] % 4];
+    }
+    const auto pairs = std::count_if(suits.begin(), suits.end(), [](int n) { return n >= 2; });
+    int high = -1, fourth = -13, distinct = 0;
+    for (int r = 12; r >= 0; --r) if (faces[r]) {
+        if (high < 0) high = r;
+        if (++distinct == 4) { fourth = r; break; }
+    }
+    bool suited_ace = false;
+    for (int i = 0; i < count; ++i) if (hand[i] / 4 == 12 && suits[hand[i] % 4] >= 2) suited_ace = true;
+    const int group = faces[12] >= 2 ? 0 : faces[11] >= 2 ? 1 :
+        high - fourth <= 5 ? (high >= 9 ? 2 : 3) : suited_ace ? 4 : 5;
+    return group * 3 + std::min(2, int(pairs));
+}
+
+class Dealer {
+public:
+    explicit Dealer(const Problem& problem)
+        : variant(problem.variant), hole(hole_count(variant)), n(problem.seats.size()),
+          original_board(problem.state.board), blocked(mask(original_board)) {
+        for (unsigned i = 0; i < n; ++i) {
+            for (const auto& entry : problem.seats[i].range) {
+                Holding holding;
+                holding.used = mask(entry.cards);
+                if (holding.used & blocked) continue;
+                holding.suits = suit_bits(entry.cards);
+                for (int j = 0; j < hole; ++j) holding.cards[j] = card(entry.cards[j]);
+                std::sort(holding.cards.begin(), holding.cards.begin() + hole);
+                auto& range = ranges[i];
+                const double cumulative = range.empty() ? 0 : range.back().cumulative;
+                holding.cumulative = cumulative + entry.weight;
+                range.push_back(holding);
+            }
+            if (!problem.seats[i].range.empty() && ranges[i].empty())
+                fail(ErrorCode::no_legal_deal, "sampled Study range is blocked by the public cards");
+            if (!ranges[i].empty()) weighted.push_back(i);
+            else if (!problem.seats[i].folded) uniform.push_back(i);
+            if (!problem.seats[i].folded) alive.push_back(i);
+        }
+    }
+
+    int policy_key(const Deal& deal, unsigned seat, unsigned current, unsigned start) const {
+        const auto& cards = deal.hands[seat].cards;
+        // Native ranks are encoded in base 14 by category and five kickers.
+        const int rank_category = deal.ranks[current][seat] / 537824;
+        if (variant != Variant::nlhe)
+            return omaha_class(cards, hole) + 18 * rank_category;
+        const auto a = cards[0], b = cards[1];
+        const int hand_class = a % 4 == b % 4 ? (b / 4) * 13 + a / 4 : (a / 4) * 13 + b / 4;
+        if (current == 0) return hand_class;
+        // Keep concrete suits on the known board. Future-street information
+        // sets use the hand class and observed made-hand category.
+        return current == start ? a * 52 + b : hand_class + 169 * rank_category;
+    }
+
+    Cards card_names(const Holding& hand) const {
+        Cards result;
+        for (int j = 0; j < hole; ++j) result.push_back(code(hand.cards[j]));
+        return result;
+    }
+
+    Deal draw(Random& random, unsigned final_strategy_street) const {
+        Deal dealt;
+        Mask used = blocked;
+        if (variant != Variant::nlhe && weighted.size() > 2) {
+            // Conditional sweeps avoid the extremely low acceptance rate of a
+            // six-seat independent Omaha draw. Each seed owns its own chain.
+            if (random.warm) {
+                for (const auto seat : weighted) used |= ranges[seat][random.holding[seat]].used;
+            } else {
+                bool ready = false;
+                for (unsigned attempt = 0; attempt < 128 && !ready; ++attempt) {
+                    used = blocked;
+                    ready = true;
+                    for (const auto seat : weighted) {
+                        const auto index = compatible_index(ranges[seat], used, random);
+                        if (!index) { ready = false; break; }
+                        random.holding[seat] = *index;
+                        used |= ranges[seat][*index].used;
+                    }
+                }
+                if (!ready) fail(ErrorCode::no_legal_deal, "could not initialise compatible Study ranges");
+            }
+            const unsigned sweeps = random.warm ? 1 : 12;
+            for (unsigned i = 0; i < sweeps; ++i) {
+                for (const auto seat : weighted) {
+                    const auto& range = ranges[seat];
+                    used &= ~range[random.holding[seat]].used;
+                    random.holding[seat] = *compatible_index(range, used, random);
+                    used |= range[random.holding[seat]].used;
+                }
+            }
+            random.warm = true;
+            for (const auto seat : weighted) dealt.hands[seat] = ranges[seat][random.holding[seat]];
+        } else {
+            bool legal = false;
+            for (unsigned attempt = 0; attempt < 2048 && !legal; ++attempt) {
+                used = blocked;
+                legal = true;
+                for (const auto seat : weighted) {
+                    const auto& range = ranges[seat];
+                    const auto& hand = range[weighted_index(range, random)];
+                    if (used & hand.used) { legal = false; break; }
+                    dealt.hands[seat] = hand;
+                    used |= hand.used;
+                }
+            }
+            if (!legal) fail(ErrorCode::no_legal_deal, "could not sample compatible Study ranges");
+        }
+
+        const auto draw_card = [&] {
+            unsigned name;
+            do { name = random.index(52); } while (used & (Mask{1} << name));
+            used |= Mask{1} << name;
+            return int(name);
+        };
+        require(std::size_t(hole) * (uniform.size() + weighted.size()) + 5 <= 52, "not enough cards for Study runout");
+        for (const auto seat : uniform) {
+            auto& hand = dealt.hands[seat];
+            for (int i = 0; i < hole; ++i) hand.cards[i] = draw_card();
+            std::sort(hand.cards.begin(), hand.cards.begin() + hole);
+            for (int i = 0; i < hole; ++i) hand.suits |= suit_bit(hand.cards[i]);
+        }
+
+        Cards board = original_board;
+        while (board.size() < 5) board.push_back(code(draw_card()));
+        const auto start = std::max(1, street(original_board.size()));
+        for (unsigned stage = unsigned(start); stage <= 3; ++stage) {
+            if (stage > final_strategy_street && stage != 3) continue;
+            const Cards prefix(board.begin(), board.begin() + stage + 2);
+            const auto board_mask = suit_bits(prefix);
+            for (const auto seat : alive) {
+                const auto& hand = dealt.hands[seat];
+                dealt.ranks[stage][seat] = variant == Variant::nlhe
+                    ? holdem_rank(board_mask | hand.suits)
+                    : rank(variant, prefix, card_names(hand));
+            }
+        }
+        return dealt;
+    }
+
+private:
+    static std::size_t weighted_index(const std::vector<Holding>& range, Random& random) {
+        const auto pick = random.next() * range.back().cumulative;
+        return std::upper_bound(range.begin(), range.end(), pick,
+            [](double weight, const Holding& entry) { return weight < entry.cumulative; }) - range.begin();
+    }
+    static std::optional<std::size_t> compatible_index(const std::vector<Holding>& range, Mask used, Random& random) {
+        for (unsigned attempt = 0; attempt < 32; ++attempt) {
+            const auto i = weighted_index(range, random);
+            if (!(range[i].used & used)) return i;
+        }
+        double mass = 0;
+        for (std::size_t i = 0; i < range.size(); ++i) if (!(range[i].used & used))
+            mass += range[i].cumulative - (i ? range[i-1].cumulative : 0);
+        if (!(mass > 0)) return {};
+        double draw = random.next() * mass;
+        std::optional<std::size_t> last;
+        for (std::size_t i = 0; i < range.size(); ++i) if (!(range[i].used & used)) {
+            last = i;
+            if ((draw -= range[i].cumulative - (i ? range[i-1].cumulative : 0)) < 0) return i;
+        }
+        return last;
+    }
+    Variant variant;
+    int hole;
+    unsigned n;
+    Cards original_board;
+    Mask blocked;
+    std::array<std::vector<Holding>, max_seats> ranges;
+    std::vector<unsigned> weighted, uniform, alive;
+};
+
+struct Info {
+    Weights regret{}, average{};
+    unsigned updates = 0;
+};
+
+struct Node {
+    unsigned actor = max_seats, street = 0, live_mask = 0, depth = 0;
+    std::vector<Action> menu;
+    std::vector<std::size_t> children;
+    std::optional<Table> unexpanded;
+    History preflop_path;
+    std::size_t terminal = 0;
+};
+
+struct Terminal {
+    Table table;
+    std::unordered_map<Mask, Payoffs> cache;
+    bool single_winner_set = true;
+};
+
+struct Evaluation {
+    Policy frequency{}, values{};
+    double equity = 0;
+    std::size_t observations = 0;
+    Cards example;
+};
+
+class Game {
+public:
+    Game(const Problem& problem, const SolveOptions& options)
+        : problem(problem), options(options), n(problem.seats.size()),
+          start(unsigned(street(problem.state.board.size()))), dealer(problem) {
+        for (unsigned i = start + 1; i <= 3; ++i) {
+            if (problem.sizing[i].bets.empty() || problem.sizing[i].max_raises == 0) break;
+            final_street = i;
+        }
+        final_street = std::max(final_street, start);
+        add_node(table(problem), {}, 0);
+        const auto& root = nodes.front();
+        for (const auto& lock : problem.locks) {
+            require(lock.seat == root.actor && lock.history.empty() && lock.hand &&
+                start > 0, "invalid sampled Study root lock");
+            require(lock.actions.size() == root.menu.size(), "sampled Study lock must cover all legal actions");
+            const int x = card(lock.hand->at(0)), y = card(lock.hand->at(1));
+            Hole hole{};
+            for (std::size_t i = 0; i < lock.hand->size(); ++i) hole[i] = card(lock.hand->at(i));
+            const auto key = problem.variant == Variant::nlhe ? std::min(x, y) * 52 + std::max(x, y)
+                : omaha_class(hole, hole_count(problem.variant));
+            Policy values{};
+            for (std::size_t i = 0; i < root.menu.size(); ++i) {
+                require(same(lock.actions[i].action, root.menu[i]) && lock.actions[i].probability >= 0,
+                        "sampled Study lock action or weight is invalid");
+                values[i] = lock.actions[i].probability;
+            }
+            const auto total = std::accumulate(values.begin(), values.end(), 0.);
+            require(total > 0 && std::isfinite(total), "sampled Study lock has no positive policy");
+            for (auto& value : values) value /= total;
+            require(locked.emplace(key, values).second, "duplicate sampled Study lock");
+        }
+    }
+
+    std::deque<Node> nodes;
+    unsigned final_street = 0;
+
+    void reset_policy() { infos.clear(); }
+
+    void sample_train(unsigned seat, Random& random, double weight) {
+        const auto deal = dealer.draw(random, final_street);
+        train(0, seat, deal, random, weight);
+    }
+
+    void sample_evaluate(Random& random, std::map<int, Evaluation>& output) {
+        const auto deal = dealer.draw(random, final_street);
+        const auto& root = nodes.front();
+        const auto hand_id = dealer.policy_key(deal, root.actor, root.street, start);
+        auto& row = output[hand_id];
+        if (row.observations++ == 0) row.example = dealer.card_names(deal.hands[root.actor]);
+        row.frequency = policy(0, hand_id, true);
+        int best = -1;
+        unsigned tied = 0;
+        for (unsigned s = 0; s < n; ++s) if (!problem.seats[s].folded) {
+            const int rank = deal.ranks[3][s];
+            if (rank > best) { best = rank; tied = 0; }
+            if (rank == best) ++tied;
+        }
+        if (deal.ranks[3][root.actor] == best) row.equity += 1. / tied;
+        for (unsigned a = 0; a < root.children.size(); ++a) {
+            auto i = child(0, a);
+            while (nodes[i].actor != max_seats) {
+                const auto& node = nodes[i];
+                const auto hand = dealer.policy_key(deal, node.actor, node.street, start);
+                i = child(i, choose(node, policy(i, hand, true), random.next()));
+            }
+            row.values[a] += payoff(nodes[i], deal, root.actor);
+        }
+    }
+
+private:
+    const Problem& problem;
+    const SolveOptions& options;
+    unsigned n, start;
+    Dealer dealer;
+    std::vector<Terminal> terminals;
+    std::unordered_map<std::uint64_t, Info> infos;
+    std::unordered_map<int, Policy> locked;
+
+    const Policy* root_lock(std::size_t id, int hand) const {
+        if (id != 0) return nullptr;
+        const auto lock = locked.find(problem.variant == Variant::nlhe ? hand : hand % 18);
+        return lock == locked.end() ? nullptr : &lock->second;
+    }
+    std::uint64_t work = 0;
+
+    static constexpr auto unvisited = std::numeric_limits<std::size_t>::max();
+
+    std::size_t add_node(Table board, History path, unsigned depth) {
+        // Advance through empty streets together. The placeholder is used only
+        // for the betting rules. Player information and payoffs use sampled cards.
+        static const std::array<Cards, 4> placeholders{{{}, {"2c", "3d", "4h"}, {"5s"}, {"6c"}}};
+        unsigned stage = unsigned(street(board.s.board.size()));
+        const auto alive = live(board);
+        while (!board.s.actor && alive > 1 && stage < 3) {
+            const auto& next = problem.sizing[stage + 1];
+            if (next.bets.empty() || next.max_raises == 0) break;
+            ++stage;
+            deal(problem, board, placeholders[stage]);
+        }
+        if (nodes.size() >= options.budget.max_nodes.value_or(175'000) ||
+            depth > options.budget.max_depth.value_or(128))
+            fail(ErrorCode::budget_exceeded, "Study betting tree exceeds the node or depth budget");
+        const auto id = nodes.size();
+        nodes.emplace_back();
+        nodes[id].street = stage;
+        nodes[id].depth = depth;
+        if (!board.s.actor) {
+            nodes[id].terminal = terminals.size();
+            std::optional<Chips> paid;
+            bool equal_paid = true;
+            for (unsigned s = 0; s < n; ++s) if (!board.seats[s].folded) {
+                auto amount = board.seats[s].committed - board.seats[s].dead_committed;
+                if (paid && *paid != amount) equal_paid = false;
+                paid = amount;
+                nodes[id].live_mask |= 1u << s;
+            }
+            terminals.push_back({std::move(board), {}, equal_paid});
+            return id;
+        }
+        const auto seat = *board.s.actor;
+        const auto legal = actions(problem, board, path);
+        require(!legal.empty() && legal.size() <= max_actions, "unsupported Study action menu");
+        nodes[id].actor = unsigned(seat);
+        nodes[id].menu = legal;
+        nodes[id].children.assign(legal.size(), unvisited);
+        nodes[id].unexpanded = std::move(board);
+        nodes[id].preflop_path = std::move(path);
+        return id;
+    }
+
+    std::size_t child(std::size_t id, unsigned action_index) {
+        auto& node = nodes[id];
+        auto& index = node.children[action_index];
+        if (index != unvisited) return index;
+        Table next = *node.unexpanded;
+        const auto action = node.menu[action_index];
+        act(problem, next, action);
+        History path;
+        if (node.street == 0 && next.s.raises_this_street == 0 && !problem.preflop_overrides.empty()) {
+            path = node.preflop_path;
+            path.emplace_back(PlayedAction{node.actor, action});
+        }
+        index = add_node(std::move(next), std::move(path), node.depth + 1);
+        if (std::none_of(node.children.begin(), node.children.end(), [](auto i) { return i == unvisited; }))
+            node.unexpanded.reset();
+        return index;
+    }
+
+    double payoff(const Node& node, const Deal& deal, unsigned seat) {
+        auto& terminal = terminals[node.terminal];
+        const auto& ranks = deal.ranks[3];
+        Mask key = 0;
+        if (terminal.single_winner_set) {
+            int best = -1;
+            for (unsigned s = 0; s < n; ++s) if (node.live_mask & (1u << s)) {
+                if (ranks[s] > best) { key = 0; best = ranks[s]; }
+                if (ranks[s] == best) key |= Mask{1} << s;
+            }
+        } else {
+            for (unsigned s = 0; s < n; ++s) if (node.live_mask & (1u << s)) {
+                unsigned beaten = 0;
+                for (unsigned q = 0; q < n; ++q)
+                    if ((node.live_mask & (1u << q)) && ranks[q] < ranks[s]) ++beaten;
+                key |= Mask{beaten} << (s * 4);
+            }
+        }
+        auto [it, inserted] = terminal.cache.try_emplace(key);
+        if (inserted) {
+            const Ranks actual(ranks.begin(), ranks.begin() + n);
+            const bool showdown = (node.live_mask & (node.live_mask - 1)) != 0;
+            const auto result = settle(problem, terminal.table, actual, showdown);
+            std::copy_n(result.begin(), n, it->second.begin());
+        }
+        return it->second[seat];
+    }
+
+    static std::uint64_t info_key(std::size_t node, int hand) {
+        return (std::uint64_t(node) << 32) | std::uint32_t(hand);
+    }
+
+    Policy policy(std::size_t id, int hand, bool average) const {
+        if (const auto* lock = root_lock(id, hand)) return *lock;
+        const auto found = infos.find(info_key(id, hand));
+        const auto count = nodes[id].menu.size();
+        Policy result{};
+        if (found == infos.end()) {
+            std::fill_n(result.begin(), count, 1. / count);
+            return result;
+        }
+        const auto& weights = average ? found->second.average : found->second.regret;
+        double sum = 0;
+        for (unsigned a = 0; a < count; ++a) sum += result[a] = std::max(0.f, weights[a]);
+        for (unsigned a = 0; a < count; ++a) result[a] = sum > 0 ? result[a] / sum : 1. / count;
+        return result;
+    }
+
+    static unsigned choose(const Node& node, const Policy& policy, double draw) {
+        for (unsigned a = 0; a + 1 < node.children.size(); ++a)
+            if ((draw -= policy[a]) < 0) return a;
+        return unsigned(node.children.size() - 1);
+    }
+
+    double train(std::size_t id, unsigned seat, const Deal& deal, Random& random, double weight) {
+        if (options.budget.max_work && ++work > *options.budget.max_work)
+            fail(ErrorCode::budget_exceeded, "sampled Study training exceeds the work budget");
+        const auto& node = nodes[id];
+        if (node.actor == max_seats) return payoff(node, deal, seat);
+        if (node.children.size() == 1) return train(child(id, 0), seat, deal, random, weight);
+        const auto hand = dealer.policy_key(deal, node.actor, node.street, start);
+        if (const auto* lock = root_lock(id, hand))
+            return train(child(id, choose(node, *lock, random.next())), seat, deal, random, weight);
+        auto& info = infos[info_key(id, hand)];
+        if (infos.size() * max_actions > options.budget.max_policy_cells.value_or(8'000'000))
+            fail(ErrorCode::budget_exceeded, "sampled Study exceeds the policy memory budget");
+        const auto current = policy(id, hand, false);
+        const auto count = node.children.size();
+        if (seat != node.actor || id == 0)
+            for (unsigned a = 0; a < count; ++a) info.average[a] += float(weight * current[a]);
+        if (seat != node.actor) return train(child(id, choose(node, current, random.next())), seat, deal, random, weight);
+
+        Policy values{};
+        double expected = 0;
+        for (unsigned a = 0; a < count; ++a) {
+            values[a] = train(child(id, a), seat, deal, random, weight);
+            expected += current[a] * values[a];
+        }
+        const auto visits = ++info.updates;
+        const double positive = visits / (visits + 1.);
+        for (unsigned a = 0; a < count; ++a) {
+            auto& regret = info.regret[a];
+            if (options.algorithm == Algorithm::dcfr) regret *= float(regret >= 0 ? positive : .5);
+            regret += float(values[a] - expected);
+            if (options.algorithm == Algorithm::cfr_plus) regret = std::max(0.f, regret);
+        }
+        return expected;
+    }
+};
+}
+
+SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& options, FullTreeProgress progress) {
+    validate(problem);
+    require(problem.state.actor && problem.runout_deck.empty(),
+            "sampled Study requires a decision and a standard deck");
+    require(options.budget.iterations > 0 && options.budget.iterations <= 1200, "invalid Study round budget");
+    Game game(problem, options);
+    const auto& root = game.nodes.front();
+    const auto variant = problem.variant;
+    const std::uint64_t batch = variant == Variant::nlhe ? 4096 : 512;
+    const auto training = options.budget.iterations * batch;
+    const auto evaluation = std::max<std::uint64_t>(variant == Variant::nlhe ? 8192 : 2048, training / 2);
+    std::vector<unsigned> players;
+    for (unsigned s = 0; s < problem.seats.size(); ++s)
+        if (!problem.seats[s].folded && problem.seats[s].behind > 0) players.push_back(s);
+    std::array<std::map<int, Evaluation>, 2> runs;
+    static constexpr std::array<unsigned, 2> seeds{{41, 97}};
+    for (unsigned run = 0; run < runs.size(); ++run) {
+        game.reset_policy();
+        Random train(seeds[run]), holdout(seeds[run] + 1000);
+        for (std::uint64_t i = 0; i < training; ++i) {
+            game.sample_train(players[i % players.size()], train, double(i + 1) / double(training));
+            if (progress && i % batch == 0) progress(unsigned(5 + run * 47 + 37 * i / training));
+        }
+        for (std::uint64_t i = 0; i < evaluation; ++i) {
+            game.sample_evaluate(holdout, runs[run]);
+            if (progress && i % 512 == 0) progress(unsigned(42 + run * 47 + 10 * i / evaluation));
+        }
+    }
+
+    SampledPreflopResult result{{}, game.nodes.size(), training, evaluation, 0, 0};
+    result.last_strategy_street = game.final_street;
+    const Evaluation missing{};
+    std::set<int> seen;
+    for (const auto& run : runs) for (const auto& [key, row] : run) seen.insert(key);
+    Policy drift{};
+    for (const auto key : seen) {
+        const auto& x = runs[0].count(key) ? runs[0].at(key) : missing;
+        const auto& y = runs[1].count(key) ? runs[1].at(key) : missing;
+        const auto mass = x.observations + y.observations;
+        StrategyRow row;
+        row.decision = {root.actor, {}, x.observations > 0 ? x.example : y.example};
+        row.reach = row.counterfactual_reach = double(mass) / (2 * evaluation);
+        row.showdown_equity = (x.equity + y.equity) / mass;
+        bool unstable = false;
+        for (unsigned a = 0; a < root.menu.size(); ++a) {
+            const double wx = x.frequency[a] * x.observations, wy = y.frequency[a] * y.observations;
+            const double p = (wx + wy) / mass;
+            const double ev = wx + wy > 0 ? (x.frequency[a] * x.values[a] + y.frequency[a] * y.values[a]) / (wx + wy) :
+                (x.values[a] + y.values[a]) / mass;
+            row.actions.push_back({{root.menu[a], p}, ev});
+            drift[a] += (wx - wy) / evaluation;
+            unstable |= x.observations > 0 && y.observations > 0 && std::abs(x.frequency[a] - y.frequency[a]) >= .20;
+        }
+        result.unstable_classes += unstable;
+        result.rows.push_back(std::move(row));
+    }
+    for (const double diff : drift) result.max_frequency_drift = std::max(result.max_frequency_drift, std::abs(diff));
+    return result;
+}
+}

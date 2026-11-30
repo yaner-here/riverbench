@@ -143,7 +143,7 @@ function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStre
         <p id={`study-${prefix}-iterations-help`} class="text-text-secondary">留空使用默认迭代上限。</p>
       </div>
       <div class="grid content-start gap-1">
-        <label for={`study-${prefix}-nash-conv-target`} class="text-text-secondary">NashConv 早停阈值</label>
+        <label for={`study-${prefix}-nash-conv-target`} class="text-text-secondary">NashConv 早停阈值（双人枚举）</label>
         <input id={`study-${prefix}-nash-conv-target`} name={`${prefix}-nash-conv-target`} type="number" inputmode="decimal"
           class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary"
           min="0" step="any" defaultValue={budget.nashConvTarget ?? ''} placeholder="使用默认值" disabled={budget.nashConvTarget === null}

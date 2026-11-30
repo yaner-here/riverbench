@@ -1,5 +1,6 @@
+import { RAKE_SCHEDULES } from '../public/cash-study-rake.ts'
 import { maxPreflopSizeChips, maxPreflopSizeOverrides, maxPreflopSizes, validatePreflopSizeHistory, type PreflopSizeOverride } from './preflop-sizes.ts'
-import { NL25_LIMP_PROFILE, NL25_RAKE, NL25_SB_COMPLETE_PROFILE } from '../public/nl25-game-modes.ts'
+import { NL25_LIMP_PROFILE, NL25_RAKE, NL25_LIMP_RAKE, NL25_SB_COMPLETE_PROFILE } from '../public/nl25-game-modes.ts'
 
 export type VariantKind = 'nlhe' | 'plo4' | 'plo5'
 export type FormatKind = 'cash' | 'tournament' | 'spin' | 'heads_up_sng'
@@ -286,15 +287,6 @@ const SEATS_6M = ['UTG', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
 const SEATS_8M = ['UTG', 'UTG+1', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
 const SEATS_9M = ['UTG', 'UTG+1', 'MP', 'LJ', 'HJ', 'CO', 'BTN', 'SB', 'BB'] as const
 
-const RAKE_SCHEDULES: Record<string, RakeScheduleSpec> = {
-  NL25: NL25_RAKE,
-  NL50: { fraction: 0.05, capBb: 2.5, noFlopNoDrop: true },
-  NL100: { fraction: 0.05, capBb: 2.0, noFlopNoDrop: true },
-  HU_NL100: { fraction: 0.05, capBb: 1.0, noFlopNoDrop: true },
-  NL500: { fraction: 0.05, capBb: 0.6, noFlopNoDrop: true },
-  PLO500: { fraction: 0.05, capBb: 0.6, noFlopNoDrop: true },
-}
-
 export const MTT_8M_FT_ICM_MODEL: TournamentModelSpec = {
   prizes: [30.0, 20.0, 14.5, 10.8, 8.0, 6.2, 5.5, 5.0],
   offTableStacksBb: [],
@@ -398,7 +390,7 @@ export const PROFILE_SPECS_LIST: readonly ProfileSpec[] = [
     openSizeBb: 2.5,
     defaultDepthBb: 30,
     depthsBb: [20, 30, 50, 100],
-    rake: RAKE_SCHEDULES.NL25!,
+    rake: NL25_LIMP_RAKE,
     defaultUtility: 'chip_ev',
     tournament: null,
   }),
@@ -706,7 +698,7 @@ export function getProfileSpec(id: string): ProfileSpec {
 
 export interface PublicSeatState {
   stack: number
-  committed: number
+  committed: number // Live wagers across all streets. Native total also includes deadCommitted.
   streetCommitted: number
   deadCommitted: number
   folded: boolean
@@ -1179,7 +1171,7 @@ export function emitProfileGtoModel(opts: EmitModelOptions): string {
   lines.push(`seats ${seats.length}`)
   for (const s of seats) {
     lines.push(
-      `seat ${s.stack} ${s.committed} ${s.streetCommitted} ${s.deadCommitted} ${s.folded ? 1 : 0} ${s.lastActedBet ?? -1} ${s.hands.length}`,
+      `seat ${s.stack} ${s.committed + s.deadCommitted} ${s.streetCommitted} ${s.deadCommitted} ${s.folded ? 1 : 0} ${s.lastActedBet ?? -1} ${s.hands.length}`,
     )
     for (const h of s.hands) {
       lines.push(`hand ${h.weight} ${h.cards.join(' ')}`)

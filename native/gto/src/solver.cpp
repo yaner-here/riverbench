@@ -628,9 +628,9 @@ struct Engine {
     size_t iterations_completed=0,training_iterations=0;
     bool integrated_checkdown() const {return o.checkdown_samples||o.checkdown_exact;}
     bool can_collapse_checkdown() const {
-        if(o.mode!=Mode::full_tree||!o.initial_street_only)return false;
+        if(!o.initial_street_only)return false;
         for(const auto& lock:p.locks){
-            if(!o.checkdown_exact)return false;
+            if(!o.checkdown_exact&&o.mode==Mode::full_tree)return false;
             for(const auto& step:lock.history)if(std::holds_alternative<DealCards>(step))return false;
         }
         const auto next_street=street(p.state.board.size())+1;
@@ -701,7 +701,7 @@ struct Engine {
         require(!o.checkdown_exact||!o.checkdown_samples,"checkdown_exact and checkdown_samples are mutually exclusive");
         require(o.checkdown_samples<=128,"checkdown sample limit is 128");
         require(!integrated_checkdown()||can_collapse_checkdown(),
-                "integrated checkdown requires a full-tree initial-street solve with no future betting or future locks");
+                "integrated checkdown requires an initial-street solve with no future betting or future locks");
         training_iterations=o.budget.iterations;
         for(auto& s:p.seats){
             if(o.mode==Mode::compact&&s.folded)require(s.range.size()<=1,"compact folded seat may hold only fixed dead cards");

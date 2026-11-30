@@ -463,6 +463,7 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   const stack = Math.max(1, Number(req.stack) || 97)
   const actor = req.actor ?? 'OOP'
   const numOpponents = Math.max(1, Math.min(8, Math.trunc(req.numOpponents ?? 1)))
+  if (numOpponents !== 1) throw new Error('双人求解需要两个仍在池中的座位。')
   const facing = Math.max(0, Number(req.facingBetBb ?? 0))
   const sizeUnit = req.sizeUnit ?? 'pot_pct'
 
@@ -670,37 +671,17 @@ function prepareWasmSolveContext(req: BrowserSolveRequest): PreparedWasmContext 
   }
 
   let runoutDeck: number[] = []
-  const fastHoldemWithRunouts = !useCompactExact && holeCount === 2 && (street === 'flop' || street === 'turn')
-  const enumerateRunouts = fastHoldemWithRunouts && M <= 2
-  if (!useCompactExact && boardCards.length < 5 && !enumerateRunouts) {
-    const remaining = Array.from({ length: 52 }, (_, i) => i).filter((c) => !boardCards.includes(c))
+  if (street === 'preflop') {
+    const remaining = Array.from({ length: 52 }, (_, i) => i)
     const rng = makeRng(deterministicHash(`runouts|${variant}|${req.board}`))
-    // Retain enough cards for a runout even after blocking both modeled hands.
-    const rankStratified = coverClasses
-    const deckSize = street === 'preflop' && holeCount === 2 ? 7
-      : Math.max(2 * holeCount + 5 - boardCards.length, street === 'turn' ? 20 : rankStratified ? 13 : 10)
-    for (let i = 0; i < (rankStratified ? remaining.length : deckSize); i++) {
+    const deckSize = holeCount === 2 ? 7 : Math.max(2 * holeCount + 5, 10)
+    for (let i = 0; i < deckSize; i++) {
       const selected = i + Math.floor(rng() * (remaining.length - i))
       const card = remaining[i]!
       remaining[i] = remaining[selected]!
       remaining[selected] = card
     }
-    if (rankStratified) {
-      const usedRanks = new Set<number>()
-      const distinctRanks: number[] = []
-      const otherSuits: number[] = []
-      for (const card of remaining) {
-        const rank = card >> 2
-        if (usedRanks.has(rank)) otherSuits.push(card)
-        else {
-          distinctRanks.push(card)
-          usedRanks.add(rank)
-        }
-      }
-      runoutDeck = [...distinctRanks, ...otherSuits].slice(0, deckSize)
-    } else {
-      runoutDeck = remaining.slice(0, deckSize)
-    }
+    runoutDeck = remaining.slice(0, deckSize)
   }
 
   const iterationBudget = parseWasmIterationBudget(req.iterationBudget)
@@ -898,6 +879,11 @@ function buildCompactModelFromContext(ctx: PreparedWasmContext): {
   lines.push(...streetLines)
   lines.push(`locks ${lockLines.length}`)
   lines.push(...lockLines)
+  if (!ctx.useCompactExact && (ctx.street === 'flop' || ctx.street === 'turn')) {
+    // Sample independently for each compatible private deal. 52 includes
+    // every legal river after the public cards and both hands are removed.
+    lines.push(`checkdown_samples ${ctx.street === 'turn' ? 52 : 64}`)
+  }
   if (ctx.nashConvTarget !== undefined) lines.push(`target_nash_conv ${ctx.nashConvTarget}`)
 
   return {
@@ -978,7 +964,7 @@ function assembleFromCompactOutput(
     const cf = row.counterfactual_reach
     heroCfReach[hIdx] = cf
     if (row.equity !== undefined && Number.isFinite(row.equity)) {
-      heroEq[hIdx] = ctx.numOpponents > 1 ? Math.pow(row.equity, ctx.numOpponents) : row.equity
+      heroEq[hIdx] = row.equity
     }
     for (let k = 0; k < K && k < row.probabilities.length; k++) {
       rootProbs[hIdx * K + k] = row.probabilities[k]!

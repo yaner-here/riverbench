@@ -40,7 +40,7 @@ GNU Make 的 `make test` 也会调用 CTest。只构建求解器可在配置时�
 公共头文件位于 `include/river_gto.hpp`。从工程根目录可以用 GCC 直接构建 CLI：
 
 ```sh
-g++ -std=c++17 -O2 src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src/wasm_api.cpp src/sampled_preflop.cpp -o river-gto
+g++ -std=c++17 -O2 src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src/wasm_api.cpp src/sampled_preflop.cpp src/study_sampler.cpp -o river-gto
 ```
 
 在另一个 C++ 工程里使用 RiverBench 时，将 `include/` 添加到该工程的头文件搜索路径，然后使用 `#include <river_gto.hpp>`。链接 CMake 的 `river_gto` 目标会自动获得这个搜索路径。
@@ -64,6 +64,8 @@ g++ -std=c++17 -O2 src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src
 ```
 
 NL25 六人桌 30 BB 的 UTG 首入节点在选择 CFR+ 时采用外部采样 MCCFR，用两组独立随机牌局训练，按 169 类共享策略。该模型只在翻前下注，允许开到 2.5 BB、反加到 8 BB 或全下，抽水为 5% 且封顶 4 BB，无翻牌不抽水。每轮每组训练 98,304 个牌局。返回的 `sampledPreflop` 包含评估样本数及两组整体频率的最大差值。该模式返回 `nashConv: null`。
+
+其他 Study 实时节点从原生回放状态出发，使用实际在池座位、抽水和收益规则。求解会按完整有效牌堆发牌，已观察行动以公开牌和动作强度模型更新每座范围。Hold’em 使用合法的具体组合，Omaha 的有历史节点使用完整牌空间抽取的范围候选。翻后最多四座开局的子树继续模拟有限后续下注，更多座位的模型使用过牌至摊牌延续。浏览器显示已覆盖的下注街、采样预算和两次求解频差。
 
 ### 设置迭代轮数、工作量和早停
 

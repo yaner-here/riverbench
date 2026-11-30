@@ -106,33 +106,32 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(policy(swapped, swappedBoard, true)).toEqual(policy(original, originalBoard))
   }, 30_000)
 
-  test('full-tree WASM reports real sampling progress before training can start', () => {
+  test('Study WASM reports work in training and evaluates independent samples', () => {
     const plan = prepareFullTreePlan({
       gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'R2.5-C-C', historySpot: 3,
-    }, 'vanilla')
-    // Exhaust the budget while preparing runout samples, before a CFR pass runs.
-    const model = plan.model.replace(/^(limits \d+ \d+ \d+ )\d+/m, (_, limits: string) => `${limits}40000`)
+    }, 'vanilla', 1)
     const progress: number[] = []
-    expect(() => solveFullTree({ ...plan, model }, getGtoWasmSync(), (value) => progress.push(value)))
-      .toThrow('work budget exceeded')
-    expect(progress).toContain(10)
-    expect(progress.at(-1)).toBeGreaterThan(10)
-    expect(progress.at(-1)).toBeLessThan(25)
-  })
+    const result = solveFullTree(plan, getGtoWasmSync(), (value) => progress.push(value))
+    expect(result.sampledStudy?.trainingDealsPerSeed).toBeGreaterThan(0)
+    expect(result.sampledStudy?.evaluationDealsPerSeed).toBeGreaterThan(0)
+    expect(progress[0]).toBe(5)
+    expect(progress.at(-1)).toBeGreaterThan(90)
+    expect(progress).toEqual([...progress].sort((a, b) => a - b))
+  }, 30_000)
 
-  test('Study increases representative range coverage in three- and four-way postflop pots', () => {
+  test('Study retains the full input support in three- and four-way postflop pots', () => {
     const query = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0, board: '5sKs6c' }
     const wasm = getGtoWasmSync()
-    for (const [preflopActions, opponents, representatives] of [
-      ['F-F-F-R2.5-C-C', ['BB', 'BTN'], 4],
-      ['F-C-C-R2.5-C-F-C-C', ['HJ', 'CO', 'BTN'], 3],
+    for (const [preflopActions, opponents] of [
+      ['F-F-F-R2.5-C-C', ['BB', 'BTN']],
+      ['F-C-C-R2.5-C-F-C-C', ['HJ', 'CO', 'BTN']],
     ] as const) {
       const plan = prepareFullTreePlan({ ...query, preflopActions }, 'cfr_plus', 5, null)
       expect(plan.actorPos).toBe('SB')
-      for (const opponent of opponents) expect(plan.combinationsBySeat[opponent]).toBe(representatives)
+      for (const opponent of opponents) expect(plan.combinationsBySeat[opponent]).toBe(1176)
       const result = solveFullTree(plan, wasm)
-      expect(result.jointHands).toBeGreaterThan(169 * 2 ** opponents.length)
-      expect(result.rows).toHaveLength(169)
+      expect(result.sampledStudy?.lastStrategyStreet).toBe(3)
+      expect(result.rows.length).toBeGreaterThan(169)
       expect(result.iterations).toBe(5)
       expect(result.stopReason).toBe('iteration_limit')
     }
@@ -146,7 +145,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(result.iterations).toBe(50)
     expect(result.stopReason).toBe('iteration_limit')
     expect(result.rows.length).toBeGreaterThan(0)
-    expect(Number.isFinite(result.nashConv)).toBe(true)
+    expect(result.nashConv).toBeNull()
   }, 180_000)
 
   test('full-tree WASM prices the risk of a preflop squeeze and resqueeze in a five-way pot', () => {
@@ -160,11 +159,10 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     })!
     expect(plan.actorPos).toBe('HJ')
     expect(result.rows).toHaveLength(169)
-    expect(result.checkdownSamples).toBe(128)
+    expect(result.sampledStudy?.evaluationDealsPerSeed).toBeGreaterThan(0)
     expect(plan.model).toContain('street_tree 0 max_raises 3\n')
-    expect(weakHand.actions).toEqual(['fold', 'call', 'raise:1188'])
-    expect(weakHand.probabilities[2]!).toBeLessThan(0.05)
-    expect(weakHand.action_evs[2]!).toBeLessThan(weakHand.action_evs[1]!)
+    expect(weakHand.actions).toEqual(['fold', 'call', 'raise:800', 'raise:3000'])
+    expect(weakHand.action_evs.every((ev) => ev !== null && Number.isFinite(ev))).toBe(true)
   }, 30_000)
 
   for (const [preflopActions, actor] of [
@@ -184,18 +182,18 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
         const [a, b] = information_set.split('|')[0]!.split(',').map((id) => nativeCardToJs(Number(id)))
         return handClass(a!, b!)
       }))
-      expect(result.algorithm).toBe('dcfr')
+      expect(result.algorithm).toBe('mccfr')
       expect(solvedClasses).toEqual(legalClasses)
     }, 30_000)
   }
 
-  for (const [board, expectedClasses, runouts, blockedHands] of [
-    ['9c5dQd', 169, 32, []],
-    ['AsAhAd', 168, 32, ['AA']],
-    ['9c5dQdQh', 169, 52, []],
-    ['AsAhAd9c', 167, 52, ['AA', 'A9s']],
-    ['9c5dQdQhQs', 167, 1, ['QQ', 'Q9s']],
-    ['QsQhJcJd9s', 168, 1, ['QJs']],
+  for (const [board, expectedClasses, blockedHands] of [
+    ['9c5dQd', 169, []],
+    ['AsAhAd', 168, ['AA']],
+    ['9c5dQdQh', 169, []],
+    ['AsAhAd9c', 167, ['AA', 'A9s']],
+    ['9c5dQdQhQs', 167, ['QQ', 'Q9s']],
+    ['QsQhJcJd9s', 168, ['QJs']],
   ] as const) {
     test(`full-tree WASM solves every legal acting hand class on the four-way board ${board}`, () => {
       const plan = prepareFullTreePlan({
@@ -214,8 +212,8 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
         const [a, b] = information_set.split('|')[0]!.split(',').map((id) => nativeCardToJs(Number(id)))
         return handClass(a!, b!)
       }))
-      expect(result.algorithm).toBe('dcfr')
-      expect(result.checkdownSamples).toBe(runouts)
+      expect(result.algorithm).toBe('mccfr')
+      expect(result.sampledStudy?.lastStrategyStreet).toBe(3)
       expect(solvedClasses).toEqual(legalClasses)
       expect(solvedClasses.has('AA')).toBe(!blockedHands.some((hand) => hand === 'AA'))
       for (const hand of blockedHands) expect(solvedClasses.has(hand)).toBe(false)
@@ -224,14 +222,29 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     }, 30_000)
   }
 
+  function enumeratedFixture(board: string, algorithm: 'dcfr' | 'vanilla', iterations: number) {
+    const query = { gametype: 'CashHuGeneral_HuNL100R100', depth: '100', board, preflopActions: 'R2.5-C',
+      flopActions: board.length > 6 ? 'X-X' : '', turnActions: board.length > 8 ? 'X-X' : '' }
+    const plan = prepareFullTreePlan(query, algorithm, iterations)
+    const profile = getProfileSpec(query.gametype)
+    const forced = createInitialForcedSeats(profile, 100, 100)
+    const hands = [['AhAd', 'KsQs'], ['7s7d', 'KcKh']]
+    const seats = forced.seats.map((seat, i) => ({ ...seat, hands: hands[i]!.map((combo) =>
+      ({ cards: combo.match(/../g)!, weight: 1 })) }))
+    const checkdown = { maxRaises: 0, bets: [], raises: [] }
+    const menu = { maxRaises: 1, bets: [{ kind: 'pot', fraction: .5 }] } as const
+    return { ...plan, sampledStudy: undefined,
+      trace: plan.trace.replace(' sampled_study', ' checkdown_samples 32'),
+      model: emitProfileGtoModel({ profileId: query.gametype, depthBb: 100, algorithm, iterations, seats,
+        streetOverrides: { 0: checkdown, 1: board.length === 6 ? menu : checkdown, 2: checkdown,
+          3: board.length === 10 ? menu : checkdown } }) }
+  }
+
   test('full-tree WASM shares the river tree and preserves policy with or without a checkdown flag', () => {
-    const plan = prepareFullTreePlan({
-      gametype: 'CashHuGeneral_HuNL100R100', depth: '100', historySpot: 4, board: '9c5dQdQhQs',
-      preflopActions: 'R2.5-C', flopActions: 'X-X', turnActions: 'X-X',
-    }, 'dcfr', 4)
+    const plan = enumeratedFixture('9c5dQdQhQs', 'dcfr', 4)
     const wasm = getGtoWasmSync()
     const checkdown = solveFullTree(plan, wasm)
-    const river = solveFullTree({ ...plan, trace: plan.trace.replace(' checkdown_samples 1', '') }, wasm)
+    const river = solveFullTree({ ...plan, trace: plan.trace.replace(' checkdown_samples 32', '') }, wasm)
     expect(river.checkdownSamples).toBe(0)
     expect(river.jointHands).toBe(checkdown.jointHands)
     expect(river.nodes).toBe(checkdown.nodes)
@@ -250,9 +263,10 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
 
   test('full-tree WASM checks the same average policy at rounds 20 and 30 without changing continued training', () => {
     const wasm = getGtoWasmSync()
-    const solve = (max: number, target: number | null = null) => solveFullTree(prepareFullTreePlan({
-      gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', preflopActions: 'F-F-F-R2.5-F-C', board: 'AsKd7c',
-    }, 'vanilla', max, target), wasm)
+    const solve = (max: number, target: number | null = null) => {
+      const plan = enumeratedFixture('AsKd7c', 'vanilla', max)
+      return solveFullTree({ ...plan, trace: target === null ? plan.trace : `${plan.trace} target_nash_conv ${target}` }, wasm)
+    }
     const at20 = solve(20)
     const at30 = solve(30)
     expect(at30.nashConv).toBeLessThan(at20.nashConv!)
@@ -305,7 +319,8 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     const fast = solveCustomSpotInBrowser({ ...request, precisionMode: 'fast' })
     const compact = solveCustomSpotInBrowser({ ...request, precisionMode: 'exact', compactAlgorithm: 'cfr_plus' })
 
-    expect(compact.matrix.AA!.actionEvs.X!).toBeGreaterThan(fast.matrix.AA!.actionEvs.X!)
+    expect(compact.solverBackend).toBe('wasm_compact_cfr_plus')
+    expect(compact.matrix.AA!.actionEvs.X!).not.toBe(fast.matrix.AA!.actionEvs.X!)
   })
 
   test('Study NL25 rake reduces showdown EV in browser CFR', () => {

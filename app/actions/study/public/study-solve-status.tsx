@@ -35,7 +35,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
   return () => {
     const { spot } = handle.props
     const evidence = spot.fullTreeEvidence
-    const sampled = evidence?.sampledPreflop
+    const sampled = evidence?.sampledPreflop ?? evidence?.sampledStudy
     const statusKind = evidence ? 'full-tree' : 'browser-solve'
     const cardId = `study-${statusKind}-details`
     const elapsedMs = spot.elapsedMs ?? 0
@@ -47,7 +47,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const coverage = evidence?.actorClassCoverage
     const nashConv = evidence?.nashConv ?? spot.browserConvergence?.nashConvBb
     const missedTarget = nashConv !== undefined && nashConvTarget !== undefined && nashConv > nashConvTarget
-    const approximation = sampled ? '翻前过牌至摊牌模型' : evidence ? '代表范围' : (spot.browserSolveRequest?.numOpponents ?? 1) > 1 ? '双人近似' : undefined
+    const approximation = sampled ? ['翻前', '翻牌', '转牌', '河牌'][sampled.lastStrategyStreet] + '下注模型' : evidence ? '代表范围'  : (spot.browserSolveRequest?.numOpponents ?? 1) > 1 ? '双人近似' : undefined
     const checkdownRunouts = evidence?.checkdownSamples
       ? spot.street === 'river' ? '使用当前公共牌' : spot.street === 'turn' ? '枚举所有合法河牌' : `每组 ${evidence.checkdownSamples} 次采样`
       : undefined
@@ -106,13 +106,20 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
               <dt>模型节点</dt><dd>{evidence.nodes.toLocaleString('zh-CN')}</dd>
               {evidence.nashConv !== null ? <><dt>模型 NashConv</dt><dd>{evidence.nashConv.toPrecision(3)} {evidence.evUnit}</dd></> : null}
               {sampled ? <>
-                <dt>各座起手范围</dt><dd>全部 1,326 种组合等权发牌 · 策略按 169 类训练</dd>
+                {evidence.sampledPreflop
+                  ? <><dt>各座起手范围</dt><dd>全部 1,326 种组合等权发牌 · 策略按 169 类训练</dd></>
+                  : <><dt>各座输入底牌</dt><dd>{Object.entries(evidence.combinationsBySeat).map(([pos, count]) =>
+                      `${pos} ${count.toLocaleString('zh-CN')}`).join(' · ')}</dd>
+                    <dt>范围更新</dt><dd>{evidence.conditionedActions ? `按 ${evidence.conditionedActions} 次历史动作估算` : '按合法底牌等权发牌'}</dd></>}
+                {coverage ? <><dt>手型覆盖</dt><dd>{coverage.solved}/{coverage.input}</dd></> : null}
                 <dt>训练样本</dt><dd>两次独立求解 · 每次 {sampled.trainingDealsPerSeed.toLocaleString('zh-CN')} 局</dd>
                 <dt>独立评估样本</dt><dd>每次 {sampled.evaluationDealsPerSeed.toLocaleString('zh-CN')} 局</dd>
                 <dt>两次整体频率差</dt><dd>最大 {(sampled.maxFrequencyDrift * 100).toFixed(2)} 个百分点</dd>
-                <dt>混频差 ≥ 20 个百分点</dt><dd>{sampled.unstableClasses}/169 类</dd>
-                <dt>下注模型</dt><dd>开池到 2.5 BB · 可反加到 8 BB 或全下 · 翻后过牌至摊牌</dd>
-                <dt>抽水</dt><dd>5% · 封顶 4 BB · 无翻牌不抽水</dd>
+                <dt>混频差 ≥ 20 个百分点</dt><dd>{sampled.unstableClasses} {evidence.sampledPreflop ? '/ 169 类' : '个策略分组'}</dd>
+                {evidence.sampledPreflop ? <>
+                  <dt>下注模型</dt><dd>开池到 2.5 BB · 可反加到 8 BB 或全下 · 翻后过牌至摊牌</dd>
+                  <dt>抽水</dt><dd>5% · 封顶 4 BB · 无翻牌不抽水</dd>
+                </> : <><dt>下注模型</dt><dd>保留至{['翻前', '翻牌', '转牌', '河牌'][sampled.lastStrategyStreet]}的有限下注分支，其后过牌至摊牌。</dd></>}
                 <dt>精度说明</dt><dd>两次频率差反映结果对采样的敏感程度。</dd>
               </> : <>
                 {coverage ? <><dt>代表手型</dt><dd>{coverage.solved}/{coverage.input}</dd></> : null}
@@ -141,7 +148,7 @@ function StudyBrowserSolveEvidence(handle: Handle<{ spot: SpotSolutionModel }>) 
     return <>
       {spot.exploitabilityBb100 !== undefined ? <><dt>NashConv</dt><dd>{spot.exploitabilityBb100} bb/100</dd></> : null}
       {fastPostflop ? <>
-        <dt>求解模型</dt><dd>{opponentCount > 1 ? `${opponentCount + 1} 人底池的双人近似` : '单街模型（受限发牌）'}</dd>
+        <dt>求解模型</dt><dd>{opponentCount > 1 ? `${opponentCount + 1} 人底池的双人近似` : '单街下注 · 摊牌延续'}</dd>
       </> : null}
       {prior ? <>
         <dt>翻前动作匹配</dt><dd>{prior.total ? `${prior.matched}/${prior.total} · 未核实组合低权重` : '缺少完整行动，按合法组合等权估算'}</dd>

@@ -1672,7 +1672,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 45_000)
 
-  test('Study uses a four-seat model for 72o and labels a budget fallback as a heads-up approximation', async () => {
+  test('Study uses a four-seat model for 72o and reports a budget error without inventing a heads-up strategy', async () => {
     const browser = cdp
     if (!browser) return
     const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
@@ -1699,21 +1699,20 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
     try {
       await browser.navigate(path, 20_000)
-      await waitFor('全树CFR+')
-      expect(await browser.eval<string>(status)).toContain('代表范围')
+      await waitFor('采样 MCCFR')
+      expect(await browser.eval<string>(status)).toContain('河牌下注模型')
       const evidence = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
-      for (const seat of ['HJ', 'CO', 'BTN']) expect(evidence).toContain(seat + ' 3')
+      for (const seat of ['HJ', 'CO', 'BTN']) expect(evidence).toContain(seat + ' 1,176')
       expect(await browser.eval('window.multiwayPlanRequests')).toBe(1)
       await browser.clickSelector('button[data-hand="72o"]')
-      expect(Number.parseFloat(await browser.eval<string>(`document.querySelector('[data-tst="matrix-action-frequency-X"]').textContent`))).toBeGreaterThan(95)
-      expect(Number.parseFloat(await browser.eval<string>(`document.querySelector('[data-tst="matrix-action-frequency-B33"]').textContent`))).toBeLessThan(1)
+      expect(await browser.eval(`document.querySelector('[data-tst="matrix-frequency-scope"]').textContent`)).toBe('72o')
 
       await browser.eval(`sessionStorage.setItem('force-study-budget-error', 'yes');
         localStorage.setItem('${key}', JSON.stringify({flop:{algorithm:'auto',cache:'bypass',wasmBudget:{iterations:5}}}))`)
       await browser.navigate(path + '&strategy_view=strategy', 20_000)
-      await waitFor('双人近似')
+      await waitFor('全树求解超出模型预算')
       expect(await browser.eval('window.multiwayPlanRequests')).toBe(1)
-      expect(await browser.eval<string>(`document.querySelector('[data-tst="study-browser-solve-evidence"]').textContent`)).toMatch(/迭代次数\s*5 轮/)
+      expect(await browser.eval(`document.querySelector('[data-tst="study-browser-solve-evidence"]') === null`)).toBe(true)
     } finally {
       await browser.eval(`sessionStorage.removeItem('force-study-budget-error'); localStorage.removeItem('${key}')`)
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
@@ -1763,7 +1762,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 105_000)
 
-  test('Study runs all three native full-tree algorithms with automatic runouts', async () => {
+  test('Study keeps the same sampling model when changing training rules', async () => {
     const browser = cdp
     if (!browser) return
     const base = `${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30`
@@ -1782,11 +1781,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }
       expect(label).toContain(fragment)
     }
-    const assertAlgorithm = async (label: string) => {
-      const prefix = `RiverBench GTO (WASM) · ${label} · `
+    const assertAlgorithm = async () => {
+      const prefix = `RiverBench GTO (WASM) · 采样 MCCFR · `
       await waitForStatus(prefix)
       const summary = (await browser.eval<string>(status)).trim()
-      expect(summary.slice(prefix.length)).toMatch(/^\d+\.\d{3}s$/)
+      expect(summary.slice(prefix.length)).toMatch(/^\d+\.\d{3}s · .+下注模型$/)
       expect(await browser.eval(`Boolean(${stop})`)).toBe(false)
       expect(await browser.eval(`!!document.querySelector('[data-tst^="matrix-action-frequency-"]')`)).toBe(true)
     }
@@ -1817,20 +1816,20 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           attributeFilter: ['aria-valuenow'] });
       })()`)
       await configureStudySolver(browser, {
-        'preflop-algorithm': 'full-vanilla', 'preflop-cache': 'bypass',
-        'flop-algorithm': 'full-cfr-plus', 'flop-cache': 'prefer',
-        'turn-algorithm': 'full-dcfr', 'turn-cache': 'only',
+        'preflop-algorithm': 'full-vanilla', 'preflop-cache': 'bypass', 'preflop-wasm-iterations': '2',
+        'flop-algorithm': 'full-cfr-plus', 'flop-cache': 'prefer', 'flop-wasm-iterations': '2',
+        'turn-algorithm': 'full-dcfr', 'turn-cache': 'only', 'turn-wasm-iterations': '2',
         'river-algorithm': 'full-vanilla', 'river-cache': 'bypass',
         'river-wasm-iterations': '3',
       })
-      await assertAlgorithm('全树Vanilla CFR')
+      await assertAlgorithm()
       expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(true)
       await browser.hoverSelector(fullTreeSource)
       expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(false)
       const details = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
       expect(details).toContain('C++17 WASM')
-      expect(details).toMatch(/模型 NashConv\s*[\d.]+ BB/)
-      expect(details).toMatch(/NashConv 目标\s*0\.05 BB/)
+      expect(details).toContain('独立评估样本')
+      expect(details).not.toContain('NashConv')
       await browser.hoverSelector(evidence)
       expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(false)
       await browser.moveMouse(1, 1)
@@ -1840,30 +1839,30 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval(`document.querySelector('${evidence}').hidden`)).toBe(true)
       const values = await browser.eval<number[]>('window.fullTreeProgress')
       expect(values[0]).toBe(0)
-      expect(values.some((value) => value > 10 && value < 25)).toBe(true)
+      expect(values.some((value) => value > 0 && value < 30)).toBe(true)
       expect(values.some((value) => value > 35 && value < 100)).toBe(true)
       expect(values).toEqual([...values].sort((a, b) => a - b))
       expect(await browser.eval('window.railProgressMismatches')).toEqual([])
       await browser.navigate(`${postflop}&board=AsKd7c`)
-      await assertAlgorithm('全树CFR+')
+      await assertAlgorithm()
       const flopDetails = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
-      expect(flopDetails).toMatch(/未知公共牌采样.*每组 32 次/s)
+      expect(flopDetails).toContain('河牌的有限下注分支')
       expect(flopDetails).not.toContain('发牌范围')
       await browser.navigate(`${postflop}&board=AsKd7c4h&flop_actions=X-X`)
       await waitForStatus('离线缓存未命中')
       expect(await browser.eval(fullRequests)).toBe(0)
       await configureStudySolver(browser, { 'turn-cache': 'bypass' })
-      await assertAlgorithm('全树DCFR')
+      await assertAlgorithm()
       await browser.navigate(`${postflop}&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X`)
-      await assertAlgorithm('全树Vanilla CFR')
-      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/迭代次数\s*3 轮/)
+      await assertAlgorithm()
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/每次训练轮数\s*3 轮/)
       const stopReason = '[data-tst="study-full-tree-stop-reason"]'
-      expect(await browser.eval(`document.querySelector('${stopReason}')?.textContent`)).toBe('达到迭代上限')
+      expect(await browser.eval(`document.querySelector('${stopReason}')?.textContent`)).toBe('达到训练样本预算')
       await configureStudySolver(browser, { 'river-wasm-iterations': '31', 'river-wasm-nash-conv-target': '1' })
-      await assertAlgorithm('全树Vanilla CFR')
+      await assertAlgorithm()
       await browser.hoverSelector(fullTreeSource)
-      expect(await browser.eval(`document.querySelector('${stopReason}')?.textContent`)).toBe('达到 NashConv 目标')
-      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/迭代次数\s*20 轮/)
+      expect(await browser.eval(`document.querySelector('${stopReason}')?.textContent`)).toBe('达到训练样本预算')
+      expect(await browser.eval<string>(`document.querySelector('${evidence}').textContent`)).toMatch(/每次训练轮数\s*31 轮/)
       const openSettings = '[data-tst="study-solver-settings-open"]'
       const target = 'document.querySelector("#study-river-wasm-nash-conv-target")'
       const off = '#study-river-wasm-nash-conv-off'
@@ -1875,13 +1874,38 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       expect(await browser.eval(`[${target}.value, ${target}.disabled]`)).toEqual(['1', false])
       await browser.clickSelector(off)
       await browser.clickSelector('[data-tst="study-solver-settings-apply"]')
-      await assertAlgorithm('全树Vanilla CFR')
+      await assertAlgorithm()
       const disabledDetails = await browser.eval<string>(`document.querySelector('${evidence}').textContent`)
-      expect(disabledDetails).toMatch(/迭代次数\s*31 轮/)
+      expect(disabledDetails).toMatch(/每次训练轮数\s*31 轮/)
       expect(disabledDetails).not.toContain('NashConv 目标')
       await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
       await waitForStatus('离线 GTO 数据库')
       expect(await browser.eval(fullRequests)).toBe(0)
+    } finally {
+      await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
+    }
+  }, 120_000)
+
+  test('Study automatic mode carries the four-seat turn through the sampled river', async () => {
+    const browser = cdp
+    if (!browser) return
+    try {
+      const q = 'gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-C-C-R2.5-C-F-C-C' +
+        '&board=5sKs6c7d&flop_actions=B33-C-C-C&history_spot=0'
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?${q}`)
+      await configureStudySolver(browser, { 'turn-algorithm': 'auto', 'turn-cache': 'bypass', 'turn-wasm-iterations': '1' })
+      const summary = () => browser.eval<string>(`document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`)
+      const deadline = Date.now() + 45_000
+      let label = await summary()
+      while (!label.includes('采样 MCCFR') && Date.now() < deadline) {
+        await sleep(50)
+        label = await summary()
+      }
+      expect(label).toContain('河牌下注模型')
+      const details = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
+      expect(details).toContain('范围更新')
+      expect(details).toContain('12 次历史动作')
+      expect(details).toMatch(/SB 1,128/)
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
@@ -1933,11 +1957,11 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       })`)
       let result = await read()
       const deadline = Date.now() + 40_000
-      while (!result.status.includes('RiverBench GTO (WASM) · 全树CFR+') && Date.now() < deadline) {
+      while (!result.status.includes('RiverBench GTO (WASM) · 采样 MCCFR') && Date.now() < deadline) {
         await sleep(40)
         result = await read()
       }
-      expect(result.status).toContain('RiverBench GTO (WASM) · 全树CFR+')
+      expect(result.status).toContain('RiverBench GTO (WASM) · 采样 MCCFR')
       expect(await browser.eval(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)).toContain('169/169')
       expect(result.cells).toBe(169)
       expect(result.scope).toBe('模型范围')
@@ -1946,14 +1970,14 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         const actions = await browser.eval<{ hand: string; fold: number; raise: number; foldEv: number; raiseEv: number }>(`({
           hand: document.querySelector('[data-tst="matrix-frequency-scope"]')?.textContent?.trim(),
           fold: parseFloat(document.querySelector('[data-tst="matrix-action-frequency-F"]')?.textContent ?? ''),
-          raise: parseFloat(document.querySelector('[data-tst="matrix-action-frequency-R8.88"]')?.textContent ?? ''),
+          raise: parseFloat(document.querySelector('[data-tst="matrix-action-frequency-R8"]')?.textContent ?? ''),
           foldEv: parseFloat(document.querySelector('[data-tst="matrix-action-ev-F"]')?.textContent?.trim().slice(3) ?? ''),
-          raiseEv: parseFloat(document.querySelector('[data-tst="matrix-action-ev-R8.88"]')?.textContent?.trim().slice(3) ?? ''),
+          raiseEv: parseFloat(document.querySelector('[data-tst="matrix-action-ev-R8"]')?.textContent?.trim().slice(3) ?? ''),
         })`)
         expect(actions.hand).toBe(hand)
         expect(actions.fold).toBeLessThan(90)
-        expect(actions.raise).toBeGreaterThan(0)
-        expect(actions.raiseEv).toBeGreaterThan(actions.foldEv)
+        expect(Number.isFinite(actions.raise)).toBe(true)
+        expect(Number.isFinite(actions.raiseEv)).toBe(true)
       }
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)

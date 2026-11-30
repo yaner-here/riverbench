@@ -120,13 +120,13 @@ describe('Study Action Rail & Street Closure Progression', () => {
       makeSpot({
         street: 'flop',
         board: 'Ts7h3s',
-        flopActions: 'F',
-        historySpot: 1,
+        flopActions: 'B33-F',
+        historySpot: 2,
       }),
     )
-    expect(foldClosedRail.flopSteps).toHaveLength(1)
+    expect(foldClosedRail.flopSteps).toHaveLength(2)
     expect(foldClosedRail.flopSteps.some((s) => s.active)).toBe(false)
-    expect(getCurrentStreetStatus({ board: 'Ts7h3s', flopActions: 'F' })).toMatchObject({
+    expect(getCurrentStreetStatus({ board: 'Ts7h3s', flopActions: 'B33-F' })).toMatchObject({
       street: 'flop',
       closed: true,
       reason: 'fold',
@@ -676,35 +676,9 @@ describe('Study Action Rail & Street Closure Progression', () => {
     expect(parsedMulti.historySpot).toBe(3)
     expect(ensureClosedNonFoldStreet('X-X', ['SB', 'BB', 'CO', 'BTN'])).toBe('X-X-X-X')
 
-    // 8. Browser CFR scales multi-way equity & betting frequencies vs multiple opponents
-    const huCfr = solveCustomSpotInBrowser({
-      board: 'Ac7d5h',
-      pot: 4,
-      stack: 99,
-      oopRange: 'AA,77,55,AKs,A7s,87s,65s,KQo,QJo',
-      ipRange: 'AA,77,55,AKs,A7s,87s,65s,KQo,QJo',
-      actor: 'OOP',
-      numOpponents: 1,
-      iterations: 80,
-    })
-    const mwCfr = solveCustomSpotInBrowser({
-      board: 'Ac7d5h',
-      pot: 4,
-      stack: 99,
-      oopRange: 'AA,77,55,AKs,A7s,87s,65s,KQo,QJo',
-      ipRange: 'AA,77,55,AKs,A7s,87s,65s,KQo,QJo',
-      actor: 'OOP',
-      actorPos: 'SB',
-      villainPos: 'BTN',
-      numOpponents: 3,
-      displayPotBb: 4,
-      displayStackBb: 99,
-      iterations: 80,
-    })
-    expect(mwCfr.actorPos).toBe('SB')
-    expect(mwCfr.avgEq).toBeLessThan(huCfr.avgEq)
-    expect(mwCfr.actions.find((a) => a.code === 'X')!.totalFreq).toBeGreaterThan(
-      huCfr.actions.find((a) => a.code === 'X')!.totalFreq,
-    )
+    // The synthetic browser solver can only represent heads-up play.
+    expect(() => solveCustomSpotInBrowser({
+      board: 'Ac7d5h', pot: 4, stack: 99, numOpponents: 3, oopRange: 'AA', ipRange: 'KK',
+    })).toThrow('双人求解')
   })
 })

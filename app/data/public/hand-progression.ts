@@ -55,6 +55,7 @@ export interface PreflopActionAnalysis {
   closeReason: 'fold' | 'call' | null
   winnerPos: string | null
   readyForFlop: boolean
+  invalidAction?: string
   disallowedOpeningLimp?: string
 }
 
@@ -94,6 +95,7 @@ export interface PostflopStreetSimulation {
   reason: StreetCloseReason
   facingBetBb: number
   canRaise: boolean
+  invalidAction?: string
 }
 
 export interface HandProgressionState {
@@ -186,9 +188,20 @@ export function postflopCommitmentTarget(
   if (upper === 'RAI' || upper === 'AI') return Math.min(seatCap, sizeBb ?? seatCap)
   const parsed = Number(code.slice(1))
   const target = sizeBb ?? (upper.startsWith('B')
-    ? Math.max(0.5, Number(((potBb * (parsed || 33)) / 100).toFixed(1)))
+    ? Math.max(1, Number(((potBb * (parsed || 33)) / 100).toFixed(1)))
     : parsed > 0 ? parsed : Number((highestBet > 0 ? highestBet * 2.5 : potBb * 0.75).toFixed(1)))
   return Math.min(seatCap, Math.max(highestBet, target))
+}
+
+const CHIP_EPSILON_BB = 1e-6
+
+function canIncreasePrice(lastActed: number | undefined, price: number, minIncrement: number) {
+  return lastActed === undefined || price - lastActed >= minIncrement - CHIP_EPSILON_BB
+}
+
+function canRaiseTo(target: number, cap: number, price: number, minIncrement: number, maxTarget: number) {
+  return target > price + CHIP_EPSILON_BB && target <= maxTarget + CHIP_EPSILON_BB &&
+    (target >= price + minIncrement - CHIP_EPSILON_BB || Math.abs(target - cap) < CHIP_EPSILON_BB)
 }
 
 export function simulatePostflopStreet(
@@ -196,6 +209,7 @@ export function simulatePostflopStreet(
   initialSeats?: readonly string[],
   initialPotBb = 10,
   initialStacksBySeat?: Readonly<Record<string, number>>,
+  potLimit = false,
 ): PostflopStreetSimulation {
   const seats =
     initialSeats && initialSeats.length >= 2
@@ -212,9 +226,12 @@ export function simulatePostflopStreet(
   const committed: Record<string, number> = Object.fromEntries(seats.map((p) => [p, 0]))
   const lastActionBySeat: Record<string, string> = {}
   const folded = new Set<string>()
-  const startPotBb = Number(Math.max(0, initialPotBb || 0).toFixed(1))
+  const startPotBb = Number(Math.max(0, initialPotBb || 0).toFixed(2))
   let potBb = Number(Math.max(0, initialPotBb || 0).toFixed(2))
   let highestBet = 0
+  let lastFullRaise = 1
+  let invalidAction: string | undefined
+  const lastActed: Record<string, number | undefined> = {}
   let hasAggression = false
   let lastAggressorPos: string | null = null
 
@@ -230,7 +247,7 @@ export function simulatePostflopStreet(
       remainingBySeat,
       lastActionBySeat,
       startPotBb,
-      potBb: Number(potBb.toFixed(1)),
+      potBb: Number(potBb.toFixed(2)),
       highestBet: 0,
       hasAggression: false,
       lastAggressorPos: null,
@@ -273,7 +290,21 @@ export function simulatePostflopStreet(
     const committedBefore = committed[pos] ?? 0
     const stackBeforeBb = Math.max(0, Number((seatCap - committedBefore).toFixed(1)))
     const toCallBeforeBb = Math.max(0, Number((Math.min(seatCap, highestBet) - committedBefore).toFixed(2)))
-    if (upper === 'X' && toCallBeforeBb > 0) break
+    const aggressive = kind === 'bet' || kind === 'raise' || kind === 'allin'
+    const minimum = Math.max(1, lastFullRaise)
+    const maxTarget = potLimit ? Math.min(seatCap, highestBet + potBb + toCallBeforeBb) : seatCap
+    const target = aggressive ? postflopCommitmentTarget(tok, seatCap, highestBet, potBb) : 0
+    const opponentCanAct = seats.some((other) => other !== pos && !folded.has(other) &&
+      startStack(other) > (committed[other] ?? 0) + CHIP_EPSILON_BB)
+    const valid = aggressive
+      ? /^(?:B|R)\d+(?:\.\d+)?$|^(?:RAI|AI)$/i.test(tok) && opponentCanAct &&
+        canIncreasePrice(lastActed[pos], highestBet, minimum) &&
+        canRaiseTo(target, seatCap, highestBet, minimum, maxTarget)
+      : upper === 'X' ? toCallBeforeBb <= CHIP_EPSILON_BB : toCallBeforeBb > CHIP_EPSILON_BB
+    if (!valid) {
+      invalidAction = tok
+      break
+    }
     pending.shift()
     const roleLabel = formatPostflopSeatLabel(pos)
 
@@ -290,11 +321,12 @@ export function simulatePostflopStreet(
       lastActionBySeat[pos] = 'Call'
     } else {
       hasAggression = true
-      const target = postflopCommitmentTarget(tok, seatCap, highestBet, potBb)
       const added = Math.max(0, target - committedBefore)
       committed[pos] = Number((committedBefore + added).toFixed(2))
       potBb = Number((potBb + added).toFixed(2))
       if (target > highestBet + 1e-6) {
+        const increment = target - highestBet
+        if (increment >= lastFullRaise - CHIP_EPSILON_BB) lastFullRaise = increment
         highestBet = target
         lastAggressorPos = pos
         const nextPending: number[] = []
@@ -310,6 +342,7 @@ export function simulatePostflopStreet(
       lastActionBySeat[pos] = upper === 'RAI' || upper === 'AI' ? 'Allin' : tok
     }
 
+    if (kind !== 'fold') lastActed[pos] = highestBet
     const committedAfterBb = committed[pos] ?? 0
     const stackAfterBb = Math.max(0, Number((seatCap - committedAfterBb).toFixed(1)))
     tokens.push(tok)
@@ -349,8 +382,9 @@ export function simulatePostflopStreet(
   const actorCap = actorPos ? startStack(actorPos) : 0
   const facingBetBb =
     actorPos && !closed ? Math.max(0, Number((Math.min(actorCap, highestBet) - actorCommitted).toFixed(1))) : 0
-  const canRaise = facingBetBb > 0 && actorCap > highestBet + 1e-6 &&
-    activePositions.some((pos) => pos !== actorPos && startStack(pos) > highestBet + 1e-6)
+  const canRaise = actorPos !== null && facingBetBb > 0 && actorCap > highestBet + CHIP_EPSILON_BB &&
+    canIncreasePrice(lastActed[actorPos], highestBet, lastFullRaise) &&
+    activePositions.some((pos) => pos !== actorPos && startStack(pos) > (committed[pos] ?? 0) + CHIP_EPSILON_BB)
   const remainingBySeat = Object.fromEntries(
     seats.map((p) => [p, Math.max(0, Number((startStack(p) - (committed[p] ?? 0)).toFixed(2)))]),
   )
@@ -365,7 +399,7 @@ export function simulatePostflopStreet(
     remainingBySeat,
     lastActionBySeat,
     startPotBb,
-    potBb: Number(potBb.toFixed(1)),
+    potBb: Number(potBb.toFixed(2)),
     highestBet: Number(highestBet.toFixed(2)),
     hasAggression,
     lastAggressorPos,
@@ -375,6 +409,7 @@ export function simulatePostflopStreet(
     reason,
     facingBetBb,
     canRaise,
+    ...(invalidAction ? { invalidAction } : {}),
   }
 }
 
@@ -501,6 +536,12 @@ export function analyzePreflopActions(
   )
   let highestBet = Math.min(stackCap, isStraddle && n >= 3 ? 2.0 : 1.0)
   let raisesCount = 0
+  let lastFullRaise = isStraddle ? 2 : 1
+  const lastActed: Record<string, number | undefined> = {}
+  const potLimit = /^PLO/i.test(gt)
+  const allowColdCall = gt !== 'Cash6mSimple_6mNL50R50'
+  const allowLimp = gt !== 'Spins3mGeneral_NoLimp' && gt !== NL25_SB_COMPLETE_PROFILE
+  let invalidAction: string | undefined
   let lastAggressorPos: string | null = isStraddle && n >= 3 ? seats[0]! : null
   const folded = new Set<string>()
   let pending: number[] =
@@ -522,12 +563,12 @@ export function analyzePreflopActions(
 
   for (let i = 0; i < rawTokens.length; i++) {
     if (pending.length === 0) break
-    if (gt === NL25_SB_COMPLETE_PROFILE && raisesCount === 0 &&
-      rawTokens[i]!.toUpperCase() === 'C' && pending[0] !== sbIdx) {
+    if (!allowLimp && raisesCount === 0 && rawTokens[i]!.toUpperCase() === 'C' &&
+      (gt !== NL25_SB_COMPLETE_PROFILE || pending[0] !== sbIdx)) {
       disallowedOpeningLimp = seats[pending[0]!]
       break
     }
-    const seatIdx = pending.shift()!
+    const seatIdx = pending[0]!
     const pos = seats[seatIdx]!
     const raw = rawTokens[i]!
     const upper = raw.toUpperCase()
@@ -535,6 +576,26 @@ export function analyzePreflopActions(
     const kind = classifyCodeKind(tok)
     const prefix = tokens.join('-')
     const stackBeforeBb = Math.max(0, Number((capForSeat(seatIdx) - (committed[pos] ?? 0)).toFixed(1)))
+
+    const seatCap = capForSeat(seatIdx)
+    const already = committed[pos] ?? 0
+    const toCall = Math.max(0, Math.min(seatCap, highestBet) - already)
+    const aggressive = kind === 'raise' || kind === 'allin'
+    const target = kind === 'allin' ? seatCap : Number(tok.slice(1))
+    const maxTarget = potLimit ? Math.min(seatCap, highestBet + potBb + toCall) : seatCap
+    const opponentCanAct = seats.some((other, idx) => idx !== seatIdx && !folded.has(other) &&
+      capForSeat(idx) > (committed[other] ?? 0) + CHIP_EPSILON_BB)
+    const valid = aggressive
+      ? (kind === 'allin' || /^R\d+(?:\.\d{1,2})?$/i.test(tok)) && opponentCanAct &&
+        canIncreasePrice(lastActed[pos], highestBet, lastFullRaise) &&
+        canRaiseTo(target, seatCap, highestBet, lastFullRaise, maxTarget)
+      : upper === 'X' ? toCall <= CHIP_EPSILON_BB
+        : (upper === 'F' || upper === 'C') && toCall > CHIP_EPSILON_BB && (kind !== 'call' || allowColdCall || raisesCount === 0 || already > 0 || lastActed[pos] !== undefined)
+    if (!valid) {
+      invalidAction = tok
+      break
+    }
+    pending.shift()
 
     if (upper === 'F') {
       folded.add(pos)
@@ -548,16 +609,12 @@ export function analyzePreflopActions(
       potBb = Number((potBb + added).toFixed(2))
       lastActionBySeat[pos] = 'Call'
     } else {
-      const seatCap = capForSeat(seatIdx)
-      const parsedSize =
-        upper === 'RAI' || upper === 'AI'
-          ? seatCap
-          : Number(tok.slice(1)) || Number((highestBet * 2.5).toFixed(1))
-      const target = Math.min(seatCap, Math.max(highestBet, parsedSize))
       const added = Math.max(0, target - (committed[pos] ?? 0))
       committed[pos] = Number(((committed[pos] ?? 0) + added).toFixed(2))
       potBb = Number((potBb + added).toFixed(2))
       if (target > highestBet + 1e-6) {
+        const increment = target - highestBet
+        if (increment >= lastFullRaise - CHIP_EPSILON_BB) lastFullRaise = increment
         highestBet = target
         raisesCount++
         lastAggressorPos = pos
@@ -574,13 +631,14 @@ export function analyzePreflopActions(
       lastActionBySeat[pos] = upper === 'RAI' || upper === 'AI' ? 'Allin' : tok
     }
 
+    if (kind !== 'fold') lastActed[pos] = highestBet
     tokens.push(tok)
     steps.push({
       index: steps.length,
       pos,
       code: tok,
       kind,
-      potBb: Number(potBb.toFixed(1)),
+      potBb: Number(potBb.toFixed(2)),
       stackBeforeBb,
       committedAfter: committed[pos] ?? 0,
       highestBetAfter: highestBet,
@@ -597,7 +655,7 @@ export function analyzePreflopActions(
     }
 
     const activeUnmatched = remaining.some(
-      (s) => (committed[s] ?? 0) < highestBet - 1e-6 && (committed[s] ?? 0) < stackCap - 1e-6,
+      (s) => (committed[s] ?? 0) < highestBet - 1e-6 && (committed[s] ?? 0) < capForSeat(seats.indexOf(s)) - 1e-6,
     )
     if (pending.length === 0 && !activeUnmatched) {
       closed = true
@@ -627,7 +685,7 @@ export function analyzePreflopActions(
     committed,
     remainingBySeat,
     lastActionBySeat,
-    potBb: Number(potBb.toFixed(1)),
+    potBb: Number(potBb.toFixed(2)),
     highestBet: Number(highestBet.toFixed(2)),
     raisesCount,
     lastAggressorPos,
@@ -638,6 +696,7 @@ export function analyzePreflopActions(
     closeReason,
     winnerPos,
     readyForFlop: closed && closeReason === 'call',
+    ...(invalidAction ? { invalidAction } : {}),
     ...(disallowedOpeningLimp ? { disallowedOpeningLimp } : {}),
   }
 }
@@ -692,20 +751,21 @@ export function simulateHandProgression(params: {
           ? '3bet'
           : '4bet+'
 
+  const potLimit = /^PLO/i.test(params.gametype)
   const flop =
     boardCount >= 3
-      ? simulatePostflopStreet(params.flopActions ?? '', flopStartSeats, flopStartPotBb, flopStartStacks)
-      : simulatePostflopStreet('', flopStartSeats, flopStartPotBb, flopStartStacks)
+      ? simulatePostflopStreet(params.flopActions ?? '', flopStartSeats, flopStartPotBb, flopStartStacks, potLimit)
+      : simulatePostflopStreet('', flopStartSeats, flopStartPotBb, flopStartStacks, potLimit)
 
   const turn =
     boardCount >= 4 && flop.reason !== 'fold'
-      ? simulatePostflopStreet(params.turnActions ?? '', flop.activePositions, flop.potBb, flop.remainingBySeat)
-      : simulatePostflopStreet('', flop.activePositions, flop.potBb, flop.remainingBySeat)
+      ? simulatePostflopStreet(params.turnActions ?? '', flop.activePositions, flop.potBb, flop.remainingBySeat, potLimit)
+      : simulatePostflopStreet('', flop.activePositions, flop.potBb, flop.remainingBySeat, potLimit)
 
   const river =
     boardCount >= 5 && flop.reason !== 'fold' && turn.reason !== 'fold'
-      ? simulatePostflopStreet(params.riverActions ?? '', turn.activePositions, turn.potBb, turn.remainingBySeat)
-      : simulatePostflopStreet('', turn.activePositions, turn.potBb, turn.remainingBySeat)
+      ? simulatePostflopStreet(params.riverActions ?? '', turn.activePositions, turn.potBb, turn.remainingBySeat, potLimit)
+      : simulatePostflopStreet('', turn.activePositions, turn.potBb, turn.remainingBySeat, potLimit)
 
   const street: HandProgressionState['street'] =
     boardCount < 3

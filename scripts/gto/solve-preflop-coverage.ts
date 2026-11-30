@@ -128,7 +128,7 @@ async function solveSnapshot(bin: string, solverSha: string, group: CoverageGrou
     firstToAct: state.actor_seat, currentBet: state.current_bet, lastFullRaise: state.last_full_raise,
     initialStreetRaises: state.initial_street_raises, externalDeadPot: state.external_dead_pot,
     seats: state.seats.map(seat => ({
-      stack: seat.stack, committed: seat.committed, streetCommitted: seat.street_committed, deadCommitted: seat.dead_committed,
+      stack: seat.stack, committed: seat.committed - seat.dead_committed, streetCommitted: seat.street_committed, deadCommitted: seat.dead_committed,
       folded: seat.folded, lastActedBet: seat.last_acted_bet, hands: [],
     })),
   })

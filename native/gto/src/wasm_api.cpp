@@ -2,6 +2,7 @@
 #include "internal.hpp"
 #include "solve_session.hpp"
 #include "sampled_preflop.hpp"
+#include "study_sampler.hpp"
 
 #include <charconv>
 #include <cstdlib>
@@ -307,6 +308,7 @@ Model read_model(const char* data, std::size_t length, bool compact = false) {
         require(utility == "chip_ev", "invalid utility");
         p.utility = ChipEv{rake};
     }
+    if (compact && in.consume("checkdown_samples")) o.checkdown_samples = in.count(128);
     if (compact && in.consume("target_nash_conv")) {
         const double unit = model.prize_pool > 0 ? model.prize_pool / 100.0 : double(p.chips_per_bb);
         model.options.target_nash_conv = input::nash_target(in.word(), unit);
@@ -315,7 +317,9 @@ Model read_model(const char* data, std::size_t length, bool compact = false) {
     return model;
 }
 
-ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options, double prize_pool, bool& sampled_preflop) {
+enum class StudySampling { none, opening, general };
+
+ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options, double prize_pool, StudySampling& sampling) {
     const ForcedPosts forced{trace.count(9), trace.count(9), trace.count(9), trace.chips(), trace.chips()};
     const auto target_street = trace.count(3);
     const auto actor = trace.count(9);
@@ -353,11 +357,29 @@ ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options,
         const double unit = prize_pool > 0 ? prize_pool / 100.0 : double(problem.chips_per_bb);
         options.target_nash_conv = input::nash_target(trace.word(), unit);
     }
-    sampled_preflop = trace.consume("sampled_preflop");
-    if (sampled_preflop) {
-        require(target_street == 0 && count == 0 && options.algorithm == Algorithm::cfr_plus &&
-            !options.checkdown_samples && !options.checkdown_exact && !options.target_nash_conv,
-            "invalid sampled preflop trace");
+    if (trace.consume("sampled_preflop")) sampling = StudySampling::opening;
+    else if (trace.consume("sampled_study")) sampling = StudySampling::general;
+    if (sampling != StudySampling::none) {
+        require(!options.checkdown_samples && !options.checkdown_exact && !options.target_nash_conv,
+            "invalid sampled Study trace");
+        if (sampling == StudySampling::opening)
+            require(target_street == 0 && count == 0, "sampled opening requires the initial preflop decision");
+    }
+    std::vector<NodeLock> sampled_locks;
+    if (trace.consume("study_locks")) {
+        require(sampling == StudySampling::general && target_street > 0,
+            "sampled Study locks require a postflop decision");
+        const auto locks = trace.count(1326);
+        for (std::size_t i = 0; i < locks; ++i) {
+            NodeLock lock{actor, {}, trace.cards(hole_count(problem.variant)), {}};
+            const auto choices = trace.count(8);
+            for (std::size_t j = 0; j < choices; ++j) {
+                const auto action = parse_action(trace.word());
+                const auto weight = trace.real();
+                lock.actions.push_back({action, weight});
+            }
+            sampled_locks.push_back(std::move(lock));
+        }
     }
     trace.end();
     auto result = replay(start, forced, history);
@@ -367,6 +389,7 @@ ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options,
         "replay did not reach the requested decision");
     problem.state = snapshot.state;
     problem.seats = snapshot.seats;
+    if (!sampled_locks.empty()) problem.locks = std::move(sampled_locks);
     return snapshot;
 }
 
@@ -569,8 +592,8 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         auto& p = model.problem;
         Tokens trace(trace_data, trace_len);
         auto& o = model.options;
-        bool sampled_preflop = false;
-        const auto snapshot = apply_trace(p, trace, o, model.prize_pool, sampled_preflop);
+        auto sampling = StudySampling::none;
+        const auto snapshot = apply_trace(p, trace, o, model.prize_pool, sampling);
         o.mode = Mode::full_tree;
         o.budget.max_nodes = std::min(*o.budget.max_nodes, std::size_t(175'000));
         o.budget.max_depth = std::min(*o.budget.max_depth, std::size_t(128));
@@ -581,19 +604,23 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         const auto root = root_history(p);
         std::ostringstream out;
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(sampled_preflop ? "mccfr" : algorithm_name(o.algorithm));
+            << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(sampling == StudySampling::none ? algorithm_name(o.algorithm) : "mccfr");
         std::vector<StrategyRow> rows;
-        UtilityUnit utility = UtilityUnit::chips;
-        if (sampled_preflop) {
+        UtilityUnit utility = model.prize_pool > 0 ? UtilityUnit::prize : UtilityUnit::chips;
+        if (sampling != StudySampling::none) {
             o.budget.max_policy_cells = 12'000'000;
-            auto sampled = sample_opening_preflop(p, o.budget, gto_full_tree_progress);
+            auto sampled = sampling == StudySampling::opening
+                ? sample_opening_preflop(p, o.budget, gto_full_tree_progress)
+                : sample_study(p, o, gto_full_tree_progress);
             rows = std::move(sampled.rows);
             out << ",\"iterations\":" << o.budget.iterations << ",\"stopReason\":\"iteration_limit\""
                 << ",\"nodes\":" << sampled.nodes << ",\"jointHands\":0,\"checkdownSamples\":0,\"nashConv\":null"
-                << ",\"sampledPreflop\":{\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
+                << (sampling == StudySampling::opening ? ",\"sampledPreflop\":" : ",\"sampledStudy\":")
+                << "{\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
                 << ",\"evaluationDealsPerSeed\":" << sampled.evaluation_deals_per_seed
                 << ",\"maxFrequencyDrift\":" << sampled.max_frequency_drift
-                << ",\"unstableClasses\":" << sampled.unstable_classes << '}';
+                << ",\"unstableClasses\":" << sampled.unstable_classes
+                << ",\"lastStrategyStreet\":" << sampled.last_strategy_street << '}';
         } else {
             auto result = solve_with_progress(p, o, gto_full_tree_progress);
             if (const auto* error = std::get_if<Error>(&result)) throw *error;

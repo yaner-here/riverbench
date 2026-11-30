@@ -610,7 +610,7 @@ async function solveSingleScenario(
 
     const flopModelSeats = flopSnap.seats.map((s, idx) => ({
       stack: s.stack,
-      committed: s.committed,
+      committed: s.committed - s.dead_committed,
       streetCommitted: s.street_committed,
       deadCommitted: s.dead_committed,
       folded: s.folded,
@@ -850,7 +850,7 @@ async function solveSingleScenario(
 
     const turnModelSeats = turnSnap.seats.map((s, idx) => ({
       stack: s.stack,
-      committed: s.committed,
+      committed: s.committed - s.dead_committed,
       streetCommitted: s.street_committed,
       deadCommitted: s.dead_committed,
       folded: s.folded,
@@ -1061,7 +1061,7 @@ async function solveSingleScenario(
 
     const riverModelSeats = riverSnap.seats.map((s, idx) => ({
       stack: s.stack,
-      committed: s.committed,
+      committed: s.committed - s.dead_committed,
       streetCommitted: s.street_committed,
       deadCommitted: s.dead_committed,
       folded: s.folded,

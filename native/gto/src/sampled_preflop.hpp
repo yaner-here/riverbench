@@ -8,6 +8,7 @@ struct SampledPreflopResult {
     std::uint64_t training_deals_per_seed, evaluation_deals_per_seed;
     double max_frequency_drift;
     std::size_t unstable_classes;
+    unsigned last_strategy_street = 0;
 };
 
 SampledPreflopResult sample_opening_preflop(const Problem&, const Budget&, FullTreeProgress);

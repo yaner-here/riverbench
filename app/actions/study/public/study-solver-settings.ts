@@ -18,7 +18,7 @@ const FULL_TREE_OPTIONS = {
 } as const
 export const STUDY_PREFLOP_ALGORITHM_LABELS = FULL_TREE_OPTIONS
 export const POSTFLOP_ALGORITHM_LABELS = {
-  auto: '按牌局使用默认算法', fast: '单街 CFR+（受限发牌）',
+  auto: '按牌局使用默认算法', fast: '单街 CFR+（摊牌延续）',
   cfr_plus: 'Compact CFR+', dcfr: 'Compact DCFR',
   ...FULL_TREE_OPTIONS,
 } as const
@@ -89,6 +89,10 @@ export function postflopRangesFitCompact(street: Exclude<StudyStreet, 'preflop'>
 
 export function fullTreeAlgorithm(algorithm: string): FullTreeAlgorithm | undefined {
   return FULL_TREE_METHODS[algorithm as keyof typeof FULL_TREE_METHODS]
+}
+
+export function studyReplayAlgorithm(algorithm: string): FullTreeAlgorithm {
+  return fullTreeAlgorithm(algorithm) ?? (algorithm === 'dcfr' ? 'dcfr' : algorithm === 'fast' || algorithm === 'cfr_plus' ? 'cfr_plus' : 'vanilla')
 }
 
 export function compactStudyLabel(backend: BrowserSolveResult['solverBackend'] | 'wasm_sampled_mccfr' | 'wasm_full_tree'): string | undefined {
