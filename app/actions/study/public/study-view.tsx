@@ -2043,7 +2043,19 @@ export const StudyPage = clientEntry(
       const showDecisionDetails = showStrategyDetails && !currentStreetStatus.closed
       const showSolveProgress = !livePreflopSampling && (solvingCfr || (showDecisionDetails && !multiwayPreflop))
       const showPostflopWorkspace = boardCardsList.length >= 3 && !currentStreetStatus.closed
-      const showMatrixOptions = showStrategyDetails || showPostflopWorkspace
+      const matrixOptionsAvailable = showStrategyDetails || showPostflopWorkspace
+      const nodelockModeSupported = (!fullTreeSelected && !fullTreeEvidence) ||
+        (Boolean(fullTreeEvidence?.sampledStudy) && spot.street !== 'preflop')
+      const nodelockUnavailableReason = !matrixOptionsAvailable
+        ? '当前节点暂无可锁定的策略'
+        : sampledPositions
+          ? '多人翻前采样策略暂不支持节点锁定'
+          : nodelockModeSupported ? undefined : '当前求解模式暂不支持节点锁定'
+      const customSettingsUnavailableReason = multiwayPreflop
+        ? '多人翻前暂不支持'
+        : fullTreeSelected
+          ? '当前街使用全树算法'
+          : matrixOptionsAvailable ? undefined : '当前节点暂无可用策略'
       const previousStrategy = currentStreetStatus.needsNextStreetCard && waitingStrategy?.key === waitingNodeKey()
         ? waitingStrategy.spot
         : undefined
@@ -2628,52 +2640,51 @@ export const StudyPage = clientEntry(
                       onMatrixClick={onMatrixClick}
                     />
                     <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-2.5">
-                      {showMatrixOptions ? <>
-                        <StudyMatrixDisplayOptions
-                          sampled={Boolean(sampledPositions)}
-                          showStats={showConditionalStats}
-                          showEquity={!fullTreeEvidence || Boolean(fullTreeEvidence.sampledStudy)}
-                          matrixDisplay={matrixDisplay}
-                          selectMatrixDisplay={selectMatrixDisplay}
-                        />
-                        <StudyHandFilters
-                          matrixSearch={matrixSearch}
-                          filterMadeCat={filterMadeCat}
-                          cachedUniqueMadeCats={cachedUniqueMadeCats}
-                          availableMadeCats={availableMadeCats}
-                          cachedUniqueDrawCats={cachedUniqueDrawCats}
-                          availableDrawCats={availableDrawCats}
-                          filterDrawCat={filterDrawCat}
-                          availableSuits={availableSuits}
-                          filterSuit={filterSuit}
-                          onMatrixSearchInput={onMatrixSearchInput}
-                          onClearMadeCategory={onClearMadeCategory}
-                          onToggleMadeCategory={onToggleMadeCategory}
-                          onToggleDrawCategory={onToggleDrawCategory}
-                          onSelectSuit={onSelectSuit}
-                        />
-                        {(!fullTreeSelected && !fullTreeEvidence || Boolean(fullTreeEvidence?.sampledStudy) && spot.street !== 'preflop')
-                          ? <StudyInlineNodelock
-                            selectedHand={selectedHand}
-                            isCellLocked={isCellLocked}
-                            sampled={Boolean(sampledPositions)}
-                            spot={spot}
-                            handInRange={handInRange}
-                            lockBusy={lockBusy}
-                            lockPercentages={lockPercentages}
-                            onLockPercentageChange={(hand, code, value) => {
-                              inlineLockDraft = { spot, hand, probs: { ...(inlineLockDraft?.probs ?? lockPercentages), [code]: value } }
-                              void handle.update()
-                            }}
-                            inlineLockDraft={inlineLockDraft}
-                            lockTotal={lockTotal}
-                            applyNodelock={applyNodelock}
-                            onResetLockDraft={onResetLockDraft}
-                            onRemoveLock={onRemoveLock}
-                          /> : null}
-                      </> : null}
+                      <StudyMatrixDisplayOptions
+                        disabled={!matrixOptionsAvailable}
+                        sampled={Boolean(sampledPositions)}
+                        showStats={showConditionalStats}
+                        showEquity={!fullTreeEvidence || Boolean(fullTreeEvidence.sampledStudy)}
+                        matrixDisplay={matrixDisplay}
+                        selectMatrixDisplay={selectMatrixDisplay}
+                      />
+                      <StudyHandFilters
+                        disabled={!matrixOptionsAvailable}
+                        matrixSearch={matrixSearch}
+                        filterMadeCat={filterMadeCat}
+                        cachedUniqueMadeCats={cachedUniqueMadeCats}
+                        availableMadeCats={availableMadeCats}
+                        cachedUniqueDrawCats={cachedUniqueDrawCats}
+                        availableDrawCats={availableDrawCats}
+                        filterDrawCat={filterDrawCat}
+                        availableSuits={availableSuits}
+                        filterSuit={filterSuit}
+                        onMatrixSearchInput={onMatrixSearchInput}
+                        onClearMadeCategory={onClearMadeCategory}
+                        onToggleMadeCategory={onToggleMadeCategory}
+                        onToggleDrawCategory={onToggleDrawCategory}
+                        onSelectSuit={onSelectSuit}
+                      />
+                      <StudyInlineNodelock
+                        selectedHand={selectedHand}
+                        isCellLocked={isCellLocked}
+                        unavailableReason={nodelockUnavailableReason}
+                        spot={spot}
+                        handInRange={handInRange}
+                        lockBusy={lockBusy}
+                        lockPercentages={lockPercentages}
+                        onLockPercentageChange={(hand, code, value) => {
+                          inlineLockDraft = { spot, hand, probs: { ...(inlineLockDraft?.probs ?? lockPercentages), [code]: value } }
+                          void handle.update()
+                        }}
+                        inlineLockDraft={inlineLockDraft}
+                        lockTotal={lockTotal}
+                        applyNodelock={applyNodelock}
+                        onResetLockDraft={onResetLockDraft}
+                        onRemoveLock={onRemoveLock}
+                      />
                       <StudyCustomSettings
-                        disabled={!showMatrixOptions || multiwayPreflop || fullTreeSelected}
+                        unavailableReason={customSettingsUnavailableReason}
                         customDraft={customDraft}
                         boardError={rejectedCustomBoard === customDraft.board}
                         betSizesText={betSizesText}

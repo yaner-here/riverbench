@@ -4,7 +4,7 @@ import { type CustomSolveDraft } from './study-types.ts'
 import { type StudyMatrixView } from './study-url.ts'
 
 type StudyCustomSettingsProps = {
-  disabled: boolean
+  unavailableReason?: string
   onDraftChange: (patch: Partial<CustomSolveDraft>) => void
   customDraft: CustomSolveDraft
   boardError: boolean
@@ -26,7 +26,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
   let boardInput: HTMLInputElement | undefined
   return () => {
     const {
-      disabled,
+      unavailableReason,
       onDraftChange,
       customDraft,
       boardError,
@@ -44,11 +44,21 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
       onReturnToStrategy,
     } = handle.props
 
-    if (disabled) {
+    if (unavailableReason) {
       return (
-        <button type="button" class="rw-surface-2 rw-study-matrix-card-heading text-left" data-tst="study-custom-settings" disabled>
-          自定义设置
-        </button>
+        <div class="rw-surface-2" data-tst="study-custom-settings">
+          <button
+            type="button"
+            class="rw-study-matrix-card-heading w-full text-left"
+            aria-describedby="study-custom-settings-reason"
+            disabled
+          >
+            自定义设置
+          </button>
+          <p id="study-custom-settings-reason" class="rw-study-matrix-card-body text-[12px] text-text-secondary">
+            {unavailableReason}
+          </p>
+        </div>
       )
     }
 

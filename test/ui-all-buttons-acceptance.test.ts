@@ -1420,12 +1420,13 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           frequencies: !!document.querySelector('[data-tst^="matrix-action-frequency-"]'),
           train: !!document.querySelector('[data-tst="shrtbtn_practice_spot"]'),
           exportRange: [...document.querySelectorAll('.rw-spot-bar button')].some((button) => button.textContent.includes('复制/导出范围')),
-          lock: !!document.querySelector('[data-tst="study-inline-nodelock"]'),
+          lockEditor: !!document.querySelector('[data-tst="study-inline-nodelock"] input[type="range"]'),
           workerProgress: !!document.querySelector('[data-tst="study-solve-progress-value"]'),
         }))()`,
       )).toMatchObject({ actions: expect.arrayContaining(['Fold', 'Call']), hands: 169, neutralMatrix: true, frequencies: false,
-        train: false, exportRange: false, lock: false, workerProgress: false })
-      expect(await browser.eval(`Boolean(document.querySelector('button[data-tst="study-custom-settings"]:disabled'))`)).toBe(true)
+        train: false, exportRange: false, lockEditor: false, workerProgress: false })
+      expect(await browser.eval(`Boolean(document.querySelector('[data-tst="study-custom-settings"] > button:disabled'))`)).toBe(true)
+      expect(await browser.eval(`document.getElementById('study-custom-settings-reason').textContent`)).toBe('多人翻前暂不支持')
       expect(await browser.eval(`document.querySelector('[data-tst="cfr_solve_btn"]')`)).toBeNull()
       await browser.clickSelector('[data-tst="study-stop-solve"]')
       expect(await browser.eval<string>("document.querySelector('" + status + "')?.textContent ?? ''")).toBe('已停止实时采样')
@@ -2635,12 +2636,17 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(value)).toBe(`${(cell.reach * 100).toFixed(0)}%`)
     try {
       await configureStudySolver(browser, { 'flop-algorithm': 'full-cfr-plus', 'flop-cache': 'only' })
-      expect(await browser.eval(`Boolean(document.querySelector('button${custom}:disabled'))`)).toBe(true)
+      expect(await browser.eval(cardOrder)).toEqual(expectedOrder)
+      expect(await browser.eval(`Boolean(document.querySelector('${custom} > button:disabled'))`)).toBe(true)
+      expect(await browser.eval(`document.getElementById('study-custom-settings-reason').textContent`)).toBe('当前街使用全树算法')
       await configureStudySolver(browser, { 'flop-algorithm': 'auto', 'flop-cache': 'prefer' })
       expect(await browser.eval(`Boolean(document.querySelector('details${custom}:not([open])'))`)).toBe(true)
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
+    await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=C-C-R2.5&history_spot=3`)
+    expect(await browser.eval(cardOrder)).toEqual(expectedOrder)
+    expect(await browser.eval(`document.getElementById('study-custom-settings-reason').textContent`)).toBe('多人翻前暂不支持')
   }, 20_000)
 
   test('Study keeps unavailable hand filters visible and disabled across streets', async () => {
@@ -2655,7 +2661,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       return Object.fromEntries([...buttons].map((button) => {
         const group = button.parentElement.previousElementSibling.textContent.trim();
         return [group + '/' + button.textContent.trim(), {
-          disabled: button.disabled,
+          disabled: button.matches(':disabled'),
           pressed: button.getAttribute('aria-pressed') === 'true',
           opacity: Number(getComputedStyle(button).opacity),
         }];

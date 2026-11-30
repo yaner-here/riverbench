@@ -287,6 +287,7 @@ function formatMatrixMetric(
 }
 
 type StudyMatrixDisplayOptionsProps = {
+  disabled: boolean
   sampled: boolean
   showStats: boolean
   showEquity?: boolean
@@ -296,7 +297,7 @@ type StudyMatrixDisplayOptionsProps = {
 
 export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptionsProps>) {
   return () => {
-    const { sampled, showStats, showEquity = true, matrixDisplay, selectMatrixDisplay } = handle.props
+    const { disabled, sampled, showStats, showEquity = true, matrixDisplay, selectMatrixDisplay } = handle.props
 
     return (
       <div class="rw-surface-2" role="group" aria-label="显示内容" data-tst="study-matrix-display">
@@ -320,6 +321,7 @@ export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptio
               type="button"
               class="rw-filter-pill h-6 px-2 text-[11px]"
               data-tst={`matrix-display-${m}`}
+              disabled={disabled}
               aria-pressed={matrixDisplay === m}
               mix={on('click', () => selectMatrixDisplay(m))}
             >
@@ -335,7 +337,7 @@ export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptio
 type StudyInlineNodelockProps = {
   selectedHand: string | null
   isCellLocked: boolean
-  sampled: boolean
+  unavailableReason?: string
   spot: SpotSolutionModel
   handInRange: boolean
   lockBusy: boolean
@@ -354,7 +356,7 @@ export function StudyInlineNodelock(handle: Handle<StudyInlineNodelockProps>) {
     const {
       selectedHand,
       isCellLocked,
-      sampled,
+      unavailableReason,
       spot,
       handInRange,
       lockBusy,
@@ -375,8 +377,8 @@ export function StudyInlineNodelock(handle: Handle<StudyInlineNodelockProps>) {
           {selectedHand === null ? null : <span class="ml-2 text-primary-main">{selectedHand}{isCellLocked ? ' · 已锁定' : ''}</span>}
         </summary>
         <div class="rw-study-matrix-card-body flex flex-col gap-2 text-[12px]">
-          {sampled ? (
-            <p class="text-text-secondary">多人翻前采样策略暂不支持节点锁定</p>
+          {unavailableReason ? (
+            <p class="text-text-secondary">{unavailableReason}</p>
           ) : selectedHand === null ? (
             <p class="text-text-secondary">在矩阵中选择一手牌</p>
           ) : spot.actions.length === 0 ? (
@@ -419,6 +421,7 @@ export function StudyInlineNodelock(handle: Handle<StudyInlineNodelockProps>) {
 }
 
 type StudyHandFiltersProps = {
+  disabled: boolean
   matrixSearch: string
   filterMadeCat: string
   cachedUniqueMadeCats: string[]
@@ -438,6 +441,7 @@ type StudyHandFiltersProps = {
 export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
   return () => {
     const {
+      disabled,
       matrixSearch,
       filterMadeCat,
       cachedUniqueMadeCats,
@@ -457,7 +461,7 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
     return (
       <details class="rw-surface-2" open data-tst="study-section-filters">
         <summary class="rw-study-matrix-card-heading">手牌筛选</summary>
-        <div class="rw-study-matrix-card-body rw-study-hand-filters flex flex-col gap-2 text-[12px]">
+        <fieldset class="rw-study-matrix-card-body rw-study-hand-filters flex min-w-0 flex-col gap-2 border-0 text-[12px]" disabled={disabled}>
           <input
             type="search"
             value={matrixSearch}
@@ -534,7 +538,7 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
               ))}
             </div>
           </div>
-        </div>
+        </fieldset>
       </details>
     )
   }
