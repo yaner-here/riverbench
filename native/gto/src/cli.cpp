@@ -98,7 +98,7 @@ void output(const SolveResult& r,const Problem& p,const SolveOptions& options,
     auto& ev=r.evaluation;
     std::cout<<"{\"mode\":"<<quote(r.mode==Mode::compact?"compact":"full_tree")<<",\"variant\":"<<quote(variant_name(p.variant))<<",\"algorithm\":"<<quote(r.algorithm==Algorithm::cfr?"cfr":r.algorithm==Algorithm::cfr_plus?"cfr_plus":"dcfr")<<",\"utility_unit\":"<<quote(r.utility_unit==UtilityUnit::chips?"chips":"prize")<<",\"iterations\":"<<r.iterations_completed<<",\"nodes\":"<<r.nodes<<",\"work\":"<<r.work<<",\"joint_hands\":"<<r.joint_hands<<",\"policy_cells\":"<<r.policy_cells<<",\"expected_utility_by_seat\":";
     array_(ev.expected_utility_by_seat,[](auto v){std::cout<<v;});std::cout<<",\"best_response_utility_by_seat\":";array_(ev.best_response_utility_by_seat,[](auto v){std::cout<<v;});std::cout<<",\"nash_conv\":"<<ev.nash_conv;
-    if (r.algorithm == Algorithm::cfr)
+    if (r.algorithm == Algorithm::cfr || r.algorithm == Algorithm::dcfr)
         std::cout << ",\"cfr_update\":" << quote(cfr_update_name(r.cfr_update));
     std::cout << ",\"checkdown_exact\":" << (options.checkdown_exact ? "true" : "false")
               << ",\"checkdown_samples\":" << options.checkdown_samples;

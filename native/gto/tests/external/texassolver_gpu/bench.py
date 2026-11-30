@@ -25,7 +25,7 @@ def chips(bb):
 def expand(weights):
     hands = {}
     frequencies = {hand: float(weight) for hand, weight in weights.items()}
-    assert all(0 < weight <= 1 for weight in frequencies.values())
+    assert all(0 <= weight <= 1 for weight in frequencies.values())
     for first, second in combinations(DECK, 2):
         low, high = first[0], second[0]
         suffix = "" if low == high else "s" if first[1] == second[1] else "o"

@@ -1,6 +1,6 @@
-"""Compare production CFR with independent signed-regret, uniform-average seat updates."""
+"""Compare production CFR and multiplayer DCFR with independent per-seat updates."""
 import argparse
-from decimal import localcontext
+from decimal import Decimal, localcontext
 import json
 from pathlib import Path
 import subprocess
@@ -12,19 +12,26 @@ ROUNDS = 4
 TOLERANCE = 1e-8
 
 
-def average(game):
+def average(game, algorithm):
     with localcontext() as context:
         context.prec = 50
         model = SequenceCfr(game)
-        for _ in range(ROUNDS):
+        for iteration in range(1, ROUNDS + 1):
             for seat in game.players:
-                # Compute regrets under the current joint profile. Keep only this
-                # seat's signed regrets and unweighted average before the next seat acts.
+                # Keep just this seat's update before evaluating the next seat.
                 saved = {i: (model.regrets[i].copy(), model.sums[i].copy())
                          for i in game.players if i != seat}
                 model.step()
                 for i, (regrets, sums) in saved.items():
                     model.regrets[i], model.sums[i] = regrets, sums
+                if algorithm == "dcfr":
+                    t = Decimal(iteration)
+                    positive = t * t.sqrt()
+                    model.regrets[seat] = [
+                        r * (positive / (positive + 1) if r >= 0 else Decimal("0.5"))
+                        for r in model.regrets[seat]
+                    ]
+                    model.sums[seat] = [weight * (t / (t + 1)) ** 2 for weight in model.sums[seat]]
         return model.average()
 
 
@@ -38,47 +45,55 @@ def distance(a, b):
     return max(float(abs(x - y)) for k in a for x, y in zip(a[k], b[k]))
 
 
-def verify_policy(cli, path):
+def verify_policy(cli, path, algorithm="cfr"):
     game = Game(path)
-    expected = average(game)
-    result = solve(cli, path, "cfr", ROUNDS)
-    assert (result["algorithm"], result["cfr_update"], result["iterations"]) == ("cfr", "alternating", ROUNDS)
+    expected = average(game, algorithm)
+    result = solve(cli, path, algorithm, ROUNDS)
+    assert (result["algorithm"], result["cfr_update"], result["iterations"]) == (algorithm, "alternating", ROUNDS)
     native = exported_policy(game, result["strategy"])
     error = distance(expected, native)
     assert error <= TOLERANCE, error
-    target = solve(cli, path, "cfr", ROUNDS, "--target-nash-conv", "0")
+    target = solve(cli, path, algorithm, ROUNDS, "--target-nash-conv", "0")
     assert target["iterations"] == ROUNDS and target["target_met"] is False
     assert target["cfr_update"] == "alternating" and target["strategy"] == result["strategy"]
-    plus = solve(cli, path, "cfr_plus", ROUNDS)
-    assert distance(expected, exported_policy(game, plus["strategy"])) > TOLERANCE
+    if algorithm == "cfr":
+        plus = solve(cli, path, "cfr_plus", ROUNDS)
+        assert distance(expected, exported_policy(game, plus["strategy"])) > TOLERANCE
     return error
 
 
-def check_budget(cli, path):
-    one = solve(cli, path, "cfr", 1, "--max-work", "unlimited", "--target-nash-conv", "none")
+def check_budget(cli, path, algorithm):
+    one = solve(cli, path, algorithm, 1, "--max-work", "unlimited", "--target-nash-conv", "none")
     cap = one["work"]
-    limited = solve(cli, path, "cfr", 500, "--max-work", str(cap))
+    limited = solve(cli, path, algorithm, 500, "--max-work", str(cap))
     assert limited["work"] == cap and limited["iterations"] == 1
     assert limited["stop_reason"] == "work_budget" and limited["target_met"] is None
     assert limited["strategy"] == one["strategy"]
     for target, reason, met in (("0", "work_budget", False), ("10000", "target_reached", True)):
-        checked = solve(cli, path, "cfr", 500, "--max-work", str(cap), "--target-nash-conv", target)
+        checked = solve(cli, path, algorithm, 500, "--max-work", str(cap), "--target-nash-conv", target)
         assert checked["iterations"] == 1 and checked["work"] <= cap
         assert checked["stop_reason"] == reason and checked["target_met"] is met
         assert checked["strategy"] == one["strategy"]
     for target in ([], ["--target-nash-conv", "10000"]):
-        failure = subprocess.run([cli, "solve", path, "--algorithm", "cfr", "--iterations", "500",
+        failure = subprocess.run([cli, "solve", path, "--algorithm", algorithm, "--iterations", "500",
                                   "--max-work", str(cap-1), *target], capture_output=True, text=True)
         assert failure.returncode != 0 and "budget_exceeded" in failure.stderr, failure.stderr
+    # At the first discretionary checkpoint, leave room for the last affordable round.
+    fixed = solve(cli, path, algorithm, 21)
+    capped = solve(cli, path, algorithm, 100, "--max-work", str(fixed["work"]), "--target-nash-conv", "0")
+    assert capped["iterations"] == 21 and capped["stop_reason"] == "work_budget"
+    assert capped["work"] == fixed["work"] and capped["strategy"] == fixed["strategy"]
 
 
 def verify(cli, number):
     path = fixture_path(number, "spot")
-    errors = {str(number): verify_policy(cli, path)}
+    errors = {str(number): verify_policy(cli, path), "dcfr": verify_policy(cli, path, "dcfr")}
     if number == 12:
-        check_budget(cli, path)
+        for algorithm in ("cfr", "dcfr"):
+            check_budget(cli, path, algorithm)
         kuhn = ROOT / "tests/examples/river/kuhn.spot.gto"
         errors["heads_up_kuhn"] = verify_policy(cli, kuhn)
+        assert solve(cli, kuhn, "dcfr", ROUNDS)["cfr_update"] == "simultaneous"
         stopped = solve(cli, kuhn, "cfr", 100, "--target-nash-conv", "10")
         assert stopped["target_met"] and stopped["stop_reason"] == "target_reached" and 0 < stopped["iterations"] < 100
         fixed = solve(cli, kuhn, "cfr", stopped["iterations"])
