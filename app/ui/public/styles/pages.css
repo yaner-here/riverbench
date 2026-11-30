@@ -1241,9 +1241,12 @@ button.rw-matrix-cell:hover,
 
 /* ==================== RESPONSIVE BREAKPOINTS ==================== */
 @media (max-width: 1080px) {
+  .rw-trainer-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   .rw-dash-grid,
   .rw-trainer-shell,
-
   .rw-trainer-rail {
     position: static;
     max-height: none;
