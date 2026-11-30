@@ -482,6 +482,7 @@
 }
 
 .rw-study-matrix {
+  --clr-F: var(--palette-text-secondary);
   container: study-matrix / inline-size;
 }
 
