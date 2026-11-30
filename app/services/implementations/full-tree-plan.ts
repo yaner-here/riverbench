@@ -1,4 +1,4 @@
-import { deck, handClass, parseRange } from '../../data/public/poker.js'
+import { cards, deck, handClass, parseRange, score } from '../../data/public/poker.js'
 import type { FullTreeAlgorithm, FullTreePlan } from '../../data/public/full-tree.ts'
 import { DEFAULT_NASH_CONV_TARGET_BB } from '../../data/public/wasm-solver.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
@@ -43,6 +43,7 @@ function boundedHoldemHands(
   activeOpponents: number[],
   random: () => number,
   board: readonly string[],
+  samplesPerOpponent: number,
 ) {
   const available = new Set(deck.filter((card) => !board.includes(card)))
   const heroClasses = new Map<string, Hand[]>()
@@ -55,18 +56,20 @@ function boundedHoldemHands(
   }
   // Use disjoint candidate cards across seats so combinations between their
   // ranges stay legal. The solver then conditions on the actor's blockers.
-  for (let attempt = 0; attempt <= RANGE_SAMPLE_ATTEMPTS; attempt++) {
+  const lastAttempt = samplesPerOpponent > 2 ? 2 * RANGE_SAMPLE_ATTEMPTS : RANGE_SAMPLE_ATTEMPTS
+  for (let attempt = 0; attempt <= lastAttempt; attempt++) {
     const free = new Set(available)
-    const reserveHero = attempt === RANGE_SAMPLE_ATTEMPTS
-    const variableOpponents = reserveHero ? 0 : MAX_VARIABLE_OPPONENTS
+    const reserveHero = attempt === lastAttempt
+    const samples = attempt < RANGE_SAMPLE_ATTEMPTS ? samplesPerOpponent : 2
+    const counts = activeOpponents.map((_, index) => reserveHero || index >= MAX_VARIABLE_OPPONENTS ? 1 : samples)
     if (reserveHero) reserveHoldemClasses(free)
     const hands: Hand[][] = ranges.map(() => [])
     for (const [index, seat] of activeOpponents.entries()) {
-      const count = index < variableOpponents ? 2 : 1
+      const count = counts[index]!
       for (let i = 0; i < count; i++) {
         const legal = ranges[seat]!.filter((hand) => hand.cards.every((card) => free.has(card)))
         if (!legal.length) break
-        const hand = pickHand(legal, random)
+        const hand = pickHand(legal, count > 2 ? () => (i + random()) / count : random)
         for (const card of hand.cards) free.delete(card)
         // The selection already samples by input weight. Each draw contributes
         // one equal share of the resulting empirical range.
@@ -74,7 +77,7 @@ function boundedHoldemHands(
       }
       if (hands[seat]!.length !== count) break
     }
-    if (activeOpponents.some((seat, index) => hands[seat]!.length !== (index < variableOpponents ? 2 : 1))) continue
+    if (activeOpponents.some((seat, index) => hands[seat]!.length !== counts[index])) continue
     for (const group of heroClasses.values()) {
       const legal = group.flatMap((hand) => {
         const deals = activeOpponents.reduce((count, seat) => count * hands[seat]!
@@ -173,14 +176,23 @@ export function prepareFullTreePlan(
   const checkdownSamples = raisedHoldemPreflop ? RAISED_PREFLOP_RUNOUT_SAMPLES
     : street <= 1 ? EARLY_STREET_RUNOUT_SAMPLES : holeCards === 2 ? allRunouts : 0
   if (holeCards === 2) {
-    const candidates = profile.seats.map((pos) => {
-      const range = estimateStudyPreflopRangeForSeat(position.preflop, pos)
-      return parseRange(range).map(({ a, b, w }) => ({ cards: [deck[a]!, deck[b]!], weight: w }))
-    })
     const activeOpponents = profile.seats.flatMap((pos, index) => index !== actor && survive.has(pos) ? [index] : [])
     const aggressor = profile.seats.indexOf(position.preflop.lastAggressorPos ?? '')
     activeOpponents.sort((a, b) => Number(b === aggressor) - Number(a === aggressor))
-    const coverage = boundedHoldemHands(actor, candidates, activeOpponents, random, board)
+    // Joint-deal counts grow with the product of the per-seat sample sizes.
+    const samplesPerOpponent = !street || !multiwayHoldem ? 2
+      : activeOpponents.length === 2 ? 4 : activeOpponents.length === 3 ? 3 : 2
+    const boardIds = samplesPerOpponent > 2 ? cards(board.join('')) as number[] : []
+    const candidates = profile.seats.map((pos) => {
+      if (!survive.has(pos)) return []
+      const range = estimateStudyPreflopRangeForSeat(position.preflop, pos)
+      const hands = parseRange(range, boardIds).map(({ a, b, w }) => ({
+        cards: [deck[a]!, deck[b]!], weight: w, strength: boardIds.length ? score([...boardIds, a, b]) : 0,
+      }))
+      // Expanded ranges draw from different parts of the weighted made-hand distribution.
+      return boardIds.length ? hands.sort((a, b) => a.strength - b.strength) : hands
+    })
+    const coverage = boundedHoldemHands(actor, candidates, activeOpponents, random, board, samplesPerOpponent)
     for (const [seat, hands] of coverage.hands.entries()) seats[seat]!.hands = hands
     actorRangeClasses = coverage.actorRangeClasses
   } else {

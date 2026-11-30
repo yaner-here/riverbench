@@ -1693,16 +1693,16 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     const key = 'riverbench.study-solver-settings.v1'
     const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
     const waitFor = async (fragment: string) => {
-      const deadline = Date.now() + 15_000
+      const deadline = Date.now() + 45_000
       while (Date.now() < deadline && !(await browser.eval<string>(status)).includes(fragment)) await sleep(40)
       expect(await browser.eval<string>(status)).toContain(fragment)
     }
     try {
-      await browser.navigate(path)
+      await browser.navigate(path, 20_000)
       await waitFor('全树CFR+')
       expect(await browser.eval<string>(status)).toContain('代表范围')
       const evidence = await browser.eval<string>(`document.querySelector('[data-tst="study-full-tree-evidence"]').textContent`)
-      for (const seat of ['HJ', 'CO', 'BTN']) expect(evidence).toContain(seat + ' 2')
+      for (const seat of ['HJ', 'CO', 'BTN']) expect(evidence).toContain(seat + ' 3')
       expect(await browser.eval('window.multiwayPlanRequests')).toBe(1)
       await browser.clickSelector('button[data-hand="72o"]')
       expect(Number.parseFloat(await browser.eval<string>(`document.querySelector('[data-tst="matrix-action-frequency-X"]').textContent`))).toBeGreaterThan(95)
@@ -1710,7 +1710,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
 
       await browser.eval(`sessionStorage.setItem('force-study-budget-error', 'yes');
         localStorage.setItem('${key}', JSON.stringify({flop:{algorithm:'auto',cache:'bypass',wasmBudget:{iterations:5}}}))`)
-      await browser.navigate(path + '&strategy_view=strategy')
+      await browser.navigate(path + '&strategy_view=strategy', 20_000)
       await waitFor('双人近似')
       expect(await browser.eval('window.multiwayPlanRequests')).toBe(1)
       expect(await browser.eval<string>(`document.querySelector('[data-tst="study-browser-solve-evidence"]').textContent`)).toMatch(/迭代次数\s*5 轮/)
@@ -1718,7 +1718,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await browser.eval(`sessionStorage.removeItem('force-study-budget-error'); localStorage.removeItem('${key}')`)
       await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
     }
-  }, 55_000)
+  }, 120_000)
 
   test('Study preserves low-reach Hold’em hands through the reported postflop paths', async () => {
     const browser = cdp

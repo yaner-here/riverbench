@@ -79,7 +79,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     }
     expect(swapped.nashConv).toBe(original.nashConv)
     expect(policy(swapped, swappedBoard, true)).toEqual(policy(original, originalBoard))
-  })
+  }, 30_000)
 
   test('full-tree WASM reports real sampling progress before training can start', () => {
     const plan = prepareFullTreePlan({
@@ -94,6 +94,24 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(progress.at(-1)).toBeGreaterThan(10)
     expect(progress.at(-1)).toBeLessThan(25)
   })
+
+  test('Study increases representative range coverage in three- and four-way postflop pots', () => {
+    const query = { gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', historySpot: 0, board: '5sKs6c' }
+    const wasm = getGtoWasmSync()
+    for (const [preflopActions, opponents, representatives] of [
+      ['F-F-F-R2.5-C-C', ['BB', 'BTN'], 4],
+      ['F-C-C-R2.5-C-F-C-C', ['HJ', 'CO', 'BTN'], 3],
+    ] as const) {
+      const plan = prepareFullTreePlan({ ...query, preflopActions }, 'cfr_plus', 5, null)
+      expect(plan.actorPos).toBe('SB')
+      for (const opponent of opponents) expect(plan.combinationsBySeat[opponent]).toBe(representatives)
+      const result = solveFullTree(plan, wasm)
+      expect(result.jointHands).toBeGreaterThan(169 * 2 ** opponents.length)
+      expect(result.rows).toHaveLength(169)
+      expect(result.iterations).toBe(5)
+      expect(result.stopReason).toBe('iteration_limit')
+    }
+  }, 30_000)
 
   test('full-tree WASM completes all 50 requested rounds in NL25 30bb after the first limp', () => {
     const plan = prepareFullTreePlan({
