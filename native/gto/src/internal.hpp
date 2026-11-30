@@ -34,9 +34,14 @@ Table table(const Problem& p);
 void validate(const Problem& p, bool check_actor = true);
 size_t live(const Table& t);
 Chips pot(const Table& t);
+Chips price_to_call(const Problem& p, const Table& t);
 std::vector<Action> actions(const Problem& p, const Table& t, const History& h);
 void act(const Problem& p, Table& t, Action a);
 void deal(const Problem& p, Table& t, const Cards& cards);
+// A 13-bit face mask per suit in four 16-bit lanes.
+inline Mask suit_bit(int index){return Mask{1}<<((index%4)*16+index/4);}
+Mask suit_bits(const Cards& cards);
+int holdem_rank(Mask suits);
 int rank(Variant v, const Cards& board, const Cards& hand);
 Vec settle(const Problem& p, const Table& t, const Ranks& ranks, bool dealt_to_showdown = false);
 }

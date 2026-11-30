@@ -1,0 +1,33 @@
+river-gto-v1
+# 30 BB each; 12 chips/BB. SB, BB, UTG, HJ, CO, BTN.
+# UTG and HJ limp; CO raises to 2.5 BB; BTN cold calls; SB squeezes
+# to 10 BB. BB/UTG/HJ fold; CO calls. BTN decides fold or call 7.5 BB.
+# Hole cards (including folds) are conditioned on for this diagnostic.
+mode custom 0 12
+variant nlhe
+utility chip_ev
+limits 64 1 300000 50000000 128 100
+state 5 0 120 90 2 12 0 1 1
+straddle -1 0
+rake 0 0 0 0
+board 0
+seats 6
+seat 240 120 120 0 0 120 1
+hand 1 Ac As
+seat 348 12 12 0 1 -1 1
+hand 1 6h 5d
+seat 348 12 12 0 1 12 1
+hand 1 9c 8c
+seat 348 12 12 0 1 12 1
+hand 1 Jc Qc
+seat 240 120 120 0 0 120 1
+hand 1 Kc Kh
+seat 330 30 30 0 0 30 2
+hand 3 Ah Ad
+hand 2 Ad Kd
+raises 0 2
+raises 1 0
+raises 2 0
+raises 3 0
+initial_street_only 1
+checkdown_exact 1

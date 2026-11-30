@@ -1,0 +1,29 @@
+river-gto-v1
+mode custom 0 2
+variant nlhe
+utility icm
+board 0
+deck 12 2d 3h 4c 5s 6d 7h 8c 9c Td Js Qc Ah
+limits 256 1 200000 20000000 64 10000
+state 0 0 61 36 4 2 0 1 1
+straddle -1 0
+seats 3
+prizes 90 48 20
+off_table 55 92
+seat 61 18 18 0 0 18 3
+hand 3 Ah As
+hand 2 Ad Qc
+hand 3 6c 7c
+seat 0 25 25 0 0 25 2
+hand 3 Qd Qh
+hand 2 9d 9s
+seat 0 61 61 0 0 61 2
+hand 3 Kh Ks
+hand 1 Ac Kc
+raises 0 4
+sizes 0 6 18 25 61
+raises 1 0
+raises 2 0
+raises 3 0
+initial_street_only 1
+checkdown_exact 1

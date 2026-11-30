@@ -1,6 +1,8 @@
 #include "gto_input.hpp"
 #include "internal.hpp"
 #include <charconv>
+#include <cstring>
+#include <cstdlib>
 
 namespace riverbench::input {
 using namespace solver::impl;
@@ -8,8 +10,51 @@ using Tokens=std::vector<std::string>;
 Chips number(const std::string& s){
     Chips x{};auto r=std::from_chars(s.data(),s.data()+s.size(),x);require(r.ec==std::errc{}&&r.ptr==s.data()+s.size(),"invalid integer "+s);return x;
 }
-size_t index_(const std::string& s){auto x=number(s);require(x>=0,"expected nonnegative integer");return size_t(x);}
+namespace {
+template <typename T>
+T unsigned_number(const std::string& text, const char* expected, bool positive = false) {
+    T value{};
+    const auto end = text.data() + text.size();
+    const auto parsed = std::from_chars(text.data(), end, value);
+    require(parsed.ec == std::errc{} && parsed.ptr == end && (!positive || value != 0),
+            std::string(expected) + ": " + text);
+    return value;
+}
+}
+
+size_t index_(const std::string& text) {
+    return unsigned_number<size_t>(text, "expected a nonnegative integer in range");
+}
+size_t iteration_limit(const std::string& text) {
+    return unsigned_number<size_t>(text, "iterations must be a positive integer in range", true);
+}
+std::optional<std::uint64_t> work_limit(const std::string& text) {
+    if (text == "unlimited") return std::nullopt;
+    return unsigned_number<std::uint64_t>(text, "max work must be unlimited or a positive 64-bit integer", true);
+}
+
 double real(const std::string& s){size_t n;double x=std::stod(s,&n);require(n==s.size()&&std::isfinite(x),"invalid number");return x;}
+std::optional<double> nash_target(const std::string& text, double unit) {
+    if (text == "none") return std::nullopt;
+    const char* begin = text.c_str();
+    char* end = nullptr;
+    const double value = std::strtod(begin, &end);
+    const std::string error = "NashConv target must be none or a representable finite nonnegative number: " + text;
+    require(end != begin && end == begin + text.size() && std::isfinite(value) && value >= 0, error);
+    if (value == 0) {
+        // Some C runtimes set ERANGE both for rounded zero and for representable
+        // subnormals. An exact textual zero has only zeros in its significand.
+        const char* digits = begin + std::strspn(begin, " +-\t\r\n\f\v");
+        const bool hex = digits[0] == '0' && (digits[1] == 'x' || digits[1] == 'X');
+        if (hex) digits += 2;
+        const char* stop = digits + std::strspn(digits, "0.");
+        require(stop == end || (hex ? *stop == 'p' || *stop == 'P' : *stop == 'e' || *stop == 'E'), error);
+    }
+    const double target = value * unit;
+    require(std::isfinite(target) && (value == 0 || target > 0),
+            "NashConv target is out of range in solver utility units");
+    return target;
+}
 bool flag(const std::string& s){require(s=="0"||s=="1","expected 0 or 1");return s=="1";}
 Action action(const std::string& s){
     if(s=="check")return {ActionKind::check};
@@ -40,6 +85,14 @@ Algorithm algorithm(const std::string& s){
     if(s=="dcfr")return Algorithm::dcfr;
     fail(ErrorCode::invalid_input,"invalid algorithm");return {};
 }
+const char* cfr_update_name(CfrUpdate update) {
+    switch (update) {
+        case CfrUpdate::simultaneous: return "simultaneous";
+        case CfrUpdate::alternating: return "alternating";
+    }
+    throw Error{ErrorCode::invalid_input, "unknown CFR update"};
+}
+
 Input read(std::istream& file){
     Input in;auto& p=in.p;size_t expected_seats=0,remaining=0,line=0;bool header=false;
     std::string utility="chip_ev",raw;
@@ -66,7 +119,7 @@ Input read(std::istream& file){
             else if(key=="off_table"){for(size_t i=1;i<w.size();++i)icm.off_table_stacks.push_back(number(w[i]));}
             else if(key=="bounties"){require(w.size()>=4,"bounties CASH_FRACTION PROGRESSIVE_FACTOR PER_SEAT...");bounty.cash_fraction=real(w[1]);bounty.progressive_value_factor=real(w[2]);for(size_t i=3;i<w.size();++i)bounty.by_seat.push_back(real(w[i]));}
             else if(key=="limits"){require(w.size()==7||w.size()==8,"limits ITER THREADS NODES WORK DEPTH JOINT [CELLS]");
-                in.o.budget={index_(w[1]),index_(w[2]),index_(w[3]),index_(w[4]),index_(w[5]),index_(w[6]),w.size()==8?index_(w[7]):1000000};}
+                in.o.budget={iteration_limit(w[1]),index_(w[2]),index_(w[3]),work_limit(w[4]),index_(w[5]),index_(w[6]),w.size()==8?index_(w[7]):1000000};}
             else if(key=="state"){
                 count(10);if(w[1]=="-1")p.state.actor.reset();else p.state.actor=index_(w[1]);p.postflop_first=index_(w[2]);
                 p.state.current_bet=number(w[3]);p.state.last_full_raise=number(w[4]);p.state.raises_this_street=index_(w[5]);p.minimum_bet=number(w[6]);p.state.external_dead_pot=number(w[7]);p.allow_limp=flag(w[8]);p.allow_cold_call=flag(w[9]);
@@ -94,6 +147,9 @@ Input read(std::istream& file){
             else if(key=="play"){require(w.size()==3||(w.size()==4&&w[2]=="raise_to"),"invalid play");in.path.emplace_back(PlayedAction{index_(w[1]),action(w.size()==4?w[2]+":"+w[3]:w[2])});}
             else if(key=="deal"){require(w.size()>1,"missing deal");in.path.emplace_back(DealCards{Cards(w.begin()+1,w.end())});}
             else if(key=="algorithm"){count(2);in.o.algorithm=algorithm(w[1]);}
+            else if(key=="target_nash_conv"){count(2);in.o.target_nash_conv=nash_target(w[1]);}
+            else if(key=="checkdown_exact"){count(2);in.o.checkdown_exact=flag(w[1]);}
+            else if(key=="checkdown_samples"){count(2);in.o.checkdown_samples=index_(w[1]);}
             else if(key=="initial_street_only"){count(2);in.o.initial_street_only=flag(w[1]);}
             else require(false,"unknown directive "+key);
         }catch(const Error& e){fail(e.code,"line "+std::to_string(line)+": "+e.message);}

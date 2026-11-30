@@ -184,11 +184,15 @@ Model read_model(const char* data, std::size_t length, bool compact = false) {
     in.expect("utility");
     const auto utility = in.word();
     in.expect("limits");
-    o.budget.iterations = in.count(100'000);
+    o.budget.iterations = input::iteration_limit(in.word());
+    // gto_compact_step returns the cumulative iteration count as a signed int.
+    if (compact) require(o.budget.iterations <= std::size_t(std::numeric_limits<int>::max()),
+                         "iteration limit exceeds the compact ABI return type");
     in.count(1024);  // WebAssembly uses one worker thread per solve.
     o.budget.max_nodes = in.count(2'000'000);
-    // Zero leaves the work-count limit unset for browser models.
-    if (const auto max_work = in.count(2'000'000'000)) o.budget.max_work = max_work;
+    // Existing browser models use 0 for unlimited work.
+    const auto max_work = in.word();
+    if (max_work != "0") o.budget.max_work = input::work_limit(max_work);
     o.budget.max_depth = in.count(1024);
     o.budget.max_joint_hands = in.count(3'000'000);
     o.budget.max_policy_cells = 1'000'000;
@@ -302,7 +306,7 @@ Model read_model(const char* data, std::size_t length, bool compact = false) {
     }
     if (compact && in.consume("target_nash_conv")) {
         const double unit = model.prize_pool > 0 ? model.prize_pool / 100.0 : double(p.chips_per_bb);
-        model.options.target_nash_conv = in.real() * unit;
+        model.options.target_nash_conv = input::nash_target(in.word(), unit);
     }
     in.end();
     return model;
@@ -340,10 +344,11 @@ ReplayResult apply_trace(Problem& problem, Tokens& trace, SolveOptions& options,
     }
     problem.runout_deck = trace.cards(trace.count(52));
     if (trace.consume("checkdown_samples")) options.checkdown_samples = trace.count(128);
+    if (trace.consume("checkdown_exact")) options.checkdown_exact = trace.flag();
+    require(!(options.checkdown_exact && options.checkdown_samples), "cannot combine exact and sampled checkdown");
     if (trace.consume("target_nash_conv")) {
-        const double display_target = trace.real();
         const double unit = prize_pool > 0 ? prize_pool / 100.0 : double(problem.chips_per_bb);
-        options.target_nash_conv = display_target * unit;
+        options.target_nash_conv = input::nash_target(trace.word(), unit);
     }
     trace.end();
     auto result = replay(start, forced, history);
@@ -464,7 +469,9 @@ void write_compact(const Problem& p, const SolveResult& result) {
 }
 
 extern "C" {
+#ifdef __wasm__
 __attribute__((import_module("env"), import_name("gto_full_tree_progress")))
+#endif
 void gto_full_tree_progress(unsigned percent);
 
 int gto_engine_abi() { return 0x43505017; }
@@ -567,14 +574,20 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
         const auto root = root_history(p);
         std::ostringstream out;
         out << std::setprecision(std::numeric_limits<double>::max_digits10)
-            << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(algorithm_name(o.algorithm))
-            << ",\"iterations\":" << solved.iterations_completed << ",\"stopReason\":" << std::quoted(stop_reason_name(solved.stop_reason))
+            << "{\"engine\":\"cpp17\",\"algorithm\":" << std::quoted(algorithm_name(solved.algorithm));
+        if (solved.algorithm == Algorithm::cfr)
+            out << ",\"cfrUpdate\":" << std::quoted(input::cfr_update_name(solved.cfr_update));
+        out << ",\"iterations\":" << solved.iterations_completed << ",\"stopReason\":" << std::quoted(stop_reason_name(solved.stop_reason))
             << ",\"nodes\":" << solved.nodes
             << ",\"jointHands\":" << solved.joint_hands << ",\"checkdownSamples\":" << o.checkdown_samples
+            << ",\"checkdownExact\":" << (o.checkdown_exact ? "true" : "false")
+            << ",\"runoutDeckSize\":" << (p.runout_deck.empty() ? 52 : p.runout_deck.size())
+            << ",\"rootBoardCards\":" << p.state.board.size()
+            << ",\"utilityUnit\":" << std::quoted(solved.utility_unit == UtilityUnit::chips ? "chips" : "prize")
             << ",\"nashConv\":" << solved.evaluation.nash_conv << ",\"chipsPerBb\":" << p.chips_per_bb
             << ",\"prizePool\":" << model.prize_pool << ",\"pot\":" << snapshot.pot << ",\"stack\":" << seat.behind
             << ",\"allInTo\":" << seat.behind + seat.street_committed
-            << ",\"call\":" << std::min(seat.behind, p.state.current_bet - seat.street_committed) << ",\"rows\":[";
+            << ",\"call\":" << std::min(seat.behind, price_to_call(p, table(p)) - seat.street_committed) << ",\"rows\":[";
         bool sep = false;
         for (const auto& row : solved.strategy) {
             if (row.decision.seat != actor || !row.decision.history.empty()) continue;

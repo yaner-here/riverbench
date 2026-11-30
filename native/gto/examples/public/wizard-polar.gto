@@ -1,0 +1,22 @@
+# GTO Wizard, How to solve toy games, Polarized vs Bluff Catcher.
+river-gto-v1
+mode custom 0 1
+variant nlhe
+utility chip_ev
+limits 12000 1 300000 30000000 128 100
+state 0 0 0 1 0 1 0 1 1
+straddle -1 0
+rake 1 0 0 0
+board 5 2c 2d 2h 3s 3c
+deck 5 2c 2d 2h 3s 3c
+seats 2
+seat 10 5 0 0 0 -1 2
+hand 1 As Ah
+hand 1 Qs Qh
+seat 10 5 0 0 0 -1 1
+hand 1 Ks Kh
+raises 0 0
+raises 1 0
+raises 2 0
+raises 3 1
+bets 3 10

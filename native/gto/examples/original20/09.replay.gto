@@ -1,0 +1,44 @@
+river-gto-v1
+mode custom 0 2
+variant nlhe
+utility icm
+limits 32 1 600000 30000000 128 100
+deck 0
+prizes 100 70 45
+board 0
+state 2 0 2 2 0 2 0 1 1
+seats 6
+seat 47 1 1 0 0 -1 1
+hand 1 2d 3c
+seat 33 2 2 0 0 -1 1
+hand 1 4h 5c
+seat 110 0 0 0 0 -1 2
+hand 2 As Ad
+hand 3 Qs Qc
+seat 62 0 0 0 0 -1 1
+hand 1 6h 7c
+seat 95 0 0 0 0 -1 3
+hand 3 Ah Ad
+hand 2 Jd Td
+hand 4 6s 6d
+seat 92 0 0 0 0 -1 1
+hand 1 Ts Qh
+bets 0 8 22
+sizes 0 8 22
+bets 1 13 32
+sizes 1 13 32
+posts 5 0 1 1 2
+play 2 call
+play 3 call
+play 4 raise_to 8
+play 5 call
+play 0 fold
+play 1 call
+play 2 raise_to 22
+play 3 fold
+play 4 call
+play 5 fold
+play 1 call
+deal Kd 8s 2h
+play 1 raise_to 13
+play 2 raise_to 32

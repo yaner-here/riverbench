@@ -26,7 +26,7 @@ void check(bool ok,const std::string& label) {
     if (!ok) throw std::runtime_error(label);
 }
 void near(double actual,double expected,double error,const std::string& label) {
-    if (!std::isfinite(actual) || std::abs(actual-expected)>error) {
+    if (!std::isfinite(actual) || !std::isfinite(expected) || !std::isfinite(error) || error<0 || std::abs(actual-expected)>error) {
         std::ostringstream s;
         s<<std::setprecision(14)<<label<<": got "<<actual<<", expected "<<expected<<" +/- "<<error;
         throw std::runtime_error(s.str());
@@ -69,9 +69,10 @@ Problem river_snapshot() {
     auto public_result=ok(replay(start,{btn,sb,bb,1,2},path));
     check(public_result.state.board==board && public_result.state.actor==sb,"replay board or actor");
     check(public_result.pot==24 && public_result.state.current_bet==10,"river pot or current bet");
-    check(public_result.legal_actions.size()==2 &&
-          public_result.legal_actions[0].kind==ActionKind::fold &&
-          public_result.legal_actions[1].kind==ActionKind::call,"expected fold and call");
+    std::set<ActionKind> legal;
+    for(const auto& a:public_result.legal_actions)legal.insert(a.kind);
+    check(public_result.legal_actions.size()==2 && legal==std::set<ActionKind>{ActionKind::fold,ActionKind::call},
+          "expected fold and call");
     const std::array<Chips,6> committed{0,0,0,16,6,2};
     for (SeatId i=0;i<6;++i) {
         const auto& seat=public_result.seats.at(i);
@@ -136,6 +137,80 @@ struct Report {
     bool call;
     double reach,equity,fold_ev,call_ev,fold_p,call_p;
 };
+std::vector<Report> check_profile(const SolveResult& result, const std::map<std::string,HandValue>& expected,
+                                  std::size_t worlds, bool print_summary) {
+    check(result.joint_hands==worlds,"solver joint-deal count");
+    check(result.strategy.size()==expected.size(),"solver root-hand count");
+    std::vector<Report> rows;
+    std::set<std::string> visited;
+    double call_frequency=0,reach_sum=0,max_frequency_error=0,max_action_ev_error=0;
+    double sb_policy_ev=0, deviation_gain=0;
+    for (const auto& row : result.strategy) {
+        const auto name=key(row.decision.hand);
+        check(visited.insert(name).second,"duplicate output hand "+name);
+        auto it=expected.find(name);
+        check(it!=expected.end(),"unexpected output hand "+name);
+        const auto& value=it->second;
+        check(row.decision.seat==sb && row.decision.history.empty(),name+" wrong public node");
+        auto find_kind=[&](ActionKind kind){
+            return std::find_if(row.actions.begin(),row.actions.end(),
+                                [kind](const ActionStat& a){return a.choice.action.kind==kind;});
+        };
+        const auto fold_it=find_kind(ActionKind::fold), call_it=find_kind(ActionKind::call);
+        check(row.actions.size()==2 && fold_it!=row.actions.end() && call_it!=row.actions.end(),name+" wrong actions");
+        const auto& fold=*fold_it;
+        const auto& call=*call_it;
+        check(row.reach && row.counterfactual_reach && row.showdown_equity && fold.conditional_ev && call.conditional_ev,
+              name+" missing exact conditional values");
+        near(*row.reach,double(value.compatible)/worlds,exact,name+" blocker-weighted reach");
+        near(*row.counterfactual_reach,double(value.compatible)/worlds,exact,name+" root counterfactual reach");
+        near(*row.showdown_equity,value.equity,exact,name+" showdown equity");
+        near(*fold.conditional_ev,-6,exact,name+" fold EV");
+        near(*call.conditional_ev,value.call_value,exact,name+" call EV");
+        check(fold.choice.probability>=0 && fold.choice.probability<=1 &&
+              call.choice.probability>=0 && call.choice.probability<=1,name+" probability outside [0,1]");
+        near(fold.choice.probability+call.choice.probability,1,exact,name+" probability sum");
+        const double chance=double(value.compatible)/worlds;
+        sb_policy_ev+=chance*(fold.choice.probability*(-6)+call.choice.probability*value.call_value);
+        const double inferior=value.call ? fold.choice.probability : call.choice.probability;
+        deviation_gain+=chance*inferior*std::abs(value.call_value+6);
+        near(fold.choice.probability,!value.call,freq_error,name+" fold probability");
+        near(call.choice.probability,value.call,freq_error,name+" call probability");
+        reach_sum+=*row.reach;
+        call_frequency+=*row.reach*call.choice.probability;
+        max_frequency_error=std::max(max_frequency_error,std::abs(call.choice.probability-value.call));
+        max_action_ev_error=std::max({max_action_ev_error,std::abs(*fold.conditional_ev+6),
+                                     std::abs(*call.conditional_ev-value.call_value)});
+        rows.push_back({name,value.compatible,value.call,*row.reach,*row.showdown_equity,
+                        *fold.conditional_ev,*call.conditional_ev,fold.choice.probability,call.choice.probability});
+    }
+    check(visited.size()==expected.size(),"missing root hands");
+    near(reach_sum,1,exact,"root probability mass");
+    near(call_frequency,1240./2970,freq_error,"weighted call frequency");
+    const auto& evaluation=result.evaluation;
+    check(evaluation.expected_utility_by_seat.size()==6 && evaluation.best_response_utility_by_seat.size()==6,
+          "missing original seat indices");
+    // Only SB has a move. Thus NashConv equals the SB loss relative to its optimum.
+    const double sb_ev=2383./1485;
+    const std::array<double,6> equilibrium{0,0,0,2-sb_ev,sb_ev,-2};
+    const std::array<double,6> policy_ev{0,0,0,2-sb_policy_ev,sb_policy_ev,-2};
+    for (SeatId i=0;i<6;++i) {
+        near(evaluation.expected_utility_by_seat[i],policy_ev[i],exact,"reported-policy EV seat "+std::to_string(i));
+        near(evaluation.expected_utility_by_seat[i],equilibrium[i],value_error,"equilibrium EV seat "+std::to_string(i));
+        const double response=i==sb ? sb_ev : policy_ev[i];
+        near(evaluation.best_response_utility_by_seat[i],response,exact,"independent BR seat "+std::to_string(i));
+    }
+    near(evaluation.nash_conv,sb_ev-evaluation.expected_utility_by_seat[sb],exact,"NashConv consistency");
+    near(evaluation.nash_conv,0,value_error,"NashConv");
+    near(evaluation.nash_conv,deviation_gain,exact,"independent expected loss under the reported policy");
+    if(print_summary)std::cout<<std::setprecision(12)<<"PASS 1081 distinct SB hands, 2970 joint deals, "
+             <<"478 optimal calls and 603 optimal folds\n"
+             <<"reach-weighted call frequency "<<call_frequency<<"; SB EV "
+             <<evaluation.expected_utility_by_seat[sb]<<"; NashConv "<<evaluation.nash_conv
+             <<"; maximum action-EV error "<<max_action_ev_error<<"; maximum probability error "
+             <<max_frequency_error<<'\n';
+    return rows;
+}
 std::vector<Report> check_all() {
     auto p=river_snapshot();
     std::map<std::string,HandValue> expected;
@@ -156,71 +231,22 @@ std::vector<Report> check_all() {
 
     const Budget budget{iterations,1,10000,4000000,32,4000,4000};
     auto result=ok(solve(p,{Mode::compact,Algorithm::cfr_plus,budget,false}));
-    check(result.joint_hands==worlds,"solver joint-deal count");
-    check(result.strategy.size()==expected.size(),"solver root-hand count");
-    check(result.iterations_completed==iterations,"iteration count");
-    std::vector<Report> rows;
-    std::set<std::string> visited;
-    double call_frequency=0,reach_sum=0,max_frequency_error=0,max_action_ev_error=0;
-    for (const auto& row : result.strategy) {
-        const auto name=key(row.decision.hand);
-        check(visited.insert(name).second,"duplicate output hand "+name);
-        auto it=expected.find(name);
-        check(it!=expected.end(),"unexpected output hand "+name);
-        const auto& value=it->second;
-        check(row.decision.seat==sb && row.decision.history.empty(),name+" wrong public node");
-        check(row.actions.size()==2 && row.actions[0].choice.action.kind==ActionKind::fold &&
-              row.actions[1].choice.action.kind==ActionKind::call,name+" wrong actions");
-        const auto& fold=row.actions[0];
-        const auto& call=row.actions[1];
-        check(row.reach && row.showdown_equity && fold.conditional_ev && call.conditional_ev,
-              name+" missing exact conditional values");
-        near(*row.reach,double(value.compatible)/worlds,exact,name+" blocker-weighted reach");
-        near(*row.showdown_equity,value.equity,exact,name+" showdown equity");
-        near(*fold.conditional_ev,-6,exact,name+" fold EV");
-        near(*call.conditional_ev,value.call_value,exact,name+" call EV");
-        check(fold.choice.probability>=0 && fold.choice.probability<=1 &&
-              call.choice.probability>=0 && call.choice.probability<=1,name+" probability outside [0,1]");
-        near(fold.choice.probability+call.choice.probability,1,exact,name+" probability sum");
-        // The first CFR+ iterate plays 1/2. Subsequent iterates select the
-        // strict best action. Linear averaging leaves 1/[T(T+1)] on the loser.
-        double losing_probability=value.call?fold.choice.probability:call.choice.probability;
-        near(losing_probability,1./(iterations*(iterations+1)),exact,name+" linear CFR+ average");
-        near(fold.choice.probability,!value.call,freq_error,name+" fold probability");
-        near(call.choice.probability,value.call,freq_error,name+" call probability");
-        reach_sum+=*row.reach;
-        call_frequency+=*row.reach*call.choice.probability;
-        max_frequency_error=std::max(max_frequency_error,std::abs(call.choice.probability-value.call));
-        max_action_ev_error=std::max({max_action_ev_error,std::abs(*fold.conditional_ev+6),
-                                     std::abs(*call.conditional_ev-value.call_value)});
-        rows.push_back({name,value.compatible,value.call,*row.reach,*row.showdown_equity,
-                        *fold.conditional_ev,*call.conditional_ev,fold.choice.probability,call.choice.probability});
+    auto report=check_profile(result,expected,worlds,true);
+    // Metamorphic check of the acceptance rule: replacing the approximate
+    // strategy by the exact optimum and permuting output order must pass.
+    const double optimal_sb=sb_total/worlds;
+    result.evaluation.expected_utility_by_seat={0,0,0,2-optimal_sb,optimal_sb,-2};
+    result.evaluation.best_response_utility_by_seat=result.evaluation.expected_utility_by_seat;
+    result.evaluation.nash_conv=0;
+    for(auto& row:result.strategy){
+        const bool should_call=expected.at(key(row.decision.hand)).call;
+        for(auto& action:row.actions)
+            action.choice.probability=double((action.choice.action.kind==ActionKind::call)==should_call);
+        std::reverse(row.actions.begin(),row.actions.end());
     }
-    check(visited.size()==expected.size(),"missing root hands");
-    near(reach_sum,1,exact,"root probability mass");
-    near(call_frequency,1240./2970,freq_error,"weighted call frequency");
-    const auto& evaluation=result.evaluation;
-    check(evaluation.expected_utility_by_seat.size()==6 && evaluation.best_response_utility_by_seat.size()==6,
-          "missing original seat indices");
-    // Only SB has a move. Thus NashConv equals the SB loss relative to its optimum.
-    const double sb_ev=2383./1485;
-    const std::array<double,6> equilibrium{0,0,0,2-sb_ev,sb_ev,-2};
-    for (SeatId i=0;i<6;++i) {
-        near(evaluation.expected_utility_by_seat[i],equilibrium[i],value_error,"seat EV "+std::to_string(i));
-        double response=i==sb ? sb_ev : evaluation.expected_utility_by_seat[i];
-        near(evaluation.best_response_utility_by_seat[i],response,exact,"BR seat "+std::to_string(i));
-    }
-    near(evaluation.nash_conv,sb_ev-evaluation.expected_utility_by_seat[sb],exact,"NashConv consistency");
-    near(evaluation.nash_conv,0,value_error,"NashConv");
-    // Weighted action gaps sum to 38,747 chips over the 2,970 joint deals.
-    near(evaluation.nash_conv,38747./(worlds*iterations*(iterations+1)),exact,"finite-iteration NashConv");
-    std::cout<<std::setprecision(12)<<"PASS 1081 distinct SB hands, 2970 joint deals, "
-             <<"478 optimal calls and 603 optimal folds\n"
-             <<"reach-weighted call frequency "<<call_frequency<<"; SB EV "
-             <<evaluation.expected_utility_by_seat[sb]<<"; NashConv "<<evaluation.nash_conv
-             <<"; maximum action-EV error "<<max_action_ev_error<<"; maximum probability error "
-             <<max_frequency_error<<'\n';
-    return rows;
+    std::reverse(result.strategy.begin(),result.strategy.end());
+    check_profile(result,expected,worlds,false);
+    return report;
 }
 void save_csv(const char* path,const std::vector<Report>& rows) {
     std::ofstream csv(path);

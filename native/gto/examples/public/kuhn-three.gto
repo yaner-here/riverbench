@@ -1,0 +1,32 @@
+# Three-player Kuhn poker. See AAMAS 2013 Szafron et al., Tables 1-3.
+river-gto-v1
+mode custom 0 1
+variant nlhe
+utility chip_ev
+limits 12000 1 300000 250000000 128 100
+state 0 0 0 1 0 1 0 1 1
+straddle -1 0
+rake 1 0 0 0
+board 5 2c 2d 2h 3s 3c
+deck 5 2c 2d 2h 3s 3c
+seats 3
+seat 1 1 0 0 0 -1 4
+hand 1 Js Jh
+hand 1 Qs Qh
+hand 1 Ks Kh
+hand 1 As Ah
+seat 1 1 0 0 0 -1 4
+hand 1 Js Jh
+hand 1 Qs Qh
+hand 1 Ks Kh
+hand 1 As Ah
+seat 1 1 0 0 0 -1 4
+hand 1 Js Jh
+hand 1 Qs Qh
+hand 1 Ks Kh
+hand 1 As Ah
+raises 0 0
+raises 1 0
+raises 2 0
+raises 3 1
+bets 3 1

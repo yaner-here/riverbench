@@ -17,6 +17,8 @@ DECK = ["2c", "3d", "7h", "8s", "9c", "4d"]
 PAIRS = ["AsAh", "KsKh", "QsQh", "JsJh", "TsTh", "AdAc", "KdKc", "QdQc", "JdJc"]
 SECOND = ["5c6c", "5d6d", "5h6h", "5s6s", "TsJs", "TcJc", "ThJh", "TdJd", "AcKc"]
 
+SOLVE_TIMEOUT = None
+
 class InputError(Exception):
     def __init__(self, text, code="invalid_input"):
         super().__init__(text)
@@ -40,7 +42,7 @@ def start(form):
     depth, bb = int(form["depth"]), int(form["bb"])
     check(2 <= depth <= 500 and 2 <= bb <= 1000 and bb % 2 == 0, "深度或大盲无效")
     deck = cards(form["deck"])
-    check(len(deck) >= 5, "从翻前开始回放时，受限牌堆至少需要五张牌")
+    check(not deck or len(deck) >= 5, "从翻前开始回放时，受限牌堆至少需要五张牌")
     sbseat, bbseat = (0,1) if n == 2 else (1,2)
     post = (bbseat+1)%n
     entries = form["ranges"]
@@ -61,27 +63,58 @@ def start(form):
     return dict(actor=post,board=[],current_bet=bb,last_full_raise=bb,raises_this_street=0,
                 external_dead_pot=0,seats=seats,pot=bb+bb//2), (0,sbseat,bbseat,bb//2,bb)
 
-def encode(form, state, reduced=False):
+def positive_integer(value, label):
+    # The browser sends decimal text to preserve large integer budgets.
+    if isinstance(value, str):
+        value = value.strip()
+        check(value.isascii() and value.isdecimal(), f"{label}需要整数")
+        value = int(value)
+    elif isinstance(value, float) and value.is_integer() and value <= 2**53-1:
+        value = int(value)
+    check(type(value) is int and 0 < value < 2**64, f"{label}需要 64 位正整数")
+    return value
+
+def work_limit(value):
+    if value is None or isinstance(value, str) and value.strip() in ("", "unlimited"):
+        return "unlimited"
+    return positive_integer(value, "工作量上限")
+
+def target_value(value):
+    if value is None or isinstance(value, str) and value.strip() in ("", "none"):
+        return None
+    check(type(value) in (int, float, str), "NashConv 目标需要非负有限数")
+    try:
+        number = float(value)
+    except (OverflowError, ValueError):
+        raise InputError("NashConv 目标需要非负有限数")
+    check(math.isfinite(number) and number >= 0, "NashConv 目标需要非负有限数")
+    text = str(value).strip()
+    check(len(text.split()) == 1, "NashConv 目标需要单个数值")
+    return text
+
+def encode(form, state, reduced=False, future_betting=False):
     bb = int(form["bb"])
     first = 1 if not reduced else 0
     seats, board = state["seats"], state["board"]
     deck = cards(form["deck"])
-    iterations = int(form["iterations"])
-    check(1<=iterations<=10000,"迭代范围为 1–10000")
+    iterations = positive_integer(form["iterations"], "迭代次数")
+    work = work_limit(form.get("max_work"))
+    target = target_value(form.get("target_nash_conv"))
     current = 0 if not board else len(board)-2
     active = state["actor"] if state["actor"] is not None else -1
     rows = ["river-gto-v1",f"mode custom 0 {bb}","variant "+form["variant"],"utility chip_ev",
-            f"limits {iterations} 1 175000 18000000 128 12000 250000",
+            f"limits {iterations} 1 175000 {work} 128 12000 250000",
             f"state {active} {first} {state['current_bet']} {state['last_full_raise']} {state['raises_this_street']} {bb} {state['external_dead_pot']} 1 1",
             "board "+" ".join(map(str,[len(board)]+board)), "deck "+" ".join(map(str,[len(deck)]+deck)),
             f"seats {len(seats)}"]
+    if target is not None:
+        rows.append(f"target_nash_conv {target}")
     for s in seats:
         rows.append("seat "+" ".join(map(str,[s["behind"],s["committed"],s["street_committed"],s["dead_committed"],int(s["folded"]),
                          -1 if s["last_acted_price"] is None else s["last_acted_price"],len(s["range"])])))
         rows.extend("hand "+str(h["weight"])+" "+" ".join(h["cards"]) for h in s["range"])
     for st in range(4):
-        # Replay uses the menu on every street; Study solving checks through future streets.
-        playable = form.get("_replay") or st==current
+        playable = form.get("_replay") or st==current or (future_betting and st>current)
         cap = int(form.get("raises", 2))
         check(0<=cap<=4,"每街激进行动上限超过 4")
         rows.append(f"raises {st} {cap if playable else 0}")
@@ -94,14 +127,20 @@ def run(command, text, algorithm="cfr_plus"):
     if command in ("compact","solve"):
         argv+=["--algorithm",algorithm,"--initial-street-only"]
     try:
-        r=subprocess.run(argv,input="\n".join(text)+"\n",text=True,capture_output=True,timeout=45)
+        r=subprocess.run(argv,input="\n".join(text)+"\n",text=True,capture_output=True,
+                         timeout=SOLVE_TIMEOUT if command in ("compact", "solve") else None)
     except subprocess.TimeoutExpired:
-        raise InputError("本地 Study 的 45 秒计算预算已用完","budget_exceeded")
+        raise InputError(f"本地 Study 求解达到服务端设置的 {SOLVE_TIMEOUT:g} 秒超时。", "timeout")
     except FileNotFoundError:
         raise InputError("找不到 river-gto，请先执行 make")
     data=json.loads(r.stderr if r.returncode else r.stdout)
     if r.returncode:
-        raise InputError(data.get("message","求解失败"),data.get("code","invalid_input"))
+        code = data.get("code","invalid_input")
+        message = data.get("message","求解失败")
+        if code == "budget_exceeded":
+            message += ("。可调高工作量上限或留空。" if "work" in message.lower() else
+                        "。可缩小手牌范围、减少下注尺度或选择抽样过牌模式。")
+        raise InputError(message,code)
     return data
 
 def replay(form):
@@ -170,14 +209,15 @@ def solve_form(form):
     s=replay(form)
     check(s["actor"] is not None,"当前位置没有待决策座位")
     mode=form["mode"]
+    continuation = form.get("continuation", "betting")
+    check(continuation in ("betting","checkdown","sampled"), "无效后续街设置")
     if mode=="auto":
         active=[x for x in s["seats"] if not x["folded"]]
-        if not s["board"]:
-            mode="fast" if form["variant"]=="nlhe" else "cfr_plus"
-        elif len(active)==2 and math.prod(len(x["range"]) for x in active)<=1024:
-            mode="compact"
+        if s["board"] and len(active)==2 and continuation=="betting":
+            compact_ok = all(len(x["range"])<=1 for x in s["seats"] if x["folded"])
+            mode="compact" if compact_ok and math.prod(len(x["range"]) for x in active)<=1024 else "cfr_plus"
         else:
-            mode="single"
+            mode="cfr_plus"
     check(mode in ("fast","single","compact","cfr","cfr_plus","dcfr"),"无效模式")
     approx=mode in ("fast","single")
     if mode=="fast":
@@ -191,13 +231,24 @@ def solve_form(form):
     if mode=="compact":
         if opponents!=1 or not s["board"]:
             raise InputError("Compact 需要翻后恰好两名未弃牌玩家（包括已全下者）","unsupported_mode")
-        for seat in s["seats"]:
-            if seat["folded"] and len(seat["range"])!=1:
-                seat["range"]=[]
+        if any(len(seat["range"])>1 for seat in s["seats"] if seat["folded"]):
+            raise InputError("Compact 无法保留已弃牌座位的多组合阻断效应，请选择全树模式","unsupported_mode")
     algorithm=mode if mode in ("dcfr","cfr") else "cfr_plus"
     command="compact" if mode=="compact" else "solve"
-    r=run(command,encode(form,s,reduced=approx),algorithm)
-    return dict(result=r,mode=mode,seat_map=mapping,opponents=opponents,approximate=approx)
+    if mode=="compact" and continuation=="sampled":
+        raise InputError("抽样过牌需要全树模式","unsupported_mode")
+    if approx:
+        continuation = "checkdown"
+    samples = 128 if continuation=="sampled" and len(s["board"])<5 else 0
+    rows = encode(form,s,reduced=approx,future_betting=continuation=="betting")
+    exact_checkdown = command == "solve" and continuation == "checkdown" and len(s["board"]) < 5
+    if exact_checkdown:
+        rows.append("checkdown_exact 1")
+    if samples:
+        rows.append(f"checkdown_samples {samples}")
+    r=run(command,rows,algorithm)
+    return dict(result=r,mode=mode,seat_map=mapping,opponents=opponents,approximate=approx or bool(samples),representative_opponent=approx,
+                continuation=continuation,checkdown_samples=samples,checkdown_exact=exact_checkdown,runout_deck_size=len(cards(form["deck"])) or 52)
 
 def examples(n, variant):
     if variant=="nlhe":
@@ -232,6 +283,11 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--port",type=int,default=8765)
     parser.add_argument("--cli",type=Path,default=ROOT/"build"/"river-gto")
+    parser.add_argument("--solve-timeout", type=float, metavar="SECONDS",
+                        help="wall-clock limit for each solver process (default: no timeout)")
     args=parser.parse_args();CLI=args.cli.resolve()
+    if args.solve_timeout is not None and (not math.isfinite(args.solve_timeout) or args.solve_timeout <= 0):
+        parser.error("--solve-timeout must be a positive finite number of seconds")
+    SOLVE_TIMEOUT=args.solve_timeout
     print(f"Study at http://127.0.0.1:{args.port}",flush=True)
     HTTPServer(("127.0.0.1",args.port),HTTP).serve_forever()

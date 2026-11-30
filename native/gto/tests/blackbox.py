@@ -58,7 +58,8 @@ def run(cli, mode, path, *extra, code=None):
 
 
 def near(actual, expected, tolerance=1e-8):
-    if not math.isclose(actual, expected, abs_tol=tolerance, rel_tol=1e-10):
+    if not (math.isfinite(actual) and math.isfinite(expected) and
+            math.isclose(actual, expected, abs_tol=tolerance, rel_tol=0)):
         raise AssertionError((actual, expected, tolerance))
 
 

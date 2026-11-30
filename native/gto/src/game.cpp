@@ -131,7 +131,7 @@ void validate(const Problem& p,bool check_actor) {
     require(live(t)>0,"all seats folded");
     if(check_actor && p.state.actor)require(can_act(t,*p.state.actor),"actor has no pending action");
 }
-static Chips price_to_call(const Problem& p,const Table& t) {
+Chips price_to_call(const Problem& p,const Table& t) {
     if (!t.s.board.empty() || t.s.raises_this_street || t.s.current_bet == 0) return t.s.current_bet;
     Chips forced = p.live_straddle ? p.live_straddle->amount : p.minimum_bet;
     auto betting = std::count_if(t.seats.begin(), t.seats.end(), [](auto& s){ return !s.folded && s.behind>0; });
@@ -218,7 +218,68 @@ static int five(const std::array<int,5>& a){
     for(int i=0;i<5;++i)result=result*14+(i<n?order[i]+1:0);
     return result;
 }
+// Use the same base-14 category and kicker encoding as five(). In Hold'em
+// every five-card subset is legal, so the best category can be read directly.
+struct FaceSet {
+    unsigned char highest=0, count=0, straight=0;
+};
+static constexpr auto face_sets=[]{
+    std::array<FaceSet,1u<<13> sets{};
+    for(unsigned bits=1;bits<sets.size();++bits){
+        auto& entry=sets[bits];
+        entry.highest=1+sets[bits>>1].highest; // 1 = deuce, 13 = ace
+        entry.count=1+sets[bits&(bits-1)].count;
+        const unsigned runs=bits&(bits<<1)&(bits<<2)&(bits<<3)&(bits<<4);
+        if(runs)entry.straight=sets[runs].highest;
+        else if((bits&0x100f)==0x100f)entry.straight=4; // ace through five
+    }
+    return sets;
+}();
+
+Mask suit_bits(const Cards& cards){
+    Mask packed=0;
+    for(const auto& name:cards)packed|=suit_bit(card(name));
+    return packed;
+}
+int holdem_rank(Mask packed){
+    const unsigned a=packed&8191, b=(packed>>16)&8191;
+    const unsigned c=(packed>>32)&8191, d=(packed>>48)&8191;
+    const unsigned ab=a&b,cd=c&d;
+    const unsigned ranks=a|b|c|d;
+    const unsigned pairs=ab|cd|((a|b)&(c|d));
+    const unsigned trips=(ab&(c|d))|(cd&(a|b));
+    const unsigned quads=ab&cd;
+
+    auto encode=[](int category,unsigned made,int made_count,unsigned kickers,int kicker_count){
+        int value=category;
+        for(int i=0;i<5;++i){
+            int face=0;
+            if(i<made_count+kicker_count){
+                const unsigned from=i<made_count?made:kickers;
+                face=face_sets[from].highest;
+                const unsigned bit=1u<<(face-1);
+                made&=~bit;
+                kickers&=~bit;
+            }
+            value=14*value+face;
+        }
+        return value;
+    };
+    for(unsigned suit:{a,b,c,d})if(face_sets[suit].count>=5){
+        if(face_sets[suit].straight)return encode(8,1u<<(face_sets[suit].straight-1),1,0,0);
+        // With at most seven cards, a flush precludes a full house or quads.
+        return encode(5,suit,5,0,0);
+    }
+    if(quads)return encode(7,quads,1,ranks,1);
+    if(trips&&face_sets[pairs].count>=2)return encode(6,trips,1,pairs,1);
+    if(face_sets[ranks].straight)return encode(4,1u<<(face_sets[ranks].straight-1),1,0,0);
+    if(trips)return encode(3,trips,1,ranks,2);
+    if(face_sets[pairs].count>=2)return encode(2,pairs,2,ranks,1);
+    if(pairs)return encode(1,pairs,1,ranks,3);
+    return encode(0,ranks,5,0,0);
+}
 int rank(Variant v,const Cards& board,const Cards& hand){
+    if(v==Variant::nlhe)return holdem_rank(suit_bits(board)|suit_bits(hand));
     std::vector<int> c;
     for(auto& s:board)c.push_back(card(s));
     for(auto& s:hand)c.push_back(card(s));
@@ -226,7 +287,7 @@ int rank(Variant v,const Cards& board,const Cards& hand){
     for(int a=0;a<int(c.size());++a)for(int b=a+1;b<int(c.size());++b)
     for(int d=b+1;d<int(c.size());++d)for(int e=d+1;e<int(c.size());++e)
     for(int f=e+1;f<int(c.size());++f){
-        if(v!=Variant::nlhe&&(d>=5||e<5))continue;
+        if(d>=5||e<5)continue;
         best=std::max(best,five({c[a],c[b],c[d],c[e],c[f]}));
     }
     return best;
@@ -257,6 +318,20 @@ static Vec icm_value(const Icm& cfg,const std::vector<Chips>& stacks,const std::
     }
     out.resize(stacks.size());return out;
 }
+// Cash rake schedules use decimal rates. For rates exactly representable
+// as billionths after conversion to double, floor the decimal product in
+// chips. Splitting the pot keeps both products within int64_t.
+static Chips cash_rake(Chips contested, const CashRake& schedule) {
+    constexpr Chips scale=1000000000;
+    const Chips units=std::llround(schedule.fraction*scale);
+    Chips amount;
+    if(double(units)/scale==schedule.fraction) {
+        amount=(contested/scale)*units+(contested%scale)*units/scale;
+    } else {
+        amount=static_cast<Chips>(static_cast<long double>(contested)*schedule.fraction);
+    }
+    return std::min(amount,schedule.cap);
+}
 Vec settle(const Problem& p,const Table& t,const Ranks& r,bool dealt_to_showdown){
     size_t n=t.seats.size();std::vector<Chips> gross(n),paid(n),before(n);
     std::set<Chips> levels;Chips dead=t.s.external_dead_pot;
@@ -265,40 +340,59 @@ Vec settle(const Problem& p,const Table& t,const Ranks& r,bool dealt_to_showdown
         if(paid[i])levels.insert(paid[i]);
         before[i]=p.seats[i].committed+p.seats[i].behind;
     }
-    struct Pool{Chips size;std::vector<size_t> winners;};
-    std::vector<Pool> pools;std::vector<std::vector<size_t>> knockout(n);
-    auto winners=[&](Chips level){
-        std::vector<size_t> eligible;int best=-1;
+    struct Pool { Chips size; Mask eligible; std::vector<size_t> winners; };
+    std::vector<Pool> pools;
+    std::vector<std::vector<size_t>> knockout(n);
+    Mask live_seats=0;
+    for(size_t i=0;i<n;++i)
+        if(!t.seats[i].folded)live_seats|=Mask{1}<<i;
+    Chips contest=0;
+    auto add_layer=[&](Chips amount, Mask eligible) -> const std::vector<size_t>& {
+        contest+=amount;
+        if(!pools.empty() && pools.back().eligible==eligible) {
+            // A folded contributor dropping out of this layer creates no side pot.
+            pools.back().size+=amount;
+            return pools.back().winners;
+        }
+        std::vector<size_t> winners;
+        int best=-1;
         for(size_t k=0;k<n;++k){
             size_t i=(k+p.odd_chip_first)%n;
-            if(t.seats[i].folded||paid[i]<level)continue;
-            if(r[i]>best){eligible.clear();best=r[i];}
-            if(r[i]==best)eligible.push_back(i);
+            if(!(eligible&(Mask{1}<<i)))continue;
+            if(r[i]>best){winners.clear();best=r[i];}
+            if(r[i]==best)winners.push_back(i);
         }
-        return eligible;
+        pools.push_back({amount,eligible,std::move(winners)});
+        return pools.back().winners;
     };
-    Chips previous=0,contest=0;
+    if(dead){
+        const auto& winners=add_layer(dead,live_seats);
+        // A player all-in on the ante has no live contribution level.
+        for(size_t i=0;i<n;++i)
+            if(paid[i]==0 && t.seats[i].dead_committed>0 && t.seats[i].behind==0)
+                knockout[i]=winners;
+    }
+    Chips previous=0;
     for(auto level:levels){
         size_t count=0,last=0;
-        for(size_t i=0;i<n;++i)if(paid[i]>=level){++count;last=i;}
+        Mask eligible=0;
+        for(size_t i=0;i<n;++i){
+            if(paid[i]<level)continue;
+            ++count;
+            last=i;
+            if(!t.seats[i].folded)eligible|=Mask{1}<<i;
+        }
         Chips amount=(level-previous)*Chips(count);
         if(count==1)gross[last]+=amount;
         else{
-            auto w=winners(level);if(w.empty())w=winners(0);
-            contest+=amount;pools.push_back({amount,w});
-            for(size_t i=0;i<n;++i)if(paid[i]==level)knockout[i]=w;
+            const auto& winners=add_layer(amount,eligible ? eligible : live_seats);
+            for(size_t i=0;i<n;++i)if(paid[i]==level)knockout[i]=winners;
         }
         previous=level;
     }
-    if(dead){
-        auto w=winners(0);
-        if(!pools.empty()&&pools.front().winners==w)pools.front().size+=dead;
-        else pools.insert(pools.begin(),{dead,w});
-        contest+=dead;
-    }
     Chips rake=0;
     if(auto u=std::get_if<ChipEv>(&p.utility);u&&u->rake&&(!u->rake->no_flop_no_drop||!t.s.board.empty()||dealt_to_showdown))
-        rake=std::min(u->rake->cap,Chips(std::floor(static_cast<long double>(double(contest)*u->rake->fraction))));
+        rake=cash_rake(contest,*u->rake);
     for(auto& pool:pools){
         Chips tax=std::min(rake,pool.size);rake-=tax;Chips awarded=pool.size-tax;
         auto m=Chips(pool.winners.size());

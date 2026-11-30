@@ -20,7 +20,8 @@ def read(path):
         elif k in ('deck','board'): m[k]=v[1:]
         elif k=='seat': m['seats'].append((list(map(int,v[:-1])),[]))
         elif k=='hand': m['seats'][-1][1].append((int(v[0]),tuple(v[1:])))
-        elif k in ('bets','sizes','raises'):m['menu'][int(v[0]),k]=list(map(int,v[1:]))
+        elif k in ('bets','sizes','raises','oop_bets','ip_bets','oop_raises','ip_raises'):
+            m['menu'][int(v[0]),k]=[x if x=='allin' else int(x) for x in v[1:]]
     return m
 
 @lru_cache(None)
@@ -115,8 +116,13 @@ class Game:
         menu=m['menu'];actions=['fold','call'] if street[i]<price else ['check']
         if (count<menu.get((stage,'raises'),[0])[0] and
             (last[i]<0 or price-last[i]>=inc) and any(j!=i and behind(j)>0 for j in active)):
-            for to in menu.get((stage,'sizes' if price else 'bets'),[]):
+            side = 'oop' if i == m['post'] else 'ip'
+            specialized = (stage, side + ('_raises' if price else '_bets'))
+            default = (stage, 'sizes' if price else 'bets')
+            for size in menu.get(specialized, menu.get(default, [])):
+                to = street[i]+behind(i) if size=='allin' else size
                 if to>price and to<=street[i]+behind(i) and (to-price>=max(inc,m['min']) or to==street[i]+behind(i)):actions.append('raise_to:'+str(to))
+            actions = list(dict.fromkeys(actions))
         key=(path,''.join(h[i]))
         if key not in self.info[i]:
             s=self.count[i];self.count[i]+=len(actions)
@@ -136,17 +142,22 @@ class Game:
             nxt=next((j for off in range(1,self.n+1) if (j:=(i+off)%self.n) in able and (ss[j]<pr or ll[j]<0 and len(able)>1)),None)
             self.branch(h,run,b,tuple(pp),tuple(ss),tuple(ff),tuple(ll),nxt,pr,ic,cnt,path+('/' if path else '')+str(i)+':'+a,tuple(qq),chance)
 
-    def eval(self,pol):
+    def eval(self,pol,*,exact=True):
+        """Evaluate in rational arithmetic, or use floats for larger trees."""
+        scalar = F if exact else float
+        tolerance = 0 if exact else 1e-10
         x={}
         for p in self.players:
-            r=[F(1)]*self.count[p]
+            r=[scalar(1)]*self.count[p]
             for it in self.order[p]:
                 probs=pol[p,it['history'],it['hand']]
                 assert sum(probs)==1 and min(probs)>=0
+                if not exact: probs = map(float, probs)
                 for j,q in zip(it['seq'],probs):r[j]=r[it['parent']]*q
             x[p]=r
-        v=[F(0)]*self.n;g={p:[F(0)]*self.count[p] for p in self.players}
+        v=[scalar(0)]*self.n;g={p:[scalar(0)]*self.count[p] for p in self.players}
         for ids,row in self.terms.items():
+            if not exact: row = list(map(float, row))
             weights=[x[p][i] for p,i in zip(self.players,ids)]
             joint=math.prod(weights)
             for i in range(self.n):v[i]+=joint*row[i]
@@ -156,7 +167,7 @@ class Game:
             for it in reversed(self.order[p]):
                 g[p][it['parent']]+=max(g[p][a] for a in it['seq'])
             br[p]=g[p][0]
-        assert sum(v)==0 and all(y>=x for x,y in zip(v,br))
+        assert abs(sum(v))<=tolerance and all(y+tolerance>=x for x,y in zip(v,br))
         return v,br
 
     def root_action_values(self,pol):

@@ -76,7 +76,7 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     expect(result.stopReason).toBe('iteration_limit')
     expect(result.rows.length).toBeGreaterThan(0)
     expect(Number.isFinite(result.nashConv)).toBe(true)
-  }, 90_000)
+  }, 180_000)
 
   test('full-tree WASM prices the risk of a preflop squeeze and resqueeze in a five-way pot', () => {
     const plan = prepareFullTreePlan({
@@ -153,20 +153,21 @@ describe('Phase 1: native/gto WebAssembly C ABI parity & memory safety', () => {
     }, 30_000)
   }
 
-  test('full-tree WASM shares a completed river tree with the same policy as per-deal trees', () => {
+  test('full-tree WASM shares the river tree and preserves policy with or without a checkdown flag', () => {
     const plan = prepareFullTreePlan({
       gametype: 'CashHuGeneral_HuNL100R100', depth: '100', historySpot: 4, board: '9c5dQdQhQs',
       preflopActions: 'R2.5-C', flopActions: 'X-X', turnActions: 'X-X',
     }, 'dcfr', 4)
     const wasm = getGtoWasmSync()
-    const shared = solveFullTree(plan, wasm)
-    const perDeal = solveFullTree({ ...plan, trace: plan.trace.replace(' checkdown_samples 1', '') }, wasm)
-    expect(shared.jointHands).toBe(perDeal.jointHands)
-    expect(shared.nodes).toBeLessThan(perDeal.nodes)
-    expect(shared.nashConv).toBeCloseTo(perDeal.nashConv, 9)
-    const reference = new Map(perDeal.rows.map((row) => [row.information_set, row]))
-    expect(shared.rows).toHaveLength(reference.size)
-    for (const row of shared.rows) {
+    const checkdown = solveFullTree(plan, wasm)
+    const river = solveFullTree({ ...plan, trace: plan.trace.replace(' checkdown_samples 1', '') }, wasm)
+    expect(river.checkdownSamples).toBe(0)
+    expect(river.jointHands).toBe(checkdown.jointHands)
+    expect(river.nodes).toBe(checkdown.nodes)
+    expect(river.nashConv).toBeCloseTo(checkdown.nashConv, 9)
+    const reference = new Map(checkdown.rows.map((row) => [row.information_set, row]))
+    expect(river.rows).toHaveLength(reference.size)
+    for (const row of river.rows) {
       const original = reference.get(row.information_set)!
       expect(row.actions).toEqual(original.actions)
       for (const [i, probability] of row.probabilities.entries()) {

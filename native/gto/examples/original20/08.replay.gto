@@ -1,0 +1,35 @@
+river-gto-v1
+mode custom 0 2
+variant nlhe
+utility chip_ev
+limits 32 1 600000 30000000 128 100
+deck 0
+board 0
+state 2 0 2 2 0 2 0 1 1
+seats 4
+seat 109 1 1 0 0 -1 3
+hand 3 Ah Ad
+hand 2 Jd Td
+hand 4 6s 6d
+seat 80 2 2 0 0 -1 1
+hand 1 4h 5c
+seat 60 0 0 0 0 -1 2
+hand 2 As Ad
+hand 3 Qs Qc
+seat 100 0 0 0 0 -1 1
+hand 1 6h 7c
+bets 0 6 20
+sizes 0 6 20
+bets 1 12 40
+sizes 1 12 40
+posts 3 0 1 1 2
+play 2 raise_to 6
+play 3 call
+play 0 raise_to 20
+play 1 fold
+play 2 call
+play 3 call
+deal Jc 8s 5h
+play 0 raise_to 12
+play 2 raise_to 40
+play 3 fold

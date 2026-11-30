@@ -1,0 +1,24 @@
+river-gto-v1
+mode custom 0 2
+variant nlhe
+utility icm
+limits 32 1 600000 30000000 128 100
+deck 0
+prizes 50 30 20
+board 3 9c 7d 2h
+state 0 0 14 14 1 2 0 1 1
+seats 3
+seat 58 12 0 0 0 0 3
+hand 3 Ah Ad
+hand 2 Jd Td
+hand 4 6s 6d
+seat 54 26 14 0 0 14 2
+hand 2 As Ad
+hand 3 Qs Qc
+seat 0 26 14 0 0 14 1
+hand 1 3h 4d
+raises 1 0
+raises 3 0
+raises 2 0
+initial_street_only 1
+checkdown_exact 1

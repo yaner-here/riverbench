@@ -20,10 +20,14 @@ const std::vector<Cards> pockets = {{"As","Ah"},{"Ks","Kh"},{"Qs","Qh"},{"Js","J
 constexpr double eps = 1e-8;
 void require(bool condition, const std::string& msg) { if (!condition) throw std::runtime_error(msg); }
 void near(double actual, double expected, double tolerance = eps) {
-    if (!std::isfinite(actual) || std::abs(actual-expected)>tolerance) {
+    if (!std::isfinite(actual) || !std::isfinite(expected) || !std::isfinite(tolerance) || tolerance<0 || std::abs(actual-expected)>tolerance) {
         std::ostringstream s; s << actual << " expected " << expected << " +/- " << tolerance;
         throw std::runtime_error(s.str());
     }
+}
+void near(const std::optional<double>& actual, double expected, double tolerance = eps) {
+    require(actual.has_value(),"missing numerical result");
+    near(*actual,expected,tolerance);
 }
 void check(const std::string& name, const std::function<void()>& fn) {
     try { fn(); ++passed; std::cout << "PASS " << name << '\n'; }
@@ -55,22 +59,29 @@ void vector_near(const std::vector<double>& actual, const std::vector<double>& e
 }
 void profile(const SolveResult& r) {
     auto& ev=r.evaluation.expected_utility_by_seat; auto& br=r.evaluation.best_response_utility_by_seat;
-    require(ev.size()==br.size(),"EV/BR size");
+    require(!ev.empty() && ev.size()==br.size(),"EV/BR size");
+    require(std::isfinite(r.evaluation.nash_conv) && r.evaluation.nash_conv>=0,"invalid NashConv");
     double conv=0;
     for (std::size_t i=0;i<ev.size();++i) {
-        require(br[i]+eps>=ev[i],"BR below policy"); conv+=br[i]-ev[i];
+        require(std::isfinite(br[i]) && std::isfinite(ev[i]) && br[i]+eps>=ev[i],"invalid BR or policy value"); conv+=br[i]-ev[i];
     }
     near(conv,r.evaluation.nash_conv,1e-7);
     for (auto& row:r.strategy) {
         double sum=0;
         require(!row.actions.empty(),"row without actions");
+        require(row.reach && row.counterfactual_reach,"missing reach");
+        require(*row.reach>=0 && *row.reach<=*row.counterfactual_reach+eps &&
+                *row.counterfactual_reach>=0 && *row.counterfactual_reach<=1+eps,"invalid reach");
+        require(row.showdown_equity.has_value()==(r.mode==Mode::compact && *row.reach>0),"missing or unexpected equity");
+        if(row.showdown_equity)require(*row.showdown_equity>=0 && *row.showdown_equity<=1+eps,"invalid equity");
         for (auto& a:row.actions) {
             double v=a.choice.probability;
             require(v>=0 && v<=1+eps,"invalid probability"); sum+=v;
+            require(a.conditional_ev.has_value()==(*row.reach>0),"action EV definedness disagrees with reach");
             if (a.conditional_ev) require(std::isfinite(*a.conditional_ev),"nonfinite action EV");
         }
         near(sum,1);
-        if (row.reach) require(*row.reach>=0 && *row.reach<=1+eps,"reach outside [0,1]");
+
     }
 }
 SolveResult fixed(Problem p, std::vector<double> expected, Mode mode=Mode::full_tree) {
@@ -140,13 +151,15 @@ void reference_br(const SolveResult& r, double b) {
     near(r.evaluation.nash_conv,br0+br1);
     auto check_bet_ev=[](const StrategyRow& row, double expected){
         auto v=action(row,ActionKind::raise_to).conditional_ev;
-        if(v)near(*v,expected);
+        near(v,expected);
     };
     check_bet_ev(high,high_bet);
     check_bet_ev(low,low_bet);
-    if (h+l>0 && defense.reach) near(*defense.reach,(h+l)/2);
-    if (h+l>0 && action(defense,ActionKind::call).conditional_ev)
-        near(*action(defense,ActionKind::call).conditional_ev,(l-h)*(10+b)/(h+l));
+    near(defense.reach,(h+l)/2);
+    if (h+l>0) {
+        near(action(defense,ActionKind::call).conditional_ev,(l-h)*(10+b)/(h+l));
+        near(action(defense,ActionKind::fold).conditional_ev,-10);
+    }
 }
 Problem posted() {
     auto p=model(); p.state.board.clear(); p.state.current_bet=2; p.state.last_full_raise=2; p.minimum_bet=2;
@@ -174,7 +187,14 @@ void deterministic_cases() {
         for(int i=0;i<6;++i) {
             p.seats[i].committed=paid[i]; if(i!=1 && i!=5) { p.seats[i].folded=true;p.seats[i].range.clear(); }
         }
-        auto r=fixed(p,{-2,-10,-1,-4,-3,20},Mode::compact); require(r.strategy.size()==2,"wrong rows");
+        for(auto mode:{Mode::full_tree,Mode::compact}){
+            auto r=fixed(p,{-2,-10,-1,-4,-3,20},mode);
+            require(r.strategy.size()==2 && r.joint_hands==1,"missing or spurious hands");
+        }
+        // A known card held by a folded player still blocks both active ranges.
+        p.seats[0].range={{{"As","2h"},1}};
+        for(auto mode:{Mode::full_tree,Mode::compact})
+            error(solve(p,options(mode)),ErrorCode::no_legal_deal);
     });
     check("R4 side pots, unmatched payment",[]{
         auto p=model(3); p.state.actor=1;p.seats[0].behind=0;
@@ -197,7 +217,7 @@ void deterministic_cases() {
             auto r=fixed(p,{10,-10},m);
             for(auto expected:{std::make_pair(pockets[0],.2),std::make_pair(pockets[2],.8)}) {
                 auto reach=row_for(r,0,expected.first,0).reach;
-                if(reach)near(*reach,expected.second);
+                near(reach,expected.second);
             }
         }
     });
@@ -224,6 +244,20 @@ void deterministic_cases() {
     }
 }
 void mixed_cases() {
+    check("overbet 30 into 20, independent equilibrium and actual-policy BR",[]{
+        // Bet/(pot+bet) fixes the weak hand's bluff frequency; the defender
+        // calls pot/(pot+bet). These frequencies make the marginals indifferent.
+        for(auto mode:{Mode::full_tree,Mode::compact}){
+            auto r=ok(solve(bluff(30),options(mode,Algorithm::cfr_plus,4000)));
+            profile(r);
+            near(action(row_for(r,0,pockets[0],0),ActionKind::raise_to).choice.probability,1,.01);
+            near(action(row_for(r,0,{"Jh","Jd"},0),ActionKind::raise_to).choice.probability,.6,.01);
+            near(action(row_for(r,1,pockets[1],1,ActionKind::raise_to),ActionKind::call).choice.probability,.4,.01);
+            reference_br(r,30);
+            vector_near(r.evaluation.expected_utility_by_seat,{6,-6},.05);
+            near(r.evaluation.nash_conv,0,.10);
+        }
+    });
     for(int bet:{5,10,20}) {
         int id=bet==5?12:bet==10?13:14;
         for(auto alg:{Algorithm::cfr,Algorithm::cfr_plus,Algorithm::dcfr}) for(auto m:{Mode::full_tree,Mode::compact}) {
@@ -247,6 +281,31 @@ void mixed_cases() {
         near(action(row_for(r,1,pockets[1],1,ActionKind::raise_to),ActionKind::call).choice.probability,1,.002);
         vector_near(r.evaluation.expected_utility_by_seat,{0,0},.025);
     });
+    check("shared royal board accepts any mixture of the tied check and bet",[]{
+        auto p=model();
+        p.state.board=p.runout_deck=royal;
+        p.seats[0].range={{{"2c","3c"},1}};
+        p.seats[1].range={{{"4c","5c"},1}};
+        p.sizing[3].max_raises=1;
+        p.sizing[3].oop_bets=std::vector<Size>{ToChips{10}};
+        p.sizing[3].ip_bets=std::vector<Size>{};
+        // Calling wins half the 40-chip final pot and ties the hand. Folding
+        // surrenders the original contribution. The defender always calls.
+        p.locks={{1,{PlayedAction{0,{ActionKind::raise_to,10}}},{},{{{ActionKind::call},1}}}};
+        for(double wager_probability:{0.,.37,1.}){
+            auto q=p;
+            q.locks.push_back({0,{},std::nullopt,{{{ActionKind::check},1-wager_probability},
+                                                  {{ActionKind::raise_to,10},wager_probability}}});
+            auto r=fixed(q,{0,0});
+            const auto high=row_for(r,0,{"2c","3c"},0);
+            near(action(high,ActionKind::check).conditional_ev,0);
+            near(action(high,ActionKind::raise_to).conditional_ev,0);
+            // Release the defender: neither off-path freedom nor a zero-reach
+            // response permits a positive gain against any such mixture.
+            q.locks.erase(q.locks.begin());
+            near(ok(solve(q,options())).evaluation.best_response_utility_by_seat.at(1),0);
+        }
+    });
     check("locked polarized range, defender cannot see hidden hand",[]{
         auto p=bluff(10);
         p.locks.push_back({0,{},pockets[0],{{{ActionKind::raise_to,10},1}}});
@@ -256,8 +315,8 @@ void mixed_cases() {
             auto defense=row_for(r,1,pockets[1],1,ActionKind::raise_to);
             double c=action(defense,ActionKind::call).choice.probability;
             // Bet observed with probability 5/8; call loses 12 net vs fold losing 10.
-            if(defense.reach)near(*defense.reach,.625);
-            if(action(defense,ActionKind::call).conditional_ev)near(*action(defense,ActionKind::call).conditional_ev,-12);
+            near(defense.reach,.625);
+            near(action(defense,ActionKind::call).conditional_ev,-12);
             near(r.evaluation.expected_utility_by_seat.at(1),-2.5-1.25*c);
             near(r.evaluation.best_response_utility_by_seat.at(1),-2.5);
         }
@@ -319,9 +378,16 @@ void rules_and_errors() {
     });
     check("R20 ten seats preflop",[]{
         auto p=model(10);p.state.board.clear();p.state.current_bet=1;p.seats.back().street_committed=1;
-        auto r=ok(solve(p,options(Mode::full_tree,Algorithm::cfr_plus,1)));
-        require(r.evaluation.expected_utility_by_seat.size()==10,"expected ten utilities"); profile(r);
-        near(std::accumulate(r.evaluation.expected_utility_by_seat.begin(),r.evaluation.expected_utility_by_seat.end(),0.),0,1e-7);
+        auto settings=options(Mode::full_tree,Algorithm::cfr_plus,64);
+        settings.initial_street_only=true;
+        const auto r=ok(solve(p,settings));
+        profile(r);
+        // The two AA hands split the 100 starting chips. Both recover the
+        // one-chip call. Everyone else keeps their remaining stack.
+        const std::vector<double> equilibrium{40,-10,-10,-10,-10,40,-10,-10,-10,-10};
+        vector_near(r.evaluation.expected_utility_by_seat,equilibrium,.05);
+        vector_near(r.evaluation.best_response_utility_by_seat,equilibrium,.05);
+        near(r.evaluation.nash_conv,0,.10);
     });
     check("R21 distinguish errors",[]{
         auto p=model(10);p.seats.push_back(p.seats.back());error(solve(p,options()),ErrorCode::invalid_input);
@@ -333,8 +399,10 @@ void rules_and_errors() {
     });
     check("R22 two-player ICM",[]{
         auto p=model();p.utility=Icm{{70,30},{}};auto r=ok(solve(p,options()));profile(r);require(r.utility_unit==UtilityUnit::prize,"ICM unit");
-        auto& ev=r.evaluation.expected_utility_by_seat;
-        require(ev.size()==2,"ICM length");if(std::abs(ev[0]-2)<eps)vector_near(ev,{2,-2});else vector_near(ev,{52,48});
+        // Initial prizes are 30+40*(100/200)=50 each; after showdown
+        // the absolute prizes are 52 and 48. This API reports the change.
+        vector_near(r.evaluation.expected_utility_by_seat,{2,-2});
+        vector_near(r.evaluation.best_response_utility_by_seat,{2,-2});
     });
     check("ICM with off-table stack, independent finish probabilities",[]{
         auto p=model();p.utility=Icm{{60,30,10},{100}};
@@ -370,65 +438,60 @@ void rules_and_errors() {
         p.utility=ChipEv{CashRake{.5,20,false}};
         auto y=ok(solve(p,options()));vector_near(y.evaluation.expected_utility_by_seat,{-1,0});
     });
-    check("fixed checkdown preserves full-tree root values and policy",[]{
-        auto p=model(3);
-        p.state.board.clear();
-        p.state.current_bet=2;
-        p.seats[1].street_committed=2;
-        p.seats[0].range.push_back({{"Jd","Jc"},2});
-        p.sizing[0].max_raises=1;
-        p.sizing[0].raises={ToChips{6}};
-        p.utility=ChipEv{CashRake{.05,5,true}};
-        auto o=options(Mode::full_tree,Algorithm::cfr_plus,12);
-        const auto expanded=ok(solve(p,o));
-        o.initial_street_only=true;
-        const auto shortened=ok(solve(p,o));
-        require(shortened.nodes<expanded.nodes&&shortened.joint_hands==2,"expected a shared checkdown tree");
-        vector_near(shortened.evaluation.expected_utility_by_seat,expanded.evaluation.expected_utility_by_seat);
-        vector_near(shortened.evaluation.best_response_utility_by_seat,expanded.evaluation.best_response_utility_by_seat);
-        near(shortened.evaluation.nash_conv,expanded.evaluation.nash_conv);
-        for(const auto& hand:p.seats[0].range){
-            const auto reference=row_for(expanded,0,hand.cards,0);
-            const auto actual=row_for(shortened,0,hand.cards,0);
-            near(*actual.reach,*reference.reach);
-            for(const auto& choice:reference.actions){
-                const auto& match=action(actual,choice.choice.action.kind);
-                near(match.choice.probability,choice.choice.probability);
-                near(*match.conditional_ev,*choice.conditional_ev);
+    for(bool blocked_deck:{false,true}){
+        const std::string which=blocked_deck?"sampled small deck with conditional blockers":"fixed five-card runout";
+        check(which+" agrees with enumerated call, fold and pot awards",[=]{
+            auto p=model(3);
+            p.state.board.clear();
+            p.state.current_bet=p.state.last_full_raise=2;
+            p.seats[0].committed=8;
+            p.seats[0].range.push_back({{"Jd","Jc"},2});
+            for(int s:{1,2}){
+                p.seats[s].behind=0;
+                p.seats[s].street_committed=2;
             }
-        }
-    });
-    check("sampled checkdown matches exact chance over small blocked decks and weighted ranges",[]{
-        auto p=model(3);
-        p.state.board.clear();
-        p.runout_deck.push_back("Ad");
-        p.state.current_bet=2;
-        p.seats[1].street_committed=2;
-        p.seats[0].range.push_back({{"Jd","Jc"},2});
-        p.seats[1].range.push_back({{"Ad","Ac"},3});
-        p.sizing[0].max_raises=1;
-        p.sizing[0].raises={ToChips{6}};
-        p.utility=ChipEv{CashRake{.05,5,true}};
-        auto o=options(Mode::full_tree,Algorithm::cfr_plus,12);
-        const auto exact=ok(solve(p,o));
-        o.initial_street_only=true;
-        o.checkdown_samples=6;
-        const auto integrated=ok(solve(p,o));
-        require(integrated.joint_hands==4&&integrated.iterations_completed==12,"incorrect joint deals or training");
-        vector_near(integrated.evaluation.expected_utility_by_seat,exact.evaluation.expected_utility_by_seat);
-        vector_near(integrated.evaluation.best_response_utility_by_seat,exact.evaluation.best_response_utility_by_seat);
-        near(integrated.evaluation.nash_conv,exact.evaluation.nash_conv);
-        for(const auto& hand:p.seats[0].range){
-            const auto reference=row_for(exact,0,hand.cards,0);
-            const auto actual=row_for(integrated,0,hand.cards,0);
-            near(*actual.reach,*reference.reach);
-            for(const auto& choice:reference.actions){
-                const auto& match=action(actual,choice.choice.action.kind);
-                near(match.choice.probability,choice.choice.probability);
-                near(*match.conditional_ev,*choice.conditional_ev);
+            p.utility=ChipEv{CashRake{.05,5,true}};
+            if(blocked_deck){
+                p.runout_deck.push_back("Kd");
+                p.seats[1].range.push_back({{"Kd","Kc"},3});
             }
-        }
-    });
+            for(bool condensed:{false,true}){
+                auto o=options(Mode::full_tree,Algorithm::cfr_plus,64);
+                o.initial_street_only=condensed;
+                o.checkdown_samples=condensed && blocked_deck ? 6 : 0;
+                auto r=ok(solve(p,o));
+                profile(r);
+                require(r.joint_hands==(blocked_deck?4u:2u),"incorrect compatible joint-deal count");
+                // Seat 1's KsKh wins against AA only if Kd is dealt (5/6).
+                // KdKc blocks that card and always loses to AA. QQ and JJ
+                // cannot beat the two overpairs on any of these boards.
+                const double aa_win=blocked_deck ? (1./4)/6 + 3./4 : 1.;
+                std::vector<double> policy(3),response(3);
+                for(const auto& h:p.seats[0].range){
+                    const bool aces=h.cards==pockets[0];
+                    const double prior=aces?1./3:2./3, win=aces?aa_win:0;
+                    const double call_ev=29*win-10, fold_ev=-8;
+                    const auto row=row_for(r,0,h.cards,0);
+                    near(row.reach,prior);
+                    near(action(row,ActionKind::fold).conditional_ev,fold_ev);
+                    near(action(row,ActionKind::call).conditional_ev,call_ev);
+                    const double call=action(row,ActionKind::call).choice.probability;
+                    near(call,call_ev>fold_ev?1.:0.,.002);
+                    policy[0]+=prior*(call*call_ev+(1-call)*fold_ev);
+                    // With a fold, the 28-chip pot pays 27 after rake; with
+                    // a call, the 30-chip pot pays 29. Both opponents put in 10.
+                    policy[1]+=prior*(call*(29*(1-win)-10)+(1-call)*17);
+                    response[0]+=prior*std::max(call_ev,fold_ev);
+                }
+                policy[2]=-10;
+                response[1]=policy[1]; response[2]=policy[2];
+                vector_near(r.evaluation.expected_utility_by_seat,policy);
+                vector_near(r.evaluation.best_response_utility_by_seat,response);
+                near(r.evaluation.nash_conv,response[0]-policy[0]);
+                near(r.evaluation.nash_conv,0,.01);
+            }
+        });
+    }
     check("short call remains call; insufficient cards cannot complete PLO5",[]{
         auto p=model(2);p.state.current_bet=10;p.state.last_full_raise=10;p.seats[1].street_committed=10;
         p.seats[0].behind=3;p.sizing[3].raises={AllIn{}};expect_actions(p,{"call","fold"});

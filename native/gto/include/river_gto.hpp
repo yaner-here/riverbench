@@ -17,6 +17,7 @@ using Cards = std::vector<std::string>;  // Two-character card codes, e.g. "As".
 enum class Variant { nlhe, plo4, plo5 };
 enum class Mode { full_tree, compact };
 enum class Algorithm { cfr, cfr_plus, dcfr };
+enum class CfrUpdate { simultaneous, alternating };
 enum class ActionKind { fold, check, call, raise_to };
 
 struct Action {
@@ -106,7 +107,9 @@ struct Problem {
 struct Budget {
     std::size_t iterations;
     std::size_t threads = 1;
-    std::optional<std::size_t> max_nodes, max_work, max_depth;
+    std::optional<std::size_t> max_nodes;
+    std::optional<std::uint64_t> max_work;
+    std::optional<std::size_t> max_depth;
     std::optional<std::size_t> max_joint_hands, max_policy_cells;
 };
 
@@ -119,6 +122,7 @@ struct SolveOptions {
     // runouts per private deal if every later street can only check through.
     std::size_t checkdown_samples = 0;
     std::optional<double> target_nash_conv;  // In the same utility units as Evaluation.
+    bool checkdown_exact = false;  // Integrate all legal remaining boards after this betting round.
 };
 
 struct DecisionKey {
@@ -157,6 +161,7 @@ struct SolveResult {
     std::size_t nodes = 0, joint_hands = 0, policy_cells = 0;
     std::uint64_t work = 0;
     StopReason stop_reason = StopReason::iteration_limit;
+    CfrUpdate cfr_update = CfrUpdate::simultaneous;  // Actual update schedule in a completed solve.
 };
 
 struct ForcedPosts {

@@ -211,13 +211,18 @@ def detail(row):
     if 'certificate' in row:parts+=['全树信息集策略与有理数证书见 ['+row['id']+']('+row['certificate']+')。','']
     return parts
 def main():
-    rows=[basic(f) for f in sorted(EX.glob('*.gto'))]
+    # The LP fixture has its own independent matrix-game oracle in tests/river_lp.py.
+    basic_inputs = sorted(f for f in EX.glob('*.gto') if f.name != 'river-lp-blockers.gto')
+    inputs = set(basic_inputs)
+    rows = [basic(f) for f in basic_inputs]
     for folder,method,glob in [('action-lines',action,'*.spot.gto'),('range-lines',weighted,'*.spot.gto'),('preflop-equity',preflop,'*.spot.gto'),('side-pot-threshold',threshold,'*.gto')]:
-        rows.extend(method(f) for f in sorted((EX/folder).glob(glob)))
+        directory = EX / folder
+        inputs.update(directory.glob('*.gto'))
+        rows.extend(method(f) for f in sorted(directory.glob(glob)))
     base=baseline()
     assert len(rows)==len({r['id'] for r in rows})==118 and len(base)==22
     src={r['file'] for r in rows}|{r['replay'] for r in rows if 'replay' in r}
-    assert src=={str(f.relative_to(EX.parent)) for f in EX.rglob('*.gto')}
+    assert src=={str(f.relative_to(EX.parent)) for f in inputs}
     for r in rows:
         assert r['nash_conv']==0 and r['ev']==r['best_response']
         if 'conditional_ev' in r and 'root_strategy' in r:

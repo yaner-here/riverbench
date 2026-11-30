@@ -31,7 +31,7 @@ void equal_number(T actual, T expected, const std::string& label) {
 }
 
 void near(double actual, double expected, double tolerance, const std::string& label) {
-    if (!std::isfinite(actual) || std::abs(actual-expected) > tolerance) {
+    if (!std::isfinite(actual) || !std::isfinite(expected) || !std::isfinite(tolerance) || tolerance<0 || std::abs(actual-expected) > tolerance) {
         std::ostringstream message;
         message << std::setprecision(14) << label << " actual " << actual
                 << ", expected " << expected << " +/- " << tolerance;
@@ -191,21 +191,33 @@ Tolerances convergence(const Json& c, SolveOptions& options) {
         double ev = std::max(.05, .003*pot), nash = std::max(.10, .005*pot);
         return {ev,ev+nash,nash,ev+nash,.02};
     }
-    if (path.find("preflop-equity/") != std::string::npos) return {.05,.05,.10,.05,.005};
-    if (path.find("side-pot-threshold/") != std::string::npos) return {.01,.01,.01,.01,.005};
+    if (path.find("preflop-equity/") != std::string::npos) return {.02,.05,.03,.05,.005};
+    if (path.find("side-pot-threshold/") != std::string::npos) return {1e-4,1e-4,1e-4,.01,1e-5};
     if (id == "hidden-hand-best-response") return {.01,.01,.01,exact,.005};
     return {};
 }
 
-void check_values(const SolveResult& result, const Json& c, Tolerances t) {
+void check_values(const SolveResult& result, const Json& c, Tolerances t, bool check_payoff_vector=true) {
     const auto& eval = result.evaluation;
-    seat_values(eval.expected_utility_by_seat,c.at("ev"),t.ev,"net EV");
-    seat_values(eval.best_response_utility_by_seat,c.at("best_response"),t.br,"BR");
+    if(check_payoff_vector){
+        seat_values(eval.expected_utility_by_seat,c.at("ev"),t.ev,"net EV");
+        seat_values(eval.best_response_utility_by_seat,c.at("best_response"),t.br,"BR");
+    }else{
+        // These unrestricted three-player cash games can distribute the same
+        // pot differently at distinct equilibria. The locked certificate below
+        // verifies each seat's reference EV and its independent best response.
+        const auto seats=c.at("ev").array().size();
+        equal_number(eval.expected_utility_by_seat.size(),seats,"free strategy EV seats");
+        equal_number(eval.best_response_utility_by_seat.size(),seats,"free strategy BR seats");
+        double net=std::accumulate(eval.expected_utility_by_seat.begin(),eval.expected_utility_by_seat.end(),0.);
+        near(net,0,exact,"zero-rake chip conservation");
+    }
     near(eval.nash_conv,c.at("nash_conv").fraction(),t.nash,"NashConv");
+    check(eval.nash_conv>=0,"negative NashConv");
     double gains = 0;
     for (std::size_t i=0; i<eval.expected_utility_by_seat.size(); ++i) {
         double gain = eval.best_response_utility_by_seat[i]-eval.expected_utility_by_seat[i];
-        check(gain >= -exact,"negative best-response gain at seat " + std::to_string(i));
+        check(std::isfinite(gain) && gain >= -exact,"negative best-response gain at seat " + std::to_string(i));
         gains += gain;
     }
     near(eval.nash_conv,gains,exact,"NashConv consistency");
@@ -221,10 +233,17 @@ void check_rows(const SolveResult& result, const Json& c, Tolerances t, bool fix
     auto legal = expected_legal(c);
     const auto& id = c.at("id").text();
     bool certificate = c.has("certificate"), mixed = id.rfind("polarized-bet-",0)==0;
+    const bool action_line=c.at("file").text().find("action-lines/")!=std::string::npos;
     bool saw_response = false;
+    double root_mass=0, root_value=0, root_opportunity_loss=0;
     for (const auto& row : result.strategy) {
+        check(row.reach && row.counterfactual_reach,"missing reach");
+        check(*row.reach>=0 && *row.reach<=*row.counterfactual_reach+exact &&
+              *row.counterfactual_reach>=0 && *row.counterfactual_reach<=1+exact,"invalid reach");
         double mass = 0;
         for (const auto& a : row.actions) {
+            check(a.conditional_ev.has_value()==(*row.reach>0),"action EV definedness disagrees with reach");
+            if(a.conditional_ev)check(std::isfinite(*a.conditional_ev),"nonfinite conditional EV");
             check(std::isfinite(a.choice.probability) && a.choice.probability>=0 && a.choice.probability<=1,
                   "invalid action probability");
             mass += a.choice.probability;
@@ -252,6 +271,12 @@ void check_rows(const SolveResult& result, const Json& c, Tolerances t, bool fix
             continue;
         }
         check(root_hands.insert(hand).second,"duplicate root row "+hand);
+        near(*row.counterfactual_reach,*row.reach,exact,hand+" root counterfactual reach");
+        root_mass+=*row.reach;
+        if(*row.reach>0){
+            for(const auto& a:row.actions)
+                root_value+=*row.reach*a.choice.probability*(*a.conditional_ev);
+        }
         equal_number(row.decision.seat,std::size_t(c.at("root").at("actor").integer()),"root actor");
         std::vector<Action> menu;
         for (const auto& a : row.actions) menu.push_back(a.choice.action);
@@ -269,7 +294,13 @@ void check_rows(const SolveResult& result, const Json& c, Tolerances t, bool fix
             for (const auto& [name,value] : values) {
                 auto& a=find_action(row,name);
                 check(a.conditional_ev.has_value(),"undefined root action EV "+hand+" "+name);
-                near(*a.conditional_ev,value.fraction(),t.action,hand+" "+name+" conditional EV");
+                // For the 84 sure-winner action lines the oracle gives one
+                // equilibrium continuation. An unused bet can elicit other
+                // off-path play; the realized policy value and zero loss on
+                // the set of tied optimal moves are checked separately.
+                if(!action_line || name=="fold")
+                    near(*a.conditional_ev,value.fraction(),name=="fold" ? exact : t.action,
+                         hand+" "+name+" conditional EV");
             }
         }
         if (c.has("root_strategy") && (!certificate || fixed)) {
@@ -285,16 +316,32 @@ void check_rows(const SolveResult& result, const Json& c, Tolerances t, bool fix
             double optimal=0;
             for (const auto& name : strings(c.at("root_optimal"))) optimal+=find_action(row,name).choice.probability;
             near(optimal,1,t.frequency,hand+" probability on optimal actions");
+            // Any mixture on tied optima has zero loss. Weight dominated
+            // choices by their independent payoff gaps and root frequencies.
+            const auto& values=c.at("conditional_ev").at(hand);
+            const double best=values.at(strings(c.at("root_optimal")).front()).fraction();
+            for(const auto& a:row.actions){
+                const double gap=best-values.at(action_name(a.choice.action)).fraction();
+                check(gap>=-exact,"oracle designates a suboptimal action optimal");
+                root_opportunity_loss+=*row.reach*a.choice.probability*gap;
+            }
         }
         if (mixed || id=="hidden-hand-best-response") {
-            const auto& bet=row.actions.back();
-            check(bet.choice.action.kind==ActionKind::raise_to,"missing root bet");
+            const auto it=std::find_if(row.actions.begin(),row.actions.end(),[](const ActionStat& a){
+                return a.choice.action.kind==ActionKind::raise_to;
+            });
+            check(it!=row.actions.end(),"missing root bet");
+            const auto& bet=*it;
             auto b=double(bet.choice.action.to);
             double freq=hand=="AsAh"?1:mixed?b/(20+b):.25;
             near(bet.choice.probability,freq,t.frequency,hand+" betting frequency");
         }
     }
     check(!root_hands.empty(),"missing root strategy");
+    near(root_mass,1,exact,"root chance mass");
+    const auto actor=std::size_t(c.at("root").at("actor").integer());
+    near(root_value,result.evaluation.expected_utility_by_seat.at(actor),exact,"root EV from conditional action values");
+    if(c.has("root_optimal"))near(root_opportunity_loss,0,t.nash,"probability-weighted root action loss");
     if (mixed || c.has("post_bet_conditional_ev")) check(saw_response,"missing defender row");
     for (const auto* field : {"conditional_ev","root_private_probability","root_strategy"}) {
         if (c.has(field)) {
@@ -379,7 +426,12 @@ void exercise(const fs::path& root,const Json& c) {
     // Every case is solved from its original ranges with the original locks.
     // Certificate locks are only attached on the separate path below.
     auto result=success(solve(fixture.p,fixture.o),"free solve");
-    check_values(result,c,tolerance);
+    bool check_payoff_vector=true;
+    if(c.has("certificate")){
+        const auto certificate=oracle::load(root/"math-oracles"/c.at("certificate").text());
+        check_payoff_vector=certificate.at("players").array().size()<=2;
+    }
+    check_values(result,c,tolerance,check_payoff_vector);
     check_rows(result,c,tolerance,false);
     if (c.at("id").text()=="ten-way-preflop") check_ten_way_line(result);
     if (c.has("certificate")) verify_certificate(root,c,std::move(fixture));

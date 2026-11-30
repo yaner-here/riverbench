@@ -1,0 +1,85 @@
+# GTO Mentor, River Strategy, 75% pot run.
+river-gto-v1
+mode custom 0 1
+variant nlhe
+utility chip_ev
+limits 2000 1 300000 500000000 128 1500
+state 0 0 0 1 0 1 0 1 1
+straddle -1 0
+rake 1 0 0 0
+board 5 Ks 7d 2c 4h 9s
+deck 5 Ks 7d 2c 4h 9s
+seats 2
+seat 60 10 0 0 0 -1 27
+hand 1 Kc Qc
+hand 1 Kc Qd
+hand 1 Kc Qh
+hand 1 Kc Qs
+hand 1 Kc Jc
+hand 1 Kc Jd
+hand 1 Kc Jh
+hand 1 Kc Js
+hand 1 Kc Tc
+hand 1 Kd Qc
+hand 1 Kd Qd
+hand 1 Kd Qh
+hand 1 Kd Qs
+hand 1 Kd Jc
+hand 1 Kd Jd
+hand 1 Kd Jh
+hand 1 Kd Js
+hand 1 Kd Td
+hand 1 Kh Qc
+hand 1 Kh Qd
+hand 1 Kh Qh
+hand 1 Kh Qs
+hand 1 Kh Jc
+hand 1 Kh Jd
+hand 1 Kh Jh
+hand 1 Kh Js
+hand 1 Kh Th
+seat 60 10 0 0 0 -1 39
+hand 1 Ac Ad
+hand 1 Ac Ah
+hand 1 Ac As
+hand 1 Ac 5c
+hand 1 Ad Ah
+hand 1 Ad As
+hand 1 Ad 5d
+hand 1 Ah As
+hand 1 Ah 5h
+hand 1 As 5s
+hand 1 Kc 9c
+hand 1 Kd 9d
+hand 1 Kh 9h
+hand 1 Qc Jc
+hand 1 Qc Tc
+hand 1 Qd Jd
+hand 1 Qd Td
+hand 1 Qh Jh
+hand 1 Qh Th
+hand 1 Qs Js
+hand 1 Qs Ts
+hand 1 Jc Tc
+hand 1 Jd Td
+hand 1 Jh Th
+hand 1 Js Ts
+hand 1 Tc 8c
+hand 1 Td 8d
+hand 1 Th 8h
+hand 1 Ts 8s
+hand 1 7c 7h
+hand 1 7c 7s
+hand 1 7h 7s
+hand 1 6c 5c
+hand 1 6d 5d
+hand 1 6h 5h
+hand 1 6s 5s
+hand 1 2d 2h
+hand 1 2d 2s
+hand 1 2h 2s
+raises 0 0
+raises 1 0
+raises 2 0
+raises 3 1
+bets 3 15

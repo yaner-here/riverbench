@@ -1,0 +1,57 @@
+river-gto-v1
+mode custom 0 2
+variant nlhe
+utility chip_ev
+limits 1500 1 100000 500000000 128 3000
+state 1 1 0 2 0 2 0 1 1
+board 5 Qc Qs 7d 7h 4c
+seats 8
+seat 68 2 0 0 1 -1 0
+seat 54 16 0 0 0 -1 20
+hand 1 Ac Ad
+hand 0.75 As Ah
+hand 0.5 Ks Kh
+hand 0.25 Qh Qd
+hand 1 Js Jd
+hand 0.75 Tc Td
+hand 0.5 9d 9h
+hand 0.25 8c 8s
+hand 1 7c 7s
+hand 0.75 6d 6s
+hand 0.5 5d 5s
+hand 0.25 Ac Kc
+hand 1 Ad Qd
+hand 0.75 Kh Qh
+hand 0.5 Kd Jd
+hand 1 Js Ts
+hand 0.75 Th 9h
+hand 0.25 6c 5c
+hand 1 Ah 4h
+hand 0.75 5s 3s
+seat 54 16 0 0 0 -1 18
+hand 0.75 As Ad
+hand 0.5 Ah Ac
+hand 0.25 Kc Kd
+hand 0.75 Jc Jh
+hand 0.5 Ts Th
+hand 0.25 9c 9s
+hand 1 8d 8h
+hand 0.5 6c 6h
+hand 0.25 4d 4s
+hand 1 Ah Kh
+hand 0.25 Kh Jh
+hand 1 Qd Jd
+hand 0.75 Jc Tc
+hand 0.5 Td 9d
+hand 0.25 9h 8h
+hand 1 7s 6s
+hand 0.75 5d 4d
+hand 0.5 Ac 3c
+seat 68 2 0 0 1 -1 0
+seat 70 0 0 0 1 -1 0
+seat 70 0 0 0 1 -1 0
+seat 70 0 0 0 1 -1 0
+seat 70 0 0 0 1 -1 0
+raises 3 2
+bets 3 18 36
+sizes 3 allin

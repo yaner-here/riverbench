@@ -1,0 +1,29 @@
+river-gto-v1
+mode custom 0 2
+variant nlhe
+utility chip_ev
+state 3 1 2 2 0 2 0 1 1
+board 0
+seats 4
+seat 69 0 0 0 0 -1 0
+seat 68 1 1 0 0 -1 0
+seat 67 2 2 0 0 -1 0
+seat 69 0 0 0 0 -1 0
+bets 0 5
+sizes 0 5
+bets 1 4
+sizes 1 4
+posts 0 1 2 1 2
+play 3 call
+play 0 fold
+play 1 raise_to 5
+play 2 call
+play 3 fold
+deal Ah 8h 2d
+play 1 check
+play 2 raise_to 4
+play 1 call
+deal Jh
+play 1 check
+play 2 check
+deal 5c
