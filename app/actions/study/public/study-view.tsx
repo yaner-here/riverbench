@@ -2626,7 +2626,7 @@ export const StudyPage = clientEntry(
                       chosenHand={chosenHand}
                       onMatrixClick={onMatrixClick}
                     />
-                    {showStrategyDetails || showPostflopWorkspace ? <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-5">
+                    {showStrategyDetails || showPostflopWorkspace ? <div class="rw-study-matrix-controls flex min-w-0 flex-col gap-2.5">
                       <StudyMatrixDisplayOptions
                         sampled={Boolean(sampledPositions)}
                         showStats={showConditionalStats}
@@ -2634,25 +2634,6 @@ export const StudyPage = clientEntry(
                         matrixDisplay={matrixDisplay}
                         selectMatrixDisplay={selectMatrixDisplay}
                       />
-                      {(!fullTreeSelected && !fullTreeEvidence || Boolean(fullTreeEvidence?.sampledStudy) && spot.street !== 'preflop')
-                        ? <StudyInlineNodelock
-                        selectedHand={selectedHand}
-                        isCellLocked={isCellLocked}
-                        sampled={Boolean(sampledPositions)}
-                        spot={spot}
-                        handInRange={handInRange}
-                        lockBusy={lockBusy}
-                        lockPercentages={lockPercentages}
-                        onLockPercentageChange={(hand, code, value) => {
-                          inlineLockDraft = { spot, hand, probs: { ...(inlineLockDraft?.probs ?? lockPercentages), [code]: value } }
-                          void handle.update()
-                        }}
-                        inlineLockDraft={inlineLockDraft}
-                        lockTotal={lockTotal}
-                        applyNodelock={applyNodelock}
-                        onResetLockDraft={onResetLockDraft}
-                        onRemoveLock={onRemoveLock}
-                      /> : null}
                       <StudyHandFilters
                         matrixSearch={matrixSearch}
                         filterMadeCat={filterMadeCat}
@@ -2669,6 +2650,25 @@ export const StudyPage = clientEntry(
                         onToggleDrawCategory={onToggleDrawCategory}
                         onSelectSuit={onSelectSuit}
                       />
+                      {(!fullTreeSelected && !fullTreeEvidence || Boolean(fullTreeEvidence?.sampledStudy) && spot.street !== 'preflop')
+                        ? <StudyInlineNodelock
+                          selectedHand={selectedHand}
+                          isCellLocked={isCellLocked}
+                          sampled={Boolean(sampledPositions)}
+                          spot={spot}
+                          handInRange={handInRange}
+                          lockBusy={lockBusy}
+                          lockPercentages={lockPercentages}
+                          onLockPercentageChange={(hand, code, value) => {
+                            inlineLockDraft = { spot, hand, probs: { ...(inlineLockDraft?.probs ?? lockPercentages), [code]: value } }
+                            void handle.update()
+                          }}
+                          inlineLockDraft={inlineLockDraft}
+                          lockTotal={lockTotal}
+                          applyNodelock={applyNodelock}
+                          onResetLockDraft={onResetLockDraft}
+                          onRemoveLock={onRemoveLock}
+                        /> : null}
                       {!multiwayPreflop && !fullTreeSelected ? <StudyCustomSettings
                         customDraft={customDraft}
                         boardError={rejectedCustomBoard === customDraft.board}

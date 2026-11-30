@@ -493,6 +493,25 @@
   gap: 12px;
 }
 
+.rw-study-matrix-card-heading {
+  padding: 8px 10px;
+  color: var(--palette-text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+summary.rw-study-matrix-card-heading {
+  cursor: pointer;
+}
+
+summary.rw-study-matrix-card-heading::marker {
+  color: var(--palette-text-secondary);
+}
+
+.rw-study-matrix-card-body {
+  padding: 0 10px 10px;
+}
+
 @container study-matrix (min-width: 640px) {
   .rw-study-matrix-body {
     grid-template-columns: minmax(0, min(720px, 70%)) minmax(0, 1fr);

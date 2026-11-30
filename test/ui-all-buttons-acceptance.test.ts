@@ -2488,17 +2488,19 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await listContent()).toContain('没有符合筛选条件的组合')
   }, 20_000)
 
-  test('Study groups matrix display controls above hand filters', async () => {
+  test('Study orders matrix cards and keeps display controls open', async () => {
     const browser = cdp
     if (!browser) {
       console.warn('No headless Chrome/Edge executable found. Skipping Study matrix display check.')
       return
     }
     const display = '[data-tst="study-matrix-display"]'
+    const filters = '[data-tst="study-section-filters"]'
+    const nodelock = '[data-tst="study-inline-nodelock"]'
     const placement = `(() => {
       const matrix = document.querySelector('.rw-study-matrix-body .rw-matrix-13x13').getBoundingClientRect();
       const display = document.querySelector('${display}').getBoundingClientRect();
-      const filters = document.querySelector('[data-tst="study-section-filters"]').getBoundingClientRect();
+      const filters = document.querySelector('${filters}').getBoundingClientRect();
       if (display.bottom > filters.top || Math.abs(display.left - filters.left) > 1) return 'separate';
       if (display.left >= matrix.right && Math.abs(display.top - matrix.top) <= 1) return 'right';
       if (display.top >= matrix.bottom) return 'below';
@@ -2518,22 +2520,38 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(`[...document.querySelectorAll('${display} button')].map(button => button.textContent.trim())`)).toEqual(['策略', '范围', 'EV', 'EQ', 'EQR'])
     const search = 'input[aria-label="搜索矩阵手牌"]'
     const searchPlacement = `(() => {
-      const input = document.querySelector('[data-tst="study-section-filters"] > ${search}');
-      if (!input || input.previousElementSibling.textContent.trim() !== '手牌筛选') return false;
+      const card = document.querySelector('${filters}');
+      const summary = card.querySelector(':scope > summary');
+      const input = card.querySelector('${search}');
+      if (!input || summary?.textContent.trim() !== '手牌筛选') return false;
       const bounds = input.getBoundingClientRect();
-      return bounds.top >= input.previousElementSibling.getBoundingClientRect().bottom
+      return bounds.top >= summary.getBoundingClientRect().bottom
         && bounds.bottom <= input.nextElementSibling.getBoundingClientRect().top;
     })()`
     expect(await browser.eval(searchPlacement)).toBe(true)
-    const customPlacement = `(() => {
+    const cardOrder = `(() => {
       const controls = document.querySelector('.rw-study-matrix-controls');
-      const filters = controls.querySelector('[data-tst="study-section-filters"]');
-      const custom = controls.querySelector('[data-tst="study-custom-settings"]');
-      return custom?.parentElement === controls && filters.nextElementSibling === custom
-        && custom.firstElementChild.textContent === '自定义设置'
-        && custom.getBoundingClientRect().top >= filters.getBoundingClientRect().bottom;
+      return [...controls.children].map(card => card.dataset.tst);
     })()`
-    expect(await browser.eval(customPlacement)).toBe(true)
+    const expectedOrder = ['study-matrix-display', 'study-section-filters', 'study-inline-nodelock', 'study-custom-settings']
+    expect(await browser.eval(cardOrder)).toEqual(expectedOrder)
+    expect(await browser.eval(`document.querySelector('${display} > summary')`)).toBeNull()
+    const expanded = `[document.querySelector('${filters}').open, document.querySelector('${nodelock}').open]`
+    expect(await browser.eval(expanded)).toEqual([true, true])
+    const filterHeight = `document.querySelector('${filters}').getBoundingClientRect().height`
+    const expandedFilterHeight = await browser.eval<number>(filterHeight)
+    await browser.clickSelector(`${filters} > summary`)
+    expect(await browser.eval(expanded)).toEqual([false, true])
+    expect(await browser.eval<number>(filterHeight)).toBeLessThan(expandedFilterHeight)
+    await browser.clickSelector(`${display} [data-tst="matrix-display-ranges"]`)
+    expect(await browser.eval(expanded)).toEqual([false, true])
+    await browser.clickSelector(`${display} [data-tst="matrix-display-strategy"]`)
+    await browser.clickSelector(`${nodelock} > summary`)
+    expect(await browser.eval(expanded)).toEqual([false, false])
+    await browser.clickSelector(`${filters} > summary`)
+    expect(await browser.eval(expanded)).toEqual([true, false])
+    await browser.clickSelector(`${nodelock} > summary`)
+    expect(await browser.eval(expanded)).toEqual([true, true])
     expect(await browser.eval(`document.querySelector('[aria-label="Study Views"]')`)).toBeNull()
 
     const setSearch = (query: string) => browser.eval(`(() => {
@@ -2588,7 +2606,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(labelCount)).toBe(0)
     expect(await browser.eval(placement)).toBe('below')
     expect(await browser.eval(searchPlacement)).toBe(true)
-    expect(await browser.eval(customPlacement)).toBe(true)
+    expect(await browser.eval(cardOrder)).toEqual(expectedOrder)
     await assertNoOverflow(browser, 'Study display controls @390x844')
     await browser.setViewport(1440, 900)
     expect(await browser.eval(labelCount)).toBe(338)
@@ -2670,6 +2688,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       }
     })()`)
     await edit()
+    expect(await rangeValues()).toEqual(['0', '0', '100'])
+    await browser.clickSelector(`${panel} > summary`)
+    expect(await browser.eval(`document.querySelector('${panel}').open`)).toBe(false)
+    await browser.clickSelector(`${panel} > summary`)
     expect(await rangeValues()).toEqual(['0', '0', '100'])
     await browser.clickSelector('.rw-matrix-cell[data-hand="AKs"]')
     await browser.clickSelector('.rw-matrix-cell[data-hand="33"]')
@@ -3075,7 +3097,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const dimmedHands = `Array.from(document.querySelectorAll('${controls} .rw-matrix-cell'))
         .filter((cell) => Number(cell.style.opacity) === 0.22).length`
       const unfiltered = await cdp.eval<number>(dimmedHands)
-      const suitButtons = `${handFilters} > div:last-child button`
+      const suitButtons = `${handFilters} .rw-study-hand-filters > div:last-child button`
       await cdp.clickSelector(`${suitButtons}:nth-of-type(2)`)
       expect(await cdp.eval<number>(dimmedHands)).toBeGreaterThan(unfiltered)
       await cdp.clickSelector(`${suitButtons}:first-of-type`)

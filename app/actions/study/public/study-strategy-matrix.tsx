@@ -299,9 +299,9 @@ export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptio
     const { sampled, showStats, showEquity = true, matrixDisplay, selectMatrixDisplay } = handle.props
 
     return (
-      <div class="flex flex-col gap-2 text-[12px]" role="group" aria-label="显示内容" data-tst="study-matrix-display">
-        <span class="text-[13px] font-semibold text-text-primary">显示内容</span>
-        <div class="flex flex-wrap gap-1">
+      <div class="rw-surface-2" role="group" aria-label="显示内容" data-tst="study-matrix-display">
+        <div class="rw-study-matrix-card-heading">显示内容</div>
+        <div class="rw-study-matrix-card-body flex flex-wrap gap-1">
           {(
             [
               ['strategy', '策略'],
@@ -369,49 +369,51 @@ export function StudyInlineNodelock(handle: Handle<StudyInlineNodelockProps>) {
     } = handle.props
 
     return (
-      <div class="flex flex-col gap-2 text-[12px]" role="group" aria-label="节点锁定" data-tst="study-inline-nodelock">
-        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] font-semibold text-text-primary">
-          <span>节点锁定</span>
-          {selectedHand === null ? null : <span class="text-primary-main">{selectedHand}{isCellLocked ? ' · 已锁定' : ''}</span>}
+      <details class="rw-surface-2" open data-tst="study-inline-nodelock">
+        <summary class="rw-study-matrix-card-heading">
+          节点锁定
+          {selectedHand === null ? null : <span class="ml-2 text-primary-main">{selectedHand}{isCellLocked ? ' · 已锁定' : ''}</span>}
+        </summary>
+        <div class="rw-study-matrix-card-body flex flex-col gap-2 text-[12px]">
+          {sampled ? (
+            <p class="text-text-secondary">多人翻前采样策略暂不支持节点锁定</p>
+          ) : selectedHand === null ? (
+            <p class="text-text-secondary">在矩阵中选择一手牌</p>
+          ) : spot.actions.length === 0 ? (
+            <p class="text-text-secondary">当前节点没有可锁定的动作</p>
+          ) : !handInRange ? (
+            <p class="text-text-secondary">{spot.handCoverage?.[selectedHand]
+              ? '此手牌在输入范围内，当前求解抽样未覆盖'
+              : '此手牌暂无已求解策略'}</p>
+          ) : (
+            <fieldset class="flex min-w-0 flex-col gap-2 border-0 p-0" disabled={lockBusy} aria-label={`${selectedHand} 动作频率`}>
+              <StudyLockSliders
+                actions={spot.actions}
+                percentages={lockPercentages}
+                onPercentageChange={(code, value) => onLockPercentageChange(selectedHand, code, value)}
+              />
+              {inlineLockDraft && lockTotal !== 100 ? (
+                <p class="text-text-secondary">合计 {lockTotal}% · 应用时按比例归一化</p>
+              ) : null}
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" class="rw-btn rw-btn-sm rw-btn-primary" data-tst="study-apply-nodelock" disabled={lockTotal === 0} mix={on('click', () => void applyNodelock(selectedHand, lockPercentages))}>
+                  锁定并重算
+                </button>
+                {inlineLockDraft ? (
+                  <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', onResetLockDraft)}>
+                    重置
+                  </button>
+                ) : null}
+                {isCellLocked ? (
+                  <button type="button" class="rw-btn rw-btn-sm rw-btn-secondary" data-tst="study-remove-nodelock" mix={on('click', () => onRemoveLock(selectedHand))}>
+                    解锁
+                  </button>
+                ) : null}
+              </div>
+            </fieldset>
+          )}
         </div>
-        {sampled ? (
-          <p class="text-text-secondary">多人翻前采样策略暂不支持节点锁定</p>
-        ) : selectedHand === null ? (
-          <p class="text-text-secondary">在矩阵中选择一手牌</p>
-        ) : spot.actions.length === 0 ? (
-          <p class="text-text-secondary">当前节点没有可锁定的动作</p>
-        ) : !handInRange ? (
-          <p class="text-text-secondary">{spot.handCoverage?.[selectedHand]
-            ? '此手牌在输入范围内，当前求解抽样未覆盖'
-            : '此手牌暂无已求解策略'}</p>
-        ) : (
-          <fieldset class="flex min-w-0 flex-col gap-2 border-0 p-0" disabled={lockBusy} aria-label={`${selectedHand} 动作频率`}>
-            <StudyLockSliders
-              actions={spot.actions}
-              percentages={lockPercentages}
-              onPercentageChange={(code, value) => onLockPercentageChange(selectedHand, code, value)}
-            />
-            {inlineLockDraft && lockTotal !== 100 ? (
-              <p class="text-text-secondary">合计 {lockTotal}% · 应用时按比例归一化</p>
-            ) : null}
-            <div class="flex flex-wrap gap-1.5">
-              <button type="button" class="rw-btn rw-btn-sm rw-btn-primary" data-tst="study-apply-nodelock" disabled={lockTotal === 0} mix={on('click', () => void applyNodelock(selectedHand, lockPercentages))}>
-                锁定并重算
-              </button>
-              {inlineLockDraft ? (
-                <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', onResetLockDraft)}>
-                  重置
-                </button>
-              ) : null}
-              {isCellLocked ? (
-                <button type="button" class="rw-btn rw-btn-sm rw-btn-secondary" data-tst="study-remove-nodelock" mix={on('click', () => onRemoveLock(selectedHand))}>
-                  解锁
-                </button>
-              ) : null}
-            </div>
-          </fieldset>
-        )}
-      </div>
+      </details>
     )
   }
 }
@@ -453,85 +455,87 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
     } = handle.props
 
     return (
-      <div class="rw-study-hand-filters flex flex-col gap-2 text-[12px]" data-tst="study-section-filters">
-        <span class="text-[13px] font-semibold text-text-primary">手牌筛选</span>
-        <input
-          type="search"
-          value={matrixSearch}
-          placeholder="搜索手牌 (AK)…"
-          aria-label="搜索矩阵手牌"
-          class="h-6 w-28 max-w-full rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-[11px] text-text-primary outline-none focus:border-primary-main"
-          mix={on('input', onMatrixSearchInput)}
-        />
-        <div>
-          <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
-          <div class="flex flex-wrap gap-1">
-            <button
-              type="button"
-              class="rw-filter-pill h-6 px-2 text-[11px]"
-              data-tst="study-all-made-categories"
-              aria-pressed={filterMadeCat === 'all'}
-              mix={on('click', onClearMadeCategory)}
-            >
-              不限类别
-            </button>
-            {cachedUniqueMadeCats.map((cat) => (
+      <details class="rw-surface-2" open data-tst="study-section-filters">
+        <summary class="rw-study-matrix-card-heading">手牌筛选</summary>
+        <div class="rw-study-matrix-card-body rw-study-hand-filters flex flex-col gap-2 text-[12px]">
+          <input
+            type="search"
+            value={matrixSearch}
+            placeholder="搜索手牌 (AK)…"
+            aria-label="搜索矩阵手牌"
+            class="h-6 w-28 max-w-full rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-[11px] text-text-primary outline-none focus:border-primary-main"
+            mix={on('input', onMatrixSearchInput)}
+          />
+          <div>
+            <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
+            <div class="flex flex-wrap gap-1">
               <button
-                key={cat}
                 type="button"
                 class="rw-filter-pill h-6 px-2 text-[11px]"
-                disabled={!availableMadeCats.has(cat)}
-                aria-pressed={filterMadeCat === cat}
-                mix={on('click', () => onToggleMadeCategory(cat))}
+                data-tst="study-all-made-categories"
+                aria-pressed={filterMadeCat === 'all'}
+                mix={on('click', onClearMadeCategory)}
               >
-                {FILTER_CATEGORY_LABELS.get(cat) ?? cat}
+                不限类别
               </button>
-            ))}
+              {cachedUniqueMadeCats.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  class="rw-filter-pill h-6 px-2 text-[11px]"
+                  disabled={!availableMadeCats.has(cat)}
+                  aria-pressed={filterMadeCat === cat}
+                  mix={on('click', () => onToggleMadeCategory(cat))}
+                >
+                  {FILTER_CATEGORY_LABELS.get(cat) ?? cat}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div class="text-[11px] text-text-secondary mb-1">听牌类别筛选</div>
+            <div class="flex flex-wrap gap-1">
+              {cachedUniqueDrawCats.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  class="rw-filter-pill h-6 px-2 text-[11px]"
+                  disabled={!availableDrawCats.has(d)}
+                  aria-pressed={filterDrawCat === d}
+                  mix={on('click', () => onToggleDrawCategory(d))}
+                >
+                  {FILTER_CATEGORY_LABELS.get(d) ?? d}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div class="text-[11px] text-text-secondary mb-1">花色阻断筛选</div>
+            <div class="flex flex-wrap gap-1">
+              {(
+                [
+                  ['all', '全部'],
+                  ['s', '♠ 黑桃'],
+                  ['h', '♥ 红桃'],
+                  ['d', '♦ 方片'],
+                  ['c', '♣ 梅花'],
+                ] as const
+              ).map(([s, lbl]) => (
+                <button
+                  key={s}
+                  type="button"
+                  class="rw-filter-pill h-6 px-2 text-[11px]"
+                  disabled={s !== 'all' && !availableSuits.has(s)}
+                  aria-pressed={filterSuit === s}
+                  mix={on('click', () => onSelectSuit(s))}
+                >
+                  {lbl}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
-        <div>
-          <div class="text-[11px] text-text-secondary mb-1">听牌类别筛选</div>
-          <div class="flex flex-wrap gap-1">
-            {cachedUniqueDrawCats.map((d) => (
-              <button
-                key={d}
-                type="button"
-                class="rw-filter-pill h-6 px-2 text-[11px]"
-                disabled={!availableDrawCats.has(d)}
-                aria-pressed={filterDrawCat === d}
-                mix={on('click', () => onToggleDrawCategory(d))}
-              >
-                {FILTER_CATEGORY_LABELS.get(d) ?? d}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div>
-          <div class="text-[11px] text-text-secondary mb-1">花色阻断筛选</div>
-          <div class="flex flex-wrap gap-1">
-            {(
-              [
-                ['all', '全部'],
-                ['s', '♠ 黑桃'],
-                ['h', '♥ 红桃'],
-                ['d', '♦ 方片'],
-                ['c', '♣ 梅花'],
-              ] as const
-            ).map(([s, lbl]) => (
-              <button
-                key={s}
-                type="button"
-                class="rw-filter-pill h-6 px-2 text-[11px]"
-                disabled={s !== 'all' && !availableSuits.has(s)}
-                aria-pressed={filterSuit === s}
-                mix={on('click', () => onSelectSuit(s))}
-              >
-                {lbl}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
+      </details>
     )
   }
 }
