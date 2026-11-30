@@ -75,7 +75,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
           <p class="text-[12px] text-text-secondary" data-tst="study-action-preview">在上方行动轨选择动作，继续查看该分支。</p>
         ) : (
           spot.actions.map((a) => {
-            const clr = colorByCode[a.code] ?? 'var(--clr-R1)'
+            const clr = a.kind === 'fold' ? 'var(--palette-text-secondary)' : colorByCode[a.code] ?? 'var(--clr-R1)'
             const activeHighlight = highlightedAction === a
             const frequency = selectedHand === null ? a.totalFreq : handInRange ? chosenCell?.probs[a.code] ?? 0 : undefined
             const ev = selectedHand && handInRange && spot.fullTreeEvidence ? chosenCell?.actionEvs[a.code] : undefined
