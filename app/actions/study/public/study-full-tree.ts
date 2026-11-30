@@ -6,9 +6,50 @@ import { classifyPostflopCombo } from '../../../data/public/postflop-hand-catego
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
 import { jsCardToNative, nativeCardToJs } from '../../../data/public/wasm-solver.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
-import type { ComboItem, MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
+import type { ComboItem, GtoBreakdownBucket, MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import type { NodelockEntry } from './study-types.ts'
+
+function summarizeFullTreeBreakdown(combos: readonly ComboItem[]): GtoBreakdownBucket[] {
+  const buckets = new Map<string, {
+    category: string
+    group: GtoBreakdownBucket['group']
+    combos: number
+    weight: number
+    evSum: number
+    eqSum: number
+    actionSum: Record<string, number>
+  }>()
+  let totalWeight = 0
+  for (const combo of combos) {
+    totalWeight += combo.weight
+    for (const [group, category] of [['made', combo.handCategory], ['draw', combo.drawCategory]] as const) {
+      if (!category || category === '无听牌') continue
+      const key = `${group}:${category}`
+      let bucket = buckets.get(key)
+      if (!bucket) {
+        bucket = { category, group, combos: 0, weight: 0, evSum: 0, eqSum: 0, actionSum: {} }
+        buckets.set(key, bucket)
+      }
+      bucket.combos++
+      bucket.weight += combo.weight
+      bucket.evSum += combo.ev * combo.weight
+      bucket.eqSum += combo.eq * combo.weight
+      for (const [code, probability] of Object.entries(combo.probs)) {
+        bucket.actionSum[code] = (bucket.actionSum[code] ?? 0) + probability * combo.weight
+      }
+    }
+  }
+  return [...buckets.values()].sort((a, b) => b.weight - a.weight).map((bucket) => ({
+    category: bucket.category,
+    group: bucket.group,
+    combos: bucket.combos,
+    pct: Number((100 * bucket.weight / totalWeight).toFixed(1)),
+    ev: bucket.evSum / bucket.weight,
+    eq: bucket.eqSum / bucket.weight,
+    probs: Object.fromEntries(Object.entries(bucket.actionSum).map(([code, sum]) => [code, sum / bucket.weight])),
+  }))
+}
 
 export async function solveStudyFullTree(
   preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, { iterations, nashConvTarget }: FullTreeBudget, signal: AbortSignal,
@@ -146,6 +187,7 @@ export async function solveStudyFullTree(
     stackBb: result.stack / result.chipsPerBb, potType: plan.potType, actorPos: plan.actorPos, villainPos: plan.villainPos,
     heroRangeCount: combos.length, villainRangeCount: plan.combinationsBySeat[plan.villainPos] ?? 0,
     matrix: plo ? preview.matrix : { ...preview.matrix, ...hands }, ploBuckets: plo ? hands : undefined,
+    breakdown: !plo && boardCards.length >= 3 ? summarizeFullTreeBreakdown(combos) : [],
     fullTreeEvidence: {
       iterationBudget: sampled ? result.iterations : iterations,
       nashConvTarget: plan.nashConvTarget,

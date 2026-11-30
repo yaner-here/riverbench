@@ -15,6 +15,7 @@ export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
   return () => {
     const { spot, colorByCode } = handle.props
     const showStats = spot.sampleEvidence?.conditionalStatsAvailable !== false
+    const showEq = showStats && (!spot.fullTreeEvidence || Boolean(spot.fullTreeEvidence.sampledStudy))
 
     return (
       <div class="flex flex-col gap-2">
@@ -30,10 +31,18 @@ export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
                 {spot.actions.map((a) => (
                   <th key={a.code} style={{ color: colorByCode[a.code] }}>{a.label}</th>
                 ))}
-                {showStats ? <><th>EQ</th><th>EV</th></> : null}
+                {showEq ? <th>EQ</th> : null}
+                {showStats ? <th>EV</th> : null}
               </tr>
             </thead>
             <tbody>
+              {spot.breakdown.length === 0 ? (
+                <tr>
+                  <td class="text-text-secondary" colSpan={5 + spot.actions.length + Number(showEq) + Number(showStats)}>
+                    {spot.street === 'preflop' ? '翻牌后显示成牌和听牌分类。' : '当前节点暂无成牌和听牌数据。'}
+                  </td>
+                </tr>
+              ) : null}
               {spot.breakdown.map((row) => (
                 <tr key={`${row.group}-${row.category}`}>
                   <td class="font-semibold text-text-primary">{row.category}</td>
@@ -47,13 +56,11 @@ export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
                     <td key={a.code} style={{ color: colorByCode[a.code] }}>
                       {((row.probs[a.code] ?? 0) * 100).toFixed(1)}%
                     </td>
+                  ))}
+                  {showEq ? <td>{(row.eq * 100).toFixed(1)}%</td> : null}
+                  {showStats ? <td class="text-primary-main font-semibold">{row.ev.toFixed(2)}</td> : null}
+                </tr>
               ))}
-                    {showStats ? <>
-                      <td>{(row.eq * 100).toFixed(1)}%</td>
-                      <td class="text-primary-main font-semibold">{row.ev.toFixed(2)}</td>
-                    </> : null}
-                  </tr>
-                ))}
             </tbody>
           </table>
         </div>

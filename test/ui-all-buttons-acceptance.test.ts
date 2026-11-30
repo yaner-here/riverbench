@@ -2417,6 +2417,35 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     expect(await browser.eval(railBackground)).toBe(idleBackground)
   }, 20_000)
 
+  test('Study shows made hands and draws for a live full-tree flop', async () => {
+    const browser = cdp
+    if (!browser) return
+    try {
+      await browser.setViewport(1440, 900)
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c`)
+      await configureStudySolver(browser, { 'flop-algorithm': 'full-cfr-plus', 'flop-cache': 'bypass', 'flop-wasm-iterations': '1' })
+      const solved = `Boolean(document.querySelector('[data-tst="study-full-tree-evidence"]'))`
+      const deadline = Date.now() + 12_000
+      while (Date.now() < deadline && !await browser.eval(solved)) await sleep(40)
+      expect(await browser.eval(solved)).toBe(true)
+      await browser.clickSelector('[data-tst="tab_breakdown"]')
+      const breakdown = await browser.eval(`(() => {
+        const table = document.querySelector('#study-data-breakdown table');
+        const labels = Array.from(table.querySelectorAll('thead th'), cell => cell.textContent.trim());
+        const made = Array.from(table.querySelectorAll('tbody tr:has([data-kind="made"])'));
+        const draws = table.querySelectorAll('tbody tr:has([data-kind="draw"])');
+        return { labels, made: made.length, draws: draws.length,
+          madeShare: made.reduce((sum, row) => sum + parseFloat(row.cells[3].textContent), 0) };
+      })()`)
+      expect(breakdown.labels).toEqual(expect.arrayContaining(['Check', 'Bet 1.8', 'Bet 4.1', 'Bet 6.9']))
+      expect(breakdown.made).toBeGreaterThan(0)
+      expect(breakdown.draws).toBeGreaterThan(0)
+      expect(Math.abs(breakdown.madeShare - 100)).toBeLessThan(0.5)
+    } finally {
+      await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
+    }
+  }, 20_000)
+
   test('Study renders larger raises in a darker shade', async () => {
     const browser = cdp
     if (!browser) {
