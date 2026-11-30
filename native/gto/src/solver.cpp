@@ -674,18 +674,24 @@ struct Engine {
         // Empirical joint payoffs use one simultaneous profile per round.
         if(diagnostic_joint_profile){training_seats.push_back(none);return;}
 #endif
-        if(o.algorithm==Algorithm::dcfr){training_seats.push_back(none);return;}
-        cfr_update=CfrUpdate::alternating;
         std::array<bool,10> strategic{};
         for(const auto& node:nodes){
             if(node.kind!=Node::choice||node.edges.size()<2||strategic[node.actor])continue;
-            // Preserve CFR+'s per-seat passes. Classical CFR only needs
-            // to update seats with at least one unlocked choice.
+            // Preserve CFR+'s per-seat passes, including locked seats.
             if(o.algorithm==Algorithm::cfr_plus||has_free_choice(node))strategic[node.actor]=true;
         }
         for(size_t s=0;s<n;++s)if(strategic[s])training_seats.push_back(int(s));
+        // Multiway DCFR updates one decision-making seat at a time.
+        if(o.algorithm==Algorithm::dcfr&&training_seats.size()<=2){
+            training_seats.assign(1,none);
+            return;
+        }
+        cfr_update=CfrUpdate::alternating;
         // Purely forced play still has a traversal per budgeted iteration.
         if(training_seats.empty())training_seats.push_back(o.algorithm==Algorithm::cfr?0:none);
+    }
+    bool can_stop_between_rounds() const {
+        return cfr_update==CfrUpdate::alternating&&o.algorithm!=Algorithm::cfr_plus;
     }
     void prepare(){
         validate(p);
@@ -738,17 +744,17 @@ struct Engine {
         }
         select_update_schedule();
         if(p.state.board.size()==5&&o.mode==Mode::full_tree&&!integrated_checkdown())prepare_river_payoffs();
-        const bool classical=o.algorithm==Algorithm::cfr&&cfr_update==CfrUpdate::alternating;
-        if(o.budget.max_work&&(classical||integrated_checkdown())){
+        const bool limit_to_complete_rounds=can_stop_between_rounds();
+        if(o.budget.max_work&&(limit_to_complete_rounds||integrated_checkdown())){
             // A traversal visits each private tree once, or the shared tree
             // once per legal deal. Leave one complete traversal for reporting.
             const size_t copies=shared_tree?worlds.size():1;
             const auto passes=(*o.budget.max_work-work)/nodes.size()/copies;
             if(passes<=training_seats.size())fail(ErrorCode::budget_exceeded,"work budget cannot fit training and evaluation");
             const auto affordable=(passes-1)/training_seats.size();
-            if(!classical&&o.checkdown_exact&&affordable<training_iterations&&!o.target_nash_conv)
+            if(!limit_to_complete_rounds&&o.checkdown_exact&&affordable<training_iterations&&!o.target_nash_conv)
                 fail(ErrorCode::budget_exceeded,"work budget cannot fit requested exact-checkdown training iterations");
-            const bool limit_rounds=classical?!o.target_nash_conv:bool(o.checkdown_samples);
+            const bool limit_rounds=limit_to_complete_rounds?!o.target_nash_conv:bool(o.checkdown_samples);
             if(limit_rounds&&affordable<training_iterations)training_iterations=static_cast<size_t>(affordable);
             if(training_iterations<o.budget.iterations)stop_reason=StopReason::work_budget;
         }
@@ -781,7 +787,7 @@ struct Engine {
             if(!final_attempt){
                 // With exactly one more round and one reporting pass left,
                 // skip the optional checkpoint and train that round.
-                if(o.algorithm==Algorithm::cfr&&available_passes==training_seats.size()+1)return;
+                if(can_stop_between_rounds()&&available_passes==training_seats.size()+1)return;
                 // If the full iteration limit still fits, don't spend its last
                 // reserved pass on an optional checkpoint. A larger requested
                 // limit must not prevent an already-attainable target check.
@@ -794,9 +800,9 @@ struct Engine {
         if(!scheduled&&!final_attempt)return;
         auto checkpoint=evaluate(final_attempt);
         const bool met=checkpoint.result.nash_conv<=*o.target_nash_conv;
-        // Classical CFR has no Compact equity estimate: a final attempt is
-        // the last affordable evaluation, and contains the complete strategy.
-        if(met||(final_attempt&&o.algorithm==Algorithm::cfr)){
+        // For a solve that stops between complete rounds, the final
+        // checkpoint already contains the strategy to return.
+        if(met||(final_attempt&&can_stop_between_rounds())){
             if(final_attempt)final_checkpoint=std::move(checkpoint);
             stop_reason=met?StopReason::target_reached:StopReason::work_budget;
             training_iterations=iterations_completed;

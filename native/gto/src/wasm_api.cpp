@@ -616,8 +616,8 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
             out << ",\"iterations\":" << o.budget.iterations << ",\"stopReason\":\"iteration_limit\""
                 << ",\"nodes\":" << sampled.nodes << ",\"jointHands\":0,\"checkdownSamples\":0,\"nashConv\":null"
                 << (sampling == StudySampling::opening ? ",\"sampledPreflop\":" : ",\"sampledStudy\":")
-                 << "{\"updateRule\":" << std::quoted(algorithm_name(o.algorithm))
-                 << ",\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
+                << "{\"updateRule\":" << std::quoted(algorithm_name(o.algorithm))
+                << ",\"trainingDealsPerSeed\":" << sampled.training_deals_per_seed
                 << ",\"evaluationDealsPerSeed\":" << sampled.evaluation_deals_per_seed
                 << ",\"maxFrequencyDrift\":" << sampled.max_frequency_drift
                 << ",\"unstableClasses\":" << sampled.unstable_classes
@@ -628,7 +628,7 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
             auto& solved = std::get<SolveResult>(result);
             utility = solved.utility_unit;
             rows = std::move(solved.strategy);
-            if (solved.algorithm == Algorithm::cfr)
+            if (solved.algorithm == Algorithm::cfr || solved.algorithm == Algorithm::dcfr)
                 out << ",\"cfrUpdate\":" << std::quoted(input::cfr_update_name(solved.cfr_update));
             out << ",\"iterations\":" << solved.iterations_completed
                 << ",\"stopReason\":" << std::quoted(stop_reason_name(solved.stop_reason))

@@ -94,7 +94,7 @@ foreach(id RANGE 1 5)
 endforeach()
 
 # Keep CFR+ at its baseline budget. CFR and DCFR share the same larger budget
-# for each hand. The two multiplayer CFR runs stop when their work budgets bind.
+# for each hand. Multiplayer hands 12 and 21 also exercise the work cap.
 option(RIVER_BASELINE_ITERATIONS "Use the v1.4.0 iteration budgets for the 21-hand comparison" OFF)
 function(original_hand id name labels script iterations)
   if(id GREATER_EQUAL 16 AND id LESS_EQUAL 20)
@@ -111,11 +111,8 @@ function(original_hand id name labels script iterations)
       string(APPEND test_name ".${algorithm}")
       if(NOT RIVER_BASELINE_ITERATIONS)
         set(budget_args --iterations ${iterations})
-        if(id EQUAL 12 OR (id EQUAL 21 AND algorithm STREQUAL "cfr"))
-          list(APPEND budget_args --max-work 4000000000)
-        endif()
-        if(algorithm STREQUAL "cfr" AND (id EQUAL 12 OR id EQUAL 21))
-          list(APPEND budget_args --expect-work-stop)
+        if(id EQUAL 12 OR id EQUAL 21)
+          list(APPEND budget_args --max-work 4000000000 --expect-work-stop)
         endif()
       endif()
     endif()
@@ -169,7 +166,7 @@ target_compile_definitions(river-cfr-dynamics PRIVATE RIVER_CFR_DYNAMICS)
 target_link_libraries(river-cfr-dynamics PRIVATE river_gto_input)
 
 foreach(id IN ITEMS 12 21)
-  python_suite(cfr-update.${id} "accuracy;mathematics;turn;cfr" scenarios/cfr_update --case ${id})
+  python_suite(cfr-update.${id} "accuracy;mathematics;turn;cfr;dcfr" scenarios/cfr_update --case ${id})
   river_test(cfr-dynamics.${id} "accuracy;mathematics;turn;cfr" "${Python3_EXECUTABLE}"
              "${CMAKE_CURRENT_SOURCE_DIR}/scenarios/cfr_trace.py" $<TARGET_FILE:river-cfr-dynamics> --case ${id} --json)
 endforeach()
@@ -184,6 +181,22 @@ foreach(spot IN ITEMS "btn-bb-single-raised" "btn-bb-3bet" "btn-bb-4bet")
   python_suite(external.texassolver_gpu.${spot} "accuracy;replay;preflop;reference_range"
                external/texassolver_gpu/bench --case ${spot})
 endforeach()
+
+set(preflop_tables "external/texassolver_gpu/preflop")
+set(preflop_table_labels "replay;preflop;reference_range;texassolver_gpu_preflop")
+foreach(algorithm IN ITEMS cfr cfr_plus dcfr)
+  foreach(family IN ITEMS 6max_range headsup "spin & go")
+    string(REPLACE "spin & go" "spin3h" dataset "${family}")
+    python_suite(external.texassolver_gpu.${dataset}.${algorithm}
+                 "accuracy;${preflop_table_labels};${algorithm}"
+                 "${preflop_tables}" --family "${family}" --algorithm ${algorithm})
+  endforeach()
+  python_suite(external.texassolver_gpu.qb_100bb.${algorithm}
+               "accuracy;${preflop_table_labels};preflop_policy_import;${algorithm}"
+               "${preflop_tables}" --family "100bb 2.5x 500rake" --algorithm ${algorithm})
+endforeach()
+python_suite(external.texassolver_gpu.pio_100bb "${preflop_table_labels};preflop_policy_import"
+             "${preflop_tables}" --family "PioRanges_nlhe_100bb_3x_NL200")
 
 foreach(algorithm IN ITEMS cfr cfr_plus dcfr)
   python_suite(preflop.action_mix.${algorithm} "accuracy;preflop;reference_math;reference_preflop_policy;${algorithm}"

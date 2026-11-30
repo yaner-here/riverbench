@@ -10,7 +10,7 @@
 | `cli/` | 通过 CLI 运行的规则、回放、公开基准和回归测试 |
 | `external/answers/` | 十份外部求解器[标准答案](external/answers/README.md)，每局一个压缩 JSON |
 | `external/texassolver/` | 第 16–20 局的外部导出、验收和独立求值 |
-| `external/texassolver_gpu/` | TexasSolver GPU Quick Start 的翻前范围及回放、结算核验 |
+| `external/texassolver_gpu/` | TexasSolver GPU 公开翻前范围和按动作拆分的牌表 |
 | `external/postflop/` | 外部翻后局面的导入和验收 |
 | `scenarios/` | 21 局算法对拍使用的场景代码、CFR 逐轮核验及输入导出 |
 | `replay-fixtures/` | 牌谱清单和生成器 |
@@ -44,7 +44,9 @@
 | 类别 | CTest 标签或名称 | 范围 |
 |---|---|---|
 | 独立求解器对拍 | `external_postflop`、`reference_external` | 覆盖整副牌发牌的翻牌和转牌、公开河牌策略、河牌 bluff 和转牌 donk。见 [输入和复现方法](external/postflop/README.md) |
-| 外部翻前范围 | `reference_range` | 6 人桌 100BB 的 BTN 对 BB 单次加注、3-bet、4-bet 底池，核验 [导入的手牌权重和结算](external/texassolver_gpu/README.md) |
+| 外部翻前范围 | `reference_range` | [TexasSolver GPU 公开数据](external/texassolver_gpu/README.md)的行动线回放、范围和结算 |
+| 外部翻前表全量回归 | `texassolver_gpu_preflop` | 743 条范围路径、852 个公开决策节点 |
+| 外部翻前动作表导入 | `preflop_policy_import` | 按动作导入全部 169 类牌，核对可用的动作比例及范围权重 |
 | 翻前逐手动作概率 | `reference_preflop_policy`、`preflop_grid169` | [BB 面对 BTN 开池](../math-oracles/README.md)，包括单一组合的混合策略和完整 13×13 矩阵 |
 | 复杂行动线策略 | `complex_policy` | 河牌 bluff、转牌 donk、UTG straddle 防守及 BB 5-bet。每局回放到决策节点，三种算法逐项比较动作概率 |
 | 公开题目与文章 | `reference_published` | GTO Wizard 玩具题、GTO Mentor 河牌、Kuhn 论文和其他公开河牌用例 |

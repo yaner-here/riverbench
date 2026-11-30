@@ -63,7 +63,7 @@ g++ -std=c++17 -O2 src/cli.cpp src/game.cpp src/gto_input.cpp src/solver.cpp src
 ./build/river-gto study study.model study.trace
 ```
 
-NL25 六人桌 30 BB 的 UTG 首入节点在选择 CFR+ 时采用外部采样 MCCFR，用两组独立随机牌局训练，按 169 类共享策略。该模型只在翻前下注，允许开到 2.5 BB、反加到 8 BB 或全下，抽水为 5% 且封顶 4 BB，无翻牌不抽水。每轮每组训练 98,304 个牌局。返回的 `sampledPreflop` 包含评估样本数及两组整体频率的最大差值。该模式返回 `nashConv: null`。
+NL25 六人桌 30 BB 的 UTG 首入节点采用外部采样 MCCFR，并按所选算法更新遗憾值。求解器用两组独立随机牌局训练，按 169 类共享策略。该模型只在翻前下注，允许开到 2.5 BB、反加到 8 BB 或全下，抽水为 5% 且封顶 4 BB，无翻牌不抽水。每轮每组训练 98,304 个牌局。返回的 `sampledPreflop` 包含更新规则、评估样本数及两组整体频率的最大差值。该模式返回 `nashConv: null`。
 
 其他 Study 实时节点从原生回放状态出发，使用实际在池座位、抽水和收益规则。求解会按完整有效牌堆发牌，已观察行动以公开牌和动作强度模型更新每座范围。Hold’em 使用合法的具体组合，Omaha 的有历史节点使用完整牌空间抽取的范围候选。翻后最多四座开局的子树继续模拟有限后续下注，更多座位的模型使用过牌至摊牌延续。浏览器显示已覆盖的下注街、采样预算和两次求解频差。
 
@@ -87,7 +87,7 @@ NL25 六人桌 30 BB 的 UTG 首入节点在选择 CFR+ 时采用外部采样 MC
 ./build/river-gto solve tests/examples/turn/hand-12-3p-turn-bet-and-raise.spot.gto --algorithm cfr --iterations 400000 --max-work 4000000000 --target-nash-conv 0.072 --timing
 ```
 
-普通 CFR 的 JSON 包含实际完成的 `iterations`、消耗的 `work`、实际顺序 `cfr_update` 及 `stop_reason`。工作量先用尽时，求解器预留最终策略评估的工作量，返回可容纳的完整轮次；若一整轮加最终评估都容不下，则返回 `budget_exceeded`。迭代次数、work 与秒分别计量。节点数、深度和内存等资源设置仍单独生效。
+普通 CFR 和 DCFR 的 JSON 包含实际完成的 `iterations`、消耗的 `work`、实际顺序 `cfr_update` 和 `stop_reason`。当至少三名玩家有可调整的决策时，DCFR 逐席交替更新，每轮更新各座位一次。普通 CFR 和交替 DCFR 会预留最终策略评估的工作量。求解器在可容纳的完整轮次结束时返回结果，工作量不足以完成一轮及最终评估时返回 `budget_exceeded`。迭代次数、work 与秒分别计量。节点数、深度和内存等资源设置仍单独生效。
 
 在 Windows PowerShell 中，使用 Visual Studio 多配置生成器时，可执行文件通常在 `build/Release/river-gto.exe`。命令的参数相同。
 

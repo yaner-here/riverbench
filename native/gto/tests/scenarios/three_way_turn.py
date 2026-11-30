@@ -66,7 +66,7 @@ def solve_budget(cli, text, algorithm, iterations, max_work, target, timing, tim
     assert result["algorithm"] == algorithm
     assert 0 < result["iterations"] <= iterations and 0 < result["work"] <= max_work
     assert result["target_nash_conv"] == target
-    if algorithm == "cfr":
+    if algorithm in ("cfr", "dcfr"):
         assert result["cfr_update"] == "alternating"
     if target is None:
         assert result["target_met"] is None
