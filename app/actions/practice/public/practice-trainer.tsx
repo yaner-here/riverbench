@@ -2,6 +2,7 @@
 import type { Handle, Dispatched } from 'remix/component'
 
 import { closeTopLayerDialog, isImeComposing } from '../../../ui/public/dialog-utils.ts'
+import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { simulateHandProgression } from '../../../data/public/hand-progression.ts'
 
 import {
@@ -1330,28 +1331,34 @@ export function PracticeTrainerView(handle: Handle<{
 
     return (
       <section id="practice" data-view="practice" class="rw-trainer-shell" aria-label="GTO 训练器">
-        {/* LEFT SIDEBAR: Full Practice Presets (Drills) Management */}
-        <PracticeDrillsSidebar
-          activeDrillId={activeDrill?.id ?? null}
-          gameModes={gameModes}
-          trainerSettings={settings}
-          onNavigate={handle.props.onNavigate}
-          onStartDrill={(d) => {
-            void applyDrill(d, true)
-          }}
-          onDrillUpdated={(updated) => {
-            if (activeDrill?.id === updated.id) {
-              activeDrill = updated
-              void handle.update()
-            }
-          }}
-          onDrillDeleted={(id) => {
-            if (activeDrill?.id === id) {
-              activeDrill = null
-              void handle.update()
-            }
-          }}
-        />
+        <details class="rw-trainer-dock" data-tst="trainer-drills-dock">
+          <summary class="rw-trainer-dock-toggle" data-tst="trainer-drills-toggle" aria-label="练习预设">
+            <WorkbenchIcon name="drills" />
+            <span>预设</span>
+            <WorkbenchIcon name="chevronRight" class="rw-trainer-dock-chevron" />
+          </summary>
+          <PracticeDrillsSidebar
+            activeDrillId={activeDrill?.id ?? null}
+            gameModes={gameModes}
+            trainerSettings={settings}
+            onNavigate={handle.props.onNavigate}
+            onStartDrill={(d) => {
+              void applyDrill(d, true)
+            }}
+            onDrillUpdated={(updated) => {
+              if (activeDrill?.id === updated.id) {
+                activeDrill = updated
+                void handle.update()
+              }
+            }}
+            onDrillDeleted={(id) => {
+              if (activeDrill?.id === id) {
+                activeDrill = null
+                void handle.update()
+              }
+            }}
+          />
+        </details>
 
         {/* CENTER RIVERBENCH */}
         <div class="rw-trainer-stage flex flex-col gap-3 min-w-0">

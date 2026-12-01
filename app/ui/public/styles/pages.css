@@ -1023,10 +1023,79 @@ button.rw-matrix-cell:hover,
 }
 
 .rw-trainer-shell {
+  --trainer-dock-width: 54px;
   display: grid;
-  grid-template-columns: clamp(340px, 31.5vw, 468px) minmax(0, 1fr) clamp(320px, 31.25vw, 450px);
+  grid-template-columns: var(--trainer-dock-width) minmax(0, 1fr) clamp(320px, 31.25vw, 450px);
   flex: 1;
   min-height: calc(100vh - 56px);
+}
+
+.rw-trainer-shell:has(> .rw-trainer-dock[open]) {
+  --trainer-dock-width: clamp(286px, 27vw, 382px);
+}
+
+.rw-trainer-dock {
+  position: sticky;
+  top: 56px;
+  min-width: 0;
+  align-self: start;
+  background: var(--palette-paper-elevation1);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.rw-trainer-dock-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 54px;
+  padding: 8px;
+  list-style: none;
+  color: var(--palette-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.rw-trainer-dock-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.rw-trainer-dock-toggle:hover,
+.rw-trainer-dock[open] > .rw-trainer-dock-toggle {
+  color: var(--palette-primary-main);
+  background: var(--palette-paper-elevation2);
+}
+
+.rw-trainer-dock-toggle:focus-visible {
+  outline: 2px solid var(--palette-primary-main);
+  outline-offset: -2px;
+}
+
+.rw-trainer-dock-toggle > .rw-svg-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.rw-trainer-dock-toggle > .rw-trainer-dock-chevron {
+  width: 12px;
+  height: 12px;
+}
+
+.rw-trainer-dock[open] > .rw-trainer-dock-toggle {
+  flex-direction: row;
+  justify-content: flex-start;
+  gap: 8px;
+  padding-inline: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.rw-trainer-dock[open] .rw-trainer-dock-chevron {
+  margin-inline-start: auto;
+  rotate: 180deg;
 }
 
 .rw-trainer-rail,
@@ -1041,9 +1110,8 @@ button.rw-matrix-cell:hover,
 }
 
 .rw-trainer-rail {
-  position: sticky;
-  top: 56px;
-  max-height: calc(100vh - 56px);
+  max-height: calc(100vh - 110px);
+  border-right: none;
   overflow: hidden;
 }
 
@@ -1265,12 +1333,32 @@ button.rw-matrix-cell:hover,
 
   .rw-dash-grid,
   .rw-trainer-shell,
-  .rw-trainer-rail {
+  .rw-trainer-dock {
     position: static;
     max-height: none;
     overflow: visible;
     border-right: none;
     border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .rw-trainer-dock > .rw-trainer-dock-toggle {
+    flex-direction: row;
+    justify-content: flex-start;
+    gap: 8px;
+    min-height: 44px;
+    padding-inline: 12px;
+  }
+
+  .rw-trainer-dock-toggle .rw-trainer-dock-chevron {
+    rotate: 90deg;
+  }
+
+  .rw-trainer-dock[open] .rw-trainer-dock-chevron {
+    rotate: -90deg;
+  }
+
+  .rw-trainer-rail {
+    max-height: min(65vh, 460px);
   }
 
   .rw-trainer-inspector {

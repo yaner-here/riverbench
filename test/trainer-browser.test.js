@@ -173,6 +173,8 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
 
   const trainerPokerTable = '[data-tst="trainer-poker-table-0"]'
   const tableSettings = '[data-tst="trainer-table-settings"]'
+  const drillsDock = '[data-tst="trainer-drills-dock"]'
+  const drillsToggle = '[data-tst="trainer-drills-toggle"]'
   const simulationHistory = '[data-tst="trainer-simulation-history"]'
   const simulationResult = '[data-tst="trainer-simulation-result"]'
   const setField = (selector, value, event = 'change') => evaluate(`(() => {
@@ -180,6 +182,34 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     field.value = ${JSON.stringify(value)}
     field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }))
   })()`)
+
+  test('the drills dock releases table space and preserves the preset search when reopened', async () => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
+    try {
+      await open()
+      const search = `${drillsDock} input[type="search"]`
+      const state = () => evaluate(`({
+        open: document.querySelector('${drillsDock}').open,
+        visible: document.querySelector('${search}').checkVisibility(),
+        stageWidth: document.querySelector('.rw-trainer-stage').getBoundingClientRect().width,
+      })`)
+      const collapsed = await state()
+      expect(collapsed).toMatchObject({ open: false, visible: false })
+      await click(drillsToggle)
+      const expanded = await state()
+      expect(expanded).toMatchObject({ open: true, visible: true })
+      expect(expanded.stageWidth).toBeLessThan(collapsed.stageWidth)
+
+      await setField(search, 'BB', 'input')
+      await click(drillsToggle)
+      expect(await state()).toEqual(collapsed)
+      await click(drillsToggle)
+      expect(await evaluate(`document.querySelector('${search}').value`)).toBe('BB')
+      expect(await state()).toEqual(expanded)
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride')
+    }
+  }, 20_000)
 
   test('the original trainer plays a three-way re-raise and can deal six seats on mobile', async () => {
     await open()
@@ -235,6 +265,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await open()
     const name = 'Mixed trainer preset'
     const findPreset = `Array.from(document.querySelectorAll('[data-tst="drill-card"]')).find(card => card.textContent.includes(${JSON.stringify(name)}))`
+    await click(drillsToggle)
     await click('[data-tst="drills_table_new_drill"]')
     await evaluateUntil(exists('dialog[open] #drill-setup-seats-3'), 'preset editor')
     await setField('dialog[open] input[placeholder*="BB vs BTN"]', name, 'input')
@@ -246,6 +277,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await evaluateUntil(findPreset, 'saved preset')
 
     await open()
+    await click(drillsToggle)
     await evaluateUntil(findPreset, 'preset after reload')
     expect(await evaluate(`(${findPreset}).querySelector('[data-tst="drill-table-setup"]').textContent.trim()`)).toBe('3 人桌 · 55 BB · 混合筹码')
     await evaluate(`(${findPreset}).querySelector('[data-tst="btn_start_drill"]').click()`)

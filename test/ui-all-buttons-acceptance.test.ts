@@ -3448,9 +3448,10 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await verifyRouteBothViewports(cdp, '/practice/play')
       await sweepVisibleButtons(cdp)
 
-      // 6. Practice Trainer (/practice/trainer) + Integrated Drills Sidebar
+      // 6. Practice Trainer (/practice/trainer) + Drills Dock
       await verifyRouteBothViewports(cdp, '/practice/trainer')
       await cdp.waitForIdle(1200)
+      await cdp.clickSelector('[data-tst="trainer-drills-dock"]:not([open]) > summary')
       const sidebarReady = await cdp.eval<{ hasSidebar: boolean; hasNewBtn: boolean; hasImportBtn: boolean; hasExportBtn: boolean; drillCards: number }>(
         `({
           hasSidebar: Boolean(document.querySelector('[data-tst="trainer-drills-sidebar"]')),
