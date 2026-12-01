@@ -1,8 +1,9 @@
 import { grid } from '../../../data/public/poker.js'
+import { rangeStrategyActionKind, type RangeStrategyGrid } from '../../../data/public/range-strategies.ts'
 
 export type RangeBrush = 'Raise' | 'Call' | 'Check' | 'Fold'
 export type RangeDifficulty = 'easy' | 'medium' | 'hard'
-export type RangeGridState = Record<string, Record<string, number>>
+export type RangeGridState = RangeStrategyGrid
 
 export interface RangeBuilderHistory {
   past: RangeGridState[]
@@ -64,33 +65,30 @@ export function paintRangeCell(
   const next = cloneGridState(state)
   const w = Math.max(0, Math.min(1, weightPct / 100))
 
-  if (brushKind === 'Fold' || w <= 0) {
+  if (brushKind === 'Fold') {
     delete next[hand]
     return next
   }
 
   const prev = { ...(next[hand] ?? {}) }
-  delete prev.F
-  prev[actionCode] = w
+  for (const code of Object.keys(prev)) {
+    if (rangeStrategyActionKind(code) === 'fold') delete prev[code]
+  }
+  if (w > 0) prev[actionCode] = w
+  else delete prev[actionCode]
 
   // Normalize so sum <= 1 across non-fold actions
-  let sum = 0
-  for (const [k, v] of Object.entries(prev)) {
-    if (k !== 'F') sum += Math.max(0, v)
+  let remainingExcess = Object.values(prev).reduce((total, weight) => total + weight, 0) - 1
+  for (const [code, weight] of Object.entries(prev)) {
+    if (remainingExcess <= 0) break
+    if (code === actionCode) continue
+    const drop = Math.min(weight, remainingExcess)
+    if (drop === weight) delete prev[code]
+    else prev[code] = weight - drop
+    remainingExcess -= drop
   }
-  if (sum > 1) {
-    let remainingExcess = sum - 1
-    for (const k of Object.keys(prev)) {
-      if (k !== actionCode && k !== 'F') {
-        if (remainingExcess <= 0) break
-        const drop = Math.min(prev[k]!, remainingExcess)
-        prev[k] = Number((prev[k]! - drop).toFixed(4))
-        remainingExcess = Number((remainingExcess - drop).toFixed(4))
-        if (prev[k]! <= 0.001) delete prev[k]
-      }
-    }
-  }
-  next[hand] = prev
+  if (Object.keys(prev).length) next[hand] = prev
+  else delete next[hand]
   return next
 }
 

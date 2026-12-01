@@ -4,6 +4,9 @@ import type { Handle, Dispatched } from 'remix/component'
 import { grid } from '../../../data/public/poker.js'
 import { gradeRangeBuilderGrid } from '../../../data/public/browser-cfr.ts'
 import { runRangeBuilderGrade } from '../../../data/public/solver-client.ts'
+import { RANGE_STRATEGY_PRESETS } from '../../../data/public/range-strategy-presets.ts'
+import { rangeStrategyActionKind, type RangeStrategyInput, type RangeStrategyRecord } from '../../../data/public/range-strategies.ts'
+import { createRangeStrategy, listRangeStrategies, updateRangeStrategy } from '../../../ui/public/range-strategies-api.ts'
 
 import {
   apiListGameModes,
@@ -26,6 +29,7 @@ import {
 import { resolveTrainerSpotSolution } from './trainer-engine.ts'
 import { RangeBuilderToolbar, RangeBuilderGrid } from './practice-range-grid.tsx'
 import { RangeBuilderBrushControls, RangeBuilderInspector } from './practice-range-inspector.tsx'
+import { RangeStrategyLibrary } from './practice-range-strategy-library.tsx'
 import type { RangeBuilderAttemptRecord } from '../../../data/public/practice-records.ts'
 import { practiceCopy } from './practice-copy.ts'
 
@@ -184,12 +188,21 @@ export function PracticeRangeBuilderView(handle: Handle<{
   let grading = false
   let statusMsg = ''
   let loadSeq = 0
+  let savedStrategies: RangeStrategyRecord[] = []
+  let strategyListState: 'loading' | 'ready' | 'error' = 'loading'
+  let selectedStrategyId = ''
+  let editingStrategyId: string | undefined
+  let strategyName = ''
+  let savingStrategy = false
+  let strategyStatus = ''
+  let draftRevision = 0
 
   const currentSpotPreset = () => RANGE_SPOTS.find((s) => s.id === activeSpotId) ?? RANGE_SPOTS[0]!
 
   const loadGtoSpot = async () => {
     const seq = ++loadSeq
     loadingSpot = true
+    gtoSpot = null
     void handle.update()
     try {
       const sp = currentSpotPreset()
@@ -216,6 +229,79 @@ export function PracticeRangeBuilderView(handle: Handle<{
         loadingSpot = false
         void handle.update()
       }
+    }
+  }
+
+  const loadSavedStrategies = async () => {
+    strategyListState = 'loading'
+    void handle.update()
+    try {
+      const { results } = await listRangeStrategies(handle.signal)
+      if (handle.signal.aborted) return
+      savedStrategies = results
+      strategyListState = 'ready'
+    } catch {
+      if (handle.signal.aborted) return
+      strategyListState = 'error'
+    }
+    void handle.update()
+  }
+
+  const startStrategyDraft = (name = '', id?: string) => {
+    draftRevision++
+    editingStrategyId = id
+    selectedStrategyId = id ?? ''
+    strategyName = name
+    strategyStatus = ''
+  }
+
+  const replaceRangeGrid = (grid: RangeGridState) => {
+    isDragging = false
+    dragStartSnapshot = null
+    dragChanged = false
+    history = createRangeHistory(grid)
+    gradeResult = null
+    viewMode = 'user'
+    statusMsg = ''
+  }
+
+  const loadStrategyDraft = (item: RangeStrategyInput, id?: string) => {
+    startStrategyDraft(item.name, id)
+    gametype = item.gametype
+    depth = item.depth
+    activeSpotId = item.spotId
+    replaceRangeGrid(item.grid)
+    void loadGtoSpot()
+  }
+
+  const saveStrategy = async () => {
+    const name = strategyName.trim()
+    if (savingStrategy || strategyListState === 'loading' || !name) return
+    const editingId = editingStrategyId
+    const revision = draftRevision
+    const input = { name, gametype, depth, spotId: activeSpotId, grid: cloneGridState(history.present) }
+    savingStrategy = true
+    strategyStatus = ''
+    void handle.update()
+    try {
+      const saved = editingId
+        ? await updateRangeStrategy(editingId, input, handle.signal)
+        : await createRangeStrategy(input, handle.signal)
+      if (handle.signal.aborted) return
+      savedStrategies = [saved, ...savedStrategies.filter(({ id }) => id !== saved.id)]
+      if (revision === draftRevision) {
+        editingStrategyId = saved.id
+        selectedStrategyId = saved.id
+        strategyName = saved.name
+        strategyStatus = practiceCopy(handle).text('策略已保存。', 'Strategy saved.')
+      }
+    } catch {
+      if (!handle.signal.aborted && revision === draftRevision) {
+        strategyStatus = practiceCopy(handle).text('保存策略失败，请重试。', 'Could not save the strategy. Try again.')
+      }
+    } finally {
+      savingStrategy = false
+      if (!handle.signal.aborted) void handle.update()
     }
   }
 
@@ -256,6 +342,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
     window.addEventListener('pointerup', onPointerUp, { signal: handle.signal })
     window.addEventListener('keydown', onKeyDown, { signal: handle.signal })
 
+    void loadSavedStrategies()
     try {
       const [modesRes, attemptsRes] = await Promise.all([
         apiListGameModes().catch(() => ({ results: [] })),
@@ -276,11 +363,20 @@ export function PracticeRangeBuilderView(handle: Handle<{
     return acts.find((a) => a.kind === 'raise' || a.kind === 'bet' || a.kind === 'allin')?.code ?? 'Raise'
   }
 
+  const paintWithBrush = (state: RangeGridState, hand: string, code: string) => {
+    const cell = state[hand] ?? {}
+    const kind = rangeStrategyActionKind(brush)
+    const matching = Object.keys(cell).filter((action) => rangeStrategyActionKind(action) === kind)
+    // Replace the existing frequency when a loaded strategy uses an alias for this brush.
+    const action = Object.hasOwn(cell, code) || matching.length !== 1 ? code : matching[0]!
+    return paintRangeCell(state, hand, action, brush, weightPct)
+  }
+
   const paintCell = (hand: string) => {
     const code = resolveBrushCode(brush)
     history = {
       ...history,
-      present: paintRangeCell(history.present, hand, code, brush, weightPct),
+      present: paintWithBrush(history.present, hand, code),
     }
     activeHand = hand
     dragChanged = true
@@ -291,30 +387,37 @@ export function PracticeRangeBuilderView(handle: Handle<{
     let next = cloneGridState(history.present)
     const code = resolveBrushCode(brush)
     for (const hc of grid) {
-      if (predicate(hc)) next = paintRangeCell(next, hc, code, brush, weightPct)
+      if (predicate(hc)) next = paintWithBrush(next, hc, code)
     }
     history = pushRangeSnapshot(history, next)
     void handle.update()
   }
 
   const submitAndGrade = async () => {
+    if (grading) return
+    const revision = draftRevision
     grading = true
     statusMsg = ''
     void handle.update()
     try {
       if (!gtoSpot) await loadGtoSpot()
+      if (revision !== draftRevision || handle.signal.aborted) return
       if (!gtoSpot) throw new Error(practiceCopy(handle).text('未能加载 GTO 参考矩阵', 'Could not load the GTO reference'))
 
-      const userProbs = mapUserGridToSpotActions(history.present, gtoSpot.actions)
+      const userGrid = history.present
+      const { actions, matrix, spotKey } = gtoSpot
+      const gradingDifficulty = difficulty
+      const userProbs = mapUserGridToSpotActions(userGrid, actions)
       const res =
         typeof window !== 'undefined' && typeof Worker !== 'undefined'
-          ? await runRangeBuilderGrade(userProbs, gtoSpot.matrix, difficulty)
-          : gradeRangeBuilderGrid(userProbs, gtoSpot.matrix, difficulty)
+          ? await runRangeBuilderGrade(userProbs, matrix, gradingDifficulty)
+          : gradeRangeBuilderGrid(userProbs, matrix, gradingDifficulty)
+      if (revision !== draftRevision || userGrid !== history.present || handle.signal.aborted) return
 
       // Compute per-cell delta for visual heatmap overlay
       const cellDeltas: Record<string, number> = {}
       for (const hc of grid) {
-        const gto = gtoSpot.matrix[hc]?.probs ?? {}
+        const gto = matrix[hc]?.probs ?? {}
         const usr = userProbs[hc] ?? {}
         let dSum = 0
         for (const [act, pg] of Object.entries(gto)) {
@@ -330,17 +433,19 @@ export function PracticeRangeBuilderView(handle: Handle<{
       const saved = await apiSaveRangeBuilderAttempt({
         gametype,
         depth,
-        spotKey: gtoSpot.spotKey,
-        difficulty,
+        spotKey,
+        difficulty: gradingDifficulty,
         accuracyPct: res.accuracyPct,
-        userGrid: history.present,
+        userGrid,
       }).catch(() => null)
       if (saved) attempts = [saved, ...attempts]
     } catch (err) {
-      statusMsg = err instanceof Error ? err.message : practiceCopy(handle).text('范围评分失败', 'Could not grade this range')
+      if (revision === draftRevision && !handle.signal.aborted) {
+        statusMsg = err instanceof Error ? err.message : practiceCopy(handle).text('范围评分失败', 'Could not grade this range')
+      }
     } finally {
       grading = false
-      void handle.update()
+      if (!handle.signal.aborted) void handle.update()
     }
   }
 
@@ -357,25 +462,29 @@ export function PracticeRangeBuilderView(handle: Handle<{
     for (const hc of grid) {
       const cell = history.present[hc] ?? {}
       for (const [k, v] of Object.entries(cell)) {
-        if (k === 'C' || k === 'Call' || k === 'X' || k === 'Check') callWeightSum += v
-        else if (k !== 'F') raiseWeightSum += v
+        const kind = rangeStrategyActionKind(k)
+        if (kind === 'call' || kind === 'check') callWeightSum += v
+        else if (kind === 'raise') raiseWeightSum += v
       }
     }
 
     const activeGtoCell = gtoSpot?.matrix[activeHand]
 
     const onGametypeChange = (e: Dispatched<Event, HTMLSelectElement>) => {
+      if (gametype === e.currentTarget.value) return
+      startStrategyDraft()
       gametype = e.currentTarget.value
       const m = gameModes.find((x) => x.id === gametype)
       if (m) depth = String(m.stackBb)
       gradeResult = null
+      viewMode = 'user'
       void loadGtoSpot()
     }
     const onActiveSpotIdClick = (s: RangeSpotPreset) => {
+      if (activeSpotId === s.id) return
+      startStrategyDraft()
       activeSpotId = s.id
-      history = createRangeHistory({})
-      gradeResult = null
-      viewMode = 'user'
+      replaceRangeGrid({})
       void loadGtoSpot()
     }
     const onViewModeClick = (m: 'user' | 'diff' | 'gto') => {
@@ -500,6 +609,41 @@ export function PracticeRangeBuilderView(handle: Handle<{
           onGametypeChange={onGametypeChange}
           onActiveSpotIdClick={onActiveSpotIdClick}
           onViewModeClick={onViewModeClick}
+        />
+
+        <RangeStrategyLibrary
+          strategies={savedStrategies}
+          listState={strategyListState}
+          selectedId={selectedStrategyId}
+          editing={editingStrategyId !== undefined}
+          name={strategyName}
+          saving={savingStrategy}
+          status={strategyStatus}
+          onRetry={loadSavedStrategies}
+          onSelect={(id) => {
+            selectedStrategyId = id
+            void handle.update()
+          }}
+          onLoad={() => {
+            const item = savedStrategies.find(({ id }) => id === selectedStrategyId)
+            if (item) loadStrategyDraft(item, item.id)
+          }}
+          onNew={() => {
+            startStrategyDraft()
+            replaceRangeGrid({})
+            void handle.update()
+          }}
+          onNameChange={(value) => {
+            strategyName = value
+            strategyStatus = ''
+            void handle.update()
+          }}
+          onPreset={(id) => {
+            const preset = RANGE_STRATEGY_PRESETS.find((item) => item.id === id)
+            if (!preset) return
+            loadStrategyDraft({ ...preset, name: text(preset.name.zh, preset.name.en) })
+          }}
+          onSave={saveStrategy}
         />
 
         {/* Main Grid + Controls */}

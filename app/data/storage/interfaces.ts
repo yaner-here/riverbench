@@ -29,6 +29,7 @@ import type {
   RangeBuilderAttemptRecord,
 } from '../public/practice-records.ts'
 import type { LocaleCode } from '../public/locale.ts'
+import type { RangeStrategyInput, RangeStrategyRecord } from '../public/range-strategies.ts'
 
 export interface UserRecord {
   id: string
@@ -194,6 +195,9 @@ export interface IPracticeRepository {
   getPracticeTotals(userId: string, opts?: { format?: string }): PracticeStatsOverview
   listRangeBuilderAttempts(userId: string, opts?: { limit?: number }): RangeBuilderAttemptRecord[]
   saveRangeBuilderAttempt(userId: string, input: Omit<RangeBuilderAttemptRecord, 'id' | 'userId' | 'createdAt'>): RangeBuilderAttemptRecord
+  listRangeStrategies(userId: string): RangeStrategyRecord[]
+  createRangeStrategy(userId: string, input: RangeStrategyInput): RangeStrategyRecord
+  updateRangeStrategy(userId: string, id: string, input: Partial<RangeStrategyInput>): RangeStrategyRecord | null
 }
 
 export interface IStorageContext {

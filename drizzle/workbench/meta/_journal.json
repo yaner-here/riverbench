@@ -43,6 +43,13 @@
       "when": 1795871000003,
       "tag": "0005_practice_hand_grain",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795871000004,
+      "tag": "0006_range_strategies",
+      "breakpoints": true
     }
   ]
 }

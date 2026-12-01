@@ -17,6 +17,9 @@ export function createPracticeService(storage: Pick<IStorageContext, 'practice'>
     getPracticeTotals: (...args) => storage.practice.getPracticeTotals(...args),
     listRangeBuilderAttempts: (userId) => storage.practice.listRangeBuilderAttempts(userId),
     saveRangeBuilderAttempt: (...args) => storage.practice.saveRangeBuilderAttempt(...args),
+    listRangeStrategies: (userId) => storage.practice.listRangeStrategies(userId),
+    createRangeStrategy: (...args) => storage.practice.createRangeStrategy(...args),
+    updateRangeStrategy: (...args) => storage.practice.updateRangeStrategy(...args),
     listDrills(userId, filter, includeTotals) {
       const results = storage.practice.listDrills(userId, filter)
       const totals = includeTotals ? storage.practice.getPracticeTotals(userId) : undefined

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm'
 import { check, foreignKey, index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
 import type { PracticeAction, PracticeDecisionInput, PracticeGrade, PracticeHandResult, PracticeHandStatus } from '../../public/practice-records.ts'
+import type { RangeStrategyGrid } from '../../public/range-strategies.ts'
 
 /** Multi-User Application Database Schema (data/workbench.sqlite) */
 
@@ -287,4 +288,23 @@ export const rangeBuilderAttempts = sqliteTable(
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('idx_rb_attempts_user').on(t.userId, t.createdAt)],
+)
+
+export const rangeStrategies = sqliteTable(
+  'range_strategies',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    gametype: text('gametype').notNull(),
+    depth: text('depth').notNull(),
+    spotId: text('spot_id').notNull(),
+    grid: text('grid_json', { mode: 'json' }).$type<RangeStrategyGrid>().notNull(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (t) => [
+    index('idx_range_strategies_user_updated').on(t.userId, t.updatedAt),
+    check('range_strategies_grid_object', sql`json_valid(${t.grid}) AND json_type(${t.grid}) = 'object'`),
+  ],
 )

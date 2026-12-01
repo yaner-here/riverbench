@@ -12,13 +12,18 @@ import type {
   PracticeStatsOverview,
   RangeBuilderAttemptRecord,
 } from '../../public/practice-records.ts'
+import type { RangeStrategyInput, RangeStrategyRecord } from '../../public/range-strategies.ts'
 import type { IPracticeRepository } from '../interfaces.ts'
 import type { WorkbenchDb } from './connection.ts'
-import { practiceDecisions, practiceDrills, practiceHands, practiceSessions, rangeBuilderAttempts } from './schema.ts'
+import { practiceDecisions, practiceDrills, practiceHands, practiceSessions, rangeBuilderAttempts, rangeStrategies } from './schema.ts'
 
 type PracticeTransaction = Parameters<Parameters<WorkbenchDb['transaction']>[0]>[0]
 type HandRow = typeof practiceHands.$inferSelect
 type DecisionRow = typeof practiceDecisions.$inferSelect
+
+function mapRangeStrategy({ userId: _userId, ...strategy }: typeof rangeStrategies.$inferSelect): RangeStrategyRecord {
+  return strategy
+}
 
 function mapDrill(r: typeof practiceDrills.$inferSelect): PracticeDrillRecord {
   return {
@@ -638,5 +643,30 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
       })
       .run()
     return { ...input, id, userId, createdAt }
+  }
+
+  listRangeStrategies(userId: string): RangeStrategyRecord[] {
+    return this.db.select().from(rangeStrategies)
+      .where(eq(rangeStrategies.userId, userId))
+      .orderBy(desc(rangeStrategies.updatedAt), asc(rangeStrategies.id))
+      .all()
+      .map(mapRangeStrategy)
+  }
+
+  createRangeStrategy(userId: string, input: RangeStrategyInput): RangeStrategyRecord {
+    const now = Date.now()
+    const record = { ...input, id: crypto.randomUUID(), createdAt: now, updatedAt: now }
+    this.db.insert(rangeStrategies).values({ ...record, userId }).run()
+    return record
+  }
+
+  updateRangeStrategy(userId: string, id: string, input: Partial<RangeStrategyInput>): RangeStrategyRecord | null {
+    const existing = and(eq(rangeStrategies.userId, userId), eq(rangeStrategies.id, id))
+    const row = this.db.update(rangeStrategies)
+      .set({ ...input, updatedAt: Date.now() })
+      .where(existing)
+      .returning()
+      .get()
+    return row ? mapRangeStrategy(row) : null
   }
 }

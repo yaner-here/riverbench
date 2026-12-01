@@ -1,6 +1,7 @@
 import type {
   PracticeAction, PracticeDecisionInput, PracticeGrade, PracticeHandResult, PracticeHandStatus, PracticeHandWrite,
 } from '../../data/public/practice-records.ts'
+import { parseRangeStrategyGrid, type RangeStrategyInput } from '../../data/public/range-strategies.ts'
 import { requireActorUser } from '../../middleware/auth.ts'
 import type { AppContext } from '../../router.ts'
 import type { PracticeService } from '../../services/practice.ts'
@@ -9,6 +10,21 @@ import { json, readJsonBody, parseClampedInt } from '../http.ts'
 const VALID_PRACTICE_GRADES = new Set<PracticeGrade>(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'])
 const VALID_STREETS = new Set<PracticeAction['street']>(['preflop', 'flop', 'turn', 'river'])
 const VALID_HAND_STATES = new Set<PracticeHandStatus>(['in_progress', 'completed', 'partial'])
+const RANGE_STRATEGY_TEXT_FIELDS = ['name', 'gametype', 'depth', 'spotId'] as const
+
+function readRangeStrategyFields(body: Record<string, unknown>): Partial<RangeStrategyInput> {
+  const fields: Partial<RangeStrategyInput> = {}
+  for (const key of RANGE_STRATEGY_TEXT_FIELDS) {
+    const value = body[key]
+    if (value === undefined) continue
+    if (typeof value !== 'string' || !value.trim() || value.trim().length > 120) {
+      throw new Error(`${key} 必须为 1–120 个字符的字符串。`)
+    }
+    fields[key] = value.trim()
+  }
+  if (body.grid !== undefined) fields.grid = parseRangeStrategyGrid(body.grid)
+  return fields
+}
 
 function practiceWriteId(value: unknown): string | undefined {
   if (value === undefined) return
@@ -399,6 +415,40 @@ export function createPracticeActions(service: PracticeService) {
         return json(saved, 201)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '保存范围训练结果失败。' }, 400)
+      }
+    },
+
+    rangeStrategiesList(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      return json({ results: service.listRangeStrategies(actor.user.id) })
+    },
+
+    async rangeStrategiesCreate(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const { name, gametype, depth, spotId, grid } = readRangeStrategyFields(await readJsonBody(context.request))
+        if (!name || !gametype || !depth || !spotId || !grid) {
+          return json({ error: '必须提供 name、gametype、depth、spotId 和 grid。' }, 400)
+        }
+        const saved = service.createRangeStrategy(actor.user.id, { name, gametype, depth, spotId, grid })
+        return json(saved, 201)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '保存范围策略失败。' }, 400)
+      }
+    },
+
+    async rangeStrategiesUpdate(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      try {
+        const input = readRangeStrategyFields(await readJsonBody(context.request))
+        const id = (context.params as { id: string }).id
+        const saved = service.updateRangeStrategy(actor.user.id, id, input)
+        return saved ? json(saved) : json({ error: '未找到范围策略。' }, 404)
+      } catch (err) {
+        return json({ error: err instanceof Error ? err.message : '更新范围策略失败。' }, 400)
       }
     },
   }

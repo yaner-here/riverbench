@@ -3,8 +3,14 @@ import type { RangeSpotPreset } from './practice-range-builder.tsx'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { grid } from '../../../data/public/poker.js'
+import { rangeStrategyActionKind } from '../../../data/public/range-strategies.ts'
 import type { GtoGameModeItem, SpotSolutionPayload } from './practice-types.ts'
 import { practiceCopy } from './practice-copy.ts'
+
+const fallbackGameModes = [
+  { id: 'Cash6mGeneral_6mNL50R50', name: 'Cash • 6Max • NL50' },
+  { id: 'Cash6mGeneral_6mNL25R25', name: 'Cash • 6Max • NL25' },
+]
 
 type RangeBuilderToolbarProps = {
   gametype: string
@@ -33,6 +39,7 @@ export function RangeBuilderToolbar(handle: Handle<RangeBuilderToolbarProps>) {
       onActiveSpotIdClick,
       onViewModeClick,
     } = handle.props
+    const modes = gameModes.length ? gameModes : fallbackGameModes
 
     return (
       <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-3 flex items-center justify-between flex-wrap gap-2.5">
@@ -41,16 +48,13 @@ export function RangeBuilderToolbar(handle: Handle<RangeBuilderToolbarProps>) {
             aria-label={text('选择赛制', 'Game format')}
             data-tst="gmf_selector_opener"
             value={gametype}
-            class="rounded border border-white/15 bg-paper-elevation3 px-2.5 py-1.5 text-[12px]"
+            class="min-w-0 max-w-full rounded border border-white/15 bg-paper-elevation3 px-2.5 py-1.5 text-[12px]"
             mix={on('change', onGametypeChange)}
           >
-            {(gameModes.length
-              ? gameModes
-              : [
-                  { id: 'Cash6mGeneral_6mNL50R50', name: 'Cash • 6Max • NL50' },
-                  { id: 'Cash6mGeneral_6mNL25R25', name: 'Cash • 6Max • NL25' },
-                ]
-            ).map((m) => (
+            {modes.some(({ id }) => id === gametype) ? null : (
+              <option value={gametype}>{copy.modeName(fallbackGameModes.find(({ id }) => id === gametype)?.name ?? gametype)}</option>
+            )}
+            {modes.map((m) => (
               <option key={m.id} value={m.id}>{copy.modeName(m.name)}</option>
             ))}
           </select>
@@ -194,8 +198,9 @@ export function RangeBuilderGrid(handle: Handle<RangeBuilderGridProps>) {
               }
             } else {
               for (const [k, v] of Object.entries(cell)) {
-                if (k === 'C' || k === 'Call' || k === 'X' || k === 'Check') cPct += v * 100
-                else if (k !== 'F') rPct += v * 100
+                const kind = rangeStrategyActionKind(k)
+                if (kind === 'call' || kind === 'check') cPct += v * 100
+                else if (kind === 'raise') rPct += v * 100
               }
             }
             rPct = Math.min(100, Math.round(rPct))
