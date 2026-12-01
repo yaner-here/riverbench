@@ -124,6 +124,7 @@ type StudyNodelockDialogProps = {
 
 export function StudyNodelockDialog(handle: Handle<StudyNodelockDialogProps>) {
   return () => {
+    const copy = studyCopy(getUiLocale(handle))
     const {
       nodelockOpen,
       lockEditHand,
@@ -139,7 +140,7 @@ export function StudyNodelockDialog(handle: Handle<StudyNodelockDialogProps>) {
     return (
       <dialog
         class="rw-dialog"
-        aria-label="节点锁定编辑器"
+        aria-label={copy.nodelock.editor}
         mix={[
           attrs({ closedby: 'any' } as Record<string, string>),
           ref(setNodelockDialogRef),
@@ -153,22 +154,22 @@ export function StudyNodelockDialog(handle: Handle<StudyNodelockDialogProps>) {
           <div class="w-[min(460px,94vw)] p-5 flex flex-col gap-3.5">
             <div class="flex items-center justify-between">
               <h2 class="font-heading text-[17px] font-bold text-text-primary">
-                Nodelocking · 锁定 {lockEditHand}
+                {copy.nodelock.lockHand(lockEditHand)}
               </h2>
-              <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
+              <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
                 <WorkbenchIcon name="close" />
               </button>
             </div>
             <p class="text-[12px] text-text-secondary">
-              自定义 {lockEditHand} 的动作频率，提交后将在浏览器 Web Worker CFR 中实时重新求解其余手牌平衡！
+              {copy.nodelock.lockDescription(lockEditHand)}
             </p>
             <StudyLockSliders actions={actions} percentages={lockEditProbs} onPercentageChange={onLockPercentageChange} />
             <div class="flex justify-end gap-2 pt-2">
               <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
-                取消
+                {copy.cancel}
               </button>
               <button type="button" class="rw-btn rw-btn-md rw-btn-primary" data-tst="study-apply-nodelock" mix={on('click', () => void applyNodelock(lockEditHand, lockEditProbs))}>
-                锁定并 CFR 重算
+                {copy.nodelock.applyCfr}
               </button>
             </div>
           </div>
@@ -210,7 +211,7 @@ export function StudySavedSpotsDialog(handle: Handle<StudySavedSpotsDialogProps>
     return (
       <dialog
         class="rw-dialog"
-        aria-label="收藏的场景"
+        aria-label={copy.saved.title}
         mix={[
           attrs({ closedby: 'any' } as Record<string, string>),
           ref(setSavedDialogRef),
@@ -224,7 +225,7 @@ export function StudySavedSpotsDialog(handle: Handle<StudySavedSpotsDialogProps>
         <div class="w-[min(540px,94vw)] p-5 flex flex-col gap-3">
           <div class="flex items-center justify-between">
             <h2 class="font-heading text-[17px] font-bold text-text-primary">{copy.savedSpotsTitle}</h2>
-            <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
+            <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
               <WorkbenchIcon name="close" />
             </button>
           </div>
@@ -232,18 +233,18 @@ export function StudySavedSpotsDialog(handle: Handle<StudySavedSpotsDialogProps>
             <input
               type="text"
               value={saveSpotName}
-              placeholder="输入场景名称（如 CO vs BB 3bet Ts7h3s）…"
+              placeholder={copy.saved.name}
               class="h-9 flex-1 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
               mix={on('input', onSaveSpotNameInput)}
             />
             <button type="button" class="rw-btn rw-btn-md rw-btn-primary" mix={on('click', () => void saveCurrentSpot())}>
-              保存当前场景
+              {copy.saved.save}
             </button>
           </div>
           {saveSpotStatus ? <p role="status" class="text-[12px] text-primary-main">{saveSpotStatus}</p> : null}
           <div class="flex flex-col gap-1.5 max-h-[260px] overflow-y-auto">
             {savedSpots.length === 0 ? (
-              <p class="text-[12px] text-text-secondary py-4 text-center">暂无已保存的场景。</p>
+              <p class="text-[12px] text-text-secondary py-4 text-center">{copy.saved.none}</p>
             ) : (
               savedSpots.map((sp) => (
                 <div key={sp.id} class="rw-surface-2 p-2.5 flex items-center justify-between gap-2 text-[12px]">
@@ -260,7 +261,7 @@ export function StudySavedSpotsDialog(handle: Handle<StudySavedSpotsDialogProps>
                     class="rw-btn rw-btn-sm rw-btn-outline"
                     mix={on('click', () => void deleteSavedSpot(sp.id))}
                   >
-                    删除
+                    {copy.saved.remove}
                   </button>
                 </div>
               ))
@@ -285,6 +286,7 @@ type StudyRangeExportDialogProps = {
 
 export function StudyRangeExportDialog(handle: Handle<StudyRangeExportDialogProps>) {
   return () => {
+    const copy = studyCopy(getUiLocale(handle))
     const {
       exportOpen,
       exportTitle,
@@ -298,7 +300,7 @@ export function StudyRangeExportDialog(handle: Handle<StudyRangeExportDialogProp
     return (
       <dialog
         class="rw-dialog"
-        aria-label="导出手牌范围"
+        aria-label={copy.rangeExport.title}
         mix={[
           attrs({ closedby: 'any' } as Record<string, string>),
           ref(setExportDialogRef),
@@ -314,7 +316,7 @@ export function StudyRangeExportDialog(handle: Handle<StudyRangeExportDialogProp
             <h2 class="font-heading text-[17px] font-bold text-text-primary">
               {exportTitle}
             </h2>
-            <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
+            <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
               <WorkbenchIcon name="close" />
             </button>
           </div>
@@ -322,18 +324,18 @@ export function StudyRangeExportDialog(handle: Handle<StudyRangeExportDialogProp
             readOnly
             rows={6}
             value={exportText}
-            aria-label="导出的范围文本"
+            aria-label={copy.rangeExport.text}
             class="w-full rounded-sm border border-white/10 bg-paper-elevation4 p-2.5 text-[11px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
           />
           <div class="flex items-center justify-between">
-            <span class="text-[12px] text-primary-main">{exportText ? copyToast : '当前范围没有可导出的条目。'}</span>
+            <span class="text-[12px] text-primary-main">{exportText ? copyToast : copy.rangeExport.empty}</span>
             <button
               type="button"
               class="rw-btn rw-btn-md rw-btn-primary"
               disabled={!exportText}
               mix={on('click', onCopyRange)}
             >
-              复制到剪贴板
+              {copy.rangeExport.copy}
             </button>
           </div>
         </div>

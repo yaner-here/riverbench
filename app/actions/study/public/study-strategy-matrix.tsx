@@ -1,19 +1,14 @@
 import { on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { HandMatrix } from '../../../ui/public/hand-matrix.tsx'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { localizePokerHandCategory } from '../../../ui/public/poker-hand-category-labels.ts'
+import { studyCopy } from './study-copy.ts'
 import { actionColorMap, buildMatrixGradient, studyHandCoverageNote, type CustomSolveDraft } from './study-types.ts'
 import type { MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import type { CurrentStreetStatus } from '../../../data/public/hand-progression.ts'
 import { cards, grid, handClass, parseRange } from '../../../data/public/poker.js'
-
-const FILTER_CATEGORY_LABELS = new Map([
-  ['同花听牌', '同花'],
-  ['suited', '同花起手牌'],
-  ['offsuit', '非同花起手牌'],
-  ['high_card', '翻前高张'],
-  ['connected', '其他起手牌'],
-])
 
 type StudyMatrixActionSummaryProps = {
   currentStreetStatus: CurrentStreetStatus
@@ -31,6 +26,7 @@ type StudyMatrixActionSummaryProps = {
 
 export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummaryProps>) {
   return () => {
+    const copy = studyCopy(getUiLocale(handle)).matrix
     const {
       currentStreetStatus,
       actionPreview,
@@ -48,7 +44,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
     return (
       <div class="flex flex-wrap items-center gap-1.5" data-tst="matrix-action-summary">
         {!currentStreetStatus.closed && !actionPreview && spot.actions.length > 0 ? (
-          <span class="text-[11px] text-text-secondary" data-tst="matrix-frequency-scope">{selectedHand ?? (spot.fullTreeEvidence && !spot.fullTreeEvidence.sampledPreflop ? '模型范围' : '整体范围')}</span>
+          <span class="text-[11px] text-text-secondary" data-tst="matrix-frequency-scope">{selectedHand ?? (spot.fullTreeEvidence && !spot.fullTreeEvidence.sampledPreflop ? copy.modelRange : copy.totalRange)}</span>
         ) : null}
         {currentStreetStatus.closed ? (
           <span
@@ -56,23 +52,13 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
             class="rounded border border-white/10 bg-paper-elevation2 px-2.5 py-1 text-[11px] font-semibold text-primary-main"
           >
             {currentStreetStatus.needsNextStreetCard
-              ? currentStreetStatus.nextStreet === 'flop'
-                ? '等待发出翻牌 · 请在上方行动轨发牌'
-                : currentStreetStatus.nextStreet === 'turn'
-                  ? '等待发出转牌 · 请在上方行动轨发牌'
-                  : '等待发出河牌 · 请在上方行动轨发牌'
+              ? copy.waiting[currentStreetStatus.nextStreet ?? 'river']
               : currentStreetStatus.reason === 'fold'
-                ? currentStreetStatus.street === 'preflop'
-                  ? '本手已在翻牌前弃牌结束'
-                  : currentStreetStatus.street === 'flop'
-                    ? '本手已在翻牌圈弃牌结束'
-                    : currentStreetStatus.street === 'turn'
-                      ? '本手已在转牌圈弃牌结束'
-                      : '本手已在河牌圈弃牌结束'
-                : '河牌圈行动已结束 · 摊牌结算'}
+                ? copy.folded[currentStreetStatus.street]
+                : copy.showdown}
           </span>
         ) : actionPreview ? (
-          <p class="text-[12px] text-text-secondary" data-tst="study-action-preview">在上方行动轨选择动作，继续查看该分支。</p>
+          <p class="text-[12px] text-text-secondary" data-tst="study-action-preview">{copy.preview}</p>
         ) : (
           spot.actions.map((a) => {
             const clr = colorByCode[a.code] ?? 'var(--clr-R1)'
@@ -111,7 +97,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
           <StudyPreviousStrategyLegend spot={previousStrategy} />
         ) : null}
         {!currentStreetStatus.closed && !actionPreview && isRangeView && highlightedAction ? (
-          <span class="text-[11px] text-text-secondary" data-tst="matrix-range-action-scope">范围按 {highlightedAction.label} 加权</span>
+          <span class="text-[11px] text-text-secondary" data-tst="matrix-range-action-scope">{copy.actionRange(highlightedAction.label)}</span>
         ) : null}
       </div>
     )
@@ -120,11 +106,12 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
 
 function StudyPreviousStrategyLegend(handle: Handle<{ spot: SpotSolutionModel }>) {
   return () => {
+    const copy = studyCopy(getUiLocale(handle)).matrix
     const { spot } = handle.props
     const colors = actionColorMap(spot.actions)
     return (
       <div class="flex flex-wrap items-center gap-1.5" data-tst="study-previous-strategy">
-        <span class="text-[12px] text-text-secondary">上一决策点 · {spot.actorPos} 行动（只读）</span>
+        <span class="text-[12px] text-text-secondary">{copy.previousActor(spot.actorPos)}</span>
         {spot.actions.map((action) => (
           <span key={action.code} class="flex items-center gap-1 whitespace-nowrap text-[11px] text-text-secondary">
             <span class="h-2.5 w-2.5 rounded-xs" aria-hidden="true" style={{ background: colors[action.code] }} />
@@ -176,6 +163,8 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
   }
 
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = studyCopy(locale).matrix
     const {
       showStrategyDetails,
       readOnly,
@@ -214,7 +203,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
     return (
       <HandMatrix
         layout="square"
-        aria-label={readOnly ? '上一决策点策略矩阵' : showStrategyDetails ? '169 手牌策略矩阵' : '169 手牌矩阵（暂无策略）'}
+        aria-label={readOnly ? copy.previousMatrix : showStrategyDetails ? copy.strategyMatrix : copy.emptyMatrix}
         mix={showStrategyDetails && !readOnly ? on('click', onMatrixClick) : undefined}
         renderCell={(hand, index) => {
           const { label, metric, reach } = labels[index]
@@ -225,7 +214,7 @@ export function StudyStrategyMatrix(handle: Handle<StudyStrategyMatrixProps>) {
           }
           const cell = spot.matrix[hand]
           const hasStrategy = (cell?.combos ?? 0) > 0
-          const note = studyHandCoverageNote(spot, hand, legalHands?.has(hand) === false)
+          const note = studyHandCoverageNote(spot, hand, legalHands?.has(hand) === false, locale)
           const probs = cell?.probs ?? {}
           const matches = cellMatchesFilters?.(hand) ?? true
           const bg = !hasStrategy
@@ -297,16 +286,17 @@ type StudyMatrixDisplayOptionsProps = {
 
 export function StudyMatrixDisplayOptions(handle: Handle<StudyMatrixDisplayOptionsProps>) {
   return () => {
+    const copy = studyCopy(getUiLocale(handle)).matrix
     const { disabled, sampled, showStats, showEquity = true, matrixDisplay, selectMatrixDisplay } = handle.props
 
     return (
-      <div class="rw-surface-2" role="group" aria-label="显示内容" data-tst="study-matrix-display">
-        <div class="rw-study-matrix-card-heading">显示内容</div>
+      <div class="rw-surface-2" role="group" aria-label={copy.display} data-tst="study-matrix-display">
+        <div class="rw-study-matrix-card-heading">{copy.display}</div>
         <div class="rw-study-matrix-card-body flex flex-wrap gap-1">
           {(
             [
-              ['strategy', '策略'],
-              ['ranges', '范围'],
+              ['strategy', copy.strategy],
+              ['ranges', copy.ranges],
               ['ev', 'EV'],
               ['eq', 'EQ'],
               ['eqr', 'EQR'],
@@ -353,6 +343,7 @@ type StudyInlineNodelockProps = {
 
 export function StudyInlineNodelock(handle: Handle<StudyInlineNodelockProps>) {
   return () => {
+    const copy = studyCopy(getUiLocale(handle)).nodelock
     const {
       selectedHand,
       isCellLocked,
@@ -373,42 +364,40 @@ export function StudyInlineNodelock(handle: Handle<StudyInlineNodelockProps>) {
     return (
       <details class="rw-surface-2" open data-tst="study-inline-nodelock">
         <summary class="rw-study-matrix-card-heading">
-          节点锁定
-          {selectedHand === null ? null : <span class="ml-2 text-primary-main">{selectedHand}{isCellLocked ? ' · 已锁定' : ''}</span>}
+          {copy.title}
+          {selectedHand === null ? null : <span class="ml-2 text-primary-main">{isCellLocked ? copy.locked(selectedHand) : selectedHand}</span>}
         </summary>
         <div class="rw-study-matrix-card-body flex flex-col gap-2 text-[12px]">
           {unavailableReason ? (
             <p class="text-text-secondary">{unavailableReason}</p>
           ) : selectedHand === null ? (
-            <p class="text-text-secondary">在矩阵中选择一手牌</p>
+            <p class="text-text-secondary">{copy.chooseHand}</p>
           ) : spot.actions.length === 0 ? (
-            <p class="text-text-secondary">当前节点没有可锁定的动作</p>
+            <p class="text-text-secondary">{copy.noActions}</p>
           ) : !handInRange ? (
-            <p class="text-text-secondary">{spot.handCoverage?.[selectedHand]
-              ? '此手牌在输入范围内，当前求解抽样未覆盖'
-              : '此手牌暂无已求解策略'}</p>
+            <p class="text-text-secondary">{spot.handCoverage?.[selectedHand] ? copy.unsampled : copy.unsolved}</p>
           ) : (
-            <fieldset class="flex min-w-0 flex-col gap-2 border-0 p-0" disabled={lockBusy} aria-label={`${selectedHand} 动作频率`}>
+            <fieldset class="flex min-w-0 flex-col gap-2 border-0 p-0" disabled={lockBusy} aria-label={copy.frequencies(selectedHand)}>
               <StudyLockSliders
                 actions={spot.actions}
                 percentages={lockPercentages}
                 onPercentageChange={(code, value) => onLockPercentageChange(selectedHand, code, value)}
               />
               {inlineLockDraft && lockTotal !== 100 ? (
-                <p class="text-text-secondary">合计 {lockTotal}% · 应用时按比例归一化</p>
+                <p class="text-text-secondary">{copy.normalize(lockTotal)}</p>
               ) : null}
               <div class="flex flex-wrap gap-1.5">
                 <button type="button" class="rw-btn rw-btn-sm rw-btn-primary" data-tst="study-apply-nodelock" disabled={lockTotal === 0} mix={on('click', () => void applyNodelock(selectedHand, lockPercentages))}>
-                  锁定并重算
+                  {copy.apply}
                 </button>
                 {inlineLockDraft ? (
                   <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', onResetLockDraft)}>
-                    重置
+                    {copy.reset}
                   </button>
                 ) : null}
                 {isCellLocked ? (
                   <button type="button" class="rw-btn rw-btn-sm rw-btn-secondary" data-tst="study-remove-nodelock" mix={on('click', () => onRemoveLock(selectedHand))}>
-                    解锁
+                    {copy.unlock}
                   </button>
                 ) : null}
               </div>
@@ -440,6 +429,9 @@ type StudyHandFiltersProps = {
 
 export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = studyCopy(locale).filters
+    const categoryLabel = (category: string) => copy.categories[category] ?? localizePokerHandCategory(category, locale)
     const {
       disabled,
       matrixSearch,
@@ -460,18 +452,18 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
 
     return (
       <details class="rw-surface-2" open data-tst="study-section-filters">
-        <summary class="rw-study-matrix-card-heading">手牌筛选</summary>
+        <summary class="rw-study-matrix-card-heading">{copy.label}</summary>
         <fieldset class="rw-study-matrix-card-body rw-study-hand-filters flex min-w-0 flex-col gap-2 border-0 text-[12px]" disabled={disabled}>
           <input
             type="search"
             value={matrixSearch}
-            placeholder="搜索手牌 (AK)…"
-            aria-label="搜索矩阵手牌"
+            placeholder={copy.search}
+            aria-label={copy.searchLabel}
             class="h-6 w-28 max-w-full rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-[11px] text-text-primary outline-none focus:border-primary-main"
             mix={on('input', onMatrixSearchInput)}
           />
           <div>
-            <div class="text-[11px] text-text-secondary mb-1">成牌类别筛选</div>
+            <div class="text-[11px] text-text-secondary mb-1">{copy.made}</div>
             <div class="flex flex-wrap gap-1">
               <button
                 type="button"
@@ -480,7 +472,7 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
                 aria-pressed={filterMadeCat === 'all'}
                 mix={on('click', onClearMadeCategory)}
               >
-                不限类别
+                {copy.allMade}
               </button>
               {cachedUniqueMadeCats.map((cat) => (
                 <button
@@ -491,13 +483,13 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
                   aria-pressed={filterMadeCat === cat}
                   mix={on('click', () => onToggleMadeCategory(cat))}
                 >
-                  {FILTER_CATEGORY_LABELS.get(cat) ?? cat}
+                  {categoryLabel(cat)}
                 </button>
               ))}
             </div>
           </div>
           <div>
-            <div class="text-[11px] text-text-secondary mb-1">听牌类别筛选</div>
+            <div class="text-[11px] text-text-secondary mb-1">{copy.draws}</div>
             <div class="flex flex-wrap gap-1">
               {cachedUniqueDrawCats.map((d) => (
                 <button
@@ -508,23 +500,15 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
                   aria-pressed={filterDrawCat === d}
                   mix={on('click', () => onToggleDrawCategory(d))}
                 >
-                  {FILTER_CATEGORY_LABELS.get(d) ?? d}
+                  {categoryLabel(d)}
                 </button>
               ))}
             </div>
           </div>
           <div>
-            <div class="text-[11px] text-text-secondary mb-1">花色阻断筛选</div>
+            <div class="text-[11px] text-text-secondary mb-1">{copy.suitBlockers}</div>
             <div class="flex flex-wrap gap-1">
-              {(
-                [
-                  ['all', '全部'],
-                  ['s', '♠ 黑桃'],
-                  ['h', '♥ 红桃'],
-                  ['d', '♦ 方片'],
-                  ['c', '♣ 梅花'],
-                ] as const
-              ).map(([s, lbl]) => (
+              {(['all', 's', 'h', 'd', 'c'] as const).map((s) => (
                 <button
                   key={s}
                   type="button"
@@ -533,7 +517,7 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
                   aria-pressed={filterSuit === s}
                   mix={on('click', () => onSelectSuit(s))}
                 >
-                  {lbl}
+                  {copy.suits[s]}
                 </button>
               ))}
             </div>

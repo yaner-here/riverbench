@@ -99,7 +99,6 @@ import { StudyCustomSettings } from './study-custom-settings.tsx'
 import { StudyBreakdown, StudyHandInspector } from './study-inspector-panels.tsx'
 import { StudyFlopReports, type StudyFlopReportSortKey } from './study-flop-reports.tsx'
 import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dialog.tsx'
-import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { StudySolverSettingsDialog } from './study-solver-settings-dialog.tsx'
 import { estimateStudyPreflopRanges, projectStudyPostflopRanges } from './study-postflop-ranges.ts'
 import { cashStudyRake } from '../../../data/public/cash-study-rake.ts'
@@ -147,23 +146,20 @@ const MADE_FILTER_CATEGORIES = [
 ]
 const DRAW_FILTER_CATEGORIES = ['翻前', 'high_card', 'connected', '同花潜力', '两张高牌', '卡顺+高牌', '卡顺听牌', '双卡顺听牌', '双头顺听牌', '同花听牌']
 
-function formatStrategySource(spot: SpotSolutionModel): string {
-  if (spot.livePreflopEvidence) return `实时采样近似 · ${PREFLOP_ALGORITHM_LABELS[spot.livePreflopEvidence.algorithm]}`
+function formatStrategySource(spot: SpotSolutionModel, locale: LocaleCode): string {
+  const copy = studyCopy(locale)
+  const source = copy.strategySource
+  if (spot.livePreflopEvidence) return source.live(copy.preflopAlgorithms[spot.livePreflopEvidence.algorithm])
   switch (spot.gtoLibrarySource) {
-    case 'sampled_mccfr': {
-      const players = spot.sampleEvidence?.livePositions.length === 2 ? '双人' : '多人'
-      const range = spot.sampleEvidence?.conditionalStatsAvailable === false ? ' · 先验加权，暂无条件 EV' : ''
-      return `策略来源：离线 GTO 数据库 · ${players}翻前 · ${PREFLOP_ALGORITHM_LABELS.sample}${range}`
-    }
-    case 'native_cfr':
-      return `策略来源：离线 GTO 数据库 · 原生 CFR${spot.street !== 'preflop' && spot.libraryReachSource !== 'reported' ? ' · 范围未核实' : ''}`
-    case 'baseline_fallback':
-      return '策略来源：离线 GTO 数据库 · 基线近似'
-    case 'unspecified':
-      return '策略来源：离线 GTO 数据库'
+    case 'sampled_mccfr': return source.sampled(
+      spot.sampleEvidence?.livePositions.length === 2, copy.preflopAlgorithms.sample, spot.sampleEvidence?.conditionalStatsAvailable === false,
+    )
+    case 'native_cfr': return source.native(spot.street !== 'preflop' && spot.libraryReachSource !== 'reported')
+    case 'baseline_fallback': return source.baseline
+    case 'unspecified': return source.offline
   }
-  if (spot.solvedInBrowser) return '策略来源：浏览器实时求解'
-  return spot.exactPrecomputed ? '策略来源：内置预计算示例 · 范围未核实' : '当前节点暂无策略'
+  if (spot.solvedInBrowser) return source.browser
+  return spot.exactPrecomputed ? source.builtin : source.missing
 }
 
 export const StudyPage = clientEntry(
@@ -1698,7 +1694,7 @@ export const StudyPage = clientEntry(
       } else {
         inlineLockDraft = undefined
         customDraft = { ...customDraft, locks: nextLocks }
-        await runHoldemLockSolve(nextLocks, `已锁定 ${hand} 策略并触发浏览器 Web Worker CFR 重新平衡…`)
+        await runHoldemLockSolve(nextLocks, studyCopy(locale()).nodelock.applying(hand))
       }
     }
 
@@ -1713,7 +1709,7 @@ export const StudyPage = clientEntry(
         await loadSpotSolution()
       } else {
         inlineLockDraft = undefined
-        await runHoldemLockSolve(nextLocks, `已移除 ${hand} 节点锁并重算平衡…`)
+        await runHoldemLockSolve(nextLocks, studyCopy(locale()).nodelock.removing(hand))
       }
     }
 
@@ -1729,8 +1725,9 @@ export const StudyPage = clientEntry(
         cards: (t: string) => cards(t).filter((x): x is number => typeof x === 'number'),
         cardText: (c: number) => String(cardText(c) ?? ''),
       }, action?.code)
-      const list = out.source === 'combos' ? `已列出的组合 (${out.count} Combos)` : `手牌范围 (${out.count} 类)`
-      exportTitle = action ? `导出 ${action.label} 加权范围 · ${list}` : `导出${list}`
+      const copy = studyCopy(locale()).rangeExport
+      const list = out.source === 'combos' ? copy.listedCombos(out.count) : copy.handClasses(out.count)
+      exportTitle = copy.heading(list, action?.label)
       exportText = out.text
       copyToast = ''
       exportOpen = true
@@ -1740,7 +1737,8 @@ export const StudyPage = clientEntry(
 
     const saveCurrentSpot = async () => {
       if (typeof window === 'undefined') return
-      const name = saveSpotName.trim() || `${spot.actorPos} vs ${spot.villainPos} · ${board || 'Preflop'} · ${depth}bb`
+      const copy = studyCopy(locale())
+      const name = saveSpotName.trim() || `${spot.actorPos} vs ${spot.villainPos} · ${board || copy.streets.preflop} · ${depth}bb`
       try {
         const res = await fetch(routes.workbenchApi.savedSpotsCreate.href(), {
           method: 'POST',
@@ -1779,7 +1777,7 @@ export const StudyPage = clientEntry(
           const created = (await res.json()) as SavedSpotItem
           savedSpots = [created, ...savedSpots]
           saveSpotName = ''
-          saveSpotStatus = `已保存场景：${created.name}`
+          saveSpotStatus = studyCopy(locale()).saved.success(created.name)
           void handle.update()
         }
       } catch {}
@@ -1882,7 +1880,7 @@ export const StudyPage = clientEntry(
           const nextFullTree = trackedStudyFullTree(next.algorithm, tracked?.preflop.readyForFlop ?? false,
             (tracked?.currentActivePositions.length ?? 0) > 2)
           if (locked && (next.cache === 'only' || (!isPlo && Boolean(nextFullTree) !== sampledLock))) {
-            statusMessage = '请先解除当前节点锁，再切换到不同的求解模型或仅查离线缓存。'
+            statusMessage = studyCopy(locale()).nodelock.solverChange
             void handle.update()
             return
           }
@@ -1895,7 +1893,7 @@ export const StudyPage = clientEntry(
           } else if (isPlo) void loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId,
             ploLocks.length ? ploLocks : undefined)
           else if (sampledLock) {
-            void runHoldemLockSolve(customDraft.locks, '正在按新设置重算锁定策略…')
+            void runHoldemLockSolve(customDraft.locks, studyCopy(locale()).nodelock.recalculate)
           } else if (!nextFullTree && spot.board === board && spot.browserSolveRequest &&
             (locked || (!methodChanged && !solvingCfr && activeTab === 'custom'))) {
             void runCfrForSpot(undefined, { potType: spot.potType }, spot.browserSolveRequest)
@@ -2036,15 +2034,15 @@ export const StudyPage = clientEntry(
       const nodelockModeSupported = (!fullTreeSelected && !fullTreeEvidence) ||
         (Boolean(fullTreeEvidence?.sampledStudy) && spot.street !== 'preflop')
       const nodelockUnavailableReason = !matrixOptionsAvailable
-        ? '当前节点暂无可锁定的策略'
+        ? copy.nodelock.unavailable
         : sampledPositions
-          ? '多人翻前采样策略暂不支持节点锁定'
-          : nodelockModeSupported ? undefined : '当前求解模式暂不支持节点锁定'
+          ? copy.nodelock.multiwaySampling
+          : nodelockModeSupported ? undefined : copy.nodelock.unsupported
       const customSettingsUnavailableReason = multiwayPreflop
-        ? '多人翻前暂不支持'
+        ? copy.customUnavailable.multiwayPreflop
         : fullTreeSelected
-          ? '当前街使用全树算法'
-          : matrixOptionsAvailable ? undefined : '当前节点暂无可用策略'
+          ? copy.customUnavailable.fullTree
+          : matrixOptionsAvailable ? undefined : copy.customUnavailable.missing
       const previousStrategy = currentStreetStatus.needsNextStreetCard && waitingStrategy?.key === waitingNodeKey()
         ? waitingStrategy.spot
         : undefined
@@ -2500,7 +2498,7 @@ export const StudyPage = clientEntry(
                 openRangeExport={openRangeExport}
                 customDraft={matrixDraft}
                 statusMessage={statusMessage}
-                formatStrategySource={formatStrategySource}
+                formatStrategySource={(model) => formatStrategySource(model, locale())}
                 spot={spot}
                 onOpenSolverSettings={initializedBrowser ? openSolverSettings : undefined}
                 multiwayPreflop={multiwayPreflop}

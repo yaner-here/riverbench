@@ -106,7 +106,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
     const classComboCount = chosenCell?.combos ?? 0
     const partialClass = showExactCombos && Number.isInteger(classComboCount) && classComboCount > listedComboCount
     const selectedHandNote = selectedHand === null ? undefined : studyHandCoverageNote(
-      spot, selectedHand, !handInRange && Boolean(spot.board) && parseRange(selectedHand, cards(spot.board)).length === 0,
+      spot, selectedHand, !handInRange && Boolean(spot.board) && parseRange(selectedHand, cards(spot.board)).length === 0, locale,
     )
 
     return (
