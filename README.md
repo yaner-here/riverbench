@@ -27,6 +27,21 @@ bun run assets
 bun test
 ```
 
+### Windows PowerShell
+
+Put Python 3, CMake, and Ninja on `PATH`. To install Emscripten SDK 4.0.23 locally, run these commands from the RiverBench checkout.
+
+```powershell
+git clone --depth 1 --branch 4.0.23 https://github.com/emscripten-core/emsdk.git .emsdk
+& .\.emsdk\emsdk.ps1 install 4.0.23
+& .\.emsdk\emsdk.ps1 activate 4.0.23
+& .\.emsdk\emsdk_env.ps1
+bun install
+bun run dev
+```
+
+For an existing SDK, run `emsdk_env.ps1` from its directory in the PowerShell session used to start RiverBench. You can also set `EMSDK` to the root of an installed and activated SDK.
+
 ---
 
 ## Architecture & Assets
