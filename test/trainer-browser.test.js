@@ -3,6 +3,8 @@ import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 
+import { DEFAULT_SOLVED_NLH_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
+
 const chromePath = process.env.RWB_TEST_CHROME
 const table = (index) => '[data-tst="trainer-table-' + index + '"]'
 const action = '[data-tst="trainer-action-X"]'
@@ -512,6 +514,131 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         .toEqual({ flop: [], called: [], compact: [] })
     } finally {
       await send('Emulation.clearDeviceMetricsOverride')
+    }
+  }, 20_000)
+
+  test('Study applies made-hand, draw and suit filters on mouse hover', async () => {
+    const spot = DEFAULT_SOLVED_NLH_SPOT
+    const panel = '[data-tst="study-section-filters"]'
+    const list = '[data-tst="study-hand-list"]'
+    const allMade = '[data-tst="study-all-made-categories"]'
+    const allDraws = '[data-tst="study-all-draw-categories"]'
+    const filterButton = async (group, label) => {
+      const buttons = `${panel} fieldset > div:nth-of-type(${group}) button`
+      const index = await evaluate(`[...document.querySelectorAll(${JSON.stringify(buttons)})]
+        .findIndex(button => button.textContent.trim() === ${JSON.stringify(label)})`)
+      expect(index).toBeGreaterThanOrEqual(0)
+      return `${buttons}:nth-of-type(${index + 1})`
+    }
+    const pointFor = (selector) => evaluate(`(() => {
+      const button = document.querySelector(${JSON.stringify(selector)})
+      button.scrollIntoView({ block: 'center' })
+      const rect = button.getBoundingClientRect()
+      return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+    })()`)
+    const afterFrame = () => evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+    const comboCount = `Number(document.querySelector('${list}')?.dataset.comboCount)`
+    const count = () => evaluate(comboCount)
+    const pressed = (selector) => evaluate(`document.querySelector(${JSON.stringify(selector)}).getAttribute('aria-pressed') === 'true'`)
+    const move = (point) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point })
+    const hover = async (selector) => {
+      await move(await pointFor(selector))
+      await afterFrame()
+    }
+    const opacity = (hand) => evaluate(`document.querySelector('.rw-study-matrix-body [data-hand="${hand}"]').style.opacity`)
+    const highCombos = spot.combos.filter((combo) => combo.handCategory === '高牌')
+    const spadeCombos = spot.combos.filter((combo) => combo.combo.includes('s'))
+    const highSpades = highCombos.filter((combo) => combo.combo.includes('s'))
+    const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `(() => {
+        if (location.pathname !== '/study/strategy') return
+        const spot = ${JSON.stringify(spot)}
+        const fetchReal = window.fetch.bind(window)
+        window.fetch = (input, options) => {
+          const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href)
+          if (url.pathname === '/solutions/spot-solution/' && url.searchParams.get('board') === spot.board) {
+            return Promise.resolve(Response.json({ found: true, precomputed: true, spot }))
+          }
+          return fetchReal(input, options)
+        }
+      })()`,
+    })
+    const query = new URLSearchParams({
+      gametype: spot.gametype, depth: spot.depth, board: spot.board,
+      preflop_actions: spot.preflopActions, history_spot: String(spot.historySpot),
+    })
+
+    try {
+      await send('Network.setCookie', { name: 'rw_locale', value: 'zh', url: origin })
+      await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false })
+      await send('Page.navigate', { url: `${origin}/study/strategy?${query}` })
+      await evaluateUntil(`${comboCount} === ${spot.combos.length}`, 'Study strategy and hand combos')
+      const [high, trips, overpair, start, flushDraw, spades, allSuits] = await Promise.all([
+        filterButton(1, '高牌'), filterButton(1, '三条'), filterButton(1, '超对'), filterButton(1, '起手牌'),
+        filterButton(2, '同花'), filterButton(3, '♠ 黑桃'), filterButton(3, '全部'),
+      ])
+      expect(await evaluate(`document.querySelector('${list}').scrollTop = 80; document.querySelector('${list}').scrollTop`))
+        .toBeGreaterThan(0)
+      await hover(high)
+      expect(await pressed(high)).toBe(true)
+      expect(await count()).toBe(highCombos.length)
+      expect(await opacity('TT')).toBe('0.22')
+      expect(await opacity('AJs')).toBe('1')
+      expect(await evaluate(`document.querySelector('${list}').scrollTop`)).toBe(0)
+
+      await move({ x: 1, y: 600 })
+      await afterFrame()
+      expect(await count()).toBe(highCombos.length)
+      const highPoint = await pointFor(high)
+      const mouse = { ...highPoint, button: 'left', clickCount: 1 }
+      await move(highPoint)
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...mouse })
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...mouse })
+      await afterFrame()
+      expect(await pressed(high)).toBe(true)
+      expect(await count()).toBe(highCombos.length)
+
+      for (const selector of [trips, overpair, high]) await move(await pointFor(selector))
+      await afterFrame()
+      expect(await pressed(high)).toBe(true)
+      expect(await count()).toBe(highCombos.length)
+      expect(await evaluate(`document.querySelector(${JSON.stringify(start)}).matches(':disabled')`)).toBe(true)
+      await hover(start)
+      expect(await pressed(start)).toBe(false)
+      expect(await count()).toBe(highCombos.length)
+
+      await hover(spades)
+      expect(await pressed(spades)).toBe(true)
+      expect(await count()).toBe(highSpades.length)
+      await hover(flushDraw)
+      expect(await pressed(flushDraw)).toBe(true)
+      expect(await pressed(allDraws)).toBe(false)
+      expect(await count()).toBe(1)
+      expect(await evaluate(`document.querySelector('${list} [data-tst="study-combo-row"]').dataset.combo`)).toBe('AsJs')
+      await hover(allDraws)
+      expect(await pressed(allDraws)).toBe(true)
+      expect(await count()).toBe(highSpades.length)
+
+      await move({ x: 1, y: 600 })
+      await evaluate(`document.querySelector(${JSON.stringify(allMade)}).focus()`)
+      const space = { key: ' ', code: 'Space', windowsVirtualKeyCode: 32, nativeVirtualKeyCode: 32 }
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...space })
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', ...space })
+      await afterFrame()
+      expect(await pressed(allMade)).toBe(true)
+      expect(await count()).toBe(spadeCombos.length)
+
+      await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 })
+      await send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [await pointFor(allSuits)] })
+      expect(await count()).toBe(spadeCombos.length)
+      await send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      await afterFrame()
+      expect(await pressed(allSuits)).toBe(true)
+      expect(await count()).toBe(spot.combos.length)
+    } finally {
+      await send('Emulation.setTouchEmulationEnabled', { enabled: false })
+      await send('Emulation.clearDeviceMetricsOverride')
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
     }
   }, 20_000)
 

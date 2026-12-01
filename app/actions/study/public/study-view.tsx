@@ -2334,19 +2334,18 @@ export const StudyPage = clientEntry(
         matrixSearch = e.currentTarget.value
         void handle.update()
       }
-      const onClearMadeCategory = () => {
-        filterMadeCat = 'all'
+      const onSelectMadeCategory = (cat: string) => {
+        if (filterMadeCat === cat) return
+        filterMadeCat = cat
         void handle.update()
       }
-      const onToggleMadeCategory = (cat: string) => {
-        filterMadeCat = filterMadeCat === cat ? 'all' : cat
-        void handle.update()
-      }
-      const onToggleDrawCategory = (d: string) => {
-        filterDrawCat = filterDrawCat === d ? 'all' : d
+      const onSelectDrawCategory = (draw: string) => {
+        if (filterDrawCat === draw) return
+        filterDrawCat = draw
         void handle.update()
       }
       const onSelectSuit = (s: 's' | 'h' | 'd' | 'c' | 'all') => {
+        if (filterSuit === s) return
         filterSuit = s
         void handle.update()
       }
@@ -2695,9 +2694,8 @@ export const StudyPage = clientEntry(
                         availableSuits={availableSuits}
                         filterSuit={filterSuit}
                         onMatrixSearchInput={onMatrixSearchInput}
-                        onClearMadeCategory={onClearMadeCategory}
-                        onToggleMadeCategory={onToggleMadeCategory}
-                        onToggleDrawCategory={onToggleDrawCategory}
+                        onSelectMadeCategory={onSelectMadeCategory}
+                        onSelectDrawCategory={onSelectDrawCategory}
                         onSelectSuit={onSelectSuit}
                       />
                       <StudyInlineNodelock

@@ -421,10 +421,20 @@ type StudyHandFiltersProps = {
   availableSuits: Set<string>
   filterSuit: 's' | 'h' | 'd' | 'c' | 'all'
   onMatrixSearchInput: (e: Dispatched<Event, HTMLInputElement>) => void
-  onClearMadeCategory: () => void
-  onToggleMadeCategory: (cat: string) => void
-  onToggleDrawCategory: (d: string) => void
+  onSelectMadeCategory: (cat: string) => void
+  onSelectDrawCategory: (draw: string) => void
   onSelectSuit: (s: 's' | 'h' | 'd' | 'c' | 'all') => void
+}
+
+function selectFilterOnHoverOrClick(select: () => void) {
+  return [
+    on<HTMLButtonElement, 'pointerenter'>('pointerenter', ({ pointerType, currentTarget }) => {
+      if (pointerType === 'mouse' && !currentTarget.matches(':disabled')) select()
+    }),
+    on<HTMLButtonElement, 'click'>('click', ({ currentTarget }) => {
+      if (!currentTarget.matches(':disabled')) select()
+    }),
+  ]
 }
 
 export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
@@ -444,9 +454,8 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
       availableSuits,
       filterSuit,
       onMatrixSearchInput,
-      onClearMadeCategory,
-      onToggleMadeCategory,
-      onToggleDrawCategory,
+      onSelectMadeCategory,
+      onSelectDrawCategory,
       onSelectSuit,
     } = handle.props
 
@@ -470,7 +479,7 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
                 class="rw-filter-pill h-6 px-2 text-[11px]"
                 data-tst="study-all-made-categories"
                 aria-pressed={filterMadeCat === 'all'}
-                mix={on('click', onClearMadeCategory)}
+                mix={selectFilterOnHoverOrClick(() => onSelectMadeCategory('all'))}
               >
                 {copy.allMade}
               </button>
@@ -481,7 +490,7 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
                   class="rw-filter-pill h-6 px-2 text-[11px]"
                   disabled={!availableMadeCats.has(cat)}
                   aria-pressed={filterMadeCat === cat}
-                  mix={on('click', () => onToggleMadeCategory(cat))}
+                  mix={selectFilterOnHoverOrClick(() => onSelectMadeCategory(cat))}
                 >
                   {categoryLabel(cat)}
                 </button>
@@ -491,6 +500,15 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
           <div>
             <div class="text-[11px] text-text-secondary mb-1">{copy.draws}</div>
             <div class="flex flex-wrap gap-1">
+              <button
+                type="button"
+                class="rw-filter-pill h-6 px-2 text-[11px]"
+                data-tst="study-all-draw-categories"
+                aria-pressed={filterDrawCat === 'all'}
+                mix={selectFilterOnHoverOrClick(() => onSelectDrawCategory('all'))}
+              >
+                {copy.allDraws}
+              </button>
               {cachedUniqueDrawCats.map((d) => (
                 <button
                   key={d}
@@ -498,7 +516,7 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
                   class="rw-filter-pill h-6 px-2 text-[11px]"
                   disabled={!availableDrawCats.has(d)}
                   aria-pressed={filterDrawCat === d}
-                  mix={on('click', () => onToggleDrawCategory(d))}
+                  mix={selectFilterOnHoverOrClick(() => onSelectDrawCategory(d))}
                 >
                   {categoryLabel(d)}
                 </button>
@@ -515,7 +533,7 @@ export function StudyHandFilters(handle: Handle<StudyHandFiltersProps>) {
                   class="rw-filter-pill h-6 px-2 text-[11px]"
                   disabled={s !== 'all' && !availableSuits.has(s)}
                   aria-pressed={filterSuit === s}
-                  mix={on('click', () => onSelectSuit(s))}
+                  mix={selectFilterOnHoverOrClick(() => onSelectSuit(s))}
                 >
                   {copy.suits[s]}
                 </button>

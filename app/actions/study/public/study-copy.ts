@@ -49,7 +49,7 @@ const zh = {
   },
   filters: {
     label: '手牌筛选', search: '搜索手牌 (AK)…', searchLabel: '搜索矩阵手牌',
-    made: '成牌类别筛选', allMade: '不限类别', draws: '听牌类别筛选', suitBlockers: '花色阻断筛选',
+    made: '成牌类别筛选', allMade: '不限类别', draws: '听牌类别筛选', allDraws: '不限听牌', suitBlockers: '花色阻断筛选',
     suits: { all: '全部', s: '♠ 黑桃', h: '♥ 红桃', d: '♦ 方片', c: '♣ 梅花' },
     categories: {
       '同花听牌': '同花', suited: '同花起手牌', offsuit: '非同花起手牌', high_card: '翻前高张', connected: '其他起手牌',
@@ -309,7 +309,7 @@ const en: typeof zh = {
   },
   filters: {
     label: 'Hand filters', search: 'Search hands (AK)…', searchLabel: 'Search matrix hands',
-    made: 'Made-hand categories', allMade: 'All categories', draws: 'Draw categories', suitBlockers: 'Suit blockers',
+    made: 'Made-hand categories', allMade: 'All categories', draws: 'Draw categories', allDraws: 'All draws', suitBlockers: 'Suit blockers',
     suits: { all: 'All', s: '♠ Spades', h: '♥ Hearts', d: '♦ Diamonds', c: '♣ Clubs' },
     categories: {
       suited: 'Suited starting hands', offsuit: 'Offsuit starting hands', high_card: 'Preflop high cards', connected: 'Other starting hands',
