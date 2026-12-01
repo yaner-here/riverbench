@@ -69,7 +69,7 @@ export function findEmcmake(root: string, env: NodeJS.ProcessEnv, windows = proc
     return { cmd: [python, '-E', emcmake], env: childEnv }
   }
   if (launcher) return { cmd: [launcher], env }
-  throw new WasmBuildError(sdkIssue ?? 'Emscripten compiler launcher (emcmake) not found. Install and activate the Emscripten SDK, or set EMSDK to your installed SDK directory. See README.md.')
+  throw new WasmBuildError(sdkIssue ?? 'Emscripten compiler launcher (emcmake) not found. Install and activate the Emscripten SDK, or set EMSDK to your installed SDK directory.')
 }
 
 function buildWasm() {
