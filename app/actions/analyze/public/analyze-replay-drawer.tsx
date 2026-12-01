@@ -1,3 +1,6 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeFilterCopy } from './analyze-filter-copy.ts'
+import { analyzeReplayCopy } from './analyze-replay-copy.ts'
 import { attrs, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
@@ -54,6 +57,9 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
   })
 
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeReplayCopy(locale)
+    const filters = analyzeFilterCopy(locale)
     const {
       hand,
       savingNote,
@@ -144,7 +150,7 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
     return (
       <dialog
         class="rw-drawer"
-        aria-label="手牌实录回放"
+        aria-label={copy.heading}
         mix={[
           attrs({ closedby: 'any' } as Record<string, string>),
           ref((el) => {
@@ -164,19 +170,19 @@ export function HandReplayDrawer(handle: Handle<HandReplayDrawerProps>) {
             <div class="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
-                  <h2 class="truncate font-heading text-[16px] font-bold">手牌实录回放</h2>
+                  <h2 class="truncate font-heading text-[16px] font-bold">{copy.heading}</h2>
                   <span class="rounded-sm bg-paper-elevation4 px-2 py-0.5 text-[11px] font-semibold text-primary-main">
-                    {hand.site} · {hand.format}
+                    {hand.site} · {filters.formats[hand.format] ?? hand.format}
                   </span>
                 </div>
                 <div class="mt-0.5 text-[11px] text-text-secondary tabular-nums">
-                  {formatHandDate(hand.playedAt)} · {hand.stakes} · {hand.potType} · 有效 {hand.effStackBb} bb
+                  {formatHandDate(hand.playedAt)} · {hand.stakes} · {hand.potType} · {copy.effectiveStack(hand.effStackBb)}
                 </div>
               </div>
               <button
                 type="button"
                 class="rw-icon-btn"
-                aria-label="关闭回放"
+                aria-label={copy.close}
                 mix={on('click', () => {
                   if (dialogEl?.open) closeTopLayerDialog(dialogEl)
                   else onClose()

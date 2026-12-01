@@ -1,3 +1,6 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
+import { analyzeReportCopy, reportMetricText } from './analyze-report-copy.ts'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import type { GtoReportMetricRow } from '../../../data/public/hand-history-types.ts'
@@ -19,21 +22,24 @@ type GtoReportFiltersProps = {
 
 export function GtoReportFilters(handle: Handle<GtoReportFiltersProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeCopy(locale)
+    const report = analyzeReportCopy(locale)
     const { streetFilter, onChangeFilter, diffFilter, valuesMode, embedded, formatFilter } = handle.props
 
     return (
       <div class="rw-surface flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-3">
         <div class="flex flex-wrap items-center gap-3">
           <div class="flex items-center gap-1.5">
-            <span class="text-[11px] text-text-secondary">阶段</span>
+            <span class="text-[11px] text-text-secondary">{report.stage}</span>
             <div class="rw-toggle-group">
               {(
                 [
-                  ['all', '全部'],
-                  ['preflop', '翻前'],
-                  ['flop', '翻牌'],
-                  ['turn', '转牌'],
-                  ['river', '河牌'],
+                  ['all', copy.all],
+                  ['preflop', copy.breakdown.preflop],
+                  ['flop', copy.breakdown.flop],
+                  ['turn', copy.breakdown.turn],
+                  ['river', copy.breakdown.river],
                 ] as const
               ).map(([st, label]) => (
                 <button
@@ -51,13 +57,13 @@ export function GtoReportFilters(handle: Handle<GtoReportFiltersProps>) {
           </div>
 
           <div class="flex items-center gap-1.5">
-            <span class="text-[11px] text-text-secondary">对比 GTO</span>
+            <span class="text-[11px] text-text-secondary">{report.vsGto}</span>
             <div class="rw-toggle-group">
               {(
                 [
-                  ['all', '所有'],
-                  ['higher', '更高'],
-                  ['lower', '更低'],
+                  ['all', copy.all],
+                  ['higher', report.higher],
+                  ['lower', report.lower],
                 ] as const
               ).map(([df, label]) => (
                 <button
@@ -74,12 +80,12 @@ export function GtoReportFilters(handle: Handle<GtoReportFiltersProps>) {
           </div>
 
           <div class="flex items-center gap-1.5">
-            <span class="text-[11px] text-text-secondary">数值视图</span>
+            <span class="text-[11px] text-text-secondary">{report.values}</span>
             <div class="rw-toggle-group">
               {(
                 [
                   ['relative', 'Hero'],
-                  ['diff', '差异'],
+                  ['diff', copy.difference],
                   ['gto', 'GTO'],
                 ] as const
               ).map(([vm, label]) => (
@@ -99,18 +105,18 @@ export function GtoReportFilters(handle: Handle<GtoReportFiltersProps>) {
 
         {!embedded ? (
           <label class="flex items-center gap-1.5 text-[12px] text-text-secondary">
-            <span>赛制</span>
+            <span>{report.format}</span>
             <select
-              aria-label="报告格式筛选"
+              aria-label={report.formatFilter}
               value={formatFilter}
               class="h-7 rounded-sm border border-white/15 bg-paper-elevation3 px-2 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
               mix={on('change', (e) => onChangeFilter({ format: e.currentTarget.value }))}
             >
               <option value="" selected={formatFilter === ''}>
-                全部
+                {copy.all}
               </option>
               <option value="Cash" selected={formatFilter === 'Cash'}>
-                Cash
+                {copy.formats.CASH}
               </option>
               <option value="MTT" selected={formatFilter === 'MTT'}>
                 MTT
@@ -144,24 +150,26 @@ type GtoReportMetricListProps = {
 
 export function GtoReportMetricList(handle: Handle<GtoReportMetricListProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeCopy(locale)
     const { loading, metrics, activeMetric, diffColor, onChangeFilter, valuesMode, fmtDiff } = handle.props
 
     return (
       <div class="rw-surface flex flex-col gap-1.5 rounded-lg border border-white/10 bg-paper-elevation1 p-3">
         <div class="flex items-center justify-between px-1 pb-1">
-          <strong class="text-[13px] font-semibold">统计指标目录</strong>
-          {loading ? <span class="text-[11px] text-text-secondary">更新中…</span> : null}
+          <strong class="text-[13px] font-semibold">{copy.reportMetrics}</strong>
+          {loading ? <span class="text-[11px] text-text-secondary">{copy.refreshing}</span> : null}
         </div>
         {metrics.length > 0 ? (
           <div class="grid grid-cols-[minmax(0,1fr)_54px_54px_62px] items-center gap-1.5 px-3 pb-0.5 text-[11px] text-text-secondary">
-            <span>指标</span>
+            <span>{copy.metric}</span>
             <span class="text-right">Hero</span>
             <span class="text-right">GTO</span>
-            <span class="text-right">差值</span>
+            <span class="text-right">{copy.difference}</span>
           </div>
         ) : null}
         {metrics.length === 0 ? (
-          loading ? null : <div class="p-3 text-[12px] text-text-secondary">当前筛选下没有匹配的指标。</div>
+          loading ? null : <div class="p-3 text-[12px] text-text-secondary">{copy.noMetrics}</div>
         ) : (
           metrics.map((m) => {
             const isActive = activeMetric?.statKey === m.statKey
@@ -179,7 +187,7 @@ export function GtoReportMetricList(handle: Handle<GtoReportMetricListProps>) {
                 }`}
                 mix={on('click', () => onChangeFilter({ statKey: m.statKey }))}
               >
-                <span class="truncate font-semibold">{m.label}</span>
+                <span class="truncate font-semibold">{reportMetricText(m, locale).label}</span>
                 <span
                   class={`text-right tabular-nums ${valuesMode === 'relative' ? 'font-semibold' : 'font-medium'}`}
                   style={{ color: valueColor }}
@@ -223,18 +231,22 @@ type GtoReportMetricDetailProps = {
 
 export function GtoReportMetricDetail(handle: Handle<GtoReportMetricDetailProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeCopy(locale)
+    const report = analyzeReportCopy(locale)
     const { activeMetric, diffColor, fmtDiff, focusedPos, onFocusedPosClick } = handle.props
+    const metric = reportMetricText(activeMetric, locale)
 
     return (
       <div class="rw-surface flex flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation1 p-5">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div class="flex flex-wrap items-center gap-2">
-              <h2 class="font-heading text-[20px] font-bold">{activeMetric.label}</h2>
+              <h2 class="font-heading text-[20px] font-bold">{metric.label}</h2>
               <span class="rounded-sm bg-paper-elevation4 px-2 py-0.5 text-[11px] text-text-secondary">
-                {activeMetric.street}
+                {copy.breakdown[activeMetric.street]}
               </span>
-              {activeMetric.benchmarkLabel ? (
+              {metric.benchmark ? (
                 <span
                   data-tst="reports-benchmark-label"
                   class={`rounded-sm border px-2 py-0.5 text-[11px] ${
@@ -243,20 +255,20 @@ export function GtoReportMetricDetail(handle: Handle<GtoReportMetricDetailProps>
                       : 'border-warning-main/40 bg-warning-main/10 text-warning-main'
                   }`}
                 >
-                  {activeMetric.benchmarkLabel}
+                  {metric.benchmark}
                 </span>
               ) : null}
             </div>
             <div class="mt-0.5 text-[12px] text-text-secondary tabular-nums">
-              Hero 均值{' '}
+              {report.heroAverage}{' '}
               <strong style={{ color: activeMetric.sampleCount > 0 ? diffColor(activeMetric.diffPct) : 'var(--palette-text-secondary)' }}>
                 {activeMetric.sampleCount > 0 ? `${activeMetric.heroPct.toFixed(1)}%` : '—'}
               </strong>{' '}
-              · GTO 基准 <strong>{activeMetric.gtoPct !== null ? `${activeMetric.gtoPct.toFixed(1)}%` : '—'}</strong> · 偏差{' '}
+              · {report.benchmark} <strong>{activeMetric.gtoPct !== null ? `${activeMetric.gtoPct.toFixed(1)}%` : '—'}</strong> · {report.deviation}{' '}
               <strong style={{ color: activeMetric.sampleCount > 0 ? diffColor(activeMetric.diffPct) : 'var(--palette-text-secondary)' }}>
                 {activeMetric.sampleCount > 0 && activeMetric.diffPct !== null ? fmtDiff(activeMetric.diffPct) : '—'}
               </strong>{' '}
-              （共 {activeMetric.sampleCount} 次机会样本）
+              {report.sample(activeMetric.sampleCount)}
             </div>
           </div>
           <div class="flex items-center gap-3 text-[11px]">
@@ -299,12 +311,12 @@ export function GtoReportMetricDetail(handle: Handle<GtoReportMetricDetailProps>
                   <span
                     class="w-3.5 rounded-t-sm bg-primary-main transition-all"
                     style={{ height: `${heroH}px`, opacity: b.sampleCount > 0 ? 1 : 0.25 }}
-                    title={b.sampleCount > 0 ? `Hero ${b.heroPct}%` : '无样本'}
+                    title={b.sampleCount > 0 ? `Hero ${b.heroPct}%` : report.noSample}
                   />
                   <span
                     class="w-3.5 rounded-t-sm bg-[#3d7cb8] transition-all"
                     style={{ height: `${gtoH}px`, opacity: b.gtoPct !== null ? 1 : 0.2 }}
-                    title={b.gtoPct !== null ? `GTO ${b.gtoPct}%` : '无对应赛制基准'}
+                    title={b.gtoPct !== null ? `GTO ${b.gtoPct}%` : report.noBenchmark}
                   />
                 </div>
                 <span class="text-[12px] font-semibold">{b.pos}</span>
@@ -318,11 +330,11 @@ export function GtoReportMetricDetail(handle: Handle<GtoReportMetricDetailProps>
           <table class="rw-data-table w-full text-[12px]">
             <thead>
               <tr>
-                <th>位置</th>
-                <th>机会样本数</th>
+                <th>{copy.position}</th>
+                <th>{report.opportunities}</th>
                 <th>Hero %</th>
                 <th>GTO %</th>
-                <th>偏离差值</th>
+                <th>{copy.difference}</th>
               </tr>
             </thead>
             <tbody>
@@ -339,8 +351,8 @@ export function GtoReportMetricDetail(handle: Handle<GtoReportMetricDetailProps>
                   >
                     {b.sampleCount > 0 ? `${b.heroPct.toFixed(1)}%` : '—'}
                   </td>
-                  <td title={b.benchmarkSource === 'library' ? '预计算 GTO 库实算'
-                    : b.benchmarkSource === 'reference' ? '理论参考基准' : undefined}>
+                  <td title={b.benchmarkSource === 'library' ? report.library
+                    : b.benchmarkSource === 'reference' ? report.reference : undefined}>
                     {b.gtoPct !== null ? `${b.gtoPct.toFixed(1)}%` : '—'}
                   </td>
                   <td
@@ -358,17 +370,17 @@ export function GtoReportMetricDetail(handle: Handle<GtoReportMetricDetailProps>
         {/* Definition Box & Pro Tip */}
         <div class="grid gap-3 md:grid-cols-2">
           <div class="rw-surface-2 flex flex-col gap-1.5 p-3.5 text-[12px] leading-relaxed">
-            <strong class="text-text-primary">定义 · Definition</strong>
-            <p class="text-text-secondary">{activeMetric.definition}</p>
+            <strong class="text-text-primary">{copy.definition}</strong>
+            <p class="text-text-secondary">{metric.definition}</p>
           </div>
           <div class="rw-surface-2 flex flex-col gap-1.5 p-3.5 text-[12px] leading-relaxed">
-            <strong class="text-primary-main">专业提示 · Pro Tip</strong>
-            <p class="text-text-secondary">{activeMetric.proTip}</p>
-            {activeMetric.articleTitle ? (
+            <strong class="text-primary-main">{copy.tip}</strong>
+            <p class="text-text-secondary">{metric.proTip}</p>
+            {metric.articleTitle ? (
               <div class="pt-1 text-[11px] text-text-secondary">
-                参考阅读：
+                {copy.reference}{' '}
                 <a href={activeMetric.articleUrl || '/analyze/guide'} class="text-primary-main hover:underline">
-                  {activeMetric.articleTitle}
+                  {metric.articleTitle}
                 </a>
               </div>
             ) : null}

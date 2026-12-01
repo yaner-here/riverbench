@@ -1,3 +1,5 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { grid } from '../../../data/public/poker.js'
@@ -14,14 +16,15 @@ type ResultsToolbarProps = {
 
 export function ResultsToolbar(handle: Handle<ResultsToolbarProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const { embedded, summary, shareFeedback, onShareFeedbackClick } = handle.props
 
     return (
       <div class="flex flex-wrap items-center justify-between gap-2">
         {embedded ? (
-          <h2 class="font-heading text-[16px] font-bold">结果总览 · Results ({summary.handsCount} 手)</h2>
+          <h2 class="font-heading text-[16px] font-bold">{copy.resultsTitle(summary.handsCount)}</h2>
         ) : (
-          <h1 class="font-heading text-[18px] font-bold">结果总览 · Results ({summary.handsCount} 手)</h1>
+          <h1 class="font-heading text-[18px] font-bold">{copy.resultsTitle(summary.handsCount)}</h1>
         )}
         <div class="flex items-center gap-2">
           {shareFeedback ? <span class="text-[12px] text-primary-main">{shareFeedback}</span> : null}
@@ -30,7 +33,7 @@ export function ResultsToolbar(handle: Handle<ResultsToolbarProps>) {
             class="rw-btn rw-btn-sm rw-btn-outline"
             mix={on('click', onShareFeedbackClick)}
           >
-            Share Your Results
+            {copy.shareResults}
           </button>
         </div>
       </div>
@@ -45,12 +48,13 @@ type ResultsSummaryProps = {
 
 export function ResultsSummary(handle: Handle<ResultsSummaryProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const { summary, fmtBb } = handle.props
 
     return (
       <div class="rw-kpi-row tabular-nums">
         <div class="rw-kpi-box">
-          <div class="rw-kpi-label">WIN/LOSS (BB)</div>
+          <div class="rw-kpi-label">{copy.netBb}</div>
           <div
             class={`rw-kpi-value ${summary.netWonBb < 0 ? 'text-[var(--app-clr-mistake)]' : 'text-[var(--app-clr-best_move)]'}`}
           >
@@ -58,19 +62,19 @@ export function ResultsSummary(handle: Handle<ResultsSummaryProps>) {
           </div>
         </div>
         <div class="rw-kpi-box">
-          <div class="rw-kpi-label">ALL-IN EV (BB)</div>
+          <div class="rw-kpi-label">{copy.allInEvBb}</div>
           <div class="rw-kpi-value text-[var(--clr-yellow)]">
             {fmtBb(summary.allInEvBb)}
           </div>
         </div>
         <div class="rw-kpi-box">
-          <div class="rw-kpi-label">WON WITH SD (bb)</div>
+          <div class="rw-kpi-label">{copy.showdownBb}</div>
           <div class="rw-kpi-value text-[var(--clr-blue)]">
             {fmtBb(summary.wonWithSdBb)}
           </div>
         </div>
         <div class="rw-kpi-box">
-          <div class="rw-kpi-label">WON WITHOUT SD (bb)</div>
+          <div class="rw-kpi-label">{copy.nonShowdownBb}</div>
           <div class="rw-kpi-value text-[var(--clr-error)]">
             {fmtBb(summary.wonWithoutSdBb)}
           </div>
@@ -87,6 +91,7 @@ type ResultsPositionBreakdownProps = {
 
 export function ResultsPositionBreakdown(handle: Handle<ResultsPositionBreakdownProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const { posStats, fmtBb } = handle.props
 
     return (
@@ -94,16 +99,16 @@ export function ResultsPositionBreakdown(handle: Handle<ResultsPositionBreakdown
         data-tst="results-breakdown"
         class="rw-surface flex flex-col gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-4"
       >
-        <strong class="text-[14px] font-semibold">Results Breakdown · 按位置</strong>
+        <strong class="text-[14px] font-semibold">{copy.positionResults}</strong>
         <div class="overflow-x-auto">
           <table class="rw-data-table w-full text-[12px]">
             <thead>
               <tr>
-                <th>位置</th>
-                <th>手牌</th>
-                <th>盈亏 (bb)</th>
-                <th>All-in EV</th>
-                <th>GTO%</th>
+                <th>{copy.position}</th>
+                <th>{copy.hands}</th>
+                <th>{copy.netBb}</th>
+                <th>{copy.allInEv}</th>
+                <th>{copy.gtoScore}</th>
               </tr>
             </thead>
             <tbody>
@@ -141,6 +146,7 @@ type ResultsHeatmapProps = {
 
 export function ResultsHeatmap(handle: Handle<ResultsHeatmapProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const {
       selectedHandClass,
       setSelectedHandClass,
@@ -157,23 +163,23 @@ export function ResultsHeatmap(handle: Handle<ResultsHeatmapProps>) {
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2">
-            <strong class="text-[14px] font-semibold">13×13 起手牌盈亏热力图 (Win/Loss Heatmap)</strong>
+            <strong class="text-[14px] font-semibold">{copy.heatmap}</strong>
             {selectedHandClass ? (
               <button
                 type="button"
                 class="rw-btn rw-btn-sm rw-btn-outline"
                 mix={on('click', () => setSelectedHandClass(''))}
               >
-                仅看 {selectedHandClass} ×
+                {copy.focusHand(selectedHandClass)} ×
               </button>
             ) : null}
           </div>
           <div class="rw-toggle-group">
             {(
               [
-                ['all', '全部'],
-                ['wins', '盈利'],
-                ['losses', '亏损'],
+                ['all', copy.all],
+                ['wins', copy.winning],
+                ['losses', copy.losing],
               ] as const
             ).map(([mode, label]) => (
               <button
@@ -189,7 +195,7 @@ export function ResultsHeatmap(handle: Handle<ResultsHeatmapProps>) {
           </div>
         </div>
 
-        <div class="rw-matrix-13x13 max-w-[780px]" role="group" aria-label="13×13 盈亏热力图">
+        <div class="rw-matrix-13x13 max-w-[780px]" role="group" aria-label={copy.heatmapGroup}>
           {grid.map((hc) => {
             const cell = summary.matrix[hc]
             const val = cell?.winLossBb ?? 0
@@ -211,7 +217,7 @@ export function ResultsHeatmap(handle: Handle<ResultsHeatmapProps>) {
                 type="button"
                 data-tst={`results-heatmap-cell-${hc}`}
                 aria-pressed={selectedHandClass === hc}
-                title={cell ? `${hc}: ${cell.count}手 · ${fmtBb(val)} bb` : `${hc}: 0手`}
+                title={copy.heatmapCell(hc, cell?.count ?? 0, cell ? fmtBb(val) : undefined)}
                 class="rw-matrix-cell"
                 style={{ background: bg, opacity: visibleByMode ? 1 : 0.35 }}
                 mix={on('click', () => setSelectedHandClass(selectedHandClass === hc ? '' : hc))}
@@ -243,6 +249,7 @@ type ResultsHandsTableProps = {
 
 export function ResultsHandsTable(handle: Handle<ResultsHandsTableProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const {
       selectedHandClass,
       filteredTableHands,
@@ -297,27 +304,27 @@ export function ResultsHandsTable(handle: Handle<ResultsHandsTableProps>) {
         <table class="rw-data-table w-full text-[12px]">
           <thead>
             <tr>
-              <th>NOTE</th>
-              <th>RES</th>
-              <th>POS</th>
-              <th>HAND</th>
-              <th>BOARD</th>
-              <th>WIN/LOSS</th>
-              <th>ALL-IN EV</th>
-              <th>动作</th>
+              <th>{copy.note}</th>
+              <th>{copy.result}</th>
+              <th>{copy.position}</th>
+              <th>{copy.hands}</th>
+              <th>{copy.board}</th>
+              <th>{copy.winnings}</th>
+              <th>{copy.allInEv}</th>
+              <th>{copy.actions}</th>
             </tr>
           </thead>
           <tbody>
             {drillLoading ? (
               <tr>
                 <td colSpan={8} class="px-4 py-6 text-center text-text-secondary">
-                  正在加载 {selectedHandClass} 手牌明细…
+                  {copy.loadingHandDetails(selectedHandClass)}
                 </td>
               </tr>
             ) : pagedTableHands.length === 0 ? (
               <tr>
                 <td colSpan={8} class="px-4 py-6 text-center text-text-secondary">
-                  暂无匹配的手牌明细
+                  {copy.noHandDetails}
                 </td>
               </tr>
             ) : (
@@ -372,7 +379,7 @@ export function ResultsHandsTable(handle: Handle<ResultsHandsTableProps>) {
                         class="rw-btn rw-btn-sm rw-btn-outline"
                         mix={on('click', () => onOpenReplay(h))}
                       >
-                        回放
+                        {copy.replay}
                       </button>
                     </td>
                   </tr>

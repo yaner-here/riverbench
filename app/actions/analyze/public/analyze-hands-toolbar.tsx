@@ -1,3 +1,6 @@
+import { columnLabel } from './hand-columns.ts'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
 import { on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
@@ -35,6 +38,8 @@ type HandsTableToolbarProps = {
 
 export function HandsTableToolbar(handle: Handle<HandsTableToolbarProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeCopy(locale)
     const {
       total,
       avgEvLoss,
@@ -74,14 +79,14 @@ export function HandsTableToolbar(handle: Handle<HandsTableToolbarProps>) {
             <strong data-tst="hands-table-total-count" class="text-text-primary">
               {total}
             </strong>{' '}
-            <span class="text-text-secondary">手牌数</span>
+            <span class="text-text-secondary">{copy.handsCount}</span>
           </span>
           <span>
-            <span class="text-text-secondary">平均 EV 损失</span>{' '}
-            <strong class="text-text-primary">{avgEvLoss} bb/手</strong>
+            <span class="text-text-secondary">{copy.averageEvLoss}</span>{' '}
+            <strong class="text-text-primary">{avgEvLoss} {copy.perHand}</strong>
           </span>
           <span>
-            <span class="text-text-secondary">净胜盲注</span>{' '}
+            <span class="text-text-secondary">{copy.netBlinds}</span>{' '}
             <strong
               style={{
                 color: Number(netBb) < 0 ? 'var(--app-clr-mistake)' : 'var(--app-clr-best_move)',
@@ -105,22 +110,22 @@ export function HandsTableToolbar(handle: Handle<HandsTableToolbarProps>) {
                 on('click', onToggleColumnMenu),
               ]}
             >
-              列 ({activeCols.length}/{columns.length})
+              {copy.columns} ({activeCols.length}/{columns.length})
             </button>
 
             {colMenuOpen ? (
               <div
                 role="dialog"
-                aria-label="自定义表格列"
+                aria-label={copy.customColumns}
                 class="rw-surface absolute right-0 top-[calc(100%+6px)] z-[45] flex w-[320px] flex-col gap-2.5 rounded-lg border border-white/10 bg-paper-elevation4 p-3.5 shadow-elevation-9"
                 mix={ref(setColumnMenuRef)}
               >
                 <div class="flex items-center justify-between">
-                  <strong class="text-[13px] font-semibold">自定义列 (拖拽或点击调整)</strong>
+                  <strong class="text-[13px] font-semibold">{copy.moveColumns}</strong>
                   <button
                     type="button"
                     class="rw-icon-btn"
-                    aria-label="关闭列设置"
+                    aria-label={copy.closeColumns}
                     mix={on('click', onCloseColumnMenu)}
                   >
                     <WorkbenchIcon name="close" />
@@ -148,13 +153,13 @@ export function HandsTableToolbar(handle: Handle<HandsTableToolbarProps>) {
                             checked={visible}
                             mix={on('change', () => onToggleColumn(col.key))}
                           />
-                          <span>{col.label}</span>
+                          <span>{columnLabel(col, locale)}</span>
                         </label>
                         <div class="flex items-center gap-1">
                           <button
                             type="button"
                             class="rounded-sm px-1 text-[11px] text-text-secondary hover:bg-white/10"
-                            aria-label={`上移 ${col.label}`}
+                            aria-label={copy.moveColumnUp(columnLabel(col, locale))}
                             disabled={idx === 0}
                             mix={on('click', () => onMoveColumnStep(col.key, -1))}
                           >
@@ -163,7 +168,7 @@ export function HandsTableToolbar(handle: Handle<HandsTableToolbarProps>) {
                           <button
                             type="button"
                             class="rounded-sm px-1 text-[11px] text-text-secondary hover:bg-white/10"
-                            aria-label={`下移 ${col.label}`}
+                            aria-label={copy.moveColumnDown(columnLabel(col, locale))}
                             disabled={idx === columns.length - 1}
                             mix={on('click', () => onMoveColumnStep(col.key, 1))}
                           >
@@ -180,14 +185,14 @@ export function HandsTableToolbar(handle: Handle<HandsTableToolbarProps>) {
                     class="rw-btn rw-btn-sm rw-btn-outline"
                     mix={on('click', () => onResetColumns())}
                   >
-                    恢复默认列
+                    {copy.restoreColumns}
                   </button>
                   <button
                     type="button"
                     class="rw-btn rw-btn-sm rw-btn-primary"
                     mix={on('click', onCloseColumnMenu)}
                   >
-                    完成
+                    {copy.done}
                   </button>
                 </div>
               </div>
@@ -201,7 +206,7 @@ export function HandsTableToolbar(handle: Handle<HandsTableToolbarProps>) {
             aria-pressed={density === 'compact'}
             mix={on('click', () => onToggleDensity())}
           >
-            表格行高：{density === 'compact' ? '紧凑' : '标准'}
+            {copy.density} · {density === 'compact' ? copy.compact : copy.standard}
           </button>
 
           {onBatchBrowserCfr ? (
@@ -210,10 +215,10 @@ export function HandsTableToolbar(handle: Handle<HandsTableToolbarProps>) {
               class={`rw-btn rw-btn-sm ${cfrBatchStatus ? 'rw-btn-primary' : 'rw-btn-outline'}`}
               data-tst="hands-browser-cfr-btn"
               disabled={rows.length === 0 && !cfrBatchStatus}
-              title="在浏览器 Web Worker 中对当前页翻后手牌执行真实 CFR 求解（不占用服务端 CPU）"
+              title={copy.browserCfrHelp}
               mix={on('click', () => onBatchBrowserCfr())}
             >
-              {cfrBatchStatus ? `${cfrBatchStatus} · 停止` : '浏览器 CFR 精算'}
+              {cfrBatchStatus ? [cfrBatchStatus, copy.stop].join(' · ') : copy.browserCfr}
             </button>
           ) : null}
 
@@ -227,7 +232,7 @@ export function HandsTableToolbar(handle: Handle<HandsTableToolbarProps>) {
               else triggerCsvExport(rows)
             })}
           >
-            导出 CSV{total > rows.length ? ` (${total})` : ''}
+            {copy.exportCsv}{total > rows.length ? ` (${total})` : ''}
           </button>
 
           <div class="flex items-center gap-1.5 text-[12px] tabular-nums">

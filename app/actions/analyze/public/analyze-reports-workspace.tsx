@@ -1,3 +1,5 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
 import { on, type Handle } from 'remix/component'
 
 import { ReportsView, type ReportsViewProps } from './analyze-reports-view.tsx'
@@ -12,25 +14,26 @@ type AnalyzeReportOverviewProps = {
 
 function AnalyzeReportOverview(handle: Handle<AnalyzeReportOverviewProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const { resultsData, statsData } = handle.props
     const sampleCount = resultsData?.handsCount ?? statsData?.handsCount
 
     return (
       <div class="rw-surface flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/10 bg-paper-elevation1 px-4 py-3">
         <div class="flex flex-wrap items-baseline gap-2.5">
-          <h1 class="font-heading text-[18px] font-bold">分析报告 · 结果 / 统计 / GTO 报告</h1>
+          <h1 class="font-heading text-[18px] font-bold">{copy.reportHeading}</h1>
           {sampleCount !== undefined ? (
             <span data-tst="reports-sample-count" class="text-[12px] text-text-secondary tabular-nums">
-              共 {sampleCount} 手样本
+              {copy.sampleCount(sampleCount)}
             </span>
           ) : null}
         </div>
-        <div class="flex flex-wrap items-center gap-1.5" role="navigation" aria-label="分析报告分区跳转">
+        <div class="flex flex-wrap items-center gap-1.5" role="navigation" aria-label={copy.reportJumps}>
           {(
             [
-              ['analyze-section-results', '结果总览'],
-              ['analyze-section-stats', '统计数据'],
-              ['analyze-section-gto-reports', 'GTO 报告'],
+              ['analyze-section-results', copy.resultOverview],
+              ['analyze-section-stats', copy.statOverview],
+              ['analyze-section-gto-reports', copy.gtoReports],
             ] as const
           ).map(([anchorId, label]) => (
             <button
@@ -69,12 +72,13 @@ type AnalyzeReportsWorkspaceProps = {
 
 function ReportLoadError(handle: Handle<{ label: string; message: string; onRetry: () => void }>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const { label, message, onRetry } = handle.props
     return (
       <div class="rw-surface flex flex-wrap items-center justify-between gap-3 p-4">
-        <p role="alert">{label}加载失败。{message}</p>
+        <p role="alert">{copy.reportLoadError(label, message)}</p>
         <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', onRetry)}>
-          重试
+          {copy.retry}
         </button>
       </div>
     )
@@ -83,6 +87,7 @@ function ReportLoadError(handle: Handle<{ label: string; message: string; onRetr
 
 export function AnalyzeReportsWorkspace(handle: Handle<AnalyzeReportsWorkspaceProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const {
       results, stats, reports, importingDemo, demoImportError, hasActiveFilters, onImportDemo,
       resultsError, statsError, reportsError, onRetryResults, onRetryStats, onRetryReports,
@@ -98,14 +103,14 @@ export function AnalyzeReportsWorkspace(handle: Handle<AnalyzeReportsWorkspacePr
           <p data-tst="reports-demo-error" role="alert" class="rw-surface p-4 text-[13px]">{demoImportError}</p>
         ) : null}
         {hasNoMatchingHands && hasActiveFilters ? (
-          <p class="rw-surface p-4 text-[13px] text-text-secondary">当前筛选未匹配到手牌。</p>
+          <p class="rw-surface p-4 text-[13px] text-text-secondary">{copy.noMatchingHands}</p>
         ) : null}
 
         {hasNoMatchingHands && !hasActiveFilters ? (
           <div class="rw-surface flex flex-col items-center gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-7 text-center">
-            <div class="text-[15px] font-semibold">尚无站外手牌分析数据</div>
+            <div class="text-[15px] font-semibold">{copy.noAnalysis}</div>
             <p class="text-[12px] text-text-secondary">
-              导入手牌历史或一键加载示例手牌，即可在同一页面查看盈亏走势图、13×13 热力图、维度统计与 GTO 偏差报告。
+              {copy.startAnalysis}
             </p>
             <button
               type="button"
@@ -114,7 +119,7 @@ export function AnalyzeReportsWorkspace(handle: Handle<AnalyzeReportsWorkspacePr
               disabled={importingDemo}
               mix={on('click', onImportDemo)}
             >
-              {importingDemo ? '正在导入…' : '一键导入示例手牌 (Demo Batch)'}
+              {importingDemo ? copy.importing : copy.importDemo}
             </button>
           </div>
         ) : null}
@@ -122,7 +127,7 @@ export function AnalyzeReportsWorkspace(handle: Handle<AnalyzeReportsWorkspacePr
         {/* Section 1: Results */}
         <section id="analyze-section-results" data-tst="analyze-section-results" class="scroll-mt-4">
           {resultsError ? (
-            <ReportLoadError label="结果总览" message={resultsError} onRetry={onRetryResults} />
+            <ReportLoadError label={copy.resultOverview} message={resultsError} onRetry={onRetryResults} />
           ) : <ResultsView {...results} embedded importingDemo={importingDemo} onImportDemo={onImportDemo} />}
         </section>
 
@@ -133,7 +138,7 @@ export function AnalyzeReportsWorkspace(handle: Handle<AnalyzeReportsWorkspacePr
           class="scroll-mt-4 border-t border-white/10 pt-5"
         >
           {statsError ? (
-            <ReportLoadError label="统计数据" message={statsError} onRetry={onRetryStats} />
+            <ReportLoadError label={copy.statOverview} message={statsError} onRetry={onRetryStats} />
           ) : <StatsView {...stats} embedded importingDemo={importingDemo} onImportDemo={onImportDemo} />}
         </section>
 
@@ -144,7 +149,7 @@ export function AnalyzeReportsWorkspace(handle: Handle<AnalyzeReportsWorkspacePr
           class="scroll-mt-4 border-t border-white/10 pt-5"
         >
           {reportsError ? (
-            <ReportLoadError label="GTO 报告" message={reportsError} onRetry={onRetryReports} />
+            <ReportLoadError label={copy.gtoReports} message={reportsError} onRetry={onRetryReports} />
           ) : <ReportsView {...reports} embedded />}
         </section>
       </div>

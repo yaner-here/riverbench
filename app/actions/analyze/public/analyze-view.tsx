@@ -2,9 +2,9 @@ import { clientEntry, on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { routes } from '../../../routes.ts'
+import { WorkbenchIcon, type IconName } from '../../../ui/public/icons.tsx'
 import type { LocaleCode } from '../../../ui/public/i18n.ts'
 import { LocaleScope, watchLocale } from '../../../ui/public/locale-scope.tsx'
-import { WorkbenchIcon, type IconName } from '../../../ui/public/icons.tsx'
 import { gradeHandWithBrowserCfr, isCfrAbortError } from './analyze-browser-cfr.ts'
 import { AnalyzeDecisionProfile } from './analyze-decision-profile.tsx'
 import { DEMO_BATCHES } from './analyze-demo-hands.ts'
@@ -28,6 +28,8 @@ import {
 } from './analyze-types.ts'
 import { AnalyzeFormatSwitcher } from './analyze-format-switcher.tsx'
 import { AnalyzeReportsWorkspace } from './analyze-reports-workspace.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
+import { analyzeStatusCopy } from './analyze-status-copy.ts'
 import { DEFAULT_COLUMNS, type HandColumnDef } from './hand-columns.ts'
 import type {
   AnalysisBatchRecord,
@@ -44,20 +46,18 @@ const PAGE_SIZE = 50
 
 const RAIL_ITEMS: ReadonlyArray<{
   id: AnalyzeSection
-  label: string
   icon: IconName
   href: () => string
-  badge?: string
+  badge?: boolean
 }> = [
-  { id: 'hands', label: '手牌', icon: 'hands', href: () => routes.analyze.v4Hands.href({ tab: 'table' }) },
+  { id: 'hands', icon: 'hands', href: () => routes.analyze.v4Hands.href({ tab: 'table' }) },
   {
     id: 'reports',
-    label: '分析报告',
     icon: 'gtoReports',
     href: () => routes.analyze.section.href({ section: 'reports' }),
-    badge: '新的',
+    badge: true,
   },
-  { id: 'uploads', label: '上传', icon: 'uploads', href: () => routes.analyze.v4UploadsAll.href() },
+  { id: 'uploads', icon: 'uploads', href: () => routes.analyze.v4UploadsAll.href() },
 ]
 
 function normalizeAnalyzeSection(raw: string | undefined): AnalyzeSection {
@@ -105,6 +105,7 @@ export const AnalyzePage = clientEntry(
   import.meta.url,
   function AnalyzePage(handle: Handle<{ active?: boolean; subpage?: string; initialLocale?: LocaleCode }>) {
     const locale = watchLocale(handle, handle.props.initialLocale)
+    const statusCopy = () => analyzeStatusCopy(locale())
     let sectionOverride: AnalyzeSection | null = null
     let lastPropSubpage: string | undefined
 
@@ -318,7 +319,7 @@ export const AnalyzePage = clientEntry(
         }
       } catch {
         if (handle.signal.aborted) return
-        statusBanner = '导出 CSV 失败，请稍后重试。'
+        statusBanner = statusCopy().csvFailed
         void handle.update()
       }
     }
@@ -344,7 +345,7 @@ export const AnalyzePage = clientEntry(
         resultsData = res
       } catch (error) {
         if (seq !== resultsSeq || handle.signal.aborted) return
-        resultsError = error instanceof Error ? error.message : '请求失败'
+        resultsError = error instanceof Error ? error.message : statusCopy().requestFailed
       } finally {
         if (seq === resultsSeq && !handle.signal.aborted) {
           loadingResults = false
@@ -393,7 +394,7 @@ export const AnalyzePage = clientEntry(
         void handle.update()
       },
       showError: () => {
-        statusBanner = '加载该手牌详情失败。'
+        statusBanner = statusCopy().handFailed
         void handle.update()
       },
     })
@@ -427,7 +428,7 @@ export const AnalyzePage = clientEntry(
         statsData = res
       } catch (error) {
         if (seq !== statsSeq || handle.signal.aborted) return
-        statsError = error instanceof Error ? error.message : '请求失败'
+        statsError = error instanceof Error ? error.message : statusCopy().requestFailed
       } finally {
         if (seq === statsSeq && !handle.signal.aborted) {
           loadingStats = false
@@ -490,7 +491,7 @@ export const AnalyzePage = clientEntry(
         if (parseReportParamsFromPath(window.location.pathname).street) syncReportPath(activeStat?.statKey)
       } catch (error) {
         if (seq !== reportsSeq || handle.signal.aborted) return
-        reportsError = error instanceof Error ? error.message : '请求失败'
+        reportsError = error instanceof Error ? error.message : statusCopy().requestFailed
       } finally {
         if (seq === reportsSeq && !handle.signal.aborted) {
           loadingReports = false
@@ -574,17 +575,15 @@ export const AnalyzePage = clientEntry(
           skippedDuplicates += data.duplicateCount ?? 0
         }
         if (totalAdded > 0) {
-          uploadMessage = `成功导入 ${totalAdded} 手多平台示例手牌（PokerStars / GGPoker / RiverBench）${skippedDuplicates > 0 ? `，已跳过 ${skippedDuplicates} 手重复` : ''}。`
+          uploadMessage = statusCopy().demoImported(totalAdded, skippedDuplicates)
           statusBanner = uploadMessage
         } else if (skippedDuplicates > 0) {
-          uploadMessage = `示例手牌已全部在分析库中（已跳过 ${skippedDuplicates} 手重复）。`
+          uploadMessage = statusCopy().demoDuplicates(skippedDuplicates)
           statusBanner = uploadMessage
         }
       } catch (err) {
-        uploadError = err instanceof Error ? err.message : '请求失败'
-        demoImportError = totalAdded > 0
-          ? `已导入 ${totalAdded} 手示例手牌，其余批次导入失败。${uploadError}`
-          : `示例手牌导入失败。${uploadError}`
+        uploadError = err instanceof Error ? err.message : statusCopy().requestFailed
+        demoImportError = statusCopy().demoFailed(totalAdded, uploadError)
       } finally {
         if (totalAdded > 0) {
           skipNextUploadEvent = true
@@ -614,14 +613,13 @@ export const AnalyzePage = clientEntry(
           warnings?: string[]
           duplicateCount?: number
         }>(routes.workbenchApi.hhUpload.href(), { method: 'POST', body: fd })
-        const dupNote = res.duplicateCount ? `，跳过 ${res.duplicateCount} 手重复` : ''
-        uploadMessage = `已上传 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}${dupNote}）。`
+        uploadMessage = statusCopy().batchImported(res.batch.filename, res.hands.length, res.batch.source, res.duplicateCount ?? 0, false)
         skipNextUploadEvent = true
         window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: { batchId: res.batch.id } }))
         window.dispatchEvent(new CustomEvent('rwb:hh-quota-refresh'))
         await refreshCurrentAndShared()
       } catch (err) {
-        uploadError = err instanceof Error ? err.message : '上传文件失败。'
+        uploadError = err instanceof Error ? err.message : statusCopy().uploadFailed
       } finally {
         uploading = false
         void handle.update()
@@ -644,15 +642,14 @@ export const AnalyzePage = clientEntry(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ text, filename, ...(source ? { source } : {}) }),
         })
-        const dupNote = res.duplicateCount ? `，跳过 ${res.duplicateCount} 手重复` : ''
-        uploadMessage = `已导入 ${res.batch.filename}（${res.hands.length} 手牌，来源 ${res.batch.source}${dupNote}）。`
+        uploadMessage = statusCopy().batchImported(res.batch.filename, res.hands.length, res.batch.source, res.duplicateCount ?? 0, true)
         skipNextUploadEvent = true
         window.dispatchEvent(new CustomEvent('rwb:hh-uploaded', { detail: { batchId: res.batch.id } }))
         window.dispatchEvent(new CustomEvent('rwb:hh-quota-refresh'))
         await refreshCurrentAndShared()
         return true
       } catch (err) {
-        uploadError = err instanceof Error ? err.message : '手牌解析失败。'
+        uploadError = err instanceof Error ? err.message : statusCopy().parseFailed
         return false
       } finally {
         uploading = false
@@ -672,11 +669,11 @@ export const AnalyzePage = clientEntry(
           syncBatchIdInUrl('')
         }
         replaySelection.select(replayHand?.batchId === batchId ? null : replayHand)
-        uploadMessage = '已删除分析批次及关联手牌。'
+        uploadMessage = statusCopy().batchDeleted
         window.dispatchEvent(new CustomEvent('rwb:hh-quota-refresh'))
         await refreshCurrentAndShared()
       } catch (err) {
-        uploadError = err instanceof Error ? err.message : '删除批次失败。'
+        uploadError = err instanceof Error ? err.message : statusCopy().deleteFailed
         void handle.update()
       }
     }
@@ -725,7 +722,7 @@ export const AnalyzePage = clientEntry(
         })
         if (ac.signal.aborted || handle.signal.aborted) return
         if (!graded) {
-          statusBanner = '该手牌未进入翻后决策节点，无法运行浏览器翻后 CFR。'
+          statusBanner = statusCopy().noPostflop
           return
         }
         const saved = await fetchJson<HandHistoryRecord>(routes.workbenchApi.hhHandsGrade.href(), {
@@ -735,10 +732,10 @@ export const AnalyzePage = clientEntry(
         })
         if (ac.signal.aborted || handle.signal.aborted) return
         applyUpdatedHand(saved)
-        statusBanner = `浏览器 CFR 实算完成：${saved.gtoScore.toFixed(1)}%（EV 损失 ${saved.evLossBb.toFixed(2)} bb）。`
+        statusBanner = statusCopy().solved(saved.gtoScore.toFixed(1), saved.evLossBb.toFixed(2))
       } catch (err) {
         if (!isCfrAbortError(err)) {
-          statusBanner = err instanceof Error ? err.message : '浏览器 CFR 计算失败。'
+          statusBanner = err instanceof Error ? err.message : statusCopy().solveFailed
         }
       } finally {
         if (cfrAbortController === ac) {
@@ -761,7 +758,7 @@ export const AnalyzePage = clientEntry(
         return g?.source !== 'browser-cfr'
       })
       if (targets.length === 0) {
-        statusBanner = '当前页没有待浏览器 CFR 精算的翻后手牌。'
+        statusBanner = statusCopy().noHandsToSolve
         void handle.update()
         return
       }
@@ -798,11 +795,11 @@ export const AnalyzePage = clientEntry(
           }
         }
         if (!ac.signal.aborted && done > 0) {
-          statusBanner = `已完成 ${done} 手牌的浏览器 Web Worker CFR 实算并保存。`
+          statusBanner = statusCopy().batchSolved(done)
         }
       } catch (err) {
         if (!isCfrAbortError(err)) {
-          statusBanner = err instanceof Error ? err.message : '浏览器 CFR 批量计算中断。'
+          statusBanner = err instanceof Error ? err.message : statusCopy().batchSolveFailed
         }
       } finally {
         if (cfrAbortController === ac) {
@@ -843,7 +840,7 @@ export const AnalyzePage = clientEntry(
         }
         return true
       } catch (err) {
-        statusBanner = err instanceof Error ? err.message : '保存笔记失败。'
+        statusBanner = err instanceof Error ? err.message : statusCopy().saveNoteFailed
         return false
       } finally {
         savingNote = false
@@ -865,9 +862,9 @@ export const AnalyzePage = clientEntry(
           }),
         })
         savedFilters = [created, ...savedFilters]
-        statusBanner = `已保存筛选方案「${created.name}」。`
+        statusBanner = statusCopy().filterSaved(created.name)
       } catch (err) {
-        statusBanner = err instanceof Error ? err.message : '保存筛选失败。'
+        statusBanner = err instanceof Error ? err.message : statusCopy().saveFilterFailed
       } finally {
         savingFilter = false
         void handle.update()
@@ -881,10 +878,10 @@ export const AnalyzePage = clientEntry(
         draftFilters = structuredClone(filters)
         syncBatchIdInUrl(filters.batchId)
         savedMenuOpen = false
-        statusBanner = `已应用筛选「${item.name}」。`
+        statusBanner = statusCopy().filterApplied(item.name)
         void applyFiltersEverywhere()
       } catch {
-        statusBanner = '该筛选配置格式无效。'
+        statusBanner = statusCopy().invalidFilter
         void handle.update()
       }
     }
@@ -927,7 +924,7 @@ export const AnalyzePage = clientEntry(
           skipNextUploadEvent = false
           return
         }
-        statusBanner = '检测到新导入手牌，已自动刷新 SQLite 分析视图。'
+        statusBanner = statusCopy().newHands
         void refreshCurrentAndShared()
       }
       const onPopState = () => {
@@ -975,6 +972,7 @@ export const AnalyzePage = clientEntry(
     })
 
     return () => {
+      const copy = analyzeCopy(locale())
       if (handle.props.subpage !== lastPropSubpage) {
         lastPropSubpage = handle.props.subpage
         sectionOverride = null
@@ -1005,10 +1003,10 @@ export const AnalyzePage = clientEntry(
           id="analyze"
           data-view="analyze"
           class="rw-workspace-with-rail flex flex-1 bg-background-default"
-          aria-label="牌谱分析"
+          aria-label={copy.workspace}
         >
           {/* Persistent Left Icon Rail (72px) — keep exact class="rw-left-rail" */}
-          <nav class="rw-left-rail" aria-label="分析功能导航">
+          <nav class="rw-left-rail" aria-label={copy.workspaceNav}>
             {RAIL_ITEMS.map((item) => {
               const href = item.href()
               const active = sec === item.id
@@ -1025,8 +1023,8 @@ export const AnalyzePage = clientEntry(
                   })}
                 >
                   <WorkbenchIcon name={item.icon} />
-                  <span>{item.label}</span>
-                  {item.badge ? <span class="rw-badge-new">{item.badge}</span> : null}
+                  <span>{copy.sections[item.id]}</span>
+                  {item.badge ? <span class="rw-badge-new">{copy.newBadge}</span> : null}
                 </a>
               )
             })}

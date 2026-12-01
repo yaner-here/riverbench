@@ -1,16 +1,19 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeFilterCopy } from './analyze-filter-copy.ts'
+import { analyzeCopy } from './analyze-copy.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import { type AnalyzeFilterState, type FilterPopoverId } from './analyze-types.ts'
 import type { SavedFilterRecord } from '../../../data/public/hand-history-types.ts'
 
-const POPOVER_BUTTONS: ReadonlyArray<{ id: FilterPopoverId; label: string; tst: string }> = [
-  { id: 'streets', label: '街道行动', tst: 'hands-filter-streets-and-actions' },
-  { id: 'details', label: '手牌细节', tst: 'hands-filter-hands-details' },
-  { id: 'stats', label: '统计与结果', tst: 'hands-filter-stats-and-results' },
-  { id: 'holeCards', label: '底牌', tst: 'hands-filter-hole-cards' },
-  { id: 'gameType', label: '游戏类型', tst: 'hands-filter-game-type' },
-  { id: 'other', label: '其他', tst: 'hands-filter-other' },
+const POPOVER_BUTTONS: ReadonlyArray<{ id: FilterPopoverId; tst: string }> = [
+  { id: 'streets', tst: 'hands-filter-streets-and-actions' },
+  { id: 'details', tst: 'hands-filter-hands-details' },
+  { id: 'stats', tst: 'hands-filter-stats-and-results' },
+  { id: 'holeCards', tst: 'hands-filter-hole-cards' },
+  { id: 'gameType', tst: 'hands-filter-game-type' },
+  { id: 'other', tst: 'hands-filter-other' },
 ]
 
 type AnalyzeFilterToolbarProps = {
@@ -26,6 +29,7 @@ type AnalyzeFilterToolbarProps = {
 
 export function AnalyzeFilterToolbar(handle: Handle<AnalyzeFilterToolbarProps>) {
   return () => {
+    const copy = analyzeFilterCopy(getUiLocale(handle))
     const {
       counts,
       openPopover,
@@ -38,12 +42,12 @@ export function AnalyzeFilterToolbar(handle: Handle<AnalyzeFilterToolbarProps>) 
     } = handle.props
 
     return (
-      <div class="rw-filter-bar" role="toolbar" aria-label="手牌筛选栏">
+      <div class="rw-filter-bar" role="toolbar" aria-label={copy.toolbar}>
         <span class="inline-flex items-center gap-1 text-[12px] text-text-secondary pr-1">
           <span class="inline-flex h-4 w-4">
             <WorkbenchIcon name="filter" />
           </span>
-          <span>筛选</span>
+          <span>{copy.filters}</span>
         </span>
 
         {POPOVER_BUTTONS.map((btn) => {
@@ -58,7 +62,7 @@ export function AnalyzeFilterToolbar(handle: Handle<AnalyzeFilterToolbarProps>) 
               aria-expanded={isOpen}
               mix={on('click', () => onTogglePopover(btn.id))}
             >
-              <span>{btn.label}</span>
+              <span>{copy.sections[btn.id]}</span>
               {count > 0 ? (
                 <span class="rounded-full bg-primary-main/20 px-1.5 py-0.5 text-[10px] font-semibold text-primary-main tabular-nums">
                   {count}
@@ -73,10 +77,10 @@ export function AnalyzeFilterToolbar(handle: Handle<AnalyzeFilterToolbarProps>) 
 
         {effectiveForBadges.batchId ? (
           <span class="inline-flex items-center gap-1.5 rounded-sm border border-primary-main/40 bg-primary-main/10 px-2.5 py-1 text-[11px] text-primary-main">
-            <span>批次过滤中</span>
+            <span>{copy.batch}</span>
             <button
               type="button"
-              aria-label="清除批次筛选"
+              aria-label={copy.clearBatch}
               class="hover:text-text-primary"
               mix={on('click', () => {
                 onChangeFilters((prev) => ({ ...prev, batchId: '' }), true)
@@ -93,7 +97,7 @@ export function AnalyzeFilterToolbar(handle: Handle<AnalyzeFilterToolbarProps>) 
             class="rw-btn rw-btn-sm rw-btn-outline text-[11px]"
             mix={on('click', () => onResetFilters())}
           >
-            重置全部 ({totalActive})
+            {copy.resetAll(totalActive)}
           </button>
         ) : null}
       </div>
@@ -115,6 +119,9 @@ type SavedFilterMenuProps = {
 
 export function SavedFilterMenu(handle: Handle<SavedFilterMenuProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeFilterCopy(locale)
+    const analysis = analyzeCopy(locale)
     const {
       savedMenuOpen,
       onToggleSavedMenu,
@@ -139,7 +146,7 @@ export function SavedFilterMenu(handle: Handle<SavedFilterMenuProps>) {
           <span class="inline-flex h-3.5 w-3.5">
             <WorkbenchIcon name="star" />
           </span>
-          <span>已保存筛选 ({savedFilters.length})</span>
+          <span>{copy.savedCount(savedFilters.length)}</span>
           <span class="inline-flex h-3.5 w-3.5">
             <WorkbenchIcon name="chevronDown" />
           </span>
@@ -148,15 +155,15 @@ export function SavedFilterMenu(handle: Handle<SavedFilterMenuProps>) {
         {savedMenuOpen ? (
           <div
             role="dialog"
-            aria-label="已保存筛选管理"
+            aria-label={copy.savedManage}
             class="rw-surface absolute right-0 top-[calc(100%+8px)] z-50 flex w-[320px] flex-col gap-3 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
           >
             <div class="flex items-center justify-between">
-              <strong class="text-[13px] font-semibold">已保存的 Analyze 筛选</strong>
+              <strong class="text-[13px] font-semibold">{copy.saved}</strong>
               <button
                 type="button"
                 class="rw-icon-btn"
-                aria-label="关闭已保存筛选"
+                aria-label={copy.savedClose}
                 mix={on('click', () => onToggleSavedMenu())}
               >
                 <WorkbenchIcon name="close" />
@@ -166,8 +173,8 @@ export function SavedFilterMenu(handle: Handle<SavedFilterMenuProps>) {
             <div class="flex gap-1.5">
               <input
                 type="text"
-                placeholder="输入筛选名称…"
-                aria-label="新筛选名称"
+                placeholder={copy.savedPlaceholder}
+                aria-label={copy.savedName}
                 value={newFilterName}
                 class="h-8 flex-1 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                 mix={on('input', onNewFilterNameInput)}
@@ -178,12 +185,12 @@ export function SavedFilterMenu(handle: Handle<SavedFilterMenuProps>) {
                 disabled={savingFilter || !newFilterName.trim()}
                 mix={on('click', onNewFilterNameClick)}
               >
-                保存当前
+                {copy.saveCurrent}
               </button>
             </div>
 
             {savedFilters.length === 0 ? (
-              <p class="py-2 text-center text-[12px] text-text-secondary">暂无已保存筛选条件</p>
+              <p class="py-2 text-center text-[12px] text-text-secondary">{copy.noSaved}</p>
             ) : (
               <ul class="flex max-h-56 flex-col gap-1.5 overflow-y-auto">
                 {savedFilters.map((sf) => (
@@ -201,10 +208,10 @@ export function SavedFilterMenu(handle: Handle<SavedFilterMenuProps>) {
                     <button
                       type="button"
                       class="rounded-sm px-1.5 py-0.5 text-[11px] text-text-secondary hover:bg-white/10 hover:text-error-main"
-                      aria-label={`删除筛选 ${sf.name}`}
+                      aria-label={copy.deleteFilter(sf.name)}
                       mix={on('click', () => onDeleteSavedFilter(sf.id))}
                     >
-                      删除
+                      {analysis.delete}
                     </button>
                   </li>
                 ))}

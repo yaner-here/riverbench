@@ -1,3 +1,5 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
 import { on, type Handle } from 'remix/component'
 import type { HandHistoryRecord, HandResultsSummary } from '../../../data/public/hand-history-types.ts'
 
@@ -28,6 +30,7 @@ type WinningsChartProps = {
 
 export function WinningsChart(handle: Handle<WinningsChartProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const {
       showNet,
       showEv,
@@ -63,18 +66,18 @@ export function WinningsChart(handle: Handle<WinningsChartProps>) {
         class="rw-surface flex flex-col gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-4"
       >
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <strong class="text-[14px] font-semibold">Winnings Graph</strong>
+          <strong class="text-[14px] font-semibold">{copy.winningsChart}</strong>
           <div class="flex flex-wrap items-center gap-2 text-[11px]">
             {(
               [
-                ['Net Won', showNet, '#5ab966', 'net'],
-                ['All-in EV', showEv, '#ffa726', 'ev'],
-                ['With SD', showSd, '#23b5ef', 'sd'],
-                ['Without SD', showNoSd, '#f55353', 'noSd'],
+                [copy.netWon, showNet, '#5ab966', 'net'],
+                [copy.allInEv, showEv, '#ffa726', 'ev'],
+                [copy.showdown, showSd, '#23b5ef', 'sd'],
+                [copy.nonShowdown, showNoSd, '#f55353', 'noSd'],
               ] as const
             ).map(([label, active, color, key]) => (
               <button
-                key={label}
+                key={key}
                 type="button"
                 aria-pressed={active}
                 disabled={key === 'ev' && summary.allInEvBb === null}
@@ -91,11 +94,11 @@ export function WinningsChart(handle: Handle<WinningsChartProps>) {
         </div>
 
         {summary.allInEvBb === null ? (
-          <p class="text-[12px] text-text-secondary">部分全下牌局缺少可计算的胜率，当前样本无完整 All-in EV。</p>
+          <p class="text-[12px] text-text-secondary">{copy.noAllInEv}</p>
         ) : null}
         {stride > 1 ? (
           <label class="flex items-center gap-2 text-[12px] text-text-secondary">
-            选择手牌
+            {copy.chooseHand}
             <input
               type="range"
               min={1}
@@ -109,7 +112,7 @@ export function WinningsChart(handle: Handle<WinningsChartProps>) {
           viewBox={`0 0 ${W} ${H}`}
           class="h-[220px] w-full rounded-md bg-paper-elevation2"
           role="img"
-          aria-label="盈亏与 All-in EV 多序列走势图"
+          aria-label={copy.winningsChartLabel}
         >
           <line
             x1={padX}
@@ -162,10 +165,10 @@ export function WinningsChart(handle: Handle<WinningsChartProps>) {
         {selectedPoint ? (
           <div class="flex flex-wrap items-center justify-between gap-2 rounded-sm border border-white/10 bg-paper-elevation2 px-3 py-1.5 text-[11px] tabular-nums">
             <span>
-              第 <strong>#{selectedPoint.index}</strong> 手 · Net{' '}
-              <strong class="text-primary-main">{fmtBb(selectedPoint.cumWonBb)}</strong> · EV{' '}
-              <strong>{fmtBb(selectedPoint.cumEvBb)}</strong> · With SD{' '}
-              <strong>{fmtBb(selectedPoint.cumSdBb)}</strong> · W/O SD{' '}
+              <strong>{copy.chartHand(selectedPoint.index)}</strong> · {copy.netWon}{' '}
+              <strong class="text-primary-main">{fmtBb(selectedPoint.cumWonBb)}</strong> · {copy.allInEv}{' '}
+              <strong>{fmtBb(selectedPoint.cumEvBb)}</strong> · {copy.showdown}{' '}
+              <strong>{fmtBb(selectedPoint.cumSdBb)}</strong> · {copy.nonShowdown}{' '}
               <strong>{fmtBb(selectedPoint.cumNoSdBb)}</strong>
             </span>
             {(() => {
@@ -177,7 +180,7 @@ export function WinningsChart(handle: Handle<WinningsChartProps>) {
                     class="rw-btn rw-btn-sm rw-btn-outline"
                     mix={on('click', () => onOpenReplay(matched))}
                   >
-                    回放该手
+                    {copy.replayHand}
                   </button>
                 )
               }
@@ -188,7 +191,7 @@ export function WinningsChart(handle: Handle<WinningsChartProps>) {
                     class="rw-btn rw-btn-sm rw-btn-outline"
                     mix={on('click', () => onOpenReplayById(selectedPoint.handId))}
                   >
-                    回放该手
+                    {copy.replayHand}
                   </button>
                 )
               }

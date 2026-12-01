@@ -1,3 +1,5 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
 import { attrs, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
@@ -19,6 +21,7 @@ type UploadsDropzoneProps = {
 
 export function UploadsDropzone(handle: Handle<UploadsDropzoneProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const {
       dragActive,
       uploading,
@@ -48,16 +51,16 @@ export function UploadsDropzone(handle: Handle<UploadsDropzoneProps>) {
         <div class="h-9 w-9 text-primary-main">
           <WorkbenchIcon name="upload" />
         </div>
-        <div class="text-[14px] font-semibold">拖放手牌历史文本文件到此处 (.txt / .hh)</div>
+        <div class="text-[14px] font-semibold">{copy.dropFiles}</div>
         <div class="text-[12px] text-text-secondary">
-          自动识别 PokerStars、GGPoker、WPT Global 与 RiverBench 文本格式并执行 GTO 分析
+          {copy.dropDescription}
         </div>
         <input
           type="file"
           accept=".txt,.hh"
           multiple
           class="hidden"
-          aria-label="选择手牌历史文件"
+          aria-label={copy.chooseFiles}
           mix={[
             ref(setFileInputElRef),
             on('change', onLocalDropErrorChange),
@@ -70,7 +73,7 @@ export function UploadsDropzone(handle: Handle<UploadsDropzoneProps>) {
             disabled={uploading}
             mix={on('click', onChooseFiles)}
           >
-            {uploading ? '上传并解析中…' : '选择文件 (.txt / .hh)'}
+            {uploading ? copy.uploading : copy.chooseFiles}
           </button>
           <button
             type="button"
@@ -78,7 +81,7 @@ export function UploadsDropzone(handle: Handle<UploadsDropzoneProps>) {
             data-tst="uploads-paste-open-btn"
             mix={on('click', onOpenPasteDialog)}
           >
-            粘贴手牌历史
+            {copy.paste}
           </button>
         </div>
       </div>
@@ -95,11 +98,12 @@ type UploadBatchFiltersProps = {
 
 export function UploadBatchFilters(handle: Handle<UploadBatchFiltersProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const { statusFilter, sourceFilter, onStatusFilterClick, onSourceFilterChange } = handle.props
 
     return (
       <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="rw-toggle-group" role="tablist" aria-label="上传状态筛选">
+        <div class="rw-toggle-group" role="tablist" aria-label={copy.statusFilter}>
           {(['全部', '已分析', '正在处理', '错误'] as const).map((t) => (
             <button
               key={t}
@@ -108,22 +112,22 @@ export function UploadBatchFilters(handle: Handle<UploadBatchFiltersProps>) {
               aria-pressed={statusFilter === t}
               mix={on('click', () => onStatusFilterClick(t))}
             >
-              {t}
+              {copy.uploadStates[t]}
             </button>
           ))}
         </div>
 
         <label class="flex items-center gap-2 text-[12px] text-text-secondary">
-          <span>平台来源</span>
+          <span>{copy.platform}</span>
           <select
-            aria-label="上传来源筛选"
+            aria-label={copy.platformFilter}
             value={sourceFilter}
             class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
             mix={on('change', onSourceFilterChange)}
           >
             {['所有', 'PokerStars', 'GGPoker', 'WPT', 'RiverBench'].map((s) => (
               <option key={s} value={s} selected={sourceFilter === s}>
-                {s}
+                {s === '所有' ? copy.all : s}
               </option>
             ))}
           </select>
@@ -143,15 +147,16 @@ type UploadBatchListProps = {
 
 export function UploadBatchList(handle: Handle<UploadBatchListProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const { loading, batches, filteredBatches, onViewBatchHands, onDeleteBatch } = handle.props
 
     return (
       <div class="flex flex-col gap-2.5">
         {loading && batches.length === 0 ? (
-          <div class="rw-surface p-6 text-center text-[13px] text-text-secondary">加载上传批次中…</div>
+          <div class="rw-surface p-6 text-center text-[13px] text-text-secondary">{copy.loadingUploads}</div>
         ) : filteredBatches.length === 0 ? (
           <div class="rw-surface p-6 text-center text-[13px] text-text-secondary">
-            当前没有匹配的上传批次记录。
+            {copy.noUploads}
           </div>
         ) : (
           filteredBatches.map((b) => (
@@ -175,14 +180,14 @@ export function UploadBatchList(handle: Handle<UploadBatchListProps>) {
                           : 'bg-error-main/15 text-error-light'
                     }`}
                   >
-                    {b.status === 'completed' ? '已分析' : b.status === 'processing' ? '正在处理' : '错误'}
+                    {b.status === 'completed' ? copy.uploadStates.已分析 : b.status === 'processing' ? copy.uploadStates.正在处理 : copy.uploadStates.错误}
                   </span>
                 </div>
                 <div class="flex flex-wrap gap-3 text-[12px] text-text-secondary tabular-nums">
                   <span>{formatHandDate(b.createdAt)}</span>
-                  <span>共 {b.handCount} 手牌（已评分 {b.gradedCount}）</span>
-                  <span>平均 GTO {b.avgGtoScore.toFixed(1)}%</span>
-                  <span>Net {b.netWonBb > 0 ? `+${b.netWonBb.toFixed(2)}` : b.netWonBb.toFixed(2)} bb</span>
+                  <span>{copy.uploadBatchCounts(b.handCount, b.gradedCount)}</span>
+                  <span>{copy.averageGto} {b.avgGtoScore.toFixed(1)}%</span>
+                  <span>{copy.netWon} {b.netWonBb > 0 ? `+${b.netWonBb.toFixed(2)}` : b.netWonBb.toFixed(2)} bb</span>
                 </div>
               </div>
 
@@ -193,7 +198,7 @@ export function UploadBatchList(handle: Handle<UploadBatchListProps>) {
                   data-tst={`batch-view-hands-${b.id}`}
                   mix={on('click', () => onViewBatchHands(b.id))}
                 >
-                  查看手牌
+                  {copy.viewHands}
                 </button>
                 <button
                   type="button"
@@ -201,7 +206,7 @@ export function UploadBatchList(handle: Handle<UploadBatchListProps>) {
                   data-tst={`batch-delete-${b.id}`}
                   mix={on('click', () => void onDeleteBatch(b.id))}
                 >
-                  删除
+                  {copy.delete}
                 </button>
               </div>
             </div>
@@ -226,6 +231,7 @@ type UploadPasteDialogProps = {
 
 export function UploadPasteDialog(handle: Handle<UploadPasteDialogProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const {
       pasteFilename,
       pasteSource,
@@ -241,7 +247,7 @@ export function UploadPasteDialog(handle: Handle<UploadPasteDialogProps>) {
     return (
       <dialog
         class="rw-dialog"
-        aria-label="粘贴手牌历史导入"
+        aria-label={copy.pasteImport}
         mix={[
           attrs({ closedby: 'any' } as Record<string, string>),
           ref(setPasteDialogRef),
@@ -252,11 +258,11 @@ export function UploadPasteDialog(handle: Handle<UploadPasteDialogProps>) {
       >
         <div class="flex w-[min(640px,94vw)] flex-col gap-3.5 p-5">
           <div class="flex items-center justify-between">
-            <h2 class="font-heading text-[17px] font-bold">粘贴手牌历史 (PokerStars / GGPoker / WPT / RiverBench)</h2>
+            <h2 class="font-heading text-[17px] font-bold">{copy.paste}</h2>
             <button
               type="button"
               class="rw-icon-btn"
-              aria-label="关闭粘贴框"
+              aria-label={copy.closePaste}
               mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}
             >
               <WorkbenchIcon name="close" />
@@ -264,7 +270,7 @@ export function UploadPasteDialog(handle: Handle<UploadPasteDialogProps>) {
           </div>
           <div class="grid gap-3 sm:grid-cols-2">
             <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
-              <span>批次文件名</span>
+              <span>{copy.batchFilename}</span>
               <input
                 type="text"
                 value={pasteFilename}
@@ -273,13 +279,13 @@ export function UploadPasteDialog(handle: Handle<UploadPasteDialogProps>) {
               />
             </label>
             <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
-              <span>来源平台</span>
+              <span>{copy.platform}</span>
               <select
                 value={pasteSource}
                 class="h-8 rounded-sm border border-white/15 bg-paper-elevation3 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                 mix={on('change', onPasteSourceChange)}
               >
-                <option value="">自动识别</option>
+                <option value="">{copy.detectAutomatically}</option>
                 <option value="PokerStars">PokerStars</option>
                 <option value="GGPoker">GGPoker</option>
                 <option value="WPT">WPT</option>
@@ -289,8 +295,8 @@ export function UploadPasteDialog(handle: Handle<UploadPasteDialogProps>) {
           </div>
           <textarea
             rows={9}
-            placeholder="在此粘贴一手或多手 PokerStars / GGPoker / WPT / RiverBench 手牌历史文本…"
-            aria-label="手牌历史文本"
+            placeholder={copy.pastePlaceholder}
+            aria-label={copy.historyText}
             value={pasteText}
             class="rounded-sm border border-white/15 bg-paper-elevation3 p-3 font-mono text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
             mix={on('input', onPasteTextInput)}
@@ -301,7 +307,7 @@ export function UploadPasteDialog(handle: Handle<UploadPasteDialogProps>) {
               class="rw-btn rw-btn-md rw-btn-outline"
               mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}
             >
-              取消
+              {copy.cancel}
             </button>
             <button
               type="button"
@@ -309,7 +315,7 @@ export function UploadPasteDialog(handle: Handle<UploadPasteDialogProps>) {
               disabled={uploading || !pasteText.trim()}
               mix={on('click', onPasteTextClick)}
             >
-              {uploading ? '正在导入…' : '解析并保存至 SQLite'}
+              {uploading ? copy.importing : copy.parseAndSave}
             </button>
           </div>
         </div>

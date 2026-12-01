@@ -1,19 +1,9 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
 import type { StatsBreakdownTab } from './analyze-stats-view.tsx'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import type { HandStatsBreakdownRow, HandStatsSummary } from '../../../data/public/hand-history-types.ts'
-
-const BREAKDOWN_LABELS: Record<string, string> = {
-  preflop: '翻前 Preflop',
-  flop: '翻牌 Flop',
-  turn: '转牌 Turn',
-  river: '河牌 River',
-  Raiser: '加注者 Raiser',
-  Caller: '跟注者 Caller',
-  Blind: '盲注位 Blind',
-  None: '未入池 None',
-  Walk: 'Walk (大盲保池)',
-}
 
 function formatStat(value: number | null, digits: number, unit: '%' | ' bb') {
   return value === null ? '—' : value.toFixed(digits) + unit
@@ -25,33 +15,34 @@ type StatsSummaryProps = {
 
 export function StatsSummary(handle: Handle<StatsSummaryProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const { stats } = handle.props
 
     return (
       <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-5 tabular-nums">
         <div data-tst="statistics-gto-score" class="rw-kpi-box">
-          <div class="rw-kpi-label">GTO 评分%</div>
+          <div class="rw-kpi-label">{copy.gtoScore}</div>
           <div class="rw-kpi-value text-primary-main">{formatStat(stats.gtoScorePct, 1, '%')}</div>
         </div>
         <div data-tst="statistics-hands-count" class="rw-kpi-box">
-          <div class="rw-kpi-label">手牌 / 行动</div>
+          <div class="rw-kpi-label">{copy.handsActions}</div>
           <div class="rw-kpi-value">
             {stats.handsCount} / {stats.movesCount}
           </div>
         </div>
         <div class="rw-kpi-box">
-          <div class="rw-kpi-label">平均EV损失 (/100手)</div>
+          <div class="rw-kpi-label">{copy.averageLossPer100}</div>
           <div class="rw-kpi-value text-[var(--app-clr-mistake)]">
             {formatStat(stats.avgEvLossPer100HandsBb, 2, ' bb')}
           </div>
-          <div class="text-[11px] text-text-secondary">底池占比 {formatStat(stats.avgEvLossPotPct, 2, '%')}</div>
+          <div class="text-[11px] text-text-secondary">{copy.shareOfPot} {formatStat(stats.avgEvLossPotPct, 2, '%')}</div>
         </div>
         <div data-tst="statistics-ev-loss-per-100-mistakes" class="rw-kpi-box">
-          <div class="rw-kpi-label">EV损失 / 100错误</div>
+          <div class="rw-kpi-label">{copy.lossPer100Mistakes}</div>
           <div class="rw-kpi-value">{formatStat(stats.evLossPer100MistakesBb, 2, ' bb')}</div>
         </div>
         <div data-tst="statistics-frequency-diff" class="rw-kpi-box">
-          <div class="rw-kpi-label">频率差异%</div>
+          <div class="rw-kpi-label">{copy.frequencyDiff}</div>
           <div class="rw-kpi-value">{formatStat(stats.freqDiffPct, 1, '%')}</div>
         </div>
       </div>
@@ -67,17 +58,18 @@ type StatsBreakdownProps = {
 
 export function StatsBreakdown(handle: Handle<StatsBreakdownProps>) {
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const { activeTab, activeRows, onActiveTabClick } = handle.props
 
     return (
       <div class="rw-surface flex flex-col gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-4">
-        <div class="rw-toggle-group w-fit" role="tablist" aria-label="统计维度切换">
+        <div class="rw-toggle-group w-fit" role="tablist" aria-label={copy.statsTabs}>
           {(
             [
-              ['street', '街', 'statistics-tab-moves-by-street'],
-              ['preflopAction', '翻牌前动作', 'statistics-tab-preflop-actions-table'],
-              ['position', '位置', 'statistics-tab-positions-table'],
-              ['aggression', '翻前激进度', 'statistics-tab-aggressor-defender-table'],
+              ['street', copy.street, 'statistics-tab-moves-by-street'],
+              ['preflopAction', copy.preflopAction, 'statistics-tab-preflop-actions-table'],
+              ['position', copy.position, 'statistics-tab-positions-table'],
+              ['aggression', copy.aggression, 'statistics-tab-aggressor-defender-table'],
             ] as const
           ).map(([id, label, tst]) => (
             <button
@@ -99,34 +91,34 @@ export function StatsBreakdown(handle: Handle<StatsBreakdownProps>) {
           <table class="rw-data-table w-full text-[12px]">
             <thead>
               <tr>
-                <th>维度类别</th>
-                <th>手牌/行动</th>
-                <th>平均EV损失</th>
-                <th>GTO 评分%</th>
-                <th class="min-w-[160px]">评分分布条</th>
-                <th>完美%</th>
-                <th>好%</th>
-                <th>不准确%</th>
-                <th>错误%</th>
-                <th>巨大错误%</th>
+                <th>{copy.statDimension}</th>
+                <th>{copy.handsActions}</th>
+                <th>{copy.averageEvLoss}</th>
+                <th>{copy.gtoScore}</th>
+                <th class="min-w-[160px]">{copy.gradeDistribution}</th>
+                <th>{copy.bestGrade}</th>
+                <th>{copy.correctGrade}</th>
+                <th>{copy.inaccuracyGrade}</th>
+                <th>{copy.mistakeGrade}</th>
+                <th>{copy.blunderGrade}</th>
               </tr>
             </thead>
             <tbody>
               {activeRows.length === 0 ? (
                 <tr>
                   <td colSpan={10} class="px-4 py-6 text-center text-text-secondary">
-                    暂无分布统计
+                    {copy.noBreakdown}
                   </td>
                 </tr>
               ) : (
                 activeRows.map((row) => (
                   <tr key={row.key}>
-                    <td class="font-semibold">{BREAKDOWN_LABELS[row.label] ?? row.label}</td>
+                    <td class="font-semibold">{copy.breakdown[row.label] ?? row.label}</td>
                     <td>{row.totalMoves}</td>
                     <td>{formatStat(row.avgEvLossBb, 2, ' bb')}</td>
                     <td class="font-semibold text-primary-main">{formatStat(row.gtoScorePct, 1, '%')}</td>
                     <td>
-                      {row.gtoScorePct === null ? '—' : <div class="rw-grade-bar" aria-label={`${row.label} 评分分布`}>
+                      {row.gtoScorePct === null ? '—' : <div class="rw-grade-bar" aria-label={`${copy.breakdown[row.label] ?? row.label} · ${copy.gradeDistribution}`}>
                         <span style={{ width: `${row.bestPct}%`, background: 'var(--app-clr-best_move)' }} />
                         <span style={{ width: `${row.correctPct}%`, background: 'var(--app-clr-correct_move)' }} />
                         <span style={{ width: `${row.inaccuracyPct}%`, background: 'var(--app-clr-inaccuracy)' }} />

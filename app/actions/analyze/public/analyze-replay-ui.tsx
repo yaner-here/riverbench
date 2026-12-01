@@ -1,3 +1,7 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
+import { analyzeFilterCopy } from './analyze-filter-copy.ts'
+import { analyzeReplayCopy, replayGradingProvenance } from './analyze-replay-copy.ts'
 import type { ParsedReplay, ReplayStepItem } from './analyze-types.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
@@ -9,36 +13,9 @@ import {
   buildPracticeDeepLink,
   buildStudyDeepLink,
   getTagColorInfo,
-  gradeLabel,
   toGradeBadgeKind,
 } from './analyze-types.ts'
 import type { HandGradingProvenance, HandHistoryRecord } from '../../../data/public/hand-history-types.ts'
-
-const STREET_LABELS: Record<string, string> = {
-  preflop: '翻前 Preflop',
-  flop: '翻牌 Flop',
-  turn: '转牌 Turn',
-  river: '河牌 River',
-  showdown: '摊牌 Showdown',
-  summary: '结算 Summary',
-}
-
-const ACTION_LABELS: Record<string, string> = {
-  deal: '发公共牌',
-  'small-blind': '小盲 SB',
-  'big-blind': '大盲 BB',
-  straddle: 'Straddle',
-  ante: '前注 Ante',
-  fold: '弃牌 Fold',
-  check: '过牌 Check',
-  call: '跟注 Call',
-  bet: '下注 Bet',
-  raise: '加注 Raise',
-  refund: '退回 Uncalled',
-  show: '亮牌 Show',
-  muck: '盖牌 Muck',
-  collect: '收池 Collect',
-}
 
 type ReplayTableProps = {
   currentStep: ReplayStepItem
@@ -51,20 +28,22 @@ type ReplayTableProps = {
 
 export function ReplayTable(handle: Handle<ReplayTableProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeReplayCopy(locale)
     const { currentStep, replay, visibleBoardPairs, shownCards, hand, heroHolePairs } = handle.props
 
     return (
       <div class="rw-felt-box shrink-0">
         <div class="rw-felt-ring">
           <div class="text-[11px] font-semibold text-text-secondary tabular-nums">
-            {currentStep ? STREET_LABELS[currentStep.street] ?? currentStep.street : '总览'} · POT{' '}
+            {currentStep ? copy.streets[currentStep.street] ?? currentStep.street : copy.overview} · {copy.pot}{' '}
             {currentStep ? currentStep.potEstimateBb.toFixed(1) : replay.potBb.toFixed(1)} BB
           </div>
           <div class="flex min-h-[30px] items-center gap-1.5">
             {visibleBoardPairs.length > 0 ? (
               visibleBoardPairs.map(([rk, st], k) => <CardMini key={k} rank={rk} suit={st} />)
             ) : (
-              <span class="text-[11px] text-text-secondary">翻前阶段（尚未发公共牌）</span>
+              <span class="text-[11px] text-text-secondary">{copy.noBoard}</span>
             )}
           </div>
         </div>
@@ -88,7 +67,7 @@ export function ReplayTable(handle: Handle<ReplayTableProps>) {
               ))}
             </div>
           ) : (
-            <div class="font-semibold">Villain ({replay.villainPos})</div>
+            <div class="font-semibold">{`${copy.opponent} (${replay.villainPos})`}</div>
           )}
         </div>
 
@@ -172,6 +151,8 @@ export function createReplayOddsCalculator() {
 
 export function ReplayControls(handle: Handle<ReplayControlsProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeReplayCopy(locale)
     const {
       clampedStep,
       steps,
@@ -188,14 +169,14 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
     return (
       <div class="flex flex-col gap-2 rounded-lg border border-white/10 bg-paper-elevation3 p-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="回放步进控制">
+          <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label={copy.stepControls}>
             <button
               type="button"
               class="rw-btn rw-btn-sm rw-btn-outline"
               disabled={clampedStep <= 0}
               mix={on('click', onFirstStep)}
             >
-              第一步
+              {copy.first}
             </button>
             <button
               type="button"
@@ -204,7 +185,7 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
               disabled={clampedStep <= 0}
               mix={on('click', onPreviousStep)}
             >
-              ← 上一步
+              {copy.previous}
             </button>
             <button
               type="button"
@@ -213,7 +194,7 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
               disabled={clampedStep >= steps.length - 1}
               mix={on('click', onNextStep)}
             >
-              下一步 →
+              {copy.next}
             </button>
             <button
               type="button"
@@ -221,16 +202,16 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
               disabled={clampedStep >= steps.length - 1}
               mix={on('click', onLastStep)}
             >
-              最后一步
+              {copy.last}
             </button>
           </div>
           <span class="text-[11px] text-text-secondary tabular-nums">
-            {steps.length ? `第 ${clampedStep + 1} / ${steps.length} 步` : '0 步'} · 支持 ← / → 键盘切换
+            {copy.steps(clampedStep + 1, steps.length)} · {copy.keyboard}
           </span>
         </div>
 
         {streetFirstIndex.size > 0 ? (
-          <div class="flex flex-wrap gap-1.5" role="group" aria-label="街道快捷跳转">
+          <div class="flex flex-wrap gap-1.5" role="group" aria-label={copy.jumpStreet}>
             {[...streetFirstIndex.entries()].map(([street, idx]) => (
               <button
                 key={street}
@@ -239,7 +220,7 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
                 aria-pressed={currentStep?.street === street}
                 mix={on('click', () => onSelectStep(idx))}
               >
-                {STREET_LABELS[street] ?? street}
+                {copy.streets[street] ?? street}
               </button>
             ))}
           </div>
@@ -252,7 +233,7 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
             class="rounded-sm border border-primary-main/30 bg-paper-elevation2 px-3 py-2 text-[12px]"
           >
             <span class="font-semibold text-primary-main">
-              {STREET_LABELS[currentStep.street] ?? currentStep.street}
+              {copy.streets[currentStep.street] ?? currentStep.street}
             </span>
             <span class="mx-1.5 text-text-secondary">·</span>
             {currentStep.player ? (
@@ -261,44 +242,44 @@ export function ReplayControls(handle: Handle<ReplayControlsProps>) {
                 <span class="mx-1.5 text-text-secondary">→</span>
               </>
             ) : null}
-            <span>{ACTION_LABELS[currentStep.type] ?? currentStep.type}</span>
+            <span>{copy.actions[currentStep.type] ?? currentStep.type}</span>
             {currentStep.to != null ? (
-              <span class="ml-1 text-text-secondary tabular-nums">to {currentStep.to}</span>
+              <span class="ml-1 text-text-secondary tabular-nums">{copy.raiseTo(currentStep.to)}</span>
             ) : currentStep.amount != null ? (
               <span class="ml-1 text-text-secondary tabular-nums">{currentStep.amount}</span>
             ) : null}
-            {currentStep.allIn ? <span class="ml-1.5 text-warning-main font-semibold">(All-In)</span> : null}
+            {currentStep.allIn ? <span class="ml-1.5 text-warning-main font-semibold">{copy.allIn}</span> : null}
             <dl class="mt-2 grid grid-cols-2 gap-2 border-t border-white/10 pt-2" data-tst="replay-odds">
               <div>
-                <dt class="text-text-secondary">底池赔率 · 跟注所需权益</dt>
+                <dt class="text-text-secondary">{copy.potOdds}</dt>
                 {currentStep.callOdds ? (
                   <dd>
                     <strong class="tabular-nums">{(
                       currentStep.callOdds.callBb / (currentStep.callOdds.potBb + currentStep.callOdds.callBb) * 100
                     ).toFixed(1)}%</strong>
                     <span class="block text-[11px] text-text-secondary">
-                      跟注 {Number(currentStep.callOdds.callBb.toFixed(2))} BB · 底池 {Number(currentStep.callOdds.potBb.toFixed(2))} BB
-                      <br />按总池计算，未扣抽水或拆分边池
+                      {copy.callAndPot(Number(currentStep.callOdds.callBb.toFixed(2)), Number(currentStep.callOdds.potBb.toFixed(2)))}
+                      <br />{copy.oddsMethod}
                     </span>
                   </dd>
                 ) : (
                   <dd class="text-text-secondary">
-                    {currentStep.callOdds === null ? '短码全下，需按可争夺底池计算' : '仅在 Hero 面对下注时显示'}
+                    {currentStep.callOdds === null ? copy.shortStack : copy.onlyFacingBet}
                   </dd>
                 )}
               </div>
               <div>
-                <dt class="text-text-secondary">Hero 摊牌权益</dt>
+                <dt class="text-text-secondary">{copy.heroEquity}</dt>
                 {odds ? (
                   <dd>
                     <strong class="tabular-nums">{(odds.equity * 100).toFixed(1)}%</strong>
                     <span class="block text-[11px] text-text-secondary">
-                      {odds.exact ? '精确枚举' : '抽样估算'}
-                      {odds.unknownOpponents ? ` · ${odds.unknownOpponents} 名对手按随机底牌` : ' · 按已亮底牌'}
+                      {odds.exact ? copy.exact : copy.sampled}
+                       · {odds.unknownOpponents ? copy.estimateUnknown(odds.unknownOpponents) : copy.knownCards}
                     </span>
                   </dd>
                 ) : (
-                  <dd class="text-text-secondary">当前步骤无可用的德州权益</dd>
+                  <dd class="text-text-secondary">{copy.noEquity}</dd>
                 )}
               </div>
             </dl>
@@ -321,6 +302,9 @@ type ReplayGradingProps = {
 
 export function ReplayGrading(handle: Handle<ReplayGradingProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeReplayCopy(locale)
+    const filters = analyzeFilterCopy(locale)
     const {
       grading,
       hand,
@@ -345,10 +329,10 @@ export function ReplayGrading(handle: Handle<ReplayGradingProps>) {
                     : 'border-white/15 bg-paper-elevation4 text-text-secondary'
               }`}
             >
-              {grading?.label ?? (hand.status === 'solved' ? '预计算 GTO 库' : '未解算')}
+              {grading ? copy.sources[grading.source] ?? grading.label : hand.status === 'solved' ? copy.sources['native-cfr'] : copy.sources.unsolved}
             </span>
             <span class="text-text-secondary">
-              {grading?.provenance ?? '未记录评分来源；可点击右侧按钮在浏览器 Web Worker 中运行真实 CFR 求解。'}
+              {replayGradingProvenance(grading, locale)}
             </span>
           </div>
           {canBrowserCfr ? (
@@ -359,7 +343,7 @@ export function ReplayGrading(handle: Handle<ReplayGradingProps>) {
                 data-tst="replay-cancel-cfr-btn"
                 mix={on('click', () => onCancelBrowserCfr?.())}
               >
-                浏览器 CFR 计算中 {cfrProgressPct}% · 取消
+                {copy.cancelCfr(cfrProgressPct)}
               </button>
             ) : (
               <button
@@ -368,7 +352,7 @@ export function ReplayGrading(handle: Handle<ReplayGradingProps>) {
                 data-tst="replay-run-cfr-btn"
                 mix={on('click', () => onRunBrowserCfr?.(hand))}
               >
-                {grading?.source === 'browser-cfr' ? '重新运行浏览器 CFR' : '浏览器 CFR 实算本手'}
+                {grading?.source === 'browser-cfr' ? copy.rerunCfr : copy.runCfr}
               </button>
             )
           ) : null}
@@ -376,20 +360,20 @@ export function ReplayGrading(handle: Handle<ReplayGradingProps>) {
 
         <div class="grid grid-cols-2 gap-2 text-[12px] sm:grid-cols-4 tabular-nums">
           <div class="rw-kpi-box">
-            <div class="rw-kpi-label">GTO 评分</div>
+            <div class="rw-kpi-label">{copy.gtoScore}</div>
             <div class="mt-1 flex items-center gap-1.5 font-semibold text-primary-main">
               <GradeBadgeIcon grade={toGradeBadgeKind(hand.gtoResult)} />
               <span>{hand.gtoScore.toFixed(1)}%</span>
             </div>
-            <div class="text-[10px] text-text-secondary">{gradeLabel(hand.gtoResult)}</div>
+            <div class="text-[10px] text-text-secondary">{hand.gtoResult === 'unsolved' ? filters.states.unsolved : filters.grades[hand.gtoResult]}</div>
           </div>
           <div class="rw-kpi-box">
-            <div class="rw-kpi-label">EV 损失</div>
+            <div class="rw-kpi-label">{copy.evLoss}</div>
             <div class="mt-1 text-[15px] font-semibold text-error-main">{hand.evLossBb.toFixed(2)} bb</div>
-            <div class="text-[10px] text-text-secondary">占底池 {hand.evLossPct.toFixed(1)}%</div>
+            <div class="text-[10px] text-text-secondary">{copy.shareOfPot(hand.evLossPct.toFixed(1))}</div>
           </div>
           <div class="rw-kpi-box">
-            <div class="rw-kpi-label">实际盈亏</div>
+            <div class="rw-kpi-label">{copy.winnings}</div>
             <div
               class="mt-1 text-[15px] font-semibold"
               style={{
@@ -398,12 +382,12 @@ export function ReplayGrading(handle: Handle<ReplayGradingProps>) {
             >
               {hand.winLossBb > 0 ? `+${hand.winLossBb.toFixed(2)}` : hand.winLossBb.toFixed(2)} bb
             </div>
-            <div class="text-[10px] text-text-secondary">All-in EV {hand.allInEvBb === null ? '—' : `${hand.allInEvBb.toFixed(2)} bb`}</div>
+            <div class="text-[10px] text-text-secondary">{analyzeCopy(locale).allInEv} {hand.allInEvBb === null ? '—' : `${hand.allInEvBb.toFixed(2)} bb`}</div>
           </div>
           <div class="rw-kpi-box">
-            <div class="rw-kpi-label">频率差异</div>
+            <div class="rw-kpi-label">{copy.frequency}</div>
             <div class="mt-1 text-[15px] font-semibold">{hand.freqDiffPct.toFixed(1)}%</div>
-            <div class="text-[10px] text-text-secondary">底池 {hand.potBb.toFixed(1)} bb</div>
+            <div class="text-[10px] text-text-secondary">{copy.pot} {hand.potBb.toFixed(1)} bb</div>
           </div>
         </div>
       </div>
@@ -419,11 +403,13 @@ type ReplayActionLogProps = {
 
 export function ReplayActionLog(handle: Handle<ReplayActionLogProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeReplayCopy(locale)
     const { steps, clampedStep, onSelectStep } = handle.props
 
     return (
       <div class="flex shrink-0 flex-col gap-1.5 rounded-lg border border-white/10 bg-paper-elevation1 p-3">
-        <div class="text-[12px] font-semibold text-text-secondary">实录行动时间线</div>
+        <div class="text-[12px] font-semibold text-text-secondary">{copy.timeline}</div>
         <div class="flex max-h-40 flex-col gap-1 overflow-y-auto text-[12px]">
           {steps.map((s, idx) => (
             <button
@@ -439,10 +425,10 @@ export function ReplayActionLog(handle: Handle<ReplayActionLogProps>) {
               <span class="truncate">
                 <span class="mr-1.5 text-[10px] opacity-70 tabular-nums">#{idx + 1}</span>
                 {s.player ? <span class="font-medium">{s.player} · </span> : null}
-                {ACTION_LABELS[s.type] ?? s.type}
-                {s.to != null ? ` → ${s.to}` : s.amount != null ? ` ${s.amount}` : ''}
+                {copy.actions[s.type] ?? s.type}
+                {s.to != null ? ` ${copy.raiseTo(s.to)}` : s.amount != null ? ` ${s.amount}` : ''}
               </span>
-              <span class="ml-2 shrink-0 text-[10px] opacity-75">{s.street}</span>
+              <span class="ml-2 shrink-0 text-[10px] opacity-75">{copy.streets[s.street] ?? s.street}</span>
             </button>
           ))}
         </div>
@@ -465,6 +451,9 @@ type ReplayNotesProps = {
 
 export function ReplayNotes(handle: Handle<ReplayNotesProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeReplayCopy(locale)
+    const filters = analyzeFilterCopy(locale)
     const {
       tagColorDraft,
       tagDraft,
@@ -482,14 +471,14 @@ export function ReplayNotes(handle: Handle<ReplayNotesProps>) {
     return (
       <div class="flex flex-col gap-2.5 rounded-lg border border-white/10 bg-paper-elevation3 p-3">
         <div class="flex items-center justify-between">
-          <strong class="text-[12px] font-semibold">手牌标签与复盘笔记</strong>
+          <strong class="text-[12px] font-semibold">{copy.notes}</strong>
           {tagColorDraft ? (
             <span class="inline-flex items-center gap-1 text-[11px] text-text-secondary">
               <span
                 class="inline-block h-2.5 w-2.5 rounded-full"
                 style={{ backgroundColor: getTagColorInfo(tagColorDraft)?.hex ?? '#888' }}
               />
-              {getTagColorInfo(tagColorDraft)?.label}
+              {filters.tagColorNames[tagColorDraft] ?? getTagColorInfo(tagColorDraft)?.label}
             </span>
           ) : null}
         </div>
@@ -498,8 +487,8 @@ export function ReplayNotes(handle: Handle<ReplayNotesProps>) {
             <button
               key={tc.id}
               type="button"
-              title={tc.label}
-              aria-label={`标签颜色 ${tc.label}`}
+              title={filters.tagColorNames[tc.id] ?? tc.label}
+              aria-label={copy.tagColor(filters.tagColorNames[tc.id] ?? tc.label)}
               aria-pressed={tagColorDraft === tc.id}
               class={`h-5 w-5 rounded-full border-2 transition-transform ${
                 tagColorDraft === tc.id ? 'scale-110 border-white' : 'border-transparent opacity-75 hover:opacity-100'
@@ -511,16 +500,16 @@ export function ReplayNotes(handle: Handle<ReplayNotesProps>) {
         </div>
         <input
           type="text"
-          placeholder="自定义标签文字（如：River Bluff Catch）…"
-          aria-label="标签文字"
+          placeholder={copy.tagPlaceholder}
+          aria-label={copy.tag}
           value={tagDraft}
           class="h-8 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
           mix={on('input', onTagDraftInput)}
         />
         <textarea
           rows={2}
-          placeholder="添加本手牌复盘笔记…"
-          aria-label="复盘笔记内容"
+          placeholder={copy.notePlaceholder}
+          aria-label={copy.note}
           value={noteDraft}
           class="rounded-sm border border-white/15 bg-paper-elevation2 p-2 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
           mix={on('input', onNoteDraftInput)}
@@ -538,14 +527,14 @@ export function ReplayNotes(handle: Handle<ReplayNotesProps>) {
               })
             })}
           >
-            {savingNote ? '保存中…' : '保存标签与笔记'}
+            {savingNote ? analyzeCopy(locale).saving : copy.save}
           </button>
           <div class="flex flex-wrap items-center gap-2">
             {studyHref ? <a href={studyHref} class="rw-btn rw-btn-sm rw-btn-secondary">
-              在 Study 中学习
+              {copy.study}
             </a> : null}
             {practiceHref ? <a href={practiceHref} class="rw-btn rw-btn-sm rw-btn-outline">
-              在 Practice 中练习
+              {copy.practice}
             </a> : null}
           </div>
         </div>

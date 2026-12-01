@@ -1,3 +1,5 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeFilterCopy } from './analyze-filter-copy.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
@@ -34,6 +36,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
   let newFilterName = ''
 
   return () => {
+    const copy = analyzeFilterCopy(getUiLocale(handle))
     const {
       filters,
       appliedFilters,
@@ -79,7 +82,7 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
     const footerBar = (onResetSection: () => void) => (
       <div class="flex items-center justify-between gap-3 border-t border-white/10 pt-3 text-[12px]">
         <span class="text-text-secondary tabular-nums">
-          {totalMatched === null ? '样本数暂不可用' : `已筛选出${totalMatched}个牌局`}{hasUnappliedDraft ? '（有未应用修改）' : ''}
+          {totalMatched === null ? copy.noCount : copy.matchedCount(totalMatched)}{hasUnappliedDraft ? copy.unapplied : ''}
         </span>
         <div class="flex items-center gap-2">
           <button
@@ -87,14 +90,14 @@ export function AnalyzeFilterBar(handle: Handle<AnalyzeFilterBarProps>) {
             class="rw-btn rw-btn-sm rw-btn-outline"
             mix={on('click', () => onResetSection())}
           >
-            重置本栏
+            {copy.resetSection}
           </button>
           <button
             type="button"
             class="rw-btn rw-btn-sm rw-btn-primary"
             mix={on('click', () => onApplyFilters())}
           >
-            应用筛选
+            {copy.apply}
           </button>
         </div>
       </div>

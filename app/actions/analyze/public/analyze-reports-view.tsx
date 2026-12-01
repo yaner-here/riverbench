@@ -1,3 +1,5 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
 import type { Handle } from 'remix/component'
 import { GtoReportFilters, GtoReportMetricList, GtoReportMetricDetail } from './analyze-reports-ui.tsx'
 import type { GtoReportMetricRow } from '../../../data/public/hand-history-types.ts'
@@ -24,6 +26,7 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
   let focusedPos = ''
 
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const {
       metrics,
       loading,
@@ -60,8 +63,8 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
       <div class="flex flex-col gap-4">
         {embedded ? (
           <div class="flex items-center justify-between">
-            <h2 class="font-heading text-[16px] font-bold">GTO 报告 · GTO Reports</h2>
-            {loading ? <span class="text-[12px] text-text-secondary">更新中…</span> : null}
+            <h2 class="font-heading text-[16px] font-bold">{copy.gtoReports}</h2>
+            {loading ? <span class="text-[12px] text-text-secondary">{copy.refreshing}</span> : null}
           </div>
         ) : null}
         {/* Report Filter Toolbar */}
@@ -98,7 +101,7 @@ export function ReportsView(handle: Handle<ReportsViewProps>) {
             />
           ) : (
             <div class="rw-surface p-8 text-center text-[13px] text-text-secondary">
-              请选择或调整筛选条件查看 GTO 报告详情。
+              {copy.reportSelectMetric}
             </div>
           )}
         </div>

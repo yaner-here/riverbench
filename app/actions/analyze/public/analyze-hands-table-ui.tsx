@@ -1,3 +1,8 @@
+import { columnLabel } from './hand-columns.ts'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
+import { analyzeFilterCopy } from './analyze-filter-copy.ts'
+import { analyzeReplayCopy, replayGradingProvenance } from './analyze-replay-copy.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { CardMini, GradeBadgeIcon } from '../../../ui/public/icons.tsx'
@@ -7,7 +12,6 @@ import {
   buildStudyDeepLink,
   formatHandDate,
   getTagColorInfo,
-  gradeLabel,
   parseActionsByStreet,
   parseCardPairs,
   parseHandGrading,
@@ -43,6 +47,10 @@ type HandsTableContentProps = {
 
 export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeCopy(locale)
+    const filter = analyzeFilterCopy(locale)
+    const replay = analyzeReplayCopy(locale)
     const {
       activeCols,
       sortBy,
@@ -73,7 +81,7 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
           <thead>
             <tr class="border-b border-white/10 text-left text-[12px] text-text-secondary">
               {activeCols.map((col) => {
-                const headerLabel = col.key === 'gtoScore' ? 'GTO 分数%' : col.label
+                const headerLabel = columnLabel(col, locale)
                 const isSorted = sortBy === col.key
                 return (
                   <th key={col.key} class={`${cellPad} font-semibold whitespace-nowrap`}>
@@ -96,23 +104,23 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                   </th>
                 )
               })}
-              <th class={`${cellPad} font-semibold whitespace-nowrap`}>动作</th>
+              <th class={`${cellPad} font-semibold whitespace-nowrap`}>{copy.actions}</th>
             </tr>
           </thead>
           <tbody>
             {loading && rows.length === 0 ? (
               <tr>
                 <td colSpan={activeCols.length + 1} class="px-4 py-10 text-center text-[13px] text-text-secondary">
-                  正在从本地 SQLite 加载手牌分析记录…
+                  {copy.loadingHands}
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
                 <td colSpan={activeCols.length + 1} class="px-6 py-12 text-center">
                   <div class="mx-auto flex max-w-lg flex-col items-center gap-3">
-                    <div class="text-[15px] font-semibold text-text-primary">当前筛选下暂无手牌记录</div>
+                    <div class="text-[15px] font-semibold text-text-primary">{copy.noHands}</div>
                     <p class="text-[12px] text-text-secondary leading-relaxed">
-                      你可以上传 PokerStars / GGPoker / WPT / RiverBench 手牌历史文件，或一键导入多赛制示例手牌立即体验 GTO 分析、回放与报告。
+                      {copy.handsStart}
                     </p>
                     <div class="mt-1 flex flex-wrap items-center justify-center gap-2.5">
                       <button
@@ -123,14 +131,14 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                         mix={on('click', () => onImportDemo())}
                       >
                         {importingDemo
-                          ? '正在导入示例手牌…'
-                          : '一键导入示例手牌 (PokerStars / GGPoker / RiverBench Demo Batch)'}
+                          ? copy.importingHands
+                          : copy.importDemo}
                       </button>
                       <a
                         href="/analyze/uploads"
                         class="rw-btn rw-btn-md rw-btn-outline"
                       >
-                        前往上传牌谱
+                        {copy.uploadHands}
                       </a>
                     </div>
                   </div>
@@ -163,7 +171,9 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                         case 'format':
                           return (
                             <td key={col.key} class={`${cellPad} whitespace-nowrap`}>
-                              <span class="rounded-sm bg-paper-elevation4 px-1.5 py-0.5 text-[11px]">{r.format}</span>
+                              <span class="rounded-sm bg-paper-elevation4 px-1.5 py-0.5 text-[11px]">
+                                {filter.formats[r.format] ?? r.format}
+                              </span>
                             </td>
                           )
                         case 'site':
@@ -251,20 +261,25 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                           const grading = parseHandGrading(r.replayJson)
                           const sourceTag =
                             grading?.source === 'browser-cfr'
-                              ? { text: 'CFR', cls: 'border-primary-main/40 bg-primary-main/15 text-primary-main', tip: grading.provenance }
+                              ? { text: 'CFR', cls: 'border-primary-main/40 bg-primary-main/15 text-primary-main' }
                               : grading?.source === 'native-cfr'
-                                ? { text: 'GTO库', cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300', tip: grading.provenance }
+                                ? { text: replay.sourceBadges.native, cls: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300' }
                                 : grading?.source === 'heuristic-library' || grading?.source === 'sampled-mccfr'
-                                  ? { text: grading.source === 'sampled-mccfr' ? '采样库' : '近似库', cls: 'border-white/15 bg-paper-elevation4 text-text-secondary', tip: grading.provenance }
+                                  ? {
+                                      text: grading.source === 'sampled-mccfr' ? replay.sourceBadges.sampled : replay.sourceBadges.heuristic,
+                                      cls: 'border-white/15 bg-paper-elevation4 text-text-secondary',
+                                    }
                                   : null
                           return (
                             <td key={col.key} class={`${cellPad} whitespace-nowrap`}>
                               <span class="inline-flex items-center gap-1.5">
                                 <GradeBadgeIcon grade={toGradeBadgeKind(r.gtoResult)} />
-                                <span class="text-[11px]">{gradeLabel(r.gtoResult)}</span>
+                                <span class="text-[11px]">
+                                  {r.gtoResult === 'unsolved' ? filter.states.unsolved : filter.grades[r.gtoResult]}
+                                </span>
                                 {sourceTag ? (
                                   <span
-                                    title={sourceTag.tip}
+                                    title={replayGradingProvenance(grading, locale)}
                                     class={`rounded-xs border px-1 py-0.5 text-[9px] font-medium ${sourceTag.cls}`}
                                   >
                                     {sourceTag.text}
@@ -331,7 +346,7 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                                   style={{ backgroundColor: tagColorObj?.hex ?? 'transparent' }}
                                 />
                                 <span class="truncate text-text-secondary">
-                                  {r.tag || r.note || '标签 / 笔记'}
+                                  {r.tag || r.note || copy.tagNote}
                                 </span>
                               </button>
                             </td>
@@ -353,23 +368,23 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                           data-tst={`hands-table-row-replay-button-${r.id}`}
                           mix={on('click', () => onOpenReplay(r))}
                         >
-                          回放
+                          {copy.replay}
                         </button>
                         {studyHref ? <a
                           href={studyHref}
                           data-tst="hands-table-row-study-button"
-                          aria-label="打开学习链接"
+                          aria-label={copy.studyLink}
                           class="rw-btn rw-btn-sm rw-btn-secondary"
                         >
-                          Study
+                          {copy.studyAction}
                         </a> : null}
                         {practiceHref ? <a
                           href={practiceHref}
                           data-tst="hands-table-row-practice-button"
-                          aria-label="打开练习链接"
+                          aria-label={copy.practiceLink}
                           class="rw-btn rw-btn-sm rw-btn-secondary"
                         >
-                          Practice
+                          {copy.practiceAction}
                         </a> : null}
                       </div>
                     </td>
@@ -383,13 +398,13 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                   <tr key={`${r.id}-editor`} class="border-b border-white/10 bg-paper-elevation3">
                     <td colSpan={activeCols.length + 1} class="px-4 py-3">
                       <div class="flex flex-wrap items-center gap-3">
-                        <div class="flex items-center gap-1.5" role="group" aria-label="选择标签颜色">
+                        <div class="flex items-center gap-1.5" role="group" aria-label={copy.tagColor}>
                           {TAG_COLORS.map((tc) => (
                             <button
                               key={tc.id}
                               type="button"
-                              title={tc.label}
-                              aria-label={`选择 ${tc.label}`}
+                              title={filter.tagColorNames[tc.id] ?? tc.label}
+                              aria-label={replay.tagColor(filter.tagColorNames[tc.id] ?? tc.label)}
                               aria-pressed={editTagColor === tc.id}
                               class={`h-5 w-5 rounded-full border-2 ${
                                 editTagColor === tc.id ? 'border-white scale-110' : 'border-transparent opacity-80'
@@ -401,16 +416,16 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                         </div>
                         <input
                           type="text"
-                          placeholder="标签名称…"
-                          aria-label="编辑标签名称"
+                          placeholder={copy.tagPlaceholder}
+                          aria-label={copy.tagName}
                           value={editTag}
                           class="h-8 w-44 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                           mix={on('input', onEditTagInput)}
                         />
                         <input
                           type="text"
-                          placeholder="添加手牌复盘笔记…"
-                          aria-label="编辑手牌笔记"
+                          placeholder={copy.addNote}
+                          aria-label={copy.editNote}
                           value={editNote}
                           class="h-8 min-w-[220px] flex-1 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                           mix={on('input', onEditNoteInput)}
@@ -421,14 +436,14 @@ export function HandsTableContent(handle: Handle<HandsTableContentProps>) {
                           disabled={savingNote}
                           mix={on('click', () => onSaveNote(r))}
                         >
-                          {savingNote ? '保存中…' : '保存'}
+                          {savingNote ? copy.saving : copy.save}
                         </button>
                         <button
                           type="button"
                           class="rw-btn rw-btn-sm rw-btn-outline"
                           mix={on('click', onCancelNote)}
                         >
-                          取消
+                          {copy.cancel}
                         </button>
                       </div>
                     </td>

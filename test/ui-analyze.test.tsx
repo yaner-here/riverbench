@@ -12,6 +12,7 @@ import { UploadsView } from '../app/actions/analyze/public/analyze-uploads-view.
 import { TAG_COLORS, buildPracticeDeepLink, buildStudyDeepLink, createDefaultFilterState } from '../app/actions/analyze/public/analyze-types.ts'
 import { DEFAULT_COLUMNS } from '../app/actions/analyze/public/hand-columns.ts'
 import { router } from '../app/router.ts'
+import { LocaleScope } from '../app/ui/public/locale-scope.tsx'
 import type { AnalysisBatchRecord, GtoReportMetricRow, HandResultsSummary, HandStatsSummary } from '../app/data/public/hand-history-types.ts'
 import { makeSampleHand } from './fixtures/analyze-hand.ts'
 
@@ -46,7 +47,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
       const html = await res.text()
       expect(html).toContain('class="rw-left-rail"')
       expect(html).toContain(label)
-      expect(html).toContain('Cash')
+      expect(html).toContain('现金桌')
       expect(html).toContain('MTT')
       expect(html).toContain('RiverBench')
       for (const target of railHrefs) {
@@ -60,7 +61,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
         expect(html).toContain('data-tst="analyze-section-gto-reports"')
         expect(html).toContain('data-tst="winnings-chart"')
         expect(html).toContain('data-tst="statistics-gto-score"')
-        expect(html).toContain('GTO 报告 · GTO Reports')
+        expect(html).toContain('分析报告 · 结果 / 统计 / GTO 报告')
       }
     }
   })
@@ -102,7 +103,7 @@ describe('Analyze Workspace SSR & UI parity', () => {
       expect(html).toContain('应用筛选')
       expect(html).toContain('已筛选出12个牌局')
       if (popoverId === 'streets') {
-        for (const text of ['翻前', '翻牌', '转牌', '河牌', 'OOP', 'IP', '仅 VPIP', '做了 RFI', '面对 RFI', '跟注的 RFI', '弃牌给 RFI', '加注 vs RFI']) {
+        for (const text of ['翻前', '翻牌', '转牌', '河牌', 'OOP', 'IP', '仅 VPIP', '率先加注（RFI）', '面对 RFI', '跟注 RFI', '面对 RFI 弃牌', '面对 RFI 再加注']) {
           expect(html).toContain(text)
         }
       }
@@ -193,12 +194,12 @@ describe('Analyze Workspace SSR & UI parity', () => {
     const resultsHtml = await renderHtml(
       <ResultsView data={resultsData} loading={false} importingDemo={false} onOpenReplay={noop} onImportDemo={noop} />,
     )
-    expect(resultsHtml).toContain('WIN/LOSS (BB)')
-    expect(resultsHtml).toContain('ALL-IN EV (BB)')
-    expect(resultsHtml).toContain('WON WITH SD (bb)')
-    expect(resultsHtml).toContain('WON WITHOUT SD (bb)')
+    expect(resultsHtml).toContain('盈亏 (BB)')
+    expect(resultsHtml).toContain('全下 EV (BB)')
+    expect(resultsHtml).toContain('摊牌盈亏 (BB)')
+    expect(resultsHtml).toContain('非摊牌盈亏 (BB)')
     expect(resultsHtml).toContain('results-heatmap-cell-AKs')
-    expect(resultsHtml).toContain('Winnings Graph')
+    expect(resultsHtml).toContain('盈亏走势图')
 
     const statsData: HandStatsSummary = {
       handsCount: 1,
@@ -300,25 +301,32 @@ describe('Analyze Workspace SSR & UI parity', () => {
         articleUrl: '/study/guide',
       },
     ]
-    const reportsHtml = await renderHtml(
-      <ReportsView
-        metrics={metrics}
-        loading={false}
-        streetFilter="all"
-        diffFilter="all"
-        valuesMode="relative"
-        formatFilter=""
-        selectedStatKey="VPIP"
-        onChangeFilter={noop}
-      />,
+    const renderReports = (locale: 'zh' | 'en') => renderHtml(
+      <LocaleScope locale={locale}>
+        <ReportsView
+          metrics={metrics}
+          loading={false}
+          streetFilter="all"
+          diffFilter="all"
+          valuesMode="relative"
+          formatFilter=""
+          selectedStatKey="VPIP"
+          onChangeFilter={noop}
+        />
+      </LocaleScope>,
     )
+    const reportsHtml = await renderReports('zh')
     expect(reportsHtml).toContain('open-stat-VPIP')
     expect(reportsHtml).toContain('stat-diff-VPIP')
     expect(reportsHtml).toContain('stat-diff-LIMP')
     expect(reportsHtml).toMatch(/stat-diff-VPIP[^>]*color:\s*var\(--app-clr-best_move\)[^>]*>-32\.6%/)
     expect(reportsHtml).toMatch(/stat-diff-LIMP[^>]*color:\s*var\(--app-clr-mistake\)[^>]*>\+41\.1%/)
     expect(reportsHtml).toContain('reports-position-chart')
-    expect(reportsHtml).toContain('VPIP 定义测试')
+    expect(reportsHtml).toContain('翻牌前自愿投入底池的频率')
     expect(reportsHtml).toContain('VPIP 专业提示测试')
+    const englishReports = await renderReports('en')
+    expect(englishReports).toContain('How often a player voluntarily puts money into the pot preflop')
+    expect(englishReports).toContain('Practice preflop ranges by position')
+    expect(englishReports).toContain('reports-position-chart')
   })
 })

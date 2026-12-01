@@ -1,5 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
 import {
   ResultsToolbar,
   ResultsSummary,
@@ -37,6 +39,7 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
   let shareFeedback = ''
 
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const {
       data,
       loading,
@@ -150,10 +153,10 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
     const fmtBb = (v: number | null) => v === null ? '—' : `${v > 0 ? '+' : ''}${v.toFixed(2)}`
 
     const onShareFeedbackClick = async () => {
-      const txt = `Analyze Results (${summary.handsCount} hands): Win/Loss ${fmtBb(summary.netWonBb)} bb | All-in EV ${fmtBb(summary.allInEvBb)} bb | With SD ${fmtBb(summary.wonWithSdBb)} bb | W/O SD ${fmtBb(summary.wonWithoutSdBb)} bb`
+      const txt = `${copy.resultsTitle(summary.handsCount)} · ${copy.netBb} ${fmtBb(summary.netWonBb)} · ${copy.allInEvBb} ${fmtBb(summary.allInEvBb)} · ${copy.showdownBb} ${fmtBb(summary.wonWithSdBb)} · ${copy.nonShowdownBb} ${fmtBb(summary.wonWithoutSdBb)}`
       try {
         await navigator.clipboard?.writeText(txt)
-        shareFeedback = '已复制结果摘要'
+        shareFeedback = copy.summaryCopied
       } catch {
         shareFeedback = txt
       }
@@ -197,15 +200,15 @@ export function ResultsView(handle: Handle<ResultsViewProps>) {
 
         {!embedded && summary.handsCount === 0 && !loading ? (
           <div class="rw-surface flex flex-col items-center gap-3 rounded-lg border border-white/10 bg-paper-elevation1 p-8 text-center">
-            <div class="text-[15px] font-semibold">尚无结果数据</div>
-            <p class="text-[12px] text-text-secondary">导入手牌历史或一键加载示例手牌，立即查看盈亏走势图与 13×13 范围盈亏热力图。</p>
+            <div class="text-[15px] font-semibold">{copy.noAnalysis}</div>
+            <p class="text-[12px] text-text-secondary">{copy.startAnalysis}</p>
             <button
               type="button"
               class="rw-btn rw-btn-md rw-btn-primary"
               disabled={importingDemo}
               mix={on('click', () => onImportDemo())}
             >
-              {importingDemo ? '正在导入…' : '一键导入示例手牌 (Demo Batch)'}
+              {importingDemo ? copy.importing : copy.importDemo}
             </button>
           </div>
         ) : null}

@@ -1,3 +1,6 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeFilterCopy } from './analyze-filter-copy.ts'
+import { analyzeCopy } from './analyze-copy.ts'
 import { on } from 'remix/component'
 import type { Handle, RemixElement } from 'remix/component'
 import { grid } from '../../../data/public/poker.js'
@@ -15,31 +18,34 @@ type StreetActionFiltersProps = {
 
 export function StreetActionFilters(handle: Handle<StreetActionFiltersProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeFilterCopy(locale)
+    const analysis = analyzeCopy(locale)
     const { onClosePopovers, chipBtn, filters, onChangeFilters, toggleItem, footerBar } = handle.props
 
     return (
       <div
         role="dialog"
-        aria-label="街道行动筛选"
+        aria-label={copy.sections.streets}
         class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(700px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
       >
         <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">街道行动 (Streets &amp; Actions)</strong>
-          <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => onClosePopovers())}>
+          <strong class="text-[14px] font-semibold">{copy.sections.streets}</strong>
+          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
             <WorkbenchIcon name="close" />
           </button>
         </div>
 
         <div class="grid gap-4 md:grid-cols-2">
           <div class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary">街 (Streets)</span>
+            <span class="text-[12px] text-text-secondary">{copy.streets}</span>
             <div class="flex flex-wrap gap-1.5">
               {(
                 [
-                  ['preflop', '翻前'],
-                  ['flop', '翻牌'],
-                  ['turn', '转牌'],
-                  ['river', '河牌'],
+                  ['preflop', analysis.breakdown.preflop],
+                  ['flop', analysis.breakdown.flop],
+                  ['turn', analysis.breakdown.turn],
+                  ['river', analysis.breakdown.river],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -58,11 +64,11 @@ export function StreetActionFilters(handle: Handle<StreetActionFiltersProps>) {
           </div>
 
           <div class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary">Hero 的位置</span>
+            <span class="text-[12px] text-text-secondary">{copy.heroRelativePosition}</span>
             <div class="rw-toggle-group">
               {(
                 [
-                  ['all', '任何'],
+                  ['all', copy.any],
                   ['OOP', 'OOP'],
                   ['IP', 'IP'],
                 ] as const
@@ -83,8 +89,8 @@ export function StreetActionFilters(handle: Handle<StreetActionFiltersProps>) {
 
         <div class="flex items-center justify-between rounded-sm border border-white/10 bg-paper-elevation2 px-3 py-2">
           <div>
-            <div class="text-[12px] font-semibold">VPIP 开关</div>
-            <div class="text-[11px] text-text-secondary">仅保留自愿投入底池 (Voluntarily Put Money In Pot) 的手牌</div>
+            <div class="text-[12px] font-semibold">{copy.vpipToggle}</div>
+            <div class="text-[11px] text-text-secondary">{copy.vpipDescription}</div>
           </div>
           <label class="inline-flex cursor-pointer items-center gap-2 text-[12px]">
             <input
@@ -95,20 +101,20 @@ export function StreetActionFilters(handle: Handle<StreetActionFiltersProps>) {
                 onChangeFilters((prev) => ({ ...prev, vpipOnly: checked }))
               })}
             />
-            <span>仅 VPIP</span>
+            <span>{copy.vpipOnly}</span>
           </label>
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary">底池类型 (Pot Type)</span>
+          <span class="text-[12px] text-text-secondary">{copy.potType}</span>
           <div class="flex flex-wrap gap-1.5">
             {(
               [
                 ['RFI', 'RFI'],
                 ['SRP', 'SRP'],
-                ['Limp', '溜入'],
+                ['Limp', copy.limp],
                 ['Iso', 'ISO'],
-                ['Squeeze', '挤压'],
+                ['Squeeze', copy.squeeze],
                 ['3-Bet', '3-Bet'],
                 ['4-Bet', '4-Bet'],
                 ['5-Bet', '5-Bet'],
@@ -130,7 +136,7 @@ export function StreetActionFilters(handle: Handle<StreetActionFiltersProps>) {
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary">Hero 翻前行动</span>
+          <span class="text-[12px] text-text-secondary">{copy.heroPreflopAction}</span>
           <div class="flex flex-wrap gap-1.5">
             {HERO_PREFLOP_OPTIONS.map((opt) => (
               <button
@@ -145,7 +151,7 @@ export function StreetActionFilters(handle: Handle<StreetActionFiltersProps>) {
                   })),
                 )}
               >
-                {opt.label}
+                {copy.heroActions[opt.key] ?? opt.label}
               </button>
             ))}
           </div>
@@ -177,17 +183,20 @@ type HandDetailFiltersProps = {
 
 export function HandDetailFilters(handle: Handle<HandDetailFiltersProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeFilterCopy(locale)
+    const analysis = analyzeCopy(locale)
     const { onClosePopovers, filters, onChangeFilters, chipBtn, toggleItem, footerBar } = handle.props
 
     return (
       <div
         role="dialog"
-        aria-label="手牌细节筛选"
+        aria-label={copy.sections.details}
         class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(760px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
       >
         <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">手牌细节 (Hand Details)</strong>
-          <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => onClosePopovers())}>
+          <strong class="text-[14px] font-semibold">{copy.sections.details}</strong>
+          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
             <WorkbenchIcon name="close" />
           </button>
         </div>
@@ -195,7 +204,7 @@ export function HandDetailFilters(handle: Handle<HandDetailFiltersProps>) {
         <div class="grid gap-4 md:grid-cols-2">
           <div class="flex flex-col gap-2">
             <div class="flex items-center justify-between text-[12px]">
-              <span class="text-text-secondary">起始筹码范围 (Starting Stack bb)</span>
+              <span class="text-text-secondary">{copy.startingStack}</span>
               <span class="font-semibold text-primary-main tabular-nums">
                 {filters.stackRangeMin} – {filters.stackRangeMax} bb
               </span>
@@ -206,7 +215,7 @@ export function HandDetailFilters(handle: Handle<HandDetailFiltersProps>) {
                 min="0"
                 max="1000"
                 value={String(filters.stackRangeMin)}
-                aria-label="最小起始筹码"
+                aria-label={copy.minStack}
                 class="flex-1 accent-primary-main"
                 mix={on('input', (e) => {
                   const val = Math.min(Number(e.currentTarget.value), filters.stackRangeMax)
@@ -218,7 +227,7 @@ export function HandDetailFilters(handle: Handle<HandDetailFiltersProps>) {
                 min="0"
                 max="1000"
                 value={String(filters.stackRangeMax)}
-                aria-label="最大起始筹码"
+                aria-label={copy.maxStack}
                 class="flex-1 accent-primary-main"
                 mix={on('input', (e) => {
                   const val = Math.max(Number(e.currentTarget.value), filters.stackRangeMin)
@@ -229,13 +238,13 @@ export function HandDetailFilters(handle: Handle<HandDetailFiltersProps>) {
           </div>
 
           <div class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary">翻前激进度 (Preflop Aggression)</span>
+            <span class="text-[12px] text-text-secondary">{analysis.aggression}</span>
             <div class="flex flex-wrap gap-1.5">
               {(
                 [
-                  ['Raiser', '加注者'],
-                  ['Caller', '跟注者'],
-                  ['Blind', '盲注位'],
+                  ['Raiser', analysis.breakdown.Raiser],
+                  ['Caller', analysis.breakdown.Caller],
+                  ['Blind', analysis.breakdown.Blind],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -256,7 +265,7 @@ export function HandDetailFilters(handle: Handle<HandDetailFiltersProps>) {
 
         <div class="grid gap-4 md:grid-cols-2">
           <div class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary">Hero 位置</span>
+            <span class="text-[12px] text-text-secondary">{copy.heroPosition}</span>
             <div class="flex flex-wrap gap-1.5">
               {['SB', 'BB', 'UTG', 'HJ', 'CO', 'BTN', 'MP', 'LJ'].map((pos) => (
                 <button
@@ -275,7 +284,7 @@ export function HandDetailFilters(handle: Handle<HandDetailFiltersProps>) {
           </div>
 
           <div class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary">对手位置 (Villain Positions)</span>
+            <span class="text-[12px] text-text-secondary">{copy.opponentPosition}</span>
             <div class="flex flex-wrap gap-1.5">
               {['SB', 'BB', 'UTG', 'HJ', 'CO', 'BTN', 'MP', 'LJ'].map((pos) => (
                 <button
@@ -298,7 +307,7 @@ export function HandDetailFilters(handle: Handle<HandDetailFiltersProps>) {
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary">有效筹码网格 (Effective Stack 1–25+ bb)</span>
+          <span class="text-[12px] text-text-secondary">{copy.effectiveStack}</span>
           <div class="grid grid-cols-9 gap-1 sm:grid-cols-13">
             {Array.from({ length: 25 }, (_, i) => i + 1).map((bb) => {
               const selected = filters.effStackBuckets.includes(bb)
@@ -352,17 +361,18 @@ type HoleCardFiltersProps = {
 
 export function HoleCardFilters(handle: Handle<HoleCardFiltersProps>) {
   return () => {
+    const copy = analyzeFilterCopy(getUiLocale(handle))
     const { filters, onClosePopovers, onChangeFilters, toggleItem, footerBar } = handle.props
 
     return (
       <div
         role="dialog"
-        aria-label="底牌筛选矩阵"
+        aria-label={copy.sections.holeCards}
         class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(560px,95vw)] flex-col gap-3 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
       >
         <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">底牌 13×13 矩阵 ({filters.handClasses.length} 已选)</strong>
-          <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => onClosePopovers())}>
+          <strong class="text-[14px] font-semibold">{copy.handMatrix(filters.handClasses.length)}</strong>
+          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
             <WorkbenchIcon name="close" />
           </button>
         </div>
@@ -375,7 +385,7 @@ export function HoleCardFilters(handle: Handle<HoleCardFiltersProps>) {
               onChangeFilters((prev) => ({ ...prev, handClasses: grid.filter((h) => h.length === 2) })),
             )}
           >
-            口袋对 (Pairs)
+            {copy.pairs}
           </button>
           <button
             type="button"
@@ -384,7 +394,7 @@ export function HoleCardFilters(handle: Handle<HoleCardFiltersProps>) {
               onChangeFilters((prev) => ({ ...prev, handClasses: grid.filter((h) => h.endsWith('s')) })),
             )}
           >
-            同花 (Suited)
+            {copy.suited}
           </button>
           <button
             type="button"
@@ -396,18 +406,18 @@ export function HoleCardFilters(handle: Handle<HoleCardFiltersProps>) {
               })),
             )}
           >
-            Broadway
+            {copy.broadway}
           </button>
           <button
             type="button"
             class="rw-btn rw-btn-sm rw-btn-outline"
             mix={on('click', () => onChangeFilters((prev) => ({ ...prev, handClasses: [] })))}
           >
-            清空
+            {copy.clear}
           </button>
         </div>
 
-        <div class="rw-matrix-13x13" role="group" aria-label="底牌起手牌多选矩阵">
+        <div class="rw-matrix-13x13" role="group" aria-label={copy.handMatrixGroup}>
           {grid.map((hc) => {
             const selected = filters.handClasses.includes(hc)
             const isPair = hc.length === 2

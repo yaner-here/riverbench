@@ -1,3 +1,5 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeCopy } from './analyze-copy.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
@@ -23,7 +25,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
   let statusFilter: '全部' | '已分析' | '正在处理' | '错误' = '全部'
   let sourceFilter = '所有'
   let dragActive = false
-  let localDropError = ''
+  let localDropError = false
   let pasteDialog: HTMLDialogElement | undefined
   let fileInputEl: HTMLInputElement | undefined
   let pasteText = ''
@@ -31,6 +33,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
   let pasteSource = ''
 
   return () => {
+    const copy = analyzeCopy(getUiLocale(handle))
     const {
       batches,
       quota,
@@ -80,11 +83,11 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
           return lower.endsWith('.txt') || lower.endsWith('.hh') || !lower.includes('.')
         })
         if (validFiles.length === 0) {
-          localDropError = '仅支持 .txt 或 .hh 文本牌谱文件（暂不支持 .xml 或二进制文件）。'
+          localDropError = true
           void handle.update()
           return
         }
-        localDropError = ''
+        localDropError = false
         void handle.update()
         void onUploadFiles(validFiles)
       } else {
@@ -94,7 +97,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
     const onLocalDropErrorChange = (e: Dispatched<Event, HTMLInputElement>) => {
       const input = e.currentTarget
       if (input.files && input.files.length > 0) {
-        localDropError = ''
+        localDropError = false
         void onUploadFiles(input.files)
         input.value = ''
       }
@@ -132,9 +135,9 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
       <div class="flex flex-col gap-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 class="font-heading text-[18px] font-bold">上传与分析记录 · Hand History Uploads</h1>
+            <h1 class="font-heading text-[18px] font-bold">{copy.uploadsTitle}</h1>
             <p class="mt-0.5 text-[12px] text-text-secondary">
-              支持 PokerStars / GGPoker / WPT / RiverBench 手牌历史文本文件（.txt / .hh）或直接粘贴导入
+              {copy.uploadsDescription}
             </p>
           </div>
           <div class="flex items-center gap-2">
@@ -144,7 +147,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
               disabled={uploading}
               mix={on('click', () => onImportDemo())}
             >
-              导入示例手牌 (Demo)
+              {copy.importDemo}
             </button>
           </div>
         </div>
@@ -152,19 +155,19 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
         {/* Monthly Quota Meter */}
         <div class="rw-surface flex flex-col gap-2.5 rounded-lg border border-white/10 bg-paper-elevation1 p-4">
           <div class="flex flex-wrap items-center justify-between gap-2 text-[12px]">
-            <strong class="font-semibold">本月分析配额 (Monthly Quota)</strong>
+            <strong class="font-semibold">{copy.monthlyQuota}</strong>
             <span class="text-primary-main font-semibold tabular-nums">
-              {used.toLocaleString()} / {limit.toLocaleString()} 手牌
+              {copy.quotaUsed(used.toLocaleString(), limit.toLocaleString())}
             </span>
           </div>
           <div class="h-2 w-full overflow-hidden rounded-full bg-paper-elevation4">
             <div class="h-full bg-primary-main transition-all" style={{ width: `${quotaPct.toFixed(1)}%` }} />
           </div>
           <div class="flex flex-wrap gap-4 text-[11px] text-text-secondary tabular-nums">
-            <span>累计分析 {quota?.totalHands ?? 0} 手</span>
-            <span>总决策 {quota?.totalMoves ?? 0} 次</span>
-            <span>正确 {quota?.correctMoves ?? 0} 次</span>
-            <span>失误 {quota?.mistakeMoves ?? 0} 次</span>
+            <span>{copy.loadedHands(quota?.totalHands ?? 0)}</span>
+            <span>{copy.totalDecisions(quota?.totalMoves ?? 0)}</span>
+            <span>{copy.correctDecisions(quota?.correctMoves ?? 0)}</span>
+            <span>{copy.mistakes(quota?.mistakeMoves ?? 0)}</span>
           </div>
         </div>
 
@@ -190,7 +193,7 @@ export function UploadsView(handle: Handle<UploadsViewProps>) {
         ) : null}
         {uploadError || localDropError ? (
           <div role="alert" class="rounded-sm border border-error-main/50 bg-error-main/10 px-3.5 py-2 text-[12px] text-error-light">
-            {uploadError || localDropError}
+            {uploadError || copy.unsupportedFile}
           </div>
         ) : null}
 

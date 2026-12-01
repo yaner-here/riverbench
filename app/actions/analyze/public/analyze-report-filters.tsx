@@ -1,3 +1,6 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { analyzeFilterCopy } from './analyze-filter-copy.ts'
+import { analyzeCopy } from './analyze-copy.ts'
 import { on } from 'remix/component'
 import type { Handle, RemixElement } from 'remix/component'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
@@ -14,32 +17,35 @@ type StatisticsFiltersProps = {
 
 export function StatisticsFilters(handle: Handle<StatisticsFiltersProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = analyzeFilterCopy(locale)
+    const analysis = analyzeCopy(locale)
     const { onClosePopovers, chipBtn, filters, onChangeFilters, toggleItem, footerBar } = handle.props
 
     return (
       <div
         role="dialog"
-        aria-label="统计与结果筛选"
+        aria-label={copy.sections.stats}
         class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(740px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
       >
         <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">统计与结果 (Stats &amp; Results)</strong>
-          <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => onClosePopovers())}>
+          <strong class="text-[14px] font-semibold">{copy.sections.stats}</strong>
+          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
             <WorkbenchIcon name="close" />
           </button>
         </div>
 
         <div class="grid gap-4 md:grid-cols-2">
           <div class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary">GTO 结果</span>
+            <span class="text-[12px] text-text-secondary">{copy.gtoResults}</span>
             <div class="flex flex-wrap gap-1.5">
               {(
                 [
-                  ['best', '最佳行动'],
-                  ['correct', '正确行动'],
-                  ['inaccuracy', '存疑超低频行动'],
-                  ['mistake', '错误行动'],
-                  ['blunder', '巨大错误'],
+                  ['best', copy.grades.best],
+                  ['correct', copy.grades.correct],
+                  ['inaccuracy', copy.grades.inaccuracy],
+                  ['mistake', copy.grades.mistake],
+                  ['blunder', copy.grades.blunder],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -58,14 +64,14 @@ export function StatisticsFilters(handle: Handle<StatisticsFiltersProps>) {
           </div>
 
           <div class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary">状况 (Status)</span>
+            <span class="text-[12px] text-text-secondary">{copy.status}</span>
             <div class="flex flex-wrap gap-1.5">
               {(
                 [
-                  ['solved', '完全解算'],
-                  ['unsupported_depth', '不支持筹码深度'],
-                  ['unsolved', '未解算'],
-                  ['no_gto', '无GTO解'],
+                  ['solved', copy.states.solved],
+                  ['unsupported_depth', copy.states.unsupported_depth],
+                  ['unsolved', copy.states.unsolved],
+                  ['no_gto', copy.states.no_gto],
                 ] as const
               ).map(([val, label]) => (
                 <button
@@ -87,12 +93,12 @@ export function StatisticsFilters(handle: Handle<StatisticsFiltersProps>) {
         <div class="grid gap-3 sm:grid-cols-2 md:grid-cols-3">
           {(
             [
-              ['EV损失 (bb)', 'evLossMin', 'evLossMax', '0', '148'],
-              ['EV损失%', 'evLossPctMin', 'evLossPctMax', '0', '100'],
-              ['GTO分数%', 'gtoScoreMin', 'gtoScoreMax', '0', '100'],
-              ['频率差值%', 'freqDiffMin', 'freqDiffMax', '0', '100'],
-              ['盈亏 (bb)', 'winLossMin', 'winLossMax', '-100', '100'],
-              ['底池大小 (bb)', 'potMin', 'potMax', '0', '200'],
+              [copy.evLoss, 'evLossMin', 'evLossMax', '0', '148'],
+              [copy.evLossPercent, 'evLossPctMin', 'evLossPctMax', '0', '100'],
+              [analysis.gtoScore, 'gtoScoreMin', 'gtoScoreMax', '0', '100'],
+              [analysis.frequencyDiff, 'freqDiffMin', 'freqDiffMax', '0', '100'],
+              [analysis.netBb, 'winLossMin', 'winLossMax', '-100', '100'],
+              [copy.potSize, 'potMin', 'potMax', '0', '200'],
             ] as const
           ).map(([title, minKey, maxKey, phMin, phMax]) => (
             <div key={title} class="flex flex-col gap-1 rounded-sm border border-white/10 bg-paper-elevation2 p-2.5">
@@ -102,7 +108,7 @@ export function StatisticsFilters(handle: Handle<StatisticsFiltersProps>) {
                   type="number"
                   step="any"
                   placeholder={phMin}
-                  aria-label={`${title} 最小值`}
+                  aria-label={copy.minValue(title)}
                   value={filters[minKey]}
                   class="h-7 w-full rounded-sm border border-white/10 bg-paper-elevation3 px-2 text-[12px] tabular-nums focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                   mix={on('input', (e) => {
@@ -115,7 +121,7 @@ export function StatisticsFilters(handle: Handle<StatisticsFiltersProps>) {
                   type="number"
                   step="any"
                   placeholder={phMax}
-                  aria-label={`${title} 最大值`}
+                  aria-label={copy.maxValue(title)}
                   value={filters[maxKey]}
                   class="h-7 w-full rounded-sm border border-white/10 bg-paper-elevation3 px-2 text-[12px] tabular-nums focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
                   mix={on('input', (e) => {
@@ -164,23 +170,24 @@ type GameTypeFiltersProps = {
 
 export function GameTypeFilters(handle: Handle<GameTypeFiltersProps>) {
   return () => {
+    const copy = analyzeFilterCopy(getUiLocale(handle))
     const { onClosePopovers, chipBtn, filters, onChangeFilters, toggleItem, footerBar } = handle.props
 
     return (
       <div
         role="dialog"
-        aria-label="游戏类型筛选"
+        aria-label={copy.sections.gameType}
         class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(560px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
       >
         <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">游戏类型 (Game Type)</strong>
-          <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => onClosePopovers())}>
+          <strong class="text-[14px] font-semibold">{copy.sections.gameType}</strong>
+          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
             <WorkbenchIcon name="close" />
           </button>
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary">扑克平台 (Site)</span>
+          <span class="text-[12px] text-text-secondary">{copy.site}</span>
           <div class="flex flex-wrap gap-1.5">
             {['PokerStars', 'GGPoker', 'WPT', 'RiverBench'].map((site) => (
               <button
@@ -199,11 +206,11 @@ export function GameTypeFilters(handle: Handle<GameTypeFiltersProps>) {
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary">玩家人数 (Players)</span>
+          <span class="text-[12px] text-text-secondary">{copy.players}</span>
           <div class="flex flex-wrap gap-1.5">
             {(
               [
-                [2, '单挑'],
+                [2, copy.headsUp],
                 [6, '6Max'],
                 [8, '8Max'],
                 [9, '9Max'],
@@ -228,11 +235,11 @@ export function GameTypeFilters(handle: Handle<GameTypeFiltersProps>) {
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary">格式 (Format)</span>
+          <span class="text-[12px] text-text-secondary">{copy.format}</span>
           <div class="flex flex-wrap gap-1.5">
             {['Cash', 'Hu SnG', 'MTT', 'Spin & Go'].map((fmt) => (
               <button
-                key={fmt}
+                key={copy.formats[fmt] ?? fmt}
                 type="button"
                 class={chipBtn(filters.formats.includes(fmt))}
                 aria-pressed={filters.formats.includes(fmt)}
@@ -240,7 +247,7 @@ export function GameTypeFilters(handle: Handle<GameTypeFiltersProps>) {
                   onChangeFilters((prev) => ({ ...prev, formats: toggleItem(prev.formats, fmt) })),
                 )}
               >
-                {fmt}
+                {copy.formats[fmt] ?? fmt}
               </button>
             ))}
           </div>
@@ -264,27 +271,28 @@ type OtherFiltersProps = {
 
 export function OtherFilters(handle: Handle<OtherFiltersProps>) {
   return () => {
+    const copy = analyzeFilterCopy(getUiLocale(handle))
     const { onClosePopovers, filters, onChangeFilters, toggleItem, footerBar } = handle.props
 
     return (
       <div
         role="dialog"
-        aria-label="其他条件筛选"
+        aria-label={copy.otherFilters}
         class="rw-surface absolute left-0 top-[calc(100%+6px)] z-40 flex w-[min(560px,95vw)] flex-col gap-4 rounded-lg border border-white/10 bg-paper-elevation4 p-4 shadow-elevation-9"
       >
         <div class="flex items-center justify-between">
-          <strong class="text-[14px] font-semibold">其他筛选 (Other Filters)</strong>
-          <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => onClosePopovers())}>
+          <strong class="text-[14px] font-semibold">{copy.otherFilters}</strong>
+          <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', () => onClosePopovers())}>
             <WorkbenchIcon name="close" />
           </button>
         </div>
 
         <div class="grid gap-3 sm:grid-cols-2">
           <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
-            <span>Hero 昵称 (Nickname)</span>
+            <span>{copy.nickname}</span>
             <input
               type="text"
-              placeholder="输入玩家昵称…"
+              placeholder={copy.nicknamePlaceholder}
               value={filters.nickname}
               class="h-8 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
               mix={on('input', (e) => {
@@ -295,10 +303,10 @@ export function OtherFilters(handle: Handle<OtherFiltersProps>) {
           </label>
 
           <label class="flex flex-col gap-1 text-[12px] text-text-secondary">
-            <span>笔记 / 牌面 / 底牌搜索</span>
+            <span>{copy.search}</span>
             <input
               type="search"
-              placeholder="搜索笔记、标签、AsKd…"
+              placeholder={copy.searchPlaceholder}
               value={filters.search}
               class="h-8 rounded-sm border border-white/15 bg-paper-elevation2 px-2.5 text-[12px] text-text-primary focus-visible:outline-2 focus-visible:outline-primary-main focus:border-primary-main"
               mix={on('input', (e) => {
@@ -310,7 +318,7 @@ export function OtherFilters(handle: Handle<OtherFiltersProps>) {
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary">12 种标签颜色 (Tag Colors)</span>
+          <span class="text-[12px] text-text-secondary">{copy.tagColors}</span>
           <div class="grid grid-cols-3 gap-1.5 sm:grid-cols-4">
             {TAG_COLORS.map((tc) => {
               const selected = filters.tagColors.includes(tc.id)
@@ -332,7 +340,7 @@ export function OtherFilters(handle: Handle<OtherFiltersProps>) {
                     class="inline-block h-3 w-3 shrink-0 rounded-full"
                     style={{ backgroundColor: tc.hex }}
                   />
-                  <span>{tc.label}</span>
+                  <span>{copy.tagColorNames[tc.id] ?? tc.label}</span>
                 </button>
               )
             })}
