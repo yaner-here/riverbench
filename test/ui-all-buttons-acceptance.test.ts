@@ -2432,6 +2432,149 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 60_000)
 
+  test('Study stores automatic MCCFR per street and switches the live solver on the same heads-up node', async () => {
+    const browser = cdp
+    if (!browser) return
+    const key = 'riverbench.study-solver-settings.v1'
+    const open = '[data-tst="study-solver-settings-open"]'
+    const cancel = '[data-tst="study-solver-settings-cancel"]'
+    const apply = '[data-tst="study-solver-settings-apply"]'
+    const openFlop = async () => {
+      await browser.clickSelector(open)
+      await browser.clickSelector('#study-solver-tab-flop')
+    }
+    const toggle = (street: string) => `[data-tst="study-${street}-allow-auto-mccfr"]`
+    const checked = (street: string) => browser.eval<boolean>(`document.querySelector('${toggle(street)}').checked`)
+    const status = `document.querySelector('[data-tst="study-solve-status"]')?.textContent ?? ''`
+    const fullTree = `Boolean(document.querySelector('[data-tst="study-full-tree-source"]'))`
+    const singleStreet = `Boolean(document.querySelector('[data-tst="study-browser-solve-source"]'))`
+    const plans = () => browser.eval<number>(`performance.getEntriesByType('resource')
+      .filter(({ name }) => new URL(name).searchParams.has('full_tree_algorithm')).length`)
+    const node = `(() => {
+      const query = new URLSearchParams(location.search);
+      const actor = document.querySelector('.rw-rail-node[data-active="true"] strong')?.textContent;
+      return [...['board', 'preflop_actions', 'flop_actions', 'history_spot'].map(key => query.get(key)), actor];
+    })()`
+    const waitFor = async (expression: string) => {
+      const deadline = Date.now() + 20_000
+      while (!(await browser.eval<boolean>(expression))) {
+        if (Date.now() >= deadline) throw new Error(`Unexpected Study status: ${await browser.eval(status)}`)
+        await sleep(50)
+      }
+    }
+    const line = '&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c&history_spot=0'
+    const path = `${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30${line}`
+    try {
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${key}', JSON.stringify({
+        flop: { algorithm: 'auto', cache: 'prefer', wasmBudget: { iterations: 1 } }
+      }))`)
+      await browser.navigate(path)
+      await waitFor(`${fullTree} && (${status}).includes('采样 MCCFR')`)
+      const original = await browser.eval<string[]>(node)
+      const sampledPlans = await plans()
+      expect(sampledPlans).toBeGreaterThan(0)
+
+      await openFlop()
+      expect(await checked('flop')).toBe(true)
+      expect(await browser.eval(`Boolean(document.querySelector('${toggle('preflop')}'))`)).toBe(false)
+      await browser.clickSelector('#study-solver-tab-turn')
+      await browser.clickSelector(toggle('turn'))
+      await browser.clickSelector(apply)
+      expect(await plans()).toBe(sampledPlans)
+      expect(await browser.eval(fullTree)).toBe(true)
+
+      await openFlop()
+      expect(await checked('flop')).toBe(true)
+      expect(await checked('turn')).toBe(false)
+      await browser.clickSelector(toggle('flop'))
+      await browser.clickSelector(cancel)
+      await openFlop()
+      expect(await checked('flop')).toBe(true)
+
+      await browser.clickSelector(toggle('flop'))
+      await browser.clickSelector(apply)
+      await waitFor(`${singleStreet} && !${fullTree}`)
+      expect(await plans()).toBe(sampledPlans)
+      expect(await browser.eval(node)).toEqual(original)
+
+      await openFlop()
+      await browser.clickSelector(toggle('flop'))
+      await browser.clickSelector(apply)
+      await waitFor(fullTree)
+      expect(await plans()).toBe(sampledPlans)
+
+      await openFlop()
+      await browser.clickSelector(toggle('flop'))
+      await browser.clickSelector(apply)
+      await waitFor(singleStreet)
+      await browser.navigate(path)
+      await waitFor(`${singleStreet} && !${fullTree}`)
+      expect(await plans()).toBe(0)
+      const saved = await browser.eval(`JSON.parse(localStorage.getItem('${key}'))`)
+      expect(saved).toMatchObject({
+        flop: { allowAutoMccfr: false }, turn: { allowAutoMccfr: false }, river: { allowAutoMccfr: true },
+      })
+
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100${line}`)
+      await waitFor(`(${status}).includes('离线 GTO 数据库')`)
+      expect(await plans()).toBe(0)
+      await configureStudySolver(browser, { 'flop-cache': 'only' })
+      await browser.navigate(path)
+      await waitFor(`(${status}).includes('离线缓存未命中')`)
+      expect(await browser.eval(singleStreet)).toBe(false)
+      expect(await plans()).toBe(0)
+    } finally {
+      await browser.eval(`localStorage.removeItem('${key}')`)
+    }
+  }, 65_000)
+
+  test('Study leaves unsupported multiway Hold’em and Omaha nodes without a live solve when automatic MCCFR is disabled', async () => {
+    const browser = cdp
+    if (!browser) return
+    const key = 'riverbench.study-solver-settings.v1'
+    const disabled = '已关闭自动采样 MCCFR'
+    const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      window.studyWorkerSolves = [];
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (message, ...options) {
+        if (['solve', 'full-tree'].includes(message?.kind)) window.studyWorkerSolves.push(message.kind);
+        return post.call(this, message, ...options);
+      }
+    })()` })
+    const waitForDisabled = async (scope: string) => {
+      const status = `[...document.querySelectorAll('${scope}')].map(node => node.textContent).join(' ')`
+      const deadline = Date.now() + 5000
+      while (!(await browser.eval<string>(status)).includes(disabled) && Date.now() < deadline) await sleep(50)
+      expect(await browser.eval<string>(status)).toContain(disabled)
+      expect(await browser.eval(`window.studyWorkerSolves`)).toEqual([])
+      expect(await browser.eval(`performance.getEntriesByType('resource')
+        .some(({ name }) => new URL(name).searchParams.has('full_tree_algorithm'))`)).toBe(false)
+    }
+    try {
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${key}', JSON.stringify({
+        preflop: { cache: 'only' },
+        turn: { algorithm: 'auto', cache: 'bypass', allowAutoMccfr: false }
+      }))`)
+      const line = 'gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-C-C-R2.5-C-F-C-C' +
+        '&board=5sKs6c7d&flop_actions=B33-C-C-C&history_spot=0'
+      await browser.navigate(`${ctx.baseUrl}/study/strategy?${line}`)
+      await waitForDisabled('[data-tst="study-solve-status"]')
+      expect(await browser.eval(`new URLSearchParams(location.search).get('board')`)).toBe('5sKs6c7d')
+      expect(await browser.eval(`Boolean(document.querySelector('[data-tst^="matrix-action-frequency-"]'))`)).toBe(false)
+
+      await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
+      await browser.clickSelector('[data-tst="plo-preset-turn-ak74-ip"]')
+      await waitForDisabled('[role="status"]')
+      expect(await browser.eval(`document.querySelector('[data-tst="plo-preset-turn-ak74-ip"]').getAttribute('aria-pressed')`)).toBe('true')
+      expect(await browser.eval(`Boolean(document.querySelector('[data-tst="plo-study-result"]'))`)).toBe(false)
+    } finally {
+      await browser.eval(`localStorage.removeItem('${key}')`)
+      await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
+    }
+  }, 35_000)
+
   test('Study solves the 30 BB UTG opener with full-range preflop sampling', async () => {
     const browser = cdp
     if (!browser) return

@@ -45,8 +45,7 @@ export async function solveStudyPloSpot(
   const gametype = mode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
   const meta = { ...preset, gametype, depth: '100' }
   const settings = readSettings()
-  const { cache: cachePolicy, algorithm, wasmBudget } = settings[preset.street]
-  const fullTree = studyReplayAlgorithm(algorithm)
+  const { cache: cachePolicy, algorithm, allowAutoMccfr, wasmBudget } = settings[preset.street]
   if (!locks?.length && cachePolicy !== 'bypass') {
     const q = spotSolutionSearchParams(meta)
     q.set('cache_policy', 'only')
@@ -60,6 +59,8 @@ export async function solveStudyPloSpot(
   }
   const { solveStatus } = studyCopy(locale)
   if (cachePolicy === 'only') return { status: solveStatus.cacheMiss }
+  if (algorithm === 'auto' && !allowAutoMccfr) return { status: solveStatus.autoMccfrUnavailable }
+  const fullTree = studyReplayAlgorithm(algorithm)
   onProgress(`${solveStatus.running} · ${studyFullTreeLabel(fullTree, locale)}`, 'solving')
   if (locks?.length && (!previousSpot || previousSpot.board !== meta.board || previousSpot.gametype !== gametype)) {
     throw new Error(studyPloCopy(locale).changedNode)

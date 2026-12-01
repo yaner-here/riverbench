@@ -79,6 +79,7 @@ export function StudySolverSettingsDialog(handle: Handle<{
           const data = new FormData(form)
           const raw = Object.fromEntries(STUDY_STREETS.map((street) => [street, {
             algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
+            allowAutoMccfr: data.has(`${street}-allow-auto-mccfr`),
             wasmBudget: {
               iterations: data.get(`${street}-wasm-iterations`),
               nashConvTarget: data.has(`${street}-wasm-nash-conv-off`) ? null : data.get(`${street}-wasm-nash-conv-target`) ?? undefined,
@@ -113,6 +114,17 @@ export function StudySolverSettingsDialog(handle: Handle<{
               <div class="grid min-w-0 gap-3 text-[12px]">
                 {solverOptionCards(`${street}-algorithm`, copy.algorithm,
                   street === 'preflop' ? copy.fullTree : { ...copy.postflop, ...copy.fullTree }, settings[street].algorithm)}
+                {street !== 'preflop' ? (
+                  <div class="grid gap-1 text-text-secondary">
+                    <label class="flex items-center gap-1.5 text-text-primary">
+                      <input type="checkbox" name={`${street}-allow-auto-mccfr`}
+                        data-tst={`study-${street}-allow-auto-mccfr`} defaultChecked={settings[street].allowAutoMccfr}
+                        aria-describedby={`study-${street}-auto-mccfr-help`} />
+                      {copy.allowAutoMccfr}
+                    </label>
+                    <p id={`study-${street}-auto-mccfr-help`}>{copy.autoMccfrHelp}</p>
+                  </div>
+                ) : null}
                 {solverOptionCards(`${street}-cache`, copy.cache, copy.cacheModes, settings[street].cache)}
               </div>
               {solverBudget(street, settings[street].wasmBudget, copy)}

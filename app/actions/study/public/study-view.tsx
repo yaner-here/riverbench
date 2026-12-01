@@ -652,7 +652,8 @@ export const StudyPage = clientEntry(
       const depthNum = Number(depth) || 100
       const boardCards = parseBoardCards(board)
       const street = boardStreet(boardCards.length)
-      const { cache: cachePolicy, algorithm, wasmBudget } = solverSettings[street]
+      const { cache: cachePolicy, algorithm, allowAutoMccfr, wasmBudget } = solverSettings[street]
+      const autoMccfrDisabled = algorithm === 'auto' && !allowAutoMccfr
       const handProg = simulateHandProgression({
         gametype,
         depth: depthNum,
@@ -696,7 +697,7 @@ export const StudyPage = clientEntry(
       const liveMultiwayHoldem = variant === 'nlholdem' && handProg.street !== 'preflop' &&
         handProg.currentActivePositions.length > 2
       const trackedPostflop = activeTab !== 'custom' && handProg.preflop.readyForFlop && street !== 'preflop'
-      const fullTree = trackedStudyFullTree(algorithm, trackedPostflop, liveMultiwayHoldem)
+      const fullTree = trackedStudyFullTree(algorithm, trackedPostflop, liveMultiwayHoldem, allowAutoMccfr)
       const callOrFoldOnly = handProg.preflop.readyForFlop && handProg.street !== 'preflop' &&
         handProg.facingBetBb > 0 && !handProg[handProg.street].canRaise
       const streetStatus = streetStatusFromProgression(boardCards.length, handProg)
@@ -764,7 +765,7 @@ export const StudyPage = clientEntry(
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
       const cacheKey = cachePolicy === 'prefer'
-        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${wasmBudget.iterations ?? ''}|${wasmBudget.nashConvTarget}`
+        ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${autoMccfrDisabled}|${wasmBudget.iterations ?? ''}|${wasmBudget.nashConvTarget}`
         : undefined
       const location = { gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }
       const createCurrentNodePreview = () => createStudySpotPreview(location, handProg)
@@ -780,7 +781,12 @@ export const StudyPage = clientEntry(
           `${studyCopy(locale()).solveStatus.running} · ${studyFullTreeLabel(algorithm, locale())}`, cacheKey,
           (error) => error instanceof Error ? error.message : String(error))
       }
-      const solvePostflopNode = () => {
+      const solvePostflopNode = async () => {
+        if (autoMccfrDisabled && liveMultiwayHoldem && cachePolicy !== 'only') {
+          spot = createCurrentNodePreview()
+          showUnavailable(studyCopy(locale()).solveStatus.autoMccfrUnavailable)
+          return
+        }
         const isCustom = activeTab === 'custom'
         const locked = customDraft.locks.length > 0
         const reason = locked ? studyCopy(locale()).solveStatus.rerunningLock : undefined
@@ -853,7 +859,7 @@ export const StudyPage = clientEntry(
         return
       }
       if (street !== 'preflop' && (cachePolicy === 'bypass' ||
-        (cachePolicy === 'prefer' && trackedPostflop && !fullTree))) {
+        (cachePolicy === 'prefer' && trackedPostflop && !fullTree && !autoMccfrDisabled))) {
         await solvePostflopNode()
         return
       }
@@ -865,7 +871,7 @@ export const StudyPage = clientEntry(
       try {
         const query = location
         const q = spotSolutionSearchParams(query)
-        if (fullTree) q.set('cache_policy', 'only')
+        if (fullTree || autoMccfrDisabled) q.set('cache_policy', 'only')
         else if (cachePolicy !== 'prefer') q.set('cache_policy', cachePolicy)
         const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q.toString()}`, {
           signal: handle.signal,
@@ -1803,7 +1809,9 @@ export const StudyPage = clientEntry(
           const next = settings[street]
           const budgetChanged = next.cache !== 'only' && (previous.wasmBudget.iterations !== next.wasmBudget.iterations ||
             previous.wasmBudget.nashConvTarget !== next.wasmBudget.nashConvTarget)
-          const methodChanged = previous.algorithm !== next.algorithm || previous.cache !== next.cache
+          const autoMccfrDisabled = next.algorithm === 'auto' && !next.allowAutoMccfr
+          const methodChanged = previous.algorithm !== next.algorithm || previous.cache !== next.cache ||
+            (next.algorithm === 'auto' && next.cache !== 'only' && previous.allowAutoMccfr !== next.allowAutoMccfr)
           const locked = isPlo ? ploLocks.length > 0 : customDraft.locks.length > 0 && spot.board === board
           const sampledLock = !isPlo && locked && Boolean(spot.fullTreeEvidence?.sampledStudy)
           const tracked = !isPlo && locked && activeTab !== 'custom' ? simulateHandProgression({
@@ -1811,9 +1819,11 @@ export const StudyPage = clientEntry(
             playersCount: getActivePlayersCount(),
           }) : undefined
           const nextFullTree = trackedStudyFullTree(next.algorithm, tracked?.preflop.readyForFlop ?? false,
-            (tracked?.currentActivePositions.length ?? 0) > 2)
-          if (locked && (next.cache === 'only' || (!isPlo && Boolean(nextFullTree) !== sampledLock))) {
-            statusMessage = studyCopy(locale()).nodelock.solverChange
+            (tracked?.currentActivePositions.length ?? 0) > 2, next.allowAutoMccfr)
+          if (locked && (next.cache === 'only' || (isPlo ? autoMccfrDisabled : Boolean(nextFullTree) !== sampledLock))) {
+            const message = studyCopy(locale()).nodelock.solverChange
+            if (isPlo) ploStatus = message
+            else statusMessage = message
             void handle.update()
             return
           }

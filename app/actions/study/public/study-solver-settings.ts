@@ -26,7 +26,7 @@ export const STUDY_SOLVER_SETTINGS_KEY = 'riverbench.study-solver-settings.v1'
 
 type CachePolicy = keyof typeof STUDY_CACHE_LABELS
 type PostflopAlgorithm = keyof typeof POSTFLOP_ALGORITHM_LABELS
-type StreetSettings<T> = { algorithm: T; cache: CachePolicy; wasmBudget: FullTreeBudget }
+type StreetSettings<T> = { algorithm: T; cache: CachePolicy; allowAutoMccfr: boolean; wasmBudget: FullTreeBudget }
 export type StudySolverSettings = {
   preflop: StreetSettings<keyof typeof STUDY_PREFLOP_ALGORITHM_LABELS>
 } &
@@ -36,13 +36,14 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
   const input = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
   const read = <T extends string>(street: StudyStreet, options: Record<T, string>, fallback: T): StreetSettings<T> => {
     const row = input[street]
-    const { algorithm, cache, wasmBudget } = row && typeof row === 'object' ? row as Record<string, unknown> : {}
+    const { algorithm, cache, allowAutoMccfr, wasmBudget } = row && typeof row === 'object' ? row as Record<string, unknown> : {}
     const budget = wasmBudget && typeof wasmBudget === 'object' ? wasmBudget as Record<string, unknown> : {}
     const nashConvTarget = budget.nashConvTarget === null ? null : parseNashConvTarget(budget.nashConvTarget)
     const selected = street !== 'preflop' && algorithm === 'vanilla' ? 'dcfr' : algorithm
     return {
       algorithm: typeof selected === 'string' && Object.hasOwn(options, selected) ? selected as T : fallback,
       cache: typeof cache === 'string' && Object.hasOwn(STUDY_CACHE_LABELS, cache) ? cache as CachePolicy : 'prefer',
+      allowAutoMccfr: street === 'preflop' || allowAutoMccfr !== false,
       wasmBudget: {
         iterations: parseWasmIterationBudget(budget.iterations),
         ...(nashConvTarget === undefined ? {} : { nashConvTarget }),
@@ -95,7 +96,10 @@ export function studyReplayAlgorithm(algorithm: string): FullTreeAlgorithm {
   return fullTreeAlgorithm(algorithm) ?? (algorithm === 'dcfr' ? 'dcfr' : algorithm === 'fast' || algorithm === 'cfr_plus' ? 'cfr_plus' : 'vanilla')
 }
 
-export function trackedStudyFullTree(algorithm: string, trackedPostflop: boolean, multiway: boolean): FullTreeAlgorithm | undefined {
+export function trackedStudyFullTree(
+  algorithm: string, trackedPostflop: boolean, multiway: boolean, allowAutoMccfr = true,
+): FullTreeAlgorithm | undefined {
+  if (algorithm === 'auto' && !allowAutoMccfr) return undefined
   return fullTreeAlgorithm(algorithm) ??
     (trackedPostflop && (algorithm === 'auto' || multiway) ? studyReplayAlgorithm(algorithm) : undefined)
 }

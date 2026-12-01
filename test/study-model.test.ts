@@ -8,7 +8,7 @@ import { deck } from '../app/data/public/poker.js'
 import { cashStudyRake } from '../app/data/public/cash-study-rake.ts'
 import { prepareFullTreePlan } from '../app/services/implementations/full-tree-plan.ts'
 import { studyRanges } from '../app/services/implementations/study-ranges.ts'
-import { trackedStudyFullTree } from '../app/actions/study/public/study-solver-settings.ts'
+import { parseStudySolverSettings, trackedStudyFullTree } from '../app/actions/study/public/study-solver-settings.ts'
 
 const nl25 = 'Cash6mGeneral_6mNL25R25'
 
@@ -103,6 +103,22 @@ test('tracked heads-up respects explicit single-street and Compact settings', ()
   expect(trackedStudyFullTree('auto', true, false)).toBe('vanilla')
   expect(trackedStudyFullTree('full-dcfr', true, false)).toBe('dcfr')
   expect(trackedStudyFullTree('dcfr', true, true)).toBe('dcfr')
+})
+
+test('automatic MCCFR is opt-out for each postflop street', () => {
+  const settings = parseStudySolverSettings({
+    preflop: { algorithm: 'full-cfr-plus' },
+    flop: { algorithm: 'auto', cache: 'only' },
+    turn: { algorithm: 'auto', allowAutoMccfr: false },
+    river: { algorithm: 'full-dcfr', allowAutoMccfr: false },
+  })
+  expect(settings.flop).toMatchObject({ cache: 'only', allowAutoMccfr: true })
+  expect(parseStudySolverSettings(JSON.parse(JSON.stringify(settings))).turn.allowAutoMccfr).toBe(false)
+  expect(trackedStudyFullTree(settings.flop.algorithm, true, false, settings.flop.allowAutoMccfr)).toBe('vanilla')
+  for (const multiway of [false, true]) {
+    expect(trackedStudyFullTree(settings.turn.algorithm, true, multiway, settings.turn.allowAutoMccfr)).toBeUndefined()
+    expect(trackedStudyFullTree(settings.river.algorithm, true, multiway, settings.river.allowAutoMccfr)).toBe('dcfr')
+  }
 })
 
 test('the tracked river rejects an oversized explicit raise and accepts an explicit shove', () => {
