@@ -229,7 +229,6 @@ export const StudyPage = clientEntry(
     let gmfSortBy: 'name' | 'stackBb' | 'nodeCount' = 'stackBb'
     let gmfSortDir: 'asc' | 'desc' = 'desc'
     let gmfResetHistory = true
-    let gmfShowPreview = true
     let gmfOpenWindow = false
     let gmfPinned = false
 
@@ -1297,10 +1296,8 @@ export const StudyPage = clientEntry(
       document.getElementById(`study-tab-${tab}`)?.focus()
     }
 
-    const previewGameMode = (mode: GtoGameMode) => getStudyGameModeDestination(studyLocation(), mode, gmfResetHistory)
-
     const selectGameMode = (mode: GtoGameMode) => {
-      const { location } = previewGameMode(mode)
+      const location = getStudyGameModeDestination(studyLocation(), mode, gmfResetHistory)
       if (gmfOpenWindow) {
         window.open(studyLocationHref(activeTab, location), '_blank', 'noopener')
         if (!gmfPinned) closeTopLayerDialog(gmfDialog)
@@ -2445,7 +2442,6 @@ export const StudyPage = clientEntry(
       }
       const toggleGameModeOption = (option: GameModeOption) => {
         if (option === 'historyReset') gmfResetHistory = !gmfResetHistory
-        if (option === 'preview') gmfShowPreview = !gmfShowPreview
         if (option === 'newWindow') gmfOpenWindow = !gmfOpenWindow
         if (option === 'pinned') gmfPinned = !gmfPinned
         void handle.update()
@@ -2852,7 +2848,6 @@ export const StudyPage = clientEntry(
             initializedBrowser={initializedBrowser}
             gmfOpen={gmfOpen}
             gmfResetHistory={gmfResetHistory}
-            gmfShowPreview={gmfShowPreview}
             gmfOpenWindow={gmfOpenWindow}
             gmfFilters={gmfFilters}
             matchingModes={matchingModes}
@@ -2860,7 +2855,6 @@ export const StudyPage = clientEntry(
             gmfSearch={gmfSearch}
             gmfViewMode={gmfViewMode}
             gametype={gametype}
-            previewGameMode={previewGameMode}
             selectGameMode={selectGameMode}
             gmfSortBy={gmfSortBy}
             gmfSortDir={gmfSortDir}

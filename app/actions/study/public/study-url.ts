@@ -45,7 +45,7 @@ export function getDefaultPreflopLineForMode(gametype: string): string {
 type StudyGameModeLocation = Pick<StudyUrlParams, 'gametype' | 'depth' | 'variant' | 'board' |
   'preflopActions' | 'flopActions' | 'turnActions' | 'riverActions' | 'historySpot'>
 
-export function getStudyGameModeDestination(current: StudyGameModeLocation, mode: GtoGameMode, resetHistory: boolean) {
+export function getStudyGameModeDestination(current: StudyGameModeLocation, mode: GtoGameMode, resetHistory: boolean): StudyGameModeLocation {
   const variant = mode.variant === 'plo4' || mode.variant === 'plo5' ? mode.variant : 'nlholdem'
   const replayLocation: StudyGameModeLocation = { ...current, gametype: mode.id, depth: String(mode.stackBb), variant }
   if (!resetHistory && variant === current.variant) {
@@ -77,18 +77,13 @@ export function getStudyGameModeDestination(current: StudyGameModeLocation, mode
     if (sameSeats && sameLine && keepsRaiseSizes && permitsCalls &&
       next.street === previous.street && next.actorPos === previous.actorPos &&
       next.preflop.closeReason === previous.preflop.closeReason && next[next.street].closed === previous[previous.street].closed) {
-      return { location: replayLocation, progression: next, history: 'retained' as const }
+      return replayLocation
     }
   }
-  const location = {
+  return {
     ...replayLocation,
     preflopActions: current.board ? getDefaultPreflopLineForMode(mode.id) : '',
     flopActions: '', turnActions: '', riverActions: '', historySpot: 0,
-  }
-  return {
-    location,
-    progression: simulateHandProgression({ ...location, playersCount: mode.players }),
-    history: resetHistory ? 'reset' as const : 'incompatible' as const,
   }
 }
 
