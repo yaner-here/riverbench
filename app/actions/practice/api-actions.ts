@@ -26,18 +26,19 @@ function readRangeStrategyFields(body: Record<string, unknown>): Partial<RangeSt
   return fields
 }
 
-function practiceWriteId(value: unknown): string | undefined {
+function practiceWriteKey(raw: Record<string, unknown>): string | undefined {
+  const value = raw.writeKey === undefined ? raw.id : raw.writeKey
   if (value === undefined) return
   if (typeof value !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
-    throw new Error('练习记录 ID 必须为 UUID v4。')
+    throw new Error('练习记录写入键必须为 UUID v4。')
   }
   return value.toLowerCase()
 }
 
-function presentWriteId(value: unknown, field: string): string {
-  const id = practiceWriteId(value)
-  if (!id) throw new Error(`必须提供 ${field}。`)
-  return id
+function presentWriteKey(raw: Record<string, unknown>, field: string): string {
+  const key = practiceWriteKey(raw)
+  if (!key) throw new Error(`必须提供 ${field}。`)
+  return key
 }
 
 function object(value: unknown, field: string): Record<string, unknown> {
@@ -125,7 +126,7 @@ function parsePracticeDecision(value: unknown, actions: PracticeAction[], board:
   const spotUrl = textValue(raw.spotUrl, 'spotUrl')
   if (!/^\/study\/(?!\/)[^\\]*$/.test(spotUrl)) throw new Error('无效的学习页链接。')
   return {
-    id: presentWriteId(raw.id, 'decision.id'), actionIndex, board: decisionBoard, grade, spotUrl,
+    writeKey: presentWriteKey(raw, 'decision.writeKey'), actionIndex, board: decisionBoard, grade, spotUrl,
     gtoScore: boundedNumber(raw.gtoScore, 'gtoScore', 0, 100),
     evLossBb: boundedNumber(raw.evLossBb, 'evLossBb'),
     evLossPotPct: boundedNumber(raw.evLossPotPct, 'evLossPotPct'),
@@ -158,7 +159,7 @@ function parsePracticeHandWrite(raw: Record<string, unknown>): PracticeHandWrite
   if (status !== 'completed' && raw.result !== undefined) throw new Error('手牌完成后才能保存结算。')
   const actions = raw.actions.map(parsePracticeAction)
   return {
-    id: presentWriteId(raw.id, 'id'), sessionId: textValue(raw.sessionId, 'sessionId'),
+    writeKey: presentWriteKey(raw, 'writeKey'), sessionId: textValue(raw.sessionId, 'sessionId'),
     format: textValue(raw.format, 'format'), potType: textValue(raw.potType, 'potType'),
     heroPos: textValue(raw.heroPos, 'heroPos'), holeCards, board, status, actions,
     revision: sequenceNumber(raw.revision, 'revision'),
@@ -174,6 +175,7 @@ export function createPracticeActions(service: PracticeService) {
       if (!actor.ok) return actor.response
       const q = context.url.searchParams
       return json(service.listDrills(actor.user.id, {
+        id: q.get('id') ?? undefined,
         type: (q.get('type') as any) ?? 'all',
         format: q.get('format') ?? 'any',
         starredOnly: q.get('starred') === 'true',
@@ -282,7 +284,7 @@ export function createPracticeActions(service: PracticeService) {
       try {
         const b = await readJsonBody(context.request)
         const created = service.createSessionRecord(actor.user.id, {
-          drillId: b.drillId ?? null,
+          drillId: b.drillId == null ? null : textValue(b.drillId, 'drillId', true) || null,
           name: String(b.name || 'Practice Session'),
           format: String(b.format || 'Cash'),
           handsCount: Number(b.handsCount ?? 0),
@@ -294,7 +296,7 @@ export function createPracticeActions(service: PracticeService) {
           freqDiffAvg: Number(b.freqDiffAvg ?? 0),
           starred: Boolean(b.starred),
           gradingCounts: b.gradingCounts ?? { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
-        }, practiceWriteId(b.id))
+        }, practiceWriteKey(b))
         return json(created, 201)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '创建 Session 失败。' }, 400)
@@ -360,8 +362,16 @@ export function createPracticeActions(service: PracticeService) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
       try {
-        const write = parsePracticeHandWrite(await readJsonBody(context.request))
+        const raw = await readJsonBody(context.request)
+        const write = parsePracticeHandWrite(raw)
         const created = service.recordPracticeHand(actor.user.id, write)
+        // Trainer tabs opened before the upgrade still acknowledge the write by its UUID.
+        const legacyWrite = raw.writeKey === undefined &&
+          (raw.decision as Record<string, unknown> | undefined)?.writeKey === undefined
+        if (legacyWrite) return json({
+          id: created.writeKey,
+          ...(created.decisionWriteKey === undefined ? {} : { decisionId: created.decisionWriteKey }),
+        }, 201)
         return json(created, 201)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '保存练习手牌失败。' }, 400)
@@ -373,13 +383,15 @@ export function createPracticeActions(service: PracticeService) {
       if (!actor.ok) return actor.response
       try {
         const b = await readJsonBody(context.request)
-        if (typeof b.id !== 'string' || !b.id.trim()) {
+        const id = b.id
+        if (!((typeof id === 'string' && id.trim()) ||
+              (typeof id === 'number' && Number.isSafeInteger(id) && id > 0))) {
           return json({ error: '缺少有效的手牌 id。' }, 400)
         }
         if (typeof b.starred !== 'boolean') {
           return json({ error: 'starred 必须为布尔值。' }, 400)
         }
-        const ok = service.togglePracticeHandStar(actor.user.id, b.id, b.starred)
+        const ok = service.togglePracticeHandStar(actor.user.id, id, b.starred)
         return ok ? json({ ok: true }) : json({ error: '未找到手牌。' }, 404)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '更新手牌状态失败。' }, 400)

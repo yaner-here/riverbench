@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
+import type { PracticeHandWriteResult } from '../app/data/public/practice-records.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
@@ -440,7 +441,7 @@ test('Practice keeps one hand, its star and its latest action history across lat
     const turn = {
       ...first, revision: 2, actions: actions.slice(0, 3), board: 'AsKd7c4h',
       decision: {
-        ...first.decision, id: crypto.randomUUID(), actionIndex: 2, board: 'AsKd7c4h', grade: 'mistake',
+        ...first.decision, writeKey: crypto.randomUUID(), actionIndex: 2, board: 'AsKd7c4h', grade: 'mistake',
         gtoScore: 40, evLossBb: 1.5, evLossPotPct: 10, freqDiffPct: 20,
       },
     }
@@ -451,42 +452,75 @@ test('Practice keeps one hand, its star and its latest action history across lat
 
     const started = await request(hands, 'POST', first)
     expect(started.status).toBe(201)
-    expect(await started.json()).toEqual({ id: first.id, decisionId: first.decision.id })
-    expect((await request(hands, 'PATCH', { id: first.id, starred: true })).status).toBe(200)
+    const firstWrite = await started.json() as Required<PracticeHandWriteResult>
+    expect(firstWrite).toMatchObject({ writeKey: first.writeKey, decisionWriteKey: first.decision.writeKey })
+    expect(Number.isSafeInteger(firstWrite.id)).toBe(true)
+    expect(firstWrite.id).toBeGreaterThan(0)
+    expect(Number.isSafeInteger(firstWrite.decisionId)).toBe(true)
+    expect(firstWrite.decisionId).toBeGreaterThan(0)
+    expect((await request(hands, 'PATCH', { id: firstWrite.id, starred: true })).status).toBe(200)
     expect((await request(hands, 'POST', completed)).status).toBe(201)
-    for (const update of [turn, first, turn, completed]) {
+
+    const lateTurn = await request(hands, 'POST', turn)
+    expect(lateTurn.status).toBe(201)
+    const turnWrite = await lateTurn.json() as Required<PracticeHandWriteResult>
+    expect(turnWrite).toMatchObject({ id: firstWrite.id, writeKey: first.writeKey, decisionWriteKey: turn.decision.writeKey })
+    expect(Number.isSafeInteger(turnWrite.decisionId)).toBe(true)
+    expect(turnWrite.decisionId).toBeGreaterThan(firstWrite.decisionId)
+    for (const [update, expected] of [
+      [first, firstWrite], [turn, turnWrite], [completed, { id: firstWrite.id, writeKey: first.writeKey }],
+    ] as const) {
       const retry = await request(hands, 'POST', update)
       expect(retry.status).toBe(201)
-      expect(await retry.json()).toMatchObject({ id: first.id, ...(update.decision ? { decisionId: update.decision.id } : {}) })
+      expect(await retry.json()).toEqual(expected)
     }
 
     for (const conflict of [
-      { ...completed, revision: 4, decision: { ...turn.decision, id: crypto.randomUUID() } },
+      { ...completed, revision: 4, decision: { ...turn.decision, writeKey: crypto.randomUUID() } },
       { ...completed, result: { ...completed.result, potBb: 16.1 } },
       { ...turn, decision: { ...turn.decision, gtoScore: 25 } },
     ]) {
       expect((await request(hands, 'POST', conflict)).status).toBe(400)
     }
 
-    const stored = await (await request(`${hands}${first.id}/`)).json()
+    const stored = await (await request(`${hands}${firstWrite.id}/`)).json()
     expect(stored).toMatchObject({
-      id: first.id, revision: 3, board: completed.board, status: 'completed', result: completed.result,
+      id: firstWrite.id, revision: 3, board: completed.board, status: 'completed', result: completed.result,
       starred: true, actions,
     })
-    expect(stored.decisions).toMatchObject([first.decision, turn.decision])
+    const { writeKey: firstDecisionKey, ...firstDecision } = first.decision
+    const { writeKey: turnDecisionKey, ...turnDecision } = turn.decision
+    expect(stored.decisions).toEqual([
+      { ...firstDecision, id: firstWrite.decisionId },
+      { ...turnDecision, id: turnWrite.decisionId },
+    ])
+    expect(await (await request(`${hands}${first.writeKey}/`)).json()).toEqual(stored)
     const listed = await (await request(`${hands}?sessionId=${session.id}&starred=true`)).json()
     expect(listed.total).toBe(1)
-    expect(listed.rows.map((row: { id: string }) => row.id)).toEqual([first.id])
+    expect(listed.rows.map((row: { id: number }) => row.id)).toEqual([firstWrite.id])
     expect(await (await request(`${sessions}${session.id}/`)).json()).toMatchObject({
       id: session.id, handsCount: 1, movesCount: 2, mistakesCount: 1, gtoScoreAvg: 70, evLossTotal: 1.5,
     })
     expect(await (await request(`${hands}totals/`)).json()).toMatchObject({ handsCount: 1, movesCount: 2 })
 
     const replayed = practiceHandWrite({ sessionId: session.id, heroPos: 'BB', board: first.board, holeCards: first.holeCards })
-    expect((await request(hands, 'POST', replayed)).status).toBe(201)
+    const legacyWrite = await request(hands, 'POST', {
+      ...replayed, writeKey: undefined, id: replayed.writeKey,
+      decision: { ...replayed.decision, writeKey: undefined, id: replayed.decision.writeKey },
+    })
+    expect(legacyWrite.status).toBe(201)
+    expect(await legacyWrite.json()).toEqual({ id: replayed.writeKey, decisionId: replayed.decision.writeKey })
+    const canonicalRetry = await request(hands, 'POST', replayed)
+    expect(canonicalRetry.status).toBe(201)
+    const replayWrite = await canonicalRetry.json() as PracticeHandWriteResult
+    expect(Number.isSafeInteger(replayWrite.id)).toBe(true)
+    expect(replayWrite.id).toBeGreaterThan(firstWrite.id)
+    expect(await (await request(`${hands}${replayed.writeKey}/`)).json()).toMatchObject({
+      id: replayWrite.id, decisions: [{ id: replayWrite.decisionId }],
+    })
     const page = await (await request(`${hands}?limit=1`)).json()
     expect(page.total).toBe(2)
-    const outsideFirstPage = page.rows[0].id === first.id ? replayed.id : first.id
+    const outsideFirstPage = page.rows[0].id === firstWrite.id ? replayWrite.id : firstWrite.id
     expect(await (await request(`${hands}${outsideFirstPage}/`)).json()).toMatchObject({ id: outsideFirstPage })
     const otherSession = await (await request(sessions, 'POST', { name: 'Another session' })).json()
     const sessionPage = await (await request(`${sessions}?limit=1`)).json()

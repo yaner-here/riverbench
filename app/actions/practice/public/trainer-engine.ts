@@ -1379,7 +1379,7 @@ export function createIdleTable(index: number, settings: TrainerSettings): Train
   return {
     tableIndex: index,
     handNo: 0,
-    handId: '',
+    handWriteKey: '',
     recordRevision: 0,
     recordStatus: 'in_progress',
     phase: 'idle',

@@ -24,6 +24,7 @@ import type {
   PracticeSessionRecord,
   PracticeHandRecord,
   PracticeHandWrite,
+  PracticeHandWriteResult,
   PracticeHandFilter,
   PracticeStatsOverview,
   RangeBuilderAttemptRecord,
@@ -54,7 +55,6 @@ export interface PublicUser {
 }
 
 export interface CreateUserInput {
-  id?: string
   email: string
   displayName: string
   passwordHash: string
@@ -64,7 +64,8 @@ export interface CreateUserInput {
 }
 
 export interface SessionRecord {
-  id: string
+  id: number
+  token: string
   userId: string
   expiresAt: number
   createdAt: number
@@ -109,8 +110,8 @@ export interface IUserRepository {
   createUser(input: CreateUserInput): UserRecord
   updateUser(id: string, patch: Partial<Pick<UserRecord, 'displayName' | 'role' | 'subscriptionTier' | 'monthlyHandLimit'>>): UserRecord | null
   createSession(userId: string, ttlMs: number): SessionRecord
-  findSession(sessionId: string): { session: SessionRecord; user: PublicUser } | null
-  deleteSession(sessionId: string): void
+  findSession(token: string): { session: SessionRecord; user: PublicUser } | null
+  deleteSession(token: string): void
   deleteExpiredSessions(now: number): number
 }
 
@@ -179,19 +180,19 @@ export interface IHandAnalysisRepository {
 }
 
 export interface IPracticeRepository {
-  listDrills(userId: string, opts?: { type?: 'my' | 'public' | 'all'; format?: string; starredOnly?: boolean; tag?: string }): PracticeDrillRecord[]
-  createDrill(userId: string, input: Omit<PracticeDrillRecord, 'id' | 'userId' | 'isPublic' | 'handsPlayed' | 'avgGtoScore' | 'createdAt' | 'updatedAt'>): PracticeDrillRecord
+  listDrills(userId: string, opts?: { id?: string; type?: 'my' | 'public' | 'all'; format?: string; starredOnly?: boolean; tag?: string }): PracticeDrillRecord[]
+  createDrill(userId: string, input: Omit<PracticeDrillRecord, 'id' | 'userId' | 'isPublic' | 'presetKey' | 'handsPlayed' | 'avgGtoScore' | 'createdAt' | 'updatedAt'>): PracticeDrillRecord
   updateDrill(userId: string, id: string, patch: Partial<Pick<PracticeDrillRecord, 'name' | 'format' | 'tags' | 'starred' | 'sortOrder' | 'configJson'>>): PracticeDrillRecord | null
   deleteDrill(userId: string, id: string): boolean
   listSessions(userId: string, opts?: { format?: string; starredOnly?: boolean; limit?: number }): PracticeSessionRecord[]
   getPracticeSession(userId: string, id: string): PracticeSessionRecord | null
-  createSessionRecord(userId: string, input: Omit<PracticeSessionRecord, 'id' | 'userId' | 'createdAt'>, id?: string): PracticeSessionRecord
+  createSessionRecord(userId: string, input: Omit<PracticeSessionRecord, 'id' | 'userId' | 'createdAt'>, writeKey?: string): PracticeSessionRecord
   updateSession(userId: string, id: string, patch: { starred?: boolean; name?: string }): PracticeSessionRecord | null
   toggleSessionStar(userId: string, id: string, starred: boolean): boolean
   listPracticeHands(userId: string, filter?: PracticeHandFilter): { rows: PracticeHandRecord[]; total: number }
-  getPracticeHand(userId: string, id: string): PracticeHandRecord | null
-  recordPracticeHand(userId: string, input: PracticeHandWrite): { id: string; decisionId?: string }
-  togglePracticeHandStar(userId: string, id: string, starred: boolean): boolean
+  getPracticeHand(userId: string, id: string | number): PracticeHandRecord | null
+  recordPracticeHand(userId: string, input: PracticeHandWrite): PracticeHandWriteResult
+  togglePracticeHandStar(userId: string, id: string | number, starred: boolean): boolean
   getPracticeTotals(userId: string, opts?: { format?: string }): PracticeStatsOverview
   listRangeBuilderAttempts(userId: string, opts?: { limit?: number }): RangeBuilderAttemptRecord[]
   saveRangeBuilderAttempt(userId: string, input: Omit<RangeBuilderAttemptRecord, 'id' | 'userId' | 'createdAt'>): RangeBuilderAttemptRecord

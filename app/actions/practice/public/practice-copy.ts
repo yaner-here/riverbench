@@ -1,5 +1,5 @@
 import type { Handle } from 'remix/component'
-import type { PracticeDecisionInput, PracticeHandStatus } from '../../../data/public/practice-records.ts'
+import type { PracticeDecisionRecord, PracticeHandStatus } from '../../../data/public/practice-records.ts'
 import type { LocaleCode } from '../../../ui/public/i18n.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
@@ -82,13 +82,13 @@ export function practiceCopy<Props>(handle: Handle<Props>) {
         .replace('仅 SB 可首入跟注', 'SB completion only').replace('可首入跟注', 'Open limps allowed')
         .replace('仅小盲可补齐', 'SB completion only').replace('允许冷跟', 'Cold calls allowed')
         .replace(/(?:禁止|无)冷跟/, 'No cold calls').replace('研究树 Research', 'Research tree').replace('常规', 'Regular'),
-    drillName: (drill: Pick<PracticeDrillItem, 'id' | 'name' | 'isPublic'>) =>
-      zh && drill.isPublic ? ZH_BUILT_IN_DRILLS[drill.id] ?? drill.name : drill.name,
+    drillName: (drill: Pick<PracticeDrillItem, 'name' | 'isPublic' | 'presetKey'>) =>
+      zh && drill.isPublic && drill.presetKey ? ZH_BUILT_IN_DRILLS[drill.presetKey] ?? drill.name : drill.name,
     pot: (value: string) => POT_TYPES[value]?.[zh ? 0 : 1] ?? value,
     opponent: (value: OpponentStyle) => OPPONENTS[value][zh ? 0 : 1],
     street: (value: string) => formatPracticeStreet(value, locale),
     action: (value: string) => formatPracticeAction(value, locale),
-    recordedAction: ({ label, code, decision }: { label: string; code: string; decision?: PracticeDecisionInput }) =>
+    recordedAction: ({ label, code, decision }: { label: string; code: string; decision?: PracticeDecisionRecord }) =>
       decision?.answer?.frequencies ? text('频率答题', 'Frequency answer') : formatPracticeAction(label || code, locale),
   }
 }

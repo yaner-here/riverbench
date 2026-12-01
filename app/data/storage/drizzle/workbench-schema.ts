@@ -6,7 +6,8 @@ import type { RangeStrategyGrid } from '../../public/range-strategies.ts'
 /** Multi-User Application Database Schema (data/workbench.sqlite) */
 
 export const users = sqliteTable('users', {
-  id: text('id').primaryKey(),
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  legacyId: text('legacy_id').unique(),
   email: text('email').notNull().unique(),
   displayName: text('display_name').notNull(),
   passwordHash: text('password_hash').notNull(),
@@ -20,8 +21,9 @@ export const users = sqliteTable('users', {
 export const sessions = sqliteTable(
   'sessions',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    token: text('token').notNull().unique(),
+    userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     expiresAt: integer('expires_at').notNull(),
@@ -31,8 +33,10 @@ export const sessions = sqliteTable(
 )
 
 export const userSettings = sqliteTable('user_settings', {
-  userId: text('user_id')
-    .primaryKey()
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  userId: integer('user_id')
+    .notNull()
+    .unique()
     .references(() => users.id, { onDelete: 'cascade' }),
   locale: text('locale').notNull().default('zh'),
   variant: text('variant').notNull().default('nlholdem'),
@@ -47,8 +51,9 @@ export const userSettings = sqliteTable('user_settings', {
 export const savedSpots = sqliteTable(
   'saved_spots',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    legacyId: text('legacy_id').unique(),
+    userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
@@ -65,8 +70,9 @@ export const savedSpots = sqliteTable(
 export const analysisBatches = sqliteTable(
   'analysis_batches',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    legacyId: text('legacy_id').unique(),
+    userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     source: text('source').notNull(),
@@ -85,11 +91,12 @@ export const analysisBatches = sqliteTable(
 export const handHistories = sqliteTable(
   'hand_histories',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    legacyId: text('legacy_id').unique(),
+    userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    batchId: text('batch_id')
+    batchId: integer('batch_id')
       .notNull()
       .references(() => analysisBatches.id, { onDelete: 'cascade' }),
     externalHandId: text('external_hand_id').notNull().default(''),
@@ -141,13 +148,15 @@ export const handHistories = sqliteTable(
 export const quotaUsageLogs = sqliteTable(
   'quota_usage_logs',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    legacyId: text('legacy_id').unique(),
+    userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     monthKey: text('month_key').notNull(),
     handsCount: integer('hands_count').notNull(),
-    batchId: text('batch_id'),
+    batchId: integer('batch_id'),
+    legacyBatchId: text('legacy_batch_id'),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [index('idx_quota_usage_user_month').on(t.userId, t.monthKey)],
@@ -156,8 +165,9 @@ export const quotaUsageLogs = sqliteTable(
 export const savedFilters = sqliteTable(
   'saved_filters',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    legacyId: text('legacy_id').unique(),
+    userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     scope: text('scope').notNull(),
@@ -171,8 +181,9 @@ export const savedFilters = sqliteTable(
 export const practiceDrills = sqliteTable(
   'practice_drills',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id').references(() => users.id, { onDelete: 'cascade' }),
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    legacyId: text('legacy_id').unique(),
+    userId: integer('user_id').references(() => users.id, { onDelete: 'cascade' }),
     isPublic: integer('is_public').notNull().default(0),
     name: text('name').notNull(),
     format: text('format').notNull(),
@@ -191,11 +202,13 @@ export const practiceDrills = sqliteTable(
 export const practiceSessions = sqliteTable(
   'practice_sessions',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    writeKey: text('write_key').notNull().unique(),
+    userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
-    drillId: text('drill_id'),
+    drillId: integer('drill_id'),
+    legacyDrillId: text('legacy_drill_id'),
     name: text('name').notNull(),
     format: text('format').notNull(),
     handsCount: integer('hands_count').notNull().default(0),
@@ -222,9 +235,10 @@ export const practiceSessions = sqliteTable(
 export const practiceHands = sqliteTable(
   'practice_hands',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id').notNull(),
-    sessionId: text('session_id').notNull(),
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    writeKey: text('write_key').notNull().unique(),
+    userId: integer('user_id').notNull(),
+    sessionId: integer('session_id').notNull(),
     format: text('format').notNull(),
     potType: text('pot_type').notNull(),
     heroPos: text('hero_pos').notNull(),
@@ -252,8 +266,9 @@ export const practiceHands = sqliteTable(
 export const practiceDecisions = sqliteTable(
   'practice_decisions',
   {
-    id: text('id').primaryKey(),
-    handId: text('hand_id').notNull().references(() => practiceHands.id, { onDelete: 'cascade' }),
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    writeKey: text('write_key').notNull().unique(),
+    handId: integer('hand_id').notNull().references(() => practiceHands.id, { onDelete: 'cascade' }),
     actionIndex: integer('action_index').notNull(),
     board: text('board').notNull(),
     grade: text('grade').$type<PracticeGrade>().notNull(),
@@ -272,11 +287,42 @@ export const practiceDecisions = sqliteTable(
   ],
 )
 
+// Original decision snapshots retained by the hand-grain migration.
+export const practiceLegacyDecisions = sqliteTable(
+  'practice_legacy_decisions',
+  {
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    legacyId: text('legacy_id').unique(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    sessionId: integer('session_id').notNull().references(() => practiceSessions.id, { onDelete: 'cascade' }),
+    format: text('format').notNull(),
+    potType: text('pot_type').notNull(),
+    heroPos: text('hero_pos').notNull(),
+    holeCards: text('hole_cards').notNull(),
+    board: text('board').notNull(),
+    grade: text('grade').notNull(),
+    gtoScore: real('gto_score').notNull(),
+    evLossBb: real('ev_loss_bb').notNull(),
+    evLossPotPct: real('ev_loss_pot_pct').notNull(),
+    freqDiffPct: real('freq_diff_pct').notNull(),
+    actionsJson: text('actions_json').notNull(),
+    spotUrl: text('spot_url').notNull(),
+    starred: integer('starred').notNull().default(0),
+    createdAt: integer('created_at').notNull(),
+    sourceHandId: text('hand_id'),
+  },
+  (t) => [
+    index('idx_practice_hands_user').on(t.userId, t.potType, t.createdAt),
+    index('idx_practice_hands_user_session_hand').on(t.userId, t.sessionId, t.sourceHandId),
+  ],
+)
+
 export const rangeBuilderAttempts = sqliteTable(
   'range_builder_attempts',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id')
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    legacyId: text('legacy_id').unique(),
+    userId: integer('user_id')
       .notNull()
       .references(() => users.id, { onDelete: 'cascade' }),
     gametype: text('gametype').notNull(),
@@ -293,8 +339,9 @@ export const rangeBuilderAttempts = sqliteTable(
 export const rangeStrategies = sqliteTable(
   'range_strategies',
   {
-    id: text('id').primaryKey(),
-    userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    legacyId: text('legacy_id').unique(),
+    userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     gametype: text('gametype').notNull(),
     depth: text('depth').notNull(),

@@ -1,7 +1,7 @@
 import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import type { PracticeAction, PracticeDecisionInput } from '../../../data/public/practice-records.ts'
+import type { PracticeAction, PracticeDecisionRecord } from '../../../data/public/practice-records.ts'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, GradeBadgeIcon, parseCards } from '../../../ui/public/icons.tsx'
 import { recordedStudyHref, type PracticeHandItem, type PracticeSub } from './practice-types.ts'
@@ -9,7 +9,7 @@ import { formatPracticeStreet, practiceCopy } from './practice-copy.ts'
 
 export interface HandTurnStep extends PracticeAction {
   index: number
-  decision?: PracticeDecisionInput
+  decision?: PracticeDecisionRecord
   decisionNumber?: number
 }
 
@@ -41,7 +41,7 @@ export function PracticeHandDetailDialog(handle: Handle<{
   onPrevHand?: () => void
   onNextHand?: () => void
   onClose: () => void
-  onOpenSession?: (sessionId: string, handId?: string, turnIdx?: number) => void
+  onOpenSession?: (sessionId: string, handId?: number, turnIdx?: number) => void
   onOpenHandInList?: (hand: PracticeHandItem, turnIdx?: number) => void
   onNavigate?: (sub: PracticeSub, query?: string, sessionId?: string) => void
 }>) {

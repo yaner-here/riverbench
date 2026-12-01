@@ -58,9 +58,9 @@ async function saveAccountSettings(context: AppContext, account: AccountService,
   }
 }
 
-async function signInHeaders(sessionId: string) {
+async function signInHeaders(token: string) {
   const headers = new Headers()
-  headers.append('Set-Cookie', await sessionCookie.serialize(sessionId))
+  headers.append('Set-Cookie', await sessionCookie.serialize(token))
   headers.append('Set-Cookie', await logoutCookie.serialize('', { maxAge: 0 }))
   headers.set('Cache-Control', 'no-store')
   return headers
@@ -83,7 +83,7 @@ export function createAccountActions(account: AccountService) {
           return json({ error: '邮箱或密码错误。' }, 401)
         }
         const { user, session } = signedIn
-        const headers = await signInHeaders(session.id)
+        const headers = await signInHeaders(session.token)
 
         if (isForm) {
           headers.set('Location', '/')
@@ -112,7 +112,7 @@ export function createAccountActions(account: AccountService) {
         const registered = account.register(email, displayName, password)
         if (!registered) return json({ error: '该邮箱已注册。' }, 409)
         const { user, settings, session } = registered
-        const headers = await signInHeaders(session.id)
+        const headers = await signInHeaders(session.token)
 
         if (isForm) {
           headers.set('Location', '/')
@@ -127,8 +127,8 @@ export function createAccountActions(account: AccountService) {
 
     async authLogout(context: AppContext) {
       const auth = context.get(AuthKey)
-      if (auth?.sessionId) {
-        account.endSession(auth.sessionId)
+      if (auth?.sessionToken) {
+        account.endSession(auth.sessionToken)
       }
       const headers = new Headers()
       headers.append('Set-Cookie', await sessionCookie.serialize('', { maxAge: 0 }))
@@ -159,7 +159,7 @@ export function createAccountActions(account: AccountService) {
         headers: {
           'Content-Type': 'application/json',
           'Cache-Control': 'no-store',
-          'Set-Cookie': await sessionCookie.serialize(session.id),
+          'Set-Cookie': await sessionCookie.serialize(session.token),
         },
       })
     },

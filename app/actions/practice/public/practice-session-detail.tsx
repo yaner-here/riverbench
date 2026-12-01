@@ -139,7 +139,7 @@ export function PracticeSessionDetailView(handle: Handle<{
         const targetTurn = pendingDeepLinkTurn
         pendingDeepLinkHandId = ''
         pendingDeepLinkTurn = undefined
-        if (found && linkedHand?.sessionId === targetId) openHandModal(linkedHand, targetTurn)
+        if (found && linkedHand?.sessionId === found.id) openHandModal(linkedHand, targetTurn)
         else if (found) error = practiceCopy(handle).text('该对局不在此对局集中。', 'This hand is not part of this session.')
       }
     } catch (err) {

@@ -77,8 +77,8 @@ test('migrating cumulative decision records preserves actions, stars and archive
       const restored = migrated.practice.getPracticeHand('old-user', 'old-hand')
       expect(restored).toMatchObject({ status: 'partial', board: 'AsKd7c4h', starred: true, actions: latestActions })
       expect(restored?.decisions).toMatchObject([
-        { id: 'old-move-1', board: 'AsKd7c', actionIndex: 0, gtoScore: 100 },
-        { id: 'old-move-2', board: 'AsKd7c4h', actionIndex: 2, gtoScore: 40 },
+        { id: expect.any(Number), board: 'AsKd7c', actionIndex: 0, gtoScore: 100 },
+        { id: expect.any(Number), board: 'AsKd7c4h', actionIndex: 2, gtoScore: 40 },
       ])
       const standalone = migrated.practice.getPracticeHand('old-user', 'legacy-without-hand-id')
       expect(standalone).toMatchObject({ status: 'partial', board: 'AsKd7c', actions: [], decisions: [], grade: null })
@@ -86,7 +86,7 @@ test('migrating cumulative decision records preserves actions, stars and archive
       const fresh = new Database(workbenchDbPath)
       try {
         expect(fresh.query('SELECT count(*) AS n FROM practice_legacy_decisions').get()).toEqual({ n: 3 })
-        expect(fresh.query(`SELECT grade, gto_score FROM practice_legacy_decisions WHERE id = 'legacy-without-hand-id'`).get())
+        expect(fresh.query(`SELECT grade, gto_score FROM practice_legacy_decisions WHERE legacy_id = 'legacy-without-hand-id'`).get())
           .toEqual({ grade: 'best', gto_score: 100 })
         expect(fresh.query('PRAGMA foreign_key_check').all()).toEqual([])
       } finally {
@@ -269,9 +269,10 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
 
       // Sessions
       const sA = ctx.users.createSession(userA.id, 60_000)
-      expect(ctx.users.findSession(sA.id)?.user.id).toBe(userA.id)
-      ctx.users.deleteSession(sA.id)
-      expect(ctx.users.findSession(sA.id)).toBeNull()
+      expect(Number.isSafeInteger(sA.id)).toBe(true)
+      expect(ctx.users.findSession(sA.token)?.user.id).toBe(userA.id)
+      ctx.users.deleteSession(sA.token)
+      expect(ctx.users.findSession(sA.token)).toBeNull()
 
       // Settings isolation
       ctx.settings.upsertSettings(userA.id, { locale: 'en', variant: 'plo4' })
@@ -467,7 +468,7 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
         gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
       })
       const hand = practiceHandWrite({ sessionId: sessCustom.id, holeCards: 'AsKd', board: 'Qs7h2c' })
-      ctx.practice.recordPracticeHand(userA.id, hand)
+      const recorded = ctx.practice.recordPracticeHand(userA.id, hand)
       ctx.practice.recordPracticeHand(userA.id, practiceHandWrite({
         sessionId: sessCustom.id, holeCards: 'JhTd', board: 'AdKc4s',
         grade: 'mistake', gtoScore: 60, evLossBb: 1.4, evLossPotPct: 22, freqDiffPct: 35,
@@ -485,7 +486,8 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
       const filteredBySess = ctx.practice.listPracticeHands(userA.id, { sessionId: sessCustom.id })
       expect(filteredBySess.total).toBe(2)
       expect(ctx.practice.listPracticeHands(userB.id, { sessionId: sessCustom.id }).total).toBe(0)
-      expect(ctx.practice.getPracticeHand(userB.id, hand.id)).toBeNull()
+      expect(ctx.practice.getPracticeHand(userB.id, recorded.id)).toBeNull()
+      expect(ctx.practice.getPracticeHand(userB.id, hand.writeKey)).toBeNull()
       expect(ctx.practice.getPracticeSession(userB.id, sessCustom.id)).toBeNull()
 
       const updatedDrillA = ctx.practice.listDrills(userA.id, { type: 'my' })[0]!
@@ -533,19 +535,28 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
       })
       const turn = { ...input, board: '7c4h2s9d', revision: 2,
         actions: [...input.actions, { ...input.actions[0]!, street: 'turn' as const }],
-        decision: { ...input.decision, id: crypto.randomUUID(), actionIndex: 1, board: '7c4h2s9d' },
+        decision: { ...input.decision, writeKey: crypto.randomUUID(), actionIndex: 1, board: '7c4h2s9d' },
       }
       const river = { ...input, board: '7c4h2s9dTc', revision: 3,
         actions: [...turn.actions, { ...input.actions[0]!, street: 'river' as const }],
-        decision: { ...input.decision, id: crypto.randomUUID(), actionIndex: 2, board: '7c4h2s9dTc' },
+        decision: { ...input.decision, writeKey: crypto.randomUUID(), actionIndex: 2, board: '7c4h2s9dTc' },
       }
       const different = practiceHandWrite({
         sessionId: session.id, heroPos: 'BB', holeCards: 'AsKd', board: '7c4h2s', grade: 'mistake',
         gtoScore: 40, evLossBb: 0.004, freqDiffPct: 0.04,
       })
-      for (const write of [input, input, river, turn, different]) {
-        expect(ctx.practice.recordPracticeHand(user.id, write)).toMatchObject({ id: write.id, decisionId: write.decision.id })
-      }
+      const [initial, retried, latest, late, other] = [input, input, river, turn, different].map((write) => {
+        const result = ctx.practice.recordPracticeHand(user.id, write)
+        expect(Number.isSafeInteger(result.id)).toBe(true)
+        expect(Number.isSafeInteger(result.decisionId)).toBe(true)
+        expect(result).toMatchObject({
+          writeKey: write.writeKey, decisionWriteKey: write.decision.writeKey,
+        })
+        return result
+      })
+      expect(retried).toEqual(initial!)
+      expect([latest!.id, late!.id]).toEqual([initial!.id, initial!.id])
+      expect(other!.id).toBeGreaterThan(initial!.id)
       const sqlite = new Database(join(dir, 'wb.sqlite'))
       try {
         expect(sqlite.query('SELECT count(*) AS n FROM practice_hands WHERE session_id = ?').get(session.id)).toEqual({ n: 2 })
@@ -558,8 +569,12 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
         gradingCounts: { best: 3, mistake: 1 },
       })
       expect(ctx.practice.listDrills(user.id, { type: 'my' })[0]).toMatchObject({ handsPlayed: 2, avgGtoScore: 85 })
-      expect(ctx.practice.getPracticeHand(user.id, input.id)).toMatchObject({
-        revision: 3, board: river.board, decisions: [input.decision, turn.decision, river.decision],
+      expect(ctx.practice.getPracticeHand(user.id, initial!.id)).toMatchObject({
+        revision: 3, board: river.board, decisions: [
+          { id: initial!.decisionId, actionIndex: 0 },
+          { id: late!.decisionId, actionIndex: 1 },
+          { id: latest!.decisionId, actionIndex: 2 },
+        ],
       })
     })
   })

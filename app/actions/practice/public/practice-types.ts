@@ -1,6 +1,6 @@
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 import type { BrowserSolveResult } from '../../../data/public/browser-cfr.ts'
-import type { PracticeAction, PracticeHandRecord, PracticeHandWrite } from '../../../data/public/practice-records.ts'
+import type { PracticeAction, PracticeDrillRecord, PracticeHandRecord, PracticeHandWrite } from '../../../data/public/practice-records.ts'
 import { routes } from '../../../routes.ts'
 import type {
   GtoBlockerImpact,
@@ -84,21 +84,7 @@ export interface SpotSolutionPayload {
   blockers: GtoBlockerImpact[]
 }
 
-export interface PracticeDrillItem {
-  id: string
-  userId: string | null
-  isPublic: boolean
-  name: string
-  format: DrillFormat
-  tags: string[]
-  starred: boolean
-  sortOrder: number
-  configJson: string
-  handsPlayed: number
-  avgGtoScore: number
-  createdAt: number
-  updatedAt: number
-}
+export type PracticeDrillItem = Omit<PracticeDrillRecord, 'format'> & { format: DrillFormat }
 
 export interface PracticeSessionItem {
   id: string
@@ -352,7 +338,7 @@ export interface TrainerTableState {
   simulation?: SparringHand
   tableIndex: number
   handNo: number
-  handId: string
+  handWriteKey: string
   recordRevision: number
   recordStatus: PracticeHandWrite['status']
   phase: 'idle' | 'loading' | 'awaiting_action' | 'after_action' | 'hand_complete'

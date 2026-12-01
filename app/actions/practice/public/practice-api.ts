@@ -8,7 +8,7 @@ import type {
   SpotSolutionPayload,
 } from './practice-types.ts'
 import type { GtoFlopReportRow, GtoSpotQuery } from '../../../data/public/gto-library-types.ts'
-import type { PracticeHandWrite, RangeBuilderAttemptRecord } from '../../../data/public/practice-records.ts'
+import type { PracticeHandWrite, PracticeHandWriteResult, RangeBuilderAttemptRecord } from '../../../data/public/practice-records.ts'
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -43,6 +43,7 @@ export async function apiGetPracticeTotals(format = 'any'): Promise<PracticeStat
 }
 
 export async function apiListDrills(opts?: {
+  id?: string
   type?: 'my' | 'public' | 'all'
   format?: string
   starred?: boolean
@@ -50,6 +51,7 @@ export async function apiListDrills(opts?: {
   withTotals?: boolean
 }): Promise<{ results: PracticeDrillItem[]; totals?: PracticeStatsOverview }> {
   const sp = new URLSearchParams()
+  if (opts?.id) sp.set('id', opts.id)
   if (opts?.type) sp.set('type', opts.type)
   if (opts?.format && opts.format !== 'any') sp.set('format', opts.format)
   if (opts?.starred) sp.set('starred', 'true')
@@ -112,7 +114,7 @@ export async function apiListSessions(opts?: {
 }
 
 export async function apiCreateSession(input: {
-  id?: string
+  writeKey?: string
   drillId?: string | null
   name: string
   format: string
@@ -175,18 +177,18 @@ export async function apiListPracticeHands(opts?: {
   return fetchJson(routes.workbenchApi.practiceHandsList.href() + (qs ? `?${qs}` : ''), { signal })
 }
 
-export function apiGetPracticeHand(id: string, signal?: AbortSignal): Promise<PracticeHandItem | null> {
-  return fetchRecord(routes.workbenchApi.practiceHandsGet.href({ id }), signal)
+export function apiGetPracticeHand(id: string | number, signal?: AbortSignal): Promise<PracticeHandItem | null> {
+  return fetchRecord(routes.workbenchApi.practiceHandsGet.href({ id: String(id) }), signal)
 }
 
-export async function apiRecordPracticeHand(input: PracticeHandWrite): Promise<{ id: string; decisionId?: string }> {
+export async function apiRecordPracticeHand(input: PracticeHandWrite): Promise<PracticeHandWriteResult> {
   return fetchJson(routes.workbenchApi.practiceHandsCreate.href(), {
     method: 'POST',
     body: JSON.stringify(input),
   })
 }
 
-export async function apiTogglePracticeHandStar(id: string, starred: boolean): Promise<{ ok: boolean }> {
+export async function apiTogglePracticeHandStar(id: string | number, starred: boolean): Promise<{ ok: boolean }> {
   return fetchJson(routes.workbenchApi.practiceHandsPatch.href(), {
     method: 'PATCH',
     body: JSON.stringify({ id, starred }),

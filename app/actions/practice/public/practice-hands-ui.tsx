@@ -243,11 +243,7 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                     </td>
                     <td class="text-text-secondary">{new Date(h.createdAt).toLocaleString(copy.dateLocale)}</td>
                     <td data-tst="practice-hand-id">
-                      <code class="block font-mono text-[11px] text-text-secondary" style={{
-                        inlineSize: '20ch',
-                        overflowWrap: 'anywhere',
-                        whiteSpace: 'normal',
-                      }}>{h.id}</code>
+                      <code class="font-mono text-[11px] tabular-nums text-text-secondary">{h.id}</code>
                     </td>
                     <td>
                       {h.sessionId ? (

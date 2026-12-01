@@ -1,7 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
-import { apiGetPracticeHand, apiListPracticeHands, apiListSessions, apiTogglePracticeHandStar } from './practice-api.ts'
+import { apiGetPracticeHand, apiGetPracticeSession, apiListPracticeHands, apiListSessions, apiTogglePracticeHandStar } from './practice-api.ts'
 import { PracticeHandDetailDialog } from './practice-hand-detail.tsx'
 import { type PracticeHandItem, type PracticeSessionItem, type PracticeSub } from './practice-types.ts'
 import { PracticeHandFilters, PracticeHandsTable } from './practice-hands-ui.tsx'
@@ -55,9 +55,9 @@ export function PracticeHandsView(handle: Handle<{
     pendingDeepLinkTurn = Number.isInteger(index) && index >= 0 ? index : undefined
   }
 
-  const openSessionDetail = (sessionId: string, handId?: string, turnIdx?: number) => {
+  const openSessionDetail = (sessionId: string, handId?: number, turnIdx?: number) => {
     const sp = new URLSearchParams()
-    if (handId) sp.set('handId', handId)
+    if (handId !== undefined) sp.set('handId', String(handId))
     if (turnIdx !== undefined) sp.set('turn', String(turnIdx))
     const q = sp.toString()
     if (handle.props.onNavigate) {
@@ -78,12 +78,13 @@ export function PracticeHandsView(handle: Handle<{
   const loadHands = async (signal?: AbortSignal) => {
     const seq = ++loadSeq
     const linkedHandId = pendingDeepLinkHandId
+    const requestedSessionId = sessionIdFilter
     loading = true
     void handle.update()
     try {
-      const [res, sessionsRes, linkedHand] = await Promise.all([
+      const [res, sessionsRes, linkedHand, filterSession] = await Promise.all([
         apiListPracticeHands({
-          sessionId: sessionIdFilter || undefined,
+          sessionId: requestedSessionId || undefined,
           potType,
           format,
           heroPos,
@@ -95,13 +96,18 @@ export function PracticeHandsView(handle: Handle<{
         }, signal),
         apiListSessions({ limit: 500 }).catch(() => ({ results: [] as PracticeSessionItem[] })),
         linkedHandId ? apiGetPracticeHand(linkedHandId, signal) : Promise.resolve(null),
+        requestedSessionId && !Object.hasOwn(sessionsById, requestedSessionId)
+          ? apiGetPracticeSession(requestedSessionId, signal)
+          : Promise.resolve(null),
       ])
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       hands = res.rows
       total = res.total
-      if (sessionsRes.results.length > 0) {
+      if (filterSession) sessionIdFilter = filterSession.id
+      if (sessionsRes.results.length > 0 || filterSession) {
         const nextMap: Record<string, PracticeSessionItem> = {}
         for (const s of sessionsRes.results) nextMap[s.id] = s
+        if (filterSession) nextMap[filterSession.id] = filterSession
         sessionsById = nextMap
       }
       error = ''

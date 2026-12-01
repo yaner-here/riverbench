@@ -154,11 +154,11 @@ describe('Practice workspace rendering and session views', () => {
       practiceHandWrite({ sessionId: 's1', heroPos: 'BB', holeCards: 'QcJd', board: 'Kc8h3s',
         grade: 'mistake', gtoScore: 55, evLossBb: 1.4, evLossPotPct: 12, freqDiffPct: 35 }),
     ]
-    const sampleHands: PracticeHandItem[] = writes.map(({ decision, ...hand }, index) => ({
+    const sampleHands: PracticeHandItem[] = writes.map(({ decision: { writeKey: _decisionKey, ...decision }, writeKey: _handKey, ...hand }, index) => ({
       ...hand,
-      id: `h${index + 1}`,
+      id: index + 1,
       userId: 'u1',
-      decisions: [decision],
+      decisions: [{ ...decision, id: index + 1 }],
       grade: decision.grade,
       gtoScore: decision.gtoScore,
       evLossBb: decision.evLossBb,
@@ -178,10 +178,10 @@ describe('Practice workspace rendering and session views', () => {
     expect(matchesSessionHandSearch(sampleHands[0]!, 'AsKs')).toBe(true)
     expect(matchesSessionHandSearch(sampleHands[1]!, 'AK')).toBe(false)
 
-    expect(filterSessionHands(sampleHands, { grade: 'mistake' }).map((h) => h.id)).toEqual(['h2'])
-    expect(filterSessionHands(sampleHands, { heroPos: 'BTN' }).map((h) => h.id)).toEqual(['h1'])
-    expect(filterSessionHands(sampleHands, { starredOnly: true }).map((h) => h.id)).toEqual(['h1'])
-    expect(filterSessionHands(sampleHands, { handSearch: 'qjo' }).map((h) => h.id)).toEqual(['h2'])
+    expect(filterSessionHands(sampleHands, { grade: 'mistake' }).map((h) => h.id)).toEqual([2])
+    expect(filterSessionHands(sampleHands, { heroPos: 'BTN' }).map((h) => h.id)).toEqual([1])
+    expect(filterSessionHands(sampleHands, { starredOnly: true }).map((h) => h.id)).toEqual([1])
+    expect(filterSessionHands(sampleHands, { handSearch: 'qjo' }).map((h) => h.id)).toEqual([2])
 
     const turnsParsed = parseHandTurns({
       ...sampleHands[0]!,

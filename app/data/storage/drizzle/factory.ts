@@ -17,7 +17,7 @@ export interface CreateDrizzleStorageOptions {
 
 const PUBLIC_WORKBENCH_DRILLS = [
   {
-    id: 'rwb-public-btn-vs-bb-srp',
+    legacyId: 'rwb-public-btn-vs-bb-srp',
     name: 'BTN Open vs BB Defend (SRP 100bb Flop C-Bet)',
     format: 'Cash',
     tags: ['Postflop', 'SRP', 'IP C-Bet'],
@@ -32,7 +32,7 @@ const PUBLIC_WORKBENCH_DRILLS = [
     },
   },
   {
-    id: 'rwb-public-bb-vs-co-3bet',
+    legacyId: 'rwb-public-bb-vs-co-3bet',
     name: 'BTN Open vs BB 3-Bet (100bb 4-Bet Defense)',
     format: 'Cash',
     tags: ['3-Bet Pot', 'Defense', 'Preflop'],
@@ -47,7 +47,7 @@ const PUBLIC_WORKBENCH_DRILLS = [
     },
   },
   {
-    id: 'rwb-public-sb-limp-bb',
+    legacyId: 'rwb-public-sb-limp-bb',
     name: '6-Max NL25 Short-Stack SRP (30bb Flop Defense)',
     format: 'Cash',
     tags: ['Shortstack', 'SRP', 'NL25'],
@@ -62,7 +62,7 @@ const PUBLIC_WORKBENCH_DRILLS = [
     },
   },
   {
-    id: 'rwb-public-mtt-40bb-iso',
+    legacyId: 'rwb-public-mtt-40bb-iso',
     name: 'MTT 8-Max 40bb ICM Pressure Spots',
     format: 'Mtt',
     tags: ['MTT', '40bb', 'ICM'],
@@ -77,7 +77,7 @@ const PUBLIC_WORKBENCH_DRILLS = [
     },
   },
   {
-    id: 'rwb-public-spins-20bb',
+    legacyId: 'rwb-public-spins-20bb',
     name: 'Spin & Go 3-Max 20bb BTN vs BB SRP',
     format: 'Spins',
     tags: ['Spin & Go', 'Shortstack'],
@@ -97,31 +97,32 @@ function seedDefaultEntities(db: WorkbenchDb) {
   const now = Date.now()
   if (!db.select({ id: users.id }).from(users).limit(1).get()) {
     const demoPass = Bun.password.hashSync('player123')
-    const demoId = 'user-demo-player'
-    db.insert(users)
-      .values([
-        {
-          id: demoId,
-          email: 'player@example.com',
-          displayName: 'Player Demo',
-          passwordHash: demoPass,
-          role: 'premium',
-          subscriptionTier: 'elite',
-          monthlyHandLimit: 100000,
-          createdAt: now,
-          updatedAt: now,
-        },
-      ])
+    const demo = db.insert(users)
+      .values({
+        legacyId: 'user-demo-player',
+        email: 'player@example.com',
+        displayName: 'Player Demo',
+        passwordHash: demoPass,
+        role: 'premium',
+        subscriptionTier: 'elite',
+        monthlyHandLimit: 100000,
+        createdAt: now,
+        updatedAt: now,
+      })
       .onConflictDoNothing()
-      .run()
+      .returning({ id: users.id })
+      .get()
 
-    const settingsRepo = new DrizzleUserSettingsRepository(db)
-    settingsRepo.upsertSettings(demoId, defaultUserSettings(demoId))
+    if (demo) {
+      const demoId = String(demo.id)
+      const settingsRepo = new DrizzleUserSettingsRepository(db)
+      settingsRepo.upsertSettings(demoId, defaultUserSettings(demoId))
+    }
   }
 
   db.insert(practiceDrills)
     .values(PUBLIC_WORKBENCH_DRILLS.map((drill, sortOrder) => ({
-      id: drill.id,
+      legacyId: drill.legacyId,
       userId: null,
       isPublic: 1,
       name: drill.name,
@@ -135,7 +136,7 @@ function seedDefaultEntities(db: WorkbenchDb) {
       createdAt: now,
       updatedAt: now,
     })))
-    .onConflictDoNothing()
+    .onConflictDoNothing({ target: practiceDrills.legacyId })
     .run()
 }
 

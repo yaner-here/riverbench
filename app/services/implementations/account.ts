@@ -16,13 +16,16 @@ const AVAILABLE_SHORTCUTS = [
 ] as const
 
 export function createAccountService(storage: Pick<IStorageContext, 'users' | 'settings' | 'analysis'>): AccountService {
-  const issueSession = (userId: string) => storage.users.createSession(userId, SESSION_TTL_MS)
+  const issueSession = (userId: string) => {
+    const { token, expiresAt } = storage.users.createSession(userId, SESSION_TTL_MS)
+    return { token, expiresAt }
+  }
   return {
     issueSession,
-    endSession: (sessionId) => storage.users.deleteSession(sessionId),
-    findSession(sessionId) {
-      const found = storage.users.findSession(sessionId)
-      return found ? { user: found.user, sessionId: found.session.id } : null
+    endSession: (token) => storage.users.deleteSession(token),
+    findSession(token) {
+      const found = storage.users.findSession(token)
+      return found ? { user: found.user, token: found.session.token } : null
     },
     demoUser() {
       const demo = storage.users.findByEmail('player@example.com')

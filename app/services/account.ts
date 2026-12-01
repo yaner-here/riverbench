@@ -2,7 +2,7 @@ import type {
   IHandAnalysisRepository, IUserSettingsRepository, PublicUser, SessionRecord, UserSettingsRecord,
 } from '../data/storage/interfaces.ts'
 
-type UserSession = Pick<SessionRecord, 'id' | 'expiresAt'>
+type UserSession = Pick<SessionRecord, 'token' | 'expiresAt'>
 
 export interface AccountService extends Pick<IUserSettingsRepository, 'getSettings' | 'upsertSettings'> {
   login(email: string, password: string): { user: PublicUser; session: UserSession } | null
@@ -12,8 +12,8 @@ export interface AccountService extends Pick<IUserSettingsRepository, 'getSettin
     session: UserSession
   } | null
   issueSession(userId: string): UserSession
-  endSession(sessionId: string): void
-  findSession(sessionId: string): { user: PublicUser; sessionId: string } | null
+  endSession(token: string): void
+  findSession(token: string): { user: PublicUser; token: string } | null
   demoUser(): PublicUser | null
   profile(userId: string): {
     settings: UserSettingsRecord

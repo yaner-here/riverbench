@@ -749,13 +749,14 @@ async function seedAndStartTestServer() {
     }),
   })
   const sess = (await sessRes.json()) as { id: string }
-  const practiceHand = practiceHandWrite({ sessionId: sess.id, holeCards: 'AhAd', board: 'AsKd7c', gtoScore: 98, freqDiffPct: 2 })
+  const practiceWrite = practiceHandWrite({ sessionId: sess.id, holeCards: 'AhAd', board: 'AsKd7c', gtoScore: 98, freqDiffPct: 2 })
   const seededHand = await fetch(`${baseUrl}/poker/practice/practice-hands/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(practiceHand),
+    body: JSON.stringify(practiceWrite),
   })
   if (!seededHand.ok) throw new Error(`Practice hand fixture failed (${seededHand.status})`)
+  const practiceHand = { ...await seededHand.json() as { id: number }, sessionId: sess.id }
   await fetch(`${baseUrl}/solutions/saved-spots/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -1520,7 +1521,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         await waitFor(`Boolean(document.querySelector('${idCell}'))`)
         expect(await browser.eval(`document.querySelector('[data-tst="practice-hand-id-header"]').textContent.trim()`))
           .toBe(locale === 'zh' ? '对局 ID' : 'Hand ID')
-        expect(await browser.eval(`document.querySelector('${idCell}').textContent.trim()`)).toBe(id)
+        expect(Number.isSafeInteger(id)).toBe(true)
+        expect(await browser.eval(`document.querySelector('${idCell}').textContent.trim()`)).toBe(String(id))
         expect(await browser.eval(`document.querySelector('${row} [data-tst^="hand_row_session_link_"]').getAttribute('href')`))
           .toBe(`/practice/sessions/${sessionId}?handId=${id}`)
 

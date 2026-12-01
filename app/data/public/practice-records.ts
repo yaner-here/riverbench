@@ -2,6 +2,7 @@ export interface PracticeDrillRecord {
   id: string
   userId: string | null
   isPublic: boolean
+  presetKey?: string
   name: string
   format: 'Cash' | 'Mtt' | 'Spins' | 'HuSnG' | 'Straddle+Ante' | 'Custom'
   tags: string[]
@@ -48,7 +49,7 @@ export interface PracticeAction {
 }
 
 export interface PracticeDecisionInput {
-  id: string
+  writeKey: string
   actionIndex: number
   board: string
   grade: PracticeGrade
@@ -68,6 +69,10 @@ export interface PracticeDecisionInput {
   }
 }
 
+export interface PracticeDecisionRecord extends Omit<PracticeDecisionInput, 'writeKey'> {
+  id: number
+}
+
 export interface PracticeHandResult {
   kind: 'fold' | 'showdown' | 'exercise'
   winner?: 'hero' | 'villain' | 'split'
@@ -75,7 +80,7 @@ export interface PracticeHandResult {
 }
 
 export interface PracticeHandWrite {
-  id: string
+  writeKey: string
   sessionId: string
   format: string
   potType: string
@@ -89,9 +94,17 @@ export interface PracticeHandWrite {
   decision?: PracticeDecisionInput
 }
 
-export interface PracticeHandRecord extends Omit<PracticeHandWrite, 'decision'> {
+export interface PracticeHandWriteResult {
+  id: number
+  writeKey: string
+  decisionId?: number
+  decisionWriteKey?: string
+}
+
+export interface PracticeHandRecord extends Omit<PracticeHandWrite, 'writeKey' | 'decision'> {
+  id: number
   userId: string
-  decisions: PracticeDecisionInput[]
+  decisions: PracticeDecisionRecord[]
   grade: PracticeGrade | null
   gtoScore: number
   evLossBb: number

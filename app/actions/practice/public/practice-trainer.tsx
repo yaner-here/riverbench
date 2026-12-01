@@ -207,9 +207,9 @@ export function PracticeTrainerView(handle: Handle<{
   let rightTab: 'strategy' | 'range' | 'history' | 'stats' = 'strategy'
 
   let sessionHands: SessionTelemetryHand[] = []
-  const playedHandIds = new Set<string>()
+  const playedHandKeys = new Set<string>()
   let activeSessionId: string | null = null
-  let activeSessionWriteId: string | null = null
+  let activeSessionWriteKey: string | null = null
   let activeSessionPromise: Promise<string> | null = null
   let sessionEpoch = 0
   const pendingHandWrites = new Map<string, PendingHandWrite>()
@@ -243,11 +243,11 @@ export function PracticeTrainerView(handle: Handle<{
     if (activeSessionId) return activeSessionId
     if (activeSessionPromise) return activeSessionPromise
     const epochAtStart = sessionEpoch
-    const id = activeSessionWriteId ??= crypto.randomUUID()
+    const writeKey = activeSessionWriteKey ??= crypto.randomUUID()
     activeSessionPromise = (async () => {
       try {
         const created = await apiCreateSession({
-          id,
+          writeKey,
           drillId: activeDrill?.id ?? null,
           name: activeDrill ? activeDrill.name : `${settings.preflopAction} · ${settings.depth}bb Session`,
           format: formatHint || tables[0]?.format || 'Cash',
@@ -275,7 +275,11 @@ export function PracticeTrainerView(handle: Handle<{
     write.inFlight ??= (async () => {
       const sid = await ensureActiveSession(write.input.format)
       const saved = await apiRecordPracticeHand({ ...write.input, sessionId: sid })
-      if (saved.id !== write.input.id || saved.decisionId !== write.input.decision?.id) {
+      const decisionWriteKey = write.input.decision?.writeKey
+      const { decisionId } = saved
+      const hasDecisionId = typeof decisionId === 'number' && Number.isSafeInteger(decisionId) && decisionId > 0
+      if (!Number.isSafeInteger(saved.id) || saved.id <= 0 || saved.writeKey !== write.input.writeKey ||
+          saved.decisionWriteKey !== decisionWriteKey || Boolean(decisionWriteKey) !== hasDecisionId) {
         throw new Error(text('手牌写入未获确认。', 'Saving the hand could not be confirmed.'))
       }
       pendingHandWrites.delete(key)
@@ -304,10 +308,10 @@ export function PracticeTrainerView(handle: Handle<{
   ) => {
     tbl.recordStatus = status
     const revision = ++tbl.recordRevision
-    const key = `${tbl.handId}/${revision}`
+    const key = `${tbl.handWriteKey}/${revision}`
     const write: PendingHandWrite = {
       input: {
-        id: tbl.handId, format: tbl.format || 'Cash', potType: tbl.potType, heroPos: tbl.heroPos,
+        writeKey: tbl.handWriteKey, format: tbl.format || 'Cash', potType: tbl.potType, heroPos: tbl.heroPos,
         holeCards: tbl.heroHole.join(''), board: tbl.boardCards.join(''), revision, status, result, decision,
         actions: tbl.trail.map(({ grade: _grade, evLossBb: _evLossBb, ...step }) => step),
       },
@@ -355,7 +359,7 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const archiveInterruptedHand = (table?: TrainerTableState) => {
-    if (!table || table.recordStatus !== 'in_progress' || !playedHandIds.has(table.handId)) return
+    if (!table || table.recordStatus !== 'in_progress' || !playedHandKeys.has(table.handWriteKey)) return
     table.phase = 'hand_complete'
     table.settlementNote = text('已保留训练中止前的行动', 'Actions before the interruption were kept')
     queueHandWrite(table, 'partial')
@@ -448,10 +452,10 @@ export function PracticeTrainerView(handle: Handle<{
     if (activeTableIdx >= target) activeTableIdx = 0
   }
 
-  const handLimitReached = () => settings.sessionHandsLimit > 0 && playedHandIds.size >= settings.sessionHandsLimit
+  const handLimitReached = () => settings.sessionHandsLimit > 0 && playedHandKeys.size >= settings.sessionHandsLimit
 
   const showHandLimitIfDone = () => {
-    if (!handLimitReached() || tables.some((table) => playedHandIds.has(table.handId) && table.phase !== 'hand_complete')) return
+    if (!handLimitReached() || tables.some((table) => playedHandKeys.has(table.handWriteKey) && table.phase !== 'hand_complete')) return
     statusBanner = text(`已达成 ${settings.sessionHandsLimit} 手训练目标。请结束并保存对局集。`, `You reached the ${settings.sessionHandsLimit}-hand goal. Stop and save your session.`)
     if (!stopDialog?.open) stopDialog?.showModal()
   }
@@ -614,7 +618,7 @@ export function PracticeTrainerView(handle: Handle<{
       tableStarts.set(tIdx, { blueprint: bp, board: boardCards, hero: heroHole, villain: villainHole })
       Object.assign(tbl, {
         handNo: totalHandsDealt,
-        handId: crypto.randomUUID(),
+        handWriteKey: crypto.randomUUID(),
         recordRevision: 0,
         recordStatus: 'in_progress',
         phase: 'awaiting_action',
@@ -669,10 +673,10 @@ export function PracticeTrainerView(handle: Handle<{
     if (!trainerLive) {
       sessionEpoch++
       activeSessionId = null
-      activeSessionWriteId = null
+      activeSessionWriteKey = null
       activeSessionPromise = null
       sessionHands = []
-      playedHandIds.clear()
+      playedHandKeys.clear()
       streakCount = 0
     }
     trainerLive = true
@@ -731,7 +735,7 @@ export function PracticeTrainerView(handle: Handle<{
       timestamp: Date.now(),
     }
     sessionHands = [item, ...sessionHands]
-    playedHandIds.add(tbl.handId)
+    playedHandKeys.add(tbl.handWriteKey)
 
     if (res.grade === 'best' || res.grade === 'correct') {
       streakCount++
@@ -741,7 +745,7 @@ export function PracticeTrainerView(handle: Handle<{
     }
 
     queueHandWrite(tbl, result ? 'completed' : 'in_progress', result, {
-      id: item.id,
+      writeKey: item.id,
       actionIndex: tbl.trail.length - 1,
       board: item.board,
       grade: res.grade,
@@ -1046,7 +1050,7 @@ export function PracticeTrainerView(handle: Handle<{
     if (settings.inputMode !== mode) return
     const tbl = tables[tIdx]
     if (savingSession || stopDialog?.open || !tbl || !tbl.spot || tbl.phase !== 'awaiting_action') return
-    if (handLimitReached() && !playedHandIds.has(tbl.handId)) return
+    if (handLimitReached() && !playedHandKeys.has(tbl.handWriteKey)) return
     clearTableTimers(tIdx)
     const dealSeq = tableDealSeq.get(tIdx) ?? 0
     return { tbl, spot: tbl.spot, dealSeq }
@@ -1171,7 +1175,7 @@ export function PracticeTrainerView(handle: Handle<{
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('rwb:practice-updated', { detail: { sessionId: activeSessionId } }))
         }
-        statusBanner = text(`已保存训练对局集（${playedHandIds.size} 手，平均 GTO 分数 ${avgScore}%）`, `Session saved (${playedHandIds.size} hands, ${avgScore}% average GTO score)`)
+        statusBanner = text(`已保存训练对局集（${playedHandKeys.size} 手，平均 GTO 分数 ${avgScore}%）`, `Session saved (${playedHandKeys.size} hands, ${avgScore}% average GTO score)`)
       }
       if (simulationSession) {
         statusBanner = text(`已结束模拟训练（${simulationSession.completed} 手，净收益 ${simulationSession.profit / BIG_BLIND} BB）`, `Simulation ended (${simulationSession.completed} hands, net ${simulationSession.profit / BIG_BLIND} BB)`)
@@ -1181,10 +1185,10 @@ export function PracticeTrainerView(handle: Handle<{
       simulationSession = null
       sessionEpoch++
       activeSessionId = null
-      activeSessionWriteId = null
+      activeSessionWriteKey = null
       activeSessionPromise = null
       sessionHands = []
-      playedHandIds.clear()
+      playedHandKeys.clear()
       streakCount = 0
       tables = tables.map((_, i) => {
         invalidateTable(i)
@@ -1215,10 +1219,10 @@ export function PracticeTrainerView(handle: Handle<{
       }
       sessionEpoch++
       activeSessionId = null
-      activeSessionWriteId = null
+      activeSessionWriteKey = null
       activeSessionPromise = null
       sessionHands = []
-      playedHandIds.clear()
+      playedHandKeys.clear()
       streakCount = 0
     }
     activeDrill = drill
@@ -1243,9 +1247,9 @@ export function PracticeTrainerView(handle: Handle<{
 
   const findDrillById = async (drillId: string): Promise<PracticeDrillItem | undefined> => {
     try {
-      const res = await apiListDrills({ type: 'all' })
+      const res = await apiListDrills({ type: 'all', id: drillId })
       if (handle.signal.aborted) return undefined
-      return res.results.find((d) => d.id === drillId)
+      return res.results[0]
     } catch {
       return undefined
     }
@@ -1366,7 +1370,7 @@ export function PracticeTrainerView(handle: Handle<{
         ? resolveRngTargetAction(activeSpot.actions, activeHoleStrat.probs, activeTbl.rngRoll, settings.rngMode)
         : null
 
-    const sessionTotal = playedHandIds.size
+    const sessionTotal = playedHandKeys.size
     const sessionAvgScore = sessionHands.length ? (sessionHands.reduce((s, x) => s + x.gtoScore, 0) / sessionHands.length).toFixed(1) : '—'
     const sessionEvLoss = sessionHands.reduce((s, x) => s + x.evLossBb, 0).toFixed(2)
     const sessionGrades = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
