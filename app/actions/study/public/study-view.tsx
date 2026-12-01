@@ -28,6 +28,8 @@ import {
   PLO_SOLVED_SPOT_PRESETS,
 } from './study-gmf.ts'
 import { PloStudyView } from './study-subpages.tsx'
+import { studyCopy } from './study-copy.ts'
+import { studyGameModeName } from './study-game-mode-copy.ts'
 import { PokerTable } from '../../../ui/public/poker-table.tsx'
 import {
   SUITS,
@@ -95,7 +97,7 @@ import {
 } from './study-strategy-matrix.tsx'
 import { StudyCustomSettings } from './study-custom-settings.tsx'
 import { StudyBreakdown, StudyHandInspector } from './study-inspector-panels.tsx'
-import { StudyFlopReports } from './study-flop-reports.tsx'
+import { StudyFlopReports, type StudyFlopReportSortKey } from './study-flop-reports.tsx'
 import { StudyGameModeDialog, type GameModeOption } from './study-game-mode-dialog.tsx'
 import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { StudySolverSettingsDialog } from './study-solver-settings-dialog.tsx'
@@ -117,21 +119,7 @@ const LIVE_RANGE_SOURCE: Record<LiveRangeSource, string> = {
   partial: '部分行动已由离线策略更新',
 }
 
-const STUDY_DATA_TABS = [
-  ['overview', '总览'],
-  ['breakdown', '成牌/听牌'],
-  ['reports', '翻牌聚合'],
-] as const
-
-const REPORT_COLUMNS = [
-  ['flop', '翻牌面'],
-  ['checkFreq', '过牌 %'],
-  ['betFreq', '下注总频 %'],
-  ['oopEq', 'OOP EQ'],
-  ['ipEq', 'IP EQ'],
-  ['oopEv', 'OOP EV'],
-  ['ipEv', 'IP EV'],
-] as const
+const STUDY_DATA_TABS = ['overview', 'breakdown', 'reports'] as const
 
 const DEFAULT_HOLDEM_SOLVE_RANGES = {
   oopRange: 'QQ+,AKs,AKo,AQs,AJs,KQs,QJs,JTs,T9s,98s,77,33',
@@ -216,7 +204,7 @@ export const StudyPage = clientEntry(
     let solveProgress = 0
     let livePreflopSampling = false
     let solverSettings = parseStudySolverSettings(null)
-    let statusMessage = '正在载入当前节点…'
+    let statusMessage = studyCopy(locale()).loadingNode
 
     // Right inspector state
     let showOnlyChosenCombos = true
@@ -250,7 +238,7 @@ export const StudyPage = clientEntry(
     let reportConnClass: 'all' | 'disconnected' | 'oesd' | 'connected' = 'all'
     let reportSubset: 'all' | '25' | '49' | '85' = '85'
     let reportHighCard = 'all'
-    let reportSortBy: (typeof REPORT_COLUMNS)[number][0] = 'betFreq'
+    let reportSortBy: StudyFlopReportSortKey = 'betFreq'
     let reportSortDir: 'asc' | 'desc' = 'desc'
     let reportSearch = ''
 
@@ -1233,7 +1221,7 @@ export const StudyPage = clientEntry(
 
     const handleDataTabKeydown = (event: KeyboardEvent) => {
       const tabs = STUDY_DATA_TABS
-      const index = tabs.findIndex(([tab]) => tab === activeDataTab)
+      const index = tabs.indexOf(activeDataTab)
       const last = tabs.length - 1
       let next: number
       switch (event.key) {
@@ -1253,7 +1241,7 @@ export const StudyPage = clientEntry(
           return
       }
       event.preventDefault()
-      const [tab] = tabs[next]!
+      const tab = tabs[next]!
       selectDataTab(tab)
       document.getElementById(`study-tab-${tab}`)?.focus()
     }
@@ -1944,6 +1932,7 @@ export const StudyPage = clientEntry(
     }
 
     return () => {
+      const copy = studyCopy(locale())
       const view = currentSection()
       const dataTab = activeDataTab
       const reportNeedle = reportSearch.trim().toLowerCase()
@@ -2109,7 +2098,9 @@ export const StudyPage = clientEntry(
 
       const showGmfBody = !initializedBrowser || gmfOpen
       const matchingModes = showGmfBody
-        ? filterGameModes(gameModes, gmfFilters, gmfSearch, gmfStarredIds, gmfOnlyStarred).sort(
+        ? filterGameModes(gameModes, gmfFilters, gmfSearch, gmfStarredIds, gmfOnlyStarred, (mode) =>
+            studyGameModeName(mode, locale()),
+          ).sort(
             (a, b) => {
               const dir = gmfSortDir === 'asc' ? 1 : -1
               if (gmfSortBy === 'stackBb') return (a.stackBb - b.stackBb) * dir
@@ -2483,7 +2474,7 @@ export const StudyPage = clientEntry(
           exportText,
           typeof navigator !== 'undefined' ? navigator.clipboard : undefined,
         )
-        copyToast = ok ? '✓ 已复制到剪贴板！' : '请全选上方文本框手动复制。'
+        copyToast = ok ? copy.copyDone : copy.copyManually
         void handle.update()
       }
 
@@ -2492,7 +2483,7 @@ export const StudyPage = clientEntry(
           id="study"
           data-view="study"
           class="rw-study-shell"
-          aria-label="策略研究"
+          aria-label={copy.workspace}
           style={appearanceVars}
         >
           <div class="rw-study-workspace rw-study-workspace--with-rail">
@@ -2733,8 +2724,8 @@ export const StudyPage = clientEntry(
 
               {/* Bottom Inspector */}
               {showDecisionDetails || showPostflopWorkspace ? <div class="rw-surface rw-inspector-box p-3 flex-1 min-w-0" data-tst="study-right-inspector">
-                <div class="rw-toggle-group" role="tablist" aria-label="牌桌数据" mix={on('keydown', (event) => handleDataTabKeydown(event))}>
-                  {STUDY_DATA_TABS.map(([id, label]) => (
+                <div class="rw-toggle-group" role="tablist" aria-label={copy.tableData} mix={on('keydown', (event) => handleDataTabKeydown(event))}>
+                  {STUDY_DATA_TABS.map((id) => (
                     <button
                       key={id}
                       id={`study-tab-${id}`}
@@ -2748,7 +2739,7 @@ export const StudyPage = clientEntry(
                       tabIndex={dataTab === id ? 0 : -1}
                       mix={on('click', () => selectDataTab(id))}
                     >
-                      {label}
+                      {copy.dataTabs[id]}
                     </button>
                   ))}
                 </div>
@@ -2764,7 +2755,6 @@ export const StudyPage = clientEntry(
                   ) : dataTab === 'reports' ? (
                     <StudyFlopReports
                       reportSearch={reportSearch}
-                      REPORT_COLUMNS={REPORT_COLUMNS}
                       reportSortBy={reportSortBy}
                       reportSortDir={reportSortDir}
                       reportSubset={reportSubset}
@@ -2795,7 +2785,7 @@ export const StudyPage = clientEntry(
                       chosenCell={chosenCell}
                       onShowOnlyChosenCombosClick={onShowOnlyChosenCombosClick}
                     />
-                  ) : <p class="p-3 text-[12px] text-text-secondary">当前节点暂无策略数据。</p>}
+                  ) : <p class="p-3 text-[12px] text-text-secondary">{copy.noStrategy}</p>}
                 </div>
               </div> : null}
             </aside>

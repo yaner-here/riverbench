@@ -1,13 +1,17 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { studyCopy } from './study-copy.ts'
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
 import { RANKS_DESC, parseBoardCards } from '../../../data/public/hand-progression.ts'
 import type { GtoFlopReportRow } from '../../../data/public/gto-library-types.ts'
 
+const FLOP_REPORT_COLUMNS = ['flop', 'checkFreq', 'betFreq', 'oopEq', 'ipEq', 'oopEv', 'ipEv'] as const
+export type StudyFlopReportSortKey = (typeof FLOP_REPORT_COLUMNS)[number]
+
 type StudyFlopReportsProps = {
   reportSearch: string
-  REPORT_COLUMNS: readonly [readonly ['flop', '翻牌面'], readonly ['checkFreq', '过牌 %'], readonly ['betFreq', '下注总频 %'], readonly ['oopEq', 'OOP EQ'], readonly ['ipEq', 'IP EQ'], readonly ['oopEv', 'OOP EV'], readonly ['ipEv', 'IP EV']]
-  reportSortBy: 'flop' | 'checkFreq' | 'betFreq' | 'oopEq' | 'ipEq' | 'oopEv' | 'ipEv'
+  reportSortBy: StudyFlopReportSortKey
   reportSortDir: 'asc' | 'desc'
   reportSubset: 'all' | '25' | '49' | '85'
   reportPairClass: 'all' | 'unpaired' | 'paired' | 'trips'
@@ -29,9 +33,9 @@ type StudyFlopReportsProps = {
 
 export function StudyFlopReports(handle: Handle<StudyFlopReportsProps>) {
   return () => {
+    const copy = studyCopy(getUiLocale(handle)).flopReport
     const {
       reportSearch,
-      REPORT_COLUMNS,
       reportSortBy,
       reportSortDir,
       reportSubset,
@@ -59,38 +63,38 @@ export function StudyFlopReports(handle: Handle<StudyFlopReportsProps>) {
             <input
               type="search"
               value={reportSearch}
-              placeholder="按牌面筛选 (如 AsKd / 7h)…"
-              aria-label="筛选翻牌面"
+              placeholder={copy.search}
+              aria-label={copy.filter}
               class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-3 text-[12px] text-text-primary outline-none focus:border-primary-main"
               mix={on('input', onReportSearchInput)}
             />
             <label class="flex items-center gap-1.5 text-[12px] text-text-secondary">
-              排序
+              {copy.sort}
               <select
                 class="h-8 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
                 mix={on('change', onReportSortByChange)}
               >
-                {REPORT_COLUMNS.map(([key, label]) => (
-                  <option key={key} value={key} selected={reportSortBy === key}>{label}</option>
+                {FLOP_REPORT_COLUMNS.map((key) => (
+                  <option key={key} value={key} selected={reportSortBy === key}>{copy.columns[key]}</option>
                 ))}
               </select>
             </label>
             <button
               type="button"
               class="rw-filter-pill"
-              aria-label={reportSortDir === 'asc' ? '升序，切换为降序' : '降序，切换为升序'}
+              aria-label={reportSortDir === 'asc' ? copy.sortAsc : copy.sortDesc}
               mix={on('click', onToggleReportSortDirection)}
             >
-              {reportSortDir === 'asc' ? '↑ 升序' : '↓ 降序'}
+              {reportSortDir === 'asc' ? copy.asc : copy.desc}
             </button>
           </div>
           <div class="flex flex-wrap items-center gap-1.5">
             {(
               [
-                ['all', '全部翻牌'],
-                ['25', '子集 25'],
-                ['49', '子集 49'],
-                ['85', '子集 85'],
+                ['all', copy.allFlops],
+                ['25', copy.subset('25')],
+                ['49', copy.subset('49')],
+                ['85', copy.subset('85')],
               ] as const
             ).map(([sub, lbl]) => (
               <button
@@ -105,8 +109,8 @@ export function StudyFlopReports(handle: Handle<StudyFlopReportsProps>) {
             ))}
             {(
               [
-                ['unpaired', '高牌'],
-                ['paired', '配对'],
+                ['unpaired', copy.pairClass.unpaired],
+                ['paired', copy.pairClass.paired],
               ] as const
             ).map(([pc, lbl]) => (
               <button
@@ -121,9 +125,9 @@ export function StudyFlopReports(handle: Handle<StudyFlopReportsProps>) {
             ))}
             {(
               [
-                ['rainbow', '彩虹面'],
-                ['flush_draw', '同花听牌'],
-                ['monotone', '单色面'],
+                ['rainbow', copy.suitClass.rainbow],
+                ['flush_draw', copy.suitClass.flush_draw],
+                ['monotone', copy.suitClass.monotone],
               ] as const
             ).map(([sc, lbl]) => (
               <button
@@ -138,7 +142,7 @@ export function StudyFlopReports(handle: Handle<StudyFlopReportsProps>) {
             ))}
             {(
               [
-                ['connected', '连接面'],
+                ['connected', copy.connected],
                 ['oesd', 'OESD'],
               ] as const
             ).map(([cc, lbl]) => (
@@ -153,13 +157,13 @@ export function StudyFlopReports(handle: Handle<StudyFlopReportsProps>) {
               </button>
             ))}
             <select
-              aria-label="高牌筛选"
+              aria-label={copy.highCards}
               class="h-[30px] rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-[12px] text-text-primary"
               mix={on('change', onReportHighCardChange)}
             >
-              <option value="all" selected={reportHighCard === 'all'}>全部高牌</option>
+              <option value="all" selected={reportHighCard === 'all'}>{copy.allHighCards}</option>
               {RANKS_DESC.map((r) => (
-                <option key={r} value={r} selected={reportHighCard === r}>{r} 高牌面</option>
+                <option key={r} value={r} selected={reportHighCard === r}>{copy.highCard(r)}</option>
               ))}
             </select>
           </div>
@@ -168,24 +172,24 @@ export function StudyFlopReports(handle: Handle<StudyFlopReportsProps>) {
           <table class="rw-data-table">
             <thead>
               <tr>
-                {REPORT_COLUMNS.map(([key, label]) => (
+                {FLOP_REPORT_COLUMNS.map((key) => (
                   <th key={key} scope="col" aria-sort={reportSortBy === key ? (reportSortDir === 'asc' ? 'ascending' : 'descending') : undefined}>
-                    {label}
+                    {copy.columns[key]}
                   </th>
                 ))}
-                <th>动作分布条</th>
+                <th>{copy.distribution}</th>
               </tr>
             </thead>
             <tbody>
               {reportsLoading ? (
                 <tr>
                   <td colspan={8} class="text-center text-text-secondary py-6">
-                    正在加载聚合翻牌报告…
+                    {copy.loading}
                   </td>
                 </tr>
               ) : visibleReportRows.length === 0 ? (
                 <tr>
-                  <td colspan={8} class="text-center text-text-secondary py-6">没有符合筛选条件的翻牌报告</td>
+                  <td colspan={8} class="text-center text-text-secondary py-6">{copy.empty}</td>
                 </tr>
               ) : (
                 visibleReportRows.map((row) => {
@@ -202,7 +206,7 @@ export function StudyFlopReports(handle: Handle<StudyFlopReportsProps>) {
                       mix={on('click', () => onOpenReportSpot(row))}
                     >
                       <td>
-                        <button type="button" class="inline-flex items-center gap-1" aria-label={`打开翻牌 ${row.flop}`}>
+                        <button type="button" class="inline-flex items-center gap-1" aria-label={copy.openFlop(row.flop)}>
                           {cs.map((c) => (
                             <CardMini key={c.code} rank={c.rank} suit={c.suit} />
                           ))}

@@ -775,6 +775,7 @@ export function filterGameModes(
   search: string,
   starredIds: ReadonlySet<string>,
   onlyStarred: boolean,
+  displayName?: (mode: GtoGameMode) => string,
 ): GtoGameMode[] {
   const q = search.trim().toLowerCase()
   return modes.filter((m) => {
@@ -790,7 +791,7 @@ export function filterGameModes(
     if (filters.openSize !== 'all' && m.openSize !== filters.openSize) return false
     if (filters.cashDrop !== 'all' && m.cashDrop !== filters.cashDrop) return false
     if (q) {
-      const hay = `${m.id} ${m.name} ${m.format} ${m.stakes} ${m.treeStyle} ${m.stackBb}bb`.toLowerCase()
+      const hay = `${m.id} ${m.name} ${displayName?.(m) ?? ''} ${m.format} ${m.stakes} ${m.treeStyle} ${m.stackBb}bb`.toLowerCase()
       if (!hay.includes(q)) return false
     }
     return true

@@ -1,3 +1,6 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { localizePokerHandCategory } from '../../../ui/public/poker-hand-category-labels.ts'
+import { studyCopy } from './study-copy.ts'
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
@@ -13,6 +16,8 @@ type StudyBreakdownProps = {
 
 export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = studyCopy(locale)
     const { spot, colorByCode } = handle.props
     const showStats = spot.sampleEvidence?.conditionalStatsAvailable !== false
     const showEq = showStats && (!spot.fullTreeEvidence || Boolean(spot.fullTreeEvidence.sampledStudy))
@@ -23,11 +28,11 @@ export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
           <table class="rw-data-table">
             <thead>
               <tr>
-                <th>牌力类别</th>
-                <th>类型</th>
-                <th>组合数</th>
-                <th>占比</th>
-                <th>策略条</th>
+                <th>{copy.breakdown.category}</th>
+                <th>{copy.breakdown.type}</th>
+                <th>{copy.breakdown.combos}</th>
+                <th>{copy.breakdown.share}</th>
+                <th>{copy.breakdown.strategy}</th>
                 {spot.actions.map((a) => (
                   <th key={a.code} style={{ color: colorByCode[a.code] }}>{a.label}</th>
                 ))}
@@ -39,14 +44,14 @@ export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
               {spot.breakdown.length === 0 ? (
                 <tr>
                   <td class="text-text-secondary" colSpan={5 + spot.actions.length + Number(showEq) + Number(showStats)}>
-                    {spot.street === 'preflop' ? '翻牌后显示成牌和听牌分类。' : '当前节点暂无成牌和听牌数据。'}
+                    {spot.street === 'preflop' ? copy.breakdown.afterFlop : copy.breakdown.noData}
                   </td>
                 </tr>
               ) : null}
               {spot.breakdown.map((row) => (
                 <tr key={`${row.group}-${row.category}`}>
-                  <td class="font-semibold text-text-primary">{row.category}</td>
-                  <td class="rw-breakdown-kind" data-kind={row.group}>{row.group === 'made' ? '成牌' : '听牌'}</td>
+                  <td class="font-semibold text-text-primary">{localizePokerHandCategory(row.category, locale)}</td>
+                  <td class="rw-breakdown-kind" data-kind={row.group}>{row.group === 'made' ? copy.breakdown.made : copy.breakdown.draw}</td>
                   <td>{row.combos}</td>
                   <td>{row.pct}%</td>
                   <td class="min-w-[130px]">
@@ -82,6 +87,8 @@ type StudyHandInspectorProps = {
 
 export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = studyCopy(locale)
     const {
       sampledPositions,
       spot,
@@ -108,13 +115,13 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
           <div class="flex flex-1 min-h-0 flex-col gap-1.5 text-[12px] tabular-nums" data-tst="study-section-hands">
             <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-[11px]">
               <div class="flex items-center gap-1.5 min-w-0">
-                <span class="font-semibold text-text-primary shrink-0">手牌</span>
+                <span class="font-semibold text-text-primary shrink-0">{copy.inspector.hands}</span>
                 <span class="text-text-secondary" data-tst="study-hand-list-count">
                   {showExactCombos
-                    ? `${selectedHand} · 已列出 ${listedComboCount}${partialClass ? ` / ${classComboCount}` : ''} 个组合`
+                    ? copy.inspector.listed(selectedHand ?? '', listedComboCount, partialClass ? classComboCount : undefined)
                     : sampledPositions && !listedComboCount
-                    ? '采样策略按手牌类别显示'
-                    : `显示 ${filteredCombos.length} 个组合`}
+                    ? copy.inspector.sampled
+                    : copy.inspector.count(filteredCombos.length)}
                 </span>
               </div>
               {selectedHand !== null && spot.combos.length > 0 ? (
@@ -124,17 +131,17 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
                   class="shrink-0 text-primary-main hover:underline"
                   mix={on('click', onShowOnlyChosenCombosClick)}
                 >
-                  {showExactCombos ? '查看范围组合' : `仅看 ${selectedHand}`}
+                  {showExactCombos ? copy.inspector.rangeCombos : copy.inspector.onlyHand(selectedHand)}
                 </button>
               ) : null}
             </div>
 
-            <div class="rw-study-hand-list flex flex-col gap-1.5" role="region" aria-label="手牌组合" tabIndex={0} data-tst="study-hand-list">
+            <div class="rw-study-hand-list flex flex-col gap-1.5" role="region" aria-label={copy.inspector.combos} tabIndex={0} data-tst="study-hand-list">
               {filteredCombos.length === 0 ? (
                 <div class="rw-surface-2 px-3 py-4 text-center text-[11px] text-text-secondary">
-                  {listedComboCount > 0 ? '没有符合筛选条件的组合' : showExactCombos && handInRange
-                    ? '此节点未提供具体组合明细。可在矩阵查看手牌类别策略。'
-                    : '此节点未提供具体组合明细。'}
+                  {listedComboCount > 0 ? copy.inspector.noMatches : showExactCombos && handInRange
+                    ? copy.inspector.useMatrix
+                    : copy.inspector.noComboDetails}
                 </div>
               ) : filteredCombos.map((row) => (
                 <div
@@ -157,44 +164,44 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
 
         <div class="rw-inspector-col">
           <div class="flex flex-col gap-2 text-[12px] tabular-nums" data-tst="study-section-summary">
-            <div class="text-[11px] font-semibold text-text-primary">总结</div>
+            <div class="text-[11px] font-semibold text-text-primary">{copy.inspector.summary}</div>
             {showStats ? <div class={!showEquity ? 'grid gap-1.5' : sampledPositions ? 'grid grid-cols-2 gap-1.5' : 'grid grid-cols-3 gap-1.5'}>
               <div class="rw-surface-2 p-2 text-center">
-                <div class="text-[10px] text-text-secondary">平均 EV</div>
+                <div class="text-[10px] text-text-secondary">{copy.inspector.avgEv}</div>
                 <strong class="text-[13px] text-primary-main">{spot.avgEv.toFixed(2)} {evUnit}</strong>
               </div>
               {showEquity ? <div class="rw-surface-2 p-2 text-center">
-                <div class="text-[10px] text-text-secondary">平均 Equity</div>
+                <div class="text-[10px] text-text-secondary">{copy.inspector.avgEq}</div>
                 <strong class="text-[13px] text-text-primary">{(spot.avgEq * 100).toFixed(1)}%</strong>
               </div> : null}
               {showEquity && !sampledPositions ? (
                 <div class="rw-surface-2 p-2 text-center">
-                  <div class="text-[10px] text-text-secondary">平均 EQR</div>
+                  <div class="text-[10px] text-text-secondary">{copy.inspector.avgEqr}</div>
                   <strong class="text-[13px] text-text-primary">{(spot.avgEqr * 100).toFixed(0)}%</strong>
                 </div>
               ) : null}
             </div> : null}
             <div class="rw-surface-2 p-2.5 flex flex-col gap-1 text-[11px]">
               <div class="flex justify-between gap-2">
-                <span class="text-text-secondary">Hero 组合 ({spot.actorPos})</span>
+                <span class="text-text-secondary">{copy.inspector.heroCombos(spot.actorPos)}</span>
                 <strong>{spot.heroRangeCount}</strong>
               </div>
               <div class="flex justify-between gap-2">
                 {sampledPositions ? (
                   <>
-                    <span class="text-text-secondary">底池内玩家</span>
+                    <span class="text-text-secondary">{copy.inspector.inPot}</span>
                     <strong>{sampledPositions.join(' / ')}</strong>
                   </>
                 ) : (
                   <>
-                    <span class="text-text-secondary">Villain 组合 ({spot.villainPos})</span>
+                    <span class="text-text-secondary">{copy.inspector.opponentCombos(spot.villainPos)}</span>
                     <strong>{spot.villainRangeCount}</strong>
                   </>
                 )}
               </div>
               {showStats && selectedHand !== null && handInRange && chosenCell ? (
                 <div class="flex justify-between gap-2">
-                  <span class="text-text-secondary">当前 ({selectedHand})</span>
+                  <span class="text-text-secondary">{copy.inspector.selected(selectedHand)}</span>
                   <span class="text-primary-main">
                     EV {chosenCell.ev.toFixed(2)}{showEquity ? ` · EQ ${(chosenCell.eq * 100).toFixed(1)}%` : ''}
                   </span>
@@ -210,15 +217,15 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
           </div>
 
           {showEquity ? <div class="flex flex-col gap-1.5 text-[12px] tabular-nums pt-3 border-t border-white/10" data-tst="study-section-blockers">
-            <div class="text-[11px] font-semibold text-text-primary">阻断牌 · Blockers</div>
+            <div class="text-[11px] font-semibold text-text-primary">{copy.inspector.blockers}</div>
             <div class="rw-data-table-wrap">
               <table class="rw-data-table">
                 <thead>
                   <tr>
-                    <th>单牌</th>
-                    <th>弃牌 Δ</th>
-                    <th>继续 Δ</th>
-                    <th>EV 偏移</th>
+                    <th>{copy.inspector.card}</th>
+                    <th>{copy.inspector.foldDelta}</th>
+                    <th>{copy.inspector.continueDelta}</th>
+                    <th>{copy.inspector.evDelta}</th>
                   </tr>
                 </thead>
                 <tbody>

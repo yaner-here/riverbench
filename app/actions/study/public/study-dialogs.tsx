@@ -1,7 +1,9 @@
 import { attrs, on, ref } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
-import { BoardCardPicker } from '../../../ui/public/board-card-picker.tsx'
+import { BoardCardPicker, boardSlotLabel } from '../../../ui/public/board-card-picker.tsx'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { studyCopy } from './study-copy.ts'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 import type { SavedSpotItem } from './study-types.ts'
 import type { SpotAction } from '../../../data/public/gto-library-types.ts'
@@ -23,6 +25,8 @@ type StudyBoardPickerProps = {
 
 export function StudyBoardPicker(handle: Handle<StudyBoardPickerProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = studyCopy(locale)
     const {
       boardOpen,
       boardSlot,
@@ -40,7 +44,7 @@ export function StudyBoardPicker(handle: Handle<StudyBoardPickerProps>) {
     return (
       <dialog
         class="rw-dialog"
-        aria-label="公共牌选择器"
+        aria-label={copy.boardPicker}
         mix={[
           attrs({ closedby: 'any' } as Record<string, string>),
           ref(setBoardDialogRef),
@@ -54,12 +58,12 @@ export function StudyBoardPicker(handle: Handle<StudyBoardPickerProps>) {
           <div class="w-[min(700px,96vw)] p-5 flex flex-col gap-3.5">
             <div class="flex items-center justify-between gap-2">
               <div class="flex flex-col gap-0.5">
-                <h2 class="font-heading text-[17px] font-bold text-text-primary">选择公共牌 (Flop / Turn / River)</h2>
+                <h2 class="font-heading text-[17px] font-bold text-text-primary">{copy.boardPickerTitle}</h2>
                 <p class="text-[12px] text-primary-main font-medium" data-tst="board-picker-active-slot-label">
-                  当前正在选择：第 {boardSlot + 1} 张公共牌（{['翻牌 1', '翻牌 2', '翻牌 3', '转牌', '河牌'][boardSlot] ?? '河牌'}）
+                  {copy.boardSlot(boardSlot + 1, boardSlotLabel(boardSlot, locale))}
                 </p>
               </div>
-              <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
+              <button type="button" class="rw-icon-btn" aria-label={copy.close} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
                 <WorkbenchIcon name="close" />
               </button>
             </div>
@@ -79,14 +83,14 @@ export function StudyBoardPicker(handle: Handle<StudyBoardPickerProps>) {
                   class="rw-btn rw-btn-sm rw-btn-outline"
                   mix={on('click', onClearBoardSlot)}
                 >
-                  移除最后一张
+                  {copy.removeLastCard}
                 </button>
                 <button
                   type="button"
                   class="rw-btn rw-btn-sm rw-btn-outline"
                   mix={on('click', onClearBoard)}
                 >
-                  {riverOnly ? '清空' : '清空 (查看翻前)'}
+                  {riverOnly ? copy.clear : copy.clearForPreflop}
                 </button>
               </div>
               <button
@@ -96,7 +100,7 @@ export function StudyBoardPicker(handle: Handle<StudyBoardPickerProps>) {
                 disabled={riverOnly ? boardDraft.length !== 5 : boardDraft.length > 0 && boardDraft.length < 3}
                 mix={on('click', applyBoardDraft)}
               >
-                {riverOnly ? '求解河牌' : '应用公共牌'}
+                {riverOnly ? copy.solveRiver : copy.applyBoard}
               </button>
             </div>
           </div>
@@ -189,6 +193,7 @@ type StudySavedSpotsDialogProps = {
 
 export function StudySavedSpotsDialog(handle: Handle<StudySavedSpotsDialogProps>) {
   return () => {
+    const copy = studyCopy(getUiLocale(handle))
     const {
       savedOpen,
       saveSpotName,
@@ -218,7 +223,7 @@ export function StudySavedSpotsDialog(handle: Handle<StudySavedSpotsDialogProps>
         {savedOpen ? (
         <div class="w-[min(540px,94vw)] p-5 flex flex-col gap-3">
           <div class="flex items-center justify-between">
-            <h2 class="font-heading text-[17px] font-bold text-text-primary">保存与载入场景 · Saved Spots</h2>
+            <h2 class="font-heading text-[17px] font-bold text-text-primary">{copy.savedSpotsTitle}</h2>
             <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
               <WorkbenchIcon name="close" />
             </button>

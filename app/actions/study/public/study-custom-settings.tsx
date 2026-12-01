@@ -1,5 +1,7 @@
 import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { studyCopy } from './study-copy.ts'
 import { type CustomSolveDraft } from './study-types.ts'
 import { type StudyMatrixView } from './study-url.ts'
 
@@ -25,6 +27,7 @@ type StudyCustomSettingsProps = {
 export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
   let boardInput: HTMLInputElement | undefined
   return () => {
+    const copy = studyCopy(getUiLocale(handle))
     const {
       unavailableReason,
       onDraftChange,
@@ -53,7 +56,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
             aria-describedby="study-custom-settings-reason"
             disabled
           >
-            自定义设置
+            {copy.customSettings}
           </button>
           <p id="study-custom-settings-reason" class="rw-study-matrix-card-body text-[12px] text-text-secondary">
             {unavailableReason}
@@ -64,12 +67,12 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
 
     return (
       <details class="rw-surface-2" data-tst="study-custom-settings">
-        <summary class="rw-study-matrix-card-heading">自定义设置</summary>
+        <summary class="rw-study-matrix-card-heading">{copy.customSettings}</summary>
         <div class="rw-study-matrix-card-body flex min-w-0 flex-col gap-2 text-[12px]">
           <div class="grid grid-cols-2 gap-2">
             <div class="flex min-w-0 flex-col gap-1">
               <label class="flex flex-col gap-1">
-                <span class="text-text-secondary">公共牌 (Board)</span>
+                <span class="text-text-secondary">{copy.board}</span>
                 <input
                   type="text"
                   data-tst="study-custom-board"
@@ -84,11 +87,11 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
                 />
               </label>
               {boardError ? (
-                <span id="study-custom-board-error" class="text-error-light">请输入 3–5 张不同的公共牌，例如 As Kd 7c。</span>
+                <span id="study-custom-board-error" class="text-error-light">{copy.invalidBoard}</span>
               ) : null}
             </div>
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">底池 (bb)</span>
+              <span class="text-text-secondary">{copy.pot}</span>
               <input
                 type="number"
                 step="0.5"
@@ -98,7 +101,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">有效筹码 (bb)</span>
+              <span class="text-text-secondary">{copy.effectiveStack}</span>
               <input
                 type="number"
                 step="1"
@@ -108,17 +111,17 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">行动方 (Actor)</span>
+              <span class="text-text-secondary">{copy.actingPlayer}</span>
               <select
                 class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
                 mix={on('change', (e) => onDraftChange({ actor: e.currentTarget.value === 'IP' ? 'IP' : 'OOP' }))}
               >
-                <option value="OOP" selected={customDraft.actor === 'OOP'}>OOP 先手</option>
-                <option value="IP" selected={customDraft.actor === 'IP'}>IP 后手</option>
+                <option value="OOP" selected={customDraft.actor === 'OOP'}>{copy.oop}</option>
+                <option value="IP" selected={customDraft.actor === 'IP'}>{copy.ip}</option>
               </select>
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">下注尺度 (% Pot)</span>
+              <span class="text-text-secondary">{copy.betSizes}</span>
               <input
                 type="text"
                 value={betSizesText}
@@ -127,7 +130,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">面对下注 (bb)</span>
+              <span class="text-text-secondary">{copy.facingBet}</span>
               <input
                 type="number"
                 step="0.5"
@@ -147,12 +150,12 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
             mix={on('click', onUseCustomRangesClick)}
           >
             <span class="rw-study-range-switch" aria-hidden="true" />
-            自定义范围
+            {copy.customRanges}
           </button>
           {useCustomRanges ? (
             <div class="grid grid-cols-1 gap-2" data-tst="study-custom-range-fields">
               <label class="flex flex-col gap-1">
-                <span class="text-text-secondary">OOP Range</span>
+                <span class="text-text-secondary">{copy.oopRange}</span>
                 <input
                   type="text"
                   value={customDraft.oopRange}
@@ -161,7 +164,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
                 />
               </label>
               <label class="flex flex-col gap-1">
-                <span class="text-text-secondary">IP Range</span>
+                <span class="text-text-secondary">{copy.ipRange}</span>
                 <input
                   type="text"
                   value={customDraft.ipRange}
@@ -172,13 +175,13 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
             </div>
           ) : (
             <span class="text-text-secondary">
-              按翻前行动估算双方范围。未核实的合法组合以 ${unmodeledComboWeight * 100}% 的基础权重估算。
+              {copy.estimatedRange(unmodeledComboWeight * 100)}
             </span>
           )}
 
           {customDraft.locks.length > 0 ? (
             <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
-              <span class="text-text-secondary">当前已锁定节点</span>
+              <span class="text-text-secondary">{copy.lockedNodes}</span>
               {customDraft.locks.map((l) => (
                 <span
                   key={l.hand}
@@ -188,7 +191,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
                   <button
                     type="button"
                     class="text-text-secondary hover:text-text-primary"
-                    aria-label={`解锁 ${l.hand}`}
+                    aria-label={copy.unlock(l.hand)}
                     mix={on('click', () => {
                       void removeNodelock(l.hand)
                     })}
@@ -211,7 +214,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
               <span
                 mix={ref(setSolveButtonLabelRef)}
               >
-                {solvingCfr ? `求解中 ${solveProgress}% · 重新解算` : '运行浏览器 CFR 解算'}
+                {solvingCfr ? copy.solving(solveProgress) : copy.solve}
               </span>
             </button>
             {view === 'custom' ? (
@@ -221,7 +224,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
                 class="rw-btn rw-btn-sm rw-btn-outline"
                 mix={on('click', onReturnToStrategy)}
               >
-                返回常规求解
+                {copy.returnToStrategy}
               </button>
             ) : null}
           </div>

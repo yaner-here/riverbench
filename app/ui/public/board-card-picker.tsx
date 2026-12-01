@@ -3,8 +3,13 @@ import type { Handle, RemixNode } from 'remix/component'
 
 import { ranks } from '../../data/public/poker.js'
 import { CardMini, parseCardCode } from './icons.tsx'
+import type { LocaleCode } from './i18n.ts'
+import { getUiLocale } from './locale-scope.tsx'
 
-const BOARD_SLOTS = ['翻牌 1', '翻牌 2', '翻牌 3', '转牌', '河牌']
+const BOARD_SLOTS = {
+  zh: ['翻牌 1', '翻牌 2', '翻牌 3', '转牌', '河牌'],
+  en: ['Flop 1', 'Flop 2', 'Flop 3', 'Turn', 'River'],
+}
 const COMPACT_SLOTS = ['F1', 'F2', 'F3', 'T', 'R']
 const DECK_SUITS = [
   { code: 's', symbol: '♠', name: 'spades', compactColor: '#454547' },
@@ -12,6 +17,11 @@ const DECK_SUITS = [
   { code: 'd', symbol: '♦', name: 'diamonds', compactColor: '#1e32a8' },
   { code: 'c', symbol: '♣', name: 'clubs', compactColor: '#0f8624' },
 ] as const
+
+export function boardSlotLabel(index: number, locale: LocaleCode): string {
+  const slots = BOARD_SLOTS[locale === 'zh' ? 'zh' : 'en']
+  return slots[index] ?? slots[4]!
+}
 
 type BoardCardPickerProps = {
   cards: readonly string[]
@@ -26,6 +36,7 @@ type BoardCardPickerProps = {
 
 export function BoardCardPicker(handle: Handle<BoardCardPickerProps>) {
   return () => {
+    const locale = getUiLocale(handle)
     const { cards, activeSlot, lastAvailableSlot, layout, deckHeader, testIdPrefix, onSelectSlot, onPickCard } = handle.props
     const compact = layout === 'compact'
     const usedCards = new Set(cards.filter((_, index) => index !== activeSlot))
@@ -34,15 +45,16 @@ export function BoardCardPicker(handle: Handle<BoardCardPickerProps>) {
     return (
       <>
         <div class={compact ? 'flex items-center gap-2 flex-wrap' : 'grid grid-cols-5 gap-2'}>
-          {BOARD_SLOTS.map((label, index) => {
+          {COMPACT_SLOTS.map((abbreviation, index) => {
             const card = cards[index]
             const active = activeSlot === index
+            const label = boardSlotLabel(index, locale)
             return (
               <button
-                key={label}
+                key={index}
                 type="button"
                 data-tst={testIdPrefix ? `${testIdPrefix}-slot-${index}` : undefined}
-                aria-label={compact ? `公共牌槽位 ${index + 1}` : undefined}
+                aria-label={compact ? locale === 'zh' ? `公共牌槽位 ${index + 1}` : `Board card slot ${index + 1}` : undefined}
                 aria-pressed={active}
                 disabled={lastAvailableSlot !== undefined && index > lastAvailableSlot}
                 class={compact
@@ -58,11 +70,11 @@ export function BoardCardPicker(handle: Handle<BoardCardPickerProps>) {
                 mix={on('click', () => onSelectSlot(index))}
               >
                 {compact ? (
-                  card ? <span>{card}</span> : <span class="text-[11px] text-text-secondary">{COMPACT_SLOTS[index]}</span>
+                  card ? <span>{card}</span> : <span class="text-[11px] text-text-secondary">{abbreviation}</span>
                 ) : (
                   <>
                     <span class="text-[10px]" style={{ color: active ? 'var(--palette-primary-main)' : 'var(--palette-text-secondary)' }}>
-                      第 {index + 1} 张 · {label}
+                      {locale === 'zh' ? `第 ${index + 1} 张` : `Card ${index + 1}`} · {label}
                     </span>
                     {card ? <CardMini {...parseCardCode(card)} /> : (
                       <span class="text-[14px]" style={{ color: active ? 'var(--palette-primary-main)' : 'var(--palette-text-secondary)' }}>+</span>

@@ -1,9 +1,12 @@
+import { studyGameModeName } from './study-game-mode-copy.ts'
 import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
 import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
 import type { CustomSolveDraft, SavedSpotItem } from './study-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { studyCopy } from './study-copy.ts'
 import { StudySolveStatus } from './study-solve-status.tsx'
 
 type StudySpotBarProps = {
@@ -36,6 +39,8 @@ type StudySpotBarProps = {
 
 export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = studyCopy(locale)
     const {
       activeModeObj,
       controlsReady,
@@ -97,18 +102,18 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             >
               {activeModeObj.format}
             </span>
-            <strong class="text-text-primary">{activeModeObj.name}</strong>
+            <strong class="text-text-primary">{studyGameModeName(activeModeObj, locale)}</strong>
             <span class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-[11px] font-semibold text-primary-main tabular-nums">
               {depth}bb
             </span>
-            <span class="text-[11px] text-text-secondary">改变 ▾</span>
+            <span class="text-[11px] text-text-secondary">{copy.changeGame} ▾</span>
           </button>
 
           {/* Board Card Picker Trigger */}
           <button
             type="button"
             data-tst="board_picker_opener"
-            aria-label="选择公共牌"
+            aria-label={copy.chooseBoard}
             disabled={!controlsReady}
             class="flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2 py-1 hover:border-primary-main/40"
             mix={on('click', () => openBoardPicker())}
@@ -116,14 +121,14 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             {boardCardsList.length > 0 ? (
               boardCardsList.map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} />)
             ) : (
-              <span class="text-[11px] text-text-secondary px-1">翻前 · 选择公共牌 +</span>
+              <span class="text-[11px] text-text-secondary px-1">{copy.preflopChooseBoard}</span>
             )}
           </button>
 
           <button type="button" class="rw-btn rw-btn-sm rw-btn-outline" data-tst="study-solver-settings-open"
             aria-haspopup="dialog" aria-controls="study-solver-settings-dialog" disabled={!onOpenSolverSettings}
             mix={on('click', () => onOpenSolverSettings?.())}>
-            求解设置
+            {copy.solverSettings}
           </button>
 
           <button
@@ -132,19 +137,19 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             class="rw-btn rw-btn-sm rw-btn-outline"
             mix={on('click', onOpenSavedSpots)}
           >
-            ★ 收藏场景 ({savedSpots.length})
+            ★ {copy.savedSpots} ({savedSpots.length})
           </button>
 
           {showDecisionDetails ? (
             <button type="button" data-tst="study-export-range" class="rw-btn rw-btn-sm rw-btn-outline" mix={on('click', openRangeExport)}>
-              复制/导出范围
+              {copy.exportRange}
             </button>
           ) : null}
         </div>
 
         {customDraft.locks.length > 0 && !spot.fullTreeEvidence && !fullTreeSolving ? (
           <span class="rw-badge-new border-[var(--clr-yellow)] text-[var(--clr-yellow)]">
-            已锁定 {customDraft.locks.length} 组
+            {copy.lockedGroups(customDraft.locks.length)}
           </span>
         ) : null}
         <div class="rw-study-solve-status" data-tst="study-solve-header">
@@ -159,7 +164,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
             {showSolveProgress ? <>
             <div
               role="progressbar"
-              aria-label="浏览器求解进度"
+              aria-label={copy.solveProgress}
               aria-valuenow={displayedProgress}
               class="rw-study-solve-progress"
               style={{ '--study-solve-progress': `${displayedProgress}%` }}
@@ -179,9 +184,9 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
                 type="button"
                 data-tst="study-stop-solve"
                 class="rounded border border-white/15 px-1.5 py-0.5 text-[10px] text-text-secondary hover:border-white/30 hover:text-text-primary"
-                mix={on('click', () => cancelActiveCfr(fullTreeSolving ? '已停止全树求解' : livePreflopSampling ? '已停止实时采样' : '已取消浏览器 CFR 求解'))}
+                mix={on('click', () => cancelActiveCfr(fullTreeSolving ? copy.stoppedFullTree : livePreflopSampling ? copy.stoppedSampling : copy.stoppedBrowserCfr))}
               >
-                停止
+                {copy.stop}
               </button>
             ) : null}
           </div> : null}
@@ -190,7 +195,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
         {showDecisionDetails && !multiwayPreflop && spot.sampleEvidence?.conditionalStatsAvailable !== false ? (
           <div class="flex flex-wrap items-center gap-2">
             <a href={practiceHref} data-tst="shrtbtn_practice_spot" class="rw-btn rw-btn-md rw-btn-primary">
-              练习这个场景
+              {copy.practiceSpot}
             </a>
           </div>
         ) : null}

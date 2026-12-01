@@ -1,3 +1,5 @@
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { studyCopy } from './study-copy.ts'
 import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini } from '../../../ui/public/icons.tsx'
@@ -43,6 +45,7 @@ type StudyActionRailProps = {
 
 export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
   return () => {
+    const copy = studyCopy(getUiLocale(handle))
     const {
       handleRailKeydown,
       spot,
@@ -118,7 +121,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
           border: '1px solid rgba(255,255,255,0.1)',
         }}
       >
-        弃牌结束
+        {copy.streetFolded}
       </span>
     )
 
@@ -126,17 +129,17 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
     const riverCard = boardCardsList[4]
     const postflopStreets = [
       {
-        street: 'flop', label: '翻牌', steps: flopSteps, pot: flopPotBb, select: onSelectFlopAction,
+        street: 'flop', label: copy.streets.flop, steps: flopSteps, pot: flopPotBb, select: onSelectFlopAction,
         cards: boardCardsList.slice(0, 3).map((c) => <CardMini key={c.code} rank={c.rank} suit={c.suit} />),
         folded: flopAnalysis.reason === 'fold',
       },
       {
-        street: 'turn', label: '转牌', steps: turnSteps, pot: turnPotBb, select: onSelectTurnAction,
+        street: 'turn', label: copy.streets.turn, steps: turnSteps, pot: turnPotBb, select: onSelectTurnAction,
         cards: turnCard ? <CardMini rank={turnCard.rank} suit={turnCard.suit} /> : null,
         folded: turnAnalysis.reason === 'fold',
       },
       {
-        street: 'river', label: '河牌', steps: riverSteps, pot: riverPotBb, select: onSelectRiverAction,
+        street: 'river', label: copy.streets.river, steps: riverSteps, pot: riverPotBb, select: onSelectRiverAction,
         cards: riverCard ? <CardMini rank={riverCard.rank} suit={riverCard.suit} /> : null,
         folded: riverAnalysis.closed && riverAnalysis.reason === 'fold',
       },
@@ -146,7 +149,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
       <div
         class="rw-action-rail"
         role="toolbar"
-        aria-label="行动线历史"
+        aria-label={copy.actionHistory}
         aria-orientation="horizontal"
         mix={[
           ref(setRailRef),
@@ -157,7 +160,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
           class="rw-rail-street"
           style={{ borderColor: railBorderColor('preflop') }}
         >
-          <div class="text-[11px] font-semibold text-text-secondary px-1">翻前</div>
+          <div class="text-[11px] font-semibold text-text-secondary px-1">{copy.streets.preflop}</div>
           {preflopSteps.map((step) => renderStep(step, 'preflop', onSelectPreflopAction))}
           {boardCardsList.length === 0 && preflopAnalysis.closed && preflopAnalysis.closeReason === 'fold'
             ? foldNotice('preflop')
@@ -182,7 +185,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
             class="rw-rail-street rw-rail-runout shrink-0"
             style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
           >
-            <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">发出翻牌 (Deal Flop)</span>
+            <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">{copy.deal(copy.streets.flop)}</span>
             <button
               type="button"
               data-rail-btn="true"
@@ -190,7 +193,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
               class="rw-btn rw-btn-sm rw-btn-primary w-full justify-center"
               mix={on('click', () => openBoardPicker(0))}
             >
-              指定翻牌…
+              {copy.chooseStreetCards(copy.streets.flop)}
             </button>
             <button
               type="button"
@@ -199,7 +202,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
               class="rw-btn rw-btn-sm rw-btn-outline w-full justify-center"
               mix={on('click', () => dealRandomFlop())}
             >
-              🎲 随机发出翻牌
+              {copy.dealRandom(copy.streets.flop)}
             </button>
           </div>
         ) : currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'turn' ? (
@@ -208,7 +211,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
             class="rw-rail-street rw-rail-runout shrink-0"
             style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
           >
-            <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">发出转牌 (Deal Turn)</span>
+            <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">{copy.deal(copy.streets.turn)}</span>
             <button
               type="button"
               data-rail-btn="true"
@@ -216,7 +219,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
               class="rw-btn rw-btn-sm rw-btn-primary w-full justify-center"
               mix={on('click', () => openBoardPicker(3))}
             >
-              指定转牌…
+              {copy.chooseStreetCards(copy.streets.turn)}
             </button>
             <button
               type="button"
@@ -225,7 +228,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
               class="rw-btn rw-btn-sm rw-btn-outline w-full justify-center"
               mix={on('click', () => dealNextStreetCard())}
             >
-              🎲 随机发出转牌
+              {copy.dealRandom(copy.streets.turn)}
             </button>
           </div>
         ) : currentStreetStatus.needsNextStreetCard && currentStreetStatus.nextStreet === 'river' ? (
@@ -234,7 +237,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
             class="rw-rail-street rw-rail-runout shrink-0"
             style={{ borderColor: 'rgba(130,222,209,0.45)', background: 'rgba(130,222,209,0.08)' }}
           >
-            <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">发出河牌 (Deal River)</span>
+            <span class="text-[11px] font-bold text-primary-main whitespace-nowrap text-center">{copy.deal(copy.streets.river)}</span>
             <button
               type="button"
               data-rail-btn="true"
@@ -242,7 +245,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
               class="rw-btn rw-btn-sm rw-btn-primary w-full justify-center"
               mix={on('click', () => openBoardPicker(4))}
             >
-              指定河牌…
+              {copy.chooseStreetCards(copy.streets.river)}
             </button>
             <button
               type="button"
@@ -251,7 +254,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
               class="rw-btn rw-btn-sm rw-btn-outline w-full justify-center"
               mix={on('click', () => dealNextStreetCard())}
             >
-              🎲 随机发出河牌
+              {copy.dealRandom(copy.streets.river)}
             </button>
           </div>
         ) : currentStreetStatus.isHandComplete ? (
@@ -261,7 +264,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
             style={{ borderColor: 'rgba(255,255,255,0.16)' }}
           >
             <span class="text-[11px] font-semibold text-text-secondary whitespace-nowrap">
-              {currentStreetStatus.reason === 'fold' ? '弃牌结束 · 本手完结' : '摊牌结算 · 本手完结'}
+              {currentStreetStatus.reason === 'fold' ? copy.handFolded : copy.handShowdown}
             </span>
             <button
               type="button"
@@ -269,7 +272,7 @@ export function StudyActionRail(handle: Handle<StudyActionRailProps>) {
               class="rw-btn rw-btn-sm rw-btn-outline"
               mix={on('click', () => rewindLastStreetAction())}
             >
-              ↩ 回退
+              {copy.rewind}
             </button>
           </div>
         ) : null}
