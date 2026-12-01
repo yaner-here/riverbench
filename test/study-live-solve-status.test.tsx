@@ -6,6 +6,10 @@ import { StudySolveStatus } from '../app/actions/study/public/study-solve-status
 import { createStudySpotPreview } from '../app/actions/study/public/study-types.ts'
 import type { FullTreeEvidence } from '../app/data/public/full-tree.ts'
 
+function detailsText(html: string): string {
+  return html.split('<dl>')[1]!.split('</dl>')[0]!.replace(/<[^>]*>/g, '')
+}
+
 test('Study highlights a missed live convergence target while the details are closed', async () => {
   const preview = createStudySpotPreview({
     gametype: 'Cash6mGeneral_6mNL100R100', depth: '100', board: '',
@@ -25,9 +29,40 @@ test('Study highlights a missed live convergence target while the details are cl
   expect(missed).toContain('aria-expanded="false"')
   expect(missed).toContain('aria-describedby="study-full-tree-details-target-missed"')
   expect(missed).toContain('未达到模型 NashConv 目标')
-  expect(missed).toContain('NashConv 衡量当前代表底牌、下注树和发牌模型内的收敛程度。')
+  expect(detailsText(missed)).toContain('NashConv/NashConv早停阈值0.2 BB / 0.05 BB')
   expect(await render({ ...evidence, nashConv: 0.05 })).not.toContain('未达到模型 NashConv 目标')
-  expect(await render({ ...evidence, nashConvTarget: undefined })).not.toContain('未达到模型 NashConv 目标')
+  const noTarget = await render({ ...evidence, nashConv: 0, nashConvTarget: undefined, evUnit: '奖金池百分点' })
+  expect(noTarget).not.toContain('未达到模型 NashConv 目标')
+  expect(detailsText(noTarget)).toContain('NashConv/NashConv早停阈值0 奖金池百分点 / 未启用')
+})
+
+test('Study solve details show compact sampled training metadata and no unsupported convergence value', async () => {
+  const preview = createStudySpotPreview({
+    gametype: 'Cash6mGeneral_6mNL100R100', depth: '100', board: 'JsTh4h6c',
+    preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-B33-C', turnActions: '', riverActions: '', historySpot: 3,
+  })
+  const fullTreeEvidence: FullTreeEvidence = {
+    algorithm: 'mccfr', stopReason: 'iteration_limit', iterationBudget: 48,
+    nashConv: null, evUnit: 'BB', nodes: 409,
+    combinationsBySeat: { BB: 1128, BTN: 1128 }, actorClassCoverage: { solved: 169, input: 169 },
+    checkdownSamples: 32, jointHands: 400, conditionedActions: 6,
+    sampledStudy: {
+      updateRule: 'vanilla', trainingDealsPerSeed: 196608, evaluationDealsPerSeed: 98304,
+      maxFrequencyDrift: 0.0062, unstableClasses: 1025, lastStrategyStreet: 3,
+    },
+  }
+  const html = await renderToString(<StudySolveStatus spot={{
+    ...preview, solvedInBrowser: true, solverEngine: 'cpp17', fullTreeEvidence, elapsedMs: 5990, iterations: 48,
+  }} />)
+  const details = detailsText(html)
+  expect(details).toContain('训练轮数/训练轮数上限48 / 48 轮')
+  expect(details).toContain('求解耗时5.990 s')
+  expect(details).toContain('求解算法采样 MCCFR（Vanilla CFR）')
+  expect(details).toContain('NashConv/NashConv早停阈值未计算 / 未启用')
+  expect(details).toContain('各座输入底牌')
+  expect(details).toContain('手型覆盖169/169')
+  expect(html).not.toContain('<dt>训练样本</dt>')
+  expect(details).not.toMatch(/遗憾更新|范围更新|独立评估样本|两次整体频率差|混频差|下注模型|精度说明|\bms\b/)
 })
 
 test('Study compares the single-street result before rounding NashConv for display', async () => {
@@ -37,9 +72,12 @@ test('Study compares the single-street result before rounding NashConv for displ
   })
   const render = (nashConvBb: number) => renderToString(<StudySolveStatus spot={{
     ...preview, solvedInBrowser: true, solverEngine: 'cpp17', solverBackend: 'wasm_fast_cfr',
-    exploitabilityBb100: 0,
-    browserConvergence: { stopReason: 'iteration_limit', nashConvTarget: 0.000001, nashConvBb },
+    exploitabilityBb100: 0, iterations: 20,
+    browserConvergence: { stopReason: 'iteration_limit', nashConvTarget: 0.000001, nashConvBb, iterationBudget: 31 },
   }} />)
-  expect(await render(0.00001)).toContain('未达到模型 NashConv 目标')
+  const missed = await render(0.00001)
+  expect(missed).toContain('未达到模型 NashConv 目标')
+  expect(detailsText(missed)).toContain('训练轮数/训练轮数上限20 / 31 轮')
+  expect(detailsText(missed)).toContain('NashConv/NashConv早停阈值0.00001 BB / 0.000001 BB')
   expect(await render(0.0000001)).not.toContain('未达到模型 NashConv 目标')
 })

@@ -90,7 +90,7 @@ export interface BrowserSolveResult {
   iterations: number
   elapsedMs: number
   exploitabilityBb100: number
-  convergence?: { stopReason: WasmStopReason; nashConvTarget?: number; nashConvBb: number }
+  convergence?: { stopReason: WasmStopReason; iterationBudget?: number; nashConvTarget?: number; nashConvBb: number }
   rangeCoverage?: BrowserRangeCoverage
   handCoverage?: Record<string, { input: number; solved: number }>
   actionLikelihoods?: Record<string, Record<string, number>>
@@ -1379,6 +1379,7 @@ function assembleBrowserSolveResult(
     exploitabilityBb100,
     convergence: {
       stopReason: stop_reason,
+      iterationBudget: ctx.iterations,
       nashConvTarget: ctx.nashConvTarget,
       nashConvBb,
     },
