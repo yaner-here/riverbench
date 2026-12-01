@@ -4,6 +4,7 @@ import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { grid } from '../../../data/public/poker.js'
 import type { GtoGameModeItem, SpotSolutionPayload } from './practice-types.ts'
+import { practiceCopy } from './practice-copy.ts'
 
 type RangeBuilderToolbarProps = {
   gametype: string
@@ -19,6 +20,8 @@ type RangeBuilderToolbarProps = {
 
 export function RangeBuilderToolbar(handle: Handle<RangeBuilderToolbarProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const {
       gametype,
       gameModes,
@@ -35,7 +38,7 @@ export function RangeBuilderToolbar(handle: Handle<RangeBuilderToolbarProps>) {
       <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-3 flex items-center justify-between flex-wrap gap-2.5">
         <div class="flex items-center gap-2 flex-wrap">
           <select
-            aria-label="选择游戏格式"
+            aria-label={text('选择赛制', 'Game format')}
             data-tst="gmf_selector_opener"
             value={gametype}
             class="rounded border border-white/15 bg-paper-elevation3 px-2.5 py-1.5 text-[12px]"
@@ -48,7 +51,7 @@ export function RangeBuilderToolbar(handle: Handle<RangeBuilderToolbarProps>) {
                   { id: 'Cash6mGeneral_6mNL25R25', name: 'Cash • 6Max • NL25' },
                 ]
             ).map((m) => (
-              <option key={m.id} value={m.id}>{m.name}</option>
+              <option key={m.id} value={m.id}>{copy.modeName(m.name)}</option>
             ))}
           </select>
 
@@ -63,7 +66,7 @@ export function RangeBuilderToolbar(handle: Handle<RangeBuilderToolbarProps>) {
                 style={activeSpotId === s.id ? { borderColor: 'var(--palette-primary-main)', color: 'var(--palette-primary-main)' } : undefined}
                 mix={on('click', () => onActiveSpotIdClick(s))}
               >
-                {s.label}
+                {text(s.label, s.labelEn)}
               </button>
             ))}
           </div>
@@ -73,9 +76,9 @@ export function RangeBuilderToolbar(handle: Handle<RangeBuilderToolbarProps>) {
           <div class="rw-toggle-group">
             {(
               [
-                ['user', '我的范围'],
-                ['gto', 'GTO 答案'],
-                ['diff', '对比差异'],
+                ['user', text('我的范围', 'My range')],
+                ['gto', text('GTO 参考', 'GTO reference')],
+                ['diff', text('对比差异', 'Difference')],
               ] as const
             ).map(([m, label]) => (
               <button
@@ -112,6 +115,8 @@ type RangeBuilderGridProps = {
 
 export function RangeBuilderGrid(handle: Handle<RangeBuilderGridProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const {
       paintedCount,
       loadingSpot,
@@ -131,9 +136,9 @@ export function RangeBuilderGrid(handle: Handle<RangeBuilderGridProps>) {
       <div class="rw-surface rw-matrix-wrap rounded-xl border border-white/10 bg-paper-elevation1 p-3 flex flex-col gap-3 select-none">
         <div class="flex items-center justify-between flex-wrap gap-2 text-[12px]">
           <div class="flex items-center gap-2">
-            <span class="text-text-secondary">已标记牌型</span>
+            <span class="text-text-secondary">{text('已标记牌型', 'Painted classes')}</span>
             <strong class="text-primary-main">{paintedCount} / 169</strong>
-            {loadingSpot ? <span class="text-text-secondary">· 加载 GTO 参考中…</span> : null}
+            {loadingSpot ? <span class="text-text-secondary">{text('· 加载 GTO 参考中…', '· Loading GTO reference…')}</span> : null}
           </div>
 
           <div class="flex items-center gap-1.5">
@@ -142,20 +147,20 @@ export function RangeBuilderGrid(handle: Handle<RangeBuilderGridProps>) {
               data-tst="btn-rb-undo"
               disabled={history.past.length === 0}
               class="rw-btn rw-btn-sm rw-btn-outline"
-              title="撤销 (Ctrl+Z)"
+              title={text('撤销 (Ctrl+Z)', 'Undo (Ctrl+Z)')}
               mix={on('click', onUndo)}
             >
-              ↶ 撤回 ({history.past.length})
+              {text('↶ 撤回 (', '↶ Undo (')}{history.past.length})
             </button>
             <button
               type="button"
               data-tst="btn-rb-redo"
               disabled={history.future.length === 0}
               class="rw-btn rw-btn-sm rw-btn-outline"
-              title="重做 (Ctrl+Y)"
+              title={text('重做 (Ctrl+Y)', 'Redo (Ctrl+Y)')}
               mix={on('click', onRedo)}
             >
-              ↷ 重做 ({history.future.length})
+              {text('↷ 重做 (', '↷ Redo (')}{history.future.length})
             </button>
             <button
               type="button"
@@ -163,7 +168,7 @@ export function RangeBuilderGrid(handle: Handle<RangeBuilderGridProps>) {
               class="rw-btn rw-btn-sm rw-btn-secondary"
               mix={on('click', onClearRange)}
             >
-              重置
+              {text('重置', 'Reset')}
             </button>
           </div>
         </div>
@@ -171,7 +176,7 @@ export function RangeBuilderGrid(handle: Handle<RangeBuilderGridProps>) {
         <div
           class="rw-matrix-13x13 mx-auto"
           role="group"
-          aria-label="169格范围绘制矩阵"
+          aria-label={text('169格范围绘制矩阵', '169-class range grid')}
           style={{ touchAction: 'none' }}
         >
           {grid.map((hand, idx) => {

@@ -20,6 +20,7 @@ import {
 } from './practice-types.ts'
 import { DrillFilters, DrillList } from './practice-drill-list.tsx'
 import { DrillEditorDialog, DrillImportDialog } from './practice-drill-dialogs.tsx'
+import { practiceCopy } from './practice-copy.ts'
 
 export function PracticeDrillsSidebar(handle: Handle<{
   activeDrillId?: string | null
@@ -30,6 +31,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
   onDrillUpdated?: (drill: PracticeDrillItem) => void
   onDrillDeleted?: (id: string) => void
 }>) {
+  const text = (zh: string, en: string) => practiceCopy(handle).text(zh, en)
   let drills: PracticeDrillItem[] = []
   let loadedGameModes: GtoGameModeItem[] = []
   let availableTags: string[] = []
@@ -93,7 +95,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
       error = ''
     } catch (err) {
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
-      error = err instanceof Error ? err.message : '加载练习预设失败'
+      error = err instanceof Error ? err.message : text('加载练习预设失败', 'Could not load drills')
     } finally {
       if (seq === loadSeq && !signal?.aborted && !handle.signal.aborted) {
         loading = false
@@ -162,7 +164,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
 
   const openEditModal = (d: PracticeDrillItem) => {
     editingId = d.isPublic ? null : d.id
-    formName = d.isPublic ? `${d.name} (Copy)` : d.name
+    formName = d.isPublic ? text(`${practiceCopy(handle).drillName(d)}（副本）`, `${d.name} (Copy)`) : d.name
     formFormat = d.format
     formTagsStr = d.tags.join(', ')
     const cfg = parseTrainerDrillConfig(d.configJson)
@@ -194,7 +196,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
       villainPos: formVillainPos,
     }
     const format = trainerSimulationStyle(formTableSetup) ? 'Cash' : formFormat
-    const cleanName = formName.trim() || '未命名练习预设'
+    const cleanName = formName.trim() || text('未命名练习预设', 'Untitled drill')
     try {
       if (editingId) {
         const updated = await apiUpdateDrill(editingId, {
@@ -205,7 +207,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
           config,
         })
         handle.props.onDrillUpdated?.(updated)
-        statusMsg = `已更新预设「${cleanName}」`
+        statusMsg = text(`已更新预设「${cleanName}」`, `Updated drill: ${cleanName}`)
       } else {
         await apiCreateDrill({
           name: cleanName,
@@ -214,13 +216,13 @@ export function PracticeDrillsSidebar(handle: Handle<{
           starred: formStarred,
           config,
         })
-        statusMsg = `已创建预设「${cleanName}」`
+        statusMsg = text(`已创建预设「${cleanName}」`, `Created drill: ${cleanName}`)
       }
       error = ''
       closeTopLayerDialog(editDialog)
       await loadAll()
     } catch (err) {
-      error = err instanceof Error ? err.message : '保存预设失败'
+      error = err instanceof Error ? err.message : text('保存预设失败', 'Could not save the drill')
       void handle.update()
     }
   }
@@ -240,10 +242,10 @@ export function PracticeDrillsSidebar(handle: Handle<{
           config: cfg,
         })
         error = ''
-        statusMsg = `已收藏并添加到我的预设：「${d.name}」`
+        statusMsg = text(`已收藏并添加到我的预设「${practiceCopy(handle).drillName(d)}」`, `Starred and added to My drills: ${d.name}`)
         await loadAll()
       } catch (err) {
-        error = err instanceof Error ? err.message : '收藏预设失败'
+        error = err instanceof Error ? err.message : text('收藏预设失败', 'Could not star the drill')
         void handle.update()
       }
       return
@@ -269,10 +271,10 @@ export function PracticeDrillsSidebar(handle: Handle<{
       await apiDeleteDrill(d.id)
       handle.props.onDrillDeleted?.(d.id)
       error = ''
-      statusMsg = `已删除预设「${d.name}」`
+      statusMsg = text(`已删除预设「${d.name}」`, `Deleted drill: ${d.name}`)
       await loadAll()
     } catch (err) {
-      error = err instanceof Error ? err.message : '删除失败'
+      error = err instanceof Error ? err.message : text('删除失败', 'Could not delete the drill')
       void handle.update()
     }
   }
@@ -307,7 +309,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
     a.click()
     setTimeout(() => URL.revokeObjectURL(url), 500)
     error = ''
-    statusMsg = `已导出 ${drills.length} 条练习预设 JSON`
+    statusMsg = text(`已导出 ${drills.length} 条练习预设`, `Exported ${drills.length} ${drills.length === 1 ? 'drill' : 'drills'}`)
     void handle.update()
   }
 
@@ -321,13 +323,13 @@ export function PracticeDrillsSidebar(handle: Handle<{
           : parsed && typeof parsed === 'object' && Array.isArray((parsed as { presets?: unknown[] }).presets)
             ? (parsed as { presets: unknown[] }).presets
             : null
-      if (!list) throw new Error('无效的 JSON 格式，需要包含 drills 数组')
+      if (!list) throw new Error(text('JSON 需要包含 drills 数组。', 'The JSON must contain a drills array.'))
       let count = 0
       for (const raw of list.slice(0, 20)) {
         if (!raw || typeof raw !== 'object') continue
         const obj = raw as Record<string, unknown>
         await apiCreateDrill({
-          name: String(obj.name || '导入预设'),
+          name: String(obj.name || text('导入预设', 'Imported drill')),
           format: (obj.format as DrillFormat) || 'Cash',
           tags: Array.isArray(obj.tags) ? obj.tags.map(String) : [],
           starred: Boolean(obj.starred),
@@ -338,15 +340,16 @@ export function PracticeDrillsSidebar(handle: Handle<{
       closeTopLayerDialog(importDialog)
       importJsonText = ''
       error = ''
-      statusMsg = `成功导入 ${count} 条练习预设`
+      statusMsg = text(`已导入 ${count} 条练习预设`, `Imported ${count} ${count === 1 ? 'drill' : 'drills'}`)
       await loadAll()
     } catch (err) {
-      error = err instanceof Error ? err.message : '导入 JSON 失败'
+      error = err instanceof Error ? err.message : text('导入 JSON 失败', 'Could not import the JSON')
       void handle.update()
     }
   }
 
   return () => {
+    const copy = practiceCopy(handle)
     const gameModes = getGameModes()
     const activeDrillId = handle.props.activeDrillId ?? null
     const filtered = drills.filter((d) => {
@@ -355,14 +358,14 @@ export function PracticeDrillsSidebar(handle: Handle<{
       }
       if (!searchText.trim()) return true
       const q = searchText.trim().toLowerCase()
-      return d.name.toLowerCase().includes(q) || d.tags.some((t) => t.toLowerCase().includes(q))
+      return copy.drillName(d).toLowerCase().includes(q) || d.name.toLowerCase().includes(q) || d.tags.some((t) => t.toLowerCase().includes(q))
     })
     const tagsTriggerLabel =
       selectedTags.length === 0
-        ? '标签筛选：全部'
+        ? text('标签筛选：全部', 'All tags')
         : selectedTags.length === 1
-          ? `标签：${selectedTags[0]}`
-          : `标签：已选 ${selectedTags.length} 项`
+          ? text(`标签：${selectedTags[0]}`, `Tag: ${selectedTags[0]}`)
+          : text(`已选 ${selectedTags.length} 个标签`, `${selectedTags.length} tags selected`)
 
     const onScopeTabClick = (id: 'all' | 'my' | 'public') => {
       scopeTab = id
@@ -438,7 +441,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
     }
 
     return (
-      <aside class="rw-trainer-rail" aria-label="练习预设侧栏" data-tst="trainer-drills-sidebar">
+      <aside class="rw-trainer-rail" aria-label={text('练习预设侧栏', 'Drills sidebar')} data-tst="trainer-drills-sidebar">
         {/* Top Nav Row */}
         <div class="flex items-center justify-between gap-2">
           <a
@@ -451,13 +454,13 @@ export function PracticeDrillsSidebar(handle: Handle<{
               }
             })}
           >
-            ← 练习中心
+            {text('← 练习中心', '← Practice')}
           </a>
           <a
             href="/practice/guide"
             class="text-[11px] text-text-secondary hover:text-primary-main"
           >
-            帮助指南 →
+            {text('帮助指南 →', 'Guide →')}
           </a>
         </div>
 
@@ -465,7 +468,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
         <div class="flex flex-col gap-2">
           <div class="flex items-center justify-between gap-2">
             <h2 class="font-heading text-[14px] font-bold text-text-primary leading-tight">
-              练习预设 · Drills
+              {text('练习预设', 'Drills')}
             </h2>
             <button
               type="button"
@@ -473,7 +476,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
               class="rw-btn rw-btn-sm rw-btn-primary shrink-0"
               mix={on('click', openCreateModal)}
             >
-              + 新建预设
+              {text('+ 新建预设', '+ New drill')}
             </button>
           </div>
           <div class="grid grid-cols-2 gap-1.5">
@@ -483,7 +486,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
               class="rw-btn rw-btn-sm rw-btn-outline w-full"
               mix={on('click', () => importDialog?.showModal())}
             >
-              导入 JSON
+              {text('导入 JSON', 'Import JSON')}
             </button>
             <button
               type="button"
@@ -491,7 +494,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
               class="rw-btn rw-btn-sm rw-btn-outline w-full"
               mix={on('click', exportDrillsJson)}
             >
-              导出 JSON
+              {text('导出 JSON', 'Export JSON')}
             </button>
           </div>
         </div>
@@ -525,7 +528,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
             <span class="min-w-0 break-words">{statusMsg}</span>
             <button
               type="button"
-              aria-label="关闭提示"
+              aria-label={text('关闭提示', 'Dismiss message')}
               class="text-text-secondary hover:text-text-primary shrink-0 text-[11px]"
               mix={on('click', () => {
                 statusMsg = ''
@@ -541,7 +544,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
             <span class="min-w-0 break-words">{error}</span>
             <button
               type="button"
-              aria-label="关闭错误"
+              aria-label={text('关闭错误', 'Dismiss error')}
               class="text-text-secondary hover:text-text-primary shrink-0 text-[11px]"
               mix={on('click', () => {
                 error = ''

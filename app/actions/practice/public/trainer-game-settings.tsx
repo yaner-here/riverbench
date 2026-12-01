@@ -1,6 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 import { PREFLOP_ACTION_OPTIONS, SEAT_POSITIONS, type GtoGameModeItem, type TrainerSettings } from './practice-types.ts'
+import { practiceCopy } from './practice-copy.ts'
 
 type TrainerGameSettingsProps = {
   settings: TrainerSettings
@@ -11,15 +12,17 @@ type TrainerGameSettingsProps = {
 
 export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const { settings, gameModes, onUpdate, onGameModeChange } = handle.props
 
     return (
       <div class="flex flex-col gap-4 text-[13px]">
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary font-medium">解算结果 (Game Mode)</span>
+            <span class="text-[12px] text-text-secondary font-medium">{text('赛制', 'Game mode')}</span>
             <select
-              aria-label="解算结果预设"
+              aria-label={text('解算结果预设', 'Solution presets')}
               value={settings.gametype}
               class="rounded-md border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
               mix={on('change', onGameModeChange)}
@@ -33,15 +36,15 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
                     { id: 'Spins3mGeneral_NoLimp', name: 'Spin & Go • 3Max • No Limp' },
                   ]
               ).map((m) => (
-                <option key={m.id} value={m.id}>{m.name}</option>
+                <option key={m.id} value={m.id}>{copy.modeName(m.name)}</option>
               ))}
             </select>
           </label>
 
           <label class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary font-medium">有效筹码深度 (bb)</span>
+            <span class="text-[12px] text-text-secondary font-medium">{text('有效筹码深度（BB）', 'Effective stack depth (BB)')}</span>
             <select
-              aria-label="筹码深度"
+              aria-label={text('筹码深度', 'Stack size')}
               value={settings.depth}
               class="rounded-md border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
               mix={on('change', (e) => onUpdate({ depth: e.currentTarget.value }))}
@@ -54,13 +57,13 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary font-medium">起始场景</span>
+          <span class="text-[12px] text-text-secondary font-medium">{text('起始场景', 'Starting spot')}</span>
           <div class="rw-toggle-group w-fit">
             {(
               [
-                ['preflop', '翻前'],
-                ['flop', '翻牌'],
-                ['custom', '自定义'],
+                ['preflop', copy.street('preflop')],
+                ['flop', copy.street('flop')],
+                ['custom', text('自定义', 'Custom')],
               ] as const
             ).map(([val, label]) => (
               <button
@@ -77,7 +80,7 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary font-medium">翻前行动</span>
+          <span class="text-[12px] text-text-secondary font-medium">{text('翻前行动', 'Preflop action')}</span>
           <div class="flex flex-wrap gap-1.5">
             {PREFLOP_ACTION_OPTIONS.map((opt) => (
               <button
@@ -88,14 +91,14 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
                 style={settings.preflopAction === opt.value ? { borderColor: 'var(--palette-primary-main)', color: 'var(--palette-primary-main)' } : undefined}
                 mix={on('click', () => onUpdate({ preflopAction: opt.value }))}
               >
-                {opt.label}
+                {copy.pot(opt.value)}
               </button>
             ))}
           </div>
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary font-medium">Hero 位置</span>
+          <span class="text-[12px] text-text-secondary font-medium">{text('玩家位置', 'Hero position')}</span>
           <div class="rw-toggle-group flex-wrap">
             {(['random', ...SEAT_POSITIONS] as const).map((p) => (
               <button
@@ -105,14 +108,14 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
                 aria-pressed={settings.heroPos === p}
                 mix={on('click', () => onUpdate({ heroPos: p }))}
               >
-                {p === 'random' ? '随机的' : p}
+                {p === 'random' ? text('随机', 'Random') : p}
               </button>
             ))}
           </div>
         </div>
 
         <div class="flex flex-col gap-1.5">
-          <span class="text-[12px] text-text-secondary font-medium">GTO-对手</span>
+          <span class="text-[12px] text-text-secondary font-medium">{text('GTO 对手', 'GTO opponent')}</span>
           <div class="rw-toggle-group flex-wrap">
             {(['random', ...SEAT_POSITIONS] as const).map((p) => (
               <button
@@ -122,7 +125,7 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
                 aria-pressed={settings.villainPos === p}
                 mix={on('click', () => onUpdate({ villainPos: p }))}
               >
-                {p === 'random' ? '随机的' : p}
+                {p === 'random' ? text('随机', 'Random') : p}
               </button>
             ))}
           </div>
@@ -130,11 +133,11 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
 
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary font-medium">相对位置</span>
+            <span class="text-[12px] text-text-secondary font-medium">{text('相对位置', 'Relative position')}</span>
             <div class="rw-toggle-group w-fit">
               {(
                 [
-                  ['random', '随机的'],
+                  ['random', text('随机', 'Random')],
                   ['IP', 'IP'],
                   ['OOP', 'OOP'],
                 ] as const
@@ -153,7 +156,7 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
           </div>
 
           <div class="flex flex-col gap-1.5">
-            <span class="text-[12px] text-text-secondary font-medium">交换位置</span>
+            <span class="text-[12px] text-text-secondary font-medium">{text('交换位置', 'Swap positions')}</span>
             <div class="rw-toggle-group w-fit">
               <button
                 type="button"
@@ -161,7 +164,7 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
                 aria-pressed={!settings.swapPositions}
                 mix={on('click', () => onUpdate({ swapPositions: false }))}
               >
-                Off
+                {text('关闭', 'Off')}
               </button>
               <button
                 type="button"
@@ -169,7 +172,7 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
                 aria-pressed={settings.swapPositions}
                 mix={on('click', () => onUpdate({ swapPositions: true }))}
               >
-                On
+                {text('开启', 'On')}
               </button>
             </div>
           </div>
@@ -178,10 +181,10 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
         {settings.startSpot === 'custom' ? (
           <div class="rounded-lg border border-primary-main/30 bg-paper-elevation3 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="sm:col-span-2 text-[12px] font-semibold text-primary-main">
-              自定义场景参数（由浏览器 Web Worker CFR 求解）
+              {text('自定义场景（浏览器后台运行 CFR）', 'Custom spot (CFR runs in a browser worker)')}
             </div>
             <label class="flex flex-col gap-1 text-[12px]">
-              <span class="text-text-secondary">底池大小 (bb)</span>
+              <span class="text-text-secondary">{text('底池大小（BB）', 'Pot size (BB)')}</span>
               <input
                 type="number"
                 step="0.5"
@@ -192,7 +195,7 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
               />
             </label>
             <label class="flex flex-col gap-1 text-[12px]">
-              <span class="text-text-secondary">有效筹码 (bb)</span>
+              <span class="text-text-secondary">{text('有效筹码（BB）', 'Effective stack (BB)')}</span>
               <input
                 type="number"
                 step="1"
@@ -203,21 +206,21 @@ export function TrainerGameSettings(handle: Handle<TrainerGameSettingsProps>) {
               />
             </label>
             <label class="flex flex-col gap-1 text-[12px]">
-              <span class="text-text-secondary">Hero 范围</span>
+              <span class="text-text-secondary">{text('玩家范围', 'Hero range')}</span>
               <input
                 type="text"
                 value={settings.customHeroRange}
-                placeholder="留空时按行动线和位置估算"
+                placeholder={text('留空时按行动线和位置估算', 'Leave blank to estimate from position and action history')}
                 class="rounded border border-white/15 bg-paper-elevation1 px-2.5 py-1.5"
                 mix={on('input', (e) => onUpdate({ customHeroRange: e.currentTarget.value }))}
               />
             </label>
             <label class="flex flex-col gap-1 text-[12px]">
-              <span class="text-text-secondary">对手范围</span>
+              <span class="text-text-secondary">{text('对手范围', 'Opponent range')}</span>
               <input
                 type="text"
                 value={settings.customVillainRange}
-                placeholder="留空时按行动线和位置估算"
+                placeholder={text('留空时按行动线和位置估算', 'Leave blank to estimate from position and action history')}
                 class="rounded border border-white/15 bg-paper-elevation1 px-2.5 py-1.5"
                 mix={on('input', (e) => onUpdate({ customVillainRange: e.currentTarget.value }))}
               />

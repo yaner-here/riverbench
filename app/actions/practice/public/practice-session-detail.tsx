@@ -17,6 +17,7 @@ import {
 } from './practice-types.ts'
 import { PracticeSessionSummary, PracticeSessionFilters } from './practice-session-summary.tsx'
 import { PracticeSessionHandsTable } from './practice-session-hands-table.tsx'
+import { practiceCopy } from './practice-copy.ts'
 
 const GRADE_TEXT_CLASSES: Record<GradeKind, string> = {
   best: 'text-[var(--app-clr-best_move)]',
@@ -145,7 +146,7 @@ export function PracticeSessionDetailView(handle: Handle<{
       }
     } catch (err) {
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
-      error = err instanceof Error ? err.message : '加载对局集详情失败'
+      error = err instanceof Error ? err.message : practiceCopy(handle).text('加载对局集详情失败', 'Could not load the session')
     } finally {
       if (seq === loadSeq && !signal?.aborted && !handle.signal.aborted) {
         loading = false
@@ -181,10 +182,10 @@ export function PracticeSessionDetailView(handle: Handle<{
       if (handle.signal.aborted) return
       session = res.session ?? { ...session, name: nextName }
       titleDraft = session.name
-      statusMsg = `已重命名为「${session.name}」`
+      statusMsg = practiceCopy(handle).text(`已重命名为「${session.name}」`, `Renamed to “${session.name}”`)
     } catch (err) {
       if (handle.signal.aborted) return
-      error = err instanceof Error ? err.message : '保存名称失败'
+      error = err instanceof Error ? err.message : practiceCopy(handle).text('保存名称失败', 'Could not save the name')
     } finally {
       savingRename = false
       void handle.update()
@@ -225,6 +226,8 @@ export function PracticeSessionDetailView(handle: Handle<{
   }
 
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const currentId = handle.props.sessionId
     if (currentId !== lastLoadedSessionId) {
       lastLoadedSessionId = currentId
@@ -300,7 +303,7 @@ export function PracticeSessionDetailView(handle: Handle<{
         data-tst="session-detail-view"
         data-session-id={currentId}
         class="rw-study-container mx-auto max-w-[1280px] px-5 py-6 flex flex-col gap-4"
-        aria-label="对局集详情"
+        aria-label={text('对局集详情', 'Session details')}
       >
         {/* Top Breadcrumb & Actions Bar */}
         <div class="flex items-center justify-between flex-wrap gap-3">
@@ -311,20 +314,20 @@ export function PracticeSessionDetailView(handle: Handle<{
               class="inline-flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2.5 py-1.5 text-[12px] text-text-secondary hover:text-text-primary transition-colors"
               mix={on('click', (e) => navigateBackToSessions(e))}
             >
-              ← 对局集
+              {text('← 对局集', '← Sessions')}
             </a>
             {session ? (
               <>
                 <span class="inline-flex items-center rounded px-2 py-0.5 text-[11px] bg-paper-elevation4 border border-white/10 text-text-primary">
-                  {session.format}
+                  {copy.format(session.format)}
                 </span>
                 <span class="text-[12px] text-text-secondary tabular-nums">
-                  {new Date(session.createdAt).toLocaleString('zh-CN')}
+                  {new Date(session.createdAt).toLocaleString(copy.dateLocale)}
                 </span>
                 <button
                   type="button"
                   data-tst="session-detail-star-btn"
-                  aria-label={session.starred ? `取消收藏 ${session.name}` : `收藏 ${session.name}`}
+                  aria-label={session.starred ? text(`取消收藏 ${session.name}`, `Unstar ${session.name}`) : text(`收藏 ${session.name}`, `Star ${session.name}`)}
                   aria-pressed={session.starred}
                   class={`text-[16px] px-1.5 py-0.5 rounded border border-white/10 bg-paper-elevation2 ${
                     session.starred ? 'text-[var(--clr-yellow)] border-[var(--clr-yellow)]' : 'text-text-secondary hover:text-text-primary'
@@ -351,7 +354,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                 }
               })}
             >
-              在全部对局中查看
+              {text('在全部对局中查看', 'View in All hands')}
             </a>
             <a
               href="/practice/trainer"
@@ -364,7 +367,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                 }
               })}
             >
-              进入训练器
+              {text('进入训练器', 'Open Trainer')}
             </a>
           </div>
         </div>
@@ -374,7 +377,7 @@ export function PracticeSessionDetailView(handle: Handle<{
           {session ? (
             <div class="flex items-center justify-between flex-wrap gap-3">
               <div class="flex flex-col gap-1 min-w-0">
-                <span class="text-[11px] font-medium text-primary-main">对局集 · Session 详情</span>
+                <span class="text-[11px] font-medium text-primary-main">{text('对局集详情', 'Session details')}</span>
                 <h1 class="font-heading text-[22px] font-bold text-text-primary truncate" data-tst="session-detail-title">
                   {session.name}
                 </h1>
@@ -389,10 +392,10 @@ export function PracticeSessionDetailView(handle: Handle<{
               >
                 <input
                   type="text"
-                  aria-label="编辑对局集名称"
+                  aria-label={text('编辑对局集名称', 'Edit session name')}
                   data-tst="session-rename-input"
                   value={titleDraft}
-                  placeholder="输入新的对局集名称…"
+                  placeholder={text('输入新的对局集名称…', 'Enter a new session name…')}
                   class="rounded-md border border-white/15 bg-paper-elevation3 px-3 py-1.5 text-[13px] text-text-primary min-w-[220px]"
                   mix={on('input', (e) => {
                     titleDraft = e.currentTarget.value
@@ -405,16 +408,16 @@ export function PracticeSessionDetailView(handle: Handle<{
                   class="rw-btn rw-btn-md rw-btn-outline"
                   disabled={savingRename || !titleDraft.trim() || titleDraft.trim() === session.name}
                 >
-                  {savingRename ? '保存中…' : '保存名称'}
+                  {savingRename ? text('保存中…', 'Saving…') : text('保存名称', 'Save name')}
                 </button>
               </form>
             </div>
           ) : (
             <div class="flex items-center justify-between flex-wrap gap-3">
               <div>
-                <span class="text-[11px] font-medium text-primary-main">对局集 · Session 详情</span>
+                <span class="text-[11px] font-medium text-primary-main">{text('对局集详情', 'Session details')}</span>
                 <h1 class="font-heading text-[22px] font-bold text-text-primary" data-tst="session-detail-title">
-                  {loading ? `正在加载对局集 ${currentId}…` : `对局集未找到 (${currentId})`}
+                  {loading ? text(`正在加载对局集 ${currentId}…`, `Loading session ${currentId}…`) : text(`对局集未找到（${currentId}）`, `Session not found (${currentId})`)}
                 </h1>
               </div>
             </div>
@@ -436,16 +439,16 @@ export function PracticeSessionDetailView(handle: Handle<{
         {/* Loading or Not Found States */}
         {loading && !session ? (
           <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-8 text-center text-[13px] text-text-secondary">
-            正在加载本对局集数据与逐局 Turn 明细…
+            {text('正在加载对局集与逐步决策…', 'Loading this session and its decisions…')}
           </div>
         ) : notFound || !session ? (
           <div
             data-tst="session-detail-not-found"
             class="rw-surface rounded-xl border border-dashed border-white/15 bg-paper-elevation1 p-8 flex flex-col items-center gap-3 text-center"
           >
-            <h2 class="font-heading text-[18px] font-semibold text-text-primary">未找到该对局集</h2>
+            <h2 class="font-heading text-[18px] font-semibold text-text-primary">{text('未找到该对局集', 'Session not found')}</h2>
             <p class="text-[13px] text-text-secondary max-w-[460px]">
-              对局集 ID「{currentId}」不存在或尚未同步到当前账户记录。你可以返回对局集列表选择其他记录，或开启一轮新训练。
+              {text(`对局集 ${currentId} 不在当前账户中。你可以返回对局集列表，或开始新练习。`, `Session ${currentId} is unavailable in this account. Return to the session list or start a new session.`)}
             </p>
             <div class="flex items-center gap-2.5 pt-2">
               <a
@@ -453,7 +456,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                 class="rw-btn rw-btn-md rw-btn-primary"
                 mix={on('click', (e) => navigateBackToSessions(e))}
               >
-                ← 返回对局集列表
+                {text('← 返回对局集列表', '← Back to sessions')}
               </a>
               <a
                 href="/practice/trainer"
@@ -465,7 +468,7 @@ export function PracticeSessionDetailView(handle: Handle<{
                   }
                 })}
               >
-                前往训练器
+                {text('前往训练器', 'Open Trainer')}
               </a>
             </div>
           </div>

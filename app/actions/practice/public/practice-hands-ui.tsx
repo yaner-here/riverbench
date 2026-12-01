@@ -5,6 +5,7 @@ import { GradeBadgeIcon } from '../../../ui/public/icons.tsx'
 import { formatShortId } from './practice-hand-detail.tsx'
 import { PracticeHandStrategyCells } from './practice-hand-strategy-cells.tsx'
 import { GRADE_META, SEAT_POSITIONS, type PracticeHandItem, type PracticeSessionItem } from './practice-types.ts'
+import { practiceCopy } from './practice-copy.ts'
 
 type PracticeHandFiltersProps = {
   potType: string
@@ -28,6 +29,8 @@ type PracticeHandFiltersProps = {
 
 export function PracticeHandFilters(handle: Handle<PracticeHandFiltersProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const {
       potType,
       format,
@@ -51,67 +54,67 @@ export function PracticeHandFilters(handle: Handle<PracticeHandFiltersProps>) {
     return (
       <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-3 flex flex-wrap items-center gap-2.5">
         <select
-          aria-label="底池类型筛选"
+          aria-label={text('底池类型筛选', 'Filter by pot type')}
           data-tst="spot_type_opener"
           value={potType}
           class="rounded-md border border-white/15 bg-paper-elevation3 px-2.5 py-1.5 text-[12px]"
           mix={on('change', onPotTypeChange)}
         >
-          <option value="any">底池类型: 全部</option>
-          <option value="SRP">单次加注底池 (SRP)</option>
-          <option value="3bet">3bet</option>
-          <option value="4bet">4bet</option>
-          <option value="5bet">5bet</option>
-          <option value="iso">隔离 (iso)</option>
-          <option value="limp">溜入 (limp)</option>
+          <option value="any">{text('底池类型：全部', 'Pot type: All')}</option>
+          <option value="SRP">{text('单次加注底池（SRP）', 'Single-raised pot (SRP)')}</option>
+          <option value="3bet">{text('3-bet 底池', '3-bet')}</option>
+          <option value="4bet">{text('4-bet 底池', '4-bet')}</option>
+          <option value="5bet">{text('5-bet 底池', '5-bet')}</option>
+          <option value="iso">{text('隔离加注', 'Isolation raise')}</option>
+          <option value="limp">{text('平跟入池', 'Limped pot')}</option>
         </select>
 
         <select
-          aria-label="赛制格式筛选"
+          aria-label={text('赛制格式筛选', 'Filter by game format')}
           data-tst="gameformat_opener"
           value={format}
           class="rounded-md border border-white/15 bg-paper-elevation3 px-2.5 py-1.5 text-[12px]"
           mix={on('change', onFormatChange)}
         >
-          <option value="any">格式: 全部</option>
-          <option value="Cash">Cash</option>
-          <option value="Mtt">MTT</option>
+          <option value="any">{text('格式：全部', 'Format: All')}</option>
+          <option value="Cash">{text('现金桌', 'Cash')}</option>
+          <option value="Mtt">{text('多桌锦标赛（MTT）', 'MTT')}</option>
           <option value="Spins">Spin & Go</option>
-          <option value="HuSng">Hu Sng</option>
+          <option value="HuSng">{text('单挑 Sit & Go', 'Heads-up Sit & Go')}</option>
         </select>
 
         <select
-          aria-label="Hero 位置筛选"
+          aria-label={text('Hero 位置筛选', 'Filter by hero position')}
           data-tst="hero_opener"
           value={heroPos}
           class="rounded-md border border-white/15 bg-paper-elevation3 px-2.5 py-1.5 text-[12px]"
           mix={on('change', onHeroPosChange)}
         >
-          <option value="any">位置: 全部</option>
+          <option value="any">{text('位置：全部', 'Position: All')}</option>
           {SEAT_POSITIONS.map((p) => (
             <option key={p} value={p}>{p}</option>
           ))}
         </select>
 
         <select
-          aria-label="评分等级筛选"
+          aria-label={text('评分等级筛选', 'Filter by grade')}
           value={gradeFilter}
           class="rounded-md border border-white/15 bg-paper-elevation3 px-2.5 py-1.5 text-[12px]"
           mix={on('change', onGradeFilterChange)}
         >
-          <option value="any">评分: 全部</option>
-          <option value="best">最佳移动</option>
-          <option value="correct">正确</option>
-          <option value="inaccuracy">不准确</option>
-          <option value="mistake">错误</option>
-          <option value="blunder">巨大错误</option>
+          <option value="any">{text('评分：全部', 'Grade: All')}</option>
+          <option value="best">{text('最佳移动', 'Best move')}</option>
+          <option value="correct">{text('正确', 'Correct')}</option>
+          <option value="inaccuracy">{text('不准确', 'Inaccuracy')}</option>
+          <option value="mistake">{text('错误', 'Mistake')}</option>
+          <option value="blunder">{text('巨大错误', 'Blunder')}</option>
         </select>
 
         <input
           type="search"
-          aria-label="搜索对局底牌"
+          aria-label={text('搜索对局底牌', 'Search hole cards')}
           data-tst="hand_opener"
-          placeholder="搜索底牌如 AsKd / AK…"
+          placeholder={text('搜索底牌如 AsKd / AK…', 'Search hole cards, e.g. AsKd or AK…')}
           value={handSearch}
           class="rounded-md border border-white/15 bg-paper-elevation3 px-3 py-1.5 text-[12px] min-w-[165px]"
           mix={on('input', onHandSearchInput)}
@@ -125,7 +128,7 @@ export function PracticeHandFilters(handle: Handle<PracticeHandFiltersProps>) {
           mix={on('click', onStarredOnlyClick)}
         >
           <span>{starredOnly ? '★' : '☆'}</span>
-          <span>仅收藏</span>
+          <span>{text('仅收藏', 'Starred only')}</span>
         </button>
 
         <button
@@ -133,7 +136,7 @@ export function PracticeHandFilters(handle: Handle<PracticeHandFiltersProps>) {
           class="rw-btn rw-btn-sm rw-btn-outline"
           mix={on('click', onResetFilters)}
         >
-          清除筛选
+          {text('清除筛选', 'Clear filters')}
         </button>
 
         {sessionIdFilter ? (
@@ -146,14 +149,14 @@ export function PracticeHandFilters(handle: Handle<PracticeHandFiltersProps>) {
               class="hover:underline"
               mix={on('click', onOpenFilteredSession)}
             >
-              所属对局集：{activeFilterSession?.name ?? formatShortId(sessionIdFilter)} ↗
+              {text('所属对局集：', 'Session: ')}{activeFilterSession?.name ?? formatShortId(sessionIdFilter)} ↗
             </a>
             <button
               type="button"
               class="underline hover:text-text-primary"
               mix={on('click', onClearSessionFilter)}
             >
-              显示全部
+              {text('显示全部', 'Show all')}
             </button>
           </span>
         ) : null}
@@ -173,6 +176,8 @@ type PracticeHandsTableProps = {
 
 export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const { loading, hands, sessionsById, openHandModal, toggleStar, onOpenHandSession } = handle.props
 
     return (
@@ -180,30 +185,30 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
         <table class="rw-data-table w-full text-left text-[12px] tabular-nums">
           <thead>
             <tr>
-              <th>收藏</th>
-              <th>日期</th>
-              <th>所属对局集</th>
-              <th>结果</th>
-              <th>格式</th>
-              <th>底池类型</th>
-              <th>位置</th>
-              <th>底牌</th>
-              <th>牌面</th>
-              <th>Turns</th>
-              <th>GTO 得分%</th>
-              <th>EV 损失</th>
-              <th>操作</th>
+              <th>{text('收藏', 'Star')}</th>
+              <th>{text('日期', 'Date')}</th>
+              <th>{text('所属对局集', 'Session')}</th>
+              <th>{text('结果', 'Result')}</th>
+              <th>{text('格式', 'Format')}</th>
+              <th>{text('底池类型', 'Pot type')}</th>
+              <th>{text('位置', 'Position')}</th>
+              <th>{text('底牌', 'Hole cards')}</th>
+              <th>{text('牌面', 'Board')}</th>
+              <th>{text('决策', 'Decisions')}</th>
+              <th>{text('GTO 得分%', 'GTO score (%)')}</th>
+              <th>{text('EV 损失', 'EV loss')}</th>
+              <th>{text('操作', 'Actions')}</th>
             </tr>
           </thead>
           <tbody>
             {loading && hands.length === 0 ? (
               <tr>
-                <td colSpan={13} class="py-10 text-center text-text-secondary">正在加载对局记录…</td>
+                <td colSpan={13} class="py-10 text-center text-text-secondary">{text('正在加载对局记录…', 'Loading hands…')}</td>
               </tr>
             ) : hands.length === 0 ? (
               <tr>
                 <td colSpan={13} class="py-10 text-center text-text-secondary">
-                  暂无符合条件的对局记录。
+                  {text('暂无符合条件的对局记录。', 'No hands match these filters.')}
                 </td>
               </tr>
             ) : (
@@ -221,7 +226,7 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                     <td>
                       <button
                         type="button"
-                        aria-label={h.starred ? '取消收藏' : '收藏对局'}
+                        aria-label={h.starred ? text('取消收藏', 'Unstar hand') : text('收藏对局', 'Star hand')}
                         class="text-[15px]"
                         style={{ color: h.starred ? 'var(--clr-yellow)' : 'var(--palette-text-secondary)' }}
                         mix={on('click', (e) => {
@@ -232,7 +237,7 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                         {h.starred ? '★' : '☆'}
                       </button>
                     </td>
-                    <td class="text-text-secondary">{new Date(h.createdAt).toLocaleString('zh-CN')}</td>
+                    <td class="text-text-secondary">{new Date(h.createdAt).toLocaleString(copy.dateLocale)}</td>
                     <td>
                       {h.sessionId ? (
                         <a
@@ -251,11 +256,11 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                     <td>
                       <span class="inline-flex items-center gap-1.5">
                         <GradeBadgeIcon grade={h.grade} />
-                        <span style={{ color: gMeta.textHex }}>{gMeta.label}</span>
+                        <span style={{ color: gMeta.textHex }}>{copy.grade(h.grade)}</span>
                       </span>
                     </td>
-                    <td>{h.format}</td>
-                    <td>{h.potType}</td>
+                    <td>{copy.format(h.format)}</td>
+                    <td>{copy.pot(h.potType)}</td>
                     <td class="font-semibold">{h.heroPos}</td>
                     <PracticeHandStrategyCells
                       hand={h}
@@ -272,7 +277,7 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                             e.stopPropagation()
                           })}
                         >
-                          在 Study 查看
+                          {text('在学习页查看', 'Open in Study')}
                         </a>
                       </div>
                     </td>

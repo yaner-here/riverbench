@@ -2,6 +2,7 @@ import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { grid } from '../../../data/public/poker.js'
 import { type TrainerSettings } from './practice-types.ts'
+import { practiceCopy } from './practice-copy.ts'
 
 type TrainerHandSettingsProps = {
   settings: TrainerSettings
@@ -11,6 +12,8 @@ type TrainerHandSettingsProps = {
 
 export function TrainerHandSettings(handle: Handle<TrainerHandSettingsProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const { settings, onUpdate, toggleManualHand } = handle.props
 
     return (
@@ -19,9 +22,9 @@ export function TrainerHandSettings(handle: Handle<TrainerHandSettingsProps>) {
           <div class="rw-toggle-group">
             {(
               [
-                ['manual', '手动'],
-                ['hand_type', '手牌类型'],
-                ['close_decisions', '接近的决策'],
+                ['manual', text('手动', 'Manual')],
+                ['hand_type', text('手牌类型', 'Hand type')],
+                ['close_decisions', text('接近的决策', 'Close decisions')],
               ] as const
             ).map(([val, label]) => (
               <button
@@ -41,7 +44,7 @@ export function TrainerHandSettings(handle: Handle<TrainerHandSettingsProps>) {
               class="rw-btn rw-btn-sm rw-btn-outline"
               mix={on('click', () => onUpdate({ manualHands: [] }))}
             >
-              清除已选 ({settings.manualHands.length || '全部'})
+              {text('清除已选 (', 'Clear selected (')}{settings.manualHands.length || '全部'})
             </button>
           ) : null}
         </div>
@@ -49,12 +52,12 @@ export function TrainerHandSettings(handle: Handle<TrainerHandSettingsProps>) {
         {/* Frequency Range Slider */}
         <div class="rounded-lg border border-white/10 bg-paper-elevation3 p-3 flex flex-col gap-2">
           <div class="flex items-center justify-between text-[12px]">
-            <span class="text-text-secondary">频率范围筛选</span>
-            <strong class="text-primary-main">从 {settings.freqMin}% 到 {settings.freqMax}%</strong>
+            <span class="text-text-secondary">{text('频率范围筛选', 'Frequency filter')}</span>
+            <strong class="text-primary-main">{text(`从 ${settings.freqMin}% 到 ${settings.freqMax}%`, `${settings.freqMin}% to ${settings.freqMax}%`)}</strong>
           </div>
           <div class="grid grid-cols-2 gap-3 text-[12px]">
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">最小频率 ({settings.freqMin}%)</span>
+              <span class="text-text-secondary">{text('最小频率 (', 'Minimum frequency (')}{settings.freqMin}%)</span>
               <input
                 type="range"
                 min="0"
@@ -65,7 +68,7 @@ export function TrainerHandSettings(handle: Handle<TrainerHandSettingsProps>) {
               />
             </label>
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">最大频率 ({settings.freqMax}%)</span>
+              <span class="text-text-secondary">{text('最大频率 (', 'Maximum frequency (')}{settings.freqMax}%)</span>
               <input
                 type="range"
                 min="0"
@@ -79,7 +82,7 @@ export function TrainerHandSettings(handle: Handle<TrainerHandSettingsProps>) {
         </div>
 
         {settings.handsMode === 'manual' ? (
-          <div class="grid grid-cols-13 gap-0.5 max-w-[520px]" role="group" aria-label="13x13 手牌过滤矩阵">
+          <div class="grid grid-cols-13 gap-0.5 max-w-[520px]" role="group" aria-label={text('13×13 手牌过滤矩阵', '13 × 13 hand filter')}>
             {grid.map((hc) => {
               const active = settings.manualHands.includes(hc)
               return (
@@ -103,12 +106,12 @@ export function TrainerHandSettings(handle: Handle<TrainerHandSettingsProps>) {
           <div class="flex flex-wrap gap-2">
             {(
               [
-                ['all', '全部手牌'],
-                ['pairs', '口袋对子'],
-                ['suited_aces', '同花 Ax'],
-                ['suited_broadway', '同花大牌'],
-                ['suited_connectors', '同花连张'],
-                ['offsuit_broadway', '非同花大牌'],
+                ['all', text('全部手牌', 'All hands')],
+                ['pairs', text('口袋对子', 'Pocket pairs')],
+                ['suited_aces', text('同花 Ax', 'Suited aces')],
+                ['suited_broadway', text('同花大牌', 'Suited broadways')],
+                ['suited_connectors', text('同花连张', 'Suited connectors')],
+                ['offsuit_broadway', text('非同花大牌', 'Offsuit broadways')],
               ] as const
             ).map(([val, label]) => (
               <button
@@ -125,8 +128,8 @@ export function TrainerHandSettings(handle: Handle<TrainerHandSettingsProps>) {
           </div>
         ) : (
           <div class="rounded-lg border border-primary-main/25 bg-paper-elevation3 p-4 text-[12px] text-text-secondary">
-            <strong class="text-primary-main block mb-1">接近的决策模式已启用</strong>
-            系统将优先抽取 GTO 最优与次优行动 EV 差值 ≤ 0.45 bb 的边缘手牌，集中训练高难度决策点。
+            <strong class="text-primary-main block mb-1">{text('接近的决策模式已启用', 'Close-decision mode is on')}</strong>
+            {text('练习最优与次优行动 EV 相差不超过 0.45 BB 的手牌。', 'Practice close decisions where the EV gap between the two best actions is at most 0.45 BB.')}
           </div>
         )}
       </div>

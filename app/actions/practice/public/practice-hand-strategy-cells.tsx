@@ -2,6 +2,7 @@ import { on, type Handle } from 'remix/component'
 import { CardMini, parseCards } from '../../../ui/public/icons.tsx'
 import { parseHandTurns } from './practice-hand-detail.tsx'
 import type { PracticeHandItem } from './practice-types.ts'
+import { practiceCopy } from './practice-copy.ts'
 
 type PracticeHandStrategyCellsProps = {
   hand: PracticeHandItem
@@ -12,6 +13,8 @@ type PracticeHandStrategyCellsProps = {
 
 export function PracticeHandStrategyCells(handle: Handle<PracticeHandStrategyCellsProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const { hand, rowIndex, source, onOpenTurn } = handle.props
     const hole = parseCards(hand.holeCards)
     const board = parseCards(hand.board)
@@ -36,7 +39,7 @@ export function PracticeHandStrategyCells(handle: Handle<PracticeHandStrategyCel
               ))}
             </span>
           ) : (
-            <span class="text-text-secondary">翻前</span>
+            <span class="text-text-secondary">{text('翻前', 'Preflop')}</span>
           )}
         </td>
         <td>
@@ -53,7 +56,7 @@ export function PracticeHandStrategyCells(handle: Handle<PracticeHandStrategyCel
                     onOpenTurn(t.index)
                   })}
                 >
-                  T{t.index + 1} {t.code || t.label}
+                  {text(`决策 ${t.index + 1}`, `D${t.index + 1}`)} {copy.action(t.label || t.code)}
                 </button>
               ))}
               {turns.length > 3 ? (

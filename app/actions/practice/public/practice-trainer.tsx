@@ -62,6 +62,7 @@ import type { GtoSpotAction } from '../../../data/public/gto-library-types.ts'
 import { BIG_BLIND, dealSparringHand, playSparringAction, sparringOptions, type SparringAction, type SparringHand } from './sparring-hand.ts'
 import { chooseSparringAction, type OpponentStyle } from './sparring-opponent.ts'
 import { TrainerSimulationHistory } from './trainer-simulation-ui.tsx'
+import { practiceCopy } from './practice-copy.ts'
 
 const MIXED_STACK_RATIOS = [1, 0.18, 0.40, 0.60, 0.25, 1]
 
@@ -109,6 +110,7 @@ export function PracticeTrainerView(handle: Handle<{
   initialQuery?: string
   onNavigate?: (sub: PracticeSub, query?: string, sessionId?: string) => void
 }>) {
+  const text = (zh: string, en: string) => practiceCopy(handle).text(zh, en)
   let settings: TrainerSettings = { ...DEFAULT_TRAINER_SETTINGS, specificBoard: ['', '', '', '', ''], manualHands: [] }
   let settingsTab: TrainerSettingsTab = 'game'
   let settingsDialog: HTMLDialogElement | undefined
@@ -178,7 +180,7 @@ export function PracticeTrainerView(handle: Handle<{
           starred: false,
           gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
         })
-        if (!created.id || epochAtStart !== sessionEpoch) throw new Error('无法创建练习场次。')
+        if (!created.id || epochAtStart !== sessionEpoch) throw new Error(text('无法创建练习对局集。', 'Could not create the practice session.'))
         activeSessionId = created.id
         return created.id
       } finally {
@@ -192,7 +194,7 @@ export function PracticeTrainerView(handle: Handle<{
     decision.inFlight ??= (async () => {
       const sid = await ensureActiveSession(decision.input.format)
       const saved = await apiRecordPracticeHand({ ...decision.input, sessionId: sid })
-      if (saved.id !== id) throw new Error('手牌写入未获确认。')
+      if (saved.id !== id) throw new Error(text('手牌写入未获确认。', 'Saving the hand could not be confirmed.'))
       pendingDecisions.delete(id)
       await refreshOverallTotals()
       if (!handle.signal.aborted) {
@@ -290,7 +292,7 @@ export function PracticeTrainerView(handle: Handle<{
     const actions = table.spot?.actions ?? []
     if (table.spot && lookupHandStrategy(table.spot, table.heroHole).source === 'unavailable') {
       table.phase = 'hand_complete'
-      table.error = '当前底牌缺少可用的策略数据，无法评分。'
+      table.error = text('当前底牌缺少可用的策略数据，无法评分。', 'There is no strategy data for these hole cards, so this decision cannot be scored.')
       return
     }
     table.freqInputs = Object.fromEntries(actions.map((action, i) => [action.code, i === 0 ? 100 : 0]))
@@ -319,7 +321,7 @@ export function PracticeTrainerView(handle: Handle<{
 
   const showHandLimitIfDone = () => {
     if (!handLimitReached() || tables.some((table) => playedHandIds.has(table.handId) && table.phase !== 'hand_complete')) return
-    statusBanner = `已达成目标 ${settings.sessionHandsLimit} 手训练！请停止并保存 Session。`
+    statusBanner = text(`已达成 ${settings.sessionHandsLimit} 手训练目标。请结束并保存对局集。`, `You reached the ${settings.sessionHandsLimit}-hand goal. Stop and save your session.`)
     if (!stopDialog?.open) stopDialog?.showModal()
   }
 
@@ -331,7 +333,7 @@ export function PracticeTrainerView(handle: Handle<{
       session.completed++
       session.profit += hand.seats[0].stack - hand.seats[0].start
       if (session.limit > 0 && session.completed >= session.limit) {
-        statusBanner = `已达成目标 ${session.limit} 手训练。`
+        statusBanner = text(`已达成 ${session.limit} 手训练目标。`, `You reached the ${session.limit}-hand goal.`)
         if (!stopDialog?.open) stopDialog?.showModal()
       } else if ((!session.limit || session.dealt < session.limit) && settings.autoNextHand !== 'off') {
         const timer = setTimeout(() => {
@@ -519,7 +521,7 @@ export function PracticeTrainerView(handle: Handle<{
     } catch (err) {
       if (tableDealSeq.get(tIdx) !== dealSeq) return
       tbl.phase = 'idle'
-      tbl.error = err instanceof Error ? err.message : '发牌或求解失败'
+      tbl.error = err instanceof Error ? err.message : text('发牌或求解失败', 'Could not deal or solve the hand')
     }
     void handle.update()
   }
@@ -589,7 +591,7 @@ export function PracticeTrainerView(handle: Handle<{
       evLossBb: res.evLossBb,
       evLossPotPct: res.evLossPotPct,
       freqDiffPct: res.freqDiffPct,
-      actionSummary: `${res.chosenLabel} (${res.gradeLabel})`,
+      chosenLabel: res.chosenLabel,
       spotUrl,
       timestamp: Date.now(),
     }
@@ -622,7 +624,7 @@ export function PracticeTrainerView(handle: Handle<{
     pendingDecisions.set(item.id, decision)
     void persistDecision(item.id, decision).catch((err) => {
       if (!handle.signal.aborted) {
-        statusBanner = err instanceof Error ? `手牌保存失败：${err.message}` : '手牌保存失败'
+        statusBanner = err instanceof Error ? text(`手牌保存失败：${err.message}`, `Could not save hand: ${err.message}`) : text('手牌保存失败', 'Could not save the hand')
         void handle.update()
       }
     })
@@ -634,7 +636,7 @@ export function PracticeTrainerView(handle: Handle<{
     // Folding leaves any chips already wagered this street on the table.
     if (chosenAction.kind === 'fold') {
       tbl.phase = 'hand_complete'
-      tbl.settlementNote = `Hero 弃牌 (${chosenAction.label}) — 本手结束`
+      tbl.settlementNote = text('你已弃牌，本手结束。', 'You folded. The hand is over.')
       return
     }
     const isCall = chosenAction.kind === 'call'
@@ -654,7 +656,7 @@ export function PracticeTrainerView(handle: Handle<{
     applyTrainerWager(tbl, tbl.heroPos, heroPutIn, heroReplay?.committed)
     if (settings.gameMode === 'spot') {
       tbl.phase = 'hand_complete'
-      tbl.settlementNote = `单点训练完成：${tbl.lastDecision?.gradeLabel ?? '已评分'}`
+      tbl.settlementNote = text('单点训练完成', 'Decision complete') + (tbl.lastDecision ? ` · ${practiceCopy(handle).grade(tbl.lastDecision.grade)}` : '')
       return
     }
 
@@ -736,7 +738,7 @@ export function PracticeTrainerView(handle: Handle<{
           })
           applyStreetAddition('F')
           tbl.phase = 'hand_complete'
-          tbl.settlementNote = `对手 (${tbl.villainPos}) 弃牌 — Hero 赢得底池 ${tbl.potBb} BB`
+          tbl.settlementNote = text(`对手（${tbl.villainPos}）弃牌，你赢得 ${tbl.potBb} BB。`, `${tbl.villainPos} folded. You won ${tbl.potBb} BB.`)
           return
         }
 
@@ -830,13 +832,13 @@ export function PracticeTrainerView(handle: Handle<{
       tbl.villainRevealed = true
       const winner = evaluateShowdownWinner(tbl.boardCards, tbl.heroHole, tbl.villainHole)
       tbl.phase = 'hand_complete'
-      const prefix = tbl.boardCards.length >= 5 ? '摊牌' : '本街结束（全跑出权益优胜）'
+      const prefix = tbl.boardCards.length >= 5 ? text('摊牌', 'Showdown') : text('本街结束（按后续发牌权益评估）', 'End of street (runout equity)')
       tbl.settlementNote =
         winner === 'hero'
-          ? `${prefix}：Hero (${tbl.heroHole.join('')}) 赢得底池 ${tbl.potBb} BB`
+          ? text(`${prefix}：你（${tbl.heroHole.join('')}）赢得 ${tbl.potBb} BB`, `${prefix}: You (${tbl.heroHole.join('')}) won ${tbl.potBb} BB`)
           : winner === 'villain'
-            ? `${prefix}：对手 (${tbl.villainHole.join('')}) 赢得底池 ${tbl.potBb} BB`
-            : `${prefix}：平分底池 ${tbl.potBb} BB`
+            ? text(`${prefix}：对手（${tbl.villainHole.join('')}）赢得 ${tbl.potBb} BB`, `${prefix}: Opponent (${tbl.villainHole.join('')}) won ${tbl.potBb} BB`)
+            : text(`${prefix}：平分底池 ${tbl.potBb} BB`, `${prefix}: Split pot of ${tbl.potBb} BB`)
       return
     }
 
@@ -1005,7 +1007,7 @@ export function PracticeTrainerView(handle: Handle<{
       } catch (err) {
         if (tableDealSeq.get(tIdx) !== dealSeq) return
         tbl.phase = 'hand_complete'
-        tbl.error = err instanceof Error ? err.message : '推进回合失败'
+        tbl.error = err instanceof Error ? err.message : text('推进牌局失败', 'Could not advance the hand')
       }
       if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tIdx) !== dealSeq) return
       showHandLimitIfDone()
@@ -1048,7 +1050,7 @@ export function PracticeTrainerView(handle: Handle<{
       evLossBb: res.evLossBb,
     })
     tbl.phase = 'hand_complete'
-    tbl.settlementNote = `频率输入评分：${res.gtoScore}%（频率差异 ${res.freqDiffPct}%）`
+    tbl.settlementNote = text(`频率输入评分：${res.gtoScore}%（频率差异 ${res.freqDiffPct}%）`, `Frequency score: ${res.gtoScore}% (difference ${res.freqDiffPct}%)`)
     recordDecisionPersistence(tbl, res)
     showHandLimitIfDone()
     void handle.update()
@@ -1073,19 +1075,19 @@ export function PracticeTrainerView(handle: Handle<{
       await savePendingDecisions()
       const n = sessionHands.length
       if (n > 0) {
-        if (!activeSessionId) throw new Error('场次写入未获确认。')
+        if (!activeSessionId) throw new Error(text('对局集写入未获确认。', 'Saving the session could not be confirmed.'))
         const sessionName = activeDrill ? activeDrill.name : `${settings.preflopAction} · ${settings.depth}bb Session`
         const avgScore = (sessionHands.reduce((s, x) => s + x.gtoScore, 0) / n).toFixed(1)
         const updated = await apiPatchSession(activeSessionId, { name: sessionName })
-        if (!updated.ok) throw new Error('场次写入未获确认。')
+        if (!updated.ok) throw new Error(text('对局集写入未获确认。', 'Saving the session could not be confirmed.'))
         await refreshOverallTotals()
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('rwb:practice-updated', { detail: { sessionId: activeSessionId } }))
         }
-        statusBanner = `已保存本次训练 Session（${playedHandIds.size} 手，平均 GTO 分数 ${avgScore}%）`
+        statusBanner = text(`已保存训练对局集（${playedHandIds.size} 手，平均 GTO 分数 ${avgScore}%）`, `Session saved (${playedHandIds.size} hands, ${avgScore}% average GTO score)`)
       }
       if (simulationSession) {
-        statusBanner = `已结束模拟训练（${simulationSession.completed} 手，净收益 ${simulationSession.profit / BIG_BLIND} BB）`
+        statusBanner = text(`已结束模拟训练（${simulationSession.completed} 手，净收益 ${simulationSession.profit / BIG_BLIND} BB）`, `Simulation ended (${simulationSession.completed} hands, net ${simulationSession.profit / BIG_BLIND} BB)`)
       }
       stopTimers()
       trainerLive = false
@@ -1103,7 +1105,7 @@ export function PracticeTrainerView(handle: Handle<{
       })
       closeTopLayerDialog(stopDialog)
     } catch (err) {
-      saveError = err instanceof Error ? `无法保存本次训练：${err.message}` : '无法保存本次训练。'
+      saveError = err instanceof Error ? text(`无法保存本次训练：${err.message}`, `Could not save this session: ${err.message}`) : text('无法保存本次训练。', 'Could not save this session.')
     } finally {
       savingSession = false
       void handle.update()
@@ -1115,7 +1117,7 @@ export function PracticeTrainerView(handle: Handle<{
       try {
         await savePendingDecisions()
       } catch {
-        statusBanner = '当前练习仍有手牌保存失败，请重试保存后切换预设。'
+        statusBanner = text('仍有手牌未保存。请重试保存后切换预设。', 'Some hands are unsaved. Retry saving before switching drills.')
         void handle.update()
         return
       }
@@ -1142,7 +1144,7 @@ export function PracticeTrainerView(handle: Handle<{
     }
     if (autoStart) await startTrainingSession()
     if (activeDrill?.id === drill.id) {
-      statusBanner = `已加载预设：${drill.name}`
+      statusBanner = text(`已加载预设：${practiceCopy(handle).drillName(drill)}`, `Loaded drill: ${drill.name}`)
       void handle.update()
     }
   }
@@ -1336,11 +1338,11 @@ export function PracticeTrainerView(handle: Handle<{
     }
 
     return (
-      <section id="practice" data-view="practice" class="rw-trainer-shell" aria-label="GTO 训练器">
+      <section id="practice" data-view="practice" class="rw-trainer-shell" aria-label={text('GTO 训练器', 'GTO Trainer')}>
         <details class="rw-trainer-dock" data-tst="trainer-drills-dock">
-          <summary class="rw-trainer-dock-toggle" data-tst="trainer-drills-toggle" aria-label="练习预设">
+          <summary class="rw-trainer-dock-toggle" data-tst="trainer-drills-toggle" aria-label={text('练习预设', 'Drills')}>
             <WorkbenchIcon name="drills" />
-            <span>预设</span>
+            <span>{text('预设', 'Drills')}</span>
             <WorkbenchIcon name="chevronRight" class="rw-trainer-dock-chevron" />
           </summary>
           <PracticeDrillsSidebar

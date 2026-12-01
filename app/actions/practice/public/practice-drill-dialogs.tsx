@@ -4,6 +4,7 @@ import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/publ
 import type { DrillFormat, GtoGameModeItem, SeatPos, TrainerTableSetup } from './practice-types.ts'
 import { SEAT_POSITIONS, trainerSimulationStyle } from './practice-types.ts'
 import { TrainerTableSetupFields } from './trainer-table-setup.tsx'
+import { practiceCopy } from './practice-copy.ts'
 
 type DrillEditorDialogProps = {
   editingId: string | null
@@ -37,6 +38,8 @@ type DrillEditorDialogProps = {
 
 export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const {
       editingId,
       formName,
@@ -67,11 +70,12 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
       onFormStarredChange,
     } = handle.props
     const simulated = Boolean(trainerSimulationStyle(formTableSetup))
+    const title = editingId ? text('编辑练习预设', 'Edit drill') : text('新建练习预设', 'New drill')
 
     return (
       <dialog
         class="rw-dialog"
-        aria-label={editingId ? '编辑练习预设' : '新建练习预设'}
+        aria-label={title}
         mix={[
           attrs({ closedby: 'any' } as Record<string, string>),
           ref(setEditDialogRef),
@@ -83,47 +87,47 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
       >
         <div class="w-[min(560px,94vw)] p-5 flex flex-col gap-4">
           <div class="flex items-center justify-between">
-            <h2 class="text-[18px] font-bold">{editingId ? '编辑练习预设' : '新建练习预设'}</h2>
-            <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
+            <h2 class="text-[18px] font-bold">{title}</h2>
+            <button type="button" class="rw-icon-btn" aria-label={text('关闭', 'Close')} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
               ✕
             </button>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-[12px]">
             <label class="flex flex-col gap-1 sm:col-span-2">
-              <span class="text-text-secondary">预设名称</span>
+              <span class="text-text-secondary">{text('预设名称', 'Drill name')}</span>
               <input
                 type="text"
                 value={formName}
-                placeholder="如：BB vs BTN SRP 翻牌 C-Bet 防守"
+                placeholder={text('如：BB 对 BTN 单次加注底池翻牌防守', 'Example: BB vs BTN flop c-bet defense')}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('input', onFormNameInput)}
               />
             </label>
 
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">赛制格式</span>
+              <span class="text-text-secondary">{text('赛制格式', 'Game format')}</span>
               <select
                 value={simulated ? 'Cash' : formFormat}
                 disabled={simulated}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('change', onFormFormatChange)}
               >
-                <option value="Cash">Cash</option>
-                <option value="Mtt">Mtt</option>
-                <option value="Spins">Spins</option>
-                <option value="HuSng">HuSng</option>
-                <option value="Straddle+Ante">Straddle+Ante</option>
-                <option value="Custom">Custom</option>
+                <option value="Cash">{text('现金桌', 'Cash')}</option>
+                <option value="Mtt">{text('多桌锦标赛（MTT）', 'MTT')}</option>
+                <option value="Spins">{text('Spin & Go', 'Spin & Go')}</option>
+                <option value="HuSng">{text('单挑 Sit & Go', 'Heads-up Sit & Go')}</option>
+                <option value="Straddle+Ante">{text('跨位盲注与前注', 'Straddle + Ante')}</option>
+                <option value="Custom">{text('自定义', 'Custom')}</option>
               </select>
             </label>
 
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">标签（逗号分隔）</span>
+              <span class="text-text-secondary">{text('标签（逗号分隔）', 'Tags (comma-separated)')}</span>
               <input
                 type="text"
                 value={formTagsStr}
-                placeholder="SRP, Postflop, C-Bet"
+                placeholder={text('SRP，翻后，持续下注', 'SRP, Postflop, C-bet')}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('input', onFormTagsStrInput)}
               />
@@ -132,7 +136,7 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
             <TrainerTableSetupFields id="drill-setup" setup={formTableSetup} onUpdate={onFormTableSetupChange} />
 
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">解算结果库</span>
+              <span class="text-text-secondary">{text('解算结果库', 'Solution library')}</span>
               <select
                 disabled={simulated}
                 value={formGametype}
@@ -140,14 +144,14 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
                 mix={on('change', onFormGametypeChange)}
               >
                 {(gameModes.length ? gameModes : [{ id: 'Cash6mGeneral_6mNL50R50', name: 'Cash • 6Max • NL50' }]).map((m) => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
+                  <option key={m.id} value={m.id}>{copy.modeName(m.name)}</option>
                 ))}
               </select>
             </label>
 
             {simulated ? (
               <div class="flex flex-col gap-1">
-                <label for="drill-setup-depth" class="text-text-secondary">你的起始筹码（BB）</label>
+                <label for="drill-setup-depth" class="text-text-secondary">{text('你的起始筹码（BB）', 'Your starting stack (BB)')}</label>
                 <input id="drill-setup-depth" type="number" min="1" max="1000" step="0.01" value={formDepth}
                   class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                   mix={on('change', (event) => {
@@ -160,7 +164,7 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
               </div>
             ) : (
               <label class="flex flex-col gap-1">
-                <span class="text-text-secondary">筹码深度 (bb)</span>
+                <span class="text-text-secondary">{text('筹码深度（BB）', 'Stack size (BB)')}</span>
                 <select
                   value={formDepth}
                   class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
@@ -174,21 +178,21 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
             )}
 
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">起始场景</span>
+              <span class="text-text-secondary">{text('起始场景', 'Starting spot')}</span>
               <select
                 value={simulated ? 'preflop' : formStartSpot}
                 disabled={simulated}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('change', onFormStartSpotChange)}
               >
-                <option value="preflop">翻前</option>
-                <option value="flop">翻牌</option>
-                <option value="custom">自定义</option>
+                <option value="preflop">{text('翻前', 'Preflop')}</option>
+                <option value="flop">{text('翻牌', 'Flop')}</option>
+                <option value="custom">{text('自定义', 'Custom')}</option>
               </select>
             </label>
 
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">底池类型</span>
+              <span class="text-text-secondary">{text('底池类型', 'Pot type')}</span>
               <select
                 value={formPotType}
                 disabled={simulated}
@@ -196,20 +200,20 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
                 mix={on('change', onFormPotTypeChange)}
               >
                 {['SRP', '3bet', '4bet', '5bet', 'iso', 'limp'].map((p) => (
-                  <option key={p} value={p}>{p}</option>
+                  <option key={p} value={p}>{copy.pot(p)}</option>
                 ))}
               </select>
             </label>
 
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">Hero 位置</span>
+              <span class="text-text-secondary">{text('玩家位置', 'Hero position')}</span>
               <select
                 value={simulated ? 'random' : formHeroPos}
                 disabled={simulated}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('change', onFormHeroPosChange)}
               >
-                <option value="random">随机的</option>
+                <option value="random">{text('随机', 'Random')}</option>
                 {SEAT_POSITIONS.map((p) => (
                   <option key={p} value={p}>{p}</option>
                 ))}
@@ -217,14 +221,14 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
             </label>
 
             <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">GTO 对手位置</span>
+              <span class="text-text-secondary">{text('GTO 对手位置', 'GTO opponent position')}</span>
               <select
                 value={simulated ? 'random' : formVillainPos}
                 disabled={simulated}
                 class="rounded border border-white/15 bg-paper-elevation3 px-3 py-2 text-[13px]"
                 mix={on('change', onFormVillainPosChange)}
               >
-                <option value="random">随机的</option>
+                <option value="random">{text('随机', 'Random')}</option>
                 {SEAT_POSITIONS.map((p) => (
                   <option key={p} value={p}>{p}</option>
                 ))}
@@ -237,16 +241,16 @@ export function DrillEditorDialog(handle: Handle<DrillEditorDialogProps>) {
                 checked={formStarred}
                 mix={on('change', onFormStarredChange)}
               />
-              <span>默认收藏此练习预设（可在左侧栏筛选「仅收藏」快速定位）</span>
+              <span>{text('收藏此预设以便使用「仅收藏」筛选。', 'Star this drill so it appears in the starred-only filter.')}</span>
             </label>
           </div>
 
           <div class="flex justify-end gap-2 pt-2 border-t border-white/10">
             <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
-              取消
+              {text('取消', 'Cancel')}
             </button>
             <button type="button" class="rw-btn rw-btn-md rw-btn-primary" mix={on('click', () => { void saveDrillForm() })}>
-              保存预设
+              {text('保存预设', 'Save drill')}
             </button>
           </div>
         </div>
@@ -264,6 +268,8 @@ type DrillImportDialogProps = {
 
 export function DrillImportDialog(handle: Handle<DrillImportDialogProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const {
       importJsonText,
       importDrillsJson,
@@ -274,7 +280,7 @@ export function DrillImportDialog(handle: Handle<DrillImportDialogProps>) {
     return (
       <dialog
         class="rw-dialog"
-        aria-label="导入练习预设 JSON"
+        aria-label={text('导入练习预设 JSON', 'Import drill JSON')}
         mix={[
           attrs({ closedby: 'any' } as Record<string, string>),
           ref(setImportDialogRef),
@@ -285,24 +291,24 @@ export function DrillImportDialog(handle: Handle<DrillImportDialogProps>) {
       >
         <div class="w-[min(520px,94vw)] p-5 flex flex-col gap-4">
           <div class="flex items-center justify-between">
-            <h2 class="text-[17px] font-bold">导入练习预设 JSON</h2>
-            <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
+            <h2 class="text-[17px] font-bold">{text('导入练习预设 JSON', 'Import drill JSON')}</h2>
+            <button type="button" class="rw-icon-btn" aria-label={text('关闭', 'Close')} mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
               ✕
             </button>
           </div>
           <textarea
             rows={7}
             value={importJsonText}
-            placeholder='粘贴导出的 JSON（如 {"drills":[...]}）'
+            placeholder={text('粘贴导出的 JSON（如 {"drills":[...]}）', 'Paste exported JSON, e.g. {"drills":[...]}')}
             class="w-full rounded border border-white/15 bg-paper-elevation3 p-3 text-[12px] font-mono"
             mix={on('input', onImportJsonTextInput)}
           />
           <div class="flex justify-end gap-2">
             <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}>
-              取消
+              {text('取消', 'Cancel')}
             </button>
             <button type="button" class="rw-btn rw-btn-md rw-btn-primary" mix={on('click', () => { void importDrillsJson() })}>
-              导入到我的预设
+              {text('导入到我的预设', 'Import to my drills')}
             </button>
           </div>
         </div>

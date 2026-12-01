@@ -31,9 +31,9 @@ describe('Practice workspace rendering and session views', () => {
     expect(extractPracticeSessionId('/practice/sessions/sess%20456')).toBe('sess 456')
     expect(extractPracticeSessionId('sessions')).toBeNull()
 
-    // 1. Practice Hub (/practice/play) — unified 4 cards (Trainer, Range Builder, 对局集·对局, Stats)
+    // 1. Practice Hub (/practice/play) — four entry cards.
     const hubHtml = await renderHtml(<PracticePage active subpage="play" />)
-    expect(hubHtml).toContain('站内练习 · Practice')
+    expect(hubHtml).toContain('>站内练习</h1>')
     expect(hubHtml).toContain('整体练习表现')
     for (const target of ['trainer', 'range-builder', 'sessions', 'stats']) {
       expect(hubHtml).toContain(`href="/practice/${target}"`)
@@ -51,14 +51,14 @@ describe('Practice workspace rendering and session views', () => {
     expect(trainerHtml).toContain('class="rw-felt-box rw-poker-table"')
     expect(trainerHtml).toContain('data-hero="true"')
     expect(trainerHtml).toContain('data-tst="trainer-drills-sidebar"')
-    expect(trainerHtml).toContain('练习预设 · Drills')
+    expect(trainerHtml).toContain('>练习预设</h2>')
     expect(trainerHtml).toContain('data-tst="drills_table_new_drill"')
     expect(trainerHtml).toContain('data-tst="btn_import_drills"')
     expect(trainerHtml).toContain('data-tst="btn_export_drills"')
     expect(trainerHtml).toContain('data-tst="drill_type_opener"')
     expect(trainerHtml).toContain('全部预设')
-    expect(trainerHtml).toContain('我的练习预设')
-    expect(trainerHtml).toContain('系统练习预设')
+    expect(trainerHtml).toContain('我的预设')
+    expect(trainerHtml).toContain('系统预设')
     expect(trainerHtml).toContain('data-tst="l_gmf_format_opener"')
     expect(trainerHtml).toContain('data-tst="btn_filter_starred"')
     expect(trainerHtml).toContain('data-tst="tags_opener"')
@@ -82,7 +82,7 @@ describe('Practice workspace rendering and session views', () => {
 
     // 3. Range Builder (/practice/range-builder)
     const rbHtml = await renderHtml(<PracticePage active subpage="range-builder" />)
-    expect(rbHtml).toContain('范围构建 · Range Builder')
+    expect(rbHtml).toContain('>范围构建</h1>')
     expect(rbHtml).toContain('简易模式')
     expect(rbHtml).toContain('中级')
     expect(rbHtml).toContain('困难')
@@ -95,7 +95,7 @@ describe('Practice workspace rendering and session views', () => {
 
     // 4. Stats (/practice/stats) — all 6 pot-type drilldowns
     const statsHtml = await renderHtml(<PracticePage active subpage="stats" />)
-    expect(statsHtml).toContain('统计数据 · Stats')
+    expect(statsHtml).toContain('>练习统计</h1>')
     expect(statsHtml).toContain('href="/practice/hands"')
     for (const pot of ['SRP', '3bet', '4bet', '5bet', 'iso', 'limp']) {
       expect(statsHtml).toContain(`href="/practice/hands?ffph_shortcut_type=${pot}"`)
@@ -104,12 +104,12 @@ describe('Practice workspace rendering and session views', () => {
     // 5. Legacy /practice/drills route resolves directly into Trainer with Drills sidebar, plus Sessions & Hands
     const drillsHtml = await renderHtml(<PracticePage active subpage="drills" />)
     expect(drillsHtml).toContain('data-tst="trainer-drills-sidebar"')
-    expect(drillsHtml).toContain('练习预设 · Drills')
+    expect(drillsHtml).toContain('>练习预设</h2>')
     expect(drillsHtml).toContain('data-tst="drills_table_new_drill"')
     expect(drillsHtml).toContain('data-tst="btn-start-training"')
 
     const sessionsHtml = await renderHtml(<PracticePage active subpage="sessions" />)
-    expect(sessionsHtml).toContain('对局集 · Sessions')
+    expect(sessionsHtml).toContain('>对局集</h1>')
     expect(sessionsHtml).toContain('data-tst="practice-records-switcher"')
     expect(sessionsHtml).toContain('data-tst="switch-to-hands"')
 
@@ -122,11 +122,23 @@ describe('Practice workspace rendering and session views', () => {
     expect(sessionDetailHtml).toContain('href="/practice/trainer"')
 
     const handsHtml = await renderHtml(<PracticePage active subpage="hands" />)
-    expect(handsHtml).toContain('对局 · Practiced Hands')
+    expect(handsHtml).toContain('>练习对局</h1>')
     expect(handsHtml).toContain('data-tst="practice-records-switcher"')
     expect(handsHtml).toContain('data-tst="switch-to-sessions"')
     expect(handsHtml).toContain('所属对局集')
-    expect(handsHtml).toContain('Turns')
+    expect(handsHtml).toContain('<th>决策</th>')
+  })
+
+  test('Practice record pages inherit the English locale during server rendering', async () => {
+    for (const [subpage, heading, label] of [
+      ['sessions', 'Sessions', '<th>Session name</th>'],
+      ['hands', 'Practiced hands', '<th>Decisions</th>'],
+      ['stats', 'Practice stats', 'Review by pot type'],
+    ] as const) {
+      const html = await renderHtml(<PracticePage active subpage={subpage} initialLocale="en" />)
+      expect(html.match(/<h1\b[^>]*>([^<]+)<\/h1>/)?.[1]).toBe(heading)
+      expect(html.includes(label)).toBe(true)
+    }
   })
 
   test('Session Detail filtering & card splitting handle grade, position, starred, and rank/combo search', () => {

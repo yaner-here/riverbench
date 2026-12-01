@@ -3,26 +3,19 @@ import type { Handle, Dispatched } from 'remix/component'
 import {
   parseTrainerDrillConfig, readTrainerTableSetup, trainerSimulationStyle, trainerStartingDepthBb, type PracticeDrillItem,
 } from './practice-types.ts'
+import { practiceCopy } from './practice-copy.ts'
 
-function renderSimulationSetup(configJson: string) {
+function renderSimulationSetup(configJson: string, text: ReturnType<typeof practiceCopy>['text']) {
   const config = parseTrainerDrillConfig(configJson)
   const setup = readTrainerTableSetup(config)
   return trainerSimulationStyle(setup) ? (
     <div class="text-[11px] text-text-secondary" data-tst="drill-table-setup">
-      {setup.seatCount} 人桌 · {trainerStartingDepthBb(config.depth)} BB{setup.stackDistribution === 'mixed' ? ' · 混合筹码' : ''}
+      {text(`${setup.seatCount} 人桌`, `${setup.seatCount}-handed`)} · {trainerStartingDepthBb(config.depth)} BB{setup.stackDistribution === 'mixed' ? text(' · 混合筹码', ' · Mixed stacks') : ''}
     </div>
   ) : null
 }
 
-const DRILL_FORMATS: Array<{ id: string; label: string }> = [
-  { id: 'any', label: '全部赛制' },
-  { id: 'Cash', label: 'Cash' },
-  { id: 'Mtt', label: 'Mtt' },
-  { id: 'Spins', label: 'Spin & Go' },
-  { id: 'HuSng', label: 'Hu Sng' },
-  { id: 'Straddle+Ante', label: 'Straddle+Ante' },
-  { id: 'Custom', label: '自定义' },
-]
+const DRILL_FORMATS = ['any', 'Cash', 'Mtt', 'Spins', 'HuSng', 'Straddle+Ante', 'Custom']
 
 type DrillFiltersProps = {
   scopeTab: 'all' | 'my' | 'public'
@@ -46,6 +39,8 @@ type DrillFiltersProps = {
 
 export function DrillFilters(handle: Handle<DrillFiltersProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const {
       scopeTab,
       searchText,
@@ -69,12 +64,12 @@ export function DrillFilters(handle: Handle<DrillFiltersProps>) {
     return (
       <div class="flex flex-col gap-2 pb-2 border-b border-white/10">
         {/* Scope Tabs */}
-        <div class="rw-toggle-group w-full" data-tst="drill_type_opener" role="group" aria-label="预设归属">
+        <div class="rw-toggle-group w-full" data-tst="drill_type_opener" role="group" aria-label={text('预设归属', 'Drill source')}>
           {(
             [
-              ['all', '全部预设'],
-              ['my', '我的练习预设'],
-              ['public', '系统练习预设'],
+              ['all', text('全部预设', 'All drills')],
+              ['my', text('我的预设', 'My drills')],
+              ['public', text('系统预设', 'Built-in drills')],
             ] as const
           ).map(([id, label]) => (
             <button
@@ -92,8 +87,8 @@ export function DrillFilters(handle: Handle<DrillFiltersProps>) {
         {/* Search Input */}
         <input
           type="search"
-          aria-label="搜索练习预设"
-          placeholder="搜索预设名称或标签…"
+          aria-label={text('搜索练习预设', 'Search drills')}
+          placeholder={text('搜索预设名称或标签…', 'Search drill names or tags…')}
           value={searchText}
           class="w-full min-w-0 rounded-md border border-white/15 bg-paper-elevation3 px-2.5 py-1.5 text-[12px] text-text-primary"
           mix={on('input', onSearchTextInput)}
@@ -102,15 +97,15 @@ export function DrillFilters(handle: Handle<DrillFiltersProps>) {
         {/* Format Dropdown + Starred Toggle */}
         <div class="flex items-center gap-1.5">
           <select
-            aria-label="赛制格式过滤"
+            aria-label={text('赛制格式过滤', 'Filter by format')}
             data-tst="l_gmf_format_opener"
             value={formatFilter}
             class="flex-1 min-w-0 rounded-md border border-white/15 bg-paper-elevation3 px-2 py-1 text-[11px] text-text-primary h-[28px]"
             mix={on('change', onFormatFilterChange)}
           >
-            {DRILL_FORMATS.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.id === 'any' ? f.label : `仅看 ${f.label}`}
+            {DRILL_FORMATS.map((format) => (
+              <option key={format} value={format}>
+                {format === 'any' ? text('全部赛制', 'All formats') : copy.format(format)}
               </option>
             ))}
           </select>
@@ -124,7 +119,7 @@ export function DrillFilters(handle: Handle<DrillFiltersProps>) {
             mix={on('click', onStarredOnlyClick)}
           >
             <span>{starredOnly ? '★' : '☆'}</span>
-            <span>仅收藏</span>
+            <span>{text('仅收藏', 'Starred only')}</span>
           </button>
         </div>
 
@@ -136,10 +131,12 @@ export function DrillFilters(handle: Handle<DrillFiltersProps>) {
           <button
             type="button"
             data-tst="tags_opener"
-            aria-label="标签筛选"
+            aria-label={text('标签筛选', 'Filter by tag')}
             aria-haspopup="listbox"
             aria-expanded={tagsDropdownOpen}
-            title={selectedTags.length > 0 ? `已选标签：${selectedTags.join('、')}` : '点击选择多个标签进行筛选'}
+            title={selectedTags.length > 0
+              ? text(`已选标签：${selectedTags.join('、')}`, `Selected tags: ${selectedTags.join(', ')}`)
+              : text('点击选择多个标签进行筛选', 'Choose one or more tags to filter the list')}
             class="w-full h-[28px] rounded-md border border-white/15 bg-paper-elevation3 px-2.5 text-[11px] flex items-center justify-between gap-2 transition-colors hover:border-primary-main/50"
             style={
               selectedTags.length > 0
@@ -163,13 +160,13 @@ export function DrillFilters(handle: Handle<DrillFiltersProps>) {
             <div
               role="listbox"
               aria-multiselectable="true"
-              aria-label="选择筛选标签"
+              aria-label={text('选择筛选标签', 'Choose tags')}
               data-tst="tags_dropdown_panel"
               class="absolute left-0 right-0 top-full mt-1 z-30 rounded-lg border border-white/15 bg-paper-elevation2 shadow-xl p-2 flex flex-col gap-1.5"
             >
               <div class="flex items-center justify-between gap-2 pb-1 border-b border-white/10 text-[11px]">
                 <span class="text-text-secondary tabular-nums">
-                  多选标签 ({selectedTags.length}/{availableTags.length})
+                  {text('多选标签 (', 'Select tags (')}{selectedTags.length}/{availableTags.length})
                 </span>
                 <button
                   type="button"
@@ -178,13 +175,13 @@ export function DrillFilters(handle: Handle<DrillFiltersProps>) {
                   class="text-[11px] text-primary-main hover:underline disabled:opacity-40"
                   mix={on('click', onClearTags)}
                 >
-                  清空
+                  {text('清空', 'Clear')}
                 </button>
               </div>
 
               <div class="max-h-[180px] overflow-y-auto flex flex-col gap-0.5">
                 {availableTags.length === 0 ? (
-                  <div class="py-3 text-center text-[11px] text-text-secondary">暂无可用标签</div>
+                  <div class="py-3 text-center text-[11px] text-text-secondary">{text('暂无可用标签', 'No tags available')}</div>
                 ) : (
                   availableTags.map((t) => {
                     const checked = selectedTags.includes(t)
@@ -216,7 +213,7 @@ export function DrillFilters(handle: Handle<DrillFiltersProps>) {
                   class="rw-btn rw-btn-sm rw-btn-outline h-6 px-2.5 text-[11px]"
                   mix={on('click', onCloseTags)}
                 >
-                  完成
+                  {text('完成', 'Completed')}
                 </button>
               </div>
             </div>
@@ -239,6 +236,8 @@ type DrillListProps = {
 
 export function DrillList(handle: Handle<DrillListProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const {
       loading,
       filtered,
@@ -253,11 +252,11 @@ export function DrillList(handle: Handle<DrillListProps>) {
       <div class="flex-1 min-h-0 overflow-y-auto flex flex-col gap-2 pr-0.5">
         {loading && filtered.length === 0 ? (
           <div class="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-text-secondary">
-            正在加载练习预设…
+            {text('正在加载练习预设…', 'Loading drills…')}
           </div>
         ) : filtered.length === 0 ? (
           <div class="rounded-lg border border-dashed border-white/10 p-4 text-center text-[11px] text-text-secondary leading-relaxed">
-            暂无匹配的练习预设。点击上方「+ 新建预设」创建自定义练习。
+            {text('暂无匹配的练习预设。点击上方「+ 新建预设」创建自定义练习。', 'No drills match these filters. Select “New drill” to create one.')}
           </div>
         ) : (
           filtered.map((d) => (
@@ -270,11 +269,11 @@ export function DrillList(handle: Handle<DrillListProps>) {
               {/* Row 1: Name + Star */}
               <div class="flex items-start justify-between gap-1.5">
                 <strong class="text-left text-[12px] font-semibold text-text-primary leading-snug flex-1 min-w-0 break-words">
-                  {d.name}
+                  {copy.drillName(d)}
                 </strong>
                 <button
                   type="button"
-                  aria-label={d.starred ? `取消收藏 ${d.name}` : `收藏 ${d.name}`}
+                  aria-label={`${d.starred ? text('取消收藏', 'Unstar') : text('收藏', 'Star')} ${copy.drillName(d)}`}
                   class="text-[14px] leading-none shrink-0"
                   style={{ color: d.starred ? 'var(--clr-yellow)' : 'var(--palette-text-secondary)' }}
                   mix={on('click', () => {
@@ -289,20 +288,20 @@ export function DrillList(handle: Handle<DrillListProps>) {
               <div class="flex items-center justify-between gap-1.5 text-[10px] text-text-secondary tabular-nums flex-wrap">
                 <div class="flex items-center gap-1.5 min-w-0">
                   <span class="rw-badge-new" style={d.isPublic ? undefined : { borderColor: '#23b5ef', color: '#23b5ef' }}>
-                    {d.isPublic ? '预设' : '我的'}
+                    {d.isPublic ? text('预设', 'Built-in') : text('我的', 'Mine')}
                   </span>
-                  <span class="truncate">{d.format}</span>
+                  <span class="truncate">{copy.format(d.format)}</span>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
-                  <span title="已练手牌">{d.handsPlayed} 手</span>
+                  <span title={text('已练手牌', 'Hands practiced')}>{d.handsPlayed} {text('手', d.handsPlayed === 1 ? 'hand' : 'hands')}</span>
                   <span>·</span>
-                  <span class="font-semibold text-primary-main" title="平均 GTO 得分">
+                  <span class="font-semibold text-primary-main" title={text('平均 GTO 得分', 'Average GTO score')}>
                     {d.avgGtoScore ? `${d.avgGtoScore.toFixed(1)}%` : '—'}
                   </span>
                 </div>
               </div>
 
-              {renderSimulationSetup(d.configJson)}
+              {renderSimulationSetup(d.configJson, text)}
 
               {/* Row 3: Tags (compact, capped at 3 visible pills) */}
               {d.tags.length > 0 ? (
@@ -331,7 +330,7 @@ export function DrillList(handle: Handle<DrillListProps>) {
                   class="rw-btn rw-btn-sm rw-btn-primary px-2 h-6 text-[11px]"
                   mix={on('click', () => onStartDrill(d))}
                 >
-                  开始练习
+                  {text('开始练习', 'Start drill')}
                 </button>
                 <button
                   type="button"
@@ -339,7 +338,7 @@ export function DrillList(handle: Handle<DrillListProps>) {
                   class="rw-btn rw-btn-sm rw-btn-outline px-2 h-6 text-[11px]"
                   mix={on('click', () => openEditModal(d))}
                 >
-                  {d.isPublic ? '克隆' : '编辑'}
+                  {d.isPublic ? text('克隆', 'Clone') : text('编辑', 'Edit')}
                 </button>
                 {!d.isPublic ? (
                   <button
@@ -350,7 +349,7 @@ export function DrillList(handle: Handle<DrillListProps>) {
                       void deleteDrill(d)
                     })}
                   >
-                    删除
+                    {text('删除', 'Delete')}
                   </button>
                 ) : null}
               </div>

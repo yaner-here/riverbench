@@ -27,11 +27,13 @@ import { resolveTrainerSpotSolution } from './trainer-engine.ts'
 import { RangeBuilderToolbar, RangeBuilderGrid } from './practice-range-grid.tsx'
 import { RangeBuilderBrushControls, RangeBuilderInspector } from './practice-range-inspector.tsx'
 import type { RangeBuilderAttemptRecord } from '../../../data/public/practice-records.ts'
+import { practiceCopy } from './practice-copy.ts'
 
 export interface RangeSpotPreset {
   id: string
   tst: string
   label: string
+  labelEn: string
   preflopActions: string
   flopActions: string
   board: string
@@ -47,7 +49,8 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
   {
     id: 'utg-rfi',
     tst: 'hs_0_preflop_UTG_active',
-    label: 'UTG RFI (率先加注)',
+    label: 'UTG 率先加注',
+    labelEn: 'UTG Raise First In',
     preflopActions: '',
     flopActions: '',
     board: '',
@@ -61,7 +64,8 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
   {
     id: 'co-rfi',
     tst: 'hs_2_preflop_CO',
-    label: 'CO RFI (率先加注)',
+    label: 'CO 率先加注',
+    labelEn: 'CO Raise First In',
     preflopActions: 'F-F',
     flopActions: '',
     board: '',
@@ -75,7 +79,8 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
   {
     id: 'btn-rfi',
     tst: 'hs_3_preflop_BTN',
-    label: 'BTN RFI (按钮位)',
+    label: 'BTN 率先加注',
+    labelEn: 'BTN Raise First In',
     preflopActions: 'F-F-F',
     flopActions: '',
     board: '',
@@ -89,7 +94,8 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
   {
     id: 'bb-vs-btn-srp',
     tst: 'hs_5_preflop_BB',
-    label: 'BB vs BTN RFI 防守',
+    label: 'BB 对抗 BTN 率先加注',
+    labelEn: 'BB Defense vs BTN Open',
     preflopActions: 'F-F-F-R2.5-F',
     flopActions: '',
     board: '',
@@ -103,7 +109,8 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
   {
     id: 'btn-vs-co-3bet',
     tst: 'hs_3_preflop_BTN_3bet',
-    label: 'SB vs BTN RFI (3-Bet 决策)',
+    label: 'SB 对抗 BTN 率先加注',
+    labelEn: 'SB vs BTN Open',
     preflopActions: 'F-F-F-R2.5',
     flopActions: '',
     board: '',
@@ -117,7 +124,8 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
   {
     id: 'bb-flop-cbet-def',
     tst: 'hs_flop_BB_SRP',
-    label: 'Flop AsKd7c · BB vs BTN C-Bet',
+    label: '翻牌 AsKd7c · BB 对抗 BTN 持续下注',
+    labelEn: 'Flop AsKd7c · BB vs BTN C-bet',
     preflopActions: 'F-F-F-R2.5-F-C',
     flopActions: 'X-B33',
     board: 'AsKd7c',
@@ -131,7 +139,8 @@ const RANGE_SPOTS: ReadonlyArray<RangeSpotPreset> = [
   {
     id: 'btn-flop-t73-cbet',
     tst: 'hs_flop_BTN_SRP_T73',
-    label: 'Flop Ts7h3s · BTN IP C-Bet',
+    label: '翻牌 Ts7h3s · BTN 有位置持续下注',
+    labelEn: 'Flop Ts7h3s · BTN C-bet in Position',
     preflopActions: 'F-F-F-R2.5-F-C',
     flopActions: 'X',
     board: 'Ts7h3s',
@@ -294,7 +303,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
     void handle.update()
     try {
       if (!gtoSpot) await loadGtoSpot()
-      if (!gtoSpot) throw new Error('未能加载 GTO 参考矩阵')
+      if (!gtoSpot) throw new Error(practiceCopy(handle).text('未能加载 GTO 参考矩阵', 'Could not load the GTO reference'))
 
       const userProbs = mapUserGridToSpotActions(history.present, gtoSpot.actions)
       const res =
@@ -316,7 +325,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
 
       gradeResult = { ...res, cellDeltas }
       viewMode = 'diff'
-      statusMsg = `范围校验完成：准确度 ${res.accuracyPct}%（发现 ${res.mistakes.length} 处主要偏差）`
+      statusMsg = practiceCopy(handle).text(`范围准确度 ${res.accuracyPct}% · ${res.mistakes.length} 处主要偏差`, `Range accuracy ${res.accuracyPct}% · ${res.mistakes.length} major differences`)
 
       const saved = await apiSaveRangeBuilderAttempt({
         gametype,
@@ -328,7 +337,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
       }).catch(() => null)
       if (saved) attempts = [saved, ...attempts]
     } catch (err) {
-      statusMsg = err instanceof Error ? err.message : '范围评分失败'
+      statusMsg = err instanceof Error ? err.message : practiceCopy(handle).text('范围评分失败', 'Could not grade this range')
     } finally {
       grading = false
       void handle.update()
@@ -336,6 +345,8 @@ export function PracticeRangeBuilderView(handle: Handle<{
   }
 
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const sp = currentSpotPreset()
     const paintedCount = Object.keys(history.present).length
     const trainerDeepQuery = `fh_start_spot=${sp.board ? 'custom_spot' : 'preflop'}&fh_groups_selection=manual&fh_groups=${encodeURIComponent(Object.keys(history.present).slice(0, 20).join(','))}&gametype=${encodeURIComponent(gametype)}&depth=${encodeURIComponent(depth)}&heroPos=${encodeURIComponent(sp.actorPos)}&preflop_actions=${encodeURIComponent(sp.preflopActions)}&history_spot=${sp.historySpot}${sp.board ? `&board=${encodeURIComponent(sp.board)}` : ''}`
@@ -383,7 +394,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
       history = pushRangeSnapshot(history, {})
       gradeResult = null
       viewMode = 'user'
-      statusMsg = '已清空画布（可通过 Ctrl+Z 撤回）'
+      statusMsg = text('已清空画布（可通过 Ctrl+Z 撤回）', 'Range cleared. Use Ctrl+Z to undo.')
       void handle.update()
     }
     const onStartPainting = (hand: string) => {
@@ -406,7 +417,7 @@ export function PracticeRangeBuilderView(handle: Handle<{
     }
 
     return (
-      <section id="practice" data-view="practice" class="rw-study-container mx-auto max-w-[1320px] px-4 py-5 flex flex-col gap-4" aria-label="范围构建 Range Builder">
+      <section id="practice" data-view="practice" class="rw-study-container mx-auto max-w-[1320px] px-4 py-5 flex flex-col gap-4" aria-label={text('范围构建', 'Range Builder')}>
         {/* Top Navigation & Spot Bar */}
         <div class="flex items-center justify-between flex-wrap gap-3">
           <div class="flex items-center gap-3 flex-wrap">
@@ -420,24 +431,24 @@ export function PracticeRangeBuilderView(handle: Handle<{
                 }
               })}
             >
-              ← 练习中心
+              {text('← 练习中心', '← Practice')}
             </a>
             <div>
-              <h1 class="font-heading text-[21px] font-bold text-text-primary">范围构建 · Range Builder</h1>
+              <h1 class="font-heading text-[21px] font-bold text-text-primary">{text('范围构建', 'Range Builder')}</h1>
               <p class="text-[12px] text-text-secondary">
-                {sp.label} · {depth}bb · 点击或按住鼠标拖拽批量涂抹 169 格手牌范围
+                {text(sp.label, sp.labelEn)} · {depth} BB · {text('单击或拖动即可绘制 169 类手牌范围。', 'Click or drag across the grid to paint your range.')}
               </p>
             </div>
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
             {/* Difficulty Switch */}
-            <div class="rw-toggle-group" role="group" aria-label="难度选择">
+            <div class="rw-toggle-group" role="group" aria-label={text('难度选择', 'Difficulty')}>
               {(
                 [
-                  ['easy', '简易模式'],
-                  ['medium', '中级'],
-                  ['hard', '困难'],
+                  ['easy', text('简易模式', 'Easy')],
+                  ['medium', text('中级', 'Medium')],
+                  ['hard', text('困难', 'Hard')],
                 ] as const
               ).map(([d, label]) => (
                 <button
@@ -466,14 +477,14 @@ export function PracticeRangeBuilderView(handle: Handle<{
                 }
               })}
             >
-              练习这个场景
+              {text('练习这个场景', 'Train this spot')}
             </a>
 
             <a
               href="/practice/guide"
               class="rw-btn rw-btn-md rw-btn-outline"
             >
-              指南 →
+              {text('指南 →', 'Guide →')}
             </a>
           </div>
         </div>

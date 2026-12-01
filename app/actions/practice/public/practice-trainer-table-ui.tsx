@@ -2,11 +2,12 @@ import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini, GradeBadgeIcon, parseCardCode } from '../../../ui/public/icons.tsx'
 import { PokerTable } from '../../../ui/public/poker-table.tsx'
-import { GRADE_META, PREFLOP_ACTION_OPTIONS, type TrainerSettings, type TrainerTableState } from './practice-types.ts'
+import { GRADE_META, type TrainerSettings, type TrainerTableState } from './practice-types.ts'
 import type { GtoSpotAction } from '../../../data/public/gto-library-types.ts'
 import { BIG_BLIND, sparringPot, type SparringAction, type SparringHand } from './sparring-hand.ts'
-import { OPPONENT_STYLES, type OpponentStyle } from './sparring-opponent.ts'
-import { SIMULATION_STREETS, simulationSeats, TrainerSimulationActions } from './trainer-simulation-ui.tsx'
+import type { OpponentStyle } from './sparring-opponent.ts'
+import { simulationSeats, TrainerSimulationActions } from './trainer-simulation-ui.tsx'
+import { practiceCopy } from './practice-copy.ts'
 
 type TrainerStageHeaderProps = {
   activeTbl: TrainerTableState
@@ -24,6 +25,8 @@ type TrainerStageHeaderProps = {
 
 export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const {
       activeTbl,
       settings,
@@ -45,24 +48,24 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
         <div class="flex items-center gap-2 flex-wrap">
           {simulationStyle ? (
             <>
-              <span class="rw-badge-new">无限注德州</span>
-              <strong class="text-[13px] font-semibold">模拟对手 · {OPPONENT_STYLES[simulationStyle].label}</strong>
-              {simulated ? <span class="text-[12px] text-text-secondary">你在 {simulated.seats[0].pos} · {simulated.seats[0].start / BIG_BLIND} BB</span> : null}
+              <span class="rw-badge-new">{text('无限注德州', 'No-Limit Hold’em')}</span>
+              <strong class="text-[13px] font-semibold">{text('模拟对手 ·', 'Simulated opponent ·')} {copy.opponent(simulationStyle)}</strong>
+              {simulated ? <span class="text-[12px] text-text-secondary">{text('你在', 'You are in')} {simulated.seats[0].pos} · {simulated.seats[0].start / BIG_BLIND} BB</span> : null}
             </>
           ) : (
             <>
-              <span class="rw-badge-new">{activeTbl.format} · {activeTbl.depth}bb</span>
+              <span class="rw-badge-new">{copy.format(activeTbl.format)} · {activeTbl.depth}bb</span>
               <strong class="text-[13px] font-semibold">
-                {activeTbl.heroPos} ({activeTbl.heroRelPos}) vs {activeTbl.villainPos} · {activeTbl.potType}
+                {activeTbl.heroPos} ({activeTbl.heroRelPos}) {text('对阵', 'vs')} {activeTbl.villainPos} · {activeTbl.potType}
               </strong>
               <span class="rounded px-2 py-0.5 text-[10px] border border-white/10 bg-paper-elevation3 text-text-secondary">
-                {activeTbl.sourceMode === 'precomputed' ? '预计算 GTO 库' : '浏览器 WebWorker CFR'}
+                {activeTbl.sourceMode === 'precomputed' ? text('预计算 GTO 库', 'Offline GTO library') : text('浏览器 WebWorker CFR', 'Browser Web Worker CFR')}
               </span>
             </>
           )}
           {settings.sessionHandsLimit > 0 ? (
             <span class="text-[11px] text-primary-main tabular-nums">
-              进度 {sessionTotal} / {settings.sessionHandsLimit} 手
+              {text('进度', 'Progress')} {sessionTotal} / {settings.sessionHandsLimit} {text('手', 'hands')}
             </span>
           ) : null}
         </div>
@@ -70,7 +73,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
         <div class="flex items-center gap-2 flex-wrap">
           <button type="button" data-tst="trainer-table-settings" class="rw-btn rw-btn-sm rw-btn-outline"
             mix={on('click', onOpenTableSettings)}>
-            每桌 {seatCount} 人
+            {text(`每桌 ${seatCount} 人`, `${seatCount} per table`)}
           </button>
           {/* Yellow RNG Dice Toggle & Roll */}
           {!simulationStyle && settings.showRngIcon ? (
@@ -78,7 +81,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
               type="button"
               data-tst="trainer-rng-dice"
               aria-pressed={settings.rngMode !== 'off'}
-              title="点击切换 RNG 模式并掷出 0-100 随机数"
+              title={text('点击切换 RNG 模式并掷出 0-100 随机数', 'Toggle RNG mode and roll a number from 0 to 100')}
               class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[12px] font-bold tabular-nums transition-colors"
               style={
                 settings.rngMode !== 'off'
@@ -88,7 +91,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
               mix={on('click', onSettingsClick)}
             >
               <span aria-hidden="true">🎲</span>
-              <span>{settings.rngMode === 'off' ? 'RNG Off' : `RNG ${activeTbl?.rngRoll ?? 50}`}</span>
+              <span>{settings.rngMode === 'off' ? text('RNG 关', 'RNG Off') : `RNG ${activeTbl?.rngRoll ?? 50}`}</span>
             </button>
           ) : null}
 
@@ -110,7 +113,7 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
             class="rw-btn rw-btn-sm rw-btn-outline"
             mix={on('click', onOpenSettings)}
           >
-            所有设置
+            {text('所有设置', 'All settings')}
           </button>
 
           {trainerLive ? (
@@ -120,17 +123,17 @@ export function TrainerStageHeader(handle: Handle<TrainerStageHeaderProps>) {
               class="rw-btn rw-btn-sm rw-btn-secondary"
               mix={on('click', onOpenStopDialog)}
             >
-              停止 Session
+              {text('结束本次练习', 'Stop session')}
             </button>
           ) : null}
 
           {!simulationStyle ? <a
             href={currentStudyHref}
             data-tst="btn-study-this-spot"
-            title="快捷键 Shift+S"
+            title={text('快捷键 Shift+S', 'Shortcut Shift+S')}
             class="rw-btn rw-btn-sm rw-btn-outline"
           >
-            学习这个场景 (Shift+S)
+            {text('学习这个场景 (Shift+S)', 'Study this spot (Shift+S)')}
           </a> : null}
         </div>
       </div>
@@ -159,6 +162,8 @@ type TrainerTablesProps = {
 
 export function TrainerTables(handle: Handle<TrainerTablesProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const {
       gridColsClass,
       tables,
@@ -201,26 +206,26 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
               {tables.length > 1 ? (
                 <div class="flex items-center justify-between text-[11px] text-text-secondary">
                   <strong class={isFocused ? 'text-primary-main' : 'text-text-primary'}>
-                    牌桌 #{tIdx + 1} · {hand ? `${hand.seats.length} 人桌` : `${tbl.heroPos} vs ${tbl.villainPos}`}
+                    {text('牌桌', 'Table')} #{tIdx + 1} · {hand ? text(`${hand.seats.length} 人桌`, `${hand.seats.length}-handed`) : `${tbl.heroPos} ${text('对阵', 'vs')} ${tbl.villainPos}`}
                   </strong>
-                  <span>{hand ? SIMULATION_STREETS[hand.street] : tbl.street} · POT {potBb} BB</span>
+                  <span>{copy.street(hand?.street ?? tbl.street)} · POT {potBb} BB</span>
                 </div>
               ) : null}
 
               <PokerTable
                 testId={`trainer-poker-table-${tIdx}`}
-                label={`训练牌桌 ${tIdx + 1}`}
+                label={text(`训练牌桌 ${tIdx + 1}`, `Training table ${tIdx + 1}`)}
                 height={tables.length > 1 ? 230 : 310}
                 showChipStacks={trainerLive}
                 potBb={potBb}
-                potSuffix={hand ? SIMULATION_STREETS[hand.street] : tbl.street.toUpperCase()}
+                potSuffix={copy.street(hand?.street ?? tbl.street)}
                 activeSeatPos={hand
                   ? actor != null && isFocused ? hand.seats[actor].pos : undefined
                   : trainerLive && isFocused && tbl.phase === 'awaiting_action' ? tbl.heroPos : undefined}
                 boardCards={(hand?.board ?? (trainerLive ? tbl.boardCards : PREVIEW_BOARD)).map((code) => ({ code, ...parseCardCode(code) }))}
                 boardCardStyle={hand || tables.length > 1 ? 'mini' : 'tall'}
-                emptyBoard={hand ? '翻前' : '翻前行动节点'}
-                seats={hand ? simulationSeats(hand) : [
+                emptyBoard={hand ? copy.street('preflop') : text('翻前行动节点', 'Preflop decision')}
+                seats={hand ? simulationSeats(hand, copy.locale) : [
                   {
                     pos: tbl.heroPos,
                     remainingBb: tbl.heroStackBb,
@@ -264,12 +269,16 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                 <div class="rw-surface-2 p-3 flex items-center justify-between flex-wrap gap-2 mt-2">
                   <div class="flex items-center gap-2 flex-wrap text-[12px] text-text-secondary">
                     <span class="rounded bg-paper-elevation4 border border-white/10 px-2 py-1 text-text-primary font-medium">
-                      {PREFLOP_ACTION_OPTIONS.find((o) => o.value === settings.preflopAction)?.label ?? settings.preflopAction}
+                      {copy.pot(settings.preflopAction)}
                     </span>
                     <span class="rounded bg-paper-elevation4 border border-white/10 px-2 py-1 text-text-primary font-medium">
-                      {settings.startSpot === 'preflop' ? '翻前开始' : '翻牌开始'}
+                      {settings.startSpot === 'preflop'
+                        ? text('翻前开始', 'Start preflop')
+                        : settings.startSpot === 'flop'
+                          ? text('翻牌开始', 'Start on the flop')
+                          : text('自定义场景', 'Custom spot')}
                     </span>
-                    <span class="text-[11px]">（在右上角「所有设置」或左侧预设切换场景）</span>
+                    <span class="text-[11px]">{text('可在「所有设置」或练习预设中切换场景。', 'Choose a different spot in All settings or Drills.')}</span>
                   </div>
 
                   <button
@@ -280,12 +289,12 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                       void startTrainingSession()
                     })}
                   >
-                    开始训练
+                    {text('开始训练', 'Start training')}
                   </button>
                 </div>
               ) : tbl.phase === 'loading' ? (
                 <div class="py-4 text-center text-[13px] text-text-secondary">
-                  正在加载 GTO 策略节点 / Browser CFR 求解中…
+                  {text('正在加载 GTO 节点或运行浏览器 CFR…', 'Loading the GTO node or running CFR in your browser…')}
                 </div>
               ) : tbl.phase === 'awaiting_action' ? (
                 settings.inputMode === 'frequency' ? (
@@ -294,7 +303,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                       {actions.map((act) => (
                         <label key={act.code} class="rw-surface-2 p-2 flex flex-col gap-1 text-[11px]">
                           <div class="flex justify-between">
-                            <span class="font-semibold">{act.label}</span>
+                            <span class="font-semibold">{copy.action(act.label)}</span>
                             <span class="text-primary-main tabular-nums">{tbl.freqInputs[act.code] ?? 0}%</span>
                           </div>
                           <input
@@ -315,11 +324,11 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                         void submitFrequencyAction(tIdx)
                       })}
                     >
-                      提交频率
+                      {text('提交频率', 'Submit frequencies')}
                     </button>
                   </div>
                 ) : (
-                  <div class="flex flex-wrap justify-center gap-2 pt-2" role="group" aria-label={`牌桌 ${tIdx + 1} 行动按钮`}>
+                  <div class="flex flex-wrap justify-center gap-2 pt-2" role="group" aria-label={text(`牌桌 ${tIdx + 1} 行动按钮`, `Table ${tIdx + 1} actions`)}>
                     {actions.map((act, aIdx) => (
                       <button
                         key={act.code}
@@ -331,7 +340,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                           void submitTableAction(tIdx, act.code)
                         })}
                       >
-                        <span>{act.label}</span>
+                        <span>{copy.action(act.label)}</span>
                         {isFocused && aIdx < 4 ? (
                           <kbd class="rounded bg-black/30 px-1.5 py-0.5 text-[10px] font-mono">{aIdx + 1}</kbd>
                         ) : null}
@@ -353,14 +362,14 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                       >
                         <div class="flex items-center gap-2">
                           <GradeBadgeIcon grade={decision.grade} />
-                          <strong style={{ color: GRADE_META[decision.grade].textHex }}>{decision.gradeLabel}</strong>
+                          <strong style={{ color: GRADE_META[decision.grade].textHex }}>{copy.grade(decision.grade)}</strong>
                           <span>GTO {decision.gtoScore}%</span>
                           <span class="text-text-secondary">
-                            EV 损失 {decision.evLossBb.toFixed(2)} bb ({decision.evLossPotPct.toFixed(1)}%)
+                            {text('EV 损失', 'EV loss')} {decision.evLossBb.toFixed(2)} bb ({decision.evLossPotPct.toFixed(1)}%)
                           </span>
                         </div>
                         <span class="text-text-secondary">
-                          {decision.rngTargetLabel ? `🎲 本手目标：${decision.rngTargetLabel} · ` : ''}最优解：{decision.bestLabel} ({decision.bestFreqPct}%)
+                          {decision.rngTargetLabel ? `🎲 ${text('本手目标', 'Target')}: ${copy.action(decision.rngTargetLabel)} · ` : ''}{text('最优解', 'Best action')}: {copy.action(decision.bestLabel)} ({decision.bestFreqPct}%)
                         </span>
                       </div>
                     ) : null
@@ -379,7 +388,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                         void dealNewHandForTable(tIdx)
                       })}
                     >
-                      下一手牌 (E)
+                      {text('下一手牌 (E)', 'Next hand (E)')}
                     </button>
                     <button
                       type="button"
@@ -389,7 +398,7 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                         void repeatCurrentHand(tIdx)
                       })}
                     >
-                      重玩此手 (R)
+                      {text('重玩此手 (R)', 'Repeat hand (R)')}
                     </button>
                   </div>
                 </div>

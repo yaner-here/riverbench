@@ -5,6 +5,7 @@ import { apiListPracticeHands, apiListSessions, apiTogglePracticeHandStar } from
 import { PracticeHandDetailDialog } from './practice-hand-detail.tsx'
 import { type PracticeHandItem, type PracticeSessionItem, type PracticeSub } from './practice-types.ts'
 import { PracticeHandFilters, PracticeHandsTable } from './practice-hands-ui.tsx'
+import { practiceCopy } from './practice-copy.ts'
 
 export function PracticeHandsView(handle: Handle<{
   initialQuery?: string
@@ -117,7 +118,7 @@ export function PracticeHandsView(handle: Handle<{
       }
     } catch (err) {
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
-      error = err instanceof Error ? err.message : '加载对局记录失败'
+      error = err instanceof Error ? err.message : practiceCopy(handle).text('加载对局记录失败', 'Could not load hands')
     } finally {
       if (seq === loadSeq && !signal?.aborted && !handle.signal.aborted) {
         loading = false
@@ -156,6 +157,8 @@ export function PracticeHandsView(handle: Handle<{
   }
 
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const liveSearch = typeof window !== 'undefined' ? window.location.search.replace(/^\?/, '') : ''
     const propQ = (handle.props.initialQuery ?? '').replace(/^\?/, '') || liveSearch
     if (initialized && propQ !== lastQueryApplied) {
@@ -238,7 +241,7 @@ export function PracticeHandsView(handle: Handle<{
     }
 
     return (
-      <section id="practice" data-view="practice" class="rw-study-container mx-auto max-w-[1280px] px-5 py-6 flex flex-col gap-4" aria-label="对局记录">
+      <section id="practice" data-view="practice" class="rw-study-container mx-auto max-w-[1280px] px-5 py-6 flex flex-col gap-4" aria-label={text('对局记录', 'Practiced hands')}>
         {/* Header with Unified Switcher: 对局集 | 全部对局 */}
         <div class="flex items-center justify-between flex-wrap gap-3">
           <div class="flex items-center gap-3 flex-wrap">
@@ -252,18 +255,18 @@ export function PracticeHandsView(handle: Handle<{
                 }
               })}
             >
-              ← 练习中心
+              {text('← 练习中心', '← Practice')}
             </a>
             <div>
-              <h1 class="font-heading text-[22px] font-bold text-text-primary">对局 · Practiced Hands</h1>
+              <h1 class="font-heading text-[22px] font-bold text-text-primary">{text('练习对局', 'Practiced hands')}</h1>
               <p class="text-[12px] text-text-secondary">
-                共 {total} 条已记录对局 · 可查看每局的 Turn 序列或直接跳转至所属对局集
+                {text(`共 ${total} 局 · 可回顾每局的逐步决策或跳转至所属对局集。`, `${total} hands recorded. Review their decisions or open the associated session.`)}
               </p>
             </div>
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
-            <div class="rw-toggle-group" role="tablist" aria-label="对局集与对局视图切换" data-tst="practice-records-switcher">
+            <div class="rw-toggle-group" role="tablist" aria-label={text('对局集与对局视图切换', 'Toggle between sessions and hands')} data-tst="practice-records-switcher">
               <a
                 href="/practice/sessions"
                 role="tab"
@@ -278,7 +281,7 @@ export function PracticeHandsView(handle: Handle<{
                   }
                 })}
               >
-                对局集 (Sessions)
+                {text('对局集', 'Sessions')}
               </a>
               <a
                 href="/practice/hands"
@@ -291,7 +294,7 @@ export function PracticeHandsView(handle: Handle<{
                   e.preventDefault()
                 })}
               >
-                全部对局 (Hands)
+                {text('全部对局', 'All hands')}
               </a>
             </div>
 
@@ -305,7 +308,7 @@ export function PracticeHandsView(handle: Handle<{
                 }
               })}
             >
-              统计总览
+              {text('统计总览', 'Stats overview')}
             </a>
             <a
               href="/practice/trainer"
@@ -317,7 +320,7 @@ export function PracticeHandsView(handle: Handle<{
                 }
               })}
             >
-              进入训练器
+              {text('进入训练器', 'Open Trainer')}
             </a>
           </div>
         </div>
@@ -361,10 +364,10 @@ export function PracticeHandsView(handle: Handle<{
 
         {/* Pagination */}
         <div class="flex items-center justify-between text-[12px] text-text-secondary">
-          <span>第 {currentPage} / {totalPages} 页（共 {total} 局）</span>
+          <span>{text(`第 ${currentPage} / ${totalPages} 页（共 ${total} 局）`, `Page ${currentPage} of ${totalPages} (${total} hands)`)}</span>
           <div class="flex items-center gap-2">
             <select
-              aria-label="每页数量"
+              aria-label={text('每页数量', 'Hands per page')}
               value={String(limit)}
               class="rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-[12px] text-text-primary"
               mix={on('change', (e) => {
@@ -373,10 +376,10 @@ export function PracticeHandsView(handle: Handle<{
                 void loadHands()
               })}
             >
-              <option value="50">50 / 页</option>
-              <option value="100">100 / 页</option>
-              <option value="200">200 / 页</option>
-              <option value="500">500 / 页</option>
+              <option value="50">{text('50 / 页', '50 per page')}</option>
+              <option value="100">{text('100 / 页', '100 per page')}</option>
+              <option value="200">{text('200 / 页', '200 per page')}</option>
+              <option value="500">{text('500 / 页', '500 per page')}</option>
             </select>
             <button
               type="button"
@@ -387,7 +390,7 @@ export function PracticeHandsView(handle: Handle<{
                 void loadHands()
               })}
             >
-              上一页
+              {text('上一页', 'Previous page')}
             </button>
             <button
               type="button"
@@ -398,7 +401,7 @@ export function PracticeHandsView(handle: Handle<{
                 void loadHands()
               })}
             >
-              下一页
+              {text('下一页', 'Next page')}
             </button>
           </div>
         </div>

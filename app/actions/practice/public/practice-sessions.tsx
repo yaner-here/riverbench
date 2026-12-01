@@ -5,6 +5,7 @@ import { GradeBadgeIcon } from '../../../ui/public/icons.tsx'
 import { apiListPracticeHands, apiListSessions, apiToggleSessionStar } from './practice-api.ts'
 import { parseHandTurns } from './practice-hand-detail.tsx'
 import { GRADE_META, type PracticeHandItem, type PracticeSessionItem, type PracticeSub } from './practice-types.ts'
+import { practiceCopy } from './practice-copy.ts'
 
 const SESSION_FORMATS = [
   { id: 'any', label: '任意' },
@@ -62,7 +63,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
       error = ''
     } catch (err) {
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
-      error = err instanceof Error ? err.message : '加载对局集失败'
+      error = err instanceof Error ? err.message : practiceCopy(handle).text('加载对局集失败', 'Could not load sessions')
     } finally {
       if (seq === loadSeq && !signal?.aborted && !handle.signal.aborted) {
         loading = false
@@ -99,8 +100,10 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
   }
 
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     return (
-      <section id="practice" data-view="practice" class="rw-study-container mx-auto max-w-[1280px] px-5 py-6 flex flex-col gap-4" aria-label="对局集与对局管理">
+      <section id="practice" data-view="practice" class="rw-study-container mx-auto max-w-[1280px] px-5 py-6 flex flex-col gap-4" aria-label={text('对局集与对局管理', 'Sessions and hands')}>
         {/* Header with Unified Switcher: 对局集 | 全部对局 */}
         <div class="flex items-center justify-between flex-wrap gap-3">
           <div class="flex items-center gap-3 flex-wrap">
@@ -114,18 +117,18 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                 }
               })}
             >
-              ← 练习中心
+              {text('← 练习中心', '← Practice')}
             </a>
             <div>
-              <h1 class="font-heading text-[22px] font-bold text-text-primary">对局集 · Sessions</h1>
+              <h1 class="font-heading text-[22px] font-bold text-text-primary">{text('对局集', 'Sessions')}</h1>
               <p class="text-[12px] text-text-secondary">
-                多个 Turn 构成一局（对局），多个对局构成一个对局集（Session），支持三者互相跳转引用
+                {text('回顾对局集、单局对局与其中的逐步决策。', 'Review a session, open its hands, and inspect individual decisions.')}
               </p>
             </div>
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">
-            <div class="rw-toggle-group" role="tablist" aria-label="对局集与对局视图切换" data-tst="practice-records-switcher">
+            <div class="rw-toggle-group" role="tablist" aria-label={text('对局集与对局视图切换', 'Toggle between sessions and hands')} data-tst="practice-records-switcher">
               <a
                 href="/practice/sessions"
                 role="tab"
@@ -137,7 +140,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                   e.preventDefault()
                 })}
               >
-                对局集 (Sessions)
+                {text('对局集', 'Sessions')}
               </a>
               <a
                 href="/practice/hands"
@@ -153,7 +156,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                   }
                 })}
               >
-                全部对局 (Hands)
+                {text('全部对局', 'All hands')}
               </a>
             </div>
 
@@ -167,7 +170,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                 }
               })}
             >
-              进入训练器
+              {text('进入训练器', 'Open Trainer')}
             </a>
           </div>
         </div>
@@ -175,7 +178,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
         {/* Filter Bar */}
         <div class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-3 flex items-center justify-between flex-wrap gap-3">
           <div class="flex items-center gap-2 flex-wrap">
-            <div class="rw-toggle-group" role="group" aria-label="格式筛选">
+            <div class="rw-toggle-group" role="group" aria-label={text('格式筛选', 'Filter by format')}>
               {SESSION_FORMATS.map((f) => (
                 <button
                   key={f.id}
@@ -187,7 +190,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                     void loadSessions()
                   })}
                 >
-                  {f.label}
+                  {f.id === 'any' ? text('任意', 'All') : copy.format(f.id)}
                 </button>
               ))}
             </div>
@@ -203,14 +206,14 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
               })}
             >
               <span>{starredOnly ? '★' : '☆'}</span>
-              <span>仅显示已收藏</span>
+              <span>{text('仅显示已收藏', 'Starred only')}</span>
             </button>
           </div>
 
           <div class="flex items-center gap-2 text-[12px] text-text-secondary">
-            <span>每页</span>
+            <span>{text('每页', 'Per page')}</span>
             <select
-              aria-label="每页显示条数"
+              aria-label={text('每页显示条数', 'Items per page')}
               value={String(pageSize)}
               class="rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-[12px] text-text-primary"
               mix={on('change', (e) => {
@@ -237,27 +240,27 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
           <table class="rw-data-table w-full text-left text-[12px] tabular-nums">
             <thead>
               <tr>
-                <th>收藏</th>
-                <th>日期</th>
-                <th>对局集名称</th>
-                <th>格式</th>
-                <th>对局数</th>
-                <th>GTO得分%</th>
-                <th>EV损失</th>
-                <th>平均EV损失</th>
-                <th>频率差异%</th>
-                <th>操作</th>
+                <th>{text('收藏', 'Star')}</th>
+                <th>{text('日期', 'Date')}</th>
+                <th>{text('对局集名称', 'Session name')}</th>
+                <th>{text('格式', 'Format')}</th>
+                <th>{text('对局数', 'Hands')}</th>
+                <th>{text('GTO 得分%', 'GTO score (%)')}</th>
+                <th>{text('EV 损失', 'EV loss')}</th>
+                <th>{text('平均 EV 损失', 'Average EV loss')}</th>
+                <th>{text('频率差异%', 'Frequency difference (%)')}</th>
+                <th>{text('操作', 'Actions')}</th>
               </tr>
             </thead>
             <tbody>
               {loading && sessions.length === 0 ? (
                 <tr>
-                  <td colSpan={10} class="py-10 text-center text-text-secondary">正在加载对局集…</td>
+                  <td colSpan={10} class="py-10 text-center text-text-secondary">{text('正在加载对局集…', 'Loading sessions…')}</td>
                 </tr>
               ) : sessions.length === 0 ? (
                 <tr>
                   <td colSpan={10} class="py-10 text-center text-text-secondary">
-                    暂无符合条件的对局集。前往 <a href="/practice/trainer" class="text-primary-main underline">GTO 训练器</a> 完成并停止一次训练即可在此记录。
+                    {text('暂无符合条件的对局集。前往', 'No sessions match these filters. Start in the')} <a href="/practice/trainer" class="text-primary-main underline">{text('GTO 训练器', 'GTO Trainer')}</a> {text('完成并停止一次训练即可在此记录。', 'and finish a training session to record it here.')}
                   </td>
                 </tr>
               ) : (
@@ -277,7 +280,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                         <td>
                           <button
                             type="button"
-                            aria-label={s.starred ? `取消收藏 ${s.name}` : `收藏 ${s.name}`}
+                            aria-label={s.starred ? text(`取消收藏 ${s.name}`, `Unstar ${s.name}`) : text(`收藏 ${s.name}`, `Star ${s.name}`)}
                             class="text-[15px]"
                             style={{ color: s.starred ? 'var(--clr-yellow)' : 'var(--palette-text-secondary)' }}
                             mix={on('click', (e) => {
@@ -288,7 +291,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                             {s.starred ? '★' : '☆'}
                           </button>
                         </td>
-                        <td class="text-text-secondary">{new Date(s.createdAt).toLocaleString('zh-CN')}</td>
+                        <td class="text-text-secondary">{new Date(s.createdAt).toLocaleString(copy.dateLocale)}</td>
                         <td class="font-semibold text-text-primary">
                           <a
                             href={detailHref}
@@ -306,7 +309,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                         </td>
                         <td>
                           <span class="inline-flex items-center rounded px-2 py-0.5 text-[11px] bg-paper-elevation4 border border-white/10">
-                            {s.format}
+                            {copy.format(s.format)}
                           </span>
                         </td>
                         <td>{s.handsCount}</td>
@@ -331,7 +334,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                 }
                               })}
                             >
-                              {isOpen ? '收起 ▴' : '预览对局 ▾'}
+                              {isOpen ? text('收起 ▴', 'Collapse ▴') : text('预览对局 ▾', 'Preview hands ▾')}
                             </button>
                           </div>
                         </td>
@@ -351,18 +354,18 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                 {(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'] as const).map((g) => (
                                   <span key={g} class="inline-flex items-center gap-1.5">
                                     <GradeBadgeIcon grade={g} />
-                                    <span>{GRADE_META[g].label}</span>
+                                    <span>{copy.grade(g)}</span>
                                     <strong style={{ color: GRADE_META[g].textHex }}>{counts[g] ?? 0}</strong>
                                   </span>
                                 ))}
                                 <span class="ml-auto text-text-secondary">
-                                  共 {s.movesCount} 次决策 · 失误/严重失误 {s.mistakesCount} 次
+                                  {text(`共 ${s.movesCount} 次决策 · 失误/严重失误 ${s.mistakesCount} 次`, `${s.movesCount} decisions · ${s.mistakesCount} mistakes/blunders`)}
                                 </span>
                               </div>
                               <div class="border-t border-white/10 pt-2.5 flex flex-col gap-2">
                                 <div class="flex items-center justify-between flex-wrap gap-2 text-[12px]">
                                   <span class="font-medium text-text-secondary">
-                                    包含的对局与 Turn 明细 ({sessionHandsMap[s.id]?.length ?? s.handsCount} 局)
+                                    {text(`对局与决策明细（${sessionHandsMap[s.id]?.length ?? s.handsCount} 局）`, `Hands and decisions (${sessionHandsMap[s.id]?.length ?? s.handsCount} hands)`)}
                                   </span>
                                   <div class="flex items-center gap-3">
                                     <a
@@ -376,14 +379,14 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                         }
                                       })}
                                     >
-                                      在全部对局视图筛选本集 →
+                                      {text('在全部对局视图筛选本集 →', 'Filter All hands by this session →')}
                                     </a>
                                   </div>
                                 </div>
                                 {loadingHandsId === s.id && !sessionHandsMap[s.id] ? (
-                                  <div class="text-[11px] text-text-secondary py-2">正在加载本对局集的对局明细…</div>
+                                  <div class="text-[11px] text-text-secondary py-2">{text('正在加载本对局集的对局明细…', 'Loading the hands in this session…')}</div>
                                 ) : (sessionHandsMap[s.id]?.length ?? 0) === 0 ? (
-                                  <div class="text-[11px] text-text-secondary py-1">本对局集暂无关联对局记录。</div>
+                                  <div class="text-[11px] text-text-secondary py-1">{text('本对局集暂无关联对局记录。', 'No hands have been recorded for this session.')}</div>
                                 ) : (
                                   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                                     {(sessionHandsMap[s.id] ?? []).slice(0, 12).map((h) => {
@@ -408,7 +411,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                               <GradeBadgeIcon grade={h.grade} />
                                               <strong class="text-text-primary">{h.holeCards}</strong>
                                               <span class="text-text-secondary truncate">
-                                                {h.heroPos} · {h.potType} {h.board ? `· ${h.board}` : ''}
+                                                {h.heroPos} · {copy.pot(h.potType)} {h.board ? `· ${h.board}` : ''}
                                               </span>
                                             </a>
                                             <span class="shrink-0 tabular-nums font-medium" style={{ color: gMeta.textHex }}>
@@ -429,7 +432,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                                     }
                                                   })}
                                                 >
-                                                  T{t.index + 1} {t.code || t.label}
+                                                  {text(`决策 ${t.index + 1}`, `Decision ${t.index + 1}`)} {copy.action(t.label || t.code)}
                                                 </a>
                                               ))}
                                               {turns.length > 4 ? (

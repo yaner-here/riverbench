@@ -12,6 +12,7 @@ import { TrainerGameSettings } from './trainer-game-settings.tsx'
 import { TrainerBoardSettings } from './trainer-board-settings.tsx'
 import { TrainerHandSettings } from './trainer-hand-settings.tsx'
 import { TrainerModeSettings, TrainerDisplaySettings } from './trainer-mode-settings.tsx'
+import { practiceCopy } from './practice-copy.ts'
 
 export type TrainerSettingsTab = 'game' | 'board' | 'hands' | 'modes' | 'display'
 
@@ -36,6 +37,8 @@ export function TrainerSettingsModal(handle: Handle<{
   }
 
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const { settings, gameModes, activeTab } = handle.props
 
     const onGameModeChange = (e: Dispatched<Event, HTMLSelectElement>) => {
@@ -70,7 +73,7 @@ export function TrainerSettingsModal(handle: Handle<{
     return (
       <dialog
         class="rw-dialog"
-        aria-label="训练器所有设置"
+        aria-label={text('训练器所有设置', 'Trainer settings')}
         data-tst="trainer-settings-modal"
         mix={[
           attrs({ closedby: 'any' } as Record<string, string>),
@@ -90,10 +93,10 @@ export function TrainerSettingsModal(handle: Handle<{
           {/* Modal Header */}
           <div class="flex items-center justify-between px-5 py-3.5 border-b border-white/10 shrink-0">
             <div>
-              <h2 class="font-heading text-[18px] font-bold">所有设置 · All Settings</h2>
-              <p class="text-[11px] text-text-secondary">配置解算库、牌面纹理、手牌范围筛选、多桌 RNG 模式与界面显示</p>
+              <h2 class="font-heading text-[18px] font-bold">{text('所有设置', 'All settings')}</h2>
+              <p class="text-[11px] text-text-secondary">{text('配置解算库、牌面纹理、手牌范围筛选、多桌 RNG 模式与界面显示', 'Configure solutions, boards, hand filters, multiple tables, RNG, and display.')}</p>
             </div>
-            <button type="button" class="rw-icon-btn" aria-label="关闭" mix={on('click', () => handle.props.onClose())}>
+            <button type="button" class="rw-icon-btn" aria-label={text('关闭', 'Close')} mix={on('click', () => handle.props.onClose())}>
               <WorkbenchIcon name="close" />
             </button>
           </div>
@@ -102,15 +105,15 @@ export function TrainerSettingsModal(handle: Handle<{
           <div class="flex-1 min-h-0 flex flex-col sm:flex-row">
             <nav
               class="sm:w-[164px] shrink-0 border-b sm:border-b-0 sm:border-r border-white/10 bg-paper-elevation1 p-2 flex sm:flex-col gap-1 overflow-x-auto"
-              aria-label="训练设置标签页"
+              aria-label={text('训练设置标签页', 'Trainer settings tabs')}
             >
               {(
                 [
-                  ['game', '游戏', 'tab_game'],
-                  ['board', '牌面', 'tab_board'],
-                  ['hands', '手牌', 'tab_hands'],
-                  ['modes', '模式', 'tab_modes'],
-                  ['display', '显示', 'tab_display'],
+                  ['game', text('游戏', 'Game'), 'tab_game'],
+                  ['board', text('牌面', 'Board'), 'tab_board'],
+                  ['hands', text('手牌', 'Hands'), 'tab_hands'],
+                  ['modes', text('模式', 'Modes'), 'tab_modes'],
+                  ['display', text('显示', 'Display'), 'tab_display'],
                 ] as const
               ).map(([id, label, tst]) => (
                 <button
@@ -188,18 +191,18 @@ export function TrainerSettingsModal(handle: Handle<{
               class="rw-btn rw-btn-md rw-btn-outline"
               mix={on('click', () => handle.props.onReset())}
             >
-              恢复默认 ({DEFAULT_TRAINER_SETTINGS.tablesCount} 桌)
+              {text(`恢复默认（${DEFAULT_TRAINER_SETTINGS.tablesCount} 桌）`, `Reset defaults (${DEFAULT_TRAINER_SETTINGS.tablesCount} ${DEFAULT_TRAINER_SETTINGS.tablesCount === 1 ? 'table' : 'tables'})`)}
             </button>
             <div class="flex items-center gap-2">
               <button type="button" class="rw-btn rw-btn-md rw-btn-outline" mix={on('click', () => handle.props.onClose())}>
-                取消
+                {text('取消', 'Cancel')}
               </button>
               <button
                 type="button"
                 class="rw-btn rw-btn-md rw-btn-primary"
                 mix={on('click', () => handle.props.onApplyAndStart())}
               >
-                应用并开始训练
+                {text('应用并开始训练', 'Apply and start')}
               </button>
             </div>
           </div>

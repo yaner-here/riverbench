@@ -4,6 +4,7 @@ import { routes } from '../../../routes.ts'
 import { GradeBadgeIcon, type GradeKind } from '../../../ui/public/icons.tsx'
 import { PracticeHandStrategyCells } from './practice-hand-strategy-cells.tsx'
 import { GRADE_META, type PracticeHandItem } from './practice-types.ts'
+import { practiceCopy } from './practice-copy.ts'
 
 type PracticeSessionHandsTableProps = {
   filteredHands: PracticeHandItem[]
@@ -15,6 +16,8 @@ type PracticeSessionHandsTableProps = {
 
 export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTableProps>) {
   return () => {
+    const copy = practiceCopy(handle)
+    const { text } = copy
     const {
       filteredHands,
       hands,
@@ -28,18 +31,18 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
         <table class="rw-data-table w-full text-left text-[12px] tabular-nums">
           <thead>
             <tr>
-              <th>收藏</th>
-              <th>时间</th>
-              <th>结果</th>
-              <th>底池类型</th>
-              <th>位置</th>
-              <th>底牌</th>
-              <th>牌面</th>
-              <th>Turns</th>
-              <th>GTO 得分%</th>
-              <th>EV 损失</th>
-              <th>频率差异%</th>
-              <th>操作</th>
+              <th>{text('收藏', 'Star')}</th>
+              <th>{text('时间', 'Time')}</th>
+              <th>{text('结果', 'Result')}</th>
+              <th>{text('底池类型', 'Pot type')}</th>
+              <th>{text('位置', 'Position')}</th>
+              <th>{text('底牌', 'Hole cards')}</th>
+              <th>{text('牌面', 'Board')}</th>
+              <th>{text('决策', 'Decisions')}</th>
+              <th>{text('GTO 得分%', 'GTO score (%)')}</th>
+              <th>{text('EV 损失', 'EV loss')}</th>
+              <th>{text('频率差异%', 'Frequency difference (%)')}</th>
+              <th>{text('操作', 'Actions')}</th>
             </tr>
           </thead>
           <tbody>
@@ -48,14 +51,14 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
                 <td colSpan={12} class="py-10 text-center text-text-secondary">
                   {hands.length === 0 ? (
                     <>
-                      本对局集暂无关联对局记录。前往{' '}
+                      {text('本对局集暂无关联对局记录。前往', 'No hands have been recorded for this session. Open the')}{' '}
                       <a href="/practice/trainer" class="text-primary-main underline">
-                        GTO 训练器
+                        {text('GTO 训练器', 'GTO Trainer')}
                       </a>{' '}
-                      继续训练即可自动归档每局回放。
+                      {text('继续训练即可自动归档每局回放。', 'to record replays for future hands.')}
                     </>
                   ) : (
-                    '没有符合当前筛选条件的对局。'
+                    text('没有符合当前筛选条件的对局。', 'No hands match these filters.')
                   )}
                 </td>
               </tr>
@@ -73,7 +76,7 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
                     <td>
                       <button
                         type="button"
-                        aria-label={h.starred ? '取消收藏' : '收藏对局'}
+                        aria-label={h.starred ? text('取消收藏', 'Unstar hand') : text('收藏对局', 'Star hand')}
                         class={`text-[15px] ${h.starred ? 'text-[var(--clr-yellow)]' : 'text-text-secondary'}`}
                         mix={on('click', (e) => {
                           e.stopPropagation()
@@ -83,14 +86,14 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
                         {h.starred ? '★' : '☆'}
                       </button>
                     </td>
-                    <td class="text-text-secondary">{new Date(h.createdAt).toLocaleString('zh-CN')}</td>
+                    <td class="text-text-secondary">{new Date(h.createdAt).toLocaleString(copy.dateLocale)}</td>
                     <td>
                       <span class="inline-flex items-center gap-1.5">
                         <GradeBadgeIcon grade={h.grade} />
-                        <span class={gradeCls}>{gMeta.label}</span>
+                        <span class={gradeCls}>{copy.grade(h.grade)}</span>
                       </span>
                     </td>
-                    <td>{h.potType}</td>
+                    <td>{copy.pot(h.potType)}</td>
                     <td class="font-semibold">{h.heroPos}</td>
                     <PracticeHandStrategyCells
                       hand={h}
@@ -108,7 +111,7 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
                             e.stopPropagation()
                           })}
                         >
-                          在 Study 查看
+                          {text('在学习页查看', 'Open in Study')}
                         </a>
                       </div>
                     </td>
