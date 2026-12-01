@@ -1,73 +1,21 @@
 /**
- * RiverBench Internationalization (i18n) Engine.
- * Supports 18 languages with full zh-CN & en dictionaries,
- * localized navigation/settings bundles, `/accounts/settings/` persistence,
- * and `rwb:lang-change` event broadcasting.
+ * RiverBench's Simplified Chinese and English translations, browser language
+ * preferences, and synchronization with account settings.
  */
+import {
+  DEFAULT_LOCALE,
+  isSupportedLocale,
+  localeFromCookie,
+  LOCALE_COOKIE_NAME,
+  type LocaleCode,
+} from '../../data/public/locale.ts'
 import { routes } from '../../routes.ts'
 
-export type LocaleCode =
-  | 'en'
-  | 'uk'
-  | 'zh'
-  | 'es'
-  | 'it'
-  | 'ko'
-  | 'de'
-  | 'ja'
-  | 'nl'
-  | 'ru'
-  | 'pt'
-  | 'fr'
-  | 'th'
-  | 'ro'
-  | 'pl'
-  | 'hu'
-  | 'hr'
-  | 'cs'
-
-export interface LanguageOption {
-  code: LocaleCode
-  name: string
-  native: string
-  experimental?: boolean
-}
-
-export const SUPPORTED_LANGUAGES: ReadonlyArray<LanguageOption> = [
-  { code: 'en', name: 'English', native: 'English' },
-  { code: 'uk', name: 'Ukrainian', native: 'Українська' },
-  { code: 'zh', name: 'Chinese', native: '简体中文' },
-  { code: 'es', name: 'Spanish', native: 'Español' },
-  { code: 'it', name: 'Italian', native: 'Italiano' },
-  { code: 'ko', name: 'Korean', native: '한국어' },
-  { code: 'de', name: 'German', native: 'Deutsch' },
-  { code: 'ja', name: 'Japanese', native: '日本語' },
-  { code: 'nl', name: 'Dutch', native: 'Nederlands', experimental: true },
-  { code: 'ru', name: 'Russian', native: 'Русский' },
-  { code: 'pt', name: 'Portuguese', native: 'Português' },
-  { code: 'fr', name: 'French', native: 'Français' },
-  { code: 'th', name: 'Thai', native: 'ไทย', experimental: true },
-  { code: 'ro', name: 'Romanian', native: 'Română', experimental: true },
-  { code: 'pl', name: 'Polish', native: 'Polski', experimental: true },
-  { code: 'hu', name: 'Hungarian', native: 'Magyar', experimental: true },
-  { code: 'hr', name: 'Croatian', native: 'Hrvatski', experimental: true },
-  { code: 'cs', name: 'Czech', native: 'Čeština', experimental: true },
-]
+export { isSupportedLocale, localeFromCookie, LOCALE_COOKIE_NAME, type LocaleCode }
+export { SUPPORTED_LANGUAGES, type LanguageOption } from '../../data/public/locale.ts'
 
 export const LOCALE_STORAGE_KEY = 'rwb:locale'
 export const LANG_CHANGE_EVENT = 'rwb:lang-change'
-export const LOCALE_COOKIE_NAME = 'rw_locale'
-
-export function localeFromCookie(cookie: string | null): LocaleCode | undefined {
-  const prefix = LOCALE_COOKIE_NAME + '='
-  for (const part of cookie?.split(';') ?? []) {
-    const entry = part.trim()
-    if (entry.startsWith(prefix)) {
-      const value = entry.slice(prefix.length)
-      if (isSupportedLocale(value)) return value
-    }
-  }
-}
 
 export function localeHtmlLang(locale: LocaleCode): string {
   return locale === 'zh' ? 'zh-CN' : locale
@@ -235,7 +183,6 @@ const zhDict = {
   'user.appearance.title': '外观',
   'user.hotkeys.title': '快捷键',
   'user.lang.title': '语言',
-  'user.lang.experimental': '实验性',
   'user.lang.backHome': '返回首页',
   // Auth
   'auth.loginTitle': '登录 RiverBench',
@@ -405,7 +352,6 @@ const enDict: Record<TranslationKey, string> = {
   'user.appearance.title': 'Appearance',
   'user.hotkeys.title': 'Hotkeys',
   'user.lang.title': 'Language',
-  'user.lang.experimental': 'Experimental',
   'user.lang.backHome': 'Back to Dashboard',
   'auth.loginTitle': 'Sign in to RiverBench',
   'auth.registerTitle': 'Register for RiverBench',
@@ -416,234 +362,9 @@ const enDict: Record<TranslationKey, string> = {
   'auth.registerSubmit': 'Create Account',
 }
 
-const localizedOverrides: Partial<Record<LocaleCode, Partial<Record<TranslationKey, string>>>> = {
-  ja: {
-    'nav.play': 'プレイ',
-    'nav.study': '学習',
-    'nav.practice': '練習',
-    'nav.analyze': '分析',
-    'nav.upgrade': 'アップグレード',
-    'nav.upload': 'アップロード',
-    'nav.newBadge': '新着',
-    'account.account': 'アカウント',
-    'account.subscription': 'サブスクリプション',
-    'account.appearance': '外観',
-    'account.hotkeys': 'ホットキー',
-    'account.lang': '言語',
-    'account.logout': 'ログアウト',
-    'dash.practiceStats': '練習統計',
-    'dash.analyzeStats': '分析統計',
-    'user.nav.account': 'アカウント',
-    'user.nav.subscription': 'サブスクリプション',
-    'user.nav.gameSettings': 'アナライザー',
-    'user.nav.appearance': '外観',
-    'user.nav.hotkeys': 'ホットキー',
-    'user.nav.lang': '言語',
-    'user.lang.title': '言語',
-    'user.lang.experimental': '実験的',
-    'user.lang.backHome': 'ダッシュボードへ戻る',
-  },
-  ko: {
-    'nav.play': '플레이',
-    'nav.study': '학습',
-    'nav.practice': '연습',
-    'nav.analyze': '분석',
-    'nav.upgrade': '업그레이드',
-    'nav.upload': '업로드',
-    'account.account': '계정',
-    'account.subscription': '구독',
-    'account.appearance': '외관',
-    'account.hotkeys': '단축키',
-    'account.lang': '언어',
-    'account.logout': '로그아웃',
-    'dash.practiceStats': '연습 통계',
-    'dash.analyzeStats': '분석 통계',
-    'user.nav.account': '계정',
-    'user.nav.subscription': '구독',
-    'user.nav.gameSettings': '분석기',
-    'user.nav.appearance': '외관',
-    'user.nav.hotkeys': '단축키',
-    'user.nav.lang': '언어',
-    'user.lang.title': '언어',
-    'user.lang.experimental': '실험적',
-  },
-  es: {
-    'nav.play': 'Jugar',
-    'nav.study': 'Estudiar',
-    'nav.practice': 'Practicar',
-    'nav.analyze': 'Analizar',
-    'nav.upgrade': 'Mejorar',
-    'nav.upload': 'Subir',
-    'account.account': 'Cuenta',
-    'account.subscription': 'Suscripción',
-    'account.appearance': 'Apariencia',
-    'account.hotkeys': 'Atajos',
-    'account.lang': 'Idioma',
-    'account.logout': 'Cerrar sesión',
-    'user.lang.title': 'Idioma',
-    'user.lang.experimental': 'Experimental',
-  },
-  de: {
-    'nav.play': 'Spielen',
-    'nav.study': 'Lernen',
-    'nav.practice': 'Üben',
-    'nav.analyze': 'Analysieren',
-    'nav.upgrade': 'Upgrade',
-    'nav.upload': 'Hochladen',
-    'account.account': 'Konto',
-    'account.subscription': 'Abo',
-    'account.appearance': 'Darstellung',
-    'account.hotkeys': 'Tastenkürzel',
-    'account.lang': 'Sprache',
-    'account.logout': 'Abmelden',
-    'user.lang.title': 'Sprache',
-    'user.lang.experimental': 'Experimentell',
-  },
-  fr: {
-    'nav.play': 'Jouer',
-    'nav.study': 'Étudier',
-    'nav.practice': 'Pratiquer',
-    'nav.analyze': 'Analyser',
-    'nav.upgrade': 'Améliorer',
-    'nav.upload': 'Importer',
-    'account.account': 'Compte',
-    'account.subscription': 'Abonnement',
-    'account.appearance': 'Apparence',
-    'account.hotkeys': 'Raccourcis',
-    'account.lang': 'Langue',
-    'account.logout': 'Déconnexion',
-    'user.lang.title': 'Langue',
-    'user.lang.experimental': 'Expérimental',
-  },
-  it: {
-    'nav.play': 'Gioca',
-    'nav.study': 'Studia',
-    'nav.practice': 'Pratica',
-    'nav.analyze': 'Analizza',
-    'account.account': 'Account',
-    'account.appearance': 'Aspetto',
-    'account.hotkeys': 'Scorciatoie',
-    'account.lang': 'Lingua',
-    'account.logout': 'Esci',
-    'user.lang.title': 'Lingua',
-  },
-  pt: {
-    'nav.play': 'Jogar',
-    'nav.study': 'Estudar',
-    'nav.practice': 'Praticar',
-    'nav.analyze': 'Analisar',
-    'account.account': 'Conta',
-    'account.subscription': 'Assinatura',
-    'account.appearance': 'Aparência',
-    'account.hotkeys': 'Atalhos',
-    'account.lang': 'Idioma',
-    'account.logout': 'Sair',
-    'user.lang.title': 'Idioma',
-  },
-  ru: {
-    'nav.play': 'Играть',
-    'nav.study': 'Изучать',
-    'nav.practice': 'Тренировка',
-    'nav.analyze': 'Анализ',
-    'nav.upgrade': 'Улучшить',
-    'nav.upload': 'Загрузить',
-    'account.account': 'Аккаунт',
-    'account.subscription': 'Подписка',
-    'account.appearance': 'Внешний вид',
-    'account.hotkeys': 'Горячие клавиши',
-    'account.lang': 'Язык',
-    'account.logout': 'Выйти',
-    'user.lang.title': 'Язык',
-  },
-  uk: {
-    'nav.play': 'Грати',
-    'nav.study': 'Вивчати',
-    'nav.practice': 'Тренування',
-    'nav.analyze': 'Аналіз',
-    'account.account': 'Акаунт',
-    'account.subscription': 'Підписка',
-    'account.appearance': 'Вигляд',
-    'account.hotkeys': 'Гарячі клавіші',
-    'account.lang': 'Мова',
-    'account.logout': 'Вийти',
-    'user.lang.title': 'Мова',
-  },
-  nl: {
-    'nav.play': 'Spelen',
-    'nav.study': 'Studeren',
-    'nav.practice': 'Oefenen',
-    'nav.analyze': 'Analyseren',
-    'account.lang': 'Taal',
-    'user.lang.title': 'Taal',
-    'user.lang.experimental': 'Experimenteel',
-  },
-  pl: {
-    'nav.play': 'Graj',
-    'nav.study': 'Nauka',
-    'nav.practice': 'Trening',
-    'nav.analyze': 'Analiza',
-    'account.lang': 'Język',
-    'user.lang.title': 'Język',
-    'user.lang.experimental': 'Eksperymentalny',
-  },
-  ro: {
-    'nav.play': 'Joacă',
-    'nav.study': 'Studiu',
-    'nav.practice': 'Practică',
-    'nav.analyze': 'Analiză',
-    'account.lang': 'Limbă',
-    'user.lang.title': 'Limbă',
-  },
-  hu: {
-    'nav.play': 'Játék',
-    'nav.study': 'Tanulás',
-    'nav.practice': 'Gyakorlás',
-    'nav.analyze': 'Elemzés',
-    'account.lang': 'Nyelv',
-    'user.lang.title': 'Nyelv',
-  },
-  hr: {
-    'nav.play': 'Igraj',
-    'nav.study': 'Učenje',
-    'nav.practice': 'Vježba',
-    'nav.analyze': 'Analiza',
-    'account.lang': 'Jezik',
-    'user.lang.title': 'Jezik',
-  },
-  cs: {
-    'nav.play': 'Hrát',
-    'nav.study': 'Studium',
-    'nav.practice': 'Trénink',
-    'nav.analyze': 'Analýza',
-    'account.lang': 'Jazyk',
-    'user.lang.title': 'Jazyk',
-  },
-  th: {
-    'nav.play': 'เล่น',
-    'nav.study': 'ศึกษา',
-    'nav.practice': 'ฝึกฝน',
-    'nav.analyze': 'วิเคราะห์',
-    'account.lang': 'ภาษา',
-    'user.lang.title': 'ภาษา',
-  },
-}
-
-export const DICTIONARIES: Record<LocaleCode, Record<TranslationKey, string>> = SUPPORTED_LANGUAGES.reduce(
-  (acc, lang) => {
-    if (lang.code === 'zh') {
-      acc.zh = { ...zhDict }
-    } else if (lang.code === 'en') {
-      acc.en = { ...enDict }
-    } else {
-      acc[lang.code] = { ...enDict, ...(localizedOverrides[lang.code] ?? {}) }
-    }
-    return acc
-  },
-  {} as Record<LocaleCode, Record<TranslationKey, string>>,
-)
-
-export function isSupportedLocale(code: string): code is LocaleCode {
-  return SUPPORTED_LANGUAGES.some((l) => l.code === code)
+export const DICTIONARIES: Record<LocaleCode, Record<TranslationKey, string>> = {
+  zh: zhDict,
+  en: enDict,
 }
 
 let activeLocale: LocaleCode | undefined
@@ -664,11 +385,11 @@ function browserLocalePreference(): LocaleCode | undefined {
 
 function documentLocale(): LocaleCode {
   const rendered = typeof document === 'undefined' ? undefined : document.documentElement.dataset?.locale
-  return rendered && isSupportedLocale(rendered) ? rendered : 'zh'
+  return isSupportedLocale(rendered) ? rendered : DEFAULT_LOCALE
 }
 
 export function getLocale(): LocaleCode {
-  if (typeof window === 'undefined') return 'zh'
+  if (typeof window === 'undefined') return DEFAULT_LOCALE
   return activeLocale ?? browserLocalePreference() ?? documentLocale()
 }
 
@@ -680,8 +401,7 @@ export function initializeBrowserLocale(): void {
 }
 
 export function t(key: TranslationKey, locale: LocaleCode = getLocale()): string {
-  const dict = DICTIONARIES[locale] ?? zhDict
-  return dict[key] ?? enDict[key] ?? zhDict[key]
+  return DICTIONARIES[locale]?.[key] ?? zhDict[key]
 }
 
 export async function setLocale(

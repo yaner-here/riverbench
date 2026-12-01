@@ -1406,7 +1406,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     }
   }, 30_000)
 
-  test('a new browser keeps the saved account language after opening the login page', async () => {
+  test('browser startup keeps the saved account language with absent or retired locale preferences', async () => {
     if (!browserExe) return
 
     const credentials = { email: 'fresh-locale@rwb.local', password: 'password123' }
@@ -1451,6 +1451,16 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       await fresh.navigate(`${ctx.baseUrl}/practice/play`)
       expect(await fresh.eval('document.documentElement.lang')).toBe('en')
       expect(await fresh.eval('document.querySelector("#practice h1").textContent.trim()')).toBe('Practice')
+
+      await fresh.eval(`(() => {
+        document.cookie = 'rw_locale=ja; Path=/'
+        localStorage.setItem('rwb:locale', 'fr')
+      })()`)
+      await fresh.navigate(`${ctx.baseUrl}/user/lang`)
+      expect(await fresh.eval('document.documentElement.lang')).toBe('en')
+      expect(await fresh.eval(`Array.from(document.querySelectorAll('[data-tst^="language-card-"]'), card => card.dataset.tst).sort()`))
+        .toEqual(['language-card-en', 'language-card-zh'])
+      expect(await fresh.eval(`document.querySelector('[data-tst="language-card-en"]').getAttribute('aria-pressed')`)).toBe('true')
       expect(await fresh.eval(`fetch('/accounts/settings/').then(response => response.json()).then(settings => settings.locale)`)).toBe('en')
     } finally {
       await closeFresh()

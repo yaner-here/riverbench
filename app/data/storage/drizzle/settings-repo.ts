@@ -1,9 +1,10 @@
 import { and, desc, eq } from 'drizzle-orm'
 
+import { DEFAULT_LOCALE, isSupportedLocale } from '../../public/locale.ts'
 import { createDefaultAppearancePrefs, createDefaultHotkeysPrefs, DEFAULT_DASHBOARD_TILES } from '../../public/settings-defaults.ts'
 
 import type { PokerVariant } from '../../public/gto-library-types.ts'
-import type { IUserSettingsRepository, LocaleCode, SavedSpotRecord, UserSettingsRecord } from '../interfaces.ts'
+import type { IUserSettingsRepository, SavedSpotRecord, UserSettingsRecord } from '../interfaces.ts'
 import type { WorkbenchDb } from './connection.ts'
 import { savedSpots, userSettings } from './schema.ts'
 
@@ -45,7 +46,7 @@ export function defaultUserSettings(userId: string): UserSettingsRecord {
   const { cardBack, ...colors } = appearance.colors
   return {
     userId,
-    locale: 'zh',
+    locale: DEFAULT_LOCALE,
     variant: 'nlholdem',
     appearanceJson: JSON.stringify({ ...appearance, cardBack, colors }),
     hotkeysJson: JSON.stringify(createDefaultHotkeysPrefs()),
@@ -97,7 +98,7 @@ export class DrizzleUserSettingsRepository implements IUserSettingsRepository {
     if (row) {
       return {
         userId: row.userId,
-        locale: (row.locale as LocaleCode) ?? 'zh',
+        locale: isSupportedLocale(row.locale) ? row.locale : DEFAULT_LOCALE,
         variant: (row.variant as PokerVariant) ?? 'nlholdem',
         appearanceJson: row.appearanceJson,
         hotkeysJson: row.hotkeysJson,

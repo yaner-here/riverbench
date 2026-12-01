@@ -1,3 +1,4 @@
+import { isSupportedLocale } from '../../data/public/locale.ts'
 import {
   logoutCookie,
   requireActorUser,
@@ -32,6 +33,9 @@ async function saveAccountSettings(context: AppContext, account: AccountService,
   if (!actor.ok) return actor.response
   try {
     const body = await readJsonBody(context.request)
+    if (body.locale !== undefined && !isSupportedLocale(body.locale)) {
+      return json({ error: 'locale 必须为 zh 或 en。' }, 400)
+    }
     if (
       body.trainerPrefs !== undefined &&
       (!body.trainerPrefs || typeof body.trainerPrefs !== 'object' || Array.isArray(body.trainerPrefs))

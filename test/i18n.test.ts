@@ -10,8 +10,11 @@ import {
 import { installDomGlobals } from './fixtures/dom-globals.ts'
 
 test('switching languages updates visible strings, local preferences and the account', async () => {
-  expect(SUPPORTED_LANGUAGES.length).toBe(18)
-  expect(SUPPORTED_LANGUAGES.filter((l) => l.experimental).length).toBeGreaterThan(0)
+  expect(SUPPORTED_LANGUAGES.map((language) => [language.code, language.native])).toEqual([
+    ['en', 'English'],
+    ['zh', '简体中文'],
+  ])
+  expect(Object.keys(DICTIONARIES).sort()).toEqual(['en', 'zh'])
   expect(DICTIONARIES.zh['dash.practiceStats']).toBe('站内练习数据')
   expect(DICTIONARIES.en['dash.practiceStats']).toBe('Practice Stats')
 

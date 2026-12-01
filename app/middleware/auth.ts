@@ -1,9 +1,9 @@
 import { createCookie } from 'remix/cookie'
 import { createContextKey, type Middleware } from 'remix/router'
 
+import { DEFAULT_LOCALE, isSupportedLocale, localeFromCookie, type LocaleCode } from '../data/public/locale.ts'
 import type { PublicUser } from '../data/storage/interfaces.ts'
 import type { AccountService } from '../services/account.ts'
-import { isSupportedLocale, localeFromCookie, type LocaleCode } from '../ui/public/i18n.ts'
 
 export interface AuthState {
   user: PublicUser | null
@@ -73,8 +73,8 @@ export function authSessionProvider(account: Pick<AccountService, 'findSession' 
     context.set(AuthKey, {
       user, sessionId, loggedOut,
       get locale() {
-        const preference = localeFromCookie(cookieHeader) ?? (user && account.getSettings(user.id).locale)
-        return preference && isSupportedLocale(preference) ? preference : 'zh'
+        const preference = localeFromCookie(cookieHeader) ?? (user ? account.getSettings(user.id).locale : undefined)
+        return isSupportedLocale(preference) ? preference : DEFAULT_LOCALE
       },
     })
     return next()

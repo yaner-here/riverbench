@@ -1,5 +1,6 @@
 /** @jsxImportSource remix/component */
 import { describe, expect, test } from 'bun:test'
+import { Database } from 'bun:sqlite'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -11,7 +12,6 @@ import { DEFAULT_DASHBOARD_TILES } from '../app/data/public/settings-defaults.ts
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
-import { SUPPORTED_LANGUAGES } from '../app/ui/public/i18n.ts'
 import { WorkbenchNavigation, megaMenus } from '../app/ui/public/navigation.tsx'
 
 const resolveClientEntry = async (id: string, component: { name: string }) => ({
@@ -25,7 +25,7 @@ async function renderHtml(node: RemixNode): Promise<string> {
   return await new Response(renderToStream(node, { resolveClientEntry })).text()
 }
 
-function withIsolatedApp(run: (app: ReturnType<typeof createAppRouter>) => Promise<void>) {
+function withIsolatedApp(run: (app: ReturnType<typeof createAppRouter>, workbenchDbPath: string) => Promise<void>) {
   const dir = mkdtempSync(join(tmpdir(), 'rw-ui-shell-'))
   const gtoPath = join(dir, 'gto.sqlite')
   const wbPath = join(dir, 'wb.sqlite')
@@ -39,7 +39,7 @@ function withIsolatedApp(run: (app: ReturnType<typeof createAppRouter>) => Promi
     seedDefaults: true,
   })
   const app = createAppRouter({ storage })
-  return run(app).finally(() => {
+  return run(app, wbPath).finally(() => {
     storage.close()
     Bun.gc(true)
     rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 })
@@ -105,7 +105,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     expect(accountHtml).not.toContain('data-tst="btn-switch-account"')
   })
 
-  test('UserPage renders 5 non-overlapping Appearance tabs, 5 Hotkey groups, 18 Language cards, and /code', async () => {
+  test('UserPage renders 5 non-overlapping Appearance tabs, 5 Hotkey groups, two language cards, and /code', async () => {
     const appearanceHtml = await renderHtml(<UserPage section="appearance" />)
     for (const tabId of ['colors', 'cards', 'text', 'seat', 'other']) {
       expect(appearanceHtml).toContain(`data-tst="appearance-tab-${tabId}"`)
@@ -125,10 +125,9 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     expect(hotkeysHtml).toContain('恢复默认快捷键')
 
     const langHtml = await renderHtml(<UserPage section="lang" />)
-    for (const lang of SUPPORTED_LANGUAGES) {
-      expect(langHtml).toContain(`data-tst="language-card-${lang.code}"`)
-    }
-    expect(langHtml).toContain('实验性')
+    expect(Array.from(langHtml.matchAll(/data-tst="language-card-([^"]+)"/g), (match) => match[1]).sort())
+      .toEqual(['en', 'zh'])
+    expect(langHtml).toMatch(/data-tst="language-card-zh"[^>]*aria-pressed="true"/)
 
     const codeHtml = await renderHtml(<UserPage section="code" />)
     expect(codeHtml).toContain('data-tst="user-promo-code-input"')
@@ -260,10 +259,11 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
           legacyCopy: /Play vs\. GTO opponent|Practice range construction/.test(html),
         }
       }
-      const [chinese, english, invalid, chineseGuide, englishGuide] = await Promise.all([
+      const [chinese, english, invalid, removed, chineseGuide, englishGuide] = await Promise.all([
         load('/practice/play', 'rw_locale=zh'),
         load('/practice/play', 'rw_locale=en'),
         load('/practice/play', 'rw_locale=invalid'),
+        load('/practice/play', 'rw_locale=ja'),
         load('/practice/guide', 'rw_locale=zh'),
         load('/practice/guide', 'rw_locale=en'),
       ])
@@ -271,13 +271,14 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
       expect(chinese).toMatchObject({ lang: 'zh-CN', title: '站内练习 - RiverBench', heading: '站内练习', legacyCopy: false })
       expect(english).toMatchObject({ lang: 'en', title: 'Practice - RiverBench', heading: 'Practice' })
       expect(invalid).toEqual(chinese)
+      expect(removed).toEqual(chinese)
       expect(chineseGuide).toMatchObject({ lang: 'zh-CN', title: '训练指南 - RiverBench', heading: '训练指南' })
       expect(englishGuide).toMatchObject({ lang: 'en', title: 'Practice Guide - RiverBench', heading: 'Practice Guide' })
     })
   })
 
-  test('a saved account language applies before hydration without a browser locale cookie', async () => {
-    await withIsolatedApp(async (app) => {
+  test('account settings and server rendering resolve supported and retired locales', async () => {
+    await withIsolatedApp(async (app, workbenchDbPath) => {
       const register = await app.fetch(new Request('http://127.0.0.1/auth/register/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -286,6 +287,7 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
       expect(register.status).toBe(201)
       const session = register.headers.getSetCookie().find((cookie) => cookie.startsWith('rw_session='))?.split(';')[0]
       expect(session).toBeDefined()
+      const { user } = await register.json()
 
       const saved = await app.fetch(new Request('http://127.0.0.1/accounts/settings/', {
         method: 'PATCH',
@@ -295,11 +297,48 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
       expect(saved.status).toBe(200)
       expect(await saved.json()).toMatchObject({ locale: 'en' })
 
-      const page = await app.fetch(new Request('http://127.0.0.1/practice/play', { headers: { Cookie: session! } }))
-      expect(page.status).toBe(200)
-      const html = await page.text()
-      expect(html.match(/<html\b[^>]*\blang="([^"]+)"/)?.[1]).toBe('en')
-      expect(html.match(/<h1\b[^>]*>([^<]+)<\/h1>/)?.[1]).toBe('Practice')
+      const loadPractice = async (locale?: string) => {
+        const cookie = locale ? `${session}; rw_locale=${locale}` : session!
+        const page = await app.fetch(new Request('http://127.0.0.1/practice/play', { headers: { Cookie: cookie } }))
+        expect(page.status).toBe(200)
+        const html = await page.text()
+        return {
+          lang: html.match(/<html\b[^>]*\blang="([^"]+)"/)?.[1],
+          heading: html.match(/<h1\b[^>]*>([^<]+)<\/h1>/)?.[1],
+        }
+      }
+
+      expect(await loadPractice()).toEqual({ lang: 'en', heading: 'Practice' })
+      expect(await loadPractice('ja')).toEqual({ lang: 'en', heading: 'Practice' })
+      expect(await loadPractice('zh')).toEqual({ lang: 'zh-CN', heading: '站内练习' })
+
+      for (const [path, method, locale] of [
+        ['/accounts/settings/', 'PATCH', 'ja'],
+        ['/account/settings/', 'PUT', null],
+      ] as const) {
+        const rejected = await app.fetch(new Request(`http://127.0.0.1${path}`, {
+          method,
+          headers: { 'Content-Type': 'application/json', Cookie: session! },
+          body: JSON.stringify({ locale }),
+        }))
+        expect(rejected.status).toBe(400)
+      }
+
+      const getSettings = async () => {
+        const response = await app.fetch(new Request('http://127.0.0.1/accounts/settings/', { headers: { Cookie: session! } }))
+        expect(response.status).toBe(200)
+        return response.json()
+      }
+      expect(await getSettings()).toMatchObject({ locale: 'en' })
+
+      const sqlite = new Database(workbenchDbPath)
+      try {
+        sqlite.query('UPDATE user_settings SET locale = ? WHERE user_id = ?').run('fr', user.id)
+      } finally {
+        sqlite.close()
+      }
+      expect(await getSettings()).toMatchObject({ locale: 'zh' })
+      expect(await loadPractice()).toEqual({ lang: 'zh-CN', heading: '站内练习' })
     })
   })
 })

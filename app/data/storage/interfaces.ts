@@ -27,26 +27,7 @@ import type {
   PracticeStatsOverview,
   RangeBuilderAttemptRecord,
 } from '../public/practice-records.ts'
-
-export type LocaleCode =
-  | 'en'
-  | 'uk'
-  | 'zh'
-  | 'es'
-  | 'it'
-  | 'ko'
-  | 'de'
-  | 'ja'
-  | 'nl'
-  | 'ru'
-  | 'pt'
-  | 'fr'
-  | 'th'
-  | 'ro'
-  | 'pl'
-  | 'hu'
-  | 'hr'
-  | 'cs'
+import type { LocaleCode } from '../public/locale.ts'
 
 export interface UserRecord {
   id: string
