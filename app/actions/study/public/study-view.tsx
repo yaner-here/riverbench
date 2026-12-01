@@ -69,7 +69,6 @@ import {
   buildStudyQueryString,
   getDefaultPreflopLineForMode,
   getStudyGameModeDestination,
-  normalizeStudyCustomBoard,
   parseStudySearchParams,
   type GameVariant,
   type StudyDataTab,
@@ -215,11 +214,6 @@ export const StudyPage = clientEntry(
 
     // Custom AI & Nodelocking state
     let customDraft: CustomSolveDraft = {
-      board: board || 'Ts7h3s',
-      pot: board ? spot.potBb : 14.5,
-      stack: board ? spot.stackBb : Number(depth) || 30,
-      actor: holdemActorRole(spot.actorPos, spot.villainPos),
-      facingBetBb: 0,
       ...DEFAULT_HOLDEM_SOLVE_RANGES,
       betSizes: [33, 75, 125],
       iterations: 240,
@@ -227,7 +221,6 @@ export const StudyPage = clientEntry(
     }
     let useCustomRanges = false
     let betSizesText = '33, 75, 125'
-    let rejectedCustomBoard: string | undefined
     let inlineLockDraft: { spot: SpotSolutionModel; hand: string; probs: Record<string, number> } | undefined
     let lockEditHand = 'AKs'
     let lockEditProbs: Record<string, number> = {}
@@ -451,7 +444,9 @@ export const StudyPage = clientEntry(
     }
 
     const runCfrForSpot = (
-      overrides?: Partial<CustomSolveDraft>,
+      input: {
+        node: Pick<BrowserSolveRequest, 'board' | 'pot' | 'stack' | 'actor' | 'facingBetBb'> & Partial<CustomSolveDraft>
+      } | { previousRequest: BrowserSolveRequest },
       meta?: {
         reason?: string
         actorPos?: string
@@ -464,15 +459,14 @@ export const StudyPage = clientEntry(
         customActions?: BrowserSolveRequest['customActions']
         estimateRanges?: boolean
       },
-      previousRequest?: BrowserSolveRequest,
     ): Promise<void> => {
-      const req: CustomSolveDraft = {
+      const previousRequest = 'previousRequest' in input ? input.previousRequest : undefined
+      const req = {
         ...customDraft,
         ...(activeTab === 'custom' ? {} : DEFAULT_HOLDEM_SOLVE_RANGES),
-        ...overrides,
-        board: overrides?.board ?? (board || customDraft.board),
+        ...('node' in input ? input.node : input.previousRequest),
       }
-      const street = boardStreet(parseBoardCards(previousRequest?.board ?? req.board).length)
+      const street = boardStreet(parseBoardCards(req.board).length)
       const rangeSettings = solverSettings[street]
       const fullTree = fullTreeAlgorithm(rangeSettings.algorithm)
       const solvingCustomRanges = activeTab === 'custom' && useCustomRanges
@@ -496,9 +490,10 @@ export const StudyPage = clientEntry(
       }
       const progression = previousRequest ? undefined : simulateHandProgression({ ...spotMeta, board: req.board })
       const postflop = progression && progression.street !== 'preflop' ? progression[progression.street] : undefined
+      const facingBetBb = req.facingBetBb ?? 0
       const actorSeat = progression?.actorPos
       const villainSeat = progression?.villainPos
-      const matchesNodeActor = progression?.preflop.readyForFlop && postflop &&
+      const matchesNodeActor = postflop &&
         actorSeat && villainSeat && req.actor === holdemActorRole(actorSeat, villainSeat)
       const numOpponents = meta?.numOpponents ?? (progression?.preflop.readyForFlop && progression.street !== 'preflop'
         ? Math.max(1, progression.currentActivePositions.length - 1)
@@ -517,16 +512,6 @@ export const StudyPage = clientEntry(
       const method = postflopBrowserMethod(algorithm, autoCompact)
       const tooManyOpponents = !headsUp
       const cacheOnly = rangeSettings.cache === 'only'
-      if (tooManyOpponents || cacheOnly) {
-        ++requestSeq
-        cancelActiveCfr()
-        spot = createClosedSpotState(spot, { ...spotMeta, board: req.board, street, heroRangeCount: 0, villainRangeCount: 0 })
-        loadingSpot = false
-        const { solveStatus } = studyCopy(locale())
-        statusMessage = cacheOnly ? solveStatus.offlineOnly : solveStatus.customHeadsUp
-        void handle.update()
-        return Promise.resolve()
-      }
       const request: BrowserSolveRequest = { ...(previousRequest ?? {
         board: req.board,
         pot: req.pot,
@@ -538,8 +523,8 @@ export const StudyPage = clientEntry(
         numOpponents,
         displayPotBb: meta?.displayPotBb,
         displayStackBb: meta?.displayStackBb,
-        facingBetBb: req.facingBetBb,
-        canRaise: matchesNodeActor && req.facingBetBb > 0 && req.facingBetBb === postflop.facingBetBb
+        facingBetBb,
+        canRaise: matchesNodeActor && facingBetBb > 0 && facingBetBb === postflop.facingBetBb
           ? postflop.canRaise
           : undefined,
         oopRange: automaticRanges ? '*' : normalizeRangeTextForCfr(req.oopRange),
@@ -558,6 +543,16 @@ export const StudyPage = clientEntry(
           potBb: request.displayPotBb ?? request.pot + (request.facingBetBb ?? 0),
           stackBb: request.displayStackBb ?? request.stack,
         }
+      }
+      if (tooManyOpponents || cacheOnly) {
+        ++requestSeq
+        cancelActiveCfr()
+        spot = createClosedSpotState(spot, { ...spotMeta, board: req.board, street, heroRangeCount: 0, villainRangeCount: 0 })
+        loadingSpot = false
+        const { solveStatus } = studyCopy(locale())
+        statusMessage = cacheOnly ? solveStatus.offlineOnly : solveStatus.customHeadsUp
+        void handle.update()
+        return Promise.resolve()
       }
       const copy = studyCopy(locale())
       const methodLabel = method.compactAlgorithm
@@ -789,16 +784,17 @@ export const StudyPage = clientEntry(
         const isCustom = activeTab === 'custom'
         const locked = customDraft.locks.length > 0
         const reason = locked ? studyCopy(locale()).solveStatus.rerunningLock : undefined
-        if (!handProg.preflop.readyForFlop) {
-          if (isCustom) return runCfrForSpot({ board }, { reason })
+        if (!isCustom && !handProg.preflop.readyForFlop) {
           const pot = spot.potBb || 14.5
           const stack = spot.stackBb || depthNum || 30
           return runCfrForSpot({
-            board,
-            pot: Math.max(1, Number((pot - handProg.facingBetBb).toFixed(2))),
-            stack,
-            actor: handProg.actorPos === handProg.currentActivePositions.at(-1) ? 'IP' : 'OOP',
-            facingBetBb: handProg.facingBetBb,
+            node: {
+              board,
+              pot: Math.max(1, Number((pot - handProg.facingBetBb).toFixed(2))),
+              stack,
+              actor: handProg.actorPos === handProg.currentActivePositions.at(-1) ? 'IP' : 'OOP',
+              facingBetBb: handProg.facingBetBb,
+            },
           }, {
             displayPotBb: handProg.currentPotBb || pot,
             displayStackBb: handProg.actorStackBeforeBb || stack,
@@ -817,8 +813,7 @@ export const StudyPage = clientEntry(
           actor: holdemActorRole(actorPos, villainPos),
           facingBetBb: handProg.facingBetBb,
         }
-        if (isCustom) customDraft = { ...customDraft, ...node }
-        return runCfrForSpot(node, {
+        return runCfrForSpot({ node }, {
           actorPos,
           villainPos,
           numOpponents,
@@ -831,8 +826,7 @@ export const StudyPage = clientEntry(
         })
       }
 
-      if (activeTab === 'custom' && boardCards.length > 0 && !fullTree) {
-        spot = createCurrentNodePreview()
+      if (activeTab === 'custom' && street !== 'preflop' && (!fullTree || useCustomRanges)) {
         await solvePostflopNode()
         return
       }
@@ -846,7 +840,6 @@ export const StudyPage = clientEntry(
         return
       }
 
-      const draftAtLookup = customDraft
       const preflopParams = { gametype, depth, preflopActions, historySpot, playersCount: activePlayers }
       const calibratedOpening = street === 'preflop' && gametype === NL25_LIMP_PROFILE &&
         depthNum === 30 && handProg.preflop.steps.length === 0
@@ -898,16 +891,6 @@ export const StudyPage = clientEntry(
         if (precomputedUsable) {
           spot = normalizeSpotSolution(librarySpot)
           if (cacheKey) cacheSpot(cacheKey, spot)
-          if (customDraft === draftAtLookup) {
-            customDraft = {
-              ...customDraft,
-              board: spot.board || customDraft.board,
-              pot: spot.potBb || 14.5,
-              stack: spot.stackBb || 30,
-              actor: holdemActorRole(spot.actorPos, spot.villainPos),
-              facingBetBb: deriveFacingBetFromSpot(spot),
-            }
-          }
           statusMessage = ''
           loadingSpot = false
           void handle.update()
@@ -1114,15 +1097,7 @@ export const StudyPage = clientEntry(
           const defaultLocation = parseStudySearchParams('')
           ;({ gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot } = defaultLocation)
           spot = createStudySpotPreview(defaultLocation)
-          customDraft = {
-            ...customDraft,
-            board: spot.board,
-            pot: spot.potBb,
-            stack: spot.stackBb,
-            actor: 'OOP',
-            facingBetBb: 0,
-            locks: [],
-          }
+          customDraft = { ...customDraft, locks: [] }
           syncBrowserUrl('strategy')
           void loadGameModesAndSaved()
           void loadSpotSolution()
@@ -1149,16 +1124,7 @@ export const StudyPage = clientEntry(
         customMatrixView = next.matrixView
         waitingStrategy = undefined
         inlineLockDraft = undefined
-        const preview = createStudySpotPreview(next)
-        customDraft = {
-          ...customDraft,
-          board: board || 'Ts7h3s',
-          pot: board ? preview.potBb : 14.5,
-          stack: preview.stackBb,
-          actor: holdemActorRole(preview.actorPos, preview.villainPos),
-          facingBetBb: deriveFacingBetFromSpot(preview),
-          locks: [],
-        }
+        customDraft = { ...customDraft, locks: [] }
         if (activeDataTab === 'reports' && lastReportsKey !== currentReportsKey()) void loadAggregatedReports()
         void loadSpotSolution()
       }
@@ -1233,7 +1199,7 @@ export const StudyPage = clientEntry(
         return
       }
       ;({ gametype, depth, variant, preflopActions, flopActions, turnActions, riverActions, historySpot } = location)
-      customDraft = { ...customDraft, locks: [], stack: mode.stackBb }
+      customDraft = { ...customDraft, locks: [] }
       if (!gmfPinned) closeTopLayerDialog(gmfDialog)
       syncBrowserUrl(activeTab, 'push')
       void loadSpotSolution()
@@ -1396,7 +1362,7 @@ export const StudyPage = clientEntry(
           riverProg.turn.tokens.length +
           (riverActions ? riverProg.river.tokens.length : 0)
       }
-      customDraft = { ...customDraft, board: nextBoard || 'Ts7h3s', actor: 'OOP', facingBetBb: 0, locks: [] }
+      customDraft = { ...customDraft, locks: [] }
       closeTopLayerDialog(boardDialog)
       syncBrowserUrl(activeTab, 'push')
       void loadSpotSolution()
@@ -1420,15 +1386,7 @@ export const StudyPage = clientEntry(
         preflopActions,
         board: nextBoard,
       })
-      customDraft = {
-        ...customDraft,
-        board: nextBoard,
-        pot: prog.currentPotBb || customDraft.pot,
-        stack: prog.currentEffectiveStackBb || customDraft.stack,
-        actor: 'OOP',
-        facingBetBb: 0,
-        locks: [],
-      }
+      customDraft = { ...customDraft, locks: [] }
       spot = {
         ...spot,
         gametype,
@@ -1509,15 +1467,7 @@ export const StudyPage = clientEntry(
         riverActions,
         board: nextBoard,
       })
-      customDraft = {
-        ...customDraft,
-        board: nextBoard,
-        pot: nextProg.currentPotBb || customDraft.pot,
-        stack: nextProg.currentEffectiveStackBb || customDraft.stack,
-        actor: 'OOP',
-        facingBetBb: 0,
-        locks: [],
-      }
+      customDraft = { ...customDraft, locks: [] }
       spot = {
         ...spot,
         gametype,
@@ -1622,8 +1572,8 @@ export const StudyPage = clientEntry(
       }
       const meta = { reason, customActions: spot.actions, actorPos: spot.actorPos, villainPos: spot.villainPos, potType: spot.potType }
       const previousRequest = getBrowserNodelockRequest(spot, locks)
-      if (previousRequest) return runCfrForSpot(undefined, meta, previousRequest)
-      if (activeTab === 'custom') return runCfrForSpot({ locks, board: spot.board }, meta)
+      if (previousRequest) return runCfrForSpot({ previousRequest }, meta)
+      if (activeTab === 'custom') return loadSpotSolution()
 
       const facingBetBb = deriveFacingBetFromSpot(spot)
       const actor = holdemActorRole(spot.actorPos, spot.villainPos)
@@ -1637,13 +1587,15 @@ export const StudyPage = clientEntry(
           .map((cell) => `${cell.hand}:${Math.min(1, cell.reach || 1)}`),
       ].join(',')
       return runCfrForSpot({
-        locks,
-        board: spot.board,
-        pot: Math.max(0.5, spot.potBb - facingBetBb),
-        stack: spot.stackBb || Number(depth) || customDraft.stack,
-        facingBetBb,
-        actor,
-        ...(range ? { [actor === 'OOP' ? 'oopRange' : 'ipRange']: range } : {}),
+        node: {
+          locks,
+          board: spot.board,
+          pot: Math.max(0.5, spot.potBb - facingBetBb),
+          stack: spot.stackBb || Number(depth) || 30,
+          facingBetBb,
+          actor,
+          ...(range ? { [actor === 'OOP' ? 'oopRange' : 'ipRange']: range } : {}),
+        },
       }, {
         ...meta,
         displayPotBb: spot.potBb,
@@ -1877,7 +1829,7 @@ export const StudyPage = clientEntry(
             void runHoldemLockSolve(customDraft.locks, studyCopy(locale()).nodelock.recalculate)
           } else if (!nextFullTree && spot.board === board && spot.browserSolveRequest &&
             (locked || (!methodChanged && !solvingCfr && activeTab === 'custom'))) {
-            void runCfrForSpot(undefined, { potType: spot.potType }, spot.browserSolveRequest)
+            void runCfrForSpot({ previousRequest: spot.browserSolveRequest }, { potType: spot.potType })
           }
           else void loadSpotSolution()
         }} />
@@ -2022,9 +1974,9 @@ export const StudyPage = clientEntry(
           : nodelockModeSupported ? undefined : copy.nodelock.unsupported
       const customSettingsUnavailableReason = multiwayPreflop
         ? copy.customUnavailable.multiwayPreflop
-        : fullTreeSelected && (!showPostflopWorkspace || currentSolveSettings.cache === 'only')
-          ? copy.customUnavailable.fullTree
-          : matrixOptionsAvailable ? undefined : copy.customUnavailable.missing
+        : !showPostflopWorkspace
+          ? copy.customUnavailable.postflop
+          : fullTreeSelected && currentSolveSettings.cache === 'only' ? copy.customUnavailable.fullTree : undefined
       const previousStrategy = currentStreetStatus.needsNextStreetCard && waitingStrategy?.key === waitingNodeKey()
         ? waitingStrategy.spot
         : undefined
@@ -2257,59 +2209,19 @@ export const StudyPage = clientEntry(
         useCustomRanges = !useCustomRanges
         void handle.update()
       }
-      const onSolve = async () => {
-        const nextBoard = normalizeStudyCustomBoard(customDraft.board)
-        if (!nextBoard) {
-          rejectedCustomBoard = customDraft.board
-          await handle.update()
-          return false
-        }
+      const onSolve = () => {
         const parsedSizes = betSizesText
           .split(/[,\s]+/)
           .map(Number)
           .filter((n) => Number.isFinite(n) && n > 0 && n <= 400)
         customDraft = {
           ...customDraft,
-          board: nextBoard,
           betSizes: parsedSizes.length ? parsedSizes : [33, 75, 125],
-        }
-        const nextCards = parseBoardCards(nextBoard)
-        board = nextBoard
-        if (nextCards.length !== boardCardsList.length || nextBoard !== activeBoardStr) {
-          customDraft = { ...customDraft, locks: [] }
-          if (nextCards.length <= 3) {
-            flopActions = ''
-            turnActions = ''
-            riverActions = ''
-          } else if (nextCards.length === 4) {
-            flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
-            turnActions = ''
-            riverActions = ''
-          } else {
-            flopActions = ensureClosedNonFoldStreet(flopActions, handProg.flopStartSeats, 'B33')
-            const midProg = simulateHandProgression({
-              gametype,
-              depth: Number(depth) || 100,
-              playersCount: activePlayersCount,
-              preflopActions,
-              flopActions,
-              board: nextBoard,
-            })
-            turnActions = ensureClosedNonFoldStreet(turnActions, midProg.flop.activePositions, 'B75')
-            riverActions = ''
-          }
-          historySpot = 0
-        } else if (currentStreetStatus.closed) {
-          if (currentStreetStatus.street === 'flop') flopActions = ''
-          else if (currentStreetStatus.street === 'turn') turnActions = ''
-          else if (currentStreetStatus.street === 'river') riverActions = ''
-          historySpot = 0
         }
         customMatrixView = matrixView
         activeTab = 'custom'
         syncBrowserUrl(activeTab)
-        void runCfrForSpot()
-        return true
+        void loadSpotSolution()
       }
       const onReturnToStrategy = () => {
         activeTab = customMatrixView
@@ -2656,8 +2568,8 @@ export const StudyPage = clientEntry(
                       />
                       <StudyCustomSettings
                         unavailableReason={customSettingsUnavailableReason}
+                        board={activeBoardStr}
                         customDraft={customDraft}
-                        boardError={rejectedCustomBoard === customDraft.board}
                         betSizesText={betSizesText}
                         unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}
                         useCustomRanges={useCustomRanges}
@@ -2667,7 +2579,6 @@ export const StudyPage = clientEntry(
                         solveProgress={solveProgress}
                         view={view}
                         onDraftChange={(patch) => {
-                          if (patch.board !== undefined) rejectedCustomBoard = undefined
                           customDraft = { ...customDraft, ...patch }
                           void handle.update()
                         }}

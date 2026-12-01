@@ -126,7 +126,9 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
     ))
     expect(response.status).toBe(200)
     const html = await response.text()
-    expect(html).toContain('value="5sKs6c"')
+    const boardHtml = html.match(/<div\b[^>]*data-tst="table-board"[^>]*>(.*?)<\/div>/s)?.[1] ?? ''
+    const boardCards = [...boardHtml.matchAll(/data-suit="([shdc])"[^>]*><span>([2-9TJQKA])<\/span>/g)]
+    expect(boardCards.map(([, suit, rank]) => rank + suit)).toEqual(['5s', 'Ks', '6c'])
     expect(html).toContain('aria-label="169 手牌矩阵（暂无策略）"')
     expect(html).toContain('正在载入当前节点…')
     for (const staleValue of ['Bet 1.81', '58.7%', 'data-tst="matrix-action-frequency-', 'data-tst="study-section-summary"',

@@ -8,9 +8,9 @@ import { type StudyMatrixView } from './study-url.ts'
 
 type StudyCustomSettingsProps = {
   unavailableReason?: string
-  onDraftChange: (patch: Partial<CustomSolveDraft>) => void
+  board: string
+  onDraftChange: (patch: Partial<Pick<CustomSolveDraft, 'oopRange' | 'ipRange'>>) => void
   customDraft: CustomSolveDraft
-  boardError: boolean
   betSizesText: string
   unmodeledComboWeight: number
   useCustomRanges: boolean
@@ -22,21 +22,20 @@ type StudyCustomSettingsProps = {
   onUseCustomRangesClick: () => void
   onImportRange: (side: 'OOP' | 'IP', range: string) => void
   fullTreeSelected: boolean
-  onSolve: () => Promise<boolean>
+  onSolve: () => void
   setSolveButtonLabelRef: (el: HTMLSpanElement) => void
   onReturnToStrategy: () => void
 }
 
 export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
-  let boardInput: HTMLInputElement | undefined
   return () => {
     const locale = getUiLocale(handle)
     const copy = studyCopy(locale)
     const {
       unavailableReason,
+      board,
       onDraftChange,
       customDraft,
-      boardError,
       betSizesText,
       unmodeledComboWeight,
       useCustomRanges,
@@ -75,77 +74,15 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
       <details class="rw-surface-2" data-tst="study-custom-settings">
         <summary class="rw-study-matrix-card-heading">{copy.customSettings}</summary>
         <div class="rw-study-matrix-card-body flex min-w-0 flex-col gap-2 text-[12px]">
-          <div class="grid grid-cols-2 gap-2">
-            <div class="flex min-w-0 flex-col gap-1">
-              <label class="flex flex-col gap-1">
-                <span class="text-text-secondary">{copy.board}</span>
-                <input
-                  type="text"
-                  data-tst="study-custom-board"
-                  value={customDraft.board}
-                  aria-invalid={boardError}
-                  aria-describedby={boardError ? 'study-custom-board-error' : undefined}
-                  class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                  mix={[
-                    ref((el) => { boardInput = el }),
-                    on('input', (e) => onDraftChange({ board: e.currentTarget.value })),
-                  ]}
-                />
-              </label>
-              {boardError ? (
-                <span id="study-custom-board-error" class="text-error-light">{copy.invalidBoard}</span>
-              ) : null}
-            </div>
-            <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">{copy.pot}</span>
-              <input
-                type="number"
-                step="0.5"
-                value={String(customDraft.pot)}
-                class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                mix={on('input', (e) => onDraftChange({ pot: Math.max(1, Number(e.currentTarget.value) || 14.5) }))}
-              />
-            </label>
-            <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">{copy.effectiveStack}</span>
-              <input
-                type="number"
-                step="1"
-                value={String(customDraft.stack)}
-                class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                mix={on('input', (e) => onDraftChange({ stack: Math.max(2, Number(e.currentTarget.value) || 23) }))}
-              />
-            </label>
-            <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">{copy.actingPlayer}</span>
-              <select
-                class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary"
-                mix={on('change', (e) => onDraftChange({ actor: e.currentTarget.value === 'IP' ? 'IP' : 'OOP' }))}
-              >
-                <option value="OOP" selected={customDraft.actor === 'OOP'}>{copy.oop}</option>
-                <option value="IP" selected={customDraft.actor === 'IP'}>{copy.ip}</option>
-              </select>
-            </label>
-            <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">{copy.betSizes}</span>
-              <input
-                type="text"
-                value={betSizesText}
-                class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                mix={on('input', (e) => onBetSizesChange(e.currentTarget.value))}
-              />
-            </label>
-            <label class="flex flex-col gap-1">
-              <span class="text-text-secondary">{copy.facingBet}</span>
-              <input
-                type="number"
-                step="0.5"
-                value={String(customDraft.facingBetBb)}
-                class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
-                mix={on('input', (e) => onDraftChange({ facingBetBb: Math.max(0, Number(e.currentTarget.value) || 0) }))}
-              />
-            </label>
-          </div>
+          <label class="flex flex-col gap-1">
+            <span class="text-text-secondary">{copy.betSizes}</span>
+            <input
+              type="text"
+              value={betSizesText}
+              class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
+              mix={on('input', (e) => onBetSizesChange(e.currentTarget.value))}
+            />
+          </label>
 
           <button
             type="button"
@@ -158,7 +95,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
             <span class="rw-study-range-switch" aria-hidden="true" />
             {copy.customRanges}
           </button>
-          <StudySavedRangeImport board={customDraft.board} disabled={solvingCfr} onImport={onImportRange} />
+          <StudySavedRangeImport board={board} disabled={solvingCfr} onImport={onImportRange} />
           {useCustomRanges && fullTreeSelected ? (
             <p class="text-text-secondary">
               {locale === 'zh'
@@ -223,9 +160,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
               type="button"
               data-tst="cfr_solve_btn"
               class="rw-btn rw-btn-sm rw-btn-primary"
-              mix={on('click', async () => {
-                if (!(await onSolve())) boardInput?.focus()
-              })}
+              mix={on('click', onSolve)}
             >
               <span
                 mix={ref(setSolveButtonLabelRef)}

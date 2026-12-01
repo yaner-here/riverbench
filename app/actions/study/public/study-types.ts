@@ -34,11 +34,6 @@ export interface NodelockEntry {
 }
 
 export interface CustomSolveDraft {
-  board: string
-  pot: number
-  stack: number
-  actor: 'OOP' | 'IP'
-  facingBetBb: number
   oopRange: string
   ipRange: string
   betSizes: number[]

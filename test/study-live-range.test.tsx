@@ -30,7 +30,7 @@ test('Study range matrix applies a selected action to the reach of a live hand',
       <StudyStrategyMatrix
         showStrategyDetails={true}
         spot={spot}
-        customDraft={{ ...request, facingBetBb: 0, locks: [] }}
+        customDraft={{ ...request, locks: [] }}
         isRangeView={true}
         highlightedAction={highlightedAction}
         colorByCode={actionColorMap(spot.actions)}
