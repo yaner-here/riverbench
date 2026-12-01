@@ -625,7 +625,15 @@ int gto_solve_full_tree(const char* model_data, std::uint32_t model_len, const c
                 << ",\"evaluationDealsPerSeed\":" << sampled.evaluation_deals_per_seed
                 << ",\"maxFrequencyDrift\":" << sampled.max_frequency_drift
                 << ",\"unstableClasses\":" << sampled.unstable_classes
-                << ",\"lastStrategyStreet\":" << sampled.last_strategy_street << '}';
+                << ",\"lastStrategyStreet\":" << sampled.last_strategy_street;
+            if (const auto& estimate = sampled.nash_conv_estimate) {
+                out << ",\"nashConvEstimate\":{\"gain\":" << estimate->gain
+                    << ",\"validationDealsPerSeed\":" << estimate->validation_deals_per_seed;
+                if (estimate->standard_error)
+                    out << ",\"standardError\":" << *estimate->standard_error;
+                out << '}';
+            }
+            out << '}';
         } else {
             auto result = solve_with_progress(p, o, gto_full_tree_progress);
             if (const auto* error = std::get_if<Error>(&result)) throw *error;

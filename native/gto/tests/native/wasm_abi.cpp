@@ -53,6 +53,50 @@ void check_sampled_preflop_responses() {
     // disables the otherwise legal 4-bet after 7.38 BB, so neither 3-bet can be reraised.
     expect(out.at("nodes").integer() == 11, "sampled preflop tree lost the 3-bet menu or the 4-bet override");
 }
+
+void check_sampled_nash_conv_estimate() {
+    auto toy = model("0 1 1 2 2 2 0 1 1 0",
+        "3 seat 11 0 0 0 0 -1 1 hand 1 Ah Ad "
+        "seat 10 1 1 0 0 -1 2 hand 15 Ks Kh hand 85 Js Jd seat 6 2 2 0 0 -1 1 hand 1 Qs Qh");
+    const std::string capped_budget = "limits 64 1 175000 18000000";
+    toy.replace(toy.find(capped_budget), capped_budget.size(), "limits 1 1 175000 0");
+    const std::string trace = "0 1 2 1 2 3 0 14 act 0 call act 1 call act 2 check "
+        "flop 2c 4s 7d act 1 check act 2 check act 0 check "
+        "turn 9c act 1 check act 2 check act 0 check river Jh act 1 raise:9 act 2 call 0 sampled_study";
+
+    bool positive_gain = false;
+    for (const auto* algorithm : {"vanilla", "cfr_plus", "dcfr"}) {
+        auto input = toy;
+        input.replace(input.find("algorithm cfr_plus"), 18, std::string("algorithm ") + algorithm);
+        const auto out = solve(input, trace);
+        expect(out.at("rows").array().size() == 1 && out.at("pot").integer() == 21 && out.at("call").integer() == 9,
+               "expected one river decision against two all-in opponents");
+        expect(out.at("iterations").integer() == 1 && out.at("nashConv").null() &&
+               out.at("stopReason").text() == "iteration_limit", "sampled estimate must preserve the solve budget");
+        const auto& row = out.at("rows").array().at(0);
+        const auto& actions = row.at("actions").array();
+        expect(actions.size() == 2 && actions[0].text() == "fold" && actions[1].text() == "call",
+               "sampled NashConv oracle requires exactly fold and call");
+        // Only the caller can deviate. A call gains 21 chips over folding against KK
+        // and loses 9 against JJ. With the specified range weights, it costs 4.5 chips on average.
+        const double exact = (0.85 * 9 - 0.15 * 21) * row.at("probabilities").array()[1].fraction();
+        const auto& estimate = out.at("sampledStudy").at("nashConvEstimate");
+        const double gain = estimate.at("gain").fraction();
+        const double error = estimate.at("standardError").fraction();
+        expect(estimate.at("validationDealsPerSeed").integer() > 0 && error >= 0,
+               "expected sampled NashConv validation and a finite standard error");
+        const double sampling_allowance = 4 * error + 1e-9;
+        expect(gain >= -sampling_allowance && gain <= exact + sampling_allowance,
+               "sampled response gain exceeds the one-decision oracle bounds");
+        positive_gain |= gain > 0;
+    }
+    expect(positive_gain, "the oracle must exercise a fitted response with a positive gain");
+
+    const auto locked = solve(toy, trace + " study_locks 1 Ah Ad 2 fold 1 call 0");
+    const auto& estimate = locked.at("sampledStudy").at("nashConvEstimate");
+    expect(estimate.at("gain").fraction() == 0 && estimate.at("standardError").fraction() == 0,
+           "a fixed best action must produce a genuine zero sampled estimate");
+}
 }
 
 int main() {
@@ -134,8 +178,9 @@ int main() {
                std::string(gto_last_error()).find("64-bit") != std::string::npos,
                "browser must reject work above UINT64_MAX");
         check_sampled_preflop_responses();
+        check_sampled_nash_conv_estimate();
         std::cout << "PASS full-tree ABI fixed-board flip, standard deck, chip units, short-blind price, "
-                     "64-bit work limits, sampled preflop response menus\n";
+                     "64-bit work limits, sampled preflop response menus and NashConv oracle\n";
     } catch (const std::exception& e) {
         std::cerr << e.what() << '\n';
         return 1;

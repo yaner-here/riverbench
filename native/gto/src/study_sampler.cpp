@@ -1,8 +1,10 @@
 #include "study_sampler.hpp"
+#include "sampled_response.hpp"
 #include "sampled_strategy.hpp"
 #include "internal.hpp"
 
 #include <deque>
+#include <new>
 #include <random>
 
 namespace riverbench::solver::impl {
@@ -20,6 +22,11 @@ public:
     explicit Random(unsigned seed) : generator(seed) {}
 
     double next() { return double(generator()) / 4294967296.; }
+
+    std::uint64_t bits() {
+        const std::uint64_t high = generator();
+        return (high << 32) | generator();
+    }
 
     std::array<std::size_t, max_seats> holding{};
     bool warm = false;
@@ -247,6 +254,22 @@ struct Terminal {
     bool single_winner_set = true;
 };
 
+struct ResponseSearch {
+    explicit ResponseSearch(std::size_t max_decisions) : max_decisions(max_decisions) {}
+
+    std::size_t max_decisions;
+    std::uint64_t work_left = 25'000'000;
+    std::unordered_map<std::uint64_t, ResponseDecision<max_actions>> decisions;
+    std::unordered_map<std::uint64_t, std::size_t> edges;
+    std::deque<Node> nodes;
+    std::deque<Terminal> terminals;
+
+    void step() {
+        if (work_left == 0) fail(ErrorCode::budget_exceeded, "sampled Study response exceeds the work budget");
+        --work_left;
+    }
+};
+
 struct Evaluation {
     Policy frequency{}, values{};
     double equity = 0;
@@ -329,6 +352,46 @@ public:
         }
     }
 
+    std::optional<ResponseValidation> estimate_response(
+        const std::vector<unsigned>& players, std::uint64_t training, unsigned seed) {
+        // An explicit work cap belongs to the solve. The optional diagnostic
+        // leaves its work available to both training runs.
+        if (options.budget.max_work) return {};
+        const auto max_infos = options.budget.max_policy_cells.value_or(8'000'000) / max_actions;
+        try {
+            ResponseSearch search(max_infos - infos.size());
+            Random fit(seed + 3000), fit_actions(seed + 4000);
+            const auto fit_deals = response_fit_deals(training);
+            for (std::uint64_t i = 0; i < fit_deals; ++i) {
+                const auto deal = dealer.draw(fit, final_street);
+                fit_response(0, players[i % players.size()], deal, fit_actions.bits(), search);
+            }
+
+            Random holdout(seed + 5000), holdout_actions(seed + 6000);
+            ResponseValidation result;
+            const auto validation_deals = response_validation_deals(training);
+            for (std::uint64_t i = 0; i < validation_deals; ++i) {
+                const auto deal = dealer.draw(holdout, final_street);
+                const auto draw = holdout_actions.bits();
+                const auto baseline_terminal = response_rollout(max_seats, deal, draw, search);
+                const auto baseline = response_payoffs(baseline_terminal, deal, search);
+                double total_gain = 0;
+                for (const auto seat : players) {
+                    const auto terminal = response_rollout(seat, deal, draw, search);
+                    if (terminal != baseline_terminal)
+                        total_gain += response_payoffs(terminal, deal, search)[seat] - baseline[seat];
+                }
+                result.observe(total_gain);
+            }
+            return result;
+        } catch (const Error& error) {
+            if (error.code != ErrorCode::budget_exceeded && error.code != ErrorCode::no_legal_deal) throw;
+        } catch (const std::bad_alloc&) {
+            // The strategy remains available if the optional diagnostic runs out of memory.
+        }
+        return {};
+    }
+
 private:
     const Problem& problem;
     const SolveOptions& options;
@@ -349,7 +412,7 @@ private:
 
     static constexpr auto unvisited = std::numeric_limits<std::size_t>::max();
 
-    std::size_t add_node(Table board, History path, unsigned depth) {
+    std::size_t add_node(Table board, History path, unsigned depth, ResponseSearch* search = nullptr) {
         // Advance through empty streets together. The placeholder is used only
         // for the betting rules. Player information and payoffs use sampled cards.
         static const std::array<Cards, 4> placeholders{{{}, {"2c", "3d", "4h"}, {"5s"}, {"6c"}}};
@@ -361,41 +424,39 @@ private:
             ++stage;
             deal(problem, board, placeholders[stage]);
         }
-        if (nodes.size() >= options.budget.max_nodes.value_or(175'000) ||
+        const auto id = nodes.size() + (search ? search->nodes.size() : 0);
+        if (id >= options.budget.max_nodes.value_or(175'000) ||
             depth > options.budget.max_depth.value_or(128))
             fail(ErrorCode::budget_exceeded, "Study betting tree exceeds the node or depth budget");
-        const auto id = nodes.size();
-        nodes.emplace_back();
-        nodes[id].street = stage;
-        nodes[id].depth = depth;
+        auto& node = search ? search->nodes.emplace_back() : nodes.emplace_back();
+        node.street = stage;
+        node.depth = depth;
         if (!board.s.actor) {
-            nodes[id].terminal = terminals.size();
+            node.terminal = terminals.size() + (search ? search->terminals.size() : 0);
             std::optional<Chips> paid;
             bool equal_paid = true;
             for (unsigned s = 0; s < n; ++s) if (!board.seats[s].folded) {
                 auto amount = board.seats[s].committed - board.seats[s].dead_committed;
                 if (paid && *paid != amount) equal_paid = false;
                 paid = amount;
-                nodes[id].live_mask |= 1u << s;
+                node.live_mask |= 1u << s;
             }
-            terminals.push_back({std::move(board), {}, equal_paid});
+            if (search) search->terminals.push_back({std::move(board), {}, equal_paid});
+            else terminals.push_back({std::move(board), {}, equal_paid});
             return id;
         }
         const auto seat = *board.s.actor;
         const auto legal = actions(problem, board, path);
         require(!legal.empty() && legal.size() <= max_actions, "unsupported Study action menu");
-        nodes[id].actor = unsigned(seat);
-        nodes[id].menu = legal;
-        nodes[id].children.assign(legal.size(), unvisited);
-        nodes[id].unexpanded = std::move(board);
-        if (stage == 0) nodes[id].preflop_path = std::move(path);
+        node.actor = unsigned(seat);
+        node.menu = legal;
+        node.children.assign(legal.size(), unvisited);
+        node.unexpanded = std::move(board);
+        if (stage == 0) node.preflop_path = std::move(path);
         return id;
     }
 
-    std::size_t child(std::size_t id, unsigned action_index) {
-        auto& node = nodes[id];
-        auto& index = node.children[action_index];
-        if (index != unvisited) return index;
+    std::size_t expand(const Node& node, unsigned action_index, ResponseSearch* search) {
         Table next = *node.unexpanded;
         const auto action = node.menu[action_index];
         act(problem, next, action);
@@ -405,7 +466,13 @@ private:
             path = node.preflop_path;
             path.emplace_back(PlayedAction{node.actor, action});
         }
-        index = add_node(std::move(next), std::move(path), node.depth + 1);
+        return add_node(std::move(next), std::move(path), node.depth + 1, search);
+    }
+
+    std::size_t child(Node& node, unsigned action_index, ResponseSearch* search = nullptr) {
+        auto& index = node.children[action_index];
+        if (index != unvisited) return index;
+        index = expand(node, action_index, search);
         if (std::none_of(node.children.begin(), node.children.end(), [](auto i) { return i == unvisited; })) {
             node.unexpanded.reset();
             node.preflop_path = History{};
@@ -413,8 +480,11 @@ private:
         return index;
     }
 
-    double payoff(const Node& node, const Deal& deal, unsigned seat) {
-        auto& terminal = terminals[node.terminal];
+    std::size_t child(std::size_t id, unsigned action_index) {
+        return child(nodes[id], action_index);
+    }
+
+    Mask payoff_key(const Node& node, const Terminal& terminal, const Deal& deal) const {
         const auto& ranks = deal.ranks[3];
         Mask key = 0;
         if (terminal.single_winner_set) {
@@ -431,13 +501,23 @@ private:
                 key |= Mask{beaten} << (s * 4);
             }
         }
-        auto [it, inserted] = terminal.cache.try_emplace(key);
-        if (inserted) {
-            const Ranks actual(ranks.begin(), ranks.begin() + n);
-            const bool showdown = (node.live_mask & (node.live_mask - 1)) != 0;
-            const auto result = settle(problem, terminal.table, actual, showdown);
-            std::copy_n(result.begin(), n, it->second.begin());
-        }
+        return key;
+    }
+
+    Payoffs settle_terminal(const Node& node, const Terminal& terminal, const Deal& deal) const {
+        const auto& ranks = deal.ranks[3];
+        const Ranks actual(ranks.begin(), ranks.begin() + n);
+        const bool showdown = (node.live_mask & (node.live_mask - 1)) != 0;
+        const auto result = settle(problem, terminal.table, actual, showdown);
+        Payoffs values{};
+        std::copy_n(result.begin(), n, values.begin());
+        return values;
+    }
+
+    double payoff(const Node& node, const Deal& deal, unsigned seat) {
+        auto& terminal = terminals[node.terminal];
+        auto [it, inserted] = terminal.cache.try_emplace(payoff_key(node, terminal, deal));
+        if (inserted) it->second = settle_terminal(node, terminal, deal);
         return it->second[seat];
     }
 
@@ -445,10 +525,9 @@ private:
         return (std::uint64_t(node) << 32) | std::uint32_t(hand);
     }
 
-    Policy policy(std::size_t id, int hand, bool average) const {
+    Policy policy(std::size_t id, int hand, std::size_t count, bool average) const {
         if (const auto* lock = root_lock(id, hand)) return *lock;
         const auto found = infos.find(info_key(id, hand));
-        const auto count = nodes[id].menu.size();
         Policy result{};
         if (found == infos.end()) {
             std::fill_n(result.begin(), count, 1. / count);
@@ -461,10 +540,84 @@ private:
         return result;
     }
 
+    Policy policy(std::size_t id, int hand, bool average) const {
+        return policy(id, hand, nodes[id].menu.size(), average);
+    }
+
     static unsigned choose(const Node& node, const Policy& policy, double draw) {
         for (unsigned a = 0; a + 1 < node.children.size(); ++a)
             if ((draw -= policy[a]) < 0) return a;
         return unsigned(node.children.size() - 1);
+    }
+
+    const Node& response_node(std::size_t id, const ResponseSearch& search) const {
+        return id < nodes.size() ? nodes[id] : search.nodes[id - nodes.size()];
+    }
+
+    std::size_t response_child(std::size_t id, unsigned action, ResponseSearch& search) {
+        if (id >= nodes.size()) return child(search.nodes[id - nodes.size()], action, &search);
+        const auto& node = nodes[id];
+        if (node.children[action] != unvisited) return node.children[action];
+        // Unexpanded branches use temporary nodes; the original training tree is frozen.
+        auto [edge, inserted] = search.edges.try_emplace(info_key(id, int(action)), unvisited);
+        if (inserted) edge->second = expand(node, action, &search);
+        return edge->second;
+    }
+
+    Payoffs response_payoffs(std::size_t id, const Deal& deal, const ResponseSearch& search) const {
+        const auto& node = response_node(id, search);
+        const auto& terminal = node.terminal < terminals.size()
+            ? terminals[node.terminal] : search.terminals[node.terminal - terminals.size()];
+        const auto known = terminal.cache.find(payoff_key(node, terminal, deal));
+        return known == terminal.cache.end() ? settle_terminal(node, terminal, deal) : known->second;
+    }
+
+    double fit_response(std::size_t id, unsigned seat, const Deal& deal, std::uint64_t draw, ResponseSearch& search) {
+        search.step();
+        const auto& node = response_node(id, search);
+        if (node.actor == max_seats) return response_payoffs(id, deal, search)[seat];
+        const auto count = node.children.size();
+        if (count == 1) return fit_response(response_child(id, 0, search), seat, deal, draw, search);
+        const auto hand = dealer.policy_key(deal, node.actor, node.street, start);
+        const auto frozen = policy(id, hand, count, true);
+        if (node.actor != seat || root_lock(id, hand)) {
+            const auto action = choose(node, frozen, response_draw(draw, id));
+            return fit_response(response_child(id, action, search), seat, deal, draw, search);
+        }
+
+        auto& decision = search.decisions[info_key(id, hand)];
+        if (search.decisions.size() > search.max_decisions)
+            fail(ErrorCode::budget_exceeded, "sampled Study response exceeds the policy memory budget");
+        const auto chosen = decision.action(count);
+        Policy values{};
+        double baseline = 0;
+        for (unsigned a = 0; a < count; ++a) {
+            values[a] = fit_response(response_child(id, a, search), seat, deal, draw, search);
+            baseline += frozen[a] * values[a];
+        }
+        decision.observe(values, count, baseline);
+        return chosen ? values[*chosen] : baseline;
+    }
+
+    std::size_t response_rollout(unsigned seat, const Deal& deal, std::uint64_t draw, ResponseSearch& search) {
+        std::size_t id = 0;
+        for (;;) {
+            search.step();
+            const auto& node = response_node(id, search);
+            if (node.actor == max_seats) return id;
+            const auto count = node.children.size();
+            unsigned action = 0;
+            if (count > 1) {
+                const auto hand = dealer.policy_key(deal, node.actor, node.street, start);
+                std::optional<std::size_t> deviation;
+                if (node.actor == seat && !root_lock(id, hand)) {
+                    const auto found = search.decisions.find(info_key(id, hand));
+                    if (found != search.decisions.end()) deviation = found->second.action(count);
+                }
+                action = deviation ? unsigned(*deviation) : choose(node, policy(id, hand, count, true), response_draw(draw, id));
+            }
+            id = response_child(id, action, search);
+        }
     }
 
     Info& information(std::size_t id, int hand) {
@@ -565,6 +718,7 @@ SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& op
     Game game(problem, options, batch_preflop_cfr_plus);
     const auto& root = game.nodes.front();
     std::array<std::map<int, Evaluation>, 2> runs;
+    std::array<ResponseValidation, 2> validation;
     static constexpr std::array<unsigned, 2> seeds{{41, 97}};
     for (unsigned run = 0; run < runs.size(); ++run) {
         game.reset_policy();
@@ -578,10 +732,15 @@ SampledPreflopResult sample_study(const Problem& problem, const SolveOptions& op
             game.sample_evaluate(holdout, runs[run]);
             if (progress && i % 512 == 0) progress(unsigned(42 + run * 47 + 10 * i / evaluation));
         }
+        if (run == 0 || validation.front().count > 0) {
+            if (const auto result = game.estimate_response(players, training, seeds[run]))
+                validation[run] = *result;
+        }
     }
 
     SampledPreflopResult result{{}, game.nodes.size(), training, evaluation, 0, 0};
     result.last_strategy_street = game.final_street;
+    result.nash_conv_estimate = combine_response_validation(validation, variant == Variant::nlhe);
     const Evaluation missing{};
     std::set<int> seen;
     for (const auto& run : runs) for (const auto& [key, row] : run) seen.insert(key);

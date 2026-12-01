@@ -1,4 +1,5 @@
 #include "sampled_preflop.hpp"
+#include "sampled_response.hpp"
 #include "sampled_strategy.hpp"
 #include "internal.hpp"
 
@@ -14,6 +15,7 @@ constexpr std::uint64_t deals_per_round = seats * 16'384;
 constexpr std::array<unsigned, 2> seeds{41, 97};
 using Payoffs = std::array<double, seats>;
 using ActionValues = std::array<double, actions_limit>;
+using Responses = std::unordered_map<std::size_t, ResponseDecision<actions_limit>>;
 
 struct Node {
     unsigned seat = seats;
@@ -39,6 +41,11 @@ public:
     explicit Draws(unsigned seed) : rng(seed) {}
 
     double unit() { return double(rng()) / 4294967296.; }
+
+    std::uint64_t decision_seed() {
+        const auto high = std::uint64_t(rng()) << 32;
+        return high | rng();
+    }
 
     Deal next() {
         std::array<unsigned, 52> deck;
@@ -122,6 +129,32 @@ public:
             values[i] = payoff(nodes[index], deal, root.seat);
         }
         return values;
+    }
+
+    ResponseValidation evaluate_responses(unsigned seed, std::uint64_t fitting, std::uint64_t validation) const {
+        Responses responses;
+        Draws fit(seed + 3000);
+        for (std::uint64_t i = 0; i < fitting; ++i) {
+            const auto deal = fit.next();
+            fit_response(0, unsigned(i % seats), deal, fit.decision_seed(), responses);
+        }
+
+        // All candidate policies are fixed before these deals are drawn.
+        ResponseValidation result;
+        Draws holdout(seed + 4000);
+        for (std::uint64_t i = 0; i < validation; ++i) {
+            const auto deal = holdout.next();
+            const auto draw = holdout.decision_seed();
+            const auto& baseline = rollout(deal, draw, responses, seats);
+            double gain = 0;
+            for (unsigned seat = 0; seat < seats; ++seat) {
+                const auto& deviating = rollout(deal, draw, responses, seat);
+                if (&deviating != &baseline)
+                    gain += payoff(deviating, deal, seat) - payoff(baseline, deal, seat);
+            }
+            result.observe(gain);
+        }
+        return result;
     }
 
 private:
@@ -216,6 +249,55 @@ private:
         return node.children[node.actions.size() - 1];
     }
 
+    double fit_response(std::size_t index, unsigned seat, const Deal& deal, std::uint64_t draw,
+                        Responses& responses) const {
+        const auto& node = nodes[index];
+        if (node.seat == seats) return payoff(node, deal, seat);
+        const auto count = node.actions.size();
+        if (count == 1) return fit_response(node.children[0], seat, deal, draw, responses);
+        const auto hand = deal.hands[node.seat];
+        const auto frozen = policy(node, hand, true);
+        if (node.seat != seat)
+            return fit_response(sample(node, frozen, response_draw(draw, index)), seat, deal, draw, responses);
+
+        // The public path and acting seat's own hand class delimit the
+        // response. Opponent cards and runouts only determine sample payoffs.
+        auto& response = responses[index * classes + hand];
+        const auto action = response.action(count);
+        ActionValues values{};
+        double baseline = 0;
+        for (std::size_t a = 0; a < count; ++a) {
+            values[a] = fit_response(node.children[a], seat, deal, draw, responses);
+            baseline += frozen[a] * values[a];
+        }
+        response.observe(values, count, baseline);
+        return action ? values[*action] : baseline;
+    }
+
+    const Node& rollout(const Deal& deal, std::uint64_t draw, const Responses& responses, unsigned seat) const {
+        std::size_t index = 0;
+        while (nodes[index].seat != seats) {
+            const auto& node = nodes[index];
+            const auto count = node.actions.size();
+            if (count == 1) {
+                index = node.children[0];
+                continue;
+            }
+            const auto hand = deal.hands[node.seat];
+            if (node.seat == seat) {
+                const auto found = responses.find(index * classes + hand);
+                if (found != responses.end()) {
+                    if (const auto action = found->second.action(count)) {
+                        index = node.children[*action];
+                        continue;
+                    }
+                }
+            }
+            index = sample(node, policy(node, hand, true), response_draw(draw, index));
+        }
+        return nodes[index];
+    }
+
     std::size_t information(Node& node, unsigned hand) {
         if (node.offset == untrained) {
             node.offset = policy_indices.size();
@@ -288,6 +370,7 @@ SampledPreflopResult sample_opening_preflop(const Problem& problem, const SolveO
     const auto evaluations = training / 4;
     std::array<std::array<ActionValues, classes>, seeds.size()> policy{};
     std::array<std::array<EvaluationRow, classes>, seeds.size()> evaluated{};
+    std::array<ResponseValidation, seeds.size()> responses{};
 
     for (std::size_t run = 0; run < seeds.size(); ++run) {
         tree.clear_policy();
@@ -311,9 +394,15 @@ SampledPreflopResult sample_opening_preflop(const Problem& problem, const SolveO
             if (progress && i % 4096 == 0)
                 progress(unsigned(43 + run * 47 + 9 * i / evaluations));
         }
+        // The optional diagnostic must leave the caller's solve work limit intact.
+        if (!budget.max_work)
+            responses[run] = tree.evaluate_responses(seeds[run], response_fit_deals(training),
+                                                    response_validation_deals(training));
     }
 
-    SampledPreflopResult result{{}, tree.nodes.size(), training, evaluations, 0, 0};
+    SampledPreflopResult result{
+        {}, tree.nodes.size(), training, evaluations, 0, 0, 0, combine_response_validation(responses, true)
+    };
     ActionValues drift{};
     std::array<unsigned, classes> combinations{};
     for (unsigned a = 0; a < 52; ++a)
