@@ -2,6 +2,7 @@ import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { studyCopy } from './study-copy.ts'
+import { StudySavedRangeImport } from './study-saved-range-import.tsx'
 import { type CustomSolveDraft } from './study-types.ts'
 import { type StudyMatrixView } from './study-url.ts'
 
@@ -19,6 +20,8 @@ type StudyCustomSettingsProps = {
   view: StudyMatrixView | 'custom'
   onBetSizesChange: (value: string) => void
   onUseCustomRangesClick: () => void
+  onImportRange: (side: 'OOP' | 'IP', range: string) => void
+  fullTreeSelected: boolean
   onSolve: () => Promise<boolean>
   setSolveButtonLabelRef: (el: HTMLSpanElement) => void
   onReturnToStrategy: () => void
@@ -27,7 +30,8 @@ type StudyCustomSettingsProps = {
 export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
   let boardInput: HTMLInputElement | undefined
   return () => {
-    const copy = studyCopy(getUiLocale(handle))
+    const locale = getUiLocale(handle)
+    const copy = studyCopy(locale)
     const {
       unavailableReason,
       onDraftChange,
@@ -42,6 +46,8 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
       view,
       onBetSizesChange,
       onUseCustomRangesClick,
+      onImportRange,
+      fullTreeSelected,
       onSolve,
       setSolveButtonLabelRef,
       onReturnToStrategy,
@@ -152,12 +158,21 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
             <span class="rw-study-range-switch" aria-hidden="true" />
             {copy.customRanges}
           </button>
+          <StudySavedRangeImport board={customDraft.board} disabled={solvingCfr} onImport={onImportRange} />
+          {useCustomRanges && fullTreeSelected ? (
+            <p class="text-text-secondary">
+              {locale === 'zh'
+                ? '自定义范围使用双人 Compact 或单街 CFR+ 求解。'
+                : 'Custom ranges use a heads-up Compact or single-street CFR+ solve.'}
+            </p>
+          ) : null}
           {useCustomRanges ? (
             <div class="grid grid-cols-1 gap-2" data-tst="study-custom-range-fields">
               <label class="flex flex-col gap-1">
                 <span class="text-text-secondary">{copy.oopRange}</span>
                 <input
                   type="text"
+                  data-tst="study-custom-oop-range"
                   value={customDraft.oopRange}
                   class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
                   mix={on('input', (e) => onDraftChange({ oopRange: e.currentTarget.value }))}
@@ -167,6 +182,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
                 <span class="text-text-secondary">{copy.ipRange}</span>
                 <input
                   type="text"
+                  data-tst="study-custom-ip-range"
                   value={customDraft.ipRange}
                   class="h-8 min-w-0 rounded-sm border border-white/10 bg-paper-elevation4 px-2 text-text-primary outline-none focus:border-primary-main"
                   mix={on('input', (e) => onDraftChange({ ipRange: e.currentTarget.value }))}

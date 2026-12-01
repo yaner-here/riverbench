@@ -1031,6 +1031,149 @@ test.skipIf(!findBrowserExecutable())('Action-line review counts, reveals and op
   }
 }, 45_000)
 
+test.skipIf(!findBrowserExecutable())('Practice saves and edits a strategy, and Study solves with the imported action weights in Chromium', async () => {
+  const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
+  const app = createAppRouter({ storage })
+  const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => app.fetch(request) })
+  let browser: Awaited<ReturnType<typeof launchBrowserAndConnect>> | undefined
+  try {
+    browser = await launchBrowserAndConnect(findBrowserExecutable()!)
+    const { cdp } = browser
+    const tst = (name: string) => '[data-tst="' + name + '"]'
+    const control = (name: string) => `document.querySelector(${JSON.stringify(tst(name))})`
+    const waitFor = async (condition: string) => {
+      const deadline = Date.now() + 12_000
+      while (Date.now() < deadline) {
+        if (await cdp.eval<boolean>(condition)) return
+        await sleep(45)
+      }
+      throw new Error('Range strategy condition timed out: ' + condition)
+    }
+    const setControl = async (name: string, value: string, event: 'input' | 'change') => {
+      await cdp.eval(`(() => {
+        const field = ${control(name)};
+        field.value = ${JSON.stringify(value)};
+        field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
+      })()`)
+    }
+    const waitForOption = async (name: string, value: string, field: 'value' | 'textContent' = 'value') => {
+      await waitFor(`Array.from(${control(name)}?.options ?? []).some(option => option.${field} === ${JSON.stringify(value)})`)
+    }
+    const readStrategies = async () => {
+      const response = await fetch(new URL('/poker/practice/range-strategies/', server.url))
+      expect(response.status).toBe(200)
+      return (await response.json() as {
+        results: Array<{ id: string; name: string; spotId: string; grid: Record<string, Record<string, number>> }>
+      }).results
+    }
+    const paint = async (handIndex: number, brush: 1 | 2 | 3 | 4, weight: 25 | 50 | 75 | 100) => {
+      await cdp.clickSelector(tst('gwbtn_painter') + ' button:nth-child(' + brush + ')')
+      await cdp.clickSelector('[role="group"][aria-label="画笔频率权重"] button:nth-child(' + (weight / 25 + 1) + ')')
+      await cdp.clickSelector(tst('range_table_cell_0_' + handIndex))
+    }
+    const save = async (title: string) => {
+      await setControl('range-strategy-name', title, 'input')
+      await waitFor(control('range-strategy-save') + '?.disabled === false')
+      await cdp.clickSelector(tst('range-strategy-save'))
+      await waitForOption('range-strategy-select', title, 'textContent')
+    }
+
+    const practiceUrl = new URL('/practice/range', server.url).href
+    await cdp.navigate(practiceUrl)
+    await cdp.clickSelector(tst('range-strategy-new'))
+    expect(await cdp.eval(control('range-strategy-library') + '.innerText')).toMatch(/\p{Script=Han}/u)
+    await cdp.clickSelector(tst('hs_5_preflop_BB'))
+    await paint(1, 1, 75)
+    await paint(1, 2, 25)
+    await save('Weighted BB defense')
+    const strategies = await readStrategies()
+    expect(strategies).toHaveLength(1)
+    const strategy = strategies[0]!
+    expect(strategy).toMatchObject({ name: 'Weighted BB defense', spotId: 'bb-vs-btn-srp' })
+    expect(Object.values(strategy.grid.AKs!).sort()).toEqual([0.25, 0.75])
+
+    await cdp.navigate(practiceUrl)
+    await waitForOption('range-strategy-select', strategy.id)
+    await setControl('range-strategy-select', strategy.id, 'change')
+    await cdp.clickSelector(tst('range-strategy-load'))
+    expect(await cdp.eval(control('range-strategy-name') + '.value')).toBe(strategy.name)
+    expect(await cdp.eval(control('range_table_cell_0_1') + '.textContent')).toContain('100%')
+
+    await paint(1, 1, 50)
+    await save('Weighted BB defense revised')
+    const edited = await readStrategies()
+    expect(edited).toHaveLength(1)
+    expect(edited[0]).toMatchObject({ id: strategy.id, name: 'Weighted BB defense revised' })
+    expect(Object.values(edited[0]!.grid.AKs!).sort()).toEqual([0.25, 0.5])
+
+    await cdp.clickSelector('button[data-tst^="range-strategy-preset-"]')
+    expect(await cdp.eval(control('range_table_cell_0_0') + '.textContent')).toContain('100%')
+    await paint(0, 4, 100)
+    await save('Edited common preset')
+    const saved = await readStrategies()
+    expect(saved).toHaveLength(2)
+    expect(saved.find((item) => item.id === strategy.id)).toEqual(edited[0])
+    expect(saved.find((item) => item.name === 'Edited common preset')?.grid.AA).toBeUndefined()
+
+    await cdp.setViewport(390, 844)
+    await assertNoOverflow(cdp, 'Practice saved strategies @390x844')
+    await cdp.setViewport(1440, 900)
+    await cdp.eval("document.cookie = 'rw_locale=en; Path=/'")
+    await cdp.navigate(practiceUrl)
+    await waitForOption('range-strategy-select', strategy.id)
+    expect(await cdp.eval(control('range-strategy-library') + '.innerText')).not.toMatch(/\p{Script=Han}/u)
+
+    const studyUrl = new URL('/study/strategy', server.url)
+    studyUrl.search = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c'
+    await cdp.navigate(studyUrl.href)
+    await configureStudySolver(cdp, { 'flop-algorithm': 'full-cfr-plus', 'flop-cache': 'bypass', 'flop-wasm-iterations': '2' })
+    await expandStudyCustomSettings(cdp)
+    await cdp.clickSelector(tst('study-saved-range-import') + ' > summary')
+    await waitForOption('study-range-strategy', strategy.id)
+    expect(await cdp.eval(control('study-saved-range-import') + '.innerText')).not.toMatch(/\p{Script=Han}/u)
+    await setControl('study-range-strategy', strategy.id, 'change')
+    await waitForOption('study-range-action', 'call')
+    await setControl('study-range-action', 'call', 'change')
+    await setControl('study-range-side', 'OOP', 'change')
+    await cdp.clickSelector(tst('study-range-apply'))
+    await waitFor('Boolean(' + control('study-custom-oop-range') + '?.value?.startsWith("AKs"))')
+    const oopRange = await cdp.eval<string>(control('study-custom-oop-range') + '.value')
+    expect(parseRange(oopRange).map(({ w }) => w)).toEqual([0.25, 0.25, 0.25, 0.25])
+
+    await setControl('study-range-action', 'raise', 'change')
+    await setControl('study-range-side', 'IP', 'change')
+    await cdp.clickSelector(tst('study-range-apply'))
+    const ipRange = await cdp.eval<string>(control('study-custom-ip-range') + '.value')
+    expect(parseRange(ipRange).map(({ w }) => w)).toEqual([0.5, 0.5, 0.5, 0.5])
+    expect(await cdp.eval(control('study-custom-oop-range') + '.value')).toBe(oopRange)
+
+    await cdp.eval(`(() => {
+      const postMessage = Worker.prototype.postMessage;
+      window.rangeStrategySolveRequests = [];
+      Worker.prototype.postMessage = function (message, ...args) {
+        if (message.kind === 'solve') {
+          const { oopRange, ipRange } = message.payload;
+          window.rangeStrategySolveRequests.push({ oopRange, ipRange });
+        }
+        return postMessage.call(this, message, ...args);
+      };
+    })()`)
+    await waitFor(control('cfr_solve_btn') + '?.disabled === false')
+    await cdp.clickSelector(tst('cfr_solve_btn'))
+    await waitFor('window.rangeStrategySolveRequests.length > 0')
+    const requests = await cdp.eval<Array<{ oopRange: string; ipRange: string }>>('window.rangeStrategySolveRequests')
+    expect(requests).toContainEqual({ oopRange, ipRange })
+
+    await cdp.setViewport(390, 844)
+    await assertNoOverflow(cdp, 'Study saved-range import @390x844')
+    expect(cdp.exceptions).toEqual([])
+  } finally {
+    await browser?.closeBrowser()
+    await server.stop(true)
+    storage.close()
+  }
+}, 65_000)
+
 test.skipIf(!findBrowserExecutable())('Analyze Reports regression in Chromium', async () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
   const app = createAppRouter({ storage })

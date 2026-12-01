@@ -473,7 +473,10 @@ export const StudyPage = clientEntry(
         board: overrides?.board ?? (board || customDraft.board),
       }
       const street = boardStreet(parseBoardCards(previousRequest?.board ?? req.board).length)
-      if (fullTreeAlgorithm(solverSettings[street].algorithm)) {
+      const rangeSettings = solverSettings[street]
+      const fullTree = fullTreeAlgorithm(rangeSettings.algorithm)
+      const solvingCustomRanges = activeTab === 'custom' && useCustomRanges
+      if (fullTree && !solvingCustomRanges) {
         if (req.board === board || street === 'preflop') return loadSpotSolution()
         statusMessage = studyCopy(locale()).solveStatus.missingLine
         void handle.update()
@@ -502,12 +505,16 @@ export const StudyPage = clientEntry(
         : undefined)
       const estimateRanges = activeTab === 'custom' ? !useCustomRanges : meta?.estimateRanges
       const automaticRanges = Boolean(progression && estimateRanges)
-      const rangeSettings = solverSettings[street]
       const headsUp = (previousRequest?.numOpponents ?? numOpponents ?? 1) === 1
       const autoCompact = previousRequest ? previousRequest.precisionMode === 'exact'
         : headsUp && !automaticRanges && !progression?.isMultiwayPreflop &&
           postflopRangesFitCompact(street, { ...req, canRaise: postflop?.canRaise })
-      const method = postflopBrowserMethod(rangeSettings.algorithm, autoCompact)
+      let algorithm = rangeSettings.algorithm
+      if (solvingCustomRanges && fullTree) {
+        const compactAlgorithm = fullTree === 'dcfr' ? 'dcfr' : 'cfr_plus'
+        algorithm = autoCompact ? compactAlgorithm : 'fast'
+      }
+      const method = postflopBrowserMethod(algorithm, autoCompact)
       const tooManyOpponents = !headsUp
       const cacheOnly = rangeSettings.cache === 'only'
       if (tooManyOpponents || cacheOnly) {
@@ -1978,7 +1985,8 @@ export const StudyPage = clientEntry(
       const sampledPositions = sampleEvidence?.livePositions ?? livePreflopEvidence?.livePositions
       const actionPreview = Boolean(spot.preflopActionPreview)
       const fullTreeEvidence = spot.fullTreeEvidence
-      const fullTreeSelected = Boolean(fullTreeAlgorithm(solverSettings[boardStreet(boardCardsList.length)].algorithm))
+      const currentSolveSettings = solverSettings[boardStreet(boardCardsList.length)]
+      const fullTreeSelected = Boolean(fullTreeAlgorithm(currentSolveSettings.algorithm))
       const matrixDraft = fullTreeSelected && customDraft.locks.length && !fullTreeEvidence?.sampledStudy
         ? { ...customDraft, locks: [] } : customDraft
       const showStrategyDetails = spot.actions.length > 0 && !actionPreview && (!multiwayPreflop || Boolean(sampledPositions) ||
@@ -2014,7 +2022,7 @@ export const StudyPage = clientEntry(
           : nodelockModeSupported ? undefined : copy.nodelock.unsupported
       const customSettingsUnavailableReason = multiwayPreflop
         ? copy.customUnavailable.multiwayPreflop
-        : fullTreeSelected
+        : fullTreeSelected && (!showPostflopWorkspace || currentSolveSettings.cache === 'only')
           ? copy.customUnavailable.fullTree
           : matrixOptionsAvailable ? undefined : copy.customUnavailable.missing
       const previousStrategy = currentStreetStatus.needsNextStreetCard && waitingStrategy?.key === waitingNodeKey()
@@ -2653,6 +2661,7 @@ export const StudyPage = clientEntry(
                         betSizesText={betSizesText}
                         unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}
                         useCustomRanges={useCustomRanges}
+                        fullTreeSelected={fullTreeSelected}
                         removeNodelock={removeNodelock}
                         solvingCfr={solvingCfr}
                         solveProgress={solveProgress}
@@ -2667,6 +2676,13 @@ export const StudyPage = clientEntry(
                           void handle.update()
                         }}
                         onUseCustomRangesClick={onUseCustomRangesClick}
+                        onImportRange={(side, range) => {
+                          customDraft = side === 'OOP'
+                            ? { ...customDraft, oopRange: range }
+                            : { ...customDraft, ipRange: range }
+                          useCustomRanges = true
+                          void handle.update()
+                        }}
                         onSolve={onSolve}
                         setSolveButtonLabelRef={(el) => {
                           cfrSolveBtnLabelEl = el
