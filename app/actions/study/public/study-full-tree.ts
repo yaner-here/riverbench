@@ -1,5 +1,5 @@
 import { classifyOmahaBucket } from '../../../data/public/browser-cfr.ts'
-import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan, StudySeatRanges } from '../../../data/public/full-tree.ts'
+import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan, FullTreeResult, StudySeatRanges } from '../../../data/public/full-tree.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, postflopCommitmentTarget, SUITS } from '../../../data/public/hand-progression.ts'
 import { cards, cardText, handClass, parseRange } from '../../../data/public/poker.js'
 import { classifyPostflopCombo } from '../../../data/public/postflop-hand-category.ts'
@@ -72,8 +72,20 @@ function expandSampledPreflopRows(rows: CompactSolveRow[], holes: ReturnType<typ
   })
 }
 
+function scaleSampledEvidence(evidence: FullTreeResult['sampledPreflop'], evScale: number) {
+  if (!evidence?.nashConvEstimate) return evidence
+  const { gain: rawGain, standardError: rawError, validationDealsPerSeed } = evidence.nashConvEstimate
+  const gain = rawGain * evScale
+  const standardError = typeof rawError === 'number' ? rawError * evScale : undefined
+  const nashConvEstimate = Number.isFinite(gain) && Number.isSafeInteger(validationDealsPerSeed) && validationDealsPerSeed > 0 ? {
+    gain, validationDealsPerSeed,
+    standardError: standardError !== undefined && Number.isFinite(standardError) && standardError >= 0 ? standardError : undefined,
+  } : undefined
+  return { ...evidence, nashConvEstimate }
+}
+
 export async function solveStudyFullTree(
-  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, { iterations, nashConvTarget }: FullTreeBudget, signal: AbortSignal,
+  preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, { iterations }: FullTreeBudget, signal: AbortSignal,
   onProgress?: (percent: number) => void,
   locks: readonly NodelockEntry[] = [],
   seatRanges?: StudySeatRanges,
@@ -82,7 +94,6 @@ export async function solveStudyFullTree(
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
   if (iterations !== undefined) params.set('full_tree_iterations', String(iterations))
-  if (nashConvTarget !== undefined) params.set('full_tree_nash_conv_target', nashConvTarget === null ? 'off' : String(nashConvTarget))
   const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
   const response = edited
     ? await fetch(`${routes.workbenchApi.fullTreePlan.href()}?${params}`, {
@@ -235,7 +246,9 @@ export async function solveStudyFullTree(
       iterationBudget: sampled ? result.iterations : iterations,
       nashConvTarget: plan.nashConvTarget,
       stopReason: result.stopReason,
-      algorithm: result.algorithm, nodes: result.nodes, sampledPreflop: result.sampledPreflop, sampledStudy: result.sampledStudy,
+      algorithm: result.algorithm, nodes: result.nodes,
+      sampledPreflop: scaleSampledEvidence(result.sampledPreflop, evScale),
+      sampledStudy: scaleSampledEvidence(result.sampledStudy, evScale),
       conditionedActions: plan.conditionedActions,
       nashConv: result.nashConv === null ? null : result.nashConv * evScale,
       evUnit: result.prizePool > 0 ? '奖金池百分点' : 'BB', combinationsBySeat: plan.combinationsBySeat,

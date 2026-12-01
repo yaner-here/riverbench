@@ -2,6 +2,17 @@ import type { LocaleCode } from '../../../ui/public/i18n.ts'
 import type { FullTreeAlgorithm } from '../../../data/public/full-tree.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
+export const STUDY_UPDATE_RULE_LABELS = { vanilla: 'Vanilla CFR', cfr_plus: 'CFR+', dcfr: 'DCFR' } as const
+const SAMPLED_MCCFR_LABELS: Record<LocaleCode, string> = { zh: '采样 MCCFR', en: 'Sampled MCCFR' }
+
+function sampledAlgorithmOptions(label: string) {
+  return {
+    'full-vanilla': `${label} + ${STUDY_UPDATE_RULE_LABELS.vanilla}`,
+    'full-cfr-plus': `${label} + ${STUDY_UPDATE_RULE_LABELS.cfr_plus}`,
+    'full-dcfr': `${label} + ${STUDY_UPDATE_RULE_LABELS.dcfr}`,
+  }
+}
+
 const zh = {
   workspace: '策略研究',
   changeGame: '更改',
@@ -12,7 +23,7 @@ const zh = {
   exportRange: '复制/导出范围',
   lockedGroups: (count: number) => `已锁定 ${count} 组`,
   solveProgress: '浏览器求解进度',
-  stoppedFullTree: '已停止全树求解',
+  stoppedFullTree: '已停止采样 MCCFR 求解',
   stoppedSampling: '已停止实时采样',
   stoppedBrowserCfr: '已取消浏览器 CFR 求解',
   stop: '停止',
@@ -26,6 +37,8 @@ const zh = {
   iterationLimit: '迭代上限',
   defaultIterationHelp: '留空使用默认迭代上限。',
   nashConvLimit: 'NashConv 早停阈值（双人枚举）',
+  preflopNashConvUnavailable: '实时翻前求解使用采样 MCCFR，按迭代上限结束。NashConv 早停不可用。',
+  postflopSampledNashConvHelp: '手动选择采样 MCCFR 或由自动模式采用采样时，按迭代上限求解，NashConv 早停不可用。德州翻后双人自定义范围使用单街或 Compact 求解。',
   useDefault: '使用默认值',
   defaultNashConvHelp: (defaultTarget: number) => `留空使用默认值。BB 模型默认 ${defaultTarget} BB，奖金池百分点模型默认关闭。第 20 轮开始，每 10 轮检查。`,
   matrix: {
@@ -136,7 +149,7 @@ const zh = {
   disableEarlyStop: '关闭早停',
   streets: { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' },
   cacheModes: { prefer: '缓存优先', only: '仅查离线缓存', bypass: '跳过缓存' },
-  fullTree: { 'full-vanilla': '全树 Vanilla CFR', 'full-cfr-plus': '全树 CFR+', 'full-dcfr': '全树 DCFR' },
+  sampledAlgorithms: sampledAlgorithmOptions(SAMPLED_MCCFR_LABELS.zh),
   postflop: { auto: '自动', fast: '快速近似（双人）', cfr_plus: 'Compact CFR+（双人）', dcfr: 'Compact DCFR（双人）' },
   allowAutoMccfr: '自动模式允许采样 MCCFR',
   autoMccfrHelp: '关闭后，双人德州使用 Compact 或单街近似。单街近似仍可能对牌面抽样。其他节点可按缓存设置查看离线策略。',
@@ -221,7 +234,7 @@ const zh = {
     inPot: '底池内玩家', selected: (hand: string) => `当前 (${hand})`,
     blockers: '阻断牌', card: '单牌', foldDelta: '弃牌 Δ', continueDelta: '继续 Δ', evDelta: 'EV 偏移',
   },
-  sampledMccfr: '采样 MCCFR',
+  sampledMccfr: SAMPLED_MCCFR_LABELS.zh,
   streetCfr: '单街 CFR+',
   representativeRanges: '代表范围',
   headsUpApproximation: '双人近似',
@@ -243,6 +256,16 @@ const zh = {
   nashConvAndLimit: 'NashConv/NashConv早停阈值',
   notCalculated: '未计算',
   inactive: '未启用',
+  sampledNashConvUnavailable: '采样求解不可用',
+  nashConvPending: '等待结果',
+  nashConvCacheUnavailable: '缓存未提供',
+  nashConvEstimate: '估算',
+  nashConvApproximate: (value: string) => `≈${value}（估算）`,
+  nashConvNoGain: (value: string) => `未测到正增益（${value}）`,
+  nashConvOfflineEstimate: '离线模型估算',
+  nashConvStandardError: '标准误',
+  nashConvSampledEarlyStopUnavailable: '采样早停不可用',
+  nashConvEstimateHelp: '两次训练分别逐席拟合应对，用独立发牌估算总收益提升，再取两次估算的平均。',
   prizePoolPoints: '奖金池百分点',
   treeNodes: '模型节点',
   startingRanges: '各座起手范围',
@@ -272,7 +295,7 @@ const en: typeof zh = {
   exportRange: 'Copy or export ranges',
   lockedGroups: (count) => `${count} locked hand groups`,
   solveProgress: 'Browser solver progress',
-  stoppedFullTree: 'Full-tree solve stopped',
+  stoppedFullTree: 'Sampled MCCFR solve stopped',
   stoppedSampling: 'Live sampling stopped',
   stoppedBrowserCfr: 'Browser CFR solve canceled',
   stop: 'Stop',
@@ -286,6 +309,8 @@ const en: typeof zh = {
   iterationLimit: 'Iteration limit',
   defaultIterationHelp: 'Leave blank to use the default iteration limit.',
   nashConvLimit: 'NashConv early-stop threshold (heads-up enumeration)',
+  preflopNashConvUnavailable: 'Live preflop uses sampled MCCFR and runs to the iteration limit. NashConv early stopping is unavailable.',
+  postflopSampledNashConvHelp: 'When selected manually or by Auto, sampled MCCFR runs to the iteration limit without NashConv early stopping. Heads-up postflop Hold’em with custom ranges uses a single-street or Compact solver.',
   useDefault: 'Use default',
   defaultNashConvHelp: (defaultTarget) => `Leave blank to use the default. The BB model uses ${defaultTarget} BB by default. Early stopping is off by default for prize-pool percentage points. The solver checks every 10 iterations starting at iteration 20.`,
   matrix: {
@@ -397,7 +422,7 @@ const en: typeof zh = {
   disableEarlyStop: 'Disable early stopping',
   streets: { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' },
   cacheModes: { prefer: 'Prefer cache', only: 'Offline cache only', bypass: 'Bypass cache' },
-  fullTree: { 'full-vanilla': 'Full-tree Vanilla CFR', 'full-cfr-plus': 'Full-tree CFR+', 'full-dcfr': 'Full-tree DCFR' },
+  sampledAlgorithms: sampledAlgorithmOptions(SAMPLED_MCCFR_LABELS.en),
   postflop: { auto: 'Automatic', fast: 'Fast approximation (heads-up)', cfr_plus: 'Compact CFR+ (heads-up)', dcfr: 'Compact DCFR (heads-up)' },
   allowAutoMccfr: 'Allow sampled MCCFR in Auto',
   autoMccfrHelp: 'When off, heads-up Hold’em uses Compact or a single-street approximation. The approximation can still sample runouts. Other nodes can show offline strategies according to the cache setting.',
@@ -482,7 +507,7 @@ const en: typeof zh = {
     inPot: 'Players in the pot', selected: (hand) => `Selected (${hand})`,
     blockers: 'Blockers', card: 'Card', foldDelta: 'Fold Δ', continueDelta: 'Continue Δ', evDelta: 'EV shift',
   },
-  sampledMccfr: 'Sampled MCCFR',
+  sampledMccfr: SAMPLED_MCCFR_LABELS.en,
   streetCfr: 'Single-street CFR+',
   representativeRanges: 'Representative ranges',
   headsUpApproximation: 'Heads-up approximation',
@@ -504,6 +529,16 @@ const en: typeof zh = {
   nashConvAndLimit: 'NashConv / NashConv early-stop threshold',
   notCalculated: 'Not computed',
   inactive: 'Disabled',
+  sampledNashConvUnavailable: 'Unavailable for sampled solves',
+  nashConvPending: 'Pending',
+  nashConvCacheUnavailable: 'Not available in cache',
+  nashConvEstimate: 'estimate',
+  nashConvApproximate: (value) => `≈${value} (estimate)`,
+  nashConvNoGain: (value) => `No gain detected (${value})`,
+  nashConvOfflineEstimate: 'offline model estimate',
+  nashConvStandardError: 'Standard error',
+  nashConvSampledEarlyStopUnavailable: 'Sampled early stopping unavailable',
+  nashConvEstimateHelp: 'In each training run, the solver fits a response for each seat and estimates the total gain on independent deals. It averages the two estimates.',
   prizePoolPoints: 'prize-pool percentage points',
   treeNodes: 'Model nodes',
   startingRanges: 'Starting ranges by seat',
@@ -527,10 +562,10 @@ export function studyCopy(locale: LocaleCode) {
   return locale === 'zh' ? zh : en
 }
 
-const FULL_TREE_METHOD_KEYS = { vanilla: 'full-vanilla', cfr_plus: 'full-cfr-plus', dcfr: 'full-dcfr' } as const
-
-export function studyFullTreeLabel(algorithm: FullTreeAlgorithm, locale: LocaleCode): string {
-  return studyCopy(locale).fullTree[FULL_TREE_METHOD_KEYS[algorithm]]
+export function studySampledProgressLabel(algorithm: FullTreeAlgorithm, locale: LocaleCode): string {
+  const rule = STUDY_UPDATE_RULE_LABELS[algorithm]
+  const sampled = SAMPLED_MCCFR_LABELS[locale]
+  return locale === 'zh' ? `全树 ${rule}（${sampled}）` : `Full-tree ${rule} (${sampled})`
 }
 
 export function formatStrategySource(spot: SpotSolutionModel, locale: LocaleCode): string {

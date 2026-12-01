@@ -11,7 +11,7 @@ import { StudyCustomSettings } from './study-custom-settings.tsx'
 import { PLO_SOLVED_SPOT_PRESETS, describeOmahaBucketCategory } from './study-gmf.ts'
 import { studyPloCopy } from './study-plo-copy.ts'
 import { studyPloNode } from './study-plo-solver.ts'
-import { StudySolveStatus } from './study-solve-status.tsx'
+import { StudyNashConvStatus, StudySolveStatus } from './study-solve-status.tsx'
 import type { StudySolverSettings } from './study-solver-settings.ts'
 import { actionColorMap, buildMatrixGradient } from './study-types.ts'
 import { buildPracticeTrainerHref } from './study-url.ts'
@@ -61,7 +61,7 @@ export function PloStudyView(
       : algorithm === 'auto' && !allowAutoMccfr ? study.solveStatus.autoMccfrUnavailable
       : !progression.actorPos ? study.solveStatus.noDecision
       : undefined
-    const activeSpot = spot?.gametype === activePloModeId ? spot : undefined
+    const activeSpot = !loading && spot?.gametype === activePloModeId ? spot : undefined
     const liveEvidence = activeSpot?.livePreflopEvidence
     const fullTree = activeSpot?.fullTreeEvidence
     const sampledBuckets = Boolean(fullTree?.sampledStudy)
@@ -139,8 +139,11 @@ export function PloStudyView(
           <button type="button" class="rw-filter-pill" data-tst="study-solver-settings-open" aria-haspopup="dialog"
             aria-controls="study-solver-settings-dialog" disabled={!onOpenSolverSettings}
             mix={on('click', () => onOpenSolverSettings?.())}>{study.solverSettings}</button>
-          <span role="status" class="ml-auto text-primary-main">{status}</span>
-          {onStop ? <button type="button" class="rw-filter-pill" data-tst="plo-stop-solve" mix={on('click', onStop)}>{study.stop}</button> : null}
+          <div class="rw-study-solve-status">
+            {status ? <span role="status" class="min-w-0 break-words text-primary-main">{status}</span> : null}
+            <StudyNashConvStatus spot={activeSpot} pending={loading} />
+            {onStop ? <button type="button" class="rw-filter-pill" data-tst="plo-stop-solve" mix={on('click', onStop)}>{study.stop}</button> : null}
+          </div>
         </div>
 
         <div class="rw-study-workspace rw-study-workspace--with-rail" data-tst={activeSpot ? 'plo-study-result' : undefined} data-solver-backend={activeSpot?.solverBackend}>

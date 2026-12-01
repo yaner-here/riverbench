@@ -2,13 +2,32 @@
 import { expect, test } from 'bun:test'
 import { renderToString } from 'remix/component/server'
 
-import { StudySolveStatus } from '../app/actions/study/public/study-solve-status.tsx'
+import { StudyNashConvStatus, StudySolveStatus } from '../app/actions/study/public/study-solve-status.tsx'
 import { createStudySpotPreview } from '../app/actions/study/public/study-types.ts'
 import type { FullTreeEvidence } from '../app/data/public/full-tree.ts'
 
 function detailsText(html: string): string {
   return html.split('<dl>')[1]!.split('</dl>')[0]!.replace(/<[^>]*>/g, '')
 }
+
+test('Study always shows the current NashConv state and preserves an exact zero', async () => {
+  const preview = createStudySpotPreview({
+    gametype: 'Cash6mGeneral_6mNL100R100', depth: '100', board: 'AsAhAd9c7s',
+    preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-X', turnActions: 'X-X', riverActions: '', historySpot: 4,
+  })
+  const render = (spot = preview, pending = false) => renderToString(<StudyNashConvStatus spot={spot} pending={pending} />)
+  const measured = { ...preview, browserConvergence: {
+    stopReason: 'target_reached' as const, nashConvTarget: 0.05, nashConvBb: 0, iterationBudget: 31,
+  } }
+  const exact = await render(measured)
+  expect(exact).toContain('data-state="measured"')
+  expect(exact.replace(/<[^>]*>/g, '')).toContain('NashConv 0 BB')
+  const pending = await render(measured, true)
+  expect(pending).toContain('data-state="pending"')
+  expect(pending.replace(/<[^>]*>/g, '')).toContain('NashConv 等待结果')
+  expect(await render()).toContain('data-state="uncomputed"')
+  expect(await render({ ...preview, exactPrecomputed: true })).toContain('data-state="cache"')
+})
 
 test('Study highlights a missed live convergence target while the details are closed', async () => {
   const preview = createStudySpotPreview({
@@ -58,11 +77,30 @@ test('Study solve details show compact sampled training metadata and no unsuppor
   expect(details).toContain('训练轮数/训练轮数上限48 / 48 轮')
   expect(details).toContain('求解耗时5.990 s')
   expect(details).toContain('求解算法采样 MCCFR（Vanilla CFR）')
-  expect(details).toContain('NashConv/NashConv早停阈值未计算 / 未启用')
+  expect(details).toContain('NashConv/NashConv早停阈值未计算 / 未启用 · 采样求解不可用')
   expect(details).toContain('各座输入底牌')
   expect(details).toContain('手型覆盖169/169')
   expect(html).not.toContain('<dt>训练样本</dt>')
   expect(details).not.toMatch(/遗憾更新|范围更新|独立评估样本|两次整体频率差|混频差|下注模型|精度说明|\bms\b/)
+
+  const estimated = { ...preview, solvedInBrowser: true, solverEngine: 'cpp17' as const, fullTreeEvidence: {
+    ...fullTreeEvidence, evUnit: '奖金池百分点' as const, sampledStudy: {
+      ...fullTreeEvidence.sampledStudy!, nashConvEstimate: { gain: -0.12, standardError: 0.03, validationDealsPerSeed: 2048 },
+    },
+  } }
+  const badge = await renderToString(<StudyNashConvStatus spot={estimated} pending={false} />)
+  expect(badge).toContain('data-state="estimated"')
+  expect(badge.replace(/<[^>]*>/g, '')).toContain('NashConv 未测到正增益（−0.12 奖金池百分点）')
+  const estimatedDetails = detailsText(await renderToString(<StudySolveStatus spot={estimated} />))
+  expect(estimatedDetails).toContain('未测到正增益（−0.12 奖金池百分点） / 采样早停不可用')
+  expect(estimatedDetails).toContain('标准误 0.03 奖金池百分点')
+  const zeroEstimate = { ...estimated, fullTreeEvidence: { ...estimated.fullTreeEvidence,
+    sampledStudy: { ...estimated.fullTreeEvidence.sampledStudy,
+      nashConvEstimate: { gain: 0, standardError: 0, validationDealsPerSeed: 2048 },
+    },
+  } }
+  const zeroBadge = await renderToString(<StudyNashConvStatus spot={zeroEstimate} pending={false} />)
+  expect(zeroBadge.replace(/<[^>]*>/g, '')).toContain('NashConv 估算 ≈0 奖金池百分点')
 })
 
 test('Study compares the single-street result before rounding NashConv for display', async () => {

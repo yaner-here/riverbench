@@ -3,7 +3,7 @@ import type { GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import type { LocaleCode } from '../../../ui/public/i18n.ts'
-import { studyCopy, studyFullTreeLabel } from './study-copy.ts'
+import { studyCopy, studySampledProgressLabel } from './study-copy.ts'
 import { studyPloCopy } from './study-plo-copy.ts'
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { PLO_SOLVED_SPOT_PRESETS, type PloSolvedSpotPreset } from './study-gmf.ts'
@@ -66,7 +66,7 @@ export async function solveStudyPloSpot(
   if (cachePolicy === 'only') return { status: edited ? solveStatus.offlineOnly : solveStatus.cacheMiss }
   if (algorithm === 'auto' && !allowAutoMccfr) return { status: solveStatus.autoMccfrUnavailable }
   const fullTree = studyReplayAlgorithm(algorithm)
-  onProgress(`${solveStatus.running} · ${studyFullTreeLabel(fullTree, locale)}`, 'solving')
+  onProgress(`${solveStatus.running} · ${studySampledProgressLabel(fullTree, locale)}`, 'solving')
   if (locks?.length && (!previousSpot || previousSpot.board !== meta.board || previousSpot.gametype !== meta.gametype)) {
     throw new Error(studyPloCopy(locale).changedNode)
   }

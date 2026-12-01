@@ -7,7 +7,7 @@ import type { CustomSolveDraft, SavedSpotItem } from './study-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { studyCopy } from './study-copy.ts'
-import { StudySolveStatus } from './study-solve-status.tsx'
+import { StudyNashConvStatus, StudySolveStatus } from './study-solve-status.tsx'
 
 type StudySpotBarProps = {
   activeModeObj: GtoGameMode
@@ -22,6 +22,8 @@ type StudySpotBarProps = {
   statusMessage: string
   formatStrategySource: (spot: SpotSolutionModel) => string
   spot: SpotSolutionModel
+  currentSpot?: SpotSolutionModel
+  waitingForSpot: boolean
   onOpenSolverSettings?: () => void
   multiwayPreflop: boolean
   displayedProgress: number
@@ -54,6 +56,8 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
       statusMessage,
       formatStrategySource,
       spot,
+      currentSpot,
+      waitingForSpot,
       onOpenSolverSettings,
       multiwayPreflop,
       displayedProgress,
@@ -68,6 +72,7 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
       setProgressBarRef,
       setProgressLabelRef,
     } = handle.props
+    const pending = waitingForSpot || solvingCfr
 
     return (
       <div class="rw-spot-bar">
@@ -153,13 +158,14 @@ export function StudySpotBar(handle: Handle<StudySpotBarProps>) {
           </span>
         ) : null}
         <div class="rw-study-solve-status" data-tst="study-solve-header">
-          {!statusMessage && spot.solvedInBrowser && spot.solverEngine === 'cpp17' ? (
-            <StudySolveStatus spot={spot} />
+          {!pending && !statusMessage && currentSpot?.solvedInBrowser && currentSpot.solverEngine === 'cpp17' ? (
+            <StudySolveStatus spot={currentSpot} />
           ) : (
             <span role="status" data-tst="study-solve-status" class="min-w-0 break-words text-right text-text-secondary">
               {statusMessage || formatStrategySource(spot)}
             </span>
           )}
+          <StudyNashConvStatus spot={currentSpot} pending={pending} />
           {solvingCfr || showSolveProgress ? <div class="flex shrink-0 items-center gap-2">
             {showSolveProgress ? <>
             <div

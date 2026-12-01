@@ -517,6 +517,125 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }
   }, 20_000)
 
+  test('Study explains sampled NashConv availability and preserves saved targets', async () => {
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const path = '/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=C-C-C-R2.5&history_spot=4'
+    const planRequest = `performance.getEntriesByType('resource').map(entry => new URL(entry.name))
+      .find(url => url.pathname === '/solutions/spot-solution/' && url.searchParams.has('full_tree_algorithm'))`
+    const dialog = '[data-tst="study-solver-settings-dialog"][open]'
+    const panel = '#study-solver-panel-preflop:not([hidden])'
+    for (const [locale, previousTarget, estimatedResult] of [
+      ['zh', 0.002, /NashConv\s+(估算 ≈[\d.e+-]+ BB|未测到正增益（−[\d.e+-]+ BB）)/],
+      ['en', null, /NashConv\s+(estimate ≈[\d.e+-]+ BB|No gain detected \(−[\d.e+-]+ BB\))/],
+    ]) {
+      const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+        localStorage.setItem('${settingsKey}', JSON.stringify({
+          preflop: { algorithm: 'full-cfr-plus', cache: 'bypass', wasmBudget: { iterations: 1, nashConvTarget: ${previousTarget} } },
+          river: { algorithm: 'cfr_plus', wasmBudget: { nashConvTarget: 0.05 } },
+        }))
+      })()` })
+      try {
+        await send('Network.setCookie', { name: 'rw_locale', value: locale, url: origin })
+        await send('Page.navigate', { url: origin + path + '&test_nashconv=' + locale })
+        await evaluateUntil(
+          `new URLSearchParams(location.search).get('test_nashconv') === '${locale}' && Boolean(${planRequest})`,
+          'sampled Study request in ' + locale,
+        )
+        const badge = '[data-tst="study-nash-conv"][data-state="estimated"]'
+        await evaluateUntil(exists(badge), 'sampled NashConv estimate in ' + locale)
+        expect(await evaluate(`document.querySelector('${badge}').innerText`)).toMatch(estimatedResult)
+        expect(await evaluate(`document.querySelector('[data-tst="study-full-tree-evidence"]').hidden`)).toBe(true)
+        await click('[data-tst="study-solver-settings-open"]')
+        await evaluateUntil(exists(dialog + ' ' + panel), 'Study preflop solver settings')
+        const algorithmText = await evaluate(`document.querySelector('${panel} [data-tst="study-preflop-algorithm-full-cfr-plus"]').textContent.trim()`)
+        expect(algorithmText).toBe(locale === 'zh' ? '采样 MCCFR + CFR+' : 'Sampled MCCFR + CFR+')
+        const controls = await evaluate(`(() => {
+          const target = document.querySelector('#study-preflop-wasm-nash-conv-target')
+          const off = document.querySelector('#study-preflop-wasm-nash-conv-off')
+          return { disabled: target.disabled && off.disabled, value: target.value, off: off.checked }
+        })()`)
+        expect(controls).toEqual({ disabled: true, value: String(previousTarget ?? ''), off: previousTarget === null })
+        const help = await evaluate(`document.querySelector('${panel} [data-tst="study-preflop-wasm-nash-conv-unavailable"]')?.textContent`)
+        expect(help).toMatch(locale === 'zh' ? /采样/ : /sampl/i)
+        expect(await evaluate(`(${planRequest}).searchParams.has('full_tree_nash_conv_target')`)).toBe(false)
+        await setField('#study-preflop-wasm-iterations', '2')
+        await click('#study-solver-tab-river')
+        const riverTarget = '#study-solver-panel-river:not([hidden]) #study-river-wasm-nash-conv-target'
+        await evaluateUntil(exists(riverTarget), 'Compact river target setting')
+        expect(await evaluate(`document.querySelector('${riverTarget}').value`)).toBe('0.05')
+        await setField(riverTarget, '0.025')
+        await click('[data-tst="study-solver-settings-apply"]')
+        const saved = await evaluate(`JSON.parse(localStorage.getItem('${settingsKey}'))`)
+        expect(saved.preflop.wasmBudget).toEqual({ iterations: 2, nashConvTarget: previousTarget })
+        expect(saved.river.wasmBudget.nashConvTarget).toBe(0.025)
+      } finally {
+        await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+        await evaluate(`localStorage.removeItem('${settingsKey}')`)
+        await send('Network.setCookie', { name: 'rw_locale', value: 'zh', url: origin })
+      }
+    }
+  }, 25_000)
+
+  test('Study keeps NashConv visible on mobile and clears the previous node value during lookup', async () => {
+    const key = 'riverbench.study-solver-settings.v1'
+    const badge = '[data-tst="study-nash-conv"]'
+    const state = `document.querySelector('${badge}')?.dataset.state`
+    const label = `document.querySelector('${badge}')?.innerText ?? ''`
+    const { identifier } = await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      localStorage.setItem('${key}', JSON.stringify({
+        preflop: { cache: 'only' },
+        river: { algorithm: 'cfr_plus', cache: 'bypass', wasmBudget: {
+          iterations: location.pathname === '/solutions/plo' ? 1 : 31, nashConvTarget: 100,
+        } },
+      }))
+    })()` })
+    try {
+      await send('Network.setCookie', { name: 'rw_locale', value: 'zh', url: origin })
+      await send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 1, mobile: true })
+      const path = '/study/strategy?gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C'
+      await send('Page.navigate', { url: origin + path + '&board=AsKd7c4h2s&flop_actions=X-X&turn_actions=X-X&history_spot=4' })
+      await evaluateUntil(`${state} === 'measured'`, 'Compact river NashConv')
+      expect(await evaluate(label)).toMatch(/NashConv\s+[\d.e+-]+ BB/)
+      expect(await evaluate(`document.querySelector('[data-tst="study-browser-solve-evidence"]').hidden`)).toBe(true)
+      expect(await evaluate(`(() => {
+        const box = document.querySelector('${badge}').getBoundingClientRect()
+        return box.width > 0 && box.height > 0 && box.left >= 0 && box.right <= document.documentElement.clientWidth
+      })()`)).toBe(true)
+      await evaluate(`(() => {
+        const fetchReal = window.fetch.bind(window)
+        window.fetch = (input, options) => {
+          const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href)
+          if (url.pathname === '/solutions/spot-solution/' && !url.searchParams.get('board')) {
+            return new Promise(resolve => { window.releaseStudyLookup = () => resolve(fetchReal(input, options)) })
+          }
+          return fetchReal(input, options)
+        }
+      })()`)
+      await click('.rw-action-rail [data-action-code="F"][data-picked="true"]')
+      await evaluateUntil(`${state} === 'pending' && typeof window.releaseStudyLookup === 'function'`, 'new node pending')
+      expect(await evaluate(label)).toContain('等待结果')
+      await evaluate('window.releaseStudyLookup()')
+      await evaluateUntil(`${state} === 'uncomputed'`, 'uncached preflop decision')
+      expect(await evaluate(label)).toContain('未计算')
+
+      await send('Network.setCookie', { name: 'rw_locale', value: 'en', url: origin })
+      await send('Page.navigate', { url: origin + '/solutions/plo?variant=plo4' })
+      const riverPreset = '[data-tst="plo-preset-river-ak742-ip"]'
+      await evaluateUntil(`location.pathname === '/solutions/plo' && ${exists(riverPreset)} &&
+        performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`,
+        'PLO presets after hydration')
+      await click(riverPreset)
+      await evaluateUntil(`${state} === 'estimated'`, 'PLO river NashConv estimate')
+      expect(await evaluate(label)).toMatch(/NashConv\s+(estimate ≈[\d.e+-]+ BB|No gain detected \(−[\d.e+-]+ BB\))/)
+      expect(await evaluate(`document.querySelectorAll('${badge}').length`)).toBe(1)
+    } finally {
+      await send('Page.removeScriptToEvaluateOnNewDocument', { identifier })
+      await evaluate(`localStorage.removeItem('${key}')`)
+      await send('Emulation.clearDeviceMetricsOverride')
+      await send('Network.setCookie', { name: 'rw_locale', value: 'zh', url: origin })
+    }
+  }, 35_000)
+
   test('Study applies made-hand, draw and suit filters on mouse hover', async () => {
     const spot = DEFAULT_SOLVED_NLH_SPOT
     const panel = '[data-tst="study-section-filters"]'

@@ -18,6 +18,7 @@ interface SampledOpeningEvidence {
   maxFrequencyDrift: number
   unstableClasses: number
   lastStrategyStreet: number
+  nashConvEstimate?: { gain: number; standardError?: number; validationDealsPerSeed: number }
 }
 
 export interface FullTreeEvidence {

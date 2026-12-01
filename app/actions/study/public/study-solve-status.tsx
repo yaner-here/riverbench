@@ -3,9 +3,64 @@ import type { Handle } from 'remix/component'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { compactStudyLabel, STUDY_STREETS } from './study-solver-settings.ts'
-import { studyCopy } from './study-copy.ts'
+import { STUDY_UPDATE_RULE_LABELS, studyCopy } from './study-copy.ts'
 
-const UPDATE_RULES = { vanilla: 'Vanilla CFR', cfr_plus: 'CFR+', dcfr: 'DCFR' }
+function studyNashConv(spot: SpotSolutionModel | undefined, prizePoolPoints: string) {
+  const evidence = spot?.fullTreeEvidence
+  return {
+    nashConv: evidence ? evidence.nashConv : spot?.browserConvergence?.nashConvBb,
+    nashConvTarget: evidence ? evidence.nashConvTarget : spot?.browserConvergence?.nashConvTarget,
+    nashConvUnit: evidence?.evUnit === '奖金池百分点' ? prizePoolPoints : 'BB',
+    estimate: evidence?.sampledPreflop?.nashConvEstimate ?? evidence?.sampledStudy?.nashConvEstimate,
+  }
+}
+
+function formatNashConv(value: number | null | undefined, unit: string) {
+  return value == null || !Number.isFinite(value) ? undefined : `${Number(value.toPrecision(4))} ${unit}`
+}
+
+function describeNashConvEstimate(gain: number | undefined, unit: string, copy: ReturnType<typeof studyCopy>) {
+  const value = formatNashConv(gain, unit)
+  if (gain === undefined || value === undefined) return
+  if (gain < 0) {
+    const label = copy.nashConvNoGain(value.replace(/^-/, '−'))
+    return { summary: label, details: label }
+  }
+  return { summary: `${copy.nashConvEstimate} ≈${value}`, details: copy.nashConvApproximate(value) }
+}
+
+function offlineNashConv(spot: SpotSolutionModel | undefined, { sampling }: ReturnType<typeof studyCopy>) {
+  const evidence = spot?.sampleEvidence
+  if (evidence?.sampledNashConv !== undefined) {
+    return formatNashConv(evidence.sampledNashConv, evidence.utilityUnits === 'chips' ? sampling.chipUnits : sampling.prizeUnits)
+  }
+  return formatNashConv(evidence?.sampledNashConvBb100, 'bb/100')
+}
+
+export function StudyNashConvStatus(handle: Handle<{ spot?: SpotSolutionModel; pending: boolean }>) {
+  return () => {
+    const copy = studyCopy(getUiLocale(handle))
+    const { spot, pending } = handle.props
+    const { nashConv, nashConvUnit, estimate } = studyNashConv(spot, copy.prizePoolPoints)
+    const value = formatNashConv(nashConv, nashConvUnit)
+    const estimated = describeNashConvEstimate(estimate?.gain, nashConvUnit, copy)
+    const offline = offlineNashConv(spot, copy)
+    const sampled = spot?.fullTreeEvidence?.algorithm === 'mccfr' || spot?.solverBackend === 'wasm_sampled_mccfr' || spot?.livePreflopEvidence
+    const cached = spot?.gtoLibrarySource || spot?.exactPrecomputed
+    const state = pending ? 'pending' : value !== undefined ? 'measured' : estimated !== undefined ? 'estimated'
+      : offline !== undefined ? 'offline-estimated' : sampled ? 'sampled' : cached ? 'cache' : 'uncomputed'
+    const text = {
+      pending: copy.nashConvPending, measured: value, sampled: copy.sampledNashConvUnavailable,
+      estimated: estimated?.summary, 'offline-estimated': `${copy.nashConvOfflineEstimate} ${offline}`,
+      cache: copy.nashConvCacheUnavailable, uncomputed: copy.notCalculated,
+    }[state]
+    return (
+      <span class="rw-study-nash-conv" data-tst="study-nash-conv" data-state={state} role="status">
+        <strong>NashConv</strong>{' '}<span>{text}</span>
+      </span>
+    )
+  }
+}
 
 export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
   let open = false
@@ -44,18 +99,17 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const elapsedSeconds = ((spot.elapsedMs ?? 0) / 1000).toFixed(3)
     const algorithm = evidence?.algorithm === 'mccfr' ? copy.sampledMccfr
       : evidence
-        ? locale === 'zh' ? `全树${UPDATE_RULES[evidence.algorithm]}` : `Full-tree ${UPDATE_RULES[evidence.algorithm]}`
+        ? locale === 'zh' ? `全树${STUDY_UPDATE_RULE_LABELS[evidence.algorithm]}` : `Full-tree ${STUDY_UPDATE_RULE_LABELS[evidence.algorithm]}`
         : compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' ? copy.preflopAlgorithms.fast : copy.streetCfr)
     const iterationBudget = evidence ? evidence.iterationBudget
       : spot.browserConvergence?.iterationBudget ?? spot.browserSolveRequest?.iterationBudget
     const stopReason = evidence ? evidence.stopReason : spot.browserConvergence?.stopReason
-    const nashConvTarget = evidence ? evidence.nashConvTarget : spot.browserConvergence?.nashConvTarget
     const coverage = evidence?.actorClassCoverage
-    const nashConv = evidence ? evidence.nashConv : spot.browserConvergence?.nashConvBb
+    const { nashConv, nashConvTarget, nashConvUnit, estimate } = studyNashConv(spot, copy.prizePoolPoints)
+    const exact = formatNashConv(nashConv, nashConvUnit)
+    const estimated = exact === undefined ? describeNashConvEstimate(estimate?.gain, nashConvUnit, copy) : undefined
+    const standardError = formatNashConv(estimate?.standardError, nashConvUnit)
     const missedTarget = nashConv != null && nashConvTarget !== undefined && nashConv > nashConvTarget
-    const nashConvUnit = evidence?.evUnit === '奖金池百分点' ? copy.prizePoolPoints : 'BB'
-    const formatNashConv = (value: number | null | undefined, missing: string) =>
-      value == null || !Number.isFinite(value) ? missing : `${Number(value.toPrecision(4))} ${nashConvUnit}`
     const approximation = sampled
       ? copy.bettingModel(copy.streets[STUDY_STREETS[sampled.lastStrategyStreet] ?? spot.street])
       : evidence ? copy.representativeRanges
@@ -113,9 +167,17 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
               <dt>{copy.stopReason}</dt><dd data-tst={`study-${statusKind}-stop-reason`}>{sampled ? copy.sampleBudget : copy.stops[stopReason]}</dd>
             </> : null}
             <dt>{copy.solverAlgorithm}</dt>
-            <dd>{algorithm}{sampled ? copy.updateRule(UPDATE_RULES[sampled.updateRule]) : null}</dd>
+            <dd>{algorithm}{sampled ? copy.updateRule(STUDY_UPDATE_RULE_LABELS[sampled.updateRule]) : null}</dd>
             <dt>{copy.nashConvAndLimit}</dt>
-            <dd>{formatNashConv(nashConv, copy.notCalculated)} / {formatNashConv(nashConvTarget, copy.inactive)}</dd>
+            {estimated !== undefined ? (
+              <dd data-tst="study-nash-conv-estimate" aria-describedby={`${cardId}-nash-conv-help`}>
+                {estimated.details} / {copy.nashConvSampledEarlyStopUnavailable}
+                {standardError === undefined ? null : <span class="block text-text-secondary">{copy.nashConvStandardError} {standardError}</span>}
+              </dd>
+            ) : <dd>
+              {exact ?? copy.notCalculated} / {formatNashConv(nashConvTarget, nashConvUnit) ?? copy.inactive}
+              {sampled && nashConvTarget === undefined ? ` · ${copy.sampledNashConvUnavailable}` : null}
+            </dd>}
             {evidence ? <>
               <dt>{copy.treeNodes}</dt><dd>{evidence.nodes.toLocaleString(locale)}</dd>
               {sampled ? <>
@@ -136,6 +198,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
               </>}
             </> : <StudyBrowserSolveEvidence spot={spot} />}
           </dl>
+          {estimated === undefined ? null : <p id={`${cardId}-nash-conv-help`} class="mt-2 text-text-secondary">{copy.nashConvEstimateHelp}</p>}
         </div>
       </div>
     )

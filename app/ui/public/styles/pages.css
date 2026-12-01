@@ -301,11 +301,36 @@
 .rw-study-solve-status {
   display: flex;
   flex: 1 1 15rem;
+  flex-wrap: wrap;
   min-width: 0;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
+  gap: 4px 8px;
   font-size: 11px;
+}
+
+.rw-study-nash-conv {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  padding: 2px 6px;
+  border: 1px solid var(--palette-paper-elevation4);
+  border-radius: 4px;
+  color: var(--palette-text-secondary);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+}
+
+.rw-study-nash-conv strong,
+.rw-study-nash-conv:is([data-state='measured'], [data-state='estimated'], [data-state='offline-estimated']) {
+  color: var(--palette-text-primary);
+}
+
+.rw-study-nash-conv span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .rw-study-solve-source {
