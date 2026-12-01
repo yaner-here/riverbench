@@ -16,7 +16,7 @@ const FULL_TREE_OPTIONS = {
   'full-cfr-plus': FULL_TREE_LABELS.cfr_plus,
   'full-dcfr': FULL_TREE_LABELS.dcfr,
 } as const
-export const STUDY_PREFLOP_ALGORITHM_LABELS = FULL_TREE_OPTIONS
+export const STUDY_PREFLOP_ALGORITHM_LABELS = { auto: '自动', ...FULL_TREE_OPTIONS } as const
 export const POSTFLOP_ALGORITHM_LABELS = {
   auto: '按牌局使用默认算法', fast: '单街 CFR+（摊牌延续）',
   cfr_plus: 'Compact CFR+', dcfr: 'Compact DCFR',
@@ -43,7 +43,7 @@ export function parseStudySolverSettings(raw: unknown): StudySolverSettings {
     return {
       algorithm: typeof selected === 'string' && Object.hasOwn(options, selected) ? selected as T : fallback,
       cache: typeof cache === 'string' && Object.hasOwn(STUDY_CACHE_LABELS, cache) ? cache as CachePolicy : 'prefer',
-      allowAutoMccfr: street === 'preflop' || allowAutoMccfr !== false,
+      allowAutoMccfr: allowAutoMccfr !== false,
       wasmBudget: {
         iterations: parseWasmIterationBudget(budget.iterations),
         ...(nashConvTarget === undefined ? {} : { nashConvTarget }),
@@ -89,19 +89,30 @@ export function postflopRangesFitCompact(street: Exclude<StudyStreet, 'preflop'>
 }
 
 export function fullTreeAlgorithm(algorithm: string): FullTreeAlgorithm | undefined {
-  return FULL_TREE_METHODS[algorithm as keyof typeof FULL_TREE_METHODS]
+  return Object.hasOwn(FULL_TREE_METHODS, algorithm) ? FULL_TREE_METHODS[algorithm as keyof typeof FULL_TREE_METHODS] : undefined
 }
 
-export function studyReplayAlgorithm(algorithm: string): FullTreeAlgorithm {
-  return fullTreeAlgorithm(algorithm) ?? (algorithm === 'dcfr' ? 'dcfr' : algorithm === 'fast' || algorithm === 'cfr_plus' ? 'cfr_plus' : 'vanilla')
-}
+type StudyLiveMethod =
+  | { kind: 'sampled'; algorithm: FullTreeAlgorithm }
+  | { kind: 'heads-up' }
+  | { kind: 'unavailable'; reason: 'autoMccfrUnavailable' | 'headsUpSolverOnly' | 'missingLine' }
 
-export function trackedStudyFullTree(
-  algorithm: string, trackedPostflop: boolean, multiway: boolean, allowAutoMccfr = true,
-): FullTreeAlgorithm | undefined {
-  if (algorithm === 'auto' && !allowAutoMccfr) return undefined
-  return fullTreeAlgorithm(algorithm) ??
-    (trackedPostflop && (algorithm === 'auto' || multiway) ? studyReplayAlgorithm(algorithm) : undefined)
+export function studyLiveMethod(
+  { algorithm, allowAutoMccfr }: StudySolverSettings[StudyStreet],
+  { street, canSample, canSolveHeadsUp, preferHeadsUp = false }: {
+    street: StudyStreet; canSample: boolean; canSolveHeadsUp: boolean; preferHeadsUp?: boolean
+  },
+): StudyLiveMethod {
+  const sampled = fullTreeAlgorithm(algorithm)
+  if (sampled) return canSample ? { kind: 'sampled', algorithm: sampled } : { kind: 'unavailable', reason: 'missingLine' }
+  if (algorithm !== 'auto') {
+    return canSolveHeadsUp ? { kind: 'heads-up' } : { kind: 'unavailable', reason: 'headsUpSolverOnly' }
+  }
+  if (allowAutoMccfr && canSample && !(preferHeadsUp && canSolveHeadsUp)) {
+    return { kind: 'sampled', algorithm: street === 'preflop' ? 'cfr_plus' : 'vanilla' }
+  }
+  if (canSolveHeadsUp) return { kind: 'heads-up' }
+  return { kind: 'unavailable', reason: allowAutoMccfr ? 'missingLine' : 'autoMccfrUnavailable' }
 }
 
 export function compactStudyLabel(backend: BrowserSolveResult['solverBackend'] | 'wasm_sampled_mccfr' | 'wasm_full_tree'): string | undefined {

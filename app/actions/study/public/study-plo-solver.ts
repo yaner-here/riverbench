@@ -7,7 +7,7 @@ import { studyCopy, studySampledProgressLabel } from './study-copy.ts'
 import { studyPloCopy } from './study-plo-copy.ts'
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { PLO_SOLVED_SPOT_PRESETS, type PloSolvedSpotPreset } from './study-gmf.ts'
-import { studyReplayAlgorithm, type StudySolverSettings } from './study-solver-settings.ts'
+import { studyLiveMethod, type StudySolverSettings } from './study-solver-settings.ts'
 import { createStudySpotPreview, normalizeSpotSolution, type NodelockEntry } from './study-types.ts'
 
 type PloSpotRequest = {
@@ -49,7 +49,8 @@ export async function solveStudyPloSpot(
   onProgress: (status: string, phase: 'sampling' | 'solving') => void,
 ): Promise<PloSpotResult | undefined> {
   const meta = studyPloNode(mode, presetId, customBoard)
-  const { cache: cachePolicy, algorithm, allowAutoMccfr, wasmBudget } = readSettings()[meta.street]
+  const settings = readSettings()[meta.street]
+  const { cache: cachePolicy, wasmBudget } = settings
   const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
   if (!edited && !locks?.length && cachePolicy !== 'bypass') {
     const q = spotSolutionSearchParams(meta)
@@ -64,8 +65,10 @@ export async function solveStudyPloSpot(
   }
   const { solveStatus } = studyCopy(locale)
   if (cachePolicy === 'only') return { status: edited ? solveStatus.offlineOnly : solveStatus.cacheMiss }
-  if (algorithm === 'auto' && !allowAutoMccfr) return { status: solveStatus.autoMccfrUnavailable }
-  const fullTree = studyReplayAlgorithm(algorithm)
+  const method = studyLiveMethod(settings, { street: meta.street, canSample: true, canSolveHeadsUp: false })
+  if (method.kind === 'unavailable') return { status: solveStatus[method.reason] }
+  if (method.kind === 'heads-up') return { status: solveStatus.headsUpSolverOnly }
+  const fullTree = method.algorithm
   onProgress(`${solveStatus.running} · ${studySampledProgressLabel(fullTree, locale)}`, 'solving')
   if (locks?.length && (!previousSpot || previousSpot.board !== meta.board || previousSpot.gametype !== meta.gametype)) {
     throw new Error(studyPloCopy(locale).changedNode)

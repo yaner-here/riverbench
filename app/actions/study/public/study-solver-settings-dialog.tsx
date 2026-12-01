@@ -24,14 +24,10 @@ function solverOptionCards(name: string, legend: string, options: Record<string,
   )
 }
 
-function setNashConvInputDisabled(checkbox: HTMLInputElement, disabled: boolean) {
-  const target = checkbox.form?.elements.namedItem(checkbox.name.replace(/-off$/, '-target'))
-  if (target instanceof HTMLInputElement) target.disabled = checkbox.disabled || disabled
-}
-
 export function StudySolverSettingsDialog(handle: Handle<{
   settings: StudySolverSettings
   currentStreet: StudyStreet
+  canSetNashConv: (street: StudyStreet, settings: StudySolverSettings[StudyStreet]) => boolean
   setDialogRef: (dialog: HTMLDialogElement) => void
   onApply: (settings: StudySolverSettings) => void
 }>) {
@@ -45,10 +41,26 @@ export function StudySolverSettingsDialog(handle: Handle<{
 
   return () => {
     const copy = studyCopy(getUiLocale(handle))
-    const { settings, currentStreet, setDialogRef, onApply } = handle.props
+    const { settings, currentStreet, canSetNashConv, setDialogRef, onApply } = handle.props
     if (lastCurrentStreet !== currentStreet) {
       lastCurrentStreet = currentStreet
       activeStreet = currentStreet
+    }
+    const syncControls = (form: HTMLFormElement, defaults = false) => {
+      const checked = (input: HTMLInputElement) => defaults ? input.defaultChecked : input.checked
+      for (const street of STUDY_STREETS) {
+        const selected = (name: string) => [...form.querySelectorAll<HTMLInputElement>(`input[name="${street}-${name}"]`)]
+          .find(checked)?.value
+        const auto = form.elements.namedItem(`${street}-allow-auto-mccfr`) as HTMLInputElement
+        const off = form.elements.namedItem(`${street}-wasm-nash-conv-off`) as HTMLInputElement
+        const target = form.elements.namedItem(`${street}-wasm-nash-conv-target`) as HTMLInputElement
+        const row = parseStudySolverSettings({ [street]: {
+          algorithm: selected('algorithm'), cache: selected('cache'), allowAutoMccfr: checked(auto),
+        } })[street]
+        auto.disabled = row.algorithm !== 'auto'
+        off.disabled = row.cache === 'only' || !canSetNashConv(street, row)
+        target.disabled = off.disabled || checked(off)
+      }
     }
     return (
       <dialog
@@ -60,35 +72,40 @@ export function StudySolverSettingsDialog(handle: Handle<{
           handleDialogBackdropClick(event, () => closeTopLayerDialog(event.currentTarget))
         })]}
       >
-        <form noValidate aria-labelledby="study-solver-settings-title" class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={[on('reset', (event) => {
-          for (const checkbox of event.currentTarget.querySelectorAll<HTMLInputElement>('[data-nash-conv-off]')) {
-            setNashConvInputDisabled(checkbox, checkbox.defaultChecked)
-          }
-        }), on('submit', (event) => {
-          event.preventDefault()
-          const form = event.currentTarget
-          const invalid = form.querySelector<HTMLInputElement>('input:invalid')
-          if (invalid) {
-            const street = STUDY_STREETS.find((id) => invalid.closest(`#study-solver-panel-${id}`))
-            if (street !== undefined) {
-              handle.queueTask((signal) => { if (!signal.aborted) invalid.reportValidity() })
-              selectStreet(street)
-            } else invalid.reportValidity()
-            return
-          }
-          const data = new FormData(form)
-          const raw = Object.fromEntries(STUDY_STREETS.map((street) => [street, {
-            algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
-            allowAutoMccfr: data.has(`${street}-allow-auto-mccfr`),
-            wasmBudget: {
-              iterations: data.get(`${street}-wasm-iterations`),
-              nashConvTarget: street === 'preflop' ? settings[street].wasmBudget.nashConvTarget
-                : data.has(`${street}-wasm-nash-conv-off`) ? null : data.get(`${street}-wasm-nash-conv-target`) ?? undefined,
-            },
-          }]))
-          closeTopLayerDialog(form.closest('dialog') ?? undefined)
-          onApply(parseStudySolverSettings(raw))
-        })]}>
+        <form noValidate aria-labelledby="study-solver-settings-title" class="flex w-[min(620px,92vw)] flex-col gap-4 p-5" mix={[
+          on('reset', (event) => syncControls(event.currentTarget, true)),
+          on('change', (event) => syncControls(event.currentTarget)),
+          on('submit', (event) => {
+            event.preventDefault()
+            const form = event.currentTarget
+            syncControls(form)
+            const invalid = form.querySelector<HTMLInputElement>('input:invalid')
+            if (invalid) {
+              const street = STUDY_STREETS.find((id) => invalid.closest(`#study-solver-panel-${id}`))
+              if (street !== undefined) {
+                handle.queueTask((signal) => { if (!signal.aborted) invalid.reportValidity() })
+                selectStreet(street)
+              } else invalid.reportValidity()
+              return
+            }
+            const data = new FormData(form)
+            const raw = Object.fromEntries(STUDY_STREETS.map((street) => {
+              const auto = form.elements.namedItem(`${street}-allow-auto-mccfr`) as HTMLInputElement
+              const off = form.elements.namedItem(`${street}-wasm-nash-conv-off`) as HTMLInputElement
+              return [street, {
+                algorithm: data.get(`${street}-algorithm`), cache: data.get(`${street}-cache`),
+                allowAutoMccfr: auto.checked,
+                wasmBudget: {
+                  iterations: data.get(`${street}-wasm-iterations`),
+                  nashConvTarget: off.disabled ? settings[street].wasmBudget.nashConvTarget
+                    : off.checked ? null : data.get(`${street}-wasm-nash-conv-target`) ?? undefined,
+                },
+              }]
+            }))
+            closeTopLayerDialog(form.closest('dialog') ?? undefined)
+            onApply(parseStudySolverSettings(raw))
+          }),
+        ]}>
           <h2 id="study-solver-settings-title" class="font-heading text-[17px] font-bold text-text-primary">{copy.solverSettings}</h2>
           <div class="rw-solver-street-tabs" role="tablist" aria-label={copy.solverStreet} mix={on('keydown', (event) => {
             const count = STUDY_STREETS.length
@@ -114,22 +131,24 @@ export function StudySolverSettingsDialog(handle: Handle<{
               hidden={activeStreet !== street}>
               <div class="grid min-w-0 gap-3 text-[12px]">
                 {solverOptionCards(`${street}-algorithm`, copy.algorithm,
-                  street === 'preflop' ? copy.sampledAlgorithms : { ...copy.postflop, ...copy.sampledAlgorithms }, settings[street].algorithm)}
-                {street !== 'preflop' ? (
-                  <div class="grid gap-1 text-text-secondary">
-                    <label class="flex items-center gap-1.5 text-text-primary">
-                      <input type="checkbox" name={`${street}-allow-auto-mccfr`}
-                        data-tst={`study-${street}-allow-auto-mccfr`} defaultChecked={settings[street].allowAutoMccfr}
-                        aria-describedby={`study-${street}-auto-mccfr-help study-${street}-sampled-nash-conv-help`} />
-                      {copy.allowAutoMccfr}
-                    </label>
-                    <p id={`study-${street}-auto-mccfr-help`}>{copy.autoMccfrHelp}</p>
-                    <p id={`study-${street}-sampled-nash-conv-help`}>{copy.postflopSampledNashConvHelp}</p>
-                  </div>
-                ) : null}
+                  street === 'preflop' ? { auto: copy.postflop.auto, ...copy.sampledAlgorithms }
+                    : { ...copy.postflop, ...copy.sampledAlgorithms }, settings[street].algorithm)}
+                <div class="grid gap-1 text-text-secondary">
+                  <label class="flex items-center gap-1.5 text-text-primary">
+                    <input type="checkbox" name={`${street}-allow-auto-mccfr`}
+                      data-tst={`study-${street}-allow-auto-mccfr`} defaultChecked={settings[street].allowAutoMccfr}
+                      disabled={settings[street].algorithm !== 'auto'}
+                      aria-describedby={`study-${street}-auto-mccfr-help`} />
+                    {copy.allowAutoMccfr}
+                  </label>
+                  <p id={`study-${street}-auto-mccfr-help`}>{copy.autoMccfrHelp}</p>
+                  <p>{copy.explicitSolverHelp}</p>
+                  <p id={`study-${street}-sampled-nash-conv-help`}>{copy.postflopSampledNashConvHelp}</p>
+                </div>
                 {solverOptionCards(`${street}-cache`, copy.cache, copy.cacheModes, settings[street].cache)}
               </div>
-              {solverBudget(street, settings[street].wasmBudget, copy)}
+              {solverBudget(street, settings[street].wasmBudget, copy,
+                settings[street].cache !== 'only' && canSetNashConv(street, settings[street]))}
             </div>
           ))}
           <div class="flex justify-end gap-2">
@@ -144,7 +163,8 @@ export function StudySolverSettingsDialog(handle: Handle<{
   }
 }
 
-function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStreet]['wasmBudget'], copy: ReturnType<typeof studyCopy>) {
+function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStreet]['wasmBudget'],
+  copy: ReturnType<typeof studyCopy>, canSetNashConv: boolean) {
   const prefix = `${street}-wasm`
   const sampledPreflop = street === 'preflop'
   return (
@@ -163,7 +183,7 @@ function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStre
         <input id={`study-${prefix}-nash-conv-target`} name={`${prefix}-nash-conv-target`} type="number" inputmode="decimal"
           class="w-full rounded border border-white/15 bg-paper-elevation3 px-2 py-1 text-base text-text-primary disabled:opacity-40"
           min="0" step="any" defaultValue={budget.nashConvTarget ?? ''} placeholder={copy.useDefault}
-          disabled={sampledPreflop || budget.nashConvTarget === null}
+          disabled={!canSetNashConv || budget.nashConvTarget === null}
           aria-describedby={sampledPreflop ? `study-${prefix}-nash-conv-help` : `study-${prefix}-nash-conv-help study-${street}-sampled-nash-conv-help`} />
         <p id={`study-${prefix}-nash-conv-help`} class="text-text-secondary"
           data-tst={sampledPreflop ? 'study-preflop-wasm-nash-conv-unavailable' : undefined}>
@@ -171,8 +191,7 @@ function solverBudget(street: StudyStreet, budget: StudySolverSettings[StudyStre
         </p>
         <div class="flex items-center gap-1.5 text-text-secondary">
           <input id={`study-${prefix}-nash-conv-off`} name={`${prefix}-nash-conv-off`} type="checkbox"
-            class="disabled:opacity-40" data-nash-conv-off="" defaultChecked={budget.nashConvTarget === null} disabled={sampledPreflop}
-            mix={on('change', ({ currentTarget }) => setNashConvInputDisabled(currentTarget, currentTarget.checked))} />
+            class="disabled:opacity-40" defaultChecked={budget.nashConvTarget === null} disabled={!canSetNashConv} />
           <label for={`study-${prefix}-nash-conv-off`}>{copy.disableEarlyStop}</label>
         </div>
       </div>

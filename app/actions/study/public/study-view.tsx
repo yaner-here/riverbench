@@ -106,7 +106,7 @@ import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../../data/publi
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
-  fullTreeAlgorithm, studyReplayAlgorithm, trackedStudyFullTree, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget, postflopRangesFitCompact,
+  fullTreeAlgorithm, studyLiveMethod, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget, postflopRangesFitCompact,
   STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
 
@@ -125,20 +125,25 @@ function usesSeatRanges(progression: HandProgressionState): boolean {
   return progression.street === 'preflop' || progression.currentActivePositions.length !== 2
 }
 
-function customHoldemFullTree(
+function holdemStudyMethod(
   progression: HandProgressionState,
   settings: StudySolverSettings[StudyStreet],
-  useCustomRanges: boolean,
-): FullTreeAlgorithm | undefined {
-  if (usesSeatRanges(progression)) {
-    return settings.algorithm === 'auto' && !settings.allowAutoMccfr ? undefined : studyReplayAlgorithm(settings.algorithm)
-  }
-  return useCustomRanges ? undefined : fullTreeAlgorithm(settings.algorithm)
+  street: StudyStreet,
+  custom: boolean,
+) {
+  const replayable = progression.preflop.readyForFlop
+  return studyLiveMethod(settings, {
+    street,
+    canSample: street === 'preflop' || replayable,
+    canSolveHeadsUp: street !== 'preflop' && (progression.currentActivePositions.length === 2 || (!custom && !replayable)),
+    preferHeadsUp: custom,
+  })
 }
 
 function customHoldemSolveUnavailable(
   progression: HandProgressionState,
   settings: StudySolverSettings[StudyStreet],
+  street: StudyStreet,
   closed: boolean,
   locale: LocaleCode,
 ): string | undefined {
@@ -150,9 +155,8 @@ function customHoldemSolveUnavailable(
   if (invalidAction) return copy.invalidAction(invalidAction)
   if (closed || !progression.actorPos) return copy.noDecision
   if (settings.cache === 'only') return copy.offlineOnly
-  if (usesSeatRanges(progression) && settings.algorithm === 'auto' && !settings.allowAutoMccfr) {
-    return copy.autoMccfrUnavailable
-  }
+  const method = holdemStudyMethod(progression, settings, street, true)
+  if (method.kind === 'unavailable') return copy[method.reason]
 }
 
 function hasCompletePostflopMatrix(spot: GtoSpotPayload, board: string) {
@@ -540,9 +544,7 @@ export const StudyPage = clientEntry(
       }
       const street = boardStreet(parseBoardCards(req.board).length)
       const rangeSettings = solverSettings[street]
-      const fullTree = fullTreeAlgorithm(rangeSettings.algorithm)
-      const solvingCustomRanges = activeTab === 'custom' && useCustomRanges
-      if (fullTree && !solvingCustomRanges) {
+      if (fullTreeAlgorithm(rangeSettings.algorithm)) {
         if (req.board === board || street === 'preflop') return loadSpotSolution()
         statusMessage = studyCopy(locale()).solveStatus.missingLine
         void handle.update()
@@ -576,12 +578,7 @@ export const StudyPage = clientEntry(
       const autoCompact = previousRequest ? previousRequest.precisionMode === 'exact'
         : headsUp && !automaticRanges && !progression?.isMultiwayPreflop &&
           postflopRangesFitCompact(street, { ...req, canRaise: postflop?.canRaise })
-      let algorithm = rangeSettings.algorithm
-      if (solvingCustomRanges && fullTree) {
-        const compactAlgorithm = fullTree === 'dcfr' ? 'dcfr' : 'cfr_plus'
-        algorithm = autoCompact ? compactAlgorithm : 'fast'
-      }
-      const method = postflopBrowserMethod(algorithm, autoCompact)
+      const method = postflopBrowserMethod(rangeSettings.algorithm, autoCompact)
       const tooManyOpponents = !headsUp
       const cacheOnly = rangeSettings.cache === 'only'
       const request: BrowserSolveRequest = { ...(previousRequest ?? {
@@ -724,7 +721,8 @@ export const StudyPage = clientEntry(
       const depthNum = Number(depth) || 100
       const boardCards = parseBoardCards(board)
       const street = boardStreet(boardCards.length)
-      const { cache: cachePolicy, algorithm, allowAutoMccfr, wasmBudget } = solverSettings[street]
+      const settings = solverSettings[street]
+      const { cache: cachePolicy, algorithm, allowAutoMccfr, wasmBudget } = settings
       const autoMccfrDisabled = algorithm === 'auto' && !allowAutoMccfr
       const handProg = simulateHandProgression({
         gametype,
@@ -769,7 +767,8 @@ export const StudyPage = clientEntry(
       const liveMultiwayHoldem = variant === 'nlholdem' && handProg.street !== 'preflop' &&
         handProg.currentActivePositions.length > 2
       const trackedPostflop = activeTab !== 'custom' && handProg.preflop.readyForFlop && street !== 'preflop'
-      const fullTree = trackedStudyFullTree(algorithm, trackedPostflop, liveMultiwayHoldem, allowAutoMccfr)
+      const method = holdemStudyMethod(handProg, settings, street, activeTab === 'custom')
+      const fullTree = method.kind === 'sampled' ? method.algorithm : undefined
       const callOrFoldOnly = handProg.preflop.readyForFlop && handProg.street !== 'preflop' &&
         handProg.facingBetBb > 0 && !handProg[handProg.street].canRaise
       const streetStatus = streetStatusFromProgression(boardCards.length, handProg)
@@ -836,7 +835,7 @@ export const StudyPage = clientEntry(
       const locksKey = !fullTree && customDraft.locks.length
         ? customDraft.locks.map((l) => `${l.hand}:${JSON.stringify(l.probs)}`).join('|')
         : ''
-      const nashConvKey = street !== 'preflop' && !fullTree ? postflopNashConvTarget(wasmBudget) ?? '' : ''
+      const nashConvKey = method.kind === 'heads-up' ? postflopNashConvTarget(wasmBudget) ?? '' : ''
       const cacheKey = cachePolicy === 'prefer'
         ? `cpp17|${gametype}|${depth}|${preflopActions}|${flopActions}|${turnActions}|${riverActions}|${historySpot}|${board}|${locksKey}|${algorithm}|${autoMccfrDisabled}|${wasmBudget.iterations ?? ''}|${nashConvKey}`
         : undefined
@@ -863,9 +862,9 @@ export const StudyPage = clientEntry(
         })
       }
       const solvePostflopNode = async () => {
-        if (autoMccfrDisabled && liveMultiwayHoldem && cachePolicy !== 'only') {
+        if (method.kind === 'unavailable') {
           spot = createCurrentNodePreview()
-          showUnavailable(studyCopy(locale()).solveStatus.autoMccfrUnavailable)
+          showUnavailable(studyCopy(locale()).solveStatus[method.reason])
           return
         }
         const isCustom = activeTab === 'custom'
@@ -915,19 +914,18 @@ export const StudyPage = clientEntry(
       }
 
       if (activeTab === 'custom') {
-        const unavailable = customHoldemSolveUnavailable(handProg, solverSettings[street], streetStatus.closed, locale())
-        const customFullTree = customHoldemFullTree(handProg, solverSettings[street], useCustomRanges)
+        const unavailable = customHoldemSolveUnavailable(handProg, settings, street, streetStatus.closed, locale())
         if (unavailable) {
           spot = createCurrentNodePreview()
           showUnavailable(unavailable)
-        } else if (customFullTree) {
+        } else if (fullTree) {
           const overrides = useCustomRanges
             ? Object.fromEntries(handProg.currentActivePositions.flatMap((seat) => {
               const range = customSeatRanges[seat]?.trim()
               return range ? [[seat, range]] : []
             }))
             : undefined
-          await solveFullTreeNode(customFullTree, overrides)
+          await solveFullTreeNode(fullTree, overrides)
         } else {
           spot = createCurrentNodePreview()
           await solvePostflopNode()
@@ -956,8 +954,8 @@ export const StudyPage = clientEntry(
         await solveFullTreeNode(fullTree)
         return
       }
-      if (street !== 'preflop' && (cachePolicy === 'bypass' ||
-        (cachePolicy === 'prefer' && trackedPostflop && !fullTree && !autoMccfrDisabled))) {
+      if ((cachePolicy === 'bypass' && !fullTree) ||
+        (cachePolicy === 'prefer' && trackedPostflop && method.kind === 'heads-up' && !autoMccfrDisabled)) {
         await solvePostflopNode()
         return
       }
@@ -969,7 +967,7 @@ export const StudyPage = clientEntry(
       try {
         const query = location
         const q = spotSolutionSearchParams(query)
-        if (fullTree || autoMccfrDisabled) q.set('cache_policy', 'only')
+        if (fullTree || autoMccfrDisabled || method.kind === 'unavailable') q.set('cache_policy', 'only')
         else if (cachePolicy !== 'prefer') q.set('cache_policy', cachePolicy)
         const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q.toString()}`, {
           signal: handle.signal,
@@ -1011,13 +1009,6 @@ export const StudyPage = clientEntry(
           return
         }
 
-        if (boardCards.length === 0) {
-          loadingSpot = false
-          statusMessage = studyCopy(locale()).solveStatus.previewOnly
-          void handle.update()
-          return
-        }
-
         await solvePostflopNode()
       } catch (err) {
         if (seq !== requestSeq || handle.signal.aborted) return
@@ -1025,7 +1016,7 @@ export const StudyPage = clientEntry(
           await solveFullTreeNode(fullTree)
           return
         }
-        if (street !== 'preflop' && cachePolicy !== 'only') {
+        if (cachePolicy !== 'only') {
           await solvePostflopNode()
           return
         }
@@ -1668,11 +1659,11 @@ export const StudyPage = clientEntry(
 
     const runHoldemLockSolve = (locks: NodelockEntry[], reason: string) => {
       if (spot.fullTreeEvidence?.sampledStudy && spot.street !== 'preflop') {
-        const budget = solverSettings[spot.street].wasmBudget
-        const method = solverSettings[spot.street].algorithm
-        const algorithm = studyReplayAlgorithm(method)
-        const current = spot
-        return runStudyFullTree(current, algorithm, budget, reason, { locks, seatRanges: appliedSeatRanges.get(current) })
+        const settings = solverSettings[spot.street]
+        const progression = simulateHandProgression({ ...spot, playersCount: getActivePlayersCount() })
+        const method = holdemStudyMethod(progression, settings, spot.street, activeTab === 'custom')
+        if (method.kind !== 'sampled' || settings.cache === 'only') return
+        return runStudyFullTree(spot, method.algorithm, settings.wasmBudget, reason, { locks, seatRanges: appliedSeatRanges.get(spot) })
       }
       const meta = { reason, customActions: spot.actions, actorPos: spot.actorPos, villainPos: spot.villainPos, potType: spot.potType }
       const previousRequest = getBrowserNodelockRequest(spot, locks)
@@ -1897,33 +1888,29 @@ export const StudyPage = clientEntry(
       solverSettingsDialog?.showModal()
     }
 
-    const renderSolverSettings = () => {
-      const isPlo = currentSection() === 'plo'
-      const street = isPlo ? PLO_SOLVED_SPOT_PRESETS.find((preset) => preset.id === ploPresetId)?.street ?? 'river'
-        : boardStreet(parseBoardCards(board).length)
+    const renderSolverSettings = (street: StudyStreet, progression?: HandProgressionState) => {
+      const isPlo = progression === undefined
+      const liveMethod = (settings: StudySolverSettings[StudyStreet]) => progression
+        ? holdemStudyMethod(progression, settings, street, activeTab === 'custom')
+        : studyLiveMethod(settings, { street, canSample: true, canSolveHeadsUp: false })
       return <StudySolverSettingsDialog settings={solverSettings} currentStreet={street}
+        canSetNashConv={(id, settings) => !isPlo && id !== 'preflop' &&
+          (id === street ? liveMethod(settings).kind === 'heads-up' : !fullTreeAlgorithm(settings.algorithm))}
         setDialogRef={(dialog) => { solverSettingsDialog = dialog }}
         onApply={(settings: StudySolverSettings) => {
           const previous = solverSettings[street]
           const next = settings[street]
-          const autoMccfrDisabled = next.algorithm === 'auto' && !next.allowAutoMccfr
+          const previousMethod = liveMethod(previous)
+          const nextMethod = liveMethod(next)
           const methodChanged = previous.algorithm !== next.algorithm || previous.cache !== next.cache ||
-            (next.algorithm === 'auto' && next.cache !== 'only' && previous.allowAutoMccfr !== next.allowAutoMccfr)
+            (next.cache !== 'only' && previousMethod.kind !== nextMethod.kind)
           const locked = isPlo ? ploLocks.length > 0 : customDraft.locks.length > 0 && spot.board === board
-          const sampledLock = !isPlo && locked && Boolean(spot.fullTreeEvidence?.sampledStudy)
-          const nashConvChanged = !isPlo && street !== 'preflop' && next.cache !== 'only' &&
+          const sampledLock = locked && Boolean((isPlo ? ploSpot : spot)?.fullTreeEvidence?.sampledStudy)
+          const nashConvChanged = nextMethod.kind === 'heads-up' &&
             postflopNashConvTarget(previous.wasmBudget) !== postflopNashConvTarget(next.wasmBudget)
-          const tracked = !isPlo && (locked || nashConvChanged) ? simulateHandProgression({
-            gametype, depth, board, preflopActions, flopActions, turnActions, riverActions,
-            playersCount: getActivePlayersCount(),
-          }) : undefined
-          const nextFullTree = tracked && activeTab === 'custom'
-            ? customHoldemFullTree(tracked, next, useCustomRanges)
-            : trackedStudyFullTree(next.algorithm, tracked?.preflop.readyForFlop ?? false,
-              (tracked?.currentActivePositions.length ?? 0) > 2, next.allowAutoMccfr)
-          const budgetChanged = next.cache !== 'only' && (previous.wasmBudget.iterations !== next.wasmBudget.iterations ||
-            (!nextFullTree && nashConvChanged))
-          if (locked && (next.cache === 'only' || (isPlo ? autoMccfrDisabled : Boolean(nextFullTree) !== sampledLock))) {
+          const budgetChanged = next.cache !== 'only' && nextMethod.kind !== 'unavailable' &&
+            (previous.wasmBudget.iterations !== next.wasmBudget.iterations || nashConvChanged)
+          if (locked && (next.cache === 'only' || nextMethod.kind !== (sampledLock ? 'sampled' : 'heads-up'))) {
             const message = studyCopy(locale()).nodelock.solverChange
             if (isPlo) ploStatus = message
             else statusMessage = message
@@ -1940,7 +1927,7 @@ export const StudyPage = clientEntry(
             ploLocks.length ? ploLocks : undefined, ploAppliedRanges)
           else if (sampledLock) {
             void runHoldemLockSolve(customDraft.locks, studyCopy(locale()).nodelock.recalculate)
-          } else if (!nextFullTree && spot.board === board && spot.browserSolveRequest &&
+          } else if (nextMethod.kind === 'heads-up' && spot.board === board && spot.browserSolveRequest &&
             (locked || (!methodChanged && !solvingCfr && activeTab === 'custom'))) {
             void runCfrForSpot({ previousRequest: spot.browserSolveRequest }, { potType: spot.potType })
           }
@@ -2017,7 +2004,7 @@ export const StudyPage = clientEntry(
               onRemoveLock={(hand) => void removeNodelock(hand)}
             />
             {renderBoardPicker(true)}
-            {renderSolverSettings()}
+            {renderSolverSettings(PLO_SOLVED_SPOT_PRESETS.find((preset) => preset.id === ploPresetId)?.street ?? 'river')}
             {renderNodelockDialog(ploSpot?.actions ?? [])}
           </LocaleScope>
         )
@@ -2055,8 +2042,10 @@ export const StudyPage = clientEntry(
       const sampledPositions = sampleEvidence?.livePositions ?? livePreflopEvidence?.livePositions
       const actionPreview = Boolean(spot.preflopActionPreview)
       const fullTreeEvidence = spot.fullTreeEvidence
-      const currentSolveSettings = solverSettings[boardStreet(boardCardsList.length)]
-      const fullTreeSelected = Boolean(fullTreeAlgorithm(currentSolveSettings.algorithm))
+      const currentStreet = boardStreet(boardCardsList.length)
+      const currentSolveSettings = solverSettings[currentStreet]
+      const fullTreeSelected = holdemStudyMethod(handProg, currentSolveSettings, currentStreet, activeTab === 'custom').kind === 'sampled'
+      const customFullTreeSelected = holdemStudyMethod(handProg, currentSolveSettings, currentStreet, true).kind === 'sampled'
       const matrixDraft = fullTreeSelected && customDraft.locks.length && !fullTreeEvidence?.sampledStudy
         ? { ...customDraft, locks: [] } : customDraft
       const showStrategyDetails = spot.actions.length > 0 && !actionPreview && (!multiwayPreflop || Boolean(sampledPositions) ||
@@ -2094,11 +2083,9 @@ export const StudyPage = clientEntry(
         : sampledPositions
           ? copy.nodelock.multiwaySampling
           : nodelockModeSupported ? undefined : copy.nodelock.unsupported
-      const customSolveUnavailable = customHoldemSolveUnavailable(handProg, currentSolveSettings, currentStreetStatus.closed, locale())
-      const customRangesBySeat = usesSeatRanges(handProg)
-      const fullTreeSolving = solvingCfr && (view === 'custom'
-        ? Boolean(customHoldemFullTree(handProg, currentSolveSettings, useCustomRanges))
-        : fullTreeSelected)
+      const customSolveUnavailable = customHoldemSolveUnavailable(handProg, currentSolveSettings, currentStreet, currentStreetStatus.closed, locale())
+      const customRangesBySeat = usesSeatRanges(handProg) || customFullTreeSelected
+      const fullTreeSolving = solvingCfr && fullTreeSelected
       const headsUpRanges = holdemHeadsUpRanges(handProg)
       const customRangeFields = customRangesBySeat
         ? Object.fromEntries(handProg.currentActivePositions.map((seat) => [seat, customSeatRanges[seat] ?? '']))
@@ -2363,7 +2350,7 @@ export const StudyPage = clientEntry(
       }
       const onSolve = () => {
         if (customSolveUnavailable) return
-        if (!customRangesBySeat && (!fullTreeSelected || useCustomRanges)) {
+        if (!customRangesBySeat) {
           const parsedSizes = betSizesText
             .split(/[,\s]+/)
             .map(Number)
@@ -2730,7 +2717,6 @@ export const StudyPage = clientEntry(
                         betSizesText={betSizesText}
                         unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}
                         useCustomRanges={useCustomRanges}
-                        fullTreeSelected={fullTreeSelected}
                         removeNodelock={removeNodelock}
                         solvingCfr={solvingCfr}
                         solveProgress={solveProgress}
@@ -2880,7 +2866,7 @@ export const StudyPage = clientEntry(
           />
 
           {renderBoardPicker(false)}
-          {renderSolverSettings()}
+          {renderSolverSettings(currentStreet, handProg)}
 
           {/* ==================== SAVED SPOTS MODAL ==================== */}
           <StudySavedSpotsDialog

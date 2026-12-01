@@ -8,7 +8,7 @@ import { deck } from '../app/data/public/poker.js'
 import { cashStudyRake } from '../app/data/public/cash-study-rake.ts'
 import { prepareFullTreePlan } from '../app/services/implementations/full-tree-plan.ts'
 import { studyRanges } from '../app/services/implementations/study-ranges.ts'
-import { parseStudySolverSettings, trackedStudyFullTree } from '../app/actions/study/public/study-solver-settings.ts'
+import { parseStudySolverSettings, studyLiveMethod } from '../app/actions/study/public/study-solver-settings.ts'
 
 const nl25 = 'Cash6mGeneral_6mNL25R25'
 
@@ -96,28 +96,36 @@ test('all three NL25 30 BB UTG update rules affect the real WASM policy', () => 
   expect(new Set(policies).size).toBe(3)
 }, 45_000)
 
-test('tracked heads-up respects explicit single-street and Compact settings', () => {
-  expect(trackedStudyFullTree('fast', true, false)).toBeUndefined()
-  expect(trackedStudyFullTree('cfr_plus', true, false)).toBeUndefined()
-  expect(trackedStudyFullTree('dcfr', true, false)).toBeUndefined()
-  expect(trackedStudyFullTree('auto', true, false)).toBe('vanilla')
-  expect(trackedStudyFullTree('full-dcfr', true, false)).toBe('dcfr')
-  expect(trackedStudyFullTree('dcfr', true, true)).toBe('dcfr')
+test('explicit solver choices keep their solver family for every table', () => {
+  const headsUp = { street: 'flop', canSample: true, canSolveHeadsUp: true } as const
+  const sampledOnly = { ...headsUp, canSolveHeadsUp: false }
+  for (const algorithm of ['fast', 'cfr_plus', 'dcfr']) {
+    const { flop } = parseStudySolverSettings({ flop: { algorithm } })
+    expect(studyLiveMethod(flop, headsUp)).toEqual({ kind: 'heads-up' })
+    expect(studyLiveMethod(flop, sampledOnly)).toEqual({ kind: 'unavailable', reason: 'headsUpSolverOnly' })
+  }
+  const { flop } = parseStudySolverSettings({ flop: { algorithm: 'full-dcfr', allowAutoMccfr: false } })
+  expect(studyLiveMethod(flop, { ...headsUp, preferHeadsUp: true })).toEqual({ kind: 'sampled', algorithm: 'dcfr' })
+  expect(studyLiveMethod(flop, sampledOnly)).toEqual({ kind: 'sampled', algorithm: 'dcfr' })
+  expect(studyLiveMethod(flop, { ...headsUp, canSample: false })).toEqual({ kind: 'unavailable', reason: 'missingLine' })
 })
 
-test('automatic MCCFR is opt-out for each postflop street', () => {
+test('automatic MCCFR is opt-out on each street and selects the available live method', () => {
   const settings = parseStudySolverSettings({
-    preflop: { algorithm: 'full-cfr-plus' },
+    preflop: { algorithm: 'auto', allowAutoMccfr: false },
     flop: { algorithm: 'auto', cache: 'only' },
     turn: { algorithm: 'auto', allowAutoMccfr: false },
-    river: { algorithm: 'full-dcfr', allowAutoMccfr: false },
   })
   expect(settings.flop).toMatchObject({ cache: 'only', allowAutoMccfr: true })
-  expect(parseStudySolverSettings(JSON.parse(JSON.stringify(settings))).turn.allowAutoMccfr).toBe(false)
-  expect(trackedStudyFullTree(settings.flop.algorithm, true, false, settings.flop.allowAutoMccfr)).toBe('vanilla')
-  for (const multiway of [false, true]) {
-    expect(trackedStudyFullTree(settings.turn.algorithm, true, multiway, settings.turn.allowAutoMccfr)).toBeUndefined()
-    expect(trackedStudyFullTree(settings.river.algorithm, true, multiway, settings.river.allowAutoMccfr)).toBe('dcfr')
+  const saved = parseStudySolverSettings(JSON.parse(JSON.stringify(settings)))
+  expect(saved).toEqual(settings)
+  const headsUp = { street: 'flop', canSample: true, canSolveHeadsUp: true } as const
+  expect(studyLiveMethod(settings.flop, headsUp)).toEqual({ kind: 'sampled', algorithm: 'vanilla' })
+  expect(studyLiveMethod(settings.flop, { ...headsUp, preferHeadsUp: true })).toEqual({ kind: 'heads-up' })
+  expect(studyLiveMethod(settings.turn, { ...headsUp, street: 'turn' })).toEqual({ kind: 'heads-up' })
+  for (const street of ['preflop', 'turn'] as const) {
+    expect(studyLiveMethod(settings[street], { street, canSample: true, canSolveHeadsUp: false }))
+      .toEqual({ kind: 'unavailable', reason: 'autoMccfrUnavailable' })
   }
 })
 

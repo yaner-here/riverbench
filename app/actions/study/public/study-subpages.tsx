@@ -12,7 +12,7 @@ import { PLO_SOLVED_SPOT_PRESETS, describeOmahaBucketCategory } from './study-gm
 import { studyPloCopy } from './study-plo-copy.ts'
 import { studyPloNode } from './study-plo-solver.ts'
 import { StudyNashConvStatus, StudySolveStatus } from './study-solve-status.tsx'
-import type { StudySolverSettings } from './study-solver-settings.ts'
+import { studyLiveMethod, type StudySolverSettings } from './study-solver-settings.ts'
 import { actionColorMap, buildMatrixGradient } from './study-types.ts'
 import { buildPracticeTrainerHref } from './study-url.ts'
 
@@ -56,11 +56,11 @@ export function PloStudyView(
     const draft = drafts[ploMode]
     const progression = simulateHandProgression(node)
     const ranges = Object.fromEntries(progression.currentActivePositions.map((seat) => [seat, draft.ranges[seat] ?? '']))
-    const { cache, algorithm, allowAutoMccfr } = solverSettings[node.street]
-    const solveUnavailable = cache === 'only' ? study.solveStatus.offlineOnly
-      : algorithm === 'auto' && !allowAutoMccfr ? study.solveStatus.autoMccfrUnavailable
+    const settings = solverSettings[node.street]
+    const method = studyLiveMethod(settings, { street: node.street, canSample: true, canSolveHeadsUp: false })
+    const solveUnavailable = settings.cache === 'only' ? study.solveStatus.offlineOnly
       : !progression.actorPos ? study.solveStatus.noDecision
-      : undefined
+      : method.kind === 'unavailable' ? study.solveStatus[method.reason] : undefined
     const activeSpot = !loading && spot?.gametype === activePloModeId ? spot : undefined
     const liveEvidence = activeSpot?.livePreflopEvidence
     const fullTree = activeSpot?.fullTreeEvidence
@@ -266,7 +266,6 @@ export function PloStudyView(
               locks={[]}
               removeNodelock={(hand) => onRemoveLock?.(hand)}
               solvingCfr={loading && customRangesApplied}
-              fullTreeSelected
               view={customRangesApplied ? 'custom' : 'strategy'}
               solveUnavailable={solveUnavailable}
               onSolve={() => {

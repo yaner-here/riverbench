@@ -24,7 +24,6 @@ type StudyCustomSettingsProps = {
   onBetSizesChange?: (value: string) => void
   onUseCustomRangesClick: () => void
   onImportRange?: (target: string, range: string) => void
-  fullTreeSelected: boolean
   onSolve: () => void
   setSolveButtonLabelRef?: (el: HTMLSpanElement) => void
   onReturnToStrategy: () => void
@@ -52,7 +51,6 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
       onBetSizesChange,
       onUseCustomRangesClick,
       onImportRange,
-      fullTreeSelected,
       onSolve,
       setSolveButtonLabelRef,
       onReturnToStrategy,
@@ -64,7 +62,7 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
       <details class="rw-surface-2" data-tst="study-custom-settings">
         <summary class="rw-study-matrix-card-heading">{copy.customSettings}</summary>
         <div class="rw-study-matrix-card-body flex min-w-0 flex-col gap-2 text-[12px]">
-          {!perSeat && onBetSizesChange && (!fullTreeSelected || useCustomRanges) ? <label class="flex flex-col gap-1">
+          {!perSeat && onBetSizesChange ? <label class="flex flex-col gap-1">
             <span class="text-text-secondary">{copy.betSizes}</span>
             <input
               type="text"
@@ -86,13 +84,6 @@ export function StudyCustomSettings(handle: Handle<StudyCustomSettingsProps>) {
             {copy.customRanges}
           </button>
           {onImportRange ? <StudySavedRangeImport board={board} targets={Object.keys(ranges)} onImport={onImportRange} /> : null}
-          {useCustomRanges && fullTreeSelected && !perSeat ? (
-            <p class="text-text-secondary">
-              {locale === 'zh'
-                ? '自定义范围使用双人 Compact 或单街 CFR+ 求解。'
-                : 'Custom ranges use a heads-up Compact or single-street CFR+ solve.'}
-            </p>
-          ) : null}
           {useCustomRanges ? (
             <div class="grid grid-cols-1 gap-2" data-tst="study-custom-range-fields">
               {perSeat ? <p class="text-text-secondary">{rangeHelp}</p> : null}
