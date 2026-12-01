@@ -2,9 +2,9 @@ import { cards, handClass, parseRange } from '../../data/public/poker.js'
 import { getProfileSpec, createInitialForcedSeats, emitProfileGtoModel, type ProfileSpec, type SizeSpec, type StreetTreeSpec } from '../../data/gto/profile-specs.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, parseBoardCards, postflopCommitmentTarget, simulateHandProgression, SUITS } from '../../data/public/hand-progression.ts'
 import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../data/public/nl25-game-modes.ts'
-import type { FullTreeAlgorithm, FullTreePlan } from '../../data/public/full-tree.ts'
+import type { FullTreeAlgorithm, FullTreePlan, StudySeatRanges } from '../../data/public/full-tree.ts'
 import type { GtoSpotQuery } from '../../data/public/gto-library-types.ts'
-import { studyRanges } from './study-ranges.ts'
+import { manualStudyHands, studyRanges } from './study-ranges.ts'
 
 const CHIPS_PER_BB = 100
 const CHECKDOWN: StreetTreeSpec = { maxRaises: 0, bets: [], raises: [] }
@@ -38,6 +38,7 @@ function holdemCombos(boardSize: number, holes: number) {
 
 export function prepareFullTreePlan(
   query: GtoSpotQuery, algorithm: FullTreeAlgorithm, iterations?: number, _nashConvTarget?: number | null,
+  seatRanges: StudySeatRanges = {},
 ): FullTreePlan {
   const profile = getProfileSpec(query.gametype)
   const depthBb = Number(query.depth)
@@ -78,9 +79,10 @@ export function prepareFullTreePlan(
   }
 
   const nl25Limp = profile.id === NL25_LIMP_PROFILE
-  const calibratedOpening = nl25Limp && depthBb === 30 && !steps.length
+  const overrides = manualStudyHands(profile, position, seatRanges, rawBoard, canonicalSuitToOriginal)
+  const calibratedOpening = !overrides.size && nl25Limp && depthBb === 30 && !steps.length
   const forced = createInitialForcedSeats(profile, depthBb, CHIPS_PER_BB)
-  const ranges = studyRanges(profile, position, board)
+  const ranges = studyRanges(profile, position, board, overrides)
   const seats = forced.seats.map((seat, i) => ({ ...seat, hands: ranges.hands[i]! }))
   const preflopMenu: StreetTreeSpec = {
     maxRaises: nl25Limp || profile.seats.length < 6 ? 3 : 2,
@@ -121,11 +123,20 @@ export function prepareFullTreePlan(
   ].join(' ')
   const holeCount = holdEm ? 2 : profile.variant === 'plo5' ? 5 : 4
   const fullCombos = holdemCombos(board.length, holeCount)
+  const manualActorHands = overrides.get(profile.seats[actor]!)
+  const actorClasses = holdEm
+    ? manualActorHands?.length
+      ? manualActorHands.map(({ cards: hole }) => {
+        const [a, b] = cards(hole.join('')) as number[]
+        return handClass(a!, b!)
+      })
+      : parseRange('*', cards(board.join(''))).map(({ a, b }) => handClass(a, b))
+    : undefined
   return {
     algorithm, variant: profile.variant, actorPos: profile.seats[actor]!, villainPos: position.villainPos,
     potType: position.potType, model, trace, canonicalSuitToOriginal, sampledOpening: calibratedOpening || undefined,
     sampledStudy: !calibratedOpening || undefined, conditionedActions: ranges.conditionedActions,
-    actorRangeClasses: holdEm ? new Set(parseRange('*', cards(board.join(''))).map(({ a, b }) => handClass(a, b))).size : undefined,
+    actorRangeClasses: actorClasses ? new Set(actorClasses).size : undefined,
     combinationsBySeat: Object.fromEntries(profile.seats.map((pos, i) => [
       pos, ranges.hands[i]!.length || (position.currentActivePositions.includes(pos) ? fullCombos : 0),
     ])),

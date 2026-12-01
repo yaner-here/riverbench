@@ -71,6 +71,7 @@ export const routes = route({
     redeemCode: post('/payments/redeem-code(/)'),
     gameModes: get('/game-modes(/)'),
     spotSolution: get('/solutions/spot-solution(/)'),
+    fullTreePlan: post('/solutions/full-tree-plan(/)'),
     boardUsage: get('/solutions/board-usage(/)'),
     aggregatedReports: get('/solutions/aggregated-reports(/)'),
     savedSpotsList: get('/solutions/saved-spots(/)'),

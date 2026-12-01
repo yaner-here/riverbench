@@ -1,6 +1,8 @@
-import { cards, deck, parseRange, score } from '../../data/public/poker.js'
+import type { StudySeatRanges } from '../../data/public/full-tree.ts'
+import { cards, cardText, deck, parseRange, score } from '../../data/public/poker.js'
 import type { HandProgressionState } from '../../data/public/hand-progression.ts'
 import type { ProfileSpec } from '../../data/gto/profile-specs.ts'
+import { StudySeatRangeError } from '../solutions.ts'
 
 type Hand = { cards: string[]; weight: number }
 type Observation = {
@@ -58,6 +60,75 @@ const SUIT_PERMUTATIONS = [0, 1, 2, 3].flatMap((a, _, suits) =>
   }))
 const FACTORIAL = [1, 1, 2, 6, 24]
 
+function parseOmahaStudyRange(terms: readonly string[], holeCount: number, blocked: readonly number[]) {
+  const holdings = new Map<string, { cards: number[]; weight: number }>()
+  for (const term of terms) {
+    const [token, rawWeight, ...extra] = term.split(':')
+    const weight = rawWeight === undefined ? 1 : Number(rawWeight)
+    if (extra.length || rawWeight === '' || !Number.isFinite(weight) || weight < 0 || weight > 1) {
+      throw new StudySeatRangeError('范围权重须介于 0 和 1。', 'Weights must be between 0 and 1.')
+    }
+    const hole = (cards(token) as number[]).sort((a, b) => a - b)
+    if (hole.length !== holeCount) {
+      throw new StudySeatRangeError(`每个范围项须提供 ${holeCount} 张不同的底牌。`,
+        `Each range entry needs ${holeCount} distinct hole cards.`)
+    }
+    if (hole.some((card) => blocked.includes(card))) continue
+    const key = hole.join(',')
+    if (weight > 0) holdings.set(key, { cards: hole, weight })
+    else holdings.delete(key)
+  }
+  return [...holdings.values()]
+}
+
+export function manualStudyHands(
+  profile: ProfileSpec,
+  state: HandProgressionState,
+  input: StudySeatRanges,
+  originalBoard: string,
+  canonicalSuitToOriginal?: readonly number[],
+): ReadonlyMap<string, Hand[]> {
+  const blocked = cards(originalBoard) as number[]
+  const holeCount = profile.variant === 'plo5' ? 5 : profile.variant === 'plo4' ? 4 : 2
+  const result = new Map<string, Hand[]>()
+  const toCanonical = (card: number) => cardText(canonicalSuitToOriginal
+    ? (card & ~3) + canonicalSuitToOriginal.indexOf(card % 4)
+    : card)
+  for (const [pos, inputRange] of Object.entries(input)) {
+    const range = inputRange.trim()
+    if (!range) continue
+    if (!state.currentActivePositions.includes(pos)) {
+      throw new StudySeatRangeError(`当前节点没有仍在局内的 ${pos} 座位。`, `${pos} is not active at this node.`)
+    }
+    try {
+      if (range === '*') {
+        // An empty native range draws uniformly from the remaining cards.
+        result.set(pos, [])
+        continue
+      }
+      const terms = range.split(/[\s,;]+/).filter(Boolean)
+      if (holeCount === 2 && terms.length > 2048) {
+        throw new StudySeatRangeError('德州范围最多可填写 2,048 项。', 'A Hold’em range can contain up to 2,048 entries.')
+      }
+      const holdings = holeCount === 2
+        ? parseRange(range, blocked).map(({ a, b, w }) => ({ cards: [a, b], weight: w }))
+        : parseOmahaStudyRange(terms, holeCount, blocked)
+      if (!holdings.length) {
+        throw new StudySeatRangeError('没有权重大于零且未被公共牌阻挡的组合。',
+          'No combinations have positive weight and avoid the board cards.')
+      }
+      result.set(pos, holdings.map((holding) => ({ cards: holding.cards.map(toCanonical), weight: holding.weight })))
+    } catch (error) {
+      const zh = error instanceof Error ? error.message : '范围格式无效。'
+      const en = error instanceof StudySeatRangeError ? error.en : holeCount === 2
+        ? 'Enter valid classes or exact two-card combinations with weights between 0 and 1.'
+        : `Enter exact combinations of ${holeCount} distinct cards.`
+      throw new StudySeatRangeError(`${pos} 范围：${zh}`, `${pos} range. ${en}`)
+    }
+  }
+  return result
+}
+
 function sampledOmahaHoles(holeCount: number, seed: number) {
   function next(bound: number) {
     seed ^= seed << 13
@@ -95,8 +166,12 @@ function sampledOmahaHoles(holeCount: number, seed: number) {
  * modelled tail. The strength model is an estimate of prior strategy, carried
  * separately from the native continuation solve and its sampling evidence.
  */
-export function studyRanges(profile: ProfileSpec, state: HandProgressionState, publicBoard: readonly string[]) {
+export function studyRanges(profile: ProfileSpec, state: HandProgressionState, publicBoard: readonly string[],
+  overrides: ReadonlyMap<string, Hand[]> = new Map(),
+) {
   const board = cards(publicBoard.join('')) as number[]
+  const forcedCardsBySeat = [...overrides].map(([pos, hands]) => [pos, hands[0]?.cards.filter((card) =>
+    hands.every((hand) => hand.cards.includes(card))) ?? []] as const)
   const observations = new Map(profile.seats.map((pos) => [pos, [] as Observation[]]))
   for (const step of state.preflop.steps) {
     const pos = profile.seats.indexOf(step.pos)
@@ -129,6 +204,19 @@ export function studyRanges(profile: ProfileSpec, state: HandProgressionState, p
     return out
   }
   const hands = profile.seats.map((pos, seat): Hand[] => {
+    // A card present in every holding of a manual range can never appear at
+    // another seat, including a folded seat with an estimated range.
+    const dealtElsewhere = new Set(forcedCardsBySeat.flatMap(([other, forced]) => other === pos ? [] : forced))
+    const override = overrides.get(pos)
+    if (override) {
+      if (!override.length || !dealtElsewhere.size) return override
+      const compatible = override.filter((hand) => hand.cards.every((card) => !dealtElsewhere.has(card)))
+      if (!compatible.length) {
+        throw new StudySeatRangeError(`${pos} 范围与其他座位的指定底牌冲突。`,
+          `The ${pos} range conflicts with cards required by another seat.`)
+      }
+      return compatible
+    }
     const actions = observations.get(pos)!
     if (!actions.length) return []
     const candidates = holdem ?? sampledOmahaHoles(holeCount, 0x9E3779B9 ^ (seat * 149 + 1))
@@ -142,11 +230,19 @@ export function studyRanges(profile: ProfileSpec, state: HandProgressionState, p
       cache.set(key, values)
       return values
     })
-    return candidates.filter((hole) => hole.every((card) => !board.includes(card))).map((hole) => ({
+    const compatible = candidates.filter((hole) => hole.every((card) => !board.includes(card) && !dealtElsewhere.has(deck[card]!)))
+    if (dealtElsewhere.size && !compatible.length) {
+      throw new StudySeatRangeError(`无法为 ${pos} 估算与其他座位兼容的范围。`,
+        `Unable to estimate a compatible range for ${pos}.`)
+    }
+    return compatible.map((hole) => ({
       cards: hole.map((id) => deck[id]!),
       weight: actions.reduce((weight, action, i) =>
         weight * chanceOfAction(action, estimates[i]?.get(hole) ?? preflopStrength(hole)), 1),
     }))
   })
-  return { hands, conditionedActions: [...observations.values()].reduce((sum, actions) => sum + actions.length, 0) }
+  return {
+    hands,
+    conditionedActions: [...observations].reduce((sum, [pos, actions]) => sum + (overrides.has(pos) ? 0 : actions.length), 0),
+  }
 }

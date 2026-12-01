@@ -1,13 +1,13 @@
 import { classifyOmahaBucket } from '../../../data/public/browser-cfr.ts'
-import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan } from '../../../data/public/full-tree.ts'
+import type { FullTreeAlgorithm, FullTreeBudget, FullTreePlan, StudySeatRanges } from '../../../data/public/full-tree.ts'
 import { DEFAULT_HOLDEM_BET_PCTS, postflopCommitmentTarget, SUITS } from '../../../data/public/hand-progression.ts'
 import { cards, cardText, handClass, parseRange } from '../../../data/public/poker.js'
 import { classifyPostflopCombo } from '../../../data/public/postflop-hand-category.ts'
 import { runFullTreeSolve } from '../../../data/public/solver-client.ts'
-import { jsCardToNative, nativeCardToJs } from '../../../data/public/wasm-solver.ts'
+import { jsCardToNative, nativeCardToJs, type CompactSolveRow } from '../../../data/public/wasm-solver.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import type { ComboItem, GtoBreakdownBucket, MatrixCell, SpotAction } from '../../../data/public/gto-library-types.ts'
-import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
+import { createEmptyHoldemMatrix, type SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import type { NodelockEntry } from './study-types.ts'
 
 function summarizeFullTreeBreakdown(combos: readonly ComboItem[]): GtoBreakdownBucket[] {
@@ -51,27 +51,60 @@ function summarizeFullTreeBreakdown(combos: readonly ComboItem[]): GtoBreakdownB
   }))
 }
 
+function expandSampledPreflopRows(rows: CompactSolveRow[], holes: ReturnType<typeof parseRange>) {
+  const byClass = new Map(rows.map((row) => {
+    const [a, b] = row.information_set.split(',').map((id) => nativeCardToJs(Number(id)))
+    return [handClass(a!, b!), row]
+  }))
+  const classWeights = new Map<string, number>()
+  for (const { a, b, w } of holes) {
+    const hand = handClass(a, b)
+    classWeights.set(hand, (classWeights.get(hand) ?? 0) + w)
+  }
+  return holes.flatMap(({ a, b, w }) => {
+    const hand = handClass(a, b)
+    const row = byClass.get(hand)
+    if (!row) return []
+    const [first, second] = [jsCardToNative(a), jsCardToNative(b)].sort((x, y) => x - y)
+    // Native preflop policy is reported per class. Apportion its mass across
+    // the configured holes, retaining their relative input weights.
+    return [{ ...row, information_set: `${first},${second},|`, reach: row.reach * (w / classWeights.get(hand)!) }]
+  })
+}
+
 export async function solveStudyFullTree(
   preview: SpotSolutionModel, algorithm: FullTreeAlgorithm, { iterations, nashConvTarget }: FullTreeBudget, signal: AbortSignal,
   onProgress?: (percent: number) => void,
   locks: readonly NodelockEntry[] = [],
+  seatRanges?: StudySeatRanges,
 ): Promise<SpotSolutionModel> {
   const params = spotSolutionSearchParams(preview)
   params.set('cache_policy', 'bypass')
   params.set('full_tree_algorithm', algorithm)
   if (iterations !== undefined) params.set('full_tree_iterations', String(iterations))
   if (nashConvTarget !== undefined) params.set('full_tree_nash_conv_target', nashConvTarget === null ? 'off' : String(nashConvTarget))
-  const response = await fetch(`${routes.workbenchApi.spotSolution.href()}?${params}`, { signal })
+  const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
+  const response = edited
+    ? await fetch(`${routes.workbenchApi.fullTreePlan.href()}?${params}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ seatRanges }), signal,
+    })
+    : await fetch(`${routes.workbenchApi.spotSolution.href()}?${params}`, { signal })
   const payload = await response.json() as { plan?: FullTreePlan; error?: string }
   if (!response.ok || !payload.plan) throw new Error(payload.error ?? `无法准备全树模型（HTTP ${response.status}）`)
   const plan = payload.plan
+  const plo = plan.variant !== 'nlhe'
+  const boardCards = cards(preview.board).filter((card) => card !== undefined)
+  const actorRange = !plo ? seatRanges?.[plan.actorPos]?.trim() : undefined
+  const manualHoles = actorRange && actorRange !== '*' ? parseRange(actorRange, boardCards) : undefined
   if (locks.length) {
     const toCanonical = (id: number) => cardText(plan.canonicalSuitToOriginal
       ? (id & ~3) + plan.canonicalSuitToOriginal.indexOf(id % SUITS.length)
       : id)
+    const manualCombos = manualHoles && new Set(manualHoles.map(({ a, b }) => a * 52 + b))
     const records = locks.flatMap(({ hand, probs }) => {
       const holeSets = plan.variant === 'nlhe'
-        ? parseRange(hand, cards(preview.board)).map(({ a, b }) => [a, b])
+        ? parseRange(hand, boardCards).filter(({ a, b }) => !manualCombos || manualCombos.has(a * 52 + b))
+          .map(({ a, b }) => [a, b])
         : [cards(preview.combos.find((combo) => combo.hand === hand)?.combo ?? '') as number[]].filter((hole) => hole.length >= 4)
       const actions = preview.actions.map((action) => {
         const kind = action.kind === 'bet' || action.kind === 'raise' || action.kind === 'allin'
@@ -84,25 +117,27 @@ export async function solveStudyFullTree(
   }
   onProgress?.(1)
   const result = await runFullTreeSolve(plan, signal, onProgress)
-  const plo = plan.variant !== 'nlhe'
   const sampled = result.sampledPreflop ?? result.sampledStudy
-  const holdemHoles = plo ? [] : parseRange('*', cards(preview.board))
+  const holdemHoles = plo ? [] : parseRange('*', boardCards)
   const possibleCombos = new Map<string, number>()
   for (const { a, b } of holdemHoles) {
     const hand = handClass(a, b)
     possibleCombos.set(hand, 1 + (possibleCombos.get(hand) ?? 0))
   }
-  const rootRows = sampled && !plo && preview.street === 'preflop' ? new Map(result.rows.map((row) => {
-    const [a, b] = row.information_set.split(',').map((id) => nativeCardToJs(Number(id)))
-    return [handClass(a!, b!), row]
-  })) : undefined
-  // Sampled opening policies share all suit-equivalent combinations in a class.
-  const rows = rootRows ? holdemHoles.flatMap(({ a, b }) => {
-    const [first, second] = [jsCardToNative(a), jsCardToNative(b)].sort((x, y) => x - y)
-    const hand = handClass(a, b)
-    const row = rootRows.get(hand)
-    return row ? [{ ...row, information_set: `${first},${second},|`, reach: row.reach / possibleCombos.get(hand)! }] : []
-  }) : result.rows
+  let rows = result.rows
+  if (sampled && !plo && preview.street === 'preflop') {
+    let eligibleHoles = manualHoles ?? holdemHoles
+    for (const [seat, rawRange] of Object.entries(seatRanges ?? {})) {
+      const range = rawRange.trim()
+      if (!range || range === '*' || seat === plan.actorPos) continue
+      const opponents = parseRange(range, boardCards)
+      // The native result reports classes. A class reach does not make an
+      // exact holding possible if it blocks every holding at another seat.
+      eligibleHoles = eligibleHoles.filter(({ a, b }) => opponents.some((opponent) =>
+        a !== opponent.a && a !== opponent.b && b !== opponent.a && b !== opponent.b))
+    }
+    rows = expandSampledPreflopRows(rows, eligibleHoles)
+  }
   const mass = rows.reduce((sum, row) => sum + row.reach, 0)
   const evScale = result.prizePool > 0 ? 100 / result.prizePool : 1 / result.chipsPerBb
   const actions = result.rows[0]!.actions.map((action): SpotAction => {
@@ -124,7 +159,6 @@ export async function solveStudyFullTree(
   })
   const groups = new Map<string, { cell: MatrixCell; mass: number }>()
   const combos: ComboItem[] = []
-  const boardCards = cards(preview.board).filter((card) => card !== undefined)
   let avgEv = 0
   let avgEq = 0
   for (const row of rows) {
@@ -169,6 +203,7 @@ export async function solveStudyFullTree(
     combos.push(combo)
   }
   const hands: Record<string, MatrixCell> = {}
+  const handCoverage: SpotSolutionModel['handCoverage'] = manualHoles ? {} : edited ? undefined : preview.handCoverage
   const maxReach = Math.max(0, ...[...groups].map(([hand, { mass }]) => mass / (possibleCombos.get(hand) ?? 1)))
   for (const [hand, { cell, mass: handMass }] of groups) {
     cell.reach = maxReach > 0 ? handMass / ((possibleCombos.get(hand) ?? 1) * maxReach) : 0
@@ -181,12 +216,20 @@ export async function solveStudyFullTree(
     }
     hands[hand] = cell
   }
+  if (manualHoles && handCoverage) {
+    for (const { a, b } of manualHoles) {
+      const hand = handClass(a, b)
+      const coverage = handCoverage[hand] ??= { input: 0, solved: hands[hand]?.combos ?? 0 }
+      coverage.input++
+    }
+  }
   return {
     ...preview, solvedInBrowser: true, ...(sampled ? { preflopActionPreview: false } : {}), solverBackend: 'wasm_full_tree', solverEngine: result.engine, actions, combos, avgEv, avgEq,
     iterations: result.iterations, elapsedMs: result.elapsedMs, potBb: result.pot / result.chipsPerBb,
     stackBb: result.stack / result.chipsPerBb, potType: plan.potType, actorPos: plan.actorPos, villainPos: plan.villainPos,
     heroRangeCount: combos.length, villainRangeCount: plan.combinationsBySeat[plan.villainPos] ?? 0,
-    matrix: plo ? preview.matrix : { ...preview.matrix, ...hands }, ploBuckets: plo ? hands : undefined,
+    matrix: plo ? preview.matrix : { ...(edited ? createEmptyHoldemMatrix() : preview.matrix), ...hands },
+    ploBuckets: plo ? hands : undefined, handCoverage,
     breakdown: !plo && boardCards.length >= 3 ? summarizeFullTreeBreakdown(combos) : [],
     fullTreeEvidence: {
       iterationBudget: sampled ? result.iterations : iterations,
