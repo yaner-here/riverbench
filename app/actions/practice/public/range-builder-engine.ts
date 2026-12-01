@@ -5,10 +5,13 @@ export type RangeBrush = 'Raise' | 'Call' | 'Check' | 'Fold'
 export type RangeDifficulty = 'easy' | 'medium' | 'hard'
 export type RangeGridState = RangeStrategyGrid
 
+export const rangeCellColorTokens = ['--clr-R1', '--clr-C', '--clr-blue', '--palette-paper-elevation4'] as const
+const rangeCellColors = rangeCellColorTokens.map((token) => `var(${token})`)
+
 export const rangeBrushColors: Record<RangeBrush, string> = {
-  Raise: 'var(--clr-R1)',
-  Call: 'var(--clr-C)',
-  Check: 'var(--clr-blue)',
+  Raise: rangeCellColors[0]!,
+  Call: rangeCellColors[1]!,
+  Check: rangeCellColors[2]!,
   Fold: 'var(--clr-F)',
 }
 
@@ -18,30 +21,35 @@ export interface RangeBuilderHistory {
   future: RangeGridState[]
 }
 
-const unmarkedRangeColor = 'var(--palette-paper-elevation4)'
-
-export function rangeCellAppearance(cell: Record<string, number> | undefined) {
+export function rangeCellBoundaries(cell: Record<string, number> | undefined) {
   const weights = { raise: 0, call: 0, check: 0 }
   for (const [action, weight] of Object.entries(cell ?? {})) {
     const kind = rangeStrategyActionKind(action)
     if (kind && kind !== 'fold') weights[kind] += weight
   }
 
+  const raise = Math.min(1, Math.max(0, weights.raise))
+  const call = Math.min(1, raise + Math.max(0, weights.call))
+  const check = Math.min(1, call + Math.max(0, weights.check))
+  return [raise, call, check] as const
+}
+
+export function rangeCellAppearance(cell: Record<string, number> | undefined) {
+  const boundaries = rangeCellBoundaries(cell)
+  const unmarkedColor = rangeCellColors[3]!
+  const markedPct = boundaries[2] * 100
+  if (markedPct === 0) return { background: unmarkedColor, markedPct }
+
   const stops: string[] = []
-  let markedPct = 0
-  for (const [kind, color] of [
-    ['raise', rangeBrushColors.Raise],
-    ['call', rangeBrushColors.Call],
-    ['check', rangeBrushColors.Check],
-  ] as const) {
-    if (weights[kind] <= 0) continue
-    const nextPct = Math.min(100, markedPct + weights[kind] * 100)
-    stops.push(`${color} ${markedPct.toFixed(4)}% ${nextPct.toFixed(4)}%`)
-    markedPct = nextPct
+  let startPct = 0
+  for (const [index, boundary] of boundaries.entries()) {
+    const endPct = boundary * 100
+    if (endPct <= startPct) continue
+    stops.push(`${rangeCellColors[index]} ${startPct.toFixed(4)}% ${endPct.toFixed(4)}%`)
+    startPct = endPct
   }
 
-  if (!stops.length) return { background: unmarkedRangeColor, markedPct }
-  stops.push(`${unmarkedRangeColor} ${markedPct.toFixed(4)}% 100%`)
+  stops.push(`${unmarkedColor} ${markedPct.toFixed(4)}% 100%`)
   return { background: `linear-gradient(90deg, ${stops.join(', ')})`, markedPct }
 }
 

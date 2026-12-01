@@ -9,7 +9,7 @@ import { DEFAULT_GAME_MODES } from '../app/actions/study/public/study-gmf.ts'
 import { computePreflopFallbackSpot } from '../app/data/public/preflop-spot.ts'
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 import { solveCustomSpotInBrowser } from '../app/data/public/browser-cfr.ts'
-import { cards, cardText, handClass, parseRange } from '../app/data/public/poker.js'
+import { cards, cardText, grid as handClasses, handClass, parseRange } from '../app/data/public/poker.js'
 import type { BrowserSolveRequest } from '../app/data/public/solver-client.ts'
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/gto-schema.ts'
@@ -1126,10 +1126,42 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
       await cdp.clickSelector(tst('range-strategy-save'))
       await waitFor(`Array.from(document.querySelectorAll('${tst('range-strategy-load')}')).some(card => card.innerText.includes(${JSON.stringify(title)}))`)
     }
-    const mirroredCell = (card: string, hand: string) => `${card} ${tst('range-strategy-thumbnail')} [data-hand="${hand}"]`
-    const thumbnailPaint = (card: string, hand: string) => cdp.eval<string>(
-      `getComputedStyle(document.querySelector(${JSON.stringify(mirroredCell(card, hand))})).backgroundImage`,
-    )
+    const thumbnail = (card: string) => `${card} canvas${tst('range-strategy-thumbnail')}`
+    const checkThumbnail = async (
+      card: string, hand: string, samples: Array<[fraction: number, color: string]>,
+    ) => {
+      const selector = JSON.stringify(thumbnail(card))
+      const index = handClasses.indexOf(hand)
+      await waitFor(`(() => {
+        const canvas = document.querySelector(${selector});
+        if (!canvas) return false;
+        const context = canvas.getContext('2d');
+        const style = getComputedStyle(canvas);
+        const gap = 4;
+        const cell = (canvas.width - 12 * gap) / 13;
+        const left = (${index} % 13) * (cell + gap);
+        const middle = Math.floor(Math.floor(${index} / 13) * (cell + gap) + cell / 2);
+        const swatch = document.createElement('canvas');
+        swatch.width = swatch.height = 1;
+        const color = swatch.getContext('2d');
+        return ${JSON.stringify(samples)}.every(([fraction, property]) => {
+          color.clearRect(0, 0, 1, 1);
+          color.fillStyle = style.getPropertyValue(property).trim();
+          color.fillRect(0, 0, 1, 1);
+          const expected = color.getImageData(0, 0, 1, 1).data;
+          const pixel = context.getImageData(Math.floor(left + fraction * cell), middle, 1, 1).data;
+          return expected[3] > 0 && pixel.every((part, index) => part === expected[index]);
+        });
+      })()`)
+      expect(await cdp.eval(`document.querySelectorAll(${selector}).length`)).toBe(1)
+      expect(await cdp.eval(`document.querySelector(${selector}).childElementCount`)).toBe(0)
+    }
+    const mixedPreview: Array<[number, string]> = [
+      [0.35, '--clr-R1'], [0.63, '--clr-R1'], [0.9, '--clr-C'],
+    ]
+    const editedPreview: Array<[number, string]> = [
+      [0.35, '--clr-R1'], [0.63, '--clr-C'], [0.9, '--palette-paper-elevation4'],
+    ]
     const readScore = () => cdp.eval<string | undefined>(control('range-editor-assessment-score') + '?.textContent.trim()')
 
     const practiceUrl = new URL('/practice/range', server.url).href
@@ -1137,8 +1169,7 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await cdp.clickSelector(tst('range-strategy-new'))
     expect(await cdp.eval(control('range-strategy-library') + '.innerText')).toMatch(/\p{Script=Han}/u)
     const defensePreset = tst('range-strategy-preset-bb-vs-btn-srp')
-    expect(await cdp.eval(`document.querySelectorAll('${defensePreset} ${tst('range-strategy-thumbnail')} [data-hand]').length`)).toBe(169)
-    expect(await thumbnailPaint(defensePreset, 'AQs')).toContain('75%')
+    await checkThumbnail(defensePreset, 'AQs', mixedPreview)
     await cdp.clickSelector(defensePreset)
     await cdp.clickSelector(tst('btn-rb-reset'))
     await paint(1, 1, 75)
@@ -1171,20 +1202,58 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
     await cdp.navigate(practiceUrl)
     const savedCard = `${tst('range-strategy-load')}[data-strategy-id="${strategy.id}"]`
     await waitFor(`Boolean(document.querySelector('${savedCard}'))`)
-    expect(await cdp.eval(`document.querySelectorAll('${savedCard} ${tst('range-strategy-thumbnail')} [data-hand]').length`)).toBe(169)
-    expect(await thumbnailPaint(savedCard, 'AKs')).toContain('75%')
+    await checkThumbnail(savedCard, 'AKs', mixedPreview)
     await cdp.clickSelector(savedCard)
     expect(await cdp.eval(`document.querySelector('${savedCard}').getAttribute('aria-pressed')`)).toBe('true')
     expect(await cdp.eval(control('range-strategy-name') + '.value')).toBe(strategy.name)
     expect(await cdp.eval(control('range_table_cell_0_1') + '.textContent')).toContain('100%')
 
+    const canvases = 'canvas[data-tst="range-strategy-thumbnail"]'
+    await cdp.eval(`(() => {
+      const previews = Array.from(document.querySelectorAll('${canvases}'));
+      const prototype = CanvasRenderingContext2D.prototype;
+      const original = new Map();
+      window.rangePreviewProbe = { previews, paints: 0 };
+      for (const name of ['clearRect', 'fillRect', 'drawImage', 'putImageData']) {
+        original.set(name, prototype[name]);
+        prototype[name] = function (...args) {
+          if (previews.includes(this.canvas)) window.rangePreviewProbe.paints++;
+          return original.get(name).apply(this, args);
+        };
+      }
+      window.rangePreviewProbe.restore = () => {
+        for (const [name, method] of original) prototype[name] = method;
+      };
+    })()`)
     await paint(1, 1, 50)
+    await cdp.clickSelector(tst('btn-rb-undo'))
+    await paint(1, 1, 50)
+    expect(await cdp.eval(`(() => {
+      const { previews, paints, restore } = window.rangePreviewProbe;
+      restore();
+      const mounted = Array.from(document.querySelectorAll('${canvases}'));
+      return { sameOrder: mounted.length === previews.length && mounted.every((canvas, index) =>
+        canvas === previews[index]), paints };
+    })()`)).toEqual({ sameOrder: true, paints: 0 })
+    await checkThumbnail(savedCard, 'AKs', mixedPreview)
     await save('Weighted BB defense revised')
     const edited = await readStrategies()
     expect(edited).toHaveLength(1)
     expect(edited[0]).toMatchObject({ id: strategy.id, name: 'Weighted BB defense revised' })
     expect(Object.values(edited[0]!.grid.AKs!).sort()).toEqual([0.25, 0.5])
-    expect(await thumbnailPaint(savedCard, 'AKs')).toContain('50%')
+    await checkThumbnail(savedCard, 'AKs', editedPreview)
+
+    await cdp.eval(`(() => {
+      const root = document.documentElement;
+      window.previousRaiseColor = root.style.getPropertyValue('--clr-R1');
+      root.style.setProperty('--clr-R1', '#2471a3');
+      window.dispatchEvent(new CustomEvent('rwb:appearance-change'));
+    })()`)
+    await checkThumbnail(savedCard, 'AKs', editedPreview)
+    await cdp.eval(`(() => {
+      document.documentElement.style.setProperty('--clr-R1', window.previousRaiseColor);
+      window.dispatchEvent(new CustomEvent('rwb:appearance-change'));
+    })()`)
 
     await cdp.clickSelector('button[data-tst^="range-strategy-preset-"]')
     expect(await cdp.eval(control('range_table_cell_0_0') + '.textContent')).toContain('100%')
@@ -1197,6 +1266,7 @@ test.skipIf(!findBrowserExecutable())('Practice compares the live draft and prev
 
     await cdp.setViewport(390, 844)
     await assertNoOverflow(cdp, 'Practice saved strategies @390x844')
+    await checkThumbnail(savedCard, 'AKs', editedPreview)
     const clippedHands = await cdp.eval<string[]>(`Array.from(
       document.querySelectorAll('[data-tst^="range_table_cell_0_"] > span'),
     ).filter(label => label.scrollWidth > label.clientWidth + 1).map(label => label.textContent)`)
