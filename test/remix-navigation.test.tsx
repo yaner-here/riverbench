@@ -2,6 +2,7 @@ import { expect, test } from 'bun:test'
 import type { RemixNode } from 'remix/component'
 import { renderToStream } from 'remix/component/server'
 import { DashboardView } from '../app/actions/public/dashboard-view.tsx'
+import { logoutCookie } from '../app/middleware/auth.ts'
 import { WorkbenchNavigation, routeHref } from '../app/ui/public/navigation.tsx'
 
 const resolveClientEntry = async (_id: string, component: { name: string }) => ({
@@ -20,7 +21,7 @@ test('Remix SSR owns the RiverBench top nav, variant switcher, and fallback href
   expect(html).toContain('<header class="rw-topbar"')
   expect(html).toContain('href="/"')
   expect(html).toContain('href="/play"')
-  expect(html).toContain('href="/study/study"')
+  expect(html).toContain('href="/study/strategy"')
   expect(html).toContain('href="/practice/play"')
   expect(html).toContain('href="/analyze/hands"')
   expect(html).not.toContain('href="/tools"')
@@ -36,7 +37,7 @@ test('Remix SSR renders RiverBench Dashboard shortcuts and telemetry cards', asy
   expect(html).toContain('Dashboard')
   expect(html).toContain('使用指南')
   for (const [page, sub] of [
-    ['study', 'study'],
+    ['study', 'strategy'],
     ['practice', 'trainer'],
     ['analyze', 'uploads'],
     ['practice', 'range'],
@@ -75,18 +76,38 @@ test('Analyze and Study top-level destinations mark active nav link cleanly', as
   expect(analyzeHtml).toContain('data-initial-subpage="hands"')
   expect(analyzeHtml).toMatch(/href="\/analyze\/hands"[^>]*aria-current="page"/)
 
-  const studyRes = await router.fetch(new Request('http://127.0.0.1/study/study'))
+  const studyRes = await router.fetch(new Request('http://127.0.0.1/study/strategy'))
   expect(studyRes.status).toBe(200)
   const studyHtml = await studyRes.text()
   expect(studyHtml).toContain('data-initial-page="study"')
-  expect(studyHtml).toContain('data-initial-subpage="study"')
-  expect(studyHtml).toMatch(/href="\/study\/study"[^>]*aria-current="page"/)
+  expect(studyHtml).toContain('data-initial-subpage="strategy"')
+  expect(studyHtml).toMatch(/href="\/study\/strategy"[^>]*aria-current="page"/)
+})
+
+test('legacy Study URLs redirect to the canonical strategy route with the complete query', async () => {
+  const { router } = await import('../app/router.ts')
+  const query = '?gametype=Cash6mGeneral_6mNL25R25&depth=30&board=Ts7h3s&preflop_actions=F-F-F-R2.5-F-C&history_spot=0&tag=a%20b&tag=c'
+  for (const path of ['/study', '/study/study']) {
+    const response = await router.fetch(new Request(`http://127.0.0.1${path}${query}`))
+    expect(response.status).toBe(308)
+    expect(response.headers.get('Location')).toBe('/study/strategy' + query)
+  }
+})
+
+test('Study aliases, strategy and reports preserve the signed-out login redirect', async () => {
+  const { router } = await import('../app/router.ts')
+  const cookie = (await logoutCookie.serialize('1')).split(';')[0]!
+  for (const route of ['/study', '/study/study', '/study/strategy', '/study/reports']) {
+    const response = await router.fetch(new Request('http://127.0.0.1' + route, { headers: { cookie } }))
+    expect(response.status).toBe(302)
+    expect(response.headers.get('Location')).toBe('/login')
+  }
 })
 
 test('each mega-menu disclosure button exposes accessibility attributes', async () => {
   const html = await renderHtml(<WorkbenchNavigation page="practice" />)
   for (const [name, href] of [
-    ['Study', '/study/study'],
+    ['Study', '/study/strategy'],
     ['Practice', '/practice/play'],
     ['Analyze', '/analyze/hands'],
   ]) {

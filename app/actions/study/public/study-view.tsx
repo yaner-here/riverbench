@@ -430,8 +430,7 @@ export const StudyPage = clientEntry(
         dataTab: activeDataTab,
         ...location,
       })
-      const basePath = window.location.pathname.startsWith('/solutions') ? '/solutions' : '/study'
-      return basePath === '/solutions' ? `/solutions?${qs}` : `${routeHref('study', tabToWrite)}?${qs}`
+      return `${routeHref('study', tabToWrite)}?${qs}`
     }
 
     const syncBrowserUrl = (tabToWrite: StudyTab, mode: 'push' | 'replace' = 'replace') => {
@@ -1154,9 +1153,6 @@ export const StudyPage = clientEntry(
             actor: 'OOP',
             facingBetBb: 0,
             locks: [],
-          }
-          if (window.location.pathname === '/solutions/plo') {
-            window.history.replaceState(null, '', '/solutions?strategy_view=strategy')
           }
           syncBrowserUrl('strategy')
           void loadGameModesAndSaved()

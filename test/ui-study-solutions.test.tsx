@@ -24,10 +24,10 @@ import { buildPracticeTrainerHref, parseStudySearchParams } from '../app/actions
 import { DEFAULT_SOLVED_NLH_SPOT as DEFAULT_OFFLINE_SPOT } from '../app/actions/study/public/default-solved-spot.ts'
 
 describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
-  test('SSR renders /solutions, /solutions/plo and /play cleanly while removed sections return 404', async () => {
+  test('SSR renders canonical Study, legacy Solutions and Play while removed sections return 404', async () => {
     const routesToCheck: Array<[string, string[]]> = [
       [
-        '/solutions?strategy_view=strategy',
+        '/study/strategy',
         [
           'rw-spot-bar',
           'rw-action-rail',
@@ -44,8 +44,11 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
           '当前节点暂无策略数据。',
           'data-tst="study-section-filters"',
           'data-tst="study-poker-table"',
+          'id="study-data-overview"',
         ],
       ],
+      ['/study/reports', ['id="study-data-reports"', 'data-tst="study-report-filters"', '全部翻牌']],
+      ['/solutions?strategy_view=strategy', ['id="study-data-overview"', 'rw-matrix-13x13']],
       ['/solutions?strategy_view=reports', ['翻牌聚合', '全部翻牌', '子集 25', '彩虹面', 'rw-matrix-13x13']],
       ['/study/breakdown', ['成牌/听牌', 'id="study-data-breakdown"', '当前节点暂无策略数据。', 'rw-matrix-13x13']],
       ['/study/custom?data_tab=reports', ['id="study-data-reports"', 'data-tst="study-report-filters"', '运行浏览器 CFR 解算']],
@@ -59,6 +62,9 @@ describe('Study Solution Browser, GMF, Reports & PLO UI', () => {
       const html = await res.text()
       for (const tok of tokens) {
         expect(html).toContain(tok)
+      }
+      if (path === '/study/strategy') {
+        expect(html).not.toContain('data-tst="study-report-filters"')
       }
       if (path === '/solutions/plo') {
         expect(html).not.toContain('data-tst="plo-study-result"')

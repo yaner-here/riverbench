@@ -1,6 +1,7 @@
 import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
+import { routes } from '../../../routes.ts'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
 import { CardMini, GradeBadgeIcon, parseCards, type GradeKind } from '../../../ui/public/icons.tsx'
 import { GRADE_META, type PracticeHandItem, type PracticeSub } from './practice-types.ts'
@@ -378,7 +379,7 @@ export function PracticeHandDetailDialog(handle: Handle<{
               </div>
               <div class="flex items-center gap-2">
                 <a
-                  href={hand.spotUrl || '/solutions?strategy_view=strategy'}
+                  href={hand.spotUrl || routes.study.strategy.href()}
                   class="rw-btn rw-btn-md rw-btn-primary"
                 >
                   在 Study 查看

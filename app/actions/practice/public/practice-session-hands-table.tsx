@@ -1,5 +1,6 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
+import { routes } from '../../../routes.ts'
 import { GradeBadgeIcon, type GradeKind } from '../../../ui/public/icons.tsx'
 import { PracticeHandStrategyCells } from './practice-hand-strategy-cells.tsx'
 import { GRADE_META, type PracticeHandItem } from './practice-types.ts'
@@ -101,7 +102,7 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
                     <td>
                       <div class="flex items-center gap-1.5">
                         <a
-                          href={h.spotUrl || '/solutions?strategy_view=strategy'}
+                          href={h.spotUrl || routes.study.strategy.href()}
                           class="rw-btn rw-btn-sm rw-btn-secondary"
                           mix={on('click', (e) => {
                             e.stopPropagation()

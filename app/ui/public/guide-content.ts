@@ -45,7 +45,7 @@ export const guides = {
     title: '研究指南',
     badge: '预计算 GTO 库 + 浏览器 CFR',
     intro: '从一个具体局面开始，读懂每个组合的行动频率与 EV，再将关键节点一键送入训练器反复巩固。',
-    returnLink: ['返回策略研究', routes.study.section.href({ section: 'study' })],
+    returnLink: ['返回策略研究', routes.study.strategy.href()],
     sections: [
       {
         title: '选择局面、读取范围',

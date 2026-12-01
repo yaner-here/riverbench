@@ -33,6 +33,7 @@ export const routes = route({
   code: get('/code'),
   study: route('/study', {
     index: get('/'),
+    strategy: get('/strategy'),
     section: get('/:section'),
   }),
   practice: route('/practice', {

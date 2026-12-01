@@ -1,4 +1,5 @@
 import { requireActorUser } from '../../middleware/auth.ts'
+import { routes } from '../../routes.ts'
 import type { AppContext } from '../../router.ts'
 import type { PracticeService } from '../../services/practice.ts'
 import { json, readJsonBody, parseClampedInt } from '../http.ts'
@@ -221,7 +222,7 @@ export function createPracticeActions(service: PracticeService) {
           evLossPotPct: b.evLossPotPct ?? 0,
           freqDiffPct: b.freqDiffPct ?? 0,
           actionsJson: typeof b.actionsJson === 'string' ? b.actionsJson : JSON.stringify(b.actions ?? []),
-          spotUrl: String(b.spotUrl || '/solutions?strategy_view=strategy'),
+          spotUrl: String(b.spotUrl || routes.study.strategy.href()),
           starred: Boolean(b.starred),
         }, practiceWriteId(b.id))
         return json(created, 201)

@@ -357,6 +357,14 @@
   gap: 8px;
 }
 
+.rw-megamenu-panel[data-pane='study'] {
+  width: 380px;
+}
+
+.rw-megamenu-panel[data-pane='study'] .rw-megamenu-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .rw-megamenu-tile {
   display: flex;
   align-items: center;

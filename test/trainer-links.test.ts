@@ -50,7 +50,7 @@ test('URL deep-link parsing & Solutions link building preserve spot parameters',
     flopActions: 'X-B33',
     historySpot: 2,
   })
-  expect(studyUrl).toContain('/solutions?')
+  expect(studyUrl.startsWith('/study/strategy?')).toBe(true)
   expect(studyUrl).toContain('board=AsKd7c')
   expect(studyUrl).toContain('flop_actions=X-B33')
   expect(studyUrl).toContain('strategy_view=strategy')

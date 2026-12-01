@@ -1,6 +1,7 @@
 
 import type { Handle, Dispatched } from 'remix/component'
 
+import { routes } from '../../../routes.ts'
 import { closeTopLayerDialog, isImeComposing } from '../../../ui/public/dialog-utils.ts'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
 
@@ -1280,7 +1281,7 @@ export function PracticeTrainerView(handle: Handle<{
           riverActions: activeTbl.riverActions,
           historySpot: activeTbl.historySpot,
         })
-      : '/solutions?strategy_view=strategy'
+      : routes.study.strategy.href()
 
     const gridColsClass =
       tables.length === 1 ? 'grid-cols-1' : 'grid-cols-1 xl:grid-cols-2'

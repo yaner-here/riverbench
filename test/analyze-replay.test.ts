@@ -184,6 +184,7 @@ test('rebuilds Study/Practice deep links from real recorded preflop & postflop a
     ...fourBetDraft,
   }
   const studyUrl = buildStudyDeepLink(row)
+  expect(studyUrl?.startsWith('/study/strategy?')).toBe(true)
   // Hand #9101004: UTG raises to 2.5, HJ F, CO F, BTN 3-bets to 8, SB F, BB F, UTG 4-bets to 22, BTN C
   expect(studyUrl).toContain('preflop_actions=R2.5-F-F-R8-F-F-R22-C')
   expect(studyUrl).toContain('flop_actions=B30.7692-F')

@@ -1182,6 +1182,43 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await session.setViewport(1440, 900)
   }
 
+  test('Study hover links to strategy and the Reports route opens flop aggregates', async () => {
+    const browser = cdp
+    if (!browser) {
+      console.warn('No headless Chrome/Edge executable found. Skipping Study navigation check.')
+      return
+    }
+    await browser.setViewport(1440, 900)
+    await browser.navigate(ctx.baseUrl)
+    await browser.hoverSelector('[data-tst="study-menu-opener"]')
+    const menu = '.rw-megamenu-panel[data-pane="study"]'
+    expect((await readNavGeometry(browser)).megaVisible).toBe(true)
+    expect(await browser.eval(`Array.from(document.querySelectorAll('${menu} .rw-megamenu-tile'), tile => tile.getAttribute('href'))`))
+      .toEqual(['/study/strategy'])
+
+    await browser.clickSelector(`${menu} [data-tst="study-menu-link-StudySolutions"]`)
+    expect(await browser.eval('location.pathname')).toBe('/study/strategy')
+    expect(await browser.eval('Boolean(document.querySelector(".rw-matrix-13x13"))')).toBe(true)
+    expect(await browser.eval('Boolean(document.querySelector("#study-data-overview"))')).toBe(true)
+    expect(await browser.eval('Boolean(document.querySelector("#study-data-reports"))')).toBe(false)
+
+    await browser.clickSelector('[data-tst="tab_reports"]')
+    expect(await browser.eval('new URLSearchParams(location.search).get("data_tab")')).toBe('reports')
+    expect(await browser.eval('Boolean(document.querySelector("#study-data-reports [data-tst=study-report-filters]"))')).toBe(true)
+
+    const reportQuery = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&preflop_actions=F-F-F-R2.5-F-C&board=AsKd7c'
+    await browser.navigate(`${ctx.baseUrl}/study/reports?${reportQuery}`)
+    const boards = '#study-data-reports button[aria-label^="打开翻牌 "]'
+    const deadline = Date.now() + 5000
+    while (Date.now() < deadline && await browser.eval(`document.querySelectorAll('${boards}').length`) !== 3) {
+      await sleep(30)
+    }
+    expect(await browser.eval('location.pathname')).toBe('/study/reports')
+    expect(await browser.eval('document.querySelector("[data-tst=tab_reports]").getAttribute("aria-selected")')).toBe('true')
+    expect(await browser.eval(`Array.from(document.querySelectorAll('${boards}'), button => button.getAttribute('aria-label')).sort()`))
+      .toEqual(['打开翻牌 AsKd7c', '打开翻牌 QhJd9s', '打开翻牌 Ts7h3s'])
+  }, 15_000)
+
   test('Hand replay updates pot odds and equity as the recorded action advances', async () => {
     const browser = cdp
     if (!browser) {
@@ -2947,7 +2984,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       const allRoutes = [
         '/',
         '/play',
-        '/study/study',
+        '/study/strategy',
         '/study/reports',
         '/solutions/plo',
         '/practice/play',
@@ -2980,7 +3017,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         return
       }
 
-      for (const route of ['/', '/play', '/study/study', '/practice/play']) {
+      for (const route of ['/', '/play', '/study/strategy', '/practice/play']) {
         await cdp.setViewport(1440, 900)
         await cdp.navigate(`${ctx.baseUrl}${route}`)
 

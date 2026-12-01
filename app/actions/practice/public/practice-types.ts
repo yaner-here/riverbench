@@ -1,6 +1,7 @@
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 import type { PokerTableWager } from '../../../ui/public/poker-table.tsx'
 import type { BrowserSolveResult } from '../../../data/public/browser-cfr.ts'
+import { routes } from '../../../routes.ts'
 import type {
   GtoBlockerImpact,
   GtoBreakdownBucket,
@@ -656,5 +657,5 @@ export function buildSolutionsUrl(params: {
   if (params.riverActions) sp.set('river_actions', params.riverActions)
   sp.set('history_spot', String(params.historySpot ?? 0))
   sp.set('strategy_view', 'strategy')
-  return `/solutions?${sp.toString()}`
+  return `${routes.study.strategy.href()}?${sp.toString()}`
 }

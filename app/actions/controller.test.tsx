@@ -55,7 +55,7 @@ test('server document bootstraps the Remix client runtime entry with CSP nonce',
 
 test('each Guide deep link renders standalone help and same-origin next steps', async () => {
   const groups = {
-    study: ['研究指南', '/study/study', '选择局面、读取范围'],
+    study: ['研究指南', '/study/strategy', '选择局面、读取范围'],
     practice: ['训练指南', '/practice/trainer', '给范围里的牌型填写频率'],
     analyze: ['牌谱分析指南', '/analyze/hands', '导入牌谱并选择分析模型'],
   } as const
@@ -88,7 +88,6 @@ test('every RiverBench workspace sub-route returns HTTP 200', async () => {
   const subroutes = [
     '/',
     '/play',
-    '/study',
     '/study/strategy',
     '/study/ranges',
     '/study/breakdown',

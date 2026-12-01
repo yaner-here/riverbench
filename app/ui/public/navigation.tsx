@@ -69,29 +69,19 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
     label: '学习',
     labelKey: 'nav.study',
     name: 'Study',
-    defaultSub: 'study',
+    defaultSub: 'strategy',
     guideTitle: 'Study guide',
     guideHref: '/study/guide',
     rows: [
       {
         page: 'study',
-        sub: 'study',
+        sub: 'strategy',
         tst: 'study-menu-link-StudySolutions',
         titleKey: 'mega.study.solutions',
         subKey: 'mega.study.solutionsSub',
         title: '学习',
         subTitle: 'Study any spot you want',
         icon: 'study',
-      },
-      {
-        page: 'study',
-        sub: 'reports',
-        tst: 'study-menu-link-StudyReports',
-        titleKey: 'mega.study.reports',
-        subKey: 'mega.study.reportsSub',
-        title: '聚合报告',
-        subTitle: 'Study board frequencies',
-        icon: 'reports',
       },
     ],
   },
@@ -200,7 +190,9 @@ export function routeHref(page: WorkbenchPage, sub?: string): string {
     case 'play':
       return routes.play.href()
     case 'study':
-      return sub ? routes.study.section.href({ section: sub }) : routes.study.index.href()
+      return !sub || sub === 'study' || sub === 'strategy'
+        ? routes.study.strategy.href()
+        : routes.study.section.href({ section: sub })
     case 'practice':
       return sub ? routes.practice.section.href({ section: sub }) : routes.practice.index.href()
     case 'analyze':

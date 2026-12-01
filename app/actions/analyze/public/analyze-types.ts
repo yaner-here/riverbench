@@ -1,6 +1,6 @@
 import type { HandGradingProvenance, HandHistoryRecord } from '../../../data/public/hand-history-types.ts'
 import { restoreStraddles } from '../../../data/public/straddles.ts'
-import { HAND_EXPORT_CHUNK_SIZE } from '../../../routes.ts'
+import { HAND_EXPORT_CHUNK_SIZE, routes } from '../../../routes.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 
 export type AnalyzeSection = 'hands' | 'reports' | 'uploads'
@@ -580,7 +580,7 @@ export function buildStudyDeepLink(hand: HandHistoryRecord): string | null {
   if (riverActions) params.set('river_actions', riverActions)
   params.set('gametype', gametype)
   params.set('depth', String(Math.round(hand.effStackBb) || 100))
-  return `/solutions?${params.toString()}`
+  return `${routes.study.strategy.href()}?${params.toString()}`
 }
 
 export function buildPracticeDeepLink(hand: HandHistoryRecord): string | null {

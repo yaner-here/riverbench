@@ -32,7 +32,7 @@ export interface ShortcutTile {
 
 export const ALL_SHORTCUT_TILES: ReadonlyArray<ShortcutTile> = [
   // Default selected tiles
-  { id: 'StudySolutions_lib', title: '策略矩阵', subTitle: '研究任意牌面的对抗', icon: 'study', page: 'study', sub: 'study' },
+  { id: 'StudySolutions_lib', title: '策略矩阵', subTitle: '研究任意牌面的对抗', icon: 'study', page: 'study', sub: 'strategy' },
   { id: 'PracticeTrainer', title: '练习模式', subTitle: '对抗GTO对手与管理预设', icon: 'trainer', page: 'practice', sub: 'trainer' },
   { id: 'AnalyzeFilesV4', title: '上传牌谱', subTitle: '导入并分析你的牌谱', icon: 'uploads', page: 'analyze', sub: 'uploads' },
   { id: 'StudyCustomSolutions', title: '自定义解算', subTitle: '浏览器 CFR+ 解算任意场景', icon: 'custom', page: 'study', sub: 'custom' },
@@ -67,7 +67,7 @@ const FEED_ARTICLES: FeedArticle[] = [
     kind: '公告',
     date: '本地版本更新',
     img: '/svg/icon-study.svg',
-    href: routeHref('study', 'study'),
+    href: routeHref('study', 'strategy'),
   },
   {
     title: '浏览器双人博弈树 CFR+ 与节点锁定（Nodelocking）',
@@ -107,7 +107,7 @@ const FEED_ARTICLES: FeedArticle[] = [
     kind: '文章',
     date: '深筹码场景',
     img: '/svg/icon-study.svg',
-    href: routeHref('study', 'study'),
+    href: routeHref('study', 'strategy'),
   },
   {
     title: '短码锦标赛与 Spin & Go 偷盲及再加注全下边界',
@@ -115,7 +115,7 @@ const FEED_ARTICLES: FeedArticle[] = [
     kind: '文章',
     date: '锦标赛策略',
     img: '/svg/icon-study.svg',
-    href: routeHref('study', 'study'),
+    href: routeHref('study', 'strategy'),
   },
   {
     title: '实战训练器：按均衡策略采样对手行动与混合频率精确评分',

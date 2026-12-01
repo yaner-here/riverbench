@@ -347,6 +347,7 @@ test(
       for (const [routePath, page, sub] of [
         ['/', 'dashboard', ''],
         ['/play', 'play', ''],
+        ['/study/strategy', 'study', 'strategy'],
         ['/study/reports', 'study', 'reports'],
         ['/practice/sessions', 'practice', 'sessions'],
         ['/analyze/uploads', 'analyze', 'uploads'],
