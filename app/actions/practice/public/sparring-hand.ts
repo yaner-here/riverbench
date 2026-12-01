@@ -26,7 +26,6 @@ export type SparringEvent = {
   seat: number
   kind: 'smallBlind' | 'bigBlind' | 'fold' | 'check' | 'call' | 'bet' | 'raise'
   amount: number
-  added: number
   allIn: boolean
 }
 
@@ -107,7 +106,7 @@ export function dealSparringHand(stacks: readonly number[], button: number, rand
     const seat = hand.seats[index]
     const amount = Math.min(blind, seat.stack)
     pay(seat, amount)
-    hand.history.push({ street: 'preflop', seat: index, kind, amount, added: amount, allIn: seat.stack === 0 })
+    hand.history.push({ street: 'preflop', seat: index, kind, amount, allIn: seat.stack === 0 })
   }
   advance(hand, bigBlind)
   return hand
@@ -143,7 +142,6 @@ export function playSparringAction(hand: SparringHand, index: number, action: Sp
   if (!options || hand.actor !== index) return false
 
   const seat = hand.seats[index]
-  const stackBefore = seat.stack
   let kind: SparringEvent['kind']
   let amount = 0
   switch (action.kind) {
@@ -175,7 +173,7 @@ export function playSparringAction(hand: SparringHand, index: number, action: Sp
     }
   }
   seat.actedAt = hand.bet
-  hand.history.push({ street: hand.street, seat: index, kind, amount, added: stackBefore - seat.stack, allIn: seat.stack === 0 })
+  hand.history.push({ street: hand.street, seat: index, kind, amount, allIn: seat.stack === 0 })
   advance(hand, index)
   return true
 }

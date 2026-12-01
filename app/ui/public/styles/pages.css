@@ -849,27 +849,6 @@ button.rw-matrix-cell:hover,
   border-color: transparent;
 }
 
-.rw-felt-seat-wager {
-  margin-block-start: 3px;
-  padding: 2px 4px;
-  border-radius: 3px;
-  background: var(--palette-paper-elevation4);
-  color: var(--palette-text-primary);
-  font-size: clamp(9px, 2.6cqi, 11px);
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.rw-poker-table[data-players='6'] .rw-felt-seat:has(.rw-felt-seat-wager) {
-  padding-inline: 4px;
-}
-
-@container (max-width: 480px) {
-  .rw-poker-table:is([data-players='3'], [data-players='6']) .rw-felt-seat-wager-target {
-    display: none;
-  }
-}
-
 .rw-felt-seat[data-turn-active='true']::before {
   opacity: 1;
 }

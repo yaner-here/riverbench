@@ -1,7 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 import { CardMini, parseCardCode } from '../../../ui/public/icons.tsx'
-import type { PokerTableSeat, PokerTableWager } from '../../../ui/public/poker-table.tsx'
+import type { PokerTableSeat } from '../../../ui/public/poker-table.tsx'
 import {
   BIG_BLIND, sparringOptions, type SparringAction, type SparringEvent, type SparringHand, type SparringStreet,
 } from './sparring-hand.ts'
@@ -18,21 +18,10 @@ const SIX_SEAT_COORDS = [
 ]
 
 export function simulationSeats(hand: SparringHand): PokerTableSeat[] {
-  const wagers = new Map<number, PokerTableWager>()
-  for (const { seat, street, kind, amount, added, allIn } of hand.history) {
-    if (added <= 0 || kind === 'fold' || kind === 'check') continue
-    const aggressive = kind === 'raise' || kind === 'bet'
-    const action = aggressive && allIn ? 'allin' : kind === 'smallBlind' || kind === 'bigBlind' ? 'blind' : kind
-    wagers.set(seat, {
-      street, kind: action, addedBb: added / BIG_BLIND,
-      raiseToBb: action === 'raise' || action === 'allin' ? amount / BIG_BLIND : undefined,
-    })
-  }
   return hand.seats.map((seat, index) => ({
     pos: seat.pos,
     remainingBb: seat.stack / BIG_BLIND,
     committedBb: hand.result ? 0 : seat.streetChips / BIG_BLIND,
-    lastWager: wagers.get(index),
     isDealer: hand.button === index,
     isHero: index === 0,
     isFolded: seat.folded,

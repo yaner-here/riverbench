@@ -1,5 +1,4 @@
 import type { GradeKind } from '../../../ui/public/icons.tsx'
-import type { PokerTableWager } from '../../../ui/public/poker-table.tsx'
 import type { BrowserSolveResult } from '../../../data/public/browser-cfr.ts'
 import { routes } from '../../../routes.ts'
 import type {
@@ -395,7 +394,6 @@ export interface TrainerTableState {
   heroStackBb: number
   villainStackBb: number
   streetCommitted: Record<string, number>
-  lastWagers: Record<string, PokerTableWager>
   preflopActions: string
   flopActions: string
   turnActions: string

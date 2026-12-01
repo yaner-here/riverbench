@@ -3,7 +3,7 @@ import { solveCustomSpotInBrowser } from '../../../data/public/browser-cfr.ts'
 import { hasConditionalGtoStats } from '../../../data/public/gto-sample-evidence.ts'
 import { runBrowserCfrSolve } from '../../../data/public/solver-client.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
-import { analyzePreflopActions, derivePreflopRangeForSeat, inferPlayersCountFromGametype, postflopCommitmentTarget, simulateHandProgression } from '../../../data/public/hand-progression.ts'
+import { analyzePreflopActions, derivePreflopRangeForSeat, inferPlayersCountFromGametype, postflopCommitmentTarget } from '../../../data/public/hand-progression.ts'
 import { computePreflopFallbackSpot } from '../../../data/public/preflop-spot.ts'
 import { apiGetSpotSolution, apiListAggregatedReports } from './practice-api.ts'
 import {
@@ -383,60 +383,6 @@ const POSITION_ORDER: Record<SeatPos, number> = {
   HJ: 3,
   CO: 4,
   BTN: 5,
-}
-
-function rememberTrainerWager(
-  lastWagers: TrainerTableState['lastWagers'], pos: string, street: TrainerTableState['street'],
-  kind: GtoSpotAction['kind'] | 'blind', addedBb: number, committedBb: number,
-) {
-  if (addedBb <= 0 || kind === 'check' || kind === 'fold') return
-  lastWagers[pos] = {
-    street, kind, addedBb,
-    raiseToBb: kind === 'raise' || kind === 'allin' ? committedBb : undefined,
-  }
-}
-
-export function replayTrainerStart(blueprint: SpotBlueprint, board: string, stackBb: number) {
-  const progression = simulateHandProgression({
-    ...blueprint, board, fallbackPotBb: blueprint.potBb, fallbackStackBb: stackBb,
-  })
-  if (progression.preflop.disallowedOpeningLimp ||
-    [progression.preflop, progression.flop, progression.turn, progression.river].some(({ invalidAction }) => invalidAction) ||
-    (progression.street !== 'preflop' && !progression.preflop.readyForFlop)) return
-
-  const lastWagers: TrainerTableState['lastWagers'] = {}
-  const forced = analyzePreflopActions('', progression.preflop.seats.length, stackBb, blueprint.gametype)
-  const preflopPaid = { ...forced.committed }
-  for (const [pos, blind] of Object.entries(preflopPaid)) {
-    rememberTrainerWager(lastWagers, pos, 'preflop', 'blind', blind, blind)
-  }
-  for (const { pos, kind, committedAfter } of progression.preflop.steps) {
-    const addedBb = Number((committedAfter - (preflopPaid[pos] ?? 0)).toFixed(2))
-    preflopPaid[pos] = committedAfter
-    rememberTrainerWager(lastWagers, pos, 'preflop', kind, addedBb, committedAfter)
-  }
-  for (const street of ['flop', 'turn', 'river'] as const) {
-    const paid: Record<string, number> = {}
-    for (const { pos, kind, committedAfterBb } of progression[street].steps) {
-      const addedBb = Number((committedAfterBb - (paid[pos] ?? 0)).toFixed(2))
-      paid[pos] = committedAfterBb
-      rememberTrainerWager(lastWagers, pos, street, kind, addedBb, committedAfterBb)
-    }
-  }
-  return { progression, lastWagers, stacks: progression[progression.street].remainingBySeat }
-}
-
-export function applyTrainerWager(
-  table: Pick<TrainerTableState, 'street' | 'potBb' | 'heroPos' | 'heroStackBb' | 'villainStackBb' | 'streetCommitted' | 'lastWagers'>,
-  actor: string, kind: GtoSpotAction['kind'], addedBb: number, committed?: Record<string, number>,
-) {
-  if (committed) table.streetCommitted = committed
-  if (addedBb <= 0 || kind === 'check' || kind === 'fold') return
-  if (!committed) table.streetCommitted[actor] = Number(((table.streetCommitted[actor] ?? 0) + addedBb).toFixed(2))
-  table.potBb = Number((table.potBb + addedBb).toFixed(2))
-  const stack = actor === table.heroPos ? 'heroStackBb' : 'villainStackBb'
-  table[stack] = Math.max(0, Number((table[stack] - addedBb).toFixed(2)))
-  rememberTrainerWager(table.lastWagers, actor, table.street, kind, addedBb, table.streetCommitted[actor]!)
 }
 
 export function replayTrainerPreflopAction(
@@ -1431,7 +1377,6 @@ export function createIdleTable(index: number, settings: TrainerSettings): Train
     heroStackBb: Number(settings.depth) || 100,
     villainStackBb: Number(settings.depth) || 100,
     streetCommitted: {},
-    lastWagers: {},
     preflopActions: '',
     flopActions: '',
     turnActions: '',
