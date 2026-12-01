@@ -186,6 +186,7 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
             <tr>
               <th>{text('收藏', 'Star')}</th>
               <th>{text('日期', 'Date')}</th>
+              <th scope="col" data-tst="practice-hand-id-header">{text('对局 ID', 'Hand ID')}</th>
               <th>{text('所属对局集', 'Session')}</th>
               <th>{text('状态 / 最近评分', 'Status / Latest grade')}</th>
               <th>{text('格式', 'Format')}</th>
@@ -202,11 +203,11 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
           <tbody>
             {loading && hands.length === 0 ? (
               <tr>
-                <td colSpan={13} class="py-10 text-center text-text-secondary">{text('正在加载对局记录…', 'Loading hands…')}</td>
+                <td colSpan={14} class="py-10 text-center text-text-secondary">{text('正在加载对局记录…', 'Loading hands…')}</td>
               </tr>
             ) : hands.length === 0 ? (
               <tr>
-                <td colSpan={13} class="py-10 text-center text-text-secondary">
+                <td colSpan={14} class="py-10 text-center text-text-secondary">
                   {text('暂无符合条件的对局记录。', 'No hands match these filters.')}
                 </td>
               </tr>
@@ -241,6 +242,13 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                       </button>
                     </td>
                     <td class="text-text-secondary">{new Date(h.createdAt).toLocaleString(copy.dateLocale)}</td>
+                    <td data-tst="practice-hand-id">
+                      <code class="block font-mono text-[11px] text-text-secondary" style={{
+                        inlineSize: '20ch',
+                        overflowWrap: 'anywhere',
+                        whiteSpace: 'normal',
+                      }}>{h.id}</code>
+                    </td>
                     <td>
                       {h.sessionId ? (
                         <a

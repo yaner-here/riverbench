@@ -749,10 +749,11 @@ async function seedAndStartTestServer() {
     }),
   })
   const sess = (await sessRes.json()) as { id: string }
+  const practiceHand = practiceHandWrite({ sessionId: sess.id, holeCards: 'AhAd', board: 'AsKd7c', gtoScore: 98, freqDiffPct: 2 })
   const seededHand = await fetch(`${baseUrl}/poker/practice/practice-hands/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(practiceHandWrite({ sessionId: sess.id, holeCards: 'AhAd', board: 'AsKd7c', gtoScore: 98, freqDiffPct: 2 })),
+    body: JSON.stringify(practiceHand),
   })
   if (!seededHand.ok) throw new Error(`Practice hand fixture failed (${seededHand.status})`)
   await fetch(`${baseUrl}/solutions/saved-spots/`, {
@@ -780,6 +781,7 @@ async function seedAndStartTestServer() {
   return {
     baseUrl,
     app,
+    practiceHand,
     cleanup: async () => {
       try {
         await server.stop(true)
@@ -1449,6 +1451,17 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           const label = await browser.eval(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim()`)
           expect(label).toBe(locale === 'zh' ? chinese : english)
         }
+
+        await browser.navigate(`${ctx.baseUrl}/practice/hands`)
+        const { id, sessionId } = ctx.practiceHand
+        const row = `tr[data-hand-id="${id}"]`
+        const idCell = `${row} [data-tst="practice-hand-id"]`
+        await waitFor(`Boolean(document.querySelector('${idCell}'))`)
+        expect(await browser.eval(`document.querySelector('[data-tst="practice-hand-id-header"]').textContent.trim()`))
+          .toBe(locale === 'zh' ? '对局 ID' : 'Hand ID')
+        expect(await browser.eval(`document.querySelector('${idCell}').textContent.trim()`)).toBe(id)
+        expect(await browser.eval(`document.querySelector('${row} [data-tst^="hand_row_session_link_"]').getAttribute('href')`))
+          .toBe(`/practice/sessions/${sessionId}?handId=${id}`)
 
         await browser.navigate(`${ctx.baseUrl}/study/custom`)
         await browser.clickSelector('[data-tst="study-solver-settings-open"]')
