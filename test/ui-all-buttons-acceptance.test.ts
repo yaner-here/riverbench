@@ -957,7 +957,7 @@ async function sweepVisibleButtons(
 }
 
 
-test.skipIf(!findBrowserExecutable())('Action-line review counts, reveals and opens imported hands in Chromium', async () => {
+test.skipIf(!findBrowserExecutable())('Action-line review counts, reveals and opens imported hands in Chinese and English Chromium', async () => {
   const storage = createDrizzleStorageContext({ workbenchDbPath: ':memory:', gtoDbPath: ':memory:', seedDefaults: true })
   const app = createAppRouter({ storage })
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: (request) => app.fetch(request) })
@@ -987,34 +987,55 @@ test.skipIf(!findBrowserExecutable())('Action-line review counts, reveals and op
         select.dispatchEvent(new Event('change', { bubbles: true }));
       })()`)
     }
-    await cdp.navigate(new URL('/analyze/hands', server.url).href, 20_000)
-    await waitFor(`Boolean(document.querySelector('${panel}'))`)
-    await cdp.clickSelector(`${panel} > summary`)
-    await waitFor(`document.querySelector('${panel} .rw-btn-primary')?.disabled === false`)
-    await cdp.clickSelector(`${panel} .rw-btn-primary`)
-    await waitFor(`document.querySelector('${review}')?.innerText.includes('同节点反例')`)
-    expect(await cdp.eval(`document.querySelector('${review}').innerText.includes('3/4 · 75.0%')`)).toBe(true)
-    const range = '[aria-label="行动与牌力交叉统计"]'
-    const getBetShowdown = `document.querySelector(${JSON.stringify(range)}).querySelector('table').rows[2].cells[2].innerText`
-    const getCheckShowdown = `document.querySelector(${JSON.stringify(range)}).querySelector('table').rows[1].cells[2].innerText`
-    expect(await cdp.eval(getBetShowdown)).toBe('2/3 · 66.7%')
-    expect(await cdp.eval(getCheckShowdown)).toBe('1/3 · 33.3%')
-    await select('.profile-review-direction select', 'from-action')
-    await waitFor(`${getCheckShowdown} === '1/1 · 100.0%'`)
+    for (const { locale, profile, generate, sankey, reviewTitle, alternate, strength, unknownRiver, unknownHero, replay } of [
+      {
+        locale: 'zh', profile: '决策画像', generate: '生成画像', sankey: '行动线桑基图', reviewTitle: '行动线马脚复盘', alternate: '同节点反例',
+        strength: '行动与牌力交叉统计', unknownRiver: '河牌首个动作未知', unknownHero: 'Hero 行动未知 1 手', replay: '手牌实录回放',
+      },
+      {
+        locale: 'en', profile: 'Decision profile', generate: 'Generate profile', sankey: 'Action-line Sankey diagram', reviewTitle: 'Action-line review', alternate: 'Counterexample at the same node',
+        strength: 'Actions by hand strength', unknownRiver: 'First river action unknown', unknownHero: 'Hero’s action is unknown in 1 hand', replay: 'Hand replay',
+      },
+    ]) {
+      await cdp.setViewport(1440, 900)
+      await cdp.navigate(new URL('/user/lang', server.url).href)
+      await cdp.clickSelector(`[data-tst="language-card-${locale}"]`)
+      await cdp.navigate(new URL('/analyze/hands', server.url).href, 20_000)
+      await waitFor(`Boolean(document.querySelector('${panel}'))`)
+      expect(await cdp.eval(`document.querySelector('${panel} > summary').innerText`)).toContain(profile)
+      await cdp.clickSelector(`${panel} > summary`)
+      await waitFor(`document.querySelector('${panel} .rw-btn-primary')?.disabled === false`)
+      expect(await cdp.eval(`document.querySelector('${panel} .rw-btn-primary').textContent.trim()`)).toBe(generate)
+      await cdp.clickSelector(`${panel} .rw-btn-primary`)
+      await waitFor(`document.querySelector('${review}')?.innerText.includes(${JSON.stringify(alternate)})`)
+      const reviewText = await cdp.eval<string>(`document.querySelector('${review}').innerText`)
+      expect(reviewText).toContain(reviewTitle)
+      expect(reviewText).toContain('3/4 · 75.0%')
+      if (locale === 'en') expect(reviewText).not.toMatch(/\p{Script=Han}/u)
+      expect(await cdp.eval(`!!document.querySelector('[aria-label="${sankey}"]')`)).toBe(true)
 
-    await select('.profile-review-controls select', 'turn')
-    await waitFor(`document.querySelector('${review} .profile-review-node').innerText.includes('河牌首个动作未知')`)
-    expect(await cdp.eval(`document.querySelector('${review}').innerText.includes('Hero 行动未知 1 手')`)).toBe(true)
-    const example = `${review} .profile-review-example`
-    expect(await cdp.eval(`document.querySelector('${example}').innerText.includes('A♣')`)).toBe(false)
-    await cdp.clickSelector(`${example} details:last-child > summary`)
-    await waitFor(`document.querySelector('${example}').innerText.includes('A♣')`)
-    await cdp.clickSelector(`${example} details:last-child button`)
-    await waitFor(`Boolean(document.querySelector('dialog[open][aria-label="手牌实录回放"]'))`)
-    await cdp.eval(`document.querySelector('dialog[open]').close()`)
-    await cdp.setViewport(360, 800)
-    await assertNoOverflow(cdp, 'action-line review on mobile')
-    expect(cdp.exceptions).toEqual([])
+      const range = `[aria-label="${strength}"]`
+      const getBetShowdown = `document.querySelector(${JSON.stringify(range)}).querySelector('table').rows[2].cells[2].innerText`
+      const getCheckShowdown = `document.querySelector(${JSON.stringify(range)}).querySelector('table').rows[1].cells[2].innerText`
+      expect(await cdp.eval(getBetShowdown)).toBe('2/3 · 66.7%')
+      expect(await cdp.eval(getCheckShowdown)).toBe('1/3 · 33.3%')
+      await select('.profile-review-direction select', 'from-action')
+      await waitFor(`${getCheckShowdown} === '1/1 · 100.0%'`)
+
+      await select('.profile-review-controls select', 'turn')
+      await waitFor(`document.querySelector('${review} .profile-review-node').innerText.includes(${JSON.stringify(unknownRiver)})`)
+      expect(await cdp.eval(`document.querySelector('${review}').innerText`)).toContain(unknownHero)
+      const example = `${review} .profile-review-example`
+      expect(await cdp.eval(`document.querySelector('${example}').innerText.includes('A♣')`)).toBe(false)
+      await cdp.clickSelector(`${example} details:last-child > summary`)
+      await waitFor(`document.querySelector('${example}').innerText.includes('A♣')`)
+      await cdp.clickSelector(`${example} details:last-child button`)
+      await waitFor(`Boolean(document.querySelector('dialog[open][aria-label="${replay}"]'))`)
+      await cdp.eval(`document.querySelector('dialog[open]').close()`)
+      await cdp.setViewport(360, 800)
+      await assertNoOverflow(cdp, `action-line review in ${locale} on mobile`)
+      expect(cdp.exceptions).toEqual([])
+    }
   } finally {
     await browser?.closeBrowser()
     await server.stop(true)
@@ -1303,6 +1324,81 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
           .toBe(locale === 'zh' ? '求解设置' : 'Solver settings')
         await browser.clickSelector('[data-tst="study-solver-settings-cancel"]')
         expect(await browser.eval(`!!document.querySelector('${solverDialog}')`)).toBe(false)
+      }
+    } finally {
+      await browser.navigate(`${ctx.baseUrl}/user/lang`)
+      await browser.clickSelector('[data-tst="language-card-zh"]')
+    }
+  }, 30_000)
+
+  test('Study matrix filters, node locking, range export, and solver views follow the interface language', async () => {
+    const browser = cdp
+    if (!browser) return
+
+    const display = '[data-tst="study-matrix-display"]'
+    const filters = '[data-tst="study-section-filters"]'
+    const nodelock = '[data-tst="study-inline-nodelock"]'
+    const hand = '.rw-study-matrix-body .rw-matrix-cell[data-hand="33"]'
+    let exportedRange: string | undefined
+    await browser.setViewport(1440, 900)
+    try {
+      for (const { locale, displayLabel, filterLabel, searchLabel, lockLabel, frequencies, apply, exportLabel, evidenceLabel, customRiver, preflop } of [
+        {
+          locale: 'zh', displayLabel: '显示内容', filterLabel: '手牌筛选', searchLabel: '搜索矩阵手牌',
+          lockLabel: '节点锁定', frequencies: '33 动作频率', apply: '锁定并重算', exportLabel: '导出手牌范围',
+          evidenceLabel: '采样依据', customRiver: '自定义河牌', preflop: '翻前',
+        },
+        {
+          locale: 'en', displayLabel: 'Matrix display', filterLabel: 'Hand filters', searchLabel: 'Search matrix hands',
+          lockLabel: 'Node locking', frequencies: '33 action frequencies', apply: 'Lock and solve again', exportLabel: 'Export hand range',
+          evidenceLabel: 'Sampling evidence', customRiver: 'Custom river', preflop: 'Preflop',
+        },
+      ]) {
+        await browser.navigate(`${ctx.baseUrl}/user/lang`)
+        await browser.clickSelector(`[data-tst="language-card-${locale}"]`)
+        await browser.navigate(`${ctx.baseUrl}/study/strategy`)
+
+        expect(await browser.eval(`document.querySelector('${display}').getAttribute('aria-label')`)).toBe(displayLabel)
+        expect(await browser.eval(`document.querySelector('${filters} > summary').textContent.trim()`)).toBe(filterLabel)
+        expect(await browser.eval(`document.querySelector('${nodelock} > summary').textContent.trim()`)).toBe(lockLabel)
+        const search = `${filters} input[aria-label="${searchLabel}"]`
+        const opacity = `document.querySelector('${hand}').style.opacity`
+        const initialOpacity = await browser.eval(opacity)
+        const setSearch = (query: string) => browser.eval(`(() => {
+          const field = document.querySelector(${JSON.stringify(search)})
+          field.value = ${JSON.stringify(query)}
+          field.dispatchEvent(new Event('input', { bubbles: true }))
+        })()`)
+        await setSearch('AK')
+        expect(await browser.eval(opacity)).toBe('0.22')
+        await setSearch('')
+        expect(await browser.eval(opacity)).toBe(initialOpacity)
+
+        await browser.clickSelector(hand)
+        expect(await browser.eval(`document.querySelector('${hand}').getAttribute('aria-pressed')`)).toBe('true')
+        expect(await browser.eval(`document.querySelector('${nodelock} fieldset').getAttribute('aria-label')`)).toBe(frequencies)
+        expect(await browser.eval(`document.querySelector('${nodelock} [data-tst="study-apply-nodelock"]').textContent.trim()`)).toBe(apply)
+        await browser.clickSelector('[data-tst="study-export-range"]')
+        const dialog = 'dialog[open]'
+        expect(await browser.eval(`document.querySelector('${dialog}').getAttribute('aria-label')`)).toBe(exportLabel)
+        const range = await browser.eval<string>(`document.querySelector('${dialog} textarea').value`)
+        expect(range.length).toBeGreaterThan(0)
+        if (exportedRange === undefined) exportedRange = range
+        else expect(range).toBe(exportedRange)
+        await browser.pressEscape()
+
+        const sampledQuery = 'gametype=Cash6mGeneral_6mNL50R50&depth=100&board=&preflop_actions=R2.5-F-F-C-C&history_spot=5'
+        await browser.navigate(`${ctx.baseUrl}/study/strategy?${sampledQuery}`)
+        const sampledSummary = '[data-tst="study-sampled-evidence"] > summary'
+        const summaryLabel = `document.querySelector('${sampledSummary}')?.textContent.trim()`
+        const deadline = Date.now() + 5_000
+        while (Date.now() < deadline && !(await browser.eval(summaryLabel))) await sleep(40)
+        expect(await browser.eval(summaryLabel)).toBe(`${evidenceLabel} · UTG / BTN / SB / BB`)
+        expect(await browser.eval(`document.querySelector('[data-tst="matrix-action-frequency-C"]')?.textContent`)).toBe('25.0%')
+
+        await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=plo4`)
+        expect(await browser.eval(`document.querySelector('[data-tst="plo-custom-board"]')?.textContent.trim()`)).toBe(customRiver)
+        expect(await browser.eval(`document.querySelector('[data-tst="plo-preset-pre-utg"]')?.textContent.trim()`)).toBe(`${preflop} · UTG RFI`)
       }
     } finally {
       await browser.navigate(`${ctx.baseUrl}/user/lang`)
