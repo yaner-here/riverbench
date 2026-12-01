@@ -1219,7 +1219,149 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
       .toEqual(['打开翻牌 AsKd7c', '打开翻牌 QhJd9s', '打开翻牌 Ts7h3s'])
   }, 15_000)
 
-  test('Hand replay updates pot odds and equity as the recorded action advances', async () => {
+  test('Practice navigation, landing page and guide follow the selected language after navigation and reload', async () => {
+    const browser = cdp
+    if (!browser) return
+
+    const panel = '.rw-megamenu-panel[data-pane="practice"]'
+    const guideLink = `${panel} a[href="/practice/guide"]`
+    const guideArticle = '[data-guide-group="practice"]:not([hidden])'
+    const guideHeading = `${guideArticle} h1`
+    const hasChinese = /\p{Script=Han}/u
+    const waitFor = async (expression: string) => {
+      const deadline = Date.now() + 5_000
+      while (Date.now() < deadline) {
+        if (await browser.eval(expression)) return
+        await sleep(25)
+      }
+      throw new Error(`Localized Practice page did not finish updating: ${expression}`)
+    }
+    await browser.setViewport(1440, 900)
+    try {
+      for (const { locale, lang, hubTitle, guideTitle } of [
+        { locale: 'en', lang: 'en', hubTitle: 'Practice', guideTitle: 'Practice Guide' },
+        { locale: 'zh', lang: 'zh-CN', hubTitle: '站内练习', guideTitle: '训练指南' },
+      ]) {
+        await browser.navigate(`${ctx.baseUrl}/user/lang`)
+        await browser.clickSelector(`[data-tst="language-card-${locale}"]`)
+        expect(await browser.eval('document.documentElement.lang')).toBe(lang)
+        expect(await browser.eval('document.documentElement.dataset.locale')).toBe(locale)
+        expect(await browser.eval('localStorage.getItem("rwb:locale")')).toBe(locale)
+
+        await browser.hoverSelector('[data-tst="practice-menu-opener"]')
+        const subtitles = await browser.eval<string[]>(`Array.from(document.querySelectorAll('${panel} .rw-megamenu-sub'), node => node.textContent.trim())`)
+        expect(subtitles).toHaveLength(4)
+        expect(subtitles.every((text) => text.length > 2 && hasChinese.test(text) === (locale === 'zh'))).toBe(true)
+        if (locale === 'zh') {
+          expect(subtitles).toEqual(['与 GTO 对手练习', '练习构建起手牌范围', '回顾对局集、手牌和逐步决策', '查看整体练习表现'])
+        }
+        expect(await browser.eval(`document.querySelector('${guideLink}').textContent.trim()`)).toBe(guideTitle)
+
+        await browser.clickSelector(guideLink)
+        await waitFor(`location.pathname === '/practice/guide' && !!document.querySelector('${guideHeading}')`)
+        expect(await browser.eval(`document.querySelector('${guideHeading}').textContent.trim()`)).toBe(guideTitle)
+        expect(await browser.eval('document.title')).toBe(`${guideTitle} - RiverBench`)
+        const guideCopy = await browser.eval<string>(`document.querySelector('${guideArticle}').innerText`)
+        expect(guideCopy.length).toBeGreaterThan(300)
+        if (locale === 'en') expect(guideCopy).not.toMatch(hasChinese)
+
+        await browser.navigate(`${ctx.baseUrl}/practice/play`)
+        for (let visit = 0; visit < 2; visit++) {
+          expect(await browser.eval('document.documentElement.lang')).toBe(lang)
+          expect(await browser.eval('document.querySelector("#practice h1").textContent.trim()')).toBe(hubTitle)
+          const cards = await browser.eval<string[]>(`Array.from(document.querySelectorAll('[data-tst^="practice_dashboard_link_"]'), node => node.innerText.trim())`)
+          expect(cards).toHaveLength(4)
+          expect(cards.every((text) => text.length > 2 && hasChinese.test(text) === (locale === 'zh'))).toBe(true)
+          expect(cards.join(' ')).toContain('GTO')
+          if (visit === 0) {
+            const openedAt = await browser.eval<number>('performance.timeOrigin')
+            const staleLocale = locale === 'en' ? 'zh' : 'en'
+            await browser.eval(`localStorage.setItem('rwb:locale', ${JSON.stringify(staleLocale)})`)
+            await browser.send('Page.reload')
+            await waitFor(`performance.timeOrigin !== ${openedAt} && localStorage.getItem('rwb:locale') === ${JSON.stringify(locale)} && !!document.querySelector('#practice h1')`)
+          }
+        }
+
+        for (const [route, selector, chinese, english] of [
+          ['/practice/range-builder', '#practice h1', '范围构建', 'Range Builder'],
+          ['/practice/sessions', '#practice h1', '对局集', 'Sessions'],
+          ['/practice/stats', '#practice h1', '练习统计', 'Practice stats'],
+          ['/study/custom', '[data-tst="study-solver-settings-open"]', '求解设置', 'Solver settings'],
+          ['/analyze/uploads', '#analyze h1', '上传与分析记录', 'Hand history uploads'],
+          ['/analyze/reports', '#analyze h1', '分析报告 · 结果 / 统计 / GTO 报告', 'Analysis reports · Results / Statistics / GTO reports'],
+        ]) {
+          await browser.navigate(`${ctx.baseUrl}${route}`)
+          expect(await browser.eval('document.documentElement.lang')).toBe(lang)
+          const label = await browser.eval(`document.querySelector(${JSON.stringify(selector)})?.textContent.trim()`)
+          expect(label).toBe(locale === 'zh' ? chinese : english)
+        }
+
+        await browser.navigate(`${ctx.baseUrl}/study/custom`)
+        await browser.clickSelector('[data-tst="study-solver-settings-open"]')
+        const solverDialog = '[data-tst="study-solver-settings-dialog"][open]'
+        expect(await browser.eval(`document.querySelector('${solverDialog} h2')?.textContent.trim()`))
+          .toBe(locale === 'zh' ? '求解设置' : 'Solver settings')
+        await browser.clickSelector('[data-tst="study-solver-settings-cancel"]')
+        expect(await browser.eval(`!!document.querySelector('${solverDialog}')`)).toBe(false)
+      }
+    } finally {
+      await browser.navigate(`${ctx.baseUrl}/user/lang`)
+      await browser.clickSelector('[data-tst="language-card-zh"]')
+    }
+  }, 30_000)
+
+  test('a new browser keeps the saved account language after opening the login page', async () => {
+    if (!browserExe) return
+
+    const credentials = { email: 'fresh-locale@rwb.local', password: 'password123' }
+    const register = await fetch(`${ctx.baseUrl}/auth/register/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...credentials, displayName: 'English account' }),
+    })
+    expect(register.status).toBe(201)
+    const session = register.headers.getSetCookie().find((cookie) => cookie.startsWith('rw_session='))?.split(';')[0]
+    expect(session).toBeDefined()
+
+    const saved = await fetch(`${ctx.baseUrl}/accounts/settings/`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Cookie: session! },
+      body: JSON.stringify({ locale: 'en' }),
+    })
+    expect(saved.status).toBe(200)
+    expect(await saved.json()).toMatchObject({ locale: 'en' })
+
+    const { cdp: fresh, closeBrowser: closeFresh } = await launchBrowserAndConnect(browserExe)
+    try {
+      await fresh.navigate(`${ctx.baseUrl}/login`)
+      expect(await fresh.eval('document.documentElement.lang')).toBe('zh-CN')
+      expect(await fresh.eval('document.cookie')).not.toMatch(/(?:^|;\s*)rw_locale=/)
+      expect(await fresh.eval('localStorage.getItem("rwb:locale")')).toBeNull()
+
+      const login = await fresh.eval(`(async () => {
+        const response = await fetch('/auth/login/', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(${JSON.stringify(credentials)}),
+        })
+        const body = await response.json()
+        return { status: response.status, locale: body.settings?.locale }
+      })()`)
+      expect(login).toEqual({ status: 200, locale: 'en' })
+
+      const nextDocument = await fresh.eval<string>(`fetch('/practice/play').then(response => response.text())`)
+      expect(nextDocument).toMatch(/<html\b[^>]*\blang="en"/)
+      expect(nextDocument).toContain('<title>Practice - RiverBench</title>')
+      await fresh.navigate(`${ctx.baseUrl}/practice/play`)
+      expect(await fresh.eval('document.documentElement.lang')).toBe('en')
+      expect(await fresh.eval('document.querySelector("#practice h1").textContent.trim()')).toBe('Practice')
+      expect(await fresh.eval(`fetch('/accounts/settings/').then(response => response.json()).then(settings => settings.locale)`)).toBe('en')
+    } finally {
+      await closeFresh()
+    }
+  }, 20_000)
+
+  test('Hand replay localizes pot odds and equity while the recorded action advances', async () => {
     const browser = cdp
     if (!browser) {
       console.warn('No headless Chrome/Edge executable found. Skipping replay odds check.')
@@ -1233,33 +1375,51 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     })
     expect(upload.status).toBe(201)
     const { hands } = (await upload.json()) as { hands: Array<{ id: string }> }
-    await browser.setViewport(1440, 900)
-    await browser.navigate(`${ctx.baseUrl}/analyze/hands`)
-    await browser.clickSelector(`[data-tst="hands-table-row-replay-button-${hands[0]!.id}"]`)
+    try {
+      for (const [locale, title, jumpStreet, unknownCards, callAndPot, method] of [
+        ['zh', '手牌实录回放', '街道快捷跳转', '1 名对手按随机底牌', '跟注 3 BB · 底池 9 BB', '精确枚举'],
+        ['en', 'Hand replay', 'Jump to a street', 'assigned random hole cards', 'Call 3 BB · Pot 9 BB', 'Exact enumeration'],
+      ] as const) {
+        await browser.setViewport(1440, 900)
+        await browser.navigate(`${ctx.baseUrl}/user/lang`)
+        await browser.clickSelector(`[data-tst="language-card-${locale}"]`)
+        await browser.navigate(`${ctx.baseUrl}/analyze/hands`)
+        await browser.clickSelector(`[data-tst="hands-table-row-replay-button-${hands[0]!.id}"]`)
+        expect(await browser.eval(`document.querySelector('dialog.rw-drawer[open] h2').textContent`)).toBe(title)
+        await browser.eval(`Promise.all([...document.querySelector('dialog.rw-drawer[open]').getAnimations()]
+          .filter(animation => animation instanceof CSSTransition).map(animation => animation.finished.catch(() => {})))`)
 
-    const oddsText = () => browser.eval<string>(`document.querySelector('[data-tst="replay-odds"]').textContent`)
-    const preflop = await oddsText()
-    expect(preflop).toContain('1 名对手按随机底牌')
+        const oddsText = () => browser.eval<string>(`document.querySelector('[data-tst="replay-odds"]').textContent`)
+        const preflop = await oddsText()
+        expect(preflop).toContain(unknownCards)
 
-    await browser.clickSelector('[aria-label="街道快捷跳转"] button:nth-child(4)')
-    await browser.clickSelector('[data-tst="replay-next-step"]')
-    expect(await oddsText()).toContain('25.0%')
-    expect(await oddsText()).toContain('跟注 3 BB · 底池 9 BB')
-    expect(await oddsText()).toContain('1 名对手按随机底牌')
+        await browser.clickSelector(`[aria-label="${jumpStreet}"] button:nth-child(4)`)
+        await browser.clickSelector('[data-tst="replay-next-step"]')
+        const facingBet = await oddsText()
+        expect(facingBet).toContain('25.0%')
+        expect(facingBet).toContain(callAndPot)
+        expect(facingBet).toContain(unknownCards)
 
-    await browser.clickSelector('[data-tst="replay-next-step"]')
-    expect(await oddsText()).toContain('100.0%')
-    expect(await oddsText()).toContain('精确枚举')
+        await browser.clickSelector('[data-tst="replay-next-step"]')
+        const settled = await oddsText()
+        expect(settled).toContain('100.0%')
+        expect(settled).toContain(method)
 
-    await browser.setViewport(390, 844)
-    await browser.clickSelector('[aria-label="街道快捷跳转"] button:first-child')
-    expect(await oddsText()).toBe(preflop)
-    expect(await browser.eval<string[]>(`(() => {
-      const drawer = document.querySelector('dialog.rw-drawer[open] > div')
-      return [drawer, ...drawer.querySelectorAll('div, dl')].filter((el) => el.scrollWidth > el.clientWidth + 1)
-        .map((el) => el.className + ' ' + el.scrollWidth + '/' + el.clientWidth)
-    })()`)).toEqual([])
-    await browser.pressEscape()
+        await browser.setViewport(390, 844)
+        await browser.clickSelector(`[aria-label="${jumpStreet}"] button:first-child`)
+        expect(await oddsText()).toBe(preflop)
+        expect(await browser.eval<string[]>(`(() => {
+          const drawer = document.querySelector('dialog.rw-drawer[open] > div')
+          return [drawer, ...drawer.querySelectorAll('div, dl')].filter((el) => el.scrollWidth > el.clientWidth + 1)
+            .map((el) => el.className + ' ' + el.scrollWidth + '/' + el.clientWidth)
+        })()`)).toEqual([])
+        await browser.pressEscape()
+      }
+    } finally {
+      await browser.setViewport(1440, 900)
+      await browser.navigate(`${ctx.baseUrl}/user/lang`)
+      await browser.clickSelector('[data-tst="language-card-zh"]')
+    }
   }, 30_000)
 
   test('Study and Practice share board selection with duplicate-card protection', async () => {
@@ -2917,12 +3077,12 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.eval(`(() => {
       const labels = [...document.querySelectorAll('[data-tst="study-custom-settings"] label')];
       for (const [label, value] of [
-        ['底池 (bb)', '14.5'],
-        ['有效筹码 (bb)', '12'],
-        ['面对下注 (bb)', '0'],
-        ['OOP Range', 'AhKh,7s7d,QsJs,AcQc'],
-        ['IP Range', 'AdKc,4s4d,QhJh,TT'],
-        ['% Pot', '50'],
+        ['底池 (BB)', '14.5'],
+        ['有效筹码 (BB)', '12'],
+        ['面对下注 (BB)', '0'],
+        ['OOP 范围', 'AhKh,7s7d,QsJs,AcQc'],
+        ['IP 范围', 'AdKc,4s4d,QhJh,TT'],
+        ['下注尺度（底池百分比）', '50'],
       ]) {
         const input = labels.find((el) => el.textContent.includes(label)).querySelector('input');
         input.value = value;
@@ -2942,7 +3102,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await waitFor(`(${exactTurnComplete}) && Boolean(document.querySelector('[data-tst="study-remove-nodelock"]'))`)
 
     await browser.eval(`(() => {
-      const input = [...document.querySelectorAll('label')].find((label) => label.textContent.includes('公共牌 (Board)')).querySelector('input');
+      const input = document.querySelector('[data-tst="study-custom-board"]');
       input.value = 'AsKd7c';
       input.dispatchEvent(new Event('input', { bubbles: true }));
     })()`)

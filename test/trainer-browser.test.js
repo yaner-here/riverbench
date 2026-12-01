@@ -153,10 +153,11 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     return waitFor(() => evaluate(expression).catch(() => false), description)
   }
 
-  async function open(query = {}) {
+  async function open(query = {}, locale = 'zh') {
     const marker = String(++sequence)
     const search = new URLSearchParams({ ...query, test: marker })
     const url = origin + '/practice/trainer?' + search
+    await send('Network.setCookie', { name: 'rw_locale', value: locale, url: origin })
     await send('Page.navigate', { url })
     try {
       await evaluateUntil('new URLSearchParams(location.search).get("test") === ' + JSON.stringify(marker) + ' && window.trainerReady', 'trainer hydration')
@@ -233,6 +234,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       pot: Number(pot.dataset.amountBb),
       potLabel: pot.innerText.trim(),
       collected: Number(collected?.dataset.amountBb ?? 0),
+      collectedLabel: collected?.getAttribute('aria-label'),
       chips: Object.fromEntries(chips.map((group) => [group.dataset.chipSeat, Number(group.dataset.amountBb)])),
       amountLabels: chips.map((group) => group.innerText.trim()),
       layout: {
@@ -336,7 +338,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await click(drillsToggle)
     await click('[data-tst="drills_table_new_drill"]')
     await evaluateUntil(exists('dialog[open] #drill-setup-seats-3'), 'preset editor')
-    await setField('dialog[open] input[placeholder*="BB vs BTN"]', name, 'input')
+    await setField('dialog[open] input[type="text"]', name, 'input')
     await click('#drill-setup-seats-3')
     await setField('#drill-setup-opponents', 'tight')
     await setField('#drill-setup-stacks', 'mixed')
@@ -403,10 +405,10 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await evaluateUntil(exists('[data-tst="trainer-action-C"]'), 'preflop call action')
     expect(await readTableChips()).toMatchObject({ pot: 4, collected: 1, chips: { SB: 0.5, BTN: 2.5 } })
     const actions = await evaluate('Array.from(document.querySelectorAll("[data-tst^=trainer-action-]"), e => e.querySelector("span").textContent)')
-    expect(actions).toContain('Fold')
-    expect(actions).toContain('Call')
-    expect(actions.some((label) => label.startsWith('Raise'))).toBe(true)
-    expect(actions).not.toContain('Check')
+    expect(actions).toContain('弃牌')
+    expect(actions.some((label) => label.startsWith('跟注'))).toBe(true)
+    expect(actions.some((label) => label.startsWith('加注至'))).toBe(true)
+    expect(actions).not.toContain('过牌')
     await click('[data-tst="trainer-action-F"]')
     const unsampled = '[data-tst^="trainer-matrix-cell-"][data-coverage="unsampled"]'
     await evaluateUntil(exists(unsampled), 'sampled preflop matrix distinguishes missing hands')
@@ -449,7 +451,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       await click(call)
       await ready()
       const turn = await readTableChips()
-      expect(turn.potLabel).toContain('TURN')
+      expect(turn.potLabel).toContain('转牌')
       expect(turn).toMatchObject({ pot: 20.3, collected: 20.3 })
       expect(turn.chips).toEqual({})
 
@@ -497,16 +499,20 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }
   }, 20_000)
 
-  test('the 77 drill grades the linked turn within the BB range and displays the coverage of each hand class', async () => {
+  test.each([
+    ['zh', '转牌', '已归集底池 9.1 BB', '节点 13×13 GTO 策略矩阵', '50/169 类有策略', '矩阵行动图例', /过牌 .*%.*下注 .*%.*下注 .*%.*下注 .*%.*已求解 2\/6 个组合/],
+    ['en', 'Turn', 'Collected pot 9.1 BB', '13 × 13 GTO strategy matrix', '50/169 classes with strategy', 'Matrix action legend', /Check .*%.*Bet .*%.*Bet .*%.*Bet .*%.*Solved 2\/6 combos/],
+  ])('the 77 drill grades the linked turn and displays the matrix and pot in %s', async (locale, turn, collectedLabel, heading, coverage, legend, cellTitle) => {
     await open({
       test_cfr: '1', board: 'JsTh4h6c', depth: '100', heroPos: 'BB', villainPos: 'BTN',
       preflop_actions: 'F-F-F-R2.5-F-C', flop_actions: 'X-B33-C', history_spot: '3',
       hand_tmp: '7h7d', fh_groups_selection: 'manual', fh_groups: '77', fh_trainer_mode: 'single_spot',
-    })
+    }, locale)
     await ready()
-    const turn = await readTableChips()
-    expect(turn).toMatchObject({ pot: 9.1, collected: 9.1 })
-    expect(turn.chips).toEqual({})
+    expect(await evaluate('document.documentElement.dataset.locale')).toBe(locale)
+    const tableAtTurn = await readTableChips()
+    expect(tableAtTurn).toMatchObject({ pot: 9.1, collected: 9.1, potLabel: `POT 9.1 BB · ${turn}`, collectedLabel })
+    expect(tableAtTurn.chips).toEqual({})
     await click(table(0) + ' ' + action)
     const matrix = '[data-tst="trainer-strategy-matrix"]'
     await evaluateUntil(exists(matrix), 'linked turn matrix')
@@ -520,17 +526,43 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         handClass: cell('77').title,
         excluded: cell('72o').dataset.coverage,
         source: document.querySelector('[data-tst="trainer-hand-strategy"]').dataset.source,
+        text: matrix.innerText,
         actionColors: [...cell('77').querySelectorAll('.rw-trainer-matrix-segments > span')]
           .map((segment) => getComputedStyle(segment).backgroundColor),
-        legendColors: [...matrix.querySelectorAll('[aria-label="矩阵行动图例"] span[aria-hidden="true"]')]
+        legendColors: [...matrix.querySelectorAll(${JSON.stringify(`[aria-label="${legend}"] span[aria-hidden="true"]`)})]
           .filter((swatch) => swatch.offsetWidth > 0 && swatch.offsetHeight > 0)
           .map((swatch) => getComputedStyle(swatch).backgroundColor),
       }
     })()`)
     expect(strategy).toMatchObject({ cells: 169, solved: 50, hero: 'true', excluded: 'out-of-range', source: 'hand-class' })
-    expect(strategy.handClass).toMatch(/Check .*%.*Bet .*%.*Bet .*%.*Bet .*%.*已求解 2\/6 个组合/)
+    expect(strategy.text).toContain(heading)
+    expect(strategy.text).toContain(coverage)
+    expect(strategy.handClass).toMatch(cellTitle)
+    if (locale === 'en') expect(strategy.text).not.toMatch(/\p{Script=Han}/u)
     expect(new Set(strategy.actionColors).size).toBe(4)
     expect(strategy.legendColors).toEqual(strategy.actionColors)
+  }, 20_000)
+
+  test.each([
+    ['zh', '翻前'],
+    ['en', 'Preflop'],
+  ])('a single-spot raise after posting the small blind adds only the missing chips to the pot in %s', async (locale, preflop) => {
+    await open({
+      test_cfr: '1', fh_start_spot: 'preflop', fh_trainer_mode: 'single_spot',
+      preflop_actions: 'F-F-F-R2.5', history_spot: '4', heroPos: 'SB', villainPos: 'BTN', depth: '100',
+    }, locale)
+    const raise = '[data-tst^="trainer-action-R"]:not([data-tst="trainer-action-RAI"])'
+    await evaluateUntil(exists(raise), 'preflop raise option')
+    const before = await readTableChips()
+    expect(before).toMatchObject({ pot: 4, collected: 1, potLabel: `POT 4 BB · ${preflop}`, chips: { SB: 0.5, BTN: 2.5 } })
+    const raiseTo = await evaluate(`parseFloat(document.querySelector('${raise}').dataset.tst.slice('trainer-action-R'.length))`)
+    expect(raiseTo).toBeGreaterThan(2.5)
+    await click(raise)
+    await waitFor(async () => (await readTableChips()).chips.SB === raiseTo, 'single-spot wager applied')
+    const after = await readTableChips()
+    expect(after.pot).toBeCloseTo(before.pot + raiseTo - before.chips.SB, 2)
+    expect(after).toMatchObject({ collected: 1, potLabel: `POT ${after.pot} BB · ${preflop}` })
+    expect(after.chips).toEqual({ SB: raiseTo, BTN: 2.5 })
   }, 20_000)
 
   test('stopping reports a failed write and retries the same result exactly once', async () => {
@@ -542,11 +574,11 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await click('[data-tst=btn-stop-session]')
     await click('[data-tst=btn-confirm-stop-session]')
     const rejected = () => evaluateUntil(
-      'document.body.innerText.includes("无法保存本次训练") || document.body.innerText.includes("已保存本次训练")',
+      'document.body.innerText.includes("无法保存本次训练") || document.body.innerText.includes("已保存训练对局集")',
       'save result',
     )
     const dialog = 'dialog[aria-label="结束本次训练"][open]'
-    const saved = () => evaluate('document.body.innerText.includes("已保存本次训练")')
+    const saved = () => evaluate('document.body.innerText.includes("已保存训练对局集")')
     const count = () => evaluate(`(async () => {
       const id = window.trainerWrites[0].sessionId
       const response = await fetch('/poker/practice/practice-hands/?sessionId=' + id)
@@ -565,14 +597,14 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
 
     await evaluate('window.trainerWriteMode = "normal"')
     await click('[data-tst=btn-confirm-stop-session]')
-    await evaluateUntil('document.body.innerText.includes("已保存本次训练")', 'successful retry')
+    await evaluateUntil('document.body.innerText.includes("已保存训练对局集")', 'successful retry')
     expect(await evaluate(exists(dialog))).toBe(false)
     expect(await count()).toBe(1)
   }, 25_000)
 
   test('the session counts one hand across streets and applies its limit to hands', async () => {
     await open()
-    await applyModes('极速', '20')
+    await applyModes('即时', '20')
     const getStats = () => evaluate(`(async () => {
       const response = await fetch('/poker/practice/sessions/')
       return (await response.json()).results.find((row) => row.id === window.trainerWrites[0]?.sessionId)
@@ -609,7 +641,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
 
   test('frequency answers stay on their table and action shortcuts do not submit them', async () => {
     await open()
-    await applyModes('2', '频率', '场景')
+    await applyModes('2', '频率', '单点决策')
     const slider = (index) => table(index) + ' input[type="range"]'
     await evaluateUntil(exists(slider(0)) + ' && ' + exists(slider(1)), 'sliders on both tables')
     const values = () => evaluate(`[${JSON.stringify(slider(0))}, ${JSON.stringify(slider(1))}].map(sel => document.querySelector(sel).value)`)
@@ -642,13 +674,13 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await ready()
     await ready(1)
     const contents = await evaluate(`[0, 1].map(index => document.querySelector('[data-tst="trainer-table-' + index + '"]').innerText)`)
-    for (const content of contents) expect(content).toContain('TURN')
+    for (const content of contents) expect(content).toContain('转牌')
     expect(await evaluate('window.trainerRequests.every((query) => query.board === "AsKd7c4h" && query.depth === "40" && query.history_spot === "1")')).toBe(true)
   }, 20_000)
 
   test('submitting on table two leaves table one counting down to its own answer', async () => {
     await open()
-    await applyModes('2', '7s', '场景')
+    await applyModes('2', '7s', '单点决策')
     await ready()
     await ready(1)
     const hasClock = 'document.querySelector(".rw-trainer-stage").innerText.includes("⏱")'
