@@ -9,6 +9,7 @@ import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter, defaultStorage } from '../app/router.ts'
 import { router } from '../app/router.ts'
 import { routes } from '../app/routes.ts'
+import { practiceHandWrite } from './fixtures/practice-hand.ts'
 
 function withTestApp(
   run: (
@@ -429,11 +430,12 @@ describe('RiverBench APIs & multi-user auth isolation', () => {
       }
 
       // M2: invalid grade & missing sessionId return 400
+      const write = practiceHandWrite({ sessionId: 'practice-invalid', board: '7c4h2s', holeCards: 'AsKd' })
       const missingSessRes = await app.fetch(
         new Request('http://127.0.0.1:3150/poker/practice/practice-hands/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-          body: JSON.stringify({ grade: 'best', holeCards: 'AsKd' }),
+          body: JSON.stringify({ ...write, sessionId: undefined }),
         }),
       )
       expect(missingSessRes.status).toBe(400)
@@ -442,7 +444,7 @@ describe('RiverBench APIs & multi-user auth isolation', () => {
         new Request('http://127.0.0.1:3150/poker/practice/practice-hands/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-          body: JSON.stringify({ sessionId: null, grade: 'cheated', holeCards: 'AsKd' }),
+          body: JSON.stringify({ ...write, decision: { ...write.decision, grade: 'cheated' } }),
         }),
       )
       expect(badGradeRes.status).toBe(400)

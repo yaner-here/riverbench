@@ -4,7 +4,8 @@ import type { Handle, Dispatched } from 'remix/component'
 import { routes } from '../../../routes.ts'
 import { closeTopLayerDialog, isImeComposing } from '../../../ui/public/dialog-utils.ts'
 import { WorkbenchIcon } from '../../../ui/public/icons.tsx'
-import { simulateHandProgression } from '../../../data/public/hand-progression.ts'
+import { analyzePreflopActions, simulateHandProgression, type HandProgressionState } from '../../../data/public/hand-progression.ts'
+import type { PracticeDecisionInput, PracticeHandWrite } from '../../../data/public/practice-records.ts'
 
 import {
   apiCreateSession,
@@ -29,6 +30,7 @@ import {
   type PracticeStatsOverview,
   type PracticeSub,
   type SessionTelemetryHand,
+  type TrainerActionTrailStep,
   type TrainerSettings,
   type TrainerTableState,
   type TrainerUrlInit,
@@ -92,9 +94,88 @@ interface TrainerDeal {
   villain: [string, string]
 }
 
-interface PendingDecision {
-  input: Omit<Parameters<typeof apiRecordPracticeHand>[0], 'sessionId'>
+type PracticeHandResult = NonNullable<PracticeHandWrite['result']>
+
+interface PendingHandWrite {
+  input: Omit<PracticeHandWrite, 'sessionId'>
   inFlight?: Promise<void>
+}
+
+function applyRecordedAction(
+  table: TrainerTableState,
+  actor: string,
+  action: Pick<GtoSpotAction, 'kind' | 'label' | 'code'>,
+  addedBb: number,
+  committed?: Record<string, number>,
+  code = action.code,
+): TrainerActionTrailStep {
+  const potBb = table.potBb
+  const wagerToBeat = Math.max(0, ...Object.values(table.streetCommitted))
+  applyTrainerWager(table, actor, addedBb, committed)
+  const paid = table.streetCommitted[actor] ?? 0
+  const actualAddedBb = Number((table.potBb - potBb).toFixed(2))
+  return {
+    street: table.street, actor, label: action.label, code, potBb, isHero: actor === table.heroPos,
+    addedBb: actualAddedBb, potAfterBb: table.potBb,
+    ...(actualAddedBb > 0 && (action.kind === 'raise' || action.kind === 'allin') && paid > wagerToBeat ? { raiseToBb: paid } : {}),
+  }
+}
+
+function applyHeroAction(tbl: TrainerTableState, action: GtoSpotAction) {
+  const prevFacing = tbl.facingBetBb || 0
+  const heroPreflop = action.kind === 'fold' ? undefined : replayTrainerPreflopAction(tbl, tbl.heroPos, action.code)
+  const heroPostflop = tbl.street === 'preflop' || action.kind === 'fold' ? undefined
+    : replayTrainerPostflopAction(tbl, tbl.heroPos, tbl.heroStackBb, action)
+  const heroReplay = heroPreflop ?? heroPostflop
+  const heroPaid = tbl.streetCommitted[tbl.heroPos] ?? 0
+  const isAgg = action.kind === 'bet' || action.kind === 'raise' || action.kind === 'allin'
+  const heroPutIn = heroReplay?.addedBb ?? (action.kind === 'call'
+    ? Math.min(tbl.heroStackBb, Number(action.sizeBb ?? prevFacing))
+    : isAgg
+      ? Math.max(0, Math.min(tbl.heroStackBb, (action.sizeBb ?? (action.kind === 'allin' ? heroPaid + tbl.heroStackBb : 0)) - heroPaid))
+      : 0)
+  const step = applyRecordedAction(tbl, tbl.heroPos, action, heroPutIn, heroReplay?.committed, heroPostflop?.code)
+  return { step, prevFacing, heroPreflop, heroPostflop, heroPutIn }
+}
+
+function startingTrail(progression: HandProgressionState, blueprint: SpotBlueprint, heroPos: string): TrainerActionTrailStep[] {
+  const modelStart = analyzePreflopActions('', progression.preflop.seats.length, Number(blueprint.depth), blueprint.gametype)
+  let potBb = modelStart.potBb
+  let wagerToBeat = modelStart.highestBet
+  const trail: TrainerActionTrailStep[] = []
+  const add = (
+    street: TrainerTableState['street'], actor: string, code: string, kind: GtoSpotAction['kind'],
+    potAfterBb: number, streetPaidBb: number, highestBetAfterBb: number,
+  ) => {
+    const addedBb = Number((potAfterBb - potBb).toFixed(2))
+    const label =
+      kind === 'fold' ? 'Fold'
+      : kind === 'check' ? 'Check'
+      : kind === 'call' ? 'Call'
+      : kind === 'allin' ? 'All-in'
+      : kind === 'raise' ? `Raise ${streetPaidBb}`
+      : `Bet ${addedBb}`
+    trail.push({
+      street, actor, code, label, potBb, potAfterBb, addedBb, isHero: actor === heroPos,
+      ...((kind === 'raise' || kind === 'allin') && streetPaidBb > wagerToBeat ? { raiseToBb: streetPaidBb } : {}),
+    })
+    potBb = potAfterBb
+    wagerToBeat = highestBetAfterBb
+  }
+  for (const step of progression.preflop.steps) {
+    add('preflop', step.pos, step.code, step.kind, step.potBb, step.committedAfter, step.highestBetAfter)
+  }
+  if (progression.street !== 'preflop') {
+    for (const street of ['flop', 'turn', 'river'] as const) {
+      wagerToBeat = 0
+      for (const step of progression[street].steps) {
+        potBb = step.potBeforeBb
+        add(street, step.pos, step.code, step.kind, step.potAfterBb, step.committedAfterBb, step.highestBetAfterBb)
+      }
+      if (street === progression.street) break
+    }
+  }
+  return trail
 }
 
 function dealFromLink(link: TrainerUrlInit): Partial<TrainerDeal> {
@@ -131,7 +212,7 @@ export function PracticeTrainerView(handle: Handle<{
   let activeSessionWriteId: string | null = null
   let activeSessionPromise: Promise<string> | null = null
   let sessionEpoch = 0
-  const pendingDecisions = new Map<string, PendingDecision>()
+  const pendingHandWrites = new Map<string, PendingHandWrite>()
   let overallTotals: PracticeStatsOverview | null = null
   let streakCount = 0
   let bestStreak = 0
@@ -190,27 +271,56 @@ export function PracticeTrainerView(handle: Handle<{
     return activeSessionPromise
   }
 
-  const persistDecision = (id: string, decision: PendingDecision): Promise<void> => {
-    decision.inFlight ??= (async () => {
-      const sid = await ensureActiveSession(decision.input.format)
-      const saved = await apiRecordPracticeHand({ ...decision.input, sessionId: sid })
-      if (saved.id !== id) throw new Error(text('手牌写入未获确认。', 'Saving the hand could not be confirmed.'))
-      pendingDecisions.delete(id)
-      await refreshOverallTotals()
+  const persistHandWrite = (key: string, write: PendingHandWrite): Promise<void> => {
+    write.inFlight ??= (async () => {
+      const sid = await ensureActiveSession(write.input.format)
+      const saved = await apiRecordPracticeHand({ ...write.input, sessionId: sid })
+      if (saved.id !== write.input.id || saved.decisionId !== write.input.decision?.id) {
+        throw new Error(text('手牌写入未获确认。', 'Saving the hand could not be confirmed.'))
+      }
+      pendingHandWrites.delete(key)
+      if (write.input.decision) await refreshOverallTotals()
       if (!handle.signal.aborted) {
         window.dispatchEvent(new CustomEvent('rwb:practice-updated', { detail: { sessionId: sid } }))
         void handle.update()
       }
     })().finally(() => {
-      decision.inFlight = undefined
+      write.inFlight = undefined
     })
-    return decision.inFlight
+    return write.inFlight
   }
 
-  const savePendingDecisions = async () => {
-    const attempts = await Promise.allSettled(Array.from(pendingDecisions, ([id, decision]) => persistDecision(id, decision)))
+  const savePendingHandWrites = async () => {
+    const attempts = await Promise.allSettled(Array.from(pendingHandWrites, ([key, write]) => persistHandWrite(key, write)))
     const failure = attempts.find((result) => result.status === 'rejected')
     if (failure) throw failure.reason
+  }
+
+  const queueHandWrite = (
+    tbl: TrainerTableState,
+    status: PracticeHandWrite['status'],
+    result?: PracticeHandResult,
+    decision?: PracticeDecisionInput,
+  ) => {
+    tbl.recordStatus = status
+    const revision = ++tbl.recordRevision
+    const key = `${tbl.handId}/${revision}`
+    const write: PendingHandWrite = {
+      input: {
+        id: tbl.handId, format: tbl.format || 'Cash', potType: tbl.potType, heroPos: tbl.heroPos,
+        holeCards: tbl.heroHole.join(''), board: tbl.boardCards.join(''), revision, status, result, decision,
+        actions: tbl.trail.map(({ grade: _grade, evLossBb: _evLossBb, ...step }) => step),
+      },
+    }
+    pendingHandWrites.set(key, write)
+    void persistHandWrite(key, write).catch((err) => {
+      if (!handle.signal.aborted) {
+        statusBanner = err instanceof Error
+          ? text(`手牌保存失败：${err.message}`, `Could not save hand: ${err.message}`)
+          : text('手牌保存失败', 'Could not save the hand')
+        void handle.update()
+      }
+    })
   }
 
   const clearTableTimers = (tIdx: number) => {
@@ -235,6 +345,27 @@ export function PracticeTrainerView(handle: Handle<{
     timeBankDeadlines.clear()
     clearInterval(timeBankInterval)
     timeBankInterval = undefined
+  }
+
+  const nextTableDeal = (index: number) => {
+    clearTableTimers(index)
+    const dealSeq = (tableDealSeq.get(index) ?? 0) + 1
+    tableDealSeq.set(index, dealSeq)
+    return dealSeq
+  }
+
+  const archiveInterruptedHand = (table?: TrainerTableState) => {
+    if (!table || table.recordStatus !== 'in_progress' || !playedHandIds.has(table.handId)) return
+    table.phase = 'hand_complete'
+    table.settlementNote = text('已保留训练中止前的行动', 'Actions before the interruption were kept')
+    queueHandWrite(table, 'partial')
+  }
+
+  const archiveInterruptedHands = () => {
+    for (const table of tables) {
+      nextTableDeal(table.tableIndex)
+      archiveInterruptedHand(table)
+    }
   }
 
   const timeRemainingForActive = () => {
@@ -300,9 +431,9 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const invalidateTable = (index: number) => {
-    clearTableTimers(index)
+    archiveInterruptedHand(tables[index])
+    nextTableDeal(index)
     tableStarts.delete(index)
-    tableDealSeq.set(index, (tableDealSeq.get(index) ?? 0) + 1)
   }
 
   const syncTablesCount = () => {
@@ -408,10 +539,9 @@ export function PracticeTrainerView(handle: Handle<{
       return
     }
     const tbl = tables[tIdx]
-    if (!tbl || handLimitReached()) return
-    clearTableTimers(tIdx)
-    const dealSeq = (tableDealSeq.get(tIdx) ?? 0) + 1
-    tableDealSeq.set(tIdx, dealSeq)
+    if (!tbl || savingSession || handLimitReached()) return
+    archiveInterruptedHand(tbl)
+    const dealSeq = nextTableDeal(tIdx)
     tbl.phase = 'loading'
     tbl.error = ''
     tbl.lastDecision = null
@@ -485,6 +615,8 @@ export function PracticeTrainerView(handle: Handle<{
       Object.assign(tbl, {
         handNo: totalHandsDealt,
         handId: crypto.randomUUID(),
+        recordRevision: 0,
+        recordStatus: 'in_progress',
         phase: 'awaiting_action',
         gametype: bp.gametype,
         format: bp.format,
@@ -510,7 +642,7 @@ export function PracticeTrainerView(handle: Handle<{
         historySpot: bp.historySpot,
         spot: resolved.spot,
         rngRoll: rollRngDice(),
-        trail: bp.initialTrail.map((step) => ({ ...step })),
+        trail: progression ? startingTrail(progression, bp, heroPos) : bp.initialTrail.map((step) => ({ ...step })),
         lastDecision: null,
         settlementNote: '',
         sourceMode: resolved.sourceMode,
@@ -567,7 +699,10 @@ export function PracticeTrainerView(handle: Handle<{
     if (start && tables[tIdx]?.phase !== 'loading') await dealNewHandForTable(tIdx, start)
   }
 
-  const recordDecisionPersistence = (tbl: TrainerTableState, res: NonNullable<TrainerTableState['lastDecision']>) => {
+  const recordDecisionPersistence = (
+    tbl: TrainerTableState, res: NonNullable<TrainerTableState['lastDecision']>,
+    result?: PracticeHandResult, frequencies?: Record<string, number>,
+  ) => {
     const spotUrl = buildSolutionsUrl({
       gametype: tbl.gametype,
       depth: tbl.depth,
@@ -605,59 +740,46 @@ export function PracticeTrainerView(handle: Handle<{
       streakCount = 0
     }
 
-    const decision: PendingDecision = { input: {
+    queueHandWrite(tbl, result ? 'completed' : 'in_progress', result, {
       id: item.id,
-      handId: tbl.handId,
-      format: tbl.format || 'Cash',
-      potType: item.potType,
-      heroPos: item.heroPos,
-      holeCards: item.heroHole,
+      actionIndex: tbl.trail.length - 1,
       board: item.board,
       grade: res.grade,
       gtoScore: res.gtoScore,
       evLossBb: res.evLossBb,
       evLossPotPct: res.evLossPotPct,
       freqDiffPct: res.freqDiffPct,
-      actions: tbl.trail.map((step) => ({ ...step })),
       spotUrl,
-    } }
-    pendingDecisions.set(item.id, decision)
-    void persistDecision(item.id, decision).catch((err) => {
-      if (!handle.signal.aborted) {
-        statusBanner = err instanceof Error ? text(`手牌保存失败：${err.message}`, `Could not save hand: ${err.message}`) : text('手牌保存失败', 'Could not save the hand')
-        void handle.update()
-      }
+      answer: {
+        ...(frequencies ? { frequencies: { ...frequencies } } : {}),
+        rngRoll: res.rngRoll,
+        rngTargetCode: res.rngTargetCode,
+        source: tbl.sourceMode,
+        strategyGranularity: tbl.spot ? lookupHandStrategy(tbl.spot, tbl.heroHole).source : undefined,
+        actionFrequencies: Object.fromEntries(res.actionBreakdown.map(({ code, freq }) => [code, freq])),
+        actionEvs: Object.fromEntries(res.actionBreakdown.map(({ code, ev }) => [code, ev])),
+      },
     })
   }
 
-  const advanceStreetOrComplete = async (tbl: TrainerTableState, chosenAction: GtoSpotAction, dealSeq: number) => {
+  const advanceStreetOrComplete = async (
+    tbl: TrainerTableState, chosenAction: GtoSpotAction, dealSeq: number,
+    { prevFacing, heroPreflop, heroPostflop, heroPutIn }: ReturnType<typeof applyHeroAction>,
+  ): Promise<PracticeHandResult | undefined> => {
     if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tbl.tableIndex) !== dealSeq) return
 
     // Folding leaves any chips already wagered this street on the table.
     if (chosenAction.kind === 'fold') {
       tbl.phase = 'hand_complete'
       tbl.settlementNote = text('你已弃牌，本手结束。', 'You folded. The hand is over.')
-      return
+      return { kind: 'fold', winner: 'villain', potBb: tbl.potBb }
     }
     const isCall = chosenAction.kind === 'call'
-    const isAgg = chosenAction.kind === 'bet' || chosenAction.kind === 'raise' || chosenAction.kind === 'allin'
     const overrides = customRangeOverrides()
-    const prevFacing = tbl.facingBetBb || 0
-    const heroPreflop = replayTrainerPreflopAction(tbl, tbl.heroPos, chosenAction.code)
-    const heroPostflop = tbl.street === 'preflop' ? undefined
-      : replayTrainerPostflopAction(tbl, tbl.heroPos, tbl.heroStackBb, chosenAction)
-    const heroReplay = heroPreflop ?? heroPostflop
-    const heroPaid = tbl.streetCommitted[tbl.heroPos] ?? 0
-    const heroPutIn = heroReplay?.addedBb ?? (isCall
-      ? Math.min(tbl.heroStackBb, Number(chosenAction.sizeBb ?? prevFacing))
-      : isAgg
-        ? Math.max(0, Math.min(tbl.heroStackBb, (chosenAction.sizeBb ?? (chosenAction.kind === 'allin' ? heroPaid + tbl.heroStackBb : 0)) - heroPaid))
-        : 0)
-    applyTrainerWager(tbl, tbl.heroPos, heroPutIn, heroReplay?.committed)
     if (settings.gameMode === 'spot') {
       tbl.phase = 'hand_complete'
       tbl.settlementNote = text('单点训练完成', 'Decision complete') + (tbl.lastDecision ? ` · ${practiceCopy(handle).grade(tbl.lastDecision.grade)}` : '')
-      return
+      return { kind: 'exercise', potBb: tbl.potBb }
     }
 
     const appendActs = (prev: string, extra: string[]) =>
@@ -728,47 +850,24 @@ export function PracticeTrainerView(handle: Handle<{
           : replayTrainerPostflopAction(tbl, tbl.villainPos, tbl.villainStackBb, vAct)
         const villainReplay = villainPreflop ?? villainPostflop
         if (vAct.kind === 'fold') {
-          tbl.trail.push({
-            street: tbl.street,
-            actor: tbl.villainPos,
-            label: 'Fold',
-            code: 'F',
-            potBb: tbl.potBb,
-            isHero: false,
-          })
+          tbl.trail.push(applyRecordedAction(tbl, tbl.villainPos, vAct, 0))
           applyStreetAddition('F')
           tbl.phase = 'hand_complete'
           tbl.settlementNote = text(`对手（${tbl.villainPos}）弃牌，你赢得 ${tbl.potBb} BB。`, `${tbl.villainPos} folded. You won ${tbl.potBb} BB.`)
-          return
+          return { kind: 'fold', winner: 'hero', potBb: tbl.potBb }
         }
 
         if (vAct.kind === 'check' || vAct.kind === 'call') {
           const vCallAmt = villainReplay?.addedBb ?? (vAct.kind === 'call' ? Math.min(tbl.villainStackBb, vilFacingBb) : 0)
-          applyTrainerWager(tbl, tbl.villainPos, vCallAmt, villainReplay?.committed)
-          tbl.trail.push({
-            street: tbl.street,
-            actor: tbl.villainPos,
-            label: vAct.kind === 'call' ? 'Call' : 'Check',
-            code: vAct.kind === 'call' ? 'C' : 'X',
-            potBb: tbl.potBb,
-            isHero: false,
-          })
+          tbl.trail.push(applyRecordedAction(tbl, tbl.villainPos, vAct, vCallAmt, villainReplay?.committed))
           applyStreetAddition(vAct.kind === 'call' ? 'C' : 'X')
         } else {
           // Villain bets (stabbing after Hero OOP check) or raises Hero's bet -> Hero gets to respond on the SAME street!
           const vRawTarget = vAct.sizeBb ?? (vAct.kind === 'allin' ? villainPaid + tbl.villainStackBb : tbl.potBb * 0.5)
           const vPutIn = villainReplay?.addedBb ??
             Math.min(tbl.villainStackBb, Math.max(0, Number((vRawTarget - villainPaid).toFixed(2))))
-          applyTrainerWager(tbl, tbl.villainPos, vPutIn, villainReplay?.committed)
+          tbl.trail.push(applyRecordedAction(tbl, tbl.villainPos, vAct, vPutIn, villainReplay?.committed, villainPostflop?.code))
           const heroToCall = Math.max(0, Number(((tbl.streetCommitted[tbl.villainPos] ?? 0) - (tbl.streetCommitted[tbl.heroPos] ?? 0)).toFixed(2)))
-          tbl.trail.push({
-            street: tbl.street,
-            actor: tbl.villainPos,
-            label: vAct.label,
-            code: villainPostflop?.code ?? vAct.code,
-            potBb: tbl.potBb,
-            isHero: false,
-          })
           applyStreetAddition(villainPostflop?.code ?? vAct.code)
 
           if (heroToCall > 0 && tbl.heroStackBb > 0.05) {
@@ -839,7 +938,9 @@ export function PracticeTrainerView(handle: Handle<{
           : winner === 'villain'
             ? text(`${prefix}：对手（${tbl.villainHole.join('')}）赢得 ${tbl.potBb} BB`, `${prefix}: Opponent (${tbl.villainHole.join('')}) won ${tbl.potBb} BB`)
             : text(`${prefix}：平分底池 ${tbl.potBb} BB`, `${prefix}: Split pot of ${tbl.potBb} BB`)
-      return
+      return tbl.boardCards.length === 5
+        ? { kind: 'showdown', winner: winner === 'tie' ? 'split' : winner, potBb: tbl.potBb }
+        : { kind: 'exercise', potBb: tbl.potBb }
     }
 
     // Prepare transition to next street
@@ -904,26 +1005,11 @@ export function PracticeTrainerView(handle: Handle<{
       if (vLead && (vLead.kind === 'bet' || vLead.kind === 'allin')) {
         const lead = replayTrainerPostflopAction(tbl, tbl.villainPos, tbl.villainStackBb, vLead)
         const leadAmt = lead.addedBb
-        applyTrainerWager(tbl, tbl.villainPos, leadAmt, lead.committed)
+        tbl.trail.push(applyRecordedAction(tbl, tbl.villainPos, vLead, leadAmt, lead.committed))
         nextFacingBetBb = leadAmt
-        tbl.trail.push({
-          street: tbl.street,
-          actor: tbl.villainPos,
-          label: vLead.label,
-          code: vLead.code,
-          potBb: tbl.potBb,
-          isHero: false,
-        })
         applyStreetAddition(vLead.code)
       } else {
-        tbl.trail.push({
-          street: tbl.street,
-          actor: tbl.villainPos,
-          label: 'Check',
-          code: 'X',
-          potBb: tbl.potBb,
-          isHero: false,
-        })
+        tbl.trail.push(applyRecordedAction(tbl, tbl.villainPos, { kind: 'check', label: 'Check', code: 'X' }, 0))
         applyStreetAddition('X')
       }
     }
@@ -983,33 +1069,31 @@ export function PracticeTrainerView(handle: Handle<{
     })
 
     tbl.lastDecision = res
-    tbl.trail.push({
-      street: tbl.street,
-      actor: tbl.heroPos,
-      label: chosenAct.label,
-      code: tbl.street !== 'preflop' && chosenAct.kind === 'raise' && chosenAct.sizeBb != null
-        ? `R${chosenAct.sizeBb}` : chosenAct.code,
-      potBb: tbl.potBb,
-      isHero: true,
-      grade: res.grade,
-      evLossBb: res.evLossBb,
-    })
+    const applied = applyHeroAction(tbl, chosenAct)
+    tbl.trail.push({ ...applied.step, grade: res.grade, evLossBb: res.evLossBb })
+    const result: PracticeHandResult | undefined = settings.gameMode === 'spot'
+      ? { kind: 'exercise', potBb: tbl.potBb }
+      : chosenAct.kind === 'fold' ? { kind: 'fold', winner: 'villain', potBb: tbl.potBb } : undefined
     tbl.phase = 'after_action'
-    recordDecisionPersistence(tbl, res)
+    recordDecisionPersistence(tbl, res, result)
     void handle.update()
 
     const delayMs = settings.gameSpeed === 'instant' ? 60 : settings.gameSpeed === 'fast' ? 280 : 650
     const aTimer = setTimeout(async () => {
       actionTimers.delete(tIdx)
       if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tIdx) !== dealSeq) return
+      let outcome: PracticeHandResult | undefined
       try {
-        await advanceStreetOrComplete(tbl, chosenAct, dealSeq)
+        outcome = await advanceStreetOrComplete(tbl, chosenAct, dealSeq, applied)
       } catch (err) {
         if (tableDealSeq.get(tIdx) !== dealSeq) return
         tbl.phase = 'hand_complete'
         tbl.error = err instanceof Error ? err.message : text('推进牌局失败', 'Could not advance the hand')
       }
       if (handle.signal.aborted || !trainerLive || tableDealSeq.get(tIdx) !== dealSeq) return
+      if (tbl.recordStatus === 'in_progress') {
+        queueHandWrite(tbl, outcome ? 'completed' : tbl.phase === 'hand_complete' ? 'partial' : 'in_progress', outcome)
+      }
       showHandLimitIfDone()
       void handle.update()
 
@@ -1045,13 +1129,15 @@ export function PracticeTrainerView(handle: Handle<{
       label: res.chosenLabel,
       code: res.chosenCode,
       potBb: tbl.potBb,
+      addedBb: 0,
+      potAfterBb: tbl.potBb,
       isHero: true,
       grade: res.grade,
       evLossBb: res.evLossBb,
     })
     tbl.phase = 'hand_complete'
     tbl.settlementNote = text(`频率输入评分：${res.gtoScore}%（频率差异 ${res.freqDiffPct}%）`, `Frequency score: ${res.gtoScore}% (difference ${res.freqDiffPct}%)`)
-    recordDecisionPersistence(tbl, res)
+    recordDecisionPersistence(tbl, res, { kind: 'exercise', potBb: tbl.potBb }, tbl.freqInputs)
     showHandLimitIfDone()
     void handle.update()
     if (!handLimitReached() && settings.autoNextHand !== 'off') {
@@ -1072,7 +1158,8 @@ export function PracticeTrainerView(handle: Handle<{
     saveError = ''
     void handle.update()
     try {
-      await savePendingDecisions()
+      if (!simulationSession) archiveInterruptedHands()
+      await savePendingHandWrites()
       const n = sessionHands.length
       if (n > 0) {
         if (!activeSessionId) throw new Error(text('对局集写入未获确认。', 'Saving the session could not be confirmed.'))
@@ -1113,13 +1200,18 @@ export function PracticeTrainerView(handle: Handle<{
   }
 
   const applyDrill = async (drill: PracticeDrillItem, autoStart = true) => {
+    if (savingSession) return
     if (activeDrill?.id !== drill.id && (activeSessionId || activeSessionPromise || sessionHands.length > 0)) {
+      savingSession = true
       try {
-        await savePendingDecisions()
+        if (!simulationSession) archiveInterruptedHands()
+        await savePendingHandWrites()
       } catch {
         statusBanner = text('仍有手牌未保存。请重试保存后切换预设。', 'Some hands are unsaved. Retry saving before switching drills.')
         void handle.update()
         return
+      } finally {
+        savingSession = false
       }
       sessionEpoch++
       activeSessionId = null
@@ -1162,7 +1254,10 @@ export function PracticeTrainerView(handle: Handle<{
   // Browser hydration + keyboard shortcuts (1/2/3/4, e, r, Shift+S)
   handle.queueTask(async () => {
     if (handle.signal.aborted) return
-    handle.signal.addEventListener('abort', stopTimers, { once: true })
+    handle.signal.addEventListener('abort', () => {
+      stopTimers()
+      if (!simulationSession) archiveInterruptedHands()
+    }, { once: true })
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (isImeComposing(e)) return

@@ -8,7 +8,7 @@ import type {
   SpotSolutionPayload,
 } from './practice-types.ts'
 import type { GtoFlopReportRow, GtoSpotQuery } from '../../../data/public/gto-library-types.ts'
-import type { RangeBuilderAttemptRecord } from '../../../data/public/practice-records.ts'
+import type { PracticeHandWrite, RangeBuilderAttemptRecord } from '../../../data/public/practice-records.ts'
 
 async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -19,11 +19,20 @@ async function fetchJson<T>(url: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   })
+  return readJsonResponse<T>(res)
+}
+
+async function readJsonResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const data = (await res.json().catch(() => null)) as { error?: string } | null
     throw new Error(data?.error || `请求失败 (${res.status})`)
   }
   return res.json() as Promise<T>
+}
+
+async function fetchRecord<T>(url: string, signal?: AbortSignal): Promise<T | null> {
+  const res = await fetch(url, { credentials: 'same-origin', signal })
+  return res.status === 404 ? null : readJsonResponse<T>(res)
 }
 
 export async function apiGetPracticeTotals(format = 'any'): Promise<PracticeStatsOverview> {
@@ -123,6 +132,10 @@ export async function apiCreateSession(input: {
   })
 }
 
+export function apiGetPracticeSession(id: string, signal?: AbortSignal): Promise<PracticeSessionItem | null> {
+  return fetchRecord(routes.workbenchApi.practiceSessionsGet.href({ id }), signal)
+}
+
 export async function apiPatchSession(
   id: string,
   patch: { starred?: boolean; name?: string },
@@ -147,7 +160,7 @@ export async function apiListPracticeHands(opts?: {
   hand?: string
   limit?: number
   offset?: number
-}): Promise<{ rows: PracticeHandItem[]; total: number }> {
+}, signal?: AbortSignal): Promise<{ rows: PracticeHandItem[]; total: number }> {
   const sp = new URLSearchParams()
   if (opts?.sessionId) sp.set('sessionId', opts.sessionId)
   if (opts?.format && opts.format !== 'any') sp.set('format', opts.format)
@@ -159,27 +172,14 @@ export async function apiListPracticeHands(opts?: {
   if (opts?.limit) sp.set('limit', String(opts.limit))
   if (opts?.offset) sp.set('offset', String(opts.offset))
   const qs = sp.toString()
-  return fetchJson(routes.workbenchApi.practiceHandsList.href() + (qs ? `?${qs}` : ''))
+  return fetchJson(routes.workbenchApi.practiceHandsList.href() + (qs ? `?${qs}` : ''), { signal })
 }
 
-export async function apiRecordPracticeHand(input: {
-  id?: string
-  sessionId: string
-  handId?: string
-  format: string
-  potType: string
-  heroPos: string
-  holeCards: string
-  board: string
-  grade: PracticeHandItem['grade']
-  gtoScore: number
-  evLossBb: number
-  evLossPotPct: number
-  freqDiffPct: number
-  actions: unknown[]
-  spotUrl: string
-  starred?: boolean
-}): Promise<PracticeHandItem> {
+export function apiGetPracticeHand(id: string, signal?: AbortSignal): Promise<PracticeHandItem | null> {
+  return fetchRecord(routes.workbenchApi.practiceHandsGet.href({ id }), signal)
+}
+
+export async function apiRecordPracticeHand(input: PracticeHandWrite): Promise<{ id: string; decisionId?: string }> {
   return fetchJson(routes.workbenchApi.practiceHandsCreate.href(), {
     method: 'POST',
     body: JSON.stringify(input),

@@ -1,4 +1,6 @@
-import { index, integer, real, sqliteTable, text } from 'drizzle-orm/sqlite-core'
+import { sql } from 'drizzle-orm'
+import { check, foreignKey, index, integer, real, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core'
+import type { PracticeAction, PracticeDecisionInput, PracticeGrade, PracticeHandResult, PracticeHandStatus } from '../../public/practice-records.ts'
 
 /** Multi-User Application Database Schema (data/workbench.sqlite) */
 
@@ -212,6 +214,7 @@ export const practiceSessions = sqliteTable(
   (t) => [
     index('idx_practice_sessions_user').on(t.userId, t.createdAt),
     index('idx_practice_sessions_user_drill').on(t.userId, t.drillId),
+    uniqueIndex('idx_practice_sessions_owner').on(t.userId, t.id),
   ],
 )
 
@@ -219,31 +222,52 @@ export const practiceHands = sqliteTable(
   'practice_hands',
   {
     id: text('id').primaryKey(),
-    userId: text('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    sessionId: text('session_id')
-      .notNull()
-      .references(() => practiceSessions.id, { onDelete: 'cascade' }),
-    handId: text('hand_id'),
+    userId: text('user_id').notNull(),
+    sessionId: text('session_id').notNull(),
     format: text('format').notNull(),
     potType: text('pot_type').notNull(),
     heroPos: text('hero_pos').notNull(),
     holeCards: text('hole_cards').notNull(),
     board: text('board').notNull(),
-    grade: text('grade').notNull(),
-    gtoScore: real('gto_score').notNull(),
-    evLossBb: real('ev_loss_bb').notNull(),
-    evLossPotPct: real('ev_loss_pot_pct').notNull(),
-    freqDiffPct: real('freq_diff_pct').notNull(),
-    actionsJson: text('actions_json').notNull(),
-    spotUrl: text('spot_url').notNull(),
+    revision: integer('revision').notNull(),
+    status: text('status').$type<PracticeHandStatus>().notNull(),
+    actions: text('actions_json', { mode: 'json' }).$type<PracticeAction[]>().notNull(),
+    result: text('result_json', { mode: 'json' }).$type<PracticeHandResult>(),
     starred: integer('starred').notNull().default(0),
     createdAt: integer('created_at').notNull(),
   },
   (t) => [
-    index('idx_practice_hands_user').on(t.userId, t.potType, t.createdAt),
-    index('idx_practice_hands_user_session_hand').on(t.userId, t.sessionId, t.handId),
+    foreignKey({
+      columns: [t.userId, t.sessionId],
+      foreignColumns: [practiceSessions.userId, practiceSessions.id],
+    }).onDelete('cascade'),
+    index('idx_practice_hands_owner_created').on(t.userId, t.createdAt, t.id),
+    index('idx_practice_hands_session_created').on(t.userId, t.sessionId, t.createdAt, t.id),
+    check('practice_hand_revision', sql`${t.revision} >= 0`),
+    check('practice_hand_status', sql`${t.status} IN ('in_progress', 'completed', 'partial')`),
+  ],
+)
+
+export const practiceDecisions = sqliteTable(
+  'practice_decisions',
+  {
+    id: text('id').primaryKey(),
+    handId: text('hand_id').notNull().references(() => practiceHands.id, { onDelete: 'cascade' }),
+    actionIndex: integer('action_index').notNull(),
+    board: text('board').notNull(),
+    grade: text('grade').$type<PracticeGrade>().notNull(),
+    gtoScore: real('gto_score').notNull(),
+    evLossBb: real('ev_loss_bb').notNull(),
+    evLossPotPct: real('ev_loss_pot_pct').notNull(),
+    freqDiffPct: real('freq_diff_pct').notNull(),
+    spotUrl: text('spot_url').notNull(),
+    answer: text('answer_json', { mode: 'json' }).$type<NonNullable<PracticeDecisionInput['answer']>>(),
+    createdAt: integer('created_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('idx_practice_decisions_hand_action').on(t.handId, t.actionIndex),
+    check('practice_decision_action_index', sql`${t.actionIndex} >= 0`),
+    check('practice_decision_grade', sql`${t.grade} IN ('best', 'correct', 'inaccuracy', 'mistake', 'blunder')`),
   ],
 )
 

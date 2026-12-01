@@ -1,4 +1,5 @@
 import type { Handle } from 'remix/component'
+import type { PracticeDecisionInput, PracticeHandStatus } from '../../../data/public/practice-records.ts'
 import type { LocaleCode } from '../../../ui/public/i18n.ts'
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
@@ -7,6 +8,10 @@ import type { OpponentStyle } from './sparring-opponent.ts'
 
 const ENGLISH_GRADES: Record<GradeKind, string> = {
   best: 'Best', correct: 'Correct', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder',
+}
+
+const HAND_STATUS: Record<PracticeHandStatus, [string, string]> = {
+  in_progress: ['进行中', 'In progress'], completed: ['已完成', 'Completed'], partial: ['中途结束', 'Partial'],
 }
 
 const FORMATS: Record<string, [string, string]> = {
@@ -66,6 +71,7 @@ export function practiceCopy<Props>(handle: Handle<Props>) {
     text,
     dateLocale: zh ? 'zh-CN' : locale,
     grade: (value: GradeKind) => (zh ? GRADE_META[value]?.label : ENGLISH_GRADES[value]) ?? value,
+    handStatus: (value: PracticeHandStatus) => HAND_STATUS[value][zh ? 0 : 1],
     format: (value: string) => FORMATS[value]?.[zh ? 0 : 1] ?? value,
     modeName: (value: string) => zh ? value
       .replace(/^Cash\b/, '现金桌').replace(/(\d+)Max/i, '$1 人桌')
@@ -82,6 +88,8 @@ export function practiceCopy<Props>(handle: Handle<Props>) {
     opponent: (value: OpponentStyle) => OPPONENTS[value][zh ? 0 : 1],
     street: (value: string) => formatPracticeStreet(value, locale),
     action: (value: string) => formatPracticeAction(value, locale),
+    recordedAction: ({ label, code, decision }: { label: string; code: string; decision?: PracticeDecisionInput }) =>
+      decision?.answer?.frequencies ? text('频率答题', 'Frequency answer') : formatPracticeAction(label || code, locale),
   }
 }
 

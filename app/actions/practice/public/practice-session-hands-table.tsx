@@ -1,9 +1,8 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
-import { routes } from '../../../routes.ts'
 import { GradeBadgeIcon, type GradeKind } from '../../../ui/public/icons.tsx'
 import { PracticeHandStrategyCells } from './practice-hand-strategy-cells.tsx'
-import { GRADE_META, type PracticeHandItem } from './practice-types.ts'
+import { recordedStudyHref, type PracticeHandItem } from './practice-types.ts'
 import { practiceCopy } from './practice-copy.ts'
 
 type PracticeSessionHandsTableProps = {
@@ -33,14 +32,14 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
             <tr>
               <th>{text('收藏', 'Star')}</th>
               <th>{text('时间', 'Time')}</th>
-              <th>{text('结果', 'Result')}</th>
+              <th>{text('状态 / 最近评分', 'Status / Latest grade')}</th>
               <th>{text('底池类型', 'Pot type')}</th>
               <th>{text('位置', 'Position')}</th>
               <th>{text('底牌', 'Hole cards')}</th>
               <th>{text('牌面', 'Board')}</th>
               <th>{text('决策', 'Decisions')}</th>
-              <th>{text('GTO 得分%', 'GTO score (%)')}</th>
-              <th>{text('EV 损失', 'EV loss')}</th>
+              <th>{text('最近 GTO 得分', 'Latest GTO score')}</th>
+              <th>{text('最近 EV 损失', 'Latest EV loss')}</th>
               <th>{text('频率差异%', 'Frequency difference (%)')}</th>
               <th>{text('操作', 'Actions')}</th>
             </tr>
@@ -64,19 +63,22 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
               </tr>
             ) : (
               filteredHands.map((h, idx) => {
-                const gMeta = GRADE_META[h.grade] ?? GRADE_META.correct
-                const gradeCls = GRADE_TEXT_CLASSES[h.grade] ?? 'text-text-primary'
+                const gradeCls = h.grade ? GRADE_TEXT_CLASSES[h.grade] : 'text-text-primary'
+                const studyHref = recordedStudyHref(h.spotUrl)
                 return (
                   <tr
                     key={h.id}
                     data-tst={`session_detail_hand_row_${idx}`}
+                    data-hand-id={h.id}
+                    data-hand-status={h.status}
                     class="cursor-pointer transition-colors"
-                    mix={on('click', () => openHandModal(h, 0))}
+                    mix={on('click', () => openHandModal(h))}
                   >
                     <td>
                       <button
                         type="button"
                         aria-label={h.starred ? text('取消收藏', 'Unstar hand') : text('收藏对局', 'Star hand')}
+                        aria-pressed={h.starred}
                         class={`text-[15px] ${h.starred ? 'text-[var(--clr-yellow)]' : 'text-text-secondary'}`}
                         mix={on('click', (e) => {
                           e.stopPropagation()
@@ -88,10 +90,13 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
                     </td>
                     <td class="text-text-secondary">{new Date(h.createdAt).toLocaleString(copy.dateLocale)}</td>
                     <td>
-                      <span class="inline-flex items-center gap-1.5">
-                        <GradeBadgeIcon grade={h.grade} />
-                        <span class={gradeCls}>{copy.grade(h.grade)}</span>
-                      </span>
+                      <div class="flex flex-col gap-1">
+                        <span class="text-text-secondary">{copy.handStatus(h.status)}</span>
+                        {h.grade ? <span class="inline-flex items-center gap-1.5">
+                          <GradeBadgeIcon grade={h.grade} />
+                          <span class={gradeCls}>{copy.grade(h.grade)}</span>
+                        </span> : null}
+                      </div>
                     </td>
                     <td>{copy.pot(h.potType)}</td>
                     <td class="font-semibold">{h.heroPos}</td>
@@ -101,18 +106,18 @@ export function PracticeSessionHandsTable(handle: Handle<PracticeSessionHandsTab
                       source="session"
                       onOpenTurn={(turnIndex) => openHandModal(h, turnIndex)}
                     />
-                    <td>{h.freqDiffPct.toFixed(1)}%</td>
+                    <td>{h.grade ? `${h.freqDiffPct.toFixed(1)}%` : '—'}</td>
                     <td>
                       <div class="flex items-center gap-1.5">
-                        <a
-                          href={h.spotUrl || routes.study.strategy.href()}
+                        {studyHref ? <a
+                          href={studyHref}
                           class="rw-btn rw-btn-sm rw-btn-secondary"
                           mix={on('click', (e) => {
                             e.stopPropagation()
                           })}
                         >
                           {text('在学习页查看', 'Open in Study')}
-                        </a>
+                        </a> : null}
                       </div>
                     </td>
                   </tr>

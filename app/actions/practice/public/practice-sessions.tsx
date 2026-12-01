@@ -390,8 +390,8 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                 ) : (
                                   <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
                                     {(sessionHandsMap[s.id] ?? []).slice(0, 12).map((h) => {
-                                      const gMeta = GRADE_META[h.grade] ?? GRADE_META.correct
-                                      const turns = parseHandTurns(h)
+                                      const gMeta = h.grade ? GRADE_META[h.grade] : undefined
+                                      const turns = parseHandTurns(h).filter((step) => step.decision)
                                       return (
                                         <div
                                           key={h.id}
@@ -408,15 +408,15 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                                 }
                                               })}
                                             >
-                                              <GradeBadgeIcon grade={h.grade} />
+                                              {h.grade ? <GradeBadgeIcon grade={h.grade} /> : null}
                                               <strong class="text-text-primary">{h.holeCards}</strong>
                                               <span class="text-text-secondary truncate">
                                                 {h.heroPos} · {copy.pot(h.potType)} {h.board ? `· ${h.board}` : ''}
                                               </span>
                                             </a>
-                                            <span class="shrink-0 tabular-nums font-medium" style={{ color: gMeta.textHex }}>
-                                              {h.gtoScore.toFixed(0)}% ({h.evLossBb.toFixed(2)} bb)
-                                            </span>
+                                            {h.grade ? <span class="shrink-0 tabular-nums font-medium" style={{ color: gMeta?.textHex }}>
+                                              {h.gtoScore.toFixed(0)}% ({h.evLossBb.toFixed(2)} BB)
+                                            </span> : null}
                                           </div>
                                           {turns.length > 0 ? (
                                             <div class="flex items-center gap-1 flex-wrap">
@@ -432,7 +432,7 @@ export function PracticeSessionsView(handle: Handle<{ onNavigate?: (sub: Practic
                                                     }
                                                   })}
                                                 >
-                                                  {text(`决策 ${t.index + 1}`, `Decision ${t.index + 1}`)} {copy.action(t.label || t.code)}
+                                                  {text(`决策 ${t.decisionNumber}`, `Decision ${t.decisionNumber}`)} {copy.recordedAction(t)}
                                                 </a>
                                               ))}
                                               {turns.length > 4 ? (

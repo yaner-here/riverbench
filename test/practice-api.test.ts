@@ -9,6 +9,7 @@ import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { createAppRouter } from '../app/router.ts'
 import { apiListPracticeTags } from '../app/actions/practice/public/practice-api.ts'
 import { type SpotSolutionPayload } from '../app/actions/practice/public/practice-types.ts'
+import { practiceHandWrite } from './fixtures/practice-hand.ts'
 import { resolveTrainerSpotSolution } from '../app/actions/practice/public/trainer-engine.ts'
 
 test('Practice API rejects a success response that cannot be parsed as JSON', async () => {
@@ -267,21 +268,7 @@ test('Practice API routes persist drills, hands, totals, sessions, and range-bui
       new Request('http://127.0.0.1/poker/practice/practice-hands/', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sessionId: sess.id,
-          format: 'Cash',
-          potType: '3bet',
-          heroPos: 'BTN',
-          holeCards: 'AsKs',
-          board: 'Ts7h3s',
-          grade: 'best',
-          gtoScore: 100,
-          evLossBb: 0,
-          evLossPotPct: 0,
-          freqDiffPct: 0,
-          actions: [{ street: 'flop', actor: 'BTN', label: 'Bet 33%', code: 'B33', potBb: 14.5, isHero: true }],
-          spotUrl: '/solutions?strategy_view=strategy',
-        }),
+        body: JSON.stringify(practiceHandWrite({ sessionId: sess.id, potType: '3bet', holeCards: 'AsKs', board: 'Ts7h3s' })),
       }),
     )
     expect(recHand.status).toBe(201)
@@ -336,22 +323,14 @@ test('Practice API routes persist drills, hands, totals, sessions, and range-bui
     const linkedSess = (await linkedSessRes.json()) as { id: string }
 
     for (const h of [
-      { holeCards: 'AhKh', board: 'As7d2c', grade: 'best', gtoScore: 100, evLossBb: 0, evLossPotPct: 0, freqDiffPct: 0 },
+      { holeCards: 'AhKh', board: 'As7d2c' },
       { holeCards: 'QcJc', board: 'Kc8h3s', grade: 'mistake', gtoScore: 60, evLossBb: 1.5, evLossPotPct: 12, freqDiffPct: 30 },
-    ]) {
+    ] as const) {
       const postHand = await app.fetch(
         new Request('http://127.0.0.1/poker/practice/practice-hands/', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            sessionId: linkedSess.id,
-            format: 'Cash',
-            potType: '3bet',
-            heroPos: 'BTN',
-            ...h,
-            actions: [{ street: 'flop', actor: 'BTN', label: 'Bet', code: 'B33', potBb: 12, isHero: true }],
-            spotUrl: '/solutions?strategy_view=strategy',
-          }),
+          body: JSON.stringify(practiceHandWrite({ sessionId: linkedSess.id, potType: '3bet', ...h })),
         }),
       )
       expect(postHand.status).toBe(201)
@@ -435,5 +414,83 @@ test('Practice API routes persist drills, hands, totals, sessions, and range-bui
     const rbList = await (await app.fetch(new Request('http://127.0.0.1/poker/practice/range-builder/'))).json()
     expect(rbList.attempts).toHaveLength(1)
     expect(rbList.attempts[0].accuracyPct).toBeCloseTo(92.4)
+  })
+})
+
+test('Practice keeps one hand, its star and its latest action history across late and retried decisions', async () => {
+  await withPracticeTestApp(async (app) => {
+    const sessions = '/poker/practice/sessions/'
+    const hands = '/poker/practice/practice-hands/'
+    const request = (url: string, method = 'GET', body?: unknown) => app.fetch(new Request(`http://127.0.0.1${url}`, {
+      method,
+      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    }))
+    const session = await (await request(sessions, 'POST', { name: 'Turn decisions' })).json()
+    const first = practiceHandWrite({ sessionId: session.id, heroPos: 'BB', board: 'AsKd7c', holeCards: '7h7d' })
+    const actions = [
+      { street: 'flop', actor: 'BB', label: 'Bet 3', code: 'B33', potBb: 9.1, addedBb: 3, potAfterBb: 12.1, isHero: true },
+      { street: 'flop', actor: 'BTN', label: 'Call', code: 'C', potBb: 12.1, addedBb: 3, potAfterBb: 15.1, isHero: false },
+      { street: 'turn', actor: 'BB', label: 'Check', code: 'X', potBb: 15.1, addedBb: 0, potAfterBb: 15.1, isHero: true },
+      { street: 'turn', actor: 'BTN', label: 'Check', code: 'X', potBb: 15.1, addedBb: 0, potAfterBb: 15.1, isHero: false },
+      { street: 'river', actor: 'BB', label: 'Check', code: 'X', potBb: 15.1, addedBb: 0, potAfterBb: 15.1, isHero: true },
+      { street: 'river', actor: 'BTN', label: 'Check', code: 'X', potBb: 15.1, addedBb: 0, potAfterBb: 15.1, isHero: false },
+    ] as const
+    first.actions = [actions[0]]
+    const turn = {
+      ...first, revision: 2, actions: actions.slice(0, 3), board: 'AsKd7c4h',
+      decision: {
+        ...first.decision, id: crypto.randomUUID(), actionIndex: 2, board: 'AsKd7c4h', grade: 'mistake',
+        gtoScore: 40, evLossBb: 1.5, evLossPotPct: 10, freqDiffPct: 20,
+      },
+    }
+    const completed = {
+      ...first, revision: 3, status: 'completed', decision: undefined, actions, board: 'AsKd7c4h2s',
+      result: { kind: 'showdown', winner: 'hero', potBb: 15.1 },
+    }
+
+    const started = await request(hands, 'POST', first)
+    expect(started.status).toBe(201)
+    expect(await started.json()).toEqual({ id: first.id, decisionId: first.decision.id })
+    expect((await request(hands, 'PATCH', { id: first.id, starred: true })).status).toBe(200)
+    expect((await request(hands, 'POST', completed)).status).toBe(201)
+    for (const update of [turn, first, turn, completed]) {
+      const retry = await request(hands, 'POST', update)
+      expect(retry.status).toBe(201)
+      expect(await retry.json()).toMatchObject({ id: first.id, ...(update.decision ? { decisionId: update.decision.id } : {}) })
+    }
+
+    for (const conflict of [
+      { ...completed, revision: 4, decision: { ...turn.decision, id: crypto.randomUUID() } },
+      { ...completed, result: { ...completed.result, potBb: 16.1 } },
+      { ...turn, decision: { ...turn.decision, gtoScore: 25 } },
+    ]) {
+      expect((await request(hands, 'POST', conflict)).status).toBe(400)
+    }
+
+    const stored = await (await request(`${hands}${first.id}/`)).json()
+    expect(stored).toMatchObject({
+      id: first.id, revision: 3, board: completed.board, status: 'completed', result: completed.result,
+      starred: true, actions,
+    })
+    expect(stored.decisions).toMatchObject([first.decision, turn.decision])
+    const listed = await (await request(`${hands}?sessionId=${session.id}&starred=true`)).json()
+    expect(listed.total).toBe(1)
+    expect(listed.rows.map((row: { id: string }) => row.id)).toEqual([first.id])
+    expect(await (await request(`${sessions}${session.id}/`)).json()).toMatchObject({
+      id: session.id, handsCount: 1, movesCount: 2, mistakesCount: 1, gtoScoreAvg: 70, evLossTotal: 1.5,
+    })
+    expect(await (await request(`${hands}totals/`)).json()).toMatchObject({ handsCount: 1, movesCount: 2 })
+
+    const replayed = practiceHandWrite({ sessionId: session.id, heroPos: 'BB', board: first.board, holeCards: first.holeCards })
+    expect((await request(hands, 'POST', replayed)).status).toBe(201)
+    const page = await (await request(`${hands}?limit=1`)).json()
+    expect(page.total).toBe(2)
+    const outsideFirstPage = page.rows[0].id === first.id ? replayed.id : first.id
+    expect(await (await request(`${hands}${outsideFirstPage}/`)).json()).toMatchObject({ id: outsideFirstPage })
+    const otherSession = await (await request(sessions, 'POST', { name: 'Another session' })).json()
+    const sessionPage = await (await request(`${sessions}?limit=1`)).json()
+    const outsideSessionPage = sessionPage.results[0].id === session.id ? otherSession.id : session.id
+    expect(await (await request(`${sessions}${outsideSessionPage}/`)).json()).toMatchObject({ id: outsideSessionPage })
   })
 })

@@ -18,7 +18,7 @@ export function PracticeHandStrategyCells(handle: Handle<PracticeHandStrategyCel
     const { hand, rowIndex, source, onOpenTurn } = handle.props
     const hole = parseCards(hand.holeCards)
     const board = parseCards(hand.board)
-    const turns = parseHandTurns(hand)
+    const turns = parseHandTurns(hand).filter((step) => step.decision)
     const session = source === 'session'
     const pillPrefix = session ? 'session_hand_turn_pill' : 'hand_row_turn_pill'
 
@@ -56,7 +56,7 @@ export function PracticeHandStrategyCells(handle: Handle<PracticeHandStrategyCel
                     onOpenTurn(t.index)
                   })}
                 >
-                  {text(`决策 ${t.index + 1}`, `D${t.index + 1}`)} {copy.action(t.label || t.code)}
+                  {text(`决策 ${t.decisionNumber}`, `D${t.decisionNumber}`)} {copy.recordedAction(t)}
                 </button>
               ))}
               {turns.length > 3 ? (
@@ -67,12 +67,16 @@ export function PracticeHandStrategyCells(handle: Handle<PracticeHandStrategyCel
             <span class="text-text-secondary">—</span>
           )}
         </td>
-        <td class="font-semibold text-primary-main">{hand.gtoScore.toFixed(1)}%</td>
+        <td class="font-semibold text-primary-main">{hand.grade ? `${hand.gtoScore.toFixed(1)}%` : '—'}</td>
         <td>
-          <span class={hand.evLossBb > 0.1 ? 'text-error-main' : 'text-text-primary'}>
-            {hand.evLossBb.toFixed(2)} bb
-          </span>
-          <span class="text-text-secondary ml-1">({hand.evLossPotPct.toFixed(1)}%)</span>
+          {hand.grade ? (
+            <>
+              <span class={hand.evLossBb > 0.1 ? 'text-error-main' : 'text-text-primary'}>
+                {hand.evLossBb.toFixed(2)} BB
+              </span>
+              <span class="text-text-secondary ml-1">({hand.evLossPotPct.toFixed(1)}%)</span>
+            </>
+          ) : '—'}
         </td>
       </>
     )

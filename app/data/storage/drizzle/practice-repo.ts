@@ -1,16 +1,24 @@
-import { and, asc, desc, eq, ne, or, sql } from 'drizzle-orm'
+import { isDeepStrictEqual } from 'node:util'
+import { and, asc, desc, eq, inArray, or, sql, type SQL } from 'drizzle-orm'
 
 import type {
   PracticeDrillRecord,
+  PracticeAction,
+  PracticeDecisionInput,
   PracticeHandFilter,
   PracticeHandRecord,
+  PracticeHandWrite,
   PracticeSessionRecord,
   PracticeStatsOverview,
   RangeBuilderAttemptRecord,
 } from '../../public/practice-records.ts'
 import type { IPracticeRepository } from '../interfaces.ts'
 import type { WorkbenchDb } from './connection.ts'
-import { practiceDrills, practiceHands, practiceSessions, rangeBuilderAttempts } from './schema.ts'
+import { practiceDecisions, practiceDrills, practiceHands, practiceSessions, rangeBuilderAttempts } from './schema.ts'
+
+type PracticeTransaction = Parameters<Parameters<WorkbenchDb['transaction']>[0]>[0]
+type HandRow = typeof practiceHands.$inferSelect
+type DecisionRow = typeof practiceDecisions.$inferSelect
 
 function mapDrill(r: typeof practiceDrills.$inferSelect): PracticeDrillRecord {
   return {
@@ -50,52 +58,62 @@ function mapSession(r: typeof practiceSessions.$inferSelect): PracticeSessionRec
   }
 }
 
-function mapPracticeHand(r: typeof practiceHands.$inferSelect): PracticeHandRecord {
+function mapPracticeDecision(row: DecisionRow): PracticeDecisionInput {
+  const { handId, createdAt, answer, ...decision } = row
+  return answer === null ? decision : { ...decision, answer }
+}
+
+function mapPracticeHand(r: HandRow, savedDecisions: DecisionRow[]): PracticeHandRecord {
+  const decisions = savedDecisions.map(mapPracticeDecision)
+  const latest = decisions.at(-1)
   return {
     id: r.id,
     userId: r.userId,
     sessionId: r.sessionId,
-    handId: r.handId ?? undefined,
     format: r.format,
     potType: r.potType,
     heroPos: r.heroPos,
     holeCards: r.holeCards,
     board: r.board,
-    grade: r.grade as PracticeHandRecord['grade'],
-    gtoScore: r.gtoScore,
-    evLossBb: r.evLossBb,
-    evLossPotPct: r.evLossPotPct,
-    freqDiffPct: r.freqDiffPct,
-    actionsJson: r.actionsJson,
-    spotUrl: r.spotUrl,
+    revision: r.revision,
+    status: r.status,
+    actions: r.actions,
+    ...(r.result === null ? {} : { result: r.result }),
+    decisions,
+    grade: latest?.grade ?? null,
+    gtoScore: latest?.gtoScore ?? 0,
+    evLossBb: latest?.evLossBb ?? 0,
+    evLossPotPct: latest?.evLossPotPct ?? 0,
+    freqDiffPct: latest?.freqDiffPct ?? 0,
+    spotUrl: latest?.spotUrl ?? '',
     starred: r.starred === 1,
     createdAt: r.createdAt,
   }
 }
 
-function handKey(record: Pick<PracticeHandRecord, 'id' | 'sessionId'> & { handId?: string | null }): string {
-  return record.handId ? `${record.sessionId}:${record.handId}` : record.id
+function actionPrefix(prefix: PracticeAction[], actions: PracticeAction[]): boolean {
+  return prefix.length <= actions.length && prefix.every((step, index) => {
+    const action = actions[index]!
+    return step.street === action.street && step.actor === action.actor &&
+      step.code === action.code && step.isHero === action.isHero && step.potBb === action.potBb &&
+      (['addedBb', 'potAfterBb', 'raiseToBb'] as const)
+        .every((amount) => step[amount] === undefined || step[amount] === action[amount])
+  })
 }
 
-function matchesHoleCardsQuery(holeCards: string, rawQuery: string): boolean {
+function holeCardsCondition(rawQuery: string): SQL | undefined {
   const q = rawQuery.trim().toLowerCase().replace(/\s+/g, '')
-  if (!q) return true
-  const hole = (holeCards || '').replace(/\s+/g, '').toLowerCase()
-  if (hole.includes(q)) return true
-  if (hole.length >= 4) {
-    const r1 = hole[0]!
-    const s1 = hole[1]!
-    const r2 = hole[2]!
-    const s2 = hole[3]!
-    if (r1 === r2) {
-      if (`${r1}${r2}` === q) return true
-    } else {
-      const suffix = s1 === s2 ? 's' : 'o'
-      const patterns = [`${r1}${r2}`, `${r2}${r1}`, `${r1}${r2}${suffix}`, `${r2}${r1}${suffix}`]
-      if (patterns.includes(q)) return true
-    }
-  }
-  return false
+  if (!q) return undefined
+  const cards = sql`lower(replace(${practiceHands.holeCards}, ' ', ''))`
+  const substring = sql`instr(${cards}, ${q}) > 0`
+  if (!/^[2-9tjqka]{2}[so]?$/.test(q)) return substring
+
+  const first = sql`substr(${cards}, 1, 1)`
+  const second = sql`substr(${cards}, 3, 1)`
+  const ranks = sql`((${first} || ${second}) = ${q.slice(0, 2)} OR (${second} || ${first}) = ${q.slice(0, 2)})`
+  if (q.length === 2) return or(substring, ranks)
+  const suit = sql`case when substr(${cards}, 2, 1) = substr(${cards}, 4, 1) then 's' else 'o' end`
+  return or(substring, and(ranks, sql`${first} <> ${second} and ${suit} = ${q[2]}`))
 }
 
 export class DrizzlePracticeRepository implements IPracticeRepository {
@@ -132,7 +150,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
         drillId: practiceSessions.drillId,
         handsCount: practiceSessions.handsCount,
         movesCount: practiceSessions.movesCount,
-        gtoScoreAvg: practiceSessions.gtoScoreAvg,
+        scoreSum: practiceSessions.scoreSum,
       })
       .from(practiceSessions)
       .where(eq(practiceSessions.userId, userId))
@@ -144,7 +162,7 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
         const cur = agg.get(s.drillId) ?? { hands: 0, moves: 0, weightedScore: 0 }
         cur.hands += s.handsCount
         cur.moves += s.movesCount
-        cur.weightedScore += s.gtoScoreAvg * s.movesCount
+        cur.weightedScore += s.scoreSum ?? 0
         agg.set(s.drillId, cur)
       }
       rows = rows.map((d) => {
@@ -246,10 +264,16 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
       .select()
       .from(practiceSessions)
       .where(and(...conds))
-      .orderBy(desc(practiceSessions.createdAt))
+      .orderBy(desc(practiceSessions.createdAt), desc(practiceSessions.id))
       .limit(opts?.limit ?? 100)
       .all()
       .map(mapSession)
+  }
+
+  getPracticeSession(userId: string, id: string): PracticeSessionRecord | null {
+    const session = this.db.select().from(practiceSessions)
+      .where(and(eq(practiceSessions.userId, userId), eq(practiceSessions.id, id))).get()
+    return session ? mapSession(session) : null
   }
 
   createSessionRecord(
@@ -266,15 +290,11 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
         drillId: input.drillId,
         name: input.name,
         format: input.format,
-        handsCount: input.handsCount,
-        movesCount: input.movesCount,
-        mistakesCount: input.mistakesCount,
-        gtoScoreAvg: input.gtoScoreAvg,
-        evLossTotal: input.evLossTotal,
-        evLossAvg: input.evLossAvg,
-        freqDiffAvg: input.freqDiffAvg,
+        scoreSum: 0,
+        evLossSum: 0,
+        freqDiffSum: 0,
         starred: input.starred ? 1 : 0,
-        gradingCountsJson: JSON.stringify(input.gradingCounts),
+        gradingCountsJson: JSON.stringify({ best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }),
         createdAt,
       })
       .onConflictDoNothing({ target: practiceSessions.id })
@@ -319,47 +339,36 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     return this.updateSession(userId, id, { starred }) !== null
   }
 
-  private addSessionDecision(sessionRow: typeof practiceSessions.$inferSelect, added: typeof practiceHands.$inferSelect) {
+  private updateSessionTotals(
+    tx: PracticeTransaction,
+    sessionRow: typeof practiceSessions.$inferSelect,
+    newHand: boolean,
+    decision?: PracticeDecisionInput,
+  ) {
     const { userId, id: sessionId, drillId } = sessionRow
-    const h = practiceHands
-    const sessionHands = and(eq(h.userId, userId), eq(h.sessionId, sessionId))
-    const tracked = sessionRow.scoreSum !== null
-    // Rebuild legacy totals once without deriving sums from rounded averages.
-    const decisions = tracked ? [added] : this.db.select({
-      id: h.id, sessionId: h.sessionId, handId: h.handId,
-      grade: h.grade, gtoScore: h.gtoScore, evLossBb: h.evLossBb, freqDiffPct: h.freqDiffPct,
-    }).from(h).where(sessionHands).all()
-    const counts = tracked
-      ? JSON.parse(sessionRow.gradingCountsJson) as PracticeSessionRecord['gradingCounts']
-      : { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
+    const counts = JSON.parse(sessionRow.gradingCountsJson) as PracticeSessionRecord['gradingCounts']
+    const handsCount = sessionRow.handsCount + Number(newHand)
+    const movesCount = sessionRow.movesCount + Number(decision !== undefined)
     let scoreSum = sessionRow.scoreSum ?? 0
     let evLossSum = sessionRow.evLossSum ?? 0
     let freqDiffSum = sessionRow.freqDiffSum ?? 0
-    for (const decision of decisions) {
-      const grade = decision.grade as PracticeHandRecord['grade']
-      if (Object.hasOwn(counts, grade)) counts[grade]++
+    if (decision) {
+      counts[decision.grade]++
       scoreSum += decision.gtoScore
       evLossSum += decision.evLossBb
       freqDiffSum += decision.freqDiffPct
     }
-    const priorMove = tracked && added.handId && this.db.select({ id: h.id }).from(h)
-      .where(and(sessionHands, eq(h.handId, added.handId), ne(h.id, added.id))).get()
-    const handsCount = tracked
-      ? sessionRow.handsCount + (priorMove ? 0 : 1)
-      : new Set(decisions.map(handKey)).size
-    const n = (tracked ? sessionRow.movesCount : 0) + decisions.length
-    const mistakesCount = counts.mistake + counts.blunder
 
-    this.db
+    tx
       .update(practiceSessions)
       .set({
         handsCount,
-        movesCount: n,
-        mistakesCount,
-        gtoScoreAvg: Number((scoreSum / n).toFixed(1)),
+        movesCount,
+        mistakesCount: counts.mistake + counts.blunder,
+        gtoScoreAvg: movesCount ? Number((scoreSum / movesCount).toFixed(1)) : 0,
         evLossTotal: Number(evLossSum.toFixed(2)),
-        evLossAvg: Number((evLossSum / n).toFixed(2)),
-        freqDiffAvg: Number((freqDiffSum / n).toFixed(1)),
+        evLossAvg: movesCount ? Number((evLossSum / movesCount).toFixed(2)) : 0,
+        freqDiffAvg: movesCount ? Number((freqDiffSum / movesCount).toFixed(1)) : 0,
         scoreSum, evLossSum, freqDiffSum,
         gradingCountsJson: JSON.stringify(counts),
       })
@@ -368,12 +377,12 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
 
     if (drillId) {
       const s = practiceSessions
-      const totals = this.db.select({
+      const totals = tx.select({
         hands: sql<number>`sum(${s.handsCount})`,
         moves: sql<number>`sum(${s.movesCount})`,
-        score: sql<number>`sum(${s.gtoScoreAvg} * ${s.movesCount})`,
+        score: sql<number>`sum(${s.scoreSum})`,
       }).from(s).where(and(eq(s.userId, userId), eq(s.drillId, drillId))).get()!
-      this.db
+      tx
         .update(practiceDrills)
         .set({
           handsPlayed: totals.hands,
@@ -393,81 +402,104 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     }
     if (filter?.potType && filter.potType !== 'any') conds.push(eq(practiceHands.potType, filter.potType))
     if (filter?.heroPos && filter.heroPos !== 'any') conds.push(eq(practiceHands.heroPos, filter.heroPos))
-    if (filter?.grade && filter.grade !== 'any') conds.push(eq(practiceHands.grade, filter.grade))
-    if (filter?.starredOnly) conds.push(eq(practiceHands.starred, 1))
-
-    let rows = this.db
-      .select()
-      .from(practiceHands)
-      .where(and(...conds))
-      .orderBy(desc(practiceHands.createdAt))
-      .all()
-      .map(mapPracticeHand)
-
-    if (filter?.handClass?.trim()) {
-      const target = filter.handClass
-      rows = rows.filter((h) => matchesHoleCardsQuery(h.holeCards, target))
+    if (filter?.grade && filter.grade !== 'any') {
+      const d = practiceDecisions
+      const latest = this.db.select({ grade: d.grade }).from(d)
+        .where(eq(d.handId, practiceHands.id)).orderBy(desc(d.actionIndex)).limit(1)
+      conds.push(sql`(${latest}) = ${filter.grade}`)
     }
-    const total = rows.length
-    const offset = filter?.offset ?? 0
-    const limit = filter?.limit ?? 100
-    return { rows: rows.slice(offset, offset + limit), total }
+    if (filter?.starredOnly) conds.push(eq(practiceHands.starred, 1))
+    const cardsMatch = holeCardsCondition(filter?.handClass ?? '')
+    if (cardsMatch) conds.push(cardsMatch)
+
+    const where = and(...conds)
+    return this.db.transaction((tx) => {
+      const total = tx.select({ count: sql<number>`count(*)` }).from(practiceHands).where(where).get()!.count
+      const hands = tx.select().from(practiceHands).where(where)
+        .orderBy(desc(practiceHands.createdAt), desc(practiceHands.id))
+        .limit(filter?.limit ?? 100).offset(filter?.offset ?? 0).all()
+      if (!hands.length) return { rows: [], total }
+
+      const grouped = new Map<string, DecisionRow[]>()
+      for (const decision of tx.select().from(practiceDecisions)
+        .where(inArray(practiceDecisions.handId, hands.map(({ id }) => id)))
+        .orderBy(asc(practiceDecisions.actionIndex)).all()) {
+        let handDecisions = grouped.get(decision.handId)
+        if (!handDecisions) grouped.set(decision.handId, handDecisions = [])
+        handDecisions.push(decision)
+      }
+      return { rows: hands.map((hand) => mapPracticeHand(hand, grouped.get(hand.id) ?? [])), total }
+    })
   }
 
-  recordPracticeHand(
-    userId: string,
-    input: Omit<PracticeHandRecord, 'id' | 'userId' | 'createdAt'>,
-    id: string = crypto.randomUUID(),
-  ): PracticeHandRecord {
-    const sid = typeof input.sessionId === 'string' ? input.sessionId.trim() : ''
-    if (!sid) {
-      throw new Error('必须提供有效的练习场次 sessionId。')
-    }
-    const createdAt = Date.now()
-    return this.db.transaction(() => {
-      const sess = this.db
-        .select()
-        .from(practiceSessions)
-        .where(and(eq(practiceSessions.id, sid), eq(practiceSessions.userId, userId)))
-        .get()
-      if (!sess) {
-        throw new Error('无效的练习场次 sessionId。')
-      }
-      const created = this.db
-        .insert(practiceHands)
-        .values({
-          id,
-          userId,
-          sessionId: sid,
-          handId: input.handId,
-          format: input.format,
-          potType: input.potType,
-          heroPos: input.heroPos,
-          holeCards: input.holeCards,
-          board: input.board,
-          grade: input.grade,
-          gtoScore: input.gtoScore,
-          evLossBb: input.evLossBb,
-          evLossPotPct: input.evLossPotPct,
-          freqDiffPct: input.freqDiffPct,
-          actionsJson: input.actionsJson,
-          spotUrl: input.spotUrl,
-          starred: input.starred ? 1 : 0,
-          createdAt,
-        })
-        .onConflictDoNothing({ target: practiceHands.id })
-        .returning()
-        .get()
-      if (created) {
-        this.addSessionDecision(sess, created)
-        return mapPracticeHand(created)
-      }
-      const saved = this.db.select().from(practiceHands).where(and(
-        eq(practiceHands.id, id), eq(practiceHands.userId, userId), eq(practiceHands.sessionId, sid),
-      )).get()
-      if (!saved) throw new Error('无法保存练习记录。')
-      return mapPracticeHand(saved)
+  getPracticeHand(userId: string, id: string): PracticeHandRecord | null {
+    return this.db.transaction((tx) => {
+      const hand = tx.select().from(practiceHands)
+        .where(and(eq(practiceHands.userId, userId), eq(practiceHands.id, id))).get()
+      if (!hand) return null
+      const decisions = tx.select().from(practiceDecisions).where(eq(practiceDecisions.handId, id))
+        .orderBy(asc(practiceDecisions.actionIndex)).all()
+      return mapPracticeHand(hand, decisions)
     })
+  }
+
+  recordPracticeHand(userId: string, input: PracticeHandWrite): { id: string; decisionId?: string } {
+    const { id, sessionId, format, potType, heroPos, holeCards, board, revision, actions, status, result, decision } = input
+    return this.db.transaction((tx) => {
+      const session = tx.select().from(practiceSessions)
+        .where(and(eq(practiceSessions.id, sessionId), eq(practiceSessions.userId, userId))).get()
+      if (!session) throw new Error('无效的练习场次 sessionId。')
+
+      const hand = tx.select().from(practiceHands).where(eq(practiceHands.id, id)).get()
+      const progress = { board, revision, actions, status, result: result ?? null }
+      const createdAt = Date.now()
+      if (!hand) {
+        tx.insert(practiceHands).values({ id, userId, sessionId, format, potType, heroPos, holeCards, ...progress, createdAt }).run()
+      } else {
+        if (hand.userId !== userId || hand.sessionId !== sessionId || hand.format !== format ||
+            hand.potType !== potType || hand.heroPos !== heroPos || hand.holeCards !== holeCards) {
+          throw new Error('手牌身份与已保存记录不一致。')
+        }
+        const sameResult = isDeepStrictEqual(hand.result, progress.result)
+        if (revision > hand.revision) {
+          if (!actionPrefix(hand.actions, actions) || !board.startsWith(hand.board) ||
+              (hand.status === 'completed' && (status !== 'completed' || !sameResult ||
+                actions.length !== hand.actions.length || board !== hand.board)) ||
+              (hand.status === 'partial' && status === 'in_progress')) {
+            throw new Error('手牌进度与已保存记录冲突。')
+          }
+          tx.update(practiceHands).set(progress).where(eq(practiceHands.id, id)).run()
+        } else if (!actionPrefix(actions, hand.actions) || !hand.board.startsWith(board) ||
+                   (revision === hand.revision && (actions.length !== hand.actions.length ||
+                    !actionPrefix(hand.actions, actions) || board !== hand.board ||
+                    status !== hand.status || !sameResult)) ||
+                   (hand.result !== null && result !== undefined && !sameResult)) {
+          throw new Error('手牌快照与已保存记录冲突。')
+        }
+      }
+
+      let newDecision: PracticeDecisionInput | undefined
+      if (decision) {
+        if (!actions[decision.actionIndex]?.isHero) throw new Error('决策必须关联到自己的行动。')
+        const saved = tx.select().from(practiceDecisions)
+          .where(or(eq(practiceDecisions.id, decision.id), and(eq(practiceDecisions.handId, id),
+            eq(practiceDecisions.actionIndex, decision.actionIndex)))).all()
+        if (saved.length) {
+          const { answer, ...facts } = decision
+          const original = saved[0]!
+          if (saved.length !== 1 || original.handId !== id ||
+              !isDeepStrictEqual(mapPracticeDecision(original), answer ? { ...facts, answer } : facts)) {
+            throw new Error('决策 ID 或行动序号冲突。')
+          }
+        } else {
+          tx.insert(practiceDecisions).values({ ...decision, handId: id, createdAt }).run()
+          newDecision = decision
+        }
+      }
+
+      if (!hand || newDecision) this.updateSessionTotals(tx, session, !hand, newDecision)
+      return decision ? { id, decisionId: decision.id } : { id }
+    }, { behavior: 'immediate' })
   }
 
   togglePracticeHandStar(userId: string, id: string, starred: boolean): boolean {
@@ -481,38 +513,53 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
   }
 
   getPracticeTotals(userId: string, opts?: { format?: string }): PracticeStatsOverview {
-    const conds = [eq(practiceHands.userId, userId)]
+    const h = practiceHands
+    const d = practiceDecisions
+    const conds = [eq(h.userId, userId)]
     if (opts?.format && opts.format !== 'any') {
-      conds.push(sql`lower(${practiceHands.format}) = ${opts.format.toLowerCase()}`)
+      conds.push(sql`lower(${h.format}) = ${opts.format.toLowerCase()}`)
     }
-    const hands = this.db
-      .select()
-      .from(practiceHands)
-      .where(and(...conds))
-      .orderBy(asc(practiceHands.createdAt))
-      .all()
-      .map(mapPracticeHand)
+    const hands = this.db.select({
+      potType: h.potType,
+      moves: sql<number>`count(${d.id})`,
+      score: sql<number>`coalesce(sum(${d.gtoScore}), 0)`,
+      evLoss: sql<number>`coalesce(sum(${d.evLossBb}), 0)`,
+      freqDiff: sql<number>`coalesce(sum(${d.freqDiffPct}), 0)`,
+      best: sql<number>`count(case when ${d.grade} = 'best' then 1 end)`,
+      correct: sql<number>`count(case when ${d.grade} = 'correct' then 1 end)`,
+      inaccuracy: sql<number>`count(case when ${d.grade} = 'inaccuracy' then 1 end)`,
+      mistake: sql<number>`count(case when ${d.grade} = 'mistake' then 1 end)`,
+      blunder: sql<number>`count(case when ${d.grade} = 'blunder' then 1 end)`,
+    }).from(h).leftJoin(d, eq(d.handId, h.id)).where(and(...conds)).groupBy(h.id)
+      .orderBy(asc(h.createdAt), asc(h.id)).all()
 
+    const potTotals = new Map<string, { hands: number; moves: number; score: number; evLoss: number }>()
     const counts = { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 }
+    let movesCount = 0
     let scoreSum = 0
     let evLossTotal = 0
     let freqDiffSum = 0
-    const handScores = new Map<string, { score: number; moves: number }>()
 
-    for (const h of hands) {
-      if (Object.hasOwn(counts, h.grade)) counts[h.grade] += 1
-      scoreSum += h.gtoScore
-      evLossTotal += h.evLossBb
-      freqDiffSum += h.freqDiffPct
-      const key = handKey(h)
-      const summary = handScores.get(key) ?? { score: 0, moves: 0 }
-      summary.score += h.gtoScore
-      summary.moves++
-      handScores.set(key, summary)
+    for (const hand of hands) {
+      counts.best += hand.best
+      counts.correct += hand.correct
+      counts.inaccuracy += hand.inaccuracy
+      counts.mistake += hand.mistake
+      counts.blunder += hand.blunder
+      movesCount += hand.moves
+      scoreSum += hand.score
+      evLossTotal += hand.evLoss
+      freqDiffSum += hand.freqDiff
+      const key = hand.potType.toLowerCase()
+      const pot = potTotals.get(key) ?? { hands: 0, moves: 0, score: 0, evLoss: 0 }
+      pot.hands++
+      pot.moves += hand.moves
+      pot.score += hand.score
+      pot.evLoss += hand.evLoss
+      potTotals.set(key, pot)
     }
 
     const mistakesCount = counts.mistake + counts.blunder
-    const n = hands.length || 1
     const potTypes: Array<{ key: 'SRP' | '3bet' | '4bet' | '5bet' | 'iso' | 'limp'; label: string }> = [
       { key: 'SRP', label: '单次加注底池 (SRP)' },
       { key: '3bet', label: '3bet' },
@@ -523,28 +570,26 @@ export class DrizzlePracticeRepository implements IPracticeRepository {
     ]
 
     return {
-      handsCount: handScores.size,
-      movesCount: hands.length,
+      handsCount: hands.length,
+      movesCount,
       mistakesCount,
-      gtoScoreAvg: hands.length ? Number((scoreSum / n).toFixed(1)) : 0,
+      gtoScoreAvg: movesCount ? Number((scoreSum / movesCount).toFixed(1)) : 0,
       evLossTotal: Number(evLossTotal.toFixed(2)),
-      evLossAvg: hands.length ? Number((evLossTotal / n).toFixed(2)) : 0,
+      evLossAvg: movesCount ? Number((evLossTotal / movesCount).toFixed(2)) : 0,
       evLossPerMistake: mistakesCount ? Number((evLossTotal / mistakesCount).toFixed(2)) : 0,
-      freqDiffAvg: hands.length ? Number((freqDiffSum / n).toFixed(2)) : 0,
+      freqDiffAvg: movesCount ? Number((freqDiffSum / movesCount).toFixed(2)) : 0,
       gradingCounts: counts,
       byPotType: potTypes.map(({ key, label }) => {
-        const sub = hands.filter((h) => h.potType.toLowerCase() === key.toLowerCase())
+        const pot = potTotals.get(key.toLowerCase())
         return {
           potType: key,
           label,
-          handsCount: new Set(sub.map(handKey)).size,
-          gtoScoreAvg: sub.length
-            ? Number((sub.reduce((s, x) => s + x.gtoScore, 0) / sub.length).toFixed(1))
-            : 0,
-          evLossTotal: Number(sub.reduce((s, x) => s + x.evLossBb, 0).toFixed(2)),
+          handsCount: pot?.hands ?? 0,
+          gtoScoreAvg: pot?.moves ? Number((pot.score / pot.moves).toFixed(1)) : 0,
+          evLossTotal: Number((pot?.evLoss ?? 0).toFixed(2)),
         }
       }),
-      scoreProgression: Array.from(handScores.values()).slice(-100).map(({ score, moves }, i) => ({
+      scoreProgression: hands.filter(({ moves }) => moves > 0).slice(-100).map(({ score, moves }, i) => ({
         handIndex: i + 1,
         gtoScore: Number((score / moves).toFixed(1)),
       })),

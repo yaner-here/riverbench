@@ -32,22 +32,71 @@ export interface PracticeSessionRecord {
   createdAt: number
 }
 
-export interface PracticeHandRecord {
+export type PracticeGrade = 'best' | 'correct' | 'inaccuracy' | 'mistake' | 'blunder'
+export type PracticeHandStatus = 'in_progress' | 'completed' | 'partial'
+
+export interface PracticeAction {
+  street: 'preflop' | 'flop' | 'turn' | 'river'
+  actor: string
+  label: string
+  code: string
+  isHero: boolean
+  potBb: number
+  addedBb?: number
+  potAfterBb?: number
+  raiseToBb?: number
+}
+
+export interface PracticeDecisionInput {
   id: string
-  userId: string
-  sessionId: string
-  handId?: string
-  format: string
-  potType: string
-  heroPos: string
-  holeCards: string
+  actionIndex: number
   board: string
-  grade: 'best' | 'correct' | 'inaccuracy' | 'mistake' | 'blunder'
+  grade: PracticeGrade
   gtoScore: number
   evLossBb: number
   evLossPotPct: number
   freqDiffPct: number
-  actionsJson: string
+  spotUrl: string
+  answer?: {
+    frequencies?: Record<string, number>
+    rngRoll?: number | null
+    source?: string
+    actionFrequencies?: Record<string, number>
+    actionEvs?: Record<string, number>
+    rngTargetCode?: string | null
+    strategyGranularity?: string
+  }
+}
+
+export interface PracticeHandResult {
+  kind: 'fold' | 'showdown' | 'exercise'
+  winner?: 'hero' | 'villain' | 'split'
+  potBb: number
+}
+
+export interface PracticeHandWrite {
+  id: string
+  sessionId: string
+  format: string
+  potType: string
+  heroPos: string
+  holeCards: string
+  revision: number
+  board: string
+  actions: PracticeAction[]
+  status: PracticeHandStatus
+  result?: PracticeHandResult
+  decision?: PracticeDecisionInput
+}
+
+export interface PracticeHandRecord extends Omit<PracticeHandWrite, 'decision'> {
+  userId: string
+  decisions: PracticeDecisionInput[]
+  grade: PracticeGrade | null
+  gtoScore: number
+  evLossBb: number
+  evLossPotPct: number
+  freqDiffPct: number
   spotUrl: string
   starred: boolean
   createdAt: number

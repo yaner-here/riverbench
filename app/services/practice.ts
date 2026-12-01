@@ -4,8 +4,8 @@ import type { IPracticeRepository } from '../data/storage/interfaces.ts'
 type DrillFilter = NonNullable<Parameters<IPracticeRepository['listDrills']>[1]>
 
 export interface PracticeService extends Pick<IPracticeRepository,
-  'createDrill' | 'updateDrill' | 'deleteDrill' | 'listSessions' | 'createSessionRecord' | 'updateSession' |
-  'listPracticeHands' | 'recordPracticeHand' | 'togglePracticeHandStar' | 'getPracticeTotals' |
+  'createDrill' | 'updateDrill' | 'deleteDrill' | 'listSessions' | 'getPracticeSession' | 'createSessionRecord' | 'updateSession' |
+  'listPracticeHands' | 'getPracticeHand' | 'recordPracticeHand' | 'togglePracticeHandStar' | 'getPracticeTotals' |
   'listRangeBuilderAttempts' | 'saveRangeBuilderAttempt'> {
   listDrills(userId: string, filter: DrillFilter, includeTotals: boolean): {
     results: PracticeDrillRecord[]

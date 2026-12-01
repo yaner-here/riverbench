@@ -1,50 +1,27 @@
 import { attrs, on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 
-import { routes } from '../../../routes.ts'
+import type { PracticeAction, PracticeDecisionInput } from '../../../data/public/practice-records.ts'
 import { closeTopLayerDialog, handleDialogBackdropClick } from '../../../ui/public/dialog-utils.ts'
-import { CardMini, GradeBadgeIcon, parseCards, type GradeKind } from '../../../ui/public/icons.tsx'
-import type { PracticeHandItem, PracticeSub } from './practice-types.ts'
+import { CardMini, GradeBadgeIcon, parseCards } from '../../../ui/public/icons.tsx'
+import { recordedStudyHref, type PracticeHandItem, type PracticeSub } from './practice-types.ts'
 import { formatPracticeStreet, practiceCopy } from './practice-copy.ts'
 
-export interface HandTurnStep {
+export interface HandTurnStep extends PracticeAction {
   index: number
-  street: string
-  actor: string
-  label: string
-  code: string
-  potBb?: number
-  isHero: boolean
-  grade?: GradeKind
-  evLossBb?: number
+  decision?: PracticeDecisionInput
+  decisionNumber?: number
 }
 
 export const formatTurnStreet = formatPracticeStreet
 
+const BOARD_CHARS_BY_STREET: Record<PracticeAction['street'], number> = { preflop: 0, flop: 6, turn: 8, river: 10 }
+
 export function parseHandTurns(hand: PracticeHandItem): HandTurnStep[] {
-  let raw: unknown[] = []
-  try {
-    const parsed = JSON.parse(hand.actionsJson || '[]')
-    if (Array.isArray(parsed)) raw = parsed
-  } catch {
-    raw = []
-  }
-  return raw
-    .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
-    .map((step, index) => {
-      const isHero = Boolean(step.isHero)
-      return {
-        index,
-        street: String(step.street ?? 'spot'),
-        actor: String(step.actor ?? (isHero ? hand.heroPos : 'Villain')),
-        label: String(step.label ?? step.code ?? ''),
-        code: String(step.code ?? ''),
-        potBb: typeof step.potBb === 'number' && Number.isFinite(step.potBb) ? step.potBb : undefined,
-        isHero,
-        grade: typeof step.grade === 'string' ? (step.grade as GradeKind) : undefined,
-        evLossBb: typeof step.evLossBb === 'number' && Number.isFinite(step.evLossBb) ? step.evLossBb : undefined,
-      }
-    })
+  const decisions = new Map(hand.decisions.map((decision, order) => [
+    decision.actionIndex, { decision, decisionNumber: order + 1 },
+  ]))
+  return hand.actions.map((step, index) => ({ ...step, index, ...decisions.get(index) }))
 }
 
 export function formatShortId(id: string): string {
@@ -78,6 +55,12 @@ export function PracticeHandDetailDialog(handle: Handle<{
     const clampedTurnIdx =
       turns.length > 0 ? Math.min(Math.max(0, handle.props.selectedTurnIdx), turns.length - 1) : 0
     const activeTurn = turns[clampedTurnIdx] ?? null
+    const activeDecision = activeTurn?.decision
+    const studyHref = recordedStudyHref(activeDecision?.spotUrl)
+    const recordedBoard = hand?.board ?? ''
+    const activeBoard = activeDecision?.board ?? (activeTurn ? recordedBoard.slice(0, BOARD_CHARS_BY_STREET[activeTurn.street]) : recordedBoard)
+    const boardCards = parseCards(activeBoard)
+    const ending = hand?.result
     const sessionLabel = hand
       ? handle.props.sessionName || text(`对局集 ${formatShortId(hand.sessionId)}`, `Session ${formatShortId(hand.sessionId)}`)
       : ''
@@ -173,7 +156,9 @@ export function PracticeHandDetailDialog(handle: Handle<{
                       data-tst="ref-badge-turn"
                       class="inline-flex items-center gap-1 rounded px-2 py-0.5 bg-primary-main/15 border border-primary-main/40 text-primary-main font-semibold tabular-nums"
                     >
-                      {text('决策 #', 'Decision #')}{activeTurn.index + 1} / {turns.length}
+                      {activeTurn.decisionNumber === undefined
+                        ? text(`行动 #${activeTurn.index + 1} / ${turns.length}`, `Action #${activeTurn.index + 1} / ${turns.length}`)
+                        : text(`决策 #${activeTurn.decisionNumber} / ${hand.decisions.length}`, `Decision #${activeTurn.decisionNumber} / ${hand.decisions.length}`)}
                     </span>
                   </>
                 ) : null}
@@ -191,14 +176,40 @@ export function PracticeHandDetailDialog(handle: Handle<{
             {/* Hand Header */}
             <div class="flex items-center justify-between flex-wrap gap-2">
               <div class="flex items-center gap-2">
-                <GradeBadgeIcon grade={hand.grade} />
+                {activeDecision ? <GradeBadgeIcon grade={activeDecision.grade} /> : null}
                 <h2 class="text-[18px] font-bold">
-                  {copy.grade(hand.grade)} · {copy.pot(hand.potType)} · {hand.heroPos}
+                  {copy.pot(hand.potType)} · {hand.heroPos}
                 </h2>
               </div>
               <span class="text-[11px] text-text-secondary tabular-nums">
                 {new Date(hand.createdAt).toLocaleString(copy.dateLocale)} · {copy.format(hand.format)}
               </span>
+            </div>
+
+            <div
+              class="flex items-center justify-between flex-wrap gap-2 text-[12px] rounded-lg bg-paper-elevation2 px-3 py-2.5"
+              data-tst="practice-hand-result"
+              data-hand-id={hand.id}
+              data-hand-status={hand.status}
+            >
+              <span class="inline-flex items-center flex-wrap gap-2">
+                <strong>{copy.handStatus(hand.status)}</strong>
+                {ending && ending.kind !== 'exercise' ? (
+                  <span>{ending.kind === 'showdown' ? text('摊牌', 'Showdown') : text('弃牌结束', 'Ended by fold')}</span>
+                ) : null}
+                {ending?.winner ? (
+                  <span>{ending.winner === 'hero' ? text('Hero 获胜', 'Hero wins')
+                    : ending.winner === 'villain' ? text('对手获胜', 'Opponent wins')
+                    : text('平分底池', 'Split pot')}</span>
+                ) : null}
+              </span>
+              {ending ? <span>{text(`结束底池 ${ending.potBb} BB`, `Final pot ${ending.potBb} BB`)}</span> : null}
+              {ending && activeBoard !== hand.board && hand.board ? (
+                <span class="w-full flex items-center flex-wrap gap-1" data-tst="practice-hand-final-board">
+                  <span class="text-text-secondary mr-1">{text('最终牌面', 'Final board')}</span>
+                  {parseCards(hand.board).map((c, i) => <CardMini key={i} rank={c.rank} suit={c.suit} />)}
+                </span>
+              ) : null}
             </div>
 
             {/* Hole Cards & Board */}
@@ -209,39 +220,38 @@ export function PracticeHandDetailDialog(handle: Handle<{
                   <CardMini key={i} rank={c.rank} suit={c.suit} tall />
                 ))}
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex items-center gap-2" data-tst="practice-action-board" data-board={activeBoard}>
                 <span class="text-[12px] text-text-secondary">{text('公共牌', 'Board')}</span>
-                {parseCards(hand.board).length > 0 ? (
-                  parseCards(hand.board).map((c, i) => <CardMini key={i} rank={c.rank} suit={c.suit} tall />)
+                {boardCards.length > 0 ? (
+                  boardCards.map((c, i) => <CardMini key={i} rank={c.rank} suit={c.suit} tall />)
                 ) : (
                   <span class="text-[12px] text-text-secondary">{text('翻前场景', 'Preflop spot')}</span>
                 )}
               </div>
             </div>
 
-            {/* Hand KPIs */}
-            <div class="grid grid-cols-3 gap-2 text-[12px] tabular-nums">
+            {activeDecision ? <div class="grid grid-cols-3 gap-2 text-[12px] tabular-nums" data-tst="practice-decision-score">
               <div class="rw-surface-2 p-3">
                 <div class="text-text-secondary text-[11px]">{text('GTO 得分', 'GTO score')}</div>
-                <strong class="text-[16px] text-primary-main">{hand.gtoScore.toFixed(1)}%</strong>
+                <strong class="text-[16px] text-primary-main">{activeDecision.gtoScore.toFixed(1)}%</strong>
               </div>
               <div class="rw-surface-2 p-3">
                 <div class="text-text-secondary text-[11px]">{text('EV 损失', 'EV loss')}</div>
                 <strong class="text-[16px] text-error-main">
-                  {hand.evLossBb.toFixed(2)} bb ({hand.evLossPotPct.toFixed(1)}%)
+                  {activeDecision.evLossBb.toFixed(2)} BB ({activeDecision.evLossPotPct.toFixed(1)}%)
                 </strong>
               </div>
               <div class="rw-surface-2 p-3">
                 <div class="text-text-secondary text-[11px]">{text('频率差异', 'Frequency difference')}</div>
-                <strong class="text-[16px]">{hand.freqDiffPct.toFixed(1)}%</strong>
+                <strong class="text-[16px]">{activeDecision.freqDiffPct.toFixed(1)}%</strong>
               </div>
-            </div>
+            </div> : null}
 
             {/* Interactive Turns List + Selected Turn Inspector */}
             <div class="flex flex-col gap-2">
               <div class="flex items-center justify-between gap-2 text-[12px]">
                 <span class="font-semibold text-text-primary">
-                  {text(`本局决策（共 ${turns.length} 个）`, `Decisions in this hand (${turns.length})`)}
+                  {text(`行动 ${turns.length} 步 · 已评分 ${hand.decisions.length} 次`, `${turns.length} actions · ${hand.decisions.length} scored`)}
                 </span>
                 {turns.length > 1 ? (
                   <div class="flex items-center gap-1.5">
@@ -254,7 +264,7 @@ export function PracticeHandDetailDialog(handle: Handle<{
                         if (clampedTurnIdx > 0) handle.props.onSelectTurn(clampedTurnIdx - 1)
                       })}
                     >
-                      {text('← 上一个决策', '← Previous decision')}
+                      {text('← 上一步', '← Previous action')}
                     </button>
                     <button
                       type="button"
@@ -265,7 +275,7 @@ export function PracticeHandDetailDialog(handle: Handle<{
                         if (clampedTurnIdx < turns.length - 1) handle.props.onSelectTurn(clampedTurnIdx + 1)
                       })}
                     >
-                      {text('下一个决策 →', 'Next decision →')}
+                      {text('下一步 →', 'Next action →')}
                     </button>
                   </div>
                 ) : null}
@@ -273,7 +283,7 @@ export function PracticeHandDetailDialog(handle: Handle<{
 
               {turns.length === 0 ? (
                 <div class="rounded-lg bg-paper-elevation2 px-3 py-3 text-[12px] text-text-secondary">
-                  {text('本对局未记录逐步决策。', 'No decisions were recorded for this hand.')}
+                  {text('本对局未记录行动。', 'No actions were recorded for this hand.')}
                 </div>
               ) : (
                 <>
@@ -285,8 +295,10 @@ export function PracticeHandDetailDialog(handle: Handle<{
                           key={step.index}
                           type="button"
                           data-tst={`hand-turn-item-${step.index}`}
+                          data-action-index={step.index}
+                          data-decision-id={step.decision?.id}
                           aria-pressed={isSelected}
-                          class="w-full text-left grid grid-cols-[72px_110px_minmax(0,1fr)_auto] items-center gap-2 rounded border px-2.5 py-1.5 transition-colors"
+                          class="w-full text-left grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 rounded border px-2.5 py-1.5 transition-colors"
                           style={
                             isSelected
                               ? {
@@ -301,18 +313,16 @@ export function PracticeHandDetailDialog(handle: Handle<{
                           mix={on('click', () => handle.props.onSelectTurn(step.index))}
                         >
                           <span class="font-mono text-[11px] font-semibold text-primary-main tabular-nums">
-                            {text('决策 #', 'Decision #')}{step.index + 1}
+                            #{step.index + 1}
                           </span>
                           <span class="truncate">
                             <strong class={step.isHero ? 'text-primary-main' : 'text-text-primary'}>
                               {step.actor === 'Villain' ? text('对手', 'Opponent') : step.actor}
                             </strong>{' '}
-                            <span class="text-text-secondary text-[11px]">({copy.street(step.street)})</span>
+                            <span class="text-text-secondary text-[11px]">({copy.street(step.street)})</span>{' '}
+                            <span class="font-medium">{copy.recordedAction(step) || text('未知动作', 'Unknown action')}</span>
                           </span>
-                          <span class="font-medium truncate">{copy.action(step.label) || text('未知动作', 'Unknown action')}</span>
-                          <span class="text-text-secondary text-right tabular-nums text-[11px]">
-                            {step.potBb !== undefined ? text(`底池 ${step.potBb} BB`, `Pot ${step.potBb} BB`) : ''}
-                          </span>
+                          {step.decision ? <GradeBadgeIcon grade={step.decision.grade} /> : null}
                         </button>
                       )
                     })}
@@ -322,25 +332,38 @@ export function PracticeHandDetailDialog(handle: Handle<{
                   {activeTurn ? (
                     <div
                       data-tst="turn-detail-card"
+                      data-action-index={activeTurn.index}
+                      data-decision-id={activeDecision?.id}
                       class="rounded-lg border border-primary-main/30 bg-paper-elevation2 p-3 flex flex-col gap-2 text-[12px]"
                     >
                       <div class="flex items-center justify-between flex-wrap gap-2">
                         <div class="flex items-center gap-2">
-                          <span class="rw-badge-new">{text('决策 #', 'Decision #')}{activeTurn.index + 1}</span>
                           <strong class="text-text-primary">
-                            {activeTurn.actor === 'Villain' ? text('对手', 'Opponent') : activeTurn.actor} · {copy.street(activeTurn.street)} · {copy.action(activeTurn.label) || text('未知动作', 'Unknown action')}
+                            {activeTurn.actor === 'Villain' ? text('对手', 'Opponent') : activeTurn.actor} · {copy.street(activeTurn.street)} · {copy.recordedAction(activeTurn) || text('未知动作', 'Unknown action')}
                           </strong>
-                          {activeTurn.grade ? <GradeBadgeIcon grade={activeTurn.grade} /> : null}
-                        </div>
-                        <div class="flex items-center gap-2 text-[11px] text-text-secondary tabular-nums">
-                          {activeTurn.potBb !== undefined ? <span>{text('底池', 'Pot')} {activeTurn.potBb} bb</span> : null}
-                          {activeTurn.evLossBb !== undefined ? (
-                            <span class={activeTurn.evLossBb > 0.1 ? 'text-error-main font-semibold' : 'text-primary-main'}>
-                              {text('EV 损失', 'EV loss')} {activeTurn.evLossBb.toFixed(2)} bb
-                            </span>
-                          ) : null}
+                          {activeDecision ? <span class="text-text-secondary">{copy.grade(activeDecision.grade)}</span> : null}
                         </div>
                       </div>
+                      <div class="flex items-center flex-wrap gap-2 text-[11px] text-text-secondary tabular-nums">
+                        <span data-tst="practice-action-pot-before">
+                          {activeTurn.potAfterBb === undefined ? text('记录底池', 'Recorded pot') : text('行动前底池', 'Pot before')} {activeTurn.potBb} BB
+                        </span>
+                        {activeTurn.addedBb !== undefined ? (
+                          <span data-tst="practice-action-added">{text('本次投入', 'Added')} {activeTurn.addedBb} BB</span>
+                        ) : null}
+                        {activeTurn.raiseToBb !== undefined ? (
+                          <span>{text('加注至', 'Raised to')} {activeTurn.raiseToBb} BB</span>
+                        ) : null}
+                        {activeTurn.potAfterBb !== undefined ? (
+                          <span data-tst="practice-action-pot-after">{text('行动后底池', 'Pot after')} {activeTurn.potAfterBb} BB</span>
+                        ) : null}
+                      </div>
+                      {activeDecision?.answer?.frequencies ? (
+                        <div class="flex flex-wrap gap-2 text-[11px] text-text-secondary" data-tst="practice-decision-frequencies">
+                          <span>{text('提交的频率', 'Submitted frequencies')}</span>
+                          {Object.entries(activeDecision.answer.frequencies).map(([code, value]) => <span key={code}>{copy.action(code)} {value}%</span>)}
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                 </>
@@ -371,14 +394,15 @@ export function PracticeHandDetailDialog(handle: Handle<{
                   </button>
                 ) : null}
               </div>
-              <div class="flex items-center gap-2">
+              {studyHref ? <div class="flex items-center gap-2">
                 <a
-                  href={hand.spotUrl || routes.study.strategy.href()}
+                  href={studyHref}
+                  data-tst="practice-decision-study"
                   class="rw-btn rw-btn-md rw-btn-primary"
                 >
                   {text('在学习页查看', 'Open in Study')}
                 </a>
-              </div>
+              </div> : null}
             </div>
           </div>
         ) : null}

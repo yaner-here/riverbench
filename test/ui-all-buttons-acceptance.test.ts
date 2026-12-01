@@ -19,6 +19,7 @@ import { CASH_HAND, MULTIWAY_ALL_IN_HAND, SECOND_CASH_HAND } from './fixtures/an
 import { livePreflopAncestors } from './fixtures/live-preflop.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
 import { DECISION_LINE_HISTORIES } from './fixtures/decision-line-review.ts'
+import { practiceHandWrite } from './fixtures/practice-hand.ts'
 
 interface RectBox {
   left: number
@@ -747,25 +748,12 @@ async function seedAndStartTestServer() {
     }),
   })
   const sess = (await sessRes.json()) as { id: string }
-  await fetch(`${baseUrl}/poker/practice/practice-hands/`, {
+  const seededHand = await fetch(`${baseUrl}/poker/practice/practice-hands/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      sessionId: sess.id,
-      format: 'Cash',
-      potType: 'SRP',
-      heroPos: 'BTN',
-      holeCards: 'AsKs',
-      board: 'AsKd7c',
-      grade: 'best',
-      gtoScore: 98,
-      evLossBb: 0,
-      evLossPotPct: 0,
-      freqDiffPct: 2,
-      actions: [{ street: 'flop', actor: 'BTN', label: 'Bet 33%', code: 'B33', potBb: 5.5, isHero: true }],
-      spotUrl: '/solutions?strategy_view=strategy',
-    }),
+    body: JSON.stringify(practiceHandWrite({ sessionId: sess.id, holeCards: 'AhAd', board: 'AsKd7c', gtoScore: 98, freqDiffPct: 2 })),
   })
+  if (!seededHand.ok) throw new Error(`Practice hand fixture failed (${seededHand.status})`)
   await fetch(`${baseUrl}/solutions/saved-spots/`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

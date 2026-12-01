@@ -7,6 +7,7 @@ import { parseCards } from '../app/ui/public/icons.tsx'
 import { parseHandTurns } from '../app/actions/practice/public/practice-hand-detail.tsx'
 import { filterSessionHands, matchesSessionHandSearch } from '../app/actions/practice/public/practice-session-detail.tsx'
 import { extractPracticeSessionId, normalizePracticeSub, PracticePage } from '../app/actions/practice/public/practice-view.tsx'
+import { practiceHandWrite } from './fixtures/practice-hand.ts'
 
 const resolveClientEntry = async (_id: string, component: { name: string }) => ({
   href: '/test/practice-view.js',
@@ -142,46 +143,25 @@ describe('Practice workspace rendering and session views', () => {
   })
 
   test('Session Detail filtering & card splitting handle grade, position, starred, and rank/combo search', () => {
-    const sampleHands: PracticeHandItem[] = [
-      {
-        id: 'h1',
-        userId: 'u1',
-        sessionId: 's1',
-        format: 'Cash',
-        potType: '3bet',
-        heroPos: 'BTN',
-        holeCards: 'AsKs',
-        board: 'Ah7d2c',
-        grade: 'best',
-        gtoScore: 100,
-        evLossBb: 0,
-        evLossPotPct: 0,
-        freqDiffPct: 0,
-        actionsJson: '[]',
-        spotUrl: '/solutions?strategy_view=strategy',
-        starred: true,
-        createdAt: 1,
-      },
-      {
-        id: 'h2',
-        userId: 'u1',
-        sessionId: 's1',
-        format: 'Cash',
-        potType: 'SRP',
-        heroPos: 'BB',
-        holeCards: 'QcJd',
-        board: 'Kc8h3s',
-        grade: 'mistake',
-        gtoScore: 55,
-        evLossBb: 1.4,
-        evLossPotPct: 12,
-        freqDiffPct: 35,
-        actionsJson: '[]',
-        spotUrl: '/solutions?strategy_view=strategy',
-        starred: false,
-        createdAt: 2,
-      },
+    const writes = [
+      practiceHandWrite({ sessionId: 's1', potType: '3bet', holeCards: 'AsKs', board: 'Ah7d2c' }),
+      practiceHandWrite({ sessionId: 's1', heroPos: 'BB', holeCards: 'QcJd', board: 'Kc8h3s',
+        grade: 'mistake', gtoScore: 55, evLossBb: 1.4, evLossPotPct: 12, freqDiffPct: 35 }),
     ]
+    const sampleHands: PracticeHandItem[] = writes.map(({ decision, ...hand }, index) => ({
+      ...hand,
+      id: `h${index + 1}`,
+      userId: 'u1',
+      decisions: [decision],
+      grade: decision.grade,
+      gtoScore: decision.gtoScore,
+      evLossBb: decision.evLossBb,
+      evLossPotPct: decision.evLossPotPct,
+      freqDiffPct: decision.freqDiffPct,
+      spotUrl: decision.spotUrl,
+      starred: index === 0,
+      createdAt: index + 1,
+    }))
 
     expect(parseCards('AsKs')).toEqual([
       { rank: 'A', suit: 's' },
@@ -199,14 +179,14 @@ describe('Practice workspace rendering and session views', () => {
 
     const turnsParsed = parseHandTurns({
       ...sampleHands[0]!,
-      actionsJson: JSON.stringify([
-        { street: 'flop', actor: 'BTN', label: 'Bet 33%', code: 'B33', potBb: 12, isHero: true, grade: 'best', evLossBb: 0 },
-        { street: 'flop', actor: 'BB', label: 'Call', code: 'C', potBb: 16, isHero: false },
-      ]),
+      actions: [
+        { street: 'flop', actor: 'BTN', label: 'Bet 33%', code: 'B33', potBb: 12, isHero: true, addedBb: 4, potAfterBb: 16 },
+        { street: 'flop', actor: 'BB', label: 'Call', code: 'C', potBb: 16, isHero: false, addedBb: 4, potAfterBb: 20 },
+      ],
     })
     expect(turnsParsed).toHaveLength(2)
-    expect(turnsParsed[0]).toMatchObject({ index: 0, street: 'flop', actor: 'BTN', code: 'B33', isHero: true })
-    expect(turnsParsed[1]).toMatchObject({ index: 1, street: 'flop', actor: 'BB', code: 'C', isHero: false })
+    expect(turnsParsed[0]).toMatchObject({ index: 0, street: 'flop', actor: 'BTN', code: 'B33', isHero: true, potAfterBb: 16 })
+    expect(turnsParsed[1]).toMatchObject({ index: 1, street: 'flop', actor: 'BB', code: 'C', isHero: false, potAfterBb: 20 })
   })
 
 })

@@ -1,14 +1,17 @@
 import { Database } from 'bun:sqlite'
 import { describe, expect, test } from 'bun:test'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { drizzle } from 'drizzle-orm/bun-sqlite'
+import { migrate } from 'drizzle-orm/bun-sqlite/migrator'
 
 import { openGtoLibrarySqlite } from '../app/data/storage/drizzle/connection.ts'
 import { gtoFlopReports, gtoGameModes, gtoNodes } from '../app/data/storage/drizzle/schema.ts'
 import { createDrizzleStorageContext } from '../app/data/storage/index.ts'
 import { importMultiFormatHands } from '../app/data/hand-history-importer.ts'
 import { SAMPLE_POKERSTARS_HAND } from './fixtures/sample-hand-history.ts'
+import { practiceHandWrite } from './fixtures/practice-hand.ts'
 
 test('grading rolls the hand back if the batch summary fails', () => {
   withTempStorage((ctx, dir) => {
@@ -31,6 +34,70 @@ test('grading rolls the hand back if the batch summary fails', () => {
       sqlite.close()
     }
   })
+})
+
+test('migrating cumulative decision records preserves actions, stars and archived scores', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'rw-legacy-practice-'))
+  const legacyMigrations = join(dir, 'legacy-migrations')
+  const workbenchDbPath = join(dir, 'wb.sqlite')
+  try {
+    cpSync(join(import.meta.dir, '../drizzle/workbench'), legacyMigrations, { recursive: true })
+    const journalPath = join(legacyMigrations, 'meta/_journal.json')
+    const journal = JSON.parse(readFileSync(journalPath, 'utf8')) as { entries: Array<{ idx: number }> }
+    journal.entries = journal.entries.filter(({ idx }) => idx <= 4)
+    writeFileSync(journalPath, JSON.stringify(journal))
+
+    const old = new Database(workbenchDbPath)
+    const firstAction = { street: 'flop', actor: 'BB', label: 'Bet 33%', code: 'B33', potBb: 9, isHero: true }
+    const latestActions = [
+      firstAction,
+      { street: 'flop', actor: 'BTN', label: 'Call', code: 'C', potBb: 12, isHero: false },
+      { street: 'turn', actor: 'BB', label: 'Check', code: 'X', potBb: 15, isHero: true },
+    ]
+    try {
+      old.exec('PRAGMA foreign_keys=ON')
+      migrate(drizzle(old), { migrationsFolder: legacyMigrations })
+      old.query(`INSERT INTO users (id,email,display_name,password_hash,created_at,updated_at)
+        VALUES ('old-user','legacy@example.invalid','Legacy','fixture',1,1)`).run()
+      old.query(`INSERT INTO practice_sessions (id,user_id,name,format,hands_count,moves_count,grading_counts_json,created_at)
+        VALUES ('old-session','old-user','Legacy session','Cash',2,3,'{}',1)`).run()
+      const insert = old.query(`INSERT INTO practice_hands (
+        id,user_id,session_id,hand_id,format,pot_type,hero_pos,hole_cards,board,grade,gto_score,ev_loss_bb,
+        ev_loss_pot_pct,freq_diff_pct,actions_json,spot_url,starred,created_at
+      ) VALUES (?, 'old-user','old-session',?,'Cash','SRP','BB','7h7d',?,?,?,?,0,0,?,'/study/strategy',?,?)`)
+      insert.run('old-move-1', 'old-hand', 'AsKd7c', 'best', 100, 0, JSON.stringify([firstAction]), 0, 2)
+      insert.run('old-move-2', 'old-hand', 'AsKd7c4h', 'mistake', 40, 2, JSON.stringify(latestActions), 1, 3)
+      insert.run('legacy-without-hand-id', null, 'AsKd7c', 'best', 100, 0, '[]', 0, 4)
+    } finally {
+      old.close()
+    }
+
+    const migrated = createDrizzleStorageContext({ workbenchDbPath, gtoDbPath: ':memory:', seedDefaults: false })
+    try {
+      const restored = migrated.practice.getPracticeHand('old-user', 'old-hand')
+      expect(restored).toMatchObject({ status: 'partial', board: 'AsKd7c4h', starred: true, actions: latestActions })
+      expect(restored?.decisions).toMatchObject([
+        { id: 'old-move-1', board: 'AsKd7c', actionIndex: 0, gtoScore: 100 },
+        { id: 'old-move-2', board: 'AsKd7c4h', actionIndex: 2, gtoScore: 40 },
+      ])
+      const standalone = migrated.practice.getPracticeHand('old-user', 'legacy-without-hand-id')
+      expect(standalone).toMatchObject({ status: 'partial', board: 'AsKd7c', actions: [], decisions: [], grade: null })
+      expect(migrated.practice.getPracticeSession('old-user', 'old-session')).toMatchObject({ handsCount: 2, movesCount: 2 })
+      const fresh = new Database(workbenchDbPath)
+      try {
+        expect(fresh.query('SELECT count(*) AS n FROM practice_legacy_decisions').get()).toEqual({ n: 3 })
+        expect(fresh.query(`SELECT grade, gto_score FROM practice_legacy_decisions WHERE id = 'legacy-without-hand-id'`).get())
+          .toEqual({ grade: 'best', gto_score: 100 })
+        expect(fresh.query('PRAGMA foreign_key_check').all()).toEqual([])
+      } finally {
+        fresh.close()
+      }
+    } finally {
+      migrated.close()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
 })
 
 function withTempStorage(fn: (ctx: ReturnType<typeof createDrizzleStorageContext>, dir: string) => void) {
@@ -399,38 +466,12 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
         starred: false,
         gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
       })
-      ctx.practice.recordPracticeHand(userA.id, {
-        sessionId: sessCustom.id,
-        format: 'Cash',
-        potType: 'SRP',
-        heroPos: 'BTN',
-        holeCards: 'AsKd',
-        board: 'Qs7h2c',
-        grade: 'best',
-        gtoScore: 100,
-        evLossBb: 0,
-        evLossPotPct: 0,
-        freqDiffPct: 0,
-        actionsJson: '[]',
-        spotUrl: '/solutions?strategy_view=strategy',
-        starred: false,
-      })
-      ctx.practice.recordPracticeHand(userA.id, {
-        sessionId: sessCustom.id,
-        format: 'Cash',
-        potType: 'SRP',
-        heroPos: 'BTN',
-        holeCards: 'JhTd',
-        board: 'AdKc4s',
-        grade: 'mistake',
-        gtoScore: 60,
-        evLossBb: 1.4,
-        evLossPotPct: 22,
-        freqDiffPct: 35,
-        actionsJson: '[]',
-        spotUrl: '/solutions?strategy_view=strategy',
-        starred: false,
-      })
+      const hand = practiceHandWrite({ sessionId: sessCustom.id, holeCards: 'AsKd', board: 'Qs7h2c' })
+      ctx.practice.recordPracticeHand(userA.id, hand)
+      ctx.practice.recordPracticeHand(userA.id, practiceHandWrite({
+        sessionId: sessCustom.id, holeCards: 'JhTd', board: 'AdKc4s',
+        grade: 'mistake', gtoScore: 60, evLossBb: 1.4, evLossPotPct: 22, freqDiffPct: 35,
+      }))
 
       const sessListA = ctx.practice.listSessions(userA.id)
       expect(sessListA).toHaveLength(1)
@@ -444,6 +485,8 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
       const filteredBySess = ctx.practice.listPracticeHands(userA.id, { sessionId: sessCustom.id })
       expect(filteredBySess.total).toBe(2)
       expect(ctx.practice.listPracticeHands(userB.id, { sessionId: sessCustom.id }).total).toBe(0)
+      expect(ctx.practice.getPracticeHand(userB.id, hand.id)).toBeNull()
+      expect(ctx.practice.getPracticeSession(userB.id, sessCustom.id)).toBeNull()
 
       const updatedDrillA = ctx.practice.listDrills(userA.id, { type: 'my' })[0]!
       expect(updatedDrillA.handsPlayed).toBe(2)
@@ -464,28 +507,16 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
         starred: false,
         gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
       })
-      ctx.practice.recordPracticeHand(userA.id, {
-        sessionId: sessPub.id,
-        format: 'Cash',
-        potType: '3bet',
-        heroPos: 'CO',
-        holeCards: 'AcKc',
-        board: 'Ts8h3d',
-        grade: 'correct',
-        gtoScore: 90,
-        evLossBb: 0.1,
-        evLossPotPct: 1,
-        freqDiffPct: 8,
-        actionsJson: '[]',
-        spotUrl: '/solutions?strategy_view=strategy',
-        starred: false,
-      })
+      ctx.practice.recordPracticeHand(userA.id, practiceHandWrite({
+        sessionId: sessPub.id, potType: '3bet', heroPos: 'CO', holeCards: 'AcKc', board: 'Ts8h3d',
+        grade: 'correct', gtoScore: 90, evLossBb: 0.1, evLossPotPct: 1, freqDiffPct: 8,
+      }))
       expect(ctx.practice.listDrills(userA.id, { type: 'public' }).find((d) => d.id === publicDrillId)?.handsPlayed).toBe(1)
       expect(ctx.practice.listDrills(userB.id, { type: 'public' }).find((d) => d.id === publicDrillId)?.handsPlayed).toBe(0)
     })
   })
 
-  test('increments practice totals exactly across retries, multi-street hands and legacy sessions', () => {
+  test('increments practice totals exactly across retries and multiple decisions per hand', () => {
     withTempStorage((ctx, dir) => {
       const user = ctx.users.createUser({ email: 'totals@example.invalid', displayName: 'Totals', passwordHash: 'fixture' })
       const drill = ctx.practice.createDrill(user.id, {
@@ -497,28 +528,39 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
         gtoScoreAvg: 50, evLossTotal: 10, evLossAvg: 2, freqDiffAvg: 20, starred: false,
         gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 2, blunder: 0 },
       })
-      const input = {
-        sessionId: session.id, handId: 'same-hand', format: 'Cash', potType: 'SRP', heroPos: 'BB',
-        holeCards: 'AsKd', board: '7c4h2s', grade: 'best', gtoScore: 100, evLossBb: 0.004, evLossPotPct: 0,
-        freqDiffPct: 0.04, actionsJson: '[]', spotUrl: '/solutions', starred: false,
-      } as const
-      ctx.practice.recordPracticeHand(user.id, input, 'move-1')
-      ctx.practice.recordPracticeHand(user.id, input, 'move-1')
-      ctx.practice.recordPracticeHand(user.id, input, 'move-2')
+      const input = practiceHandWrite({
+        sessionId: session.id, heroPos: 'BB', holeCards: 'AsKd', board: '7c4h2s', evLossBb: 0.004, freqDiffPct: 0.04,
+      })
+      const turn = { ...input, board: '7c4h2s9d', revision: 2,
+        actions: [...input.actions, { ...input.actions[0]!, street: 'turn' as const }],
+        decision: { ...input.decision, id: crypto.randomUUID(), actionIndex: 1, board: '7c4h2s9d' },
+      }
+      const river = { ...input, board: '7c4h2s9dTc', revision: 3,
+        actions: [...turn.actions, { ...input.actions[0]!, street: 'river' as const }],
+        decision: { ...input.decision, id: crypto.randomUUID(), actionIndex: 2, board: '7c4h2s9dTc' },
+      }
+      const different = practiceHandWrite({
+        sessionId: session.id, heroPos: 'BB', holeCards: 'AsKd', board: '7c4h2s', grade: 'mistake',
+        gtoScore: 40, evLossBb: 0.004, freqDiffPct: 0.04,
+      })
+      for (const write of [input, input, river, turn, different]) {
+        expect(ctx.practice.recordPracticeHand(user.id, write)).toMatchObject({ id: write.id, decisionId: write.decision.id })
+      }
       const sqlite = new Database(join(dir, 'wb.sqlite'))
       try {
-        sqlite.query('UPDATE practice_sessions SET raw_score_sum = NULL, raw_ev_loss_sum = NULL, raw_freq_diff_sum = NULL WHERE id = ?')
-          .run(session.id)
+        expect(sqlite.query('SELECT count(*) AS n FROM practice_hands WHERE session_id = ?').get(session.id)).toEqual({ n: 2 })
+        expect(sqlite.query('SELECT count(*) AS n FROM practice_decisions').get()).toEqual({ n: 4 })
       } finally {
         sqlite.close()
       }
-      ctx.practice.recordPracticeHand(user.id, { ...input, handId: undefined, grade: 'mistake', gtoScore: 40 }, 'move-3')
-      ctx.practice.recordPracticeHand(user.id, input, 'move-4')
       expect(ctx.practice.listSessions(user.id)[0]).toMatchObject({
         handsCount: 2, movesCount: 4, mistakesCount: 1, gtoScoreAvg: 85, evLossTotal: 0.02,
         gradingCounts: { best: 3, mistake: 1 },
       })
       expect(ctx.practice.listDrills(user.id, { type: 'my' })[0]).toMatchObject({ handsPlayed: 2, avgGtoScore: 85 })
+      expect(ctx.practice.getPracticeHand(user.id, input.id)).toMatchObject({
+        revision: 3, board: river.board, decisions: [input.decision, turn.decision, river.decision],
+      })
     })
   })
 
@@ -589,54 +631,14 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
         starred: false,
         gradingCounts: { best: 0, correct: 0, inaccuracy: 0, mistake: 0, blunder: 0 },
       })
-      ctx.practice.recordPracticeHand(userA.id, {
-        sessionId: huSess.id,
-        format: 'HuSng',
-        potType: 'SRP',
-        heroPos: 'SB',
-        holeCards: 'AsKd',
-        board: '7c4h2s',
-        grade: 'best',
-        gtoScore: 100,
-        evLossBb: 0,
-        evLossPotPct: 0,
-        freqDiffPct: 0,
-        actionsJson: '[]',
-        spotUrl: '/solutions?strategy_view=strategy',
-        starred: false,
-      })
-      ctx.practice.recordPracticeHand(userA.id, {
-        sessionId: huSess.id,
-        format: 'HuSng',
-        potType: '3bet',
-        heroPos: 'BB',
-        holeCards: 'AhKh',
-        board: 'Qs7h2c',
-        grade: 'correct',
-        gtoScore: 90,
-        evLossBb: 0.1,
-        evLossPotPct: 1,
-        freqDiffPct: 5,
-        actionsJson: '[]',
-        spotUrl: '/solutions?strategy_view=strategy',
-        starred: false,
-      })
-      ctx.practice.recordPracticeHand(userA.id, {
-        sessionId: huSess.id,
-        format: 'HuSng',
-        potType: 'SRP',
-        heroPos: 'BTN',
-        holeCards: 'AdAs',
-        board: 'Kc8d3s',
-        grade: 'best',
-        gtoScore: 100,
-        evLossBb: 0,
-        evLossPotPct: 0,
-        freqDiffPct: 0,
-        actionsJson: '[]',
-        spotUrl: '/solutions?strategy_view=strategy',
-        starred: false,
-      })
+      for (const hand of [
+        { heroPos: 'SB', holeCards: 'AsKd', board: '7c4h2s' },
+        { heroPos: 'BB', holeCards: 'AhKh', board: 'Qs7h2c', potType: '3bet', grade: 'correct',
+          gtoScore: 90, evLossBb: 0.1, evLossPotPct: 1, freqDiffPct: 5 },
+        { heroPos: 'BTN', holeCards: 'AdAs', board: 'Kc8d3s' },
+      ] as const) {
+        ctx.practice.recordPracticeHand(userA.id, practiceHandWrite({ sessionId: huSess.id, format: 'HuSng', ...hand }))
+      }
 
       expect(ctx.practice.listDrills(userA.id, { type: 'my', format: 'HuSnG' }).map((d) => d.id)).toEqual([huDrill.id])
       expect(ctx.practice.listSessions(userA.id, { format: 'HuSnG' }).map((s) => s.id)).toEqual([huSess.id])
@@ -655,22 +657,10 @@ describe('Drizzle SQLite storage & multi-user isolation', () => {
 
       // M1: foreign sessionId rejected
       expect(() =>
-        ctx.practice.recordPracticeHand(userB.id, {
-          sessionId: huSess.id,
-          format: 'Cash',
-          potType: 'SRP',
-          heroPos: 'BTN',
-          holeCards: '2c3d',
-          board: 'AsKd7c',
-          grade: 'blunder',
-          gtoScore: 0,
-          evLossBb: 5,
-          evLossPotPct: 50,
-          freqDiffPct: 100,
-          actionsJson: '[]',
-          spotUrl: '/solutions?strategy_view=strategy',
-          starred: false,
-        }),
+        ctx.practice.recordPracticeHand(userB.id, practiceHandWrite({
+          sessionId: huSess.id, holeCards: '2c3d', board: 'AsKd7c', grade: 'blunder',
+          gtoScore: 0, evLossBb: 5, evLossPotPct: 50, freqDiffPct: 100,
+        })),
       ).toThrow()
       expect(ctx.practice.listPracticeHands(userA.id, { sessionId: huSess.id }).total).toBe(3)
 

@@ -171,6 +171,12 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
   const click = (selector) => evaluate('document.querySelector(' + JSON.stringify(selector) + ').click()')
   const ready = (index = 0) => evaluateUntil(exists(table(index) + ' ' + action), 'actions on table ' + index)
   const button = (selector, label) => evaluate(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find((e) => e.textContent.trim() === ${JSON.stringify(label)}).click()`)
+  const decisionWrites = 'window.trainerWrites.filter((write) => write.decision)'
+  const readHand = (id) => evaluate(`fetch('/poker/practice/practice-hands/' + ${JSON.stringify(id)} + '/').then((r) => r.ok ? r.json() : null)`)
+  const persistedHand = (id, status) => waitFor(async () => {
+    const hand = await readHand(id)
+    return hand?.status === status && hand
+  }, 'persisted hand ' + status)
 
   async function applyModes(...modes) {
     await click('[data-tst="btn_trainer_settings"]')
@@ -389,13 +395,30 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await ready()
     expect(await evaluate('window.trainerRequests[0]')).toMatchObject(spot)
     await click(table(0) + ' ' + action)
+    const first = await evaluateUntil(`${decisionWrites}[0]`, 'saved linked decision')
+    expect(await persistedHand(first.id, 'completed')).toMatchObject({ board: spot.board, result: { kind: 'exercise' } })
     await evaluateUntil(exists('[data-tst="btn-repeat-hand-0"]'), 'repeat button')
     await click('[data-tst="btn-repeat-hand-0"]')
     await ready()
     expect(await evaluate('window.trainerRequests.filter((request) => request.board !== "AsKd7c4h")')).toEqual([])
     const href = await evaluate('document.querySelector("[data-tst=btn-study-this-spot]").href')
     expect(Object.fromEntries(new URL(href).searchParams)).toMatchObject(spot)
-  }, 15_000)
+    await click(table(0) + ' ' + action)
+    const second = await evaluateUntil(`${decisionWrites}[1]`, 'saved retry attempt')
+    const repeated = await persistedHand(second.id, 'completed')
+    expect(repeated).toMatchObject({ board: spot.board, holeCards: first.holeCards, result: { kind: 'exercise' }, sessionId: first.sessionId })
+    expect(second.id).not.toBe(first.id)
+    expect(second.decision.id).not.toBe(first.decision.id)
+
+    const differentPot = first.potType === '4bet' ? 'SRP' : '4bet'
+    const query = new URLSearchParams({ ffph_shortcut_type: differentPot, handId: first.id, turn: String(first.decision.actionIndex) })
+    await send('Page.navigate', { url: origin + '/practice/hands?' + query })
+    const detail = '[data-tst="hand-detail-dialog"][open]'
+    await evaluateUntil(exists(detail), 'hand outside the current list opens directly')
+    expect(await evaluate(exists(`${detail} [data-tst="hand-turn-item-${first.decision.actionIndex}"]`))).toBe(true)
+    expect(await evaluate(exists(`${detail} [data-tst="practice-decision-study"]`))).toBe(true)
+    expect(await evaluate(exists(`[data-tst^="practice_hands_table_row_"][data-hand-id="${first.id}"]`))).toBe(false)
+  }, 25_000)
 
   test('SB facing a BTN open gets legal actions and the linked combo on a preflop library miss', async () => {
     await open({
@@ -600,7 +623,32 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await evaluateUntil('document.body.innerText.includes("已保存训练对局集")', 'successful retry')
     expect(await evaluate(exists(dialog))).toBe(false)
     expect(await count()).toBe(1)
+    const attempts = await evaluate(decisionWrites)
+    expect(new Set(attempts.map((write) => write.id)).size).toBe(1)
+    expect(new Set(attempts.map((write) => write.decision.id)).size).toBe(1)
+    const savedHand = await persistedHand(attempts[0].id, 'completed')
+    expect(savedHand.decisions).toHaveLength(1)
   }, 25_000)
+
+  test('stopping before the river keeps the dealt hand and its decisions as partial', async () => {
+    await open({
+      fh_start_spot: 'custom_spot', fh_trainer_mode: 'stop_end_of_hand', heroPos: 'BB', villainPos: 'BTN',
+      board: 'AsKd7c', hand_tmp: 'AhAd', preflop_actions: 'F-F-F-R2.5-F-C', history_spot: '0',
+    })
+    await ready()
+    await click(table(0) + ' ' + action)
+    const first = await evaluateUntil(`${decisionWrites}[0]`, 'saved decision before stop')
+    await evaluateUntil(`document.querySelector('${trainerPokerTable} [data-tst="table-pot"]').textContent.includes('转牌')`, 'turn before stop')
+    await ready()
+    await click('[data-tst="btn-stop-session"]')
+    await click('[data-tst="btn-confirm-stop-session"]')
+    await evaluateUntil('document.body.innerText.includes("已保存训练对局集")', 'saved partial session')
+    const hand = await persistedHand(first.id, 'partial')
+    expect(hand.board.startsWith('AsKd7c')).toBe(true)
+    expect(hand.board).toHaveLength(8)
+    expect(hand.decisions).toHaveLength(1)
+    expect(hand.result).toBeUndefined()
+  }, 20_000)
 
   test('the session counts one hand across streets and applies its limit to hands', async () => {
     await open()
@@ -614,7 +662,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       for (let street = 1; street <= 3; street++) {
         await ready()
         await click(table(0) + ' ' + action)
-        await evaluateUntil('window.trainerWrites.length === ' + ((hand - 1) * 3 + street), 'persisted street')
+        await evaluateUntil(decisionWrites + '.length >= ' + ((hand - 1) * 3 + street), 'submitted decision')
         if (hand === 1 && street === 2) {
           const stats = await waitFor(async () => {
             const row = await getStats()
@@ -625,6 +673,16 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         if (hand === 20 && street < 3) {
           expect(await evaluate(exists(goalDialog))).toBe(false)
         }
+      }
+      if (hand === 1) {
+        const writes = await evaluate(decisionWrites)
+        expect(new Set(writes.map((write) => write.id)).size).toBe(1)
+        const outcome = await persistedHand(writes[0].id, 'completed')
+        expect(outcome.board).toHaveLength(10)
+        expect(outcome.result).toMatchObject({ kind: 'showdown' })
+        expect(outcome.decisions.map(({ id }) => id)).toEqual(writes.map((write) => write.decision.id))
+        for (const decision of outcome.decisions) expect(outcome.actions[decision.actionIndex].isHero).toBe(true)
+        expect(outcome.actions.some((step) => !step.isHero && step.street === 'river')).toBe(true)
       }
       if (hand < 20) {
         await evaluateUntil('document.querySelector(' + JSON.stringify(table(0)) + ').innerText.includes("摊牌")', 'completed hand')
@@ -659,11 +717,19 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(await values()).toEqual(['45', '100'])
 
     await button(table(1) + ' button', '提交频率')
-    await evaluateUntil('window.trainerWrites.length === 1', 'table 2 frequency submission')
-    expect(await evaluate('window.trainerWrites[0].actions.at(-1).label')).toContain('频率输入 (Check 100%)')
+    const tableTwo = await evaluateUntil(`${decisionWrites}[0]`, 'table 2 frequency submission')
+    expect(tableTwo.decision.answer.frequencies.X).toBe(100)
     await button(table(0) + ' button', '提交频率')
-    await evaluateUntil('window.trainerWrites.length === 2', 'table 1 frequency submission')
-    expect(await evaluate('window.trainerWrites[1].actions.at(-1).label')).toContain('频率输入 (Check 45%)')
+    const tableOne = await evaluateUntil(`${decisionWrites}[1]`, 'table 1 frequency submission')
+    expect(tableOne.decision.answer.frequencies.X).toBe(45)
+    expect(tableOne.id).not.toBe(tableTwo.id)
+    for (const { id } of [tableOne, tableTwo]) {
+      const hand = await persistedHand(id, 'completed')
+      const entry = hand.actions[hand.decisions[0].actionIndex]
+      expect(hand.result).toMatchObject({ kind: 'exercise', potBb: entry.potBb })
+      expect(entry.potAfterBb).toBe(entry.potBb)
+      expect(entry.addedBb ?? 0).toBe(0)
+    }
   }, 20_000)
 
   test('a two-table practice link deals both tables at the linked node', async () => {
@@ -676,6 +742,22 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     const contents = await evaluate(`[0, 1].map(index => document.querySelector('[data-tst="trainer-table-' + index + '"]').innerText)`)
     for (const content of contents) expect(content).toContain('转牌')
     expect(await evaluate('window.trainerRequests.every((query) => query.board === "AsKd7c4h" && query.depth === "40" && query.history_spot === "1")')).toBe(true)
+
+    await click(table(1) + ' ' + action)
+    const right = await evaluateUntil(`${decisionWrites}[0]`, 'right table decision')
+    await persistedHand(right.id, 'completed')
+    await click(table(0) + ' ' + action)
+    const left = await evaluateUntil(`${decisionWrites}[1]`, 'left table decision')
+    await persistedHand(left.id, 'completed')
+    await click('[data-tst="btn-repeat-hand-1"]')
+    await ready(1)
+    await click(table(1) + ' ' + action)
+    const replay = await evaluateUntil(`${decisionWrites}[2]`, 'right table repeated decision')
+    expect(new Set([right.id, left.id, replay.id]).size).toBe(3)
+    expect(await persistedHand(replay.id, 'completed')).toMatchObject({ board: right.board, holeCards: right.holeCards })
+    const list = await evaluate(`fetch('/poker/practice/practice-hands/?sessionId=' + ${JSON.stringify(right.sessionId)}).then(r => r.json())`)
+    expect(list.total).toBe(3)
+    expect(list.rows.every((row) => row.decisions.length === 1)).toBe(true)
   }, 20_000)
 
   test('submitting on table two leaves table one counting down to its own answer', async () => {
@@ -686,10 +768,10 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     const hasClock = 'document.querySelector(".rw-trainer-stage").innerText.includes("⏱")'
     expect(await evaluate(hasClock)).toBe(true)
     await click(table(1) + ' ' + action)
-    await evaluateUntil('window.trainerWrites.length === 1', 'table 2 answer')
+    await evaluateUntil(decisionWrites + '.length === 1', 'table 2 answer')
     await click(table(0))
     expect(await evaluate(hasClock)).toBe(true)
-    await evaluateUntil('window.trainerWrites.length === 2', 'table 1 timed answer')
+    await evaluateUntil(decisionWrites + '.length === 2', 'table 1 timed answer')
     await evaluateUntil(exists('[data-tst="btn-next-hand-0"]'), 'table 1 result')
     expect(await evaluate(hasClock)).toBe(false)
   }, 25_000)

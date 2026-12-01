@@ -1,7 +1,7 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
 
-import { apiListPracticeHands, apiListSessions, apiTogglePracticeHandStar } from './practice-api.ts'
+import { apiGetPracticeHand, apiListPracticeHands, apiListSessions, apiTogglePracticeHandStar } from './practice-api.ts'
 import { PracticeHandDetailDialog } from './practice-hand-detail.tsx'
 import { type PracticeHandItem, type PracticeSessionItem, type PracticeSub } from './practice-types.ts'
 import { PracticeHandFilters, PracticeHandsTable } from './practice-hands-ui.tsx'
@@ -22,7 +22,7 @@ export function PracticeHandsView(handle: Handle<{
   let handSearch = ''
   let sessionIdFilter = ''
   let pendingDeepLinkHandId = ''
-  let pendingDeepLinkTurn = 0
+  let pendingDeepLinkTurn: number | undefined
   let limit = 50
   let offset = 0
   let loading = true
@@ -50,8 +50,9 @@ export function PracticeHandsView(handle: Handle<{
     const sid = q.get('sessionId')
     sessionIdFilter = sid || ''
     pendingDeepLinkHandId = q.get('handId') ?? ''
-    const t = Number(q.get('turn'))
-    pendingDeepLinkTurn = Number.isInteger(t) && t >= 0 ? t : 0
+    const t = q.get('turn')
+    const index = t === null ? NaN : Number(t)
+    pendingDeepLinkTurn = Number.isInteger(index) && index >= 0 ? index : undefined
   }
 
   const openSessionDetail = (sessionId: string, handId?: string, turnIdx?: number) => {
@@ -66,7 +67,7 @@ export function PracticeHandsView(handle: Handle<{
     }
   }
 
-  const openHandModal = (hand: PracticeHandItem, turnIdx = 0) => {
+  const openHandModal = (hand: PracticeHandItem, turnIdx = hand.decisions[0]?.actionIndex ?? 0) => {
     selectedHand = hand
     selectedTurnIdx = Math.max(0, turnIdx)
     void handle.update().then(() => {
@@ -76,10 +77,11 @@ export function PracticeHandsView(handle: Handle<{
 
   const loadHands = async (signal?: AbortSignal) => {
     const seq = ++loadSeq
+    const linkedHandId = pendingDeepLinkHandId
     loading = true
     void handle.update()
     try {
-      const [res, sessionsRes] = await Promise.all([
+      const [res, sessionsRes, linkedHand] = await Promise.all([
         apiListPracticeHands({
           sessionId: sessionIdFilter || undefined,
           potType,
@@ -90,8 +92,9 @@ export function PracticeHandsView(handle: Handle<{
           hand: handSearch,
           limit,
           offset,
-        }),
+        }, signal),
         apiListSessions({ limit: 500 }).catch(() => ({ results: [] as PracticeSessionItem[] })),
+        linkedHandId ? apiGetPracticeHand(linkedHandId, signal) : Promise.resolve(null),
       ])
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
       hands = res.rows
@@ -102,19 +105,12 @@ export function PracticeHandsView(handle: Handle<{
         sessionsById = nextMap
       }
       error = ''
-      if (pendingDeepLinkHandId) {
-        const found = hands.find((h) => h.id === pendingDeepLinkHandId)
+      if (linkedHandId) {
         const targetTurn = pendingDeepLinkTurn
         pendingDeepLinkHandId = ''
-        pendingDeepLinkTurn = 0
-        if (found) {
-          selectedHand = found
-          selectedTurnIdx = targetTurn
-          loading = false
-          await handle.update()
-          if (detailDialog && !detailDialog.open) detailDialog.showModal()
-          return
-        }
+        pendingDeepLinkTurn = undefined
+        if (linkedHand && (!sessionIdFilter || linkedHand.sessionId === sessionIdFilter)) openHandModal(linkedHand, targetTurn)
+        else error = practiceCopy(handle).text('未找到该对局。', 'Could not find that hand.')
       }
     } catch (err) {
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
@@ -424,14 +420,14 @@ export function PracticeHandsView(handle: Handle<{
           onPrevHand={() => {
             if (selectedIdx > 0) {
               selectedHand = hands[selectedIdx - 1]!
-              selectedTurnIdx = 0
+              selectedTurnIdx = selectedHand.decisions[0]?.actionIndex ?? 0
               void handle.update()
             }
           }}
           onNextHand={() => {
             if (selectedIdx >= 0 && selectedIdx < hands.length - 1) {
               selectedHand = hands[selectedIdx + 1]!
-              selectedTurnIdx = 0
+              selectedTurnIdx = selectedHand.decisions[0]?.actionIndex ?? 0
               void handle.update()
             }
           }}
@@ -448,7 +444,7 @@ export function PracticeHandsView(handle: Handle<{
             sessionIdFilter = hand.sessionId
             offset = 0
             selectedHand = hand
-            selectedTurnIdx = turnIdx ?? 0
+            selectedTurnIdx = turnIdx ?? hand.decisions[0]?.actionIndex ?? 0
             void loadHands()
           }}
           onNavigate={handle.props.onNavigate}

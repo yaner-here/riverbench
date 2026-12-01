@@ -1,10 +1,9 @@
 import { on } from 'remix/component'
 import type { Handle, Dispatched } from 'remix/component'
-import { routes } from '../../../routes.ts'
 import { GradeBadgeIcon } from '../../../ui/public/icons.tsx'
 import { formatShortId } from './practice-hand-detail.tsx'
 import { PracticeHandStrategyCells } from './practice-hand-strategy-cells.tsx'
-import { GRADE_META, SEAT_POSITIONS, type PracticeHandItem, type PracticeSessionItem } from './practice-types.ts'
+import { GRADE_META, recordedStudyHref, SEAT_POSITIONS, type PracticeHandItem, type PracticeSessionItem } from './practice-types.ts'
 import { practiceCopy } from './practice-copy.ts'
 
 type PracticeHandFiltersProps = {
@@ -188,15 +187,15 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
               <th>{text('收藏', 'Star')}</th>
               <th>{text('日期', 'Date')}</th>
               <th>{text('所属对局集', 'Session')}</th>
-              <th>{text('结果', 'Result')}</th>
+              <th>{text('状态 / 最近评分', 'Status / Latest grade')}</th>
               <th>{text('格式', 'Format')}</th>
               <th>{text('底池类型', 'Pot type')}</th>
               <th>{text('位置', 'Position')}</th>
               <th>{text('底牌', 'Hole cards')}</th>
               <th>{text('牌面', 'Board')}</th>
               <th>{text('决策', 'Decisions')}</th>
-              <th>{text('GTO 得分%', 'GTO score (%)')}</th>
-              <th>{text('EV 损失', 'EV loss')}</th>
+              <th>{text('最近 GTO 得分', 'Latest GTO score')}</th>
+              <th>{text('最近 EV 损失', 'Latest EV loss')}</th>
               <th>{text('操作', 'Actions')}</th>
             </tr>
           </thead>
@@ -213,20 +212,24 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
               </tr>
             ) : (
               hands.map((h, idx) => {
-                const gMeta = GRADE_META[h.grade] ?? GRADE_META.correct
+                const gMeta = h.grade ? GRADE_META[h.grade] : undefined
+                const studyHref = recordedStudyHref(h.spotUrl)
                 const parentSession = sessionsById[h.sessionId]
                 const sessionHref = `/practice/sessions/${encodeURIComponent(h.sessionId)}?handId=${encodeURIComponent(h.id)}`
                 return (
                   <tr
                     key={h.id}
                     data-tst={`practice_hands_table_row_${idx}`}
+                    data-hand-id={h.id}
+                    data-hand-status={h.status}
                     class="cursor-pointer transition-colors"
-                    mix={on('click', () => openHandModal(h, 0))}
+                    mix={on('click', () => openHandModal(h))}
                   >
                     <td>
                       <button
                         type="button"
                         aria-label={h.starred ? text('取消收藏', 'Unstar hand') : text('收藏对局', 'Star hand')}
+                        aria-pressed={h.starred}
                         class="text-[15px]"
                         style={{ color: h.starred ? 'var(--clr-yellow)' : 'var(--palette-text-secondary)' }}
                         mix={on('click', (e) => {
@@ -254,10 +257,13 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                       )}
                     </td>
                     <td>
-                      <span class="inline-flex items-center gap-1.5">
-                        <GradeBadgeIcon grade={h.grade} />
-                        <span style={{ color: gMeta.textHex }}>{copy.grade(h.grade)}</span>
-                      </span>
+                      <div class="flex flex-col gap-1">
+                        <span class="text-text-secondary">{copy.handStatus(h.status)}</span>
+                        {h.grade ? <span class="inline-flex items-center gap-1.5">
+                          <GradeBadgeIcon grade={h.grade} />
+                          <span style={{ color: gMeta?.textHex }}>{copy.grade(h.grade)}</span>
+                        </span> : null}
+                      </div>
                     </td>
                     <td>{copy.format(h.format)}</td>
                     <td>{copy.pot(h.potType)}</td>
@@ -270,15 +276,15 @@ export function PracticeHandsTable(handle: Handle<PracticeHandsTableProps>) {
                     />
                     <td>
                       <div class="flex items-center gap-1.5">
-                        <a
-                          href={h.spotUrl || routes.study.strategy.href()}
+                        {studyHref ? <a
+                          href={studyHref}
                           class="rw-btn rw-btn-sm rw-btn-secondary"
                           mix={on('click', (e) => {
                             e.stopPropagation()
                           })}
                         >
                           {text('在学习页查看', 'Open in Study')}
-                        </a>
+                        </a> : null}
                       </div>
                     </td>
                   </tr>

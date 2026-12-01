@@ -1,5 +1,6 @@
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 import type { BrowserSolveResult } from '../../../data/public/browser-cfr.ts'
+import type { PracticeAction, PracticeHandRecord, PracticeHandWrite } from '../../../data/public/practice-records.ts'
 import { routes } from '../../../routes.ts'
 import type {
   GtoBlockerImpact,
@@ -117,25 +118,7 @@ export interface PracticeSessionItem {
   createdAt: number
 }
 
-export interface PracticeHandItem {
-  id: string
-  userId: string
-  sessionId: string
-  format: string
-  potType: string
-  heroPos: string
-  holeCards: string
-  board: string
-  grade: GradeKind
-  gtoScore: number
-  evLossBb: number
-  evLossPotPct: number
-  freqDiffPct: number
-  actionsJson: string
-  spotUrl: string
-  starred: boolean
-  createdAt: number
-}
+export type PracticeHandItem = PracticeHandRecord
 
 export interface PracticeStatsOverview {
   handsCount: number
@@ -331,13 +314,7 @@ export const DEFAULT_TRAINER_SETTINGS: TrainerSettings = {
   showDrawTypeStrategy: true,
 }
 
-export interface TrainerActionTrailStep {
-  street: 'preflop' | 'flop' | 'turn' | 'river'
-  actor: string
-  label: string
-  code: string
-  potBb: number
-  isHero: boolean
+export interface TrainerActionTrailStep extends PracticeAction {
   grade?: GradeKind
   evLossBb?: number
 }
@@ -376,6 +353,8 @@ export interface TrainerTableState {
   tableIndex: number
   handNo: number
   handId: string
+  recordRevision: number
+  recordStatus: PracticeHandWrite['status']
   phase: 'idle' | 'loading' | 'awaiting_action' | 'after_action' | 'hand_complete'
   gametype: string
   format: string
@@ -658,4 +637,11 @@ export function buildSolutionsUrl(params: {
   sp.set('history_spot', String(params.historySpot ?? 0))
   sp.set('strategy_view', 'strategy')
   return `${routes.study.strategy.href()}?${sp.toString()}`
+}
+
+export function recordedStudyHref(value?: string): string | undefined {
+  if (!value?.startsWith('/study/')) return
+  const origin = 'https://riverbench.invalid'
+  const url = new URL(value, origin)
+  if (url.origin === origin && url.pathname.startsWith('/study/')) return url.pathname + url.search + url.hash
 }

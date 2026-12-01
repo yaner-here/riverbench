@@ -1,10 +1,14 @@
+import type {
+  PracticeAction, PracticeDecisionInput, PracticeGrade, PracticeHandResult, PracticeHandStatus, PracticeHandWrite,
+} from '../../data/public/practice-records.ts'
 import { requireActorUser } from '../../middleware/auth.ts'
-import { routes } from '../../routes.ts'
 import type { AppContext } from '../../router.ts'
 import type { PracticeService } from '../../services/practice.ts'
 import { json, readJsonBody, parseClampedInt } from '../http.ts'
 
-const VALID_PRACTICE_GRADES = new Set(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'])
+const VALID_PRACTICE_GRADES = new Set<PracticeGrade>(['best', 'correct', 'inaccuracy', 'mistake', 'blunder'])
+const VALID_STREETS = new Set<PracticeAction['street']>(['preflop', 'flop', 'turn', 'river'])
+const VALID_HAND_STATES = new Set<PracticeHandStatus>(['in_progress', 'completed', 'partial'])
 
 function practiceWriteId(value: unknown): string | undefined {
   if (value === undefined) return
@@ -12,6 +16,139 @@ function practiceWriteId(value: unknown): string | undefined {
     throw new Error('练习记录 ID 必须为 UUID v4。')
   }
   return value.toLowerCase()
+}
+
+function presentWriteId(value: unknown, field: string): string {
+  const id = practiceWriteId(value)
+  if (!id) throw new Error(`必须提供 ${field}。`)
+  return id
+}
+
+function object(value: unknown, field: string): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error(`${field} 必须为对象。`)
+  }
+  return value as Record<string, unknown>
+}
+
+function textValue(value: unknown, field: string, empty = false): string {
+  if (typeof value !== 'string' || (!empty && !value.trim())) {
+    throw new Error(`${field} 必须为有效字符串。`)
+  }
+  return value.trim()
+}
+
+function boundedNumber(value: unknown, field: string, min = 0, max = Infinity): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max) {
+    throw new Error(`${field} 数值无效。`)
+  }
+  return value
+}
+
+function sequenceNumber(value: unknown, field: string): number {
+  const number = boundedNumber(value, field)
+  if (!Number.isSafeInteger(number)) throw new Error(`${field} 必须为整数。`)
+  return number
+}
+
+function cardSequence(value: unknown, field: string, allowedCounts: number[]): string {
+  const codes = textValue(value, field, true).replace(/\s+/g, '')
+  if (!/^(?:[2-9tjqka][shdc])*$/i.test(codes) || !allowedCounts.includes(codes.length / 2)) {
+    throw new Error(`无效的 ${field}。`)
+  }
+  const cards = (codes.match(/../g) ?? []).map((card) => card[0]!.toUpperCase() + card[1]!.toLowerCase())
+  if (new Set(cards).size !== cards.length) throw new Error(`${field} 包含重复的牌。`)
+  return cards.join('')
+}
+
+function parsePracticeAction(value: unknown): PracticeAction {
+  const action = object(value, 'action')
+  const street = action.street as PracticeAction['street']
+  if (!VALID_STREETS.has(street) || typeof action.isHero !== 'boolean') {
+    throw new Error('无效的行动街道或玩家。')
+  }
+  const optionalAmounts: Pick<PracticeAction, 'addedBb' | 'potAfterBb' | 'raiseToBb'> = {}
+  for (const key of ['addedBb', 'potAfterBb', 'raiseToBb'] as const) {
+    if (action[key] !== undefined) optionalAmounts[key] = boundedNumber(action[key], key)
+  }
+  return {
+    street, actor: textValue(action.actor, 'actor'), label: textValue(action.label, 'label', true),
+    code: textValue(action.code, 'code'), potBb: boundedNumber(action.potBb, 'potBb'),
+    isHero: action.isHero, ...optionalAmounts,
+  }
+}
+
+function parsePracticeAnswer(value: unknown): NonNullable<PracticeDecisionInput['answer']> {
+  const raw = object(value, 'answer')
+  const answer: NonNullable<PracticeDecisionInput['answer']> = {}
+  for (const key of ['frequencies', 'actionFrequencies', 'actionEvs'] as const) {
+    if (raw[key] === undefined) continue
+    const [min, max] = key === 'actionEvs' ? [-Infinity, Infinity] : [0, 100]
+    answer[key] = Object.fromEntries(Object.entries(object(raw[key], key))
+      .map(([code, amount]) => [code, boundedNumber(amount, key, min, max)]))
+  }
+  if (raw.rngRoll !== undefined) answer.rngRoll = raw.rngRoll === null ? null : boundedNumber(raw.rngRoll, 'rngRoll', 0, 100)
+  if (raw.rngTargetCode !== undefined) {
+    answer.rngTargetCode = raw.rngTargetCode === null ? null : textValue(raw.rngTargetCode, 'rngTargetCode')
+  }
+  if (raw.source !== undefined) answer.source = textValue(raw.source, 'source')
+  if (raw.strategyGranularity !== undefined) {
+    answer.strategyGranularity = textValue(raw.strategyGranularity, 'strategyGranularity')
+  }
+  return answer
+}
+
+function parsePracticeDecision(value: unknown, actions: PracticeAction[], board: string): PracticeDecisionInput {
+  const raw = object(value, 'decision')
+  const actionIndex = sequenceNumber(raw.actionIndex, 'actionIndex')
+  if (!actions[actionIndex]?.isHero) throw new Error('决策必须关联到自己的行动。')
+  const grade = raw.grade as PracticeGrade
+  if (!VALID_PRACTICE_GRADES.has(grade)) throw new Error('无效的评分 grade。')
+  const decisionBoard = cardSequence(raw.board, 'decision.board', [0, 3, 4, 5])
+  if (!board.startsWith(decisionBoard)) throw new Error('决策牌面与手牌不一致。')
+  const spotUrl = textValue(raw.spotUrl, 'spotUrl')
+  if (!/^\/study\/(?!\/)[^\\]*$/.test(spotUrl)) throw new Error('无效的学习页链接。')
+  return {
+    id: presentWriteId(raw.id, 'decision.id'), actionIndex, board: decisionBoard, grade, spotUrl,
+    gtoScore: boundedNumber(raw.gtoScore, 'gtoScore', 0, 100),
+    evLossBb: boundedNumber(raw.evLossBb, 'evLossBb'),
+    evLossPotPct: boundedNumber(raw.evLossPotPct, 'evLossPotPct'),
+    freqDiffPct: boundedNumber(raw.freqDiffPct, 'freqDiffPct'),
+    ...(raw.answer === undefined ? {} : { answer: parsePracticeAnswer(raw.answer) }),
+  }
+}
+
+function parsePracticeResult(value: unknown): PracticeHandResult {
+  const raw = object(value, 'result')
+  if (raw.kind !== 'fold' && raw.kind !== 'showdown' && raw.kind !== 'exercise') throw new Error('无效的手牌结算类型。')
+  const winner = raw.winner
+  if (winner !== undefined && winner !== 'hero' && winner !== 'villain' && winner !== 'split') {
+    throw new Error('无效的手牌结算赢家。')
+  }
+  return {
+    kind: raw.kind,
+    potBb: boundedNumber(raw.potBb, 'result.potBb'),
+    ...(winner === undefined ? {} : { winner }),
+  }
+}
+
+function parsePracticeHandWrite(raw: Record<string, unknown>): PracticeHandWrite {
+  const status = raw.status as PracticeHandStatus
+  if (!VALID_HAND_STATES.has(status) || !Array.isArray(raw.actions)) throw new Error('无效的手牌状态或行动记录。')
+  const holeCards = cardSequence(raw.holeCards, 'holeCards', [2, 4, 5])
+  const board = cardSequence(raw.board, 'board', [0, 3, 4, 5])
+  const cards = (holeCards + board).match(/../g) ?? []
+  if (new Set(cards).size !== cards.length) throw new Error('底牌与公共牌重复。')
+  if (status !== 'completed' && raw.result !== undefined) throw new Error('手牌完成后才能保存结算。')
+  const actions = raw.actions.map(parsePracticeAction)
+  return {
+    id: presentWriteId(raw.id, 'id'), sessionId: textValue(raw.sessionId, 'sessionId'),
+    format: textValue(raw.format, 'format'), potType: textValue(raw.potType, 'potType'),
+    heroPos: textValue(raw.heroPos, 'heroPos'), holeCards, board, status, actions,
+    revision: sequenceNumber(raw.revision, 'revision'),
+    ...(raw.result === undefined ? {} : { result: parsePracticeResult(raw.result) }),
+    ...(raw.decision === undefined ? {} : { decision: parsePracticeDecision(raw.decision, actions, board) }),
+  }
 }
 
 export function createPracticeActions(service: PracticeService) {
@@ -116,6 +253,13 @@ export function createPracticeActions(service: PracticeService) {
       return json({ results: rows })
     },
 
+    practiceSessionsGet(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const session = service.getPracticeSession(actor.user.id, (context.params as { id: string }).id)
+      return session ? json(session) : json({ error: '未找到对局集。' }, 404)
+    },
+
     async practiceSessionsCreate(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
@@ -189,42 +333,19 @@ export function createPracticeActions(service: PracticeService) {
       return json(res)
     },
 
+    practiceHandsGet(context: AppContext) {
+      const actor = requireActorUser(context)
+      if (!actor.ok) return actor.response
+      const hand = service.getPracticeHand(actor.user.id, (context.params as { id: string }).id)
+      return hand ? json(hand) : json({ error: '未找到手牌。' }, 404)
+    },
+
     async practiceHandsCreate(context: AppContext) {
       const actor = requireActorUser(context)
       if (!actor.ok) return actor.response
       try {
-        const b = await readJsonBody(context.request)
-        if (typeof b.sessionId !== 'string' || !b.sessionId.trim()) {
-          return json({ error: '必须提供有效的练习场次 sessionId。' }, 400)
-        }
-        if (typeof b.grade !== 'string' || !VALID_PRACTICE_GRADES.has(b.grade)) {
-          return json({ error: '无效的评分 grade。' }, 400)
-        }
-        if (typeof b.holeCards !== 'string' || b.holeCards.trim().length < 4) {
-          return json({ error: '必须提供有效的练习手牌 holeCards。' }, 400)
-        }
-        for (const numKey of ['gtoScore', 'evLossBb', 'evLossPotPct', 'freqDiffPct'] as const) {
-          if (b[numKey] !== undefined && (typeof b[numKey] !== 'number' || !Number.isFinite(b[numKey]))) {
-            return json({ error: `${numKey} 必须为有效数字。` }, 400)
-          }
-        }
-        const created = service.recordPracticeHand(actor.user.id, {
-          sessionId: b.sessionId.trim(),
-          handId: practiceWriteId(b.handId),
-          format: String(b.format || 'Cash'),
-          potType: String(b.potType || 'SRP'),
-          heroPos: String(b.heroPos || 'BTN'),
-          holeCards: b.holeCards.trim(),
-          board: String(b.board || ''),
-          grade: b.grade as any,
-          gtoScore: b.gtoScore ?? 0,
-          evLossBb: b.evLossBb ?? 0,
-          evLossPotPct: b.evLossPotPct ?? 0,
-          freqDiffPct: b.freqDiffPct ?? 0,
-          actionsJson: typeof b.actionsJson === 'string' ? b.actionsJson : JSON.stringify(b.actions ?? []),
-          spotUrl: String(b.spotUrl || routes.study.strategy.href()),
-          starred: Boolean(b.starred),
-        }, practiceWriteId(b.id))
+        const write = parsePracticeHandWrite(await readJsonBody(context.request))
+        const created = service.recordPracticeHand(actor.user.id, write)
         return json(created, 201)
       } catch (err) {
         return json({ error: err instanceof Error ? err.message : '保存练习手牌失败。' }, 400)

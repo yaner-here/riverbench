@@ -3,8 +3,9 @@ import type { Handle, Dispatched } from 'remix/component'
 
 import type { GradeKind } from '../../../ui/public/icons.tsx'
 import {
+  apiGetPracticeHand,
+  apiGetPracticeSession,
   apiListPracticeHands,
-  apiListSessions,
   apiPatchSession,
   apiTogglePracticeHandStar,
   apiToggleSessionStar,
@@ -83,18 +84,21 @@ export function PracticeSessionDetailView(handle: Handle<{
   let selectedTurnIdx = 0
   let detailDialog: HTMLDialogElement | undefined
   let pendingDeepLinkHandId = ''
-  let pendingDeepLinkTurn = 0
+  let pendingDeepLinkTurn: number | undefined
+  let lastQueryApplied = ''
   let loadSeq = 0
 
   const readDeepLinkParams = (rawSearch?: string) => {
-    const src = rawSearch ?? handle.props.initialQuery ?? (typeof window !== 'undefined' ? window.location.search : '')
-    const q = new URLSearchParams(src.startsWith('?') ? src.slice(1) : src)
+    const src = rawSearch ?? (handle.props.initialQuery || (typeof window !== 'undefined' ? window.location.search : ''))
+    lastQueryApplied = src.replace(/^\?/, '')
+    const q = new URLSearchParams(lastQueryApplied)
     pendingDeepLinkHandId = q.get('handId') ?? ''
-    const t = Number(q.get('turn'))
-    pendingDeepLinkTurn = Number.isInteger(t) && t >= 0 ? t : 0
+    const t = q.get('turn')
+    const index = t === null ? NaN : Number(t)
+    pendingDeepLinkTurn = Number.isInteger(index) && index >= 0 ? index : undefined
   }
 
-  const openHandModal = (hand: PracticeHandItem, turnIdx = 0) => {
+  const openHandModal = (hand: PracticeHandItem, turnIdx = hand.decisions[0]?.actionIndex ?? 0) => {
     selectedHand = hand
     selectedTurnIdx = Math.max(0, turnIdx)
     void handle.update().then(() => {
@@ -104,6 +108,7 @@ export function PracticeSessionDetailView(handle: Handle<{
 
   const loadDetail = async (targetId: string, signal?: AbortSignal) => {
     const seq = ++loadSeq
+    const linkedHandId = pendingDeepLinkHandId
     if (!targetId) {
       session = null
       hands = []
@@ -116,12 +121,12 @@ export function PracticeSessionDetailView(handle: Handle<{
     error = ''
     void handle.update()
     try {
-      const [sessionsRes, handsRes] = await Promise.all([
-        apiListSessions({ limit: 500 }),
-        apiListPracticeHands({ sessionId: targetId, limit: 500 }),
+      const [found, handsRes, linkedHand] = await Promise.all([
+        apiGetPracticeSession(targetId, signal),
+        apiListPracticeHands({ sessionId: targetId, limit: 500 }, signal),
+        linkedHandId ? apiGetPracticeHand(linkedHandId, signal) : Promise.resolve(null),
       ])
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
-      const found = sessionsRes.results.find((item) => item.id === targetId) ?? null
       const prevId = session?.id ?? ''
       const prevName = session?.name ?? ''
       session = found
@@ -130,19 +135,12 @@ export function PracticeSessionDetailView(handle: Handle<{
       if (found && (prevId !== found.id || !titleDraft || titleDraft === prevName)) {
         titleDraft = found.name
       }
-      if (pendingDeepLinkHandId) {
-        const targetHand = hands.find((h) => h.id === pendingDeepLinkHandId)
+      if (linkedHandId) {
         const targetTurn = pendingDeepLinkTurn
         pendingDeepLinkHandId = ''
-        pendingDeepLinkTurn = 0
-        if (targetHand) {
-          selectedHand = targetHand
-          selectedTurnIdx = targetTurn
-          loading = false
-          await handle.update()
-          if (detailDialog && !detailDialog.open) detailDialog.showModal()
-          return
-        }
+        pendingDeepLinkTurn = undefined
+        if (found && linkedHand?.sessionId === targetId) openHandModal(linkedHand, targetTurn)
+        else if (found) error = practiceCopy(handle).text('该对局不在此对局集中。', 'This hand is not part of this session.')
       }
     } catch (err) {
       if (seq !== loadSeq || signal?.aborted || handle.signal.aborted) return
@@ -229,6 +227,8 @@ export function PracticeSessionDetailView(handle: Handle<{
     const copy = practiceCopy(handle)
     const { text } = copy
     const currentId = handle.props.sessionId
+    const liveQuery = typeof window === 'undefined' ? '' : window.location.search
+    const currentQuery = (handle.props.initialQuery || liveQuery).replace(/^\?/, '')
     if (currentId !== lastLoadedSessionId) {
       lastLoadedSessionId = currentId
       session = null
@@ -243,7 +243,12 @@ export function PracticeSessionDetailView(handle: Handle<{
       heroPosFilter = 'any'
       handSearch = ''
       starredOnly = false
-      readDeepLinkParams()
+      readDeepLinkParams(currentQuery)
+      handle.queueTask(() => {
+        void loadDetail(currentId, handle.signal)
+      })
+    } else if (currentQuery !== lastQueryApplied) {
+      readDeepLinkParams(currentQuery)
       handle.queueTask(() => {
         void loadDetail(currentId, handle.signal)
       })
@@ -528,14 +533,14 @@ export function PracticeSessionDetailView(handle: Handle<{
           onPrevHand={() => {
             if (selectedIdx > 0) {
               selectedHand = filteredHands[selectedIdx - 1]!
-              selectedTurnIdx = 0
+              selectedTurnIdx = selectedHand.decisions[0]?.actionIndex ?? 0
               void handle.update()
             }
           }}
           onNextHand={() => {
             if (selectedIdx >= 0 && selectedIdx < filteredHands.length - 1) {
               selectedHand = filteredHands[selectedIdx + 1]!
-              selectedTurnIdx = 0
+              selectedTurnIdx = selectedHand.decisions[0]?.actionIndex ?? 0
               void handle.update()
             }
           }}
