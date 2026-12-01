@@ -6,7 +6,6 @@ import { listRangeStrategies } from '../../../ui/public/range-strategies-api.ts'
 import { routes } from '../../../routes.ts'
 import { normalizeStudyCustomBoard } from './study-url.ts'
 
-type RangeSide = 'OOP' | 'IP'
 type ImportStatus = 'board' | 'blocked' | 'imported'
 
 const actionLabels: Record<RangeStrategyAction, readonly [string, string]> = {
@@ -20,15 +19,16 @@ const selectClass = 'h-8 w-full min-w-0 rounded-sm border border-white/10 bg-pap
 
 export function StudySavedRangeImport(handle: Handle<{
   board: string
-  disabled: boolean
-  onImport: (side: RangeSide, range: string) => void
+  targets: readonly string[]
+  onImport: (target: string, range: string) => void
 }>) {
   let strategies: RangeStrategyRecord[] = []
   let loadState: 'idle' | 'loading' | 'ready' | 'error' = 'idle'
   let selectedId = ''
   let selectedAction: RangeStrategyAction = 'continue'
-  let side: RangeSide = 'OOP'
+  let target = ''
   let status: ImportStatus | undefined
+  let importedTarget = ''
 
   const loadStrategies = async () => {
     if (loadState === 'loading') return
@@ -49,17 +49,19 @@ export function StudySavedRangeImport(handle: Handle<{
     void handle.update()
   }
 
-  const applyStrategy = (strategy: RangeStrategyRecord) => {
+  const applyStrategy = (strategy: RangeStrategyRecord, selectedTarget: string) => {
     const range = strategyRangeText(strategy.grid, selectedAction)
-    const board = normalizeStudyCustomBoard(handle.props.board)
-    if (!board) {
+    const rawBoard = handle.props.board
+    const board = rawBoard.trim() ? normalizeStudyCustomBoard(rawBoard) : ''
+    if (board === undefined) {
       status = 'board'
     } else {
       try {
         if (!range || !parseRange(range, cards(board)).length) status = 'blocked'
         else {
           status = 'imported'
-          handle.props.onImport(side, range)
+          importedTarget = selectedTarget
+          handle.props.onImport(selectedTarget, range)
         }
       } catch {
         status = 'board'
@@ -73,11 +75,12 @@ export function StudySavedRangeImport(handle: Handle<{
     const text = (cn: string, en: string) => zh ? cn : en
     const selected = strategies.find(({ id }) => id === selectedId)
     const actions = selected ? strategyRangeActions(selected.grid) : []
-    const busy = loadState === 'loading' || handle.props.disabled
+    const { targets } = handle.props
+    const selectedTarget = targets.includes(target) ? target : targets[0]
     const statusText = {
       board: text('请先输入有效的公共牌。', 'Enter a valid board first.'),
       blocked: text('当前行动没有未被公共牌阻断的组合。', 'No combos for this action remain on the current board.'),
-      imported: text(`已导入 ${side} 范围。`, `Imported the ${side} range.`),
+      imported: text(`已导入 ${importedTarget} 范围。`, `Imported the ${importedTarget} range.`),
     }
 
     return (
@@ -113,7 +116,6 @@ export function StudySavedRangeImport(handle: Handle<{
                   class={selectClass}
                   data-tst="study-range-strategy"
                   value={selectedId}
-                  disabled={busy}
                   mix={on('change', ({ currentTarget }) => {
                     selectedId = currentTarget.value
                     selectedAction = 'continue'
@@ -131,7 +133,7 @@ export function StudySavedRangeImport(handle: Handle<{
                   class={selectClass}
                   data-tst="study-range-action"
                   value={actions.length ? selectedAction : ''}
-                  disabled={busy || !actions.length}
+                  disabled={!actions.length}
                   mix={on('change', ({ currentTarget }) => {
                     const picked = actions.find((action) => action === currentTarget.value)
                     if (!picked) return
@@ -150,25 +152,24 @@ export function StudySavedRangeImport(handle: Handle<{
                 <select
                   class={selectClass}
                   data-tst="study-range-side"
-                  value={side}
-                  disabled={busy}
+                  value={selectedTarget}
+                  disabled={!selectedTarget}
                   mix={on('change', ({ currentTarget }) => {
-                    side = currentTarget.value === 'IP' ? 'IP' : 'OOP'
+                    target = currentTarget.value
                     status = undefined
                     void handle.update()
                   })}
                 >
-                  <option value="OOP">OOP</option>
-                  <option value="IP">IP</option>
+                  {targets.map((seat) => <option key={seat} value={seat}>{seat}</option>)}
                 </select>
               </label>
               <button
                 type="button"
                 class="rw-btn rw-btn-sm rw-btn-outline justify-self-start"
                 data-tst="study-range-apply"
-                disabled={busy || !selected || !actions.includes(selectedAction)}
+                disabled={!selectedTarget || !selected || !actions.includes(selectedAction)}
                 mix={on('click', () => {
-                  if (selected) applyStrategy(selected)
+                  if (selected && selectedTarget) applyStrategy(selected, selectedTarget)
                 })}
               >
                 {text('应用范围', 'Apply range')}

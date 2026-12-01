@@ -1,3 +1,4 @@
+import type { StudySeatRanges } from '../../../data/public/full-tree.ts'
 import type { GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
@@ -15,6 +16,7 @@ type PloSpotRequest = {
   customBoard: string
   locks?: NodelockEntry[]
   previousSpot?: SpotSolutionModel
+  seatRanges?: StudySeatRanges
   readSettings: () => StudySolverSettings
   locale: LocaleCode
 }
@@ -25,13 +27,8 @@ type PloSpotResult = {
   locks?: NodelockEntry[]
 }
 
-export async function solveStudyPloSpot(
-  { mode, presetId, customBoard, locks, previousSpot, readSettings, locale }: PloSpotRequest,
-  signal: AbortSignal,
-  onProgress: (status: string, phase: 'sampling' | 'solving') => void,
-): Promise<PloSpotResult | undefined> {
-  const isCustom = presetId === 'custom-river'
-  const preset: Omit<PloSolvedSpotPreset, 'id' | 'label'> = isCustom
+export function studyPloNode(mode: PloSpotRequest['mode'], presetId: string, customBoard: string) {
+  const preset: Omit<PloSolvedSpotPreset, 'id' | 'label'> = presetId === 'custom-river'
     ? {
         street: 'river',
         board: customBoard,
@@ -43,30 +40,38 @@ export async function solveStudyPloSpot(
       }
     : PLO_SOLVED_SPOT_PRESETS.find((item) => item.id === presetId) ?? PLO_SOLVED_SPOT_PRESETS[0]!
   const gametype = mode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
-  const meta = { ...preset, gametype, depth: '100' }
-  const settings = readSettings()
-  const { cache: cachePolicy, algorithm, allowAutoMccfr, wasmBudget } = settings[preset.street]
-  if (!locks?.length && cachePolicy !== 'bypass') {
+  return { ...preset, gametype, depth: '100' }
+}
+
+export async function solveStudyPloSpot(
+  { mode, presetId, customBoard, locks, previousSpot, seatRanges, readSettings, locale }: PloSpotRequest,
+  signal: AbortSignal,
+  onProgress: (status: string, phase: 'sampling' | 'solving') => void,
+): Promise<PloSpotResult | undefined> {
+  const meta = studyPloNode(mode, presetId, customBoard)
+  const { cache: cachePolicy, algorithm, allowAutoMccfr, wasmBudget } = readSettings()[meta.street]
+  const edited = seatRanges && Object.values(seatRanges).some((range) => range.trim())
+  if (!edited && !locks?.length && cachePolicy !== 'bypass') {
     const q = spotSolutionSearchParams(meta)
     q.set('cache_policy', 'only')
     const res = await fetch(`${routes.workbenchApi.spotSolution.href()}?${q}`, { signal })
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const data = (await res.json()) as { found: boolean; spot: GtoSpotPayload | null }
     if (signal.aborted) return
-    if (data.found && data.spot && (preset.street !== 'preflop' || data.spot.solverSource === 'sampled_mccfr')) {
+    if (data.found && data.spot && (meta.street !== 'preflop' || data.spot.solverSource === 'sampled_mccfr')) {
       return { spot: normalizeSpotSolution(data.spot), status: '' }
     }
   }
   const { solveStatus } = studyCopy(locale)
-  if (cachePolicy === 'only') return { status: solveStatus.cacheMiss }
+  if (cachePolicy === 'only') return { status: edited ? solveStatus.offlineOnly : solveStatus.cacheMiss }
   if (algorithm === 'auto' && !allowAutoMccfr) return { status: solveStatus.autoMccfrUnavailable }
   const fullTree = studyReplayAlgorithm(algorithm)
   onProgress(`${solveStatus.running} · ${studyFullTreeLabel(fullTree, locale)}`, 'solving')
-  if (locks?.length && (!previousSpot || previousSpot.board !== meta.board || previousSpot.gametype !== gametype)) {
+  if (locks?.length && (!previousSpot || previousSpot.board !== meta.board || previousSpot.gametype !== meta.gametype)) {
     throw new Error(studyPloCopy(locale).changedNode)
   }
   const preview = locks?.length ? previousSpot! : createStudySpotPreview(meta)
-  const result = await solveStudyFullTree(preview, fullTree, wasmBudget, signal, undefined, locks)
+  const result = await solveStudyFullTree(preview, fullTree, wasmBudget, signal, undefined, locks, seatRanges)
   if (signal.aborted) return
   return { spot: result, status: '', locks: locks ?? [] }
 }

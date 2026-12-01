@@ -1,16 +1,20 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
+import type { StudySeatRanges } from '../../../data/public/full-tree.ts'
+import { parseBoardCards, simulateHandProgression } from '../../../data/public/hand-progression.ts'
+import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { CardMini } from '../../../ui/public/icons.tsx'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
 import { formatStrategySource, studyCopy } from './study-copy.ts'
-import { studyPloCopy } from './study-plo-copy.ts'
-import { StudySolveStatus } from './study-solve-status.tsx'
+import { StudyCustomSettings } from './study-custom-settings.tsx'
 import { PLO_SOLVED_SPOT_PRESETS, describeOmahaBucketCategory } from './study-gmf.ts'
+import { studyPloCopy } from './study-plo-copy.ts'
+import { studyPloNode } from './study-plo-solver.ts'
+import { StudySolveStatus } from './study-solve-status.tsx'
+import type { StudySolverSettings } from './study-solver-settings.ts'
 import { actionColorMap, buildMatrixGradient } from './study-types.ts'
 import { buildPracticeTrainerHref } from './study-url.ts'
-import { parseBoardCards } from '../../../data/public/hand-progression.ts'
-import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 export function PloStudyView(
   handle: Handle<{
@@ -20,6 +24,11 @@ export function PloStudyView(
     loading?: boolean
     status?: string
     selectedPresetId?: string
+    customBoard: string
+    solverSettings: StudySolverSettings
+    customRangesApplied: boolean
+    onSolveCustomRanges: (seatRanges: StudySeatRanges) => void
+    onReturnToDefaultRanges: () => void
     onSelectPreset?: (presetId: string) => void
     onStop?: () => void
     onChooseRiverBoard?: () => void
@@ -27,15 +36,31 @@ export function PloStudyView(
     onRemoveLock?: (hand: string) => void
   }>,
 ) {
+  const drafts: Record<'plo4' | 'plo5', { enabled: boolean; ranges: Record<string, string> }> = {
+    plo4: { enabled: false, ranges: {} },
+    plo5: { enabled: false, ranges: {} },
+  }
+
   return () => {
     const locale = getUiLocale(handle)
     const study = studyCopy(locale)
     const copy = studyPloCopy(locale)
     const {
       ploMode, loading = false, status, selectedPresetId = 'pre-utg', spot,
+      customBoard, solverSettings, customRangesApplied, onSolveCustomRanges, onReturnToDefaultRanges,
       onOpenSolverSettings, onSelectPreset, onStop, onChooseRiverBoard, onEditLock, onRemoveLock,
     } = handle.props
-    const activePloModeId = ploMode === 'plo5' ? 'PLO5Cash6m500zSimpleAI' : 'PLO4Cash6m500zSimpleAI'
+    const node = studyPloNode(ploMode, selectedPresetId, customBoard)
+    const activePloModeId = node.gametype
+    const holeCardCount = ploMode === 'plo5' ? 5 : 4
+    const draft = drafts[ploMode]
+    const progression = simulateHandProgression(node)
+    const ranges = Object.fromEntries(progression.currentActivePositions.map((seat) => [seat, draft.ranges[seat] ?? '']))
+    const { cache, algorithm, allowAutoMccfr } = solverSettings[node.street]
+    const solveUnavailable = cache === 'only' ? study.solveStatus.offlineOnly
+      : algorithm === 'auto' && !allowAutoMccfr ? study.solveStatus.autoMccfrUnavailable
+      : !progression.actorPos ? study.solveStatus.noDecision
+      : undefined
     const activeSpot = spot?.gametype === activePloModeId ? spot : undefined
     const liveEvidence = activeSpot?.livePreflopEvidence
     const fullTree = activeSpot?.fullTreeEvidence
@@ -57,7 +82,7 @@ export function PloStudyView(
           <div class="flex flex-wrap items-center gap-2.5">
             <div class="rw-surface-2 px-2.5 py-1 flex items-center gap-2 text-[12px]">
               <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">
-                {copy.variant(ploMode.toUpperCase(), ploMode === 'plo5' ? 5 : 4)}
+                {copy.variant(ploMode.toUpperCase(), holeCardCount)}
               </span>
               <strong>
                 6Max · {activeSpot?.depth ?? 100}bb · 500z SimpleAI ({activePloModeId})
@@ -118,8 +143,8 @@ export function PloStudyView(
           {onStop ? <button type="button" class="rw-filter-pill" data-tst="plo-stop-solve" mix={on('click', onStop)}>{study.stop}</button> : null}
         </div>
 
-        {activeSpot ? <div class="rw-study-workspace" data-tst="plo-study-result" data-solver-backend={activeSpot.solverBackend}>
-          <div class="rw-surface p-4 flex flex-col gap-3">
+        <div class="rw-study-workspace rw-study-workspace--with-rail" data-tst={activeSpot ? 'plo-study-result' : undefined} data-solver-backend={activeSpot?.solverBackend}>
+          {activeSpot ? <div class="rw-surface p-4 flex flex-col gap-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h1 class="font-heading text-[18px] font-bold text-text-primary">
@@ -221,10 +246,36 @@ export function PloStudyView(
                 </tbody>
               </table>
             </div>
-          </div>
+          </div> : null}
 
-          <aside class="flex flex-col gap-3">
-            <div class="rw-surface p-4 flex flex-col gap-2.5">
+          <aside class="flex flex-col gap-3" style={activeSpot ? undefined : { gridColumn: '-2 / -1' }}>
+            <StudyCustomSettings
+              board={node.board}
+              ranges={ranges}
+              perSeat
+              rangeHelp={copy.seatRangeHelp(holeCardCount)}
+              useCustomRanges={draft.enabled}
+              onUseCustomRangesClick={() => {
+                draft.enabled = !draft.enabled
+                void handle.update()
+              }}
+              onRangeChange={(seat, range) => { draft.ranges[seat] = range }}
+              locks={[]}
+              removeNodelock={(hand) => onRemoveLock?.(hand)}
+              solvingCfr={loading && customRangesApplied}
+              fullTreeSelected
+              view={customRangesApplied ? 'custom' : 'strategy'}
+              solveUnavailable={solveUnavailable}
+              onSolve={() => {
+                const seatRanges = Object.fromEntries(progression.currentActivePositions
+                  .map((seat) => [seat, draft.ranges[seat]?.trim() ?? ''])
+                  .filter(([, range]) => range !== ''))
+                if (draft.enabled && Object.keys(seatRanges).length > 0) onSolveCustomRanges(seatRanges)
+                else onReturnToDefaultRanges()
+              }}
+              onReturnToStrategy={onReturnToDefaultRanges}
+            />
+            {activeSpot ? <div class="rw-surface p-4 flex flex-col gap-2.5">
               <h2 class="text-[15px] font-semibold text-text-primary">{copy.table}</h2>
               <div class="rw-felt-box">
                 <div class="rw-felt-ring">
@@ -248,9 +299,9 @@ export function PloStudyView(
                   {activeSpot.villainPos} ({copy.opponent}) · {activeSpot.stackBb} BB
                 </div>
               </div>
-            </div>
+            </div> : null}
 
-            <div class="rw-surface p-4 flex flex-col gap-2 text-[12px] text-text-secondary">
+            {activeSpot ? <div class="rw-surface p-4 flex flex-col gap-2 text-[12px] text-text-secondary">
               <strong class="text-[14px] text-text-primary">{copy.summary}</strong>
               <div class="flex justify-between tabular-nums">
                 <span>{copy.averageEv}</span>
@@ -278,9 +329,9 @@ export function PloStudyView(
                   ))}
                 </div>
               ) : null}
-            </div>
+            </div> : null}
           </aside>
-        </div> : null}
+        </div>
       </section>
     )
   }

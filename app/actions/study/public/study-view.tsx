@@ -13,6 +13,7 @@ import type { Handle, Dispatched } from 'remix/component'
 import { cards, cardText, grid, handClass, parseRange } from '../../../data/public/poker.js'
 import { isCfrAbortError, runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
 import type { GtoFlopReportRow, GtoGameMode, GtoSpotPayload, ComboItem, SpotAction } from '../../../data/public/gto-library-types.ts'
+import type { FullTreeAlgorithm, FullTreeBudget, StudySeatRanges } from '../../../data/public/full-tree.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
 import type { LocaleCode } from '../../../ui/public/i18n.ts'
@@ -45,6 +46,7 @@ import {
   pickRandomNextBoardCard,
   simulateHandProgression,
   streetStatusFromProgression,
+  type HandProgressionState,
 } from '../../../data/public/hand-progression.ts'
 import {
   actionColorMap,
@@ -117,6 +119,40 @@ const DEFAULT_HOLDEM_SOLVE_RANGES = {
 
 function boardStreet(cardCount: number): StudyStreet {
   return cardCount >= 5 ? 'river' : cardCount === 4 ? 'turn' : cardCount === 3 ? 'flop' : 'preflop'
+}
+
+function usesSeatRanges(progression: HandProgressionState): boolean {
+  return progression.street === 'preflop' || progression.currentActivePositions.length !== 2
+}
+
+function customHoldemFullTree(
+  progression: HandProgressionState,
+  settings: StudySolverSettings[StudyStreet],
+  useCustomRanges: boolean,
+): FullTreeAlgorithm | undefined {
+  if (usesSeatRanges(progression)) {
+    return settings.algorithm === 'auto' && !settings.allowAutoMccfr ? undefined : studyReplayAlgorithm(settings.algorithm)
+  }
+  return useCustomRanges ? undefined : fullTreeAlgorithm(settings.algorithm)
+}
+
+function customHoldemSolveUnavailable(
+  progression: HandProgressionState,
+  settings: StudySolverSettings[StudyStreet],
+  closed: boolean,
+  locale: LocaleCode,
+): string | undefined {
+  const copy = studyCopy(locale).solveStatus
+  const openingLimp = progression.preflop.disallowedOpeningLimp
+  if (openingLimp) return copy.disallowedLimp(openingLimp)
+  const invalidAction = [progression.preflop, progression.flop, progression.turn, progression.river]
+    .find((round) => round.invalidAction)?.invalidAction
+  if (invalidAction) return copy.invalidAction(invalidAction)
+  if (closed || !progression.actorPos) return copy.noDecision
+  if (settings.cache === 'only') return copy.offlineOnly
+  if (usesSeatRanges(progression) && settings.algorithm === 'auto' && !settings.allowAutoMccfr) {
+    return copy.autoMccfrUnavailable
+  }
 }
 
 function hasCompletePostflopMatrix(spot: GtoSpotPayload, board: string) {
@@ -220,11 +256,19 @@ export const StudyPage = clientEntry(
       iterations: 240,
       locks: [],
     }
+    const customSeatRanges: Record<string, string> = {}
+    const appliedSeatRanges = new WeakMap<SpotSolutionModel, StudySeatRanges>()
+    let fullTreeLockSource: SpotSolutionModel | undefined
     let useCustomRanges = false
     let betSizesText = '33, 75, 125'
     let inlineLockDraft: { spot: SpotSolutionModel; hand: string; probs: Record<string, number> } | undefined
     let lockEditHand = 'AKs'
     let lockEditProbs: Record<string, number> = {}
+
+    const holdemHeadsUpRanges = ({ currentActivePositions }: HandProgressionState) => ({
+      oopRange: customSeatRanges[currentActivePositions[0] ?? 'OOP'] ?? customDraft.oopRange,
+      ipRange: customSeatRanges[currentActivePositions[1] ?? 'IP'] ?? customDraft.ipRange,
+    })
 
     // Saved spots & export state
     let savedSpots: SavedSpotItem[] = []
@@ -237,6 +281,7 @@ export const StudyPage = clientEntry(
     let ploSpot: SpotSolutionModel | undefined
     let ploPresetId = 'pre-utg'
     let ploCustomBoard = 'AsKd7c4h2s'
+    let ploAppliedRanges: StudySeatRanges | undefined
     let ploLocks: NodelockEntry[] = []
     let ploLoading = false
     let ploStatus = ''
@@ -453,6 +498,22 @@ export const StudyPage = clientEntry(
           void handle.update()
         }
       }
+    }
+
+    const runStudyFullTree = (
+      preview: SpotSolutionModel,
+      algorithm: FullTreeAlgorithm,
+      budget: FullTreeBudget,
+      reason: string,
+      options?: { cacheKey?: string; locks?: readonly NodelockEntry[]; seatRanges?: StudySeatRanges },
+    ) => {
+      return solveStudySpot(async (onProgress, signal) => {
+        const solved = await solveStudyFullTree(preview, algorithm, budget, signal, onProgress, options?.locks, options?.seatRanges)
+        signal.throwIfAborted()
+        if (options?.seatRanges) appliedSeatRanges.set(solved, options.seatRanges)
+        if (options?.locks?.length) fullTreeLockSource = solved
+        return solved
+      }, reason, options?.cacheKey, (error) => error instanceof Error ? error.message : String(error))
     }
 
     const runCfrForSpot = (
@@ -786,12 +847,20 @@ export const StudyPage = clientEntry(
         statusMessage = message
         void handle.update()
       }
-      const solveFullTreeNode = (algorithm: NonNullable<typeof fullTree>) => {
+      const solveFullTreeNode = (algorithm: FullTreeAlgorithm, seatRanges?: StudySeatRanges) => {
         const preview = createCurrentNodePreview()
+        const lockPreview = activeTab === 'custom' && customDraft.locks.length
+          ? [spot, fullTreeLockSource].find((candidate) => candidate?.fullTreeEvidence?.sampledStudy &&
+            Object.entries(location).every(([key, value]) => candidate[key as keyof typeof location] === value))
+          : undefined
         spot = preview
-        return solveStudySpot((onProgress, signal) => solveStudyFullTree(preview, algorithm, wasmBudget, signal, onProgress),
-          `${studyCopy(locale()).solveStatus.running} · ${studyFullTreeLabel(algorithm, locale())}`, cacheKey,
-          (error) => error instanceof Error ? error.message : String(error))
+        const reason = `${studyCopy(locale()).solveStatus.running} · ${studyFullTreeLabel(algorithm, locale())}`
+        if (lockPreview) fullTreeLockSource = lockPreview
+        return runStudyFullTree(lockPreview ?? preview, algorithm, wasmBudget, reason, {
+          cacheKey: activeTab === 'custom' ? undefined : cacheKey,
+          locks: lockPreview ? customDraft.locks : undefined,
+          seatRanges,
+        })
       }
       const solvePostflopNode = async () => {
         if (autoMccfrDisabled && liveMultiwayHoldem && cachePolicy !== 'only') {
@@ -830,6 +899,7 @@ export const StudyPage = clientEntry(
           stack: handProg.actorStreetStartStackBb,
           actor: holdemActorRole(actorPos, villainPos),
           facingBetBb: handProg.facingBetBb,
+          ...(isCustom && useCustomRanges ? holdemHeadsUpRanges(handProg) : {}),
         }
         return runCfrForSpot({ node }, {
           actorPos,
@@ -844,8 +914,24 @@ export const StudyPage = clientEntry(
         })
       }
 
-      if (activeTab === 'custom' && street !== 'preflop' && (!fullTree || useCustomRanges)) {
-        await solvePostflopNode()
+      if (activeTab === 'custom') {
+        const unavailable = customHoldemSolveUnavailable(handProg, solverSettings[street], streetStatus.closed, locale())
+        const customFullTree = customHoldemFullTree(handProg, solverSettings[street], useCustomRanges)
+        if (unavailable) {
+          spot = createCurrentNodePreview()
+          showUnavailable(unavailable)
+        } else if (customFullTree) {
+          const overrides = useCustomRanges
+            ? Object.fromEntries(handProg.currentActivePositions.flatMap((seat) => {
+              const range = customSeatRanges[seat]?.trim()
+              return range ? [[seat, range]] : []
+            }))
+            : undefined
+          await solveFullTreeNode(customFullTree, overrides)
+        } else {
+          spot = createCurrentNodePreview()
+          await solvePostflopNode()
+        }
         return
       }
 
@@ -1004,22 +1090,25 @@ export const StudyPage = clientEntry(
       }
     }
 
-    const loadPloSpot = async (mode: 'plo4' | 'plo5', presetId: string, locks?: NodelockEntry[]) => {
+    const loadPloSpot = async (mode: 'plo4' | 'plo5', presetId: string, locks?: NodelockEntry[], seatRanges?: StudySeatRanges) => {
       ploAbortController?.abort()
       const controller = new AbortController()
       ploAbortController = controller
       const { signal } = controller
+      const previousSpot = ploSpot
+      ploAppliedRanges = seatRanges
       ploPreflopSampling = false
       ploSolving = false
       if (locks === undefined) ploLocks = []
       ploSpot = undefined
       ploLoading = true
       const copy = studyPloCopy(locale())
-      ploStatus = presetId === 'custom-river' || locks ? copy.solvingRiver : copy.loading
+      ploStatus = seatRanges ? studyCopy(locale()).solveStatus.preparing
+        : presetId === 'custom-river' || locks ? copy.solvingRiver : copy.loading
       void handle.update()
       try {
         const result = await solveStudyPloSpot({
-          mode, presetId, customBoard: ploCustomBoard, locks, previousSpot: ploSpot, readSettings: () => solverSettings, locale: locale(),
+          mode, presetId, customBoard: ploCustomBoard, locks, previousSpot, seatRanges, readSettings: () => solverSettings, locale: locale(),
         }, signal, (status, phase) => {
           if (signal.aborted) return
           ploStatus = status
@@ -1585,8 +1674,7 @@ export const StudyPage = clientEntry(
         const method = solverSettings[spot.street].algorithm
         const algorithm = studyReplayAlgorithm(method)
         const current = spot
-        return solveStudySpot((onProgress, signal) => solveStudyFullTree(current, algorithm, budget, signal, onProgress, locks),
-          reason, undefined, (error) => error instanceof Error ? error.message : String(error))
+        return runStudyFullTree(current, algorithm, budget, reason, { locks, seatRanges: appliedSeatRanges.get(current) })
       }
       const meta = { reason, customActions: spot.actions, actorPos: spot.actorPos, villainPos: spot.villainPos, potType: spot.potType }
       const previousRequest = getBrowserNodelockRequest(spot, locks)
@@ -1641,7 +1729,7 @@ export const StudyPage = clientEntry(
       ]
       if (isPlo) {
         closeTopLayerDialog(nodelockDialog)
-        await loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId, nextLocks)
+        await loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId, nextLocks, ploAppliedRanges)
       } else {
         inlineLockDraft = undefined
         customDraft = { ...customDraft, locks: nextLocks }
@@ -1651,7 +1739,8 @@ export const StudyPage = clientEntry(
 
     const removeNodelock = async (hand: string) => {
       if (currentSection() === 'plo') {
-        await loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId, ploLocks.filter((l) => l.hand !== hand))
+        const locks = ploLocks.filter((lock) => lock.hand !== hand)
+        await loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId, locks, ploAppliedRanges)
         return
       }
       const nextLocks = customDraft.locks.filter((l) => l.hand !== hand)
@@ -1826,12 +1915,14 @@ export const StudyPage = clientEntry(
             (next.algorithm === 'auto' && next.cache !== 'only' && previous.allowAutoMccfr !== next.allowAutoMccfr)
           const locked = isPlo ? ploLocks.length > 0 : customDraft.locks.length > 0 && spot.board === board
           const sampledLock = !isPlo && locked && Boolean(spot.fullTreeEvidence?.sampledStudy)
-          const tracked = !isPlo && locked && activeTab !== 'custom' ? simulateHandProgression({
+          const tracked = !isPlo && locked ? simulateHandProgression({
             gametype, depth, board, preflopActions, flopActions, turnActions, riverActions,
             playersCount: getActivePlayersCount(),
           }) : undefined
-          const nextFullTree = trackedStudyFullTree(next.algorithm, tracked?.preflop.readyForFlop ?? false,
-            (tracked?.currentActivePositions.length ?? 0) > 2, next.allowAutoMccfr)
+          const nextFullTree = tracked && activeTab === 'custom'
+            ? customHoldemFullTree(tracked, next, useCustomRanges)
+            : trackedStudyFullTree(next.algorithm, tracked?.preflop.readyForFlop ?? false,
+              (tracked?.currentActivePositions.length ?? 0) > 2, next.allowAutoMccfr)
           if (locked && (next.cache === 'only' || (isPlo ? autoMccfrDisabled : Boolean(nextFullTree) !== sampledLock))) {
             const message = studyCopy(locale()).nodelock.solverChange
             if (isPlo) ploStatus = message
@@ -1846,7 +1937,7 @@ export const StudyPage = clientEntry(
           if (!methodChanged && !budgetChanged) {
             void handle.update()
           } else if (isPlo) void loadPloSpot(variant === 'plo5' ? 'plo5' : 'plo4', ploPresetId,
-            ploLocks.length ? ploLocks : undefined)
+            ploLocks.length ? ploLocks : undefined, ploAppliedRanges)
           else if (sampledLock) {
             void runHoldemLockSolve(customDraft.locks, studyCopy(locale()).nodelock.recalculate)
           } else if (!nextFullTree && spot.board === board && spot.browserSolveRequest &&
@@ -1912,6 +2003,11 @@ export const StudyPage = clientEntry(
                 void handle.update()
               } : undefined}
               selectedPresetId={ploPresetId}
+              customBoard={ploCustomBoard}
+              solverSettings={solverSettings}
+              customRangesApplied={ploAppliedRanges !== undefined}
+              onSolveCustomRanges={(seatRanges: StudySeatRanges) => void loadPloSpot(activePloMode, ploPresetId, undefined, seatRanges)}
+              onReturnToDefaultRanges={() => void loadPloSpot(activePloMode, ploPresetId)}
               onSelectPreset={(nextPresetId) => {
                 ploPresetId = nextPresetId
                 void loadPloSpot(activePloMode, nextPresetId)
@@ -1994,11 +2090,15 @@ export const StudyPage = clientEntry(
         : sampledPositions
           ? copy.nodelock.multiwaySampling
           : nodelockModeSupported ? undefined : copy.nodelock.unsupported
-      const customSettingsUnavailableReason = multiwayPreflop
-        ? copy.customUnavailable.multiwayPreflop
-        : !showPostflopWorkspace
-          ? copy.customUnavailable.postflop
-          : fullTreeSelected && currentSolveSettings.cache === 'only' ? copy.customUnavailable.fullTree : undefined
+      const customSolveUnavailable = customHoldemSolveUnavailable(handProg, currentSolveSettings, currentStreetStatus.closed, locale())
+      const customRangesBySeat = usesSeatRanges(handProg)
+      const fullTreeSolving = solvingCfr && (view === 'custom'
+        ? Boolean(customHoldemFullTree(handProg, currentSolveSettings, useCustomRanges))
+        : fullTreeSelected)
+      const headsUpRanges = holdemHeadsUpRanges(handProg)
+      const customRangeFields = customRangesBySeat
+        ? Object.fromEntries(handProg.currentActivePositions.map((seat) => [seat, customSeatRanges[seat] ?? '']))
+        : { OOP: headsUpRanges.oopRange, IP: headsUpRanges.ipRange }
       const previousStrategy = currentStreetStatus.needsNextStreetCard && waitingStrategy?.key === waitingNodeKey()
         ? waitingStrategy.spot
         : undefined
@@ -2254,14 +2354,21 @@ export const StudyPage = clientEntry(
         useCustomRanges = !useCustomRanges
         void handle.update()
       }
+      const updateCustomRange = (target: string, range: string) => {
+        const seat = customRangesBySeat ? target : handProg.currentActivePositions[target === 'OOP' ? 0 : 1]
+        if (seat) customSeatRanges[seat] = range
+      }
       const onSolve = () => {
-        const parsedSizes = betSizesText
-          .split(/[,\s]+/)
-          .map(Number)
-          .filter((n) => Number.isFinite(n) && n > 0 && n <= 400)
-        customDraft = {
-          ...customDraft,
-          betSizes: parsedSizes.length ? parsedSizes : [33, 75, 125],
+        if (customSolveUnavailable) return
+        if (!customRangesBySeat && (!fullTreeSelected || useCustomRanges)) {
+          const parsedSizes = betSizesText
+            .split(/[,\s]+/)
+            .map(Number)
+            .filter((n) => Number.isFinite(n) && n > 0 && n <= 400)
+          customDraft = {
+            ...customDraft,
+            betSizes: parsedSizes.length ? parsedSizes : [33, 75, 125],
+          }
         }
         customMatrixView = matrixView
         activeTab = 'custom'
@@ -2445,7 +2552,7 @@ export const StudyPage = clientEntry(
                 showSolveProgress={showSolveProgress}
                 solvingCfr={solvingCfr}
                 livePreflopSampling={livePreflopSampling}
-                fullTreeSolving={solvingCfr && fullTreeSelected}
+                fullTreeSolving={fullTreeSolving}
                 cancelActiveCfr={cancelActiveCfr}
                 practiceHref={practiceHref}
                 onOpenGameModeDialog={onOpenGameModeDialog}
@@ -2612,9 +2719,11 @@ export const StudyPage = clientEntry(
                         onRemoveLock={onRemoveLock}
                       />
                       <StudyCustomSettings
-                        unavailableReason={customSettingsUnavailableReason}
+                        solveUnavailable={customSolveUnavailable}
                         board={activeBoardStr}
-                        customDraft={customDraft}
+                        ranges={customRangeFields}
+                        perSeat={customRangesBySeat}
+                        locks={customDraft.locks}
                         betSizesText={betSizesText}
                         unmodeledComboWeight={UNMODELED_HOLDEM_COMBO_WEIGHT}
                         useCustomRanges={useCustomRanges}
@@ -2623,20 +2732,15 @@ export const StudyPage = clientEntry(
                         solvingCfr={solvingCfr}
                         solveProgress={solveProgress}
                         view={view}
-                        onDraftChange={(patch) => {
-                          customDraft = { ...customDraft, ...patch }
-                          void handle.update()
-                        }}
+                        onRangeChange={updateCustomRange}
                         onBetSizesChange={(value) => {
                           betSizesText = value
                           void handle.update()
                         }}
                         onUseCustomRangesClick={onUseCustomRangesClick}
-                        onImportRange={(side, range) => {
-                          customDraft = side === 'OOP'
-                            ? { ...customDraft, oopRange: range }
-                            : { ...customDraft, ipRange: range }
+                        onImportRange={(target, range) => {
                           useCustomRanges = true
+                          updateCustomRange(target, range)
                           void handle.update()
                         }}
                         onSolve={onSolve}

@@ -2027,9 +2027,8 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         }))()`,
       )).toMatchObject({ actions: expect.arrayContaining(['Fold', 'Call']), hands: 169, neutralMatrix: true, frequencies: false,
         train: false, exportRange: false, lockEditor: false, workerProgress: false })
-      expect(await browser.eval(`Boolean(document.querySelector('[data-tst="study-custom-settings"] > button:disabled'))`)).toBe(true)
-      expect(await browser.eval(`document.getElementById('study-custom-settings-reason').textContent`)).toBe('多人翻前暂不支持')
-      expect(await browser.eval(`document.querySelector('[data-tst="cfr_solve_btn"]')`)).toBeNull()
+      await expandStudyCustomSettings(browser)
+      expect(await browser.eval(`Boolean(document.querySelector('details[data-tst="study-custom-settings"][open] [data-tst="study-custom-ranges-toggle"]'))`)).toBe(true)
       await browser.clickSelector('[data-tst="study-stop-solve"]')
       expect(await browser.eval<string>("document.querySelector('" + status + "')?.textContent ?? ''")).toBe('已停止实时采样')
     }
@@ -3510,16 +3509,21 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     try {
       await configureStudySolver(browser, { 'flop-algorithm': 'full-cfr-plus', 'flop-cache': 'only' })
       expect(await browser.eval(cardOrder)).toEqual(expectedOrder)
-      expect(await browser.eval(`Boolean(document.querySelector('${custom} > button:disabled'))`)).toBe(true)
-      expect(await browser.eval(`document.getElementById('study-custom-settings-reason').textContent`)).toBe('当前街使用全树算法')
+      await expandStudyCustomSettings(browser)
+      expect(await browser.eval(`document.querySelector('${custom} [data-tst="cfr_solve_btn"]').disabled`)).toBe(true)
+      expect(await browser.eval(`document.getElementById('study-custom-settings-reason').textContent`)).toContain('缓存')
+      await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
+      expect(await browser.eval(`document.querySelector('[data-tst="study-custom-oop-range"]').disabled`)).toBe(false)
       await configureStudySolver(browser, { 'flop-algorithm': 'auto', 'flop-cache': 'prefer' })
-      expect(await browser.eval(`Boolean(document.querySelector('details${custom}:not([open])'))`)).toBe(true)
+      expect(await browser.eval(`Boolean(document.querySelector('details${custom} > summary'))`)).toBe(true)
     } finally {
       await browser.eval(`localStorage.removeItem('riverbench.study-solver-settings.v1')`)
     }
     await browser.navigate(`${ctx.baseUrl}/study/strategy?gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=C-C-R2.5&history_spot=3`)
     expect(await browser.eval(cardOrder)).toEqual(expectedOrder)
-    expect(await browser.eval(`document.getElementById('study-custom-settings-reason').textContent`)).toBe('多人翻前暂不支持')
+    await expandStudyCustomSettings(browser)
+    await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
+    expect(await browser.eval(`Boolean(document.querySelector('${custom} [data-tst="study-custom-seat-range"][data-seat="BTN"]:enabled'))`)).toBe(true)
   }, 20_000)
 
   test('Study keeps unavailable hand filters visible and disabled across streets', async () => {
@@ -3711,11 +3715,186 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
     await browser.setViewport(1440, 900)
 
     await browser.navigate(`${spotUrl}&flop_actions=B20-C&history_spot=2&solution_type=custom`)
-    expect(await browser.eval(`document.querySelector('${settings} > button').disabled`)).toBe(true)
-    expect(await browser.eval(`document.querySelector('[data-tst="cfr_solve_btn"]')`)).toBeNull()
+    await expandStudyCustomSettings(browser)
+    expect(await browser.eval(`document.querySelector('${settings} [data-tst="cfr_solve_btn"]').disabled`)).toBe(true)
+    await browser.clickSelector(toggle)
+    expect(await browser.eval(`Boolean(document.querySelector('${fields}:enabled'))`)).toBe(true)
     expect(await browser.eval(`new URLSearchParams(location.search).get('flop_actions')`)).toBe('B20-C')
     expect(await browser.eval(`Boolean(document.querySelector('[data-tst="btn-pick-turn-card"]'))`)).toBe(true)
   }, 25_000)
+
+  test('Study edits and solves custom ranges per seat on six-seat openings and multiway flops', async () => {
+    const browser = cdp
+    if (!browser) return
+    const gametype = 'Cash6mGeneral_6mNL25R25'
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const tst = (name: string) => `[data-tst="${name}"]`
+    const seatField = (seat: string) => `${tst('study-custom-seat-range')}[data-seat="${seat}"]`
+    const control = (name: string) => `document.querySelector(${JSON.stringify(tst(name))})`
+    const run = control('cfr_solve_btn')
+    const reason = `document.getElementById('study-custom-settings-reason')?.textContent ?? ''`
+    const source = `Boolean(${control('study-full-tree-source')})`
+    const status = `${control('study-solve-status')}?.textContent ?? ''`
+    const waitFor = async (condition: string) => {
+      const deadline = Date.now() + 20_000
+      while (!(await browser.eval<boolean>(condition))) {
+        if (Date.now() >= deadline) throw new Error(`Waiting for ${condition}. Study status: ${await browser.eval(status)}`)
+        await sleep(40)
+      }
+    }
+    const setField = (selector: string, value: string, event: 'input' | 'change' = 'input') => browser.eval(`(() => {
+      const field = document.querySelector(${JSON.stringify(selector)});
+      field.value = ${JSON.stringify(value)};
+      field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }));
+    })()`)
+    const edit = async () => {
+      await expandStudyCustomSettings(browser)
+      await browser.clickSelector(tst('study-custom-ranges-toggle'))
+    }
+    const holes = `(() => {
+      const cards = [...document.querySelectorAll('${tst('study-hand-list')} .rw-card-mini')];
+      return cards.flatMap((card, index) => index % 2 ? [] :
+        [[card, cards[index + 1]].map(value => value.firstElementChild.textContent + value.dataset.suit).sort().join('')]).sort();
+    })()`
+    const customPlans = () => browser.eval<Array<{ board: string | null; seatRanges: Record<string, string> }>>('window.studyCustomSeatPlans')
+    const hook = await browser.send<{ identifier: string }>('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const fetch = window.fetch.bind(window);
+      window.studyCustomSeatPlans = [];
+      window.fetch = (input, options) => {
+        const url = new URL(typeof input === 'string' ? input : input.url ?? input, location.href);
+        if (url.pathname === '/solutions/full-tree-plan/' && options?.method === 'POST') {
+          window.studyCustomSeatPlans.push({ board: url.searchParams.get('board'), ...JSON.parse(options.body) });
+        }
+        return fetch(input, options);
+      };
+    })()` })
+    try {
+      const saved = await fetch(`${ctx.baseUrl}/poker/practice/range-strategies/`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Study seat range fixture', gametype, depth: '30', spotId: 'utg-rfi', grid: { KK: { R2: 0.5 } } }),
+      })
+      expect(saved.status).toBe(201)
+      const strategy = await saved.json() as { id: number }
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
+        preflop: { algorithm: 'full-cfr-plus', cache: 'prefer', wasmBudget: { iterations: 1 } },
+        flop: { algorithm: 'auto', cache: 'prefer', allowAutoMccfr: false, wasmBudget: { iterations: 1 } }
+      }))`)
+      const root = `${ctx.baseUrl}/study/strategy?gametype=${gametype}&depth=30`
+      await browser.navigate(`${root}&preflop_actions=&board=&history_spot=0`)
+      await edit()
+      expect(await browser.eval<string[]>(`[...document.querySelectorAll('${tst('study-custom-seat-range')}')].map(field => field.dataset.seat).sort()`))
+        .toEqual(['BB', 'BTN', 'CO', 'HJ', 'SB', 'UTG'])
+      await browser.clickSelector(`${tst('study-saved-range-import')} > summary`)
+      await waitFor(`[...(${control('study-range-strategy')}?.options ?? [])].some(option => option.value === ${JSON.stringify(String(strategy.id))})`)
+      await setField(tst('study-range-strategy'), String(strategy.id), 'change')
+      await setField(tst('study-range-side'), 'HJ', 'change')
+      await browser.clickSelector(tst('study-range-apply'))
+      const imported = await browser.eval<string>(`document.querySelector('${seatField('HJ')}').value`)
+      expect(parseRange(imported).map(({ a, b, w }) => [handClass(a, b), w])).toEqual(Array(6).fill(['KK', 0.5]))
+      const preflopRange = 'AsAd:0.75,AhAc:0.25'
+      await setField(seatField('UTG'), preflopRange)
+      await waitFor(`${run}?.disabled === false`)
+      await browser.clickSelector(tst('cfr_solve_btn'))
+      await waitFor(`${source} && ${holes}.length === 2`)
+      expect(await browser.eval(holes)).toEqual(['AcAh', 'AdAs'])
+      expect((await customPlans()).map(({ seatRanges }) => seatRanges)).toEqual([{ UTG: preflopRange, HJ: imported }])
+
+      await browser.clickSelector(tst('study-return-to-library'))
+      await waitFor(`${source} && ${holes}.length > 2`)
+      expect(await customPlans()).toHaveLength(1)
+
+      await browser.navigate(`${root}&preflop_actions=F-F-F-R2.5-C-C&board=5hKs6d&history_spot=0`)
+      await edit()
+      expect(await browser.eval<string[]>(`[...document.querySelectorAll('${tst('study-custom-seat-range')}')].map(field => field.dataset.seat).sort()`))
+        .toEqual(['BB', 'BTN', 'SB'])
+      expect(await browser.eval<boolean>(`${run}.disabled`)).toBe(true)
+      expect(await browser.eval<string>(reason)).toContain('MCCFR')
+      const flopRanges = { SB: 'AsAd:0.75,AhAc:0.25,KhKs:0.5', BB: 'QhQc:0.5', BTN: 'JcJd:0.5' }
+      for (const [seat, value] of Object.entries(flopRanges)) await setField(seatField(seat), value)
+      expect(await customPlans()).toEqual([])
+      await configureStudySolver(browser, { 'flop-algorithm': 'full-cfr-plus', 'flop-wasm-iterations': '1' })
+      await expandStudyCustomSettings(browser)
+      expect(await browser.eval<string>(`document.querySelector('${seatField('SB')}').value`)).toBe(flopRanges.SB)
+      await waitFor(`${run}?.disabled === false`)
+      await browser.clickSelector(tst('cfr_solve_btn'))
+      await waitFor(`${source} && ${holes}.length === 2`)
+      expect(await browser.eval(holes)).toEqual(['AcAh', 'AdAs'])
+      expect(await customPlans()).toEqual([{ board: '5hKs6d', seatRanges: flopRanges }])
+
+      await setField(seatField('SB'), 'KhKs')
+      await browser.clickSelector(tst('cfr_solve_btn'))
+      await waitFor(`(${status}).includes('未被公共牌阻挡')`)
+      expect(await browser.eval(source)).toBe(false)
+      expect(await browser.eval<string>(`document.querySelector('${seatField('SB')}').value`)).toBe('KhKs')
+    } finally {
+      await browser.send('Page.removeScriptToEvaluateOnNewDocument', { identifier: hook.identifier })
+      await browser.eval(`localStorage.removeItem('${settingsKey}')`)
+    }
+  }, 70_000)
+
+  test('Study keeps PLO4 and PLO5 custom ranges editable under solver restrictions and applies the exact holdings', async () => {
+    const browser = cdp
+    if (!browser) return
+    const settingsKey = 'riverbench.study-solver-settings.v1'
+    const run = "document.querySelector('[data-tst=cfr_solve_btn]')"
+    const reason = `document.getElementById(${run}?.getAttribute('aria-describedby'))?.textContent ?? ''`
+    const field = (seat: string) => `[data-tst="study-custom-seat-range"][data-seat="${seat}"]`
+    const exactResult = `[...document.querySelectorAll('[data-tst="plo-study-result"][data-solver-backend="wasm_full_tree"] tbody td:first-child')].map(el => el.textContent.trim())`
+    try {
+      await browser.navigate(`${ctx.baseUrl}/practice/play`)
+      await browser.eval(`localStorage.setItem('${settingsKey}', JSON.stringify({
+        preflop: { algorithm: 'full-cfr-plus', cache: 'only', wasmBudget: { iterations: 1 } },
+        flop: { algorithm: 'auto', cache: 'prefer', allowAutoMccfr: false, wasmBudget: { iterations: 1 } },
+      }))`)
+      for (const { variant, street, actor, other, holdings, restriction } of [
+        { variant: 'plo4', street: 'preflop', actor: 'UTG', other: 'HJ', holdings: ['AcAdJhTh:0.75', 'QsQd9h8c:0.5'], restriction: '缓存' },
+        { variant: 'plo5', street: 'flop', actor: 'BB', other: 'BTN', holdings: ['AcAdJhTh8s:0.75', 'QsQd9h8c6s:0.5'], restriction: 'MCCFR' },
+      ]) {
+        await browser.navigate(`${ctx.baseUrl}/solutions/plo?variant=${variant}`)
+        if (street === 'flop') await browser.clickSelector('[data-tst="plo-preset-flop-ak7-oop"]')
+        await expandStudyCustomSettings(browser)
+        await browser.clickSelector('[data-tst="study-custom-ranges-toggle"]')
+        const count = street === 'preflop' ? 6 : 2
+        expect(await browser.eval<number>(`document.querySelectorAll('[data-tst="study-custom-seat-range"]:enabled').length`)).toBe(count)
+        expect(await browser.eval<boolean>(`${run}.disabled`)).toBe(true)
+        expect(await browser.eval<string>(reason)).toContain(restriction)
+        for (const [index, seat] of [actor, other].entries()) {
+          const selector = JSON.stringify(field(seat))
+          await browser.eval(`(() => {
+            const input = document.querySelector(${selector});
+            input.value = ${JSON.stringify(holdings[index])};
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+          })()`)
+        }
+        await configureStudySolver(browser, {
+          [`${street}-algorithm`]: 'full-cfr-plus', [`${street}-cache`]: 'prefer', [`${street}-wasm-iterations`]: '1',
+        })
+        await expandStudyCustomSettings(browser)
+        expect(await browser.eval(`document.querySelector(${JSON.stringify(field(actor))})?.value`)).toBe(holdings[0])
+        const deadline = Date.now() + 20_000
+        while (Date.now() < deadline && !(await browser.eval<boolean>(`${run}?.disabled === false`))) await sleep(50)
+        await browser.clickSelector('[data-tst="cfr_solve_btn"]')
+        const solveDeadline = Date.now() + 20_000
+        const exactlyOneBucket = `JSON.stringify(${exactResult}) === '["AAxx (SS)"]'`
+        while (Date.now() < solveDeadline && !(await browser.eval<boolean>(exactlyOneBucket))) await sleep(50)
+        const solved = await browser.eval<string[]>(exactResult)
+        if (solved.length === 0) {
+          const status = await browser.eval(`document.querySelector('#study [role="status"]')?.textContent`)
+          throw new Error(`${variant} ${street} has no full-tree result. Study status: ${status}`)
+        }
+        expect(solved).toEqual(['AAxx (SS)'])
+        if (street === 'preflop') {
+          await browser.clickSelector('[data-tst="study-return-to-library"]')
+          const defaultDeadline = Date.now() + 20_000
+          while (Date.now() < defaultDeadline && !(await browser.eval<boolean>(`${exactResult}.length > 1`))) await sleep(50)
+          expect(await browser.eval<number>(`${exactResult}.length`)).toBeGreaterThan(1)
+        }
+      }
+    } finally {
+      await browser.eval(`localStorage.removeItem('${settingsKey}')`)
+    }
+  }, 100_000)
 
   test('Study runs exact Hold’em turns and custom Omaha rivers in the browser', async () => {
     const browser = cdp
