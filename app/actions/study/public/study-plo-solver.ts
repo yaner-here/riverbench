@@ -1,7 +1,9 @@
-import { FULL_TREE_LABELS } from '../../../data/public/full-tree.ts'
 import type { GtoSpotPayload } from '../../../data/public/gto-library-types.ts'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
+import type { LocaleCode } from '../../../ui/public/i18n.ts'
+import { studyCopy, studyFullTreeLabel } from './study-copy.ts'
+import { studyPloCopy } from './study-plo-copy.ts'
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { PLO_SOLVED_SPOT_PRESETS, type PloSolvedSpotPreset } from './study-gmf.ts'
 import { studyReplayAlgorithm, type StudySolverSettings } from './study-solver-settings.ts'
@@ -14,6 +16,7 @@ type PloSpotRequest = {
   locks?: NodelockEntry[]
   previousSpot?: SpotSolutionModel
   readSettings: () => StudySolverSettings
+  locale: LocaleCode
 }
 
 type PloSpotResult = {
@@ -23,7 +26,7 @@ type PloSpotResult = {
 }
 
 export async function solveStudyPloSpot(
-  { mode, presetId, customBoard, locks, previousSpot, readSettings }: PloSpotRequest,
+  { mode, presetId, customBoard, locks, previousSpot, readSettings, locale }: PloSpotRequest,
   signal: AbortSignal,
   onProgress: (status: string, phase: 'sampling' | 'solving') => void,
 ): Promise<PloSpotResult | undefined> {
@@ -55,10 +58,11 @@ export async function solveStudyPloSpot(
       return { spot: normalizeSpotSolution(data.spot), status: '' }
     }
   }
-  if (cachePolicy === 'only') return { status: '离线缓存未命中 · 当前设置为仅查离线缓存' }
-  onProgress(`正在实时求解 · ${FULL_TREE_LABELS[fullTree]}`, 'solving')
+  const { solveStatus } = studyCopy(locale)
+  if (cachePolicy === 'only') return { status: solveStatus.cacheMiss }
+  onProgress(`${solveStatus.running} · ${studyFullTreeLabel(fullTree, locale)}`, 'solving')
   if (locks?.length && (!previousSpot || previousSpot.board !== meta.board || previousSpot.gametype !== gametype)) {
-    throw new Error('节点已变更，请重新选取要锁定的手牌。')
+    throw new Error(studyPloCopy(locale).changedNode)
   }
   const preview = locks?.length ? previousSpot! : createStudySpotPreview(meta)
   const result = await solveStudyFullTree(preview, fullTree, wasmBudget, signal, undefined, locks)

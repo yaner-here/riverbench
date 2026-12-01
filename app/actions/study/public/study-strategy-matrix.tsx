@@ -26,7 +26,7 @@ type StudyMatrixActionSummaryProps = {
 
 export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummaryProps>) {
   return () => {
-    const copy = studyCopy(getUiLocale(handle)).matrix
+    const { matrix: copy, prizePoolPoints } = studyCopy(getUiLocale(handle))
     const {
       currentStreetStatus,
       actionPreview,
@@ -86,7 +86,7 @@ export function StudyMatrixActionSummary(handle: Handle<StudyMatrixActionSummary
                 ) : null}
                 {ev !== undefined ? (
                   <span data-tst={`matrix-action-ev-${a.code}`} class="text-text-secondary">
-                    EV {ev.toFixed(2)} {spot.fullTreeEvidence?.evUnit}
+                    EV {ev.toFixed(2)} {spot.fullTreeEvidence?.evUnit === '奖金池百分点' ? prizePoolPoints : 'BB'}
                   </span>
                 ) : null}
               </button>

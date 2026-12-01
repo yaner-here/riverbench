@@ -2,7 +2,9 @@ import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { CardMini } from '../../../ui/public/icons.tsx'
-import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { formatStrategySource, studyCopy } from './study-copy.ts'
+import { studyPloCopy } from './study-plo-copy.ts'
 import { StudySolveStatus } from './study-solve-status.tsx'
 import { PLO_SOLVED_SPOT_PRESETS, describeOmahaBucketCategory } from './study-gmf.ts'
 import { actionColorMap, buildMatrixGradient } from './study-types.ts'
@@ -26,6 +28,9 @@ export function PloStudyView(
   }>,
 ) {
   return () => {
+    const locale = getUiLocale(handle)
+    const study = studyCopy(locale)
+    const copy = studyPloCopy(locale)
     const {
       ploMode, loading = false, status, selectedPresetId = 'pre-utg', spot,
       onOpenSolverSettings, onSelectPreset, onStop, onChooseRiverBoard, onEditLock, onRemoveLock,
@@ -47,17 +52,17 @@ export function PloStudyView(
         (b[1].evaluationSamples ?? b[1].combos) - (a[1].evaluationSamples ?? a[1].combos))
 
     return (
-      <section id="study" data-view="study" class="rw-study-shell" aria-label="PLO 解算浏览器">
+      <section id="study" data-view="study" class="rw-study-shell" aria-label={copy.browser}>
         <div class="rw-spot-bar">
           <div class="flex flex-wrap items-center gap-2.5">
             <div class="rw-surface-2 px-2.5 py-1 flex items-center gap-2 text-[12px]">
               <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">
-                {ploMode === 'plo5' ? 'PLO5 · 5张底牌' : 'PLO4 · 4张底牌'}
+                {copy.variant(ploMode.toUpperCase(), ploMode === 'plo5' ? 5 : 4)}
               </span>
               <strong>
                 6Max · {activeSpot?.depth ?? 100}bb · 500z SimpleAI ({activePloModeId})
               </strong>
-              <span class="text-text-secondary">（顶部栏切换 Hold&apos;em / PLO4 / PLO5）</span>
+              <span class="text-text-secondary">{copy.switchVariant}</span>
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-2">
@@ -77,14 +82,14 @@ export function PloStudyView(
               data-tst="shrtbtn_practice_spot"
               class="rw-btn rw-btn-md rw-btn-primary"
             >
-              练习这个场景
+              {study.practiceSpot}
             </a> : null}
           </div>
         </div>
 
         {/* Solved PLO Spot Switcher */}
         <div class="flex flex-wrap items-center gap-1.5 border-b border-white/10 bg-paper-elevation1 px-3.5 py-2 text-[11px]">
-          <span class="text-text-secondary font-medium mr-1">决策节点</span>
+          <span class="text-text-secondary font-medium mr-1">{copy.nodes}</span>
           {PLO_SOLVED_SPOT_PRESETS.map((preset) => (
             <button
               key={preset.id}
@@ -94,7 +99,7 @@ export function PloStudyView(
               data-tst={`plo-preset-${preset.id}`}
               mix={on('click', () => onSelectPreset?.(preset.id))}
             >
-              {preset.label}
+              {study.streets[preset.street]} · {preset.label}
             </button>
           ))}
           <button
@@ -104,13 +109,13 @@ export function PloStudyView(
             aria-pressed={selectedPresetId === 'custom-river'}
             mix={on('click', () => onChooseRiverBoard?.())}
           >
-            自定义河牌
+            {copy.customRiver}
           </button>
           <button type="button" class="rw-filter-pill" data-tst="study-solver-settings-open" aria-haspopup="dialog"
             aria-controls="study-solver-settings-dialog" disabled={!onOpenSolverSettings}
-            mix={on('click', () => onOpenSolverSettings?.())}>求解设置</button>
+            mix={on('click', () => onOpenSolverSettings?.())}>{study.solverSettings}</button>
           <span role="status" class="ml-auto text-primary-main">{status}</span>
-          {onStop ? <button type="button" class="rw-filter-pill" data-tst="plo-stop-solve" mix={on('click', onStop)}>停止</button> : null}
+          {onStop ? <button type="button" class="rw-filter-pill" data-tst="plo-stop-solve" mix={on('click', onStop)}>{study.stop}</button> : null}
         </div>
 
         {activeSpot ? <div class="rw-study-workspace" data-tst="plo-study-result" data-solver-backend={activeSpot.solverBackend}>
@@ -118,20 +123,18 @@ export function PloStudyView(
             <div class="flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h1 class="font-heading text-[18px] font-bold text-text-primary">
-                  {ploMode.toUpperCase()} 手牌类别矩阵 · {activeSpot.street.toUpperCase()} ({activeSpot.actorPos} vs {activeSpot.villainPos})
+                  {copy.matrix(ploMode.toUpperCase(), study.streets[activeSpot.street], activeSpot.actorPos, activeSpot.villainPos)}
                 </h1>
                 {activeSpot.solvedInBrowser && activeSpot.solverEngine === 'cpp17' ? (
                   <StudySolveStatus spot={activeSpot} />
                 ) : <p class="text-[12px] text-text-secondary">
-                  {liveEvidence ? `实时采样近似 · ${PREFLOP_ALGORITHM_LABELS[liveEvidence.algorithm]} · 均匀范围`
-                    : activeSpot.sampleEvidence ? `离线 GTO 数据库 · ${PREFLOP_ALGORITHM_LABELS.sample}`
-                    : activeSpot.gtoLibrarySource === 'native_cfr' ? '离线 GTO 数据库 · 原生 CFR'
-                        : activeSpot.gtoLibrarySource === 'baseline_fallback' ? '离线 GTO 数据库 · 基线近似' : '离线 GTO 数据库'}
-                  {' · '}{activeSpot.heroRangeCount}{liveEvidence ? ' 次已展示评估样本' : ' 组代表起手组合'}
+                  {formatStrategySource(activeSpot, locale)}
+                  {liveEvidence ? ` · ${study.sampling.ranges.uniform}` : null}
+                  {' · '}{liveEvidence ? copy.sampledCount(activeSpot.heroRangeCount) : copy.representativeCount(activeSpot.heroRangeCount)}
                 </p>}
               </div>
               <span class="rw-badge-new border-[var(--clr-plo4)] text-[var(--clr-plo4)]">
-                Pot {activeSpot.potBb}bb · Stack {activeSpot.stackBb}bb
+                {copy.potStack(activeSpot.potBb, activeSpot.stackBb)}
               </span>
             </div>
 
@@ -139,31 +142,31 @@ export function PloStudyView(
               <table class="rw-data-table">
                 <thead>
                   <tr>
-                    <th>{liveEvidence ? '强度桶' : '手牌结构桶 (Bucket)'}</th>
-                    <th>分类</th>
-                    <th>{liveEvidence || sampledBuckets ? '评估样本' : '组合数'}</th>
-                    <th>频率分布</th>
+                    <th>{liveEvidence ? copy.strength : copy.structure}</th>
+                    <th>{copy.category}</th>
+                    <th>{liveEvidence || sampledBuckets ? copy.evaluationSamples : copy.combinations}</th>
+                    <th>{copy.distribution}</th>
                     {actions.map((a) => (
                       <th key={a.code}>{a.label}</th>
                     ))}
                     {showEquity ? <th>EQ</th> : null}
-                    {showStats ? <th>EV ({fullTree?.evUnit ?? 'bb'})</th> : null}
-                    {canLock ? <th>节点锁</th> : null}
+                    {showStats ? <th>EV ({fullTree?.evUnit === '奖金池百分点' ? study.prizePoolPoints : 'BB'})</th> : null}
+                    {canLock ? <th>{copy.nodeLock}</th> : null}
                   </tr>
                 </thead>
                 <tbody>
                   {bucketEntries.length === 0 ? (
                     <tr>
                       <td colSpan={4 + actions.length + Number(showStats) + Number(showEquity) + Number(Boolean(canLock))} class="py-6 text-center text-text-secondary">
-                        当前节点暂无分桶数据
+                        {copy.noBuckets}
                       </td>
                     </tr>
                   ) : (
                     bucketEntries.map(([bucket, cell]) => (
                       <tr key={bucket} data-locked={cell.locked ? 'true' : undefined}>
                         <td class="font-semibold text-text-primary">{liveEvidence ? Number(bucket.slice(2)) + 1 : bucket}</td>
-                        <td class="text-text-secondary">{liveEvidence ? '翻前强度桶' : describeOmahaBucketCategory(bucket)}</td>
-                        <td class="tabular-nums">{(cell.evaluationSamples ?? cell.combos).toLocaleString('zh-CN')}</td>
+                        <td class="text-text-secondary">{liveEvidence ? copy.preflopStrength : describeOmahaBucketCategory(bucket, locale)}</td>
+                        <td class="tabular-nums">{(cell.evaluationSamples ?? cell.combos).toLocaleString(locale)}</td>
                         <td class="min-w-[140px]">
                           <div
                             class="h-2.5 w-full overflow-hidden rounded-sm"
@@ -191,22 +194,22 @@ export function PloStudyView(
                                 type="button"
                                 class="rw-btn rw-btn-sm rw-btn-outline"
                                 data-tst="plo-edit-lock"
-                                aria-label={`锁定 ${bucket}`}
+                                aria-label={copy.lockHand(bucket)}
                                 disabled={loading}
                                 mix={on('click', () => onEditLock?.(bucket))}
                               >
-                                {cell.locked ? '编辑锁定' : '锁定'}
+                                {cell.locked ? copy.edit : copy.lock}
                               </button>
                               {cell.locked ? (
                                 <button
                                   type="button"
                                   class="rw-btn rw-btn-sm rw-btn-outline"
                                   data-tst="plo-remove-lock"
-                                  aria-label={`解锁 ${bucket}`}
+                                  aria-label={study.unlock(bucket)}
                                   disabled={loading}
                                   mix={on('click', () => onRemoveLock?.(bucket))}
                                 >
-                                  解锁
+                                  {study.nodelock.unlock}
                                 </button>
                               ) : null}
                             </div>
@@ -222,7 +225,7 @@ export function PloStudyView(
 
           <aside class="flex flex-col gap-3">
             <div class="rw-surface p-4 flex flex-col gap-2.5">
-              <h2 class="text-[15px] font-semibold text-text-primary">PLO 节点牌桌状态</h2>
+              <h2 class="text-[15px] font-semibold text-text-primary">{copy.table}</h2>
               <div class="rw-felt-box">
                 <div class="rw-felt-ring">
                   <div class="text-[11px] text-text-secondary">
@@ -235,39 +238,39 @@ export function PloStudyView(
                       ))}
                     </div>
                   ) : (
-                    <div class="text-[11px] font-medium text-text-secondary">Preflop · 翻前决策</div>
+                    <div class="text-[11px] font-medium text-text-secondary">{copy.emptyBoard}</div>
                   )}
                 </div>
                 <div class="rw-felt-seat bottom-2 left-1/2 -translate-x-1/2" data-hero="true">
-                  {activeSpot.actorPos} (Hero) · {activeSpot.stackBb}bb
+                  {activeSpot.actorPos} ({copy.actor}) · {activeSpot.stackBb} BB
                 </div>
                 <div class="rw-felt-seat top-2 left-1/2 -translate-x-1/2">
-                  {activeSpot.villainPos} (Villain) · {activeSpot.stackBb}bb
+                  {activeSpot.villainPos} ({copy.opponent}) · {activeSpot.stackBb} BB
                 </div>
               </div>
             </div>
 
             <div class="rw-surface p-4 flex flex-col gap-2 text-[12px] text-text-secondary">
-              <strong class="text-[14px] text-text-primary">当前节点均衡汇总</strong>
+              <strong class="text-[14px] text-text-primary">{copy.summary}</strong>
               <div class="flex justify-between tabular-nums">
-                <span>范围平均 EV</span>
+                <span>{copy.averageEv}</span>
                 <strong class="text-primary-main">
                   {activeSpot.avgEv >= 0 ? `+${activeSpot.avgEv.toFixed(2)}` : activeSpot.avgEv.toFixed(2)} bb
                 </strong>
               </div>
               <div class="flex justify-between tabular-nums">
-                <span>范围平均 EQ / EQR</span>
+                <span>{copy.averageEq}</span>
                 <strong class="text-text-primary">
                   {(activeSpot.avgEq * 100).toFixed(1)}% · {(activeSpot.avgEqr * 100).toFixed(0)}%
                 </strong>
               </div>
               {activeSpot.blockers.length > 0 ? (
                 <div class="pt-1 border-t border-white/10 flex flex-col gap-1">
-                  <span class="text-[11px] font-medium text-text-primary">关键阻断牌偏移 (实算)</span>
+                  <span class="text-[11px] font-medium text-text-primary">{copy.blockers}</span>
                   {activeSpot.blockers.slice(0, 4).map((b) => (
                     <div key={b.card} class="flex justify-between text-[11px] tabular-nums">
                       <strong>{b.card}</strong>
-                      <span>弃牌差 {b.heroFoldDeltaPct >= 0 ? `+${b.heroFoldDeltaPct}` : b.heroFoldDeltaPct}%</span>
+                      <span>{copy.foldDelta} {b.heroFoldDeltaPct >= 0 ? `+${b.heroFoldDeltaPct}` : b.heroFoldDeltaPct}%</span>
                       <span class="text-primary-main">
                         EV {b.evShiftBb >= 0 ? `+${b.evShiftBb.toFixed(2)}` : b.evShiftBb.toFixed(2)}
                       </span>

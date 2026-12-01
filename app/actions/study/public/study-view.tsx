@@ -12,8 +12,6 @@ import type { Handle, Dispatched } from 'remix/component'
 
 import { cards, cardText, grid, handClass, parseRange } from '../../../data/public/poker.js'
 import { isCfrAbortError, runBrowserCfrSolve, type BrowserSolveRequest } from '../../../data/public/solver-client.ts'
-import { FULL_TREE_LABELS } from '../../../data/public/full-tree.ts'
-import type { LiveRangeSource } from '../../../data/public/live-preflop.ts'
 import type { GtoFlopReportRow, GtoGameMode, GtoSpotPayload, ComboItem, SpotAction } from '../../../data/public/gto-library-types.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
@@ -28,7 +26,8 @@ import {
   PLO_SOLVED_SPOT_PRESETS,
 } from './study-gmf.ts'
 import { PloStudyView } from './study-subpages.tsx'
-import { studyCopy } from './study-copy.ts'
+import { formatStrategySource, studyCopy, studyFullTreeLabel } from './study-copy.ts'
+import { studyPloCopy } from './study-plo-copy.ts'
 import { studyGameModeName } from './study-game-mode-copy.ts'
 import { PokerTable } from '../../../ui/public/poker-table.tsx'
 import {
@@ -106,17 +105,9 @@ import { NL25_LIMP_PROFILE, NL25_SB_COMPLETE_PROFILE } from '../../../data/publi
 import { solveStudyFullTree } from './study-full-tree.ts'
 import { solveStudyPloSpot } from './study-plo-solver.ts'
 import {
-  fullTreeAlgorithm, studyReplayAlgorithm, trackedStudyFullTree, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget, postflopRangesFitCompact, POSTFLOP_ALGORITHM_LABELS,
+  fullTreeAlgorithm, studyReplayAlgorithm, trackedStudyFullTree, parseStudySolverSettings, postflopBrowserMethod, postflopNashConvTarget, postflopRangesFitCompact,
   STUDY_SOLVER_SETTINGS_KEY, type StudySolverSettings, type StudyStreet,
 } from './study-solver-settings.ts'
-
-const LIVE_RANGE_SOURCE: Record<LiveRangeSource, string> = {
-  uniform: '均匀范围',
-  offline: '离线策略后验',
-  template: '范围模板',
-  mixed: '离线策略后验与范围模板',
-  partial: '部分行动已由离线策略更新',
-}
 
 const STUDY_DATA_TABS = ['overview', 'breakdown', 'reports'] as const
 
@@ -145,22 +136,6 @@ const MADE_FILTER_CATEGORIES = [
   '两对', '三条', '明三条', '暗三条', '顺子', '同花', '葫芦/四条',
 ]
 const DRAW_FILTER_CATEGORIES = ['翻前', 'high_card', 'connected', '同花潜力', '两张高牌', '卡顺+高牌', '卡顺听牌', '双卡顺听牌', '双头顺听牌', '同花听牌']
-
-function formatStrategySource(spot: SpotSolutionModel, locale: LocaleCode): string {
-  const copy = studyCopy(locale)
-  const source = copy.strategySource
-  if (spot.livePreflopEvidence) return source.live(copy.preflopAlgorithms[spot.livePreflopEvidence.algorithm])
-  switch (spot.gtoLibrarySource) {
-    case 'sampled_mccfr': return source.sampled(
-      spot.sampleEvidence?.livePositions.length === 2, copy.preflopAlgorithms.sample, spot.sampleEvidence?.conditionalStatsAvailable === false,
-    )
-    case 'native_cfr': return source.native(spot.street !== 'preflop' && spot.libraryReachSource !== 'reported')
-    case 'baseline_fallback': return source.baseline
-    case 'unspecified': return source.offline
-  }
-  if (spot.solvedInBrowser) return source.browser
-  return spot.exactPrecomputed ? source.builtin : source.missing
-}
 
 export const StudyPage = clientEntry(
   import.meta.url,
@@ -331,7 +306,8 @@ export const StudyPage = clientEntry(
       // Update the text nodes Remix owns instead of replacing them.
       if (cfrProgressPctEl?.firstChild) cfrProgressPctEl.firstChild.nodeValue = `${pct}%`
       if (cfrSolveBtnLabelEl?.firstChild) {
-        cfrSolveBtnLabelEl.firstChild.nodeValue = solvingCfr ? `求解中 ${pct}% · 重新解算` : '运行浏览器 CFR 解算'
+        const copy = studyCopy(locale())
+        cfrSolveBtnLabelEl.firstChild.nodeValue = solvingCfr ? copy.solving(pct) : copy.solve
       }
     }
 
@@ -462,7 +438,7 @@ export const StudyPage = clientEntry(
         statusMessage = ''
       } catch (err) {
         if (seq !== requestSeq || ctrl.signal.aborted || isCfrAbortError(err)) return
-        statusMessage = describeFailure?.(err) ?? `CFR 求解出错：${err instanceof Error ? err.message : String(err)}`
+        statusMessage = describeFailure?.(err) ?? studyCopy(locale()).solveStatus.failed(err instanceof Error ? err.message : String(err))
       } finally {
         if (seq === requestSeq) {
           if (cfrAbortController === ctrl) cfrAbortController = null
@@ -499,7 +475,7 @@ export const StudyPage = clientEntry(
       const street = boardStreet(parseBoardCards(previousRequest?.board ?? req.board).length)
       if (fullTreeAlgorithm(solverSettings[street].algorithm)) {
         if (req.board === board || street === 'preflop') return loadSpotSolution()
-        statusMessage = '全树求解需要牌局行动路径。请在行动轨道中选定公共牌和节点。'
+        statusMessage = studyCopy(locale()).solveStatus.missingLine
         void handle.update()
         return Promise.resolve()
       }
@@ -539,8 +515,8 @@ export const StudyPage = clientEntry(
         cancelActiveCfr()
         spot = createClosedSpotState(spot, { ...spotMeta, board: req.board, street, heroRangeCount: 0, villainRangeCount: 0 })
         loadingSpot = false
-        statusMessage = cacheOnly ? '当前设置仅查离线缓存，无法实时求解该节点。'
-          : '自定义双人模型需要两个仍在池中的座位。可在策略视图求解完整行动线。'
+        const { solveStatus } = studyCopy(locale())
+        statusMessage = cacheOnly ? solveStatus.offlineOnly : solveStatus.customHeadsUp
         void handle.update()
         return Promise.resolve()
       }
@@ -576,8 +552,9 @@ export const StudyPage = clientEntry(
           stackBb: request.displayStackBb ?? request.stack,
         }
       }
-      const methodLabel = method.compactAlgorithm ? POSTFLOP_ALGORITHM_LABELS[method.compactAlgorithm]
-        : POSTFLOP_ALGORITHM_LABELS.fast
+      const copy = studyCopy(locale())
+      const methodLabel = method.compactAlgorithm
+        ? copy.postflop[method.compactAlgorithm] : copy.solveStatus.fastMethod
       return solveStudySpot(async (onProgress, signal) => {
         const preflop = progression?.preflop.readyForFlop && automaticRanges ? await estimateStudyPreflopRanges(
           progression.preflop,
@@ -620,7 +597,7 @@ export const StudyPage = clientEntry(
           preflopRangeEvidence: preflop?.evidence ?? (previousRequest ? spot.preflopRangeEvidence
             : automaticRanges ? { matched: 0, total: 0 } : undefined),
         }
-      }, `${meta?.reason ?? '正在实时求解'} · ${methodLabel}`,
+      }, `${meta?.reason ?? copy.solveStatus.running} · ${methodLabel}`,
       meta?.cacheKeyToSave)
     }
 
@@ -693,8 +670,9 @@ export const StudyPage = clientEntry(
         waitingStrategy = undefined
         loadingSpot = false
         spot = createStudySpotPreview({ gametype, depth, board, preflopActions, flopActions, turnActions, riverActions, historySpot }, handProg)
-        statusMessage = invalidAction ? `行动 ${invalidAction} 在当前牌局状态下不合法。`
-          : `${handProg.preflop.disallowedOpeningLimp} 在此牌桌不能首入跟注。`
+        const { solveStatus } = studyCopy(locale())
+        statusMessage = invalidAction ? solveStatus.invalidAction(invalidAction)
+          : solveStatus.disallowedLimp(handProg.preflop.disallowedOpeningLimp!)
         void handle.update()
         return
       }
@@ -730,6 +708,7 @@ export const StudyPage = clientEntry(
       }
 
       if (streetStatus.closed) {
+        const { matrix, solveStatus, streets } = studyCopy(locale())
         ++requestSeq
         cancelActiveCfr()
         loadingSpot = false
@@ -744,8 +723,8 @@ export const StudyPage = clientEntry(
           })
           statusMessage =
             streetStatus.reason === 'fold'
-              ? `本手已在翻牌前弃牌结束 (${streetStatus.actionsStr})`
-              : `翻前行动已结束 (${streetStatus.actionsStr}) · 请发出翻牌继续分析。`
+              ? `${matrix.folded.preflop} (${streetStatus.actionsStr})`
+              : solveStatus.preflopEnded(streetStatus.actionsStr)
         } else {
           spot = createClosedSpotState(spot, {
             gametype,
@@ -762,24 +741,15 @@ export const StudyPage = clientEntry(
             historySpot,
           })
           if (streetStatus.reason === 'fold') {
-            const streetLabel = streetStatus.street === 'flop' ? '翻牌圈' : streetStatus.street === 'turn' ? '转牌圈' : '河牌圈'
-            statusMessage = `本手已在${streetLabel}弃牌结束 (${streetStatus.actionsStr})`
-          } else if (streetStatus.nextStreet === 'turn') {
-            statusMessage =
-              streetStatus.reason === 'check_check'
-                ? handProg.flop.seats.length > 2
-                  ? `翻牌圈全员过牌结束 (${streetStatus.actionsStr})，请发出转牌继续分析。`
-                  : '翻牌圈双方过牌结束 (X-X)，请发出转牌继续分析。'
-                : `翻牌圈跟注结束 (${streetStatus.actionsStr})，请发出转牌继续分析。`
-          } else if (streetStatus.nextStreet === 'river') {
-            statusMessage =
-              streetStatus.reason === 'check_check'
-                ? handProg.turn.seats.length > 2
-                  ? `转牌圈全员过牌结束 (${streetStatus.actionsStr})，请发出河牌继续分析。`
-                  : '转牌圈双方过牌结束 (X-X)，请发出河牌继续分析。'
-                : `转牌圈跟注结束 (${streetStatus.actionsStr})，请发出河牌继续分析。`
+            statusMessage = `${matrix.folded[streetStatus.street]} (${streetStatus.actionsStr})`
+          } else if (streetStatus.nextStreet === 'turn' || streetStatus.nextStreet === 'river') {
+            const current = streetStatus.nextStreet === 'turn' ? 'flop' : 'turn'
+            statusMessage = solveStatus.nextStreet(
+              streets[current], streets[streetStatus.nextStreet], streetStatus.actionsStr,
+              streetStatus.reason === 'check_check', handProg[current].seats.length > 2,
+            )
           } else {
-            statusMessage = `河牌圈行动已结束 (${streetStatus.actionsStr}) · 进入摊牌结算。`
+            statusMessage = solveStatus.riverEnded(streetStatus.actionsStr)
           }
         }
         void handle.update()
@@ -805,13 +775,13 @@ export const StudyPage = clientEntry(
         const preview = createCurrentNodePreview()
         spot = preview
         return solveStudySpot((onProgress, signal) => solveStudyFullTree(preview, algorithm, wasmBudget, signal, onProgress),
-          `正在实时求解 · ${FULL_TREE_LABELS[algorithm]}`, cacheKey,
+          `${studyCopy(locale()).solveStatus.running} · ${studyFullTreeLabel(algorithm, locale())}`, cacheKey,
           (error) => error instanceof Error ? error.message : String(error))
       }
       const solvePostflopNode = () => {
         const isCustom = activeTab === 'custom'
         const locked = customDraft.locks.length > 0
-        const reason = locked ? '正在重新求解锁定策略…' : undefined
+        const reason = locked ? studyCopy(locale()).solveStatus.rerunningLock : undefined
         if (!handProg.preflop.readyForFlop) {
           if (isCustom) return runCfrForSpot({ board }, { reason })
           const pot = spot.potBb || 14.5
@@ -888,7 +858,8 @@ export const StudyPage = clientEntry(
         return
       }
       loadingSpot = true
-      statusMessage = cachePolicy === 'bypass' ? '正在准备 C++17 求解模型…' : '正在查询预计算 GTO 决策库…'
+      const { solveStatus } = studyCopy(locale())
+      statusMessage = cachePolicy === 'bypass' ? solveStatus.preparing : solveStatus.querying
       void handle.update()
 
       try {
@@ -937,8 +908,8 @@ export const StudyPage = clientEntry(
         }
 
         if (cachePolicy === 'only') {
-          showUnavailable(liveMultiwayHoldem ? '当前节点没有经过席位验证的多人离线策略'
-            : '离线缓存未命中 · 当前设置为仅查离线缓存')
+          const { solveStatus } = studyCopy(locale())
+          showUnavailable(liveMultiwayHoldem ? solveStatus.unverifiedMultiway : solveStatus.cacheMiss)
           return
         }
         if (fullTree) {
@@ -948,7 +919,7 @@ export const StudyPage = clientEntry(
 
         if (boardCards.length === 0) {
           loadingSpot = false
-          statusMessage = '当前翻前行动路径暂无策略 · 仅预览行动'
+          statusMessage = studyCopy(locale()).solveStatus.previewOnly
           void handle.update()
           return
         }
@@ -964,7 +935,7 @@ export const StudyPage = clientEntry(
           await solvePostflopNode()
           return
         }
-        showUnavailable(`加载决策点失败：${err instanceof Error ? err.message : String(err)}`)
+        showUnavailable(studyCopy(locale()).solveStatus.loadFailed(err instanceof Error ? err.message : String(err)))
       }
     }
 
@@ -1035,10 +1006,13 @@ export const StudyPage = clientEntry(
       if (locks === undefined) ploLocks = []
       ploSpot = undefined
       ploLoading = true
-      ploStatus = presetId === 'custom-river' || locks ? '正在浏览器中求解河牌…' : '正在加载预计算节点…'
+      const copy = studyPloCopy(locale())
+      ploStatus = presetId === 'custom-river' || locks ? copy.solvingRiver : copy.loading
       void handle.update()
       try {
-        const result = await solveStudyPloSpot({ mode, presetId, customBoard: ploCustomBoard, locks, previousSpot: ploSpot, readSettings: () => solverSettings }, signal, (status, phase) => {
+        const result = await solveStudyPloSpot({
+          mode, presetId, customBoard: ploCustomBoard, locks, previousSpot: ploSpot, readSettings: () => solverSettings, locale: locale(),
+        }, signal, (status, phase) => {
           if (signal.aborted) return
           ploStatus = status
           ploPreflopSampling = phase === 'sampling'
@@ -1051,7 +1025,7 @@ export const StudyPage = clientEntry(
         if (result.locks !== undefined) ploLocks = result.locks
       } catch (err) {
         if (signal.aborted || isCfrAbortError(err)) return
-        ploStatus = `加载或求解失败：${err instanceof Error ? err.message : String(err)}`
+        ploStatus = studyPloCopy(locale()).failure(err instanceof Error ? err.message : String(err))
       } finally {
         if (!signal.aborted) {
           ploAbortController = undefined
@@ -1950,7 +1924,7 @@ export const StudyPage = clientEntry(
               onStop={ploPreflopSampling || ploSolving ? () => {
                 ploAbortController?.abort()
                 ploAbortController = undefined
-                ploStatus = ploPreflopSampling ? '已停止实时采样' : '已取消浏览器求解'
+                ploStatus = ploPreflopSampling ? copy.stoppedSampling : studyPloCopy(locale()).stopped
                 ploPreflopSampling = false
                 ploSolving = false
                 ploLoading = false
@@ -2560,38 +2534,38 @@ export const StudyPage = clientEntry(
               <div class="rw-surface flex flex-col min-w-0">
                 {livePreflopEvidence ? (
                   <details class="border-b border-white/10 px-3 py-2 text-[11px] text-text-secondary" data-tst="study-live-preflop-evidence">
-                    <summary class="cursor-pointer text-text-primary">实时采样依据 · {livePreflopEvidence.livePositions.join(' / ')}</summary>
+                    <summary class="cursor-pointer text-text-primary">{copy.sampling.live} · {livePreflopEvidence.livePositions.join(' / ')}</summary>
                     <dl class="grid gap-1 pt-2">
-                      <div><dt class="inline font-semibold">后续模型 </dt><dd class="inline">{livePreflopEvidence.terminalDecision
-                        ? '对手均已全下，跟注后直接发牌摊牌' : '翻牌半池下注或过牌，转牌与河牌过牌'}</dd></div>
-                      <div><dt class="inline font-semibold">各座范围 </dt><dd class="inline">{Object.entries(livePreflopEvidence.rangeSources)
-                        .map(([pos, source]) => `${pos} ${LIVE_RANGE_SOURCE[source]}`).join(' · ')}</dd></div>
-                      <div><dt class="inline font-semibold">每个种子的训练 / 评估 </dt><dd class="inline">
+                      <div><dt class="inline font-semibold">{copy.sampling.continuation}{' '}</dt><dd class="inline">{livePreflopEvidence.terminalDecision
+                        ? copy.sampling.terminal : copy.sampling.halfPot}</dd></div>
+                      <div><dt class="inline font-semibold">{copy.sampling.rangesBySeat}{' '}</dt><dd class="inline">{Object.entries(livePreflopEvidence.rangeSources)
+                        .map(([pos, source]) => `${pos} ${copy.sampling.ranges[source]}`).join(' · ')}</dd></div>
+                      <div><dt class="inline font-semibold">{copy.sampling.iterationsPerSeed}{' '}</dt><dd class="inline">
                         {livePreflopEvidence.trainingIterations} / {livePreflopEvidence.evaluationIterations}
-                        {' · 种子 '}{livePreflopEvidence.seeds.join('、')}
+                        {' · '}{copy.sampling.seeds}{' '}{livePreflopEvidence.seeds.join(copy.sampling.seedSeparator)}
                       </dd></div>
-                      <div><dt class="inline font-semibold">稳定手牌覆盖 </dt><dd class="inline">{(livePreflopEvidence.stableMass * 100).toFixed(1)}%</dd></div>
-                      {livePreflopEvidence.evUnit === 'prize' ? <div>EV 单位为奖金池百分点，以弃牌或过牌为基准。</div> : null}
+                      <div><dt class="inline font-semibold">{copy.sampling.stableCoverage}{' '}</dt><dd class="inline">{(livePreflopEvidence.stableMass * 100).toFixed(1)}%</dd></div>
+                      {livePreflopEvidence.evUnit === 'prize' ? <div>{copy.sampling.prizeBaseline}</div> : null}
                     </dl>
                   </details>
                 ) : null}
                 {sampleEvidence ? (
                   <details class="border-b border-white/10 px-3 py-2 text-[11px] text-text-secondary" data-tst="study-sampled-evidence">
-                    <summary class="cursor-pointer text-text-primary">采样依据 · {sampleEvidence.livePositions.join(' / ')}</summary>
+                    <summary class="cursor-pointer text-text-primary">{copy.sampling.offline} · {sampleEvidence.livePositions.join(' / ')}</summary>
                     <dl class="grid gap-1 pt-2">
-                      <div><dt class="inline font-semibold">后续模型 </dt><dd class="inline">{sampleEvidence.continuation}</dd></div>
-                      <div><dt class="inline font-semibold">范围来源 </dt><dd class="inline">{sampleEvidence.rangeSource}</dd></div>
-                      {sampleEvidence.conditionalStatsAvailable === false ? <div>该节点未获得条件 EV 和权益的评估样本。</div> : null}
-                      <div><dt class="inline font-semibold">种子 </dt><dd class="inline">{sampleEvidence.seeds.join(', ')}</dd></div>
-                      <div><dt class="inline font-semibold">训练 / 评估迭代 </dt><dd class="inline">{sampleEvidence.trainingIterations} / {sampleEvidence.evaluationIterations}</dd></div>
-                      <div><dt class="inline font-semibold">{sampleEvidence.sampledBrEvaluation === 'holdout' ? '模型留出样本 NashConv' : '采样 NashConv'} </dt><dd class="inline">{sampleEvidence.sampledNashConv !== undefined
-                        ? `${new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 3 }).format(sampleEvidence.sampledNashConv)} ${sampleEvidence.utilityUnits === 'chips' ? '筹码' : '奖金单位'}`
+                      <div><dt class="inline font-semibold">{copy.sampling.continuation}{' '}</dt><dd class="inline">{sampleEvidence.continuation}</dd></div>
+                      <div><dt class="inline font-semibold">{copy.sampling.rangeSource}{' '}</dt><dd class="inline">{sampleEvidence.rangeSource}</dd></div>
+                      {sampleEvidence.conditionalStatsAvailable === false ? <div>{copy.sampling.noConditionalStats}</div> : null}
+                      <div><dt class="inline font-semibold">{copy.sampling.seeds}{' '}</dt><dd class="inline">{sampleEvidence.seeds.join(copy.sampling.seedSeparator)}</dd></div>
+                      <div><dt class="inline font-semibold">{copy.sampling.iterations}{' '}</dt><dd class="inline">{sampleEvidence.trainingIterations} / {sampleEvidence.evaluationIterations}</dd></div>
+                      <div><dt class="inline font-semibold">{sampleEvidence.sampledBrEvaluation === 'holdout' ? copy.sampling.holdout : copy.sampling.nashConv}{' '}</dt><dd class="inline">{sampleEvidence.sampledNashConv !== undefined
+                        ? `${new Intl.NumberFormat(locale(), { maximumFractionDigits: 3 }).format(sampleEvidence.sampledNashConv)} ${sampleEvidence.utilityUnits === 'chips' ? copy.sampling.chipUnits : copy.sampling.prizeUnits}`
                         : `${sampleEvidence.sampledNashConvBb100} bb/100`}</dd></div>
                       {sampleEvidence.sampledBrEvaluation === 'holdout' &&
                         (sampleEvidence.sampledNashConv ?? sampleEvidence.sampledNashConvBb100 ?? 0) < 0 ? (
-                        <div>负值表示拟合响应在留出样本上的收益低于当前模型策略。</div>
+                        <div>{copy.sampling.negativeHoldout}</div>
                       ) : null}
-                      <div class="break-all"><dt class="inline font-semibold">模型 SHA-256 </dt><dd class="inline">{sampleEvidence.modelSha256}</dd></div>
+                      <div class="break-all"><dt class="inline font-semibold">{copy.sampling.hash}{' '}</dt><dd class="inline">{sampleEvidence.modelSha256}</dd></div>
                     </dl>
                   </details>
                 ) : null}

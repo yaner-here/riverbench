@@ -1,5 +1,7 @@
 import type { GtoGameMode } from '../../../data/public/gto-library-types.ts'
 import { NL25_LIMP_LABEL, NL25_LIMP_PROFILE, NL25_SB_COMPLETE_MODE } from '../../../data/public/nl25-game-modes.ts'
+import type { LocaleCode } from '../../../ui/public/i18n.ts'
+import { studyPloCopy } from './study-plo-copy.ts'
 
 export const DEFAULT_GAME_MODES: GtoGameMode[] = [
   { id: NL25_LIMP_PROFILE, variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 30, treeStyle: 'General', stakes: 'NL25', openSize: '2.5x', cashDrop: 'none', name: NL25_LIMP_LABEL, isDefault: true, nodeCount: 49, spotCount: 13 },
@@ -94,27 +96,25 @@ export interface PloSolvedSpotPreset {
 }
 
 export const PLO_SOLVED_SPOT_PRESETS: readonly PloSolvedSpotPreset[] = [
-  { id: 'pre-utg', label: '翻前 · UTG RFI', street: 'preflop', board: '', preflopActions: '', flopActions: '', turnActions: '', riverActions: '', historySpot: 0 },
-  { id: 'pre-btn', label: '翻前 · BTN RFI', street: 'preflop', board: '', preflopActions: 'F-F-F', flopActions: '', turnActions: '', riverActions: '', historySpot: 3 },
-  { id: 'pre-bb', label: '翻前 · BB vs BTN', street: 'preflop', board: '', preflopActions: 'F-F-F-R2.5-F', flopActions: '', turnActions: '', riverActions: '', historySpot: 5 },
-  { id: 'flop-ak7-oop', label: '翻牌 · AsKd7c (OOP)', street: 'flop', board: 'AsKd7c', preflopActions: 'F-F-F-R2.5-F-C', flopActions: '', turnActions: '', riverActions: '', historySpot: 0 },
-  { id: 'flop-ak7-ip', label: '翻牌 · AsKd7c (IP vs X)', street: 'flop', board: 'AsKd7c', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X', turnActions: '', riverActions: '', historySpot: 1 },
-  { id: 'flop-t73-ip', label: '翻牌 · Ts7h3s (IP vs X)', street: 'flop', board: 'Ts7h3s', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X', turnActions: '', riverActions: '', historySpot: 1 },
-  { id: 'flop-qj2-ip', label: '翻牌 · QsJs2s (IP vs X)', street: 'flop', board: 'QsJs2s', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X', turnActions: '', riverActions: '', historySpot: 1 },
-  { id: 'turn-ak74-ip', label: '转牌 · AsKd7c4h (IP vs X)', street: 'turn', board: 'AsKd7c4h', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-B75-C', turnActions: 'X', riverActions: '', historySpot: 1 },
-  { id: 'river-ak742-ip', label: '河牌 · AsKd7c4h2s (IP vs X)', street: 'river', board: 'AsKd7c4h2s', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-B75-C', turnActions: 'X-B75-C', riverActions: 'X', historySpot: 1 },
+  { id: 'pre-utg', label: 'UTG RFI', street: 'preflop', board: '', preflopActions: '', flopActions: '', turnActions: '', riverActions: '', historySpot: 0 },
+  { id: 'pre-btn', label: 'BTN RFI', street: 'preflop', board: '', preflopActions: 'F-F-F', flopActions: '', turnActions: '', riverActions: '', historySpot: 3 },
+  { id: 'pre-bb', label: 'BB vs BTN', street: 'preflop', board: '', preflopActions: 'F-F-F-R2.5-F', flopActions: '', turnActions: '', riverActions: '', historySpot: 5 },
+  { id: 'flop-ak7-oop', label: 'AsKd7c (OOP)', street: 'flop', board: 'AsKd7c', preflopActions: 'F-F-F-R2.5-F-C', flopActions: '', turnActions: '', riverActions: '', historySpot: 0 },
+  { id: 'flop-ak7-ip', label: 'AsKd7c (IP vs X)', street: 'flop', board: 'AsKd7c', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X', turnActions: '', riverActions: '', historySpot: 1 },
+  { id: 'flop-t73-ip', label: 'Ts7h3s (IP vs X)', street: 'flop', board: 'Ts7h3s', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X', turnActions: '', riverActions: '', historySpot: 1 },
+  { id: 'flop-qj2-ip', label: 'QsJs2s (IP vs X)', street: 'flop', board: 'QsJs2s', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X', turnActions: '', riverActions: '', historySpot: 1 },
+  { id: 'turn-ak74-ip', label: 'AsKd7c4h (IP vs X)', street: 'turn', board: 'AsKd7c4h', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-B75-C', turnActions: 'X', riverActions: '', historySpot: 1 },
+  { id: 'river-ak742-ip', label: 'AsKd7c4h2s (IP vs X)', street: 'river', board: 'AsKd7c4h2s', preflopActions: 'F-F-F-R2.5-F-C', flopActions: 'X-B75-C', turnActions: 'X-B75-C', riverActions: 'X', historySpot: 1 },
 ]
 
-export function describeOmahaBucketCategory(bucket: string): string {
-  const suitDesc = bucket.includes('(DS)')
-    ? 'Double Suited'
-    : bucket.includes('(SS)')
-      ? 'Single Suited'
-      : 'Rainbow'
-  if (bucket.startsWith('AAxx')) return `AAxx (${suitDesc}) · 顶级对 A`
-  if (bucket.startsWith('KKxx')) return `KKxx (${suitDesc}) · 高对 K`
-  if (bucket.startsWith('Broadway Rundown')) return `Broadway (${suitDesc}) · 高张顺连`
-  if (bucket.startsWith('Connected Rundown')) return `Rundown (${suitDesc}) · 中低顺连`
-  if (bucket.startsWith('Suited Ax')) return `Nut Suit Ax (${suitDesc}) · 坚果花色`
-  return `Speculative (${suitDesc}) · 其他结构`
+const OMAHA_BUCKET_PREFIXES = {
+  AAxx: 'aces', KKxx: 'kings', 'Broadway Rundown': 'broadway', 'Connected Rundown': 'connected', 'Suited Ax': 'suitedAce',
+} as const
+
+export function describeOmahaBucketCategory(bucket: string, locale: LocaleCode): string {
+  const { suits, bucketTypes } = studyPloCopy(locale)
+  const suit = bucket.includes('(DS)') ? suits.double : bucket.includes('(SS)') ? suits.single : suits.rainbow
+  const prefix = (Object.keys(OMAHA_BUCKET_PREFIXES) as Array<keyof typeof OMAHA_BUCKET_PREFIXES>)
+    .find((known) => bucket.startsWith(known))
+  return `${bucketTypes[prefix === undefined ? 'other' : OMAHA_BUCKET_PREFIXES[prefix]]} · ${suit}`
 }

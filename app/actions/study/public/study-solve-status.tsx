@@ -2,7 +2,6 @@ import { on, ref } from 'remix/component'
 import type { Handle } from 'remix/component'
 import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
-import { PREFLOP_ALGORITHM_LABELS } from './study-live-preflop.ts'
 import { compactStudyLabel, STUDY_STREETS } from './study-solver-settings.ts'
 import { studyCopy } from './study-copy.ts'
 
@@ -46,7 +45,7 @@ export function StudySolveStatus(handle: Handle<{ spot: SpotSolutionModel }>) {
     const algorithm = evidence?.algorithm === 'mccfr' ? copy.sampledMccfr
       : evidence
         ? locale === 'zh' ? `全树${UPDATE_RULES[evidence.algorithm]}` : `Full-tree ${UPDATE_RULES[evidence.algorithm]}`
-        : compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' && locale === 'zh' ? PREFLOP_ALGORITHM_LABELS.fast : copy.streetCfr)
+        : compactStudyLabel(spot.solverBackend) ?? (spot.street === 'preflop' ? copy.preflopAlgorithms.fast : copy.streetCfr)
     const iterationBudget = evidence ? evidence.iterationBudget
       : spot.browserConvergence?.iterationBudget ?? spot.browserSolveRequest?.iterationBudget
     const stopReason = evidence ? evidence.stopReason : spot.browserConvergence?.stopReason

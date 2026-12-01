@@ -1,4 +1,6 @@
 import type { LocaleCode } from '../../../ui/public/i18n.ts'
+import type { FullTreeAlgorithm } from '../../../data/public/full-tree.ts'
+import type { SpotSolutionModel } from '../../../data/public/spot-solution.ts'
 
 const zh = {
   workspace: '策略研究',
@@ -94,6 +96,42 @@ const zh = {
     browser: '策略来源：浏览器实时求解', builtin: '策略来源：内置预计算示例 · 范围未核实', missing: '当前节点暂无策略',
   },
   customUnavailable: { multiwayPreflop: '多人翻前暂不支持', fullTree: '当前街使用全树算法', missing: '当前节点暂无可用策略' },
+  solveStatus: {
+    failed: (message: string) => `CFR 求解出错：${message}`,
+    missingLine: '全树求解需要牌局行动路径。请在行动轨道中选定公共牌和节点。',
+    offlineOnly: '当前设置仅查离线缓存，无法实时求解该节点。',
+    customHeadsUp: '自定义双人模型需要两个仍在池中的座位。可在策略视图求解完整行动线。',
+    running: '正在实时求解',
+    fastMethod: '单街 CFR+（摊牌延续）',
+    invalidAction: (action: string) => `行动 ${action} 在当前牌局状态下不合法。`,
+    disallowedLimp: (seat: string) => `${seat} 在此牌桌不能首入跟注。`,
+    preflopEnded: (actions: string) => `翻前行动已结束 (${actions}) · 请发出翻牌继续分析。`,
+    nextStreet: (current: string, next: string, actions: string, checked: boolean, multiway: boolean) =>
+      `${current}圈${checked ? multiway ? '全员过牌' : '双方过牌' : '跟注'}结束 (${checked && !multiway ? 'X-X' : actions})，请发出${next}继续分析。`,
+    riverEnded: (actions: string) => `河牌圈行动已结束 (${actions}) · 进入摊牌结算。`,
+    rerunningLock: '正在重新求解锁定策略…',
+    preparing: '正在准备 C++17 求解模型…',
+    querying: '正在查询预计算 GTO 决策库…',
+    unverifiedMultiway: '当前节点没有经过席位验证的多人离线策略',
+    cacheMiss: '离线缓存未命中 · 当前设置为仅查离线缓存',
+    previewOnly: '当前翻前行动路径暂无策略 · 仅预览行动',
+    loadFailed: (message: string) => `加载决策点失败：${message}`,
+  },
+  sampling: {
+    live: '实时采样依据', offline: '采样依据',
+    continuation: '后续模型', terminal: '对手均已全下，跟注后直接发牌摊牌',
+    halfPot: '翻牌半池下注或过牌，转牌与河牌过牌',
+    rangesBySeat: '各座范围', rangeSource: '范围来源',
+    ranges: { uniform: '均匀范围', offline: '离线策略后验', template: '范围模板', mixed: '离线策略后验与范围模板', partial: '部分行动已由离线策略更新' },
+    iterationsPerSeed: '每个种子的训练 / 评估', seeds: '种子', seedSeparator: '、',
+    stableCoverage: '稳定手牌覆盖',
+    prizeBaseline: 'EV 单位为奖金池百分点，以弃牌或过牌为基准。',
+    noConditionalStats: '该节点未获得条件 EV 和权益的评估样本。',
+    iterations: '训练 / 评估迭代', holdout: '模型留出样本 NashConv', nashConv: '采样 NashConv',
+    chipUnits: '筹码', prizeUnits: '奖金单位',
+    negativeHoldout: '负值表示拟合响应在留出样本上的收益低于当前模型策略。',
+    hash: '模型 SHA-256',
+  },
   disableEarlyStop: '关闭早停',
   streets: { preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌' },
   cacheModes: { prefer: '缓存优先', only: '仅查离线缓存', bypass: '跳过缓存' },
@@ -319,6 +357,42 @@ const en: typeof zh = {
     missing: 'No strategy at this node',
   },
   customUnavailable: { multiwayPreflop: 'Unavailable for multiway preflop.', fullTree: 'This street uses a full-tree algorithm.', missing: 'No strategy is available at this node.' },
+  solveStatus: {
+    failed: (message) => `CFR solve failed: ${message}`,
+    missingLine: 'Full-tree solving requires an action history. Choose the board and node in the action history.',
+    offlineOnly: 'This setting uses the offline cache only, so the node cannot be solved live.',
+    customHeadsUp: 'The heads-up model requires two players still in the pot. Open Strategy to solve the complete action history.',
+    running: 'Solving live',
+    fastMethod: 'Single-street CFR+ (showdown continuation)',
+    invalidAction: (action) => `Action ${action} is illegal in the current hand state.`,
+    disallowedLimp: (seat) => `${seat} cannot open limp at this table.`,
+    preflopEnded: (actions) => `Preflop betting is complete (${actions}). Deal the flop to continue.`,
+    nextStreet: (current, next, actions, checked, multiway) =>
+      `${current} betting ended with ${checked ? 'checks' : 'a call'} (${checked && !multiway ? 'X-X' : actions}). Deal the ${next.toLowerCase()} to continue.`,
+    riverEnded: (actions) => `River betting is complete (${actions}). Go to showdown.`,
+    rerunningLock: 'Solving the locked strategy again…',
+    preparing: 'Preparing the C++17 solver model…',
+    querying: 'Looking up the node in the precomputed GTO library…',
+    unverifiedMultiway: 'This node has no offline multiway strategy with verified seats.',
+    cacheMiss: 'Offline cache miss · Offline cache only is enabled',
+    previewOnly: 'No strategy for this preflop action history · Action preview only',
+    loadFailed: (message) => `Failed to load the decision: ${message}`,
+  },
+  sampling: {
+    live: 'Live sampling evidence', offline: 'Sampling evidence',
+    continuation: 'Continuation model', terminal: 'All opponents are all-in. A call deals the board and goes to showdown.',
+    halfPot: 'Half-pot bets or checks on the flop, then checks on the turn and river.',
+    rangesBySeat: 'Ranges by seat', rangeSource: 'Range source',
+    ranges: { uniform: 'Uniform range', offline: 'Offline strategy posterior', template: 'Range template', mixed: 'Offline strategy posterior and range template', partial: 'Offline strategy updates some actions' },
+    iterationsPerSeed: 'Training / evaluation per seed', seeds: 'Seeds', seedSeparator: ', ',
+    stableCoverage: 'Stable hand coverage',
+    prizeBaseline: 'EV uses prize-pool percentage points relative to folding or checking.',
+    noConditionalStats: 'The evaluation sample did not cover conditional EV and equity at this node.',
+    iterations: 'Training / evaluation iterations', holdout: 'Model holdout-sample NashConv', nashConv: 'Sampled NashConv',
+    chipUnits: 'chips', prizeUnits: 'prize units',
+    negativeHoldout: 'A negative value means the fitted response earned less than the current model policy on the holdout sample.',
+    hash: 'Model SHA-256',
+  },
   disableEarlyStop: 'Disable early stopping',
   streets: { preflop: 'Preflop', flop: 'Flop', turn: 'Turn', river: 'River' },
   cacheModes: { prefer: 'Prefer cache', only: 'Offline cache only', bypass: 'Bypass cache' },
@@ -451,4 +525,26 @@ const en: typeof zh = {
 
 export function studyCopy(locale: LocaleCode) {
   return locale === 'zh' ? zh : en
+}
+
+const FULL_TREE_METHOD_KEYS = { vanilla: 'full-vanilla', cfr_plus: 'full-cfr-plus', dcfr: 'full-dcfr' } as const
+
+export function studyFullTreeLabel(algorithm: FullTreeAlgorithm, locale: LocaleCode): string {
+  return studyCopy(locale).fullTree[FULL_TREE_METHOD_KEYS[algorithm]]
+}
+
+export function formatStrategySource(spot: SpotSolutionModel, locale: LocaleCode): string {
+  const copy = studyCopy(locale)
+  const source = copy.strategySource
+  if (spot.livePreflopEvidence) return source.live(copy.preflopAlgorithms[spot.livePreflopEvidence.algorithm])
+  switch (spot.gtoLibrarySource) {
+    case 'sampled_mccfr': return source.sampled(
+      spot.sampleEvidence?.livePositions.length === 2, copy.preflopAlgorithms.sample, spot.sampleEvidence?.conditionalStatsAvailable === false,
+    )
+    case 'native_cfr': return source.native(spot.street !== 'preflop' && spot.libraryReachSource !== 'reported')
+    case 'baseline_fallback': return source.baseline
+    case 'unspecified': return source.offline
+  }
+  if (spot.solvedInBrowser) return source.browser
+  return spot.exactPrecomputed ? source.builtin : source.missing
 }

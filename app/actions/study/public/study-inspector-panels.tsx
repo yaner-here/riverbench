@@ -50,7 +50,9 @@ export function StudyBreakdown(handle: Handle<StudyBreakdownProps>) {
               ) : null}
               {spot.breakdown.map((row) => (
                 <tr key={`${row.group}-${row.category}`}>
-                  <td class="font-semibold text-text-primary">{localizePokerHandCategory(row.category, locale)}</td>
+                  <td class="font-semibold text-text-primary">{
+                    (locale === 'zh' ? undefined : copy.filters.categories[row.category]) ?? localizePokerHandCategory(row.category, locale)
+                  }</td>
                   <td class="rw-breakdown-kind" data-kind={row.group}>{row.group === 'made' ? copy.breakdown.made : copy.breakdown.draw}</td>
                   <td>{row.combos}</td>
                   <td>{row.pct}%</td>
@@ -101,7 +103,7 @@ export function StudyHandInspector(handle: Handle<StudyHandInspectorProps>) {
     } = handle.props
     const showStats = spot.sampleEvidence?.conditionalStatsAvailable !== false
     const showEquity = showStats && !spot.fullTreeEvidence
-    const evUnit = spot.fullTreeEvidence?.evUnit ?? 'bb'
+    const evUnit = spot.fullTreeEvidence?.evUnit === '奖金池百分点' ? copy.prizePoolPoints : 'BB'
     const listedComboCount = showExactCombos ? spot.combos.filter(({ hand }) => hand === selectedHand).length : spot.combos.length
     const classComboCount = chosenCell?.combos ?? 0
     const partialClass = showExactCombos && Number.isInteger(classComboCount) && classComboCount > listedComboCount
