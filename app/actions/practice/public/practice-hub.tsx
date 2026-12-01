@@ -64,7 +64,6 @@ const HUB_CARDS: ReadonlyArray<{
 const HUB_COPY = {
   zh: {
     label: '练习中心',
-    back: '返回首页',
     source: '浏览器 CFR 与预计算 GTO 策略库',
     introduction: '选择训练方式，或打开训练记录复盘。',
     performance: '整体练习表现',
@@ -77,7 +76,6 @@ const HUB_COPY = {
   },
   en: {
     label: 'Practice hub',
-    back: 'Back to Home',
     source: 'Browser CFR and precomputed GTO strategies',
     introduction: 'Choose a way to practice or review your training history.',
     performance: 'Overall Practice Performance',
@@ -135,22 +133,11 @@ export function PracticeHubView(handle: Handle<{ onNavigate?: (sub: PracticeSub)
 
     return (
       <section id="practice" data-view="practice" class="rw-study-container mx-auto max-w-[1220px] px-5 py-6 flex flex-col gap-6" aria-label={copy.label}>
-        {/* Top Back Link */}
-        <div class="flex items-center justify-between gap-3">
-          <a
-            href="/"
-            class="inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-paper-elevation2 px-3 py-1.5 text-[12px] font-medium text-text-secondary hover:text-text-primary hover:border-white/20 transition-colors"
-          >
-            <span>←</span>
-            <span>{copy.back}</span>
-          </a>
-          <span class="text-[12px] text-text-secondary">
-            {copy.source}
-          </span>
-        </div>
-
         <header class="flex flex-col gap-2 border-b border-white/10 pb-4">
-          <h1 class="font-heading text-[28px] font-bold text-text-primary">{tr('page.practice')}</h1>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h1 class="font-heading text-[28px] font-bold text-text-primary">{tr('page.practice')}</h1>
+            <span class="text-[12px] text-text-secondary">{copy.source}</span>
+          </div>
           <p class="text-[14px] text-text-secondary">{copy.introduction}</p>
         </header>
 

@@ -117,8 +117,7 @@ describe('Practice workspace rendering and session views', () => {
     const sessionDetailHtml = await renderHtml(<PracticePage active subpage="sessions/sess-123" />)
     expect(sessionDetailHtml).toContain('data-tst="session-detail-view"')
     expect(sessionDetailHtml).toContain('data-session-id="sess-123"')
-    expect(sessionDetailHtml).toContain('href="/practice/sessions"')
-    expect(sessionDetailHtml).toContain('← 对局集')
+    expect(sessionDetailHtml).not.toContain('data-tst="session-detail-back-link"')
     expect(sessionDetailHtml).toContain('href="/practice/hands?sessionId=sess-123"')
     expect(sessionDetailHtml).toContain('href="/practice/trainer"')
 

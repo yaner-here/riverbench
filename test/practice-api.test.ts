@@ -369,7 +369,7 @@ test('Practice API routes persist drills, hands, totals, sessions, and range-bui
     expect(sessionDetailHtml).toContain(`data-initial-subpage="sessions/${linkedSess.id}"`)
     expect(sessionDetailHtml).toContain('data-tst="session-detail-view"')
     expect(sessionDetailHtml).toContain(`data-session-id="${linkedSess.id}"`)
-    expect(sessionDetailHtml).toContain('← 对局集')
+    expect(sessionDetailHtml).not.toContain('data-tst="session-detail-back-link"')
 
     const missingDetailRes = await app.fetch(new Request('http://127.0.0.1/practice/sessions/non-existent-session'))
     expect(missingDetailRes.status).toBe(200)

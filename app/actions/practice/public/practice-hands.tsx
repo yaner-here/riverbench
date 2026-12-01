@@ -240,25 +240,11 @@ export function PracticeHandsView(handle: Handle<{
       <section id="practice" data-view="practice" class="rw-study-container mx-auto max-w-[1280px] px-5 py-6 flex flex-col gap-4" aria-label={text('对局记录', 'Practiced hands')}>
         {/* Header with Unified Switcher: 对局集 | 全部对局 */}
         <div class="flex items-center justify-between flex-wrap gap-3">
-          <div class="flex items-center gap-3 flex-wrap">
-            <a
-              href="/practice/play"
-              class="inline-flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2.5 py-1.5 text-[12px] text-text-secondary hover:text-text-primary"
-              mix={on('click', (e) => {
-                if (handle.props.onNavigate) {
-                  e.preventDefault()
-                  handle.props.onNavigate('play')
-                }
-              })}
-            >
-              {text('← 练习中心', '← Practice')}
-            </a>
-            <div>
-              <h1 class="font-heading text-[22px] font-bold text-text-primary">{text('练习对局', 'Practiced hands')}</h1>
-              <p class="text-[12px] text-text-secondary">
-                {text(`共 ${total} 局 · 可回顾每局的逐步决策或跳转至所属对局集。`, `${total} hands recorded. Review their decisions or open the associated session.`)}
-              </p>
-            </div>
+          <div>
+            <h1 class="font-heading text-[22px] font-bold text-text-primary">{text('练习对局', 'Practiced hands')}</h1>
+            <p class="text-[12px] text-text-secondary">
+              {text(`共 ${total} 局 · 可回顾每局的逐步决策或跳转至所属对局集。`, `${total} hands recorded. Review their decisions or open the associated session.`)}
+            </p>
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">

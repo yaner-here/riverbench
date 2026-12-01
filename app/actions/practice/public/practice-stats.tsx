@@ -81,25 +81,11 @@ export function PracticeStatsView(handle: Handle<{ onNavigate?: (sub: PracticeSu
       <section id="practice" data-view="practice" class="rw-study-container mx-auto max-w-[1220px] px-5 py-6 flex flex-col gap-5" aria-label={text('练习统计', 'Practice stats')}>
         {/* Header & Format Filter */}
         <div class="flex items-center justify-between flex-wrap gap-3">
-          <div class="flex items-center gap-3 flex-wrap">
-            <a
-              href="/practice/play"
-              class="inline-flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2.5 py-1.5 text-[12px] text-text-secondary hover:text-text-primary"
-              mix={on('click', (e) => {
-                if (handle.props.onNavigate) {
-                  e.preventDefault()
-                  handle.props.onNavigate('play')
-                }
-              })}
-            >
-              {text('← 练习中心', '← Practice')}
-            </a>
-            <div>
-              <h1 class="font-heading text-[22px] font-bold text-text-primary">{text('练习统计', 'Practice stats')}</h1>
-              <p class="text-[12px] text-text-secondary">
-                {text('追踪整体 GTO 得分、EV 损失、5 级评分分布与翻前底池类型下钻', 'Track GTO score, EV loss, and decision grades across pot types.')}
-              </p>
-            </div>
+          <div>
+            <h1 class="font-heading text-[22px] font-bold text-text-primary">{text('练习统计', 'Practice stats')}</h1>
+            <p class="text-[12px] text-text-secondary">
+              {text('追踪整体 GTO 得分、EV 损失、5 级评分分布与翻前底池类型下钻', 'Track GTO score, EV loss, and decision grades across pot types.')}
+            </p>
           </div>
 
           <div class="flex items-center gap-2 flex-wrap">

@@ -6,7 +6,6 @@ export const englishGuides: Record<GuideGroup, Guide> = {
     title: 'Study Guide',
     badge: 'Precomputed GTO library and browser CFR',
     intro: 'Start from a specific spot, read the action frequencies and EV of each combination, and send the decision to the trainer for focused practice.',
-    returnLink: ['Back to strategy study', routes.study.strategy.href()],
     sections: [
       {
         title: 'Choose a spot and read its range',
@@ -42,7 +41,6 @@ export const englishGuides: Record<GuideGroup, Guide> = {
     title: 'Practice Guide',
     badge: 'Local GTO library and browser CFR',
     intro: 'Learn to use the trainer, manage drills, read the five decision grades, build ranges, and review sessions, hands, and individual decisions.',
-    returnLink: ['Back to the trainer', routes.practice.section.href({ section: 'trainer' })],
     sections: [
       {
         title: 'Use the trainer and the drills dock',
@@ -112,7 +110,6 @@ export const englishGuides: Record<GuideGroup, Guide> = {
     title: 'Hand History Analysis Guide',
     badge: 'Hand history imports, results, and GTO review',
     intro: 'Learn the replay and filters with a built-in example, then import your hands from sites such as PokerStars, GGPoker, and WPT.',
-    returnLink: ['Back to hand analysis', routes.analyze.section.href({ section: 'hands' })],
     sections: [
       {
         title: 'Import a hand history and choose an analysis model',

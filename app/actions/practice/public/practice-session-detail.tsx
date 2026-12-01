@@ -310,17 +310,9 @@ export function PracticeSessionDetailView(handle: Handle<{
         class="rw-study-container mx-auto max-w-[1280px] px-5 py-6 flex flex-col gap-4"
         aria-label={text('对局集详情', 'Session details')}
       >
-        {/* Top Breadcrumb & Actions Bar */}
+        {/* Top Actions Bar */}
         <div class="flex items-center justify-between flex-wrap gap-3">
           <div class="flex items-center gap-2.5 flex-wrap">
-            <a
-              href="/practice/sessions"
-              data-tst="session-detail-back-link"
-              class="inline-flex items-center gap-1 rounded-md border border-white/10 bg-paper-elevation2 px-2.5 py-1.5 text-[12px] text-text-secondary hover:text-text-primary transition-colors"
-              mix={on('click', (e) => navigateBackToSessions(e))}
-            >
-              {text('← 对局集', '← Sessions')}
-            </a>
             {session ? (
               <>
                 <span class="inline-flex items-center rounded px-2 py-0.5 text-[11px] bg-paper-elevation4 border border-white/10 text-text-primary">

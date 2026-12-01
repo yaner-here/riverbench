@@ -15,7 +15,7 @@ import {
   parseTrainerDrillConfig,
   readTrainerTableSetup,
   trainerSimulationStyle,
-  type DrillFormat, type GtoGameModeItem, type PracticeDrillItem, type PracticeSub, type SeatPos, type TrainerSettings,
+  type DrillFormat, type GtoGameModeItem, type PracticeDrillItem, type SeatPos, type TrainerSettings,
   type TrainerTableSetup,
 } from './practice-types.ts'
 import { DrillFilters, DrillList } from './practice-drill-list.tsx'
@@ -26,7 +26,6 @@ export function PracticeDrillsSidebar(handle: Handle<{
   activeDrillId?: string | null
   gameModes?: GtoGameModeItem[]
   trainerSettings?: TrainerSettings
-  onNavigate?: (sub: PracticeSub, query?: string) => void
   onStartDrill?: (drill: PracticeDrillItem) => void
   onDrillUpdated?: (drill: PracticeDrillItem) => void
   onDrillDeleted?: (id: string) => void
@@ -442,20 +441,7 @@ export function PracticeDrillsSidebar(handle: Handle<{
 
     return (
       <aside class="rw-trainer-rail" aria-label={text('练习预设侧栏', 'Drills sidebar')} data-tst="trainer-drills-sidebar">
-        {/* Top Nav Row */}
-        <div class="flex items-center justify-between gap-2">
-          <a
-            href="/practice/play"
-            class="text-[12px] text-text-secondary hover:text-text-primary"
-            mix={on('click', (e) => {
-              if (handle.props.onNavigate) {
-                e.preventDefault()
-                handle.props.onNavigate('play')
-              }
-            })}
-          >
-            {text('← 练习中心', '← Practice')}
-          </a>
+        <div class="flex justify-end">
           <a
             href="/practice/guide"
             class="text-[11px] text-text-secondary hover:text-primary-main"

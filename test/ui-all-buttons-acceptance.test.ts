@@ -1417,6 +1417,7 @@ describe('Full-Site Topbar Hover Alignment & Real Browser Button Acceptance Suit
         const guideCopy = await browser.eval<string>(`document.querySelector('${guideArticle}').innerText`)
         expect(guideCopy.length).toBeGreaterThan(300)
         if (locale === 'en') expect(guideCopy).not.toMatch(hasChinese)
+        expect(await browser.eval(`Boolean(document.querySelector('${guideArticle} .rw-guide-back'))`)).toBe(false)
 
         await browser.navigate(`${ctx.baseUrl}/practice/play`)
         for (let visit = 0; visit < 2; visit++) {

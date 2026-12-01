@@ -35,7 +35,6 @@ export interface Guide {
   title: string
   badge: string
   intro: string
-  returnLink: GuideLink
   sections: readonly GuideSection[]
   grades?: readonly GuideGradeItem[]
   hotkeys?: readonly GuideHotkeyItem[]
@@ -47,7 +46,6 @@ const guides = {
     title: '研究指南',
     badge: '预计算 GTO 库 + 浏览器 CFR',
     intro: '从一个具体局面开始，读懂每个组合的行动频率与 EV，再将关键节点一键送入训练器反复巩固。',
-    returnLink: ['返回策略研究', routes.study.strategy.href()],
     sections: [
       {
         title: '选择局面、读取范围',
@@ -83,7 +81,6 @@ const guides = {
     title: '训练指南',
     badge: '本地 GTO 决策库 + 浏览器后台线程 CFR',
     intro: '一站式掌握 GTO 训练器、左侧练习预设管理、5 级评分体系、范围构建器，以及对局集、手牌和逐步决策的复盘流程。',
-    returnLink: ['返回决策训练', routes.practice.section.href({ section: 'trainer' })],
     sections: [
       {
         title: '使用训练器与左侧练习预设栏',
@@ -190,7 +187,6 @@ const guides = {
     title: '牌谱分析指南',
     badge: '本地牌谱导入 · 真实盈亏 + GTO 体检',
     intro: '先用内置示例熟悉回放与筛选，再导入你在外部扑克平台（PokerStars / GGPoker / WPT 等）的真实牌谱历史。',
-    returnLink: ['返回手牌分析', routes.analyze.section.href({ section: 'hands' })],
     sections: [
       {
         title: '导入牌谱并选择分析模型',

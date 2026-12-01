@@ -26,31 +26,19 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null; local
             class="rw-guide"
             aria-labelledby={titleId}
           >
-            {/* Top Bar: Back Link + Cross-Guide Switcher */}
-            <div class="flex items-center justify-between flex-wrap gap-3">
-              <a
-                class="rw-guide-back inline-flex items-center gap-1.5 rounded-md border border-white/10 bg-paper-elevation2 px-3 py-1.5 text-[12px] font-medium text-text-secondary hover:text-text-primary hover:border-white/20 transition-colors"
-                data-guide-route
-                href={guide.returnLink[1]}
-              >
-                <span aria-hidden="true">←</span>
-                <span>{guide.returnLink[0]}</span>
-              </a>
-
-              <nav class="rw-toggle-group" aria-label={chinese ? '切换指南模块' : 'Guide topics'}>
-                {GUIDE_TABS.map((tab) => (
-                  <a
-                    key={tab.id}
-                    href={tab.href}
-                    class="rw-toggle-btn"
-                    aria-current={tab.id === key ? 'page' : undefined}
-                    aria-pressed={tab.id === key}
-                  >
-                    {t(tab.label, locale)}
-                  </a>
-                ))}
-              </nav>
-            </div>
+            <nav class="rw-toggle-group self-start" aria-label={chinese ? '切换指南模块' : 'Guide topics'}>
+              {GUIDE_TABS.map((tab) => (
+                <a
+                  key={tab.id}
+                  href={tab.href}
+                  class="rw-toggle-btn"
+                  aria-current={tab.id === key ? 'page' : undefined}
+                  aria-pressed={tab.id === key}
+                >
+                  {t(tab.label, locale)}
+                </a>
+              ))}
+            </nav>
 
             {/* Hero Banner Card */}
             <header class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-6 flex flex-col gap-4">

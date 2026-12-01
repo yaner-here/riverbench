@@ -1444,7 +1444,6 @@ export function PracticeTrainerView(handle: Handle<{
             activeDrillId={activeDrill?.id ?? null}
             gameModes={gameModes}
             trainerSettings={settings}
-            onNavigate={handle.props.onNavigate}
             onStartDrill={(d) => {
               void applyDrill(d, true)
             }}
