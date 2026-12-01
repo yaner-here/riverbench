@@ -31,7 +31,7 @@ function withPracticeTestApp(run: (app: ReturnType<typeof createAppRouter>) => P
     gtoSeed.db
       .insert(gtoGameModes)
       .values({
-        id: 'Cash6mGeneral_6mNL50R50',
+        modeKey: 'Cash6mGeneral_6mNL50R50',
         variant: 'nlholdem',
         format: 'Cash',
         gameType: 'regular',

@@ -488,7 +488,7 @@ async function seedAndStartTestServer() {
       gtoSeed.db
         .insert(gtoGameModes)
         .values({
-          id: mode.id,
+          modeKey: mode.id,
           variant: mode.variant,
           format: mode.format,
           gameType: mode.gameType,

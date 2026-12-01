@@ -19,7 +19,7 @@ function withIsolatedApp(run: (app: ReturnType<typeof createAppRouter>) => Promi
     gtoSeed.db
       .insert(gtoGameModes)
       .values({
-        id: 'Cash6mGeneral_6mNL50R50',
+        modeKey: 'Cash6mGeneral_6mNL50R50',
         variant: 'nlholdem',
         format: 'Cash',
         gameType: 'regular',

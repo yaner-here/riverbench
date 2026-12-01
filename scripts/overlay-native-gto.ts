@@ -349,10 +349,17 @@ export function overlayNativeGtoResults(options: {
   )
 
   const upsertNodeStmt = sqlite.prepare(`
-    INSERT OR REPLACE INTO gto_nodes (
+    INSERT INTO gto_nodes (
       spot_key, gametype, depth, preflop_actions, flop_actions, turn_actions, river_actions,
       board, history_spot, street, actor_pos, villain_pos, pot_type, pot_bb, stack_bb, payload_zstd
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT DO UPDATE SET
+      spot_key = excluded.spot_key, gametype = excluded.gametype, depth = excluded.depth,
+      preflop_actions = excluded.preflop_actions, flop_actions = excluded.flop_actions,
+      turn_actions = excluded.turn_actions, river_actions = excluded.river_actions, board = excluded.board,
+      history_spot = excluded.history_spot, street = excluded.street, actor_pos = excluded.actor_pos,
+      villain_pos = excluded.villain_pos, pot_type = excluded.pot_type, pot_bb = excluded.pot_bb,
+      stack_bb = excluded.stack_bb, payload_zstd = excluded.payload_zstd
   `)
 
   const updateReportStmt = sqlite.prepare(`
@@ -373,10 +380,16 @@ export function overlayNativeGtoResults(options: {
   `)
 
   const upsertModeStmt = sqlite.prepare(`
-    INSERT OR REPLACE INTO gto_game_modes (
-      id, variant, format, game_type, players, stack_bb, tree_style,
+    INSERT INTO gto_game_modes (
+      mode_key, variant, format, game_type, players, stack_bb, tree_style,
       stakes, open_size, cash_drop, name, is_default, node_count, spot_count
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT (mode_key) DO UPDATE SET
+      variant = excluded.variant, format = excluded.format, game_type = excluded.game_type,
+      players = excluded.players, stack_bb = excluded.stack_bb, tree_style = excluded.tree_style,
+      stakes = excluded.stakes, open_size = excluded.open_size, cash_drop = excluded.cash_drop,
+      name = excluded.name, is_default = excluded.is_default, node_count = excluded.node_count,
+      spot_count = excluded.spot_count
   `)
 
   const decoder = new TextDecoder()

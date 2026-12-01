@@ -11,6 +11,7 @@ export interface CreateDrizzleStorageOptions {
   workbenchDbPath: string
   gtoDbPath: string
   readonlyGto?: boolean
+  migrateLegacyGto?: boolean
   seedDefaults?: boolean
 }
 
@@ -143,7 +144,10 @@ export function createDrizzleStorageContext(options: CreateDrizzleStorageOptions
   if (options.seedDefaults !== false) {
     seedDefaultEntities(wb.db)
   }
-  const gtoHandle = openGtoLibrarySqlite(options.gtoDbPath, { readonly: options.readonlyGto ?? true })
+  const gtoHandle = openGtoLibrarySqlite(options.gtoDbPath, {
+    readonly: options.readonlyGto ?? true,
+    migrateLegacy: options.migrateLegacyGto,
+  })
   const gto = new DrizzleGtoLibraryRepository(gtoHandle.db)
   const userRepo = new DrizzleUserRepository(wb.db)
   const settings = new DrizzleUserSettingsRepository(wb.db)

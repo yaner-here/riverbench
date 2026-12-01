@@ -92,7 +92,7 @@ async function buildStagedLibrary(outPath: string, options: LibraryOptions) {
     }
   }
 
-  // 2. Overlay solved native C++ river-gto batches via INSERT OR REPLACE by spot_key
+  // 2. Overlay native C++ river-gto batches by spot key or lookup tuple
   const resultsDirs = options.resultsDirs ?? (options.resultsDir ? [options.resultsDir] : discoverNativeResultDirs())
 
   const overlay: OverlayCoverageSummary = overlayNativeGtoResults({

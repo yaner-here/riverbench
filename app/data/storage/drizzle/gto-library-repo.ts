@@ -43,7 +43,7 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
     }
 
     return rows.map((r) => ({
-      id: r.id,
+      id: r.modeKey,
       variant: r.variant as GtoGameMode['variant'],
       format: r.format as GtoGameMode['format'],
       gameType: r.gameType,
@@ -57,7 +57,7 @@ export class DrizzleGtoLibraryRepository implements IGtoLibraryRepository {
       isDefault: r.isDefault === 1,
       nodeCount: r.nodeCount,
       spotCount: r.spotCount,
-      preflopDepths: (depthsByMode.get(r.id) ?? []).sort((a, b) => a - b),
+      preflopDepths: (depthsByMode.get(r.modeKey) ?? []).sort((a, b) => a - b),
     }))
   }
 

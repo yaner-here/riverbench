@@ -3,7 +3,8 @@ import { blob, index, integer, real, sqliteTable, text, uniqueIndex } from 'driz
 /** Read-only Precomputed GTO Decision Database Schema (data/gto-library.sqlite) */
 
 export const gtoGameModes = sqliteTable('gto_game_modes', {
-  id: text('id').primaryKey(),
+  id: integer('id').primaryKey({ autoIncrement: true }),
+  modeKey: text('mode_key').notNull().unique(),
   variant: text('variant').notNull(),
   format: text('format').notNull(),
   gameType: text('game_type').notNull(),
@@ -22,7 +23,8 @@ export const gtoGameModes = sqliteTable('gto_game_modes', {
 export const gtoNodes = sqliteTable(
   'gto_nodes',
   {
-    spotKey: text('spot_key').primaryKey(),
+    id: integer('id').primaryKey({ autoIncrement: true }),
+    spotKey: text('spot_key').notNull().unique(),
     gametype: text('gametype').notNull(),
     depth: text('depth').notNull(),
     preflopActions: text('preflop_actions').notNull(),

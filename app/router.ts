@@ -76,6 +76,7 @@ export const defaultStorage: IStorageContext = new Proxy({} as IStorageContext, 
         workbenchDbPath: process.env.RW_WORKBENCH_DB ?? path.join(rootDir, 'data', 'workbench.sqlite'),
         gtoDbPath: process.env.RW_GTO_DB ?? path.join(rootDir, 'data', 'gto-library.sqlite'),
         readonlyGto: true,
+        migrateLegacyGto: true,
         seedDefaults: true,
       })
     }

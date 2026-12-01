@@ -8,6 +8,13 @@
       "when": 1795633748919,
       "tag": "0000_left_black_cat",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1796125877333,
+      "tag": "0001_integer_ids",
+      "breakpoints": true
     }
   ]
 }

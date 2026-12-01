@@ -1456,7 +1456,7 @@ export function buildPostflopSpotPayload(p: PostflopNodeParams): {
   return { payload, oopEqAvg, ipEqAvg, oopEvAvg, ipEvAvg }
 }
 
-export const GAME_MODES_CATALOG: Array<Omit<typeof gtoGameModes.$inferInsert, 'nodeCount' | 'spotCount'>> = [
+export const GAME_MODES_CATALOG: (Omit<typeof gtoGameModes.$inferInsert, 'id' | 'modeKey' | 'nodeCount' | 'spotCount'> & { id: string })[] = [
   { id: 'Cash6mGeneral_6mNL25R25', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 30, treeStyle: 'General', stakes: 'NL25', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL25 • 允许冷跟 2.5x', isDefault: 1 },
   { id: 'Cash6mGeneral_6mNL50R50', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL50', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL50 • 允许冷跟 2.5x', isDefault: 1 },
   { id: 'Cash6mGeneral_6mNL100R100', variant: 'nlholdem', format: 'Cash', gameType: 'regular', players: 6, stackBb: 100, treeStyle: 'General', stakes: 'NL100', openSize: '2.5x', cashDrop: 'none', name: 'Cash • 6Max • NL100 • 允许冷跟 2.5x', isDefault: 0 },
@@ -2754,10 +2754,11 @@ async function populateBaselineLibrary(
   if (nodeBatch.length > 0) flushNodes(nodeBatch)
   if (reportBatch.length > 0) flushReports(reportBatch)
 
-  const gameModesRows: Array<typeof gtoGameModes.$inferInsert> = GAME_MODES_CATALOG.map((m) => ({
+  const gameModesRows: Array<typeof gtoGameModes.$inferInsert> = GAME_MODES_CATALOG.map(({ id, ...m }) => ({
     ...m,
-    nodeCount: modeNodeCounts.get(m.id) ?? 0,
-    spotCount: modeSpotKeys.get(m.id)?.size ?? 0,
+    modeKey: id,
+    nodeCount: modeNodeCounts.get(id) ?? 0,
+    spotCount: modeSpotKeys.get(id)?.size ?? 0,
   }))
   db.insert(gtoGameModes).values(gameModesRows).run()
 
