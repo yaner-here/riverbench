@@ -25,6 +25,8 @@ bun run assets
 
 Refer to `./.agents/skills/remix/SKILL.md` for the Remix mental model and how to find guides and API READMEs through `node_modules/remix/INDEX.md`.
 
+Use a separate Git worktree for each feature batch and make focused commits. After merging a feature branch and verifying the push to `main`, remove its worktree and delete the local branch.
+
 ## Project Layout
 
 - `server.ts` adapts `Bun.serve` on loopback (`127.0.0.1`) to `router.fetch(request)` and handles graceful `SIGINT`/`SIGTERM` shutdown (`server.stop()`, `assets.close()`, `defaultSolveCache.close()`).
