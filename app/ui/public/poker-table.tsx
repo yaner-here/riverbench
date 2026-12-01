@@ -572,13 +572,6 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
               <div class="relative z-[1] flex items-center gap-1">
                 {isTurn ? <span class="rw-turn-dot" aria-hidden="true" /> : null}
                 <strong class="font-bold text-text-primary">{seat.pos}</strong>
-                {seat.isHero ? (
-                  <span class="rw-felt-seat-role rounded bg-primary-main/20 px-1 py-px font-bold text-primary-main">
-                    {zh ? '玩家' : 'Hero'}
-                  </span>
-                ) : seat.isVillain ? (
-                  <span class="rw-felt-seat-role font-semibold text-[var(--clr-yellow)]">{zh ? '对手' : 'Villain'}</span>
-                ) : null}
               </div>
               <div class="rw-felt-seat-stack relative z-[1] flex items-center gap-1 tabular-nums text-text-secondary">
                 <span>{seat.isFolded ? (zh ? '弃牌' : 'Fold') : `${seat.remainingBb}bb`}</span>

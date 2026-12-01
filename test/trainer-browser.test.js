@@ -667,6 +667,44 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }
   }, 20_000)
 
+  test.each([
+    ['zh', 1348, '弃牌'],
+    ['en', 390, 'Fold'],
+  ])('Study shows positions and stacks without seat role badges in %s', async (locale, width, fold) => {
+    const studyTable = '[data-tst="study-poker-table"][data-players="6"][data-active-seat="CO"]'
+    const query = new URLSearchParams({
+      gametype: 'Cash6mGeneral_6mNL25R25', depth: '30', board: '9dAc7s',
+      preflop_actions: 'C-F-R2.5-C-F-C-F', flop_actions: 'B33', history_spot: '1',
+      test_seat_labels: locale,
+    })
+    try {
+      await send('Network.setCookie', { name: 'rw_locale', value: locale, url: origin })
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 })
+      await send('Page.navigate', { url: origin + '/study/strategy?' + query })
+      await evaluateUntil(
+        `new URLSearchParams(location.search).get('test_seat_labels') === '${locale}' &&
+          ${exists(studyTable + ' [data-tst="table-seat-chips"][data-chip-seat="BB"]')} &&
+          performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`,
+        'Study flop seat labels in ' + locale,
+      )
+      await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
+      expect(await evaluate('document.documentElement.dataset.locale')).toBe(locale)
+      const seats = await evaluate(`Object.fromEntries([...document.querySelectorAll(${JSON.stringify(studyTable + ' [data-seat-pos]')})].map(seat => [
+        seat.dataset.seatPos,
+        { text: seat.innerText.trim().split(/\\s+/).join(' '), hero: seat.dataset.hero, villain: seat.dataset.villain, active: seat.dataset.turnActive },
+      ]))`)
+      expect(seats).toMatchObject({
+        CO: { text: 'CO 27.5bb', hero: 'true', active: 'true' },
+        BB: { text: 'BB 24.5bb', villain: 'true', active: 'false' },
+        UTG: { text: `UTG ${fold}` },
+      })
+      expect(await readTableChips(studyTable)).toMatchObject({ pot: 12, collected: 9, chips: { BB: 3 }, chipConflicts: [] })
+    } finally {
+      await send('Emulation.clearDeviceMetricsOverride')
+      await send('Network.setCookie', { name: 'rw_locale', value: 'zh', url: origin })
+    }
+  }, 20_000)
+
   test('six-seat Study aligns the side seats to the rail and keeps preflop chips clear', async () => {
     const studyTable = '[data-tst="study-poker-table"][data-players="6"][data-active-seat="SB"]'
     const chips = studyTable + ' [data-tst="table-seat-chips"]'
@@ -739,6 +777,13 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }, locale)
     await ready()
     expect(await evaluate('document.documentElement.dataset.locale')).toBe(locale)
+    const roleSeats = await evaluate(`[...document.querySelectorAll('${trainerPokerTable} :is([data-hero="true"], [data-villain="true"])')]
+      .map(seat => ({ roleText: seat.innerText, position: seat.querySelector('strong').textContent, stack: seat.querySelector('.rw-felt-seat-stack').innerText }))`)
+    expect(roleSeats.map(({ position }) => position)).toEqual(['BB', 'BTN'])
+    for (const { roleText, stack } of roleSeats) {
+      expect(roleText).not.toMatch(/玩家|对手|Hero|Villain/)
+      expect(stack).toMatch(/^\d+(\.\d+)?bb$/)
+    }
     const tableAtTurn = await readTableChips()
     expect(tableAtTurn).toMatchObject({ pot: 9.1, collected: 9.1, potLabel: `POT 9.1 BB · ${turn}`, collectedLabel })
     expect(tableAtTurn.chips).toEqual({})

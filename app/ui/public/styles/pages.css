@@ -628,7 +628,7 @@ button.rw-matrix-cell:hover,
   font-size: var(--poker-table-font-size);
 }
 
-.rw-poker-table :is(.rw-felt-seat-role, .rw-dealer-puck) {
+.rw-poker-table .rw-dealer-puck {
   font-size: 0.8em;
 }
 
