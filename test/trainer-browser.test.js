@@ -185,6 +185,22 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     field.dispatchEvent(new Event(${JSON.stringify(event)}, { bubbles: true }))
   })()`)
 
+  const trainerAmounts = () => evaluate(`(() => {
+    const table = document.querySelector('${trainerPokerTable}')
+    const seats = [...table.querySelectorAll('[data-seat-pos]')].map((seat) => {
+      const latest = seat.querySelector('[data-tst="table-seat-wager"]')
+      const wager = latest && {
+        street: latest.dataset.street,
+        kind: latest.dataset.action,
+        added: Number(latest.dataset.addedBb),
+        raiseTo: latest.dataset.raiseToBb === undefined ? null : Number(latest.dataset.raiseToBb),
+        label: latest.innerText.trim(),
+      }
+      return [seat.dataset.seatPos, { committed: Number(seat.dataset.committedBb), wager }]
+    })
+    return { potLabel: table.querySelector('[data-tst="table-pot"]').textContent.trim(), seats: Object.fromEntries(seats) }
+  })()`)
+
   test('the drills dock releases table space and preserves the preset search when reopened', async () => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false })
     try {
@@ -235,6 +251,10 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     await evaluateUntil(`document.querySelector('${simulationHistory} [data-action="raise"]:not([data-seat="0"])') &&
       document.querySelector('[data-tst="trainer-action-C"]')`, 'hero response to simulated re-raise')
     expect(await evaluate(`Array.from(document.querySelectorAll('${simulationHistory} [data-action="raise"]'), e => e.dataset.street)`)).toEqual(['preflop', 'preflop', 'preflop'])
+    const raisedTable = await trainerAmounts()
+    expect(raisedTable.seats.BTN.wager).toMatchObject({ street: 'preflop', kind: 'raise', added: 3, raiseTo: 3 })
+    const posted = Object.values(raisedTable.seats).reduce((sum, seat) => sum + seat.committed, 0)
+    expect(Number(raisedTable.potLabel.match(/^POT ([\d.]+) BB/)[1])).toBeCloseTo(posted, 2)
     await evaluate('Math.random = () => 0')
     await click('[data-tst="trainer-action-F"]')
     await evaluateUntil(exists(simulationResult), 'hand settlement')
@@ -366,6 +386,10 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       hand_tmp: '7h7d', fh_groups_selection: 'manual', fh_groups: '77', fh_trainer_mode: 'single_spot',
     })
     await ready()
+    const tableAtTurn = await trainerAmounts()
+    expect(tableAtTurn.potLabel).toBe('POT 9.1 BB · TURN')
+    expect(tableAtTurn.seats.BB).toMatchObject({ committed: 0, wager: { street: 'flop', kind: 'call', added: 1.8 } })
+    expect(tableAtTurn.seats.BTN).toMatchObject({ committed: 0, wager: { street: 'flop', kind: 'bet', added: 1.8 } })
     await click(table(0) + ' ' + action)
     const matrix = '[data-tst="trainer-strategy-matrix"]'
     await evaluateUntil(exists(matrix), 'linked turn matrix')
@@ -390,6 +414,29 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     expect(strategy.handClass).toMatch(/Check .*%.*Bet .*%.*Bet .*%.*Bet .*%.*已求解 2\/6 个组合/)
     expect(new Set(strategy.actionColors).size).toBe(4)
     expect(strategy.legendColors).toEqual(strategy.actionColors)
+  }, 20_000)
+
+  test('a single-spot raise after posting the small blind adds only the missing chips to the pot', async () => {
+    await open({
+      test_cfr: '1', fh_start_spot: 'preflop', fh_trainer_mode: 'single_spot',
+      preflop_actions: 'F-F-F-R2.5', history_spot: '4', heroPos: 'SB', villainPos: 'BTN', depth: '100',
+    })
+    const raise = '[data-tst^="trainer-action-R"]:not([data-tst="trainer-action-RAI"])'
+    await evaluateUntil(exists(raise), 'preflop raise option')
+    const before = await trainerAmounts()
+    expect(before.potLabel).toBe('POT 4 BB · PREFLOP')
+    expect(before.seats.SB).toMatchObject({ committed: 0.5, wager: { street: 'preflop', kind: 'blind', added: 0.5 } })
+    expect(before.seats.BTN).toMatchObject({ committed: 2.5, wager: { street: 'preflop', kind: 'raise', added: 2.5, raiseTo: 2.5 } })
+    const raiseTo = await evaluate(`parseFloat(document.querySelector('${raise}').dataset.tst.slice('trainer-action-R'.length))`)
+    expect(raiseTo).toBeGreaterThan(2.5)
+    await click(raise)
+    await waitFor(async () => (await trainerAmounts()).seats.SB.wager?.raiseTo === raiseTo, 'single-spot wager applied')
+    const after = await trainerAmounts()
+    expect(after.seats.SB).toMatchObject({
+      committed: raiseTo, wager: { street: 'preflop', kind: 'raise', added: raiseTo - 0.5, raiseTo },
+    })
+    expect(after.seats.SB.wager.label).toContain(`加注至 ${raiseTo} · +${raiseTo - 0.5} BB`)
+    expect(after.potLabel).toBe(`POT ${4 + raiseTo - 0.5} BB · PREFLOP`)
   }, 20_000)
 
   test('stopping reports a failed write and retries the same result exactly once', async () => {

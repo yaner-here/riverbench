@@ -223,6 +223,8 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                   {
                     pos: tbl.heroPos,
                     remainingBb: tbl.heroStackBb,
+                    committedBb: trainerLive ? tbl.streetCommitted[tbl.heroPos] ?? 0 : undefined,
+                    lastWager: tbl.lastWagers[tbl.heroPos],
                     isHero: true,
                     details: trainerLive ? (
                       <span class="relative z-[1] mt-1 inline-flex gap-1" data-tst={`hero-cards-${tIdx}`}>
@@ -234,6 +236,8 @@ export function TrainerTables(handle: Handle<TrainerTablesProps>) {
                   {
                     pos: tbl.villainPos,
                     remainingBb: tbl.villainStackBb,
+                    committedBb: trainerLive ? tbl.streetCommitted[tbl.villainPos] ?? 0 : undefined,
+                    lastWager: tbl.lastWagers[tbl.villainPos],
                     isVillain: true,
                     details: trainerLive ? (
                       <span class="relative z-[1] mt-1 inline-flex gap-0.5">

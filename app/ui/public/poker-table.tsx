@@ -9,10 +9,25 @@ export interface PokerTableCard {
   suit: CardSuit
 }
 
+export interface PokerTableWager {
+  street: 'preflop' | 'flop' | 'turn' | 'river'
+  kind: 'blind' | 'bet' | 'call' | 'raise' | 'allin'
+  addedBb: number
+  raiseToBb?: number
+}
+
+const WAGER_STREETS: Record<PokerTableWager['street'], string> = {
+  preflop: '翻前', flop: '翻牌', turn: '转牌', river: '河牌',
+}
+const WAGER_ACTIONS: Record<PokerTableWager['kind'], string> = {
+  blind: '盲注', bet: '下注', call: '跟注', raise: '加注', allin: '全下',
+}
+
 export interface PokerTableSeat {
   pos: string
   remainingBb: number
   committedBb?: number
+  lastWager?: PokerTableWager
   isHero?: boolean
   isVillain?: boolean
   isFolded?: boolean
@@ -285,7 +300,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
             </div>
           </div>
 
-          <div class="rw-felt-pot-pill tabular-nums">
+          <div class="rw-felt-pot-pill tabular-nums" data-tst="table-pot">
             <span class="rw-pot-chip" aria-hidden="true" />
             <span>POT {potBb} BB{potSuffix ? ` · ${potSuffix}` : null}</span>
           </div>
@@ -315,11 +330,14 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
           const coords = seatCoords[idx] ?? { x: 50, y: 50 }
           const isTurn = seat.pos === activeSeatPos
           const committedBb = seat.committedBb ?? 0
+          const wager = seat.lastWager
+          const wagerLabel = wager ? `${WAGER_STREETS[wager.street]} · ${WAGER_ACTIONS[wager.kind]}` : ''
           return (
             <div
               key={seat.pos}
               data-tst={`table-seat-${seat.pos}`}
               data-seat-pos={seat.pos}
+              data-committed-bb={seat.committedBb}
               data-hero={seat.isHero ? 'true' : 'false'}
               data-villain={seat.isVillain ? 'true' : 'false'}
               data-folded={seat.isFolded ? 'true' : 'false'}
@@ -362,10 +380,20 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
               </div>
               <div class="rw-felt-seat-stack relative z-[1] flex items-center gap-1 tabular-nums text-text-secondary">
                 <span>{seat.isFolded ? 'Fold' : `${seat.remainingBb}bb`}</span>
-                {!seat.isFolded && committedBb > 0 ? (
+                {!wager && !seat.isFolded && committedBb > 0 ? (
                   <span class="text-primary-main font-semibold">· {committedBb}</span>
                 ) : null}
               </div>
+              {wager ? (
+                <span class="rw-felt-seat-wager relative z-[1] tabular-nums" data-tst="table-seat-wager"
+                  data-street={wager.street} data-action={wager.kind} data-added-bb={wager.addedBb} data-raise-to-bb={wager.raiseToBb}
+                  title={`${wagerLabel}${wager.raiseToBb === undefined ? '' : `至 ${wager.raiseToBb} BB`}，本次投入 ${wager.addedBb} BB`}>
+                  {wagerLabel}
+                  {wager.raiseToBb === undefined ? null : (
+                    <span class="rw-felt-seat-wager-target">至 {wager.raiseToBb} ·</span>
+                  )} +{wager.addedBb} BB
+                </span>
+              ) : null}
               {seat.details}
             </div>
           )
