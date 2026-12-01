@@ -2,6 +2,8 @@ import { clientEntry, on } from 'remix/component'
 import type { Handle } from 'remix/component'
 
 import { routes } from '../../../routes.ts'
+import type { LocaleCode } from '../../../ui/public/i18n.ts'
+import { LocaleScope, watchLocale } from '../../../ui/public/locale-scope.tsx'
 import { WorkbenchIcon, type IconName } from '../../../ui/public/icons.tsx'
 import { gradeHandWithBrowserCfr, isCfrAbortError } from './analyze-browser-cfr.ts'
 import { AnalyzeDecisionProfile } from './analyze-decision-profile.tsx'
@@ -101,7 +103,8 @@ function parseReportParamsFromPath(pathname: string): {
 
 export const AnalyzePage = clientEntry(
   import.meta.url,
-  function AnalyzePage(handle: Handle<{ active?: boolean; subpage?: string }>) {
+  function AnalyzePage(handle: Handle<{ active?: boolean; subpage?: string; initialLocale?: LocaleCode }>) {
+    const locale = watchLocale(handle, handle.props.initialLocale)
     let sectionOverride: AnalyzeSection | null = null
     let lastPropSubpage: string | undefined
 
@@ -997,7 +1000,7 @@ export const AnalyzePage = clientEntry(
         }
       }
 
-      return (
+      const workspace = (
         <section
           id="analyze"
           data-view="analyze"
@@ -1280,6 +1283,7 @@ export const AnalyzePage = clientEntry(
           />
         </section>
       )
+      return <LocaleScope locale={locale()}>{workspace}</LocaleScope>
     }
   },
 )

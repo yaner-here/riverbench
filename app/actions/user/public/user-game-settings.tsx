@@ -1,4 +1,6 @@
 import { on } from 'remix/component'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { getUserCopy } from './user-copy.ts'
 import type { Handle } from 'remix/component'
 
 type UserGameSettingsProps = {
@@ -16,6 +18,8 @@ type UserGameSettingsProps = {
 
 export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = getUserCopy(locale)
     const {
       cashType,
       cashRake,
@@ -32,9 +36,9 @@ export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
     return (
       <div class="rw-surface flex flex-col gap-5 p-5" data-tst="solver-settings">
         <div data-tst="analyzer-settings-card-cash">
-          <strong class="text-[15px] text-text-primary">Cash Default Solution</strong>
+          <strong class="text-[15px] text-text-primary">{copy.cashTitle}</strong>
           <p class="mt-0.5 text-[12px] text-text-secondary">
-            导入 Cash 手牌时默认匹配的求解树类型与抽水结构：
+            {copy.cashDescription}
           </p>
           <div class="mt-2.5 flex flex-wrap gap-3">
             <div class="rw-toggle-group">
@@ -46,7 +50,7 @@ export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
                   aria-pressed={cashType === tOpt}
                   mix={on('click', () => onCashTypeClick(tOpt))}
                 >
-                  {tOpt}
+                  {copy.solutions[tOpt]}
                 </button>
               ))}
             </div>
@@ -67,9 +71,9 @@ export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
         </div>
 
         <div class="border-t border-white/[0.06] pt-4" data-tst="analyzer-settings-card-spins">
-          <strong class="text-[15px] text-text-primary">Spins Default Solution</strong>
+          <strong class="text-[15px] text-text-primary">{copy.spinsTitle}</strong>
           <p class="mt-0.5 text-[12px] text-text-secondary">
-            Spin & Go 赛制默认策略复杂度与前位 Limp 开关：
+            {copy.spinsDescription}
           </p>
           <div class="mt-2.5 flex flex-wrap gap-3">
             <div class="rw-toggle-group">
@@ -81,7 +85,7 @@ export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
                   aria-pressed={spinsType === tOpt}
                   mix={on('click', () => onSpinsTypeClick(tOpt))}
                 >
-                  {tOpt}
+                  {copy.solutions[tOpt]}
                 </button>
               ))}
             </div>
@@ -94,7 +98,7 @@ export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
                   aria-pressed={spinsLimps === l}
                   mix={on('click', () => onSpinsLimpsClick(l))}
                 >
-                  Limps: {l}
+                  {copy.limps[l]}
                 </button>
               ))}
             </div>
@@ -102,9 +106,9 @@ export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
         </div>
 
         <div class="border-t border-white/[0.06] pt-4" data-tst="analyzer-settings-card-mtt">
-          <strong class="text-[15px] text-text-primary">MTT Default Solution</strong>
+          <strong class="text-[15px] text-text-primary">{copy.mttTitle}</strong>
           <p class="mt-0.5 text-[12px] text-text-secondary">
-            锦标赛手牌分析时的默认 ICM / ChipEV 匹配规则：
+            {copy.mttDescription}
           </p>
           <div class="mt-2.5 flex flex-wrap gap-3">
             <div class="rw-toggle-group">
@@ -116,7 +120,7 @@ export function UserGameSettings(handle: Handle<UserGameSettingsProps>) {
                   aria-pressed={mttMode === mode}
                   mix={on('click', () => onMttModeClick(mode))}
                 >
-                  {mode}
+                  {mode === 'Auto' ? copy.automatic : mode === 'ChipEV' ? 'Chip EV' : mode}
                 </button>
               ))}
             </div>

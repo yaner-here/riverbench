@@ -1,5 +1,7 @@
 import { routes } from '../../routes.ts'
 import type { GradeKind } from './icons.tsx'
+import type { LocaleCode } from './i18n.ts'
+import { englishGuides } from './guide-content-en.ts'
 
 export type GuideLink = readonly [label: string, url: string]
 
@@ -40,7 +42,7 @@ export interface Guide {
   concepts?: readonly GuideConceptItem[]
 }
 
-export const guides = {
+const guides = {
   study: {
     title: '研究指南',
     badge: '预计算 GTO 库 + 浏览器 CFR',
@@ -51,7 +53,7 @@ export const guides = {
         title: '选择局面、读取范围',
         subtitle: '策略矩阵与精确组合',
         steps: [
-          '在 Study 选择街道、公共牌和决策节点。等待载入后，先确认动作列与你要比较的节点一致。',
+          '在策略研究页选择街道、公共牌和决策节点。等待载入后，先确认动作列与你要比较的节点一致。',
           '点选矩阵里的牌型，查看可用的花色组合和各动作频率。公共牌阻挡的组合不应当计入。',
           '右侧双列检查器同屏展示精确组合、筛选器、行动总览、范围总结与阻断牌效应，无需反复切换选项卡。',
         ],
@@ -61,8 +63,8 @@ export const guides = {
         title: '看清数据覆盖与自定义求解',
         subtitle: '聚合报告与 Web Worker CFR',
         steps: [
-          '先查看当前解的模型标签：命中预计算库时毫秒级返回精确策略，未命中或自定义节点由浏览器 Web Worker 实时 CFR 求解。',
-          '聚合报告支持按花色、成对、连接性与子集筛选翻牌面，快速提炼整体 C-Bet 与过牌频率规律。',
+          '先查看当前解的模型标签：命中预计算库时毫秒级返回精确策略，未命中或自定义节点由浏览器后台线程 实时 CFR 求解。',
+          '聚合报告支持按花色、成对、连接性与子集筛选翻牌面，快速提炼整体持续下注与过牌频率规律。',
         ],
         links: [['打开聚合报告', routes.study.section.href({ section: 'reports' })]],
       },
@@ -79,15 +81,15 @@ export const guides = {
   },
   practice: {
     title: '训练指南',
-    badge: '本地 GTO 决策库 + 浏览器 Web Worker CFR',
-    intro: '一站式掌握 GTO 训练器、左侧练习预设管理、5 级评分体系、范围构建器，以及「对局集 · 对局 · Turn」三级复盘工作流。',
+    badge: '本地 GTO 决策库 + 浏览器后台线程 CFR',
+    intro: '一站式掌握 GTO 训练器、左侧练习预设管理、5 级评分体系、范围构建器，以及对局集、手牌和逐步决策的复盘流程。',
     returnLink: ['返回决策训练', routes.practice.section.href({ section: 'trainer' })],
     sections: [
       {
         title: '使用训练器与左侧练习预设栏',
         subtitle: '1–4 桌实战对抗 · 预设全生命周期管理',
         steps: [
-          '在训练器左侧边栏可浏览「全部预设 / 我的练习预设 / 系统练习预设」，支持按赛制、仅收藏、关键词以及多选标签下拉框快速筛选。',
+          '展开训练器左侧的「预设」后可浏览「全部预设 / 我的练习预设 / 系统练习预设」，支持按赛制、仅收藏、关键词以及多选标签下拉框快速筛选。',
           '点击「+ 新建预设」可自定义解算库、筹码深度、起始街、底池类型与双方位置；也可克隆系统预设、编辑或通过 JSON 批量导入导出。',
           '点击任意预设的「开始练习」或牌桌下方「开始训练」即可发牌作答；点击「所有设置」可配置 1–4 桌同屏、牌面纹理、手牌过滤、RNG 骰子、频率输入模式、时间银行与学习模式。',
         ],
@@ -105,7 +107,7 @@ export const guides = {
       },
       {
         title: '给范围里的牌型填写频率',
-        subtitle: '范围构建器 (Range Builder)',
+        subtitle: '范围构建器',
         steps: [
           '在范围矩阵中选择画笔动作与频率权重（如 25% / 50% / 100%），点击或拖拽涂抹 169 格起手牌范围，训练完整范围构建能力。',
           '支持简易 / 中级 / 困难三档评分容差，随时撤销、重做或重置；提交后逐格对比 GTO 参考频率并自动记录历史准确率。',
@@ -114,11 +116,11 @@ export const guides = {
         links: [['打开范围构建器', routes.practice.section.href({ section: 'range-builder' })]],
       },
       {
-        title: '沿对局集、对局与 Turn 复盘并追踪统计',
+        title: '沿对局集、手牌与逐步决策复盘并追踪统计',
         subtitle: '三层实体互引用 · 长期数据下钻',
         steps: [
-          '每次训练自动归档至本机 SQLite：多个 Turn（单步决策）构成一局（对局），多个对局构成一个对局集（Session）。',
-          '在「对局集」中可展开预览对局与 Turn 标签、进入对局集详情重命名/筛选；在「全部对局」中可点击「所属对局集」或任意 Turn 芯片互相跳转定位，并一键打开 Study 复盘。',
+          '每次训练自动归档至本机 SQLite：每手牌包含多个决策，每个对局集包含多手牌。',
+          '在「对局集」中可展开预览手牌与决策标签、进入对局集详情重命名/筛选；在「全部对局」中可点击「所属对局集」或任意决策标签互相跳转定位，并一键打开策略研究页复盘。',
           '在「统计数据」按赛制追踪累计手数、GTO 均分、最近 100 手得分曲线及 6 种底池类型（SRP / 3bet / 4bet / 5bet / iso / limp），点击任意底池卡片直达对应对局列表。',
         ],
         links: [
@@ -157,30 +159,30 @@ export const guides = {
         grade: 'blunder',
         label: '巨大错误',
         scoreHint: 'GTO 0% – 34%',
-        desc: '严重漏招（例如在极高 EV 节点误弃或极端反向尺度），建议收藏该对局并按 Shift+S 在 Study 中深挖。',
+        desc: '严重漏招（例如在极高 EV 节点误弃或极端反向尺度），建议收藏该对局并按 Shift+S 查看此局面的策略。',
       },
     ],
     hotkeys: [
-      { keys: ['1', '2', '3', '4'], action: '快速执行行动', detail: '依次对应当前聚焦牌桌的第 1 至第 4 个行动按钮（如 Fold / Check / Call / Bet）。' },
+      { keys: ['1', '2', '3', '4'], action: '快速执行行动', detail: '依次对应当前聚焦牌桌的第 1 至第 4 个行动按钮（如 弃牌 / 过牌 / 跟注 / 下注）。' },
       { keys: ['E'], action: '下一手牌', detail: '在当前牌桌立即发出一手新牌（输入法或弹窗打开时自动屏蔽，防止误触）。' },
       { keys: ['R'], action: '重玩当前手牌', detail: '保留当前相同的公共牌、起手牌与初始行动线重新作答，适合验证不同决策分支。' },
-      { keys: ['Shift', 'S'], action: '在 Study 学习此场景', detail: '携带当前对局的解算库、筹码深度、牌面与行动线直接跳转 Study 完整策略视图。' },
+      { keys: ['Shift', 'S'], action: '学习此局面', detail: '携带当前对局的解算库、筹码深度、牌面与行动线直接打开完整策略视图。' },
     ],
     concepts: [
       {
         badge: '层级模型',
-        title: '对局集 (Session) ⇄ 对局 (Hand) ⇄ Turn',
-        desc: '一次训练过程保存为一个「对局集」，包含若干「对局」，每局由翻前到河牌的多个「Turn」组成；三者在列表中均可互相点击跳转定位。',
+        title: '对局集、手牌与逐步决策',
+        desc: '一次训练过程保存为一个「对局集」，包含若干「对局」，每局由翻前到河牌的多次决策组成；三者在列表中均可互相点击跳转定位。',
       },
       {
         badge: '双引擎求解',
-        title: '预计算 GTO 库 + 浏览器 Web Worker CFR',
-        desc: '常见标准节点直接命中 14MB 本地预计算 GTO 库；自定义牌面、范围或冷门分支自动在浏览器后台 Web Worker 求解，完全离线本地运行。',
+        title: '预计算 GTO 库 + 浏览器后台线程 CFR',
+        desc: '常见标准节点直接命中 14MB 本地预计算 GTO 库；自定义牌面、范围或冷门分支自动在浏览器后台线程 求解，完全离线本地运行。',
       },
       {
         badge: '数据隔离',
         title: '本地 SQLite 持久化',
-        desc: '你的预设、对局集、逐局 Turn 记录、收藏标星与统计曲线全部保存在本地账户隔离存储中，刷新或重启后不丢失。',
+        desc: '你的预设、对局集、每手牌的逐步决策、收藏标星与统计曲线全部保存在本地账户隔离存储中，刷新或重启后不丢失。',
       },
     ],
   },
@@ -203,9 +205,9 @@ export const guides = {
         title: '查看原始决策而不是模型改写的路线',
         subtitle: '逐街回放与决策对比',
         steps: [
-          '在 Hands 筛选后点击牌号。普通步进按记录展示动作和公共牌；即使翻牌已全下，仍可查看已记录的转牌和河牌。',
-          '回放会用当前公共牌估算 Hero 的德州摊牌权益，未亮牌的对手按随机底牌计算。选中 Hero 面对下注的行动可查看跟注所需的最低权益。',
-          '「上一／下一英雄决策」只跳到实际选择，不把发牌、下盲注或收底池算作决策。原始金额与模型的动作频率、EV 是两套数据。模型结果没覆盖的动作不按零损失处理。',
+          '在手牌列表筛选后点击牌号。普通步进按记录展示动作和公共牌；即使翻牌已全下，仍可查看已记录的转牌和河牌。',
+          '回放会用当前公共牌估算自己在摊牌时的权益，未亮牌的对手按随机底牌计算。选中自己面对下注的行动可查看跟注所需的最低权益。',
+          '「上一次／下一次自己的决策」只跳到实际选择，不把发牌、下盲注或收底池算作决策。原始金额与模型的动作频率、EV 是两套数据。模型结果没覆盖的动作不按零损失处理。',
         ],
         links: [],
       },
@@ -213,8 +215,8 @@ export const guides = {
         title: '区分实际盈亏和模型损失',
         subtitle: '结果曲线与自定义筛选统计',
         steps: [
-          'Results 的实际净额按有结算样本的手牌统计，模型 EV 损失按已评分决策统计；不是全下调整 EV。',
-          'Stats 可保存筛选配置并重新应用；换一批牌谱后，样本随当前筛选重新计算。',
+          '「结果」中的实际净额按有结算样本的手牌统计，模型 EV 损失按已评分决策统计；不是全下调整 EV。',
+          '在「统计」中可保存筛选配置并重新应用；换一批牌谱后，样本随当前筛选重新计算。',
         ],
         links: [['打开分析报告（结果 · 统计 · GTO）', routes.analyze.section.href({ section: 'reports' })]],
       },
@@ -225,4 +227,8 @@ export const guides = {
 export type GuideGroup = keyof typeof guides
 export function isGuideGroup(group: string): group is GuideGroup {
   return Object.hasOwn(guides, group)
+}
+
+export function getGuide(group: GuideGroup, locale: LocaleCode): Guide {
+  return locale === 'zh' ? guides[group] : englishGuides[group]
 }

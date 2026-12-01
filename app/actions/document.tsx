@@ -4,7 +4,8 @@ import { ImportMap } from 'remix/component/server'
 
 import type { PublicUser } from '../data/storage/interfaces.ts'
 import { WorkbenchGuide } from '../ui/guide.tsx'
-import { guides, isGuideGroup } from '../ui/public/guide-content.ts'
+import { isGuideGroup } from '../ui/public/guide-content.ts'
+import { localeHtmlLang, t, type LocaleCode, type TranslationKey } from '../ui/public/i18n.ts'
 import { WorkbenchNavigation, type WorkbenchPage } from '../ui/public/navigation.tsx'
 import { AnalyzePage } from './analyze/page.tsx'
 import { DashboardView } from './dashboard-page.tsx'
@@ -27,17 +28,24 @@ export interface DocumentProps {
   nonce?: string
   studyLocation?: StudyUrlParams
   currentUser?: PublicUser | null
+  locale?: LocaleCode
 }
 
-const titles: Record<WorkbenchPage, string> = {
-  dashboard: 'Dashboard',
-  play: 'Play',
-  study: 'Solutions',
-  practice: 'Practice',
-  analyze: 'Analyze',
-  user: 'Settings',
-  login: 'Sign In',
-}
+const titleKeys = {
+  dashboard: 'page.dashboard',
+  play: 'page.play',
+  study: 'page.study',
+  practice: 'page.practice',
+  analyze: 'page.analyze',
+  user: 'page.user',
+  login: 'page.login',
+} as const satisfies Record<WorkbenchPage, TranslationKey>
+
+const guideTitleKeys = {
+  study: 'help.studyGuide',
+  practice: 'help.practiceGuide',
+  analyze: 'help.analyzeGuide',
+} as const
 
 const SPECULATION_RULES_JSON = JSON.stringify({
   tag: 'riverbench-nav-prefetch',
@@ -71,19 +79,21 @@ export function Document(handle: Handle<DocumentProps>) {
       nonce,
       scriptEntry,
       currentUser = null,
+      locale = 'zh',
     } = handle.props
     const guide = subpage === 'guide' && isGuideGroup(page) ? page : null
+    const titleKey = guide ? guideTitleKeys[guide] : page === 'login' && subpage === 'register' ? 'page.register' : titleKeys[page]
 
     return (
-      <html lang="zh-CN">
+      <html lang={localeHtmlLang(locale)} data-locale={locale} data-title-key={titleKey}>
         <head>
           <meta charSet="utf-8" />
           <meta name="viewport" content="width=device-width,initial-scale=1" />
           <meta name="color-scheme" content="dark light" />
           <meta name="text-scale" content="scale" />
-          <meta name="description" content="RiverBench · 基于 Remix 3 + Bun 构建的德州扑克 GTO 求解与复盘工作台。" />
+          <meta name="description" content={t('page.description', locale)} />
           <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-          <title>{(guide ? guides[guide].title : titles[page]) + ' - RiverBench'}</title>
+          <title>{t(titleKey, locale) + ' - RiverBench'}</title>
           <meta name="rw-cfr-worker" content={cfrWorkerHref} />
           <meta name="rw-gto-wasm" content={gtoWasmHref} />
           <link rel="stylesheet" href={styles} />
@@ -107,24 +117,24 @@ export function Document(handle: Handle<DocumentProps>) {
           data-user-email={currentUser?.email ?? ''}
           data-user-tier={currentUser?.subscriptionTier ?? ''}
         >
-          {page !== 'login' && <WorkbenchNavigation page={page} subpage={subpage} />}
+          {page !== 'login' && <WorkbenchNavigation page={page} subpage={subpage} initialLocale={locale} />}
           <main class="rw-main min-w-0">
             {guide ? (
-              <WorkbenchGuide active={guide} />
+              <WorkbenchGuide active={guide} locale={locale} />
             ) : page === 'login' ? (
-              <LoginPage mode={subpage === 'register' ? 'register' : 'login'} />
+              <LoginPage mode={subpage === 'register' ? 'register' : 'login'} initialLocale={locale} />
             ) : page === 'dashboard' ? (
-              <DashboardView />
+              <DashboardView initialLocale={locale} />
             ) : page === 'play' ? (
-              <WorkbenchPlay />
+              <WorkbenchPlay initialLocale={locale} />
             ) : page === 'study' ? (
-              <StudyPage active subpage={subpage} initialLocation={handle.props.studyLocation} />
+              <StudyPage active subpage={subpage} initialLocation={handle.props.studyLocation} initialLocale={locale} />
             ) : page === 'practice' ? (
-              <PracticePage active subpage={subpage} />
+              <PracticePage active subpage={subpage} initialLocale={locale} />
             ) : page === 'analyze' ? (
-              <AnalyzePage active subpage={subpage} />
+              <AnalyzePage active subpage={subpage} initialLocale={locale} />
             ) : (
-              <UserPage section={subpage} />
+              <UserPage section={subpage} initialLocale={locale} />
             )}
           </main>
         </body>

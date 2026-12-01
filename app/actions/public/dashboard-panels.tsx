@@ -4,16 +4,18 @@ import type { Handle } from 'remix/component'
 import { type TranslationKey } from '../../ui/public/i18n.ts'
 import { WorkbenchIcon, GradeBadgeIcon } from '../../ui/public/icons.tsx'
 import { routeHref } from '../../ui/public/navigation.tsx'
+import type { dashboardCopy } from './dashboard-copy.ts'
 
 type DashboardShortcutsProps = {
   tr: (key: TranslationKey) => string
+  copy: ReturnType<typeof dashboardCopy>
   openEditModal: () => void
   selectedTiles: ShortcutTile[]
 }
 
 export function DashboardShortcuts(handle: Handle<DashboardShortcutsProps>) {
   return () => {
-    const { tr, openEditModal, selectedTiles } = handle.props
+    const { tr, copy, openEditModal, selectedTiles } = handle.props
 
     return (
       <div class="rw-surface flex flex-col gap-3 p-4">
@@ -23,8 +25,8 @@ export function DashboardShortcuts(handle: Handle<DashboardShortcutsProps>) {
             type="button"
             class="rw-icon-btn"
             data-tst="edit-dashboard-btn"
-            aria-label="编辑仪表盘链接"
-            title="自定义仪表盘"
+            aria-label={copy.editLinks}
+            title={tr('dash.editModalTitle')}
             mix={on('click', openEditModal)}
           >
             <WorkbenchIcon name="edit" class="h-5 w-5" />
@@ -58,6 +60,7 @@ export function DashboardShortcuts(handle: Handle<DashboardShortcutsProps>) {
 
 type DashboardProgressProps = {
   tr: (key: TranslationKey) => string
+  copy: ReturnType<typeof dashboardCopy>
   practiceStats: PracticeTelemetry
   pTotalMoves: number
   pPct: (v: number) => string
@@ -67,7 +70,7 @@ type DashboardProgressProps = {
 
 export function DashboardProgress(handle: Handle<DashboardProgressProps>) {
   return () => {
-    const { tr, practiceStats, pTotalMoves, pPct, analyzeStats, aTotalBars } = handle.props
+    const { tr, copy, practiceStats, pTotalMoves, pPct, analyzeStats, aTotalBars } = handle.props
 
     return (
       <div class="grid grid-cols-1 gap-3.5 md:grid-cols-2">
@@ -77,7 +80,7 @@ export function DashboardProgress(handle: Handle<DashboardProgressProps>) {
               <span class="text-[15px] font-semibold text-text-primary">{tr('dash.practiceStats')}</span>
               {practiceStats.hydrated ? (
                 <span class="rounded-full bg-primary-main/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary-main">
-                  LIVE
+                  {copy.live}
                 </span>
               ) : null}
             </div>
@@ -103,7 +106,7 @@ export function DashboardProgress(handle: Handle<DashboardProgressProps>) {
               <div class="rw-kpi-value text-primary-main">{practiceStats.gtoScoreAvg}%</div>
             </div>
           </div>
-          <div class="rw-grade-bar" aria-label="动作评分分布">
+          <div class="rw-grade-bar" aria-label={copy.practiceGrades}>
             {pTotalMoves > 0 ? (
               <>
                 <span style={{ width: pPct(practiceStats.gradingCounts.best), background: 'var(--app-clr-best_move)' }} />
@@ -118,12 +121,12 @@ export function DashboardProgress(handle: Handle<DashboardProgressProps>) {
           </div>
           <div class="flex flex-wrap justify-between gap-2 text-[11px] text-text-secondary tabular-nums">
             <span class="inline-flex items-center gap-1">
-              <GradeBadgeIcon grade="best" /> 最佳 {practiceStats.gradingCounts.best}
+              <GradeBadgeIcon grade="best" /> {copy.grades.best} {practiceStats.gradingCounts.best}
             </span>
-            <span>正确 {practiceStats.gradingCounts.correct}</span>
-            <span>存疑 {practiceStats.gradingCounts.inaccuracy}</span>
-            <span>错误 {practiceStats.gradingCounts.mistake}</span>
-            <span class="text-[var(--app-clr-blunder)]">巨大错误 {practiceStats.gradingCounts.blunder}</span>
+            <span>{copy.grades.correct} {practiceStats.gradingCounts.correct}</span>
+            <span>{copy.grades.inaccuracy} {practiceStats.gradingCounts.inaccuracy}</span>
+            <span>{copy.grades.mistake} {practiceStats.gradingCounts.mistake}</span>
+            <span class="text-[var(--app-clr-blunder)]">{copy.grades.blunder} {practiceStats.gradingCounts.blunder}</span>
           </div>
         </a>
 
@@ -133,7 +136,7 @@ export function DashboardProgress(handle: Handle<DashboardProgressProps>) {
               <span class="text-[15px] font-semibold text-text-primary">{tr('dash.analyzeStats')}</span>
               {analyzeStats.hydrated ? (
                 <span class="rounded-full bg-primary-main/15 px-1.5 py-0.5 text-[10px] font-semibold text-primary-main">
-                  LIVE
+                  {copy.live}
                 </span>
               ) : null}
             </div>
@@ -157,7 +160,7 @@ export function DashboardProgress(handle: Handle<DashboardProgressProps>) {
               </div>
             </div>
           </div>
-          <div class="rw-grade-bar" aria-label="牌谱评分分布">
+          <div class="rw-grade-bar" aria-label={copy.analyzeGrades}>
             {aTotalBars > 0 ? (
               <>
                 <span style={{ width: `${analyzeStats.gradeBars.best}%`, background: 'var(--app-clr-best_move)' }} />
@@ -171,8 +174,8 @@ export function DashboardProgress(handle: Handle<DashboardProgressProps>) {
             )}
           </div>
           <div class="flex justify-between text-[11px] text-text-secondary tabular-nums">
-            <span>EV损失/100手 {analyzeStats.avgEvLossPer100HandsBb} bb</span>
-            <span>频率差异 {analyzeStats.freqDiffPct}%</span>
+            <span>{copy.lossPer100Hands} {analyzeStats.avgEvLossPer100HandsBb} bb</span>
+            <span>{copy.frequencyDifference} {analyzeStats.freqDiffPct}%</span>
           </div>
         </a>
       </div>
@@ -181,6 +184,7 @@ export function DashboardProgress(handle: Handle<DashboardProgressProps>) {
 }
 
 type DashboardUpdatesProps = {
+  copy: ReturnType<typeof dashboardCopy>
   feedFilter: '所有' | '指南' | '公告' | '文章'
   totalPages: number
   page: number
@@ -191,7 +195,7 @@ type DashboardUpdatesProps = {
 
 export function DashboardUpdates(handle: Handle<DashboardUpdatesProps>) {
   return () => {
-    const { feedFilter, totalPages, page, slice, onFeedFilterClick, onFeedPageClick } = handle.props
+    const { copy, feedFilter, totalPages, page, slice, onFeedFilterClick, onFeedPageClick } = handle.props
 
     return (
       <div class="rw-surface flex flex-col gap-3.5 p-4">
@@ -205,7 +209,7 @@ export function DashboardUpdates(handle: Handle<DashboardUpdatesProps>) {
                 aria-pressed={feedFilter === tab}
                 mix={on('click', () => onFeedFilterClick(tab))}
               >
-                {tab}
+                {copy.filter[tab]}
               </button>
             ))}
           </div>
@@ -238,7 +242,7 @@ export function DashboardUpdates(handle: Handle<DashboardUpdatesProps>) {
                   <p class="mt-1 text-[12px] leading-relaxed text-text-secondary">{item.excerpt}</p>
                 </div>
                 <div class="flex items-center gap-2.5 text-[11px] text-text-secondary">
-                  <span class="rounded-xs bg-paper-elevation5 px-2 py-0.5 text-text-primary">{item.kind}</span>
+                  <span class="rounded-xs bg-paper-elevation5 px-2 py-0.5 text-text-primary">{copy.filter[item.kind]}</span>
                   <span>{item.date}</span>
                 </div>
               </div>
@@ -250,16 +254,17 @@ export function DashboardUpdates(handle: Handle<DashboardUpdatesProps>) {
   }
 }
 
-export function DashboardResources() {
+export function DashboardResources(handle: Handle<{ copy: ReturnType<typeof dashboardCopy> }>) {
   return () => {
+    const { copy } = handle.props
     return (
-      <aside class="rw-dash-aside flex min-w-0 flex-col gap-4" aria-label="策略术语">
+      <aside class="rw-dash-aside flex min-w-0 flex-col gap-4" aria-label={copy.resources}>
 
         <div class="rw-surface flex flex-col gap-2 p-4">
-          <div class="text-[11px] font-semibold text-info-main">词汇表 · Glossary</div>
-          <div class="text-[14px] font-semibold text-text-primary">OVERBET</div>
+          <div class="text-[11px] font-semibold text-info-main">{copy.glossary}</div>
+          <div class="text-[14px] font-semibold text-text-primary">{copy.overbet}</div>
           <p class="text-[12px] text-text-secondary">
-            Any bet made postflop that is larger than the size of the pot.
+            {copy.overbetDefinition}
           </p>
         </div>
       </aside>

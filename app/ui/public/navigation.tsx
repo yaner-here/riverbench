@@ -19,14 +19,11 @@ import {
   toggleFocusMode,
 } from './hotkeys-engine.ts'
 import {
-  LANG_CHANGE_EVENT,
-  getLocale,
-  isSupportedLocale,
-  setLocale,
   t,
   type LocaleCode,
   type TranslationKey,
 } from './i18n.ts'
+import { watchLocale } from './locale-scope.tsx'
 import { WorkbenchIcon, RiverWordmarkSvg, type IconName } from './icons.tsx'
 import { navigationLinkIndex } from './navigation-keys.ts'
 import {
@@ -48,29 +45,25 @@ export interface MegaTile {
   tst: string
   titleKey: TranslationKey
   subKey: TranslationKey
-  title: string
-  subTitle: string
   icon: IconName
   isNew?: boolean
 }
 
 export interface MegaMenuGroup {
-  label: string
   labelKey: TranslationKey
-  name: string
+  menuKey: TranslationKey
   defaultSub: string
-  guideTitle: string
+  guideKey: TranslationKey
   guideHref: string
   rows: ReadonlyArray<MegaTile>
 }
 
 export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> = {
   study: {
-    label: '学习',
     labelKey: 'nav.study',
-    name: 'Study',
+    menuKey: 'nav.studyMenu',
     defaultSub: 'strategy',
-    guideTitle: 'Study guide',
+    guideKey: 'help.studyGuide',
     guideHref: '/study/guide',
     rows: [
       {
@@ -79,18 +72,15 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
         tst: 'study-menu-link-StudySolutions',
         titleKey: 'mega.study.solutions',
         subKey: 'mega.study.solutionsSub',
-        title: '学习',
-        subTitle: 'Study any spot you want',
         icon: 'study',
       },
     ],
   },
   practice: {
-    label: '站内练习',
     labelKey: 'nav.practice',
-    name: 'Practice',
+    menuKey: 'nav.practiceMenu',
     defaultSub: 'play',
-    guideTitle: 'Practice guide',
+    guideKey: 'help.practiceGuide',
     guideHref: '/practice/guide',
     rows: [
       {
@@ -99,8 +89,6 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
         tst: 'practice-menu-link-PracticeTrainer',
         titleKey: 'mega.practice.trainer',
         subKey: 'mega.practice.trainerSub',
-        title: '训练器',
-        subTitle: 'Play vs. GTO opponent',
         icon: 'trainer',
       },
       {
@@ -109,8 +97,6 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
         tst: 'practice-menu-link-PracticeRangeBuilder',
         titleKey: 'mega.practice.range',
         subKey: 'mega.practice.rangeSub',
-        title: '范围构建',
-        subTitle: 'Practice range construction',
         icon: 'range',
       },
       {
@@ -119,8 +105,6 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
         tst: 'practice-menu-link-PracticeSessions',
         titleKey: 'mega.practice.sessions',
         subKey: 'mega.practice.sessionsSub',
-        title: '对局集',
-        subTitle: '回顾对局集、对局与 Turn',
         icon: 'sessions',
       },
       {
@@ -129,18 +113,15 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
         tst: 'practice-menu-link-PracticeStats',
         titleKey: 'mega.practice.stats',
         subKey: 'mega.practice.statsSub',
-        title: '统计数据',
-        subTitle: 'Check your overall performance',
         icon: 'stats',
       },
     ],
   },
   analyze: {
-    label: '站外分析',
     labelKey: 'nav.analyze',
-    name: 'Analyze',
+    menuKey: 'nav.analyzeMenu',
     defaultSub: 'hands',
-    guideTitle: 'Analyze guide',
+    guideKey: 'help.analyzeGuide',
     guideHref: '/analyze/guide',
     rows: [
       {
@@ -149,8 +130,6 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
         tst: 'analyze-menu-link-AnalyzeHandsV4',
         titleKey: 'mega.analyze.hands',
         subKey: 'mega.analyze.handsSub',
-        title: '手牌',
-        subTitle: 'Study analyzed hands',
         icon: 'hands',
       },
       {
@@ -159,8 +138,6 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
         tst: 'analyze-menu-link-GtoReports',
         titleKey: 'mega.analyze.reports',
         subKey: 'mega.analyze.reportsSub',
-        title: '分析报告',
-        subTitle: '结果曲线、统计数据与 GTO 偏差报告',
         icon: 'gtoReports',
         isNew: true,
       },
@@ -170,8 +147,6 @@ export const megaMenus: Record<'study' | 'practice' | 'analyze', MegaMenuGroup> 
         tst: 'analyze-menu-link-AnalyzeFilesV4',
         titleKey: 'mega.analyze.uploads',
         subKey: 'mega.analyze.uploadsSub',
-        title: '上传',
-        subTitle: 'Analyze your game',
         icon: 'uploads',
       },
     ],
@@ -275,13 +250,13 @@ export function fetchAuthMeOnce(force = false): Promise<AuthMePayload | null> {
 
 export const WorkbenchNavigation = clientEntry(
   import.meta.url,
-  function WorkbenchNavigation(handle: Handle<{ page?: WorkbenchPage; subpage?: string }>) {
+  function WorkbenchNavigation(handle: Handle<{ page?: WorkbenchPage; subpage?: string; initialLocale?: LocaleCode }>) {
     let variant: PokerVariant = 'nlholdem'
     let ploExpanded = false
     let activeMega: MegaGroup | null = null
     let popover: HeaderPopover | null = null
     let focusMode = false
-    let locale: LocaleCode = 'zh'
+    const locale = watchLocale(handle, handle.props.initialLocale)
     let closeTimer: ReturnType<typeof setTimeout> | undefined
     let header: HTMLElement | undefined
     let navEl: HTMLElement | undefined
@@ -469,7 +444,7 @@ export const WorkbenchNavigation = clientEntry(
       e.preventDefault()
       const trimmed = promoCode.trim()
       if (!trimmed) {
-        promoError = '请输入优惠码或兑换码（例如 RIVER2026）。'
+        promoError = t('upgrade.missingCode', locale())
         promoFeedback = ''
         void handle.update()
         return
@@ -490,7 +465,7 @@ export const WorkbenchNavigation = clientEntry(
           user?: { subscriptionTier?: string; monthlyHandLimit?: number }
           error?: string
         }
-        if (!res.ok) throw new Error(data.error || '兑换失败。')
+        if (!res.ok) throw new Error(t('upgrade.redeemFailed', locale()))
         if (data.user?.subscriptionTier) {
           currentUser = {
             ...currentUser,
@@ -499,11 +474,12 @@ export const WorkbenchNavigation = clientEntry(
           }
         }
         invalidateAuthMeCache()
-        promoFeedback = `兑换码 ${data.code ?? trimmed.toUpperCase()} 已生效，当前方案：${tierDisplayLabel(currentUser.tier)}。`
+        promoFeedback = t('upgrade.redeemed', locale()).replace('{code}', data.code ?? trimmed.toUpperCase())
+          .replace('{plan}', tierDisplayLabel(currentUser.tier))
         promoCode = ''
         window.dispatchEvent(new CustomEvent('rwb:subscription-updated', { detail: data }))
-      } catch (err) {
-        promoError = err instanceof Error ? err.message : '兑换码无效。'
+      } catch {
+        promoError = t('upgrade.redeemFailed', locale())
       } finally {
         promoBusy = false
         void handle.update()
@@ -526,13 +502,6 @@ export const WorkbenchNavigation = clientEntry(
         }
       }
       focusMode = document.body.dataset.focusMode === 'true'
-      const savedLocale = getLocale()
-      if (savedLocale !== locale) {
-        locale = savedLocale
-        document.documentElement.lang = savedLocale === 'zh' ? 'zh-CN' : savedLocale
-        document.documentElement.setAttribute('data-locale', savedLocale)
-        void handle.update()
-      }
 
       const onPointerDown = (e: PointerEvent) => {
         if (e.target instanceof Node && !header?.contains(e.target)) {
@@ -553,13 +522,6 @@ export const WorkbenchNavigation = clientEntry(
         focusMode = typeof detail?.focusMode === 'boolean' ? detail.focusMode : document.body.dataset.focusMode === 'true'
         void handle.update()
       }
-      const onLangChange = (e: Event) => {
-        const next = (e as CustomEvent<{ locale?: LocaleCode }>).detail?.locale
-        if (next && isSupportedLocale(next)) {
-          locale = next
-          void handle.update()
-        }
-      }
       const onOpenUpload = () => {
         popover = null
         closeMega()
@@ -574,7 +536,6 @@ export const WorkbenchNavigation = clientEntry(
       document.addEventListener('pointerdown', onPointerDown, { signal: handle.signal })
       document.addEventListener('keydown', onKeyDown, { signal: handle.signal })
       window.addEventListener(FOCUS_MODE_EVENT, onFocusModeSync, { signal: handle.signal })
-      window.addEventListener(LANG_CHANGE_EVENT, onLangChange, { signal: handle.signal })
       window.addEventListener('rwb:open-upload', onOpenUpload, { signal: handle.signal })
       window.addEventListener('rwb:open-upgrade', onOpenUpgrade, { signal: handle.signal })
       handle.signal.addEventListener('abort', stopPending, { once: true })
@@ -596,9 +557,6 @@ export const WorkbenchNavigation = clientEntry(
             if (payload.settings.variant && payload.settings.variant !== 'nlholdem') {
               variant = payload.settings.variant
               ploExpanded = true
-            }
-            if (payload.settings.locale && isSupportedLocale(payload.settings.locale)) {
-              locale = await setLocale(payload.settings.locale, { persistRemote: false })
             }
             hydrateAppearanceFromServer(payload.settings)
             hydrateHotkeysFromServer(payload.settings)
@@ -624,7 +582,7 @@ export const WorkbenchNavigation = clientEntry(
     return () => {
       const page = handle.props.page ?? 'dashboard'
       const sub = handle.props.subpage ?? ''
-      const tr = (key: TranslationKey) => t(key, locale)
+      const tr = (key: TranslationKey) => t(key, locale())
       const tierLabel = tierDisplayLabel(currentUser.tier)
 
       const onPloExpandedPointerleave = () => {
@@ -645,7 +603,7 @@ export const WorkbenchNavigation = clientEntry(
       }
       const onPopoverClick = () => {
         popover = null
-        showToast('新手引导：顶部可切换 Hold’em / PLO 变体，点击“研究/练习/分析”进入对应工作台。')
+        showToast(tr('nav.tourMessage'))
       }
       const onPromoCodeInput = (e: Dispatched<Event, HTMLInputElement>) => {
         promoCode = e.currentTarget.value
@@ -661,7 +619,7 @@ export const WorkbenchNavigation = clientEntry(
         >
           <div class="rw-topbar-inner">
             <div class="rw-nav-left">
-              <a class="rw-logo-link" href={routeHref('dashboard')} aria-label="RiverBench 首页">
+              <a class="rw-logo-link" href={routeHref('dashboard')} aria-label={tr('nav.home')}>
                 <RiverWordmarkSvg />
               </a>
             </div>
@@ -750,7 +708,7 @@ export const WorkbenchNavigation = clientEntry(
           </div>
 
           {/* Persistent Notification Region & Top-Layer Manual Popover Toast */}
-          <div role="region" aria-label="通知">
+          <div role="region" aria-label={tr('nav.notifications')}>
             <div id="rw-live-announcer" class="visually-hidden" aria-live="polite" aria-atomic="true" />
             <div
               role="status"
@@ -771,7 +729,7 @@ export const WorkbenchNavigation = clientEntry(
               <button
                 type="button"
                 class="text-text-secondary hover:text-text-primary"
-                aria-label="关闭提示"
+                aria-label={tr('nav.dismiss')}
                 mix={on('click', () => dismissToast())}
               >
                 <WorkbenchIcon name="close" class="h-4 w-4" />
@@ -819,11 +777,13 @@ export interface LoginGateProps {
   mode?: 'login' | 'register'
   redirectTo?: string
   initialError?: string
+  initialLocale?: LocaleCode
 }
 
 export const LoginGateClient = clientEntry(
   import.meta.url,
   function LoginGateClient(handle: Handle<LoginGateProps>) {
+    const locale = watchLocale(handle, handle.props.initialLocale)
     let activeTab: 'login' | 'register' = handle.props.mode === 'register' ? 'register' : 'login'
     let email = ''
     let displayName = ''
@@ -871,7 +831,7 @@ export const LoginGateClient = clientEntry(
       const qMode = params.get('mode')
       const qErr = params.get('error')
       if (qMode === 'register') activeTab = 'register'
-      if (qErr === 'invalid_credentials') errorMsg = '邮箱或密码错误，请重试或使用下方演示账户。'
+      if (qErr === 'invalid_credentials') errorMsg = t('auth.invalidCredentials', locale())
       void handle.update()
     })
 
@@ -882,7 +842,7 @@ export const LoginGateClient = clientEntry(
     ) {
       busy = true
       errorMsg = ''
-      statusMsg = activeTab === 'register' ? '正在注册账户…' : '正在验证登录凭证…'
+      statusMsg = t(activeTab === 'register' ? 'auth.creatingAccount' : 'auth.verifying', locale())
       void handle.update()
       try {
         const res = await fetch(endpoint, {
@@ -892,13 +852,14 @@ export const LoginGateClient = clientEntry(
         })
         const data = (await res.json()) as { error?: string; user?: { email: string } }
         if (!res.ok) {
-          throw new Error(data.error || '认证失败，请检查输入信息。')
+          throw new Error(res.status === 401 ? t('auth.invalidCredentials', locale())
+            : t(activeTab === 'register' ? 'auth.registerFailed' : 'auth.loginFailed', locale()))
         }
-        statusMsg = `欢迎回来 ${data.user?.email ?? payload.email}，正在进入工作台…`
+        statusMsg = t('auth.welcomeBack', locale()).replace('{email}', data.user?.email ?? payload.email)
         void handle.update()
         window.location.assign(redirectTo || '/')
       } catch (err) {
-        errorMsg = err instanceof Error ? err.message : '认证请求失败。'
+        errorMsg = err instanceof Error && !(err instanceof TypeError) ? err.message : t('auth.requestFailed', locale())
         statusMsg = ''
       } finally {
         busy = false
@@ -908,6 +869,7 @@ export const LoginGateClient = clientEntry(
 
     return () => {
       const { redirectTo = '/' } = handle.props
+      const tr = (key: TranslationKey) => t(key, locale())
       const isRegister = activeTab === 'register'
       const actionUrl = isRegister ? routes.workbenchApi.authRegister.href() : routes.workbenchApi.authLogin.href()
 
@@ -940,13 +902,14 @@ export const LoginGateClient = clientEntry(
               <RiverWordmarkSvg class="h-11 w-auto shrink-0" />
             </a>
             <span class="rounded-full border border-primary-main/30 bg-primary-main/10 px-4 py-1 text-[14px] font-semibold text-primary-main">
-              RiverBench · 多用户隔离 SQLite 工作台
+              {tr('auth.subtitle')}
             </span>
           </div>
 
           <div class="rounded-lg border border-white/10 bg-paper-elevation1 p-6 shadow-elevation-9">
             {/* Segmented Mode Switcher */}
             <AuthModeTabs
+              tr={tr}
               onAuthTabKeyDown={onAuthTabKeyDown}
               isRegister={isRegister}
               switchAuthTab={switchAuthTab}
@@ -960,16 +923,15 @@ export const LoginGateClient = clientEntry(
 
             <div class="mb-4 flex flex-col gap-1 text-center">
               <h1 class="font-heading text-[22px] font-semibold text-text-primary">
-                {isRegister ? '注册 RiverBench' : '登录 RiverBench'}
+                {tr(isRegister ? 'auth.registerTitle' : 'auth.loginTitle')}
               </h1>
               <p class="text-[12px] text-text-secondary">
-                {isRegister
-                  ? '新账户自动获得独立手牌分析库、训练统计、外观与快捷键存储。'
-                  : '使用本地邮箱账户登录，或使用下方一键演示账号进入。'}
+                {tr(isRegister ? 'auth.registerDescription' : 'auth.loginDescription')}
               </p>
             </div>
 
             <AuthForm
+              tr={tr}
               isRegister={isRegister}
               actionUrl={actionUrl}
               email={email}

@@ -1,4 +1,6 @@
 import { on } from 'remix/component'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { getUserCopy, userPlanFeatureLabel, userPlanLabel } from './user-copy.ts'
 import type { Handle, Dispatched } from 'remix/component'
 import { routeHref } from '../../../ui/public/navigation.tsx'
 
@@ -18,40 +20,42 @@ type UserPlanSummaryProps = {
 
 export function UserPlanSummary(handle: Handle<UserPlanSummaryProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = getUserCopy(locale)
     const { userEmail, userTier, userDisplayName, quota, pct } = handle.props
 
     return (
       <div class="rw-surface flex flex-col gap-3.5 p-5">
         <div class="flex items-center justify-between border-b border-white/[0.06] pb-3">
-          <span class="text-[13px] text-text-secondary">Email</span>
+          <span class="text-[13px] text-text-secondary">{copy.email}</span>
           <div class="flex items-center gap-2">
             <strong class="text-[14px] text-text-primary" data-tst="account-email">
-              {userEmail || '未登录访客'}
+              {userEmail || copy.guest}
             </strong>
             <span class="rounded-full border border-primary-main/50 bg-primary-main/15 px-2 py-0.5 text-[10px] font-bold text-primary-main uppercase">
-              {userTier}
+              {userPlanLabel(userTier, locale)}
             </span>
           </div>
         </div>
 
         <div class="flex items-center justify-between border-b border-white/[0.06] pb-3">
-          <span class="text-[13px] text-text-secondary">Display Name</span>
+          <span class="text-[13px] text-text-secondary">{copy.displayName}</span>
           <strong class="text-[14px] text-text-primary">{userDisplayName || '—'}</strong>
         </div>
 
         <div class="flex flex-col gap-2 border-b border-white/[0.06] pb-3">
           <div class="flex items-center justify-between">
-            <span class="text-[13px] text-text-secondary">Analyze Hands Quota</span>
+            <span class="text-[13px] text-text-secondary">{copy.analyzeQuota}</span>
             <div class="flex items-center gap-2">
               <strong class="text-[13px] text-text-primary tabular-nums" data-tst="hands-usage-count">
-                {quota.usedHands.toLocaleString()} / {quota.limitHands.toLocaleString()} Hands
+                {copy.hands(quota.usedHands.toLocaleString(locale) + ' / ' + quota.limitHands.toLocaleString(locale))}
               </strong>
               <a
                 href={routeHref('user', 'subscription')}
                 data-tst="get-more-hands"
                 class="text-[12px] font-semibold text-primary-main hover:underline"
               >
-                扩充额度 →
+                {copy.getMoreHands}
               </a>
             </div>
           </div>
@@ -60,21 +64,21 @@ export function UserPlanSummary(handle: Handle<UserPlanSummaryProps>) {
           </div>
           <div class="flex justify-between text-[11px] text-text-secondary tabular-nums" data-tst="hands-usage-sub">
             <span>
-              已导入总手牌：{quota.totalHands} · 准确决策：{quota.correctMoves} · 失误：{quota.mistakeMoves}
+              {copy.handSummary(quota.totalHands, quota.correctMoves, quota.mistakeMoves)}
             </span>
-            <span>月度配额使用率 {pct}%</span>
+            <span>{copy.quotaUsage(pct)}</span>
           </div>
         </div>
 
         <div class="flex items-center justify-between">
-          <span class="text-[13px] text-text-secondary">Account Storage & Mode</span>
+          <span class="text-[13px] text-text-secondary">{copy.accountStorage}</span>
           {userEmail ? (
             <span class="text-[12px] text-text-secondary">
-              本地单机存储 · 当前登录：{userEmail}
+              {copy.signedIn(userEmail)}
             </span>
           ) : (
             <a href="/login" class="text-[12px] text-primary-main hover:underline">
-              前往登录
+              {copy.logIn}
             </a>
           )}
         </div>
@@ -94,6 +98,8 @@ type UserRedeemCodeFormProps = {
 
 export function UserRedeemCodeForm(handle: Handle<UserRedeemCodeFormProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = getUserCopy(locale)
     const { isCodeFocus, submitRedeemCode, promoCode, promoBusy, promoError, onPromoCodeInput } = handle.props
 
     return (
@@ -108,11 +114,11 @@ export function UserRedeemCodeForm(handle: Handle<UserRedeemCodeFormProps>) {
         })}
       >
         <div class="flex items-center justify-between">
-          <strong class="text-[15px] text-text-primary">Redeem Promo / Gift Code</strong>
-          <span class="rw-badge-new">INSTANT ACTIVATION</span>
+          <strong class="text-[15px] text-text-primary">{copy.redeemCode}</strong>
+          <span class="rw-badge-new">{copy.instantActivation}</span>
         </div>
         <p class="text-[12px] text-text-secondary">
-          输入邀请码或兑换码（例如 <code class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-primary-main">RIVER2026</code>）以更新当前账户的分析额度。
+          {copy.redeemBeforeExample}<code class="rounded bg-paper-elevation4 px-1.5 py-0.5 text-primary-main">RIVER2026</code>{copy.redeemAfterExample}
         </p>
         <div class="flex flex-col gap-2 sm:flex-row">
           <input
@@ -120,9 +126,9 @@ export function UserRedeemCodeForm(handle: Handle<UserRedeemCodeFormProps>) {
             name="promoCode"
             type="text"
             autocomplete="off"
-            aria-label="兑换码"
+            aria-label={copy.code}
             value={promoCode}
-            placeholder="输入兑换码（如 RIVER2026）"
+            placeholder={copy.codePlaceholder}
             data-tst="user-promo-code-input"
             class="h-9 flex-1 rounded-sm border border-white/15 bg-paper-elevation3 px-3 text-[13px] text-text-primary uppercase focus:border-primary-main focus:outline-none"
             mix={on('input', onPromoCodeInput)}
@@ -133,7 +139,7 @@ export function UserRedeemCodeForm(handle: Handle<UserRedeemCodeFormProps>) {
             data-tst="user-promo-code-submit"
             class="rw-btn rw-btn-md rw-btn-primary"
           >
-            {promoBusy ? '验证中…' : '兑换激活'}
+            {promoBusy ? copy.verifyingCode : copy.activateCode}
           </button>
         </div>
         {promoError ? (
@@ -154,18 +160,20 @@ type UserPlanFeaturesProps = {
 
 export function UserPlanFeatures(handle: Handle<UserPlanFeaturesProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = getUserCopy(locale)
     const { userTier, subscriptionFeatures, monthlyHandLimit } = handle.props
 
     return (
       <div class="rw-surface flex flex-col gap-3 p-5">
         <div class="flex items-center justify-between">
           <div>
-            <div class="text-[12px] text-text-secondary">NLH & PLO Formats · Cash / MTT / Hu SnG / Spins</div>
+            <div class="text-[12px] text-text-secondary">{copy.planFormats}</div>
             <strong class="text-[18px] text-text-primary">
-              当前账户方案：{userTier}
+              {copy.plan(userPlanLabel(userTier, locale))}
             </strong>
           </div>
-          <span class="rw-badge-new">ACTIVE</span>
+          <span class="rw-badge-new">{copy.active}</span>
         </div>
         <div class="flex flex-wrap gap-1.5">
           {subscriptionFeatures.map((feat) => (
@@ -173,12 +181,12 @@ export function UserPlanFeatures(handle: Handle<UserPlanFeaturesProps>) {
               key={feat}
               class="rounded-sm border border-primary-main/30 bg-primary-main/10 px-2.5 py-1 text-[11px] font-medium text-primary-main"
             >
-              ✓ {feat}
+              ✓ {userPlanFeatureLabel(feat, locale)}
             </span>
           ))}
         </div>
         <div class="text-[12px] text-text-secondary">
-          月度手牌分析上限：<strong class="text-text-primary">{monthlyHandLimit.toLocaleString()} Hands</strong>
+          {copy.monthlyLimit} <strong class="text-text-primary">{copy.hands(monthlyHandLimit.toLocaleString(locale))}</strong>
         </div>
       </div>
     )

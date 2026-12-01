@@ -1,0 +1,73 @@
+const dashboardChinese = {
+  editLinks: '编辑仪表盘链接',
+  live: '实时',
+  practiceGrades: '动作评分分布',
+  analyzeGrades: '牌谱评分分布',
+  grades: { best: '最佳', correct: '正确', inaccuracy: '存疑', mistake: '错误', blunder: '巨大错误' },
+  lossPer100Hands: '每 100 手 EV 损失',
+  frequencyDifference: '频率差异',
+  filter: { 所有: '全部', 指南: '指南', 公告: '公告', 文章: '文章' },
+  resources: '策略术语',
+  glossary: '词汇表',
+  overbet: '超池下注',
+  overbetDefinition: '翻牌后，金额超过当前底池的下注。',
+  editDescription: '拖动或点击上下箭头来排序，也可以添加和移除快捷方式。确认后会同步到账户。',
+  selected: '已开启的快捷入口',
+  reorder: '拖动排序或点击 ↑ / ↓',
+  up: '上移',
+  down: '下移',
+  remove: '移除',
+  available: '可添加的快捷方式',
+  add: '添加',
+  allSelected: '所有快捷方式都已添加到首页。',
+  saving: '保存中…',
+  notes: {
+    reorder: '已调整快捷方式顺序。点击确认可保存。',
+    minimum: '至少保留 1 个快捷方式。',
+    removed: '已移除所选快捷方式。',
+    added: '已添加所选快捷方式。',
+    saved: '已保存仪表盘布局。',
+    local: '已在本地应用布局。',
+    reset: '已恢复默认布局。点击确认可保存。',
+  },
+}
+
+const dashboardEnglish: typeof dashboardChinese = {
+  editLinks: 'Edit dashboard shortcuts',
+  live: 'Live',
+  practiceGrades: 'Practice decision grades',
+  analyzeGrades: 'Hand analysis grades',
+  grades: { best: 'Best', correct: 'Correct', inaccuracy: 'Inaccuracy', mistake: 'Mistake', blunder: 'Blunder' },
+  lossPer100Hands: 'EV loss per 100 hands',
+  frequencyDifference: 'Frequency difference',
+  filter: { 所有: 'All', 指南: 'Guides', 公告: 'Announcements', 文章: 'Articles' },
+  resources: 'Strategy terms',
+  glossary: 'Glossary',
+  overbet: 'Overbet',
+  overbetDefinition: 'A postflop bet larger than the current pot.',
+  editDescription: 'Drag shortcuts or use the arrows to reorder them. Add or remove shortcuts, then confirm to save the layout to your account.',
+  selected: 'Enabled shortcuts',
+  reorder: 'Drag to reorder or use ↑ / ↓',
+  up: 'Move up',
+  down: 'Move down',
+  remove: 'Remove',
+  available: 'Available shortcuts',
+  add: 'Add',
+  allSelected: 'All shortcuts are already on the dashboard.',
+  saving: 'Saving…',
+  notes: {
+    reorder: 'Shortcuts reordered. Confirm to save.',
+    minimum: 'Keep at least one shortcut.',
+    removed: 'Shortcut removed.',
+    added: 'Shortcut added.',
+    saved: 'Dashboard layout saved.',
+    local: 'Dashboard layout applied locally.',
+    reset: 'Default layout restored. Confirm to save.',
+  },
+}
+
+export type DashboardNote = keyof typeof dashboardChinese.notes
+
+export function dashboardCopy(language: string) {
+  return language === 'zh' ? dashboardChinese : dashboardEnglish
+}

@@ -3,11 +3,13 @@ import { createContextKey, type Middleware } from 'remix/router'
 
 import type { PublicUser } from '../data/storage/interfaces.ts'
 import type { AccountService } from '../services/account.ts'
+import { isSupportedLocale, localeFromCookie, type LocaleCode } from '../ui/public/i18n.ts'
 
 export interface AuthState {
   user: PublicUser | null
   sessionId: string | null
   loggedOut: boolean
+  readonly locale: LocaleCode
 }
 
 export const AuthKey = createContextKey<AuthState>()
@@ -35,7 +37,7 @@ export const logoutCookie = createCookie(LOGOUT_COOKIE_NAME, {
   secrets: [SESSION_SECRET],
 })
 
-export function authSessionProvider(account: Pick<AccountService, 'findSession' | 'demoUser'>): Middleware<{
+export function authSessionProvider(account: Pick<AccountService, 'findSession' | 'demoUser' | 'getSettings'>): Middleware<{
   key: typeof AuthKey
   value: AuthState
 }> {
@@ -68,7 +70,13 @@ export function authSessionProvider(account: Pick<AccountService, 'findSession' 
       user = account.demoUser()
     }
 
-    context.set(AuthKey, { user, sessionId, loggedOut })
+    context.set(AuthKey, {
+      user, sessionId, loggedOut,
+      get locale() {
+        const preference = localeFromCookie(cookieHeader) ?? (user && account.getSettings(user.id).locale)
+        return preference && isSupportedLocale(preference) ? preference : 'zh'
+      },
+    })
     return next()
   }
 }

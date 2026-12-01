@@ -4,6 +4,8 @@
  */
 import { clientEntry } from 'remix/component'
 import type { Handle } from 'remix/component'
+import type { LocaleCode } from '../../../ui/public/i18n.ts'
+import { LocaleScope, watchLocale } from '../../../ui/public/locale-scope.tsx'
 
 import { PracticeHandsView } from './practice-hands.tsx'
 import { PracticeHubView } from './practice-hub.tsx'
@@ -50,7 +52,8 @@ export function normalizePracticeSub(subpage?: string): PracticeViewSub {
 
 export const PracticePage = clientEntry(
   import.meta.url,
-  function PracticePage(handle: Handle<{ active?: boolean; subpage?: string }>) {
+  function PracticePage(handle: Handle<{ active?: boolean; subpage?: string; initialLocale?: LocaleCode }>) {
+    const locale = watchLocale(handle, handle.props.initialLocale)
     let clientSub: PracticeViewSub | null = null
     let clientQuery = ''
     let clientSessionId: string | null = null
@@ -105,7 +108,7 @@ export const PracticePage = clientEntry(
       window.addEventListener('popstate', onPopState, { signal: handle.signal })
     })
 
-    return () => {
+    function renderWorkspace() {
       if (handle.props.subpage !== lastPropSub) {
         lastPropSub = handle.props.subpage
         clientSub = null
@@ -144,5 +147,6 @@ export const PracticePage = clientEntry(
           return <PracticeHandsView initialQuery={clientQuery} onNavigate={navigate} />
       }
     }
+    return () => <LocaleScope locale={locale()}>{renderWorkspace()}</LocaleScope>
   },
 )

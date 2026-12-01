@@ -54,7 +54,7 @@ export function NavigationQuickMenus(handle: Handle<NavigationQuickMenusProps>) 
           type="button"
           class="rw-icon-btn"
           data-tst="appbar-focus-mode"
-          aria-label="切换专注模式 (F)"
+          aria-label={tr('nav.focusMode') + ' (F)'}
           title={`${tr('nav.focusMode')} (f)`}
           aria-pressed={focusMode}
           mix={on('click', handleToggleFocusMode)}
@@ -67,7 +67,7 @@ export function NavigationQuickMenus(handle: Handle<NavigationQuickMenusProps>) 
             type="button"
             class="rw-icon-btn"
             data-tst="help-menu-opener"
-            aria-label="帮助菜单"
+            aria-label={tr('nav.help')}
             aria-haspopup="menu"
             aria-expanded={popover === 'help'}
             mix={[
@@ -123,7 +123,7 @@ export function NavigationQuickMenus(handle: Handle<NavigationQuickMenusProps>) 
             type="button"
             class="rw-icon-btn"
             data-tst="btn-account"
-            aria-label="账户菜单"
+            aria-label={tr('nav.accountMenu')}
             aria-haspopup="menu"
             aria-expanded={popover === 'account'}
             mix={[
@@ -150,10 +150,10 @@ export function NavigationQuickMenus(handle: Handle<NavigationQuickMenusProps>) 
             <div class="mb-1 flex items-center justify-between gap-2 rounded-sm border border-white/10 bg-paper-elevation2 px-2.5 py-2">
               <div class="min-w-0">
                 <div class="truncate text-[12px] font-semibold text-text-primary" data-tst="account-menu-email">
-                  {currentUser.email || '未登录访客'}
+                  {currentUser.email || tr('account.guest')}
                 </div>
                 <div class="truncate text-[11px] text-text-secondary">
-                  {currentUser.displayName || (currentUser.email ? '' : '请登录以同步数据')}
+                  {currentUser.displayName || (currentUser.email ? '' : tr('account.signInToSync'))}
                 </div>
               </div>
               <span

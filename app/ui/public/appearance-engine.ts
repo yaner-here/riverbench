@@ -264,64 +264,22 @@ export const APPEARANCE_PRESETS: ReadonlyArray<AppearancePresetDefinition> = [
   },
 ]
 
-export const CARD_BACK_SWATCHES: ReadonlyArray<{ id: string; label: string; color: string }> = [
+export const CARD_BACK_SWATCHES = [
   { id: 'carbon', label: 'Carbon Slate', color: '#1f2937' },
   { id: 'emerald', label: 'Emerald Felt', color: '#0d3b2e' },
   { id: 'royal', label: 'Royal Navy', color: '#172554' },
   { id: 'crimson', label: 'Crimson Velvet', color: '#450a0a' },
   { id: 'obsidian', label: 'Obsidian', color: '#111827' },
   { id: 'amber', label: 'Royal Gold', color: '#422006' },
-]
+] as const
 
-export const COLOR_SLOT_GROUPS: ReadonlyArray<{
-  title: string
-  slots: ReadonlyArray<{ key: ColorSlotKey; label: string }>
-}> = [
-  {
-    title: '动作颜色 · Actions',
-    slots: [
-      { key: 'fold', label: 'Fold (弃牌)' },
-      { key: 'check', label: 'Check (过牌)' },
-      { key: 'call', label: 'Call (跟注)' },
-      { key: 'raise', label: 'Raise / Bet (加注)' },
-    ],
-  },
-  {
-    title: '下注尺度 · Bet Sizes',
-    slots: [
-      { key: 'small', label: 'Small' },
-      { key: 'medium', label: 'Medium' },
-      { key: 'large', label: 'Large' },
-      { key: 'overbet', label: 'Overbet' },
-    ],
-  },
-  {
-    title: '范围与渐变 · Range & Gradient',
-    slots: [
-      { key: 'range', label: 'Range (范围主色)' },
-      { key: 'gradientStart', label: 'Gradient Start' },
-      { key: 'gradientEnd', label: 'Gradient End' },
-    ],
-  },
-  {
-    title: '玩家位置 · Players',
-    slots: [
-      { key: 'oop', label: 'OOP' },
-      { key: 'ip', label: 'IP' },
-      { key: 'oopPlus', label: 'OOP+1' },
-    ],
-  },
-  {
-    title: '花色与牌背 · Suits & Back',
-    slots: [
-      { key: 'spades', label: 'Spades (♠)' },
-      { key: 'hearts', label: 'Hearts (♥)' },
-      { key: 'diamonds', label: 'Diamonds (♦)' },
-      { key: 'clubs', label: 'Clubs (♣)' },
-      { key: 'cardBack', label: 'Card Back (牌背)' },
-    ],
-  },
-]
+export const COLOR_SLOT_GROUPS = [
+  { id: 'actions', slots: ['fold', 'check', 'call', 'raise'] },
+  { id: 'betSizes', slots: ['small', 'medium', 'large', 'overbet'] },
+  { id: 'range', slots: ['range', 'gradientStart', 'gradientEnd'] },
+  { id: 'players', slots: ['oop', 'ip', 'oopPlus'] },
+  { id: 'suits', slots: ['spades', 'hearts', 'diamonds', 'clubs', 'cardBack'] },
+] as const satisfies ReadonlyArray<{ id: string; slots: readonly ColorSlotKey[] }>
 
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i
 

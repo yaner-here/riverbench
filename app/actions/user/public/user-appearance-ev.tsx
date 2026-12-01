@@ -1,12 +1,10 @@
 import { on } from 'remix/component'
 import type { Handle } from 'remix/component'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { getAppearanceCopy } from './user-appearance-copy.ts'
 import type {
-  ActionsGroupingMode,
   AppearancePrefs,
-  BetDisplayUnit,
   EvDisplayUnit,
-  MttEvDisplayUnit,
-  RangeChartStyle,
 } from '../../../data/public/settings-defaults.ts'
 import { formatBetValue, formatEvValue } from '../../../ui/public/appearance-engine.ts'
 
@@ -17,38 +15,32 @@ type AppearanceEvIcmProps = {
 
 export function AppearanceEvIcm(handle: Handle<AppearanceEvIcmProps>) {
   return () => {
+    const copy = getAppearanceCopy(getUiLocale(handle))
     const { appearance, updateAppearance } = handle.props
 
     return (
       <div class="rw-surface flex flex-col gap-4 p-5" data-tst="appearance-ev-icm-preview">
-        <h2 class="text-[15px] font-semibold text-text-primary">其他显示设置 · Bet / EV / Grouping</h2>
+        <h2 class="text-[15px] font-semibold text-text-primary">{copy.otherDisplay}</h2>
 
         <div class="flex flex-wrap items-center justify-between gap-3">
-          <strong class="text-[13px] text-text-primary">下注单位显示 (Display Bet As)</strong>
+          <strong class="text-[13px] text-text-primary">{copy.betUnit}</strong>
           <div class="rw-toggle-group">
-            {(
-              [
-                ['bb', 'bb'],
-                ['pot%', 'pot%'],
-                ['bb+pot%', 'bb + pot%'],
-                ['pot%+bb', 'pot% + bb'],
-              ] as Array<[BetDisplayUnit, string]>
-            ).map(([u, label]) => (
+            {(['bb', 'pot%', 'bb+pot%', 'pot%+bb'] as const).map((u) => (
               <button
                 key={u}
                 type="button"
                 class="rw-toggle-btn"
                 aria-pressed={appearance.displayBetAs === u}
-                mix={on('click', () => updateAppearance({ displayBetAs: u }, `下注单位已切换为 ${label}。`))}
+                mix={on('click', () => updateAppearance({ displayBetAs: u }, copy.betUnitSaved(copy.betUnits[u])))}
               >
-                {label}
+                {copy.betUnits[u]}
               </button>
             ))}
           </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
-          <strong class="text-[13px] text-text-primary">EV 单位显示 (Display EV As)</strong>
+          <strong class="text-[13px] text-text-primary">{copy.evUnit}</strong>
           <div class="rw-toggle-group">
             {(
               [
@@ -61,7 +53,7 @@ export function AppearanceEvIcm(handle: Handle<AppearanceEvIcmProps>) {
                 type="button"
                 class="rw-toggle-btn"
                 aria-pressed={appearance.displayEvAs === u}
-                mix={on('click', () => updateAppearance({ displayEvAs: u }, `EV 单位已切换为 ${label}。`))}
+                mix={on('click', () => updateAppearance({ displayEvAs: u }, copy.evUnitSaved(label)))}
               >
                 {label}
               </button>
@@ -70,15 +62,9 @@ export function AppearanceEvIcm(handle: Handle<AppearanceEvIcmProps>) {
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
-          <strong class="text-[13px] text-text-primary">MTT EV 显示模式</strong>
+          <strong class="text-[13px] text-text-primary">{copy.mttEvUnit}</strong>
           <div class="rw-toggle-group">
-            {(
-              [
-                ['cste', '% Prize Pool'],
-                ['bb', 'Chip EV (bb)'],
-                ['icm', 'ICM $'],
-              ] as Array<[MttEvDisplayUnit, string]>
-            ).map(([u, label]) => (
+            {(['cste', 'bb', 'icm'] as const).map((u) => (
               <button
                 key={u}
                 type="button"
@@ -86,22 +72,16 @@ export function AppearanceEvIcm(handle: Handle<AppearanceEvIcmProps>) {
                 aria-pressed={appearance.displayMttEvAs === u}
                 mix={on('click', () => updateAppearance({ displayMttEvAs: u }))}
               >
-                {label}
+                {copy.mttEvUnits[u]}
               </button>
             ))}
           </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
-          <strong class="text-[13px] text-text-primary">Range 图表样式</strong>
+          <strong class="text-[13px] text-text-primary">{copy.rangeChart}</strong>
           <div class="rw-toggle-group">
-            {(
-              [
-                ['centered', '居中对齐'],
-                ['left', '左对齐'],
-                ['bars', '柱状图'],
-              ] as Array<[RangeChartStyle, string]>
-            ).map(([st, label]) => (
+            {(['centered', 'left', 'bars'] as const).map((st) => (
               <button
                 key={st}
                 type="button"
@@ -109,39 +89,33 @@ export function AppearanceEvIcm(handle: Handle<AppearanceEvIcmProps>) {
                 aria-pressed={appearance.rangeChartStyle === st}
                 mix={on('click', () => updateAppearance({ rangeChartStyle: st }))}
               >
-                {label}
+                {copy.chartStyles[st]}
               </button>
             ))}
           </div>
         </div>
 
         <div class="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3">
-          <strong class="text-[13px] text-text-primary">行动分组 (Actions Grouping)</strong>
+          <strong class="text-[13px] text-text-primary">{copy.actionGrouping}</strong>
           <div class="rw-toggle-group">
-            {(
-              [
-                ['none', '不分组 (None)'],
-                ['4', '4 组 (4 Groups)'],
-                ['all', '全部合并 (All)'],
-              ] as Array<[ActionsGroupingMode, string]>
-            ).map(([g, label]) => (
+            {(['none', '4', 'all'] as const).map((g) => (
               <button
                 key={g}
                 type="button"
                 class="rw-toggle-btn"
                 aria-pressed={appearance.actionsGrouping === g}
-                mix={on('click', () => updateAppearance({ actionsGrouping: g }, `行动分组已设为 ${label}。`))}
+                mix={on('click', () => updateAppearance({ actionsGrouping: g }, copy.actionGroupingSaved(copy.actionGroups[g])))}
               >
-                {label}
+                {copy.actionGroups[g]}
               </button>
             ))}
           </div>
         </div>
 
         <div class="rw-surface-2 flex items-center justify-between px-3.5 py-2.5 text-[12px]">
-          <span class="text-text-secondary">实时格式化示例 (Pot 10bb · Bet 3.3bb · EV +1.45bb)：</span>
+          <span class="text-text-secondary">{copy.formattingExample}</span>
           <strong class="text-primary-main tabular-nums">
-            Bet {formatBetValue(3.3, 10, appearance.displayBetAs)} · EV {formatEvValue(1.45, 10, appearance.displayEvAs)}
+            {copy.bet} {formatBetValue(3.3, 10, appearance.displayBetAs)} · EV {formatEvValue(1.45, 10, appearance.displayEvAs)}
           </strong>
         </div>
       </div>

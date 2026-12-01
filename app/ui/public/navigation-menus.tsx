@@ -31,7 +31,7 @@ export function NavigationVariantMenu(handle: Handle<NavigationVariantMenuProps>
         <div
           class="rw-variant-switcher inline-flex h-6 items-center gap-0.5 rounded-sm bg-white/[0.06] p-0.5"
           role="group"
-          aria-label="Game variant"
+          aria-label={tr('nav.variant')}
           mix={on('pointerleave', onPloExpandedPointerleave)}
         >
           <button
@@ -114,7 +114,7 @@ export function NavigationLinks(handle: Handle<NavigationLinksProps>) {
     return (
       <nav
         class="rw-nav-links"
-        aria-label="主导航"
+        aria-label={tr('nav.primary')}
         mix={[
           ref(setNavElRef),
           on('pointerleave', delayCloseMega),
@@ -124,7 +124,7 @@ export function NavigationLinks(handle: Handle<NavigationLinksProps>) {
           class="rw-nav-link opacity-65"
           data-tst="play_menu_link_main"
           href={routeHref('play')}
-          title="正在开发中，敬请期待"
+          title={tr('nav.inDevelopment')}
           aria-current={page === 'play' ? 'page' : undefined}
           mix={on('pointerenter', closeMega)}
         >
@@ -156,7 +156,7 @@ export function NavigationLinks(handle: Handle<NavigationLinksProps>) {
               <button
                 type="button"
                 class="rw-nav-disclosure"
-                aria-label={`${cfg.name} menu`}
+                aria-label={tr(cfg.menuKey)}
                 aria-expanded={activeMega === group}
                 mix={on('click', () => {
                   if (activeMega === group) closeMega()
@@ -245,7 +245,7 @@ export function NavigationMegaMenu(handle: Handle<NavigationMegaMenuProps>) {
                 <span class="inline-flex h-4 w-4">
                   <WorkbenchIcon name="help" class="h-4 w-4" />
                 </span>
-                <span>{megaMenus[activeMega].guideTitle}</span>
+                <span>{tr(megaMenus[activeMega].guideKey)}</span>
               </a>
             </div>
           </div>

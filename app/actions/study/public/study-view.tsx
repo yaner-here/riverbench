@@ -17,6 +17,8 @@ import type { LiveRangeSource } from '../../../data/public/live-preflop.ts'
 import type { GtoFlopReportRow, GtoGameMode, GtoSpotPayload, ComboItem, SpotAction } from '../../../data/public/gto-library-types.ts'
 import { routes, spotSolutionSearchParams } from '../../../routes.ts'
 import { closeTopLayerDialog } from '../../../ui/public/dialog-utils.ts'
+import type { LocaleCode } from '../../../ui/public/i18n.ts'
+import { LocaleScope, watchLocale } from '../../../ui/public/locale-scope.tsx'
 
 import { routeHref } from '../../../ui/public/navigation.tsx'
 import { appearanceKey, parseAppearance } from '../../../ui/public/settings-model.ts'
@@ -182,7 +184,9 @@ export const StudyPage = clientEntry(
     active?: boolean
     subpage?: string
     initialLocation?: StudyUrlParams
+    initialLocale?: LocaleCode
   }>) {
+    const locale = watchLocale(handle, handle.props.initialLocale)
     // Dialog refs
     let gmfDialog: HTMLDialogElement | undefined
     let boardDialog: HTMLDialogElement | undefined
@@ -1949,7 +1953,7 @@ export const StudyPage = clientEntry(
       if (view === 'plo') {
         const activePloMode = variant === 'plo5' ? 'plo5' : 'plo4'
         return (
-          <>
+          <LocaleScope locale={locale()}>
             <PloStudyView
               ploMode={activePloMode}
               spot={ploSpot}
@@ -1977,7 +1981,7 @@ export const StudyPage = clientEntry(
             {renderBoardPicker(true)}
             {renderSolverSettings()}
             {renderNodelockDialog(ploSpot?.actions ?? [])}
-          </>
+          </LocaleScope>
         )
       }
 
@@ -2483,7 +2487,7 @@ export const StudyPage = clientEntry(
         void handle.update()
       }
 
-      return (
+      const workspace = (
         <section
           id="study"
           data-view="study"
@@ -2870,6 +2874,7 @@ export const StudyPage = clientEntry(
 
         </section>
       )
+      return <LocaleScope locale={locale()}>{workspace}</LocaleScope>
     }
   },
 )

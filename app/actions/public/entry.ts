@@ -4,6 +4,9 @@ import {
   preloadShim,
 } from 'remix/multiple-import-maps-polyfill'
 import { run } from 'remix/component'
+import { initializeBrowserLocale } from '../../ui/public/i18n.ts'
+
+initializeBrowserLocale()
 
 const app = run({
   async loadModule(moduleUrl, exportName) {

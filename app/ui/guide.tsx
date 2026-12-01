@@ -1,26 +1,29 @@
 import type { Handle } from 'remix/component'
 import { routes } from '../routes.ts'
-import { guides, type Guide, type GuideGroup } from './public/guide-content.ts'
+import { getGuide, type GuideGroup } from './public/guide-content.ts'
+import { t, type LocaleCode, type TranslationKey } from './public/i18n.ts'
 import { GradeBadgeIcon } from './public/icons.tsx'
 
-const GUIDE_TABS: ReadonlyArray<{ id: GuideGroup; label: string; href: string }> = [
-  { id: 'study', label: '研究指南', href: routes.study.section.href({ section: 'guide' }) },
-  { id: 'practice', label: '训练指南', href: routes.practice.section.href({ section: 'guide' }) },
-  { id: 'analyze', label: '牌谱分析指南', href: routes.analyze.section.href({ section: 'guide' }) },
+const GUIDE_TABS: ReadonlyArray<{ id: GuideGroup; label: TranslationKey; href: string }> = [
+  { id: 'study', label: 'help.studyGuide', href: routes.study.section.href({ section: 'guide' }) },
+  { id: 'practice', label: 'help.practiceGuide', href: routes.practice.section.href({ section: 'guide' }) },
+  { id: 'analyze', label: 'help.analyzeGuide', href: routes.analyze.section.href({ section: 'guide' }) },
 ]
 
-export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
-  return () => (
-    <div id="workbenchGuides" class="rw-guide-shell" hidden={!handle.props.active}>
-      {(Object.keys(guides) as GuideGroup[]).map((key) => {
-        const guide: Guide = guides[key]
+export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null; locale?: LocaleCode }>) {
+  return () => {
+    const { active, locale = 'zh' } = handle.props
+    const chinese = locale === 'zh'
+    return (
+    <div id="workbenchGuides" class="rw-guide-shell" hidden={!active}>
+      {(active ? [active] : []).map((key) => {
+        const guide = getGuide(key, locale)
         const titleId = 'guide-title-' + key
         return (
           <article
             key={key}
             data-guide-group={key}
             class="rw-guide"
-            hidden={handle.props.active !== key}
             aria-labelledby={titleId}
           >
             {/* Top Bar: Back Link + Cross-Guide Switcher */}
@@ -34,7 +37,7 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
                 <span>{guide.returnLink[0]}</span>
               </a>
 
-              <nav class="rw-toggle-group" aria-label="切换指南模块">
+              <nav class="rw-toggle-group" aria-label={chinese ? '切换指南模块' : 'Guide topics'}>
                 {GUIDE_TABS.map((tab) => (
                   <a
                     key={tab.id}
@@ -43,7 +46,7 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
                     aria-current={tab.id === key ? 'page' : undefined}
                     aria-pressed={tab.id === key}
                   >
-                    {tab.label}
+                    {t(tab.label, locale)}
                   </a>
                 ))}
               </nav>
@@ -52,7 +55,6 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
             {/* Hero Banner Card */}
             <header class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-6 flex flex-col gap-4">
               <div class="flex items-center flex-wrap gap-2">
-                <span class="rw-badge-new">{key.toUpperCase() + ' / GUIDE'}</span>
                 <span class="text-[12px] font-medium text-primary-main">{guide.badge}</span>
               </div>
               <div class="flex flex-col gap-1.5">
@@ -115,7 +117,7 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
                   {section.links.length > 0 ? (
                     <nav
                       class="flex flex-wrap items-center gap-2 pt-3 border-t border-white/10"
-                      aria-label={section.title + '相关页面'}
+                      aria-label={chinese ? section.title + '相关页面' : 'Links for ' + section.title}
                     >
                       {section.links.map(([label, href], lIdx) => (
                         <a
@@ -140,9 +142,9 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
                 class="rw-surface rounded-xl border border-white/10 bg-paper-elevation1 p-5 flex flex-col gap-3.5"
               >
                 <div>
-                  <h2 class="font-heading text-[17px] font-bold text-text-primary">5 级决策评分体系说明</h2>
+                  <h2 class="font-heading text-[17px] font-bold text-text-primary">{chinese ? '5 级决策评分体系说明' : 'Five decision grades'}</h2>
                   <p class="text-[12px] text-text-secondary mt-0.5">
-                    训练器与统计面板统一依据 GTO 频率偏差与 EV 损失（bb / 占底池比例）对每次英雄决策评定等级
+                    {chinese ? '训练器与统计面板统一依据 GTO 频率偏差与 EV 损失（bb / 占底池比例）对每次英雄决策评定等级' : 'The trainer grades each decision using GTO frequency differences and EV loss in BB and as a share of the pot.'}
                   </p>
                 </div>
                 <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
@@ -171,9 +173,9 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
               >
                 <div class="flex items-center justify-between flex-wrap gap-2">
                   <div>
-                    <h2 class="font-heading text-[17px] font-bold text-text-primary">训练器键盘快捷键</h2>
+                    <h2 class="font-heading text-[17px] font-bold text-text-primary">{chinese ? '训练器键盘快捷键' : 'Trainer keyboard shortcuts'}</h2>
                     <p class="text-[12px] text-text-secondary mt-0.5">
-                      高频多桌刷题时推荐使用键盘快捷键操作，输入框或弹窗激活时会自动暂停快捷键响应
+                      {chinese ? '高频多桌刷题时推荐使用键盘快捷键操作，输入框或弹窗激活时会自动暂停快捷键响应' : 'Shortcuts are paused while you type or use a dialog.'}
                     </p>
                   </div>
                   <a
@@ -181,7 +183,7 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
                     href={routes.user.section.href({ section: 'hotkeys' })}
                     class="rw-btn rw-btn-sm rw-btn-outline"
                   >
-                    自定义快捷键 →
+                    {chinese ? '自定义快捷键 →' : 'Customize shortcuts →'}
                   </a>
                 </div>
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-2.5">
@@ -213,5 +215,6 @@ export function WorkbenchGuide(handle: Handle<{ active: GuideGroup | null }>) {
         )
       })}
     </div>
-  )
+    )
+  }
 }

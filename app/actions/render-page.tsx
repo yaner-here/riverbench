@@ -34,6 +34,7 @@ export async function renderPage(
       scriptEntry={scriptEntry}
       studyLocation={study}
       currentUser={auth.user}
+      locale={auth.locale}
     />,
     {
       headers: { 'Cache-Control': 'private, no-cache' },

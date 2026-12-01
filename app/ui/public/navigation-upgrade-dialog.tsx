@@ -49,19 +49,19 @@ export function NavigationUpgradeDialog(handle: Handle<NavigationUpgradeDialogPr
         ]}
       >
         <div class="rw-wip-host flex w-[min(720px,92vw)] flex-col gap-4 p-6">
-          <WipOverlay />
+          <WipOverlay label={tr('nav.inDevelopment')} />
           <div class="rw-wip-above flex items-start justify-between gap-4">
             <div>
               <h2 class="font-heading text-[20px] font-semibold text-text-primary">{tr('upgrade.title')}</h2>
               <p class="mt-1 text-[13px] text-text-secondary">
-                当前账号：{currentUser.email || '未登录访客'} · 方案等级：
-                <strong class="text-primary-main"> {tierLabel}</strong>（月度分析上限 {currentUser.monthlyHandLimit.toLocaleString()} 手）
+                {tr('upgrade.currentAccount')} · {currentUser.email || tr('account.guest')} ·
+                <strong class="text-primary-main"> {tierLabel}</strong> · {tr('upgrade.monthlyLimit').replace('{limit}', String(currentUser.monthlyHandLimit))}
               </p>
             </div>
             <button
               type="button"
               class="rw-icon-btn"
-              aria-label="关闭"
+              aria-label={tr('ui.close')}
               mix={on('click', (e) => closeTopLayerDialog(e.currentTarget.closest('dialog') ?? undefined))}
             >
               <WorkbenchIcon name="close" class="h-5 w-5" />
@@ -73,20 +73,20 @@ export function NavigationUpgradeDialog(handle: Handle<NavigationUpgradeDialogPr
               {
                 id: 'free',
                 tier: 'Free',
-                desc: '100 翻前 Spot/天 · 1 翻后解法/天 · 10 练习手/天',
-                badge: '基础体验',
+                desc: tr('upgrade.freeDescription'),
+                badge: tr('upgrade.freeBadge'),
               },
               {
                 id: 'starter',
                 tier: 'Starter',
-                desc: '全部翻前 Spot · 每日更多翻后查看与练习次数 · 150 手牌分析',
-                badge: '热门',
+                desc: tr('upgrade.starterDescription'),
+                badge: tr('upgrade.starterBadge'),
               },
               {
                 id: 'elite',
                 tier: 'Elite',
-                desc: '无限解算图书馆 · 自定义 AI 解算 · 节点锁 · 聚合报告 · 全额手牌分析',
-                badge: '完整权限',
+                desc: tr('upgrade.eliteDescription'),
+                badge: tr('upgrade.eliteBadge'),
               },
             ].map((plan) => {
               const active = currentUser.tier.toLowerCase() === plan.id
@@ -100,7 +100,7 @@ export function NavigationUpgradeDialog(handle: Handle<NavigationUpgradeDialogPr
                 >
                   <div class="flex items-center justify-between gap-2">
                     <strong class="text-[16px] text-text-primary">{plan.tier}</strong>
-                    <span class="rw-badge-new">{active ? '当前方案' : plan.badge}</span>
+                    <span class="rw-badge-new">{active ? tr('upgrade.currentPlan') : plan.badge}</span>
                   </div>
                   <p class="text-[12px] leading-relaxed text-text-secondary">{plan.desc}</p>
                 </div>
@@ -125,7 +125,7 @@ export function NavigationUpgradeDialog(handle: Handle<NavigationUpgradeDialogPr
                 type="text"
                 autocomplete="off"
                 value={promoCode}
-                placeholder="输入兑换码（如 RIVER2026）"
+                placeholder={tr('upgrade.codePlaceholder')}
                 data-tst="promo-code-input"
                 class="h-9 flex-1 rounded-sm border border-white/15 bg-paper-elevation1 px-3 text-[13px] text-text-primary uppercase focus:border-primary-main focus-visible:outline-2 focus-visible:outline-primary-main"
                 mix={on('input', onPromoCodeInput)}
@@ -136,7 +136,7 @@ export function NavigationUpgradeDialog(handle: Handle<NavigationUpgradeDialogPr
                 data-tst="promo-code-submit"
                 disabled={promoBusy}
               >
-                {promoBusy ? '兑换中…' : tr('upgrade.redeemBtn')}
+                {promoBusy ? tr('upgrade.redeeming') : tr('upgrade.redeemBtn')}
               </button>
             </div>
             {promoFeedback ? (
@@ -153,7 +153,7 @@ export function NavigationUpgradeDialog(handle: Handle<NavigationUpgradeDialogPr
 
           <div class="rw-wip-above flex items-center justify-end pt-1">
             <a href={routeHref('user', 'subscription')} class="text-[13px] text-primary-main hover:underline">
-              前往订阅与完整权限对比 →
+              {tr('upgrade.viewPlans')}
             </a>
           </div>
         </div>

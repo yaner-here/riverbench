@@ -1,4 +1,6 @@
 import { on } from 'remix/component'
+import { getUiLocale } from '../../../ui/public/locale-scope.tsx'
+import { getUserCopy } from './user-copy.ts'
 import type { Handle, Dispatched } from 'remix/component'
 import type { HotkeysPrefs } from '../../../data/public/settings-defaults.ts'
 import { HOTKEY_CATALOG, HOTKEY_CATEGORIES, type HotkeyCategory, type HotkeyCatalogItem } from '../../../ui/public/hotkeys-engine.ts'
@@ -14,6 +16,8 @@ type HotkeyGroupsProps = {
 
 export function HotkeyGroups(handle: Handle<HotkeyGroupsProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = getUserCopy(locale)
     const {
       hotkeys,
       railKeys,
@@ -32,7 +36,7 @@ export function HotkeyGroups(handle: Handle<HotkeyGroupsProps>) {
             <div key={cat.id} class="rw-surface flex flex-col gap-2 p-4" data-tst={`hotkey-group-${cat.id}`}>
               <div class="mb-1 flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-[14px] font-semibold text-primary-main">
-                  {cat.labelZh} · {cat.labelEn}
+                  {locale === 'zh' ? cat.labelZh : cat.labelEn}
                 </h2>
                 <div class="flex items-center gap-3">
                   {cat.id === 'study' ? (
@@ -44,7 +48,7 @@ export function HotkeyGroups(handle: Handle<HotkeyGroupsProps>) {
                         checked={railKeys}
                         mix={on('change', onRailKeysChange)}
                       />
-                      <span>启用行动轨方向键</span>
+                      <span>{copy.nodeKeys}</span>
                     </label>
                   ) : cat.id === 'replayer' ? (
                     <label class="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-text-secondary" for="hotkeys-replay-arrows">
@@ -55,10 +59,10 @@ export function HotkeyGroups(handle: Handle<HotkeyGroupsProps>) {
                         checked={replayKeys}
                         mix={on('change', onReplayKeysChange)}
                       />
-                      <span>启用方向键步进</span>
+                      <span>{copy.replayKeys}</span>
                     </label>
                   ) : null}
-                  <span class="text-[11px] text-text-secondary">{items.length} 项绑定</span>
+                  <span class="text-[11px] text-text-secondary">{copy.bindings(items.length)}</span>
                 </div>
               </div>
               {items.map((item) => {
@@ -69,8 +73,8 @@ export function HotkeyGroups(handle: Handle<HotkeyGroupsProps>) {
                     class="rw-surface-2 flex items-center justify-between gap-3 px-3 py-2 text-[13px]"
                   >
                     <div class="min-w-0">
-                      <div class="font-medium text-text-primary">{item.labelZh}</div>
-                      <div class="text-[11px] text-text-secondary">{item.descriptionZh}</div>
+                      <div class="font-medium text-text-primary">{locale === 'zh' ? item.labelZh : item.labelEn}</div>
+                      <div class="text-[11px] text-text-secondary">{locale === 'zh' ? item.descriptionZh : item.descriptionEn}</div>
                     </div>
                     <button
                       type="button"
@@ -79,7 +83,7 @@ export function HotkeyGroups(handle: Handle<HotkeyGroupsProps>) {
                       mix={on('click', () => onPendingComboClick(cat, item, currentKey))}
                     >
                       <kbd class="font-mono">{currentKey}</kbd>
-                      <span class="text-[10px] text-text-secondary">修改</span>
+                      <span class="text-[10px] text-text-secondary">{copy.changeBinding}</span>
                     </button>
                   </div>
                 )
@@ -101,6 +105,8 @@ type HotkeyCaptureDialogProps = {
 
 export function HotkeyCaptureDialog(handle: Handle<HotkeyCaptureDialogProps>) {
   return () => {
+    const locale = getUiLocale(handle)
+    const copy = getUserCopy(locale)
     const { rebindingTarget, pendingCombo, onRebindingTargetClick, onHotkeysClick } = handle.props
 
     return (
@@ -108,16 +114,17 @@ export function HotkeyCaptureDialog(handle: Handle<HotkeyCaptureDialogProps>) {
         class="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
         role="dialog"
         aria-modal="true"
+        aria-label={copy.rebind}
         data-tst="hotkey-capture-modal"
       >
         <div class="flex w-full max-w-sm flex-col gap-4 rounded-lg border border-white/15 bg-paper-elevation2 p-5 shadow-elevation-9">
           <div>
-            <h3 class="font-heading text-[16px] font-semibold text-text-primary">重新绑定快捷键</h3>
+            <h3 class="font-heading text-[16px] font-semibold text-text-primary">{copy.rebind}</h3>
             <p class="mt-1 text-[12px] text-text-secondary">{rebindingTarget.label}</p>
           </div>
           <div class="flex flex-col items-center gap-2 rounded-md border border-dashed border-primary-main/40 bg-paper-elevation3 py-6 text-center">
             <span class="text-[13px] font-medium text-text-secondary">
-              {pendingCombo ? '已捕获按键组合：' : 'Press any key...（请按下新的快捷键组合）'}
+              {pendingCombo ? copy.captured : copy.pressKeys}
             </span>
             <kbd class="rounded-sm border border-white/20 bg-paper-elevation5 px-3 py-1.5 font-mono text-[16px] font-bold text-primary-main">
               {pendingCombo || rebindingTarget.current}
@@ -129,7 +136,7 @@ export function HotkeyCaptureDialog(handle: Handle<HotkeyCaptureDialogProps>) {
               class="rw-btn rw-btn-md rw-btn-outline"
               mix={on('click', onRebindingTargetClick)}
             >
-              取消 (Esc)
+              {copy.cancel}
             </button>
             <button
               type="button"
@@ -138,7 +145,7 @@ export function HotkeyCaptureDialog(handle: Handle<HotkeyCaptureDialogProps>) {
               data-tst="hotkey-capture-save"
               mix={on('click', onHotkeysClick)}
             >
-              确认保存
+              {copy.saveBinding}
             </button>
           </div>
         </div>

@@ -121,13 +121,14 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
     for (const group of ['global', 'study', 'rangeBuilder', 'replayer', 'practice']) {
       expect(hotkeysHtml).toContain(`data-tst="hotkey-group-${group}"`)
     }
-    expect(hotkeysHtml).toContain('Reset to default')
+    expect(hotkeysHtml).toContain('data-tst="hotkeys-reset-default"')
+    expect(hotkeysHtml).toContain('恢复默认快捷键')
 
     const langHtml = await renderHtml(<UserPage section="lang" />)
     for (const lang of SUPPORTED_LANGUAGES) {
       expect(langHtml).toContain(`data-tst="language-card-${lang.code}"`)
     }
-    expect(langHtml).toContain('Experimental')
+    expect(langHtml).toContain('实验性')
 
     const codeHtml = await renderHtml(<UserPage section="code" />)
     expect(codeHtml).toContain('data-tst="user-promo-code-input"')
@@ -241,5 +242,64 @@ describe('Global Shell, Auth Gate, Dashboard & User Settings SSR + APIs', () => 
   test('anonymous navigation has no demo email', async () => {
     const navHtml = await renderHtml(<WorkbenchNavigation page="dashboard" />)
     expect(navHtml).not.toContain('player@example.com')
+  })
+
+  test('the request locale controls first-paint Practice and guide copy without leaking between requests', async () => {
+    await withIsolatedApp(async (app) => {
+      const load = async (path: string, cookie: string) => {
+        const response = await app.fetch(new Request(`http://127.0.0.1${path}`, { headers: { Cookie: cookie } }))
+        expect(response.status).toBe(200)
+        const html = await response.text()
+        const heading = path.endsWith('/guide')
+          ? /<h1\b[^>]*\bid="guide-title-practice"[^>]*>([^<]+)<\/h1>/
+          : /<h1\b[^>]*>([^<]+)<\/h1>/
+        return {
+          lang: html.match(/<html\b[^>]*\blang="([^"]+)"/)?.[1],
+          title: html.match(/<title>([^<]+)<\/title>/)?.[1],
+          heading: html.match(heading)?.[1],
+          legacyCopy: /Play vs\. GTO opponent|Practice range construction/.test(html),
+        }
+      }
+      const [chinese, english, invalid, chineseGuide, englishGuide] = await Promise.all([
+        load('/practice/play', 'rw_locale=zh'),
+        load('/practice/play', 'rw_locale=en'),
+        load('/practice/play', 'rw_locale=invalid'),
+        load('/practice/guide', 'rw_locale=zh'),
+        load('/practice/guide', 'rw_locale=en'),
+      ])
+
+      expect(chinese).toMatchObject({ lang: 'zh-CN', title: '站内练习 - RiverBench', heading: '站内练习', legacyCopy: false })
+      expect(english).toMatchObject({ lang: 'en', title: 'Practice - RiverBench', heading: 'Practice' })
+      expect(invalid).toEqual(chinese)
+      expect(chineseGuide).toMatchObject({ lang: 'zh-CN', title: '训练指南 - RiverBench', heading: '训练指南' })
+      expect(englishGuide).toMatchObject({ lang: 'en', title: 'Practice Guide - RiverBench', heading: 'Practice Guide' })
+    })
+  })
+
+  test('a saved account language applies before hydration without a browser locale cookie', async () => {
+    await withIsolatedApp(async (app) => {
+      const register = await app.fetch(new Request('http://127.0.0.1/auth/register/', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'locale@rwb.local', displayName: 'Locale Test', password: 'password123' }),
+      }))
+      expect(register.status).toBe(201)
+      const session = register.headers.getSetCookie().find((cookie) => cookie.startsWith('rw_session='))?.split(';')[0]
+      expect(session).toBeDefined()
+
+      const saved = await app.fetch(new Request('http://127.0.0.1/accounts/settings/', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Cookie: session! },
+        body: JSON.stringify({ locale: 'en' }),
+      }))
+      expect(saved.status).toBe(200)
+      expect(await saved.json()).toMatchObject({ locale: 'en' })
+
+      const page = await app.fetch(new Request('http://127.0.0.1/practice/play', { headers: { Cookie: session! } }))
+      expect(page.status).toBe(200)
+      const html = await page.text()
+      expect(html.match(/<html\b[^>]*\blang="([^"]+)"/)?.[1]).toBe('en')
+      expect(html.match(/<h1\b[^>]*>([^<]+)<\/h1>/)?.[1]).toBe('Practice')
+    })
   })
 })

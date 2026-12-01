@@ -15,7 +15,6 @@ import {
 import { routes } from '../../../routes.ts'
 import {
   APPEARANCE_CHANGE_EVENT,
-  APPEARANCE_PRESETS,
   applyAppearancePrefs,
   applyPresetToPrefs,
   hydrateAppearanceFromServer,
@@ -33,13 +32,12 @@ import {
   type HotkeyCategory,
 } from '../../../ui/public/hotkeys-engine.ts'
 import {
-  LANG_CHANGE_EVENT,
-  getLocale,
   setLocale,
   t,
   type LocaleCode,
   type TranslationKey,
 } from '../../../ui/public/i18n.ts'
+import { LocaleScope, watchLocale } from '../../../ui/public/locale-scope.tsx'
 import { WorkbenchIcon, WipOverlay, type IconName } from '../../../ui/public/icons.tsx'
 import { fetchAuthMeOnce, invalidateAuthMeCache, routeHref } from '../../../ui/public/navigation.tsx'
 import {
@@ -56,6 +54,8 @@ import { AppearanceTableTheme, AppearancePreferredSeat } from './user-appearance
 import { AppearanceEvIcm } from './user-appearance-ev.tsx'
 import { HotkeyGroups, HotkeyCaptureDialog } from './user-hotkeys-ui.tsx'
 import { UserLanguageGrid } from './user-language-grid.tsx'
+import { getAppearanceCopy } from './user-appearance-copy.ts'
+import { getUserCopy, userPlanLabel } from './user-copy.ts'
 
 export type UserSectionKey =
   | 'account'
@@ -69,29 +69,23 @@ export type UserSectionKey =
 
 type UserNavKey = 'account' | 'subscription' | 'game-settings' | 'appearance' | 'hotkeys' | 'lang'
 
-const USER_NAV: Array<{ id: UserNavKey; labelKey: TranslationKey; defaultLabel: string; icon: IconName }> = [
-  { id: 'account', labelKey: 'user.nav.account', defaultLabel: '账户', icon: 'account' },
-  { id: 'subscription', labelKey: 'user.nav.subscription', defaultLabel: '订阅', icon: 'subscription' },
-  { id: 'game-settings', labelKey: 'user.nav.gameSettings', defaultLabel: '分析设置', icon: 'settings' },
-  { id: 'appearance', labelKey: 'user.nav.appearance', defaultLabel: '外观', icon: 'appearance' },
-  { id: 'hotkeys', labelKey: 'user.nav.hotkeys', defaultLabel: '快捷键', icon: 'hotkeys' },
-  { id: 'lang', labelKey: 'user.nav.lang', defaultLabel: '语言', icon: 'lang' },
+const USER_NAV: Array<{ id: UserNavKey; labelKey: TranslationKey; icon: IconName }> = [
+  { id: 'account', labelKey: 'user.nav.account', icon: 'account' },
+  { id: 'subscription', labelKey: 'user.nav.subscription', icon: 'subscription' },
+  { id: 'game-settings', labelKey: 'user.nav.gameSettings', icon: 'settings' },
+  { id: 'appearance', labelKey: 'user.nav.appearance', icon: 'appearance' },
+  { id: 'hotkeys', labelKey: 'user.nav.hotkeys', icon: 'hotkeys' },
+  { id: 'lang', labelKey: 'user.nav.lang', icon: 'lang' },
 ]
 
 type AppearanceTabKey = 'colors' | 'cards' | 'text' | 'seat' | 'other'
 
-const APPEARANCE_TABS: ReadonlyArray<{ id: AppearanceTabKey; label: string }> = [
-  { id: 'colors', label: 'Colors' },
-  { id: 'cards', label: 'Cards' },
-  { id: 'text', label: 'Text & Backgrounds' },
-  { id: 'seat', label: 'Preferred Seat' },
-  { id: 'other', label: '其他' },
-]
+const APPEARANCE_TABS: readonly AppearanceTabKey[] = ['colors', 'cards', 'text', 'seat', 'other']
 
 export const UserPage = clientEntry(
   import.meta.url,
-  function UserPage(handle: Handle<{ section?: string }>) {
-    let locale: LocaleCode = 'zh'
+  function UserPage(handle: Handle<{ section?: string; initialLocale?: LocaleCode }>) {
+    const locale = watchLocale(handle, handle.props.initialLocale)
 
     // Account & Quota state
     let userEmail = ''
@@ -160,6 +154,7 @@ export const UserPage = clientEntry(
     }
 
     async function persistGameSettings() {
+      const copy = getUserCopy(locale())
       const gameSettings = {
         cash: { type: cashType, rake: cashRake },
         spins: { type: spinsType, withLimp: spinsLimps },
@@ -172,9 +167,9 @@ export const UserPage = clientEntry(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ gameSettings }),
         })
-        feedback = res.ok ? '已保存 Analyzer 默认游戏配置。' : '已更新当前会话配置。'
+        feedback = res.ok ? copy.gameSettingsSaved : copy.gameSettingsLocal
       } catch {
-        feedback = '已更新当前会话配置。'
+        feedback = copy.gameSettingsLocal
       }
       void handle.update()
     }
@@ -194,21 +189,24 @@ export const UserPage = clientEntry(
         cardBack: nextCardBack,
         colors: nextColors,
       })
-      feedback = `已更新 ${slot} 配色并实时生效。`
+      const copy = getAppearanceCopy(locale())
+      feedback = copy.colorSaved(copy.colors[slot])
       void handle.update()
     }
 
     function selectPreset(presetId: AppearancePresetId) {
       appearance = applyAppearancePrefs(applyPresetToPrefs(appearance, presetId))
-      feedback = `已应用 ${APPEARANCE_PRESETS.find((p) => p.id === presetId)?.name ?? presetId} 配色主题。`
+      const copy = getAppearanceCopy(locale())
+      feedback = copy.paletteSaved(copy.palettes[presetId])
       void handle.update()
     }
 
     async function submitRedeemCode(e: SubmitEvent) {
       e.preventDefault()
+      const copy = getUserCopy(locale())
       const trimmed = promoCode.trim()
       if (!trimmed) {
-        promoError = '请输入有效兑换码（例如 RIVER2026）。'
+        promoError = copy.codeRequired
         void handle.update()
         return
       }
@@ -222,12 +220,16 @@ export const UserPage = clientEntry(
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ code: trimmed }),
         })
+        if (!res.ok) {
+          if (res.status === 400) promoError = copy.codeInvalid
+          else if (res.status === 401 || res.status === 403) promoError = copy.codeSignIn
+          else promoError = copy.codeError
+          return
+        }
         const data = (await res.json()) as {
           code?: string
-          error?: string
           user?: { subscriptionTier?: string; monthlyHandLimit?: number }
         }
-        if (!res.ok) throw new Error(data.error || '兑换码无效。')
         if (data.user?.subscriptionTier) userTier = data.user.subscriptionTier
         if (data.user?.monthlyHandLimit) {
           monthlyHandLimit = data.user.monthlyHandLimit
@@ -235,9 +237,9 @@ export const UserPage = clientEntry(
         }
         invalidateAuthMeCache()
         promoCode = ''
-        feedback = `兑换成功 (${data.code ?? trimmed.toUpperCase()})：已激活 ${userTier.toUpperCase()} 权限！`
-      } catch (err) {
-        promoError = err instanceof Error ? err.message : '兑换失败。'
+        feedback = copy.codeSuccess(data.code ?? trimmed.toUpperCase(), userPlanLabel(userTier, locale()))
+      } catch {
+        promoError = copy.codeError
       } finally {
         promoBusy = false
         void handle.update()
@@ -246,13 +248,6 @@ export const UserPage = clientEntry(
 
     handle.queueTask(() => {
       if (handle.signal.aborted) return
-      const savedLocale = getLocale()
-      if (savedLocale !== locale) {
-        locale = savedLocale
-        document.documentElement.lang = savedLocale === 'zh' ? 'zh-CN' : savedLocale
-        document.documentElement.setAttribute('data-locale', savedLocale)
-        void handle.update()
-      }
       if (typeof document !== 'undefined') {
         const bodyEmail = document.body?.dataset?.userEmail || ''
         if (bodyEmail) {
@@ -283,17 +278,6 @@ export const UserPage = clientEntry(
           if (next) {
             hotkeys = next
             replayKeys = next.replayer.arrowNav
-            void handle.update()
-          }
-        },
-        { signal: handle.signal },
-      )
-      window.addEventListener(
-        LANG_CHANGE_EVENT,
-        (e: Event) => {
-          const next = (e as CustomEvent<{ locale?: LocaleCode }>).detail?.locale
-          if (next) {
-            locale = next
             void handle.update()
           }
         },
@@ -384,7 +368,9 @@ export const UserPage = clientEntry(
     })
 
     const renderBody = (active: UserSectionKey) => {
-      const tr = (key: TranslationKey) => t(key, locale)
+      const tr = (key: TranslationKey) => t(key, locale())
+
+      const copy = getUserCopy(locale())
 
       switch (active) {
         case 'account': {
@@ -405,7 +391,7 @@ export const UserPage = clientEntry(
                     }
                   })}
                 >
-                  注销登录
+                  {copy.logOut}
                 </button>
               </div>
 
@@ -419,15 +405,15 @@ export const UserPage = clientEntry(
 
               <div class="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                 <div class="rw-surface p-4">
-                  <strong class="text-[14px] text-text-primary">Install Mobile App</strong>
+                  <strong class="text-[14px] text-text-primary">{copy.mobileInstall}</strong>
                   <p class="mt-1 text-[12px] text-text-secondary">
-                    How to install RiverBench as a progressive web app on iOS & Android.
+                    {copy.mobileInstallDescription}
                   </p>
                 </div>
                 <div class="rw-surface p-4">
-                  <strong class="text-[14px] text-text-primary">Install Desktop App</strong>
+                  <strong class="text-[14px] text-text-primary">{copy.desktopInstall}</strong>
                   <p class="mt-1 text-[12px] text-text-secondary">
-                    How to install RiverBench as a standalone app on Windows & macOS.
+                    {copy.desktopInstallDescription}
                   </p>
                 </div>
               </div>
@@ -446,7 +432,7 @@ export const UserPage = clientEntry(
 
           return (
             <div class="rw-wip-host flex flex-col gap-4 rounded-xl">
-              <WipOverlay />
+              <WipOverlay label={tr('nav.inDevelopment')} />
               <div class="flex flex-wrap items-center justify-between gap-2">
                 <h1 class="font-heading text-[22px] font-bold text-text-primary">{tr('user.subscription.title')}</h1>
               </div>
@@ -506,6 +492,7 @@ export const UserPage = clientEntry(
           )
 
         case 'appearance': {
+          const appearanceCopy = getAppearanceCopy(locale())
           const seatCount = activeTableSize
           const chosenSeat = appearance.preferredSeat[seatCount] ?? 0
           const onActiveTableSizeClick = (size: number) => {
@@ -523,31 +510,31 @@ export const UserPage = clientEntry(
                   data-tst="appearance-reset-all"
                   mix={on('click', () => {
                     appearance = applyAppearancePrefs(createDefaultAppearancePrefs())
-                    feedback = '已重置所有外观设置为默认值。'
+                    feedback = appearanceCopy.resetAllFeedback
                     void handle.update()
                   })}
                 >
-                  恢复默认外观
+                  {appearanceCopy.resetAll}
                 </button>
               </div>
 
               {/* 6-Tab Navigation */}
-              <div class="rw-toggle-group flex flex-wrap" role="tablist" aria-label="外观设置标签页">
+              <div class="rw-toggle-group flex flex-wrap" role="tablist" aria-label={appearanceCopy.tabList}>
                 {APPEARANCE_TABS.map((tab) => (
                   <button
-                    key={tab.id}
+                    key={tab}
                     type="button"
                     role="tab"
-                    data-tst={`appearance-tab-${tab.id}`}
-                    aria-selected={appearanceTab === tab.id}
-                    aria-pressed={appearanceTab === tab.id}
+                    data-tst={`appearance-tab-${tab}`}
+                    aria-selected={appearanceTab === tab}
+                    aria-pressed={appearanceTab === tab}
                     class="rw-toggle-btn"
                     mix={on('click', () => {
-                      appearanceTab = tab.id
+                      appearanceTab = tab
                       void handle.update()
                     })}
                   >
-                    {tab.label}
+                    {appearanceCopy.tabs[tab]}
                   </button>
                 ))}
               </div>
@@ -609,11 +596,11 @@ export const UserPage = clientEntry(
                     replayKeys = true
                     applyStudyActionRailKeys(true)
                     railKeys = true
-                    feedback = '已将全部快捷键恢复为默认值 (Reset to default)。'
+                    feedback = copy.resetHotkeysFeedback
                     void handle.update()
                   })}
                 >
-                  Reset to default
+                  {copy.resetHotkeys}
                 </button>
               </div>
 
@@ -625,7 +612,7 @@ export const UserPage = clientEntry(
                 onRailKeysChange={(e) => {
   railKeys = e.currentTarget.checked
   applyStudyActionRailKeys(railKeys)
-  feedback = '已保存行动轨快捷键偏好。'
+  feedback = copy.nodeKeysFeedback
   void handle.update()
 }}
                 onReplayKeysChange={(e) => {
@@ -635,7 +622,7 @@ export const UserPage = clientEntry(
     ...hotkeys,
     replayer: { ...hotkeys.replayer, arrowNav: replayKeys },
   })
-  feedback = '已保存回放快捷键偏好。'
+  feedback = copy.replayKeysFeedback
   void handle.update()
 }}
                 onPendingComboClick={(cat, item, currentKey) => {
@@ -644,7 +631,7 @@ export const UserPage = clientEntry(
   rebindingTarget = {
     category: cat.id,
     action: item.action,
-    label: item.labelZh,
+    label: locale() === 'zh' ? item.labelZh : item.labelEn,
     current: currentKey,
   }
   void handle.update()
@@ -665,7 +652,7 @@ export const UserPage = clientEntry(
                   onHotkeysClick={() => {
   if (rebindingTarget && pendingCombo) {
     hotkeys = updateHotkeyBinding(rebindingTarget.category, rebindingTarget.action, pendingCombo)
-    feedback = `已将「${rebindingTarget.label}」绑定为 ${pendingCombo}。`
+    feedback = copy.bindingSaved(rebindingTarget.label, pendingCombo)
   }
   rebindingTarget = null
   pendingCombo = ''
@@ -684,12 +671,13 @@ export const UserPage = clientEntry(
                 <h1 class="font-heading text-[22px] font-bold text-text-primary">{tr('user.lang.title')}</h1>
               </div>
               <UserLanguageGrid
-                locale={locale}
-                onLocaleClick={async (l) => {
-  locale = await setLocale(l.code)
-  feedback = `已切换语言为 ${l.native} (${l.name}) 并持久化到账户设置。`
-  void handle.update()
-}}
+                locale={locale()}
+                onLocaleClick={async (language) => {
+                  const saving = setLocale(language.code)
+                  feedback = t('user.lang.changed', language.code).replace('{name}', language.native)
+                  void handle.update()
+                  await saving
+                }}
               />
             </div>
           )
@@ -699,16 +687,16 @@ export const UserPage = clientEntry(
     return () => {
       const active = sec()
       const currentNav = activeNavId(active)
-      const tr = (key: TranslationKey) => t(key, locale)
+      const tr = (key: TranslationKey) => t(key, locale())
 
       return (
         <section
           id="user"
           data-view="user"
           class="rw-settings-shell"
-          aria-label="账户与设置"
+          aria-label={tr('user.settings')}
         >
-          <nav class="rw-settings-nav" aria-label="设置分类">
+          <nav class="rw-settings-nav" aria-label={tr('user.categories')}>
             {USER_NAV.map((item) => (
               <a
                 key={item.id}
@@ -722,7 +710,7 @@ export const UserPage = clientEntry(
             ))}
           </nav>
           <div class="flex min-w-0 flex-col gap-3">
-            {renderBody(active)}
+            <LocaleScope locale={locale()}>{renderBody(active)}</LocaleScope>
             {feedback ? (
               <p role="status" class="rounded-sm border border-primary-main/30 bg-primary-main/10 px-3 py-2 text-[13px] text-primary-main">
                 {feedback}
