@@ -37,6 +37,8 @@ export interface PokerTableProps {
   testId?: string
 }
 
+const SIDE_SEAT_INSET_PERCENT = 16
+
 export function getTableSeatLayoutCoords(playersCount: number): Array<{ x: number; y: number }> {
   if (playersCount === 2) {
     return [
@@ -97,10 +99,10 @@ export function getTableSeatLayoutCoords(playersCount: number): Array<{ x: numbe
   return [
     { x: 30, y: 21 },
     { x: 70, y: 21 },
-    { x: 84, y: 50 },
+    { x: 100 - SIDE_SEAT_INSET_PERCENT, y: 50 },
     { x: 70, y: 79 },
     { x: 30, y: 79 },
-    { x: 16, y: 50 },
+    { x: SIDE_SEAT_INSET_PERCENT, y: 50 },
   ]
 }
 
@@ -149,9 +151,14 @@ function getSeatAngleDeg(xPct: number, yPct: number, boxW: number, boxH: number)
 }
 
 type Point = { x: number; y: number }
-type ChipAnchor = Point & { offsetX?: number; offsetY?: number }
+type ChipAnchor = Point & { sideSeat: boolean; offsetX?: number; offsetY?: number }
 type Bounds = Pick<DOMRectReadOnly, 'left' | 'right' | 'top' | 'bottom'>
 const TURN_SEAT_SCALE = 1.06
+const FELT_RING_BORDER = 8
+
+function getFeltRingInsets(playersCount: number): Point {
+  return playersCount >= 8 ? { x: 84, y: 58 } : { x: 76, y: 54 }
+}
 
 function seatChipAnchor(
   { x, y }: { x: number; y: number },
@@ -162,22 +169,23 @@ function seatChipAnchor(
 ): ChipAnchor {
   const dx = x - 50
   const dy = y - 50
-  if (Math.abs(dx) >= 30 && Math.abs(dy) < 18) {
+  const sideSeat = Math.abs(dx) >= 30 && Math.abs(dy) <= 18
+  if (sideSeat) {
     const inward = dx < 0 ? 1 : -1
     const horizontalInset = 68
     const centerHalfWidth = Math.max(72, boardCardCount * 20)
     const horizontalRoom = Math.abs(dx) * tableWidth / 100 - centerHalfWidth
     if (horizontalRoom >= horizontalInset + 14) {
-      return { x, y, offsetX: inward * horizontalInset }
+      return { x, y, sideSeat, offsetX: inward * horizontalInset }
     }
     if (Math.abs(dy) < 10) {
       // Stay close to the seat when the board leaves no room in its row.
       return {
-        x, y, offsetX: inward * 28,
+        x, y, sideSeat, offsetX: inward * 28,
         offsetY: (dy < 0 ? -1 : 1) * (hasSeatDetails ? 56 : 43),
       }
     }
-    return { x: 50 + dx * 0.59, y: dy < 0 ? Math.min(y, 34) : Math.max(y, 66) }
+    return { x: 50 + dx * 0.59, y: dy < 0 ? Math.min(y, 34) : Math.max(y, 66), sideSeat }
   }
 
   const centeredSeat = Math.abs(dx) < 10
@@ -186,8 +194,9 @@ function seatChipAnchor(
   const sideOffset = compact ? 68 : hasSeatDetails ? 60 : 0
   return {
     // Give centered seats with hole cards enough room beside the board.
-    x: centeredSeat && sideOffset ? x : 50 + dx * (compact ? 0.95 : 0.87),
+    x,
     y,
+    sideSeat,
     offsetX: centeredSeat ? (dy < 0 ? 1 : -1) * sideOffset : 0,
     offsetY: (dy < 0 ? 1 : -1) * inset,
   }
@@ -210,7 +219,7 @@ function placeSeatChips(table: HTMLElement, anchors: ReadonlyMap<string, ChipAnc
   if (!width || !height) return
 
   const tableCenter = centerOf(tableBox)
-  const seats = new Map<string, Point>()
+  const seats = new Map<string, { center: Point; bounds: Bounds }>()
   const blockers: Bounds[] = Array.from(
     table.querySelectorAll('.rw-dealer-puck, .rw-felt-pot-pill, .rw-felt-board, .rw-table-chips--collected'),
     (element) => element.getBoundingClientRect(),
@@ -218,7 +227,7 @@ function placeSeatChips(table: HTMLElement, anchors: ReadonlyMap<string, ChipAnc
   for (const seat of table.querySelectorAll<HTMLElement>('.rw-felt-seat[data-seat-pos]')) {
     const rect = seat.getBoundingClientRect()
     const center = centerOf(rect)
-    seats.set(seat.dataset.seatPos!, center)
+    seats.set(seat.dataset.seatPos!, { center, bounds: rect })
     // Reserve space for the seat's full size through the turn highlight transition.
     const halfWidth = Math.max(rect.width, seat.offsetWidth * TURN_SEAT_SCALE) / 2
     const halfHeight = Math.max(rect.height, seat.offsetHeight * TURN_SEAT_SCALE) / 2
@@ -227,22 +236,28 @@ function placeSeatChips(table: HTMLElement, anchors: ReadonlyMap<string, ChipAnc
       top: center.y - halfHeight, bottom: center.y + halfHeight,
     })
   }
-  const seatCenters = [...seats.values()]
+  const seatCenters = Array.from(seats.values(), ({ center }) => center)
   const gap = 4
+  const seatGap = 8
   const placements = []
 
   // Read every box before changing any positioning styles.
   for (const chip of table.querySelectorAll<HTMLElement>('.rw-table-chips--seat[data-chip-seat]')) {
     const pos = chip.dataset.chipSeat!
     const anchor = anchors.get(pos)
-    const owner = seats.get(pos)
-    if (!anchor || !owner) continue
+    const seat = seats.get(pos)
+    if (!anchor || !seat) continue
+    const { center: owner, bounds: seatBox } = seat
     const chipBox = chip.getBoundingClientRect()
     const halfWidth = chipBox.width / 2 + gap
     const halfHeight = chipBox.height / 2 + gap
-    const preferred = {
-      x: left + width * anchor.x / 100 + (anchor.offsetX ?? 0),
-      y: top + height * anchor.y / 100 + (anchor.offsetY ?? 0),
+    const preferred = { ...owner }
+    if (anchor.sideSeat) {
+      const offset = chipBox.width / 2 + seatGap
+      preferred.x = owner.x < tableCenter.x ? seatBox.right + offset : seatBox.left - offset
+    } else {
+      const offset = chipBox.height / 2 + seatGap
+      preferred.y = owner.y < tableCenter.y ? seatBox.bottom + offset : seatBox.top - offset
     }
     const minX = left + halfWidth
     const maxX = left + width - halfWidth
@@ -308,9 +323,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
   let targetRailU = 150
   let targetAngleDeg = 0
   let boxW = 0
-  let boxH = 292
-  let ringW = 326
-  let ringH = 194
+  let boxH = 0
   let boxEl: HTMLElement | undefined
   let boxObserver: ResizeObserver | undefined
 
@@ -330,8 +343,23 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
       boardCardStyle = 'mini', showChipStacks = false, emptyBoard = zh ? '翻前决策' : 'Preflop decision', potSuffix,
       label = zh ? '牌桌' : 'Poker table', testId,
     } = handle.props
+    const ringInsets = getFeltRingInsets(seats.length)
+    const halfRingBorder = FELT_RING_BORDER / 2
+    const maxRailSeatInset = ringInsets.x + halfRingBorder
+    // Spread the rail outward on narrow tables to leave room for the side seats' chips.
+    const railSeatInset = `min(${maxRailSeatInset}px, ${SIDE_SEAT_INSET_PERCENT}%)`
     const defaultSeatCoords = getTableSeatLayoutCoords(seats.length)
-    const seatCoords = seats.map((seat, index) => seat.coords ?? defaultSeatCoords[index] ?? { x: 50, y: 50 })
+    const seatCoords = seats.map((seat, index) => {
+      const coords = seat.coords ?? defaultSeatCoords[index] ?? { x: 50, y: 50 }
+      const railSide = !seat.coords && coords.y === 50 && coords.x !== 50
+        ? coords.x < 50 ? 'left' : 'right'
+        : undefined
+      const left = railSide === 'left' ? railSeatInset :
+        railSide === 'right' ? `calc(100% - ${railSeatInset})` : `${coords.x}%`
+      return { ...coords, railSide, left }
+    })
+    const hasRailSideSeats = seatCoords.some(({ railSide }) => railSide !== undefined)
+    const ringInsetX = hasRailSideSeats ? `calc(${railSeatInset} - ${halfRingBorder}px)` : `${ringInsets.x}px`
     const activeIdx = seats.findIndex((seat) => seat.pos === activeSeatPos)
     const activeSeat = seats[activeIdx]
     const activeCoords = seatCoords[activeIdx]
@@ -361,9 +389,16 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
     }
 
     const activeBoxW = boxW || 468
+    const activeBoxH = boxH || nominalBoxH
+    const railSeatX = Math.min(maxRailSeatInset, activeBoxW * SIDE_SEAT_INSET_PERCENT / 100)
     if (activeCoords) {
-      const targetMod = getTableRailPerimeterU(activeCoords.x, activeCoords.y, ringW, ringH)
-      const nextAngleMod = getSeatAngleDeg(activeCoords.x, activeCoords.y, activeBoxW, boxH || nominalBoxH)
+      const insetX = hasRailSideSeats ? railSeatX - halfRingBorder : ringInsets.x
+      const ringW = Math.max(120, activeBoxW - insetX * 2 + 10)
+      const ringH = Math.max(80, activeBoxH - ringInsets.y * 2 + 10)
+      const railX = activeCoords.railSide === 'left' ? 0 :
+        activeCoords.railSide === 'right' ? 100 : activeCoords.x
+      const targetMod = getTableRailPerimeterU(railX, activeCoords.y, ringW, ringH)
+      const nextAngleMod = getSeatAngleDeg(activeCoords.x, activeCoords.y, activeBoxW, activeBoxH)
       if (!railInitialized) {
         targetRailU = targetMod
         targetAngleDeg = nextAngleMod
@@ -387,8 +422,9 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
       }
     }
 
-    const activeBoxH = boxH || nominalBoxH
-    const beaconX = ((activeCoords?.x ?? 50) / 100) * activeBoxW
+    const beaconX = activeCoords?.railSide === 'left' ? railSeatX :
+      activeCoords?.railSide === 'right' ? activeBoxW - railSeatX :
+      ((activeCoords?.x ?? 50) / 100) * activeBoxW
     const beaconY = ((activeCoords?.y ?? 50) / 100) * activeBoxH
 
     return (
@@ -408,16 +444,9 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
           const syncSize = () => {
             const bw = Math.round(el.clientWidth)
             const bh = Math.round(el.clientHeight)
-            const dense = handle.props.seats.length >= 8
-            const padX = dense ? 84 : 76
-            const padY = dense ? 58 : 54
-            const rw = Math.max(120, bw - padX * 2 + 10)
-            const rh = Math.max(80, bh - padY * 2 + 10)
-            if (bw > 80 && (bw !== boxW || bh !== boxH || rw !== ringW || rh !== ringH)) {
+            if (bw > 80 && (bw !== boxW || bh !== boxH)) {
               boxW = bw
               boxH = bh
-              ringW = rw
-              ringH = rh
               void handle.update()
             }
           }
@@ -434,7 +463,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
       >
         <div
           class={showChipStacks ? 'rw-felt-ring rw-felt-ring--chips' : 'rw-felt-ring'}
-          style={{ inset: seats.length >= 8 ? '58px 84px' : '54px 76px' }}
+          style={{ inset: `${ringInsets.y}px ${ringInsetX}`, borderWidth: `${FELT_RING_BORDER}px` }}
         >
           {/* Pure GPU-compositor CSS @keyframes clockwise flowing light ribbon + transform transition */}
           <div
@@ -503,7 +532,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
         />
 
         {seats.map((seat, idx) => {
-          const coords = seatCoords[idx] ?? { x: 50, y: 50 }
+          const coords = seatCoords[idx]!
           const isTurn = seat.pos === activeSeatPos
           const committedBb = seatAmounts[idx]!
           return (
@@ -517,7 +546,7 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
               data-turn-active={isTurn ? 'true' : 'false'}
               class="rw-felt-seat flex flex-col items-center leading-tight"
               style={{
-                left: `${coords.x}%`,
+                left: coords.left,
                 top: `${coords.y}%`,
                 transform: `translate(-50%, -50%) scale(${isTurn ? TURN_SEAT_SCALE : 1})`,
                 opacity: seat.isFolded ? 0.45 : 1,
@@ -565,12 +594,14 @@ export function PokerTable(handle: Handle<PokerTableProps>) {
           const amount = seatAmounts[index]!
           const anchor = chipAnchors.get(pos)
           if (!anchor) return null
+          const coords = seatCoords[index]!
+          const left = coords.railSide ? coords.left : `${anchor.x}%`
           return (
             <div
               key={`chips-${pos}`}
               class="rw-table-chips rw-table-chips--seat"
               style={{
-                left: `var(--seat-chips-x, calc(${anchor.x}% + ${anchor.offsetX ?? 0}px))`,
+                left: `var(--seat-chips-x, calc(${left} + ${anchor.offsetX ?? 0}px))`,
                 top: `var(--seat-chips-y, calc(${anchor.y}% + ${anchor.offsetY ?? 0}px))`,
               }}
               role="img"

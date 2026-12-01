@@ -220,6 +220,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     const overlaps = (a, b) => a.right > b.left && a.left < b.right && a.bottom > b.top && a.top < b.bottom
     const center = (box) => [(box.left + box.right) / 2, (box.top + box.bottom) / 2]
     const bounds = (box) => [box.left, box.top, box.right, box.bottom].map(Math.round)
+    const chipPositions = {}
     const chipConflicts = chips.flatMap((group) => {
       const box = group.getBoundingClientRect()
       const owner = group.dataset.chipSeat
@@ -227,6 +228,11 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
       const [tableX, tableY] = center(felt)
       const [seatX, seatY] = center(seatBox)
       const [chipsX, chipsY] = center(box)
+      chipPositions[owner] = {
+        centerOffsetX: chipsX - seatX,
+        centerOffsetY: chipsY - seatY,
+        gapX: Math.max(box.left - seatBox.right, seatBox.left - box.right),
+      }
       const ownerDistance = Math.hypot(chipsX - seatX, chipsY - seatY)
       const closerSeats = Object.entries(seats).flatMap(([name, neighbor]) => {
         if (name === owner) return []
@@ -256,6 +262,7 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
         potAboveBoard: potBox.bottom <= boardBox.top,
         collectedBelowBoard: !collectedBox || collectedBox.top >= boardBox.bottom,
       },
+      chipPositions,
       chipConflicts,
     }
   })()`)
@@ -533,13 +540,14 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
     }
   }, 20_000)
 
-  test('six-seat Study keeps the bottom-seat preflop amounts clear on desktop and mobile', async () => {
+  test('six-seat Study aligns the side seats to the rail and keeps preflop chips clear', async () => {
     const studyTable = '[data-tst="study-poker-table"][data-players="6"][data-active-seat="SB"]'
     const chips = studyTable + ' [data-tst="table-seat-chips"]'
     const query = 'gametype=Cash6mGeneral_6mNL25R25&depth=30&preflop_actions=F-F-F-R2.5&history_spot=4'
     const measurements = []
     try {
-      for (const width of [1348, 390]) {
+      await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] })
+      for (const width of [1920, 1348, 390, 320]) {
         await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 768 })
         await send('Page.navigate', { url: origin + '/study/strategy?' + query + '&test_width=' + width })
         await evaluateUntil(
@@ -549,13 +557,46 @@ describe.skipIf(!chromePath)('trainer browser regressions (RWB_TEST_CHROME)', ()
           performance.getEntriesByType('resource').some(entry => new URL(entry.name).pathname === '/solutions/spot-solution/')`,
           'Study preflop chips at ' + width + 'px',
         )
+        await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))')
         const state = await readTableChips(studyTable)
+        const sideSeats = await evaluate(`(() => {
+          const table = document.querySelector(${JSON.stringify(studyTable)})
+          const surface = table.getBoundingClientRect()
+          const ring = table.querySelector('.rw-felt-ring')
+          const rail = ring.getBoundingClientRect()
+          const style = getComputedStyle(ring)
+          const left = rail.left + parseFloat(style.borderLeftWidth) / 2
+          const right = rail.right - parseFloat(style.borderRightWidth) / 2
+          return [['BB', left], ['CO', right]].map(([position, railX]) => {
+            const seat = table.querySelector('[data-seat-pos="' + position + '"]').getBoundingClientRect()
+            return {
+              position, offsetX: (seat.left + seat.right) / 2 - railX,
+              offsetY: (seat.top + seat.bottom - rail.top - rail.bottom) / 2,
+              inside: seat.left >= surface.left && seat.right <= surface.right &&
+                seat.top >= surface.top && seat.bottom <= surface.bottom,
+            }
+          })
+        })()`)
         expect(state).toMatchObject({ pot: 4, collected: 0, chips: { BTN: 2.5, SB: 0.5, BB: 1 } })
         expect(state.amountLabels.sort()).toEqual(['0.5', '1', '2.5'])
-        measurements.push({ width, conflicts: state.chipConflicts })
+        const { SB, BTN, BB } = state.chipPositions
+        const rounded = (value) => Math.round(value * 2) / 2 || 0
+        measurements.push({ width, conflicts: state.chipConflicts,
+          sideSeats: sideSeats.map(({ position, offsetX, offsetY, inside }) => ({
+            position, railOffsetX: rounded(offsetX), railOffsetY: rounded(offsetY), inside,
+          })),
+          SB: rounded(SB.centerOffsetX), BTN: rounded(BTN.centerOffsetX),
+          BBGap: rounded(BB.gapX),
+        })
+        // At the narrowest viewport the pot pill occupies the top edge of the chip's row.
+        expect(Math.abs(BB.centerOffsetY)).toBeLessThanOrEqual(width === 320 ? 5 : 0.5)
       }
-      expect(measurements).toEqual([{ width: 1348, conflicts: [] }, { width: 390, conflicts: [] }])
+      expect(measurements).toEqual([1920, 1348, 390, 320].map((width) => ({
+        width, conflicts: [], SB: 0, BTN: 0, BBGap: 8,
+        sideSeats: ['BB', 'CO'].map((position) => ({ position, railOffsetX: 0, railOffsetY: 0, inside: true })),
+      })))
     } finally {
+      await send('Emulation.setEmulatedMedia', { features: [] })
       await send('Emulation.clearDeviceMetricsOverride')
     }
   }, 20_000)
